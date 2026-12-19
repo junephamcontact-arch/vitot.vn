@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.7
+# Kiểm tra — app mới v1.191226.8
 
-Phiên bản hiện tại `v1.191226.7`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.8`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -45,3 +45,9 @@ Phiên bản hiện tại `v1.191226.7`; sau `v1.191226.99` là `v2.191226.1`.
 - Rà màn trống: bảng giữ đầu cột/dòng khung, biểu đồ giữ khung, lịch giữ ô ngày; không còn số liệu demo hiển thị.
 - Nền tảng riêng: mock quét Pancake POS shop, Inbox trang, Neon 3 bảng (tick 1, chỉ đọc), Sheets 2 tab, Drive file/thư mục con, Shopee shop ký HMAC, Khác tài khoản — đều trả đúng danh sách tick.
 - Loading cập nhật: ghi version cũ → mới, giữ thao tác đang làm qua lần tải lại, xong báo Đã cập nhật cũ → mới; kiểm tra bản mới mọi deploy.
+
+## Nhận diện shop Shopee đã tick (v1.191226.8)
+
+- Quét Pancake POS lấy thẳng tầng `shops` (id + name), trang con không chen lệch tên/mã shop.
+- Scheduler nhận shop Shopee theo mã `430292047` (số/chuỗi), tên chứa Shopee, hoặc tên đã tick lưu kèm lựa chọn; danh sách quét cũ thiếu dòng shop đã tick vẫn đồng bộ theo mã đã tick.
+- Cập nhật ngay chưa khớp thì tự quét lại quyền một lượt rồi xét lại; panel **Cập nhật shop hằng ngày** áp cho mọi shop đã tick, hiện tên + ID + số đọc được từng shop; thêm/bỏ tick thì dữ liệu hiện/ngắt tương ứng.

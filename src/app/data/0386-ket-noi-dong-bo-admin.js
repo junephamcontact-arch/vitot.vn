@@ -290,7 +290,7 @@
         +esc(fmtTime(r.finishedAt||r.startedAt))+'</small></div>';
     }).join("");
     return '<section class="panel vt-shopee-schedule"><div class="panel-head">'
-      +'<span class="chip">'+ic("clock")+'</span><h3>Cập nhật Shopee hằng ngày</h3>'
+      +'<span class="chip">'+ic("clock")+'</span><h3>Cập nhật shop hằng ngày</h3>'
       +'<span class="pill '+(sch.running?"warn":sch.enabled?"ok":"grey")+'">'
       +(sch.running?"Đang cập nhật":sch.enabled?"Đang bật":"Đã tắt")+'</span></div>'
       +'<div class="vt-shopee-grid">'
@@ -301,19 +301,28 @@
       +(sch.enabled?" checked":"")+(canEdit()?"":" disabled")+'> Tự cập nhật hằng ngày</label>'
       +'<div class="vt-shopee-meta"><span>Lần chạy kế tiếp</span><b>'
       +esc(sch.enabled?fmtTime(sch.nextRunAt):"Đã tắt")+'</b></div>'
-      +'<div class="vt-shopee-meta"><span>Shop Shopee đã chọn</span><b>'
-      +esc(shops.length?shops.map(function(x){return x.name;}).join(", ")
+      +'<div class="vt-shopee-meta"><span>Shop đã chọn đồng bộ</span><b>'
+      +esc(shops.length?shops.map(function(x){return x.name+" · ID "+x.id;}).join(", ")
         :sch.connectionState==="no-connection"
           ?"Chưa có cổng Pancake POS trên máy chủ này"
           :sch.connectionState==="no-shopee-selected"
-            ?"Đã tick shop, chưa có shop Shopee"
-            :"Chưa tick shop Shopee nào")+'</b></div>'
+            ?"Đã tick shop, chưa đồng bộ được"
+             :"Chưa tick shop nào")+'</b></div>'
       +'</div>'
+      +((sch.selectedShops&&sch.selectedShops.length)
+        ?'<p class="vt-conn-note">Shop đã tick ở cổng Pancake POS: <b>'
+          +esc(sch.selectedShops.map(function(x){
+              var counts=x.ok==null?"":x.ok
+                ?" — đơn đọc được "+(x.ordersTotal!=null?x.ordersTotal:x.ordersSample)
+                 +" · sản phẩm/nhóm "+(x.productsTotal!=null?x.productsTotal:x.productsSample)
+                :" — lỗi "+(x.error||"");
+              return x.name+" · ID "+x.id+(x.shopee?" (Shopee)":"")+counts;}).join(", "))
+          +'</b></p>':"")
       +(sch.connectionState==="no-connection"
         ?'<p class="vt-conn-note vt-conn-sync err"><b>Chưa thấy cổng Pancake POS.</b> '
           +'Nếu đã gắn API Key và tick shop trước đây, cổng có thể đã mất khi máy chủ cập nhật (kho tạm). '
-          +'Gắn lại API Key 1 lần ở <b>Thêm kết nối</b> rồi tick shop Shopee — sau đó cổng được lưu bền.</p>'
-        :'<p class="vt-conn-note">Chỉ cập nhật shop Shopee Admin đã tick ở cổng Pancake POS đang bật; '
+          +'Gắn lại API Key 1 lần ở <b>Thêm kết nối</b> rồi tick shop cần đồng bộ — sau đó cổng được lưu bền.</p>'
+        :'<p class="vt-conn-note">Chỉ cập nhật shop Admin đã tick ở cổng Pancake POS đang bật (mọi shop, không riêng Shopee); '
           +'không tự chọn thêm shop. Giờ đã qua hôm nay sẽ chạy ở lượt kiểm tra kế tiếp.</p>')
       +(last?'<p class="vt-conn-note vt-conn-sync '+(last.ok?"ok":"err")+'"><b>Lần chạy gần nhất: </b>'
         +esc(last.message||"")+' · '+esc(fmtTime(last.finishedAt||last.startedAt))+'</p>'
@@ -322,7 +331,7 @@
         +'<button type="button" class="btn primary sm" id="vtShopeeSave"'+(busy?" disabled":"")+'>Lưu giờ cập nhật</button>'
         +'<button type="button" class="btn gray sm" id="vtShopeeRunNow"'+(busy||sch.running?" disabled":"")+'>'
         +(sch.running||busy==="shopee-run"?"Đang cập nhật…":"Cập nhật ngay")+'</button></div>':"")
-      +(hist?'<div class="vt-shopee-history"><b>Lịch sử cập nhật Shopee</b>'+hist+'</div>':"")
+      +(hist?'<div class="vt-shopee-history"><b>Lịch sử cập nhật shop</b>'+hist+'</div>':"")
       +'</section>';
   }
   function auditHTML(){

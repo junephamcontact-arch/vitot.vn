@@ -710,6 +710,22 @@ function parseMaybeJson(text) {
 }
 function extractScopes(payload, kind) {
   const found = new Map();
+  /* Pancake POS pos_shop trả {shops:[{id,name,pages:[...]}]}: lấy thẳng
+     shop ở tầng shops, không để trang con (pages[].shop_id + tên trang)
+     chen vào làm lệch tên/mã shop. */
+  const direct = payload && Array.isArray(payload.shops) ? payload.shops
+    : payload && payload.data && Array.isArray(payload.data.shops) ? payload.data.shops : null;
+  if (direct && kind === 'shop') {
+    for (const sh of direct) {
+      const id = sh && (sh.id != null ? sh.id : sh.shop_id);
+      const name = sh && (sh.name || sh.shop_name);
+      if (id != null && name) {
+        found.set(String(id), { id: String(id), name: String(name).slice(0, 160),
+          kind, detail: String(sh.currency || '').slice(0, 120), permission: 'ok' });
+      }
+    }
+    if (found.size) return [...found.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+  }
   const visit = (node, depth) => {
     if (!node || depth > 7 || found.size >= 500) return;
     if (Array.isArray(node)) { node.forEach(x => visit(x, depth + 1)); return; }
@@ -1184,6 +1200,12 @@ function applyScopeSelection(conn, body, actorName) {
   }
   conn.removedScopes = conn.removedScopes.slice(0, 50);
   conn.selectedScopeIds = selected;
+  /* Lưu kèm tên shop đã tick: scheduler nhận diện Shopee theo tên này
+     kể cả khi danh sách quét cũ bị lệch/thiếu dòng shop. */
+  conn.selectedScopes = selected.map(id => {
+    const scope = (conn.availableScopes || []).find(x => String(x.id) === id);
+    return { id, name: scope ? scope.name : id };
+  });
   return { selected, removed, keepData };
 }
 let scopeRecheckRunning = false;
@@ -1349,21 +1371,83 @@ function nextShopeeRunAt(sch, now) {
   const [y, mo, d] = dateKey.split('-').map(Number);
   return new Date(Date.UTC(y, mo - 1, d, hh - 7, mm)).toISOString();
 }
+/* Nhận diện shop Shopee mọi biến thể thật: mã số/chuỗi/có khoảng trắng,
+   tên chứa Shopee (kể cả không dấu/gạch), hoặc tên đã tick lưu kèm lựa
+   chọn. Mã shop Shopee của Vitot: 430292047. */
+function normScopeId(v) {
+  const x = String(v == null ? '' : v).trim();
+  return /^\d+$/.test(x) ? x.replace(/^0+(?=\d)/, '') : x;
+}
+function isShopeeName(name) {
+  const n = String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+  return /(^| )shopee( |$)/.test(n) || n.includes('shopee');
+}
+function selectedScopeSnapshot(conn) {
+  const snap = new Map();
+  for (const x of conn.selectedScopes || []) {
+    if (x && x.id != null) snap.set(normScopeId(x.id), x.name || '');
+  }
+  return snap;
+}
 function selectedShopeeTargets(data) {
   const targets = [];
   for (const conn of data.connections) {
     if ((conn.type !== 'pancake-pos' && conn.type !== 'shopee')
         || conn.enabled === false || !conn.secret) continue;
-    const selected = new Set((conn.selectedScopeIds || []).map(String));
-    const shops = (conn.availableScopes || []).filter(x =>
-      selected.has(String(x.id)) && (x.permission || 'ok') === 'ok'
-      && (conn.type === 'shopee' || String(x.id) === '430292047'
-        || /shopee/i.test(String(x.name || '')) || conn.dept === 'Shopee'));
+    const snap = selectedScopeSnapshot(conn);
+    const byId = new Map((conn.availableScopes || [])
+      .map(x => [normScopeId(x.id), x]));
+    const shops = [];
+    for (const rawId of conn.selectedScopeIds || []) {
+      const id = normScopeId(rawId);
+      const scope = byId.get(id);
+      const name = (scope && scope.name) || snap.get(id) || '';
+      const isShopee = conn.type === 'shopee' || id === '430292047'
+        || isShopeeName(name) || conn.dept === 'Shopee';
+      /* Tổng quát (June chốt 17:29): MỌI shop đã tick đều tự đồng bộ +
+         hiện dữ liệu, shop mới tick không cần sửa code; Shopee chỉ là
+         một trường hợp, không cứng nhắc riêng mã/tên Shopee. */
+      /* Shop đã tick mà danh sách quét cũ thiếu/lệch (availableScopes
+         không còn dòng này) vẫn là shop Admin đã chọn: đồng bộ theo mã
+         đã tick, không báo "chưa có shop Shopee". Chỉ bỏ qua khi quét
+         mới nhất khẳng định mất quyền và mã không phải shop Shopee Vitot. */
+      if (scope && (scope.permission || 'ok') !== 'ok' && !isShopee) continue;
+      shops.push({ id, name: name || (id === '430292047' ? 'VITOT SHOPEE' : id), shopee: isShopee });
+    }
     if (shops.length) {
-      targets.push({ conn, ids: shops.map(x => String(x.id)), names: shops.map(x => x.name) });
+      targets.push({ conn, ids: shops.map(x => x.id), names: shops.map(x => x.name) });
     }
   }
   return targets;
+}
+function allSelectedPosShops(data) {
+  const out = [];
+  for (const conn of data.connections) {
+    if ((conn.type !== 'pancake-pos' && conn.type !== 'shopee')
+        || conn.enabled === false || !conn.secret) continue;
+    const snap = selectedScopeSnapshot(conn);
+    const byId = new Map((conn.availableScopes || [])
+      .map(x => [normScopeId(x.id), x]));
+    for (const rawId of conn.selectedScopeIds || []) {
+      const id = normScopeId(rawId);
+      const scope = byId.get(id);
+      const last = ((conn.lastSync && conn.lastSync.shops) || [])
+        .find(x => normScopeId(x.id) === id) || null;
+      out.push({ id, name: (scope && scope.name) || snap.get(id) || id,
+        connection: conn.name,
+        shopee: conn.type === 'shopee' || id === '430292047'
+          || isShopeeName((scope && scope.name) || snap.get(id) || ''),
+        ok: last ? !!last.ok : null,
+        ordersTotal: last ? last.ordersTotal : null,
+        ordersSample: last ? last.ordersSample : null,
+        productsTotal: last ? last.productsTotal : null,
+        productsSample: last ? last.productsSample : null,
+        error: last ? (last.error || '') : '',
+        syncedAt: conn.lastSync ? conn.lastSync.at : null });
+    }
+  }
+  return out;
 }
 function shopeeConnectionState(data) {
   const pos = data.connections.filter(c =>
@@ -1386,6 +1470,7 @@ function publicShopeeSchedule(data) {
     history: sch.history.slice(0, 10),
     selectedShopeeShops: selectedShopeeTargets(data).flatMap(t =>
       t.names.map((name, i) => ({ id: t.ids[i], name, connection: t.conn.name }))),
+    selectedShops: allSelectedPosShops(data),
     updatedAt: sch.updatedAt || null, updatedBy: sch.updatedBy || ''
   };
 }
@@ -1409,15 +1494,36 @@ async function runShopeeUpdate(trigger, actor) {
     sch.running = { id: run.id, trigger, startedAt };
     connSave();
     try {
-      const targets = selectedShopeeTargets(data);
+      let targets = selectedShopeeTargets(data);
+      if (!targets.length) {
+        /* Tự hồi phục: đã tick shop mà chưa khớp Shopee thì quét lại quyền
+           một lượt (danh sách shop cũ có thể lệch) rồi xét lại, thay vì
+           báo ngay "chưa có shop Shopee". */
+        const pos = data.connections.filter(c =>
+          (c.type === 'pancake-pos' || c.type === 'shopee')
+          && c.enabled !== false && c.secret && (c.selectedScopeIds || []).length);
+        for (const conn of pos) {
+          await scanAndApply(conn, 'Hệ thống đối chiếu shop Shopee');
+          /* Bổ sung tên đã tick từ danh sách vừa quét. */
+          const snap = selectedScopeSnapshot(conn);
+          conn.selectedScopes = (conn.selectedScopeIds || []).map(id => {
+            const scope = (conn.availableScopes || [])
+              .find(x => normScopeId(x.id) === normScopeId(id));
+            return { id: String(id),
+              name: (scope && scope.name) || snap.get(normScopeId(id)) || String(id) };
+          });
+        }
+        if (pos.length) { connSave(); targets = selectedShopeeTargets(data); }
+      }
       if (!targets.length) {
         run.status = 'skipped';
         const st = shopeeConnectionState(data);
         run.message = st === 'no-connection'
           ? 'Chưa có cổng Pancake POS trên máy chủ này — nếu đã gắn khóa trước đây, cổng có thể đã mất khi máy chủ cập nhật (kho tạm). Gắn lại API Key 1 lần ở Thêm kết nối rồi tick shop Shopee.'
           : st === 'no-shopee-selected'
-            ? 'Đã tick shop nhưng chưa có shop Shopee trong các shop đã chọn — tick thêm shop Shopee ở cổng Pancake POS.'
-            : 'Cổng Pancake POS đã có nhưng chưa tick shop Shopee nào — tick shop Shopee ở cổng rồi cập nhật lại.';
+            ? 'Đã tick shop (' + (allSelectedPosShops(data).map(x => x.name + ' · ID ' + x.id).join(', ') || 'chưa rõ tên')
+              + ') nhưng chưa đồng bộ được shop nào — kiểm tra quyền shop ở cổng Pancake POS.'
+            : 'Cổng Pancake POS đã có nhưng chưa tick shop nào — tick shop cần đồng bộ ở cổng rồi cập nhật lại.';
       } else {
         let allOk = true;
         const summaries = [];
@@ -1441,7 +1547,7 @@ async function runShopeeUpdate(trigger, actor) {
         }
         run.ok = allOk;
         run.status = allOk ? 'success' : 'error';
-        run.message = (allOk ? 'Cập nhật Shopee thành công. ' : 'Cập nhật Shopee có lỗi. ')
+        run.message = (allOk ? 'Cập nhật shop thành công. ' : 'Cập nhật shop có lỗi. ')
           + summaries.join(' · ');
       }
     } catch (err) {

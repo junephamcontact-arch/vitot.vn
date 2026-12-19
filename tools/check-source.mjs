@@ -90,7 +90,7 @@ for(const needle of ['shopeeSchedule','/api/connections/shopee-schedule',
   'lastAutoDateKey','shopeeRunPromise','selectedShopeeTargets']){
   if(!serverJs.includes(needle)){console.error('Lịch Shopee server thiếu',needle);errors++;}
 }
-for(const needle of ['Cập nhật Shopee hằng ngày','vtShopeeTime','vtShopeeRunNow','Cập nhật ngay']){
+for(const needle of ['Cập nhật shop hằng ngày','vtShopeeTime','vtShopeeRunNow','Cập nhật ngay']){
   if(!connJs.includes(needle)){console.error('Lịch Shopee giao diện thiếu',needle);errors++;}
 }
 // Màn trống giữ khung bảng/lịch/biểu đồ + lịch đăng kí trống đầy đủ.

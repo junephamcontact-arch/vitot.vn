@@ -1,6 +1,6 @@
-# Vitot — app mới v1.191226.7
+# Vitot — app mới v1.191226.8
 
-**Phiên bản hiện tại: `v1.191226.7`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
+**Phiên bản hiện tại: `v1.191226.8`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
 
 Quy tắc tăng phiên bản app mới: dạng `v<phiên bản chính>.<DDMMYY>.<số thứ tự 1–99>`. Mỗi bản phát hành tăng số cuối; sau `v1.191226.99` bản kế tiếp là `v2.191226.1` (tăng phiên bản chính, số cuối về 1; đoạn ngày là ngày phát hành). Nguồn version duy nhất phía trình duyệt: `src/config/app-config.js` (`VITOT_APP_VERSION`).
 
@@ -101,3 +101,4 @@ Nếu tạo thủ công: **New → Web Service** → chọn repo `vitot.vn`, Run
 - **Màn trống giữ khung (v1.191226.7):** Đăng kí lịch chưa kết nối vẫn hiện lịch tháng đủ thứ/ngày + ô chọn tháng, lịch tuần đủ 7 ngày + ô chọn tuần + lọc bộ phận; nhãn “Chưa kết nối dữ liệu” nhỏ, không che lịch. Rà toàn bộ màn trống: bảng giữ đầu cột + dòng khung, biểu đồ giữ khung vùng vẽ, lịch giữ ô ngày; chỉ số liệu/tên/đơn demo bị bỏ.
 - **Chọn nền tảng, mỗi API một form riêng (v1.191226.7):** Thêm kết nối chọn Pancake POS (API Key → quét shop tick), Pancake Inbox (Page ID + Access Token → trang), Neon (chuỗi kết nối → quét database/schema/bảng tick, **chỉ đọc metadata**), Google Sheets (link + tên tab; có API Key Google quét đủ tab), Google Drive (link thư mục; có API Key quét file/thư mục con), Shopee (Shop ID + Partner ID/Key + Access Token, ký HMAC kiểm tra shop), Khác (địa chỉ API + cách gửi khóa/header). Chỉ mục đã tick mới đồng bộ.
 - **Loading cập nhật mọi deploy (v1.191226.7):** kiểm tra bản mới mỗi 30 giây + khi quay lại tab/focus/có mạng; có bản mới hiện **Đang cập nhật bản cũ → bản mới**, lưu thao tác đang làm (màn, cuộn, ô nhập/lọc/tick chọn — không lưu PIN/mật khẩu/API Key) rồi tải lại 1 lần; mở lại khôi phục thao tác và báo **Đã cập nhật bản cũ → bản mới**.
+- **Nhận diện shop Shopee (v1.191226.8):** shop đã tick nhận diện theo mã (kể cả dạng chuỗi) hoặc tên chứa Shopee; lưu kèm tên shop đã tick, panel **Cập nhật shop hằng ngày** áp cho mọi shop đã tick (Shopee chỉ là một trường hợp, shop mới tick tự hiện dữ liệu không cần sửa code), hiện tên + ID + số đơn/sản phẩm đọc được từng shop; chưa khớp thì app tự quét lại quyền một lượt trước khi báo lỗi.
