@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.20
+# Kiểm tra — app mới v1.191226.21
 
-Phiên bản hiện tại `v1.191226.20`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.21`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -122,3 +122,12 @@ Phiên bản hiện tại `v1.191226.20`; sau `v1.191226.99` là `v2.191226.1`.
 - 11 màn HCNS/Admin nhân sự nối hr.people/attendance/leave/contracts/payroll/schedule + workflow.
 - Form Thêm/Sửa nhân sự, hợp đồng, lương, chốt kỳ, hình thức mặc định, duyệt nghỉ lưu server.
 - Checklist từng bộ phận: `docs/checklist-demo-v20.md`.
+
+## v1.191226.21
+- Sửa gốc màn trắng toàn hệ thống (HCNS Nhân sự v20): chồng lớp async,
+  cache độc 15 phút, ACL server cắt hr.* của bộ phận thường, wanted
+  rỗng rò khóa, timer mất lượt trước auth, lớp trống gọt form/nút.
+- Kiểm: `npm run check`, `npm run build`, harness mock đủ nguồn
+  (POS shop tick, 4 Neon Sale/Kho/Ship/Nhân Viên, Inbox/Sheets/Drive/
+  Shopee) quét từng bộ phận/màn PC + Mobile, đếm màn trắng oan.
+- Checklist từng bộ phận: `docs/checklist-demo-v21.md`.

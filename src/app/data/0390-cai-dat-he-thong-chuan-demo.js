@@ -18,6 +18,8 @@
   function e(s){return esc(String(s==null?"":s));}
   function fmt(n){return Number(n||0).toLocaleString("vi-VN");}
   function api(path,body){
+    if(window.vitotApiFetch)
+      return window.vitotApiFetch(path,body,{headers:{"X-Vitot-Request":"1"}});
     return fetch(path,{method:body?"POST":"GET",credentials:"same-origin",
       headers:body?{"Content-Type":"application/json","X-Vitot-Request":"1"}:{},
       body:body?JSON.stringify(body):undefined})
@@ -31,9 +33,19 @@
       "cai-dat-tai-khoan":"hr.people","cai-dat-phan-quyen":"hr.people",
       "cai-dat-du-lieu":"ops.today"}[state.screen]||"";
     return Promise.all([api("/api/settings"),
-      keys?api("/api/data?keys="+encodeURIComponent(keys)).catch(function(){return{datasets:{}};})
+      keys?api("/api/data?keys="+encodeURIComponent(keys))
+          .catch(function(err){return{datasets:{},dataError:err.message};})
         :Promise.resolve({datasets:{}})])
-      .then(function(x){cache={set:x[0],data:x[1]};cacheAt=Date.now();return cache;});
+      .then(function(x){
+        var ctx={set:x[0],data:x[1],dataError:x[1].dataError||""};
+        /* v21: không đệm lỗi/rỗng 15 phút (cache độc). */
+        var ds=x[1].datasets||{};
+        var useful=!keys||Object.keys(ds).some(function(k){
+          return ds[k]&&!ds[k].missing
+            &&((ds[k].rows&&ds[k].rows.length)||Number(ds[k].total)>0
+              ||Number(ds[k].orders)>0||ds[k].workflow);});
+        if(useful&&!ctx.dataError){cache=ctx;cacheAt=Date.now();}
+        return ctx;});
   }
   function people(ctx){
     var hr=ctx.data.datasets&&ctx.data.datasets["hr.people"];
@@ -617,11 +629,24 @@
       "cai-dat-du-lieu":html06,"cai-dat-nhat-ky":html07,
       "cai-dat-giao-dien":html08}[state.screen];
     if(!html)return;
-    host.innerHTML=html(ctx);
+    host.innerHTML=(ctx.dataError
+      ?panel("alert","Dữ liệu thật chưa về được",ctx.dataError,
+        pill("Lỗi","red"),row("Khung cấu hình vẫn giữ nguyên",
+          "Bấm Thử lại để lấy dữ liệu thật",
+          '<button type="button" class="btn tinted sm" data-vt-set-retry>'
+          +'<span class="btn-label">Thử lại</span></button>'))
+      :"")+html(ctx);
     bind(ctx);
+    var rb=host.querySelector("[data-vt-set-retry]");
+    if(rb)rb.addEventListener("click",function(){refresh(true);});
   }
+  var setAuthRetry=function(){refresh(false);};
   function refresh(force){
-    if(!document.body.classList.contains("authed")||!isSet())return;
+    if(!document.body.classList.contains("authed")){
+      if(window.vitotWhenAuthed)window.vitotWhenAuthed(setAuthRetry);
+      return;
+    }
+    if(!isSet())return;
     var seq=++renderSeq,forScreen=state.screen;
     load(force).then(function(ctx){
       if(seq===renderSeq&&state.screen===forScreen&&isSet())render(ctx);

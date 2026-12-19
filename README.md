@@ -1,6 +1,6 @@
-# Vitot — app mới v1.191226.20
+# Vitot — app mới v1.191226.21
 
-**Phiên bản hiện tại: `v1.191226.20`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
+**Phiên bản hiện tại: `v1.191226.21`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
 
 Quy tắc tăng phiên bản app mới: dạng `v<phiên bản chính>.<DDMMYY>.<số thứ tự 1–99>`. Mỗi bản phát hành tăng số cuối; sau `v1.191226.99` bản kế tiếp là `v2.191226.1` (tăng phiên bản chính, số cuối về 1; đoạn ngày là ngày phát hành). Nguồn version duy nhất phía trình duyệt: `src/config/app-config.js` (`VITOT_APP_VERSION`).
 
@@ -121,3 +121,4 @@ Nếu tạo thủ công: **New → Web Service** → chọn repo `vitot.vn`, Run
 - **Giảm gọi nguồn + đối chiếu app cũ (v1.191226.19):** June đã gỡ cổng POS, app không tự kết nối lại, màn phụ thuộc POS hiện Chưa kết nối POS trung tính. Bỏ tự làm mới 10 giây/2 phút, đệm 15 phút, chỉ lấy khi mở màn hoặc bấm Làm mới, đứng yên một màn 0 lượt gọi sau lượt đầu. Đối chiếu app cũ → app mới đạt/thiếu ở `docs/doi-chieu-app-cu.md`.
 
 - **HCNS chuẩn demo (v1.191226.20):** Nhân sự/Lương-Thưởng-Phạt 13 cột/Nghỉ phép/Hợp đồng hồ sơ/Chấm công/Lịch/Hình thức mặc định dùng dữ liệu Neon + workflow/settings lưu database, đúng bảng/cột demo, không panel thô; checklist toàn hệ thống ở `docs/checklist-demo-v20.md`.
+- **Chống màn trắng toàn hệ thống (v1.191226.21):** sửa gốc chồng lớp async/cache độc/ACL lệch/timer mất lượt trước auth; ánh xạ khóa theo quy tắc mọi màn menu, dataset thiếu nguồn hiện khung form mẫu + trạng thái + Thử lại, lớp cuối 0392 bảo đảm không màn trắng oan. Checklist: `docs/checklist-demo-v21.md`.

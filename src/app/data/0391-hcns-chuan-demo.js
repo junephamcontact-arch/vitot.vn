@@ -22,8 +22,10 @@
     "hcns:cham-cong":"cham-cong","hcns:lich-lam-viec":"lich",
     "hcns:nghi-phep":"nghi-phep","hcns:hop-dong":"hop-dong",
     "hcns:luong":"luong",
+    "admin:nhan-su":"nhan-su","admin:tong-quan-nhan-su":"tong-quan",
     "admin:nghi-phep":"nghi-phep","admin:hop-dong":"hop-dong",
     "admin:luong":"luong","admin:ca-chuan":"ca-chuan",
+    "giamdoc:nhan-su":"nhan-su","giamdoc:tong-quan-nhan-su":"tong-quan",
     "giamdoc:nghi-phep":"nghi-phep","giamdoc:hop-dong":"hop-dong",
     "giamdoc:luong":"luong","giamdoc:ca-chuan":"ca-chuan"};
   var DOC_ITEMS=["Bản sao CCCD","Giấy khám sức khỏe","Sơ yếu lí lịch","Ảnh thẻ"];
@@ -84,6 +86,8 @@
     var m=s.match(/(\d{1,2}):(\d{2})/);return m?m[1]+":"+m[2]:"";}
   function canEdit(){return state.dept==="hcns"||state.dept==="admin";}
   function api(path,body){
+    if(window.vitotApiFetch)
+      return window.vitotApiFetch(path,body,{headers:{"X-Vitot-Request":"1"}});
     return fetch(path,{method:body?"POST":"GET",credentials:"same-origin",
       headers:body?{"Content-Type":"application/json","X-Vitot-Request":"1"}:{},
       body:body?JSON.stringify(body):undefined})
@@ -96,9 +100,18 @@
     return Promise.all([
       api("/api/data?keys="+encodeURIComponent(KEYS)+(force?"&force=1":""))
         .catch(function(err){return{ok:false,error:err.message,datasets:{}};}),
-      api("/api/workflow").catch(function(){return{};})
+      api("/api/workflow").catch(function(err){
+        return{workflowError:err.message};})
     ]).then(function(x){
-      cache=build(x[0],x[1]);cacheAt=Date.now();return cache;});
+      var ctx=build(x[0],x[1]);
+      ctx.workflowError=(x[1]&&x[1].workflowError)||"";
+      /* v21: render phần đã có (partial), KHÔNG đệm lỗi/rỗng
+         15 phút — cache độc là gốc HCNS Nhân sự trắng. */
+      var hasData=ctx.people.length||ctx.att.length||ctx.leaves.length
+        ||ctx.payroll.length||ctx.schedule.length;
+      if(hasData&&!ctx.dataError){cache=ctx;cacheAt=Date.now();}
+      else if(hasData){cache=ctx;cacheAt=Date.now()-840000;}
+      return ctx;});
   }
 
   /* ---------- Chuẩn hoá dữ liệu thật (nhiều alias cột) ---------- */
@@ -270,7 +283,12 @@
       schedule:schedule,defaults:defaults,wfHours:wfHours,
       sources:(data&&data.sources)||[],
       updatedLabel:(data&&data.updatedLabel)||"",
-      dataError:(data&&data.ok===false)?data.error:"",wf:wf||{}};
+      dataError:(data&&data.ok===false)?data.error
+        :((data&&data.datasets&&Object.keys(data.datasets).length
+          &&Object.keys(data.datasets).every(function(k){
+            return data.datasets[k]&&data.datasets[k].missing;}))
+          ?"Nguồn chưa cấp dữ liệu nhân sự cho màn này.":""),
+      wf:wf||{}};
   }
 
   /* ---------- Tính toán dùng chung ---------- */
@@ -1221,24 +1239,45 @@
   function render(ctx){
     if(!kind())return;
     rendering=true;
-    /* Gỡ panel thô của lớp dữ liệu/workflow trên màn HCNS */
-    content.querySelectorAll(".vt-workflow-panel,.vt-detail-data,"
-      +".vt-data-panel,.vt-ops-panel").forEach(function(el){el.remove();});
-    var host=content.querySelector(".vt-hr-host");
-    if(!host){
-      host=document.createElement("div");
-      host.className="vt-hr-host";
-      var head=content.querySelector(".page-head");
-      Array.prototype.slice.call(content.children).forEach(function(ch){
-        if(ch!==head)ch.remove();});
-      content.appendChild(host);
+    try{
+      var hasData=ctx.people.length||ctx.att.length||ctx.leaves.length
+        ||ctx.payroll.length||ctx.schedule.length;
+      /* v21: HCNS rỗng/lỗi không xóa panel dữ liệu thật 0388 đã đổ. */
+      if(hasData||!content.querySelector(".vt-detail-data,.vt-data-panel")){
+        content.querySelectorAll(".vt-workflow-panel,.vt-detail-data,"
+          +".vt-data-panel,.vt-ops-panel").forEach(function(el){el.remove();});
+      }
+      var host=content.querySelector(".vt-hr-host");
+      if(!host){
+        host=document.createElement("div");
+        host.className="vt-hr-host";
+        var head=content.querySelector(".page-head");
+        if(hasData){
+          Array.prototype.slice.call(content.children).forEach(function(ch){
+            if(ch!==head&&!ch.classList.contains("vt-src-bar"))ch.remove();});
+        }
+        content.appendChild(host);
+      }
+      host.innerHTML=srcNote(ctx)+RENDER[kind()](ctx);
+      bind(host,ctx);
+      content.querySelectorAll(".page-head p,.page-head .sub,.src-tag")
+        .forEach(function(el){
+          if(/Chưa kết nối/.test(el.textContent))
+            el.textContent=ctx.dataError
+              ?"Dữ liệu thật chưa về được"
+              :"Dữ liệu thật HCNS · cập nhật "+(ctx.updatedLabel||"");
+        });
+    }finally{
+      setTimeout(function(){rendering=false;},60);
     }
-    host.innerHTML=srcNote(ctx)+RENDER[kind()](ctx);
-    bind(host,ctx);
-    setTimeout(function(){rendering=false;},60);
   }
+  var hrAuthRetry=function(){refresh(false);};
   function refresh(force){
-    if(!document.body.classList.contains("authed")||!kind())return;
+    if(!document.body.classList.contains("authed")){
+      if(window.vitotWhenAuthed)window.vitotWhenAuthed(hrAuthRetry);
+      return;
+    }
+    if(!kind())return;
     var myKey=key(),mySeq=++seq;
     load(force).then(function(ctx){
       if(mySeq===seq&&key()===myKey)render(ctx);
@@ -1590,11 +1629,23 @@
           ".vt-workflow-panel,.vt-detail-data,.vt-data-panel,.vt-ops-panel"))
           dirty=true;
         else if(t&&t.closest&&t.closest(".vt-hr-host"))dirty=true;
+        /* v21: panel chèn sau nằm ở addedNodes, không ở target. */
+        (m.addedNodes||[]).forEach(function(n){
+          if(n.nodeType!==1)return;
+          if(n.matches&&n.matches(
+            ".vt-workflow-panel,.vt-detail-data,.vt-data-panel,.vt-ops-panel"))
+            dirty=true;
+          if(n.querySelector&&n.querySelector(
+            ".vt-workflow-panel,.vt-detail-data,.vt-data-panel,.vt-ops-panel"))
+            dirty=true;
+        });
       });
       if(!dirty)return;
       clearTimeout(mutTimer);
       mutTimer=setTimeout(function(){
-        if(kind()&&cache&&!rendering)render(cache);
+        if(kind()&&cache&&!rendering
+          &&(cache.people.length||cache.att.length||cache.leaves.length
+            ||cache.payroll.length||cache.schedule.length))render(cache);
       },250);
     });
     obs.observe(content,{childList:true,subtree:true,characterData:true});

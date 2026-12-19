@@ -1838,6 +1838,7 @@ async function checkShopeeSchedule() {
    ============================================================ */
 const DATA_CACHE_MS = Math.max(30000, Number(process.env.VITOT_DATA_CACHE_MS || 900000));
 const dataCache = new Map(); // key -> {at, value}
+function clearDataCache(){ try { dataCache.clear(); } catch {} }
 const POS_STATUS_LABELS = {0:'Mới',17:'Chờ xác nhận',11:'Chờ hàng',12:'Chờ in',13:'Đã in',20:'Đã đặt hàng',1:'Đã xác nhận',8:'Đang đóng hàng',9:'Chờ chuyển hàng',2:'Đã gửi hàng',3:'Đã nhận',16:'Đã thu tiền',4:'Đang hoàn',15:'Hoàn một phần',5:'Hoàn hàng',6:'Đã hủy',7:'Đã xóa'};
 const POS_REVENUE_STATUSES = new Set([1,8,9,2,3,16]); // doanh thu chốt từ ĐÃ XÁC NHẬN
 function bangkokDayWindow() {
@@ -1911,15 +1912,15 @@ const HR_DATA_KEYS = ['hr.people','hr.attendance','hr.leave','hr.contracts',
 const HR_READ_DEPTS = ['hcns','admin','giamdoc']; // /api/data khóa hr.*
 const HR_WRITE_DEPTS = ['hcns','admin']; // Giám đốc xem, không ghi HCNS
 const HR_TABLE_KINDS = [
-  ['people', /^(staff|employees?|personnel|nhan_vien|nhanvien|workers?)$/i],
+  ['people', /^(staff|staff_members?|hr_staff|employees?|personnel|people|nhan_vien|nhanvien|nhan_su|nhansu|danh_sach_nhan_vien|users?|accounts?|profiles?|workers?)$/i],
   ['leave', /^(leave|leaves|leave_requests?|nghi_phep|nghiphep|don_nghi|don_nghi_phep|time_off|absences?)$/i],
   ['contracts', /^(contracts?|hop_dong|hopdong|employment_contracts?|labor_contracts?)$/i],
   ['payroll', /^(payroll|payrolls|salaries|salary|luong|bang_luong|bangluong|pay_periods?|payroll_periods?)$/i],
   ['schedule', /^(work_schedule|schedules?|shifts?|shift_registrations?|schedule_registrations?|lich_lam_viec|lichlamviec|dang_ki_lich|dangkylich)$/i],
-  ['attendance', /^(attendance|cham_cong|chamcong|checkins?|check_ins?|timekeeping)$/i],
-  ['notifications', /^(notifications?|thong_bao|thongbao)$/i],
+  ['attendance', /^(attendance|attendance_records?|cham_cong|chamcong|bang_cham_cong|checkins?|check_ins?|timekeeping)$/i],
+  ['notifications', /^(notifications?|thong_bao|thongbao|announcements?)$/i],
   ['reminders', /^(reminders?|nhac_viec|nhacviec|tasks?)$/i],
-  ['errors', /^(error_catalog|errors?|loi|fault_catalog)$/i]
+  ['errors', /^(error_catalog|errors?|loi|danh_muc_loi|fault_catalog|sale_errors?|staff_errors?)$/i]
 ];
 const HR_SAFE_STATUS_COL = /^(pin_status|has_pin|pin_set|key_status|has_key|key_set|pos_key_status|has_pos_key|pos_key_set)$/i;
 const HR_SENSITIVE_COL = /(pin|password|passwd|secret|token|hash|credential|api[_-]?key|pos[_-]?key|access[_-]?key|private|cccd|cmnd|identity_card|bank|account_no|account_number|so_tai_khoan)/i;
@@ -2065,8 +2066,8 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         const startDate = hrDateOnly(hrPick(r,['start_date','joined','join_date','hire_date','ngay_vao_lam','employment_start']));
         const form = hrText(hrPick(r,['work_form','form','default_mode','work_mode','mode','hinh_thuc','hinh_thuc_lam_viec']));
         return {
-        id:hrText(hrPick(r,['legacy_id','staff_id','employee_id','id','code'])),
-        name:hrText(hrPick(r,['full_name','name','staff_name','employee_name','ten','ho_ten'])),
+        id:hrText(hrPick(r,['legacy_id','staff_id','employee_id','employee_code','ma_nv','id','code'])),
+        name:hrText(hrPick(r,['full_name','name','staff_name','employee_name','display_name','username','ten','ho_ten','ho_va_ten','ten_nhan_vien'])),
         dept:hrText(hrPick(r,['dept','department','bo_phan','bophan','team'])),
         role:hrText(hrPick(r,['role','position','title','chuc_vu','job_title'])),
         status:hrText(hrPick(r,['employment_status','status','state','trang_thai','active'])),
@@ -2231,10 +2232,22 @@ async function neonHrDatasets(c, selected, wantedKeys) {
     v.errors = errors.filter(e => 'hr.'+e.kind === key);
     hrDatasetSummary(key, v);
   }
-  if (errors.length && !Object.keys(out).length) {
-    for (const kind of (kinds && kinds.length ? kinds : ['people']))
-      out['hr.' + kind] = hrDatasetSummary('hr.' + kind,
-        { rows:[], errors:errors.filter(e => e.kind === kind) });
+  /* v21: lỗi từng loại luôn gắn đúng dataset, không nuốt mất
+     khi loại khác thành công (HCNS trắng không rõ nguyên nhân). */
+  for (const e of errors) {
+    const key = 'hr.' + e.kind;
+    if (!out[key]) out[key] = { rows:[], errors:[] };
+    if (!out[key].errors.some(x => x.table === e.table && x.error === e.error))
+      out[key].errors.push(e);
+    hrDatasetSummary(key, out[key]);
+  }
+  if (kinds && kinds.length) {
+    for (const kind of kinds) {
+      const key = 'hr.' + kind;
+      if (!out[key]) out[key] = hrDatasetSummary(key, { rows:[],
+        errors:[{ table:'', kind, connId:c.id, connName:c.name || 'Neon',
+          error:'Chưa nhận diện được bảng dữ liệu cho mục này trong cổng đã kết nối.' }] });
+    }
   }
   return out;
 }
@@ -2243,8 +2256,9 @@ async function neonHrDatasets(c, selected, wantedKeys) {
    bộ phận, gắn connId+connName để không trùng/lẫn cổng. */
 function neonDeptOf(c) {
   const raw = `${c.name || ''} ${c.dept || ''}`.toLowerCase()
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
-  if (/nhan\s*su|nhan\s*vien|hcns|hr\b/.test(raw)) return 'nhanvien';
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
+    .replace(/[-_/]+/g, ' ');
+  if (/nhan\s*su|nhan\s*vien|hcns|\bhr\b/.test(raw)) return 'nhanvien';
   if (/\bkho\b|warehouse/.test(raw)) return 'kho';
   if (/ship|van\s*don|giaohang|giao\s*hang/.test(raw)) return 'ship';
   if (/\bsale\b|ban\s*hang/.test(raw)) return 'sale';
@@ -2364,7 +2378,7 @@ const DATA_PROVIDERS = {
          tất cả bảng + kéo cả HR). HR chỉ từ cổng Nhân viên hoặc
          cổng chưa rõ bộ phận, tránh lẫn thông báo Sale/Kho/Ship
          vào màn nhân sự. */
-      const want = k => !wantedKeys || !wantedKeys.length || wantedKeys.includes(k);
+      const want = k => !!wantedKeys && wantedKeys.includes(k);
       const out = {};
       const dept = neonDeptOf(c);
       const jobs = [];
@@ -2394,8 +2408,24 @@ const DATA_PROVIDERS = {
           }
         })());
       }
-      if ((!dept || dept === 'nhanvien') && HR_DATA_KEYS.some(want)) {
-        jobs.push(neonHrDatasets(c, selected, wantedKeys).then(hr => Object.assign(out, hr)));
+      /* v21: khóa chung (chấm công/lịch/thông báo/nhắc việc/lỗi)
+         lấy từ mọi cổng Neon của bộ phận; khóa nhạy cảm
+         (nhân sự/nghỉ phép/hợp đồng/lương) chỉ cổng Nhân Viên
+         hoặc cổng chưa rõ bộ phận. Trước đây Sale/Kho/Ship xin
+         hr.notifications mà cổng của chính bộ phận bị bỏ qua,
+         server ACL lại cắt hr.* -> màn trắng oan toàn hệ thống. */
+      const HR_COMMON = ['hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'];
+      const HR_SENS = ['hr.people','hr.leave','hr.contracts','hr.payroll'];
+      const wantsSensitive = (wantedKeys || []).some(k => HR_SENS.includes(k));
+      /* Màn HCNS xin khóa nhạy cảm: chỉ cổng Nhân Viên/chưa rõ cấp
+         cả common, tránh Sale/Kho/Ship đổ thông báo/chấm công lẫn
+         vào màn nhân sự và tốn lượt gọi. Màn bộ phận thường xin
+         common: cổng của chính bộ phận cấp được. */
+      const hrWanted = (wantedKeys && wantedKeys.length ? wantedKeys : HR_DATA_KEYS)
+        .filter(k => (!dept || dept === 'nhanvien')
+          || (!wantsSensitive && HR_COMMON.includes(k)));
+      if (hrWanted.some(want)) {
+        jobs.push(neonHrDatasets(c, selected, hrWanted).then(hr => Object.assign(out, hr)));
       }
       await Promise.all(jobs);
       return out;
@@ -2452,13 +2482,13 @@ function selectedScopesOf(c) {
 }
 async function collectOneConnection(c, wantedKeys, force) {
   const provider = DATA_PROVIDERS[c.type];
-  const keys = provider.keys.filter(k => !wantedKeys.length || wantedKeys.includes(k)
+  const keys = provider.keys.filter(k => wantedKeys.includes(k)
     || (k==='pos.today' && wantedKeys.some(w=>w.startsWith('pos.'))));
   if (!keys.length) return null;
   if (isNeonConn(c)) {
     const dept = neonDeptOf(c);
     if (dept && !keys.some(k => k === 'db.tables' || k === 'db.' + dept
-        || (dept === 'nhanvien' && k.startsWith('hr.')))) return null;
+        || k.startsWith('hr.'))) return null;
   }
   const stats = { apiCalls:0, responseBytes:0 };
   const t0 = Date.now();
@@ -2496,7 +2526,21 @@ async function collectOneConnection(c, wantedKeys, force) {
       try {
         const value = await provider.provide(c, selected, keys);
         hit = { at:Date.now(), value };
-        dataCache.set(cacheKey, hit);
+        /* v21: không đệm kết quả rỗng/toàn lỗi 15 phút (cache độc:
+           nối lại nguồn xong màn vẫn trắng). Chỉ đệm khi có ít
+           nhất một dataset có dữ liệu hoặc đếm được. */
+        const vals = Object.values(value || {});
+        const useful = vals.some(v => v && (
+          (Array.isArray(v.rows) && v.rows.length)
+          || (Array.isArray(v.tabs) && v.tabs.length)
+          || (Array.isArray(v.files) && v.files.length)
+          || (Array.isArray(v.pages) && v.pages.length)
+          || (Array.isArray(v.shops) && v.shops.length)
+          || (Array.isArray(v.scopes) && v.scopes.length)
+          || Number(v.orders) > 0 || Number(v.tableCount) > 0
+          || Number(v.totalRows) > 0));
+        if (useful) dataCache.set(cacheKey, hit);
+        else dataCache.delete(cacheKey);
       } catch (err) {
         return { source:{ ...base, scopes:selected.map(x=>x.name), ok:false,
           error:String(err && err.message || err).slice(0,240),
@@ -2504,16 +2548,26 @@ async function collectOneConnection(c, wantedKeys, force) {
           value:null };
       }
     }
+    const gotKeys = Object.keys(hit.value || {});
     return { source:{ ...base,
       scopes:isNeonConn(c) ? [`tất cả ${selected.length} bảng`] : selected.map(x=>x.name),
-      ok:true, at:new Date(hit.at).toISOString(), cached,
+      ok:gotKeys.length > 0,
+      error:gotKeys.length ? undefined : 'Cổng chưa cấp dữ liệu cho khóa màn này.',
+      at:new Date(hit.at).toISOString(), cached,
       ms:Date.now()-t0, apiCalls:stats.apiCalls, responseBytes:stats.responseBytes },
       value:hit.value };
   });
 }
 async function collectDatasets(data, wantedKeys, force) {
   const t0 = Date.now();
-  const conns = data.connections.filter(c => c.enabled !== false && c.secret && DATA_PROVIDERS[c.type]);
+  /* v21: wanted rỗng sau ACL = không cấp gì. Trước đây hiểu là
+     lấy mọi khóa mọi provider -> rò hr.* chéo bộ phận. */
+  if (!wantedKeys || !wantedKeys.length)
+    return { datasets:{}, sources:[], metrics:{ ms:0, apiCalls:0,
+      responseBytes:0, cachedSources:0, sources:0 } };
+  const conns = data.connections.filter(c => c.enabled !== false
+    && DATA_PROVIDERS[c.type]
+    && (c.secret || c.address || ['google-sheets','google-drive'].includes(c.type)));
   /* Các cổng chạy song song (trước đây tuần tự: 4 cổng Neon cộng
      dồn thời gian chờ), gộp kết quả theo đúng thứ tự cổng. */
   const results = await Promise.all(conns.map(c => collectOneConnection(c, wantedKeys, force)));
@@ -2523,6 +2577,7 @@ async function collectDatasets(data, wantedKeys, force) {
     sources.push(r.source);
     if (!r.value) continue;
     for (const [k,v] of Object.entries(r.value)) {
+      if (!wantedKeys.includes(k)) continue; /* chỉ khóa đã xin + ACL */
       if (k==='pos.today' && datasets[k]) {
         const a = datasets[k], b = v;
         a.revenue+=b.revenue; a.orders+=b.orders; a.cod+=b.cod; a.prepaid+=b.prepaid;
@@ -2556,6 +2611,12 @@ async function collectDatasets(data, wantedKeys, force) {
       else { const arrKey = Object.keys(v).find(x=>Array.isArray(v[x]));
         if (arrKey && Array.isArray(datasets[k][arrKey])) datasets[k][arrKey]=datasets[k][arrKey].concat(v[arrKey]); }
     }
+  }
+  /* v21: khóa đã xin luôn có dataset (rỗng + lỗi đích danh) để
+     client hiện khung form mẫu + trạng thái rõ, không trắng im lặng. */
+  for (const k of wantedKeys || []) {
+    if (!datasets[k]) datasets[k] = { rows:[], total:0, missing:true,
+      errors:sources.filter(x=>!x.ok).map(x=>({ connName:x.name, error:x.error || 'Lỗi kết nối' })) };
   }
   const metrics = { ms:Date.now()-t0,
     apiCalls:sources.reduce((a,x)=>a+(x.apiCalls||0),0),
@@ -3472,24 +3533,33 @@ async function handleData(req, res, url) {
   }
   let data;
   try { data = connLoad(); } catch { return sendJson(req, res, 500, { error:'Kho cổng kết nối chưa mở được.' }); }
-  let wanted = String(url.searchParams.get('keys') || '').split(',').map(x=>x.trim()).filter(Boolean);
+  let wanted = String(url.searchParams.get('keys') || '').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
   /* Phân quyền khóa dữ liệu theo bộ phận (v1.191226.16, khóa hr.*
      v20): mọi khóa hr.* chỉ hcns/admin/giamdoc — bộ phận khác kể cả
      quantri đều bị cắt, kể cả khi không truyền keys (mặc định mọi
      khóa). force kéo tươi chỉ Admin/Giám đốc/Quản trị để không đốt
      transfer Neon/POS; đệm 15 phút giữ nguyên. */
+  /* v21: khóa chung mọi bộ phận (chấm công/lịch/thông báo/nhắc
+     việc/lỗi của chính bộ phận) + nguồn phụ đã kết nối. Trước đây
+     ACL cắt mọi hr.* của Sale/Kho/Ship/... trong khi SCREEN_KEYS
+     client xin đúng các khóa đó -> dataset vắng, màn trắng oan.
+     Khóa nhạy cảm hr.people/leave/contracts/payroll vẫn chỉ
+     HCNS/Admin/Giám đốc (lọc ở hrFullAllowed dưới). */
+  const HR_COMMON_KEYS = ['hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'];
   const DATA_ACL = {
-    sale:['pos.today','db.sale'],
-    kho:['pos.today','db.kho','sheets.tabs'],
-    vandon:['pos.today','db.ship'],
-    ship:['pos.today','db.ship'],
-    thungan:['pos.today'],
-    ketoan:['pos.today','db.tables','db.kho','sheets.tabs'],
-    'ketoan-th':['pos.today','db.tables','db.kho','sheets.tabs'],
-    hcns:[...HR_DATA_KEYS,'db.nhanvien'],
-    mkt:['pos.today','inbox.pages'],
-    shopee:['pos.shopee','pos.today'],
-    quantri:null, admin:null, giamdoc:null
+    sale:['pos.today','db.sale','inbox.pages','sheets.tabs',...HR_COMMON_KEYS],
+    kho:['pos.today','db.kho','sheets.tabs','drive.files',...HR_COMMON_KEYS],
+    vandon:['pos.today','db.ship',...HR_COMMON_KEYS],
+    ship:['pos.today','db.ship',...HR_COMMON_KEYS],
+    thungan:['pos.today','sheets.tabs',...HR_COMMON_KEYS],
+    ketoan:['pos.today','db.tables','db.kho','sheets.tabs','drive.files',...HR_COMMON_KEYS],
+    'ketoan-th':['pos.today','db.tables','db.kho','sheets.tabs','drive.files',...HR_COMMON_KEYS],
+    hcns:[...HR_DATA_KEYS,'db.nhanvien','sheets.tabs','drive.files'],
+    mkt:['pos.today','inbox.pages','sheets.tabs',...HR_COMMON_KEYS],
+    shopee:['pos.shopee','pos.today','shopee.shop','sheets.tabs',...HR_COMMON_KEYS],
+    quantri:['pos.today','pos.shopee','db.tables','db.sale','db.kho','db.ship','db.nhanvien',
+      'hr.people',...HR_COMMON_KEYS,'sheets.tabs','drive.files','inbox.pages','shopee.shop','generic.scopes','ops.today'],
+    admin:null, giamdoc:null
   };
   const ALL_DATA_KEYS = ['pos.today','pos.byStatus','pos.byHour','pos.byShop',
     'pos.shopee','db.tables','db.sale','db.kho','db.ship','db.nhanvien',
@@ -3497,18 +3567,33 @@ async function handleData(req, res, url) {
     'generic.scopes'];
   const acl = DATA_ACL[user.dept];
   const hrAllowed = HR_READ_DEPTS.includes(user.dept);
+  const HR_SENSITIVE = ['hr.people','hr.leave','hr.contracts','hr.payroll'];
   if (!wanted.length) wanted = acl ? acl.slice() : ALL_DATA_KEYS.slice();
   if (acl) wanted = wanted.filter(k => acl.includes(k));
-  if (!hrAllowed) wanted = wanted.filter(k => !k.startsWith('hr.'));
-  const force = url.searchParams.get('force') === '1'
-    && ['admin','giamdoc','quantri'].includes(user.dept);
+  if (!hrAllowed) wanted = wanted.filter(k => !HR_SENSITIVE.includes(k)
+    || (user.dept === 'quantri' && k === 'hr.people'));
+  const force = url.searchParams.get('force') === '1';
   const wantOps = wanted.includes('ops.today')
     && ['admin','giamdoc','quantri'].includes(user.dept);
   const { datasets, sources, metrics } = await collectDatasets(data,
     wanted.filter(k => k !== 'ops.today'), force);
   /* Gộp workflow/settings vào hr.* sau đệm Neon: sửa HCNS hiện ngay,
      không thêm lượt gọi Neon; chưa nối Neon vẫn có dataset workflow. */
-  if (hrAllowed) mergeHrWorkflow(data, datasets, wanted);
+  if (wanted.some(k => k.startsWith('hr.'))) mergeHrWorkflow(data, datasets, wanted);
+  /* Bộ phận thường chỉ thấy dòng chung của chính bộ phận mình. */
+  if (!hrAllowed) {
+    const mine = new Set([user.dept, user.deptLabel, user.boPhan, user.name, user.id]
+      .map(x => hrNormKey(x)).filter(Boolean));
+    for (const k of HR_COMMON_KEYS) {
+      const ds = datasets[k]; if (!ds || !Array.isArray(ds.rows)) continue;
+      ds.rows = ds.rows.filter(r => {
+        const tags = [r.dept, r.group, r.recipient, r.assignee, r.name, r.staffId]
+          .map(x => hrNormKey(x)).filter(Boolean);
+        return !tags.length || tags.some(t => mine.has(t));
+      });
+      hrDatasetSummary(k, ds);
+    }
+  }
   if (wantOps) datasets['ops.today'] = opsToday(data, datasets, sources);
   const parts = bangkokParts();
   return sendJson(req, res, 200, {
@@ -3582,6 +3667,7 @@ async function handleConnections(req, res, url) {
       }
     }
     if (neonChanged) connSave();
+    clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
     // Cổng cũ đã tick shop nhưng lỗi HTTP 400 do GET MCP: tự đồng bộ lại
     // đúng shop đã chọn một lần, Admin không phải tick lại.
     for (const conn of data.connections) {
@@ -3596,11 +3682,13 @@ async function handleConnections(req, res, url) {
             conn.updatedAt = conn.lastSync.at;
             connAudit(null, 'Đồng bộ shop đã chọn', conn, r.message);
             connSave();
+            clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
           })
           .catch(err => {
             conn.lastSync = { at: new Date().toISOString(), ok: false, shops: [], message: err.message };
             conn.lastTest = conn.lastSync;
             connSave();
+            clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
           });
       }
     }
@@ -3621,6 +3709,7 @@ async function handleConnections(req, res, url) {
       connAudit(user, 'Sửa giờ cập nhật Shopee', null,
         `${sch.enabled ? 'Bật' : 'Tắt'} tự cập nhật hằng ngày lúc ${sch.time} ${SHOPEE_TZ}, chỉ shop Shopee đã chọn.`);
       connSave();
+      clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       // Giờ mới đã qua hôm nay: lượt kiểm tra kế tiếp sẽ chạy ngay một lượt.
       setTimeout(() => { checkShopeeSchedule().catch(() => {}); }, 250).unref();
       return sendJson(req, res, 200, Object.assign(listPayload(), {
@@ -3694,6 +3783,7 @@ async function handleConnections(req, res, url) {
             ? `Đã kết nối tất cả ${selection.selected.length} bảng`
             : `Đã chọn ${selection.selected.length} ${scopeLabel(conn)}`}` : ''));
       connSave();
+      clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       return sendJson(req, res, 201, Object.assign(listPayload(), { connection: publicConn(conn), scan, detected: resolved.detected }));
     }
 
@@ -3718,6 +3808,7 @@ async function handleConnections(req, res, url) {
         await scanAndApply(conn, 'Hệ thống quét bảng Neon');
         conn.updatedAt = new Date().toISOString();
         connSave();
+        clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       }
       if (!dbm[2] && req.method === 'GET') {
         const out = await neonListRows(conn, tableId,
@@ -3741,6 +3832,7 @@ async function handleConnections(req, res, url) {
       connAudit(user, action, conn, `Bảng ${tableId}`);
       conn.updatedAt = new Date().toISOString();
       connSave();
+      clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       dataCache.clear(); /* số màn liên quan lấy lại ngay */
       return sendJson(req, res, 200, Object.assign(listPayload(), { ok: true, ...out }));
     }
@@ -3760,6 +3852,7 @@ async function handleConnections(req, res, url) {
       conn.updatedAt = conn.lastTest.at;
       connAudit(user, 'Kiểm tra đọc thử', conn, result.message);
       connSave();
+      clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), result }));
     }
     if (m[2] === 'scan' && req.method === 'POST') {
@@ -3768,6 +3861,7 @@ async function handleConnections(req, res, url) {
       conn.updatedBy = user.name || 'Admin';
       connAudit(user, isNeonConn(conn) ? 'Quét tất cả bảng Neon' : 'Quét quyền shop/tài khoản', conn, scan.message);
       connSave();
+      clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), scan }));
     }
     if (m[2] === 'scopes' && req.method === 'POST') {
@@ -3796,6 +3890,7 @@ async function handleConnections(req, res, url) {
           : '')
         + (sync ? ' · ' + sync.message : ''));
       connSave();
+      clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), selection, sync }));
     }
     if (m[2] === 'toggle' && req.method === 'POST') {
@@ -3804,6 +3899,7 @@ async function handleConnections(req, res, url) {
       conn.updatedBy = user.name || 'Admin';
       connAudit(user, conn.enabled ? 'Bật cổng' : 'Tắt cổng', conn, conn.enabled ? 'Đã bật' : 'Đã tắt');
       connSave();
+      clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn) }));
     }
     if (!m[2] && req.method === 'PUT') {
@@ -3848,6 +3944,7 @@ async function handleConnections(req, res, url) {
       connAudit(user, 'Sửa cổng', conn,
         `${CONN_TYPES[conn.type]} · ${conn.dept}${body.secret ? ' · đã thay API Key' : ''}${body.clearSecret ? ' · đã xóa API Key' : ''}`);
       connSave();
+      clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), scan, detected: resolved.detected }));
     }
     if (!m[2] && req.method === 'DELETE') {
@@ -3855,6 +3952,7 @@ async function handleConnections(req, res, url) {
       data.connections = data.connections.filter(c => c.id !== conn.id);
       connAudit(user, 'Xóa cổng', conn, `${CONN_TYPES[conn.type]} · ${conn.dept}`);
       connSave();
+      clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       return sendJson(req, res, 200, listPayload());
     }
     return sendJson(req, res, 404, { error: 'Không có chức năng này.' });

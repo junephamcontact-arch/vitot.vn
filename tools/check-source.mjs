@@ -3,7 +3,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 const root=process.cwd();
 const manifest=JSON.parse(fs.readFileSync(path.join(root,'docs/source-manifest.json'),'utf8'));
-const files=['index.html','src/config/app-config.js',...manifest.css.map(x=>x.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0052-ket-noi-dong-bo-admin.css','src/styles/layout/0053-man-hinh-dang-tai.css','src/styles/layout/0054-lop-du-lieu-trung-tam.css',...manifest.js.map(x=>x.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0386-ket-noi-dong-bo-admin.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js','src/app/data/0388-lop-du-lieu-trung-tam.js','src/app/data/0389-chuc-nang-that-lien-bo-phan.js','src/app/data/0390-cai-dat-he-thong-chuan-demo.js','src/app/data/0391-hcns-chuan-demo.js'];
+const files=['index.html','src/config/app-config.js',...manifest.css.map(x=>x.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0052-ket-noi-dong-bo-admin.css','src/styles/layout/0053-man-hinh-dang-tai.css','src/styles/layout/0054-lop-du-lieu-trung-tam.css',...manifest.js.map(x=>x.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0386-ket-noi-dong-bo-admin.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js','src/app/data/0388-lop-du-lieu-trung-tam.js','src/app/data/0389-chuc-nang-that-lien-bo-phan.js','src/app/data/0390-cai-dat-he-thong-chuan-demo.js','src/app/data/0391-hcns-chuan-demo.js','src/app/data/0392-chong-man-trang.js'];
 let errors=0;
 for(const ref of files){
   const file=path.join(root,ref);
@@ -197,6 +197,26 @@ for(const needle of ['hr.people','hr.attendance','hr.leave','hr.contracts','hr.p
 const hrCss=fs.readFileSync(path.join(root,'src/styles/layout/0054-lop-du-lieu-trung-tam.css'),'utf8');
 for(const needle of ['vt-hr-host','vt-hr-empty','vt-hr-form']){
   if(!hrCss.includes(needle)){console.error('CSS HCNS thiếu',needle);errors++;}
+}
+// v1.191226.21: chống màn trắng toàn hệ thống, không cache độc.
+for(const needle of ['vitotApiFetch','vitotWhenAuthed','AbortController']){
+  if(!emptyJs.includes(needle)){console.error('Cơ chế fetch/auth chung thiếu',needle);errors++;}
+}
+for(const needle of ['keysForScreen','vitotScreenKeys','ensureStatusFrame','không đệm kết quả toàn dataset']){
+  if(!dataJs.includes(needle)){console.error('Ánh xạ quy tắc/chống trống 0388 thiếu',needle);errors++;}
+}
+for(const needle of ['admin:nhan-su','giamdoc:nhan-su','addedNodes','KHÔNG đệm lỗi/rỗng']){
+  if(!hrJs.includes(needle)){console.error('HCNS chống trắng thiếu',needle);errors++;}
+}
+const guardJs=fs.readFileSync(path.join(root,'src/app/data/0392-chong-man-trang.js'),'utf8');
+for(const needle of ['vt-guard-panel','vitotGuardScreen','Thử lại']){
+  if(!guardJs.includes(needle)){console.error('Lớp chống màn trắng thiếu',needle);errors++;}
+}
+for(const needle of ['HR_COMMON_KEYS','HR_SENSITIVE','missing:true','không đệm kết quả rỗng']){
+  if(!serverJs.includes(needle)){console.error('Server ACL/dataset v21 thiếu',needle);errors++;}
+}
+if(serverJs.includes("if (!hrAllowed) wanted = wanted.filter(k => !k.startsWith('hr.'))")){
+  console.error('Server còn cắt mọi hr.* của bộ phận thường');errors++;
 }
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');

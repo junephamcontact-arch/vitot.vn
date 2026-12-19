@@ -60,6 +60,67 @@
     "cai-dat-du-lieu","cai-dat-nhat-ky","cai-dat-giao-dien",
     "cai-dat-ca-nhan"];
   window.VITOT_SCREEN_DATA_KEYS=SCREEN_KEYS;
+  /* v21: ánh xạ theo quy tắc hệ thống, không vá từng màn.
+     Màn menu nào cũng có khóa nguồn hoặc trạng thái khung rõ:
+     màn chung theo tên, màn nghiệp vụ theo bộ phận, alias
+     giamdoc->admin / ketoan-th->ketoan nhất quán. */
+  function keysForScreen(){
+    var dept=state.dept==="giamdoc"?"admin"
+      :state.dept==="ketoan-th"?"ketoan":state.dept;
+    var scr=state.screen||"", key=dept+":"+scr;
+    if(SCREEN_KEYS[key])return SCREEN_KEYS[key].slice();
+    if(["cai-dat-ket-noi","cai-dat-giao-dien","cai-dat-ca-nhan"].indexOf(scr)>=0)
+      return null; /* 0386/0390 cấp khung chức năng */
+    if(scr==="cai-dat-bao-mat")return HR.concat(ATT);
+    if(scr==="cai-dat-nghiep-vu")return DBKHO.concat(ATT);
+    if(scr==="cai-dat-nhat-ky")return NOTI.concat(REM,ERR);
+    if(/thong-bao/.test(scr))return NOTI.slice();
+    if(/nhac-viec/.test(scr))return REM.slice();
+    if(/loi/.test(scr))return ERR.slice();
+    if(/cham-cong|giam-sat-cham/.test(scr))return ATT.slice();
+    if(/lich|ca-chuan/.test(scr))return HRS.concat(ATT);
+    if(/nghi-phep|don-tu/.test(scr))return HRL.slice();
+    if(/hop-dong/.test(scr))return HRC.slice();
+    if(/luong/.test(scr)&&scr!=="cay-luong-kin"&&scr!=="luong-thuong-phat"&&scr!=="luong-kin-diem-nghen")return dept==="quantri"?POS.slice():HRP.slice();
+    if(/nhan-su|nhan-vien|phan-quyen|tai-khoan/.test(scr))
+      return (dept==="admin"||dept==="hcns"||dept==="quantri")
+        ?HR.slice():ATT.concat(NOTI);
+    if(/quy-trinh/.test(scr))return []; /* khung quy trình, không nguồn số */
+    /* Hub cây chức năng Admin/Giám đốc + tiện ích chung mọi dept */
+    if(scr==="cay-luong-kin"||scr==="cay-van-hanh")
+      return (dept==="admin"||dept==="quantri")
+        ?["ops.today"].concat(NOTI,REM):NOTI.concat(REM);
+    if(scr==="kd-sale"||scr==="tong-quan-sale"||scr==="bao-cao-sale")
+      return POS.concat(DBSALE,["inbox.pages"]);
+    if(scr==="marketing")return ["inbox.pages"].concat(POS);
+    if(scr==="san-tmdt")return SP.concat(["shopee.shop"]);
+    if(scr==="vh-kho")return POS.concat(DBKHO,SH);
+    if(scr==="vh-van-don"||scr==="vh-ship")return POS.concat(DBSHIP);
+    if(scr==="hcns-nhan-su"||scr==="luong-thuong-phat")
+      return HR.concat(ATT,HRL,HRC,HRP);
+    if(scr==="ke-toan")return POS.concat(DB,DBKHO,SH);
+    if(scr==="thu-ngan")return POS.concat(SH);
+    if(scr==="tong-quan-he-thong"||scr==="bao-cao-nghiem-thu"
+      ||scr==="app-du-lieu-ket-noi"||scr==="luong-kin-diem-nghen")
+      return ALL.slice();
+    if(/cham-cong-ca-nhan/.test(scr))return ATT.slice();
+    if(/lich-lam-viec/.test(scr))return HRS.concat(ATT);
+    if(/de-xuat|phe-duyet|danh-gia|theo-doi|cai-tien|van-de/.test(scr))
+      return NOTI.concat(REM);
+    var byDept={
+      sale:POS.concat(DBSALE,["inbox.pages"]),
+      kho:POS.concat(DBKHO,SH),
+      vandon:POS.concat(DBSHIP),ship:POS.concat(DBSHIP),
+      thungan:POS.concat(SH),
+      ketoan:POS.concat(DB,DBKHO,SH),
+      hcns:HR.concat(ATT,DBNV),
+      mkt:["inbox.pages"].concat(POS,SH),
+      shopee:SP.concat(["shopee.shop"],SH),
+      quantri:ALL.slice(),admin:POS.concat(["ops.today"])
+    };
+    return (byDept[dept]||POS).slice();
+  }
+  window.vitotScreenKeys=keysForScreen;
   var cacheByKeys={}, inflightByKeys={}, timer=null;
   function fmt(n){ return Number(n||0).toLocaleString("vi-VN"); }
   function money(n){ return fmt(n)+"đ"; }
@@ -78,14 +139,26 @@
     if(!force&&hit&&Date.now()-hit.at<900000)return Promise.resolve(hit.data);
     if(inflightByKeys[keyStr])return inflightByKeys[keyStr];
     var qs=[]; if(force)qs.push("force=1"); if(keyStr)qs.push("keys="+encodeURIComponent(keyStr));
-    var p=fetch("/api/data"+(qs.length?"?"+qs.join("&"):""),{credentials:"same-origin"})
-      .then(function(r){
+    var url="/api/data"+(qs.length?"?"+qs.join("&"):"");
+    var p=(window.vitotApiFetch?window.vitotApiFetch(url)
+      :fetch(url,{credentials:"same-origin"}).then(function(r){
         return r.json().catch(function(){return {};}).then(function(j){
           if(!r.ok||!j.ok)throw new Error(j.error||("Máy chủ dữ liệu trả lỗi "+r.status));
           return j;
         });
-      })
-      .then(function(j){ cacheByKeys[keyStr]={at:Date.now(),data:j};
+      }))
+      .then(function(j){
+        /* v21: không đệm kết quả toàn dataset thiếu/rỗng-lỗi. */
+        var ds=j.datasets||{}, useful=Object.keys(ds).some(function(k){
+          var v=ds[k]; if(!v||v.missing)return false;
+          return (v.rows&&v.rows.length)||(v.tabs&&v.tabs.length)
+            ||(v.files&&v.files.length)||(v.pages&&v.pages.length)
+            ||Number(v.orders)>0||Number(v.total)>0
+            ||Number(v.tableCount)>0||Number(v.totalRows)>0
+            ||(v.byShop&&v.byShop.length)||(v.scopes&&v.scopes.length);
+        });
+        if(useful)cacheByKeys[keyStr]={at:Date.now(),data:j};
+        else delete cacheByKeys[keyStr];
         delete inflightByKeys[keyStr]; return j; })
       .catch(function(e){ delete inflightByKeys[keyStr]; throw e; });
     inflightByKeys[keyStr]=p;
@@ -238,7 +311,7 @@
     var btn=bar.querySelector("[data-vt-data-refresh]");
     if(btn)btn.addEventListener("click",function(){
       btn.disabled=true; btn.textContent="Đang tải…";
-      var keys=SCREEN_KEYS[screenKey()]||[];
+      var keys=keysForScreen()||[];
       var srcs=((payload&&payload.sources)||[]).map(function(x){return x.name;});
       var lt=(window.vitotLoading&&window.vitotLoading.task)
         ?window.vitotLoading.task("Đang làm mới dữ liệu…",
@@ -642,14 +715,43 @@
      màn ngay trong thân màn. Màn đã có nội dung thật thì thôi. */
   function datasetPanelHTML(ds){
     var parts=[];
-    if(ds["hr.people"])parts.push(["Nhân sự",hrPeopleHTML(ds["hr.people"])]);
-    if(ds["hr.attendance"])parts.push(["Chấm công",hrAttendanceHTML(ds["hr.attendance"])]);
+    function live(k){return ds[k]&&!ds[k].missing?ds[k]:null;}
+    if(live("hr.people"))parts.push(["Nhân sự",hrPeopleHTML(ds["hr.people"])]);
+    if(live("hr.attendance"))parts.push(["Chấm công",hrAttendanceHTML(ds["hr.attendance"])]);
+    [["hr.leave","Nghỉ phép / đơn từ"],["hr.contracts","Hợp đồng hồ sơ"],
+     ["hr.payroll","Lương"],["hr.schedule","Lịch làm việc"]].forEach(function(x){
+      var v=live(x[0]); if(!v)return;
+      var rows=v.rows||[];
+      parts.push([x[1],'<div class="vt-data-kpis"><div class="vt-data-kpi"><span>'
+        +esc(x[1])+'</span><b>'+fmt(v.total!=null?v.total:rows.length)
+        +'</b><small>Dữ liệu thật từ nguồn đã kết nối</small></div></div>'
+        +(rows.slice(0,50).map(function(r){
+          return '<div class="vt-data-row"><span><b>'
+            +esc(r.name||r.title||r.id||"Bản ghi")+'</b>'
+            +(r.dept?' · '+esc(r.dept):'')
+            +'</span><b>'+esc(r.status||r.from||r.date||r.period||"")+'</b></div>';
+        }).join("")||'<p class="vt-data-note">Chưa có dòng dữ liệu.</p>')]);
+    });
+    [["db.sale","Dữ liệu Sale"],["db.kho","Dữ liệu Kho"],
+     ["db.ship","Dữ liệu Ship"],["db.nhanvien","Dữ liệu Nhân viên"],
+     ["db.tables","Dữ liệu bộ phận"],["sheets.tabs","Google Sheets"],
+     ["drive.files","Google Drive"],["inbox.pages","Pancake Inbox"],
+     ["shopee.shop","Shopee"],["generic.scopes","Nguồn khác"]].forEach(function(x){
+      var v=live(x[0]); if(!v)return;
+      var n=v.totalRows!=null?v.totalRows:(v.rows?v.rows.length:
+        v.tabs?v.tabs.length:v.files?v.files.length:
+        v.pages?v.pages.length:v.scopes?v.scopes.length:v.total||0);
+      parts.push([x[1],'<div class="vt-data-kpis"><div class="vt-data-kpi"><span>'
+        +esc(x[1])+'</span><b>'+fmt(n)+'</b><small>'
+        +(v.tableCount!=null?fmt(v.tableCount)+" bảng đã kết nối · ":"")
+        +'Nguồn đã kết nối, số thật phía máy chủ</small></div></div>']);
+    });
     ["hr.notifications","hr.reminders","hr.errors"].forEach(function(k){
-      if(ds[k])parts.push([k==="hr.notifications"?"Thông báo"
+      if(live(k))parts.push([k==="hr.notifications"?"Thông báo"
         :k==="hr.reminders"?"Nhắc việc":"Danh mục lỗi",
         hrListHTML(k,ds[k])]);
     });
-    var pos=ds["pos.today"]||ds["pos.shopee"];
+    var pos=live("pos.today")||live("pos.shopee");
     if(pos){
       var st=rowsFor("status",ds), shop=rowsFor("shop",ds);
       var html='<div class="vt-data-kpis">'
@@ -669,6 +771,19 @@
       parts.push(["Đơn hàng hôm nay",html]);
     }
     return parts;
+  }
+  function ensureStatusFrame(title,msg){
+    if(SETTINGS_SCREENS.indexOf(state.screen)>=0)return;
+    if(content.querySelector(".vt-detail-data,.vt-hr-host,.vt-workflow-panel"))return;
+    var panel=document.createElement("section");
+    panel.className="panel vt-detail-data vt-status-frame";
+    panel.innerHTML='<div class="panel-head"><h3>'+esc(title)
+      +'</h3><small>Khung form mẫu</small></div>'
+      +'<div class="acc-body"><p class="vt-data-note">'+esc(msg)+'</p>'
+      +'<button type="button" class="btn small" data-vt-data-refresh="1">Thử lại</button></div>';
+    content.appendChild(panel);
+    var b=panel.querySelector("[data-vt-data-refresh]");
+    if(b)b.addEventListener("click",function(){refresh(true);});
   }
   function ensureDetailBody(payload,ds){
     /* 8 màn Cài đặt do lớp 0390 dựng đúng form mẫu demo, không
@@ -691,7 +806,12 @@
     if(!isSettingsDetail&&hasRows&&bodyText.length>=80)return;
     if(!isSettingsDetail&&bodyText.length>=240)return;
     var parts=datasetPanelHTML(ds);
-    if(!parts.length)return;
+    if(!parts.length){
+      ensureStatusFrame("Dữ liệu màn này",
+        "Chưa có nguồn cấp số cho màn này. Khung form mẫu vẫn giữ nguyên; "
+        +"kết nối nguồn ở Cài đặt rồi bấm Thử lại.");
+      return;
+    }
     /* Màn con Cài đặt chỉ lấy phần đúng nhóm của màn đó. */
     if(isSettingsDetail){
       var want={"cai-dat-tai-khoan":["Nhân sự"],
@@ -715,32 +835,53 @@
       bindHrTools(panel);
     });
   }
+  function setPageSub(txt){
+    content.querySelectorAll(".page-head p,.page-head .sub,.h-sub,.hero-sub").forEach(function(el){
+      if(/Chưa kết nối/.test(el.textContent))el.textContent=txt;
+    });
+    content.querySelectorAll(".src-tag").forEach(function(el){
+      el.textContent=txt;});
+  }
   function inject(payload,forKey){
-    var key=screenKey(), keys=SCREEN_KEYS[key];
+    var key=screenKey(), keys=keysForScreen();
     if(forKey&&forKey!==key)return;
-    if(!keys)return;
+    if(!keys){cleanupSettings(false);return;}
+    if(!keys.length){
+      showSrcBar(payload||{sources:[]},null,"Khung quy trình, không có nguồn số");
+      setPageSub("Quy trình / quy định của bộ phận");
+      cleanupSettings(false);return;
+    }
     if(!payload||!payload.ok){
       injectError("Chưa lấy được dữ liệu từ nguồn đã kết nối.",payload); return;
     }
     var present=keys.filter(function(k){
-      return payload.datasets&&payload.datasets[k]; });
+      return payload.datasets&&payload.datasets[k]
+        &&!payload.datasets[k].missing; });
     /* June đã gỡ cổng POS 20:43: màn phụ thuộc POS hiện rõ
        Chưa kết nối POS trung tính, không lỗi đỏ, không tự nối lại. */
     var posMissing=keys.some(function(k){return k.indexOf("pos.")===0;})
       &&!keys.some(function(k){return k.indexOf("pos.")===0
-        &&payload.datasets&&payload.datasets[k];});
+        &&payload.datasets&&payload.datasets[k]
+        &&!payload.datasets[k].missing;});
     if(!present.length){
       if(posMissing&&keys.every(function(k){return k.indexOf("pos.")===0;})){
         showSrcBar(payload,null,"Chưa kết nối POS");
+        setPageSub("Chưa kết nối POS");
+        ensureStatusFrame("Đơn hàng hôm nay",
+          "Chưa kết nối POS. Khung form mẫu vẫn giữ nguyên; "
+          +"Admin kết nối POS ở Cài đặt rồi bấm Thử lại.");
         cleanupSettings(false);
         return;
       }
       injectError(payload.connected
         ?"Nguồn đã kết nối nhưng chưa cấp dữ liệu cho màn này."
         :"Chưa có cổng kết nối nào đang chạy cho màn này.",payload);
+      ensureStatusFrame("Dữ liệu màn này",
+        "Nguồn chưa cấp dữ liệu cho màn này. Khung form mẫu vẫn giữ nguyên.");
       return;
     }
     showSrcBar(payload,null,posMissing?"Chưa kết nối POS":null);
+    setPageSub("Dữ liệu thật · cập nhật "+(payload.updatedLabel||""));
     /* Điền dữ liệu TRƯỚC khi dọn hộp trống: dọn trước gỡ mất
        [data-vt-empty] là điểm neo điền thân panel, màn con
        Cài đặt trống trơn dù dữ liệu đã về. */
@@ -749,15 +890,20 @@
     cleanupSettings(true);
     window.VITOT_DATA_CONNECTED=true;
   }
+  var authRetry=function(){refresh(false);};
   function refresh(force){
-    if(!document.body.classList.contains("authed"))return;
-    if(!SCREEN_KEYS[screenKey()]){ cleanupSettings(false); return; }
+    if(!document.body.classList.contains("authed")){
+      if(window.vitotWhenAuthed)window.vitotWhenAuthed(authRetry);
+      return;
+    }
+    var keys=keysForScreen();
+    if(!keys){ cleanupSettings(false); return; }
     /* Màn dùng bảng Neon: mở/làm mới là quét lại tất cả bảng,
        bảng thêm sau tự vào lớp dữ liệu không cần tick lại. */
     /* Mở màn dùng đệm 15 phút, không tự làm mới nền;
        chỉ nút Làm mới/Cập nhật ngay mới kéo tươi + quét bảng mới. */
     var forKey=screenKey();
-    fetchData(force,SCREEN_KEYS[forKey]).then(function(j){
+    fetchData(force,keys).then(function(j){
       try{inject(j,forKey);}catch(e){
         if(screenKey()===forKey)injectError("Dữ liệu đã về nhưng chưa hiện được trên màn: "+(e&&e.message||e),j);
       }

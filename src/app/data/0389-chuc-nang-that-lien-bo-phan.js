@@ -26,6 +26,7 @@
       return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
   function money(n){ return Number(n||0).toLocaleString("vi-VN")+"đ"; }
   function api(path,body){
+    if(window.vitotApiFetch)return window.vitotApiFetch(path,body);
     return fetch(path,{method:body?"POST":"GET",credentials:"same-origin",
       headers:body?{"Content-Type":"application/json"}:{},
       body:body?JSON.stringify(body):undefined})
@@ -98,6 +99,12 @@
     mkt:["tong-quan-ads"],quantri:["tong-quan-he-thong","bao-cao-giam-doc"]
   };
   function wfRelevant(){
+    /* Màn HCNS do 0391 dựng chuẩn demo; panel chuỗi ở đây chỉ
+       gây đua/gỡ lẫn nhau (gốc màn HCNS trắng). */
+    if(state.dept==="hcns")return false;
+    if((state.dept==="admin"||state.dept==="giamdoc")
+      &&["nhan-su","nghi-phep","hop-dong","luong","ca-chuan"].indexOf(state.screen)>=0)
+      return false;
     var list=WF_SCREENS[state.dept]||[];
     return list.indexOf(state.screen)>=0
       ||/de-xuat|don-tu|nghi-phep|phe-duyet|phieu-can|cham-cong|lich/.test(state.screen);
@@ -192,12 +199,17 @@
       btn.addEventListener("click",function(){ wfButton(btn); });
     });
   }
+  var wfAuthRetry=function(){loadWorkflow(false);};
   function loadWorkflow(force){
-    if(!document.body.classList.contains("authed")||!wfRelevant())return Promise.resolve(null);
+    if(!document.body.classList.contains("authed")){
+      if(window.vitotWhenAuthed)window.vitotWhenAuthed(wfAuthRetry);
+      return Promise.resolve(null);
+    }
+    if(!wfRelevant())return Promise.resolve(null);
     if(!force&&wfCache&&Date.now()-wfAt<900000){ injectWorkflow(wfCache); return Promise.resolve(wfCache); }
     var forKey=state.dept+":"+state.screen;
     return api("/api/workflow").then(function(w){
-      wfCache=w; wfAt=Date.now();
+      if(w&&w.summary){wfCache=w; wfAt=Date.now();}
       if(state.dept+":"+state.screen===forKey)injectWorkflow(w);
       return w;
     }).catch(function(e){

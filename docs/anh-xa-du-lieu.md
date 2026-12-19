@@ -1,4 +1,4 @@
-# Ánh xạ màn hình → khóa dữ liệu → nguồn cấp (v1.191226.18)
+# Ánh xạ màn hình → khóa dữ liệu → nguồn cấp (v1.191226.19)
 
 Lớp dữ liệu trung tâm: server `DATA_PROVIDERS` (mỗi loại cổng một provider),
 client `src/app/data/0388-lop-du-lieu-trung-tam.js` (`SCREEN_KEYS`).
@@ -166,3 +166,29 @@ Nhiều cổng Neon cùng lúc chạy song song, chỉ kéo khóa màn đang m�
 
 
 v1.191226.17: số thật đổ đúng form mẫu từng màn (KPI theo nhãn, bảng đúng cột, biểu đồ khung mẫu, thân panel mẫu); panel phụ chỉ nhãn nguồn nhỏ + đo hôm nay ở Admin Tổng quan/Cài đặt dữ liệu.
+
+## v1.191226.19 — Cài đặt hệ thống
+- 01/02 lấy `hr.people` Neon Nhân Viên vào đúng danh sách tài khoản/mức quyền; 06 lấy cổng thật + `ops.today`; 07 nhật ký audit kết nối + workflow; 03/05/08 là form cấu hình mẫu demo, giá trị lưu `/api/settings` phía server. Không màn cấu hình nào nhận danh sách chấm công/đơn hàng bộ phận khác.
+
+## v1.191226.21 — sửa gốc màn trắng toàn hệ thống
+
+- Client `keysForScreen()` (0388): màn menu nào cũng có khóa nguồn theo
+  quy tắc hệ thống (màn chung theo tên: thông báo/nhắc việc/lỗi/chấm
+  công/lịch/nghỉ phép/hợp đồng/lương/tài khoản/quy trình; hub cây chức
+  năng Admin; màn nghiệp vụ theo bộ phận Sale/Kho/Vận đơn/Ship/Thu
+  ngân/Kế toán/HCNS/MKT/Shopee/Quản trị), alias `giamdoc→admin`,
+  `ketoan-th→ketoan`. Màn quy trình giữ khung, không nguồn số.
+- Server ACL khớp client: khóa HR chung (`hr.attendance/schedule/
+  notifications/reminders/errors`) mọi bộ phận, lọc dòng theo bộ phận;
+  khóa nhạy cảm (`hr.people/leave/contracts/payroll`) chỉ HCNS/Admin/
+  Giám đốc (Quản trị chỉ `hr.people`). `wanted` rỗng sau ACL = không
+  cấp gì (trước đây rò mọi khóa). Dataset khóa đã xin luôn có mặt,
+  thiếu nguồn là `missing:true` + lỗi đích danh.
+- Không đệm kết quả lỗi/rỗng ở client (0388/0390/0391) và server;
+  đổi cổng kết nối xóa đệm dữ liệu; fetch có timeout + thử lại;
+  timer bắn trước auth thì chờ auth rồi chạy lại.
+- Lớp cuối 0392 chống màn trắng: thân màn vẫn trống oan thì hiện
+  khung form mẫu + trạng thái + nút Thử lại; dữ liệu thật về thì gỡ.
+- HCNS: thêm `admin:nhan-su`/`giamdoc:nhan-su` vào 0391, render phần
+  dữ liệu đã có, không xóa panel thật khi HCNS rỗng/lỗi, observer xét
+  `addedNodes`, sửa phụ đề đầu màn khi dữ liệu thật về.
