@@ -353,7 +353,7 @@
   }
   function armHealthPoll(){
     if(healthTimer)clearInterval(healthTimer);
-    healthTimer=setInterval(function(){checkHealth(false);},30000);
+    healthTimer=setInterval(function(){checkHealth(false);},300000);
   }
   armHealthPoll();
   later(function(){checkHealth(true);},2500);

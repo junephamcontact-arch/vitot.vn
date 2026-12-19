@@ -1836,7 +1836,7 @@ async function checkShopeeSchedule() {
    Kỷ luật token: chỉ cửa sổ hôm nay Asia/Bangkok, lọc ngày API,
    tổng hợp phía server, đệm 3 phút, chỉ mục đã tick.
    ============================================================ */
-const DATA_CACHE_MS = Math.max(30000, Number(process.env.VITOT_DATA_CACHE_MS || 180000));
+const DATA_CACHE_MS = Math.max(30000, Number(process.env.VITOT_DATA_CACHE_MS || 900000));
 const dataCache = new Map(); // key -> {at, value}
 const POS_STATUS_LABELS = {0:'Mới',17:'Chờ xác nhận',11:'Chờ hàng',12:'Chờ in',13:'Đã in',20:'Đã đặt hàng',1:'Đã xác nhận',8:'Đang đóng hàng',9:'Chờ chuyển hàng',2:'Đã gửi hàng',3:'Đã nhận',16:'Đã thu tiền',4:'Đang hoàn',15:'Hoàn một phần',5:'Hoàn hàng',6:'Đã hủy',7:'Đã xóa'};
 const POS_REVENUE_STATUSES = new Set([1,8,9,2,3,16]); // doanh thu chốt từ ĐÃ XÁC NHẬN

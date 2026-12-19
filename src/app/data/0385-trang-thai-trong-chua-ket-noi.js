@@ -156,7 +156,19 @@
         ||panel.classList.contains("vt-shopee-schedule"))return;
       var head=null;
       for(var i=0;i<panel.children.length;i++){
-        if(panel.children[i].classList.contains("panel-head")){head=panel.children[i];break;}
+        /* Màn con Cài đặt dùng .set-head thay .panel-head: không
+           nhận diện là xóa sạch thân panel, màn chi tiết trống
+           trơn dù dữ liệu thật đã về (lỗi June báo 20:39 19/12). */
+        if(panel.children[i].classList.contains("panel-head")
+          ||panel.children[i].classList.contains("set-head")){head=panel.children[i];break;}
+      }
+      /* Panel cấu hình Cài đặt (.set-panel/.set-body) là khung
+         chức năng: giữ nguyên hàng/nút, chữ demo được scrub ở
+         bước sau, số thật lớp dữ liệu đổ vào đúng panel này. */
+      if(panel.classList.contains("set-panel")
+        ||panel.querySelector(":scope > .set-body")){
+        if(head)head.querySelectorAll(".bdg").forEach(function(el){el.remove();});
+        return;
       }
       var title=head?head.querySelector("h3"):null;
       if(title)title.textContent=scrubText(title.textContent,true);

@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.17
+# Kiểm tra — app mới v1.191226.18
 
-Phiên bản hiện tại `v1.191226.17`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.18`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -101,8 +101,13 @@ Phiên bản hiện tại `v1.191226.17`; sau `v1.191226.99` là `v2.191226.1`.
 - Panel chuỗi tự làm mới 10 giây trên màn liên quan, màn sau thấy ngay không tải lại thủ công.
 - Harness mock auth 9 bộ phận: chuỗi đơn/cân/lịch/chấm công/đề xuất/đơn từ/hành động/restart còn dữ liệu 28/28 đạt; Chromium headless bấm Tạo đơn trên Tổng quan ghi server và hiện panel.
 
-## Đúng form mẫu + đo hoạt động hôm nay (v1.191226.17)
+## Đúng form mẫu + đo hoạt động hôm nay (v1.191226.18)
 
 - Bỏ hoàn toàn danh sách bảng thô khỏi mọi màn; server không gửi tên bảng ra client, chỉ số đếm gọn để đo nguồn.
 - Dữ liệu thật đổ đúng form mẫu: KPI theo nhãn, hero, bảng đúng cột mẫu, biểu đồ khung mẫu, thân panel mẫu; thiếu trường nguồn giữ — kèm lý do. Panel phụ chỉ là nhãn nguồn nhỏ + panel đo hôm nay ở Admin Tổng quan/Cài đặt dữ liệu.
 - Đo hoạt động hôm nay Asia/Bangkok: POS theo shop, thao tác workflow theo bộ phận, chấm công, cập nhật Shopee gần nhất, ms/lượt gọi/KB từng nguồn, lỗi nguồn hôm nay.
+
+## Thân màn chi tiết Cài đặt (v1.191226.18)
+
+- Bấm từng thẻ Cài đặt: 01 hiện danh sách nhân sự tìm/lọc, 02 vai trò, 03 chấm công, 04 cổng kết nối, 05 đơn/chấm công, 06 nguồn dữ liệu, 07 thông báo/nhắc việc/lỗi, 08 khung giao diện — thân màn không trống oan.
+- Quét màn Admin có khóa dữ liệu: thân màn có nội dung thật, không còn màn chỉ nhãn nguồn + ô tìm.

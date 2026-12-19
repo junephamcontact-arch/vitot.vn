@@ -1,4 +1,4 @@
-# Ánh xạ màn hình → khóa dữ liệu → nguồn cấp (v1.191226.17)
+# Ánh xạ màn hình → khóa dữ liệu → nguồn cấp (v1.191226.18)
 
 Lớp dữ liệu trung tâm: server `DATA_PROVIDERS` (mỗi loại cổng một provider),
 client `src/app/data/0388-lop-du-lieu-trung-tam.js` (`SCREEN_KEYS`).
@@ -162,7 +162,7 @@ POS shop đã tick → dashboard và riêng VITOT SHOPEE → màn Shopee.
 | thungan:quy-trinh-quy-dinh | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | thungan:tai-khoan | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 
-Nhiều cổng Neon cùng lúc chạy song song, chỉ kéo khóa màn đang mở, đếm bảng 1 truy vấn/database, đệm server 3 phút; `/api/data` trả `metrics` (ms, lượt gọi API, byte phản hồi nguồn, byte dữ liệu, số nguồn dùng đệm) và từng nguồn kèm ms/lượt gọi/KB/đệm hiện ở nhãn nguồn trên màn.
+Nhiều cổng Neon cùng lúc chạy song song, chỉ kéo khóa màn đang mở, đếm bảng 1 truy vấn/database, đệm client + server 15 phút, không tự làm mới nền; `/api/data` trả `metrics` (ms, lượt gọi API, byte phản hồi nguồn, byte dữ liệu, số nguồn dùng đệm) và từng nguồn kèm ms/lượt gọi/KB/đệm hiện ở nhãn nguồn trên màn.
 
 
 v1.191226.17: số thật đổ đúng form mẫu từng màn (KPI theo nhãn, bảng đúng cột, biểu đồ khung mẫu, thân panel mẫu); panel phụ chỉ nhãn nguồn nhỏ + đo hôm nay ở Admin Tổng quan/Cài đặt dữ liệu.

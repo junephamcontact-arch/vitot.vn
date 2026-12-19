@@ -7,7 +7,7 @@
    báo thành công sau khi server ghi xong. Chuỗi đầu-cuối:
    Sale -> Kho -> Vận đơn -> Ship -> Thu ngân -> Kế toán;
    cân Sale->Kho; lịch/chấm công -> HCNS/lương; đề xuất/đơn
-   từ -> phê duyệt. Panel chuỗi tự làm mới 10 giây, màn sau
+   từ -> phê duyệt. Panel chuỗi chỉ tải khi mở màn/thao tác, bấm Làm mới để lấy mới, màn sau
    thấy ngay không tải lại thủ công.
    ============================================================ */
 (function(){
@@ -116,7 +116,7 @@
       "ĐÃ GỬI HÀNG","ĐÃ NHẬN","ĐÃ THU TIỀN"];
     var h='<div class="panel-head"><h3>Chuỗi vận hành liên bộ phận</h3>'
       +'<span class="vt-data-note">Kho: '+(w.storage==="neon-ben"?"database bền":"tạm trên máy chủ")
-      +' · tự làm mới 10 giây</span></div>';
+      +' · chỉ tải khi mở màn/thao tác, bấm Làm mới để lấy mới</span></div>';
     h+='<div class="vt-wf-chain">'+chain.map(function(st){
       return '<span class="vt-wf-state"><b>'+(by[st]||0)+"</b> "+esc2(st)+"</span>";
     }).join('<span class="vt-wf-arrow">→</span>')+"</div>";
@@ -135,6 +135,7 @@
       +'<button type="button" class="btn small" data-vt-wf="proposal-create">Gửi đề xuất</button>'
       +'<button type="button" class="btn small" data-vt-wf="leave-create">Gửi đơn từ</button>'
       +'<button type="button" class="btn small" data-vt-wf="export">Xuất CSV chuỗi</button>'
+      +'<button type="button" class="btn small" data-vt-wf="refresh">Làm mới</button>'
       +"</div>";
     var orders=(w.orders||[]).slice(0,12);
     if(orders.length){
@@ -193,7 +194,7 @@
   }
   function loadWorkflow(force){
     if(!document.body.classList.contains("authed")||!wfRelevant())return Promise.resolve(null);
-    if(!force&&wfCache&&Date.now()-wfAt<8000){ injectWorkflow(wfCache); return Promise.resolve(wfCache); }
+    if(!force&&wfCache&&Date.now()-wfAt<900000){ injectWorkflow(wfCache); return Promise.resolve(wfCache); }
     var forKey=state.dept+":"+state.screen;
     return api("/api/workflow").then(function(w){
       wfCache=w; wfAt=Date.now();
@@ -226,6 +227,7 @@
   }
   function wfButton(btn){
     var kind=btn.getAttribute("data-vt-wf");
+    if(kind==="refresh"){ loadWorkflow(true); return; }
     if(kind==="order-create"){
       realModal("Tạo đơn mới","Sale tạo, Kho thấy ngay trong chuỗi",
         field("customer","Tên khách hàng")+field("phone","Số điện thoại","tel")
@@ -476,11 +478,7 @@
     return out;
   };
   window.renderScreen=renderScreen;
-  if(pollTimer)clearInterval(pollTimer);
-  pollTimer=setInterval(function(){
-    if(document.body.classList.contains("authed")&&wfRelevant()
-        &&!document.getElementById("scrim").classList.contains("on"))
-      loadWorkflow(true);
-  },10000);
+  /* Không poll workflow nền (June 20:43 giảm gọi nguồn):
+     chỉ tải khi mở màn, sau thao tác, hoặc bấm Làm mới. */
   window.vitotWorkflowRefresh=function(){return loadWorkflow(true);};
 })();

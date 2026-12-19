@@ -164,8 +164,6 @@ const wfJs=fs.readFileSync(path.join(root,'src/app/data/0389-chuc-nang-that-lien
 for(const needle of ['vt-workflow-panel','/api/workflow','/api/actions','genericForm','exportCSV','data-vt-wf']){
   if(!wfJs.includes(needle)){console.error('Chức năng thật client thiếu',needle);errors++;}
 }
-if(errors)process.exit(1);
-console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');
 // v1.191226.17: bỏ danh sách bảng thô, đổ đúng form mẫu, đo hôm nay.
 for(const bad of ['Bảng dữ liệu theo cổng','detail=(v.tables']){
   if(dataJs.includes(bad)){console.error('Còn danh sách bảng thô trên màn',bad);errors++;}
@@ -173,3 +171,14 @@ for(const bad of ['Bảng dữ liệu theo cổng','detail=(v.tables']){
 for(const needle of ['opsToday','ops.today','fillKpis','fillTables','fillPanelsAndCharts','Hoạt động hệ thống hôm nay']){
   if(!serverJs.includes(needle)&&!dataJs.includes(needle)){console.error('Đo hôm nay/form mẫu thiếu',needle);errors++;}
 }
+
+// v1.191226.18: thân màn chi tiết Cài đặt không trống oan (.set-head).
+const emptyJs18=fs.readFileSync(path.join(root,'src/app/data/0385-trang-thai-trong-chua-ket-noi.js'),'utf8');
+for(const needle of ['set-head','set-panel']){
+  if(!emptyJs18.includes(needle)){console.error('Lớp trống chưa nhận panel Cài đặt',needle);errors++;}
+}
+for(const needle of ['ensureDetailBody','vt-detail-data','.panel-head h3,.set-head h3']){
+  if(!dataJs.includes(needle)){console.error('Bảo đảm thân màn chi tiết thiếu',needle);errors++;}
+}
+if(errors)process.exit(1);
+console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');
