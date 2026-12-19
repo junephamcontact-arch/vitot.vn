@@ -4,13 +4,13 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light" />
-<link rel="icon" type="image/png" href="assets/brand/favicon.png" />
-<link rel="apple-touch-icon" href="assets/brand/favicon.png" />
-<title>Giao diện Vitot</title>
+<link rel="icon" type="image/png" href="/assets/brand/favicon.png" />
+<link rel="apple-touch-icon" href="/assets/brand/favicon.png" />
+<title>VITOT FOOD</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=Dancing+Script:wght@600;700&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="assets/app.css" />
+<link rel="stylesheet" href="/assets/app.css" />
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -78,35 +78,6 @@
 <symbol id="i-login" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></symbol>
 </defs></svg>
 
-<header class="toolbar">
-  <div class="tb-left">
-    <span class="tb-note" id="tbNote">Admin</span>
-    <div class="seg" role="group" aria-label="Chuyển bộ phận" id="deptSeg">
-      <button type="button" data-dept="admin" title="Admin · June" aria-label="Đóng vai Admin · June" aria-pressed="true">Admin</button>
-      <button type="button" data-dept="giamdoc" title="Giám đốc" aria-label="Đóng vai Giám đốc" aria-pressed="false">Giám đốc</button>
-      <button type="button" data-dept="hcns" title="HCNS · Bùi Linh" aria-label="Đóng vai HCNS · Bùi Linh" aria-pressed="false">HCNS</button>
-      <button type="button" data-dept="quantri" title="Quản trị &amp; Tối ưu · June" aria-label="Đóng vai Quản trị &amp; Tối ưu · June" aria-pressed="false">Quản trị &amp; Tối ưu</button>
-      <button type="button" data-dept="ketoan-th" title="Kế toán tổng hợp · Bùi Linh" aria-label="Đóng vai Kế toán tổng hợp · Bùi Linh" aria-pressed="false">Kế toán tổng hợp</button>
-      <button type="button" data-dept="ketoan" title="Kế toán nội bộ · Bùi Linh" aria-label="Đóng vai Kế toán nội bộ · Bùi Linh" aria-pressed="false">Kế toán nội bộ</button>
-      <button type="button" data-dept="mkt" title="MKT Ads · MKT Ads trực ca" aria-label="Đóng vai MKT Ads · MKT Ads trực ca" aria-pressed="false">MKT Ads</button>
-      <button type="button" data-dept="sale" title="Sale · Vũ Thùy Linh (nhân viên)" aria-label="Đóng vai Sale · Vũ Thùy Linh (nhân viên)" aria-pressed="false">Sale</button>
-      <button type="button" data-dept="shopee" title="Shopee · Shopee trực ca" aria-label="Đóng vai Shopee · Shopee trực ca" aria-pressed="false">Shopee</button>
-      <button type="button" data-dept="kho" title="Kho · Đoàn Thị Phương Mai (Quản lí Kho)" aria-label="Đóng vai Kho · Đoàn Thị Phương Mai (Quản lí Kho)" aria-pressed="false">Kho</button>
-      <button type="button" data-dept="vandon" title="Vận đơn · Vận đơn trực ca (quản lí đội)" aria-label="Đóng vai Vận đơn · Vận đơn trực ca (quản lí đội)" aria-pressed="false">Vận đơn</button>
-      <button type="button" data-dept="ship" title="Ship · Lê Tuấn Sơn" aria-label="Đóng vai Ship · Lê Tuấn Sơn" aria-pressed="false">Ship</button>
-      <button type="button" data-dept="thungan" title="Thu ngân · Thu ngân trực ca" aria-label="Đóng vai Thu ngân · Thu ngân trực ca" aria-pressed="false">Thu ngân</button>
-    </div>
-  </div>
-  <div class="tb-actions">
-    <div class="seg" role="group" aria-label="Chế độ xem">
-      <button type="button" id="modePc" aria-pressed="true"><svg class="ic sm"><use href="#i-monitor"/></svg>PC</button>
-      <button type="button" id="modeMobile" aria-pressed="false"><svg class="ic sm"><use href="#i-phone"/></svg>Mobile</button>
-    </div>
-    <button type="button" class="icon-btn" id="loginDemoBtn">Đăng nhập</button>
-    <button type="button" class="icon-btn" id="locDemoBtn">Khóa vị trí</button>
-    <button type="button" class="icon-btn" id="themeBtn" aria-label="Đổi sáng tối"><svg class="ic sm"><use href="#i-moon"/></svg><span id="themeLbl">Tối</span></button>
-  </div>
-</header>
 
 <section class="cfg-bar" id="cfgBar" hidden aria-label="Thanh công cụ tùy chỉnh giao diện">
   <div class="cfg-bar-head">
@@ -166,7 +137,7 @@
 <div class="stage">
   <div class="shell" id="shell" data-view-dept="admin">
     <aside class="sidebar" aria-label="Điều hướng chính">
-      <div class="brand"><div class="brand-mark"><img src="assets/brand/favicon.png" alt="Logo Vitot"></div>
+      <div class="brand"><div class="brand-mark"><img src="/assets/brand/favicon.png" alt="Logo Vitot"></div>
         <div><b>VITOT FOOD</b><span id="sideVer">App nội bộ v3.171226.187</span></div></div>
       <nav class="nav" id="sideNav"></nav>
       <button type="button" class="acct" id="sideAcct" aria-haspopup="menu" aria-expanded="false" aria-label="Tài khoản June, Admin — mở menu tài khoản"><span class="avatar" id="sideAvatar" aria-hidden="true">J</span>
@@ -175,7 +146,7 @@
 
     <div class="main">
       <div class="m-header">
-        <div class="brand-mark"><img src="assets/brand/favicon.png" alt="Logo Vitot"></div>
+        <div class="brand-mark"><img src="/assets/brand/favicon.png" alt="Logo Vitot"></div>
         <div><b>VITOT FOOD</b><span id="mVer">App nội bộ v3.171226.187</span></div>
         <div class="sp"></div>
         <button type="button" class="bell-btn" id="mBell" aria-label="Thông báo"><svg class="ic sm"><use href="#i-bell"/></svg><span class="bell-bdg" data-bell-bdg>3</span></button>
@@ -204,6 +175,6 @@
 </div>
 <div class="toasts notification-overlay" id="toasts" aria-live="polite"></div>
 
-<script src="assets/app.js"></script>
+<script src="/assets/app.js"></script>
 </body>
 </html>

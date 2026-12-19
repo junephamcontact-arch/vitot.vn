@@ -3,7 +3,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 const root=process.cwd();
 const manifest=JSON.parse(fs.readFileSync(path.join(root,'docs/source-manifest.json'),'utf8'));
-const files=['index.html','src/config/app-config.js',...manifest.css.map(x=>x.file),...manifest.js.map(x=>x.file)];
+const files=['index.html','src/config/app-config.js',...manifest.css.map(x=>x.file),'src/styles/layout/0050-dang-nhap-that-app-that.css',...manifest.js.map(x=>x.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js'];
 let errors=0;
 for(const ref of files){
   const file=path.join(root,ref);

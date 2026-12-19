@@ -1,0 +1,584 @@
+"use strict";
+/* ============================================================
+   ĐĂNG NHẬP THẬT + PHÂN QUYỀN BỘ PHẬN + ROUTE TỪNG MÀN
+   Lớp cuối cùng: bỏ thanh demo (chuyển bộ phận / PC–Mobile /
+   Đăng nhập / Khóa vị trí). Mở app là màn đăng nhập PIN thật;
+   bộ phận lấy từ tài khoản, không chuyển tự do. Giao diện bên
+   trong giữ nguyên demo 100%. Số liệu từng màn vẫn là snapshot
+   demo cho tới khi June chốt điểm kết nối dữ liệu từng màn.
+   ============================================================ */
+(function(){
+  var authUser=null, authDept="", authBusy=false, locWatchId=null,
+      locOk=false, lastActivityPing=0, routeReady=false;
+
+  function deviceId(){
+    try{
+      var d=localStorage.getItem("vh-device-id");
+      if(!d){
+        d="web-"+Math.random().toString(36).slice(2)+Date.now().toString(36);
+        localStorage.setItem("vh-device-id",d);
+      }
+      return d;
+    }catch(e){
+      return "web-"+Math.random().toString(36).slice(2)+Date.now().toString(36);
+    }
+  }
+
+  function api(path,opts){
+    opts=opts||{};
+    var ctl=(typeof AbortController!=="undefined")?new AbortController():null;
+    var timer=ctl?setTimeout(function(){try{ctl.abort();}catch(e){}},opts.timeoutMs||25000):null;
+    return fetch(path,{
+      method:opts.method||"GET",
+      credentials:"same-origin",
+      headers:{"Content-Type":"application/json"},
+      body:opts.body==null?undefined:JSON.stringify(opts.body),
+      signal:ctl?ctl.signal:undefined
+    }).then(function(r){
+      if(timer)clearTimeout(timer);
+      return r.json().catch(function(){return {};}).then(function(j){
+        if(!r.ok){
+          var e=new Error(j.error||"Chưa thực hiện được, đã báo Admin");
+          e.status=r.status; e.code=j.code; e.body=j;
+          throw e;
+        }
+        return j;
+      });
+    }).catch(function(e){
+      if(timer)clearTimeout(timer);
+      if(e&&e.status)throw e;
+      var err=new Error("Mất kết nối mạng hoặc máy chủ đang chậm. Kiểm tra mạng rồi thử lại.");
+      err.code="NETWORK";
+      throw err;
+    });
+  }
+
+  /* ---------- Màn hình được phép của bộ phận đang đăng nhập ---------- */
+  function allowedScreens(dept){
+    var set={}, d=DEPTS[dept];
+    if(!d)return set;
+    set[d.home]=1; set["chuc-nang"]=1;
+    if(d.bell)set[d.bell]=1;
+    if(d.acct)set[d.acct]=1;
+    (d.tabs||[]).forEach(function(t){ if(t[0]&&t[0]!=="FAB")set[t[0]]=1; });
+    (d.groups||[]).forEach(function(g){
+      (g[1]||[]).forEach(function(it){ if(it[0])set[it[0]]=1; });
+    });
+    var prefix=(dept==="giamdoc"?"admin":dept)+":";
+    if(typeof S!=="undefined")Object.keys(S).forEach(function(k){
+      if(k.indexOf(prefix)===0)set[k.slice(prefix.length)]=1;
+    });
+    return set;
+  }
+  function screenAllowed(screen){
+    return !!allowedScreens(authDept)[screen];
+  }
+  function routePath(){
+    return "/"+authDept+"/"+state.screen;
+  }
+  function parseRoute(){
+    var parts=location.pathname.split("/").filter(Boolean);
+    if(parts.length>=2)return {dept:parts[0],screen:parts[1]};
+    if(parts.length===1)return {dept:parts[0],screen:""};
+    return {dept:"",screen:""};
+  }
+
+  /* ---------- Overlay đăng nhập / khóa vị trí / đổi PIN bắt buộc ----------
+     Dùng đúng class giao diện demo, bỏ chữ demo và PIN mẫu. */
+  function ensureAuthOverlays(){
+    var old=$("loginOverlay"); if(old)old.remove();
+    var oldLoc=$("locOverlay"); if(oldLoc)oldLoc.remove();
+    var wrap=document.createElement("div");
+    wrap.innerHTML=
+    '<div class="overlay login-overlay" id="loginOverlay" role="dialog" aria-modal="true" aria-labelledby="loginTitle">'
+    +'<div class="login-shell">'
+    +'<svg class="login-leaf login-leaf-1" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19C5 10 11 4 20 4c0 9-6 15-15 15Z"/><path d="M5 19C8 14 12 10 17 7"/></svg><svg class="login-leaf login-leaf-2" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19C5 10 11 4 20 4c0 9-6 15-15 15Z"/><path d="M5 19C8 14 12 10 17 7"/></svg><svg class="login-leaf login-leaf-3" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19C5 10 11 4 20 4c0 9-6 15-15 15Z"/><path d="M5 19C8 14 12 10 17 7"/></svg>'
+    +'<section class="login-brand" aria-label="Vitot Food">'
+    +'<img class="login-brand-logo" src="/assets/brand/logo-vitot.png" alt="Logo Vitot">'
+    +'<div class="login-brand-name">VITOT FOOD</div>'
+    +'<p class="login-slogan">Cùng nhau kiến tạo giá trị bền vững</p>'
+    +'<span class="login-slogan-line" aria-hidden="true"></span>'
+    +'<ul class="login-values">'
+    +'<li><span class="login-value-ic">'+ic("shield")+'</span><span>An toàn<br>minh bạch</span></li>'
+    +'<li><span class="login-value-ic">'+ic("zap")+'</span><span>Hiệu quả<br>vượt trội</span></li>'
+    +'<li><span class="login-value-ic">'+ic("handshake")+'</span><span>Phát triển<br>bền vững</span></li>'
+    +'</ul></section>'
+    +'<div class="overlay-card login-card"><img class="ov-logo" src="/assets/brand/logo-vitot.png" alt="Logo Vitot">'
+    +'<h2 id="loginTitle">VITOT FOOD</h2><p class="ov-sub">Món ngon nổi tiếng</p>'
+    +'<div class="ov-err" id="loginErr" role="alert"></div><div class="ov-ok" id="loginOk"></div>'
+    +'<div id="loginMain">'
+    +'<div class="field"><div class="login-pin-head"><label for="loginPin">PIN</label>'
+    +'<button type="button" class="login-forgot" id="loginForgot">Quên PIN?</button></div>'
+    +'<div class="secret-wrap"><input id="loginPin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="Nhập PIN">'
+    +'<button type="button" class="eye-btn" id="loginEye" aria-label="Hiện hoặc che PIN" aria-pressed="false">'+ic("eye","sm")+'</button></div></div>'
+    +'<p class="login-hint">Nhập PIN rồi bấm Đăng nhập.</p>'
+    +'<div class="login-status" id="loginStatus" role="status" aria-live="polite"></div>'
+    +'<button type="button" class="btn primary login-submit" id="loginSubmit" disabled>'+ic("login","sm")+'<span class="btn-label">Đăng nhập</span></button>'
+    +'</div>'
+    +'<div class="login-forgot-panel" id="loginForgotPanel" hidden>'
+    +'<b>Quên PIN</b><p>Nhập họ tên và bộ phận, Admin sẽ cấp PIN tạm dùng một lần, hết hạn 30 phút. Nhận PIN trực tiếp từ Admin — không gửi PIN qua Facebook.</p>'
+    +'<div class="field"><label for="loginForgotName">Họ tên</label>'
+    +'<input id="loginForgotName" type="text" autocomplete="name" placeholder="Họ tên của bạn"></div>'
+    +'<div class="field"><label for="loginForgotDept">Bộ phận</label>'
+    +'<select id="loginForgotDept"><option value="">Chọn bộ phận</option></select></div>'
+    +'<button type="button" class="btn primary" id="loginForgotSend"><span class="btn-label">Gửi yêu cầu tới Admin</span></button>'
+    +'<button type="button" class="btn gray sm" id="loginForgotBack"><span class="btn-label">Quay lại đăng nhập</span></button></div>'
+    +'<div class="login-forgot-panel" id="loginChangePanel" hidden>'
+    +'<b>Đặt PIN mới</b><p>Tài khoản cần đặt PIN 6 số mới trước khi dùng app.</p>'
+    +'<div class="field"><label for="loginCurPin">PIN hiện tại</label>'
+    +'<input id="loginCurPin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="PIN hiện tại"></div>'
+    +'<div class="field"><label for="loginNewPin">PIN mới 6 số</label>'
+    +'<input id="loginNewPin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="PIN mới 6 số"></div>'
+    +'<div class="field"><label for="loginNewPin2">Nhập lại PIN mới</label>'
+    +'<input id="loginNewPin2" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="Nhập lại PIN mới"></div>'
+    +'<button type="button" class="btn primary" id="loginChangeSend"><span class="btn-label">Đặt PIN mới</span></button>'
+    +'</div>'
+    +'</div>'
+    +'<img class="login-veg" src="/assets/images/hero-rau-cu.jpg" alt="" aria-hidden="true">'
+    +'</div></div>'
+    +'<div class="overlay" id="locOverlay" role="dialog" aria-modal="true" aria-labelledby="locTitle">'
+    +'<div class="overlay-card"><img class="ov-logo" src="/assets/brand/favicon.png" alt="Logo Vitot">'
+    +'<h2 id="locTitle">Cần bật vị trí</h2>'
+    +'<p class="ov-sub">App cần vị trí để chấm công và giao hàng. Bật vị trí cho trình duyệt/app rồi bấm Thử lại.</p>'
+    +'<div class="ov-err" id="locErr" role="alert"></div>'
+    +'<button type="button" class="btn primary" id="locRetry"><span class="btn-label">Thử lại</span></button>'
+    +'<div style="margin-top:10px"><button type="button" class="btn gray sm" id="locLogout"><span class="btn-label">Đăng xuất</span></button></div>'
+    +'</div></div>';
+    document.body.appendChild(wrap);
+
+    $("loginEye").addEventListener("click",function(){
+      var i=$("loginPin"); i.type=i.type==="password"?"text":"password";
+      this.setAttribute("aria-pressed",i.type==="text"?"true":"false");
+      i.focus({preventScroll:true});
+    });
+    $("loginPin").addEventListener("input",function(){
+      var v=this.value.replace(/\D/g,"").slice(0,6);
+      if(this.value!==v)this.value=v;
+      syncLoginSubmit();
+    });
+    $("loginPin").addEventListener("keydown",function(e){
+      if(e.key==="Enter"){e.preventDefault();submitLogin();}
+    });
+    $("loginSubmit").addEventListener("click",submitLogin);
+    $("loginForgot").addEventListener("click",function(){
+      $("loginMain").hidden=true;
+      $("loginForgotPanel").hidden=false;
+      loginMsg("","");
+      api("/api/auth/pin-reset/options").then(function(r){
+        var sel=$("loginForgotDept");
+        sel.innerHTML='<option value="">Chọn bộ phận</option>'+(r.departments||[]).map(function(x){
+          return '<option value="'+esc(x)+'">'+esc(x)+'</option>';
+        }).join("");
+      }).catch(function(){});
+      $("loginForgotName").focus({preventScroll:true});
+    });
+    $("loginForgotBack").addEventListener("click",function(){
+      $("loginForgotPanel").hidden=true;
+      $("loginMain").hidden=false;
+      loginMsg("","");
+      $("loginPin").focus({preventScroll:true});
+    });
+    $("loginForgotSend").addEventListener("click",function(){
+      var name=$("loginForgotName").value.trim(), boPhan=$("loginForgotDept").value;
+      if(!name||!boPhan){loginMsg("err","Nhập họ tên và chọn bộ phận.");return;}
+      var btn=this; btn.disabled=true;
+      api("/api/auth/pin-reset/request",{method:"POST",body:{name:name,boPhan:boPhan}})
+        .then(function(r){
+          loginMsg("ok",r.message||"Đã gửi yêu cầu tới Admin. Nếu thông tin đúng, Admin sẽ cấp PIN tạm và chuyển cho bạn.");
+          btn.querySelector(".btn-label").textContent="Đã gửi yêu cầu tới Admin";
+        })
+        .catch(function(e){btn.disabled=false;loginMsg("err",e.message);});
+    });
+    $("loginChangeSend").addEventListener("click",submitChangePin);
+    $("locRetry").addEventListener("click",function(){checkLocation(true);});
+    $("locLogout").addEventListener("click",function(){doLogout();});
+  }
+
+  function loginMsg(kind,msg){
+    var err=$("loginErr"),ok=$("loginOk");
+    if(!err||!ok)return;
+    err.classList.toggle("on",kind==="err"&&!!msg);
+    ok.classList.toggle("on",kind==="ok"&&!!msg);
+    if(kind==="err")err.textContent=msg;
+    if(kind==="ok")ok.textContent=msg;
+  }
+  function syncLoginSubmit(){
+    var btn=$("loginSubmit"); if(!btn)return;
+    btn.disabled=authBusy||!/^\d{4,6}$/.test(($("loginPin").value||"").trim());
+  }
+  function setLoginBusy(on,msg){
+    authBusy=on;
+    var pin=$("loginPin"),forgot=$("loginForgot"),st=$("loginStatus");
+    if(pin)pin.disabled=on;
+    if(forgot)forgot.disabled=on;
+    syncLoginSubmit();
+    if(st){
+      if(on&&msg){
+        st.innerHTML='<span class="login-spin" aria-hidden="true"></span><span>'+esc(msg)+'</span>';
+        st.classList.add("on");
+      }else{st.classList.remove("on");st.innerHTML="";}
+    }
+  }
+
+  function openLogin(msg){
+    ensureAuthOverlays();
+    document.body.classList.remove("authed");
+    $("loginMain").hidden=false;
+    $("loginForgotPanel").hidden=true;
+    $("loginChangePanel").hidden=true;
+    $("loginPin").value=""; $("loginPin").disabled=false;
+    $("loginPin").type="password";
+    $("loginEye").setAttribute("aria-pressed","false");
+    $("loginForgot").disabled=false;
+    setLoginBusy(false);
+    loginMsg(msg?"err":"",msg||"");
+    $("loginOverlay").classList.add("on");
+    setTimeout(function(){var i=$("loginPin");if(i)i.focus({preventScroll:true});},60);
+  }
+  window.ensureOverlays=ensureAuthOverlays;
+  window.openLogin=openLogin;
+  window.openLocGate=function(){checkLocation(true);};
+
+  function submitLogin(){
+    if(authBusy)return;
+    var pin=($("loginPin").value||"").trim();
+    if(!/^\d{4,6}$/.test(pin))return;
+    loginMsg("","");
+    setLoginBusy(true,"Đang kiểm tra PIN…");
+    api("/api/auth/login",{method:"POST",body:{pin:pin,deviceId:deviceId()},timeoutMs:30000})
+      .then(function(r){
+        setLoginBusy(true,"Đăng nhập thành công · đang vào app");
+        return enterApp(r.user);
+      })
+      .catch(function(e){
+        setLoginBusy(false);
+        var msg=e.message||"Chưa đăng nhập được. Kiểm tra mạng rồi thử lại.";
+        if(e.body&&typeof e.body.attemptsLeft==="number"&&e.body.attemptsLeft>0)
+          msg+=" Còn "+e.body.attemptsLeft+" lần thử trước khi tạm khóa.";
+        $("loginPin").value=""; syncLoginSubmit();
+        loginMsg("err",msg);
+        $("loginPin").focus({preventScroll:true});
+      });
+  }
+
+  function submitChangePin(){
+    var cur=$("loginCurPin").value.trim(),
+        nw=$("loginNewPin").value.trim(),
+        nw2=$("loginNewPin2").value.trim();
+    if(!/^\d{4,6}$/.test(cur)){loginMsg("err","Nhập PIN hiện tại.");return;}
+    if(!/^\d{6}$/.test(nw)){loginMsg("err","PIN mới phải gồm đúng 6 chữ số.");return;}
+    if(nw!==nw2){loginMsg("err","PIN mới nhập lại chưa khớp.");return;}
+    var btn=$("loginChangeSend"); btn.disabled=true;
+    loginMsg("","");
+    api("/api/auth/change-pin",{method:"POST",body:{currentPin:cur,newPin:nw}})
+      .then(function(){
+        if(authUser)authUser.mustChangePin=false;
+        btn.disabled=false;
+        return enterApp(authUser);
+      })
+      .catch(function(e){btn.disabled=false;loginMsg("err",e.message);});
+  }
+
+  /* ---------- Cổng vị trí thật ---------- */
+  function locRequired(){
+    return !!(authUser&&authUser.locGateEnabled&&!authUser.locExempt);
+  }
+  function showLoc(msg){
+    ensureAuthOverlays();
+    var err=$("locErr");
+    if(msg){err.textContent=msg;err.classList.add("on");}
+    else err.classList.remove("on");
+    $("locOverlay").classList.add("on");
+  }
+  function hideLoc(){
+    var o=$("locOverlay"); if(o)o.classList.remove("on");
+  }
+  function geoFix(){
+    return new Promise(function(resolve){
+      if(!navigator.geolocation)return resolve({status:"unsupported"});
+      var done=false,finish=function(v){if(!done){done=true;resolve(v);}};
+      var attempt=function(high,timeoutMs,isFallback){
+        try{
+          navigator.geolocation.getCurrentPosition(function(pos){
+            var c=pos&&pos.coords,acc=c?Number(c.accuracy):NaN;
+            var fresh=pos&&pos.timestamp&&Math.abs(Date.now()-pos.timestamp)<60000;
+            var valid=c&&isFinite(c.latitude)&&isFinite(c.longitude)
+              &&!(c.latitude===0&&c.longitude===0);
+            if(fresh&&valid&&isFinite(acc)&&acc>0&&acc<=500)
+              finish({status:"ok",lat:c.latitude,lng:c.longitude,acc:Math.round(acc),ts:pos.timestamp});
+            else if(!isFallback)attempt(false,5000,true);
+            else finish({status:"inaccurate"});
+          },function(err){
+            if(err&&err.code===1){finish({status:"denied"});return;}
+            if(!isFallback){attempt(false,5000,true);return;}
+            finish({status:err&&err.code===3?"timeout":"unavailable"});
+          },{enableHighAccuracy:high,timeout:timeoutMs,maximumAge:0});
+        }catch(e){finish({status:"unsupported"});}
+      };
+      setTimeout(function(){finish({status:"timeout"});},12000);
+      attempt(true,6000,false);
+    });
+  }
+  function checkLocation(manual){
+    if(!locRequired()){locOk=true;hideLoc();return Promise.resolve(true);}
+    showLoc(manual?"":"Đang kiểm tra vị trí…");
+    return geoFix().then(function(geo){
+      if(geo.status!=="ok"){
+        locOk=false;
+        api("/api/auth/loc-verify",{method:"POST",
+          body:{status:geo.status==="denied"?"denied":"unavailable"}}).catch(function(){});
+        showLoc(geo.status==="denied"
+          ?"Chưa có vị trí · bật vị trí cho trình duyệt/app rồi bấm Thử lại"
+          :"Chưa lấy được vị trí đủ tươi và chính xác. Bật định vị rồi thử lại.");
+        return false;
+      }
+      return api("/api/auth/loc-verify",{method:"POST",body:geo})
+        .then(function(){locOk=true;hideLoc();return true;})
+        .catch(function(e){
+          locOk=false;
+          showLoc(e.message||"Bật vị trí để vào app.");
+          return false;
+        });
+    });
+  }
+  function watchLocation(){
+    if(!locRequired()||locWatchId!=null||!navigator.geolocation)return;
+    try{
+      locWatchId=navigator.geolocation.watchPosition(function(){},
+        function(err){
+          if(err&&err.code===1&&locOk){
+            locOk=false;
+            api("/api/auth/loc-verify",{method:"POST",body:{status:"denied"}}).catch(function(){});
+            showLoc("Chưa có vị trí · bật vị trí cho trình duyệt/app rồi bấm Thử lại");
+          }
+        },{enableHighAccuracy:false,maximumAge:60000,timeout:20000});
+    }catch(e){}
+  }
+
+  /* ---------- Vào app đúng bộ phận tài khoản ---------- */
+  function applyIdentity(){
+    var d=DEPTS[authDept]; if(!d||!authUser)return;
+    d.user=authUser.name||d.user;
+    d.role=authUser.role||authUser.deptLabel||d.role;
+    var parts=String(d.user).trim().split(/\s+/);
+    d.initial=(parts[parts.length-1]||"V").charAt(0).toUpperCase();
+    if(authDept==="admin"||authDept==="giamdoc"){
+      /* Tên dùng trong nội dung Admin theo đúng tài khoản. */
+      try{MY_ADMIN=d.user;}catch(e){}
+    }
+  }
+  function enterApp(user){
+    authUser=user;
+    authDept=user.dept;
+    if(!DEPTS[authDept]){
+      openLogin("Bộ phận của tài khoản này chưa được mở trên giao diện mới. Liên hệ Admin.");
+      return Promise.resolve(false);
+    }
+    if(user.mustChangePin){
+      ensureAuthOverlays();
+      document.body.classList.remove("authed");
+      $("loginMain").hidden=true;
+      $("loginForgotPanel").hidden=true;
+      $("loginChangePanel").hidden=false;
+      loginMsg("","");
+      $("loginOverlay").classList.add("on");
+      setTimeout(function(){$("loginCurPin").focus({preventScroll:true});},60);
+      return Promise.resolve(false);
+    }
+    applyIdentity();
+    var route=parseRoute();
+    var home=DEPTS[authDept].home;
+    var target=(route.dept===authDept&&route.screen&&screenAllowed(route.screen))
+      ?route.screen:home;
+    state.dept=authDept;
+    state.screen=target;
+    document.body.classList.add("authed");
+    var lo=$("loginOverlay"); if(lo)lo.classList.remove("on");
+    setLoginBusy(false);
+    applyResponsive(true);
+    try{window.scrollTo(0,0);}catch(e){}
+    renderNav();
+    renderScreen();
+    routeReady=true;
+    try{history.replaceState({vt:1,dept:authDept,screen:state.screen},"",routePath());}catch(e){}
+    lastHistoryKey=authDept+":"+state.screen;
+    if(typeof toast==="function")
+      toast("ok",authUser.name+" đã đăng nhập · "+DEPTS[authDept].name);
+    return checkLocation(false).then(function(){watchLocation();return true;});
+  }
+
+  function doLogout(){
+    api("/api/auth/logout",{method:"POST",body:{}}).catch(function(){})
+      .then(function(){
+        authUser=null; authDept=""; locOk=false; routeReady=false;
+        if(locWatchId!=null&&navigator.geolocation){
+          try{navigator.geolocation.clearWatch(locWatchId);}catch(e){}
+          locWatchId=null;
+        }
+        hideLoc();
+        try{history.replaceState({vt:1,dept:"",screen:""},"","/");}catch(e){}
+        openLogin("");
+      });
+  }
+  window.vitotLogout=doLogout;
+
+  /* ---------- Chặn chuyển bộ phận tự do ở mọi đường vào ---------- */
+  var origSetDept=setDept;
+  setDept=function(dept){
+    if(!authDept)return;
+    if(dept!==authDept){
+      if(typeof toast==="function")
+        toast("err","Tài khoản thuộc bộ phận "+DEPTS[authDept].name+", không chuyển bộ phận được.");
+      state.dept=authDept;
+      if(!screenAllowed(state.screen))state.screen=DEPTS[authDept].home;
+      renderNav(); renderScreen();
+      return;
+    }
+    origSetDept(dept);
+  };
+  window.setDept=setDept;
+
+  var origHandleAct=handleAct;
+  handleAct=function(kind,arg,label,el){
+    if(kind==="go"&&arg&&arg.indexOf(":")>0){
+      var p=arg.split(":");
+      var cross=!(p[0]===authDept||(authDept==="giamdoc"&&p[0]==="admin"));
+      if(cross){
+        if(typeof toast==="function")
+          toast("err","Tài khoản thuộc bộ phận "+DEPTS[authDept].name+", không mở màn bộ phận khác được.");
+        return;
+      }
+      arg=authDept+":"+p[1];
+    }
+    if(kind==="confirm"&&/đã đăng xuất/.test(String(arg||""))){
+      openModal("Đăng xuất","Đăng xuất khỏi app trên máy này?","","Đăng xuất",function(){
+        closeModal(); doLogout();
+      });
+      return;
+    }
+    if(kind==="form:pin"){
+      openChangePin();
+      return;
+    }
+    return origHandleAct(kind,arg,label,el);
+  };
+  window.handleAct=handleAct;
+
+  function openChangePin(){
+    openModal("Đổi PIN","PIN mới gồm đúng 6 chữ số.",
+      '<div class="field"><label for="cpCur">PIN hiện tại</label>'
+      +'<input id="cpCur" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="PIN hiện tại"></div>'
+      +'<div class="field"><label for="cpNew">PIN mới 6 số</label>'
+      +'<input id="cpNew" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="PIN mới 6 số"></div>'
+      +'<div class="field"><label for="cpNew2">Nhập lại PIN mới</label>'
+      +'<input id="cpNew2" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="Nhập lại PIN mới"></div>'
+      +'<div class="ov-err" id="cpErr" role="alert"></div>',
+      "Đổi PIN",function(){
+        var cur=$("cpCur").value.trim(),nw=$("cpNew").value.trim(),nw2=$("cpNew2").value.trim();
+        var err=$("cpErr");
+        function fail(m){err.textContent=m;err.classList.add("on");}
+        if(!/^\d{4,6}$/.test(cur))return fail("Nhập PIN hiện tại.");
+        if(!/^\d{6}$/.test(nw))return fail("PIN mới phải gồm đúng 6 chữ số.");
+        if(nw!==nw2)return fail("PIN mới nhập lại chưa khớp.");
+        api("/api/auth/change-pin",{method:"POST",body:{currentPin:cur,newPin:nw}})
+          .then(function(){closeModal();toast("ok","Đã đổi PIN đăng nhập.");})
+          .catch(function(e){fail(e.message);});
+      });
+  }
+
+  if(typeof acctMenuAction==="function"){
+    var origAcctAction=acctMenuAction;
+    acctMenuAction=function(act){
+      if(act==="logout"){
+        if(typeof closeAcctMenu==="function")closeAcctMenu(false);
+        openModal("Đăng xuất","Đăng xuất khỏi app trên máy này?","","Đăng xuất",function(){
+          closeModal(); doLogout();
+        });
+        return;
+      }
+      if(act==="pin"){
+        if(typeof closeAcctMenu==="function")closeAcctMenu(false);
+        openChangePin();
+        return;
+      }
+      return origAcctAction(act);
+    };
+    window.acctMenuAction=acctMenuAction;
+  }
+
+  /* Quét mã trong demo từng tự nhảy Kho/Ship: render lại luôn
+     kéo về đúng bộ phận tài khoản. */
+  var origRenderScreen=renderScreen;
+  renderScreen=function(opts){
+    if(authDept&&state.dept!==authDept){
+      state.dept=authDept;
+      if(!screenAllowed(state.screen))state.screen=DEPTS[authDept].home;
+    }
+    return origRenderScreen(opts);
+  };
+  window.renderScreen=renderScreen;
+
+  /* ---------- Route /<bộ-phận>/<màn> ---------- */
+  syncHistory=function(key){
+    try{history.scrollRestoration="manual";}catch(e){}
+    if(!authDept||!routeReady)return;
+    if(lastHistoryKey===key&&location.pathname===routePath())return;
+    var st={vt:1,dept:authDept,screen:state.screen};
+    try{
+      if(suppressHistoryPush||!historyReady)
+        history.replaceState(st,"",routePath());
+      else
+        history.pushState(st,"",routePath());
+      historyReady=true;
+    }catch(e){historyReady=false;}
+    lastHistoryKey=key;
+  };
+  window.syncHistory=syncHistory;
+
+  /* ---------- PC/Mobile theo bề rộng thật ---------- */
+  var lastMobile=null;
+  function applyResponsive(force){
+    var m=window.innerWidth<=767;
+    /* Đang bật tùy chỉnh trên PC thì giữ xem trước Mobile theo June. */
+    if(!force&&typeof cfgOn!=="undefined"&&cfgOn&&window.innerWidth>767)return;
+    if(force||m!==lastMobile){
+      lastMobile=m;
+      if(state.mobile!==m)setMode(m);
+    }
+  }
+  window.addEventListener("resize",function(){applyResponsive(false);});
+
+  /* Phiên không dùng 30 phút tự đăng xuất như app cũ: chỉ báo
+     hoạt động khi có thao tác thật, tối đa 1 lần/phút. */
+  function pingActivity(){
+    if(!authUser)return;
+    var now=Date.now();
+    if(now-lastActivityPing<60000)return;
+    lastActivityPing=now;
+    api("/api/auth/activity",{method:"POST",body:{}})
+      .catch(function(e){
+        if(e.status===401){
+          authUser=null; authDept="";
+          openLogin(e.message||"Đã tự đăng xuất do không sử dụng — vui lòng đăng nhập lại.");
+        }
+      });
+  }
+  ["pointerdown","keydown","touchstart"].forEach(function(ev){
+    document.addEventListener(ev,pingActivity,{passive:true});
+  });
+
+  /* ---------- Khởi động: kiểm tra phiên, chưa có thì đăng nhập ---------- */
+  document.documentElement.setAttribute("data-theme","light");
+  applyResponsive(true);
+  ensureAuthOverlays();
+  api("/api/auth/me",{timeoutMs:30000})
+    .then(function(r){return enterApp(r.user);})
+    .catch(function(e){
+      if(e.status===401||e.status===403){
+        openLogin(e.status===403?e.message:"");
+      }else{
+        openLogin("");
+        loginMsg("err","Chưa kết nối được máy chủ. Phiên vẫn được giữ — kiểm tra mạng rồi đăng nhập lại.");
+      }
+    });
+})();

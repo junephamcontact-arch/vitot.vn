@@ -1,0 +1,15 @@
+/* App thật: bỏ thanh demo, khung toàn màn hình.
+   Giao diện bên trong giữ nguyên demo 100%. */
+:root{--vt-toolbar-h:0px}
+body:not(.authed) .stage{display:none!important}
+.stage{padding:0}
+.shell{max-width:none;min-height:100dvh;border:0;border-radius:0}
+.shell.mobile{max-width:none;border-radius:0}
+/* Tùy chỉnh giao diện trên PC vẫn xem trước Mobile trong khung 420px */
+body.cfg-on .stage{padding:16px}
+body.cfg-on .shell{border:1px solid var(--border-strong);border-radius:20px;min-height:calc(100dvh - 96px)}
+body.cfg-on .shell.mobile{max-width:420px;border-radius:26px}
+.login-forgot-panel .field{margin-bottom:10px;text-align:left}
+.login-forgot-panel .field label{display:block;margin-bottom:4px;font-weight:600}
+.login-forgot-panel .field input,
+.login-forgot-panel .field select{width:100%;box-sizing:border-box}

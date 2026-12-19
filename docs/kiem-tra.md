@@ -7,3 +7,12 @@
 - Runtime: 13 bộ phận, 283 khóa màn ở cả bản gốc và bản build; không lỗi trang.
 - Đã mở trang chủ 13 bộ phận và 12 màn đại diện Admin/Sale/Kho/Vận đơn/Ship/HCNS/Kế toán/Kế toán tổng hợp/Thu ngân/Quản trị/MKT/Shopee; tiêu đề và độ dài nội dung khớp bản gốc.
 - Sau chuyển ảnh assets sang `.b64`: `npm run check` + `npm run build` đạt; ảnh giải mã trong `dist/assets/` trùng SHA-256 ảnh gốc (hash ở trên); chụp lại Chromium headless PC 1440×900 (`a22607a6…`) và Mobile 390×844 (`97b48dbd…`) từ `dist/` trùng SHA-256 từng cặp với chụp trực tiếp file demo gốc cùng cách. Toàn bộ source ngoài `dist/` là text UTF-8, không còn file binary.
+
+## Bỏ thanh demo, đăng nhập thật, phân quyền, route (19/12/2026)
+
+- Gỡ `.toolbar` (chuyển bộ phận/PC–Mobile/Đăng nhập/Khóa vị trí/Tối); PC/Mobile theo bề rộng thật, giao diện sáng, khung toàn màn hình, bên trong giữ component demo.
+- `server.js` thêm `/api/auth/*` proxy app đang dùng (`VITOT_UPSTREAM`): login/me/logout/activity/change-pin/pin-reset/loc-verify; token app cũ chỉ phía server, cookie phiên HttpOnly; bộ phận lạ bị từ chối.
+- Route `/<bộ-phận>/<màn>`; deep link màn bộ phận khác kéo về màn bộ phận tài khoản; `setDept`/nút `go dept:screen`/quét mã nhảy bộ phận đều bị chặn.
+- Kiểm bằng upstream giả lập local (không dùng PIN thật): sai PIN báo còn lần thử; Sale vào `/sale/trang-chu` tên thật, không sang Admin bằng `setDept` hay deep link; deep link `/sale/lich-lam-viec` đúng màn; Admin vào `/admin/tong-quan`; Quên PIN lấy danh sách bộ phận + gửi yêu cầu; tài khoản bắt đổi PIN đổi xong vào `/ship/don-cua-toi`; Kho bật cổng vị trí không có vị trí thì hiện màn khóa; đăng xuất về màn PIN, `/` .
+- `npm run check`: 436 file nguồn đạt. `npm run build`: 50 CSS + 385 JS, assets gắn mã phiên bản theo nội dung để trình duyệt không giữ bản cũ.
+- Số liệu từng màn vẫn snapshot demo; chưa nối dữ liệu nghiệp vụ thật.

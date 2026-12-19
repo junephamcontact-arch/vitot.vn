@@ -1,12 +1,12 @@
 # Vitot demo — source theo bộ phận và màn hình
 
-Bản tách nguyên trạng giao diện demo June gửi thành mã nguồn từng màn, giữ thứ tự CSS/JS gốc để không đổi diện mạo và hành vi. Chưa nối dữ liệu thật.
+Bản tách nguyên trạng giao diện demo June gửi thành mã nguồn từng màn, giữ thứ tự CSS/JS gốc để không đổi diện mạo bên trong. Thanh demo trên cùng đã bỏ: mở app là đăng nhập PIN thật, bộ phận lấy từ tài khoản, route từng màn `/<bộ-phận>/<màn>`, không chuyển bộ phận tự do. Số liệu từng màn vẫn là snapshot demo cho tới khi June chốt điểm kết nối dữ liệu từng màn.
 
 ## Cây thư mục
 
 ```text
 index.html                         Khung trang; build nạp bundle CSS/JS
-server.js                          Node Web Service phục vụ dist/, health /healthz
+server.js                          Node Web Service: dist/ + /api/auth/* proxy đăng nhập app cũ, health /healthz
 assets/
   brand/                           Logo, favicon (lưu .png.b64 text)
   images/                          Ảnh hero/rau củ (lưu .jpg.b64 text)
@@ -67,10 +67,16 @@ Kết quả nằm ở `dist/` gồm `index.html`, `assets/` (gồm `app.css`, `a
 
 Nếu tạo thủ công: **New → Web Service** → chọn repo `vitot.vn`, Runtime **Node**, Branch `main`, Build Command `npm run build`, Start Command `npm start`, gói **Free**. Render tự cấp biến `PORT`; server nghe `0.0.0.0:$PORT`.
 
+## Đăng nhập thật và phân quyền
+
+- `server.js` proxy PIN tới app đang dùng (`VITOT_UPSTREAM`, mặc định `https://vitot.onrender.com`): PIN, thiết bị, IP, khóa dò PIN, PIN tạm, cổng vị trí và phiên 30 phút không dùng đều theo luật app cũ.
+- Token app cũ chỉ giữ phía server; trình duyệt nhận cookie phiên `HttpOnly`. Đăng nhập ở đây thay phiên cũ của cùng tài khoản như đăng nhập app cũ (một tài khoản một phiên, thiết bị chính tự gắn lại khi đúng PIN).
+- Bộ phận giao diện lấy từ tài khoản: Admin/Giám đốc/HCNS/Quản trị & Tối ưu/Kế toán tổng hợp/Kế toán nội bộ/MKT Ads/Sale/Shopee/Kho/Vận đơn/Ship/Thu ngân. Không có thanh chuyển bộ phận; route màn bộ phận khác bị kéo về màn của bộ phận mình.
+- Quên PIN, đổi PIN, đăng xuất và cổng vị trí (khi Admin bật) là thật qua `/api/auth/*`.
+
 ## Kết nối dữ liệu thật sau này
 
 - Chỉ đặt URL công khai trong `src/config/app-config.js`.
 - Không đặt khóa Pancake POS, Neon, token hoặc secret trong mã trình duyệt/GitHub.
-- Dùng chính `server.js`/backend API giữ secret phía server, kiểm tra đăng nhập và phân quyền; frontend gọi API qua HTTPS và cấu hình CORS đúng tên miền.
 - Nối từng màn trong `src/departments/<bộ-phận>/screens/`, thay snapshot demo bằng dữ liệu API nhưng giữ nguyên component/CSS.
-- June kiểm tra dữ liệu từng màn rồi mới chốt điểm kết nối; bản này vẫn là demo snapshot.
+- June kiểm tra dữ liệu từng màn rồi mới chốt điểm kết nối; số liệu hiện tại vẫn là snapshot demo.
