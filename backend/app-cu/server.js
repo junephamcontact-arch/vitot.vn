@@ -686,25 +686,100 @@ async function persistEmergencySnapshot() {
    động Admin ở 70% (rồi 85/95). Byte ước từ kích thước hàng trả về
    phía app — chỉ để báo động sớm, số chuẩn xem Neon Console. */
 const DB4_BUDGET = { mbPerDay: 100, cuHrsPerMonth: 70, alarmPct: 70 };
-const db4Usage = {}; for (const d of DB4_ORDER) db4Usage[d] = { day: '', month: '', bytesDay: 0, bytesMonth: 0, queriesDay: 0, activeMsMonth: 0 };
-function db4Track(dept, rows, ms) {
+const neonFeatureCtx = new AsyncLocalStorage();
+const neonBuckets = new Map();
+function neonDayKey(ms) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok',
+    year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms || Date.now()));
+}
+function neonFeatureOfPath(pathname) {
+  const p = String(pathname || '');
+  if (/weigh/.test(p)) return 'Phiếu cân';
+  if (/kho|stock|process/.test(p)) return 'Kho';
+  if (/sale|promo/.test(p)) return 'Sale';
+  if (/ship|vandon|order|pos/.test(p)) return 'Ship / Vận đơn';
+  if (/messages|notif/.test(p)) return 'Thông báo';
+  if (/staff|hr|attendance|schedule/.test(p)) return 'Nhân sự / Lịch';
+  if (/auth|login|pin/.test(p)) return 'Đăng nhập';
+  if (/drive|photo|bill/.test(p)) return 'Ảnh / Drive';
+  if (/settings|connection/.test(p)) return 'Cài đặt / Kết nối';
+  return p ? 'Chức năng khác' : 'Nền / đồng bộ';
+}
+function neonBytes(v) {
+  try { return Buffer.byteLength(typeof v === 'string' ? v : JSON.stringify(v == null ? '' : v)); }
+  catch { return 0; }
+}
+function neonTrack(dept, sent, received, ms, error) {
   try {
-    const u = db4Usage[dept]; if (!u) return;
-    const now = new Date(); const day = now.toISOString().slice(0, 10), month = day.slice(0, 7);
-    if (u.day !== day) { u.day = day; u.bytesDay = 0; u.queriesDay = 0; }
-    if (u.month !== month) { u.month = month; u.bytesMonth = 0; u.activeMsMonth = 0; }
-    let bytes = 0; try { bytes = JSON.stringify(rows || []).length; } catch {}
-    u.bytesDay += bytes; u.bytesMonth += bytes; u.queriesDay++; u.activeMsMonth += Math.max(0, ms || 0);
+    const day = neonDayKey();
+    const feature = neonFeatureCtx.getStore() || 'Nền / đồng bộ';
+    const key = day + '|' + dept + '|' + feature;
+    let b = neonBuckets.get(key);
+    if (!b) { b = { day, dept, feature, sent: 0, received: 0, queries: 0, errors: 0, ms: 0 };
+      neonBuckets.set(key, b); }
+    b.sent += sent || 0; b.received += received || 0; b.queries++;
+    if (error) b.errors++;
+    b.ms += Math.max(0, ms || 0);
   } catch {}
 }
+let neonFlushBusy = false;
+async function neonFlushMetrics() {
+  if (neonFlushBusy || !neonBuckets.size) return;
+  neonFlushBusy = true;
+  const rows = [...neonBuckets.values()];
+  neonBuckets.clear();
+  try {
+    for (const dept of DB4_ORDER) {
+      const mine = rows.filter(r => r.dept === dept);
+      if (!mine.length || !DB4_URL[dept] || deptDown[dept].active) {
+        mine.forEach(r => {
+          const key = r.day + '|' + r.dept + '|' + r.feature;
+          const cur = neonBuckets.get(key);
+          if (cur) { cur.sent += r.sent; cur.received += r.received;
+            cur.queries += r.queries; cur.errors += r.errors; cur.ms += r.ms; }
+          else neonBuckets.set(key, r);
+        });
+        continue;
+      }
+      try {
+        await dbQuery(`CREATE TABLE IF NOT EXISTS vitot_transfer_metrics (
+          day_key text NOT NULL, feature text NOT NULL,
+          sent_bytes bigint NOT NULL DEFAULT 0, received_bytes bigint NOT NULL DEFAULT 0,
+          queries bigint NOT NULL DEFAULT 0, errors bigint NOT NULL DEFAULT 0,
+          duration_ms bigint NOT NULL DEFAULT 0, updated_ms bigint NOT NULL DEFAULT 0,
+          PRIMARY KEY(day_key, feature))`, [], dept);
+        for (const r of mine) {
+          await dbQuery(`INSERT INTO vitot_transfer_metrics
+            (day_key,feature,sent_bytes,received_bytes,queries,errors,duration_ms,updated_ms)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+            ON CONFLICT(day_key,feature) DO UPDATE SET
+            sent_bytes=vitot_transfer_metrics.sent_bytes+EXCLUDED.sent_bytes,
+            received_bytes=vitot_transfer_metrics.received_bytes+EXCLUDED.received_bytes,
+            queries=vitot_transfer_metrics.queries+EXCLUDED.queries,
+            errors=vitot_transfer_metrics.errors+EXCLUDED.errors,
+            duration_ms=vitot_transfer_metrics.duration_ms+EXCLUDED.duration_ms,
+            updated_ms=EXCLUDED.updated_ms`,
+            [r.day, r.feature, r.sent, r.received, r.queries, r.errors, r.ms, Date.now()], dept);
+        }
+      } catch (e) {
+        mine.forEach(r => neonBuckets.set(r.day + '|' + r.dept + '|' + r.feature, r));
+      }
+    }
+  } finally { neonFlushBusy = false; }
+}
+setInterval(() => neonFlushMetrics().catch(() => {}), 20000).unref();
+function db4Track(dept, rows, ms) { /* giữ tương thích cũ, đo chi tiết ở dbQuery */ }
 function db4BudgetStatus(dept) {
-  const u = db4Usage[dept];
-  const mbDay = u.bytesDay / 1048576;
-  const cuEst = u.activeMsMonth / 3600000; /* ước thô thời gian truy vấn, không phải CU-hrs Neon */
-  const pct = Math.max(mbDay / DB4_BUDGET.mbPerDay * 100, cuEst / DB4_BUDGET.cuHrsPerMonth * 100);
-  return { mbToday: Math.round(mbDay * 100) / 100, mbMonth: Math.round(u.bytesMonth / 1048576 * 100) / 100,
-    queriesToday: u.queriesDay, budgetMbPerDay: DB4_BUDGET.mbPerDay, budgetCuHrsPerMonth: DB4_BUDGET.cuHrsPerMonth,
-    alarm70: pct >= 70, alarm85: pct >= 85, alarm95: pct >= 95 };
+  const today = neonDayKey();
+  let bytes = 0, queries = 0;
+  for (const b of neonBuckets.values())
+    if (b.dept === dept && b.day === today) {
+      bytes += b.sent + b.received; queries += b.queries;
+    }
+  const mbDay = bytes / 1048576;
+  return { mbToday: Math.round(mbDay * 100) / 100, queriesToday: queries,
+    budgetMbPerDay: DB4_BUDGET.mbPerDay,
+    alarm70: mbDay >= 70, alarm85: mbDay >= 85, alarm95: mbDay >= 95 };
 }
 /* Đêm yên tĩnh 23:00–05:30 Asia/Bangkok: việc nền không chạm Neon
    (trừ cảnh báo hàng chờ ghi POS quá hạn). Người dùng mở app vẫn
@@ -761,12 +836,23 @@ async function dbQuery(text, params, deptHint) {
   }
   const pool = dbPool(dept);
   const t0 = Date.now();
-  try { const r = await pool.query(text, params); db4Track(dept, r && r.rows, Date.now() - t0); return r; }
-  catch (e) {
+  const sent = /vitot_transfer_metrics/.test(String(text)) ? 0
+    : neonBytes(String(text)) + neonBytes(params || []);
+  try {
+    const r = await pool.query(text, params);
+    if (sent) neonTrack(dept, sent,
+      neonBytes({ rows: r && r.rows, fields: (r && r.fields || []).map(f => f.name),
+        command: r && r.command, rowCount: r && r.rowCount }), Date.now() - t0, false);
+    return r;
+  } catch (e) {
+    if (sent) neonTrack(dept, sent, neonBytes(String(e && e.message || e)), Date.now() - t0, true);
     if (isPgQuotaOrConnError(e) && !emergencyMode.probeDepth) activateEmergency(e.message, dept);
     if (!PG_CONN_ERR.test(String((e && e.message) || ''))) throw e;
     await new Promise(r => setTimeout(r, 1200));
-    const r = await pool.query(text, params); db4Track(dept, r && r.rows, Date.now() - t0); return r;
+    const t1 = Date.now();
+    const r = await pool.query(text, params);
+    if (sent) neonTrack(dept, sent, neonBytes(r && r.rows), Date.now() - t1, false);
+    return r;
   }
 }
 /* Delta theo updated_at/mã tăng: chỉ kéo dòng đổi từ mốc lần trước,
@@ -814,6 +900,19 @@ async function dbTx(fn, deptHint) {
   const dept = (deptHint && DB4_ORDER.includes(deptHint)) ? deptHint : null;
   if (!dept) throw new Error('Transaction phải chỉ rõ bộ phận Neon (ship/kho/sale/nhan_vien).');
   const client = await dbPool(dept).connect();
+  const rawQuery = client.query.bind(client);
+  client.query = async (text, params) => {
+    const t0 = Date.now();
+    const sent = /vitot_transfer_metrics/.test(String(text)) ? 0
+      : neonBytes(String(text)) + neonBytes(params || []);
+    try { const r = await rawQuery(text, params);
+      if (sent) neonTrack(dept, sent, neonBytes(r && r.rows), Date.now() - t0, false);
+      return r;
+    } catch (e) {
+      if (sent) neonTrack(dept, sent, neonBytes(String(e && e.message || e)), Date.now() - t0, true);
+      throw e;
+    }
+  };
   try { await client.query('BEGIN'); const out = await fn(client); await client.query('COMMIT'); return out; }
   catch (e) { try { await client.query('ROLLBACK'); } catch { /* đã rollback/hỏng kết nối */ } throw e; }
   finally { client.release(); }
@@ -2420,6 +2519,18 @@ const SYSTEM_PG_DDL = [
   `ALTER TABLE staff ADD COLUMN IF NOT EXISTS deleted_at timestamptz`,
   `ALTER TABLE staff ADD COLUMN IF NOT EXISTS deleted_by text NOT NULL DEFAULT ''`,
   `ALTER TABLE staff ADD COLUMN IF NOT EXISTS delete_reason text NOT NULL DEFAULT ''`,
+  /* v64: hồ sơ phụ nhân sự lưu bền, form sửa hiện sẵn dữ liệu. */
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS dob text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS address text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS gmail text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS joined text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS work_form text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS work_time text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS contract_type text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS contract_end text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS doc text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS doc_due text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS base_salary numeric NOT NULL DEFAULT 0`,
   `CREATE TABLE IF NOT EXISTS audit_log (
      id bigserial PRIMARY KEY, at_text text NOT NULL DEFAULT '',
      account text NOT NULL DEFAULT '', action text NOT NULL DEFAULT '',
@@ -2924,7 +3035,7 @@ async function archiveTick() {
    đúng biểu thức của parser Sheet. Trả 'ok' | 'empty' (bảng trống). */
 async function pgLoadStaff(opts) {
   await dbEnsureSystemSchema();
-  const r = await dbQuery('SELECT legacy_id, row_no, full_name, dept, role, pin, status, phone FROM staff ORDER BY row_no, id');
+  const r = await dbQuery('SELECT legacy_id, row_no, full_name, dept, role, pin, status, phone, to_jsonb(staff) AS _row FROM staff ORDER BY row_no, id');
   if (!r.rows.length) return 'empty';
   state.staff = r.rows.map(x => ({
     id: String(x.legacy_id || ''), row: Number(x.row_no) || null,
@@ -2933,6 +3044,17 @@ async function pgLoadStaff(opts) {
     pin: String(x.pin == null ? '' : x.pin),
     /* .32: SĐT hồ sơ (Admin nhập ở màn Nhân sự, không xác minh). */
     phone: String(x.phone || ''),
+    dob: String((x._row && x._row.dob) || ''),
+    address: String((x._row && x._row.address) || ''),
+    gmail: String((x._row && x._row.gmail) || ''),
+    joined: String((x._row && x._row.joined) || ''),
+    workForm: String((x._row && x._row.work_form) || ''),
+    workTime: String((x._row && x._row.work_time) || ''),
+    contractType: String((x._row && x._row.contract_type) || ''),
+    contractEnd: String((x._row && x._row.contract_end) || ''),
+    doc: String((x._row && x._row.doc) || ''),
+    docDue: String((x._row && x._row.doc_due) || ''),
+    baseSalary: Number(x._row && x._row.base_salary) || 0,
     status: String(x.status || ''), active: !/nghỉ|ngừng|inactive|đã xóa|deleted/i.test(String(x.status || ''))
   }));
   state.staffSource = 'pg';
@@ -20139,6 +20261,22 @@ async function api(req, res, url) {
     catch (e) { persisted = false; console.error('[device-policy] Ghi bền security lỗi (giữ giá trị bộ nhớ):', e.message); }
     return send(res, 200, { ok:true, persisted, deviceRegister:cur.deviceRegister!==false, shipDeviceExempt:cur.shipDeviceExempt!==false });
   }
+  if (p === '/api/internal/schedule-policy' && method === 'POST') {
+    /* v63: lớp ngoài đồng bộ khóa/mở đăng kí lịch qua secret nội
+       bộ + loopback (như device-policy) — không mượn token Admin
+       nên June Quản trị + vai trò Admin khóa là backend cũ khóa
+       thật, nhân viên client cũ ghi lịch bị 403 tại đây. */
+    const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
+    const given = String(req.headers['x-vitot-internal'] || '');
+    const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
+    if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
+    const b = await readBody(req).catch(() => ({}));
+    if (typeof b.open !== 'boolean') return send(res, 400, { error: 'Chưa chọn mở hoặc khóa đăng kí lịch.' });
+    let persisted = true;
+    try { await setSettingJson('schedule_window', { mode: 'manual', open: b.open, by: String(b.by || 'Admin'), at: nowText() }); }
+    catch (e) { persisted = false; console.error('[schedule-policy] Ghi bền schedule_window lỗi:', e.message); }
+    return send(res, 200, { ok: true, persisted, scheduleWindow: scheduleWindowState() });
+  }
   if (p === '/api/login' && method === 'POST') {
     const ip = clientIp(req);
     const { pin, deviceId } = await readBody(req);
@@ -20555,7 +20693,7 @@ async function api(req, res, url) {
         const qty = Number(b.qty);
         if (!code || !b.lineId || !(qty > 0)) return send(res, 400, { error: 'Thiếu phiếu/dòng hoặc số kg chưa hợp lệ.' });
         const rec = await emergencyRecord({ dept: 'kho', action: 'weigh-line', user, objectId: code,
-          payload: { code, lineId: String(b.lineId), qty, clientOpId: b.clientOpId || '' } });
+          payload: { code, lineId: String(b.lineId), qty, photoFileId: String(b.photoFileId || ''), photoUrl: String(b.photoUrl || ''), photoPending: !!b.photoPending, clientOpId: b.clientOpId || '' } });
         return send(res, 200, { ok: true, emergency: true, kc: rec.id, code, lineId: String(b.lineId), qty });
       }
       if (p === '/api/weigh/line/confirm') {
@@ -23127,7 +23265,8 @@ async function adminRevFlows(tk) {
     if (!Number.isFinite(qty) || qty <= 0 || qty > 500) return send(res, 400, { error: 'Số lượng cân (kg) chưa đúng — kiểm tra lại số trên cân.' });
     const photoFileId = String(b.photoFileId || '').trim();
     const photoUrl = String(b.photoUrl || '').trim();
-    if (!photoFileId || !/^https:\/\/(drive|docs)\.google\.com\//.test(photoUrl)) return send(res, 400, { error: 'Cần chụp ảnh cân rõ sản phẩm và số cân trước khi bấm Đã cân.' });
+    const photoPending = !!b.photoPending && !photoFileId;
+    if (!photoPending && (!photoFileId || !/^https:\/\/(drive|docs)\.google\.com\//.test(photoUrl))) return send(res, 400, { error: 'Cần chụp ảnh cân rõ sản phẩm và số cân trước khi bấm Đã cân.' });
     await dbEnsureWeighSchema();
     const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_name, r.ack_by, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
     if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
@@ -23154,8 +23293,28 @@ async function adminRevFlows(tk) {
     await weighEvent(l.req_code, l.id, 'Kho đã cân', user,
       `${l.product_name} · ${weighActualDiffText(l, qty)}${Number.isFinite(machineQty) ? ` · máy đọc ${round3(machineQty)} kg` : ' · nhập tay'}`);
     audit(req, user, 'Cân hàng — đã cân', `${l.req_code} · ${l.product_name} · ${weighActualDiffText(l, qty)}`);
-    await weighNotify([l.sale_name], `Cân hàng: ${l.product_name} đã cân — ${weighActualDiffText(l, qty)} (phiếu ${l.req_code}, Kho ${user.name}). Hàng giữ giỏ ${weighHoldText(cfg)} — mở app xem ảnh và xác nhận lấy nhé. Ảnh: ${photoUrl}`);
-    return send(res, 200, { ok: true, holdUntilMs: cfg.holdMinutes === 0 ? 0 : now + cfg.holdMinutes * 60000, holdMinutes: cfg.holdMinutes });
+    await weighNotify([l.sale_name], `Cân hàng: ${l.product_name} đã cân — ${weighActualDiffText(l, qty)} (phiếu ${l.req_code}, Kho ${user.name}). Hàng giữ giỏ ${weighHoldText(cfg)} — mở app ${photoPending ? 'xem số kg, ảnh đang lưu nền' : 'xem ảnh'} và xác nhận lấy nhé.${photoPending ? '' : ' Ảnh: ' + photoUrl}`);
+    return send(res, 200, { ok: true, photoPending, holdUntilMs: cfg.holdMinutes === 0 ? 0 : now + cfg.holdMinutes * 60000, holdMinutes: cfg.holdMinutes });
+  }
+  if (p === '/api/weigh/line/photo' && method === 'POST') {
+    if (!needAct(req, res, 'weigh')) return;
+    if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới gắn ảnh cân.' });
+    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
+    const b = await readBody(req);
+    const photoFileId = String(b.photoFileId || '').trim();
+    const photoUrl = String(b.photoUrl || '').trim();
+    if (!photoFileId || !/^https:\/\/(drive|docs)\.google\.com\//.test(photoUrl))
+      return send(res, 400, { error: 'Ảnh cân chưa lưu xong trên Drive.' });
+    await dbEnsureWeighSchema();
+    const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_name FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
+    if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
+    if (!['weighed','confirmed'].includes(l.status))
+      return send(res, 400, { error: 'Dòng cân chưa lưu số kg.' });
+    await dbQuery('UPDATE weigh_lines SET photo_file_id=$2, photo_url=$3 WHERE id=$1',
+      [l.id, photoFileId, photoUrl]);
+    await weighEvent(l.req_code, l.id, 'Ảnh cân đã lưu Drive', user, l.product_name);
+    await weighNotify([l.sale_name], `Cân hàng: ảnh ${l.product_name} phiếu ${l.req_code} đã lưu xong, mở app xem ảnh nhé. Ảnh: ${photoUrl}`);
+    return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl });
   }
   if (p === '/api/weigh/line/out' && method === 'POST') {
     if (!needAct(req, res, 'weigh')) return;
@@ -29539,7 +29698,7 @@ async function adminRevFlows(tk) {
       const st = staffPinStatus(s);
       const tr = pinTempRecord(s.id);
       const tempActive = !!(tr && ((tr.status === 'issued' && Number(tr.expiresAt) > Date.now()) || tr.status === 'used'));
-      return { id: s.id, row: s.row, name: s.name, boPhan: s.boPhan, dept: s.dept, role: s.role, pinStatus: st.pinStatus, pinViewable: !!st.pinViewable, pinKind: st.pinKind, tempPinStatus: tempActive ? tr.status : '', tempPinExpiresAt: st.tempPinExpiresAt, phone: String(s.phone || ''), active: s.active, status: String(s.status || (s.active ? 'Đang làm' : 'Nghỉ việc')), deleted: /đã xóa|deleted/i.test(String(s.status || '')), posKey: shipPosPublic(s) };
+      return { id: s.id, row: s.row, name: s.name, boPhan: s.boPhan, dept: s.dept, role: s.role, pinStatus: st.pinStatus, pinViewable: !!st.pinViewable, pinKind: st.pinKind, tempPinStatus: tempActive ? tr.status : '', tempPinExpiresAt: st.tempPinExpiresAt, phone: String(s.phone || ''), dob: String(s.dob || ''), address: String(s.address || ''), gmail: String(s.gmail || ''), joined: String(s.joined || ''), startDate: String(s.joined || ''), workForm: String(s.workForm || ''), form: String(s.workForm || ''), workTime: String(s.workTime || ''), contractType: String(s.contractType || ''), contractEnd: String(s.contractEnd || ''), doc: String(s.doc || ''), docDue: String(s.docDue || ''), baseSalary: Number(s.baseSalary) || 0, active: s.active, status: String(s.status || (s.active ? 'Đang làm' : 'Nghỉ việc')), deleted: /đã xóa|deleted/i.test(String(s.status || '')), posKey: shipPosPublic(s) };
     }), source: state.staffSource, departments: departmentNames() });
   }
   if (p === '/api/staff' && method === 'POST') {
@@ -31256,8 +31415,8 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname.startsWith('/api/')) {
     res._wantGzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || '')); res._wantBrotli = /\bbr\b/.test(String(req.headers['accept-encoding'] || '')); /* v3.26: brotli ưu tiên, gzip dự phòng */
     try {
-      if (url.pathname.startsWith('/api/ship-pos/')) await mcpCtx.run({ timeoutMs: SHIP_MCP_TIMEOUT_MS }, () => api(req, res, url));
-      else await api(req, res, url);
+      if (url.pathname.startsWith('/api/ship-pos/')) await neonFeatureCtx.run('Ship / Vận đơn', () => mcpCtx.run({ timeoutMs: SHIP_MCP_TIMEOUT_MS }, () => api(req, res, url)));
+      else await neonFeatureCtx.run(neonFeatureOfPath(url.pathname), () => api(req, res, url));
     } catch (e) { send(res, 500, { error: 'Lỗi máy chủ: ' + e.message }); }
     return;
   }
