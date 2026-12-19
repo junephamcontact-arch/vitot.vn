@@ -1,0 +1,127 @@
+/* v68: lọc thời gian Lịch sử phiếu + khối trống ẩn phải ẩn thật. */
+.empty[hidden]{display:none!important}
+.vt-history-filter{display:flex;flex-wrap:wrap;align-items:center;
+  gap:6px;margin:8px 0}
+.vt-history-ranges{display:flex;flex-wrap:wrap;gap:6px}
+.vt-history-range{height:28px;min-height:28px;padding:0 12px;
+  border:1px solid var(--border-strong,#c9d8cc);border-radius:10px;
+  background:var(--surface,#fff);color:var(--text,#17231b);
+  font:inherit;font-size:13px;font-weight:600;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center}
+.vt-history-range.on{background:#1f6b2e;border-color:#1f6b2e;color:#fff}
+.vt-history-custom{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.vt-history-custom[hidden]{display:none!important}
+.vt-history-custom label{display:inline-flex;align-items:center;gap:6px;
+  font-size:13px;color:var(--muted,#5b6b60)}
+.vt-history-custom input[type="date"]{height:28px;min-height:28px;
+  padding:0 8px;border:1px solid var(--border-strong,#c9d8cc);
+  border-radius:10px;background:var(--surface,#fff);
+  color:var(--text,#17231b);font:inherit;font-size:13px}
+@media (max-width:767px){
+  .vt-history-range{height:32px;min-height:32px;padding:0 10px}
+  .vt-history-custom input[type="date"]{height:32px;min-height:32px}
+}
+@media (max-width:360px){
+  .vt-history-range{height:30px;min-height:30px;padding:0 8px;
+    font-size:12.5px}
+  .vt-history-custom input[type="date"]{height:30px;min-height:30px}
+}
+
+/* v68: biểu đồ cột tỉ lệ đặt hàng theo Sale. */
+.vt-order-chart{margin:0 0 12px;padding:12px;border:1px solid var(--border,#dbe7dd);
+  border-radius:14px;background:var(--surface,#fff)}
+.panel .vt-order-chart{margin-top:10px}
+.vt-order-chart-head{display:flex;justify-content:space-between;gap:12px;
+  align-items:flex-start;margin-bottom:10px}
+.vt-order-chart-head h3{margin:0;font-size:15px;color:var(--text,#17231b)}
+.vt-order-chart-head p{margin:3px 0 0;font-size:12.5px;
+  color:var(--muted,#5b6b60)}
+.vt-order-chart-head>b{flex:none;font-size:13px;color:#1f6b2e;
+  background:#e7f2e9;border-radius:999px;padding:4px 10px}
+.vt-order-chart-empty{margin:0;font-size:13px;color:var(--muted,#5b6b60)}
+.vt-order-chart-cols{display:flex;align-items:flex-end;gap:10px;
+  overflow-x:auto;padding:4px 2px 0;scrollbar-width:thin}
+.vt-order-col{flex:1 0 86px;max-width:150px;display:flex;
+  flex-direction:column;align-items:center;gap:3px;text-align:center}
+.vt-order-rate{font-size:15px;color:#1f6b2e;line-height:1.1}
+.vt-order-count{font-size:12px;font-weight:700;color:var(--text,#17231b)}
+.vt-order-track{width:min(54px,80%);height:118px;display:flex;
+  align-items:flex-end;background:#eef5ef;border-radius:10px 10px 4px 4px;
+  overflow:hidden}
+.vt-order-track i{display:block;width:100%;min-height:0;
+  background:linear-gradient(180deg,#2e8b47,#1f6b2e);
+  border-radius:10px 10px 0 0}
+.vt-order-sale{font-size:12.5px;font-weight:650;line-height:1.25;
+  color:var(--text,#17231b);overflow-wrap:anywhere}
+@media (max-width:767px){
+  .vt-order-chart{padding:10px}
+  .vt-order-chart-head{flex-direction:column;gap:6px}
+  .vt-order-col{flex-basis:72px}
+  .vt-order-track{height:96px;width:min(46px,80%)}
+  .vt-weigh-tab{flex:1 1 42%}
+}
+
+/* v68: bảng Key POS nhân viên 4 cột thẳng hàng PC/Mobile. */
+.vt-keypos-wrap{overflow-x:auto;margin:6px 0 10px;
+  border:1px solid var(--border,#dbe7dd);border-radius:12px;
+  background:var(--surface,#fff)}
+.vt-keypos-table{width:100%;border-collapse:collapse;table-layout:fixed;
+  font-size:13px;color:var(--text,#17231b)}
+.vt-kp-c-name{width:34%}.vt-kp-c-dept{width:22%}
+.vt-kp-c-status{width:22%}.vt-kp-c-act{width:22%}
+.vt-keypos-table th,.vt-keypos-table td{padding:8px 10px;
+  text-align:left;vertical-align:middle;
+  border-bottom:1px solid var(--border,#e3ede4);
+  overflow-wrap:anywhere}
+.vt-keypos-table thead th{background:#f2f7f2;color:#1f6b2e;
+  font-size:12.5px;font-weight:800;white-space:nowrap}
+.vt-keypos-table tbody tr:last-child td{border-bottom:0}
+.vt-keypos-table td:nth-child(3),.vt-keypos-table th:nth-child(3){
+  text-align:center}
+.vt-keypos-table td:nth-child(4),.vt-keypos-table th:nth-child(4){
+  text-align:right}
+.vt-keypos-table td b{display:block;line-height:1.3}
+.vt-keypos-table td span{display:block;margin-top:2px;font-size:12px;
+  color:var(--muted,#5b6b60);line-height:1.3}
+.vt-keypos-table .btn{white-space:nowrap}
+@media (max-width:767px){
+  .vt-keypos-table{font-size:12.5px}
+  .vt-kp-c-name{width:32%}.vt-kp-c-dept{width:20%}
+  .vt-kp-c-status{width:24%}.vt-kp-c-act{width:24%}
+  .vt-keypos-table th,.vt-keypos-table td{padding:7px 6px}
+  .vt-keypos-table thead th{font-size:12px}
+  .vt-keypos-table .btn{padding-left:8px;padding-right:8px}
+}
+.vt-keypos-table .pill{display:inline-flex;width:auto;max-width:100%;
+  justify-content:center;white-space:nowrap}
+/* Không để cơ chế bảng-thẻ chung phá 4 cột Key POS trên Mobile. */
+table.vt-keypos-table.vt-cards{display:table;width:100%}
+table.vt-keypos-table.vt-cards thead{display:table-header-group}
+table.vt-keypos-table.vt-cards tbody{display:table-row-group}
+table.vt-keypos-table.vt-cards tr{display:table-row;padding:0;margin:0;
+  border:0;border-radius:0;background:transparent}
+table.vt-keypos-table.vt-cards td{display:table-cell;width:auto;
+  border-top:0;text-align:left}
+table.vt-keypos-table.vt-cards td:nth-child(3){text-align:center}
+table.vt-keypos-table.vt-cards td:nth-child(4){text-align:right}
+table.vt-keypos-table.vt-cards td::before{content:none}
+/* JS gắn dt-table cho mọi bảng: giữ riêng Key POS dạng bảng 4 cột. */
+.shell.mobile table.vt-keypos-table.dt-table,
+table.vt-keypos-table.dt-table{display:table!important;width:100%!important}
+.shell.mobile table.vt-keypos-table.dt-table thead,
+table.vt-keypos-table.dt-table thead{display:table-header-group!important}
+.shell.mobile table.vt-keypos-table.dt-table tbody,
+table.vt-keypos-table.dt-table tbody{display:table-row-group!important}
+.shell.mobile table.vt-keypos-table.dt-table tr,
+table.vt-keypos-table.dt-table tr{display:table-row!important;
+  padding:0!important;margin:0!important;border:0!important;
+  border-radius:0!important;background:transparent!important}
+.shell.mobile table.vt-keypos-table.dt-table td,
+table.vt-keypos-table.dt-table td{display:table-cell!important;
+  width:auto!important;border-top:0!important;text-align:left}
+.shell.mobile table.vt-keypos-table.dt-table td:nth-child(3),
+table.vt-keypos-table.dt-table td:nth-child(3){text-align:center}
+.shell.mobile table.vt-keypos-table.dt-table td:nth-child(4),
+table.vt-keypos-table.dt-table td:nth-child(4){text-align:right}
+.shell.mobile table.vt-keypos-table.dt-table td::before,
+table.vt-keypos-table.dt-table td::before{content:none!important}

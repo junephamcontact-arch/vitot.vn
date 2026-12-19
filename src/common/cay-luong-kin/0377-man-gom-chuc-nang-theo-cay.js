@@ -1476,21 +1476,34 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
       +'<p class="set-note set-item">Key POS chỉ quản lý tại '
       +'Kết nối & đồng bộ. Bảng Nhân sự chỉ hiện trạng thái, '
       +'không sửa key tại đó. Key chỉ hiện 4 ký tự cuối.</p>'
+      +'<div class="vt-keypos-wrap set-item">'
+      +'<table class="vt-keypos-table" '
+      +'aria-label="Bảng Key POS nhân viên">'
+      +'<colgroup><col class="vt-kp-c-name"><col class="vt-kp-c-dept">'
+      +'<col class="vt-kp-c-status"><col class="vt-kp-c-act"></colgroup>'
+      +'<thead><tr><th scope="col">Nhân viên</th>'
+      +'<th scope="col">Bộ phận</th>'
+      +'<th scope="col">Trạng thái</th>'
+      +'<th scope="col">Thao tác</th></tr></thead><tbody>'
       +roster.map(function(p){
         var id=typeof hrId==="function"?hrId(p):p.dept+"|"+p.name;
         var txt=typeof v187KeyTxt==="function"
           ?v187KeyTxt(p):p.key;
         var deptLbl=typeof hrDeptLabel==="function"
           ?hrDeptLabel(p.dept):p.dept;
-        return '<div class="set-row set-item" data-search="'
+        return '<tr class="set-item" data-search="'
           +esc(p.name+" "+deptLbl+" "+p.role+" Key POS "+txt)
-          +'"><div><b>'+esc(p.name)+" · "+esc(deptLbl)
-          +'</b><span>'+esc(p.role)+'</span></div>'
-          +pill(txt,p.key==="Đã cài"?"green":"grey")
+          +'"><td data-label="Nhân viên"><b>'+esc(p.name)
+          +'</b><span>'+esc(p.role)+'</span></td>'
+          +'<td data-label="Bộ phận">'+esc(deptLbl)+'</td>'
+          +'<td data-label="Trạng thái">'
+          +pill(txt,p.key==="Đã cài"?"green":"grey")+'</td>'
+          +'<td data-label="Thao tác">'
           +actBtn([(p.key==="Đã cài"?"Sửa key":"Nhập key"),
             "key-pos",id,"tinted","key"],true)
-          +'</div>';
-      }).join("");
+          +'</td></tr>';
+      }).join("")
+      +'</tbody></table></div>';
   }
   /* 06 · Dữ liệu & sao lưu: màn Dữ liệu hệ thống cũ + đặt lại demo */
   function vtDataHTML(){

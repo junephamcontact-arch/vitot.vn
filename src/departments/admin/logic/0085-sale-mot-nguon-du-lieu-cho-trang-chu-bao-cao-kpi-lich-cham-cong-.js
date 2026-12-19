@@ -1076,11 +1076,11 @@ function itemsPanel(sc){
      dùng lưới thẻ PC tối đa 2 thẻ/dòng + phân trang 30–50 thẻ/trang */
   if(state.dept==="ship"){
     h+='<div class="panel"><div class="rows" data-rows>'+(sc.items||[]).map(rowHTML).join("")+'</div>'
-      +'<div class="empty" data-empty hidden><span class="chip grey">'+ic("list")+'</span><b>Chưa có mục nào</b><p>Không có mục nào ở bộ lọc này.</p></div></div>';
+      +'</div>';
     return h;
   }
   h+='<div class="cards" data-paged data-filter="all">'+(sc.items||[]).map(cardHTML).join("")
-    +'<div class="empty" data-empty hidden><span class="chip grey">'+ic("list")+'</span><b>Chưa có mục nào</b><p>Không có mục nào ở bộ lọc này.</p></div></div>';
+    +'</div>';
   return h;
 }
 /* Phân trang danh sách thẻ: PC hiện 30 hoặc 50 thẻ/trang, hết trang

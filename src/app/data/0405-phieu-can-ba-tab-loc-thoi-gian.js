@@ -1,6 +1,7 @@
-/* v62: PHIẾU CÂN 3 TAB + LỌC THỜI GIAN + TÌM KIẾM (June 20/12/2026).
+/* v62/v68: PHIẾU CÂN 4 TAB + LỌC THỜI GIAN + TÌM KIẾM (June 20/12/2026).
    Áp dụng Kho (khoWeigh), Sale (saleWeigh) và Admin khi mở hai màn
-   này. Tab: Chờ cân / Đã cân / Hủy, số phiếu hiện ngay trên tab.
+   này. Tab: Chờ cân / Đã đặt hàng / Đã cân / Hủy, số phiếu hiện ngay trên tab.
+   Biểu đồ cột so sánh tỉ lệ đặt hàng từng Sale theo kỳ lọc.
    Lọc thời gian theo ngày tạo (Asia/Bangkok): Hôm nay, Hôm qua,
    7 ngày, Tháng này, Tùy chọn từ–đến. Tìm theo mã phiếu, sản
    phẩm, Sale (không dấu). Số trên tab tính theo đúng bộ lọc
@@ -9,7 +10,8 @@
   "use strict";
   var F=window.__vtWeighFilter||(window.__vtWeighFilter={
     tab:"cho",range:"7d",q:"",from:"",to:""});
-  var TABS=[["cho","Chờ cân"],["da-can","Đã cân"],["huy","Hủy"]];
+  var TABS=[["cho","Chờ cân"],["da-dat","Đã đặt hàng"],
+    ["da-can","Đã cân"],["huy","Hủy"]];
   var RANGES=[["today","Hôm nay"],["yesterday","Hôm qua"],
     ["7d","7 ngày"],["month","Tháng này"],["custom","Tùy chọn"]];
 
@@ -62,9 +64,10 @@
     }
     return [shiftKey(today,-6),today]; /* 7 ngày */
   }
-  /* Phân loại phiếu vào đúng 1 trong 3 tab:
+  /* Phân loại phiếu vào đúng 1 trong 4 tab:
      - Hủy: mọi dòng đã hủy lấy.
-     - Chờ cân: còn dòng chờ cân / hết hàng / đã đặt hàng (chưa xong).
+     - Chờ cân: còn dòng chờ cân / hết hàng.
+     - Đã đặt hàng: không còn dòng chờ, còn dòng đã đặt hàng.
      - Đã cân: còn lại (đã cân xong / đã xác nhận lấy, có thể kèm
        dòng hủy lấy). */
   function lineTab(l){
@@ -72,7 +75,7 @@
     if(/cancel|huy/.test(raw))return "huy";
     if(/waiting|pending|^cho$|chờ/.test(raw))return "cho";
     if(/out|het|hết/.test(raw))return "cho";
-    if(/ordered|da-dat|đã đặt/.test(raw))return "cho";
+    if(/ordered|da-dat|đã đặt/.test(raw))return "da-dat";
     if(/weighed|da-can|da-lay|done|confirmed|đã cân|đã lấy/.test(raw))
       return "da-can";
     return l.st==="cho"?"cho":"da-can";
@@ -83,11 +86,13 @@
       /* Phiếu thiếu dòng vẫn phải hiện theo trạng thái phiếu,
          không giấu phiếu chờ. */
       return /huy|hủy/i.test(t.status||"")?"huy"
+        :/đã đặt|da dat/i.test(t.status||"")?"da-dat"
         :/đã cân|da can/i.test(t.status||"")?"da-can":"cho";
     }
     var tabs=lines.map(lineTab);
     if(tabs.every(function(x){return x==="huy";}))return "huy";
     if(tabs.some(function(x){return x==="cho";}))return "cho";
+    if(tabs.some(function(x){return x==="da-dat";}))return "da-dat";
     return "da-can";
   }
   function matches(t){
@@ -124,9 +129,92 @@
     return (state.weighTickets||[]).filter(matches);
   }
   function counts(list){
-    var c={"cho":0,"da-can":0,"huy":0};
+    var c={"cho":0,"da-dat":0,"da-can":0,"huy":0};
     list.forEach(function(t){c[ticketTab(t)]++;});
     return c;
+  }
+
+  function hasOrderedLine(t){
+    return (t.lines||[]).some(function(l){
+      return lineTab(l)==="da-dat";})
+      ||ticketTab(t)==="da-dat";
+  }
+  /* Biểu đồ theo đúng kỳ + từ khóa đang lọc (không theo tab):
+     tỉ lệ = phiếu có dòng Đã đặt hàng / tổng phiếu của Sale. */
+  function periodList(){
+    var b=rangeBounds(),q=norm(F.q);
+    return (state.weighTickets||[]).filter(function(t){
+      var k=ticketKey(t);
+      if(k){
+        if(b[0]&&k<b[0])return false;
+        if(b[1]&&k>b[1])return false;
+      }else if(F.range!=="custom"||F.from||F.to){
+        if(F.range!=="custom")return false;
+      }
+      if(!q)return true;
+      var hay=norm(t.id+" "+(t.sale||"")+" "+(t.prod||"")+" "
+        +(t.lines||[]).map(function(l){
+          return l.prod+" "+(l.code||"")+" "+(l.sampleCode||"")
+            +" "+(l.order||"");}).join(" "));
+      return q.split(" ").every(function(w){
+        return hay.indexOf(w)>=0;});
+    });
+  }
+  function rangeLabel(){
+    var x=RANGES.filter(function(r){return r[0]===F.range;})[0];
+    var label=x?x[1]:"7 ngày";
+    if(F.range==="custom"&&(F.from||F.to))
+      label+=" "+(F.from||"…")+" → "+(F.to||"…");
+    return label;
+  }
+  function orderedChartHTML(){
+    var bySale={};
+    periodList().forEach(function(t){
+      var sale=(t.sale||"").trim()||"Chưa rõ Sale";
+      var g=bySale[sale]||(bySale[sale]={sale:sale,total:0,ordered:0});
+      g.total++;
+      if(hasOrderedLine(t))g.ordered++;
+    });
+    var rows=Object.keys(bySale).map(function(k){
+      var g=bySale[k];
+      g.rate=g.total?g.ordered/g.total*100:0;
+      return g;
+    }).sort(function(a,b){
+      return b.rate-a.rate||b.ordered-a.ordered
+        ||b.total-a.total||a.sale.localeCompare(b.sale,"vi");
+    });
+    var total=rows.reduce(function(a,g){return a+g.total;},0);
+    var ordered=rows.reduce(function(a,g){return a+g.ordered;},0);
+    var pct=function(v){
+      return (Math.round(v*10)/10).toString().replace(".",",")+"%";};
+    var h='<section class="vt-order-chart" '
+      +'aria-label="Biểu đồ tỉ lệ đặt hàng của các Sale">'
+      +'<div class="vt-order-chart-head"><div>'
+      +'<h3>Tỉ lệ đặt hàng theo Sale</h3>'
+      +'<p>'+esc(rangeLabel())
+      +(F.q?' · tìm “'+esc(F.q)+'”':"")
+      +' · phiếu có dòng Đã đặt hàng / tổng phiếu</p></div>'
+      +'<b>'+ordered+'/'+total+' phiếu · '
+      +pct(total?ordered/total*100:0)+'</b></div>';
+    if(!rows.length)
+      return h+'<p class="vt-order-chart-empty">'
+        +'Chưa có phiếu cân trong kỳ lọc.</p></section>';
+    h+='<div class="vt-order-chart-cols" role="img" '
+      +'aria-label="'+esc(rows.map(function(g){
+        return g.sale+" "+g.ordered+"/"+g.total+" phiếu, "
+          +pct(g.rate);}).join("; "))+'">'
+      +rows.map(function(g){
+        return '<div class="vt-order-col" title="'
+          +esc(g.sale+": "+g.ordered+"/"+g.total+" phiếu · "
+            +pct(g.rate))+'">'
+          +'<b class="vt-order-rate">'+pct(g.rate)+'</b>'
+          +'<span class="vt-order-count">'+g.ordered+"/"+g.total
+          +' phiếu</span>'
+          +'<span class="vt-order-track"><i style="height:'
+          +Math.max(g.rate,g.ordered?4:0).toFixed(1)+'%"></i></span>'
+          +'<span class="vt-order-sale">'+esc(g.sale)+'</span></div>';
+      }).join("")+'</div></section>';
+    return h;
   }
   function filterHTML(c){
     var h='<div class="vt-weigh-filter">'
@@ -203,7 +291,7 @@
     var list=filtered(),c=counts(list);
     var shown=weighSortForSale(list.filter(function(t){
       return ticketTab(t)===F.tab;}));
-    return filterHTML(c)+gridHTML(shown,khoCard);
+    return filterHTML(c)+orderedChartHTML()+gridHTML(shown,khoCard);
   };
 
   CUSTOM.saleWeigh=function(){
@@ -225,7 +313,7 @@
     var team=shown.filter(function(t){return t.sale!==MY_SALE;});
     h+='<div class="panel"><div class="panel-head">'
       +'<span class="chip orange">'+ic("list")+'</span>'
-      +'<h3>Phiếu cân</h3></div>'+filterHTML(c);
+      +'<h3>Phiếu cân</h3></div>'+filterHTML(c)+orderedChartHTML();
     if(!shown.length)h+=emptyHTML();
     else{
       if(mine.length)

@@ -565,7 +565,10 @@ function tnPhiConTra(){
    chéo COD · Tiền mặt/CK · Đối soát · Phí quầy · Kế toán. */
 var TN_ME="Thu ngân trực ca";
 function tnRow(list,id){
-  return (list||[]).filter(function(x){return x.id===id;})[0];
+  return (list||[]).filter(function(x){return x.id===id;})[0]
+    ||{id:id,name:"",cat:"",catLbl:"",src:"",amount:0,counted:0,
+      fundAmount:0,bank:0,bankCount:0,count:"0 giao dịch",
+      st:"Chưa có dữ liệu",tone:"grey",detail:[]};
 }
 if(!state.tnLog) state.tnLog=[
   {at:"11:40",by:TN_ME,action:"Đối chiếu sao kê chuyển khoản khách hàng",
