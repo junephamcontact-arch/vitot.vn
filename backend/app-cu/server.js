@@ -1834,7 +1834,7 @@ function weighLinePub(l) {
     warehouse: String(l.warehouse || ''), unit: 'Kg',
     catalogUnit: String(l.catalog_unit || (!weighIsKgUnit(l.unit) ? l.unit : '') || ''),
     status: String(l.status || 'waiting'), statusLabel: WEIGH_STATUS_LABEL[l.status] || String(l.status || ''),
-    weighedBy: String(l.weighed_by || ''), weighedAt: String(l.weighed_at_text || ''),
+    weighedBy: String(l.weighed_by || ''), weighedAt: String(l.weighed_at_text || ''), weighedMs: Number(l.weighed_ms) || 0,
     saleNote: weighNoteOf(l),
     requestedQty: l.requested_qty == null ? null : Number(l.requested_qty),
     requestedUnit: 'Kg',
@@ -1915,7 +1915,7 @@ async function weighListRows(range) {
   const ids = reqs.map(r => Number(r.id));
   /* v189: không chọn cột note (weigh_lines không có cột này) — v188 chọn cột-cần kèm note làm GET danh sách cân lỗi 500, màn Kho trống dù loa vẫn đếm. */
   const lines = (await dbQuery(
-    `SELECT id, request_id, line_no, product_name, product_code, sample_code, warehouse, unit, catalog_unit, status, weighed_by, weighed_at_text, sale_note, requested_qty, qty, machine_qty, machine_conf, photo_file_id, photo_url, hold_until_ms, confirmed_by, confirmed_at_text, deduct_slip_code, return_slip_code, cancel_reason, cancelled_by, cancelled_at_text, returned_by, returned_at_text, reweigh_count FROM weigh_lines WHERE request_id IN (${ids.map((_, i) => '$' + (i + 1)).join(',')}) ORDER BY request_id, line_no, id LIMIT 1000`, ids)).rows;
+    `SELECT id, request_id, line_no, product_name, product_code, sample_code, warehouse, unit, catalog_unit, status, weighed_by, weighed_at_text, weighed_ms, sale_note, requested_qty, qty, machine_qty, machine_conf, photo_file_id, photo_url, hold_until_ms, confirmed_by, confirmed_at_text, deduct_slip_code, return_slip_code, cancel_reason, cancelled_by, cancelled_at_text, returned_by, returned_at_text, reweigh_count FROM weigh_lines WHERE request_id IN (${ids.map((_, i) => '$' + (i + 1)).join(',')}) ORDER BY request_id, line_no, id LIMIT 1000`, ids)).rows;
   const byReq = new Map();
   for (const l of lines) { const k = Number(l.request_id); if (!byReq.has(k)) byReq.set(k, []); byReq.get(k).push(l); }
   return reqs.map(r => {
