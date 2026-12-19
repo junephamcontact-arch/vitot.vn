@@ -24,14 +24,14 @@ const copyAssets=(srcDir,dstDir)=>{
 copyAssets(path.join(root,'assets'),path.join(dist,'assets'));
 let indexHtml=fs.readFileSync(path.join(root,'index.html'),'utf8');
 // Ghép đúng thứ tự gốc để giữ cascade CSS, hoisting hàm và các lớp ghi đè JS.
-const css=[...manifest.css.map(item=>item.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0052-ket-noi-dong-bo-admin.css'].map(file=>{
+const css=[...manifest.css.map(item=>item.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0052-ket-noi-dong-bo-admin.css','src/styles/layout/0053-man-hinh-dang-tai.css'].map(file=>{
   const item={file};
   const text=fs.readFileSync(path.join(root,item.file),'utf8')
     .replace(/(?:\.\.\/)+assets\//g,'./');
   return '/* '+item.file+' */\n'+text+'\n';
 }).join('\n');
 fs.writeFileSync(path.join(dist,'assets/app.css'),css);
-const jsFiles=['src/config/app-config.js',...manifest.js.map(item=>item.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0386-ket-noi-dong-bo-admin.js'];
+const jsFiles=['src/config/app-config.js',...manifest.js.map(item=>item.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0386-ket-noi-dong-bo-admin.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js'];
 const js=jsFiles.map(file=>'/* '+file+' */\n'+fs.readFileSync(path.join(root,file),'utf8')+'\n').join('\n');
 fs.writeFileSync(path.join(dist,'assets/app.js'),js);
 const ver=crypto.createHash('sha256').update(css).update(js).digest('hex').slice(0,12);
@@ -41,4 +41,4 @@ const index=indexHtml;
 const refs=[...index.matchAll(/(?:href|src)="(?!https?:|data:|#)([^"]+)"/g)].map(m=>m[1].split(/[?#]/)[0]);
 const missing=refs.filter(ref=>!fs.existsSync(path.join(dist,ref.replace(/^\//,''))));
 if(missing.length){console.error('Thiếu file:',missing);process.exit(1);}
-console.log('Build tĩnh xong:',(manifest.css.length+3),'file CSS +',jsFiles.length,'file JS ghép thành assets/app.css và assets/app.js; publish tại dist/');
+console.log('Build tĩnh xong:',(manifest.css.length+4),'file CSS +',jsFiles.length,'file JS ghép thành assets/app.css và assets/app.js; publish tại dist/');

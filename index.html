@@ -79,6 +79,31 @@
 </defs></svg>
 
 
+<!-- Màn hình đang tải: mở app / cập nhật bản mới / lỗi kết nối lại -->
+<div class="vt-load on" id="vtLoad" role="dialog" aria-modal="true" aria-labelledby="vtLoadName" aria-describedby="vtLoadStatus">
+  <svg class="vt-load-leaf vt-load-leaf-1" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19C5 10 11 4 20 4c0 9-6 15-15 15Z"/><path d="M5 19C8 14 12 10 17 7"/></svg>
+  <svg class="vt-load-leaf vt-load-leaf-2" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19C5 10 11 4 20 4c0 9-6 15-15 15Z"/><path d="M5 19C8 14 12 10 17 7"/></svg>
+  <svg class="vt-load-leaf vt-load-leaf-3" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19C5 10 11 4 20 4c0 9-6 15-15 15Z"/><path d="M5 19C8 14 12 10 17 7"/></svg>
+  <div class="vt-load-card">
+    <div class="vt-load-logo-wrap"><img class="vt-load-logo" src="/assets/brand/logo-vitot.png" alt="Logo Vitot"></div>
+    <div class="vt-load-name" id="vtLoadName">VITOT FOOD</div>
+    <p class="vt-load-slogan">Cùng nhau kiến tạo giá trị bền vững</p>
+    <span class="vt-load-line" aria-hidden="true"></span>
+    <div class="vt-load-status"><span class="vt-load-spin" aria-hidden="true"></span><span id="vtLoadStatus" role="status" aria-live="polite">Đang kết nối hệ thống…</span></div>
+    <div class="vt-load-bar" role="progressbar" aria-label="Tiến trình tải" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="vtLoadBar"><div class="vt-load-fill" id="vtLoadFill"></div></div>
+    <div class="vt-load-meta"><span id="vtLoadMeta">App nội bộ · v1.191226.5</span><span class="vt-load-pct" id="vtLoadPct" aria-hidden="true">0%</span></div>
+    <ul class="vt-load-steps" id="vtLoadSteps">
+      <li data-state="active"><span class="vt-load-step-ic" aria-hidden="true"><svg class="ic"><use href="#i-check"/></svg></span><span class="vt-load-step-label">Kết nối hệ thống</span><span class="vt-load-step-state">Đang tải…</span></li>
+      <li data-state="wait"><span class="vt-load-step-ic" aria-hidden="true"><svg class="ic"><use href="#i-check"/></svg></span><span class="vt-load-step-label">Tải dữ liệu vận hành</span><span class="vt-load-step-state">Chờ</span></li>
+      <li data-state="wait"><span class="vt-load-step-ic" aria-hidden="true"><svg class="ic"><use href="#i-check"/></svg></span><span class="vt-load-step-label">Chuẩn bị không gian làm việc</span><span class="vt-load-step-state">Chờ</span></li>
+    </ul>
+    <button type="button" class="vt-load-skip" id="vtLoadSkip" hidden>Thử kết nối lại</button>
+    <p class="vt-load-hint" id="vtLoadHint">Màn hình tự đóng khi tải xong</p>
+  </div>
+  <img class="vt-load-veg" src="/assets/images/hero-rau-cu.jpg" alt="" aria-hidden="true">
+</div>
+<noscript><style>.vt-load{display:none}</style></noscript>
+
 <section class="cfg-bar" id="cfgBar" hidden aria-label="Thanh công cụ tùy chỉnh giao diện">
   <div class="cfg-bar-head">
     <b>Chế độ tùy chỉnh · chỉ sửa trên PC</b>
@@ -138,7 +163,7 @@
   <div class="shell" id="shell" data-view-dept="admin">
     <aside class="sidebar" aria-label="Điều hướng chính">
       <div class="brand"><div class="brand-mark"><img src="/assets/brand/favicon.png" alt="Logo Vitot"></div>
-        <div><b>VITOT FOOD</b><span id="sideVer">App nội bộ v1.191226.4</span></div></div>
+        <div><b>VITOT FOOD</b><span id="sideVer">App nội bộ v1.191226.5</span></div></div>
       <nav class="nav" id="sideNav"></nav>
       <button type="button" class="acct" id="sideAcct" aria-haspopup="menu" aria-expanded="false" aria-label="Tài khoản — mở menu tài khoản"><span class="avatar" id="sideAvatar" aria-hidden="true">V</span>
         <div><b id="sideUser">Tài khoản</b><span id="sideRole">Bộ phận</span></div><svg class="ic acct-chev" aria-hidden="true"><use href="#i-chev-down"/></svg></button>
@@ -147,7 +172,7 @@
     <div class="main">
       <div class="m-header">
         <div class="brand-mark"><img src="/assets/brand/favicon.png" alt="Logo Vitot"></div>
-        <div><b>VITOT FOOD</b><span id="mVer">App nội bộ v1.191226.4</span></div>
+        <div><b>VITOT FOOD</b><span id="mVer">App nội bộ v1.191226.5</span></div>
         <div class="sp"></div>
         <button type="button" class="bell-btn" id="mBell" aria-label="Thông báo"><svg class="ic sm"><use href="#i-bell"/></svg><span class="bell-bdg" data-bell-bdg style="display:none"></span></button>
         <button type="button" class="m-acct" id="mAcct" aria-haspopup="menu" aria-expanded="false" aria-label="Tài khoản — mở menu tài khoản"><span class="avatar" id="mAvatar" aria-hidden="true">V</span><svg class="ic acct-chev" aria-hidden="true"><use href="#i-chev-down"/></svg></button>

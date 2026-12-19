@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================
-   KẾT NỐI & ĐỒNG BỘ — Admin tự thêm cổng (v1.191226.4)
+   KẾT NỐI & ĐỒNG BỘ — Admin tự thêm cổng (v1.191226.5)
    Tên nền tảng Admin tự điền · mục đích · bộ phận · địa chỉ API
    · cách gửi khóa · API Key ẩn (không hiện lại sau khi lưu)
    · kiểm tra đọc thử · trạng thái. Giữ giao diện demo, chỉ màn
@@ -169,20 +169,28 @@
           :'<small>Chưa quét quyền</small>')+'</div>'
         +(selectedNames.length?'<p class="vt-conn-note">Chỉ đồng bộ: '+esc(selectedNames.join(", "))+'</p>'
           :'<p class="vt-conn-note"><b>Chưa chọn '+esc(c.scopeLabel)+' nào — chưa đồng bộ mục nào.</b></p>')
+        +(c.lastSync?'<p class="vt-conn-note vt-conn-sync'+(c.lastSync.ok?" ok":" err")+'"><b>'
+          +esc(c.lastSync.message)+'</b> · '+esc(fmtTime(c.lastSync.at))
+          +((c.lastSync.shops||[]).length?' · '+c.lastSync.shops.map(function(x){
+              return esc(x.name)+": "+(x.ok?("đơn đọc được "+(x.ordersTotal!=null?x.ordersTotal:x.ordersSample)
+                +" · sản phẩm/nhóm "+(x.productsTotal!=null?x.productsTotal:x.productsSample))
+                :"lỗi "+esc(x.error||""));}).join(" · "):"")+'</p>':"")
         +(canEdit()
           ?scopeListHTML(c.scopes,c.selectedScopeIds,c.scopeLabel,false,'data-card-scope="'+esc(c.id)+'"')
-           +keepDataHTML("vtKeepData-"+c.id,c.keepDataOnUnselect)
+           +'<div class="vt-conn-scope-foot">'+keepDataHTML("vtKeepData-"+c.id,c.keepDataOnUnselect)
            +'<div class="vt-conn-actions"><button type="button" class="btn gray sm" data-conn-scan="'+esc(c.id)+'"'
            +(busy?" disabled":"")+'>Quét lại quyền</button>'
            +'<button type="button" class="btn primary sm" data-conn-scopes-save="'+esc(c.id)+'"'
-           +(busy?" disabled":"")+'>Lưu lựa chọn '+esc(c.scopeLabel)+'</button></div>'
+           +(busy?" disabled":"")+'>Lưu lựa chọn '+esc(c.scopeLabel)+'</button></div></div>'
           :"")
         +'</div>';
     }
-    return '<article class="panel vt-conn-card"><div class="panel-head">'
+    return '<article class="panel vt-conn-card"><div class="panel-head vt-conn-card-head">'
       +'<span class="chip">'+ic("globe")+'</span><h3>'+esc(c.name)+'</h3>'
-      +statusPill(c)+'</div>'
-      +'<dl class="vt-conn-meta">'
+      +statusPill(c)
+      +'<span class="vt-conn-head-meta">'+esc(c.typeLabel)+' · '+esc(c.dept)
+      +(c.lastSync?' · Đồng bộ: '+esc(fmtTime(c.lastSync.at)):'')+'</span></div>'
+      +'<div class="vt-conn-body"><dl class="vt-conn-meta">'
       +'<div><dt>Loại</dt><dd>'+esc(c.typeLabel)+'</dd></div>'
       +'<div><dt>Mục đích</dt><dd>'+esc(c.purpose)+'</dd></div>'
       +'<div><dt>Bộ phận</dt><dd>'+esc(c.dept)+'</dd></div>'
@@ -193,7 +201,7 @@
       +'<div><dt>Kiểm tra gần nhất</dt><dd>'+esc(fmtTime(c.lastTest&&c.lastTest.at))
       +(c.lastTest?" · "+esc(c.lastTest.message):"")+'</dd></div>'
       +(c.note?'<div><dt>Ghi chú</dt><dd>'+esc(c.note)+'</dd></div>':"")
-      +'</dl>'+scopeSection+actions+'</article>';
+      +'</dl>'+(scopeSection||'<div></div>')+'</div>'+actions+'</article>';
   }
   function auditHTML(){
     var rows=(data&&data.audit)||[];

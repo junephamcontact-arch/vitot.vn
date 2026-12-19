@@ -1,0 +1,136 @@
+/* ============================================================
+   MÀN HÌNH ĐANG TẢI / LOADING (19/12/2026, APP MỚI VITOT-VN)
+   Cùng chuẩn khóa giao diện với màn đăng nhập: nền mint
+   #F3F6F4, xanh chính #176B3A, Be Vietnam Pro, logo Vitot,
+   rau củ ở nền dưới. Thẻ trắng căn chính giữa viewport ở
+   PC · Tablet · Mobile, thanh tiến trình + % + 3 bước tải,
+   tự đóng khi xong, Esc / nút Vào demo ngay để bỏ qua.
+   Hiện khi mở app, có bản cập nhật mới, lỗi hoặc đang
+   kết nối lại. Không đổi chức năng, dữ liệu hay phân quyền.
+   ============================================================ */
+.vt-load{position:fixed;inset:0;z-index:10020;display:flex;
+  align-items:center;justify-content:center;box-sizing:border-box;
+  padding:16px;padding-bottom:max(16px,env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  background:
+    radial-gradient(760px 440px at 92% -12%,rgba(126,204,146,.38),rgba(126,204,146,0) 62%),
+    radial-gradient(680px 480px at -12% 112%,rgba(23,107,58,.16),rgba(23,107,58,0) 60%),
+    linear-gradient(158deg,#F8FCF6 0%,#EBF6EC 44%,#DCEFDE 78%,#CFE9D3 100%);
+  color:#17231B;font-family:"Be Vietnam Pro",system-ui,-apple-system,sans-serif;
+  opacity:0;visibility:hidden;transition:opacity .38s var(--ease),visibility .38s}
+.vt-load.on{opacity:1;visibility:visible}
+body.vt-load-open{overflow:hidden}
+.vt-load-veg{position:absolute;left:0;right:0;bottom:0;width:100%;
+  height:min(210px,26dvh);object-fit:cover;object-position:center 68%;
+  pointer-events:none;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 30%);
+  mask-image:linear-gradient(to bottom,transparent 0,#000 30%)}
+.vt-load-leaf{position:absolute;color:#3F9E4D;pointer-events:none}
+.vt-load-leaf path:first-child{fill:currentColor}
+.vt-load-leaf path:last-child{fill:none;stroke:#EAF6EC;stroke-width:1.4;stroke-linecap:round}
+.vt-load-leaf-1{width:54px;top:28px;left:36px;transform:rotate(-24deg);opacity:.5}
+.vt-load-leaf-2{width:34px;top:64px;right:9%;transform:rotate(38deg);opacity:.4}
+.vt-load-leaf-3{width:68px;right:4.5%;bottom:12%;transform:rotate(-128deg);opacity:.42}
+.vt-load-card{position:relative;z-index:1;width:min(440px,100%);
+  max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain;
+  margin:auto;box-sizing:border-box;text-align:center;
+  background:#FFFFFF;border:1px solid rgba(255,255,255,.95);
+  border-radius:24px;padding:32px 34px 24px;
+  box-shadow:0 26px 60px rgba(18,87,47,.18),0 8px 22px rgba(23,35,27,.08);
+  animation:vtLoadIn .45s var(--ease)}
+@keyframes vtLoadIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.vt-load-logo-wrap{position:relative;width:104px;height:104px;margin:0 auto;
+  border-radius:50%;background:#EAF4ED;display:grid;place-items:center}
+.vt-load-logo-wrap::after{content:"";position:absolute;inset:0;border-radius:50%;
+  border:2px solid rgba(23,107,58,.45);animation:vtLoadRing 1.8s var(--ease) infinite}
+@keyframes vtLoadRing{0%{transform:scale(1);opacity:.8}100%{transform:scale(1.28);opacity:0}}
+.vt-load-logo{width:88px;height:88px;object-fit:contain;display:block}
+.vt-load-name{margin-top:12px;font-size:26px;font-weight:600;line-height:1.2;
+  letter-spacing:.02em;color:#12572F}
+.vt-load-slogan{margin:6px 0 0;font-size:14px;font-weight:400;color:#66736B}
+.vt-load-line{display:block;width:58px;height:3px;margin:14px auto 0;
+  border-radius:999px;background:#176B3A}
+.vt-load-status{display:flex;align-items:center;justify-content:center;gap:9px;
+  min-height:24px;margin-top:20px;font-size:15px;font-weight:500;color:#17231B}
+.vt-load-spin{width:18px;height:18px;flex:none;border-radius:50%;
+  border:2.5px solid #C9E2D1;border-top-color:#176B3A;
+  animation:vtLoadSpin .7s linear infinite}
+@keyframes vtLoadSpin{to{transform:rotate(360deg)}}
+.vt-load.done .vt-load-spin{animation:none;border-color:#176B3A;background:#176B3A}
+.vt-load-bar{height:8px;margin-top:14px;border-radius:999px;background:#E3EFE5;
+  overflow:hidden}
+.vt-load-fill{position:relative;height:100%;width:0;border-radius:999px;
+  background:linear-gradient(90deg,#2E9E4F,#176B3A);overflow:hidden}
+.vt-load-fill::after{content:"";position:absolute;inset:0;
+  background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.45) 50%,transparent 80%);
+  transform:translateX(-100%);animation:vtLoadShimmer 1.4s var(--ease) infinite}
+@keyframes vtLoadShimmer{to{transform:translateX(100%)}}
+.vt-load-meta{display:flex;align-items:center;justify-content:space-between;
+  margin-top:8px;font-size:12.5px;color:#66736B}
+.vt-load-pct{font-size:14px;font-weight:600;color:#12572F;
+  font-variant-numeric:tabular-nums}
+.vt-load-steps{list-style:none;margin:16px 0 0;padding:8px 14px;text-align:left;
+  background:#F3F8F4;border:1px solid #E3E9E5;border-radius:14px}
+.vt-load-steps li{display:flex;align-items:center;gap:10px;min-height:38px;
+  font-size:13.5px;font-weight:500;color:#8A968D}
+.vt-load-steps li+li{border-top:1px solid #E3E9E5}
+.vt-load-step-ic{width:24px;height:24px;flex:none;border-radius:50%;
+  display:grid;place-items:center;background:#FFFFFF;color:#8A968D;
+  box-shadow:inset 0 0 0 1.5px #DCE7DE}
+.vt-load-step-ic svg.ic{width:13px;height:13px;stroke-width:2.6;display:none}
+.vt-load-step-ic::before{content:"";width:6px;height:6px;border-radius:50%;
+  background:currentColor}
+.vt-load-steps li[data-state="active"]{color:#17231B}
+.vt-load-steps li[data-state="active"] .vt-load-step-ic{
+  box-shadow:inset 0 0 0 2px #C9E2D1;border-top:2px solid #176B3A;
+  animation:vtLoadSpin .7s linear infinite}
+.vt-load-steps li[data-state="active"] .vt-load-step-ic::before{display:none}
+.vt-load-steps li[data-state="done"]{color:#17231B}
+.vt-load-steps li[data-state="done"] .vt-load-step-ic{
+  background:#176B3A;color:#FFFFFF;box-shadow:none}
+.vt-load-steps li[data-state="done"] .vt-load-step-ic::before{display:none}
+.vt-load-steps li[data-state="done"] .vt-load-step-ic svg.ic{display:block}
+.vt-load-step-state{margin-left:auto;font-size:12px;font-weight:500;color:#8A968D;
+  white-space:nowrap}
+.vt-load-steps li[data-state="active"] .vt-load-step-state{color:#176B3A}
+.vt-load-steps li[data-state="done"] .vt-load-step-state{color:#176B3A}
+.vt-load-skip{width:100%;min-height:48px;margin-top:18px;padding:0 18px;
+  border:1.5px solid #176B3A;border-radius:999px;background:#FFFFFF;
+  color:#176B3A;font-size:14.5px;font-weight:600;cursor:pointer;
+  transition:background .15s var(--ease)}
+.vt-load-skip:hover{background:#EAF4ED}
+.vt-load-hint{margin:10px 0 0;font-size:12px;color:#8A968D}
+@media (max-width:767px){
+  .vt-load{padding:14px;padding-bottom:max(14px,env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
+  .vt-load-card{padding:26px 20px 20px;border-radius:20px}
+  .vt-load-logo-wrap{width:90px;height:90px}
+  .vt-load-logo{width:76px;height:76px}
+  .vt-load-name{font-size:23px}
+  .vt-load-slogan{font-size:13.5px}
+  .vt-load-leaf-1{width:40px;top:16px;left:18px}
+  .vt-load-leaf-2{width:27px;top:44px;right:7%}
+  .vt-load-leaf-3{display:none}
+  .vt-load-veg{height:min(130px,20dvh)}
+}
+@media (max-height:600px){
+  .vt-load-card{padding:20px 24px 16px}
+  .vt-load-logo-wrap{width:72px;height:72px}
+  .vt-load-logo{width:60px;height:60px}
+  .vt-load-name{font-size:21px;margin-top:8px}
+  .vt-load-slogan,.vt-load-veg{display:none}
+  .vt-load-status{margin-top:14px}
+  .vt-load-steps li{min-height:32px}
+  .vt-load-skip{min-height:44px;margin-top:14px}
+}
+@media (prefers-reduced-motion:reduce){
+  .vt-load,.vt-load-card{transition:none;animation:none}
+  .vt-load-logo-wrap::after,.vt-load-spin,.vt-load-fill::after,
+  .vt-load-steps li[data-state="active"] .vt-load-step-ic{animation:none}
+}
+/* App thật: nút chỉ hiện khi có hành động (cập nhật / thử lại);
+   trạng thái lỗi giữ nguyên bố cục, chỉ đổi màu nhấn sang đỏ. */
+.vt-load-skip[hidden]{display:none}
+.vt-load.error .vt-load-spin{border-color:#F3D2D2;border-top-color:#C00000}
+.vt-load.error .vt-load-fill{background:linear-gradient(90deg,#D64545,#C00000)}
+.vt-load.error .vt-load-steps li[data-state="active"] .vt-load-step-state{color:#C00000}
+.vt-load.error .vt-load-skip{border-color:#C00000;color:#C00000}
+.vt-load.error .vt-load-skip:hover{background:#FDF0F0}

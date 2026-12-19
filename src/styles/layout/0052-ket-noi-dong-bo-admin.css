@@ -42,3 +42,32 @@
 @media (max-width:767px){.vt-conn-scopes{grid-template-columns:1fr}}
 .vt-conn-advanced{border-top:1px solid var(--border);margin-top:6px;padding-top:10px}
 .vt-conn-advanced summary{cursor:pointer;font-size:13.5px;font-weight:600;color:var(--muted);padding:4px 0 10px}
+
+/* v1.191226.5 — PC nằm ngang: thông tin trái, trạng thái hàng đầu,
+   lưới shop ngang bên phải, nút cùng một hàng; Mobile dọc. */
+.vt-conn-list{grid-template-columns:1fr}
+.vt-conn-card-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.vt-conn-card-head h3{margin-right:2px}
+.vt-conn-head-meta{color:var(--muted);font-size:12.5px;margin-left:auto;text-align:right}
+.vt-conn-body{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:18px;align-items:start}
+.vt-conn-body .vt-conn-card-scopes{border-top:0;margin-top:0;padding-top:0;min-width:0}
+.vt-conn-body .vt-conn-scopes{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.vt-conn-scope-foot{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.vt-conn-scope-foot .field{flex:1 1 260px;margin:0}
+.vt-conn-scope-foot .vt-conn-actions{margin-top:0;flex:none}
+.vt-conn-card>.vt-conn-actions{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
+.vt-conn-card>.vt-conn-actions .btn{flex:none}
+.vt-conn-sync.ok{color:var(--primary)}
+.vt-conn-sync.err{color:var(--danger)}
+.vt-conn-form-panel .vt-conn-scopes{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+@media (max-width:1023px){
+  .vt-conn-body{grid-template-columns:1fr}
+  .vt-conn-body .vt-conn-card-scopes{border-top:1px solid var(--border);padding-top:12px}
+  .vt-conn-head-meta{margin-left:0;text-align:left;width:100%}
+}
+@media (max-width:767px){
+  .vt-conn-body .vt-conn-scopes,.vt-conn-form-panel .vt-conn-scopes{grid-template-columns:1fr}
+  .vt-conn-card>.vt-conn-actions{flex-wrap:wrap;overflow-x:visible}
+  .vt-conn-scope-foot{flex-direction:column;align-items:stretch}
+  .vt-conn-scope-foot .vt-conn-actions{width:100%}
+}

@@ -23,6 +23,10 @@ const HOST = process.env.HOST || '0.0.0.0';
 const PORT = Number(process.env.PORT || 4173);
 const UPSTREAM = String(process.env.VITOT_UPSTREAM || 'https://vitot.onrender.com').replace(/\/+$/, '');
 const COOKIE_NAME = 'vitot_session';
+const APP_VERSION = (() => {
+  try { return 'v' + JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version; }
+  catch { return ''; }
+})();
 const SESSION_TTL_MS = 60 * 24 * 3600 * 1000;
 
 /* Bộ phận app cũ -> bộ phận giao diện demo. Giám đốc/Admin theo cờ
@@ -462,6 +466,8 @@ function publicConn(c) {
   else if (lostSelected.length) status = 'Mất quyền ' + scopeLabel(c);
   else if (scopeKind(c) && c.scopeScan && c.scopeScan.ok && scopes.length && !selectedScopes.length) {
     status = 'Chờ chọn ' + scopeLabel(c);
+  } else if (c.lastSync && selectedScopes.length) {
+    status = c.lastSync.ok ? 'Đang chạy' : 'Lỗi kết nối';
   } else {
     status = c.lastTest ? (c.lastTest.ok ? 'Đang chạy' : 'Lỗi kết nối') : 'Chưa kiểm tra';
   }
@@ -472,7 +478,7 @@ function publicConn(c) {
     authLabel: CONN_AUTH[c.authType] || c.authType,
     headerName: c.headerName || '', hasSecret: !!c.secret,
     enabled: c.enabled !== false, note: c.note || '',
-    status, lastTest: c.lastTest || null,
+    status, lastTest: c.lastTest || null, lastSync: c.lastSync || null,
     scopeKind: scopeKind(c), scopeLabel: scopeKind(c) ? scopeLabel(c) : '',
     scopes, selectedScopeIds: selectedScopes.map(x => x.id),
     selectedScopeCount: selectedScopes.length,
@@ -649,7 +655,7 @@ function mcpParse(text, contentType, id) {
   if (m.error) throw new Error('Pancake POS báo lỗi: ' + String(m.error.message || 'không rõ').slice(0, 200));
   return m.result;
 }
-async function discoverPancakePosScopes(c) {
+async function pancakeMcpSession(c) {
   const url = new URL(c.address);
   if (!/\/mcp\/?$/.test(url.pathname)) url.pathname = url.pathname.replace(/\/+$/, '') + '/mcp';
   await assertPublicHost(url.hostname);
@@ -669,35 +675,105 @@ async function discoverPancakePosScopes(c) {
   };
   const init = await rpc('initialize', {
     protocolVersion: '2025-06-18', capabilities: {},
-    clientInfo: { name: 'vitot-web', version: 'v1.191226.4' }
+    clientInfo: { name: 'vitot-web', version: APP_VERSION }
   }, '', false);
   if (init.res.status < 200 || init.res.status >= 300) {
     if (init.res.status === 401 || init.res.status === 403) {
       throw new Error('Pancake POS từ chối API Key (HTTP ' + init.res.status + '): khóa không đúng hoặc chưa được cấp quyền MCP POS. Kiểm tra lại khóa trong Pancake POS rồi dán lại.');
     }
-    if (init.res.status === 429) throw new Error('Pancake POS đang giới hạn lượt gọi (HTTP 429). Chờ ít phút rồi Quét shop lại.');
-    throw new Error(`Chưa quét được shop Pancake POS (HTTP ${init.res.status}). Kiểm tra API Key/cách gửi khóa.`);
+    if (init.res.status === 429) throw new Error('Pancake POS đang giới hạn lượt gọi (HTTP 429). Chờ ít phút rồi thử lại.');
+    throw new Error(`Chưa nối được Pancake POS MCP (HTTP ${init.res.status}). Kiểm tra API Key/cách gửi khóa.`);
   }
   mcpParse(init.text, init.res.headers.get('content-type'), init.id);
   const sessionId = init.res.headers.get('mcp-session-id') || '';
   await rpc('notifications/initialized', {}, sessionId, true).catch(() => {});
-  const call = await rpc('tools/call', {
-    name: 'pos_shop', arguments: { action: 'list' }
-  }, sessionId, false);
-  if (call.res.status < 200 || call.res.status >= 300) {
-    throw new Error(`Chưa quét được shop Pancake POS (HTTP ${call.res.status}).`);
-  }
-  const result = mcpParse(call.text, call.res.headers.get('content-type'), call.id);
-  const text = Array.isArray(result && result.content)
-    ? result.content.filter(x => x && x.type === 'text').map(x => x.text || '').join('\n') : '';
-  if (result && result.isError) throw new Error('Pancake POS báo lỗi: ' + String(text || 'không rõ').slice(0, 240));
-  const sep = text.indexOf('\n---\n');
-  const payload = parseMaybeJson(sep >= 0 ? text.slice(sep + 5) : text)
-    || (result && result.structuredContent) || result;
-  if (payload && payload.success === false) {
-    throw new Error('Pancake POS báo lỗi: ' + String(payload.message || payload.error || 'không rõ').slice(0, 240));
-  }
+  return {
+    async call(name, args) {
+      const call = await rpc('tools/call', { name, arguments: args }, sessionId, false);
+      if (call.res.status < 200 || call.res.status >= 300) {
+        if (call.res.status === 401 || call.res.status === 403) {
+          throw new Error('Pancake POS từ chối API Key (HTTP ' + call.res.status + ').');
+        }
+        if (call.res.status === 429) throw new Error('Pancake POS đang giới hạn lượt gọi (HTTP 429). Chờ ít phút rồi thử lại.');
+        throw new Error(`Pancake POS MCP trả HTTP ${call.res.status} khi gọi ${name}.`);
+      }
+      const result = mcpParse(call.text, call.res.headers.get('content-type'), call.id);
+      const text = Array.isArray(result && result.content)
+        ? result.content.filter(x => x && x.type === 'text').map(x => x.text || '').join('\n') : '';
+      if (result && result.isError) {
+        throw new Error('Pancake POS báo lỗi: ' + String(text || 'không rõ').slice(0, 240));
+      }
+      const sep = text.indexOf('\n---\n');
+      const payload = parseMaybeJson(sep >= 0 ? text.slice(sep + 5) : text)
+        || (result && result.structuredContent) || result;
+      if (payload && payload.success === false) {
+        throw new Error('Pancake POS báo lỗi: ' + String(payload.message || payload.error || 'không rõ').slice(0, 240));
+      }
+      return payload;
+    }
+  };
+}
+async function discoverPancakePosScopes(c) {
+  const mcp = await pancakeMcpSession(c);
+  const payload = await mcp.call('pos_shop', { action: 'list' });
   return extractScopes(payload, 'shop');
+}
+function mcpCount(payload) {
+  if (!payload || typeof payload !== 'object') return { sample: 0, total: null };
+  const total = [payload.total_entries, payload.total, payload.count]
+    .find(v => Number.isFinite(Number(v)) && v != null);
+  let sample = 0;
+  for (const k of ['data', 'orders', 'products', 'tags', 'items', 'results']) {
+    if (Array.isArray(payload[k])) { sample = payload[k].length; break; }
+  }
+  if (!sample && Array.isArray(payload)) sample = payload.length;
+  return { sample, total: total == null ? null : Number(total) };
+}
+/* Đồng bộ/đọc thử Pancake POS: CHỈ shop Admin đã tick, shop_id số nguyên
+   theo schema pos_order.list / pos_product.list. Chỉ lưu số đếm an toàn,
+   không lưu dữ liệu khách, không lưu khóa. */
+async function syncPancakeSelectedShops(c, selectedIds) {
+  const started = Date.now();
+  const ids = [...new Set((selectedIds || []).map(String))];
+  const nameOf = id => {
+    const x = (c.availableScopes || []).find(y => String(y.id) === id);
+    return x ? x.name : id;
+  };
+  if (!ids.length) {
+    return { ok: true, ms: 0, shops: [],
+      message: 'Chưa chọn shop nào — chưa đồng bộ shop nào. Tick đúng shop rồi lưu lựa chọn.' };
+  }
+  const mcp = await pancakeMcpSession(c);
+  const shops = [];
+  for (const id of ids) {
+    const shopId = Number(id);
+    const row = { id, name: nameOf(id), ok: false };
+    try {
+      if (!Number.isSafeInteger(shopId) || shopId <= 0) {
+        throw new Error('Mã shop không phải số nguyên: ' + id);
+      }
+      const orders = await mcp.call('pos_order', {
+        action: 'list', shop_id: shopId, page_size: 1, page_number: 1,
+        fields: ['id', 'status', 'inserted_at']
+      });
+      const oc = mcpCount(orders);
+      const products = await mcp.call('pos_product', { action: 'list', shop_id: shopId });
+      const pc = mcpCount(products);
+      row.ok = true;
+      row.ordersSample = oc.sample; row.ordersTotal = oc.total;
+      row.productsSample = pc.sample; row.productsTotal = pc.total;
+    } catch (err) {
+      row.error = String(err && err.message || err).slice(0, 240);
+    }
+    shops.push(row);
+  }
+  const ok = shops.every(x => x.ok);
+  const names = shops.map(x => x.name).join(', ');
+  return { ok, ms: Date.now() - started, shops,
+    message: ok
+      ? `Đồng bộ thành công ${shops.length} shop đã chọn: ${names}.`
+      : 'Chưa đồng bộ được: ' + shops.filter(x => !x.ok)
+          .map(x => `${x.name} (${x.error})`).join('; ') };
 }
 async function discoverScopes(c) {
   const kind = scopeKind(c);
@@ -851,6 +927,7 @@ function applyScopeSelection(conn, body, actorName) {
   return { selected, removed, keepData };
 }
 let scopeRecheckRunning = false;
+const autoSyncAttempted = new Set();
 async function recheckConnectionScopes() {
   if (scopeRecheckRunning) return;
   scopeRecheckRunning = true;
@@ -876,8 +953,18 @@ async function recheckConnectionScopes() {
     console.error('[connections] kiểm tra quyền định kỳ lỗi:', err && err.message);
   } finally { scopeRecheckRunning = false; }
 }
-async function testConnection(c) {
+async function testConnection(c, selectedOverride) {
   const started = Date.now();
+  if (c.type === 'pancake-pos') {
+    // MCP không nhận GET thẳng (HTTP 400): kiểm tra bằng tools/call.
+    const selected = Array.isArray(selectedOverride) ? selectedOverride : (c.selectedScopeIds || []);
+    if (!selected.length) {
+      const scopes = await discoverPancakePosScopes(c);
+      return { ok: true, ms: Date.now() - started, shops: [],
+        message: `Kết nối Pancake POS được, quét thấy ${scopes.length} shop. Tick đúng shop cần đồng bộ rồi lưu lựa chọn.` };
+    }
+    return syncPancakeSelectedShops(c, selected);
+  }
   const url = new URL(c.address);
   await assertPublicHost(url.hostname);
   if (c.type === 'neon' || c.type === 'postgres') {
@@ -952,6 +1039,28 @@ async function handleConnections(req, res, url) {
       : 'Khóa mã hóa tự tạo phía máy chủ. Đặt VITOT_CONNECTION_SECRET và kho lưu bền trên Render để cổng không mất khi redeploy.'
   });
   if (p === '/api/connections' && req.method === 'GET') {
+    // Cổng cũ đã tick shop nhưng lỗi HTTP 400 do GET MCP: tự đồng bộ lại
+    // đúng shop đã chọn một lần, Admin không phải tick lại.
+    for (const conn of data.connections) {
+      if (conn.type === 'pancake-pos' && conn.enabled !== false
+          && (conn.selectedScopeIds || []).length && !conn.lastSync
+          && !autoSyncAttempted.has(conn.id)) {
+        autoSyncAttempted.add(conn.id);
+        syncPancakeSelectedShops(conn, conn.selectedScopeIds)
+          .then(r => {
+            conn.lastSync = Object.assign({ at: new Date().toISOString() }, r);
+            conn.lastTest = conn.lastSync;
+            conn.updatedAt = conn.lastSync.at;
+            connAudit(null, 'Đồng bộ shop đã chọn', conn, r.message);
+            connSave();
+          })
+          .catch(err => {
+            conn.lastSync = { at: new Date().toISOString(), ok: false, shops: [], message: err.message };
+            conn.lastTest = conn.lastSync;
+            connSave();
+          });
+      }
+    }
     return sendJson(req, res, 200, listPayload());
   }
   const body = await readBody(req).catch(err => ({ __err: err.message }));
@@ -960,7 +1069,8 @@ async function handleConnections(req, res, url) {
     if (p === '/api/connections/test-draft' && req.method === 'POST') {
       const resolved = await resolveConnInput(body, null);
       const draft = resolved.input;
-      const result = await testConnection(draft);
+      draft.availableScopes = (resolved.scan && resolved.scan.scopes) || [];
+      const result = await testConnection(draft, body.selectedScopeIds);
       let scan = resolved.scan;
       if (!scan && scopeKind(draft)) {
         try { scan = await discoverScopes(draft); }
@@ -983,25 +1093,27 @@ async function handleConnections(req, res, url) {
       const input = resolved.input;
       const now = new Date().toISOString();
       const conn = Object.assign({ id: crypto.randomUUID() }, input, {
-        lastTest: null, availableScopes: [], selectedScopeIds: [],
+        lastTest: null, lastSync: null, availableScopes: [], selectedScopeIds: [],
         removedScopes: [], keepDataOnUnselect: body.keepDataOnUnselect !== false,
         scopeScan: null, createdAt: now, updatedAt: now,
         createdBy: user.name || 'Admin', updatedBy: user.name || 'Admin'
       });
-      if (body.test !== false) {
-        try {
-          const r = await testConnection(conn);
-          conn.lastTest = Object.assign({ at: now }, r);
-        } catch (err) {
-          conn.lastTest = { at: now, ok: false, message: err.message };
-        }
-      }
       let scan = resolved.scan;
       if (scan && scan.supported) applyScopeScan(conn, scan, user.name || 'Admin');
       else if (scopeKind(conn)) scan = await scanAndApply(conn, user.name || 'Admin');
       let selection = { selected: [], removed: [], keepData: conn.keepDataOnUnselect };
       if (scan && scan.ok && Array.isArray(body.selectedScopeIds)) {
         selection = applyScopeSelection(conn, body, user.name || 'Admin');
+      }
+      if (body.test !== false) {
+        try {
+          const r = await testConnection(conn, selection.selected);
+          conn.lastTest = Object.assign({ at: new Date().toISOString() }, r);
+          if (conn.type === 'pancake-pos' && selection.selected.length) conn.lastSync = conn.lastTest;
+        } catch (err) {
+          conn.lastTest = { at: new Date().toISOString(), ok: false, message: err.message };
+          if (conn.type === 'pancake-pos' && selection.selected.length) conn.lastSync = conn.lastTest;
+        }
       }
       data.connections.unshift(conn);
       connAudit(user, 'Thêm cổng', conn,
@@ -1019,6 +1131,7 @@ async function handleConnections(req, res, url) {
       try { result = await testConnection(conn); }
       catch (err) { result = { ok: false, message: err.message }; }
       conn.lastTest = Object.assign({ at: new Date().toISOString() }, result);
+      if (conn.type === 'pancake-pos' && (conn.selectedScopeIds || []).length) conn.lastSync = conn.lastTest;
       conn.updatedAt = conn.lastTest.at;
       connAudit(user, 'Kiểm tra đọc thử', conn, result.message);
       connSave();
@@ -1035,6 +1148,13 @@ async function handleConnections(req, res, url) {
     if (m[2] === 'scopes' && req.method === 'POST') {
       if (!scopeKind(conn)) throw new Error('Loại kết nối này không có shop/tài khoản để chọn.');
       const selection = applyScopeSelection(conn, body, user.name || 'Admin');
+      let sync = null;
+      if (conn.type === 'pancake-pos') {
+        try { sync = await syncPancakeSelectedShops(conn, selection.selected); }
+        catch (err) { sync = { ok: false, shops: [], message: err.message }; }
+        conn.lastSync = Object.assign({ at: new Date().toISOString() }, sync);
+        conn.lastTest = conn.lastSync;
+      }
       conn.updatedAt = new Date().toISOString();
       conn.updatedBy = user.name || 'Admin';
       const names = selection.selected.map(id => {
@@ -1045,9 +1165,10 @@ async function handleConnections(req, res, url) {
         `Chỉ đồng bộ ${selection.selected.length} ${scopeLabel(conn)}${names.length ? ': ' + names.join(', ') : ''}`
         + (selection.removed.length
           ? ` · Bỏ chọn ${selection.removed.length}, ${selection.keepData ? 'giữ dữ liệu cũ' : 'yêu cầu xóa dữ liệu đã đồng bộ của mục bỏ chọn'}`
-          : ''));
+          : '')
+        + (sync ? ' · ' + sync.message : ''));
       connSave();
-      return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), selection }));
+      return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), selection, sync }));
     }
     if (m[2] === 'toggle' && req.method === 'POST') {
       conn.enabled = !!body.enabled;
@@ -1090,8 +1211,10 @@ async function handleConnections(req, res, url) {
         try {
           const r = await testConnection(conn);
           conn.lastTest = Object.assign({ at: new Date().toISOString() }, r);
+          if (conn.type === 'pancake-pos' && (conn.selectedScopeIds || []).length) conn.lastSync = conn.lastTest;
         } catch (err) {
           conn.lastTest = { at: new Date().toISOString(), ok: false, message: err.message };
+          if (conn.type === 'pancake-pos' && (conn.selectedScopeIds || []).length) conn.lastSync = conn.lastTest;
         }
       }
       connAudit(user, 'Sửa cổng', conn,
@@ -1182,7 +1305,8 @@ const server = http.createServer((req, res) => {
     sendJson(req, res, ready ? 200 : 503, {
       ok: ready,
       service: 'vitot-vn',
-      status: ready ? 'ok' : 'build-missing'
+      status: ready ? 'ok' : 'build-missing',
+      version: APP_VERSION
     });
     return;
   }

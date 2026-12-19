@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.4
+# Kiểm tra — app mới v1.191226.5
 
-Phiên bản hiện tại `v1.191226.4`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.5`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -28,3 +28,12 @@ Phiên bản hiện tại `v1.191226.4`; sau `v1.191226.99` là `v2.191226.1`.
 - v1.191226.4 quét/chọn shop: mock MCP Pancake POS trả nhiều shop, Admin chỉ tick 2 shop thì chỉ 2 shop được chọn đồng bộ, shop còn lại không tự kết nối; bỏ tick giữ dữ liệu cũ mặc định hoặc ghi yêu cầu xóa khi Admin chọn; kiểm tra quyền định kỳ phát hiện shop mới (chưa tick) và shop đã chọn mất quyền (ngừng đồng bộ).
 
 - v1.191226.4 sửa không quét được shop: form rút gọn gửi `autoDetect` không có `type`, hàm quét bản .3 chặn ngay nên bấm Quét shop không phản ứng. Nay quét chạy, khóa dán dính nhãn/ngoặc/khoảng trắng được làm sạch phía server, Pancake trả 401/403/429/timeout hiện đúng nguyên nhân. Test mock Admin + mock MCP: quét thấy 2 shop; khóa sai báo Pancake từ chối API Key HTTP 401; khóa giả tới endpoint Pancake thật cũng trả 401 đúng định dạng.
+
+## Màn hình đang tải / cập nhật / kết nối lại (v1.191226.5)
+
+- Overlay `vtLoad` trong `index.html`, CSS `0053-man-hinh-dang-tai.css` trích nguyên thiết kế demo, JS `0387-man-hinh-dang-tai-cap-nhat.js`; `healthz` trả `version` từ `package.json`.
+- Mở app: loading phủ tới khi login overlay hoặc app authed sẵn sàng, tiến trình chạm 100 rồi tự đóng.
+- Bản mới: healthz version khác `VITOT_APP_VERSION` → “Đang cập nhật bản mới…”, tự reload 1 lần; vẫn lệch sau reload thì báo lỗi + Thử kết nối lại, không lặp vô hạn.
+- Lỗi/mất mạng: offline hoặc healthz hỏng 2 lần → “Đang kết nối lại…”, retry 5 giây; nối lại được tự đóng “Đã kết nối lại”.
+
+- v1.191226.5: mock MCP 8 shop, tick VITOT SHOPEE 430292047 + VITOT STORE 1 714266322 — chỉ gọi đơn/sản phẩm đúng 2 shop, shop_id số, không GET MCP, trạng thái Đang chạy, khóa giả không lộ trong response/file mã hóa. Ảnh PC/Mobile màn Kết nối & đồng bộ + loading trong workspace kiểm tra.

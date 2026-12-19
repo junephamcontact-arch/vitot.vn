@@ -1,0 +1,261 @@
+"use strict";
+/* ============================================================
+   MÀN HÌNH ĐANG TẢI — cập nhật bản mới / lỗi / kết nối lại
+   (v1.191226.5) Thiết kế nguyên từ demo
+   giao-dien-admin-vitot-xem-truoc (19/12/2026): nền mint,
+   logo Vitot, rau củ nền dưới, thẻ trắng, thanh tiến trình
+   + % + 3 bước. Chỉ là lớp phủ trạng thái: không đổi chức
+   năng, dữ liệu, đăng nhập hay phân quyền.
+
+   - Mở app: hiện tới khi màn đăng nhập / app sẵn sàng.
+   - Có bản mới (healthz báo version khác): hiện
+     "Đang cập nhật bản mới…" rồi tự tải lại đúng 1 lần.
+   - Mất kết nối / máy chủ lỗi khi đang dùng: hiện
+     "Đang kết nối lại…", tự kiểm tra lại; nối được thì
+     tự đóng, có bản mới thì cập nhật như trên.
+   ============================================================ */
+(function(){
+  var box=document.getElementById("vtLoad");
+  if(!box)return;
+  var statusEl=document.getElementById("vtLoadStatus");
+  var barEl=document.getElementById("vtLoadBar");
+  var fillEl=document.getElementById("vtLoadFill");
+  var pctEl=document.getElementById("vtLoadPct");
+  var metaEl=document.getElementById("vtLoadMeta");
+  var btn=document.getElementById("vtLoadSkip");
+  var hintEl=document.getElementById("vtLoadHint");
+  var steps=Array.prototype.slice.call(
+    document.querySelectorAll("#vtLoadSteps li"));
+  var THRESHOLDS=[38,72,100];
+  var reduced=window.matchMedia
+    &&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var CURRENT=window.VITOT_APP_VERSION||"";
+  var mode="boot";           /* boot | update | error */
+  var pct=0, rafId=0, timers=[], lastStep=-1;
+  var bootDone=false, updating=false, failCount=0, lastHealthAt=0;
+  var healthTimer=0, retryTimer=0;
+
+  function later(fn,ms){var id=setTimeout(fn,ms);timers.push(id);return id;}
+  function clearTimers(){
+    timers.forEach(function(id){clearTimeout(id);});timers=[];
+    if(rafId)cancelAnimationFrame(rafId);rafId=0;
+  }
+  function setSteps(labels){
+    steps.forEach(function(li,i){
+      var label=li.querySelector(".vt-load-step-label");
+      if(label&&labels[i])label.textContent=labels[i];
+    });
+  }
+  function paint(p){
+    pct=Math.max(0,Math.min(100,p));
+    var shown=Math.round(pct);
+    fillEl.style.width=pct+"%";
+    pctEl.textContent=shown+"%";
+    barEl.setAttribute("aria-valuenow",String(shown));
+    var active=0;
+    while(active<THRESHOLDS.length-1&&pct>=THRESHOLDS[active])active++;
+    steps.forEach(function(li,i){
+      var state=pct>=THRESHOLDS[i]?"done":(i===active?"active":"wait");
+      if(li.getAttribute("data-state")!==state){
+        li.setAttribute("data-state",state);
+        li.querySelector(".vt-load-step-state").textContent=
+          state==="done"?"Xong":(state==="active"?"Đang tải…":"Chờ");
+      }
+    });
+    return active;
+  }
+  /* Tiến trình chạy nhanh đầu, chậm dần, dừng ở trần cho tới
+     khi trạng thái thật xong (không báo 100% giả). */
+  function animateTo(cap,duration){
+    if(rafId)cancelAnimationFrame(rafId);
+    var from=pct,t0=null;
+    function frame(now){
+      if(t0===null)t0=now;
+      var p=Math.min(1,(now-t0)/duration);
+      paint(from+(cap-from)*(1-Math.pow(1-p,2.2)));
+      if(p<1)rafId=requestAnimationFrame(frame);else rafId=0;
+    }
+    rafId=requestAnimationFrame(frame);
+  }
+  function show(nextMode,status,stepLabels,btnLabel,hint){
+    mode=nextMode;
+    box.classList.remove("done");
+    box.classList.toggle("error",nextMode==="error");
+    box.classList.add("on");
+    document.body.classList.add("vt-load-open");
+    statusEl.textContent=status;
+    if(stepLabels)setSteps(stepLabels);
+    if(metaEl)metaEl.textContent="App nội bộ"+(CURRENT?" · "+CURRENT:"");
+    if(btnLabel){btn.textContent=btnLabel;btn.hidden=false;}
+    else btn.hidden=true;
+    if(hintEl)hintEl.textContent=hint||"Màn hình tự đóng khi xong";
+  }
+  function close(){
+    clearTimers();
+    box.classList.remove("on");
+    document.body.classList.remove("vt-load-open");
+    later(function(){box.classList.remove("done","error");},reduced?0:400);
+  }
+  function finish(status){
+    clearTimers();
+    paint(100);
+    statusEl.textContent=status||"Sẵn sàng";
+    box.classList.remove("error");
+    box.classList.add("done");
+    btn.hidden=true;
+    later(close,reduced?120:420);
+  }
+
+  /* ---------- Mở app ---------- */
+  function appReady(){
+    var login=document.getElementById("loginOverlay");
+    var loc=document.getElementById("locOverlay");
+    return document.body.classList.contains("authed")
+      ||(login&&login.classList.contains("on"))
+      ||(loc&&loc.classList.contains("on"));
+  }
+  function bootWait(startedAt){
+    if(bootDone)return;
+    if(appReady()){
+      bootDone=true;
+      statusEl.textContent="Đang chuẩn bị không gian làm việc…";
+      animateTo(100,reduced?150:450);
+      later(function(){finish("Sẵn sàng");},reduced?180:520);
+      return;
+    }
+    if(Date.now()-startedAt>20000){
+      bootDone=true;
+      showError("Chưa kết nối được máy chủ. Đang thử kết nối lại…");
+      scheduleRetry(3000);
+      return;
+    }
+    later(function(){bootWait(startedAt);},120);
+  }
+  show("boot","Đang kết nối hệ thống…",
+    ["Kết nối hệ thống","Tải dữ liệu vận hành","Chuẩn bị không gian làm việc"],
+    "","Màn hình tự đóng khi tải xong");
+  paint(0);
+  animateTo(88,reduced?500:2400);
+  later(function(){
+    if(!bootDone&&mode==="boot")
+      statusEl.textContent="Đang tải dữ liệu vận hành…";
+  },reduced?250:1100);
+  bootWait(Date.now());
+
+  /* ---------- Kiểm tra bản mới / kết nối lại ---------- */
+  function health(){
+    var ctl=(typeof AbortController!=="undefined")?new AbortController():null;
+    var timer=ctl?setTimeout(function(){try{ctl.abort();}catch(e){}},8000):null;
+    return fetch("/healthz",{credentials:"same-origin",cache:"no-store",
+      signal:ctl?ctl.signal:undefined})
+      .then(function(r){
+        if(timer)clearTimeout(timer);
+        if(!r.ok)throw new Error("health "+r.status);
+        return r.json();
+      })
+      .catch(function(e){if(timer)clearTimeout(timer);throw e;});
+  }
+  function startUpdate(serverVersion){
+    if(updating)return;
+    var key="vt-update-target";
+    var tried="";
+    try{tried=sessionStorage.getItem(key)||"";}catch(e){}
+    if(tried===serverVersion){
+      /* Đã tải lại 1 lần mà vẫn lệch bản: không lặp vô hạn. */
+      showError("Đã có bản mới "+serverVersion+" nhưng chưa cập nhật được. Bấm Thử lại để tải lại app.");
+      return;
+    }
+    updating=true;
+    try{sessionStorage.setItem(key,serverVersion);}catch(e){}
+    show("update","Đang cập nhật bản mới "+serverVersion+"…",
+      ["Kết nối hệ thống","Tải bản mới","Chuẩn bị không gian làm việc"],
+      "","App tự tải lại khi cập nhật xong · không tắt trang");
+    paint(Math.max(pct,12));
+    animateTo(92,reduced?400:1600);
+    later(function(){
+      paint(100);
+      statusEl.textContent="Đã tải bản mới · đang mở lại app…";
+      box.classList.add("done");
+      later(function(){location.reload();},reduced?150:500);
+    },reduced?500:1800);
+  }
+  function showError(status){
+    if(updating)return;
+    show("error",status||"Mất kết nối. Đang kết nối lại…",
+      ["Kết nối hệ thống","Kết nối lại máy chủ","Chuẩn bị không gian làm việc"],
+      "Thử kết nối lại","App tự kết nối lại khi có mạng · Nhấn Esc để đóng");
+    paint(Math.max(Math.min(pct,64),24));
+    animateTo(64,reduced?300:1400);
+  }
+  function scheduleRetry(ms){
+    if(retryTimer)clearTimeout(retryTimer);
+    retryTimer=setTimeout(function(){checkHealth(true);},ms||5000);
+  }
+  function checkHealth(isRetry){
+    if(updating)return;
+    var now=Date.now();
+    if(!isRetry&&now-lastHealthAt<15000)return;
+    lastHealthAt=now;
+    health().then(function(j){
+      failCount=0;
+      if(j&&j.version&&CURRENT&&j.version!==CURRENT){
+        startUpdate(j.version);
+        return;
+      }
+      try{sessionStorage.removeItem("vt-update-target");}catch(e){}
+      if(mode==="error"){
+        mode="boot";
+        statusEl.textContent="Đã kết nối lại";
+        animateTo(100,reduced?150:450);
+        later(function(){finish("Đã kết nối lại");},reduced?180:520);
+      }
+    }).catch(function(){
+      failCount++;
+      /* Đang mở app thì màn boot đã phủ; lỗi lặp lại mới báo. */
+      if(bootDone&&failCount>=2){
+        showError(navigator.onLine===false
+          ?"Mất kết nối mạng. Đang kết nối lại…"
+          :"Máy chủ chưa phản hồi. Đang kết nối lại…");
+      }
+      scheduleRetry(5000);
+    });
+  }
+  function armHealthPoll(){
+    if(healthTimer)clearInterval(healthTimer);
+    healthTimer=setInterval(function(){checkHealth(false);},60000);
+  }
+  armHealthPoll();
+  later(function(){checkHealth(false);},8000);
+  document.addEventListener("visibilitychange",function(){
+    if(document.visibilityState==="visible")checkHealth(false);
+  });
+  window.addEventListener("focus",function(){checkHealth(false);});
+  window.addEventListener("offline",function(){
+    if(bootDone)showError("Mất kết nối mạng. Đang kết nối lại…");
+    scheduleRetry(5000);
+  });
+  window.addEventListener("online",function(){checkHealth(true);});
+
+  btn.addEventListener("click",function(){
+    if(mode==="error"){
+      try{sessionStorage.removeItem("vt-update-target");}catch(e){}
+      statusEl.textContent="Đang kết nối lại…";
+      checkHealth(true);
+      /* Vẫn lỗi sau khi thử: tải lại trang để lấy bản mới nhất. */
+      later(function(){
+        if(mode==="error"&&failCount>=3)location.reload();
+      },9000);
+    }
+  });
+  document.addEventListener("keydown",function(e){
+    if(e.key==="Escape"&&box.classList.contains("on")&&mode==="error")close();
+  });
+
+  /* Cho lớp khác gọi khi cần hiện loading (không đổi logic cũ). */
+  window.vitotLoading={
+    show:function(status){show("boot",status||"Đang tải…",null,"","Màn hình tự đóng khi xong");animateTo(88,1600);},
+    error:function(status){showError(status);scheduleRetry(5000);},
+    done:function(status){finish(status);},
+    checkUpdate:function(){checkHealth(true);}
+  };
+})();

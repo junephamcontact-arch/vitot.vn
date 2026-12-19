@@ -1,6 +1,6 @@
-# Vitot — app mới v1.191226.4
+# Vitot — app mới v1.191226.5
 
-**Phiên bản hiện tại: `v1.191226.4`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
+**Phiên bản hiện tại: `v1.191226.5`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
 
 Quy tắc tăng phiên bản app mới: dạng `v<phiên bản chính>.<DDMMYY>.<số thứ tự 1–99>`. Mỗi bản phát hành tăng số cuối; sau `v1.191226.99` bản kế tiếp là `v2.191226.1` (tăng phiên bản chính, số cuối về 1; đoạn ngày là ngày phát hành). Nguồn version duy nhất phía trình duyệt: `src/config/app-config.js` (`VITOT_APP_VERSION`).
 
@@ -92,3 +92,7 @@ Nếu tạo thủ công: **New → Web Service** → chọn repo `vitot.vn`, Run
 - Không đặt khóa Pancake POS, Neon, token hoặc secret trong mã trình duyệt/GitHub.
 - Nối từng màn trong `src/departments/<bộ-phận>/screens/` bằng dữ liệu API, giữ nguyên component/CSS; màn đã nối thì gỡ khỏi lớp trống `src/app/data/0385-trang-thai-trong-chua-ket-noi.js`.
 - June kiểm tra dữ liệu từng màn rồi mới chốt điểm kết nối; hiện tại mọi màn trống, chưa kết nối dữ liệu.
+
+- **Màn hình đang tải (v1.191226.5):** thiết kế nguyên từ demo `giao-dien-admin-vitot-xem-truoc` (nền mint, logo Vitot, rau củ nền dưới, thẻ trắng, thanh tiến trình + % + 3 bước). Hiện khi mở app tới khi màn đăng nhập/app sẵn sàng; khi `healthz` báo version khác bản đang chạy thì hiện “Đang cập nhật bản mới…” rồi tự tải lại đúng 1 lần (chống lặp bằng sessionStorage); mất mạng/máy chủ lỗi khi đang dùng thì hiện “Đang kết nối lại…”, tự kiểm tra lại mỗi 5 giây, nối được tự đóng, có nút Thử kết nối lại và Esc để đóng. Kiểm tra bản mới mỗi 60 giây + khi quay lại tab/focus/có mạng. Chỉ lớp phủ trạng thái, không đổi chức năng/dữ liệu/phân quyền.
+
+- v1.191226.5 (19/12/2026): màn hình loading Vitot khi mở app/cập nhật bản mới/mất kết nối lại; sửa lỗi HTTP 400 khi tick shop Pancake POS (kiểm tra/đồng bộ qua MCP `pos_order` + `pos_product`, `shop_id` số nguyên, chỉ shop đã tick, trạng thái Đang chạy khi đọc được); Kết nối & đồng bộ PC nằm ngang (thông tin trái, trạng thái hàng đầu, lưới shop ngang, nút cùng hàng), Mobile dọc.

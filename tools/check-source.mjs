@@ -3,7 +3,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 const root=process.cwd();
 const manifest=JSON.parse(fs.readFileSync(path.join(root,'docs/source-manifest.json'),'utf8'));
-const files=['index.html','src/config/app-config.js',...manifest.css.map(x=>x.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css',...manifest.js.map(x=>x.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0386-ket-noi-dong-bo-admin.js'];
+const files=['index.html','src/config/app-config.js',...manifest.css.map(x=>x.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0052-ket-noi-dong-bo-admin.css','src/styles/layout/0053-man-hinh-dang-tai.css',...manifest.js.map(x=>x.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0386-ket-noi-dong-bo-admin.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js'];
 let errors=0;
 for(const ref of files){
   const file=path.join(root,ref);
@@ -60,6 +60,23 @@ else{
 const connJs=fs.readFileSync(path.join(root,'src/app/data/0386-ket-noi-dong-bo-admin.js'),'utf8');
 if(!connJs.includes('if(!payload.autoDetect&&!scopeCapableType(payload.type))return;')){
   console.error('Quét shop form rút gọn (autoDetect) đang bị chặn');errors++;
+}
+// Màn hình đang tải: overlay trong index + lớp điều khiển cập nhật/kết nối lại.
+for(const id of ['vtLoad','vtLoadStatus','vtLoadBar','vtLoadFill','vtLoadPct','vtLoadSteps','vtLoadSkip']){
+  if(!indexHtml.includes(`id="${id}"`)){console.error('index thiếu màn hình đang tải',id);errors++;}
+}
+const loadJs=fs.readFileSync(path.join(root,'src/app/data/0387-man-hinh-dang-tai-cap-nhat.js'),'utf8');
+for(const needle of ['Đang cập nhật bản mới','Đang kết nối lại','/healthz','vt-update-target']){
+  if(!loadJs.includes(needle)){console.error('Lớp loading thiếu',needle);errors++;}
+}
+const serverJs=fs.readFileSync(path.join(root,'server.js'),'utf8');
+if(!serverJs.includes("version: APP_VERSION")){console.error('healthz chưa trả version để nhận bản mới');errors++;}
+for(const needle of ['syncPancakeSelectedShops','shop_id: shopId','pos_order','pos_product','autoSyncAttempted']){
+  if(!serverJs.includes(needle)){console.error('Đồng bộ shop đã chọn thiếu',needle);errors++;}
+}
+const connCss=fs.readFileSync(path.join(root,'src/styles/layout/0052-ket-noi-dong-bo-admin.css'),'utf8');
+for(const needle of ['vt-conn-body','vt-conn-card-head','vt-conn-scope-foot']){
+  if(!connCss.includes(needle)){console.error('Bố cục Kết nối nằm ngang thiếu',needle);errors++;}
 }
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');
