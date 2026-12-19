@@ -17959,7 +17959,8 @@ async function shipPosQueueMarkConflict(row, reason, posStatus) {
   });
   /* Lượt chỉ-mới-nhận mà POS đã có kết quả: lượt giữ không còn ý
      nghĩa — gỡ claim trong app để đơn không kẹt ở ship này. */
-  if (row.pos_queue_outcome_status === null || row.pos_queue_outcome_status === undefined) {
+  if ((row.pos_queue_outcome_status === null || row.pos_queue_outcome_status === undefined)
+      && Number(posStatus) === POS_ST_PAID) {
     const claims = shipPosClaims();
     const k = shipPosClaimKey(Number(row.shop_id) || 0, Number(row.pos_order_id));
     if (claims[k] && String(claims[k].shipId) === String(row.ship_id)) {
@@ -28074,16 +28075,15 @@ async function adminRevFlows(tk) {
          sập + kích hoạt ghi bù hàng chờ ngay, không chờ tick phút. */
       if (!staleState.stale && posDownActive()) { posDownClear(); shipPosQueueReplaySoon(); }
       /* Thứ tự mine theo seq đã sắp ở trên (v3.58). */
-      /* v79 June chốt: Ship chỉ hoạt động ở Đang đóng hàng (8) và
-         Chờ chuyển hàng (9), sau đó xác nhận kết quả. Poll hồ nhẹ
-         15 giây kiểm tra trạng thái POS hiện tại của từng claim;
-         đơn rời 8/9 (kể cả Đã gửi hàng 2) thì TỰ NHẢ GIỮ và biến
-         mất khỏi Đơn của tôi, không kẹt nút X. Chỉ tự nhả khi đọc
-         POS tươi xác nhận trạng thái khác; lỗi kết nối/stale giữ
-         nguyên claim + thẻ snapshot, không kết luận oan. */
+      /* v80 June đính chính: Ship chỉ NHẬN MỚI ở Đang đóng hàng (8)
+         và Chờ chuyển hàng (9), sau đó xác nhận kết quả. Đơn đã giữ
+         CHỈ tự nhả và biến mất khỏi Đơn của tôi khi POS sang ĐÃ THU
+         TIỀN (16). Mọi trạng thái khác (kể cả Đã gửi hàng 2, Đã nhận
+         3, Hủy 6, Hoàn 5/15) KHÔNG tự nhả. Lỗi kết nối/stale cũng
+         giữ nguyên claim + thẻ snapshot, không kết luận oan. */
       let claimsDirty = false;
       const cleanedClaims = []; /* claim chạm trạng thái cuối/không còn POS → ghi ended */
-      const autoReleased = []; /* v79: claim rời 8/9 → tự nhả, báo ngắn cho Ship */
+      const autoReleased = []; /* v80: chỉ claim sang Đã thu tiền (16) → tự nhả, báo ngắn cho Ship */
       /* .73: snapshot dòng đang mở trong DB cho các claim của ship —
          dự phòng dựng thẻ khi MCP lỗi kết nối (không đọc được thẻ
          POS trực tiếp): dùng số đã chụp trong sổ + cờ stale, TUYỆT
@@ -28156,11 +28156,12 @@ async function adminRevFlows(tk) {
               const sk = posSyncCfg().apiKey || '';
               if (sk) syncCard = await fetchShipPosOrderById(sk, shopId, c.orderId);
             } catch (e) { syncErr = e; syncCard = null; }
-            if (syncCard && !POS_TERMINAL_STATES.includes(Number(syncCard.status))) {
-              if (![POS_ST_PACKING, POS_ST_WAITING].includes(Number(syncCard.status))) {
+            if (syncCard) {
+              if (Number(syncCard.status) === POS_ST_PAID) {
                 delete claims[shipPosClaimKey(shopId, c.orderId)];
                 claimsDirty = true;
-                autoReleased.push({ claim: c, card: syncCard });
+                cleanedClaims.push({ claim: c, card: syncCard });
+                autoReleased.push({ claim: c, card: syncCard, ended: true });
                 return null;
               }
               /* v160: gộp thẻ key ship + key đồng bộ, ưu tiên SĐT
@@ -28191,22 +28192,23 @@ async function adminRevFlows(tk) {
                ở trên: giữ snapshot, không tự nhả oan. */
             return { ...snapshotCardOf(c), claimedAt: c.at, claimedBy: { id: c.shipId, name: c.shipName } };
           }
-          if (!card || POS_TERMINAL_STATES.includes(Number(card.status))) {
+          if (card && Number(card.status) === POS_ST_PAID) {
+            /* v80: ĐÃ THU TIỀN (16) là trạng thái DUY NHẤT tự nhả
+               giữ và làm đơn biến mất khỏi Đơn của tôi. */
             delete claims[shipPosClaimKey(shopId, c.orderId)];
             claimsDirty = true;
             cleanedClaims.push({ claim: c, card });
-            autoReleased.push({ claim: c, card, ended: true });
+            autoReleased.push({ claim: c, card, ended: true, pendingQueue });
             return null;
           }
-          if (![POS_ST_PACKING, POS_ST_WAITING].includes(Number(card.status))) {
-            /* v79: ngoài 8/9 tự nhả ngay ở lượt poll này. Hàng chờ
-               ghi POS của lượt giữ bị hủy ở vòng ghi nền bên dưới,
-               không ghi tiếp cho đơn đã rời phạm vi Ship. */
-            delete claims[shipPosClaimKey(shopId, c.orderId)];
-            claimsDirty = true;
-            autoReleased.push({ claim: c, card, pendingQueue });
-            return null;
+          if (!card) {
+            /* Không đọc được thẻ nhưng không phải lỗi kết nối đã xử
+               lí ở trên: June chỉ cho tự nhả ở Đã thu tiền, nên giữ
+               claim + snapshot thay vì tự dọn oan. */
+            return { ...snapshotCardOf(c), claimedAt: c.at, claimedBy: { id: c.shipId, name: c.shipName } };
           }
+          /* Mọi trạng thái khác 16 đều giữ nguyên claim và hiện thẻ
+             theo trạng thái POS hiện tại; không tự nhả. */
           if (pendingQueue) {
             return { ...card, claimedAt: c.at, claimedBy: { id: c.shipId, name: c.shipName }, posQueue: 'pending' };
           }
@@ -28223,15 +28225,20 @@ async function adminRevFlows(tk) {
         shipHistEnqueue('ghi kết thúc claim tự dọn (tải đơn)', () => shipHistRecordEnded({ claim: cc.claim, card: cc.card, at: endedAt }));
       }
       for (const ar of autoReleased) {
-        if (ar.ended) { shipHistEnqueue('hủy hàng chờ claim đã kết thúc (poll hồ Ship)', () => shipPosQueueCancelForUnclaim(ar.claim)); continue; }
+        if (ar.ended) {
+          shipHistEnqueue('hủy hàng chờ claim đã thu tiền (poll hồ Ship)', () => shipPosQueueCancelForUnclaim(ar.claim));
+          audit(req, keyOwner, 'Ship POS — tự nhả giữ đơn đã thu tiền',
+            `Đơn ${ar.claim.orderId} (shop ${shopId}): POS đã thu tiền nên hệ thống tự nhả giữ của ship ${ar.claim.shipName}, đơn rời Đơn của tôi`);
+          continue;
+        }
         const releasedAt = new Date().toISOString();
-        shipHistEnqueue('tự nhả giữ đơn rời 8/9 (poll hồ Ship)', async () => {
+        shipHistEnqueue('tự nhả giữ đơn đã thu tiền (poll hồ Ship)', async () => {
           await shipPosQueueCancelForUnclaim(ar.claim);
           await shipHistRecordUnclaim({ claim: ar.claim, actor: { id: 'system', name: 'Hệ thống' }, at: releasedAt });
-          await emergencyShipRecord({ action: 'unclaim', shopId: Number(ar.claim.shopId) || shopId, orderId: Number(ar.claim.orderId), user: keyOwner, shipId: ar.claim.shipId, shipName: ar.claim.shipName, note: 'Tự nhả giữ: đơn rời Đang đóng hàng/Chờ chuyển hàng, POS hiện ' + (ar.card ? posStatusLabel(ar.card) : 'không rõ') }).catch(e => console.error('[emergency] ghi tự nhả giữ lỗi:', e.message));
+          await emergencyShipRecord({ action: 'unclaim', shopId: Number(ar.claim.shopId) || shopId, orderId: Number(ar.claim.orderId), user: keyOwner, shipId: ar.claim.shipId, shipName: ar.claim.shipName, note: 'Tự nhả giữ: đơn đã thu tiền, POS hiện ' + (ar.card ? posStatusLabel(ar.card) : 'không rõ') }).catch(e => console.error('[emergency] ghi tự nhả giữ lỗi:', e.message));
         });
-        audit(req, keyOwner, 'Ship POS — tự nhả giữ đơn rời 8/9',
-          `Đơn ${ar.claim.orderId} (shop ${shopId}): POS hiện ${ar.card ? posStatusLabel(ar.card) : 'không rõ'} nên hệ thống tự nhả giữ của ship ${ar.claim.shipName}, đơn rời Đơn của tôi`);
+        audit(req, keyOwner, 'Ship POS — tự nhả giữ đơn đã thu tiền',
+          `Đơn ${ar.claim.orderId} (shop ${shopId}): POS đã thu tiền nên hệ thống tự nhả giữ của ship ${ar.claim.shipName}, đơn rời Đơn của tôi`);
       }
       const mine = mineCards.filter(Boolean);
       const evidenceByOrder = await evidencePromise;
@@ -28441,7 +28448,7 @@ async function adminRevFlows(tk) {
           const staleClaim = stale[key] || null;
           if (staleClaim && direct && Number(direct.status) === POS_ST_SHIPPED) {
             await shipHistTouchOpenSnapshot({ claim: staleClaim, card: direct });
-          } else if (staleClaim && (!direct || POS_TERMINAL_STATES.includes(Number(direct.status)))) {
+          } else if (staleClaim && direct && Number(direct.status) === POS_ST_PAID) {
             const qRowStale = await shipPosQueueRowFor(shopId, orderId, staleClaim.shipId);
             if (!qRowStale) {
               delete stale[key]; await shipPosClaimsSave(stale);
@@ -28949,11 +28956,9 @@ async function adminRevFlows(tk) {
        cập nhật đúng dòng đó. Best-effort — lỗi không chặn xác nhận. */
     await shipHistBestEffort('backfill trước khi ship xác nhận', () => shipHistEnsureReady());
     try {
-      /* Điều kiện trạng thái (.52 điều chỉnh 15:33): đọc trạng thái
-         HIỆN TẠI của đơn theo ID (pos_order.get) — xác nhận được khi
-         đơn đang ở Chờ chuyển hàng (9) HOẶC Đã gửi hàng (2, Kho đã bấm
-         trên POS sau khi ship lấy hàng). Trạng thái khác → từ chối kèm
-         TÊN trạng thái hiện tại. */
+      /* v81 June chốt: Ship chỉ nhận/giữ ở Đang đóng hàng (8) và
+         Chờ chuyển hàng (9); POS sang Đã gửi hàng (2) mới ấn ĐÃ NHẬN.
+         Trạng thái khác → từ chối kèm tên trạng thái hiện tại. */
       let cur = null;
       try { cur = await fetchShipPosOrderVisible(apiKey, shopId, orderId); } catch (e) { throw e; }
       if (!cur) {
@@ -28994,9 +28999,9 @@ async function adminRevFlows(tk) {
         }
       }
       if (!held) return send(res, 409, { error: 'Đơn chưa được bạn quét xác nhận nhận hàng — hãy quét mã trên gói trước khi đặt kết quả.' });
-      if (fromStatus !== POS_ST_WAITING && fromStatus !== POS_ST_SHIPPED) {
-        audit(req, user, 'Ship POS — xác nhận thất bại', `Đơn ${orderId}: đang ở trạng thái ${fromStatus} (${cur.statusName || ''}) — không xác nhận được`);
-        return send(res, 400, { error: `Đơn đang ở trạng thái "${posStatusLabel(cur)}" — chỉ xác nhận được khi đơn Chờ chuyển hàng hoặc Đã gửi hàng.` });
+      if (fromStatus !== POS_ST_SHIPPED) {
+        audit(req, user, 'Ship POS — xác nhận thất bại', `Đơn ${orderId}: đang ở trạng thái ${fromStatus} (${cur.statusName || ''}) — chưa sang Đã gửi hàng nên chưa ấn Đã nhận được`);
+        return send(res, 400, { error: `Đơn đang ở trạng thái "${posStatusLabel(cur)}" — POS sang Đã gửi hàng mới ấn Đã nhận được.`, code: 'NOT_SHIPPED_YET', status: fromStatus, statusName: posStatusLabel(cur) });
       }
       await mcpCallTool(apiKey, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status: POS_ST_RECEIVED });
       let verified = null, backCard = null;
@@ -29153,9 +29158,9 @@ async function adminRevFlows(tk) {
     const orderId = Number(b.orderId);
     if (!Number.isInteger(orderId) || orderId <= 0) return send(res, 400, { error: 'Mã đơn không hợp lệ.' });
     const OUTCOMES = {
-      cancel: { status: POS_ST_CANCELED, label: 'Hủy', from: [POS_ST_WAITING, POS_ST_SHIPPED] },
-      return: { status: 5, label: 'Hoàn', from: [POS_ST_WAITING, POS_ST_SHIPPED, POS_ST_RECEIVED] },
-      partial: { status: 15, label: 'Hoàn 1 phần', from: [POS_ST_WAITING, POS_ST_SHIPPED, POS_ST_RECEIVED] }
+      cancel: { status: POS_ST_CANCELED, label: 'Hủy', from: [POS_ST_SHIPPED] },
+      return: { status: 5, label: 'Hoàn', from: [POS_ST_SHIPPED, POS_ST_RECEIVED] },
+      partial: { status: 15, label: 'Hoàn 1 phần', from: [POS_ST_SHIPPED, POS_ST_RECEIVED] }
     };
     const oc = OUTCOMES[String(b.outcome || '')];
     if (!oc) return send(res, 400, { error: 'Kết quả không hợp lệ — chỉ nhận Hủy, Hoàn hoặc Hoàn 1 phần.' });
