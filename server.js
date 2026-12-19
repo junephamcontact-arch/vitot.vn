@@ -73,13 +73,13 @@ function sendJson(req, res, status, body, extraHeaders) {
   res.end(req.method === 'HEAD' ? undefined : payload);
 }
 
-function readBody(req) {
+function readBody(req, maxBytes) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on('data', chunk => {
       size += chunk.length;
-      if (size > 64 * 1024) { reject(new Error('Dữ liệu gửi lên quá lớn.')); req.destroy(); return; }
+      if (size > (maxBytes || 64 * 1024)) { reject(new Error('Dữ liệu gửi lên quá lớn.')); req.destroy(); return; }
       chunks.push(chunk);
     });
     req.on('end', () => {
@@ -2647,18 +2647,18 @@ const WF_ORDER_NEXT = {
 };
 function wfState(data){
   if(!data.workflow || typeof data.workflow!=='object'){
-    data.workflow={seq:{order:0,weigh:0,proposal:0,leave:0,staff:0,contract:0,payroll:0},
+    data.workflow={seq:{order:0,weigh:0,proposal:0,leave:0,staff:0,contract:0,payroll:0,record:0},
       orders:[],weigh:[],schedule:[],attendance:[],proposals:[],leaves:[],actions:[],
-      staff:[],contracts:[],payroll:[],payrollPeriods:{}};
+      staff:[],contracts:[],payroll:[],payrollPeriods:{},records:[]};
   }
   const w=data.workflow;
   for(const k of ['orders','weigh','schedule','attendance','proposals','leaves','actions',
-      'staff','contracts','payroll'])
+      'staff','contracts','payroll','records'])
     if(!Array.isArray(w[k]))w[k]=[];
   if(!w.payrollPeriods || typeof w.payrollPeriods!=='object' || Array.isArray(w.payrollPeriods))
     w.payrollPeriods={};
   if(!w.seq)w.seq={};
-  for(const k of ['order','weigh','proposal','leave','staff','contract','payroll'])
+  for(const k of ['order','weigh','proposal','leave','staff','contract','payroll','record'])
     if(!(Number(w.seq[k])>=0))w.seq[k]=0;
   return w;
 }
@@ -2741,6 +2741,10 @@ function wfPublic(w,user,data){
       leaves,
       defaultModes:data?Object.values(hrDefaultModes(data)):[]
     }:null,
+    records:(w.records||[]).filter(r=>!r.deleted&&(
+      WF_ADMIN.includes(user.dept)||r.dept===user.dept
+      ||(user.dept==='hcns'&&/hr|nhan|luong|nghi|hop-dong/.test(String(r.collection||'')))))
+      .slice(0,200),
     actions:w.actions.slice(0,100),
     storage:CONN_DURABLE&&connDurableReady&&!connDurableError?'neon-ben':'file-tam',
     user:{name:user.name,dept:user.dept}};
@@ -2939,7 +2943,7 @@ async function handleWorkflow(req,res,url){
   const w=wfState(data);
   if(req.method==='GET')return sendJson(req,res,200,wfPublic(w,user,data));
   if(req.method!=='POST')return sendJson(req,res,405,{error:'Method not allowed'});
-  let body; try{body=await readBody(req);}catch(e){return sendJson(req,res,400,{error:e.message});}
+  let body; try{body=await readBody(req, 256 * 1024);}catch(e){return sendJson(req,res,400,{error:e.message});}
   const act=String(body.action||'');
   const now=new Date().toISOString();
   const fail=(st,msg)=>sendJson(req,res,st,{ok:false,error:msg});
@@ -3316,6 +3320,57 @@ async function handleWorkflow(req,res,url){
     }catch(e){
       return fail(e.status||400,e.message||'Chưa thực hiện được.');
     }
+  }
+  if(act==='record-upsert'||act==='record-delete'){
+    const collection=String(body.collection||'state').slice(0,80);
+    const screen=String(body.screen||'').slice(0,80);
+    const key=String(body.key||(user.dept+':'+screen+':'+collection)).slice(0,160);
+    let rec=w.records.find(x=>x.key===key&&!x.deleted);
+    if(rec&&!(WF_ADMIN.includes(user.dept)||rec.dept===user.dept||user.dept==='hcns'))
+      return fail(403,'Không có quyền sửa bản ghi của bộ phận khác.');
+    if(act==='record-delete'){
+      if(body.confirm!==true)return fail(400,'Xóa bản ghi cần xác nhận trước.');
+      if(rec){rec.deleted=true;rec.deletedBy=user.name;rec.deletedAt=now;
+        wfLog(w,user,act,'Xóa bản ghi '+collection,screen);connSave();}
+      return sendJson(req,res,200,{ok:true,record:rec||null,...wfPublic(w,user,data)});
+    }
+    const clean=(v,depth)=>{
+      if(depth>8)return null;
+      if(Array.isArray(v))return v.slice(0,500).map(x=>clean(x,depth+1));
+      if(v&&typeof v==='object'){
+        const out={};
+        for(const [k,val] of Object.entries(v).slice(0,300)){
+          if(/pin|password|passwd|secret|token|hash|credential|api[_-]?key|pos[_-]?key/i.test(k)
+             &&!/status/i.test(k))continue;
+          out[String(k).slice(0,80)]=clean(val,depth+1);
+        }
+        return out;
+      }
+      if(typeof v==='string')return v.startsWith('data:image/')?'':v.slice(0,4000);
+      if(typeof v==='number')return Number.isFinite(v)?v:0;
+      if(typeof v==='boolean'||v==null)return v;
+      return String(v).slice(0,1000);
+    };
+    const payload=clean(body.payload||{},0);
+    if(JSON.stringify(payload).length>180000)
+      return fail(413,'Dữ liệu form quá lớn, chưa lưu được.');
+    if(!rec){
+      rec={id:'BG-'+String(++w.seq.record).padStart(4,'0'),key,
+        dept:user.dept,screen,collection,createdBy:user.name,createdAt:now,history:[]};
+      w.records.unshift(rec);
+    }
+    rec.payload=payload; rec.kind=String(body.kind||'').slice(0,80);
+    rec.fields=clean(body.fields||{},0);
+    rec.updatedBy=user.name; rec.updatedAt=now; rec.deleted=false;
+    rec.history=Array.isArray(rec.history)?rec.history:[];
+    rec.history.push({at:now,actor:user.name,dept:user.dept,
+      action:rec.kind||act,detail:String(body.label||collection).slice(0,200)});
+    rec.history=rec.history.slice(-50);
+    w.records=w.records.slice(0,1000);
+    wfLog(w,user,act,String(body.label||'Lưu '+collection).slice(0,200),
+      [user.dept,screen,collection].filter(Boolean).join(' · '));
+    connSave();
+    return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data)});
   }
   if(act==='proposal-create'){
     const title=String(body.title||'').trim();

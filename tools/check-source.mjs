@@ -81,9 +81,12 @@ for(const needle of ['shopeeSchedule','/api/connections/shopee-schedule',
 }
 // Màn trống giữ khung bảng/lịch/biểu đồ + lịch đăng kí trống đầy đủ.
 const emptyJs=fs.readFileSync(path.join(root,'src/app/data/0385-trang-thai-trong-chua-ket-noi.js'),'utf8');
-for(const needle of ['vt-empty-note','vt-chart-frame','vt-cal-empty','vt-blank-row',
-  '"ws-dept":1','vtWsMonth','FRAME_SEL']){
-  if(!emptyJs.includes(needle)){console.error('Màn trống giữ khung thiếu',needle);errors++;}
+for(const needle of ['blankStateOnce','vitotApiFetch','vitotWhenAuthed',
+  'SALE9.length=0','Chưa kết nối dữ liệu']){
+  if(!emptyJs.includes(needle)){console.error('Lớp nền demo v26 thiếu',needle);errors++;}
+}
+for(const bad of ['sanitizeRoot','origHandleAct','origOpenModal','UI_ACTS']){
+  if(emptyJs.includes(bad)){console.error('Lớp nền demo còn chặn chức năng:',bad);errors++;}
 }
 const emptyCss=fs.readFileSync(path.join(root,'src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css'),'utf8');
 for(const needle of ['vt-empty-note','vt-chart-frame','vt-cal-empty']){
@@ -99,6 +102,10 @@ const binder=fs.readFileSync(path.join(root,'src/app/data/0394-dien-du-lieu-dung
 for(const bad of ['insertAdjacentHTML','appendChild','createElement','innerHTML']){
   if(binder.includes(bad)){console.error('Binder chèn phần tử mới:',bad);errors++;}
 }
+for(const needle of ['applyPeople','applyWorkflow','record-upsert','enhanceTables','initPagedLists']){
+  if(!binder.includes(needle)){console.error('Binder v26 thiếu',needle);errors++;}
+}
+if(!serverJs.includes("record-upsert")){console.error('Server thiếu record-upsert');errors++;}
 if(indexHtml.includes('id="deptSeg"')){console.error('index còn thanh chuyển bộ phận demo');errors++;}
 const registry=fs.readFileSync(path.join(root,'src/config/screen-registry.js'),'utf8');
 for(const dept of ['admin','giamdoc','sale','kho','vandon','ship','thungan','ketoan','ketoan-th','hcns','quantri','mkt','shopee']){

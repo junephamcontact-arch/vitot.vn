@@ -75,7 +75,7 @@ const out='\"use strict\";\n/* Danh mục màn độc lập sinh tự động t�
  +'   Sinh lại: node tools/gen-screen-registry.mjs */\n'
  +'window.VITOT_SCREENS = '+JSON.stringify(registry,null,1)+';\n';
 fs.writeFileSync(path.join(root,'src/config/screen-registry.js'),out);
-let md='# CẤU TRÚC MÀN — ROUTE — QUYỀN (v1.191226.25)\n\n'
+let md='# CẤU TRÚC MÀN — ROUTE — QUYỀN (v1.191226.26)\n\n'
  +'Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8f0f7f1bce7bad2d7`) '
  +'tách từng màn thành file riêng trong `src/departments/<bộ-phận>/screens/`, '
  +'CSS/JS nạp đúng thứ tự gốc theo `docs/source-manifest.json`. '
