@@ -793,7 +793,7 @@
     if(v&&typeof v==="object"){
       var out={};
       Object.keys(v).slice(0,300).forEach(function(k){
-        if(/pin|password|passwd|secret|token|hash|credential|api[_-]?key|pos[_-]?key/i.test(k)
+        if(/pin|password|passwd|secret|token|hash|credential|api[_-]?key|pos[_-]?key|keylast/i.test(k)
            &&!/status/i.test(k))return;
         out[k]=clean(v[k],depth+1);
       });
@@ -822,6 +822,24 @@
         fields:clean(fields||{},0),
         payload:{state:snapshotState(SHARED_KEYS),
           privateState:snapshotState(privateKeys)}};
+      /* Trần payload: snapshot đầy đủ có thể vượt giới hạn server
+         (lỗi PIN Đỗ Văn Chiến). Cắt dần mảng dài nhất tới khi vừa,
+         không gửi PIN/key (clean đã loại) và không báo 413 oan. */
+      var budget=140000;
+      while(JSON.stringify(body).length>budget){
+        var groups=[body.payload.state,body.payload.privateState],cut=false;
+        for(var gi=0;gi<groups.length&&!cut;gi++){
+          var g=groups[gi]||{},big=null,bigLen=0;
+          Object.keys(g).forEach(function(k){
+            var len=JSON.stringify(g[k]||"").length;
+            if(len>bigLen){bigLen=len;big=k;}
+          });
+          if(big&&Array.isArray(g[big])&&g[big].length>20){
+            g[big]=g[big].slice(0,Math.max(20,Math.floor(g[big].length/2)));cut=true;
+          }else if(big&&bigLen>8000){delete g[big];cut=true;}
+        }
+        if(!cut)break;
+      }
       window.vitotApiFetch("/api/workflow",body).then(function(j){
         if(j&&j.records)workflow=j;
       }).catch(function(e){
@@ -964,7 +982,7 @@
       persist(kind,label||kind,{});return;
     }
     var out=origHandleAct(kind,arg,label,el);
-    if(!UI_KINDS[kind]&&kind!=="form:pin"){
+    if(!UI_KINDS[kind]&&kind!=="form:pin"&&kind!=="pin-view"&&kind!=="key-pos"){
       persist(kind,label||kind,{arg:String(arg||"").slice(0,200)});
       if(kind!=="common-att-out"&&kind!=="check-out")
         syncWorkflow(kind,arg,label,{});

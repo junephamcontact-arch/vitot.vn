@@ -2963,7 +2963,7 @@ function hrModeNorm(v){
 function hrRejectSensitive(body){
   for(const k of Object.keys(body||{})){
     if(k==='pinStatus'||k==='keyStatus')continue;
-    if(/pin|password|passwd|secret|token|hash|credential|api[_-]?key|pos[_-]?key/i.test(k))
+    if(/pin|password|passwd|secret|token|hash|credential|api[_-]?key|pos[_-]?key|keylast/i.test(k))
       throw new Error('Không gửi PIN/mật khẩu/token/key thật lên HCNS; chỉ gửi pinStatus/keyStatus.');
   }
   for(const k of ['pinStatus','keyStatus']){
@@ -3413,7 +3413,7 @@ async function handleWorkflow(req,res,url){
       if(v&&typeof v==='object'){
         const out={};
         for(const [k,val] of Object.entries(v).slice(0,300)){
-          if(/pin|password|passwd|secret|token|hash|credential|api[_-]?key|pos[_-]?key/i.test(k)
+          if(/pin|password|passwd|secret|token|hash|credential|api[_-]?key|pos[_-]?key|keylast/i.test(k)
              &&!/status/i.test(k))continue;
           out[String(k).slice(0,80)]=clean(val,depth+1);
         }
@@ -3425,6 +3425,24 @@ async function handleWorkflow(req,res,url){
       return String(v).slice(0,1000);
     };
     const payload=clean(body.payload||{},0);
+    /* Không chặn 413 oan: cắt dần phần snapshot lớn nhất tới khi vừa
+       trần lưu trữ; trường nhạy cảm đã bị clean loại phía trên. */
+    while(JSON.stringify(payload).length>180000){
+      const groups=[payload.state,payload.privateState].filter(Boolean);
+      let cut=false;
+      for(const g of groups){
+        let big=null,bigLen=0;
+        for(const [k,v] of Object.entries(g)){
+          const len=JSON.stringify(v||'').length;
+          if(len>bigLen){bigLen=len;big=k;}
+        }
+        if(big&&Array.isArray(g[big])&&g[big].length>20){
+          g[big]=g[big].slice(0,Math.max(20,Math.floor(g[big].length/2)));cut=true;break;
+        }
+        if(big&&bigLen>8000){delete g[big];cut=true;break;}
+      }
+      if(!cut)break;
+    }
     if(JSON.stringify(payload).length>180000)
       return fail(413,'Dữ liệu form quá lớn, chưa lưu được.');
     if(!rec){
