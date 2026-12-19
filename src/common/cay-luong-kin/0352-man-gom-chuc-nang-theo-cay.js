@@ -433,82 +433,8 @@
     return done===h?h+rows:done;
   };
 
-  /* ----- Đăng kí lịch tự động mở thứ 7 hằng tuần ----- */
-  function nextSat(){
-    var dow=wsDow(WS_TODAY); /* T2=0 … T7=5, CN=6 */
-    return wsAddDays(WS_TODAY,(5-dow+7)%7);
-  }
-  function nextSatIso(){ return wsIso(nextSat()); }
-  function dateTxt(iso){
-    var d=String(iso||"").split("-");
-    return d.length===3?d[2]+"/"+d[1]+"/"+d[0]:iso;
-  }
-  state.schedAuto=true;
-  state.schedAutoDate=nextSatIso();
   state.schedOpen=true;
-  schedBannerHTML=function(){
-    if(state.dept!=="admin") return "";
-    var open=state.schedOpen, auto=state.schedAuto;
-    var pend=state.schedPending.length;
-    var sub=auto
-      ?"Tự động mở thứ 7 hằng tuần · đợt mở tiếp theo Thứ 7 "
-        +dateTxt(nextSatIso())
-      :("Tự động đang tắt · Admin chọn ngày mở thủ công"
-        +(open?"":" · mở ngày "+dateTxt(state.schedAutoDate)));
-    return '<div class="sched-banner'+(open?"":" locked")+'">'
-      +'<div class="sb-main"><b>Đăng kí lịch '
-      +(open?"đang mở":"đang khóa")+'</b>'
-      +'<span>'+esc(sub)
-      +(pend?" · "+pend+" yêu cầu đổi đang chờ duyệt":"")
-      +'</span></div>'
-      +'<div class="sched-ctl">'
-      +'<span class="sched-auto"><span>Tự động</span>'
-      +'<button type="button" class="sched-switch" '
-      +'role="switch" aria-checked="'+auto+'" '
-      +'data-act="sched-auto-toggle" '
-      +'aria-label="Tự động mở đăng kí lịch thứ 7 hằng tuần">'
-      +'<span class="tr"></span></button></span>'
-      +'<label class="sched-date">Ngày tự động mở '
-      +'<input type="date" id="schedAutoDate" value="'
-      +esc(auto?nextSatIso():state.schedAutoDate)+'"'
-      +(auto?" disabled":"")
-      +' aria-label="Ngày mở lịch thủ công"></label>'
-      +'</div></div>';
-  };
-  document.addEventListener("change",function(e){
-    if(!e.target||e.target.id!=="schedAutoDate") return;
-    e.stopPropagation(); e.stopImmediatePropagation();
-    if(state.dept!=="admin"){
-      toast("err","Lịch đã khóa, liên hệ quản lí");
-      renderPreservingScroll(); return;
-    }
-    if(state.schedAuto){
-      toast("err","Tắt tự động trước khi chỉnh ngày mở thủ công");
-      renderPreservingScroll(); return;
-    }
-    var v=e.target.value;
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(v)){
-      toast("err","Chưa chọn ngày mở lịch"); return;
-    }
-    state.schedAutoDate=v;
-    if(v<=wsIso(WS_TODAY)){
-      state.schedOpen=true;
-      pushActivity(DEPTS[state.dept].user,
-        "Đặt ngày mở lịch thủ công "+dateTxt(v),
-        "Đã tới ngày mở · đăng kí lịch đang mở");
-      toast("ok","Đã tới ngày mở "+dateTxt(v)
-        +" · đăng kí lịch đang mở");
-    }else{
-      state.schedOpen=false;
-      pushActivity(DEPTS[state.dept].user,
-        "Đặt ngày mở lịch thủ công "+dateTxt(v),
-        "Đăng kí lịch khóa tới ngày này");
-      toast("ok","Lịch sẽ mở ngày "+dateTxt(v)
-        +" · hiện đang khóa");
-    }
-    if(typeof schedSyncTestLab==="function")
-      renderPreservingScroll();
-  },true);
+  schedBannerHTML=function(){return "";};
 
   /* ----- Chặn chấm công thật theo wifi/GPS ----- */
   function simPoint(){
@@ -707,37 +633,6 @@
       else state.simNet.gps=arg;
       renderPreservingScroll(); return;
     }
-    if(kind==="sched-auto-toggle"||kind==="sched-toggle"){
-      var nowMs=Date.now();
-      if(state._schedToggleAt
-          &&nowMs-state._schedToggleAt<500) return;
-      state._schedToggleAt=nowMs;
-      if(state.dept!=="admin"){
-        toast("err","Lịch đã khóa, liên hệ quản lí"); return;
-      }
-      if(state.schedAuto){
-        state.schedAuto=false;
-        state.schedOpen=false;
-        state.schedAutoDate=nextSatIso();
-        pushActivity(DEPTS[state.dept].user,
-          "Tắt tự động mở đăng kí lịch",
-          "Đăng kí lịch đang khóa · Admin chọn ngày mở thủ công");
-        toast("err","Đã tắt tự động · đăng kí lịch đang khóa, "
-          +"chọn ngày mở thủ công");
-      }else{
-        state.schedAuto=true;
-        state.schedOpen=true;
-        state.schedAutoDate=nextSatIso();
-        pushActivity(DEPTS[state.dept].user,
-          "Bật tự động mở đăng kí lịch",
-          "Tự động mở thứ 7 hằng tuần · đợt tới Thứ 7 "
-          +dateTxt(nextSatIso()));
-        toast("ok","Đã bật tự động · mở thứ 7 hằng tuần, "
-          +"đợt tới "+dateTxt(nextSatIso()));
-      }
-      if(typeof schedSyncTestLab==="function")
-          renderPreservingScroll(); return;
-    }
     if(kind==="check-in"||kind==="check-out"
         ||kind==="common-att-in"||kind==="common-att-out"){
       gateAtt(kind,el); return;
@@ -831,12 +726,10 @@
         +"công ty trong Cài đặt, nhân viên chỉ nhận thông "
         +"báo ngắn.");
     if(!r.rules.some(function(x){
-        return x.indexOf("thứ 7 hằng tuần")>=0; }))
-      r.rules.push("Đăng kí lịch mặc định tự động mở thứ 7 "
-        +"hằng tuần; Admin tắt tự động mới chỉnh ngày mở "
-        +"thủ công. Nhân viên không thấy cấu hình này, lịch "
-        +"đang khóa thì thao tác đăng kí báo: Lịch đã khóa, "
-        +"liên hệ quản lí.");
+        return x.indexOf("Admin bật/tắt đăng kí lịch")>=0; }))
+      r.rules.push("Đăng kí lịch: Admin bật/tắt trực tiếp. "
+        +"Mở thì nhân viên đăng kí được ngay; khóa thì thao tác "
+        +"đăng kí báo: Đăng kí lịch đang khóa, liên hệ quản lí.");
   });
 })();
 

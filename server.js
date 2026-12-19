@@ -3813,6 +3813,7 @@ async function handleWorkflow(req,res,url){
     connSave(); return sendJson(req,res,200,{ok:true,ticket:t,...wfPublic(w,user,data)});
   }
   if(act==='schedule-register'){
+    if(!isAdminLike(user)&&!schedulePolicy(data).open)return fail(403,'Đăng kí lịch đang khóa, liên hệ quản lí.');
     const date=String(body.date||'').slice(0,10), shift=String(body.shift||'').slice(0,40);
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!shift)return fail(400,'Thiếu ngày hoặc ca đăng kí.');
     const rec={id:crypto.randomUUID(),name:user.name,dept:user.dept,date,shift,
@@ -4609,7 +4610,7 @@ const SYSTEM_SETTINGS_DEFAULTS = {
     weighHoldMins:0,weighSpeaker:true,geminiKg:true,locGate:false,
     gpsPrimary:true,onlineCheckin:true,locPingMins:5,randomCheck:3,
     randomTimeoutMins:10,locRadiusM:500,instantUpdate:true,
-    wifiRequire:false,wifiName:"",companyLat:"",companyLng:""},
+    wifiRequire:false,wifiName:"",companyLat:"",companyLng:"",scheduleRegistrationOpen:true},
   data:{nightlyBackup:true,backupTime:"22:45",sheetMirror:true,drivePhotos:true},
   organization:{departments:[],staffAdditions:[]},
   permissions:{levels:{}}
@@ -4653,6 +4654,39 @@ function cleanSettingValue(section,key,value){
     return o;
   }
   return String(value==null?"":value).slice(0,200);
+}
+function schedulePolicy(data){
+  const settings=systemSettings(data);
+  return {open:settings.business.scheduleRegistrationOpen!==false,
+    updatedAt:settings.business.scheduleRegistrationUpdatedAt||'',
+    updatedBy:settings.business.scheduleRegistrationUpdatedBy||''};
+}
+async function handleSchedulePolicy(req,res){
+  const user=await wfAuth(req,res); if(!user)return;
+  let data; try{data=connLoad();}catch{return sendJson(req,res,500,{error:"Kho cấu hình chưa mở được."});}
+  if(req.method==="GET")return sendJson(req,res,200,{ok:true,schedulePolicy:schedulePolicy(data)});
+  if(req.method!=="POST")return sendJson(req,res,405,{error:"Method not allowed"});
+  if(!isAdminLike(user)||user.dept==="giamdoc")
+    return sendJson(req,res,403,{error:"Chỉ Admin bật/tắt đăng kí lịch."});
+  if(req.headers["x-vitot-request"]!=="1")
+    return sendJson(req,res,403,{error:"Yêu cầu chưa đúng nguồn app."});
+  let body; try{body=await readBody(req);}catch(e){return sendJson(req,res,400,{error:e.message});}
+  if(typeof body.open!=="boolean")
+    return sendJson(req,res,400,{error:"Chưa chọn mở hoặc khóa đăng kí lịch."});
+  const settings=systemSettings(data), w=wfState(data);
+  settings.business.scheduleRegistrationOpen=body.open;
+  settings.business.scheduleRegistrationUpdatedAt=new Date().toISOString();
+  settings.business.scheduleRegistrationUpdatedBy=user.name;
+  wfLog(w,user,"schedule-policy",body.open?"Mở đăng kí lịch":"Khóa đăng kí lịch","Admin bật/tắt trực tiếp");
+  connAudit(user,body.open?"Mở đăng kí lịch":"Khóa đăng kí lịch",null,"Admin bật/tắt trực tiếp");
+  await connSaveAndWait();
+  /* Đồng bộ backend cũ: manual open/closed, không auto thứ 7. */
+  try{const sess=getSession(req);
+    if(sess&&sess.rec&&sess.rec.token)
+      await upstream(req,'POST','/api/sale/schedule-window',
+        {mode:'manual',open:body.open},sess.rec.token);
+  }catch(e){console.error('[schedule-policy sync]',e&&e.message);}
+  return sendJson(req,res,200,{ok:true,schedulePolicy:schedulePolicy(data)});
 }
 async function handleSystemSettings(req,res,url){
   const user=await wfAuth(req,res); if(!user)return;
@@ -5576,6 +5610,10 @@ const server = http.createServer((req, res) => {
       console.error('[actions]', err && err.message);
       if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
     });
+    return;
+  }
+  if (url.pathname === '/api/schedule-policy') {
+    handleSchedulePolicy(req,res).catch(err=>{console.error('[schedule-policy]',err&&err.message);if(!res.headersSent)sendJson(req,res,500,{error:'Chưa thực hiện được, đã báo Admin.'});});
     return;
   }
   if (url.pathname === '/api/settings') {

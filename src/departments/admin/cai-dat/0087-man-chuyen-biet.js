@@ -193,7 +193,7 @@ var RULES = {
       ["Vào ca và xem việc hôm nay","chấm vào ca, xem lịch làm, KPI và nhắc việc của mình ở Trang chủ."],
       ["Tư vấn và chốt đơn","trả lời khách, tạo đơn, theo dõi đơn Mới của mình không để tồn lâu; gửi chương trình Sale cho khách khi cần."],
       ["Tạo phiếu cân khi cần cân hàng","phiếu nhiều sản phẩm, mỗi dòng ghi ghi chú cho Kho; Kho cân xong nghe báo rồi xác nhận lấy theo từng dòng, gắn mã đơn."],
-      ["Đăng ký lịch làm","lịch tháng tự mở thứ 7 cho tuần tới, bấm ô ngày để đăng ký Offline / Online / Parttime / Nghỉ."],
+      ["Đăng ký lịch làm","Admin mở đăng kí lịch thì bấm ô ngày để đăng ký Offline / Online / Parttime / Nghỉ."],
       ["Nộp báo cáo ngày","nộp trước 21:00; sai thì sửa trực tiếp trên báo cáo đã có, không cộng dồn."]
     ],
     rules:[

@@ -1153,133 +1153,9 @@ Object.keys(RULES).forEach(function(dk){
    đặt lại dữ liệu và tùy chỉnh giao diện chỉ trong
    Admin · Cài đặt, không chip trên thanh trên. */
 
-/* ============================================================
-   NÚT GẠT TỰ ĐỘNG MỞ LỊCH (June chốt 13:54 18/12/2026)
-   Chỉ Admin thấy và thao tác phần này; nhân viên không
-   thấy. Gạt tắt tự động thì đăng kí lịch khóa ngay và
-   Admin chỉnh thủ công ngày tự động mở lịch; đặt ngày
-   tới hôm nay thì lịch tự mở lại, đặt ngày tương lai thì
-   khóa tới ngày đó. Gạt bật tự động là mở lại ngay.
-   Trạng thái dùng chung xuyên vai trong demo: khóa là
-   nhân viên đăng kí bị chặn và báo "Lịch đã khóa, liên
-   hệ quản lí", Admin mở lại thì đăng kí được. Chỉ demo,
-   không ghi hệ thống thật.
-   ============================================================ */
-state.schedAuto=true;
-state.schedAutoDate="2026-12-19";
-function schedAutoDateTxt(){
-  var d=String(state.schedAutoDate||"2026-12-19").split("-");
-  return d[2]+"/"+d[1]+"/"+d[0];
-}
-function schedBannerHTML(){
-  if(state.dept!=="admin") return "";
-  if(state.schedAuto===undefined) state.schedAuto=true;
-  if(!state.schedAutoDate) state.schedAutoDate="2026-12-19";
-  var open=state.schedOpen, auto=state.schedAuto;
-  var pend=state.schedPending.length;
-  return '<div class="sched-banner'+(open?"":" locked")+'">'
-    +'<div class="sb-main"><b>Đăng kí lịch '
-    +(open?"đang mở":"đang khóa")+'</b>'
-    +'<span>'+(auto
-      ?"Tự động mở lịch · ngày tự động mở "+schedAutoDateTxt()
-      :"Tự động đang tắt · chỉnh ngày tự động mở lịch ở bên")
-    +(pend?" · "+pend+" yêu cầu đổi đang chờ duyệt":"")
-    +'</span></div>'
-    +'<div class="sched-ctl">'
-    +'<span class="sched-auto"><span>Tự động</span>'
-    +'<button type="button" class="sched-switch" '
-    +'role="switch" aria-checked="'+auto+'" '
-    +'data-act="sched-auto-toggle" '
-    +'aria-label="Tự động mở đăng kí lịch">'
-    +'<span class="tr"></span></button></span>'
-    +'<label class="sched-date">Ngày tự động mở '
-    +'<input type="date" id="schedAutoDate" value="'
-    +esc(state.schedAutoDate)+'"'
-    +(auto?" disabled":"")
-    +' aria-label="Ngày tự động mở lịch"></label>'
-    +'</div></div>';
-}
-var schedAutoOrigHandleAct=handleAct;
-handleAct=function(kind,arg,label,el){
-  if(kind==="sched-auto-toggle"||kind==="sched-toggle"){
-    var nowMs=Date.now();
-    if(state._schedToggleAt&&nowMs-state._schedToggleAt<500)
-      return;
-    state._schedToggleAt=nowMs;
-    if(state.dept!=="admin"){
-      toast("err","Lịch đã khóa, liên hệ quản lí");
-      return;
-    }
-    if(kind==="sched-toggle"){
-      state.schedOpen=!state.schedOpen;
-      state.schedAuto=state.schedOpen;
-    }else{
-      state.schedAuto=!state.schedAuto;
-      state.schedOpen=state.schedAuto;
-    }
-    pushActivity(DEPTS[state.dept].user,
-      state.schedAuto?"Bật tự động mở đăng kí lịch"
-        :"Tắt tự động mở đăng kí lịch",
-      state.schedOpen?"Đăng kí lịch đang mở"
-        :"Đăng kí lịch đang khóa · chỉnh ngày tự động mở thủ công");
-    toast(state.schedOpen?"ok":"err",
-      state.schedOpen
-        ?"Đã bật tự động · đăng kí lịch đang mở"
-        :"Đã tắt tự động · đăng kí lịch đang khóa");
-    renderPreservingScroll();
-    return;
-  }
-  return schedAutoOrigHandleAct(kind,arg,label,el);
-};
-document.addEventListener("change",function(e){
-  if(!e.target||e.target.id!=="schedAutoDate") return;
-  if(state.dept!=="admin"){
-    toast("err","Lịch đã khóa, liên hệ quản lí");
-    renderPreservingScroll();
-    return;
-  }
-  if(state.schedAuto){
-    toast("err","Tắt tự động trước khi chỉnh ngày tự động mở lịch");
-    renderPreservingScroll();
-    return;
-  }
-  var v=e.target.value;
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(v)){
-    toast("err","Chưa chọn ngày tự động mở lịch");
-    return;
-  }
-  state.schedAutoDate=v;
-  var todayIso=(typeof wsIso==="function"
-      &&typeof WS_TODAY!=="undefined")
-    ?wsIso(WS_TODAY):"2026-12-15";
-  if(v<=todayIso){
-    state.schedOpen=true;
-    state.schedAuto=true;
-    pushActivity(DEPTS[state.dept].user,
-      "Đặt ngày tự động mở lịch "+schedAutoDateTxt(),
-      "Tới ngày mở · đăng kí lịch đã mở");
-    toast("ok","Đã tới ngày tự động mở "
-      +schedAutoDateTxt()+" · đăng kí lịch đang mở");
-  }else{
-    state.schedOpen=false;
-    pushActivity(DEPTS[state.dept].user,
-      "Đặt ngày tự động mở lịch "+schedAutoDateTxt(),
-      "Đăng kí lịch khóa tới ngày này");
-    toast("ok","Lịch sẽ tự động mở ngày "
-      +schedAutoDateTxt()+" · hiện đang khóa");
-  }
-  renderPreservingScroll();
-});
-Object.keys(RULES).forEach(function(dk){
-  var r=RULES[dk];
-  if(!r.rules.some(function(x){
-      return x.indexOf("nút gạt tự động mở lịch")>=0; }))
-    r.rules.push("Đăng kí lịch: nút gạt tự động mở lịch "
-      +"chỉ Admin thấy và thao tác; tắt tự động thì Admin "
-      +"chỉnh thủ công ngày tự động mở lịch. Nhân viên "
-      +"không thấy phần này; lịch đang khóa thì thao tác "
-      +"đăng kí báo: Lịch đã khóa, liên hệ quản lí.");
-});
+/* Đăng kí lịch: Admin bật/tắt trực tiếp ở lớp 0397. */
+state.schedOpen=true;
+function schedBannerHTML(){return "";}
 
 /* ============================================================
    THÔNG TIN CÁ NHÂN MỌI TÀI KHOẢN (June chốt 13:56
@@ -1577,10 +1453,8 @@ Object.keys(RULES).forEach(function(dk){
    - Mạng/GPS của máy đang dùng là mô phỏng trong phòng
      test (chọn wifi công ty / wifi khác / 4G-5G, GPS tại
      công ty / xa / tắt) để kiểm chứng chặn thật.
-   - Đăng kí lịch: mặc định bật tự động, tự động mở thứ 7
-     hằng tuần (đợt tới tính từ hôm nay của demo). Admin
-     tắt tự động mới chỉnh ngày mở thủ công; nhân viên
-     không thấy cấu hình, lịch khóa bị chặn với thông báo
-     ngắn "Lịch đã khóa, liên hệ quản lí".
+   - Đăng kí lịch: Admin bật/tắt trực tiếp; mở thì nhân viên
+     đăng kí được ngay, khóa thì bị chặn với thông báo ngắn
+     "Đăng kí lịch đang khóa, liên hệ quản lí".
    Chỉ demo, không ghi hệ thống thật.
    ============================================================ */
