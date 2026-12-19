@@ -1,5 +1,9 @@
-dist/
+node_modules/
 .env
 .env.*
 !.env.example
-data/
+dist/
+coverage/
+*.log
+npm-debug.log*
+.DS_Store

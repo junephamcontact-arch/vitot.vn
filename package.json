@@ -7,8 +7,9 @@
   "name": "vitot-vn",
   "private": true,
   "scripts": {
-    "build": "node -e \"process.exit(0)\"",
+    "dev": "node server.js",
+    "build": "node --check server.js && node -e \"const fs=require('fs');for(const f of ['index.html','server.js']){if(!fs.existsSync(f)||!fs.statSync(f).size)throw new Error(f+' missing')}console.log('build ok: index.html + server.js')\"",
     "start": "node server.js"
   },
-  "version": "1.191226.23"
+  "version": "1.191226.24"
 }
