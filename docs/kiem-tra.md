@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.9
+# Kiểm tra — app mới v1.191226.10
 
-Phiên bản hiện tại `v1.191226.9`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.10`; sau `v1.191226.109` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -58,3 +58,9 @@ Phiên bản hiện tại `v1.191226.9`; sau `v1.191226.99` là `v2.191226.1`.
 - Bỏ tick STORE 1: doanh thu rút còn 150.000đ/3 đơn. Restart server kho file trống: cổng/shop còn từ kho bền, số về nguyên.
 - Chromium PC 1440×900 + Mobile 390×844: dashboard hiện panel Dữ liệu thật 350.000đ/5 đơn, tách theo shop/trạng thái/giờ, nhãn nguồn + giờ cập nhật.
 - Bấm Cập nhật ngay (kể cả bấm trùng): thành công hiện đích danh 2 shop; lỗi một shop hiện tên shop + nguyên nhân ngay trên panel.
+
+## Neon full quyền + form 2 trường + loading từng nguồn (v1.191226.10)
+
+- Mock Neon HTTP SQL: quét bảng tick, xem dòng, thêm/sửa/xóa dòng (xác nhận xóa), nhật ký đủ thao tác không chứa chuỗi kết nối, khóa chỉ đọc bị database từ chối ghi với lỗi đích danh.
+- Form chính Pancake POS/Inbox, Neon, Shopee, Khác chỉ tên + khóa; Sheets/Drive giữ link + khóa tùy chọn. PC + Mobile không tràn.
+- Loading Vitot từng nguồn khi kết nối/quét/Cập nhật ngay/làm mới dashboard: bước hiện tại, lỗi + Thử lại, xong ở lại màn đang thao tác.

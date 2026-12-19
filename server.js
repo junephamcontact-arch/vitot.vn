@@ -531,7 +531,7 @@ function maskAddress(address) {
     for (const k of [...u.searchParams.keys()]) {
       if (/key|token|secret|password|auth/i.test(k)) u.searchParams.set(k, '••••');
     }
-    return u.toString();
+    return decodeURIComponent(u.toString());
   } catch { return address; }
 }
 function scopeKind(c) {
@@ -598,7 +598,34 @@ function normalizeSecret(v) {
   }
   return x.replace(/\s+/g, '');
 }
-function cleanConnInput(body, existing) {
+/* Form 2 trường (tên + khóa): Inbox/Shopee/Khác gói thông tin phụ
+   vào chính ô khóa: Inbox "PageID|token", Shopee
+   "PartnerID|PartnerKey|ShopID|AccessToken" (hoặc JSON), Khác
+   "https://địa-chỉ|APIKey". Nâng cao vẫn ghi đè được. */
+function unpackTwoFieldSecret(body) {
+  const secret = body.secret != null ? String(body.secret).trim() : '';
+  if (!secret || !secret.includes('|')) return body;
+  const parts = secret.split('|').map(x => x.trim());
+  const out = Object.assign({}, body);
+  if (body.type === 'pancake-inbox' && parts.length >= 2 && !body.address) {
+    out.address = 'https://pages.fm/api/public_api/v1/pages/'
+      + encodeURIComponent(parts[0]) + '/conversations';
+    out.authType = body.authType || 'query';
+    out.secret = parts.slice(1).join('|');
+  } else if (body.type === 'shopee' && parts.length >= 4) {
+    out.address = body.address || 'https://partner.shopeemobile.com';
+    out.authType = 'none';
+    out.secret = JSON.stringify({ partnerId: parts[0], partnerKey: parts[1],
+      shopId: parts[2], accessToken: parts.slice(3).join('|') });
+  } else if ((body.type === 'khac' || body.type === 'api') && /^https?:\/\//.test(parts[0])) {
+    out.address = body.address || parts[0];
+    out.authType = body.authType && body.authType !== 'none' ? body.authType : 'bearer';
+    out.secret = parts.slice(1).join('|');
+  }
+  return out;
+}
+function cleanConnInput(rawBody, existing) {
+  const body = unpackTwoFieldSecret(rawBody || {});
   const type = String(body.type || (existing && existing.type) || 'api');
   if (!CONN_TYPES[type]) throw new Error('Loại kết nối chưa đúng.');
   const name = String(body.name != null ? body.name : (existing && existing.name) || '').trim();
@@ -627,7 +654,7 @@ function cleanConnInput(body, existing) {
   }
   let secret = existing ? existing.secret || '' : '';
   if (body.clearSecret) secret = '';
-  else if (body.secret != null && String(body.secret) !== '') secret = normalizeSecret(body.secret);
+  else if (body.secret != null && String(body.secret) !== '') secret = /^\s*\{/.test(String(body.secret)) ? String(body.secret).trim() : normalizeSecret(body.secret);
   if (secret.length > 2000) throw new Error('API Key quá dài.');
   if (authType !== 'none' && !secret) throw new Error('Nhập API Key cho cách gửi khóa đã chọn.');
   if (secret && !isPg && url.protocol !== 'https:'
@@ -892,7 +919,8 @@ async function syncPancakeSelectedShops(c, selectedIds) {
 }
 /* ---------- Mỗi nền tảng một API riêng ----------
    Pancake POS: API Key quét shop · Pancake Inbox: token + Page ID
-   Neon: chuỗi kết nối quét database/schema/bảng, CHỈ ĐỌC metadata
+   Neon: chuỗi kết nối quét database/schema/bảng; đọc/ghi theo
+   đúng quyền của chuỗi kết nối Admin gắn (v1.191226.10)
    Sheets: link + tab · Drive: thư mục · Shopee: Partner/Shop/Token
    Khác: địa chỉ + cách gửi khóa. */
 function googleIdFrom(address, kind) {
@@ -905,11 +933,10 @@ function googleIdFrom(address, kind) {
     ? 'Link Google Sheets chưa đúng. Dán link dạng docs.google.com/spreadsheets/d/…'
     : 'Link thư mục Google Drive chưa đúng. Dán link dạng drive.google.com/drive/folders/…');
 }
-async function neonReadOnlyQuery(c, query, params) {
+async function neonQuery(c, query, params) {
   const connStr = /^postgres(ql)?:\/\//i.test(c.secret || '') ? c.secret
     : /^postgres(ql)?:\/\//i.test(c.address || '') ? c.address : '';
   if (!connStr) throw new Error('Dán chuỗi kết nối Neon dạng postgresql://… để quét database/schema/bảng.');
-  if (!/^\s*select\b/i.test(query)) throw new Error('Kết nối Neon của app chỉ đọc, không ghi dữ liệu.');
   let endpoint = process.env.VITOT_NEON_SQL_URL || '';
   if (!endpoint) {
     const host = new URL(connStr).hostname;
@@ -923,13 +950,13 @@ async function neonReadOnlyQuery(c, query, params) {
   }, 20000);
   const payload = parseMaybeJson(text);
   if (res.status < 200 || res.status >= 300) {
-    throw new Error(`Neon từ chối đọc metadata (HTTP ${res.status})`
+    throw new Error(`Neon từ chối thao tác (HTTP ${res.status})`
       + (payload && payload.message ? ': ' + String(payload.message).slice(0, 180) : '. Kiểm tra chuỗi kết nối.'));
   }
   return (payload && payload.rows) || [];
 }
 async function discoverNeonTables(c) {
-  const rows = await neonReadOnlyQuery(c,
+  const rows = await neonQuery(c,
     "SELECT current_database() AS db, table_schema, table_name "
     + "FROM information_schema.tables "
     + "WHERE table_type IN ('BASE TABLE','VIEW') "
@@ -937,8 +964,116 @@ async function discoverNeonTables(c) {
     + "ORDER BY table_schema, table_name LIMIT 500");
   return rows.map(r => ({
     id: `${r.table_schema}.${r.table_name}`, name: r.table_name, kind: 'table',
-    detail: `schema ${r.table_schema} · database ${r.db} · chỉ đọc`, permission: 'ok'
+    detail: `schema ${r.table_schema} · database ${r.db} · quyền theo chuỗi kết nối`, permission: 'ok'
   }));
+}
+
+/* ---------- Neon đọc/ghi theo quyền khóa (v1.191226.10) ----------
+   Chỉ bảng Admin đã tick. Mọi giá trị đi qua tham số $n, tên
+   schema/bảng/cột lấy từ information_schema rồi mới quote.
+   Khóa chỉ đọc thì database tự từ chối ghi và lỗi đó hiện đích
+   danh, app không giả vờ thành công. */
+function quoteIdent(x) { return '"' + String(x).replace(/"/g, '""') + '"'; }
+function parseTableId(tableId) {
+  const raw = String(tableId || '');
+  const dot = raw.indexOf('.');
+  if (dot < 1 || dot === raw.length - 1) throw new Error('Bảng chưa đúng dạng schema.bảng.');
+  return { schema: raw.slice(0, dot), table: raw.slice(dot + 1), id: raw };
+}
+async function neonTableMeta(c, tableId) {
+  const t = parseTableId(tableId);
+  const cols = await neonQuery(c,
+    'SELECT column_name, data_type, is_nullable, column_default, ordinal_position '
+    + 'FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 '
+    + 'ORDER BY ordinal_position', [t.schema, t.table]);
+  if (!cols.length) throw new Error(`Không thấy bảng ${t.id} hoặc khóa không có quyền xem bảng này.`);
+  const pkRows = await neonQuery(c,
+    'SELECT a.attname AS column_name FROM pg_index i '
+    + 'JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) '
+    + 'WHERE i.indrelid = ($1 || \'.\' || $2)::regclass AND i.indisprimary', [t.schema, t.table])
+    .catch(() => []);
+  const typeRows = await neonQuery(c,
+    'SELECT table_type FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2',
+    [t.schema, t.table]).catch(() => []);
+  return { ...t, columns: cols.map(x => ({
+      name: x.column_name, type: x.data_type,
+      nullable: x.is_nullable === 'YES', hasDefault: x.column_default != null })),
+    primaryKey: pkRows.map(x => x.column_name),
+    isView: !!(typeRows[0] && typeRows[0].table_type === 'VIEW') };
+}
+function neonWhereByKey(meta, key, params) {
+  const pk = meta.primaryKey.length ? meta.primaryKey : null;
+  if (pk) {
+    const clauses = pk.map(col => {
+      if (!key || !(col in key)) throw new Error(`Thiếu khóa chính ${col} để xác định dòng.`);
+      params.push(key[col]);
+      return `${quoteIdent(col)} = $${params.length}`;
+    });
+    return clauses.join(' AND ');
+  }
+  if (!key || !key.__ctid) throw new Error('Bảng không có khóa chính và thiếu định danh dòng (ctid).');
+  params.push(key.__ctid);
+  return `ctid = $${params.length}::tid`;
+}
+async function neonListRows(c, tableId, limit, offset) {
+  const meta = await neonTableMeta(c, tableId);
+  const lim = Math.min(200, Math.max(1, Number(limit) || 50));
+  const off = Math.max(0, Number(offset) || 0);
+  const qualified = `${quoteIdent(meta.schema)}.${quoteIdent(meta.table)}`;
+  const ctidCol = meta.isView ? '' : ', ctid::text AS __ctid';
+  const order = meta.primaryKey.length
+    ? ' ORDER BY ' + meta.primaryKey.map(quoteIdent).join(', ') : '';
+  const rows = await neonQuery(c,
+    `SELECT *${ctidCol} FROM ${qualified}${order} LIMIT $1 OFFSET $2`, [lim, off]);
+  const countRows = await neonQuery(c, `SELECT count(*)::bigint AS n FROM ${qualified}`);
+  return { table: meta.id, columns: meta.columns, primaryKey: meta.primaryKey,
+    isView: meta.isView, rows, total: Number(countRows[0] && countRows[0].n) || 0,
+    limit: lim, offset: off };
+}
+function neonCleanValues(meta, values) {
+  const allowed = new Map(meta.columns.map(x => [x.name, x]));
+  const out = {};
+  for (const [k, v] of Object.entries(values || {})) {
+    if (!allowed.has(k)) throw new Error(`Cột ${k} không có trong bảng ${meta.id}.`);
+    out[k] = v === '' ? null : v;
+  }
+  return out;
+}
+async function neonInsertRow(c, tableId, values) {
+  const meta = await neonTableMeta(c, tableId);
+  const vals = neonCleanValues(meta, values);
+  const cols = Object.keys(vals);
+  if (!cols.length) throw new Error('Nhập ít nhất một cột để thêm dòng.');
+  const qualified = `${quoteIdent(meta.schema)}.${quoteIdent(meta.table)}`;
+  const rows = await neonQuery(c,
+    `INSERT INTO ${qualified} (${cols.map(quoteIdent).join(', ')}) `
+    + `VALUES (${cols.map((_, i) => '$' + (i + 1)).join(', ')}) RETURNING *`,
+    cols.map(k => vals[k]));
+  return { table: meta.id, row: rows[0] || null };
+}
+async function neonUpdateRow(c, tableId, key, values) {
+  const meta = await neonTableMeta(c, tableId);
+  const vals = neonCleanValues(meta, values);
+  const cols = Object.keys(vals).filter(k => !meta.primaryKey.includes(k));
+  if (!cols.length) throw new Error('Không có cột nào để sửa (khóa chính giữ nguyên).');
+  const params = cols.map(k => vals[k]);
+  const where = neonWhereByKey(meta, key, params);
+  const qualified = `${quoteIdent(meta.schema)}.${quoteIdent(meta.table)}`;
+  const rows = await neonQuery(c,
+    `UPDATE ${qualified} SET ${cols.map((k, i) => `${quoteIdent(k)} = $${i + 1}`).join(', ')} `
+    + `WHERE ${where} RETURNING *`, params);
+  if (!rows.length) throw new Error('Không còn dòng này trong bảng (có thể đã bị xóa).');
+  return { table: meta.id, row: rows[0] };
+}
+async function neonDeleteRow(c, tableId, key) {
+  const meta = await neonTableMeta(c, tableId);
+  const params = [];
+  const where = neonWhereByKey(meta, key, params);
+  const qualified = `${quoteIdent(meta.schema)}.${quoteIdent(meta.table)}`;
+  const rows = await neonQuery(c,
+    `DELETE FROM ${qualified} WHERE ${where} RETURNING *`, params);
+  if (!rows.length) throw new Error('Không còn dòng này trong bảng (có thể đã bị xóa).');
+  return { table: meta.id, row: rows[0] };
 }
 async function discoverSheetTabs(c) {
   const id = googleIdFrom(c.address, 'sheet');
@@ -1062,7 +1197,7 @@ async function discoverScopes(c) {
     return { supported: true, ok: true, scopes, ms: Date.now() - started,
       message: scopes.length
         ? `Quét thấy ${scopes.length} ${word}. Admin tick đúng ${word} cần kết nối; app không tự chọn tất cả.`
-          + (c.type === 'neon' || c.type === 'postgres' ? ' Neon chỉ đọc metadata, không ghi dữ liệu.' : '')
+          + (c.type === 'neon' || c.type === 'postgres' ? ' Quyền đọc/ghi theo đúng chuỗi kết nối Admin gắn.' : '')
         : `Chưa thấy ${word} nào. Kiểm tra khóa/quyền của nền tảng.` };
   }
   const url = new URL(c.address);
@@ -1254,9 +1389,9 @@ async function testConnection(c, selectedOverride) {
     const missing = selected.filter(id => !tables.some(t => t.id === String(id)));
     return { ok: !missing.length, ms: Date.now() - started,
       message: missing.length
-        ? `Neon chỉ đọc: không còn thấy bảng đã tick ${missing.join(', ')}.`
-        : `Neon chỉ đọc thành công: thấy ${tables.length} bảng`
-          + (selected.length ? `, ${selected.length} bảng đã tick còn quyền đọc.` : '. Tick đúng bảng cần dùng.') };
+        ? `Neon: không còn thấy bảng đã tick ${missing.join(', ')}.`
+        : `Neon kết nối thành công: thấy ${tables.length} bảng`
+          + (selected.length ? `, ${selected.length} bảng đã tick còn thấy được; quyền ghi theo chuỗi kết nối.` : '. Tick đúng bảng cần dùng.') };
   }
   if (c.type === 'google-sheets' || c.type === 'google-drive' || c.type === 'shopee'
       || c.type === 'pancake-inbox') {
@@ -1705,9 +1840,10 @@ const DATA_PROVIDERS = {
         const m = /^([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)$/.exec(String(s.id));
         if (!m) { tables.push({id:String(s.id),name:s.name,ok:false,error:'Tên bảng chưa đúng dạng schema.bảng'}); continue; }
         try {
-          const rows = await neonReadOnlyQuery(c,
+          const rows = await neonQuery(c,
             `SELECT count(*)::bigint AS n FROM "${m[1]}"."${m[2]}"`);
-          tables.push({ id:String(s.id), name:s.name, ok:true, rows:Number(rows[0] && rows[0].n)||0 });
+          tables.push({ id:String(s.id), name:s.name, ok:true, rows:Number(rows[0] && rows[0].n)||0,
+            connId:c.id });
         } catch (err) { tables.push({ id:String(s.id), name:s.name, ok:false,
           error:String(err && err.message || err).slice(0,200) }); }
       }
@@ -1983,6 +2119,43 @@ async function handleConnections(req, res, url) {
         + (scan ? ` · ${scan.message} · Đã chọn ${selection.selected.length} ${scopeLabel(conn)}` : ''));
       connSave();
       return sendJson(req, res, 201, Object.assign(listPayload(), { connection: publicConn(conn), scan, detected: resolved.detected }));
+    }
+
+    const dbm = p.match(/^\/api\/connections\/([0-9a-f-]{36})\/db\/rows(?:\/(insert|update|delete))?$/i);
+    if (dbm) {
+      const conn = data.connections.find(c => c.id === dbm[1]);
+      if (!conn) return sendJson(req, res, 404, { error: 'Không còn cổng kết nối này.' });
+      if (conn.type !== 'neon' && conn.type !== 'postgres') {
+        return sendJson(req, res, 400, { error: 'Cổng này không phải Neon/PostgreSQL.' });
+      }
+      const tableId = String((req.method === 'GET' ? url.searchParams.get('table') : body.table) || '');
+      if (!(conn.selectedScopeIds || []).map(String).includes(tableId)) {
+        return sendJson(req, res, 403, { error: `Bảng ${tableId} chưa được tick chọn ở cổng này. Tick bảng rồi thao tác.` });
+      }
+      if (!dbm[2] && req.method === 'GET') {
+        const out = await neonListRows(conn, tableId,
+          url.searchParams.get('limit'), url.searchParams.get('offset'));
+        return sendJson(req, res, 200, { ok: true, ...out });
+      }
+      /* Ghi: chỉ Admin (đã chặn ở đầu handleConnections). */
+      let out, action;
+      if (dbm[2] === 'insert' && req.method === 'POST') {
+        out = await neonInsertRow(conn, tableId, body.values); action = 'Neon thêm dòng';
+      } else if (dbm[2] === 'update' && req.method === 'POST') {
+        out = await neonUpdateRow(conn, tableId, body.key, body.values); action = 'Neon sửa dòng';
+      } else if (dbm[2] === 'delete' && req.method === 'POST') {
+        if (body.confirm !== true) {
+          return sendJson(req, res, 400, { error: 'Cần xác nhận xóa dòng.' });
+        }
+        out = await neonDeleteRow(conn, tableId, body.key); action = 'Neon xóa dòng';
+      } else {
+        return sendJson(req, res, 404, { error: 'Không có chức năng này.' });
+      }
+      connAudit(user, action, conn, `Bảng ${tableId}`);
+      conn.updatedAt = new Date().toISOString();
+      connSave();
+      dataCache.clear(); /* số màn liên quan lấy lại ngay */
+      return sendJson(req, res, 200, Object.assign(listPayload(), { ok: true, ...out }));
     }
     const m = p.match(/^\/api\/connections\/([0-9a-f-]{36})(?:\/(test|toggle|scan|scopes))?$/i);
     if (!m) return sendJson(req, res, 404, { error: 'Không có chức năng này.' });

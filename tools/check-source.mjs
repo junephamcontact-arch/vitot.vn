@@ -64,7 +64,7 @@ for(const needle of ['data-platform','pancake-inbox','google-sheets','google-dri
   if(!connJs.includes(needle)){console.error('Form nền tảng riêng thiếu',needle);errors++;}
 }
 for(const needle of ['discoverNeonTables','discoverSheetTabs','discoverDriveFiles',
-  'shopeeShopInfo','testInbox','information_schema.tables','chỉ đọc']){
+  'shopeeShopInfo','testInbox','information_schema.tables','neonInsertRow','neonUpdateRow','neonDeleteRow','unpackTwoFieldSecret']){
   if(!fs.readFileSync(path.join(root,'server.js'),'utf8').includes(needle)){console.error('API nền tảng riêng thiếu',needle);errors++;}
 }
 // Màn hình đang tải: overlay trong index + lớp điều khiển cập nhật/kết nối lại.
@@ -108,8 +108,14 @@ for(const needle of ['DATA_PROVIDERS','/api/data','pos.today','db.tables','sheet
   if(!serverJs.includes(needle)){console.error('Lớp dữ liệu server thiếu',needle);errors++;}
 }
 const dataJs=fs.readFileSync(path.join(root,'src/app/data/0388-lop-du-lieu-trung-tam.js'),'utf8');
-for(const needle of ['SCREEN_KEYS','admin:tong-quan','vt-data-panel','vitotDataRefresh']){
+for(const needle of ['SCREEN_KEYS','admin:tong-quan','vt-data-panel','vitotDataRefresh','vitotLoading.task']){
   if(!dataJs.includes(needle)){console.error('Lớp dữ liệu client thiếu',needle);errors++;}
+}
+for(const needle of ['data-db-view','vtDbForm','PageID|AccessToken','PartnerID|PartnerKey','quyền theo chuỗi kết nối','loadTask']){
+  if(!connJs.includes(needle)){console.error('Neon/form 2 trường/loading thiếu',needle);errors++;}
+}
+for(const needle of ['taskShow','task-error','Thử lại']){
+  if(!loadJs.includes(needle)){console.error('Loading từng nguồn thiếu',needle);errors++;}
 }
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');

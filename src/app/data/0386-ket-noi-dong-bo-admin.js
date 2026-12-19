@@ -10,7 +10,15 @@
 (function(){
   var data=null, loading=false, loadErr="", formOpen=false, editingId="",
       busy="", confirmDeleteId="", formMsg="", formMsgKind="",
-      draftScan=null, draftSelected=[], draftKeepData=true, lastAutoScanKey="", advancedOpen=false, detectedDraft=null, formPlatform="pancake-pos", runMsg="", runMsgKind="";
+      draftScan=null, draftSelected=[], draftKeepData=true, lastAutoScanKey="", advancedOpen=false, detectedDraft=null, formPlatform="pancake-pos", runMsg="", runMsgKind="",
+      dbView=null, dbForm=null, dbConfirmDelete="", dbMsg="", dbMsgKind="";
+  /* Loading Vitot từng nguồn (0387): bước hiện tại, lỗi + Thử lại,
+     xong ở lại đúng màn đang thao tác. */
+  function loadTask(title,steps){
+    if(window.vitotLoading&&window.vitotLoading.task)
+      return window.vitotLoading.task(title,steps);
+    return {step:function(){},done:function(){},error:function(){},close:function(){}};
+  }
 
   function isConnScreen(){
     return (state.dept==="admin"||state.dept==="giamdoc")
@@ -57,12 +65,12 @@
 
   var PLATFORMS=[
     ["pancake-pos","Pancake POS","API Key → quét shop"],
-    ["pancake-inbox","Pancake Inbox","Token + Page ID → trang"],
-    ["neon","Neon","Chuỗi kết nối → quét bảng, chỉ đọc"],
+    ["pancake-inbox","Pancake Inbox","Tên + khóa → trang"],
+    ["neon","Neon","Tên + chuỗi kết nối → bảng, quyền theo khóa"],
     ["google-sheets","Google Sheets","Link + tab"],
     ["google-drive","Google Drive","Thư mục Drive"],
-    ["shopee","Shopee","Partner + Shop + Token"],
-    ["khac","Khác","Địa chỉ + cách gửi khóa"]
+    ["shopee","Shopee","Tên + khóa → shop"],
+    ["khac","Khác","Tên + khóa"]
   ];
   function platformOf(type){
     if(type==="postgres")return "neon";
@@ -138,18 +146,16 @@
         +secretField("API Key Pancake POS","Dán API Key Pancake POS");
     }
     if(formPlatform==="pancake-inbox"){
-      return '<p class="vt-conn-note">Mỗi token Pancake Inbox gắn một trang: nhập Page ID + Access Token của trang đó.</p>'
-        +extra("vtConnExtra1","Page ID","Ví dụ 123456789","")
-        +secretField("Access Token Pancake Inbox","Dán Access Token của trang");
+      return '<p class="vt-conn-note">Chỉ 2 trường: tên + khóa. Dán khóa dạng <b>PageID|AccessToken</b> của trang.</p>'
+        +secretField("Khóa Pancake Inbox","PageID|AccessToken");
     }
     if(formPlatform==="neon"){
-      return '<p class="vt-conn-note">Dán chuỗi kết nối Neon, app quét database/schema/bảng để tick chọn. <b>Chỉ đọc metadata, không ghi dữ liệu.</b></p>'
+      return '<p class="vt-conn-note">Chỉ 2 trường: tên + chuỗi kết nối. App quét database/schema/bảng để tick chọn; <b>đọc/ghi/thêm/sửa/xóa theo đúng quyền của chuỗi kết nối</b>.</p>'
         +secretField("Chuỗi kết nối Neon","postgresql://…");
     }
     if(formPlatform==="google-sheets"){
-      return '<p class="vt-conn-note">Dán link Google Sheets và tên tab cần dùng. Có API Key Google thì app quét đủ mọi tab để tick.</p>'
+      return '<p class="vt-conn-note">Dán link Google Sheets. Có API Key Google thì app quét đủ mọi tab để tick.</p>'
         +addressField("Link Google Sheets","https://docs.google.com/spreadsheets/d/…")
-        +extra("vtConnExtra1","Tên tab (không bắt buộc)","Ví dụ TỒN_KHO","")
         +secretField("API Key Google (không bắt buộc)","Dán API Key Google nếu có");
     }
     if(formPlatform==="google-drive"){
@@ -158,22 +164,36 @@
         +secretField("API Key Google (không bắt buộc)","Dán API Key Google nếu có");
     }
     if(formPlatform==="shopee"){
-      return '<p class="vt-conn-note">Shopee Open Platform: nhập Partner ID, Partner Key, Shop ID và Access Token của shop.</p>'
-        +extra("vtConnExtra1","Shop ID","Ví dụ 430292047","")
-        +extra("vtConnExtra2","Partner ID","Partner ID Shopee","")
-        +'<div class="field"><label for="vtConnExtra3">Partner Key'+(c?" (để trống = giữ cũ)":"")+'</label>'
-        +'<input id="vtConnExtra3" type="password" autocomplete="new-password" maxlength="500" placeholder="'
-        +esc(keep||"Partner Key Shopee")+'"></div>'
-        +secretField("Access Token Shopee","Access Token của shop");
+      return '<p class="vt-conn-note">Chỉ 2 trường: tên + khóa. Dán khóa dạng <b>PartnerID|PartnerKey|ShopID|AccessToken</b>.</p>'
+        +secretField("Khóa Shopee","PartnerID|PartnerKey|ShopID|AccessToken");
     }
-    return '<p class="vt-conn-note">Nền tảng khác: nhập địa chỉ API và chọn cách gửi khóa.</p>'
-      +addressField("Địa chỉ API","https://…")
-      +'<div class="field"><label for="vtConnAuth">Cách gửi khóa</label><select id="vtConnAuth">'
-      +options(data?data.authTypes:{none:"Không gửi khóa"},v.authType)+'</select></div>'
-      +'<div class="field" id="vtConnHeaderWrap"><label for="vtConnHeader">Tên header chứa khóa</label>'
-      +'<input id="vtConnHeader" type="text" maxlength="60" placeholder="X-Api-Key" value="'
-      +esc(v.headerName||"X-Api-Key")+'"></div>'
-      +secretField("API Key","Dán API Key");
+    return '<p class="vt-conn-note">Chỉ 2 trường: tên + khóa. Dán khóa dạng <b>https://địa-chỉ-API|APIKey</b>.</p>'
+      +secretField("Khóa kết nối","https://…|APIKey");
+  }
+
+  function advancedPlatformFieldsHTML(v,c){
+    function extra(id,label,placeholder){
+      return '<div class="field"><label for="'+id+'">'+label+'</label>'
+        +'<input id="'+id+'" type="text" maxlength="300" placeholder="'+esc(placeholder)+'"></div>';
+    }
+    if(formPlatform==="pancake-inbox")
+      return extra("vtConnExtra1","Page ID (nếu không gói trong khóa)","Ví dụ 123456789");
+    if(formPlatform==="google-sheets")
+      return extra("vtConnExtra1","Tên tab (không bắt buộc)","Ví dụ TỒN_KHO");
+    if(formPlatform==="shopee")
+      return extra("vtConnExtra1","Shop ID (nếu không gói trong khóa)","")
+        +extra("vtConnExtra2","Partner ID","")
+        +'<div class="field"><label for="vtConnExtra3">Partner Key</label>'
+        +'<input id="vtConnExtra3" type="password" autocomplete="new-password" maxlength="500"></div>';
+    if(formPlatform==="khac")
+      return '<div class="field vt-conn-wide"><label for="vtConnAddress">Địa chỉ API (nếu không gói trong khóa)</label>'
+        +'<input id="vtConnAddress" type="text" maxlength="600" placeholder="https://…" value="'+esc(v.address||"")+'"></div>'
+        +'<div class="field"><label for="vtConnAuth">Cách gửi khóa</label><select id="vtConnAuth">'
+        +options(data?data.authTypes:{none:"Không gửi khóa"},v.authType)+'</select></div>'
+        +'<div class="field" id="vtConnHeaderWrap"><label for="vtConnHeader">Tên header chứa khóa</label>'
+        +'<input id="vtConnHeader" type="text" maxlength="60" placeholder="X-Api-Key" value="'
+        +esc(v.headerName||"X-Api-Key")+'"></div>';
+    return "";
   }
   function formHTML(){
     var c=editingId&&data?data.connections.filter(function(x){return x.id===editingId;})[0]:null;
@@ -184,7 +204,7 @@
     return '<section class="panel vt-conn-form-panel"><div class="panel-head">'
       +'<span class="chip">'+ic("globe")+'</span><h3>'
       +(c?"Sửa kết nối":"Thêm kết nối")+'</h3></div>'
-      +'<p class="vt-conn-note">Chọn nền tảng trước, mỗi nền tảng có form API riêng.</p>'
+      +'<p class="vt-conn-note">Chọn nền tảng, điền tên + khóa là kết nối full quyền của khóa đó; dữ liệu tự đổ vào màn liên quan.</p>'
       +(formMsg?'<div class="ov-'+(formMsgKind==="err"?"err":"ok")+' on" role="alert">'+esc(formMsg)+'</div>':"")
       +'<div class="vt-platform-grid" role="group" aria-label="Chọn nền tảng kết nối">'
       +PLATFORMS.map(function(x){
@@ -200,7 +220,7 @@
       +draftScopeHTML(v)
       +'</div>'
       +'<details class="vt-conn-advanced" id="vtConnAdvanced"'+(advancedOpen?" open":"")+'>'
-      +'<summary>Nâng cao</summary><div class="vt-conn-grid">'
+      +'<summary>Nâng cao</summary><div class="vt-conn-grid">'+advancedPlatformFieldsHTML(v,c)
       +'<div class="field"><label for="vtConnDept">Bộ phận</label><select id="vtConnDept">'
       +deptOptions(v.dept)+'</select></div>'
       +'<div class="field vt-conn-wide"><label for="vtConnPurpose">Mục đích</label>'
@@ -216,6 +236,121 @@
       +(busy==="save"?"Đang kết nối…":c?"Lưu thay đổi":"Kết nối")+'</span></button>'
       +'<button type="button" class="btn plain" id="vtConnCancel">Hủy</button>'
       +'</div></form></section>';
+  }
+
+  /* ---------- Neon: xem/thêm/sửa/xóa dòng bảng đã tick ---------- */
+  function dbCell(v){
+    if(v==null)return "—";
+    if(typeof v==="object")return JSON.stringify(v);
+    return String(v);
+  }
+  function dbRowKey(row){
+    var key={};
+    (dbView.primaryKey||[]).forEach(function(col){key[col]=row[col];});
+    if(!(dbView.primaryKey||[]).length&&row.__ctid)key.__ctid=row.__ctid;
+    return key;
+  }
+  function dbViewHTML(c){
+    var v=dbView;
+    var cols=(v.columns||[]).map(function(x){return x.name;});
+    var head='<div class="vt-db-head"><b>Bảng '+esc(v.table)+'</b>'
+      +'<span class="vt-conn-note">'+(v.total!=null?v.total+" dòng · ":"")
+      +'quyền đọc/ghi theo chuỗi kết nối</span>'
+      +'<span class="vt-conn-actions">'
+      +(canEdit()&&!v.isView?'<button type="button" class="btn primary sm" data-db-add="1">Thêm dòng</button>':"")
+      +'<button type="button" class="btn gray sm" data-db-reload="1">Tải lại</button>'
+      +'<button type="button" class="btn plain sm" data-db-close="1">Đóng</button></span></div>';
+    var msg=dbMsg?'<p class="vt-conn-note vt-conn-sync '+(dbMsgKind==="err"?"err":"ok")+'"><b>'+esc(dbMsg)+'</b></p>':"";
+    var form="";
+    if(dbForm&&canEdit()){
+      form='<form id="vtDbForm" class="vt-db-form"><b>'
+        +(dbForm.mode==="insert"?"Thêm dòng mới":"Sửa dòng")+' · '+esc(v.table)+'</b>'
+        +'<div class="vt-conn-grid">'+(v.columns||[]).map(function(col){
+          var isPk=(v.primaryKey||[]).indexOf(col.name)>=0;
+          var val=dbForm.values&&dbForm.values[col.name]!=null?dbCell(dbForm.values[col.name]):"";
+          if(val==="—")val="";
+          return '<div class="field"><label for="vtDbCol-'+esc(col.name)+'">'
+            +esc(col.name)+' <small>'+esc(col.type)+(isPk?" · khóa chính":"")
+            +(col.hasDefault?" · có mặc định":"")+'</small></label>'
+            +'<input id="vtDbCol-'+esc(col.name)+'" data-db-col="'+esc(col.name)
+            +'" type="text" value="'+esc(val)+'"'
+            +(dbForm.mode==="edit"&&isPk?" disabled":"")
+            +' placeholder="'+(col.nullable?"Để trống = NULL":"")+'"></div>';
+        }).join("")+'</div>'
+        +'<div class="vt-conn-actions"><button type="submit" class="btn primary sm">'
+        +(dbForm.mode==="insert"?"Thêm dòng":"Lưu sửa")+'</button>'
+        +'<button type="button" class="btn plain sm" data-db-form-cancel="1">Hủy</button></div></form>';
+    }
+    var table;
+    if(!(v.rows||[]).length){
+      table='<div class="empty vt-empty-state"><b>Bảng chưa có dòng</b>'
+        +(canEdit()&&!v.isView?'<p>Bấm Thêm dòng để ghi dòng đầu tiên.</p>':"")+'</div>';
+    }else{
+      table='<div class="vt-db-scroll"><table class="vt-db-table"><thead><tr>'
+        +cols.map(function(col){return '<th>'+esc(col)+'</th>';}).join("")
+        +(canEdit()&&!v.isView?'<th>Thao tác</th>':"")+'</tr></thead><tbody>'
+        +v.rows.map(function(row,i){
+          var keyId=JSON.stringify(dbRowKey(row));
+          return '<tr>'+cols.map(function(col){
+              return '<td>'+esc(dbCell(row[col]))+'</td>';}).join("")
+            +(canEdit()&&!v.isView?'<td class="vt-db-row-actions">'
+              +'<button type="button" class="btn gray sm" data-db-edit="'+i+'">Sửa</button>'
+              +(dbConfirmDelete===keyId
+                ?'<button type="button" class="btn danger sm" data-db-del-confirm="'+i+'">Xác nhận xóa</button>'
+                 +'<button type="button" class="btn plain sm" data-db-del-cancel="1">Không xóa</button>'
+                :'<button type="button" class="btn danger-tinted sm" data-db-del="'+i+'">Xóa</button>')
+              +'</td>':"")+'</tr>';
+        }).join("")+'</tbody></table></div>'
+        +'<div class="vt-conn-actions">'
+        +'<button type="button" class="btn gray sm" data-db-page="-1"'
+        +(v.offset>0?"":" disabled")+'>Trang trước</button>'
+        +'<span class="vt-conn-note">Dòng '+(v.offset+1)+'–'
+        +(v.offset+v.rows.length)+' / '+v.total+'</span>'
+        +'<button type="button" class="btn gray sm" data-db-page="1"'
+        +(v.offset+v.rows.length<v.total?"":" disabled")+'>Trang sau</button></div>';
+    }
+    return '<section class="vt-db-panel">'+head+msg+form+table+'</section>';
+  }
+  function dbLoadRows(connId,table,offset){
+    var lt=loadTask("Đang lấy dữ liệu bảng "+table+"…",
+      ["Đang kết nối Neon","Đang lấy dòng bảng "+table,"Đang cập nhật màn hình"]);
+    return api("/api/connections/"+connId+"/db/rows?table="
+      +encodeURIComponent(table)+"&limit=50&offset="+(offset||0))
+      .then(function(r){
+        lt.step(2,"Đang cập nhật màn hình");
+        dbView=Object.assign({connId:connId},r);
+        dbForm=null; dbConfirmDelete="";
+        paint();
+        lt.done("Đã lấy dữ liệu bảng "+table);
+        return r;
+      })
+      .catch(function(e){
+        dbMsg=e.message; dbMsgKind="err"; paint();
+        lt.error("Chưa lấy được dữ liệu bảng "+table+": "+e.message,
+          function(){dbLoadRows(connId,table,offset);});
+        throw e;
+      });
+  }
+  function dbWrite(action,body,okMsg){
+    var connId=dbView.connId, table=dbView.table, offset=dbView.offset;
+    var verb={insert:"thêm",update:"sửa",delete:"xóa"}[action];
+    var lt=loadTask("Đang "+verb+" dòng bảng "+table+"…",
+      ["Đang kết nối Neon","Đang "+verb+" dòng (quyền theo chuỗi kết nối)",
+       "Đang cập nhật dữ liệu màn liên quan"]);
+    return api("/api/connections/"+connId+"/db/rows/"+action,
+      {method:"POST",body:Object.assign({table:table},body)})
+      .then(function(r){
+        data=r; dbMsg=okMsg; dbMsgKind="ok";
+        if(window.vitotDataRefresh)window.vitotDataRefresh();
+        return dbLoadRows(connId,table,offset).then(function(){
+          dbMsg=okMsg; dbMsgKind="ok"; paint();
+        });
+      })
+      .catch(function(e){
+        dbMsg=e.message; dbMsgKind="err"; paint();
+        lt.error("Chưa "+verb+" được dòng: "+e.message,
+          function(){dbWrite(action,body,okMsg);});
+      });
   }
   function cardHTML(c){
     var actions="";
@@ -248,6 +383,13 @@
               return esc(x.name)+": "+(x.ok?("đơn đọc được "+(x.ordersTotal!=null?x.ordersTotal:x.ordersSample)
                 +" · sản phẩm/nhóm "+(x.productsTotal!=null?x.productsTotal:x.productsSample))
                 :"lỗi "+esc(x.error||""));}).join(" · "):"")+'</p>':"")
+        +((c.type==="neon"||c.type==="postgres")&&(c.scopes||[]).some(function(x){return x.selected;})
+          ?'<div class="vt-conn-actions">'+(c.scopes||[]).filter(function(x){return x.selected;})
+            .map(function(x){
+              return '<button type="button" class="btn gray sm" data-db-view="'+esc(c.id)
+                +'" data-db-table="'+esc(x.id)+'">Xem dòng '+esc(x.id)+'</button>';
+            }).join("")+'</div>'
+          :"")
         +(canEdit()
           ?scopeListHTML(c.scopes,c.selectedScopeIds,c.scopeLabel,false,'data-card-scope="'+esc(c.id)+'"')
            +'<div class="vt-conn-scope-foot">'+keepDataHTML("vtKeepData-"+c.id,c.keepDataOnUnselect)
@@ -274,7 +416,9 @@
       +'<div><dt>Kiểm tra gần nhất</dt><dd>'+esc(fmtTime(c.lastTest&&c.lastTest.at))
       +(c.lastTest?" · "+esc(c.lastTest.message):"")+'</dd></div>'
       +(c.note?'<div><dt>Ghi chú</dt><dd>'+esc(c.note)+'</dd></div>':"")
-      +'</dl>'+(scopeSection||'<div></div>')+'</div>'+actions+'</article>';
+      +'</dl>'+(scopeSection||'<div></div>')+'</div>'
+      +(dbView&&dbView.connId===c.id?dbViewHTML(c):"")
+      +actions+'</article>';
   }
 
   function shopeeScheduleHTML(){
@@ -393,7 +537,7 @@
       "neon":"Neon","google-sheets":"Google Sheets","google-drive":"Google Drive",
       "shopee":"Shopee","khac":"Kết nối khác"};
     var purposes={"pancake-pos":"Đồng bộ shop đã chọn",
-      "pancake-inbox":"Đọc hội thoại trang đã chọn","neon":"Đọc bảng đã chọn (chỉ đọc)",
+      "pancake-inbox":"Đọc hội thoại trang đã chọn","neon":"Đọc/ghi bảng đã chọn theo quyền chuỗi kết nối",
       "google-sheets":"Đọc tab đã chọn","google-drive":"Đọc thư mục/file đã chọn",
       "shopee":"Đồng bộ shop Shopee","khac":"Đồng bộ dữ liệu mục đã chọn"};
     var secret=fieldVal("vtConnSecret");
@@ -414,8 +558,10 @@
       payload.authType="x-api-key";
     }else if(formPlatform==="pancake-inbox"){
       var pageId=fieldVal("vtConnExtra1");
-      payload.address="https://pages.fm/api/public_api/v1/pages/"
-        +encodeURIComponent(pageId)+"/conversations";
+      if(pageId){
+        payload.address="https://pages.fm/api/public_api/v1/pages/"
+          +encodeURIComponent(pageId)+"/conversations";
+      }
       payload.authType="query";
     }else if(formPlatform==="neon"){
       payload.address=secret; payload.authType="none";
@@ -430,13 +576,15 @@
     }else if(formPlatform==="shopee"){
       payload.address="https://partner.shopeemobile.com";
       payload.authType="none";
-      payload.secret=(secret||fieldVal("vtConnExtra3"))?JSON.stringify({
+      payload.secret=(secret.indexOf("|")>=0||secret.charAt(0)==="{")?secret
+        :(secret||fieldVal("vtConnExtra3"))?JSON.stringify({
         shopId:fieldVal("vtConnExtra1"), partnerId:fieldVal("vtConnExtra2"),
         partnerKey:fieldVal("vtConnExtra3"), accessToken:secret
       }):"";
     }else{
       payload.address=fieldVal("vtConnAddress");
-      payload.authType=$("vtConnAuth")?$("vtConnAuth").value:"none";
+      payload.authType=$("vtConnAuth")?$("vtConnAuth").value
+        :(secret.indexOf("|")>=0?"bearer":"none");
       payload.headerName=payload.authType==="api-key"?fieldVal("vtConnHeader"):"";
     }
     return payload;
@@ -464,8 +612,11 @@
     if(!scopeCapableType(payload.type))return;
     if(editingId&&!payload.secret&&!payload.clearSecret){
       busy="scan"; formMsg="Đang quét quyền bằng khóa đã lưu…"; formMsgKind="ok"; paint(); restoreForm(payload);
+      var lt1=loadTask("Đang quét "+scopeWord(payload.type)+"…",
+        ["Đang kết nối nguồn bằng khóa đã lưu","Đang quét "+scopeWord(payload.type)+" khóa có quyền","Đang đối chiếu lựa chọn đã tick"]);
       api("/api/connections/"+editingId+"/scan",{method:"POST",body:{}})
         .then(function(r){
+          lt1.step(2,"Đang đối chiếu lựa chọn đã tick");
           data=r; busy="";
           var c=r.connection||{};
           draftScan=r.scan||c.scopeScan;
@@ -475,9 +626,12 @@
           });
           formMsg=(r.scan&&r.scan.message)||"Đã quét quyền.";
           formMsgKind=r.scan&&r.scan.ok?"ok":"err"; formOpen=true; paint(); restoreForm(payload);
+          if(r.scan&&r.scan.ok)lt1.done("Đã quét "+scopeWord(payload.type));
+          else lt1.error(formMsg,function(){runDraftScan(payload,auto);});
         })
         .catch(function(e){
           busy=""; formMsg=e.message; formMsgKind="err"; formOpen=true; paint(); restoreForm(payload);
+          lt1.error("Chưa quét được: "+e.message,function(){runDraftScan(payload,auto);});
         });
       return;
     }
@@ -490,8 +644,11 @@
     }
     busy="scan"; formMsg="Đang quét "+scopeWord(payload.type)+" của nền tảng…";
     formMsgKind="ok"; paint(); restoreForm(payload);
+    var lt2=loadTask("Đang kết nối và quét "+scopeWord(payload.type)+"…",
+      ["Đang kết nối nền tảng bằng khóa","Đang quét "+scopeWord(payload.type)+" khóa có quyền","Đang đối chiếu lựa chọn đã tick"]);
     api("/api/connections/scan-draft",{method:"POST",body:payload})
       .then(function(r){
+        lt2.step(2,"Đang đối chiếu lựa chọn đã tick");
         busy=""; draftScan=r.scan; detectedDraft=r.detected||detectedDraft;
         draftSelected=(payload.selectedScopeIds||[]).filter(function(id){
           return ((r.scan&&r.scan.scopes)||[]).some(function(x){
@@ -500,10 +657,13 @@
         });
         formMsg=r.scan.message; formMsgKind=r.scan.ok?"ok":"err";
         formOpen=true; paint(); restoreForm(payload);
+        if(r.scan.ok)lt2.done("Đã quét "+scopeWord(payload.type)+" — tick mục cần kết nối");
+        else lt2.error(r.scan.message,function(){runDraftScan(payload,auto);});
       })
       .catch(function(e){
         busy=""; formMsg=e.message; formMsgKind="err";
         formOpen=true; paint(); restoreForm(payload);
+        lt2.error("Chưa kết nối/quét được: "+e.message,function(){runDraftScan(payload,auto);});
       });
   }
   function load(force){
@@ -523,6 +683,76 @@
     if(msg&&typeof toast==="function")toast("ok",msg);
   }
   function bind(){
+
+    content.querySelectorAll("[data-db-view]").forEach(function(btn){
+      btn.addEventListener("click",function(){
+        dbMsg=""; dbLoadRows(btn.getAttribute("data-db-view"),
+          btn.getAttribute("data-db-table"),0).catch(function(){});
+      });
+    });
+    var dbClose=content.querySelector("[data-db-close]");
+    if(dbClose)dbClose.addEventListener("click",function(){
+      dbView=null; dbForm=null; dbMsg=""; paint();
+    });
+    var dbReload=content.querySelector("[data-db-reload]");
+    if(dbReload)dbReload.addEventListener("click",function(){
+      if(dbView)dbLoadRows(dbView.connId,dbView.table,dbView.offset).catch(function(){});
+    });
+    content.querySelectorAll("[data-db-page]").forEach(function(btn){
+      btn.addEventListener("click",function(){
+        if(!dbView)return;
+        var next=Math.max(0,dbView.offset
+          +Number(btn.getAttribute("data-db-page"))*dbView.limit);
+        dbLoadRows(dbView.connId,dbView.table,next).catch(function(){});
+      });
+    });
+    var dbAdd=content.querySelector("[data-db-add]");
+    if(dbAdd)dbAdd.addEventListener("click",function(){
+      dbForm={mode:"insert",values:{}}; dbMsg=""; paint();
+    });
+    content.querySelectorAll("[data-db-edit]").forEach(function(btn){
+      btn.addEventListener("click",function(){
+        var row=dbView.rows[Number(btn.getAttribute("data-db-edit"))];
+        dbForm={mode:"edit",key:dbRowKey(row),values:Object.assign({},row)};
+        dbMsg=""; paint();
+      });
+    });
+    content.querySelectorAll("[data-db-del]").forEach(function(btn){
+      btn.addEventListener("click",function(){
+        var row=dbView.rows[Number(btn.getAttribute("data-db-del"))];
+        dbConfirmDelete=JSON.stringify(dbRowKey(row)); paint();
+      });
+    });
+    var dbDelCancel=content.querySelector("[data-db-del-cancel]");
+    if(dbDelCancel)dbDelCancel.addEventListener("click",function(){
+      dbConfirmDelete=""; paint();
+    });
+    content.querySelectorAll("[data-db-del-confirm]").forEach(function(btn){
+      btn.addEventListener("click",function(){
+        var row=dbView.rows[Number(btn.getAttribute("data-db-del-confirm"))];
+        dbWrite("delete",{key:dbRowKey(row),confirm:true},
+          "Đã xóa dòng khỏi bảng "+dbView.table+".");
+      });
+    });
+    var dbFormCancel=content.querySelector("[data-db-form-cancel]");
+    if(dbFormCancel)dbFormCancel.addEventListener("click",function(){
+      dbForm=null; paint();
+    });
+    var dbFormEl=$("vtDbForm");
+    if(dbFormEl)dbFormEl.addEventListener("submit",function(e){
+      e.preventDefault();
+      var values={};
+      dbFormEl.querySelectorAll("[data-db-col]").forEach(function(el){
+        if(el.disabled)return;
+        if(dbForm.mode==="insert"&&el.value==="")return; /* cột mặc định/NULL */
+        values[el.getAttribute("data-db-col")]=el.value;
+      });
+      if(dbForm.mode==="insert")
+        dbWrite("insert",{values:values},"Đã thêm dòng vào bảng "+dbView.table+".");
+      else
+        dbWrite("update",{key:dbForm.key,values:values},
+          "Đã sửa dòng bảng "+dbView.table+".");
+    });
     var schSave=$("vtShopeeSave");
     if(schSave)schSave.addEventListener("click",function(){
       busy="shopee-save"; paint();
@@ -537,17 +767,31 @@
       if(busy==="shopee-run")return;
       busy="shopee-run";
       runMsg="Đang cập nhật shop đã tick từ Pancake POS…"; runMsgKind="ok"; paint();
+      var shopNames=((data.shopeeSchedule||{}).selectedShops||[])
+        .map(function(x){return x.name;});
+      var ltRun=loadTask("Đang cập nhật dữ liệu shop đã tick…",
+        ["Đang kết nối Pancake POS",
+         "Đang lấy dữ liệu "+(shopNames.length?shopNames.join(", "):"shop đã tick"),
+         "Đang cập nhật dashboard và màn liên quan"]);
       api("/api/connections/shopee-schedule/run-now",{method:"POST",body:{}})
         .then(function(r){
           var msg=r.run?r.run.message:"Đã cập nhật shop.";
           runMsg=msg; runMsgKind=r.run&&!r.run.ok?"err":"ok";
+          ltRun.step(2,"Đang cập nhật dashboard và màn liên quan");
           refreshFrom(r,msg);
           if(window.vitotDataRefresh)window.vitotDataRefresh();
+          if(r.run&&!r.run.ok)ltRun.error(msg,function(){
+            var b=$("vtShopeeRunNow"); if(b)b.click();
+          });
+          else ltRun.done("Đã cập nhật dữ liệu shop");
         })
         .catch(function(e){
           busy="";
           runMsg="Cập nhật ngay chưa được: "+e.message; runMsgKind="err";
-          paint(); toast("err",runMsg); load(true);
+          paint(); toast("err",runMsg);
+          ltRun.error(runMsg,function(){
+            var b=$("vtShopeeRunNow"); if(b)b.click(); else load(true);
+          });
         });
     });
     if(data&&data.shopeeSchedule&&data.shopeeSchedule.running&&!busy){
@@ -617,22 +861,40 @@
       e.preventDefault();
       var payload=readForm(); payload.test=true;
       busy="save"; formMsg=""; paint();
+      var ltSave=loadTask(editingId?"Đang lưu kết nối…":"Đang kết nối nguồn…",
+        ["Đang kết nối nền tảng bằng khóa",
+         "Đang quét "+scopeWord(payload.type)+" và đồng bộ mục đã tick",
+         "Đang lấy dữ liệu đổ vào màn liên quan"]);
       var req=editingId
         ?api("/api/connections/"+editingId,{method:"PUT",body:payload})
         :api("/api/connections",{method:"POST",body:payload});
       req.then(function(r){
-        refreshFrom(r,editingId?"Đã lưu cổng kết nối.":"Đã thêm cổng kết nối.");
+        ltSave.step(2,"Đang lấy dữ liệu đổ vào màn liên quan");
+        refreshFrom(r,editingId?"Đã lưu cổng kết nối.":"Đã kết nối — dữ liệu tự đổ vào màn liên quan.");
+        if(window.vitotDataRefresh)window.vitotDataRefresh();
+        ltSave.done("Đã kết nối, dữ liệu đã đổ vào màn liên quan");
       }).catch(function(err){
         busy=""; formMsg=err.message; formMsgKind="err"; formOpen=true; paint(); restoreForm(payload);
+        ltSave.error("Chưa kết nối được: "+err.message,function(){
+          var f=$("vtConnForm");
+          if(f)f.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));
+        });
       });
     });
     content.querySelectorAll("[data-conn-test]").forEach(function(btn){
       btn.addEventListener("click",function(){
         busy="test"; paint();
+        var ltTest=loadTask("Đang kiểm tra kết nối…",
+          ["Đang kết nối nguồn bằng khóa đã lưu","Đang lấy dữ liệu mục đã tick","Đang cập nhật màn hình"]);
         api("/api/connections/"+btn.getAttribute("data-conn-test")+"/test",
           {method:"POST",body:{}})
-          .then(function(r){refreshFrom(r,r.result.message);})
-          .catch(function(e){busy="";paint();toast("err",e.message);});
+          .then(function(r){
+            refreshFrom(r,r.result.message);
+            if(r.result.ok)ltTest.done("Kết nối đang chạy");
+            else ltTest.error(r.result.message,function(){btn.click();});
+          })
+          .catch(function(e){busy="";paint();toast("err",e.message);
+            ltTest.error("Chưa kiểm tra được: "+e.message,function(){btn.click();});});
       });
     });
     content.querySelectorAll("[data-conn-edit]").forEach(function(btn){
@@ -661,10 +923,17 @@
     content.querySelectorAll("[data-conn-scan]").forEach(function(btn){
       btn.addEventListener("click",function(){
         busy="scan"; paint();
+        var ltScan=loadTask("Đang quét lại quyền…",
+          ["Đang kết nối nguồn bằng khóa đã lưu","Đang quét mục khóa có quyền","Đang đối chiếu lựa chọn đã tick"]);
         api("/api/connections/"+btn.getAttribute("data-conn-scan")+"/scan",
           {method:"POST",body:{}})
-          .then(function(r){refreshFrom(r,r.scan.message);})
-          .catch(function(e){busy="";paint();toast("err",e.message);});
+          .then(function(r){
+            refreshFrom(r,r.scan.message);
+            if(r.scan.ok)ltScan.done("Đã quét lại quyền");
+            else ltScan.error(r.scan.message,function(){btn.click();});
+          })
+          .catch(function(e){busy="";paint();toast("err",e.message);
+            ltScan.error("Chưa quét được: "+e.message,function(){btn.click();});});
       });
     });
     content.querySelectorAll("[data-conn-scopes-save]").forEach(function(btn){
@@ -675,14 +944,21 @@
           function(x){return x.value;});
         var keepEl=$("vtKeepData-"+id);
         busy="scopes"; paint();
+        var ltScopes=loadTask("Đang đồng bộ mục đã tick…",
+          ["Đang kết nối nguồn","Đang lấy dữ liệu "+selected.length+" mục đã tick",
+           "Đang cập nhật dashboard và màn liên quan"]);
         api("/api/connections/"+id+"/scopes",{method:"POST",body:{
           selectedScopeIds:selected,
           keepDataOnUnselect:!keepEl||keepEl.value!=="delete"
         }})
           .then(function(r){
+            ltScopes.step(2,"Đang cập nhật dashboard và màn liên quan");
             refreshFrom(r,"Đã lưu lựa chọn. Chỉ mục đã tick mới đồng bộ.");
+            if(window.vitotDataRefresh)window.vitotDataRefresh();
+            ltScopes.done("Đã đồng bộ mục đã tick");
           })
-          .catch(function(e){busy="";paint();toast("err",e.message);});
+          .catch(function(e){busy="";paint();toast("err",e.message);
+            ltScopes.error("Chưa đồng bộ được: "+e.message,function(){btn.click();});});
       });
     });
     content.querySelectorAll("[data-conn-delete]").forEach(function(btn){

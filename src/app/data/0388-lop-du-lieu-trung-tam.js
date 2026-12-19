@@ -137,7 +137,24 @@
     var btn=panel.querySelector("[data-vt-data-refresh]");
     if(btn)btn.addEventListener("click",function(){
       btn.disabled=true; btn.textContent="Đang tải…";
-      fetchData(true).then(function(j){ inject(j); });
+      var srcs=(payload.sources||[]).map(function(x){return x.name;});
+      var lt=(window.vitotLoading&&window.vitotLoading.task)
+        ?window.vitotLoading.task("Đang làm mới dữ liệu…",
+          ["Đang kết nối các nguồn đã gắn",
+           "Đang lấy dữ liệu "+(srcs.length?srcs.join(", "):"nguồn đã kết nối"),
+           "Đang cập nhật màn hình"])
+        :{step:function(){},done:function(){},error:function(){}};
+      fetchData(true).then(function(j){
+        if(!j||!j.ok){
+          btn.disabled=false; btn.textContent="Làm mới";
+          lt.error("Chưa lấy được dữ liệu mới từ nguồn đã kết nối.",
+            function(){btn.click();});
+          return;
+        }
+        lt.step(2,"Đang cập nhật màn hình");
+        inject(j);
+        lt.done("Đã cập nhật dữ liệu");
+      });
     });
     window.VITOT_DATA_CONNECTED=true;
   }
