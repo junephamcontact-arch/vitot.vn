@@ -3,7 +3,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 const root=process.cwd();
 const manifest=JSON.parse(fs.readFileSync(path.join(root,'docs/source-manifest.json'),'utf8'));
-const files=['index.html','src/config/app-config.js','src/config/screen-registry.js',...manifest.css.map(x=>x.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0053-man-hinh-dang-tai.css',...manifest.js.map(x=>x.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js','src/app/data/0394-dien-du-lieu-dung-o-demo.js'];
+const files=['index.html','src/config/app-config.js','src/config/screen-registry.js',...manifest.css.map(x=>x.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0053-man-hinh-dang-tai.css',...manifest.js.map(x=>x.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js','src/app/data/0394-dien-du-lieu-dung-o-demo.js','src/app/data/0395-ket-noi-nen-tang-that.js'];
 let errors=0;
 for(const ref of files){
   const file=path.join(root,ref);
@@ -117,5 +117,15 @@ for(const dept of ['admin','giamdoc','sale','kho','vandon','ship','thungan','ket
 for(const gone of ['0386-ket-noi','0388-lop-du-lieu','0389-chuc-nang','0390-cai-dat','0391-hcns','0392-chong','0393-chuan']){
   if(fs.existsSync(path.join(root,'src/app/data',gone+'.js'))){console.error('Còn lớp phủ cũ',gone);errors++;}
 }
+const connJs=fs.readFileSync(path.join(root,'src/app/data/0395-ket-noi-nen-tang-that.js'),'utf8');
+for(const needle of ['Thêm kết nối','Quét shop','tick đúng shop','không tick chọn bảng','/api/connections/scan-draft','/scopes','conn-toggle','conn-delete','15*60*1000']){
+  if(!connJs.includes(needle)){console.error('Màn kết nối v28 thiếu',needle);errors++;}
+}
+for(const ref of ['src/app/events/0140-su-kien.js','src/app/events/0224-su-kien.js']){
+  const ev=fs.readFileSync(path.join(root,ref),'utf8');
+  if(ev.includes('function refreshSetDirty(el){\n  refreshSetDirty(el);')){
+    console.error('refreshSetDirty đệ quy',ref);errors++;
+  }
+}
 if(errors){console.error('check-source: '+errors+' lỗi');process.exit(1);}
-console.log('check-source đạt:',files.length,'file, registry 13 bộ phận, không lớp phủ chèn panel');
+console.log('check-source đạt:',files.length,'file, registry 13 bộ phận, kết nối thật trong Cài đặt demo');

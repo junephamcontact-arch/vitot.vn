@@ -12,5 +12,5 @@
     "check": "node tools/check-source.mjs && node --check server.js",
     "start": "node server.js"
   },
-  "version": "1.191226.27"
+  "version": "1.191226.28"
 }

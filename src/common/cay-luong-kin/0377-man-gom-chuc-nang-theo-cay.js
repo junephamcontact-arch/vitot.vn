@@ -1717,7 +1717,7 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
   /* ----- Điều hướng: đường dẫn cũ về đúng nhóm mới, giữ nháp ----- */
   var vtLeaveOk=false;
   function vtConfirmLeave(next){
-    if(vtLeaveOk||!isAdminLike()) return false;
+    if(vtLeaveOk||window.__vtSettingsLeaveOk||!isAdminLike()) return false;
     if(VT_SET_SCREENS.indexOf(state.screen)<0) return false;
     var dirty=typeof dirtySetBlocks==="function"
       ?dirtySetBlocks():[];
@@ -1733,7 +1733,13 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
             d[k]=JSON.parse(JSON.stringify(state.settings[k]));
           });
         });
-        closeModal(); vtLeaveOk=true; next(); vtLeaveOk=false;
+        closeModal(); vtLeaveOk=true;
+        window.__vtSettingsLeaveOk=true;
+        if(typeof settingsLeaveOk!=="undefined") settingsLeaveOk=true;
+        try{ next(); }finally{
+          vtLeaveOk=false; window.__vtSettingsLeaveOk=false;
+          if(typeof settingsLeaveOk!=="undefined") settingsLeaveOk=false;
+        }
       });
     return true;
   }

@@ -635,20 +635,25 @@ function setupAccordions(accState){
 }
 var settingsLeaveOk=false;
 function confirmLeaveSettings(next){
-  if(settingsLeaveOk||!isAdminLike()||state.screen!=="cai-dat") return false;
+  if(settingsLeaveOk||window.__vtSettingsLeaveOk||!isAdminLike()
+      ||state.screen!=="cai-dat") return false;
   var dirty=typeof dirtySetBlocks==="function"?dirtySetBlocks():[];
   if(!dirty.length) return false;
   openModal("Cài đặt chưa lưu",
     "Mục "+dirty.map(function(b){return SET_BLOCKS[b].label;}).join(", ")
     +" có thay đổi chưa lưu. Rời đi sẽ bỏ các thay đổi này.",
-    "","","Rời đi và bỏ thay đổi",function(){
+    "","Rời đi và bỏ thay đổi",function(){
       var d=settingsDraft();
       dirty.forEach(function(b){
         SET_BLOCKS[b].keys.forEach(function(k){
           d[k]=JSON.parse(JSON.stringify(state.settings[k]));
         });
       });
-      closeModal(); settingsLeaveOk=true; next(); settingsLeaveOk=false;
+      closeModal(); settingsLeaveOk=true;
+      window.__vtSettingsLeaveOk=true;
+      try{ next(); }finally{
+        settingsLeaveOk=false; window.__vtSettingsLeaveOk=false;
+      }
     });
   return true;
 }
