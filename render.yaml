@@ -1,10 +1,15 @@
+# Render Blueprint — vitot-vn v1.201226.35: giao diện demo + backend app cũ
+# gộp trong CÙNG một service/repo (backend/app-cu chạy tiến trình con nội bộ).
+# Region Singapore (cùng Neon/POS như service cũ). Không commit giá trị thật:
+# mọi secret đặt trong Render Dashboard → Environment (sync: false).
 services:
   - type: web
     name: vitot-vn
     runtime: node
+    region: singapore
     plan: free
     branch: main
-    buildCommand: npm run build
+    buildCommand: npm ci && npm run build
     startCommand: npm start
     healthCheckPath: /healthz
     autoDeployTrigger: commit
@@ -13,3 +18,38 @@ services:
         value: production
       - key: HOST
         value: 0.0.0.0
+      # Ghi mặc định mở theo quyền backend cũ; khóa khẩn cấp đặt 0.
+      - key: VITOT_WRITES
+        value: "1"
+      # Lịch nền backend cũ (POS sync/archive/conn-auto/db4 auto/att sweep/
+      # bill cleanup/retention): 0 khi còn chạy song song vitot.onrender.com,
+      # chỉ bật 1 ở đúng MỘT service khi chuyển hẳn (xem docs/ke-hoach-chuyen-vitot-onrender-v35.md).
+      - key: VITOT_LEGACY_BACKGROUND
+        value: "0"
+      # Lịch nền lớp giao diện (lịch Shopee 23:00 + kiểm tra quyền kết nối):
+      # giữ 1 ở service đang chịu trách nhiệm; service trùng đặt 0.
+      - key: VITOT_BACKGROUND
+        value: "1"
+      # --- Sao chép từ service cũ vitot sang (chỉ tên biến, giá trị đặt trên Render) ---
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_SHIP
+        sync: false
+      - key: DATABASE_URL_KHO
+        sync: false
+      - key: DATABASE_URL_SALE
+        sync: false
+      - key: DATABASE_URL_NHAN_VIEN
+        sync: false
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: STAFF_PIN_SECRET
+        sync: false
+      - key: SHIP_POS_KEY_SECRET
+        sync: false
+      - key: CONN_MANUAL_SECRET
+        sync: false
+      - key: VITOT_CONNECTION_SECRET
+        sync: false
+      # VITOT_UPSTREAM: KHÔNG đặt khi chạy gộp nội bộ. Chỉ đặt khi rollback
+      # tạm về backend service cũ (vd https://vitot.onrender.com).

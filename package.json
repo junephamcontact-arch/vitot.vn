@@ -1,7 +1,7 @@
 {
-  "description": "Vitot Food app nội bộ: demo tách từng màn độc lập, đăng nhập PIN thật phân quyền bộ phận",
+  "description": "Vitot Food app nội bộ: giao diện demo tách màn + backend app cũ gộp nội bộ (PIN/Neon/POS), một Render service",
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "main": "server.js",
   "name": "vitot-vn",
@@ -9,8 +9,11 @@
   "scripts": {
     "dev": "npm run build && node server.js",
     "build": "node tools/gen-screen-registry.mjs && node tools/build-static.mjs",
-    "check": "node tools/check-source.mjs && node --check server.js",
+    "check": "node tools/check-source.mjs && node --check server.js && node --check backend/app-cu/server.js",
     "start": "node server.js"
   },
-  "version": "1.201226.34"
+  "version": "1.201226.35",
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
 }
