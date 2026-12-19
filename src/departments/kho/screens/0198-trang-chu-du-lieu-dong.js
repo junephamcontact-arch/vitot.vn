@@ -7,7 +7,7 @@ DYNAMIC["kho:trang-chu"]=function(){
     hero:["Cảnh báo tồn",alerts.length+" <small>mặt hàng</small>",
       alerts.length?alerts.map(function(a){return a.x.prod+" "+a.kind.toLowerCase();}).join(" · "):"Tồn kho ổn định"],
     kpis:[["scale","Phiếu chờ cân",wait+" <small>phiếu</small>","Chờ Kho cân, lâu nhất ở đầu","","",""],
-          ["alert","Hết / sắp hết",alerts.filter(function(a){return a.kind!=="Lệch tồn";}).length+" <small>mặt hàng</small>","Cần đề xuất nhập","warn","",""],
+          ["alert","Hết hàng",alerts.filter(function(a){return a.kind!=="Lệch tồn";}).length+" <small>mặt hàng</small>","Cần đề xuất nhập","warn","",""],
           ["list","Lệch tồn",diff+" <small>phiếu kiểm</small>","Giải trình và duyệt lệch tồn","warn","",""],
           ["in","Phiếu nhập hôm nay",todaySlips(state.stockIn).length+" <small>phiếu</small>","Đều kèm ảnh chụp","","",""]],
     attention:alerts.slice(0,3).map(function(a){

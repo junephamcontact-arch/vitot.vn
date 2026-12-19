@@ -839,7 +839,6 @@ function handleActSaleKho(kind,arg,label,el){
     var body4='<div class="d-row"><span>Tồn sổ</span><b>'+fmtQty(x2.book)+" "+esc(x2.unit)+'</b></div>'
       +'<div class="d-row"><span>Tồn thực tế</span><b>'+fmtQty(x2.real)+" "+esc(x2.unit)+'</b></div>'
       +'<div class="d-row"><span>Lệch tồn</span><b>'+(diff===0?"Khớp":fmtQty(diff)+" "+esc(x2.unit))+'</b></div>'
-      +'<div class="d-row"><span>Mức tối thiểu</span><b>'+fmtQty(x2.min)+" "+esc(x2.unit)+'</b></div>'
       +'<div class="d-row"><span>Người kiểm gần nhất</span><b>'+esc(x2.checkedBy)+' · '+esc(x2.checkTime)+'</b></div>'
       +'<h3 style="margin:14px 0 4px;font-size:14px">Lịch sử biến động tồn</h3><div class="rows">'
       +x2.history.map(function(hx){

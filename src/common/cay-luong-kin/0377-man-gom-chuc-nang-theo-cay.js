@@ -1240,11 +1240,8 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
         :[run+" cổng đang chạy","green",false];
     }
     if(g.id==="nghiep-vu"){
-      var below=(state.inventory||[]).filter(function(x){
-        return x.real<x.min; }).length;
-      return below?[below+" dưới tồn tối thiểu","amber",true]
-        :[s.wifiRequire?"Wifi công ty bật":"Wifi công ty tắt",
-          s.wifiRequire?"green":"grey",false];
+      return [s.wifiRequire?"Wifi công ty bật":"Wifi công ty tắt",
+        s.wifiRequire?"green":"grey",false];
     }
     if(g.id==="du-lieu")
       return s.googleConnected
@@ -1347,7 +1344,6 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
     ["Google Sheets & Drive","ket-noi","google sheets drive dong bo sao luu","Cổng Sheets gương và Drive ảnh"],
     ["Thêm cổng kết nối","ket-noi","them cong ket noi khoa ket noi","Thêm cổng, khóa chỉ hiện dạng che"],
     ["Cài đặt Kho","nghiep-vu","kho don vi tinh cong doan dinh muc","Đơn vị tính, công đoạn chế biến, định mức"],
-    ["Mức tồn tối thiểu","nghiep-vu","ton toi thieu duoi muc ton kho","Cảnh báo mặt hàng dưới tồn tối thiểu"],
     ["Cân hàng","nghiep-vu","can hang loa kho doc kg anh can giu gio","Loa Kho, máy đọc kg từ ảnh cân"],
     ["Chấm công wifi công ty","nghiep-vu","cham cong wifi gps vi tri cong ty","Wifi/IP/tọa độ công ty, cổng vị trí"],
     ["Cập nhật app","nghiep-vu","cap nhat app ban moi","Cập nhật ngay khi có bản mới"],

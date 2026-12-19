@@ -4,7 +4,7 @@ DYNAMIC["kho:trang-chu"]=function(){
   return {
     hero:["Cảnh báo tồn","2 <small>mặt hàng</small>","Tôm sú hết hàng · cua thịt Y8 lệch −0,5 kg chờ giải trình"],
     kpis:[["scale","Phiếu chờ cân",wait+" <small>phiếu</small>","Chờ Kho cân, lâu nhất ở đầu","","",""],
-          ["alert","Hết / sắp hết","2 <small>mặt hàng</small>","Tôm sú hết hàng","warn","",""],
+          ["alert","Hết hàng","2 <small>mặt hàng</small>","Tôm sú hết hàng","warn","",""],
           ["list","Lệch tồn","1 <small>mặt hàng</small>","Cua thịt Y8 lệch −0,5 kg","warn","",""],
           ["in","Phiếu nhập hôm nay",state.stockIn.length+" <small>phiếu</small>","Đều kèm ảnh chụp","","",""]],
     attention:[["Tôm sú hết hàng","Bùi Thúy Hằng báo tồn thực tế 0 kg · cần đề xuất nhập","de-xuat-nhap","Đề xuất nhập"],

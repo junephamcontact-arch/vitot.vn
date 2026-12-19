@@ -206,9 +206,9 @@ var RULES = {
   },
   kho:{
     process:[
-      ["Kiểm tồn đầu ca","xem cảnh báo hết hàng, sắp hết và lệch tồn; mặt hàng lệch cần giải trình trong ngày."],
+      ["Kiểm tồn đầu ca","xem cảnh báo hết hàng và lệch tồn; mặt hàng lệch cần giải trình trong ngày."],
       ["Cân hàng cho Sale","nghe báo có phiếu chờ cân, bấm Cân + chụp ảnh là cân và chụp luôn, ghi số kg thực tế 2 số thập phân; phiếu chờ lâu nhất ở đầu, cân xong Sale nghe báo để xác nhận lấy."],
-      ["Nhập hàng","tạo phiếu nhập đúng sản phẩm và số lượng, kèm ảnh chụp rồi mới lưu được; hàng sắp hết thì đề xuất nhập gửi Admin duyệt."],
+      ["Nhập hàng","tạo phiếu nhập đúng sản phẩm và số lượng, kèm ảnh chụp rồi mới lưu được; hàng hết thì đề xuất nhập gửi Admin duyệt."],
       ["Xuất hàng và chế biến","xuất theo nhu cầu hoặc sang chế biến bằng phiếu xuất, kèm ảnh chụp rồi mới lưu được; chỉ chế biến khi phiếu sang chế biến còn tồn, phần dư còn dùng ghi riêng."],
       ["Kiểm kê và đối soát trừ kho","kiểm tồn thực tế, quét đối soát hàng hóa trong phiên; Kho chốt phiên xong hệ thống mới tạo phiếu xuất trừ kho."]
     ],

@@ -7,7 +7,7 @@ CUSTOM.khoHome=function(){
         return rowHTML({t:a.x.prod+" "+a.kind.toLowerCase(),s:a.x.checkedBy+" kiểm gần nhất · "+a.txt,
           amt:fmtQty(a.x.real)+" "+a.x.unit,badge:[a.kind,a.tone],
           acts:[a.kind==="Lệch tồn"?["Giải trình","go","kho:kiem-kho","primary","edit"]:["Đề xuất nhập","go","kho:de-xuat-nhap","tinted","in"]]});
-      }).join(""):rowHTML({t:"Tồn kho ổn định",s:"Không có mặt hàng hết, sắp hết hay lệch tồn",badge:["Ổn","green"],acts:[]}))
+      }).join(""):rowHTML({t:"Tồn kho ổn định",s:"Không có mặt hàng hết hoặc lệch tồn",badge:["Ổn","green"],acts:[]}))
     +'</div></div>';
   h+='<div class="panel"><div class="panel-head"><span class="chip green">'+ic("scale")+'</span><h3>Phiếu chờ cân ('+wait.length+')</h3></div>';
   if(!wait.length) h+='<div class="empty"><b>Đã cân xong hết</b><p>Không còn phiếu cân nào chờ.</p></div>';
@@ -135,7 +135,7 @@ CUSTOM.saleWeigh=function(){
    tạo phiếu nhập từ đề xuất đã duyệt, tồn cập nhật ngay */
 function stockCardHTML(kind,s){
   var title=(kind==="in"?"Phiếu nhập ":"Phiếu xuất ")+s.prod;
-  var sub=s.qty+" "+s.unit+(s.why?" · "+s.why:"")+" · "+s.time+(s.expect?" · hàng về dự kiến "+s.expect.split("-").reverse().join("/"):"")
+  var sub=s.qty+" "+s.unit+(s.warehouse?" · Kho nhập: "+s.warehouse:"")+(s.why?" · "+s.why:"")+" · "+s.time+(s.expect?" · hàng về dự kiến "+s.expect.split("-").reverse().join("/"):"")
     +(s.note?" · "+s.note:"")+(s.cancelled?" · "+s.cancelled:"");
   var acts=[["Chi tiết","stock-detail",kind+"|"+s.id,"gray","eye"]];
   if(kind==="out"&&s.why==="Sang chế biến"&&s.status==="Còn tồn"&&!s.cancelled)

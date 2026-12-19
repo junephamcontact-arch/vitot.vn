@@ -449,6 +449,10 @@
   function dbTable(key,table){var d=datasets[key]||{};
     if(d.rowsByTable&&Array.isArray(d.rowsByTable[table]))return d.rowsByTable[table];
     return Array.isArray(d.rows)?d.rows.filter(function(r){return r._table===table;}):[];}
+  function driveViewUrl(kind,fileId){
+    return fileId?"/api/legacy/photo-file?kind="+encodeURIComponent(kind)
+      +"&fileId="+encodeURIComponent(fileId)+"&size=view":"";
+  }
   function applyDbDepartments(){
     /* Sale Neon: báo cáo thật -> salePeople/myReports, chương trình -> promos. */
     var reports=dbTable("db.sale","sale_reports");
@@ -497,11 +501,25 @@
       var mapped=slips.map(function(r){
         var ls=lineBySlip[r.id]||[], first=ls[0]||{};
         var prod=ls.map(function(l){return l.product_name;}).filter(Boolean).join(", ");
+        var photos=r.photos;
+        if(typeof photos==="string"){try{photos=JSON.parse(photos);}catch(e){photos=[];}}
+        if(!Array.isArray(photos))photos=[];
+        photos=photos.map(function(ph){
+          if(typeof ph==="string"){var i=ph.indexOf("|");
+            return i>0?{fileId:ph.slice(0,i),url:ph.slice(i+1)}:{fileId:ph,url:""};}
+          return {fileId:ph.fileId||ph.photoFileId||"",url:ph.url||ph.photoUrl||""};
+        }).filter(function(ph){return ph.fileId||ph.url;});
+        var ph0=photos[0]||{};
         return {id:r.code||String(r.id),prod:prod||r.note||"Phiếu kho",
           qty:first.qty==null?"":String(first.qty),unit:first.unit||"",
+          warehouse:r.warehouse||first.warehouse||"",
+          lines:ls.map(function(l){return {prod:l.product_name||"",code:l.product_code||"",
+            qty:l.qty,unit:l.unit||"",kg:l.kg||"",bi:l.tare_kg||l.bi||0};}),
           why:r.export_type||r.recipient||r.supplier||"",by:r.creator_name||"",
           time:r.created_text||dmy(r.date_key),status:r.stage||"Đã ghi",
-          tone:/huy|hủy/i.test(r.stage||"")?"red":"green",photo:"",
+          tone:/huy|hủy/i.test(r.stage||"")?"red":"green",
+          photo:driveViewUrl("kho",ph0.fileId),photoFileId:ph0.fileId||"",
+          photoUrl:ph0.url||"",photos:photos,hasPhoto:photos.length>0,
           photoLabel:"Ảnh phiếu "+(r.code||""),note:r.note||"",
           expect:r.expected_date||"",cancelled:"",_type:r.type};});
       state.stockIn=mapped.filter(function(x){return /nhap|nhập|in/i.test(x._type||"");});
@@ -530,14 +548,19 @@
       state.weighTickets=weighReq.map(function(r){
         var ls=wl[r.id]||[];
         var done=ls.length&&ls.every(function(l){return /weighed|da-can|done/i.test(l.status||"");});
+        var firstPhoto=ls.filter(function(l){return l.photo_file_id;})[0]||{};
         return {id:r.code||String(r.id),sale:r.sale_name||"",created:hm(r.created_at_text),
           createdMin:0,wait:"",status:done?"Đã cân xong":"Chờ cân",
           prod:ls.map(function(l){return l.product_name;}).join(", "),
           kg:"",khoBy:(ls[0]&&ls[0].weighed_by)||"",
+          photo:driveViewUrl("weigh",firstPhoto.photo_file_id),
+          photoFileId:firstPhoto.photo_file_id||"",photoUrl:firstPhoto.photo_url||"",
           lines:ls.map(function(l){return {prod:l.product_name||"",note:l.sale_note||"",
             st:/weighed|da-can|done/i.test(l.status||"")?"da-can":"cho",
             kg:l.qty==null?"":String(l.qty).replace(".",","),
-            khoBy:l.weighed_by||"",photo:"",order:r.pos_order_id||"",recall:0,takenBy:""};})};});
+            khoBy:l.weighed_by||"",photo:driveViewUrl("weigh",l.photo_file_id),
+            photoFileId:l.photo_file_id||"",photoUrl:l.photo_url||"",
+            order:r.pos_order_id||"",recall:0,takenBy:""};})};});
       state.saleTickets=state.weighTickets.map(function(t){return {id:t.id,prod:t.prod,
         status:t.status,khoBy:t.khoBy,lines:t.lines.map(function(l){
           return [l.prod,l.st==="da-can"?"Đã cân "+l.kg+" kg":"Chưa cân"];})};});
@@ -599,7 +622,8 @@
           created:hm(t.createdAt),createdMin:0,wait:"",
           status:done?"Đã cân xong":"Chờ cân",prod:t.items||"",
           kg:t.kg==null?"":String(t.kg).replace(".",","),
-          khoBy:t.weighedBy||"",
+          khoBy:t.weighedBy||"",photo:t.photo||"",photoFileId:t.photoFileId||"",
+          photoUrl:t.photoUrl||"",
           lines:(Array.isArray(t.lines)&&t.lines.length?t.lines:[{prod:t.items||"",note:t.note||"",
             st:done?"da-can":"cho",
             kg:t.kg==null?"":String(t.kg).replace(".",","),
@@ -608,7 +632,9 @@
               st:l.st||(done?"da-can":"cho"),
               kg:l.kg==null||l.kg===""?(t.kg==null?"":String(t.kg).replace(".",","))
                 :String(l.kg).replace(".",","),
-              khoBy:l.khoBy||t.weighedBy||"",photo:"",order:l.order||"",
+              khoBy:l.khoBy||t.weighedBy||"",photo:l.photo||t.photo||"",
+              photoFileId:l.photoFileId||t.photoFileId||"",
+              photoUrl:l.photoUrl||t.photoUrl||"",order:l.order||"",
               recall:num(l.recall),takenBy:l.takenBy||""};})};
       });
       state.saleTickets=state.weighTickets.map(function(t){

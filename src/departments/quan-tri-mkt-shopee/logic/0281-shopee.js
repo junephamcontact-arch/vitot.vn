@@ -176,11 +176,7 @@ function khoRememberUnit(u){
   u=String(u||"").trim(); if(!u) return u;
   var list=state.khoSettings.units||(state.khoSettings.units=[]);
   var found=list.filter(function(x){return normText(x)===normText(u);})[0];
-  if(found) return found;
-  list.push(u);
-  var dl=$("khoUnits");
-  if(dl){ var o=document.createElement("option"); o.value=u; dl.appendChild(o); }
-  return u;
+  return found||u;
 }
 function khoLineHTML(line){
   line=line||{};
@@ -191,8 +187,11 @@ function khoLineHTML(line){
       placeholder:"Gõ tên không dấu hoặc mã mẫu"})
     +'</td>'
     +'<td data-label="Số lượng"><input class="kl-qty" type="number" min="0" step="any" value="'+esc(line.qty!=null?line.qty:"")+'" aria-label="Số lượng"></td>'
-    +'<td data-label="ĐVT"><input class="kl-unit" list="khoUnits" value="'+esc(line.unit!=null?line.unit:"")
-    +'" placeholder="Chọn hoặc gõ ĐVT mới" aria-label="Đơn vị tính"></td>'
+    +'<td data-label="ĐVT"><select class="kl-unit" aria-label="ĐVT tính">'
+    +(function(){var us=(state.khoSettings.units||["kg","con"]).slice();var cur=line.unit||"kg";
+      if(!us.some(function(u){return normText(u)===normText(cur);})) us.unshift(cur);
+      return us.map(function(u){return '<option value="'+esc(u)+'"'+(normText(u)===normText(cur)?" selected":"")+'>'+esc(u)+'</option>';}).join("");})()
+    +'</select></td>'
     +'<td data-label="Kg"><input class="kl-kg" type="number" min="0" step="any" value="'+esc(line.kg!=null?line.kg:"")+'" aria-label="Kg cân thực tế"></td>'
     +'<td data-label="Bì"><input class="kl-bi" type="number" min="0" step="any" value="'+esc(line.bi!=null?line.bi:0)+'" aria-label="Bì kg"></td>'
     +'<td class="kl-act"><button type="button" class="btn danger-tinted sm icon-only kl-del" aria-label="Xóa dòng này" title="Xóa dòng">'
@@ -232,7 +231,15 @@ function openKhoMulti(kind,arg){
   }
   var units=(state.khoSettings.units||["Khối lượng","Hộp","Con","Gói","Khay","Set 10 con","Chai","Bao","kg","thùng"]).slice();
   var khoPhoto={url:"",via:""};
-  var body='<datalist id="khoUnits">'+units.map(function(u){return '<option value="'+esc(u)+'"></option>';}).join("")+'</datalist>'
+  var warehouses=(state.khoWarehouses&&state.khoWarehouses.length?state.khoWarehouses
+    :["Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân"]).slice();
+  var defaultWh=state.khoDefaultWarehouse||"Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân";
+  if(warehouses.indexOf(defaultWh)<0) warehouses.unshift(defaultWh);
+  var body=(isIn?'<div class="field"><label for="khoWarehouse">Kho nhập</label>'
+    +'<select id="khoWarehouse" aria-label="Kho nhập">'
+    +warehouses.map(function(w){return '<option value="'+esc(w)+'"'
+      +(w===defaultWh?" selected":"")+'>'+esc(w)+'</option>';}).join("")
+    +'</select><div class="field-hint">Mặc định như POS · đổi được, lưu theo phiếu</div></div>':"")
     +'<table class="kho-lines" aria-label="Dòng hàng '+(isIn?"nhập":"xuất")+'"><thead><tr>'
     +'<th>Sản phẩm</th><th>Số lượng</th><th>ĐVT</th><th>Kg</th><th>Bì</th><th></th>'
     +'</tr></thead><tbody id="khoLinesBody">'+seedLines.map(khoLineHTML).join("")+'</tbody></table>'
@@ -248,7 +255,7 @@ function openKhoMulti(kind,arg){
     +'</div></div></div>'
     +'<input type="file" id="khoPhotoCaptureInput" accept="image/*" capture="environment" hidden>'
     +'<input type="file" id="khoPhotoUploadInput" accept="image/*" hidden></div>'
-    +'<p class="report-note">ĐVT chọn sẵn hoặc gõ đơn vị mới, gõ xong hệ thống lưu lại để lần sau chọn luôn.</p>'
+    +'<p class="report-note">ĐVT tính chọn từ danh sách Cấu hình vận hành · thêm, sửa, xóa ĐVT ở Cài đặt.</p>'
     +'<div class="kho-total"><span id="khoLineCount"></span><span>Tổng kg sau bì <b id="khoNetKg"></b></span></div>';
   openModal(isIn?"Tạo phiếu nhập nhiều sản phẩm":"Tạo phiếu xuất nhiều sản phẩm",
     "Gõ tên không dấu/mã mẫu · gợi ý tồn + ĐVT · bấm chọn luôn · thêm dòng nhanh",
@@ -292,6 +299,7 @@ function openKhoMulti(kind,arg){
       var slip={id:id,prod:lines[0].prod+(lines.length>1?" +"+(lines.length-1)+" sản phẩm":""),
         qty:String(lines[0].kg>0?lines[0].kg:lines[0].qty),unit:lines[0].unit,
         why:isIn?"":(whyEl?whyEl.value:"Theo nhu cầu hôm nay"),
+        warehouse:isIn?(($("khoWarehouse")||{}).value||"Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân"):"",
         by:MY_KHO,time:nowTime()+" hôm nay",status:isIn?"Đã nhập":"Đã xuất",tone:"green",
         photo:khoPhoto.url,photoLabel:hasPhoto?("Ảnh "+(isIn?"nhập":"xuất")+" hàng "+lines[0].prod):"",
         hasPhoto:hasPhoto,note:"",expect:"",cancelled:"",lines:lines};
@@ -324,7 +332,7 @@ function openKhoMulti(kind,arg){
     });
   var modal=document.querySelector(".modal"); if(modal) modal.classList.add("wide");
   function bindLines(){
-    document.querySelectorAll(".kho-line input").forEach(function(inp){
+    document.querySelectorAll(".kho-line input,.kho-line select").forEach(function(inp){
       if(inp._khoBound) return;
       inp._khoBound=true;
       inp.addEventListener("input",khoRefreshTotals);
@@ -399,7 +407,7 @@ function openKhoMulti(kind,arg){
 /* Thẻ phiếu: ảnh tùy chọn, không ghi cứng "đã có ảnh" */
 stockCardHTML=function(kind,s){
   var title=(kind==="in"?"Phiếu nhập ":"Phiếu xuất ")+s.prod;
-  var sub=s.qty+" "+s.unit+(s.why?" · "+s.why:"")+" · "+s.time
+  var sub=s.qty+" "+s.unit+(s.warehouse?" · Kho nhập: "+s.warehouse:"")+(s.why?" · "+s.why:"")+" · "+s.time
     +(s.lines?" · "+s.lines.length+" dòng":"");
   var acts=[["Chi tiết","stock-detail",kind+"|"+s.id,"gray","eye"]];
   if(kind==="out"&&s.why==="Sang chế biến"&&s.status==="Còn tồn")

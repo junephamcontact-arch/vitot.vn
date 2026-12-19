@@ -23,11 +23,11 @@ CUSTOM.ktKhoControl=function(){
     var waitQty=qtyOf(state.stockIn,x.prod,"Chờ hàng về");
     var outQty=qtyOf(state.stockOut,x.prod,"");
     var diff=x.real-x.book;
-    var need=diff!==0||x.real<x.min;
+    var need=diff!==0||x.real===0;
     if(need) needCount++;
     var st=diff!==0?["Chênh lệch chờ giải trình","amber"]
       :x.real===0?["Hết hàng · chờ nhập","red"]
-      :x.real<x.min?["Dưới mức tối thiểu","amber"]:["Khớp","green"];
+      :["Khớp","green"];
     var acts=[[open===x.prod?"Thu gọn":"Chi tiết","kt-detail",
       "kiem-soat-nhap-xuat-kho|"+x.prod,open===x.prod?"gray":"tinted",
       open===x.prod?"chev-up":"eye"]];
@@ -64,11 +64,8 @@ CUSTOM.ktKhoControl=function(){
         :"Chưa có phiếu kiểm hôm nay"],
       ["Tồn sổ / tồn thực tế",fmtQty(cur.book)+" "+cur.unit+" / "+fmtQty(cur.real)+" "+cur.unit],
       ["Chênh lệch",diff?(diff>0?"+":"−")+fmtQty(Math.abs(diff))+" "+cur.unit:"0 "+cur.unit],
-      ["Mức tối thiểu",fmtQty(cur.min)+" "+cur.unit
-        +(cur.real<cur.min?" · đang dưới mức tối thiểu":"")],
       ["Việc cần làm",diff?"Kho giải trình chênh lệch, Kế toán xác nhận chốt trước khi trừ kho"
-        :cur.real<cur.min?"Theo dõi phiếu nhập chờ hàng về, nhập bổ sung khi hàng tới"
-        :"Không có việc cần xử lí"],
+         :"Không có việc cần xử lí"],
       ["Kế toán kiểm soát","Bùi Linh"]]);
   }
   return ktTableScreen({

@@ -328,7 +328,7 @@ CUSTOM.settings=function(){
   var ipOn=ERR_DEPTS.filter(function(dept){return s["ipDept_"+dept[0]];})
     .map(function(dept){return dept[1];});
   var ipWarn=ipOn.length>0&&!state.ipAllowlist.length;
-  var belowMin=state.inventory.filter(function(x){return x.real<x.min;}).length;
+  var belowMin=0;
   var ks=state.khoSettings;
   var googleOk=!!s.googleConnected;
   var connErrList=state.connections.filter(function(c){return connStatus(c)==="error";});
@@ -508,9 +508,15 @@ CUSTOM.settings=function(){
   /* 4 · Vận hành: Cài đặt Kho duy nhất tại đây + cân hàng + chấm công */
   bodies["van-hanh"]=setSub("Cài đặt Kho")
     +'<div class="rows">'
-    +rowHTML({t:"Đơn vị tính",s:ks.units.join(" · "),
-      badge:[ks.units.length+" đơn vị","green"],
-      acts:[["Thêm đơn vị","form:kho-unit","","tinted","plus"]]})
+    +'<div class="row vt-units-row"><div class="r-main"><b>ĐVT tính '
+    +pill(ks.units.length+" ĐVT","green")+'</b>'
+    +'<span>Chọn khi nhập hàng · thêm, sửa, xóa lưu Neon Kho</span>'
+    +'<div class="vt-unit-chips" data-vt-units></div></div>'
+    +'<div class="row-actions">'+actBtn(["Thêm ĐVT","vt-unit-add","","primary","plus"],true)+'</div></div>'
+    +'<div class="row"><div class="r-main"><b>Kho nhập mặc định '
+    +pill("Mặc định","green")+'</b><div class="vt-warehouse-default">'
+    +esc(state.khoDefaultWarehouse||"Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân")
+    +' · như POS, đổi được trên từng phiếu nhập</div></div></div>' 
     +rowHTML({t:"Công đoạn chế biến",s:ks.stages.join(" · "),
       badge:[ks.stages.length+" công đoạn","green"],
       acts:[["Thêm công đoạn","form:kho-stage","","tinted","plus"]]})
@@ -521,15 +527,6 @@ CUSTOM.settings=function(){
     }).join("")
     +'</div><div class="set-actions set-item">'
     +actBtn(["Thêm định mức","form:kho-norm","","tinted","plus"],true)+'</div>'
-    +setSub("Mức tồn tối thiểu"+(belowMin?" · "+belowMin+" mặt hàng dưới mức":""))
-    +'<div class="rows">'
-    +state.inventory.map(function(x){
-      return rowHTML({t:x.prod,
-        s:"Tồn thực tế "+fmtQty(x.real)+" "+x.unit+" · tối thiểu "+fmtQty(x.min)+" "+x.unit,
-        badge:[x.real<x.min?"Dưới mức":"Đủ tồn",x.real<x.min?"amber":"green"],
-        acts:[["Sửa mức tồn tối thiểu "+x.prod,"form:kho-min",x.prod,"tinted","edit","icon"]]});
-    }).join("")
-    +'</div>'
     +setInputRow("weighHoldMins","Giữ giỏ hàng cân xong","Để 0 = không giới hạn, không tự hết hạn","number","phút")
     +setSub("Cân hàng")
     +setSwitchRow("weighSpeaker","Loa Kho báo phiếu cân","Đọc “Có một đơn chờ cân”, nhắc tới khi Kho xác nhận nhận việc")
@@ -594,9 +591,6 @@ CUSTOM.settings=function(){
       +setActionRow("Định mức quy đổi",ks.norms.map(function(n){
           return n.prod+": 1 "+n.from+" = "+n.ratio+" "+n.to;}).join(" · "),
           pill(ks.norms.length+" định mức","grey"))
-      +setActionRow("Mức tồn tối thiểu",
-          belowMin?belowMin+" mặt hàng đang dưới mức tối thiểu":"Mọi mặt hàng đều đủ tồn tối thiểu",
-          pill(belowMin?belowMin+" dưới mức":"Đủ tồn",belowMin?"amber":"green"))
       +setActionRow("Giữ giỏ hàng cân xong",
           Number(s.weighHoldMins)>0?"Giữ "+s.weighHoldMins+" phút":"Không giới hạn thời gian giữ",
           pill(Number(s.weighHoldMins)>0?s.weighHoldMins+" phút":"Không giới hạn","grey"))
@@ -909,7 +903,7 @@ function stockPhotoHTML(kind,s){
 }
 function stockCardHTML(kind,s){
   var title=(kind==="in"?"Phiếu nhập ":"Phiếu xuất ")+s.prod;
-  var sub=s.qty+" "+s.unit+(s.why?" · "+s.why:"")+" · "+s.time;
+  var sub=s.qty+" "+s.unit+(s.warehouse?" · Kho nhập: "+s.warehouse:"")+(s.why?" · "+s.why:"")+" · "+s.time;
   var acts=[["Chi tiết","stock-detail",kind+"|"+s.id,"gray","eye"]];
   if(kind==="out"&&s.why==="Sang chế biến"&&s.status==="Còn tồn")
     acts.unshift(["Mở chế biến","go","kho:che-bien","tinted","refresh"]);

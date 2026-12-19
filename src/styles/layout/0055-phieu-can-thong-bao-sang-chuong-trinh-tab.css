@@ -1,0 +1,88 @@
+/* v54: phiếu cân một dòng song song, thông báo nền sáng,
+   Chương trình Sale chuyển tab trong vùng nội dung. */
+
+/* Phiếu cân: Sản phẩm | Ghi chú luôn song song một dòng,
+   kể cả Mobile; icon nhãn rõ, ô không bóp tràn. */
+.weigh-line{
+  display:grid!important;
+  grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr)!important;
+  gap:0 10px!important;align-items:start;min-width:0}
+.weigh-line>.field{min-width:0;margin-bottom:10px}
+.weigh-line .field-label-row,
+.weigh-line .vt-weigh-label{
+  display:flex;align-items:center;gap:6px;min-height:28px;
+  margin-bottom:4px;min-width:0}
+.weigh-line .vt-weigh-label label{
+  display:inline-flex;align-items:center;gap:6px;
+  margin:0;min-width:0;line-height:1.25}
+.weigh-line .vt-weigh-ic{
+  flex:none;width:24px;height:24px;border-radius:8px;
+  display:grid;place-items:center;
+  background:#EAF4ED;color:#176B3A}
+.weigh-line .vt-weigh-ic svg.ic{width:15px;height:15px;stroke-width:2}
+.weigh-line .vt-weigh-note-ic{background:#FFF4DE;color:#9A6700}
+.weigh-line input,.weigh-line select{width:100%;min-width:0;box-sizing:border-box}
+.weigh-line .field-label-row .btn{margin-left:auto;flex:none}
+@media(max-width:767px){
+  .weigh-line{grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr)!important;gap:0 8px!important}
+  .weigh-line .vt-weigh-label label{font-size:12.5px}
+  .weigh-line .vt-weigh-ic{width:22px;height:22px;border-radius:7px}
+}
+
+/* Thông báo: nền sáng dễ nhìn ở mọi trạng thái/theme,
+   chữ tối tương phản rõ, viền trái theo loại. */
+.toast,html[data-theme="dark"] .toast{
+  background:#FFFFFF!important;color:#17231B!important;
+  border:1px solid #DCE6DF!important;
+  border-left:4px solid #176B3A!important;
+  box-shadow:0 10px 28px rgba(16,32,20,.16)!important}
+.toast.ok{background:#F2FAF4!important;border-left-color:#176B3A!important}
+.toast.err{background:#FFF7F5!important;border-left-color:#C00000!important}
+.toast.warn{background:#FFFBEB!important;border-left-color:#B7791F!important}
+.toast.info{background:#F3F8FF!important;border-left-color:#2563A8!important}
+.toast.loading{background:#FFFFFF!important;border-left-color:#176B3A!important}
+.toast b{color:#17231B!important}
+.toast .t-x{color:#526158!important;background:transparent!important}
+.toast .t-x:hover{background:#EAF4ED!important;color:#17231B!important}
+.toast .t-ic{background:#EAF4ED!important;color:#176B3A!important}
+.toast.err .t-ic{background:#FDECEA!important;color:#C00000!important}
+.toast.warn .t-ic{background:#FFF1CC!important;color:#8A5A00!important}
+.toast.info .t-ic{background:#E7F0FA!important;color:#2563A8!important}
+.notif-card,html[data-theme="dark"] .notif-card{
+  background:#FFFFFF!important;color:#17231B!important;
+  border-color:#DCE6DF!important}
+.notif-card.unread{background:#F2FAF4!important;border-color:#B9D8C2!important}
+
+/* Chương trình Sale: tab Danh sách / Tạo chương trình nằm
+   trong nội dung; sidebar không đổi khi chuyển tab. */
+.vt-promo-tabs{
+  display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;min-width:0}
+.vt-promo-tab{
+  display:inline-flex;align-items:center;gap:6px;
+  min-height:32px;padding:5px 12px;border-radius:10px;
+  border:1px solid #DCE6DF;background:#FFFFFF;color:#526158;
+  font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+.vt-promo-tab svg.ic{width:16px;height:16px}
+.vt-promo-tab.active{
+  background:#176B3A;border-color:#176B3A;color:#FFFFFF}
+.vt-promo-form-panel{min-width:0}
+.vt-promo-form{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:0 12px;min-width:0}
+.vt-promo-form .field{min-width:0}
+.vt-promo-form .field[data-field="note"]{grid-column:1/-1}
+.vt-promo-form-actions{
+  display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;
+  margin-top:4px}
+@media(max-width:767px){
+  .vt-promo-tabs{display:grid;grid-template-columns:1fr 1fr}
+  .vt-promo-tab{justify-content:center;min-height:36px;padding:6px 8px}
+  .vt-promo-form{grid-template-columns:minmax(0,1fr)}
+  .vt-promo-form-actions .btn{flex:1 1 auto}
+}
+.weigh-line [data-act="remove-weigh-line"]{
+  color:#C00000!important;background:#FDECEA!important;
+  border-color:#F3C2BE!important;opacity:1!important}
+.weigh-line [data-act="remove-weigh-line"] svg.ic{
+  display:block;width:16px;height:16px;color:#C00000!important;
+  stroke:currentColor;opacity:1!important}

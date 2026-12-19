@@ -1,0 +1,21 @@
+/* v58 Icon hiển thị chuẩn toàn hệ thống.
+   Nguyên nhân gốc: svg.ic trong flex bị align stretch kéo 20x150 ở
+   Luồng kín và bị flex-shrink bóp 4x15 ở nút lịch. Icon luôn giữ
+   kích thước thiết kế, không kéo giãn, không bóp méo. */
+svg.ic{
+  flex:0 0 auto!important;
+  align-self:center;
+  aspect-ratio:1/1;
+  min-width:11px;
+  min-height:11px;
+  fill:none;
+  stroke:currentColor;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  overflow:visible;
+}
+svg.ic use{pointer-events:none}
+button svg.ic,a svg.ic,.btn svg.ic,.nav-item svg.ic,.tabbar svg.ic{
+  flex:0 0 auto!important;
+}
+.icon-only svg.ic,.btn.icon-only svg.ic{margin:auto}

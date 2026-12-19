@@ -671,12 +671,12 @@ function invAdjust(prod,delta,by,txt){
 }
 function invAlerts(){
   return state.inventory.filter(function(x){
-    return x.real<=0||x.real<x.min||Math.abs(x.book-x.real)>0.001;
+    return x.real<=0||Math.abs(x.book-x.real)>0.001;
   }).map(function(x){
     if(x.real<=0) return {x:x,kind:"Hết hàng",tone:"red",txt:"tồn thực tế 0 "+x.unit};
     if(Math.abs(x.book-x.real)>0.001) return {x:x,kind:"Lệch tồn",tone:"amber",
       txt:"tồn sổ "+fmtQty(x.book)+" "+x.unit+" · thực tế "+fmtQty(x.real)+" "+x.unit+" · lệch "+fmtQty(x.real-x.book)+" "+x.unit};
-    return {x:x,kind:"Sắp hết",tone:"amber",txt:"còn "+fmtQty(x.real)+" "+x.unit+" · dưới mức tối thiểu "+fmtQty(x.min)+" "+x.unit};
+    return {x:x,kind:"Lệch tồn",tone:"amber",txt:"còn "+fmtQty(x.real)+" "+x.unit};
   });
 }
 function weighLineStatus(l){

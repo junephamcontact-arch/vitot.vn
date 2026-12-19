@@ -1,0 +1,16 @@
+/* v57 ĐVT tính + Kho nhập */
+.vt-unit-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-width:100%}
+.vt-unit-chip{display:inline-flex;align-items:center;gap:2px;min-height:28px;padding:2px 4px 2px 10px;border:1px solid #cfe3d4;border-radius:999px;background:#f2f8f3;color:#173d22;font-size:13px;line-height:1}
+.vt-unit-chip b{font-weight:650;white-space:nowrap}
+.vt-unit-chip button{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:50%;background:transparent;color:#2e6b3e;cursor:pointer}
+.vt-unit-chip button[data-vt-unit-del]{color:#b42318}
+.vt-unit-chip button:hover{background:#e2f0e5}
+.vt-unit-chip .ic{width:14px;height:14px;flex:0 0 auto}
+.vt-unit-empty{color:#667085;font-size:13px}
+#khoWarehouse{width:100%;max-width:100%}
+.kho-line .kl-unit{min-width:82px;width:100%}
+@media(max-width:767px){
+  .vt-unit-chip{min-height:30px}
+  .kho-line .kl-unit{min-width:76px}
+}
+.vt-warehouse-default{margin-top:3px;color:#52665a;font-size:13px;line-height:1.4}

@@ -192,7 +192,7 @@
       ?state.promos[Number(arg)]:null;
     var body={productName:String(v.name||"").trim(),
       priceRegular:price,pricePromo:sale,
-      photoFileId:editing?editing.photoFileId||"":"",
+      photoFileId:v.__photoFileId||(editing?editing.photoFileId||"":""),
       photoUrl:String(v.img||"").trim(),
       startsOn:v.from,endsOn:v.to,
       status:v.status==="Đã kết thúc"?"ended":"active",

@@ -245,10 +245,12 @@ function upstreamOnce(req, method, apiPath, body, token, extraHeaders) {
       const chunks = [];
       upRes.on('data', c => chunks.push(c));
       upRes.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
+        const buffer = Buffer.concat(chunks);
+        const text = buffer.toString('utf8');
         let json = {};
         try { json = text ? JSON.parse(text) : {}; } catch { json = {}; }
-        resolve({ status: upRes.statusCode || 502, json });
+        resolve({ status: upRes.statusCode || 502, json, buffer,
+          headers: upRes.headers || {} });
       });
     });
     up.on('timeout', () => up.destroy(new Error('Máy chủ đăng nhập phản hồi chậm. Kiểm tra mạng rồi thử lại.')));
@@ -4468,6 +4470,8 @@ async function handleWorkflow(req,res,url){
         detail:detail.slice(0,1000),
         impact:String(body.impact||'').slice(0,500),
         suggestion:String(body.suggestion||'').slice(0,1000),
+        photoFileId:/^[\w-]{4,200}$/.test(String(body.photoFileId||'').trim())?String(body.photoFileId).trim():'',
+        photoUrl:/^https:\/\/(drive|docs)\.google\.com\//.test(String(body.photoUrl||'').trim())?String(body.photoUrl).trim().slice(0,500):'',
         state:'CHỜ DUYỆT',createdBy:user.name,dept:user.dept,
         createdAt:now,decidedBy:'',reason:'',deleted:false,
         history:[{at:now,actor:user.name,action:'Gửi đóng góp'}]};
@@ -5496,7 +5500,7 @@ async function handleLegacy(req,res,url){
   }
   let body=null;
   if(req.method!=='GET' && req.method!=='HEAD'){
-    body=await readBody(req,1024*1024).catch(err=>({__err:err.message}));
+    body=await readBody(req,/\/api\/(drive\/photo|kho\/photo|kho\/slip-photo|weigh\/photo|sale\/promos\/photo|ship-pos\/bill-photo|delivery\/photo)$/.test(target.split('?')[0])?4*1024*1024:1024*1024).catch(err=>({__err:err.message}));
     if(body.__err) return sendJson(req,res,400,{error:body.__err});
   }
   try{
@@ -5542,6 +5546,15 @@ async function handleLegacy(req,res,url){
           }
         }catch{}
       }
+    }
+    const ctype=String((up.headers&&up.headers['content-type'])||'');
+    if(up.buffer&&up.buffer.length&&!/application\/json/i.test(ctype)){
+      const headers={'Content-Type':ctype||'application/octet-stream',
+        'Content-Length':up.buffer.length,'Cache-Control':'private, max-age=86400',
+        'X-Content-Type-Options':'nosniff'};
+      if(up.headers.etag)headers.ETag=up.headers.etag;
+      res.writeHead(up.status,headers);
+      return res.end(req.method==='HEAD'?undefined:up.buffer);
     }
     const j=Object.assign({},up.json||{});
     if(j.error) j.error=cleanAuthError(j.error,'Chưa thực hiện được, đã báo Admin.');

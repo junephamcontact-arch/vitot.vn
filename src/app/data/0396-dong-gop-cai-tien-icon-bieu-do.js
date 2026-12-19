@@ -51,6 +51,11 @@
       +'<label class="vt-imp-wide">Bất cập đang gặp<textarea id="impDetail" rows="3" maxlength="1000" placeholder="Việc gì đang vướng, xảy ra khi nào"></textarea></label>'
       +'<label class="vt-imp-wide">Ảnh hưởng<textarea id="impImpact" rows="2" maxlength="500" placeholder="Chậm việc, sai số, tốn chi phí…"></textarea></label>'
       +'<label class="vt-imp-wide">Đề xuất cải tiến<textarea id="impSug" rows="2" maxlength="1000" placeholder="Cách làm đề xuất"></textarea></label>'
+      +'<div class="vt-imp-wide vt-imp-photo-row">'
+      +'<button type="button" class="btn tinted sm" data-imp-photo>'
+      +ic("img","sm")+'Ảnh kèm theo (tùy chọn)</button>'
+      +'<span id="impPhotoNote">Ảnh lưu vào Google Drive · VITOT - Ảnh app / Đóng góp</span>'
+      +'<input type="file" id="impPhotoInput" accept="image/*" hidden></div>'
       +'</div><div class="vt-imp-actions">'
       +'<button type="button" class="btn primary" data-imp-submit>'
       +ic("plus","sm")+' Gửi đóng góp</button></div></div>';
@@ -70,6 +75,11 @@
         +dtCell("Người gửi",esc(x.createdBy||""),"dt-left")
         +dtCell("Bộ phận",esc(x.dept||""),"dt-left")
         +dtCell("Trạng thái",pill(x.state,tone)
+          +(x.photoFileId?'<div><button type="button" class="btn tinted sm" data-vt-photo '
+            +'data-vt-photo-kind="improvement" data-vt-photo-file="'+esc(x.photoFileId)+'" '
+            +'data-vt-photo-url="'+esc(x.photoUrl||"")+'" '
+            +'data-vt-photo-title="Ảnh đóng góp '+esc(x.id)+'" '
+            +'data-vt-photo-sub="'+esc(x.title||"")+'">'+ic("img","sm")+'Xem ảnh</button></div>':"")
           +(x.reason?'<div class="vt-imp-reason">'+esc(x.reason)+'</div>':""),"dt-center")
         +dtActsCell(acts)+'</tr>';
     }).join("");
@@ -97,16 +107,28 @@
   document.addEventListener("click",function(e){
     var sub=e.target.closest&&e.target.closest("[data-imp-submit]");
     var dec=e.target.closest&&e.target.closest('[data-act="imp-decide"]');
+    var photoBtn=e.target.closest&&e.target.closest("[data-imp-photo]");
+    if(photoBtn){
+      var pin=document.getElementById("impPhotoInput");
+      if(pin){pin.value="";pin.click();}
+      return;
+    }
     if(sub){
+      if(window.vitotDrivePending&&window.vitotDrivePending()>0){
+        toast("Ảnh đang lưu lên Google Drive, chờ xong rồi gửi.","warn");return;
+      }
       var v=function(id){var el=document.getElementById(id);
         return el?el.value.trim():"";};
+      var pfile=document.getElementById("impPhotoInput");
       if(!v("impTitle")||!v("impDetail")){
         toast("Điền tiêu đề và bất cập đang gặp.","err");return;
       }
       sub.disabled=true;
       window.vitotApiFetch("/api/workflow",{action:"improvement-create",
         title:v("impTitle"),category:v("impCat"),detail:v("impDetail"),
-        impact:v("impImpact"),suggestion:v("impSug")})
+        impact:v("impImpact"),suggestion:v("impSug"),
+        photoFileId:pfile?pfile.dataset.vtDriveFile||"":"",
+        photoUrl:pfile?pfile.dataset.vtDriveUrl||"":""})
       .then(function(j){
         items=(j&&j.improvements)||items;
         toast("Đã gửi đóng góp cải tiến.","ok");
