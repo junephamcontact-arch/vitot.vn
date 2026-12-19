@@ -1,10 +1,10 @@
-/* v74/v75/v76: hồ Ship chỉ kéo POS Đang đóng hàng (8) + Chờ chuyển
+/* v74/v75/v76/v79: hồ Ship chỉ kéo POS Đang đóng hàng (8) + Chờ chuyển
    hàng (9). Kéo làm mới giữ nguyên đơn đang hiện tới khi lượt mới
    đủ cả mine/packing/waiting/exceptions; payload lỗi, stale hoặc
    thiếu trường không được làm mất thông tin đơn. */
 (function(){
   "use strict";
-  var busy=false,pendingFresh=false,sig="",timer=null,lastGood=null,inFlight=null;
+  var busy=false,pendingFresh=false,sig="",timer=null,lastGood=null,inFlight=null,autoReleaseSeen={};
   function authed(){return document.body.classList.contains("authed")&&window.vitotApiFetch;}
   function sixDigit(code){return /^\d{6}$/.test(String(code||"").replace(/^#/,"").trim());}
   function stageOf(o,fallback){
@@ -23,7 +23,7 @@
       items:items,total:o.cod==null?null:Number(o.cod),
       cod:o.cod==null?null:Number(o.cod),
       fee:o.partnerFee==null?(o.fee==null?null:Number(o.fee)):Number(o.partnerFee),
-      stage:stageOf(o,stage),posStatusCode:Number(o.status)||0,
+      stage:(ship&&(o.holdStage==="picked"||o.pickedAt||o.proofPhotoId))?"sent":stageOf(o,stage),posStatusCode:Number(o.status)||0,
       state:o.statusName||o.state||(stage==="dong"?"Đang đóng hàng":"Chờ chuyển hàng"),
       ship:ship||o.ship||"",sale:o.saleCreatorName||o.saleName||o.sale||"",
       createdAt:o.createdAt||"",day:"today",history:o.history||[],
@@ -57,10 +57,31 @@
     }
     var oldBy={};
     (state.orders||[]).forEach(function(o){if(o&&o.code)oldBy[String(o.code)]=o;});
-    var mine=(j.mine||[]).concat(j.exceptions||[]).map(function(o){
-      return mergeOld(mapCard(o,"cho",typeof MY_SHIP!=="undefined"?MY_SHIP:""),
-        oldBy[String(o.code||o.id)]);
+    var released=Array.isArray(j.autoReleased)?j.autoReleased:[];
+    var releasedIds={};
+    released.forEach(function(r){
+      var code=String(r.code||r.orderId||"").replace(/\D/g,"");
+      if(!code)return;
+      releasedIds[code]=1;
+      var key=code+":"+(r.status==null?"gone":r.status);
+      if(!autoReleaseSeen[key]){
+        autoReleaseSeen[key]=1;
+        if(typeof toast==="function")toast("info","Đơn "+code+" đã tự nhả giữ — POS đang "
+          +(r.statusName||"ở trạng thái khác")+".");
+      }
     });
+    var mine=(j.mine||[]).concat(j.exceptions||[])
+      .filter(function(o){
+        var code=String(o.code||o.id||"").replace(/\D/g,"");
+        var st=Number(o.status);
+        /* v79 chốt phía giao diện: Đơn của tôi chỉ còn 8/9. Payload
+           cũ/lệch còn trạng thái khác thì đơn tự biến mất, không kẹt. */
+        return !releasedIds[code]&&(st===8||st===9);
+      })
+      .map(function(o){
+        return mergeOld(mapCard(o,"cho",typeof MY_SHIP!=="undefined"?MY_SHIP:""),
+          oldBy[String(o.code||o.id)]);
+      });
     var pool=(j.packing||[]).filter(function(o){return sixDigit(o.code||o.id);}).map(function(o){
         return mergeOld(mapCard(o,"dong",""),oldBy[String(o.code||o.id)]);})
       .concat((j.waiting||[]).filter(function(o){return sixDigit(o.code||o.id);}).map(function(o){
@@ -138,7 +159,7 @@
           var card=mergeOld(mapCard(j.order,"cho",
             typeof MY_SHIP!=="undefined"?MY_SHIP:""),old);
           card.receive=reserve?"hold":"qr";
-          if(!reserve)card.stage="sent";
+          if(!reserve)card.stage="sent"; /* sent nội bộ = đã cầm hàng, POS vẫn 8/9 */
           var found=false;
           state.orders=(state.orders||[]).map(function(o){
             if(Number(String(o.code).replace(/\D/g,""))===id){found=true;return card;}
@@ -246,6 +267,8 @@
     try{openScan=window.openScan;}catch(e){}
   }
 
+  /* Poll nhẹ 15 giây: backend dùng đệm hồ 20 giây, chỉ claim rời
+     8/9 mới tự nhả và trả autoReleased để báo ngắn một lần. */
   function tick(){load(false);}
   timer=setInterval(tick,15000);
   document.addEventListener("visibilitychange",function(){
