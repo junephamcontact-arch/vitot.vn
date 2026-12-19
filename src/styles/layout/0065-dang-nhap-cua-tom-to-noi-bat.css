@@ -1,0 +1,45 @@
+/* v72: cua Cà Mau + tôm hùm Alaska to, nổi bật ở khung dưới đăng nhập.
+   Ảnh nằm dưới card PIN (z-index thấp hơn), không che thao tác. */
+.login-seafood{
+  left:-4%;bottom:-2%;
+  width:min(980px,78%);height:clamp(340px,46%,440px);
+  object-fit:cover;object-position:66% 58%;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 16%),
+    linear-gradient(to right,#000 92%,transparent 100%);
+  -webkit-mask-composite:source-in;
+  mask-image:linear-gradient(to bottom,transparent 0,#000 16%),
+    linear-gradient(to right,#000 92%,transparent 100%);
+  mask-composite:intersect;
+}
+.login-brand{padding-bottom:clamp(190px,30vh,300px)}
+.login-card{z-index:2}
+
+@media (min-width:768px) and (max-width:1023px){
+  .login-seafood{left:-6%;width:72%;height:clamp(300px,42%,390px);
+    object-position:68% 58%}
+  .login-brand{padding-bottom:clamp(170px,28vh,260px)}
+}
+
+@media (max-width:767px){
+  .login-seafood,body.mobile-mode .login-seafood{
+    position:static;width:calc(100% + 36px);max-width:none;
+    height:clamp(190px,27vh,230px);margin:10px -18px 0;
+    object-fit:cover;object-position:68% 60%;
+    -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 14%);
+    -webkit-mask-composite:source-over;
+    mask-image:linear-gradient(to bottom,transparent 0,#000 14%);
+    mask-composite:add;
+  }
+}
+body.mobile-mode .login-seafood{
+  position:static;width:calc(100% + 36px);max-width:none;
+  height:clamp(190px,27vh,230px);margin:10px -18px 0;
+  object-fit:cover;object-position:68% 60%;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 14%);
+  -webkit-mask-composite:source-over;
+  mask-image:linear-gradient(to bottom,transparent 0,#000 14%);
+  mask-composite:add;
+}
+@media (max-width:767px) and (max-height:700px){
+  .login-seafood,body.mobile-mode .login-seafood{height:170px}
+}
