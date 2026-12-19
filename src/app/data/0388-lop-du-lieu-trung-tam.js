@@ -30,34 +30,82 @@
     "shopee:hoan-huy-san":SP,"shopee:doi-soat-san":SP,
     "ketoan:tong-quan-kiem-soat":POS.concat(DB),"ketoan:thong-bao":NOTI,"ketoan:doi-soat-thu-ngan":POS,
     "ketoan:doi-soat-tien-hang-ngay":POS,"ketoan:kiem-soat-nhap-xuat-kho":DBKHO.concat(SH),
-    "ketoan:tra-phi-ship-nha":POS,
+    "ketoan:tra-phi-ship-nha":POS,"ketoan:tong-quan-tong-hop":POS.concat(DB),
     "thungan:tong-quan-thu-tien":POS,"thungan:thong-bao":NOTI,"thungan:cod-ship-nop":POS,
     "thungan:tien-mat-chuyen-khoan":POS,"thungan:doi-soat-cuoi-ngay":POS,"thungan:bao-cao-ca":POS,
     "hcns:tong-quan-nhan-su":HR.concat(ATT).concat(DBNV),"hcns:nhan-su":HR,
     "hcns:cham-cong":ATT.concat(HR),"hcns:lich-lam-viec":ATT,"hcns:thong-bao":NOTI,
     "mkt:tong-quan-ads":POS.concat(["inbox.pages"]),"mkt:lead-ban-giao":["inbox.pages"],
     "quantri:tong-quan-he-thong":ALL,"quantri:app-du-lieu-ket-noi":ALL,
-    "quantri:luong-kin-diem-nghen":POS,"quantri:bao-cao-giam-doc":ALL
+    "quantri:luong-kin-diem-nghen":POS,"quantri:bao-cao-giam-doc":ALL,
+    /* v1.191226.15: 8 màn Cài đặt hệ thống Admin nối nguồn sẵn có.
+       01 Tài khoản & tổ chức + 02 Vai trò & phân quyền: hr.people
+       (Neon Nhân Viên); 03 Bảo mật: nhân sự + chấm công gần nhất
+       (không đọc sessions/token); 04 Kết nối do 0386 cấp thật,
+       không chèn panel trùng; 05 Nghiệp vụ: Kho + chấm công;
+       06 Dữ liệu & sao lưu: mọi khóa; 07 Nhật ký: thông báo/
+       nhắc việc/lỗi; 08 Giao diện + cá nhân: chưa nguồn, giữ
+       khung chức năng, gỡ hộp trống che màn (cleanupSettings). */
+    "admin:cai-dat":HR.concat(DB),
+    "admin:cai-dat-tai-khoan":HR,
+    "admin:cai-dat-phan-quyen":HR,
+    "admin:cai-dat-bao-mat":HR.concat(ATT),
+    "admin:cai-dat-nghiep-vu":DBKHO.concat(ATT),
+    "admin:cai-dat-du-lieu":ALL,
+    "admin:cai-dat-nhat-ky":NOTI.concat(REM).concat(ERR)
   };
+  var SETTINGS_SCREENS=["cai-dat","cai-dat-tai-khoan","cai-dat-phan-quyen",
+    "cai-dat-bao-mat","cai-dat-ket-noi","cai-dat-nghiep-vu",
+    "cai-dat-du-lieu","cai-dat-nhat-ky","cai-dat-giao-dien",
+    "cai-dat-ca-nhan"];
   window.VITOT_SCREEN_DATA_KEYS=SCREEN_KEYS;
-  var cache=null, cacheAt=0, cacheKeys="", inflight=null, timer=null;
+  var cacheByKeys={}, inflightByKeys={}, timer=null;
   function fmt(n){ return Number(n||0).toLocaleString("vi-VN"); }
   function money(n){ return fmt(n)+"đ"; }
   function screenKey(){
-    var dept=state.dept==="giamdoc"?"admin":state.dept;
+    /* Giám đốc dùng màn Admin, Kế toán tổng hợp dùng màn Kế toán:
+       không gộp alias là hai bộ phận này mất panel dữ liệu thật. */
+    var dept=state.dept==="giamdoc"?"admin"
+      :state.dept==="ketoan-th"?"ketoan":state.dept;
     return dept+":"+state.screen;
   }
   function fetchData(force,keys){
     var keyStr=(keys||[]).join(",");
-    if(!force&&cache&&cacheKeys===keyStr&&Date.now()-cacheAt<60000)return Promise.resolve(cache);
-    if(inflight&&cacheKeys===keyStr)return inflight;
-    cacheKeys=keyStr;
+    var hit=cacheByKeys[keyStr];
+    if(!force&&hit&&Date.now()-hit.at<60000)return Promise.resolve(hit.data);
+    if(inflightByKeys[keyStr])return inflightByKeys[keyStr];
     var qs=[]; if(force)qs.push("force=1"); if(keyStr)qs.push("keys="+encodeURIComponent(keyStr));
-    inflight=fetch("/api/data"+(qs.length?"?"+qs.join("&"):""),{credentials:"same-origin"})
-      .then(function(r){ return r.json(); })
-      .then(function(j){ if(j&&j.ok){cache=j;cacheAt=Date.now();} inflight=null; return j; })
-      .catch(function(){ inflight=null; return cache; });
-    return inflight;
+    var p=fetch("/api/data"+(qs.length?"?"+qs.join("&"):""),{credentials:"same-origin"})
+      .then(function(r){
+        return r.json().catch(function(){return {};}).then(function(j){
+          if(!r.ok||!j.ok)throw new Error(j.error||("Máy chủ dữ liệu trả lỗi "+r.status));
+          return j;
+        });
+      })
+      .then(function(j){ cacheByKeys[keyStr]={at:Date.now(),data:j};
+        delete inflightByKeys[keyStr]; return j; })
+      .catch(function(e){ delete inflightByKeys[keyStr]; throw e; });
+    inflightByKeys[keyStr]=p;
+    return p;
+  }
+  /* Lỗi/không có dataset không im lặng nữa: hiện panel đích danh
+     nguồn lỗi + nút Thử lại ngay trên màn đang mở. */
+  function injectError(msg,payload){
+    var old=content.querySelector(".vt-data-panel"); if(old)old.remove();
+    var srcErr=((payload&&payload.sources)||[]).filter(function(s){return !s.ok;})
+      .map(function(s){return s.name+": "+(s.error||"lỗi kết nối");}).join(" · ");
+    var panel=document.createElement("section");
+    panel.className="panel vt-data-panel vt-data-error";
+    panel.innerHTML='<div class="panel-head"><h3>Dữ liệu thật chưa về được</h3>'
+      +'<button type="button" class="btn small" data-vt-data-retry="1">Thử lại</button></div>'
+      +'<p class="vt-data-note">'+esc(msg||"Chưa lấy được dữ liệu từ nguồn đã kết nối.")
+      +(srcErr?"<br>"+esc(srcErr):"")+'</p>';
+    var head=content.querySelector(".page-head");
+    if(head&&head.parentNode)head.parentNode.insertBefore(panel,head.nextSibling);
+    else content.insertBefore(panel,content.firstChild);
+    cleanupSettings(false);
+    var btn=panel.querySelector("[data-vt-data-retry]");
+    if(btn)btn.addEventListener("click",function(){ refresh(true); });
   }
   function posHTML(d,dept){
     var shops=d.byShop||[];
@@ -96,18 +144,76 @@
     var rows=v.rows||[], byDept=v.byDept||{};
     var deptRows=Object.keys(byDept).sort().map(function(k){
       return '<div class="vt-data-row"><span>'+esc(k)+'</span><b>'+fmt(byDept[k])+' người</b></div>';}).join("");
-    var people=rows.slice(0,100).map(function(r){
-      return '<div class="vt-data-row vt-hr-person"><span><b>'+esc(r.name||r.id)+'</b>'
+    var byRole={};
+    rows.forEach(function(r){ var k=r.role||"Chưa rõ vai trò"; byRole[k]=(byRole[k]||0)+1; });
+    var roleRows=Object.keys(byRole).sort().map(function(k){
+      return '<div class="vt-data-row"><span>'+esc(k)+'</span><b>'+fmt(byRole[k])+' người</b></div>';}).join("");
+    var people=rows.slice(0,200).map(function(r){
+      var search=((r.name||"")+" "+(r.dept||"")+" "+(r.role||"")+" "+(r.status||"")).toLowerCase();
+      return '<div class="vt-data-row vt-hr-person" data-hr-dept="'+esc(r.dept||"")
+        +'" data-hr-search="'+esc(search)+'"><span><b>'+esc(r.name||r.id)+'</b>'
         +(r.dept?' · '+esc(r.dept):'')+(r.role?' · '+esc(r.role):'')
         +(r.phone?' · '+esc(r.phone):'')+'</span><b>'+esc(r.status||"Đang làm")+'</b></div>';}).join("");
+    var deptOpts='<option value="">Tất cả bộ phận</option>'
+      +Object.keys(byDept).sort().map(function(k){
+        return '<option value="'+esc(k)+'">'+esc(k)+' ('+fmt(byDept[k])+')</option>';}).join("");
+    var tools=people?'<div class="vt-hr-tools">'
+      +'<input type="search" data-hr-q placeholder="Tìm nhân sự theo tên, vai trò…" aria-label="Tìm nhân sự">'
+      +'<select data-hr-dept-filter aria-label="Lọc bộ phận">'+deptOpts+'</select>'
+      +'<span data-hr-count>'+fmt(Math.min(rows.length,200))+' người</span></div>'
+      +'<p class="vt-hr-none" data-hr-none hidden>Không có nhân sự khớp tìm kiếm / bộ phận đã lọc.</p>':"";
     return '<div class="vt-data-kpis">'
       +'<div class="vt-data-kpi"><span>Nhân sự</span><b>'+fmt(v.total||rows.length)+' người</b><small>Từ bảng nhân sự Neon đã kết nối</small></div>'
       +'<div class="vt-data-kpi"><span>Đang làm</span><b>'+fmt(v.active==null?rows.length:v.active)+' người</b><small>Theo trạng thái hồ sơ</small></div>'
       +'<div class="vt-data-kpi"><span>Bộ phận</span><b>'+fmt(Object.keys(byDept).length)+'</b><small>Nhóm theo bộ phận hồ sơ</small></div></div>'
       +(deptRows?'<h4>Nhân sự theo bộ phận</h4>'+deptRows:"")
-      +(people?'<h4>Danh sách nhân sự</h4>'+people:"")
-      +(rows.length>100?'<p class="vt-data-note">Hiện 100 người đầu; tổng '+fmt(rows.length)+' người.</p>':"")
+      +(state.screen==="cai-dat-phan-quyen"&&roleRows?'<h4>Vai trò trong hệ thống</h4>'+roleRows:"")
+      +(people?'<h4>Danh sách nhân sự</h4>'+tools+people:"")
+      +(rows.length>200?'<p class="vt-data-note">Hiện 200 người đầu; tổng '+fmt(rows.length)+' người.</p>':"")
       +hrErrorsHTML(v);
+  }
+  function bindHrTools(panel){
+    var q=panel.querySelector("[data-hr-q]"),
+        sel=panel.querySelector("[data-hr-dept-filter]"),
+        count=panel.querySelector("[data-hr-count]"),
+        none=panel.querySelector("[data-hr-none]");
+    if(!q||!sel)return;
+    function apply(){
+      var needle=(q.value||"").trim().toLowerCase(), dept=sel.value, shown=0;
+      panel.querySelectorAll(".vt-hr-person").forEach(function(row){
+        var ok=(!dept||row.getAttribute("data-hr-dept")===dept)
+          &&(!needle||(row.getAttribute("data-hr-search")||"").indexOf(needle)>=0);
+        row.style.display=ok?"":"none"; if(ok)shown++;
+      });
+      if(count)count.textContent=fmt(shown)+" người";
+      if(none)none.hidden=shown>0;
+    }
+    q.addEventListener("input",apply);
+    sel.addEventListener("change",apply);
+  }
+  /* Màn Cài đặt: bỏ hộp Cần chú ý/trống che màn, khôi phục ô tìm.
+     Có dữ liệu thật thì hộp trống biến mất; chưa nguồn thì giữ
+     khung chức năng, không để hộp 'Chưa kết nối' phủ màn. */
+  function cleanupSettings(hasData){
+    if(SETTINGS_SCREENS.indexOf(state.screen)<0)return;
+    content.querySelectorAll(".attention,.insight").forEach(function(box){
+      if(box.querySelector("[data-vt-empty]"))box.remove();
+    });
+    content.querySelectorAll("[data-vt-empty]").forEach(function(el){
+      var panel=el.closest(".panel");
+      el.remove();
+      if(panel&&!panel.querySelector(".panel-head")
+        &&!panel.textContent.trim())panel.remove();
+    });
+    content.querySelectorAll("input[placeholder]").forEach(function(el){
+      if(el.placeholder==="Chưa kết nối dữ liệu")
+        el.placeholder="Tìm trong cài đặt…";
+    });
+    if(hasData){
+      content.querySelectorAll(".src-tag,[class*='src-']").forEach(function(el){
+        if(el.textContent==="Chưa kết nối dữ liệu")el.remove();
+      });
+    }
   }
   function hrErrorsHTML(v){
     return (v.errors||[]).map(function(e){
@@ -186,11 +292,18 @@
     }
     return rows.join("");
   }
-  function inject(payload){
+  function inject(payload,forKey){
     var key=screenKey(), keys=SCREEN_KEYS[key];
-    if(!keys||!payload||!payload.connected)return;
+    if(forKey&&forKey!==key)return; /* dữ liệu về chậm, đã chuyển màn */
+    if(!keys)return;
+    if(!payload||!payload.ok){ injectError("Chưa lấy được dữ liệu từ nguồn đã kết nối.",payload); return; }
     var present=keys.filter(function(k){ return payload.datasets&&payload.datasets[k]; });
-    if(!present.length)return;
+    if(!present.length){
+      injectError(payload.connected
+        ?"Nguồn đã kết nối nhưng chưa cấp dữ liệu cho màn này ("+keys.join(", ")+")."
+        :"Chưa có cổng kết nối nào đang chạy cho màn này.",payload);
+      return;
+    }
     var old=content.querySelector(".vt-data-panel"); if(old)old.remove();
     var srcNames=(payload.sources||[]).filter(function(s){return s.ok;})
       .map(function(s){ return s.name+" · "+(s.scopes||[]).join(", ")
@@ -212,13 +325,15 @@
     }).join("");
     var panel=document.createElement("section");
     panel.className="panel vt-data-panel";
-    panel.innerHTML='<div class="panel-head"><h3>'+(state.dept==="hcns"||/nhan-su|cham-cong|lich/.test(state.screen)?"Dữ liệu nhân sự thật":state.dept==="shopee"?"Dữ liệu Shopee thật":"Dữ liệu thật hôm nay")+'</h3>'
+    panel.innerHTML='<div class="panel-head"><h3>'+(state.screen==="cai-dat-tai-khoan"?"Nhân sự & tổ chức thật":state.screen==="cai-dat-phan-quyen"?"Vai trò & phân quyền thật":state.dept==="hcns"||/nhan-su|cham-cong|lich/.test(state.screen)?"Dữ liệu nhân sự thật":state.dept==="shopee"?"Dữ liệu Shopee thật":"Dữ liệu thật hôm nay")+'</h3>'
       +'<button type="button" class="btn small" data-vt-data-refresh="1">Làm mới</button></div>'
       +'<p class="vt-data-src">Pancake POS / nguồn đã kết nối · '+esc(srcNames)
       +' · cập nhật '+esc(payload.updatedLabel||"")+'</p>'+body;
     var head=content.querySelector(".page-head");
     if(head&&head.parentNode)head.parentNode.insertBefore(panel,head.nextSibling);
     else content.insertBefore(panel,content.firstChild);
+    cleanupSettings(true);
+    bindHrTools(panel);
     content.querySelectorAll("[data-vt-empty]").forEach(function(el){
       el.textContent="Dữ liệu thật ở đầu màn hình.";
     });
@@ -258,27 +373,33 @@
            "Đang cập nhật màn hình"])
         :{step:function(){},done:function(){},error:function(){}};
       fetchData(true,present).then(function(j){
-        if(!j||!j.ok){
-          btn.disabled=false; btn.textContent="Làm mới";
-          lt.error("Chưa lấy được dữ liệu mới từ nguồn đã kết nối.",
-            function(){btn.click();});
-          return;
-        }
         lt.step(2,"Đang cập nhật màn hình");
-        inject(j);
+        inject(j,key);
         lt.done("Đã cập nhật dữ liệu");
+      }).catch(function(e){
+        btn.disabled=false; btn.textContent="Làm mới";
+        lt.error((e&&e.message)||"Chưa lấy được dữ liệu mới từ nguồn đã kết nối.",
+          function(){btn.click();});
       });
     });
     window.VITOT_DATA_CONNECTED=true;
   }
   function refresh(force){
     if(!document.body.classList.contains("authed"))return;
-    if(!SCREEN_KEYS[screenKey()])return;
+    if(!SCREEN_KEYS[screenKey()]){ cleanupSettings(false); return; }
     /* Màn dùng bảng Neon: mở/làm mới là quét lại tất cả bảng,
        bảng thêm sau tự vào lớp dữ liệu không cần tick lại. */
     /* Mở màn/làm mới nền dùng đệm (client 60s + server 3 phút);
        chỉ nút Làm mới/Cập nhật ngay mới kéo tươi + quét bảng mới. */
-    fetchData(force,SCREEN_KEYS[screenKey()]).then(function(j){ try{inject(j);}catch(e){ } });
+    var forKey=screenKey();
+    fetchData(force,SCREEN_KEYS[forKey]).then(function(j){
+      try{inject(j,forKey);}catch(e){
+        if(screenKey()===forKey)injectError("Dữ liệu đã về nhưng chưa hiện được trên màn: "+(e&&e.message||e),j);
+      }
+    }).catch(function(e){
+      if(screenKey()===forKey)
+        injectError((e&&e.message)||"Chưa lấy được dữ liệu từ nguồn đã kết nối.",null);
+    });
   }
   var origRender=renderScreen;
   renderScreen=function(opts){

@@ -1,4 +1,4 @@
-# Ánh xạ màn hình → khóa dữ liệu → nguồn cấp (v1.191226.14)
+# Ánh xạ màn hình → khóa dữ liệu → nguồn cấp (v1.191226.15)
 
 Lớp dữ liệu trung tâm: server `DATA_PROVIDERS` (mỗi loại cổng một provider),
 client `src/app/data/0388-lop-du-lieu-trung-tam.js` (`SCREEN_KEYS`).
@@ -19,8 +19,10 @@ error_catalog và cột an toàn; không PIN/mật khẩu/hash/token) ·
 `sheets.tabs` (Google Sheets tab đã tick) · `drive.files` · `inbox.pages`
 (Pancake Inbox trang đã tick) · `shopee.shop` · `generic.scopes` (Khác/API/Webhook).
 
-Đã ánh xạ 82/122 màn tĩnh; 40 màn chưa có nguồn cấp
-(quy trình/tài khoản/cài đặt/phê duyệt/lương/hợp đồng… chờ nguồn
+Đã ánh xạ 89/122 màn tĩnh (gồm 7/8 màn Cài đặt hệ thống Admin;
+04 Kết nối do màn kết nối thật cấp, 08 Giao diện chưa nguồn);
+33 màn chưa có nguồn cấp
+(quy trình/phê duyệt/lương/hợp đồng… chờ nguồn
 nội bộ app hoặc June chốt nguồn riêng). Kết nối sẵn có tự đổ:
 Neon Nhân Viên → nhân sự/chấm công/thông báo/nhắc việc/lỗi;
 POS shop đã tick → dashboard và riêng VITOT SHOPEE → màn Shopee.
@@ -59,6 +61,16 @@ POS shop đã tick → dashboard và riêng VITOT SHOPEE → màn Shopee.
 | admin:phe-duyet | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | admin:app-ket-noi | mọi khóa | cổng đã kết nối + mục đã tick |
 | admin:phan-quyen | hr.people | cổng đã kết nối sẵn có |
+| admin:cai-dat | hr.people, db.tables | cổng đã kết nối sẵn có |
+| admin:cai-dat-tai-khoan | hr.people | Neon Nhân Viên, tìm + lọc bộ phận |
+| admin:cai-dat-phan-quyen | hr.people | Neon Nhân Viên, vai trò theo hồ sơ |
+| admin:cai-dat-bao-mat | hr.people, hr.attendance | Neon Nhân Viên, không đọc sessions/token |
+| admin:cai-dat-ket-noi | cổng kết nối thật (0386) | POS chọn shop + trạng thái cổng |
+| admin:cai-dat-nghiep-vu | db.kho, hr.attendance | Neon Kho + Nhân Viên |
+| admin:cai-dat-du-lieu | mọi khóa | cổng đã kết nối sẵn có |
+| admin:cai-dat-nhat-ky | hr.notifications, hr.reminders, hr.errors | Neon Nhân Viên |
+| admin:cai-dat-giao-dien | — | CHƯA có nguồn cấp — giữ khung chức năng, gỡ hộp trống |
+| admin:cai-dat-ca-nhan | — | phiên đăng nhập — giữ khung chức năng, gỡ hộp trống |
 | admin:de-xuat | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | admin:cay-luong-kin | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | sale:trang-chu | pos.today | cổng đã kết nối + mục đã tick |

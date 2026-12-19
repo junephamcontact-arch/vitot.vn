@@ -1,6 +1,6 @@
-# Vitot — app mới v1.191226.14
+# Vitot — app mới v1.191226.15
 
-**Phiên bản hiện tại: `v1.191226.14`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
+**Phiên bản hiện tại: `v1.191226.15`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
 
 Quy tắc tăng phiên bản app mới: dạng `v<phiên bản chính>.<DDMMYY>.<số thứ tự 1–99>`. Mỗi bản phát hành tăng số cuối; sau `v1.191226.99` bản kế tiếp là `v2.191226.1` (tăng phiên bản chính, số cuối về 1; đoạn ngày là ngày phát hành). Nguồn version duy nhất phía trình duyệt: `src/config/app-config.js` (`VITOT_APP_VERSION`).
 
@@ -113,5 +113,6 @@ Nếu tạo thủ công: **New → Web Service** → chọn repo `vitot.vn`, Run
 - **Dữ liệu sẵn có tự đổ màn (v1.191226.13):** Neon Nhân Viên tự cấp nhân sự/chấm công/thông báo/nhắc việc/lỗi vào Admin/HCNS và màn bộ phận liên quan, không hiện PIN/mật khẩu/hash/token; POS shop VITOT SHOPEE đã tick tự cấp đơn/doanh thu/trạng thái/sản phẩm vào màn Shopee và tách shop trên dashboard. Ánh xạ 82/122 màn, 40 màn chưa nguồn giữ trống.
 - **Thu gọn chọn shop POS (v1.191226.13):** thẻ Pancake POS mặc định đóng danh sách shop, chỉ hiện shop đang đồng bộ + nút Mở chọn shop; mở để tick, lưu xong tự thu gọn, nhớ trạng thái trong phiên.
 
-- **Nút X màn chờ (v1.191226.14):** thẻ loading Vitot có nút X ở góc trên phải ở mọi trạng thái đang tải/cập nhật/kết nối/quét/lấy dữ liệu/lỗi; bấm X hoặc Esc đóng ngay, quay lại đúng màn đang thao tác, tác vụ nền không tự mở lại màn chờ; nút Thử lại khi lỗi giữ nguyên.
-- **Nhiều cổng Neon + đo hệ thống (v1.191226.14):** 4 cổng Neon Sale/Kho/Ship/Nhân viên cùng lúc phân biệt theo tên cổng (trùng tên tự thêm số), mỗi cổng tự nhận tất cả bảng, dữ liệu tách khóa `db.sale`/`db.kho`/`db.ship`/`db.nhanvien` đổ đúng màn bộ phận, HR chỉ từ cổng Nhân viên, mọi dòng gắn tên cổng không lẫn. Các cổng lấy song song, chỉ kéo khóa màn đang mở, đếm bảng 1 truy vấn/database, đệm client 60 giây + server 3 phút (nút Làm mới mới kéo tươi/quét bảng mới). Nhãn nguồn trên màn hiện ms + lượt gọi API + KB + đệm từng cổng và tổng.
+- **Nút X màn chờ (v1.191226.15):** thẻ loading Vitot có nút X ở góc trên phải ở mọi trạng thái đang tải/cập nhật/kết nối/quét/lấy dữ liệu/lỗi; bấm X hoặc Esc đóng ngay, quay lại đúng màn đang thao tác, tác vụ nền không tự mở lại màn chờ; nút Thử lại khi lỗi giữ nguyên.
+- **Nhiều cổng Neon + đo hệ thống (v1.191226.15):** 4 cổng Neon Sale/Kho/Ship/Nhân viên cùng lúc phân biệt theo tên cổng (trùng tên tự thêm số), mỗi cổng tự nhận tất cả bảng, dữ liệu tách khóa `db.sale`/`db.kho`/`db.ship`/`db.nhanvien` đổ đúng màn bộ phận, HR chỉ từ cổng Nhân viên, mọi dòng gắn tên cổng không lẫn. Các cổng lấy song song, chỉ kéo khóa màn đang mở, đếm bảng 1 truy vấn/database, đệm client 60 giây + server 3 phút (nút Làm mới mới kéo tươi/quét bảng mới). Nhãn nguồn trên màn hiện ms + lượt gọi API + KB + đệm từng cổng và tổng.
+- **Cài đặt hệ thống có dữ liệu thật (v1.191226.15):** 01 Tài khoản & tổ chức nhận danh sách nhân sự/bộ phận/vai trò/trạng thái từ Neon Nhân Viên kèm tìm kiếm + lọc bộ phận; 02 Vai trò & phân quyền, 03 Bảo mật (không đọc sessions/token), 05 Cấu hình nghiệp vụ, 06 Dữ liệu & sao lưu, 07 Nhật ký & giám sát nối nguồn sẵn có; 04 Kết nối giữ màn cổng thật; 08 Giao diện + Cài đặt cá nhân giữ khung chức năng, bỏ hộp Cần chú ý/trống che màn khi đã có dữ liệu hoặc chưa nguồn.

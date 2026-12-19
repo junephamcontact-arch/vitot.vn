@@ -152,5 +152,9 @@ for(const needle of ['db.sale','db.kho','db.ship','db.nhanvien','lượt gọi',
   if(!dataJs.includes(needle)){console.error('Client khóa bộ phận/đo thiếu',needle);errors++;}
 }
 if(serverJs.includes("Đã có cổng kết nối trùng tên nền tảng này")){console.error('Còn chặn trùng tên nền tảng');errors++;}
+// v1.191226.15: 8 màn Cài đặt Admin nối nguồn sẵn có, Tài khoản & tổ chức có nhân sự + tìm/lọc.
+for(const needle of ['admin:cai-dat-tai-khoan','admin:cai-dat-phan-quyen','admin:cai-dat-bao-mat','admin:cai-dat-nghiep-vu','admin:cai-dat-du-lieu','admin:cai-dat-nhat-ky','data-hr-q','data-hr-dept-filter','cleanupSettings','Nhân sự & tổ chức thật']){
+  if(!dataJs.includes(needle)){console.error('Cài đặt dữ liệu thật thiếu',needle);errors++;}
+}
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');

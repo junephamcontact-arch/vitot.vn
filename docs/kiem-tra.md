@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.14
+# Kiểm tra — app mới v1.191226.15
 
-Phiên bản hiện tại `v1.191226.14`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.15`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -82,8 +82,13 @@ Phiên bản hiện tại `v1.191226.14`; sau `v1.191226.99` là `v2.191226.1`.
 - Ánh xạ 82/122 màn có nguồn, 40 màn chưa nguồn giữ trống Chưa kết nối.
 - Thẻ POS mặc định thu gọn danh sách shop, chỉ hiện shop đang đồng bộ + Mở chọn shop; lưu lựa chọn xong tự đóng, trạng thái nhớ trong phiên.
 
-## Nút X màn chờ (v1.191226.14)
+## Nút X màn chờ (v1.191226.15)
 
 - Nút X góc trên phải thẻ loading hiện ở mọi trạng thái; bấm X/Esc đóng ngay về màn đang thao tác, Thử lại khi lỗi giữ nguyên.
 - Kiểm Chromium PC 1440×900 + Mobile 390×844 trạng thái lỗi có X, bấm X đóng và không tự mở lại.
 - Nhiều cổng Neon: mock 4 cổng Sale/Kho/Ship/Nhân viên cùng nền tảng, tên cổng phân biệt, dữ liệu tách đúng khóa bộ phận, HR không lẫn cổng khác, số đo ms/lượt gọi/byte/đệm trong `/api/data` và nhãn nguồn.
+
+## Cài đặt hệ thống dữ liệu thật (v1.191226.15)
+
+- Màn Tài khoản & tổ chức hiện nhân sự thật từ Neon Nhân Viên, tìm theo tên/vai trò và lọc bộ phận hoạt động; hộp Cần chú ý trống bị gỡ khi có dữ liệu.
+- Rà 8 màn Cài đặt: 01/02 hr.people, 03 hr.people+hr.attendance, 04 cổng thật, 05 db.kho+hr.attendance, 06 mọi khóa, 07 thông báo/nhắc việc/lỗi, 08 + cá nhân giữ khung chức năng không hộp trống che màn.

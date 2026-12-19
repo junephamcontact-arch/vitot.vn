@@ -18,3 +18,10 @@
 
 /* v1.191226.13 nhân sự/Shopee thật */
 .vt-hr-person b{font-weight:700}.vt-data-panel{overflow-wrap:anywhere}
+
+/* v1.191226.15 Tài khoản & tổ chức: tìm + lọc bộ phận */
+.vt-hr-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.vt-hr-tools input[type=search]{flex:1 1 220px;min-height:36px;border:1px solid var(--border);border-radius:10px;padding:0 12px;background:var(--surface);color:inherit}
+.vt-hr-tools select{min-height:36px;border:1px solid var(--border);border-radius:10px;padding:0 10px;background:var(--surface);color:inherit}
+.vt-hr-tools span{color:var(--muted);font-size:12.5px}
+.vt-hr-none{color:var(--muted);font-size:13px}
