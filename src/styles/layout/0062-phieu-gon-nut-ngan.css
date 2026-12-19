@@ -1,0 +1,36 @@
+/* v67: nút ngắn đồng bộ mọi thiết bị, banner cân bấm thẳng phiếu,
+   bỏ nhãn Dữ liệu thật, ô tìm đầu danh sách phiếu. */
+.src-tag.src-real{display:none!important}
+.vt-weigh-banner{cursor:pointer}
+.vt-weigh-banner:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.vt-slip-search{margin:0 0 10px}
+.btn{min-height:28px!important;height:auto;padding:4px 12px!important;
+  font-size:13px;line-height:1.15;box-sizing:border-box}
+.btn.sm{min-height:24px!important;padding:3px 10px!important;font-size:12.5px}
+.btn.icon-only{width:28px;min-width:28px;padding:0!important}
+.btn.sm.icon-only{width:24px;min-width:24px}
+.row-actions .btn,.modal-foot .btn,.proof-actions .btn,
+.weigh-actions .btn,.weigh-tline-acts .btn{min-height:28px!important}
+.row-actions .btn.sm,.modal-foot .btn.sm{min-height:24px!important}
+.shell.mobile .btn,body.mobile-mode .btn{
+  min-height:32px!important;padding:5px 11px!important;font-size:13px}
+.shell.mobile .btn.sm,body.mobile-mode .btn.sm{
+  min-height:28px!important;padding:4px 9px!important;font-size:12.5px}
+.shell.mobile .btn.icon-only,body.mobile-mode .btn.icon-only{
+  width:32px;min-width:32px}
+@media(max-width:767px){
+  .btn{min-height:32px!important;padding:5px 11px!important}
+  .btn.sm{min-height:28px!important;padding:4px 9px!important}
+  .row-actions .btn,.modal-foot .btn{min-height:32px!important}
+  .row-actions .btn.sm,.modal-foot .btn.sm{min-height:28px!important}
+}
+@media(max-width:380px){
+  .btn{min-height:30px!important;padding:4px 9px!important;font-size:12.5px}
+  .btn.sm{min-height:26px!important;padding:3px 8px!important;font-size:12px}
+  .row-actions .btn,.modal-foot .btn{min-height:30px!important}
+  .row-actions .btn.sm,.modal-foot .btn.sm{min-height:26px!important}
+  .shell.mobile .btn,body.mobile-mode .btn{min-height:30px!important}
+  .shell.mobile .btn.sm,body.mobile-mode .btn.sm{min-height:26px!important}
+}
+.stock-sub{font-size:12.5px;color:var(--muted,#5B6B5E);line-height:1.35;overflow-wrap:anywhere}
+.weigh-ticket-times{font-size:12.5px;color:var(--muted,#5B6B5E);line-height:1.4;margin-top:2px;overflow-wrap:anywhere}

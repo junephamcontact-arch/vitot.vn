@@ -551,20 +551,25 @@
     /* Cân hàng Neon dùng chung Sale/Kho khi workflow app mới chưa có. */
     var weighReq=dbTable("db.sale","weigh_requests").concat(dbTable("db.kho","weigh_requests"));
     var weighLines=dbTable("db.sale","weigh_lines").concat(dbTable("db.kho","weigh_lines"));
-    if(weighReq.length&&!(workflow&&workflow.weigh&&workflow.weigh.length)){
+    if(weighReq.length&&!window.__vtWeighNeonLoaded&&!(workflow&&workflow.weigh&&workflow.weigh.length)){
       var wl={}; weighLines.forEach(function(l){(wl[l.request_id]=wl[l.request_id]||[]).push(l);});
       state.weighTickets=weighReq.map(function(r){
         var ls=wl[r.id]||[];
         var done=ls.length&&ls.every(function(l){return /weighed|da-can|done/i.test(l.status||"");});
         var firstPhoto=ls.filter(function(l){return l.photo_file_id;})[0]||{};
-        return {id:r.code||String(r.id),sale:r.sale_name||"",created:hm(r.created_at_text),
+        return {id:r.code||String(r.id),sale:r.sale_name||"",created:hm(r.created_at_text),createdAt:r.created_at_text||r.created_at||"",createdMs:r.created_ms||0,
           createdMin:0,wait:"",status:done?"Đã cân xong":"Chờ cân",
           prod:ls.map(function(l){return l.product_name;}).join(", "),
           kg:"",khoBy:(ls[0]&&ls[0].weighed_by)||"",
           photo:driveViewUrl("weigh",firstPhoto.photo_file_id),
           photoFileId:firstPhoto.photo_file_id||"",photoUrl:firstPhoto.photo_url||"",
           lines:ls.map(function(l){return {prod:l.product_name||"",note:l.sale_note||"",
-            st:/weighed|da-can|done/i.test(l.status||"")?"da-can":"cho",
+            st:/cancel|huy/i.test(l.status||"")?"huy-lay"
+              :/out|het/i.test(l.status||"")?"het"
+              :/ordered|da-dat/i.test(l.status||"")?"da-dat"
+              :/confirmed|da-lay/i.test(l.status||"")?"da-lay"
+              :/weighed|da-can|done/i.test(l.status||"")?"da-can":"cho",
+            rawStatus:l.status||"",
             kg:l.qty==null?"":String(l.qty).replace(".",","),
             khoBy:l.weighed_by||"",photo:driveViewUrl("weigh",l.photo_file_id),
             photoFileId:l.photo_file_id||"",photoUrl:l.photo_url||"",
@@ -623,11 +628,11 @@
           createdAt:o.createdAt||"",history:o.history||[]};
       });
     }
-    if(Array.isArray(workflow.weigh)&&workflow.weigh.length){
+    if(Array.isArray(workflow.weigh)&&workflow.weigh.length&&!window.__vtWeighNeonLoaded){
       state.weighTickets=workflow.weigh.map(function(t){
         var done=t.state==="ĐÃ CÂN";
         return {id:t.id,sale:t.createdBy||"",
-          created:hm(t.createdAt),createdMin:0,wait:"",
+          created:hm(t.createdAt),createdAt:t.createdAt||"",createdMs:t.createdMs||0,createdMin:0,wait:"",
           status:done?"Đã cân xong":"Chờ cân",prod:t.items||"",
           kg:t.kg==null?"":String(t.kg).replace(".",","),
           khoBy:t.weighedBy||"",photo:t.photo||"",photoFileId:t.photoFileId||"",

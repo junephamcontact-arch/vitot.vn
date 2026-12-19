@@ -48,7 +48,7 @@
         [880,1174,880].forEach(function(f,i){
           var o=ctx.createOscillator(),g=ctx.createGain();
           o.frequency.value=f;o.connect(g);g.connect(ctx.destination);
-          g.gain.setValueAtTime(0.14,ctx.currentTime+i*0.18);
+          g.gain.setValueAtTime(0.3,ctx.currentTime+i*0.18);
           g.gain.exponentialRampToValueAtTime(0.001,
             ctx.currentTime+i*0.18+0.16);
           o.start(ctx.currentTime+i*0.18);
@@ -91,14 +91,15 @@
     if(!old){
       old=document.createElement("div");old.id="vtWeighBanner";
       old.className="vt-weigh-banner";document.body.appendChild(old);
-      old.addEventListener("click",function(e){
-        if(e.target.closest("[data-vt-audio-on]"))unlockAudio(true);
-        if(e.target.closest("[data-vt-weigh-open]")){
+      old.setAttribute("role","link");old.tabIndex=0;
+      old.setAttribute("aria-label","Mở phiếu chờ cân");
+      old.addEventListener("click",function(){
+        if(typeof go==="function")go("phieu-can");
+      });
+      old.addEventListener("keydown",function(e){
+        if(e.key==="Enter"||e.key===" "){
+          e.preventDefault();
           if(typeof go==="function")go("phieu-can");
-        }
-        if(e.target.closest("[data-vt-weigh-ack-banner]")){
-          var b=document.querySelector("[data-vt-weigh-ack]");
-          if(b)b.click();else if(typeof go==="function")go("phieu-can");
         }
       });
     }
@@ -106,20 +107,13 @@
       +ic("bell")+'<div><b>CÓ '+pendingWeigh.length
       +' ĐƠN CHỜ CÂN</b><span>'+esc(t.id)+' · Sale '+esc(t.sale)
       +' · '+esc(t.lines.map(function(l){return l.prod;}).join(", "))
-      +'</span></div></div>'
-      +'<div class="vt-weigh-banner-acts">'
-      +'<button type="button" class="btn primary sm" data-vt-audio-on>'
-      +ic("bell","sm")+(audioReady?"Thử loa":"Bật loa")+'</button>'
-      +'<button type="button" class="btn tinted sm" data-vt-weigh-open>'
-      +'Mở phiếu</button>'
-      +'<button type="button" class="btn primary sm" '
-      +'data-vt-weigh-ack-banner>Nhận cân</button></div>'
-      +(audioReady?"":'<div class="vt-weigh-audio-note">'
-        +'Trình duyệt chưa cho phát tiếng tự động · bấm Bật loa một lần</div>');
+      +'</span></div></div>';
   }
-  document.addEventListener("pointerdown",function(){
-    if(state.dept==="kho"&&!audioReady)unlockAudio(false);
-  },{once:true});
+  ["pointerdown","keydown","touchstart"].forEach(function(ev){
+    document.addEventListener(ev,function(){
+      if(!audioReady)unlockAudio(false);
+    },{once:true,passive:true});
+  });
 
   /* ---------- THÔNG BÁO NEON THEO TÀI KHOẢN ---------- */
   function notifListRef(){
@@ -239,8 +233,13 @@
 
   /* ---------- PHIẾU CÂN NEON KHO ---------- */
   function lineSt(s){
-    return {waiting:"cho",weighed:"da-can",out:"het",
-      ordered:"da-lay",cancelled:"huy-lay"}[s]||"cho";
+    var raw=String(s||"").toLowerCase();
+    if(/cancel|huy/.test(raw))return "huy-lay";
+    if(/out|het/.test(raw))return "het";
+    if(/ordered|da-dat/.test(raw))return "da-dat";
+    if(/weighed|da-can|done/.test(raw))return "da-can";
+    if(/confirmed|da-lay|taken/.test(raw))return "da-lay";
+    return "cho";
   }
   function mapWeigh(requests){
     return (requests||[]).map(function(r){
@@ -250,7 +249,7 @@
           warehouse:l.warehouse||"",note:l.saleNote||"",
           st:lineSt(l.status),rawStatus:l.status,
           kg:l.qty==null?"":String(l.qty).replace(".",","),
-          khoBy:l.weighedBy||"",
+          khoBy:l.weighedBy||"",weighedAt:l.weighedAt||"",weighedMs:l.weighedMs||0,
           photo:l.photoFileId?"/api/legacy/weigh/photo-file?size=full&fileId="
             +encodeURIComponent(l.photoFileId):"",
           photoFileId:l.photoFileId||"",photoUrl:l.photoUrl||"",
@@ -278,7 +277,7 @@
   function announceWeigh(tickets){
     var dept=state.dept,myName=me().name||"";
     var unacked=tickets.filter(function(t){
-      return t.lines.some(function(l){return l.rawStatus==="waiting";})
+      return t.lines.some(function(l){return l.st==="cho";})
         &&!t.ackBy;});
     pendingWeigh=dept==="kho"?unacked:[];
     paintWeighBanner();
@@ -307,12 +306,12 @@
         if(myName&&t.sale!==myName&&dept==="sale")return;
         t.lines.forEach(function(l){
           var key=t.id+"|"+l.lineId,prev=prevLines[key];
-          if(prev==="waiting"&&l.rawStatus==="weighed"){
+          if((prev==="waiting"||prev==="pending")&&l.rawStatus==="weighed"){
             toast("ok","Kho đã cân xong "+l.prod+" · "+l.kg
               +" kg · phiếu "+t.id);
             speak("Kho đã cân xong "+l.prod+" "+l.kg+" ki lô gam");
             loadNotifs();
-          }else if(prev==="waiting"&&l.rawStatus==="out"){
+          }else if((prev==="waiting"||prev==="pending")&&l.rawStatus==="out"){
             toast("warn","Kho báo hết hàng "+l.prod+" · phiếu "+t.id);
             loadNotifs();
           }
@@ -327,7 +326,7 @@
   function injectAckButtons(){
     if(["kho","admin","giamdoc"].indexOf(state.dept)<0)return;
     (state.weighTickets||[]).filter(function(t){
-      return !t.ackBy&&t.lines.some(function(l){return l.rawStatus==="waiting";});}).forEach(function(t){
+      return !t.ackBy&&t.lines.some(function(l){return l.st==="cho";});}).forEach(function(t){
       document.querySelectorAll(".weigh-ticket").forEach(function(card){
         var head=card.querySelector(".weigh-ticket-head h4");
         if(!head||head.textContent.indexOf(t.id)<0)return;
@@ -373,9 +372,12 @@
         return [t.id,t.ackBy,t.lines.map(function(l){
           return [l.lineId,l.rawStatus,l.kg];})];}));
       announceWeigh(tickets);
+      window.__vtWeighNeonLoaded=true;
+      /* Nguồn duy nhất Neon Kho: banner và tab/danh sách cùng
+         state.weighTickets này, luôn gán lại mỗi lượt tải. */
+      state.weighTickets=tickets;
       if(sig!==weighSig){
         weighSig=sig;
-        state.weighTickets=tickets;
         state.saleTickets=tickets.map(function(t){
           return {id:t.id,prod:t.prod,status:t.status,khoBy:t.khoBy,
             lines:t.lines.map(function(l){

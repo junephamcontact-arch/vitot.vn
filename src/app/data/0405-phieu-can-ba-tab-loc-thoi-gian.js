@@ -67,15 +67,42 @@
      - Chờ cân: còn dòng chờ cân / hết hàng / đã đặt hàng (chưa xong).
      - Đã cân: còn lại (đã cân xong / đã xác nhận lấy, có thể kèm
        dòng hủy lấy). */
+  function lineTab(l){
+    var raw=String(l.rawStatus||l.st||"").toLowerCase();
+    if(/cancel|huy/.test(raw))return "huy";
+    if(/waiting|pending|^cho$|chờ/.test(raw))return "cho";
+    if(/out|het|hết/.test(raw))return "cho";
+    if(/ordered|da-dat|đã đặt/.test(raw))return "cho";
+    if(/weighed|da-can|da-lay|done|confirmed|đã cân|đã lấy/.test(raw))
+      return "da-can";
+    return l.st==="cho"?"cho":"da-can";
+  }
   function ticketTab(t){
-    var sts=(t.lines||[]).map(function(l){return l.st;});
-    if(sts.length&&sts.every(function(s){return s==="huy-lay";}))
-      return "huy";
-    if(sts.some(function(s){
-      return s==="cho"||s==="het"||s==="da-dat";}))return "cho";
+    var lines=t.lines||[];
+    if(!lines.length){
+      /* Phiếu thiếu dòng vẫn phải hiện theo trạng thái phiếu,
+         không giấu phiếu chờ. */
+      return /huy|hủy/i.test(t.status||"")?"huy"
+        :/đã cân|da can/i.test(t.status||"")?"da-can":"cho";
+    }
+    var tabs=lines.map(lineTab);
+    if(tabs.every(function(x){return x==="huy";}))return "huy";
+    if(tabs.some(function(x){return x==="cho";}))return "cho";
     return "da-can";
   }
   function matches(t){
+    /* Phiếu chờ cân mọi ngày luôn hiện, lọc thời gian không
+       được giấu phiếu đang chờ Kho xử lí. */
+    if(ticketTab(t)==="cho"){
+      var q0=norm(F.q);
+      if(!q0)return true;
+      var hay0=norm(t.id+" "+(t.sale||"")+" "+(t.prod||"")+" "
+        +(t.lines||[]).map(function(l){
+          return l.prod+" "+(l.code||"")+" "+(l.sampleCode||"")
+            +" "+(l.order||"");}).join(" "));
+      return q0.split(" ").every(function(w){
+        return hay0.indexOf(w)>=0;});
+    }
     var b=rangeBounds(),k=ticketKey(t);
     if(k){
       if(b[0]&&k<b[0])return false;

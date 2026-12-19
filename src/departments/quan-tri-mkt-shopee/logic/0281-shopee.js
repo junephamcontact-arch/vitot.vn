@@ -235,11 +235,11 @@ function openKhoMulti(kind,arg){
     :["Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân"]).slice();
   var defaultWh=state.khoDefaultWarehouse||"Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân";
   if(warehouses.indexOf(defaultWh)<0) warehouses.unshift(defaultWh);
-  var body=(isIn?'<div class="field"><label for="khoWarehouse">Kho nhập</label>'
-    +'<select id="khoWarehouse" aria-label="Kho nhập">'
+  var body=('<div class="field"><label for="khoWarehouse">'+(isIn?"Kho nhập":"Kho xuất")+'</label>'
+    +'<select id="khoWarehouse" aria-label="'+(isIn?"Kho nhập":"Kho xuất")+'">'
     +warehouses.map(function(w){return '<option value="'+esc(w)+'"'
       +(w===defaultWh?" selected":"")+'>'+esc(w)+'</option>';}).join("")
-    +'</select><div class="field-hint">Mặc định như POS · đổi được, lưu theo phiếu</div></div>':"")
+    +'</select><div class="field-hint">Mặc định như POS · đổi được, lưu theo phiếu</div></div>')
     +'<table class="kho-lines" aria-label="Dòng hàng '+(isIn?"nhập":"xuất")+'"><thead><tr>'
     +'<th>Sản phẩm</th><th>Số lượng</th><th>ĐVT</th><th>Kg</th><th>Bì</th><th></th>'
     +'</tr></thead><tbody id="khoLinesBody">'+seedLines.map(khoLineHTML).join("")+'</tbody></table>'
@@ -299,7 +299,7 @@ function openKhoMulti(kind,arg){
       var slip={id:id,prod:lines[0].prod+(lines.length>1?" +"+(lines.length-1)+" sản phẩm":""),
         qty:String(lines[0].kg>0?lines[0].kg:lines[0].qty),unit:lines[0].unit,
         why:isIn?"":(whyEl?whyEl.value:"Theo nhu cầu hôm nay"),
-        warehouse:isIn?(($("khoWarehouse")||{}).value||"Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân"):"",
+        warehouse:(($("khoWarehouse")||{}).value||"Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân"),
         by:MY_KHO,time:nowTime()+" hôm nay",status:isIn?"Đã nhập":"Đã xuất",tone:"green",
         photo:khoPhoto.url,photoLabel:hasPhoto?("Ảnh "+(isIn?"nhập":"xuất")+" hàng "+lines[0].prod):"",
         hasPhoto:hasPhoto,note:"",expect:"",cancelled:"",lines:lines};
