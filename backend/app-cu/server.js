@@ -13542,6 +13542,49 @@ function shipPosStoredEntry(plainKey, shopId, byName, prevRaw) {
   if (shopId) entry.shopId = shopId; else delete entry.shopId;
   return entry;
 }
+/* v73: ghi Key POS phải bền thật mới được báo thành công.
+   - Nguồn pg: ghi Neon Nhân viên rồi đọc lại đúng khóa settings,
+     giải mã từng bản ghi vừa ghi; không đọc lại được = ném lỗi.
+   - Nguồn Sheet: chỉ ghi khi có tài khoản dịch vụ ghi thật; thiếu
+     quyền ghi thì fail-closed thay vì giữ RAM rồi restart mất.
+   - Có bí mật mã hóa (SHIP_POS_KEY_SECRET hoặc chuỗi Neon env)
+     thì bản ghi bắt buộc giải mã lại được trước khi ghi.
+   Không giá trị key nào vào lỗi/log/audit. */
+async function saveShipPosKeysDurable(keys, staffIds) {
+  const ids = (staffIds || []).map(String);
+  for (const id of ids) {
+    const raw = keys[id];
+    if (raw && raw.apiKeyEnc && !shipPosEntryNorm(raw).apiKey)
+      throw new Error('Key POS vừa mã hóa nhưng máy chủ không giải mã lại được — kiểm tra biến bí mật phía máy chủ, chưa lưu.');
+    if (raw && raw.apiKey && shipPosKeySecretCandidates().length)
+      throw new Error('Key POS chưa được mã hóa phía máy chủ, chưa lưu.');
+  }
+  if (settingsSource() !== 'pg' && !WRITABLE && !DRY_RUN)
+    throw new Error('Máy chủ chưa có quyền ghi bền Key POS — chưa lưu, liên hệ Admin kiểm tra kết nối dữ liệu.');
+  const prev = state.settings.ship_pos_keys;
+  try {
+    await setSettingJson('ship_pos_keys', keys);
+    if (settingsSource() === 'pg') {
+      const rawBack = await pgGetSettingRaw('ship_pos_keys');
+      const back = rawBack ? JSON.parse(rawBack) : null;
+      if (!back || typeof back !== 'object' || Array.isArray(back))
+        throw new Error('Đã ghi Neon nhưng đọc lại Key POS không được, chưa xác nhận lưu bền.');
+      for (const id of ids) {
+        const want = keys[id], got = back[id];
+        if (want && want.clearedAt) {
+          if (!got || !got.clearedAt) throw new Error('Đã ghi Neon nhưng đọc lại trạng thái xóa Key POS không khớp.');
+        } else if (!shipPosEntryNorm(got).apiKey
+            || shipPosEntryNorm(got).apiKey !== shipPosEntryNorm(want).apiKey) {
+          throw new Error('Đã ghi Neon nhưng đọc lại Key POS không khớp, chưa xác nhận lưu bền.');
+        }
+      }
+      state.settings.ship_pos_keys = rawBack;
+    }
+  } catch (e) {
+    state.settings.ship_pos_keys = prev;
+    throw e;
+  }
+}
 /* Migration v98: mã hóa mọi key rõ còn trong settings, idempotent,
    chỉ ghi khi có thay đổi; audit/log chỉ số lượng, không giá trị. */
 async function encryptPlainShipPosKeys(reason) {
@@ -13556,7 +13599,7 @@ async function encryptPlainShipPosKeys(reason) {
     keys[id] = stored; changed++;
   }
   if (changed) {
-    await setSettingJson('ship_pos_keys', keys);
+    await saveShipPosKeysDurable(keys, Object.keys(keys));
     console.log('[ship-pos-key] Đã mã hóa ' + changed + ' key POS ship còn lưu rõ (' + (reason || 'migration') + ').');
     try { recordAudit('Hệ thống', 'Mã hóa key POS ship', 'Đã mã hóa ' + changed + ' key POS ship còn lưu rõ — không ghi giá trị key'); } catch {}
   }
@@ -13638,7 +13681,7 @@ async function recoverShipPosKeys(reason, force) {
       }
     }
     if (recovered.length) {
-      await setSettingJson('ship_pos_keys', keys);
+      await saveShipPosKeysDurable(keys, recovered.map(x => (state.staff.find(st => st.name === x.name) || {}).id).filter(Boolean));
       console.log('[ship-pos-key] Khôi phục tự động ' + recovered.length + ' key POS ship từ nguồn cũ (' + (reason || '') + ').');
       try { recordAudit('Hệ thống', 'Khôi phục key POS ship từ nguồn cũ',
         recovered.map(x => x.name + ' ← ' + x.source).join(' · ') + ' — chỉ bù chỗ thiếu, không ghi giá trị key'); } catch {}
@@ -14564,32 +14607,47 @@ function posOrderToCard(o) {
 /* Hồ đơn Chờ chuyển hàng — shopId là ID cửa hàng ĐÃ LƯU cho ship (server
    tự tra theo tài khoản, client không gửi lên), trạng thái do server áp
    cứng; không tham số nào từ client len vào được. */
+/* v73: hồ Ship chỉ xin đúng trường thẻ cần. POS bỏ trường thiết yếu
+   trong đáp fields thì gọi lại trang đó không fields (không thiếu đơn). */
+const POS_SHIP_ORDER_FIELDS = ['id','status','status_name','inserted_at',
+  'bill_full_name','bill_phone_number','customer','customer_id',
+  'shipping_address','cod','shipping_fee','partner_fee','prepaid',
+  'partner','note_print','order_sources_name','marketplace',
+  'fee_marketplace','items','items_length','creator','assigning_seller'];
 async function fetchShipPosOrders(apiKey, shopId, status) {
   const st = Number(status) || POS_ST_WAITING;
-  /* .83: LẬT TRANG ĐẦY ĐỦ — tối đa 10 trang × 100 đơn, dừng khi một
-     trang trả ít hơn 100 (trang cuối). Trước đây chỉ lấy trang 1 nên
-     hồ đông hơn 100 đơn là các đơn ở trang sau biến mất khỏi hồ và
-     khỏi cả tra cứu claim. */
-  const first = await mcpCallTool(apiKey, 'pos_order', { action: 'list', shop_id: shopId, page_size: 100, page_number: 1, filter_status: [st] });
-  const firstRows = Array.isArray(first.data) ? first.data : [];
-  const total = Number(first.total_entries);
-  let pages = [firstRows];
-  if (firstRows.length >= 100 && (!Number.isFinite(total) || total > 100)) {
-    /* v3.58: trang 2+ đọc SONG SONG (trước đây tuần tự từng trang,
-       hồ đông là ship chờ cộng dồn từng lượt POS). Không biết tổng
-       thì vẫn lật tiếp theo lô song song tới trang ngắn/trống. */
-    const knownPages = Number.isFinite(total) && total > 100 ? Math.min(50, Math.ceil(total / 100)) : 0;
-    if (knownPages > 1) {
-      const rest = await Promise.all(Array.from({ length: knownPages - 1 }, (_, i) =>
-        mcpCallTool(apiKey, 'pos_order', { action: 'list', shop_id: shopId, page_size: 100, page_number: i + 2, filter_status: [st] })));
-      pages = pages.concat(rest.map(x => Array.isArray(x.data) ? x.data : []));
+  const fetchPage = async (page, useFields) => {
+    const args = { action:'list', shop_id:shopId, page_size:100,
+      page_number:page, filter_status:[st] };
+    if (useFields) args.fields = POS_SHIP_ORDER_FIELDS;
+    const payload = await mcpCallTool(apiKey, 'pos_order', args);
+    return { payload, rows:Array.isArray(payload.data) ? payload.data : [] };
+  };
+  let useFields = true;
+  let first = await fetchPage(1, useFields);
+  if (first.rows.length && first.rows.every(o =>
+      !o || !('items' in o) || !('shipping_address' in o))) {
+    useFields = false;
+    first = await fetchPage(1, useFields);
+  }
+  const total = Number(first.payload.total_entries);
+  const totalPages = Number(first.payload.total_pages)
+    || (Number.isFinite(total) && total > 0 ? Math.ceil(total / 100) : 0);
+  let pages = [first.rows];
+  if (first.rows.length >= 100) {
+    if (totalPages > 1) {
+      /* Biết tổng trang: kéo đúng số trang còn lại, không kéo thừa. */
+      const rest = await Promise.all(
+        Array.from({ length:Math.min(49, totalPages - 1) }, (_,i) =>
+          fetchPage(i + 2, useFields)));
+      pages = pages.concat(rest.map(x => x.rows));
     } else {
-      for (let start = 2; start <= 50; start += 5) {
-        const batch = await Promise.all(Array.from({ length: Math.min(5, 51 - start) }, (_, i) =>
-          mcpCallTool(apiKey, 'pos_order', { action: 'list', shop_id: shopId, page_size: 100, page_number: start + i, filter_status: [st] })));
-        const rowsBatch = batch.map(x => Array.isArray(x.data) ? x.data : []);
-        pages = pages.concat(rowsBatch);
-        if (rowsBatch.some(r => r.length < 100)) break;
+      /* Chưa biết tổng: từng trang một, dừng ngay trang ngắn/trống
+         thay vì kéo song song 5 trang có thể thừa 4 trang rỗng. */
+      for (let page = 2; page <= 50; page++) {
+        const next = await fetchPage(page, useFields);
+        pages.push(next.rows);
+        if (next.rows.length < 100) break;
       }
     }
   }
@@ -14695,7 +14753,7 @@ async function enrichShipPoolCards(cards, apiKey, shopId) {
   await Promise.all(need.map(async o => {
     for (const k of [...new Set([syncKey, apiKey].filter(Boolean))]) {
       try {
-        const full = await fetchShipPosOrderById(k, shopId, o.id);
+        const full = await fetchShipPosOrderById(k, shopId, o.id, { cacheMs:5*60*1000 });
         if (full) { mergeShipCardInfo(o, full); if (o.phone && o.customer && o.address && o.saleCreatorName && o.cod !== null && o.cod !== undefined && (o.items || []).length) break; }
       } catch {}
     }
@@ -14706,7 +14764,7 @@ async function enrichShipPoolCards(cards, apiKey, shopId) {
     if (!o.phone && o.customerId) {
       for (const k of [...new Set([syncKey, apiKey].filter(Boolean))]) {
         try {
-          const payload = await mcpCallTool(k, 'pos_customer', { action: 'get', shop_id: shopId, customer_id: String(o.customerId) });
+          const payload = await mcpCallTool(k, 'pos_customer', { action: 'get', shop_id: shopId, customer_id: String(o.customerId) }, { cacheMs:5*60*1000 });
           const cust = payload && payload.data && typeof payload.data === 'object' ? payload.data : null;
           if (cust) {
             const info = posOrderPhoneInfo({ customer: cust });
@@ -14847,8 +14905,10 @@ function shipHistEnqueue(label, fn) {
    quyền, mạng…) NÉM ra ngoài để nơi gọi quyết định — riêng endpoint
    orders khi dựng mục đang giao sẽ bắt lỗi từng đơn và coi là "không
    đọc được" theo quy tắc dọn claim của .52. */
-async function fetchShipPosOrderById(apiKey, shopId, orderId) {
-  const payload = await mcpCallTool(apiKey, 'pos_order', { action: 'get', shop_id: shopId, order_id: String(orderId) });
+async function fetchShipPosOrderById(apiKey, shopId, orderId, opts) {
+  const payload = await mcpCallTool(apiKey, 'pos_order',
+    { action:'get', shop_id:shopId, order_id:String(orderId),
+      fields:POS_SHIP_ORDER_FIELDS }, opts);
   const o = payload && payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data) ? payload.data : null;
   return o ? posOrderToCard(o) : null;
 }
@@ -14858,7 +14918,8 @@ async function fetchShipPosOrderById(apiKey, shopId, orderId) {
    object đơn gốc hoặc null; lỗi MCP ném ra ngoài như
    fetchShipPosOrderById. */
 async function fetchShipPosOrderRaw(apiKey, shopId, orderId) {
-  const payload = await mcpCallTool(apiKey, 'pos_order', { action: 'get', shop_id: shopId, order_id: String(orderId) });
+  const payload = await mcpCallTool(apiKey, 'pos_order',
+    { action:'get', shop_id:shopId, order_id:String(orderId) }, { fresh:true });
   const o = payload && payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data) ? payload.data : null;
   return o;
 }
@@ -18208,70 +18269,161 @@ async function shipPosQueueAlertCheck() {
   }
 }
 
-/* POST JSON-RPC 1 lần sang MCP Pancake (timeout 45s như client mẫu). */
+/* v73 June 20/12/2026: tiết kiệm trần kéo POS.
+   - Tái dùng phiên MCP theo vân tay key (trước: mỗi tool = initialize
+     + initialized + tools/call = 3 HTTP; nay thường chỉ 1 HTTP).
+   - Lượt đọc giống hệt đang bay gộp chung; list đệm ngắn 10 giây,
+     get chỉ đệm khi nơi gọi cho phép (bù thông tin thẻ), quyết định
+     ghi/claim đọc tươi mặc định. Ghi POS không đệm, không tự thử lại.
+   - Đo lượt tool, lượt HTTP, byte gửi/nhận, đệm/gộp/lỗi; không key. */
+const posMcpMetrics = { toolCalls:0, httpRequests:0, bytesSent:0,
+  bytesReceived:0, cacheHits:0, deduped:0, sessionReuses:0, errors:0,
+  byTool:{} };
+const posMcpSessions = new Map();
+const posMcpReadCache = new Map();
+function posMcpKeyHash(apiKey) {
+  return crypto.createHash('sha256').update(String(apiKey || '')).digest('hex').slice(0, 24);
+}
+function posMcpMetricsSnapshot() {
+  return { ...posMcpMetrics,
+    byTool:Object.fromEntries(Object.entries(posMcpMetrics.byTool)
+      .map(([k,v]) => [k,{...v}])),
+    sessions:posMcpSessions.size, readCacheEntries:posMcpReadCache.size };
+}
 function mcpHttpPost(payload, apiKey, sessionId) {
   return new Promise((resolve, reject) => {
     const u = new URL(POS_MCP_URL);
     const lib = u.protocol === 'http:' ? http : https;
     const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-06-18', 'X-Api-Key': apiKey };
     if (sessionId) headers['Mcp-Session-Id'] = sessionId;
+    const body = JSON.stringify(payload);
+    posMcpMetrics.httpRequests++;
+    posMcpMetrics.bytesSent += Buffer.byteLength(body);
     const req = lib.request(u, { method: 'POST', headers }, resp => {
-      let d = '';
-      resp.on('data', c => d += c);
-      resp.on('end', () => resolve({ status: resp.statusCode, headers: resp.headers, text: d }));
+      const chunks = [];
+      resp.on('data', c => chunks.push(c));
+      resp.on('end', () => {
+        const buf = Buffer.concat(chunks);
+        posMcpMetrics.bytesReceived += buf.length;
+        resolve({ status: resp.statusCode, headers: resp.headers, text: buf.toString('utf8') });
+      });
     });
     req.on('error', reject);
     const mcpTimeoutMs = (mcpCtx.getStore() && mcpCtx.getStore().timeoutMs) || 45000;
     req.setTimeout(mcpTimeoutMs, () => req.destroy(new Error(`MCP Pancake không phản hồi sau ${Math.round(mcpTimeoutMs / 1000)} giây.`)));
-    req.write(JSON.stringify(payload));
+    req.write(body);
     req.end();
   });
 }
-/* Bóc result JSON-RPC theo đúng id yêu cầu — đáp có thể là JSON thuần hoặc
-   text/event-stream (gộp các dòng data: của từng sự kiện). */
 function mcpParseResult(text, contentType, id) {
   const msgs = [];
   if (String(contentType || '').includes('text/event-stream')) {
     for (const block of String(text).split(/\r?\n\r?\n/)) {
       const data = block.split(/\r?\n/).filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('\n');
-      if (data) { try { msgs.push(JSON.parse(data)); } catch { /* sự kiện phụ không phải JSON — bỏ qua */ } }
+      if (data) { try { msgs.push(JSON.parse(data)); } catch {} }
     }
-  } else { try { msgs.push(JSON.parse(text)); } catch { /* xử lý ở dưới */ } }
+  } else { try { msgs.push(JSON.parse(text)); } catch {} }
   const m = msgs.find(x => x && x.id === id);
   if (!m) throw new Error('MCP Pancake trả về không đúng định dạng JSON-RPC.');
   if (m.error) throw new Error('MCP Pancake báo lỗi: ' + String((m.error && m.error.message) || 'không rõ').slice(0, 200));
   if (!m.result || typeof m.result !== 'object') throw new Error('MCP Pancake trả về không có result.');
   return m.result;
 }
-/* Gọi 1 tool MCP trong 1 phiên mới: initialize → notifications/initialized
-   → tools/call. Nội dung tool nằm ở result.content[].text dạng
-   "HTTP 200 OK\n---\n{json}" — bóc JSON sau dấu ---; isError / success:false
-   của Pancake đều ném lỗi kèm thông điệp rút gọn để hiện cho Admin. */
-async function mcpCallTool(apiKey, name, args) {
-  let seq = 0;
-  const sendRpc = async (method, params, sessionId, isNotif) => {
-    const payload = { jsonrpc: '2.0', method, params };
-    if (!isNotif) payload.id = ++seq;
-    const r = await mcpHttpPost(payload, apiKey, sessionId);
-    return { ...r, id: payload.id };
-  };
-  const init = await sendRpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'vitot-ops-app', version: APP_VERSION } }, null, false);
-  if (init.status !== 200) throw new Error(`Không kết nối được MCP Pancake (HTTP ${init.status}).`);
-  const sessionId = init.headers['mcp-session-id'] || '';
-  mcpParseResult(init.text, init.headers['content-type'], init.id);
-  await sendRpc('notifications/initialized', {}, sessionId, true).catch(() => { /* thông báo 1 chiều — lỗi không chặn tools/call */ });
-  const call = await sendRpc('tools/call', { name, arguments: args }, sessionId, false);
-  if (call.status !== 200) throw new Error(`MCP Pancake trả HTTP ${call.status} khi gọi ${name}.`);
-  const result = mcpParseResult(call.text, call.headers['content-type'], call.id);
+async function posMcpSession(apiKey, forceNew) {
+  const kh = posMcpKeyHash(apiKey);
+  const hit = posMcpSessions.get(kh);
+  if (!forceNew && hit && hit.sessionId && Date.now() - hit.at < 10 * 60 * 1000) {
+    posMcpMetrics.sessionReuses++;
+    return hit;
+  }
+  if (!forceNew && hit && hit.promise) return hit.promise;
+  const rec = { sessionId:'', seq:0, at:Date.now(), promise:null };
+  rec.promise = (async () => {
+    const payload = { jsonrpc:'2.0', id:++rec.seq, method:'initialize',
+      params:{ protocolVersion:'2025-06-18', capabilities:{},
+        clientInfo:{ name:'vitot-ops-app', version:APP_VERSION } } };
+    const init = await mcpHttpPost(payload, apiKey, null);
+    if (init.status !== 200) throw new Error(`Không kết nối được MCP Pancake (HTTP ${init.status}).`);
+    mcpParseResult(init.text, init.headers['content-type'], payload.id);
+    rec.sessionId = init.headers['mcp-session-id'] || '';
+    rec.at = Date.now();
+    await mcpHttpPost({ jsonrpc:'2.0', method:'notifications/initialized', params:{} },
+      apiKey, rec.sessionId).catch(() => {});
+    rec.promise = null;
+    return rec;
+  })().catch(e => { posMcpSessions.delete(kh); throw e; });
+  posMcpSessions.set(kh, rec);
+  return rec.promise;
+}
+async function mcpCallToolOnce(apiKey, name, args, forceNewSession) {
+  const sess = await posMcpSession(apiKey, forceNewSession);
+  const payload = { jsonrpc:'2.0', id:++sess.seq, method:'tools/call',
+    params:{ name, arguments:args } };
+  const call = await mcpHttpPost(payload, apiKey, sess.sessionId);
+  if (call.status !== 200) {
+    const e = new Error(`MCP Pancake trả HTTP ${call.status} khi gọi ${name}.`);
+    e.httpStatus = call.status;
+    throw e;
+  }
+  sess.at = Date.now();
+  const result = mcpParseResult(call.text, call.headers['content-type'], payload.id);
   if (!Array.isArray(result.content)) throw new Error('MCP Pancake trả kết quả không đúng định dạng.');
   const text = result.content.filter(c => c && c.type === 'text').map(c => c.text || '').join('\n');
   if (result.isError) throw new Error('Pancake báo lỗi: ' + String(text || 'không rõ').slice(0, 250));
   const sep = text.indexOf('\n---\n');
-  let payload;
-  try { payload = JSON.parse(sep >= 0 ? text.slice(sep + 5) : text); }
+  let out;
+  try { out = JSON.parse(sep >= 0 ? text.slice(sep + 5) : text); }
   catch { throw new Error('Không đọc được dữ liệu Pancake trả về: ' + String(text).slice(0, 200)); }
-  if (payload && payload.success === false) throw new Error('Pancake báo lỗi: ' + String(payload.message || payload.error || 'không rõ').slice(0, 250));
-  return payload;
+  if (out && out.success === false) throw new Error('Pancake báo lỗi: ' + String(out.message || out.error || 'không rõ').slice(0, 250));
+  return out;
+}
+async function mcpCallTool(apiKey, name, args, opts) {
+  const o = opts || {};
+  const action = String((args && args.action) || '');
+  const isRead = name !== 'pos_order_write'
+    && !/^(update|create|delete|insert|write)$/i.test(action);
+  const cacheMs = o.fresh ? 0
+    : Number.isFinite(Number(o.cacheMs)) ? Number(o.cacheMs)
+    : (isRead && /list/.test(action) ? 10000 : 0);
+  const cacheKey = isRead && !o.fresh
+    ? posMcpKeyHash(apiKey) + '|' + name + '|' + JSON.stringify(args || {})
+    : '';
+  if (cacheKey) {
+    const hit = posMcpReadCache.get(cacheKey);
+    if (hit && hit.promise) { posMcpMetrics.deduped++; return hit.promise; }
+    if (hit && cacheMs > 0 && Date.now() - hit.at < cacheMs) {
+      posMcpMetrics.cacheHits++; return hit.value;
+    }
+    if (hit) posMcpReadCache.delete(cacheKey);
+  }
+  posMcpMetrics.toolCalls++;
+  const bt = posMcpMetrics.byTool[name] || (posMcpMetrics.byTool[name] = { calls:0, errors:0 });
+  bt.calls++;
+  const promise = (async () => {
+    try {
+      return await mcpCallToolOnce(apiKey, name, args, false);
+    } catch (e) {
+      /* Phiên cũ hết hạn: đọc thử lại đúng 1 lần với phiên mới.
+         Ghi không thử lại để tránh ghi trùng khi đáp bị mất. */
+      if (isRead && [400,404,410].includes(Number(e.httpStatus))) {
+        posMcpSessions.delete(posMcpKeyHash(apiKey));
+        return mcpCallToolOnce(apiKey, name, args, true);
+      }
+      throw e;
+    }
+  })().catch(e => { posMcpMetrics.errors++; bt.errors++; throw e; });
+  if (cacheKey) {
+    posMcpReadCache.set(cacheKey, { at:Date.now(), promise, value:null });
+    promise.then(value => {
+      if (cacheMs > 0) posMcpReadCache.set(cacheKey, { at:Date.now(), promise:null, value });
+      else posMcpReadCache.delete(cacheKey);
+      if (posMcpReadCache.size > 500) {
+        for (const [k,v] of posMcpReadCache)
+          if (!v.promise && Date.now() - v.at > 60000) posMcpReadCache.delete(k);
+      }
+    }, () => posMcpReadCache.delete(cacheKey));
+  }
+  return promise;
 }
 
 /* ===== v99 KẾT NỐI THỦ CÔNG 8 CỔNG (Admin) =====
@@ -26158,18 +26310,22 @@ async function adminRevFlows(tk) {
      mình theo phiên đăng nhập; Admin chỉ ĐỌC (mượn kết nối của 1 ship qua
      ?as=) và bị chặn ở endpoint xác nhận. Trạng thái khoá cứng phía server
      (xem khối helper). */
+  if (p === '/api/pos/metrics' && method === 'GET') {
+    if (!needAdmin(req, res)) return;
+    return send(res, 200, { ok:true, at:nowFull(), pos:posMcpMetricsSnapshot() });
+  }
   if (p === '/api/staff/pos-key' && method === 'POST') {
     if (!needAdmin(req, res)) return;
     const b = await readBody(req);
     const target = state.staff.find(s => s.id === String(b.staffId || ''));
     if (!target) return send(res, 400, { error: 'Không tìm thấy nhân viên.' });
-    const keys = shipPosKeys();
+    let keys = shipPosKeys();
     if (b.clear === true) {
       /* Xoá key = xoá CẢ ID cửa hàng của ship đó (.51). v98 ghi dấu
          clearedAt thay vì xoá hẳn bản ghi để khôi phục tự động từ
          nguồn cũ không hồi sinh key Admin vừa chủ động xoá. */
-      keys[target.id] = { clearedAt: nowFull(), by: user.name };
-      await setSettingJson('ship_pos_keys', keys);
+      keys = { ...shipPosKeys(), [target.id]: { clearedAt: nowFull(), by: user.name } };
+      await saveShipPosKeysDurable(keys, [target.id]);
       audit(req, user, 'Xoá key POS nhân viên', `Admin ${user.name} xoá key POS + ID cửa hàng cho ${target.name} (không ghi giá trị key)`);
       return send(res, 200, { ok: true, staffId: target.id, ...shipPosPublic(target) });
     }
@@ -26201,10 +26357,14 @@ async function adminRevFlows(tk) {
        trong bộ nhớ (RAM cũ/rỗng ghi đè cả map là đường mất key của
        người khác) rồi lưu MÃ HÓA — không còn apiKey rõ trong settings. */
     try { await recoverShipPosKeys('trước khi Admin lưu key', true); } catch {}
-    const freshKeys = shipPosKeys();
-    for (const [id, entry] of Object.entries(freshKeys)) if (!shipPosEntryNorm(keys[id]).apiKey) keys[id] = entry;
-    keys[target.id] = shipPosStoredEntry(apiKey, shopId, user.name, keys[target.id]);
-    await setSettingJson('ship_pos_keys', keys);
+    /* v73: luôn ghi trên map mới nhất sau khôi phục; map chụp trước
+       lúc chờ có thể ghi đè key Ship khác vừa cập nhật. */
+    keys = { ...shipPosKeys() };
+    const curFresh = shipPosEntryOf(target.id);
+    const finalKey = newKey || curFresh.apiKey;
+    if (!finalKey) return send(res, 400, { error: 'Hãy nhập API key POS của nhân viên (hoặc chọn Xoá key).' });
+    keys[target.id] = shipPosStoredEntry(finalKey, shopId, user.name, keys[target.id]);
+    await saveShipPosKeysDurable(keys, [target.id]);
     audit(req, user, 'Cập nhật key POS nhân viên', `Admin ${user.name} ${newKey ? 'nhập/thay' : 'cập nhật'} key POS cho ${target.name} lúc ${nowFull()} — ID cửa hàng: ${shopId ? shopId : POS_SHOP_VITOT + ' (mặc định)'} · lưu mã hóa phía máy chủ (không ghi giá trị key)`);
     return send(res, 200, { ok: true, staffId: target.id, ...shipPosPublic(target) });
   }
@@ -26232,7 +26392,7 @@ async function adminRevFlows(tk) {
          hoặc SĐT hồ sơ). POS không trả danh tính chủ key trực tiếp nên
          không khớp dấu vết = 'chưa xác minh được chủ key', không kết
          luận sai người. Tuyệt đối không trả SĐT khách/giá trị key. */
-      const listed = await mcpCallTool(apiKey, 'pos_order', { action: 'list', shop_id: shopId, page_size: 20, page_number: 1 });
+      const listed = await mcpCallTool(apiKey, 'pos_order', { action: 'list', shop_id: shopId, page_size: 10, page_number: 1 });
       const rows = Array.isArray(listed && listed.data) ? listed.data : [];
       let phoneFull = 0, phoneMasked = 0, phoneMissing = 0, identityHits = 0;
       const normName = x => String(x || '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -26267,6 +26427,69 @@ async function adminRevFlows(tk) {
       audit(req, user, 'Kiểm tra key POS nhân viên', `Admin ${user.name} kiểm tra key POS của ${target.name} — đọc thử POS chưa được, ID cửa hàng ${shopId} (không ghi giá trị key)`);
       return send(res, 200, { ok: false, staffId: target.id, hasKey: true, keyHint: apiKey.slice(-4), shopId, checkedAt: nowFull(), error: shipPosErrMsg(e) });
     }
+  }
+  /* v73 KIỂM TRA 5 SHIP (Admin): Sơn/Chiến/Dần/Bảo/Hoàng — có bản
+     ghi key, giải mã được phía máy chủ, đọc thử POS chỉ-đọc và quyền
+     shop/SĐT. Đáp tuyệt đối không chứa giá trị key hay 4 số cuối. */
+  if (p === '/api/staff/pos-key/check-ships' && method === 'POST') {
+    if (!needAdmin(req, res)) return;
+    await readBody(req).catch(() => ({}));
+    const wanted = ['Lê Tuấn Sơn', 'Đỗ Văn Chiến', 'Nguyễn Bá Dần',
+      'Nguyễn Gia Bảo', 'Nguyễn Xuân Hoàng'];
+    const norm = x => String(x || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const ships = [];
+    for (const name of wanted) {
+      const target = state.staff.find(x => norm(x.name) === norm(name)
+        && String(x.dept || x.boPhan || '').toLowerCase().includes('ship'))
+        || state.staff.find(x => norm(x.name) === norm(name));
+      if (!target) {
+        ships.push({ name, staffId: null, hasKey: false, decryptOk: false,
+          posOk: false, shopId: null,
+          error: 'Chưa tìm thấy hồ sơ Ship ' + name + ' trong Nhân sự.' });
+        continue;
+      }
+      const raw = shipPosKeys()[target.id];
+      const entry = shipPosEntryNorm(raw);
+      const hasKey = !!(raw && !raw.clearedAt && (raw.apiKeyEnc || raw.apiKey));
+      const decryptOk = !!entry.apiKey;
+      const shopId = entry.shopId || POS_SHOP_VITOT;
+      if (!hasKey || !decryptOk) {
+        ships.push({ name: target.name, staffId: target.id, hasKey,
+          decryptOk, posOk: false, shopId,
+          error: !hasKey ? 'Chưa có Key POS đã lưu cho ' + target.name + '.'
+            : 'Có bản ghi Key POS nhưng máy chủ không giải mã được cho ' + target.name + ' — kiểm tra biến bí mật phía máy chủ.' });
+        continue;
+      }
+      try {
+        const listed = await mcpCallTool(entry.apiKey, 'pos_order',
+          { action: 'list', shop_id: shopId, page_size: 10, page_number: 1 });
+        const rows = Array.isArray(listed && listed.data) ? listed.data : [];
+        let full = 0, masked = 0;
+        for (const o of rows) {
+          const ps = posOrderPhoneInfo(o).phoneStatus;
+          if (ps === 'full') full++; else if (ps === 'masked') masked++;
+        }
+        const phonePermission = full > 0 ? 'full' : (masked > 0 ? 'masked' : 'unknown');
+        ships.push({ name: target.name, staffId: target.id, hasKey: true,
+          decryptOk: true, posOk: true, shopId, phonePermission,
+          message: 'Đọc được đơn shop ' + shopId + ' · '
+            + (phonePermission === 'full' ? 'SĐT khách đầy đủ'
+              : phonePermission === 'masked' ? 'POS đang che SĐT khách'
+              : 'chưa đủ đơn mẫu để kết luận quyền SĐT') + '.' });
+      } catch (e) {
+        ships.push({ name: target.name, staffId: target.id, hasKey: true,
+          decryptOk: true, posOk: false, shopId,
+          error: shipPosErrMsg(e) });
+      }
+    }
+    audit(req, user, 'Kiểm tra Key POS 5 Ship',
+      'Admin ' + user.name + ' kiểm tra Key POS từng Ship — '
+      + ships.map(x => x.name + ': ' + (x.posOk ? 'đọc POS đạt'
+        : !x.hasKey ? 'chưa có key' : !x.decryptOk ? 'không giải mã được'
+        : 'đọc POS lỗi')).join('; ')
+      + ' (chỉ đọc POS, không ghi giá trị key/4 số cuối/SĐT khách)');
+    return send(res, 200, { ok: true, checkedAt: nowFull(),
+      okCount: ships.filter(x => x.posOk).length, ships });
   }
   /* v98 KHÔI PHỤC KEY THỦ CÔNG (Admin): cùng cơ chế tự động lúc khởi
      động/mở Nhân sự — bù từ Sheet CAI_DAT cũ + Neon cũ, chỉ chỗ thiếu. */
