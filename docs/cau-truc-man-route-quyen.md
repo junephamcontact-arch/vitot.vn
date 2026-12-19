@@ -1,8 +1,8 @@
-# CẤU TRÚC MÀN — ROUTE — QUYỀN (v1.191226.26)
+# CẤU TRÚC MÀN — ROUTE — QUYỀN (v1.191226.27)
 
 Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8f0f7f1bce7bad2d7`) tách từng màn thành file riêng trong `src/departments/<bộ-phận>/screens/`, CSS/JS nạp đúng thứ tự gốc theo `docs/source-manifest.json`. Đăng nhập PIN thật qua `/api/auth/*`; bộ phận lấy từ tài khoản, chỉ thấy màn của bộ phận mình; không thanh chuyển bộ phận demo; không lớp phủ chèn panel — dữ liệu chỉ điền vào phần tử demo sẵn có.
 
-## admin — Admin (24 màn, khóa dữ liệu: pos.today, hr.people, hr.attendance, ops.today)
+## admin — Admin (24 màn, khóa dữ liệu: pos.today, pos.shopee, hr.people, hr.attendance, hr.schedule, hr.leave, hr.contracts, hr.payroll, ops.today)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
@@ -31,7 +31,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/admin/luong-kin-van-hanh` | Luồng kín vận hành | `(màn sinh lúc chạy từ component demo)` |
 | `/admin/quy-trinh-quy-dinh` | Quy trình & Quy định | `src/departments/admin/screens/0080-quy-trinh-quy-dinh.js` |
 
-## sale — Sale (16 màn, khóa dữ liệu: db.sale, hr.attendance, hr.schedule)
+## sale — Sale (16 màn, khóa dữ liệu: db.sale, inbox.pages, sheets.tabs, hr.attendance, hr.schedule, hr.notifications, hr.reminders, hr.errors)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
@@ -52,7 +52,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/sale/nhac-viec` | Nhắc việc của tôi | `src/departments/sale/screens/0212-nhac-viec.js` |
 | `/sale/quy-trinh-quy-dinh` | Quy trình & Quy định | `src/departments/sale/screens/0081-quy-trinh-quy-dinh.js` |
 
-## kho — Kho (19 màn, khóa dữ liệu: db.kho, hr.attendance, hr.schedule)
+## kho — Kho (19 màn, khóa dữ liệu: db.kho, sheets.tabs, drive.files, hr.attendance, hr.schedule, hr.notifications, hr.reminders, hr.errors)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
@@ -76,7 +76,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/kho/nhac-viec` | Nhắc việc của tôi | `src/departments/kho/screens/0213-nhac-viec.js` |
 | `/kho/quy-trinh-quy-dinh` | Quy trình & Quy định | `src/departments/kho/screens/0082-quy-trinh-quy-dinh.js` |
 
-## vandon — Vận đơn (12 màn, khóa dữ liệu: pos.today, db.ship)
+## vandon — Vận đơn (12 màn, khóa dữ liệu: pos.today, db.ship, hr.attendance, hr.schedule, hr.notifications, hr.reminders, hr.errors)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
@@ -93,7 +93,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/vandon/nhac-viec` | Nhắc việc | `src/departments/van-don/screens/0069-nhac-viec.js` |
 | `/vandon/quy-trinh-quy-dinh` | Quy trình & Quy định | `src/departments/van-don/screens/0083-quy-trinh-quy-dinh.js` |
 
-## ship — Ship (10 màn, khóa dữ liệu: db.ship, pos.today)
+## ship — Ship (10 màn, khóa dữ liệu: db.ship, pos.today, hr.attendance, hr.schedule, hr.notifications, hr.reminders, hr.errors)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
@@ -108,7 +108,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/ship/loi-cua-toi` | Lỗi & phạt của tôi | `src/departments/ship/screens/0079-loi-cua-toi.js` |
 | `/ship/quy-trinh-quy-dinh` | Quy trình & Quy định | `src/departments/ship/screens/0084-quy-trinh-quy-dinh.js` |
 
-## giamdoc — Giám đốc (24 màn, khóa dữ liệu: pos.today, hr.people, hr.attendance, ops.today)
+## giamdoc — Giám đốc (24 màn, khóa dữ liệu: pos.today, pos.shopee, hr.people, hr.attendance, hr.schedule, hr.leave, hr.contracts, hr.payroll, ops.today)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
@@ -137,7 +137,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/giamdoc/luong-kin-van-hanh` | Luồng kín vận hành | `(màn sinh lúc chạy từ component demo)` |
 | `/giamdoc/quy-trinh-quy-dinh` | Quy trình & Quy định | `src/departments/admin/screens/0080-quy-trinh-quy-dinh.js` |
 
-## ketoan — Kế toán (11 màn, khóa dữ liệu: pos.today, db.ship)
+## ketoan — Kế toán (11 màn, khóa dữ liệu: pos.today, db.ship, db.kho, db.tables, sheets.tabs, drive.files, hr.attendance, hr.schedule, hr.notifications, hr.reminders, hr.errors)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
@@ -153,7 +153,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/ketoan/luong-kin-van-hanh` | Luồng kín vận hành | `(màn sinh lúc chạy từ component demo)` |
 | `/ketoan/quy-trinh-quy-dinh` | Quy trình & Quy định | `src/departments/ke-toan-noi-bo/screens/0260-quy-trinh-quy-dinh.js` |
 
-## hcns — HCNS (13 màn, khóa dữ liệu: hr.people, hr.attendance, hr.schedule, hr.leave, hr.contracts, hr.payroll)
+## hcns — HCNS (13 màn, khóa dữ liệu: hr.people, hr.attendance, hr.schedule, hr.leave, hr.contracts, hr.payroll, hr.notifications, hr.reminders, hr.errors, db.nhanvien, sheets.tabs, drive.files)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
@@ -171,7 +171,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/hcns/luong-kin-van-hanh` | Luồng kín vận hành | `(màn sinh lúc chạy từ component demo)` |
 | `/hcns/quy-trinh-quy-dinh` | Quy trình & Quy định | `src/departments/hcns/screens/0263-quy-trinh-quy-dinh.js` |
 
-## thungan — Thu ngân (12 màn, khóa dữ liệu: pos.today, db.ship)
+## thungan — Thu ngân (12 màn, khóa dữ liệu: pos.today, db.ship, sheets.tabs, hr.attendance, hr.schedule, hr.notifications, hr.reminders, hr.errors)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
@@ -188,7 +188,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/thungan/luong-kin-van-hanh` | Luồng kín vận hành | `(màn sinh lúc chạy từ component demo)` |
 | `/thungan/quy-trinh-quy-dinh` | Quy trình & Quy định | `src/departments/thu-ngan/screens/0272-quy-trinh-quy-dinh.js` |
 
-## quantri — Quản trị & Tối ưu (12 màn, khóa dữ liệu: ops.today, hr.people)
+## quantri — Quản trị & Tối ưu (12 màn, khóa dữ liệu: ops.today, pos.today, pos.shopee, db.tables, db.sale, db.kho, db.ship, db.nhanvien, hr.people, hr.attendance, hr.schedule, hr.notifications, hr.reminders, hr.errors, inbox.pages, sheets.tabs, drive.files, shopee.shop)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
@@ -205,7 +205,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/quantri/luong-kin-van-hanh` | Luồng kín vận hành | `(màn sinh lúc chạy từ component demo)` |
 | `/quantri/quy-trinh-quy-dinh` | Quy trình & Quy định | `(màn sinh lúc chạy từ component demo)` |
 
-## mkt — MKT Ads (11 màn, khóa dữ liệu: inbox.pages)
+## mkt — MKT Ads (11 màn, khóa dữ liệu: inbox.pages, pos.today, sheets.tabs, hr.attendance, hr.schedule, hr.notifications, hr.reminders, hr.errors)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
@@ -221,7 +221,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/mkt/luong-kin-van-hanh` | Luồng kín vận hành | `(màn sinh lúc chạy từ component demo)` |
 | `/mkt/quy-trinh-quy-dinh` | Quy trình & Quy định | `(màn sinh lúc chạy từ component demo)` |
 
-## shopee — Shopee (11 màn, khóa dữ liệu: pos.shopee)
+## shopee — Shopee (11 màn, khóa dữ liệu: pos.shopee, pos.today, shopee.shop, sheets.tabs, hr.attendance, hr.schedule, hr.notifications, hr.reminders, hr.errors)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
@@ -237,20 +237,21 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/shopee/luong-kin-van-hanh` | Luồng kín vận hành | `(màn sinh lúc chạy từ component demo)` |
 | `/shopee/quy-trinh-quy-dinh` | Quy trình & Quy định | `(màn sinh lúc chạy từ component demo)` |
 
-## ketoan-th — Kế toán tổng hợp (11 màn, khóa dữ liệu: pos.today, db.ship)
+## ketoan-th — Kế toán tổng hợp (12 màn, khóa dữ liệu: pos.today, pos.shopee, db.ship, db.kho, db.tables, sheets.tabs, drive.files, hr.attendance, hr.schedule, hr.notifications, hr.reminders, hr.errors)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
-| `/ketoan-th/tong-quan-kiem-soat` | Trang chủ | `(màn sinh lúc chạy từ component demo)` |
+| `/ketoan-th/tong-quan-tong-hop` | Trang chủ | `(màn sinh lúc chạy từ component demo)` |
 | `/ketoan-th/chuc-nang` | Chức năng | `(màn sinh lúc chạy từ component demo)` |
-| `/ketoan-th/thong-bao` | Thông báo | `(màn sinh lúc chạy từ component demo)` |
-| `/ketoan-th/tai-khoan` | Tài khoản | `(màn sinh lúc chạy từ component demo)` |
-| `/ketoan-th/doi-soat-thu-ngan` | Thu ngân | `(màn sinh lúc chạy từ component demo)` |
-| `/ketoan-th/tra-phi-ship-nha` | Phí ship | `(màn sinh lúc chạy từ component demo)` |
-| `/ketoan-th/doi-soat-tien-hang-ngay` | Đối soát tiền ngày | `(màn sinh lúc chạy từ component demo)` |
-| `/ketoan-th/kiem-soat-nhap-xuat-kho` | Kiểm soát kho | `(màn sinh lúc chạy từ component demo)` |
+| `/ketoan-th/thong-bao` | Thông báo | `src/departments/ke-toan-noi-bo/screens/0259-thong-bao.js` |
+| `/ketoan-th/tai-khoan` | Tài khoản | `src/departments/ke-toan-noi-bo/screens/0261-tai-khoan.js` |
+| `/ketoan-th/doi-soat-thu-ngan` | Thu ngân | `src/departments/ke-toan-noi-bo/screens/0248-doi-soat-thu-ngan.js` |
+| `/ketoan-th/tra-phi-ship-nha` | Phí ship | `src/departments/ke-toan-noi-bo/screens/0249-tra-phi-ship-nha.js` |
+| `/ketoan-th/tong-quan-kiem-soat` | Tổng quan kiểm soát | `src/departments/ke-toan-noi-bo/screens/0247-tong-quan-kiem-soat.js` |
+| `/ketoan-th/doi-soat-tien-hang-ngay` | Đối soát tiền ngày | `src/departments/ke-toan-noi-bo/screens/0250-doi-soat-tien-hang-ngay.js` |
+| `/ketoan-th/kiem-soat-nhap-xuat-kho` | Kiểm soát kho | `src/departments/ke-toan-noi-bo/screens/0251-kiem-soat-nhap-xuat-kho.js` |
 | `/ketoan-th/cay-van-hanh` | Cây vận hành Vitot | `(màn sinh lúc chạy từ component demo)` |
 | `/ketoan-th/luong-kin-van-hanh` | Luồng kín vận hành | `(màn sinh lúc chạy từ component demo)` |
-| `/ketoan-th/quy-trinh-quy-dinh` | Quy trình & Quy định | `(màn sinh lúc chạy từ component demo)` |
+| `/ketoan-th/quy-trinh-quy-dinh` | Quy trình & Quy định | `src/departments/ke-toan-noi-bo/screens/0260-quy-trinh-quy-dinh.js` |
 
-Tổng: 13 bộ phận, 186 lượt màn menu.
+Tổng: 13 bộ phận, 187 lượt màn menu.

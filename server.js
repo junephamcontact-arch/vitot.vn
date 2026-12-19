@@ -36,9 +36,17 @@ const SESSION_TTL_MS = 60 * 24 * 3600 * 1000;
 const DEPT_MAP = {
   admin: 'admin', sale: 'sale', kho: 'kho', vandon: 'vandon',
   ship: 'ship', thungan: 'thungan', ketoan: 'ketoan',
-  ketoannb: 'ketoan', ketoanth: 'ketoan-th', hcns: 'hcns',
-  quantri: 'quantri', mkt: 'mkt', shopee: 'shopee'
+  ketoannb: 'ketoan', ketoannoibo: 'ketoan', ketoanth: 'ketoan-th',
+  ketoantonghop: 'ketoan-th', hcns: 'hcns', nhansu: 'hcns',
+  quantri: 'quantri', quantriutoiuu: 'quantri', quantrioptimal: 'quantri',
+  mkt: 'mkt', mktads: 'mkt', marketing: 'mkt', shopee: 'shopee',
+  giamdoc: 'giamdoc', director: 'giamdoc'
 };
+function deptKeyOf(v) {
+  return String(v || '').toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, '');
+}
 
 const sessions = new Map(); // sid cũ -> {token, user, createdAt, expiresAt} (tương thích phiên trước v7)
 const tokenUserCache = new Map(); // sha256(token) -> {user, at} — chỉ đệm, nguồn thật là /api/me app cũ
@@ -201,9 +209,12 @@ function upstream(req, method, apiPath, body, token) {
 
 function mapUser(user) {
   if (!user || typeof user !== 'object') return null;
-  let dept = DEPT_MAP[String(user.dept || '')] || '';
-  if (user.director) dept = 'giamdoc';
-  else if (user.admin) dept = 'admin';
+  let dept = DEPT_MAP[deptKeyOf(user.dept)]
+    || DEPT_MAP[deptKeyOf(user.boPhan)] || '';
+  /* Bộ phận tài khoản thắng cờ quyền: Admin/HCNS vẫn vào đúng
+     bộ phận của mình; cờ chỉ dùng khi tài khoản không ghi bộ phận. */
+  if (!dept && user.director) dept = 'giamdoc';
+  else if (!dept && user.admin) dept = 'admin';
   if (!dept) return null;
   return {
     id: String(user.id || ''),
@@ -2742,9 +2753,9 @@ function wfPublic(w,user,data){
       defaultModes:data?Object.values(hrDefaultModes(data)):[]
     }:null,
     records:(w.records||[]).filter(r=>!r.deleted&&(
-      WF_ADMIN.includes(user.dept)||r.dept===user.dept
+      WF_ADMIN.includes(user.dept)||r.dept===user.dept||r.collection==='shared-state'
       ||(user.dept==='hcns'&&/hr|nhan|luong|nghi|hop-dong/.test(String(r.collection||'')))))
-      .slice(0,200),
+      .slice(0,300),
     actions:w.actions.slice(0,100),
     storage:CONN_DURABLE&&connDurableReady&&!connDurableError?'neon-ben':'file-tam',
     user:{name:user.name,dept:user.dept}};
@@ -2951,15 +2962,30 @@ async function handleWorkflow(req,res,url){
     if(!wfCan(user,['sale','shopee']))return fail(403,'Chỉ Sale/Admin tạo đơn trong chuỗi này.');
     const cust=String(body.customer||'').trim();
     if(!cust)return fail(400,'Thiếu tên khách hàng.');
-    const id='DH-'+String(++w.seq.order).padStart(4,'0');
+    const clientId=String(body.id||'').slice(0,40);
+    if(clientId&&w.orders.some(x=>x.id===clientId))
+      return sendJson(req,res,200,{ok:true,order:w.orders.find(x=>x.id===clientId),...wfPublic(w,user,data)});
+    const id=clientId||('DH-'+String(++w.seq.order).padStart(4,'0'));
     const o={id,customer:cust,phone:String(body.phone||'').slice(0,30),
       address:String(body.address||'').slice(0,200),
       items:String(body.items||'').slice(0,300),
-      cod:Math.max(0,Number(body.cod||0)||0),state:'MỚI',ship:'',
+      cod:Math.max(0,Number(body.cod||0)||0),state:WF_ORDER_STATES.includes(body.state)?body.state:'MỚI',ship:String(body.ship||'').slice(0,80),
       createdBy:user.name,createdAt:now,history:[{at:now,actor:user.name,dept:user.dept,to:'MỚI'}]};
     w.orders.unshift(o); w.orders=w.orders.slice(0,1000);
     wfLog(w,user,'order-create','Tạo đơn '+id,cust+' · COD '+o.cod);
     connSave(); return sendJson(req,res,201,{ok:true,order:o,...wfPublic(w,user,data)});
+  }
+  if(act==='order-assign'){
+    if(!wfCan(user,['vandon']))return fail(403,'Chỉ Vận đơn/Admin gán ship.');
+    const ids=Array.isArray(body.ids)?body.ids.map(x=>String(x)).slice(0,100):[String(body.id||'')];
+    const ship=String(body.ship||'').trim().slice(0,80);
+    if(!ship)return fail(400,'Thiếu ship được gán.');
+    let n=0;
+    for(const oid of ids){const o=w.orders.find(x=>x.id===oid);if(!o)continue;
+      o.ship=ship;o.history.push({at:now,actor:user.name,dept:user.dept,to:o.state,reason:'Gán ship '+ship});n++;}
+    if(!n)return fail(404,'Không thấy đơn để gán ship.');
+    wfLog(w,user,'order-assign','Gán ship '+ship,n+' đơn');
+    connSave(); return sendJson(req,res,200,{ok:true,assigned:n,...wfPublic(w,user,data)});
   }
   if(act==='order-transition'){
     const o=w.orders.find(x=>x.id===String(body.id||''));
@@ -2978,8 +3004,16 @@ async function handleWorkflow(req,res,url){
     if(!wfCan(user,['sale']))return fail(403,'Chỉ Sale/Admin tạo phiếu cân.');
     const items=String(body.items||'').trim();
     if(!items)return fail(400,'Thiếu sản phẩm cần cân.');
-    const id='PC-'+String(++w.seq.weigh).padStart(4,'0');
-    const t={id,items,note:String(body.note||'').slice(0,200),state:'CHỜ CÂN',
+    const clientId=String(body.id||'').slice(0,40);
+    if(clientId&&w.weigh.some(x=>x.id===clientId))
+      return sendJson(req,res,200,{ok:true,ticket:w.weigh.find(x=>x.id===clientId),...wfPublic(w,user,data)});
+    const id=clientId||('PC-'+String(++w.seq.weigh).padStart(4,'0'));
+    const lines=Array.isArray(body.lines)?body.lines.slice(0,50).map(l=>({
+      prod:String(l.prod||'').slice(0,160),note:String(l.note||'').slice(0,200),
+      st:String(l.st||'cho').slice(0,20),kg:l.kg==null?'':String(l.kg).slice(0,20),
+      khoBy:String(l.khoBy||'').slice(0,80),order:String(l.order||'').slice(0,40),
+      recall:Math.max(0,Number(l.recall||0)||0),takenBy:String(l.takenBy||'').slice(0,80)})):[];
+    const t={id,items,lines,note:String(body.note||'').slice(0,200),state:'CHỜ CÂN',
       kg:null,createdBy:user.name,weighedBy:'',createdAt:now,
       history:[{at:now,actor:user.name,to:'CHỜ CÂN'}]};
     w.weigh.unshift(t); wfLog(w,user,'weigh-create','Tạo phiếu cân '+id,items);
@@ -2989,10 +3023,16 @@ async function handleWorkflow(req,res,url){
     if(!wfCan(user,['kho']))return fail(403,'Chỉ Kho/Admin xác nhận cân.');
     const t=w.weigh.find(x=>x.id===String(body.id||''));
     if(!t)return fail(404,'Không thấy phiếu cân này.');
-    if(t.state!=='CHỜ CÂN')return fail(409,'Phiếu đã ở trạng thái '+t.state+'.');
+    if(t.state!=='CHỜ CÂN'&&!(Array.isArray(body.lines)&&body.lines.length))
+      return fail(409,'Phiếu đã ở trạng thái '+t.state+'.');
     const kg=Number(body.kg);
     if(!(kg>0))return fail(400,'Nhập số kg cân thực tế lớn hơn 0.');
     t.kg=Math.round(kg*100)/100; t.state='ĐÃ CÂN'; t.weighedBy=user.name;
+    if(Array.isArray(body.lines)&&body.lines.length)t.lines=body.lines.slice(0,50).map(l=>({
+      prod:String(l.prod||'').slice(0,160),note:String(l.note||'').slice(0,200),
+      st:String(l.st||'da-can').slice(0,20),kg:l.kg==null?String(t.kg):String(l.kg).slice(0,20),
+      khoBy:String(l.khoBy||user.name).slice(0,80),order:String(l.order||'').slice(0,40),
+      recall:Math.max(0,Number(l.recall||0)||0),takenBy:String(l.takenBy||'').slice(0,80)}));
     t.history.push({at:now,actor:user.name,to:'ĐÃ CÂN',kg:t.kg});
     wfLog(w,user,'weigh-done','Kho cân xong '+t.id,t.kg+' kg');
     connSave(); return sendJson(req,res,200,{ok:true,ticket:t,...wfPublic(w,user,data)});
@@ -3324,9 +3364,10 @@ async function handleWorkflow(req,res,url){
   if(act==='record-upsert'||act==='record-delete'){
     const collection=String(body.collection||'state').slice(0,80);
     const screen=String(body.screen||'').slice(0,80);
-    const key=String(body.key||(user.dept+':'+screen+':'+collection)).slice(0,160);
+    const key=collection==='shared-state'?'shared:state'
+      :String(body.key||(user.dept+':'+screen+':'+collection)).slice(0,160);
     let rec=w.records.find(x=>x.key===key&&!x.deleted);
-    if(rec&&!(WF_ADMIN.includes(user.dept)||rec.dept===user.dept||user.dept==='hcns'))
+    if(rec&&collection!=='shared-state'&&!(WF_ADMIN.includes(user.dept)||rec.dept===user.dept||user.dept==='hcns'))
       return fail(403,'Không có quyền sửa bản ghi của bộ phận khác.');
     if(act==='record-delete'){
       if(body.confirm!==true)return fail(400,'Xóa bản ghi cần xác nhận trước.');
@@ -3358,6 +3399,20 @@ async function handleWorkflow(req,res,url){
       rec={id:'BG-'+String(++w.seq.record).padStart(4,'0'),key,
         dept:user.dept,screen,collection,createdBy:user.name,createdAt:now,history:[]};
       w.records.unshift(rec);
+    }
+    /* Snapshot dùng chung liên bộ phận + phần riêng bộ phận trong
+       cùng một lượt lưu: phần riêng không lộ sang bộ phận khác. */
+    if(collection==='shared-state'&&payload.privateState){
+      const privKey=user.dept+':'+screen+':state';
+      let priv=w.records.find(x=>x.key===privKey&&!x.deleted);
+      if(!priv){priv={id:'BG-'+String(++w.seq.record).padStart(4,'0'),key:privKey,
+        dept:user.dept,screen,collection:'state',createdBy:user.name,
+        createdAt:now,history:[]};w.records.unshift(priv);}
+      priv.payload={state:payload.privateState};
+      priv.kind=String(body.kind||'').slice(0,80);
+      priv.fields=clean(body.fields||{},0);
+      priv.updatedBy=user.name;priv.updatedAt=now;priv.deleted=false;
+      delete payload.privateState;
     }
     rec.payload=payload; rec.kind=String(body.kind||'').slice(0,80);
     rec.fields=clean(body.fields||{},0);
@@ -3602,13 +3657,13 @@ async function handleData(req, res, url) {
      HCNS/Admin/Giám đốc (lọc ở hrFullAllowed dưới). */
   const HR_COMMON_KEYS = ['hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'];
   const DATA_ACL = {
-    sale:['pos.today','db.sale','inbox.pages','sheets.tabs',...HR_COMMON_KEYS],
-    kho:['pos.today','db.kho','sheets.tabs','drive.files',...HR_COMMON_KEYS],
+    sale:['db.sale','inbox.pages','sheets.tabs',...HR_COMMON_KEYS],
+    kho:['db.kho','sheets.tabs','drive.files',...HR_COMMON_KEYS],
     vandon:['pos.today','db.ship',...HR_COMMON_KEYS],
     ship:['pos.today','db.ship',...HR_COMMON_KEYS],
-    thungan:['pos.today','sheets.tabs',...HR_COMMON_KEYS],
-    ketoan:['pos.today','db.tables','db.kho','sheets.tabs','drive.files',...HR_COMMON_KEYS],
-    'ketoan-th':['pos.today','db.tables','db.kho','sheets.tabs','drive.files',...HR_COMMON_KEYS],
+    thungan:['pos.today','db.ship','sheets.tabs',...HR_COMMON_KEYS],
+    ketoan:['pos.today','db.tables','db.kho','db.ship','sheets.tabs','drive.files',...HR_COMMON_KEYS],
+    'ketoan-th':['pos.today','pos.shopee','db.tables','db.kho','db.ship','sheets.tabs','drive.files',...HR_COMMON_KEYS],
     hcns:[...HR_DATA_KEYS,'db.nhanvien','sheets.tabs','drive.files'],
     mkt:['pos.today','inbox.pages','sheets.tabs',...HR_COMMON_KEYS],
     shopee:['pos.shopee','pos.today','shopee.shop','sheets.tabs',...HR_COMMON_KEYS],

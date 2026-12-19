@@ -102,12 +102,15 @@ const binder=fs.readFileSync(path.join(root,'src/app/data/0394-dien-du-lieu-dung
 for(const bad of ['insertAdjacentHTML','appendChild','createElement','innerHTML']){
   if(binder.includes(bad)){console.error('Binder chèn phần tử mới:',bad);errors++;}
 }
-for(const needle of ['applyPeople','applyWorkflow','record-upsert','enhanceTables','initPagedLists']){
+for(const needle of ['applyPeople','applyWorkflow','applyFinance','record-upsert','shared-state','SHARED_KEYS','syncWorkflow','DEPT_HOME','enhanceTables','initPagedLists']){
   if(!binder.includes(needle)){console.error('Binder v26 thiếu',needle);errors++;}
 }
-if(!serverJs.includes("record-upsert")){console.error('Server thiếu record-upsert');errors++;}
+for(const needle of ['record-upsert','shared-state','privateState','order-assign','weigh-create','deptKeyOf']){
+  if(!serverJs.includes(needle)){console.error('Server v27 thiếu',needle);errors++;}
+}
 if(indexHtml.includes('id="deptSeg"')){console.error('index còn thanh chuyển bộ phận demo');errors++;}
 const registry=fs.readFileSync(path.join(root,'src/config/screen-registry.js'),'utf8');
+if(!registry.includes('tong-quan-tong-hop')){console.error('Registry thiếu home Kế toán tổng hợp');errors++;}
 for(const dept of ['admin','giamdoc','sale','kho','vandon','ship','thungan','ketoan','ketoan-th','hcns','quantri','mkt','shopee']){
   if(!registry.includes('"'+dept+'"')){console.error('Registry thiếu bộ phận',dept);errors++;}
 }

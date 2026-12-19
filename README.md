@@ -1,4 +1,4 @@
-# VITOT FOOD — App nội bộ (vitot-vn) v1.191226.26
+# VITOT FOOD — App nội bộ (vitot-vn) v1.191226.27
 
 Demo `giao-dien-admin-vitot-xem-truoc` nguyên văn (SHA-256
 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8f0f7f1bce7bad2d7`, bản v24)
@@ -16,11 +16,14 @@ PC/Mobile: không đổi màu, font, sidebar, thẻ, nút, khoảng cách, bố 
 - Đăng nhập PIN thật qua `/api/auth/*` (proxy app cũ, token giữ phía
   server, cookie `HttpOnly`). Bộ phận lấy từ tài khoản; chỉ thấy màn của
   bộ phận mình. Không thanh chuyển bộ phận demo.
-- Không lớp phủ chèn panel: chuẩn chức năng/bảng/form là file
-  `01-admin.html` June gửi 22:23 19/12/2026. Dữ liệu thật đổ vào đúng
+- Không lớp phủ chèn panel: chuẩn chức năng/bảng/form là 13 file độc lập
+  June gửi 19/12/2026 (`01-admin.html` … `13-thu-ngan.html`, cùng mã demo,
+  khác bộ phận mở đầu). Dữ liệu thật đổ vào đúng
   state demo (`src/app/data/0394-dien-du-lieu-dung-o-demo.js`) để bảng
   demo tự vẽ đúng cột, lọc/tìm/phân trang; nút/modal/form demo chạy
-  logic gốc rồi lưu bền qua `/api/workflow` (record-upsert + nhật ký).
+  logic gốc rồi lưu bền qua `/api/workflow`: snapshot vận hành dùng chung
+  liên bộ phận (`shared-state`) + phần riêng bộ phận tách phía server,
+  kèm workflow cân hàng/chấm công/gán ship/COD và nhật ký.
   Thiếu nguồn giữ khung demo, giá trị `—`, không bịa số.
 - Dữ liệu/logic phía sau: `server.js` giữ API `/api/auth/*`, `/api/data`,
   `/api/workflow`, `/api/actions`, `/api/settings`, `/api/connections`
@@ -35,6 +38,6 @@ npm run check   # kiểm tra nguồn, registry 13 bộ phận, không lớp ph�
 npm start       # node server.js (PORT mặc định 3000)
 ```
 
-Kiểm tra sức khỏe: `GET /healthz` trả phiên bản `v1.191226.26`.
+Kiểm tra sức khỏe: `GET /healthz` trả phiên bản `v1.191226.27`.
 Khóa thật chỉ đặt trên Render phía server (xem `.env.example`), không vào Git.
-Bản v26 hiện để local, chưa đẩy GitHub.
+Bản v27 hiện để local, chưa đẩy GitHub/deploy.

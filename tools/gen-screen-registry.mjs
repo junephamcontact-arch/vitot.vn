@@ -10,6 +10,7 @@ if(start<0||end<0)throw new Error('Không tìm thấy DEPTS trong source demo đ
 const ctx={}; vm.createContext(ctx);
 vm.runInContext(src.slice(start,end)+'\n;this.__DEPTS=DEPTS;',ctx);
 const DEPTS=ctx.__DEPTS;
+ctx.DEPTS=DEPTS; ctx.chung=null;
 
 // Bộ phận khai báo thêm ở lớp sự kiện sau (ketoan/hcns/thungan/quantri/mkt/shopee):
 // trích nguyên văn khối DEPTS.<bộ phận>={...}; theo thứ tự manifest, lớp sau thắng.
@@ -18,7 +19,7 @@ for(const item of manifest.js){
   const text=fs.readFileSync(path.join(root,item.file),'utf8');
   let idx=0;
   while(true){
-    const m=/DEPTS\.([a-z][a-z0-9-]*)\s*=\s*\{/.exec(text.slice(idx));
+    const m=/DEPTS(?:\.([a-z][a-z0-9-]*)|\[\"([a-z][a-z0-9-]*)\"\])\s*=\s*\{/.exec(text.slice(idx));
     if(!m)break;
     const start=idx+m.index; let i=text.indexOf('{',start), depth=0, inStr='', esc=false;
     for(;i<text.length;i++){const c=text[i];
@@ -27,7 +28,7 @@ for(const item of manifest.js){
       else if(c==='{')depth++;
       else if(c==='}'){depth--; if(!depth){i++;break;}}
     }
-    try{ vm.runInContext(text.slice(start,i)+';',ctx); }catch(e){}
+    try{ ctx.chung=((ctx.DEPTS.ketoan||{}).groups||[]).filter(g=>g[0]==='Chung')[0]||null; vm.runInContext(text.slice(start,i)+';',ctx); }catch(e){}
     idx=i;
   }
 }
@@ -41,19 +42,19 @@ for(const line of screensMd.split('\n')){
   if(m&&curDept)fileOf[curDept+':'+m[1]]=m[2];
 }
 const DATA_KEYS={
-  admin:['pos.today','hr.people','hr.attendance','ops.today'],
-  giamdoc:['pos.today','hr.people','hr.attendance','ops.today'],
-  sale:['db.sale','hr.attendance','hr.schedule'],
-  kho:['db.kho','hr.attendance','hr.schedule'],
-  vandon:['pos.today','db.ship'],
-  ship:['db.ship','pos.today'],
-  quantri:['ops.today','hr.people'],
-  mkt:['inbox.pages'],
-  shopee:['pos.shopee'],
-  ketoan:['pos.today','db.ship'],
-  'ketoan-th':['pos.today','db.ship'],
-  hcns:['hr.people','hr.attendance','hr.schedule','hr.leave','hr.contracts','hr.payroll'],
-  thungan:['pos.today','db.ship']
+  admin:['pos.today','pos.shopee','hr.people','hr.attendance','hr.schedule','hr.leave','hr.contracts','hr.payroll','ops.today'],
+  giamdoc:['pos.today','pos.shopee','hr.people','hr.attendance','hr.schedule','hr.leave','hr.contracts','hr.payroll','ops.today'],
+  sale:['db.sale','inbox.pages','sheets.tabs','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
+  kho:['db.kho','sheets.tabs','drive.files','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
+  vandon:['pos.today','db.ship','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
+  ship:['db.ship','pos.today','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
+  quantri:['ops.today','pos.today','pos.shopee','db.tables','db.sale','db.kho','db.ship','db.nhanvien','hr.people','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors','inbox.pages','sheets.tabs','drive.files','shopee.shop'],
+  mkt:['inbox.pages','pos.today','sheets.tabs','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
+  shopee:['pos.shopee','pos.today','shopee.shop','sheets.tabs','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
+  ketoan:['pos.today','db.ship','db.kho','db.tables','sheets.tabs','drive.files','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
+  'ketoan-th':['pos.today','pos.shopee','db.ship','db.kho','db.tables','sheets.tabs','drive.files','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
+  hcns:['hr.people','hr.attendance','hr.schedule','hr.leave','hr.contracts','hr.payroll','hr.notifications','hr.reminders','hr.errors','db.nhanvien','sheets.tabs','drive.files'],
+  thungan:['pos.today','db.ship','sheets.tabs','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors']
 };
 if(DEPTS.ketoan&&!DEPTS['ketoan-th'])DEPTS['ketoan-th']={...DEPTS.ketoan,name:'Kế toán tổng hợp',role:'Kế toán tổng hợp'};
 const registry={};
@@ -67,7 +68,7 @@ for(const [dept,d] of Object.entries(DEPTS)){
   registry[dept]={name:d.name,role:d.role,home:d.home,dataKeys:DATA_KEYS[dept]||[],
     screens:[...seen.entries()].map(([screen,title])=>({
       screen,title,route:'/'+dept+'/'+screen,
-      file:fileOf[(dept==='giamdoc'?'admin':dept)+':'+screen]||fileOf[dept+':'+screen]||'(màn sinh lúc chạy từ component demo)'
+      file:fileOf[(dept==='giamdoc'?'admin':dept==='ketoan-th'?'ketoan':dept)+':'+screen]||fileOf[dept+':'+screen]||'(màn sinh lúc chạy từ component demo)'
     }))};
 }
 const out='\"use strict\";\n/* Danh mục màn độc lập sinh tự động từ DEPTS nguyên văn demo.\n'
@@ -75,7 +76,7 @@ const out='\"use strict\";\n/* Danh mục màn độc lập sinh tự động t�
  +'   Sinh lại: node tools/gen-screen-registry.mjs */\n'
  +'window.VITOT_SCREENS = '+JSON.stringify(registry,null,1)+';\n';
 fs.writeFileSync(path.join(root,'src/config/screen-registry.js'),out);
-let md='# CẤU TRÚC MÀN — ROUTE — QUYỀN (v1.191226.26)\n\n'
+let md='# CẤU TRÚC MÀN — ROUTE — QUYỀN (v1.191226.27)\n\n'
  +'Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8f0f7f1bce7bad2d7`) '
  +'tách từng màn thành file riêng trong `src/departments/<bộ-phận>/screens/`, '
  +'CSS/JS nạp đúng thứ tự gốc theo `docs/source-manifest.json`. '

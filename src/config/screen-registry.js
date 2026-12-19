@@ -9,8 +9,13 @@ window.VITOT_SCREENS = {
   "home": "tong-quan",
   "dataKeys": [
    "pos.today",
+   "pos.shopee",
    "hr.people",
    "hr.attendance",
+   "hr.schedule",
+   "hr.leave",
+   "hr.contracts",
+   "hr.payroll",
    "ops.today"
   ],
   "screens": [
@@ -166,8 +171,13 @@ window.VITOT_SCREENS = {
   "home": "trang-chu",
   "dataKeys": [
    "db.sale",
+   "inbox.pages",
+   "sheets.tabs",
    "hr.attendance",
-   "hr.schedule"
+   "hr.schedule",
+   "hr.notifications",
+   "hr.reminders",
+   "hr.errors"
   ],
   "screens": [
    {
@@ -274,8 +284,13 @@ window.VITOT_SCREENS = {
   "home": "trang-chu",
   "dataKeys": [
    "db.kho",
+   "sheets.tabs",
+   "drive.files",
    "hr.attendance",
-   "hr.schedule"
+   "hr.schedule",
+   "hr.notifications",
+   "hr.reminders",
+   "hr.errors"
   ],
   "screens": [
    {
@@ -400,7 +415,12 @@ window.VITOT_SCREENS = {
   "home": "tong-quan-dvvc",
   "dataKeys": [
    "pos.today",
-   "db.ship"
+   "db.ship",
+   "hr.attendance",
+   "hr.schedule",
+   "hr.notifications",
+   "hr.reminders",
+   "hr.errors"
   ],
   "screens": [
    {
@@ -483,7 +503,12 @@ window.VITOT_SCREENS = {
   "home": "don-cua-toi",
   "dataKeys": [
    "db.ship",
-   "pos.today"
+   "pos.today",
+   "hr.attendance",
+   "hr.schedule",
+   "hr.notifications",
+   "hr.reminders",
+   "hr.errors"
   ],
   "screens": [
    {
@@ -554,8 +579,13 @@ window.VITOT_SCREENS = {
   "home": "tong-quan",
   "dataKeys": [
    "pos.today",
+   "pos.shopee",
    "hr.people",
    "hr.attendance",
+   "hr.schedule",
+   "hr.leave",
+   "hr.contracts",
+   "hr.payroll",
    "ops.today"
   ],
   "screens": [
@@ -711,7 +741,16 @@ window.VITOT_SCREENS = {
   "home": "tong-quan-kiem-soat",
   "dataKeys": [
    "pos.today",
-   "db.ship"
+   "db.ship",
+   "db.kho",
+   "db.tables",
+   "sheets.tabs",
+   "drive.files",
+   "hr.attendance",
+   "hr.schedule",
+   "hr.notifications",
+   "hr.reminders",
+   "hr.errors"
   ],
   "screens": [
    {
@@ -792,7 +831,13 @@ window.VITOT_SCREENS = {
    "hr.schedule",
    "hr.leave",
    "hr.contracts",
-   "hr.payroll"
+   "hr.payroll",
+   "hr.notifications",
+   "hr.reminders",
+   "hr.errors",
+   "db.nhanvien",
+   "sheets.tabs",
+   "drive.files"
   ],
   "screens": [
    {
@@ -881,7 +926,13 @@ window.VITOT_SCREENS = {
   "home": "tong-quan-thu-tien",
   "dataKeys": [
    "pos.today",
-   "db.ship"
+   "db.ship",
+   "sheets.tabs",
+   "hr.attendance",
+   "hr.schedule",
+   "hr.notifications",
+   "hr.reminders",
+   "hr.errors"
   ],
   "screens": [
    {
@@ -964,7 +1015,23 @@ window.VITOT_SCREENS = {
   "home": "tong-quan-he-thong",
   "dataKeys": [
    "ops.today",
-   "hr.people"
+   "pos.today",
+   "pos.shopee",
+   "db.tables",
+   "db.sale",
+   "db.kho",
+   "db.ship",
+   "db.nhanvien",
+   "hr.people",
+   "hr.attendance",
+   "hr.schedule",
+   "hr.notifications",
+   "hr.reminders",
+   "hr.errors",
+   "inbox.pages",
+   "sheets.tabs",
+   "drive.files",
+   "shopee.shop"
   ],
   "screens": [
    {
@@ -1046,7 +1113,14 @@ window.VITOT_SCREENS = {
   "role": "Quảng cáo & lead",
   "home": "tong-quan-ads",
   "dataKeys": [
-   "inbox.pages"
+   "inbox.pages",
+   "pos.today",
+   "sheets.tabs",
+   "hr.attendance",
+   "hr.schedule",
+   "hr.notifications",
+   "hr.reminders",
+   "hr.errors"
   ],
   "screens": [
    {
@@ -1122,7 +1196,15 @@ window.VITOT_SCREENS = {
   "role": "Kênh bán Shopee",
   "home": "tong-quan-shopee",
   "dataKeys": [
-   "pos.shopee"
+   "pos.shopee",
+   "pos.today",
+   "shopee.shop",
+   "sheets.tabs",
+   "hr.attendance",
+   "hr.schedule",
+   "hr.notifications",
+   "hr.reminders",
+   "hr.errors"
   ],
   "screens": [
    {
@@ -1196,16 +1278,26 @@ window.VITOT_SCREENS = {
  "ketoan-th": {
   "name": "Kế toán tổng hợp",
   "role": "Kế toán tổng hợp",
-  "home": "tong-quan-kiem-soat",
+  "home": "tong-quan-tong-hop",
   "dataKeys": [
    "pos.today",
-   "db.ship"
+   "pos.shopee",
+   "db.ship",
+   "db.kho",
+   "db.tables",
+   "sheets.tabs",
+   "drive.files",
+   "hr.attendance",
+   "hr.schedule",
+   "hr.notifications",
+   "hr.reminders",
+   "hr.errors"
   ],
   "screens": [
    {
-    "screen": "tong-quan-kiem-soat",
+    "screen": "tong-quan-tong-hop",
     "title": "Trang chủ",
-    "route": "/ketoan-th/tong-quan-kiem-soat",
+    "route": "/ketoan-th/tong-quan-tong-hop",
     "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
@@ -1218,37 +1310,43 @@ window.VITOT_SCREENS = {
     "screen": "thong-bao",
     "title": "Thông báo",
     "route": "/ketoan-th/thong-bao",
-    "file": "(màn sinh lúc chạy từ component demo)"
+    "file": "src/departments/ke-toan-noi-bo/screens/0259-thong-bao.js"
    },
    {
     "screen": "tai-khoan",
     "title": "Tài khoản",
     "route": "/ketoan-th/tai-khoan",
-    "file": "(màn sinh lúc chạy từ component demo)"
+    "file": "src/departments/ke-toan-noi-bo/screens/0261-tai-khoan.js"
    },
    {
     "screen": "doi-soat-thu-ngan",
     "title": "Thu ngân",
     "route": "/ketoan-th/doi-soat-thu-ngan",
-    "file": "(màn sinh lúc chạy từ component demo)"
+    "file": "src/departments/ke-toan-noi-bo/screens/0248-doi-soat-thu-ngan.js"
    },
    {
     "screen": "tra-phi-ship-nha",
     "title": "Phí ship",
     "route": "/ketoan-th/tra-phi-ship-nha",
-    "file": "(màn sinh lúc chạy từ component demo)"
+    "file": "src/departments/ke-toan-noi-bo/screens/0249-tra-phi-ship-nha.js"
+   },
+   {
+    "screen": "tong-quan-kiem-soat",
+    "title": "Tổng quan kiểm soát",
+    "route": "/ketoan-th/tong-quan-kiem-soat",
+    "file": "src/departments/ke-toan-noi-bo/screens/0247-tong-quan-kiem-soat.js"
    },
    {
     "screen": "doi-soat-tien-hang-ngay",
     "title": "Đối soát tiền ngày",
     "route": "/ketoan-th/doi-soat-tien-hang-ngay",
-    "file": "(màn sinh lúc chạy từ component demo)"
+    "file": "src/departments/ke-toan-noi-bo/screens/0250-doi-soat-tien-hang-ngay.js"
    },
    {
     "screen": "kiem-soat-nhap-xuat-kho",
     "title": "Kiểm soát kho",
     "route": "/ketoan-th/kiem-soat-nhap-xuat-kho",
-    "file": "(màn sinh lúc chạy từ component demo)"
+    "file": "src/departments/ke-toan-noi-bo/screens/0251-kiem-soat-nhap-xuat-kho.js"
    },
    {
     "screen": "cay-van-hanh",
@@ -1266,7 +1364,7 @@ window.VITOT_SCREENS = {
     "screen": "quy-trinh-quy-dinh",
     "title": "Quy trình & Quy định",
     "route": "/ketoan-th/quy-trinh-quy-dinh",
-    "file": "(màn sinh lúc chạy từ component demo)"
+    "file": "src/departments/ke-toan-noi-bo/screens/0260-quy-trinh-quy-dinh.js"
    }
   ]
  }
