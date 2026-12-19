@@ -1,0 +1,9 @@
+/* v77: hủy giữ chỉ icon X ở góc phải thẻ, không chữ/nút chữ. */
+.ship-card.has-unhold{position:relative}
+.ship-card.has-unhold .ship-head{padding-right:30px}
+.ship-card .ship-unhold-x{position:absolute;top:6px;right:6px;width:24px;height:24px;min-width:24px;padding:0;margin:0;border-radius:8px;font-size:0;line-height:0;color:var(--muted);background:transparent;border:0;box-shadow:none;z-index:3}
+.ship-card .ship-unhold-x svg.ic{width:16px;height:16px;stroke-width:2.6}
+.ship-card .ship-unhold-x:hover,.ship-card .ship-unhold-x:focus-visible{background:var(--danger-bg);color:var(--danger);outline:none}
+.ship-card .ship-unhold-x::after{content:"";position:absolute;inset:-8px}
+.shell.mobile .ship-card .ship-unhold-x{width:28px;height:28px;min-width:28px;top:5px;right:5px}
+@media(max-width:760px){.ship-card .ship-unhold-x{width:28px;height:28px;min-width:28px;top:5px;right:5px}}

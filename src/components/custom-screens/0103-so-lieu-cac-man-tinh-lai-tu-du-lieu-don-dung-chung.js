@@ -1004,7 +1004,7 @@ function shipCard(o,idx,total){
     +'<button type="button" class="ship-move" data-ship-move="-1" aria-label="Đưa đơn '+esc(o.code)+' lên một vị trí" title="Đưa lên"'+(posNo<=1?" disabled":"")+'>'+ic("chev-up")+'</button>'
     +'<button type="button" class="ship-move" data-ship-move="1" aria-label="Đưa đơn '+esc(o.code)+' xuống một vị trí" title="Đưa xuống"'+(posNo>=posTotal?" disabled":"")+'>'+ic("chev-down")+'</button></div>'
     +'<div class="ship-head"><h4>'+esc(o.code)+' '+pill(pos,posTone)+'</h4>'
-    +(mine?'<button type="button" class="ship-unhold" data-act="ship-unhold" data-arg="'+esc(o.code)+'" data-label="Hủy giữ đơn '+esc(o.code)+'" aria-label="Hủy giữ đơn '+esc(o.code)+'" title="Hủy giữ đơn">'+ic("x")+'</button>':"")
+    +(mine?'<button type="button" class="ship-unhold ship-unhold-x" data-act="ship-unhold" data-arg="\'+esc(o.code)+\'" aria-label="Hủy giữ đơn '+esc(o.code)+'">'+ic("x")+'</button>':"")
     +'</div>'
     +'<div class="ship-cust">'+ic("user","xs")+'<b>'+esc(o.cust)+'</b>'
     +'<a class="ship-call" href="tel:'+esc(o.phone.replace(/[^0-9+]/g,""))+'" aria-label="Gọi khách '+esc(o.cust)+' '+esc(o.phone)+'" title="Bấm để gọi khách">'+ic("call")+'<span>'+esc(o.phone)+'</span></a></div>'
