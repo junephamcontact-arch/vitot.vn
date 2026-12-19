@@ -256,12 +256,13 @@
   function khoCard(t){
     updateWeighStatus(t);
     var pend=pendingWeighLines(t);
-    var het=t.lines.filter(function(l){
-      return l.st==="het"||l.st==="da-dat";});
+    var het=t.lines.filter(function(l){return l.st==="het";});
+    var tab=ticketTab(t);
     var doneLines=t.lines.filter(function(l){
       return l.st==="da-can"||l.st==="da-lay";});
     var acts="";
-    if(pend.length)
+    if(tab==="da-dat"||tab==="huy")acts="";
+    else if(pend.length)
       acts=actBtn(["Cân + chụp ảnh","form:weigh-do",t.id,
           "primary","camera"],true)
         +actBtn(["Báo hết hàng","weigh-out",t.id,
@@ -299,8 +300,7 @@
       +'<span class="chip green">'+ic("scale")+'</span>'
       +'<h3>Tạo phiếu cân mới</h3></div>'
       +'<div id="weighLines">'
-      +weighLineHTML("Cua thịt Y8","Cân đúng con lớn")
-      +weighLineHTML("Bào ngư sống","Đếm đủ con")
+      +weighLineHTML("","")
       +'</div><div class="row-actions weigh-form-actions">'
       +actBtn(["Thêm dòng","add-weigh-line","","gray","plus"],true)
       +actBtn(["Gửi phiếu cân","submit-weigh","","primary","check"],

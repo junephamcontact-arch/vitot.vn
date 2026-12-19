@@ -256,7 +256,7 @@
           order:r.posOrderId||"",recall:l.reweighCount||0,
           takenBy:l.confirmedBy||"",
           hetReason:l.status==="out"?"Kho báo hết hàng":"",
-          cancelReason:l.cancelReason||""};
+          cancelReason:l.cancelReason||"",cancelledBy:l.cancelledBy||""};
       });
       var t={id:r.code,requestId:r.id,sale:r.saleName||"",
         saleId:r.saleId||"",created:hmOf(r.createdAt),
@@ -299,19 +299,24 @@
       if(!unacked.some(function(t){return t.id===id;}))
         delete seenUnacked[id];
     });
-    /* Sale chủ phiếu: dòng vừa cân xong/hết hàng -> báo ngay. */
-    if(!firstWeigh&&(dept==="sale"
-        ||(typeof isAdminLike==="function"&&isAdminLike(dept)))){
+    /* Sale chủ phiếu: loa chỉ báo Đã cân khi Kho xác nhận cân
+       xong VÀ ảnh cân đã gắn vào phiếu (ảnh tải nền xong mới báo,
+       không báo sớm lúc mới lưu kg). */
+    if(!firstWeigh&&dept==="sale"){
       tickets.forEach(function(t){
-        if(myName&&t.sale!==myName&&dept==="sale")return;
+        if(myName&&t.sale!==myName)return;
         t.lines.forEach(function(l){
-          var key=t.id+"|"+l.lineId,prev=prevLines[key];
-          if((prev==="waiting"||prev==="pending")&&l.rawStatus==="weighed"){
-            toast("ok","Kho đã cân xong "+l.prod+" · "+l.kg
-              +" kg · phiếu "+t.id);
-            speak("Kho đã cân xong "+l.prod+" "+l.kg+" ki lô gam");
+          var key=t.id+"|"+l.lineId,prev=prevLines[key]||{};
+          var hasPhoto=!!(l.photoFileId||l.photoUrl||l.photo);
+          if(l.rawStatus==="weighed"&&hasPhoto
+              &&!(prev.status==="weighed"&&prev.photo)){
+            toast("ok","Đã cân "+l.prod+" · "+l.kg
+              +" kg · Kho đã gửi ảnh phiếu "+t.id);
+            speak("Đã cân "+l.prod+" "+l.kg
+              +" ki lô gam. Kho đã gửi ảnh phiếu "+t.id);
             loadNotifs();
-          }else if((prev==="waiting"||prev==="pending")&&l.rawStatus==="out"){
+          }else if((prev.status==="waiting"||prev.status==="pending")
+              &&l.rawStatus==="out"){
             toast("warn","Kho báo hết hàng "+l.prod+" · phiếu "+t.id);
             loadNotifs();
           }
@@ -320,7 +325,8 @@
     }
     prevLines={};
     tickets.forEach(function(t){t.lines.forEach(function(l){
-      prevLines[t.id+"|"+l.lineId]=l.rawStatus;});});
+      prevLines[t.id+"|"+l.lineId]={status:l.rawStatus,
+        photo:!!(l.photoFileId||l.photoUrl||l.photo)};});});
     firstWeigh=false;
   }
   function injectAckButtons(){
@@ -370,7 +376,7 @@
       var tickets=mapWeigh(j.requests||[]);
       var sig=JSON.stringify(tickets.map(function(t){
         return [t.id,t.ackBy,t.lines.map(function(l){
-          return [l.lineId,l.rawStatus,l.kg];})];}));
+          return [l.lineId,l.rawStatus,l.kg,l.photoFileId||l.photoUrl||""];})];}));
       announceWeigh(tickets);
       window.__vtWeighNeonLoaded=true;
       /* Nguồn duy nhất Neon Kho: banner và tab/danh sách cùng

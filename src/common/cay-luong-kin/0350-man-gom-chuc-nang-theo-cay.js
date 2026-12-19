@@ -881,12 +881,12 @@ var archKhoNote=function(){
 weighLineStatus=function(l){
   return {cho:["Chờ cân","amber"],"da-can":["Đã cân xong","green"],het:["Hết hàng","red"],
     "da-dat":["Đã đặt hàng","blue"],"da-lay":["Đã xác nhận lấy","grey"],
-    "huy-lay":["Đã hủy lấy","grey"]}[l.st]||[l.st,"grey"];
+    "huy-lay":["Hủy","grey"]}[l.st]||[l.st,"grey"];
 };
 updateWeighStatus=function(t){
   var sts=t.lines.map(function(l){return l.st;});
   var active=sts.filter(function(s){return s!=="huy-lay";});
-  if(!active.length) t.status="Đã hủy lấy";
+  if(!active.length) t.status="Hủy";
   else if(active.every(function(s){return s==="da-can"||s==="da-lay";})) t.status="Đã cân xong";
   else if(active.indexOf("cho")>=0) t.status="Chờ cân";
   else if(active.indexOf("het")>=0) t.status="Hết hàng";
@@ -902,7 +902,7 @@ updateWeighStatus=function(t){
 };
 function weighTicketTone(t){
   return t.status==="Đã cân xong"?"green":t.status==="Hết hàng"?"red"
-    :t.status==="Đã đặt hàng"?"blue":t.status==="Đã hủy lấy"?"grey":"amber";
+    :t.status==="Đã đặt hàng"?"blue":(t.status==="Hủy"||t.status==="Đã hủy lấy")?"grey":"amber";
 }
 function weighTicketClass(t){
   var sts=t.lines.map(function(l){return l.st;});
@@ -911,7 +911,7 @@ function weighTicketClass(t){
   if(t.status==="Đã cân xong") return "st-da-can";
   if(t.status==="Hết hàng") return "st-het";
   if(t.status==="Đã đặt hàng") return "st-da-dat";
-  if(t.status==="Đã hủy lấy") return "st-huy-lay";
+  if(t.status==="Hủy"||t.status==="Đã hủy lấy") return "st-huy-lay";
   return "st-cho";
 }
 function weighSortForSale(list){
@@ -941,11 +941,9 @@ function weighLineActsHTML(t,l,i,mine){
     acts.push(["Đã đặt hàng","weigh-ordered",t.id+"|"+i,"primary","in"]);
     acts.push(["Hủy lấy","weigh-cancel-take",t.id+"|"+i,"danger-tinted","x"]);
     if(l.recall<2) acts.push(["Gọi lại cân","weigh-recall",t.id+"|"+i,"gray","refresh"]);
-  }else if(l.st==="da-dat"){
-    acts.push(["Hủy lấy","weigh-cancel-take",t.id+"|"+i,"danger-tinted","x"]);
-    if(l.recall<2) acts.push(["Gọi lại cân","weigh-recall",t.id+"|"+i,"gray","refresh"]);
-  }else if(l.st==="huy-lay"&&l.kg){
-    acts.push(["Xem ảnh cân","weigh-photo",t.id,"tinted","img"]);
+  }else if(l.st==="da-dat"||l.st==="huy-lay"){
+    /* June 20/12/2026: Đã đặt hàng và Hủy không còn nút thao tác. */
+    return "";
   }
   if(!acts.length) return "";
   return '<div class="weigh-tline-acts">'
@@ -961,7 +959,7 @@ function weighTicketCardHTML(t,mine){
     if(l.order) meta.push("Đơn "+l.order);
     if(l.takenBy) meta.push("Lấy bởi "+l.takenBy);
     if(l.hetReason&&l.st==="het") meta.push(l.hetReason);
-    if(l.cancelReason) meta.push("Lý do hủy lấy: "+l.cancelReason
+    if(l.cancelReason) meta.push("Lý do hủy: "+l.cancelReason
       +(l.cancelledBy?" · "+l.cancelledBy:""));
     if(l.recall) meta.push("Đã gọi lại cân "+l.recall+"/2 lần");
     return '<div class="weigh-tline st-'+esc(l.st)+'">'
