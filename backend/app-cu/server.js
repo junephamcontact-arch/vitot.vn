@@ -27973,7 +27973,7 @@ async function adminRevFlows(tk) {
     /* Khẩn cấp: thiếu key riêng vẫn ĐỌC hồ bằng key đồng bộ (chỉ đọc);
        ghi POS vẫn bắt buộc key riêng, thiếu thì hàng chờ Sheet. */
     const apiKey = ownApiKey || (emergencyActive('ship') ? (posSyncCfg().apiKey || '') : '');
-    if (!apiKey) return send(res, 200, { connected: false, emergency: emergencyActive('ship'), pool: [], packing: [], waiting: [], mine: [], exceptions: [], exceptionCount: 0, today: todayKey(), timezone: TZ, owner: { id: keyOwner.id, name: keyOwner.name },
+    if (!apiKey) return send(res, 200, { connected: false, emergency: emergencyActive('ship'), pool: [], packing: [], waiting: [], mine: [], autoReleased: [], exceptions: [], exceptionCount: 0, today: todayKey(), timezone: TZ, owner: { id: keyOwner.id, name: keyOwner.name },
       message: emergencyActive('ship') ? 'Chưa kết nối được tài khoản POS — vui lòng liên hệ Admin.' : '' });
     try {
       const shopId = shipPosShopOf(keyOwner.id);
@@ -28074,19 +28074,16 @@ async function adminRevFlows(tk) {
          sập + kích hoạt ghi bù hàng chờ ngay, không chờ tick phút. */
       if (!staleState.stale && posDownActive()) { posDownClear(); shipPosQueueReplaySoon(); }
       /* Thứ tự mine theo seq đã sắp ở trên (v3.58). */
-      /* Mục "Đơn đang giao" bám theo SỔ CLAIM, không bám danh sách 9
-         (.52 điều chỉnh 15:33): với mỗi đơn ship đang giữ, đọc trạng
-         thái POS HIỆN TẠI theo ID (pos_order.get). Còn ở 9 hoặc 2 (Đã
-         gửi hàng — Kho đã bấm) → hiện trong mine kèm trạng thái thật.
-         Chạm trạng thái cuối (3/6/7) → tự rời mine + XOÁ claim.
-         Key của ship KHÔNG đọc được đơn → đọc lại bằng key đồng bộ
-         trước khi dọn (.72): đơn chưa chạm trạng thái cuối thì giữ
-         claim + hiện thẻ key đồng bộ; cả hai key đều không đọc được
-         mới dọn như cũ. Trạng thái khác ngoài luồng chuẩn (0/1/8…):
-         giữ claim và vẫn hiện kèm trạng thái thật — xác nhận sẽ bị
-         server chặn kèm tên trạng thái (chỉ 9/2 mới xác nhận được). */
+      /* v79 June chốt: Ship chỉ hoạt động ở Đang đóng hàng (8) và
+         Chờ chuyển hàng (9), sau đó xác nhận kết quả. Poll hồ nhẹ
+         15 giây kiểm tra trạng thái POS hiện tại của từng claim;
+         đơn rời 8/9 (kể cả Đã gửi hàng 2) thì TỰ NHẢ GIỮ và biến
+         mất khỏi Đơn của tôi, không kẹt nút X. Chỉ tự nhả khi đọc
+         POS tươi xác nhận trạng thái khác; lỗi kết nối/stale giữ
+         nguyên claim + thẻ snapshot, không kết luận oan. */
       let claimsDirty = false;
-      const cleanedClaims = []; /* .15: claim bị tự dọn → ghi ended vào sổ lịch sử */
+      const cleanedClaims = []; /* claim chạm trạng thái cuối/không còn POS → ghi ended */
+      const autoReleased = []; /* v79: claim rời 8/9 → tự nhả, báo ngắn cho Ship */
       /* .73: snapshot dòng đang mở trong DB cho các claim của ship —
          dự phòng dựng thẻ khi MCP lỗi kết nối (không đọc được thẻ
          POS trực tiếp): dùng số đã chụp trong sổ + cờ stale, TUYỆT
@@ -28160,6 +28157,12 @@ async function adminRevFlows(tk) {
               if (sk) syncCard = await fetchShipPosOrderById(sk, shopId, c.orderId);
             } catch (e) { syncErr = e; syncCard = null; }
             if (syncCard && !POS_TERMINAL_STATES.includes(Number(syncCard.status))) {
+              if (![POS_ST_PACKING, POS_ST_WAITING].includes(Number(syncCard.status))) {
+                delete claims[shipPosClaimKey(shopId, c.orderId)];
+                claimsDirty = true;
+                autoReleased.push({ claim: c, card: syncCard });
+                return null;
+              }
               /* v160: gộp thẻ key ship + key đồng bộ, ưu tiên SĐT
                  đầy đủ của key nào có quyền xem; snapshot cũ có
                  SĐT đầy đủ cũng bù vào, không hiện số che sao. */
@@ -28182,17 +28185,30 @@ async function adminRevFlows(tk) {
              là nơi duy nhất quyết định (ghi bù / xung đột cho Vận
              đơn), tránh kết thúc lượt giữ hai lần hai cách. */
           const srPending = snapByOrder.get(Number(c.orderId));
-          if (srPending && String(srPending.pos_queue_status || '') === 'pending') {
-            if (card && !POS_TERMINAL_STATES.includes(Number(card.status))) {
-              return { ...card, claimedAt: c.at, claimedBy: { id: c.shipId, name: c.shipName }, posQueue: 'pending' };
-            }
+          const pendingQueue = !!(srPending && String(srPending.pos_queue_status || '') === 'pending');
+          if (pendingQueue && !card) {
+            /* Chưa đọc được POS nhưng không phải lỗi kết nối đã xử lí
+               ở trên: giữ snapshot, không tự nhả oan. */
             return { ...snapshotCardOf(c), claimedAt: c.at, claimedBy: { id: c.shipId, name: c.shipName } };
           }
           if (!card || POS_TERMINAL_STATES.includes(Number(card.status))) {
             delete claims[shipPosClaimKey(shopId, c.orderId)];
             claimsDirty = true;
             cleanedClaims.push({ claim: c, card });
+            autoReleased.push({ claim: c, card, ended: true });
             return null;
+          }
+          if (![POS_ST_PACKING, POS_ST_WAITING].includes(Number(card.status))) {
+            /* v79: ngoài 8/9 tự nhả ngay ở lượt poll này. Hàng chờ
+               ghi POS của lượt giữ bị hủy ở vòng ghi nền bên dưới,
+               không ghi tiếp cho đơn đã rời phạm vi Ship. */
+            delete claims[shipPosClaimKey(shopId, c.orderId)];
+            claimsDirty = true;
+            autoReleased.push({ claim: c, card, pendingQueue });
+            return null;
+          }
+          if (pendingQueue) {
+            return { ...card, claimedAt: c.at, claimedBy: { id: c.shipId, name: c.shipName }, posQueue: 'pending' };
           }
           return { ...card, claimedAt: c.at, claimedBy: { id: c.shipId, name: c.shipName }, posQueue: '' };
         }));
@@ -28205,6 +28221,17 @@ async function adminRevFlows(tk) {
       for (const cc of cleanedClaims) {
         const endedAt = new Date().toISOString();
         shipHistEnqueue('ghi kết thúc claim tự dọn (tải đơn)', () => shipHistRecordEnded({ claim: cc.claim, card: cc.card, at: endedAt }));
+      }
+      for (const ar of autoReleased) {
+        if (ar.ended) { shipHistEnqueue('hủy hàng chờ claim đã kết thúc (poll hồ Ship)', () => shipPosQueueCancelForUnclaim(ar.claim)); continue; }
+        const releasedAt = new Date().toISOString();
+        shipHistEnqueue('tự nhả giữ đơn rời 8/9 (poll hồ Ship)', async () => {
+          await shipPosQueueCancelForUnclaim(ar.claim);
+          await shipHistRecordUnclaim({ claim: ar.claim, actor: { id: 'system', name: 'Hệ thống' }, at: releasedAt });
+          await emergencyShipRecord({ action: 'unclaim', shopId: Number(ar.claim.shopId) || shopId, orderId: Number(ar.claim.orderId), user: keyOwner, shipId: ar.claim.shipId, shipName: ar.claim.shipName, note: 'Tự nhả giữ: đơn rời Đang đóng hàng/Chờ chuyển hàng, POS hiện ' + (ar.card ? posStatusLabel(ar.card) : 'không rõ') }).catch(e => console.error('[emergency] ghi tự nhả giữ lỗi:', e.message));
+        });
+        audit(req, keyOwner, 'Ship POS — tự nhả giữ đơn rời 8/9',
+          `Đơn ${ar.claim.orderId} (shop ${shopId}): POS hiện ${ar.card ? posStatusLabel(ar.card) : 'không rõ'} nên hệ thống tự nhả giữ của ship ${ar.claim.shipName}, đơn rời Đơn của tôi`);
       }
       const mine = mineCards.filter(Boolean);
       const evidenceByOrder = await evidencePromise;
@@ -28300,6 +28327,7 @@ async function adminRevFlows(tk) {
           mine: mineToday.length, exceptions: exceptionCards.length },
         fetchedAt: new Date().toISOString(),
         packing, waiting: waitingCompact, mine: mineToday,
+        autoReleased: autoReleased.map(ar => ({ orderId: Number(ar.claim.orderId), code: String(ar.claim.orderId), status: ar.card ? Number(ar.card.status) : null, statusName: ar.card ? posStatusLabel(ar.card) : 'không còn trên POS' })),
         exceptions: exceptionCards, exceptionCount: exceptionCards.length,
         today: shipToday, timezone: TZ,
         total: pool.length + mineToday.length, owner: { id: keyOwner.id, name: keyOwner.name }, stale: staleState.stale, staleAt: staleState.stale && staleState.staleAt ? new Date(staleState.staleAt).toISOString() : null }, { etag: true });
