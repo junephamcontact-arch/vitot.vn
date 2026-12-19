@@ -430,7 +430,10 @@ async function apiAddSheet(sheetId, title) {
   return r;
 }
 function logDryWrite(kind, sheetId, tab, payload) {
-  console.log(`[DRY-RUN] ${kind} sheet=${sheetId} tab=${tab} :: ${JSON.stringify(payload)}`);
+  const safe = JSON.stringify(payload)
+    .replace(/pinenc\$v1\$[A-Za-z0-9_.-]+/g, 'pinenc$[đã che]')
+    .replace(/scrypt\$[^"\s]+/g, 'scrypt$[đã che]');
+  console.log(`[DRY-RUN] ${kind} sheet=${sheetId} tab=${tab} :: ${safe}`);
 }
 async function apiValuesAppend(sheetId, tab, rows, raw) {
   if (DRY_RUN) { logDryWrite('APPEND', sheetId, tab, rows); return { updatedRange: `'${tab}'!A1`, updatedRows: rows.length }; }
@@ -19968,6 +19971,13 @@ async function api(req, res, url) {
     if (loginBlocked(ip)) return send(res, 429, { error: 'Quá nhiều lần nhập sai PIN. Vui lòng thử lại sau ít phút.', code: 'IP_BLOCKED', lockMinutesLeft: Math.ceil(loginBlockLeft(ip) / 60000) });
     const deviceOwner = deviceOwnerStaff(deviceId);
     let staff = await findStaffByPin(pin, deviceOwner && deviceOwner.id);
+    if (!staff && systemPgActive() && Date.now() - (state._staffReloadAt || 0) > 2000) {
+      /* v44: nhân viên vừa tạo/tự cấp PIN trực tiếp Neon đăng nhập
+         ngay, không chờ đệm HR hết hạn. */
+      state._staffReloadAt = Date.now();
+      try { await refreshHr(true); } catch (e) { console.error('[login] nạp lại nhân sự lỗi:', e.message); }
+      staff = await findStaffByPin(pin, deviceOwner && deviceOwner.id);
+    }
     let tempLogin = null;
     if (!staff && /^\d{6}$/.test(String(pin || ''))) {
       tempLogin = await tempPinLoginRecord(pin);
@@ -29326,8 +29336,24 @@ async function adminRevFlows(tk) {
   if (p === '/api/staff/pin/reveal' && method === 'POST') {
     if (!needAdmin(req, res)) return;
     const b = await readBody(req);
-    const target = state.staff.find(s => s.id === String(b.id || ''));
-    if (!target) return send(res, 404, { error: 'Không tìm thấy nhân viên.' });
+    let target = state.staff.find(s => s.id === String(b.id || ''));
+    if (!target && b.name) {
+      /* v44: dòng giao diện thiếu legacy_id vẫn tra đúng người theo
+         tên+bộ phận; chưa thấy thì nạp lại nhân sự (người vừa tạo
+         trực tiếp Neon) rồi tra lần nữa. */
+      const normName = v => String(v || '').toLowerCase().normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]/g, '');
+      const findByName = () => {
+        const byName = state.staff.filter(s => normName(s.name) === normName(b.name));
+        const byDept = byName.filter(s => !b.dept || s.dept === String(b.dept)
+          || deptOfBoPhan(s.boPhan).key === String(b.dept)
+          || normName(s.boPhan) === normName(b.dept));
+        return byDept.length === 1 ? byDept[0] : (byName.length === 1 ? byName[0] : null);
+      };
+      target = findByName();
+      if (!target) { try { await refreshHr(true); } catch {} target = findByName(); }
+    }
+    if (!target) return send(res, 404, { error: 'Không tìm thấy tài khoản đăng nhập của nhân viên này. Lưu lại nhân sự để hệ thống tự cấp mã đăng nhập.' });
     /* June chốt 17/12/2026: modal PIN nhân viên bỏ ô PIN Admin; vẫn chỉ Admin tuyệt đối + audit, không log giá trị PIN. */
     const st = staffPinStatus(target);
     let pin = '', kind = st.pinKind;
