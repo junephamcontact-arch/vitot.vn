@@ -2825,13 +2825,14 @@ async function runArchiveExport(trigger, account) {
 }
 let archiveTickBusy = false;
 
-/* ---- .75 B3 (June duyệt): RETENTION nhật ký — audit 12 tháng,
-   login 6 tháng, thông báo ĐÃ ĐỌC 3 tháng (chưa đọc giữ vô hạn).
-   Xóa theo lô 1000 dòng, chỉ dòng có ngày đọc được và quá mốc;
-   ngày không đọc được thì GIỮ (không xóa mù). Chạy 1 lần/ngày
-   trong nhịp bảo trì archiveTick + lượt đầu sau khởi động. Số dòng
-   đã dọn ghi console + audit (dòng audit mới nằm trong hạn). ---- */
-const RETENTION_DAYS = { audit: 365, login: 183, notifications: 90 };
+/* ---- RETENTION: audit 12 tháng, login 6 tháng. Thông báo theo
+   June chốt 20/12/2026: chỉ lưu trong ngày Asia/Bangkok, sang
+   ngày mới tự xóa dòng notifications trước hôm nay (cả đã đọc và
+   chưa đọc) để nhẹ dữ liệu. CHỈ xóa bảng notifications, không
+   xóa việc/chứng từ/phiếu liên quan. Ngày không đọc được thì
+   GIỮ (không xóa mù). Chạy 1 lần/ngày + lượt đầu sau khởi động
+   + lần mở Thông báo đầu tiên của ngày. ---- */
+const RETENTION_DAYS = { audit: 365, login: 183 };
 let retentionPurgeLastDate = '';
 async function retentionPurgeTable(table, days, extraWhere) {
   const cutoff = addDaysKey(todayKey(), -days);
@@ -2850,6 +2851,36 @@ async function retentionPurgeTable(table, days, extraWhere) {
   }
   return total;
 }
+async function retentionPurgeNotificationsBeforeToday() {
+  const today = todayKey(); /* todayKey theo Asia/Bangkok */
+  let total = 0, lastId = 0;
+  for (;;) {
+    const rows = (await dbQuery(
+      'SELECT id, at_text FROM notifications WHERE id > $1 ORDER BY id ASC LIMIT 1000',
+      [lastId])).rows;
+    if (!rows.length) break;
+    lastId = Number(rows[rows.length - 1].id) || lastId;
+    const ids = rows.filter(r => {
+      const k = auditTimeKey(r.at_text);
+      return !!k && k.slice(0, 10) < today;
+    }).map(r => Number(r.id));
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200);
+      await dbQuery(
+        `DELETE FROM notifications WHERE id IN (${chunk.map((_, j) => '$' + (j + 1)).join(',')})`,
+        chunk);
+    }
+    total += ids.length;
+    if (rows.length < 1000) break;
+  }
+  if (total && Array.isArray(state.messages)) {
+    state.messages = state.messages.filter(m => {
+      const k = auditTimeKey(m.time);
+      return !k || k.slice(0, 10) >= today;
+    });
+  }
+  return total;
+}
 async function maybeRetentionPurge() {
   try {
     if (!dbConfigured() || !systemPgActive()) return null;
@@ -2860,11 +2891,11 @@ async function maybeRetentionPurge() {
     const counts = {
       audit: await retentionPurgeTable('audit_log', RETENTION_DAYS.audit),
       login: await retentionPurgeTable('login_log', RETENTION_DAYS.login),
-      notifications: await retentionPurgeTable('notifications', RETENTION_DAYS.notifications, 'WHERE read = true')
+      notifications: await retentionPurgeNotificationsBeforeToday()
     };
     if (counts.audit || counts.login || counts.notifications) {
-      console.log(`[retention] đã dọn audit ${counts.audit} · login ${counts.login} · thông báo đã đọc ${counts.notifications} dòng quá hạn.`);
-      try { recordAudit('Hệ thống', 'Dọn nhật ký quá hạn lưu trữ', `Audit quá ${RETENTION_DAYS.audit} ngày: ${counts.audit} dòng · Đăng nhập quá ${RETENTION_DAYS.login} ngày: ${counts.login} dòng · Thông báo đã đọc quá ${RETENTION_DAYS.notifications} ngày: ${counts.notifications} dòng`); } catch { /* audit lỗi không chặn dọn */ }
+      console.log(`[retention] đã dọn audit ${counts.audit} · login ${counts.login} · thông báo trước hôm nay ${counts.notifications} dòng.`);
+      try { recordAudit('Hệ thống', 'Dọn nhật ký quá hạn lưu trữ', `Audit quá ${RETENTION_DAYS.audit} ngày: ${counts.audit} dòng · Đăng nhập quá ${RETENTION_DAYS.login} ngày: ${counts.login} dòng · Thông báo trước hôm nay (Asia/Bangkok): ${counts.notifications} dòng · chỉ xóa thông báo, không xóa việc/chứng từ liên quan`); } catch { /* audit lỗi không chặn dọn */ }
       try { state.messages = await pgReadMessages(); } catch { /* gương tin nhắn làm mới ở refreshHr sau */ }
     }
     return counts;
@@ -25655,6 +25686,7 @@ async function adminRevFlows(tk) {
 
   /* ---- Thông báo & tin nhắn nội bộ ---- */
   if (p === '/api/messages' && method === 'GET') {
+    await maybeRetentionPurge().catch(() => null); /* v60: sang ngày mới dọn thông báo cũ ngay lần mở đầu */
     await refreshHr(false); // .81: tin nhắn + nhân sự làm mới theo TTL 25s
     /* v151: Thông báo chỉ nhắn tin bộ phận + phạt (June chốt
        14:05 17/12/2026); đăng nhập xem ở Theo dõi thao tác. */
