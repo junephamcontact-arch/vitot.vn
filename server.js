@@ -4297,6 +4297,70 @@ function serveFile(req, res, filePath, stat) {
   fs.createReadStream(filePath).pipe(res);
 }
 
+
+/* ===== Bản xem trước gộp backend app cũ (v34) =====
+   Giao diện demo ở app này; tài khoản/PIN/Neon/POS/chức năng nghiệp vụ
+   do backend app cũ quyết định qua VITOT_UPSTREAM. Mặc định CHỈ ĐỌC:
+   GET /api/legacy/* được chuyển tiếp kèm token phiên phía server;
+   ghi bị chặn 423 để xem trước không đổi dữ liệu thật. Chỉ khi June
+   chốt mở ghi mới đặt VITOT_PREVIEW_WRITES=1. Mã backend cũ nguyên bản
+   nằm ở backend/app-cu/ để chuyển sang GitHub vitot.vn khi chốt. */
+const PREVIEW_WRITES = process.env.VITOT_PREVIEW_WRITES === '1';
+const LEGACY_READ_PREFIXES = [
+  '/api/bootstrap','/api/dashboard','/api/departments','/api/staff',
+  '/api/att/','/api/attendance','/api/messages','/api/reminders',
+  '/api/procedures','/api/permissions','/api/audit','/api/sale',
+  '/api/kho/','/api/ship-pos/','/api/ship-home/','/api/ship-stats',
+  '/api/ship-history','/api/emergency/','/api/admin/','/api/settings',
+  '/api/pos-sync/status','/api/db4/status'
+];
+const LEGACY_DEPT_ENDPOINTS = {
+  admin:['/api/dashboard','/api/staff','/api/settings/connections-status'],
+  giamdoc:['/api/dashboard','/api/staff'],
+  quantri:['/api/dashboard','/api/audit'],
+  hcns:['/api/staff','/api/att/board','/api/att/report'],
+  sale:['/api/sale/overview','/api/sale/schedule','/api/att/mine'],
+  kho:['/api/kho/dashboard','/api/kho/inventory','/api/kho/slips'],
+  vandon:['/api/ship-pos/orders','/api/ship-home/dvvc/orders'],
+  ship:['/api/ship-pos/my-today','/api/ship-pos/my-stats','/api/ship-pos/cod-recon'],
+  thungan:['/api/emergency/cod','/api/ship-pos/cod-recon'],
+  ketoan:['/api/emergency/cod','/api/ship-pos/cod-recon'],
+  'ketoan-th':['/api/admin/profit','/api/dashboard'],
+  mkt:['/api/sale/overview'],
+  shopee:['/api/pos-sync/status','/api/dashboard']
+};
+async function handleLegacy(req,res,url){
+  const sess=getSession(req);
+  if(!sess) return sendJson(req,res,401,{error:'Chưa đăng nhập.',code:'NO_SESSION'});
+  const user=await resolveSessionUser(req,sess).catch(()=>null);
+  if(!user) return sendJson(req,res,401,{error:'Phiên đã hết hạn, nhập PIN để đăng nhập lại.',code:'SESSION_EXPIRED'});
+  if(url.pathname==='/api/legacy/status'){
+    return sendJson(req,res,200,{ok:true,preview:true,version:APP_VERSION,
+      upstream:new URL(UPSTREAM).host,dept:user.dept,writesEnabled:PREVIEW_WRITES,
+      endpoints:LEGACY_DEPT_ENDPOINTS[user.dept]||[]});
+  }
+  const target=url.pathname.replace(/^\/api\/legacy/,'/api')+(url.search||'');
+  const targetPath=target.split('?')[0];
+  if(req.method!=='GET' && !PREVIEW_WRITES){
+    return sendJson(req,res,423,{ok:false,code:'PREVIEW_READ_ONLY',
+      error:'Bản xem trước đang chỉ đọc, chưa ghi dữ liệu thật.'});
+  }
+  if(req.method==='GET' && !LEGACY_READ_PREFIXES.some(x=>targetPath===x||targetPath.startsWith(x))){
+    return sendJson(req,res,403,{ok:false,error:'Chức năng này chưa mở trong bản xem trước.'});
+  }
+  let body=null;
+  if(req.method!=='GET' && req.method!=='HEAD'){
+    body=await readBody(req,1024*1024).catch(err=>({__err:err.message}));
+    if(body.__err) return sendJson(req,res,400,{error:body.__err});
+  }
+  try{
+    const up=await upstream(req,req.method,target,body,sess.rec.token);
+    const j=Object.assign({},up.json||{});
+    if(j.error) j.error=cleanAuthError(j.error,'Chưa thực hiện được, đã báo Admin.');
+    return sendJson(req,res,up.status,j);
+  }catch(err){ return sendJson(req,res,502,{error:err.message,code:'UPSTREAM_DOWN'}); }
+}
+
 const server = http.createServer((req, res) => {
   let url;
   try {
@@ -4312,11 +4376,20 @@ const server = http.createServer((req, res) => {
       ok: ready,
       service: 'vitot-vn',
       status: ready ? 'ok' : 'build-missing',
-      version: APP_VERSION
+      version: APP_VERSION,
+      previewMergedBackend: true,
+      previewWritesEnabled: PREVIEW_WRITES
     });
     return;
   }
 
+  if (url.pathname.startsWith('/api/legacy/')) {
+    handleLegacy(req, res, url).catch(err => {
+      console.error('[legacy]', err && err.message);
+      if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
+    });
+    return;
+  }
   if (url.pathname.startsWith('/api/auth/')) {
     handleAuth(req, res, url).catch(err => {
       console.error('[auth]', err && err.message);

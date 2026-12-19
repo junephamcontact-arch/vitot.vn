@@ -1738,6 +1738,8 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
                 :JSON.parse(JSON.stringify(v)));
             });
           });
+          if(typeof clearSettingsTouched==="function")
+            dirty.forEach(clearSettingsTouched);
         }catch(err){}
         vtLeaveOk=true;
         window.__vtSettingsLeaveOk=true;
