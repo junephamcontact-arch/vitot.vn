@@ -1,0 +1,207 @@
+/* ============================================================
+   MÀN LỚN >=1440: tận dụng bề rộng, biểu đồ cao hơn
+   ============================================================ */
+@media (min-width:1440px){
+  :root{--sidebar-w:256px;--content-max:1560px}
+  .shell{max-width:1920px}
+  .shell.mobile{max-width:420px}
+  .content{padding:26px 28px 32px}
+  .bento,.cards,.kpi-grid,.qt-dash-grid{gap:16px}
+  .func-grid{grid-template-columns:repeat(auto-fill,
+    minmax(186px,1fr))}
+  .kpi .num{font-size:clamp(26px,1.7vw,32px)}
+  .vt-cols{min-height:220px}
+  .vt-donut-box{width:172px}
+}
+@media print{
+  .vt-rchart{break-inside:avoid}
+  .toolbar,.tabbar{display:none!important}
+}
+
+/* Bổ sung: lưới 2 biểu đồ tổng quan + chi tiết */
+.vt-rchart{margin-bottom:14px}
+.vt-rchart-grid{display:grid;gap:14px;margin-bottom:14px;
+  grid-template-columns:minmax(0,1fr)}
+.vt-rchart-grid>.vt-rchart{margin-bottom:0;height:100%}
+@media (min-width:1024px){
+  .vt-rchart-grid.two{grid-template-columns:minmax(0,1.45fr)
+    minmax(0,1fr)}
+}
+.shell.mobile .vt-rchart-grid.two{grid-template-columns:minmax(0,1fr)}
+
+/* Sàn chữ đọc được: thắng các rule co chữ của lớp cũ */
+.shell.mobile .ship-card .row-actions.ship-result-actions .btn,
+.ship-card .row-actions.ship-result-actions .btn{
+  font-size:clamp(11.5px,3.4cqw,13px)}
+.shell.mobile .weigh-actions .btn,.weigh-actions .btn{
+  font-size:clamp(11.5px,4.2cqw,13px)}
+.ship-card .pill,.pill{font-size:11.5px}
+.nav-item .bdg,.nav-group-btn .bdg,.tabbar .bdg,.bell-bdg,
+.func-grid .bdg,.func-row .bdg{font-size:11px;min-width:19px;
+  height:19px}
+.cal-day .today-tag{font-size:11px}
+#content .fine-sub{font-size:11.5px}
+.kpi .num small,.sm-stat small,.dept-metric small,.num small{
+  font-size:max(12px,.55em)}
+.shell.rail .nav-item .bdg,.shell.rail .nav-group-btn .bdg{
+  font-size:11px;min-width:19px;height:19px}
+.shell.mobile .seg button{min-height:44px}
+
+/* ============================================================
+   CHUẨN HÓA VỊ TRÍ BOX THÔNG BÁO TOÀN HỆ THỐNG
+   (19/12/2026, CHỈ DEMO)
+   Một component dùng chung cho mọi Dialog · Modal · Confirm ·
+   Alert · Warning · Error · Success · Popup nhập liệu/chỉnh
+   sửa của 13 phân hệ: .scrim (overlay) > .modal (box) và
+   .toasts > .toast. Tất cả nằm chính giữa viewport theo cả
+   hai trục trên PC · Laptop · Tablet · Mobile: overlay fixed
+   phủ toàn bộ visual viewport (bám --vt-vv-top/left/--vt-vvh
+   nên bàn phím mở vẫn căn giữa vùng nhìn thấy), không phụ
+   thuộc sidebar, container nội dung, header/footer hay vị trí
+   cuộn trang; không còn bottom sheet/dính đáy/góc màn hình.
+   Box rộng 380–480px tùy loại (form rộng/báo cáo giữ khổ
+   riêng), mobile chừa lề 16px hai bên, cao tối đa viewport
+   trừ 32px, nội dung dài chỉ cuộn trong thân box. Drawer
+   trung tâm thông báo, menu neo theo nút bấm và alert inline
+   trong nội dung giữ nguyên thiết kế riêng. Không đổi logic,
+   dữ liệu, quyền hay nội dung thông báo.
+   ============================================================ */
+.scrim,body.mobile-mode .scrim{
+  position:fixed;top:var(--vt-vv-top,0px);left:var(--vt-vv-left,0px);
+  right:auto;bottom:auto;width:100vw;height:var(--vt-vvh,100dvh);
+  z-index:9990;display:flex;align-items:center;justify-content:center;
+  padding:16px;box-sizing:border-box;overscroll-behavior:contain}
+.modal,.shell.mobile .modal,body.mobile-mode .modal{
+  width:min(480px,100%);max-width:100%;margin:auto;box-sizing:border-box;
+  max-height:calc(var(--vt-vvh,100dvh) - 32px);
+  border-radius:var(--vt-n-radius-lg,16px);
+  background:#FFFFFF;color:#17231B;
+  font-family:"Be Vietnam Pro",Inter,system-ui,sans-serif}
+.modal.vt-confirm{width:min(440px,100%)}
+.modal.wide{width:min(860px,100%)}
+.modal.report-wide{width:min(920px,100%)}
+/* Khung xem trước Mobile trên PC: box vẫn giữa viewport,
+   khổ co trong khung điện thoại 420px (lề 16px mỗi bên) */
+body.mobile-mode .modal,body.mobile-mode .modal.wide,
+body.mobile-mode .modal.report-wide,
+body.mobile-mode .modal.vt-confirm{width:min(388px,100%)}
+/* Đầu + chân đứng yên, chỉ thân box cuộn khi nội dung dài */
+.modal>h3,.modal>.m-sub,.modal .modal-title-row{flex:none}
+#modalBody{flex:1 1 auto;min-height:0;overflow-y:auto;
+  overscroll-behavior:contain}
+.modal-foot{flex:none;flex-wrap:wrap;padding-bottom:0}
+.modal-foot .btn{min-width:0;white-space:normal;
+  overflow-wrap:anywhere}
+@media (max-width:767px){
+  .scrim{padding:16px}
+  .modal,.modal.wide,.modal.report-wide,.modal.vt-confirm{
+    width:100%;max-width:100%;
+    max-height:calc(var(--vt-vvh,100dvh) - 32px);
+    border-radius:var(--vt-n-radius-lg,16px)}
+  .modal-foot .btn{flex:1 1 0;min-width:0}
+}
+body.mobile-mode .modal-foot .btn{flex:1 1 0;min-width:0}
+
+/* Toast Success/Warning/Error/Info/Loading: cùng nguyên tắc
+   căn giữa viewport, xếp chồng tại tâm, không dính góc/đáy.
+   Lớp phủ không chặn thao tác quanh box; chỉ box nhận chạm. */
+.toasts,body.mobile-mode .toasts,body.cfg-on .toasts,
+body.cfg-on.mobile-mode .toasts,body.vt-modal-open .toasts,
+body.mobile-mode.vt-modal-open .toasts{
+  position:fixed;top:var(--vt-vv-top,0px);left:var(--vt-vv-left,0px);
+  right:auto;bottom:auto;transform:none;
+  width:100vw;height:var(--vt-vvh,100dvh);max-height:none;
+  z-index:10000;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:8px;
+  padding:16px;box-sizing:border-box;overflow:visible;
+  pointer-events:none}
+.toast{
+  pointer-events:auto;
+  width:min(420px,100%);max-width:100%;margin:0;box-sizing:border-box;
+  flex:0 1 auto;min-height:0;
+  max-height:calc(var(--vt-vvh,100dvh) - 32px);
+  overflow-y:auto;overscroll-behavior:contain;
+  background:#FFFFFF;color:#17231B;border-radius:var(--vt-n-radius,12px);
+  font-family:"Be Vietnam Pro",Inter,system-ui,sans-serif}
+body.mobile-mode .toast{width:min(388px,100%)}
+@media (max-width:767px){
+  .toasts{padding:16px}
+  .toast{width:100%}
+}
+
+/* Overlay đăng nhập/khóa vị trí: thẻ luôn chính giữa viewport,
+   tự cuộn trong thẻ khi màn hình thấp */
+.overlay{align-items:center;justify-items:center}
+.overlay-card{margin:auto;box-sizing:border-box;
+  max-height:calc(var(--vt-vvh,100dvh) - 32px);overflow-y:auto;
+  overscroll-behavior:contain}
+
+/* ============================================================
+   BỐN NÚT THAO TÁC ĐƠN HÀNG MỘT HÀNG NGANG DUY NHẤT
+   (19/12/2026, CHỈ DEMO)
+   Đã nhận · Hủy · Hoàn · Hoàn 1 phần trên thẻ đơn Ship luôn
+   cùng một hàng ở PC · Laptop · Tablet · Mobile: flex nowrap,
+   chia đều chiều rộng, không rơi hàng hai (ghi đè lưới 2 cột
+   của lớp responsive cũ khi thẻ hẹp), không cuộn ngang trang,
+   không ẩn nút. Chữ tự co theo bề rộng thẻ (cqw) với sàn đọc
+   được, thẻ rất hẹp thì nhãn xuống dòng trong nút thay vì
+   tràn/cắt chữ. Cao tối thiểu 40px (mobile 44px vùng chạm),
+   gap nhỏ. Giữ nguyên chức năng, màu, xác nhận và dòng COD
+   phía trên.
+   ============================================================ */
+.ship-card .row-actions.ship-result-actions{
+  display:flex;flex-wrap:nowrap;gap:6px;align-items:stretch;
+  width:100%;min-width:0;box-sizing:border-box}
+.ship-card .row-actions.ship-result-actions .btn,
+.shell.mobile .ship-card .row-actions.ship-result-actions .btn{
+  flex:1 1 0;min-width:0;min-height:40px;height:auto;
+  padding:6px 3px;gap:3px;box-sizing:border-box;
+  white-space:normal;overflow:hidden;letter-spacing:-.2px;
+  font-size:clamp(11px,3.2cqw,13px);line-height:1.2;text-align:center}
+.ship-card .row-actions.ship-result-actions .btn svg.ic,
+.shell.mobile .ship-card .row-actions.ship-result-actions .btn svg.ic{
+  flex:none;width:12px;height:12px}
+.ship-card .row-actions.ship-result-actions .btn .btn-label{
+  min-width:0;white-space:normal;overflow:visible;
+  text-overflow:clip;overflow-wrap:break-word;line-height:1.2}
+@media (max-width:767px){
+  .ship-card .row-actions.ship-result-actions{gap:4px}
+  .ship-card .row-actions.ship-result-actions .btn{min-height:44px}
+}
+.shell.mobile .ship-card .row-actions.ship-result-actions{gap:4px}
+.shell.mobile .ship-card .row-actions.ship-result-actions .btn{
+  min-height:44px}
+@container (max-width:360px){
+  .ship-card .row-actions.ship-result-actions{gap:4px}
+  .ship-card .row-actions.ship-result-actions .btn{
+    font-size:clamp(10.5px,3.3cqw,11.5px);padding-inline:2px}
+  .ship-card .row-actions.ship-result-actions .btn svg.ic{
+    width:11px;height:11px}
+}
+
+/* ============================================================
+   CHIỀU CAO 4 NÚT KẾT QUẢ = NÚT CHỤP ẢNH ĐƠN HÀNG
+   (19/12/2026, CHỈ DEMO)
+   Hàng Đã nhận · Hủy · Hoàn · Hoàn 1 phần cao đúng bằng nút
+   chính của thẻ (Chụp ảnh đơn hàng / Giữ đơn) ở mọi màn:
+   PC 28px, mobile 32px — thay cho min-height 40/44px của khối
+   trên. Đệm dọc và khoảng dòng thu lại để nhãn "Hoàn 1 phần"
+   xuống 2 dòng vẫn nằm trọn trong nút, không cắt chữ; vùng
+   chạm mobile giữ bằng đệm trong suốt ::after như cũ. Bố cục
+   1 hàng ngang, chức năng, màu và xác nhận giữ nguyên.
+   ============================================================ */
+.ship-card .row-actions:not(.ship-result-actions) .btn,
+.ship-card .row-actions.ship-result-actions .btn{
+  height:28px;min-height:28px}
+.ship-card .row-actions.ship-result-actions .btn{
+  padding-top:1px;padding-bottom:1px;line-height:1.1}
+.ship-card .row-actions.ship-result-actions .btn .btn-label{
+  line-height:1.1}
+.shell.mobile .ship-card .row-actions:not(.ship-result-actions) .btn,
+.shell.mobile .ship-card .row-actions.ship-result-actions .btn{
+  height:32px;min-height:32px}
+@media (max-width:767px){
+  .ship-card .row-actions:not(.ship-result-actions) .btn,
+  .ship-card .row-actions.ship-result-actions .btn{
+    height:32px;min-height:32px}
+}

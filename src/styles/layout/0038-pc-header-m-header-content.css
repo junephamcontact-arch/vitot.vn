@@ -1,0 +1,14 @@
+.pc-header,.m-header,.content{position:relative;z-index:1}
+.content{padding:22px 24px 28px}
+
+/* Sidebar xanh sâu + rau củ mờ ở đáy, tài khoản cố định cuối */
+.sidebar,.ds-nav-drawer:not(.vt-nc-drawer){
+  position:relative;isolation:isolate;color:#EAF7EC;
+  background:
+    radial-gradient(340px 260px at 110% -6%,rgba(126,204,146,.34),
+      rgba(126,204,146,0) 64%),
+    linear-gradient(180deg,
+      color-mix(in srgb,var(--side) 90%,#22B14C) 0%,
+      var(--side) 46%,
+      color-mix(in srgb,var(--side) 68%,#03240F) 100%)!important}
+.sidebar{overflow:hidden}

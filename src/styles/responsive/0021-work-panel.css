@@ -1,0 +1,201 @@
+/* ===== Màn chính theo việc từng bộ phận + kiến trúc dữ liệu
+   (June lệnh 11:22 18/12/2026; 11:53 bỏ dải chip nhịp dữ
+   liệu mọi bộ phận): 5 số chính, VIỆC CẦN LÀM NGAY thao tác 1 bước, BÀN GIAO
+   NHẬN/GỬI, NGOẠI LỆ QUAY VỀ, BÁO CÁO. Sáng, nút nhỏ, tiêu đề
+   IN HOA, không chữ mô tả nhỏ. PC tùy chỉnh, Mobile tự theo. */
+.work-panel{border-color:var(--border-strong)}
+.work-row{display:grid;grid-template-columns:10px minmax(0,1fr) auto auto;
+  gap:10px;align-items:center;padding:9px 2px;
+  border-bottom:1px solid var(--border)}
+.work-row:last-child{border-bottom:0}
+.work-prio{width:10px;height:10px;border-radius:50%;flex:none}
+.work-prio.p1{background:var(--danger)}
+.work-prio.p2{background:var(--orange)}
+.work-prio.p3{background:var(--primary)}
+.work-main{min-width:0}
+.work-main b{display:block;font-size:15.5px;line-height:1.35;
+  overflow-wrap:anywhere}
+.work-val{font-weight:800;font-size:15px;text-align:right;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.hand-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;
+  gap:10px;align-items:center;padding:9px 2px;
+  border-bottom:1px solid var(--border)}
+.hand-row:last-child{border-bottom:0}
+.dir-chip{font-size:12px;font-weight:800;letter-spacing:.03em;
+  border-radius:999px;padding:2px 9px;white-space:nowrap}
+.dir-chip.nhan{background:#e3ecfd;color:#1d4ed8}
+.dir-chip.gui{background:var(--primary-soft);color:var(--primary-strong)}
+.hand-main{min-width:0}
+.hand-main b{display:block;font-size:15.5px;line-height:1.35;
+  overflow-wrap:anywhere}
+.hand-val{font-weight:700;font-size:14.5px;text-align:right;
+  color:var(--muted);overflow-wrap:anywhere}
+.report-chips{display:flex;flex-wrap:wrap;gap:8px}
+.shell.mobile .work-row,.shell.mobile .hand-row{
+  grid-template-columns:10px minmax(0,1fr) auto}
+.shell.mobile .hand-row{grid-template-columns:auto minmax(0,1fr) auto}
+.shell.mobile .work-val,.shell.mobile .hand-val{
+  grid-column:2;text-align:left}
+.shell.mobile .work-row .btn,.shell.mobile .hand-row .btn{
+  grid-column:3;grid-row:1}
+@media (max-width:760px){
+  .work-row{grid-template-columns:10px minmax(0,1fr) auto}
+  .hand-row{grid-template-columns:auto minmax(0,1fr) auto}
+  .work-val,.hand-val{grid-column:2;text-align:left}
+  .work-row .btn,.hand-row .btn{grid-column:3;grid-row:1}
+}
+
+
+/* ===== Tách chữ gần nhau + dàn đều ô trống (June lệnh 11:36
+   18/12/2026): khoảng cách chữ/icon/nhãn/nút rõ ràng, thẻ và
+   panel cân đối hai phía PC/Mobile, không tràn ngang. Sale
+   nhập dữ liệu độc lập, không nối POS. Sáng, nút nhỏ bo 10px. */
+/* Tiêu đề panel: icon · chữ · nhãn cách đều, nhãn sát lề phải */
+.panel-head{gap:10px;flex-wrap:wrap}
+.panel-head h3{flex:1 1 auto}
+.panel-head .pill{margin-left:auto}
+b+.pill,.dt-code+.dt-err-name{margin-left:7px}
+.kpi .lbl{gap:7px}
+.btn{gap:7px}
+.btn .btn-label{min-width:0;overflow-wrap:break-word}
+/* Thẻ số: 4 thẻ dàn đều 4 cột, không chừa khoảng trống lệch */
+.kpi-grid.admin-kpis:has(>.kpi:nth-child(4):last-child){
+  grid-template-columns:repeat(4,minmax(0,1fr))!important}
+@media (max-width:980px) and (min-width:761px){
+  .kpi-grid.admin-kpis:has(>.kpi:nth-child(4):last-child){
+    grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+.shell.mobile .kpi-grid.admin-kpis:has(>.kpi:nth-child(4):last-child){
+  grid-template-columns:repeat(2,minmax(0,1fr))!important}
+.shell.mobile .kpi-grid.admin-kpis:has(>.kpi:nth-child(4):last-child)
+  .kpi:first-child{grid-column:auto}
+@media (max-width:760px){
+  .kpi-grid.admin-kpis:has(>.kpi:nth-child(4):last-child){
+    grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .kpi-grid.admin-kpis:has(>.kpi:nth-child(4):last-child)
+    .kpi:first-child{grid-column:auto}}
+.kpi{display:flex;flex-direction:column;justify-content:center;gap:2px}
+/* Panel cặp đôi cao bằng nhau, cột phải chia đều khoảng trống */
+.bento{align-items:stretch}
+.bento>*{min-width:0;display:flex;flex-direction:column;gap:10px}
+.bento>.panel{height:100%}
+.bento>div>.panel{flex:1 1 auto;margin-bottom:0}
+.bento .panel .row-actions{margin-top:auto;padding-top:10px}
+/* Hàng việc/bàn giao: cột số và nút thẳng hàng, nút cùng bề ngang */
+.work-row{grid-template-columns:10px minmax(0,1fr) minmax(96px,auto) auto;
+  gap:8px 12px}
+.hand-row{grid-template-columns:auto minmax(0,1fr) minmax(96px,auto) auto;
+  gap:8px 12px}
+.work-row .btn,.hand-row .btn{min-width:124px;justify-content:center}
+.work-val,.hand-val{white-space:normal}
+.shell.mobile .work-row{grid-template-columns:10px minmax(0,1fr) auto}
+.shell.mobile .hand-row{grid-template-columns:auto minmax(0,1fr) auto}
+.shell.mobile .work-row .btn,.shell.mobile .hand-row .btn{min-width:0}
+@media (max-width:760px){
+  .work-row{grid-template-columns:10px minmax(0,1fr) auto}
+  .hand-row{grid-template-columns:auto minmax(0,1fr) auto}
+  .work-row .btn,.hand-row .btn{min-width:0}}
+/* Nút báo cáo dàn đều hết bề ngang panel */
+.report-chips{gap:8px}
+.report-chips .btn{flex:1 1 160px;justify-content:center}
+/* Dải số tóm tắt: từng mục chia đều, không dồn một phía */
+.snap-line{gap:6px 16px}
+.snap-line>span{flex:1 1 150px}
+/* Bảng số liệu: cột cách đều, số không dính nhãn */
+.dt-table th,.dt-table td{padding:8px 10px}
+.dt-score{display:inline-flex;flex-direction:column;align-items:flex-end;gap:4px}
+
+/* Lưới 5 thẻ số chính: 5 cột bằng nhau trên PC, không 2+2+1;
+   màn hẹp chia 3+2 cân đối, Mobile 2 cột thẻ cuối hết hàng */
+.admin-screen .kpi-grid{
+  grid-template-columns:repeat(5,minmax(0,1fr))!important}
+.admin-screen .kpi-grid .kpi:last-child:nth-child(odd){
+  grid-column:auto}
+@media (max-width:1100px) and (min-width:761px){
+  .admin-screen .kpi-grid{
+    grid-template-columns:repeat(6,minmax(0,1fr))!important}
+  .admin-screen .kpi-grid .kpi{grid-column:span 2}
+  .admin-screen .kpi-grid .kpi:nth-child(4),
+  .admin-screen .kpi-grid .kpi:nth-child(5){grid-column:span 3}}
+.shell.mobile .admin-screen .kpi-grid{
+  grid-template-columns:repeat(2,minmax(0,1fr))!important}
+.shell.mobile .admin-screen .kpi-grid .kpi{grid-column:auto}
+.shell.mobile .admin-screen .kpi-grid .kpi:last-child:nth-child(odd){
+  grid-column:span 2}
+@media (max-width:760px){
+  .admin-screen .kpi-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .admin-screen .kpi-grid .kpi{grid-column:auto}
+  .admin-screen .kpi-grid .kpi:last-child:nth-child(odd){
+    grid-column:span 2}}
+/* ===== Đăng kí lịch tháng + Chấm công cá nhân (Chung) =====
+   June chốt 11:43 18/12/2026: nhân viên chỉ thấy chấm công
+   của mình; quản lí/HCNS/Admin/Giám đốc mới thấy bảng đội.
+   Đăng kí lịch tháng nằm ngay đầu màn Lịch làm việc. */
+.reg-note{display:flex;flex-wrap:wrap;gap:6px 10px;
+  align-items:center;margin-bottom:10px;min-width:0}
+.reg-note p{flex:1 1 260px;margin:0;font-size:13px;
+  color:var(--muted);font-weight:600;min-width:0;
+  overflow-wrap:break-word}
+.reg-note p b{color:var(--text)}
+.reg-bulk{display:flex;flex-wrap:wrap;gap:6px;
+  align-items:center;margin-top:10px;min-width:0}
+.reg-bulk b{font-size:12.5px;font-weight:800;
+  text-transform:uppercase;letter-spacing:.01em}
+.cal-day .reg-mark{font-size:10px;font-weight:800;
+  color:var(--primary);line-height:1.15;white-space:nowrap;
+  max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.cal-day.off .reg-mark{color:var(--muted)}
+.cal-day .reg-short{display:none}
+.att-own-grid{display:grid;gap:8px;margin-top:10px;
+  grid-template-columns:repeat(5,minmax(0,1fr))}
+.att-own-grid .cs{background:var(--surface-2);
+  border:1px solid var(--border);border-radius:10px;
+  padding:8px 10px;min-width:0}
+.att-own-grid .cs span{display:block;font-size:11.5px;
+  color:var(--muted);font-weight:700;line-height:1.25}
+.att-own-grid .cs b{display:block;font-size:15.5px;
+  line-height:1.3;overflow-wrap:anywhere}
+.att-scope{display:flex;flex-wrap:wrap;gap:6px;
+  align-items:center;margin-bottom:10px;min-width:0}
+.shell.mobile .att-own-grid{grid-template-columns:
+  repeat(2,minmax(0,1fr))}
+.shell.mobile .att-own-grid .cs:last-child:nth-child(odd){
+  grid-column:span 2}
+.shell.mobile .cal-day .reg-mark{font-size:8px}
+.shell.mobile .cal-day .reg-full{display:none}
+.shell.mobile .cal-day .reg-short{display:inline}
+@media (max-width:760px){
+  .att-own-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .att-own-grid .cs:last-child:nth-child(odd){grid-column:span 2}
+  .cal-day .reg-mark{font-size:8px}
+  .cal-day .reg-full{display:none}
+  .cal-day .reg-short{display:inline}
+}
+.gps-sim .sim-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;min-width:0}
+.gps-sim .sim-row b{flex:0 0 52px;font-size:13px}
+.loc-cell .loc-line{display:block;font-size:12.5px;font-weight:600;color:var(--text);line-height:1.4;overflow-wrap:anywhere;white-space:nowrap}
+.loc-cell .pill{margin-bottom:2px}
+/* ===== Icon bóng đèn: công thức, nguồn dữ liệu, hướng dẫn =====
+   Mặt chính chỉ giữ tiêu đề IN HOA, số, bảng và nút; thông tin
+   giải thích nằm sau bóng đèn cạnh tiêu đề, bấm mới mở. */
+.info-title-wrap{display:flex;align-items:center;gap:8px;min-width:0}
+.info-title-wrap>h1,.info-title-wrap>h2{min-width:0}
+.info-bulb-btn{flex:none;margin-left:0!important}
+.info-bulb-btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.info-bulb-body h4{margin:16px 0 6px;font-size:13px;font-weight:800;
+  text-transform:uppercase;letter-spacing:.02em;color:var(--primary)}
+.info-bulb-body h4:first-child{margin-top:0}
+.info-bulb-body ul{margin:0;padding-left:19px;font-size:14px;line-height:1.55}
+.info-bulb-body li{margin:6px 0;overflow-wrap:break-word}
+.info-bulb-body li b{color:var(--text)}
+.info-bulb-body .guide-list{margin-top:6px}
+.modal-title-row{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.modal-title-row h3{flex:1 1 auto;min-width:0}
+.modal-info-box{margin:0 0 14px;padding:10px 12px;border:1px solid var(--warn-border);
+  border-radius:10px;background:var(--warn-bg);color:var(--text);
+  font-size:13.5px;line-height:1.55;overflow-wrap:break-word}
+.modal-info-box[hidden]{display:none}
+.modal-info-box ul{margin:0;padding-left:18px}
+.modal-info-box li{margin:5px 0}
+.attention .attention-hint{margin:0 0 6px;color:var(--muted);font-size:13px;line-height:1.45}
+.cfg-bar-head .info-bulb-btn{margin-left:2px}

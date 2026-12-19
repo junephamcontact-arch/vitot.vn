@@ -1,0 +1,193 @@
+/* Drawer + backdrop bám đúng visual viewport khi bàn phím mở */
+.ds-nav-backdrop,.ds-nav-drawer{top:var(--vt-vv-top);bottom:auto;
+  height:var(--vt-vvh);overscroll-behavior:contain}
+.ds-nav-drawer{left:var(--vt-vv-left);
+  padding-left:var(--vt-safe-left)}
+.ds-nav-head{padding-top:calc(12px + var(--vt-safe-top))}
+.ds-nav-body{overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;scroll-padding-block:12px}
+.ds-nav-acct{padding-bottom:calc(12px + var(--vt-safe-bottom))}
+/* Đăng nhập / khóa vị trí: thẻ tự cuộn trong vùng nhìn thấy */
+.overlay{top:var(--vt-vv-top);left:var(--vt-vv-left);
+  right:auto;bottom:auto;width:100vw;height:var(--vt-vvh);
+  padding:calc(14px + var(--vt-safe-top))
+    max(14px,calc(10px + var(--vt-safe-right)))
+    calc(14px + var(--vt-safe-bottom))
+    max(14px,calc(10px + var(--vt-safe-left)));
+  overscroll-behavior:contain}
+.overlay-card{max-height:100%;overflow-y:auto;
+  overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+/* Menu nổi không vượt visual viewport, tự cuộn khi thiếu chỗ */
+.acct-menu{max-width:calc(100vw - 16px);
+  max-height:calc(var(--vt-vvh) - 16px);overflow-y:auto;
+  overscroll-behavior:contain}
+.nav-ctx-menu{max-width:calc(100vw - 16px);
+  max-height:calc(var(--vt-vvh) - 16px);overflow-y:auto;
+  overscroll-behavior:contain}
+.prod-menu{max-width:calc(100vw - 24px);
+  max-height:min(292px,calc(var(--vt-vvh) - 104px));
+  overscroll-behavior:contain}
+/* Toast cố định, không xô nội dung và không bị bàn phím che */
+.toasts{max-height:calc(var(--vt-vvh) - 24px);overflow-y:auto;
+  overscroll-behavior:contain;
+  bottom:calc(16px + var(--vt-safe-bottom) + var(--vt-keyboard))}
+body.mobile-mode .toasts{
+  top:calc(var(--vt-vv-top) + var(--vt-toolbar-h) + 10px);
+  bottom:auto}
+@media (max-width:767px){
+  .toasts{top:calc(var(--vt-vv-top) + var(--vt-toolbar-h) + 10px);
+    bottom:auto;left:max(12px,calc(8px + var(--vt-safe-left)));
+    right:max(12px,calc(8px + var(--vt-safe-right)))}
+}
+/* Bàn phím mở: tab bar rút khỏi vùng nhập, đệm nội dung giữ
+   nguyên nên trang không nhảy khi đóng/mở bàn phím */
+.tabbar{transition:transform .18s var(--ease),opacity .18s var(--ease),
+  visibility .18s}
+body.vt-keyboard-open .tabbar{
+  transform:translate(-50%,calc(110% + var(--vt-safe-bottom)));
+  opacity:0;visibility:hidden;pointer-events:none}
+/* Mọi ô nhập trên mobile/cảm ứng tối thiểu 16px: Safari không
+   tự phóng to khi focus. Checkbox/radio/file/range giữ nguyên. */
+@media (max-width:767px){
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]),
+  select,textarea{font-size:16px!important;line-height:1.35}
+}
+@media (pointer:coarse){
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]),
+  select,textarea{font-size:16px!important;line-height:1.35}
+}
+body.mobile-mode input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]),
+body.mobile-mode select,body.mobile-mode textarea,
+.shell.mobile input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]),
+.shell.mobile select,.shell.mobile textarea{
+  font-size:16px!important;line-height:1.35}
+/* Vùng cuộn ngang nội bộ không kéo cả trang, không tràn trang */
+.seg,.dept-seg,.week-scroll,.dt-wrap,.table-wrap,.sm-table-wrap{
+  overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto!important}
+  .tabbar{transition:none}
+}
+
+/* ============================================================
+   VITOT FOOD – RESPONSIVE LOGIN (19/12/2026, CHỈ DEMO)
+   Premium Fresh · White & Mint Green · Natural Visual Depth.
+   PC hai cột: thương hiệu trái, card đăng nhập phải.
+   Mobile một cột: logo → tên → slogan → 3 biểu tượng → card
+   → rau củ ở nền dưới. Be Vietnam Pro 400/500/600,
+   chính #176B3A, nền #F3F6F4, card #FFFFFF, chữ #17231B.
+   Không đổi xác thực PIN/Quên PIN/demo; đủ 6 số chỉ kích
+   hoạt nút Đăng nhập, không tự đăng nhập.
+   ============================================================ */
+.overlay.login-overlay{background:#F3F6F4;color:#17231B;
+  font-family:"Be Vietnam Pro",Inter,system-ui,-apple-system,sans-serif}
+.overlay.login-overlay.on{display:flex}
+.login-shell{position:relative;margin:auto;width:min(1240px,100%);
+  min-height:min(800px,calc(var(--vt-vvh) - 28px));
+  display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);
+  align-items:center;gap:clamp(24px,4vw,64px);
+  padding:clamp(28px,4vw,52px) clamp(28px,4.5vw,60px);
+  border-radius:28px;overflow:hidden;isolation:isolate;
+  border:1px solid #DCEBDD;
+  box-shadow:0 24px 64px rgba(18,87,47,.14);
+  background:
+    radial-gradient(760px 440px at 92% -12%,rgba(126,204,146,.38),rgba(126,204,146,0) 62%),
+    radial-gradient(680px 480px at -12% 112%,rgba(23,107,58,.16),rgba(23,107,58,0) 60%),
+    linear-gradient(158deg,#F8FCF6 0%,#EBF6EC 44%,#DCEFDE 78%,#CFE9D3 100%)}
+.login-shell::before{content:"";position:absolute;z-index:0;
+  width:58%;height:52%;right:-14%;bottom:-26%;border-radius:50%;
+  transform:rotate(-9deg);
+  background:linear-gradient(150deg,rgba(126,204,146,.0),rgba(63,158,77,.28))}
+.login-shell::after{content:"";position:absolute;z-index:0;
+  width:44%;height:38%;right:-8%;top:-20%;border-radius:50%;
+  transform:rotate(12deg);
+  background:linear-gradient(160deg,rgba(255,255,255,.75),rgba(126,204,146,.22))}
+.login-leaf{position:absolute;z-index:0;color:#3F9E4D;pointer-events:none}
+.login-leaf path:first-child{fill:currentColor}
+.login-leaf path:last-child{fill:none;stroke:#EAF6EC;stroke-width:1.4;
+  stroke-linecap:round}
+.login-leaf-1{width:58px;top:26px;left:34px;transform:rotate(-24deg);opacity:.5}
+.login-leaf-2{width:36px;top:64px;right:9%;transform:rotate(38deg);opacity:.4}
+.login-leaf-3{width:74px;right:4.5%;bottom:9%;transform:rotate(-128deg);opacity:.42}
+/* Cột thương hiệu */
+.login-brand{position:relative;z-index:1;text-align:center;
+  align-self:start;padding-top:clamp(6px,2vh,22px);
+  padding-bottom:clamp(150px,26vh,250px)}
+.login-brand-logo{height:clamp(118px,11vw,148px);width:auto;
+  display:block;margin:0 auto}
+.login-brand-name{margin-top:10px;font-size:clamp(34px,3.6vw,48px);
+  font-weight:600;line-height:1.12;letter-spacing:.01em;color:#12572F}
+.login-slogan{margin:10px 0 0;font-size:clamp(16px,1.5vw,20px);
+  font-weight:500;line-height:1.4;color:#2E4A37}
+.login-slogan-line{display:block;width:58px;height:3px;margin:16px auto 0;
+  border-radius:999px;background:#176B3A}
+.login-values{list-style:none;margin:26px auto 0;padding:0;
+  display:flex;justify-content:center;max-width:520px}
+.login-values li{flex:1 1 0;min-width:0;padding:0 10px;
+  display:flex;flex-direction:column;align-items:center;gap:10px;
+  font-size:14px;font-weight:500;line-height:1.4;color:#17231B}
+.login-values li+li{border-left:1px solid rgba(23,107,58,.18)}
+.login-value-ic{width:56px;height:56px;flex:none;border-radius:50%;
+  display:grid;place-items:center;background:rgba(234,244,237,.92);
+  color:#176B3A;box-shadow:inset 0 0 0 1px rgba(23,107,58,.10)}
+.login-value-ic svg.ic{width:26px;height:26px;stroke-width:1.9}
+/* Rau củ nền dưới cột trái (PC) */
+.login-veg{position:absolute;z-index:0;left:0;bottom:0;
+  width:min(560px,50%);height:auto;pointer-events:none;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 20%),
+    linear-gradient(to right,#000 76%,transparent 100%);
+  -webkit-mask-composite:source-in;
+  mask-image:linear-gradient(to bottom,transparent 0,#000 20%),
+    linear-gradient(to right,#000 76%,transparent 100%);
+  mask-composite:intersect}
+/* Card đăng nhập */
+.login-card{position:relative;z-index:1;justify-self:center;
+  width:min(460px,100%);max-height:none;overflow:visible;
+  background:#FFFFFF;border:1px solid rgba(255,255,255,.95);
+  border-radius:24px;padding:34px 36px 30px;
+  box-shadow:0 26px 60px rgba(18,87,47,.18),0 8px 22px rgba(23,35,27,.08)}
+.login-card .ov-logo{width:94px;height:94px;margin:0 auto 6px}
+.login-card h2{margin:0;text-align:center;font-size:26px;font-weight:600;
+  line-height:1.2;letter-spacing:.02em;color:#12572F}
+.login-card .ov-sub{margin:6px 0 20px;text-align:center;
+  font-size:14.5px;font-weight:400;color:#66736B}
+.login-card .field{margin-bottom:0}
+.login-card .login-pin-head label{margin-bottom:6px;font-size:14px;
+  font-weight:500;color:#17231B}
+.login-card .login-forgot{font-size:14px;font-weight:600;color:#176B3A;
+  min-height:32px;padding:4px 2px}
+.login-card .secret-wrap{gap:8px}
+.login-card #loginPin{height:54px;padding:0 16px;font-size:17px;
+  font-weight:400;color:#17231B;background:#FFFFFF;
+  border:1px solid #CBD8CE;border-radius:12px}
+.login-card #loginPin::placeholder{color:#8A968D}
+.login-card #loginPin:focus{border-color:#176B3A;outline:none;
+  box-shadow:0 0 0 3px rgba(23,107,58,.18)}
+.login-card .eye-btn{width:54px;height:54px;border-radius:12px;
+  border:1px solid #CBD8CE;background:#FFFFFF;color:#66736B}
+.login-card .eye-btn:hover{color:#176B3A;border-color:#176B3A}
+.login-card .login-hint{margin-top:9px;font-size:13px;color:#66736B}
+.login-card .login-status{border-radius:12px;background:#EAF4ED;
+  border-color:#C9E2D1;color:#12572F;font-weight:500}
+.login-card .ov-err,.login-card .ov-ok{border-radius:12px}
+.login-card .btn{width:100%;border-radius:999px;font-weight:600}
+.login-card .login-submit{margin-top:18px;min-height:54px;height:54px;
+  padding:0 22px;font-size:16px;background:#176B3A;border:1px solid #176B3A;
+  color:#FFFFFF;box-shadow:0 10px 24px rgba(23,107,58,.28)}
+.login-card .login-submit:hover:not(:disabled){background:#12572F;
+  border-color:#12572F}
+.login-card .login-submit:disabled{background:#C7DCCB;border-color:#C7DCCB;
+  color:#5F7A66;box-shadow:none;opacity:1;cursor:not-allowed}
+.login-card .login-forgot-panel{border-radius:14px;background:#EAF4ED;
+  border-color:#C9E2D1}
+.login-card .login-forgot-panel .btn{min-height:46px}
+.login-card .login-forgot-panel .btn.gray{background:#FFFFFF;
+  border:1px solid #CBD8CE;color:#17231B}
+.login-card .ov-demo{margin-top:18px;padding-top:15px;
+  border-top:1px solid #E3E9E5;font-size:13px;line-height:1.55;color:#66736B}
+.login-card .ov-demo b{color:#12572F;font-weight:600}
+.login-card .login-demo-btn{margin-top:13px;min-height:48px;height:48px;
+  padding:0 18px;font-size:14.5px;font-weight:500;background:#FFFFFF;
+  border:1.5px solid #176B3A;color:#176B3A}
+.login-card .login-demo-btn:hover{background:#EAF4ED}
+.login-card input,.login-card button{scroll-margin-bottom:24px}

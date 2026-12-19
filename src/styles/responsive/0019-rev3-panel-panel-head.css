@@ -1,0 +1,250 @@
+/* ===== Doanh thu 4 luồng: Shopee · Online · Cửa hàng · Sỉ =====
+   Lịch lọc ngày/kỳ, 6 số chính tách riêng, bảng từng luồng,
+   bấm hàng mở chi tiết ngay dưới bảng, tổng đối chiếu POS.
+   PC tùy chỉnh như các màn khác, Mobile tự theo: thẻ 2 cột,
+   bảng xếp chồng theo nhãn cột, không tràn ngang. */
+.rev3-panel .panel-head{flex-wrap:wrap}
+.rev3-panel .panel-head h3{flex:1 1 170px}
+.rev3-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.rev3-bar label{font-size:14.5px;font-weight:800;
+  text-transform:uppercase}
+.rev3-date-field{display:inline-flex;gap:8px;align-items:center;
+  flex:1 1 240px;min-width:0}
+.rev3-date-field input[type="date"]{flex:1 1 auto;min-width:0}
+.rev3-bar input[type="date"]{min-height:42px;
+  border:1px solid var(--border-strong);border-radius:10px;
+  padding:7px 10px;font-size:15px;font-weight:700;
+  background:var(--surface);color:var(--text);color-scheme:light}
+.rev3-presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.rev3-presets .btn{min-height:40px;text-transform:uppercase;
+  font-weight:800;white-space:normal}
+.rev3-presets .btn[aria-pressed="true"]{background:var(--primary);
+  border-color:var(--primary);color:#fff}
+.rev3-subhead{margin:14px 0 8px}
+.rev3-subhead:first-of-type{margin-top:2px}
+tr[data-rev3-row]{cursor:pointer}
+tr[data-rev3-row]:focus-visible{outline:2px solid var(--primary);
+  outline-offset:-2px}
+.rev3-chev{display:inline-grid;place-items:center;
+  vertical-align:middle;margin-left:6px;color:var(--muted)}
+.rev3-check{margin-top:8px}
+@media (min-width:1181px){
+  .kpi-grid.rev3-kpis{grid-template-columns:repeat(6,minmax(0,1fr))!important}
+  .kpi-grid.rev3-kpis .num{font-size:clamp(16px,1.4vw,21px)}
+}
+@media (min-width:761px) and (max-width:1180px){
+  .kpi-grid.rev3-kpis{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+}
+@media (min-width:761px){
+  .kpi-grid.rev3-kpis .kpi:last-child{grid-column:auto!important}
+}
+.shell.mobile .rev3-bar input[type="date"]{flex:1 1 140px;min-width:0}
+.shell.mobile .rev3-presets .btn{flex:1 1 auto}
+@media (max-width:760px){
+  .rev3-bar input[type="date"]{flex:1 1 140px;min-width:0}
+  .rev3-presets .btn{flex:1 1 auto}
+}
+/* ===== Doanh thu 4 luồng trên Tổng quan + lịch cùng dòng =====
+   Khối DOANH THU 4 LUỒNG ngay Tổng quan Admin/Giám đốc, bấm
+   thẻ Shopee/Online/Cửa hàng/Sỉ vào màn chi tiết. Lịch lọc
+   ngày/kỳ nằm cùng dòng tiêu đề, góc phải, bỏ panel lịch
+   riêng chiếm dòng; Mobile tự xuống hàng, không tràn ngang. */
+.rev3-home-panel .panel-head{flex-wrap:wrap;margin-bottom:12px}
+.rev3-home-total{margin-left:auto;font-size:19px;font-weight:800;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.rev3-home-grid{display:grid;gap:12px;
+  grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (min-width:761px) and (max-width:1180px){
+  .rev3-home-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.rev3-flow{cursor:pointer}
+.rev3-flow:hover{border-color:var(--primary)}
+.rev3-flow:focus-visible{outline:2px solid var(--primary);
+  outline-offset:2px}
+.rev3-flow .lbl .rev3-flow-chev{margin-left:auto;
+  display:inline-grid;place-items:center;color:var(--muted)}
+.rev3-flow-meta{display:block;margin-top:6px;font-size:14.5px;
+  font-weight:700;color:var(--text);
+  font-variant-numeric:tabular-nums}
+.kpi-period-panel .panel-head,.report-date-panel .panel-head{
+  flex-wrap:wrap;margin-bottom:0}
+.kpi-period-panel .panel-head h3,.report-date-panel .panel-head h3,
+.rev3-panel .panel-head h3{flex:0 1 auto}
+.kpi-period-bar{flex:0 0 700px;max-width:100%;margin-left:auto;justify-content:flex-end}
+.kpi-period-nav{flex:0 1 300px;max-width:300px}
+.kpi-period-bar .kpi-period-create{margin-left:0}
+.report-date-bar{flex:none;margin:0 0 0 auto;justify-content:flex-end}
+.rev3-head-tools{display:flex;flex-wrap:wrap;gap:8px;
+  align-items:center;justify-content:flex-end;margin-left:auto;
+  flex:1 1 auto;min-width:0}
+.rev3-head-tools .rev3-presets{margin-top:0}
+.rev3-head-tools .rev3-bar,.rev3-head-tools .rev3-presets{flex:none}
+.rev3-head-tools .rev3-date-field{flex:none;width:232px}
+.rev3-head-tools .rev3-bar label{white-space:nowrap}
+.rev3-head-tools .rev3-presets .btn{padding:7px 12px}
+.att-date-tools{margin-left:auto}
+.shell.mobile .rev3-home-grid{grid-template-columns:minmax(0,1fr)}
+.shell.mobile .rev3-home-panel .panel-head h3{flex:1 1 200px}
+.shell.mobile .rev3-home-total{margin-left:auto}
+.shell.mobile .kpi-period-bar,.shell.mobile .report-date-bar,
+.shell.mobile .rev3-head-tools{flex:1 1 100%;margin-left:0;
+  justify-content:flex-start}
+.shell.mobile .kpi-period-nav{flex:1 1 220px;max-width:none}
+.shell.mobile .rev3-head-tools .rev3-date-field{flex:1 1 140px}
+.shell.mobile .rev3-head-tools .rev3-presets{flex:1 1 100%}
+@media (max-width:760px){
+  .rev3-home-grid{grid-template-columns:minmax(0,1fr)}
+  .rev3-home-panel .panel-head h3{flex:1 1 200px}
+  .rev3-home-total{margin-left:auto}
+  .kpi-period-bar,.report-date-bar,.rev3-head-tools{
+    flex:1 1 100%;margin-left:0;justify-content:flex-start}
+  .kpi-period-nav{flex:1 1 220px;max-width:none}
+  .rev3-head-tools .rev3-date-field{flex:1 1 140px}
+  .rev3-head-tools .rev3-presets{flex:1 1 100%}
+}
+
+/* ===== Báo cáo doanh thu Ngày/Tuần/Tháng + nút nhỏ đồng bộ =====
+   Lịch góc phải cùng dòng tiêu đề: Ngày/Tuần/Tháng, nút trước/
+   sau và ô lịch. Bảng từng ngày, bảng so sánh tuần từng luồng
+   Shopee/Online/Cửa hàng/Sỉ, chênh lệch theo bình quân ngày để
+   tuần đầu/cuối tháng và tuần đang chạy so được với nhau.
+   Nút toàn demo thu nhỏ đồng bộ: PC thường 28px, nhỏ 24px;
+   Mobile chính tối đa 32px, nhỏ 28px; bo góc 10px, chữ gọn
+   trong viền, vùng chạm Mobile giữ bằng đệm trong suốt. */
+.rev3-cal-panel .panel-head{margin-bottom:0}
+.rev3-tools{gap:8px}
+.rev3-seg{flex:none}
+.rev3-seg button{min-height:28px;padding:3px 12px;font-size:13px;
+  font-weight:800;text-transform:uppercase}
+.rev3-seg button[aria-pressed="true"]{background:var(--primary);
+  color:#fff;box-shadow:none}
+.rev3-nav{display:inline-flex;gap:6px;align-items:center;
+  flex:none;min-width:0}
+.btn.rev3-step{width:28px;min-width:28px;min-height:28px;
+  padding:0;flex:none}
+.rev3-tools input[type="date"],.rev3-tools input[type="month"]{
+  min-height:28px;border:1px solid var(--border-strong);
+  border-radius:10px;padding:3px 8px;font-size:13.5px;
+  font-weight:700;background:var(--surface);color:var(--text);
+  color-scheme:light;min-width:0}
+.rev3-tools input[type="date"]{width:158px}
+.rev3-tools input[type="month"]{width:148px}
+.rev3-cell-line{display:block;margin-top:2px;font-size:14px;
+  font-weight:600;color:var(--muted);line-height:1.35}
+.rev3-up{color:var(--primary-strong);font-weight:800}
+.rev3-down{color:var(--danger);font-weight:800}
+.rev3-flat{color:var(--muted);font-weight:700}
+tr.rev3-go-row{cursor:pointer}
+tr.rev3-go-row:focus-visible{outline:2px solid var(--primary);
+  outline-offset:-2px}
+tr.rev3-week-total td{background:var(--primary-soft)}
+tr.rev3-week-empty td{color:var(--muted)}
+.btn{font-size:13px}
+.btn.sm{font-size:12.5px}
+.link-btn{font-size:13px}
+.fchip{font-size:12.5px}
+.reset-btn{min-height:28px;padding:3px 10px}
+.kpi-period-bar .seg button{min-height:28px;padding:3px 12px;
+  font-size:13px}
+.kpi-period-cur{min-height:28px;padding:3px 10px;font-size:13px}
+.kpi-period-step{width:28px;min-width:28px;min-height:28px;
+  padding:0}
+.kpi-period-create{min-height:28px;padding:3px 10px;
+  font-size:13px}
+.btn.kpi-params-toggle{width:24px;min-width:24px;
+  min-height:24px;padding:0}
+.report-date-bar input[type="date"],
+.rev3-bar input[type="date"]{min-height:28px;padding:3px 8px;
+  font-size:13.5px}
+.rev3-presets .btn{min-height:28px;padding:3px 10px;
+  font-size:13px}
+.acct-menu-item{min-height:32px;padding:6px 10px}
+.nav-ctx-menu button{min-height:32px;padding:6px 10px}
+.kpi-cal-cell{min-height:52px;padding:8px 10px}
+.kpi-param-table td.kp-edit input{min-height:32px;
+  padding:5px 12px}
+.kho-lines input{min-height:32px}
+.shell.mobile .rev3-seg button{min-height:32px;padding:4px 12px}
+.shell.mobile .btn.rev3-step{width:32px;min-width:32px;
+  min-height:32px}
+.shell.mobile .rev3-nav{flex:1 1 220px}
+.shell.mobile .rev3-tools input[type="date"],
+.shell.mobile .rev3-tools input[type="month"]{min-height:32px;
+  flex:1 1 140px;width:auto}
+.shell.mobile .kpi-period-bar .seg button,
+.shell.mobile .kpi-period-cur,
+.shell.mobile .kpi-period-create{min-height:32px;
+  padding:4px 10px}
+.shell.mobile .kpi-period-step{width:32px;min-width:32px;
+  min-height:32px}
+.shell.mobile .btn.kpi-params-toggle{width:28px;min-width:28px;
+  min-height:28px}
+.shell.mobile .report-date-bar input[type="date"],
+.shell.mobile .rev3-bar input[type="date"]{min-height:32px}
+.shell.mobile .rev3-presets .btn{min-height:32px}
+.shell.mobile .acct-menu-item{min-height:32px}
+.shell.mobile .rev3-week-wrap td:empty{display:none}
+@media (max-width:760px){
+  .rev3-seg button{min-height:32px;padding:4px 12px}
+  .btn.rev3-step{width:32px;min-width:32px;min-height:32px}
+  .rev3-nav{flex:1 1 220px}
+  .rev3-tools input[type="date"],
+  .rev3-tools input[type="month"]{min-height:32px;
+    flex:1 1 140px;width:auto}
+  .kpi-period-bar .seg button,.kpi-period-cur,
+  .kpi-period-create{min-height:32px;padding:4px 10px}
+  .kpi-period-step{width:32px;min-width:32px;min-height:32px}
+  .btn.kpi-params-toggle{width:28px;min-width:28px;
+    min-height:28px}
+  .report-date-bar input[type="date"],
+  .rev3-bar input[type="date"]{min-height:32px}
+  .rev3-presets .btn{min-height:32px}
+  .acct-menu-item{min-height:32px}
+  .rev3-week-wrap td:empty{display:none}
+}
+/* ===== Lịch làm việc phần Chung + chức năng chung =====
+   Một mục LỊCH LÀM VIỆC trong CHUNG đủ 12 bộ phận. Lịch chọn
+   tuần nằm góc phải cùng dòng tiêu đề panel, nút nhỏ đồng bộ.
+   PC tùy chỉnh như mọi màn, Mobile tự theo: bảng tuần co theo
+   bề ngang, không cuộn ngang; bảng chấm công xếp chồng. */
+.ws-panel .panel-head{flex-wrap:wrap}
+.ws-panel .panel-head h3{flex:0 1 auto}
+.ws-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;
+  justify-content:flex-end;margin-left:auto;flex:1 1 auto;min-width:0}
+.ws-tools input[type="date"]{min-height:28px;width:158px;
+  border:1px solid var(--border-strong);border-radius:10px;
+  padding:3px 8px;font-size:13.5px;font-weight:700;
+  background:var(--surface);color:var(--text);color-scheme:light;
+  min-width:0}
+.btn.ws-step{width:28px;min-width:28px;min-height:28px;
+  padding:0;flex:none}
+.ws-me{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;
+  min-width:0}
+.ws-me-main{flex:1 1 240px;min-width:0;display:flex;
+  flex-wrap:wrap;gap:6px 10px;align-items:center}
+.ws-me-main b{font-size:15.5px;overflow-wrap:anywhere}
+.ws-tomorrow{display:flex;flex-wrap:wrap;gap:6px;
+  align-items:center;margin-top:10px}
+.ws-tomorrow b{font-size:13px;font-weight:800;
+  text-transform:uppercase;letter-spacing:.01em}
+.ws-week-table td.wk-name .pill{display:inline-block;
+  margin-top:3px}
+.ws-week-table tr[data-ws-person]{cursor:pointer}
+.ws-week-table tr[data-ws-person]:focus-visible{
+  outline:2px solid var(--primary);outline-offset:-2px}
+tr[data-ws-att]{cursor:pointer}
+tr[data-ws-att]:focus-visible{outline:2px solid var(--primary);
+  outline-offset:-2px}
+.shell.mobile .ws-tools{flex:1 1 100%;margin-left:0;
+  justify-content:flex-start}
+.shell.mobile .ws-tools input[type="date"]{min-height:32px;
+  flex:1 1 140px;width:auto}
+.shell.mobile .btn.ws-step{width:32px;min-width:32px;
+  min-height:32px}
+@media (max-width:760px){
+  .ws-tools{flex:1 1 100%;margin-left:0;justify-content:flex-start}
+  .ws-tools input[type="date"]{min-height:32px;flex:1 1 140px;
+    width:auto}
+  .btn.ws-step{width:32px;min-width:32px;min-height:32px}
+}
+

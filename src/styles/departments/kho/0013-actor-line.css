@@ -1,0 +1,158 @@
+/* Tên tài khoản người thực hiện/liên quan trên thẻ, phiếu, thông báo:
+   chữ nhỏ một dòng (tự xuống dòng khi hẹp), không tràn viền thẻ */
+.actor-line{display:flex;align-items:flex-start;gap:4px;margin-top:3px;font-size:11.5px;font-weight:600;color:var(--muted);line-height:1.35;min-width:0;overflow-wrap:break-word}
+.actor-line svg{flex:none;margin-top:1px}
+.actor-line b{color:var(--text);font-weight:700}
+.dispatch-card .actor-line{margin-top:2px}
+.list-search{margin-bottom:10px}
+.list-search label{display:flex;align-items:center;gap:7px;border:1px solid var(--border-strong);border-radius:10px;padding:0 11px;min-height:28px;background:var(--surface);min-width:0}
+.list-search input{border:0;background:none;outline:none;flex:1;min-width:0;font-size:13px;min-height:26px;color:var(--text)}
+.shell.mobile .list-search label{min-height:32px}
+.shell.mobile .list-search input{min-height:30px}
+@media (max-width:760px){.list-search label{min-height:32px}.list-search input{min-height:30px}}
+/* ============================================================
+   Làm mới dữ liệu Ship · chọn ngày Tổng quan Vận đơn ·
+   Điều phối chỉ gán ship nhà (Gán ship + Chi tiết chia đều).
+   Giữ chuẩn nút ngắn, chữ không tràn viền.
+   ============================================================ */
+/* Icon làm mới ngay cạnh bóng đèn hướng dẫn ở Đơn của tôi */
+.refresh-btn{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:10px;border:1px solid var(--border-strong);background:var(--primary-soft);color:var(--primary);vertical-align:middle;margin-left:6px;position:relative}
+.refresh-btn:hover{filter:brightness(.98)}
+.refresh-btn svg.ic{width:16px;height:16px}
+.refresh-btn.spinning svg.ic{animation:refreshSpin .65s linear}
+.refresh-btn:disabled{opacity:.75;cursor:wait}
+@keyframes refreshSpin{to{transform:rotate(360deg)}}
+.shell.mobile .refresh-btn{width:30px;height:30px}
+.shell.mobile .refresh-btn::after{content:"";position:absolute;inset:-7px -4px}
+@media (max-width:760px){
+  .refresh-btn{width:30px;height:30px}
+  .refresh-btn::after{content:"";position:absolute;inset:-7px -4px}
+}
+/* Ô lịch Tổng quan Vận đơn: chỉ hiện icon lịch ở góc phải tiêu đề,
+   bấm mở lịch chọn ngày; nút Hôm nay chỉ hiện khi đang xem ngày khác */
+.partner-page-head{flex-wrap:nowrap;align-items:flex-start}
+.partner-page-head>div:first-child{flex:1 1 0;min-width:0}
+.partner-page-head>.row-actions{flex:none;margin-left:auto}
+.partner-date-tools{display:flex;align-items:center;gap:6px;flex:none;min-width:0}
+.partner-date-picker{position:relative;width:28px;height:28px;flex:none}
+.date-icon-btn{display:grid;place-items:center;width:100%;height:100%;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface);color:var(--primary);position:relative}
+.date-icon-btn:hover{background:var(--primary-soft)}
+.date-icon-btn svg.ic{width:16px;height:16px}
+.partner-date-picker input[type="date"]{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none;border:0;padding:0;margin:0}
+.shell.mobile .partner-date-picker{width:32px;height:32px}
+.shell.mobile .date-icon-btn::after{content:"";position:absolute;inset:-6px}
+@media (max-width:760px){
+  .partner-date-picker{width:32px;height:32px}
+  .date-icon-btn::after{content:"";position:absolute;inset:-6px}
+}
+/* Thẻ Điều phối chờ chuyển: chỉ Gán ship và Chi tiết, chia đều 1 dòng */
+.dispatch-card .row-actions{flex-wrap:nowrap}
+.shell .dispatch-card .row-actions .btn,
+.shell.mobile .dispatch-card .row-actions .btn{flex:1 1 0;min-width:0}
+
+/* ============================================================
+   Ví tiền · Quy trình & Quy định mọi bộ phận · lịch chọn khoảng
+   ngày Tổng quan Vận đơn · chọn loạt đơn điều phối ship.
+   Giữ chuẩn nút ngắn (PC 28/24px, mobile 32/28px), bo 10px,
+   chữ không tràn viền, phân trang chân trang giữ nguyên.
+   ============================================================ */
+/* Quy trình & Quy định: 2 thẻ đọc gọn, PC 2 cột, mobile 1 cột */
+.rules-grid{align-items:start}
+.rule-card{padding:12px}
+.rule-head{display:flex;align-items:center;gap:8px;min-width:0;margin-bottom:4px}
+.rule-head h3{margin:0;font-size:15px;font-weight:800;flex:1;min-width:0;overflow-wrap:break-word;line-height:1.3}
+.rule-sub{margin:0 0 8px;font-size:12.5px;color:var(--muted);line-height:1.38;overflow-wrap:break-word}
+.rule-steps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column}
+.rule-steps li{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--border);font-size:13px;line-height:1.42;min-width:0}
+.rule-steps li:first-child{border-top:0;padding-top:2px}
+.rule-steps .rule-text,.rule-list .rule-text{flex:1 1 auto;min-width:0;overflow-wrap:break-word}
+.rule-steps b{overflow-wrap:break-word}
+.rule-no{flex:none;width:20px;height:20px;margin-top:1px;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:800;font-variant-numeric:tabular-nums}
+html[data-theme="dark"] .rule-no{color:#0c120d}
+.rule-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column}
+.rule-list li{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--border);font-size:13px;line-height:1.42;min-width:0}
+.rule-list li:first-child{border-top:0;padding-top:2px}
+.rule-dot{flex:none;width:7px;height:7px;margin-top:6px;border-radius:50%;background:var(--primary)}
+.rule-acts{flex:none;display:flex;gap:4px;align-items:center;margin-left:2px}
+.rule-head .btn{flex:none}
+/* Lịch khoảng ngày: hiện khoảng đã chọn ngay cạnh icon lịch,
+   hẹp thì cả cụm xuống dòng dưới tiêu đề, không bóp chữ */
+.partner-page-head{flex-wrap:wrap}
+.partner-page-head>.row-actions{max-width:100%}
+.partner-range-btn{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:3px 9px;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface);color:var(--text);font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;position:relative;max-width:100%}
+.partner-range-btn:hover{background:var(--primary-soft)}
+.partner-range-btn svg.ic{width:15px;height:15px;color:var(--primary);flex:none}
+.partner-range-btn .pr-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.shell.mobile .partner-range-btn{min-height:32px;padding:4px 9px}
+.shell.mobile .partner-range-btn::after{content:"";position:absolute;inset:-6px -2px}
+@media (max-width:760px){
+  .partner-range-btn{min-height:32px;padding:4px 9px}
+  .partner-range-btn::after{content:"";position:absolute;inset:-6px -2px}
+}
+/* Điều phối: thanh chọn loạt dính trên danh sách, ô chọn trên thẻ */
+.dispatch-bulk{position:sticky;top:52px;z-index:25;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-bottom:8px;padding:7px 9px;background:var(--surface);border:1px solid var(--border-strong);border-radius:12px;box-shadow:0 6px 16px rgba(16,32,20,.10)}
+html[data-theme="dark"] .dispatch-bulk{box-shadow:0 6px 16px rgba(0,0,0,.4)}
+.dispatch-bulk .db-count{font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;margin-right:auto;min-width:0}
+.dispatch-bulk .db-count small{display:block;font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap}
+.dispatch-bulk .btn{flex:none}
+.dispatch-bulk .btn[disabled]{opacity:.5;cursor:not-allowed}
+.dispatch-check{flex:none;display:grid;place-items:center;width:28px;height:28px;margin:-2px 0 -2px -4px;border-radius:10px;cursor:pointer;position:relative}
+.dispatch-check:hover{background:var(--surface-2)}
+.dispatch-check input{width:19px;height:19px;margin:0;accent-color:var(--primary);cursor:pointer}
+.dispatch-check input:disabled{cursor:not-allowed}
+.shell.mobile .dispatch-check{width:32px;height:32px}
+.shell.mobile .dispatch-check::after{content:"";position:absolute;inset:-6px}
+@media (max-width:760px){
+  .dispatch-check{width:32px;height:32px}
+  .dispatch-check::after{content:"";position:absolute;inset:-6px}
+}
+.dispatch-card.selected{border-color:var(--primary);background:color-mix(in srgb,var(--primary) 6%,var(--surface));box-shadow:inset 0 0 0 1px var(--primary)}
+.dispatch-assigned{display:inline-flex;align-items:center;gap:4px;margin-left:6px;vertical-align:1px}
+.bulk-codes{display:flex;flex-wrap:wrap;gap:4px 6px;margin:2px 0 10px;min-width:0}
+.bulk-codes span{display:inline-flex;max-width:100%;padding:2px 8px;border-radius:99px;background:var(--primary-soft);border:1px solid color-mix(in srgb,var(--primary) 30%,transparent);color:var(--primary);font-size:12px;font-weight:700;line-height:1.35;overflow-wrap:break-word}
+/* ============================================================
+   Kho: tab dưới Trang chủ · Phiếu cân · Nhập hàng · Xuất hàng ·
+   Chức năng (không còn nút Quét mã nổi và tab Đối soát; đối soát
+   vào từ Trang chủ / Chức năng). Phiếu nhập / xuất kèm ảnh
+   chụp, ảnh hiện trên thẻ phiếu và trong chi tiết. Thẻ phiếu cân
+   hiện thời gian tạo, phiếu chờ lâu nhất ở đầu; nút Cân + chụp
+   ảnh và Báo hết hàng thẳng hàng một dòng, chia đều, chữ + icon
+   co theo bề ngang thẻ nên không tràn viền, nút vẫn ngắn.
+   ============================================================ */
+.weigh-card{container-type:inline-size;display:flex;flex-direction:column}
+.weigh-time{display:flex;align-items:center;gap:4px;margin-top:3px;font-size:11.5px;font-weight:600;color:var(--muted);line-height:1.35;min-width:0;overflow-wrap:break-word}
+.weigh-time svg{flex:none}
+.weigh-time b{color:var(--text);font-weight:700;font-variant-numeric:tabular-nums}
+.weigh-card .pill{align-self:flex-start}
+.weigh-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:auto;padding-top:8px}
+.weigh-actions.single{grid-template-columns:minmax(0,1fr)}
+.weigh-actions .btn{width:100%;min-width:0;padding-left:2px;padding-right:2px;gap:1px;white-space:nowrap;letter-spacing:-.3px;font-size:11px;font-size:clamp(6.8px,3.9cqw,12px);overflow:hidden}
+.weigh-actions .btn .btn-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.weigh-actions .btn svg.ic{flex:none;width:clamp(8px,5cqw,13px);height:clamp(8px,5cqw,13px)}
+.weigh-actions.single .btn{font-size:12px;gap:5px;padding-left:9px;padding-right:9px}
+.weigh-actions.single .btn svg.ic{width:14px;height:14px}
+.shell.mobile .weigh-actions .btn{font-size:clamp(6.8px,3.9cqw,12px);padding-left:2px;padding-right:2px;gap:1px}
+.shell.mobile .weigh-actions.single .btn{font-size:12px}
+@media (max-width:760px){
+  .weigh-actions .btn{font-size:clamp(6.8px,3.9cqw,12px);padding-left:2px;padding-right:2px;gap:1px}
+  .weigh-actions.single .btn{font-size:12px}
+}
+/* Thẻ phiếu nhập / xuất: ảnh chụp bên trái, thông tin + tên tài
+   khoản bên phải, nút Chi tiết thẳng hàng dưới thẻ */
+.stock-card{display:flex;flex-direction:column;min-width:0}
+.stock-main{display:flex;gap:10px;min-width:0}
+.stock-photo{flex:none;width:84px;height:84px;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:repeating-linear-gradient(0deg,var(--surface-2) 0 10px,var(--surface-3) 10px 11px);display:grid;place-items:center;color:var(--faint);padding:0;text-align:center}
+.stock-photo img{display:block;width:100%;height:100%;object-fit:cover}
+.stock-photo .sp-inner{display:grid;place-items:center;gap:3px;padding:6px;font-size:10.5px;font-weight:700;line-height:1.3;color:var(--muted)}
+.stock-photo .sp-inner svg.ic{width:20px;height:20px}
+.stock-info{flex:1 1 auto;min-width:0}
+.stock-info h4{padding-right:0}
+.stock-info .c-sub{margin-bottom:0}
+.stock-card .row-actions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin-top:auto;padding-top:8px}
+.stock-card .row-actions .btn{width:100%;min-width:0}
+.stock-detail-photo{margin-bottom:6px}
+.stock-detail-photo img{display:block;max-width:100%;max-height:300px;width:auto;margin:0 auto;border-radius:10px;object-fit:contain}
+.stock-detail-photo .photo-box{min-height:150px}
+.shell.mobile .stock-photo{width:72px;height:72px}
+@media (max-width:760px){.stock-photo{width:72px;height:72px}}
+

@@ -1,0 +1,124 @@
+.tabbar{
+  background:color-mix(in srgb,var(--surface) 94%,transparent);
+  border-top:1px solid var(--border);border-radius:18px 18px 0 0;
+  box-shadow:0 -10px 30px rgba(18,87,47,.12);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.tabbar button{color:var(--muted)}
+.tabbar button.active{color:var(--vt-accent-strong);font-weight:600}
+.tabbar button.active>svg.ic{
+  width:38px;height:28px;padding:5px 9px;border-radius:999px;
+  background:var(--vt-mint)}
+.fab{
+  background:linear-gradient(145deg,var(--vt-accent),
+    var(--vt-accent-strong));color:#fff;
+  box-shadow:0 12px 26px rgba(21,153,71,.36)}
+.scrim{background:rgba(7,42,20,.50);
+  backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.modal{border-radius:var(--r-modal);box-shadow:var(--shadow)}
+@media (max-width:699px){
+  .modal{border-radius:20px 20px 0 0}
+}
+.prod-menu,.acct-menu,.nav-ctx-menu,.cfg-drop{
+  border-radius:16px;border-color:var(--border);
+  box-shadow:var(--shadow)}
+.toast{border-radius:16px;box-shadow:var(--shadow)}
+.login-slogan{font-family:"Dancing Script","Be Vietnam Pro",cursive;
+  font-size:27px;font-weight:700;color:#0E6B34}
+.login-card .login-submit{
+  background:linear-gradient(90deg,#128A42,#22B14C);
+  border-color:transparent;box-shadow:0 12px 26px rgba(21,153,71,.28)}
+
+/* Tối: giữ cùng hình khối, nền trầm hơn */
+html[data-theme="dark"] body{
+  background:linear-gradient(160deg,#0B140D,#101D12 55%,#0D1A10)}
+html[data-theme="dark"] .main{
+  background:radial-gradient(760px 420px at 96% -8%,
+      rgba(76,193,104,.16),rgba(76,193,104,0) 62%),
+    linear-gradient(165deg,#101A11,#0C150D)}
+html[data-theme="dark"] .main::before{opacity:.10}
+html[data-theme="dark"] .vt-home-hero,
+html[data-theme="dark"] .screen:not(.admin-screen):has(>.kpi-grid,>.qt-dash-grid)>.page-head{
+  background:linear-gradient(100deg,rgba(21,34,23,.96),
+    rgba(18,48,28,.92))!important;border-color:#2B4631!important}
+html[data-theme="dark"] .vt-hero-txt h3{color:#EAF7EC}
+html[data-theme="dark"] .vt-hero-slogan{color:#9FE3AE;
+  text-shadow:none}
+html[data-theme="dark"] .kpi{
+  background:linear-gradient(150deg,var(--surface) 58%,#18271A)}
+html[data-theme="dark"] .kpi.warn{
+  background:linear-gradient(150deg,var(--surface) 58%,#2A2110)}
+html[data-theme="dark"] .dt-table thead th,
+html[data-theme="dark"] .sm-table thead th{
+  background:#1B2A1D}
+html[data-theme="dark"] .vt-donut-bg{stroke:#28352A}
+html[data-theme="dark"] .vt-donut-num{fill:var(--text)}
+
+/* Mobile: cùng phong cách, không tràn ngang */
+.shell.mobile .content{padding:14px 14px 104px}
+.shell.mobile .main::before{width:82%;height:260px;opacity:.20}
+.shell.mobile .page-head h1{font-size:23px}
+.shell.mobile .vt-home-hero{padding:16px}
+.shell.mobile .vt-hero-head{gap:12px}
+.shell.mobile .vt-hero-copy{flex-basis:100%}
+.shell.mobile .vt-hero-copy .chip{width:42px;height:42px}
+.shell.mobile .vt-hero-txt h3{font-size:24px}
+.shell.mobile .vt-hero-slogan{display:block;font-size:27px;
+  text-align:left}
+.shell.mobile .vt-home-hero .tree-head-act{
+  flex:1 1 100%;margin-left:0}
+.shell.mobile .vt-home-hero .tree-head-act .btn{flex:1 1 140px}
+.shell.mobile .panel{padding:15px}
+.shell.mobile .kpi{padding:14px}
+.shell.mobile .kpi .lbl{min-height:32px;gap:7px}
+.shell.mobile .kpi .lbl svg.ic{width:32px;height:32px;padding:7px}
+.shell.mobile .kpi .num{font-size:21px}
+.shell.mobile .vt-home-chart{min-height:150px}
+.shell.mobile .vt-donut{width:142px;height:142px}
+.shell.mobile .vt-donut-wrap{gap:12px}
+@media (max-width:767px){
+  .toolbar .seg{border-radius:18px}
+  .stage{padding:0}
+  .shell:not(.mobile){border-radius:0;border-left:0;border-right:0;
+    box-shadow:none}
+  .main::before{width:82%;height:260px;opacity:.20}
+  .content{padding:14px 14px 104px}
+  .page-head h1{font-size:23px}
+  .vt-home-hero{padding:16px}
+  .vt-hero-head{gap:12px}
+  .vt-hero-copy{flex-basis:100%}
+  .vt-hero-copy .chip{width:42px;height:42px}
+  .vt-hero-txt h3{font-size:24px}
+  .vt-hero-slogan{display:block;font-size:27px;text-align:left}
+  .vt-home-hero .tree-head-act{flex:1 1 100%;margin-left:0}
+  .vt-home-hero .tree-head-act .btn{flex:1 1 140px}
+  .panel{padding:15px}
+  .kpi{padding:14px}
+  .kpi .lbl{min-height:32px;gap:7px}
+  .kpi .lbl svg.ic{width:32px;height:32px;padding:7px}
+  .kpi .num{font-size:21px}
+  .vt-home-chart{min-height:150px}
+  .vt-donut{width:142px;height:142px}
+  .vt-donut-wrap{gap:12px}
+  .g-search{width:100%}
+}
+@media (max-width:430px){
+  .vt-donut-wrap{align-items:center}
+  .vt-donut{width:128px;height:128px}
+  .vt-chart-legend{margin-left:0}
+}
+@media (prefers-reduced-motion:reduce){
+  .vt-hero-slogan{transform:none}
+}
+@media print{
+  body,.main{background:#fff}
+  .main::before,.sidebar::after,.vt-home-hero::after,
+  .screen:not(.admin-screen):has(>.kpi-grid,>.qt-dash-grid)>
+    .page-head::after{display:none!important}
+  .shell{box-shadow:none}
+}
+/* Mobile: bỏ nút menu (list) ở header — điều hướng qua tab dưới;
+   nút thu gọn sidebar trên PC (.side-toggle) giữ nguyên. */
+.shell.mobile .m-menu-btn{display:none!important}
+@media (max-width:767px){
+  .m-menu-btn{display:none!important}
+}

@@ -1,0 +1,158 @@
+/* Chữ trong thẻ/panel/điều hướng: xuống dòng hoặc rút gọn trong viền */
+.nav-item span,.nav-group-btn>span:nth-child(2){min-width:0;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word;line-height:1.25}
+.brand>div,.m-header>div,.head-acct>span:last-child{min-width:0}
+.brand b,.brand span,.m-header b,.m-header span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.head-acct b,.head-acct span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+.tabbar button{overflow:hidden;overflow-wrap:break-word}
+.quick-card button span:last-child,.func-grid button span:last-child{max-width:100%;overflow-wrap:break-word}
+.kpi .lbl{min-width:0;overflow-wrap:break-word}
+.kpi .num{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.row .r-amt,.rank .r-amt{min-width:0;overflow-wrap:break-word}
+.rank .r-amt{text-align:right}
+.sm-stat b{overflow-wrap:anywhere}
+.cal-day .dmode{overflow:hidden;text-overflow:ellipsis}
+.bill-thumb .b-meta b,.bill-thumb .b-time{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.promo-art b,.promo-art span,.weigh-card .kg{overflow-wrap:break-word}
+.cod-main b{min-width:0}
+.cod-amt{max-width:46%}
+.cod-amt b,.cod-amt span{overflow:hidden;text-overflow:ellipsis}
+.ship-cust{min-width:0}
+.ship-head h4{min-width:0;overflow-wrap:break-word}
+.d-row b{min-width:0;overflow-wrap:break-word}
+.field input,.field select,.field textarea,.sm-search select{min-width:0;max-width:100%}
+.toolbar .seg{max-width:100%}
+.tb-note{overflow-wrap:break-word}
+.modal h3,.modal .m-sub,.toast b{overflow-wrap:break-word}
+.toast b{min-width:0}
+/* PC: danh sách thẻ tối đa 2 thẻ trên 1 dòng; mobile 1 thẻ/dòng
+   cuộn dọc (phiếu cân giữ 2 thẻ/dòng như đã chốt riêng cho Kho) */
+.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}
+.shell.mobile .cards{grid-template-columns:minmax(0,1fr)}
+@media (max-width:760px){.cards{grid-template-columns:minmax(0,1fr)}}
+.cards .empty{grid-column:1/-1}
+.dept-metrics.wide{grid-template-columns:repeat(2,minmax(0,1fr))}
+.item-card{display:flex;flex-direction:column;min-width:0}
+.item-card h4{padding-right:0;display:flex;flex-wrap:wrap;align-items:center;gap:5px;overflow-wrap:break-word}
+.item-card .c-sub{flex:1;overflow-wrap:break-word}
+.item-card .ic-amt{font-size:16px;font-weight:800;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:break-word;margin:2px 0 4px}
+.item-card .ic-amt small{display:block;font-size:11.5px;color:var(--muted);font-weight:500}
+.item-card .row-actions{margin-top:8px}
+.notif-top{display:flex;gap:9px;align-items:flex-start;min-width:0;flex:1}
+.notif-top .chip{flex:none}
+.notif-top .r-main{flex:1;min-width:0}
+.notif-top h4{margin:0 0 2px}
+/* Thanh phân trang PC: chọn 30/50 thẻ mỗi trang, Trước/Sau + số trang.
+   Mobile ẩn thanh này và hiện toàn bộ thẻ cuộn dọc. */
+.pager{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:10px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:12px}
+.pager .pg-info{font-size:12.5px;color:var(--muted);font-weight:600;margin-right:auto;min-width:0;overflow-wrap:break-word}
+.pager .pg-size{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);font-weight:600;white-space:nowrap}
+.pager select{min-height:28px;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface);padding:2px 7px;font-size:12.5px;color:var(--text)}
+.pager .pg-btn{min-height:28px;min-width:28px;padding:2px 9px;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface);font-weight:600;font-size:12.5px;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
+.pager .pg-btn:hover:not(:disabled){background:var(--surface-2)}
+.pager .pg-btn[aria-current="page"]{background:var(--primary);border-color:var(--primary);color:#fff}
+html[data-theme="dark"] .pager .pg-btn[aria-current="page"]{color:#0c120d}
+.pager .pg-btn:disabled{opacity:.45;cursor:not-allowed}
+.pager .pg-pages{display:inline-flex;gap:4px;flex-wrap:wrap;align-items:center}
+.pager .pg-ellipsis{color:var(--muted);padding:0 2px}
+.shell.mobile .pager{display:none}
+@media (max-width:760px){.pager{display:none}}
+/* Đệm chạm mobile chỉ nới dọc, không nới ngang khỏi viền nút/chip */
+.shell.mobile .btn::after{inset:-6px 0}
+.shell.mobile .btn.sm::after,.shell.mobile .fchip::after,.shell.mobile .link-btn::after,
+.shell.mobile .num-btn::after,.shell.mobile .sm-num::after,.shell.mobile .sm-periods button::after{inset:-8px 0}
+@media (max-width:760px){
+  .btn::after{inset:-6px 0}
+  .btn.sm::after,.fchip::after,.link-btn::after,.num-btn::after,.sm-num::after,.sm-periods button::after{inset:-8px 0}
+}
+/* ============================================================
+   Phân trang dưới chân trang + nút Quét mã (FAB) Ship mobile.
+   Thanh phân trang là phần tử cuối màn hình: danh sách ngắn thì
+   margin-top:auto đẩy xuống đáy vùng nội dung, danh sách dài thì
+   sticky bottom giữ luôn nhìn thấy khi cuộn, tới cuối trang nó
+   nằm đúng chân trang. Mobile vẫn ẩn phân trang, cuộn dọc.
+   ============================================================ */
+.content{display:flex;flex-direction:column}
+.screen{flex:1 0 auto;display:flex;flex-direction:column;min-width:0}
+/* Khung không dùng overflow:hidden nữa (nó tạo vùng cuộn riêng,
+   làm thanh phân trang sticky không dính được đáy màn hình và có
+   thể cắt tab bar cố định ở đáy). Góc bo giữ bằng bo góc trực tiếp
+   trên sidebar và thanh đầu trang. */
+.shell{overflow:visible}
+.sidebar{border-radius:11px 0 0 11px}
+.pc-header{border-radius:0 11px 0 0}
+.shell.mobile .m-header{border-radius:15px 15px 0 0}
+@media (max-width:760px){.m-header{border-radius:15px 15px 0 0}}
+[data-paged]{margin-bottom:10px;scroll-margin-top:64px}
+.pager{position:sticky;bottom:10px;z-index:30;margin-top:auto;border-color:var(--border-strong);box-shadow:0 -6px 18px rgba(16,32,20,.12)}
+html[data-theme="dark"] .pager{box-shadow:0 -6px 18px rgba(0,0,0,.45)}
+.shell.mobile .pager{display:none}
+@media (max-width:760px){.pager{display:none}}
+/* FAB Quét mã: vòng tròn nhô lên khỏi tab bar cần hiện trọn vẹn —
+   không để overflow:hidden của nút tab cắt mất nửa trên vòng tròn,
+   icon và nhãn Quét mã rõ, không bị nội dung hay mép màn hình che. */
+.tabbar{overflow:visible}
+.tabbar button.fab-btn{overflow:visible;position:relative;z-index:2;color:var(--primary)}
+.fab{width:46px;height:46px;margin-top:-26px;flex:none;position:relative;z-index:2}
+.fab svg.ic{width:22px;height:22px}
+.fab-label{white-space:nowrap;line-height:1.15;font-weight:700}
+/* ============================================================
+   Ảnh bill tự chụp · thẻ điều phối Vận đơn · chi tiết đơn đầy đủ
+   khách hàng · tổng quan tất cả ĐVVC hôm nay. Giữ chuẩn nút ngắn,
+   chữ không tràn viền, PC tối đa 2 thẻ/dòng + phân trang chân trang.
+   ============================================================ */
+.page-head>div:first-child{flex:1 1 auto;min-width:0}
+.page-head>.row-actions{margin-left:auto;flex:none;justify-content:flex-end}
+.bill-thumb{min-width:0}
+.bill-thumb .bill-img{overflow:hidden}
+.bill-thumb .bill-img img{display:block;width:100%;height:100%;object-fit:cover}
+.bill-thumb .b-meta{min-width:0}
+.bill-capture-preview{display:block;max-width:100%;max-height:260px;width:auto;margin:0 auto 8px;border-radius:10px;object-fit:contain}
+.bill-view-img{display:block;max-width:100%;max-height:68dvh;width:auto;margin:0 auto;border-radius:10px;object-fit:contain}
+.dispatch-card,.partner-card{padding:10px 12px;min-width:0}
+.dispatch-head,.partner-head{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.dispatch-head h4,.partner-head h4{flex:1 1 auto;min-width:0;margin:0;padding-right:0;font-size:14.5px;line-height:1.3;display:flex;flex-wrap:wrap;align-items:center;gap:5px;overflow-wrap:break-word}
+.dispatch-card>*{flex:none}
+.dispatch-card .c-sub{flex:none}
+.dispatch-card .row-actions{margin-top:auto}
+.dispatch-card .ship-cust{margin-top:3px}
+.dispatch-card .ship-addr{margin-top:2px}
+.dispatch-card .ship-items-toggle{margin-top:1px}
+.dispatch-card .row-actions{margin-top:auto;padding-top:7px;gap:6px}
+.dispatch-card .row-actions .btn{flex:1 1 0;min-width:0;padding-left:6px;padding-right:6px}
+.partner-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.partner-summary .ps{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:9px 11px;min-width:0}
+.partner-summary .ps b{display:block;font-size:clamp(16px,1.6vw,21px);line-height:1.15;font-weight:800;font-variant-numeric:tabular-nums;overflow-wrap:break-word}
+.partner-summary .ps span{display:block;margin-top:2px;font-size:12px;font-weight:600;color:var(--muted);line-height:1.3}
+.shell.mobile .partner-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:760px){.partner-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.partner-card{cursor:pointer}
+.partner-card:hover{border-color:var(--border-strong)}
+.partner-main{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-top:5px;min-width:0}
+.partner-main .p-orders{font-size:21px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap}
+.partner-main .p-orders small{font-size:12.5px;color:var(--muted);font-weight:600}
+.partner-main .p-share{font-size:13px;font-weight:800;color:var(--primary);white-space:nowrap;font-variant-numeric:tabular-nums}
+.partner-card .prog{margin-top:5px}
+.partner-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
+.partner-metric{background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:6px 8px;min-width:0}
+.partner-metric span{display:block;font-size:11.5px;font-weight:600;color:var(--muted);line-height:1.3;overflow-wrap:break-word}
+.partner-metric b{display:block;font-size:13.5px;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:break-word}
+.partner-card .row-actions{margin-top:8px}
+.partner-card .row-actions .btn{flex:1 1 auto;min-width:0}
+.modal.wide{width:min(760px,100%)}
+.modal.report-wide{width:min(920px,100%)}
+.order-detail-list{display:flex;flex-direction:column;gap:8px;min-width:0}
+.order-detail{border:1px solid var(--border);border-radius:12px;padding:9px 11px;background:var(--surface);min-width:0}
+.order-detail-head{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.order-detail-head h4{flex:1 1 auto;min-width:0;margin:0;font-size:14.5px;line-height:1.3;display:flex;flex-wrap:wrap;align-items:center;gap:5px;overflow-wrap:break-word}
+.order-detail-money{flex:none;text-align:right;font-variant-numeric:tabular-nums}
+.order-detail-money b{display:block;font-size:14px;line-height:1.25;white-space:nowrap}
+.order-detail-money span{display:block;font-size:11.5px;color:var(--muted);white-space:nowrap}
+.order-detail .ship-cust{margin-top:3px}
+.order-detail .ship-addr{margin-top:2px}
+.order-products{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:5px;min-width:0}
+.order-products span{display:inline-flex;max-width:100%;padding:2px 7px;border-radius:99px;background:var(--surface-2);border:1px solid var(--border);font-size:12px;font-weight:600;line-height:1.35;overflow-wrap:break-word}
+.order-no-note{margin-top:5px;font-size:12px;color:var(--muted)}
+.order-detail-foot{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;padding-top:6px;border-top:1px solid var(--border);font-size:12.5px;color:var(--muted);min-width:0}
+.order-detail-foot b{color:var(--text);font-variant-numeric:tabular-nums}
+.shell.mobile .dispatch-card .row-actions .btn{padding-left:4px;padding-right:4px}
+@media (max-width:760px){.dispatch-card .row-actions .btn{padding-left:4px;padding-right:4px}}

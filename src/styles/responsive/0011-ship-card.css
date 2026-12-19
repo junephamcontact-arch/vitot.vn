@@ -1,0 +1,198 @@
+/* 4 nút kết quả trên thẻ đơn Ship: đúng 1 dòng, chia đều 4 cột theo
+   chiều ngang thẻ (mobile + PC). Chữ và icon co theo bề ngang thẻ
+   (cqw) nên "Hoàn 1 phần" luôn vừa nút, không cắt, không xuống dòng;
+   bo 10px, cao theo chuẩn nút nhỏ (PC 24px, mobile 28px + đệm chạm). */
+.ship-card{container-type:inline-size}
+.ship-card .row-actions.ship-result-actions{display:flex;flex-wrap:nowrap;gap:4px;align-items:stretch}
+.ship-card .row-actions.ship-result-actions .btn{flex:1 1 0;min-width:0;padding-left:1px;padding-right:1px;gap:2px;white-space:nowrap;letter-spacing:-.35px;font-size:11px;font-size:clamp(8.5px,2.45cqw,12px);border-radius:10px}
+.ship-card .row-actions.ship-result-actions .btn svg.ic{flex:none;width:11px;height:11px;width:clamp(9px,2.6cqw,13px);height:clamp(9px,2.6cqw,13px)}
+.shell.mobile .ship-card .ship-result-actions .btn{flex:1 1 0;min-width:0}
+/* Dấu X hủy giữ: khung và icon nhỏ hơn nữa (20px / 11px), vùng chạm
+   đệm trong suốt quanh nút giữ bấm dễ, không đè chữ mã đơn/trạng thái. */
+.ship-card .ship-unhold{width:20px;height:20px;margin:-1px 0 -1px auto;border-radius:7px}
+.ship-card .ship-unhold svg.ic{width:11px;height:11px;stroke-width:2.6}
+.ship-card .ship-unhold::after{content:"";position:absolute;inset:-6px}
+.shell.mobile .ship-card .ship-unhold{width:20px;height:20px}
+.shell.mobile .ship-card .ship-unhold::after{inset:-8px}
+@media (max-width:760px){
+  .ship-card .ship-unhold{width:20px;height:20px}
+  .ship-card .ship-unhold::after{inset:-8px}
+}
+/* ============================================================
+   Thu ngắn chiều cao nút toàn demo 5 bộ phận — chuẩn mới nhất,
+   thắng mọi khối kích thước phía trên. PC: nút thường 28px,
+   nút nhỏ 24px. Mobile: nút chính tối đa 32px, nút nhỏ và
+   4 nút kết quả Ship 28px. Chữ và icon co tương ứng, thẳng
+   hàng, bo 10px (chip lọc/segmented/tab pill). Vùng chạm
+   mobile giữ bằng đệm trong suốt ::after quanh nút, không
+   tăng chiều cao hình khối. Dùng min-height nên chữ dài vẫn
+   cao theo chữ, không bị cắt. Chỉ lớp hiển thị, logic giữ nguyên.
+   ============================================================ */
+/* PC */
+.btn{min-height:28px;padding:3px 10px;font-size:12.5px;gap:5px;border-radius:10px}
+.btn svg.ic{width:15px;height:15px}
+.btn.sm{min-height:24px;padding:2px 8px;font-size:12px;gap:4px}
+.btn.sm svg.ic{width:13px;height:13px}
+.btn.plain{padding-left:7px;padding-right:7px}
+.btn.icon-only{width:24px;min-width:24px;min-height:24px;padding:0}
+.link-btn{min-height:24px;padding:2px 6px;font-size:12px}
+.num-btn{min-height:24px;min-width:30px;padding:1px 5px;font-size:14px}
+.icon-btn{min-height:28px;padding:3px 9px;font-size:12px;gap:4px}
+.icon-btn svg.ic{width:15px;height:15px}
+.bell-btn{width:28px;height:28px}
+.guide-btn{width:26px;height:26px}
+.acc-toggle{width:24px;height:24px;position:relative}
+.toast .t-x{min-width:24px;min-height:24px;position:relative}
+.sm-periods button{min-height:24px;padding:2px 9px;font-size:12.5px}
+.sm-num{min-height:24px;min-width:26px;padding:2px 4px}
+.fchip{min-height:24px;padding:2px 10px;font-size:12px}
+.seg button{min-height:24px;padding:2px 9px;font-size:12px;gap:4px}
+.seg button svg.ic{width:14px;height:14px}
+.tab-seg{overflow:visible}
+.tab-seg button{font-size:12px}
+.seg.ship-tab-seg button{min-height:24px;padding:2px 4px;font-size:12px}
+.nav-item{min-height:27px;padding:3px 8px;font-size:12.5px}
+.nav-item svg.ic{width:15px;height:15px}
+.nav-group-btn{min-height:28px;padding:4px 8px}
+.tabbar button{min-height:42px;padding:3px 2px;font-size:11px}
+.tabbar button svg.ic{width:18px;height:18px}
+.fab{width:42px;height:42px;margin-top:-19px}
+.quick-card button{min-height:48px;padding:5px 2px 4px}
+.func-grid button{min-height:50px;padding:5px 2px}
+.func-row{padding:5px 8px}
+.acc-head{min-height:28px}
+.head-acct{padding:2px 5px}
+.head-acct .avatar{width:26px;height:26px;font-size:12px}
+.switch{width:40px;height:24px}
+.switch .tr::after{width:17px;height:17px}
+.switch input:checked + .tr::after{transform:translateX(15px)}
+.g-search{min-height:28px}
+.sm-search .grow{min-height:28px}
+.sm-search .grow input{min-height:26px;font-size:13px}
+.sm-search select{min-height:28px;padding:3px 9px;font-size:13px}
+.field input,.field select,.field textarea{min-height:32px;padding:5px 10px;font-size:13.5px}
+.ship-move{width:24px;height:24px}
+.ship-items-toggle{min-height:24px;padding-top:1px;padding-bottom:1px}
+/* Thẻ Ship: Giữ đơn / Chụp ảnh đơn hàng là nút chính của thẻ,
+   4 nút kết quả là nút nhỏ — cả hai thấp rõ rệt so với trước */
+.ship-card .row-actions:not(.ship-result-actions) .btn{min-height:28px;padding-top:3px;padding-bottom:3px;font-size:12.5px}
+.ship-card .row-actions.ship-result-actions .btn{min-height:24px;padding-top:2px;padding-bottom:2px}
+
+/* Mobile (khung xem trước): hình khối thấp, đệm chạm trong suốt quanh nút */
+.shell.mobile .btn{min-height:32px;padding:4px 10px;font-size:12.5px}
+.shell.mobile .btn svg.ic{width:15px;height:15px}
+.shell.mobile .btn.sm{min-height:28px;padding:3px 9px;font-size:12px}
+.shell.mobile .btn.sm svg.ic{width:14px;height:14px}
+.shell.mobile .btn.icon-only{width:28px;min-width:28px;min-height:28px;padding:0}
+.shell.mobile .btn::after{inset:-6px -3px}
+.shell.mobile .btn.sm::after{inset:-8px -3px}
+.shell.mobile .btn.icon-only::after{inset:-8px}
+.shell.mobile .fchip{min-height:28px;padding:3px 11px;font-size:12.5px}
+.shell.mobile .fchip::after{inset:-8px -3px}
+.shell.mobile .seg button{min-height:28px;padding:3px 9px;font-size:12px;position:relative}
+.shell.mobile .tab-seg button::after{content:"";position:absolute;inset:-8px 0}
+.shell.mobile .seg.ship-tab-seg button{min-height:26px;padding:2px 2px;font-size:11.5px}
+.shell.mobile .seg.ship-tab-seg button::after{inset:-9px 0}
+.shell.mobile .link-btn{min-height:28px;padding:3px 7px}
+.shell.mobile .link-btn::after{inset:-8px -3px}
+.shell.mobile .num-btn{min-height:28px;min-width:32px}
+.shell.mobile .num-btn::after{inset:-8px -3px}
+.shell.mobile .acc-toggle{width:28px;height:28px}
+.shell.mobile .acc-toggle::after{content:"";position:absolute;inset:-8px}
+.shell.mobile .bell-btn{width:30px;height:30px}
+.shell.mobile .bell-btn::after{inset:-7px}
+.shell.mobile .guide-btn{width:30px;height:30px}
+.shell.mobile .guide-btn::after{inset:-7px}
+.shell.mobile .toast .t-x{min-width:28px;min-height:28px}
+.shell.mobile .toast .t-x::after{content:"";position:absolute;inset:-8px}
+.shell.mobile .sm-num{min-height:28px;min-width:32px}
+.shell.mobile .sm-num::after{inset:-8px -3px}
+.shell.mobile .sm-periods button{min-height:28px}
+.shell.mobile .sm-periods button::after{content:"";position:absolute;inset:-8px -2px}
+.shell.mobile .func-row{min-height:44px}
+.shell.mobile .acc-head{min-height:36px}
+.shell.mobile .field input,.shell.mobile .field select,.shell.mobile .field textarea{min-height:36px}
+.shell.mobile .ship-move{width:26px;height:26px}
+.shell.mobile .ship-items-toggle{min-height:26px}
+.shell.mobile .ship-card .row-actions:not(.ship-result-actions) .btn{min-height:32px;padding-top:4px;padding-bottom:4px;font-size:12.5px}
+.shell.mobile .ship-card .row-actions.ship-result-actions .btn{min-height:28px;padding-top:3px;padding-bottom:3px}
+.shell.mobile .ship-card .row-actions.ship-result-actions .btn::after{inset:-8px 0}
+
+/* Màn hẹp thật: cùng chuẩn nút mobile như khung xem trước */
+@media (max-width:760px){
+  .btn{min-height:32px;padding:4px 10px;font-size:12.5px}
+  .btn svg.ic{width:15px;height:15px}
+  .btn.sm{min-height:28px;padding:3px 9px;font-size:12px}
+  .btn.sm svg.ic{width:14px;height:14px}
+  .btn.icon-only{width:28px;min-width:28px;min-height:28px;padding:0}
+  .btn::after{inset:-6px -3px}
+  .btn.sm::after{inset:-8px -3px}
+  .btn.icon-only::after{inset:-8px}
+  .fchip{min-height:28px;padding:3px 11px;font-size:12.5px}
+  .fchip::after{inset:-8px -3px}
+  .seg button{min-height:28px;padding:3px 9px;font-size:12px;position:relative}
+  .toolbar .seg button{min-height:28px;padding:3px 9px}
+  .tab-seg button::after{content:"";position:absolute;inset:-8px 0}
+  .seg.ship-tab-seg button{min-height:26px;padding:2px 2px;font-size:11.5px}
+  .seg.ship-tab-seg button::after{inset:-9px 0}
+  .link-btn{min-height:28px;padding:3px 7px}
+  .link-btn::after{inset:-8px -3px}
+  .num-btn{min-height:28px;min-width:32px}
+  .num-btn::after{inset:-8px -3px}
+  .acc-toggle{width:28px;height:28px}
+  .acc-toggle::after{content:"";position:absolute;inset:-8px}
+  .bell-btn{width:30px;height:30px}
+  .bell-btn::after{inset:-7px}
+  .guide-btn{width:30px;height:30px}
+  .guide-btn::after{inset:-7px}
+  .toast .t-x{min-width:28px;min-height:28px}
+  .toast .t-x::after{content:"";position:absolute;inset:-8px}
+  .sm-num{min-height:28px;min-width:32px}
+  .sm-num::after{inset:-8px -3px}
+  .sm-periods button{min-height:28px}
+  .sm-periods button::after{content:"";position:absolute;inset:-8px -2px}
+  .func-row{min-height:44px}
+  .acc-head{min-height:36px}
+  .field input,.field select,.field textarea{min-height:36px}
+  .ship-move{width:26px;height:26px}
+  .ship-items-toggle{min-height:26px}
+  .ship-card .row-actions:not(.ship-result-actions) .btn{min-height:32px;padding-top:4px;padding-bottom:4px;font-size:12.5px}
+  .ship-card .row-actions.ship-result-actions .btn{min-height:28px;padding-top:3px;padding-bottom:3px}
+  .ship-card .row-actions.ship-result-actions .btn::after{inset:-8px 0}
+}
+/* ============================================================
+   Không chữ nào tràn viền nút/thẻ + PC tối đa 2 thẻ trên 1 dòng,
+   phân trang 30–50 thẻ/trang cho danh sách thẻ Admin/Sale/Kho/
+   Vận đơn. Riêng Ship giữ bố cục thẻ hiện tại cả PC và mobile,
+   chỉ sửa tràn chữ. Khối cuối này thắng mọi khối kích thước
+   phía trên; chiều cao nút ngắn đã chốt giữ nguyên.
+   ============================================================ */
+/* Nút: nhãn luôn nằm trọn trong nút, icon không bị bóp méo */
+.btn{min-width:0;max-width:100%}
+.btn svg.ic{flex:none}
+.btn .btn-label{min-width:0;overflow-wrap:break-word;text-align:center}
+.row-actions .btn{flex:0 1 auto;min-width:0}
+.card .row-actions .btn,.item-card .row-actions .btn,.promo-card .row-actions .btn{flex:1 1 auto;min-width:0}
+.modal-foot .btn{flex:0 1 auto;min-width:0}
+.fchip{max-width:100%;min-width:0;overflow-wrap:break-word;text-align:center}
+.link-btn,.num-btn,.sm-num,.sm-periods button{max-width:100%;min-width:0;overflow-wrap:break-word;text-align:center}
+.seg button{min-width:0}
+.tab-seg button{white-space:normal;overflow-wrap:break-word;line-height:1.15}
+.tab-seg button .tab-count{white-space:nowrap}
+.pill{max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+/* 4 nút kết quả Ship 1 dòng: chữ + icon co theo bề ngang thẻ (cqw)
+   với biên an toàn cho font thật — ở mobile 390px chữ khoảng
+   8,6px, "Hoàn 1 phần" vừa trọn trong nút, không chạm viền.
+   Selector đủ mạnh để không bị cỡ chữ nút nhỏ mobile ghi đè. */
+.ship-card .row-actions.ship-result-actions .btn{flex:1 1 0;min-width:0;padding-left:2px;padding-right:2px;gap:2px;white-space:nowrap;letter-spacing:-.3px;font-size:11px;font-size:clamp(7px,2.9cqw,11.5px);overflow:hidden}
+.ship-card .row-actions.ship-result-actions .btn .btn-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ship-card .row-actions.ship-result-actions .btn svg.ic{flex:none;width:clamp(8px,2.7cqw,12px);height:clamp(8px,2.7cqw,12px)}
+.shell.mobile .ship-card .row-actions.ship-result-actions .btn{font-size:clamp(7px,2.9cqw,11.5px);padding-left:2px;padding-right:2px;gap:2px}
+.shell.mobile .ship-card .row-actions.ship-result-actions .btn svg.ic{width:clamp(8px,2.7cqw,12px);height:clamp(8px,2.7cqw,12px)}
+@media (max-width:760px){
+  .ship-card .row-actions.ship-result-actions .btn{font-size:clamp(7px,2.9cqw,11.5px);padding-left:2px;padding-right:2px;gap:2px}
+  .ship-card .row-actions.ship-result-actions .btn svg.ic{width:clamp(8px,2.7cqw,12px);height:clamp(8px,2.7cqw,12px)}
+}
+@container (max-width:290px){
+  .ship-card .row-actions.ship-result-actions .btn{gap:1px;padding-left:1px;padding-right:1px;letter-spacing:-.45px}
+}

@@ -1,0 +1,66 @@
+
+/* ============================================================
+   PHONG CÁCH ẢNH MẪU VITOT FOOD (19/12/2026, CHỈ DEMO)
+   June chốt áp phong cách ảnh vào demo, giữ chức năng và
+   số liệu Vitot: sidebar xanh sâu, nền mint có rau củ mờ,
+   thẻ trắng bo lớn, KPI icon tròn, biểu đồ cột + đường,
+   donut tỉ trọng, việc cần xử lí và khối bộ phận.
+   Không dùng số mẫu trong ảnh (482 nhân sự, 96,5%...),
+   không thêm menu Chuỗi cung ứng / Chất lượng, không đổi
+   nghiệp vụ, dữ liệu, quyền, badge hay đường dẫn.
+   Ship mobile Đơn của tôi giữ đúng bố cục đã chốt trước.
+   ============================================================ */
+:root{
+  --primary:#147A3D; --primary-hover:#0F6531;
+  --primary-strong:#0F6531; --primary-light:#E7F6EB;
+  --primary-soft:#E7F6EB;
+  --brand:#147A3D; --brand-strong:#0F6531; --brand-deep:#073F1E;
+  --brand-soft:#E7F6EB; --brand-border:#BFE3C8;
+  --bg:#EEF7EF; --surface:#FFFFFF; --surface-2:#F4FAF4;
+  --surface-3:#E6F2E7; --text:#14231A; --muted:#5F7163;
+  --faint:#849584; --border:#DCEADD; --border-strong:#BFD6C2;
+  --side:#0B5A2A; --side-2:#073F1E;
+  --vt-accent:#22B14C; --vt-accent-strong:#159947;
+  --vt-mint:#E7F6EB; --vt-mint-2:#DDF0E1;
+  --r-ctl:11px; --r-card:16px; --r-modal:20px;
+  --shadow-sm:0 6px 18px rgba(18,87,47,.07);
+  --shadow:0 18px 44px rgba(18,87,47,.16);
+  --focus-ring:0 0 0 3px rgba(21,153,71,.20);
+  --sidebar-w:260px; --content-max:1380px;
+}
+body{
+  background:
+    radial-gradient(900px 520px at 88% -10%,rgba(126,204,146,.34),
+      rgba(126,204,146,0) 62%),
+    radial-gradient(760px 520px at -12% 108%,rgba(21,153,71,.16),
+      rgba(21,153,71,0) 60%),
+    linear-gradient(160deg,#F7FBF5 0%,#EAF5EB 52%,#DFF0E1 100%);
+}
+::selection{background:#BFE3C8}
+:focus-visible{outline-color:var(--vt-accent-strong)}
+
+/* Thanh xem trước demo: cùng ngôn ngữ mint / pill */
+.toolbar{
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  border-bottom:1px solid var(--border);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.tb-note{color:var(--brand-strong);font-weight:600}
+.seg{background:var(--vt-mint);border-color:var(--border)}
+.seg button[aria-pressed="true"]{
+  background:var(--surface);color:var(--brand-strong);
+  box-shadow:0 4px 12px rgba(18,87,47,.12)}
+.icon-btn,.reset-btn{border-radius:999px;background:var(--surface);
+  border-color:var(--border);box-shadow:var(--shadow-sm)}
+.icon-btn:hover,.reset-btn:hover{background:var(--vt-mint)}
+
+/* Khung app */
+.stage{background:transparent}
+.shell{
+  background:var(--bg);border:1px solid #D7E8D8;border-radius:22px;
+  box-shadow:0 24px 70px rgba(11,90,42,.16)}
+.shell.mobile{border-radius:26px}
+.main{position:relative;isolation:isolate;min-width:0;
+  background:
+    radial-gradient(760px 420px at 96% -8%,rgba(126,204,146,.30),
+      rgba(126,204,146,0) 62%),
+    linear-gradient(165deg,#F8FCF6 0%,#EFF7EF 46%,#E7F3E8 100%)}

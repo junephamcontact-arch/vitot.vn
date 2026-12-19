@@ -1,0 +1,230 @@
+/* ---- Mobile < 768: drawer + tab dưới, card list, bottom sheet ---- */
+@media (max-width:767px){
+  :root{--ctl-h:32px;--ctl-h-sm:28px;--input-h:36px;--fs-h1:24px}
+  .stage{padding:0}
+  .shell{flex-direction:column;border-radius:0;border-left:0;border-right:0;
+    min-height:calc(100dvh - 150px)}
+  .sidebar{display:none!important}
+  .pc-header{display:none!important}
+  .m-header{display:flex!important;align-items:center;gap:9px;
+    padding:10px 12px 8px;background:var(--surface);
+    border-bottom:1px solid var(--border)}
+  .tabbar{display:flex!important;position:fixed;left:50%;
+    transform:translateX(-50%);width:min(420px,100%);bottom:0;z-index:45;
+    background:color-mix(in srgb,var(--surface) 96%,transparent);
+    backdrop-filter:blur(10px);border-top:1px solid var(--border);
+    padding:4px 6px calc(4px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  .tabbar button{min-height:48px}
+  .content{padding:14px 14px 104px}
+  .kpi-grid{display:grid!important;
+    grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .kpi-grid .kpi{grid-column:auto}
+  .kpi-grid .kpi:last-child:nth-child(odd){grid-column:span 2}
+  .hero{display:block;background:linear-gradient(140deg,var(--primary),var(--primary-strong));
+    color:#fff;border-radius:18px;padding:20px 18px 34px}
+  .quick-card{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;
+    background:var(--surface);border:1px solid var(--border);border-radius:16px;
+    padding:12px 6px;margin:-22px 4px 16px;box-shadow:var(--shadow);
+    position:relative;z-index:2}
+  .shell .only-mobile{display:block!important}
+  .shell .only-pc{display:none!important}
+  .btn{min-height:var(--ctl-h)} .btn.sm{min-height:var(--ctl-h-sm)}
+  .bento,.cards,.form-grid,.report-grid{grid-template-columns:minmax(0,1fr)}
+  .func-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 4px}
+  .page-head .row-actions{width:100%}
+  .page-head .row-actions .btn{flex:1 1 140px}
+  .field input,.field select,.field textarea{min-height:var(--input-h);font-size:16px}
+  .work-row{grid-template-columns:10px minmax(0,1fr) auto}
+  .hand-row{grid-template-columns:auto minmax(0,1fr) auto}
+  .work-val,.hand-val{grid-column:2;text-align:left}
+  .work-row .btn,.hand-row .btn{grid-column:3;grid-row:1;min-width:0}
+  .att-own-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .att-own-grid .cs:last-child:nth-child(odd){grid-column:span 2}
+  .sm-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sm-stat:last-child{grid-column:span 2}
+  .weigh-ticket-grid{grid-template-columns:minmax(0,1fr)}
+  .breadcrumb{margin-bottom:2px}
+  .page-head h1{font-size:var(--fs-h1)}
+  /* Bảng nhiều cột thành danh sách thẻ, nhãn cột data-label */
+  table.dt-table,.dt-table tbody,.dt-table tfoot,.dt-table tr,.dt-table td,
+  table.sm-table,.sm-table tbody,.sm-table tr,.sm-table td{display:block;width:100%}
+  .dt-table thead,.sm-table thead{display:none}
+  .dt-table tr,.sm-table tr{border:1px solid var(--border);
+    border-radius:var(--r-card);padding:8px 10px;margin-bottom:8px;background:var(--surface)}
+  .dt-table tfoot tr{background:var(--st-green-bg);border-color:var(--border-strong)}
+  .dt-table td,.sm-table td{display:flex;align-items:center;
+    justify-content:space-between;gap:12px;border-top:1px solid var(--border);
+    padding:5px 0;white-space:normal;text-align:right}
+  .dt-table td:first-child,.sm-table td:first-child{border-top:0;padding-bottom:7px;text-align:left}
+  .dt-table td::before,.sm-table td::before{content:attr(data-label);
+    font-size:12.5px;font-weight:700;color:var(--muted);text-align:left;flex:0 1 42%}
+  .dt-table td:first-child::before,.sm-table td.ship-name::before{content:""}
+  .dt-table td.dt-actions{justify-content:flex-end}
+  .dt-table td.dt-actions::before{content:""}
+  .dt-table .row-actions{flex:1 1 auto}
+  .dt-table .row-actions .btn{flex:1 1 auto}
+  .pager{display:none}
+  /* Modal thành bottom sheet */
+  .scrim{place-items:end center;padding:0}
+  .modal,.modal.wide{width:100%;max-height:92dvh;
+    border-radius:16px 16px 0 0;padding:16px 14px}
+  .modal-foot .btn{flex:1 1 140px}
+  .toasts{right:12px;left:12px;width:auto;
+    bottom:calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  .toolbar{padding:8px 10px;gap:6px 10px}
+  .tb-left{flex:1 1 100%;min-width:0;flex-wrap:nowrap}
+  .tb-actions{flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .tb-actions::-webkit-scrollbar{display:none}
+  .tb-actions>*{flex:none}
+  #deptSeg{flex:1 1 auto;min-width:0;flex-wrap:nowrap;overflow-x:auto;
+    scrollbar-width:none}
+  #deptSeg::-webkit-scrollbar{display:none}
+  #deptSeg button{flex:none}
+  .prod-menu{width:100%;min-width:0}
+  .kho-lines td .prod-combo{flex:1 1 auto;min-width:0}
+}
+/* ---- Mobile nhỏ <= 430 (kiểm 360/390/430) ---- */
+@media (max-width:430px){
+  .m-header>div>span{display:none}
+  .m-header b{white-space:nowrap}
+  .content{padding:12px 12px 100px}
+  .panel,.card{padding:12px}
+  .page-head h1{font-size:22px}
+  .hero .h-num{font-size:32px}
+  .kpi .num{font-size:22px}
+  .tb-note{display:none}
+  .icon-btn{padding:3px 8px}
+  .row .pill{white-space:normal;text-align:center}
+  .work-row .btn,.hand-row .btn{padding-left:8px;padding-right:8px}
+}
+@media print{
+  .toolbar,.tabbar,.sidebar,.pc-header,.m-header,.cfg-bar{display:none!important}
+  .stage{padding:0}
+  .shell{border:0;border-radius:0;max-width:none;min-height:0}
+  .content{max-width:none;padding:0}
+}
+
+/* ============================================================
+   MASTER UI CONSOLIDATION (19/12/2026, chỉ demo)
+   13 phân hệ dùng một ngôn ngữ giao diện: Admin · Giám đốc ·
+   HCNS · Quản trị & Tối ưu · Kế toán tổng hợp · Kế toán nội bộ ·
+   Marketing · Sale · Shopee · Kho · Vận đơn · Ship · Thu ngân.
+   Tiêu đề và tên chức năng Sentence Case, trọng lượng chữ
+   600 (tiêu đề/số chính) · 500 (nhãn/nút/menu) · 400 (nội dung).
+   Icon line đồng nhất. Grid dashboard và grid chức năng tự
+   tái bố trí thành phần hiện có, không để ô trống, không thêm
+   thành phần lấp chỗ. Chức năng, logic, dữ liệu demo giữ nguyên.
+   ============================================================ */
+body{font-weight:400}
+b,strong{font-weight:600}
+/* Sentence Case: gỡ ép IN HOA ở tiêu đề, tên chức năng, nhãn thẻ,
+   đầu bảng và nhóm menu; trạng thái đơn (ĐÃ NHẬN…) giữ nguyên */
+.page-head h1,#content h2,#content h3,#content h4,.modal h3,
+.panel-head h3,.nav-group-btn,.nav-group,.ds-nav-drawer .nav-group-btn,
+.kpi .lbl,.ps-lbl,.dm-lbl,.dt-table th,.sm-table th,
+.kpi-param-table th,.salary-table th,.week-table th,
+.set-nav-sec,.set-section,.set-sub,.cal-day .today-tag,
+.shift-tag,.kpi-period-create,.rev3-presets .btn,
+.func-grid button>span:last-child,
+.quick-card button>span:last-child,.kpi-period-bar .seg button,
+.kpi-period-cur,.kpi-cal-head b,.kpi-cal-cell b,.kpi-lock-row b,
+.report-date-bar label,.cal-summary .cs span,.dt-table td::before,
+.sm-table td::before,.set-nav-txt b,.conn-title b,.rev3-bar label,
+.rev3-seg button,.ws-tomorrow b,.reg-bulk b,.info-bulb-body h4{
+  text-transform:none;letter-spacing:normal}
+.dir-chip{text-transform:capitalize;letter-spacing:normal}
+/* Trọng lượng chữ dùng chung */
+.page-head h1,#content h2,#content h3,#content h4,.modal h3,
+.panel-head h3,.brand b,.m-header b,.hero .h-num,.kpi .num,
+.sm-stat b,.dept-block h3,
+.work-val,.hand-val,.row .r-amt,.dt-table tfoot td,
+.sm-table tfoot td,.dt-code,.bdg,.bell-bdg,.reg-bulk b{
+  font-weight:600}
+.btn,.link-btn,.nav-item,.nav-group-btn,.tabbar button,.pill,
+.fchip,.seg button,.field label,.breadcrumb,.kpi .lbl,.ps-lbl,
+.dm-lbl,.dt-table th,.sm-table th,.kpi-param-table th,
+.salary-table th,.week-table th,.quick-card button,
+#deptSeg button,.toolbar .seg button,.set-nav-sec,.set-section,
+.set-sub,.dir-chip,.src-tag,.func-grid button>span:last-child{
+  font-weight:500}
+.nav-item.active,.tabbar button.active,#deptSeg button[aria-pressed="true"],
+.breadcrumb .bc-dept,.breadcrumb .bc-cur{font-weight:600}
+/* Icon line đồng nhất: cùng nét vẽ, cùng cỡ theo ngữ cảnh */
+svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round}
+.chip svg.ic,.panel-head .chip svg.ic{width:18px;height:18px}
+.nav-item svg.ic,.nav-group-btn svg.ic{width:18px;height:18px}
+.tabbar button svg.ic{width:20px;height:20px}
+.btn svg.ic{width:16px;height:16px}
+.btn.sm svg.ic{width:15px;height:15px}
+.kpi .lbl svg.ic{width:17px;height:17px;flex:none}
+.func-grid .chip svg.ic,.quick-card .chip svg.ic{width:17px;height:17px}
+
+/* ---- Dashboard Quản trị & Tối ưu: một grid cho 5 thẻ KPI
+   và panel Việc cần làm ngay, không ô trống ở mọi bề rộng.
+   PC 4 cột: Đơn Mới tồn 2 + Vấn đề mức cao + Kết nối lỗi /
+   Cải tiến đang làm 2 + Chờ phê duyệt 2 / Việc cần làm ngay 4.
+   Tablet 3 cột: Đơn 2 + Vấn đề / Kết nối + Cải tiến + Chờ /
+   Việc 3. Mobile 2 cột đúng 4 hàng đã chốt. ---- */
+.qt-dash-grid{display:grid;gap:10px;margin-bottom:10px;
+  grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}
+.qt-dash-grid>*{min-width:0;margin-bottom:0}
+.qt-dash-grid>.kpi:nth-child(1){grid-column:span 2}
+.qt-dash-grid>.kpi:nth-child(4),
+.qt-dash-grid>.kpi:nth-child(5){grid-column:span 2}
+.qt-dash-grid>.work-panel{grid-column:span 4}
+.shell .qt-dash-grid .kpi .num{font-size:clamp(18px,1.55vw,23px)}
+.qt-dash-grid .kpi .lbl{min-width:0;overflow-wrap:break-word}
+@media (min-width:768px) and (max-width:1023px){
+  .shell:not(.mobile) .qt-dash-grid{
+    grid-template-columns:repeat(3,minmax(0,1fr))}
+  .shell:not(.mobile) .qt-dash-grid>.kpi:nth-child(1){grid-column:span 2}
+  .shell:not(.mobile) .qt-dash-grid>.kpi:nth-child(4),
+  .shell:not(.mobile) .qt-dash-grid>.kpi:nth-child(5){grid-column:auto}
+  .shell:not(.mobile) .qt-dash-grid>.work-panel{grid-column:span 3}
+}
+@media (max-width:767px){
+  .qt-dash-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .qt-dash-grid>.kpi:nth-child(1){grid-column:span 2}
+  .qt-dash-grid>.kpi:nth-child(2),
+  .qt-dash-grid>.kpi:nth-child(3),
+  .qt-dash-grid>.kpi:nth-child(4),
+  .qt-dash-grid>.kpi:nth-child(5){grid-column:auto}
+  .qt-dash-grid>.work-panel{grid-column:span 2}
+  .shell .qt-dash-grid .kpi .num{font-size:20px}
+}
+.shell.mobile .qt-dash-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.shell.mobile .qt-dash-grid>.kpi:nth-child(1){grid-column:span 2}
+.shell.mobile .qt-dash-grid>.kpi:nth-child(2),
+.shell.mobile .qt-dash-grid>.kpi:nth-child(3),
+.shell.mobile .qt-dash-grid>.kpi:nth-child(4),
+.shell.mobile .qt-dash-grid>.kpi:nth-child(5){grid-column:auto}
+.shell.mobile .qt-dash-grid>.work-panel{grid-column:span 2}
+.shell.mobile .qt-dash-grid .kpi .num{font-size:20px}
+
+/* ---- Dashboard mọi phân hệ: 5 số chính không để ô trống.
+   PC một hàng 5 thẻ; tablet 3 cột (thẻ đầu 2 cột rồi 1,
+   hàng sau 3 thẻ); mobile 2 cột (thẻ đầu 2 cột, hai hàng
+   còn lại mỗi hàng 2 thẻ) thay vì thẻ thứ tư lẻ một mình. ---- */
+@media (min-width:768px) and (max-width:1023px){
+  .shell:not(.mobile) .kpi-grid.admin-kpis:has(>.kpi:nth-child(5):last-child){
+    grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  .shell:not(.mobile) .kpi-grid.admin-kpis:has(>.kpi:nth-child(5):last-child)
+    .kpi:first-child{grid-column:span 2}
+  .shell:not(.mobile) .kpi-grid.admin-kpis:has(>.kpi:nth-child(5):last-child)
+    .kpi:last-child{grid-column:auto}
+}
+@media (max-width:767px){
+  .kpi-grid.admin-kpis:has(>.kpi:nth-child(5):last-child){
+    grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .kpi-grid.admin-kpis:has(>.kpi:nth-child(5):last-child)
+    .kpi:first-child{grid-column:span 2}
+  .kpi-grid.admin-kpis:has(>.kpi:nth-child(5):last-child)
+    .kpi:last-child{grid-column:auto}
+}
+.shell.mobile .kpi-grid.admin-kpis:has(>.kpi:nth-child(5):last-child){
+  grid-template-columns:repeat(2,minmax(0,1fr))!important}
+.shell.mobile .kpi-grid.admin-kpis:has(>.kpi:nth-child(5):last-child)
+  .kpi:first-child{grid-column:span 2}
+.shell.mobile .kpi-grid.admin-kpis:has(>.kpi:nth-child(5):last-child)
+  .kpi:last-child{grid-column:auto}

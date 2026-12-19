@@ -1,0 +1,154 @@
+/* ===== Chế độ tùy chỉnh giao diện =====
+   Thanh công cụ dưới toolbar xem trước; khi bật, menu và thẻ chỉ
+   số có nút đổi tên / lên / xuống / ẩn-hiện, kéo thả được, mục đã
+   ẩn hiện mờ để mở lại. Cỡ chữ và mật độ qua biến --cfg-font,
+   --cfg-density; màu qua --primary/--side như cũ. */
+.cfg-bar{position:static;padding:10px 16px;background:#fff8dc;border-bottom:1px solid var(--warn-border);color:var(--text)}
+.cfg-bar[hidden]{display:none}
+.cfg-bar-head{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between}
+.cfg-bar-head b{font-size:15px}
+.cfg-status{font-size:12.5px;font-weight:700;color:#7a5200}
+.cfg-status.dirty{color:var(--danger)}
+.cfg-status.saved{color:var(--primary-strong)}
+.cfg-tools{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin-top:8px}
+.cfg-field{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:var(--muted)}
+.cfg-field select{min-height:32px;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface);padding:4px 8px;font-weight:600;color:var(--text)}
+.cfg-field input[type="color"]{width:52px;height:32px;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface);padding:2px;cursor:pointer}
+.cfg-color-row{display:inline-flex;align-items:center;gap:5px}
+.cfg-swatch{width:26px;height:26px;border-radius:8px;border:2px solid #fff;box-shadow:0 0 0 1px var(--border-strong);cursor:pointer;padding:0}
+.cfg-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-left:auto}
+.modal-foot{position:sticky;bottom:0;background:var(--surface);padding-top:10px;z-index:2}
+.cfg-hint{margin:8px 0 2px;font-size:12.5px;line-height:1.5;color:#5c4300;max-width:1100px}
+/* Demo chỉ chế độ sáng, sidebar xanh Vitot mặc định */
+#themeBtn{display:none!important}
+.cfg-ctl{display:inline-flex;gap:2px;align-items:center;flex:none}
+.cfg-ctl [data-cfg-act]{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:7px;background:rgba(255,248,220,.95);color:#7a5200;border:1px solid var(--warn-border);font-size:12px;font-weight:800;line-height:1;cursor:pointer;padding:0}
+.cfg-ctl [data-cfg-act]:hover{background:#fff2bf}
+.nav-item .cfg-ctl{margin-left:auto}
+.nav-item .bdg+.cfg-ctl{margin-left:4px}
+.tabbar .cfg-ctl{position:absolute;top:-12px;right:2px;z-index:2}
+.tabbar .cfg-ctl [data-cfg-act]{width:20px;height:20px;font-size:11px}
+.tabbar button{position:relative}
+.cfg-card{position:relative}
+.cfg-card>.cfg-ctl{position:absolute;top:6px;right:6px;z-index:3}
+.page-head h1 .cfg-ctl{margin-left:8px;vertical-align:middle}
+.cfg-ghost{opacity:.42;outline:1px dashed var(--warn-border);outline-offset:-1px}
+.cfg-hidden{display:none!important}
+.cfg-dragging{opacity:.45}
+.cfg-drop{outline:2px solid var(--primary);outline-offset:-2px}
+body.cfg-on .nav-item,body.cfg-on .cfg-card{cursor:grab}
+.content{font-size:calc(15px*var(--cfg-font,1))}
+.nav-item{font-size:calc(13px*var(--cfg-font,1));min-height:calc(31px*var(--cfg-density,1))}
+.dt-table{font-size:calc(13.5px*var(--cfg-font,1))}
+.dt-table th,.dt-table td{padding-top:calc(8px*var(--cfg-density,1));padding-bottom:calc(8px*var(--cfg-density,1))}
+.panel{padding:calc(12px*var(--cfg-density,1));margin-bottom:calc(10px*var(--cfg-density,1))}
+.kpi{padding:calc(10px*var(--cfg-density,1)) calc(12px*var(--cfg-density,1))}
+.kpi .lbl{font-size:calc(12.5px*var(--cfg-font,1))}
+.kpi .sub{font-size:calc(12.5px*var(--cfg-font,1))}
+.panel-head h3{font-size:calc(15.5px*var(--cfg-font,1))}
+.row{padding-top:calc(12px*var(--cfg-density,1));padding-bottom:calc(12px*var(--cfg-density,1))}
+@media (max-width:760px){
+  .cfg-bar{padding:10px 12px}
+  .cfg-actions{margin-left:0}
+  .cfg-actions .btn{flex:1 1 auto}
+}
+/* ===== Tùy chỉnh chỉ trên PC, Mobile tự điều chỉnh theo =====
+   June chỉ sửa ở giao diện PC: bấm trực tiếp vào chữ để sửa,
+   đổi tên/kéo/ẩn-hiện/màu/cỡ chữ đều một cấu hình duy nhất.
+   Mobile không có nút sửa, tự theo cấu hình PC (chữ, tên menu,
+   thứ tự tab theo menu PC, ẩn/hiện, màu) và tự thu gọn cỡ chữ/
+   mật độ, cho chữ dài xuống dòng thay vì tràn. */
+.cfg-note{margin:8px 0 2px;padding:8px 11px;border:1px solid var(--warn-border);border-radius:10px;background:#fff2bf;color:#5c4300;font-size:12.5px;font-weight:600;line-height:1.5}
+.cfg-note[hidden]{display:none}
+.cfg-count{font-size:12.5px;font-weight:700;color:#7a5200}
+.cfg-tools .btn[disabled],.cfg-tools select[disabled],.cfg-tools input[disabled]{opacity:.45;cursor:not-allowed}
+#cfgTextToggleBtn[aria-pressed="true"]{background:#7a5200;border-color:#7a5200;color:#fff}
+body.cfg-text-on .cfg-text{cursor:text;text-decoration:underline dotted rgba(150,102,10,.65);text-underline-offset:3px}
+body.cfg-text-on .cfg-text:hover{background:#fff2bf;outline:1px dashed var(--warn-border);outline-offset:1px;border-radius:4px}
+body.cfg-on .cfg-text-edited{background:#fff8dc;box-shadow:inset 0 -2px 0 var(--warn-border)}
+body.cfg-text-on .cfg-text:empty{display:inline-block;min-width:28px;min-height:1.2em;vertical-align:middle}
+body.cfg-text-on .sidebar .cfg-text:hover{background:rgba(255,242,191,.22);color:#fff}
+body.cfg-text-on input[data-cfg-ph],body.cfg-text-on textarea[data-cfg-ph]{cursor:text;outline:1px dashed var(--warn-border);outline-offset:-1px}
+.cfg-orig{margin:0 0 10px;padding:8px 11px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);font-size:12.5px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.cfg-orig b{color:var(--text)}
+.cfg-modal-note{margin:8px 0 0;font-size:12.5px;line-height:1.5;color:var(--muted)}
+.cfg-restore{margin-top:10px}
+/* Mobile tự theo chữ PC: chữ dài xuống dòng, không tràn ngang */
+.shell.mobile .page-head h1,.shell.mobile .page-head p,
+.shell.mobile .panel-head h3,.shell.mobile .kpi .lbl,
+.shell.mobile .kpi .sub,.shell.mobile .hero .h-lbl,
+.shell.mobile .hero .h-sub{overflow-wrap:anywhere}
+.shell.mobile .tabbar button{overflow-wrap:anywhere;line-height:1.15}
+.shell.mobile .btn{white-space:normal;overflow-wrap:anywhere}
+.shell.mobile .dt-table .btn,.shell.mobile .dt-table .btn-label{white-space:normal}
+.shell.mobile .pill{white-space:normal;overflow-wrap:anywhere;text-align:center}
+.shell.mobile .fchip,.shell.mobile .tab-seg button{white-space:normal;overflow-wrap:anywhere}
+body.cfg-on:not(.cfg-editing) .cfg-hint{display:none}
+body.cfg-on.mobile-mode .toasts{top:auto;bottom:24px;left:auto;right:24px;transform:none}
+@media (max-width:760px){
+  body.cfg-on .toasts{top:auto;bottom:calc(92px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+}
+/* ===== Bỏ hẳn chữ nhỏ, tiêu đề chính IN HOA =====
+   Toàn bộ giao diện: chỉ giữ tiêu đề chính, số chính, bảng và
+   thao tác cần thiết. Dòng mô tả nhỏ dưới tiêu đề/thẻ/mục và
+   nút Xem chi tiết/Thu gọn chi tiết bỏ hẳn khỏi mặt chính;
+   bấm vào chính mục/hàng để mở màn hoặc bảng chi tiết riêng.
+   Áp dụng như nhau PC và Mobile. */
+.content{font-size:calc(15.5px*var(--cfg-font,1));line-height:1.5}
+.page-head h1{font-size:29px;line-height:1.18;font-weight:800;text-transform:uppercase;letter-spacing:.01em;overflow-wrap:anywhere}
+.shell.mobile .page-head h1{font-size:24px}
+#content h3{
+  font-size:calc(17.5px*var(--cfg-font,1));line-height:1.3;
+  font-weight:800;text-transform:uppercase;letter-spacing:.01em;
+  overflow-wrap:anywhere}
+#content h2{font-size:20px;line-height:1.3;font-weight:800;text-transform:uppercase;overflow-wrap:anywhere}
+#content h4{font-size:15.5px;line-height:1.35;font-weight:800;text-transform:uppercase;overflow-wrap:anywhere}
+.kpi .lbl,.ps-lbl,.dm-lbl,.sm-stat span,.hero .h-lbl,
+.cal-summary .cs span{
+  font-size:calc(14px*var(--cfg-font,1));line-height:1.35;
+  font-weight:800;color:var(--text);text-transform:uppercase;
+  letter-spacing:.01em;overflow-wrap:anywhere}
+.kpi .num{font-size:clamp(26px,2.4vw,34px)}
+.dt-table{font-size:calc(14.5px*var(--cfg-font,1))}
+.dt-table th,.sm-table th,.kpi-param-table th{
+  font-size:13px;font-weight:800;text-transform:uppercase;
+  letter-spacing:.02em;line-height:1.35}
+.shell.mobile .dt-table td::before,
+.shell.mobile .sm-table td::before{
+  font-size:13px;font-weight:800;text-transform:uppercase}
+.row .r-main b,.r-main h4{font-size:15.5px;line-height:1.4}
+.btn{font-size:14.5px}
+.btn.sm{font-size:13.5px}
+.link-btn,.fchip{font-size:14px}
+.pill{font-size:12.5px;font-weight:800}
+.nav-item{font-size:calc(14px*var(--cfg-font,1))}
+.nav-group-btn{font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:.04em}
+.tabbar button{font-size:12.5px;font-weight:700}
+.set-sub{font-size:13px}
+.sub-line{font-size:13.5px}
+.ship-note{font-size:13.5px}
+.insight li,.rule-text,.tree-note p{font-size:15px;line-height:1.55}
+.modal h3{font-size:19px;line-height:1.3;font-weight:800;text-transform:uppercase;overflow-wrap:anywhere}
+/* Mục/hàng bấm được để mở màn/bảng chi tiết riêng */
+.item-openable{cursor:pointer}
+.item-openable:focus-visible{outline:2px solid var(--primary);
+  outline-offset:-2px}
+.shell.mobile td.dt-actions:empty{display:none}
+.func-row .fr-main b,.lk-flow-head .lk-t b,.tree-node b,
+.set-nav-txt b,.conn-title b{
+  font-size:15px;line-height:1.35;font-weight:800;
+  text-transform:uppercase;overflow-wrap:anywhere}
+.dept-hl b{font-size:15.5px;line-height:1.4}
+.set-nav-txt span{display:none!important}
+.func-grid button>span:last-child,.quick-card button>span:last-child{
+  font-size:13px;font-weight:800;text-transform:uppercase;
+  line-height:1.3;overflow-wrap:anywhere}
+.row .r-main>span{font-size:14.5px;line-height:1.45}
+body.cfg-editing .nav-item,body.cfg-editing .nav-group-btn{flex-wrap:wrap}
+body.cfg-editing .nav-item>span:not(.bdg):not(.cfg-ctl),
+body.cfg-editing .nav-group-btn>span:not(.bdg):not(.cfg-ctl):not(.nav-chev){
+  flex:1 1 110px;min-width:0;overflow-wrap:anywhere}
+body.cfg-editing .nav-item .cfg-ctl,
+body.cfg-editing .nav-group-btn .cfg-ctl{margin-left:auto}
+body.cfg-editing .cfg-card .lbl,body.cfg-editing .cfg-card .ps-lbl,
+body.cfg-editing .cfg-card .dm-lbl{max-width:calc(100% - 108px)}

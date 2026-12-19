@@ -1,0 +1,7 @@
+.sidebar::after,.ds-nav-drawer:not(.vt-nc-drawer)::after{
+  content:"";position:absolute;z-index:0;left:0;right:0;bottom:0;
+  height:210px;pointer-events:none;
+  background:url("../../../assets/images/hero-rau-cu.jpg") center bottom/cover
+    no-repeat;opacity:.40;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 58%);
+  mask-image:linear-gradient(to bottom,transparent 0,#000 58%)}

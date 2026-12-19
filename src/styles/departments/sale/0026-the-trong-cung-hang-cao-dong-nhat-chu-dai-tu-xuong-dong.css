@@ -1,0 +1,173 @@
+/* Thẻ trong cùng hàng cao đồng nhất, chữ dài tự xuống dòng */
+.kpi-grid{align-items:stretch}
+.kpi{min-width:0;height:auto}
+.kpi .lbl{min-width:0;overflow-wrap:break-word}
+.kpi .num{overflow-wrap:anywhere}
+
+/* ---- Grid chức năng: một hệ trục cột cố định, hàng thiếu ô
+   bắt đầu từ cột trái (xem lớp FIX GLOBAL FUNCTION GRID ở
+   cuối file). Không giãn ô cuối để lấp hàng. ---- */
+/* Panel cặp đôi và lưới thẻ: một panel thì chiếm hết hàng,
+   số panel lẻ thì panel cuối chiếm hết hàng còn lại */
+.bento:has(>:only-child),.cards:has(>:only-child),
+.dept-grid:has(>:only-child){grid-template-columns:minmax(0,1fr)}
+@media (min-width:768px){
+  .shell:not(.mobile) .bento>.panel:last-child:nth-child(odd),
+  .shell:not(.mobile) .cards>*:last-child:nth-child(odd),
+  .shell:not(.mobile) .dept-grid>*:last-child:nth-child(odd){
+    grid-column:span 2}
+  .shell:not(.mobile) .bento:has(>:only-child)>.panel,
+  .shell:not(.mobile) .cards:has(>:only-child)>*,
+  .shell:not(.mobile) .dept-grid:has(>:only-child)>*{
+    grid-column:auto}
+}
+/* Dải số giám sát ship 5 ô: tablet 3 cột, mobile 2 cột,
+   ô đầu 2 cột để không lẻ ô cuối */
+@media (min-width:768px) and (max-width:1023px){
+  .shell:not(.mobile) .sm-stats{
+    grid-template-columns:repeat(3,minmax(0,1fr))}
+  .shell:not(.mobile) .sm-stats .sm-stat:first-child{grid-column:span 2}
+  .shell:not(.mobile) .sm-stats .sm-stat:last-child{grid-column:auto}
+}
+@media (max-width:767px){
+  .sm-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sm-stats .sm-stat:first-child{grid-column:span 2}
+  .sm-stats .sm-stat:last-child{grid-column:auto}
+}
+.shell.mobile .sm-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+.shell.mobile .sm-stats .sm-stat:first-child{grid-column:span 2}
+.shell.mobile .sm-stats .sm-stat:last-child{grid-column:auto}
+/* Lưới báo cáo tự giãn lấp đầy hàng cuối */
+.report-grid{display:flex;flex-wrap:wrap;gap:10px}
+.report-grid>*{flex:1 1 150px;min-width:0}
+@media (max-width:767px){.report-grid>*{flex-basis:calc(50% - 5px)}}
+.shell.mobile .report-grid>*{flex-basis:calc(50% - 5px)}
+/* Hàng việc/bàn giao: cột chính giữ bề rộng đọc được, cột giá
+   trị tự xuống dòng thay vì bóp cột chính thành chữ dọc */
+.work-row{grid-template-columns:10px minmax(150px,1fr) minmax(0,auto) auto}
+.hand-row{grid-template-columns:auto minmax(120px,1fr) minmax(0,1.1fr) auto}
+.work-main b,.hand-main b{overflow-wrap:break-word}
+.work-val,.hand-val{min-width:0;overflow-wrap:break-word}
+@media (max-width:767px){
+  .work-row{grid-template-columns:10px minmax(0,1fr) auto}
+  .hand-row{grid-template-columns:auto minmax(0,1fr) auto}
+  /* Thanh chuyển 13 phân hệ tự xuống hàng trên mobile,
+     không cuộn ngang */
+  .tb-left{flex-wrap:wrap}
+  #deptSeg{flex:1 1 100%;flex-wrap:wrap;overflow-x:visible}
+  #deptSeg button{flex:1 1 auto}
+  .tb-actions{flex-wrap:wrap;overflow-x:visible}
+}
+.shell.mobile .work-row{grid-template-columns:10px minmax(0,1fr) auto}
+.shell.mobile .hand-row{grid-template-columns:auto minmax(0,1fr) auto}
+
+/* ============================================================
+   VITOT FOOD MASTER DESIGN SYSTEM (19/12/2026, CHỈ DEMO)
+   Thứ tự triển khai June chốt:
+   1 Nhận diện: màu · nền · typography · icon · spacing
+   2 Layout: header · sidebar · navigation · page
+   3 Component: card · button · table · form · modal · states
+   4 Đồng bộ 13 phân hệ bằng token/component dùng chung này
+   5 Responsive PC/Tablet/Mobile, kiểm từng màn ở bước nghiệm thu
+   6 Giữ nguyên demo để June nghiệm thu
+   Không đổi chức năng, logic, dữ liệu, quyền, điều hướng hay
+   hành vi nút. Không publish/deploy/production.
+   ============================================================ */
+
+/* ---- 1. Nhận diện: Global Design Tokens ---- */
+:root{
+  color-scheme:light;
+  --primary:#176B3A; --primary-hover:#12572F; --primary-light:#EAF4ED;
+  --brand:#176B3A; --brand-strong:#12572F; --brand-deep:#0E4525;
+  --brand-soft:#EAF4ED; --brand-border:#C9E2D1; --brand-on:#fff;
+  --primary-strong:#12572F; --primary-soft:#EAF4ED;
+  --bg:#F3F6F4; --surface:#FFFFFF; --surface-2:#F8FAF8; --surface-3:#EDF3EE;
+  --border:#E3E9E5; --border-strong:#CBD8CE;
+  --text:#17231B; --muted:#66736B; --faint:#8A968D;
+  --side:#176B3A; --side-2:#12572F;
+  /* Trạng thái dùng chung: đỏ lỗi/chặn · cam cảnh báo · vàng chờ
+     xác nhận · xanh lá hoàn tất · xanh dương đang xử lý · xám chờ */
+  --st-red:#B3261E;    --st-red-bg:#FDECEA;    --st-red-border:#F0B8B3;
+  --st-orange:#9A4A06; --st-orange-bg:#FEF0E0; --st-orange-border:#F2C894;
+  --st-yellow:#7A5200; --st-yellow-bg:#FDF3DD; --st-yellow-border:#ECC987;
+  --st-green:#12572F;  --st-green-bg:#EAF4ED;  --st-green-border:#C9E2D1;
+  --st-blue:#1D4ED8;   --st-blue-bg:#E8EEFC;   --st-blue-border:#B9CDF5;
+  --st-gray:#66736B;   --st-gray-bg:#EEF2EF;   --st-gray-border:#D8E1DA;
+  --danger:var(--st-red); --danger-bg:var(--st-red-bg); --danger-border:var(--st-red-border);
+  --warn:var(--st-yellow); --warn-bg:var(--st-yellow-bg); --warn-border:var(--st-yellow-border);
+  --success:var(--st-green); --success-bg:var(--st-green-bg);
+  --warning:var(--st-orange); --warning-bg:var(--st-orange-bg);
+  --info:var(--st-blue); --info-bg:var(--st-blue-bg);
+  --orange:#C65D06; --blue:#2563EB; --purple:#176B3A; --teal:#176B3A;
+  /* Typography: Be Vietnam Pro, Sentence Case, 400/500/600 */
+  --font:"Be Vietnam Pro",Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --fs-h1:23px; --fs-h2:17px; --fs-h3:16px; --fs-body:14.5px;
+  --fs-sm:13px; --fs-xs:12.5px; --lh:1.48;
+  /* Spacing · bo góc 10–14px · bóng rất nhẹ · chiều cao nút đã chốt */
+  --sp-1:4px; --sp-2:6px; --sp-3:8px; --sp-4:12px; --sp-5:16px; --sp-6:20px; --sp-7:24px;
+  --r-ctl:10px; --r-card:12px; --r-modal:14px; --r-pill:999px;
+  --shadow-sm:0 1px 2px rgba(23,35,27,.05);
+  --shadow:0 8px 24px rgba(23,35,27,.10);
+  --focus-ring:0 0 0 3px rgba(23,107,58,.18);
+  --sidebar-w:256px; --rail-w:76px; --content-max:1360px;
+}
+html[data-theme="dark"]{
+  --brand:#3FA65C; --brand-strong:#57BC74; --brand-deep:#0E4525;
+  --primary:#3FA65C; --primary-hover:#57BC74; --primary-strong:#57BC74;
+  --side:#12572F; --side-2:#0E4525;
+  --focus-ring:0 0 0 3px rgba(87,188,116,.28);
+}
+body{font-family:var(--font);font-size:var(--fs-body);font-weight:400;
+  line-height:var(--lh);background:var(--bg);color:var(--text);
+  font-variant-numeric:tabular-nums}
+b,strong{font-weight:600}
+::selection{background:var(--brand-border)}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:6px}
+/* Sentence Case toàn hệ thống; nhãn trạng thái nghiệp vụ giữ nguyên chữ */
+.page-head h1,#content h2,#content h3,#content h4,.modal h3,
+.panel-head h3,.dept-block h3,.nav-group-btn,.nav-group,
+.kpi .lbl,.ps-lbl,.dm-lbl,.dt-table th,.sm-table th,
+.kpi-param-table th,.salary-table th,.week-table th,
+.set-nav-sec,.set-section,.set-sub,.func-grid button>span:last-child,
+.quick-card button>span:last-child,.info-bulb-body h4,.reg-bulk b{
+  text-transform:none;letter-spacing:normal}
+/* Phân cấp độ đậm: 600 tiêu đề/số · 500 nhãn/nút/menu · 400 nội dung */
+.page-head h1,#content h2,#content h3,#content h4,.modal h3,
+.panel-head h3,.dept-block h3,.brand b,.m-header b,.hero .h-num,
+.kpi .num,.sm-stat b,.row .r-amt,.dept-metric .dm-val,
+.dt-table tfoot td,.sm-table tfoot td,.bdg,.bell-bdg{font-weight:600}
+.btn,.link-btn,.nav-item,.nav-group-btn,.tabbar button,.pill,.fchip,
+.seg button,.field label,.breadcrumb,.kpi .lbl,.ps-lbl,.dm-lbl,
+.dt-table th,.sm-table th,.quick-card button,.func-grid button,
+#deptSeg button,.toolbar .seg button,.icon-btn,.reset-btn{font-weight:500}
+.nav-item.active,.tabbar button.active,
+#deptSeg button[aria-pressed="true"],.breadcrumb .bc-dept,
+.breadcrumb .bc-cur{font-weight:600}
+.page-head h1{font-size:var(--fs-h1);line-height:1.25}
+#content h2{font-size:var(--fs-h2);line-height:1.32}
+#content h3,.panel-head h3,.dept-block h3{font-size:var(--fs-h3);line-height:1.35}
+#content h4{font-size:14.5px;line-height:1.38}
+.page-head p,.modal .m-sub{font-size:var(--fs-sm);color:var(--muted)}
+.kpi .lbl,.ps-lbl,.dm-lbl,.field label{font-size:var(--fs-xs);color:var(--muted)}
+.kpi .num{font-size:clamp(24px,1.8vw,28px);line-height:1.15}
+.kpi-grid.admin-kpis .num,.shell .qt-dash-grid .kpi .num{
+  font-size:clamp(24px,1.7vw,27px)}
+.hero .h-num{font-size:28px}
+.func-grid button>span:last-child,.quick-card button>span:last-child{
+  font-size:12.5px;line-height:1.3}
+/* Icon line một bộ: sidebar 19 · chức năng 22 · KPI 19 · hộp 40 */
+svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round}
+.nav-item svg.ic,.nav-group-btn svg.ic{width:19px;height:19px}
+.kpi .lbl svg.ic{width:19px;height:19px;flex:none}
+.func-grid .chip,.quick-card .chip,.chip{width:40px;height:40px;
+  border-radius:var(--r-ctl);flex:none}
+.func-grid .chip svg.ic,.quick-card .chip svg.ic{width:22px;height:22px}
+.panel-head .chip{width:38px;height:38px}
+.panel-head .chip svg.ic{width:20px;height:20px}
+.chip.green,.chip.teal,.chip.purple{background:var(--primary-light);color:var(--primary)}
+.chip.blue{background:var(--st-blue-bg);color:var(--st-blue)}
+.chip.orange{background:var(--st-orange-bg);color:var(--st-orange)}
+.chip.red{background:var(--st-red-bg);color:var(--st-red)}
+.chip.grey{background:var(--st-gray-bg);color:var(--st-gray)}
+

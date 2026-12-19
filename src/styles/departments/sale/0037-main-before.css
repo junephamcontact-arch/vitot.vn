@@ -1,0 +1,11 @@
+.main::before{
+  content:"";position:absolute;z-index:0;top:0;right:0;
+  width:min(580px,58%);height:360px;pointer-events:none;
+  background:url("../../../../assets/images/hero-rau-cu.jpg") center/cover no-repeat;
+  opacity:.26;
+  -webkit-mask-image:linear-gradient(to left,#000 42%,transparent 96%),
+    linear-gradient(to bottom,#000 52%,transparent 98%);
+  -webkit-mask-composite:source-in;
+  mask-image:linear-gradient(to left,#000 42%,transparent 96%),
+    linear-gradient(to bottom,#000 52%,transparent 98%);
+  mask-composite:intersect}

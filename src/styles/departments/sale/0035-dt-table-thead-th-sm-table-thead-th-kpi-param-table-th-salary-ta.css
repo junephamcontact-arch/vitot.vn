@@ -1,0 +1,106 @@
+
+/* ============================================================
+   FULL UI/UX AUDIT & REFINEMENT (19/12/2026, CHỈ DEMO)
+   Lớp chuẩn hóa cuối theo rà soát toàn ứng dụng 13 phân hệ.
+   Không xóa code cũ, không đổi nghiệp vụ/dữ liệu/quyền:
+   - Tiêu đề bảng Sentence Case (thắng rule thead uppercase cũ
+     do độ ưu tiên selector), weight 500.
+   - Chữ đậm tối đa 600 toàn hệ thống (400/500/600).
+   - Nhãn nguồn dữ liệu 5 trạng thái ở đầu mỗi màn.
+   - Thẻ đơn Ship PC: chừa rail thứ tự, không đè mã đơn.
+   ============================================================ */
+.dt-table thead th,.sm-table thead th,.kpi-param-table th,
+.salary-table th,.week-table thead th,.ws-week-table thead th{
+  text-transform:none;letter-spacing:normal;font-weight:500}
+#content b,#content strong,.modal b,.modal strong{font-weight:600}
+#content .dt-num,#content .dt-rev,#content .dt-code,
+#content .pg-info,#content .cal-dow,#content .dnum,
+#content .shift-time,#content .today-tag,#content .wk-time,
+#content .wk-code,#content .rule-no,#content .reg-full,
+#content .reg-short,#content .ic-amt,#content .ps-lbl,
+#content .ship-name,#content .ship-seq,#content .note-label,
+#content .tab-count,#content .rev3-home-total,
+#content .rev3-flow-meta,#content .rev3-up,#content .kt-num-neg,
+#content .kpi .num,#content .hero .h-num,
+#content .kpi .num small,#content .hero .h-num small,
+#content .cal-summary .cs span,#content .att-own-grid .cs span,
+#content .sm-stat span,#content .ship-call span,
+#content .sched-auto span,#content .promo-thumb span,
+#content .weigh-tline-kg small,#content .ps b small,
+#shell .bdg,#shell .bell-bdg{
+  font-weight:600}
+#content .ps-lbl,#content .sm-stat span,#content .kpi .lbl,
+#content .dm-lbl{text-transform:none;letter-spacing:normal}
+/* Sidebar xanh thương hiệu, không còn màu cứng #1F6B2E cũ */
+.sidebar,.shell:not(.mobile) .sidebar,.ds-nav-drawer{
+  background:var(--side)!important}
+.shell:not(.mobile) .nav-item.active::before,
+.shell:not(.mobile) .nav-group-btn.current::before{
+  background:radial-gradient(circle at top left,var(--side) 0,
+    var(--side) var(--nav-join),var(--surface) calc(var(--nav-join) + .5px))}
+.shell:not(.mobile) .nav-item.active::after,
+.shell:not(.mobile) .nav-group-btn.current::after{
+  background:radial-gradient(circle at bottom left,var(--side) 0,
+    var(--side) var(--nav-join),var(--surface) calc(var(--nav-join) + .5px))}
+.shell:not(.mobile) .ship-card{padding-left:54px}
+/* Nhãn nguồn dữ liệu: thật / demo / chờ đồng bộ / lỗi / trống */
+.src-tag{display:inline-flex;align-items:center;gap:5px;flex:none;
+  font-size:11.5px;font-weight:500;line-height:1.3;
+  padding:3px 9px;border-radius:999px;border:1px solid var(--border);
+  background:var(--surface-2);color:var(--muted);white-space:nowrap}
+.src-tag::before{content:"";width:7px;height:7px;border-radius:50%;
+  background:var(--faint);flex:none}
+.src-tag.src-real{background:var(--st-green-bg);
+  border-color:var(--st-green-border);color:var(--st-green)}
+.src-tag.src-real::before{background:var(--primary)}
+.src-tag.src-demo{background:var(--st-yellow-bg);
+  border-color:var(--st-yellow-border);color:var(--st-yellow)}
+.src-tag.src-demo::before{background:#C98A04}
+.src-tag.src-sync{background:var(--st-blue-bg);
+  border-color:var(--st-blue-border);color:var(--st-blue)}
+.src-tag.src-sync::before{background:var(--st-blue)}
+.src-tag.src-error{background:var(--st-red-bg);
+  border-color:var(--st-red-border);color:var(--st-red)}
+.src-tag.src-error::before{background:var(--st-red)}
+.page-head .row-actions{align-items:center}
+.vt-src-row{display:flex;justify-content:flex-end;margin:0 0 10px}
+/* Dòng phân vai Kế toán nội bộ / Kế toán tổng hợp */
+.vt-role-note{display:flex;gap:8px;align-items:flex-start;
+  margin:0 0 12px;padding:9px 12px;border:1px solid var(--border);
+  border-radius:var(--r-card);background:var(--surface);
+  font-size:13px;color:var(--muted);line-height:1.45}
+.vt-role-note svg.ic{width:17px;height:17px;flex:none;
+  color:var(--primary);margin-top:1px}
+.vt-role-note b{color:var(--text);font-weight:600}
+/* Báo cáo nghiệm thu rà soát giao diện */
+.vt-audit{display:flex;flex-direction:column;gap:12px;min-width:0}
+.vt-audit .panel{margin:0}
+.vt-audit-list{margin:0;padding:0;list-style:none;
+  display:flex;flex-direction:column}
+.vt-audit-list li{display:flex;gap:10px;align-items:flex-start;
+  padding:9px 2px;border-top:1px solid var(--border);
+  font-size:13.5px;line-height:1.5;min-width:0}
+.vt-audit-list li:first-child{border-top:0}
+.vt-audit-list .pill{flex:none;margin-top:1px}
+.vt-audit-list b{font-weight:600}
+.vt-audit-scroll{overflow:auto;max-width:100%;
+  border:1px solid var(--border);border-radius:10px;
+  overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.vt-audit-scroll table{min-width:640px;width:100%;
+  border-collapse:collapse;font-variant-numeric:tabular-nums}
+.vt-audit-table th,.vt-audit-table td{padding:9px 11px;
+  text-align:left;vertical-align:top;font-size:13.5px;
+  border-top:1px solid var(--border)}
+.vt-audit-table thead th{background:var(--surface-2);
+  color:var(--muted);font-size:12.5px;font-weight:500;
+  border-top:0;text-transform:none;letter-spacing:normal}
+.vt-audit-table .vt-c{text-align:center}
+.vt-audit-table tbody tr:hover{background:var(--surface-2)}
+.shell.mobile .vt-audit-scroll table{min-width:560px}
+@media (max-width:767px){
+  .vt-audit-scroll table{min-width:560px}
+  .src-tag{white-space:normal}
+}
+@media (prefers-reduced-motion:reduce){
+  .vt-audit-list li{transition:none}
+}

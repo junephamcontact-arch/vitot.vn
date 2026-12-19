@@ -1,0 +1,5 @@
+.shell.mobile .hero,.hero{
+  background:
+    linear-gradient(120deg,rgba(7,63,30,.94),rgba(21,153,71,.88)),
+    url("../../../assets/images/hero-rau-cu.jpg") center/cover no-repeat;
+  border-radius:18px;box-shadow:0 14px 32px rgba(11,90,42,.24)}

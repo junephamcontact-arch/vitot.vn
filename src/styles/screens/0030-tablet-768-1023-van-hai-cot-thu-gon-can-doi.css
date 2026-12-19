@@ -1,0 +1,184 @@
+/* Tablet 768–1023: vẫn hai cột, thu gọn cân đối */
+@media (min-width:768px) and (max-width:1023px){
+  .login-shell{gap:24px;padding:30px 26px;border-radius:24px}
+  .login-brand{padding-bottom:clamp(120px,22vh,190px)}
+  .login-brand-logo{height:106px}
+  .login-brand-name{font-size:31px}
+  .login-slogan{font-size:15.5px}
+  .login-values{margin-top:20px}
+  .login-values li{font-size:12.5px;padding:0 6px}
+  .login-value-ic{width:46px;height:46px}
+  .login-value-ic svg.ic{width:22px;height:22px}
+  .login-veg{width:52%}
+  .login-card{padding:27px 23px 24px;border-radius:20px}
+  .login-card .ov-logo{width:82px;height:82px}
+  .login-card h2{font-size:23px}
+  .login-card .ov-sub{font-size:13px}
+  .login-card .login-demo-btn{font-size:13px;padding:0 10px}
+}
+
+/* Mobile <768: một cột theo đúng thứ tự thương hiệu → card → rau củ */
+@media (max-width:767px){
+.login-shell{display:flex;flex-direction:column;align-items:stretch;
+  width:100%;max-width:520px;min-height:0;gap:0;
+  padding:20px 18px 0;border-radius:24px}
+.login-leaf-1{width:40px;top:16px;left:18px}
+.login-leaf-2{width:27px;top:44px;right:7%}
+.login-leaf-3{display:none}
+.login-brand{align-self:stretch;padding-top:0;padding-bottom:0}
+.login-brand-logo{height:82px}
+.login-brand-name{margin-top:5px;font-size:26px}
+.login-slogan{margin-top:5px;font-size:14.5px}
+.login-slogan-line{margin-top:10px;width:46px}
+.login-values{margin-top:14px;max-width:400px}
+.login-values li{font-size:12px;padding:0 5px;gap:8px}
+.login-value-ic{width:42px;height:42px}
+.login-value-ic svg.ic{width:21px;height:21px}
+.login-card{width:100%;margin-top:16px;padding:21px 18px 18px;
+  border-radius:20px}
+.login-card .ov-logo{width:70px;height:70px}
+.login-card h2{font-size:21px}
+.login-card .ov-sub{margin-bottom:13px;font-size:13.5px}
+.login-card #loginPin{height:50px;font-size:16px}
+.login-card .eye-btn{width:50px;height:50px}
+.login-card .login-submit{height:50px;min-height:50px;margin-top:14px}
+.login-card .login-demo-btn{height:44px;min-height:44px;font-size:14px;margin-top:10px}
+.login-card .ov-demo{margin-top:14px;padding-top:12px}
+.login-veg{position:static;width:calc(100% + 36px);max-width:none;
+  height:92px;margin:14px -18px 0;object-fit:cover;
+  object-position:center 68%;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 26%);
+  -webkit-mask-composite:source-over;
+  mask-image:linear-gradient(to bottom,transparent 0,#000 26%);
+  mask-composite:add}
+}
+/* Nút Mobile trong demo trên PC: cùng bố cục một cột */
+body.mobile-mode .login-shell{display:flex;flex-direction:column;align-items:stretch;
+  width:100%;max-width:520px;min-height:0;gap:0;
+  padding:20px 18px 0;border-radius:24px}
+body.mobile-mode .login-leaf-1{width:40px;top:16px;left:18px}
+body.mobile-mode .login-leaf-2{width:27px;top:44px;right:7%}
+body.mobile-mode .login-leaf-3{display:none}
+body.mobile-mode .login-brand{align-self:stretch;padding-top:0;padding-bottom:0}
+body.mobile-mode .login-brand-logo{height:82px}
+body.mobile-mode .login-brand-name{margin-top:5px;font-size:26px}
+body.mobile-mode .login-slogan{margin-top:5px;font-size:14.5px}
+body.mobile-mode .login-slogan-line{margin-top:10px;width:46px}
+body.mobile-mode .login-values{margin-top:14px;max-width:400px}
+body.mobile-mode .login-values li{font-size:12px;padding:0 5px;gap:8px}
+body.mobile-mode .login-value-ic{width:42px;height:42px}
+body.mobile-mode .login-value-ic svg.ic{width:21px;height:21px}
+body.mobile-mode .login-card{width:100%;margin-top:16px;padding:21px 18px 18px;
+  border-radius:20px}
+body.mobile-mode .login-card .ov-logo{width:70px;height:70px}
+body.mobile-mode .login-card h2{font-size:21px}
+body.mobile-mode .login-card .ov-sub{margin-bottom:13px;font-size:13.5px}
+body.mobile-mode .login-card #loginPin{height:50px;font-size:16px}
+body.mobile-mode .login-card .eye-btn{width:50px;height:50px}
+body.mobile-mode .login-card .login-submit{height:50px;min-height:50px;margin-top:14px}
+body.mobile-mode .login-card .login-demo-btn{height:44px;min-height:44px;font-size:14px;margin-top:10px}
+body.mobile-mode .login-card .ov-demo{margin-top:14px;padding-top:12px}
+body.mobile-mode .login-veg{position:static;width:calc(100% + 36px);max-width:none;
+  height:92px;margin:14px -18px 0;object-fit:cover;
+  object-position:center 68%;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 26%);
+  -webkit-mask-composite:source-over;
+  mask-image:linear-gradient(to bottom,transparent 0,#000 26%);
+  mask-composite:add}
+body.mobile-mode .login-shell{max-width:430px}
+
+/* ============================================================
+   STANDARD NAVIGATION LIST (19/12/2026, CHỈ DEMO)
+   Trang điều hướng nghiệp vụ dạng list một cột (.func-row:
+   Chức năng bộ phận, hub phân hệ, Cây/Luồng kín) và hàng
+   điều hướng Cài đặt trên PC. Dòng PC 54–60px, icon line
+   20px nền #EAF4ED màu #176B3A, tên Be Vietnam Pro
+   14–15px/500 Sentence Case, mũi tên phải, phân cách mảnh,
+   hover xanh nhạt, selected rõ. Mobile một cột, chạm
+   ≥44px, không cắt chữ, giữ nguyên scroll/danh sách/
+   đường dẫn/hành vi. Grid chức năng và sidebar giữ chốt cũ.
+   ============================================================ */
+.func-row{display:flex;align-items:center;gap:12px;width:100%;
+  min-height:57px;padding:8px 10px;text-align:left;
+  border-top:1px solid #E3E9E5;border-radius:10px;
+  font-family:"Be Vietnam Pro",Inter,system-ui,-apple-system,sans-serif;
+  transition:background .15s var(--ease)}
+.func-row:first-child{border-top:0}
+.func-row:hover{background:#F2F8F3}
+.func-row:active{background:#EAF4ED}
+.func-row.active,.func-row[aria-current="page"]{
+  background:#EAF4ED;box-shadow:inset 3px 0 0 #176B3A}
+.func-row.active .fr-main b,.func-row[aria-current="page"] .fr-main b{
+  color:#12572F}
+.func-row:focus-visible{outline:2px solid #176B3A;outline-offset:-2px}
+.func-row .chip{width:40px;height:40px;flex:none;border-radius:10px;
+  background:#EAF4ED;color:#176B3A}
+.func-row .chip svg.ic{width:20px;height:20px;stroke-width:1.9}
+.func-row .fr-main{flex:1;min-width:0}
+.func-row .fr-main b{display:block;font-size:14.5px;font-weight:500;
+  line-height:1.35;color:#17231B;text-transform:none;
+  letter-spacing:normal;overflow-wrap:break-word}
+.func-row .fr-main span{display:block;font-size:12.5px;font-weight:400;
+  line-height:1.4;color:#66736B;overflow-wrap:break-word}
+.func-row .fr-chev{flex:none;display:grid;place-items:center;
+  color:#8A968D;transition:color .15s var(--ease),
+  transform .15s var(--ease)}
+.func-row .fr-chev svg.ic{width:18px;height:18px}
+.func-row:hover .fr-chev,.func-row.active .fr-chev{color:#176B3A}
+.func-row:hover .fr-chev{transform:translateX(2px)}
+/* Điều hướng Cài đặt PC: cùng chuẩn list một cột */
+.set-nav-item{min-height:54px;padding:7px 9px;gap:11px;
+  border-radius:10px;
+  font-family:"Be Vietnam Pro",Inter,system-ui,-apple-system,sans-serif;
+  transition:background .15s var(--ease)}
+.set-nav-item:hover{background:#F2F8F3}
+.set-nav-item.active{background:#EAF4ED;
+  box-shadow:inset 3px 0 0 #176B3A}
+.set-nav-item .chip{width:38px;height:38px;flex:none;
+  border-radius:10px;background:#EAF4ED;color:#176B3A}
+.set-nav-item .chip svg.ic{width:20px;height:20px;stroke-width:1.9}
+.set-nav-txt b{font-size:14.5px;font-weight:500;line-height:1.35;
+  color:#17231B;text-transform:none;letter-spacing:normal;
+  white-space:normal;overflow:visible;text-overflow:clip;
+  overflow-wrap:break-word}
+.set-nav-item.active .set-nav-txt b{color:#12572F}
+.set-nav-txt span{white-space:normal;overflow:visible;
+  text-overflow:clip;overflow-wrap:break-word}
+/* Mobile: một cột, vùng chạm ≥44px, tên không cắt, scroll giữ nguyên */
+@media (max-width:767px){
+  .func-row,.shell.mobile .func-row{min-height:56px;
+    padding:10px 8px;gap:11px}
+  .func-row .fr-main b{font-size:14.5px}
+  .set-nav-select select{min-height:44px}
+  .ds-nav-body .nav-item{min-height:48px;font-size:14.5px}
+  .ds-nav-body .nav-item svg.ic{width:20px;height:20px}
+}
+body.mobile-mode .func-row,.shell.mobile .func-row{
+  min-height:56px;padding:10px 8px;gap:11px}
+body.mobile-mode .set-nav-select select,
+.shell.mobile .set-nav-select select{min-height:44px}
+@media (prefers-reduced-motion:reduce){
+  .func-row,.func-row .fr-chev,.set-nav-item{transition:none}
+  .func-row:hover .fr-chev{transform:none}
+}
+
+/* ============================================================
+   UNIFIED NOTIFICATION SYSTEM (19/12/2026, CHỈ DEMO)
+   Một hệ thông báo dùng chung cho 13 phân hệ: Success / Warning /
+   Error / Info Toast · Confirmation Dialog · Inline Alert ·
+   Loading State · Notification Center.
+   Be Vietnam Pro · nền trắng · chính #176B3A · nền phụ #F3F6F4 ·
+   border #E3E9E5 · chữ #17231B · bo 12–16px · shadow nhẹ ·
+   icon line đồng nhất. Nút giữ đúng chiều cao đang dùng:
+   PC 28px (nhỏ 24px) · Mobile 32px (nhỏ 28px), vùng chạm mở
+   rộng bằng đệm trong suốt. Không đổi logic, dữ liệu, quyền,
+   điều kiện kích hoạt hay nội dung thông báo nghiệp vụ.
+   ============================================================ */
+:root{
+  --vt-n-radius:12px; --vt-n-radius-lg:16px;
+  --vt-n-shadow:0 8px 24px rgba(23,35,27,.12);
+  --vt-btn-h:28px; --vt-btn-h-sm:24px;
+}
+body.mobile-mode{--vt-btn-h:32px; --vt-btn-h-sm:28px; --vt-tabbar-h:72px}
+@media (max-width:767px){:root{--vt-btn-h:32px; --vt-btn-h-sm:28px}}
+
