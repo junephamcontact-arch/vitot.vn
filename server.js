@@ -341,7 +341,7 @@ async function handleAuth(req, res, url) {
 }
 
 /* ============================================================
-   CỔNG KẾT NỐI ADMIN TỰ THÊM (v1.191226.3)
+   CỔNG KẾT NỐI ADMIN TỰ THÊM (v1.191226.4)
    Tên nền tảng Admin tự điền, mục đích, bộ phận, địa chỉ API,
    cách gửi khóa, API Key ẩn. Khóa chỉ gửi lên một lần, lưu
    mã hóa AES-256-GCM phía server, không bao giờ trả lại trình
@@ -483,6 +483,16 @@ function publicConn(c) {
     createdBy: c.createdBy || '', updatedBy: c.updatedBy || ''
   };
 }
+function normalizeSecret(v) {
+  // Dán khóa hay dính khoảng trắng/xuống dòng/ngoặc kép hoặc nhãn X-Api-Key:
+  let x = String(v == null ? '' : v).trim();
+  for (let i = 0; i < 3; i++) {
+    if ((x.startsWith('"') && x.endsWith('"')) || (x.startsWith("'") && x.endsWith("'"))) x = x.slice(1, -1).trim();
+    x = x.replace(/^(?:x-api-key|api[_-]?key|authorization)\s*:\s*/i, '').trim();
+    x = x.replace(/^Bearer\s+/i, '').trim();
+  }
+  return x.replace(/\s+/g, '');
+}
 function cleanConnInput(body, existing) {
   const type = String(body.type || (existing && existing.type) || 'api');
   if (!CONN_TYPES[type]) throw new Error('Loại kết nối chưa đúng.');
@@ -512,7 +522,7 @@ function cleanConnInput(body, existing) {
   }
   let secret = existing ? existing.secret || '' : '';
   if (body.clearSecret) secret = '';
-  else if (body.secret != null && String(body.secret) !== '') secret = String(body.secret).trim();
+  else if (body.secret != null && String(body.secret) !== '') secret = normalizeSecret(body.secret);
   if (secret.length > 2000) throw new Error('API Key quá dài.');
   if (authType !== 'none' && !secret) throw new Error('Nhập API Key cho cách gửi khóa đã chọn.');
   if (secret && !isPg && url.protocol !== 'https:'
@@ -585,6 +595,9 @@ async function fetchLimited(url, opts, timeoutMs) {
     const text = await res.text();
     if (text.length > 2 * 1024 * 1024) throw new Error('Nền tảng trả dữ liệu quá lớn khi quét quyền.');
     return { res, text };
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw new Error('Nền tảng phản hồi quá lâu (timeout). Bấm Quét shop lại sau ít giây.');
+    throw err;
   } finally { clearTimeout(timer); }
 }
 function parseMaybeJson(text) {
@@ -656,9 +669,13 @@ async function discoverPancakePosScopes(c) {
   };
   const init = await rpc('initialize', {
     protocolVersion: '2025-06-18', capabilities: {},
-    clientInfo: { name: 'vitot-web', version: 'v1.191226.3' }
+    clientInfo: { name: 'vitot-web', version: 'v1.191226.4' }
   }, '', false);
   if (init.res.status < 200 || init.res.status >= 300) {
+    if (init.res.status === 401 || init.res.status === 403) {
+      throw new Error('Pancake POS từ chối API Key (HTTP ' + init.res.status + '): khóa không đúng hoặc chưa được cấp quyền MCP POS. Kiểm tra lại khóa trong Pancake POS rồi dán lại.');
+    }
+    if (init.res.status === 429) throw new Error('Pancake POS đang giới hạn lượt gọi (HTTP 429). Chờ ít phút rồi Quét shop lại.');
     throw new Error(`Chưa quét được shop Pancake POS (HTTP ${init.res.status}). Kiểm tra API Key/cách gửi khóa.`);
   }
   mcpParse(init.text, init.res.headers.get('content-type'), init.id);
@@ -714,7 +731,7 @@ async function discoverScopes(c) {
 async function resolveConnInput(body, existing) {
   if (!body.autoDetect) return { input: cleanConnInput(body, existing), detected: null, scan: null };
   const secret = body.clearSecret ? ''
-    : (body.secret != null && String(body.secret) !== '' ? String(body.secret).trim()
+    : (body.secret != null && String(body.secret) !== '' ? normalizeSecret(body.secret)
       : (existing ? existing.secret || '' : ''));
   if (!secret) throw new Error('Nhập API Key để app tự nhận nền tảng và quét shop.');
   const optionalName = String(body.name || '').trim();
@@ -746,7 +763,9 @@ async function resolveConnInput(body, existing) {
   try {
     scan = await discoverScopes(candidate);
   } catch (err) {
-    throw new Error('Chưa tự nhận được nền tảng từ API Key này. Kiểm tra khóa Pancake POS, hoặc mở Nâng cao để chọn nền tảng/địa chỉ/cách gửi khóa.');
+    const detail = err && err.message ? err.message : '';
+    if (/từ chối API Key|giới hạn lượt|timeout/i.test(detail)) throw err;
+    throw new Error('Chưa tự nhận được nền tảng từ API Key này' + (detail ? ' (' + detail.slice(0, 160) + ')' : '') + '. Kiểm tra khóa Pancake POS, hoặc mở Nâng cao để chọn nền tảng/địa chỉ/cách gửi khóa.');
   }
   const input = cleanConnInput(Object.assign({}, body, {
     type: 'pancake-pos',

@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.3
+# Kiểm tra — app mới v1.191226.4
 
-Phiên bản hiện tại `v1.191226.3`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.4`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -21,8 +21,10 @@ Phiên bản hiện tại `v1.191226.3`; sau `v1.191226.99` là `v2.191226.1`.
 - `npm run check`: 436 file nguồn đạt. `npm run build`: 50 CSS + 385 JS, assets gắn mã phiên bản theo nội dung để trình duyệt không giữ bản cũ.
 - Số liệu từng màn vẫn snapshot demo; chưa nối dữ liệu nghiệp vụ thật.
 
-## Cổng kết nối Admin tự thêm (v1.191226.3)
+## Cổng kết nối Admin tự thêm (v1.191226.4)
 
 - Màn Kết nối & đồng bộ form chính rút gọn: tên nền tảng tùy chọn + API Key ẩn + Quét shop + Kết nối; app tự nhận nền tảng/địa chỉ/cách gửi khóa, trường khác trong Nâng cao. Khóa mã hóa phía server, trạng thái, bật/tắt/sửa/xóa xác nhận, nhật ký.
 - Kiểm local bằng upstream giả lập + nền tảng đọc thử local: thêm/sửa/tắt/xóa, khóa không xuất hiện trong phản hồi API/danh sách, file kho lưu không chứa khóa rõ.
-- v1.191226.3 quét/chọn shop: mock MCP Pancake POS trả nhiều shop, Admin chỉ tick 2 shop thì chỉ 2 shop được chọn đồng bộ, shop còn lại không tự kết nối; bỏ tick giữ dữ liệu cũ mặc định hoặc ghi yêu cầu xóa khi Admin chọn; kiểm tra quyền định kỳ phát hiện shop mới (chưa tick) và shop đã chọn mất quyền (ngừng đồng bộ).
+- v1.191226.4 quét/chọn shop: mock MCP Pancake POS trả nhiều shop, Admin chỉ tick 2 shop thì chỉ 2 shop được chọn đồng bộ, shop còn lại không tự kết nối; bỏ tick giữ dữ liệu cũ mặc định hoặc ghi yêu cầu xóa khi Admin chọn; kiểm tra quyền định kỳ phát hiện shop mới (chưa tick) và shop đã chọn mất quyền (ngừng đồng bộ).
+
+- v1.191226.4 sửa không quét được shop: form rút gọn gửi `autoDetect` không có `type`, hàm quét bản .3 chặn ngay nên bấm Quét shop không phản ứng. Nay quét chạy, khóa dán dính nhãn/ngoặc/khoảng trắng được làm sạch phía server, Pancake trả 401/403/429/timeout hiện đúng nguyên nhân. Test mock Admin + mock MCP: quét thấy 2 shop; khóa sai báo Pancake từ chối API Key HTTP 401; khóa giả tới endpoint Pancake thật cũng trả 401 đúng định dạng.

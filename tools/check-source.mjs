@@ -56,5 +56,10 @@ else{
   const auth=fs.readFileSync(path.join(root,'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js'),'utf8');
   if(!auth.includes('login-version')||!auth.includes('APP_VER=')){console.error('Login/sidebar chưa nối VITOT_APP_VERSION');errors++;}
 }
+// Form kết nối rút gọn gửi autoDetect không có type: quét shop không được chặn.
+const connJs=fs.readFileSync(path.join(root,'src/app/data/0386-ket-noi-dong-bo-admin.js'),'utf8');
+if(!connJs.includes('if(!payload.autoDetect&&!scopeCapableType(payload.type))return;')){
+  console.error('Quét shop form rút gọn (autoDetect) đang bị chặn');errors++;
+}
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');

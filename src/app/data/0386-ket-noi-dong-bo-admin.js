@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================
-   KẾT NỐI & ĐỒNG BỘ — Admin tự thêm cổng (v1.191226.3)
+   KẾT NỐI & ĐỒNG BỘ — Admin tự thêm cổng (v1.191226.4)
    Tên nền tảng Admin tự điền · mục đích · bộ phận · địa chỉ API
    · cách gửi khóa · API Key ẩn (không hiện lại sau khi lưu)
    · kiểm tra đọc thử · trạng thái. Giữ giao diện demo, chỉ màn
@@ -278,7 +278,9 @@
     syncHeaderField();
   }
   function runDraftScan(payload,auto){
-    if(!scopeCapableType(payload.type))return;
+    // Form rút gọn gửi autoDetect và KHÔNG có payload.type: vẫn phải quét.
+    // (Bản .3 chặn tại đây nên bấm Quét shop không có phản ứng gì.)
+    if(!payload.autoDetect&&!scopeCapableType(payload.type))return;
     if(editingId&&!payload.secret&&!payload.clearSecret){
       busy="scan"; formMsg="Đang quét quyền bằng khóa đã lưu…"; formMsgKind="ok"; paint(); restoreForm(payload);
       api("/api/connections/"+editingId+"/scan",{method:"POST",body:{}})
