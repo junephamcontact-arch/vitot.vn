@@ -39,3 +39,19 @@
 .vt-src-err{color:var(--danger)}
 .vt-ops-panel .panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .vt-ops-panel h4{margin:14px 0 6px;font-size:13.5px}
+
+/* v1.191226.20 HCNS chuẩn demo: bảng đúng cột, form sửa, trống có nút nhập */
+.vt-hr-host .vt-hr-table{overflow-x:auto}
+.vt-hr-host .salary-table{overflow-x:auto}
+.vt-hr-host .salary-table .dt-table{min-width:1180px}
+.vt-hr-actions{margin-top:10px;flex-wrap:wrap}
+.vt-hr-empty{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border:1px dashed var(--border);border-radius:10px;color:var(--muted);font-size:13px;line-height:1.5}
+.vt-hr-legend{margin-bottom:8px}
+.vt-hr-form{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.vt-hr-form .field{min-width:0}
+.vt-hr-form .vt-hr-doc{grid-column:1/-1}
+.vt-hr-checks{display:flex;flex-wrap:wrap;gap:8px 14px;padding:6px 0}
+.vt-hr-checks label{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+.week-table .wk-cell.parttime{background:#fff4e0}
+.cal-legend .sw.parttime{background:#e8a33d}
+@media(max-width:640px){.vt-hr-form{grid-template-columns:1fr}}

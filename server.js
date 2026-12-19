@@ -1899,16 +1899,34 @@ async function posShopToday(c, shop, win) {
 /* Provider registry: loại nguồn -> khóa dữ liệu chuẩn + hàm cấp.
    Thêm nguồn mới = thêm 1 provider ở đây, màn dùng khóa tự có số. */
 
-/* Nhân sự từ Neon sẵn có (v1.191226.13): tự nhận bảng/cột, chỉ chọn
-   cột an toàn. PIN/mật khẩu/hash/token/secret không bao giờ ra API. */
+/* Nhân sự từ Neon sẵn có (v1.191226.13, mở rộng HCNS v20): tự nhận
+   bảng/cột tương đương cho people/attendance/leave/contracts/
+   payroll/schedule, chỉ chọn cột an toàn. PIN/mật khẩu/hash/token/
+   secret/key thật không bao giờ được SELECT ra khỏi Neon; chỉ trạng
+   thái pinStatus/keyStatus (đã đặt/chưa đặt, đã cài/chưa cài) đi qua.
+   Dataset hr.* còn gộp workflow/settings ở mergeHrWorkflow sau đệm
+   15 phút nên sửa HCNS hiện ngay mà không kéo Neon lại. */
+const HR_DATA_KEYS = ['hr.people','hr.attendance','hr.leave','hr.contracts',
+  'hr.payroll','hr.schedule','hr.notifications','hr.reminders','hr.errors'];
+const HR_READ_DEPTS = ['hcns','admin','giamdoc']; // /api/data khóa hr.*
+const HR_WRITE_DEPTS = ['hcns','admin']; // Giám đốc xem, không ghi HCNS
 const HR_TABLE_KINDS = [
   ['people', /^(staff|employees?|personnel|nhan_vien|nhanvien|workers?)$/i],
-  ['attendance', /^(attendance|cham_cong|chamcong|work_schedule|schedules?|shifts?|lich_lam_viec|lichlamviec)$/i],
+  ['leave', /^(leave|leaves|leave_requests?|nghi_phep|nghiphep|don_nghi|don_nghi_phep|time_off|absences?)$/i],
+  ['contracts', /^(contracts?|hop_dong|hopdong|employment_contracts?|labor_contracts?)$/i],
+  ['payroll', /^(payroll|payrolls|salaries|salary|luong|bang_luong|bangluong|pay_periods?|payroll_periods?)$/i],
+  ['schedule', /^(work_schedule|schedules?|shifts?|shift_registrations?|schedule_registrations?|lich_lam_viec|lichlamviec|dang_ki_lich|dangkylich)$/i],
+  ['attendance', /^(attendance|cham_cong|chamcong|checkins?|check_ins?|timekeeping)$/i],
   ['notifications', /^(notifications?|thong_bao|thongbao)$/i],
   ['reminders', /^(reminders?|nhac_viec|nhacviec|tasks?)$/i],
   ['errors', /^(error_catalog|errors?|loi|fault_catalog)$/i]
 ];
-const HR_SENSITIVE_COL = /(pin|password|passwd|secret|token|hash|credential|api[_-]?key|private)/i;
+const HR_SAFE_STATUS_COL = /^(pin_status|has_pin|pin_set|key_status|has_key|key_set|pos_key_status|has_pos_key|pos_key_set)$/i;
+const HR_SENSITIVE_COL = /(pin|password|passwd|secret|token|hash|credential|api[_-]?key|pos[_-]?key|access[_-]?key|private|cccd|cmnd|identity_card|bank|account_no|account_number|so_tai_khoan)/i;
+function hrSafeCol(name) {
+  return HR_SAFE_STATUS_COL.test(String(name || ''))
+    || !HR_SENSITIVE_COL.test(String(name || ''));
+}
 function hrKindOf(table) {
   const hit = HR_TABLE_KINDS.find(([, re]) => re.test(String(table || '')));
   return hit ? hit[0] : '';
@@ -1921,6 +1939,107 @@ function hrPick(row, names) {
   return '';
 }
 function hrText(v) { return v == null ? '' : String(v).slice(0, 240); }
+function hrNum(v) {
+  if (v == null || v === '') return 0;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  const n = Number(String(v).replace(/[^\d.,-]/g, '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n : 0;
+}
+function hrDateOnly(v) {
+  const t = hrText(v).trim();
+  const m = t.match(/^(\d{4})-(\d{2})-(\d{2})/)
+    || t.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (!m) return t.slice(0, 10);
+  return m[1].length === 4 ? `${m[1]}-${m[2]}-${m[3]}`
+    : `${m[3]}-${m[2]}-${m[1]}`;
+}
+function hrDaysInclusive(from, to) {
+  const a = Date.parse(hrDateOnly(from) + 'T00:00:00Z');
+  const b = Date.parse(hrDateOnly(to) + 'T00:00:00Z');
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return 0;
+  return Math.round((b - a) / 86400000) + 1;
+}
+function hrStatusText(v, yes, no) {
+  if (v === true || v === 1) return yes;
+  if (v === false || v === 0) return no;
+  const t = hrText(v).trim();
+  if (!t) return '';
+  if (/^(true|1|yes|da|đã)/i.test(t)) return yes;
+  if (/^(false|0|no|chua|chưa)/i.test(t)) return no;
+  return t.slice(0, 40);
+}
+function hrLeaveState(v) {
+  const t = hrText(v).trim();
+  if (!t) return 'CHỜ DUYỆT';
+  if (/từ chối|tu choi|reject|denied/i.test(t)) return 'TỪ CHỐI';
+  if (/đã duyệt|da duyet|approved|^approve/i.test(t)) return 'ĐÃ DUYỆT';
+  if (/chờ|cho duyet|pending|waiting/i.test(t)) return 'CHỜ DUYỆT';
+  return t.toUpperCase().slice(0, 40);
+}
+function hrNormKey(v) {
+  return String(v == null ? '' : v).toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]/g, '');
+}
+function hrSamePerson(a, b) {
+  if (!a || !b) return false;
+  const aid = String(a.id || a.staffId || ''), bid = String(b.id || b.staffId || '');
+  if (aid && bid && aid === bid) return true;
+  const an = hrNormKey(a.name), bn = hrNormKey(b.name);
+  if (!an || an !== bn) return false;
+  const ad = hrNormKey(a.dept), bd = hrNormKey(b.dept);
+  return !ad || !bd || ad === bd;
+}
+function hrDatasetSummary(key, ds) {
+  ds.rows = Array.isArray(ds.rows) ? ds.rows : [];
+  ds.total = ds.rows.length;
+  if (key === 'hr.people') {
+    ds.byDept = {};
+    for (const r of ds.rows) ds.byDept[r.dept || 'Chưa rõ bộ phận'] =
+      (ds.byDept[r.dept || 'Chưa rõ bộ phận'] || 0) + 1;
+    ds.active = ds.rows.filter(r =>
+      !/off|nghỉ|inactive|disabled|khóa|khoa/i.test(String(r.status || ''))).length;
+  }
+  if (key === 'hr.attendance' || key === 'hr.schedule') {
+    ds.todayKey = bangkokParts().dateKey;
+    ds.today = ds.rows.filter(r =>
+      String(r.date || '').slice(0, 10) === ds.todayKey).length;
+  }
+  if (key === 'hr.leave') {
+    ds.waiting = ds.rows.filter(r => r.state === 'CHỜ DUYỆT').length;
+    ds.approved = ds.rows.filter(r => r.state === 'ĐÃ DUYỆT').length;
+    ds.rejected = ds.rows.filter(r => r.state === 'TỪ CHỐI').length;
+  }
+  if (key === 'hr.contracts') {
+    const today = bangkokParts().dateKey;
+    const in45 = new Date(Date.parse(today + 'T00:00:00Z') + 45 * 86400000)
+      .toISOString().slice(0, 10);
+    ds.expiringSoon = ds.rows.filter(r => {
+      const e = hrDateOnly(r.endDate || r.contractEnd);
+      return e >= today && e <= in45;
+    }).length;
+    ds.missingDoc = ds.rows.filter(r =>
+      r.doc && !/^đủ hồ sơ$/i.test(String(r.doc).trim())).length;
+  }
+  if (key === 'hr.payroll') {
+    ds.totalPay = ds.rows.reduce((a, r) => a + (Number(r.total) || 0), 0);
+    const periods = new Map((ds.periods || []).map(x => [x.period, x]));
+    for (const r of ds.rows) {
+      if (!r.period) continue;
+      if (!periods.has(r.period)) periods.set(r.period,
+        { period:r.period, locked:false, rows:0, totalPay:0 });
+      const x = periods.get(r.period);
+      x.rows = ds.rows.filter(y => y.period === r.period).length;
+      x.totalPay = ds.rows.filter(y => y.period === r.period)
+        .reduce((a, y) => a + (Number(y.total) || 0), 0);
+      if (r.locked) x.locked = true;
+    }
+    ds.periods = [...periods.values()]
+      .sort((a, b) => String(b.period).localeCompare(String(a.period)));
+    ds.lockedPeriods = ds.periods.filter(x => x.locked).map(x => x.period);
+  }
+  return ds;
+}
 async function neonHrDatasets(c, selected, wantedKeys) {
   const kinds = wantedKeys && wantedKeys.length
     ? wantedKeys.filter(k => k.startsWith('hr.')).map(k => k.slice(3)) : null;
@@ -1933,24 +2052,40 @@ async function neonHrDatasets(c, selected, wantedKeys) {
       const cols = await neonQuery(c,
         'SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 ORDER BY ordinal_position',
         [t.schema, t.table], t.db || undefined);
-      const safe = cols.map(x => String(x.column_name)).filter(x => !HR_SENSITIVE_COL.test(x));
+      const safe = cols.map(x => String(x.column_name)).filter(hrSafeCol);
       if (!safe.length) continue;
-      const orderCol = safe.find(x => /^(work_date|due_date|created_at|at_text|updated_at|id)$/i.test(x));
+      const orderCol = safe.find(x => /^(period|pay_period|from_date|start_date|work_date|date|due_date|created_at|at_text|updated_at|id)$/i.test(x));
       const order = orderCol ? ` ORDER BY ${quoteIdent(orderCol)} DESC` : '';
-      const limit = kind === 'people' ? 500 : 300;
+      const limit = { people:500, payroll:500, schedule:500 }[kind] || 300;
       const rows = await neonQuery(c,
         `SELECT ${safe.map(quoteIdent).join(', ')} FROM ${quoteIdent(t.schema)}.${quoteIdent(t.table)}${order} LIMIT ${limit}`,
         [], t.db || undefined);
       let mapped = [];
-      if (kind === 'people') mapped = rows.map(r => ({
+      if (kind === 'people') mapped = rows.map(r => {
+        const startDate = hrDateOnly(hrPick(r,['start_date','joined','join_date','hire_date','ngay_vao_lam','employment_start']));
+        const form = hrText(hrPick(r,['work_form','form','default_mode','work_mode','mode','hinh_thuc','hinh_thuc_lam_viec']));
+        return {
         id:hrText(hrPick(r,['legacy_id','staff_id','employee_id','id','code'])),
         name:hrText(hrPick(r,['full_name','name','staff_name','employee_name','ten','ho_ten'])),
         dept:hrText(hrPick(r,['dept','department','bo_phan','bophan','team'])),
         role:hrText(hrPick(r,['role','position','title','chuc_vu','job_title'])),
-        status:hrText(hrPick(r,['status','state','trang_thai','active'])),
+        status:hrText(hrPick(r,['employment_status','status','state','trang_thai','active'])),
         phone:hrText(hrPick(r,['phone','phone_number','mobile','sdt','so_dien_thoai'])),
-        connId:c.id, connName:c.name || 'Neon'
-      })).filter(x => x.name || x.id);
+        dob:hrDateOnly(hrPick(r,['dob','date_of_birth','birth_date','ngay_sinh'])),
+        address:hrText(hrPick(r,['address','home_address','dia_chi'])),
+        gmail:hrText(hrPick(r,['gmail','work_email','email'])),
+        startDate, joined:startDate, form, workForm:form,
+        workTime:hrText(hrPick(r,['work_time','work_hours','shift_time','fixed_shift','gio_lam','thoi_gian_lam_viec'])),
+        baseSalary:hrNum(hrPick(r,['base_salary','salary_base','base_pay','luong_co_ban'])),
+        contractType:hrText(hrPick(r,['contract_type','loai_hop_dong'])),
+        contractEnd:hrDateOnly(hrPick(r,['contract_end','contract_end_date','hop_dong_het_han','end_date'])),
+        doc:hrText(hrPick(r,['doc_status','doc','document_status','documents','ho_so'])),
+        docDue:hrDateOnly(hrPick(r,['doc_due','doc_due_date','han_bo_sung_ho_so'])),
+        pinStatus:hrStatusText(hrPick(r,['pin_status','has_pin','pin_set']),'Đã đặt','Chưa đặt'),
+        keyStatus:hrStatusText(hrPick(r,['key_status','has_key','key_set','pos_key_status','has_pos_key','pos_key_set']),'Đã cài','Chưa cài'),
+        source:'neon', connId:c.id, connName:c.name || 'Neon'
+        };
+      }).filter(x => x.name || x.id);
       else if (kind === 'attendance') mapped = rows.map(r => ({
         staffId:hrText(hrPick(r,['staff_id','employee_id','legacy_id','id'])),
         name:hrText(hrPick(r,['staff_name','full_name','name','employee_name'])),
@@ -1959,7 +2094,7 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         checkIn:hrText(hrPick(r,['check_in','check_in_at','in','vao_ca','start_time'])),
         checkOut:hrText(hrPick(r,['check_out','check_out_at','out','ra_ca','end_time'])),
         status:hrText(hrPick(r,['status','state','trang_thai','shift','ca'])),
-        connId:c.id, connName:c.name || 'Neon'
+        source:'neon', connId:c.id, connName:c.name || 'Neon'
       })).filter(x => x.name || x.staffId || x.date);
       else if (kind === 'notifications') mapped = rows.map(r => ({
         at:hrText(hrPick(r,['at_text','created_at','at','time'])),
@@ -1967,21 +2102,112 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         recipient:hrText(hrPick(r,['recipient','assignee_name','to'])),
         content:hrText(hrPick(r,['content','title','message','note'])),
         read:!!hrPick(r,['read','is_read','done_at']),
-        connId:c.id, connName:c.name || 'Neon'
+        source:'neon', connId:c.id, connName:c.name || 'Neon'
       })).filter(x => x.content);
       else if (kind === 'reminders') mapped = rows.map(r => ({
         title:hrText(hrPick(r,['title','name','content','note'])),
         due:hrText([hrPick(r,['due_date','date']),hrPick(r,['due_time','time'])].filter(Boolean).join(' ')),
         assignee:hrText(hrPick(r,['assignee_name','recipient','staff_name'])),
         done:!!hrPick(r,['done_at','completed_at','done']),
-        connId:c.id, connName:c.name || 'Neon'
+        source:'neon', connId:c.id, connName:c.name || 'Neon'
       })).filter(x => x.title);
       else if (kind === 'errors') mapped = rows.map(r => ({
         code:hrText(hrPick(r,['code','id'])), name:hrText(hrPick(r,['name','title','content'])),
         group:hrText(hrPick(r,['group_name','group','dept_scope'])),
         fine:Number(hrPick(r,['fine_amount','amount'])) || 0,
-        connId:c.id, connName:c.name || 'Neon'
+        source:'neon', connId:c.id, connName:c.name || 'Neon'
       })).filter(x => x.name || x.code);
+      else if (kind === 'leave') mapped = rows.map(r => {
+        const from = hrDateOnly(hrPick(r,['from_date','start_date','date_from','from','ngay_bat_dau','leave_from']));
+        const to = hrDateOnly(hrPick(r,['to_date','end_date','date_to','to','ngay_ket_thuc','leave_to'])) || from;
+        const state = hrLeaveState(hrPick(r,['status','state','trang_thai']));
+        return {
+        id:hrText(hrPick(r,['id','leave_id','code'])),
+        staffId:hrText(hrPick(r,['staff_id','employee_id','legacy_id'])),
+        name:hrText(hrPick(r,['staff_name','full_name','name','employee_name'])),
+        dept:hrText(hrPick(r,['dept','bo_phan','department'])),
+        from, to,
+        days:hrNum(hrPick(r,['days','so_ngay','duration_days','leave_days'])) || hrDaysInclusive(from,to),
+        reason:hrText(hrPick(r,['reason','ly_do','note','detail','title'])),
+        state, status:state,
+        st:state === 'CHỜ DUYỆT' ? 'Chờ duyệt' : state === 'ĐÃ DUYỆT' ? 'Đã duyệt' : state === 'TỪ CHỐI' ? 'Từ chối' : state,
+        decidedBy:hrText(hrPick(r,['decided_by','approver','approved_by','by'])),
+        by:hrText(hrPick(r,['decided_by','approver','approved_by','by'])),
+        decidedAt:hrText(hrPick(r,['decided_at','approved_at'])),
+        decisionReason:hrText(hrPick(r,['decision_reason','reject_reason','approve_reason'])),
+        createdBy:hrText(hrPick(r,['created_by','created_by_name'])),
+        createdAt:hrText(hrPick(r,['created_at','at_text'])),
+        source:'neon', connId:c.id, connName:c.name || 'Neon'
+        };
+      }).filter(x => x.name || x.staffId || x.from);
+      else if (kind === 'contracts') mapped = rows.map(r => {
+        const endDate = hrDateOnly(hrPick(r,['end_date','contract_end','contract_end_date','het_han','expiry_date']));
+        const contractType = hrText(hrPick(r,['contract_type','type','loai_hop_dong']));
+        return {
+        id:hrText(hrPick(r,['id','contract_id','code'])),
+        staffId:hrText(hrPick(r,['staff_id','employee_id','legacy_id'])),
+        name:hrText(hrPick(r,['staff_name','full_name','name','employee_name'])),
+        dept:hrText(hrPick(r,['dept','bo_phan','department'])),
+        role:hrText(hrPick(r,['role','position','chuc_vu'])),
+        contractType, type:contractType,
+        startDate:hrDateOnly(hrPick(r,['start_date','effective_date','ngay_bat_dau','signed_date'])),
+        endDate, contractEnd:endDate,
+        baseSalary:hrNum(hrPick(r,['base_salary','salary_base','luong_co_ban'])),
+        doc:hrText(hrPick(r,['doc_status','doc','document_status','ho_so'])),
+        status:hrText(hrPick(r,['status','state','trang_thai'])),
+        note:hrText(hrPick(r,['note','ghi_chu'])),
+        source:'neon', connId:c.id, connName:c.name || 'Neon'
+        };
+      }).filter(x => x.name || x.staffId || x.id);
+      else if (kind === 'payroll') mapped = rows.map(r => {
+        const base = hrNum(hrPick(r,['base','base_salary','salary_base','luong_co_ban']));
+        const kpi = hrNum(hrPick(r,['kpi','bonus','kpi_bonus','thuong_kpi']));
+        const totalRaw = hrPick(r,['total','total_pay','net','net_pay','tong','tong_luong','thuc_linh']);
+        const status = hrText(hrPick(r,['status','state','trang_thai']));
+        return {
+        id:hrText(hrPick(r,['id','payroll_id','code'])),
+        period:hrText(hrPick(r,['period','pay_period','period_key','ky','month'])).slice(0,7),
+        staffId:hrText(hrPick(r,['staff_id','employee_id','legacy_id'])),
+        name:hrText(hrPick(r,['staff_name','full_name','name','employee_name'])),
+        dept:hrText(hrPick(r,['dept','bo_phan','department'])),
+        role:hrText(hrPick(r,['role','position','chuc_vu'])),
+        base, baseSalary:base,
+        days:hrNum(hrPick(r,['days','work_days','ngay_cong'])),
+        hours:hrNum(hrPick(r,['hours','work_hours','tong_gio'])),
+        ot:hrNum(hrPick(r,['ot','ot_hours','gio_ot'])),
+        leave:hrNum(hrPick(r,['leave','leave_days','ngay_nghi'])),
+        missing:hrNum(hrPick(r,['missing','missing_count','thieu_cham'])),
+        lunchH:hrNum(hrPick(r,['lunch_h','lunch_hours','gio_truc_trua'])),
+        kpi, bonus:kpi,
+        mgr:hrNum(hrPick(r,['mgr','manager_bonus','danh_gia_quan_li'])),
+        allow:hrNum(hrPick(r,['allow','allowance','phu_cap'])),
+        advance:hrNum(hrPick(r,['advance','tam_ung'])),
+        bhxh:hrNum(hrPick(r,['bhxh','insurance','bao_hiem'])),
+        fine:hrNum(hrPick(r,['fine','fine_amount','phat'])),
+        total:totalRaw === '' ? null : hrNum(totalRaw),
+        status, state:status,
+        locked:/chốt|chot|locked|closed/i.test(status),
+        editedBy:hrText(hrPick(r,['edited_by','updated_by','created_by_name'])),
+        editedAt:hrText(hrPick(r,['edited_at','updated_at','created_at'])),
+        source:'neon', connId:c.id, connName:c.name || 'Neon'
+        };
+      }).filter(x => x.name || x.staffId || x.id);
+      else if (kind === 'schedule') mapped = rows.map(r => {
+        const form = hrText(hrPick(r,['form','work_form','mode','hinh_thuc']));
+        return {
+        id:hrText(hrPick(r,['id','schedule_id','code'])),
+        staffId:hrText(hrPick(r,['staff_id','employee_id','legacy_id'])),
+        name:hrText(hrPick(r,['staff_name','full_name','name','employee_name'])),
+        dept:hrText(hrPick(r,['dept','bo_phan','department'])),
+        date:hrDateOnly(hrPick(r,['work_date','date','shift_date','ngay'])),
+        shift:hrText(hrPick(r,['shift','ca','shift_name'])),
+        form, mode:form,
+        workTime:hrText(hrPick(r,['work_time','work_hours','gio_lam','thoi_gian'])),
+        status:hrText(hrPick(r,['status','state','trang_thai'])),
+        note:hrText(hrPick(r,['note','ghi_chu'])),
+        source:'neon', connId:c.id, connName:c.name || 'Neon'
+        };
+      }).filter(x => x.name || x.staffId || x.date);
       const key = 'hr.' + kind;
       if (!out[key]) out[key] = { rows:[], errors:[] };
       out[key].rows.push(...mapped);
@@ -1995,24 +2221,21 @@ async function neonHrDatasets(c, selected, wantedKeys) {
     v.rows = v.rows.filter(r => {
       const sig = key === 'hr.people' ? (r.id || (r.name+'|'+r.dept))
         : key === 'hr.attendance' ? ((r.staffId||r.name)+'|'+r.date+'|'+r.checkIn)
+        : key === 'hr.leave' ? (r.id || ((r.staffId||r.name)+'|'+r.from+'|'+r.to))
+        : key === 'hr.contracts' ? (r.id || ((r.staffId||r.name)+'|'+r.startDate+'|'+r.endDate))
+        : key === 'hr.payroll' ? (r.id || (r.period+'|'+(r.staffId||r.name)+'|'+r.dept))
+        : key === 'hr.schedule' ? (r.id || ((r.staffId||r.name)+'|'+r.date+'|'+r.shift))
         : JSON.stringify(r);
       if (seen.has(sig)) return false; seen.add(sig); return true;
     });
-    v.total = v.rows.length;
     v.errors = errors.filter(e => 'hr.'+e.kind === key);
-    if (key === 'hr.people') {
-      const byDept = {};
-      for (const r of v.rows) byDept[r.dept || 'Chưa rõ bộ phận'] = (byDept[r.dept || 'Chưa rõ bộ phận'] || 0) + 1;
-      v.byDept = byDept;
-      v.active = v.rows.filter(r => !/off|nghỉ|inactive|disabled|khóa|khoa/i.test(r.status)).length;
-    }
-    if (key === 'hr.attendance') {
-      const today = bangkokParts().dateKey;
-      v.today = v.rows.filter(r => String(r.date).slice(0,10) === today).length;
-      v.todayKey = today;
-    }
+    hrDatasetSummary(key, v);
   }
-  if (errors.length && !Object.keys(out).length) out['hr.people'] = { rows:[], total:0, errors };
+  if (errors.length && !Object.keys(out).length) {
+    for (const kind of (kinds && kinds.length ? kinds : ['people']))
+      out['hr.' + kind] = hrDatasetSummary('hr.' + kind,
+        { rows:[], errors:errors.filter(e => e.kind === kind) });
+  }
   return out;
 }
 /* Nhiều cổng Neon cùng lúc (v1.191226.14): phân loại cổng theo
@@ -2031,7 +2254,7 @@ const NEON_DEPT_TABLE_RE = {
   sale: /sale|lead|report|kpi|customer|khach|order|don_hang|weigh|can_hang/i,
   kho: /kho|stock|inventory|ton|nhap|xuat|weigh|can|che_bien|product|san_pham|slip|phieu/i,
   ship: /ship|delivery|giao|cod|claim|hold|partner|fee|bill|order|don/i,
-  nhanvien: /staff|employee|attendance|cham_cong|schedule|shift|notification|reminder|error/i
+  nhanvien: /staff|employee|attendance|cham_cong|schedule|shift|leave|nghi_phep|contract|hop_dong|payroll|salary|luong|notification|reminder|error/i
 };
 function isSystemTable(t) {
   return t.schema === 'neon' || /^neon_/i.test(t.table) || t.table === 'migration_id';
@@ -2135,7 +2358,7 @@ const DATA_PROVIDERS = {
         truncated:shops.some(x=>x.truncated)
       }};
     } },
-  neon: { keys:['db.tables','db.sale','db.kho','db.ship','db.nhanvien','hr.people','hr.attendance','hr.notifications','hr.reminders','hr.errors'],
+  neon: { keys:['db.tables','db.sale','db.kho','db.ship','db.nhanvien',...HR_DATA_KEYS],
     async provide(c, selected, wantedKeys) {
       /* Chỉ kéo khóa màn đang mở cần (trước đây mọi màn đều đếm
          tất cả bảng + kéo cả HR). HR chỉ từ cổng Nhân viên hoặc
@@ -2171,8 +2394,7 @@ const DATA_PROVIDERS = {
           }
         })());
       }
-      if ((!dept || dept === 'nhanvien')
-          && ['hr.people','hr.attendance','hr.notifications','hr.reminders','hr.errors'].some(want)) {
+      if ((!dept || dept === 'nhanvien') && HR_DATA_KEYS.some(want)) {
         jobs.push(neonHrDatasets(c, selected, wantedKeys).then(hr => Object.assign(out, hr)));
       }
       await Promise.all(jobs);
@@ -2322,11 +2544,9 @@ async function collectDatasets(data, wantedKeys, force) {
           const sig=(r.connId||'')+'|'+JSON.stringify(r);
           if(!seen.has(sig)){ seen.add(sig); a.rows.push(r); }
         }
-        a.total=a.rows.length; 
         a.errors=(a.errors||[]).concat(v.errors||[]);
-        if (k==='hr.people') { a.byDept={}; for(const r of a.rows)a.byDept[r.dept||'Chưa rõ bộ phận']=(a.byDept[r.dept||'Chưa rõ bộ phận']||0)+1;
-          a.active=a.rows.filter(r=>!/off|nghỉ|inactive|disabled|khóa|khoa/i.test(r.status)).length; }
-        if (k==='hr.attendance') a.today=a.rows.filter(r=>String(r.date).slice(0,10)===bangkokParts().dateKey).length;
+        if (v.periods) a.periods=(a.periods||[]).concat(v.periods);
+        hrDatasetSummary(k, a);
       } else if (datasets[k] && k.startsWith('db.')) {
         datasets[k].totalRows=(datasets[k].totalRows||0)+(v.totalRows||0);
         datasets[k].tableCount=(datasets[k].tableCount||0)+(v.tableCount||0);
@@ -2366,14 +2586,41 @@ const WF_ORDER_NEXT = {
 };
 function wfState(data){
   if(!data.workflow || typeof data.workflow!=='object'){
-    data.workflow={seq:{order:0,weigh:0,proposal:0,leave:0},
-      orders:[],weigh:[],schedule:[],attendance:[],proposals:[],leaves:[],actions:[]};
+    data.workflow={seq:{order:0,weigh:0,proposal:0,leave:0,staff:0,contract:0,payroll:0},
+      orders:[],weigh:[],schedule:[],attendance:[],proposals:[],leaves:[],actions:[],
+      staff:[],contracts:[],payroll:[],payrollPeriods:{}};
   }
   const w=data.workflow;
-  for(const k of ['orders','weigh','schedule','attendance','proposals','leaves','actions'])
+  for(const k of ['orders','weigh','schedule','attendance','proposals','leaves','actions',
+      'staff','contracts','payroll'])
     if(!Array.isArray(w[k]))w[k]=[];
-  if(!w.seq)w.seq={order:0,weigh:0,proposal:0,leave:0};
+  if(!w.payrollPeriods || typeof w.payrollPeriods!=='object' || Array.isArray(w.payrollPeriods))
+    w.payrollPeriods={};
+  if(!w.seq)w.seq={};
+  for(const k of ['order','weigh','proposal','leave','staff','contract','payroll'])
+    if(!(Number(w.seq[k])>=0))w.seq[k]=0;
   return w;
+}
+/* Hình thức làm việc mặc định từng nhân sự (default-mode-set) lưu ở
+   settings trong cùng hộp bền; hr.schedule + hr.people.form đọc lại. */
+function hrDefaultModes(data){
+  if(!data.settings || typeof data.settings!=='object')data.settings={};
+  if(!data.settings.hrDefaultModes || typeof data.settings.hrDefaultModes!=='object'
+      || Array.isArray(data.settings.hrDefaultModes))
+    data.settings.hrDefaultModes={};
+  return data.settings.hrDefaultModes;
+}
+function hrLeavePublic(rec){
+  const state=rec.state||'CHỜ DUYỆT';
+  return {...rec,
+    staffId:rec.staffId||'', name:rec.name||rec.createdBy||'',
+    dept:rec.dept||'', from:rec.from||'', to:rec.to||rec.from||'',
+    days:Number(rec.days)||0,
+    reason:rec.reason||rec.detail||rec.title||'',
+    state, status:state,
+    st:state==='CHỜ DUYỆT'?'Chờ duyệt':state==='ĐÃ DUYỆT'?'Đã duyệt'
+      :state==='TỪ CHỐI'?'Từ chối':state,
+    by:rec.decidedBy||'', source:rec.source||'workflow'};
 }
 function wfLog(w,user,kind,label,detail){
   w.actions.unshift({id:crypto.randomUUID(),at:new Date().toISOString(),
@@ -2394,11 +2641,16 @@ function wfSummary(w){
     weighWaiting:w.weigh.filter(x=>x.state==='CHỜ CÂN').length,
     weighDone:w.weigh.filter(x=>x.state==='ĐÃ CÂN').length,
     proposalsWaiting:w.proposals.filter(x=>x.state==='CHỜ DUYỆT').length,
-    leavesWaiting:w.leaves.filter(x=>x.state==='CHỜ DUYỆT').length,
+    leavesWaiting:w.leaves.filter(x=>x.state==='CHỜ DUYỆT'&&!x.deleted).length,
     attendanceToday:attToday.length,
-    scheduleCount:w.schedule.length};
+    scheduleCount:w.schedule.length,
+    staffRecords:w.staff.filter(x=>!x.deleted).length,
+    contractRecords:w.contracts.filter(x=>!x.deleted).length,
+    payrollRecords:w.payroll.filter(x=>!x.deleted).length,
+    payrollLockedPeriods:Object.values(w.payrollPeriods)
+      .filter(x=>x&&x.locked).map(x=>x.period)};
 }
-function wfPublic(w,user){
+function wfPublic(w,user,data){
   const hours={};
   for(const a of w.attendance){
     if(!hours[a.name])hours[a.name]={name:a.name,dept:a.dept,inAt:null,hours:0,shifts:0};
@@ -2408,12 +2660,26 @@ function wfPublic(w,user){
       hours[a.name].shifts++; hours[a.name].inAt=null;
     }
   }
+  /* Lương + hồ sơ HCNS chỉ hcns/admin/giamdoc; nhân viên thường chỉ
+     thấy đơn nghỉ của chính mình trong workflow dùng chung. */
+  const hrRead=HR_READ_DEPTS.includes(user.dept);
+  const leaves=w.leaves.filter(x=>!x.deleted)
+    .filter(x=>hrRead||x.createdBy===user.name||x.name===user.name)
+    .slice(0,100).map(hrLeavePublic);
   return {ok:true,summary:wfSummary(w),states:WF_ORDER_STATES,next:WF_ORDER_NEXT,
     orders:w.orders.slice(0,200),weigh:w.weigh.slice(0,100),
     schedule:w.schedule.slice(0,200),attendance:w.attendance.slice(0,200),
-    payroll:Object.values(hours).map(h=>({name:h.name,dept:h.dept,
-      hours:Math.round(h.hours*100)/100,shifts:h.shifts,working:!!h.inAt})),
-    proposals:w.proposals.slice(0,100),leaves:w.leaves.slice(0,100),
+    payroll:hrRead?Object.values(hours).map(h=>({name:h.name,dept:h.dept,
+      hours:Math.round(h.hours*100)/100,shifts:h.shifts,working:!!h.inAt})):[],
+    proposals:w.proposals.slice(0,100),leaves,
+    hr:hrRead?{
+      staff:w.staff.slice(0,500),contracts:w.contracts.slice(0,500),
+      payroll:w.payroll.slice(0,1000),
+      payrollPeriods:Object.values(w.payrollPeriods)
+        .sort((a,b)=>String(b.period).localeCompare(String(a.period))),
+      leaves,
+      defaultModes:data?Object.values(hrDefaultModes(data)):[]
+    }:null,
     actions:w.actions.slice(0,100),
     storage:CONN_DURABLE&&connDurableReady&&!connDurableError?'neon-ben':'file-tam',
     user:{name:user.name,dept:user.dept}};
@@ -2428,11 +2694,189 @@ async function wfAuth(req,res){
 }
 const WF_ADMIN=['admin','giamdoc'];
 function wfCan(user,depts){return WF_ADMIN.includes(user.dept)||depts.includes(user.dept);}
+/* ---------- HCNS thật v20: gộp Neon (đệm 15p) + workflow/settings ----------
+   Gộp SAU collectDatasets trên bản sao rows nên sửa HCNS hiện ngay ở
+   lượt /api/data kế tiếp mà không kéo Neon/POS lại, không phá đệm.
+   Bản ghi workflow thắng dòng Neon cùng người/kỳ; deleted=true là
+   bia mộ ẩn cả dòng Neon tương ứng. */
+function mergeHrWorkflow(data,datasets,wanted){
+  const w=wfState(data);
+  const modes=Object.values(hrDefaultModes(data));
+  const ensure=key=>{
+    if(!datasets[key])datasets[key]={rows:[],errors:[]};
+    const ds=datasets[key];
+    ds.rows=(Array.isArray(ds.rows)?ds.rows:[]).map(r=>({...r}));
+    ds.errors=Array.isArray(ds.errors)?ds.errors:[];
+    ds.neonRows=ds.rows.filter(r=>r.source==='neon'||r.connId).length;
+    ds.workflowRows=0;
+    return ds;
+  };
+  const applyRows=(ds,records,match)=>{
+    for(const rec of records){
+      const i=ds.rows.findIndex(r=>match(r,rec));
+      if(rec.deleted){ if(i>=0)ds.rows.splice(i,1); ds.workflowRows++; continue; }
+      const row={...rec}; delete row.history;
+      if(i>=0)ds.rows[i]={...ds.rows[i],...row,
+        id:ds.rows[i].id||row.id,source:row.source||'workflow',overridden:true};
+      else ds.rows.unshift(row);
+      ds.workflowRows++;
+    }
+  };
+  if(wanted.includes('hr.people')){
+    const ds=ensure('hr.people');
+    applyRows(ds,w.staff,(r,rec)=>hrSamePerson(r,rec));
+    for(const rec of w.contracts){
+      if(rec.deleted)continue;
+      const row=ds.rows.find(r=>hrSamePerson(r,rec));
+      if(!row)continue;
+      if(rec.endDate){row.contractEnd=rec.endDate;}
+      if(rec.contractType)row.contractType=rec.contractType;
+      if(rec.doc)row.doc=rec.doc;
+      if(Number(rec.baseSalary)>0)row.baseSalary=Number(rec.baseSalary);
+    }
+    for(const m of modes){
+      const row=ds.rows.find(r=>hrSamePerson(r,m));
+      if(!row)continue;
+      row.form=m.mode; row.workForm=m.mode; row.defaultMode=m.mode;
+      if(m.workTime)row.workTime=m.workTime;
+    }
+    for(const r of ds.rows){
+      r.joined=r.joined||r.startDate||''; r.startDate=r.startDate||r.joined||'';
+      r.workForm=r.workForm||r.form||''; r.form=r.form||r.workForm||'';
+    }
+    hrDatasetSummary('hr.people',ds);
+  }
+  if(wanted.includes('hr.leave')){
+    const ds=ensure('hr.leave');
+    applyRows(ds,w.leaves.map(hrLeavePublic),
+      (r,rec)=>(rec.id&&r.id===rec.id)
+        ||(hrSamePerson(r,rec)&&r.from===rec.from&&r.to===rec.to&&!!rec.from));
+    ds.rows.sort((a,b)=>String(b.from||b.createdAt||'')
+      .localeCompare(String(a.from||a.createdAt||'')));
+    hrDatasetSummary('hr.leave',ds);
+  }
+  if(wanted.includes('hr.contracts')){
+    const ds=ensure('hr.contracts');
+    applyRows(ds,w.contracts,(r,rec)=>(rec.id&&r.id===rec.id)
+      ||(hrSamePerson(r,rec)&&!!rec.startDate&&r.startDate===rec.startDate));
+    /* Nhân sự sửa kèm loại/hết hạn hợp đồng mà chưa có bản ghi hợp
+       đồng riêng thì vẫn hiện ở hr.contracts, không mất thông tin. */
+    for(const rec of w.staff){
+      if(rec.deleted||(!rec.contractType&&!rec.contractEnd))continue;
+      if(ds.rows.some(r=>hrSamePerson(r,rec)))continue;
+      ds.rows.unshift({id:'staff:'+(rec.id||rec.name),staffId:rec.staffId||rec.id||'',
+        name:rec.name||'',dept:rec.dept||'',role:rec.role||'',
+        contractType:rec.contractType||'',type:rec.contractType||'',
+        startDate:rec.startDate||'',endDate:rec.contractEnd||'',
+        contractEnd:rec.contractEnd||'',baseSalary:Number(rec.baseSalary)||0,
+        doc:rec.doc||'',status:rec.status||'',note:'',
+        source:'workflow-staff'});
+      ds.workflowRows++;
+    }
+    ds.rows.sort((a,b)=>String(a.endDate||'9999').localeCompare(String(b.endDate||'9999')));
+    hrDatasetSummary('hr.contracts',ds);
+  }
+  if(wanted.includes('hr.payroll')){
+    const ds=ensure('hr.payroll');
+    applyRows(ds,w.payroll,(r,rec)=>(rec.id&&r.id===rec.id)
+      ||(r.period===rec.period&&hrSamePerson(r,rec)));
+    ds.periods=Object.values(w.payrollPeriods).map(x=>({...x}));
+    for(const r of ds.rows){
+      const per=w.payrollPeriods[r.period];
+      r.locked=!!(per&&per.locked)||!!r.locked;
+      if(r.baseSalary==null)r.baseSalary=r.base||0;
+      if(r.base==null)r.base=r.baseSalary||0;
+    }
+    ds.rows.sort((a,b)=>String(b.period||'').localeCompare(String(a.period||''))
+      ||String(a.name||'').localeCompare(String(b.name||''),'vi'));
+    hrDatasetSummary('hr.payroll',ds);
+  }
+  if(wanted.includes('hr.schedule')){
+    const ds=ensure('hr.schedule');
+    const wfRows=w.schedule.map(r=>({id:r.id,staffId:r.staffId||'',
+      name:r.name||'',dept:r.dept||'',date:r.date||'',shift:r.shift||'',
+      form:r.form||'',mode:r.form||'',workTime:r.workTime||'',
+      status:r.status||'Đã đăng kí',note:r.note||'',at:r.at||'',
+      source:'workflow'}));
+    applyRows(ds,wfRows,(r,rec)=>(rec.id&&r.id===rec.id)
+      ||(hrSamePerson(r,rec)&&r.date===rec.date));
+    ds.defaultModes=modes;
+    ds.rows.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+    hrDatasetSummary('hr.schedule',ds);
+  }
+  for(const key of wanted){
+    if(key.startsWith('hr.')&&!datasets[key]){
+      datasets[key]=hrDatasetSummary(key,{rows:[],errors:[],neonRows:0,workflowRows:0});
+    }
+  }
+  return datasets;
+}
+/* ---------- Kiểm tra đầu vào hành động HCNS ---------- */
+function hrBodyHas(body,names){
+  return names.some(n=>Object.prototype.hasOwnProperty.call(body||{},n));
+}
+function hrBodyPick(body,names){
+  for(const n of names)if(body&&body[n]!=null&&String(body[n]).trim()!=='')return body[n];
+  return '';
+}
+function hrCleanText(v,max){return String(v==null?'':v).trim().slice(0,max||240);}
+function hrCleanNum(v,label){
+  if(v==null||v==='')return 0;
+  const n=typeof v==='number'?v:hrNum(v);
+  if(!Number.isFinite(n)||n<0)throw new Error((label||'Số')+' chưa hợp lệ (không âm).');
+  return Math.round(n*100)/100;
+}
+function hrCleanDate(v,label){
+  const t=hrCleanText(v,20);
+  if(!t)return '';
+  const iso=hrDateOnly(t);
+  const m=iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if(!m||Number(m[2])<1||Number(m[2])>12||Number(m[3])<1||Number(m[3])>31
+      ||new Date(Date.UTC(+m[1],+m[2]-1,+m[3])).toISOString().slice(0,10)!==iso)
+    throw new Error((label||'Ngày')+' chưa đúng dạng YYYY-MM-DD.');
+  return iso;
+}
+function hrCleanPeriod(v){
+  const t=hrCleanText(v,20);
+  const m=t.match(/^(\d{4})-(\d{2})/)||t.match(/^(\d{2})\/(\d{4})$/);
+  if(!m)throw new Error('Kỳ lương chưa đúng dạng YYYY-MM.');
+  const period=m[1].length===4?`${m[1]}-${m[2]}`:`${m[2]}-${m[1]}`;
+  if(Number(period.slice(5))<1||Number(period.slice(5))>12)
+    throw new Error('Kỳ lương chưa đúng dạng YYYY-MM.');
+  return period;
+}
+function hrModeNorm(v){
+  const t=hrCleanText(v,40);
+  const hit=['Offline','Online','Parttime','Đối tác']
+    .find(x=>hrNormKey(x)===hrNormKey(t));
+  if(!hit)throw new Error('Hình thức làm việc chỉ gồm Offline/Online/Parttime/Đối tác.');
+  return hit;
+}
+function hrRejectSensitive(body){
+  for(const k of Object.keys(body||{})){
+    if(k==='pinStatus'||k==='keyStatus')continue;
+    if(/pin|password|passwd|secret|token|hash|credential|api[_-]?key|pos[_-]?key/i.test(k))
+      throw new Error('Không gửi PIN/mật khẩu/token/key thật lên HCNS; chỉ gửi pinStatus/keyStatus.');
+  }
+  for(const k of ['pinStatus','keyStatus']){
+    if(body&&/^\d{4,6}$/.test(String(body[k]||'').trim()))
+      throw new Error(k+' chỉ là trạng thái, không phải mã thật.');
+  }
+}
+function hrFindRecord(list,body){
+  const id=hrCleanText(body&&(body.id||body.recordId),80);
+  if(id){
+    const byId=list.find(x=>String(x.id)===id);
+    if(byId)return byId;
+  }
+  return null;
+}
+
 async function handleWorkflow(req,res,url){
   const user=await wfAuth(req,res); if(!user)return;
   let data; try{data=connLoad();}catch{return sendJson(req,res,500,{error:'Kho dữ liệu chưa mở được.'});}
   const w=wfState(data);
-  if(req.method==='GET')return sendJson(req,res,200,wfPublic(w,user));
+  if(req.method==='GET')return sendJson(req,res,200,wfPublic(w,user,data));
   if(req.method!=='POST')return sendJson(req,res,405,{error:'Method not allowed'});
   let body; try{body=await readBody(req);}catch(e){return sendJson(req,res,400,{error:e.message});}
   const act=String(body.action||'');
@@ -2450,7 +2894,7 @@ async function handleWorkflow(req,res,url){
       createdBy:user.name,createdAt:now,history:[{at:now,actor:user.name,dept:user.dept,to:'MỚI'}]};
     w.orders.unshift(o); w.orders=w.orders.slice(0,1000);
     wfLog(w,user,'order-create','Tạo đơn '+id,cust+' · COD '+o.cod);
-    connSave(); return sendJson(req,res,201,{ok:true,order:o,...wfPublic(w,user)});
+    connSave(); return sendJson(req,res,201,{ok:true,order:o,...wfPublic(w,user,data)});
   }
   if(act==='order-transition'){
     const o=w.orders.find(x=>x.id===String(body.id||''));
@@ -2463,7 +2907,7 @@ async function handleWorkflow(req,res,url){
     o.state=step.to;
     o.history.push({at:now,actor:user.name,dept:user.dept,to:step.to,reason:String(body.reason||'').slice(0,200)});
     wfLog(w,user,'order-transition',step.label+' · '+o.id,'Sang '+step.to);
-    connSave(); return sendJson(req,res,200,{ok:true,order:o,...wfPublic(w,user)});
+    connSave(); return sendJson(req,res,200,{ok:true,order:o,...wfPublic(w,user,data)});
   }
   if(act==='weigh-create'){
     if(!wfCan(user,['sale']))return fail(403,'Chỉ Sale/Admin tạo phiếu cân.');
@@ -2474,7 +2918,7 @@ async function handleWorkflow(req,res,url){
       kg:null,createdBy:user.name,weighedBy:'',createdAt:now,
       history:[{at:now,actor:user.name,to:'CHỜ CÂN'}]};
     w.weigh.unshift(t); wfLog(w,user,'weigh-create','Tạo phiếu cân '+id,items);
-    connSave(); return sendJson(req,res,201,{ok:true,ticket:t,...wfPublic(w,user)});
+    connSave(); return sendJson(req,res,201,{ok:true,ticket:t,...wfPublic(w,user,data)});
   }
   if(act==='weigh-done'){
     if(!wfCan(user,['kho']))return fail(403,'Chỉ Kho/Admin xác nhận cân.');
@@ -2486,7 +2930,7 @@ async function handleWorkflow(req,res,url){
     t.kg=Math.round(kg*100)/100; t.state='ĐÃ CÂN'; t.weighedBy=user.name;
     t.history.push({at:now,actor:user.name,to:'ĐÃ CÂN',kg:t.kg});
     wfLog(w,user,'weigh-done','Kho cân xong '+t.id,t.kg+' kg');
-    connSave(); return sendJson(req,res,200,{ok:true,ticket:t,...wfPublic(w,user)});
+    connSave(); return sendJson(req,res,200,{ok:true,ticket:t,...wfPublic(w,user,data)});
   }
   if(act==='schedule-register'){
     const date=String(body.date||'').slice(0,10), shift=String(body.shift||'').slice(0,40);
@@ -2495,7 +2939,7 @@ async function handleWorkflow(req,res,url){
       form:String(body.form||'Tại công ty').slice(0,40),at:now};
     w.schedule=w.schedule.filter(x=>!(x.name===user.name&&x.date===date));
     w.schedule.unshift(rec); wfLog(w,user,'schedule-register','Đăng kí lịch '+date,shift+' · '+rec.form);
-    connSave(); return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user)});
+    connSave(); return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user,data)});
   }
   if(act==='attendance'){
     const type=body.type==='out'?'out':'in';
@@ -2503,24 +2947,328 @@ async function handleWorkflow(req,res,url){
       note:String(body.note||'').slice(0,120)};
     w.attendance.unshift(rec); w.attendance=w.attendance.slice(0,2000);
     wfLog(w,user,'attendance',type==='in'?'Vào ca':'Ra ca',now);
-    connSave(); return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user)});
+    connSave(); return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user,data)});
   }
-  if(act==='proposal-create'||act==='leave-create'){
-    const isLeave=act==='leave-create';
+  /* ----- HCNS thật v20: ghi chỉ HCNS/Admin (Giám đốc xem), xóa
+     bắt buộc confirm:true, mọi thao tác nhật ký + lưu kho bền.
+     leave-create: nhân viên tự gửi cho mình, HCNS/Admin gửi hộ;
+     leave-decide: <3 ngày HCNS/Admin, >=3 ngày Giám đốc, không
+     tự duyệt đơn của mình. ----- */
+  const HR_ACTIONS=['staff-upsert','staff-delete','contract-upsert','contract-delete',
+    'payroll-upsert','payroll-delete','payroll-close','default-mode-set',
+    'leave-create','leave-decide','leave-delete'];
+  if(HR_ACTIONS.includes(act)){
+    const bad=(st,msg)=>{const e=new Error(msg);e.status=st;throw e;};
+    const hrWrite=HR_WRITE_DEPTS.includes(user.dept);
+    const needWrite=()=>{if(!hrWrite)bad(403,'Chỉ HCNS/Admin ghi dữ liệu nhân sự. Giám đốc chỉ xem.');};
+    const needConfirm=what=>{
+      if(body.confirm!==true)bad(400,what+' cần xác nhận trước (confirm:true).');
+    };
+    const touch=(rec,action,detail)=>{
+      rec.updatedBy=user.name; rec.updatedAt=now;
+      rec.history=Array.isArray(rec.history)?rec.history:[];
+      rec.history.push({at:now,actor:user.name,dept:user.dept,action,detail:String(detail||'').slice(0,300)});
+      rec.history=rec.history.slice(-50);
+    };
+    const deleteRecord=(list,label,match)=>{
+      needConfirm('Xóa '+label);
+      let rec=hrFindRecord(list,body)||list.find(x=>match&&match(x));
+      if(!rec){
+        rec={id:hrCleanText(body.id,80)||crypto.randomUUID(),
+          staffId:hrCleanText(body.staffId,80),name:hrCleanText(body.name,120),
+          dept:hrCleanText(body.dept,60),period:body.period?hrCleanPeriod(body.period):'',
+          source:'workflow',createdBy:user.name,createdAt:now,history:[]};
+        list.unshift(rec);
+      }
+      rec.deleted=true; rec.deletedBy=user.name; rec.deletedAt=now;
+      rec.deleteReason=hrCleanText(body.reason,300);
+      touch(rec,act,rec.deleteReason);
+      wfLog(w,user,act,'Xóa '+label+' '+(rec.name||rec.id),rec.deleteReason);
+      connSave();
+      return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data)});
+    };
+    try{
+      hrRejectSensitive(body);
+      if(act==='staff-upsert'||act==='staff-delete'){
+        needWrite();
+        if(act==='staff-delete'||body.delete===true)
+          return deleteRecord(w.staff,'nhân sự',x=>hrSamePerson(x,body));
+        let rec=hrFindRecord(w.staff,body)
+          ||w.staff.find(x=>body.name&&hrSamePerson(x,body));
+        const created=!rec;
+        if(created){
+          if(!hrCleanText(body.name,120))bad(400,'Thiếu tên nhân sự.');
+          rec={id:hrCleanText(body.id||body.staffId,80)
+              ||'NV-'+String(++w.seq.staff).padStart(4,'0'),
+            source:'workflow',createdBy:user.name,createdAt:now,history:[]};
+          w.staff.unshift(rec);
+        }
+        const fields={};
+        const put=(key,value)=>{fields[key]=value;};
+        if(hrBodyHas(body,['name']))put('name',hrCleanText(body.name,120));
+        if(hrBodyHas(body,['dept']))put('dept',hrCleanText(body.dept,60));
+        if(hrBodyHas(body,['role']))put('role',hrCleanText(body.role,80));
+        if(hrBodyHas(body,['status','employmentStatus']))
+          put('status',hrCleanText(hrBodyPick(body,['status','employmentStatus']),60));
+        if(hrBodyHas(body,['phone']))put('phone',hrCleanText(body.phone,30));
+        if(hrBodyHas(body,['dob']))put('dob',hrCleanDate(body.dob,'Ngày sinh'));
+        if(hrBodyHas(body,['address']))put('address',hrCleanText(body.address,240));
+        if(hrBodyHas(body,['gmail','email'])){
+          const gmail=hrCleanText(hrBodyPick(body,['gmail','email']),120).toLowerCase();
+          if(gmail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(gmail))bad(400,'Gmail chưa đúng dạng.');
+          put('gmail',gmail);
+        }
+        if(hrBodyHas(body,['startDate','joined'])){
+          const d=hrCleanDate(hrBodyPick(body,['startDate','joined']),'Ngày vào làm');
+          put('startDate',d); put('joined',d);
+        }
+        if(hrBodyHas(body,['form','workForm','mode','defaultMode'])){
+          const form=hrModeNorm(hrBodyPick(body,['form','workForm','mode','defaultMode']));
+          put('form',form); put('workForm',form);
+        }
+        if(hrBodyHas(body,['workTime']))put('workTime',hrCleanText(body.workTime,60));
+        if(hrBodyHas(body,['baseSalary','base']))
+          put('baseSalary',hrCleanNum(hrBodyPick(body,['baseSalary','base']),'Lương cơ bản'));
+        if(hrBodyHas(body,['contractType']))put('contractType',hrCleanText(body.contractType,80));
+        if(hrBodyHas(body,['contractEnd','endDate']))
+          put('contractEnd',hrCleanDate(hrBodyPick(body,['contractEnd','endDate']),'Ngày hết hạn hợp đồng'));
+        if(hrBodyHas(body,['doc']))put('doc',hrCleanText(body.doc,240));
+        if(hrBodyHas(body,['docDue']))put('docDue',hrCleanDate(body.docDue,'Hạn bổ sung hồ sơ'));
+        if(hrBodyHas(body,['pinStatus']))
+          put('pinStatus',hrStatusText(body.pinStatus,'Đã đặt','Chưa đặt'));
+        if(hrBodyHas(body,['keyStatus']))
+          put('keyStatus',hrStatusText(body.keyStatus,'Đã cài','Chưa cài'));
+        if(!fields.name&&!rec.name)bad(400,'Thiếu tên nhân sự.');
+        Object.assign(rec,fields,{staffId:rec.id,deleted:false});
+        touch(rec,act,Object.keys(fields).join(', '));
+        wfLog(w,user,act,(created?'Thêm nhân sự ':'Sửa nhân sự ')+rec.name,
+          [rec.dept,rec.role,Object.keys(fields).join(', ')].filter(Boolean).join(' · '));
+        connSave();
+        return sendJson(req,res,created&&!body.id?201:200,{ok:true,record:rec,...wfPublic(w,user,data)});
+      }
+      if(act==='contract-upsert'||act==='contract-delete'){
+        needWrite();
+        if(act==='contract-delete'||body.delete===true)
+          return deleteRecord(w.contracts,'hợp đồng',x=>hrSamePerson(x,body)
+            &&(!body.startDate||x.startDate===hrDateOnly(body.startDate)));
+        const startDate=hrBodyHas(body,['startDate'])
+          ?hrCleanDate(body.startDate,'Ngày bắt đầu hợp đồng'):'';
+        let rec=hrFindRecord(w.contracts,body)
+          ||w.contracts.find(x=>startDate&&hrSamePerson(x,body)&&x.startDate===startDate);
+        const created=!rec;
+        if(created){
+          if(!hrCleanText(body.name,120)&&!hrCleanText(body.staffId,80))
+            bad(400,'Thiếu nhân sự của hợp đồng (name hoặc staffId).');
+          rec={id:hrCleanText(body.id,80)
+              ||'HD-'+String(++w.seq.contract).padStart(4,'0'),
+            source:'workflow',createdBy:user.name,createdAt:now,history:[]};
+          w.contracts.unshift(rec);
+        }
+        const fields={};
+        if(hrBodyHas(body,['staffId']))fields.staffId=hrCleanText(body.staffId,80);
+        if(hrBodyHas(body,['name']))fields.name=hrCleanText(body.name,120);
+        if(hrBodyHas(body,['dept']))fields.dept=hrCleanText(body.dept,60);
+        if(hrBodyHas(body,['role']))fields.role=hrCleanText(body.role,80);
+        if(hrBodyHas(body,['contractType','type'])){
+          fields.contractType=hrCleanText(hrBodyPick(body,['contractType','type']),80);
+          fields.type=fields.contractType;
+        }
+        if(startDate)fields.startDate=startDate;
+        if(hrBodyHas(body,['endDate','contractEnd'])){
+          fields.endDate=hrCleanDate(hrBodyPick(body,['endDate','contractEnd']),'Ngày hết hạn hợp đồng');
+          fields.contractEnd=fields.endDate;
+        }
+        if(hrBodyHas(body,['baseSalary','base']))
+          fields.baseSalary=hrCleanNum(hrBodyPick(body,['baseSalary','base']),'Lương cơ bản');
+        if(hrBodyHas(body,['doc']))fields.doc=hrCleanText(body.doc,240);
+        if(hrBodyHas(body,['status']))fields.status=hrCleanText(body.status,60);
+        if(hrBodyHas(body,['note']))fields.note=hrCleanText(body.note,300);
+        const effStart=fields.startDate||rec.startDate||'';
+        const effEnd=fields.endDate||rec.endDate||'';
+        if(effStart&&effEnd&&effEnd<effStart)
+          bad(400,'Ngày hết hạn hợp đồng trước ngày bắt đầu.');
+        Object.assign(rec,fields,{deleted:false});
+        if(rec.endDate)rec.contractEnd=rec.endDate;
+        touch(rec,act,Object.keys(fields).join(', '));
+        wfLog(w,user,act,(created?'Thêm hợp đồng ':'Sửa hợp đồng ')+(rec.name||rec.id),
+          [rec.contractType,rec.endDate].filter(Boolean).join(' · '));
+        connSave();
+        return sendJson(req,res,created&&!body.id?201:200,{ok:true,record:rec,...wfPublic(w,user,data)});
+      }
+      if(act==='payroll-upsert'||act==='payroll-delete'||act==='payroll-close'){
+        needWrite();
+        let period='';
+        if(body.period)period=hrCleanPeriod(body.period);
+        else if(act==='payroll-delete'){
+          const found=hrFindRecord(w.payroll,body);
+          if(found)period=found.period;
+        }
+        if(!period)bad(400,'Thiếu kỳ lương (period dạng YYYY-MM).');
+        const per=w.payrollPeriods[period];
+        if(act==='payroll-close'){
+          if(body.reopen===true){
+            if(!hrCleanText(body.reason,300))bad(400,'Mở lại kỳ lương bắt buộc ghi lý do.');
+            if(!per||!per.locked)bad(409,'Kỳ '+period+' chưa chốt, không mở lại được.');
+            per.locked=false; per.reopenedBy=user.name; per.reopenedAt=now;
+            per.reopenReason=hrCleanText(body.reason,300);
+            per.history=Array.isArray(per.history)?per.history:[];
+            per.history.push({at:now,actor:user.name,action:'payroll-reopen',detail:per.reopenReason});
+            wfLog(w,user,act,'Mở lại kỳ lương '+period,per.reopenReason);
+          }else{
+            needConfirm('Chốt kỳ lương '+period);
+            if(per&&per.locked)bad(409,'Kỳ '+period+' đã chốt.');
+            w.payrollPeriods[period]={period,locked:true,closedBy:user.name,
+              closedAt:now,note:hrCleanText(body.note,300),
+              history:[...((per&&per.history)||[]),
+                {at:now,actor:user.name,action:'payroll-close',detail:hrCleanText(body.note,300)}]};
+            wfLog(w,user,act,'Chốt kỳ lương '+period,hrCleanText(body.note,300));
+          }
+          connSave();
+          return sendJson(req,res,200,{ok:true,record:w.payrollPeriods[period],
+            ...wfPublic(w,user,data)});
+        }
+        if(per&&per.locked)
+          bad(409,'Kỳ '+period+' đã chốt, khóa sửa/xóa. Mở lại kèm lý do trước.');
+        if(act==='payroll-delete'||body.delete===true)
+          return deleteRecord(w.payroll,'dòng lương',
+            x=>x.period===period&&hrSamePerson(x,body));
+        let rec=hrFindRecord(w.payroll,body)
+          ||w.payroll.find(x=>x.period===period&&hrSamePerson(x,body));
+        const created=!rec;
+        if(created){
+          if(!hrCleanText(body.name,120)&&!hrCleanText(body.staffId,80))
+            bad(400,'Thiếu nhân sự của dòng lương (name hoặc staffId).');
+          rec={id:hrCleanText(body.id,80)
+              ||'BL-'+String(++w.seq.payroll).padStart(4,'0'),
+            period,source:'workflow',createdBy:user.name,createdAt:now,history:[]};
+          w.payroll.unshift(rec);
+        }
+        const fields={period};
+        if(hrBodyHas(body,['staffId']))fields.staffId=hrCleanText(body.staffId,80);
+        if(hrBodyHas(body,['name']))fields.name=hrCleanText(body.name,120);
+        if(hrBodyHas(body,['dept']))fields.dept=hrCleanText(body.dept,60);
+        if(hrBodyHas(body,['role']))fields.role=hrCleanText(body.role,80);
+        for(const k of ['days','hours','ot','leave','missing','lunchH',
+            'kpi','mgr','allow','advance','bhxh','fine'])
+          if(hrBodyHas(body,[k]))fields[k]=hrCleanNum(body[k],k);
+        if(hrBodyHas(body,['base','baseSalary'])){
+          fields.base=hrCleanNum(hrBodyPick(body,['base','baseSalary']),'Lương cơ bản');
+          fields.baseSalary=fields.base;
+        }
+        if(fields.kpi!=null)fields.bonus=fields.kpi;
+        else if(hrBodyHas(body,['bonus']))fields.bonus=hrCleanNum(body.bonus,'Thưởng');
+        /* total không gửi thì để null (chưa tính), không tự bịa công thức. */
+        fields.total=hrBodyHas(body,['total'])?hrCleanNum(body.total,'Tổng lương'):null;
+        if(hrBodyHas(body,['status']))fields.status=hrCleanText(body.status,60);
+        Object.assign(rec,fields,{deleted:false,locked:false,
+          status:fields.status||rec.status||'Chưa chi',
+          editedBy:user.name,editedAt:now});
+        rec.state=rec.status;
+        touch(rec,act,Object.keys(fields).join(', '));
+        wfLog(w,user,act,(created?'Thêm dòng lương ':'Sửa dòng lương ')
+          +(rec.name||rec.id)+' kỳ '+period,
+          rec.total==null?'Chưa tính tổng':'Tổng '+rec.total);
+        connSave();
+        return sendJson(req,res,created&&!body.id?201:200,{ok:true,record:rec,...wfPublic(w,user,data)});
+      }
+      if(act==='default-mode-set'){
+        needWrite();
+        const modes=hrDefaultModes(data);
+        const staffId=hrCleanText(body.staffId||body.id,80);
+        const name=hrCleanText(body.name,120), dept=hrCleanText(body.dept,60);
+        if(!staffId&&!name)bad(400,'Thiếu nhân sự (staffId hoặc name).');
+        const key=staffId?'id:'+staffId:hrNormKey(dept)+'|'+hrNormKey(name);
+        if(body.delete===true){
+          needConfirm('Xóa hình thức mặc định');
+          const old=modes[key]||null; delete modes[key];
+          wfLog(w,user,act,'Xóa hình thức mặc định '+(name||staffId),'');
+          connSave();
+          return sendJson(req,res,200,{ok:true,record:old,...wfPublic(w,user,data)});
+        }
+        const mode=hrModeNorm(hrBodyPick(body,['mode','form','workForm','defaultMode']));
+        const rec={key,staffId,name,dept,mode,form:mode,
+          workTime:hrCleanText(body.workTime,60),
+          updatedBy:user.name,updatedAt:now};
+        modes[key]=rec;
+        wfLog(w,user,act,'Đặt hình thức mặc định '+(name||staffId),
+          mode+(rec.workTime?' · '+rec.workTime:''));
+        connSave();
+        return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data)});
+      }
+      if(act==='leave-create'){
+        const name=hrCleanText(body.name,120)||user.name;
+        if(name!==user.name&&!hrWrite)
+          bad(403,'Chỉ HCNS/Admin gửi đơn nghỉ hộ người khác.');
+        const from=hrCleanDate(hrBodyPick(body,['from','fromDate','startDate']),'Ngày bắt đầu nghỉ');
+        const to=hrCleanDate(hrBodyPick(body,['to','toDate','endDate']),'Ngày kết thúc nghỉ')||from;
+        if(!from)bad(400,'Thiếu ngày bắt đầu nghỉ (from).');
+        if(to<from)bad(400,'Ngày kết thúc nghỉ trước ngày bắt đầu.');
+        const reason=hrCleanText(hrBodyPick(body,['reason','detail','title']),500);
+        if(!reason)bad(400,'Thiếu lý do nghỉ.');
+        let days=hrBodyHas(body,['days'])?hrCleanNum(body.days,'Số ngày nghỉ')
+          :hrDaysInclusive(from,to);
+        if(!(days>0)||days>366)bad(400,'Số ngày nghỉ chưa hợp lệ.');
+        const id='DT-'+String(++w.seq.leave).padStart(4,'0');
+        const rec={id,staffId:hrCleanText(body.staffId,80),name,
+          dept:hrCleanText(body.dept,60)||user.dept,from,to,days,reason,
+          title:hrCleanText(body.title,200)||('Nghỉ phép '+from+(to!==from?' – '+to:'')),
+          detail:reason,state:'CHỜ DUYỆT',createdBy:user.name,
+          createdAt:now,decidedBy:'',decidedAt:'',decisionReason:'',
+          source:'workflow',deleted:false,history:[{at:now,actor:user.name,action:act,detail:reason}]};
+        w.leaves.unshift(rec);
+        wfLog(w,user,act,'Gửi đơn nghỉ '+id,name+' · '+from+' – '+to+' · '+days+' ngày');
+        connSave();
+        return sendJson(req,res,201,{ok:true,record:hrLeavePublic(rec),...wfPublic(w,user,data)});
+      }
+      if(act==='leave-decide'){
+        const rec=w.leaves.find(x=>String(x.id)===String(body.id||'')&&!x.deleted);
+        if(!rec)bad(404,'Không thấy đơn nghỉ này.');
+        if(rec.state!=='CHỜ DUYỆT')bad(409,'Đơn đã ở trạng thái '+rec.state+'.');
+        if(rec.name===user.name||rec.createdBy===user.name&&rec.name===user.name)
+          bad(403,'Không tự duyệt đơn nghỉ của mình.');
+        const days=Number(rec.days)||hrDaysInclusive(rec.from,rec.to);
+        if(days>=3&&user.dept!=='giamdoc')
+          bad(403,'Nghỉ từ 3 ngày: Giám đốc duyệt.');
+        if(days<3&&!hrWrite)
+          bad(403,'Chỉ HCNS/Admin duyệt đơn nghỉ dưới 3 ngày.');
+        const approve=body.approve===true
+          ||/^(approve|approved|duyet|đã duyệt)$/i.test(hrCleanText(body.decision,40));
+        if(!approve&&!hrCleanText(body.reason,300))
+          bad(400,'Từ chối bắt buộc ghi lý do.');
+        rec.state=approve?'ĐÃ DUYỆT':'TỪ CHỐI';
+        rec.decidedBy=user.name; rec.decidedAt=now;
+        rec.decisionReason=hrCleanText(body.reason,300);
+        rec.reason=rec.reason||rec.detail||'';
+        touch(rec,act,rec.decisionReason);
+        wfLog(w,user,act,(approve?'Duyệt đơn nghỉ ':'Từ chối đơn nghỉ ')+rec.id,
+          (rec.name||'')+' · '+days+' ngày');
+        connSave();
+        return sendJson(req,res,200,{ok:true,record:hrLeavePublic(rec),...wfPublic(w,user,data)});
+      }
+      if(act==='leave-delete'){
+        const rec=w.leaves.find(x=>String(x.id)===String(body.id||''));
+        if(rec&&!hrWrite&&rec.createdBy!==user.name)
+          bad(403,'Chỉ HCNS/Admin hoặc người gửi xóa đơn nghỉ.');
+        if(!rec&&!hrWrite)bad(404,'Không thấy đơn nghỉ này.');
+        return deleteRecord(w.leaves,'đơn nghỉ',x=>String(x.id)===String(body.id||''));
+      }
+    }catch(e){
+      return fail(e.status||400,e.message||'Chưa thực hiện được.');
+    }
+  }
+  if(act==='proposal-create'){
     const title=String(body.title||'').trim();
-    if(!title)return fail(400,isLeave?'Thiếu nội dung đơn từ.':'Thiếu nội dung đề xuất.');
-    const id=(isLeave?'DT-':'DX-')+String(++w.seq[isLeave?'leave':'proposal']).padStart(4,'0');
+    if(!title)return fail(400,'Thiếu nội dung đề xuất.');
+    const id='DX-'+String(++w.seq.proposal).padStart(4,'0');
     const rec={id,title:title.slice(0,200),detail:String(body.detail||'').slice(0,500),
       state:'CHỜ DUYỆT',createdBy:user.name,dept:user.dept,createdAt:now,decidedBy:'',reason:''};
-    (isLeave?w.leaves:w.proposals).unshift(rec);
-    wfLog(w,user,act,(isLeave?'Gửi đơn từ ':'Gửi đề xuất ')+id,title);
-    connSave(); return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user)});
+    w.proposals.unshift(rec);
+    wfLog(w,user,act,'Gửi đề xuất '+id,title);
+    connSave(); return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user,data)});
   }
-  if(act==='proposal-decide'||act==='leave-decide'){
-    const isLeave=act==='leave-decide';
+  if(act==='proposal-decide'){
     if(!wfCan(user,['hcns']))return fail(403,'Chỉ Admin/Giám đốc/HCNS phê duyệt.');
-    const list=isLeave?w.leaves:w.proposals;
-    const rec=list.find(x=>x.id===String(body.id||''));
+    const rec=w.proposals.find(x=>x.id===String(body.id||''));
     if(!rec)return fail(404,'Không thấy hồ sơ này.');
     if(rec.state!=='CHỜ DUYỆT')return fail(409,'Hồ sơ đã ở trạng thái '+rec.state+'.');
     const approve=body.approve===true;
@@ -2528,7 +3276,7 @@ async function handleWorkflow(req,res,url){
     rec.state=approve?'ĐÃ DUYỆT':'TỪ CHỐI'; rec.decidedBy=user.name;
     rec.reason=String(body.reason||'').slice(0,200); rec.decidedAt=now;
     wfLog(w,user,act,(approve?'Duyệt ':'Từ chối ')+rec.id,rec.title);
-    connSave(); return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user)});
+    connSave(); return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data)});
   }
   return fail(400,'Hành động workflow chưa hỗ trợ: '+act);
 }
@@ -2725,30 +3473,42 @@ async function handleData(req, res, url) {
   let data;
   try { data = connLoad(); } catch { return sendJson(req, res, 500, { error:'Kho cổng kết nối chưa mở được.' }); }
   let wanted = String(url.searchParams.get('keys') || '').split(',').map(x=>x.trim()).filter(Boolean);
-  /* Phân quyền khóa dữ liệu theo bộ phận (v1.191226.16): nhân viên
-     chỉ lấy khóa thuộc bộ phận mình + khóa dùng chung; force kéo
-     tươi chỉ Admin/Giám đốc để không đốt transfer Neon/POS. */
+  /* Phân quyền khóa dữ liệu theo bộ phận (v1.191226.16, khóa hr.*
+     v20): mọi khóa hr.* chỉ hcns/admin/giamdoc — bộ phận khác kể cả
+     quantri đều bị cắt, kể cả khi không truyền keys (mặc định mọi
+     khóa). force kéo tươi chỉ Admin/Giám đốc/Quản trị để không đốt
+     transfer Neon/POS; đệm 15 phút giữ nguyên. */
   const DATA_ACL = {
-    sale:['pos.today','db.sale','hr.attendance','hr.notifications','hr.reminders','hr.errors'],
-    kho:['pos.today','db.kho','sheets.tabs','hr.attendance','hr.notifications','hr.reminders','hr.errors'],
-    vandon:['pos.today','db.ship','hr.notifications','hr.reminders','hr.errors'],
-    ship:['pos.today','db.ship','hr.notifications','hr.errors'],
-    thungan:['pos.today','hr.notifications'],
-    ketoan:['pos.today','db.tables','db.kho','sheets.tabs','hr.notifications'],
-    'ketoan-th':['pos.today','db.tables','db.kho','sheets.tabs','hr.notifications'],
-    hcns:['hr.people','hr.attendance','hr.notifications','db.nhanvien'],
+    sale:['pos.today','db.sale'],
+    kho:['pos.today','db.kho','sheets.tabs'],
+    vandon:['pos.today','db.ship'],
+    ship:['pos.today','db.ship'],
+    thungan:['pos.today'],
+    ketoan:['pos.today','db.tables','db.kho','sheets.tabs'],
+    'ketoan-th':['pos.today','db.tables','db.kho','sheets.tabs'],
+    hcns:[...HR_DATA_KEYS,'db.nhanvien'],
     mkt:['pos.today','inbox.pages'],
     shopee:['pos.shopee','pos.today'],
     quantri:null, admin:null, giamdoc:null
   };
+  const ALL_DATA_KEYS = ['pos.today','pos.byStatus','pos.byHour','pos.byShop',
+    'pos.shopee','db.tables','db.sale','db.kho','db.ship','db.nhanvien',
+    ...HR_DATA_KEYS,'sheets.tabs','drive.files','inbox.pages','shopee.shop',
+    'generic.scopes'];
   const acl = DATA_ACL[user.dept];
+  const hrAllowed = HR_READ_DEPTS.includes(user.dept);
+  if (!wanted.length) wanted = acl ? acl.slice() : ALL_DATA_KEYS.slice();
   if (acl) wanted = wanted.filter(k => acl.includes(k));
+  if (!hrAllowed) wanted = wanted.filter(k => !k.startsWith('hr.'));
   const force = url.searchParams.get('force') === '1'
     && ['admin','giamdoc','quantri'].includes(user.dept);
   const wantOps = wanted.includes('ops.today')
     && ['admin','giamdoc','quantri'].includes(user.dept);
   const { datasets, sources, metrics } = await collectDatasets(data,
     wanted.filter(k => k !== 'ops.today'), force);
+  /* Gộp workflow/settings vào hr.* sau đệm Neon: sửa HCNS hiện ngay,
+     không thêm lượt gọi Neon; chưa nối Neon vẫn có dataset workflow. */
+  if (hrAllowed) mergeHrWorkflow(data, datasets, wanted);
   if (wantOps) datasets['ops.today'] = opsToday(data, datasets, sources);
   const parts = bangkokParts();
   return sendJson(req, res, 200, {

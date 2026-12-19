@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.19
+# Kiểm tra — app mới v1.191226.20
 
-Phiên bản hiện tại `v1.191226.19`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.20`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -116,3 +116,9 @@ Phiên bản hiện tại `v1.191226.19`; sau `v1.191226.99` là `v2.191226.1`.
 - Lớp 0390 dựng lại thân 01/02/03/05/06/07/08 đúng cấu trúc `.set-panel` demo; 04 giữ lớp kết nối 0386. Lớp dữ liệu 0388 không còn đổ panel bộ phận khác vào Cài đặt (Cấu hình nghiệp vụ hết danh sách chấm công/đơn POS).
 - Cấu hình thật lưu server `/api/settings` (hộp bền Neon): bảo mật, nghiệp vụ Kho/Cân hàng/Chấm công & vị trí/Cập nhật app, dữ liệu & sao lưu, tổ chức, phân quyền. Chỉ Admin sửa, Giám đốc xem (02/03 khóa như demo).
 - Harness mock Admin + Neon Nhân Viên: nối cổng 201, lưu cấu hình nghiệp vụ rồi đọc lại còn giá trị, 3 nhân sự vào đúng 01/02, quét tổng quan + 8 màn PC 1440×900 và Mobile 390×844 không tràn ngang, không danh sách chấm công trong màn cấu hình. Ảnh: `~/workspace/kiem-tra-vitot-vn-v19/`.
+
+## HCNS chuẩn demo (v1.191226.20)
+
+- 11 màn HCNS/Admin nhân sự nối hr.people/attendance/leave/contracts/payroll/schedule + workflow.
+- Form Thêm/Sửa nhân sự, hợp đồng, lương, chốt kỳ, hình thức mặc định, duyệt nghỉ lưu server.
+- Checklist từng bộ phận: `docs/checklist-demo-v20.md`.

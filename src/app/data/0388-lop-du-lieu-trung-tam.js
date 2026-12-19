@@ -10,9 +10,9 @@
 (function(){
   var POS=["pos.today"], DB=["db.tables"], SH=["sheets.tabs"],
       DBSALE=["db.sale"], DBKHO=["db.kho"], DBSHIP=["db.ship"], DBNV=["db.nhanvien"],
-      HR=["hr.people"], ATT=["hr.attendance"], NOTI=["hr.notifications"],
+      HR=["hr.people"], ATT=["hr.attendance"], NOTI=["hr.notifications"], HRL=["hr.leave"], HRC=["hr.contracts"], HRP=["hr.payroll"], HRS=["hr.schedule"],
       REM=["hr.reminders"], ERR=["hr.errors"], SP=["pos.shopee"],
-      ALL=["pos.today","pos.shopee","ops.today","hr.people","hr.attendance","hr.notifications","hr.reminders","hr.errors","sheets.tabs","drive.files","inbox.pages","shopee.shop","generic.scopes"];
+      ALL=["pos.today","pos.shopee","ops.today","hr.people","hr.attendance","hr.leave","hr.contracts","hr.payroll","hr.schedule","hr.notifications","hr.reminders","hr.errors","sheets.tabs","drive.files","inbox.pages","shopee.shop","generic.scopes"];
   /* dept:screen -> khóa dữ liệu. Màn không có trong bảng = chưa
      có nguồn cấp, giữ trống Chưa kết nối (ghi rõ trong tài liệu). */
   var SCREEN_KEYS={
@@ -33,8 +33,9 @@
     "ketoan:tra-phi-ship-nha":POS,"ketoan:tong-quan-tong-hop":POS,
     "thungan:tong-quan-thu-tien":POS,"thungan:thong-bao":NOTI,"thungan:cod-ship-nop":POS,
     "thungan:tien-mat-chuyen-khoan":POS,"thungan:doi-soat-cuoi-ngay":POS,"thungan:bao-cao-ca":POS,
-    "hcns:tong-quan-nhan-su":HR.concat(ATT),"hcns:nhan-su":HR,
-    "hcns:cham-cong":ATT.concat(HR),"hcns:lich-lam-viec":ATT,"hcns:thong-bao":NOTI,
+    "hcns:tong-quan-nhan-su":HR.concat(ATT,HRL,HRC),"hcns:nhan-su":HR.concat(HRC),
+    "hcns:cham-cong":ATT.concat(HR,HRP),"hcns:lich-lam-viec":HRS.concat(HR,HRL),"hcns:nghi-phep":HRL.concat(HR),"hcns:hop-dong":HRC.concat(HR),"hcns:luong":HRP.concat(HR,ATT),"hcns:nhac-viec":REM,"hcns:thong-bao":NOTI,
+    "admin:nghi-phep":HRL.concat(HR),"admin:hop-dong":HRC.concat(HR),"admin:luong":HRP.concat(HR,ATT),"admin:ca-chuan":HRS.concat(HR,ATT),
     "mkt:tong-quan-ads":POS.concat(["inbox.pages"]),"mkt:lead-ban-giao":["inbox.pages"],
     "quantri:tong-quan-he-thong":ALL,"quantri:app-du-lieu-ket-noi":ALL,
     "quantri:luong-kin-diem-nghen":POS,"quantri:bao-cao-giam-doc":ALL,

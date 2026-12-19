@@ -1,6 +1,6 @@
-# Vitot — app mới v1.191226.19
+# Vitot — app mới v1.191226.20
 
-**Phiên bản hiện tại: `v1.191226.19`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
+**Phiên bản hiện tại: `v1.191226.20`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
 
 Quy tắc tăng phiên bản app mới: dạng `v<phiên bản chính>.<DDMMYY>.<số thứ tự 1–99>`. Mỗi bản phát hành tăng số cuối; sau `v1.191226.99` bản kế tiếp là `v2.191226.1` (tăng phiên bản chính, số cuối về 1; đoạn ngày là ngày phát hành). Nguồn version duy nhất phía trình duyệt: `src/config/app-config.js` (`VITOT_APP_VERSION`).
 
@@ -119,3 +119,5 @@ Nếu tạo thủ công: **New → Web Service** → chọn repo `vitot.vn`, Run
 - **Đúng form mẫu + đo hôm nay (v1.191226.17):** bỏ danh sách bảng Neon thô khỏi mọi màn; số thật vào đúng ô KPI/bảng/biểu đồ/panel mẫu từng màn, thiếu trường giữ — kèm lý do; Admin Tổng quan/Cài đặt dữ liệu có panel Hoạt động hệ thống hôm nay (POS theo shop, workflow theo bộ phận, chấm công, Shopee gần nhất, đo từng nguồn, lỗi hôm nay).
 - **Thân màn chi tiết không trống oan (v1.191226.19):** màn con Cài đặt dùng đầu `.set-head` nên lớp trống từng xóa sạch thân panel, bấm vào Tài khoản & tổ chức trống trơn dù huy hiệu ngoài đủ số và dữ liệu đã về. Nay giữ khung cấu hình `.set-panel`, điền dữ liệu trước khi dọn hộp trống, và bảo đảm thân màn chi tiết hiện dữ liệu thật đúng nhóm (nhân sự tìm/lọc ở 01, vai trò ở 02, chấm công ở 03, đơn/chấm công ở 05, thông báo/nhắc việc/lỗi ở 07).
 - **Giảm gọi nguồn + đối chiếu app cũ (v1.191226.19):** June đã gỡ cổng POS, app không tự kết nối lại, màn phụ thuộc POS hiện Chưa kết nối POS trung tính. Bỏ tự làm mới 10 giây/2 phút, đệm 15 phút, chỉ lấy khi mở màn hoặc bấm Làm mới, đứng yên một màn 0 lượt gọi sau lượt đầu. Đối chiếu app cũ → app mới đạt/thiếu ở `docs/doi-chieu-app-cu.md`.
+
+- **HCNS chuẩn demo (v1.191226.20):** Nhân sự/Lương-Thưởng-Phạt 13 cột/Nghỉ phép/Hợp đồng hồ sơ/Chấm công/Lịch/Hình thức mặc định dùng dữ liệu Neon + workflow/settings lưu database, đúng bảng/cột demo, không panel thô; checklist toàn hệ thống ở `docs/checklist-demo-v20.md`.
