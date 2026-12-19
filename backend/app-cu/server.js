@@ -14626,7 +14626,7 @@ async function fetchShipPosOrders(apiKey, shopId, status) {
   let useFields = true;
   let first = await fetchPage(1, useFields);
   if (first.rows.length && first.rows.every(o =>
-      !o || !('items' in o) || !('shipping_address' in o))) {
+      !o || !('id' in o) || !('status' in o) || !('items' in o) || !('shipping_address' in o))) {
     useFields = false;
     first = await fetchPage(1, useFields);
   }
