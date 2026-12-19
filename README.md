@@ -1,6 +1,6 @@
-# Vitot — app mới v1.191226.1
+# Vitot — app mới v1.191226.2
 
-**Phiên bản hiện tại: `v1.191226.1`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
+**Phiên bản hiện tại: `v1.191226.2`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
 
 Quy tắc tăng phiên bản app mới: dạng `v<phiên bản chính>.<DDMMYY>.<số thứ tự 1–99>`. Mỗi bản phát hành tăng số cuối; sau `v1.191226.99` bản kế tiếp là `v2.191226.1` (tăng phiên bản chính, số cuối về 1; đoạn ngày là ngày phát hành). Nguồn version duy nhất phía trình duyệt: `src/config/app-config.js` (`VITOT_APP_VERSION`).
 
@@ -77,6 +77,13 @@ Nếu tạo thủ công: **New → Web Service** → chọn repo `vitot.vn`, Run
 - Token app cũ chỉ giữ phía server; trình duyệt nhận cookie phiên `HttpOnly`. Đăng nhập ở đây thay phiên cũ của cùng tài khoản như đăng nhập app cũ (một tài khoản một phiên, thiết bị chính tự gắn lại khi đúng PIN).
 - Bộ phận giao diện lấy từ tài khoản: Admin/Giám đốc/HCNS/Quản trị & Tối ưu/Kế toán tổng hợp/Kế toán nội bộ/MKT Ads/Sale/Shopee/Kho/Vận đơn/Ship/Thu ngân. Không có thanh chuyển bộ phận; route màn bộ phận khác bị kéo về màn của bộ phận mình.
 - Quên PIN, đổi PIN, đăng xuất và cổng vị trí (khi Admin bật) là thật qua `/api/auth/*`.
+
+## Cổng kết nối Admin tự thêm
+
+- Màn **Cài đặt → 04 Kết nối & đồng bộ**: Admin bấm **Thêm kết nối**, tự điền tên nền tảng, mục đích, bộ phận, địa chỉ API, cách gửi khóa và API Key ẩn. Giám đốc chỉ xem tổng quan.
+- API Key chỉ gửi lên server một lần, lưu mã hóa AES-256-GCM phía server (`data/connections.enc.json` hoặc `VITOT_CONNECTION_STORE`), không trả lại trình duyệt và không hiện lại khi sửa (để trống = giữ khóa cũ).
+- **Kiểm tra đọc thử** chạy từ server: API HTTPS đọc thử bằng GET kèm khóa theo cách gửi đã chọn; Neon/PostgreSQL kiểm tra nối được tới máy chủ dữ liệu. Danh sách hiện trạng thái Đang chạy/Lỗi kết nối/Chưa kiểm tra/Đã tắt, bật/tắt, sửa, xóa có xác nhận và nhật ký.
+- Đặt `VITOT_CONNECTION_SECRET` trên Render. Render Free không có đĩa bền: kho file có thể mất khi redeploy, cần đĩa bền/kho lưu ngoài để giữ cổng lâu dài.
 
 ## Kết nối dữ liệu thật sau này
 

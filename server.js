@@ -11,6 +11,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
+const dns = require('node:dns').promises;
+const net = require('node:net');
 const path = require('node:path');
 const zlib = require('node:zlib');
 
@@ -338,6 +340,361 @@ async function handleAuth(req, res, url) {
   return sendJson(req, res, 404, { error: 'Không có chức năng này.' });
 }
 
+/* ============================================================
+   CỔNG KẾT NỐI ADMIN TỰ THÊM (v1.191226.2)
+   Tên nền tảng Admin tự điền, mục đích, bộ phận, địa chỉ API,
+   cách gửi khóa, API Key ẩn. Khóa chỉ gửi lên một lần, lưu
+   mã hóa AES-256-GCM phía server, không bao giờ trả lại trình
+   duyệt. Kiểm tra = đọc thử (GET/TCP) từ server.
+   Lưu tại VITOT_CONNECTION_STORE (mặc định data/connections.enc.json).
+   Khóa mã hóa: VITOT_CONNECTION_SECRET; chưa đặt thì server tự
+   tạo file khóa riêng cạnh kho lưu (Render Free không có đĩa bền:
+   đặt env secret + kho lưu bền để không mất cổng khi redeploy).
+   ============================================================ */
+const CONN_TYPES = {
+  'pancake-pos': 'Pancake POS', 'pancake-inbox': 'Pancake Inbox',
+  neon: 'Neon / PostgreSQL', postgres: 'PostgreSQL',
+  'google-sheets': 'Google Sheets', 'google-drive': 'Google Drive',
+  api: 'API HTTPS', webhook: 'Webhook', khac: 'Khác'
+};
+const CONN_DEPTS = ['Toàn hệ thống','Admin','Giám đốc','Sale','Kho','Vận đơn','Ship','Thu ngân','Kế toán','Kế toán tổng hợp','Kế toán nội bộ','HCNS','Quản trị & Tối ưu','MKT Ads','Shopee'];
+const CONN_AUTH = {
+  none: 'Không gửi khóa', bearer: 'Header Authorization: Bearer',
+  'api-key': 'Header API Key (tự đặt tên)', 'x-api-key': 'Header X-Api-Key',
+  basic: 'Basic Auth (user:khóa)', query: 'Query ?api_key='
+};
+const CONN_STORE = process.env.VITOT_CONNECTION_STORE
+  || path.join(ROOT, 'data', 'connections.enc.json');
+let connCache = null;
+
+function connKey() {
+  const envSecret = String(process.env.VITOT_CONNECTION_SECRET || '');
+  if (envSecret.length >= 16) return crypto.scryptSync(envSecret, 'vitot-connections-v1', 32);
+  const keyFile = path.join(path.dirname(CONN_STORE), '.connection-secret');
+  try {
+    const saved = fs.readFileSync(keyFile, 'utf8').trim();
+    if (saved.length >= 32) return crypto.scryptSync(saved, 'vitot-connections-v1', 32);
+  } catch {}
+  const generated = crypto.randomBytes(32).toString('hex');
+  fs.mkdirSync(path.dirname(keyFile), { recursive: true });
+  fs.writeFileSync(keyFile, generated, { mode: 0o600 });
+  return crypto.scryptSync(generated, 'vitot-connections-v1', 32);
+}
+function connLoad() {
+  if (connCache) return connCache;
+  let raw;
+  try { raw = fs.readFileSync(CONN_STORE, 'utf8'); }
+  catch { connCache = { connections: [], audit: [] }; return connCache; }
+  const box = JSON.parse(raw);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', connKey(),
+    Buffer.from(box.iv, 'base64'));
+  decipher.setAuthTag(Buffer.from(box.tag, 'base64'));
+  const plain = Buffer.concat([
+    decipher.update(Buffer.from(box.data, 'base64')), decipher.final()
+  ]).toString('utf8');
+  const data = JSON.parse(plain);
+  connCache = {
+    connections: Array.isArray(data.connections) ? data.connections : [],
+    audit: Array.isArray(data.audit) ? data.audit : []
+  };
+  return connCache;
+}
+function connSave() {
+  const data = connLoad();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', connKey(), iv);
+  const encrypted = Buffer.concat([
+    cipher.update(Buffer.from(JSON.stringify(data), 'utf8')), cipher.final()
+  ]);
+  const box = JSON.stringify({
+    v: 1, alg: 'aes-256-gcm',
+    iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'),
+    data: encrypted.toString('base64')
+  });
+  fs.mkdirSync(path.dirname(CONN_STORE), { recursive: true });
+  const tmp = `${CONN_STORE}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, box, { mode: 0o600 });
+  fs.renameSync(tmp, CONN_STORE);
+}
+function connAudit(actor, action, conn, detail) {
+  const data = connLoad();
+  data.audit.unshift({
+    id: crypto.randomUUID(), at: new Date().toISOString(),
+    actor: actor ? `${actor.name} (${actor.deptLabel || actor.dept})` : 'Admin',
+    action, name: conn ? conn.name : '', detail: String(detail || '').slice(0, 240)
+  });
+  data.audit = data.audit.slice(0, 200);
+}
+function maskAddress(address) {
+  try {
+    const u = new URL(address);
+    if (u.password) u.password = '••••';
+    if (u.username && /postgres/.test(u.protocol)) u.username = '••••';
+    for (const k of [...u.searchParams.keys()]) {
+      if (/key|token|secret|password|auth/i.test(k)) u.searchParams.set(k, '••••');
+    }
+    return u.toString();
+  } catch { return address; }
+}
+function publicConn(c) {
+  return {
+    id: c.id, type: c.type, typeLabel: CONN_TYPES[c.type] || c.type,
+    name: c.name, purpose: c.purpose, dept: c.dept,
+    address: maskAddress(c.address), authType: c.authType,
+    authLabel: CONN_AUTH[c.authType] || c.authType,
+    headerName: c.headerName || '', hasSecret: !!c.secret,
+    enabled: c.enabled !== false, note: c.note || '',
+    status: c.enabled === false ? 'Đã tắt'
+      : c.lastTest ? (c.lastTest.ok ? 'Đang chạy' : 'Lỗi kết nối') : 'Chưa kiểm tra',
+    lastTest: c.lastTest || null,
+    createdAt: c.createdAt, updatedAt: c.updatedAt,
+    createdBy: c.createdBy || '', updatedBy: c.updatedBy || ''
+  };
+}
+function cleanConnInput(body, existing) {
+  const type = String(body.type || (existing && existing.type) || 'api');
+  if (!CONN_TYPES[type]) throw new Error('Loại kết nối chưa đúng.');
+  const name = String(body.name != null ? body.name : (existing && existing.name) || '').trim();
+  if (name.length < 2 || name.length > 80) throw new Error('Tên nền tảng cần 2–80 ký tự.');
+  const purpose = String(body.purpose != null ? body.purpose : (existing && existing.purpose) || '').trim().slice(0, 240);
+  if (!purpose) throw new Error('Nhập mục đích của kết nối.');
+  const dept = String(body.dept != null ? body.dept : (existing && existing.dept) || 'Toàn hệ thống');
+  if (!CONN_DEPTS.includes(dept)) throw new Error('Bộ phận chưa đúng.');
+  let address = String(body.address != null ? body.address : (existing && existing.address) || '').trim();
+  if (!address || address.length > 600) throw new Error('Nhập địa chỉ API.');
+  if (type === 'google-sheets' && /^[A-Za-z0-9_-]{20,}$/.test(address)) {
+    address = `https://docs.google.com/spreadsheets/d/${address}`;
+  }
+  let url;
+  try { url = new URL(address); } catch { throw new Error('Địa chỉ API chưa đúng định dạng.'); }
+  const isPg = type === 'neon' || type === 'postgres';
+  if (isPg && !/^postgres(ql)?:$/.test(url.protocol)) {
+    throw new Error('Địa chỉ Neon/PostgreSQL phải bắt đầu postgresql://');
+  }
+  if (!isPg && !/^https?:$/.test(url.protocol)) throw new Error('Địa chỉ API phải bắt đầu https://');
+  const authType = String(body.authType != null ? body.authType : (existing && existing.authType) || 'none');
+  if (!CONN_AUTH[authType]) throw new Error('Cách gửi khóa chưa đúng.');
+  const headerName = String(body.headerName != null ? body.headerName : (existing && existing.headerName) || '').trim();
+  if (authType === 'api-key' && !/^[A-Za-z0-9-]{2,60}$/.test(headerName)) {
+    throw new Error('Nhập tên header chứa khóa, ví dụ X-Api-Key.');
+  }
+  let secret = existing ? existing.secret || '' : '';
+  if (body.clearSecret) secret = '';
+  else if (body.secret != null && String(body.secret) !== '') secret = String(body.secret).trim();
+  if (secret.length > 2000) throw new Error('API Key quá dài.');
+  if (authType !== 'none' && !secret) throw new Error('Nhập API Key cho cách gửi khóa đã chọn.');
+  if (secret && !isPg && url.protocol !== 'https:'
+      && process.env.VITOT_CONNECTION_ALLOW_PRIVATE !== '1') {
+    throw new Error('Có API Key thì địa chỉ phải dùng https:// để khóa không lộ trên đường truyền.');
+  }
+  const dup = connLoad().connections.some(c =>
+    c.name.toLowerCase() === name.toLowerCase() && (!existing || c.id !== existing.id));
+  if (dup) throw new Error('Đã có cổng kết nối trùng tên nền tảng này.');
+  return {
+    type, name, purpose, dept, address, authType,
+    headerName: authType === 'api-key' ? headerName : '',
+    secret, enabled: body.enabled != null ? !!body.enabled : (!existing || existing.enabled !== false),
+    note: String(body.note != null ? body.note : (existing && existing.note) || '').trim().slice(0, 300)
+  };
+}
+function isPrivateIp(ip) {
+  if (net.isIPv4(ip)) {
+    const p = ip.split('.').map(Number);
+    return p[0] === 10 || p[0] === 127 || p[0] === 0
+      || (p[0] === 172 && p[1] >= 16 && p[1] <= 31)
+      || (p[0] === 192 && p[1] === 168)
+      || (p[0] === 169 && p[1] === 254) || p[0] >= 224;
+  }
+  const v = String(ip).toLowerCase();
+  return v === '::1' || v.startsWith('fe80:') || v.startsWith('fc') || v.startsWith('fd')
+    || v.startsWith('::ffff:127.') || v.startsWith('::ffff:10.')
+    || v.startsWith('::ffff:192.168.');
+}
+async function assertPublicHost(hostname) {
+  if (process.env.VITOT_CONNECTION_ALLOW_PRIVATE === '1') return;
+  const host = String(hostname || '').toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw new Error('Địa chỉ nội bộ không được dùng làm cổng kết nối.');
+  }
+  if (net.isIP(host)) {
+    if (isPrivateIp(host)) throw new Error('Địa chỉ IP nội bộ không được dùng làm cổng kết nối.');
+    return;
+  }
+  const rows = await dns.lookup(host, { all: true }).catch(() => []);
+  if (!rows.length) throw new Error('Không tìm thấy máy chủ của địa chỉ API.');
+  if (rows.some(r => isPrivateIp(r.address))) {
+    throw new Error('Địa chỉ API trỏ về mạng nội bộ, đã chặn để bảo vệ máy chủ.');
+  }
+}
+async function testConnection(c) {
+  const started = Date.now();
+  const url = new URL(c.address);
+  await assertPublicHost(url.hostname);
+  if (c.type === 'neon' || c.type === 'postgres') {
+    const port = Number(url.port || 5432);
+    await new Promise((resolve, reject) => {
+      const sock = net.connect({ host: url.hostname, port, timeout: 8000 });
+      sock.once('connect', () => { sock.destroy(); resolve(); });
+      sock.once('timeout', () => { sock.destroy(); reject(new Error('Máy chủ dữ liệu phản hồi chậm.')); });
+      sock.once('error', () => reject(new Error('Chưa nối được tới máy chủ dữ liệu.')));
+    });
+    return { ok: true, ms: Date.now() - started,
+      message: 'Đọc thử: nối được tới máy chủ dữ liệu (chưa xác thực đăng nhập DB).' };
+  }
+  const headers = { Accept: 'application/json, text/plain, */*', 'User-Agent': 'VitotWeb/1.0' };
+  if (c.secret) {
+    if (c.authType === 'bearer') headers.Authorization = `Bearer ${c.secret}`;
+    else if (c.authType === 'x-api-key') headers['X-Api-Key'] = c.secret;
+    else if (c.authType === 'api-key') headers[c.headerName] = c.secret;
+    else if (c.authType === 'basic') {
+      headers.Authorization = `Basic ${Buffer.from(c.secret).toString('base64')}`;
+    } else if (c.authType === 'query') url.searchParams.set('api_key', c.secret);
+  }
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 9000);
+  let res;
+  try {
+    res = await fetch(url, { method: 'GET', headers, redirect: 'manual', signal: ctl.signal });
+    try { await res.body.cancel(); } catch {}
+  } catch {
+    throw new Error('Chưa đọc thử được địa chỉ API. Kiểm tra địa chỉ và mạng của nền tảng.');
+  } finally { clearTimeout(timer); }
+  const ms = Date.now() - started;
+  if (res.status >= 200 && res.status < 400) {
+    return { ok: true, ms, httpStatus: res.status,
+      message: `Đọc thử thành công (HTTP ${res.status}).` };
+  }
+  if (res.status === 401 || res.status === 403) {
+    return { ok: false, ms, httpStatus: res.status,
+      message: `Nền tảng từ chối khóa (HTTP ${res.status}). Kiểm tra API Key và cách gửi khóa.` };
+  }
+  if (res.status === 404) {
+    return { ok: false, ms, httpStatus: res.status,
+      message: 'Nối được nền tảng nhưng địa chỉ API trả HTTP 404. Kiểm tra đường dẫn đọc thử.' };
+  }
+  if (res.status === 429) {
+    return { ok: true, ms, httpStatus: res.status,
+      message: 'Nối được nền tảng, đang bị giới hạn lượt gọi (HTTP 429).' };
+  }
+  return { ok: false, ms, httpStatus: res.status,
+    message: `Đọc thử chưa đạt (HTTP ${res.status}).` };
+}
+async function handleConnections(req, res, url) {
+  const sess = getSession(req);
+  if (!sess) return sendJson(req, res, 401, { error: 'Chưa đăng nhập.', code: 'NO_SESSION' });
+  const user = sess.rec.user || {};
+  const isAdminUser = !!user.admin;
+  const canRead = isAdminUser || !!user.director;
+  if (!canRead) return sendJson(req, res, 403, { error: 'Chỉ Admin mới quản lí cổng kết nối.' });
+  if (req.method !== 'GET') {
+    if (!isAdminUser) return sendJson(req, res, 403, { error: 'Chỉ Admin mới thêm/sửa cổng kết nối. Giám đốc xem tổng quan.' });
+    if (req.headers['x-vitot-request'] !== '1') {
+      return sendJson(req, res, 403, { error: 'Yêu cầu chưa đúng nguồn app.' });
+    }
+  }
+  let data;
+  try { data = connLoad(); }
+  catch {
+    return sendJson(req, res, 500, {
+      error: 'Kho cổng kết nối chưa mở được. Kiểm tra VITOT_CONNECTION_SECRET trên máy chủ.'
+    });
+  }
+  const p = url.pathname;
+  const listPayload = () => ({
+    ok: true, canEdit: isAdminUser,
+    types: CONN_TYPES, departments: CONN_DEPTS, authTypes: CONN_AUTH,
+    connections: data.connections.map(publicConn),
+    audit: data.audit.slice(0, 60),
+    storage: process.env.VITOT_CONNECTION_SECRET
+      ? 'Khóa mã hóa đặt bằng biến môi trường máy chủ.'
+      : 'Khóa mã hóa tự tạo phía máy chủ. Đặt VITOT_CONNECTION_SECRET và kho lưu bền trên Render để cổng không mất khi redeploy.'
+  });
+  if (p === '/api/connections' && req.method === 'GET') {
+    return sendJson(req, res, 200, listPayload());
+  }
+  const body = await readBody(req).catch(err => ({ __err: err.message }));
+  if (body.__err) return sendJson(req, res, 400, { error: body.__err });
+  try {
+    if (p === '/api/connections/test-draft' && req.method === 'POST') {
+      const draft = cleanConnInput(body, null);
+      const result = await testConnection(draft);
+      return sendJson(req, res, 200, { ok: result.ok, result });
+    }
+    if (p === '/api/connections' && req.method === 'POST') {
+      const input = cleanConnInput(body, null);
+      const now = new Date().toISOString();
+      const conn = Object.assign({ id: crypto.randomUUID() }, input, {
+        lastTest: null, createdAt: now, updatedAt: now,
+        createdBy: user.name || 'Admin', updatedBy: user.name || 'Admin'
+      });
+      if (body.test !== false) {
+        try {
+          const r = await testConnection(conn);
+          conn.lastTest = Object.assign({ at: now }, r);
+        } catch (err) {
+          conn.lastTest = { at: now, ok: false, message: err.message };
+        }
+      }
+      data.connections.unshift(conn);
+      connAudit(user, 'Thêm cổng', conn,
+        `${CONN_TYPES[conn.type]} · ${conn.dept} · ${conn.lastTest ? conn.lastTest.message : 'Chưa kiểm tra'}`);
+      connSave();
+      return sendJson(req, res, 201, Object.assign(listPayload(), { connection: publicConn(conn) }));
+    }
+    const m = p.match(/^\/api\/connections\/([0-9a-f-]{36})(?:\/(test|toggle))?$/i);
+    if (!m) return sendJson(req, res, 404, { error: 'Không có chức năng này.' });
+    const conn = data.connections.find(c => c.id === m[1]);
+    if (!conn) return sendJson(req, res, 404, { error: 'Không còn cổng kết nối này.' });
+    if (m[2] === 'test' && req.method === 'POST') {
+      let result;
+      try { result = await testConnection(conn); }
+      catch (err) { result = { ok: false, message: err.message }; }
+      conn.lastTest = Object.assign({ at: new Date().toISOString() }, result);
+      conn.updatedAt = conn.lastTest.at;
+      connAudit(user, 'Kiểm tra đọc thử', conn, result.message);
+      connSave();
+      return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), result }));
+    }
+    if (m[2] === 'toggle' && req.method === 'POST') {
+      conn.enabled = !!body.enabled;
+      conn.updatedAt = new Date().toISOString();
+      conn.updatedBy = user.name || 'Admin';
+      connAudit(user, conn.enabled ? 'Bật cổng' : 'Tắt cổng', conn, conn.enabled ? 'Đã bật' : 'Đã tắt');
+      connSave();
+      return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn) }));
+    }
+    if (!m[2] && req.method === 'PUT') {
+      const input = cleanConnInput(body, conn);
+      Object.assign(conn, input, {
+        updatedAt: new Date().toISOString(), updatedBy: user.name || 'Admin'
+      });
+      if (body.test) {
+        try {
+          const r = await testConnection(conn);
+          conn.lastTest = Object.assign({ at: new Date().toISOString() }, r);
+        } catch (err) {
+          conn.lastTest = { at: new Date().toISOString(), ok: false, message: err.message };
+        }
+      }
+      connAudit(user, 'Sửa cổng', conn,
+        `${CONN_TYPES[conn.type]} · ${conn.dept}${body.secret ? ' · đã thay API Key' : ''}${body.clearSecret ? ' · đã xóa API Key' : ''}`);
+      connSave();
+      return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn) }));
+    }
+    if (!m[2] && req.method === 'DELETE') {
+      if (body.confirm !== true) return sendJson(req, res, 400, { error: 'Cần xác nhận xóa cổng kết nối.' });
+      data.connections = data.connections.filter(c => c.id !== conn.id);
+      connAudit(user, 'Xóa cổng', conn, `${CONN_TYPES[conn.type]} · ${conn.dept}`);
+      connSave();
+      return sendJson(req, res, 200, listPayload());
+    }
+    return sendJson(req, res, 404, { error: 'Không có chức năng này.' });
+  } catch (err) {
+    return sendJson(req, res, 400, { error: err.message || 'Chưa thực hiện được.' });
+  }
+}
+
+
 function resolvePublicFile(pathname) {
   let decoded;
   try {
@@ -415,6 +772,13 @@ const server = http.createServer((req, res) => {
   if (url.pathname.startsWith('/api/auth/')) {
     handleAuth(req, res, url).catch(err => {
       console.error('[auth]', err && err.message);
+      if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
+    });
+    return;
+  }
+  if (url.pathname.startsWith('/api/connections')) {
+    handleConnections(req, res, url).catch(err => {
+      console.error('[connections]', err && err.message);
       if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
     });
     return;

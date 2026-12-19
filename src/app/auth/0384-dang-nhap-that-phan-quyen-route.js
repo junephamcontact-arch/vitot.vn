@@ -8,7 +8,7 @@
    (chưa kết nối) cho tới khi June chốt điểm kết nối từng màn.
    ============================================================ */
 (function(){
-  try{APP_VER="App nội bộ "+(window.VITOT_APP_VERSION||"v1.191226.1");}catch(e){}
+  try{APP_VER="App nội bộ "+(window.VITOT_APP_VERSION||"v1.191226.2");}catch(e){}
   var authUser=null, authDept="", authBusy=false, locWatchId=null,
       locOk=false, lastActivityPing=0, routeReady=false;
 
@@ -98,7 +98,7 @@
     +'<img class="login-brand-logo" src="/assets/brand/logo-vitot.png" alt="Logo Vitot">'
     +'<div class="login-brand-name">VITOT FOOD</div>'
     +'<p class="login-slogan">Cùng nhau kiến tạo giá trị bền vững</p>'
-    +'<p class="login-version">'+esc(window.VITOT_APP_VERSION||"v1.191226.1")+'</p>'
+    +'<p class="login-version">'+esc(window.VITOT_APP_VERSION||"v1.191226.2")+'</p>'
     +'<span class="login-slogan-line" aria-hidden="true"></span>'
     +'<ul class="login-values">'
     +'<li><span class="login-value-ic">'+ic("shield")+'</span><span>An toàn<br>minh bạch</span></li>'
@@ -371,6 +371,7 @@
   }
   function enterApp(user){
     authUser=user;
+    window.VITOT_AUTH_USER=user;
     authDept=user.dept;
     if(!DEPTS[authDept]){
       openLogin("Bộ phận của tài khoản này chưa được mở trên giao diện mới. Liên hệ Admin.");
@@ -412,7 +413,7 @@
   function doLogout(){
     api("/api/auth/logout",{method:"POST",body:{}}).catch(function(){})
       .then(function(){
-        authUser=null; authDept=""; locOk=false; routeReady=false;
+        authUser=null; window.VITOT_AUTH_USER=null; authDept=""; locOk=false; routeReady=false;
         if(locWatchId!=null&&navigator.geolocation){
           try{navigator.geolocation.clearWatch(locWatchId);}catch(e){}
           locWatchId=null;

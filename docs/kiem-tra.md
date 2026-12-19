@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.1
+# Kiểm tra — app mới v1.191226.2
 
-Phiên bản hiện tại `v1.191226.1`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.2`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -20,3 +20,8 @@ Phiên bản hiện tại `v1.191226.1`; sau `v1.191226.99` là `v2.191226.1`.
 - Kiểm bằng upstream giả lập local (không dùng PIN thật): sai PIN báo còn lần thử; Sale vào `/sale/trang-chu` tên thật, không sang Admin bằng `setDept` hay deep link; deep link `/sale/lich-lam-viec` đúng màn; Admin vào `/admin/tong-quan`; Quên PIN lấy danh sách bộ phận + gửi yêu cầu; tài khoản bắt đổi PIN đổi xong vào `/ship/don-cua-toi`; Kho bật cổng vị trí không có vị trí thì hiện màn khóa; đăng xuất về màn PIN, `/` .
 - `npm run check`: 436 file nguồn đạt. `npm run build`: 50 CSS + 385 JS, assets gắn mã phiên bản theo nội dung để trình duyệt không giữ bản cũ.
 - Số liệu từng màn vẫn snapshot demo; chưa nối dữ liệu nghiệp vụ thật.
+
+## Cổng kết nối Admin tự thêm (v1.191226.2)
+
+- Màn Kết nối & đồng bộ có Thêm kết nối: tên nền tảng Admin tự điền, mục đích, bộ phận, địa chỉ API, cách gửi khóa, API Key ẩn mã hóa phía server, kiểm tra đọc thử, trạng thái, bật/tắt/sửa/xóa xác nhận, nhật ký.
+- Kiểm local bằng upstream giả lập + nền tảng đọc thử local: thêm/sửa/tắt/xóa, khóa không xuất hiện trong phản hồi API/danh sách, file kho lưu không chứa khóa rõ.
