@@ -20,11 +20,22 @@ const net = require('node:net');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { AsyncLocalStorage } = require('node:async_hooks');
+const { execFileSync } = require('node:child_process');
 const dataMetrics = new AsyncLocalStorage(); // đo lượt gọi/byte theo từng cổng
 
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'dist');
 const INDEX_FILE = path.join(PUBLIC_DIR, 'index.html');
+/* Render có thể đổi nguồn/build command ngoài render.yaml; dist/ không
+   commit Git nên server tự build đồng bộ nếu thiếu, tránh màn 503
+   'Chưa build giao diện' khi start trực tiếp node server.js. */
+(function ensureDistBuilt() {
+  const needed = [INDEX_FILE, path.join(PUBLIC_DIR, 'assets', 'app.js'), path.join(PUBLIC_DIR, 'assets', 'app.css')];
+  if (needed.every(f => fs.existsSync(f))) return;
+  console.log('[build] Thiếu dist/, tự chạy build giao diện trước khi start…');
+  execFileSync(process.execPath, [path.join(ROOT, 'tools', 'gen-screen-registry.mjs')], { cwd: ROOT, stdio: 'inherit' });
+  execFileSync(process.execPath, [path.join(ROOT, 'tools', 'build-static.mjs')], { cwd: ROOT, stdio: 'inherit' });
+})();
 const HOST = process.env.HOST || '0.0.0.0';
 const PORT = Number(process.env.PORT || 4173);
 const UPSTREAM_EXPLICIT = String(process.env.VITOT_UPSTREAM || '').trim().replace(/\/+$/, '');

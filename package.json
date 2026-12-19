@@ -10,9 +10,10 @@
     "dev": "npm run build && node server.js",
     "build": "node tools/gen-screen-registry.mjs && node tools/build-static.mjs",
     "check": "node tools/check-source.mjs && node --check server.js && node --check backend/app-cu/server.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "prestart": "npm run build"
   },
-  "version": "1.201226.35",
+  "version": "1.201226.36",
   "dependencies": {
     "pg": "^8.13.1"
   }

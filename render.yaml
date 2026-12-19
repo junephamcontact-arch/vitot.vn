@@ -1,4 +1,4 @@
-# Render Blueprint — vitot-vn v1.201226.35: giao diện demo + backend app cũ
+# Render Blueprint — vitot-vn v1.201226.36: giao diện demo + backend app cũ
 # gộp trong CÙNG một service/repo (backend/app-cu chạy tiến trình con nội bộ).
 # Region Singapore (cùng Neon/POS như service cũ). Không commit giá trị thật:
 # mọi secret đặt trong Render Dashboard → Environment (sync: false).
