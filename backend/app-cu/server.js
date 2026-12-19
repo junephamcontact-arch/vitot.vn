@@ -5631,44 +5631,127 @@ async function ensureKhoPhotoFolderId() {
    Ảnh cũ giữ nguyên thư mục/fileId/link, TUYỆT ĐỐI không di chuyển;
    chỉ ảnh tải mới từ v3.34 đi vào đúng thư mục chức năng. ID thư mục
    app tự tạo lưu riêng từng chức năng để không tạo trùng. */
-const PHOTO_FOLDER_DEFS = {
-  'kho-inbound': { name: 'VITOT - Ảnh phiếu nhập kho', label: 'Ảnh phiếu nhập kho', parent: 'kho' },
-  'kho-outbound': { name: 'VITOT - Ảnh phiếu xuất kho', label: 'Ảnh phiếu xuất kho', parent: 'kho' },
-  'kho-processing-discard': { name: 'VITOT - Ảnh hủy chế biến', label: 'Ảnh hủy chế biến', parent: 'kho' },
-  'weigh': { name: 'VITOT - Ảnh cân hàng', label: 'Ảnh cân hàng', parent: '' },
-  'ship-bill': { name: 'VITOT - Ảnh bill ship', label: 'Ảnh bill ship', parent: '' },
-  'delivery': { name: 'VITOT - Ảnh giao hàng', label: 'Ảnh giao hàng (cũ)', parent: 'delivery' },
-  'sale-promo': { name: 'VITOT - Ảnh khuyến mại', label: 'Ảnh chương trình Sale', parent: '' }
+const DRIVE_APP_ROOT_NAME = 'VITOT - Ảnh app';
+const DRIVE_CATEGORY_DEFS = {
+  bill: { name: 'Ảnh bill', label: 'Ảnh bill' },
+  weigh: { name: 'Ảnh cân', label: 'Ảnh cân' },
+  kho: { name: 'Ảnh kho', label: 'Ảnh kho' },
+  'sale-promo': { name: 'Chương trình Sale', label: 'Ảnh chương trình Sale' },
+  improvement: { name: 'Đóng góp', label: 'Ảnh đóng góp cải tiến' }
 };
-const photoFolderSettingKey = kind => 'photo_folder_auto_' + String(kind).replace(/-/g, '_');
-function photoFolderAutoId(kind) { return String(state.settings[photoFolderSettingKey(kind)] || '').trim(); }
-const photoFolderFlights = new Map();
-async function ensurePhotoFolderId(kind) {
-  const def = PHOTO_FOLDER_DEFS[kind];
-  if (!def) throw new Error('Chức năng ảnh không hợp lệ.');
-  if (kind === 'delivery') return deliveryPhotoFolderId();
-  const auto = photoFolderAutoId(kind);
-  if (auto) return auto;
-  if (photoFolderFlights.has(kind)) return photoFolderFlights.get(kind);
+const PHOTO_FOLDER_DEFS = {
+  'kho-inbound': { name: 'Ảnh kho', label: 'Ảnh phiếu nhập kho', category: 'kho' },
+  'kho-outbound': { name: 'Ảnh kho', label: 'Ảnh phiếu xuất kho', category: 'kho' },
+  'kho-processing-discard': { name: 'Ảnh kho', label: 'Ảnh hủy chế biến', category: 'kho' },
+  'weigh': { name: 'Ảnh cân', label: 'Ảnh cân hàng', category: 'weigh' },
+  'ship-bill': { name: 'Ảnh bill', label: 'Ảnh bill ship', category: 'bill' },
+  'delivery': { name: 'Ảnh bill', label: 'Ảnh giao hàng', category: 'bill' },
+  'sale-promo': { name: 'Chương trình Sale', label: 'Ảnh chương trình Sale', category: 'sale-promo' },
+  'improvement': { name: 'Đóng góp', label: 'Ảnh đóng góp cải tiến', category: 'improvement' }
+};
+function driveCategoryOf(kind) {
+  if (DRIVE_CATEGORY_DEFS[kind]) return kind;
+  return (PHOTO_FOLDER_DEFS[kind] && PHOTO_FOLDER_DEFS[kind].category) || '';
+}
+const driveFolderSettingKey = key => 'drive_app_folder_' + String(key).replace(/-/g, '_');
+function driveFolderSavedId(key) { return String(state.settings[driveFolderSettingKey(key)] || '').trim(); }
+async function driveFolderMeta(id) {
+  if (!id) return null;
+  if (DRY_RUN) return { id, name: id, mimeType: 'application/vnd.google-apps.folder', parents: [], trashed: false };
+  const token = await driveToken();
+  const r = await httpRequest(`${DRIVE_BASE}/drive/v3/files/${encodeURIComponent(id)}?fields=id,name,mimeType,parents,trashed`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (r.status === 404) return null;
+  if (r.status < 200 || r.status >= 300) throw driveError(r.status, r.text);
+  return JSON.parse(r.text || '{}');
+}
+async function findDriveFolder(name, parentId) {
+  if (DRY_RUN) return '';
+  const token = await driveToken();
+  const escQ = v => String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  let q = `name = '${escQ(name)}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+  if (parentId) q += ` and '${escQ(parentId)}' in parents`;
+  const r = await httpRequest(`${DRIVE_BASE}/drive/v3/files?q=${encodeURIComponent(q)}&orderBy=createdTime&pageSize=10&fields=files(id,name,parents,trashed)`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (r.status < 200 || r.status >= 300) throw driveError(r.status, r.text);
+  const files = (JSON.parse(r.text || '{}').files || []).filter(f => f && f.id && !f.trashed);
+  return files.length ? String(files[0].id) : '';
+}
+const driveFolderFlights = new Map();
+async function ensureDriveFolder(key, name, parentId) {
+  const saved = driveFolderSavedId(key);
+  if (saved) {
+    const meta = await driveFolderMeta(saved).catch(() => null);
+    if (meta && meta.mimeType === 'application/vnd.google-apps.folder' && !meta.trashed
+        && (!parentId || (Array.isArray(meta.parents) && meta.parents.includes(parentId)))) return saved;
+  }
+  if (driveFolderFlights.has(key)) return driveFolderFlights.get(key);
   const p = (async () => {
-    const parentId = def.parent === 'kho' ? await ensureKhoPhotoFolderId() : '';
-    let id;
-    try { id = await createDriveFolder(def.name, parentId); }
-    catch (e) {
-      throw new Error(`Không tạo được thư mục "${def.name}" trên Google Drive (${e.message}) — ảnh ${def.label} KHÔNG được chuyển sang thư mục chức năng khác. Kiểm tra kết nối Google trong Cài đặt rồi thử lại.`);
+    let id = await findDriveFolder(name, parentId);
+    if (!id) {
+      try { id = await createDriveFolder(name, parentId); }
+      catch (e) {
+        throw new Error(`Không tạo được thư mục "${name}" trên Google Drive (${e.message}). Kiểm tra kết nối Google Drive trong Cài đặt rồi thử lại.`);
+      }
     }
-    await setSetting(photoFolderSettingKey(kind), id);
+    await setSetting(driveFolderSettingKey(key), id);
     return id;
   })();
-  photoFolderFlights.set(kind, p);
-  try { return await p; } finally { if (photoFolderFlights.get(kind) === p) photoFolderFlights.delete(kind); }
+  driveFolderFlights.set(key, p);
+  try { return await p; } finally { if (driveFolderFlights.get(key) === p) driveFolderFlights.delete(key); }
+}
+async function ensureDriveAppRootId() {
+  return ensureDriveFolder('root', DRIVE_APP_ROOT_NAME, '');
+}
+async function ensureDriveCategoryFolderId(category) {
+  const def = DRIVE_CATEGORY_DEFS[category];
+  if (!def) throw new Error('Loại ảnh Drive không hợp lệ.');
+  const rootId = await ensureDriveAppRootId();
+  return ensureDriveFolder(category, def.name, rootId);
+}
+async function ensurePhotoFolderId(kind) {
+  const category = driveCategoryOf(kind);
+  if (!category) throw new Error('Chức năng ảnh không hợp lệ.');
+  return ensureDriveCategoryFolderId(category);
 }
 function photoFoldersPublic() {
   return Object.entries(PHOTO_FOLDER_DEFS).map(([kind, def]) => ({
-    kind, name: def.name, label: def.label,
-    folderId: kind === 'delivery' ? deliveryPhotoFolderId() : photoFolderAutoId(kind),
-    parent: def.parent
+    kind, name: def.name, label: def.label, category: def.category,
+    path: DRIVE_APP_ROOT_NAME + ' / ' + DRIVE_CATEGORY_DEFS[def.category].name,
+    folderId: driveFolderSavedId(def.category)
   }));
+}
+async function driveAppStatus(ensureFolders) {
+  const token = await driveToken();
+  let account = { name: '', email: '' }, quota = null;
+  if (!DRY_RUN) {
+    const r = await httpRequest(`${DRIVE_BASE}/drive/v3/about?fields=user(displayName,emailAddress),storageQuota(limit,usage)`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (r.status < 200 || r.status >= 300) throw driveError(r.status, r.text);
+    const j = JSON.parse(r.text || '{}');
+    account = { name: String((j.user && j.user.displayName) || ''), email: String((j.user && j.user.emailAddress) || '') };
+    quota = j.storageQuota || null;
+  }
+  let rootId = driveFolderSavedId('root');
+  const folders = [];
+  if (ensureFolders) {
+    rootId = await ensureDriveAppRootId();
+    for (const [category, def] of Object.entries(DRIVE_CATEGORY_DEFS)) {
+      const folderId = await ensureDriveCategoryFolderId(category);
+      folders.push({ category, name: def.name, label: def.label, folderId, path: DRIVE_APP_ROOT_NAME + ' / ' + def.name });
+    }
+  } else {
+    for (const [category, def] of Object.entries(DRIVE_CATEGORY_DEFS)) {
+      folders.push({ category, name: def.name, label: def.label, folderId: driveFolderSavedId(category), path: DRIVE_APP_ROOT_NAME + ' / ' + def.name });
+    }
+  }
+  const via = lastDriveTokenVia || driveTokenSource();
+  return { connected: true, source: via, sourceLabel: DRIVE_VIA_LABELS[via] || via,
+    account, quota, rootName: DRIVE_APP_ROOT_NAME, rootFolderId: rootId,
+    folders, publicSharing: false, checkedAt: nowFull() };
 }
 function driveError(status, text) {
   let msg = '';
@@ -5801,14 +5884,14 @@ async function uploadToDrive({ name, mimeType, buffer, folderId }) {
   const head = Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`, 'utf8');
   const tail = Buffer.from(`\r\n--${boundary}--`, 'utf8');
   const body = Buffer.concat([head, buffer, tail]);
-  const r = await httpRequest(`${DRIVE_BASE}/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink`, {
+  const r = await httpRequest(`${DRIVE_BASE}/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,parents,size,webViewLink,webContentLink`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/related; boundary=${boundary}`, 'Content-Length': String(body.length) },
     body
   });
   if (r.status < 200 || r.status >= 300) throw driveError(r.status, r.text);
   const j = JSON.parse(r.text || '{}');
-  return { id: j.id || '', webViewLink: j.webViewLink || '' };
+  return { id: j.id || '', webViewLink: j.webViewLink || '', webContentLink: j.webContentLink || '', name: j.name || name, mimeType: j.mimeType || mimeType, parents: j.parents || [folderId], size: Number(j.size) || buffer.length };
 }
 /* v3.34: trả file ảnh Drive qua máy chủ app kèm phiên đăng nhập +
    đệm riêng 1 ngày — client fetch kèm Bearer rồi hiện blob trong app,
@@ -5874,6 +5957,36 @@ async function deleteDriveFile(id) {
   });
   if (r.status < 200 || r.status >= 300) throw driveError(r.status, r.text);
   return true;
+}
+async function trashDriveFile(id) {
+  if (DRY_RUN) { logDryWrite('DRIVE-TRASH', 'drive', '-', { id }); return true; }
+  const token = await driveToken();
+  const r = await httpRequest(`${DRIVE_BASE}/drive/v3/files/${encodeURIComponent(id)}?fields=id,trashed`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trashed: true })
+  });
+  if (r.status < 200 || r.status >= 300) throw driveError(r.status, r.text);
+  const j = JSON.parse(r.text || '{}');
+  if (!j.trashed) throw new Error('Drive chưa xác nhận đã đưa file TEST vào thùng rác.');
+  return true;
+}
+function isDriveAdminUser(u) {
+  return !!u && (isAdmin(u) || isDirector(u)
+    || (u.dept === 'quantri' && /\badmin\b/i.test(String(u.role || ''))));
+}
+function canUploadDriveCategory(u, category) {
+  if (!u) return false;
+  if (isDriveAdminUser(u)) return true;
+  if (category === 'improvement') return true;
+  if (category === 'sale-promo') return isPromoManagerU(u);
+  if (category === 'bill') return ['ship','vandon','thungan','ketoan','ketoan-th'].includes(u.dept)
+    || ['ship-pos','ship-history','vandon','emergency-cod'].some(f => canDo(u, f));
+  if (category === 'weigh') return ['kho','sale'].includes(u.dept)
+    || ['kho-processing','kho-inbound','kho-outbound','sale-programs'].some(f => canDo(u, f));
+  if (category === 'kho') return u.dept === 'kho'
+    || ['kho-inbound','kho-outbound','kho-processing','kho-history'].some(f => canDo(u, f));
+  return false;
 }
 
 /* ---------------- Đọc công khai qua CSV (gviz out:csv theo tên tab) ---------------- */
@@ -6824,6 +6937,21 @@ const KHO_STD_HEADER = ['Mã NL', 'Tên NL', 'ĐVT vào', 'Mã TP', 'Tên TP', '
    danh mục (tab DANH_MỤC_KHO / bảng kho_catalog) qua addKhoUnit(). */
 const KHO_REQUIRED_UNITS = ['Khối lượng', 'Hộp', 'Con', 'Gói', 'Khay', 'Set', 'Chai', 'Bao'];
 const KHO_DEFAULT_UNITS = [...KHO_REQUIRED_UNITS, 'Kg', 'Lọ', 'Túi', 'Thùng', 'Cái', 'Lít'];
+const KHO_UNIT_SEED = ['kg', 'con', 'hộp', 'gói', 'khay', 'chai', 'bao', 'thùng', 'cái', 'lít', 'túi', 'lọ', 'set 10 con', 'Khối lượng'];
+const KHO_DEFAULT_WAREHOUSE = 'Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân';
+async function khoUnitsNeonList(seed) {
+  await dbEnsureKhoSchema();
+  let rows = (await dbQuery("SELECT id, name, sort_order FROM kho_catalog WHERE kind = 'dvt' ORDER BY sort_order, id", [], 'kho')).rows;
+  if (!rows.length && seed) {
+    for (let i = 0; i < KHO_UNIT_SEED.length; i++) {
+      await dbQuery("INSERT INTO kho_catalog (kind, name, sort_order) VALUES ('dvt', $1, $2) ON CONFLICT (kind, name) DO NOTHING", [KHO_UNIT_SEED[i], i + 1], 'kho');
+    }
+    rows = (await dbQuery("SELECT id, name, sort_order FROM kho_catalog WHERE kind = 'dvt' ORDER BY sort_order, id", [], 'kho')).rows;
+  }
+  const units = rows.map(r => String(r.name || '').trim()).filter(Boolean);
+  if (units.length) state.khoUnits = units;
+  return { rows, units };
+}
 const normUnitKey = u => String(u || '').trim().replace(/\s+/g, ' ').toLowerCase();
 function ensureRequiredKhoUnits(units) {
   const out = [];
@@ -21279,10 +21407,13 @@ async function adminRevFlows(tk) {
   if (p === '/api/kho/catalog' && method === 'GET') {
     if (!needUser(req, res)) return;
     if (!canDo(user, 'kho-inventory') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !isAdmin(user) && !canDo(user, 'settings-khocat')) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
-    await refreshKho(false); // .81: phục vụ từ đệm Kho trong TTL, hết TTL mới đọc lại Sheet
+    await refreshKho(false);
+    let units = state.khoUnits || KHO_DEFAULT_UNITS;
+    try { const neon = await khoUnitsNeonList(true); if (neon.units.length) units = neon.units; } catch (e) {}
     return send(res, 200, {
-      units: ensureRequiredKhoUnits(state.khoUnits || KHO_DEFAULT_UNITS), stages: state.khoStages || KHO_DEFAULT_STAGES,
-      standards: state.khoStandards || [], admin: isAdmin(user)
+      units, stages: state.khoStages || KHO_DEFAULT_STAGES,
+      standards: state.khoStandards || [], admin: isAdmin(user),
+      defaultWarehouse: KHO_DEFAULT_WAREHOUSE
     });
   }
   if (p === '/api/kho/catalog' && method === 'POST') {
@@ -21361,6 +21492,53 @@ async function adminRevFlows(tk) {
       return send(res, 200, { ok: true, units, stages, standards });
     } catch (e) { return send(res, 400, { error: e.message }); }
   }
+  /* v57 ĐVT tính cấu hình vận hành: thêm/sửa/xóa lưu Neon Kho
+     (kho_catalog kind=dvt), nhập hàng chọn từ danh sách này. */
+  if (p === '/api/kho/units-config' && method === 'GET') {
+    if (!needUser(req, res)) return;
+    try {
+      const neon = await khoUnitsNeonList(true);
+      return send(res, 200, { ok: true, units: neon.units, storage: 'neon-kho',
+        defaultWarehouse: KHO_DEFAULT_WAREHOUSE });
+    } catch (e) { return send(res, 503, { error: 'Chưa đọc được ĐVT tính từ Neon Kho: ' + e.message }); }
+  }
+  if (p === '/api/kho/units-config' && method === 'POST') {
+    if (!isDriveAdminUser(user) && !canAct(user, 'settings-khocat'))
+      return send(res, 403, { error: 'Chỉ Admin cấu hình ĐVT tính.' });
+    const b = await readBody(req);
+    const action = String(b.action || '').trim();
+    const clean = v => String(v || '').trim().replace(/\s+/g, ' ');
+    try {
+      const before = await khoUnitsNeonList(true);
+      if (action === 'add') {
+        const name = clean(b.name);
+        if (!name || name.length > 40) return send(res, 400, { error: 'Tên ĐVT tính từ 1 đến 40 ký tự.' });
+        if (before.units.some(u => normUnitKey(u) === normUnitKey(name)))
+          return send(res, 400, { error: 'ĐVT tính "' + name + '" đã có.' });
+        await dbQuery("INSERT INTO kho_catalog (kind, name, sort_order) VALUES ('dvt', $1, (SELECT COALESCE(MAX(sort_order),0)+1 FROM kho_catalog WHERE kind='dvt'))", [name], 'kho');
+        audit(req, user, 'Thêm ĐVT tính', name + ' · lưu Neon Kho');
+      } else if (action === 'update') {
+        const oldName = clean(b.oldName), name = clean(b.name);
+        if (!oldName || !name || name.length > 40) return send(res, 400, { error: 'ĐVT tính cũ/mới không hợp lệ.' });
+        const hit = before.units.find(u => normUnitKey(u) === normUnitKey(oldName));
+        if (!hit) return send(res, 404, { error: 'Không thấy ĐVT tính "' + oldName + '".' });
+        if (before.units.some(u => normUnitKey(u) === normUnitKey(name) && normUnitKey(u) !== normUnitKey(oldName)))
+          return send(res, 400, { error: 'ĐVT tính "' + name + '" đã có.' });
+        await dbQuery("UPDATE kho_catalog SET name = $1 WHERE kind = 'dvt' AND lower(name) = lower($2)", [name, hit], 'kho');
+        audit(req, user, 'Sửa ĐVT tính', hit + ' → ' + name + ' · lưu Neon Kho');
+      } else if (action === 'delete') {
+        const name = clean(b.name);
+        if (b.confirm !== true) return send(res, 400, { error: 'Xóa ĐVT tính cần xác nhận.' });
+        if (before.units.length <= 1) return send(res, 400, { error: 'Phải giữ ít nhất một ĐVT tính.' });
+        const hit = before.units.find(u => normUnitKey(u) === normUnitKey(name));
+        if (!hit) return send(res, 404, { error: 'Không thấy ĐVT tính "' + name + '".' });
+        await dbQuery("DELETE FROM kho_catalog WHERE kind = 'dvt' AND lower(name) = lower($1)", [hit], 'kho');
+        audit(req, user, 'Xóa ĐVT tính', hit + ' · chỉ xóa khỏi danh sách chọn, không sửa phiếu/tồn cũ');
+      } else return send(res, 400, { error: 'Thao tác ĐVT tính không hợp lệ.' });
+      const after = await khoUnitsNeonList(false);
+      return send(res, 200, { ok: true, units: after.units, storage: 'neon-kho' });
+    } catch (e) { return send(res, 400, { error: 'Chưa lưu được ĐVT tính vào Neon Kho: ' + e.message }); }
+  }
   /* Thêm 1 ĐVT mới từ form phiếu nhập (lưu bền, chỉ thêm): nhân viên
      kho có quyền thao tác nhập hàng; Admin chỉ kiểm soát nên không
      dùng đường này (Admin quản danh mục ở Cài đặt Kho như cũ). */
@@ -21375,6 +21553,76 @@ async function adminRevFlows(tk) {
       return send(res, 200, { ok: true, unit: r.unit, units: r.units, created: r.created });
     } catch (e) { return send(res, 400, { error: e.message }); }
   }
+  /* v55 Drive ảnh app: trạng thái/kiểm tra/test + upload chung.
+     OAuth GOOGLE_OAUTH_* backend cũ tự kết nối, không lộ secret,
+     không chia sẻ công khai; DB chỉ giữ fileId/link. */
+  if (p === '/api/drive/status' && method === 'GET') {
+    if (!isDriveAdminUser(user) && !canDo(user, 'settings-drive') && !canDo(user, 'settings-connections'))
+      return send(res, 403, { error: 'Chỉ Admin xem trạng thái Google Drive.' });
+    try {
+      const st = await driveAppStatus(url.searchParams.get('ensure') !== '0');
+      return send(res, 200, { ok: true, drive: st });
+    } catch (e) {
+      return send(res, 200, { ok: false, drive: { connected: false, rootName: DRIVE_APP_ROOT_NAME,
+        folders: Object.entries(DRIVE_CATEGORY_DEFS).map(([category, def]) => ({ category, name: def.name, label: def.label, folderId: driveFolderSavedId(category), path: DRIVE_APP_ROOT_NAME + ' / ' + def.name })),
+        publicSharing: false, checkedAt: nowFull(), error: String(e.message || e).slice(0, 400) } });
+    }
+  }
+  if (p === '/api/drive/test' && method === 'POST') {
+    if (!isDriveAdminUser(user) && !canAct(user, 'settings-drive'))
+      return send(res, 403, { error: 'Chỉ Admin kiểm tra Google Drive.' });
+    let up = null;
+    try {
+      const st = await driveAppStatus(true);
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
+      const np = nowParts();
+      const name = `TEST-VITOT-DRIVE_${np.year}${np.month}${np.day}-${np.hour}${np.minute}${np.second}.png`;
+      up = await uploadToDrive({ name, mimeType: 'image/png', buffer: png, folderId: st.rootFolderId });
+      if (!up.id) throw new Error('Drive không trả fileId ảnh TEST.');
+      await trashDriveFile(up.id);
+      audit(req, user, 'Kiểm tra Google Drive ảnh app', `Tải ảnh TEST vào ${DRIVE_APP_ROOT_NAME} rồi đưa vào thùng rác thành công (nguồn: ${st.sourceLabel})`);
+      return send(res, 200, { ok: true, drive: st, test: { uploaded: true, trashed: true, fileId: up.id, name } });
+    } catch (e) {
+      audit(req, user, 'Kiểm tra Google Drive ảnh app', 'LỖI — ' + String(e.message || e).slice(0, 180));
+      return send(res, 400, { ok: false, error: 'Kiểm tra Google Drive thất bại: ' + e.message,
+        test: up && up.id ? { uploaded: true, trashed: false, fileId: up.id } : { uploaded: false, trashed: false } });
+    }
+  }
+  if (p === '/api/drive/photo' && method === 'POST') {
+    const b = await readBody(req);
+    const category = driveCategoryOf(String(b.kind || b.category || '').trim());
+    if (!category) return send(res, 400, { error: 'Loại ảnh Drive không hợp lệ.' });
+    if (!canUploadDriveCategory(user, category))
+      return send(res, 403, { error: 'Tài khoản chưa có quyền tải loại ảnh này.' });
+    const m = String(b.dataUrl || '').match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
+    if (!m) return send(res, 400, { error: 'Ảnh không đúng định dạng.' });
+    const mime = m[1].toLowerCase();
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime))
+      return send(res, 400, { error: 'Chỉ nhận ảnh JPEG, PNG hoặc WebP.' });
+    const buf = Buffer.from(m[2], 'base64');
+    if (!buf.length) return send(res, 400, { error: 'Ảnh rỗng.' });
+    if (buf.length > 2.5 * 1024 * 1024)
+      return send(res, 400, { error: 'Ảnh quá lớn (tối đa 2,5MB). Hãy chụp/chọn ảnh nhỏ hơn.' });
+    const np = nowParts();
+    const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
+    const prefix = { bill: 'ANH-BILL', weigh: 'ANH-CAN', kho: 'ANH-KHO', 'sale-promo': 'CHUONG-TRINH-SALE', improvement: 'DONG-GOP' }[category];
+    const ref = String(b.ref || '').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+    const name = `${prefix}${ref ? '_' + ref : ''}_${np.year}${np.month}${np.day}-${np.hour}${np.minute}${np.second}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
+    try {
+      const folderId = await ensureDriveCategoryFolderId(category);
+      const up = await uploadToDrive({ name, mimeType: mime, buffer: buf, folderId });
+      if (!up.id || !up.webViewLink) throw new Error('Drive không trả fileId/link ảnh.');
+      audit(req, user, 'Tải ảnh lên Google Drive', `${DRIVE_APP_ROOT_NAME} / ${DRIVE_CATEGORY_DEFS[category].name} · ${name}`);
+      return send(res, 200, { ok: true, category, fileId: up.id, photoFileId: up.id,
+        webViewLink: up.webViewLink, photoUrl: up.webViewLink,
+        viewUrl: `/api/legacy/photo-file?kind=${encodeURIComponent(category)}&fileId=${encodeURIComponent(up.id)}&size=view`,
+        folderId, folderName: DRIVE_CATEGORY_DEFS[category].name,
+        folderPath: DRIVE_APP_ROOT_NAME + ' / ' + DRIVE_CATEGORY_DEFS[category].name,
+        publicSharing: false });
+    } catch (e) {
+      return send(res, 400, { error: 'Tải ảnh lên Google Drive thất bại: ' + e.message });
+    }
+  }
   /* v3.34: xem ảnh kho + ảnh giao hàng cũ TRONG APP kèm phiên.
      fileId phải thuộc đúng bản ghi của chức năng (phiếu nhập/xuất,
      dòng hủy chế biến, bản ghi giao hàng cũ) và tài khoản phải có
@@ -21382,35 +21630,62 @@ async function adminRevFlows(tk) {
      file Drive. Ảnh cũ ở thư mục cũ vẫn xem được, không di chuyển. */
   if (p === '/api/photo-file' && method === 'GET') {
     const kind = String(url.searchParams.get('kind') || '').trim();
+    const category = driveCategoryOf(kind);
     const fileId = String(url.searchParams.get('fileId') || '').trim();
-    if (!fileId || !PHOTO_FOLDER_DEFS[kind] || kind === 'weigh' || kind === 'ship-bill') return send(res, 404, { error: 'Không tìm thấy ảnh.' });
-    let allowed = false, found = false;
-    if (kind === 'sale-promo') {
-      /* Ảnh chương trình Sale — fileId phải thuộc chương trình chưa
-         xóa mềm và tài khoản xem được màn Chương trình Sale. */
-      if (await dbEnsureSalePromosSchema()) {
+    if (!fileId || !category) return send(res, 404, { error: 'Không tìm thấy ảnh.' });
+    let allowed = isDriveAdminUser(user), found = false;
+    /* Ảnh mới: file nằm đúng thư mục loại trong VITOT - Ảnh app
+       là đủ chứng cứ thuộc app, kể cả lúc form chưa lưu bản ghi. */
+    try {
+      const folderId = driveFolderSavedId(category);
+      if (folderId) {
+        const meta = await driveFolderMeta(fileId);
+        found = !!(meta && !meta.trashed && Array.isArray(meta.parents) && meta.parents.includes(folderId)
+          && String(meta.mimeType || '').startsWith('image/'));
+      }
+    } catch (e) { /* kiểm bản ghi cũ bên dưới */ }
+    if (category === 'sale-promo') {
+      if (!found && await dbEnsureSalePromosSchema()) {
         const r = await dbQuery(`SELECT id FROM sale_promos WHERE photo_file_id = $1 AND deleted_at_text = '' LIMIT 1`, [fileId]);
         found = r.rows.length > 0;
       }
-      allowed = isAdmin(user) || canDo(user, 'sale-programs');
-    } else if (kind === 'delivery') {
+      allowed = allowed || canDo(user, 'sale-programs') || user.dept === 'sale';
+    } else if (category === 'bill') {
       const rec = shipDeliveriesList().find(d => String(d.photoFileId || '') === fileId);
-      found = !!rec;
-      allowed = isAdmin(user) || canDo(user, 'ship-history') || canDo(user, 'vandon') || (rec && rec.shipId === user.id);
-    } else {
-      await refreshKho(false);
-      if (kind === 'kho-inbound' || kind === 'kho-outbound') {
-        const type = kind === 'kho-inbound' ? 'in' : 'out';
-        found = state.khoSlips.some(sl => sl.type === type && (sl.photos || []).some(ph => String(ph.fileId || '') === fileId));
-        allowed = isAdmin(user) || ['kho-history', 'kho-calendar', type === 'in' ? 'kho-stats-in' : 'kho-stats-out', type === 'in' ? 'kho-inbound' : 'kho-outbound'].some(f => canDo(user, f));
-      } else if (kind === 'kho-processing-discard') {
-        found = state.khoSlips.some(sl => sl.type === 'process' && (sl.lines || []).some(l => String(l.discardPhotoFileId || '') === fileId));
-        allowed = isAdmin(user) || ['kho-history', 'kho-calendar', 'kho-stats-process', 'kho-processing'].some(f => canDo(user, f));
+      if (!found) found = !!rec;
+      if (!found) {
+        try {
+          await shipBillPhotosEnsure();
+          const r = await dbQuery('SELECT id, ship_id FROM ship_bill_photos WHERE file_id = $1 LIMIT 1', [fileId], 'ship');
+          found = r.rows.length > 0;
+          if (r.rows[0] && String(r.rows[0].ship_id || '') === String(user.id)) allowed = true;
+        } catch (e) {}
       }
+      allowed = allowed || ['ship','vandon','thungan','ketoan','ketoan-th'].includes(user.dept)
+        || canDo(user, 'ship-history') || canDo(user, 'vandon') || (rec && rec.shipId === user.id);
+    } else if (category === 'weigh') {
+      if (!found) {
+        try {
+          const r = await dbQuery('SELECT id FROM weigh_lines WHERE photo_file_id = $1 LIMIT 1', [fileId]);
+          found = r.rows.length > 0;
+        } catch (e) {}
+      }
+      allowed = allowed || ['kho','sale','vandon','thungan'].includes(user.dept)
+        || ['kho-history','kho-processing','sale-programs'].some(f => canDo(user, f));
+    } else if (category === 'kho') {
+      if (!found) {
+        await refreshKho(false);
+        found = state.khoSlips.some(sl => (sl.photos || []).some(ph => String(ph.fileId || '') === fileId)
+          || (sl.lines || []).some(l => String(l.discardPhotoFileId || '') === fileId));
+      }
+      allowed = allowed || user.dept === 'kho'
+        || ['kho-history','kho-calendar','kho-inbound','kho-outbound','kho-processing'].some(f => canDo(user, f));
+    } else if (category === 'improvement') {
+      allowed = true; /* mọi nhân viên đã đăng nhập xem ảnh đóng góp */
     }
     if (!found) return send(res, 404, { error: 'Không tìm thấy ảnh.' });
     if (!allowed) return send(res, 403, { error: 'Bạn không có quyền xem ảnh này.' });
-    try { return await sendDrivePhoto(req, res, fileId, PHOTO_FOLDER_DEFS[kind].label); }
+    try { return await sendDrivePhoto(req, res, fileId, DRIVE_CATEGORY_DEFS[category].label); }
     catch (e) { return send(res, 400, { error: 'Không tải được ảnh từ Drive: ' + e.message }); }
   }
   /* Tải ẢNH BẰNG CHỨNG HỦY của phiếu chế biến lên Drive (.47): tái dùng
@@ -21489,8 +21764,8 @@ async function adminRevFlows(tk) {
     if (!canDo(user, 'kho-inventory') && !canDo(user, 'kho-recon') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !isAdmin(user)) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
     await refreshKho(false);
     const entries = computeLedger();
-    const warehouses = [...new Set([...entries.filter(e => e.fromInbound || e.processIn > 0).map(e => e.warehouse), ...state.khoSlips.map(s => s.warehouse)].filter(Boolean))];
-    return send(res, 200, { warehouses }, { etag: true });
+    const warehouses = [...new Set([KHO_DEFAULT_WAREHOUSE, ...entries.filter(e => e.fromInbound || e.processIn > 0).map(e => e.warehouse), ...state.khoSlips.map(s => s.warehouse)].filter(Boolean))];
+    return send(res, 200, { warehouses, defaultWarehouse: KHO_DEFAULT_WAREHOUSE }, { etag: true });
   }
   if (p === '/api/kho/inventory' && method === 'GET') {
     if (!needFeature(req, res, 'kho-inventory')) return;
@@ -22020,7 +22295,7 @@ async function adminRevFlows(tk) {
     const PREFIX = { in: 'NH', out: 'XH', check: 'KK', process: 'CB', recon: 'DS' };
     let code = slipCode(PREFIX[type]); /* .95: let — có thể đổi sang mã đã xác nhận khi trùng mã (khối xử lý ngay trước lúc ghi) */
     const dt = nowFull();
-    const wh = String(b.warehouse || '');
+    const wh = String(b.warehouse || (type === 'in' ? KHO_DEFAULT_WAREHOUSE : ''));
     const rows = [];
     /* Ảnh chứng từ (chỉ Nhập/Xuất, .53): ref phải hợp lệ mới ghi phiếu —
        ảnh không hợp lệ → 400, KHÔNG ghi dòng nào (tránh phiếu lưu mà mất
@@ -28678,20 +28953,18 @@ async function adminRevFlows(tk) {
      chưa bật trong project / thư mục không tồn tại / tài khoản dịch vụ chưa
      được chia quyền writer trên thư mục. */
   if (p === '/api/settings/drive-test' && method === 'POST') {
-    if (!needAct(req, res, 'settings-drive')) return;
-    const folderId = deliveryPhotoFolderId();
+    if (!isDriveAdminUser(user) && !canAct(user, 'settings-drive')) return send(res, 403, { error: 'Chỉ Admin kiểm tra Google Drive.' });
+    let up = null;
     try {
-      const up = await uploadToDrive({ name: '_kiem-tra-ket-noi.txt', mimeType: 'text/plain', buffer: Buffer.from('Vitot — kiểm tra kết nối Google Drive lúc ' + nowFull(), 'utf8'), folderId });
-      await deleteDriveFile(up.id);
-      /* .67: báo cáo NGUỒN TOKEN ĐÃ DÙNG THẬT trong lần thử này (chuỗi
-         driveToken đầy đủ: env → cứu hộ token kết nối → tài khoản dịch
-         vụ) để Admin biết ảnh đang chạy bằng danh tính nào. */
-      const via = lastDriveTokenVia || driveTokenSource();
-      audit(req, user, 'Kiểm tra kết nối Drive', `Thư mục ảnh giao hàng (${folderId}): OK — tải lên + xoá file thử thành công (nguồn token: ${DRIVE_VIA_LABELS[via] || via})`);
-      return send(res, 200, { ok: true, folderId, driveSource: via });
+      const st = await driveAppStatus(true);
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
+      up = await uploadToDrive({ name: 'TEST-VITOT-DRIVE.png', mimeType: 'image/png', buffer: png, folderId: st.rootFolderId });
+      await trashDriveFile(up.id);
+      audit(req, user, 'Kiểm tra kết nối Drive', `${DRIVE_APP_ROOT_NAME}: tải ảnh TEST + đưa vào thùng rác thành công (nguồn token: ${st.sourceLabel})`);
+      return send(res, 200, { ok: true, folderId: st.rootFolderId, driveSource: st.source, drive: st, test: { uploaded: true, trashed: true, fileId: up.id } });
     } catch (e) {
-      audit(req, user, 'Kiểm tra kết nối Drive', `Thư mục ảnh giao hàng (${folderId}): LỖI — ${String(e.message).slice(0, 150)}`);
-      return send(res, 400, { error: 'Kiểm tra kết nối Drive thất bại: ' + e.message });
+      audit(req, user, 'Kiểm tra kết nối Drive', `LỖI — ${String(e.message).slice(0, 180)}`);
+      return send(res, 400, { ok: false, error: 'Kiểm tra kết nối Drive thất bại: ' + e.message, test: up && up.id ? { uploaded: true, trashed: false, fileId: up.id } : { uploaded: false, trashed: false } });
     }
   }
   if (p === '/api/settings/prefs' && method === 'POST') {
