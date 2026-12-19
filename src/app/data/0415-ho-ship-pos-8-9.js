@@ -1,4 +1,4 @@
-/* v74/v75/v76/v81: hồ Ship chỉ kéo POS Đang đóng hàng (8) + Chờ chuyển
+/* v74/v75/v76/v81/v82: hồ Ship chỉ kéo POS Đang đóng hàng (8) + Chờ chuyển
    hàng (9). Kéo làm mới giữ nguyên đơn đang hiện tới khi lượt mới
    đủ cả mine/packing/waiting/exceptions; payload lỗi, stale hoặc
    thiếu trường không được làm mất thông tin đơn. */
@@ -274,11 +274,75 @@
     try{openScan=window.openScan;}catch(e){}
   }
 
-  /* Poll nhẹ 15 giây: backend dùng đệm hồ 20 giây, chỉ claim sang
-     Đã thu tiền (16) mới tự nhả và trả autoReleased để báo một lần. */
-  function tick(){load(false);}
-  timer=setInterval(tick,15000);
+  /* v82: SSE nhận delta trạng thái từ webhook/poll chung của máy
+     chủ. Không còn mỗi Ship poll toàn hồ 15 giây. Delta áp ngay lên
+     thẻ đang hiện; một lượt load tươi gộp sau 600ms lấy thẻ mới/thông
+     tin đầy đủ. SSE đứt mới poll dự phòng 15 giây tới khi nối lại;
+     màn mở lâu có lượt an toàn 5 phút và khi quay lại tab sau 60s. */
+  var eventSource=null,eventRetry=1000,lastLoadAt=Date.now(),refreshTimer=null;
+  function scheduleFresh(){
+    if(refreshTimer)return;
+    refreshTimer=setTimeout(function(){refreshTimer=null;lastLoadAt=Date.now();load(true);},600);
+  }
+  function applyStatusDelta(orders){
+    var changed=false;
+    (orders||[]).forEach(function(o){
+      var id=Number(o.id||o.orderId),st=o.status==null?null:Number(o.status);
+      if(!id)return;
+      if(st===16){
+        var before=(state.orders||[]).length;
+        state.orders=(state.orders||[]).filter(function(x){
+          return Number(String(x.code||"").replace(/\D/g,""))!==id;});
+        if(state.orders.length!==before){
+          changed=true;
+          if(typeof toast==="function")
+            toast("info","Đơn "+id+" đã tự nhả giữ — POS đang Đã thu tiền.");
+        }
+        return;
+      }
+      (state.orders||[]).forEach(function(x){
+        if(Number(String(x.code||"").replace(/\D/g,""))!==id)return;
+        if(st!=null){x.posStatusCode=st;x.state=o.statusName||x.state;
+          x.stage=st===8?"dong":st===9?"cho":st===2?"sent":x.stage;
+          x.posStatus=([8,9,2].indexOf(st)<0?(o.statusName||""):"");}
+        changed=true;
+      });
+    });
+    if(changed&&typeof renderPreservingScroll==="function")renderPreservingScroll();
+    scheduleFresh();
+  }
+  function connectEvents(){
+    if(eventSource||!window.EventSource||!authed())return;
+    eventSource=new EventSource("/api/ship-pos/events");
+    eventSource.addEventListener("hello",function(e){
+      eventRetry=1000;
+      if(timer){clearInterval(timer);timer=null;}
+      try{var j=JSON.parse(e.data||"{}");
+        if(j.signature&&j.signature!==window.__vtShipStatusSig){
+          window.__vtShipStatusSig=j.signature;scheduleFresh();}
+      }catch(err){}
+    });
+    eventSource.addEventListener("pos-status",function(e){
+      try{var j=JSON.parse(e.data||"{}");
+        if(j.signature)window.__vtShipStatusSig=j.signature;
+        applyStatusDelta(j.orders||[]);}catch(err){scheduleFresh();}
+    });
+    eventSource.addEventListener("pool-changed",scheduleFresh);
+    eventSource.onerror=function(){
+      if(eventSource){eventSource.close();eventSource=null;}
+      if(!timer)timer=setInterval(function(){load(false);},15000);
+      setTimeout(connectEvents,eventRetry);
+      eventRetry=Math.min(30000,eventRetry*2);
+    };
+  }
+  setInterval(function(){
+    if(!document.hidden&&state.dept==="ship"&&Date.now()-lastLoadAt>5*60*1000){
+      lastLoadAt=Date.now();load(false);}
+  },60000);
   document.addEventListener("visibilitychange",function(){
-    if(!document.hidden)load(false);});
-  setTimeout(function(){load(true);},800);
+    if(document.hidden)return;
+    connectEvents();
+    if(Date.now()-lastLoadAt>60000){lastLoadAt=Date.now();load(true);}
+  });
+  setTimeout(function(){load(true);connectEvents();},800);
 })();

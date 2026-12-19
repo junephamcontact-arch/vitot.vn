@@ -5833,10 +5833,147 @@ async function handleLegacy(req,res,url){
       res.writeHead(up.status,headers);
       return res.end(req.method==='HEAD'?undefined:up.buffer);
     }
+    if(req.method==='POST'&&up.status<400
+        &&/^\/api\/ship-pos\/(claim|unclaim|confirm|outcome|bill-photo)$/.test(target))
+      shipHubBroadcast('pool-changed',{source:'app',at:new Date().toISOString(),
+        orderId:Number(body&&body.orderId)||null});
     const j=Object.assign({},up.json||{});
     if(j.error) j.error=cleanAuthError(j.error,'Chưa thực hiện được, đã báo Admin.');
     return sendJson(req,res,up.status,j);
   }catch(err){ return sendJson(req,res,502,{error:err.message,code:'UPSTREAM_DOWN'}); }
+}
+
+/* v82: Ship nhận đổi trạng thái POS qua SSE.
+   - Webhook Pancake (một URL/shop) báo ngay, có khóa bí mật riêng.
+   - Chưa có webhook: MỘT poll status-only dùng chung cho mọi Ship,
+     chỉ chạy khi có ít nhất một màn Ship đang mở; lỗi giãn 10→60s.
+   - Webhook vừa hoạt động (<10 phút): poll dự phòng giãn 60 giây.
+   Delta chỉ là tín hiệu giao diện; claim/confirm vẫn kiểm POS tươi. */
+const shipEventClients = new Set();
+const shipHub = { timer:null, busy:false, failures:0, lastSignature:'',
+  statuses:new Map(), lastWebhookAt:0, lastPollAt:0, lastError:'', polls:0, posCalls:0 };
+function shipHubBroadcast(event, data) {
+  const frame = 'event: '+event+'\ndata: '+JSON.stringify(data)+'\n\n';
+  for (const client of [...shipEventClients]) {
+    try { client.res.write(frame); } catch { shipEventClients.delete(client); }
+  }
+}
+function shipHubPollDelay() {
+  if (shipHub.failures) return Math.min(60000, 10000 * Math.pow(2, shipHub.failures-1));
+  return Date.now() - shipHub.lastWebhookAt < 10*60*1000 ? 60000 : 10000;
+}
+function shipHubSchedule(delay) {
+  if (shipHub.timer) clearTimeout(shipHub.timer);
+  shipHub.timer = null;
+  if (!shipEventClients.size) return;
+  shipHub.timer = setTimeout(() => { shipHubPoll().catch(()=>{}); },
+    Math.max(250, delay == null ? shipHubPollDelay() : delay) + Math.floor(Math.random()*750));
+  shipHub.timer.unref();
+}
+async function shipHubPoll() {
+  if (!shipEventClients.size || shipHub.busy) { shipHubSchedule(); return; }
+  shipHub.busy = true;
+  try {
+    const fakeReq = { headers:{ 'user-agent':'VitotShipStatusHub' },
+      socket:{ remoteAddress:'127.0.0.1' } };
+    const up = await upstream(fakeReq, 'POST',
+      '/api/internal/ship-pos/status-snapshot', { force:true }, null,
+      { 'X-Vitot-Internal':INTERNAL_SYNC_SECRET });
+    if (up.status !== 200 || !up.json || up.json.ok === false)
+      throw new Error((up.json && up.json.error) || ('HTTP '+up.status));
+    shipHub.polls++; shipHub.posCalls += Number(up.json.calls) || 0;
+    shipHub.lastPollAt = Date.now(); shipHub.failures = 0; shipHub.lastError = '';
+    const next = new Map();
+    for (const o of up.json.orders || []) next.set(Number(o.id), o);
+    if (shipHub.lastSignature && up.json.signature !== shipHub.lastSignature) {
+      const changed = [];
+      for (const [id,o] of next) {
+        const old = shipHub.statuses.get(id);
+        if (!old || Number(old.status) !== Number(o.status)) changed.push(o);
+      }
+      for (const [id,o] of shipHub.statuses)
+        if (!next.has(id) && [8,9].includes(Number(o.status)))
+          changed.push({ id, status:null, statusName:'Đã rời hồ Đang đóng/Chờ chuyển', removed:true });
+      if (changed.length) shipHubBroadcast('pos-status',
+        { source:'poll', at:new Date().toISOString(), orders:changed.slice(0,200),
+          signature:up.json.signature });
+    }
+    shipHub.statuses = next; shipHub.lastSignature = up.json.signature || '';
+  } catch (e) {
+    shipHub.failures++; shipHub.lastError = String(e.message || e).slice(0,180);
+  } finally {
+    shipHub.busy = false; shipHubSchedule();
+  }
+}
+async function handleShipEvents(req,res) {
+  const sess=getSession(req);
+  if(!sess) return sendJson(req,res,401,{error:'Chưa đăng nhập.',code:'NO_SESSION'});
+  const user=await resolveSessionUser(req,sess).catch(()=>null);
+  if(!user) return sendJson(req,res,401,{error:'Phiên đã hết hạn, nhập PIN để đăng nhập lại.',code:'SESSION_EXPIRED'});
+  if(user.dept!=='ship'&&user.dept!=='vandon'&&!isAdminLike(user))
+    return sendJson(req,res,403,{error:'Chỉ Ship/Vận đơn nhận cập nhật hồ đơn.'});
+  res.writeHead(200,{ 'Content-Type':'text/event-stream; charset=utf-8',
+    'Cache-Control':'no-store', Connection:'keep-alive',
+    'X-Accel-Buffering':'no', 'X-Content-Type-Options':'nosniff' });
+  const client={res,userId:user.id,dept:user.dept};
+  shipEventClients.add(client);
+  res.write('retry: 3000\n');
+  res.write('event: hello\ndata: '+JSON.stringify({
+    signature:shipHub.lastSignature, clients:shipEventClients.size,
+    webhookConfigured:!!String(process.env.VITOT_POS_WEBHOOK_SECRET||'').trim(),
+    pollMs:shipHubPollDelay(), at:new Date().toISOString() })+'\n\n');
+  const heartbeat=setInterval(()=>{ try{res.write(': ping\n\n');}catch{} },25000);
+  heartbeat.unref();
+  const close=()=>{ clearInterval(heartbeat); shipEventClients.delete(client);
+    if(!shipEventClients.size&&shipHub.timer){clearTimeout(shipHub.timer);shipHub.timer=null;} };
+  req.on('close',close); res.on('close',close);
+  shipHubSchedule(250);
+}
+function shipWebhookOrders(body) {
+  const out=[], seen=new Set();
+  const visit=(v,depth)=>{
+    if(!v||typeof v!=='object'||depth>5||out.length>=100)return;
+    if(Array.isArray(v)){ for(const x of v)visit(x,depth+1); return; }
+    const id=Number(v.id||v.order_id||v.orderId||v.pos_order_id);
+    const status=Number(v.status);
+    if(Number.isInteger(id)&&id>0&&Number.isFinite(status)&&!seen.has(id)){
+      seen.add(id); out.push({id,status,
+        statusName:String(v.status_name||v.statusName||''),
+        updatedAt:String(v.updated_at||v.updatedAt||'')});
+    }
+    for(const k of ['data','order','orders','payload','event']) if(v[k])visit(v[k],depth+1);
+  };
+  visit(body,0); return out;
+}
+let shipWebhookPending=new Map(), shipWebhookTimer=null;
+async function handlePancakeWebhook(req,res,url) {
+  const secret=String(process.env.VITOT_POS_WEBHOOK_SECRET||'').trim();
+  if(!secret) return sendJson(req,res,503,{ok:false,configured:false,
+    error:'Webhook POS chưa được Admin cấu hình khóa bí mật.'});
+  const given=String(url.pathname.split('/').pop()||'')
+    || String(req.headers['x-vitot-webhook-secret']||'');
+  const a=Buffer.from(given), b=Buffer.from(secret);
+  if(a.length!==b.length||!crypto.timingSafeEqual(a,b))
+    return sendJson(req,res,403,{ok:false,error:'Webhook không đúng khóa.'});
+  const body=await readBody(req,512*1024).catch(err=>({__err:err.message}));
+  if(body.__err) return sendJson(req,res,400,{ok:false,error:body.__err});
+  const orders=shipWebhookOrders(body);
+  shipHub.lastWebhookAt=Date.now();
+  for(const o of orders){ shipWebhookPending.set(o.id,o); shipHub.statuses.set(o.id,o); }
+  /* Trả Pancake ngay; gộp burst 500ms rồi mới báo Ship + xóa đệm POS. */
+  sendJson(req,res,200,{ok:true,accepted:orders.length});
+  if(shipWebhookTimer)clearTimeout(shipWebhookTimer);
+  shipWebhookTimer=setTimeout(async()=>{
+    const batch=[...shipWebhookPending.values()]; shipWebhookPending.clear();
+    shipHubBroadcast('pos-status',{source:'webhook',at:new Date().toISOString(),orders:batch});
+    try{
+      const fakeReq={headers:{'user-agent':'VitotPosWebhook'},socket:{remoteAddress:'127.0.0.1'}};
+      await upstream(fakeReq,'POST','/api/internal/ship-pos/status-snapshot',
+        {source:'webhook',orders:batch},null,{'X-Vitot-Internal':INTERNAL_SYNC_SECRET});
+    }catch(e){ console.error('[pos-webhook] Xóa đệm backend lỗi:',e.message); }
+    shipHubSchedule(60000);
+  },500);
+  shipWebhookTimer.unref();
 }
 
 const server = http.createServer((req, res) => {
@@ -5874,6 +6011,16 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (url.pathname === '/api/ship-pos/events' && req.method === 'GET') {
+    handleShipEvents(req,res).catch(err=>{console.error('[ship-events]',err&&err.message);
+      if(!res.headersSent)sendJson(req,res,500,{error:'Chưa mở được cập nhật đơn.'});});
+    return;
+  }
+  if (url.pathname.startsWith('/api/webhooks/pancake-pos') && req.method === 'POST') {
+    handlePancakeWebhook(req,res,url).catch(err=>{console.error('[pos-webhook]',err&&err.message);
+      if(!res.headersSent)sendJson(req,res,500,{ok:false,error:'Webhook chưa xử lí được.'});});
+    return;
+  }
   if (url.pathname.startsWith('/api/legacy/')) {
     handleLegacy(req, res, url).catch(err => {
       console.error('[legacy]', err && err.message);
