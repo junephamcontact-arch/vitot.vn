@@ -611,6 +611,10 @@
       applyPeople(); applyAttendance(); applySchedule();
       applyLeaveContractsPayroll(); applyNotifications();
       applySnapshots();
+      /* Dữ liệu thật vừa thay state.settings: nháp chưa ai chạm
+         phải theo giá trị đã lưu, không báo chưa lưu giả. */
+      try{ if(typeof syncSettingsDraftFromSaved==="function")
+        syncSettingsDraftFromSaved(); }catch(e){}
       applyPos();
       var inbox=datasets["inbox.pages"];
       if(inbox&&!inbox.missing&&Array.isArray(inbox.pages)&&inbox.pages.length

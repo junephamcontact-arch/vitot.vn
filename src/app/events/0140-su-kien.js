@@ -565,6 +565,7 @@ function refreshSetDirty(el){
 }
 function onSettingsInput(el){
   var key=el.getAttribute("data-set-key");
+  if(typeof markSettingsTouched==="function")markSettingsTouched(key);
   var d=settingsDraft();
   d[key]=el.type==="checkbox"?el.checked
     :el.type==="number"?(el.value===""?"":Number(el.value)):el.value;
@@ -650,6 +651,7 @@ document.addEventListener("change",function(e){
     return;
   }
   if(e.target.hasAttribute&&e.target.hasAttribute("data-perm-level")){
+    if(typeof markSettingsTouched==="function")markSettingsTouched("permLevels");
     settingsDraft().permLevels[e.target.getAttribute("data-perm-level")]=e.target.value;
     refreshSetDirty(e.target);
   }

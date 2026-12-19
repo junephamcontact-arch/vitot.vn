@@ -538,6 +538,7 @@ function handleActSaleKho(kind,arg,label,el){
       SET_BLOCKS[block].keys.forEach(function(k){
         d[k]=JSON.parse(JSON.stringify(state.settings[k]));
       });
+      if(typeof clearSettingsTouched==="function")clearSettingsTouched(block);
       toast("ok","Đã hoàn tác mục "+SET_BLOCKS[block].label+" về giá trị đã lưu");
       renderScreen(); return true;
     }
@@ -547,6 +548,7 @@ function handleActSaleKho(kind,arg,label,el){
     SET_BLOCKS[block].keys.forEach(function(k){
       state.settings[k]=JSON.parse(JSON.stringify(d[k]));
     });
+    if(typeof clearSettingsTouched==="function")clearSettingsTouched(block);
     pushActivity(MY_ADMIN,"Lưu cài đặt mục "+SET_BLOCKS[block].label,
       changed.length?changed.length+" mục đã thay đổi":"Không có thay đổi");
     toast("ok",MY_ADMIN+" (Admin) đã lưu mục "+SET_BLOCKS[block].label);
@@ -586,6 +588,7 @@ function handleActSaleKho(kind,arg,label,el){
   if(kind==="perm-reset"){
     var pp=state.staffList.filter(function(x){return x.name===arg;})[0];
     if(!pp) return true;
+    if(typeof markSettingsTouched==="function")markSettingsTouched("permLevels");
     settingsDraft().permLevels[arg]=permStdLevel(pp);
     toast("ok","Đã đưa "+arg+" về chuẩn "+permStdLevel(pp)+" · bấm Lưu phân quyền để áp dụng");
     renderScreen(); return true;

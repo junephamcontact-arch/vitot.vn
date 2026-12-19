@@ -656,6 +656,8 @@ function confirmLeaveSettings(next){
               :JSON.parse(JSON.stringify(v)));
           });
         });
+        if(typeof clearSettingsTouched==="function")
+          dirty.forEach(clearSettingsTouched);
       }catch(err){}
       settingsLeaveOk=true;
       window.__vtSettingsLeaveOk=true;

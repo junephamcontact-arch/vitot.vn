@@ -89,6 +89,27 @@ function permStdLevel(p){
 }
 function permLevelOf(levels,p){ return levels[p.name]||permStdLevel(p); }
 var settingsQuery="";
+/* Chỉ khóa June thật chạm vào mới tính chưa lưu. Dữ liệu tải về
+   thay state.settings sau khi nháp đã tạo từ mặc định không được
+   biến Bảo mật/Vận hành thành thay đổi giả mỗi lần tải lại. */
+var settingsTouchedKeys={};
+function markSettingsTouched(key){ if(key)settingsTouchedKeys[key]=true; }
+function clearSettingsTouched(block){
+  if(!block){ settingsTouchedKeys={}; return; }
+  (SET_BLOCKS[block]?SET_BLOCKS[block].keys:[]).forEach(function(k){
+    delete settingsTouchedKeys[k]; });
+}
+function syncSettingsDraftFromSaved(){
+  var touched=Object.keys(settingsTouchedKeys);
+  var old=state.settingsDraft||{};
+  var next=JSON.parse(JSON.stringify(state.settings||{}));
+  touched.forEach(function(k){
+    if(Object.prototype.hasOwnProperty.call(old,k))
+      next[k]=JSON.parse(JSON.stringify(old[k]));
+  });
+  state.settingsDraft=next;
+  return next;
+}
 function settingsDraft(){
   if(!state.settingsDraft)
     state.settingsDraft=JSON.parse(JSON.stringify(state.settings));
@@ -97,7 +118,8 @@ function settingsDraft(){
 function setBlockDirty(block){
   var d=settingsDraft();
   return SET_BLOCKS[block].keys.some(function(k){
-    return JSON.stringify(d[k])!==JSON.stringify(state.settings[k]);
+    return !!settingsTouchedKeys[k]
+      &&JSON.stringify(d[k])!==JSON.stringify(state.settings[k]);
   });
 }
 function dirtySetBlocks(){
