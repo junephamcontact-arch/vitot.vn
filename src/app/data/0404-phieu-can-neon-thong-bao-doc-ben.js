@@ -1,0 +1,504 @@
+/* v60: PHIẾU CÂN SALE -> KHO + THÔNG BÁO ĐỌC BỀN.
+   Nguyên nhân June báo:
+   (1) Sale tạo phiếu chỉ ghi hộp workflow/snapshot, Kho đọc bảng
+       cân Neon riêng + đệm dữ liệu 15 phút -> Kho không thấy.
+   (2) Đọc tất cả chỉ đổi state demo/snapshot, tải lại nguồn cũ
+       ghi đè -> chưa đọc sống lại.
+   Lớp này dùng đúng API backend cũ đã có:
+   - Cân: /api/legacy/weigh (Neon Kho weigh_requests/weigh_lines),
+     ack, line/weigh; Kho/Sale tải lại 4 giây khi đang mở app.
+   - Thông báo: /api/legacy/messages + read/read-all (Neon Nhân
+     viên notifications theo đúng tài khoản), badge theo đáp máy chủ.
+   Không đổi giao diện demo; chỉ điền đúng state demo sẵn có. */
+(function(){
+  "use strict";
+  var weighSig="",notifSig="",weighBusy=false,notifBusy=false,
+    submitBusy=false,ackBusy={},prevLines={},seenUnacked={},
+    lastSpeakAt=0,firstWeigh=true,firstNotif=true;
+  function me(){return window.VITOT_AUTH_USER||{};}
+  function authed(){return document.body.classList.contains("authed")
+    &&window.vitotApiFetch;}
+  function todayKeyBkk(){
+    try{return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",
+      year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
+    catch(e){var d=new Date();return d.getFullYear()+"-"
+      +String(d.getMonth()+1).padStart(2,"0")+"-"
+      +String(d.getDate()).padStart(2,"0");}
+  }
+  function dateKeyOf(s){
+    s=String(s||"");
+    var m=s.match(/(\d{4})-(\d{2})-(\d{2})/);
+    if(m)return m[1]+"-"+m[2]+"-"+m[3];
+    m=s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if(m)return m[3]+"-"+String(m[2]).padStart(2,"0")+"-"
+      +String(m[1]).padStart(2,"0");
+    return "";
+  }
+  function hmOf(s){
+    var m=String(s||"").match(/(\d{1,2}):(\d{2})/);
+    return m?String(m[1]).padStart(2,"0")+":"+m[2]:"";
+  }
+  function speak(text){
+    try{
+      if(window.speechSynthesis){
+        var u=new SpeechSynthesisUtterance(text);
+        u.lang="vi-VN";u.rate=0.95;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+      }
+    }catch(e){}
+    try{
+      var AC=window.AudioContext||window.webkitAudioContext;
+      if(AC){var ctx=speak._ctx||(speak._ctx=new AC());
+        if(ctx.state==="suspended")ctx.resume();
+        [880,1174].forEach(function(f,i){
+          var o=ctx.createOscillator(),g=ctx.createGain();
+          o.frequency.value=f;o.connect(g);g.connect(ctx.destination);
+          g.gain.setValueAtTime(0.12,ctx.currentTime+i*0.18);
+          g.gain.exponentialRampToValueAtTime(0.001,
+            ctx.currentTime+i*0.18+0.16);
+          o.start(ctx.currentTime+i*0.18);
+          o.stop(ctx.currentTime+i*0.18+0.17);});}
+    }catch(e){}
+  }
+
+  /* ---------- THÔNG BÁO NEON THEO TÀI KHOẢN ---------- */
+  function notifListRef(){
+    if(typeof isAdminLike==="function"&&isAdminLike(state.dept)){
+      if(!Array.isArray(state.adminNotifs))state.adminNotifs=[];
+      return state.adminNotifs;
+    }
+    state.deptNotifs=state.deptNotifs||{};
+    if(!Array.isArray(state.deptNotifs[state.dept]))
+      state.deptNotifs[state.dept]=[];
+    return state.deptNotifs[state.dept];
+  }
+  function paintNotifDom(unread){
+    state.notifUnread=unread;
+    if(typeof renderNav==="function")renderNav();
+    document.querySelectorAll("#pcBell,#mBell").forEach(function(b){
+      b.setAttribute("aria-label",unread
+        ?"Thông báo, "+unread+" chưa đọc":"Thông báo");
+      var badge=b.querySelector(".bell-badge,.badge,[data-badge]");
+      if(badge){badge.textContent=unread||"";badge.hidden=!unread;}
+    });
+    /* Drawer đang mở: cập nhật tại chỗ, không đóng/mất cuộn. */
+    var drawer=document.querySelector(".vt-nc-drawer");
+    if(drawer&&!drawer.hidden){
+      var head=drawer.querySelector(".vt-nc-head p");
+      if(head)head.textContent=unread+" chưa đọc · "
+        +((typeof DEPTS!=="undefined"&&DEPTS[state.dept])
+          ?DEPTS[state.dept].name:"");
+      var all=drawer.querySelector("[data-vt-nc-readall]");
+      if(all)all.disabled=!unread;
+      if(!unread){
+        drawer.querySelectorAll(".vt-nc-item.unread")
+          .forEach(function(x){x.classList.remove("unread");});
+        drawer.querySelectorAll(".vt-nc-dot,[data-vt-nc-read]")
+          .forEach(function(x){x.remove();});
+      }
+    }
+    if(state.screen==="thong-bao"
+        &&typeof renderPreservingScroll==="function")
+      renderPreservingScroll();
+  }
+  function applyMessages(j){
+    var myName=me().name||"";
+    var today=todayKeyBkk();
+    var rows=(j&&j.messages||[]).filter(function(m){
+      if(myName&&m.to!==myName)return false;
+      var k=dateKeyOf(m.time);
+      /* Retention hiển thị: trước hôm nay (Bangkok) không hiện nữa;
+         máy chủ xóa dòng notifications tương ứng, không đụng việc/
+         chứng từ liên quan. Ngày không đọc được thì giữ, không ẩn mù. */
+      return !k||k>=today;
+    });
+    var mapped=rows.map(function(m){
+      var phat=m.kind==="phat"
+        ||/tiền phạt|bị ghi lỗi|mức phạt/i.test(m.content||"");
+      return {id:m.id||m.row,row:m.row||m.id,
+        type:phat?"phat":"tin",t:String(m.content||""),
+        s:String(m.from||""),from:String(m.from||""),
+        time:String(m.time||""),unread:!m.read,_neon:true};
+    });
+    var unread=mapped.filter(function(x){return x.unread;}).length;
+    var sig=JSON.stringify(mapped.map(function(x){
+      return [x.row,x.unread,x.t];}));
+    var list=notifListRef();
+    list.length=0;
+    mapped.forEach(function(x){list.push(x);});
+    if(sig!==notifSig||firstNotif){
+      notifSig=sig;firstNotif=false;
+      paintNotifDom(unread);
+    }else state.notifUnread=unread;
+    return unread;
+  }
+  function loadNotifs(){
+    if(!authed()||notifBusy)return Promise.resolve();
+    notifBusy=true;
+    return window.vitotApiFetch("/api/legacy/messages")
+      .then(applyMessages)
+      .catch(function(){})
+      .then(function(){notifBusy=false;});
+  }
+  function markReadAll(){
+    var list=notifListRef();
+    var before=list.map(function(x){return x.unread;});
+    list.forEach(function(x){x.unread=false;});
+    paintNotifDom(0);
+    return window.vitotApiFetch("/api/legacy/messages/read-all",{})
+      .then(function(j){
+        /* Chỉ tin badge 0 khi máy chủ xác nhận còn 0 chưa đọc;
+           tải lại từ Neon để chứng minh không sống lại. */
+        return loadNotifs().then(function(){
+          if(j&&Number(j.unread)>0)
+            toast("warn","Còn "+j.unread+" thông báo chưa đọc");
+          else toast("ok","Đã đọc tất cả thông báo");
+        });
+      })
+      .catch(function(e){
+        list.forEach(function(x,i){x.unread=before[i];});
+        paintNotifDom(list.filter(function(x){
+          return x.unread;}).length);
+        toast("err","Chưa đánh dấu đã đọc được: "+(e.message||e));
+      });
+  }
+  function markReadOne(item){
+    if(!item||!item.row)return Promise.resolve();
+    item.unread=false;
+    paintNotifDom(notifListRef().filter(function(x){
+      return x.unread;}).length);
+    return window.vitotApiFetch("/api/legacy/messages/read",
+      {row:item.row}).then(loadNotifs)
+      .catch(function(e){
+        item.unread=true;
+        paintNotifDom(notifListRef().filter(function(x){
+          return x.unread;}).length);
+        toast("err","Chưa đánh dấu đã đọc được: "+(e.message||e));
+      });
+  }
+
+  /* ---------- PHIẾU CÂN NEON KHO ---------- */
+  function lineSt(s){
+    return {waiting:"cho",weighed:"da-can",out:"het",
+      ordered:"da-lay",cancelled:"huy-lay"}[s]||"cho";
+  }
+  function mapWeigh(requests){
+    return (requests||[]).map(function(r){
+      var lines=(r.lines||[]).map(function(l){
+        return {lineId:l.id,prod:l.productName||"",
+          code:l.productCode||"",sampleCode:l.sampleCode||"",
+          warehouse:l.warehouse||"",note:l.saleNote||"",
+          st:lineSt(l.status),rawStatus:l.status,
+          kg:l.qty==null?"":String(l.qty).replace(".",","),
+          khoBy:l.weighedBy||"",
+          photo:l.photoFileId?"/api/legacy/weigh/photo-file?size=full&fileId="
+            +encodeURIComponent(l.photoFileId):"",
+          photoFileId:l.photoFileId||"",photoUrl:l.photoUrl||"",
+          order:r.posOrderId||"",recall:l.reweighCount||0,
+          takenBy:l.confirmedBy||"",
+          hetReason:l.status==="out"?"Kho báo hết hàng":"",
+          cancelReason:l.cancelReason||""};
+      });
+      var t={id:r.code,requestId:r.id,sale:r.saleName||"",
+        saleId:r.saleId||"",created:hmOf(r.createdAt),
+        createdAt:r.createdAt||"",createdMs:r.createdMs||0,
+        createdMin:0,wait:r.unacked?"chờ Kho nhận":"Chờ cân",
+        status:"Chờ cân",prod:"",kg:"",khoBy:"",
+        ackBy:r.ackBy||"",unacked:!!r.unacked,lines:lines,
+        photo:(lines.filter(function(l){return l.photo;})[0]||{}).photo||"",
+        photoFileId:(lines.filter(function(l){
+          return l.photoFileId;})[0]||{}).photoFileId||"",
+        photoUrl:(lines.filter(function(l){
+          return l.photoUrl;})[0]||{}).photoUrl||""};
+      if(typeof updateWeighStatus==="function")updateWeighStatus(t);
+      return t;
+    }).sort(function(a,b){
+      return (b.createdMs||0)-(a.createdMs||0);});
+  }
+  function announceWeigh(tickets){
+    var dept=state.dept,myName=me().name||"";
+    var unacked=tickets.filter(function(t){return t.unacked;});
+    if(dept==="kho"&&unacked.length){
+      var fresh=unacked.filter(function(t){
+        return !seenUnacked[t.id];});
+      var due=Date.now()-lastSpeakAt>30000;
+      if(fresh.length||due){
+        lastSpeakAt=Date.now();
+        var t0=unacked[0];
+        speak("Có đơn chờ cân. Phiếu "+t0.id+" của Sale "+t0.sale
+          +". "+t0.lines.map(function(l){return l.prod;}).join(", "));
+        if(fresh.length)toast("warn","Có phiếu cân mới "+t0.id
+          +" · Sale "+t0.sale+" · bấm Nhận cân");
+      }
+    }
+    unacked.forEach(function(t){seenUnacked[t.id]=1;});
+    Object.keys(seenUnacked).forEach(function(id){
+      if(!unacked.some(function(t){return t.id===id;}))
+        delete seenUnacked[id];
+    });
+    /* Sale chủ phiếu: dòng vừa cân xong/hết hàng -> báo ngay. */
+    if(!firstWeigh&&(dept==="sale"
+        ||(typeof isAdminLike==="function"&&isAdminLike(dept)))){
+      tickets.forEach(function(t){
+        if(myName&&t.sale!==myName&&dept==="sale")return;
+        t.lines.forEach(function(l){
+          var key=t.id+"|"+l.lineId,prev=prevLines[key];
+          if(prev==="waiting"&&l.rawStatus==="weighed"){
+            toast("ok","Kho đã cân xong "+l.prod+" · "+l.kg
+              +" kg · phiếu "+t.id);
+            speak("Kho đã cân xong "+l.prod+" "+l.kg+" ki lô gam");
+            loadNotifs();
+          }else if(prev==="waiting"&&l.rawStatus==="out"){
+            toast("warn","Kho báo hết hàng "+l.prod+" · phiếu "+t.id);
+            loadNotifs();
+          }
+        });
+      });
+    }
+    prevLines={};
+    tickets.forEach(function(t){t.lines.forEach(function(l){
+      prevLines[t.id+"|"+l.lineId]=l.rawStatus;});});
+    firstWeigh=false;
+  }
+  function injectAckButtons(){
+    if(state.dept!=="kho")return;
+    (state.weighTickets||[]).filter(function(t){
+      return t.unacked;}).forEach(function(t){
+      document.querySelectorAll(".weigh-ticket").forEach(function(card){
+        var head=card.querySelector(".weigh-ticket-head h4");
+        if(!head||head.textContent.indexOf(t.id)<0)return;
+        if(card.querySelector("[data-vt-weigh-ack]"))return;
+        var acts=card.querySelector(".weigh-tline-acts");
+        if(!acts){
+          var wrap=document.createElement("div");
+          wrap.className="weigh-ticket-lines";
+          wrap.style.paddingTop="0";
+          wrap.innerHTML='<div class="weigh-tline-acts" '
+            +'style="margin-top:0"></div>';
+          card.appendChild(wrap);
+          acts=wrap.querySelector(".weigh-tline-acts");
+        }
+        var b=document.createElement("button");
+        b.type="button";b.className="btn primary sm";
+        b.setAttribute("data-vt-weigh-ack",String(t.requestId));
+        b.setAttribute("data-vt-weigh-code",t.id);
+        b.innerHTML=(typeof ic==="function"?ic("check","sm"):"")
+          +'<span class="btn-label">Nhận cân</span>';
+        acts.insertBefore(b,acts.firstChild);
+      });
+    });
+  }
+  function loadWeigh(){
+    if(!authed()||weighBusy)return Promise.resolve();
+    if(["sale","kho","admin","giamdoc","quantri"]
+        .indexOf(state.dept)<0)return Promise.resolve();
+    weighBusy=true;
+    var jobs=[window.vitotApiFetch("/api/legacy/weigh")];
+    if(state.dept==="kho")
+      jobs.push(window.vitotApiFetch("/api/legacy/weigh/heartbeat",{})
+        .catch(function(){return null;}));
+    return Promise.all(jobs).then(function(res){
+      var j=res[0]||{};
+      if(j.dbReady===false){
+        if(firstWeigh)toast("err",
+          "Chưa kết nối được dữ liệu cân, báo Admin");
+        firstWeigh=false;return;
+      }
+      var tickets=mapWeigh(j.requests||[]);
+      var sig=JSON.stringify(tickets.map(function(t){
+        return [t.id,t.ackBy,t.lines.map(function(l){
+          return [l.lineId,l.rawStatus,l.kg];})];}));
+      announceWeigh(tickets);
+      if(sig!==weighSig){
+        weighSig=sig;
+        state.weighTickets=tickets;
+        state.saleTickets=tickets.map(function(t){
+          return {id:t.id,prod:t.prod,status:t.status,khoBy:t.khoBy,
+            lines:t.lines.map(function(l){
+              return [l.prod,l.st==="da-can"
+                ?"Đã cân "+l.kg+" kg":"Chưa cân"];})};});
+        if(typeof renderNav==="function")renderNav();
+        if(typeof renderPreservingScroll==="function"
+            &&!document.querySelector(".modal.open,#modal.open"))
+          renderPreservingScroll();
+      }
+      injectAckButtons();
+    }).catch(function(){}).then(function(){weighBusy=false;});
+  }
+  function submitWeigh(btn){
+    if(submitBusy)return;
+    var lines=[];
+    document.querySelectorAll(".weigh-line").forEach(function(le){
+      var prodEl=le.querySelector(".weigh-prod,input,select");
+      var noteEl=le.querySelector(".weigh-note");
+      var name=prodEl?String(prodEl.getAttribute("data-selected")
+        ||prodEl.value||"").trim():"";
+      if(!name)return;
+      lines.push({name:name,
+        code:prodEl.getAttribute("data-code")||"",
+        sampleCode:prodEl.getAttribute("data-sample-code")
+          ||prodEl.getAttribute("data-sample")||"",
+        warehouse:prodEl.getAttribute("data-warehouse")||"",
+        catalogUnit:prodEl.getAttribute("data-unit")||"",
+        saleNote:noteEl?noteEl.value.trim():""});
+    });
+    if(!lines.length){
+      toast("err","Chọn ít nhất 1 sản phẩm cần cân");return;}
+    submitBusy=true;
+    if(btn){btn.disabled=true;
+      var lb=btn.querySelector(".btn-label");
+      if(lb)lb.textContent="Đang gửi Kho…";}
+    window.vitotApiFetch("/api/legacy/weigh",{lines:lines})
+      .then(function(j){
+        toast("ok","Đã gửi phiếu cân "+(j.code||"")
+          +" vào Kho · Kho nghe loa nhận cân");
+        weighSig="";return loadWeigh();
+      })
+      .catch(function(e){
+        toast("err",e.message||"Chưa gửi được phiếu cân, báo Admin");
+      })
+      .then(function(){
+        submitBusy=false;
+        if(btn&&btn.isConnected){btn.disabled=false;
+          var lb2=btn.querySelector(".btn-label");
+          if(lb2)lb2.textContent="Gửi phiếu cân";}
+      });
+  }
+
+  /* Chặn ở capture trước handler demo/snapshot. */
+  document.addEventListener("click",function(e){
+    if(!authed())return;
+    var t=e.target;
+    var ack=t.closest&&t.closest("[data-vt-weigh-ack]");
+    if(ack){
+      e.preventDefault();e.stopPropagation();
+      e.stopImmediatePropagation();
+      var id=ack.getAttribute("data-vt-weigh-ack");
+      if(ackBusy[id])return;
+      ackBusy[id]=1;ack.disabled=true;
+      window.vitotApiFetch("/api/legacy/weigh/ack",
+        {ids:[Number(id)]})
+        .then(function(){
+          toast("ok","Đã nhận cân phiếu "
+            +ack.getAttribute("data-vt-weigh-code")
+            +" · Sale đã nhận thông báo");
+          if(window.speechSynthesis)
+            window.speechSynthesis.cancel();
+          weighSig="";return Promise.all([loadWeigh(),loadNotifs()]);
+        })
+        .catch(function(err){
+          toast("err",err.message||"Chưa nhận cân được");
+        })
+        .then(function(){delete ackBusy[id];});
+      return;
+    }
+    var submit=t.closest&&t.closest('[data-act="submit-weigh"]');
+    if(submit){
+      e.preventDefault();e.stopPropagation();
+      e.stopImmediatePropagation();
+      submitWeigh(submit);return;
+    }
+    var readAll=t.closest&&(t.closest("[data-vt-nc-readall]")
+      ||t.closest('[data-act="common-notif-readall"]'));
+    if(readAll){
+      e.preventDefault();e.stopPropagation();
+      e.stopImmediatePropagation();
+      if(!readAll.disabled)markReadAll();
+      return;
+    }
+    var readOne=t.closest&&(t.closest("[data-vt-nc-read]")
+      ||t.closest('[data-act="common-notif-read"]')
+      ||t.closest('[data-act="notif-read"]')
+      ||t.closest('[data-act="notif-done"]'));
+    if(readOne){
+      e.preventDefault();e.stopPropagation();
+      e.stopImmediatePropagation();
+      var list=notifListRef(),item=null;
+      var idx=readOne.getAttribute("data-vt-nc-read");
+      if(idx!=null)item=list[Number(idx)];
+      else{
+        var arg=String(readOne.getAttribute("data-arg")||"");
+        item=list[Number(arg.split("|").pop())];
+      }
+      markReadOne(item);return;
+    }
+    var open=t.closest&&t.closest("[data-vt-nc-open]");
+    if(open){
+      var it=notifListRef()[Number(
+        open.getAttribute("data-vt-nc-open"))];
+      if(it&&it.unread)markReadOne(it);
+      /* Không chặn: drawer tự đóng và sang màn Thông báo. */
+    }
+  },true);
+
+  /* Kho cân xong: ghi đúng dòng Neon + ảnh Drive, Sale nhận
+     thông báo máy chủ (weighNotify) và poll thấy kg ngay. */
+  if(typeof formSaveHook==="function"){
+    var origHook=formSaveHook;
+    formSaveHook=function(name,arg,v,photoState){
+      if(name==="weigh-do"&&arg){
+        var t=(state.weighTickets||[]).filter(function(x){
+          return x.id===arg;})[0];
+        if(!t||!t.requestId)return origHook(name,arg,v,photoState);
+        var idx=Number(String(v.line||"")
+          .replace(/^Dòng (\d+).*/,"$1"))-1;
+        var line=t.lines[idx]&&t.lines[idx].st==="cho"
+          ?t.lines[idx]
+          :t.lines.filter(function(l){return l.st==="cho";})[0];
+        if(!line||!line.lineId){
+          toast("err","Dòng này không còn chờ cân");return "stop";}
+        var kg=Number(String(v.kg||"").replace(",","."));
+        if(!(kg>0)){
+          toast("err","Số kg cân thực tế cần lớn hơn 0");
+          return "stop";}
+        var fileId=photoState&&photoState.fileId||"";
+        var photoUrl=photoState&&(photoState.photoUrl
+          ||photoState.url)||"";
+        if(!fileId||!/^https:\/\/(drive|docs)\.google\.com\//
+            .test(photoUrl)){
+          toast("err","Cần chụp ảnh cân và chờ ảnh lưu xong "
+            +"trước khi bấm lưu");
+          return "stop";}
+        window.vitotApiFetch("/api/legacy/weigh/line/weigh",
+          {lineId:line.lineId,qty:kg,photoFileId:fileId,
+           photoUrl:photoUrl})
+          .then(function(){
+            if(typeof closeModal==="function")closeModal();
+            toast("ok","Đã cân xong "+line.prod+" · "
+              +String(kg).replace(".",",")
+              +" kg · đã báo Sale "+t.sale);
+            weighSig="";
+            return Promise.all([loadWeigh(),loadNotifs()]);
+          })
+          .catch(function(e){
+            toast("err",e.message||"Chưa lưu được kết quả cân");
+          });
+        return "stop";
+      }
+      return origHook(name,arg,v,photoState);
+    };
+  }
+
+  function tick(){
+    if(!authed()||document.hidden)return;
+    loadWeigh();
+  }
+  function start(){
+    if(!authed())return;
+    loadWeigh();loadNotifs();
+  }
+  if(window.vitotWhenAuthed)window.vitotWhenAuthed(start);
+  setInterval(tick,4000);
+  setInterval(function(){
+    if(authed()&&!document.hidden)loadNotifs();
+  },20000);
+  document.addEventListener("visibilitychange",function(){
+    if(!document.hidden)start();
+  });
+  window.addEventListener("focus",start);
+  new MutationObserver(function(){injectAckButtons();})
+    .observe(document.body,{childList:true,subtree:true});
+  window.vitotLoadWeighNeon=loadWeigh;
+  window.vitotLoadNotifsNeon=loadNotifs;
+})();

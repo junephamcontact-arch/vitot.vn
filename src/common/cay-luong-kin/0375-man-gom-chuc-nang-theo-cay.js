@@ -401,6 +401,9 @@ CUSTOM.treeHub=function(sc){
   h=h.replace(/data-act="scroll-work" data-arg="[^"]*"/g,
       'data-act="go" data-arg="'+dept+":"+DEPTS[dept].home+'"')
     .replace(/data-go="([^"]+)"/g,function(m,screen){
+      /* Chương trình Sale trong Admin ở nguyên Admin:
+         màn Admin là chuong-trinh-sale, không sang Sale. */
+      if(screen==="chuong-trinh") return 'data-go="chuong-trinh-sale"';
       return S["admin:"+screen]?m
         :'data-act="go" data-arg="'+dept+":"+screen+'"';
     });
