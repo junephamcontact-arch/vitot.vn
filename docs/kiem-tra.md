@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.10
+# Kiểm tra — app mới v1.191226.11
 
-Phiên bản hiện tại `v1.191226.10`; sau `v1.191226.109` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.11`; sau `v1.191226.119` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -59,8 +59,13 @@ Phiên bản hiện tại `v1.191226.10`; sau `v1.191226.109` là `v2.191226.1`.
 - Chromium PC 1440×900 + Mobile 390×844: dashboard hiện panel Dữ liệu thật 350.000đ/5 đơn, tách theo shop/trạng thái/giờ, nhãn nguồn + giờ cập nhật.
 - Bấm Cập nhật ngay (kể cả bấm trùng): thành công hiện đích danh 2 shop; lỗi một shop hiện tên shop + nguyên nhân ngay trên panel.
 
-## Neon full quyền + form 2 trường + loading từng nguồn (v1.191226.10)
+## Neon full quyền + form 2 trường + loading từng nguồn (v1.191226.11)
 
 - Mock Neon HTTP SQL: quét bảng tick, xem dòng, thêm/sửa/xóa dòng (xác nhận xóa), nhật ký đủ thao tác không chứa chuỗi kết nối, khóa chỉ đọc bị database từ chối ghi với lỗi đích danh.
 - Form chính Pancake POS/Inbox, Neon, Shopee, Khác chỉ tên + khóa; Sheets/Drive giữ link + khóa tùy chọn. PC + Mobile không tràn.
 - Loading Vitot từng nguồn khi kết nối/quét/Cập nhật ngay/làm mới dashboard: bước hiện tại, lỗi + Thử lại, xong ở lại màn đang thao tác.
+
+## Neon tất cả bảng, bỏ tick chọn (v1.191226.11)
+
+- Mock Neon HTTP SQL 2 database: tạo cổng chỉ tên + chuỗi kết nối, không tick, tất cả bảng tự kết nối; thêm bảng mới sau kết nối → mở/làm mới tự hiện ở thẻ cổng + `/api/data` `db.tables`, xem/thêm/sửa/xóa dòng bảng mới được (xóa xác nhận), chỉ Admin ghi, nhật ký đủ, không lộ chuỗi kết nối.
+- Chromium PC 1440×900 + Mobile 390×844: form Neon không còn checkbox/tick bảng, chỉ tên + chuỗi kết nối + Kết nối; thẻ cổng hiện tất cả bảng + nút Xem dòng, không tràn ngang.

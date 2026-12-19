@@ -117,5 +117,12 @@ for(const needle of ['data-db-view','vtDbForm','PageID|AccessToken','PartnerID|P
 for(const needle of ['taskShow','task-error','Thử lại']){
   if(!loadJs.includes(needle)){console.error('Loading từng nguồn thiếu',needle);errors++;}
 }
+// Neon v1.191226.11: tất cả bảng, không tick chọn/chỉ đọc.
+for(const needle of ['isNeonConn','allScopes','pg_database','Đã kết nối tất cả','Quét tất cả bảng']){
+  if(!serverJs.includes(needle)&&!connJs.includes(needle)){console.error('Neon tất cả bảng thiếu',needle);errors++;}
+}
+for(const bad of ['bảng đã tick','tick đúng bảng','Tick bảng rồi thao tác','Chọn bảng kết nối']){
+  if(serverJs.includes(bad)||connJs.includes(bad)){console.error('Còn logic/giao diện tick bảng Neon',bad);errors++;}
+}
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');

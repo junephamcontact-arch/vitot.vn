@@ -543,15 +543,19 @@ function scopeKind(c) {
   if (c.type === 'api' || c.type === 'khac' || c.type === 'webhook') return 'account';
   return '';
 }
+function isNeonConn(c) { return !!c && (c.type === 'neon' || c.type === 'postgres'); }
 function scopeLabel(c) {
   return { shop: 'shop', page: 'trang', table: 'bảng', tab: 'tab',
     file: 'file/thư mục', account: 'tài khoản' }[scopeKind(c)] || 'mục';
 }
 function publicScopes(c) {
+  /* Neon (v1.191226.11): không tick chọn bảng — mọi bảng quét thấy
+     đều đã kết nối, bảng mới quét thấy là tự vào danh sách. */
+  const all = isNeonConn(c);
   const selected = new Set((c.selectedScopeIds || []).map(String));
   return (c.availableScopes || []).map(x => ({
     id: String(x.id), name: x.name || String(x.id), kind: x.kind || scopeKind(c),
-    detail: x.detail || '', selected: selected.has(String(x.id)),
+    detail: x.detail || '', selected: all ? (x.permission || 'ok') === 'ok' : selected.has(String(x.id)),
     permission: x.permission || 'ok', lastSeenAt: x.lastSeenAt || null
   }));
 }
@@ -562,7 +566,9 @@ function publicConn(c) {
   let status;
   if (c.enabled === false) status = 'Đã tắt';
   else if (lostSelected.length) status = 'Mất quyền ' + scopeLabel(c);
-  else if (scopeKind(c) && c.scopeScan && c.scopeScan.ok && scopes.length && !selectedScopes.length) {
+  else if (isNeonConn(c) && c.scopeScan && c.scopeScan.ok) {
+    status = 'Đang chạy';
+  } else if (scopeKind(c) && c.scopeScan && c.scopeScan.ok && scopes.length && !selectedScopes.length) {
     status = 'Chờ chọn ' + scopeLabel(c);
   } else if (c.lastSync && selectedScopes.length) {
     status = c.lastSync.ok ? 'Đang chạy' : 'Lỗi kết nối';
@@ -579,6 +585,7 @@ function publicConn(c) {
     status, lastTest: c.lastTest || null, lastSync: c.lastSync || null,
     lastShopeeSync: c.lastShopeeSync || null,
     scopeKind: scopeKind(c), scopeLabel: scopeKind(c) ? scopeLabel(c) : '',
+    allScopes: isNeonConn(c), scopeMode: isNeonConn(c) ? 'all' : 'select',
     scopes, selectedScopeIds: selectedScopes.map(x => x.id),
     selectedScopeCount: selectedScopes.length,
     scopeScan: c.scopeScan || null,
@@ -933,10 +940,22 @@ function googleIdFrom(address, kind) {
     ? 'Link Google Sheets chưa đúng. Dán link dạng docs.google.com/spreadsheets/d/…'
     : 'Link thư mục Google Drive chưa đúng. Dán link dạng drive.google.com/drive/folders/…');
 }
-async function neonQuery(c, query, params) {
-  const connStr = /^postgres(ql)?:\/\//i.test(c.secret || '') ? c.secret
+function neonConnStr(c) {
+  return /^postgres(ql)?:\/\//i.test(c.secret || '') ? c.secret
     : /^postgres(ql)?:\/\//i.test(c.address || '') ? c.address : '';
-  if (!connStr) throw new Error('Dán chuỗi kết nối Neon dạng postgresql://… để quét database/schema/bảng.');
+}
+async function neonQuery(c, query, params, dbName) {
+  let connStr = neonConnStr(c);
+  if (!connStr) throw new Error('Dán chuỗi kết nối Neon dạng postgresql://… để kết nối tất cả database/schema/bảng.');
+  if (dbName) {
+    /* Cùng một chuỗi kết nối, đổi database đích: khóa có quyền
+       database nào thì đọc/ghi được database đó, quyền do Neon quyết. */
+    try {
+      const u = new URL(connStr);
+      u.pathname = '/' + encodeURIComponent(dbName);
+      connStr = u.toString();
+    } catch {}
+  }
   let endpoint = process.env.VITOT_NEON_SQL_URL || '';
   if (!endpoint) {
     const host = new URL(connStr).hostname;
@@ -955,46 +974,80 @@ async function neonQuery(c, query, params) {
   }
   return (payload && payload.rows) || [];
 }
+/* Kết nối TẤT CẢ database/schema/bảng khóa chạm tới được
+   (v1.191226.11): quét mọi database không phải template, mọi
+   schema ngoài hệ thống, mọi bảng/view. Không tick chọn; bảng
+   thêm sau tự xuất hiện ở lượt quét mở/làm mới kế tiếp. */
 async function discoverNeonTables(c) {
-  const rows = await neonQuery(c,
-    "SELECT current_database() AS db, table_schema, table_name "
-    + "FROM information_schema.tables "
-    + "WHERE table_type IN ('BASE TABLE','VIEW') "
-    + "AND table_schema NOT IN ('pg_catalog','information_schema') "
-    + "ORDER BY table_schema, table_name LIMIT 500");
-  return rows.map(r => ({
-    id: `${r.table_schema}.${r.table_name}`, name: r.table_name, kind: 'table',
-    detail: `schema ${r.table_schema} · database ${r.db} · quyền theo chuỗi kết nối`, permission: 'ok'
-  }));
+  let databases = [];
+  try {
+    const rows = await neonQuery(c,
+      'SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname');
+    databases = rows.map(r => String(r.datname || '')).filter(Boolean);
+  } catch {}
+  if (!databases.length) {
+    const rows = await neonQuery(c, 'SELECT current_database() AS db');
+    databases = [String((rows[0] && rows[0].db) || '')].filter(Boolean);
+  }
+  const out = [];
+  const inaccessible = [];
+  for (const db of databases) {
+    try {
+      const rows = await neonQuery(c,
+        "SELECT table_schema, table_name, table_type "
+        + "FROM information_schema.tables "
+        + "WHERE table_schema NOT IN ('pg_catalog','information_schema') "
+        + "ORDER BY table_schema, table_name", [], db);
+      for (const r of rows) {
+        out.push({
+          id: `${db}.${r.table_schema}.${r.table_name}`, name: r.table_name, kind: 'table',
+          db, schema: r.table_schema, tableType: r.table_type || '',
+          detail: `database ${db} · schema ${r.table_schema} · quyền theo chuỗi kết nối`,
+          permission: 'ok'
+        });
+      }
+    } catch (err) {
+      inaccessible.push(db);
+      if (databases.length === 1) throw err;
+    }
+  }
+  out.inaccessibleDatabases = inaccessible;
+  out.databases = databases;
+  return out;
 }
 
-/* ---------- Neon đọc/ghi theo quyền khóa (v1.191226.10) ----------
-   Chỉ bảng Admin đã tick. Mọi giá trị đi qua tham số $n, tên
+/* ---------- Neon đọc/ghi theo quyền khóa (v1.191226.11) ----------
+   Tất cả bảng khóa chạm tới được, không tick chọn. Chỉ Admin ghi,
+   xóa phải xác nhận, mọi thao tác ghi nhật ký. Mọi giá trị đi qua tham số $n, tên
    schema/bảng/cột lấy từ information_schema rồi mới quote.
    Khóa chỉ đọc thì database tự từ chối ghi và lỗi đó hiện đích
    danh, app không giả vờ thành công. */
 function quoteIdent(x) { return '"' + String(x).replace(/"/g, '""') + '"'; }
 function parseTableId(tableId) {
   const raw = String(tableId || '');
+  const parts = raw.split('.');
+  if (parts.length >= 3 && parts[0] && parts[1] && parts.slice(2).join('.')) {
+    return { db: parts[0], schema: parts[1], table: parts.slice(2).join('.'), id: raw };
+  }
   const dot = raw.indexOf('.');
-  if (dot < 1 || dot === raw.length - 1) throw new Error('Bảng chưa đúng dạng schema.bảng.');
-  return { schema: raw.slice(0, dot), table: raw.slice(dot + 1), id: raw };
+  if (dot < 1 || dot === raw.length - 1) throw new Error('Bảng chưa đúng dạng database.schema.bảng.');
+  return { db: '', schema: raw.slice(0, dot), table: raw.slice(dot + 1), id: raw };
 }
 async function neonTableMeta(c, tableId) {
   const t = parseTableId(tableId);
   const cols = await neonQuery(c,
     'SELECT column_name, data_type, is_nullable, column_default, ordinal_position '
     + 'FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 '
-    + 'ORDER BY ordinal_position', [t.schema, t.table]);
+    + 'ORDER BY ordinal_position', [t.schema, t.table], t.db || undefined);
   if (!cols.length) throw new Error(`Không thấy bảng ${t.id} hoặc khóa không có quyền xem bảng này.`);
   const pkRows = await neonQuery(c,
     'SELECT a.attname AS column_name FROM pg_index i '
     + 'JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) '
-    + 'WHERE i.indrelid = ($1 || \'.\' || $2)::regclass AND i.indisprimary', [t.schema, t.table])
+    + 'WHERE i.indrelid = ($1 || \'.\' || $2)::regclass AND i.indisprimary', [t.schema, t.table], t.db || undefined)
     .catch(() => []);
   const typeRows = await neonQuery(c,
     'SELECT table_type FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2',
-    [t.schema, t.table]).catch(() => []);
+    [t.schema, t.table], t.db || undefined).catch(() => []);
   return { ...t, columns: cols.map(x => ({
       name: x.column_name, type: x.data_type,
       nullable: x.is_nullable === 'YES', hasDefault: x.column_default != null })),
@@ -1024,8 +1077,8 @@ async function neonListRows(c, tableId, limit, offset) {
   const order = meta.primaryKey.length
     ? ' ORDER BY ' + meta.primaryKey.map(quoteIdent).join(', ') : '';
   const rows = await neonQuery(c,
-    `SELECT *${ctidCol} FROM ${qualified}${order} LIMIT $1 OFFSET $2`, [lim, off]);
-  const countRows = await neonQuery(c, `SELECT count(*)::bigint AS n FROM ${qualified}`);
+    `SELECT *${ctidCol} FROM ${qualified}${order} LIMIT $1 OFFSET $2`, [lim, off], meta.db || undefined);
+  const countRows = await neonQuery(c, `SELECT count(*)::bigint AS n FROM ${qualified}`, [], meta.db || undefined);
   return { table: meta.id, columns: meta.columns, primaryKey: meta.primaryKey,
     isView: meta.isView, rows, total: Number(countRows[0] && countRows[0].n) || 0,
     limit: lim, offset: off };
@@ -1048,7 +1101,7 @@ async function neonInsertRow(c, tableId, values) {
   const rows = await neonQuery(c,
     `INSERT INTO ${qualified} (${cols.map(quoteIdent).join(', ')}) `
     + `VALUES (${cols.map((_, i) => '$' + (i + 1)).join(', ')}) RETURNING *`,
-    cols.map(k => vals[k]));
+    cols.map(k => vals[k]), meta.db || undefined);
   return { table: meta.id, row: rows[0] || null };
 }
 async function neonUpdateRow(c, tableId, key, values) {
@@ -1061,7 +1114,7 @@ async function neonUpdateRow(c, tableId, key, values) {
   const qualified = `${quoteIdent(meta.schema)}.${quoteIdent(meta.table)}`;
   const rows = await neonQuery(c,
     `UPDATE ${qualified} SET ${cols.map((k, i) => `${quoteIdent(k)} = $${i + 1}`).join(', ')} `
-    + `WHERE ${where} RETURNING *`, params);
+    + `WHERE ${where} RETURNING *`, params, meta.db || undefined);
   if (!rows.length) throw new Error('Không còn dòng này trong bảng (có thể đã bị xóa).');
   return { table: meta.id, row: rows[0] };
 }
@@ -1071,7 +1124,7 @@ async function neonDeleteRow(c, tableId, key) {
   const where = neonWhereByKey(meta, key, params);
   const qualified = `${quoteIdent(meta.schema)}.${quoteIdent(meta.table)}`;
   const rows = await neonQuery(c,
-    `DELETE FROM ${qualified} WHERE ${where} RETURNING *`, params);
+    `DELETE FROM ${qualified} WHERE ${where} RETURNING *`, params, meta.db || undefined);
   if (!rows.length) throw new Error('Không còn dòng này trong bảng (có thể đã bị xóa).');
   return { table: meta.id, row: rows[0] };
 }
@@ -1194,10 +1247,19 @@ async function discoverScopes(c) {
   if (platformScan) {
     const scopes = await platformScan();
     const word = scopeLabel(c);
+    if (isNeonConn(c)) {
+      const dbs = scopes.databases && scopes.databases.length ? scopes.databases : [];
+      const bad = scopes.inaccessibleDatabases || [];
+      return { supported: true, ok: true, scopes, ms: Date.now() - started,
+        message: `Đã kết nối tất cả ${scopes.length} bảng`
+          + (dbs.length ? ` ở ${dbs.length} database (${dbs.join(', ')})` : '')
+          + ' — không cần tick chọn, bảng thêm sau tự nhận khi mở/làm mới.'
+          + ' Quyền đọc/ghi/thêm/sửa/xóa theo đúng chuỗi kết nối Admin gắn.'
+          + (bad.length ? ` Chưa vào được database: ${bad.join(', ')} (khóa chưa có quyền).` : '') };
+    }
     return { supported: true, ok: true, scopes, ms: Date.now() - started,
       message: scopes.length
         ? `Quét thấy ${scopes.length} ${word}. Admin tick đúng ${word} cần kết nối; app không tự chọn tất cả.`
-          + (c.type === 'neon' || c.type === 'postgres' ? ' Quyền đọc/ghi theo đúng chuỗi kết nối Admin gắn.' : '')
         : `Chưa thấy ${word} nào. Kiểm tra khóa/quyền của nền tảng.` };
   }
   const url = new URL(c.address);
@@ -1277,16 +1339,24 @@ function applyScopeScan(conn, scan, actorName) {
       id: String(x.id), permission: 'ok', lastSeenAt: now
     });
   });
-  // Shop đã chọn nhưng lần quét mới không còn thấy: giữ trong danh sách,
-  // đánh dấu mất quyền và ngừng đồng bộ, không tự xóa dữ liệu cũ.
-  for (const old of conn.availableScopes || []) {
-    if (!seen.has(String(old.id)) && (conn.selectedScopeIds || []).map(String).includes(String(old.id))) {
-      merged.push(Object.assign({}, old, { permission: 'lost' }));
+  if (isNeonConn(conn)) {
+    /* Neon kết nối tất cả: bảng mới tự vào, bảng đã xóa tự ra,
+       không giữ bảng mất quyền và không cần tick lại. */
+    conn.availableScopes = merged;
+    conn.selectedScopeIds = merged.map(x => String(x.id));
+    conn.selectedScopes = merged.map(x => ({ id: String(x.id), name: x.name || String(x.id) }));
+  } else {
+    // Shop đã chọn nhưng lần quét mới không còn thấy: giữ trong danh sách,
+    // đánh dấu mất quyền và ngừng đồng bộ, không tự xóa dữ liệu cũ.
+    for (const old of conn.availableScopes || []) {
+      if (!seen.has(String(old.id)) && (conn.selectedScopeIds || []).map(String).includes(String(old.id))) {
+        merged.push(Object.assign({}, old, { permission: 'lost' }));
+      }
     }
+    conn.availableScopes = merged;
+    conn.selectedScopeIds = (conn.selectedScopeIds || []).map(String)
+      .filter(id => merged.some(x => String(x.id) === id));
   }
-  conn.availableScopes = merged;
-  conn.selectedScopeIds = (conn.selectedScopeIds || []).map(String)
-    .filter(id => merged.some(x => String(x.id) === id));
   conn.scopeScan = {
     at: now, ok: !!scan.ok, supported: scan.supported !== false,
     count: (scan.scopes || []).length, ms: scan.ms || null,
@@ -1309,6 +1379,11 @@ async function scanAndApply(conn, actorName) {
   }
 }
 function cleanSelectedScopeIds(body, conn) {
+  if (isNeonConn(conn)) {
+    /* Bỏ tick bảng Neon: lựa chọn luôn là tất cả bảng quét thấy. */
+    return (conn.availableScopes || []).filter(x => (x.permission || 'ok') === 'ok')
+      .map(x => String(x.id));
+  }
   const raw = Array.isArray(body.selectedScopeIds) ? body.selectedScopeIds : [];
   const allowed = new Set((conn.availableScopes || [])
     .filter(x => x.permission === 'ok').map(x => String(x.id)));
@@ -1383,15 +1458,13 @@ async function testConnection(c, selectedOverride) {
     }
     return syncPancakeSelectedShops(c, selected);
   }
-  if (c.type === 'neon' || c.type === 'postgres') {
+  if (isNeonConn(c)) {
     const tables = await discoverNeonTables(c);
-    const selected = Array.isArray(selectedOverride) ? selectedOverride : (c.selectedScopeIds || []);
-    const missing = selected.filter(id => !tables.some(t => t.id === String(id)));
-    return { ok: !missing.length, ms: Date.now() - started,
-      message: missing.length
-        ? `Neon: không còn thấy bảng đã tick ${missing.join(', ')}.`
-        : `Neon kết nối thành công: thấy ${tables.length} bảng`
-          + (selected.length ? `, ${selected.length} bảng đã tick còn thấy được; quyền ghi theo chuỗi kết nối.` : '. Tick đúng bảng cần dùng.') };
+    const dbs = tables.databases && tables.databases.length ? tables.databases : [];
+    return { ok: true, ms: Date.now() - started, tables: tables.length,
+      message: `Neon kết nối thành công: đã kết nối tất cả ${tables.length} bảng`
+        + (dbs.length ? ` ở ${dbs.length} database (${dbs.join(', ')})` : '')
+        + '; không cần tick chọn, bảng thêm sau tự nhận, quyền đọc/ghi/thêm/sửa/xóa theo chuỗi kết nối.' };
   }
   if (c.type === 'google-sheets' || c.type === 'google-drive' || c.type === 'shopee'
       || c.type === 'pancake-inbox') {
@@ -1835,19 +1908,27 @@ const DATA_PROVIDERS = {
       }};
     } },
   neon: { keys:['db.tables'], async provide(c, selected) {
-      const tables = [];
-      for (const s of selected) {
-        const m = /^([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)$/.exec(String(s.id));
-        if (!m) { tables.push({id:String(s.id),name:s.name,ok:false,error:'Tên bảng chưa đúng dạng schema.bảng'}); continue; }
-        try {
-          const rows = await neonQuery(c,
-            `SELECT count(*)::bigint AS n FROM "${m[1]}"."${m[2]}"`);
-          tables.push({ id:String(s.id), name:s.name, ok:true, rows:Number(rows[0] && rows[0].n)||0,
-            connId:c.id });
-        } catch (err) { tables.push({ id:String(s.id), name:s.name, ok:false,
-          error:String(err && err.message || err).slice(0,200) }); }
+      /* Tất cả bảng (không tick): đếm dòng từng bảng theo database
+         của bảng, chạy theo lô để bảng mới tự vào lớp dữ liệu. */
+      const tables = new Array(selected.length);
+      for (let i = 0; i < selected.length; i += 8) {
+        await Promise.all(selected.slice(i, i + 8).map(async (sc, j) => {
+          const t = parseTableId(sc.id);
+          try {
+            const rows = await neonQuery(c,
+              `SELECT count(*)::bigint AS n FROM ${quoteIdent(t.schema)}.${quoteIdent(t.table)}`,
+              [], t.db || undefined);
+            tables[i + j] = { id:String(sc.id), name:sc.name, db:t.db || '', schema:t.schema,
+              ok:true, rows:Number(rows[0] && rows[0].n)||0, connId:c.id };
+          } catch (err) {
+            tables[i + j] = { id:String(sc.id), name:sc.name, db:t.db || '', schema:t.schema,
+              ok:false, error:String(err && err.message || err).slice(0,200), connId:c.id };
+          }
+        }));
       }
-      return { 'db.tables': { tables, totalRows:tables.filter(x=>x.ok).reduce((a,x)=>a+x.rows,0) } };
+      return { 'db.tables': { tables,
+        totalRows:tables.filter(x=>x.ok).reduce((a,x)=>a+x.rows,0),
+        allTables:true } };
     } },
   postgres: null, // gán = neon bên dưới
   'google-sheets': { keys:['sheets.tabs'], async provide(c, selected) {
@@ -1889,6 +1970,10 @@ const DATA_PROVIDERS = {
 };
 DATA_PROVIDERS.postgres = DATA_PROVIDERS.neon;
 function selectedScopesOf(c) {
+  if (isNeonConn(c)) {
+    return (c.availableScopes || []).filter(x => (x.permission || 'ok') === 'ok')
+      .map(x => ({ id: String(x.id), name: x.name || String(x.id) }));
+  }
   const snap = selectedScopeSnapshot(c);
   const avail = new Map((c.availableScopes||[]).map(x=>[String(x.id),x]));
   return (c.selectedScopeIds||[]).map(String)
@@ -1904,8 +1989,22 @@ async function collectDatasets(data, wantedKeys, force) {
     const keys = provider.keys.filter(k => !wantedKeys.length || wantedKeys.includes(k)
       || (k==='pos.today' && wantedKeys.some(w=>w.startsWith('pos.'))));
     if (!keys.length) continue;
+    if (isNeonConn(c)) {
+      /* Quét lại mỗi lần lấy dữ liệu: bảng thêm sau tự vào danh
+         sách + lớp dữ liệu, không cần tick lại hay sửa cổng. */
+      const beforeIds = (c.availableScopes || []).map(x => String(x.id)).join(',');
+      const scan = await scanAndApply(c, 'Hệ thống quét bảng Neon');
+      if (!scan.ok) {
+        sources.push({ connId:c.id, type:c.type, name:c.name || CONN_TYPES[c.type] || c.type,
+          scopes:['tất cả bảng'], ok:false,
+          error:String(scan.message || 'Chưa quét được bảng Neon.').slice(0,240) });
+        continue;
+      }
+      const afterIds = (c.availableScopes || []).map(x => String(x.id)).join(',');
+      if (beforeIds !== afterIds) { c.updatedAt = new Date().toISOString(); connSave(); }
+    }
     const selected = selectedScopesOf(c);
-    if (!selected.length) continue;
+    if (!selected.length && !isNeonConn(c)) continue;
     const cacheKey = c.id + '|' + selected.map(x=>x.id).join(',') + '|' + bangkokParts().dateKey;
     let hit = dataCache.get(cacheKey);
     if (force || !hit || Date.now() - hit.at > DATA_CACHE_MS) {
@@ -1936,7 +2035,7 @@ async function collectDatasets(data, wantedKeys, force) {
         if (arrKey && Array.isArray(datasets[k][arrKey])) datasets[k][arrKey]=datasets[k][arrKey].concat(v[arrKey]); }
     }
     sources.push({ connId:c.id, type:c.type, name:c.name || CONN_TYPES[c.type] || c.type,
-      scopes:selected.map(x=>x.name), ok:true, at:new Date(hit.at).toISOString(),
+      scopes:isNeonConn(c) ? [`tất cả ${selected.length} bảng`] : selected.map(x=>x.name), ok:true, at:new Date(hit.at).toISOString(),
       cached:Date.now()-hit.at > 1000 });
   }
   return { datasets, sources };
@@ -2008,6 +2107,22 @@ async function handleConnections(req, res, url) {
     }
   });
   if (p === '/api/connections' && req.method === 'GET') {
+    /* Mở màn Kết nối là quét lại Neon: bảng mới tự hiện, cổng cũ
+       từng tick một phần tự chuyển sang kết nối tất cả bảng. */
+    let neonChanged = false;
+    for (const conn of data.connections) {
+      if (!isNeonConn(conn) || conn.enabled === false || !conn.secret) continue;
+      const before = (conn.availableScopes || []).map(x => String(x.id)).join(',')
+        + '|' + (conn.selectedScopeIds || []).map(String).join(',');
+      const scan = await scanAndApply(conn, 'Hệ thống quét bảng Neon');
+      const after = (conn.availableScopes || []).map(x => String(x.id)).join(',')
+        + '|' + (conn.selectedScopeIds || []).map(String).join(',');
+      if (scan.ok && before !== after) {
+        conn.updatedAt = new Date().toISOString();
+        neonChanged = true;
+      }
+    }
+    if (neonChanged) connSave();
     // Cổng cũ đã tick shop nhưng lỗi HTTP 400 do GET MCP: tự đồng bộ lại
     // đúng shop đã chọn một lần, Admin không phải tick lại.
     for (const conn of data.connections) {
@@ -2100,7 +2215,7 @@ async function handleConnections(req, res, url) {
       if (scan && scan.supported) applyScopeScan(conn, scan, user.name || 'Admin');
       else if (scopeKind(conn)) scan = await scanAndApply(conn, user.name || 'Admin');
       let selection = { selected: [], removed: [], keepData: conn.keepDataOnUnselect };
-      if (scan && scan.ok && Array.isArray(body.selectedScopeIds)) {
+      if (scan && scan.ok && (Array.isArray(body.selectedScopeIds) || isNeonConn(conn))) {
         selection = applyScopeSelection(conn, body, user.name || 'Admin');
       }
       if (body.test !== false) {
@@ -2116,7 +2231,9 @@ async function handleConnections(req, res, url) {
       data.connections.unshift(conn);
       connAudit(user, 'Thêm cổng', conn,
         `${CONN_TYPES[conn.type]} · ${conn.dept} · ${conn.lastTest ? conn.lastTest.message : 'Chưa kiểm tra'}`
-        + (scan ? ` · ${scan.message} · Đã chọn ${selection.selected.length} ${scopeLabel(conn)}` : ''));
+        + (scan ? ` · ${scan.message} · ${isNeonConn(conn)
+            ? `Đã kết nối tất cả ${selection.selected.length} bảng`
+            : `Đã chọn ${selection.selected.length} ${scopeLabel(conn)}`}` : ''));
       connSave();
       return sendJson(req, res, 201, Object.assign(listPayload(), { connection: publicConn(conn), scan, detected: resolved.detected }));
     }
@@ -2129,8 +2246,19 @@ async function handleConnections(req, res, url) {
         return sendJson(req, res, 400, { error: 'Cổng này không phải Neon/PostgreSQL.' });
       }
       const tableId = String((req.method === 'GET' ? url.searchParams.get('table') : body.table) || '');
-      if (!(conn.selectedScopeIds || []).map(String).includes(tableId)) {
-        return sendJson(req, res, 403, { error: `Bảng ${tableId} chưa được tick chọn ở cổng này. Tick bảng rồi thao tác.` });
+      if (conn.enabled === false) {
+        return sendJson(req, res, 403, { error: 'Cổng Neon đang tắt. Bật cổng rồi thao tác.' });
+      }
+      /* Không tick bảng: bảng chưa có trong danh sách (mới thêm sau
+         khi kết nối) thì quét lại một lượt để tự nhận vào danh sách
+         rồi thao tác luôn. Bảng không tồn tại/khóa không có quyền
+         sẽ bị neonTableMeta báo đích danh. */
+      const known = (conn.availableScopes || []).some(x =>
+        String(x.id) === tableId || String(x.id).endsWith('.' + tableId));
+      if (!known) {
+        await scanAndApply(conn, 'Hệ thống quét bảng Neon');
+        conn.updatedAt = new Date().toISOString();
+        connSave();
       }
       if (!dbm[2] && req.method === 'GET') {
         const out = await neonListRows(conn, tableId,
@@ -2162,6 +2290,9 @@ async function handleConnections(req, res, url) {
     const conn = data.connections.find(c => c.id === m[1]);
     if (!conn) return sendJson(req, res, 404, { error: 'Không còn cổng kết nối này.' });
     if (m[2] === 'test' && req.method === 'POST') {
+      if (isNeonConn(conn) && conn.enabled !== false && conn.secret) {
+        await scanAndApply(conn, user.name || 'Admin');
+      }
       let result;
       try { result = await testConnection(conn); }
       catch (err) { result = { ok: false, message: err.message }; }
@@ -2176,12 +2307,13 @@ async function handleConnections(req, res, url) {
       const scan = await scanAndApply(conn, user.name || 'Admin');
       conn.updatedAt = new Date().toISOString();
       conn.updatedBy = user.name || 'Admin';
-      connAudit(user, 'Quét quyền shop/tài khoản', conn, scan.message);
+      connAudit(user, isNeonConn(conn) ? 'Quét tất cả bảng Neon' : 'Quét quyền shop/tài khoản', conn, scan.message);
       connSave();
       return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), scan }));
     }
     if (m[2] === 'scopes' && req.method === 'POST') {
       if (!scopeKind(conn)) throw new Error('Loại kết nối này không có shop/tài khoản để chọn.');
+      if (isNeonConn(conn)) await scanAndApply(conn, user.name || 'Admin');
       const selection = applyScopeSelection(conn, body, user.name || 'Admin');
       let sync = null;
       if (conn.type === 'pancake-pos') {
@@ -2196,8 +2328,10 @@ async function handleConnections(req, res, url) {
         const x = (conn.availableScopes || []).find(y => String(y.id) === id);
         return x ? x.name : id;
       });
-      connAudit(user, 'Chọn shop/tài khoản đồng bộ', conn,
-        `Chỉ đồng bộ ${selection.selected.length} ${scopeLabel(conn)}${names.length ? ': ' + names.join(', ') : ''}`
+      connAudit(user, isNeonConn(conn) ? 'Kết nối tất cả bảng Neon' : 'Chọn shop/tài khoản đồng bộ', conn,
+        isNeonConn(conn)
+          ? `Đã kết nối tất cả ${selection.selected.length} bảng, không tick chọn`
+          : `Chỉ đồng bộ ${selection.selected.length} ${scopeLabel(conn)}${names.length ? ': ' + names.join(', ') : ''}`
         + (selection.removed.length
           ? ` · Bỏ chọn ${selection.removed.length}, ${selection.keepData ? 'giữ dữ liệu cũ' : 'yêu cầu xóa dữ liệu đã đồng bộ của mục bỏ chọn'}`
           : '')
@@ -2235,10 +2369,10 @@ async function handleConnections(req, res, url) {
       const afterIdentity = [conn.type, conn.address, conn.authType, conn.headerName, conn.secret].join('|');
       let scan = resolved.scan;
       if (scan && scan.supported) applyScopeScan(conn, scan, user.name || 'Admin');
-      else if (scopeKind(conn) && (beforeIdentity !== afterIdentity || body.scanScopes)) {
+      else if (scopeKind(conn) && (beforeIdentity !== afterIdentity || body.scanScopes || isNeonConn(conn))) {
         scan = await scanAndApply(conn, user.name || 'Admin');
       }
-      if (Array.isArray(body.selectedScopeIds)) {
+      if (Array.isArray(body.selectedScopeIds) || isNeonConn(conn)) {
         if (scopeKind(conn) && !conn.scopeScan) scan = await scanAndApply(conn, user.name || 'Admin');
         applyScopeSelection(conn, body, user.name || 'Admin');
       }

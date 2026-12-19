@@ -2,7 +2,7 @@
 /* ============================================================
    LỚP DỮ LIỆU TRUNG TÂM — client (v1.191226.9)
    Mỗi màn khai báo khóa dữ liệu chuẩn; server cấp số thật từ
-   cổng đã kết nối (chỉ mục đã tick). Có nguồn -> hiện số thật
+   cổng đã kết nối (Neon: tất cả bảng, không tick). Có nguồn -> hiện số thật
    kèm nhãn nguồn + giờ cập nhật; chưa nguồn -> giữ trống
    Chưa kết nối của lớp 0385. Dashboard là một màn như mọi màn.
    Ánh xạ đầy đủ: docs/anh-xa-du-lieu.md
@@ -161,7 +161,10 @@
   function refresh(force){
     if(!document.body.classList.contains("authed"))return;
     if(!SCREEN_KEYS[screenKey()])return;
-    fetchData(force).then(function(j){ try{inject(j);}catch(e){ } });
+    /* Màn dùng bảng Neon: mở/làm mới là quét lại tất cả bảng,
+       bảng thêm sau tự vào lớp dữ liệu không cần tick lại. */
+    var useDb=SCREEN_KEYS[screenKey()].indexOf("db.tables")>=0;
+    fetchData(force||useDb).then(function(j){ try{inject(j);}catch(e){ } });
   }
   var origRender=renderScreen;
   renderScreen=function(opts){

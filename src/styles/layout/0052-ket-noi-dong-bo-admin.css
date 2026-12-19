@@ -107,3 +107,8 @@
 .vt-db-form{border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px;background:var(--surface-2)}
 .vt-db-form>b{display:block;margin-bottom:10px;font-size:13.5px}
 @media (max-width:767px){.vt-db-head .vt-conn-actions{margin-left:0;width:100%}}
+
+/* v1.191226.11 — Neon tất cả bảng, không tick chọn */
+div.vt-conn-scope{cursor:default;align-items:center}
+div.vt-conn-scope>span{flex:1;min-width:0}
+div.vt-conn-scope>.btn{flex:none;margin-left:auto}

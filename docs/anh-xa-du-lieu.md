@@ -2,14 +2,15 @@
 
 Lớp dữ liệu trung tâm: server `DATA_PROVIDERS` (mỗi loại cổng một provider),
 client `src/app/data/0388-lop-du-lieu-trung-tam.js` (`SCREEN_KEYS`).
-Kết nối/tick thêm mục nào thì mọi màn dùng khóa đó tự có số thật kèm nhãn
-nguồn + giờ cập nhật; bỏ tick là rút số; màn chưa có nguồn giữ trống
+Kết nối/tick thêm mục nào (Neon: tất cả bảng, không tick, bảng mới tự nhận)
+thì mọi màn dùng khóa đó tự có số thật kèm nhãn nguồn + giờ cập nhật;
+bỏ tick (nguồn có tick) là rút số; màn chưa có nguồn giữ trống
 Chưa kết nối. Giám đốc dùng chung màn Admin. Kế toán tổng hợp sinh lúc chạy
 dùng chung khóa với Kế toán nội bộ/Admin theo màn tương ứng.
 
 Khóa chuẩn: `pos.today` (Pancake POS shop đã tick: doanh thu trường
 total_price, đơn, trạng thái, theo giờ, theo shop — cửa sổ hôm nay
-Asia/Bangkok) · `db.tables` (Neon/PostgreSQL bảng đã tick, đếm dòng chỉ đọc) ·
+Asia/Bangkok) · `db.tables` (Neon/PostgreSQL tất cả database/schema/bảng, đếm dòng; CRUD theo quyền khóa ở màn Kết nối) ·
 `sheets.tabs` (Google Sheets tab đã tick) · `drive.files` · `inbox.pages`
 (Pancake Inbox trang đã tick) · `shopee.shop` · `generic.scopes` (Khác/API/Webhook).
 
