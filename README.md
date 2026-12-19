@@ -1,6 +1,6 @@
-# Vitot — app mới v1.191226.8
+# Vitot — app mới v1.191226.9
 
-**Phiên bản hiện tại: `v1.191226.8`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
+**Phiên bản hiện tại: `v1.191226.9`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
 
 Quy tắc tăng phiên bản app mới: dạng `v<phiên bản chính>.<DDMMYY>.<số thứ tự 1–99>`. Mỗi bản phát hành tăng số cuối; sau `v1.191226.99` bản kế tiếp là `v2.191226.1` (tăng phiên bản chính, số cuối về 1; đoạn ngày là ngày phát hành). Nguồn version duy nhất phía trình duyệt: `src/config/app-config.js` (`VITOT_APP_VERSION`).
 
@@ -102,3 +102,5 @@ Nếu tạo thủ công: **New → Web Service** → chọn repo `vitot.vn`, Run
 - **Chọn nền tảng, mỗi API một form riêng (v1.191226.7):** Thêm kết nối chọn Pancake POS (API Key → quét shop tick), Pancake Inbox (Page ID + Access Token → trang), Neon (chuỗi kết nối → quét database/schema/bảng tick, **chỉ đọc metadata**), Google Sheets (link + tên tab; có API Key Google quét đủ tab), Google Drive (link thư mục; có API Key quét file/thư mục con), Shopee (Shop ID + Partner ID/Key + Access Token, ký HMAC kiểm tra shop), Khác (địa chỉ API + cách gửi khóa/header). Chỉ mục đã tick mới đồng bộ.
 - **Loading cập nhật mọi deploy (v1.191226.7):** kiểm tra bản mới mỗi 30 giây + khi quay lại tab/focus/có mạng; có bản mới hiện **Đang cập nhật bản cũ → bản mới**, lưu thao tác đang làm (màn, cuộn, ô nhập/lọc/tick chọn — không lưu PIN/mật khẩu/API Key) rồi tải lại 1 lần; mở lại khôi phục thao tác và báo **Đã cập nhật bản cũ → bản mới**.
 - **Nhận diện shop Shopee (v1.191226.8):** shop đã tick nhận diện theo mã (kể cả dạng chuỗi) hoặc tên chứa Shopee; lưu kèm tên shop đã tick, panel **Cập nhật shop hằng ngày** áp cho mọi shop đã tick (Shopee chỉ là một trường hợp, shop mới tick tự hiện dữ liệu không cần sửa code), hiện tên + ID + số đơn/sản phẩm đọc được từng shop; chưa khớp thì app tự quét lại quyền một lượt trước khi báo lỗi.
+
+- **Lớp dữ liệu trung tâm (v1.191226.9):** mỗi cổng kết nối đăng ký provider phía server (`DATA_PROVIDERS`), mỗi màn khai báo khóa dữ liệu chuẩn (`SCREEN_KEYS`, ánh xạ đầy đủ ở `docs/anh-xa-du-lieu.md`: 55/122 màn tĩnh đã có nguồn, 67 màn chưa có nguồn giữ trống Chưa kết nối). Kết nối/tick shop POS, bảng Neon, tab Sheets… là số thật tự đổ vào dashboard và mọi màn dùng khóa đó, kèm nhãn nguồn + giờ cập nhật; bỏ tick là rút số. POS chỉ kéo cửa sổ hôm nay Asia/Bangkok, doanh thu trường `total_price` từ trạng thái Đã xác nhận, tổng hợp server, đệm 3 phút. Nút **Cập nhật ngay** hiện kết quả/lỗi đích danh từng shop ngay trên panel.

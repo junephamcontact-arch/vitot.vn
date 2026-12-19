@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.8
+# Kiểm tra — app mới v1.191226.9
 
-Phiên bản hiện tại `v1.191226.8`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.9`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -51,3 +51,10 @@ Phiên bản hiện tại `v1.191226.8`; sau `v1.191226.99` là `v2.191226.1`.
 - Quét Pancake POS lấy thẳng tầng `shops` (id + name), trang con không chen lệch tên/mã shop.
 - Scheduler nhận shop Shopee theo mã `430292047` (số/chuỗi), tên chứa Shopee, hoặc tên đã tick lưu kèm lựa chọn; danh sách quét cũ thiếu dòng shop đã tick vẫn đồng bộ theo mã đã tick.
 - Cập nhật ngay chưa khớp thì tự quét lại quyền một lượt rồi xét lại; panel **Cập nhật shop hằng ngày** áp cho mọi shop đã tick, hiện tên + ID + số đọc được từng shop; thêm/bỏ tick thì dữ liệu hiện/ngắt tương ứng.
+
+## Lớp dữ liệu trung tâm (v1.191226.9)
+
+- Mock POS 2 shop tick (VITOT SHOPEE + VITOT STORE 1) + 1 shop chưa tick + Neon bảng + Sheets tab: `/api/data` doanh thu 350.000đ/5 đơn đúng tổng 2 shop tick, không tính shop chưa tick; Neon 42 dòng, Sheets 3 dòng.
+- Bỏ tick STORE 1: doanh thu rút còn 150.000đ/3 đơn. Restart server kho file trống: cổng/shop còn từ kho bền, số về nguyên.
+- Chromium PC 1440×900 + Mobile 390×844: dashboard hiện panel Dữ liệu thật 350.000đ/5 đơn, tách theo shop/trạng thái/giờ, nhãn nguồn + giờ cập nhật.
+- Bấm Cập nhật ngay (kể cả bấm trùng): thành công hiện đích danh 2 shop; lỗi một shop hiện tên shop + nguyên nhân ngay trên panel.

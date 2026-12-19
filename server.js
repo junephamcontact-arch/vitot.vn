@@ -1563,6 +1563,7 @@ async function runShopeeUpdate(trigger, actor) {
         trigger === 'auto' ? 'Cập nhật Shopee tự động' : 'Cập nhật Shopee ngay',
         null, run.message);
       connSave();
+      try { dataCache.clear(); } catch {}
     }
     return run;
   })();
@@ -1609,6 +1610,221 @@ async function checkShopeeSchedule() {
       }
     });
   }
+}
+
+/* ============================================================
+   LỚP DỮ LIỆU TRUNG TÂM (v1.191226.9)
+   Mỗi cổng kết nối đăng ký provider theo loại nguồn; mỗi màn
+   khai báo khóa dữ liệu chuẩn (client 0388 + docs/anh-xa-du-lieu.md).
+   Kết nối/tick thêm -> dữ liệu tự đổ vào mọi màn dùng khóa đó;
+   bỏ tick -> rút số. Dashboard chỉ là một màn dùng khóa pos.today.
+   Kỷ luật token: chỉ cửa sổ hôm nay Asia/Bangkok, lọc ngày API,
+   tổng hợp phía server, đệm 3 phút, chỉ mục đã tick.
+   ============================================================ */
+const DATA_CACHE_MS = Math.max(30000, Number(process.env.VITOT_DATA_CACHE_MS || 180000));
+const dataCache = new Map(); // key -> {at, value}
+const POS_STATUS_LABELS = {0:'Mới',17:'Chờ xác nhận',11:'Chờ hàng',12:'Chờ in',13:'Đã in',20:'Đã đặt hàng',1:'Đã xác nhận',8:'Đang đóng hàng',9:'Chờ chuyển hàng',2:'Đã gửi hàng',3:'Đã nhận',16:'Đã thu tiền',4:'Đang hoàn',15:'Hoàn một phần',5:'Hoàn hàng',6:'Đã hủy',7:'Đã xóa'};
+const POS_REVENUE_STATUSES = new Set([1,8,9,2,3,16]); // doanh thu chốt từ ĐÃ XÁC NHẬN
+function bangkokDayWindow() {
+  const dk = bangkokParts().dateKey;
+  const [y,m,d] = dk.split('-').map(Number);
+  const start = Math.floor(Date.UTC(y,m-1,d) / 1000) - 7*3600;
+  return { dateKey: dk, start, end: start + 86400 - 1 };
+}
+function orderHourBangkok(v) {
+  if (v == null) return null;
+  let s = String(v);
+  if (/^\d+$/.test(s)) { const n = Number(s); return bangkokParts(new Date(n > 1e12 ? n : n*1000)).hour; }
+  if (!/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) s = s.replace(' ','T') + 'Z';
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? bangkokParts(new Date(t)).hour : null;
+}
+async function posShopToday(c, shop, win) {
+  const mcp = await pancakeMcpSession(c);
+  const byStatus = {}, byHour = Array.from({length:24},(_,h)=>({hour:h,orders:0,revenue:0}));
+  let orders = 0, revenue = 0, cod = 0, prepaid = 0, calls = 0, truncated = false;
+  for (let page = 1; page <= 20; page++) {
+    const payload = await mcp.call('pos_order', {
+      action:'list', shop_id:Number(shop.id), page_size:100, page_number:page,
+      update_status:'inserted_at', start_date_time:win.start, end_date_time:win.end,
+      option_sort:'inserted_at_asc',
+      fields:['id','status','inserted_at','total_price','cod','prepaid']
+    });
+    calls++;
+    const rows = (payload && (payload.data || payload.orders)) || [];
+    for (const o of rows) {
+      const st = Number(o.status);
+      const money = Number(o.total_price) || ((Number(o.cod)||0) + (Number(o.prepaid)||0));
+      orders++;
+      byStatus[st] = (byStatus[st]||0) + 1;
+      if (POS_REVENUE_STATUSES.has(st)) {
+        revenue += money; cod += Number(o.cod)||0; prepaid += Number(o.prepaid)||0;
+      }
+      const h = orderHourBangkok(o.inserted_at);
+      if (h != null) { byHour[h].orders++; if (POS_REVENUE_STATUSES.has(st)) byHour[h].revenue += money; }
+    }
+    const totalPages = Number(payload && payload.total_pages) || 0;
+    if (!rows.length || (totalPages && page >= totalPages) || rows.length < 100) break;
+    if (page === 20) truncated = true;
+  }
+  return { id:String(shop.id), name:shop.name, ok:true, orders, revenue, cod, prepaid,
+    byStatus, byHour, calls, truncated };
+}
+/* Provider registry: loại nguồn -> khóa dữ liệu chuẩn + hàm cấp.
+   Thêm nguồn mới = thêm 1 provider ở đây, màn dùng khóa tự có số. */
+const DATA_PROVIDERS = {
+  'pancake-pos': { keys:['pos.today','pos.byStatus','pos.byHour','pos.byShop'],
+    async provide(c, selected) {
+      const win = bangkokDayWindow();
+      const shops = [];
+      for (const s of selected) {
+        try { shops.push(await posShopToday(c, s, win)); }
+        catch (err) { shops.push({ id:String(s.id), name:s.name, ok:false,
+          error:String(err && err.message || err).slice(0,240), orders:0, revenue:0, byStatus:{}, byHour:[] }); }
+      }
+      const okShops = shops.filter(x=>x.ok);
+      const byStatus = {}, byHour = Array.from({length:24},(_,h)=>({hour:h,orders:0,revenue:0}));
+      for (const s of okShops) {
+        for (const [k,v] of Object.entries(s.byStatus)) byStatus[k]=(byStatus[k]||0)+v;
+        s.byHour.forEach((x,h)=>{ byHour[h].orders+=x.orders; byHour[h].revenue+=x.revenue; });
+      }
+      return { 'pos.today': {
+        dateKey:win.dateKey, moneyField:'total_price (Doanh thu POS; thiếu thì cod + prepaid)',
+        revenue:okShops.reduce((a,x)=>a+x.revenue,0),
+        orders:okShops.reduce((a,x)=>a+x.orders,0),
+        cod:okShops.reduce((a,x)=>a+x.cod,0), prepaid:okShops.reduce((a,x)=>a+x.prepaid,0),
+        byStatus, statusLabels:POS_STATUS_LABELS, byHour,
+        byShop:shops.map(({byHour:_h,...rest})=>rest),
+        calls:shops.reduce((a,x)=>a+(x.calls||0),0),
+        truncated:shops.some(x=>x.truncated)
+      }};
+    } },
+  neon: { keys:['db.tables'], async provide(c, selected) {
+      const tables = [];
+      for (const s of selected) {
+        const m = /^([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)$/.exec(String(s.id));
+        if (!m) { tables.push({id:String(s.id),name:s.name,ok:false,error:'Tên bảng chưa đúng dạng schema.bảng'}); continue; }
+        try {
+          const rows = await neonReadOnlyQuery(c,
+            `SELECT count(*)::bigint AS n FROM "${m[1]}"."${m[2]}"`);
+          tables.push({ id:String(s.id), name:s.name, ok:true, rows:Number(rows[0] && rows[0].n)||0 });
+        } catch (err) { tables.push({ id:String(s.id), name:s.name, ok:false,
+          error:String(err && err.message || err).slice(0,200) }); }
+      }
+      return { 'db.tables': { tables, totalRows:tables.filter(x=>x.ok).reduce((a,x)=>a+x.rows,0) } };
+    } },
+  postgres: null, // gán = neon bên dưới
+  'google-sheets': { keys:['sheets.tabs'], async provide(c, selected) {
+      const tabs = [];
+      for (const s of selected) {
+        let rows = null;
+        if (c.secret) {
+          try {
+            const id = googleIdFrom(c.address,'sheet');
+            const range = encodeURIComponent(`'${String(s.id).replace(/'/g,"''")}'!A1:A10000`);
+            const url = `${process.env.VITOT_SHEETS_API_URL || 'https://sheets.googleapis.com'}/v4/spreadsheets/${encodeURIComponent(id)}/values/${range}?key=${encodeURIComponent(c.secret)}`;
+            const { res, text } = await fetchLimited(url,{method:'GET'},15000);
+            const payload = parseMaybeJson(text);
+            if (res.status>=200 && res.status<300 && payload && Array.isArray(payload.values)) rows = payload.values.length;
+          } catch {}
+        }
+        tabs.push({ id:String(s.id), name:s.name, ok:true, rows });
+      }
+      return { 'sheets.tabs': { tabs } };
+    } },
+  'google-drive': { keys:['drive.files'], async provide(c, selected) {
+      return { 'drive.files': { files:selected.map(s=>({id:String(s.id),name:s.name})) } };
+    } },
+  'pancake-inbox': { keys:['inbox.pages'], async provide(c, selected) {
+      return { 'inbox.pages': { pages:selected.map(s=>({id:String(s.id),name:s.name})) } };
+    } },
+  shopee: { keys:['shopee.shop'], async provide(c, selected) {
+      return { 'shopee.shop': { shops:selected.map(s=>({id:String(s.id),name:s.name})) } };
+    } },
+  khac: { keys:['generic.scopes'], async provide(c, selected) {
+      return { 'generic.scopes': { scopes:selected.map(s=>({id:String(s.id),name:s.name})) } };
+    } },
+  api: { keys:['generic.scopes'], async provide(c, selected) {
+      return { 'generic.scopes': { scopes:selected.map(s=>({id:String(s.id),name:s.name})) } };
+    } },
+  webhook: { keys:['generic.scopes'], async provide(c, selected) {
+      return { 'generic.scopes': { scopes:selected.map(s=>({id:String(s.id),name:s.name})) } };
+    } }
+};
+DATA_PROVIDERS.postgres = DATA_PROVIDERS.neon;
+function selectedScopesOf(c) {
+  const snap = selectedScopeSnapshot(c);
+  const avail = new Map((c.availableScopes||[]).map(x=>[String(x.id),x]));
+  return (c.selectedScopeIds||[]).map(String)
+    .filter(id => { const a = avail.get(id); return !a || (a.permission||'ok')==='ok'; })
+    .map(id => ({ id, name:(avail.get(id)&&avail.get(id).name) || snap.get(id) || id }));
+}
+async function collectDatasets(data, wantedKeys, force) {
+  const datasets = {}, sources = [];
+  for (const c of data.connections) {
+    if (c.enabled === false || !c.secret) continue;
+    const provider = DATA_PROVIDERS[c.type];
+    if (!provider) continue;
+    const keys = provider.keys.filter(k => !wantedKeys.length || wantedKeys.includes(k)
+      || (k==='pos.today' && wantedKeys.some(w=>w.startsWith('pos.'))));
+    if (!keys.length) continue;
+    const selected = selectedScopesOf(c);
+    if (!selected.length) continue;
+    const cacheKey = c.id + '|' + selected.map(x=>x.id).join(',') + '|' + bangkokParts().dateKey;
+    let hit = dataCache.get(cacheKey);
+    if (force || !hit || Date.now() - hit.at > DATA_CACHE_MS) {
+      try {
+        const value = await provider.provide(c, selected);
+        hit = { at:Date.now(), value };
+        dataCache.set(cacheKey, hit);
+      } catch (err) {
+        sources.push({ connId:c.id, type:c.type, name:c.name || CONN_TYPES[c.type] || c.type,
+          scopes:selected.map(x=>x.name), ok:false,
+          error:String(err && err.message || err).slice(0,240) });
+        continue;
+      }
+    }
+    for (const [k,v] of Object.entries(hit.value)) {
+      if (k==='pos.today' && datasets[k]) {
+        const a = datasets[k], b = v;
+        a.revenue+=b.revenue; a.orders+=b.orders; a.cod+=b.cod; a.prepaid+=b.prepaid;
+        a.calls=(a.calls||0)+(b.calls||0); a.truncated=a.truncated||b.truncated;
+        for (const [sk,sv] of Object.entries(b.byStatus)) a.byStatus[sk]=(a.byStatus[sk]||0)+sv;
+        b.byHour.forEach((x,h)=>{ a.byHour[h].orders+=x.orders; a.byHour[h].revenue+=x.revenue; });
+        a.byShop=a.byShop.concat(b.byShop);
+      } else if (datasets[k] && Array.isArray(datasets[k].tables) && Array.isArray(v.tables)) {
+        datasets[k].tables=datasets[k].tables.concat(v.tables);
+        datasets[k].totalRows=(datasets[k].totalRows||0)+(v.totalRows||0);
+      } else if (!datasets[k]) datasets[k] = JSON.parse(JSON.stringify(v));
+      else { const arrKey = Object.keys(v).find(x=>Array.isArray(v[x]));
+        if (arrKey && Array.isArray(datasets[k][arrKey])) datasets[k][arrKey]=datasets[k][arrKey].concat(v[arrKey]); }
+    }
+    sources.push({ connId:c.id, type:c.type, name:c.name || CONN_TYPES[c.type] || c.type,
+      scopes:selected.map(x=>x.name), ok:true, at:new Date(hit.at).toISOString(),
+      cached:Date.now()-hit.at > 1000 });
+  }
+  return { datasets, sources };
+}
+async function handleData(req, res, url) {
+  const sess = getSession(req);
+  if (!sess) return sendJson(req, res, 401, { error:'Chưa đăng nhập.', code:'NO_SESSION' });
+  let user = sess.rec.user;
+  if (!user) {
+    try { user = await resolveSessionUser(req, sess); } catch { user = null; }
+    if (!user) return sendJson(req, res, 401, { error:'Phiên đã hết hạn, nhập PIN để đăng nhập lại.', code:'SESSION_EXPIRED' });
+  }
+  let data;
+  try { data = connLoad(); } catch { return sendJson(req, res, 500, { error:'Kho cổng kết nối chưa mở được.' }); }
+  const wanted = String(url.searchParams.get('keys') || '').split(',').map(x=>x.trim()).filter(Boolean);
+  const force = url.searchParams.get('force') === '1';
+  const { datasets, sources } = await collectDatasets(data, wanted, force);
+  const parts = bangkokParts();
+  return sendJson(req, res, 200, {
+    ok:true, connected:sources.some(s=>s.ok), datasets, sources,
+    updatedAt:new Date().toISOString(),
+    updatedLabel:String(parts.hour).padStart(2,'0')+':'+String(parts.minute).padStart(2,'0'),
+    dateKey:parts.dateKey, cacheMs:DATA_CACHE_MS
+  });
 }
 
 async function handleConnections(req, res, url) {
@@ -1960,6 +2176,13 @@ const server = http.createServer((req, res) => {
   if (url.pathname.startsWith('/api/auth/')) {
     handleAuth(req, res, url).catch(err => {
       console.error('[auth]', err && err.message);
+      if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
+    });
+    return;
+  }
+  if (url.pathname === '/api/data' && req.method === 'GET') {
+    handleData(req, res, url).catch(err => {
+      console.error('[data]', err && err.message);
       if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
     });
     return;

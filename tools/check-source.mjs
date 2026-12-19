@@ -3,7 +3,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 const root=process.cwd();
 const manifest=JSON.parse(fs.readFileSync(path.join(root,'docs/source-manifest.json'),'utf8'));
-const files=['index.html','src/config/app-config.js',...manifest.css.map(x=>x.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0052-ket-noi-dong-bo-admin.css','src/styles/layout/0053-man-hinh-dang-tai.css',...manifest.js.map(x=>x.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0386-ket-noi-dong-bo-admin.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js'];
+const files=['index.html','src/config/app-config.js',...manifest.css.map(x=>x.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0052-ket-noi-dong-bo-admin.css','src/styles/layout/0053-man-hinh-dang-tai.css',...manifest.js.map(x=>x.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0386-ket-noi-dong-bo-admin.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js','src/app/data/0388-lop-du-lieu-trung-tam.js'];
 let errors=0;
 for(const ref of files){
   const file=path.join(root,ref);
@@ -102,6 +102,14 @@ for(const needle of ['vt-empty-note','vt-chart-frame','vt-cal-empty','vt-blank-r
 const emptyCss=fs.readFileSync(path.join(root,'src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css'),'utf8');
 for(const needle of ['vt-empty-note','vt-chart-frame','vt-cal-empty']){
   if(!emptyCss.includes(needle)){console.error('CSS màn trống thiếu',needle);errors++;}
+}
+// Lớp dữ liệu trung tâm: provider server + ánh xạ màn client.
+for(const needle of ['DATA_PROVIDERS','/api/data','pos.today','db.tables','sheets.tabs','total_price']){
+  if(!serverJs.includes(needle)){console.error('Lớp dữ liệu server thiếu',needle);errors++;}
+}
+const dataJs=fs.readFileSync(path.join(root,'src/app/data/0388-lop-du-lieu-trung-tam.js'),'utf8');
+for(const needle of ['SCREEN_KEYS','admin:tong-quan','vt-data-panel','vitotDataRefresh']){
+  if(!dataJs.includes(needle)){console.error('Lớp dữ liệu client thiếu',needle);errors++;}
 }
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');

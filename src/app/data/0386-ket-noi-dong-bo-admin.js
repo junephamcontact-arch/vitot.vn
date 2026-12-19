@@ -10,7 +10,7 @@
 (function(){
   var data=null, loading=false, loadErr="", formOpen=false, editingId="",
       busy="", confirmDeleteId="", formMsg="", formMsgKind="",
-      draftScan=null, draftSelected=[], draftKeepData=true, lastAutoScanKey="", advancedOpen=false, detectedDraft=null, formPlatform="pancake-pos";
+      draftScan=null, draftSelected=[], draftKeepData=true, lastAutoScanKey="", advancedOpen=false, detectedDraft=null, formPlatform="pancake-pos", runMsg="", runMsgKind="";
 
   function isConnScreen(){
     return (state.dept==="admin"||state.dept==="giamdoc")
@@ -330,7 +330,9 @@
       +(canEdit()?'<div class="vt-conn-actions">'
         +'<button type="button" class="btn primary sm" id="vtShopeeSave"'+(busy?" disabled":"")+'>Lưu giờ cập nhật</button>'
         +'<button type="button" class="btn gray sm" id="vtShopeeRunNow"'+(busy||sch.running?" disabled":"")+'>'
-        +(sch.running||busy==="shopee-run"?"Đang cập nhật…":"Cập nhật ngay")+'</button></div>':"")
+        +(sch.running||busy==="shopee-run"?"Đang cập nhật…":"Cập nhật ngay")+'</button></div>'
+        +(runMsg?'<p class="vt-conn-note vt-conn-sync '+(runMsgKind==="err"?"err":"ok")+'"><b>'
+          +esc(runMsg)+'</b></p>':""):"")
       +(hist?'<div class="vt-shopee-history"><b>Lịch sử cập nhật shop</b>'+hist+'</div>':"")
       +'</section>';
   }
@@ -532,10 +534,21 @@
     });
     var schRun=$("vtShopeeRunNow");
     if(schRun)schRun.addEventListener("click",function(){
-      busy="shopee-run"; paint();
+      if(busy==="shopee-run")return;
+      busy="shopee-run";
+      runMsg="Đang cập nhật shop đã tick từ Pancake POS…"; runMsgKind="ok"; paint();
       api("/api/connections/shopee-schedule/run-now",{method:"POST",body:{}})
-        .then(function(r){refreshFrom(r,r.run?r.run.message:"Đã cập nhật Shopee.");})
-        .catch(function(e){busy="";load(true);toast("err",e.message);});
+        .then(function(r){
+          var msg=r.run?r.run.message:"Đã cập nhật shop.";
+          runMsg=msg; runMsgKind=r.run&&!r.run.ok?"err":"ok";
+          refreshFrom(r,msg);
+          if(window.vitotDataRefresh)window.vitotDataRefresh();
+        })
+        .catch(function(e){
+          busy="";
+          runMsg="Cập nhật ngay chưa được: "+e.message; runMsgKind="err";
+          paint(); toast("err",runMsg); load(true);
+        });
     });
     if(data&&data.shopeeSchedule&&data.shopeeSchedule.running&&!busy){
       setTimeout(function(){ if(isConnScreen())load(true); },5000);
