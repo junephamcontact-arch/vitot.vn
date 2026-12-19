@@ -1,4 +1,4 @@
-# VITOT FOOD — App nội bộ (vitot-vn) v1.191226.29
+# VITOT FOOD — App nội bộ (vitot-vn) v1.201226.30
 
 Demo `giao-dien-admin-vitot-xem-truoc` nguyên văn (SHA-256
 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8f0f7f1bce7bad2d7`, bản v24)
@@ -38,7 +38,7 @@ npm run check   # kiểm tra nguồn, registry 13 bộ phận, không lớp ph�
 npm start       # node server.js (PORT mặc định 3000)
 ```
 
-Kiểm tra sức khỏe: `GET /healthz` trả phiên bản `v1.191226.29`.
+Kiểm tra sức khỏe: `GET /healthz` trả phiên bản `v1.201226.30`.
 Khóa thật chỉ đặt trên Render phía server (xem `.env.example`), không vào Git.
 Bản v28 hiện để local, chưa đẩy GitHub/deploy.
 - Màn 04 Kết nối & đồng bộ khôi phục kết nối nền tảng thật trong form

@@ -13,16 +13,21 @@
       locOk=false, lastActivityPing=0, routeReady=false;
 
   function deviceId(){
+    /* Thiết bị chính dựa vào deviceId ổn định. localStorage bị chặn
+       (trình duyệt trong app, riêng tư) thì dự phòng bằng cookie,
+       tránh mỗi lần mở là một thiết bị lạ bị app cũ từ chối. */
     try{
       var d=localStorage.getItem("vh-device-id");
-      if(!d){
-        d="web-"+Math.random().toString(36).slice(2)+Date.now().toString(36);
-        localStorage.setItem("vh-device-id",d);
-      }
-      return d;
-    }catch(e){
-      return "web-"+Math.random().toString(36).slice(2)+Date.now().toString(36);
-    }
+      if(d)return d;
+    }catch(e){}
+    try{
+      var m=document.cookie.match(/(?:^|;\s*)vh-device-id=([^;]+)/);
+      if(m)return decodeURIComponent(m[1]);
+    }catch(e){}
+    var nid="web-"+Math.random().toString(36).slice(2)+Date.now().toString(36);
+    try{localStorage.setItem("vh-device-id",nid);}catch(e){}
+    try{document.cookie="vh-device-id="+encodeURIComponent(nid)+"; Path=/; Max-Age=31536000; SameSite=Lax";}catch(e){}
+    return nid;
   }
 
   function api(path,opts){
@@ -574,6 +579,10 @@
   document.documentElement.setAttribute("data-theme","light");
   applyResponsive(true);
   ensureAuthOverlays();
+  /* Hâm nóng máy chủ đăng nhập (app cũ) ngay khi mở màn, trong lúc
+     user nhập PIN — tránh lần đăng nhập đầu chờ máy chủ thức dậy
+     quá lâu rồi báo chậm. Chỉ đọc danh sách bộ phận, không gửi PIN. */
+  try{api("/api/auth/pin-reset/options",{timeoutMs:30000}).catch(function(){});}catch(e){}
   api("/api/auth/me",{timeoutMs:30000})
     .then(function(r){return enterApp(r.user);})
     .catch(function(e){

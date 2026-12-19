@@ -35,10 +35,10 @@ const SESSION_TTL_MS = 60 * 24 * 3600 * 1000;
    tài khoản; bộ phận lạ không tự mở màn nào. */
 const DEPT_MAP = {
   admin: 'admin', sale: 'sale', kho: 'kho', vandon: 'vandon',
-  ship: 'ship', thungan: 'thungan', ketoan: 'ketoan',
+  ship: 'ship', giaohang: 'ship', thungan: 'thungan', ketoan: 'ketoan',
   ketoannb: 'ketoan', ketoannoibo: 'ketoan', ketoanth: 'ketoan-th',
   ketoantonghop: 'ketoan-th', hcns: 'hcns', nhansu: 'hcns',
-  quantri: 'quantri', quantriutoiuu: 'quantri', quantrioptimal: 'quantri',
+  quantri: 'quantri', quantritoiuu: 'quantri', quantriutoiuu: 'quantri', quantrioptimal: 'quantri',
   mkt: 'mkt', mktads: 'mkt', marketing: 'mkt', shopee: 'shopee',
   giamdoc: 'giamdoc', director: 'giamdoc'
 };
@@ -125,7 +125,11 @@ function parseCookies(req) {
   const out = {};
   String(req.headers.cookie || '').split(';').forEach(part => {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0) {
+      const raw = part.slice(i + 1).trim();
+      try { out[part.slice(0, i).trim()] = decodeURIComponent(raw); }
+      catch { out[part.slice(0, i).trim()] = raw; } // cookie hỏng không làm 500 màn đăng nhập
+    }
   });
   return out;
 }
@@ -210,7 +214,8 @@ function upstream(req, method, apiPath, body, token) {
 function mapUser(user) {
   if (!user || typeof user !== 'object') return null;
   let dept = DEPT_MAP[deptKeyOf(user.dept)]
-    || DEPT_MAP[deptKeyOf(user.boPhan)] || '';
+    || DEPT_MAP[deptKeyOf(user.boPhan)]
+    || DEPT_MAP[deptKeyOf(user.deptLabel)] || '';
   /* Bộ phận tài khoản thắng cờ quyền: Admin/HCNS vẫn vào đúng
      bộ phận của mình; cờ chỉ dùng khi tài khoản không ghi bộ phận. */
   if (!dept && user.director) dept = 'giamdoc';
@@ -231,6 +236,18 @@ function mapUser(user) {
   };
 }
 
+/* Lỗi từ app cũ có thể chứa chi tiết kỹ thuật (DB/host/stack) —
+   nhân viên chỉ thấy câu ngắn gọn; giữ code/attemptsLeft/lock để
+   giao diện hướng dẫn đúng. Câu nghiệp vụ thường (PIN sai, khóa,
+   thiết bị, vị trí, PIN tạm) giữ nguyên. */
+function cleanAuthError(msg, fallback) {
+  const s = String(msg || '').trim();
+  if (!s) return fallback;
+  if (/psql|sql|stack|econn|fetch failed|password authentication|internal|https?:\/\/|:\d{2,5}\b|\/srv\/|\.js:\d|traceback|exception/i.test(s))
+    return fallback;
+  return s.slice(0, 300);
+}
+
 async function handleAuth(req, res, url) {
   const p = url.pathname;
 
@@ -249,7 +266,7 @@ async function handleAuth(req, res, url) {
     if (up.status !== 200 || !up.json.token) {
       const j = up.json || {};
       return sendJson(req, res, up.status || 401, {
-        error: j.error || 'Mã PIN không đúng. Vui lòng thử lại.',
+        error: cleanAuthError(j.error, 'Chưa đăng nhập được. Kiểm tra mạng rồi thử lại, hoặc liên hệ Admin.'),
         code: j.code || undefined,
         attemptsLeft: typeof j.attemptsLeft === 'number' ? j.attemptsLeft : undefined,
         lockMinutesLeft: j.lockMinutesLeft || undefined
@@ -287,7 +304,9 @@ async function handleAuth(req, res, url) {
         name: String(body.name || '').trim(),
         boPhan: String(body.boPhan || '').trim()
       });
-      return sendJson(req, res, up.status, up.json || {});
+      const j = Object.assign({}, up.json || {});
+      if (j.error) j.error = cleanAuthError(j.error, 'Chưa gửi được yêu cầu. Thử lại hoặc liên hệ Admin.');
+      return sendJson(req, res, up.status, j);
     } catch (err) {
       return sendJson(req, res, 502, { error: err.message });
     }
@@ -302,7 +321,7 @@ async function handleAuth(req, res, url) {
       if (up.status !== 200) {
         sessions.delete(sess.sid);
         return sendJson(req, res, 401,
-          { error: (up.json && up.json.error) || 'Phiên đã hết hạn, nhập PIN để đăng nhập lại.', code: (up.json && up.json.code) || 'SESSION_EXPIRED' },
+          { error: cleanAuthError(up.json && up.json.error, 'Phiên đã hết hạn, nhập PIN để đăng nhập lại.'), code: (up.json && up.json.code) || 'SESSION_EXPIRED' },
           { 'Set-Cookie': sessionCookie(req, '', 0) });
       }
       const user = mapUser(up.json.user);
@@ -332,7 +351,7 @@ async function handleAuth(req, res, url) {
       if (up.status === 401) {
         sessions.delete(sess.sid);
         return sendJson(req, res, 401,
-          { error: (up.json && up.json.error) || 'Đã tự đăng xuất do không sử dụng — vui lòng đăng nhập lại.', code: (up.json && up.json.code) || 'SESSION_EXPIRED' },
+          { error: cleanAuthError(up.json && up.json.error, 'Đã tự đăng xuất do không sử dụng — vui lòng đăng nhập lại.'), code: (up.json && up.json.code) || 'SESSION_EXPIRED' },
           { 'Set-Cookie': sessionCookie(req, '', 0) });
       }
       return sendJson(req, res, up.status, up.json || { ok: true });
@@ -344,13 +363,21 @@ async function handleAuth(req, res, url) {
   if (p === '/api/auth/change-pin' && req.method === 'POST') {
     const body = await readBody(req).catch(err => ({ __err: err.message }));
     if (body.__err) return sendJson(req, res, 400, { error: body.__err });
+    const currentPin = String(body.currentPin || '').replace(/\D/g, '');
+    const newPin = String(body.newPin || '').replace(/\D/g, '');
+    if (!/^\d{4,6}$/.test(currentPin))
+      return sendJson(req, res, 400, { error: 'Nhập PIN hiện tại.' });
+    if (!/^\d{6}$/.test(newPin))
+      return sendJson(req, res, 400, { error: 'PIN mới phải gồm đúng 6 chữ số.' });
+    if (newPin === currentPin)
+      return sendJson(req, res, 400, { error: 'PIN mới phải khác PIN hiện tại.' });
     try {
-      const up = await upstream(req, 'POST', '/api/settings/pin', {
-        currentPin: String(body.currentPin || ''),
-        newPin: String(body.newPin || '')
-      }, sess.rec.token);
+      const up = await upstream(req, 'POST', '/api/settings/pin',
+        { currentPin, newPin }, sess.rec.token);
       if (up.status === 200 && sess.rec.user) sess.rec.user.mustChangePin = false;
-      return sendJson(req, res, up.status, up.json || {});
+      const j = Object.assign({}, up.json || {});
+      if (j.error) j.error = cleanAuthError(j.error, 'Chưa đổi được PIN. Thử lại hoặc liên hệ Admin.');
+      return sendJson(req, res, up.status, j);
     } catch (err) {
       return sendJson(req, res, 502, { error: err.message });
     }
@@ -359,16 +386,21 @@ async function handleAuth(req, res, url) {
   if (p === '/api/auth/loc-verify' && req.method === 'POST') {
     const body = await readBody(req).catch(err => ({ __err: err.message }));
     if (body.__err) return sendJson(req, res, 400, { error: body.__err });
-    const payload = body.status
-      ? { status: String(body.status) }
-      : {
+    /* Giao diện gửi {status:'ok',lat,lng,acc,ts} — phải chuyển đủ
+       tọa độ lên app cũ; trước đây chỉ gửi status nên cổng vị trí
+       không bao giờ xác minh được, user đăng nhập đúng vẫn kẹt. */
+    const payload = String(body.status || 'ok') === 'ok'
+      ? {
           status: 'ok',
           lat: Number(body.lat), lng: Number(body.lng),
           acc: Number(body.acc), ts: Number(body.ts)
-        };
+        }
+      : { status: String(body.status) };
     try {
       const up = await upstream(req, 'POST', '/api/loc-gate/verify', payload, sess.rec.token);
-      return sendJson(req, res, up.status, up.json || {});
+      const j = Object.assign({}, up.json || {});
+      if (j.error) j.error = cleanAuthError(j.error, 'Chưa xác minh được vị trí. Bật định vị rồi thử lại.');
+      return sendJson(req, res, up.status, j);
     } catch (err) {
       return sendJson(req, res, 502, { error: err.message });
     }
