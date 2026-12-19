@@ -652,7 +652,7 @@ function openResetDemoData(){
       el.removeAttribute("data-rename-key");
       el.removeAttribute("data-rename-label");
     });
-    $("dsNavDept").textContent=$("tbNote").textContent;
+    $("dsNavDept").textContent=d.name+" · "+d.user;
     $("dsNavAvatar").textContent=$("sideAvatar").textContent;
     $("dsNavUser").textContent=$("sideUser").textContent;
     $("dsNavRole").textContent=$("sideRole").textContent;

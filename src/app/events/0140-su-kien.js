@@ -656,14 +656,14 @@ document.addEventListener("change",function(e){
 });
 function setTheme(dark){
   document.documentElement.setAttribute("data-theme",dark?"dark":"light");
-  $("themeLbl").textContent=dark?"Sáng":"Tối";
+  if($("themeLbl"))$("themeLbl").textContent=dark?"Sáng":"Tối";
   document.querySelectorAll("#setTheme").forEach(function(s){s.checked=dark;});
   document.querySelectorAll("[data-theme-state]").forEach(function(s){
     s.textContent=dark?"Bật":"Tắt";
     s.classList.toggle("on",dark);
   });
 }
-$("themeBtn").addEventListener("click",function(){
+if($("themeBtn"))$("themeBtn").addEventListener("click",function(){
   setTheme(document.documentElement.getAttribute("data-theme")!=="dark");
 });
 function setMode(mobile){
@@ -673,13 +673,13 @@ function setMode(mobile){
   state.mobile=mobile;
   shell.classList.toggle("mobile",mobile);
   document.body.classList.toggle("mobile-mode",mobile);
-  $("modePc").setAttribute("aria-pressed",mobile?"false":"true");
-  $("modeMobile").setAttribute("aria-pressed",mobile?"true":"false");
+  if($("modePc"))$("modePc").setAttribute("aria-pressed",mobile?"false":"true");
+  if($("modeMobile"))$("modeMobile").setAttribute("aria-pressed",mobile?"true":"false");
   if(saved) renderScreen({preserve:true,saved:saved});
   else renderScreen();
 }
-$("modePc").addEventListener("click",function(){setMode(false);});
-$("modeMobile").addEventListener("click",function(){setMode(true);});
+if($("modePc"))$("modePc").addEventListener("click",function(){setMode(false);});
+if($("modeMobile"))$("modeMobile").addEventListener("click",function(){setMode(true);});
 function bellGo(){ go(DEPTS[state.dept].bell); }
 $("pcBell").addEventListener("click",bellGo);
 $("mBell").addEventListener("click",bellGo);

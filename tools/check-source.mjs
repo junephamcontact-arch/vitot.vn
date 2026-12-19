@@ -24,5 +24,22 @@ for(const file of b64Files){
   const buf=Buffer.from(fs.readFileSync(file,'utf8'),'base64');
   if(!buf.length){console.error('Ảnh .b64 rỗng/hỏng',path.relative(root,file));errors++;}
 }
+// Thanh demo đã bỏ khỏi index: JS còn chạm các id này phải guard null,
+// nếu không app sập trắng trước khi vẽ màn đăng nhập (lỗi live 19/12).
+const demoBarIds=['tbNote','themeBtn','themeLbl','modePc','modeMobile'];
+const indexHtml=fs.readFileSync(path.join(root,'index.html'),'utf8');
+for(const id of demoBarIds){
+  if(indexHtml.includes(`id="${id}"`)){console.error('index còn thanh demo',id);errors++;}
+}
+for(const ref of files.filter(f=>f.endsWith('.js'))){
+  const lines=fs.readFileSync(path.join(root,ref),'utf8').split('\n');
+  lines.forEach((line,i)=>{
+    for(const id of demoBarIds){
+      if(line.includes(`$("${id}").`)&&!line.includes(`if($("${id}"))`)&&!line.includes(`$("${id}")?.`)){
+        console.error('Chạm id thanh demo chưa guard null',ref+':'+(i+1),id);errors++;
+      }
+    }
+  });
+}
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');

@@ -375,8 +375,8 @@ function renderNav(){
   $("sideVer").textContent=APP_VER; $("sideUser").textContent=d.user; $("sideRole").textContent=d.role;
   $("sideAvatar").textContent=d.initial; $("headUser").textContent=d.user; $("headRole").textContent=d.role; $("headAvatar").textContent=d.initial;
   $("mVer").textContent=APP_VER;
-  $("tbNote").textContent=d.name+" · "+d.user;
-  document.title="Giao diện "+d.name+" Vitot";
+  if($("tbNote"))$("tbNote").textContent=d.name+" · "+d.user;
+  document.title=d.name+" · VITOT FOOD";
   var h="";
   function badgeFor(it){
     return isAdminLike() ? adminBadge(it[0])
