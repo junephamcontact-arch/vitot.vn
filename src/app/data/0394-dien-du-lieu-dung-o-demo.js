@@ -196,7 +196,7 @@
 
   /* ---------- Đổ dataset vào đúng state demo ---------- */
   function applyPeople(){
-    var people=rows("hr.people").filter(function(r){return r.name;});
+    var people=rows("hr.people").filter(function(r){return r.name&&!r.deleted&&!/đã xóa|da xoa|deleted/i.test(String(r.status||""));});
     if(!people.length){
       /* v40 dự phòng: bảng staff thô từ db.nhanvien (đã lọc cột
          nhạy cảm phía server) khi hr.people chưa có dòng. */
@@ -218,7 +218,7 @@
             ||(r.pin_set?"Đã đặt":"Chưa đặt"),
           keyStatus:r.keyStatus||r.key_status
             ||(r.key_set?"Đã cài":"Chưa cài")};
-      }).filter(function(r){return r.name;});
+      }).filter(function(r){return r.name&&!/đã xóa|da xoa|deleted/i.test(String(r.status||""));});
     }
     if(!people.length)return;
     state.pinValues={};
@@ -244,7 +244,9 @@
         phone:r.phone||"",dob:r.dob||"",address:r.address||"",
         gmail:r.gmail||"",startDate:r.startDate||r.joined||"",
         workTime:r.workTime||"",baseSalary:num(r.baseSalary),
-        status:r.status||""};
+        status:r.status||"",
+        employmentStatus:/nghỉ|nghi/i.test(String(r.status||r.employmentStatus||""))
+          ?"Nghỉ việc":"Đang làm"};
     });
     function names(dept){return people.filter(function(r){
       return deptKey(r.dept)===dept;}).map(function(r){return r.name;});}
@@ -1048,19 +1050,29 @@
         var ord=(state.orders||[]).filter(function(o){
           return o.stage==="done"&&(!shipName||o.ship===shipName);})[0];
         if(ord)body={action:"order-transition",id:ord.code,to:"ĐÃ THU TIỀN"};
-      }else if(/^(Thêm|Sửa) nhân sự$/.test(String(label||""))
-          ||/^form:(Thêm|Sửa) nhân sự$/.test(kind)){
-        /* v43: nhân sự ghi thật Neon Nhân viên qua staff-upsert,
-           không chỉ snapshot riêng bị applyPeople ghi đè khi tải lại. */
+      }else if(/^(Thêm|Sửa) nhân sự(\s*·.*)?$/.test(String(label||""))
+          ||/^form:(Thêm|Sửa) nhân sự(\s*·.*)?$/.test(kind)){
+        /* v43+v47: form sửa có tiêu đề "Sửa nhân sự · <tên>".
+           Phải gửi staff-upsert thật kèm mã nguồn + bộ phận/vai trò
+           cũ; nếu không, bảng chỉ đổi tạm rồi tải lại bị nguồn
+           backend/Neon ghi đè về bộ phận/vai trò cũ. */
         var f=fields||{};
+        var src=state.__staffEditSource||{};
+        var isEdit=/Sửa nhân sự/.test(String(label||kind||""));
         if(f.name)body={action:"staff-upsert",name:f.name,
-          origName:f.__origName||"",dept:f.dept||"",role:f.role||"",
+          id:isEdit?(src.sourceId||""):"",
+          sourceId:isEdit?(src.sourceId||""):"",
+          origName:f.__origName||(isEdit?src.origName||"":""),
+          origDept:isEdit?(src.origDept||f.__origDept||""):"",
+          origRole:isEdit?(src.origRole||f.__origRole||""):"",
+          dept:f.dept||"",role:f.role||"",
           phone:f.phone||"",dob:f.dob||"",address:f.address||"",
           gmail:f.gmail||"",joined:f.joined||"",
           employmentStatus:f.employmentStatus||"",
           workForm:f.workForm||"",workTime:f.workTime||"",
           contractType:f.contractType||"",contractEnd:f.contractEnd||"",
-          docDue:f.docDue||"",base:f.base||""};
+          docDue:f.docDue||"",base:f.base||f.baseSalary||"",
+          baseSalary:f.baseSalary||f.base||""};
       }else if(kind==="ship-result"||kind==="ship-result-reason"){
         var parts=String(arg||"").split("|");
         var to=/Hoàn/.test(parts[1]||"")?"HOÀN"
@@ -1077,7 +1089,41 @@
           +(j&&j.neon?" Neon Nhân viên":"")
           +((j&&j.record&&j.record.pinAutoIssued)
             ?" · Mã đăng nhập đã tự cấp, bấm PIN để xem/Copy":""));
-      if(body.action==="staff-upsert")load(true);
+      if(body.action==="staff-upsert"){
+        var rec=j&&j.record;
+        if(rec){
+          var sid=rec.sourceId||rec.legacyId||rec.id||body.sourceId||"";
+          var person=(state.ktRoster||[]).filter(function(x){
+            return sid&&(x.sourceId===sid||x.legacyId===sid||x.id===sid);
+          })[0]||(state.ktRoster||[]).filter(function(x){
+            return x.name===(body.origName||body.name); })[0];
+          if(person){
+            person.id=sid||person.id;person.sourceId=sid;
+            person.legacyId=sid;person.name=rec.name||body.name;
+            person.dept=deptKey(rec.dept||body.dept);
+            person.role=rec.role||body.role;
+            if(state.ktOpen)state.ktOpen["nhan-su"]=person.dept+"|"+person.name;
+          }
+          state.staffList=(state.staffList||[]).filter(function(x){
+            return x.name!==(body.origName||body.name); });
+          state.staffList.push({name:rec.name||body.name,
+            role:rec.role||body.role,dept:deptKey(rec.dept||body.dept)});
+          renderNav();renderScreen({preserve:true});
+          var me=window.VITOT_AUTH_USER||{};
+          if(me.name===(body.origName||body.name)
+              &&deptKey(rec.dept||body.dept)!==state.dept){
+            /* Tự đổi bộ phận: tải lại trang chủ để menu/quyền/route
+               lấy đúng bộ phận mới từ phiên, không giữ menu cũ. */
+            setTimeout(function(){location.replace("/");},350);
+            return;
+          }
+          if(me.name===(body.origName||body.name)&&DEPTS[state.dept]){
+            DEPTS[state.dept].role=rec.role||body.role;
+            me.role=rec.role||body.role;renderNav();
+          }
+        }
+        load(true);
+      }
     }).catch(function(e){
       if(body.action==="staff-upsert"&&typeof toast==="function")
         toast("err","Chưa lưu được nhân sự vào database: "
@@ -1189,6 +1235,8 @@
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify({id:sourceId,name:person.name,dept:person.dept,role:person.role})})
         .then(function(r){return r.json().catch(function(){return{};}).then(function(j){
+          if(r.status===401&&typeof window.vitotSessionExpired==="function")
+            window.vitotSessionExpired(j.error);
           if(!r.ok||!j.pin)throw new Error(j.error||"Chưa xem được PIN");
           val=String(j.pin);return val;});})
         .finally(function(){busy=false;});
@@ -1206,9 +1254,73 @@
       .catch(function(e){toast("err",e.message);});
     });
   }
+  function openStaffDelete(arg){
+    var target={};
+    try{target=JSON.parse(decodeURIComponent(String(arg||"")));}catch(e){}
+    var sid=/^staff-[a-z0-9-]+$/i.test(String(target.sourceId||target.id||""))
+      ?String(target.sourceId||target.id):"";
+    var person=(state.ktRoster||[]).filter(function(x){
+      return sid&&String(x.sourceId||x.legacyId||x.id||"")===sid;})[0]
+      ||(state.ktRoster||[]).filter(function(x){
+        return x.name===target.name&&x.dept===target.dept
+          &&(!target.role||x.role===target.role)
+          &&(!target.phone||String(x.phone||"")===String(target.phone));})[0];
+    if(!person){toast("err","Chưa tìm thấy đúng dòng nhân sự để xóa");return;}
+    var me=window.VITOT_AUTH_USER||{};
+    if(!(state.dept==="hcns"||state.dept==="admin"||me.admin)){
+      toast("err","Chỉ HCNS/Admin mới xóa nhân sự được");return;
+    }
+    var dup=(state.ktRoster||[]).filter(function(x){
+      return x.name===person.name&&x.dept===person.dept;}).length;
+    var busy=false;
+    openModal("Xóa nhân sự · "+person.name,
+      deptLabel(person.dept)+" · "+person.role+" · "+(person.employmentStatus||person.status||"Đang làm"),
+      '<p class="report-note">Xác nhận xóa <b>'+esc(person.name)+'</b> thuộc bộ phận <b>'
+      +esc(deptLabel(person.dept))+'</b>. Đây là xóa mềm: dòng này biến mất khỏi Nhân sự, '
+      +'mã đăng nhập bị khóa, nhưng lịch sử chấm công/lương/hồ sơ và nhật ký vẫn được giữ. '
+      +'Không xóa cứng dữ liệu vận hành.</p>'
+      +(dup>1?'<p class="report-note">Đang có '+dup+' dòng trùng tên + bộ phận. '
+        +'Chỉ đúng dòng đang bấm mới bị xóa, các dòng còn lại giữ nguyên.</p>':"")
+      +'<div class="field" data-field="deleteReason"><label>Lý do xóa</label>'
+      +'<textarea id="staffDeleteReason" rows="3" placeholder="Ví dụ: Dòng trùng Phạm Nhật, giữ dòng còn lại"></textarea></div>'
+      +'<p class="report-note" id="staffDeleteNote">Thao tác được ghi nhật ký người xóa, thời gian và lý do.</p>'
+      +'<div class="pin-row"><button type="button" class="btn gray sm" id="staffDeleteCancel">'
+      +'<span class="btn-label">Hủy</span></button>'
+      +'<button type="button" class="btn danger sm" id="staffDeleteConfirm">'
+      +ic("trash","sm")+'<span class="btn-label">Xóa nhân sự</span></button></div>',"",null);
+    $("staffDeleteCancel").addEventListener("click",function(){closeModal();});
+    $("staffDeleteConfirm").addEventListener("click",function(){
+      if(busy)return; busy=true;
+      var btn=$("staffDeleteConfirm"),note=$("staffDeleteNote");
+      btn.disabled=true; btn.querySelector(".btn-label").textContent="Đang xóa…";
+      var reason=String(($("staffDeleteReason")||{}).value||"").trim()
+        ||(dup>1?"Xóa dòng nhân sự trùng":"Nhân sự không còn sử dụng");
+      window.vitotApiFetch("/api/workflow",{action:"staff-delete",confirm:true,
+        id:sid||person.id||"",sourceId:sid,legacyId:sid,name:person.name,
+        dept:person.dept,role:person.role,phone:person.phone||"",reason:reason})
+      .then(function(j){
+        closeModal();
+        state.ktRoster=(state.ktRoster||[]).filter(function(x){return x!==person;});
+        state.staffList=(state.staffList||[]).filter(function(x){
+          return !(x.name===person.name&&x.dept===person.dept&&dup<=1);});
+        if(state.ktOpen&&state.ktOpen["nhan-su"]===person.dept+"|"+person.name)
+          state.ktOpen["nhan-su"]="";
+        renderScreen({preserve:true});
+        toast("ok","Đã xóa mềm "+person.name+" · "+deptLabel(person.dept)
+          +" · lịch sử vẫn được giữ");
+        load(true);
+      }).catch(function(e){
+        busy=false; btn.disabled=false;
+        btn.querySelector(".btn-label").textContent="Xóa nhân sự";
+        if(note)note.textContent="Chưa xóa được: "+(e.message||e);
+        toast("err","Chưa xóa được nhân sự: "+(e.message||e));
+      });
+    });
+  }
   var origHandleAct=handleAct;
   handleAct=function(kind,arg,label,el){
     if(kind==="pin-view"){openRealPinView(arg);return;}
+    if(kind==="hr-staff-delete"){openStaffDelete(arg);return;}
     if(ADD_FORMS[kind]){openAddForm(kind);
       persist(kind,label||kind,{});return;}
     if(kind==="kt-cashier-confirm"){
@@ -1238,6 +1350,8 @@
         if(input&&!/pin|password/i.test(key))fields[key]=input.value;
       });
       if(origFields.name)fields.__origName=origFields.name;
+      if(origFields.dept)fields.__origDept=origFields.dept;
+      if(origFields.role)fields.__origRole=origFields.role;
       var out=onOk();
       if(!/PIN/i.test(String(title||""))){
         persist("form:"+String(title||"").slice(0,60),
@@ -1286,6 +1400,7 @@
   }
   var loadQueued=false,retryTimer=null;
   function load(force){
+    if(!document.body.classList.contains("authed"))return;
     if(loading){if(force)loadQueued=true;return;}
     if(!force&&loadedDept===state.dept&&Date.now()-loadedAt<TTL){
       fillKpis(); enhanceTables(); return;

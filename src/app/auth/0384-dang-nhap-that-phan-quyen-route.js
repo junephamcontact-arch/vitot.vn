@@ -10,7 +10,8 @@
 (function(){
   try{APP_VER="App nội bộ "+(window.VITOT_APP_VERSION||"v1.191226.2");}catch(e){}
   var authUser=null, authDept="", authBusy=false, locWatchId=null,
-      locOk=false, lastActivityPing=0, routeReady=false;
+      locOk=false, lastActivityPing=0, routeReady=false,
+      forceHomeAfterLogin=false;
 
   function deviceId(){
     /* Thiết bị chính dựa vào deviceId ổn định. localStorage bị chặn
@@ -227,7 +228,29 @@
     }
   }
 
+  /* Đăng xuất / hết phiên / mở thẳng link cũ khi chưa đăng nhập:
+     luôn về trang chủ đăng nhập "/" và xóa route bộ phận cũ.
+     Đăng nhập kế tiếp vào đúng trang chủ của bộ phận tài khoản,
+     không quay lại màn trước đó (ví dụ /ship/anh-bill). */
+  function clearAuthForLogin(){
+    authUser=null; window.VITOT_AUTH_USER=null; authDept="";
+    locOk=false; routeReady=false; forceHomeAfterLogin=true;
+    lastHistoryKey=null; historyReady=false;
+    if(locWatchId!=null&&navigator.geolocation){
+      try{navigator.geolocation.clearWatch(locWatchId);}catch(e){}
+      locWatchId=null;
+    }
+    try{sessionStorage.removeItem("vt-update-restore");}catch(e){}
+    try{sessionStorage.removeItem("vt-update-target");}catch(e){}
+    try{
+      if(typeof clearScreenViewMemory==="function")
+        clearScreenViewMemory();
+    }catch(e){}
+    hideLoc();
+    try{history.replaceState({vt:1,dept:"",screen:""},"","/");}catch(e){}
+  }
   function openLogin(msg){
+    clearAuthForLogin();
     ensureAuthOverlays();
     document.body.classList.remove("authed");
     $("loginMain").hidden=false;
@@ -244,6 +267,9 @@
   }
   window.ensureOverlays=ensureAuthOverlays;
   window.openLogin=openLogin;
+  window.vitotSessionExpired=function(msg){
+    openLogin(msg||"Phiên đã hết hạn, nhập PIN để đăng nhập lại.");
+  };
   window.openLocGate=function(){checkLocation(true);};
 
   function submitLogin(){
@@ -401,8 +427,10 @@
     applyIdentity();
     var route=parseRoute();
     var home=DEPTS[authDept].home;
-    var target=(route.dept===authDept&&route.screen&&screenAllowed(route.screen))
-      ?route.screen:home;
+    var freshLogin=forceHomeAfterLogin;
+    var target=(!freshLogin&&route.dept===authDept&&route.screen
+      &&screenAllowed(route.screen))?route.screen:home;
+    forceHomeAfterLogin=false;
     state.dept=authDept;
     state.screen=target;
     document.body.classList.add("authed");
@@ -417,21 +445,18 @@
     lastHistoryKey=authDept+":"+state.screen;
     if(typeof toast==="function")
       toast("ok",authUser.name+" đã đăng nhập · "+DEPTS[authDept].name);
+    if(freshLogin&&typeof window.vitotReloadData==="function")
+      setTimeout(function(){window.vitotReloadData();},0);
     return checkLocation(false).then(function(){watchLocation();return true;});
   }
 
   function doLogout(){
-    api("/api/auth/logout",{method:"POST",body:{}}).catch(function(){})
-      .then(function(){
-        authUser=null; window.VITOT_AUTH_USER=null; authDept=""; locOk=false; routeReady=false;
-        if(locWatchId!=null&&navigator.geolocation){
-          try{navigator.geolocation.clearWatch(locWatchId);}catch(e){}
-          locWatchId=null;
-        }
-        hideLoc();
-        try{history.replaceState({vt:1,dept:"",screen:""},"","/");}catch(e){}
-        openLogin("");
-      });
+    var request=api("/api/auth/logout",{method:"POST",body:{}})
+      .catch(function(){});
+    /* Về trang chủ đăng nhập ngay, không giữ route bộ phận cũ
+       trong lúc chờ máy chủ xác nhận đăng xuất. */
+    openLogin("");
+    return request;
   }
   window.vitotLogout=doLogout;
 
@@ -547,6 +572,14 @@
     lastHistoryKey=key;
   };
   window.syncHistory=syncHistory;
+  /* Nút Back sau đăng xuất/hết phiên không được mở lại route
+     bộ phận cũ phía sau màn đăng nhập. */
+  window.addEventListener("popstate",function(){
+    if(authUser)return;
+    try{history.replaceState({vt:1,dept:"",screen:""},"","/");}catch(e){}
+    var login=$("loginOverlay");
+    if(!login||!login.classList.contains("on"))openLogin("");
+  });
 
   /* ---------- PC/Mobile theo bề rộng thật ---------- */
   var lastMobile=null;
@@ -570,10 +603,8 @@
     lastActivityPing=now;
     api("/api/auth/activity",{method:"POST",body:{}})
       .catch(function(e){
-        if(e.status===401){
-          authUser=null; authDept="";
+        if(e.status===401)
           openLogin(e.message||"Đã tự đăng xuất do không sử dụng — vui lòng đăng nhập lại.");
-        }
       });
   }
   ["pointerdown","keydown","touchstart"].forEach(function(ev){

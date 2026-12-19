@@ -378,7 +378,15 @@ document.addEventListener("change",function(e){
     =hrDocNoteHTML(hrDocRead().missing);
 });
 function hrCanEdit(){
-  return state.dept==="hcns"||state.dept==="admin";
+  return state.dept==="hcns"||state.dept==="admin"
+    ||!!(window.VITOT_AUTH_USER&&window.VITOT_AUTH_USER.admin);
+}
+function hrCanDeleteStaff(){ return hrCanEdit(); }
+function hrStaffDeleteArg(p){
+  return encodeURIComponent(JSON.stringify({
+    id:p.sourceId||p.legacyId||p.id||"",sourceId:p.sourceId||p.legacyId||"",
+    name:p.name||"",dept:p.dept||"",role:p.role||"",phone:p.phone||"",
+    status:hrEmploymentStatus(p)}));
 }
 function hrActor(){
   var d=DEPTS[state.dept];
@@ -746,6 +754,9 @@ function hrStaffHTML(admin){
     }
     if(hrCanEdit())
       acts.push(["Sửa","hr-staff-edit",id,"tinted","edit"]);
+    if(hrCanDeleteStaff())
+      acts.push(["Xóa","hr-staff-delete",hrStaffDeleteArg(p),
+        "danger-tinted","trash","text"]);
     if(hrProfileMissing(p).length)
       acts.push(["Nhắc","hr-remind","profile|"+id,
         "gray","bell"]);
@@ -807,6 +818,9 @@ function hrStaffHTML(admin){
         hrId(cur),"tinted","file"]);
       dacts.push(["Cập nhật hồ sơ","hr-doc-edit",
         hrId(cur),"tinted","check"]);
+      if(hrCanDeleteStaff())
+        dacts.push(["Xóa nhân sự","hr-staff-delete",
+          hrStaffDeleteArg(cur),"danger-tinted","trash","text"]);
     }
     if(hrProfileMissing(cur).length)
       dacts.push(["Nhắc điền thông tin","hr-remind",
@@ -896,7 +910,7 @@ function hrStaffHTML(admin){
     pill(state.ktRoster.length+" người","grey")
       +pill(dangLam+" đang làm","green")
       +(nghiViec?pill(nghiViec+" nghỉ việc","grey"):"")
-      +(hrCanEdit()?pill("HCNS/Admin thêm · sửa","blue")
+      +(hrCanEdit()?pill("HCNS/Admin thêm · sửa · xóa","blue")
         :pill("Chỉ xem · nhắc HCNS","amber")),
     listSearchHTML(
       "Tìm họ tên, SĐT, Gmail, bộ phận không dấu…")
@@ -1656,6 +1670,7 @@ function hrRenamePerson(p,newName){
 }
 function hrOpenAddStaff(){
   if(!hrGuard()) return;
+  state.__staffEditSource=null;
   var depts=hrDeptOptions();
   var fields=[
     ["name","Tên tài khoản nhân sự","text","",
@@ -1791,6 +1806,9 @@ function hrOpenEditStaff(arg){
   if(!hrGuard()) return;
   var p=hrPerson(arg); if(!p) return;
   hrInit(p);
+  state.__staffEditSource={
+    sourceId:p.sourceId||p.legacyId||p.id||"",
+    origName:p.name,origDept:p.dept,origRole:p.role};
   var depts=hrDeptOptions();
   var fields=[
     ["name","Tên tài khoản nhân sự","text",p.name,"",1],
@@ -1864,11 +1882,37 @@ function hrOpenEditStaff(arg){
       p.baseSalary=newBase;
       state.workForms=state.workForms||{};
       state.workForms[newName]=v.workForm;
+      /* Bảng/chi tiết/menu liên quan dùng nhiều danh sách gương:
+         cập nhật tất cả ngay, không chờ tải lại mới đổi bộ phận. */
+      state.staffList=(state.staffList||[]).filter(function(x){
+        return x.name!==oldName; });
+      state.staffList.push({name:newName,role:role,dept:dept});
+      function syncDeptNames(list,deptKey){
+        if(!Array.isArray(list))return;
+        var i=list.indexOf(oldName);
+        if(i>=0)list.splice(i,1);
+        if(dept===deptKey&&list.indexOf(newName)<0)list.push(newName);
+      }
+      try{syncDeptNames(SALE9,"sale");}catch(e){}
+      try{syncDeptNames(SHIP5,"ship");}catch(e){}
+      try{syncDeptNames(KHO_STAFF,"kho");}catch(e){}
       if(dept==="sale"){
         var sp=(state.salePeople||[]).filter(function(x){
           return x.name===newName; })[0];
+        if(!sp&&Array.isArray(state.salePeople)){
+          sp={name:newName,workHours:p.workTime||"",mode:v.workForm,
+            today:{orders:0,lead:0,newOrders:0,rev:0,
+              reported:false,reportTime:"",note:"",edited:""},
+            month:{orders:0,lead:0,newOrders:0,rev:0,revTarget:0,
+              ordersTarget:0,profit:0,profitTarget:0},
+            attitude:[0,0,0,0],attitudeBy:"",errors:[],review:null};
+          state.salePeople.push(sp);
+        }
         if(sp){ sp.mode=v.workForm;
           if(p.workTime) sp.workHours=p.workTime; }
+      }else if(Array.isArray(state.salePeople)){
+        state.salePeople=state.salePeople.filter(function(x){
+          return x.name!==newName; });
       }
       /* Lương cơ bản ở Nhân sự là nguồn của cột (1):
          kỳ chưa chốt cập nhật ngay, kỳ đã chốt giữ số cũ */

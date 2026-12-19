@@ -1466,18 +1466,65 @@ async function neonStaffWrite(action, rec, body) {
     pin text NOT NULL DEFAULT '', status text NOT NULL DEFAULT '',
     phone text NOT NULL DEFAULT '')`);
   await neonQuery(c, "ALTER TABLE staff ADD COLUMN IF NOT EXISTS phone text NOT NULL DEFAULT ''");
+  await neonQuery(c, 'ALTER TABLE staff ADD COLUMN IF NOT EXISTS deleted_at timestamptz');
+  await neonQuery(c, "ALTER TABLE staff ADD COLUMN IF NOT EXISTS deleted_by text NOT NULL DEFAULT ''");
+  await neonQuery(c, "ALTER TABLE staff ADD COLUMN IF NOT EXISTS delete_reason text NOT NULL DEFAULT ''");
   const name = String(rec.name || body.name || '').trim();
   const dept = staffDeptLabel(rec.dept || body.dept);
   const origName = String(body.origName || '').trim();
+  const origDept = staffDeptLabel(body.origDept || dept);
   if (action === 'delete') {
-    let rows = await neonQuery(c,
-      'DELETE FROM staff WHERE legacy_id = $1 RETURNING legacy_id, full_name, dept',
-      [String(rec.legacyId || rec.id || '')]);
-    if (!rows.length && name) rows = await neonQuery(c,
-      'DELETE FROM staff WHERE full_name = $1 AND dept = $2 RETURNING legacy_id, full_name, dept',
-      [name, dept]);
-    return { source: 'neon-nhanvien', deleted: rows.length,
-      legacyId: rows[0] ? rows[0].legacy_id : '' };
+    /* v45 xóa mềm đúng một dòng: ưu tiên mã nguồn; thiếu mã mà
+       trùng tên+bộ phận thì báo mơ hồ, tuyệt đối không xóa cả hai
+       và không DELETE cứng khỏi Neon. */
+    const wantedId = staffSourceIdOf(rec) || staffSourceIdOf(body);
+    let candidates = [];
+    if (wantedId) candidates = await neonQuery(c,
+      `SELECT legacy_id, full_name, dept, role, phone, status, deleted_at
+       FROM staff WHERE legacy_id=$1`, [wantedId]);
+    else if (name) {
+      candidates = await neonQuery(c,
+        `SELECT legacy_id, full_name, dept, role, phone, status, deleted_at
+         FROM staff WHERE full_name=$1 AND dept=$2
+           AND deleted_at IS NULL AND COALESCE(status,'') NOT ILIKE '%đã xóa%'
+         ORDER BY row_no, id`, [name, dept]);
+      const role = String(body.role || rec.role || '').trim();
+      const phone = String(body.phone || rec.phone || '').trim();
+      if (candidates.length > 1 && (role || phone)) {
+        const narrowed = candidates.filter(r =>
+          (!role || String(r.role || '') === role)
+          && (!phone || String(r.phone || '') === phone));
+        if (narrowed.length) candidates = narrowed;
+      }
+      if (candidates.length > 1) {
+        const e = new Error('Có ' + candidates.length + ' dòng trùng '
+          + name + ' · ' + dept + ' nhưng dòng đang bấm chưa có mã nguồn. '
+          + 'Chưa xóa dòng nào để tránh xóa nhầm; tải lại Nhân sự rồi bấm Xóa đúng dòng.');
+        e.status = 409; throw e;
+      }
+    }
+    const target = candidates[0] || null;
+    if (!target) return { source:'neon-nhanvien', softDeleted:false,
+      deleted:0, legacyId:wantedId || '', remainingDuplicates:0 };
+    if (target.deleted_at || /đã xóa|deleted/i.test(String(target.status || '')))
+      return { source:'neon-nhanvien', softDeleted:true, alreadyDeleted:true,
+        deleted:0, legacyId:target.legacy_id, remainingDuplicates:0 };
+    const rows = await neonQuery(c,
+      `UPDATE staff SET status='Đã xóa', deleted_at=now(),
+         deleted_by=$2, delete_reason=$3
+       WHERE legacy_id=$1 AND deleted_at IS NULL
+       RETURNING legacy_id, full_name, dept, deleted_at`,
+      [target.legacy_id, String(body.__actor || '').slice(0,120),
+       String(body.reason || '').slice(0,300)]);
+    const remain = await neonQuery(c,
+      `SELECT count(*)::int AS n FROM staff
+       WHERE full_name=$1 AND dept=$2 AND legacy_id<>$3
+         AND deleted_at IS NULL AND COALESCE(status,'') NOT ILIKE '%đã xóa%'`,
+      [target.full_name, target.dept, target.legacy_id]);
+    return { source:'neon-nhanvien', softDeleted:rows.length > 0,
+      deleted:rows.length, legacyId:target.legacy_id,
+      sourceId:target.legacy_id,
+      remainingDuplicates:Number(remain[0] && remain[0].n) || 0 };
   }
   const status = /nghỉ|nghi/i.test(String(rec.status || body.status || body.employmentStatus || ''))
     ? 'Nghỉ' : 'Đang làm';
@@ -1488,10 +1535,24 @@ async function neonStaffWrite(action, rec, body) {
      Chỉ đọc pin phía server để kiểm trùng/giải mã nội bộ, không trả ra. */
   let existing = [];
   if (wantedId) existing = await neonQuery(c,
-    'SELECT legacy_id, row_no, pin FROM staff WHERE legacy_id=$1', [wantedId]);
+    'SELECT legacy_id, row_no, pin FROM staff WHERE legacy_id=$1 AND deleted_at IS NULL AND COALESCE(status,\'\') NOT ILIKE \'%đã xóa%\'', [wantedId]);
   if (!existing.length && (origName || name)) existing = await neonQuery(c,
-    'SELECT legacy_id, row_no, pin FROM staff WHERE full_name=$1 AND dept=$2',
-    [origName || name, dept]);
+    'SELECT legacy_id, row_no, pin, role, phone FROM staff WHERE full_name=$1 AND dept=$2 AND deleted_at IS NULL AND COALESCE(status,\'\') NOT ILIKE \'%đã xóa%\' ORDER BY row_no, id',
+    [origName || name, origName ? origDept : dept]);
+  if (!wantedId && existing.length > 1) {
+    const origRole = String(body.origRole || '').trim();
+    const phone0 = String(body.phone || rec.phone || '').trim();
+    const narrowed = existing.filter(r =>
+      (!origRole || String(r.role || '') === origRole)
+      && (!phone0 || String(r.phone || '') === phone0));
+    if (narrowed.length) existing = narrowed;
+  }
+  if (!wantedId && existing.length > 1) {
+    const e = new Error('Có ' + existing.length + ' dòng trùng '
+      + (origName || name) + ' · ' + origDept
+      + ' nhưng chưa có mã nguồn để sửa đúng dòng. Chưa sửa dòng nào.');
+    e.status = 409; throw e;
+  }
   const cur = existing[0] || null;
   let autoPin = '', pinAutoIssued = false;
   if (!cur || !String(cur.pin || '').trim()) {
@@ -2475,11 +2536,14 @@ function hrNormKey(v) {
 }
 function hrSamePerson(a, b) {
   if (!a || !b) return false;
+  const asid = staffSourceIdOf(a), bsid = staffSourceIdOf(b);
+  if (asid && bsid) return asid === bsid;
   const aid = String(a.id || a.staffId || ''), bid = String(b.id || b.staffId || '');
   if (aid && bid && aid === bid) return true;
   const an = hrNormKey(a.name), bn = hrNormKey(b.name);
   if (!an || an !== bn) return false;
-  const ad = hrNormKey(a.dept), bd = hrNormKey(b.dept);
+  const ad = canonicalDeptKey(a.dept || a.boPhan || '');
+  const bd = canonicalDeptKey(b.dept || b.boPhan || '');
   return !ad || !bd || ad === bd;
 }
 function hrDatasetSummary(key, ds) {
@@ -3669,31 +3733,90 @@ async function handleWorkflow(req,res,url){
         needWrite();
         if(act==='staff-delete'||body.delete===true){
           needConfirm('Xóa nhân sự');
-          const cur=hrFindRecord(w.staff,body)
-            ||w.staff.find(x=>body.name&&hrSamePerson(x,body))
-            ||{id:hrCleanText(body.id||body.staffId,80),name:hrCleanText(body.name,120),
-               dept:hrCleanText(body.dept,60)};
-          const neon=await neonStaffWrite('delete',cur,body);
-          const rec=deleteRecord(w.staff,'nhân sự',x=>hrSamePerson(x,body),true);
+          const targetName=hrCleanText(body.name,120);
+          const targetDept=hrCleanText(body.dept,60);
+          const targetId=staffSourceIdOf(body)
+            ||hrCleanText(body.id||body.staffId,80);
+          if(!targetName||!targetDept)
+            bad(400,'Thiếu tên hoặc bộ phận nhân sự cần xóa.');
+          if((user.id&&targetId&&String(user.id)===targetId)
+             ||(hrNormKey(user.name)===hrNormKey(targetName)
+               &&canonicalDeptKey(user.dept)===canonicalDeptKey(targetDept)))
+            bad(400,'Không tự xóa tài khoản đang đăng nhập.');
+          const cur=hrFindRecord(w.staff,{id:targetId})
+            ||w.staff.find(x=>!x.deleted&&hrSamePerson(x,{...body,id:targetId}))
+            ||{id:targetId,name:targetName,dept:targetDept,
+               sourceId:staffSourceIdOf(body),legacyId:staffSourceIdOf(body),
+               role:hrCleanText(body.role,80),phone:hrCleanText(body.phone,30)};
+          const reason=hrCleanText(body.reason,300)
+            ||'Xóa mềm nhân sự theo xác nhận Admin/HCNS';
+          let backend=null, backendError='';
+          const sess=getSession(req);
+          if(sess&&sess.rec&&sess.rec.token){
+            try{
+              const up=await upstream(req,'POST','/api/staff/delete-soft',{
+                id:staffSourceIdOf(body)||'',name:targetName,
+                dept:staffDeptLabel(targetDept),boPhan:staffDeptLabel(targetDept),
+                role:hrCleanText(body.role,80),phone:hrCleanText(body.phone,30),
+                reason,confirm:true},sess.rec.token);
+              if(up.status>=200&&up.status<300)backend=up.json;
+              else if(up.status===409)bad(409,String(up.json&&up.json.error
+                ||'Có dòng nhân sự trùng, chưa xác định đúng dòng để xóa.'));
+              else backendError=String(up.json&&up.json.error||('Backend cũ trả '+up.status));
+            }catch(e){
+              if(e&&e.status===409)throw e;
+              backendError=String(e&&e.message||e);
+            }
+          }
+          let neon=null;
+          if(!backend||!backend.softDeleted){
+            neon=await neonStaffWrite('delete',cur,
+              {...body,id:targetId,__actor:user.name,reason});
+          }
+          const workflowFound=w.staff.some(x=>!x.deleted
+            &&hrSamePerson(x,{...body,id:targetId}));
+          if(!(backend&&backend.softDeleted)&&!(neon&&neon.softDeleted)
+             &&!workflowFound)
+            bad(404,'Không thấy đúng dòng nhân sự này trong database để xóa. Tải lại Nhân sự rồi thử lại.');
+          const rec=deleteRecord(w.staff,'nhân sự',
+            x=>hrSamePerson(x,{...body,id:targetId}),true);
+          rec.id=targetId||rec.id; rec.staffId=rec.id;
+          rec.sourceId=staffSourceIdOf(body)||staffSourceIdOf(rec);
+          rec.legacyId=rec.sourceId; rec.name=targetName; rec.dept=targetDept;
+          rec.status='Đã xóa'; rec.softDeleted=true;
+          wfLog(w,user,'staff-delete-soft',
+            'Xóa mềm nhân sự '+targetName,
+            staffDeptLabel(targetDept)+' · '+reason);
+          connAudit(user,'Xóa mềm nhân sự',null,
+            targetName+' · '+staffDeptLabel(targetDept)+' · '+reason);
           const storage=await connSaveAndWait();
+          legacyStaffCache={at:0,rows:null};
           clearDataCache();
-          return sendJson(req,res,200,{ok:true,record:rec,neon,storage,...wfPublic(w,user,data)});
+          return sendJson(req,res,200,{ok:true,softDeleted:true,
+            record:rec,backend,backendError:backendError||undefined,
+            neon,storage,...wfPublic(w,user,data)});
         }
-        let rec=hrFindRecord(w.staff,body)
-          ||w.staff.find(x=>body.origName&&hrSamePerson(x,{name:body.origName,dept:body.dept}))
-          ||w.staff.find(x=>body.name&&hrSamePerson(x,body));
+        const wantedSourceId=staffSourceIdOf(body);
+        let rec=(wantedSourceId&&w.staff.find(x=>!x.deleted
+            &&staffSourceIdOf(x)===wantedSourceId))
+          ||hrFindRecord(w.staff,body)
+          ||w.staff.find(x=>!x.deleted&&body.origName
+            &&hrSamePerson(x,{name:body.origName,
+              dept:body.origDept||body.dept}))
+          ||w.staff.find(x=>!x.deleted&&body.name
+            &&hrSamePerson(x,body));
         const created=!rec;
         if(created){
           if(!hrCleanText(body.name,120))bad(400,'Thiếu tên nhân sự.');
-          rec={id:hrCleanText(body.id||body.staffId,80)
+          rec={id:wantedSourceId||hrCleanText(body.id||body.staffId,80)
               ||'NV-'+String(++w.seq.staff).padStart(4,'0'),
+            sourceId:wantedSourceId,legacyId:wantedSourceId,
             source:'workflow',createdBy:user.name,createdAt:now,history:[]};
-          w.staff.unshift(rec);
         }
         const fields={};
         const put=(key,value)=>{fields[key]=value;};
         if(hrBodyHas(body,['name']))put('name',hrCleanText(body.name,120));
-        if(hrBodyHas(body,['dept']))put('dept',hrCleanText(body.dept,60));
+        if(hrBodyHas(body,['dept']))put('dept',canonicalDeptKey(hrCleanText(body.dept,60)));
         if(hrBodyHas(body,['role']))put('role',hrCleanText(body.role,80));
         if(hrBodyHas(body,['status','employmentStatus']))
           put('status',hrCleanText(hrBodyPick(body,['status','employmentStatus']),60));
@@ -3726,73 +3849,138 @@ async function handleWorkflow(req,res,url){
         if(hrBodyHas(body,['keyStatus']))
           put('keyStatus',hrStatusText(body.keyStatus,'Đã cài','Chưa cài'));
         if(!fields.name&&!rec.name)bad(400,'Thiếu tên nhân sự.');
-        Object.assign(rec,fields,{staffId:rec.id,deleted:false});
+        const recWrite={...rec,...fields,staffId:rec.id,deleted:false};
         /* v44 tạo lần đầu tự có mã đăng nhập: ưu tiên backend cũ tạo/
            cấp PIN để kiểm trùng cả PIN băm scrypt + mã hóa hai chiều
            + nạp state đăng nhập ngay. Backend không nhận (quyền/bộ
            phận lạ) thì neonStaffWrite dự phòng tự cấp PIN mã hóa. */
-        let backendPin=null;
-        try{
-          const sess=getSession(req);
-          if(sess&&sess.rec&&sess.rec.token){
-            const listUp=await upstream(req,'GET','/api/staff',null,sess.rec.token);
-            const list=listUp.status===200&&listUp.json&&Array.isArray(listUp.json.staff)
-              ?listUp.json.staff:[];
-            const deptLabel=staffDeptLabel(rec.dept||body.dept);
-            const found=list.find(x=>hrNormKey(x.name)===hrNormKey(body.origName||rec.name)
-              &&canonicalDeptKey(x.boPhan||x.dept)===canonicalDeptKey(deptLabel));
-            if(found&&found.id){
-              rec.legacyId=found.id; rec.sourceId=found.id;
-              if(!rec.id||/^NV-/.test(rec.id))rec.id=found.id;
-              rec.staffId=rec.id;
-              if(/chưa|chua/i.test(String(found.pinStatus||''))){
-                for(let attempt=0;attempt<8&&!backendPin;attempt++){
-                  const cand=generateStaffPin(null);
-                  const up=await upstream(req,'POST','/api/staff',
-                    {id:found.id,name:rec.name,boPhan:deptLabel,role:rec.role||'',
-                     pin:cand,active:!/nghỉ|nghi/i.test(String(rec.status||'')),
-                     phone:rec.phone||''},sess.rec.token);
-                  if(up.status>=200&&up.status<300)
-                    backendPin={legacyId:found.id,sourceId:found.id,pinAutoIssued:true,storedPin:encryptStaffPin(cand)};
-                  else if(!/đã có người dùng|da co nguoi dung/i.test(String(up.json&&up.json.error||'')))break;
-                }
-              }else backendPin={legacyId:found.id,sourceId:found.id,pinAutoIssued:false};
-            }else if(created){
-              for(let attempt=0;attempt<8&&!backendPin;attempt++){
-                const cand=generateStaffPin(null);
-                const up=await upstream(req,'POST','/api/staff',
-                  {name:rec.name,boPhan:deptLabel,role:rec.role||'',pin:cand,
-                   active:!/nghỉ|nghi/i.test(String(rec.status||'')),
-                   phone:rec.phone||''},sess.rec.token);
-                if(up.status>=200&&up.status<300){
-                  const list2Up=await upstream(req,'GET','/api/staff',null,sess.rec.token);
-                  const list2=list2Up.json&&Array.isArray(list2Up.json.staff)?list2Up.json.staff:[];
-                  const made=list2.find(x=>hrNormKey(x.name)===hrNormKey(rec.name)
-                    &&canonicalDeptKey(x.boPhan||x.dept)===canonicalDeptKey(deptLabel));
-                  backendPin={legacyId:made?made.id:'',sourceId:made?made.id:'',
-                    pinAutoIssued:true,storedPin:encryptStaffPin(cand)};
-                }else if(!/đã có người dùng|da co nguoi dung/i.test(String(up.json&&up.json.error||'')))break;
-              }
-            }
+        let backendPin=null, backendSaved=null;
+        const sess=getSession(req);
+        if(!sess||!sess.rec||!sess.rec.token)
+          bad(401,'Phiên đã hết hạn, nhập PIN để đăng nhập lại.');
+        const listUp=await upstream(req,'GET','/api/staff',null,sess.rec.token);
+        if(listUp.status!==200||!listUp.json
+            ||!Array.isArray(listUp.json.staff))
+          bad(listUp.status||502,String(listUp.json&&listUp.json.error
+            ||'Chưa đọc được danh sách nhân sự để lưu đúng dòng.'));
+        const list=listUp.json.staff.filter(x=>!x.deleted
+          &&!/đã xóa|deleted/i.test(String(x.status||'')));
+        const deptLabel=staffDeptLabel(recWrite.dept||body.dept);
+        const origDeptLabel=staffDeptLabel(body.origDept||body.dept);
+        let candidates=wantedSourceId
+          ?list.filter(x=>String(x.id||'')===wantedSourceId)
+          :list.filter(x=>hrNormKey(x.name)
+              ===hrNormKey(body.origName||recWrite.name)
+              &&canonicalDeptKey(x.boPhan||x.dept)
+                ===canonicalDeptKey(body.origName?origDeptLabel:deptLabel));
+        if(!wantedSourceId&&candidates.length>1){
+          const narrowed=candidates.filter(x=>
+            (!body.origRole||String(x.role||'')===String(body.origRole))
+            &&(!body.phone||String(x.phone||'')===String(body.phone)));
+          if(narrowed.length)candidates=narrowed;
+        }
+        if(candidates.length>1)
+          bad(409,'Có '+candidates.length+' dòng trùng '
+            +(body.origName||recWrite.name)+' · '+origDeptLabel
+            +' nhưng chưa có mã nguồn để sửa đúng dòng. Chưa sửa dòng nào.');
+        const found=candidates[0]||null;
+        const active=!/nghỉ|nghi/i.test(String(recWrite.status||''));
+        if(found&&found.id){
+          recWrite.legacyId=found.id; recWrite.sourceId=found.id;
+          if(!recWrite.id||/^NV-/.test(recWrite.id))recWrite.id=found.id;
+          recWrite.staffId=recWrite.id;
+          const pinMissing=/chưa|chua/i.test(String(found.pinStatus||''));
+          for(let attempt=0;attempt<8&&!backendSaved;attempt++){
+            const cand=pinMissing?generateStaffPin(null):'';
+            const payload={id:found.id,name:recWrite.name,
+              boPhan:deptLabel,role:recWrite.role||'',
+              active,phone:recWrite.phone||''};
+            if(cand)payload.pin=cand;
+            const up=await upstream(req,'POST','/api/staff',payload,
+              sess.rec.token);
+            if(up.status>=200&&up.status<300){
+              backendSaved=(up.json&&up.json.staff)||{...found,
+                name:recWrite.name,boPhan:deptLabel,dept:recWrite.dept,
+                role:recWrite.role||'',active,phone:recWrite.phone||''};
+              backendPin={legacyId:found.id,sourceId:found.id,
+                pinAutoIssued:!!cand,
+                storedPin:cand?encryptStaffPin(cand):''};
+            }else if(cand&&/đã có người dùng|da co nguoi dung/i
+                .test(String(up.json&&up.json.error||'')))continue;
+            else bad(up.status||502,String(up.json&&up.json.error
+              ||'Chưa lưu được bộ phận/vai trò vào nguồn đăng nhập.'));
           }
-        }catch(e){backendPin=null;}
+          if(!backendSaved)
+            bad(409,'Chưa cấp được mã đăng nhập không trùng, thử lưu lại.');
+        }else{
+          if(body.origName||wantedSourceId)
+            bad(404,'Không thấy đúng dòng nhân sự cũ để sửa. Tải lại Nhân sự rồi thử lại.');
+          for(let attempt=0;attempt<8&&!backendSaved;attempt++){
+            const cand=generateStaffPin(null);
+            const up=await upstream(req,'POST','/api/staff',
+              {name:recWrite.name,boPhan:deptLabel,
+               role:recWrite.role||'',pin:cand,active,
+               phone:recWrite.phone||''},sess.rec.token);
+            if(up.status>=200&&up.status<300){
+              backendSaved=(up.json&&up.json.staff)||null;
+              if(!backendSaved||!backendSaved.id){
+                const list2Up=await upstream(req,'GET','/api/staff',null,
+                  sess.rec.token);
+                const list2=list2Up.json&&Array.isArray(list2Up.json.staff)
+                  ?list2Up.json.staff:[];
+                backendSaved=list2.find(x=>
+                  hrNormKey(x.name)===hrNormKey(recWrite.name)
+                  &&canonicalDeptKey(x.boPhan||x.dept)
+                    ===canonicalDeptKey(deptLabel))||null;
+              }
+              backendPin={legacyId:backendSaved&&backendSaved.id||'',
+                sourceId:backendSaved&&backendSaved.id||'',
+                pinAutoIssued:true,storedPin:encryptStaffPin(cand)};
+            }else if(/đã có người dùng|da co nguoi dung/i
+                .test(String(up.json&&up.json.error||'')))continue;
+            else bad(up.status||502,String(up.json&&up.json.error
+              ||'Chưa tạo được nhân sự trong nguồn đăng nhập.'));
+          }
+          if(!backendSaved)
+            bad(409,'Chưa cấp được mã đăng nhập không trùng, thử lưu lại.');
+        }
         /* v43 ghi thật Neon Nhân viên + chờ hộp bền, lỗi thì báo
            đích danh thay vì toast thành công giả. */
-        const neon=await neonStaffWrite('upsert',rec,{...body,__storedPin:backendPin&&backendPin.storedPin||''});
-        const linkedId=(neon&&neon.legacyId)||(backendPin&&backendPin.legacyId)||'';
-        if(linkedId){rec.legacyId=linkedId;rec.sourceId=linkedId;
-          if(!rec.id||/^NV-/.test(rec.id))rec.id=linkedId;
-          rec.staffId=rec.id;}
-        rec.pinStatus=(neon&&neon.pinStatus)||(backendPin?'Đã đặt':(rec.pinStatus||'Chưa đặt'));
-        rec.pinAutoIssued=!!((neon&&neon.pinAutoIssued)||(backendPin&&backendPin.pinAutoIssued));
-        if(neon&&backendPin)neon.pinAutoIssued=rec.pinAutoIssued;
+        const neon=await neonStaffWrite('upsert',recWrite,
+          {...body,__storedPin:backendPin&&backendPin.storedPin||''});
+        const linkedId=(backendSaved&&backendSaved.id)
+          ||(neon&&neon.legacyId)||(backendPin&&backendPin.legacyId)||'';
+        if(linkedId){recWrite.legacyId=linkedId;recWrite.sourceId=linkedId;
+          if(!recWrite.id||/^NV-/.test(recWrite.id))recWrite.id=linkedId;
+          recWrite.staffId=recWrite.id;}
+        recWrite.pinStatus=(neon&&neon.pinStatus)
+          ||(backendPin?'Đã đặt':(recWrite.pinStatus||'Chưa đặt'));
+        recWrite.pinAutoIssued=!!((neon&&neon.pinAutoIssued)
+          ||(backendPin&&backendPin.pinAutoIssued));
+        if(neon&&backendPin)neon.pinAutoIssued=recWrite.pinAutoIssued;
+        Object.assign(rec,recWrite);
+        if(created)w.staff.unshift(rec);
+        /* Bỏ bản ghi workflow trùng cùng mã nguồn/dòng cũ để bảng
+           không hiện hai bộ phận cho cùng một người sau khi chuyển. */
+        w.staff=w.staff.filter(x=>x===rec||x.deleted
+          ||!(linkedId&&staffSourceIdOf(x)===linkedId));
         touch(rec,act,Object.keys(fields).join(', '));
-        wfLog(w,user,act,(created?'Thêm nhân sự ':'Sửa nhân sự ')+rec.name,
-          [rec.dept,rec.role,neon?'Neon Nhân viên':'hộp bền workflow'].filter(Boolean).join(' · '));
+        wfLog(w,user,act,((body.origName||wantedSourceId)
+            ?'Sửa nhân sự ':'Thêm nhân sự ')+rec.name,
+          [staffDeptLabel(rec.dept),rec.role,
+           neon?'Neon Nhân viên':'hộp bền workflow']
+            .filter(Boolean).join(' · '));
         const storage=await connSaveAndWait();
+        legacyStaffCache={at:0,rows:null};
         clearDataCache();
-        return sendJson(req,res,created&&!body.id?201:200,
-          {ok:true,record:rec,neon,storage,...wfPublic(w,user,data)});
+        if(linkedId){
+          for(const [hash,cached] of tokenUserCache)
+            if(cached&&cached.user&&String(cached.user.id)===linkedId)
+              tokenUserCache.delete(hash);
+        }
+        return sendJson(req,res,(!body.origName&&!wantedSourceId)?201:200,
+          {ok:true,record:rec,backend:backendSaved,neon,storage,
+           ...wfPublic(w,user,data)});
       }
       if(act==='contract-upsert'||act==='contract-delete'){
         needWrite();
@@ -4313,7 +4501,7 @@ async function mergeLegacyStaff(req, sess, datasets) {
         if (up.status !== 200 || !up.json || !Array.isArray(up.json.staff)
             || !up.json.staff.length)
           throw new Error('Backend cũ chưa trả danh sách nhân sự (' + up.status + ').');
-        rows = up.json.staff;
+        rows = up.json.staff.filter(x => !x.deleted && !/đã xóa|deleted/i.test(String(x.status || '')));
         ds.legacySource = up.json.source || '';
       } catch (staffErr) {
         /* v41: HCNS/Quản trị có thể không có quyền settings-staff ở
@@ -4323,7 +4511,7 @@ async function mergeLegacyStaff(req, sess, datasets) {
         if (!/^postgres(ql)?:\/\//i.test(secret)) throw staffErr;
         const got = await neonQuery({ type:'neon', secret, address:secret },
           "SELECT legacy_id AS id, full_name AS name, dept AS bo_phan, role, phone, status, "
-          + "(pin IS NOT NULL AND pin::text <> '') AS pin_set FROM staff ORDER BY row_no, id");
+          + "(pin IS NOT NULL AND pin::text <> '') AS pin_set FROM staff WHERE COALESCE(status,'') NOT ILIKE '%đã xóa%' ORDER BY row_no, id");
         if (!got.length) throw staffErr;
         rows = got.map(x => ({ ...x, boPhan:x.bo_phan, active: !/nghỉ|ngừng|inactive/i.test(String(x.status || '')),
           pinStatus: x.pin_set ? 'Đã đặt' : 'Chưa đặt' }));
@@ -4695,6 +4883,9 @@ async function handleConnections(req, res, url) {
       } else if (dbm[2] === 'update' && req.method === 'POST') {
         out = await neonUpdateRow(conn, tableId, body.key, body.values); action = 'Neon sửa dòng';
       } else if (dbm[2] === 'delete' && req.method === 'POST') {
+        if (/(^|\.)(staff|nhan_vien|employees?|personnel|people)$/i.test(tableId)) {
+          return sendJson(req, res, 409, { error: 'Bảng nhân sự không xóa cứng. Vào Nhân sự bấm Xóa để xóa mềm, giữ lịch sử và nhật ký.' });
+        }
         if (body.confirm !== true) {
           return sendJson(req, res, 400, { error: 'Cần xác nhận xóa dòng.' });
         }
