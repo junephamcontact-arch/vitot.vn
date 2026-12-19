@@ -28562,14 +28562,19 @@ async function adminRevFlows(tk) {
         if (matches.length > 1) return send(res, 400, { error: 'Đơn này đang được giữ ở nhiều cửa hàng — hãy gỡ từ bảng theo dõi để đúng cửa hàng.' });
         if (matches.length === 1) { key = matches[0]; target = claims[key]; }
       }
-      if (user.dept === 'ship' && target && target.shipId !== user.id) return send(res, 403, { error: 'Đơn này không phải của bạn — ship chỉ hủy giữ đơn của mình.' });
-      if (!target) return send(res, 400, { error: user.dept === 'ship' ? 'Đơn này bạn không đang giữ.' : 'Đơn này hiện không có ship nào đang giữ.' });
+      if (user.dept === 'ship' && (!target || target.shipId !== user.id)) {
+        const ownMatches = Object.keys(claims).filter(k => Number(claims[k].orderId) === orderId && claims[k].shipId === user.id);
+        if (ownMatches.length === 1) { key = ownMatches[0]; target = claims[key]; }
+        else if (ownMatches.length > 1) return send(res, 409, { error: 'Đơn này bạn đang giữ ở nhiều cửa hàng — báo Admin gỡ đúng cửa hàng.' });
+      }
+      if (user.dept === 'ship' && target && target.shipId !== user.id) return send(res, 403, { error: `Đơn này đang được Ship ${target.shipName} giữ — bạn chỉ hủy giữ đơn của mình.` });
+      if (!target) return send(res, 404, { error: user.dept === 'ship' ? 'Máy chủ không thấy bạn đang giữ đơn này — đơn có thể đã được gỡ hoặc đã kết thúc.' : 'Đơn này hiện không có ship nào đang giữ.' });
       await shipClaimLegacyStage(target);
       if (user.dept === 'ship' && shipClaimPicked(target)) {
         /* v76: đã quét/chụp ảnh nhưng POS còn 8/9 thì Ship tự hủy giữ
            được trong app; không hủy đơn POS. Đã gửi hàng (2) hoặc trạng
            thái khác thì báo rõ, Vận đơn/Admin gỡ hộ để tránh mất dấu. */
-        const ownKey = shipPosKeyOf(user.id) || (emergencyActive('ship') ? (posSyncCfg().apiKey || '') : '');
+        const ownKey = shipPosKeyOf(user.id) || (posSyncCfg().apiKey || '');
         if (!ownKey) return send(res, 409, { error: 'Chưa kiểm tra được trạng thái POS để hủy giữ — báo Vận đơn/Admin gỡ hộ.' });
         let card = null;
         try { card = await fetchShipReserveCard(ownKey, Number(target.shopId) || shopId, orderId); }
