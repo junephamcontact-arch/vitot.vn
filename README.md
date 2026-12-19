@@ -1,4 +1,4 @@
-# VITOT FOOD — App nội bộ (vitot-vn) v1.201226.36
+# VITOT FOOD — App nội bộ (vitot.onrender.com) v1.201226.37
 
 Demo `giao-dien-admin-vitot-xem-truoc` nguyên văn (SHA-256
 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8f0f7f1bce7bad2d7`, bản v24)
@@ -17,9 +17,11 @@ PC/Mobile: không đổi màu, font, sidebar, thẻ, nút, khoảng cách, bố 
   (`backend/app-cu/server.js` chạy tiến trình con 127.0.0.1 trong cùng
   service, token giữ phía server, cookie `HttpOnly`). Bộ phận lấy từ
   tài khoản; chỉ thấy màn của bộ phận mình. Không thanh chuyển bộ phận demo.
-- Một Render service/repo chạy cả giao diện + backend cũ: mặc định
-  không phụ thuộc `vitot.onrender.com`; `VITOT_UPSTREAM` chỉ là đường
-  dự phòng/rollback khi đặt rõ. `/api/legacy/*` đọc/ghi mặc định mở,
+- Một Render service/repo duy nhất tại `vitot.onrender.com` chạy cả
+  giao diện + backend cũ nội bộ, không gọi chéo `vitot-vn`. Env cũ
+  `VITOT_UPSTREAM` trỏ vitot/vitot-vn bị bỏ qua (không xóa cấu hình);
+  upstream ngoài khác chỉ khi `VITOT_ALLOW_EXTERNAL_UPSTREAM=1`.
+  Đăng nhập chờ `legacyReady` khi backend nội bộ khởi động lạnh. `/api/legacy/*` đọc/ghi mặc định mở,
   quyền do backend cũ quyết định; khóa khẩn cấp `VITOT_WRITES=0`.
   Lịch nền backend cũ mặc định tắt (`VITOT_LEGACY_BACKGROUND=1` mới
   bật) để chạy song song service cũ không trùng lịch. Kế hoạch chuyển
@@ -47,7 +49,7 @@ npm run check   # kiểm tra nguồn, registry 13 bộ phận, không lớp ph�
 npm start       # node server.js (PORT mặc định 3000)
 ```
 
-Kiểm tra sức khỏe: `GET /healthz` trả `version: v1.201226.36`,
+Kiểm tra sức khỏe: `GET /healthz` trả `version: v1.201226.37`,
 `mergedBackend: true`, `writesEnabled`, `legacyReady`, `legacyBackground`.
 Khóa thật chỉ đặt trên Render phía server (xem `.env.example` — danh sách
 tên biến sao chép từ service cũ), không vào Git. Root `package.json` có
