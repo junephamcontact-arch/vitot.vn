@@ -12769,75 +12769,28 @@ function saleOverview(mk) {
    .32 dạng { mode: 'open'|'closed', day } vẫn đọc được: còn hiệu lực
    trong ngày đặt lệnh thì hiểu là manual tương ứng, qua ngày thì về auto. */
 function scheduleWindowState() {
+  /* v52 (June chốt 20/12/2026): bỏ tự động mở thứ 7 và ngày tự mở.
+     Chỉ một công tắc Admin bật/tắt trực tiếp (schedule_window manual).
+     Chưa từng đặt thì mặc định MỞ để nhân viên đăng kí được. */
   const tk = todayKey();
-  const [y, m, d] = tk.split('-').map(Number);
-  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-  const isSat = dow === 6;
   const ov = getSettingJson('schedule_window', null);
-  let mode = 'auto', manualOpen = false;
-  if (ov && ov.mode === 'manual') { mode = 'manual'; manualOpen = !!ov.open; }
-  else if (ov && (ov.mode === 'open' || ov.mode === 'closed') && ov.day === tk) { mode = 'manual'; manualOpen = ov.mode === 'open'; }
-  /* v3.40 (June chốt 13/12/2026): chế độ tự động chỉ mở vào THỨ 7
-     hàng tuần để Sale đăng ký lịch TUẦN TỚI (thứ 2–Chủ nhật kế tiếp).
-     Ngoài thứ 7, đăng ký/sửa lịch tương lai khóa; ngày đã qua luôn
-     khóa. Admin vẫn mở/khóa thủ công từng ngày hoặc khoảng ngày để
-     ghi đè khi cần. Trần hết tháng sau giữ nguyên. */
-  const maxD = new Date(Date.UTC(y, m + 1, 0));
-  const maxDate = maxD.toISOString().slice(0, 10);
-  const lockCfg = attCfg();
-  const daysToSaturday = (6 - dow + 7) % 7;
-  const nextSaturday = addDaysKey(tk, daysToSaturday === 0 ? 7 : daysToSaturday);
-  const openingSaturday = isSat ? tk : nextSaturday;
-  const autoOpenFrom = addDaysKey(openingSaturday, 2); /* thứ 2 tuần tới */
-  const autoOpenTo = addDaysKey(openingSaturday, 8); /* Chủ nhật tuần tới */
-  const manualToday = lockCfg.scheduleManualDays[tk];
-  /* v97 (17/12/2026, June báo Sale không đăng ký lịch được): đăng ký
-     MỞ tự do tới hết tháng sau như chốt .89 — khóa thứ 7 của v3.40
-     làm Sale không đăng ký được ngày thường. Admin vẫn khóa thủ công
-     từng ngày/khoảng (scheduleManualDays) hoặc bật chế độ manual;
-     ngày đã qua luôn khóa, trần hết tháng sau giữ nguyên. */
-  const freeOpen = lockCfg.scheduleLockMode === 'off' || tk <= (lockCfg.scheduleFreeUntil || '');
-  /* v202 (June lệnh 18:08 19/12/2026): kỳ mở tự do tới hết 01/2027
-     thắng chế độ/khóa thủ công đã lưu cũ — Sale đăng ký được ngay,
-     không bị khóa cũ chặn. Ngày đã qua vẫn khóa ở scheduleDayLocked. */
-  const todayOpen = freeOpen ? true
-    : lockCfg.scheduleLockMode === 'manual'
-    ? manualToday === 'open'
-    : manualToday === 'locked' ? false
-    : isSat;
+  const open = !(ov && ov.mode === 'manual' && ov.open === false)
+    && !(ov && ov.mode === 'closed' && ov.day === tk);
+  const [y, m] = tk.split('-').map(Number);
+  const maxDate = new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10);
   return {
-    open: todayOpen, openRegistration: todayOpen, maxDate,
-    lockMode: lockCfg.scheduleLockMode, manualDays: lockCfg.scheduleManualDays,
-    mode, manualOpen, isSaturday: isSat, today: tk,
-    autoOpenToday: lockCfg.scheduleLockMode === 'auto' && isSat, lockEnabled: lockCfg.scheduleLockMode === 'auto', freeUntil: lockCfg.scheduleFreeUntil || '',
-    todayOpen, nextSaturday, openingSaturday, autoOpenFrom, autoOpenTo,
-    /* 'manual' ở dạng cũ ('open'|'closed'|null) — giữ cho client cũ đọc. */
-    manual: mode === 'manual' ? (manualOpen ? 'open' : 'closed') : null
+    open, openRegistration: open, maxDate,
+    mode: 'manual', manualOpen: open, today: tk, todayOpen: open,
+    manual: open ? 'open' : 'closed'
   };
 }
 function scheduleDayLocked(date) {
-  const cfg = attCfg();
-  const tk = todayKey();
-  if (date < tk) return true; /* ngày đã qua luôn khóa, kể cả mở thủ công */
-  /* v202: kỳ mở tự do tới hết 01/2027 thắng khóa thủ công cũ. */
-  if (cfg.scheduleLockMode === 'off' || todayKey() <= (cfg.scheduleFreeUntil || '')) return false;
-  const manual = cfg.scheduleManualDays[date];
-  if (manual === 'open') return false;
-  if (manual === 'locked') return true;
-  if (cfg.scheduleLockMode === 'manual') return true;
-  /* Khóa lịch bật: chỉ thứ 7 đăng ký được, và chỉ cho tuần tới
-     (thứ 2–Chủ nhật kế tiếp). Tắt khóa = đăng ký luôn. */
-  const tk2 = todayKey(); const [yy, mm, dd] = tk2.split('-').map(Number);
-  if (new Date(Date.UTC(yy, mm - 1, dd)).getUTCDay() !== 6) return true;
-  return date < addDaysKey(tk2, 2) || date > addDaysKey(tk2, 8);
+  if (date < todayKey()) return true;
+  return !scheduleWindowState().open;
 }
 function scheduleLockError(date) {
-  const cfg = attCfg();
   if (date < todayKey()) return 'Ngày đã qua luôn khóa — không đăng ký/sửa lịch được nữa.';
-  if (cfg.scheduleManualDays[date] === 'locked' || cfg.scheduleLockMode === 'manual') {
-    return 'Ngày này đang khóa thủ công — Sale chỉ sửa được ngày Admin đã mở.';
-  }
-  return 'Lịch tự động mở vào thứ 7 hằng tuần cho tuần tới — ngoài thứ 7 khóa đăng ký. Admin tắt khóa lịch thì đăng ký được luôn.';
+  return 'Đăng kí lịch đang khóa, liên hệ quản lí.';
 }
 /* Phân quyền XEM / THAO TÁC theo từng người (June chốt 30/11, v1.291126.27):
    mỗi chức năng có 2 chiều độc lập — Xem (đọc dữ liệu / mở màn) và Thao tác
@@ -24795,13 +24748,12 @@ async function adminRevFlows(tk) {
     const b = await readBody(req);
     const mode = String(b.mode || '');
     if (mode === 'auto') {
-      await setSettingJson('schedule_window', { mode: 'auto', by: user.name, at: nowText() });
-      audit(req, user, 'Sale — Cửa lịch về tự động', 'Tự mở thứ 7, tự đóng cuối thứ 7');
+      return send(res, 400, { error: 'Đã bỏ tự động mở thứ 7. Admin bật/tắt đăng kí lịch trực tiếp.' });
     } else if (mode === 'manual' || mode === 'open' || mode === 'closed') {
       const open = mode === 'open' ? true : mode === 'closed' ? false : !!b.open;
       await setSettingJson('schedule_window', { mode: 'manual', open, by: user.name, at: nowText() });
       audit(req, user, open ? 'Sale — Mở cửa đăng ký lịch (gạt tay)' : 'Sale — Khoá cửa đăng ký lịch (gạt tay)', `Ngày ${todayKey()}`);
-    } else return send(res, 400, { error: 'Chế độ không hợp lệ (auto / manual).' });
+    } else return send(res, 400, { error: 'Chế độ không hợp lệ (manual).' });
     return send(res, 200, { ok: true, scheduleWindow: scheduleWindowState() });
   }
   const salePost = async (feature, key, mutate, precheck, opts) => {
