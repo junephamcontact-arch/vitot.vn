@@ -1,4 +1,4 @@
-/* v74/v75/v76/v79: hồ Ship chỉ kéo POS Đang đóng hàng (8) + Chờ chuyển
+/* v74/v75/v76/v81: hồ Ship chỉ kéo POS Đang đóng hàng (8) + Chờ chuyển
    hàng (9). Kéo làm mới giữ nguyên đơn đang hiện tới khi lượt mới
    đủ cả mine/packing/waiting/exceptions; payload lỗi, stale hoặc
    thiếu trường không được làm mất thông tin đơn. */
@@ -23,8 +23,13 @@
       items:items,total:o.cod==null?null:Number(o.cod),
       cod:o.cod==null?null:Number(o.cod),
       fee:o.partnerFee==null?(o.fee==null?null:Number(o.fee)):Number(o.partnerFee),
-      stage:(ship&&(o.holdStage==="picked"||o.pickedAt||o.proofPhotoId))?"sent":stageOf(o,stage),posStatusCode:Number(o.status)||0,
+      /* v81: stage theo trạng thái POS thật. Đã quét/chụp ảnh ở
+         8/9 vẫn là Đang đóng/Chờ chuyển; chỉ POS 2 mới là sent và
+         mới hiện nút Đã nhận/kết quả. */
+      stage:stageOf(o,ship?"sent":stage),posStatusCode:Number(o.status)||0,
+      picked:!!(o.holdStage==="picked"||o.pickedAt||o.proofPhotoId),
       state:o.statusName||o.state||(stage==="dong"?"Đang đóng hàng":"Chờ chuyển hàng"),
+      posStatus:([8,9,2].indexOf(Number(o.status))<0?(o.statusName||o.state||""):""),
       ship:ship||o.ship||"",sale:o.saleCreatorName||o.saleName||o.sale||"",
       createdAt:o.createdAt||"",day:"today",history:o.history||[],
       receive:ship?"hold":"",photo:!!o.proofPhotoId,
@@ -74,9 +79,9 @@
       .filter(function(o){
         var code=String(o.code||o.id||"").replace(/\D/g,"");
         var st=Number(o.status);
-        /* v79 chốt phía giao diện: Đơn của tôi chỉ còn 8/9. Payload
-           cũ/lệch còn trạng thái khác thì đơn tự biến mất, không kẹt. */
-        return !releasedIds[code]&&(st===8||st===9);
+        /* v81 June đính chính: chỉ ĐÃ THU TIỀN (16) tự biến mất.
+           Mọi trạng thái khác vẫn ở Đơn của tôi, không tự nhả. */
+        return !releasedIds[code]&&st!==16;
       })
       .map(function(o){
         return mergeOld(mapCard(o,"cho",typeof MY_SHIP!=="undefined"?MY_SHIP:""),
@@ -91,7 +96,7 @@
       if(!o.code||seen[o.code])return;seen[o.code]=1;fresh.push(o);
     });
     var nextSig=JSON.stringify(fresh.map(function(o){
-      return [o.code,o.stage,o.ship,o.cod,o.phone,o.cust,o.addr,
+      return [o.code,o.stage,o.posStatusCode,o.picked,o.photo,o.ship,o.cod,o.phone,o.cust,o.addr,
         JSON.stringify(o.items||[])];}));
     var keep=(state.orders||[]).filter(function(o){
       return o.stage==="done"&&!seen[o.code];});
@@ -159,7 +164,7 @@
           var card=mergeOld(mapCard(j.order,"cho",
             typeof MY_SHIP!=="undefined"?MY_SHIP:""),old);
           card.receive=reserve?"hold":"qr";
-          if(!reserve)card.stage="sent"; /* sent nội bộ = đã cầm hàng, POS vẫn 8/9 */
+          if(!reserve)card.picked=true; /* POS còn 8/9 thì chưa hiện Đã nhận */
           var found=false;
           state.orders=(state.orders||[]).map(function(o){
             if(Number(String(o.code).replace(/\D/g,""))===id){found=true;return card;}
@@ -173,8 +178,10 @@
         if(typeof syncDeptSeg==="function")syncDeptSeg();
         if(typeof renderScreen==="function")renderScreen();
         if(typeof toast==="function")toast("ok",reserve
-          ?"Đã giữ đơn "+id+" — chụp ảnh đơn hàng để hiện nút thao tác"
-          :"Đã nhận đơn "+id+" — chọn kết quả giao hàng");
+          ?"Đã giữ đơn "+id+" — chụp ảnh đơn hàng, POS sang Đã gửi hàng mới hiện nút Đã nhận"
+          :(j&&j.order&&Number(j.order.status)===2
+            ?"Đã nhận đơn "+id+" — chọn kết quả giao hàng"
+            :"Đã nhận đơn "+id+" — POS sang Đã gửi hàng mới hiện nút Đã nhận"));
         return load(true).then(function(){return true;});
       }).catch(function(e){
         notifyClaimError(id,e);
@@ -267,8 +274,8 @@
     try{openScan=window.openScan;}catch(e){}
   }
 
-  /* Poll nhẹ 15 giây: backend dùng đệm hồ 20 giây, chỉ claim rời
-     8/9 mới tự nhả và trả autoReleased để báo ngắn một lần. */
+  /* Poll nhẹ 15 giây: backend dùng đệm hồ 20 giây, chỉ claim sang
+     Đã thu tiền (16) mới tự nhả và trả autoReleased để báo một lần. */
   function tick(){load(false);}
   timer=setInterval(tick,15000);
   document.addEventListener("visibilitychange",function(){

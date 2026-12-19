@@ -997,7 +997,7 @@ function shipCard(o,idx,total){
   var pos=stageLabel(o);
   var posTone=o.posStatus?"red":o.stage==="sent"?"green":o.stage==="dong"?"blue":"amber";
   var posNo=(idx||0)+1, posTotal=total||1;
-  var showResult=mine&&o.stage==="sent";
+  var showResult=mine&&Number(o.posStatusCode)===2; /* v81: chỉ POS Đã gửi hàng mới ấn Đã nhận/kết quả */
   var h='<div class="card ship-card'+(mine?" has-unhold":"")+'" data-ship-code="'+esc(o.code)+'">'
     +'<div class="ship-rail"><span class="ship-seq" aria-hidden="true">'+posNo+'</span>'
     +'<button type="button" class="ship-drag" data-ship-drag aria-label="Kéo để sắp xếp đơn '+esc(o.code)+' theo chuyến, đang ở vị trí '+posNo+'/'+posTotal+'" title="Kéo lên/xuống để xếp theo chuyến">'+ic("grip")+'</button>'
@@ -1020,13 +1020,19 @@ function shipCard(o,idx,total){
        Vận đơn cũng thấy đơn này chuyển sang Đã gán Lê Tuấn Sơn. */
     h+=actBtn(["Giữ đơn","ship-hold",o.code,"primary","check"],true);
   }
-  else if(o.stage!=="sent"){
-    /* Đã giữ/được gán, chưa chụp ảnh đơn hàng: chỉ hiện nút chụp + icon X hủy giữ */
-    h+=actBtn(["Chụp ảnh đơn hàng","ship-confirm-photo",o.code,"primary","camera"],true);
+  else if(Number(o.posStatusCode)===8||Number(o.posStatusCode)===9){
+    /* v81: 8/9 chỉ nhận/giữ. Chưa cầm hàng thì chụp ảnh; đã quét/
+       chụp ảnh thì chờ POS sang Đã gửi hàng (2), chưa hiện Đã nhận. */
+    if(o.picked||o.photo||o.receive==="qr")
+      h+='<button type="button" class="btn gray" disabled>Chờ Đã gửi hàng</button>';
+    else
+      h+=actBtn(["Chụp ảnh đơn hàng","ship-confirm-photo",o.code,"primary","camera"],true);
+  }
+  else if(!showResult){
+    /* Trạng thái khác 2/8/9: giữ thẻ tới Đã thu tiền (16) mới tự
+       biến mất, không hiện nút kết quả. */
   }
   else{
-    /* Quét QR nhận trực tiếp: hiện ngay 4 nút, không cần chụp ảnh.
-       Giữ đơn / Vận đơn gán: chỉ tới đây khi đã lưu ảnh đơn hàng. */
     h+=actBtn(["Đã nhận","ship-result",o.code+"|Đã nhận","primary","check"],true)
       +actBtn(["Hủy","ship-result-reason",o.code+"|Hủy","danger-tinted","x"],true)
       +actBtn(["Hoàn","ship-result-reason",o.code+"|Hoàn","gray","refresh"],true)

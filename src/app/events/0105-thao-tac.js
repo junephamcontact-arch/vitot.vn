@@ -8,18 +8,18 @@ function openDetail(arg){
 
 /* ================= Thao tác ================= */
 /* 2 hình thức nhận hàng:
-   1) Quét QR nhận trực tiếp (viaScan): đơn vào Đơn của tôi, 4 nút thao tác
-      hiện ngay, không cần chụp ảnh, POS sang Đã gửi hàng.
+   1) Quét QR nhận trực tiếp (viaScan): đơn vào Đơn của tôi, không cần
+      chụp ảnh; POS sang Đã gửi hàng (2) mới hiện 4 nút thao tác.
    2) Giữ đơn bằng nút Giữ đơn từ Đang đóng hàng / Chờ chuyển hàng (hoặc
-      Vận đơn gán): đơn sang Đơn của tôi nhưng chưa hiện nút; chụp/tải và
-      lưu ảnh đơn hàng xong 4 nút mới hiện.
+      Vận đơn gán): đơn sang Đơn của tôi, chụp/tải và lưu ảnh đơn hàng;
+      POS sang Đã gửi hàng (2) mới hiện 4 nút thao tác.
    Cả hai đều cập nhật ngay phía Vận đơn: Điều phối thấy Đã gán ship,
    Giám sát ship tăng Đang giữ / Đã gửi hàng. */
 function holdShipOrder(o,viaScan){
   var wasStage=o.stage;
   o.ship=MY_SHIP; o.partner="SHIP VITOT"; o.assignedBy="";
-  o.receive=viaScan?"qr":"hold"; o.photo=false;
-  if(viaScan) o.stage="sent";
+  o.receive=viaScan?"qr":"hold"; o.photo=false; o.picked=!!viaScan;
+  /* v81: quét ở 8/9 chưa tự sang sent; chỉ POS 2 mới sent. */
   delete state.dispatchSelected[o.code];
   if(state.shipSeq.indexOf(o.code)<0) state.shipSeq.push(o.code);
   state.shipTab="mine";
@@ -30,8 +30,8 @@ function holdShipOrder(o,viaScan){
   pushActivity(MY_SHIP,(viaScan?"Quét QR nhận đơn ":"Giữ đơn ")+o.code,
     o.cust+" · COD "+fmtMoney(o.cod));
   toast("ok",viaScan
-    ?MY_SHIP+" đã nhận đơn "+o.code+" bằng quét QR — chọn kết quả giao hàng"
-    :MY_SHIP+" đã giữ đơn "+o.code+" — chụp ảnh đơn hàng để hiện nút thao tác");
+    ?MY_SHIP+" đã nhận đơn "+o.code+" bằng quét QR — POS sang Đã gửi hàng mới hiện nút Đã nhận"
+    :MY_SHIP+" đã giữ đơn "+o.code+" — chụp ảnh đơn hàng, POS sang Đã gửi hàng mới hiện nút Đã nhận");
   renderScreen();
 }
 function openShipConfirmPhoto(o){
@@ -46,17 +46,17 @@ function openShipConfirmPhoto(o){
     +'<input type="file" id="proofCaptureInput" accept="image/*" capture="environment" hidden>'
     +'<input type="file" id="proofUploadInput" accept="image/*" hidden>';
   openModal("Chụp ảnh đơn hàng "+o.code,
-    "Lưu ảnh xong mới hiện nút kết quả",
+    "Lưu ảnh xong, POS sang Đã gửi hàng mới hiện nút kết quả",
     body,"Lưu ảnh đơn hàng",function(){
       if(!proof.done){ toast("err","Chưa chụp ảnh đơn hàng — chưa hiện nút thao tác"); return; }
-      o.photo=true; o.stage="sent"; state.shipTab="mine";
+      o.photo=true; o.picked=true; state.shipTab="mine"; /* POS 2 mới hiện Đã nhận */
       state.shipProofBills=state.shipProofBills.filter(function(b){return b[0]!==o.code;});
       state.shipProofBills.unshift([o.code,"Vừa xong",proof.url,"bill-"+Date.now()+"-"+Math.random().toString(36).slice(2,8)]);
       pushNotif("vandon","he-thong","Ship "+MY_SHIP+" đã nhận hàng đơn "+o.code,
-        o.cust+" · Đã gửi hàng · COD "+fmtMoney(o.cod));
-      pushActivity(MY_SHIP,"Chụp ảnh đơn hàng "+o.code,o.cust+" · Đã gửi hàng");
+        o.cust+" · "+(o.state||"Chờ chuyển hàng")+" · COD "+fmtMoney(o.cod));
+      pushActivity(MY_SHIP,"Chụp ảnh đơn hàng "+o.code,o.cust+" · "+(o.state||"Chờ chuyển hàng"));
       closeModal();
-      toast("ok",MY_SHIP+" đã lưu ảnh đơn hàng "+o.code+" — giờ chọn kết quả giao hàng");
+      toast("ok",MY_SHIP+" đã lưu ảnh đơn hàng "+o.code+" — POS sang Đã gửi hàng mới hiện nút Đã nhận");
       renderScreen();
     });
   function pick(input){ input.value=""; input.click(); }
