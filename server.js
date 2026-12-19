@@ -2595,6 +2595,125 @@ function opsToday(data, datasets, sources) {
         detail: String(a.detail || '').slice(0, 160) }))
   };
 }
+
+/* ============================================================
+   CÀI ĐẶT HỆ THỐNG THẬT (v1.191226.19)
+   8 màn Cài đặt đúng form mẫu demo giao-dien-admin-vitot-xem-truoc:
+   giá trị cấu hình lưu bền trong hộp mã hóa (data.settings.system),
+   Admin sửa/lưu từng khối, Giám đốc chỉ xem 05 + tổng quan 04,
+   02/03 khóa. Không đổ danh sách dữ liệu bộ phận khác vào màn
+   cấu hình (chấm công không nằm trong Cấu hình nghiệp vụ).
+   ============================================================ */
+const SYSTEM_SETTINGS_DEFAULTS = {
+  security:{blockForeignIp:true,ipDept_sale:false,ipDept_kho:false,
+    ipDept_vandon:false,ipDept_ship:false,autoLogout:true,autoLogoutMins:30,
+    sessionDays:60,pinThrottle:true,deviceRegister:true,shipDeviceExempt:true,
+    ipAllowlist:[]},
+  business:{units:["Khối lượng","Hộp","Con","Gói","Khay","Set 10 con","Chai","Bao","kg","thùng"],
+    stages:["Sơ chế","Cân","Đóng gói","Cấp đông"],norms:[],minStock:[],
+    weighHoldMins:0,weighSpeaker:true,geminiKg:true,locGate:false,
+    gpsPrimary:true,onlineCheckin:true,locPingMins:5,randomCheck:3,
+    randomTimeoutMins:10,locRadiusM:500,instantUpdate:true,
+    wifiRequire:false,wifiName:"",companyLat:"",companyLng:""},
+  data:{nightlyBackup:true,backupTime:"22:45",sheetMirror:true,drivePhotos:true},
+  organization:{departments:[],staffAdditions:[]},
+  permissions:{levels:{}}
+};
+function systemSettings(data){
+  if(!data.settings||typeof data.settings!=="object")data.settings={};
+  const cur=data.settings.system&&typeof data.settings.system==="object"
+    ?data.settings.system:{};
+  const out={};
+  for(const sec of Object.keys(SYSTEM_SETTINGS_DEFAULTS)){
+    out[sec]={...structuredClone(SYSTEM_SETTINGS_DEFAULTS[sec]),
+      ...(cur[sec]&&typeof cur[sec]==="object"?cur[sec]:{})};
+  }
+  data.settings.system=out;
+  return out;
+}
+function cleanSettingValue(section,key,value){
+  const def=SYSTEM_SETTINGS_DEFAULTS[section][key];
+  if(typeof def==="boolean")return value===true;
+  if(typeof def==="number"){
+    const n=Number(value); if(!Number.isFinite(n)||n<0||n>100000)
+      throw new Error("Giá trị số chưa hợp lệ: "+key);
+    return n;
+  }
+  if(Array.isArray(def)){
+    if(!Array.isArray(value))throw new Error("Danh sách chưa hợp lệ: "+key);
+    return value.slice(0,300).map(x=>{
+      if(x&&typeof x==="object"){
+        const o={}; for(const k of Object.keys(x).slice(0,12))
+          o[String(k).slice(0,40)]=String(x[k]==null?"":x[k]).slice(0,200);
+        return o;
+      }
+      return String(x==null?"":x).slice(0,120);
+    }).filter(x=>x!=="");
+  }
+  if(def&&typeof def==="object"){
+    if(!value||typeof value!=="object"||Array.isArray(value))
+      throw new Error("Cấu hình chưa hợp lệ: "+key);
+    const o={}; for(const k of Object.keys(value).slice(0,300))
+      o[String(k).slice(0,120)]=String(value[k]==null?"":value[k]).slice(0,80);
+    return o;
+  }
+  return String(value==null?"":value).slice(0,200);
+}
+async function handleSystemSettings(req,res,url){
+  const user=await wfAuth(req,res); if(!user)return;
+  const isAdminUser=!!user.admin||user.dept==="admin";
+  const isDirector=!!user.director||user.dept==="giamdoc";
+  if(!isAdminUser&&!isDirector)
+    return sendJson(req,res,403,{error:"Chỉ Admin/Giám đốc xem Cài đặt hệ thống."});
+  let data; try{data=connLoad();}catch{return sendJson(req,res,500,{error:"Kho cấu hình chưa mở được."});}
+  const settings=systemSettings(data);
+  const w=wfState(data);
+  const payload=()=>({ok:true,canEdit:isAdminUser,isDirector,
+    settings:structuredClone(settings),
+    connections:data.connections.map(c=>{const p=publicConn(c);
+      return {id:p.id,name:p.name,type:p.type,typeLabel:p.typeLabel,
+        dept:p.dept,status:p.status,enabled:p.enabled,
+        selectedScopeCount:p.selectedScopeCount,
+        selectedScopes:(p.scopes||[]).filter(x=>x.selected)
+          .map(x=>({id:x.id,name:x.name})),
+        lastTest:p.lastTest,lastSync:p.lastSync};}),
+    shopeeSchedule:publicShopeeSchedule(data),
+    audit:[...(data.audit||[]).map(a=>({at:a.at,actor:a.actor,
+        action:a.action,detail:[a.name,a.detail].filter(Boolean).join(" · "),
+        source:"Kết nối"})),
+      ...(w.actions||[]).map(a=>({at:a.at,actor:a.actor,
+        action:a.label||a.kind,detail:a.detail||"",source:"Thao tác"}))]
+      .sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,200),
+    storage:{durable:CONN_DURABLE&&connDurableReady&&!connDurableError,
+      mode:CONN_DURABLE?"neon":"file-tam"}});
+  if(req.method==="GET")return sendJson(req,res,200,payload());
+  if(req.method!=="POST")return sendJson(req,res,405,{error:"Method not allowed"});
+  if(!isAdminUser)return sendJson(req,res,403,{error:"Chỉ Admin sửa Cài đặt hệ thống. Giám đốc chỉ xem."});
+  if(req.headers["x-vitot-request"]!=="1")
+    return sendJson(req,res,403,{error:"Yêu cầu chưa đúng nguồn app."});
+  let body; try{body=await readBody(req);}catch(e){return sendJson(req,res,400,{error:e.message});}
+  const section=String(body.section||"");
+  if(!SYSTEM_SETTINGS_DEFAULTS[section])
+    return sendJson(req,res,400,{error:"Khối cấu hình chưa hỗ trợ: "+section});
+  const values=body.values&&typeof body.values==="object"?body.values:{};
+  const changed=[];
+  try{
+    for(const key of Object.keys(values)){
+      if(!(key in SYSTEM_SETTINGS_DEFAULTS[section]))continue;
+      const next=cleanSettingValue(section,key,values[key]);
+      if(JSON.stringify(next)!==JSON.stringify(settings[section][key])){
+        settings[section][key]=next; changed.push(key);
+      }
+    }
+  }catch(e){return sendJson(req,res,400,{error:e.message});}
+  if(changed.length){
+    wfLog(w,user,"settings-save","Lưu cài đặt "+section,changed.join(", "));
+    connAudit(user,"Lưu cài đặt hệ thống",null,section+": "+changed.join(", "));
+    connSave();
+  }
+  return sendJson(req,res,200,{...payload(),changed});
+}
+
 async function handleData(req, res, url) {
   const sess = getSession(req);
   if (!sess) return sendJson(req, res, 401, { error:'Chưa đăng nhập.', code:'NO_SESSION' });
@@ -3077,6 +3196,13 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/api/actions') {
     handleActions(req, res, url).catch(err => {
       console.error('[actions]', err && err.message);
+      if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
+    });
+    return;
+  }
+  if (url.pathname === '/api/settings') {
+    handleSystemSettings(req, res, url).catch(err => {
+      console.error('[settings]', err && err.message);
       if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
     });
     return;

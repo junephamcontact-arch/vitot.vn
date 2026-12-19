@@ -31,7 +31,7 @@ const css=[...manifest.css.map(item=>item.file),'src/styles/layout/0050-dang-nha
   return '/* '+item.file+' */\n'+text+'\n';
 }).join('\n');
 fs.writeFileSync(path.join(dist,'assets/app.css'),css);
-const jsFiles=['src/config/app-config.js',...manifest.js.map(item=>item.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0386-ket-noi-dong-bo-admin.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js','src/app/data/0388-lop-du-lieu-trung-tam.js','src/app/data/0389-chuc-nang-that-lien-bo-phan.js'];
+const jsFiles=['src/config/app-config.js',...manifest.js.map(item=>item.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0386-ket-noi-dong-bo-admin.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js','src/app/data/0388-lop-du-lieu-trung-tam.js','src/app/data/0389-chuc-nang-that-lien-bo-phan.js','src/app/data/0390-cai-dat-he-thong-chuan-demo.js'];
 const js=jsFiles.map(file=>'/* '+file+' */\n'+fs.readFileSync(path.join(root,file),'utf8')+'\n').join('\n');
 fs.writeFileSync(path.join(dist,'assets/app.js'),js);
 const ver=crypto.createHash('sha256').update(css).update(js).digest('hex').slice(0,12);

@@ -46,13 +46,13 @@
        06 Dữ liệu & sao lưu: mọi khóa; 07 Nhật ký: thông báo/
        nhắc việc/lỗi; 08 Giao diện + cá nhân: chưa nguồn, giữ
        khung chức năng, gỡ hộp trống che màn (cleanupSettings). */
-    "admin:cai-dat":POS.concat(HR).concat(ATT).concat(["ops.today"]),
+    "admin:cai-dat":HR.concat(ATT).concat(["ops.today"]),
     "admin:cai-dat-tai-khoan":HR,
     "admin:cai-dat-phan-quyen":HR,
-    "admin:cai-dat-bao-mat":HR.concat(ATT),
-    "admin:cai-dat-nghiep-vu":POS.concat(ATT),
-    "admin:cai-dat-du-lieu":ALL,
-    "admin:cai-dat-nhat-ky":NOTI.concat(REM).concat(ERR)
+    
+    
+    "admin:cai-dat-du-lieu":["ops.today"],
+    
   };
   var SETTINGS_SCREENS=["cai-dat","cai-dat-tai-khoan","cai-dat-phan-quyen",
     "cai-dat-bao-mat","cai-dat-ket-noi","cai-dat-nghiep-vu",
@@ -441,7 +441,8 @@
   }
   function fillPanelsAndCharts(ds){
     content.querySelectorAll(".panel").forEach(function(panel){
-      if(panel.classList.contains("func-panel")
+      if(panel.classList.contains("set-panel")
+        ||panel.classList.contains("func-panel")
         ||panel.classList.contains("vt-workflow-panel")
         ||panel.classList.contains("vt-conn-card")
         ||panel.classList.contains("vt-conn-form-panel")
@@ -669,6 +670,9 @@
     return parts;
   }
   function ensureDetailBody(payload,ds){
+    /* 8 màn Cài đặt do lớp 0390 dựng đúng form mẫu demo, không
+       đổ panel dữ liệu bộ phận khác vào màn cấu hình. */
+    if(SETTINGS_SCREENS.indexOf(state.screen)>=0)return;
     if(content.querySelector(".vt-detail-data"))return;
     /* Thân màn hiện tại có nội dung thật chưa? Bỏ đầu màn, nhãn
        nguồn, thanh tìm/quay lại, phân trang và hộp trống ẩn. */
