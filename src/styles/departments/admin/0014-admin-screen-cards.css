@@ -1,0 +1,137 @@
+/* ===== Rà soát Admin 15/12: gọn, không khoảng trống, nút không tràn =====
+   Chỉ áp trong .admin-screen; Sale/Kho/Vận đơn/Ship giữ nguyên. */
+.admin-screen .cards{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+.admin-screen .dept-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+.admin-screen .dept-block{display:flex;flex-direction:column}
+.admin-screen .dept-foot{margin-top:auto;padding-top:10px}
+.admin-screen .pager{margin-top:10px}
+/* PC tối đa 2 thẻ/dòng kể cả KPI và tóm tắt snapshot */
+.admin-screen .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+.admin-screen .kpi-grid .kpi:last-child:nth-child(odd){grid-column:span 2}
+.admin-screen .snap-summary,.admin-screen .partner-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+.admin-screen .partner-summary .ps:last-child:nth-child(odd){grid-column:span 2}
+.admin-screen .sm-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+.admin-screen .sm-stats .sm-stat:last-child:nth-child(odd){grid-column:span 2}
+.admin-screen .set-ov-item{flex:1 1 40%}
+.admin-screen .btn{white-space:normal;overflow-wrap:break-word}
+.admin-screen .btn .btn-label{min-width:0;overflow-wrap:break-word}
+.admin-screen .row-actions{flex-wrap:wrap}
+.admin-screen .dt-table .row-actions{flex-wrap:wrap;justify-content:flex-end}
+.admin-screen .set-nav-txt span{white-space:normal;overflow:visible;text-overflow:clip}
+.admin-screen .set-ov-item span,.admin-screen .set-ov-item b{white-space:normal;overflow:visible;text-overflow:clip}
+.admin-note{margin:0 0 10px;padding:8px 11px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);color:var(--muted);font-size:12.5px;line-height:1.45}
+.admin-note b{color:var(--text)}
+.admin-screen .empty{padding:16px 14px}
+.shell.mobile .admin-screen .cards,.shell.mobile .admin-screen .dept-grid{grid-template-columns:minmax(0,1fr)}
+.shell.mobile .admin-screen .snap-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+.shell.mobile .admin-screen .kpi-grid .kpi:first-child{grid-column:auto}
+@media (max-width:760px){
+  .admin-screen .cards,.admin-screen .dept-grid{grid-template-columns:minmax(0,1fr)}
+  .admin-screen .snap-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .admin-screen .kpi-grid .kpi:first-child{grid-column:auto}
+}
+
+/* ===== Sidebar PC liền nội dung chính — đồng bộ 5 bộ phận =====
+   Admin, Sale, Kho, Vận đơn, Ship ở bố cục PC dùng chung một kiểu:
+   sidebar xanh Vitot đậm phẳng, vùng nội dung trắng, mục đang chọn
+   kéo sát mép nối nên trắng liền hẳn với nội dung, chữ xanh Vitot;
+   hai góc nối trên/dưới bo cong ngược mềm bằng lớp
+   ::before/::after. Mục còn lại chữ trắng mờ, huy hiệu và mũi tên
+   nhóm lùi khỏi vùng cong để luôn rõ. Nhóm gập/mở, chuột phải đổi
+   tên giữ nguyên; mobile giữ tab dưới, không đổi. Chế độ tối dùng
+   nền surface tối thay trắng để vẫn liền một mặt. */
+@media (min-width:761px){
+  .shell:not(.mobile){--nav-join:15px}
+  .shell:not(.mobile) .sidebar{background:var(--side)}
+  .shell:not(.mobile) .main{background:var(--surface);border-radius:0 11px 11px 0}
+  .shell:not(.mobile) .pc-header{border-bottom-color:color-mix(in srgb,var(--border) 55%,transparent)}
+  .shell:not(.mobile) .brand{padding-bottom:3px}
+  .shell:not(.mobile) .nav{padding:var(--nav-join) 8px var(--nav-join);overflow-x:hidden;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.28) transparent}
+  .shell:not(.mobile) .nav::-webkit-scrollbar{width:6px}
+  .shell:not(.mobile) .nav::-webkit-scrollbar-thumb{background:rgba(255,255,255,.28);border-radius:99px}
+  .shell:not(.mobile) .nav::-webkit-scrollbar-track{background:transparent}
+  .shell:not(.mobile) .nav-item{min-height:30px;padding-right:20px;color:rgba(255,255,255,.74)}
+  .shell:not(.mobile) .nav-item:hover{color:#fff}
+  .shell:not(.mobile) .nav-group-btn{min-height:30px;padding-right:20px;color:rgba(255,255,255,.92)}
+  /* Mục chọn kéo qua mép sidebar 12px (phần thừa trắng trên trắng
+     bị nav cắt đúng mép nối, kể cả khi có thanh cuộn dọc);
+     padding phải bù 12px để huy hiệu/mũi tên thẳng hàng mục khác */
+  .shell:not(.mobile) .nav-item.active,
+  .shell:not(.mobile) .nav-group-btn.current{position:relative;z-index:1;width:calc(100% + 20px);margin-right:-20px;padding-right:40px;border-radius:15px 0 0 15px;background:var(--surface);color:var(--primary-strong)}
+  .shell:not(.mobile) .nav-item.active:hover,
+  .shell:not(.mobile) .nav-group-btn.current:hover{background:var(--surface);color:var(--primary-strong)}
+  .shell:not(.mobile) .nav-item.active:focus-visible,
+  .shell:not(.mobile) .nav-group-btn.current:focus-visible{outline-offset:-2px}
+  .shell:not(.mobile) .nav-group-btn.current .nav-chev{color:var(--primary-strong)}
+  .shell:not(.mobile) .nav-item.active::before,
+  .shell:not(.mobile) .nav-item.active::after,
+  .shell:not(.mobile) .nav-group-btn.current::before,
+  .shell:not(.mobile) .nav-group-btn.current::after{content:"";position:absolute;right:12px;width:var(--nav-join);height:var(--nav-join);pointer-events:none}
+  .shell:not(.mobile) .nav-item.active::before,
+  .shell:not(.mobile) .nav-group-btn.current::before{bottom:100%;background:radial-gradient(circle at top left,var(--side) 0,var(--side) var(--nav-join),var(--surface) calc(var(--nav-join) + .5px))}
+  .shell:not(.mobile) .nav-item.active::after,
+  .shell:not(.mobile) .nav-group-btn.current::after{top:100%;background:radial-gradient(circle at bottom left,var(--side) 0,var(--side) var(--nav-join),var(--surface) calc(var(--nav-join) + .5px))}
+  html[data-theme="dark"] .shell:not(.mobile) .nav-item .bdg,
+  html[data-theme="dark"] .shell:not(.mobile) .nav-group-btn .bdg{color:#2b0f0d}
+}
+/* ===== Icon bút sửa gọn trong bảng Sale/Admin =====
+   Bảng lịch cả đội: bút nằm cạnh tên Sale, không còn dòng nút
+   riêng dưới tên nên hàng ngắn lại. Khung nút giữ chuẩn ngắn
+   đã chốt (PC 24px, mobile 28px, đệm chạm trong suốt quanh
+   nút) và không bị flex của bảng/thẻ kéo giãn thành nút dài. */
+.week-table td.wk-name .wk-name-row{display:flex;align-items:center;gap:4px;min-width:0;font-size:13px;color:var(--text);line-height:1.3}
+.week-table td.wk-name .wk-name-row b{flex:1 1 auto;min-width:0}
+.week-table td.wk-name .wk-name-row .btn.icon-only{flex:none}
+.card .row-actions .btn.icon-only,.item-card .row-actions .btn.icon-only,
+.dt-table .row-actions .btn.icon-only,.row .row-actions .btn.icon-only{flex:0 0 auto}
+.shell.mobile .dt-table .row-actions .btn.icon-only{flex:0 0 auto}
+.shell.mobile .week-table th.wk-name,.shell.mobile .week-table td.wk-name{width:25%}
+.shell.mobile .week-table td.wk-name .wk-name-row{font-size:11px}
+@media (max-width:760px){
+  .dt-table .row-actions .btn.icon-only{flex:0 0 auto}
+  .week-table th.wk-name,.week-table td.wk-name{width:25%}
+  .week-table td.wk-name .wk-name-row{font-size:11px}
+}
+
+/* ===== Kế toán · HCNS · Thu ngân (3 bộ phận riêng): cùng mẫu chuẩn,
+   chi tiết mở rộng dưới bảng. Toàn bộ demo mặc định sáng (nền
+   trắng/xanh Vitot nhạt, chữ đậm); sidebar xanh Vitot đậm liền
+   nội dung sáng giữ nguyên mẫu chuẩn. */
+.dt-table tr[data-kt-row]{cursor:pointer}
+.dt-table tr.kt-open{background:var(--primary-soft)}
+.panel.kt-detail{border-color:color-mix(in srgb,var(--primary) 40%,var(--border));
+  background:linear-gradient(180deg,var(--primary-soft),var(--surface) 120px)}
+.panel.kt-detail .d-row b{min-width:0;overflow-wrap:break-word}
+.kt-num-neg{color:var(--danger);font-weight:700}
+.fine-link{display:inline-flex;flex-direction:column;align-items:flex-end;gap:1px;background:none;border:0;padding:2px 0;margin:0;font:inherit;cursor:pointer;text-align:right}
+.fine-link .kt-num-neg{text-decoration:underline dotted;text-underline-offset:3px}
+.fine-link:hover .fine-sub,.fine-link:focus-visible .fine-sub{color:var(--primary)}
+.fine-link:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:6px}
+.fine-sub{font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap}
+.fine-zero{color:var(--muted);font-weight:600}
+/* Lương HCNS/Admin điền trực tiếp: ô tiền .000 trong bảng,
+   cột đánh số (1)–(4), công thức (4)=(1)+(2)−(3) trên bảng */
+.salary-formula{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;
+  margin:0 0 10px;font-size:13px;color:var(--muted);line-height:1.5}
+.salary-formula b{color:var(--text);font-variant-numeric:tabular-nums}
+.salary-table table.dt-table{font-size:11.5px}
+.salary-table .dt-table th,.salary-table .dt-table td{padding:5px 3px}
+.salary-table .dt-name{max-width:118px}
+.salary-table .dt-actions{width:40px}
+.salary-table .dt-table thead th{font-size:10.5px}
+.salary-table .dt-sub{font-size:11px}
+.salary-table .fine-sub{display:block;font-size:10.5px;font-weight:600;color:var(--muted);white-space:normal}
+.salary-lock-note{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;
+  margin:0 0 10px;padding:9px 12px;border:1px solid var(--border);
+  border-radius:10px;background:var(--primary-soft);font-size:13px;line-height:1.5}
+.salary-money-wrap{display:inline-flex;align-items:center;gap:4px;justify-content:flex-end}
+.salary-money{width:102px;max-width:100%;height:32px;padding:0 8px;
+  border:1px solid var(--border-strong);border-radius:10px;
+  background:var(--surface);color:var(--text);font:inherit;font-weight:700;
+  text-align:right;font-variant-numeric:tabular-nums}
+.salary-money:focus{outline:2px solid var(--primary);outline-offset:1px;
+  border-color:var(--primary)}
+.salary-money:disabled{background:var(--surface-2);color:var(--muted)}
+.salary-unit{font-weight:700;color:var(--muted)}
+.salary-edited{display:block;margin-top:2px;font-size:11.5px;font-weight:600;
+  color:var(--muted);overflow-wrap:break-word}

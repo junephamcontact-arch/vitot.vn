@@ -1,0 +1,229 @@
+/* Toast */
+.toasts{position:fixed;right:24px;bottom:calc(24px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));z-index:80;display:flex;flex-direction:column;gap:10px;width:min(400px,calc(100% - 32px));pointer-events:none}
+body.mobile-mode .toasts{left:50%;right:auto;transform:translateX(-50%);bottom:auto;top:calc(148px + env(safe-area-inset-top,0px))}
+@media (max-width:640px){.toasts{right:16px;bottom:calc(16px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}}
+.toast{pointer-events:auto;display:flex;gap:10px;align-items:flex-start;background:var(--surface);border:1px solid var(--border-strong);border-left:4px solid var(--primary);border-radius:12px;padding:12px 14px;box-shadow:var(--shadow);font-size:14px;animation:toastIn .26s var(--ease)}
+.toast.err{border-left-color:var(--danger)}
+.toast .t-ic{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--primary-soft);color:var(--primary)}
+.toast.err .t-ic{background:var(--danger-bg);color:var(--danger)}
+.toast b{flex:1;min-width:0;font-weight:600}
+.toast .t-x{color:var(--muted);min-width:32px;min-height:32px;display:grid;place-items:center}
+@keyframes toastIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.toast.out{opacity:0;transform:translateY(8px);transition:opacity .22s var(--ease),transform .22s var(--ease)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+/* Màn hẹp thật (điện thoại): luôn dùng bố cục mobile, không hiện sidebar PC */
+@media (max-width:760px){
+  .stage{padding:8px}
+  .shell{flex-direction:column;border-radius:20px;min-height:calc(100dvh - 150px)}
+  .sidebar{display:none!important}
+  .pc-header{display:none!important}
+  .m-header{display:flex!important;align-items:center;gap:11px;padding:14px 16px 10px;background:var(--surface);border-bottom:1px solid var(--border)}
+  .tabbar{display:flex!important;position:fixed;left:50%;transform:translateX(-50%);width:min(420px,100%);bottom:0;z-index:45;background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(10px);border-top:1px solid var(--border);padding:6px 8px calc(6px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  .content{padding:16px 16px 104px}
+  .kpi-grid{display:none!important}
+  .hero{display:block;background:linear-gradient(140deg,var(--primary),var(--primary-strong));color:#fff;border-radius:18px;padding:20px 18px 34px}
+  .quick-card{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:12px 6px;margin:-22px 4px 16px;box-shadow:var(--shadow);position:relative;z-index:2}
+  .shell .only-mobile{display:block!important}
+  .shell .only-pc{display:none!important}
+  .btn{min-height:44px}.btn.sm{min-height:40px}
+  .bento,.cards{grid-template-columns:minmax(0,1fr)}
+  .tb-note{white-space:normal}
+}
+.bell-btn{flex:none}
+.head-acct{flex:none;margin-left:4px}
+.head-acct .avatar,.acct .avatar{display:grid;place-items:center}
+
+/* ============================================================
+   Mật độ gọn như app vận hành đang dùng — chỉ lớp hiển thị.
+   Thẻ/panel padding nhỏ, bo 10–12px, viền 1px, bóng rất nhẹ;
+   hàng dữ liệu thấp, chữ chặt, số tabular thẳng cột.
+   Nút chính mobile vẫn cao 44px để chạm chắc.
+   ============================================================ */
+:root{--shadow:0 4px 14px rgba(16,32,20,.10)}
+html[data-theme="dark"]{--shadow:0 4px 14px rgba(0,0,0,.38)}
+body{font-size:14px;line-height:1.42;font-variant-numeric:tabular-nums}
+svg.ic{width:20px;height:20px}
+svg.ic.sm{width:17px;height:17px}
+svg.ic.xs{width:14px;height:14px}
+.screen.screen-enter{animation-duration:.2s}
+/* Cuộn trong hộp thoại / menu không kéo theo trang phía sau */
+.modal,.nav{overscroll-behavior:contain}
+
+/* Thanh xem trước + khung */
+.toolbar{padding:6px 12px;gap:6px 10px}
+.tb-note{font-size:12px}
+.seg{padding:2px}
+.seg button{min-height:34px;padding:4px 11px;font-size:13px;gap:5px}
+.icon-btn{min-height:34px;padding:5px 10px;font-size:13px;gap:6px}
+.stage{padding:10px}
+.shell{border-radius:12px;min-height:calc(100dvh - 96px)}
+.shell.mobile{border-radius:16px}
+
+/* Sidebar PC: hẹp hơn, mục thấp, icon nhỏ — nhiều mục trên một màn */
+.sidebar{width:232px}
+.brand{gap:9px;padding:12px 14px 8px}
+.brand-mark{width:36px;height:36px;border-radius:10px;font-size:16px}
+.brand b{font-size:14.5px}
+.brand span{font-size:11.5px}
+.nav{padding:0 8px 10px}
+.nav-group{font-size:10.5px;margin:12px 6px 3px}
+.nav-item{gap:8px;min-height:33px;padding:5px 8px;font-size:13.5px;line-height:1.3}
+.nav-item svg.ic{width:18px;height:18px}
+.nav-item span{min-width:0;overflow-wrap:break-word}
+.nav-item .bdg{min-width:18px;height:18px;font-size:10.5px;padding:0 5px}
+.acct{gap:9px;padding:10px 14px}
+.avatar{width:34px;height:34px;font-size:14px}
+.acct b{font-size:13.5px}
+.acct span{font-size:11.5px}
+
+/* Đầu trang PC / mobile + tab bar */
+.pc-header{gap:10px;padding:8px 16px}
+.g-search{gap:7px;padding:0 11px;min-height:36px}
+.g-search input{font-size:13.5px}
+.head-acct{gap:8px;padding:4px 6px}
+.head-acct b{font-size:13.5px}
+.head-acct span{font-size:11.5px}
+.bell-btn{width:38px;height:38px}
+.shell.mobile .m-header{gap:9px;padding:9px 12px 7px}
+.m-header .brand-mark{width:34px;height:34px;font-size:15px}
+.m-header b{font-size:14.5px}
+.m-header span{font-size:11.5px}
+.shell.mobile .tabbar{padding:4px 6px calc(4px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+.tabbar button{min-height:48px;padding:4px 2px;font-size:11px;gap:1px}
+.tabbar button svg.ic{width:20px;height:20px}
+.fab{width:48px;height:48px;margin-top:-22px}
+.content{max-width:1340px;padding:14px 18px}
+.shell.mobile .content{padding:10px 12px 92px}
+
+/* Nút gọn bo 10px; nút chính mobile 44px; xóa chỉ icon nhỏ */
+.btn{min-height:34px;padding:6px 12px;font-size:13.5px;gap:6px;max-width:100%}
+.btn svg.ic{width:16px;height:16px}
+.btn.sm{min-height:30px;padding:5px 10px;font-size:12.5px}
+.btn.sm svg.ic{width:15px;height:15px}
+.btn.icon-only{width:34px;min-width:34px;padding:0;flex:none}
+.shell.mobile .btn{min-height:44px;padding:8px 12px}
+.shell.mobile .btn.sm{min-height:40px;padding:6px 10px}
+.shell.mobile .btn.icon-only{width:40px;min-width:40px;min-height:40px;padding:0}
+.row-actions{gap:6px}
+.shell.mobile .row-actions{flex:none}
+.shell.mobile .row-actions .btn{flex:none}
+.shell.mobile .card .row-actions{flex:1 1 100%}
+.shell.mobile .card .row-actions .btn{flex:1 1 auto}
+.shell.mobile .row-actions .btn.icon-only{flex:none}
+.link-btn{min-height:30px;padding:4px 6px;font-size:13px}
+.shell.mobile .link-btn{min-height:40px}
+
+/* Đầu màn */
+.page-head{gap:6px 10px;align-items:center;margin-bottom:10px}
+.page-head h1{font-size:20px;margin:0;line-height:1.25}
+.page-head p{font-size:12.5px;line-height:1.35}
+.src-tag{font-size:11px;padding:2px 8px}
+
+/* Hero mobile: dải số gọn, số chính bên phải, không thẻ chồng mép */
+.shell.mobile .hero{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"lbl num" "sub num";column-gap:12px;align-items:center;padding:10px 12px;border-radius:12px;margin-bottom:8px}
+.hero .h-lbl{grid-area:lbl;font-size:12px;gap:5px;line-height:1.3}
+.hero .h-num{grid-area:num;font-size:25px;line-height:1.1;margin:0;text-align:right;white-space:nowrap}
+.hero .h-num small{font-size:13px}
+.hero .h-sub{grid-area:sub;font-size:12px;line-height:1.35;min-width:0;overflow-wrap:break-word}
+.shell.mobile .quick-card{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;background:none;border:0;box-shadow:none;padding:0;margin:0 0 10px}
+.quick-card button{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:7px 2px 6px;gap:4px;min-height:58px;justify-content:center;font-size:11px}
+.quick-card .chip{width:30px;height:30px}
+.quick-card .chip svg.ic{width:17px;height:17px}
+.chip{width:32px;height:32px}
+.chip svg.ic{width:18px;height:18px}
+
+/* KPI PC gọn, không sparkline minh họa */
+.kpi-grid{gap:8px;margin-bottom:10px}
+.kpi{border-radius:12px;padding:10px 12px}
+.kpi .lbl{gap:5px;font-size:12px;margin-bottom:3px;line-height:1.3}
+.kpi .num{font-size:clamp(20px,1.7vw,24px);line-height:1.12;max-width:100%}
+.kpi .sub{margin-top:3px;font-size:12px;line-height:1.35;overflow-wrap:break-word}
+.spark{display:none}
+
+/* Panel / thẻ / khối chú ý: padding nhỏ, bo 12px, xếp dày */
+.bento{gap:10px;margin-bottom:10px;align-items:start}
+.panel{border-radius:12px;padding:12px;margin-bottom:10px}
+.panel-head{gap:8px;margin-bottom:8px}
+.panel-head h3{font-size:14.5px;line-height:1.3;overflow-wrap:break-word}
+.panel-head .chip{width:30px;height:30px}
+.panel-head .chip svg.ic{width:17px;height:17px}
+.attention,.insight{border-radius:12px;padding:10px 12px;margin-bottom:10px}
+.attention h3,.insight h3{font-size:14.5px;gap:7px}
+.attention .hint{font-size:12.5px;margin-bottom:2px}
+.insight h3{margin-bottom:5px}
+.insight ul{padding-left:17px;font-size:13.5px;line-height:1.42}
+.insight li{margin:2px 0}
+.card{border-radius:12px;padding:12px}
+.card h4{font-size:14.5px;line-height:1.32;overflow-wrap:break-word}
+.card .c-sub{font-size:12.5px;margin-bottom:6px;line-height:1.38}
+.card .row-actions{margin-top:8px}
+.cards{gap:8px}
+.prog{height:5px;margin-top:6px}
+.prog i{height:5px}
+.empty{border-radius:12px;padding:18px 14px}
+.empty .chip{width:36px;height:36px;margin-bottom:8px}
+.empty b{font-size:14px;margin-bottom:2px}
+.empty p{font-size:13px}
+
+/* Bảng thông tin (panel trong lưới bento): mở sẵn nội dung để màn
+   không trống phía dưới; bấm đầu khối để thu/mở từng khối độc lập */
+.acc{padding-top:8px;padding-bottom:8px}
+.acc-head{cursor:pointer;margin-bottom:0;min-height:36px}
+.acc:not(.closed) .acc-head{margin-bottom:8px}
+.acc.closed .acc-body{display:none}
+.acc-toggle{flex:none;width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:var(--muted)}
+.acc-toggle:hover{background:var(--surface-2)}
+.acc-toggle svg.ic{transition:transform .18s var(--ease)}
+.acc:not(.closed) .acc-toggle svg.ic{transform:rotate(90deg)}
+.shell.mobile .acc-head{min-height:44px}
+.shell.mobile .acc-toggle{width:40px;height:40px}
+
+/* Hàng dữ liệu thấp, số thẳng cột, số dài không tràn ô */
+.row{gap:6px 10px;padding:8px 0}
+.row:first-child{padding-top:0}
+.row .r-main{flex:1 1 190px}
+.row .r-main b{font-size:14px;line-height:1.32;overflow-wrap:break-word}
+.row .r-main span{font-size:12.5px;line-height:1.36;overflow-wrap:break-word}
+.row .r-amt{font-size:15px;line-height:1.3}
+.row .r-amt small{font-size:11.5px}
+.pill{font-size:11px;padding:1px 7px}
+.row .r-main .pill{display:inline-block;margin-left:2px}
+.rank{gap:10px;padding:7px 0}
+.rank .no{width:26px;height:26px;font-size:12px}
+.rank .r-main b{font-size:14px;line-height:1.32}
+.rank .r-main span{font-size:12px}
+.rank .r-amt{font-size:14px}
+.num-btn{font-size:16px;min-height:32px;min-width:36px;padding:2px 6px}
+.shell.mobile .num-btn{min-height:40px;min-width:40px}
+.d-row{gap:12px;padding:7px 0;font-size:13.5px;line-height:1.38}
+.d-row b{min-width:0;overflow-wrap:break-word}
+
+/* Lọc, tab, lưới chức năng */
+.filter-row{gap:6px;margin-bottom:10px}
+.fchip{min-height:34px;padding:5px 12px;font-size:13px}
+.shell.mobile .fchip{min-height:40px}
+.tab-seg{margin-bottom:10px}
+.shell.mobile .tab-seg button{min-height:44px;font-size:12.5px}
+.func-grid{grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:4px}
+.shell.mobile .func-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:2px}
+.func-grid button{gap:4px;font-size:11px;padding:7px 2px;border-radius:10px;min-height:60px;justify-content:flex-start}
+.func-grid .chip{width:30px;height:30px}
+.func-grid .chip svg.ic{width:17px;height:17px}
+.func-grid .bdg{top:2px;right:calc(50% - 22px)}
+
+/* Form và cài đặt */
+.field{margin-bottom:10px}
+.field label{font-size:12.5px;margin-bottom:4px}
+.field input,.field select,.field textarea{min-height:40px;padding:8px 11px;font-size:14px}
+.shell.mobile .field input,.shell.mobile .field select,.shell.mobile .field textarea{min-height:44px}
+.field textarea{min-height:64px}
+.form-grid{gap:0 12px}
+.set-row{gap:12px;padding:9px 0}
+.set-row:first-child{padding-top:0}
+.set-row b{font-size:14px;line-height:1.32}
+.set-row span{font-size:12.5px;line-height:1.36}
+.set-row>div{min-width:0}
+.switch{width:48px;height:30px}
+.switch .tr::after{width:22px;height:22px}
+.switch input:checked + .tr::after{transform:translateX(18px)}
+

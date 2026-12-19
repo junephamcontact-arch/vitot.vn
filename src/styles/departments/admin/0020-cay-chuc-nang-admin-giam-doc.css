@@ -1,0 +1,195 @@
+/* Cây chức năng Admin + Giám đốc */
+.tree-actions{margin-top:10px}
+.tree-head-act{margin-left:auto}
+.tree-role-strip .panel-head{flex-wrap:wrap}
+.panel-head .tree-head-act{flex:none}
+
+/* ===== Chi tiết mở inline ngay dưới hàng/thẻ được bấm =====
+   June chốt 18/12/2026: mở ở đâu mở rộng ngay dưới dòng đó,
+   đỡ kéo xuống tìm; đóng/mở tại chỗ giữ vị trí cuộn, không
+   panel xa bên dưới bảng, không hộp thoại cho phần chi tiết.
+   PC tùy chỉnh như mọi màn, Mobile tự theo cùng một cấu
+   hình: bảng xếp thẻ thì chi tiết nằm ngay dưới thẻ đó. */
+tr.inline-detail-row>td{padding:0;border-top:0;
+  background:transparent;text-align:left;white-space:normal;
+  vertical-align:top}
+tr.inline-detail-row:hover{background:transparent}
+.inline-detail-row .panel.kt-detail,
+.inline-detail-row .panel.detail-below{margin:6px 0 10px}
+.panel.inline-detail{grid-column:1/-1;margin:6px 0 10px;
+  min-width:0}
+.rows>.panel.inline-detail{margin:6px 0}
+.inline-detail .panel-head{flex-wrap:wrap}
+.inline-detail .panel-head h3{flex:1 1 auto;min-width:0;
+  text-transform:uppercase;overflow-wrap:anywhere}
+.inline-detail-sub{margin:-2px 0 8px;color:var(--muted);
+  font-size:13px;font-weight:600;line-height:1.4;
+  overflow-wrap:anywhere}
+.lk-node{flex-basis:88px}
+.inline-detail .d-row b{min-width:0;overflow-wrap:anywhere}
+.inline-detail table{max-width:100%}
+.inline-detail .order-detail-list{margin-top:2px}
+tr.inline-open>td{background:var(--primary-soft)}
+.row.inline-open,.card.inline-open,.item-card.inline-open,
+.bill-thumb.inline-open{border-color:
+  color-mix(in srgb,var(--primary) 45%,var(--border));
+  background:var(--primary-soft)}
+.shell.mobile .dt-table tr.inline-detail-row,
+.shell.mobile .sm-table tr.inline-detail-row{border:0;
+  border-radius:0;padding:0;margin:0 0 8px;
+  background:transparent}
+.shell.mobile .dt-table tr.inline-detail-row>td,
+.shell.mobile .sm-table tr.inline-detail-row>td{display:block;
+  border-top:0;padding:0;text-align:left}
+.shell.mobile .dt-table tr.inline-detail-row>td::before,
+.shell.mobile .sm-table tr.inline-detail-row>td::before{
+  content:""}
+.shell.mobile .inline-detail-row .panel.kt-detail,
+.shell.mobile .inline-detail-row .panel.detail-below{
+  margin:0}
+@media (max-width:760px){
+  .dt-table tr.inline-detail-row,
+  .sm-table tr.inline-detail-row{border:0;border-radius:0;
+    padding:0;margin:0 0 8px;background:transparent}
+  .dt-table tr.inline-detail-row>td,
+  .sm-table tr.inline-detail-row>td{display:block;
+    border-top:0;padding:0;text-align:left}
+  .dt-table tr.inline-detail-row>td::before,
+  .sm-table tr.inline-detail-row>td::before{content:""}
+  .inline-detail-row .panel.kt-detail,
+  .inline-detail-row .panel.detail-below{margin:0}
+}
+/* ===== Tìm + chọn sản phẩm dùng chung =====
+   June chốt 18/12/2026: mọi ô sản phẩm gõ tìm không dấu theo
+   tên/mã mẫu, gợi ý hiện tồn + ĐVT, bấm là chọn luôn. Nút
+   thêm/xóa dòng nhỏ đồng bộ 24px PC · 28px Mobile, bo 10px. */
+.prod-combo{position:relative;min-width:0}
+.prod-combo>input{width:100%;padding-left:34px;padding-right:58px}
+.kho-lines .prod-combo>input{padding-left:34px;padding-right:58px}
+.prod-combo-icon{position:absolute;left:9px;top:50%;
+  transform:translateY(-50%);width:16px;height:16px;
+  color:var(--faint);pointer-events:none}
+.prod-clear,.prod-toggle{position:absolute;top:50%;
+  transform:translateY(-50%);width:24px;height:24px;
+  border-radius:8px;display:grid;place-items:center;
+  color:var(--muted);background:transparent}
+.prod-clear{right:28px}
+.prod-toggle{right:4px}
+.prod-clear:hover,.prod-toggle:hover{background:var(--surface-2);
+  color:var(--text)}
+.prod-clear[hidden]{display:none}
+.prod-clear svg,.prod-toggle svg{width:14px;height:14px}
+.prod-meta{margin-top:4px;font-size:12px;font-weight:600;
+  line-height:1.35;color:var(--muted);overflow-wrap:anywhere}
+.prod-meta .is-out{color:var(--danger);font-weight:800}
+.prod-meta .is-low{color:var(--warn);font-weight:800}
+.prod-menu{position:absolute;z-index:90;left:0;
+  top:calc(100% + 5px);
+  width:max(100%,min(360px,calc(100vw - 36px)));
+  max-height:292px;overflow-y:auto;overscroll-behavior:contain;
+  background:var(--surface);border:1px solid var(--border-strong);
+  border-radius:10px;box-shadow:var(--shadow);padding:5px}
+.prod-menu[hidden]{display:none}
+.prod-option{display:flex;align-items:center;gap:9px;width:100%;
+  min-height:44px;text-align:left;border-radius:8px;
+  padding:7px 9px;color:var(--text);background:transparent}
+.prod-option:hover,.prod-option.active{background:var(--primary-soft)}
+.prod-option-main{flex:1 1 auto;min-width:0}
+.prod-option-main b{display:block;font-size:13.5px;line-height:1.3;
+  overflow-wrap:anywhere}
+.prod-option-main span{display:block;margin-top:2px;font-size:12px;
+  line-height:1.35;color:var(--muted);overflow-wrap:anywhere}
+.prod-code{flex:none;font-size:11px;font-weight:800;
+  color:var(--primary-strong);background:var(--primary-soft);
+  border-radius:7px;padding:2px 6px;white-space:nowrap}
+.prod-stock{flex:none;text-align:right;font-size:12px;
+  font-weight:800;line-height:1.3;color:var(--primary-strong);
+  font-variant-numeric:tabular-nums}
+.prod-stock small{display:block;font-size:11px;font-weight:700;
+  color:var(--muted)}
+.prod-stock.is-out{color:var(--danger)}
+.prod-stock.is-low{color:var(--warn)}
+.prod-empty{padding:10px 9px;font-size:13px;font-weight:600;
+  color:var(--muted);line-height:1.4}
+.field-label-row{display:flex;align-items:center;
+  justify-content:space-between;gap:8px;margin-bottom:4px}
+.field-label-row label{margin-bottom:0}
+.weigh-line{align-items:start}
+.weigh-form-actions{margin-top:2px}
+.weigh-form-actions .btn{flex:0 1 auto;width:auto}
+/* Phiếu cân: mỗi phiếu một thẻ riêng, đầu thẻ nhuộm màu theo
+   trạng thái, từng dòng là ô riêng để phân biệt phiếu/dòng */
+.weigh-ticket-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.weigh-ticket{border:1.5px solid var(--border-strong);border-radius:14px;
+  overflow:hidden;background:var(--surface);display:flex;flex-direction:column;min-width:0}
+.weigh-ticket-head{display:flex;align-items:flex-start;justify-content:space-between;
+  gap:8px;padding:10px 12px;border-bottom:1px solid var(--border)}
+.weigh-ticket-head h4{margin:0;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.weigh-ticket-meta{margin-top:2px;font-size:12px;font-weight:600;color:var(--muted);line-height:1.4}
+.weigh-ticket.st-cho{border-color:var(--warn-border)}
+.weigh-ticket.st-cho .weigh-ticket-head{background:var(--warn-bg)}
+.weigh-ticket.st-da-can{border-color:color-mix(in srgb,var(--primary) 45%,var(--border))}
+.weigh-ticket.st-da-can .weigh-ticket-head{background:var(--primary-soft)}
+.weigh-ticket.st-het{border-color:var(--danger-border)}
+.weigh-ticket.st-het .weigh-ticket-head{background:var(--danger-bg)}
+.weigh-ticket.st-da-dat{border-color:color-mix(in srgb,var(--blue) 40%,var(--border))}
+.weigh-ticket.st-da-dat .weigh-ticket-head{background:color-mix(in srgb,var(--blue) 10%,var(--surface))}
+.weigh-ticket.st-da-lay .weigh-ticket-head,.weigh-ticket.st-huy-lay .weigh-ticket-head{background:var(--surface-2)}
+.weigh-ticket.st-huy-lay{opacity:.78}
+.weigh-ticket-lines{display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px}
+.weigh-tline{border:1px solid var(--border);border-radius:10px;padding:9px 10px;background:var(--surface)}
+.weigh-tline.st-cho{background:color-mix(in srgb,var(--warn-bg) 45%,var(--surface))}
+.weigh-tline.st-da-can{background:color-mix(in srgb,var(--primary-soft) 55%,var(--surface))}
+.weigh-tline.st-het{background:color-mix(in srgb,var(--danger-bg) 55%,var(--surface))}
+.weigh-tline.st-da-dat{background:color-mix(in srgb,var(--blue) 7%,var(--surface))}
+.weigh-tline.st-da-lay,.weigh-tline.st-huy-lay{background:var(--surface-2)}
+.weigh-tline-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.weigh-tline-top b{font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.weigh-tline-kg{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.weigh-tline-kg small{font-size:11.5px;color:var(--muted);font-weight:700}
+.weigh-tline-meta{margin-top:3px;font-size:12px;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}
+.weigh-tline-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.weigh-tline-acts .btn{flex:0 1 auto;min-width:0}
+.weigh-status-legend{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.shell.mobile .weigh-ticket-grid{grid-template-columns:minmax(0,1fr)}
+@media (max-width:760px){.weigh-ticket-grid{grid-template-columns:minmax(0,1fr)}}
+.kho-lines td .prod-combo{min-width:190px}
+.shell.mobile .prod-menu{width:100%;min-width:0}
+.shell.mobile .kho-lines td .prod-combo{flex:1 1 auto;min-width:0}
+@media (max-width:760px){
+  .prod-menu{width:100%;min-width:0}
+  .kho-lines td .prod-combo{flex:1 1 auto;min-width:0}
+}
+/* Demo Mobile: hộp thoại nằm trong khung điện thoại, dòng Kho
+   xếp dọc thay bảng ngang; nút chính 32px, nút nhỏ 28px. */
+body.mobile-mode .scrim{place-items:end center;padding:0}
+body.mobile-mode .modal,
+body.mobile-mode .modal.wide{
+  width:min(420px,100vw);max-height:calc(100dvh - 92px);
+  border-radius:14px 14px 0 0;padding:14px}
+body.mobile-mode .modal .btn{
+  min-height:32px;height:32px;padding:5px 11px}
+body.mobile-mode .modal .btn.sm{
+  min-height:28px;height:28px;padding:4px 9px}
+body.mobile-mode .prod-menu{width:100%;min-width:0}
+body.mobile-mode .kho-lines,
+body.mobile-mode .kho-lines tbody,
+body.mobile-mode .kho-lines tr,
+body.mobile-mode .kho-lines td{display:block;width:100%}
+body.mobile-mode .kho-lines thead{display:none}
+body.mobile-mode .kho-lines tr{
+  border:1px solid var(--border);border-radius:12px;
+  padding:8px;margin-bottom:8px;background:var(--surface)}
+body.mobile-mode .kho-lines td{
+  display:flex;align-items:center;gap:10px;
+  border-top:1px solid var(--border);padding:5px 0}
+body.mobile-mode .kho-lines td:first-child{border-top:0}
+body.mobile-mode .kho-lines td::before{
+  content:attr(data-label);flex:0 0 92px;font-size:12px;
+  font-weight:700;color:var(--muted)}
+body.mobile-mode .kho-lines td.kl-act::before{
+  content:"";flex-basis:0}
+body.mobile-mode .kho-lines td .prod-combo{
+  flex:1 1 auto;min-width:0}
+body.mobile-mode .kho-lines input{min-height:36px}
+

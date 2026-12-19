@@ -1,0 +1,9 @@
+.screen:not(.admin-screen):has(>.kpi-grid,>.qt-dash-grid)>
+  .page-head>*{position:relative;z-index:1}
+.vt-home-hero{
+  position:relative;overflow:hidden;margin-bottom:14px;
+  padding:20px 22px;border:1px solid var(--border)!important;
+  border-radius:20px!important;
+  background:linear-gradient(100deg,rgba(255,255,255,.96) 0%,
+    rgba(231,246,235,.92) 56%,rgba(205,235,211,.86) 100%)!important;
+  box-shadow:var(--shadow-sm)}

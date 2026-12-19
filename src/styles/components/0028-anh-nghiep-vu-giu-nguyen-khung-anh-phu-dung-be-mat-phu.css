@@ -1,0 +1,211 @@
+/* Ảnh nghiệp vụ giữ nguyên; khung ảnh phụ dùng bề mặt phụ */
+.bill-img,.stock-photo{background:var(--surface-2);color:var(--faint)}
+.photo-box{background:var(--surface-2);border-radius:var(--r-card)}
+.photo-box.done{background:var(--primary-light);border-color:var(--primary);
+  color:var(--primary-hover);font-weight:500}
+
+/* ---- 5. Responsive một hệ breakpoint ----
+   Mobile <768 · Tablet 768–1023 · Desktop 1024–1439 · Rộng >=1440 */
+@media (min-width:1440px){
+  .content{--content-max:1620px;padding:24px 28px}
+  .kpi .num{font-size:28px}
+  .kpi-grid.admin-kpis .num{font-size:27px}
+}
+@media (min-width:1024px) and (max-width:1439px){
+  .content{padding:20px 24px}
+}
+@media (min-width:768px) and (max-width:1023px){
+  .content{padding:18px}
+  .page-head h1{font-size:22px}
+  .panel{padding:14px}
+  .kpi .num{font-size:24px}
+}
+@media (max-width:767px){
+  :root{--fs-h1:22px;--fs-h2:16px;--fs-h3:15.5px}
+  .content{padding:14px 14px 104px}
+  .page-head{margin-bottom:12px}
+  .panel,.card,.kpi,.dept-block{padding:12px}
+  .kpi .num,.kpi-grid.admin-kpis .num,
+  .shell .qt-dash-grid .kpi .num{font-size:22px}
+  .hero .h-num{font-size:26px}
+  .func-grid{gap:6px 4px}
+  .func-grid .chip,.quick-card .chip{width:40px;height:40px}
+  .modal,.modal.wide{border-radius:14px 14px 0 0;padding:18px 16px}
+  .dt-table tr,.sm-table tr{background:var(--surface);
+    border:1px solid var(--border);border-radius:var(--r-card)}
+  .dt-table td::before,.sm-table td::before{font-weight:500;color:var(--muted)}
+}
+.shell.mobile .content{padding:14px 14px 104px}
+.shell.mobile .page-head h1{font-size:22px}
+.shell.mobile .kpi .num,.shell.mobile .kpi-grid.admin-kpis .num{font-size:22px}
+.shell.mobile .func-grid{gap:6px 4px}
+@media (max-width:430px){
+  .content{padding:12px 12px 100px}
+  .kpi .num,.kpi-grid.admin-kpis .num{font-size:21px}
+  .panel,.card,.kpi{padding:12px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;
+    transition-duration:.01ms!important}
+}
+/* Ba lớp nền: Base xám xanh · Surface trắng · Overlay trắng.
+   Menu đang chọn là vùng xanh nhạt trong sidebar, không kéo
+   trắng liền sang vùng nội dung như chuẩn cũ. */
+.shell:not(.mobile) .main{background:var(--bg);border-radius:0}
+@media (min-width:761px){
+  .shell:not(.mobile) .nav{padding:8px}
+  .shell:not(.mobile) .nav-item.active,
+  .shell:not(.mobile) .nav-group-btn.current{
+    width:100%;margin-right:0;padding-right:10px;
+    border-radius:var(--r-ctl);background:var(--primary-light);
+    color:var(--primary-hover)}
+  .shell:not(.mobile) .nav-item.active:hover,
+  .shell:not(.mobile) .nav-group-btn.current:hover{
+    background:var(--primary-light);color:var(--primary-hover)}
+  .shell:not(.mobile) .nav-item.active::before,
+  .shell:not(.mobile) .nav-item.active::after,
+  .shell:not(.mobile) .nav-group-btn.current::before,
+  .shell:not(.mobile) .nav-group-btn.current::after{display:none}
+}
+/* ============================================================
+   FIX GLOBAL FUNCTION GRID (19/12/2026, CHỈ DEMO)
+   Một hệ trục cột cho mọi danh mục chức năng của 13 phân hệ:
+   Mobile 3 cột cố định · Tablet 4 · Desktop 5 · Rộng 6.
+   Hàng thiếu ô bắt đầu từ cột trái: 1 ô cột 1, 2 ô cột 1–2,
+   4 ô hàng sau cột 1, 5 ô hàng sau cột 1–2. Không căn giữa
+   hàng cuối, không giãn ô để lấp hàng, thứ tự giữ nguyên.
+   Ô, icon, vùng tên và badge cùng một quy chuẩn ở mọi nhóm.
+   Không đổi chức năng, tên, số badge, điều hướng, phân quyền.
+   ============================================================ */
+.func-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
+  grid-auto-rows:1fr;gap:10px 8px;align-items:stretch;justify-content:start}
+@media (min-width:1440px){
+  .shell:not(.mobile) .func-grid{
+    grid-template-columns:repeat(6,minmax(0,1fr))}
+}
+@media (min-width:768px) and (max-width:1023px){
+  .shell:not(.mobile) .func-grid{
+    grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+}
+/* Tiêu đề nhóm căn trái cùng trục với cột đầu, tách nhóm rõ */
+.func-panel .panel-head{margin-bottom:4px}
+.func-group-title{margin:18px 0 8px;text-align:left;color:var(--muted);
+  font-size:13px;font-weight:600;line-height:1.35;
+  text-transform:none;letter-spacing:normal}
+.func-panel .panel-head + .func-group-title{margin-top:10px}
+/* Ô chức năng đồng nhất: cùng bề rộng cột, cùng chiều cao,
+   icon căn giữa, khoảng icon–tên cố định 6px */
+.func-grid>button,.quick-card>button{
+  display:flex;flex-direction:column;align-items:center;
+  justify-content:flex-start;gap:6px;flex:none;
+  width:100%;height:100%;min-width:0;min-height:96px;
+  padding:10px 4px;border-radius:var(--r-card);position:relative;
+  text-align:center}
+.func-grid>button:hover{background:var(--surface-2)}
+.func-grid .chip,.quick-card .chip{width:40px;height:40px;flex:none;
+  margin:0 auto;position:relative}
+.func-grid .chip svg.ic,.quick-card .chip svg.ic{width:22px;height:22px}
+/* Vùng tên cao cố định đúng 2 dòng: tên dài không đẩy ô khác,
+   tên ngắn không làm hàng thấp xuống */
+.func-grid .func-label,.quick-card .func-label{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+  overflow:hidden;width:100%;height:calc(2 * 1.3em);
+  font-size:12.5px;font-weight:500;line-height:1.3;text-align:center;
+  overflow-wrap:break-word;text-transform:none;letter-spacing:normal}
+/* Badge cố định ở góc trên bên phải hộp icon, không xô icon */
+.func-grid .chip .bdg{position:absolute;top:-7px;right:-7px;z-index:1;
+  min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;
+  border:2px solid var(--surface);border-radius:999px;
+  background:var(--st-red);color:#fff;font-size:10.5px;font-weight:600;
+  line-height:1;display:grid;place-items:center}
+/* Mobile: luôn 3 cột bằng nhau, khoảng ngang/dọc đồng nhất.
+   Quick-card cùng trục cột với panel chức năng bên dưới
+   (lề 13px = viền + đệm panel) nên icon thẳng hàng xuyên nhóm. */
+@media (max-width:767px){
+  .func-grid,.quick-card{display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;
+    gap:8px 6px;align-items:stretch;justify-content:start}
+  .quick-card{background:none;border:0;box-shadow:none;padding:0;
+    margin:0 13px 12px;position:relative;z-index:2}
+  .func-group-title{margin:16px 0 8px}
+  .func-panel .panel-head + .func-group-title{margin-top:8px}
+}
+.shell.mobile .func-grid,.shell.mobile .quick-card{display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;
+  gap:8px 6px;align-items:stretch;justify-content:start}
+.shell.mobile .quick-card{background:none;border:0;box-shadow:none;
+  padding:0;margin:0 13px 12px;position:relative;z-index:2}
+.shell.mobile .func-group-title{margin:16px 0 8px}
+.shell.mobile .func-panel .panel-head + .func-group-title{margin-top:8px}
+
+/* ============================================================
+   MOBILE UX & SCROLL BEHAVIOR (19/12/2026, CHỈ DEMO)
+   Thao tác ở đâu, xử lý tại đó: không nhảy đầu trang, không
+   tự zoom, modal/drawer/bottom sheet giữ nguyên ngữ cảnh.
+   Viewport giữ width=device-width, initial-scale=1,
+   viewport-fit=cover; không khóa tỉ lệ phóng
+   để người dùng vẫn pinch zoom thủ công khi cần.
+   ============================================================ */
+:root{
+  --vt-vvh:100dvh;--vt-vv-top:0px;--vt-vv-left:0px;
+  --vt-keyboard:0px;--vt-toolbar-h:52px;--vt-tabbar-h:0px;
+  --vt-safe-top:env(safe-area-inset-top,0px);
+  --vt-safe-right:env(safe-area-inset-right,0px);
+  --vt-safe-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  --vt-safe-left:env(safe-area-inset-left,0px);
+}
+html,body{overflow-x:clip;overscroll-behavior-y:contain}
+body{min-height:100dvh}
+html.vt-scroll-locked,body.vt-scroll-locked{
+  overflow:hidden!important;overscroll-behavior:none}
+html.vt-scroll-locked{scrollbar-gutter:stable}
+/* Chạm hai lần không tự zoom trên vùng thao tác; pinch zoom
+   thủ công vẫn nguyên vì không khóa viewport. Tay cầm kéo
+   Ship giữ touch-action:none ở quy tắc riêng phía dưới. */
+button,a[href],input,select,textarea,label,summary,
+[role="button"],[tabindex],
+.nav-item,.nav-group-btn,.func-grid>button,.quick-card>button,
+.card,.row,.kpi,.ship-card,.dispatch-card,.weigh-card,
+.tabbar button,.ds-nav-drawer button,.modal button{
+  touch-action:manipulation}
+.ship-drag-handle{touch-action:none!important}
+img,video,canvas,svg{max-width:100%}
+input,select,textarea{max-width:100%}
+.toolbar{padding-top:calc(8px + var(--vt-safe-top));
+  padding-left:max(12px,calc(8px + var(--vt-safe-left)));
+  padding-right:max(12px,calc(8px + var(--vt-safe-right)))}
+/* Nội dung cuối trang luôn nằm trên tab bar + safe-area */
+@media (max-width:767px){
+  :root{--vt-tabbar-h:72px}
+  .content{padding-bottom:calc(var(--vt-tabbar-h) + 28px)}
+}
+.shell.mobile .content{padding-bottom:calc(var(--vt-tabbar-h,72px) + 28px)}
+/* Điểm nhảy có chủ đích và focus không chui dưới toolbar/tab bar/bàn phím */
+.panel,.card,.set-block,.set-section,.page-head,.screen>section,
+#content input,#content select,#content textarea,#content button,
+#content a[href],#content [tabindex]{
+  scroll-margin-top:calc(var(--vt-toolbar-h) + 14px);
+  scroll-margin-bottom:calc(var(--vt-tabbar-h) + var(--vt-keyboard) + 20px)}
+.set-nav{top:calc(var(--vt-toolbar-h) + 8px);
+  max-height:calc(var(--vt-vvh) - var(--vt-toolbar-h) - 20px)}
+.page-head h1[tabindex="-1"]:focus{outline:none}
+/* Modal/Bottom Sheet: đầu + chân đứng yên, chỉ thân cuộn.
+   Nút Lưu/Xác nhận luôn ở trên bàn phím và safe-area. */
+.scrim{top:var(--vt-vv-top);left:var(--vt-vv-left);
+  right:auto;bottom:auto;width:100vw;height:var(--vt-vvh);
+  overscroll-behavior:contain}
+.modal{display:flex;flex-direction:column;overflow:hidden;
+  max-height:calc(var(--vt-vvh) - 24px - var(--vt-safe-top))}
+.modal .modal-title-row{flex:none}
+#modalBody{flex:1 1 auto;min-height:0;overflow-y:auto;
+  overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  padding-bottom:22px;scroll-padding-bottom:18px}
+#modalBody input,#modalBody select,#modalBody textarea,
+#modalBody button{scroll-margin-top:12px;scroll-margin-bottom:76px}
+.modal-foot{flex:none;padding-bottom:calc(14px + var(--vt-safe-bottom))}
+@media (max-width:767px){
+  .scrim{align-items:flex-end;padding:0}
+  .modal{width:100%;max-width:none;max-height:calc(var(--vt-vvh) - var(--vt-safe-top));
+    border-radius:18px 18px 0 0}
+}
+.shell.mobile .modal{max-height:calc(var(--vt-vvh) - var(--vt-safe-top))}

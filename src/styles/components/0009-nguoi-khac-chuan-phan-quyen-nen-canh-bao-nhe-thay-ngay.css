@@ -1,0 +1,122 @@
+/* Người khác chuẩn phân quyền: nền cảnh báo nhẹ, thấy ngay */
+.set-panel .set-row.set-diff{background:var(--warn-bg);border-radius:10px;padding-left:10px;padding-right:10px;margin-left:-10px;margin-right:-10px}
+/* Mobile + màn hẹp: điều hướng dính trên thành chip gọn, 1 cột */
+.shell.mobile .set-layout{grid-template-columns:minmax(0,1fr);gap:10px}
+.shell.mobile .set-nav{top:88px;z-index:20;padding:8px;max-height:none;overflow:visible;box-shadow:0 8px 20px rgba(16,32,20,.12)}
+.shell.mobile .set-nav-sec{display:none}
+.shell.mobile .set-nav-list{display:none}
+.shell.mobile .set-nav-select{display:flex}
+.shell.mobile .set-nav-item{width:auto;padding:4px 10px;border:1px solid var(--border-strong);border-radius:999px;gap:6px;min-height:28px;position:relative}
+.shell.mobile .set-nav-item::after{content:"";position:absolute;inset:-7px -2px}
+.shell.mobile .set-nav-item.active{background:var(--primary);border-color:var(--primary);color:#fff}
+html[data-theme="dark"] .shell.mobile .set-nav-item.active{color:#0c120d}
+.shell.mobile .set-nav-item .chip,.shell.mobile .set-nav-txt span{display:none}
+.shell.mobile .set-nav-txt b{font-size:12px}
+.shell.mobile .set-badge{min-width:17px;height:17px;font-size:10px;padding:0 4px}
+.shell.mobile .panel.set-panel{scroll-margin-top:188px;padding:11px 12px}
+.shell.mobile .set-pair{grid-template-columns:minmax(0,1fr);border-top:0}
+.shell.mobile .set-pair>.set-row{border-top:1px solid var(--border)}
+.shell.mobile .set-panel .set-sub+.set-pair>.set-row:first-child{border-top:0}
+.shell.mobile .set-panel .set-body>.set-pair:first-child>.set-row:first-child{border-top:0}
+.shell.mobile .set-row{flex-wrap:wrap}
+.shell.mobile .set-ctl{margin-left:auto}
+.shell.mobile .set-ctl input,.shell.mobile .set-ctl select{min-height:32px}
+.shell.mobile .set-ctl input[type="text"]{width:180px;max-width:58vw}
+.shell.mobile .set-ctl select{width:160px;max-width:58vw}
+.shell.mobile .set-search label{min-height:34px}
+.shell.mobile .set-search input{min-height:32px;font-size:13.5px}
+@media (max-width:1180px){.set-layout{grid-template-columns:252px minmax(0,1fr)}}
+@media (max-width:980px){
+  .set-layout{grid-template-columns:minmax(0,1fr);gap:10px}
+  .set-nav{top:88px;z-index:20;padding:8px;max-height:none;overflow:visible;box-shadow:0 8px 20px rgba(16,32,20,.12)}
+  .set-nav-sec{display:none}
+  .set-nav-list{display:none}
+  .set-nav-select{display:flex}
+  .set-nav-item{width:auto;padding:4px 10px;border:1px solid var(--border-strong);border-radius:999px;gap:6px;min-height:28px;position:relative}
+  .set-nav-item::after{content:"";position:absolute;inset:-7px -2px}
+  .set-nav-item.active{background:var(--primary);border-color:var(--primary);color:#fff}
+  html[data-theme="dark"] .set-nav-item.active{color:#0c120d}
+  .set-nav-item .chip,.set-nav-txt span{display:none}
+  .set-nav-txt b{font-size:12px}
+  .set-badge{min-width:17px;height:17px;font-size:10px;padding:0 4px}
+  .panel.set-panel{scroll-margin-top:188px;padding:11px 12px}
+  .set-pair{grid-template-columns:minmax(0,1fr);border-top:0}
+  .set-pair>.set-row{border-top:1px solid var(--border)}
+  .set-panel .set-sub+.set-pair>.set-row:first-child{border-top:0}
+  .set-panel .set-body>.set-pair:first-child>.set-row:first-child{border-top:0}
+  .set-row{flex-wrap:wrap}
+  .set-ctl{margin-left:auto}
+  .set-ctl input,.set-ctl select{min-height:32px}
+  .set-ctl input[type="text"]{width:180px;max-width:58vw}
+  .set-ctl select{width:160px;max-width:58vw}
+  .set-search label{min-height:34px}
+  .set-search input{min-height:32px;font-size:13.5px}
+}
+
+/* Nút bóng đèn hướng dẫn cạnh tiêu đề Ship */
+.guide-btn{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:10px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn);vertical-align:middle;margin-left:8px;position:relative}
+.guide-btn:hover{filter:brightness(.98)}
+.shell.mobile .guide-btn{width:38px;height:38px}
+.shell.mobile .guide-btn::after{content:"";position:absolute;inset:-4px}
+@media (max-width:760px){.guide-btn{width:38px;height:38px}.guide-btn::after{content:"";position:absolute;inset:-4px}}
+.guide-list{margin:0;padding-left:19px;font-size:14px;line-height:1.5}
+.guide-list li{margin:7px 0}
+
+/* Thẻ đơn Ship: khách + SĐT một dòng, địa chỉ hiện đầy đủ (mật độ tối ưu ở khối cuối file) */
+.ship-head{display:flex;align-items:flex-start;gap:8px}
+.ship-head h4{flex:1 1 auto;min-width:0;padding-right:0}
+.ship-cust{display:flex;align-items:center;gap:6px;min-width:0;margin-top:3px;font-size:13.5px;line-height:1.35}
+.ship-cust svg.ic{flex:none;color:var(--primary)}
+.ship-cust b{font-weight:700;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ship-cust .sep{flex:none;color:var(--faint)}
+.ship-cust .phone{flex:none;white-space:nowrap;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.ship-addr{display:flex;align-items:center;gap:6px;width:100%;min-width:0;text-align:left;padding:3px 4px;margin:1px -4px 0;border-radius:8px;color:var(--muted);font-size:13px;line-height:1.35;position:relative}
+.ship-addr:hover{background:var(--surface-2);color:var(--text)}
+.ship-addr svg.ic{flex:none;color:var(--faint)}
+.ship-addr .addr-text{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shell.mobile .ship-addr{min-height:34px;padding-top:5px;padding-bottom:5px}
+@media (max-width:760px){.ship-addr{min-height:34px;padding-top:5px;padding-bottom:5px}}
+.ship-addr-full{margin-top:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;min-width:0}
+.ship-addr-full span{display:block;font-size:12.5px;font-weight:600;color:var(--muted);margin-bottom:3px}
+.ship-addr-full b{display:block;font-size:14.5px;line-height:1.45;overflow-wrap:break-word}
+/* Icon X hủy giữ ở góc phải trên thẻ Đơn của tôi */
+.ship-unhold{position:relative;flex:none;margin:-2px 0 0 auto;width:30px;height:30px;border-radius:10px;display:grid;place-items:center;color:var(--muted);background:var(--surface-2);border:1px solid var(--border);z-index:1}
+.ship-unhold:hover{background:var(--danger-bg);border-color:var(--danger-border);color:var(--danger)}
+.ship-unhold svg.ic{width:16px;height:16px}
+.shell.mobile .ship-unhold{width:34px;height:34px}
+.shell.mobile .ship-unhold::after{content:"";position:absolute;inset:-6px}
+@media (max-width:760px){.ship-unhold{width:34px;height:34px}.ship-unhold::after{content:"";position:absolute;inset:-6px}}
+/* 2 hình thức nhận hàng: Quét QR hiện nút ngay · Giữ đơn chụp ảnh đơn hàng mới hiện nút */
+.ship-card h4{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.proof-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:10px}
+.proof-preview{display:block;max-width:100%;max-height:220px;width:auto;margin:0 auto 8px;border-radius:10px;object-fit:contain}
+.proof-note{color:var(--muted);font-size:13px;line-height:1.4;margin:8px 0 0}
+/* Thanh 3 tab hồ đơn Ship: thấp gọn, hiện số đơn từng tab */
+.seg.ship-tab-seg{padding:2px;margin-bottom:10px}
+.seg.ship-tab-seg button{min-height:26px;padding:2px 4px;font-size:12.5px;line-height:1.2;letter-spacing:-.1px;gap:4px}
+.seg.ship-tab-seg .tab-count{font-variant-numeric:tabular-nums;font-weight:700}
+.shell.mobile .seg.ship-tab-seg button{min-height:30px;padding:3px 2px;font-size:11.5px;letter-spacing:-.25px;position:relative}
+.shell.mobile .seg.ship-tab-seg button::after{content:"";position:absolute;inset:-6px 0}
+@media (max-width:760px){
+  .seg.ship-tab-seg button{min-height:30px;padding:3px 2px;font-size:11.5px;letter-spacing:-.25px;position:relative}
+  .seg.ship-tab-seg button::after{content:"";position:absolute;inset:-6px 0}
+}
+/* Badge chuông: số trắng đậm trên nền đỏ, căn giữa, nằm trọn trong vùng an toàn của header.
+   Selector .bell-btn .bell-bdg thắng .m-header span{color:var(--muted)} — nguyên nhân số bị xám trên nền đỏ.
+   Header đệm trên 14px / phải 16px, badge chỉ nhô 5px khỏi nút nên cách mép shell ≥9px, không bị bo góc cắt. */
+.m-header,.pc-header{overflow:visible}
+.shell.mobile .m-header{padding:14px 16px 8px}
+.bell-btn{overflow:visible}
+.bell-btn .bell-bdg{position:absolute;top:-5px;right:-5px;z-index:2;min-width:20px;height:20px;padding:0 5px;background:var(--danger);color:#fff;font-size:11.5px;font-weight:800;line-height:1;text-align:center;display:grid;place-items:center;border:2px solid var(--surface);border-radius:99px;box-sizing:border-box}
+html[data-theme="dark"] .bell-btn .bell-bdg{color:#40100d}
+@media (max-width:760px){.m-header{padding:14px 16px 8px}}
+/* SĐT khách trên thẻ đơn Ship: chỉ là link xanh để gọi, không bo viền, không nền nút.
+   Đệm dọc + margin âm giữ thẻ gọn mà vùng bấm vẫn đủ cao. */
+.ship-cust{gap:8px;margin-top:5px}
+.ship-cust b{flex:1 1 auto}
+.ship-call{display:inline-flex;align-items:center;gap:5px;flex:none;padding:7px 2px;margin:-7px -2px;color:var(--primary);font-weight:700;font-size:13.5px;line-height:1.2;text-decoration:none;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ship-call svg.ic{width:14px;height:14px;color:var(--primary)}
+.ship-call:hover{text-decoration:underline;text-underline-offset:3px}
+.ship-call:active{opacity:.75}
+.shell.mobile .ship-call{padding:10px 2px;margin:-10px -2px;font-size:14px}
+@media (max-width:760px){.ship-call{padding:10px 2px;margin:-10px -2px;font-size:14px}}

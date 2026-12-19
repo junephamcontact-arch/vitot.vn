@@ -1,0 +1,160 @@
+/* Chip lọc + segmented: gọn tương ứng, giữ dạng pill */
+.filter-row{gap:7px;align-items:stretch}
+.fchip{min-height:30px;padding:4px 11px;font-size:12.5px;border-radius:999px;position:relative;line-height:1.15}
+.seg{padding:2px;border-radius:999px}
+.seg button{min-height:30px;padding:3px 10px;font-size:12.5px;gap:5px;border-radius:999px}
+.seg button svg.ic{width:15px;height:15px}
+.tab-seg button{font-size:12.5px}
+
+/* Điều hướng: mục menu, tab dưới, lưới chức năng gọn theo */
+.nav-item{min-height:31px;padding:4px 8px;font-size:13px;gap:7px;border-radius:10px}
+.nav-item svg.ic{width:16px;height:16px}
+.nav-group-btn{min-height:32px;padding:5px 8px;border-radius:10px}
+.tabbar button{min-height:46px;border-radius:10px}
+.tabbar button svg.ic{width:19px;height:19px}
+.fab{width:46px;height:46px;margin-top:-21px}
+.quick-card button{min-height:54px;padding:6px 2px 5px;border-radius:10px}
+.quick-card .chip,.func-grid .chip{width:28px;height:28px;border-radius:10px}
+.quick-card .chip svg.ic,.func-grid .chip svg.ic{width:16px;height:16px}
+.func-grid button{min-height:56px;padding:6px 2px;border-radius:10px}
+.func-row{padding:7px 8px;border-radius:10px}
+.switch{width:44px;height:28px}
+.switch .tr::after{width:20px;height:20px}
+.switch input:checked + .tr::after{transform:translateX(17px)}
+.g-search{min-height:34px;border-radius:10px}
+.acc-head{min-height:32px}
+.head-acct .avatar{width:30px;height:30px;font-size:13px}
+
+/* Mobile (khung xem trước): đệm chạm quanh nút (chiều cao thu ngắn ở khối cuối file) */
+.shell.mobile .btn{min-height:38px;padding:7px 11px;font-size:13px}
+.shell.mobile .btn.sm{min-height:34px;padding:6px 10px;font-size:12.5px}
+.shell.mobile .btn.icon-only{width:34px;min-width:34px;min-height:34px;padding:0}
+.shell.mobile .btn::after{content:"";position:absolute;inset:-3px}
+.shell.mobile .btn.sm::after{inset:-5px -3px}
+.shell.mobile .row-actions{gap:10px 8px}
+.shell.mobile .modal-foot{gap:10px 8px}
+.shell.mobile .filter-row{gap:10px 7px}
+.shell.mobile .fchip{min-height:34px;padding:6px 12px}
+.shell.mobile .fchip::after{content:"";position:absolute;inset:-5px -3px}
+.shell.mobile .seg button{min-height:36px;padding:5px 10px}
+.shell.mobile .tab-seg button{min-height:36px;font-size:12.5px}
+.shell.mobile .link-btn{min-height:34px;padding:5px 8px}
+.shell.mobile .link-btn::after{content:"";position:absolute;inset:-5px -3px}
+.shell.mobile .num-btn{min-height:36px;min-width:38px}
+.shell.mobile .num-btn::after{content:"";position:absolute;inset:-4px -3px}
+.shell.mobile .acc-toggle{width:36px;height:36px}
+.shell.mobile .acc-head{min-height:42px}
+.shell.mobile .bell-btn{width:36px;height:36px}
+.shell.mobile .bell-btn::after{content:"";position:absolute;inset:-4px}
+.shell.mobile .func-row{min-height:48px}
+.shell.mobile .toast .t-x{min-width:32px;min-height:32px}
+
+/* Màn hẹp thật: cùng chuẩn nút mobile như khung xem trước */
+@media (max-width:760px){
+  .btn{min-height:38px;padding:7px 11px;font-size:13px}
+  .btn.sm{min-height:34px;padding:6px 10px;font-size:12.5px}
+  .btn.icon-only{width:34px;min-width:34px;min-height:34px;padding:0}
+  .btn::after{content:"";position:absolute;inset:-3px}
+  .btn.sm::after{inset:-5px -3px}
+  .row-actions{gap:10px 8px}
+  .modal-foot{gap:10px 8px}
+  .filter-row{gap:10px 7px}
+  .fchip{min-height:34px;padding:6px 12px}
+  .fchip::after{content:"";position:absolute;inset:-5px -3px}
+  .seg button{min-height:36px;padding:5px 10px}
+  .toolbar .seg button{min-height:32px;padding:4px 10px}
+  .tab-seg button{min-height:36px;font-size:12.5px}
+  .link-btn{min-height:34px;padding:5px 8px}
+  .link-btn::after{content:"";position:absolute;inset:-5px -3px}
+  .num-btn{min-height:36px;min-width:38px}
+  .num-btn::after{content:"";position:absolute;inset:-4px -3px}
+  .acc-toggle{width:36px;height:36px}
+  .acc-head{min-height:42px}
+  .bell-btn{width:36px;height:36px}
+  .bell-btn::after{content:"";position:absolute;inset:-4px}
+  .func-row{min-height:48px}
+  .toast .t-x{min-width:32px;min-height:32px}
+}
+
+/* ===== Lịch tháng Sale ===== */
+.cal-legend{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.cal-legend .lg{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--muted)}
+.cal-legend .sw{width:12px;height:12px;border-radius:4px;border:1px solid var(--border-strong)}
+.sw.cty{background:var(--primary-soft)} .sw.online{background:color-mix(in srgb,var(--blue) 16%,transparent)} .sw.off{background:var(--surface-3)}
+.cal-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.cal-head h3{margin:0;font-size:16px;font-weight:800;flex:1;min-width:96px;text-align:center}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.cal-dow{text-align:center;font-size:11.5px;font-weight:700;color:var(--muted);padding:2px 0}
+.cal-day{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-height:74px;padding:7px 8px;border:1px solid var(--border);border-radius:10px;background:var(--surface);text-align:left;min-width:0}
+.cal-day:hover{border-color:var(--border-strong)}
+.cal-day .dnum{font-size:14px;font-weight:800;line-height:1.1}
+.cal-day .dmode{font-size:11px;font-weight:700;line-height:1.2;padding:1px 6px;border-radius:99px;white-space:nowrap;max-width:100%}
+.cal-day.cty{background:var(--primary-soft);border-color:color-mix(in srgb,var(--primary) 30%,transparent)}
+.cal-day.cty .dmode{background:var(--primary);color:#fff}
+.cal-day.online{background:color-mix(in srgb,var(--blue) 9%,transparent);border-color:color-mix(in srgb,var(--blue) 32%,transparent)}
+.cal-day.online .dmode{background:var(--blue);color:#fff}
+.cal-day.off{background:var(--surface-2);color:var(--muted)}
+.cal-day.off .dmode{background:var(--surface-3);color:var(--muted)}
+.cal-day.other{opacity:.42}
+.cal-day.today{outline:2px solid var(--primary);outline-offset:-2px}
+.cal-day .today-tag{font-size:10px;font-weight:800;color:var(--primary);text-transform:uppercase;letter-spacing:.04em}
+.cal-summary{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.cal-summary .cs{flex:1 1 90px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:8px 10px;min-width:0}
+.cal-summary .cs b{display:block;font-size:16px;line-height:1.2}
+.cal-summary .cs span{font-size:11.5px;color:var(--muted);font-weight:600}
+.shell.mobile .cal-day{min-height:56px;padding:5px 4px;gap:2px;align-items:center;text-align:center}
+.shell.mobile .cal-day .dnum{font-size:13px}
+.shell.mobile .cal-day .dmode{font-size:8.5px;padding:1px 3px;letter-spacing:-.2px}
+.shell.mobile .cal-day .today-tag{display:none}
+.shell.mobile .cal-grid{gap:3px}
+@media (max-width:760px){
+  .cal-day{min-height:56px;padding:5px 4px;gap:2px;align-items:center;text-align:center}
+  .cal-day .dnum{font-size:13px}
+  .cal-day .dmode{font-size:8.5px;padding:1px 3px;letter-spacing:-.2px}
+  .cal-day .today-tag{display:none}
+  .cal-grid{gap:3px}
+}
+
+/* ===== Bảng tuần lịch chung cả đội Sale ===== */
+.week-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.week-head h3{margin:0;font-size:15.5px;font-weight:800;flex:1;min-width:150px}
+.week-nav{display:flex;gap:6px;flex-wrap:wrap}
+table.week-table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:13px}
+.week-table th,.week-table td{border-top:1px solid var(--border);padding:7px 6px;vertical-align:middle;min-width:0}
+.week-table thead th{border-top:0;background:var(--surface-2);color:var(--muted);font-size:12px;font-weight:700;text-align:center;line-height:1.3}
+.week-table thead th:first-child{text-align:left;border-radius:10px 0 0 0}
+.week-table thead th:last-child{border-radius:0 10px 0 0}
+.week-table thead th.today{color:var(--primary);box-shadow:inset 0 -3px 0 var(--primary)}
+.week-table th.wk-name,.week-table td.wk-name{width:19%;text-align:left}
+.week-table td.wk-name b{display:block;font-size:13px;line-height:1.3;overflow-wrap:break-word}
+.week-table td.wk-name span{display:block;font-size:11.5px;color:var(--muted);line-height:1.35}
+.week-table td.wk-name span.wk-hours{color:var(--primary-strong);font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:break-word}
+.week-table td.wk-cell{text-align:center;font-weight:600;line-height:1.3;overflow-wrap:break-word}
+.week-table td.wk-cell.cty{background:var(--primary-soft);color:var(--primary-strong)}
+.week-table td.wk-cell.online{background:color-mix(in srgb,var(--blue) 12%,transparent);color:var(--blue)}
+.week-table td.wk-cell.off{background:var(--surface-2);color:var(--muted)}
+.week-table td.wk-cell.today{box-shadow:inset 0 0 0 2px var(--primary)}
+.week-table tr.me td.wk-name{background:var(--primary-soft)}
+.week-table tr.me td.wk-name b{color:var(--primary-strong)}
+.week-table .wk-short{display:none}
+.shell.mobile table.week-table{font-size:11.5px}
+.shell.mobile .week-table th,.shell.mobile .week-table td{padding:6px 1px}
+.shell.mobile .week-table thead th{font-size:10.5px}
+.shell.mobile .week-table td.wk-cell{font-size:10px;letter-spacing:-.2px;overflow-wrap:normal}
+.shell.mobile .week-table th.wk-name,.shell.mobile .week-table td.wk-name{width:22%}
+.shell.mobile .week-table td.wk-name b{font-size:11px}
+.shell.mobile .week-table td.wk-name span{font-size:10.5px}
+.shell.mobile .week-table .wk-full{display:none}
+.shell.mobile .week-table .wk-short{display:inline}
+@media (max-width:760px){
+  table.week-table{font-size:11.5px}
+  .week-table th,.week-table td{padding:6px 1px}
+  .week-table thead th{font-size:10.5px}
+  .week-table td.wk-cell{font-size:10px;letter-spacing:-.2px;overflow-wrap:normal}
+  .week-table th.wk-name,.week-table td.wk-name{width:22%}
+  .week-table td.wk-name b{font-size:11px}
+  .week-table td.wk-name span{font-size:10.5px}
+  .week-table .wk-full{display:none}
+  .week-table .wk-short{display:inline}
+}
+
