@@ -24,7 +24,7 @@ const copyAssets=(srcDir,dstDir)=>{
 copyAssets(path.join(root,'assets'),path.join(dist,'assets'));
 let indexHtml=fs.readFileSync(path.join(root,'index.html'),'utf8');
 // Ghép đúng thứ tự gốc để giữ cascade CSS, hoisting hàm và các lớp ghi đè JS.
-const css=[...manifest.css.map(item=>item.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0053-man-hinh-dang-tai.css','src/styles/layout/0054-icon-bieu-do-dong-gop.css','src/styles/layout/0055-phieu-can-thong-bao-sang-chuong-trinh-tab.css','src/styles/layout/0056-drive-anh-app-xem-anh-gon.css','src/styles/layout/0057-dvt-tinh-kho-nhap.css','src/styles/layout/0058-icon-hien-thi-chuan.css','src/styles/layout/0058-icon-hien-thi-chuan.css'].map(file=>{
+const css=[...manifest.css.map(item=>item.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0053-man-hinh-dang-tai.css','src/styles/layout/0054-icon-bieu-do-dong-gop.css','src/styles/layout/0055-phieu-can-thong-bao-sang-chuong-trinh-tab.css','src/styles/layout/0056-drive-anh-app-xem-anh-gon.css','src/styles/layout/0057-dvt-tinh-kho-nhap.css','src/styles/layout/0058-icon-hien-thi-chuan.css','src/styles/layout/0059-thong-bao-goc-phai-duoi-nut-lich-khoa.css','src/styles/layout/0059-thong-bao-goc-phai-duoi-nut-lich-khoa.css'].map(file=>{
   const item={file};
   const text=fs.readFileSync(path.join(root,item.file),'utf8')
     .replace(/(?:\.\.\/)+assets\//g,'./');

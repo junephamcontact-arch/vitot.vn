@@ -18,7 +18,8 @@ function toast(kind,msg){
   box.appendChild(t);
   function dismiss(){ t.classList.add("out"); setTimeout(function(){t.remove();},230); }
   t.querySelector(".t-x").addEventListener("click",dismiss);
-  setTimeout(dismiss, kind==="err"?6500:4200);
+  /* v61: thông báo tự tắt 3–4 giây; lỗi quan trọng tối đa 5 giây. */
+  setTimeout(dismiss, kind==="err"?4750:kind==="warn"?3800:3200);
 }
 function reportToAdmin(title){
   pushNotif("admin","loi",title,DEPTS[state.dept].user+" · vừa xong · đã báo June (Admin)");

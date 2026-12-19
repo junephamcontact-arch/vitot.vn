@@ -1,0 +1,90 @@
+/* v61: thông báo cố định góc phải dưới cùng màn hình PC + Mobile;
+   nút Đăng kí lịch tháng khi khóa mờ rõ và không ấn được. */
+.toasts,body.mobile-mode .toasts,body.cfg-on .toasts,
+body.cfg-on.mobile-mode .toasts,body.vt-modal-open .toasts,
+body.mobile-mode.vt-modal-open .toasts{
+  position:fixed!important;
+  top:auto!important;
+  left:auto!important;
+  right:16px!important;
+  bottom:calc(16px + env(safe-area-inset-bottom,0px))!important;
+  transform:none!important;
+  width:min(360px,calc(100vw - 32px))!important;
+  height:auto!important;
+  max-height:calc(100dvh - 32px)!important;
+  padding:0!important;
+  display:flex!important;
+  flex-direction:column!important;
+  align-items:flex-end!important;
+  justify-content:flex-end!important;
+  overflow:visible!important;
+}
+@media(max-width:767px){
+  .toasts,body.mobile-mode .toasts,body.cfg-on .toasts,
+  body.cfg-on.mobile-mode .toasts,body.vt-modal-open .toasts,
+  body.mobile-mode.vt-modal-open .toasts{
+    right:12px!important;
+    bottom:calc(12px + env(safe-area-inset-bottom,0px))!important;
+    width:min(340px,calc(100vw - 24px))!important;
+  }
+}
+button[data-label="Đăng kí lịch tháng"].vt-btn-disabled,
+button[data-label="Đăng kí lịch tháng"]:disabled{
+  opacity:.42!important;
+  filter:grayscale(.35);
+  cursor:not-allowed!important;
+  box-shadow:none!important;
+}
+
+/* Panel Thông báo (drawer chuông + thẻ màn Thông báo): nền sáng
+   toàn panel, thẻ sáng, chữ tối. Lớp sidebar từng ép mọi
+   .ds-nav-drawer nền xanh đậm !important làm chữ tối khó đọc. */
+.ds-nav-drawer.vt-nc-drawer,
+html[data-theme="dark"] .ds-nav-drawer.vt-nc-drawer{
+  background:#FFFFFF!important;
+  color:#17231B!important;
+}
+.ds-nav-drawer.vt-nc-drawer .vt-nc-head,
+.ds-nav-drawer.vt-nc-drawer .vt-nc-list,
+.ds-nav-drawer.vt-nc-drawer .vt-nc-foot{
+  background:#FFFFFF!important;color:#17231B!important;
+}
+.ds-nav-drawer.vt-nc-drawer .vt-nc-head h3,
+.ds-nav-drawer.vt-nc-drawer .vt-nc-main b,
+.ds-nav-drawer.vt-nc-drawer .vt-nc-open b,
+.ds-nav-drawer.vt-nc-drawer .vt-nc-empty b{
+  color:#17231B!important;
+}
+.ds-nav-drawer.vt-nc-drawer .vt-nc-head p,
+.ds-nav-drawer.vt-nc-drawer .vt-nc-main .vt-nc-sub,
+.ds-nav-drawer.vt-nc-drawer .vt-nc-open .vt-nc-sub,
+.ds-nav-drawer.vt-nc-drawer .vt-nc-meta,
+.ds-nav-drawer.vt-nc-drawer .vt-nc-empty,
+.ds-nav-drawer.vt-nc-drawer .vt-nc-empty p{
+  color:#526158!important;
+}
+.ds-nav-drawer.vt-nc-drawer .vt-nc-item{
+  background:#FFFFFF!important;color:#17231B!important;
+}
+.ds-nav-drawer.vt-nc-drawer .vt-nc-item.unread{
+  background:#F2F7F2!important;
+}
+.ds-nav-drawer.vt-nc-drawer .vt-nc-item:hover{
+  background:#F8FAF8!important;
+}
+.ds-nav-drawer.vt-nc-drawer .vt-nc-open{
+  background:transparent!important;color:#17231B!important;
+}
+.ds-nav-drawer.vt-nc-drawer .vt-nc-close,
+.ds-nav-drawer.vt-nc-drawer .btn.gray,
+.ds-nav-drawer.vt-nc-drawer .btn.tinted{
+  background:#F2F7F2!important;color:#17231B!important;
+}
+.notif-card,html[data-theme="dark"] .notif-card{
+  background:#FFFFFF!important;color:#17231B!important;
+}
+.notif-card.unread,html[data-theme="dark"] .notif-card.unread{
+  background:#F2F7F2!important;color:#17231B!important;
+}
+.notif-card h4,.notif-card .r-main{color:#17231B!important}
+.notif-card .c-sub,.notif-card .notif-meta{color:#526158!important}

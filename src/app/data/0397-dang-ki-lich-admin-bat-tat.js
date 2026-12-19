@@ -19,7 +19,24 @@
       delete state.schedAutoDate;
     }
   }
+  function paintScheduleButtons(open){
+    document.querySelectorAll(
+      'button[data-label="Đăng kí lịch tháng"]')
+    .forEach(function(btn){
+      btn.disabled=!open;
+      btn.classList.toggle("vt-btn-disabled",!open);
+      if(open){
+        btn.removeAttribute("aria-disabled");
+        btn.removeAttribute("title");
+      }else{
+        btn.setAttribute("aria-disabled","true");
+        btn.title="Đăng kí lịch đang khóa";
+      }
+    });
+  }
+  window.vitotPaintScheduleButtons=paintScheduleButtons;
   function paintBanner(open,busy){
+    paintScheduleButtons(open);
     document.querySelectorAll(".sched-banner").forEach(function(banner){
       banner.classList.toggle("locked",!open);
       banner.setAttribute("data-sched-open",open?"1":"0");
@@ -56,7 +73,10 @@
       loadedAt=Date.now();
       var before=state.schedOpen;
       applyPolicy(j&&j.schedulePolicy);
-      if(before!==state.schedOpen)paintBanner(state.schedOpen!==false,false);
+      if(before!==state.schedOpen){
+        paintBanner(state.schedOpen!==false,false);
+        paintScheduleButtons(state.schedOpen!==false);
+      }
     }).catch(function(){loading=false;});
   }
   window.vitotLoadSchedulePolicy=loadPolicy;
@@ -131,7 +151,9 @@
   renderScreen=function(opts){
     state.schedAuto=false;delete state.schedAutoDate;
     loadPolicy(false);
-    return origRenderScreen(opts);
+    var out=origRenderScreen(opts);
+    paintScheduleButtons(state.schedOpen!==false);
+    return out;
   };
   window.renderScreen=renderScreen;
 })();

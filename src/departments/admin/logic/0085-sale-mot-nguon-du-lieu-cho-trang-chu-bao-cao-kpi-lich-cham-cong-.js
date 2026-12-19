@@ -401,12 +401,17 @@ function srcTag(src){ return ""; }
 
 function actBtn(a,sm){
   var label=a[0],kind=a[1],arg=a[2]||"",style=a[3]||"gray",icon=a[4]||"";
+  var disabled=a[6]==="disabled";
   if(a[5]==="icon"||kind==="confirm-del"||(a[5]!=="text"&&(label==="Xóa"||label.indexOf("Xóa ")===0))){
     return '<button type="button" class="btn '+style+' sm icon-only" data-act="'+esc(kind)+'" data-arg="'+esc(arg)+'" data-label="'+esc(label)
       +'" aria-label="'+esc(label)+'" title="'+esc(label)+'">'+ic(icon||"trash","sm")+'</button>';
   }
-  return '<button type="button" class="btn '+style+(sm?" sm":"")+'" data-act="'+esc(kind)+'" data-arg="'+esc(arg)+'" data-label="'+esc(label)+'">'
-    +(icon?ic(icon):"")+'<span class="btn-label">'+esc(label)+'</span></button>';
+  return '<button type="button" class="btn '+style+(sm?" sm":"")
+    +(disabled?" vt-btn-disabled":"")+'" data-act="'+esc(kind)
+    +'" data-arg="'+esc(arg)+'" data-label="'+esc(label)+'"'
+    +(disabled?' disabled aria-disabled="true" title="Đăng kí lịch đang khóa"':"")
+    +'>'+(icon?ic(icon):"")+'<span class="btn-label">'
+    +esc(label)+'</span></button>';
 }
 /* Tìm kiếm không dấu: gõ "le tuan son" vẫn ra Lê Tuấn Sơn */
 function normText(s){

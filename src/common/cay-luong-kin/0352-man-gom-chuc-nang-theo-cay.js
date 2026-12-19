@@ -399,8 +399,8 @@
   }
   var origAttOwnPanel=attOwnPanel;
   attOwnPanel=function(){
-    return origAttOwnPanel()+simPanelHTML()
-      +confirmPanelHTML();
+    /* v61 June bỏ khối mô phỏng Mạng & vị trí máy này. */
+    return origAttOwnPanel()+confirmPanelHTML();
   };
 
   /* Cài đặt Admin · Vận hành: cấu hình wifi/IP/tọa độ. */

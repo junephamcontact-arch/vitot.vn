@@ -147,7 +147,8 @@ function attOwnPanel(){
           "clock"],true);
   }
   btn+=actBtn(["Đăng kí lịch tháng","go",
-    goDept+":lich-lam-viec","tinted","cal"],true);
+    goDept+":lich-lam-viec","tinted","cal","text",
+    state.schedOpen===false?"disabled":""],true);
   if(state.dept==="sale")
     btn+=actBtn(["Đăng ký OT","form:ot","","tinted","clock"],
       true);

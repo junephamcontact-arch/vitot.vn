@@ -57,11 +57,11 @@
     if(onPromoScreen())loadPromos(true);
   });
   function createBtn(){
-    if(!guessManage())return "";
+    /* v61 June: bỏ nút xanh Tạo chương trình thừa ở dưới,
+       chỉ giữ tab Tạo chương trình phía trên (lớp 0399). */
+    if(!loadErr)return "";
     return '<div class="row-actions" style="margin-bottom:10px">'
-      +actBtn(["Tạo chương trình","form:promo","","primary","plus"])
-      +(loadErr?'<span class="pill amber">'+esc(loadErr)+'</span>':"")
-      +'</div>';
+      +'<span class="pill amber">'+esc(loadErr)+'</span></div>';
   }
   CUSTOM.promoAdmin=function(){
     loadPromos(false);

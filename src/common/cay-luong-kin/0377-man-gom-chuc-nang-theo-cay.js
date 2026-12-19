@@ -582,11 +582,10 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
   "use strict";
 
   /* ---------- Toast: tối đa 3, còn lại xếp hàng ----------
-     Thành công 3s · Thông tin 4s · Cảnh báo 5s (giữ lại khi
-     có thao tác) · Lỗi giữ tới khi người dùng đóng · Loading
-     giữ tới khi cập nhật/đóng. Rê chuột/focus thì tạm dừng
-     đếm ngược để đọc hết nội dung dài. */
-  var VT_DUR={ok:3000,info:4000,warn:5000,err:0,loading:0};
+     v61 June chốt: mọi thông báo tự tắt 3–4 giây, lỗi quan
+     trọng tối đa 5 giây, không treo màn hình (kể cả khi rê
+     chuột/focus hay toast có nút thao tác). */
+  var VT_DUR={ok:3200,info:3400,warn:3800,err:4750,loading:4000};
   var VT_ICON={ok:"check",warn:"alert",err:"x",info:"info"};
   var vtQueue=[], vtActive=[];
   function vtKind(k){
@@ -642,10 +641,6 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
       if(typeof item.opts.onAction==="function") item.opts.onAction();
       if(!item.opts.keepOnAction) vtDismiss(item);
     });
-    t.addEventListener("mouseenter",function(){ vtPause(item); });
-    t.addEventListener("mouseleave",function(){ vtResume(item); });
-    t.addEventListener("focusin",function(){ vtPause(item); });
-    t.addEventListener("focusout",function(){ vtResume(item); });
     box.appendChild(t);
     vtActive.push(item);
     vtStartTimer(item);
@@ -705,8 +700,8 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
     }
     var item={kind:kind,msg:msg,opts:opts,el:null,timer:null,
       remaining:null,started:0,closed:false,
-      dur:opts.duration!=null?opts.duration
-        :(opts.actionLabel||opts.hold?0:VT_DUR[kind])};
+      dur:Math.min(opts.duration!=null?opts.duration:VT_DUR[kind],
+        kind==="err"?4750:4000)};
     item.handle={
       close:function(){ vtDismiss(item); },
       update:function(nextKind,nextMsg){
