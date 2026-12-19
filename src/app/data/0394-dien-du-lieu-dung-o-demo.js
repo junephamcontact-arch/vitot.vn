@@ -197,6 +197,23 @@
   /* ---------- Đổ dataset vào đúng state demo ---------- */
   function applyPeople(){
     var people=rows("hr.people").filter(function(r){return r.name;});
+    if(!people.length){
+      /* v40 dự phòng: bảng staff thô từ db.nhanvien (đã lọc cột
+         nhạy cảm phía server) khi hr.people chưa có dòng. */
+      var byTable=(datasets["db.nhanvien"]||{}).rowsByTable||{};
+      var raw=byTable.staff||byTable.nhan_vien||byTable.employees||[];
+      people=raw.map(function(r){
+        return {id:r.legacy_id||r.staff_id||r.id||"",
+          name:r.full_name||r.name||r.staff_name||"",
+          dept:r.dept||r.department||r.bo_phan||"",
+          role:r.role||r.position||"",phone:r.phone||"",
+          status:r.status||(r.active===false?"Nghỉ việc":"Đang làm"),
+          pinStatus:r.pinStatus||r.pin_status
+            ||(r.pin_set?"Đã đặt":"Chưa đặt"),
+          keyStatus:r.keyStatus||r.key_status
+            ||(r.key_set?"Đã cài":"Chưa cài")};
+      }).filter(function(r){return r.name;});
+    }
     if(!people.length)return;
     state.staffList=people.map(function(r){
       return {name:r.name,role:r.role||deptLabel(deptKey(r.dept)),
@@ -1191,6 +1208,12 @@
         return d&&!d.missing&&((Array.isArray(d.rows)&&d.rows.length)
           ||Number(d.totalRows)>0||Number(d.orders)>0);})
         ||!!(workflow&&((workflow.orders||[]).length||(workflow.records||[]).length));
+      /* v40: Admin/HCNS/Giám đốc mà nhân sự vẫn 0 thì không đệm
+         15 phút dù dataset khác có dữ liệu — thử lại sau 30 giây. */
+      if(["admin","giamdoc","hcns"].indexOf(state.dept)>=0
+        &&!rows("hr.people").length
+        &&!(((datasets["db.nhanvien"]||{}).rowsByTable||{}).staff||[]).length)
+        useful=false;
       loadedDept=state.dept;
       /* Không đệm rỗng 15 phút: thử lại sau 30 giây khi nguồn vừa nối. */
       loadedAt=useful?Date.now():Date.now()-TTL+30000;

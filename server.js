@@ -2285,13 +2285,24 @@ async function neonHrDatasets(c, selected, wantedKeys) {
       const cols = await neonQuery(c,
         'SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 ORDER BY ordinal_position',
         [t.schema, t.table], t.db || undefined);
-      const safe = cols.map(x => String(x.column_name)).filter(hrSafeCol);
+      const allCols = cols.map(x => String(x.column_name));
+      const safe = allCols.filter(hrSafeCol);
       if (!safe.length) continue;
+      /* v40: bảng staff cũ chỉ có cột pin gốc (không có pin_status)
+         nên trước đây PIN luôn hiện Chưa đặt. Chỉ SELECT boolean
+         có/không của PIN/Key POS, tuyệt đối không lấy giá trị. */
+      const pinCol = allCols.find(x => /^(pin|pin_hash|pin_encrypted|pin_enc|ma_pin)$/i.test(x));
+      const keyCol = allCols.find(x => /^(pos_key|pos_api_key|ship_pos_key|api_key|key_pos)$/i.test(x));
+      const derived = [];
+      if (kind === 'people' && pinCol && !safe.includes('pin_set'))
+        derived.push(`(${quoteIdent(pinCol)} IS NOT NULL AND ${quoteIdent(pinCol)}::text <> '') AS pin_set`);
+      if (kind === 'people' && keyCol && !safe.includes('key_set'))
+        derived.push(`(${quoteIdent(keyCol)} IS NOT NULL AND ${quoteIdent(keyCol)}::text <> '') AS key_set`);
       const orderCol = safe.find(x => /^(period|pay_period|from_date|start_date|work_date|date|due_date|created_at|at_text|updated_at|id)$/i.test(x));
       const order = orderCol ? ` ORDER BY ${quoteIdent(orderCol)} DESC` : '';
       const limit = { people:500, payroll:500, schedule:500 }[kind] || 300;
       const rows = await neonQuery(c,
-        `SELECT ${safe.map(quoteIdent).join(', ')} FROM ${quoteIdent(t.schema)}.${quoteIdent(t.table)}${order} LIMIT ${limit}`,
+        `SELECT ${safe.map(quoteIdent).concat(derived).join(', ')} FROM ${quoteIdent(t.schema)}.${quoteIdent(t.table)}${order} LIMIT ${limit}`,
         [], t.db || undefined);
       let mapped = [];
       if (kind === 'people') mapped = rows.map(r => {
@@ -2302,7 +2313,7 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         name:hrText(hrPick(r,['full_name','name','staff_name','employee_name','display_name','username','ten','ho_ten','ho_va_ten','ten_nhan_vien'])),
         dept:hrText(hrPick(r,['dept','department','bo_phan','bophan','team'])),
         role:hrText(hrPick(r,['role','position','title','chuc_vu','job_title'])),
-        status:hrText(hrPick(r,['employment_status','status','state','trang_thai','active'])),
+        status:(()=>{const v=hrPick(r,['employment_status','status','state','trang_thai','active']);return v===true||v===1?'Đang làm':v===false||v===0?'Nghỉ việc':hrText(v);})(),
         phone:hrText(hrPick(r,['phone','phone_number','mobile','sdt','so_dien_thoai'])),
         dob:hrDateOnly(hrPick(r,['dob','date_of_birth','birth_date','ngay_sinh'])),
         address:hrText(hrPick(r,['address','home_address','dia_chi'])),
@@ -3936,6 +3947,59 @@ async function handleSystemSettings(req,res,url){
   return sendJson(req,res,200,{...payload(),changed});
 }
 
+
+/* v40: nhân sự cũ là nguồn chuẩn của backend cũ (Neon Nhân viên
+   hoặc cầu tạm Sheets tùy công tắc nguồn). Màn Nhân sự trước đây
+   chỉ đọc hr.people từ cổng Neon nên khi nguồn cũ đang ở cầu tạm
+   hoặc cổng chưa quét đúng bảng thì hiện 0 người dù đăng nhập vẫn
+   đúng. Gộp /api/staff của backend cũ (chỉ trạng thái PIN/Key,
+   không giá trị, không keyHint) lên trên hồ sơ Neon. */
+let legacyStaffCache = { at:0, rows:null };
+async function mergeLegacyStaff(req, sess, datasets) {
+  const ds = datasets['hr.people'];
+  if (!ds) return;
+  try {
+    let rows = (Date.now() - legacyStaffCache.at < 30000) ? legacyStaffCache.rows : null;
+    if (!rows) {
+      const up = await upstream(req, 'GET', '/api/staff', null, sess.rec.token);
+      if (up.status !== 200 || !up.json || !Array.isArray(up.json.staff))
+        throw new Error('Backend cũ chưa trả danh sách nhân sự (' + up.status + ').');
+      rows = up.json.staff;
+      legacyStaffCache = { at:Date.now(), rows };
+      ds.legacySource = up.json.source || '';
+    }
+    const byId = new Map(), byName = new Map();
+    for (const r of ds.rows || []) {
+      if (r.id) byId.set(String(r.id), r);
+      if (r.name) byName.set(hrNormKey(r.name), r);
+    }
+    const merged = rows.filter(x => x && x.name).map(x => {
+      const base = byId.get(String(x.id || '')) || byName.get(hrNormKey(x.name)) || {};
+      const hasKey = !!(x.posKey && (x.posKey.hasKey || x.posKey.connected));
+      return { ...base,
+        id:String(x.id || base.id || ''), name:String(x.name),
+        dept:String(x.boPhan || x.dept || base.dept || ''),
+        role:String(x.role || base.role || ''),
+        phone:String(x.phone || base.phone || ''),
+        status:x.active === false ? 'Nghỉ việc' : 'Đang làm',
+        pinStatus:String(x.pinStatus || base.pinStatus || 'Chưa đặt'),
+        keyStatus:hasKey ? 'Đã cài' : (base.keyStatus || 'Chưa cài'),
+        source:'backend-cu' };
+    });
+    if (merged.length) {
+      const seen = new Set(merged.map(r => String(r.id || hrNormKey(r.name))));
+      for (const r of ds.rows || [])
+        if (!seen.has(String(r.id || hrNormKey(r.name)))) merged.push(r);
+      ds.rows = merged;
+      ds.errors = (ds.errors || []).filter(e => !/Chưa nhận diện được bảng/.test(e.error || ''));
+    }
+    hrDatasetSummary('hr.people', ds);
+  } catch (err) {
+    ds.errors = (ds.errors || []).concat([{ connName:'Nhân sự cũ',
+      error:String(err && err.message || err).slice(0,200) }]);
+  }
+}
+
 async function handleData(req, res, url) {
   const sess = getSession(req);
   if (!sess) return sendJson(req, res, 401, { error:'Chưa đăng nhập.', code:'NO_SESSION' });
@@ -3992,6 +4056,8 @@ async function handleData(req, res, url) {
     wanted.filter(k => k !== 'ops.today'), force);
   /* Gộp workflow/settings vào hr.* sau đệm Neon: sửa HCNS hiện ngay,
      không thêm lượt gọi Neon; chưa nối Neon vẫn có dataset workflow. */
+  if (wanted.includes('hr.people') && hrAllowed)
+    await mergeLegacyStaff(req, sess, datasets);
   if (wanted.some(k => k.startsWith('hr.'))) mergeHrWorkflow(data, datasets, wanted);
   /* Bộ phận thường chỉ thấy dòng chung của chính bộ phận mình. */
   if (!hrAllowed) {
