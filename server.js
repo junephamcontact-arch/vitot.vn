@@ -1091,6 +1091,21 @@ function neonConnStr(c) {
   return /^postgres(ql)?:\/\//i.test(c.secret || '') ? c.secret
     : /^postgres(ql)?:\/\//i.test(c.address || '') ? c.address : '';
 }
+const neonPgPools = new Map();
+async function neonQueryPg(connStr, query, params) {
+  let Pool;
+  try { ({ Pool } = require('pg')); } catch { throw new Error('Thiếu thư viện pg phía máy chủ.'); }
+  let pool = neonPgPools.get(connStr);
+  if (!pool) {
+    pool = new Pool({ connectionString: connStr, max: 1,
+      idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000,
+      ssl: /sslmode=require/i.test(connStr) ? { rejectUnauthorized: false } : undefined });
+    pool.on('error', () => {});
+    neonPgPools.set(connStr, pool);
+  }
+  const r = await pool.query(query, params || []);
+  return r.rows || [];
+}
 async function neonQuery(c, query, params, dbName) {
   let connStr = neonConnStr(c);
   if (!connStr) throw new Error('Dán chuỗi kết nối Neon dạng postgresql://… để kết nối tất cả database/schema/bảng.');
@@ -1109,15 +1124,29 @@ async function neonQuery(c, query, params, dbName) {
     await assertPublicHost(host);
     endpoint = `https://${host}/sql`;
   }
-  const { res, text } = await fetchLimited(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Neon-Connection-String': connStr },
-    body: JSON.stringify({ query, params: params || [] })
-  }, 20000);
+  let res, text;
+  try {
+    ({ res, text } = await fetchLimited(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Neon-Connection-String': connStr },
+      body: JSON.stringify({ query, params: params || [] })
+    }, 20000));
+  } catch (httpErr) {
+    return neonQueryPg(connStr, query, params);
+  }
   const payload = parseMaybeJson(text);
   if (res.status < 200 || res.status >= 300) {
-    throw new Error(`Neon từ chối thao tác (HTTP ${res.status})`
-      + (payload && payload.message ? ': ' + String(payload.message).slice(0, 180) : '. Kiểm tra chuỗi kết nối.'));
+    /* v41: HTTP SQL có thể lỗi theo endpoint/pooler trong khi chuỗi
+       pg trực tiếp (backend cũ dùng) vẫn tốt. Thử pg trước khi báo
+       lỗi; chỉ lỗi SQL thật mới hiện đích danh. */
+    try { return await neonQueryPg(connStr, query, params); }
+    catch (pgErr) {
+      const msg = String(pgErr && pgErr.message || pgErr);
+      if (/does not exist|permission denied|syntax error|invalid input/i.test(msg))
+        throw new Error('Neon từ chối truy vấn: ' + msg.slice(0, 180));
+      throw new Error(`Neon từ chối thao tác (HTTP ${res.status})`
+        + (payload && payload.message ? ': ' + String(payload.message).slice(0, 180) : '. Kiểm tra chuỗi kết nối.'));
+    }
   }
   return (payload && payload.rows) || [];
 }
@@ -2836,7 +2865,11 @@ async function collectOneConnection(c, wantedKeys, force) {
       }
     }
     const gotKeys = Object.keys(hit.value || {});
-    return { source:{ ...base,
+    const datasetCounts = {};
+    for (const [k,v] of Object.entries(hit.value || {}))
+      datasetCounts[k] = Array.isArray(v && v.rows) ? v.rows.length
+        : Number(v && v.totalRows) || 0;
+    return { source:{ ...base, datasetCounts,
       scopes:isNeonConn(c) ? [`tất cả ${selected.length} bảng`] : selected.map(x=>x.name),
       ok:gotKeys.length > 0,
       error:gotKeys.length ? undefined : 'Cổng chưa cấp dữ liệu cho khóa màn này.',
@@ -2852,7 +2885,7 @@ async function collectDatasets(data, wantedKeys, force) {
   if (!wantedKeys || !wantedKeys.length)
     return { datasets:{}, sources:[], metrics:{ ms:0, apiCalls:0,
       responseBytes:0, cachedSources:0, sources:0 } };
-  const conns = data.connections.filter(c => c.enabled !== false
+  let conns = data.connections.filter(c => c.enabled !== false
     && DATA_PROVIDERS[c.type]
     && (c.secret || c.address || ['google-sheets','google-drive'].includes(c.type)));
   /* Env 4 Neon của backend cũ cũng là nguồn dữ liệu thật: June đã
@@ -2865,11 +2898,16 @@ async function collectDatasets(data, wantedKeys, force) {
     ['nhanvien','DATABASE_URL_NHAN_VIEN','Neon Nhân viên · env']
   ];
   for (const [dept,envName,label] of envNeon) {
-    const secret = String(process.env[envName] || '');
+    const secret = String(process.env[envName] || '').trim()
+      .replace(/^["']|["']$/g, '');
     if (!/^postgres(ql)?:\/\//i.test(secret)) continue;
-    if (conns.some(c => isNeonConn(c) && neonConnStr(c) === secret)) continue;
+    /* v41: env 4 Neon là nguồn chuẩn phân loại. Cổng Admin lưu trùng
+       chuỗi nhưng tên/mục đích lệch (vd cả 4 cổng đều 'Neon') trước
+       đây chặn mất env đúng bộ phận -> màn bộ phận rỗng. Bỏ cổng
+       trùng chuỗi, giữ env đúng nhãn Sale/Kho/Ship/Nhân viên. */
+    conns = conns.filter(c => !(isNeonConn(c) && neonConnStr(c) === secret));
     conns.push({ id:'env-'+dept, name:label, dept, purpose:dept,
-      type:'neon', secret, address:secret, enabled:true,
+      type:'neon', secret, address:secret, enabled:true, envSource:envName,
       availableScopes:[], selectedScopeIds:[], scopeScan:null });
   }
   /* Các cổng chạy song song (trước đây tuần tự: 4 cổng Neon cộng
@@ -3961,12 +3999,28 @@ async function mergeLegacyStaff(req, sess, datasets) {
   try {
     let rows = (Date.now() - legacyStaffCache.at < 30000) ? legacyStaffCache.rows : null;
     if (!rows) {
-      const up = await upstream(req, 'GET', '/api/staff', null, sess.rec.token);
-      if (up.status !== 200 || !up.json || !Array.isArray(up.json.staff))
-        throw new Error('Backend cũ chưa trả danh sách nhân sự (' + up.status + ').');
-      rows = up.json.staff;
-      legacyStaffCache = { at:Date.now(), rows };
-      ds.legacySource = up.json.source || '';
+      try {
+        const up = await upstream(req, 'GET', '/api/staff', null, sess.rec.token);
+        if (up.status !== 200 || !up.json || !Array.isArray(up.json.staff)
+            || !up.json.staff.length)
+          throw new Error('Backend cũ chưa trả danh sách nhân sự (' + up.status + ').');
+        rows = up.json.staff;
+        ds.legacySource = up.json.source || '';
+      } catch (staffErr) {
+        /* v41: HCNS/Quản trị có thể không có quyền settings-staff ở
+           backend cũ (403) dù được xem Nhân sự ở giao diện mới.
+           Đọc thẳng Neon Nhân viên env, chỉ boolean PIN, không giá trị. */
+        const secret = String(process.env.DATABASE_URL_NHAN_VIEN || '').trim();
+        if (!/^postgres(ql)?:\/\//i.test(secret)) throw staffErr;
+        const got = await neonQuery({ type:'neon', secret, address:secret },
+          "SELECT legacy_id AS id, full_name AS name, dept AS bo_phan, role, phone, status, "
+          + "(pin IS NOT NULL AND pin::text <> '') AS pin_set FROM staff ORDER BY row_no, id");
+        if (!got.length) throw staffErr;
+        rows = got.map(x => ({ ...x, boPhan:x.bo_phan, active: !/nghỉ|ngừng|inactive/i.test(String(x.status || '')),
+          pinStatus: x.pin_set ? 'Đã đặt' : 'Chưa đặt' }));
+        ds.legacySource = 'neon-nhan-vien-env';
+      }
+      if (rows && rows.length) legacyStaffCache = { at:Date.now(), rows };
     }
     const byId = new Map(), byName = new Map();
     for (const r of ds.rows || []) {
@@ -4042,8 +4096,13 @@ async function handleData(req, res, url) {
     'pos.shopee','db.tables','db.sale','db.kho','db.ship','db.nhanvien',
     ...HR_DATA_KEYS,'sheets.tabs','drive.files','inbox.pages','shopee.shop',
     'generic.scopes'];
-  const acl = DATA_ACL[user.dept];
-  const hrAllowed = HR_READ_DEPTS.includes(user.dept);
+  /* v41 gốc lỗi Nhân sự 0: June dept=quantri + cờ admin. ACL theo
+     dept cắt/giới hạn và mergeLegacyStaff chỉ chạy hrAllowed
+     (hcns/admin/giamdoc) nên nhân sự cũ không bao giờ gộp cho
+     Quản trị/Admin-flag. Cờ admin/director thắng ACL bộ phận. */
+  const acl = (user.admin || user.director) ? null : DATA_ACL[user.dept];
+  const hrAllowed = HR_READ_DEPTS.includes(user.dept)
+    || !!user.admin || !!user.director;
   const HR_SENSITIVE = ['hr.people','hr.leave','hr.contracts','hr.payroll'];
   if (!wanted.length) wanted = acl ? acl.slice() : ALL_DATA_KEYS.slice();
   if (acl) wanted = wanted.filter(k => acl.includes(k));
@@ -4056,7 +4115,7 @@ async function handleData(req, res, url) {
     wanted.filter(k => k !== 'ops.today'), force);
   /* Gộp workflow/settings vào hr.* sau đệm Neon: sửa HCNS hiện ngay,
      không thêm lượt gọi Neon; chưa nối Neon vẫn có dataset workflow. */
-  if (wanted.includes('hr.people') && hrAllowed)
+  if (wanted.includes('hr.people') && (hrAllowed || user.dept === 'quantri'))
     await mergeLegacyStaff(req, sess, datasets);
   if (wanted.some(k => k.startsWith('hr.'))) mergeHrWorkflow(data, datasets, wanted);
   /* Bộ phận thường chỉ thấy dòng chung của chính bộ phận mình. */
@@ -4078,6 +4137,9 @@ async function handleData(req, res, url) {
   return sendJson(req, res, 200, {
     ok:true, connected:sources.some(s=>s.ok), datasets, sources,
     workflow: wfSummary(wfState(data)),
+    sourceCounts: Object.fromEntries(['db.sale','db.kho','db.ship','db.nhanvien','hr.people']
+      .map(k => [k, datasets[k] ? (Array.isArray(datasets[k].rows)
+        ? datasets[k].rows.length : Number(datasets[k].totalRows) || 0) : 0])),
     updatedAt:new Date().toISOString(),
     updatedLabel:String(parts.hour).padStart(2,'0')+':'+String(parts.minute).padStart(2,'0'),
     dateKey:parts.dateKey, cacheMs:DATA_CACHE_MS,

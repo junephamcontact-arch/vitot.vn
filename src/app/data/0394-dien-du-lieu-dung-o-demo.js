@@ -202,6 +202,10 @@
          nhạy cảm phía server) khi hr.people chưa có dòng. */
       var byTable=(datasets["db.nhanvien"]||{}).rowsByTable||{};
       var raw=byTable.staff||byTable.nhan_vien||byTable.employees||[];
+      if(!raw.length)Object.keys(byTable).forEach(function(t){
+        if(!raw.length&&Array.isArray(byTable[t])
+          &&byTable[t].some(function(r){return r.full_name||r.ho_ten;}))
+          raw=byTable[t];});
       people=raw.map(function(r){
         return {id:r.legacy_id||r.staff_id||r.id||"",
           name:r.full_name||r.name||r.staff_name||"",
@@ -1182,10 +1186,14 @@
       if(keys.indexOf(k)<0)keys.push(k);
     });
     if(["admin","giamdoc","hcns","quantri"].indexOf(state.dept)>=0){
-      ["hr.people","hr.leave","hr.contracts","hr.payroll"].forEach(function(k){
+      ["hr.people","hr.leave","hr.contracts","hr.payroll",
+       "db.sale","db.kho","db.ship","db.nhanvien"].forEach(function(k){
         if(keys.indexOf(k)<0)keys.push(k);
       });
     }
+    var ownDb={sale:"db.sale",kho:"db.kho",ship:"db.ship",
+      vandon:"db.ship",thungan:"db.ship"}[state.dept];
+    if(ownDb&&keys.indexOf(ownDb)<0)keys.push(ownDb);
     return keys;
   }
   var loadQueued=false,retryTimer=null;
@@ -1210,7 +1218,7 @@
         ||!!(workflow&&((workflow.orders||[]).length||(workflow.records||[]).length));
       /* v40: Admin/HCNS/Giám đốc mà nhân sự vẫn 0 thì không đệm
          15 phút dù dataset khác có dữ liệu — thử lại sau 30 giây. */
-      if(["admin","giamdoc","hcns"].indexOf(state.dept)>=0
+      if(["admin","giamdoc","hcns","quantri"].indexOf(state.dept)>=0
         &&!rows("hr.people").length
         &&!(((datasets["db.nhanvien"]||{}).rowsByTable||{}).staff||[]).length)
         useful=false;
