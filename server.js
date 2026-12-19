@@ -475,14 +475,15 @@ function decryptConnBox(raw) {
   return {
     connections: Array.isArray(data.connections) ? data.connections : [],
     audit: Array.isArray(data.audit) ? data.audit : [],
-    settings: data.settings && typeof data.settings === 'object' ? data.settings : {}
+    settings: data.settings && typeof data.settings === 'object' ? data.settings : {},
+    workflow: data.workflow && typeof data.workflow === 'object' ? data.workflow : null
   };
 }
 function connLoad() {
   if (connCache) return connCache;
   let raw;
   try { raw = fs.readFileSync(CONN_STORE, 'utf8'); }
-  catch { connCache = { connections: [], audit: [], settings: {} }; return connCache; }
+  catch { connCache = { connections: [], audit: [], settings: {}, workflow: null }; return connCache; }
   connCache = decryptConnBox(raw);
   return connCache;
 }
@@ -2336,6 +2337,210 @@ async function collectDatasets(data, wantedKeys, force) {
     sources:sources.length };
   return { datasets, sources, metrics };
 }
+/* ============================================================
+   WORKFLOW LIÊN BỘ PHẬN + HÀNH ĐỘNG THẬT (v1.191226.16)
+   Chuỗi đầu-cuối dùng chung một kho bền (hộp mã hóa Neon như
+   cổng kết nối): Sale -> Kho -> Vận đơn -> Ship -> Thu ngân
+   -> Kế toán -> Giám đốc; cân Sale->Kho; lịch/chấm công ->
+   HCNS/lương; đề xuất/đơn từ -> phê duyệt. Mọi nút chức năng
+   ghi qua /api/actions hoặc /api/workflow, có nhật ký, trạng
+   thái chuyển đúng máy trạng thái, màn sau đọc cùng kho nên
+   thấy ngay (client tự làm mới panel, không tải lại thủ công).
+   ============================================================ */
+const WF_ORDER_STATES = ['MỚI','ĐÃ XÁC NHẬN','ĐANG ĐÓNG HÀNG','CHỜ CHUYỂN HÀNG','ĐÃ GỬI HÀNG','ĐÃ NHẬN','ĐÃ THU TIỀN','ĐÃ HỦY','HOÀN'];
+const WF_ORDER_NEXT = {
+  'MỚI':[{to:'ĐÃ XÁC NHẬN',depts:['sale','admin','giamdoc'],label:'Xác nhận đơn'},{to:'ĐÃ HỦY',depts:['sale','admin','giamdoc'],label:'Hủy đơn',reason:true}],
+  'ĐÃ XÁC NHẬN':[{to:'ĐANG ĐÓNG HÀNG',depts:['kho','admin'],label:'Kho nhận đóng hàng'}],
+  'ĐANG ĐÓNG HÀNG':[{to:'CHỜ CHUYỂN HÀNG',depts:['kho','admin'],label:'Đóng xong, chờ chuyển'}],
+  'CHỜ CHUYỂN HÀNG':[{to:'ĐÃ GỬI HÀNG',depts:['vandon','ship','admin'],label:'Giao ship / đã gửi'}],
+  'ĐÃ GỬI HÀNG':[{to:'ĐÃ NHẬN',depts:['ship','admin'],label:'Khách đã nhận'},{to:'HOÀN',depts:['ship','admin'],label:'Hoàn hàng',reason:true},{to:'ĐÃ HỦY',depts:['ship','admin'],label:'Hủy giao',reason:true}],
+  'ĐÃ NHẬN':[{to:'ĐÃ THU TIỀN',depts:['thungan','ketoan','ketoan-th','admin'],label:'Thu ngân nhận COD'}],
+  'ĐÃ THU TIỀN':[],'ĐÃ HỦY':[],'HOÀN':[]
+};
+function wfState(data){
+  if(!data.workflow || typeof data.workflow!=='object'){
+    data.workflow={seq:{order:0,weigh:0,proposal:0,leave:0},
+      orders:[],weigh:[],schedule:[],attendance:[],proposals:[],leaves:[],actions:[]};
+  }
+  const w=data.workflow;
+  for(const k of ['orders','weigh','schedule','attendance','proposals','leaves','actions'])
+    if(!Array.isArray(w[k]))w[k]=[];
+  if(!w.seq)w.seq={order:0,weigh:0,proposal:0,leave:0};
+  return w;
+}
+function wfLog(w,user,kind,label,detail){
+  w.actions.unshift({id:crypto.randomUUID(),at:new Date().toISOString(),
+    actor:user?user.name:'',dept:user?user.dept:'',kind:String(kind||'').slice(0,80),
+    label:String(label||'').slice(0,200),detail:String(detail||'').slice(0,300)});
+  w.actions=w.actions.slice(0,500);
+}
+function wfSummary(w){
+  const byState={}; for(const s of WF_ORDER_STATES)byState[s]=0;
+  let codCollected=0,codPending=0,revenue=0;
+  for(const o of w.orders){ byState[o.state]=(byState[o.state]||0)+1;
+    if(!['MỚI','ĐÃ HỦY','HOÀN'].includes(o.state))revenue+=Number(o.cod||0);
+    if(o.state==='ĐÃ THU TIỀN')codCollected+=Number(o.cod||0);
+    if(o.state==='ĐÃ NHẬN')codPending+=Number(o.cod||0); }
+  const today=new Date().toISOString().slice(0,10);
+  const attToday=w.attendance.filter(a=>String(a.at||'').slice(0,10)===today);
+  return {orders:w.orders.length,byState,revenue,codCollected,codPending,
+    weighWaiting:w.weigh.filter(x=>x.state==='CHỜ CÂN').length,
+    weighDone:w.weigh.filter(x=>x.state==='ĐÃ CÂN').length,
+    proposalsWaiting:w.proposals.filter(x=>x.state==='CHỜ DUYỆT').length,
+    leavesWaiting:w.leaves.filter(x=>x.state==='CHỜ DUYỆT').length,
+    attendanceToday:attToday.length,
+    scheduleCount:w.schedule.length};
+}
+function wfPublic(w,user){
+  const hours={};
+  for(const a of w.attendance){
+    if(!hours[a.name])hours[a.name]={name:a.name,dept:a.dept,inAt:null,hours:0,shifts:0};
+    if(a.type==='in')hours[a.name].inAt=a.at;
+    if(a.type==='out'&&hours[a.name].inAt){
+      hours[a.name].hours+=Math.max(0,(new Date(a.at)-new Date(hours[a.name].inAt))/3600000);
+      hours[a.name].shifts++; hours[a.name].inAt=null;
+    }
+  }
+  return {ok:true,summary:wfSummary(w),states:WF_ORDER_STATES,next:WF_ORDER_NEXT,
+    orders:w.orders.slice(0,200),weigh:w.weigh.slice(0,100),
+    schedule:w.schedule.slice(0,200),attendance:w.attendance.slice(0,200),
+    payroll:Object.values(hours).map(h=>({name:h.name,dept:h.dept,
+      hours:Math.round(h.hours*100)/100,shifts:h.shifts,working:!!h.inAt})),
+    proposals:w.proposals.slice(0,100),leaves:w.leaves.slice(0,100),
+    actions:w.actions.slice(0,100),
+    storage:CONN_DURABLE&&connDurableReady&&!connDurableError?'neon-ben':'file-tam',
+    user:{name:user.name,dept:user.dept}};
+}
+async function wfAuth(req,res){
+  const sess=getSession(req);
+  if(!sess){sendJson(req,res,401,{error:'Chưa đăng nhập.',code:'NO_SESSION'});return null;}
+  let user=sess.rec.user;
+  if(!user){try{user=await resolveSessionUser(req,sess);}catch{user=null;}}
+  if(!user){sendJson(req,res,401,{error:'Phiên đã hết hạn, nhập PIN để đăng nhập lại.',code:'SESSION_EXPIRED'});return null;}
+  return user;
+}
+const WF_ADMIN=['admin','giamdoc'];
+function wfCan(user,depts){return WF_ADMIN.includes(user.dept)||depts.includes(user.dept);}
+async function handleWorkflow(req,res,url){
+  const user=await wfAuth(req,res); if(!user)return;
+  let data; try{data=connLoad();}catch{return sendJson(req,res,500,{error:'Kho dữ liệu chưa mở được.'});}
+  const w=wfState(data);
+  if(req.method==='GET')return sendJson(req,res,200,wfPublic(w,user));
+  if(req.method!=='POST')return sendJson(req,res,405,{error:'Method not allowed'});
+  let body; try{body=await readBody(req);}catch(e){return sendJson(req,res,400,{error:e.message});}
+  const act=String(body.action||'');
+  const now=new Date().toISOString();
+  const fail=(st,msg)=>sendJson(req,res,st,{ok:false,error:msg});
+  if(act==='order-create'){
+    if(!wfCan(user,['sale','shopee']))return fail(403,'Chỉ Sale/Admin tạo đơn trong chuỗi này.');
+    const cust=String(body.customer||'').trim();
+    if(!cust)return fail(400,'Thiếu tên khách hàng.');
+    const id='DH-'+String(++w.seq.order).padStart(4,'0');
+    const o={id,customer:cust,phone:String(body.phone||'').slice(0,30),
+      address:String(body.address||'').slice(0,200),
+      items:String(body.items||'').slice(0,300),
+      cod:Math.max(0,Number(body.cod||0)||0),state:'MỚI',ship:'',
+      createdBy:user.name,createdAt:now,history:[{at:now,actor:user.name,dept:user.dept,to:'MỚI'}]};
+    w.orders.unshift(o); w.orders=w.orders.slice(0,1000);
+    wfLog(w,user,'order-create','Tạo đơn '+id,cust+' · COD '+o.cod);
+    connSave(); return sendJson(req,res,201,{ok:true,order:o,...wfPublic(w,user)});
+  }
+  if(act==='order-transition'){
+    const o=w.orders.find(x=>x.id===String(body.id||''));
+    if(!o)return fail(404,'Không thấy đơn này (có thể đã bị xóa).');
+    const step=(WF_ORDER_NEXT[o.state]||[]).find(x=>x.to===String(body.to||''));
+    if(!step)return fail(409,'Đơn đang ở '+o.state+', không chuyển thẳng sang '+String(body.to||'')+' được.');
+    if(!wfCan(user,step.depts))return fail(403,'Bước "'+step.label+'" thuộc bộ phận: '+step.depts.join(', ')+'.');
+    if(step.reason&&!String(body.reason||'').trim())return fail(400,'Bước này bắt buộc ghi lý do.');
+    if(o.state==='CHỜ CHUYỂN HÀNG')o.ship=String(body.ship||user.name).slice(0,80);
+    o.state=step.to;
+    o.history.push({at:now,actor:user.name,dept:user.dept,to:step.to,reason:String(body.reason||'').slice(0,200)});
+    wfLog(w,user,'order-transition',step.label+' · '+o.id,'Sang '+step.to);
+    connSave(); return sendJson(req,res,200,{ok:true,order:o,...wfPublic(w,user)});
+  }
+  if(act==='weigh-create'){
+    if(!wfCan(user,['sale']))return fail(403,'Chỉ Sale/Admin tạo phiếu cân.');
+    const items=String(body.items||'').trim();
+    if(!items)return fail(400,'Thiếu sản phẩm cần cân.');
+    const id='PC-'+String(++w.seq.weigh).padStart(4,'0');
+    const t={id,items,note:String(body.note||'').slice(0,200),state:'CHỜ CÂN',
+      kg:null,createdBy:user.name,weighedBy:'',createdAt:now,
+      history:[{at:now,actor:user.name,to:'CHỜ CÂN'}]};
+    w.weigh.unshift(t); wfLog(w,user,'weigh-create','Tạo phiếu cân '+id,items);
+    connSave(); return sendJson(req,res,201,{ok:true,ticket:t,...wfPublic(w,user)});
+  }
+  if(act==='weigh-done'){
+    if(!wfCan(user,['kho']))return fail(403,'Chỉ Kho/Admin xác nhận cân.');
+    const t=w.weigh.find(x=>x.id===String(body.id||''));
+    if(!t)return fail(404,'Không thấy phiếu cân này.');
+    if(t.state!=='CHỜ CÂN')return fail(409,'Phiếu đã ở trạng thái '+t.state+'.');
+    const kg=Number(body.kg);
+    if(!(kg>0))return fail(400,'Nhập số kg cân thực tế lớn hơn 0.');
+    t.kg=Math.round(kg*100)/100; t.state='ĐÃ CÂN'; t.weighedBy=user.name;
+    t.history.push({at:now,actor:user.name,to:'ĐÃ CÂN',kg:t.kg});
+    wfLog(w,user,'weigh-done','Kho cân xong '+t.id,t.kg+' kg');
+    connSave(); return sendJson(req,res,200,{ok:true,ticket:t,...wfPublic(w,user)});
+  }
+  if(act==='schedule-register'){
+    const date=String(body.date||'').slice(0,10), shift=String(body.shift||'').slice(0,40);
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!shift)return fail(400,'Thiếu ngày hoặc ca đăng kí.');
+    const rec={id:crypto.randomUUID(),name:user.name,dept:user.dept,date,shift,
+      form:String(body.form||'Tại công ty').slice(0,40),at:now};
+    w.schedule=w.schedule.filter(x=>!(x.name===user.name&&x.date===date));
+    w.schedule.unshift(rec); wfLog(w,user,'schedule-register','Đăng kí lịch '+date,shift+' · '+rec.form);
+    connSave(); return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user)});
+  }
+  if(act==='attendance'){
+    const type=body.type==='out'?'out':'in';
+    const rec={id:crypto.randomUUID(),name:user.name,dept:user.dept,type,at:now,
+      note:String(body.note||'').slice(0,120)};
+    w.attendance.unshift(rec); w.attendance=w.attendance.slice(0,2000);
+    wfLog(w,user,'attendance',type==='in'?'Vào ca':'Ra ca',now);
+    connSave(); return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user)});
+  }
+  if(act==='proposal-create'||act==='leave-create'){
+    const isLeave=act==='leave-create';
+    const title=String(body.title||'').trim();
+    if(!title)return fail(400,isLeave?'Thiếu nội dung đơn từ.':'Thiếu nội dung đề xuất.');
+    const id=(isLeave?'DT-':'DX-')+String(++w.seq[isLeave?'leave':'proposal']).padStart(4,'0');
+    const rec={id,title:title.slice(0,200),detail:String(body.detail||'').slice(0,500),
+      state:'CHỜ DUYỆT',createdBy:user.name,dept:user.dept,createdAt:now,decidedBy:'',reason:''};
+    (isLeave?w.leaves:w.proposals).unshift(rec);
+    wfLog(w,user,act,(isLeave?'Gửi đơn từ ':'Gửi đề xuất ')+id,title);
+    connSave(); return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user)});
+  }
+  if(act==='proposal-decide'||act==='leave-decide'){
+    const isLeave=act==='leave-decide';
+    if(!wfCan(user,['hcns']))return fail(403,'Chỉ Admin/Giám đốc/HCNS phê duyệt.');
+    const list=isLeave?w.leaves:w.proposals;
+    const rec=list.find(x=>x.id===String(body.id||''));
+    if(!rec)return fail(404,'Không thấy hồ sơ này.');
+    if(rec.state!=='CHỜ DUYỆT')return fail(409,'Hồ sơ đã ở trạng thái '+rec.state+'.');
+    const approve=body.approve===true;
+    if(!approve&&!String(body.reason||'').trim())return fail(400,'Từ chối bắt buộc ghi lý do.');
+    rec.state=approve?'ĐÃ DUYỆT':'TỪ CHỐI'; rec.decidedBy=user.name;
+    rec.reason=String(body.reason||'').slice(0,200); rec.decidedAt=now;
+    wfLog(w,user,act,(approve?'Duyệt ':'Từ chối ')+rec.id,rec.title);
+    connSave(); return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user)});
+  }
+  return fail(400,'Hành động workflow chưa hỗ trợ: '+act);
+}
+async function handleActions(req,res,url){
+  const user=await wfAuth(req,res); if(!user)return;
+  let data; try{data=connLoad();}catch{return sendJson(req,res,500,{error:'Kho dữ liệu chưa mở được.'});}
+  const w=wfState(data);
+  if(req.method==='GET')return sendJson(req,res,200,{ok:true,actions:w.actions.slice(0,200),summary:wfSummary(w)});
+  if(req.method!=='POST')return sendJson(req,res,405,{error:'Method not allowed'});
+  let body; try{body=await readBody(req);}catch(e){return sendJson(req,res,400,{error:e.message});}
+  const kind=String(body.kind||'').slice(0,80), label=String(body.label||kind).slice(0,200);
+  if(!kind)return sendJson(req,res,400,{ok:false,error:'Thiếu loại hành động.'});
+  if(body.confirm!==true&&/del|xoa|huy|reject/i.test(kind))
+    return sendJson(req,res,400,{ok:false,error:'Hành động xóa/hủy cần xác nhận trước.'});
+  wfLog(w,user,kind,label,
+    [body.dept,body.screen,body.arg,body.detail].filter(Boolean).join(' · ').slice(0,300));
+  connSave();
+  return sendJson(req,res,201,{ok:true,record:w.actions[0],summary:wfSummary(w)});
+}
 async function handleData(req, res, url) {
   const sess = getSession(req);
   if (!sess) return sendJson(req, res, 401, { error:'Chưa đăng nhập.', code:'NO_SESSION' });
@@ -2346,8 +2551,27 @@ async function handleData(req, res, url) {
   }
   let data;
   try { data = connLoad(); } catch { return sendJson(req, res, 500, { error:'Kho cổng kết nối chưa mở được.' }); }
-  const wanted = String(url.searchParams.get('keys') || '').split(',').map(x=>x.trim()).filter(Boolean);
-  const force = url.searchParams.get('force') === '1';
+  let wanted = String(url.searchParams.get('keys') || '').split(',').map(x=>x.trim()).filter(Boolean);
+  /* Phân quyền khóa dữ liệu theo bộ phận (v1.191226.16): nhân viên
+     chỉ lấy khóa thuộc bộ phận mình + khóa dùng chung; force kéo
+     tươi chỉ Admin/Giám đốc để không đốt transfer Neon/POS. */
+  const DATA_ACL = {
+    sale:['pos.today','db.sale','hr.attendance','hr.notifications','hr.reminders','hr.errors'],
+    kho:['db.kho','sheets.tabs','hr.attendance','hr.notifications','hr.reminders','hr.errors'],
+    vandon:['pos.today','db.ship','hr.notifications','hr.reminders','hr.errors'],
+    ship:['pos.today','db.ship','hr.notifications','hr.errors'],
+    thungan:['pos.today','hr.notifications'],
+    ketoan:['pos.today','db.tables','db.kho','sheets.tabs','hr.notifications'],
+    'ketoan-th':['pos.today','db.tables','db.kho','sheets.tabs','hr.notifications'],
+    hcns:['hr.people','hr.attendance','hr.notifications','db.nhanvien'],
+    mkt:['pos.today','inbox.pages'],
+    shopee:['pos.shopee','pos.today'],
+    quantri:null, admin:null, giamdoc:null
+  };
+  const acl = DATA_ACL[user.dept];
+  if (acl) wanted = wanted.filter(k => acl.includes(k));
+  const force = url.searchParams.get('force') === '1'
+    && ['admin','giamdoc','quantri'].includes(user.dept);
   const { datasets, sources, metrics } = await collectDatasets(data, wanted, force);
   const parts = bangkokParts();
   return sendJson(req, res, 200, {
@@ -2780,6 +3004,20 @@ const server = http.createServer((req, res) => {
   if (url.pathname.startsWith('/api/auth/')) {
     handleAuth(req, res, url).catch(err => {
       console.error('[auth]', err && err.message);
+      if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
+    });
+    return;
+  }
+  if (url.pathname === '/api/workflow') {
+    handleWorkflow(req, res, url).catch(err => {
+      console.error('[workflow]', err && err.message);
+      if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
+    });
+    return;
+  }
+  if (url.pathname === '/api/actions') {
+    handleActions(req, res, url).catch(err => {
+      console.error('[actions]', err && err.message);
       if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
     });
     return;

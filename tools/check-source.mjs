@@ -3,7 +3,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 const root=process.cwd();
 const manifest=JSON.parse(fs.readFileSync(path.join(root,'docs/source-manifest.json'),'utf8'));
-const files=['index.html','src/config/app-config.js',...manifest.css.map(x=>x.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0052-ket-noi-dong-bo-admin.css','src/styles/layout/0053-man-hinh-dang-tai.css',...manifest.js.map(x=>x.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0386-ket-noi-dong-bo-admin.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js','src/app/data/0388-lop-du-lieu-trung-tam.js'];
+const files=['index.html','src/config/app-config.js',...manifest.css.map(x=>x.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0052-ket-noi-dong-bo-admin.css','src/styles/layout/0053-man-hinh-dang-tai.css',...manifest.js.map(x=>x.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0386-ket-noi-dong-bo-admin.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js','src/app/data/0388-lop-du-lieu-trung-tam.js','src/app/data/0389-chuc-nang-that-lien-bo-phan.js'];
 let errors=0;
 for(const ref of files){
   const file=path.join(root,ref);
@@ -155,6 +155,14 @@ if(serverJs.includes("Đã có cổng kết nối trùng tên nền tảng này"
 // v1.191226.15: 8 màn Cài đặt Admin nối nguồn sẵn có, Tài khoản & tổ chức có nhân sự + tìm/lọc.
 for(const needle of ['admin:cai-dat-tai-khoan','admin:cai-dat-phan-quyen','admin:cai-dat-bao-mat','admin:cai-dat-nghiep-vu','admin:cai-dat-du-lieu','admin:cai-dat-nhat-ky','data-hr-q','data-hr-dept-filter','cleanupSettings','Nhân sự & tổ chức thật']){
   if(!dataJs.includes(needle)){console.error('Cài đặt dữ liệu thật thiếu',needle);errors++;}
+}
+// v1.191226.16: chức năng thật liên bộ phận, không nút chết/toast giả.
+for(const needle of ['handleWorkflow','handleActions','WF_ORDER_NEXT','order-transition','weigh-done','proposal-decide','attendance']){
+  if(!serverJs.includes(needle)){console.error('Workflow server thiếu',needle);errors++;}
+}
+const wfJs=fs.readFileSync(path.join(root,'src/app/data/0389-chuc-nang-that-lien-bo-phan.js'),'utf8');
+for(const needle of ['vt-workflow-panel','/api/workflow','/api/actions','genericForm','exportCSV','data-vt-wf']){
+  if(!wfJs.includes(needle)){console.error('Chức năng thật client thiếu',needle);errors++;}
 }
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');

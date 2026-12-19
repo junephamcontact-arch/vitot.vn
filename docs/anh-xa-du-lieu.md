@@ -1,4 +1,4 @@
-# Ánh xạ màn hình → khóa dữ liệu → nguồn cấp (v1.191226.15)
+# Ánh xạ màn hình → khóa dữ liệu → nguồn cấp (v1.191226.16)
 
 Lớp dữ liệu trung tâm: server `DATA_PROVIDERS` (mỗi loại cổng một provider),
 client `src/app/data/0388-lop-du-lieu-trung-tam.js` (`SCREEN_KEYS`).

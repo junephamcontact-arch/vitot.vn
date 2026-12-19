@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.15
+# Kiểm tra — app mới v1.191226.16
 
-Phiên bản hiện tại `v1.191226.15`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.16`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -82,7 +82,7 @@ Phiên bản hiện tại `v1.191226.15`; sau `v1.191226.99` là `v2.191226.1`.
 - Ánh xạ 82/122 màn có nguồn, 40 màn chưa nguồn giữ trống Chưa kết nối.
 - Thẻ POS mặc định thu gọn danh sách shop, chỉ hiện shop đang đồng bộ + Mở chọn shop; lưu lựa chọn xong tự đóng, trạng thái nhớ trong phiên.
 
-## Nút X màn chờ (v1.191226.15)
+## Nút X màn chờ (v1.191226.14)
 
 - Nút X góc trên phải thẻ loading hiện ở mọi trạng thái; bấm X/Esc đóng ngay về màn đang thao tác, Thử lại khi lỗi giữ nguyên.
 - Kiểm Chromium PC 1440×900 + Mobile 390×844 trạng thái lỗi có X, bấm X đóng và không tự mở lại.
@@ -92,3 +92,11 @@ Phiên bản hiện tại `v1.191226.15`; sau `v1.191226.99` là `v2.191226.1`.
 
 - Màn Tài khoản & tổ chức hiện nhân sự thật từ Neon Nhân Viên, tìm theo tên/vai trò và lọc bộ phận hoạt động; hộp Cần chú ý trống bị gỡ khi có dữ liệu.
 - Rà 8 màn Cài đặt: 01/02 hr.people, 03 hr.people+hr.attendance, 04 cổng thật, 05 db.kho+hr.attendance, 06 mọi khóa, 07 thông báo/nhắc việc/lỗi, 08 + cá nhân giữ khung chức năng không hộp trống che màn.
+
+## Chức năng thật liên bộ phận (v1.191226.16)
+
+- Workflow server `/api/workflow` + hành động `/api/actions`, kho bền cùng hộp mã hóa Neon: đơn MỚI → ĐÃ XÁC NHẬN → ĐANG ĐÓNG HÀNG → CHỜ CHUYỂN HÀNG → ĐÃ GỬI HÀNG → ĐÃ NHẬN → ĐÃ THU TIỀN đúng bộ phận từng bước, chặn nhảy trạng thái/sai bộ phận, hủy/hoàn bắt lý do.
+- Cân Sale tạo → Kho cân kg thật → Sale thấy; đăng kí lịch + vào/ra ca → HCNS thấy lịch/chấm công/giờ công lương; đề xuất/đơn từ → Admin/HCNS/Giám đốc duyệt, từ chối bắt lý do.
+- Mọi nút còn lại: form/modal thật ghi server + nhật ký, xóa/hủy xác nhận, lọc/tìm/sắp xếp bảng thật, xuất CSV thật, quét mã đối chiếu chuỗi. Chỉ báo thành công sau khi server ghi xong.
+- Panel chuỗi tự làm mới 10 giây trên màn liên quan, màn sau thấy ngay không tải lại thủ công.
+- Harness mock auth 9 bộ phận: chuỗi đơn/cân/lịch/chấm công/đề xuất/đơn từ/hành động/restart còn dữ liệu 28/28 đạt; Chromium headless bấm Tạo đơn trên Tổng quan ghi server và hiện panel.
