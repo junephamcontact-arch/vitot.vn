@@ -38,7 +38,8 @@ const DEPT_MAP = {
   quantri: 'quantri', mkt: 'mkt', shopee: 'shopee'
 };
 
-const sessions = new Map(); // sid -> {token, user, createdAt, expiresAt}
+const sessions = new Map(); // sid cũ -> {token, user, createdAt, expiresAt} (tương thích phiên trước v7)
+const tokenUserCache = new Map(); // sha256(token) -> {user, at} — chỉ đệm, nguồn thật là /api/me app cũ
 
 const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
@@ -122,10 +123,35 @@ function parseCookies(req) {
 function getSession(req) {
   const sid = parseCookies(req)[COOKIE_NAME];
   if (!sid) return null;
+  if (sid.startsWith('t1.')) {
+    /* v1.191226.7: cookie phiên chứa token app cũ (HttpOnly, Secure
+       khi HTTPS) để phiên KHÔNG mất khi máy chủ cập nhật/redeploy —
+       trước đây phiên nằm Map bộ nhớ, redeploy là bị đá về đăng nhập
+       và mất màn đang thao tác. Quyền luôn xác minh lại qua /api/me. */
+    try {
+      const token = Buffer.from(sid.slice(3), 'base64url').toString('utf8');
+      if (token) return { sid, rec: { token, user: null } };
+    } catch {}
+    return null;
+  }
   const rec = sessions.get(sid);
   if (!rec) return null;
   if (rec.expiresAt < Date.now()) { sessions.delete(sid); return null; }
   return { sid, rec };
+}
+async function resolveSessionUser(req, sess) {
+  if (!sess) return null;
+  if (sess.rec.user) return sess.rec.user;
+  const hash = crypto.createHash('sha256').update(sess.rec.token).digest('hex');
+  const hit = tokenUserCache.get(hash);
+  if (hit && Date.now() - hit.at < 60000) { sess.rec.user = hit.user; return hit.user; }
+  const up = await upstream(req, 'GET', '/api/me', null, sess.rec.token);
+  if (up.status !== 200) return null;
+  const user = mapUser(up.json.user);
+  if (!user) return null;
+  tokenUserCache.set(hash, { user, at: Date.now() });
+  sess.rec.user = user;
+  return user;
 }
 
 function pruneSessions() {
@@ -226,13 +252,7 @@ async function handleAuth(req, res, url) {
       });
     }
     pruneSessions();
-    const sid = crypto.randomBytes(32).toString('hex');
-    sessions.set(sid, {
-      token: String(up.json.token),
-      user,
-      createdAt: Date.now(),
-      expiresAt: Date.now() + SESSION_TTL_MS
-    });
+    const sid = 't1.' + Buffer.from(String(up.json.token), 'utf8').toString('base64url');
     return sendJson(req, res, 200, { ok: true, user },
       { 'Set-Cookie': sessionCookie(req, sid, Math.floor(SESSION_TTL_MS / 1000)) });
   }
@@ -369,11 +389,68 @@ const CONN_AUTH = {
 };
 const CONN_STORE = process.env.VITOT_CONNECTION_STORE
   || path.join(ROOT, 'data', 'connections.enc.json');
+/* v1.191226.7 — KHO BỀN: Render Free không có đĩa bền, file kho cổng
+   mất mỗi redeploy (gốc lỗi 19/12: đã tick shop Shopee mà panel báo
+   chưa tick). Có chuỗi Neon/PostgreSQL ở biến môi trường máy chủ
+   (VITOT_CONNECTION_DATABASE_URL hoặc DATABASE_URL_NHAN_VIEN /
+   DATABASE_URL — đặt 1 lần trên Render, env sống qua mọi redeploy)
+   thì hộp mã hóa lưu vào bảng riêng vitot_vn_connection_store qua
+   Neon HTTP SQL; khóa mã hóa suy từ chính chuỗi kết nối máy chủ
+   (không lộ ra ngoài) nếu chưa đặt VITOT_CONNECTION_SECRET.
+   Không có chuỗi bền thì vẫn chạy file tạm nhưng báo rõ trên màn. */
+const CONN_DB_URL = String(process.env.VITOT_CONNECTION_DATABASE_URL
+  || process.env.DATABASE_URL_NHAN_VIEN || process.env.DATABASE_URL || '');
+const CONN_DURABLE = /^postgres(ql)?:\/\//i.test(CONN_DB_URL);
 let connCache = null;
+let connDurableReady = false;
+let connDurableError = '';
+let connSaveQueue = Promise.resolve();
+async function durableQuery(query, params) {
+  const endpoint = process.env.VITOT_NEON_SQL_URL
+    || `https://${new URL(CONN_DB_URL).hostname}/sql`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Neon-Connection-String': CONN_DB_URL },
+    body: JSON.stringify({ query, params: params || [] }),
+    signal: AbortSignal.timeout(20000)
+  });
+  const text = await res.text();
+  let payload = {};
+  try { payload = text ? JSON.parse(text) : {}; } catch {}
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`Kho bền từ chối (HTTP ${res.status})`
+      + (payload.message ? ': ' + String(payload.message).slice(0, 160) : ''));
+  }
+  return payload.rows || [];
+}
+async function initConnStore() {
+  if (!CONN_DURABLE) return;
+  try {
+    await durableQuery('CREATE TABLE IF NOT EXISTS vitot_vn_connection_store '
+      + '(id text PRIMARY KEY, box text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())');
+    const rows = await durableQuery(
+      'SELECT box FROM vitot_vn_connection_store WHERE id = $1', ['main']);
+    connDurableReady = true;
+    if (rows.length && rows[0].box) {
+      connCache = decryptConnBox(rows[0].box);
+      console.log('[connections] Đã nạp cổng kết nối từ kho bền Neon: '
+        + connCache.connections.length + ' cổng.');
+    } else {
+      /* Lần đầu có kho bền: chuyển hộp file tạm hiện có lên bền. */
+      const local = connLoad();
+      if (local.connections.length || local.audit.length
+          || Object.keys(local.settings || {}).length) connSave();
+    }
+  } catch (err) {
+    connDurableError = String(err && err.message || err).slice(0, 200);
+    console.error('[connections] Kho bền chưa mở được:', connDurableError);
+  }
+}
 
 function connKey() {
   const envSecret = String(process.env.VITOT_CONNECTION_SECRET || '');
   if (envSecret.length >= 16) return crypto.scryptSync(envSecret, 'vitot-connections-v1', 32);
+  if (CONN_DURABLE) return crypto.scryptSync(CONN_DB_URL, 'vitot-connections-v1', 32);
   const keyFile = path.join(path.dirname(CONN_STORE), '.connection-secret');
   try {
     const saved = fs.readFileSync(keyFile, 'utf8').trim();
@@ -384,11 +461,7 @@ function connKey() {
   fs.writeFileSync(keyFile, generated, { mode: 0o600 });
   return crypto.scryptSync(generated, 'vitot-connections-v1', 32);
 }
-function connLoad() {
-  if (connCache) return connCache;
-  let raw;
-  try { raw = fs.readFileSync(CONN_STORE, 'utf8'); }
-  catch { connCache = { connections: [], audit: [], settings: {} }; return connCache; }
+function decryptConnBox(raw) {
   const box = JSON.parse(raw);
   const decipher = crypto.createDecipheriv('aes-256-gcm', connKey(),
     Buffer.from(box.iv, 'base64'));
@@ -397,11 +470,18 @@ function connLoad() {
     decipher.update(Buffer.from(box.data, 'base64')), decipher.final()
   ]).toString('utf8');
   const data = JSON.parse(plain);
-  connCache = {
+  return {
     connections: Array.isArray(data.connections) ? data.connections : [],
     audit: Array.isArray(data.audit) ? data.audit : [],
     settings: data.settings && typeof data.settings === 'object' ? data.settings : {}
   };
+}
+function connLoad() {
+  if (connCache) return connCache;
+  let raw;
+  try { raw = fs.readFileSync(CONN_STORE, 'utf8'); }
+  catch { connCache = { connections: [], audit: [], settings: {} }; return connCache; }
+  connCache = decryptConnBox(raw);
   return connCache;
 }
 function connSave() {
@@ -416,10 +496,23 @@ function connSave() {
     iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'),
     data: encrypted.toString('base64')
   });
-  fs.mkdirSync(path.dirname(CONN_STORE), { recursive: true });
-  const tmp = `${CONN_STORE}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, box, { mode: 0o600 });
-  fs.renameSync(tmp, CONN_STORE);
+  try {
+    fs.mkdirSync(path.dirname(CONN_STORE), { recursive: true });
+    const tmp = `${CONN_STORE}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, box, { mode: 0o600 });
+    fs.renameSync(tmp, CONN_STORE);
+  } catch {}
+  if (CONN_DURABLE && connDurableReady) {
+    /* Ghi bền nối hàng, không chặn thao tác; lỗi ghi hiện ở payload. */
+    connSaveQueue = connSaveQueue.then(() => durableQuery(
+      'INSERT INTO vitot_vn_connection_store (id, box, updated_at) VALUES ($1, $2, now()) '
+      + 'ON CONFLICT (id) DO UPDATE SET box = EXCLUDED.box, updated_at = now()',
+      ['main', box])).then(() => { connDurableError = ''; })
+      .catch(err => {
+        connDurableError = String(err && err.message || err).slice(0, 200);
+        console.error('[connections] Ghi kho bền lỗi:', connDurableError);
+      });
+  }
 }
 function connAudit(actor, action, conn, detail) {
   const data = connLoad();
@@ -1264,17 +1357,28 @@ function selectedShopeeTargets(data) {
     const selected = new Set((conn.selectedScopeIds || []).map(String));
     const shops = (conn.availableScopes || []).filter(x =>
       selected.has(String(x.id)) && (x.permission || 'ok') === 'ok'
-      && (conn.type === 'shopee' || /shopee/i.test(String(x.name || ''))
-        || conn.dept === 'Shopee'));
+      && (conn.type === 'shopee' || String(x.id) === '430292047'
+        || /shopee/i.test(String(x.name || '')) || conn.dept === 'Shopee'));
     if (shops.length) {
       targets.push({ conn, ids: shops.map(x => String(x.id)), names: shops.map(x => x.name) });
     }
   }
   return targets;
 }
+function shopeeConnectionState(data) {
+  const pos = data.connections.filter(c =>
+    (c.type === 'pancake-pos' || c.type === 'shopee') && c.enabled !== false && c.secret);
+  if (!pos.length) return 'no-connection';
+  if (!selectedShopeeTargets(data).length) {
+    const anySelected = pos.some(c => (c.selectedScopeIds || []).length);
+    return anySelected ? 'no-shopee-selected' : 'no-selected';
+  }
+  return 'ready';
+}
 function publicShopeeSchedule(data) {
   const sch = getShopeeSchedule(data);
   return {
+    connectionState: shopeeConnectionState(data),
     enabled: sch.enabled, time: sch.time, timezone: SHOPEE_TZ,
     nextRunAt: nextShopeeRunAt(sch),
     running: sch.running || null,
@@ -1308,7 +1412,12 @@ async function runShopeeUpdate(trigger, actor) {
       const targets = selectedShopeeTargets(data);
       if (!targets.length) {
         run.status = 'skipped';
-        run.message = 'Chưa có shop Shopee đã chọn ở cổng Pancake POS đang bật — chưa cập nhật shop nào.';
+        const st = shopeeConnectionState(data);
+        run.message = st === 'no-connection'
+          ? 'Chưa có cổng Pancake POS trên máy chủ này — nếu đã gắn khóa trước đây, cổng có thể đã mất khi máy chủ cập nhật (kho tạm). Gắn lại API Key 1 lần ở Thêm kết nối rồi tick shop Shopee.'
+          : st === 'no-shopee-selected'
+            ? 'Đã tick shop nhưng chưa có shop Shopee trong các shop đã chọn — tick thêm shop Shopee ở cổng Pancake POS.'
+            : 'Cổng Pancake POS đã có nhưng chưa tick shop Shopee nào — tick shop Shopee ở cổng rồi cập nhật lại.';
       } else {
         let allOk = true;
         const summaries = [];
@@ -1399,7 +1508,11 @@ async function checkShopeeSchedule() {
 async function handleConnections(req, res, url) {
   const sess = getSession(req);
   if (!sess) return sendJson(req, res, 401, { error: 'Chưa đăng nhập.', code: 'NO_SESSION' });
-  const user = sess.rec.user || {};
+  let user = sess.rec.user;
+  if (!user) {
+    try { user = await resolveSessionUser(req, sess); } catch { user = null; }
+    if (!user) return sendJson(req, res, 401, { error: 'Phiên đã hết hạn, nhập PIN để đăng nhập lại.', code: 'SESSION_EXPIRED' });
+  }
   const isAdminUser = !!user.admin;
   const canRead = isAdminUser || !!user.director;
   if (!canRead) return sendJson(req, res, 403, { error: 'Chỉ Admin mới quản lí cổng kết nối.' });
@@ -1423,9 +1536,18 @@ async function handleConnections(req, res, url) {
     connections: data.connections.map(publicConn),
     shopeeSchedule: publicShopeeSchedule(data),
     audit: data.audit.slice(0, 60),
-    storage: process.env.VITOT_CONNECTION_SECRET
-      ? 'Khóa mã hóa đặt bằng biến môi trường máy chủ.'
-      : 'Khóa mã hóa tự tạo phía máy chủ. Đặt VITOT_CONNECTION_SECRET và kho lưu bền trên Render để cổng không mất khi redeploy.'
+    storage: {
+      durable: CONN_DURABLE && connDurableReady && !connDurableError,
+      mode: CONN_DURABLE ? 'neon' : 'file-tam',
+      message: CONN_DURABLE
+        ? (connDurableReady
+          ? (connDurableError
+            ? 'Kho bền Neon đang lỗi ghi: ' + connDurableError
+            : 'Cổng kết nối lưu bền trên Neon (mã hóa) — cập nhật máy chủ không mất cổng/shop đã chọn.')
+          : 'Kho bền Neon chưa mở được: ' + (connDurableError || 'đang khởi tạo')
+            + ' — cổng đang chạy tạm, kiểm tra chuỗi kết nối máy chủ.')
+        : 'CẢNH BÁO: cổng đang lưu tạm trên máy chủ — mỗi lần cập nhật máy chủ cổng có thể mất, phải gắn lại API Key. Đặt biến môi trường DATABASE_URL_NHAN_VIEN (chuỗi Neon sẵn có) trên Render 1 lần để lưu bền.'
+    }
   });
   if (p === '/api/connections' && req.method === 'GET') {
     // Cổng cũ đã tick shop nhưng lỗi HTTP 400 do GET MCP: tự đồng bộ lại
@@ -1808,9 +1930,11 @@ const SHOPEE_SCHEDULE_TICK_MS = Math.max(1000,
 setTimeout(() => { checkShopeeSchedule().catch(() => {}); }, 5000).unref();
 setInterval(() => { checkShopeeSchedule().catch(() => {}); }, SHOPEE_SCHEDULE_TICK_MS).unref();
 
-server.listen(PORT, HOST, () => {
-  console.log(`Vitot Web Service đang chạy tại http://${HOST}:${PORT}`);
-  console.log(`Health check: http://${HOST}:${PORT}/healthz`);
+initConnStore().catch(() => {}).finally(() => {
+  server.listen(PORT, HOST, () => {
+    console.log(`Vitot Web Service đang chạy tại http://${HOST}:${PORT}`);
+    console.log(`Health check: http://${HOST}:${PORT}/healthz`);
+  });
 });
 
 function shutdown(signal) {

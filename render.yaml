@@ -15,3 +15,7 @@ services:
         value: 0.0.0.0
       - key: VITOT_UPSTREAM
         value: https://vitot.onrender.com
+      # Kho bền cổng kết nối: June/Admin dán chuỗi Neon sẵn có 1 lần
+      # trong Render Dashboard (Environment), sống qua mọi redeploy.
+      - key: DATABASE_URL_NHAN_VIEN
+        sync: false

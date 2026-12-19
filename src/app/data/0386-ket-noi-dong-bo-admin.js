@@ -303,10 +303,18 @@
       +esc(sch.enabled?fmtTime(sch.nextRunAt):"Đã tắt")+'</b></div>'
       +'<div class="vt-shopee-meta"><span>Shop Shopee đã chọn</span><b>'
       +esc(shops.length?shops.map(function(x){return x.name;}).join(", ")
-        :"Chưa tick shop Shopee nào")+'</b></div>'
+        :sch.connectionState==="no-connection"
+          ?"Chưa có cổng Pancake POS trên máy chủ này"
+          :sch.connectionState==="no-shopee-selected"
+            ?"Đã tick shop, chưa có shop Shopee"
+            :"Chưa tick shop Shopee nào")+'</b></div>'
       +'</div>'
-      +'<p class="vt-conn-note">Chỉ cập nhật shop Shopee Admin đã tick ở cổng Pancake POS đang bật; '
-      +'không tự chọn thêm shop. Giờ đã qua hôm nay sẽ chạy ở lượt kiểm tra kế tiếp.</p>'
+      +(sch.connectionState==="no-connection"
+        ?'<p class="vt-conn-note vt-conn-sync err"><b>Chưa thấy cổng Pancake POS.</b> '
+          +'Nếu đã gắn API Key và tick shop trước đây, cổng có thể đã mất khi máy chủ cập nhật (kho tạm). '
+          +'Gắn lại API Key 1 lần ở <b>Thêm kết nối</b> rồi tick shop Shopee — sau đó cổng được lưu bền.</p>'
+        :'<p class="vt-conn-note">Chỉ cập nhật shop Shopee Admin đã tick ở cổng Pancake POS đang bật; '
+          +'không tự chọn thêm shop. Giờ đã qua hôm nay sẽ chạy ở lượt kiểm tra kế tiếp.</p>')
       +(last?'<p class="vt-conn-note vt-conn-sync '+(last.ok?"ok":"err")+'"><b>Lần chạy gần nhất: </b>'
         +esc(last.message||"")+' · '+esc(fmtTime(last.finishedAt||last.startedAt))+'</p>'
         :'<p class="vt-conn-note">Chưa có lần cập nhật Shopee nào.</p>')
@@ -352,7 +360,15 @@
           +(canEdit()?"Bấm Thêm kết nối, dán API Key là app tự nhận nền tảng.":"Admin chưa thêm cổng kết nối nào.")
           +'</p></div></section>';
       body+=auditHTML();
-      if(data&&data.storage)body+='<p class="vt-conn-note">'+esc(data.storage)+'</p>';
+      if(data&&data.storage)body+='<p class="vt-conn-note'
+        +(data.storage.durable?" vt-conn-sync ok":" vt-conn-sync err")+'">'
+        +esc(data.storage.message||data.storage)+'</p>';
+      try{
+        if(list.length)localStorage.setItem("vt-conn-seen","1");
+        else if(localStorage.getItem("vt-conn-seen"))
+          body='<p class="admin-note"><b>Cổng kết nối trước đây không còn trên máy chủ này</b> '
+            +'(có thể đã mất khi máy chủ cập nhật). Gắn lại API Key 1 lần ở Thêm kết nối.</p>'+body;
+      }catch(e){}
     }
     content.innerHTML=head+body;
     bind();

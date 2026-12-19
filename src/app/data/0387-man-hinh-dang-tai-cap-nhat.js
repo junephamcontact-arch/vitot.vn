@@ -208,6 +208,17 @@
   }
   function restoreWork(snap){
     if(!snap)return;
+    /* Ở lại đúng màn đang thao tác: nếu route hiện tại lệch màn
+       trước cập nhật (auth kéo về trang chủ) thì quay lại đúng
+       bộ phận + màn + route đã lưu trước khi điền ô nhập dở. */
+    if(snap.path&&location.pathname+location.search!==snap.path){
+      var parts=snap.path.split("?")[0].split("/").filter(Boolean);
+      try{
+        history.replaceState({vt:1,dept:parts[0]||"",screen:parts[1]||""},"",snap.path);
+        window.dispatchEvent(new PopStateEvent("popstate",
+          {state:{vt:1,dept:parts[0]||"",screen:parts[1]||""}}));
+      }catch(e){}
+    }
     var pending=(snap.fields||[]).slice();
     function apply(){
       var byKey={};

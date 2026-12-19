@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.6
+# Kiểm tra — app mới v1.191226.7
 
-Phiên bản hiện tại `v1.191226.6`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.7`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -38,7 +38,7 @@ Phiên bản hiện tại `v1.191226.6`; sau `v1.191226.99` là `v2.191226.1`.
 
 - v1.191226.5: mock MCP 8 shop, tick VITOT SHOPEE 430292047 + VITOT STORE 1 714266322 — chỉ gọi đơn/sản phẩm đúng 2 shop, shop_id số, không GET MCP, trạng thái Đang chạy, khóa giả không lộ trong response/file mã hóa. Ảnh PC/Mobile màn Kết nối & đồng bộ + loading trong workspace kiểm tra.
 
-## Cập nhật Shopee + màn trống giữ khung (v1.191226.6)
+## Cập nhật Shopee + màn trống giữ khung (v1.191226.7)
 
 - Lịch Shopee: mặc định 23:00 Asia/Bangkok, Admin sửa giờ/bật tắt, Cập nhật ngay, chỉ shop Shopee đã tick, chống chạy trùng, lịch sử lần chạy/kết quả/lỗi + nhật ký.
 - Đăng kí lịch trống: lịch tháng đủ Thứ 2–CN + đủ ngày + ô chọn tháng, lịch tuần đủ 7 ngày + ô chọn tuần + lọc bộ phận, nhãn chưa kết nối nhỏ không che.
