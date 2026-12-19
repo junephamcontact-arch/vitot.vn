@@ -71,8 +71,19 @@ function openModal(title,sub,bodyHTML,okLabel,onOk){
     +(okLabel?'<button type="button" class="btn primary" id="modalOk">'+esc(okLabel)+'</button>':"");
   modalOk=onOk||null;
   $("scrim").classList.add("on");
-  $("modalCancel").addEventListener("click",closeModal);
-  var ok=$("modalOk"); if(ok) ok.addEventListener("click",function(){ if(modalOk) modalOk(); });
+  /* Delegation bền trên chân hộp: nội dung chân hộp bị vẽ lại
+     bởi lớp trang trí/kết nối vẫn bấm Hủy/Rời đi được, không
+     phụ thuộc listener gắn vào nút cũ đã bị thay. */
+  var foot=$("modalFoot");
+  if(foot&&!foot.dataset.vtModalBound){
+    foot.dataset.vtModalBound="1";
+    foot.addEventListener("click",function(e){
+      var btn=e.target.closest?e.target.closest("button"):null;
+      if(!btn||btn.disabled) return;
+      if(btn.id==="modalCancel"){ e.preventDefault(); closeModal(); }
+      else if(btn.id==="modalOk"&&modalOk){ e.preventDefault(); modalOk(); }
+    });
+  }
   var first=$("modalBody").querySelector("input,select,textarea");
   if(first&&first.hasAttribute("data-prod-input"))
     first.setAttribute("data-suppress-open","1");

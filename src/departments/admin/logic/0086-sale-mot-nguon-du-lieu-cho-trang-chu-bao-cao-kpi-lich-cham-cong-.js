@@ -639,17 +639,25 @@ function confirmLeaveSettings(next){
       ||state.screen!=="cai-dat") return false;
   var dirty=typeof dirtySetBlocks==="function"?dirtySetBlocks():[];
   if(!dirty.length) return false;
+  /* Hai bộ điều phối click cùng một lần bấm menu không mở
+     chồng/mở lại hộp: hộp đang hiện thì giữ nguyên một hộp. */
+  if($("scrim")&&$("scrim").classList.contains("on")) return true;
   openModal("Cài đặt chưa lưu",
     "Mục "+dirty.map(function(b){return SET_BLOCKS[b].label;}).join(", ")
     +" có thay đổi chưa lưu. Rời đi sẽ bỏ các thay đổi này.",
     "","Rời đi và bỏ thay đổi",function(){
-      var d=settingsDraft();
-      dirty.forEach(function(b){
-        SET_BLOCKS[b].keys.forEach(function(k){
-          d[k]=JSON.parse(JSON.stringify(state.settings[k]));
+      closeModal();
+      try{
+        var d=settingsDraft();
+        dirty.forEach(function(b){
+          SET_BLOCKS[b].keys.forEach(function(k){
+            var v=state.settings?state.settings[k]:undefined;
+            d[k]=(v===undefined?undefined
+              :JSON.parse(JSON.stringify(v)));
+          });
         });
-      });
-      closeModal(); settingsLeaveOk=true;
+      }catch(err){}
+      settingsLeaveOk=true;
       window.__vtSettingsLeaveOk=true;
       try{ next(); }finally{
         settingsLeaveOk=false; window.__vtSettingsLeaveOk=false;
