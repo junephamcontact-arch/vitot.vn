@@ -13414,6 +13414,7 @@ const POS_MCP_URL = process.env.POS_MCP_URL || 'https://mcp-pos.pancake.biz/mcp'
      giữ đơn TRONG APP (sổ 'ship_pos_claims', xem khối ngay dưới), POS
      không đổi; chỉ "Xác nhận đã nhận" mới ghi POS 9 → 3. */
 const POS_SHOP_VITOT = 20000801;
+const isSixDigitPosOrderId = id => /^\d{6}$/.test(String(id || '').trim()); /* v76 June: Ship chỉ nhận mã POS 6 số */
 const POS_ST_WAITING = 9;   // Chờ chuyển hàng
 const POS_ST_PACKING = 8;   // Đang đóng hàng — v3.53 ship giữ ảo từ tab Đang đóng hàng
 const POS_ST_RECEIVED = 3;  // Đã nhận
@@ -28265,9 +28266,9 @@ async function adminRevFlows(tk) {
       }
       await enrichShipPoolCards([...mine, ...packingAll, ...pool], apiKey, shopId);
       const packing = packingAll
-        .filter(o => !claims[shipPosClaimKey(shopId, o.id)])
+        .filter(o => isSixDigitPosOrderId(o.id) && !claims[shipPosClaimKey(shopId, o.id)])
         .map(o => ({ id: o.id, code: o.code, customer: o.customer || '', phone: o.phone || '', phoneStatus: o.phoneStatus || (o.phone ? 'full' : 'missing'), address: o.address || '', saleCreatorName: o.saleCreatorName || o.saleName || '', saleName: o.saleName || o.saleCreatorName || '', printNote: o.printNote || '', cod: o.cod === undefined ? null : o.cod, items: o.items || [], itemsLength: o.itemsLength || (o.items || []).length, status: POS_ST_PACKING, statusName: POS_STATUS_LABELS[POS_ST_PACKING], createdAt: o.createdAt || '' }));
-      const waitingCompact = pool.map(o => ({ id: o.id, code: o.code, customer: o.customer || '', phone: o.phone || '', phoneStatus: o.phoneStatus || (o.phone ? 'full' : 'missing'), address: o.address || '', saleCreatorName: o.saleCreatorName || o.saleName || '', saleName: o.saleName || o.saleCreatorName || '', printNote: o.printNote || '', cod: o.cod === undefined ? null : o.cod, items: o.items || [], itemsLength: o.itemsLength || (o.items || []).length, status: POS_ST_WAITING, statusName: POS_STATUS_LABELS[POS_ST_WAITING], createdAt: o.createdAt || '' }));
+      const waitingCompact = pool.filter(o => isSixDigitPosOrderId(o.id)).map(o => ({ id: o.id, code: o.code, customer: o.customer || '', phone: o.phone || '', phoneStatus: o.phoneStatus || (o.phone ? 'full' : 'missing'), address: o.address || '', saleCreatorName: o.saleCreatorName || o.saleName || '', saleName: o.saleName || o.saleCreatorName || '', printNote: o.printNote || '', cod: o.cod === undefined ? null : o.cod, items: o.items || [], itemsLength: o.itemsLength || (o.items || []).length, status: POS_ST_WAITING, statusName: POS_STATUS_LABELS[POS_ST_WAITING], createdAt: o.createdAt || '' }));
       /* pool như waiting: đủ thông tin giao hàng, không mã sàn. */
       for (const o of mine) { delete o.trackingCode; delete o.sourceName; delete o.marketplace; delete o.customerId; }
       /* v192 (June báo 19/12/2026): Đơn của tôi HÔM NAY chỉ gồm đơn
@@ -28317,7 +28318,7 @@ async function adminRevFlows(tk) {
     if (!apiKey) return send(res, 400, { error: 'Chưa được Admin kết nối tài khoản POS — vui lòng liên hệ Admin.' });
     const b = await readBody(req);
     const orderId = Number(b.orderId);
-    if (!Number.isInteger(orderId) || orderId <= 0) return send(res, 400, { error: 'Mã đơn không hợp lệ.' });
+    if (!isSixDigitPosOrderId(orderId)) return send(res, 400, { error: 'Ship chỉ nhận đơn POS có mã 6 số.', code: 'ORDER_CODE_NOT_6_DIGITS' });
     /* .26: điểm vị trí lúc nhận đơn do client gửi kèm (trường geo) —
        chuẩn hoá an toàn, sai/thiếu không bao giờ chặn claim. */
     const geo = shipGeoSanitize(b.geo);
@@ -28564,7 +28565,19 @@ async function adminRevFlows(tk) {
       if (user.dept === 'ship' && target && target.shipId !== user.id) return send(res, 403, { error: 'Đơn này không phải của bạn — ship chỉ hủy giữ đơn của mình.' });
       if (!target) return send(res, 400, { error: user.dept === 'ship' ? 'Đơn này bạn không đang giữ.' : 'Đơn này hiện không có ship nào đang giữ.' });
       await shipClaimLegacyStage(target);
-      if (user.dept === 'ship' && shipClaimPicked(target)) return send(res, 409, { error: shipClaimMethod(target) === 'reserve' ? 'Đơn đã có ảnh bằng chứng xác nhận nhận hàng — ship không tự hủy giữ được nữa, báo Vận đơn/Admin nếu cần gỡ.' : 'Đơn đã quét trực tiếp xác nhận nhận hàng — ship không tự hủy giữ được nữa, báo Vận đơn/Admin nếu cần gỡ.' });
+      if (user.dept === 'ship' && shipClaimPicked(target)) {
+        /* v76: đã quét/chụp ảnh nhưng POS còn 8/9 thì Ship tự hủy giữ
+           được trong app; không hủy đơn POS. Đã gửi hàng (2) hoặc trạng
+           thái khác thì báo rõ, Vận đơn/Admin gỡ hộ để tránh mất dấu. */
+        const ownKey = shipPosKeyOf(user.id) || (emergencyActive('ship') ? (posSyncCfg().apiKey || '') : '');
+        if (!ownKey) return send(res, 409, { error: 'Chưa kiểm tra được trạng thái POS để hủy giữ — báo Vận đơn/Admin gỡ hộ.' });
+        let card = null;
+        try { card = await fetchShipReserveCard(ownKey, Number(target.shopId) || shopId, orderId); }
+        catch (e) { return send(res, 409, { error: 'Chưa kiểm tra được trạng thái POS để hủy giữ: ' + shipPosErrMsg(e) }); }
+        if (!card || ![POS_ST_PACKING, POS_ST_WAITING].includes(Number(card.status))) {
+          return send(res, 409, { error: `Đơn đang ở trạng thái ${card ? posStatusLabel(card) : 'không rõ'} — Ship không tự hủy giữ được nữa, báo Vận đơn/Admin gỡ hộ.`, status: card ? Number(card.status) : null, statusName: card ? posStatusLabel(card) : '' });
+        }
+      }
       delete claims[key];
       await shipPosClaimsSave(claims);
       await shipHistRecordUnclaim({ claim: target, actor: user, at: new Date().toISOString() });
