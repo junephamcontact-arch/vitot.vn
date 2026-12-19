@@ -593,7 +593,7 @@
           cod:r.cod,delivery_status:"Đã xác nhận",shipper_name:r.shipper_name,
           created_text:r.received_date_text};});
     var claims=dbTable("db.ship","ship_claims");
-    if(shipOrders.length&&!(workflow&&workflow.orders&&workflow.orders.length)){
+    if(shipOrders.length&&!window.__vtShipPoolLoaded&&!(workflow&&workflow.orders&&workflow.orders.length)){
       var claimBy={}; claims.forEach(function(c){claimBy[String(c.pos_order_id)]=c;});
       state.orders=shipOrders.map(function(r){
         var c=claimBy[String(r.pos_order_id)]||{};
@@ -625,7 +625,7 @@
       "ĐANG ĐÓNG HÀNG":"dong","CHỜ CHUYỂN HÀNG":"cho",
       "ĐÃ GỬI HÀNG":"sent","ĐÃ NHẬN":"done","ĐÃ THU TIỀN":"done",
       "ĐÃ HỦY":"cancel","HOÀN":"return"};
-    if(Array.isArray(workflow.orders)&&workflow.orders.length){
+    if(Array.isArray(workflow.orders)&&workflow.orders.length&&!window.__vtShipPoolLoaded){
       state.orders=workflow.orders.map(function(o){
         return {code:o.id,cust:o.customer||"",phone:o.phone||"",
           addr:o.address||"",note:o.note||"",items:o.items?[[o.items,"x1"]]:[],
@@ -1535,8 +1535,14 @@
         ?window.vitotApiFetch("/api/settings").catch(function(){return null;})
         :Promise.resolve(null)
     ]).then(function(res){
-      datasets=(res[0]&&res[0].datasets)||{};
-      workflow=res[1];
+      var nextDatasets=(res[0]&&res[0].datasets)||{};
+      var nextUseful=Object.keys(nextDatasets).some(function(k){var d=nextDatasets[k];
+        return d&&!d.missing&&((Array.isArray(d.rows)&&d.rows.length)
+          ||Number(d.totalRows)>0||Number(d.orders)>0);});
+      /* v75: lượt mới rỗng/lỗi không xóa dữ liệu đang hiện; chỉ thay
+         khi dữ liệu mới đủ dùng. Workflow null cũng giữ bản cũ. */
+      if(nextUseful||!Object.keys(datasets).length)datasets=nextDatasets;
+      if(res[1])workflow=res[1];
       var useful=Object.keys(datasets).some(function(k){var d=datasets[k];
         return d&&!d.missing&&((Array.isArray(d.rows)&&d.rows.length)
           ||Number(d.totalRows)>0||Number(d.orders)>0);})

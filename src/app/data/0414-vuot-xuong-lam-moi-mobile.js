@@ -67,7 +67,11 @@
       },wait);
     };
     try{
-      var jobs=[];if(window.vitotReloadData)jobs.push(window.vitotReloadData());if(window.vitotLoadShipPool89)jobs.push(window.vitotLoadShipPool89(true));var p=jobs.length?Promise.all(jobs):null;
+      /* v75: nạp tuần tự, hồ Ship sau cùng. Chạy song song khiến
+         dữ liệu chung về muộn ghi đè mất thông tin đơn vừa nạp. */
+      var p=Promise.resolve();
+      if(window.vitotReloadData)p=p.then(function(){return window.vitotReloadData();});
+      if(window.vitotLoadShipPool89)p=p.then(function(){return window.vitotLoadShipPool89(true);});
       if(p&&typeof p.then==="function")p.then(done,done);
       else setTimeout(done,700);
     }catch(e){done();}

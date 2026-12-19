@@ -1,7 +1,7 @@
 "use strict";
 /* Cấu hình công khai phía trình duyệt. Không đặt khóa POS, Neon, API secret tại đây.
    Đăng nhập thật qua /api/auth/* của chính server này. */
-window.VITOT_APP_VERSION = "v1.201226.74";
+window.VITOT_APP_VERSION = "v1.201226.75";
 window.VITOT_CONFIG = Object.freeze({
   appVersion: window.VITOT_APP_VERSION,
   demoMode: false,
