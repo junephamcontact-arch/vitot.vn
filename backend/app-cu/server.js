@@ -3050,6 +3050,25 @@ function systemHeaderGate(tabLabel, rows, coreGroups) {
   const missing = coreGroups.filter(g => !g.some(n => hdr.includes(n.toLowerCase()))).map(g => g[0]);
   if (missing.length) throw new Error(`Tab ${tabLabel} có dữ liệu nhưng THIẾU cột cốt lõi: ${missing.join(', ')} — đã huỷ lần nạp Hệ thống, chưa ghi gì vào PostgreSQL.`);
 }
+/* v49 CHỐNG MẤT DỮ LIỆU: nạp Sheet -> Neon là DELETE-nạp-lại.
+   Nguồn đọc rỗng/thiếu (tab vắng, file sai, đọc lỗi từng tab)
+   mà đích Neon đang có dữ liệu thì HỦY, tuyệt đối không xóa
+   Neon rồi nạp 0 dòng. Chỉ nạp khi đích trống hoặc nguồn đủ. */
+async function pgImportGuard(dept, pairs) {
+  for (const [table, srcCount, label] of pairs) {
+    let dest = 0;
+    try {
+      const r = await dbQuery('SELECT count(*)::int AS n FROM ' + table, null, dept);
+      dest = Number(r.rows[0] && r.rows[0].n) || 0;
+    } catch { continue; }
+    const src = Number(srcCount) || 0;
+    if (dest > 0 && (src === 0 || (dest >= 10 && src < dest * 0.5))) {
+      throw new Error('DỪNG nạp ' + (label || table) + ': nguồn Sheet chỉ có '
+        + src + ' dòng nhưng Neon đang có ' + dest
+        + ' dòng — không xóa dữ liệu Neon. Kiểm tra file/tab nguồn rồi nạp lại tay nếu đúng ý.');
+    }
+  }
+}
 async function pgImportSystem() {
   await dbEnsureSystemSchema();
   const hrId = connIds().hr;
@@ -3100,6 +3119,13 @@ async function pgImportSystem() {
   const catalogSheet = errorCatalog();
   const attList = Array.isArray(attSheet) ? attSheet.filter(r => r && r.name && r.date) : [];
 
+  await pgImportGuard('nhan_vien', [
+    ['staff', staffSheet.length, 'Nhân sự'],
+    ['audit_log', auditSheet.length, 'Nhật ký'],
+    ['login_log', loginSheet.length, 'Đăng nhập'],
+    ['notifications', msgSheet.length, 'Thông báo'],
+    ['attendance', attList.length, 'Chấm công']
+  ]);
   /* ---- Ghi: xoá-nạp-lại toàn bộ trong 1 transaction ---- */
   await dbTxDept('nhan_vien', async client => {
     const q = (t, ps) => client.query(t, ps);
@@ -3424,6 +3450,9 @@ async function pgImportSettings() {
   let sessVersion = APP_VERSION;
   try { const v = JSON.parse(sheetMap['session_version'] || ''); if (typeof v === 'string' && v) sessVersion = v; }
   catch { if (sheetMap['session_version']) sessVersion = String(sheetMap['session_version']); }
+  await pgImportGuard('nhan_vien', [
+    ['settings', Object.keys(sheetMap).length, 'Cài đặt hệ thống']
+  ]);
   await dbTxDept('nhan_vien', async client => {
     const q = (t, ps) => client.query(t, ps);
     await q('DELETE FROM settings');
@@ -5469,6 +5498,11 @@ async function pgImportSale() {
   const otList = getSettingJson('sale_ot', []);
   const progList = getSettingJson('sale_programs', []);
   let planDupes = [];
+  await pgImportGuard('sale', [
+    ['sale_reports', stopped.reports ? Number.MAX_SAFE_INTEGER : (parsed.reports || []).length, 'Báo cáo Sale'],
+    ['sale_schedule', (schedList || []).length, 'Lịch Sale'],
+    ['sale_programs', (progList || []).length, 'Chương trình Sale']
+  ]);
   await dbTxDept('sale', async c => {
     if (!stopped.reports) await pgWriteSaleReports(c, parsed.reports);
     if (!stopped.errors) await pgWriteSaleErrors(c, parsed.errors);
@@ -9141,9 +9175,13 @@ async function lookupCountryCode(ip) {
 }
 /* Công tắc "Chặn đăng nhập từ IP nước ngoài" (CAI_DAT 'security', chỉ Admin
    đổi được ở Cài đặt): MẶC ĐỊNH BẬT — chỉ tắt khi Admin chủ động gạt tắt. */
-function blockForeignLoginEnabled() {
-  return getSettingJson('security', {}).blockForeignLogin !== false;
-}
+function securitySettings() { const x=getSettingJson('security',{}); return x&&typeof x==='object'?x:{}; }
+function blockForeignLoginEnabled() { return securitySettings().blockForeignLogin !== false; }
+/* v48: công tắc Đăng ký thiết bị ở Cài đặt giao diện mới là luật thật.
+   Tắt = bỏ chặn thiết bị chính cho MỌI tài khoản (kể cả lượt từng bị
+   chặn/gỡ), không gắn thiết bị mới, không sinh cờ thiết bị. */
+function devicePolicyEnabled() { return securitySettings().deviceRegister !== false; }
+function shipDeviceExemptEnabled() { return securitySettings().shipDeviceExempt !== false; }
 /* ---- Giới hạn IP nội bộ theo bộ phận (June chốt v1.291126.28) ----
    CAI_DAT 'ip_policy': { depts: { kho: true, ... }, ips: ['14.224.0.1',
    '14.224.0.0/24', ...] } — bộ phận có depts[key] = true CHỈ đăng nhập được
@@ -9495,6 +9533,7 @@ function ensureDevicePolicyMigration(force) {
   return queueDeviceBook(() => ensureDevicePolicyMigrationInner(!!force));
 }
 async function enforceDevicePolicyInner(staff, deviceId, ua, ip, opts) {
+  if (!devicePolicyEnabled()) return { ok:true, status:'disabled', kind:deviceTypeFromUa(ua) };
   await ensureDevicePolicyMigrationInner(true);
   const kind = deviceTypeFromUa(ua);
   const label = deviceKindLabel(kind);
@@ -9592,6 +9631,7 @@ function processLoginDevice(staff, deviceId, ua, ip) {
   return queueDeviceBook(() => processLoginDeviceInner(staff, deviceId, ua, ip));
 }
 async function processLoginDeviceInner(staff, deviceId, ua, ip) {
+  if (!devicePolicyEnabled()) return;
   try {
     await ensureDevicePolicyMigrationInner(true);
     if (deviceExemptDept(staff)) {
@@ -19965,6 +20005,18 @@ async function api(req, res, url) {
     }
     return send(res, 200, { ok: true, message: 'Đã gửi yêu cầu tới Admin. Nếu thông tin đúng, Admin sẽ cấp PIN tạm và chuyển cho bạn.' });
   }
+  if (p === '/api/internal/device-policy' && method === 'POST') {
+    const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
+    const given = String(req.headers['x-vitot-internal'] || '');
+    const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
+    if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
+    const b = await readBody(req).catch(() => ({}));
+    const cur = securitySettings();
+    if ('deviceRegister' in b) cur.deviceRegister = !!b.deviceRegister;
+    if ('shipDeviceExempt' in b) cur.shipDeviceExempt = !!b.shipDeviceExempt;
+    await setSettingJson('security', cur);
+    return send(res, 200, { ok:true, deviceRegister:cur.deviceRegister!==false, shipDeviceExempt:cur.shipDeviceExempt!==false });
+  }
   if (p === '/api/login' && method === 'POST') {
     const ip = clientIp(req);
     const { pin, deviceId } = await readBody(req);
@@ -25568,6 +25620,8 @@ async function adminRevFlows(tk) {
       }
       if (secSec) {
         out.blockForeignLogin = blockForeignLoginEnabled();
+        out.deviceRegister = devicePolicyEnabled();
+        out.shipDeviceExempt = shipDeviceExemptEnabled();
         /* Giới hạn IP nội bộ theo bộ phận (v1.291126.28): cấu hình hiện tại +
            IP của chính phiên đang thao tác (để nút "Thêm IP hiện tại
            của tôi" điền sẵn trong 1 chạm khi đứng tại văn phòng). */
@@ -25626,11 +25680,13 @@ async function adminRevFlows(tk) {
   if (p === '/api/settings/security' && method === 'POST') {
     if (!needAct(req, res, 'settings-security')) return;
     const b = await readBody(req);
-    const cur = getSettingJson('security', {});
-    cur.blockForeignLogin = !!b.blockForeignLogin;
+    const cur = securitySettings();
+    if ('blockForeignLogin' in b) cur.blockForeignLogin = !!b.blockForeignLogin;
+    if ('deviceRegister' in b) cur.deviceRegister = !!b.deviceRegister;
+    if ('shipDeviceExempt' in b) cur.shipDeviceExempt = !!b.shipDeviceExempt;
     await setSettingJson('security', cur);
-    audit(req, user, 'Đổi cài đặt bảo mật', cur.blockForeignLogin ? 'Bật chặn đăng nhập từ IP nước ngoài' : 'Tắt chặn đăng nhập từ IP nước ngoài');
-    return send(res, 200, { ok: true, blockForeignLogin: cur.blockForeignLogin });
+    audit(req, user, 'Đổi cài đặt bảo mật', `IP nước ngoài ${cur.blockForeignLogin!==false?'bật':'tắt'} · đăng ký thiết bị ${cur.deviceRegister!==false?'bật':'tắt'} · miễn Ship ${cur.shipDeviceExempt!==false?'bật':'tắt'}`);
+    return send(res, 200, { ok: true, blockForeignLogin: cur.blockForeignLogin!==false, deviceRegister: cur.deviceRegister!==false, shipDeviceExempt: cur.shipDeviceExempt!==false });
   }
   /* Tên miền riêng (.34) — chỉ Admin. Tên miền lưu ở CAI_DAT 'custom_domain'
      (chuẩn hoá: bỏ scheme/đường dẫn, chữ thường). App KHÔNG tự gắn tên miền
@@ -29866,7 +29922,8 @@ function saleReportWindow() {
    đăng nhập thiết bị nào cũng dùng bình thường, không gắn thiết bị
    chính, không bị chặn thiết bị thứ hai và không sinh cờ thiết bị. */
 function deviceExemptDept(staff) {
-  if (!staff) return false;
+  if (!staff || !devicePolicyEnabled()) return !devicePolicyEnabled();
+  if (!shipDeviceExemptEnabled()) return false;
   const key = staff.dept || deptOfBoPhan(staff.boPhan).key;
   return attCfg().deviceExemptDepts.includes(key);
 }
@@ -30220,6 +30277,7 @@ function deviceExtras() {
 }
 async function saveDeviceExtras(x) { await setSettingJson('device_extras', x); }
 function attDeviceStatus(staff, deviceId) {
+  if (!devicePolicyEnabled()) return { status:'disabled', label:'Đăng ký thiết bị đang tắt' };
   if (deviceExemptDept(staff)) return { status: 'exempt', label: 'Bộ phận được miễn thiết bị chính' };
   if (!deviceId || !DEVICE_ID_RE.test(String(deviceId))) return { status: 'unknown', label: 'Không nhận diện được thiết bị' };
   deviceId = String(deviceId);
