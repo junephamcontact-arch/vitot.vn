@@ -61,7 +61,7 @@ const registry={};
 for(const [dept,d] of Object.entries(DEPTS)){
   const seen=new Map();
   const add=(screen,title)=>{ if(screen&&screen!=='FAB'&&!seen.has(screen))seen.set(screen,title||screen); };
-  add(d.home,'Trang chủ'); add('chuc-nang','Chức năng');
+  add(d.home,'Trang chủ'); add('chuc-nang','Chức năng'); add('dong-gop-cai-tien','Đóng góp cải tiến');
   if(d.bell)add(d.bell,'Thông báo'); if(d.acct)add(d.acct,'Tài khoản');
   (d.tabs||[]).forEach(t=>add(t[0],t[1]));
   (d.groups||[]).forEach(g=>(g[1]||[]).forEach(it=>add(it[0],it[1])));

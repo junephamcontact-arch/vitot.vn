@@ -77,7 +77,13 @@
     });
     return set;
   }
+  function adminLikeUser(){
+    return !!authUser&&(!!authUser.admin||!!authUser.director
+      ||authDept==="admin"||authDept==="giamdoc"
+      ||(authDept==="quantri"&&/\badmin\b/i.test(String(authUser.role||""))));
+  }
   function screenAllowed(screen){
+    if(adminLikeUser())return true;
     return !!allowedScreens(authDept)[screen];
   }
   function routePath(){
@@ -428,8 +434,11 @@
     var route=parseRoute();
     var home=DEPTS[authDept].home;
     var freshLogin=forceHomeAfterLogin;
-    var target=(!freshLogin&&route.dept===authDept&&route.screen
+    var target=(!freshLogin&&route.screen
+      &&(route.dept===authDept||adminLikeUser())
       &&screenAllowed(route.screen))?route.screen:home;
+    if(target!==home&&route.dept&&DEPTS[route.dept]
+       &&adminLikeUser())authDept=route.dept;
     forceHomeAfterLogin=false;
     state.dept=authDept;
     state.screen=target;
@@ -464,6 +473,9 @@
   var origSetDept=setDept;
   setDept=function(dept){
     if(!authDept)return;
+    if(dept!==authDept&&adminLikeUser()&&DEPTS[dept]){
+      authDept=dept; origSetDept(dept); return;
+    }
     if(dept!==authDept){
       if(typeof toast==="function")
         toast("err","Tài khoản thuộc bộ phận "+DEPTS[authDept].name+", không chuyển bộ phận được.");
@@ -480,13 +492,17 @@
   handleAct=function(kind,arg,label,el){
     if(kind==="go"&&arg&&arg.indexOf(":")>0){
       var p=arg.split(":");
-      var cross=!(p[0]===authDept||(authDept==="giamdoc"&&p[0]==="admin"));
+      var cross=!adminLikeUser()
+        &&!(p[0]===authDept||(authDept==="giamdoc"&&p[0]==="admin"));
+      if(adminLikeUser()&&DEPTS[p[0]]&&p[0]!==authDept){
+        authDept=p[0]; state.dept=p[0];
+      }
       if(cross){
         if(typeof toast==="function")
           toast("err","Tài khoản thuộc bộ phận "+DEPTS[authDept].name+", không mở màn bộ phận khác được.");
         return;
       }
-      arg=authDept+":"+p[1];
+      arg=(adminLikeUser()?p[0]:authDept)+":"+p[1];
     }
     if(kind==="confirm"&&/đã đăng xuất/.test(String(arg||""))){
       openModal("Đăng xuất","Đăng xuất khỏi app trên máy này?","","Đăng xuất",function(){
@@ -548,7 +564,9 @@
      kéo về đúng bộ phận tài khoản. */
   var origRenderScreen=renderScreen;
   renderScreen=function(opts){
-    if(authDept&&state.dept!==authDept){
+    if(authDept&&state.dept!==authDept&&adminLikeUser()&&DEPTS[state.dept]){
+      authDept=state.dept;
+    }else if(authDept&&state.dept!==authDept){
       state.dept=authDept;
       if(!screenAllowed(state.screen))state.screen=DEPTS[authDept].home;
     }

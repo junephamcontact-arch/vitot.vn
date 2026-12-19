@@ -3425,18 +3425,18 @@ const WF_ORDER_NEXT = {
 };
 function wfState(data){
   if(!data.workflow || typeof data.workflow!=='object'){
-    data.workflow={seq:{order:0,weigh:0,proposal:0,leave:0,staff:0,contract:0,payroll:0,record:0},
-      orders:[],weigh:[],schedule:[],attendance:[],proposals:[],leaves:[],actions:[],
+    data.workflow={seq:{order:0,weigh:0,proposal:0,leave:0,staff:0,contract:0,payroll:0,record:0,improvement:0},
+      orders:[],weigh:[],schedule:[],attendance:[],proposals:[],leaves:[],actions:[],improvements:[],
       staff:[],contracts:[],payroll:[],payrollPeriods:{},records:[]};
   }
   const w=data.workflow;
-  for(const k of ['orders','weigh','schedule','attendance','proposals','leaves','actions',
+  for(const k of ['orders','weigh','schedule','attendance','proposals','leaves','actions','improvements',
       'staff','contracts','payroll','records'])
     if(!Array.isArray(w[k]))w[k]=[];
   if(!w.payrollPeriods || typeof w.payrollPeriods!=='object' || Array.isArray(w.payrollPeriods))
     w.payrollPeriods={};
   if(!w.seq)w.seq={};
-  for(const k of ['order','weigh','proposal','leave','staff','contract','payroll','record'])
+  for(const k of ['order','weigh','proposal','leave','staff','contract','payroll','record','improvement'])
     if(!(Number(w.seq[k])>=0))w.seq[k]=0;
   return w;
 }
@@ -3480,6 +3480,7 @@ function wfSummary(w){
     weighWaiting:w.weigh.filter(x=>x.state==='CHỜ CÂN').length,
     weighDone:w.weigh.filter(x=>x.state==='ĐÃ CÂN').length,
     proposalsWaiting:w.proposals.filter(x=>x.state==='CHỜ DUYỆT').length,
+    improvementsWaiting:(w.improvements||[]).filter(x=>x.state==='CHỜ DUYỆT'&&!x.deleted).length,
     leavesWaiting:w.leaves.filter(x=>x.state==='CHỜ DUYỆT'&&!x.deleted).length,
     attendanceToday:attToday.length,
     scheduleCount:w.schedule.length,
@@ -3511,6 +3512,9 @@ function wfPublic(w,user,data){
     payroll:hrRead?Object.values(hours).map(h=>({name:h.name,dept:h.dept,
       hours:Math.round(h.hours*100)/100,shifts:h.shifts,working:!!h.inAt})):[],
     proposals:w.proposals.slice(0,100),leaves,
+    improvements:(w.improvements||[]).filter(x=>!x.deleted&&(
+      hrRead||['admin','giamdoc','quantri','hcns'].includes(user.dept)
+      ||x.createdBy===user.name)).slice(0,200),
     hr:hrRead?{
       staff:w.staff.slice(0,500),contracts:w.contracts.slice(0,500),
       payroll:w.payroll.slice(0,1000),
@@ -3520,7 +3524,7 @@ function wfPublic(w,user,data){
       defaultModes:data?Object.values(hrDefaultModes(data)):[]
     }:null,
     records:(w.records||[]).filter(r=>!r.deleted&&(
-      WF_ADMIN.includes(user.dept)||r.dept===user.dept||r.collection==='shared-state'
+      isAdminLike(user)||r.dept===user.dept||r.collection==='shared-state'
       ||(user.dept==='hcns'&&/hr|nhan|luong|nghi|hop-dong/.test(String(r.collection||'')))))
       .slice(0,300),
     actions:w.actions.slice(0,100),
@@ -3536,7 +3540,7 @@ async function wfAuth(req,res){
   return user;
 }
 const WF_ADMIN=['admin','giamdoc'];
-function wfCan(user,depts){return !!user.admin||WF_ADMIN.includes(user.dept)||depts.includes(user.dept);}
+function wfCan(user,depts){return isAdminLike(user)||depts.includes(user.dept);}
 /* ---------- HCNS thật v20: gộp Neon (đệm 15p) + workflow/settings ----------
    Gộp SAU collectDatasets trên bản sao rows nên sửa HCNS hiện ngay ở
    lượt /api/data kế tiếp mà không kéo Neon/POS lại, không phá đệm.
@@ -4335,7 +4339,7 @@ async function handleWorkflow(req,res,url){
     const key=collection==='shared-state'?'shared:state'
       :String(body.key||(user.dept+':'+screen+':'+collection)).slice(0,160);
     let rec=w.records.find(x=>x.key===key&&!x.deleted);
-    if(rec&&collection!=='shared-state'&&!(WF_ADMIN.includes(user.dept)||rec.dept===user.dept||user.dept==='hcns'))
+    if(rec&&collection!=='shared-state'&&!(isAdminLike(user)||rec.dept===user.dept||user.dept==='hcns'))
       return fail(403,'Không có quyền sửa bản ghi của bộ phận khác.');
     if(act==='record-delete'){
       if(body.confirm!==true)return fail(400,'Xóa bản ghi cần xác nhận trước.');
@@ -4433,6 +4437,71 @@ async function handleWorkflow(req,res,url){
       }
     }
     return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data)});
+  }
+  if(act==='improvement-create'||act==='improvement-decide'
+     ||act==='improvement-delete'){
+    const canDecide=isAdminLike(user)||['admin','giamdoc','quantri','hcns'].includes(user.dept)
+      ||!!user.admin||!!user.director;
+    const persistImprovement=async(rec)=>{
+      connSave();
+      let storage={durable:false,mode:'file-tam'};
+      try{storage=await connSaveAndWait();}catch(e){return fail(503,e.message);}
+      if(CONN_DURABLE&&connDurableReady){
+        await durableQuery('CREATE TABLE IF NOT EXISTS vitot_improvements '
+          +'(id text PRIMARY KEY, payload jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())');
+        await durableQuery('INSERT INTO vitot_improvements (id,payload,updated_at) '
+          +'VALUES ($1,$2::jsonb,now()) ON CONFLICT (id) DO UPDATE '
+          +'SET payload=EXCLUDED.payload, updated_at=now()',
+          [rec.id,JSON.stringify(rec)]);
+        storage={durable:true,mode:'neon',table:'vitot_improvements'};
+      }
+      return storage;
+    };
+    if(act==='improvement-create'){
+      const title=String(body.title||'').trim();
+      const detail=String(body.detail||'').trim();
+      if(!title||!detail)return fail(400,'Điền tiêu đề và bất cập đang gặp.');
+      const rec={id:'DG-'+String(++w.seq.improvement).padStart(4,'0'),
+        title:title.slice(0,200),
+        category:String(body.category||'Khác').slice(0,60),
+        detail:detail.slice(0,1000),
+        impact:String(body.impact||'').slice(0,500),
+        suggestion:String(body.suggestion||'').slice(0,1000),
+        state:'CHỜ DUYỆT',createdBy:user.name,dept:user.dept,
+        createdAt:now,decidedBy:'',reason:'',deleted:false,
+        history:[{at:now,actor:user.name,action:'Gửi đóng góp'}]};
+      w.improvements.unshift(rec); w.improvements=w.improvements.slice(0,1000);
+      wfLog(w,user,act,'Gửi đóng góp cải tiến '+rec.id,rec.title);
+      const storage=await persistImprovement(rec);
+      if(storage&&storage.error)return storage;
+      return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user,data),storage});
+    }
+    const rec=w.improvements.find(x=>x.id===String(body.id||'')&&!x.deleted);
+    if(!rec)return fail(404,'Không thấy đóng góp này.');
+    if(act==='improvement-delete'){
+      if(body.confirm!==true)return fail(400,'Xóa đóng góp cần xác nhận trước.');
+      if(!canDecide&&rec.createdBy!==user.name)
+        return fail(403,'Chỉ người gửi hoặc Admin/HCNS/Quản trị xóa đóng góp.');
+      rec.deleted=true;rec.deletedBy=user.name;rec.deletedAt=now;
+      wfLog(w,user,act,'Xóa đóng góp '+rec.id,rec.title);
+      const storage=await persistImprovement(rec);
+      if(storage&&storage.error)return storage;
+      return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data),storage});
+    }
+    if(!canDecide)return fail(403,'Chỉ Admin/Giám đốc/HCNS/Quản trị duyệt đóng góp.');
+    const next=String(body.state||'');
+    if(!['ĐANG XEM XÉT','ĐÃ DUYỆT','TỪ CHỐI','ĐÃ LÀM'].includes(next))
+      return fail(400,'Trạng thái duyệt không hợp lệ.');
+    if(next==='TỪ CHỐI'&&!String(body.reason||'').trim())
+      return fail(400,'Từ chối bắt buộc ghi lý do.');
+    rec.state=next;rec.decidedBy=user.name;rec.decidedAt=now;
+    rec.reason=String(body.reason||'').slice(0,300);
+    rec.history=Array.isArray(rec.history)?rec.history:[];
+    rec.history.push({at:now,actor:user.name,action:next,detail:rec.reason});
+    wfLog(w,user,act,'Đóng góp '+rec.id+' → '+next,rec.title);
+    const storage=await persistImprovement(rec);
+    if(storage&&storage.error)return storage;
+    return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data),storage});
   }
   if(act==='proposal-create'){
     const title=String(body.title||'').trim();

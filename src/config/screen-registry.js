@@ -37,6 +37,12 @@ window.VITOT_SCREENS = {
     "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
+    "screen": "dong-gop-cai-tien",
+    "title": "Đóng góp cải tiến",
+    "route": "/admin/dong-gop-cai-tien",
+    "file": "(màn sinh lúc chạy từ component demo)"
+   },
+   {
     "screen": "thong-bao",
     "title": "Thông báo",
     "route": "/admin/thong-bao",
@@ -198,6 +204,12 @@ window.VITOT_SCREENS = {
     "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
+    "screen": "dong-gop-cai-tien",
+    "title": "Đóng góp cải tiến",
+    "route": "/sale/dong-gop-cai-tien",
+    "file": "(màn sinh lúc chạy từ component demo)"
+   },
+   {
     "screen": "thong-bao",
     "title": "Thông báo",
     "route": "/sale/thong-bao",
@@ -308,6 +320,12 @@ window.VITOT_SCREENS = {
     "screen": "chuc-nang",
     "title": "Chức năng",
     "route": "/kho/chuc-nang",
+    "file": "(màn sinh lúc chạy từ component demo)"
+   },
+   {
+    "screen": "dong-gop-cai-tien",
+    "title": "Đóng góp cải tiến",
+    "route": "/kho/dong-gop-cai-tien",
     "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
@@ -441,6 +459,12 @@ window.VITOT_SCREENS = {
     "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
+    "screen": "dong-gop-cai-tien",
+    "title": "Đóng góp cải tiến",
+    "route": "/vandon/dong-gop-cai-tien",
+    "file": "(màn sinh lúc chạy từ component demo)"
+   },
+   {
     "screen": "thong-bao",
     "title": "Thông báo",
     "route": "/vandon/thong-bao",
@@ -529,6 +553,12 @@ window.VITOT_SCREENS = {
     "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
+    "screen": "dong-gop-cai-tien",
+    "title": "Đóng góp cải tiến",
+    "route": "/ship/dong-gop-cai-tien",
+    "file": "(màn sinh lúc chạy từ component demo)"
+   },
+   {
     "screen": "thong-bao",
     "title": "Thông báo",
     "route": "/ship/thong-bao",
@@ -609,6 +639,12 @@ window.VITOT_SCREENS = {
     "screen": "chuc-nang",
     "title": "Chức năng",
     "route": "/giamdoc/chuc-nang",
+    "file": "(màn sinh lúc chạy từ component demo)"
+   },
+   {
+    "screen": "dong-gop-cai-tien",
+    "title": "Đóng góp cải tiến",
+    "route": "/giamdoc/dong-gop-cai-tien",
     "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
@@ -776,6 +812,12 @@ window.VITOT_SCREENS = {
     "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
+    "screen": "dong-gop-cai-tien",
+    "title": "Đóng góp cải tiến",
+    "route": "/ketoan/dong-gop-cai-tien",
+    "file": "(màn sinh lúc chạy từ component demo)"
+   },
+   {
     "screen": "thong-bao",
     "title": "Thông báo",
     "route": "/ketoan/thong-bao",
@@ -860,6 +902,12 @@ window.VITOT_SCREENS = {
     "screen": "chuc-nang",
     "title": "Chức năng",
     "route": "/hcns/chuc-nang",
+    "file": "(màn sinh lúc chạy từ component demo)"
+   },
+   {
+    "screen": "dong-gop-cai-tien",
+    "title": "Đóng góp cải tiến",
+    "route": "/hcns/dong-gop-cai-tien",
     "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
@@ -955,6 +1003,12 @@ window.VITOT_SCREENS = {
     "screen": "chuc-nang",
     "title": "Chức năng",
     "route": "/thungan/chuc-nang",
+    "file": "(màn sinh lúc chạy từ component demo)"
+   },
+   {
+    "screen": "dong-gop-cai-tien",
+    "title": "Đóng góp cải tiến",
+    "route": "/thungan/dong-gop-cai-tien",
     "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
@@ -1057,6 +1111,12 @@ window.VITOT_SCREENS = {
     "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
+    "screen": "dong-gop-cai-tien",
+    "title": "Đóng góp cải tiến",
+    "route": "/quantri/dong-gop-cai-tien",
+    "file": "(màn sinh lúc chạy từ component demo)"
+   },
+   {
     "screen": "thong-bao",
     "title": "Thông báo",
     "route": "/quantri/thong-bao",
@@ -1146,6 +1206,12 @@ window.VITOT_SCREENS = {
     "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
+    "screen": "dong-gop-cai-tien",
+    "title": "Đóng góp cải tiến",
+    "route": "/mkt/dong-gop-cai-tien",
+    "file": "(màn sinh lúc chạy từ component demo)"
+   },
+   {
     "screen": "thong-bao",
     "title": "Thông báo",
     "route": "/mkt/thong-bao",
@@ -1227,6 +1293,12 @@ window.VITOT_SCREENS = {
     "screen": "chuc-nang",
     "title": "Chức năng",
     "route": "/shopee/chuc-nang",
+    "file": "(màn sinh lúc chạy từ component demo)"
+   },
+   {
+    "screen": "dong-gop-cai-tien",
+    "title": "Đóng góp cải tiến",
+    "route": "/shopee/dong-gop-cai-tien",
     "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
@@ -1314,6 +1386,12 @@ window.VITOT_SCREENS = {
     "screen": "chuc-nang",
     "title": "Chức năng",
     "route": "/ketoan-th/chuc-nang",
+    "file": "(màn sinh lúc chạy từ component demo)"
+   },
+   {
+    "screen": "dong-gop-cai-tien",
+    "title": "Đóng góp cải tiến",
+    "route": "/ketoan-th/dong-gop-cai-tien",
     "file": "(màn sinh lúc chạy từ component demo)"
    },
    {

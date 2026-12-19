@@ -24,14 +24,14 @@ const copyAssets=(srcDir,dstDir)=>{
 copyAssets(path.join(root,'assets'),path.join(dist,'assets'));
 let indexHtml=fs.readFileSync(path.join(root,'index.html'),'utf8');
 // Ghép đúng thứ tự gốc để giữ cascade CSS, hoisting hàm và các lớp ghi đè JS.
-const css=[...manifest.css.map(item=>item.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0053-man-hinh-dang-tai.css'].map(file=>{
+const css=[...manifest.css.map(item=>item.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0053-man-hinh-dang-tai.css','src/styles/layout/0054-icon-bieu-do-dong-gop.css'].map(file=>{
   const item={file};
   const text=fs.readFileSync(path.join(root,item.file),'utf8')
     .replace(/(?:\.\.\/)+assets\//g,'./');
   return '/* '+item.file+' */\n'+text+'\n';
 }).join('\n');
 fs.writeFileSync(path.join(dist,'assets/app.css'),css);
-const jsFiles=['src/config/app-config.js','src/config/screen-registry.js',...manifest.js.map(item=>item.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js','src/app/data/0394-dien-du-lieu-dung-o-demo.js','src/app/data/0395-ket-noi-nen-tang-that.js'];
+const jsFiles=['src/config/app-config.js','src/config/screen-registry.js',...manifest.js.map(item=>item.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js','src/app/data/0394-dien-du-lieu-dung-o-demo.js','src/app/data/0395-ket-noi-nen-tang-that.js','src/app/data/0396-dong-gop-cai-tien-icon-bieu-do.js'];
 const js=jsFiles.map(file=>'/* '+file+' */\n'+fs.readFileSync(path.join(root,file),'utf8')+'\n').join('\n');
 fs.writeFileSync(path.join(dist,'assets/app.js'),js);
 const ver=crypto.createHash('sha256').update(css).update(js).digest('hex').slice(0,12);
