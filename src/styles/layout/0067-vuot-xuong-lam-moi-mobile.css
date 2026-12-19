@@ -1,0 +1,20 @@
+/* v73: chỉ báo vuốt xuống làm mới dữ liệu trên Mobile. */
+#vtPullRefresh{
+  position:fixed;z-index:1200;left:50%;top:8px;
+  display:flex;align-items:center;gap:8px;
+  min-height:34px;padding:7px 13px;border-radius:999px;
+  background:rgba(255,255,255,.96);color:#14532d;
+  border:1px solid #bfe3c8;box-shadow:0 8px 24px rgba(20,83,45,.18);
+  font-size:13px;font-weight:600;pointer-events:none;
+  opacity:0;transform:translate(-50%,-64px);
+  transition:transform .18s ease,opacity .18s ease}
+#vtPullRefresh.on{opacity:1}
+.vt-pull-spin{
+  width:15px;height:15px;flex:none;border-radius:50%;
+  border:2px solid #bfe3c8;border-top-color:#176b3a}
+#vtPullRefresh.spin .vt-pull-spin{animation:vtPullSpin .75s linear infinite}
+@keyframes vtPullSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){
+  #vtPullRefresh{transition:none}
+  #vtPullRefresh.spin .vt-pull-spin{animation:none}
+}

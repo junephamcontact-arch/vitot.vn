@@ -229,6 +229,11 @@
     }
     if(!people.length)return;
     state.pinValues={};
+    /* v73: 4 số cuối Key POS chỉ lấy từ máy chủ, bỏ hint mẫu/snapshot. */
+    state.keyLast={};
+    people.forEach(function(r){
+      if(r.keyHint)state.keyLast[deptKey(r.dept)+"|"+r.name]=String(r.keyHint).slice(-4);
+    });
     state.staffList=people.map(function(r){
       return {name:r.name,role:r.role||deptLabel(deptKey(r.dept)),
         dept:deptKey(r.dept)};
@@ -244,6 +249,7 @@
         name:r.name,dept:deptKey(r.dept),
         role:r.role||deptLabel(deptKey(r.dept)),
         pin:r.pinStatus||"Chưa đặt",key:r.keyStatus||"Chưa cài",
+        keyHint:String(r.keyHint||"").slice(-4),keyShopId:r.keyShopId||null,
         mode:r.form||r.workForm||a.status||"",in:hm(a.checkIn),
         out:hm(a.checkOut),flag:"",
         contractEnd:r.contractEnd?dmy(r.contractEnd):"—",
@@ -1464,7 +1470,7 @@
       if(origFields.dept)fields.__origDept=origFields.dept;
       if(origFields.role)fields.__origRole=origFields.role;
       var out=onOk();
-      if(!/PIN/i.test(String(title||""))){
+      if(!/PIN|key pos/i.test(String(title||""))){
         persist("form:"+String(title||"").slice(0,60),
           okLabel||title,fields);
         syncWorkflow("form:"+String(title||"").slice(0,60),"",
@@ -1509,16 +1515,16 @@
     if(ownDb&&keys.indexOf(ownDb)<0)keys.push(ownDb);
     return keys;
   }
-  var loadQueued=false,retryTimer=null;
+  var loadQueued=false,retryTimer=null,loadPromise=null;
   function load(force){
-    if(!document.body.classList.contains("authed"))return;
-    if(loading){if(force)loadQueued=true;return;}
+    if(!document.body.classList.contains("authed"))return Promise.resolve();
+    if(loading){if(force)loadQueued=true;return loadPromise||Promise.resolve();}
     if(!force&&loadedDept===state.dept&&Date.now()-loadedAt<TTL){
-      fillKpis(); enhanceTables(); return;
+      fillKpis(); enhanceTables(); return Promise.resolve();
     }
     loading=true;
     var keys=keysForDept();
-    Promise.all([
+    loadPromise=Promise.all([
       window.vitotApiFetch("/api/data?keys="+encodeURIComponent(keys.join(","))+(force?"&force=1":""))
         .catch(function(){return {datasets:{}};}),
       window.vitotApiFetch("/api/workflow")
@@ -1565,9 +1571,10 @@
     }).catch(function(){
       loading=false; fillKpis(); enhanceTables();
     });
+    return loadPromise;
   }
-  window.vitotFillScreenData=function(){load(false);};
-  window.vitotReloadData=function(){load(true);};
+  window.vitotFillScreenData=function(){return load(false);};
+  window.vitotReloadData=function(){return load(true);};
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(function(){load(false);});
   var obs=new MutationObserver(function(){
     if(document.body.classList.contains("authed")

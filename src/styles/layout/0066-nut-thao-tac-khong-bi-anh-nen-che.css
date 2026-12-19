@@ -1,0 +1,31 @@
+/* v73 June 20/12/2026: ảnh nền/slogan che mất 2 nút góc phải.
+   Ảnh nền chỉ là lớp trang trí dưới cùng, không nhận chạm; slogan
+   trong màn vận hành bỏ hẳn để không chiếm chỗ nút thao tác.
+   Header, tiêu đề màn và mọi cụm nút luôn nằm trên ảnh nền. */
+.main::before,.vt-home-hero::after,
+.screen:not(.admin-screen):has(>.kpi-grid,>.qt-dash-grid)>
+  .page-head::after{
+  z-index:0!important;pointer-events:none!important}
+.vt-hero-slogan{display:none!important}
+.pc-header,.toolbar,.content,.page-head,.vt-hero-head{
+  position:relative;z-index:2}
+.page-head>.row-actions,.vt-home-hero .tree-head-act,
+.panel-head>.row-actions,.row>.row-actions{
+  position:relative;z-index:3;visibility:visible;opacity:1;
+  pointer-events:auto}
+.page-head>.row-actions .btn,.vt-home-hero .tree-head-act .btn,
+.pc-header button,.toolbar button{
+  position:relative;z-index:3;visibility:visible;opacity:1}
+.pc-header button:not(:disabled),.toolbar button:not(:disabled),
+.page-head>.row-actions .btn:not(:disabled),
+.vt-home-hero .tree-head-act .btn:not(:disabled){
+  pointer-events:auto}
+.vt-home-hero .tree-head-act{margin-left:auto;flex:0 1 auto}
+@media (max-width:767px){
+  .shell.mobile .vt-hero-slogan,.vt-hero-slogan{display:none!important}
+  .shell.mobile .vt-home-hero .tree-head-act,
+  .vt-home-hero .tree-head-act{flex:1 1 100%;margin-left:0}
+  .page-head>.row-actions{flex:1 1 100%;justify-content:flex-start}
+}
+
+#keyPosNote,#shipKeyCheckNote{margin:8px 0;color:var(--muted);font-size:13px;line-height:1.45}

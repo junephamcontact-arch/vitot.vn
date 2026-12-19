@@ -1114,7 +1114,7 @@ async function fetchLimited(url, opts, timeoutMs) {
     const res = await fetch(url, Object.assign({ redirect: 'manual', signal: ctl.signal }, opts || {}));
     const text = await res.text();
     const ms = dataMetrics.getStore();
-    if (ms) { ms.apiCalls++; ms.responseBytes += Buffer.byteLength(text); }
+    if (ms) { ms.apiCalls++; ms.responseBytes += Buffer.byteLength(text); ms.requestBytes=(ms.requestBytes||0)+Buffer.byteLength(String((opts&&opts.body)||'')); }
     if (text.length > 2 * 1024 * 1024) throw new Error('Nền tảng trả dữ liệu quá lớn khi quét quyền.');
     return { res, text };
   } catch (err) {
@@ -1187,7 +1187,7 @@ function mcpParse(text, contentType, id) {
   if (m.error) throw new Error('Pancake POS báo lỗi: ' + String(m.error.message || 'không rõ').slice(0, 200));
   return m.result;
 }
-async function pancakeMcpSession(c) {
+async function pancakeMcpSessionFresh(c) {
   const url = new URL(c.address);
   if (!/\/mcp\/?$/.test(url.pathname)) url.pathname = url.pathname.replace(/\/+$/, '') + '/mcp';
   await assertPublicHost(url.hostname);
@@ -1245,6 +1245,26 @@ async function pancakeMcpSession(c) {
     }
   };
 }
+/* v73: dùng chung phiên MCP POS theo cổng+khóa 10 phút, gộp lượt
+   khởi tạo đang bay; mỗi shop/màn không initialize lại. */
+const pancakeMcpSessionCache = new Map();
+async function pancakeMcpSession(c) {
+  const key = crypto.createHash('sha256')
+    .update(String(c.id||'')+'|'+String(c.address||'')+'|'+String(c.secret||''))
+    .digest('hex').slice(0,24);
+  const hit = pancakeMcpSessionCache.get(key);
+  if (hit && hit.value && Date.now()-hit.at < 10*60*1000) {
+    const ms=dataMetrics.getStore(); if(ms)ms.cacheHits=(ms.cacheHits||0)+1;
+    return hit.value;
+  }
+  if (hit && hit.promise) return hit.promise;
+  const promise = pancakeMcpSessionFresh(c).then(value => {
+    pancakeMcpSessionCache.set(key,{at:Date.now(),value,promise:null});
+    return value;
+  }).catch(e => { pancakeMcpSessionCache.delete(key); throw e; });
+  pancakeMcpSessionCache.set(key,{at:Date.now(),value:null,promise});
+  return promise;
+}
 async function discoverPancakePosScopes(c) {
   const mcp = await pancakeMcpSession(c);
   const payload = await mcp.call('pos_shop', { action: 'list' });
@@ -1289,7 +1309,7 @@ async function syncPancakeSelectedShops(c, selectedIds) {
         fields: ['id', 'status', 'inserted_at']
       });
       const oc = mcpCount(orders);
-      const products = await mcp.call('pos_product', { action: 'list', shop_id: shopId });
+      const products = await mcp.call('pos_product', { action:'list', shop_id:shopId, page_size:1, page_number:1 });
       const pc = mcpCount(products);
       row.ok = true;
       row.ordersSample = oc.sample; row.ordersTotal = oc.total;
@@ -2664,6 +2684,7 @@ async function checkShopeeSchedule() {
    ============================================================ */
 const DATA_CACHE_MS = Math.max(30000, Number(process.env.VITOT_DATA_CACHE_MS || 900000));
 const dataCache = new Map(); // key -> {at, value}
+const dataForceAt = new Map(); // chống spam force/pull-refresh
 function clearDataCache(){ try { dataCache.clear(); } catch {} }
 const POS_STATUS_LABELS = {0:'Mới',17:'Chờ xác nhận',11:'Chờ hàng',12:'Chờ in',13:'Đã in',20:'Đã đặt hàng',1:'Đã xác nhận',8:'Đang đóng hàng',9:'Chờ chuyển hàng',2:'Đã gửi hàng',3:'Đã nhận',16:'Đã thu tiền',4:'Đang hoàn',15:'Hoàn một phần',5:'Hoàn hàng',6:'Đã hủy',7:'Đã xóa'};
 const POS_REVENUE_STATUSES = new Set([1,8,9,2,3,16]); // doanh thu chốt từ ĐÃ XÁC NHẬN
@@ -2712,7 +2733,7 @@ async function posShopToday(c, shop, win) {
   let productsTotal = null, productsSample = [];
   if (/shopee/i.test(String(shop.name || '')) || String(shop.id) === '430292047') {
     try {
-      const products = await mcp.call('pos_product', { action:'list', shop_id:Number(shop.id) });
+      const products = await mcp.call('pos_product', { action:'list', shop_id:Number(shop.id), page_size:12, page_number:1 });
       calls++;
       const pc = mcpCount(products);
       productsTotal = pc.total == null ? pc.sample : pc.total;
@@ -3376,7 +3397,7 @@ async function collectOneConnection(c, wantedKeys, force) {
     if (dept && !keys.some(k => k === 'db.tables' || k === 'db.' + dept
         || k.startsWith('hr.'))) return null;
   }
-  const stats = { apiCalls:0, responseBytes:0 };
+  const stats = { apiCalls:0, responseBytes:0, requestBytes:0, cacheHits:0 };
   const t0 = Date.now();
   const base = { connId:c.id, type:c.type, name:c.name || CONN_TYPES[c.type] || c.type,
     dept:isNeonConn(c) ? neonDeptOf(c) : '', keys };
@@ -3392,7 +3413,7 @@ async function collectOneConnection(c, wantedKeys, force) {
     let hit = dataCache.get(cacheKeyOf(selected));
     const fresh = hit && Date.now() - hit.at <= DATA_CACHE_MS;
     const scanAge = c.scopeScan && c.scopeScan.at ? Date.now() - Date.parse(c.scopeScan.at) : Infinity;
-    if (isNeonConn(c) && (force || !selected.length || scanAge > DATA_CACHE_MS)) {
+    if (isNeonConn(c) && (!selected.length || scanAge > DATA_CACHE_MS)) {
       /* Quét lại khi làm mới/đệm hết hạn: bảng thêm sau tự nhận,
          nhưng mở màn trong hạn đệm không quét lại (điểm nghẽn cũ:
          quét + đếm mọi bảng ở mọi lượt mở màn). */
@@ -3408,12 +3429,12 @@ async function collectOneConnection(c, wantedKeys, force) {
           return { source:{ ...base, datasetCounts:dc, scopes:['tất cả bảng'], ok:true,
             stale:true, error:'Quét Neon lỗi, đang hiện dữ liệu đệm gần nhất.',
             at:new Date(stale.at).toISOString(), cached:true,
-            ms:Date.now()-t0, apiCalls:stats.apiCalls, responseBytes:stats.responseBytes },
+            ms:Date.now()-t0, apiCalls:stats.apiCalls, responseBytes:stats.responseBytes, requestBytes:stats.requestBytes||0, cacheHits:stats.cacheHits||0 },
             value:stale.value };
         }
         return { source:{ ...base, scopes:['tất cả bảng'], ok:false,
           error:String(scan.message || 'Chưa quét được bảng Neon.').slice(0,240),
-          ms:Date.now()-t0, apiCalls:stats.apiCalls, responseBytes:stats.responseBytes, cached:false },
+          ms:Date.now()-t0, apiCalls:stats.apiCalls, responseBytes:stats.responseBytes, requestBytes:stats.requestBytes||0, cacheHits:stats.cacheHits||0, cached:false },
           value:null };
       }
       const afterIds = (c.availableScopes || []).map(x => String(x.id)).join(',');
@@ -3454,7 +3475,7 @@ async function collectOneConnection(c, wantedKeys, force) {
       } catch (err) {
         return { source:{ ...base, scopes:selected.map(x=>x.name), ok:false,
           error:String(err && err.message || err).slice(0,240),
-          ms:Date.now()-t0, apiCalls:stats.apiCalls, responseBytes:stats.responseBytes, cached:false },
+          ms:Date.now()-t0, apiCalls:stats.apiCalls, responseBytes:stats.responseBytes, requestBytes:stats.requestBytes||0, cacheHits:stats.cacheHits||0, cached:false },
           value:null };
       }
     }
@@ -3468,7 +3489,7 @@ async function collectOneConnection(c, wantedKeys, force) {
       ok:gotKeys.length > 0,
       error:gotKeys.length ? undefined : 'Cổng chưa cấp dữ liệu cho khóa màn này.',
       at:new Date(hit.at).toISOString(), cached,
-      ms:Date.now()-t0, apiCalls:stats.apiCalls, responseBytes:stats.responseBytes },
+      ms:Date.now()-t0, apiCalls:stats.apiCalls, responseBytes:stats.responseBytes, requestBytes:stats.requestBytes||0, cacheHits:stats.cacheHits||0 },
       value:hit.value };
   }));
 }
@@ -5045,6 +5066,8 @@ async function mergeLegacyStaff(req, sess, datasets) {
         status:x.active === false ? 'Nghỉ việc' : 'Đang làm',
         pinStatus:String(x.pinStatus || base.pinStatus || 'Chưa đặt'),
         keyStatus:hasKey ? 'Đã cài' : (base.keyStatus || 'Chưa cài'),
+        keyHint:hasKey ? String(x.posKey.keyHint || '').slice(-4) : '',
+        keyShopId:hasKey ? (x.posKey.shopId || null) : null,
         source:'backend-cu' };
     });
     if (merged.length) {
@@ -5126,8 +5149,15 @@ async function handleData(req, res, url) {
   if (acl) wanted = wanted.filter(k => acl.includes(k));
   if (!hrAllowed) wanted = wanted.filter(k => !HR_SENSITIVE.includes(k)
     || (user.dept === 'quantri' && k === 'hr.people'));
-  const force = url.searchParams.get('force') === '1'
-    && (isAdminLike(user) || ['quantri','hcns'].includes(user.dept));
+  /* v73 pull-to-refresh: mọi bộ phận làm mới được, chống spam
+     10 giây/người/cụm khóa; trong hạn dùng đệm dùng chung. */
+  let force = url.searchParams.get('force') === '1';
+  if (force) {
+    const fk = String(user.id||user.name||'')+'|'+wanted.slice().sort().join(',');
+    const last = dataForceAt.get(fk) || 0;
+    if (Date.now()-last < 10000) force = false;
+    else dataForceAt.set(fk, Date.now());
+  }
   const wantOps = wanted.includes('ops.today')
     && ['admin','giamdoc','quantri'].includes(user.dept);
   const { datasets, sources, metrics } = await collectDatasets(data,
@@ -5750,7 +5780,7 @@ async function handleLegacy(req,res,url){
     /* v44 mắt/Copy không báo chưa có mã nguồn: client gửi kèm
        tên+bộ phận; mã thiếu/không phải mã nguồn thì tra /api/staff
        backend cũ đúng người rồi mới reveal theo legacy_id. */
-    if(req.method==='POST'&&target==='/api/staff/pin/reveal'&&body
+    if(req.method==='POST'&&['/api/staff/pin/reveal','/api/staff/pos-key','/api/staff/pos-key/check'].includes(target)&&body
         &&!staffSourceIdOf(body)&&body.name){
       const listUp=await upstream(req,'GET','/api/staff',null,sess.rec.token);
       const list=listUp.json&&Array.isArray(listUp.json.staff)?listUp.json.staff:[];
@@ -5758,11 +5788,15 @@ async function handleLegacy(req,res,url){
       const byDept=byName.filter(x=>!body.dept
         ||canonicalDeptKey(x.boPhan||x.dept)===canonicalDeptKey(body.dept));
       const hit=byDept.length===1?byDept[0]:(byName.length===1?byName[0]:null);
-      if(hit&&hit.id)body={...body,id:hit.id};
+      if(hit&&hit.id)body={...body,id:hit.id,staffId:hit.id};
       else if(byName.length>1)
         return sendJson(req,res,409,{error:'Có nhiều nhân viên trùng tên, chưa xác định đúng tài khoản PIN. Kiểm tra lại bộ phận của nhân viên.'});
     }
     const up=await upstream(req,req.method,target,body,sess.rec.token);
+    /* v73: lưu Key POS xong phải bỏ đệm nhân sự 30 giây, tải lại
+       ngay thấy Đã cài từ máy chủ thay vì trạng thái cũ Chưa cài. */
+    if(req.method==='POST'&&target==='/api/staff/pos-key'&&up.status<400)
+      legacyStaffCache={at:0,rows:null};
     if(/\/api\/staff\/(pin\/reveal|temp-pin|reset-pin)$/.test(target)) res.setHeader('Cache-Control','no-store');
     /* v44 dự phòng: người vừa tạo trực tiếp Neon/backend chưa nạp
        state thì Admin đọc PIN mã hóa từ Neon Nhân viên, giải mã
