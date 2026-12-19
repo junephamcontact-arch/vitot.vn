@@ -1,6 +1,25 @@
 /* Trạng thái trống — chưa kết nối dữ liệu (app mới v1).
-   Chỉ căn giữa khối trống trong panel/bảng, không đổi diện mạo demo. */
+   Nhãn nhỏ không che khung; bảng/lịch/biểu đồ giữ nguyên khung demo. */
 .vt-empty-state{margin:0 auto}
-.panel>.acc-body>.vt-empty-state{padding:18px 12px}
-td>.vt-empty-state{padding:14px 10px}
+.vt-empty-note{display:flex;align-items:center;gap:6px;color:var(--muted);
+  font-size:12.5px;line-height:1.4;padding:8px 2px}
+.vt-empty-note::before{content:"";width:7px;height:7px;border-radius:50%;
+  background:var(--border-strong,var(--border));flex:none}
+.panel>.acc-body>.vt-empty-note{padding:10px 2px}
+td>.vt-empty-note{padding:6px 2px}
 .src-none{opacity:.85}
+/* Khung biểu đồ trống: giữ chiều cao vùng vẽ, nhãn nhỏ ở góc */
+.vt-chart-frame{position:relative;min-height:150px;border:1px dashed var(--border);
+  border-radius:10px;background:var(--surface-2);display:flex;
+  align-items:flex-start;padding:8px 10px;box-sizing:border-box}
+.vt-chart-frame.prog{min-height:10px;padding:0;border-style:solid}
+.vt-chart-frame .vt-empty-note{padding:0}
+/* Lịch tháng trống: đủ thứ/ngày, ô không mang hình thức demo */
+.cal-day.vt-cal-empty{background:var(--surface);color:var(--muted)}
+.cal-day.vt-cal-empty.other{opacity:.45}
+.cal-day.vt-cal-empty.today{color:var(--primary-strong,var(--primary))}
+/* Bảng trống: giữ cột/đầu bảng, dòng khung cao như dòng dữ liệu */
+tr.vt-blank-row td{height:42px;color:var(--muted)}
+#vtWsMonth{height:32px;border:1px solid var(--border);border-radius:10px;
+  background:var(--surface);color:var(--text);padding:0 8px;font:inherit;font-size:13px}
+.sched-banner .sb-main span{color:var(--muted);font-size:12.5px;margin-left:8px}

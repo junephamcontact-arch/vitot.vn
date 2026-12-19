@@ -357,9 +357,9 @@ async function handleAuth(req, res, url) {
    ============================================================ */
 const CONN_TYPES = {
   'pancake-pos': 'Pancake POS', 'pancake-inbox': 'Pancake Inbox',
-  neon: 'Neon / PostgreSQL', postgres: 'PostgreSQL',
+  neon: 'Neon', postgres: 'PostgreSQL',
   'google-sheets': 'Google Sheets', 'google-drive': 'Google Drive',
-  api: 'API HTTPS', webhook: 'Webhook', khac: 'Khác'
+  shopee: 'Shopee', api: 'API HTTPS', webhook: 'Webhook', khac: 'Khác'
 };
 const CONN_DEPTS = ['Toàn hệ thống','Admin','Giám đốc','Sale','Kho','Vận đơn','Ship','Thu ngân','Kế toán','Kế toán tổng hợp','Kế toán nội bộ','HCNS','Quản trị & Tối ưu','MKT Ads','Shopee'];
 const CONN_AUTH = {
@@ -388,7 +388,7 @@ function connLoad() {
   if (connCache) return connCache;
   let raw;
   try { raw = fs.readFileSync(CONN_STORE, 'utf8'); }
-  catch { connCache = { connections: [], audit: [] }; return connCache; }
+  catch { connCache = { connections: [], audit: [], settings: {} }; return connCache; }
   const box = JSON.parse(raw);
   const decipher = crypto.createDecipheriv('aes-256-gcm', connKey(),
     Buffer.from(box.iv, 'base64'));
@@ -399,7 +399,8 @@ function connLoad() {
   const data = JSON.parse(plain);
   connCache = {
     connections: Array.isArray(data.connections) ? data.connections : [],
-    audit: Array.isArray(data.audit) ? data.audit : []
+    audit: Array.isArray(data.audit) ? data.audit : [],
+    settings: data.settings && typeof data.settings === 'object' ? data.settings : {}
   };
   return connCache;
 }
@@ -441,13 +442,17 @@ function maskAddress(address) {
   } catch { return address; }
 }
 function scopeKind(c) {
-  if (c.type === 'pancake-pos') return 'shop';
+  if (c.type === 'pancake-pos' || c.type === 'shopee') return 'shop';
   if (c.type === 'pancake-inbox') return 'page';
-  if (c.type === 'api' || c.type === 'khac') return 'account';
+  if (c.type === 'neon' || c.type === 'postgres') return 'table';
+  if (c.type === 'google-sheets') return 'tab';
+  if (c.type === 'google-drive') return 'file';
+  if (c.type === 'api' || c.type === 'khac' || c.type === 'webhook') return 'account';
   return '';
 }
 function scopeLabel(c) {
-  return scopeKind(c) === 'shop' ? 'shop' : scopeKind(c) === 'page' ? 'trang' : 'tài khoản';
+  return { shop: 'shop', page: 'trang', table: 'bảng', tab: 'tab',
+    file: 'file/thư mục', account: 'tài khoản' }[scopeKind(c)] || 'mục';
 }
 function publicScopes(c) {
   const selected = new Set((c.selectedScopeIds || []).map(String));
@@ -479,6 +484,7 @@ function publicConn(c) {
     headerName: c.headerName || '', hasSecret: !!c.secret,
     enabled: c.enabled !== false, note: c.note || '',
     status, lastTest: c.lastTest || null, lastSync: c.lastSync || null,
+    lastShopeeSync: c.lastShopeeSync || null,
     scopeKind: scopeKind(c), scopeLabel: scopeKind(c) ? scopeLabel(c) : '',
     scopes, selectedScopeIds: selectedScopes.map(x => x.id),
     selectedScopeCount: selectedScopes.length,
@@ -775,6 +781,153 @@ async function syncPancakeSelectedShops(c, selectedIds) {
       : 'Chưa đồng bộ được: ' + shops.filter(x => !x.ok)
           .map(x => `${x.name} (${x.error})`).join('; ') };
 }
+/* ---------- Mỗi nền tảng một API riêng ----------
+   Pancake POS: API Key quét shop · Pancake Inbox: token + Page ID
+   Neon: chuỗi kết nối quét database/schema/bảng, CHỈ ĐỌC metadata
+   Sheets: link + tab · Drive: thư mục · Shopee: Partner/Shop/Token
+   Khác: địa chỉ + cách gửi khóa. */
+function googleIdFrom(address, kind) {
+  const raw = String(address || '').trim();
+  const m = raw.match(/\/(?:d|folders)\/([A-Za-z0-9_-]{10,})/)
+    || raw.match(/[?&]id=([A-Za-z0-9_-]{10,})/);
+  if (m) return m[1];
+  if (/^[A-Za-z0-9_-]{10,}$/.test(raw)) return raw;
+  throw new Error(kind === 'sheet'
+    ? 'Link Google Sheets chưa đúng. Dán link dạng docs.google.com/spreadsheets/d/…'
+    : 'Link thư mục Google Drive chưa đúng. Dán link dạng drive.google.com/drive/folders/…');
+}
+async function neonReadOnlyQuery(c, query, params) {
+  const connStr = /^postgres(ql)?:\/\//i.test(c.secret || '') ? c.secret
+    : /^postgres(ql)?:\/\//i.test(c.address || '') ? c.address : '';
+  if (!connStr) throw new Error('Dán chuỗi kết nối Neon dạng postgresql://… để quét database/schema/bảng.');
+  if (!/^\s*select\b/i.test(query)) throw new Error('Kết nối Neon của app chỉ đọc, không ghi dữ liệu.');
+  let endpoint = process.env.VITOT_NEON_SQL_URL || '';
+  if (!endpoint) {
+    const host = new URL(connStr).hostname;
+    await assertPublicHost(host);
+    endpoint = `https://${host}/sql`;
+  }
+  const { res, text } = await fetchLimited(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Neon-Connection-String': connStr },
+    body: JSON.stringify({ query, params: params || [] })
+  }, 20000);
+  const payload = parseMaybeJson(text);
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`Neon từ chối đọc metadata (HTTP ${res.status})`
+      + (payload && payload.message ? ': ' + String(payload.message).slice(0, 180) : '. Kiểm tra chuỗi kết nối.'));
+  }
+  return (payload && payload.rows) || [];
+}
+async function discoverNeonTables(c) {
+  const rows = await neonReadOnlyQuery(c,
+    "SELECT current_database() AS db, table_schema, table_name "
+    + "FROM information_schema.tables "
+    + "WHERE table_type IN ('BASE TABLE','VIEW') "
+    + "AND table_schema NOT IN ('pg_catalog','information_schema') "
+    + "ORDER BY table_schema, table_name LIMIT 500");
+  return rows.map(r => ({
+    id: `${r.table_schema}.${r.table_name}`, name: r.table_name, kind: 'table',
+    detail: `schema ${r.table_schema} · database ${r.db} · chỉ đọc`, permission: 'ok'
+  }));
+}
+async function discoverSheetTabs(c) {
+  const id = googleIdFrom(c.address, 'sheet');
+  if (c.secret) {
+    const url = `${process.env.VITOT_SHEETS_API_URL || 'https://sheets.googleapis.com'}/v4/spreadsheets/${encodeURIComponent(id)}`
+      + `?fields=properties.title,sheets.properties&key=${encodeURIComponent(c.secret)}`;
+    const { res, text } = await fetchLimited(url, { method: 'GET' }, 15000);
+    const payload = parseMaybeJson(text);
+    if (res.status < 200 || res.status >= 300 || !payload) {
+      throw new Error(`Google Sheets từ chối đọc danh sách tab (HTTP ${res.status}). Kiểm tra link, API Key và quyền chia sẻ.`);
+    }
+    return (payload.sheets || []).map(x => ({
+      id: x.properties.title, name: x.properties.title, kind: 'tab',
+      detail: payload.properties && payload.properties.title || '', permission: 'ok'
+    }));
+  }
+  const hash = String(c.address || '').split('#')[1] || '';
+  const tab = new URLSearchParams(hash).get('sheet') || '';
+  const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/gviz/tq?tqx=out:json`
+    + (tab ? `&sheet=${encodeURIComponent(tab)}` : '');
+  const { res } = await fetchLimited(url, { method: 'GET' }, 15000);
+  if (res.status < 200 || res.status >= 400) {
+    throw new Error(`Chưa đọc được Google Sheets (HTTP ${res.status}). Chia sẻ link xem công khai hoặc nhập API Key Google.`);
+  }
+  return [{ id: tab || '__first__', name: tab || 'Tab đầu tiên', kind: 'tab',
+    detail: tab ? '' : 'Nhập API Key Google để quét đủ mọi tab', permission: 'ok' }];
+}
+async function discoverDriveFiles(c) {
+  const folderId = googleIdFrom(c.address, 'drive');
+  if (c.secret) {
+    const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
+    const url = `${process.env.VITOT_DRIVE_API_URL || 'https://www.googleapis.com'}/drive/v3/files?q=${q}&pageSize=200`
+      + `&fields=files(id,name,mimeType)&key=${encodeURIComponent(c.secret)}`;
+    const { res, text } = await fetchLimited(url, { method: 'GET' }, 15000);
+    const payload = parseMaybeJson(text);
+    if (res.status < 200 || res.status >= 300 || !payload) {
+      throw new Error(`Google Drive từ chối đọc thư mục (HTTP ${res.status}). Kiểm tra link thư mục, API Key và quyền chia sẻ.`);
+    }
+    return (payload.files || []).map(f => ({
+      id: f.id, name: f.name, kind: 'file',
+      detail: /folder/.test(f.mimeType || '') ? 'Thư mục con' : 'File', permission: 'ok'
+    }));
+  }
+  return [{ id: folderId, name: 'Thư mục Drive đã dán', kind: 'file',
+    detail: 'Nhập API Key Google để quét file/thư mục con', permission: 'ok' }];
+}
+function shopeeCreds(c) {
+  let o = {};
+  try { o = JSON.parse(c.secret || '{}'); } catch {}
+  if (!o.partnerId || !o.partnerKey || !o.shopId || !o.accessToken) {
+    throw new Error('Shopee cần đủ Partner ID, Partner Key, Shop ID và Access Token.');
+  }
+  return o;
+}
+async function shopeeShopInfo(c) {
+  const o = shopeeCreds(c);
+  const apiPath = '/api/v2/shop/get_shop_info';
+  const ts = Math.floor(Date.now() / 1000);
+  const base = `${o.partnerId}${apiPath}${ts}${o.accessToken}${o.shopId}`;
+  const sign = crypto.createHmac('sha256', String(o.partnerKey)).update(base).digest('hex');
+  const host = /^https?:\/\//.test(c.address || '') ? c.address.replace(/\/+$/, '')
+    : 'https://partner.shopeemobile.com';
+  const url = `${host}${apiPath}?partner_id=${encodeURIComponent(o.partnerId)}`
+    + `&timestamp=${ts}&access_token=${encodeURIComponent(o.accessToken)}`
+    + `&shop_id=${encodeURIComponent(o.shopId)}&sign=${sign}`;
+  const { res, text } = await fetchLimited(url, { method: 'GET' }, 15000);
+  const payload = parseMaybeJson(text);
+  if (res.status < 200 || res.status >= 300 || !payload || payload.error) {
+    throw new Error('Shopee từ chối kiểm tra shop'
+      + (payload && (payload.message || payload.error)
+        ? ': ' + String(payload.message || payload.error).slice(0, 180)
+        : ` (HTTP ${res.status}). Kiểm tra Partner ID/Key, Shop ID và Access Token.`));
+  }
+  const info = payload.response || payload;
+  return { id: String(o.shopId), name: info.shop_name || `Shopee shop ${o.shopId}`,
+    kind: 'shop', detail: info.region || '', permission: 'ok' };
+}
+function inboxPageId(c) {
+  const m = String(c.address || '').match(/\/pages\/([^/?#]+)/);
+  if (!m) throw new Error('Pancake Inbox cần Page ID của trang.');
+  return decodeURIComponent(m[1]);
+}
+async function testInbox(c) {
+  const pageId = inboxPageId(c);
+  if (!c.secret) throw new Error('Nhập Access Token Pancake Inbox của trang.');
+  let origin = 'https://pages.fm';
+  try { origin = new URL(c.address).origin; } catch {}
+  const url = `${origin}/api/public_api/v1/pages/${encodeURIComponent(pageId)}`
+    + `/conversations?access_token=${encodeURIComponent(c.secret)}&page_size=1`;
+  const { res } = await fetchLimited(url, { method: 'GET' }, 15000);
+  if (res.status === 401 || res.status === 403) {
+    throw new Error(`Pancake Inbox từ chối token (HTTP ${res.status}). Kiểm tra Page ID và Access Token.`);
+  }
+  if (res.status < 200 || res.status >= 400) {
+    throw new Error(`Chưa đọc được Pancake Inbox (HTTP ${res.status}). Kiểm tra Page ID và Access Token.`);
+  }
+  return pageId;
+}
 async function discoverScopes(c) {
   const kind = scopeKind(c);
   const started = Date.now();
@@ -782,12 +935,26 @@ async function discoverScopes(c) {
     return { supported: false, ok: false, scopes: [], ms: 0,
       message: 'Loại kết nối này không có danh sách shop/tài khoản để chọn.' };
   }
-  if (c.type === 'pancake-pos') {
-    const scopes = await discoverPancakePosScopes(c);
+  const platformScan = {
+    'pancake-pos': () => discoverPancakePosScopes(c),
+    neon: () => discoverNeonTables(c),
+    postgres: () => discoverNeonTables(c),
+    'google-sheets': () => discoverSheetTabs(c),
+    'google-drive': () => discoverDriveFiles(c),
+    shopee: async () => [await shopeeShopInfo(c)],
+    'pancake-inbox': async () => {
+      const pageId = await testInbox(c);
+      return [{ id: pageId, name: `Trang Pancake ${pageId}`, kind: 'page', detail: '', permission: 'ok' }];
+    }
+  }[c.type];
+  if (platformScan) {
+    const scopes = await platformScan();
+    const word = scopeLabel(c);
     return { supported: true, ok: true, scopes, ms: Date.now() - started,
       message: scopes.length
-        ? `Quét thấy ${scopes.length} shop API Key có quyền. Admin tick đúng shop cần kết nối; app không tự chọn tất cả.`
-        : 'API Key chưa thấy shop nào. Kiểm tra quyền của khóa.' };
+        ? `Quét thấy ${scopes.length} ${word}. Admin tick đúng ${word} cần kết nối; app không tự chọn tất cả.`
+          + (c.type === 'neon' || c.type === 'postgres' ? ' Neon chỉ đọc metadata, không ghi dữ liệu.' : '')
+        : `Chưa thấy ${word} nào. Kiểm tra khóa/quyền của nền tảng.` };
   }
   const url = new URL(c.address);
   await assertPublicHost(url.hostname);
@@ -935,7 +1102,8 @@ async function recheckConnectionScopes() {
     const data = connLoad();
     let changed = false;
     for (const conn of data.connections) {
-      if (conn.enabled === false || !scopeKind(conn) || !conn.secret) continue;
+      if (conn.enabled === false || !scopeKind(conn)) continue;
+      if (!conn.secret && conn.type !== 'google-sheets' && conn.type !== 'google-drive') continue;
       const dueMs = Math.max(1000, Number(process.env.VITOT_SCOPE_RECHECK_MS || 6 * 3600 * 1000));
       const lastScan = conn.scopeScan && Date.parse(conn.scopeScan.at || '');
       if (Number.isFinite(lastScan) && Date.now() - lastScan < dueMs) continue;
@@ -965,9 +1133,27 @@ async function testConnection(c, selectedOverride) {
     }
     return syncPancakeSelectedShops(c, selected);
   }
+  if (c.type === 'neon' || c.type === 'postgres') {
+    const tables = await discoverNeonTables(c);
+    const selected = Array.isArray(selectedOverride) ? selectedOverride : (c.selectedScopeIds || []);
+    const missing = selected.filter(id => !tables.some(t => t.id === String(id)));
+    return { ok: !missing.length, ms: Date.now() - started,
+      message: missing.length
+        ? `Neon chỉ đọc: không còn thấy bảng đã tick ${missing.join(', ')}.`
+        : `Neon chỉ đọc thành công: thấy ${tables.length} bảng`
+          + (selected.length ? `, ${selected.length} bảng đã tick còn quyền đọc.` : '. Tick đúng bảng cần dùng.') };
+  }
+  if (c.type === 'google-sheets' || c.type === 'google-drive' || c.type === 'shopee'
+      || c.type === 'pancake-inbox') {
+    const scan = await discoverScopes(c);
+    const selected = Array.isArray(selectedOverride) ? selectedOverride : (c.selectedScopeIds || []);
+    return { ok: scan.ok, ms: Date.now() - started,
+      message: scan.message + (selected.length
+        ? ` Đang chọn ${selected.length} ${scopeLabel(c)}.` : ` Chưa tick ${scopeLabel(c)} nào.`) };
+  }
   const url = new URL(c.address);
   await assertPublicHost(url.hostname);
-  if (c.type === 'neon' || c.type === 'postgres') {
+  if (false) {
     const port = Number(url.port || 5432);
     await new Promise((resolve, reject) => {
       const sock = net.connect({ host: url.hostname, port, timeout: 8000 });
@@ -1008,6 +1194,208 @@ async function testConnection(c, selectedOverride) {
   return { ok: false, ms, httpStatus: res.status,
     message: `Đọc thử chưa đạt (HTTP ${res.status}).` };
 }
+/* ============================================================
+   CẬP NHẬT SHOPEE HẰNG NGÀY (v1.191226.6)
+   Mặc định 23:00 Asia/Bangkok, Admin sửa giờ/bật tắt trong
+   Kết nối & đồng bộ. Chỉ shop Shopee Admin đã tick ở cổng
+   Pancake POS đang bật mới được cập nhật; không tự chọn shop.
+   Chống chạy trùng bằng cờ đang chạy (bộ nhớ + kho mã hóa)
+   và mốc ngày tự chạy gần nhất. Ghi lần chạy/kết quả/lỗi vào
+   lịch sử lịch + nhật ký kết nối.
+   ============================================================ */
+const SHOPEE_TZ = 'Asia/Bangkok';
+function bangkokParts(date) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: SHOPEE_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  }).formatToParts(date || new Date());
+  const o = {};
+  for (const x of parts) o[x.type] = x.value;
+  return {
+    dateKey: `${o.year}-${o.month}-${o.day}`,
+    minutes: Number(o.hour) * 60 + Number(o.minute),
+    hour: Number(o.hour), minute: Number(o.minute)
+  };
+}
+function shiftDateKey(dateKey, days) {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d + days));
+  return t.toISOString().slice(0, 10);
+}
+function validScheduleTime(v) {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || ''));
+}
+function getShopeeSchedule(data) {
+  data.settings = data.settings && typeof data.settings === 'object' ? data.settings : {};
+  let sch = data.settings.shopeeSchedule;
+  if (!sch || typeof sch !== 'object') {
+    sch = {
+      enabled: true, time: '23:00', timezone: SHOPEE_TZ,
+      sinceDateKey: bangkokParts().dateKey,
+      lastAutoDateKey: null, lastRun: null, running: null, history: [],
+      updatedAt: null, updatedBy: ''
+    };
+    data.settings.shopeeSchedule = sch;
+    try { connSave(); } catch {}
+  }
+  sch.enabled = sch.enabled !== false;
+  if (!validScheduleTime(sch.time)) sch.time = '23:00';
+  sch.timezone = SHOPEE_TZ;
+  if (!sch.sinceDateKey) sch.sinceDateKey = bangkokParts().dateKey;
+  if (!Array.isArray(sch.history)) sch.history = [];
+  return sch;
+}
+function nextShopeeRunAt(sch, now) {
+  if (!sch.enabled) return null;
+  const at = now || new Date();
+  const parts = bangkokParts(at);
+  const [hh, mm] = sch.time.split(':').map(Number);
+  const schedMinutes = hh * 60 + mm;
+  // Asia/Bangkok cố định UTC+7, không đổi giờ mùa.
+  const dateKey = parts.minutes < schedMinutes ? parts.dateKey : shiftDateKey(parts.dateKey, 1);
+  const [y, mo, d] = dateKey.split('-').map(Number);
+  return new Date(Date.UTC(y, mo - 1, d, hh - 7, mm)).toISOString();
+}
+function selectedShopeeTargets(data) {
+  const targets = [];
+  for (const conn of data.connections) {
+    if ((conn.type !== 'pancake-pos' && conn.type !== 'shopee')
+        || conn.enabled === false || !conn.secret) continue;
+    const selected = new Set((conn.selectedScopeIds || []).map(String));
+    const shops = (conn.availableScopes || []).filter(x =>
+      selected.has(String(x.id)) && (x.permission || 'ok') === 'ok'
+      && (conn.type === 'shopee' || /shopee/i.test(String(x.name || ''))
+        || conn.dept === 'Shopee'));
+    if (shops.length) {
+      targets.push({ conn, ids: shops.map(x => String(x.id)), names: shops.map(x => x.name) });
+    }
+  }
+  return targets;
+}
+function publicShopeeSchedule(data) {
+  const sch = getShopeeSchedule(data);
+  return {
+    enabled: sch.enabled, time: sch.time, timezone: SHOPEE_TZ,
+    nextRunAt: nextShopeeRunAt(sch),
+    running: sch.running || null,
+    lastRun: sch.lastRun || null,
+    history: sch.history.slice(0, 10),
+    selectedShopeeShops: selectedShopeeTargets(data).flatMap(t =>
+      t.names.map((name, i) => ({ id: t.ids[i], name, connection: t.conn.name }))),
+    updatedAt: sch.updatedAt || null, updatedBy: sch.updatedBy || ''
+  };
+}
+let shopeeRunPromise = null;
+async function runShopeeUpdate(trigger, actor) {
+  if (shopeeRunPromise) {
+    const err = new Error('Cập nhật Shopee đang chạy, không chạy trùng. Chờ lượt hiện tại xong.');
+    err.code = 'SHOPEE_RUNNING';
+    throw err;
+  }
+  const work = (async () => {
+    const data = connLoad();
+    const sch = getShopeeSchedule(data);
+    const startedAt = new Date().toISOString();
+    const run = {
+      id: crypto.randomUUID(), trigger, scheduledTime: sch.time,
+      timezone: SHOPEE_TZ, startedAt, finishedAt: null,
+      ok: false, status: 'running', message: 'Đang cập nhật Shopee…',
+      connections: []
+    };
+    sch.running = { id: run.id, trigger, startedAt };
+    connSave();
+    try {
+      const targets = selectedShopeeTargets(data);
+      if (!targets.length) {
+        run.status = 'skipped';
+        run.message = 'Chưa có shop Shopee đã chọn ở cổng Pancake POS đang bật — chưa cập nhật shop nào.';
+      } else {
+        let allOk = true;
+        const summaries = [];
+        for (const t of targets) {
+          let result;
+          try { result = t.conn.type === 'shopee'
+              ? await testConnection(t.conn, t.ids)
+              : await syncPancakeSelectedShops(t.conn, t.ids); }
+          catch (err) { result = { ok: false, shops: [], message: err.message }; }
+          const at = new Date().toISOString();
+          t.conn.lastShopeeSync = Object.assign({ at, trigger }, result);
+          t.conn.lastSync = t.conn.lastShopeeSync;
+          t.conn.lastTest = t.conn.lastShopeeSync;
+          t.conn.updatedAt = at;
+          if (!result.ok) allOk = false;
+          summaries.push(`${t.names.join(', ')}: ${result.message}`);
+          run.connections.push({
+            id: t.conn.id, name: t.conn.name, ok: !!result.ok,
+            message: result.message, shops: result.shops || []
+          });
+        }
+        run.ok = allOk;
+        run.status = allOk ? 'success' : 'error';
+        run.message = (allOk ? 'Cập nhật Shopee thành công. ' : 'Cập nhật Shopee có lỗi. ')
+          + summaries.join(' · ');
+      }
+    } catch (err) {
+      run.status = 'error';
+      run.message = 'Cập nhật Shopee lỗi: ' + String(err && err.message || err).slice(0, 240);
+    } finally {
+      run.finishedAt = new Date().toISOString();
+      sch.running = null;
+      sch.lastRun = run;
+      sch.history = [run, ...sch.history].slice(0, 30);
+      if (trigger === 'auto') sch.lastAutoDateKey = bangkokParts().dateKey;
+      connAudit(actor || null,
+        trigger === 'auto' ? 'Cập nhật Shopee tự động' : 'Cập nhật Shopee ngay',
+        null, run.message);
+      connSave();
+    }
+    return run;
+  })();
+  shopeeRunPromise = work;
+  try { return await work; }
+  finally { if (shopeeRunPromise === work) shopeeRunPromise = null; }
+}
+async function checkShopeeSchedule() {
+  if (shopeeRunPromise) return;
+  let data;
+  try { data = connLoad(); } catch { return; }
+  const sch = getShopeeSchedule(data);
+  // Tiến trình cũ bị dừng giữa lượt chạy: ghi nhận gián đoạn, cho chạy lại.
+  if (sch.running) {
+    const interrupted = {
+      id: sch.running.id || crypto.randomUUID(), trigger: sch.running.trigger || 'auto',
+      scheduledTime: sch.time, timezone: SHOPEE_TZ,
+      startedAt: sch.running.startedAt || null, finishedAt: new Date().toISOString(),
+      ok: false, status: 'error', connections: [],
+      message: 'Lượt cập nhật Shopee bị gián đoạn khi máy chủ khởi động lại.'
+    };
+    sch.running = null;
+    sch.lastRun = interrupted;
+    sch.history = [interrupted, ...sch.history].slice(0, 30);
+    connAudit(null, 'Cập nhật Shopee gián đoạn', null, interrupted.message);
+    connSave();
+  }
+  if (!sch.enabled) return;
+  const parts = bangkokParts();
+  const [hh, mm] = sch.time.split(':').map(Number);
+  const schedMinutes = hh * 60 + mm;
+  const yesterday = shiftDateKey(parts.dateKey, -1);
+  const dueToday = parts.minutes >= schedMinutes && sch.lastAutoDateKey !== parts.dateKey;
+  // Máy chủ ngủ qua giờ hẹn hôm qua: thức dậy hôm nay thì chạy bù một lượt,
+  // tối nay vẫn chạy đúng giờ hẹn. Lịch mới tạo hôm nay không chạy bù.
+  const missedYesterday = parts.minutes < schedMinutes
+    && sch.sinceDateKey < parts.dateKey
+    && sch.lastAutoDateKey !== yesterday
+    && sch.lastAutoDateKey !== parts.dateKey;
+  if (dueToday || missedYesterday) {
+    await runShopeeUpdate('auto', null).catch(err => {
+      if (!err || err.code !== 'SHOPEE_RUNNING') {
+        console.error('[shopee-schedule]', err && err.message);
+      }
+    });
+  }
+}
+
 async function handleConnections(req, res, url) {
   const sess = getSession(req);
   if (!sess) return sendJson(req, res, 401, { error: 'Chưa đăng nhập.', code: 'NO_SESSION' });
@@ -1033,6 +1421,7 @@ async function handleConnections(req, res, url) {
     ok: true, canEdit: isAdminUser,
     types: CONN_TYPES, departments: CONN_DEPTS, authTypes: CONN_AUTH,
     connections: data.connections.map(publicConn),
+    shopeeSchedule: publicShopeeSchedule(data),
     audit: data.audit.slice(0, 60),
     storage: process.env.VITOT_CONNECTION_SECRET
       ? 'Khóa mã hóa đặt bằng biến môi trường máy chủ.'
@@ -1066,6 +1455,35 @@ async function handleConnections(req, res, url) {
   const body = await readBody(req).catch(err => ({ __err: err.message }));
   if (body.__err) return sendJson(req, res, 400, { error: body.__err });
   try {
+    if (p === '/api/connections/shopee-schedule' && req.method === 'POST') {
+      const sch = getShopeeSchedule(data);
+      const time = String(body.time || '').trim();
+      if (!validScheduleTime(time)) throw new Error('Giờ cập nhật Shopee cần dạng HH:MM, ví dụ 23:00.');
+      sch.time = time;
+      sch.enabled = body.enabled !== false;
+      if (sch.enabled && !sch.sinceDateKey) sch.sinceDateKey = bangkokParts().dateKey;
+      sch.updatedAt = new Date().toISOString();
+      sch.updatedBy = user.name || 'Admin';
+      connAudit(user, 'Sửa giờ cập nhật Shopee', null,
+        `${sch.enabled ? 'Bật' : 'Tắt'} tự cập nhật hằng ngày lúc ${sch.time} ${SHOPEE_TZ}, chỉ shop Shopee đã chọn.`);
+      connSave();
+      // Giờ mới đã qua hôm nay: lượt kiểm tra kế tiếp sẽ chạy ngay một lượt.
+      setTimeout(() => { checkShopeeSchedule().catch(() => {}); }, 250).unref();
+      return sendJson(req, res, 200, Object.assign(listPayload(), {
+        message: `Đã lưu: ${sch.enabled ? 'tự cập nhật Shopee hằng ngày lúc ' + sch.time : 'đã tắt tự cập nhật Shopee'} (${SHOPEE_TZ}).`
+      }));
+    }
+    if (p === '/api/connections/shopee-schedule/run-now' && req.method === 'POST') {
+      let run;
+      try { run = await runShopeeUpdate('manual', user); }
+      catch (err) {
+        if (err && err.code === 'SHOPEE_RUNNING') {
+          return sendJson(req, res, 409, Object.assign(listPayload(), { error: err.message }));
+        }
+        throw err;
+      }
+      return sendJson(req, res, 200, Object.assign(listPayload(), { run }));
+    }
     if (p === '/api/connections/test-draft' && req.method === 'POST') {
       const resolved = await resolveConnInput(body, null);
       const draft = resolved.input;
@@ -1385,6 +1803,10 @@ const SCOPE_RECHECK_MS = Math.max(1000,
 setTimeout(() => { recheckConnectionScopes().catch(() => {}); },
   Math.min(SCOPE_RECHECK_MS, 60000)).unref();
 setInterval(() => { recheckConnectionScopes().catch(() => {}); }, SCOPE_RECHECK_MS).unref();
+const SHOPEE_SCHEDULE_TICK_MS = Math.max(1000,
+  Number(process.env.VITOT_SHOPEE_SCHEDULE_TICK_MS || 30000));
+setTimeout(() => { checkShopeeSchedule().catch(() => {}); }, 5000).unref();
+setInterval(() => { checkShopeeSchedule().catch(() => {}); }, SHOPEE_SCHEDULE_TICK_MS).unref();
 
 server.listen(PORT, HOST, () => {
   console.log(`Vitot Web Service đang chạy tại http://${HOST}:${PORT}`);

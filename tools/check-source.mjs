@@ -58,15 +58,21 @@ else{
 }
 // Form kết nối rút gọn gửi autoDetect không có type: quét shop không được chặn.
 const connJs=fs.readFileSync(path.join(root,'src/app/data/0386-ket-noi-dong-bo-admin.js'),'utf8');
-if(!connJs.includes('if(!payload.autoDetect&&!scopeCapableType(payload.type))return;')){
-  console.error('Quét shop form rút gọn (autoDetect) đang bị chặn');errors++;
+for(const needle of ['data-platform','pancake-inbox','google-sheets','google-drive',
+  'shopee','Chuỗi kết nối Neon','Link Google Sheets','Link thư mục Google Drive',
+  'Partner ID','Cách gửi khóa']){
+  if(!connJs.includes(needle)){console.error('Form nền tảng riêng thiếu',needle);errors++;}
+}
+for(const needle of ['discoverNeonTables','discoverSheetTabs','discoverDriveFiles',
+  'shopeeShopInfo','testInbox','information_schema.tables','chỉ đọc']){
+  if(!fs.readFileSync(path.join(root,'server.js'),'utf8').includes(needle)){console.error('API nền tảng riêng thiếu',needle);errors++;}
 }
 // Màn hình đang tải: overlay trong index + lớp điều khiển cập nhật/kết nối lại.
 for(const id of ['vtLoad','vtLoadStatus','vtLoadBar','vtLoadFill','vtLoadPct','vtLoadSteps','vtLoadSkip']){
   if(!indexHtml.includes(`id="${id}"`)){console.error('index thiếu màn hình đang tải',id);errors++;}
 }
 const loadJs=fs.readFileSync(path.join(root,'src/app/data/0387-man-hinh-dang-tai-cap-nhat.js'),'utf8');
-for(const needle of ['Đang cập nhật bản mới','Đang kết nối lại','/healthz','vt-update-target']){
+for(const needle of ['Đang cập nhật ','Đã cập nhật ','Đang kết nối lại','/healthz','vt-update-target','vt-update-restore','snapshotWork','restoreWork']){
   if(!loadJs.includes(needle)){console.error('Lớp loading thiếu',needle);errors++;}
 }
 const serverJs=fs.readFileSync(path.join(root,'server.js'),'utf8');
@@ -77,6 +83,25 @@ for(const needle of ['syncPancakeSelectedShops','shop_id: shopId','pos_order','p
 const connCss=fs.readFileSync(path.join(root,'src/styles/layout/0052-ket-noi-dong-bo-admin.css'),'utf8');
 for(const needle of ['vt-conn-body','vt-conn-card-head','vt-conn-scope-foot']){
   if(!connCss.includes(needle)){console.error('Bố cục Kết nối nằm ngang thiếu',needle);errors++;}
+}
+// Lịch cập nhật Shopee hằng ngày 23:00 Asia/Bangkok, Admin tùy chỉnh.
+for(const needle of ['shopeeSchedule','/api/connections/shopee-schedule',
+  '/api/connections/shopee-schedule/run-now','Asia/Bangkok',"'23:00'",
+  'lastAutoDateKey','shopeeRunPromise','selectedShopeeTargets']){
+  if(!serverJs.includes(needle)){console.error('Lịch Shopee server thiếu',needle);errors++;}
+}
+for(const needle of ['Cập nhật Shopee hằng ngày','vtShopeeTime','vtShopeeRunNow','Cập nhật ngay']){
+  if(!connJs.includes(needle)){console.error('Lịch Shopee giao diện thiếu',needle);errors++;}
+}
+// Màn trống giữ khung bảng/lịch/biểu đồ + lịch đăng kí trống đầy đủ.
+const emptyJs=fs.readFileSync(path.join(root,'src/app/data/0385-trang-thai-trong-chua-ket-noi.js'),'utf8');
+for(const needle of ['vt-empty-note','vt-chart-frame','vt-cal-empty','vt-blank-row',
+  '"ws-dept":1','vtWsMonth','FRAME_SEL']){
+  if(!emptyJs.includes(needle)){console.error('Màn trống giữ khung thiếu',needle);errors++;}
+}
+const emptyCss=fs.readFileSync(path.join(root,'src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css'),'utf8');
+for(const needle of ['vt-empty-note','vt-chart-frame','vt-cal-empty']){
+  if(!emptyCss.includes(needle)){console.error('CSS màn trống thiếu',needle);errors++;}
 }
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');

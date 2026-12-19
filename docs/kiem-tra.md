@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.5
+# Kiểm tra — app mới v1.191226.6
 
-Phiên bản hiện tại `v1.191226.5`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.6`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -37,3 +37,11 @@ Phiên bản hiện tại `v1.191226.5`; sau `v1.191226.99` là `v2.191226.1`.
 - Lỗi/mất mạng: offline hoặc healthz hỏng 2 lần → “Đang kết nối lại…”, retry 5 giây; nối lại được tự đóng “Đã kết nối lại”.
 
 - v1.191226.5: mock MCP 8 shop, tick VITOT SHOPEE 430292047 + VITOT STORE 1 714266322 — chỉ gọi đơn/sản phẩm đúng 2 shop, shop_id số, không GET MCP, trạng thái Đang chạy, khóa giả không lộ trong response/file mã hóa. Ảnh PC/Mobile màn Kết nối & đồng bộ + loading trong workspace kiểm tra.
+
+## Cập nhật Shopee + màn trống giữ khung (v1.191226.6)
+
+- Lịch Shopee: mặc định 23:00 Asia/Bangkok, Admin sửa giờ/bật tắt, Cập nhật ngay, chỉ shop Shopee đã tick, chống chạy trùng, lịch sử lần chạy/kết quả/lỗi + nhật ký.
+- Đăng kí lịch trống: lịch tháng đủ Thứ 2–CN + đủ ngày + ô chọn tháng, lịch tuần đủ 7 ngày + ô chọn tuần + lọc bộ phận, nhãn chưa kết nối nhỏ không che.
+- Rà màn trống: bảng giữ đầu cột/dòng khung, biểu đồ giữ khung, lịch giữ ô ngày; không còn số liệu demo hiển thị.
+- Nền tảng riêng: mock quét Pancake POS shop, Inbox trang, Neon 3 bảng (tick 1, chỉ đọc), Sheets 2 tab, Drive file/thư mục con, Shopee shop ký HMAC, Khác tài khoản — đều trả đúng danh sách tick.
+- Loading cập nhật: ghi version cũ → mới, giữ thao tác đang làm qua lần tải lại, xong báo Đã cập nhật cũ → mới; kiểm tra bản mới mọi deploy.

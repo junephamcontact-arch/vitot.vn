@@ -19,19 +19,20 @@
   ];
 
   function emptyHTML(){
-    return '<div class="empty vt-empty-state" data-vt-empty="1">'
-      +'<span class="chip grey">'+ic("list")+'</span>'
-      +'<b>'+EMPTY_TITLE+'</b><p>'+EMPTY_TEXT+'</p></div>';
+    /* Nhãn nhỏ, không che khung bảng/lịch/biểu đồ. */
+    return '<div class="vt-empty-note" data-vt-empty="1">'
+      +'<span>'+EMPTY_TEXT+'</span></div>';
   }
-  function scrubText(s){
+  function scrubText(s,keepDates){
     s=String(s==null?"":s);
     KNOWN_NAMES.forEach(function(n){ s=s.split(n).join("—"); });
     s=s.replace(/#?\b2[45]\d{4}\b/g,"—")                 /* mã đơn snapshot */
        .replace(/\b0\d{9,10}\b/g,"—")                    /* SĐT */
        .replace(/\b\d{1,3}(?:\.\d{3})+(?:đ|₫)?\b/g,"—")  /* tiền */
        .replace(/\b\d+(?:[.,]\d+)?\s*%/g,"—")            /* % */
-       .replace(/\b\d{1,2}:\d{2}\b/g,"—")                /* giờ snapshot */
-       .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g,"—")
+       .replace(/\b\d{1,2}:\d{2}\b/g,"—");               /* giờ snapshot */
+    if(!keepDates)s=s.replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g,"—");
+    s=s
        .replace(/snapshot[^·]*/gi,"chưa kết nối")
        .replace(/dữ liệu demo/gi,"chưa kết nối dữ liệu")
        .replace(/dữ liệu thật/gi,"chưa kết nối dữ liệu")
@@ -77,7 +78,7 @@
     try{ Object.keys(S).forEach(function(k){ scrubScreenDef(S[k]); }); }catch(e){}
     try{
       Object.keys(state).forEach(function(k){
-        if(["dept","screen","mobile","navOpen","shipTab","rulesDept"].indexOf(k)>=0)return;
+        if(["dept","screen","mobile","navOpen","shipTab","rulesDept","wsDept","wsWeekOffset","wsCalYear","wsCalMonth","ktWeekDept","calYear","calMonth"].indexOf(k)>=0)return;
         var v=state[k];
         if(Array.isArray(v))state[k]=[];
         else if(v&&typeof v==="object"){
@@ -89,8 +90,10 @@
       });
       state.navLabels={}; state.notifUnread=0; state.settingsDraft=null;
       var now=new Date();
-      state.calYear=now.getFullYear(); state.calMonth=now.getMonth();
-      state.wsCalYear=now.getFullYear(); state.wsCalMonth=now.getMonth();
+      if(!state.calYear){state.calYear=now.getFullYear(); state.calMonth=now.getMonth();}
+      if(!state.wsCalYear){state.wsCalYear=now.getFullYear(); state.wsCalMonth=now.getMonth();}
+      if(state.wsWeekOffset==null)state.wsWeekOffset=0;
+      if(!state.wsDept)state.wsDept="all";
       var iso=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")
         +"-"+String(now.getDate()).padStart(2,"0");
       state.partnerFrom=iso; state.partnerTo=iso;
@@ -142,24 +145,60 @@
     });
     /* Panel: giữ đầu panel (icon + tiêu đề + link Xem), thân trống.
        Panel chức năng (điều hướng) giữ nguyên. */
+    var FRAME_SEL="table,.cal-grid,canvas,.vt-donut,.vt-donut-wrap,"
+      +".vt-home-chart,.vt-chart-grid,.vt-hbars,.prog,.vt-rchart-body,"
+      +".cal-legend,.cal-summary,.filter-row,.reg-note,.ws-week-scroll,"
+      +".kt-week-wrap,.dt-wrap,.table-wrap";
     root.querySelectorAll(".panel").forEach(function(panel){
       if(panel.classList.contains("func-panel"))return;
+      if(panel.classList.contains("vt-conn-card")
+        ||panel.classList.contains("vt-conn-form-panel")
+        ||panel.classList.contains("vt-shopee-schedule"))return;
       var head=null;
       for(var i=0;i<panel.children.length;i++){
         if(panel.children[i].classList.contains("panel-head")){head=panel.children[i];break;}
       }
       var title=head?head.querySelector("h3"):null;
-      if(title)title.textContent=scrubText(title.textContent);
+      if(title)title.textContent=scrubText(title.textContent,true);
       if(head)head.querySelectorAll("small,p,.panel-sub,.vt-rchart-note,.vt-donut-lbl")
-        .forEach(function(el){ el.textContent="Chưa kết nối dữ liệu"; });
-      if(head)head.querySelectorAll(".bdg,.pill").forEach(function(el){el.remove();});
-      Array.prototype.slice.call(panel.children).forEach(function(ch){
-        if(ch!==head)ch.remove();
+        .forEach(function(el){
+          if(!el.closest(".ws-tools"))el.textContent="Chưa kết nối dữ liệu";
+        });
+      if(head)head.querySelectorAll(".bdg").forEach(function(el){el.remove();});
+      if(head)head.querySelectorAll(".pill").forEach(function(el){
+        var t=el.textContent.trim();
+        if(/^\d+\s*(người|đơn|phiếu|mục)?$/.test(t)
+          ||/^(Đang chạy|Lỗi|Chưa kiểm tra|Đã tắt|Chờ|Mất quyền)/.test(t))
+          el.textContent="Chưa kết nối";
       });
-      var body=document.createElement("div");
-      body.className="acc-body";
-      body.innerHTML=emptyHTML();
-      panel.appendChild(body);
+      /* Giữ khung bảng/lịch/biểu đồ/lọc; chỉ bỏ thân dữ liệu demo.
+         Không còn khung nào mới hiện nhãn nhỏ chưa kết nối. */
+      var keptFrame=false;
+      Array.prototype.slice.call(panel.children).forEach(function(ch){
+        if(ch===head)return;
+        if(ch.matches&&ch.matches(FRAME_SEL)
+          ||ch.querySelector&&ch.querySelector(FRAME_SEL)){
+          keptFrame=true; return;
+        }
+        ch.remove();
+      });
+      if(!keptFrame){
+        var body=document.createElement("div");
+        body.className="acc-body";
+        body.innerHTML=emptyHTML();
+        panel.appendChild(body);
+      }
+    });
+    /* Banner đăng kí lịch: giữ khung, bỏ trạng thái/thao tác demo */
+    root.querySelectorAll(".sched-banner").forEach(function(el){
+      el.classList.remove("locked");
+      var main=el.querySelector(".sb-main")||el;
+      main.innerHTML="<b>Đăng kí lịch</b><span>Chưa kết nối dữ liệu</span>";
+      el.querySelectorAll("button").forEach(function(b){b.remove();});
+    });
+    root.querySelectorAll(".reg-note .pill,.cal-legend .pill").forEach(function(el){
+      if(/^\d+/.test(el.textContent.trim())||/Đã đăng kí/.test(el.textContent))
+        el.textContent="Chưa kết nối";
     });
     /* Thẻ/danh sách/bảng ngoài panel */
     root.querySelectorAll(".cards,.rows").forEach(function(el){
@@ -167,29 +206,71 @@
       el.innerHTML=emptyHTML();
     });
     root.querySelectorAll("table").forEach(function(tb){
-      var cols=tb.querySelectorAll("thead th").length||1;
+      var ths=tb.querySelectorAll("thead th");
+      var cols=ths.length||1;
+      if(!ths.length){
+        var first=tb.querySelector("tr");
+        if(first)cols=first.children.length||1;
+      }
       var body=tb.querySelector("tbody");
-      if(body)body.innerHTML='<tr><td colspan="'+cols+'">'+emptyHTML()+'</td></tr>';
+      if(body){
+        var isWeek=tb.classList.contains("week-table");
+        var rows=isWeek?1:Math.min(3,Math.max(1,body.querySelectorAll("tr").length));
+        var html="";
+        for(var r=0;r<rows;r++){
+          html+='<tr class="vt-blank-row">';
+          for(var c=0;c<cols;c++){
+            var today=ths[c]&&ths[c].classList.contains("today");
+            html+='<td'+(c===0?' class="wk-name"':isWeek?' class="wk-cell'+(today?" today":"")+'"':"")+'>'
+              +(r===0&&c===0?(isWeek?"Chưa có nhân viên":"—"):"")+'</td>';
+          }
+          html+="</tr>";
+        }
+        body.innerHTML=html;
+      }
       tb.querySelectorAll("tfoot td,tfoot th").forEach(function(td){
-        if(!/tổng/i.test(td.textContent))td.textContent="—";
+        if(/tổng/i.test(td.textContent))td.textContent="TỔNG";
+        else td.textContent="—";
+      });
+      tb.removeAttribute("aria-label");
+    });
+    /* Lịch tháng: giữ đủ thứ/ngày/ô chọn, bỏ hình thức đăng kí demo */
+    root.querySelectorAll(".cal-grid").forEach(function(grid){
+      grid.querySelectorAll(".cal-day").forEach(function(day){
+        day.classList.remove("cty","online","off","shift-exc");
+        day.classList.add("vt-cal-empty");
+        day.querySelectorAll(".dmode,.shift-tag,.shift-time,.reg-mark")
+          .forEach(function(el){el.remove();});
+        day.removeAttribute("aria-label");
       });
     });
+    root.querySelectorAll(".cal-summary .cs b").forEach(function(el){
+      el.textContent="—";
+    });
     /* Biểu đồ còn sót ngoài panel */
-    root.querySelectorAll("canvas,.vt-donut,.vt-home-chart,.vt-chart-bar,.vt-chart-line,.vt-hbars,.prog")
+    root.querySelectorAll("canvas,.vt-donut,.vt-donut-wrap,.vt-home-chart,.vt-chart-grid,.vt-hbars,.prog,.vt-rchart-body")
       .forEach(function(el){
-        var box=document.createElement("div");
-        box.innerHTML=emptyHTML();
-        el.replaceWith(box.firstChild);
+        if(el.closest(".vt-chart-frame"))return;
+        var frame=document.createElement("div");
+        frame.className=(el.className||"")+" vt-chart-frame";
+        if(el.getAttribute("style"))frame.setAttribute("style",el.getAttribute("style"));
+        frame.innerHTML=emptyHTML();
+        el.replaceWith(frame);
       });
     /* Form còn sót: xóa giá trị demo, gợi ý trung tính */
     root.querySelectorAll("input,textarea").forEach(function(el){
+      /* Ô chọn tháng/tuần/ngày/giờ là khung điều hướng, giữ giá trị */
+      if(["date","month","week","time"].indexOf(el.type)>=0)return;
       if(el.type!=="checkbox"&&el.type!=="radio")el.value="";
       el.checked=false;
       if(el.placeholder)el.placeholder="Chưa kết nối dữ liệu";
       el.removeAttribute("data-search");
     });
     root.querySelectorAll("select").forEach(function(el){
-      el.selectedIndex=0;
+      /* Lọc bộ phận/kỳ giữ lựa chọn; chỉ gỡ số đếm demo trong nhãn */
+      Array.prototype.forEach.call(el.options,function(o){
+        o.textContent=o.textContent.replace(/\s*\(\d+\)\s*$/,"");
+      });
     });
     root.querySelectorAll("a[href^='tel:'],a[href^='mailto:']").forEach(function(el){
       el.removeAttribute("href"); el.textContent="—";
@@ -206,8 +287,12 @@
     while(walker.nextNode())nodes.push(walker.currentNode);
     nodes.forEach(function(n){
       var t=n.nodeValue;
+      var parent=n.parentElement;
+      if(parent&&parent.closest(".cal-dow,.dnum,.today-tag,[data-vt-keep-text]"))return;
       if(/Xin chào/.test(t)){ n.nodeValue=t.replace(/Xin chào[^!]*!/,"Xin chào!"); return; }
-      var clean=scrubText(t);
+      var keepDates=!!(parent&&parent.closest(
+        ".panel-head h3,table.week-table thead,.cal-grid"));
+      var clean=scrubText(t,keepDates);
       if(clean!==t)n.nodeValue=clean;
     });
     /* Số đếm demo trên nút/tab/nhãn lọc */
@@ -257,6 +342,8 @@
     });
   }catch(e){}
 
+  /* Lịch trống theo ngày thật hôm nay, không theo ngày snapshot demo */
+  try{ WS_TODAY=new Date(); WS_TODAY.setHours(0,0,0,0); }catch(e){}
   scrubState();
   /* Màn vẽ sẵn trước khi auth xong (stage ẩn sau login) cũng trống */
   try{
@@ -272,11 +359,26 @@
     "kpi-period-step":1,"rev3-step":1,"rev3-mode":1,
     "report-date-step":1,"report-date-today":1,
     "partner-date-today":1,"partner-date-open":1,"att-date":1,
-    "hr-contract-filter":1,"kt-week-dept":1,"pay-dept":1,
+    "hr-contract-filter":1,"kt-week-dept":1,"ws-dept":1,"pay-dept":1,
     "data-period":1,"lk-toggle":1,"ops-toggle":1,"kpi-cal-year":1
   };
+  document.addEventListener("change",function(e){
+    if(!e.target||e.target.id!=="vtWsMonth")return;
+    var m=/^(\d{4})-(\d{2})$/.exec(e.target.value||"");
+    if(!m)return;
+    state.wsCalYear=Number(m[1]); state.wsCalMonth=Number(m[2])-1;
+    if(typeof renderPreservingScroll==="function")renderPreservingScroll();
+    else renderScreen({preserve:true});
+  });
   var origHandleAct=handleAct;
   handleAct=function(kind,arg,label,el){
+    if(kind==="ws-cal-nav"&&Number(arg)===0){
+      var now=new Date();
+      state.wsCalYear=now.getFullYear(); state.wsCalMonth=now.getMonth();
+      if(typeof renderPreservingScroll==="function")renderPreservingScroll();
+      else renderScreen({preserve:true});
+      return;
+    }
     if(kind==="confirm"&&/đã đăng xuất/.test(String(arg||"")))
       return origHandleAct(kind,arg,label,el);
     if(UI_ACTS[kind])return origHandleAct(kind,arg,label,el);
@@ -327,6 +429,18 @@
     sanitizeRoot(content);
     sanitizeRoot(document.querySelector(".sidebar"));
     sanitizeRoot(document.querySelector(".tabbar"));
+    /* Ô chọn tháng cạnh nút chuyển tháng của Đăng kí lịch */
+    if(state.screen==="lich-lam-viec"&&!content.querySelector("#vtWsMonth")){
+      var tools=content.querySelector(".ws-panel .ws-tools");
+      if(tools){
+        var picker=document.createElement("input");
+        picker.type="month"; picker.id="vtWsMonth";
+        picker.setAttribute("aria-label","Chọn tháng đăng kí lịch");
+        picker.value=state.wsCalYear+"-"
+          +String(state.wsCalMonth+1).padStart(2,"0");
+        tools.insertBefore(picker,tools.firstChild);
+      }
+    }
     if(!opts||opts.preserve!==true){
       try{content.style.minHeight="";window.scrollTo(0,0);}catch(e){}
     }

@@ -8,8 +8,11 @@
    năng, dữ liệu, đăng nhập hay phân quyền.
 
    - Mở app: hiện tới khi màn đăng nhập / app sẵn sàng.
-   - Có bản mới (healthz báo version khác): hiện
-     "Đang cập nhật bản mới…" rồi tự tải lại đúng 1 lần.
+   - Có bản mới (healthz báo version khác, mọi deploy): hiện
+     "Đang cập nhật <bản cũ> → <bản mới>…", lưu thao tác đang
+     làm (màn, cuộn, ô nhập không phải mật khẩu/khóa, tick chọn)
+     rồi tự tải lại đúng 1 lần; mở lại khôi phục thao tác và
+     báo "Đã cập nhật <bản cũ> → <bản mới>".
    - Mất kết nối / máy chủ lỗi khi đang dùng: hiện
      "Đang kết nối lại…", tự kiểm tra lại; nối được thì
      tự đóng, có bản mới thì cập nhật như trên.
@@ -34,6 +37,7 @@
   var pct=0, rafId=0, timers=[], lastStep=-1;
   var bootDone=false, updating=false, failCount=0, lastHealthAt=0;
   var healthTimer=0, retryTimer=0;
+  var updateFrom="", updateTo="";
 
   function later(fn,ms){var id=setTimeout(fn,ms);timers.push(id);return id;}
   function clearTimers(){
@@ -85,7 +89,9 @@
     document.body.classList.add("vt-load-open");
     statusEl.textContent=status;
     if(stepLabels)setSteps(stepLabels);
-    if(metaEl)metaEl.textContent="App nội bộ"+(CURRENT?" · "+CURRENT:"");
+    if(metaEl)metaEl.textContent=(updateFrom&&updateTo)
+      ?("Cập nhật "+updateFrom+" → "+updateTo)
+      :("App nội bộ"+(CURRENT?" · "+CURRENT:""));
     if(btnLabel){btn.textContent=btnLabel;btn.hidden=false;}
     else btn.hidden=true;
     if(hintEl)hintEl.textContent=hint||"Màn hình tự đóng khi xong";
@@ -118,6 +124,25 @@
     if(bootDone)return;
     if(appReady()){
       bootDone=true;
+      var snap=readRestore();
+      var justUpdated=snap&&snap.to===CURRENT&&snap.from&&snap.from!==CURRENT
+        &&Date.now()-(snap.at||0)<10*60*1000;
+      if(justUpdated){
+        updateFrom=snap.from; updateTo=snap.to;
+        statusEl.textContent="Đã cập nhật "+snap.from+" → "+snap.to;
+        if(metaEl)metaEl.textContent="Cập nhật "+snap.from+" → "+snap.to;
+        later(function(){
+          restoreWork(snap);
+          try{
+            sessionStorage.removeItem("vt-update-restore");
+            sessionStorage.removeItem("vt-update-target");
+          }catch(e){}
+        },reduced?100:350);
+        animateTo(100,reduced?150:450);
+        later(function(){finish("Đã cập nhật "+snap.from+" → "+snap.to);},
+          reduced?250:900);
+        return;
+      }
       statusEl.textContent="Đang chuẩn bị không gian làm việc…";
       animateTo(100,reduced?150:450);
       later(function(){finish("Sẵn sàng");},reduced?180:520);
@@ -155,6 +180,73 @@
       })
       .catch(function(e){if(timer)clearTimeout(timer);throw e;});
   }
+
+  /* Lưu thao tác đang làm trước khi tải lại bản mới: màn hiện tại
+     (URL), vị trí cuộn, ô nhập/lọc/tick chọn. Tuyệt đối không lưu
+     mật khẩu/PIN/API Key (ô type=password và ô khóa). */
+  function fieldKey(el,i){
+    if(el.id)return "#"+el.id;
+    var sig=[el.tagName,el.getAttribute("name")||"",
+      el.getAttribute("data-act")||"",el.getAttribute("data-arg")||"",
+      el.getAttribute("data-draft-scope")?"draft-scope":"",
+      el.getAttribute("data-card-scope")||"",el.value||""].join("|");
+    return sig+"|"+i;
+  }
+  function snapshotWork(){
+    var fields=[];
+    document.querySelectorAll("#content input,#content select,#content textarea")
+      .forEach(function(el,i){
+        if(el.type==="password"||el.type==="file"||el.type==="hidden")return;
+        if(/pin|secret|password|api[-_ ]?key/i.test(el.id||""))return;
+        fields.push({k:fieldKey(el,i),v:el.value,
+          c:(el.type==="checkbox"||el.type==="radio")?!!el.checked:null});
+      });
+    var active=document.activeElement;
+    return {from:CURRENT,path:location.pathname+location.search,
+      scrollY:window.scrollY||0,fields:fields,
+      focusId:active&&active.id?active.id:"",at:Date.now()};
+  }
+  function restoreWork(snap){
+    if(!snap)return;
+    var pending=(snap.fields||[]).slice();
+    function apply(){
+      var byKey={};
+      document.querySelectorAll("#content input,#content select,#content textarea")
+        .forEach(function(el,i){byKey[fieldKey(el,i)]=el;});
+      pending=pending.filter(function(f){
+        var el=byKey[f.k]; if(!el)return true;
+        if(f.c!==null&&f.c!==undefined)el.checked=!!f.c;
+        else if(el.value!==f.v)el.value=f.v;
+        el.dispatchEvent(new Event("input",{bubbles:true}));
+        el.dispatchEvent(new Event("change",{bubbles:true}));
+        return false;
+      });
+      return pending.length;
+    }
+    apply();
+    if(snap.scrollY)window.scrollTo(0,snap.scrollY);
+    if(snap.focusId){
+      var t=document.getElementById(snap.focusId);
+      if(t&&t.focus)t.focus({preventScroll:true});
+    }
+    /* Ô đang nhập dở có thể nằm trong form/modal đóng sau khi tải
+       lại: chờ form mở lại rồi điền nốt, tối đa 60 giây. */
+    if(pending.length&&window.MutationObserver){
+      var content=document.getElementById("content");
+      if(!content)return;
+      var obs=new MutationObserver(function(){
+        if(!apply())obs.disconnect();
+      });
+      obs.observe(content,{childList:true,subtree:true});
+      setTimeout(function(){obs.disconnect();},60000);
+    }
+  }
+  function readRestore(){
+    try{
+      var raw=sessionStorage.getItem("vt-update-restore");
+      return raw?JSON.parse(raw):null;
+    }catch(e){return null;}
+  }
   function startUpdate(serverVersion){
     if(updating)return;
     var key="vt-update-target";
@@ -166,15 +258,20 @@
       return;
     }
     updating=true;
-    try{sessionStorage.setItem(key,serverVersion);}catch(e){}
-    show("update","Đang cập nhật bản mới "+serverVersion+"…",
-      ["Kết nối hệ thống","Tải bản mới","Chuẩn bị không gian làm việc"],
-      "","App tự tải lại khi cập nhật xong · không tắt trang");
+    updateFrom=CURRENT; updateTo=serverVersion;
+    try{
+      sessionStorage.setItem(key,serverVersion);
+      var snap=snapshotWork(); snap.to=serverVersion;
+      sessionStorage.setItem("vt-update-restore",JSON.stringify(snap));
+    }catch(e){}
+    show("update","Đang cập nhật "+CURRENT+" → "+serverVersion+"…",
+      ["Kết nối hệ thống","Tải bản mới","Khôi phục thao tác đang làm"],
+      "","Thao tác đang làm được giữ nguyên · không tắt trang");
     paint(Math.max(pct,12));
     animateTo(92,reduced?400:1600);
     later(function(){
       paint(100);
-      statusEl.textContent="Đã tải bản mới · đang mở lại app…";
+      statusEl.textContent="Đã tải "+updateTo+" · đang mở lại app…";
       box.classList.add("done");
       later(function(){location.reload();},reduced?150:500);
     },reduced?500:1800);
@@ -222,10 +319,10 @@
   }
   function armHealthPoll(){
     if(healthTimer)clearInterval(healthTimer);
-    healthTimer=setInterval(function(){checkHealth(false);},60000);
+    healthTimer=setInterval(function(){checkHealth(false);},30000);
   }
   armHealthPoll();
-  later(function(){checkHealth(false);},8000);
+  later(function(){checkHealth(true);},2500);
   document.addEventListener("visibilitychange",function(){
     if(document.visibilityState==="visible")checkHealth(false);
   });

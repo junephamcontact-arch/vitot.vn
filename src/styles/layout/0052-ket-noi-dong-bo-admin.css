@@ -71,3 +71,25 @@
   .vt-conn-scope-foot{flex-direction:column;align-items:stretch}
   .vt-conn-scope-foot .vt-conn-actions{width:100%}
 }
+
+/* v1.191226.6 — lịch cập nhật Shopee hằng ngày, PC ngang / Mobile dọc */
+.vt-shopee-grid{display:grid;grid-template-columns:220px auto 1fr 1fr;gap:12px 18px;align-items:end;margin-bottom:10px}
+.vt-shopee-grid .field{margin:0}
+.vt-shopee-toggle{margin:0 0 8px;white-space:nowrap}
+.vt-shopee-meta span{display:block;color:var(--muted);font-size:12px;font-weight:600}
+.vt-shopee-meta b{display:block;font-size:13.5px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+.vt-shopee-history{border-top:1px solid var(--border);margin-top:12px;padding-top:10px}
+.vt-shopee-history>b{font-size:13.5px}
+@media (max-width:1023px){.vt-shopee-grid{grid-template-columns:1fr 1fr}}
+@media (max-width:767px){.vt-shopee-grid{grid-template-columns:1fr}.vt-shopee-toggle{margin:0}}
+
+/* Chọn nền tảng: mỗi API một form riêng, PC ngang / Mobile dọc */
+.vt-platform-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin:10px 0 14px}
+.vt-platform{border:1px solid var(--border);border-radius:10px;background:var(--surface);
+  color:var(--text);padding:9px 10px;text-align:left;cursor:pointer;font:inherit}
+.vt-platform b{display:block;font-size:13px;line-height:1.3}
+.vt-platform small{display:block;color:var(--muted);font-size:11.5px;line-height:1.35;margin-top:2px}
+.vt-platform.on{border-color:var(--primary);background:var(--surface-2);
+  box-shadow:inset 0 0 0 1px var(--primary)}
+@media (max-width:1023px){.vt-platform-grid{grid-template-columns:repeat(4,1fr)}}
+@media (max-width:767px){.vt-platform-grid{grid-template-columns:repeat(2,1fr)}}
