@@ -1,7 +1,7 @@
 .vt-home-hero::after{
   content:"";position:absolute;top:0;right:0;width:46%;height:100%;
   pointer-events:none;
-  background:url("../../../../assets/images/hero-rau-cu.jpg") center/cover no-repeat;
-  opacity:.50;
+  background:url("../../../../assets/images/hero-hai-san.webp") right center/cover no-repeat;
+  opacity:.46;
   -webkit-mask-image:linear-gradient(to left,#000 34%,transparent 97%);
   mask-image:linear-gradient(to left,#000 34%,transparent 97%)}

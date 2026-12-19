@@ -124,7 +124,7 @@ if(typeof adminDeptBlocks==="function"){
   };
 }
 /* Dải chào ở Tổng quan Admin/Giám đốc: phong cách ảnh mẫu
-   (lời chào, slogan, rau củ mờ) nhưng giữ nguyên vai trò,
+   (lời chào, slogan, cua Cà Mau và tôm hùm Alaska mờ) nhưng giữ nguyên vai trò,
    hai nút Ngoại lệ / Phê duyệt và toàn bộ số liệu phía dưới. */
 var treeOrigAdminHome=CUSTOM.adminHome;
 CUSTOM.adminHome=function(sc){

@@ -3,7 +3,7 @@
    MÀN HÌNH ĐANG TẢI — cập nhật bản mới / lỗi / kết nối lại
    (v1.191226.5) Thiết kế nguyên từ demo
    giao-dien-admin-vitot-xem-truoc (19/12/2026): nền mint,
-   logo Vitot, rau củ nền dưới, thẻ trắng, thanh tiến trình
+   logo Vitot, cua Cà Mau và tôm hùm Alaska nền dưới, thẻ trắng, thanh tiến trình
    + % + 3 bước. Chỉ là lớp phủ trạng thái: không đổi chức
    năng, dữ liệu, đăng nhập hay phân quyền.
 

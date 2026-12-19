@@ -1,0 +1,5 @@
+/* v70: bỏ chữ phụ thừa, giữ trạng thái/cảnh báo/nhãn trường. */
+.src-tag.src-demo,.src-tag.src-real,
+.vt-rchart-head-txt p,.vt-order-chart-head p,
+.login-slogan{display:none!important}
+.vt-rchart-head-txt h3{margin-bottom:0}

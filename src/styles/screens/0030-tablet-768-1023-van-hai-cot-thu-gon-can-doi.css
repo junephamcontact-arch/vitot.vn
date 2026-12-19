@@ -9,7 +9,7 @@
   .login-values li{font-size:12.5px;padding:0 6px}
   .login-value-ic{width:46px;height:46px}
   .login-value-ic svg.ic{width:22px;height:22px}
-  .login-veg{width:52%}
+  .login-seafood{width:52%}
   .login-card{padding:27px 23px 24px;border-radius:20px}
   .login-card .ov-logo{width:82px;height:82px}
   .login-card h2{font-size:23px}
@@ -17,7 +17,7 @@
   .login-card .login-demo-btn{font-size:13px;padding:0 10px}
 }
 
-/* Mobile <768: một cột theo đúng thứ tự thương hiệu → card → rau củ */
+/* Mobile <768: một cột theo đúng thứ tự thương hiệu → card → hải sản */
 @media (max-width:767px){
 .login-shell{display:flex;flex-direction:column;align-items:stretch;
   width:100%;max-width:520px;min-height:0;gap:0;
@@ -44,9 +44,9 @@
 .login-card .login-submit{height:50px;min-height:50px;margin-top:14px}
 .login-card .login-demo-btn{height:44px;min-height:44px;font-size:14px;margin-top:10px}
 .login-card .ov-demo{margin-top:14px;padding-top:12px}
-.login-veg{position:static;width:calc(100% + 36px);max-width:none;
+.login-seafood{position:static;width:calc(100% + 36px);max-width:none;
   height:92px;margin:14px -18px 0;object-fit:cover;
-  object-position:center 68%;
+  object-position:72% 62%;
   -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 26%);
   -webkit-mask-composite:source-over;
   mask-image:linear-gradient(to bottom,transparent 0,#000 26%);
@@ -78,9 +78,9 @@ body.mobile-mode .login-card .eye-btn{width:50px;height:50px}
 body.mobile-mode .login-card .login-submit{height:50px;min-height:50px;margin-top:14px}
 body.mobile-mode .login-card .login-demo-btn{height:44px;min-height:44px;font-size:14px;margin-top:10px}
 body.mobile-mode .login-card .ov-demo{margin-top:14px;padding-top:12px}
-body.mobile-mode .login-veg{position:static;width:calc(100% + 36px);max-width:none;
+body.mobile-mode .login-seafood{position:static;width:calc(100% + 36px);max-width:none;
   height:92px;margin:14px -18px 0;object-fit:cover;
-  object-position:center 68%;
+  object-position:72% 62%;
   -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 26%);
   -webkit-mask-composite:source-over;
   mask-image:linear-gradient(to bottom,transparent 0,#000 26%);

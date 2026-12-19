@@ -74,7 +74,7 @@ body.mobile-mode select,body.mobile-mode textarea,
    Premium Fresh · White & Mint Green · Natural Visual Depth.
    PC hai cột: thương hiệu trái, card đăng nhập phải.
    Mobile một cột: logo → tên → slogan → 3 biểu tượng → card
-   → rau củ ở nền dưới. Be Vietnam Pro 400/500/600,
+   → cua Cà Mau và tôm hùm Alaska ở nền dưới. Be Vietnam Pro 400/500/600,
    chính #176B3A, nền #F3F6F4, card #FFFFFF, chữ #17231B.
    Không đổi xác thực PIN/Quên PIN/demo; đủ 6 số chỉ kích
    hoạt nút Đăng nhập, không tự đăng nhập.
@@ -131,14 +131,14 @@ body.mobile-mode select,body.mobile-mode textarea,
   display:grid;place-items:center;background:rgba(234,244,237,.92);
   color:#176B3A;box-shadow:inset 0 0 0 1px rgba(23,107,58,.10)}
 .login-value-ic svg.ic{width:26px;height:26px;stroke-width:1.9}
-/* Rau củ nền dưới cột trái (PC) */
-.login-veg{position:absolute;z-index:0;left:0;bottom:0;
-  width:min(560px,50%);height:auto;pointer-events:none;
+/* Cua Cà Mau và tôm hùm Alaska nền dưới cột trái (PC) */
+.login-seafood{position:absolute;z-index:0;left:0;bottom:0;
+  width:min(640px,56%);height:auto;pointer-events:none;
   -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 20%),
-    linear-gradient(to right,#000 76%,transparent 100%);
+    linear-gradient(to right,#000 90%,transparent 100%);
   -webkit-mask-composite:source-in;
   mask-image:linear-gradient(to bottom,transparent 0,#000 20%),
-    linear-gradient(to right,#000 76%,transparent 100%);
+    linear-gradient(to right,#000 90%,transparent 100%);
   mask-composite:intersect}
 /* Card đăng nhập */
 .login-card{position:relative;z-index:1;justify-self:center;

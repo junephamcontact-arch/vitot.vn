@@ -2,7 +2,7 @@
    MÀN HÌNH ĐANG TẢI / LOADING (19/12/2026, APP MỚI VITOT-VN)
    Cùng chuẩn khóa giao diện với màn đăng nhập: nền mint
    #F3F6F4, xanh chính #176B3A, Be Vietnam Pro, logo Vitot,
-   rau củ ở nền dưới. Thẻ trắng căn chính giữa viewport ở
+   cua Cà Mau và tôm hùm Alaska ở nền dưới. Thẻ trắng căn chính giữa viewport ở
    PC · Tablet · Mobile, thanh tiến trình + % + 3 bước tải,
    tự đóng khi xong, Esc / nút Vào demo ngay để bỏ qua.
    Hiện khi mở app, có bản cập nhật mới, lỗi hoặc đang
@@ -19,8 +19,8 @@
   opacity:0;visibility:hidden;transition:opacity .38s var(--ease),visibility .38s}
 .vt-load.on{opacity:1;visibility:visible}
 body.vt-load-open{overflow:hidden}
-.vt-load-veg{position:absolute;left:0;right:0;bottom:0;width:100%;
-  height:min(210px,26dvh);object-fit:cover;object-position:center 68%;
+.vt-load-seafood{position:absolute;left:0;right:0;bottom:0;width:100%;
+  height:min(210px,26dvh);object-fit:cover;object-position:72% 62%;
   pointer-events:none;
   -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 30%);
   mask-image:linear-gradient(to bottom,transparent 0,#000 30%)}
@@ -119,14 +119,14 @@ body.vt-load-open{overflow:hidden}
   .vt-load-leaf-1{width:40px;top:16px;left:18px}
   .vt-load-leaf-2{width:27px;top:44px;right:7%}
   .vt-load-leaf-3{display:none}
-  .vt-load-veg{height:min(130px,20dvh)}
+  .vt-load-seafood{height:min(130px,20dvh)}
 }
 @media (max-height:600px){
   .vt-load-card{padding:20px 24px 16px}
   .vt-load-logo-wrap{width:72px;height:72px}
   .vt-load-logo{width:60px;height:60px}
   .vt-load-name{font-size:21px;margin-top:8px}
-  .vt-load-slogan,.vt-load-veg{display:none}
+  .vt-load-slogan,.vt-load-seafood{display:none}
   .vt-load-status{margin-top:14px}
   .vt-load-steps li{min-height:32px}
   .vt-load-skip{min-height:44px;margin-top:14px}

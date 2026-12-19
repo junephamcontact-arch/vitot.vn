@@ -148,7 +148,7 @@
     +'<button type="button" class="btn primary" id="loginChangeSend"><span class="btn-label">Đặt PIN mới</span></button>'
     +'</div>'
     +'</div>'
-    +'<img class="login-veg" src="/assets/images/hero-rau-cu.jpg" alt="" aria-hidden="true">'
+    +'<img class="login-seafood" src="/assets/images/hero-hai-san.webp" alt="" aria-hidden="true">'
     +'</div></div>'
     +'<div class="overlay" id="locOverlay" role="dialog" aria-modal="true" aria-labelledby="locTitle">'
     +'<div class="overlay-card"><img class="ov-logo" src="/assets/brand/favicon.png" alt="Logo Vitot">'

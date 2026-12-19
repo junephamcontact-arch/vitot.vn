@@ -2,7 +2,7 @@
   .page-head::after{
   content:"";position:absolute;top:0;right:0;width:42%;height:100%;
   pointer-events:none;
-  background:url("../../../../assets/images/hero-rau-cu.jpg") center/cover no-repeat;
-  opacity:.20;
+  background:url("../../../../assets/images/hero-hai-san.webp") right center/cover no-repeat;
+  opacity:.24;
   -webkit-mask-image:linear-gradient(to left,#000 30%,transparent 96%);
   mask-image:linear-gradient(to left,#000 30%,transparent 96%)}
