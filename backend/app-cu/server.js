@@ -28291,7 +28291,14 @@ async function adminRevFlows(tk) {
       const mineToday = mine.filter(o => !o.overnightException);
       const exceptionCards = mine.filter(o => o.overnightException);
       /* v150: không gửi trùng waiting ở cả pool + waiting. */
-      return send(res, 200, { connected: true, packing, waiting: waitingCompact, mine: mineToday,
+      const complete = !staleState.stale
+        && poolSettled.status === 'fulfilled'
+        && packingSettled.status === 'fulfilled';
+      return send(res, 200, { connected: true, complete,
+        counts: { packing: packing.length, waiting: waitingCompact.length,
+          mine: mineToday.length, exceptions: exceptionCards.length },
+        fetchedAt: new Date().toISOString(),
+        packing, waiting: waitingCompact, mine: mineToday,
         exceptions: exceptionCards, exceptionCount: exceptionCards.length,
         today: shipToday, timezone: TZ,
         total: pool.length + mineToday.length, owner: { id: keyOwner.id, name: keyOwner.name }, stale: staleState.stale, staleAt: staleState.stale && staleState.staleAt ? new Date(staleState.staleAt).toISOString() : null }, { etag: true });
@@ -28378,10 +28385,29 @@ async function adminRevFlows(tk) {
           if (!/not found|không tìm thấy/i.test(e.message || '')) throw e;
           direct = null;
         }
-        const allowed = reserveOnly ? [POS_ST_PACKING, POS_ST_WAITING] : [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED];
+        /* v75 June chốt: Ship chỉ NHẬN MỚI ở 8 Đang đóng hàng
+           hoặc 9 Chờ chuyển hàng. Status 2 chỉ mở lại nếu chính
+           ship này đã giữ từ trước; ship khác giữ thì báo người giữ. */
+        const allowed = [POS_ST_PACKING, POS_ST_WAITING];
         if (direct && allowed.includes(Number(direct.status))) {
           card = direct;
         } else {
+          const activeClaims = await shipClaimReconcileActive(orderId);
+          const activeClaim = activeClaims[key] || null;
+          if (activeClaim && activeClaim.shipId !== user.id) {
+            return send(res, 409, {
+              error: `Đơn đang được Ship ${activeClaim.shipName} giữ.`,
+              code: 'HELD_BY_OTHER_SHIP',
+              holder: { id: activeClaim.shipId, name: activeClaim.shipName, at: activeClaim.at },
+              status: direct ? Number(direct.status) : null,
+              statusName: direct ? posStatusLabel(direct) : ''
+            });
+          }
+          if (activeClaim && activeClaim.shipId === user.id
+              && direct && Number(direct.status) === POS_ST_SHIPPED) {
+            card = direct;
+          }
+          if (!card) {
           const stale = shipPosClaims();
           const staleClaim = stale[key] || null;
           if (staleClaim && direct && Number(direct.status) === POS_ST_SHIPPED) {
@@ -28395,12 +28421,16 @@ async function adminRevFlows(tk) {
           }
           if (direct) {
             audit(req, user, reserveOnly ? 'Ship POS — giữ đơn thất bại' : 'Ship POS — quét không thấy đơn', `Đơn ${orderId} (shop ${shopId}) · ship ${user.name} · tra trực tiếp: đơn ở trạng thái ${posStatusLabel(direct)}`);
-            return send(res, 400, { error: reserveOnly
-              ? `Đơn đang ở trạng thái ${posStatusLabel(direct)} — chỉ giữ chỗ được khi Đang đóng hàng hoặc Chờ chuyển hàng.`
-              : `Đơn đang ở trạng thái ${posStatusLabel(direct)} — chưa quét xác nhận nhận hàng được.` });
+            return send(res, 400, {
+              error: `Đơn đang ở trạng thái ${posStatusLabel(direct)} — Ship chỉ nhận đơn Đang đóng hàng hoặc Chờ chuyển hàng.`,
+              code: 'ORDER_OTHER_STATUS',
+              status: Number(direct.status),
+              statusName: posStatusLabel(direct)
+            });
           }
           audit(req, user, reserveOnly ? 'Ship POS — giữ đơn thất bại' : 'Ship POS — quét không thấy đơn', `Đơn ${orderId} (shop ${shopId}) · ship ${user.name} · tra trực tiếp: không thấy đơn`);
           return send(res, 400, { error: 'Không thấy đơn trên POS — đơn có thể đã bị xóa.' });
+          }
         }
       }
       /* v174: quét trực tiếp không đọc lại POS chỉ vì SĐT bị che —
