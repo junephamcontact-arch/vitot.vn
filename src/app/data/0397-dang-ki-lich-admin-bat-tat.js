@@ -3,7 +3,11 @@
    lịch trực tiếp; trạng thái lưu server, nhân viên đăng kí khi mở.
    v54: Admin ấn khóa/mở là banner + trạng thái khóa ngay tại
    chỗ, không tải lại/render lại màn; lượt tải chính sách cũ
-   đang chạy không được ghi đè trạng thái vừa ấn. */
+   đang chạy không được ghi đè trạng thái vừa ấn.
+   v63 KHẨN (June): Sale không F5 vẫn sửa được lịch sau khi
+   Admin khóa — client nay hỏi chính sách mỗi 4 giây, khóa là
+   mờ + disabled nút/form sửa lịch ngay tại chỗ (kể cả hộp
+   đang mở), mở lại sáng ngay; server vẫn là chốt cuối. */
 (function(){
   state.schedAuto=false;
   delete state.schedAutoDate;
@@ -35,8 +39,41 @@
     });
   }
   window.vitotPaintScheduleButtons=paintScheduleButtons;
-  function paintBanner(open,busy){
+  var SCHED_EDIT_SEL='[data-work-form],[data-sale-shift],'
+    +'[data-sale-shift-custom],[data-act="reg-bulk"],'
+    +'[data-act="common-att-tomorrow"],#shiftFrom,#shiftTo';
+  function paintScheduleControls(open){
     paintScheduleButtons(open);
+    document.body.classList.toggle("sched-locked",!open);
+    document.querySelectorAll(SCHED_EDIT_SEL).forEach(function(el){
+      if(!open){
+        if(!el.disabled)el.setAttribute("data-sched-was-enabled","1");
+        el.disabled=true;
+        el.classList.add("vt-btn-disabled");
+        el.setAttribute("aria-disabled","true");
+        el.title="Đăng kí lịch đang khóa";
+      }else if(el.getAttribute("data-sched-was-enabled")==="1"){
+        el.disabled=false;
+        el.classList.remove("vt-btn-disabled");
+        el.removeAttribute("aria-disabled");
+        el.removeAttribute("title");
+        el.removeAttribute("data-sched-was-enabled");
+      }
+    });
+  }
+  window.vitotPaintScheduleControls=paintScheduleControls;
+  /* Chặn cả cú bấm lọt qua giữa hai lượt hỏi chính sách hoặc
+     nút vừa vẽ lại chưa kịp sơn: khóa là không sửa được. */
+  document.addEventListener("click",function(e){
+    if(state.schedOpen!==false||adminLike())return;
+    if(!e.target.closest)return;
+    if(e.target.closest(SCHED_EDIT_SEL)){
+      e.preventDefault();e.stopPropagation();
+      toast("err","Đăng kí lịch đang khóa, liên hệ quản lí");
+    }
+  },true);
+  function paintBanner(open,busy){
+    paintScheduleControls(open);
     document.querySelectorAll(".sched-banner").forEach(function(banner){
       banner.classList.toggle("locked",!open);
       banner.setAttribute("data-sched-open",open?"1":"0");
@@ -75,12 +112,22 @@
       applyPolicy(j&&j.schedulePolicy);
       if(before!==state.schedOpen){
         paintBanner(state.schedOpen!==false,false);
-        paintScheduleButtons(state.schedOpen!==false);
-      }
+        paintScheduleControls(state.schedOpen!==false);
+        if(!adminLike())
+          toast(state.schedOpen===false?"err":"ok",
+            state.schedOpen===false
+              ?"Admin đã khóa đăng kí lịch"
+              :"Đăng kí lịch đã mở lại");
+      }else paintScheduleControls(state.schedOpen!==false);
     }).catch(function(){loading=false;});
   }
   window.vitotLoadSchedulePolicy=loadPolicy;
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(function(){loadPolicy(true);});
+  /* Hỏi chính sách mỗi 4 giây: Admin khóa/mở ở máy khác thì
+     màn này tự khóa/sáng nút + form, không cần F5. */
+  setInterval(function(){
+    if(document.body.classList.contains("authed"))loadPolicy(true);
+  },4000);
   schedBannerHTML=function(){
     loadPolicy(false);
     if(!adminLike())return "";
@@ -152,7 +199,7 @@
     state.schedAuto=false;delete state.schedAutoDate;
     loadPolicy(false);
     var out=origRenderScreen(opts);
-    paintScheduleButtons(state.schedOpen!==false);
+    paintScheduleControls(state.schedOpen!==false);
     return out;
   };
   window.renderScreen=renderScreen;

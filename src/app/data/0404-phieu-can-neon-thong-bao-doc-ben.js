@@ -14,7 +14,7 @@
   "use strict";
   var weighSig="",notifSig="",weighBusy=false,notifBusy=false,
     submitBusy=false,ackBusy={},prevLines={},seenUnacked={},
-    lastSpeakAt=0,firstWeigh=true,firstNotif=true;
+    lastSpeakAt=0,firstWeigh=true,firstNotif=true,audioReady=false,pendingWeigh=[];
   function me(){return window.VITOT_AUTH_USER||{};}
   function authed(){return document.body.classList.contains("authed")
     &&window.vitotApiFetch;}
@@ -38,29 +38,88 @@
     var m=String(s||"").match(/(\d{1,2}):(\d{2})/);
     return m?String(m[1]).padStart(2,"0")+":"+m[2]:"";
   }
-  function speak(text){
-    try{
-      if(window.speechSynthesis){
-        var u=new SpeechSynthesisUtterance(text);
-        u.lang="vi-VN";u.rate=0.95;
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.speak(u);
-      }
-    }catch(e){}
+  function beep(){
     try{
       var AC=window.AudioContext||window.webkitAudioContext;
-      if(AC){var ctx=speak._ctx||(speak._ctx=new AC());
-        if(ctx.state==="suspended")ctx.resume();
-        [880,1174].forEach(function(f,i){
+      if(!AC)return Promise.resolve(false);
+      var ctx=speak._ctx||(speak._ctx=new AC());
+      return ctx.resume().then(function(){
+        audioReady=ctx.state==="running";
+        [880,1174,880].forEach(function(f,i){
           var o=ctx.createOscillator(),g=ctx.createGain();
           o.frequency.value=f;o.connect(g);g.connect(ctx.destination);
-          g.gain.setValueAtTime(0.12,ctx.currentTime+i*0.18);
+          g.gain.setValueAtTime(0.14,ctx.currentTime+i*0.18);
           g.gain.exponentialRampToValueAtTime(0.001,
             ctx.currentTime+i*0.18+0.16);
           o.start(ctx.currentTime+i*0.18);
-          o.stop(ctx.currentTime+i*0.18+0.17);});}
-    }catch(e){}
+          o.stop(ctx.currentTime+i*0.18+0.17);});
+        return audioReady;
+      }).catch(function(){return false;});
+    }catch(e){return Promise.resolve(false);}
   }
+  function speak(text){
+    beep();
+    try{
+      if(window.speechSynthesis){
+        var u=new SpeechSynthesisUtterance(text);
+        u.lang="vi-VN";u.rate=0.95;u.volume=1;
+        var voices=window.speechSynthesis.getVoices()||[];
+        var vi=voices.filter(function(v){return /^vi/i.test(v.lang);})[0];
+        if(vi)u.voice=vi;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+        return true;
+      }
+    }catch(e){}
+    return false;
+  }
+  function unlockAudio(test){
+    return beep().then(function(ok){
+      audioReady=!!ok;
+      try{localStorage.setItem("vtWeighAudioReady",ok?"1":"0");}catch(e){}
+      if(test)speak("Loa Kho đã bật. Có đơn chờ cân sẽ đọc tại đây.");
+      paintWeighBanner();
+      return ok;
+    });
+  }
+  function paintWeighBanner(){
+    var old=document.getElementById("vtWeighBanner");
+    if(state.dept!=="kho"||!pendingWeigh.length){
+      if(old)old.remove();return;
+    }
+    var t=pendingWeigh[0];
+    if(!old){
+      old=document.createElement("div");old.id="vtWeighBanner";
+      old.className="vt-weigh-banner";document.body.appendChild(old);
+      old.addEventListener("click",function(e){
+        if(e.target.closest("[data-vt-audio-on]"))unlockAudio(true);
+        if(e.target.closest("[data-vt-weigh-open]")){
+          if(typeof go==="function")go("phieu-can");
+        }
+        if(e.target.closest("[data-vt-weigh-ack-banner]")){
+          var b=document.querySelector("[data-vt-weigh-ack]");
+          if(b)b.click();else if(typeof go==="function")go("phieu-can");
+        }
+      });
+    }
+    old.innerHTML='<div class="vt-weigh-banner-main">'
+      +ic("bell")+'<div><b>CÓ '+pendingWeigh.length
+      +' ĐƠN CHỜ CÂN</b><span>'+esc(t.id)+' · Sale '+esc(t.sale)
+      +' · '+esc(t.lines.map(function(l){return l.prod;}).join(", "))
+      +'</span></div></div>'
+      +'<div class="vt-weigh-banner-acts">'
+      +'<button type="button" class="btn primary sm" data-vt-audio-on>'
+      +ic("bell","sm")+(audioReady?"Thử loa":"Bật loa")+'</button>'
+      +'<button type="button" class="btn tinted sm" data-vt-weigh-open>'
+      +'Mở phiếu</button>'
+      +'<button type="button" class="btn primary sm" '
+      +'data-vt-weigh-ack-banner>Nhận cân</button></div>'
+      +(audioReady?"":'<div class="vt-weigh-audio-note">'
+        +'Trình duyệt chưa cho phát tiếng tự động · bấm Bật loa một lần</div>');
+  }
+  document.addEventListener("pointerdown",function(){
+    if(state.dept==="kho"&&!audioReady)unlockAudio(false);
+  },{once:true});
 
   /* ---------- THÔNG BÁO NEON THEO TÀI KHOẢN ---------- */
   function notifListRef(){
@@ -218,7 +277,11 @@
   }
   function announceWeigh(tickets){
     var dept=state.dept,myName=me().name||"";
-    var unacked=tickets.filter(function(t){return t.unacked;});
+    var unacked=tickets.filter(function(t){
+      return t.lines.some(function(l){return l.rawStatus==="waiting";})
+        &&!t.ackBy;});
+    pendingWeigh=dept==="kho"?unacked:[];
+    paintWeighBanner();
     if(dept==="kho"&&unacked.length){
       var fresh=unacked.filter(function(t){
         return !seenUnacked[t.id];});
@@ -226,7 +289,7 @@
       if(fresh.length||due){
         lastSpeakAt=Date.now();
         var t0=unacked[0];
-        speak("Có đơn chờ cân. Phiếu "+t0.id+" của Sale "+t0.sale
+        speak("Có "+unacked.length+" đơn chờ cân. Phiếu "+t0.id+" của Sale "+t0.sale
           +". "+t0.lines.map(function(l){return l.prod;}).join(", "));
         if(fresh.length)toast("warn","Có phiếu cân mới "+t0.id
           +" · Sale "+t0.sale+" · bấm Nhận cân");
@@ -262,9 +325,9 @@
     firstWeigh=false;
   }
   function injectAckButtons(){
-    if(state.dept!=="kho")return;
+    if(["kho","admin","giamdoc"].indexOf(state.dept)<0)return;
     (state.weighTickets||[]).filter(function(t){
-      return t.unacked;}).forEach(function(t){
+      return !t.ackBy&&t.lines.some(function(l){return l.rawStatus==="waiting";});}).forEach(function(t){
       document.querySelectorAll(".weigh-ticket").forEach(function(card){
         var head=card.querySelector(".weigh-ticket-head h4");
         if(!head||head.textContent.indexOf(t.id)<0)return;
@@ -455,19 +518,36 @@
         var fileId=photoState&&photoState.fileId||"";
         var photoUrl=photoState&&(photoState.photoUrl
           ||photoState.url)||"";
-        if(!fileId||!/^https:\/\/(drive|docs)\.google\.com\//
-            .test(photoUrl)){
-          toast("err","Cần chụp ảnh cân và chờ ảnh lưu xong "
-            +"trước khi bấm lưu");
+        var photoJob=window.vitotLatestPhotoJob
+          ?window.vitotLatestPhotoJob("weigh"):null;
+        var hasLocalPhoto=!!(photoState&&photoState.done
+          &&(photoState.url||photoJob));
+        if(!hasLocalPhoto){
+          toast("err","Cần chụp ảnh cân rõ sản phẩm và số cân");
           return "stop";}
+        var photoPending=!fileId;
         window.vitotApiFetch("/api/legacy/weigh/line/weigh",
           {lineId:line.lineId,qty:kg,photoFileId:fileId,
-           photoUrl:photoUrl})
+           photoUrl:photoPending?"":photoUrl,photoPending:photoPending,
+           code:t.id})
           .then(function(){
             if(typeof closeModal==="function")closeModal();
-            toast("ok","Đã cân xong "+line.prod+" · "
-              +String(kg).replace(".",",")
-              +" kg · đã báo Sale "+t.sale);
+            toast("ok","Đã lưu "+line.prod+" · "
+              +String(kg).replace(".",",")+" kg"
+              +(photoPending?" · ảnh đang lưu Drive nền"
+                :" · đã báo Sale "+t.sale));
+            if(photoPending&&photoJob&&window.vitotPhotoJobDone){
+              window.vitotPhotoJobDone(photoJob,function(up){
+                window.vitotApiFetch("/api/legacy/weigh/line/photo",
+                  {lineId:line.lineId,photoFileId:up.fileId,
+                   photoUrl:up.photoUrl,code:t.id})
+                .then(function(){toast("ok","Đã gắn ảnh cân vào phiếu "+t.id);
+                  weighSig="";loadWeigh();})
+                .catch(function(e){toast("err",
+                  "Phiếu cân đã lưu, chưa gắn được ảnh · "
+                  +((e&&e.message)||"thử lại ảnh"));});
+              });
+            }
             weighSig="";
             return Promise.all([loadWeigh(),loadNotifs()]);
           })

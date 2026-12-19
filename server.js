@@ -23,6 +23,122 @@ const { AsyncLocalStorage } = require('node:async_hooks');
 const { execFileSync } = require('node:child_process');
 const dataMetrics = new AsyncLocalStorage(); // đo lượt gọi/byte theo từng cổng
 
+const neonFeatureCtx = new AsyncLocalStorage();
+const neonBuckets = new Map();
+const NEON_GROUPS = { sale:'Sale', kho:'Kho', ship:'Ship', nhanvien:'Nhân viên' };
+function neonDayKey(ms) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Bangkok',
+    year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date(ms || Date.now()));
+}
+function neonBytes(v) {
+  try { return Buffer.byteLength(typeof v === 'string' ? v : JSON.stringify(v == null ? '' : v)); }
+  catch { return 0; }
+}
+function neonGroupKey(c) {
+  const id = String(c && c.id || '');
+  if (id.startsWith('env-')) return id.slice(4);
+  const label = typeof neonGroupOf === 'function' ? neonGroupOf(c) : '';
+  return Object.keys(NEON_GROUPS).find(k => NEON_GROUPS[k] === label) || '';
+}
+function neonTrack(c, sent, received, ms, error, query) {
+  if (/vitot_transfer_metrics/.test(String(query || ''))) return;
+  const dept = neonGroupKey(c); if (!dept) return;
+  const day = neonDayKey();
+  const feature = neonFeatureCtx.getStore() || 'Tải dữ liệu màn';
+  const key = day + '|' + dept + '|' + feature;
+  let b = neonBuckets.get(key);
+  if (!b) { b = { day, dept, feature, sent:0, received:0, queries:0, errors:0, ms:0 };
+    neonBuckets.set(key, b); }
+  b.sent += sent || 0; b.received += received || 0; b.queries++;
+  if (error) b.errors++;
+  b.ms += Math.max(0, ms || 0);
+}
+let neonFlushBusy = false;
+async function neonFlushMetrics() {
+  if (neonFlushBusy || !neonBuckets.size) return;
+  neonFlushBusy = true;
+  const rows = [...neonBuckets.values()]; neonBuckets.clear();
+  try {
+    for (const dept of Object.keys(NEON_GROUPS)) {
+      const mine = rows.filter(r => r.dept === dept);
+      const conn = typeof envNeonConn === 'function' ? envNeonConn(dept) : null;
+      if (!mine.length) continue;
+      if (!conn) { mine.forEach(r => neonBuckets.set(r.day+'|'+r.dept+'|'+r.feature, r)); continue; }
+      try {
+        await neonQuery(conn, `CREATE TABLE IF NOT EXISTS vitot_transfer_metrics (
+          day_key text NOT NULL, feature text NOT NULL,
+          sent_bytes bigint NOT NULL DEFAULT 0, received_bytes bigint NOT NULL DEFAULT 0,
+          queries bigint NOT NULL DEFAULT 0, errors bigint NOT NULL DEFAULT 0,
+          duration_ms bigint NOT NULL DEFAULT 0, updated_ms bigint NOT NULL DEFAULT 0,
+          PRIMARY KEY(day_key, feature))`, []);
+        for (const r of mine) {
+          await neonQuery(conn, `INSERT INTO vitot_transfer_metrics
+            (day_key,feature,sent_bytes,received_bytes,queries,errors,duration_ms,updated_ms)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+            ON CONFLICT(day_key,feature) DO UPDATE SET
+            sent_bytes=vitot_transfer_metrics.sent_bytes+EXCLUDED.sent_bytes,
+            received_bytes=vitot_transfer_metrics.received_bytes+EXCLUDED.received_bytes,
+            queries=vitot_transfer_metrics.queries+EXCLUDED.queries,
+            errors=vitot_transfer_metrics.errors+EXCLUDED.errors,
+            duration_ms=vitot_transfer_metrics.duration_ms+EXCLUDED.duration_ms,
+            updated_ms=EXCLUDED.updated_ms`,
+            [r.day, r.feature, r.sent, r.received, r.queries, r.errors, r.ms, Date.now()]);
+        }
+      } catch { mine.forEach(r => neonBuckets.set(r.day+'|'+r.dept+'|'+r.feature, r)); }
+    }
+  } finally { neonFlushBusy = false; }
+}
+setInterval(() => neonFlushMetrics().catch(() => {}), 20000).unref();
+async function neonTransferReport() {
+  await neonFlushMetrics().catch(() => {});
+  const today = neonDayKey();
+  const d7 = neonDayKey(Date.now() - 6 * 86400000);
+  const monthStart = today.slice(0, 7) + '-01';
+  const from = d7 < monthStart ? d7 : monthStart;
+  const groups = [];
+  for (const dept of Object.keys(NEON_GROUPS)) {
+    const conn = envNeonConn(dept);
+    let rows = [], error = '';
+    if (conn) {
+      try {
+        rows = await neonQuery(conn,
+          'SELECT day_key, feature, sent_bytes, received_bytes, queries, errors, duration_ms FROM vitot_transfer_metrics WHERE day_key >= $1 ORDER BY day_key, feature',
+          [from]);
+      } catch (e) {
+        if (!/does not exist|relation/i.test(String(e.message || e)))
+          error = String(e.message || e).slice(0, 180);
+      }
+    }
+    const all = rows.map(r => ({ day:String(r.day_key), dept, feature:String(r.feature),
+      sent:Number(r.sent_bytes)||0, received:Number(r.received_bytes)||0,
+      queries:Number(r.queries)||0, errors:Number(r.errors)||0, ms:Number(r.duration_ms)||0 }));
+    for (const b of neonBuckets.values()) if (b.dept === dept) all.push({ ...b });
+    const period = (start) => {
+      const mine = all.filter(r => r.day >= start && r.day <= today);
+      const sent = mine.reduce((a,r)=>a+r.sent,0);
+      const received = mine.reduce((a,r)=>a+r.received,0);
+      const queries = mine.reduce((a,r)=>a+r.queries,0);
+      const byFeature = {};
+      mine.forEach(r => { byFeature[r.feature] = (byFeature[r.feature]||0) + r.sent + r.received; });
+      const top = Object.entries(byFeature).sort((a,b)=>b[1]-a[1])[0] || null;
+      return { sent, received, total:sent+received, queries,
+        errors:mine.reduce((a,r)=>a+r.errors,0),
+        avgBytes:queries ? Math.round((sent+received)/queries) : 0,
+        topFeature:top ? { name:top[0], bytes:top[1] } : null };
+    };
+    const todayP = period(today);
+    groups.push({ key:dept, label:NEON_GROUPS[dept], configured:!!conn, error,
+      warningLimitBytes:100*1024*1024,
+      today:todayP, days7:period(d7), month:period(monthStart),
+      warningPct:Math.round(todayP.total/(100*1024*1024)*1000)/10 });
+  }
+  return { ok:true, measuredAt:new Date().toISOString(), today,
+    warningLimitMb:100,
+    note:'Số app đo từ byte SQL/tham số gửi và byte kết quả nhận ở máy chủ app; chưa gồm TLS/giao thức PostgreSQL và truyền nội bộ Neon. Mốc 100 MB/ngày mỗi Neon là cảnh báo vận hành của Vitot, không phải hạn mức Neon.',
+    neonLimitNote:'Hạn mức Neon Free thật tính riêng theo từng dự án trên Neon Console (truyền dữ liệu tháng, dung lượng lưu và CU-hrs); thanh 100 MB không thay số Neon Console.',
+    groups };
+}
+
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'dist');
 const INDEX_FILE = path.join(PUBLIC_DIR, 'index.html');
@@ -1212,7 +1328,7 @@ function neonConnStr(c) {
     : /^postgres(ql)?:\/\//i.test(c.address || '') ? c.address : '';
 }
 const neonPgPools = new Map();
-async function neonQueryPg(connStr, query, params) {
+async function neonQueryPg(connStr, query, params, conn) {
   let Pool;
   try { ({ Pool } = require('pg')); } catch { throw new Error('Thiếu thư viện pg phía máy chủ.'); }
   let pool = neonPgPools.get(connStr);
@@ -1223,8 +1339,17 @@ async function neonQueryPg(connStr, query, params) {
     pool.on('error', () => {});
     neonPgPools.set(connStr, pool);
   }
-  const r = await pool.query(query, params || []);
-  return r.rows || [];
+  const t0 = Date.now();
+  try {
+    const r = await pool.query(query, params || []);
+    if (conn) neonTrack(conn, neonBytes(query) + neonBytes(params || []),
+      neonBytes(r.rows || []), Date.now() - t0, false, query);
+    return r.rows || [];
+  } catch (e) {
+    if (conn) neonTrack(conn, neonBytes(query) + neonBytes(params || []),
+      neonBytes(String(e.message || e)), Date.now() - t0, true, query);
+    throw e;
+  }
 }
 async function neonQuery(c, query, params, dbName) {
   let connStr = neonConnStr(c);
@@ -1246,20 +1371,24 @@ async function neonQuery(c, query, params, dbName) {
       await assertPublicHost(host);
       endpoint = `https://${host}/sql`;
     }
+    const reqBody = JSON.stringify({ query, params: params || [] });
+    const t0 = Date.now();
     ({ res, text } = await fetchLimited(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Neon-Connection-String': connStr },
-      body: JSON.stringify({ query, params: params || [] })
+      body: reqBody
     }, 20000));
+    neonTrack(c, Buffer.byteLength(reqBody), Buffer.byteLength(text || ''),
+      Date.now() - t0, !(res.status >= 200 && res.status < 300), query);
   } catch (httpErr) {
-    return neonQueryPg(connStr, query, params);
+    return neonQueryPg(connStr, query, params, c);
   }
   const payload = parseMaybeJson(text);
   if (res.status < 200 || res.status >= 300) {
     /* v41: HTTP SQL có thể lỗi theo endpoint/pooler trong khi chuỗi
        pg trực tiếp (backend cũ dùng) vẫn tốt. Thử pg trước khi báo
        lỗi; chỉ lỗi SQL thật mới hiện đích danh. */
-    try { return await neonQueryPg(connStr, query, params); }
+    try { return await neonQueryPg(connStr, query, params, c); }
     catch (pgErr) {
       const msg = String(pgErr && pgErr.message || pgErr);
       if (/does not exist|permission denied|syntax error|invalid input/i.test(msg))
@@ -1581,6 +1710,12 @@ async function neonStaffWrite(action, rec, body) {
   await neonQuery(c, 'ALTER TABLE staff ADD COLUMN IF NOT EXISTS deleted_at timestamptz');
   await neonQuery(c, "ALTER TABLE staff ADD COLUMN IF NOT EXISTS deleted_by text NOT NULL DEFAULT ''");
   await neonQuery(c, "ALTER TABLE staff ADD COLUMN IF NOT EXISTS delete_reason text NOT NULL DEFAULT ''");
+  /* v64 (June): hồ sơ phụ lưu bền cùng dòng staff, tải lại form
+     Sửa nhân sự hiện sẵn dữ liệu đã nhập, không trống. */
+  for (const col of ['dob','address','gmail','joined','work_form',
+      'work_time','contract_type','contract_end','doc','doc_due'])
+    await neonQuery(c, `ALTER TABLE staff ADD COLUMN IF NOT EXISTS ${col} text NOT NULL DEFAULT ''`);
+  await neonQuery(c, "ALTER TABLE staff ADD COLUMN IF NOT EXISTS base_salary numeric NOT NULL DEFAULT 0");
   const name = String(rec.name || body.name || '').trim();
   const dept = staffDeptLabel(rec.dept || body.dept);
   const origName = String(body.origName || '').trim();
@@ -1642,6 +1777,18 @@ async function neonStaffWrite(action, rec, body) {
     ? 'Nghỉ' : 'Đang làm';
   const role = String(rec.role || body.role || '').trim();
   const phone = String(rec.phone || body.phone || '').trim();
+  const prof = {
+    dob:String(rec.dob || body.dob || '').slice(0,20),
+    address:String(rec.address || body.address || '').slice(0,240),
+    gmail:String(rec.gmail || body.gmail || body.email || '').slice(0,120),
+    joined:String(rec.joined || rec.startDate || body.joined || body.startDate || '').slice(0,20),
+    work_form:String(rec.workForm || rec.form || body.workForm || body.form || '').slice(0,40),
+    work_time:String(rec.workTime || body.workTime || '').slice(0,60),
+    contract_type:String(rec.contractType || body.contractType || '').slice(0,80),
+    contract_end:String(rec.contractEnd || body.contractEnd || '').slice(0,20),
+    doc:String(rec.doc || body.doc || '').slice(0,240),
+    doc_due:String(rec.docDue || body.docDue || '').slice(0,20),
+    base_salary:Number(rec.baseSalary != null ? rec.baseSalary : body.baseSalary) || 0 };
   const wantedId = staffSourceIdOf(rec) || staffSourceIdOf(body);
   /* Tìm dòng nguồn trước để biết tạo mới hay sửa và PIN đã có chưa.
      Chỉ đọc pin phía server để kiểm trùng/giải mã nội bộ, không trả ra. */
@@ -1684,15 +1831,24 @@ async function neonStaffWrite(action, rec, body) {
   }
   const storedPin = pinAutoIssued ? encryptStaffPin(autoPin) : null;
   if (cur) {
+    const profVals=[prof.dob,prof.address,prof.gmail,prof.joined,
+      prof.work_form,prof.work_time,prof.contract_type,
+      prof.contract_end,prof.doc,prof.doc_due,prof.base_salary];
     const rows = storedPin
       ? await neonQuery(c,
-        `UPDATE staff SET full_name=$1, dept=$2, role=$3, status=$4, phone=$5, pin=$6
-         WHERE legacy_id=$7 RETURNING legacy_id, row_no`,
-        [name, dept, role, status, phone, storedPin, cur.legacy_id])
+        `UPDATE staff SET full_name=$1, dept=$2, role=$3, status=$4, phone=$5, pin=$6,
+           dob=$7, address=$8, gmail=$9, joined=$10, work_form=$11,
+           work_time=$12, contract_type=$13, contract_end=$14,
+           doc=$15, doc_due=$16, base_salary=$17
+         WHERE legacy_id=$18 RETURNING legacy_id, row_no`,
+        [name, dept, role, status, phone, storedPin, ...profVals, cur.legacy_id])
       : await neonQuery(c,
-        `UPDATE staff SET full_name=$1, dept=$2, role=$3, status=$4, phone=$5
-         WHERE legacy_id=$6 RETURNING legacy_id, row_no`,
-        [name, dept, role, status, phone, cur.legacy_id]);
+        `UPDATE staff SET full_name=$1, dept=$2, role=$3, status=$4, phone=$5,
+           dob=$6, address=$7, gmail=$8, joined=$9, work_form=$10,
+           work_time=$11, contract_type=$12, contract_end=$13,
+           doc=$14, doc_due=$15, base_salary=$16
+         WHERE legacy_id=$17 RETURNING legacy_id, row_no`,
+        [name, dept, role, status, phone, ...profVals, cur.legacy_id]);
     const legacyId = rows[0].legacy_id;
     return { source: 'neon-nhanvien', created: false, legacyId,
       sourceId: legacyId, rowNo: Number(rows[0].row_no) || null,
@@ -1702,9 +1858,15 @@ async function neonStaffWrite(action, rec, body) {
   const rowNo = (Number(mx[0] && mx[0].m) || 1) + 1;
   const legacyId = 'staff-r' + rowNo;
   const rows = await neonQuery(c,
-    `INSERT INTO staff (row_no, legacy_id, full_name, dept, role, pin, status, phone)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING legacy_id, row_no`,
-    [rowNo, legacyId, name, dept, role, storedPin, status, phone]);
+    `INSERT INTO staff (row_no, legacy_id, full_name, dept, role, pin, status, phone,
+       dob, address, gmail, joined, work_form, work_time,
+       contract_type, contract_end, doc, doc_due, base_salary)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+     RETURNING legacy_id, row_no`,
+    [rowNo, legacyId, name, dept, role, storedPin, status, phone,
+     prof.dob, prof.address, prof.gmail, prof.joined, prof.work_form,
+     prof.work_time, prof.contract_type, prof.contract_end, prof.doc,
+     prof.doc_due, prof.base_salary]);
   return { source: 'neon-nhanvien', created: true,
     legacyId: rows[0].legacy_id, sourceId: rows[0].legacy_id,
     rowNo: Number(rows[0].row_no) || rowNo,
@@ -3218,7 +3380,12 @@ async function collectOneConnection(c, wantedKeys, force) {
   const t0 = Date.now();
   const base = { connId:c.id, type:c.type, name:c.name || CONN_TYPES[c.type] || c.type,
     dept:isNeonConn(c) ? neonDeptOf(c) : '', keys };
-  return dataMetrics.run(stats, async () => {
+  const feature = keys.some(k=>k.startsWith('db.kho')) ? 'Kho'
+    : keys.some(k=>k.startsWith('db.sale')) ? 'Sale'
+    : keys.some(k=>k.startsWith('db.ship')) ? 'Ship / Vận đơn'
+    : keys.some(k=>k.startsWith('hr.')) ? 'Nhân sự / Lịch'
+    : 'Tải dữ liệu màn';
+  return neonFeatureCtx.run(feature, () => dataMetrics.run(stats, async () => {
     let selected = selectedScopesOf(c);
     const cacheKeyOf = sel => c.id + '|' + keys.slice().sort().join(',')
       + '|' + sel.map(x=>x.id).join(',') + '|' + bangkokParts().dateKey;
@@ -3303,7 +3470,7 @@ async function collectOneConnection(c, wantedKeys, force) {
       at:new Date(hit.at).toISOString(), cached,
       ms:Date.now()-t0, apiCalls:stats.apiCalls, responseBytes:stats.responseBytes },
       value:hit.value };
-  });
+  }));
 }
 const envNeonConnCache = new Map();
 async function collectDatasets(data, wantedKeys, force) {
@@ -4388,6 +4555,33 @@ async function handleWorkflow(req,res,url){
     }
     if(JSON.stringify(payload).length>180000)
       return fail(413,'Dữ liệu form quá lớn, chưa lưu được.');
+    /* v63 KHẨN (June): Admin khóa lịch thì client cũ không F5
+       vẫn sửa lịch qua snapshot dùng chung (calModes/...) — lỗ
+       hổng. Server là chốt cuối: nhân viên thường ghi khi khóa
+       thì mọi khóa lịch trong snapshot bị giữ nguyên giá trị
+       máy chủ đang có, phần lưu khác vẫn đi, đáp gắn cờ để
+       client hoàn giao diện + báo khóa ngay. */
+    let scheduleBlocked=false;
+    if(!isAdminLike(user)&&!schedulePolicy(data).open){
+      const SCHED_KEYS=['calModes','wsCalModes','calRegistered',
+        'scheduleWeek','workForms','shiftTimes','saleShiftCodes',
+        'otList','schedPending'];
+      const privKey0=user.dept+':'+screen+':state';
+      const priv0=w.records.find(x=>x.key===privKey0&&!x.deleted);
+      const groups=[[payload.state,rec&&rec.payload&&rec.payload.state],
+        [payload.privateState,priv0&&priv0.payload&&priv0.payload.state]];
+      for(const [incoming,current] of groups){
+        if(!incoming||typeof incoming!=='object')continue;
+        for(const k of SCHED_KEYS){
+          if(!(k in incoming))continue;
+          const cur=current?current[k]:undefined;
+          if(JSON.stringify(incoming[k])!==JSON.stringify(cur))
+            scheduleBlocked=true;
+          if(cur===undefined)delete incoming[k];
+          else incoming[k]=structuredClone(cur);
+        }
+      }
+    }
     if(!rec){
       rec={id:'BG-'+String(++w.seq.record).padStart(4,'0'),key,
         dept:user.dept,screen,collection,createdBy:user.name,createdAt:now,history:[]};
@@ -4439,7 +4633,9 @@ async function handleWorkflow(req,res,url){
         await syncDevicePolicy(req,true,sys.security).catch(()=>null);
       }
     }
-    return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data)});
+    return sendJson(req,res,200,{ok:true,record:rec,
+      scheduleBlocked,schedulePolicy:schedulePolicy(data),
+      ...wfPublic(w,user,data)});
   }
   if(act==='improvement-create'||act==='improvement-decide'
      ||act==='improvement-delete'){
@@ -4684,11 +4880,19 @@ async function handleSchedulePolicy(req,res){
   wfLog(w,user,"schedule-policy",body.open?"Mở đăng kí lịch":"Khóa đăng kí lịch","Admin bật/tắt trực tiếp");
   connAudit(user,body.open?"Mở đăng kí lịch":"Khóa đăng kí lịch",null,"Admin bật/tắt trực tiếp");
   await connSaveAndWait();
-  /* Đồng bộ backend cũ: manual open/closed, không auto thứ 7. */
-  try{const sess=getSession(req);
-    if(sess&&sess.rec&&sess.rec.token)
-      await upstream(req,'POST','/api/sale/schedule-window',
-        {mode:'manual',open:body.open},sess.rec.token);
+  /* Đồng bộ backend cũ qua kênh nội bộ (v63): trước đây mượn
+     token Admin gọi schedule-window, tài khoản June Quản trị +
+     vai trò Admin có thể bị backend cũ từ chối im lặng nên
+     legacy vẫn mở. Nay secret nội bộ + loopback, và cầu legacy
+     ở dưới tự chặn theo chính sách máy chủ này bất kể đồng bộ. */
+  try{
+    if(LEGACY_INTERNAL){
+      const up=await upstream(req,'POST','/api/internal/schedule-policy',
+        {open:body.open,by:user.name},null,
+        {'X-Vitot-Internal':INTERNAL_SYNC_SECRET});
+      if(up.status<200||up.status>=300)
+        console.error('[schedule-policy sync] HTTP',up.status);
+    }
   }catch(e){console.error('[schedule-policy sync]',e&&e.message);}
   return sendJson(req,res,200,{ok:true,schedulePolicy:schedulePolicy(data)});
 }
@@ -4825,6 +5029,19 @@ async function mergeLegacyStaff(req, sess, datasets) {
         dept:String(x.boPhan || x.dept || base.dept || ''),
         role:String(x.role || base.role || ''),
         phone:String(x.phone || base.phone || ''),
+        dob:String(x.dob || base.dob || ''),
+        address:String(x.address || base.address || ''),
+        gmail:String(x.gmail || base.gmail || ''),
+        joined:String(x.joined || x.startDate || base.joined || base.startDate || ''),
+        startDate:String(x.startDate || x.joined || base.startDate || base.joined || ''),
+        workForm:String(x.workForm || x.form || base.workForm || base.form || ''),
+        form:String(x.form || x.workForm || base.form || base.workForm || ''),
+        workTime:String(x.workTime || base.workTime || ''),
+        baseSalary:Number(x.baseSalary != null ? x.baseSalary : base.baseSalary) || 0,
+        contractType:String(x.contractType || base.contractType || ''),
+        contractEnd:String(x.contractEnd || base.contractEnd || ''),
+        doc:String(x.doc || base.doc || ''),
+        docDue:String(x.docDue || base.docDue || ''),
         status:x.active === false ? 'Nghỉ việc' : 'Đang làm',
         pinStatus:String(x.pinStatus || base.pinStatus || 'Chưa đặt'),
         keyStatus:hasKey ? 'Đã cài' : (base.keyStatus || 'Chưa cài'),
@@ -4996,6 +5213,9 @@ async function handleConnections(req, res, url) {
         : 'CẢNH BÁO: cổng đang lưu tạm trên máy chủ — mỗi lần cập nhật máy chủ cổng có thể mất, phải gắn lại API Key. Đặt biến môi trường DATABASE_URL_NHAN_VIEN (chuỗi Neon sẵn có) trên Render 1 lần để lưu bền.'
     }
   });
+  if (p === '/api/connections/neon-transfer' && req.method === 'GET') {
+    return sendJson(req, res, 200, await neonTransferReport());
+  }
   if (p === '/api/connections/neon-health' && req.method === 'GET') {
     return sendJson(req, res, 200, await neonHealthReport(data));
   }
@@ -5503,6 +5723,29 @@ async function handleLegacy(req,res,url){
     body=await readBody(req,/\/api\/(drive\/photo|kho\/photo|kho\/slip-photo|weigh\/photo|sale\/promos\/photo|ship-pos\/bill-photo|delivery\/photo)$/.test(target.split('?')[0])?4*1024*1024:1024*1024).catch(err=>({__err:err.message}));
     if(body.__err) return sendJson(req,res,400,{error:body.__err});
   }
+  /* v63 KHẨN: chính sách khóa lịch máy chủ chặn mọi ghi lịch
+     của nhân viên qua cầu legacy, kể cả client cũ chưa F5 và
+     kể cả backend cũ chưa đồng bộ. Quản lí đăng kí HỘ người
+     khác (forName khác mình) giữ nguyên; tự đăng kí thì khóa. */
+  {
+    const targetPath=target.split('?')[0];
+    const SCHED_WRITE=['/api/sale/schedule','/api/work-schedule',
+      '/api/att/mode','/api/sale/ot'];
+    if(req.method==='POST'&&SCHED_WRITE.includes(targetPath)
+        &&!isAdminLike(user)){
+      let data=null; try{data=connLoad();}catch{}
+      if(data&&!schedulePolicy(data).open){
+        const forName=String((body&&body.forName)||'').trim();
+        const byManager=forName&&forName!==user.name
+          &&(/quản lí|quản lý|giám sát|manager|supervisor/i.test(String(user.role||''))
+            ||['hcns','giamdoc'].includes(user.dept));
+        if(!byManager)
+          return sendJson(req,res,403,{ok:false,code:'SCHEDULE_LOCKED',
+            error:'Đăng kí lịch đang khóa, liên hệ quản lí.',
+            schedulePolicy:schedulePolicy(data)});
+      }
+    }
+  }
   try{
     /* v44 mắt/Copy không báo chưa có mã nguồn: client gửi kèm
        tên+bộ phận; mã thiếu/không phải mã nguồn thì tra /api/staff
@@ -5612,7 +5855,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === '/api/workflow') {
-    handleWorkflow(req, res, url).catch(err => {
+    neonFeatureCtx.run('Luồng vận hành', () => handleWorkflow(req, res, url)).catch(err => {
       console.error('[workflow]', err && err.message);
       if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
     });
@@ -5637,14 +5880,14 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === '/api/data' && req.method === 'GET') {
-    handleData(req, res, url).catch(err => {
+    neonFeatureCtx.run('Tải dữ liệu màn', () => handleData(req, res, url)).catch(err => {
       console.error('[data]', err && err.message);
       if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
     });
     return;
   }
   if (url.pathname.startsWith('/api/connections')) {
-    handleConnections(req, res, url).catch(err => {
+    neonFeatureCtx.run('Cài đặt / Kết nối', () => handleConnections(req, res, url)).catch(err => {
       console.error('[connections]', err && err.message);
       if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
     });

@@ -114,9 +114,6 @@
       return;
     }
     if(sub){
-      if(window.vitotDrivePending&&window.vitotDrivePending()>0){
-        toast("Ảnh đang lưu lên Google Drive, chờ xong rồi gửi.","warn");return;
-      }
       var v=function(id){var el=document.getElementById(id);
         return el?el.value.trim():"";};
       var pfile=document.getElementById("impPhotoInput");
@@ -124,11 +121,20 @@
         toast("Điền tiêu đề và bất cập đang gặp.","err");return;
       }
       sub.disabled=true;
-      window.vitotApiFetch("/api/workflow",{action:"improvement-create",
+      var impJob=window.vitotLatestPhotoJob
+        ?window.vitotLatestPhotoJob("improvement"):null;
+      var sendImp=function(up){
+        return window.vitotApiFetch("/api/workflow",{action:"improvement-create",
         title:v("impTitle"),category:v("impCat"),detail:v("impDetail"),
         impact:v("impImpact"),suggestion:v("impSug"),
-        photoFileId:pfile?pfile.dataset.vtDriveFile||"":"",
-        photoUrl:pfile?pfile.dataset.vtDriveUrl||"":""})
+        photoFileId:up?up.fileId:(pfile?pfile.dataset.vtDriveFile||"":""),
+        photoUrl:up?up.photoUrl:(pfile?pfile.dataset.vtDriveUrl||"":"")});
+      };
+      var impPromise=(impJob&&!impJob.result)
+        ?(toast("Đóng góp sẽ gửi ngay khi ảnh lưu xong nền.","info"),
+          impJob.promise.then(sendImp))
+        :sendImp(null);
+      impPromise
       .then(function(j){
         items=(j&&j.improvements)||items;
         toast("Đã gửi đóng góp cải tiến.","ok");

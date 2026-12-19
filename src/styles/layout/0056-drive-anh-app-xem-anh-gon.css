@@ -1,6 +1,6 @@
 /* v55/v56 Drive ảnh app + khung xem ảnh gọn */
 body.vt-photo-open{overflow:hidden}
-.vt-photo-viewer{position:fixed;inset:0;z-index:3000;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(15,23,18,.62);box-sizing:border-box}
+.vt-photo-viewer{position:fixed;inset:0;z-index:11000;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(15,23,18,.62);box-sizing:border-box}
 .vt-photo-card{width:min(920px,96vw);max-height:94dvh;display:flex;flex-direction:column;background:#fff;color:#17231B;border-radius:14px;box-shadow:0 18px 55px rgba(0,0,0,.28);overflow:hidden;box-sizing:border-box}
 .vt-photo-head{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border-bottom:1px solid #E3EBE4;flex:none}
 .vt-photo-titles{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
@@ -34,3 +34,18 @@ body.vt-photo-open{overflow:hidden}
 }
 
 .vt-drive-status{display:block!important;margin-top:3px;font-size:12.5px;line-height:1.45;color:#526158;overflow-wrap:anywhere}
+
+/* v65 ảnh chụp hiện ngay, lưu Drive nền */
+.vt-photo-job{display:flex;align-items:center;gap:10px;margin:8px 0;padding:8px;background:#fff;border:1px solid #D8E3DA;border-radius:12px;box-shadow:0 4px 16px rgba(23,35,27,.08);box-sizing:border-box;max-width:100%}
+.vt-photo-job-thumb{width:58px;height:58px;flex:none;padding:0;border:0;border-radius:10px;overflow:hidden;background:#EEF3EF;cursor:pointer}
+.vt-photo-job-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.vt-photo-job-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.vt-photo-job-main b{font-size:13.5px;color:#17231B}
+.vt-photo-job-status{font-size:12.5px;font-weight:650;color:#8A5A00}
+.vt-photo-job-status.done{color:#176B3A}.vt-photo-job-status.error{color:#B3261E}
+.vt-photo-job .btn{min-height:30px;flex:none}
+.vt-photo-job-tray{position:fixed;right:14px;bottom:76px;z-index:10500;width:min(390px,calc(100vw - 24px))}
+.vt-photo-job-tray .vt-photo-job{margin:0}
+@media(max-width:767px){.vt-photo-job{gap:8px;padding:7px}.vt-photo-job-thumb{width:50px;height:50px}.vt-photo-job .btn{padding-inline:9px}.vt-photo-job-tray{right:12px;bottom:72px}}
+
+.vt-photo-job [hidden]{display:none!important}

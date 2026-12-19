@@ -48,3 +48,10 @@
   .vt-weigh-custom label{flex:1 1 0}
   .vt-weigh-custom input{flex:1;min-width:0}
 }
+
+.vt-weigh-banner{position:fixed;z-index:10010;top:12px;left:50%;transform:translateX(-50%);width:min(760px,calc(100vw - 24px));background:#B3261E;color:#fff;border:2px solid #7F1D1D;border-radius:14px;box-shadow:0 14px 40px rgba(127,29,29,.35);padding:10px 12px;box-sizing:border-box}
+.vt-weigh-banner-main{display:flex;gap:10px;align-items:flex-start}.vt-weigh-banner-main .ic{width:24px;height:24px;flex:none}
+.vt-weigh-banner-main b{display:block;font-size:16px}.vt-weigh-banner-main span{display:block;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+.vt-weigh-banner-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}.vt-weigh-banner-acts .btn{min-height:32px}
+.vt-weigh-audio-note{font-size:12.5px;font-weight:700;margin-top:7px}
+@media(max-width:767px){.vt-weigh-banner{top:8px}.vt-weigh-banner-main b{font-size:15px}}

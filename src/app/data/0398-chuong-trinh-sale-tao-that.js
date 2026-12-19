@@ -201,9 +201,29 @@
       body.id=editing.id;body.source=editing.source;
       body.legacyId=editing.legacyId;
     }
-    window.vitotApiFetch(editing
+    var promoJob=window.vitotLatestPhotoJob
+      ?window.vitotLatestPhotoJob("sale-promo"):null;
+    var sendPromo=function(up){
+      if(up){body.photoFileId=up.fileId;body.photoUrl=up.photoUrl;}
+      return window.vitotApiFetch(editing
         ?"/api/legacy/sale/promos/update":"/api/legacy/sale/promos",
-      body)
+      body);
+    };
+    if(promoJob&&!promoJob.result){
+      closeModal();
+      toast("info","Chương trình đang lưu · ảnh lưu Drive nền");
+      promoJob.promise.then(sendPromo).then(function(){
+        toast("ok","Đã lưu chương trình kèm ảnh Drive");
+        loadPromos(true);
+      }).catch(function(err){
+        toast("err","Ảnh chưa lưu được, chương trình chưa gửi · "
+          +((err&&err.message)||"bấm Thử lại ở thẻ ảnh"));
+        if(window.vitotPhotoJobDone)window.vitotPhotoJobDone(promoJob,
+          function(up){sendPromo(up).then(function(){loadPromos(true);});});
+      });
+      return "stop";
+    }
+    sendPromo(null)
     .then(function(){
       closeModal();
       toast("ok",(editing?"Đã sửa":"Đã tạo")+" chương trình “"

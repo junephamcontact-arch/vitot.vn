@@ -4,7 +4,7 @@
    v56: xem ảnh bill/kho/cân trong khung gọn contain PC/Mobile,
    không sổ panel lớn, đóng X/nền/Esc. */
 (function(){
-  var pending=0,lastUpload=null,driveStatus=null,driveBusy=false,
+  var pending=0,lastUpload=null,photoJobs=[],jobSeq=0,driveStatus=null,driveBusy=false,
       driveLoaded=false,viewerState=null,lastFocus=null;
   function kindLabel(kind){
     return {bill:"Ảnh bill",weigh:"Ảnh cân",kho:"Ảnh kho",
@@ -67,26 +67,106 @@
       img.src=url;
     });
   }
-  function upload(file,kind,ref){
-    pending++;
-    return compress(file,kind).then(function(dataUrl){
+  function jobStatus(job,text,stateName){
+    job.state=stateName;
+    if(job.card){
+      var el=job.card.querySelector("[data-vt-photo-status]");
+      if(el){el.textContent=text;el.className="vt-photo-job-status "+stateName;}
+      var retry=job.card.querySelector("[data-vt-photo-retry-job]");
+      if(retry)retry.hidden=stateName!=="error";
+    }
+  }
+  function moveJobToTray(job){
+    if(!job.card||job.card.closest(".vt-photo-job-tray"))return;
+    var tray=document.querySelector(".vt-photo-job-tray");
+    if(!tray){tray=document.createElement("div");tray.className="vt-photo-job-tray";
+      document.body.appendChild(tray);}
+    tray.appendChild(job.card);
+  }
+  function makeJobCard(job,input){
+    var card=document.createElement("div");
+    card.className="vt-photo-job";card.dataset.vtPhotoJob=job.id;
+    card.innerHTML='<button type="button" class="vt-photo-job-thumb" '
+      +'data-vt-photo-view-job aria-label="Xem ảnh vừa chụp">'
+      +'<img src="'+job.localUrl+'" alt="Ảnh vừa chụp"></button>'
+      +'<div class="vt-photo-job-main"><b>'+esc(kindLabel(job.kind))+'</b>'
+      +'<span data-vt-photo-status class="vt-photo-job-status saving">Đang lưu Drive…</span></div>'
+      +'<button type="button" class="btn tinted sm" data-vt-photo-view-job>'
+      +ic("img","sm")+'Xem ảnh</button>'
+      +'<button type="button" class="btn gray sm" data-vt-photo-retry-job hidden>'
+      +ic("refresh","sm")+'Thử lại</button>';
+    job.card=card;
+    var anchor=input.closest(".photo-box,.vt-imp-photo-row,.vt-drive-upload-row")
+      ||input.parentElement;
+    if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(card,anchor.nextSibling);
+    else document.body.appendChild(card);
+    card.addEventListener("click",function(e){
+      if(e.target.closest("[data-vt-photo-view-job]")){
+        openViewer([{kind:job.kind,src:job.localUrl,
+          fileId:job.result?job.result.fileId:"",
+          photoUrl:job.result?job.result.photoUrl:""}],
+          kindLabel(job.kind),
+          job.state==="saving"?"Đang lưu Drive nền · xem bản vừa chụp"
+            :job.state==="error"?"Chưa lưu được Drive · xem bản vừa chụp"
+            :"Đã lưu Google Drive");
+      }
+      if(e.target.closest("[data-vt-photo-retry-job]"))startJob(job);
+    });
+  }
+  function startJob(job){
+    if(job.state==="saving")return job.promise;
+    pending++;jobStatus(job,"Đang lưu Drive…","saving");
+    job.promise=compress(job.file,job.kind).then(function(dataUrl){
       return window.vitotApiFetch("/api/legacy/drive/photo",
-        {kind:kind,ref:ref||"",dataUrl:dataUrl},{timeout:60000});
+        {kind:job.kind,ref:job.ref||"",dataUrl:dataUrl},{timeout:60000});
     }).then(function(j){
       pending--;
-      lastUpload={kind:kind,fileId:j.fileId,photoUrl:j.photoUrl||j.webViewLink,
-        viewUrl:j.viewUrl||viewUrl(kind,j.fileId),folderPath:j.folderPath||"",
-        at:Date.now()};
-      toast("ok","Đã lưu ảnh vào Google Drive · "+(j.folderPath||kindLabel(kind)));
-      return lastUpload;
+      job.result={kind:job.kind,fileId:j.fileId,
+        photoUrl:j.photoUrl||j.webViewLink,
+        viewUrl:j.viewUrl||viewUrl(job.kind,j.fileId),
+        folderPath:j.folderPath||"",at:Date.now()};
+      lastUpload=job.result;
+      jobStatus(job,"Đã lưu Drive","done");
+      if(job.input){job.input.dataset.vtDriveFile=j.fileId;
+        job.input.dataset.vtDriveUrl=job.result.photoUrl;}
+      (job.callbacks||[]).slice().forEach(function(fn){
+        try{fn(job.result,job);}catch(e){}});
+      setTimeout(function(){
+        if(job.card&&job.card.closest(".vt-photo-job-tray"))job.card.remove();
+      },3500);
+      return job.result;
     }).catch(function(e){
-      pending--;
-      toast("err",(e&&e.message)||"Chưa lưu được ảnh lên Google Drive, đã báo Admin");
+      pending--;job.error=e;
+      jobStatus(job,"Lỗi lưu Drive · bấm Thử lại","error");
+      moveJobToTray(job);
       throw e;
     });
+    job.promise.catch(function(){});
+    return job.promise;
+  }
+  function upload(file,kind,ref,input){
+    var job={id:"photo-"+(++jobSeq),file:file,kind:kind,ref:ref||"",
+      input:input||null,localUrl:URL.createObjectURL(file),
+      state:"new",callbacks:[],at:Date.now()};
+    photoJobs.push(job);
+    if(input){input.dataset.vtPhotoJob=job.id;
+      delete input.dataset.vtDriveFile;delete input.dataset.vtDriveUrl;
+      makeJobCard(job,input);}
+    startJob(job);
+    return job.promise;
   }
   window.vitotDriveUpload=upload;
   window.vitotDrivePending=function(){return pending;};
+  window.vitotLatestPhotoJob=function(kind){
+    for(var i=photoJobs.length-1;i>=0;i--)
+      if(!kind||photoJobs[i].kind===kind)return photoJobs[i];
+    return null;
+  };
+  window.vitotPhotoJobDone=function(job,fn){
+    if(!job)return;
+    if(job.result){fn(job.result,job);return;}
+    job.callbacks.push(fn);
+  };
 
   /* ---------- Khung xem ảnh gọn ---------- */
   function closeViewer(){
@@ -326,12 +406,9 @@
     var title=(document.getElementById("modalTitle")||{}).textContent||"";
     var ref=(title.match(/[A-Z]{2,}-[\w-]+|\d{5,}/)||[])[0]||"";
     input.dataset.vtDriveKind=kind;
-    upload(input.files[0],kind,ref).then(function(up){
+    upload(input.files[0],kind,ref,input).then(function(up){
       input.dataset.vtDriveFile=up.fileId;
       input.dataset.vtDriveUrl=up.photoUrl;
-      var scope=input.closest(".modal")||document;
-      scope.querySelectorAll(".proof-preview,.bill-capture-preview")
-        .forEach(function(img){img.src=up.viewUrl;});
       if(kind==="sale-promo"){
         var f=document.getElementById("f_img");
         if(f)f.value=up.photoUrl;
@@ -342,9 +419,9 @@
   document.addEventListener("click",function(e){
     var ok=e.target.closest&&e.target.closest("#modalOk");
     if(ok&&pending>0){
-      e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
-      toast("warn","Ảnh đang lưu lên Google Drive, chờ xong rồi bấm lưu");
-      return;
+      photoJobs.filter(function(j){return j.state==="saving";})
+        .forEach(moveJobToTray);
+      toast("info","Đã lưu phiếu · ảnh đang lưu Drive nền");
     }
     if(ok&&lastUpload&&Date.now()-lastUpload.at<600000){
       var up=lastUpload;
@@ -370,6 +447,19 @@
   if(typeof formSaveHook==="function"){
     var origHook=formSaveHook;
     formSaveHook=function(name,arg,v,photoState){
+      var job=window.vitotLatestPhotoJob();
+      if(job&&!job.result&&Date.now()-job.at<600000){
+        window.vitotPhotoJobDone(job,function(up){
+          if(photoState){photoState.url=up.viewUrl;photoState.fileId=up.fileId;
+            photoState.photoUrl=up.photoUrl;photoState.done=true;}
+          (state.shipProofBills||[]).forEach(function(b){
+            if(/^blob:/.test(String(b[2]||""))){b[2]=up.viewUrl;b[3]=up.fileId;}});
+          (state.stockSlips||[]).forEach(function(x){
+            if(/^blob:/.test(String(x.photo||""))){
+              x.photo=up.viewUrl;x.photoFileId=up.fileId;x.photoUrl=up.photoUrl;}});
+          if(typeof renderScreen==="function")renderScreen({preserve:true});
+        });
+      }
       if(lastUpload&&Date.now()-lastUpload.at<600000){
         if(photoState&&(photoState.done||photoState.url)){
           photoState.url=lastUpload.viewUrl;

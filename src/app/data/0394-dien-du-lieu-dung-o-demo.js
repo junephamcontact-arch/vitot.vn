@@ -213,6 +213,13 @@
           name:r.full_name||r.name||r.staff_name||"",
           dept:r.dept||r.department||r.bo_phan||"",
           role:r.role||r.position||"",phone:r.phone||"",
+          dob:r.dob||r.date_of_birth||r.ngay_sinh||"",
+          address:r.address||r.dia_chi||"",
+          gmail:r.gmail||r.work_email||r.email||"",
+          joined:r.joined||r.start_date||r.ngay_vao_lam||"",
+          startDate:r.start_date||r.joined||r.ngay_vao_lam||"",
+          workTime:r.work_time||r.workTime||"",
+          baseSalary:r.base_salary||r.baseSalary||0,
           status:r.status||(r.active===false?"Nghỉ việc":"Đang làm"),
           pinStatus:r.pinStatus||r.pin_status
             ||(r.pin_set?"Đã đặt":"Chưa đặt"),
@@ -242,7 +249,8 @@
         contractEnd:r.contractEnd?dmy(r.contractEnd):"—",
         contractType:r.contractType||"",doc:r.doc||"Chưa rõ hồ sơ",
         phone:r.phone||"",dob:r.dob||"",address:r.address||"",
-        gmail:r.gmail||"",startDate:r.startDate||r.joined||"",
+        gmail:r.gmail||"",joined:r.joined||r.startDate||"",
+        startDate:r.startDate||r.joined||"",
         workTime:r.workTime||"",baseSalary:num(r.baseSalary),
         status:r.status||"",
         employmentStatus:/nghỉ|nghi/i.test(String(r.status||r.employmentStatus||""))
@@ -1055,6 +1063,31 @@
       }
       window.vitotApiFetch("/api/workflow",body).then(function(j){
         if(j&&j.records)workflow=j;
+        /* v63: server chặn ghi lịch khi Admin đã khóa (client
+           cũ chưa kịp biết) — hoàn đúng các khóa lịch từ bản
+           ghi máy chủ trả về, khóa nút/form và báo ngay, không
+           để giao diện hiện lịch đã sửa giả. */
+        if(j&&j.scheduleBlocked){
+          state.schedOpen=false;
+          var shared=(j.records||[]).filter(function(r){
+            return r.collection==="shared-state"&&!r.deleted; })[0];
+          var saved=shared&&shared.payload&&shared.payload.state;
+          ["calModes","wsCalModes","calRegistered","scheduleWeek",
+           "workForms","shiftTimes","saleShiftCodes","otList",
+           "schedPending"].forEach(function(k){
+            if(saved&&saved[k]!==undefined)state[k]=saved[k];
+          });
+          if(window.vitotPaintScheduleControls)
+            window.vitotPaintScheduleControls(false);
+          if(typeof toast==="function")
+            toast("err","Đăng kí lịch đang khóa, liên hệ quản lí");
+          if(typeof renderPreservingScroll==="function")
+            renderPreservingScroll();
+          else if(typeof renderScreen==="function")
+            renderScreen({preserve:true});
+          if(window.vitotPaintScheduleControls)
+            window.vitotPaintScheduleControls(false);
+        }
       }).catch(function(e){
         if(typeof toast==="function")
           toast("err","Chưa lưu được: "+(e.message||e));
@@ -1119,13 +1152,16 @@
         var f=fields||{};
         var src=state.__staffEditSource||{};
         var isEdit=/Sửa nhân sự/.test(String(label||kind||""));
-        if(f.name)body={action:"staff-upsert",name:f.name,
+        /* v64: tên/vai trò để trống khi sửa = giữ nguyên cũ,
+           vẫn gửi staff-upsert để các trường khác lưu được. */
+        if(f.name||f.__origName)body={action:"staff-upsert",
+          name:f.name||f.__origName,
           id:isEdit?(src.sourceId||""):"",
           sourceId:isEdit?(src.sourceId||""):"",
           origName:f.__origName||(isEdit?src.origName||"":""),
           origDept:isEdit?(src.origDept||f.__origDept||""):"",
           origRole:isEdit?(src.origRole||f.__origRole||""):"",
-          dept:f.dept||"",role:f.role||"",
+          dept:f.dept||"",role:f.role||f.__origRole||"",
           phone:f.phone||"",dob:f.dob||"",address:f.address||"",
           gmail:f.gmail||"",joined:f.joined||"",
           employmentStatus:f.employmentStatus||"",

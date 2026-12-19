@@ -525,6 +525,8 @@ function hrFmtDate(d){
   return z(d.getDate())+"/"+z(d.getMonth()+1)+"/"+d.getFullYear();
 }
 function hrIsoOf(s){
+  var iso=String(s||"").slice(0,10);
+  if(/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
   var d=hrParseDate(s); if(!d) return "";
   function z(n){ return (n<10?"0":"")+n; }
   return d.getFullYear()+"-"+z(d.getMonth()+1)+"-"+z(d.getDate());
@@ -1810,20 +1812,23 @@ function hrOpenEditStaff(arg){
     sourceId:p.sourceId||p.legacyId||p.id||"",
     origName:p.name,origDept:p.dept,origRole:p.role};
   var depts=hrDeptOptions();
+  /* v64 (June): trường đã có dữ liệu hiện sẵn để cập nhật,
+     tất cả trường mở, không trường nào bắt buộc khi sửa. */
   var fields=[
-    ["name","Tên tài khoản nhân sự","text",p.name,"",1],
+    ["name","Tên tài khoản nhân sự","text",p.name,""],
     ["dept","Bộ phận","select",
       depts.map(function(d){ return d.label; }),
       hrDeptLabel(p.dept)],
-    ["role","Vai trò","text",p.role,"",1],
+    ["role","Vai trò","text",p.role||"",""],
     ["phone","SĐT","tel",p.phone||"",
       "Ví dụ: 0912 345 678"],
-    ["dob","Ngày sinh","date",p.dob||"",""],
+    ["dob","Ngày sinh","date",hrIsoOf(p.dob)||"",""],
     ["address","Địa chỉ","text",p.address||"",
       "Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành"],
     ["gmail","Gmail làm việc","email",p.gmail||"",
       "Ví dụ: ten@gmail.com"],
-    ["joined","Ngày vào làm","date",p.joined||"",""],
+    ["joined","Ngày vào làm","date",
+      hrIsoOf(p.joined||p.startDate)||"",""],
     ["employmentStatus","Trạng thái","select",
       ["Đang làm","Nghỉ việc"],hrEmploymentStatus(p)],
     ["workForm","Hình thức làm việc","select",
@@ -1842,18 +1847,14 @@ function hrOpenEditStaff(arg){
     +" · sửa xong hiện ngay ở các màn liên quan",
     fields.map(fieldHTML).join(""),
     "Lưu nhân sự",function(){
-      var v=readForm(fields);
-      if(!v){ toast("err","Chưa đủ tên và vai trò"); return; }
-      var profileErr=hrValidateProfileFields(v);
-      if(profileErr){ toast("err",profileErr); return; }
-      var wtErr=wcValidateWorkTime(v.workForm,v.workTime);
-      if(wtErr){ toast("err",wtErr); return; }
+      var v=readForm(fields)||{};
+      /* Không bắt buộc trường nào: thiếu SĐT/ngày sinh/địa chỉ/
+         Gmail/ngày vào làm/lý do vẫn lưu; tên/vai trò để trống
+         thì giữ nguyên giá trị cũ, không xóa danh tính. */
       var newBase=Number(String(v.baseSalary||"")
         .replace(/\D/g,""))||0;
-      if(v.workForm!=="Parttime"&&v.workForm!=="Đối tác"&&newBase<=0){
-        toast("err","Chưa điền Lương cơ bản của "+p.name
-          +" · bảng lương tự lấy từ Nhân sự"); return; }
-      var newName=v.name.trim(), role=v.role.trim();
+      var newName=(v.name||"").trim()||p.name;
+      var role=(v.role||"").trim()||p.role||"";
       var dept=(depts.filter(function(d){
         return d.label===v.dept; })[0]||depts[0]).k;
       var oldName=p.name, oldDept=p.dept, oldRole=p.role;
@@ -1975,7 +1976,7 @@ function hrOpenEditStaff(arg){
       p.remindedTitle="";
       var detail=(changes.length?changes.join(" · ")
         :"cập nhật thông tin nhân sự")
-        +(v.note.trim()?" · lý do: "+v.note.trim():"");
+        +((v.note||"").trim()?" · lý do: "+v.note.trim():"");
       hrTrace(p,"Sửa nhân sự",detail);
       closeModal();
       pushActivity(hrActor().name,
