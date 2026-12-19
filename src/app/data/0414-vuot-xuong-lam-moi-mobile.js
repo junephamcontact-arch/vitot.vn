@@ -67,7 +67,7 @@
       },wait);
     };
     try{
-      var p=window.vitotReloadData?window.vitotReloadData():null;
+      var jobs=[];if(window.vitotReloadData)jobs.push(window.vitotReloadData());if(window.vitotLoadShipPool89)jobs.push(window.vitotLoadShipPool89(true));var p=jobs.length?Promise.all(jobs):null;
       if(p&&typeof p.then==="function")p.then(done,done);
       else setTimeout(done,700);
     }catch(e){done();}
