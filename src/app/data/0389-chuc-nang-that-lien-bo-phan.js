@@ -180,9 +180,9 @@
       panel=document.createElement("section");
       panel.className="panel vt-workflow-panel";
       var head=content.querySelector(".page-head");
-      var dataPanel=content.querySelector(".vt-data-panel");
-      if(dataPanel&&dataPanel.parentNode)
-        dataPanel.parentNode.insertBefore(panel,dataPanel.nextSibling);
+      var kpiGrid=content.querySelector(".kpi-grid,.admin-kpis");
+      if(kpiGrid&&kpiGrid.parentNode)
+        kpiGrid.parentNode.insertBefore(panel,kpiGrid.nextSibling);
       else if(head&&head.parentNode)head.parentNode.insertBefore(panel,head.nextSibling);
       else content.insertBefore(panel,content.firstChild);
     }

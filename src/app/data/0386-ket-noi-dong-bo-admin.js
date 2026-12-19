@@ -302,6 +302,37 @@
           +esc(runMsg)+'</b></p>':""):"")
       +'</section>';
   }
+  /* Mẫu demo Kết nối: tổng quan trên, thẻ cổng lưới giữa,
+     danh sách Key POS/shop đồng bộ dưới. Số thật vào đúng chỗ. */
+  function overviewHTML(){
+    var list=(data&&data.connections)||[];
+    var ok=list.filter(function(c){return c.enabled!==false&&c.lastTest&&c.lastTest.ok;}).length;
+    var err=list.filter(function(c){return c.lastTest&&!c.lastTest.ok;}).length;
+    var shops=((data&&data.shopeeSchedule&&data.shopeeSchedule.selectedShops)||[]).length;
+    function kpi(lbl,val,sub){
+      return '<div class="vt-data-kpi"><span>'+lbl+'</span><b>'+val+'</b><small>'+sub+'</small></div>';
+    }
+    return '<section class="panel vt-conn-overview"><div class="panel-head">'
+      +'<h3>Tổng quan kết nối</h3></div><div class="vt-data-kpis">'
+      +kpi("Cổng kết nối",list.length,"Cổng Admin đã thêm")
+      +kpi("Đang chạy",ok,"Kiểm tra gần nhất thành công")
+      +kpi("Cổng lỗi",err,err?"Cần kiểm tra lại khóa":"Không có cổng lỗi")
+      +kpi("Shop đang đồng bộ",shops,"Shop POS đã tick")
+      +'</div></section>';
+  }
+  function keyPosHTML(){
+    var shops=(data&&data.shopeeSchedule&&data.shopeeSchedule.selectedShops)||[];
+    if(!shops.length)return "";
+    return '<section class="panel vt-conn-keypos"><div class="panel-head">'
+      +'<h3>Key POS · shop đang đồng bộ</h3></div>'
+      +shops.map(function(x){
+        return '<div class="vt-data-row"><span><b>'+esc(x.name)+'</b>'
+          +(x.connection?' · '+esc(x.connection):"")
+          +(x.shopee?' · Shopee':"")+'</span><b>'
+          +(x.ok===true?"Đang đồng bộ":x.ok===false?"Lỗi: "+esc(x.error||""):"Chưa kiểm tra")
+          +'</b></div>';
+      }).join("")+'</section>';
+  }
   function paint(){
     if(!isConnScreen())return;
     var head='<div class="page-head"><div><div class="crumb"><b>Cài đặt</b> › Kết nối &amp; đồng bộ</div>'
@@ -318,6 +349,7 @@
     }else{
       if(!canEdit())body+='<p class="admin-note"><b>Giám đốc xem tổng quan:</b> chỉ Admin mới thêm/sửa cổng và khóa kết nối.</p>';
       if(formOpen&&canEdit())body+=formHTML();
+      body+=overviewHTML();
       body+=shopeeScheduleHTML();
       var list=(data&&data.connections)||[];
       body+=list.length?'<div class="vt-conn-list">'+list.map(cardHTML).join("")+'</div>'
@@ -327,6 +359,7 @@
           +'</p></div></section>';
         +(data.storage.durable?" vt-conn-sync ok":" vt-conn-sync err")+'">'
         +esc(data.storage.message||data.storage)+'</p>';
+      body+=keyPosHTML();
       try{
         if(list.length)localStorage.setItem("vt-conn-seen","1");
         else if(localStorage.getItem("vt-conn-seen"))

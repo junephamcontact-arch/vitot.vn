@@ -1,4 +1,4 @@
-# Ánh xạ màn hình → khóa dữ liệu → nguồn cấp (v1.191226.16)
+# Ánh xạ màn hình → khóa dữ liệu → nguồn cấp (v1.191226.17)
 
 Lớp dữ liệu trung tâm: server `DATA_PROVIDERS` (mỗi loại cổng một provider),
 client `src/app/data/0388-lop-du-lieu-trung-tam.js` (`SCREEN_KEYS`).
@@ -15,7 +15,7 @@ doanh thu total_price, trạng thái, sản phẩm) · `hr.people` /
 `hr.attendance` / `hr.notifications` / `hr.reminders` / `hr.errors`
 (Neon sẵn có tự nhận bảng staff/attendance/notifications/reminders/
 error_catalog và cột an toàn; không PIN/mật khẩu/hash/token) ·
-`db.tables` (Neon/PostgreSQL tất cả database/schema/bảng, đếm dòng) · `db.sale`/`db.kho`/`db.ship`/`db.nhanvien` (cổng Neon phân loại theo tên cổng/bộ phận, gắn tên cổng từng bảng, đổ màn Sale/Kho/Ship-Vận đơn/HCNS) ·
+`db.tables`/`db.sale`/`db.kho`/`db.ship`/`db.nhanvien` (chỉ số đếm gọn phía server để đo nguồn — v17 không gửi danh sách bảng thô ra màn hình) · `ops.today` (đo hoạt động hôm nay Asia/Bangkok, chỉ Admin/Giám đốc/Quản trị) ·
 `sheets.tabs` (Google Sheets tab đã tick) · `drive.files` · `inbox.pages`
 (Pancake Inbox trang đã tick) · `shopee.shop` · `generic.scopes` (Khác/API/Webhook).
 
@@ -163,3 +163,6 @@ POS shop đã tick → dashboard và riêng VITOT SHOPEE → màn Shopee.
 | thungan:tai-khoan | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 
 Nhiều cổng Neon cùng lúc chạy song song, chỉ kéo khóa màn đang mở, đếm bảng 1 truy vấn/database, đệm server 3 phút; `/api/data` trả `metrics` (ms, lượt gọi API, byte phản hồi nguồn, byte dữ liệu, số nguồn dùng đệm) và từng nguồn kèm ms/lượt gọi/KB/đệm hiện ở nhãn nguồn trên màn.
+
+
+v1.191226.17: số thật đổ đúng form mẫu từng màn (KPI theo nhãn, bảng đúng cột, biểu đồ khung mẫu, thân panel mẫu); panel phụ chỉ nhãn nguồn nhỏ + đo hôm nay ở Admin Tổng quan/Cài đặt dữ liệu.

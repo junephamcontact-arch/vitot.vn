@@ -120,3 +120,7 @@ div.vt-conn-scope>.btn{flex:none;margin-left:auto}
 /* v1.191226.13 thu gọn chọn shop POS */
 .vt-shop-collapse-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .vt-shop-collapse-head b{overflow-wrap:anywhere}
+
+/* v1.191226.17 mẫu demo: thẻ cổng lưới 2 cột PC, 1 cột mobile */
+@media (min-width:1024px){.vt-conn-list{grid-template-columns:1fr 1fr}}
+.vt-conn-overview .vt-data-kpis{margin-bottom:0}

@@ -1949,7 +1949,7 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         role:hrText(hrPick(r,['role','position','title','chuc_vu','job_title'])),
         status:hrText(hrPick(r,['status','state','trang_thai','active'])),
         phone:hrText(hrPick(r,['phone','phone_number','mobile','sdt','so_dien_thoai'])),
-        sourceTable:String(sc.id), connId:c.id, connName:c.name || 'Neon'
+        connId:c.id, connName:c.name || 'Neon'
       })).filter(x => x.name || x.id);
       else if (kind === 'attendance') mapped = rows.map(r => ({
         staffId:hrText(hrPick(r,['staff_id','employee_id','legacy_id','id'])),
@@ -1959,7 +1959,7 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         checkIn:hrText(hrPick(r,['check_in','check_in_at','in','vao_ca','start_time'])),
         checkOut:hrText(hrPick(r,['check_out','check_out_at','out','ra_ca','end_time'])),
         status:hrText(hrPick(r,['status','state','trang_thai','shift','ca'])),
-        sourceTable:String(sc.id), connId:c.id, connName:c.name || 'Neon'
+        connId:c.id, connName:c.name || 'Neon'
       })).filter(x => x.name || x.staffId || x.date);
       else if (kind === 'notifications') mapped = rows.map(r => ({
         at:hrText(hrPick(r,['at_text','created_at','at','time'])),
@@ -1967,25 +1967,25 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         recipient:hrText(hrPick(r,['recipient','assignee_name','to'])),
         content:hrText(hrPick(r,['content','title','message','note'])),
         read:!!hrPick(r,['read','is_read','done_at']),
-        sourceTable:String(sc.id), connId:c.id, connName:c.name || 'Neon'
+        connId:c.id, connName:c.name || 'Neon'
       })).filter(x => x.content);
       else if (kind === 'reminders') mapped = rows.map(r => ({
         title:hrText(hrPick(r,['title','name','content','note'])),
         due:hrText([hrPick(r,['due_date','date']),hrPick(r,['due_time','time'])].filter(Boolean).join(' ')),
         assignee:hrText(hrPick(r,['assignee_name','recipient','staff_name'])),
         done:!!hrPick(r,['done_at','completed_at','done']),
-        sourceTable:String(sc.id), connId:c.id, connName:c.name || 'Neon'
+        connId:c.id, connName:c.name || 'Neon'
       })).filter(x => x.title);
       else if (kind === 'errors') mapped = rows.map(r => ({
         code:hrText(hrPick(r,['code','id'])), name:hrText(hrPick(r,['name','title','content'])),
         group:hrText(hrPick(r,['group_name','group','dept_scope'])),
         fine:Number(hrPick(r,['fine_amount','amount'])) || 0,
-        sourceTable:String(sc.id), connId:c.id, connName:c.name || 'Neon'
+        connId:c.id, connName:c.name || 'Neon'
       })).filter(x => x.name || x.code);
       const key = 'hr.' + kind;
-      if (!out[key]) out[key] = { rows:[], tables:[], errors:[] };
+      if (!out[key]) out[key] = { rows:[], errors:[] };
       out[key].rows.push(...mapped);
-      out[key].tables.push(String(sc.id));
+      
     } catch (err) {
       errors.push({ table:String(sc.id), kind, connId:c.id, connName:c.name || 'Neon', error:String(err && err.message || err).slice(0,240) });
     }
@@ -2012,7 +2012,7 @@ async function neonHrDatasets(c, selected, wantedKeys) {
       v.todayKey = today;
     }
   }
-  if (errors.length && !Object.keys(out).length) out['hr.people'] = { rows:[], total:0, tables:[], errors };
+  if (errors.length && !Object.keys(out).length) out['hr.people'] = { rows:[], total:0, errors };
   return out;
 }
 /* Nhiều cổng Neon cùng lúc (v1.191226.14): phân loại cổng theo
@@ -2085,8 +2085,11 @@ async function neonDeptDataset(c, selected, dept) {
     return gateDept === dept || (!gateDept && re.test(t.table));
   });
   const tables = await neonTableCounts(c, items);
+  /* v1.191226.17: không gửi danh sách bảng thô ra client nữa —
+     chỉ số đếm gọn để đo nguồn, màn hình hiện số nghiệp vụ. */
   return { connId:c.id, connName:c.name || 'Neon', dept,
-    tables, tableCount:tables.filter(x => x.ok).length,
+    tableCount:tables.filter(x => x.ok).length,
+    errorCount:tables.filter(x => !x.ok).length,
     totalRows:tables.filter(x => x.ok).reduce((a,x) => a + x.rows, 0) };
 }
 const DATA_PROVIDERS = {
@@ -2148,9 +2151,11 @@ const DATA_PROVIDERS = {
         jobs.push((async () => {
           /* Đếm một lần, dùng chung cho db.tables + khóa bộ phận. */
           const allCounts = want('db.tables') ? await neonTableCounts(c, selected) : null;
-          if (allCounts) out['db.tables'] = { tables:allCounts, connId:c.id,
-            connName:c.name || 'Neon',
-            totalRows:allCounts.filter(x=>x.ok).reduce((a,x)=>a+x.rows,0), allTables:true };
+          if (allCounts) out['db.tables'] = { connId:c.id,
+            connName:c.name || 'Neon', allTables:true,
+            tableCount:allCounts.filter(x=>x.ok).length,
+            errorCount:allCounts.filter(x=>!x.ok).length,
+            totalRows:allCounts.filter(x=>x.ok).reduce((a,x)=>a+x.rows,0) };
           for (const d of deptWanted) {
             if (allCounts) {
               const re = NEON_DEPT_TABLE_RE[d];
@@ -2158,8 +2163,9 @@ const DATA_PROVIDERS = {
                 const pt = parseTableId(t.id);
                 return !isSystemTable(pt) && (dept === d || re.test(pt.table));
               });
-              out['db.' + d] = { connId:c.id, connName:c.name || 'Neon', dept:d, tables,
+              out['db.' + d] = { connId:c.id, connName:c.name || 'Neon', dept:d,
                 tableCount:tables.filter(x=>x.ok).length,
+                errorCount:tables.filter(x=>!x.ok).length,
                 totalRows:tables.filter(x=>x.ok).reduce((a,x)=>a+x.rows,0) };
             } else out['db.' + d] = await neonDeptDataset(c, selected, d);
           }
@@ -2316,15 +2322,16 @@ async function collectDatasets(data, wantedKeys, force) {
           const sig=(r.connId||'')+'|'+JSON.stringify(r);
           if(!seen.has(sig)){ seen.add(sig); a.rows.push(r); }
         }
-        a.total=a.rows.length; a.tables=[...new Set((a.tables||[]).concat(v.tables||[]))];
+        a.total=a.rows.length; 
         a.errors=(a.errors||[]).concat(v.errors||[]);
         if (k==='hr.people') { a.byDept={}; for(const r of a.rows)a.byDept[r.dept||'Chưa rõ bộ phận']=(a.byDept[r.dept||'Chưa rõ bộ phận']||0)+1;
           a.active=a.rows.filter(r=>!/off|nghỉ|inactive|disabled|khóa|khoa/i.test(r.status)).length; }
         if (k==='hr.attendance') a.today=a.rows.filter(r=>String(r.date).slice(0,10)===bangkokParts().dateKey).length;
-      } else if (datasets[k] && Array.isArray(datasets[k].tables) && Array.isArray(v.tables)) {
-        datasets[k].tables=datasets[k].tables.concat(v.tables);
+      } else if (datasets[k] && k.startsWith('db.')) {
         datasets[k].totalRows=(datasets[k].totalRows||0)+(v.totalRows||0);
-        if (v.tableCount != null) datasets[k].tableCount=(datasets[k].tableCount||0)+v.tableCount;
+        datasets[k].tableCount=(datasets[k].tableCount||0)+(v.tableCount||0);
+        datasets[k].errorCount=(datasets[k].errorCount||0)+(v.errorCount||0);
+        datasets[k].connName=[datasets[k].connName,v.connName].filter(Boolean).join(', ');
       } else if (!datasets[k]) datasets[k] = JSON.parse(JSON.stringify(v));
       else { const arrKey = Object.keys(v).find(x=>Array.isArray(v[x]));
         if (arrKey && Array.isArray(datasets[k][arrKey])) datasets[k][arrKey]=datasets[k][arrKey].concat(v[arrKey]); }
@@ -2381,8 +2388,8 @@ function wfSummary(w){
     if(!['MỚI','ĐÃ HỦY','HOÀN'].includes(o.state))revenue+=Number(o.cod||0);
     if(o.state==='ĐÃ THU TIỀN')codCollected+=Number(o.cod||0);
     if(o.state==='ĐÃ NHẬN')codPending+=Number(o.cod||0); }
-  const today=new Date().toISOString().slice(0,10);
-  const attToday=w.attendance.filter(a=>String(a.at||'').slice(0,10)===today);
+  const today=bangkokParts().dateKey;
+  const attToday=w.attendance.filter(a=>a.at&&bangkokParts(new Date(a.at)).dateKey===today);
   return {orders:w.orders.length,byState,revenue,codCollected,codPending,
     weighWaiting:w.weigh.filter(x=>x.state==='CHỜ CÂN').length,
     weighDone:w.weigh.filter(x=>x.state==='ĐÃ CÂN').length,
@@ -2541,6 +2548,53 @@ async function handleActions(req,res,url){
   connSave();
   return sendJson(req,res,201,{ok:true,record:w.actions[0],summary:wfSummary(w)});
 }
+/* Đo hoạt động hệ thống hôm nay (v1.191226.17): số thật cửa sổ
+   hôm nay Asia/Bangkok từ POS đã kết nối + workflow server +
+   lịch cập nhật Shopee + lỗi nguồn. Chỉ Admin/Giám đốc/Quản trị. */
+function opsToday(data, datasets, sources) {
+  const today = bangkokParts().dateKey;
+  const isToday = iso => { try { return !!iso && bangkokParts(new Date(iso)).dateKey === today; } catch { return false; } };
+  const w = wfState(data);
+  const actionsToday = w.actions.filter(a => isToday(a.at));
+  const byDept = {};
+  for (const a of actionsToday) {
+    const d = a.dept || 'khac';
+    byDept[d] = (byDept[d] || 0) + 1;
+  }
+  const attToday = w.attendance.filter(a => isToday(a.at));
+  const sch = getShopeeSchedule(data);
+  const auditToday = (data.audit || []).filter(a => isToday(a.at));
+  const auditErrors = auditToday.filter(a =>
+    /lỗi|loi|thất bại|gián đoạn|không/i.test(String(a.action || '') + ' ' + String(a.detail || '')));
+  const pos = datasets['pos.today'] || null;
+  const hrAtt = datasets['hr.attendance'] || null;
+  return {
+    dateKey: today, timezone: 'Asia/Bangkok',
+    pos: pos ? { revenue: pos.revenue, orders: pos.orders, cod: pos.cod,
+      prepaid: pos.prepaid, moneyField: pos.moneyField,
+      byShop: (pos.byShop || []).map(x => ({ name: x.name, ok: !!x.ok,
+        orders: x.orders || 0, revenue: x.revenue || 0,
+        error: x.ok ? '' : String(x.error || '').slice(0, 160) })) } : null,
+    workflow: { actionsToday: actionsToday.length, byDept,
+      ordersTotal: w.orders.length,
+      ordersToday: w.orders.filter(o => isToday(o.createdAt)).length,
+      summary: wfSummary(w) },
+    attendance: { workflowToday: attToday.length,
+      inToday: attToday.filter(a => a.type === 'in').length,
+      outToday: attToday.filter(a => a.type === 'out').length,
+      neonToday: hrAtt ? (hrAtt.today || 0) : null },
+    shopee: { enabled: sch.enabled, time: sch.time,
+      nextRunAt: nextShopeeRunAt(sch),
+      lastRun: sch.lastRun ? { at: sch.lastRun.finishedAt || sch.lastRun.startedAt || null,
+        ok: !!sch.lastRun.ok, status: sch.lastRun.status || '',
+        message: String(sch.lastRun.message || '').slice(0, 240) } : null },
+    sourceErrors: sources.filter(x => !x.ok).map(x =>
+      ({ name: x.name, error: String(x.error || '').slice(0, 200) })),
+    auditErrorsToday: auditErrors.slice(0, 10).map(a =>
+      ({ at: a.at, action: a.action, name: a.name,
+        detail: String(a.detail || '').slice(0, 160) }))
+  };
+}
 async function handleData(req, res, url) {
   const sess = getSession(req);
   if (!sess) return sendJson(req, res, 401, { error:'Chưa đăng nhập.', code:'NO_SESSION' });
@@ -2557,7 +2611,7 @@ async function handleData(req, res, url) {
      tươi chỉ Admin/Giám đốc để không đốt transfer Neon/POS. */
   const DATA_ACL = {
     sale:['pos.today','db.sale','hr.attendance','hr.notifications','hr.reminders','hr.errors'],
-    kho:['db.kho','sheets.tabs','hr.attendance','hr.notifications','hr.reminders','hr.errors'],
+    kho:['pos.today','db.kho','sheets.tabs','hr.attendance','hr.notifications','hr.reminders','hr.errors'],
     vandon:['pos.today','db.ship','hr.notifications','hr.reminders','hr.errors'],
     ship:['pos.today','db.ship','hr.notifications','hr.errors'],
     thungan:['pos.today','hr.notifications'],
@@ -2572,10 +2626,15 @@ async function handleData(req, res, url) {
   if (acl) wanted = wanted.filter(k => acl.includes(k));
   const force = url.searchParams.get('force') === '1'
     && ['admin','giamdoc','quantri'].includes(user.dept);
-  const { datasets, sources, metrics } = await collectDatasets(data, wanted, force);
+  const wantOps = wanted.includes('ops.today')
+    && ['admin','giamdoc','quantri'].includes(user.dept);
+  const { datasets, sources, metrics } = await collectDatasets(data,
+    wanted.filter(k => k !== 'ops.today'), force);
+  if (wantOps) datasets['ops.today'] = opsToday(data, datasets, sources);
   const parts = bangkokParts();
   return sendJson(req, res, 200, {
     ok:true, connected:sources.some(s=>s.ok), datasets, sources,
+    workflow: wfSummary(wfState(data)),
     updatedAt:new Date().toISOString(),
     updatedLabel:String(parts.hour).padStart(2,'0')+':'+String(parts.minute).padStart(2,'0'),
     dateKey:parts.dateKey, cacheMs:DATA_CACHE_MS,

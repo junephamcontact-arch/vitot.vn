@@ -107,7 +107,7 @@ for(const needle of ['DATA_PROVIDERS','/api/data','pos.today','db.tables','sheet
   if(!serverJs.includes(needle)){console.error('Lớp dữ liệu server thiếu',needle);errors++;}
 }
 const dataJs=fs.readFileSync(path.join(root,'src/app/data/0388-lop-du-lieu-trung-tam.js'),'utf8');
-for(const needle of ['SCREEN_KEYS','admin:tong-quan','vt-data-panel','vitotDataRefresh','vitotLoading.task']){
+for(const needle of ['SCREEN_KEYS','admin:tong-quan','vt-src-bar','fillForm','opsPanelHTML','vitotDataRefresh','vitotLoading.task']){
   if(!dataJs.includes(needle)){console.error('Lớp dữ liệu client thiếu',needle);errors++;}
 }
 for(const needle of ['PageID|AccessToken','PartnerID|PartnerKey','loadTask','Kết nối thành công','vt-conn-card-compact']){
@@ -132,7 +132,7 @@ for(const bad of ['Nhật ký kết nối','Lịch sử cập nhật','Bảng k�
 for(const needle of ['neonHrDatasets','hr.people','hr.attendance','pos.shopee','HR_SENSITIVE_COL','430292047']){
   if(!serverJs.includes(needle)){console.error('Dữ liệu sẵn có server thiếu',needle);errors++;}
 }
-for(const needle of ['hrPeopleHTML','hrAttendanceHTML','shopeeHTML','hcns:nhan-su','admin:nhan-su','shopee:tong-quan-shopee']){
+for(const needle of ['hrPeopleHTML','hrAttendanceHTML','pos.shopee','hcns:nhan-su','admin:nhan-su','shopee:tong-quan-shopee']){
   if(!dataJs.includes(needle)){console.error('Dữ liệu sẵn có client thiếu',needle);errors++;}
 }
 for(const needle of ['openShopCards','vt-open-shop-cards','Mở chọn shop','Đóng chọn shop','Shop đang đồng bộ']){
@@ -153,7 +153,7 @@ for(const needle of ['db.sale','db.kho','db.ship','db.nhanvien','lượt gọi',
 }
 if(serverJs.includes("Đã có cổng kết nối trùng tên nền tảng này")){console.error('Còn chặn trùng tên nền tảng');errors++;}
 // v1.191226.15: 8 màn Cài đặt Admin nối nguồn sẵn có, Tài khoản & tổ chức có nhân sự + tìm/lọc.
-for(const needle of ['admin:cai-dat-tai-khoan','admin:cai-dat-phan-quyen','admin:cai-dat-bao-mat','admin:cai-dat-nghiep-vu','admin:cai-dat-du-lieu','admin:cai-dat-nhat-ky','data-hr-q','data-hr-dept-filter','cleanupSettings','Nhân sự & tổ chức thật']){
+for(const needle of ['admin:cai-dat-tai-khoan','admin:cai-dat-phan-quyen','admin:cai-dat-bao-mat','admin:cai-dat-nghiep-vu','admin:cai-dat-du-lieu','admin:cai-dat-nhat-ky','data-hr-q','data-hr-dept-filter','cleanupSettings','fillForm']){
   if(!dataJs.includes(needle)){console.error('Cài đặt dữ liệu thật thiếu',needle);errors++;}
 }
 // v1.191226.16: chức năng thật liên bộ phận, không nút chết/toast giả.
@@ -166,3 +166,10 @@ for(const needle of ['vt-workflow-panel','/api/workflow','/api/actions','generic
 }
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');
+// v1.191226.17: bỏ danh sách bảng thô, đổ đúng form mẫu, đo hôm nay.
+for(const bad of ['Bảng dữ liệu theo cổng','detail=(v.tables']){
+  if(dataJs.includes(bad)){console.error('Còn danh sách bảng thô trên màn',bad);errors++;}
+}
+for(const needle of ['opsToday','ops.today','fillKpis','fillTables','fillPanelsAndCharts','Hoạt động hệ thống hôm nay']){
+  if(!serverJs.includes(needle)&&!dataJs.includes(needle)){console.error('Đo hôm nay/form mẫu thiếu',needle);errors++;}
+}
