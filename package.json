@@ -1,16 +1,14 @@
 {
-  "description": "Giao diện demo Vitot tách source theo bộ phận và màn hình, chạy bằng Node Web Service",
+  "description": "Code demo giao-dien-admin-vitot-xem-truoc nguyên văn, server tĩnh tối thiểu cho Render",
   "engines": {
     "node": ">=18"
   },
   "main": "server.js",
-  "name": "vitot-vn-demo",
+  "name": "vitot-vn",
   "private": true,
   "scripts": {
-    "build": "node tools/build-static.mjs",
-    "check": "node tools/check-source.mjs && node --check server.js",
-    "serve": "npm run build && npm start",
+    "build": "node -e \"process.exit(0)\"",
     "start": "node server.js"
   },
-  "version": "1.191226.22"
+  "version": "1.191226.23"
 }

@@ -1,10 +1,10 @@
 services:
   - type: web
-    name: vitot-vn-demo
+    name: vitot-vn
     runtime: node
     plan: free
     branch: main
-    buildCommand: npm run build
+    buildCommand: "true"
     startCommand: npm start
     healthCheckPath: /healthz
     autoDeployTrigger: commit
@@ -13,9 +13,3 @@ services:
         value: production
       - key: HOST
         value: 0.0.0.0
-      - key: VITOT_UPSTREAM
-        value: https://vitot.onrender.com
-      # Kho bền cổng kết nối: June/Admin dán chuỗi Neon sẵn có 1 lần
-      # trong Render Dashboard (Environment), sống qua mọi redeploy.
-      - key: DATABASE_URL_NHAN_VIEN
-        sync: false
