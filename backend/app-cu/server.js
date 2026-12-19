@@ -20014,8 +20014,15 @@ async function api(req, res, url) {
     const cur = securitySettings();
     if ('deviceRegister' in b) cur.deviceRegister = !!b.deviceRegister;
     if ('shipDeviceExempt' in b) cur.shipDeviceExempt = !!b.shipDeviceExempt;
-    await setSettingJson('security', cur);
-    return send(res, 200, { ok:true, deviceRegister:cur.deviceRegister!==false, shipDeviceExempt:cur.shipDeviceExempt!==false });
+    /* v50: giá trị bộ nhớ áp ngay cho cổng đăng nhập; lỗi ghi bền
+       (PG/Sheet) chỉ log + persisted:false, không trả 500 làm lớp
+       ngoài tưởng đồng bộ thất bại rồi nhân viên vẫn bị chặn.
+       Lớp ngoài đồng bộ lại trước mỗi đăng nhập nên restart vẫn
+       tự chữa về đúng công tắc June đã chốt. */
+    let persisted = true;
+    try { await setSettingJson('security', cur); }
+    catch (e) { persisted = false; console.error('[device-policy] Ghi bền security lỗi (giữ giá trị bộ nhớ):', e.message); }
+    return send(res, 200, { ok:true, persisted, deviceRegister:cur.deviceRegister!==false, shipDeviceExempt:cur.shipDeviceExempt!==false });
   }
   if (p === '/api/login' && method === 'POST') {
     const ip = clientIp(req);
