@@ -1,4 +1,4 @@
-/* v74/v75: hồ Ship chỉ kéo POS Đang đóng hàng (8) + Chờ chuyển
+/* v74/v75/v76: hồ Ship chỉ kéo POS Đang đóng hàng (8) + Chờ chuyển
    hàng (9). Kéo làm mới giữ nguyên đơn đang hiện tới khi lượt mới
    đủ cả mine/packing/waiting/exceptions; payload lỗi, stale hoặc
    thiếu trường không được làm mất thông tin đơn. */
@@ -6,6 +6,7 @@
   "use strict";
   var busy=false,pendingFresh=false,sig="",timer=null,lastGood=null,inFlight=null;
   function authed(){return document.body.classList.contains("authed")&&window.vitotApiFetch;}
+  function sixDigit(code){return /^\d{6}$/.test(String(code||"").replace(/^#/,"").trim());}
   function stageOf(o,fallback){
     var st=Number(o&&o.status);
     return st===8?"dong":st===9?"cho":st===2?"sent":fallback;
@@ -60,9 +61,9 @@
       return mergeOld(mapCard(o,"cho",typeof MY_SHIP!=="undefined"?MY_SHIP:""),
         oldBy[String(o.code||o.id)]);
     });
-    var pool=(j.packing||[]).map(function(o){
+    var pool=(j.packing||[]).filter(function(o){return sixDigit(o.code||o.id);}).map(function(o){
         return mergeOld(mapCard(o,"dong",""),oldBy[String(o.code||o.id)]);})
-      .concat((j.waiting||[]).map(function(o){
+      .concat((j.waiting||[]).filter(function(o){return sixDigit(o.code||o.id);}).map(function(o){
         return mergeOld(mapCard(o,"cho",""),oldBy[String(o.code||o.id)]);}));
     var seen={},fresh=[];
     mine.concat(pool).forEach(function(o){
@@ -116,8 +117,9 @@
     return msg;
   }
   function claim(code,reserve){
-    var id=Number(String(code||"").replace(/\D/g,""));
-    if(!id){notifyClaimError(code,new Error("Mã đơn không hợp lệ."));return Promise.resolve(false);}
+    var raw=String(code||"").replace(/^#/,"").trim();
+    if(!sixDigit(raw)){notifyClaimError(code,new Error("Ship chỉ nhận đơn POS có mã 6 số."));return Promise.resolve(false);}
+    var id=Number(raw);
     var old=(state.orders||[]).filter(function(o){
       return Number(String(o.code).replace(/\D/g,""))===id;})[0];
     if(old&&old.ship&&typeof MY_SHIP!=="undefined"&&old.ship!==MY_SHIP){
@@ -160,6 +162,28 @@
   }
   window.vitotShipClaim89=claim;
 
+  function unclaim(code){
+    var raw=String(code||"").replace(/^#/,"").trim(),id=Number(raw);
+    var old=(state.orders||[]).filter(function(o){return String(o.code)===raw;})[0];
+    if(!old||old.ship!==MY_SHIP){toast("err","Đơn "+raw+" không nằm trong Đơn của tôi.");return;}
+    openModal("Hủy giữ đơn "+raw+"?",
+      "Đơn rời Đơn của tôi và quay về hồ Đang đóng hàng/Chờ chuyển hàng. Thao tác này không hủy đơn trên POS.",
+      '<div class="d-row"><span>Khách</span><b>'+esc(old.cust||"")+(old.phone?" · "+esc(old.phone):"")+'</b></div>',
+      "Hủy giữ",function(){
+        window.vitotApiFetch("/api/legacy/ship-pos/unclaim",{orderId:id})
+        .then(function(){
+          closeModal();
+          state.orders=(state.orders||[]).filter(function(o){return String(o.code)!==raw;});
+          lastGood=state.orders.slice();renderScreen();
+          toast("ok","Đã hủy giữ đơn "+raw+" — đơn đã quay về hồ Ship");
+          return load(true);
+        }).catch(function(e){
+          closeModal();notifyClaimError(raw,e);return load(true);
+        });
+      });
+  }
+  window.vitotShipUnclaim=unclaim;
+
   /* Nút Giữ đơn phải qua máy chủ kiểm tra status 8/9 + người giữ,
      không còn đổi trạng thái cục bộ rồi mất khi làm mới. */
   if(typeof window.handleAct==="function"&&!window.__vtShipClaimWrapped){
@@ -168,6 +192,9 @@
     window.handleAct=function(kind,arg,label,el){
       if(kind==="ship-hold"&&state.dept==="ship"){
         claim(arg,true);return;
+      }
+      if(kind==="ship-unhold"&&state.dept==="ship"){
+        unclaim(arg);return;
       }
       return origHandleAct(kind,arg,label,el);
     };
