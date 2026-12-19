@@ -2414,6 +2414,9 @@ const SYSTEM_PG_DDL = [
      nhập/sửa ở màn Nhân sự, KHÔNG xác minh OTP/chờ duyệt; app lấy
      số này ghi vào ghi chú nội bộ POS theo cơ chế .31). */
   `ALTER TABLE staff ADD COLUMN IF NOT EXISTS phone text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS deleted_at timestamptz`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS deleted_by text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS delete_reason text NOT NULL DEFAULT ''`,
   `CREATE TABLE IF NOT EXISTS audit_log (
      id bigserial PRIMARY KEY, at_text text NOT NULL DEFAULT '',
      account text NOT NULL DEFAULT '', action text NOT NULL DEFAULT '',
@@ -2896,7 +2899,7 @@ async function pgLoadStaff(opts) {
     pin: String(x.pin == null ? '' : x.pin),
     /* .32: SĐT hồ sơ (Admin nhập ở màn Nhân sự, không xác minh). */
     phone: String(x.phone || ''),
-    active: !/nghỉ|ngừng|inactive/i.test(String(x.status || ''))
+    status: String(x.status || ''), active: !/nghỉ|ngừng|inactive|đã xóa|deleted/i.test(String(x.status || ''))
   }));
   state.staffSource = 'pg';
   /* v96: nạp thẳng từ PostgreSQL (sau nạp/lật nguồn/sửa nhân sự) cũng
@@ -3142,7 +3145,7 @@ async function pgImportSystem() {
   const staffPg = staffPgRows.map(x => ({
     id: String(x.legacy_id || ''), name: String(x.full_name || ''), boPhan: String(x.dept || ''),
     role: String(x.role || ''), pin: String(x.pin == null ? '' : x.pin), phone: String(x.phone || ''),
-    active: !/nghỉ|ngừng|inactive/i.test(String(x.status || ''))
+    status: String(x.status || ''), active: !/nghỉ|ngừng|inactive|đã xóa|deleted/i.test(String(x.status || ''))
   }));
   const staffNorm = list => list.map(s => ({ id: s.id, name: s.name, boPhan: s.boPhan, role: s.role, pin: s.pin, active: !!s.active }))
     .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
@@ -6375,7 +6378,7 @@ function staffFromRows(rows) {
          phone của bảng staff trên Postgres (+ bộ nhớ khi lưu ở
          chế độ dry-run — xem POST /api/staff). */
       phone: '',
-      active: !/nghỉ|ngừng|inactive/i.test(String(r[4] || ''))
+      status: String(r[4] || ''), active: !/nghỉ|ngừng|inactive|đã xóa|deleted/i.test(String(r[4] || ''))
     });
   });
   return out;
@@ -29195,7 +29198,11 @@ async function adminRevFlows(tk) {
   
   /* ---- Nhân sự (Admin) ---- */
   if (p === '/api/staff' && method === 'GET') {
-    if (!needFeature(req, res, 'settings-staff')) return;
+    const staffReaderAdminRole = user.dept === 'quantri'
+      && /\badmin\b/i.test(vhLocNormText(user.role || ''));
+    if (!(canDo(user, 'settings-staff') || user.dept === 'hcns'
+        || staffReaderAdminRole))
+      return send(res, 403, { error: 'Chỉ HCNS/Admin mới xem danh sách nhân sự.' });
     await refreshHr(false); // .81: nhân sự làm mới theo TTL 25s (+ migration băm PIN v96)
     /* v98: còn ship thiếu key → thử khôi phục từ nguồn cũ (ghìm 60s,
        chỉ bù chỗ thiếu) trước khi trả trạng thái Đã cài/Chưa cài. */
@@ -29208,11 +29215,16 @@ async function adminRevFlows(tk) {
       const st = staffPinStatus(s);
       const tr = pinTempRecord(s.id);
       const tempActive = !!(tr && ((tr.status === 'issued' && Number(tr.expiresAt) > Date.now()) || tr.status === 'used'));
-      return { id: s.id, row: s.row, name: s.name, boPhan: s.boPhan, dept: s.dept, role: s.role, pinStatus: st.pinStatus, pinViewable: !!st.pinViewable, pinKind: st.pinKind, tempPinStatus: tempActive ? tr.status : '', tempPinExpiresAt: st.tempPinExpiresAt, phone: String(s.phone || ''), active: s.active, posKey: shipPosPublic(s) };
+      return { id: s.id, row: s.row, name: s.name, boPhan: s.boPhan, dept: s.dept, role: s.role, pinStatus: st.pinStatus, pinViewable: !!st.pinViewable, pinKind: st.pinKind, tempPinStatus: tempActive ? tr.status : '', tempPinExpiresAt: st.tempPinExpiresAt, phone: String(s.phone || ''), active: s.active, status: String(s.status || (s.active ? 'Đang làm' : 'Nghỉ việc')), deleted: /đã xóa|deleted/i.test(String(s.status || '')), posKey: shipPosPublic(s) };
     }), source: state.staffSource, departments: departmentNames() });
   }
   if (p === '/api/staff' && method === 'POST') {
-    if (!needAct(req, res, 'settings-staff')) return;
+    const staffWriterAdminRole = user.dept === 'quantri'
+      && /\badmin\b/i.test(vhLocNormText(user.role || ''));
+    const staffWriterFull = canAct(user, 'settings-staff')
+      || staffWriterAdminRole;
+    if (!(staffWriterFull || user.dept === 'hcns'))
+      return send(res, 403, { error: 'Chỉ HCNS/Admin mới thêm/sửa nhân sự.' });
     const b = await readBody(req);
     const name = String(b.name || '').trim();
     if (!name) return send(res, 400, { error: 'Chưa nhập họ tên.' });
@@ -29250,6 +29262,16 @@ async function adminRevFlows(tk) {
     const boPhan = String(b.boPhan || '').trim();
     if (!boPhan) return send(res, 400, { error: 'Chưa chọn bộ phận.' });
     if (!departmentNames().includes(boPhan)) return send(res, 400, { error: `Bộ phận "${boPhan}" chưa có trong danh sách bộ phận — Admin hãy tạo bộ phận này trước (Cài đặt → Nhân sự → Tạo bộ phận).` });
+    if (!staffWriterFull) {
+      const targetDeptKey = target ? target.dept : '';
+      const nextDeptKey = deptOfBoPhan(boPhan).key;
+      if (targetDeptKey === 'admin' || nextDeptKey === 'admin'
+          || isDirector(target || {}) || /giám đốc|giam doc|director|ceo/i
+            .test(String(b.role || '') + ' ' + boPhan))
+        return send(res, 403, { error: 'HCNS không sửa/tạo tài khoản Admin hoặc Giám đốc.' });
+      if (target && pinProvided && !samePin)
+        return send(res, 403, { error: 'HCNS không đổi PIN nhân sự đã có mã đăng nhập.' });
+    }
     const rowVals = [name, boPhan, String(b.role || ''), storedPin, b.active === false ? 'Nghỉ' : 'Đang làm'];
     try {
       /* .92 (Module 4): nguồn Hệ thống 'pg' → nhân sự ghi vào bảng
@@ -29274,8 +29296,8 @@ async function adminRevFlows(tk) {
         else await apiValuesAppend(connIds().hr, HR_TABS.staff, [rowVals], true);
         if (WRITABLE) await loadStaff();
         else { // dry-run / chưa ghi thật: cập nhật bộ nhớ
-          if (target) Object.assign(target, { name, boPhan: rowVals[1], dept: deptOfBoPhan(rowVals[1]).key, role: rowVals[2], pin: rowVals[3], active: b.active !== false });
-          else state.staff.push({ id: 'staff-local-' + Date.now(), row: null, name, boPhan: rowVals[1], dept: deptOfBoPhan(rowVals[1]).key, role: rowVals[2], pin: rowVals[3], phone: '', active: true });
+          if (target) Object.assign(target, { name, boPhan: rowVals[1], dept: deptOfBoPhan(rowVals[1]).key, role: rowVals[2], pin: rowVals[3], status: rowVals[4], active: b.active !== false });
+          else state.staff.push({ id: 'staff-local-' + Date.now(), row: null, name, boPhan: rowVals[1], dept: deptOfBoPhan(rowVals[1]).key, role: rowVals[2], pin: rowVals[3], phone: '', status: 'Đang làm', active: true });
         }
         /* .32: đường Sheet KHÔNG có cột SĐT (tab giữ 5 cột) → sau
            khi ghi/nạp lại, gán phone vào đúng object nhân sự trong
@@ -29294,8 +29316,95 @@ async function adminRevFlows(tk) {
         await killStaffSessions(target.id, true);
         pinFails.delete(target.id);
       }
-      audit(req, user, target ? 'Sửa nhân sự' : 'Thêm nhân sự', `${name} · ${rowVals[1]} · ${rowVals[4]}${pinChanged ? ' · đã đổi PIN (không ghi giá trị)' : (!target ? ' · đã đặt PIN (không ghi giá trị)' : '')}`);
-      return send(res, 200, { ok: true });
+      audit(req, user, target ? 'Sửa nhân sự' : 'Thêm nhân sự', `${name} · ${rowVals[1]} · ${rowVals[2]} · ${rowVals[4]}${pinChanged ? ' · đã đổi PIN (không ghi giá trị)' : (!target ? ' · đã đặt PIN (không ghi giá trị)' : '')}`);
+      const savedStaffRow = target
+        ? state.staff.find(s => s.id === target.id)
+        : [...state.staff].reverse().find(s => s.name === name && s.boPhan === boPhan);
+      return send(res, 200, { ok: true, staff: savedStaffRow ? {
+        id: savedStaffRow.id, name: savedStaffRow.name,
+        boPhan: savedStaffRow.boPhan, dept: savedStaffRow.dept,
+        role: savedStaffRow.role, phone: String(savedStaffRow.phone || ''),
+        active: savedStaffRow.active,
+        status: String(savedStaffRow.status || (savedStaffRow.active ? 'Đang làm' : 'Nghỉ việc')),
+        pinStatus: staffPinStatus(savedStaffRow).pinStatus
+      } : null });
+    } catch (e) { return send(res, 400, { error: e.message }); }
+  }
+
+  /* v45: xóa mềm nhân sự đúng một dòng (trùng tên an toàn).
+     Chỉ Admin/HCNS hoặc tài khoản được cấp Thao tác Cài đặt — Nhân sự.
+     Không DELETE cứng: status=Đã xóa + deleted_at/by/reason, khóa
+     đăng nhập/phiên, giữ lịch sử vận hành và nhật ký. */
+  if (p === '/api/staff/delete-soft' && method === 'POST') {
+    const actor = needUser(req, res); if (!actor) return;
+    const actorAdminRole = actor.dept === 'quantri'
+      && /\badmin\b/i.test(vhLocNormText(actor.role || ''));
+    if (!(isAdmin(actor) || actor.dept === 'hcns' || actorAdminRole
+        || canAct(actor, 'settings-staff')))
+      return send(res, 403, { error: 'Chỉ HCNS/Admin mới xóa nhân sự được.' });
+    const b = await readBody(req);
+    if (b.confirm !== true)
+      return send(res, 400, { error: 'Xóa nhân sự cần xác nhận trước.' });
+    await refreshHr(true);
+    const wantedId = String(b.id || '').trim();
+    const name = String(b.name || '').trim();
+    const boPhan = String(b.boPhan || b.dept || '').trim();
+    let candidates = wantedId
+      ? state.staff.filter(s => s.id === wantedId)
+      : state.staff.filter(s => s.name === name && s.boPhan === boPhan
+          && !/đã xóa|deleted/i.test(String(s.status || '')));
+    if (!wantedId && candidates.length > 1) {
+      const role = String(b.role || '').trim();
+      const phone = String(b.phone || '').trim();
+      const narrowed = candidates.filter(s =>
+        (!role || s.role === role) && (!phone || String(s.phone || '') === phone));
+      if (narrowed.length) candidates = narrowed;
+    }
+    if (candidates.length > 1)
+      return send(res, 409, { error: 'Có ' + candidates.length
+        + ' dòng trùng ' + name + ' · ' + boPhan
+        + ' nhưng chưa xác định đúng mã nguồn. Chưa xóa dòng nào để tránh xóa nhầm.' });
+    const target = candidates[0] || null;
+    if (!target) return send(res, 404, { error: 'Không thấy đúng dòng nhân sự này để xóa.' });
+    if (target.id === actor.id)
+      return send(res, 400, { error: 'Không tự xóa tài khoản đang đăng nhập.' });
+    if (/đã xóa|deleted/i.test(String(target.status || '')))
+      return send(res, 200, { ok:true, softDeleted:true, alreadyDeleted:true,
+        id:target.id, name:target.name, boPhan:target.boPhan,
+        remainingDuplicates:0 });
+    const reason = String(b.reason || 'Xóa mềm nhân sự').trim().slice(0, 300);
+    try {
+      if (systemPgActive()) {
+        await dbEnsureSystemSchema();
+        const upd = await dbQuery(
+          `UPDATE staff SET status='Đã xóa', deleted_at=now(),
+             deleted_by=$2, delete_reason=$3
+           WHERE legacy_id=$1 AND deleted_at IS NULL
+           RETURNING legacy_id`,
+          [target.id, actor.name, reason]);
+        if (!upd.rows.length)
+          return send(res, 404, { error: 'Không còn dòng nhân sự này trong database.' });
+        await pgLoadStaff();
+      } else {
+        requireWritable();
+        if (!target.row)
+          return send(res, 404, { error: 'Dòng nhân sự chưa có vị trí nguồn để xóa mềm.' });
+        await apiValuesUpdate(connIds().hr, HR_TABS.staff, `A${target.row}`,
+          [[target.name, target.boPhan, target.role, target.pin, 'Đã xóa']], true);
+        if (WRITABLE) await loadStaff();
+        else { target.status = 'Đã xóa'; target.active = false; }
+      }
+      const killed = await killStaffSessions(target.id, true);
+      pinFails.delete(target.id);
+      audit(req, actor, 'Xóa mềm nhân sự',
+        `${target.name} · ${target.boPhan} · ${reason} · giữ lịch sử, khóa đăng nhập`);
+      const remainingDuplicates = state.staff.filter(s =>
+        s.id !== target.id && s.name === target.name
+        && s.boPhan === target.boPhan
+        && !/đã xóa|deleted/i.test(String(s.status || ''))).length;
+      return send(res, 200, { ok:true, softDeleted:true, id:target.id,
+        name:target.name, boPhan:target.boPhan, killedSessions:killed,
+        remainingDuplicates });
     } catch (e) { return send(res, 400, { error: e.message }); }
   }
 
