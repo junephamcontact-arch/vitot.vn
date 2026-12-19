@@ -1,4 +1,4 @@
-# Ánh xạ màn hình → khóa dữ liệu → nguồn cấp (v1.191226.9)
+# Ánh xạ màn hình → khóa dữ liệu → nguồn cấp (v1.191226.13)
 
 Lớp dữ liệu trung tâm: server `DATA_PROVIDERS` (mỗi loại cổng một provider),
 client `src/app/data/0388-lop-du-lieu-trung-tam.js` (`SCREEN_KEYS`).
@@ -10,13 +10,20 @@ dùng chung khóa với Kế toán nội bộ/Admin theo màn tương ứng.
 
 Khóa chuẩn: `pos.today` (Pancake POS shop đã tick: doanh thu trường
 total_price, đơn, trạng thái, theo giờ, theo shop — cửa sổ hôm nay
-Asia/Bangkok) · `db.tables` (Neon/PostgreSQL tất cả database/schema/bảng, đếm dòng; CRUD theo quyền khóa ở màn Kết nối) ·
+Asia/Bangkok) · `pos.shopee` (riêng shop VITOT SHOPEE trong POS: đơn,
+doanh thu total_price, trạng thái, sản phẩm) · `hr.people` /
+`hr.attendance` / `hr.notifications` / `hr.reminders` / `hr.errors`
+(Neon sẵn có tự nhận bảng staff/attendance/notifications/reminders/
+error_catalog và cột an toàn; không PIN/mật khẩu/hash/token) ·
+`db.tables` (Neon/PostgreSQL tất cả database/schema/bảng, đếm dòng) ·
 `sheets.tabs` (Google Sheets tab đã tick) · `drive.files` · `inbox.pages`
 (Pancake Inbox trang đã tick) · `shopee.shop` · `generic.scopes` (Khác/API/Webhook).
 
-Đã ánh xạ 55/122 màn tĩnh; 67 màn chưa có nguồn cấp
-(lịch/chấm công/thông báo/quy trình/tài khoản/cài đặt/phê duyệt… chờ nguồn
-nội bộ app hoặc June chốt nguồn riêng).
+Đã ánh xạ 82/122 màn tĩnh; 40 màn chưa có nguồn cấp
+(quy trình/tài khoản/cài đặt/phê duyệt/lương/hợp đồng… chờ nguồn
+nội bộ app hoặc June chốt nguồn riêng). Kết nối sẵn có tự đổ:
+Neon Nhân Viên → nhân sự/chấm công/thông báo/nhắc việc/lỗi;
+POS shop đã tick → dashboard và riêng VITOT SHOPEE → màn Shopee.
 
 | Màn | Khóa dữ liệu | Nguồn cấp |
 |---|---|---|
@@ -24,25 +31,25 @@ nội bộ app hoặc June chốt nguồn riêng).
 | admin:bo-phan-sale | pos.today | cổng đã kết nối + mục đã tick |
 | admin:bo-phan-kho | db.tables, sheets.tabs | cổng đã kết nối + mục đã tick |
 | admin:bo-phan-giao-hang | pos.today | cổng đã kết nối + mục đã tick |
-| admin:bo-phan-nhan-su | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| admin:nhac-viec | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| admin:nhan-vien-dang-lam | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| admin:bo-phan-nhan-su | hr.people, hr.attendance | cổng đã kết nối sẵn có |
+| admin:nhac-viec | hr.reminders | cổng đã kết nối sẵn có |
+| admin:nhan-vien-dang-lam | hr.people, hr.attendance | cổng đã kết nối sẵn có |
 | admin:tong-quan-sale | pos.today | cổng đã kết nối + mục đã tick |
 | admin:ke-hoach-kpi | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | admin:bao-cao-sale | pos.today | cổng đã kết nối + mục đã tick |
-| admin:lich-sale | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| admin:giam-sat-cham-cong | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| admin:ca-chuan | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| admin:loi-phat | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| admin:lich-sale | hr.attendance | cổng đã kết nối sẵn có |
+| admin:giam-sat-cham-cong | hr.attendance, hr.people | cổng đã kết nối sẵn có |
+| admin:ca-chuan | hr.attendance | cổng đã kết nối sẵn có |
+| admin:loi-phat | hr.errors | cổng đã kết nối sẵn có |
 | admin:danh-gia | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | admin:chuong-trinh-sale | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | admin:kho-so | db.tables, sheets.tabs | cổng đã kết nối + mục đã tick |
 | admin:de-xuat-nhap | db.tables, sheets.tabs | cổng đã kết nối + mục đã tick |
 | admin:doi-soat-dvvc | pos.today | cổng đã kết nối + mục đã tick |
 | admin:van-don-giam-sat | pos.today | cổng đã kết nối + mục đã tick |
-| admin:nhan-su | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| admin:nhan-su | hr.people | cổng đã kết nối sẵn có |
 | admin:theo-doi | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| admin:thong-bao | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| admin:thong-bao | hr.notifications | cổng đã kết nối sẵn có |
 | admin:cai-dat | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | admin:quy-trinh-quy-dinh | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | admin:du-lieu-ket-noi | mọi khóa | cổng đã kết nối + mục đã tick |
@@ -51,22 +58,22 @@ nội bộ app hoặc June chốt nguồn riêng).
 | admin:kiem-soat-ngoai-le | pos.today | cổng đã kết nối + mục đã tick |
 | admin:phe-duyet | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | admin:app-ket-noi | mọi khóa | cổng đã kết nối + mục đã tick |
-| admin:phan-quyen | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| admin:phan-quyen | hr.people | cổng đã kết nối sẵn có |
 | admin:de-xuat | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | admin:cay-luong-kin | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | sale:trang-chu | pos.today | cổng đã kết nối + mục đã tick |
 | sale:bao-cao-ngay | pos.today | cổng đã kết nối + mục đã tick |
-| sale:lich-lam | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| sale:cham-cong | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| sale:lich-lam | hr.attendance | cổng đã kết nối sẵn có |
+| sale:cham-cong | hr.attendance | cổng đã kết nối sẵn có |
 | sale:kpi-cua-toi | pos.today | cổng đã kết nối + mục đã tick |
 | sale:chuong-trinh | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | sale:phieu-can | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | sale:ot | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| sale:nhac-viec | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| sale:thong-bao | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| sale:nhac-viec | hr.reminders | cổng đã kết nối sẵn có |
+| sale:thong-bao | hr.notifications | cổng đã kết nối sẵn có |
 | sale:tai-khoan | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | sale:quy-trinh-quy-dinh | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| sale:loi-cua-toi | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| sale:loi-cua-toi | hr.errors | cổng đã kết nối sẵn có |
 | kho:trang-chu | db.tables, sheets.tabs | cổng đã kết nối + mục đã tick |
 | kho:phieu-can | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | kho:nhap-hang | db.tables, sheets.tabs | cổng đã kết nối + mục đã tick |
@@ -75,29 +82,29 @@ nội bộ app hoặc June chốt nguồn riêng).
 | kho:che-bien | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | kho:doi-soat | db.tables, sheets.tabs | cổng đã kết nối + mục đã tick |
 | kho:tra-cuu-ton | db.tables, sheets.tabs | cổng đã kết nối + mục đã tick |
-| kho:lich-kho | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| kho:lich-kho | hr.attendance | cổng đã kết nối sẵn có |
 | kho:de-xuat-nhap | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | kho:lich-su | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| kho:thong-bao | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| kho:thong-bao | hr.notifications | cổng đã kết nối sẵn có |
 | kho:tai-khoan | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| kho:loi-cua-toi | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| kho:loi-cua-toi | hr.errors | cổng đã kết nối sẵn có |
 | kho:quy-trinh-quy-dinh | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| kho:nhac-viec | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| kho:nhac-viec | hr.reminders | cổng đã kết nối sẵn có |
 | vandon:tong-quan-dvvc | pos.today | cổng đã kết nối + mục đã tick |
 | vandon:giam-sat-ship | pos.today | cổng đã kết nối + mục đã tick |
 | vandon:dieu-phoi | pos.today | cổng đã kết nối + mục đã tick |
 | vandon:doi-soat-cod | pos.today | cổng đã kết nối + mục đã tick |
-| vandon:nhac-viec | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| vandon:thong-bao | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| vandon:nhac-viec | hr.reminders | cổng đã kết nối sẵn có |
+| vandon:thong-bao | hr.notifications | cổng đã kết nối sẵn có |
 | vandon:tai-khoan | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| vandon:loi-cua-toi | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| vandon:loi-cua-toi | hr.errors | cổng đã kết nối sẵn có |
 | vandon:quy-trinh-quy-dinh | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | ship:don-cua-toi | pos.today | cổng đã kết nối + mục đã tick |
 | ship:tien-cua-toi | pos.today | cổng đã kết nối + mục đã tick |
 | ship:anh-bill | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| ship:thong-bao | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| ship:thong-bao | hr.notifications | cổng đã kết nối sẵn có |
 | ship:tai-khoan | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| ship:loi-cua-toi | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| ship:loi-cua-toi | hr.errors | cổng đã kết nối sẵn có |
 | ship:quy-trinh-quy-dinh | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | quantri:tong-quan-he-thong | mọi khóa | cổng đã kết nối + mục đã tick |
 | quantri:luong-kin-diem-nghen | pos.today | cổng đã kết nối + mục đã tick |
@@ -110,27 +117,27 @@ nội bộ app hoặc June chốt nguồn riêng).
 | mkt:lead-ban-giao | inbox.pages | cổng đã kết nối + mục đã tick |
 | mkt:chi-phi-quang-cao | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | mkt:bao-cao-ads | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| shopee:tong-quan-shopee | pos.today | cổng đã kết nối + mục đã tick |
-| shopee:don-shopee | pos.today | cổng đã kết nối + mục đã tick |
-| shopee:ban-giao-kho-san | pos.today | cổng đã kết nối + mục đã tick |
-| shopee:hoan-huy-san | pos.today | cổng đã kết nối + mục đã tick |
-| shopee:doi-soat-san | pos.today | cổng đã kết nối + mục đã tick |
+| shopee:tong-quan-shopee | pos.shopee | cổng đã kết nối sẵn có |
+| shopee:don-shopee | pos.shopee | cổng đã kết nối sẵn có |
+| shopee:ban-giao-kho-san | pos.shopee | cổng đã kết nối sẵn có |
+| shopee:hoan-huy-san | pos.shopee | cổng đã kết nối sẵn có |
+| shopee:doi-soat-san | pos.shopee | cổng đã kết nối sẵn có |
 | ketoan:tong-quan-kiem-soat | pos.today, db.tables | cổng đã kết nối + mục đã tick |
 | ketoan:doi-soat-thu-ngan | pos.today | cổng đã kết nối + mục đã tick |
 | ketoan:tra-phi-ship-nha | pos.today | cổng đã kết nối + mục đã tick |
 | ketoan:doi-soat-tien-hang-ngay | pos.today | cổng đã kết nối + mục đã tick |
 | ketoan:kiem-soat-nhap-xuat-kho | db.tables, sheets.tabs | cổng đã kết nối + mục đã tick |
-| ketoan:thong-bao | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| ketoan:thong-bao | hr.notifications | cổng đã kết nối sẵn có |
 | ketoan:quy-trinh-quy-dinh | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | ketoan:tai-khoan | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| hcns:tong-quan-nhan-su | db.tables, sheets.tabs | cổng đã kết nối + mục đã tick |
-| hcns:nhan-su | db.tables, sheets.tabs | cổng đã kết nối + mục đã tick |
-| hcns:cham-cong | db.tables, sheets.tabs | cổng đã kết nối + mục đã tick |
-| hcns:lich-lam-viec | db.tables, sheets.tabs | cổng đã kết nối + mục đã tick |
+| hcns:tong-quan-nhan-su | hr.people, hr.attendance | cổng đã kết nối sẵn có |
+| hcns:nhan-su | hr.people | cổng đã kết nối sẵn có |
+| hcns:cham-cong | hr.attendance, hr.people | cổng đã kết nối sẵn có |
+| hcns:lich-lam-viec | hr.attendance | cổng đã kết nối sẵn có |
 | hcns:nghi-phep | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | hcns:hop-dong | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | hcns:luong | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
-| hcns:thong-bao | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| hcns:thong-bao | hr.notifications | cổng đã kết nối sẵn có |
 | hcns:quy-trinh-quy-dinh | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | hcns:tai-khoan | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | thungan:tong-quan-thu-tien | pos.today | cổng đã kết nối + mục đã tick |
@@ -139,6 +146,6 @@ nội bộ app hoặc June chốt nguồn riêng).
 | thungan:doi-soat-cuoi-ngay | pos.today | cổng đã kết nối + mục đã tick |
 | thungan:phi-ship-quay | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | thungan:bao-cao-ca | pos.today | cổng đã kết nối + mục đã tick |
-| thungan:thong-bao | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
+| thungan:thong-bao | hr.notifications | cổng đã kết nối sẵn có |
 | thungan:quy-trinh-quy-dinh | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |
 | thungan:tai-khoan | — | CHƯA có nguồn cấp — giữ trống Chưa kết nối |

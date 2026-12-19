@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.12
+# Kiểm tra — app mới v1.191226.13
 
-Phiên bản hiện tại `v1.191226.12`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.13`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -70,7 +70,14 @@ Phiên bản hiện tại `v1.191226.12`; sau `v1.191226.99` là `v2.191226.1`.
 - Mock Neon HTTP SQL 2 database: tạo cổng chỉ tên + chuỗi kết nối, không tick, tất cả bảng tự kết nối; thêm bảng mới sau kết nối → mở/làm mới tự hiện ở thẻ cổng + `/api/data` `db.tables`, xem/thêm/sửa/xóa dòng bảng mới được (xóa xác nhận), chỉ Admin ghi, nhật ký đủ, không lộ chuỗi kết nối.
 - Chromium PC 1440×900 + Mobile 390×844: form Neon không còn checkbox/tick bảng, chỉ tên + chuỗi kết nối + Kết nối; thẻ cổng hiện tất cả bảng + nút Xem dòng, không tràn ngang.
 
-## Màn Kết nối gọn, bỏ Log (v1.191226.12)
+## Màn Kết nối gọn, bỏ Log (v1.191226.13)
 
 - POS giữ lưới tick shop; Neon/Inbox/Sheets/Drive/Shopee/Khác chỉ tên + nền tảng + trạng thái thành công/lỗi + kiểm tra gần nhất + nút tối thiểu.
 - Không còn danh sách bảng/tab/file, mục đích, bộ phận, địa chỉ API, cách gửi khóa, Nhật ký, lịch sử cập nhật trên giao diện. Backend không đổi.
+
+## Dữ liệu nhân sự + Shopee từ kết nối sẵn có (v1.191226.13)
+
+- Neon bảng staff/attendance/notifications/reminders/error_catalog tự nhận cột an toàn, đổ `hr.*` vào Admin/HCNS/bộ phận; không PIN/hash/token.
+- POS VITOT SHOPEE đổ `pos.shopee` vào màn Shopee; dashboard vẫn `pos.today` tách từng shop.
+- Ánh xạ 82/122 màn có nguồn, 40 màn chưa nguồn giữ trống Chưa kết nối.
+- Thẻ POS mặc định thu gọn danh sách shop, chỉ hiện shop đang đồng bộ + Mở chọn shop; lưu lựa chọn xong tự đóng, trạng thái nhớ trong phiên.

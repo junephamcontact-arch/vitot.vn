@@ -1875,13 +1875,139 @@ async function posShopToday(c, shop, win) {
     if (!rows.length || (totalPages && page >= totalPages) || rows.length < 100) break;
     if (page === 20) truncated = true;
   }
+  let productsTotal = null, productsSample = [];
+  if (/shopee/i.test(String(shop.name || '')) || String(shop.id) === '430292047') {
+    try {
+      const products = await mcp.call('pos_product', { action:'list', shop_id:Number(shop.id) });
+      calls++;
+      const pc = mcpCount(products);
+      productsTotal = pc.total == null ? pc.sample : pc.total;
+      const rows = (products && (products.data || products.products || products.items)) || [];
+      productsSample = rows.slice(0, 12).map(x => String(x.name || x.product_name || x.title || x.id || '')).filter(Boolean);
+    } catch (err) { productsSample = []; }
+  }
   return { id:String(shop.id), name:shop.name, ok:true, orders, revenue, cod, prepaid,
-    byStatus, byHour, calls, truncated };
+    byStatus, byHour, calls, truncated, productsTotal, productsSample };
 }
 /* Provider registry: loại nguồn -> khóa dữ liệu chuẩn + hàm cấp.
    Thêm nguồn mới = thêm 1 provider ở đây, màn dùng khóa tự có số. */
+
+/* Nhân sự từ Neon sẵn có (v1.191226.13): tự nhận bảng/cột, chỉ chọn
+   cột an toàn. PIN/mật khẩu/hash/token/secret không bao giờ ra API. */
+const HR_TABLE_KINDS = [
+  ['people', /^(staff|employees?|personnel|nhan_vien|nhanvien|workers?)$/i],
+  ['attendance', /^(attendance|cham_cong|chamcong|work_schedule|schedules?|shifts?|lich_lam_viec|lichlamviec)$/i],
+  ['notifications', /^(notifications?|thong_bao|thongbao)$/i],
+  ['reminders', /^(reminders?|nhac_viec|nhacviec|tasks?)$/i],
+  ['errors', /^(error_catalog|errors?|loi|fault_catalog)$/i]
+];
+const HR_SENSITIVE_COL = /(pin|password|passwd|secret|token|hash|credential|api[_-]?key|private)/i;
+function hrKindOf(table) {
+  const hit = HR_TABLE_KINDS.find(([, re]) => re.test(String(table || '')));
+  return hit ? hit[0] : '';
+}
+function hrPick(row, names) {
+  for (const n of names) {
+    const k = Object.keys(row || {}).find(x => x.toLowerCase() === n);
+    if (k && row[k] != null && String(row[k]).trim() !== '') return row[k];
+  }
+  return '';
+}
+function hrText(v) { return v == null ? '' : String(v).slice(0, 240); }
+async function neonHrDatasets(c, selected) {
+  const wanted = selected.map(sc => ({ sc, t:parseTableId(sc.id), kind:hrKindOf(parseTableId(sc.id).table) }))
+    .filter(x => x.kind);
+  const out = {};
+  const errors = [];
+  for (const { sc, t, kind } of wanted) {
+    try {
+      const cols = await neonQuery(c,
+        'SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 ORDER BY ordinal_position',
+        [t.schema, t.table], t.db || undefined);
+      const safe = cols.map(x => String(x.column_name)).filter(x => !HR_SENSITIVE_COL.test(x));
+      if (!safe.length) continue;
+      const orderCol = safe.find(x => /^(work_date|due_date|created_at|at_text|updated_at|id)$/i.test(x));
+      const order = orderCol ? ` ORDER BY ${quoteIdent(orderCol)} DESC` : '';
+      const limit = kind === 'people' ? 500 : 300;
+      const rows = await neonQuery(c,
+        `SELECT ${safe.map(quoteIdent).join(', ')} FROM ${quoteIdent(t.schema)}.${quoteIdent(t.table)}${order} LIMIT ${limit}`,
+        [], t.db || undefined);
+      let mapped = [];
+      if (kind === 'people') mapped = rows.map(r => ({
+        id:hrText(hrPick(r,['legacy_id','staff_id','employee_id','id','code'])),
+        name:hrText(hrPick(r,['full_name','name','staff_name','employee_name','ten','ho_ten'])),
+        dept:hrText(hrPick(r,['dept','department','bo_phan','bophan','team'])),
+        role:hrText(hrPick(r,['role','position','title','chuc_vu','job_title'])),
+        status:hrText(hrPick(r,['status','state','trang_thai','active'])),
+        phone:hrText(hrPick(r,['phone','phone_number','mobile','sdt','so_dien_thoai'])),
+        sourceTable:String(sc.id)
+      })).filter(x => x.name || x.id);
+      else if (kind === 'attendance') mapped = rows.map(r => ({
+        staffId:hrText(hrPick(r,['staff_id','employee_id','legacy_id','id'])),
+        name:hrText(hrPick(r,['staff_name','full_name','name','employee_name'])),
+        dept:hrText(hrPick(r,['dept','bo_phan','department'])),
+        date:hrText(hrPick(r,['work_date','date','ngay','shift_date'])),
+        checkIn:hrText(hrPick(r,['check_in','check_in_at','in','vao_ca','start_time'])),
+        checkOut:hrText(hrPick(r,['check_out','check_out_at','out','ra_ca','end_time'])),
+        status:hrText(hrPick(r,['status','state','trang_thai','shift','ca'])),
+        sourceTable:String(sc.id)
+      })).filter(x => x.name || x.staffId || x.date);
+      else if (kind === 'notifications') mapped = rows.map(r => ({
+        at:hrText(hrPick(r,['at_text','created_at','at','time'])),
+        sender:hrText(hrPick(r,['sender','created_by_name','from'])),
+        recipient:hrText(hrPick(r,['recipient','assignee_name','to'])),
+        content:hrText(hrPick(r,['content','title','message','note'])),
+        read:!!hrPick(r,['read','is_read','done_at']),
+        sourceTable:String(sc.id)
+      })).filter(x => x.content);
+      else if (kind === 'reminders') mapped = rows.map(r => ({
+        title:hrText(hrPick(r,['title','name','content','note'])),
+        due:hrText([hrPick(r,['due_date','date']),hrPick(r,['due_time','time'])].filter(Boolean).join(' ')),
+        assignee:hrText(hrPick(r,['assignee_name','recipient','staff_name'])),
+        done:!!hrPick(r,['done_at','completed_at','done']),
+        sourceTable:String(sc.id)
+      })).filter(x => x.title);
+      else if (kind === 'errors') mapped = rows.map(r => ({
+        code:hrText(hrPick(r,['code','id'])), name:hrText(hrPick(r,['name','title','content'])),
+        group:hrText(hrPick(r,['group_name','group','dept_scope'])),
+        fine:Number(hrPick(r,['fine_amount','amount'])) || 0,
+        sourceTable:String(sc.id)
+      })).filter(x => x.name || x.code);
+      const key = 'hr.' + kind;
+      if (!out[key]) out[key] = { rows:[], tables:[], errors:[] };
+      out[key].rows.push(...mapped);
+      out[key].tables.push(String(sc.id));
+    } catch (err) {
+      errors.push({ table:String(sc.id), kind, error:String(err && err.message || err).slice(0,240) });
+    }
+  }
+  for (const [key, v] of Object.entries(out)) {
+    const seen = new Set();
+    v.rows = v.rows.filter(r => {
+      const sig = key === 'hr.people' ? (r.id || (r.name+'|'+r.dept))
+        : key === 'hr.attendance' ? ((r.staffId||r.name)+'|'+r.date+'|'+r.checkIn)
+        : JSON.stringify(r);
+      if (seen.has(sig)) return false; seen.add(sig); return true;
+    });
+    v.total = v.rows.length;
+    v.errors = errors.filter(e => 'hr.'+e.kind === key);
+    if (key === 'hr.people') {
+      const byDept = {};
+      for (const r of v.rows) byDept[r.dept || 'Chưa rõ bộ phận'] = (byDept[r.dept || 'Chưa rõ bộ phận'] || 0) + 1;
+      v.byDept = byDept;
+      v.active = v.rows.filter(r => !/off|nghỉ|inactive|disabled|khóa|khoa/i.test(r.status)).length;
+    }
+    if (key === 'hr.attendance') {
+      const today = bangkokParts().dateKey;
+      v.today = v.rows.filter(r => String(r.date).slice(0,10) === today).length;
+      v.todayKey = today;
+    }
+  }
+  if (errors.length && !Object.keys(out).length) out['hr.people'] = { rows:[], total:0, tables:[], errors };
+  return out;
+}
 const DATA_PROVIDERS = {
-  'pancake-pos': { keys:['pos.today','pos.byStatus','pos.byHour','pos.byShop'],
+  'pancake-pos': { keys:['pos.today','pos.byStatus','pos.byHour','pos.byShop','pos.shopee'],
     async provide(c, selected) {
       const win = bangkokDayWindow();
       const shops = [];
@@ -1896,7 +2022,19 @@ const DATA_PROVIDERS = {
         for (const [k,v] of Object.entries(s.byStatus)) byStatus[k]=(byStatus[k]||0)+v;
         s.byHour.forEach((x,h)=>{ byHour[h].orders+=x.orders; byHour[h].revenue+=x.revenue; });
       }
-      return { 'pos.today': {
+      const shopeeShops = shops.filter(x => /shopee/i.test(String(x.name || '')) || String(x.id) === '430292047');
+      const shopeeOk = shopeeShops.filter(x => x.ok);
+      const shopeeByStatus = {};
+      for (const x of shopeeOk) for (const [k,v] of Object.entries(x.byStatus || {})) shopeeByStatus[k]=(shopeeByStatus[k]||0)+v;
+      return { 'pos.shopee': {
+        dateKey:win.dateKey, moneyField:'total_price (Doanh thu POS; thiếu thì cod + prepaid)',
+        revenue:shopeeOk.reduce((a,x)=>a+x.revenue,0), orders:shopeeOk.reduce((a,x)=>a+x.orders,0),
+        cod:shopeeOk.reduce((a,x)=>a+(x.cod||0),0), prepaid:shopeeOk.reduce((a,x)=>a+(x.prepaid||0),0),
+        productsTotal:shopeeOk.reduce((a,x)=>a+(Number(x.productsTotal)||0),0),
+        productsSample:shopeeOk.flatMap(x=>x.productsSample||[]).slice(0,12),
+        byStatus:shopeeByStatus, statusLabels:POS_STATUS_LABELS,
+        shops:shopeeShops.map(({byHour:_h,...rest})=>rest)
+      }, 'pos.today': {
         dateKey:win.dateKey, moneyField:'total_price (Doanh thu POS; thiếu thì cod + prepaid)',
         revenue:okShops.reduce((a,x)=>a+x.revenue,0),
         orders:okShops.reduce((a,x)=>a+x.orders,0),
@@ -1907,7 +2045,7 @@ const DATA_PROVIDERS = {
         truncated:shops.some(x=>x.truncated)
       }};
     } },
-  neon: { keys:['db.tables'], async provide(c, selected) {
+  neon: { keys:['db.tables','hr.people','hr.attendance','hr.notifications','hr.reminders','hr.errors'], async provide(c, selected) {
       /* Tất cả bảng (không tick): đếm dòng từng bảng theo database
          của bảng, chạy theo lô để bảng mới tự vào lớp dữ liệu. */
       const tables = new Array(selected.length);
@@ -1926,7 +2064,8 @@ const DATA_PROVIDERS = {
           }
         }));
       }
-      return { 'db.tables': { tables,
+      const hr = await neonHrDatasets(c, selected);
+      return { ...hr, 'db.tables': { tables,
         totalRows:tables.filter(x=>x.ok).reduce((a,x)=>a+x.rows,0),
         allTables:true } };
     } },
@@ -2027,6 +2166,22 @@ async function collectDatasets(data, wantedKeys, force) {
         for (const [sk,sv] of Object.entries(b.byStatus)) a.byStatus[sk]=(a.byStatus[sk]||0)+sv;
         b.byHour.forEach((x,h)=>{ a.byHour[h].orders+=x.orders; a.byHour[h].revenue+=x.revenue; });
         a.byShop=a.byShop.concat(b.byShop);
+      } else if (k === 'pos.shopee' && datasets[k]) {
+        const a=datasets[k], b=v;
+        a.revenue+=b.revenue; a.orders+=b.orders; a.cod+=b.cod; a.prepaid+=b.prepaid;
+        a.productsTotal=(a.productsTotal||0)+(b.productsTotal||0);
+        a.productsSample=(a.productsSample||[]).concat(b.productsSample||[]).slice(0,12);
+        a.shops=(a.shops||[]).concat(b.shops||[]);
+        for (const [sk,sv] of Object.entries(b.byStatus||{})) a.byStatus[sk]=(a.byStatus[sk]||0)+sv;
+      } else if (k.startsWith('hr.') && datasets[k] && Array.isArray(v.rows)) {
+        const a=datasets[k];
+        const seen=new Set(a.rows.map(r=>JSON.stringify(r)));
+        for (const r of v.rows) if(!seen.has(JSON.stringify(r))) a.rows.push(r);
+        a.total=a.rows.length; a.tables=[...new Set((a.tables||[]).concat(v.tables||[]))];
+        a.errors=(a.errors||[]).concat(v.errors||[]);
+        if (k==='hr.people') { a.byDept={}; for(const r of a.rows)a.byDept[r.dept||'Chưa rõ bộ phận']=(a.byDept[r.dept||'Chưa rõ bộ phận']||0)+1;
+          a.active=a.rows.filter(r=>!/off|nghỉ|inactive|disabled|khóa|khoa/i.test(r.status)).length; }
+        if (k==='hr.attendance') a.today=a.rows.filter(r=>String(r.date).slice(0,10)===bangkokParts().dateKey).length;
       } else if (datasets[k] && Array.isArray(datasets[k].tables) && Array.isArray(v.tables)) {
         datasets[k].tables=datasets[k].tables.concat(v.tables);
         datasets[k].totalRows=(datasets[k].totalRows||0)+(v.totalRows||0);

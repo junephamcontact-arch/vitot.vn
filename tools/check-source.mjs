@@ -128,5 +128,15 @@ for(const bad of ['Nhật ký kết nối','Lịch sử cập nhật','Bảng k�
   'vt-conn-meta','auditHTML','data-db-view','Mục đích</dt>','Địa chỉ API</dt>']){
   if(connJs.includes(bad)){console.error('Còn chi tiết/Log trên màn Kết nối',bad);errors++;}
 }
+// v1.191226.13: nhân sự/Shopee từ kết nối sẵn có tự đổ màn.
+for(const needle of ['neonHrDatasets','hr.people','hr.attendance','pos.shopee','HR_SENSITIVE_COL','430292047']){
+  if(!serverJs.includes(needle)){console.error('Dữ liệu sẵn có server thiếu',needle);errors++;}
+}
+for(const needle of ['hrPeopleHTML','hrAttendanceHTML','shopeeHTML','hcns:nhan-su','admin:nhan-su','shopee:tong-quan-shopee']){
+  if(!dataJs.includes(needle)){console.error('Dữ liệu sẵn có client thiếu',needle);errors++;}
+}
+for(const needle of ['openShopCards','vt-open-shop-cards','Mở chọn shop','Đóng chọn shop','Shop đang đồng bộ']){
+  if(!connJs.includes(needle)){console.error('Thu gọn chọn shop POS thiếu',needle);errors++;}
+}
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');

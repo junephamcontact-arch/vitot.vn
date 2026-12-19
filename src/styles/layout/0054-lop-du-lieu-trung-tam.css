@@ -15,3 +15,6 @@
 .vt-data-bar i{display:block;height:12px;border-radius:6px;background:var(--primary);min-width:4px}
 .vt-data-note{color:var(--danger);font-size:12.5px}
 @media (max-width:767px){.vt-data-kpis{grid-template-columns:1fr}.vt-data-row{flex-wrap:wrap}}
+
+/* v1.191226.13 nhân sự/Shopee thật */
+.vt-hr-person b{font-weight:700}.vt-data-panel{overflow-wrap:anywhere}

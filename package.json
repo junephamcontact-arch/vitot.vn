@@ -12,5 +12,5 @@
     "serve": "npm run build && npm start",
     "start": "node server.js"
   },
-  "version": "1.191226.12"
+  "version": "1.191226.13"
 }

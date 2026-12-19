@@ -11,6 +11,14 @@
   var data=null, loading=false, loadErr="", formOpen=false, editingId="",
       busy="", confirmDeleteId="", formMsg="", formMsgKind="",
       draftScan=null, draftSelected=[], draftKeepData=true, lastAutoScanKey="", advancedOpen=false, detectedDraft=null, formPlatform="pancake-pos", runMsg="", runMsgKind="";
+  /* v1.191226.13: danh sách shop POS mặc định thu gọn, chỉ hiện
+     shop đang đồng bộ; mở mới tick, lưu xong tự thu gọn. Nhớ
+     trạng thái mở/đóng trong phiên trình duyệt (sessionStorage). */
+  var openShopCards={};
+  try{openShopCards=JSON.parse(sessionStorage.getItem("vt-open-shop-cards")||"{}")||{};}catch(e){openShopCards={};}
+  function saveOpenShopCards(){
+    try{sessionStorage.setItem("vt-open-shop-cards",JSON.stringify(openShopCards));}catch(e){}
+  }
   /* Loading Vitot từng nguồn (0387): bước hiện tại, lỗi + Thử lại,
      xong ở lại đúng màn đang thao tác. */
   function loadTask(title,steps){
@@ -225,14 +233,19 @@
         +esc(fmtTime(c.lastTest&&c.lastTest.at))+'</p>'
         +actions+'</article>';
     }
-    /* Pancake POS: giữ lưới tick shop + trạng thái. */
+    /* Pancake POS: mặc định thu gọn — chỉ shop đang đồng bộ +
+       nút Mở chọn shop; mở mới hiện lưới tick, lưu xong tự đóng. */
     var selectedNames=(c.scopes||[]).filter(function(x){return x.selected;})
       .map(function(x){return x.name;});
-    var scopeSection='<div class="vt-conn-card-scopes"><div class="vt-conn-scope-head"><b>'
-      +'Shop đồng bộ: '+c.selectedScopeCount+' / '+((c.scopes||[]).length)+'</b></div>'
-      +(selectedNames.length?'<p class="vt-conn-note">Chỉ đồng bộ: '+esc(selectedNames.join(", "))+'</p>'
-        :'<p class="vt-conn-note"><b>Chưa chọn shop nào — chưa đồng bộ shop nào.</b></p>')
-      +(canEdit()
+    var shopsOpen=!!openShopCards[c.id];
+    var scopeSection='<div class="vt-conn-card-scopes"><div class="vt-conn-scope-head vt-shop-collapse-head"><b>'
+      +'Shop đang đồng bộ: '+(selectedNames.length?esc(selectedNames.join(", ")):"chưa chọn shop nào")
+      +' ('+c.selectedScopeCount+' / '+((c.scopes||[]).length)+')</b>'
+      +(canEdit()?'<button type="button" class="btn gray sm" data-conn-shops-toggle="'+esc(c.id)+'" aria-expanded="'+(shopsOpen?"true":"false")+'">'
+        +(shopsOpen?"Đóng chọn shop":"Mở chọn shop")+'</button>':"")
+      +'</div>'
+      +(!selectedNames.length?'<p class="vt-conn-note"><b>Chưa đồng bộ shop nào.</b> Mở chọn shop để tick đúng shop cần dùng.</p>':"")
+      +(canEdit()&&shopsOpen
         ?scopeListHTML(c.scopes,c.selectedScopeIds,c.scopeLabel,false,'data-card-scope="'+esc(c.id)+'"')
          +'<div class="vt-conn-scope-foot">'+keepDataHTML("vtKeepData-"+c.id,c.keepDataOnUnselect)
          +'<div class="vt-conn-actions"><button type="button" class="btn gray sm" data-conn-scan="'+esc(c.id)+'"'
@@ -668,6 +681,13 @@
           .catch(function(e){busy="";paint();toast("err",e.message);});
       });
     });
+    content.querySelectorAll("[data-conn-shops-toggle]").forEach(function(btn){
+      btn.addEventListener("click",function(){
+        var id=btn.getAttribute("data-conn-shops-toggle");
+        if(openShopCards[id])delete openShopCards[id];else openShopCards[id]=true;
+        saveOpenShopCards(); paint();
+      });
+    });
     content.querySelectorAll("[data-conn-scan]").forEach(function(btn){
       btn.addEventListener("click",function(){
         busy="scan"; paint();
@@ -700,6 +720,7 @@
           keepDataOnUnselect:!keepEl||keepEl.value!=="delete"
         }})
           .then(function(r){
+            delete openShopCards[id]; saveOpenShopCards();
             ltScopes.step(2,"Đang cập nhật dashboard và màn liên quan");
             refreshFrom(r,"Đã lưu lựa chọn. Chỉ mục đã tick mới đồng bộ.");
             if(window.vitotDataRefresh)window.vitotDataRefresh();

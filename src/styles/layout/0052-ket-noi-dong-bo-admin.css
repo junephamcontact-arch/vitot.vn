@@ -116,3 +116,7 @@ div.vt-conn-scope>.btn{flex:none;margin-left:auto}
 /* v1.191226.12 — ngoài POS chỉ một dòng trạng thái, bỏ Log */
 .vt-conn-status-line{color:var(--muted);font-size:13px;margin:2px 0 0}
 .vt-conn-card-compact .vt-conn-actions{margin-top:12px}
+
+/* v1.191226.13 thu gọn chọn shop POS */
+.vt-shop-collapse-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.vt-shop-collapse-head b{overflow-wrap:anywhere}
