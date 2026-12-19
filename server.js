@@ -1315,6 +1315,39 @@ function neonGroupOf(c) {
   if (/ship|vandon|giaohang/.test(text)) return 'Ship';
   return 'Khác';
 }
+
+async function neonWriteTest(c) {
+  const started = Date.now();
+  const secret = String(c.secret || c.address || '').trim();
+  if (!/^postgres(ql)?:\/\//i.test(secret))
+    return { ok:false, status:'Chưa có chuỗi Neon', error:'Chưa gắn chuỗi kết nối.' };
+  let Pool;
+  try { ({ Pool } = require('pg')); }
+  catch { return { ok:false, status:'Lỗi ghi thử', error:'Thiếu thư viện pg phía máy chủ.' }; }
+  const pool = new Pool({ connectionString:secret, max:1,
+    connectionTimeoutMillis:10000, query_timeout:15000,
+    ssl:/sslmode=disable/i.test(secret) ? false : { rejectUnauthorized:false } });
+  let client = null, marker = 'VITOT-WRITE-TEST-' + Date.now();
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+    await client.query('CREATE TEMP TABLE vitot_write_test (marker text PRIMARY KEY, note text) ON COMMIT DROP');
+    await client.query('INSERT INTO vitot_write_test(marker,note) VALUES ($1,$2)', [marker,'test']);
+    const upd = await client.query('UPDATE vitot_write_test SET note=$2 WHERE marker=$1', [marker,'updated']);
+    const del = await client.query('DELETE FROM vitot_write_test WHERE marker=$1', [marker]);
+    await client.query('ROLLBACK');
+    return { ok:true, status:'Ghi thử đạt, đã hoàn tác', latencyMs:Date.now()-started,
+      inserted:1, updated:upd.rowCount||0, deleted:del.rowCount||0, rolledBack:true,
+      note:'Bảng tạm trong giao dịch, không chạm bảng dữ liệu thật.' };
+  } catch (err) {
+    if (client) { try { await client.query('ROLLBACK'); } catch {} }
+    return { ok:false, status:'Lỗi ghi thử', latencyMs:Date.now()-started,
+      error:cleanAuthError(err && err.message, 'Neon từ chối ghi thử.') };
+  } finally {
+    if (client) client.release();
+    await pool.end().catch(()=>{});
+  }
+}
 async function neonHealthOne(c, source) {
   const started = Date.now();
   const base = { id: c.id || source, name: c.name, group: neonGroupOf(c),
@@ -1369,22 +1402,30 @@ async function neonHealthOne(c, source) {
         out.staff.pinFormats = agg[0] || {};
       }
     }
+    out.writeTest = await neonWriteTest(c);
     out.latencyMs = Date.now() - started;
     return out;
   } catch (err) {
+    const msg = cleanAuthError(err.message, 'Neon chưa phản hồi.');
     return { ...base, ok: false, status: 'Lỗi kết nối',
-      latencyMs: Date.now() - started,
-      error: cleanAuthError(err.message, 'Neon chưa phản hồi.') };
+      latencyMs: Date.now() - started, error: msg,
+      writeTest: { ok:false, status:'Lỗi ghi thử', error:msg, rolledBack:true } };
   }
 }
 async function neonHealthReport(data) {
   const expected = ['Sale', 'Kho', 'Ship', 'Nhân viên'];
-  const targets = data.connections.filter(isNeonConn)
-    .map(c => ({ c, source: 'Cổng Admin gắn' }));
-  if (CONN_DURABLE) targets.push({ source: 'Biến môi trường máy chủ', c: {
-    id: 'env-nhan-vien', name: 'Neon Nhân viên · kho bền env',
-    dept: 'Nhân viên', purpose: 'Kho cổng kết nối bền',
-    type: 'neon', secret: CONN_DB_URL, address: CONN_DB_URL, enabled: true } });
+  const envTargets = [
+    ['Sale','DATABASE_URL_SALE'],['Kho','DATABASE_URL_KHO'],
+    ['Ship','DATABASE_URL_SHIP'],['Nhân viên','DATABASE_URL_NHAN_VIEN']
+  ].filter(([,env]) => /^postgres(ql)?:\/\//i.test(String(process.env[env]||'').trim()))
+   .map(([group,env]) => ({ source:'Biến môi trường máy chủ', c:{
+     id:'env-'+group, name:'Neon '+group+' · env', dept:group, purpose:group,
+     type:'neon', secret:String(process.env[env]).trim(),
+     address:String(process.env[env]).trim(), enabled:true } }));
+  const envSecrets = new Set(envTargets.map(t => String(t.c.secret)));
+  const targets = envTargets.concat(data.connections.filter(isNeonConn)
+    .filter(c => !envSecrets.has(String(c.secret || c.address || '').trim()))
+    .map(c => ({ c, source: 'Cổng Admin gắn' })));
   const results = [];
   for (const t of targets) results.push(await neonHealthOne(t.c, t.source));
   return { ok: true, checkedAt: new Date().toISOString(), expected,
@@ -4164,14 +4205,16 @@ async function handleConnections(req, res, url) {
       return sendJson(req, res, 403, { error: 'Yêu cầu chưa đúng nguồn app.' });
     }
   }
+  const p = url.pathname;
   let data;
   try { data = connLoad(); }
   catch {
+    if (p === '/api/connections/neon-health' && req.method === 'GET')
+      return sendJson(req, res, 200, await neonHealthReport({ connections: [] }));
     return sendJson(req, res, 500, {
       error: 'Kho cổng kết nối chưa mở được. Kiểm tra VITOT_CONNECTION_SECRET trên máy chủ.'
     });
   }
-  const p = url.pathname;
   const listPayload = () => ({
     ok: true, canEdit: isAdminUser,
     types: CONN_TYPES, departments: CONN_DEPTS, authTypes: CONN_AUTH,
@@ -4681,7 +4724,7 @@ async function handleLegacy(req,res,url){
       endpoints:LEGACY_DEPT_ENDPOINTS[user.dept]||[]});
   }
   const target=url.pathname.replace(/^\/api\/legacy/,'/api')+(url.search||'');
-  if(req.method!=='GET' && req.method!=='HEAD' && !WRITES_ENABLED){
+  if(req.method!=='GET' && req.method!=='HEAD' && !WRITES_ENABLED && target!=='/api/staff/pin/reveal'){
     return sendJson(req,res,423,{ok:false,code:'WRITES_LOCKED',
       error:'Đang khóa ghi khẩn cấp (VITOT_WRITES=0), chưa ghi dữ liệu.'});
   }
@@ -4692,6 +4735,7 @@ async function handleLegacy(req,res,url){
   }
   try{
     const up=await upstream(req,req.method,target,body,sess.rec.token);
+    if(/\/api\/staff\/(pin\/reveal|temp-pin|reset-pin)$/.test(target)) res.setHeader('Cache-Control','no-store');
     const j=Object.assign({},up.json||{});
     if(j.error) j.error=cleanAuthError(j.error,'Chưa thực hiện được, đã báo Admin.');
     return sendJson(req,res,up.status,j);

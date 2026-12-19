@@ -732,7 +732,7 @@ CUSTOM.ktHrHome=function(){
    mở chi tiết; trạng thái chỉ Đang làm/Nghỉ việc. PIN và
    Key POS chỉ Admin hệ thống thấy (June 15:29 18/12/2026) ---------- */
 function hrStaffHTML(admin){
-  var showSystem=!!admin&&state.dept==="admin";
+  var showSystem=!!admin&&(state.dept==="admin"||!!(window.VITOT_AUTH_USER&&window.VITOT_AUTH_USER.admin));
   var open=state.ktOpen["nhan-su"]||"";
   var preset=state.hrStaffPreset||"all";
   var rows=state.ktRoster.map(function(p){

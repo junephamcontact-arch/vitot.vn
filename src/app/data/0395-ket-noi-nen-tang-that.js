@@ -417,6 +417,7 @@
               +" · băm "+esc(c.staff.pinFormats.scrypt||0)
               +" · rõ "+esc(c.staff.pinFormats.plain||0)
               +" · thiếu "+esc(c.staff.pinFormats.missing||0):" · chưa thấy cột PIN");
+          if(c.writeTest)line+=" · ghi thử "+(c.writeTest.ok?"đạt, đã hoàn tác":"lỗi"+(c.writeTest.error?" · "+esc(c.writeTest.error):""));
           return line;
         }).join("<br>");
         h+='<div class="set-row set-item"><div><b>Neon '+esc(g.group)+'</b><span>'

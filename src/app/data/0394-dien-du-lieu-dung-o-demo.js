@@ -219,6 +219,7 @@
       }).filter(function(r){return r.name;});
     }
     if(!people.length)return;
+    state.pinValues={};
     state.staffList=people.map(function(r){
       return {name:r.name,role:r.role||deptLabel(deptKey(r.dept)),
         dept:deptKey(r.dept)};
@@ -1127,8 +1128,57 @@
     });
     return true;
   }
+
+  function openRealPinView(arg){
+    var parts=String(arg||"").split("|");
+    var person=(state.ktRoster||[]).filter(function(x){
+      return x.dept===parts[0]&&x.name===parts.slice(1).join("|");})[0]
+      ||(state.ktRoster||[]).filter(function(x){return String(x.id||"")===String(arg||"");})[0];
+    if(!person){toast("err","Chưa tìm thấy nhân viên");return;}
+    if(!(window.VITOT_AUTH_USER&&window.VITOT_AUTH_USER.admin)&&state.dept!=="admin"){
+      toast("err","Chỉ Admin mới xem PIN nhân viên");return;}
+    var val="",shown=false,timer=null,busy=false;
+    openModal("PIN của "+person.name,deptLabel(person.dept)+" · "+person.role+" · PIN tự ẩn sau 10 giây khi hiện",
+      '<div class="pin-big" id="pinBig" aria-label="PIN đang che">••••••</div>'
+      +'<div class="pin-row">'
+      +'<button type="button" class="btn tinted sm" id="pinEye">'+ic("eye","sm")+'<span class="btn-label">Hiện PIN</span></button>'
+      +'<button type="button" class="btn gray sm" id="pinCopy">'+ic("copy","sm")+'<span class="btn-label">Copy</span></button>'
+      +'</div><p class="report-note" id="pinNote">Bấm mắt để xem ngay, không nhập lại PIN Admin. Lượt xem được ghi nhật ký, không ghi giá trị PIN.</p>',"",null);
+    function setShown(v){
+      shown=v; var el=$("pinBig"),btn=$("pinEye");
+      if(el){el.textContent=v?val:"••••••";el.setAttribute("aria-label",v?"PIN đang hiện":"PIN đang che");}
+      if(btn)btn.querySelector(".btn-label").textContent=v?"Che PIN":"Hiện PIN";
+      if(timer){clearTimeout(timer);timer=null;}
+      if(v)timer=setTimeout(function(){val="";setShown(false);},10000);
+    }
+    function reveal(){
+      if(val)return Promise.resolve(val);
+      if(busy)return Promise.reject(new Error("Đang lấy PIN"));
+      if(!person.id)return Promise.reject(new Error("Nhân viên chưa có mã nguồn để xem PIN"));
+      busy=true;
+      return fetch("/api/legacy/staff/pin/reveal",{method:"POST",credentials:"same-origin",
+        headers:{"Content-Type":"application/json"},body:JSON.stringify({id:person.id})})
+        .then(function(r){return r.json().catch(function(){return{};}).then(function(j){
+          if(!r.ok||!j.pin)throw new Error(j.error||"Chưa xem được PIN");
+          val=String(j.pin);return val;});})
+        .finally(function(){busy=false;});
+    }
+    $("pinEye").addEventListener("click",function(){
+      if(shown){val="";setShown(false);return;}
+      reveal().then(function(){setShown(true);})
+        .catch(function(e){var n=$("pinNote");if(n)n.textContent=e.message;toast("err",e.message);});
+    });
+    $("pinCopy").addEventListener("click",function(){
+      reveal().then(function(v){
+        if(!navigator.clipboard||!navigator.clipboard.writeText)throw new Error("Chưa sao chép được trên máy này");
+        return navigator.clipboard.writeText(v);
+      }).then(function(){toast("ok","Đã sao chép PIN của "+person.name);})
+      .catch(function(e){toast("err",e.message);});
+    });
+  }
   var origHandleAct=handleAct;
   handleAct=function(kind,arg,label,el){
+    if(kind==="pin-view"){openRealPinView(arg);return;}
     if(ADD_FORMS[kind]){openAddForm(kind);
       persist(kind,label||kind,{});return;}
     if(kind==="kt-cashier-confirm"){
