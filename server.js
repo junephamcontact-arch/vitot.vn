@@ -286,38 +286,82 @@ async function upstream(req, method, apiPath, body, token, extraHeaders) {
   }
 }
 
-/* v48: công tắc thiết bị June đã tắt trong Cài đặt/snapshot trước đây
-   chưa từng xuống backend cũ nên A Lan vẫn bị chặn. Đọc giá trị mới
-   nhất từ cài đặt hệ thống + snapshot Admin, đồng bộ nội bộ xuống
-   backend trước đăng nhập; tắt là bỏ chặn mọi tài khoản. */
+/* v50: MỘT nguồn sự thật cho công tắc thiết bị — cài đặt hệ thống
+   explicit (devicePolicyUpdatedAt>0, chỉ ghi khi Admin thật lưu mục
+   Bảo mật). v48/v49 vẫn chặn Hoàng Thị Quỳnh dù June đã tắt vì:
+   (1) tài khoản June dept quantri + vai trò Admin cờ admin=false bị
+   ACL /api/settings + snapshot chặn, lần tắt không thành explicit;
+   (2) snapshot incidental từ thiết bị/màn khác còn deviceRegister
+   mặc định true, updatedAt mới hơn, thắng snapshot đã tắt;
+   (3) cache đồng bộ 60s + cache lượt đăng nhập bị chặn giữ kết quả
+   cũ qua lần đổi công tắc/backend spawn lại.
+   Luật v50: explicit thắng tuyệt đối, snapshot không bao giờ lật
+   explicit. Chưa có explicit thì snapshot Admin/Quản trị từng tắt
+   (false) thắng mọi snapshot true incidental — June đã tắt là tắt,
+   tự chữa thành explicit khi đồng bộ; muốn bật lại phải lưu Bảo
+   mật thật (đường explicit). Tắt = bỏ chặn mọi tài khoản, máy
+   dùng chung đăng nhập được. */
 let devicePolicySyncCache={key:'',at:0};
 function devicePolicyFromStore(){
   try{
-    const data=connLoad(); let out=null;
+    const data=connLoad();
     const sec=data&&data.settings&&data.settings.system&&data.settings.system.security;
-    if(sec&&typeof sec.deviceRegister==='boolean')
-      out={deviceRegister:sec.deviceRegister,shipDeviceExempt:sec.shipDeviceExempt!==false,at:Number(sec.devicePolicyUpdatedAt||0)};
+    const explicitAt=sec?Number(sec.devicePolicyUpdatedAt||0):0;
+    if(sec&&typeof sec.deviceRegister==='boolean'&&explicitAt>0)
+      return {deviceRegister:sec.deviceRegister,shipDeviceExempt:sec.shipDeviceExempt!==false,at:explicitAt,source:'system'};
     const records=data&&data.workflow&&Array.isArray(data.workflow.records)?data.workflow.records:[];
+    let off=null,on=null;
     for(const rec of records){
+      if(rec&&rec.deleted)continue;
       const st=rec&&rec.payload&&rec.payload.state&&rec.payload.state.settings;
       if(!st||typeof st.deviceRegister!=='boolean')continue;
       if(!(rec.dept==='admin'||rec.dept==='quantri'))continue;
       const at=Date.parse(rec.updatedAt||rec.createdAt||'')||0;
-      if(!out||at>=out.at)out={deviceRegister:st.deviceRegister,shipDeviceExempt:st.shipDeviceExempt!==false,at};
+      const v={deviceRegister:st.deviceRegister,shipDeviceExempt:st.shipDeviceExempt!==false,at,source:'snapshot'};
+      if(st.deviceRegister===false){if(!off||at>=off.at)off=v;}
+      else if(!on||at>=on.at)on=v;
     }
-    return out;
+    if(off)return off;
+    if(on)return on;
+    if(sec&&typeof sec.deviceRegister==='boolean')
+      return {deviceRegister:sec.deviceRegister,shipDeviceExempt:sec.shipDeviceExempt!==false,at:0,source:'system-default'};
+    return null;
   }catch{return null;}
+}
+function persistDevicePolicyExplicit(v){
+  try{
+    const data=connLoad();
+    if(!data.settings||typeof data.settings!=='object')data.settings={};
+    if(!data.settings.system||typeof data.settings.system!=='object')data.settings.system={};
+    if(!data.settings.system.security||typeof data.settings.system.security!=='object')
+      data.settings.system.security={};
+    const sec=data.settings.system.security;
+    sec.deviceRegister=!!v.deviceRegister;
+    sec.shipDeviceExempt=v.shipDeviceExempt!==false;
+    sec.devicePolicyUpdatedAt=Date.now();
+    connSave();
+  }catch(e){console.error('[device-policy] Ghi explicit lỗi:',e.message);}
 }
 async function syncDevicePolicy(req,force,values){
   if(!LEGACY_INTERNAL)return null;
   const v=values||devicePolicyFromStore(); if(!v)return null;
-  const key=JSON.stringify([v.deviceRegister,v.shipDeviceExempt]);
-  if(!force&&devicePolicySyncCache.key===key&&Date.now()-devicePolicySyncCache.at<60000)return v;
+  /* Tự chữa: giá trị suy từ snapshot (June tắt thời snapshot) ghi
+     thành explicit ngay, từ nay snapshot incidental không lật được. */
+  if(!values&&v.source==='snapshot')persistDevicePolicyExplicit(v);
+  const key=JSON.stringify([!!v.deviceRegister,v.shipDeviceExempt!==false]);
+  /* Không cache bỏ qua đồng bộ nữa: backend con spawn lại/restart
+     revert settings thì lượt đăng nhập kế tiếp đồng bộ lại ngay.
+     Chỉ gộp các lượt đồng bộ trùng đang chạy trong 2 giây. */
+  if(!force&&devicePolicySyncCache.key===key&&Date.now()-devicePolicySyncCache.at<2000)return v;
   const up=await upstream(req,'POST','/api/internal/device-policy',
     {deviceRegister:!!v.deviceRegister,shipDeviceExempt:v.shipDeviceExempt!==false},
     null,{'X-Vitot-Internal':INTERNAL_SYNC_SECRET});
-  console.log('[device-policy] Đồng bộ công tắc thiết bị:',v.deviceRegister?'bật':'tắt','HTTP',up.status);
-  if(up.status>=200&&up.status<300){devicePolicySyncCache={key,at:Date.now()};loginAttemptCache.clear();}
+  console.log('[device-policy] Đồng bộ công tắc thiết bị:',v.deviceRegister?'bật':'tắt',
+    'nguồn',v.source||'explicit','HTTP',up.status);
+  if(up.status>=200&&up.status<300){
+    if(devicePolicySyncCache.key&&devicePolicySyncCache.key!==key)loginAttemptCache.clear();
+    devicePolicySyncCache={key,at:Date.now()};
+  }
   return v;
 }
 
@@ -382,19 +426,26 @@ async function handleAuth(req, res, url) {
        nằm trong khóa băm bộ nhớ ngắn hạn, không ghi log/lưu bền. */
     const attemptKey = crypto.createHash('sha256')
       .update(clientIp(req) + '|' + deviceId + '|' + pin).digest('hex');
-    const cachedAttempt = loginAttemptCache.get(attemptKey);
     let up;
     try {
+      /* v50: đồng bộ công tắc thiết bị TRƯỚC cache lượt thử — lượt
+         vừa bị chặn thiết bị không được trả lại từ cache sau khi
+         June đã tắt công tắc (sync đổi key thì xóa cache). */
+      await syncDevicePolicy(req,false).catch(()=>null);
+      const cachedAttempt = loginAttemptCache.get(attemptKey);
       if (cachedAttempt && (cachedAttempt.promise
           || Date.now() - cachedAttempt.at < 5000)) {
         up = cachedAttempt.promise ? await cachedAttempt.promise : cachedAttempt.result;
       } else {
-        await syncDevicePolicy(req,false).catch(()=>null);
         const promise = upstream(req, 'POST', '/api/login', { pin, deviceId });
         loginAttemptCache.set(attemptKey, { promise, at: Date.now() });
         try {
           up = await promise;
-          if (up.status === 200 && up.json.token) loginAttemptCache.delete(attemptKey);
+          /* PIN đúng nhưng bị chặn thiết bị: không đệm kết quả chặn,
+             June tắt công tắc là thử lại vào ngay. */
+          if ((up.status === 200 && up.json.token)
+              || (up.json && up.json.code === 'DEVICE_BLOCKED'))
+            loginAttemptCache.delete(attemptKey);
           else loginAttemptCache.set(attemptKey, { result: up, at: Date.now() });
         } catch (err) {
           loginAttemptCache.delete(attemptKey);
@@ -4361,14 +4412,25 @@ async function handleWorkflow(req,res,url){
     wfLog(w,user,act,String(body.label||'Lưu '+collection).slice(0,200),
       [user.dept,screen,collection].filter(Boolean).join(' · '));
     connSave();
+    /* v50: chỉ lượt lưu Bảo mật THẬT (kind settings-save) của
+       Admin-like (gồm June quantri + vai trò Admin cờ admin=false)
+       mới ghi explicit công tắc thiết bị. Snapshot incidental mọi
+       thao tác khác mang settings mặc định/cũ không được lật
+       explicit — đó là đường snapshot true mới hơn hồi sinh chặn
+       thiết bị sau khi June đã tắt. Chưa có explicit mà snapshot
+       tắt thì tự chữa tắt ngay. */
     if(snapSettings&&typeof snapSettings.deviceRegister==='boolean'
-       &&(user.admin||user.dept==='admin')){
+       &&isAdminLike(user)){
       const sys=systemSettings(data);
-      sys.security.deviceRegister=!!snapSettings.deviceRegister;
-      sys.security.shipDeviceExempt=snapSettings.shipDeviceExempt!==false;
-      sys.security.devicePolicyUpdatedAt=Date.now();
-      connSave();
-      await syncDevicePolicy(req,true,sys.security).catch(()=>null);
+      const explicit=Number(sys.security.devicePolicyUpdatedAt||0)>0;
+      const explicitSave=String(body.kind||'')==='settings-save';
+      if(explicitSave||(!explicit&&snapSettings.deviceRegister===false)){
+        sys.security.deviceRegister=!!snapSettings.deviceRegister;
+        sys.security.shipDeviceExempt=snapSettings.shipDeviceExempt!==false;
+        sys.security.devicePolicyUpdatedAt=Date.now();
+        connSave();
+        await syncDevicePolicy(req,true,sys.security).catch(()=>null);
+      }
     }
     return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data)});
   }
@@ -4525,7 +4587,10 @@ function cleanSettingValue(section,key,value){
 }
 async function handleSystemSettings(req,res,url){
   const user=await wfAuth(req,res); if(!user)return;
-  const isAdminUser=!!user.admin||user.dept==="admin";
+  /* v50: June dept quantri + vai trò Admin cờ admin=false là Admin
+     hệ thống (isAdminLike) — trước đây bị 403 ở chính màn Cài đặt
+     nên tắt công tắc thiết bị không bao giờ thành explicit. */
+  const isAdminUser=isAdminLike(user)&&user.dept!=="giamdoc";
   const isDirector=!!user.director||user.dept==="giamdoc";
   if(!isAdminUser&&!isDirector)
     return sendJson(req,res,403,{error:"Chỉ Admin/Giám đốc xem Cài đặt hệ thống."});
@@ -4533,6 +4598,10 @@ async function handleSystemSettings(req,res,url){
   const settings=systemSettings(data);
   const w=wfState(data);
   const payload=()=>({ok:true,canEdit:isAdminUser,isDirector,
+    /* Công tắc thiết bị đã giải quyết mọi nguồn (explicit thắng,
+       snapshot tắt tự chữa) — UI hiện đúng giá trị backend áp,
+       không hiện mặc định true của defaults. */
+    devicePolicy:devicePolicyFromStore(),
     settings:structuredClone(settings),
     connections:data.connections.map(c=>{const p=publicConn(c);
       return {id:p.id,name:p.name,type:p.type,typeLabel:p.typeLabel,
@@ -4550,7 +4619,12 @@ async function handleSystemSettings(req,res,url){
       .sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,200),
     storage:{durable:CONN_DURABLE&&connDurableReady&&!connDurableError,
       mode:CONN_DURABLE?"neon":"file-tam"}});
-  if(req.method==="GET")return sendJson(req,res,200,payload());
+  if(req.method==="GET"){
+    /* Mở Cài đặt là tự chữa đồng bộ công tắc xuống backend ngay,
+       June không phải gạt lại công tắc đang tắt mới hết chặn. */
+    await syncDevicePolicy(req,false).catch(()=>null);
+    return sendJson(req,res,200,payload());
+  }
   if(req.method!=="POST")return sendJson(req,res,405,{error:"Method not allowed"});
   if(!isAdminUser)return sendJson(req,res,403,{error:"Chỉ Admin sửa Cài đặt hệ thống. Giám đốc chỉ xem."});
   if(req.headers["x-vitot-request"]!=="1")
@@ -5397,6 +5471,10 @@ const server = http.createServer((req, res) => {
       legacyRestarts: legacyState.restarts,
       legacyEnv: legacyEnvPresence(),
       legacyBackground: LEGACY_BACKGROUND,
+      /* v50: công tắc thiết bị đã giải quyết (chỉ bật/tắt + nguồn,
+         không dữ liệu nhạy cảm) để kiểm live June tắt đã áp chưa. */
+      devicePolicy: (() => { const v = devicePolicyFromStore();
+        return v ? { deviceRegister: !!v.deviceRegister, source: v.source || '' } : null; })(),
       canonicalHost: 'vitot.onrender.com',
       upstreamIgnored: UPSTREAM_IGNORED
     });

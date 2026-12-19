@@ -1455,7 +1455,12 @@
       window.vitotApiFetch("/api/data?keys="+encodeURIComponent(keys.join(","))+(force?"&force=1":""))
         .catch(function(){return {datasets:{}};}),
       window.vitotApiFetch("/api/workflow")
-        .catch(function(){return null;})
+        .catch(function(){return null;}),
+      /* v50: công tắc thiết bị hiện đúng giá trị server đã giải
+         quyết mọi nguồn, không hiện mặc định snapshot. */
+      ["admin","quantri","giamdoc"].indexOf(state.dept)>=0
+        ?window.vitotApiFetch("/api/settings").catch(function(){return null;})
+        :Promise.resolve(null)
     ]).then(function(res){
       datasets=(res[0]&&res[0].datasets)||{};
       workflow=res[1];
@@ -1477,6 +1482,17 @@
         retryTimer=null;load(true);},30000);
       if(loadQueued){loadQueued=false;setTimeout(function(){load(true);},0);}
       applyAll();
+      var sysSet=res[2];
+      if(sysSet&&sysSet.devicePolicy
+          &&typeof sysSet.devicePolicy.deviceRegister==="boolean"
+          &&state.settings){
+        state.settings.deviceRegister=sysSet.devicePolicy.deviceRegister;
+        state.settings.shipDeviceExempt=sysSet.devicePolicy.shipDeviceExempt!==false;
+        if(state.settingsDraft){
+          state.settingsDraft.deviceRegister=state.settings.deviceRegister;
+          state.settingsDraft.shipDeviceExempt=state.settings.shipDeviceExempt;
+        }
+      }
       if(typeof renderNav==="function")renderNav();
       renderScreen({preserve:true});
     }).catch(function(){

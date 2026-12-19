@@ -15,7 +15,10 @@
       var ctl=(typeof AbortController!=="undefined")?new AbortController():null;
       var timer=ctl?setTimeout(function(){ctl.abort();},timeout):null;
       return fetch(path,{method:body?"POST":"GET",credentials:"same-origin",
-        headers:Object.assign(body?{"Content-Type":"application/json"}:{},opts.headers||{}),
+        /* v50: server bắt x-vitot-request cho ghi Cài đặt/kết nối,
+           client chưa từng gửi nên lưu Bảo mật explicit luôn 403. */
+        headers:Object.assign({"x-vitot-request":"1"},
+          body?{"Content-Type":"application/json"}:{},opts.headers||{}),
         body:body?JSON.stringify(body):undefined,
         signal:ctl?ctl.signal:undefined})
         .then(function(r){
