@@ -14877,6 +14877,112 @@ async function fetchShipReserveCard(apiKey, shopId, orderId) {
   }
   return cachedShipPoolCard(shopId, orderId);
 }
+/* v82: MỘT lượt poll trạng thái dùng chung cho mọi Ship.
+   Chỉ xin id/status/status_name/updated_at bằng key đồng bộ:
+   - hồ 8/9 đầy đủ;
+   - trạng thái sau giữ 2/3/5/6/15/16 cập nhật 48 giờ gần nhất.
+   Đơn đang giữ không nằm hai danh sách và chưa biết trạng thái mới
+   được get status-only một lần rồi nhớ RAM; lần đổi trạng thái sau
+   đó lọt danh sách 48 giờ. Webhook chỉ làm mất đệm + báo delta,
+   quyết định claim/confirm vẫn đọc POS tươi ở endpoint nghiệp vụ. */
+const SHIP_STATUS_FIELDS = ['id','status','status_name','updated_at'];
+let shipStatusKnown = new Map();
+let shipStatusSnapshotCache = { at:0, promise:null, value:null };
+function shipStatusRow(o) {
+  const id = Number(o && o.id), status = Number(o && o.status);
+  if (!Number.isInteger(id) || id <= 0 || !Number.isFinite(status)) return null;
+  return { id, status, statusName: POS_STATUS_LABELS[status] || String(o.status_name || ''),
+    updatedAt: String(o.updated_at || '') };
+}
+async function fetchShipStatusList(apiKey, shopId, statuses, opts) {
+  const o = opts || {}; const rows = []; let calls = 0, complete = true;
+  for (let page = 1; page <= (o.maxPages || 50); page++) {
+    const args = { action:'list', shop_id:shopId, page_size:100,
+      page_number:page, filter_status:statuses, fields:SHIP_STATUS_FIELDS,
+      option_sort:'last_updated_order_desc' };
+    if (o.sinceSec) {
+      args.update_status = 'updated_at';
+      args.start_date_time = o.sinceSec;
+      args.end_date_time = Math.floor(Date.now()/1000) + 60;
+    }
+    const payload = await mcpCallTool(apiKey, 'pos_order', args, { fresh:true });
+    calls++;
+    const data = Array.isArray(payload.data) ? payload.data : [];
+    for (const row of data) { const r = shipStatusRow(row); if (r) rows.push(r); }
+    const totalPages = Number(payload.total_pages) || 0;
+    if (data.length < 100 || (totalPages && page >= totalPages)) break;
+    if (page === (o.maxPages || 50)) complete = false;
+  }
+  return { rows, calls, complete };
+}
+async function shipPosStatusSnapshot(force) {
+  const now = Date.now();
+  if (!force && shipStatusSnapshotCache.value && now - shipStatusSnapshotCache.at < 4000)
+    return shipStatusSnapshotCache.value;
+  if (shipStatusSnapshotCache.promise) return shipStatusSnapshotCache.promise;
+  const job = (async () => {
+    const cfg = posSyncCfg();
+    const apiKey = cfg.apiKey || '', shopId = Number(cfg.shopId) || POS_SHOP_VITOT;
+    if (!apiKey) { const e = new Error('Chưa cài khóa đồng bộ POS.'); e.code='POS_SYNC_KEY_MISSING'; throw e; }
+    const sinceSec = Math.floor((Date.now() - 48*3600*1000)/1000);
+    const [pool, recent] = await Promise.all([
+      fetchShipStatusList(apiKey, shopId, [POS_ST_PACKING, POS_ST_WAITING], { maxPages:50 }),
+      fetchShipStatusList(apiKey, shopId,
+        [POS_ST_SHIPPED, POS_ST_RECEIVED, 5, 15, POS_ST_CANCELED, POS_ST_PAID],
+        { maxPages:3, sinceSec })
+    ]);
+    let calls = pool.calls + recent.calls;
+    const byId = new Map();
+    for (const r of recent.rows) byId.set(r.id, r);
+    for (const r of pool.rows) byId.set(r.id, r);
+    const claims = Object.values(shipPosClaims() || {})
+      .filter(c => Number(c.shopId) === shopId && Number(c.orderId) > 0);
+    const missing = claims.map(c => Number(c.orderId))
+      .filter(id => !byId.has(id) && !shipStatusKnown.has(id)).slice(0, 20);
+    for (let i = 0; i < missing.length; i += 5) {
+      await Promise.all(missing.slice(i, i+5).map(async id => {
+        calls++;
+        try {
+          const payload = await mcpCallTool(apiKey, 'pos_order',
+            { action:'get', shop_id:shopId, order_id:String(id), fields:SHIP_STATUS_FIELDS },
+            { fresh:true });
+          const r = shipStatusRow(payload && payload.data);
+          if (r) byId.set(r.id, r);
+        } catch {}
+      }));
+    }
+    for (const c of claims) {
+      const id = Number(c.orderId);
+      if (!byId.has(id) && shipStatusKnown.has(id)) byId.set(id, shipStatusKnown.get(id));
+    }
+    shipStatusKnown = new Map([...byId.entries()]
+      .filter(([id]) => claims.some(c => Number(c.orderId) === id) || [8,9].includes(byId.get(id).status)));
+    const orders = [...byId.values()].sort((a,b) => a.id-b.id);
+    const signature = crypto.createHash('sha1')
+      .update(orders.map(o => o.id+':'+o.status).join(',')).digest('hex').slice(0,16);
+    const value = { ok:true, shopId, orders, signature, calls,
+      rows:orders.length, approxBytes:Buffer.byteLength(JSON.stringify(orders)),
+      poolComplete:pool.complete, recentComplete:recent.complete,
+      fetchedAt:new Date().toISOString() };
+    shipStatusSnapshotCache = { at:Date.now(), promise:null, value };
+    return value;
+  })();
+  shipStatusSnapshotCache.promise = job;
+  try { return await job; }
+  catch (e) { shipStatusSnapshotCache.promise = null; throw e; }
+}
+function shipPosStatusWebhook(orders) {
+  const accepted = [];
+  for (const raw of Array.isArray(orders) ? orders.slice(0,100) : []) {
+    const r = shipStatusRow(raw);
+    if (!r) continue;
+    shipStatusKnown.set(r.id, r); accepted.push(r);
+  }
+  shipPosPoolCache.clear();
+  try { posMcpReadCache.clear(); } catch {}
+  shipStatusSnapshotCache = { at:0, promise:null, value:null };
+  return accepted;
+}
 function fetchShipPosOrdersCached(apiKey, shopId) {
   /* Nơi gọi cũ (màn Đơn hàng Admin .46) giữ hành vi cũ: dữ liệu
      stale coi như đọc lỗi để nguồn A tự bỏ qua như trước .73. */
@@ -20430,6 +20536,19 @@ async function api(req, res, url) {
     try { await setSettingJson('schedule_window', { mode: 'manual', open: b.open, by: String(b.by || 'Admin'), at: nowText() }); }
     catch (e) { persisted = false; console.error('[schedule-policy] Ghi bền schedule_window lỗi:', e.message); }
     return send(res, 200, { ok: true, persisted, scheduleWindow: scheduleWindowState() });
+  }
+  if (p === '/api/internal/ship-pos/status-snapshot' && method === 'POST') {
+    const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
+    const given = String(req.headers['x-vitot-internal'] || '');
+    const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
+    if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
+    const b = await readBody(req).catch(() => ({}));
+    if (b.source === 'webhook') {
+      const orders = shipPosStatusWebhook(b.orders);
+      return send(res, 200, { ok:true, source:'webhook', orders, accepted:orders.length });
+    }
+    try { return send(res, 200, await shipPosStatusSnapshot(b.force === true)); }
+    catch (e) { return send(res, 502, { ok:false, code:e.code || 'POS_STATUS_POLL_FAILED', error:e.message }); }
   }
   if (p === '/api/login' && method === 'POST') {
     const ip = clientIp(req);
