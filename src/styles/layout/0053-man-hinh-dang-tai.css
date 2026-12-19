@@ -38,6 +38,15 @@ body.vt-load-open{overflow:hidden}
   box-shadow:0 26px 60px rgba(18,87,47,.18),0 8px 22px rgba(23,35,27,.08);
   animation:vtLoadIn .45s var(--ease)}
 @keyframes vtLoadIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+/* v1.191226.14: nút X góc trên phải, mọi trạng thái màn chờ. */
+.vt-load-close{position:absolute;top:14px;right:14px;z-index:2;width:38px;height:38px;
+  display:grid;place-items:center;padding:0;border:1px solid #DCE7DE;border-radius:10px;
+  background:#FFFFFF;color:#425047;font-size:25px;line-height:1;font-weight:500;cursor:pointer;
+  transition:background .15s var(--ease),color .15s var(--ease),border-color .15s var(--ease)}
+.vt-load-close:hover{background:#EAF4ED;color:#12572F;border-color:#BFD8C7}
+.vt-load-close:focus-visible{outline:3px solid rgba(23,107,58,.28);outline-offset:2px}
+.vt-load.error .vt-load-close{color:#C00000;border-color:#F0CACA}
+.vt-load.error .vt-load-close:hover{background:#FDF0F0}
 .vt-load-logo-wrap{position:relative;width:104px;height:104px;margin:0 auto;
   border-radius:50%;background:#EAF4ED;display:grid;place-items:center}
 .vt-load-logo-wrap::after{content:"";position:absolute;inset:0;border-radius:50%;
@@ -102,6 +111,7 @@ body.vt-load-open{overflow:hidden}
 @media (max-width:767px){
   .vt-load{padding:14px;padding-bottom:max(14px,env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
   .vt-load-card{padding:26px 20px 20px;border-radius:20px}
+  .vt-load-close{top:12px;right:12px;width:40px;height:40px}
   .vt-load-logo-wrap{width:90px;height:90px}
   .vt-load-logo{width:76px;height:76px}
   .vt-load-name{font-size:23px}

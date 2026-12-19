@@ -9,30 +9,31 @@
    ============================================================ */
 (function(){
   var POS=["pos.today"], DB=["db.tables"], SH=["sheets.tabs"],
+      DBSALE=["db.sale"], DBKHO=["db.kho"], DBSHIP=["db.ship"], DBNV=["db.nhanvien"],
       HR=["hr.people"], ATT=["hr.attendance"], NOTI=["hr.notifications"],
       REM=["hr.reminders"], ERR=["hr.errors"], SP=["pos.shopee"],
-      ALL=["pos.today","pos.shopee","db.tables","hr.people","hr.attendance","hr.notifications","hr.reminders","hr.errors","sheets.tabs","drive.files","inbox.pages","shopee.shop","generic.scopes"];
+      ALL=["pos.today","pos.shopee","db.tables","db.sale","db.kho","db.ship","db.nhanvien","hr.people","hr.attendance","hr.notifications","hr.reminders","hr.errors","sheets.tabs","drive.files","inbox.pages","shopee.shop","generic.scopes"];
   /* dept:screen -> khóa dữ liệu. Màn không có trong bảng = chưa
      có nguồn cấp, giữ trống Chưa kết nối (ghi rõ trong tài liệu). */
   var SCREEN_KEYS={
     "admin:tong-quan":POS,"admin:doanh-thu-3-luong":POS,"admin:doanh-thu-3-luong-tong":POS,
-    "admin:bo-phan-sale":POS,"admin:bo-phan-giao-hang":POS,"admin:van-don-giam-sat":POS,
+    "admin:bo-phan-sale":POS.concat(DBSALE),"admin:bo-phan-giao-hang":POS.concat(DBSHIP),"admin:van-don-giam-sat":POS,
     "admin:doi-soat-dvvc":POS,"admin:kiem-soat-ngoai-le":POS,"admin:tong-quan-sale":POS,
-    "admin:bao-cao-sale":POS,"admin:kho-so":DB.concat(SH),"admin:de-xuat-nhap":DB.concat(SH),
-    "admin:bo-phan-kho":DB.concat(SH),"admin:bo-phan-nhan-su":HR.concat(ATT),"admin:nhan-vien-dang-lam":HR.concat(ATT),"admin:nhan-su":HR,"admin:phan-quyen":HR,"admin:giam-sat-cham-cong":ATT.concat(HR),"admin:lich-sale":ATT,"admin:ca-chuan":ATT,"admin:loi-phat":ERR,"admin:nhac-viec":REM,"admin:thong-bao":NOTI,"admin:du-lieu-ket-noi":ALL,"admin:app-ket-noi":ALL,
-    "sale:trang-chu":POS,"sale:lich-lam":ATT,"sale:cham-cong":ATT,"sale:nhac-viec":REM,"sale:thong-bao":NOTI,"sale:loi-cua-toi":ERR,"sale:bao-cao-ngay":POS,"sale:kpi-cua-toi":POS,
-    "kho:trang-chu":DB.concat(SH),"kho:lich-kho":ATT,"kho:nhac-viec":REM,"kho:thong-bao":NOTI,"kho:loi-cua-toi":ERR,"kho:tra-cuu-ton":DB.concat(SH),"kho:kiem-kho":DB.concat(SH),
-    "kho:doi-soat":DB.concat(SH),"kho:nhap-hang":DB.concat(SH),"kho:xuat-hang":DB.concat(SH),
-    "vandon:tong-quan-dvvc":POS,"vandon:nhac-viec":REM,"vandon:thong-bao":NOTI,"vandon:loi-cua-toi":ERR,"vandon:dieu-phoi":POS,"vandon:doi-soat-cod":POS,"vandon:giam-sat-ship":POS,
-    "ship:don-cua-toi":POS,"ship:thong-bao":NOTI,"ship:loi-cua-toi":ERR,"ship:tien-cua-toi":POS,
+    "admin:bao-cao-sale":POS,"admin:kho-so":DBKHO.concat(SH),"admin:de-xuat-nhap":DBKHO.concat(SH),
+    "admin:bo-phan-kho":DBKHO.concat(SH),"admin:bo-phan-nhan-su":HR.concat(ATT).concat(DBNV),"admin:nhan-vien-dang-lam":HR.concat(ATT),"admin:nhan-su":HR,"admin:phan-quyen":HR,"admin:giam-sat-cham-cong":ATT.concat(HR),"admin:lich-sale":ATT,"admin:ca-chuan":ATT,"admin:loi-phat":ERR,"admin:nhac-viec":REM,"admin:thong-bao":NOTI,"admin:du-lieu-ket-noi":ALL,"admin:app-ket-noi":ALL,
+    "sale:trang-chu":POS.concat(DBSALE),"sale:lich-lam":ATT,"sale:cham-cong":ATT,"sale:nhac-viec":REM,"sale:thong-bao":NOTI,"sale:loi-cua-toi":ERR,"sale:bao-cao-ngay":POS.concat(DBSALE),"sale:kpi-cua-toi":POS.concat(DBSALE),
+    "kho:trang-chu":DBKHO.concat(SH),"kho:lich-kho":ATT,"kho:nhac-viec":REM,"kho:thong-bao":NOTI,"kho:loi-cua-toi":ERR,"kho:tra-cuu-ton":DBKHO.concat(SH),"kho:kiem-kho":DBKHO.concat(SH),
+    "kho:doi-soat":DBKHO.concat(SH),"kho:nhap-hang":DBKHO.concat(SH),"kho:xuat-hang":DBKHO.concat(SH),
+    "vandon:tong-quan-dvvc":POS.concat(DBSHIP),"vandon:nhac-viec":REM,"vandon:thong-bao":NOTI,"vandon:loi-cua-toi":ERR,"vandon:dieu-phoi":POS.concat(DBSHIP),"vandon:doi-soat-cod":POS.concat(DBSHIP),"vandon:giam-sat-ship":POS.concat(DBSHIP),
+    "ship:don-cua-toi":POS.concat(DBSHIP),"ship:thong-bao":NOTI,"ship:loi-cua-toi":ERR,"ship:tien-cua-toi":POS.concat(DBSHIP),
     "shopee:tong-quan-shopee":SP,"shopee:don-shopee":SP,"shopee:ban-giao-kho-san":SP,
     "shopee:hoan-huy-san":SP,"shopee:doi-soat-san":SP,
     "ketoan:tong-quan-kiem-soat":POS.concat(DB),"ketoan:thong-bao":NOTI,"ketoan:doi-soat-thu-ngan":POS,
-    "ketoan:doi-soat-tien-hang-ngay":POS,"ketoan:kiem-soat-nhap-xuat-kho":DB.concat(SH),
+    "ketoan:doi-soat-tien-hang-ngay":POS,"ketoan:kiem-soat-nhap-xuat-kho":DBKHO.concat(SH),
     "ketoan:tra-phi-ship-nha":POS,
     "thungan:tong-quan-thu-tien":POS,"thungan:thong-bao":NOTI,"thungan:cod-ship-nop":POS,
     "thungan:tien-mat-chuyen-khoan":POS,"thungan:doi-soat-cuoi-ngay":POS,"thungan:bao-cao-ca":POS,
-    "hcns:tong-quan-nhan-su":HR.concat(ATT),"hcns:nhan-su":HR,
+    "hcns:tong-quan-nhan-su":HR.concat(ATT).concat(DBNV),"hcns:nhan-su":HR,
     "hcns:cham-cong":ATT.concat(HR),"hcns:lich-lam-viec":ATT,"hcns:thong-bao":NOTI,
     "mkt:tong-quan-ads":POS.concat(["inbox.pages"]),"mkt:lead-ban-giao":["inbox.pages"],
     "quantri:tong-quan-he-thong":ALL,"quantri:app-du-lieu-ket-noi":ALL,
@@ -155,9 +156,26 @@
   }
   function genericHTML(key,v){
     var rows=[];
-    if(key==="db.tables")rows=['<div class="vt-data-row"><span>Neon đã kết nối</span><b>'
-      +fmt((v.tables||[]).filter(function(t){return t.ok;}).length)+' bảng · '
-      +fmt(v.totalRows)+' dòng</b></div>'];
+    if(key==="db.tables"||key.indexOf("db.")===0){
+      var byGate={};
+      (v.tables||[]).forEach(function(t){
+        var g=t.connName||v.connName||"Neon";
+        if(!byGate[g])byGate[g]={tables:0,rows:0,err:0};
+        if(t.ok){byGate[g].tables++;byGate[g].rows+=t.rows||0;}else byGate[g].err++;
+      });
+      var deptLbl={"db.sale":"Sale","db.kho":"Kho","db.ship":"Ship/Vận đơn","db.nhanvien":"Nhân viên"}[key];
+      rows=Object.keys(byGate).sort().map(function(g){
+        var x=byGate[g];
+        return '<div class="vt-data-row"><span>'+esc(g)+(deptLbl?' · dữ liệu '+deptLbl:'')
+          +(x.err?' · '+x.err+' bảng lỗi':'')+'</span><b>'+fmt(x.tables)+' bảng · '
+          +fmt(x.rows)+' dòng</b></div>';
+      });
+      var detail=(v.tables||[]).filter(function(t){return t.ok;}).slice(0,30).map(function(t){
+        return '<div class="vt-data-row"><span>'+esc(t.connName||"")+' · '+esc(t.id)
+          +'</span><b>'+fmt(t.rows)+' dòng</b></div>';
+      }).join("");
+      if(detail)rows.push('<h4>Bảng dữ liệu theo cổng</h4>'+detail);
+    }
     else if(key==="sheets.tabs")rows=(v.tabs||[]).map(function(t){
       return '<div class="vt-data-row"><span>Tab '+esc(t.name)+'</span><b>'
         +(t.rows==null?"đã kết nối":fmt(t.rows)+" dòng")+'</b></div>'; });
@@ -175,7 +193,14 @@
     if(!present.length)return;
     var old=content.querySelector(".vt-data-panel"); if(old)old.remove();
     var srcNames=(payload.sources||[]).filter(function(s){return s.ok;})
-      .map(function(s){ return s.name+" · "+(s.scopes||[]).join(", "); }).join(" | ");
+      .map(function(s){ return s.name+" · "+(s.scopes||[]).join(", ")
+        +(s.ms!=null?" · "+fmt(s.ms)+"ms":"")
+        +(s.apiCalls!=null?" · "+fmt(s.apiCalls)+" lượt gọi":"")
+        +(s.responseBytes!=null?" · "+fmt(Math.round(s.responseBytes/102.4)/10)+"KB":"")
+        +(s.cached?" · đệm":""); }).join(" | ");
+    if(payload.metrics)srcNames+=" · tổng "+fmt(payload.metrics.ms)+"ms · "
+      +fmt(payload.metrics.apiCalls)+" lượt gọi · "
+      +fmt(Math.round((payload.metrics.payloadBytes||0)/102.4)/10)+"KB dữ liệu";
     var body=present.map(function(k){
       var v=payload.datasets[k];
       return k==="pos.today"?posHTML(v,state.dept)
@@ -251,8 +276,9 @@
     if(!SCREEN_KEYS[screenKey()])return;
     /* Màn dùng bảng Neon: mở/làm mới là quét lại tất cả bảng,
        bảng thêm sau tự vào lớp dữ liệu không cần tick lại. */
-    var useDb=SCREEN_KEYS[screenKey()].some(function(k){return k==="db.tables"||k.indexOf("hr.")===0;});
-    fetchData(force||useDb,SCREEN_KEYS[screenKey()]).then(function(j){ try{inject(j);}catch(e){ } });
+    /* Mở màn/làm mới nền dùng đệm (client 60s + server 3 phút);
+       chỉ nút Làm mới/Cập nhật ngay mới kéo tươi + quét bảng mới. */
+    fetchData(force,SCREEN_KEYS[screenKey()]).then(function(j){ try{inject(j);}catch(e){ } });
   }
   var origRender=renderScreen;
   renderScreen=function(opts){

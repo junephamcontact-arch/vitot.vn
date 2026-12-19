@@ -26,6 +26,7 @@
   var pctEl=document.getElementById("vtLoadPct");
   var metaEl=document.getElementById("vtLoadMeta");
   var btn=document.getElementById("vtLoadSkip");
+  var closeBtn=document.getElementById("vtLoadClose");
   var hintEl=document.getElementById("vtLoadHint");
   var steps=Array.prototype.slice.call(
     document.querySelectorAll("#vtLoadSteps li"));
@@ -38,6 +39,10 @@
   var bootDone=false, updating=false, failCount=0, lastHealthAt=0;
   var healthTimer=0, retryTimer=0;
   var updateFrom="", updateTo="";
+  /* v1.191226.14: người dùng luôn thoát được bằng nút X/Esc ở mọi
+     trạng thái; đóng xong tác vụ/kiểm tra nền không tự mở lại
+     màn chờ đè lên màn đang thao tác. */
+  var userClosed=false, closedUpdateVersion="", taskSeq=0, activeTaskId=0;
 
   function later(fn,ms){var id=setTimeout(fn,ms);timers.push(id);return id;}
   function clearTimers(){
@@ -95,13 +100,27 @@
       :("App nội bộ"+(CURRENT?" · "+CURRENT:""));
     if(btnLabel){btn.textContent=btnLabel;btn.hidden=false;}
     else btn.hidden=true;
-    if(hintEl)hintEl.textContent=hint||"Màn hình tự đóng khi xong";
+    if(hintEl)hintEl.textContent=hint||"Màn hình tự đóng khi xong · Bấm X hoặc Esc để đóng";
   }
   function close(){
     clearTimers();
     box.classList.remove("on");
     document.body.classList.remove("vt-load-open");
     later(function(){box.classList.remove("done","error");},reduced?0:400);
+  }
+  function dismissOverlay(){
+    if(!box.classList.contains("on"))return;
+    userClosed=true;
+    if(mode==="boot")bootDone=true;
+    if(mode==="update"||updating){
+      closedUpdateVersion=updateTo||closedUpdateVersion;
+      updating=false;
+    }
+    taskRetry=null;
+    activeTaskId=0;
+    taskSeq++;
+    steps.forEach(function(li){li.style.display="";});
+    close();
   }
   function finish(status){
     clearTimers();
@@ -159,7 +178,7 @@
   }
   show("boot","Đang kết nối hệ thống…",
     ["Kết nối hệ thống","Tải dữ liệu vận hành","Chuẩn bị không gian làm việc"],
-    "","Màn hình tự đóng khi tải xong");
+    "","Màn hình tự đóng khi tải xong · Bấm X hoặc Esc để đóng");
   paint(0);
   animateTo(88,reduced?500:2400);
   later(function(){
@@ -260,7 +279,8 @@
     }catch(e){return null;}
   }
   function startUpdate(serverVersion){
-    if(updating)return;
+    if(updating||serverVersion===closedUpdateVersion)return;
+    userClosed=false;
     var key="vt-update-target";
     var tried="";
     try{tried=sessionStorage.getItem(key)||"";}catch(e){}
@@ -278,7 +298,7 @@
     }catch(e){}
     show("update","Đang cập nhật "+CURRENT+" → "+serverVersion+"…",
       ["Kết nối hệ thống","Tải bản mới","Khôi phục thao tác đang làm"],
-      "","Thao tác đang làm được giữ nguyên · không tắt trang");
+      "","Thao tác đang làm được giữ nguyên · Bấm X hoặc Esc để đóng");
     paint(Math.max(pct,12));
     animateTo(92,reduced?400:1600);
     later(function(){
@@ -289,10 +309,10 @@
     },reduced?500:1800);
   }
   function showError(status){
-    if(updating||mode==="task"||mode==="task-error")return;
+    if(userClosed||updating||mode==="task"||mode==="task-error")return;
     show("error",status||"Mất kết nối. Đang kết nối lại…",
       ["Kết nối hệ thống","Kết nối lại máy chủ","Chuẩn bị không gian làm việc"],
-      "Thử kết nối lại","App tự kết nối lại khi có mạng · Nhấn Esc để đóng");
+      "Thử kết nối lại","App tự kết nối lại khi có mạng · Bấm X hoặc Esc để đóng");
     paint(Math.max(Math.min(pct,64),24));
     animateTo(64,reduced?300:1400);
   }
@@ -307,6 +327,7 @@
     lastHealthAt=now;
     health().then(function(j){
       failCount=0;
+      if(!(j&&j.version&&CURRENT&&j.version!==CURRENT))userClosed=false;
       if(j&&j.version&&CURRENT&&j.version!==CURRENT){
         startUpdate(j.version);
         return;
@@ -363,9 +384,14 @@
       },9000);
     }
   });
-  document.addEventListener("keydown",function(e){
-    if(e.key==="Escape"&&box.classList.contains("on")&&(mode==="error"||mode==="task-error")){steps.forEach(function(li){li.style.display="";});close();}
-  });
+  if(closeBtn)closeBtn.addEventListener("click",dismissOverlay);
+  /* Capture trên window: lớp cũ có handler keydown chặn Esc ở
+     document, màn chờ phải luôn thoát được. */
+  window.addEventListener("keydown",function(e){
+    if(e.key==="Escape"&&box.classList.contains("on")){
+      e.preventDefault(); e.stopPropagation(); dismissOverlay();
+    }
+  },true);
 
   /* ---------- Loading từng nguồn dữ liệu (v1.191226.10) ----------
      Mọi luồng kết nối/quét/lấy/cập nhật: hiện màn chờ Vitot với
@@ -391,6 +417,9 @@
     });
   }
   function taskShow(title,stepLabels){
+    userClosed=false;
+    var taskId=++taskSeq;
+    activeTaskId=taskId;
     taskSteps=(stepLabels&&stepLabels.length)?stepLabels.slice():[title||"Đang tải dữ liệu…"];
     taskRetry=null;
     mode="task";
@@ -400,29 +429,33 @@
     statusEl.textContent=title||taskSteps[0];
     if(metaEl)metaEl.textContent="App nội bộ"+(CURRENT?" · "+CURRENT:"");
     btn.hidden=true;
-    if(hintEl)hintEl.textContent="Đang lấy dữ liệu · màn hình tự đóng khi xong, ở lại màn đang thao tác";
+    if(hintEl)hintEl.textContent="Đang lấy dữ liệu · tự đóng khi xong · Bấm X hoặc Esc để đóng";
     paint(Math.min(pct,8));
     paintTask(0);
     return {
       step:function(idx,label){
+        if(taskId!==activeTaskId)return;
         if(label)taskSteps[idx]=label;
         statusEl.textContent=taskSteps[idx]||statusEl.textContent;
         paintTask(idx);
       },
       done:function(msg){
+        if(taskId!==activeTaskId)return;
+        activeTaskId=0;
         taskRetry=null;
         steps.forEach(function(li){li.style.display="";});
         finish(msg||"Đã cập nhật dữ liệu");
       },
       error:function(msg,retryFn){
+        if(taskId!==activeTaskId)return;
         mode="task-error";
         taskRetry=typeof retryFn==="function"?retryFn:null;
         box.classList.add("error");
         box.classList.remove("done");
         statusEl.textContent=msg||"Chưa lấy được dữ liệu.";
         if(hintEl)hintEl.textContent=taskRetry
-          ?"Bấm Thử lại để chạy lại đúng thao tác này · Nhấn Esc để đóng"
-          :"Nhấn Esc để đóng";
+          ?"Bấm Thử lại để chạy lại đúng thao tác này · Bấm X hoặc Esc để đóng"
+          :"Bấm X hoặc Esc để đóng";
         btn.textContent="Thử lại";
         btn.hidden=!taskRetry;
         steps.forEach(function(li){
@@ -431,6 +464,8 @@
         });
       },
       close:function(){
+        if(taskId!==activeTaskId)return;
+        activeTaskId=0;
         taskRetry=null;
         steps.forEach(function(li){li.style.display="";});
         close();
@@ -440,10 +475,11 @@
 
   /* Cho lớp khác gọi khi cần hiện loading (không đổi logic cũ). */
   window.vitotLoading={
-    show:function(status){show("boot",status||"Đang tải…",null,"","Màn hình tự đóng khi xong");animateTo(88,1600);},
-    error:function(status){showError(status);scheduleRetry(5000);},
+    show:function(status){userClosed=false;show("boot",status||"Đang tải…",null,"","Màn hình tự đóng khi xong · Bấm X hoặc Esc để đóng");animateTo(88,1600);},
+    error:function(status){userClosed=false;showError(status);scheduleRetry(5000);},
     done:function(status){finish(status);},
     checkUpdate:function(){checkHealth(true);},
-    task:taskShow
+    task:taskShow,
+    close:dismissOverlay
   };
 })();

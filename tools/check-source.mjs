@@ -67,7 +67,7 @@ for(const needle of ['discoverNeonTables','discoverSheetTabs','discoverDriveFile
   if(!fs.readFileSync(path.join(root,'server.js'),'utf8').includes(needle)){console.error('API nền tảng riêng thiếu',needle);errors++;}
 }
 // Màn hình đang tải: overlay trong index + lớp điều khiển cập nhật/kết nối lại.
-for(const id of ['vtLoad','vtLoadStatus','vtLoadBar','vtLoadFill','vtLoadPct','vtLoadSteps','vtLoadSkip']){
+for(const id of ['vtLoad','vtLoadStatus','vtLoadBar','vtLoadFill','vtLoadPct','vtLoadSteps','vtLoadSkip','vtLoadClose']){
   if(!indexHtml.includes(`id="${id}"`)){console.error('index thiếu màn hình đang tải',id);errors++;}
 }
 const loadJs=fs.readFileSync(path.join(root,'src/app/data/0387-man-hinh-dang-tai-cap-nhat.js'),'utf8');
@@ -138,5 +138,19 @@ for(const needle of ['hrPeopleHTML','hrAttendanceHTML','shopeeHTML','hcns:nhan-s
 for(const needle of ['openShopCards','vt-open-shop-cards','Mở chọn shop','Đóng chọn shop','Shop đang đồng bộ']){
   if(!connJs.includes(needle)){console.error('Thu gọn chọn shop POS thiếu',needle);errors++;}
 }
+// v1.191226.14: nút X góc thẻ chờ mọi trạng thái, không kẹt màn chờ.
+for(const needle of ['vtLoadClose','dismissOverlay','Bấm X hoặc Esc để đóng','closedUpdateVersion','activeTaskId']){
+  if(!loadJs.includes(needle)&&!indexHtml.includes(needle)){console.error('Nút X màn chờ thiếu',needle);errors++;}
+}
+const loadCss=fs.readFileSync(path.join(root,'src/styles/layout/0053-man-hinh-dang-tai.css'),'utf8');
+if(!loadCss.includes('.vt-load-close')){console.error('CSS nút X màn chờ thiếu');errors++;}
+// v1.191226.14: nhiều cổng Neon Sale/Kho/Ship/Nhân viên + đo hệ thống.
+for(const needle of ['neonDeptOf','neonTableCounts','db.sale','db.kho','db.ship','db.nhanvien','dataMetrics','apiCalls','responseBytes','payloadBytes','collectOneConnection']){
+  if(!serverJs.includes(needle)){console.error('Nhiều cổng Neon/đo hệ thống thiếu',needle);errors++;}
+}
+for(const needle of ['db.sale','db.kho','db.ship','db.nhanvien','lượt gọi','đệm']){
+  if(!dataJs.includes(needle)){console.error('Client khóa bộ phận/đo thiếu',needle);errors++;}
+}
+if(serverJs.includes("Đã có cổng kết nối trùng tên nền tảng này")){console.error('Còn chặn trùng tên nền tảng');errors++;}
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');
