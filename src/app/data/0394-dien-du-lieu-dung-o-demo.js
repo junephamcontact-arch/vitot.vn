@@ -206,8 +206,10 @@
         if(!raw.length&&Array.isArray(byTable[t])
           &&byTable[t].some(function(r){return r.full_name||r.ho_ten;}))
           raw=byTable[t];});
-      people=raw.map(function(r){
-        return {id:r.legacy_id||r.staff_id||r.id||"",
+            people=raw.map(function(r){
+        var sid=/^staff-[a-z0-9-]+$/i.test(String(r.legacy_id||r.staff_id||r.id||""))
+          ?String(r.legacy_id||r.staff_id||r.id):"";
+        return {id:sid,sourceId:sid,legacyId:sid,
           name:r.full_name||r.name||r.staff_name||"",
           dept:r.dept||r.department||r.bo_phan||"",
           role:r.role||r.position||"",phone:r.phone||"",
@@ -229,7 +231,10 @@
     });
     state.ktRoster=people.map(function(r){
       var a=att[r.name]||{};
-      return {id:r.id||"",name:r.name,dept:deptKey(r.dept),
+      var sid=/^staff-[a-z0-9-]+$/i.test(String(r.sourceId||r.legacyId||r.id||""))
+        ?String(r.sourceId||r.legacyId||r.id):"";
+      return {id:sid||r.id||"",sourceId:sid,legacyId:sid,
+        name:r.name,dept:deptKey(r.dept),
         role:r.role||deptLabel(deptKey(r.dept)),
         pin:r.pinStatus||"Chưa đặt",key:r.keyStatus||"Chưa cài",
         mode:r.form||r.workForm||a.status||"",in:hm(a.checkIn),
@@ -1069,7 +1074,9 @@
       if(j&&j.records)workflow=j;
       if(body.action==="staff-upsert"&&typeof toast==="function")
         toast("ok","Đã lưu nhân sự vào database"
-          +(j&&j.neon?" Neon Nhân viên":""));
+          +(j&&j.neon?" Neon Nhân viên":"")
+          +((j&&j.record&&j.record.pinAutoIssued)
+            ?" · Mã đăng nhập đã tự cấp, bấm PIN để xem/Copy":""));
       if(body.action==="staff-upsert")load(true);
     }).catch(function(e){
       if(body.action==="staff-upsert"&&typeof toast==="function")
@@ -1175,10 +1182,12 @@
     function reveal(){
       if(val)return Promise.resolve(val);
       if(busy)return Promise.reject(new Error("Đang lấy PIN"));
-      if(!person.id)return Promise.reject(new Error("Nhân viên chưa có mã nguồn để xem PIN"));
       busy=true;
+      var sourceId=/^staff-[a-z0-9-]+$/i.test(String(person.sourceId||person.legacyId||person.id||""))
+        ?String(person.sourceId||person.legacyId||person.id):"";
       return fetch("/api/legacy/staff/pin/reveal",{method:"POST",credentials:"same-origin",
-        headers:{"Content-Type":"application/json"},body:JSON.stringify({id:person.id})})
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({id:sourceId,name:person.name,dept:person.dept,role:person.role})})
         .then(function(r){return r.json().catch(function(){return{};}).then(function(j){
           if(!r.ok||!j.pin)throw new Error(j.error||"Chưa xem được PIN");
           val=String(j.pin);return val;});})
