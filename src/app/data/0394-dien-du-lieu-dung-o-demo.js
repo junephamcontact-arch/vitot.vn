@@ -769,9 +769,31 @@
       }
     }catch(e){}
     try{
+      /* v48: snapshot cũ áp TRƯỚC dữ liệu nhân sự thật. Trước đây
+         applyPeople chạy trước rồi snapshot ghi đè ktRoster/staffList
+         nên xóa nhân sự xong load lại dòng vừa xóa sống lại, phải
+         tải trang mới thấy đúng. Nay người thật thắng snapshot. */
+      applySnapshots();
       applyPeople(); applyAttendance(); applySchedule();
       applyLeaveContractsPayroll(); applyNotifications();
-      applySnapshots();
+      /* Bia mộ xóa mềm thắng mọi danh sách snapshot còn sót. */
+      try{
+        var deletedStaff=((workflow&&workflow.hr&&workflow.hr.staff)||[])
+          .filter(function(x){return x.deleted;});
+        if(deletedStaff.length){
+          var isDeleted=function(x){
+            return deletedStaff.some(function(d){
+              var sid=d.sourceId||d.legacyId||d.id||"";
+              return (sid&&(x.sourceId===sid||x.legacyId===sid||x.id===sid))
+                ||(x.name===d.name&&deptKey(x.dept)===deptKey(d.dept)
+                  &&(!d.role||!x.role||x.role===d.role));});};
+          ["ktRoster","staffList","salePeople","onlineUsers"].forEach(function(k){
+            if(Array.isArray(state[k]))state[k]=state[k].filter(function(x){return !isDeleted(x);});});
+          deletedStaff.forEach(function(d){
+            if(state.devices)delete state.devices[d.name];
+            if(state.workForms)delete state.workForms[d.name];});
+        }
+      }catch(e){}
       /* Dữ liệu thật vừa thay state.settings: nháp chưa ai chạm
          phải theo giá trị đã lưu, không báo chưa lưu giả. */
       try{ if(typeof syncSettingsDraftFromSaved==="function")
@@ -1020,6 +1042,18 @@
     if(applying||!document.body.classList.contains("authed"))return;
     var body=null;
     try{
+      if(kind==="settings-save"&&arg==="bao-mat"){
+        /* v48: công tắc thiết bị phải xuống backend ngay khi lưu,
+           tắt là bỏ chặn mọi tài khoản, không chỉ đổi giao diện. */
+        window.vitotApiFetch("/api/settings",{section:"security",values:{
+          deviceRegister:!!state.settings.deviceRegister,
+          shipDeviceExempt:!!state.settings.shipDeviceExempt,
+          blockForeignIp:!!state.settings.blockForeignIp}})
+        .then(function(){toast("ok",state.settings.deviceRegister
+          ?"Đã bật đăng ký thiết bị":"Đã tắt đăng ký thiết bị · mọi tài khoản đăng nhập được");})
+        .catch(function(e){toast("err","Chưa đồng bộ được công tắc thiết bị: "+(e.message||e));});
+        return;
+      }
       if(kind==="submit-weigh"&&(state.weighTickets||[])[0]){
         var tk=state.weighTickets[0];
         body={action:"weigh-create",id:tk.id,
@@ -1303,8 +1337,18 @@
         state.ktRoster=(state.ktRoster||[]).filter(function(x){return x!==person;});
         state.staffList=(state.staffList||[]).filter(function(x){
           return !(x.name===person.name&&x.dept===person.dept&&dup<=1);});
+        if(dup<=1){
+          state.salePeople=(state.salePeople||[]).filter(function(x){return x.name!==person.name;});
+          state.onlineUsers=(state.onlineUsers||[]).filter(function(x){return x.name!==person.name;});
+          if(state.devices)delete state.devices[person.name];
+          if(state.workForms)delete state.workForms[person.name];
+          try{var ix=SALE9.indexOf(person.name);if(ix>=0)SALE9.splice(ix,1);}catch(e){}
+          try{var ix2=SHIP5.indexOf(person.name);if(ix2>=0)SHIP5.splice(ix2,1);}catch(e){}
+          try{var ix3=KHO_STAFF.indexOf(person.name);if(ix3>=0)KHO_STAFF.splice(ix3,1);}catch(e){}
+        }
         if(state.ktOpen&&state.ktOpen["nhan-su"]===person.dept+"|"+person.name)
           state.ktOpen["nhan-su"]="";
+        if(typeof renderNav==="function")renderNav();
         renderScreen({preserve:true});
         toast("ok","Đã xóa mềm "+person.name+" · "+deptLabel(person.dept)
           +" · lịch sử vẫn được giữ");

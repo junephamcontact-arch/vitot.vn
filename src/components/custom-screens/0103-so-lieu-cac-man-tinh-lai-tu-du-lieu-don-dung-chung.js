@@ -414,7 +414,7 @@ CUSTOM.settings=function(){
     +'</div>'
     +setSwitchRow("pinThrottle","Tạm dừng khi đoán PIN","Sai PIN 5 lần trong 10 phút theo IP sẽ tạm dừng đăng nhập")
     +setSub("Thiết bị chấm công"+(pendingDevices.length?" · "+pendingDevices.length+" chờ duyệt":""))
-    +setSwitchRow("deviceRegister","Đăng ký thiết bị chấm công","Thiết bị đầu tự ghi nhận, thiết bị mới chờ Admin duyệt nhưng vẫn dùng được kèm cờ")
+    +setSwitchRow("deviceRegister","Đăng ký thiết bị chấm công","Bật: mỗi tài khoản dùng thiết bị chính · Tắt: bỏ chặn thiết bị cho mọi tài khoản ngay")
     +setSwitchRow("shipDeviceExempt","Miễn đăng ký thiết bị cho Ship","Ship nhà được miễn mặc định, không phải đăng ký thiết bị")
     +'<div class="rows">'
     +(pendingDevices.length?pendingDevices.map(function(x){

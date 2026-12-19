@@ -62,6 +62,7 @@ const LEGACY_BACKGROUND = process.env.VITOT_LEGACY_BACKGROUND === '1';
 const WRITES_ENABLED = process.env.VITOT_WRITES !== '0';
 const PARENT_BACKGROUND = process.env.VITOT_BACKGROUND !== '0';
 const legacyState = { child: null, port: 0, ready: false, restarts: 0, stopping: false, error: '', exitCode: null, probing: false };
+const INTERNAL_SYNC_SECRET = crypto.randomBytes(32).toString('hex');
 /* Chẩn đoán env chỉ theo TÊN + có/không, tuyệt đối không log giá trị. */
 const LEGACY_ENV_NAMES = ['DATABASE_URL','DATABASE_URL_SHIP','DATABASE_URL_KHO','DATABASE_URL_SALE','DATABASE_URL_NHAN_VIEN','GOOGLE_SERVICE_ACCOUNT_JSON','STAFF_PIN_SECRET','SHIP_POS_KEY_SECRET','CONN_MANUAL_SECRET','VITOT_CONNECTION_SECRET','VITOT_UPSTREAM','VITOT_LEGACY_PORT','VITOT_LEGACY_BACKGROUND','VITOT_BACKGROUND','VITOT_WRITES'];
 function legacyEnvPresence(){ const o={}; for(const n of LEGACY_ENV_NAMES) o[n]=!!String(process.env[n]||'').trim(); return o; }
@@ -222,7 +223,7 @@ function pruneSessions() {
 
 /* Gọi app cũ phía server. Chuyển tiếp IP/UA thật để luật IP nước
    ngoài, IP nội bộ theo bộ phận và thiết bị của app cũ áp đúng. */
-function upstreamOnce(req, method, apiPath, body, token) {
+function upstreamOnce(req, method, apiPath, body, token, extraHeaders) {
   return new Promise((resolve, reject) => {
     let url;
     try { url = new URL(upstreamBase() + apiPath); } catch { reject(new Error('Cấu hình máy chủ đăng nhập chưa đúng.')); return; }
@@ -238,6 +239,7 @@ function upstreamOnce(req, method, apiPath, body, token) {
       headers['Content-Length'] = payload.length;
     }
     if (token) headers.Authorization = `Bearer ${token}`;
+    if (extraHeaders) Object.assign(headers, extraHeaders);
     const lib = url.protocol === 'http:' ? http : https;
     const up = lib.request(url, { method, headers, timeout: 25000 }, upRes => {
       const chunks = [];
@@ -270,9 +272,9 @@ async function waitLegacyReady(timeoutMs) {
     await new Promise(r => setTimeout(r, 250));
   }
 }
-async function upstream(req, method, apiPath, body, token) {
+async function upstream(req, method, apiPath, body, token, extraHeaders) {
   await waitLegacyReady(20000);
-  try { return await upstreamOnce(req, method, apiPath, body, token); }
+  try { return await upstreamOnce(req, method, apiPath, body, token, extraHeaders); }
   catch (err) {
     /* Backend nội bộ vừa spawn lại giữa chừng: chờ sẵn sàng, thử lại
        đúng một lần. Đăng nhập PIN có chống gửi trùng phía trên nên
@@ -280,8 +282,43 @@ async function upstream(req, method, apiPath, body, token) {
     if (!LEGACY_INTERNAL) throw err;
     await waitLegacyReady(10000);
     if (!legacyReady()) throw err;
-    return upstreamOnce(req, method, apiPath, body, token);
+    return upstreamOnce(req, method, apiPath, body, token, extraHeaders);
   }
+}
+
+/* v48: công tắc thiết bị June đã tắt trong Cài đặt/snapshot trước đây
+   chưa từng xuống backend cũ nên A Lan vẫn bị chặn. Đọc giá trị mới
+   nhất từ cài đặt hệ thống + snapshot Admin, đồng bộ nội bộ xuống
+   backend trước đăng nhập; tắt là bỏ chặn mọi tài khoản. */
+let devicePolicySyncCache={key:'',at:0};
+function devicePolicyFromStore(){
+  try{
+    const data=connLoad(); let out=null;
+    const sec=data&&data.settings&&data.settings.system&&data.settings.system.security;
+    if(sec&&typeof sec.deviceRegister==='boolean')
+      out={deviceRegister:sec.deviceRegister,shipDeviceExempt:sec.shipDeviceExempt!==false,at:Number(sec.devicePolicyUpdatedAt||0)};
+    const records=data&&data.workflow&&Array.isArray(data.workflow.records)?data.workflow.records:[];
+    for(const rec of records){
+      const st=rec&&rec.payload&&rec.payload.state&&rec.payload.state.settings;
+      if(!st||typeof st.deviceRegister!=='boolean')continue;
+      if(!(rec.dept==='admin'||rec.dept==='quantri'))continue;
+      const at=Date.parse(rec.updatedAt||rec.createdAt||'')||0;
+      if(!out||at>=out.at)out={deviceRegister:st.deviceRegister,shipDeviceExempt:st.shipDeviceExempt!==false,at};
+    }
+    return out;
+  }catch{return null;}
+}
+async function syncDevicePolicy(req,force,values){
+  if(!LEGACY_INTERNAL)return null;
+  const v=values||devicePolicyFromStore(); if(!v)return null;
+  const key=JSON.stringify([v.deviceRegister,v.shipDeviceExempt]);
+  if(!force&&devicePolicySyncCache.key===key&&Date.now()-devicePolicySyncCache.at<60000)return v;
+  const up=await upstream(req,'POST','/api/internal/device-policy',
+    {deviceRegister:!!v.deviceRegister,shipDeviceExempt:v.shipDeviceExempt!==false},
+    null,{'X-Vitot-Internal':INTERNAL_SYNC_SECRET});
+  console.log('[device-policy] Đồng bộ công tắc thiết bị:',v.deviceRegister?'bật':'tắt','HTTP',up.status);
+  if(up.status>=200&&up.status<300){devicePolicySyncCache={key,at:Date.now()};loginAttemptCache.clear();}
+  return v;
 }
 
 function mapUser(user) {
@@ -309,6 +346,15 @@ function mapUser(user) {
   };
 }
 
+/* v49: một chuẩn Admin dùng chung — June dept quantri + vai trò
+   Admin có cờ admin=false từ backend, trước đây bị cắt ACL/
+   connections/ghi nhân sự dù là Admin hệ thống. */
+function isAdminLike(user) {
+  if (!user) return false;
+  return !!user.admin || !!user.director
+    || ['admin','giamdoc'].includes(user.dept)
+    || (user.dept === 'quantri' && /\badmin\b/i.test(String(user.role || '')));
+}
 /* Lỗi từ app cũ có thể chứa chi tiết kỹ thuật (DB/host/stack) —
    nhân viên chỉ thấy câu ngắn gọn; giữ code/attemptsLeft/lock để
    giao diện hướng dẫn đúng. Câu nghiệp vụ thường (PIN sai, khóa,
@@ -343,6 +389,7 @@ async function handleAuth(req, res, url) {
           || Date.now() - cachedAttempt.at < 5000)) {
         up = cachedAttempt.promise ? await cachedAttempt.promise : cachedAttempt.result;
       } else {
+        await syncDevicePolicy(req,false).catch(()=>null);
         const promise = upstream(req, 'POST', '/api/login', { pin, deviceId });
         loginAttemptCache.set(attemptKey, { promise, at: Date.now() });
         try {
@@ -540,7 +587,15 @@ const CONN_STORE = process.env.VITOT_CONNECTION_STORE
    Neon HTTP SQL; khóa mã hóa suy từ chính chuỗi kết nối máy chủ
    (không lộ ra ngoài) nếu chưa đặt VITOT_CONNECTION_SECRET.
    Không có chuỗi bền thì vẫn chạy file tạm nhưng báo rõ trên màn. */
-const CONN_DB_URL = String(process.env.VITOT_CONNECTION_DATABASE_URL
+/* v49: làm sạch chuỗi env như backend cũ (dán dính tiền tố
+   DATABASE_URL=, nháy bao, khoảng trắng) — trước đây lớp giao
+   diện từ chối chuỗi mà backend vẫn chạy, màn Neon rỗng oan. */
+function cleanDbUrl(v){
+  let out=String(v||'').trim().replace(/^[A-Z][A-Z0-9_]*=/,'').trim();
+  if(/^["'][\s\S]*["']$/.test(out))out=out.slice(1,-1).trim();
+  return out.replace(/\s+/g,'');
+}
+const CONN_DB_URL = cleanDbUrl(process.env.VITOT_CONNECTION_DATABASE_URL
   || process.env.DATABASE_URL_NHAN_VIEN || process.env.DATABASE_URL || '');
 const CONN_DURABLE = /^postgres(ql)?:\/\//i.test(CONN_DB_URL);
 let connCache = null;
@@ -572,12 +627,16 @@ async function initConnStore() {
       + '(id text PRIMARY KEY, box text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())');
     const rows = await durableQuery(
       'SELECT box FROM vitot_vn_connection_store WHERE id = $1', ['main']);
-    connDurableReady = true;
     if (rows.length && rows[0].box) {
+      /* v49: chỉ sẵn sàng SAU khi giải mã thành công. Giải mã lỗi
+         (đổi secret/chuỗi) mà vẫn ready thì connSave kế tiếp ghi
+         hộp rỗng đè hộp thật, mất cổng + workflow. */
       connCache = decryptConnBox(rows[0].box);
+      connDurableReady = true;
       console.log('[connections] Đã nạp cổng kết nối từ kho bền Neon: '
         + connCache.connections.length + ' cổng.');
     } else {
+      connDurableReady = true;
       /* Lần đầu có kho bền: chuyển hộp file tạm hiện có lên bền. */
       const local = connLoad();
       if (local.connections.length || local.audit.length
@@ -1107,7 +1166,7 @@ async function neonQueryPg(connStr, query, params) {
   if (!pool) {
     pool = new Pool({ connectionString: connStr, max: 1,
       idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000,
-      ssl: /sslmode=require/i.test(connStr) ? { rejectUnauthorized: false } : undefined });
+      ssl: /sslmode=require|neon\.tech/i.test(connStr) ? { rejectUnauthorized: false } : undefined });
     pool.on('error', () => {});
     neonPgPools.set(connStr, pool);
   }
@@ -1127,13 +1186,13 @@ async function neonQuery(c, query, params, dbName) {
     } catch {}
   }
   let endpoint = process.env.VITOT_NEON_SQL_URL || '';
-  if (!endpoint) {
-    const host = new URL(connStr).hostname;
-    await assertPublicHost(host);
-    endpoint = `https://${host}/sql`;
-  }
   let res, text;
   try {
+    if (!endpoint) {
+      const host = new URL(connStr).hostname;
+      await assertPublicHost(host);
+      endpoint = `https://${host}/sql`;
+    }
     ({ res, text } = await fetchLimited(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Neon-Connection-String': connStr },
@@ -1372,7 +1431,7 @@ const ENV_NEON_SOURCES = {
 function envNeonConn(key) {
   const spec = ENV_NEON_SOURCES[String(key || '').toLowerCase()];
   if (!spec) return null;
-  const secret = String(process.env[spec[1]] || '').trim();
+  const secret = cleanDbUrl(process.env[spec[1]] || '');
   if (!/^postgres(ql)?:\/\//i.test(secret)) return null;
   return { id: 'env-' + String(key).toLowerCase(), name: 'Neon ' + spec[0] + ' · env',
     dept: spec[0], purpose: spec[0], type: 'neon', secret, address: secret,
@@ -1667,11 +1726,11 @@ async function neonHealthReport(data) {
   const envTargets = [
     ['Sale','DATABASE_URL_SALE'],['Kho','DATABASE_URL_KHO'],
     ['Ship','DATABASE_URL_SHIP'],['Nhân viên','DATABASE_URL_NHAN_VIEN']
-  ].filter(([,env]) => /^postgres(ql)?:\/\//i.test(String(process.env[env]||'').trim()))
+  ].filter(([,env]) => /^postgres(ql)?:\/\//i.test(cleanDbUrl(process.env[env]||'')))
    .map(([group,env]) => ({ source:'Biến môi trường máy chủ', c:{
      id:'env-'+group, name:'Neon '+group+' · env', dept:group, purpose:group,
-     type:'neon', secret:String(process.env[env]).trim(),
-     address:String(process.env[env]).trim(), enabled:true } }));
+     type:'neon', secret:cleanDbUrl(process.env[env]),
+     address:cleanDbUrl(process.env[env]), enabled:true } }));
   const envSecrets = new Set(envTargets.map(t => String(t.c.secret)));
   const targets = envTargets.concat(data.connections.filter(isNeonConn)
     .filter(c => !envSecrets.has(String(c.secret || c.address || '').trim()))
@@ -3120,13 +3179,25 @@ async function collectOneConnection(c, wantedKeys, force) {
       const beforeIds = (c.availableScopes || []).map(x => String(x.id)).join(',');
       const scan = await scanAndApply(c, 'Hệ thống quét bảng Neon');
       if (!scan.ok) {
+        /* v49: quét lỗi thoáng qua không vứt cache tốt đang có. */
+        const stale = dataCache.get(cacheKeyOf(selected));
+        if (stale && stale.value) {
+          const dc = {};
+          for (const [k,v] of Object.entries(stale.value))
+            dc[k] = Array.isArray(v && v.rows) ? v.rows.length : Number(v && v.totalRows) || 0;
+          return { source:{ ...base, datasetCounts:dc, scopes:['tất cả bảng'], ok:true,
+            stale:true, error:'Quét Neon lỗi, đang hiện dữ liệu đệm gần nhất.',
+            at:new Date(stale.at).toISOString(), cached:true,
+            ms:Date.now()-t0, apiCalls:stats.apiCalls, responseBytes:stats.responseBytes },
+            value:stale.value };
+        }
         return { source:{ ...base, scopes:['tất cả bảng'], ok:false,
           error:String(scan.message || 'Chưa quét được bảng Neon.').slice(0,240),
           ms:Date.now()-t0, apiCalls:stats.apiCalls, responseBytes:stats.responseBytes, cached:false },
           value:null };
       }
       const afterIds = (c.availableScopes || []).map(x => String(x.id)).join(',');
-      if (beforeIds !== afterIds) { c.updatedAt = new Date().toISOString(); connSave(); }
+      if (beforeIds !== afterIds && !c.envSource) { c.updatedAt = new Date().toISOString(); connSave(); }
       selected = selectedScopesOf(c);
       hit = dataCache.get(cacheKeyOf(selected));
     }
@@ -3142,7 +3213,14 @@ async function collectOneConnection(c, wantedKeys, force) {
            nối lại nguồn xong màn vẫn trắng). Chỉ đệm khi có ít
            nhất một dataset có dữ liệu hoặc đếm được. */
         const vals = Object.values(value || {});
-        const useful = vals.some(v => v && (
+        /* v49: Neon mà khóa chính rỗng (hr.people/db.*) thì không
+           đệm 15 phút dù bảng khác có dữ liệu. */
+        const neonUseful = !isNeonConn(c) || keys.every(k => {
+          const v = (value || {})[k];
+          return v && ((Array.isArray(v.rows) && v.rows.length)
+            || Number(v.totalRows) > 0);
+        });
+        const useful = neonUseful && vals.some(v => v && (
           (Array.isArray(v.rows) && v.rows.length)
           || (Array.isArray(v.tabs) && v.tabs.length)
           || (Array.isArray(v.files) && v.files.length)
@@ -3174,6 +3252,7 @@ async function collectOneConnection(c, wantedKeys, force) {
       value:hit.value };
   });
 }
+const envNeonConnCache = new Map();
 async function collectDatasets(data, wantedKeys, force) {
   const t0 = Date.now();
   /* v21: wanted rỗng sau ACL = không cấp gì. Trước đây hiểu là
@@ -3194,17 +3273,24 @@ async function collectDatasets(data, wantedKeys, force) {
     ['nhanvien','DATABASE_URL_NHAN_VIEN','Neon Nhân viên · env']
   ];
   for (const [dept,envName,label] of envNeon) {
-    const secret = String(process.env[envName] || '').trim()
-      .replace(/^["']|["']$/g, '');
+    const secret = cleanDbUrl(process.env[envName] || '');
     if (!/^postgres(ql)?:\/\//i.test(secret)) continue;
     /* v41: env 4 Neon là nguồn chuẩn phân loại. Cổng Admin lưu trùng
        chuỗi nhưng tên/mục đích lệch (vd cả 4 cổng đều 'Neon') trước
        đây chặn mất env đúng bộ phận -> màn bộ phận rỗng. Bỏ cổng
        trùng chuỗi, giữ env đúng nhãn Sale/Kho/Ship/Nhân viên. */
     conns = conns.filter(c => !(isNeonConn(c) && neonConnStr(c) === secret));
-    conns.push({ id:'env-'+dept, name:label, dept, purpose:dept,
-      type:'neon', secret, address:secret, enabled:true, envSource:envName,
-      availableScopes:[], selectedScopeIds:[], scopeScan:null });
+    /* v49: giữ env conn trong Map để scopeScan/availableScopes
+       sống qua các lượt /api/data — trước đây tạo mới mỗi lượt
+       nên quét lại toàn bộ database/bảng mỗi lần mở màn. */
+    let envConn = envNeonConnCache.get(dept);
+    if (!envConn || envConn.secret !== secret) {
+      envConn = { id:'env-'+dept, name:label, dept, purpose:dept,
+        type:'neon', secret, address:secret, enabled:true, envSource:envName,
+        availableScopes:[], selectedScopeIds:[], scopeScan:null };
+      envNeonConnCache.set(dept, envConn);
+    }
+    conns.push(envConn);
   }
   /* Các cổng chạy song song (trước đây tuần tự: 4 cổng Neon cộng
      dồn thời gian chờ), gộp kết quả theo đúng thứ tự cổng. */
@@ -3698,7 +3784,7 @@ async function handleWorkflow(req,res,url){
     'leave-create','leave-decide','leave-delete'];
   if(HR_ACTIONS.includes(act)){
     const bad=(st,msg)=>{const e=new Error(msg);e.status=st;throw e;};
-    const hrWrite=HR_WRITE_DEPTS.includes(user.dept)||!!user.admin;
+    const hrWrite=HR_WRITE_DEPTS.includes(user.dept)||isAdminLike(user);
     const needWrite=()=>{if(!hrWrite)bad(403,'Chỉ HCNS/Admin ghi dữ liệu nhân sự. Giám đốc chỉ xem.');};
     const needConfirm=what=>{
       if(body.confirm!==true)bad(400,what+' cần xác nhận trước (confirm:true).');
@@ -4249,6 +4335,7 @@ async function handleWorkflow(req,res,url){
         dept:user.dept,screen,collection,createdBy:user.name,createdAt:now,history:[]};
       w.records.unshift(rec);
     }
+    const snapSettings=payload.privateState&&payload.privateState.settings;
     /* Snapshot dùng chung liên bộ phận + phần riêng bộ phận trong
        cùng một lượt lưu: phần riêng không lộ sang bộ phận khác. */
     if(collection==='shared-state'&&payload.privateState){
@@ -4274,6 +4361,15 @@ async function handleWorkflow(req,res,url){
     wfLog(w,user,act,String(body.label||'Lưu '+collection).slice(0,200),
       [user.dept,screen,collection].filter(Boolean).join(' · '));
     connSave();
+    if(snapSettings&&typeof snapSettings.deviceRegister==='boolean'
+       &&(user.admin||user.dept==='admin')){
+      const sys=systemSettings(data);
+      sys.security.deviceRegister=!!snapSettings.deviceRegister;
+      sys.security.shipDeviceExempt=snapSettings.shipDeviceExempt!==false;
+      sys.security.devicePolicyUpdatedAt=Date.now();
+      connSave();
+      await syncDevicePolicy(req,true,sys.security).catch(()=>null);
+    }
     return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data)});
   }
   if(act==='proposal-create'){
@@ -4479,6 +4575,10 @@ async function handleSystemSettings(req,res,url){
     connAudit(user,"Lưu cài đặt hệ thống",null,section+": "+changed.join(", "));
     connSave();
   }
+  if(section==="security"){settings.security.devicePolicyUpdatedAt=Date.now();connSave();}
+  if(section==="security")await syncDevicePolicy(req,true,{
+    deviceRegister:settings.security.deviceRegister,
+    shipDeviceExempt:settings.security.shipDeviceExempt}).catch(()=>null);
   return sendJson(req,res,200,{...payload(),changed});
 }
 
@@ -4504,19 +4604,29 @@ async function mergeLegacyStaff(req, sess, datasets) {
         rows = up.json.staff.filter(x => !x.deleted && !/đã xóa|deleted/i.test(String(x.status || '')));
         ds.legacySource = up.json.source || '';
       } catch (staffErr) {
-        /* v41: HCNS/Quản trị có thể không có quyền settings-staff ở
-           backend cũ (403) dù được xem Nhân sự ở giao diện mới.
-           Đọc thẳng Neon Nhân viên env, chỉ boolean PIN, không giá trị. */
-        const secret = String(process.env.DATABASE_URL_NHAN_VIEN || '').trim();
-        if (!/^postgres(ql)?:\/\//i.test(secret)) throw staffErr;
-        const got = await neonQuery({ type:'neon', secret, address:secret },
-          "SELECT legacy_id AS id, full_name AS name, dept AS bo_phan, role, phone, status, "
-          + "(pin IS NOT NULL AND pin::text <> '') AS pin_set FROM staff WHERE COALESCE(status,'') NOT ILIKE '%đã xóa%' ORDER BY row_no, id");
-        if (!got.length) throw staffErr;
-        rows = got.map(x => ({ ...x, boPhan:x.bo_phan, active: !/nghỉ|ngừng|inactive/i.test(String(x.status || '')),
-          pinStatus: x.pin_set ? 'Đã đặt' : 'Chưa đặt' }));
-        ds.legacySource = 'neon-nhan-vien-env';
+        rows = null;
+        ds.legacyStaffError = String(staffErr && staffErr.message || staffErr).slice(0,160);
       }
+      /* v49: backend trả rỗng/toàn đã xóa/lỗi đều thử đọc thẳng
+         Neon Nhân viên env — một nguồn rỗng không được làm màn
+         Nhân sự 0 người khi Neon còn dữ liệu đã ghi. */
+      if (!rows || !rows.length) {
+        const secret = cleanDbUrl(process.env.DATABASE_URL_NHAN_VIEN || '');
+        if (/^postgres(ql)?:\/\//i.test(secret)) {
+          const got = await neonQuery({ type:'neon', secret, address:secret },
+            "SELECT legacy_id AS id, full_name AS name, dept AS bo_phan, role, phone, status, "
+            + "(pin IS NOT NULL AND pin::text <> '') AS pin_set FROM staff WHERE deleted_at IS NULL AND COALESCE(status,'') NOT ILIKE '%đã xóa%' ORDER BY row_no, id")
+            .catch(() => neonQuery({ type:'neon', secret, address:secret },
+              "SELECT legacy_id AS id, full_name AS name, dept AS bo_phan, role, phone, status, "
+              + "(pin IS NOT NULL AND pin::text <> '') AS pin_set FROM staff WHERE COALESCE(status,'') NOT ILIKE '%đã xóa%' ORDER BY row_no, id"));
+          if (got.length) {
+            rows = got.map(x => ({ ...x, boPhan:x.bo_phan, active: !/nghỉ|ngừng|inactive/i.test(String(x.status || '')),
+              pinStatus: x.pin_set ? 'Đã đặt' : 'Chưa đặt' }));
+            ds.legacySource = 'neon-nhan-vien-env';
+          }
+        }
+      }
+      if (!rows) rows = [];
       if (rows && rows.length) legacyStaffCache = { at:Date.now(), rows };
     }
     const byId = new Map(), byName = new Map();
@@ -4611,15 +4721,15 @@ async function handleData(req, res, url) {
      dept cắt/giới hạn và mergeLegacyStaff chỉ chạy hrAllowed
      (hcns/admin/giamdoc) nên nhân sự cũ không bao giờ gộp cho
      Quản trị/Admin-flag. Cờ admin/director thắng ACL bộ phận. */
-  const acl = (user.admin || user.director) ? null : DATA_ACL[user.dept];
-  const hrAllowed = HR_READ_DEPTS.includes(user.dept)
-    || !!user.admin || !!user.director;
+  const acl = isAdminLike(user) ? null : DATA_ACL[user.dept];
+  const hrAllowed = HR_READ_DEPTS.includes(user.dept) || isAdminLike(user);
   const HR_SENSITIVE = ['hr.people','hr.leave','hr.contracts','hr.payroll'];
   if (!wanted.length) wanted = acl ? acl.slice() : ALL_DATA_KEYS.slice();
   if (acl) wanted = wanted.filter(k => acl.includes(k));
   if (!hrAllowed) wanted = wanted.filter(k => !HR_SENSITIVE.includes(k)
     || (user.dept === 'quantri' && k === 'hr.people'));
-  const force = url.searchParams.get('force') === '1';
+  const force = url.searchParams.get('force') === '1'
+    && (isAdminLike(user) || ['quantri','hcns'].includes(user.dept));
   const wantOps = wanted.includes('ops.today')
     && ['admin','giamdoc','quantri'].includes(user.dept);
   const { datasets, sources, metrics } = await collectDatasets(data,
@@ -4649,8 +4759,9 @@ async function handleData(req, res, url) {
     ok:true, connected:sources.some(s=>s.ok), datasets, sources,
     workflow: wfSummary(wfState(data)),
     sourceCounts: Object.fromEntries(['db.sale','db.kho','db.ship','db.nhanvien','hr.people']
-      .map(k => [k, datasets[k] ? (Array.isArray(datasets[k].rows)
-        ? datasets[k].rows.length : Number(datasets[k].totalRows) || 0) : 0])),
+      .map(k => [k, datasets[k]
+        ? Math.max(Array.isArray(datasets[k].rows) ? datasets[k].rows.length : 0,
+            Number(datasets[k].totalRows) || 0) : 0])),
     updatedAt:new Date().toISOString(),
     updatedLabel:String(parts.hour).padStart(2,'0')+':'+String(parts.minute).padStart(2,'0'),
     dateKey:parts.dateKey, cacheMs:DATA_CACHE_MS,
@@ -4666,8 +4777,8 @@ async function handleConnections(req, res, url) {
     try { user = await resolveSessionUser(req, sess); } catch { user = null; }
     if (!user) return sendJson(req, res, 401, { error: 'Phiên đã hết hạn, nhập PIN để đăng nhập lại.', code: 'SESSION_EXPIRED' });
   }
-  const isAdminUser = !!user.admin || user.dept === 'admin';
-  const canRead = isAdminUser || !!user.director || user.dept === 'giamdoc';
+  const isAdminUser = isAdminLike(user) && user.dept !== 'giamdoc';
+  const canRead = isAdminLike(user);
   if (!canRead) return sendJson(req, res, 403, { error: 'Chỉ Admin mới quản lí cổng kết nối.' });
   if (req.method !== 'GET') {
     if (!isAdminUser) return sendJson(req, res, 403, { error: 'Chỉ Admin mới thêm/sửa cổng kết nối. Giám đốc xem tổng quan.' });
@@ -5117,7 +5228,8 @@ function spawnLegacy(port) {
   }
   const env = Object.assign({}, process.env, {
     PORT: String(port), HOST: '127.0.0.1',
-    VITOT_LEGACY_BACKGROUND: LEGACY_BACKGROUND ? '1' : '0'
+    VITOT_LEGACY_BACKGROUND: LEGACY_BACKGROUND ? '1' : '0',
+    VITOT_INTERNAL_SYNC_SECRET: INTERNAL_SYNC_SECRET
   });
   delete env.VITOT_UPSTREAM;
   const child = spawn(process.execPath, [LEGACY_BACKEND_FILE], {
