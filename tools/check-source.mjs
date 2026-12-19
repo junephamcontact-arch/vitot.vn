@@ -59,8 +59,7 @@ else{
 // Form kết nối rút gọn gửi autoDetect không có type: quét shop không được chặn.
 const connJs=fs.readFileSync(path.join(root,'src/app/data/0386-ket-noi-dong-bo-admin.js'),'utf8');
 for(const needle of ['data-platform','pancake-inbox','google-sheets','google-drive',
-  'shopee','Chuỗi kết nối Neon','Link Google Sheets','Link thư mục Google Drive',
-  'Partner ID','Cách gửi khóa']){
+  'shopee','Chuỗi kết nối Neon','Link Google Sheets','Link thư mục Google Drive']){
   if(!connJs.includes(needle)){console.error('Form nền tảng riêng thiếu',needle);errors++;}
 }
 for(const needle of ['discoverNeonTables','discoverSheetTabs','discoverDriveFiles',
@@ -111,18 +110,23 @@ const dataJs=fs.readFileSync(path.join(root,'src/app/data/0388-lop-du-lieu-trung
 for(const needle of ['SCREEN_KEYS','admin:tong-quan','vt-data-panel','vitotDataRefresh','vitotLoading.task']){
   if(!dataJs.includes(needle)){console.error('Lớp dữ liệu client thiếu',needle);errors++;}
 }
-for(const needle of ['data-db-view','vtDbForm','PageID|AccessToken','PartnerID|PartnerKey','quyền theo chuỗi kết nối','loadTask']){
+for(const needle of ['PageID|AccessToken','PartnerID|PartnerKey','loadTask','Kết nối thành công','vt-conn-card-compact']){
   if(!connJs.includes(needle)){console.error('Neon/form 2 trường/loading thiếu',needle);errors++;}
 }
 for(const needle of ['taskShow','task-error','Thử lại']){
   if(!loadJs.includes(needle)){console.error('Loading từng nguồn thiếu',needle);errors++;}
 }
 // Neon v1.191226.11: tất cả bảng, không tick chọn/chỉ đọc.
-for(const needle of ['isNeonConn','allScopes','pg_database','Đã kết nối tất cả','Quét tất cả bảng']){
+for(const needle of ['isNeonConn','allScopes','pg_database','Đã kết nối tất cả']){
   if(!serverJs.includes(needle)&&!connJs.includes(needle)){console.error('Neon tất cả bảng thiếu',needle);errors++;}
 }
 for(const bad of ['bảng đã tick','tick đúng bảng','Tick bảng rồi thao tác','Chọn bảng kết nối']){
   if(serverJs.includes(bad)||connJs.includes(bad)){console.error('Còn logic/giao diện tick bảng Neon',bad);errors++;}
+}
+// v1.191226.12: ngoài POS chọn shop, ẩn hết chi tiết + bỏ Log khỏi giao diện.
+for(const bad of ['Nhật ký kết nối','Lịch sử cập nhật','Bảng kết nối','Xem dòng',
+  'vt-conn-meta','auditHTML','data-db-view','Mục đích</dt>','Địa chỉ API</dt>']){
+  if(connJs.includes(bad)){console.error('Còn chi tiết/Log trên màn Kết nối',bad);errors++;}
 }
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');

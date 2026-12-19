@@ -10,8 +10,7 @@
 (function(){
   var data=null, loading=false, loadErr="", formOpen=false, editingId="",
       busy="", confirmDeleteId="", formMsg="", formMsgKind="",
-      draftScan=null, draftSelected=[], draftKeepData=true, lastAutoScanKey="", advancedOpen=false, detectedDraft=null, formPlatform="pancake-pos", runMsg="", runMsgKind="",
-      dbView=null, dbForm=null, dbConfirmDelete="", dbMsg="", dbMsgKind="";
+      draftScan=null, draftSelected=[], draftKeepData=true, lastAutoScanKey="", advancedOpen=false, detectedDraft=null, formPlatform="pancake-pos", runMsg="", runMsgKind="";
   /* Loading Vitot từng nguồn (0387): bước hiện tại, lỗi + Thử lại,
      xong ở lại đúng màn đang thao tác. */
   function loadTask(title,steps){
@@ -39,10 +38,15 @@
     });
   }
   function statusPill(c){
-    var cls=c.status==="Đang chạy"?"ok"
-      :(c.status==="Lỗi kết nối"||c.status.indexOf("Mất quyền")===0)?"err"
-      :c.status==="Đã tắt"?"grey":"warn";
-    return '<span class="pill '+cls+'">'+esc(c.status)+'</span>';
+    /* v1.191226.12: chỉ hiện kết nối thành công hay không.
+       POS giữ trạng thái chọn shop riêng (Chờ chọn shop). */
+    var label,cls;
+    if(c.enabled===false||c.status==="Đã tắt"){label="Đã tắt";cls="grey";}
+    else if(c.status==="Đang chạy"){label="Kết nối thành công";cls="ok";}
+    else if(c.status==="Lỗi kết nối"||String(c.status||"").indexOf("Mất quyền")===0){label="Lỗi";cls="err";}
+    else if(c.type==="pancake-pos"&&c.status){label=c.status;cls="warn";}
+    else{label="Chưa kiểm tra";cls="warn";}
+    return '<span class="pill '+cls+'">'+esc(label)+'</span>';
   }
   function fmtTime(iso){
     if(!iso)return "Chưa kiểm tra";
@@ -56,20 +60,14 @@
         +esc(map[k])+'</option>';
     }).join("");
   }
-  function deptOptions(selected){
-    return ((data&&data.departments)||["Toàn hệ thống"]).map(function(d){
-      return '<option value="'+esc(d)+'"'+(d===selected?" selected":"")+'>'
-        +esc(d)+'</option>';
-    }).join("");
-  }
 
   var PLATFORMS=[
-    ["pancake-pos","Pancake POS","API Key → quét shop"],
-    ["pancake-inbox","Pancake Inbox","Tên + khóa → trang"],
-    ["neon","Neon","Tên + chuỗi kết nối → tất cả bảng"],
-    ["google-sheets","Google Sheets","Link + tab"],
-    ["google-drive","Google Drive","Thư mục Drive"],
-    ["shopee","Shopee","Tên + khóa → shop"],
+    ["pancake-pos","Pancake POS","Chọn shop"],
+    ["pancake-inbox","Pancake Inbox","Tên + khóa"],
+    ["neon","Neon","Tên + chuỗi kết nối"],
+    ["google-sheets","Google Sheets","Link"],
+    ["google-drive","Google Drive","Link thư mục"],
+    ["shopee","Shopee","Tên + khóa"],
     ["khac","Khác","Tên + khóa"]
   ];
   function platformOf(type){
@@ -106,36 +104,15 @@
       +(value===false?" selected":"")+'>Ngắt đồng bộ và xóa dữ liệu đã đồng bộ của mục bỏ chọn</option></select></div>';
   }
   function draftScopeHTML(v){
-    /* Neon (v1.191226.11): bỏ hoàn toàn chọn/tick bảng — form chỉ
-       tên + chuỗi kết nối + Kết nối, tất cả bảng tự kết nối. */
-    if(formPlatform==="neon"||v.type==="neon"||v.type==="postgres"){
-      var scopes=draftScan&&draftScan.scopes?draftScan.scopes:(v.scopes||[]);
-      var msg=draftScan?draftScan.message:(v.scopeScan?v.scopeScan.message:"");
-      return '<div class="field vt-conn-wide vt-conn-scope-panel">'
-        +'<label>Tất cả bảng tự kết nối</label>'
-        +'<p class="vt-conn-note">Không chọn bảng: app kết nối <b>tất cả database/schema/bảng</b> '
-        +'chuỗi kết nối chạm tới được, <b>đọc/ghi/thêm/sửa/xóa theo đúng quyền của khóa</b>. '
-        +'Bảng thêm sau tự nhận khi mở/làm mới, không cần tick lại.</p>'
-        +(msg?'<p class="vt-conn-note"><b>'+esc(msg)+'</b></p>':"")
-        +(scopes.length?'<div class="vt-conn-scopes">'+scopes.map(function(x){
-            return '<div class="vt-conn-scope"><span><b>'+esc(x.name)+'</b><small>'
-              +esc(x.id)+(x.detail?" · "+esc(x.detail):"")+'</small></span></div>';
-          }).join("")+'</div>'
-          +'<p class="vt-conn-note">Đã kết nối tất cả '+scopes.length+' bảng.</p>':"")
-        +'<div class="vt-conn-actions"><button type="button" class="btn gray sm" id="vtConnScanDraft"'
-        +(busy?" disabled":"")+'>'+ic("refresh","sm")
-        +'<span class="btn-label">Quét tất cả bảng</span></button></div>'
-        +'</div>';
-    }
-    if(!scopeCapableType(v.type))return "";
+    /* v1.191226.12: ngoài POS chọn shop, ẩn hết danh sách
+       bảng/tab/file/trang — kết nối xong chỉ hiện thành công hay không. */
+    if(formPlatform!=="pancake-pos")return "";
     var word=scopeWord(v.type);
     var scopes=draftScan&&draftScan.scopes?draftScan.scopes:(v.scopes||[]);
     var msg=draftScan?draftScan.message:(v.scopeScan?v.scopeScan.message:"");
     return '<div class="field vt-conn-wide vt-conn-scope-panel">'
       +'<label>Chọn '+esc(word)+' kết nối *</label>'
-      +'<p class="vt-conn-note">App quét '+esc(word)
-      +' của nền tảng đã chọn. Admin tick đúng mục cần dùng; chỉ mục đã tick mới đồng bộ, app không tự chọn tất cả.</p>'
-      +(detectedDraft?'<p class="vt-conn-note">Đã tự nhận: <b>'+esc(detectedDraft.typeLabel)+'</b> · '+esc(detectedDraft.address)+' · '+esc(detectedDraft.authLabel)+'</p>':"")
+      +'<p class="vt-conn-note">Admin tick đúng shop cần dùng; chỉ shop đã tick mới đồng bộ.</p>'
       +(msg?'<p class="vt-conn-note"><b>'+esc(msg)+'</b></p>':"")
       +scopeListHTML(scopes,draftSelected,word,!canEdit(),'data-draft-scope="1"')
       +'<div class="vt-conn-actions"><button type="button" class="btn gray sm" id="vtConnScanDraft"'
@@ -171,16 +148,16 @@
         +secretField("Khóa Pancake Inbox","PageID|AccessToken");
     }
     if(formPlatform==="neon"){
-      return '<p class="vt-conn-note">Chỉ tên + chuỗi kết nối rồi bấm <b>Kết nối</b>: app kết nối <b>tất cả database/schema/bảng</b>, không tick chọn; <b>đọc/ghi/thêm/sửa/xóa theo đúng quyền của chuỗi kết nối</b>, bảng thêm sau tự nhận.</p>'
+      return '<p class="vt-conn-note">Chỉ tên + chuỗi kết nối rồi bấm <b>Kết nối</b>.</p>'
         +secretField("Chuỗi kết nối Neon","postgresql://…");
     }
     if(formPlatform==="google-sheets"){
-      return '<p class="vt-conn-note">Dán link Google Sheets. Có API Key Google thì app quét đủ mọi tab để tick.</p>'
+      return '<p class="vt-conn-note">Dán link Google Sheets.</p>'
         +addressField("Link Google Sheets","https://docs.google.com/spreadsheets/d/…")
         +secretField("API Key Google (không bắt buộc)","Dán API Key Google nếu có");
     }
     if(formPlatform==="google-drive"){
-      return '<p class="vt-conn-note">Dán link thư mục Google Drive. Có API Key Google thì app quét file/thư mục con để tick.</p>'
+      return '<p class="vt-conn-note">Dán link thư mục Google Drive.</p>'
         +addressField("Link thư mục Google Drive","https://drive.google.com/drive/folders/…")
         +secretField("API Key Google (không bắt buộc)","Dán API Key Google nếu có");
     }
@@ -192,30 +169,6 @@
       +secretField("Khóa kết nối","https://…|APIKey");
   }
 
-  function advancedPlatformFieldsHTML(v,c){
-    function extra(id,label,placeholder){
-      return '<div class="field"><label for="'+id+'">'+label+'</label>'
-        +'<input id="'+id+'" type="text" maxlength="300" placeholder="'+esc(placeholder)+'"></div>';
-    }
-    if(formPlatform==="pancake-inbox")
-      return extra("vtConnExtra1","Page ID (nếu không gói trong khóa)","Ví dụ 123456789");
-    if(formPlatform==="google-sheets")
-      return extra("vtConnExtra1","Tên tab (không bắt buộc)","Ví dụ TỒN_KHO");
-    if(formPlatform==="shopee")
-      return extra("vtConnExtra1","Shop ID (nếu không gói trong khóa)","")
-        +extra("vtConnExtra2","Partner ID","")
-        +'<div class="field"><label for="vtConnExtra3">Partner Key</label>'
-        +'<input id="vtConnExtra3" type="password" autocomplete="new-password" maxlength="500"></div>';
-    if(formPlatform==="khac")
-      return '<div class="field vt-conn-wide"><label for="vtConnAddress">Địa chỉ API (nếu không gói trong khóa)</label>'
-        +'<input id="vtConnAddress" type="text" maxlength="600" placeholder="https://…" value="'+esc(v.address||"")+'"></div>'
-        +'<div class="field"><label for="vtConnAuth">Cách gửi khóa</label><select id="vtConnAuth">'
-        +options(data?data.authTypes:{none:"Không gửi khóa"},v.authType)+'</select></div>'
-        +'<div class="field" id="vtConnHeaderWrap"><label for="vtConnHeader">Tên header chứa khóa</label>'
-        +'<input id="vtConnHeader" type="text" maxlength="60" placeholder="X-Api-Key" value="'
-        +esc(v.headerName||"X-Api-Key")+'"></div>';
-    return "";
-  }
   function formHTML(){
     var c=editingId&&data?data.connections.filter(function(x){return x.id===editingId;})[0]:null;
     if(c)formPlatform=platformOf(c.type);
@@ -240,18 +193,6 @@
       +platformFieldsHTML(v,c)
       +draftScopeHTML(v)
       +'</div>'
-      +(formPlatform==="neon"?"":'<details class="vt-conn-advanced" id="vtConnAdvanced"'+(advancedOpen?" open":"")+'>'
-      +'<summary>Nâng cao</summary><div class="vt-conn-grid">'+advancedPlatformFieldsHTML(v,c)
-      +'<div class="field"><label for="vtConnDept">Bộ phận</label><select id="vtConnDept">'
-      +deptOptions(v.dept)+'</select></div>'
-      +'<div class="field vt-conn-wide"><label for="vtConnPurpose">Mục đích</label>'
-      +'<input id="vtConnPurpose" type="text" maxlength="240" value="'+esc(v.purpose)+'"></div>'
-      +'<div class="field vt-conn-wide"><label for="vtConnNote">Ghi chú</label>'
-      +'<input id="vtConnNote" type="text" maxlength="300" value="'+esc(v.note||"")+'"></div>'
-      +(c&&v.hasSecret?'<label class="vt-conn-check"><input id="vtConnClearSecret" type="checkbox"> Xóa khóa đã lưu</label>':"")
-      +'<label class="vt-conn-check"><input id="vtConnEnabled" type="checkbox"'+(v.enabled?" checked":"")+'> Bật cổng này</label>'
-      +(formPlatform==="neon"?"":keepDataHTML("vtConnKeepData",draftKeepData))
-      +'</div></details>')
       +'<div class="vt-conn-actions">'
       +'<button type="submit" class="btn primary"'+(busy?" disabled":"")+'>'+ic("check","sm")+'<span class="btn-label">'
       +(busy==="save"?"Đang kết nối…":c?"Lưu thay đổi":"Kết nối")+'</span></button>'
@@ -259,125 +200,11 @@
       +'</div></form></section>';
   }
 
-  /* ---------- Neon: xem/thêm/sửa/xóa dòng mọi bảng đã kết nối ---------- */
-  function dbCell(v){
-    if(v==null)return "—";
-    if(typeof v==="object")return JSON.stringify(v);
-    return String(v);
-  }
-  function dbRowKey(row){
-    var key={};
-    (dbView.primaryKey||[]).forEach(function(col){key[col]=row[col];});
-    if(!(dbView.primaryKey||[]).length&&row.__ctid)key.__ctid=row.__ctid;
-    return key;
-  }
-  function dbViewHTML(c){
-    var v=dbView;
-    var cols=(v.columns||[]).map(function(x){return x.name;});
-    var head='<div class="vt-db-head"><b>Bảng '+esc(v.table)+'</b>'
-      +'<span class="vt-conn-note">'+(v.total!=null?v.total+" dòng · ":"")
-      +'quyền đọc/ghi theo chuỗi kết nối</span>'
-      +'<span class="vt-conn-actions">'
-      +(canEdit()&&!v.isView?'<button type="button" class="btn primary sm" data-db-add="1">Thêm dòng</button>':"")
-      +'<button type="button" class="btn gray sm" data-db-reload="1">Tải lại</button>'
-      +'<button type="button" class="btn plain sm" data-db-close="1">Đóng</button></span></div>';
-    var msg=dbMsg?'<p class="vt-conn-note vt-conn-sync '+(dbMsgKind==="err"?"err":"ok")+'"><b>'+esc(dbMsg)+'</b></p>':"";
-    var form="";
-    if(dbForm&&canEdit()){
-      form='<form id="vtDbForm" class="vt-db-form"><b>'
-        +(dbForm.mode==="insert"?"Thêm dòng mới":"Sửa dòng")+' · '+esc(v.table)+'</b>'
-        +'<div class="vt-conn-grid">'+(v.columns||[]).map(function(col){
-          var isPk=(v.primaryKey||[]).indexOf(col.name)>=0;
-          var val=dbForm.values&&dbForm.values[col.name]!=null?dbCell(dbForm.values[col.name]):"";
-          if(val==="—")val="";
-          return '<div class="field"><label for="vtDbCol-'+esc(col.name)+'">'
-            +esc(col.name)+' <small>'+esc(col.type)+(isPk?" · khóa chính":"")
-            +(col.hasDefault?" · có mặc định":"")+'</small></label>'
-            +'<input id="vtDbCol-'+esc(col.name)+'" data-db-col="'+esc(col.name)
-            +'" type="text" value="'+esc(val)+'"'
-            +(dbForm.mode==="edit"&&isPk?" disabled":"")
-            +' placeholder="'+(col.nullable?"Để trống = NULL":"")+'"></div>';
-        }).join("")+'</div>'
-        +'<div class="vt-conn-actions"><button type="submit" class="btn primary sm">'
-        +(dbForm.mode==="insert"?"Thêm dòng":"Lưu sửa")+'</button>'
-        +'<button type="button" class="btn plain sm" data-db-form-cancel="1">Hủy</button></div></form>';
-    }
-    var table;
-    if(!(v.rows||[]).length){
-      table='<div class="empty vt-empty-state"><b>Bảng chưa có dòng</b>'
-        +(canEdit()&&!v.isView?'<p>Bấm Thêm dòng để ghi dòng đầu tiên.</p>':"")+'</div>';
-    }else{
-      table='<div class="vt-db-scroll"><table class="vt-db-table"><thead><tr>'
-        +cols.map(function(col){return '<th>'+esc(col)+'</th>';}).join("")
-        +(canEdit()&&!v.isView?'<th>Thao tác</th>':"")+'</tr></thead><tbody>'
-        +v.rows.map(function(row,i){
-          var keyId=JSON.stringify(dbRowKey(row));
-          return '<tr>'+cols.map(function(col){
-              return '<td>'+esc(dbCell(row[col]))+'</td>';}).join("")
-            +(canEdit()&&!v.isView?'<td class="vt-db-row-actions">'
-              +'<button type="button" class="btn gray sm" data-db-edit="'+i+'">Sửa</button>'
-              +(dbConfirmDelete===keyId
-                ?'<button type="button" class="btn danger sm" data-db-del-confirm="'+i+'">Xác nhận xóa</button>'
-                 +'<button type="button" class="btn plain sm" data-db-del-cancel="1">Không xóa</button>'
-                :'<button type="button" class="btn danger-tinted sm" data-db-del="'+i+'">Xóa</button>')
-              +'</td>':"")+'</tr>';
-        }).join("")+'</tbody></table></div>'
-        +'<div class="vt-conn-actions">'
-        +'<button type="button" class="btn gray sm" data-db-page="-1"'
-        +(v.offset>0?"":" disabled")+'>Trang trước</button>'
-        +'<span class="vt-conn-note">Dòng '+(v.offset+1)+'–'
-        +(v.offset+v.rows.length)+' / '+v.total+'</span>'
-        +'<button type="button" class="btn gray sm" data-db-page="1"'
-        +(v.offset+v.rows.length<v.total?"":" disabled")+'>Trang sau</button></div>';
-    }
-    return '<section class="vt-db-panel">'+head+msg+form+table+'</section>';
-  }
-  function dbLoadRows(connId,table,offset){
-    var lt=loadTask("Đang lấy dữ liệu bảng "+table+"…",
-      ["Đang kết nối Neon","Đang lấy dòng bảng "+table,"Đang cập nhật màn hình"]);
-    return api("/api/connections/"+connId+"/db/rows?table="
-      +encodeURIComponent(table)+"&limit=50&offset="+(offset||0))
-      .then(function(r){
-        lt.step(2,"Đang cập nhật màn hình");
-        dbView=Object.assign({connId:connId},r);
-        dbForm=null; dbConfirmDelete="";
-        paint();
-        lt.done("Đã lấy dữ liệu bảng "+table);
-        return r;
-      })
-      .catch(function(e){
-        dbMsg=e.message; dbMsgKind="err"; paint();
-        lt.error("Chưa lấy được dữ liệu bảng "+table+": "+e.message,
-          function(){dbLoadRows(connId,table,offset);});
-        throw e;
-      });
-  }
-  function dbWrite(action,body,okMsg){
-    var connId=dbView.connId, table=dbView.table, offset=dbView.offset;
-    var verb={insert:"thêm",update:"sửa",delete:"xóa"}[action];
-    var lt=loadTask("Đang "+verb+" dòng bảng "+table+"…",
-      ["Đang kết nối Neon","Đang "+verb+" dòng (quyền theo chuỗi kết nối)",
-       "Đang cập nhật dữ liệu màn liên quan"]);
-    return api("/api/connections/"+connId+"/db/rows/"+action,
-      {method:"POST",body:Object.assign({table:table},body)})
-      .then(function(r){
-        data=r; dbMsg=okMsg; dbMsgKind="ok";
-        if(window.vitotDataRefresh)window.vitotDataRefresh();
-        return dbLoadRows(connId,table,offset).then(function(){
-          dbMsg=okMsg; dbMsgKind="ok"; paint();
-        });
-      })
-      .catch(function(e){
-        dbMsg=e.message; dbMsgKind="err"; paint();
-        lt.error("Chưa "+verb+" được dòng: "+e.message,
-          function(){dbWrite(action,body,okMsg);});
-      });
-  }
   function cardHTML(c){
     var actions="";
     if(canEdit()){
       actions='<div class="vt-conn-actions">'
-        +'<button type="button" class="btn gray sm" data-conn-test="'+esc(c.id)+'"'+(busy?" disabled":"")+'>Kiểm tra đọc thử</button>'
+        +'<button type="button" class="btn gray sm" data-conn-test="'+esc(c.id)+'"'+(busy?" disabled":"")+'>Kiểm tra</button>'
         +'<button type="button" class="btn gray sm" data-conn-edit="'+esc(c.id)+'">Sửa</button>'
         +'<button type="button" class="btn gray sm" data-conn-toggle="'+esc(c.id)+'">'+(c.enabled?"Tắt":"Bật")+'</button>'
         +(confirmDeleteId===c.id
@@ -386,78 +213,38 @@
           :'<button type="button" class="btn danger-tinted sm" data-conn-delete="'+esc(c.id)+'">Xóa</button>')
         +'</div>';
     }
-
-    var scopeSection="";
-    if((c.type==="neon"||c.type==="postgres")&&c.scopeKind){
-      /* Thẻ cổng Neon: không checkbox, không Lưu lựa chọn — tất cả
-         bảng đã kết nối, mỗi bảng một nút Xem dòng (CRUD theo khóa). */
-      var allTables=c.scopes||[];
-      scopeSection='<div class="vt-conn-card-scopes"><div class="vt-conn-scope-head"><b>'
-        +'Bảng kết nối: tất cả '+allTables.length+' bảng</b>'
-        +(c.scopeScan?'<small>Quét bảng: '+esc(fmtTime(c.scopeScan.at))+' · '+esc(c.scopeScan.message)+'</small>'
-          :'<small>Chưa quét bảng</small>')+'</div>'
-        +'<p class="vt-conn-note">Kết nối tất cả database/schema/bảng, không tick chọn; '
-        +'bảng thêm sau tự nhận khi mở/làm mới. Đọc/ghi/thêm/sửa/xóa theo đúng quyền chuỗi kết nối'
-        +(canEdit()?'':' (chỉ Admin ghi)')+'.</p>'
-        +(c.lastSync?'<p class="vt-conn-note vt-conn-sync'+(c.lastSync.ok?" ok":" err")+'"><b>'
-          +esc(c.lastSync.message)+'</b> · '+esc(fmtTime(c.lastSync.at))+'</p>':"")
-        +(allTables.length?'<div class="vt-conn-scopes">'+allTables.map(function(x){
-            return '<div class="vt-conn-scope"><span><b>'+esc(x.name)+'</b><small>'
-              +esc(x.id)+(x.detail?" · "+esc(x.detail):"")+'</small></span>'
-              +'<button type="button" class="btn gray sm" data-db-view="'+esc(c.id)
-              +'" data-db-table="'+esc(x.id)+'">Xem dòng</button></div>';
-          }).join("")+'</div>'
-          :'<p class="vt-conn-note">Chưa thấy bảng nào. Kiểm tra chuỗi kết nối rồi bấm Quét tất cả bảng.</p>')
-        +(canEdit()?'<div class="vt-conn-actions"><button type="button" class="btn gray sm" data-conn-scan="'
-          +esc(c.id)+'"'+(busy?" disabled":"")+'>Quét tất cả bảng</button></div>':"")
-        +'</div>';
-    }else if(c.scopeKind){
-
-      var selectedNames=(c.scopes||[]).filter(function(x){return x.selected;})
-        .map(function(x){return x.name;});
-      scopeSection='<div class="vt-conn-card-scopes"><div class="vt-conn-scope-head"><b>'
-        +esc(c.scopeLabel.charAt(0).toUpperCase()+c.scopeLabel.slice(1))+' đồng bộ: '
-        +c.selectedScopeCount+' / '+((c.scopes||[]).length)+'</b>'
-        +(c.scopeScan?'<small>Quét quyền: '+esc(fmtTime(c.scopeScan.at))+' · '+esc(c.scopeScan.message)+'</small>'
-          :'<small>Chưa quét quyền</small>')+'</div>'
-        +(selectedNames.length?'<p class="vt-conn-note">Chỉ đồng bộ: '+esc(selectedNames.join(", "))+'</p>'
-          :'<p class="vt-conn-note"><b>Chưa chọn '+esc(c.scopeLabel)+' nào — chưa đồng bộ mục nào.</b></p>')
-        +(c.lastSync?'<p class="vt-conn-note vt-conn-sync'+(c.lastSync.ok?" ok":" err")+'"><b>'
-          +esc(c.lastSync.message)+'</b> · '+esc(fmtTime(c.lastSync.at))
-          +((c.lastSync.shops||[]).length?' · '+c.lastSync.shops.map(function(x){
-              return esc(x.name)+": "+(x.ok?("đơn đọc được "+(x.ordersTotal!=null?x.ordersTotal:x.ordersSample)
-                +" · sản phẩm/nhóm "+(x.productsTotal!=null?x.productsTotal:x.productsSample))
-                :"lỗi "+esc(x.error||""));}).join(" · "):"")+'</p>':"")
-        +""
-        +(canEdit()
-          ?scopeListHTML(c.scopes,c.selectedScopeIds,c.scopeLabel,false,'data-card-scope="'+esc(c.id)+'"')
-           +'<div class="vt-conn-scope-foot">'+keepDataHTML("vtKeepData-"+c.id,c.keepDataOnUnselect)
-           +'<div class="vt-conn-actions"><button type="button" class="btn gray sm" data-conn-scan="'+esc(c.id)+'"'
-           +(busy?" disabled":"")+'>Quét lại quyền</button>'
-           +'<button type="button" class="btn primary sm" data-conn-scopes-save="'+esc(c.id)+'"'
-           +(busy?" disabled":"")+'>Lưu lựa chọn '+esc(c.scopeLabel)+'</button></div></div>'
-          :"")
-        +'</div>';
-    }
-    return '<article class="panel vt-conn-card"><div class="panel-head vt-conn-card-head">'
+    var head='<div class="panel-head vt-conn-card-head">'
       +'<span class="chip">'+ic("globe")+'</span><h3>'+esc(c.name)+'</h3>'
       +statusPill(c)
-      +'<span class="vt-conn-head-meta">'+esc(c.typeLabel)+' · '+esc(c.dept)
-      +(c.lastSync?' · Đồng bộ: '+esc(fmtTime(c.lastSync.at)):'')+'</span></div>'
-      +'<div class="vt-conn-body"><dl class="vt-conn-meta">'
-      +'<div><dt>Loại</dt><dd>'+esc(c.typeLabel)+'</dd></div>'
-      +'<div><dt>Mục đích</dt><dd>'+esc(c.purpose)+'</dd></div>'
-      +'<div><dt>Bộ phận</dt><dd>'+esc(c.dept)+'</dd></div>'
-      +'<div><dt>Địa chỉ API</dt><dd class="vt-conn-addr">'+esc(c.address)+'</dd></div>'
-      +'<div><dt>Cách gửi khóa</dt><dd>'+esc(c.authLabel)
-      +(c.headerName?" ("+esc(c.headerName)+")":"")+'</dd></div>'
-      +'<div><dt>API Key</dt><dd>'+(c.hasSecret?"Đã lưu mã hóa · không hiện lại":"Chưa có khóa")+'</dd></div>'
-      +'<div><dt>Kiểm tra gần nhất</dt><dd>'+esc(fmtTime(c.lastTest&&c.lastTest.at))
-      +(c.lastTest?" · "+esc(c.lastTest.message):"")+'</dd></div>'
-      +(c.note?'<div><dt>Ghi chú</dt><dd>'+esc(c.note)+'</dd></div>':"")
-      +'</dl>'+(scopeSection||'<div></div>')+'</div>'
-      +(dbView&&dbView.connId===c.id?dbViewHTML(c):"")
-      +actions+'</article>';
+      +'<span class="vt-conn-head-meta">'+esc(c.typeLabel)+'</span></div>';
+    /* Ngoài POS: một dòng trạng thái duy nhất — tên, nền tảng,
+       thành công/lỗi, kiểm tra gần nhất, nút tối thiểu. */
+    if(c.type!=="pancake-pos"){
+      return '<article class="panel vt-conn-card vt-conn-card-compact">'+head
+        +'<p class="vt-conn-status-line">Kiểm tra gần nhất: '
+        +esc(fmtTime(c.lastTest&&c.lastTest.at))+'</p>'
+        +actions+'</article>';
+    }
+    /* Pancake POS: giữ lưới tick shop + trạng thái. */
+    var selectedNames=(c.scopes||[]).filter(function(x){return x.selected;})
+      .map(function(x){return x.name;});
+    var scopeSection='<div class="vt-conn-card-scopes"><div class="vt-conn-scope-head"><b>'
+      +'Shop đồng bộ: '+c.selectedScopeCount+' / '+((c.scopes||[]).length)+'</b></div>'
+      +(selectedNames.length?'<p class="vt-conn-note">Chỉ đồng bộ: '+esc(selectedNames.join(", "))+'</p>'
+        :'<p class="vt-conn-note"><b>Chưa chọn shop nào — chưa đồng bộ shop nào.</b></p>')
+      +(canEdit()
+        ?scopeListHTML(c.scopes,c.selectedScopeIds,c.scopeLabel,false,'data-card-scope="'+esc(c.id)+'"')
+         +'<div class="vt-conn-scope-foot">'+keepDataHTML("vtKeepData-"+c.id,c.keepDataOnUnselect)
+         +'<div class="vt-conn-actions"><button type="button" class="btn gray sm" data-conn-scan="'+esc(c.id)+'"'
+         +(busy?" disabled":"")+'>Quét lại shop</button>'
+         +'<button type="button" class="btn primary sm" data-conn-scopes-save="'+esc(c.id)+'"'
+         +(busy?" disabled":"")+'>Lưu lựa chọn shop</button></div></div>'
+        :"")
+      +'</div>';
+    return '<article class="panel vt-conn-card">'+head
+      +'<p class="vt-conn-status-line">Kiểm tra gần nhất: '
+      +esc(fmtTime(c.lastTest&&c.lastTest.at))+'</p>'
+      +scopeSection+actions+'</article>';
   }
 
   function shopeeScheduleHTML(){
@@ -465,13 +252,6 @@
       timezone:"Asia/Bangkok",selectedShopeeShops:[],history:[]};
     var shops=sch.selectedShopeeShops||[];
     var last=sch.lastRun;
-    var hist=(sch.history||[]).slice(0,5).map(function(r){
-      return '<div class="vt-conn-audit-row"><div><b>'
-        +(r.trigger==="auto"?"Tự động":"Cập nhật ngay")+" · "
-        +(r.status==="success"?"Thành công":r.status==="skipped"?"Chưa chạy":"Lỗi")
-        +'</b><p>'+esc(r.message||"")+'</p></div><small>'
-        +esc(fmtTime(r.finishedAt||r.startedAt))+'</small></div>';
-    }).join("");
     return '<section class="panel vt-shopee-schedule"><div class="panel-head">'
       +'<span class="chip">'+ic("clock")+'</span><h3>Cập nhật shop hằng ngày</h3>'
       +'<span class="pill '+(sch.running?"warn":sch.enabled?"ok":"grey")+'">'
@@ -485,22 +265,13 @@
       +'<div class="vt-shopee-meta"><span>Lần chạy kế tiếp</span><b>'
       +esc(sch.enabled?fmtTime(sch.nextRunAt):"Đã tắt")+'</b></div>'
       +'<div class="vt-shopee-meta"><span>Shop đã chọn đồng bộ</span><b>'
-      +esc(shops.length?shops.map(function(x){return x.name+" · ID "+x.id;}).join(", ")
+      +esc(shops.length?shops.map(function(x){return x.name;}).join(", ")
         :sch.connectionState==="no-connection"
           ?"Chưa có cổng Pancake POS trên máy chủ này"
           :sch.connectionState==="no-shopee-selected"
             ?"Đã tick shop, chưa đồng bộ được"
              :"Chưa tick shop nào")+'</b></div>'
       +'</div>'
-      +((sch.selectedShops&&sch.selectedShops.length)
-        ?'<p class="vt-conn-note">Shop đã tick ở cổng Pancake POS: <b>'
-          +esc(sch.selectedShops.map(function(x){
-              var counts=x.ok==null?"":x.ok
-                ?" — đơn đọc được "+(x.ordersTotal!=null?x.ordersTotal:x.ordersSample)
-                 +" · sản phẩm/nhóm "+(x.productsTotal!=null?x.productsTotal:x.productsSample)
-                :" — lỗi "+(x.error||"");
-              return x.name+" · ID "+x.id+(x.shopee?" (Shopee)":"")+counts;}).join(", "))
-          +'</b></p>':"")
       +(sch.connectionState==="no-connection"
         ?'<p class="vt-conn-note vt-conn-sync err"><b>Chưa thấy cổng Pancake POS.</b> '
           +'Nếu đã gắn API Key và tick shop trước đây, cổng có thể đã mất khi máy chủ cập nhật (kho tạm). '
@@ -516,19 +287,7 @@
         +(sch.running||busy==="shopee-run"?"Đang cập nhật…":"Cập nhật ngay")+'</button></div>'
         +(runMsg?'<p class="vt-conn-note vt-conn-sync '+(runMsgKind==="err"?"err":"ok")+'"><b>'
           +esc(runMsg)+'</b></p>':""):"")
-      +(hist?'<div class="vt-shopee-history"><b>Lịch sử cập nhật shop</b>'+hist+'</div>':"")
       +'</section>';
-  }
-  function auditHTML(){
-    var rows=(data&&data.audit)||[];
-    var body=rows.length?rows.map(function(a){
-      return '<div class="vt-conn-audit-row"><div><b>'+esc(a.action)
-        +(a.name?" · "+esc(a.name):"")+'</b><p>'+esc(a.detail)+'</p></div>'
-        +'<small>'+esc(fmtTime(a.at))+'<br>'+esc(a.actor)+'</small></div>';
-    }).join("")
-      :'<div class="empty vt-empty-state"><b>Chưa có nhật ký</b><p>Thêm, sửa, kiểm tra, bật/tắt và xóa cổng sẽ ghi tại đây.</p></div>';
-    return '<section class="panel"><div class="panel-head"><span class="chip">'
-      +ic("history")+'</span><h3>Nhật ký kết nối</h3></div>'+body+'</section>';
   }
   function paint(){
     if(!isConnScreen())return;
@@ -553,8 +312,6 @@
           +'</span><b>Chưa có cổng kết nối</b><p>'
           +(canEdit()?"Bấm Thêm kết nối, dán API Key là app tự nhận nền tảng.":"Admin chưa thêm cổng kết nối nào.")
           +'</p></div></section>';
-      body+=auditHTML();
-      if(data&&data.storage)body+='<p class="vt-conn-note'
         +(data.storage.durable?" vt-conn-sync ok":" vt-conn-sync err")+'">'
         +esc(data.storage.message||data.storage)+'</p>';
       try{
@@ -580,16 +337,18 @@
       "google-sheets":"Đọc tab đã chọn","google-drive":"Đọc thư mục/file đã chọn",
       "shopee":"Đồng bộ shop Shopee","khac":"Đồng bộ dữ liệu mục đã chọn"};
     var secret=fieldVal("vtConnSecret");
-    if(formPlatform==="neon"){
-      selected=((draftScan&&draftScan.scopes)||[]).map(function(x){return String(x.id);});
+    if(formPlatform!=="pancake-pos"){
+      /* Ẩn danh sách ngoài POS: giữ toàn bộ mục đã quét/đã kết nối. */
+      selected=draftSelected.slice();
     }
+    var existing=editingId&&data?data.connections.filter(function(x){return x.id===editingId;})[0]:null;
     var payload={
       autoDetect:false, type:formPlatform,
       name:fieldVal("vtConnName")||labels[formPlatform],
-      purpose:fieldVal("vtConnPurpose")||purposes[formPlatform],
-      dept:$("vtConnDept")?$("vtConnDept").value:"Toàn hệ thống",
-      note:fieldVal("vtConnNote"),
-      enabled:$("vtConnEnabled")?$("vtConnEnabled").checked:true,
+      purpose:fieldVal("vtConnPurpose")||(existing?existing.purpose:purposes[formPlatform]),
+      dept:$("vtConnDept")?$("vtConnDept").value:(existing?existing.dept:"Toàn hệ thống"),
+      note:fieldVal("vtConnNote")||(existing?existing.note:""),
+      enabled:$("vtConnEnabled")?$("vtConnEnabled").checked:(existing?existing.enabled:true),
       clearSecret:!!($("vtConnClearSecret")&&$("vtConnClearSecret").checked),
       selectedScopeIds:selected,
       keepDataOnUnselect:!$("vtConnKeepData")||$("vtConnKeepData").value!=="delete",
@@ -655,15 +414,15 @@
     if(editingId&&!payload.secret&&!payload.clearSecret){
       busy="scan"; formMsg="Đang quét quyền bằng khóa đã lưu…"; formMsgKind="ok"; paint(); restoreForm(payload);
       var lt1=loadTask("Đang quét "+scopeWord(payload.type)+"…",
-        ["Đang kết nối nguồn bằng khóa đã lưu","Đang quét "+scopeWord(payload.type)+" khóa có quyền",payload.type==="neon"||payload.type==="postgres"?"Đang kết nối tất cả bảng":"Đang đối chiếu lựa chọn đã tick"]);
+        ["Đang kết nối nguồn bằng khóa đã lưu","Đang quét "+scopeWord(payload.type)+" khóa có quyền","Đang đối chiếu lựa chọn đã tick"]);
       api("/api/connections/"+editingId+"/scan",{method:"POST",body:{}})
         .then(function(r){
-          lt1.step(2,payload.type==="neon"?"Đang kết nối tất cả bảng":"Đang đối chiếu lựa chọn đã tick");
+          lt1.step(2,"Đang đối chiếu lựa chọn đã tick");
           data=r; busy="";
           var c=r.connection||{};
           draftScan=r.scan||c.scopeScan;
           if(draftScan&&!draftScan.scopes)draftScan.scopes=c.scopes||[];
-          draftSelected=(payload.type==="neon"||payload.type==="postgres")
+          draftSelected=payload.type!=="pancake-pos"
             ?(c.scopes||[]).map(function(x){return String(x.id);})
             :(payload.selectedScopeIds||[]).filter(function(id){
             return (c.scopes||[]).some(function(x){return String(x.id)===String(id)&&x.permission==="ok";});
@@ -689,12 +448,12 @@
     busy="scan"; formMsg="Đang quét "+scopeWord(payload.type)+" của nền tảng…";
     formMsgKind="ok"; paint(); restoreForm(payload);
     var lt2=loadTask("Đang kết nối và quét "+scopeWord(payload.type)+"…",
-      ["Đang kết nối nền tảng bằng khóa","Đang quét "+scopeWord(payload.type)+" khóa có quyền",payload.type==="neon"||payload.type==="postgres"?"Đang kết nối tất cả bảng":"Đang đối chiếu lựa chọn đã tick"]);
+      ["Đang kết nối nền tảng bằng khóa","Đang quét "+scopeWord(payload.type)+" khóa có quyền","Đang đối chiếu lựa chọn đã tick"]);
     api("/api/connections/scan-draft",{method:"POST",body:payload})
       .then(function(r){
-        lt2.step(2,payload.type==="neon"?"Đang kết nối tất cả bảng":"Đang đối chiếu lựa chọn đã tick");
+        lt2.step(2,"Đang đối chiếu lựa chọn đã tick");
         busy=""; draftScan=r.scan; detectedDraft=r.detected||detectedDraft;
-        draftSelected=(payload.type==="neon"||payload.type==="postgres")
+        draftSelected=payload.type!=="pancake-pos"
           ?((r.scan&&r.scan.scopes)||[]).map(function(x){return String(x.id);})
           :(payload.selectedScopeIds||[]).filter(function(id){
           return ((r.scan&&r.scan.scopes)||[]).some(function(x){
@@ -703,7 +462,7 @@
         });
         formMsg=r.scan.message; formMsgKind=r.scan.ok?"ok":"err";
         formOpen=true; paint(); restoreForm(payload);
-        if(r.scan.ok)lt2.done(payload.type==="neon"?"Đã quét và kết nối tất cả bảng":"Đã quét "+scopeWord(payload.type)+" — tick mục cần kết nối");
+        if(r.scan.ok)lt2.done(payload.type==="neon"?"Đã kết nối Neon":"Đã quét "+scopeWord(payload.type)+" — tick mục cần kết nối");
         else lt2.error(r.scan.message,function(){runDraftScan(payload,auto);});
       })
       .catch(function(e){
@@ -719,7 +478,7 @@
     /* Mở/làm mới màn là quét lại nguồn (Neon: tất cả bảng, bảng mới
        tự hiện) kèm màn chờ loading Vitot. */
     var ltLoad=loadTask("Đang lấy cổng kết nối…",
-      ["Đang kết nối các nguồn đã gắn","Đang quét tất cả bảng Neon và mục đã kết nối",
+      ["Đang kết nối các nguồn đã gắn","Đang kiểm tra các nguồn đã gắn",
        "Đang cập nhật màn hình"]);
     api("/api/connections").then(function(r){
       data=r; loading=false; paint();
@@ -737,76 +496,6 @@
     if(msg&&typeof toast==="function")toast("ok",msg);
   }
   function bind(){
-
-    content.querySelectorAll("[data-db-view]").forEach(function(btn){
-      btn.addEventListener("click",function(){
-        dbMsg=""; dbLoadRows(btn.getAttribute("data-db-view"),
-          btn.getAttribute("data-db-table"),0).catch(function(){});
-      });
-    });
-    var dbClose=content.querySelector("[data-db-close]");
-    if(dbClose)dbClose.addEventListener("click",function(){
-      dbView=null; dbForm=null; dbMsg=""; paint();
-    });
-    var dbReload=content.querySelector("[data-db-reload]");
-    if(dbReload)dbReload.addEventListener("click",function(){
-      if(dbView)dbLoadRows(dbView.connId,dbView.table,dbView.offset).catch(function(){});
-    });
-    content.querySelectorAll("[data-db-page]").forEach(function(btn){
-      btn.addEventListener("click",function(){
-        if(!dbView)return;
-        var next=Math.max(0,dbView.offset
-          +Number(btn.getAttribute("data-db-page"))*dbView.limit);
-        dbLoadRows(dbView.connId,dbView.table,next).catch(function(){});
-      });
-    });
-    var dbAdd=content.querySelector("[data-db-add]");
-    if(dbAdd)dbAdd.addEventListener("click",function(){
-      dbForm={mode:"insert",values:{}}; dbMsg=""; paint();
-    });
-    content.querySelectorAll("[data-db-edit]").forEach(function(btn){
-      btn.addEventListener("click",function(){
-        var row=dbView.rows[Number(btn.getAttribute("data-db-edit"))];
-        dbForm={mode:"edit",key:dbRowKey(row),values:Object.assign({},row)};
-        dbMsg=""; paint();
-      });
-    });
-    content.querySelectorAll("[data-db-del]").forEach(function(btn){
-      btn.addEventListener("click",function(){
-        var row=dbView.rows[Number(btn.getAttribute("data-db-del"))];
-        dbConfirmDelete=JSON.stringify(dbRowKey(row)); paint();
-      });
-    });
-    var dbDelCancel=content.querySelector("[data-db-del-cancel]");
-    if(dbDelCancel)dbDelCancel.addEventListener("click",function(){
-      dbConfirmDelete=""; paint();
-    });
-    content.querySelectorAll("[data-db-del-confirm]").forEach(function(btn){
-      btn.addEventListener("click",function(){
-        var row=dbView.rows[Number(btn.getAttribute("data-db-del-confirm"))];
-        dbWrite("delete",{key:dbRowKey(row),confirm:true},
-          "Đã xóa dòng khỏi bảng "+dbView.table+".");
-      });
-    });
-    var dbFormCancel=content.querySelector("[data-db-form-cancel]");
-    if(dbFormCancel)dbFormCancel.addEventListener("click",function(){
-      dbForm=null; paint();
-    });
-    var dbFormEl=$("vtDbForm");
-    if(dbFormEl)dbFormEl.addEventListener("submit",function(e){
-      e.preventDefault();
-      var values={};
-      dbFormEl.querySelectorAll("[data-db-col]").forEach(function(el){
-        if(el.disabled)return;
-        if(dbForm.mode==="insert"&&el.value==="")return; /* cột mặc định/NULL */
-        values[el.getAttribute("data-db-col")]=el.value;
-      });
-      if(dbForm.mode==="insert")
-        dbWrite("insert",{values:values},"Đã thêm dòng vào bảng "+dbView.table+".");
-      else
-        dbWrite("update",{key:dbForm.key,values:values},
-          "Đã sửa dòng bảng "+dbView.table+".");
-    });
     var schSave=$("vtShopeeSave");
     if(schSave)schSave.addEventListener("click",function(){
       busy="shopee-save"; paint();
@@ -884,7 +573,9 @@
       api("/api/connections/test-draft",{method:"POST",body:payload})
         .then(function(r){
           busy=""; formMsg=r.result.message; formMsgKind=r.result.ok?"ok":"err";
-          if(r.scan){draftScan=r.scan;detectedDraft=r.detected||detectedDraft; detectedDraft=r.detected||detectedDraft;draftSelected=(payload.selectedScopeIds||[]).filter(function(id){
+          if(r.scan){draftScan=r.scan;detectedDraft=r.detected||detectedDraft; detectedDraft=r.detected||detectedDraft;draftSelected=payload.type!=="pancake-pos"
+            ?(r.scan.scopes||[]).map(function(x){return String(x.id);})
+            :(payload.selectedScopeIds||[]).filter(function(id){
             return (r.scan.scopes||[]).some(function(x){return String(x.id)===String(id);});});}
           formOpen=true; paint(); restoreForm(payload);
         })
@@ -917,7 +608,7 @@
       busy="save"; formMsg=""; paint();
       var ltSave=loadTask(editingId?"Đang lưu kết nối…":"Đang kết nối nguồn…",
         ["Đang kết nối nền tảng bằng khóa",
-         formPlatform==="neon"?"Đang quét và kết nối tất cả bảng Neon"
+         formPlatform==="neon"?"Đang kết nối Neon"
            :"Đang quét "+scopeWord(payload.type)+" và đồng bộ mục đã tick",
          "Đang lấy dữ liệu đổ vào màn liên quan"]);
       var req=editingId
@@ -958,7 +649,7 @@
         var ec=data.connections.filter(function(x){return x.id===editingId;})[0]||{};
         formPlatform=platformOf(ec.type);
         draftScan=ec.scopeScan?Object.assign({},ec.scopeScan,{scopes:ec.scopes||[]}):null;
-        draftSelected=(ec.type==="neon"||ec.type==="postgres")
+        draftSelected=ec.type!=="pancake-pos"
           ?(ec.scopes||[]).map(function(x){return String(x.id);})
           :(ec.selectedScopeIds||[]).slice();
         draftKeepData=ec.keepDataOnUnselect!==false; lastAutoScanKey="";
@@ -981,12 +672,12 @@
       btn.addEventListener("click",function(){
         busy="scan"; paint();
         var ltScan=loadTask("Đang quét lại quyền…",
-          ["Đang kết nối nguồn bằng khóa đã lưu","Đang quét mục khóa có quyền",payload.type==="neon"||payload.type==="postgres"?"Đang kết nối tất cả bảng":"Đang đối chiếu lựa chọn đã tick"]);
+          ["Đang kết nối nguồn bằng khóa đã lưu","Đang quét shop khóa có quyền","Đang đối chiếu lựa chọn đã tick"]);
         api("/api/connections/"+btn.getAttribute("data-conn-scan")+"/scan",
           {method:"POST",body:{}})
           .then(function(r){
             refreshFrom(r,r.scan.message);
-            if(r.scan.ok)ltScan.done("Đã quét lại quyền");
+            if(r.scan.ok)ltScan.done("Đã quét lại shop");
             else ltScan.error(r.scan.message,function(){btn.click();});
           })
           .catch(function(e){busy="";paint();toast("err",e.message);

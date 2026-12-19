@@ -1,6 +1,6 @@
-# Vitot — app mới v1.191226.11
+# Vitot — app mới v1.191226.12
 
-**Phiên bản hiện tại: `v1.191226.11`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
+**Phiên bản hiện tại: `v1.191226.12`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
 
 Quy tắc tăng phiên bản app mới: dạng `v<phiên bản chính>.<DDMMYY>.<số thứ tự 1–99>`. Mỗi bản phát hành tăng số cuối; sau `v1.191226.99` bản kế tiếp là `v2.191226.1` (tăng phiên bản chính, số cuối về 1; đoạn ngày là ngày phát hành). Nguồn version duy nhất phía trình duyệt: `src/config/app-config.js` (`VITOT_APP_VERSION`).
 
@@ -108,3 +108,4 @@ Nếu tạo thủ công: **New → Web Service** → chọn repo `vitot.vn`, Run
 - **Neon full quyền theo khóa + form 2 trường + loading từng nguồn (v1.191226.10):** bỏ giới hạn chỉ đọc Neon — đọc/ghi/thêm/sửa/xóa dòng bảng theo đúng quyền chuỗi kết nối Admin gắn (khóa chỉ đọc thì database từ chối ghi và lỗi hiện đích danh); xóa dòng xác nhận 2 bước, nhật ký thao tác không chứa chuỗi kết nối, chỉ Admin ghi. Form kết nối chính chỉ 2 trường tên + API Key/chuỗi kết nối cho Pancake POS/Inbox (`PageID|token`), Neon, Shopee (`PartnerID|PartnerKey|ShopID|AccessToken`), Khác (`https://địa-chỉ|APIKey`); Sheets/Drive giữ link bản chất + khóa tùy chọn. Kết nối thành công dữ liệu tự đổ màn liên quan qua lớp dữ liệu trung tâm. Mọi luồng kết nối/quét/lấy/cập nhật/làm mới hiện màn chờ loading Vitot với bước hiện tại từng nguồn, lỗi rõ + nút Thử lại, xong ở lại màn đang thao tác.
 
 - **Neon tất cả bảng, bỏ tick chọn (v1.191226.11):** form Neon chỉ tên + chuỗi kết nối + **Kết nối**; app kết nối **tất cả database/schema/bảng** chuỗi kết nối chạm tới được, không giao diện/logic chọn bảng, full quyền đọc/ghi/thêm/sửa/xóa theo khóa (chỉ Admin ghi, xóa xác nhận, nhật ký). Quét lại mỗi lần mở màn Kết nối/làm mới/lấy dữ liệu: bảng thêm sau tự vào danh sách thẻ cổng + lớp dữ liệu `db.tables` đổ màn liên quan, CRUD được ngay không tick lại; cổng Neon cũ từng tick một phần tự chuyển sang tất cả bảng. Loading Vitot khi quét/lấy dữ liệu.
+- **Màn Kết nối gọn (v1.191226.12):** ngoài Pancake POS giữ lưới tick shop, mọi cổng khác chỉ hiện tên, nền tảng, trạng thái Kết nối thành công/Lỗi/Chưa kiểm tra/Đã tắt, kiểm tra gần nhất và nút Kiểm tra/Sửa/Bật tắt/Xóa. Ẩn danh sách bảng/tab/file, mục đích, bộ phận, địa chỉ, cách gửi khóa; bỏ Nhật ký và lịch sử cập nhật khỏi giao diện. Backend giữ nguyên kết nối tất cả bảng/full quyền/lớp dữ liệu.

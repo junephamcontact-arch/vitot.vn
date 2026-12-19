@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.11
+# Kiểm tra — app mới v1.191226.12
 
-Phiên bản hiện tại `v1.191226.11`; sau `v1.191226.119` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.12`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -69,3 +69,8 @@ Phiên bản hiện tại `v1.191226.11`; sau `v1.191226.119` là `v2.191226.1`.
 
 - Mock Neon HTTP SQL 2 database: tạo cổng chỉ tên + chuỗi kết nối, không tick, tất cả bảng tự kết nối; thêm bảng mới sau kết nối → mở/làm mới tự hiện ở thẻ cổng + `/api/data` `db.tables`, xem/thêm/sửa/xóa dòng bảng mới được (xóa xác nhận), chỉ Admin ghi, nhật ký đủ, không lộ chuỗi kết nối.
 - Chromium PC 1440×900 + Mobile 390×844: form Neon không còn checkbox/tick bảng, chỉ tên + chuỗi kết nối + Kết nối; thẻ cổng hiện tất cả bảng + nút Xem dòng, không tràn ngang.
+
+## Màn Kết nối gọn, bỏ Log (v1.191226.12)
+
+- POS giữ lưới tick shop; Neon/Inbox/Sheets/Drive/Shopee/Khác chỉ tên + nền tảng + trạng thái thành công/lỗi + kiểm tra gần nhất + nút tối thiểu.
+- Không còn danh sách bảng/tab/file, mục đích, bộ phận, địa chỉ API, cách gửi khóa, Nhật ký, lịch sử cập nhật trên giao diện. Backend không đổi.

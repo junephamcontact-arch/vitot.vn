@@ -112,3 +112,7 @@
 div.vt-conn-scope{cursor:default;align-items:center}
 div.vt-conn-scope>span{flex:1;min-width:0}
 div.vt-conn-scope>.btn{flex:none;margin-left:auto}
+
+/* v1.191226.12 — ngoài POS chỉ một dòng trạng thái, bỏ Log */
+.vt-conn-status-line{color:var(--muted);font-size:13px;margin:2px 0 0}
+.vt-conn-card-compact .vt-conn-actions{margin-top:12px}
