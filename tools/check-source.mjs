@@ -127,5 +127,14 @@ for(const ref of ['src/app/events/0140-su-kien.js','src/app/events/0224-su-kien.
     console.error('refreshSetDirty đệ quy',ref);errors++;
   }
 }
+// v38: backend nội bộ PHẢI có trong repo/deploy; thiếu file này thì
+// legacyReady=false và PIN thật không đăng nhập được dù env đủ.
+for(const ref of ['backend/app-cu/server.js','backend/app-cu/package.json']){
+  const f=path.join(root,ref);
+  if(!fs.existsSync(f)||fs.statSync(f).size<100){console.error('Thiếu backend nội bộ trong repo',ref);errors++;}
+}
+for(const needle of ['BACKEND_FILE_MISSING','legacyEnvPresence','legacyError']){
+  if(!serverJs.includes(needle)){console.error('Chẩn đoán backend v38 thiếu',needle);errors++;}
+}
 if(errors){console.error('check-source: '+errors+' lỗi');process.exit(1);}
 console.log('check-source đạt:',files.length,'file, registry 13 bộ phận, kết nối thật trong Cài đặt demo');

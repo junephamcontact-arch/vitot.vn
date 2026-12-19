@@ -1,6 +1,6 @@
 'use strict';
 
-/* Vitot Web Service v37: giao diện demo 100% + backend app cũ gộp
+/* Vitot Web Service v38: giao diện demo 100% + backend app cũ gộp
    trong cùng một service/repo. Mặc định backend cũ (backend/app-cu)
    chạy tiến trình con nội bộ 127.0.0.1, không phụ thuộc
    vitot.onrender.com; PIN/phân quyền/thiết bị/cổng vị trí/Neon/POS
@@ -38,7 +38,7 @@ const INDEX_FILE = path.join(PUBLIC_DIR, 'index.html');
 })();
 const HOST = process.env.HOST || '0.0.0.0';
 const PORT = Number(process.env.PORT || 4173);
-/* v37 — MỘT địa chỉ chính duy nhất vitot.onrender.com (June chốt
+/* v38 — MỘT địa chỉ chính duy nhất vitot.onrender.com (June chốt
    20/12): backend đăng nhập chạy nội bộ cùng service, không gọi
    chéo vitot-vn và không tự gọi vòng chính mình. Env cũ còn sót
    VITOT_UPSTREAM trỏ vitot/vitot-vn.onrender.com hoặc chính host
@@ -61,7 +61,11 @@ const LEGACY_INTERNAL = !UPSTREAM_EXPLICIT;
 const LEGACY_BACKGROUND = process.env.VITOT_LEGACY_BACKGROUND === '1';
 const WRITES_ENABLED = process.env.VITOT_WRITES !== '0';
 const PARENT_BACKGROUND = process.env.VITOT_BACKGROUND !== '0';
-const legacyState = { child: null, port: 0, ready: false, restarts: 0, stopping: false };
+const legacyState = { child: null, port: 0, ready: false, restarts: 0, stopping: false, error: '', exitCode: null, probing: false };
+/* Chẩn đoán env chỉ theo TÊN + có/không, tuyệt đối không log giá trị. */
+const LEGACY_ENV_NAMES = ['DATABASE_URL','DATABASE_URL_SHIP','DATABASE_URL_KHO','DATABASE_URL_SALE','DATABASE_URL_NHAN_VIEN','GOOGLE_SERVICE_ACCOUNT_JSON','STAFF_PIN_SECRET','SHIP_POS_KEY_SECRET','CONN_MANUAL_SECRET','VITOT_CONNECTION_SECRET','VITOT_UPSTREAM','VITOT_LEGACY_PORT','VITOT_LEGACY_BACKGROUND','VITOT_BACKGROUND','VITOT_WRITES'];
+function legacyEnvPresence(){ const o={}; for(const n of LEGACY_ENV_NAMES) o[n]=!!String(process.env[n]||'').trim(); return o; }
+console.log('[legacy] Env backend nội bộ (chỉ tên, không giá trị):', JSON.stringify(legacyEnvPresence()));
 function upstreamBase() {
   if (UPSTREAM_EXPLICIT) return UPSTREAM_EXPLICIT;
   return legacyState.port ? `http://127.0.0.1:${legacyState.port}` : '';
@@ -4378,39 +4382,53 @@ function legacyReady() {
   return !!legacyState.ready;
 }
 function probeLegacy() {
-  if (!legacyState.port) return Promise.resolve(false);
+  if (!legacyState.port || legacyState.probing) return Promise.resolve(!!legacyState.ready);
+  legacyState.probing = true;
   return new Promise(resolve => {
     const rq = http.get({ host: '127.0.0.1', port: legacyState.port, path: '/', timeout: 2000 }, rs => {
       rs.resume();
       if (!legacyState.ready) console.log(`[legacy] Backend cũ nội bộ sẵn sàng tại 127.0.0.1:${legacyState.port} (lịch nền ${LEGACY_BACKGROUND ? 'BẬT' : 'tắt'}).`);
-      legacyState.ready = true; legacyState.restarts = 0;
+      legacyState.ready = true; legacyState.restarts = 0; legacyState.error = ''; legacyState.exitCode = null; legacyState.probing = false;
       resolve(true);
     });
-    rq.on('timeout', () => rq.destroy());
-    rq.on('error', () => { legacyState.ready = false; resolve(false); });
+    rq.on('timeout', () => { legacyState.probing = false; if(!legacyState.error) legacyState.error='BACKEND_PROBE_TIMEOUT'; rq.destroy(); resolve(false); });
+    rq.on('error', () => { legacyState.ready = false; legacyState.probing = false; if(!legacyState.error) legacyState.error='BACKEND_NOT_LISTENING'; resolve(false); });
   });
 }
+const LEGACY_BACKEND_FILE = path.join(ROOT, 'backend', 'app-cu', 'server.js');
 function spawnLegacy(port) {
+  if (!fs.existsSync(LEGACY_BACKEND_FILE)) {
+    legacyState.ready = false; legacyState.child = null; legacyState.port = 0;
+    legacyState.error = 'BACKEND_FILE_MISSING';
+    console.error('[legacy] THIẾU backend/app-cu/server.js trong bản deploy — đăng nhập PIN không thể chạy. Đẩy đủ thư mục backend/ lên Git rồi deploy lại. Env có đặt cũng không thay được file backend.');
+    return;
+  }
   const env = Object.assign({}, process.env, {
     PORT: String(port), HOST: '127.0.0.1',
     VITOT_LEGACY_BACKGROUND: LEGACY_BACKGROUND ? '1' : '0'
   });
   delete env.VITOT_UPSTREAM;
-  const child = spawn(process.execPath, [path.join(ROOT, 'backend', 'app-cu', 'server.js')], {
+  const child = spawn(process.execPath, [LEGACY_BACKEND_FILE], {
     cwd: path.join(ROOT, 'backend', 'app-cu'), env, stdio: ['ignore', 'pipe', 'pipe']
   });
-  legacyState.child = child; legacyState.port = port; legacyState.ready = false;
+  legacyState.child = child; legacyState.port = port; legacyState.ready = false; legacyState.error = 'BACKEND_STARTING';
   const pipe = (stream, isErr) => {
     let buf = '';
     stream.on('data', d => {
       buf += d; const lines = buf.split('\n'); buf = lines.pop();
-      for (const line of lines) if (line.trim()) (isErr ? console.error : console.log)('[legacy]', line);
+      for (const line of lines) if (line.trim()) {
+        if (/Cannot find module|MODULE_NOT_FOUND/.test(line)) legacyState.error='BACKEND_MODULE_NOT_FOUND';
+        else if (/EADDRINUSE/.test(line)) legacyState.error='BACKEND_PORT_IN_USE';
+        else if (/password authentication failed|DATABASE_URL|Neon|Postgres/i.test(line) && isErr) legacyState.error='BACKEND_DATABASE_ERROR';
+        (isErr ? console.error : console.log)('[legacy]', line);
+      }
     });
   };
   pipe(child.stdout, false); pipe(child.stderr, true);
-  child.on('error', err => console.error('[legacy] Không spawn được backend cũ:', err.message));
+  child.on('error', err => { legacyState.error='BACKEND_SPAWN_ERROR'; console.error('[legacy] Không spawn được backend cũ:', err.message); });
   child.on('exit', (code, signal) => {
-    legacyState.ready = false;
+    legacyState.ready = false; legacyState.exitCode = code;
+    if (!legacyState.error || legacyState.error==='BACKEND_STARTING') legacyState.error='BACKEND_EXITED';
     if (legacyState.child === child) legacyState.child = null;
     console.error(`[legacy] Backend cũ nội bộ đã thoát (code=${code} signal=${signal || ''}). Giao diện vẫn chạy, healthz legacyReady=false.`);
     if (!legacyState.stopping) {
@@ -4427,6 +4445,7 @@ function startLegacyBackend() {
     console.log(`[legacy] VITOT_UPSTREAM đặt rõ (${UPSTREAM_EXPLICIT}): dùng backend ngoài (dự phòng/rollback), không spawn nội bộ.`);
     return;
   }
+  setInterval(() => { if (!legacyState.ready && legacyState.port) probeLegacy(); }, 5000).unref();
   const fixed = Number(process.env.VITOT_LEGACY_PORT || 0);
   if (fixed > 0) { spawnLegacy(fixed); return; }
   const probe = net.createServer();
@@ -4465,7 +4484,7 @@ async function handleLegacy(req,res,url){
   if(!user) return sendJson(req,res,401,{error:'Phiên đã hết hạn, nhập PIN để đăng nhập lại.',code:'SESSION_EXPIRED'});
   if(url.pathname==='/api/legacy/status'){
     return sendJson(req,res,200,{ok:true,mergedBackend:true,version:APP_VERSION,
-      mode:LEGACY_INTERNAL?'internal':'upstream',legacyReady:legacyReady(),canonicalHost:'vitot.onrender.com',upstreamIgnored:UPSTREAM_IGNORED,
+      mode:LEGACY_INTERNAL?'internal':'upstream',legacyReady:legacyReady(),legacyError:legacyState.error||'',legacyRestarts:legacyState.restarts,legacyEnv:legacyEnvPresence(),canonicalHost:'vitot.onrender.com',upstreamIgnored:UPSTREAM_IGNORED,
       legacyBackground:LEGACY_BACKGROUND,dept:user.dept,writesEnabled:WRITES_ENABLED,
       endpoints:LEGACY_DEPT_ENDPOINTS[user.dept]||[]});
   }
@@ -4507,6 +4526,10 @@ const server = http.createServer((req, res) => {
       writesEnabled: WRITES_ENABLED,
       legacyMode: LEGACY_INTERNAL ? 'internal' : 'upstream',
       legacyReady: legacyReady(),
+      legacyError: legacyState.error || '',
+      legacyExitCode: legacyState.exitCode,
+      legacyRestarts: legacyState.restarts,
+      legacyEnv: legacyEnvPresence(),
       legacyBackground: LEGACY_BACKGROUND,
       canonicalHost: 'vitot.onrender.com',
       upstreamIgnored: UPSTREAM_IGNORED
