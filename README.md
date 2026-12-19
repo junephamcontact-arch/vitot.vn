@@ -1,63 +1,37 @@
-# VITOT FOOD — App nội bộ (vitot-vn)
+# VITOT FOOD — App nội bộ (vitot-vn) v1.191226.25
 
-Mã nguồn giao diện duy nhất là `index.html` — code demo
-`giao-dien-admin-vitot-xem-truoc` nguyên văn, khóa giao diện 100%.
-Không sửa cấu trúc, màu, font, bố cục PC/Mobile trong file này khi chưa
-được June chốt riêng từng điểm. `server.js` chỉ là server tĩnh tối thiểu
-phục vụ `index.html` và `/healthz`, không chứa lớp giao diện hay dữ liệu.
+Demo `giao-dien-admin-vitot-xem-truoc` nguyên văn (SHA-256
+`038682b49134c432f30aa2c24eeb77e552262bcc371786e8f0f7f1bce7bad2d7`, bản v24)
+tách từng màn thành file/component/route độc lập. Giao diện demo khóa 100%
+PC/Mobile: không đổi màu, font, sidebar, thẻ, nút, khoảng cách, bố cục.
 
-## Cây thư mục
+## Cơ chế
 
-```text
-.
-├── index.html      # Code demo nguyên văn (mã nguồn giao diện duy nhất)
-├── server.js       # Server tĩnh Node.js + /healthz
-├── package.json    # Script npm install / dev / build / start
-├── render.yaml     # Cấu hình deploy Render
-├── .env.example    # Mẫu biến môi trường (không chứa khóa thật)
-├── .gitignore
-└── README.md
-```
+- Mỗi màn một file trong `src/departments/<bộ-phận>/screens/`, CSS/JS nạp
+  đúng thứ tự gốc demo theo `docs/source-manifest.json`.
+- Route từng màn: `/<bộ-phận>/<màn>` (ví dụ `/kho/phieu-can`,
+  `/hcns/nhan-su`). Danh mục đầy đủ: `docs/cau-truc-man-route-quyen.md`,
+  sinh tự động từ `DEPTS` nguyên văn demo bằng
+  `node tools/gen-screen-registry.mjs` → `src/config/screen-registry.js`.
+- Đăng nhập PIN thật qua `/api/auth/*` (proxy app cũ, token giữ phía
+  server, cookie `HttpOnly`). Bộ phận lấy từ tài khoản; chỉ thấy màn của
+  bộ phận mình. Không thanh chuyển bộ phận demo.
+- Không lớp phủ chèn panel: dữ liệu thật chỉ điền vào phần tử demo sẵn có
+  (`src/app/data/0394-dien-du-lieu-dung-o-demo.js` chỉ sửa chữ trong ô KPI
+  demo, không tạo phần tử mới). Thiếu nguồn giữ khung demo, giá trị `—`.
+- Dữ liệu/logic phía sau: `server.js` giữ API `/api/auth/*`, `/api/data`,
+  `/api/workflow`, `/api/actions`, `/api/settings`, `/api/connections`
+  (kết nối POS/Neon/Sheets/Drive/Inbox/Shopee do Admin gắn, khóa phía
+  server). Chỉ lấy dữ liệu khi mở màn, đệm 15 phút.
 
-## Chạy local
-
-Yêu cầu Node.js >= 18. Dự án không có dependency ngoài.
-
-```bash
-npm install
-npm run dev
-```
-
-Mở http://localhost:3000 — kiểm tra sức khỏe tại http://localhost:3000/healthz
-
-## Build
+## Chạy local / build / kiểm tra
 
 ```bash
-npm run build
+npm run build   # sinh registry + ghép CSS/JS đúng thứ tự demo vào dist/
+npm run check   # kiểm tra nguồn, registry 13 bộ phận, không lớp phủ cũ
+npm start       # node server.js (PORT mặc định 3000)
 ```
 
-Build kiểm tra `index.html` và `server.js` tồn tại, cú pháp `server.js`
-hợp lệ. Không rút gọn, không biến đổi mã nguồn demo.
-
-## Chạy production
-
-```bash
-npm start
-```
-
-## Biến môi trường
-
-| Biến | Mặc định | Ý nghĩa |
-| --- | --- | --- |
-| `PORT` | `3000` | Cổng server lắng nghe (Render tự cấp) |
-| `HOST` | `0.0.0.0` | Địa chỉ lắng nghe |
-| `NODE_ENV` | — | `production` trên Render |
-
-Mẫu ở `.env.example`. Khóa thật chỉ đặt trong biến môi trường phía
-server (Render), không đưa vào Git hay mã nguồn phía trình duyệt.
-
-## Deploy Render
-
-`render.yaml` đã cấu hình sẵn Web Service Node, branch `main`,
-build `npm run build`, start `npm start`, health check `/healthz`,
-tự deploy khi có commit mới. Đẩy code lên GitHub là Render tự cập nhật.
+Kiểm tra sức khỏe: `GET /healthz` trả phiên bản `v1.191226.25`.
+Khóa thật chỉ đặt trên Render phía server (xem `.env.example`), không vào Git.
+Bản v25 hiện để local, chưa đẩy GitHub.

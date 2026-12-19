@@ -1,5 +1,5 @@
 {
-  "description": "Code demo giao-dien-admin-vitot-xem-truoc nguyên văn, server tĩnh tối thiểu cho Render",
+  "description": "Vitot Food app nội bộ: demo tách từng màn độc lập, đăng nhập PIN thật phân quyền bộ phận",
   "engines": {
     "node": ">=18"
   },
@@ -7,9 +7,10 @@
   "name": "vitot-vn",
   "private": true,
   "scripts": {
-    "dev": "node server.js",
-    "build": "node --check server.js && node -e \"const fs=require('fs');for(const f of ['index.html','server.js']){if(!fs.existsSync(f)||!fs.statSync(f).size)throw new Error(f+' missing')}console.log('build ok: index.html + server.js')\"",
+    "dev": "npm run build && node server.js",
+    "build": "node tools/gen-screen-registry.mjs && node tools/build-static.mjs",
+    "check": "node tools/check-source.mjs && node --check server.js",
     "start": "node server.js"
   },
-  "version": "1.191226.24"
+  "version": "1.191226.25"
 }
