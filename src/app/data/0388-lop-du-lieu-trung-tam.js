@@ -509,7 +509,7 @@
       return Number(r.count)||0;}).concat([1]));
     return rows.map(function(r){
       return '<div class="vt-data-bar"><span>'+esc(r.name)+'</span>'
-        +'<i style="width:'+Math.max(4,Math.round((Number(r.count)||0)/max*100))
+        +'<i style="--p:'+Math.max(4,Math.round((Number(r.count)||0)/max*100))
         +'%"></i><b>'+fmt(r.count)+'</b></div>';
     }).join("");
   }

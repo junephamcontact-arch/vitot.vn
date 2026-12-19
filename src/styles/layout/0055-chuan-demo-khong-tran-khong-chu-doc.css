@@ -1,0 +1,46 @@
+/* v1.191226.22 — Production chuẩn demo: KHÔNG đổi layout/màu/font/
+   padding/bo góc/hover của demo. Lớp này chỉ chặn lỗi do dữ liệu
+   thật dài: bảng cuộn ngang trong khung demo, cột có bề rộng tối
+   thiểu, chữ không bị bóp dọc, lưới thẻ/KPI co đúng demo. */
+/* Lưới/thẻ: con lưới được co, không đẩy tràn ngang */
+.panel,.card,.kpi,.vt-data-kpi,.set-panel{min-width:0;max-width:100%}
+.panel-body,.set-body{min-width:0;max-width:100%}
+img,svg,canvas,video{max-width:100%}
+/* Bỏ bẻ chữ mọi ký tự (nguyên nhân chữ dọc) ở panel dữ liệu */
+.vt-data-panel,.vt-data-src,.vt-src-txt,.vt-data-kpi b,
+.vt-data-row span{overflow-wrap:break-word;word-break:normal}
+/* Bảng demo: khung cuộn ngang sẵn có của demo */
+.dt-wrap,.table-wrap,.sm-table-wrap,.vt-table-scroll,
+.vt-hr-table,.salary-table,.kt-week-wrap{
+  overflow-x:auto;max-width:100%;min-width:0;
+  -webkit-overflow-scrolling:touch}
+@media (min-width:768px){
+  /* Cột tối thiểu: bảng nhiều cột cuộn trong khung, không bóp chữ */
+  table.dt-table,table.sm-table{min-width:640px}
+  .salary-table table.dt-table{min-width:1180px}
+  .dt-table th,.dt-table td,.sm-table th,.sm-table td{
+    min-width:72px;overflow-wrap:break-word;word-break:normal}
+  .dt-table th:first-child,.dt-table td:first-child{min-width:140px}
+  .dt-table td.dt-actions,.dt-table th.dt-actions{min-width:96px}
+}
+/* KPI dữ liệu thật: đúng lưới thẻ demo, hẹp thì xếp dọc */
+.vt-data-kpis{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+.vt-data-kpi b{white-space:normal}
+/* Hàng dữ liệu: nhãn co, giá trị không đẩy tràn */
+.vt-data-row{min-width:0}
+.vt-data-row span{min-width:0}
+.vt-data-row b{overflow-wrap:break-word}
+/* Panel chuỗi workflow: nút/chip xuống dòng trong khung */
+.vt-workflow-panel,.vt-detail-data{max-width:100%;min-width:0;overflow-x:clip}
+.vt-wf-row>span{min-width:0;overflow-wrap:break-word}
+@media (max-width:767px){
+  /* Mobile giữ thẻ dọc của demo, bảng không ép min-width */
+  table.dt-table,table.sm-table{min-width:0}
+  .vt-data-kpis{grid-template-columns:1fr}
+}
+
+/* Thanh biểu đồ dữ liệu thật: co trong khung biểu đồ demo */
+.vt-data-bar{max-width:100%;min-width:0}
+.vt-data-bar i{flex:1 1 0;min-width:4px;height:12px;border-radius:6px;
+  background:linear-gradient(90deg,var(--primary) var(--p,0%),var(--surface-3,#eef3ee) var(--p,0%))}
+.vt-data-bar b{flex:none}

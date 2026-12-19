@@ -3,7 +3,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 const root=process.cwd();
 const manifest=JSON.parse(fs.readFileSync(path.join(root,'docs/source-manifest.json'),'utf8'));
-const files=['index.html','src/config/app-config.js',...manifest.css.map(x=>x.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0052-ket-noi-dong-bo-admin.css','src/styles/layout/0053-man-hinh-dang-tai.css','src/styles/layout/0054-lop-du-lieu-trung-tam.css',...manifest.js.map(x=>x.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0386-ket-noi-dong-bo-admin.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js','src/app/data/0388-lop-du-lieu-trung-tam.js','src/app/data/0389-chuc-nang-that-lien-bo-phan.js','src/app/data/0390-cai-dat-he-thong-chuan-demo.js','src/app/data/0391-hcns-chuan-demo.js','src/app/data/0392-chong-man-trang.js'];
+const files=['index.html','src/config/app-config.js',...manifest.css.map(x=>x.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css','src/styles/layout/0052-ket-noi-dong-bo-admin.css','src/styles/layout/0053-man-hinh-dang-tai.css','src/styles/layout/0054-lop-du-lieu-trung-tam.css','src/styles/layout/0055-chuan-demo-khong-tran-khong-chu-doc.css',...manifest.js.map(x=>x.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js','src/app/data/0386-ket-noi-dong-bo-admin.js','src/app/data/0387-man-hinh-dang-tai-cap-nhat.js','src/app/data/0388-lop-du-lieu-trung-tam.js','src/app/data/0389-chuc-nang-that-lien-bo-phan.js','src/app/data/0390-cai-dat-he-thong-chuan-demo.js','src/app/data/0391-hcns-chuan-demo.js','src/app/data/0392-chong-man-trang.js','src/app/data/0393-chuan-demo-bang-cuon-ngang.js'];
 let errors=0;
 for(const ref of files){
   const file=path.join(root,ref);
@@ -217,6 +217,15 @@ for(const needle of ['HR_COMMON_KEYS','HR_SENSITIVE','missing:true','không đ�
 }
 if(serverJs.includes("if (!hrAllowed) wanted = wanted.filter(k => !k.startsWith('hr.'))")){
   console.error('Server còn cắt mọi hr.* của bộ phận thường');errors++;
+}
+// v1.191226.22: Production chuẩn demo, không tràn/chữ dọc.
+const guardCss22=fs.readFileSync(path.join(root,'src/styles/layout/0055-chuan-demo-khong-tran-khong-chu-doc.css'),'utf8');
+for(const needle of ['overflow-x:auto','min-width:72px','overflow-wrap:break-word','minmax(min(180px,100%),1fr)']){
+  if(!guardCss22.includes(needle)){console.error('CSS chuẩn demo v22 thiếu',needle);errors++;}
+}
+const wrapJs22=fs.readFileSync(path.join(root,'src/app/data/0393-chuan-demo-bang-cuon-ngang.js'),'utf8');
+for(const needle of ['dt-wrap','VITOT_WRAP_TABLES','table.dt-table']){
+  if(!wrapJs22.includes(needle)){console.error('Bọc bảng cuộn ngang v22 thiếu',needle);errors++;}
 }
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');

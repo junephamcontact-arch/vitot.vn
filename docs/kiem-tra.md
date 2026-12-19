@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.21
+# Kiểm tra — app mới v1.191226.22
 
-Phiên bản hiện tại `v1.191226.21`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.22`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -131,3 +131,9 @@ Phiên bản hiện tại `v1.191226.21`; sau `v1.191226.99` là `v2.191226.1`.
   (POS shop tick, 4 Neon Sale/Kho/Ship/Nhân Viên, Inbox/Sheets/Drive/
   Shopee) quét từng bộ phận/màn PC + Mobile, đếm màn trắng oan.
 - Checklist từng bộ phận: `docs/checklist-demo-v21.md`.
+
+## v1.191226.22 — Production chuẩn demo, không tràn/chữ dọc
+- Cơ chế: code demo là nền duy nhất; layout/màu/font/padding/margin/bo góc/hover/transition/responsive/icon/badge/component và CSS variables của demo giữ nguyên. Mock demo thành State động qua API/DB phía sau (`/api/data`, `/api/workflow`, `/api/actions`, `/api/connections`, `/api/settings`, env phía server), dữ liệu điền vào đúng phần tử demo sẵn có (KPI/bảng/biểu đồ/thẻ), không dựng lại cấu trúc thẻ/bảng/CSS demo.
+- Gỡ/thu hẹp lớp phủ chèn panel: panel đo hôm nay chỉ cuối Admin Tổng quan/Cài đặt dữ liệu, panel chi tiết chỉ khi thân màn demo không có nội dung, HCNS/workflow dùng component demo. Loading/Empty/Error giữ khung demo, có nút X/Thử lại.
+- Chặn chữ dọc/tràn: bỏ `overflow-wrap:anywhere` ở panel dữ liệu, cột bảng tối thiểu 72px (cột đầu 140px, lương 1180px), bảng cuộn ngang trong khung `.dt-wrap` của demo (lớp 0393 tự bọc bảng thiếu khung), lưới KPI `minmax(min(180px,100%),1fr)`, mobile giữ thẻ dọc demo.
+- Kiểm: quét chụp từng màn 13 bộ phận PC 1440×900 + Mobile 390×844 đo tràn ngang/chữ dọc bằng script, `npm run check`, `npm run build`.
