@@ -10,6 +10,11 @@ window.VITOT_SCREENS = {
   "dataKeys": [
    "pos.today",
    "pos.shopee",
+   "db.sale",
+   "db.kho",
+   "db.ship",
+   "db.nhanvien",
+   "db.tables",
    "hr.people",
    "hr.attendance",
    "hr.schedule",
@@ -580,6 +585,11 @@ window.VITOT_SCREENS = {
   "dataKeys": [
    "pos.today",
    "pos.shopee",
+   "db.sale",
+   "db.kho",
+   "db.ship",
+   "db.nhanvien",
+   "db.tables",
    "hr.people",
    "hr.attendance",
    "hr.schedule",

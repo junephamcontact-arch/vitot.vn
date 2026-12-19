@@ -2487,7 +2487,7 @@ async function neonHrDatasets(c, selected, wantedKeys) {
    tên cổng/bộ phận Sale/Kho/Ship/Nhân viên, dữ liệu đổ đúng màn
    bộ phận, gắn connId+connName để không trùng/lẫn cổng. */
 function neonDeptOf(c) {
-  const raw = `${c.name || ''} ${c.dept || ''}`.toLowerCase()
+  const raw = `${c.name || ''} ${c.dept || ''} ${c.purpose || ''}`.toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
     .replace(/[-_/]+/g, ' ');
   if (/nhan\s*su|nhan\s*vien|hcns|\bhr\b/.test(raw)) return 'nhanvien';
@@ -2545,7 +2545,59 @@ async function neonTableCounts(c, selected) {
   }
   return out;
 }
-async function neonDeptDataset(c, selected, dept) {
+const NEON_DEPT_PRIORITY = {
+  sale:['sale_reports','sale_programs','sale_promos','sale_schedule','sale_ot','sale_errors','sale_attitude','sale_kpi_plans','weigh_requests','weigh_lines'],
+  kho:['kho_slips','kho_slip_lines','pos_stock_snapshot','kho_proposals','kho_catalog','weigh_requests','weigh_lines','kho_deduct_review','pos_received_orders'],
+  ship:['ship_claims','ship_deliveries','orders','order_steps','ship_routes','ship_stats_orders','pos_received_orders'],
+  nhanvien:['staff','attendance','notifications','reminders','error_catalog']
+};
+const NEON_SENSITIVE_COL = /(^|_)(pin|password|passwd|secret|token|hash|api[_-]?key|credential|session|photo|image|avatar|data_url|raw|payload|cells)($|_)/i;
+function neonSafeRow(row, table) {
+  const out = { _table: table };
+  for (const [k,v] of Object.entries(row || {})) {
+    if (NEON_SENSITIVE_COL.test(k)) continue;
+    if (v == null || ['string','number','boolean'].includes(typeof v)) {
+      out[k] = typeof v === 'string' && v.length > 500 ? v.slice(0,500) : v;
+    } else if (v instanceof Date) out[k] = v.toISOString();
+    else if (typeof v === 'object') {
+      try { const t = JSON.stringify(v); if (t.length <= 2000) out[k] = v; } catch {}
+    }
+  }
+  return out;
+}
+async function neonDeptRows(c, items, dept) {
+  const priority = NEON_DEPT_PRIORITY[dept] || [];
+  const ranked = items.slice().sort((a,b) => {
+    const ta = parseTableId(a.id).table, tb = parseTableId(b.id).table;
+    const ia = priority.indexOf(ta), ib = priority.indexOf(tb);
+    return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || ta.localeCompare(tb);
+  }).slice(0, 12);
+  const rowsByTable = {}, rows = [], errors = [];
+  await Promise.all(ranked.map(async sc => {
+    const t = parseTableId(sc.id);
+    if (/^(sessions|account_devices|settings|vitot_vn_connection_store)$/i.test(t.table)) return;
+    try {
+      const cols = await neonQuery(c,
+        'SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 ORDER BY ordinal_position',
+        [t.schema, t.table], t.db || undefined);
+      const safeCols = cols.map(r => String(r.column_name || ''))
+        .filter(x => x && !NEON_SENSITIVE_COL.test(x)).slice(0, 40);
+      if (!safeCols.length) return;
+      const orderCol = safeCols.includes('id') ? 'id' : safeCols.includes('seq') ? 'seq' : '';
+      const sql = `SELECT ${safeCols.map(quoteIdent).join(', ')} FROM ${quoteIdent(t.schema)}.${quoteIdent(t.table)}`
+        + (orderCol ? ` ORDER BY ${quoteIdent(orderCol)} DESC` : '') + ' LIMIT 300';
+      const got = await neonQuery(c, sql, [], t.db || undefined);
+      const clean = got.map(r => neonSafeRow(r, t.table));
+      rowsByTable[t.table] = clean;
+      rows.push(...clean);
+    } catch (err) {
+      errors.push({ table:t.table, connId:c.id, connName:c.name || 'Neon',
+        error:String(err && err.message || err).slice(0,200) });
+    }
+  }));
+  return { rows, rowsByTable, errors };
+}
+async function neonDeptDataset(c, selected, dept, preCounts) {
   const re = NEON_DEPT_TABLE_RE[dept];
   const gateDept = neonDeptOf(c);
   const items = selected.filter(sc => {
@@ -2553,13 +2605,15 @@ async function neonDeptDataset(c, selected, dept) {
     if (isSystemTable(t)) return false;
     return gateDept === dept || (!gateDept && re.test(t.table));
   });
-  const tables = await neonTableCounts(c, items);
-  /* v1.191226.17: không gửi danh sách bảng thô ra client nữa —
-     chỉ số đếm gọn để đo nguồn, màn hình hiện số nghiệp vụ. */
+  const tables = preCounts
+    ? preCounts.filter(x => items.some(sc => String(sc.id) === String(x.id)))
+    : await neonTableCounts(c, items);
+  const data = await neonDeptRows(c, items, dept);
   return { connId:c.id, connName:c.name || 'Neon', dept,
     tableCount:tables.filter(x => x.ok).length,
-    errorCount:tables.filter(x => !x.ok).length,
-    totalRows:tables.filter(x => x.ok).reduce((a,x) => a + x.rows, 0) };
+    errorCount:tables.filter(x => !x.ok).length + data.errors.length,
+    totalRows:tables.filter(x => x.ok).reduce((a,x) => a + x.rows, 0),
+    rows:data.rows, rowsByTable:data.rowsByTable, errors:data.errors };
 }
 const DATA_PROVIDERS = {
   'pancake-pos': { keys:['pos.today','pos.byStatus','pos.byHour','pos.byShop','pos.shopee'],
@@ -2626,17 +2680,7 @@ const DATA_PROVIDERS = {
             errorCount:allCounts.filter(x=>!x.ok).length,
             totalRows:allCounts.filter(x=>x.ok).reduce((a,x)=>a+x.rows,0) };
           for (const d of deptWanted) {
-            if (allCounts) {
-              const re = NEON_DEPT_TABLE_RE[d];
-              const tables = allCounts.filter(t => {
-                const pt = parseTableId(t.id);
-                return !isSystemTable(pt) && (dept === d || re.test(pt.table));
-              });
-              out['db.' + d] = { connId:c.id, connName:c.name || 'Neon', dept:d,
-                tableCount:tables.filter(x=>x.ok).length,
-                errorCount:tables.filter(x=>!x.ok).length,
-                totalRows:tables.filter(x=>x.ok).reduce((a,x)=>a+x.rows,0) };
-            } else out['db.' + d] = await neonDeptDataset(c, selected, d);
+            out['db.' + d] = await neonDeptDataset(c, selected, d, allCounts);
           }
         })());
       }
@@ -2800,6 +2844,23 @@ async function collectDatasets(data, wantedKeys, force) {
   const conns = data.connections.filter(c => c.enabled !== false
     && DATA_PROVIDERS[c.type]
     && (c.secret || c.address || ['google-sheets','google-drive'].includes(c.type)));
+  /* Env 4 Neon của backend cũ cũng là nguồn dữ liệu thật: June đã
+     cấu hình env thì màn phải có dữ liệu, không bắt gắn lại cổng.
+     Bỏ qua env trùng chuỗi với cổng Admin đã lưu để không kéo đôi. */
+  const envNeon = [
+    ['sale','DATABASE_URL_SALE','Neon Sale · env'],
+    ['kho','DATABASE_URL_KHO','Neon Kho · env'],
+    ['ship','DATABASE_URL_SHIP','Neon Ship · env'],
+    ['nhanvien','DATABASE_URL_NHAN_VIEN','Neon Nhân viên · env']
+  ];
+  for (const [dept,envName,label] of envNeon) {
+    const secret = String(process.env[envName] || '');
+    if (!/^postgres(ql)?:\/\//i.test(secret)) continue;
+    if (conns.some(c => isNeonConn(c) && neonConnStr(c) === secret)) continue;
+    conns.push({ id:'env-'+dept, name:label, dept, purpose:dept,
+      type:'neon', secret, address:secret, enabled:true,
+      availableScopes:[], selectedScopeIds:[], scopeScan:null });
+  }
   /* Các cổng chạy song song (trước đây tuần tự: 4 cổng Neon cộng
      dồn thời gian chờ), gộp kết quả theo đúng thứ tự cổng. */
   const results = await Promise.all(conns.map(c => collectOneConnection(c, wantedKeys, force)));
@@ -2838,6 +2899,9 @@ async function collectDatasets(data, wantedKeys, force) {
         datasets[k].totalRows=(datasets[k].totalRows||0)+(v.totalRows||0);
         datasets[k].tableCount=(datasets[k].tableCount||0)+(v.tableCount||0);
         datasets[k].errorCount=(datasets[k].errorCount||0)+(v.errorCount||0);
+        datasets[k].rows=(datasets[k].rows||[]).concat(v.rows||[]);
+        datasets[k].rowsByTable=Object.assign({},datasets[k].rowsByTable||{},v.rowsByTable||{});
+        datasets[k].errors=(datasets[k].errors||[]).concat(v.errors||[]);
         datasets[k].connName=[datasets[k].connName,v.connName].filter(Boolean).join(', ');
       } else if (!datasets[k]) datasets[k] = JSON.parse(JSON.stringify(v));
       else { const arrKey = Object.keys(v).find(x=>Array.isArray(v[x]));

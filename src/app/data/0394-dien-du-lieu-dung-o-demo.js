@@ -416,6 +416,138 @@
       }
     }
   }
+
+  function dbTable(key,table){var d=datasets[key]||{};
+    if(d.rowsByTable&&Array.isArray(d.rowsByTable[table]))return d.rowsByTable[table];
+    return Array.isArray(d.rows)?d.rows.filter(function(r){return r._table===table;}):[];}
+  function applyDbDepartments(){
+    /* Sale Neon: báo cáo thật -> salePeople/myReports, chương trình -> promos. */
+    var reports=dbTable("db.sale","sale_reports");
+    if(reports.length){
+      var dates=reports.map(function(r){return String(r.report_date||"").slice(0,10);})
+        .filter(Boolean).sort();
+      var latest=dates[dates.length-1]||todayIso();
+      var byName={};
+      (state.salePeople||[]).forEach(function(x){byName[x.name]=x;});
+      reports.forEach(function(r){
+        var name=r.staff_name||r.name||""; if(!name)return;
+        var p=byName[name]||{name:name,workHours:"",mode:"",
+          today:{orders:0,lead:0,newOrders:0,rev:0,reported:false,reportTime:"",note:"",edited:""},
+          month:{orders:0,lead:0,newOrders:0,rev:0,revTarget:0,ordersTarget:0,profit:0,profitTarget:0},
+          attitude:[0,0,0,0],attitudeBy:"",errors:[],review:null};
+        var d=String(r.report_date||"").slice(0,10);
+        if(d.slice(0,7)===latest.slice(0,7)){
+          p.month.orders+=num(r.orders_closed); p.month.lead+=num(r.leads_received);
+          p.month.newOrders+=num(r.new_lead_orders); p.month.rev+=num(r.revenue);
+        }
+        if(d===latest){p.today={orders:num(r.orders_closed),lead:num(r.leads_received),
+          newOrders:num(r.new_lead_orders),rev:num(r.revenue),reported:true,
+          reportTime:hm(r.submitted_at),note:r.note||"",edited:r.updated_at||""};}
+        byName[name]=p;
+      });
+      state.salePeople=Object.keys(byName).map(function(k){return byName[k];});
+      var me=(window.VITOT_AUTH_USER||{}).name||"";
+      state.myReports={};
+      reports.filter(function(r){return (r.staff_name||r.name)===me;}).forEach(function(r){
+        state.myReports[String(r.report_date||"").slice(0,10)]={
+          orders:num(r.orders_closed),lead:num(r.leads_received),
+          newOrders:num(r.new_lead_orders),rev:num(r.revenue),reported:true,
+          reportTime:hm(r.submitted_at),note:r.note||"",edited:r.updated_at||""};});
+    }
+    var programs=dbTable("db.sale","sale_programs");
+    if(programs.length)state.promos=programs.map(function(r){
+      var d=r.data&&typeof r.data==="object"?r.data:{};
+      return {name:r.name||d.name||"",price:num(d.price),salePrice:num(d.salePrice||d.sale_price),
+        img:d.img||"",from:r.starts_on||d.from||"",to:r.ends_on||d.to||"",
+        status:r.is_off?"Đã tắt":"Đang chạy",note:r.condition||d.note||"",by:d.by||""};});
+    /* Kho Neon: phiếu + dòng phiếu + tồn snapshot. */
+    var slips=dbTable("db.kho","kho_slips"), lines=dbTable("db.kho","kho_slip_lines");
+    if(slips.length){
+      var lineBySlip={};
+      lines.forEach(function(l){(lineBySlip[l.slip_id]=lineBySlip[l.slip_id]||[]).push(l);});
+      var mapped=slips.map(function(r){
+        var ls=lineBySlip[r.id]||[], first=ls[0]||{};
+        var prod=ls.map(function(l){return l.product_name;}).filter(Boolean).join(", ");
+        return {id:r.code||String(r.id),prod:prod||r.note||"Phiếu kho",
+          qty:first.qty==null?"":String(first.qty),unit:first.unit||"",
+          why:r.export_type||r.recipient||r.supplier||"",by:r.creator_name||"",
+          time:r.created_text||dmy(r.date_key),status:r.stage||"Đã ghi",
+          tone:/huy|hủy/i.test(r.stage||"")?"red":"green",photo:"",
+          photoLabel:"Ảnh phiếu "+(r.code||""),note:r.note||"",
+          expect:r.expected_date||"",cancelled:"",_type:r.type};});
+      state.stockIn=mapped.filter(function(x){return /nhap|nhập|in/i.test(x._type||"");});
+      state.stockOut=mapped.filter(function(x){return !/nhap|nhập|in/i.test(x._type||"");});
+    }
+    var stock=dbTable("db.kho","pos_stock_snapshot");
+    if(stock.length)state.inventory=stock.map(function(r){
+      var qty=num(r.stock_qty!=null?r.stock_qty:r.sellable_qty);
+      return {prod:r.product_name||r.variant_code||r.product_code||"",
+        unit:r.unit||"",qty:qty,book:qty,real:qty,diff:0,min:0,checkedBy:"",
+        checkTime:r.synced_at_text||"",history:[]};})
+      .filter(function(x){return x.prod;});
+    var proposals=dbTable("db.kho","kho_proposals");
+    if(proposals.length)state.khoSuggests=proposals.map(function(r){
+      var d=r.data&&typeof r.data==="object"?r.data:r;
+      return {id:d.code||d.id||String(r.id),prod:d.prod||d.product_name||"",
+        prodLabel:d.prodLabel||d.product_name||d.prod||"",qty:d.qty||"",
+        qtyNum:num(d.qtyNum||d.qty),unit:d.unit||"",by:d.by||d.creator_name||"",
+        note:d.note||"",status:d.status||"Chờ duyệt",approvedBy:d.approvedBy||"",
+        rejectReason:d.rejectReason||"",time:d.time||d.created_text||""};});
+    /* Cân hàng Neon dùng chung Sale/Kho khi workflow app mới chưa có. */
+    var weighReq=dbTable("db.sale","weigh_requests").concat(dbTable("db.kho","weigh_requests"));
+    var weighLines=dbTable("db.sale","weigh_lines").concat(dbTable("db.kho","weigh_lines"));
+    if(weighReq.length&&!(workflow&&workflow.weigh&&workflow.weigh.length)){
+      var wl={}; weighLines.forEach(function(l){(wl[l.request_id]=wl[l.request_id]||[]).push(l);});
+      state.weighTickets=weighReq.map(function(r){
+        var ls=wl[r.id]||[];
+        var done=ls.length&&ls.every(function(l){return /weighed|da-can|done/i.test(l.status||"");});
+        return {id:r.code||String(r.id),sale:r.sale_name||"",created:hm(r.created_at_text),
+          createdMin:0,wait:"",status:done?"Đã cân xong":"Chờ cân",
+          prod:ls.map(function(l){return l.product_name;}).join(", "),
+          kg:"",khoBy:(ls[0]&&ls[0].weighed_by)||"",
+          lines:ls.map(function(l){return {prod:l.product_name||"",note:l.sale_note||"",
+            st:/weighed|da-can|done/i.test(l.status||"")?"da-can":"cho",
+            kg:l.qty==null?"":String(l.qty).replace(".",","),
+            khoBy:l.weighed_by||"",photo:"",order:r.pos_order_id||"",recall:0,takenBy:""};})};});
+      state.saleTickets=state.weighTickets.map(function(t){return {id:t.id,prod:t.prod,
+        status:t.status,khoBy:t.khoBy,lines:t.lines.map(function(l){
+          return [l.prod,l.st==="da-can"?"Đã cân "+l.kg+" kg":"Chưa cân"];})};});
+    }
+    /* Ship Neon: đơn + claim -> orders/KPI/COD. */
+    var shipOrders=dbTable("db.ship","orders");
+    if(!shipOrders.length)shipOrders=dbTable("db.kho","pos_received_orders")
+      .concat(dbTable("db.ship","pos_received_orders")).map(function(r){
+        return {pos_order_id:r.pos_order_id,customer_name:r.customer_name,
+          customer_phone:r.customer_phone,address:"",items_text:r.items_text,
+          cod:r.cod,delivery_status:"Đã xác nhận",shipper_name:r.shipper_name,
+          created_text:r.received_date_text};});
+    var claims=dbTable("db.ship","ship_claims");
+    if(shipOrders.length&&!(workflow&&workflow.orders&&workflow.orders.length)){
+      var claimBy={}; claims.forEach(function(c){claimBy[String(c.pos_order_id)]=c;});
+      state.orders=shipOrders.map(function(r){
+        var c=claimBy[String(r.pos_order_id)]||{};
+        var ds=norm(r.delivery_status||r.pay_status||"");
+        var stage=/huy/.test(ds)?"cancel":/hoan/.test(ds)?"return"
+          :/nhan|delivered|done|thu tien/.test(ds)?"done"
+          :/gui|giao|ship/.test(ds)?"sent":c.ship_name?"cho":"xac-nhan";
+        return {code:String(r.pos_order_id||r.tracking_code||r.id),
+          cust:r.customer_name||"",phone:r.customer_phone||"",addr:r.address||"",
+          note:r.note||"",items:r.items_text?[[r.items_text,"x1"]]:[],
+          total:num(r.cod),cod:num(r.cod),stage:stage,
+          state:r.delivery_status||r.pay_status||"",ship:r.shipper_name||c.ship_name||"",
+          sale:"",createdAt:r.created_text||"",history:[]};});
+      try{
+        SNAP.moi=state.orders.filter(function(o){return o.stage==="moi";}).length;
+        SNAP.xacNhan=state.orders.filter(function(o){return o.stage==="xac-nhan";}).length;
+        SNAP.choChuyen=state.orders.filter(function(o){return o.stage==="cho";}).length;
+        SNAP.daGui=state.orders.filter(function(o){return o.stage==="sent";}).length;
+        SNAP.codToday=state.orders.reduce(function(s,o){return s+num(o.cod);},0);
+        SNAP.codUnpaidToday=state.orders.filter(function(o){return o.stage!=="done";})
+          .reduce(function(s,o){return s+num(o.cod);},0);
+        SNAP.label="Dữ liệu thật · Neon Ship";
+      }catch(e){}
+    }
+  }
   function applyWorkflow(){
     if(!workflow)return;
     var stageMap={"MỚI":"moi","ĐÃ XÁC NHẬN":"xac-nhan",
@@ -624,7 +756,7 @@
             budget:0,spend:0,lead:0,orders:0,rev:0,cat:"chay",
             st:"Đã kết nối Inbox",tone:"green"};});
       }
-      applyWorkflow(); applyFinance();
+      applyDbDepartments(); applyWorkflow(); applyFinance();
       try{
         var me2=window.VITOT_AUTH_USER||{};
         if(state.dept==="sale"&&me2.name
@@ -1039,22 +1171,33 @@
     }
     return keys;
   }
+  var loadQueued=false,retryTimer=null;
   function load(force){
-    if(loading)return;
+    if(loading){if(force)loadQueued=true;return;}
     if(!force&&loadedDept===state.dept&&Date.now()-loadedAt<TTL){
       fillKpis(); enhanceTables(); return;
     }
     loading=true;
     var keys=keysForDept();
     Promise.all([
-      window.vitotApiFetch("/api/data?keys="+encodeURIComponent(keys.join(",")))
+      window.vitotApiFetch("/api/data?keys="+encodeURIComponent(keys.join(","))+(force?"&force=1":""))
         .catch(function(){return {datasets:{}};}),
       window.vitotApiFetch("/api/workflow")
         .catch(function(){return null;})
     ]).then(function(res){
       datasets=(res[0]&&res[0].datasets)||{};
       workflow=res[1];
-      loadedDept=state.dept; loadedAt=Date.now(); loading=false;
+      var useful=Object.keys(datasets).some(function(k){var d=datasets[k];
+        return d&&!d.missing&&((Array.isArray(d.rows)&&d.rows.length)
+          ||Number(d.totalRows)>0||Number(d.orders)>0);})
+        ||!!(workflow&&((workflow.orders||[]).length||(workflow.records||[]).length));
+      loadedDept=state.dept;
+      /* Không đệm rỗng 15 phút: thử lại sau 30 giây khi nguồn vừa nối. */
+      loadedAt=useful?Date.now():Date.now()-TTL+30000;
+      loading=false;
+      if(!useful&&!retryTimer)retryTimer=setTimeout(function(){
+        retryTimer=null;load(true);},30000);
+      if(loadQueued){loadQueued=false;setTimeout(function(){load(true);},0);}
       applyAll();
       if(typeof renderNav==="function")renderNav();
       renderScreen({preserve:true});

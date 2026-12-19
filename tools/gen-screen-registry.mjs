@@ -42,8 +42,8 @@ for(const line of screensMd.split('\n')){
   if(m&&curDept)fileOf[curDept+':'+m[1]]=m[2];
 }
 const DATA_KEYS={
-  admin:['pos.today','pos.shopee','hr.people','hr.attendance','hr.schedule','hr.leave','hr.contracts','hr.payroll','ops.today'],
-  giamdoc:['pos.today','pos.shopee','hr.people','hr.attendance','hr.schedule','hr.leave','hr.contracts','hr.payroll','ops.today'],
+  admin:['pos.today','pos.shopee','db.sale','db.kho','db.ship','db.nhanvien','db.tables','hr.people','hr.attendance','hr.schedule','hr.leave','hr.contracts','hr.payroll','ops.today'],
+  giamdoc:['pos.today','pos.shopee','db.sale','db.kho','db.ship','db.nhanvien','db.tables','hr.people','hr.attendance','hr.schedule','hr.leave','hr.contracts','hr.payroll','ops.today'],
   sale:['db.sale','inbox.pages','sheets.tabs','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
   kho:['db.kho','sheets.tabs','drive.files','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
   vandon:['pos.today','db.ship','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
