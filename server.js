@@ -49,6 +49,7 @@ function deptKeyOf(v) {
 }
 
 const sessions = new Map(); // sid cũ -> {token, user, createdAt, expiresAt} (tương thích phiên trước v7)
+const loginAttemptCache = new Map(); // chống gửi trùng đốt lượt thử PIN upstream
 const tokenUserCache = new Map(); // sha256(token) -> {user, at} — chỉ đệm, nguồn thật là /api/me app cũ
 
 const MIME_TYPES = {
@@ -257,11 +258,35 @@ async function handleAuth(req, res, url) {
     const pin = String(body.pin || '').replace(/\D/g, '');
     if (!/^\d{4,6}$/.test(pin)) return sendJson(req, res, 400, { error: 'Nhập mã PIN để đăng nhập.' });
     const deviceId = String(body.deviceId || '').slice(0, 120);
+    /* Một lần bấm/Enter chỉ được đốt đúng một lượt thử ở app cũ.
+       Request trùng cùng IP+thiết bị+PIN đang chạy hoặc vừa sai trong
+       5 giây trả lại cùng kết quả, không gọi upstream lần nữa. PIN chỉ
+       nằm trong khóa băm bộ nhớ ngắn hạn, không ghi log/lưu bền. */
+    const attemptKey = crypto.createHash('sha256')
+      .update(clientIp(req) + '|' + deviceId + '|' + pin).digest('hex');
+    const cachedAttempt = loginAttemptCache.get(attemptKey);
     let up;
     try {
-      up = await upstream(req, 'POST', '/api/login', { pin, deviceId });
+      if (cachedAttempt && (cachedAttempt.promise
+          || Date.now() - cachedAttempt.at < 5000)) {
+        up = cachedAttempt.promise ? await cachedAttempt.promise : cachedAttempt.result;
+      } else {
+        const promise = upstream(req, 'POST', '/api/login', { pin, deviceId });
+        loginAttemptCache.set(attemptKey, { promise, at: Date.now() });
+        try {
+          up = await promise;
+          if (up.status === 200 && up.json.token) loginAttemptCache.delete(attemptKey);
+          else loginAttemptCache.set(attemptKey, { result: up, at: Date.now() });
+        } catch (err) {
+          loginAttemptCache.delete(attemptKey);
+          throw err;
+        }
+      }
     } catch (err) {
       return sendJson(req, res, 502, { error: err.message });
+    } finally {
+      for (const [k, v] of loginAttemptCache)
+        if (!v.promise && Date.now() - v.at > 30000) loginAttemptCache.delete(k);
     }
     if (up.status !== 200 || !up.json.token) {
       const j = up.json || {};
@@ -1177,6 +1202,98 @@ async function neonDeleteRow(c, tableId, key) {
     `DELETE FROM ${qualified} WHERE ${where} RETURNING *`, params, meta.db || undefined);
   if (!rows.length) throw new Error('Không còn dòng này trong bảng (có thể đã bị xóa).');
   return { table: meta.id, row: rows[0] };
+}
+/* Chẩn đoán 4 Neon cho Admin/Giám đốc: chỉ metadata + quyền + độ trễ,
+   không trả chuỗi kết nối, không đọc giá trị PIN. Quyền ghi suy từ
+   has_table_privilege, không ghi thử vào dữ liệu thật. */
+function neonGroupOf(c) {
+  const text = deptKeyOf([c.name, c.dept, c.purpose].join(' '));
+  if (/nhanvien|hcns|nhansu/.test(text)) return 'Nhân viên';
+  if (/sale|banhang/.test(text)) return 'Sale';
+  if (/kho/.test(text)) return 'Kho';
+  if (/ship|vandon|giaohang/.test(text)) return 'Ship';
+  return 'Khác';
+}
+async function neonHealthOne(c, source) {
+  const started = Date.now();
+  const base = { id: c.id || source, name: c.name, group: neonGroupOf(c),
+    source, enabled: c.enabled !== false };
+  if (c.enabled === false) return { ...base, ok: false, status: 'Đã tắt' };
+  try {
+    const rows = await neonQuery(c, `SELECT current_database() AS database,
+      current_schema() AS schema,
+      count(*) FILTER (WHERE table_type='BASE TABLE')::int AS tables,
+      count(*) FILTER (WHERE table_type='VIEW')::int AS views,
+      count(DISTINCT table_schema)::int AS schemas,
+      coalesce(bool_or(has_table_privilege(format('%I.%I',table_schema,table_name),'SELECT')),false) AS can_read,
+      coalesce(bool_or(has_table_privilege(format('%I.%I',table_schema,table_name),'INSERT')),false) AS can_insert,
+      coalesce(bool_or(has_table_privilege(format('%I.%I',table_schema,table_name),'UPDATE')),false) AS can_update,
+      coalesce(bool_or(has_table_privilege(format('%I.%I',table_schema,table_name),'DELETE')),false) AS can_delete,
+      coalesce(jsonb_agg(DISTINCT table_schema),'[]'::jsonb) AS schema_names,
+      coalesce(jsonb_agg(table_name ORDER BY table_name)
+        FILTER (WHERE lower(table_name) IN ('staff','nhan_vien','employees','employee')),'[]'::jsonb) AS staff_tables
+      FROM information_schema.tables
+      WHERE table_schema NOT IN ('pg_catalog','information_schema')`);
+    const r = rows[0] || {};
+    const out = { ...base, ok: true, status: 'Kết nối thành công',
+      latencyMs: Date.now() - started, database: r.database || '',
+      schema: r.schema || '', schemas: Number(r.schemas) || 0,
+      schemaNames: r.schema_names || [], tables: Number(r.tables) || 0,
+      views: Number(r.views) || 0,
+      privileges: { read: !!r.can_read, insert: !!r.can_insert,
+        update: !!r.can_update, delete: !!r.can_delete },
+      staffTables: r.staff_tables || [] };
+    const staffTable = (out.staffTables || [])[0];
+    if (staffTable) {
+      const cols = await neonQuery(c,
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema NOT IN ('pg_catalog','information_schema')
+           AND lower(table_name)=lower($1) ORDER BY ordinal_position`, [staffTable]);
+      const names = cols.map(x => String(x.column_name || ''));
+      const pinCol = names.find(x => /^(pin|pin_hash|password|password_hash)$/i.test(x));
+      const activeCol = names.find(x => /^(active|is_active|enabled|trang_thai|status)$/i.test(x));
+      out.staff = { table: staffTable, columns: names.length,
+        pinColumn: pinCol || '', activeColumn: activeCol || '' };
+      if (pinCol) {
+        const q = quoteIdent(pinCol);
+        const agg = await neonQuery(c, `SELECT count(*)::int AS total,
+          count(*) FILTER (WHERE ${q} IS NULL OR btrim(${q}::text)='')::int AS missing,
+          count(*) FILTER (WHERE ${q}::text LIKE 'pinenc$v1$%')::int AS encrypted,
+          count(*) FILTER (WHERE ${q}::text LIKE 'scrypt$%')::int AS scrypt,
+          count(*) FILTER (WHERE ${q}::text ~ '^[0-9]{4,6}$')::int AS plain,
+          count(*) FILTER (WHERE ${q} IS NOT NULL AND btrim(${q}::text)<>''
+            AND ${q}::text NOT LIKE 'pinenc$v1$%' AND ${q}::text NOT LIKE 'scrypt$%'
+            AND ${q}::text !~ '^[0-9]{4,6}$')::int AS other
+          FROM ${quoteIdent(staffTable)}`);
+        out.staff.pinFormats = agg[0] || {};
+      }
+    }
+    out.latencyMs = Date.now() - started;
+    return out;
+  } catch (err) {
+    return { ...base, ok: false, status: 'Lỗi kết nối',
+      latencyMs: Date.now() - started,
+      error: cleanAuthError(err.message, 'Neon chưa phản hồi.') };
+  }
+}
+async function neonHealthReport(data) {
+  const expected = ['Sale', 'Kho', 'Ship', 'Nhân viên'];
+  const targets = data.connections.filter(isNeonConn)
+    .map(c => ({ c, source: 'Cổng Admin gắn' }));
+  if (CONN_DURABLE) targets.push({ source: 'Biến môi trường máy chủ', c: {
+    id: 'env-nhan-vien', name: 'Neon Nhân viên · kho bền env',
+    dept: 'Nhân viên', purpose: 'Kho cổng kết nối bền',
+    type: 'neon', secret: CONN_DB_URL, address: CONN_DB_URL, enabled: true } });
+  const results = [];
+  for (const t of targets) results.push(await neonHealthOne(t.c, t.source));
+  return { ok: true, checkedAt: new Date().toISOString(), expected,
+    groups: expected.map(group => ({ group,
+      configured: results.some(r => r.group === group),
+      ok: results.some(r => r.group === group && r.ok),
+      connections: results.filter(r => r.group === group) })),
+    other: results.filter(r => !expected.includes(r.group)),
+    pinSource: 'App mới không tự kiểm PIN; app cũ kiểm PIN từ nhân sự của nó (Neon Nhân viên khi nguồn hệ thống là PostgreSQL, cầu tạm Sheets khi Neon Nhân viên lỗi/chưa migrated).',
+    upstream: (() => { try { return new URL(UPSTREAM).host; } catch { return ''; } })() };
 }
 async function discoverSheetTabs(c) {
   const id = googleIdFrom(c.address, 'sheet');
@@ -3810,6 +3927,9 @@ async function handleConnections(req, res, url) {
         : 'CẢNH BÁO: cổng đang lưu tạm trên máy chủ — mỗi lần cập nhật máy chủ cổng có thể mất, phải gắn lại API Key. Đặt biến môi trường DATABASE_URL_NHAN_VIEN (chuỗi Neon sẵn có) trên Render 1 lần để lưu bền.'
     }
   });
+  if (p === '/api/connections/neon-health' && req.method === 'GET') {
+    return sendJson(req, res, 200, await neonHealthReport(data));
+  }
   if (p === '/api/connections' && req.method === 'GET') {
     /* Mở màn Kết nối là quét lại Neon: bảng mới tự hiện, cổng cũ
        từng tick một phần tự chuyển sang kết nối tất cả bảng. */

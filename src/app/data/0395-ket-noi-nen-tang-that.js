@@ -12,7 +12,7 @@
    ============================================================ */
 (function(){
   var TTL=15*60*1000;
-  var payload=null, loadedAt=0, loading=false, loadError="";
+  var payload=null, loadedAt=0, loading=false, loadError="", neonHealth=null, neonHealthBusy=false;
   var PLATFORMS=[
     ["pancake-pos","Pancake POS","API Key Pancake POS",
       "Nhập API Key rồi bấm Quét shop. App chỉ hiện shop khóa có quyền, Admin tick đúng shop cần đồng bộ."],
@@ -401,7 +401,32 @@
       h+='<div class="set-actions set-item">'
         +actBtnReal("Thêm kết nối","conn-add","","primary","plus")
         +actBtnReal("Làm mới","conn-refresh","","gray","refresh")
+        +actBtnReal(neonHealthBusy?"Đang kiểm tra Neon":"Kiểm tra 4 Neon","conn-neon-health","","tinted","shield")
         +'</div>';
+    if(neonHealth&&!overview){
+      h+=setSub("Kiểm tra 4 Neon Sale · Kho · Ship · Nhân viên");
+      (neonHealth.groups||[]).forEach(function(g){
+        var lines=(g.connections||[]).map(function(c){
+          if(!c.ok)return esc(c.name)+" · "+esc(c.status)+(c.error?" · "+esc(c.error):"");
+          var pr=c.privileges||{};
+          var line=esc(c.name)+" · "+esc(c.status)+" · "+esc(c.latencyMs)+"ms · database "+esc(c.database)
+            +" · "+esc(c.schemas)+" schema · "+esc(c.tables)+" bảng · "+esc(c.views)+" view"
+            +" · quyền "+[pr.read?"đọc":"",pr.insert?"thêm":"",pr.update?"sửa":"",pr.delete?"xóa":""].filter(Boolean).join("/");
+          if(c.staff)line+=" · bảng nhân sự "+esc(c.staff.table)
+            +(c.staff.pinFormats?" · PIN mã hóa "+esc(c.staff.pinFormats.encrypted||0)
+              +" · băm "+esc(c.staff.pinFormats.scrypt||0)
+              +" · rõ "+esc(c.staff.pinFormats.plain||0)
+              +" · thiếu "+esc(c.staff.pinFormats.missing||0):" · chưa thấy cột PIN");
+          return line;
+        }).join("<br>");
+        h+='<div class="set-row set-item"><div><b>Neon '+esc(g.group)+'</b><span>'
+          +(g.configured?lines:"Chưa gắn cổng Neon cho nhóm này")
+          +'</span></div>'+pill(g.ok?"Kết nối thành công":(g.configured?"Lỗi kết nối":"Chưa gắn"),
+            g.ok?"green":(g.configured?"red":"grey"))+'</div>';
+      });
+      if(neonHealth.pinSource)
+        h+='<p class="conn-dept set-item">'+esc(neonHealth.pinSource)+'</p>';
+    }
     if(!conns.length)
       h+='<div class="set-row set-item"><div><b>Chưa có kết nối nào</b>'
         +'<span>'+(overview?"Admin chưa gắn nền tảng nào."
@@ -436,7 +461,7 @@
   var origHandleAct=handleAct;
   handleAct=function(kind,arg,label,el){
     if(["conn-add","conn-edit","settings-conn","conn-shops",
-        "conn-toggle","conn-delete","conn-refresh",
+        "conn-toggle","conn-delete","conn-refresh","conn-neon-health",
         "conn-shopee-save","conn-shopee-run"].indexOf(kind)<0)
       return origHandleAct(kind,arg,label,el);
     if(!isAdmin()){
@@ -449,6 +474,15 @@
     if(kind==="conn-edit"){openEdit(c);return;}
     if(kind==="conn-shops"){openShops(c);return;}
     if(kind==="conn-delete"){if(c)confirmDelete(c);return;}
+    if(kind==="conn-neon-health"){
+      if(neonHealthBusy)return;
+      neonHealthBusy=true; renderScreen({preserve:true});
+      api("/api/connections/neon-health","GET")
+        .then(function(j){neonHealth=j;neonHealthBusy=false;renderScreen({preserve:true});
+          if(typeof toast==="function")toast("ok","Đã kiểm tra 4 Neon");})
+        .catch(function(e){neonHealthBusy=false;renderScreen({preserve:true});fail(e);});
+      return;
+    }
     if(kind==="conn-refresh"){
       load(true).then(function(){
         renderScreen({preserve:true});

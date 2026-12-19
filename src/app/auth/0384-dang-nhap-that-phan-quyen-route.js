@@ -247,21 +247,26 @@
   window.openLocGate=function(){checkLocation(true);};
 
   function submitLogin(){
-    if(authBusy)return;
+    if(authBusy||window.__vitotLoginInFlight)return;
+    window.__vitotLoginInFlight=true;
     var pin=($("loginPin").value||"").trim();
     if(!/^\d{4,6}$/.test(pin))return;
     loginMsg("","");
     setLoginBusy(true,"Đang kiểm tra PIN…");
     api("/api/auth/login",{method:"POST",body:{pin:pin,deviceId:deviceId()},timeoutMs:30000})
       .then(function(r){
+        window.__vitotLoginInFlight=false;
         setLoginBusy(true,"Đăng nhập thành công · đang vào app");
         return enterApp(r.user);
       })
       .catch(function(e){
+        window.__vitotLoginInFlight=false;
         setLoginBusy(false);
         var msg=e.message||"Chưa đăng nhập được. Kiểm tra mạng rồi thử lại.";
         if(e.body&&typeof e.body.attemptsLeft==="number"&&e.body.attemptsLeft>0)
           msg+=" Còn "+e.body.attemptsLeft+" lần thử trước khi tạm khóa.";
+        if(e.body&&e.body.attemptsLeft===1)
+          msg+=" Dừng thử tiếp: bấm mắt kiểm tra đúng từng số, hoặc liên hệ Admin đối chiếu nguồn PIN trước lần cuối.";
         $("loginPin").value=""; syncLoginSubmit();
         loginMsg("err",msg);
         $("loginPin").focus({preventScroll:true});
