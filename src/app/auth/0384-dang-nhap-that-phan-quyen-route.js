@@ -4,10 +4,11 @@
    Lớp cuối cùng: bỏ thanh demo (chuyển bộ phận / PC–Mobile /
    Đăng nhập / Khóa vị trí). Mở app là màn đăng nhập PIN thật;
    bộ phận lấy từ tài khoản, không chuyển tự do. Giao diện bên
-   trong giữ nguyên demo 100%. Số liệu từng màn vẫn là snapshot
-   demo cho tới khi June chốt điểm kết nối dữ liệu từng màn.
+   trong giữ nguyên demo 100%. Số liệu từng màn đang trống
+   (chưa kết nối) cho tới khi June chốt điểm kết nối từng màn.
    ============================================================ */
 (function(){
+  try{APP_VER="App nội bộ "+(window.VITOT_APP_VERSION||"v1.191226.1");}catch(e){}
   var authUser=null, authDept="", authBusy=false, locWatchId=null,
       locOk=false, lastActivityPing=0, routeReady=false;
 
@@ -97,6 +98,7 @@
     +'<img class="login-brand-logo" src="/assets/brand/logo-vitot.png" alt="Logo Vitot">'
     +'<div class="login-brand-name">VITOT FOOD</div>'
     +'<p class="login-slogan">Cùng nhau kiến tạo giá trị bền vững</p>'
+    +'<p class="login-version">'+esc(window.VITOT_APP_VERSION||"v1.191226.1")+'</p>'
     +'<span class="login-slogan-line" aria-hidden="true"></span>'
     +'<ul class="login-values">'
     +'<li><span class="login-value-ic">'+ic("shield")+'</span><span>An toàn<br>minh bạch</span></li>'

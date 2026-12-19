@@ -1,0 +1,6 @@
+/* Trạng thái trống — chưa kết nối dữ liệu (app mới v1).
+   Chỉ căn giữa khối trống trong panel/bảng, không đổi diện mạo demo. */
+.vt-empty-state{margin:0 auto}
+.panel>.acc-body>.vt-empty-state{padding:18px 12px}
+td>.vt-empty-state{padding:14px 10px}
+.src-none{opacity:.85}

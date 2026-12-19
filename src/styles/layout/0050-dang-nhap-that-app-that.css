@@ -13,3 +13,4 @@ body.cfg-on .shell.mobile{max-width:420px;border-radius:26px}
 .login-forgot-panel .field label{display:block;margin-bottom:4px;font-weight:600}
 .login-forgot-panel .field input,
 .login-forgot-panel .field select{width:100%;box-sizing:border-box}
+.login-version{margin:6px 0 0;font-size:12px;font-weight:600;letter-spacing:.02em;opacity:.72}

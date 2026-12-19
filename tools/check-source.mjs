@@ -3,7 +3,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 const root=process.cwd();
 const manifest=JSON.parse(fs.readFileSync(path.join(root,'docs/source-manifest.json'),'utf8'));
-const files=['index.html','src/config/app-config.js',...manifest.css.map(x=>x.file),'src/styles/layout/0050-dang-nhap-that-app-that.css',...manifest.js.map(x=>x.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js'];
+const files=['index.html','src/config/app-config.js',...manifest.css.map(x=>x.file),'src/styles/layout/0050-dang-nhap-that-app-that.css','src/styles/layout/0051-trang-thai-trong-chua-ket-noi.css',...manifest.js.map(x=>x.file),'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js','src/app/data/0385-trang-thai-trong-chua-ket-noi.js'];
 let errors=0;
 for(const ref of files){
   const file=path.join(root,ref);
@@ -40,6 +40,21 @@ for(const ref of files.filter(f=>f.endsWith('.js'))){
       }
     }
   });
+}
+// Version app mới: một nguồn duy nhất, hiện login + sidebar + tài liệu.
+// Quy tắc: v<chính>.<DDMMYY>.<1-99>; sau v1.191226.99 là v2.191226.1.
+const cfg=fs.readFileSync(path.join(root,'src/config/app-config.js'),'utf8');
+const vmMatch=cfg.match(/VITOT_APP_VERSION\s*=\s*"(v\d+\.\d{6}\.(?:[1-9]\d?))"/);
+if(!vmMatch){console.error('Thiếu/sai VITOT_APP_VERSION');errors++;}
+else{
+  const ver=vmMatch[1];
+  const pkg=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
+  if(pkg.version!==ver.slice(1)){console.error('package.json lệch version',pkg.version,ver);errors++;}
+  for(const ref of ['index.html','README.md','docs/kiem-tra.md']){
+    if(!fs.readFileSync(path.join(root,ref),'utf8').includes(ver)){console.error(ref,'chưa hiện version',ver);errors++;}
+  }
+  const auth=fs.readFileSync(path.join(root,'src/app/auth/0384-dang-nhap-that-phan-quyen-route.js'),'utf8');
+  if(!auth.includes('login-version')||!auth.includes('APP_VER=')){console.error('Login/sidebar chưa nối VITOT_APP_VERSION');errors++;}
 }
 if(errors)process.exit(1);
 console.log('Kiểm tra xong:',files.length,'file nguồn, không thiếu, JS đúng cú pháp,',b64Files.length,'ảnh .b64 giải mã được.');

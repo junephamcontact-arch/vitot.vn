@@ -1,1 +1,16 @@
-{"description":"Giao diện demo Vitot tách source theo bộ phận và màn hình, chạy bằng Node Web Service","engines":{"node":">=18"},"main":"server.js","name":"vitot-vn-demo","private":true,"scripts":{"build":"node tools/build-static.mjs","check":"node tools/check-source.mjs && node --check server.js","serve":"npm run build && npm start","start":"node server.js"},"version":"1.0.0"}
+{
+  "description": "Giao diện demo Vitot tách source theo bộ phận và màn hình, chạy bằng Node Web Service",
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "server.js",
+  "name": "vitot-vn-demo",
+  "private": true,
+  "scripts": {
+    "build": "node tools/build-static.mjs",
+    "check": "node tools/check-source.mjs && node --check server.js",
+    "serve": "npm run build && npm start",
+    "start": "node server.js"
+  },
+  "version": "1.191226.1"
+}

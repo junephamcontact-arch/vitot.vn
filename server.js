@@ -4,8 +4,8 @@
    PIN/phân quyền/thiết bị/cổng vị trí do app đang dùng
    (VITOT_UPSTREAM, mặc định https://vitot.onrender.com) quyết định.
    Token của app cũ chỉ giữ phía server trong phiên cookie HttpOnly,
-   không trả xuống trình duyệt. Dữ liệu nghiệp vụ trong từng màn vẫn
-   là snapshot demo cho tới khi June chốt điểm kết nối từng màn. */
+   không trả xuống trình duyệt. Dữ liệu nghiệp vụ từng màn đang trống
+   (chưa kết nối) cho tới khi June chốt điểm kết nối từng màn. */
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');

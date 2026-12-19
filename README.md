@@ -1,6 +1,10 @@
-# Vitot demo — source theo bộ phận và màn hình
+# Vitot — app mới v1.191226.1
 
-Bản tách nguyên trạng giao diện demo June gửi thành mã nguồn từng màn, giữ thứ tự CSS/JS gốc để không đổi diện mạo bên trong. Thanh demo trên cùng đã bỏ: mở app là đăng nhập PIN thật, bộ phận lấy từ tài khoản, route từng màn `/<bộ-phận>/<màn>`, không chuyển bộ phận tự do. Số liệu từng màn vẫn là snapshot demo cho tới khi June chốt điểm kết nối dữ liệu từng màn.
+**Phiên bản hiện tại: `v1.191226.1`** — hiện ở màn đăng nhập, sidebar/header mobile và tài liệu này.
+
+Quy tắc tăng phiên bản app mới: dạng `v<phiên bản chính>.<DDMMYY>.<số thứ tự 1–99>`. Mỗi bản phát hành tăng số cuối; sau `v1.191226.99` bản kế tiếp là `v2.191226.1` (tăng phiên bản chính, số cuối về 1; đoạn ngày là ngày phát hành). Nguồn version duy nhất phía trình duyệt: `src/config/app-config.js` (`VITOT_APP_VERSION`).
+
+Bản tách nguyên trạng giao diện demo June gửi thành mã nguồn từng màn, giữ thứ tự CSS/JS gốc để không đổi diện mạo bên trong. Thanh demo trên cùng đã bỏ: mở app là đăng nhập PIN thật, bộ phận lấy từ tài khoản, route từng màn `/<bộ-phận>/<màn>`, không chuyển bộ phận tự do. Toàn bộ số liệu/tên/đơn/biểu đồ snapshot demo đã bỏ: mọi màn ở trạng thái trống “Chưa kết nối dữ liệu” cho tới khi June chốt điểm kết nối dữ liệu từng màn.
 
 ## Cây thư mục
 
@@ -78,5 +82,5 @@ Nếu tạo thủ công: **New → Web Service** → chọn repo `vitot.vn`, Run
 
 - Chỉ đặt URL công khai trong `src/config/app-config.js`.
 - Không đặt khóa Pancake POS, Neon, token hoặc secret trong mã trình duyệt/GitHub.
-- Nối từng màn trong `src/departments/<bộ-phận>/screens/`, thay snapshot demo bằng dữ liệu API nhưng giữ nguyên component/CSS.
-- June kiểm tra dữ liệu từng màn rồi mới chốt điểm kết nối; số liệu hiện tại vẫn là snapshot demo.
+- Nối từng màn trong `src/departments/<bộ-phận>/screens/` bằng dữ liệu API, giữ nguyên component/CSS; màn đã nối thì gỡ khỏi lớp trống `src/app/data/0385-trang-thai-trong-chua-ket-noi.js`.
+- June kiểm tra dữ liệu từng màn rồi mới chốt điểm kết nối; hiện tại mọi màn trống, chưa kết nối dữ liệu.

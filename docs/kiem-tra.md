@@ -1,3 +1,7 @@
+# Kiểm tra — app mới v1.191226.1
+
+Phiên bản hiện tại `v1.191226.1`; sau `v1.191226.99` là `v2.191226.1`.
+
 # Kiểm tra đối chiếu demo gốc
 
 - `npm run check`: 434 file nguồn, không thiếu, JS đúng cú pháp.
