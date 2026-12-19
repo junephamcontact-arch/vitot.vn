@@ -1,14 +1,1 @@
-{
-  "name": "vitot-vn-demo",
-  "version": "1.0.0",
-  "private": true,
-  "description": "Giao diện demo Vitot tách source theo bộ phận và màn hình",
-  "scripts": {
-    "build": "node tools/build-static.mjs",
-    "check": "node tools/check-source.mjs",
-    "serve": "npm run build && python3 -m http.server 4173 --directory dist"
-  },
-  "engines": {
-    "node": ">=18"
-  }
-}
+{"description":"Giao diện demo Vitot tách source theo bộ phận và màn hình, chạy bằng Node Web Service","engines":{"node":">=18"},"main":"server.js","name":"vitot-vn-demo","private":true,"scripts":{"build":"node tools/build-static.mjs","check":"node tools/check-source.mjs && node --check server.js","serve":"npm run build && npm start","start":"node server.js"},"version":"1.0.0"}

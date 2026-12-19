@@ -1,11 +1,15 @@
 services:
   - type: web
     name: vitot-vn-demo
-    runtime: static
+    runtime: node
+    plan: free
     branch: main
     buildCommand: npm run build
-    staticPublishPath: ./dist
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
