@@ -1,6 +1,6 @@
-# Kiểm tra — app mới v1.191226.2
+# Kiểm tra — app mới v1.191226.3
 
-Phiên bản hiện tại `v1.191226.2`; sau `v1.191226.99` là `v2.191226.1`.
+Phiên bản hiện tại `v1.191226.3`; sau `v1.191226.99` là `v2.191226.1`.
 
 # Kiểm tra đối chiếu demo gốc
 
@@ -21,7 +21,8 @@ Phiên bản hiện tại `v1.191226.2`; sau `v1.191226.99` là `v2.191226.1`.
 - `npm run check`: 436 file nguồn đạt. `npm run build`: 50 CSS + 385 JS, assets gắn mã phiên bản theo nội dung để trình duyệt không giữ bản cũ.
 - Số liệu từng màn vẫn snapshot demo; chưa nối dữ liệu nghiệp vụ thật.
 
-## Cổng kết nối Admin tự thêm (v1.191226.2)
+## Cổng kết nối Admin tự thêm (v1.191226.3)
 
-- Màn Kết nối & đồng bộ có Thêm kết nối: tên nền tảng Admin tự điền, mục đích, bộ phận, địa chỉ API, cách gửi khóa, API Key ẩn mã hóa phía server, kiểm tra đọc thử, trạng thái, bật/tắt/sửa/xóa xác nhận, nhật ký.
+- Màn Kết nối & đồng bộ form chính rút gọn: tên nền tảng tùy chọn + API Key ẩn + Quét shop + Kết nối; app tự nhận nền tảng/địa chỉ/cách gửi khóa, trường khác trong Nâng cao. Khóa mã hóa phía server, trạng thái, bật/tắt/sửa/xóa xác nhận, nhật ký.
 - Kiểm local bằng upstream giả lập + nền tảng đọc thử local: thêm/sửa/tắt/xóa, khóa không xuất hiện trong phản hồi API/danh sách, file kho lưu không chứa khóa rõ.
+- v1.191226.3 quét/chọn shop: mock MCP Pancake POS trả nhiều shop, Admin chỉ tick 2 shop thì chỉ 2 shop được chọn đồng bộ, shop còn lại không tự kết nối; bỏ tick giữ dữ liệu cũ mặc định hoặc ghi yêu cầu xóa khi Admin chọn; kiểm tra quyền định kỳ phát hiện shop mới (chưa tick) và shop đã chọn mất quyền (ngừng đồng bộ).

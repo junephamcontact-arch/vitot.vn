@@ -29,3 +29,16 @@
   .vt-conn-audit-row{flex-direction:column;gap:4px}
   .vt-conn-audit-row small{text-align:left}
 }
+.vt-conn-scope-panel{border:1px solid var(--border);border-radius:10px;padding:12px;margin:4px 0 12px;background:var(--surface-2)}
+.vt-conn-scopes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.vt-conn-scope{display:flex;gap:9px;align-items:flex-start;border:1px solid var(--border);border-radius:10px;padding:10px;background:var(--surface);cursor:pointer}
+.vt-conn-scope input{width:18px;height:18px;flex:none;accent-color:var(--primary);margin-top:1px}
+.vt-conn-scope b{display:block;font-size:13.5px;line-height:1.35}
+.vt-conn-scope small{display:block;color:var(--muted);font-size:12px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+.vt-conn-scope.lost{opacity:.72;background:var(--danger-bg)}
+.vt-conn-card-scopes{border-top:1px solid var(--border);margin-top:12px;padding-top:12px}
+.vt-conn-scope-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.vt-conn-scope-head small{color:var(--muted);font-size:12px;line-height:1.45}
+@media (max-width:767px){.vt-conn-scopes{grid-template-columns:1fr}}
+.vt-conn-advanced{border-top:1px solid var(--border);margin-top:6px;padding-top:10px}
+.vt-conn-advanced summary{cursor:pointer;font-size:13.5px;font-weight:600;color:var(--muted);padding:4px 0 10px}

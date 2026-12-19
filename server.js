@@ -341,7 +341,7 @@ async function handleAuth(req, res, url) {
 }
 
 /* ============================================================
-   CỔNG KẾT NỐI ADMIN TỰ THÊM (v1.191226.2)
+   CỔNG KẾT NỐI ADMIN TỰ THÊM (v1.191226.3)
    Tên nền tảng Admin tự điền, mục đích, bộ phận, địa chỉ API,
    cách gửi khóa, API Key ẩn. Khóa chỉ gửi lên một lần, lưu
    mã hóa AES-256-GCM phía server, không bao giờ trả lại trình
@@ -436,7 +436,35 @@ function maskAddress(address) {
     return u.toString();
   } catch { return address; }
 }
+function scopeKind(c) {
+  if (c.type === 'pancake-pos') return 'shop';
+  if (c.type === 'pancake-inbox') return 'page';
+  if (c.type === 'api' || c.type === 'khac') return 'account';
+  return '';
+}
+function scopeLabel(c) {
+  return scopeKind(c) === 'shop' ? 'shop' : scopeKind(c) === 'page' ? 'trang' : 'tài khoản';
+}
+function publicScopes(c) {
+  const selected = new Set((c.selectedScopeIds || []).map(String));
+  return (c.availableScopes || []).map(x => ({
+    id: String(x.id), name: x.name || String(x.id), kind: x.kind || scopeKind(c),
+    detail: x.detail || '', selected: selected.has(String(x.id)),
+    permission: x.permission || 'ok', lastSeenAt: x.lastSeenAt || null
+  }));
+}
 function publicConn(c) {
+  const scopes = publicScopes(c);
+  const selectedScopes = scopes.filter(x => x.selected && x.permission === 'ok');
+  const lostSelected = scopes.filter(x => x.selected && x.permission !== 'ok');
+  let status;
+  if (c.enabled === false) status = 'Đã tắt';
+  else if (lostSelected.length) status = 'Mất quyền ' + scopeLabel(c);
+  else if (scopeKind(c) && c.scopeScan && c.scopeScan.ok && scopes.length && !selectedScopes.length) {
+    status = 'Chờ chọn ' + scopeLabel(c);
+  } else {
+    status = c.lastTest ? (c.lastTest.ok ? 'Đang chạy' : 'Lỗi kết nối') : 'Chưa kiểm tra';
+  }
   return {
     id: c.id, type: c.type, typeLabel: CONN_TYPES[c.type] || c.type,
     name: c.name, purpose: c.purpose, dept: c.dept,
@@ -444,9 +472,13 @@ function publicConn(c) {
     authLabel: CONN_AUTH[c.authType] || c.authType,
     headerName: c.headerName || '', hasSecret: !!c.secret,
     enabled: c.enabled !== false, note: c.note || '',
-    status: c.enabled === false ? 'Đã tắt'
-      : c.lastTest ? (c.lastTest.ok ? 'Đang chạy' : 'Lỗi kết nối') : 'Chưa kiểm tra',
-    lastTest: c.lastTest || null,
+    status, lastTest: c.lastTest || null,
+    scopeKind: scopeKind(c), scopeLabel: scopeKind(c) ? scopeLabel(c) : '',
+    scopes, selectedScopeIds: selectedScopes.map(x => x.id),
+    selectedScopeCount: selectedScopes.length,
+    scopeScan: c.scopeScan || null,
+    keepDataOnUnselect: c.keepDataOnUnselect !== false,
+    removedScopes: Array.isArray(c.removedScopes) ? c.removedScopes.slice(0, 50) : [],
     createdAt: c.createdAt, updatedAt: c.updatedAt,
     createdBy: c.createdBy || '', updatedBy: c.updatedBy || ''
   };
@@ -455,9 +487,9 @@ function cleanConnInput(body, existing) {
   const type = String(body.type || (existing && existing.type) || 'api');
   if (!CONN_TYPES[type]) throw new Error('Loại kết nối chưa đúng.');
   const name = String(body.name != null ? body.name : (existing && existing.name) || '').trim();
-  if (name.length < 2 || name.length > 80) throw new Error('Tên nền tảng cần 2–80 ký tự.');
+  if (name.length > 80 || (!body.autoDetect && name.length < 2)) throw new Error('Tên nền tảng cần 2–80 ký tự, hoặc để trống để app tự đặt.');
   const purpose = String(body.purpose != null ? body.purpose : (existing && existing.purpose) || '').trim().slice(0, 240);
-  if (!purpose) throw new Error('Nhập mục đích của kết nối.');
+  if (!purpose && !body.autoDetect) throw new Error('Nhập mục đích của kết nối.');
   const dept = String(body.dept != null ? body.dept : (existing && existing.dept) || 'Toàn hệ thống');
   if (!CONN_DEPTS.includes(dept)) throw new Error('Bộ phận chưa đúng.');
   let address = String(body.address != null ? body.address : (existing && existing.address) || '').trim();
@@ -487,11 +519,17 @@ function cleanConnInput(body, existing) {
       && process.env.VITOT_CONNECTION_ALLOW_PRIVATE !== '1') {
     throw new Error('Có API Key thì địa chỉ phải dùng https:// để khóa không lộ trên đường truyền.');
   }
-  const dup = connLoad().connections.some(c =>
-    c.name.toLowerCase() === name.toLowerCase() && (!existing || c.id !== existing.id));
-  if (dup) throw new Error('Đã có cổng kết nối trùng tên nền tảng này.');
+  let finalName = name || CONN_TYPES[type];
+  const nameTaken = n => connLoad().connections.some(c =>
+    c.name.toLowerCase() === n.toLowerCase() && (!existing || c.id !== existing.id));
+  if (nameTaken(finalName)) {
+    if (!body.autoDetect && name) throw new Error('Đã có cổng kết nối trùng tên nền tảng này.');
+    let i = 2;
+    while (nameTaken(`${finalName} ${i}`)) i++;
+    finalName = `${finalName} ${i}`;
+  }
   return {
-    type, name, purpose, dept, address, authType,
+    type, name: finalName, purpose: purpose || 'Đồng bộ dữ liệu mục đã chọn', dept, address, authType,
     headerName: authType === 'api-key' ? headerName : '',
     secret, enabled: body.enabled != null ? !!body.enabled : (!existing || existing.enabled !== false),
     note: String(body.note != null ? body.note : (existing && existing.note) || '').trim().slice(0, 300)
@@ -526,6 +564,299 @@ async function assertPublicHost(hostname) {
     throw new Error('Địa chỉ API trỏ về mạng nội bộ, đã chặn để bảo vệ máy chủ.');
   }
 }
+
+function connAuthHeaders(c, url) {
+  const headers = { Accept: 'application/json, text/plain, */*', 'User-Agent': 'VitotWeb/1.0' };
+  if (c.secret) {
+    if (c.authType === 'bearer') headers.Authorization = `Bearer ${c.secret}`;
+    else if (c.authType === 'x-api-key') headers['X-Api-Key'] = c.secret;
+    else if (c.authType === 'api-key') headers[c.headerName] = c.secret;
+    else if (c.authType === 'basic') {
+      headers.Authorization = `Basic ${Buffer.from(c.secret).toString('base64')}`;
+    } else if (c.authType === 'query' && url) url.searchParams.set('api_key', c.secret);
+  }
+  return headers;
+}
+async function fetchLimited(url, opts, timeoutMs) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs || 15000);
+  try {
+    const res = await fetch(url, Object.assign({ redirect: 'manual', signal: ctl.signal }, opts || {}));
+    const text = await res.text();
+    if (text.length > 2 * 1024 * 1024) throw new Error('Nền tảng trả dữ liệu quá lớn khi quét quyền.');
+    return { res, text };
+  } finally { clearTimeout(timer); }
+}
+function parseMaybeJson(text) {
+  try { return JSON.parse(text); } catch { return null; }
+}
+function extractScopes(payload, kind) {
+  const found = new Map();
+  const visit = (node, depth) => {
+    if (!node || depth > 7 || found.size >= 500) return;
+    if (Array.isArray(node)) { node.forEach(x => visit(x, depth + 1)); return; }
+    if (typeof node !== 'object') return;
+    const id = node.shop_id != null ? node.shop_id
+      : node.page_id != null ? node.page_id
+      : node.account_id != null ? node.account_id
+      : (node.id != null && (node.name || node.shop_name || node.page_name || node.title) ? node.id : null);
+    const name = node.shop_name || node.page_name || node.name || node.title || node.display_name;
+    if (id != null && name && String(id).length <= 80) {
+      const key = String(id);
+      if (!found.has(key)) {
+        found.set(key, {
+          id: key, name: String(name).slice(0, 160), kind,
+          detail: String(node.currency || node.timezone || node.username || node.email || '').slice(0, 120),
+          permission: 'ok'
+        });
+      }
+    }
+    for (const [k, v] of Object.entries(node)) {
+      if (/secret|token|password|api[_-]?key/i.test(k)) continue;
+      if (v && typeof v === 'object') visit(v, depth + 1);
+    }
+  };
+  visit(payload, 0);
+  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+}
+function mcpParse(text, contentType, id) {
+  const msgs = [];
+  if (String(contentType || '').includes('text/event-stream')) {
+    for (const block of String(text).split(/\r?\n\r?\n/)) {
+      const data = block.split(/\r?\n/).filter(l => l.startsWith('data:'))
+        .map(l => l.slice(5).trim()).join('\n');
+      if (data) { try { msgs.push(JSON.parse(data)); } catch {} }
+    }
+  } else {
+    const one = parseMaybeJson(text);
+    if (one) msgs.push(one);
+  }
+  const m = msgs.find(x => x && x.id === id);
+  if (!m) throw new Error('Pancake POS trả về không đúng định dạng MCP.');
+  if (m.error) throw new Error('Pancake POS báo lỗi: ' + String(m.error.message || 'không rõ').slice(0, 200));
+  return m.result;
+}
+async function discoverPancakePosScopes(c) {
+  const url = new URL(c.address);
+  if (!/\/mcp\/?$/.test(url.pathname)) url.pathname = url.pathname.replace(/\/+$/, '') + '/mcp';
+  await assertPublicHost(url.hostname);
+  let seq = 0;
+  const rpc = async (method, params, sessionId, isNotif) => {
+    const payload = { jsonrpc: '2.0', method, params };
+    if (!isNotif) payload.id = ++seq;
+    const headers = connAuthHeaders(c, url);
+    headers['Content-Type'] = 'application/json';
+    headers.Accept = 'application/json, text/event-stream';
+    headers['MCP-Protocol-Version'] = '2025-06-18';
+    if (sessionId) headers['Mcp-Session-Id'] = sessionId;
+    const { res, text } = await fetchLimited(url, {
+      method: 'POST', headers, body: JSON.stringify(payload)
+    }, 45000);
+    return { res, text, id: payload.id };
+  };
+  const init = await rpc('initialize', {
+    protocolVersion: '2025-06-18', capabilities: {},
+    clientInfo: { name: 'vitot-web', version: 'v1.191226.3' }
+  }, '', false);
+  if (init.res.status < 200 || init.res.status >= 300) {
+    throw new Error(`Chưa quét được shop Pancake POS (HTTP ${init.res.status}). Kiểm tra API Key/cách gửi khóa.`);
+  }
+  mcpParse(init.text, init.res.headers.get('content-type'), init.id);
+  const sessionId = init.res.headers.get('mcp-session-id') || '';
+  await rpc('notifications/initialized', {}, sessionId, true).catch(() => {});
+  const call = await rpc('tools/call', {
+    name: 'pos_shop', arguments: { action: 'list' }
+  }, sessionId, false);
+  if (call.res.status < 200 || call.res.status >= 300) {
+    throw new Error(`Chưa quét được shop Pancake POS (HTTP ${call.res.status}).`);
+  }
+  const result = mcpParse(call.text, call.res.headers.get('content-type'), call.id);
+  const text = Array.isArray(result && result.content)
+    ? result.content.filter(x => x && x.type === 'text').map(x => x.text || '').join('\n') : '';
+  if (result && result.isError) throw new Error('Pancake POS báo lỗi: ' + String(text || 'không rõ').slice(0, 240));
+  const sep = text.indexOf('\n---\n');
+  const payload = parseMaybeJson(sep >= 0 ? text.slice(sep + 5) : text)
+    || (result && result.structuredContent) || result;
+  if (payload && payload.success === false) {
+    throw new Error('Pancake POS báo lỗi: ' + String(payload.message || payload.error || 'không rõ').slice(0, 240));
+  }
+  return extractScopes(payload, 'shop');
+}
+async function discoverScopes(c) {
+  const kind = scopeKind(c);
+  const started = Date.now();
+  if (!kind) {
+    return { supported: false, ok: false, scopes: [], ms: 0,
+      message: 'Loại kết nối này không có danh sách shop/tài khoản để chọn.' };
+  }
+  if (c.type === 'pancake-pos') {
+    const scopes = await discoverPancakePosScopes(c);
+    return { supported: true, ok: true, scopes, ms: Date.now() - started,
+      message: scopes.length
+        ? `Quét thấy ${scopes.length} shop API Key có quyền. Admin tick đúng shop cần kết nối; app không tự chọn tất cả.`
+        : 'API Key chưa thấy shop nào. Kiểm tra quyền của khóa.' };
+  }
+  const url = new URL(c.address);
+  await assertPublicHost(url.hostname);
+  const headers = connAuthHeaders(c, url);
+  const { res, text } = await fetchLimited(url, { method: 'GET', headers }, 15000);
+  if (res.status < 200 || res.status >= 400) {
+    throw new Error(`Chưa quét được ${scopeLabel(c)} (HTTP ${res.status}). Kiểm tra địa chỉ danh sách và API Key.`);
+  }
+  const payload = parseMaybeJson(text);
+  const scopes = payload ? extractScopes(payload, kind) : [];
+  return { supported: true, ok: true, scopes, ms: Date.now() - started,
+    message: scopes.length
+      ? `Quét thấy ${scopes.length} ${scopeLabel(c)} API Key có quyền. Admin tick đúng mục cần kết nối; app không tự chọn tất cả.`
+      : `Địa chỉ API chưa trả danh sách ${scopeLabel(c)} đọc được. Nhập địa chỉ endpoint danh sách shop/tài khoản của nền tảng.` };
+}
+
+async function resolveConnInput(body, existing) {
+  if (!body.autoDetect) return { input: cleanConnInput(body, existing), detected: null, scan: null };
+  const secret = body.clearSecret ? ''
+    : (body.secret != null && String(body.secret) !== '' ? String(body.secret).trim()
+      : (existing ? existing.secret || '' : ''));
+  if (!secret) throw new Error('Nhập API Key để app tự nhận nền tảng và quét shop.');
+  const optionalName = String(body.name || '').trim();
+  // Chuỗi kết nối PostgreSQL/Neon tự nhận từ chính khóa.
+  if (/^postgres(ql)?:\/\//i.test(secret)) {
+    let host = '';
+    try { host = new URL(secret).hostname; } catch {}
+    const type = /neon\.tech$/i.test(host) ? 'neon' : 'postgres';
+    const input = cleanConnInput(Object.assign({}, body, {
+      type, name: optionalName || (existing && existing.name) || '',
+      purpose: body.purpose || (existing && existing.purpose) || 'Kết nối cơ sở dữ liệu',
+      dept: body.dept || (existing && existing.dept) || 'Toàn hệ thống',
+      address: secret, authType: 'none', headerName: '', secret
+    }), existing);
+    return { input, scan: null, detected: {
+      type, typeLabel: CONN_TYPES[type], address: maskAddress(secret),
+      authType: 'none', authLabel: 'Chuỗi kết nối trong khóa'
+    } };
+  }
+  // Mặc định Vitot: thử Pancake POS MCP bằng X-Api-Key và quét shop.
+  // Chỉ gửi khóa tới địa chỉ Pancake POS chính thức (hoặc env máy chủ),
+  // không rải khóa sang nền tảng lạ để đoán.
+  const candidate = {
+    type: 'pancake-pos',
+    address: process.env.VITOT_PANCAKE_POS_MCP_URL || 'https://mcp-pos.pancake.biz/mcp',
+    authType: 'x-api-key', headerName: '', secret
+  };
+  let scan;
+  try {
+    scan = await discoverScopes(candidate);
+  } catch (err) {
+    throw new Error('Chưa tự nhận được nền tảng từ API Key này. Kiểm tra khóa Pancake POS, hoặc mở Nâng cao để chọn nền tảng/địa chỉ/cách gửi khóa.');
+  }
+  const input = cleanConnInput(Object.assign({}, body, {
+    type: 'pancake-pos',
+    name: optionalName || (existing && existing.type === 'pancake-pos' ? existing.name : ''),
+    purpose: body.purpose || (existing && existing.purpose) || 'Đồng bộ dữ liệu shop đã chọn',
+    dept: body.dept || (existing && existing.dept) || 'Toàn hệ thống',
+    address: candidate.address, authType: 'x-api-key', headerName: '', secret
+  }), existing);
+  return { input, scan, detected: {
+    type: 'pancake-pos', typeLabel: 'Pancake POS',
+    address: candidate.address, authType: 'x-api-key',
+    authLabel: CONN_AUTH['x-api-key']
+  } };
+}
+function applyScopeScan(conn, scan, actorName) {
+  const now = new Date().toISOString();
+  const previous = new Map((conn.availableScopes || []).map(x => [String(x.id), x]));
+  const seen = new Set();
+  const merged = (scan.scopes || []).map(x => {
+    seen.add(String(x.id));
+    return Object.assign({}, previous.get(String(x.id)) || {}, x, {
+      id: String(x.id), permission: 'ok', lastSeenAt: now
+    });
+  });
+  // Shop đã chọn nhưng lần quét mới không còn thấy: giữ trong danh sách,
+  // đánh dấu mất quyền và ngừng đồng bộ, không tự xóa dữ liệu cũ.
+  for (const old of conn.availableScopes || []) {
+    if (!seen.has(String(old.id)) && (conn.selectedScopeIds || []).map(String).includes(String(old.id))) {
+      merged.push(Object.assign({}, old, { permission: 'lost' }));
+    }
+  }
+  conn.availableScopes = merged;
+  conn.selectedScopeIds = (conn.selectedScopeIds || []).map(String)
+    .filter(id => merged.some(x => String(x.id) === id));
+  conn.scopeScan = {
+    at: now, ok: !!scan.ok, supported: scan.supported !== false,
+    count: (scan.scopes || []).length, ms: scan.ms || null,
+    message: scan.message || '', by: actorName || 'Hệ thống'
+  };
+  return conn.scopeScan;
+}
+async function scanAndApply(conn, actorName) {
+  try {
+    const scan = await discoverScopes(conn);
+    if (scan.supported) applyScopeScan(conn, scan, actorName);
+    return scan;
+  } catch (err) {
+    conn.scopeScan = {
+      at: new Date().toISOString(), ok: false, supported: !!scopeKind(conn),
+      count: (conn.availableScopes || []).length, ms: null,
+      message: err.message, by: actorName || 'Hệ thống'
+    };
+    return { supported: !!scopeKind(conn), ok: false, scopes: conn.availableScopes || [], message: err.message };
+  }
+}
+function cleanSelectedScopeIds(body, conn) {
+  const raw = Array.isArray(body.selectedScopeIds) ? body.selectedScopeIds : [];
+  const allowed = new Set((conn.availableScopes || [])
+    .filter(x => x.permission === 'ok').map(x => String(x.id)));
+  const selected = [...new Set(raw.map(String))];
+  const invalid = selected.filter(id => !allowed.has(id));
+  if (invalid.length) throw new Error('Có shop/tài khoản đã chọn không còn trong danh sách quyền vừa quét. Quét lại rồi chọn lại.');
+  return selected;
+}
+function applyScopeSelection(conn, body, actorName) {
+  const before = new Set((conn.selectedScopeIds || []).map(String));
+  const selected = cleanSelectedScopeIds(body, conn);
+  const keepData = body.keepDataOnUnselect !== false;
+  conn.keepDataOnUnselect = keepData;
+  const now = new Date().toISOString();
+  const removed = [...before].filter(id => !selected.includes(id));
+  conn.removedScopes = Array.isArray(conn.removedScopes) ? conn.removedScopes : [];
+  for (const id of removed) {
+    const scope = (conn.availableScopes || []).find(x => String(x.id) === id);
+    conn.removedScopes.unshift({
+      id, name: scope ? scope.name : id, removedAt: now,
+      keepData, dataAction: keepData ? 'keep' : 'delete-requested',
+      by: actorName || 'Admin'
+    });
+  }
+  conn.removedScopes = conn.removedScopes.slice(0, 50);
+  conn.selectedScopeIds = selected;
+  return { selected, removed, keepData };
+}
+let scopeRecheckRunning = false;
+async function recheckConnectionScopes() {
+  if (scopeRecheckRunning) return;
+  scopeRecheckRunning = true;
+  try {
+    const data = connLoad();
+    let changed = false;
+    for (const conn of data.connections) {
+      if (conn.enabled === false || !scopeKind(conn) || !conn.secret) continue;
+      const dueMs = Math.max(1000, Number(process.env.VITOT_SCOPE_RECHECK_MS || 6 * 3600 * 1000));
+      const lastScan = conn.scopeScan && Date.parse(conn.scopeScan.at || '');
+      if (Number.isFinite(lastScan) && Date.now() - lastScan < dueMs) continue;
+      const beforeIds = (conn.availableScopes || []).map(x => String(x.id) + ':' + (x.permission || 'ok')).join(',');
+      const scan = await scanAndApply(conn, 'Hệ thống kiểm tra định kỳ');
+      const afterIds = (conn.availableScopes || []).map(x => String(x.id) + ':' + (x.permission || 'ok')).join(',');
+      conn.updatedAt = new Date().toISOString();
+      changed = true;
+      if (beforeIds !== afterIds || !scan.ok) {
+        connAudit(null, 'Kiểm tra quyền shop định kỳ', conn, scan.message);
+      }
+    }
+    if (changed) connSave();
+  } catch (err) {
+    console.error('[connections] kiểm tra quyền định kỳ lỗi:', err && err.message);
+  } finally { scopeRecheckRunning = false; }
+}
 async function testConnection(c) {
   const started = Date.now();
   const url = new URL(c.address);
@@ -541,15 +872,7 @@ async function testConnection(c) {
     return { ok: true, ms: Date.now() - started,
       message: 'Đọc thử: nối được tới máy chủ dữ liệu (chưa xác thực đăng nhập DB).' };
   }
-  const headers = { Accept: 'application/json, text/plain, */*', 'User-Agent': 'VitotWeb/1.0' };
-  if (c.secret) {
-    if (c.authType === 'bearer') headers.Authorization = `Bearer ${c.secret}`;
-    else if (c.authType === 'x-api-key') headers['X-Api-Key'] = c.secret;
-    else if (c.authType === 'api-key') headers[c.headerName] = c.secret;
-    else if (c.authType === 'basic') {
-      headers.Authorization = `Basic ${Buffer.from(c.secret).toString('base64')}`;
-    } else if (c.authType === 'query') url.searchParams.set('api_key', c.secret);
-  }
+  const headers = connAuthHeaders(c, url);
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 9000);
   let res;
@@ -616,15 +939,34 @@ async function handleConnections(req, res, url) {
   if (body.__err) return sendJson(req, res, 400, { error: body.__err });
   try {
     if (p === '/api/connections/test-draft' && req.method === 'POST') {
-      const draft = cleanConnInput(body, null);
+      const resolved = await resolveConnInput(body, null);
+      const draft = resolved.input;
       const result = await testConnection(draft);
-      return sendJson(req, res, 200, { ok: result.ok, result });
+      let scan = resolved.scan;
+      if (!scan && scopeKind(draft)) {
+        try { scan = await discoverScopes(draft); }
+        catch (err) { scan = { supported: true, ok: false, scopes: [], message: err.message }; }
+      }
+      return sendJson(req, res, 200, { ok: result.ok, result, scan, detected: resolved.detected });
+    }
+    if (p === '/api/connections/scan-draft' && req.method === 'POST') {
+      const resolved = await resolveConnInput(body, null);
+      const draft = resolved.input;
+      let scan = resolved.scan;
+      if (!scan) {
+        try { scan = await discoverScopes(draft); }
+        catch (err) { scan = { supported: !!scopeKind(draft), ok: false, scopes: [], message: err.message }; }
+      }
+      return sendJson(req, res, 200, { ok: scan.ok, scan, detected: resolved.detected });
     }
     if (p === '/api/connections' && req.method === 'POST') {
-      const input = cleanConnInput(body, null);
+      const resolved = await resolveConnInput(body, null);
+      const input = resolved.input;
       const now = new Date().toISOString();
       const conn = Object.assign({ id: crypto.randomUUID() }, input, {
-        lastTest: null, createdAt: now, updatedAt: now,
+        lastTest: null, availableScopes: [], selectedScopeIds: [],
+        removedScopes: [], keepDataOnUnselect: body.keepDataOnUnselect !== false,
+        scopeScan: null, createdAt: now, updatedAt: now,
         createdBy: user.name || 'Admin', updatedBy: user.name || 'Admin'
       });
       if (body.test !== false) {
@@ -635,13 +977,21 @@ async function handleConnections(req, res, url) {
           conn.lastTest = { at: now, ok: false, message: err.message };
         }
       }
+      let scan = resolved.scan;
+      if (scan && scan.supported) applyScopeScan(conn, scan, user.name || 'Admin');
+      else if (scopeKind(conn)) scan = await scanAndApply(conn, user.name || 'Admin');
+      let selection = { selected: [], removed: [], keepData: conn.keepDataOnUnselect };
+      if (scan && scan.ok && Array.isArray(body.selectedScopeIds)) {
+        selection = applyScopeSelection(conn, body, user.name || 'Admin');
+      }
       data.connections.unshift(conn);
       connAudit(user, 'Thêm cổng', conn,
-        `${CONN_TYPES[conn.type]} · ${conn.dept} · ${conn.lastTest ? conn.lastTest.message : 'Chưa kiểm tra'}`);
+        `${CONN_TYPES[conn.type]} · ${conn.dept} · ${conn.lastTest ? conn.lastTest.message : 'Chưa kiểm tra'}`
+        + (scan ? ` · ${scan.message} · Đã chọn ${selection.selected.length} ${scopeLabel(conn)}` : ''));
       connSave();
-      return sendJson(req, res, 201, Object.assign(listPayload(), { connection: publicConn(conn) }));
+      return sendJson(req, res, 201, Object.assign(listPayload(), { connection: publicConn(conn), scan, detected: resolved.detected }));
     }
-    const m = p.match(/^\/api\/connections\/([0-9a-f-]{36})(?:\/(test|toggle))?$/i);
+    const m = p.match(/^\/api\/connections\/([0-9a-f-]{36})(?:\/(test|toggle|scan|scopes))?$/i);
     if (!m) return sendJson(req, res, 404, { error: 'Không có chức năng này.' });
     const conn = data.connections.find(c => c.id === m[1]);
     if (!conn) return sendJson(req, res, 404, { error: 'Không còn cổng kết nối này.' });
@@ -655,6 +1005,31 @@ async function handleConnections(req, res, url) {
       connSave();
       return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), result }));
     }
+    if (m[2] === 'scan' && req.method === 'POST') {
+      const scan = await scanAndApply(conn, user.name || 'Admin');
+      conn.updatedAt = new Date().toISOString();
+      conn.updatedBy = user.name || 'Admin';
+      connAudit(user, 'Quét quyền shop/tài khoản', conn, scan.message);
+      connSave();
+      return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), scan }));
+    }
+    if (m[2] === 'scopes' && req.method === 'POST') {
+      if (!scopeKind(conn)) throw new Error('Loại kết nối này không có shop/tài khoản để chọn.');
+      const selection = applyScopeSelection(conn, body, user.name || 'Admin');
+      conn.updatedAt = new Date().toISOString();
+      conn.updatedBy = user.name || 'Admin';
+      const names = selection.selected.map(id => {
+        const x = (conn.availableScopes || []).find(y => String(y.id) === id);
+        return x ? x.name : id;
+      });
+      connAudit(user, 'Chọn shop/tài khoản đồng bộ', conn,
+        `Chỉ đồng bộ ${selection.selected.length} ${scopeLabel(conn)}${names.length ? ': ' + names.join(', ') : ''}`
+        + (selection.removed.length
+          ? ` · Bỏ chọn ${selection.removed.length}, ${selection.keepData ? 'giữ dữ liệu cũ' : 'yêu cầu xóa dữ liệu đã đồng bộ của mục bỏ chọn'}`
+          : ''));
+      connSave();
+      return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), selection }));
+    }
     if (m[2] === 'toggle' && req.method === 'POST') {
       conn.enabled = !!body.enabled;
       conn.updatedAt = new Date().toISOString();
@@ -664,10 +1039,34 @@ async function handleConnections(req, res, url) {
       return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn) }));
     }
     if (!m[2] && req.method === 'PUT') {
-      const input = cleanConnInput(body, conn);
+      const beforeIdentity = [conn.type, conn.address, conn.authType, conn.headerName, conn.secret].join('|');
+      const resolved = (body.autoDetect && body.secret)
+        ? await resolveConnInput(body, conn)
+        : { input: cleanConnInput(Object.assign({}, body, {
+            type: body.type || conn.type,
+            name: body.name != null && String(body.name).trim() ? body.name : conn.name,
+            purpose: body.purpose || conn.purpose,
+            dept: body.dept || conn.dept,
+            address: body.address || conn.address,
+            authType: body.authType || conn.authType,
+            headerName: body.headerName != null ? body.headerName : conn.headerName,
+            note: body.note != null ? body.note : conn.note,
+            enabled: body.enabled != null ? body.enabled : conn.enabled
+          }), conn), detected: null, scan: null };
+      const input = resolved.input;
       Object.assign(conn, input, {
         updatedAt: new Date().toISOString(), updatedBy: user.name || 'Admin'
       });
+      const afterIdentity = [conn.type, conn.address, conn.authType, conn.headerName, conn.secret].join('|');
+      let scan = resolved.scan;
+      if (scan && scan.supported) applyScopeScan(conn, scan, user.name || 'Admin');
+      else if (scopeKind(conn) && (beforeIdentity !== afterIdentity || body.scanScopes)) {
+        scan = await scanAndApply(conn, user.name || 'Admin');
+      }
+      if (Array.isArray(body.selectedScopeIds)) {
+        if (scopeKind(conn) && !conn.scopeScan) scan = await scanAndApply(conn, user.name || 'Admin');
+        applyScopeSelection(conn, body, user.name || 'Admin');
+      }
       if (body.test) {
         try {
           const r = await testConnection(conn);
@@ -679,7 +1078,7 @@ async function handleConnections(req, res, url) {
       connAudit(user, 'Sửa cổng', conn,
         `${CONN_TYPES[conn.type]} · ${conn.dept}${body.secret ? ' · đã thay API Key' : ''}${body.clearSecret ? ' · đã xóa API Key' : ''}`);
       connSave();
-      return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn) }));
+      return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), scan, detected: resolved.detected }));
     }
     if (!m[2] && req.method === 'DELETE') {
       if (body.confirm !== true) return sendJson(req, res, 400, { error: 'Cần xác nhận xóa cổng kết nối.' });
@@ -837,6 +1236,12 @@ const server = http.createServer((req, res) => {
     });
   });
 });
+
+const SCOPE_RECHECK_MS = Math.max(1000,
+  Number(process.env.VITOT_SCOPE_RECHECK_MS || 6 * 3600 * 1000));
+setTimeout(() => { recheckConnectionScopes().catch(() => {}); },
+  Math.min(SCOPE_RECHECK_MS, 60000)).unref();
+setInterval(() => { recheckConnectionScopes().catch(() => {}); }, SCOPE_RECHECK_MS).unref();
 
 server.listen(PORT, HOST, () => {
   console.log(`Vitot Web Service đang chạy tại http://${HOST}:${PORT}`);
