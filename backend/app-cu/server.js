@@ -2198,7 +2198,10 @@ async function dbEnsureSalePromosSchema() {
    quản lí, trưởng nhóm phía Sale). Sale thường chỉ xem + lấy ảnh. */
 function isPromoManagerU(u) {
   if (!u) return false;
-  if (isAdmin(u) || isSaleSupervisorU(u)) return true;
+  /* v53: June Quản trị + vai trò Admin (dept không phải admin)
+     tạo chương trình Sale ngay tại màn đang xem như Admin. */
+  if (isAdmin(u) || isDirector(u) || isSaleSupervisorU(u)) return true;
+  if (u.dept === 'quantri' && /\badmin\b/i.test(String(u.role || ''))) return true;
   return (u.dept === 'sale' || u.dept === 'other') && /quản l[íy]|trưởng nhóm|team lead/i.test((u.role || '') + ' ' + (u.boPhan || ''));
 }
 function promoStatusOf(r, today) {
@@ -2265,7 +2268,7 @@ function promoValidate(b) {
   const photoUrl = String(b.photoUrl || '').trim().slice(0, 500);
   if (photoFileId && !/^[\w-]{4,200}$/.test(photoFileId)) return { error: 'Ảnh chương trình không hợp lệ.' };
   return { value: { productName, priceRegular, pricePromo, startsOn, endsOn, status,
-    note: String(b.note || '').trim().slice(0, 1000), photoFileId, photoUrl: photoFileId ? photoUrl : '' } };
+    note: String(b.note || '').trim().slice(0, 1000), photoFileId, photoUrl: /^https?:\/\//i.test(photoUrl) ? photoUrl : '' } };
 }
 
 /* ---- MODULE 3 (.91): SALE → POSTGRESQL (đặc tả Mục 3.3 + Module 3) ----
@@ -20409,7 +20412,7 @@ async function api(req, res, url) {
     }
     /* Chương trình Sale khẩn cấp: xem mọi Sale, quản trị Admin/quản lí. */
     if (p === '/api/sale/promos' && method === 'GET' && emergencyActive('sale')) {
-      if (!canView(user, 'sale-programs') && !isAdmin(user)) return send(res, 403, { error: 'Bạn chưa được cấp quyền xem chương trình Sale.' });
+      if (!canView(user, 'sale-programs') && !isPromoManagerU(user)) return send(res, 403, { error: 'Bạn chưa được cấp quyền xem chương trình Sale.' });
       await ensureSaleStore().catch(() => {}); await maybeRefreshSaleStore().catch(() => {});
       const today = todayKey();
       let list = await emergencyPromos().catch(() => []);
@@ -25101,7 +25104,8 @@ async function adminRevFlows(tk) {
      Mọi Sale xem + lấy ảnh gửi khách; Admin/quản lí Sale thêm, sửa,
      kết thúc, xóa mềm có vết. Thêm mới báo toàn bộ Sale. */
   if (p === '/api/sale/promos' && method === 'GET') {
-    if (!needFeature(req, res, 'sale-programs')) return;
+    if (!isPromoManagerU(user) && !canDo(user, 'sale-programs'))
+      return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
     await saleReadPrep();
     const today = todayKey();
     const dbReady = await dbEnsureSalePromosSchema();
