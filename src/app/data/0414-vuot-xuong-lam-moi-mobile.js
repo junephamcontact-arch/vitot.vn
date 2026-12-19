@@ -1,9 +1,9 @@
 "use strict";
-/* v73 June 20/12/2026: Mobile ở đầu trang vuốt xuống tiếp thì
-   tự làm mới dữ liệu. Không tải lại trang, không đổi route/màn/
-   bộ lọc; chỉ gọi nạp dữ liệu thật và giữ vị trí cuộn hiện tại. */
+/* v78 June 20/12/2026: Mobile kéo xuống chỉ vẽ lại màn hình
+   từ dữ liệu đang có trong bộ nhớ. Không gọi POS, Neon hay API;
+   giữ nguyên route/màn/bộ lọc/vị trí cuộn. */
 (function(){
-  var startX=0,startY=0,pulling=false,refreshing=false,dy=0,lastRefreshAt=0;
+  var startX=0,startY=0,pulling=false,refreshing=false,dy=0;
   var el=null;
   function indicator(){
     if(el&&document.body.contains(el))return el;
@@ -47,34 +47,26 @@
   }
   function refresh(){
     if(refreshing)return;
-    if(Date.now()-lastRefreshAt<10000){
-      show("Vừa làm mới dữ liệu",54,false);
-      setTimeout(hide,900);return;
-    }
-    lastRefreshAt=Date.now();
     refreshing=true;
     var y=window.scrollY||0;
     var c=document.getElementById("content");
     var cy=c?c.scrollTop||0:0;
-    var started=Date.now();
-    show("Đang làm mới dữ liệu…",54,true);
-    var done=function(){
-      var wait=Math.max(0,450-(Date.now()-started));
-      setTimeout(function(){
-        if(c&&document.body.contains(c))c.scrollTop=cy;
-        window.scrollTo(0,y);
-        hide();refreshing=false;
-      },wait);
-    };
+    show("Đang làm mới màn hình…",54,true);
+    /* Chỉ render lại state hiện có. Cờ này chặn các panel tự nạp
+       nền khi render (đo Neon/Drive) để kéo xuống tạo 0 lượt API. */
+    window.vitotUiRefreshOnly=true;
     try{
-      /* v75: nạp tuần tự, hồ Ship sau cùng. Chạy song song khiến
-         dữ liệu chung về muộn ghi đè mất thông tin đơn vừa nạp. */
-      var p=Promise.resolve();
-      if(window.vitotReloadData)p=p.then(function(){return window.vitotReloadData();});
-      if(window.vitotLoadShipPool89)p=p.then(function(){return window.vitotLoadShipPool89(true);});
-      if(p&&typeof p.then==="function")p.then(done,done);
-      else setTimeout(done,700);
-    }catch(e){done();}
+      if(typeof renderNav==="function")renderNav();
+      if(typeof renderScreen==="function")
+        renderScreen({preserve:true});
+    }catch(e){}
+    window.vitotUiRefreshOnly=false;
+    requestAnimationFrame(function(){
+      var nc=document.getElementById("content");
+      if(nc)nc.scrollTop=cy;
+      window.scrollTo(0,y);
+      setTimeout(function(){hide();refreshing=false;},180);
+    });
   }
   document.addEventListener("touchstart",function(e){
     if(refreshing||e.touches.length!==1||blocked(e.target)
@@ -92,7 +84,7 @@
     }
     if(dy>8){
       e.preventDefault();
-      show(dy>=72?"Thả để làm mới dữ liệu":"Kéo để làm mới",
+      show(dy>=72?"Thả để làm mới màn hình":"Kéo để làm mới",
         Math.min(54,dy*0.62),false);
     }
   },{passive:false});

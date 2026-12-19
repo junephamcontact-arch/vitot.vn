@@ -12,7 +12,7 @@
     return (n/1073741824).toFixed(2).replace(".",",")+" GB";
   }
   function load(force){
-    if(busy||(!force&&report&&Date.now()-loadedAt<30000))return;
+    if(window.vitotUiRefreshOnly||busy||(!force&&report&&Date.now()-loadedAt<30000))return;
     busy=true;
     window.vitotApiFetch("/api/connections/neon-transfer")
       .then(function(j){report=j;loadedAt=Date.now();})

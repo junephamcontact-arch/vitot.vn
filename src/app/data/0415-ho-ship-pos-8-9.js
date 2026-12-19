@@ -163,26 +163,50 @@
   window.vitotShipClaim89=claim;
 
   function unclaim(code){
-    var raw=String(code||"").replace(/^#/,"").trim(),id=Number(raw);
-    var old=(state.orders||[]).filter(function(o){return String(o.code)===raw;})[0];
-    if(!old||old.ship!==MY_SHIP){toast("err","Đơn "+raw+" không nằm trong Đơn của tôi.");return;}
+    var raw=String(code||"").replace(/\D/g,""),id=Number(raw);
+    if(!id){toast("err","Chưa hủy giữ được: mã đơn không hợp lệ.");return;}
+    var old=(state.orders||[]).filter(function(o){
+      return Number(String(o.code||"").replace(/\D/g,""))===id;})[0]||{};
+    var me=window.VITOT_AUTH_USER||{};
+    var myName=me.name||(typeof MY_SHIP!=="undefined"?MY_SHIP:"");
+    var isShip=me.dept==="ship"||state.dept==="ship";
+    if(isShip&&old.ship&&myName&&old.ship!==myName){
+      toast("err","Đơn "+raw+" đang được Ship "+old.ship+" giữ — bạn chỉ hủy giữ đơn của mình.");
+      return;
+    }
     openModal("Hủy giữ đơn "+raw+"?",
       "Đơn rời Đơn của tôi và quay về hồ Đang đóng hàng/Chờ chuyển hàng. Thao tác này không hủy đơn trên POS.",
-      '<div class="d-row"><span>Khách</span><b>'+esc(old.cust||"")+(old.phone?" · "+esc(old.phone):"")+'</b></div>',
+      '<div class="d-row"><span>Khách</span><b>'+esc(old.cust||"")+(old.phone?" · "+esc(old.phone):"")+'</b></div>'
+      +(old.state?'<div class="d-row"><span>Trạng thái</span><b>'+esc(old.state)+'</b></div>':""),
       "Hủy giữ",function(){
+        var ok=document.getElementById("modalOk");
+        if(ok){ok.disabled=true;ok.textContent="Đang hủy giữ…";}
         window.vitotApiFetch("/api/legacy/ship-pos/unclaim",{orderId:id})
         .then(function(){
           closeModal();
-          state.orders=(state.orders||[]).filter(function(o){return String(o.code)!==raw;});
-          lastGood=state.orders.slice();renderScreen();
+          state.orders=(state.orders||[]).filter(function(o){
+            return Number(String(o.code||"").replace(/\D/g,""))!==id;});
+          lastGood=state.orders.slice();
+          if(typeof renderScreen==="function")renderScreen({preserve:true});
           toast("ok","Đã hủy giữ đơn "+raw+" — đơn đã quay về hồ Ship");
           return load(true);
         }).catch(function(e){
-          closeModal();notifyClaimError(raw,e);return load(true);
+          closeModal();
+          var msg=(e&&e.message)||"máy chủ chưa trả lý do";
+          toast("err","Chưa hủy giữ được đơn "+raw+": "+msg);
+          return load(true);
         });
       });
   }
   window.vitotShipUnclaim=unclaim;
+
+  document.addEventListener("click",function(e){
+    var x=e.target&&e.target.closest?e.target.closest(".ship-unhold-x"):null;
+    if(!x)return;
+    e.preventDefault();e.stopPropagation();
+    var card=x.closest?x.closest("[data-ship-code]"):null;
+    unclaim(x.getAttribute("data-arg")||(card&&card.getAttribute("data-ship-code"))||"");
+  },true);
 
   /* Nút Giữ đơn phải qua máy chủ kiểm tra status 8/9 + người giữ,
      không còn đổi trạng thái cục bộ rồi mất khi làm mới. */
@@ -193,7 +217,7 @@
       if(kind==="ship-hold"&&state.dept==="ship"){
         claim(arg,true);return;
       }
-      if(kind==="ship-unhold"&&state.dept==="ship"){
+      if(kind==="ship-unhold"){
         unclaim(arg);return;
       }
       return origHandleAct(kind,arg,label,el);

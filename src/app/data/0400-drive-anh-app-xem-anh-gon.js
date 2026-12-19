@@ -533,7 +533,7 @@
     connCardsHTML=function(overview){
       var h=origConnCards(overview);
       if(overview)return h;
-      if(!driveLoaded&&!driveBusy
+      if(!window.vitotUiRefreshOnly&&!driveLoaded&&!driveBusy
           &&document.body.classList.contains("authed")){
         driveLoaded=true;
         setTimeout(function(){
