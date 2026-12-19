@@ -1043,6 +1043,19 @@
         var ord=(state.orders||[]).filter(function(o){
           return o.stage==="done"&&(!shipName||o.ship===shipName);})[0];
         if(ord)body={action:"order-transition",id:ord.code,to:"ĐÃ THU TIỀN"};
+      }else if(/^(Thêm|Sửa) nhân sự$/.test(String(label||""))
+          ||/^form:(Thêm|Sửa) nhân sự$/.test(kind)){
+        /* v43: nhân sự ghi thật Neon Nhân viên qua staff-upsert,
+           không chỉ snapshot riêng bị applyPeople ghi đè khi tải lại. */
+        var f=fields||{};
+        if(f.name)body={action:"staff-upsert",name:f.name,
+          origName:f.__origName||"",dept:f.dept||"",role:f.role||"",
+          phone:f.phone||"",dob:f.dob||"",address:f.address||"",
+          gmail:f.gmail||"",joined:f.joined||"",
+          employmentStatus:f.employmentStatus||"",
+          workForm:f.workForm||"",workTime:f.workTime||"",
+          contractType:f.contractType||"",contractEnd:f.contractEnd||"",
+          docDue:f.docDue||"",base:f.base||""};
       }else if(kind==="ship-result"||kind==="ship-result-reason"){
         var parts=String(arg||"").split("|");
         var to=/Hoàn/.test(parts[1]||"")?"HOÀN"
@@ -1054,7 +1067,15 @@
     if(!body)return;
     window.vitotApiFetch("/api/workflow",body).then(function(j){
       if(j&&j.records)workflow=j;
-    }).catch(function(){/* snapshot dùng chung vẫn giữ trạng thái demo */});
+      if(body.action==="staff-upsert"&&typeof toast==="function")
+        toast("ok","Đã lưu nhân sự vào database"
+          +(j&&j.neon?" Neon Nhân viên":""));
+      if(body.action==="staff-upsert")load(true);
+    }).catch(function(e){
+      if(body.action==="staff-upsert"&&typeof toast==="function")
+        toast("err","Chưa lưu được nhân sự vào database: "
+          +(e.message||e));
+    });
   }
   var UI_KINDS={go:1,"ws-cal-nav":1,"ws-week-step":1,"kpi-period-step":1,
     "rev3-step":1,"rev3-mode":1,"report-date-step":1,"report-date-today":1,
@@ -1199,6 +1220,7 @@
   window.handleAct=handleAct;
   var origOpenModal=openModal;
   openModal=function(title,sub,bodyHTML,okLabel,onOk){
+    var origFields={};
     var wrapped=onOk?function(){
       var fields={};
       document.querySelectorAll("#modalBody [data-field]").forEach(function(w){
@@ -1206,6 +1228,7 @@
         var input=w.querySelector("input,select,textarea");
         if(input&&!/pin|password/i.test(key))fields[key]=input.value;
       });
+      if(origFields.name)fields.__origName=origFields.name;
       var out=onOk();
       if(!/PIN/i.test(String(title||""))){
         persist("form:"+String(title||"").slice(0,60),
@@ -1215,7 +1238,13 @@
       }
       return out;
     }:null;
-    return origOpenModal(title,sub,bodyHTML,okLabel,wrapped);
+    var modalOut=origOpenModal(title,sub,bodyHTML,okLabel,wrapped);
+    document.querySelectorAll("#modalBody [data-field]").forEach(function(w){
+      var key=w.getAttribute("data-field");
+      var input=w.querySelector("input,select,textarea");
+      if(input&&!/pin|password/i.test(key))origFields[key]=input.value;
+    });
+    return modalOut;
   };
   window.openModal=openModal;
   document.addEventListener("change",function(e){

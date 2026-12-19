@@ -657,6 +657,14 @@ function connSave() {
       });
   }
 }
+async function connSaveAndWait() {
+  connSave();
+  await connSaveQueue;
+  if (CONN_DURABLE && (!connDurableReady || connDurableError))
+    throw new Error('Chưa ghi bền được vào Neon: '
+      + (connDurableError || 'kho bền chưa sẵn sàng'));
+  return { durable: CONN_DURABLE && connDurableReady, mode: CONN_DURABLE ? 'neon' : 'file-tam' };
+}
 function connAudit(actor, action, conn, detail) {
   const data = connLoad();
   data.audit.unshift({
@@ -1244,6 +1252,15 @@ function neonWhereByKey(meta, key, params) {
   params.push(key.__ctid);
   return `ctid = $${params.length}::tid`;
 }
+function neonSanitizeRow(row) {
+  if (!row || typeof row !== 'object') return row;
+  const out = {};
+  for (const [k, v] of Object.entries(row)) {
+    if (/^(pin|pin_hash|password|password_hash|secret|token|hash|api_key|pos_key|credential)$/i.test(k)) continue;
+    out[k] = v;
+  }
+  return out;
+}
 async function neonListRows(c, tableId, limit, offset) {
   const meta = await neonTableMeta(c, tableId);
   const lim = Math.min(200, Math.max(1, Number(limit) || 50));
@@ -1256,7 +1273,7 @@ async function neonListRows(c, tableId, limit, offset) {
     `SELECT *${ctidCol} FROM ${qualified}${order} LIMIT $1 OFFSET $2`, [lim, off], meta.db || undefined);
   const countRows = await neonQuery(c, `SELECT count(*)::bigint AS n FROM ${qualified}`, [], meta.db || undefined);
   return { table: meta.id, columns: meta.columns, primaryKey: meta.primaryKey,
-    isView: meta.isView, rows, total: Number(countRows[0] && countRows[0].n) || 0,
+    isView: meta.isView, rows: rows.map(neonSanitizeRow), total: Number(countRows[0] && countRows[0].n) || 0,
     limit: lim, offset: off };
 }
 function neonCleanValues(meta, values) {
@@ -1278,7 +1295,7 @@ async function neonInsertRow(c, tableId, values) {
     `INSERT INTO ${qualified} (${cols.map(quoteIdent).join(', ')}) `
     + `VALUES (${cols.map((_, i) => '$' + (i + 1)).join(', ')}) RETURNING *`,
     cols.map(k => vals[k]), meta.db || undefined);
-  return { table: meta.id, row: rows[0] || null };
+  return { table: meta.id, row: neonSanitizeRow(rows[0] || null) };
 }
 async function neonUpdateRow(c, tableId, key, values) {
   const meta = await neonTableMeta(c, tableId);
@@ -1292,7 +1309,7 @@ async function neonUpdateRow(c, tableId, key, values) {
     `UPDATE ${qualified} SET ${cols.map((k, i) => `${quoteIdent(k)} = $${i + 1}`).join(', ')} `
     + `WHERE ${where} RETURNING *`, params, meta.db || undefined);
   if (!rows.length) throw new Error('Không còn dòng này trong bảng (có thể đã bị xóa).');
-  return { table: meta.id, row: rows[0] };
+  return { table: meta.id, row: neonSanitizeRow(rows[0]) };
 }
 async function neonDeleteRow(c, tableId, key) {
   const meta = await neonTableMeta(c, tableId);
@@ -1302,7 +1319,7 @@ async function neonDeleteRow(c, tableId, key) {
   const rows = await neonQuery(c,
     `DELETE FROM ${qualified} WHERE ${where} RETURNING *`, params, meta.db || undefined);
   if (!rows.length) throw new Error('Không còn dòng này trong bảng (có thể đã bị xóa).');
-  return { table: meta.id, row: rows[0] };
+  return { table: meta.id, row: neonSanitizeRow(rows[0]) };
 }
 /* Chẩn đoán 4 Neon cho Admin/Giám đốc: chỉ metadata + quyền + độ trễ,
    không trả chuỗi kết nối, không đọc giá trị PIN. Quyền ghi suy từ
@@ -1347,6 +1364,81 @@ async function neonWriteTest(c) {
     if (client) client.release();
     await pool.end().catch(()=>{});
   }
+}
+const ENV_NEON_SOURCES = {
+  sale: ['Sale', 'DATABASE_URL_SALE'], kho: ['Kho', 'DATABASE_URL_KHO'],
+  ship: ['Ship', 'DATABASE_URL_SHIP'], nhanvien: ['Nhân viên', 'DATABASE_URL_NHAN_VIEN']
+};
+function envNeonConn(key) {
+  const spec = ENV_NEON_SOURCES[String(key || '').toLowerCase()];
+  if (!spec) return null;
+  const secret = String(process.env[spec[1]] || '').trim();
+  if (!/^postgres(ql)?:\/\//i.test(secret)) return null;
+  return { id: 'env-' + String(key).toLowerCase(), name: 'Neon ' + spec[0] + ' · env',
+    dept: spec[0], purpose: spec[0], type: 'neon', secret, address: secret,
+    enabled: true, envSource: true };
+}
+const STAFF_DEPT_LABELS = { admin:'Admin', giamdoc:'Giám đốc', sale:'Sale', kho:'Kho',
+  vandon:'Vận đơn', ship:'Giao hàng', thungan:'Thu ngân', ketoan:'Kế toán',
+  'ketoan-th':'Kế toán tổng hợp', ketoanth:'Kế toán tổng hợp',
+  'ketoan-nb':'Kế toán nội bộ', ketoannb:'Kế toán nội bộ', hcns:'HCNS',
+  quantri:'Quản trị & Tối ưu', mkt:'MKT Ads', shopee:'Shopee' };
+function staffDeptLabel(v) {
+  const raw = String(v || '').trim();
+  return STAFF_DEPT_LABELS[raw.toLowerCase()] || raw || 'Sale';
+}
+/* v43: tạo/sửa/xóa nhân sự ghi THẬT bảng staff Neon Nhân viên
+   (env), chờ ghi xong mới báo thành công. Không đụng cột pin khi
+   sửa; tạo mới pin rỗng = Chưa đặt, Admin cấp PIN tạm sau. Xóa là
+   xóa dòng đúng legacy_id/tên+bộ phận, chỉ khi confirm (route đã
+   bắt confirm ở workflow). Trả null khi chưa gắn env để workflow
+   vẫn lưu hộp bền và báo rõ storage. */
+async function neonStaffWrite(action, rec, body) {
+  const c = envNeonConn('nhanvien');
+  if (!c) return null;
+  await neonQuery(c, `CREATE TABLE IF NOT EXISTS staff (
+    id bigserial PRIMARY KEY, row_no int NOT NULL DEFAULT 0,
+    legacy_id text NOT NULL UNIQUE, full_name text NOT NULL DEFAULT '',
+    dept text NOT NULL DEFAULT '', role text NOT NULL DEFAULT '',
+    pin text NOT NULL DEFAULT '', status text NOT NULL DEFAULT '',
+    phone text NOT NULL DEFAULT '')`);
+  await neonQuery(c, "ALTER TABLE staff ADD COLUMN IF NOT EXISTS phone text NOT NULL DEFAULT ''");
+  const name = String(rec.name || body.name || '').trim();
+  const dept = staffDeptLabel(rec.dept || body.dept);
+  const origName = String(body.origName || '').trim();
+  if (action === 'delete') {
+    let rows = await neonQuery(c,
+      'DELETE FROM staff WHERE legacy_id = $1 RETURNING legacy_id, full_name, dept',
+      [String(rec.legacyId || rec.id || '')]);
+    if (!rows.length && name) rows = await neonQuery(c,
+      'DELETE FROM staff WHERE full_name = $1 AND dept = $2 RETURNING legacy_id, full_name, dept',
+      [name, dept]);
+    return { source: 'neon-nhanvien', deleted: rows.length,
+      legacyId: rows[0] ? rows[0].legacy_id : '' };
+  }
+  const status = /nghỉ|nghi/i.test(String(rec.status || body.status || body.employmentStatus || ''))
+    ? 'Nghỉ' : 'Đang làm';
+  const role = String(rec.role || body.role || '').trim();
+  const phone = String(rec.phone || body.phone || '').trim();
+  let rows = await neonQuery(c,
+    `UPDATE staff SET full_name=$1, dept=$2, role=$3, status=$4, phone=$5
+     WHERE legacy_id=$6 RETURNING legacy_id, row_no`,
+    [name, dept, role, status, phone, String(rec.legacyId || rec.id || '')]);
+  if (!rows.length && (origName || name)) rows = await neonQuery(c,
+    `UPDATE staff SET full_name=$1, dept=$2, role=$3, status=$4, phone=$5
+     WHERE full_name=$6 AND dept=$2 RETURNING legacy_id, row_no`,
+    [name, dept, role, status, phone, origName || name]);
+  if (rows.length) return { source: 'neon-nhanvien', created: false,
+    legacyId: rows[0].legacy_id, rowNo: Number(rows[0].row_no) || null };
+  const mx = await neonQuery(c, 'SELECT COALESCE(MAX(row_no),1) AS m FROM staff');
+  const rowNo = (Number(mx[0] && mx[0].m) || 1) + 1;
+  const legacyId = 'staff-r' + rowNo;
+  rows = await neonQuery(c,
+    `INSERT INTO staff (row_no, legacy_id, full_name, dept, role, pin, status, phone)
+     VALUES ($1,$2,$3,$4,$5,'',$6,$7) RETURNING legacy_id, row_no`,
+    [rowNo, legacyId, name, dept, role, status, phone]);
+  return { source: 'neon-nhanvien', created: true,
+    legacyId: rows[0].legacy_id, rowNo: Number(rows[0].row_no) || rowNo };
 }
 async function neonHealthOne(c, source) {
   const started = Date.now();
@@ -3109,7 +3201,7 @@ function wfPublic(w,user,data){
   }
   /* Lương + hồ sơ HCNS chỉ hcns/admin/giamdoc; nhân viên thường chỉ
      thấy đơn nghỉ của chính mình trong workflow dùng chung. */
-  const hrRead=HR_READ_DEPTS.includes(user.dept);
+  const hrRead=HR_READ_DEPTS.includes(user.dept)||!!user.admin||!!user.director;
   const leaves=w.leaves.filter(x=>!x.deleted)
     .filter(x=>hrRead||x.createdBy===user.name||x.name===user.name)
     .slice(0,100).map(hrLeavePublic);
@@ -3144,7 +3236,7 @@ async function wfAuth(req,res){
   return user;
 }
 const WF_ADMIN=['admin','giamdoc'];
-function wfCan(user,depts){return WF_ADMIN.includes(user.dept)||depts.includes(user.dept);}
+function wfCan(user,depts){return !!user.admin||WF_ADMIN.includes(user.dept)||depts.includes(user.dept);}
 /* ---------- HCNS thật v20: gộp Neon (đệm 15p) + workflow/settings ----------
    Gộp SAU collectDatasets trên bản sao rows nên sửa HCNS hiện ngay ở
    lượt /api/data kế tiếp mà không kéo Neon/POS lại, không phá đệm.
@@ -3439,7 +3531,7 @@ async function handleWorkflow(req,res,url){
     'leave-create','leave-decide','leave-delete'];
   if(HR_ACTIONS.includes(act)){
     const bad=(st,msg)=>{const e=new Error(msg);e.status=st;throw e;};
-    const hrWrite=HR_WRITE_DEPTS.includes(user.dept);
+    const hrWrite=HR_WRITE_DEPTS.includes(user.dept)||!!user.admin;
     const needWrite=()=>{if(!hrWrite)bad(403,'Chỉ HCNS/Admin ghi dữ liệu nhân sự. Giám đốc chỉ xem.');};
     const needConfirm=what=>{
       if(body.confirm!==true)bad(400,what+' cần xác nhận trước (confirm:true).');
@@ -3450,7 +3542,7 @@ async function handleWorkflow(req,res,url){
       rec.history.push({at:now,actor:user.name,dept:user.dept,action,detail:String(detail||'').slice(0,300)});
       rec.history=rec.history.slice(-50);
     };
-    const deleteRecord=(list,label,match)=>{
+    const deleteRecord=(list,label,match,defer)=>{
       needConfirm('Xóa '+label);
       let rec=hrFindRecord(list,body)||list.find(x=>match&&match(x));
       if(!rec){
@@ -3464,6 +3556,7 @@ async function handleWorkflow(req,res,url){
       rec.deleteReason=hrCleanText(body.reason,300);
       touch(rec,act,rec.deleteReason);
       wfLog(w,user,act,'Xóa '+label+' '+(rec.name||rec.id),rec.deleteReason);
+      if(defer)return rec;
       connSave();
       return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data)});
     };
@@ -3471,9 +3564,20 @@ async function handleWorkflow(req,res,url){
       hrRejectSensitive(body);
       if(act==='staff-upsert'||act==='staff-delete'){
         needWrite();
-        if(act==='staff-delete'||body.delete===true)
-          return deleteRecord(w.staff,'nhân sự',x=>hrSamePerson(x,body));
+        if(act==='staff-delete'||body.delete===true){
+          needConfirm('Xóa nhân sự');
+          const cur=hrFindRecord(w.staff,body)
+            ||w.staff.find(x=>body.name&&hrSamePerson(x,body))
+            ||{id:hrCleanText(body.id||body.staffId,80),name:hrCleanText(body.name,120),
+               dept:hrCleanText(body.dept,60)};
+          const neon=await neonStaffWrite('delete',cur,body);
+          const rec=deleteRecord(w.staff,'nhân sự',x=>hrSamePerson(x,body),true);
+          const storage=await connSaveAndWait();
+          clearDataCache();
+          return sendJson(req,res,200,{ok:true,record:rec,neon,storage,...wfPublic(w,user,data)});
+        }
         let rec=hrFindRecord(w.staff,body)
+          ||w.staff.find(x=>body.origName&&hrSamePerson(x,{name:body.origName,dept:body.dept}))
           ||w.staff.find(x=>body.name&&hrSamePerson(x,body));
         const created=!rec;
         if(created){
@@ -3520,11 +3624,19 @@ async function handleWorkflow(req,res,url){
           put('keyStatus',hrStatusText(body.keyStatus,'Đã cài','Chưa cài'));
         if(!fields.name&&!rec.name)bad(400,'Thiếu tên nhân sự.');
         Object.assign(rec,fields,{staffId:rec.id,deleted:false});
+        /* v43 ghi thật Neon Nhân viên + chờ hộp bền, lỗi thì báo
+           đích danh thay vì toast thành công giả. */
+        const neon=await neonStaffWrite('upsert',rec,body);
+        if(neon&&neon.legacyId){rec.legacyId=neon.legacyId;
+          if(!rec.id||/^NV-/.test(rec.id))rec.id=neon.legacyId;
+          rec.staffId=rec.id;}
         touch(rec,act,Object.keys(fields).join(', '));
         wfLog(w,user,act,(created?'Thêm nhân sự ':'Sửa nhân sự ')+rec.name,
-          [rec.dept,rec.role,Object.keys(fields).join(', ')].filter(Boolean).join(' · '));
-        connSave();
-        return sendJson(req,res,created&&!body.id?201:200,{ok:true,record:rec,...wfPublic(w,user,data)});
+          [rec.dept,rec.role,neon?'Neon Nhân viên':'hộp bền workflow'].filter(Boolean).join(' · '));
+        const storage=await connSaveAndWait();
+        clearDataCache();
+        return sendJson(req,res,created&&!body.id?201:200,
+          {ok:true,record:rec,neon,storage,...wfPublic(w,user,data)});
       }
       if(act==='contract-upsert'||act==='contract-delete'){
         needWrite();
@@ -4196,8 +4308,8 @@ async function handleConnections(req, res, url) {
     try { user = await resolveSessionUser(req, sess); } catch { user = null; }
     if (!user) return sendJson(req, res, 401, { error: 'Phiên đã hết hạn, nhập PIN để đăng nhập lại.', code: 'SESSION_EXPIRED' });
   }
-  const isAdminUser = !!user.admin;
-  const canRead = isAdminUser || !!user.director;
+  const isAdminUser = !!user.admin || user.dept === 'admin';
+  const canRead = isAdminUser || !!user.director || user.dept === 'giamdoc';
   if (!canRead) return sendJson(req, res, 403, { error: 'Chỉ Admin mới quản lí cổng kết nối.' });
   if (req.method !== 'GET') {
     if (!isAdminUser) return sendJson(req, res, 403, { error: 'Chỉ Admin mới thêm/sửa cổng kết nối. Giám đốc xem tổng quan.' });
@@ -4374,10 +4486,14 @@ async function handleConnections(req, res, url) {
       return sendJson(req, res, 201, Object.assign(listPayload(), { connection: publicConn(conn), scan, detected: resolved.detected }));
     }
 
-    const dbm = p.match(/^\/api\/connections\/([0-9a-f-]{36})\/db\/rows(?:\/(insert|update|delete))?$/i);
+    /* v43: CRUD đủ 4 Neon env (env-sale/kho/ship/nhanvien) + cổng
+       Admin gắn (UUID), full theo quyền khóa; Giám đốc chỉ đọc. */
+    const dbm = p.match(/^\/api\/connections\/(env-(?:sale|kho|ship|nhanvien)|[0-9a-f-]{36})\/db\/rows(?:\/(insert|update|delete))?$/i);
     if (dbm) {
-      const conn = data.connections.find(c => c.id === dbm[1]);
-      if (!conn) return sendJson(req, res, 404, { error: 'Không còn cổng kết nối này.' });
+      const conn = dbm[1].startsWith('env-')
+        ? envNeonConn(dbm[1].slice(4))
+        : data.connections.find(c => c.id === dbm[1]);
+      if (!conn) return sendJson(req, res, 404, { error: 'Nguồn Neon này chưa gắn chuỗi kết nối trên máy chủ.' });
       if (conn.type !== 'neon' && conn.type !== 'postgres') {
         return sendJson(req, res, 400, { error: 'Cổng này không phải Neon/PostgreSQL.' });
       }
@@ -4389,7 +4505,7 @@ async function handleConnections(req, res, url) {
          khi kết nối) thì quét lại một lượt để tự nhận vào danh sách
          rồi thao tác luôn. Bảng không tồn tại/khóa không có quyền
          sẽ bị neonTableMeta báo đích danh. */
-      const known = (conn.availableScopes || []).some(x =>
+      const known = conn.envSource || (conn.availableScopes || []).some(x =>
         String(x.id) === tableId || String(x.id).endsWith('.' + tableId));
       if (!known) {
         await scanAndApply(conn, 'Hệ thống quét bảng Neon');
@@ -4418,7 +4534,7 @@ async function handleConnections(req, res, url) {
       }
       connAudit(user, action, conn, `Bảng ${tableId}`);
       conn.updatedAt = new Date().toISOString();
-      connSave();
+      await connSaveAndWait();
       clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       dataCache.clear(); /* số màn liên quan lấy lại ngay */
       return sendJson(req, res, 200, Object.assign(listPayload(), { ok: true, ...out }));
