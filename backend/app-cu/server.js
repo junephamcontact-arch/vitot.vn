@@ -14418,19 +14418,26 @@ function shipClaimProofRequired(c) {
   return !!c && shipClaimMethod(c) === 'reserve'
     && !(c.proofPhotoId != null || String(c.proofFileId || '') || String(c.proofAt || ''));
 } /* v2.201226.5 June: quét trực tiếp Chờ chuyển hàng mở 4 nút ngay;
-     nhấn Giữ đơn phải chụp/lưu ảnh xong mới mở xác nhận POS. */
+     nhấn Giữ đơn phải chụp ảnh mới mở xác nhận POS.
+     v2.201226.8 June: chụp xong mở luôn, KHÔNG chờ lưu Drive —
+     proofAt là giờ CHỤP (tín hiệu proof-captured ghi pickedAt +
+     proofAt ngay), ảnh tải nền gắn proofPhotoId/proofFileId sau. */
+function shipClaimProofPending(c) {
+  return !!c && shipClaimMethod(c) === 'reserve' && !!String(c.pickedAt || '')
+    && c.proofPhotoId == null && !String(c.proofFileId || '');
+}
 function shipClaimResultReady(c) {
   return !!c && shipClaimPicked(c) && !shipClaimProofRequired(c);
 }
 function shipClaimResultGate(c) {
   if (!c) return { status: 409, error: 'Đơn chưa được bạn nhận — quét trực tiếp ở Chờ chuyển hàng hoặc bấm Giữ đơn trước.', code: 'CLAIM_REQUIRED' };
-  if (shipClaimProofRequired(c)) return { status: 409, error: 'Đơn giữ bằng nút Giữ đơn chưa có ảnh đã lưu — chụp ảnh trong Đơn của tôi, ảnh lưu xong mới xác nhận được.', code: 'PROOF_REQUIRED' };
-  if (!shipClaimResultReady(c)) return { status: 409, error: 'Đơn chưa đủ điều kiện xác nhận — quét trực tiếp ở Chờ chuyển hàng, hoặc Giữ đơn rồi chụp ảnh lưu xong.', code: 'RESULT_NOT_READY' };
+  if (shipClaimProofRequired(c)) return { status: 409, error: 'Đơn giữ bằng nút Giữ đơn chưa chụp ảnh — chụp ảnh trong Đơn của tôi là xác nhận được ngay.', code: 'PROOF_REQUIRED' };
+  if (!shipClaimResultReady(c)) return { status: 409, error: 'Đơn chưa đủ điều kiện xác nhận — quét trực tiếp ở Chờ chuyển hàng, hoặc Giữ đơn rồi chụp ảnh.', code: 'RESULT_NOT_READY' };
   return null;
 }
 function shipClaimPubFields(c) {
   return {
-    claimMethod: shipClaimMethod(c), proofRequired: shipClaimProofRequired(c), resultReady: shipClaimResultReady(c),
+    claimMethod: shipClaimMethod(c), proofRequired: shipClaimProofRequired(c), proofPending: shipClaimProofPending(c), resultReady: shipClaimResultReady(c),
     proofPhotoId: c && c.proofPhotoId != null ? Number(c.proofPhotoId) : null, proofFileId: String((c && c.proofFileId) || ''),
     proofAt: String((c && c.proofAt) || '')
   };
@@ -17079,7 +17086,8 @@ function shipHistPub(r, includeGeo) {
     pickedAt: String(r.picked_at || ''), pickedDate: String(r.picked_date || ''),
     holdStage: String(r.picked_at || '') || r.hold_from_status === null || r.hold_from_status === undefined ? 'picked' : 'reserved',
     claimMethod: String(r.claim_method || '') || ((String(r.picked_at || '') || r.hold_from_status === null || r.hold_from_status === undefined) ? 'scan' : 'reserve'),
-    proofRequired: (String(r.claim_method || '') === 'reserve' && r.proof_photo_id == null && !String(r.proof_file_id || '') && !String(r.proof_at || '')), /* v2.201226.5 giữ đơn chưa ảnh */
+    proofRequired: (String(r.claim_method || '') === 'reserve' && r.proof_photo_id == null && !String(r.proof_file_id || '') && !String(r.proof_at || '')), /* v2.201226.8 giữ đơn chưa chụp ảnh */
+    proofPending: (String(r.claim_method || '') === 'reserve' && !!String(r.picked_at || '') && r.proof_photo_id == null && !String(r.proof_file_id || '')), /* đã chụp, ảnh đang tải nền */
     resultReady: !!(String(r.picked_at || '') || r.hold_from_status === null || r.hold_from_status === undefined),
     proofPhotoId: r.proof_photo_id == null ? null : Number(r.proof_photo_id), proofFileId: String(r.proof_file_id || ''),
     proofAt: String(r.proof_at || ''), proofDate: String(r.proof_date || ''),
@@ -17173,13 +17181,19 @@ function shipHistRange(url) {
 }
 async function shipHistRowsInRange(from, to) {
   await shipHistEnsureReady();
+  /* v2.201226.8: Giám sát Ship đếm Đang giữ gồm lượt giữ từ
+     trước kỳ (vandonRowsForRange) nhưng chi tiết lấy từ đây chỉ
+     có sự kiện trong kỳ -> số 14 mà chi tiết trống. Kéo thêm
+     mọi dòng đang giữ hoạt động, khớp nguồn đếm. */
   const rows = (await dbQuery(
     `SELECT * FROM ship_order_history
       WHERE (claimed_date >= $1 AND claimed_date <= $2)
          OR (ship_confirmed_date >= $1 AND ship_confirmed_date <= $2)
          OR (vandon_confirmed_date >= $1 AND vandon_confirmed_date <= $2)
          OR (unclaimed_date >= $1 AND unclaimed_date <= $2)
-         OR (ended_date >= $1 AND ended_date <= $2)`,
+         OR (ended_date >= $1 AND ended_date <= $2)
+         OR (claimed_at <> '' AND claimed_date <= $2
+             AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = '')`,
     [from, to])).rows;
   const latest = r => [r.claimed_at, r.ship_confirmed_at, r.vandon_confirmed_at, r.unclaimed_at, r.ended_at].map(x => String(x || '')).sort().pop() || '';
   rows.sort((a, b) => latest(b).localeCompare(latest(a)) || Number(b.id) - Number(a.id));
@@ -22461,7 +22475,10 @@ async function adminRevFlows(tk) {
        phiếu: người chỉ có quyền THAO TÁC 1 loại phiếu (không có kho-inventory)
        vẫn phải tra được sản phẩm để lập phiếu (v1.291126.27). */
     if (!needUser(req, res)) return;
-    if (!canDo(user, 'kho-inventory') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !canDo(user, 'weigh') && !canDo(user, 'sale-programs')) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
+    /* v2.201226.8: Sale/Kho luôn tra được danh mục cho phiếu cân
+       kể cả quyền tùy chỉnh thiếu 'weigh' (ca Sale Tâm tìm Tôm
+       hùm bông không ra) — chỉ danh mục, blind vẫn che tồn. */
+    if (!['sale', 'kho'].includes(user.dept) && !canDo(user, 'kho-inventory') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !canDo(user, 'weigh') && !canDo(user, 'sale-programs')) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
     /* v188: thao tác Kho chỉ Neon/RAM danh mục chuẩn, không POS, không nạp lại toàn Kho khi tìm. */
     if (!state.khoLoadedOnce || !(state.posSyncStockItems || []).length) await refreshKho(false);
     const src = String(url.searchParams.get('src') || 'pos');
@@ -29037,6 +29054,86 @@ async function adminRevFlows(tk) {
      không liên quan thẻ đơn/Vận đơn và không cần đang giữ đơn.
      Ship chụp/tải ở tab Ảnh bill, mã đơn chỉ ghi kèm nếu nhập;
      Admin xem toàn bộ trong tab quản trị. Lưu 5 ngày như v3.31. */
+  /* v2.201226.8 (June 20/12/2026): CHỤP ẢNH LÀ MỞ LUÔN 4 nút xác
+     nhận POS, không chờ lưu Drive. Client chụp/chọn ảnh xong gọi
+     tín hiệu nhẹ này song song với tải ảnh nền: máy chủ ghi
+     pickedAt + proofAt (giờ chụp) vào claim + sổ lịch sử ngay,
+     gate kết quả mở; ảnh Drive gắn proofPhotoId/proofFileId sau
+     qua bill-photo proof=1, kể cả Ship đã xác nhận xong. */
+  if (p === '/api/ship-pos/proof-captured' && method === 'POST') {
+    if (user.dept !== 'ship') return send(res, 403, { error: 'Chỉ ship mới chụp ảnh đơn hàng.' });
+    const b = await readBody(req);
+    const orderId = Number(b.orderId);
+    if (!Number.isInteger(orderId) || orderId <= 0) return send(res, 400, { error: 'Mã đơn không hợp lệ.' });
+    const shopId = shipPosShopOf(user.id);
+    const claims0 = await shipClaimReconcileActive(orderId);
+    const claimKey = shipPosClaimKey(shopId, orderId);
+    let held = claims0[claimKey] || null;
+    if (!held || held.shipId !== user.id) return send(res, 409, { error: 'Đơn này bạn không đang giữ — không chụp ảnh xác nhận nhận hàng được.' });
+    await shipClaimLegacyStage(held);
+    await shipClaimRepairProof(held);
+    if (shipClaimMethod(held) !== 'reserve') {
+      return send(res, 200, { ok: true, orderId, picked: true, proofPending: false, proofRequired: false, resultReady: true, ...shipClaimPubFields(held) });
+    }
+    if (held.proofPhotoId != null || String(held.proofFileId || '')) {
+      return send(res, 200, { ok: true, orderId, picked: true, proofConfirmed: true, proofPending: false, proofRequired: false, resultReady: true, pickedAt: String(held.pickedAt || ''), ...shipClaimPubFields(held) });
+    }
+    if (shipClaimProofPending(held)) {
+      return send(res, 200, { ok: true, orderId, picked: true, already: true, proofPending: true, proofRequired: false, resultReady: true, pickedAt: String(held.pickedAt || ''), proofAt: String(held.proofAt || ''), ...shipClaimPubFields(held) });
+    }
+    /* Chỉ mở khi Kho đóng xong (9 Chờ chuyển hàng / 2 Đã gửi hàng)
+       như chốt cũ; POS lỗi kết nối thì xét snapshot sổ, snapshot
+       Đang đóng hàng vẫn chặn, còn lại tin ảnh đã chụp là cầm hàng. */
+    let proofCard = null, proofOffline = false;
+    const apiKey = shipPosKeyOf(user.id) || (emergencyActive('ship') ? (posSyncCfg().apiKey || '') : '');
+    try {
+      proofCard = apiKey ? await fetchShipPosOrderVisible(apiKey, shopId, orderId) : null;
+    } catch (e) {
+      if (!isPosConnError(e)) return send(res, 400, { error: shipPosWriteErrMsg(e) });
+      posDownMark();
+      let snapStatus = null;
+      try {
+        await shipHistEnsureReady();
+        const row = await shipHistActiveRow(shopId, orderId, user.id);
+        if (row && row.pos_status !== null && row.pos_status !== undefined) snapStatus = Number(row.pos_status);
+      } catch {}
+      if (snapStatus === null && held.holdFromStatus !== null && held.holdFromStatus !== undefined) snapStatus = Number(held.holdFromStatus);
+      if (snapStatus === POS_ST_PACKING) return send(res, 409, { error: 'Kho chưa đóng xong — chưa chụp ảnh xác nhận nhận hàng được.', code: 'PACKING' });
+      proofOffline = true;
+    }
+    if (!proofOffline) {
+      if (!proofCard) return send(res, 400, { error: 'Không thấy đơn trên POS — đơn có thể đã bị xóa.' });
+      if (Number(proofCard.status) === POS_ST_PACKING) return send(res, 409, { error: 'Kho chưa đóng xong — chưa chụp ảnh xác nhận nhận hàng được.', code: 'PACKING' });
+      if (![POS_ST_WAITING, POS_ST_SHIPPED].includes(Number(proofCard.status))) {
+        return send(res, 409, { error: `Đơn đang ở trạng thái ${posStatusLabel(proofCard)} — chưa xác nhận nhận hàng bằng ảnh được.` });
+      }
+    }
+    const capturedAt = new Date().toISOString();
+    const claims = shipPosClaims();
+    const cur = claims[claimKey];
+    if (!cur || cur.shipId !== user.id) return send(res, 409, { error: 'Lượt giữ đơn vừa thay đổi — kiểm tra lại Đơn của tôi.' });
+    cur.claimMethod = 'reserve';
+    if (!String(cur.pickedAt || '')) cur.pickedAt = capturedAt;
+    if (!String(cur.proofAt || '')) cur.proofAt = cur.pickedAt;
+    claims[claimKey] = cur;
+    await shipPosClaimsSave(claims);
+    held = cur;
+    let histRow = null;
+    try {
+      histRow = await shipHistRecordClaim({ shopId, orderId, shipId: user.id, shipName: user.name, at: cur.at, card: proofCard, holdFromStatus: cur.holdFromStatus, pickedAt: cur.pickedAt, claimMethod: 'reserve', proofPhotoId: cur.proofPhotoId, proofFileId: cur.proofFileId, proofAt: cur.proofAt });
+      if (histRow && proofOffline && String(histRow.pos_queue_status || '') !== 'pending') {
+        histRow = await shipHistPatch(histRow.id, { pos_queue_status: 'pending', pos_queue_at: cur.pickedAt, pos_queue_next_at: '', pos_queue_last_error: '' }) || histRow;
+      }
+    } catch (e) { console.error('[ship-pos] ghi sổ giờ chụp ảnh lỗi:', e.message); }
+    audit(req, user, 'Ship POS — đã chụp ảnh, mở xác nhận (ảnh tải nền)', `Đơn ${orderId} (shop ${shopId}): ${user.name} giữ bằng nút, đã chụp ảnh lúc ${cur.proofAt} — mở 4 nút xác nhận POS ngay, ảnh đang tải nền gắn sau${proofOffline ? ' · POS lỗi kết nối, chờ ghi POS' : ''}`);
+    if (proofOffline) shipPosQueueReplaySoon();
+    else if (!(emergencyActive('ship') && !shipPosKeyOf(user.id))) {
+      /* Ghi chú ship chạy nền, không bắt Ship chờ thêm lượt POS. */
+      shipnoteAfterPicked({ req, user, shopId, orderId, histRow, card: proofCard })
+        .catch(e => console.error('[ship-pos] ghi chú ship sau chụp ảnh lỗi:', e.message));
+    }
+    return send(res, 200, { ok: true, orderId, picked: true, proofPending: true, proofRequired: false, resultReady: true, pickedAt: String(cur.pickedAt || ''), proofAt: String(cur.proofAt || ''), ...shipClaimPubFields(cur) });
+  }
   if (p === '/api/ship-pos/bill-photo' && method === 'POST') {
     if (user.dept !== 'ship') return send(res, 403, { error: 'Chỉ ship mới chụp/tải ảnh bill.' });
     if (!dbConfigured('ship') && !emergencyActive('ship')) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
@@ -29058,21 +29155,41 @@ async function adminRevFlows(tk) {
       buf = Buffer.from(m[2], 'base64');
     }
     if (!buf.length || buf.length > 2.5*1024*1024) return send(res, 400, { error: 'Ảnh rỗng hoặc quá lớn (tối đa 2,5MB).' });
-    /* v3.59: ảnh từ thẻ Đơn của tôi (proof:true) là chốt xác nhận
-       cầm hàng cho đơn giữ bằng nút. Ảnh bill thường gắn đúng mã
-       đơn đang giữ bằng nút và POS đã Chờ chuyển hàng cũng tính là
-       ảnh bằng chứng; còn Đang đóng hàng thì chỉ lưu ảnh thường,
-       không xác nhận sớm. Ảnh chưa lưu xong tuyệt đối không mở nút. */
+    /* v3.59 + v2.201226.8: ảnh từ thẻ Đơn của tôi (proof:true) là
+       ảnh cầm hàng cho đơn giữ bằng nút. Chụp xong nút đã mở ngay
+       qua proof-captured; lượt tải này chỉ gắn ảnh Drive vào claim/
+       sổ sau — kể cả Ship đã xác nhận xong, claim đã xóa thì gắn
+       vào dòng sổ đang chờ ảnh. Ảnh bill thường gắn đúng mã đơn
+       đang giữ bằng nút và POS đã Chờ chuyển hàng cũng tính là ảnh
+       bằng chứng; còn Đang đóng hàng thì chỉ lưu ảnh thường. */
     const proofRequested = b.proof === true;
     const claims0 = orderId ? await shipClaimReconcileActive(orderId) : shipPosClaims(); /* v190 claim tươi, không kẹt RAM */
     const claimKey = orderId ? shipPosClaimKey(shopId, orderId) : '';
     let held = claimKey ? (claims0[claimKey] || null) : null;
     if (held) { await shipClaimLegacyStage(held); await shipClaimRepairProof(held); }
     const reserveHeld = !!(held && held.shipId === user.id && shipClaimMethod(held) === 'reserve');
+    /* v2.201226.8: ảnh tải nền có thể về sau khi Ship đã xác nhận
+       (claim đã xóa) — dòng sổ giữ-bằng-nút đã chụp, chưa gắn ảnh
+       là căn cứ nhận ảnh gắn sau, không làm mất ảnh. */
+    let proofPendingRow = null;
+    if (orderId && dbConfigured('ship') && !emergencyActive('ship')) {
+      try {
+        await shipHistEnsureReady();
+        proofPendingRow = (await dbQuery(
+          `SELECT * FROM ship_order_history
+            WHERE shop_id = $1 AND pos_order_id = $2 AND ship_id = $3
+              AND claim_method = 'reserve' AND proof_photo_id IS NULL
+              AND COALESCE(proof_file_id, '') = ''
+              AND (COALESCE(proof_at, '') <> '' OR COALESCE(picked_at, '') <> '')
+              AND unclaimed_at = ''
+            ORDER BY id DESC LIMIT 1`,
+          [shopId, orderId, String(user.id)])).rows[0] || null;
+      } catch (e) { console.error('[ship-pos] tra dòng chờ gắn ảnh lỗi:', e.message); }
+    }
     let proofCard = null, proofOffline = false;
     if (proofRequested) {
-      if (!orderId || !held || held.shipId !== user.id) return send(res, 409, { error: 'Đơn này bạn không đang giữ — không chụp ảnh bằng chứng xác nhận nhận hàng được.' });
-      if (!reserveHeld) return send(res, 409, { error: 'Đơn quét trực tiếp không cần ảnh bằng chứng để mở nút thao tác.' });
+      if (!orderId || (held && held.shipId !== user.id)) return send(res, 409, { error: 'Đơn này bạn không đang giữ — không chụp ảnh bằng chứng xác nhận nhận hàng được.' });
+      if (!reserveHeld && !proofPendingRow) return send(res, 409, { error: held ? 'Đơn quét trực tiếp không cần ảnh bằng chứng để mở nút thao tác.' : 'Đơn này bạn không đang giữ — không chụp ảnh bằng chứng xác nhận nhận hàng được.' });
     }
     if (reserveHeld && !shipClaimPicked(held)) {
       const apiKey = shipPosKeyOf(user.id) || (emergencyActive('ship') ? (posSyncCfg().apiKey || '') : '');
@@ -29121,29 +29238,43 @@ async function adminRevFlows(tk) {
         ins = (await dbQuery(`INSERT INTO ship_bill_photos (shop_id,pos_order_id,ship_id,ship_name,file_id,photo_url,created_ms,created_at_text) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
           [shopId, orderId, user.id, user.name, up.id, up.webViewLink, createdMs, nowText()])).rows[0];
       }
-      let proofConfirmed = false, pickedAt = held ? String(held.pickedAt || '') : '';
-      if (reserveHeld && !shipClaimPicked(held) && (proofOffline || proofCard)) {
-        pickedAt = new Date().toISOString();
+      let proofConfirmed = false, pickedAt = held ? String(held.pickedAt || '') : String((proofPendingRow && proofPendingRow.picked_at) || '');
+      const needsProofAttach = (reserveHeld || !!proofPendingRow)
+        && !(held && (held.proofPhotoId != null || String(held.proofFileId || '')));
+      if (needsProofAttach && (proofOffline || proofCard || shipClaimPicked(held) || proofPendingRow)) {
+        /* Giữ giờ CHỤP gốc (proof-captured), không lấy giờ tải xong. */
+        const proofAt = String((held && held.proofAt) || (proofPendingRow && proofPendingRow.proof_at) || pickedAt || new Date().toISOString());
+        if (!pickedAt) pickedAt = proofAt;
         const claims = shipPosClaims();
         const cur = claims[claimKey];
-        if (!cur || cur.shipId !== user.id) throw new Error('Lượt giữ đơn vừa thay đổi — ảnh đã vào Ảnh bill nhưng chưa xác nhận nhận hàng, hãy kiểm tra lại Đơn của tôi.');
-        cur.claimMethod = 'reserve'; cur.pickedAt = pickedAt; cur.proofPhotoId = Number(ins.id); cur.proofFileId = String(up.id); cur.proofAt = pickedAt;
-        claims[claimKey] = cur;
-        await shipPosClaimsSave(claims);
-        held = cur; proofConfirmed = true;
         let histRow = null;
-        try {
-          histRow = await shipHistRecordClaim({ shopId, orderId, shipId: user.id, shipName: user.name, at: cur.at, card: proofCard, holdFromStatus: cur.holdFromStatus, pickedAt, claimMethod: 'reserve', proofPhotoId: Number(ins.id), proofFileId: String(up.id), proofAt: pickedAt });
-          if (histRow && proofOffline && String(histRow.pos_queue_status || '') !== 'pending') {
-            histRow = await shipHistPatch(histRow.id, { pos_queue_status: 'pending', pos_queue_at: pickedAt, pos_queue_next_at: '', pos_queue_last_error: '' }) || histRow;
-          }
-        } catch (e) { console.error('[ship-pos] ghi lịch sử ảnh bằng chứng lỗi:', e.message); }
-        audit(req, user, 'Ship POS — ảnh bằng chứng xác nhận nhận hàng', `Đơn ${orderId} (shop ${shopId}): ${user.name} giữ bằng nút, ảnh bằng chứng #${ins.id} đã lưu vào Ảnh bill${proofOffline ? ' lúc POS lỗi kết nối, chờ ghi POS' : ''} — mở nút thao tác`);
+        if (cur && cur.shipId === user.id && shipClaimMethod(cur) === 'reserve') {
+          cur.claimMethod = 'reserve'; cur.pickedAt = pickedAt; cur.proofPhotoId = Number(ins.id); cur.proofFileId = String(up.id); cur.proofAt = proofAt;
+          claims[claimKey] = cur;
+          await shipPosClaimsSave(claims);
+          held = cur;
+          try {
+            histRow = await shipHistRecordClaim({ shopId, orderId, shipId: user.id, shipName: user.name, at: cur.at, card: proofCard, holdFromStatus: cur.holdFromStatus, pickedAt, claimMethod: 'reserve', proofPhotoId: Number(ins.id), proofFileId: String(up.id), proofAt });
+          } catch (e) { console.error('[ship-pos] ghi lịch sử ảnh bằng chứng lỗi:', e.message); }
+        } else if (proofPendingRow) {
+          /* Đã xác nhận xong, claim đã xóa: gắn thẳng vào dòng sổ. */
+          try {
+            histRow = await shipHistPatch(proofPendingRow.id, { picked_at: pickedAt, picked_date: isoToBkkDateKey(pickedAt), proof_photo_id: Number(ins.id), proof_file_id: String(up.id), proof_at: proofAt, proof_date: isoToBkkDateKey(proofAt) }) || proofPendingRow;
+          } catch (e) { console.error('[ship-pos] gắn ảnh tải nền vào sổ lỗi:', e.message); }
+        }
+        if (histRow && proofOffline && String(histRow.pos_queue_status || '') !== 'pending' && !histRow.ship_confirmed_at && !histRow.ended_at) {
+          histRow = await shipHistPatch(histRow.id, { pos_queue_status: 'pending', pos_queue_at: pickedAt, pos_queue_next_at: '', pos_queue_last_error: '' }) || histRow;
+        }
+        proofConfirmed = true;
+        audit(req, user, 'Ship POS — ảnh bằng chứng đã gắn sau tải nền', `Đơn ${orderId} (shop ${shopId}): ${user.name} giữ bằng nút, ảnh bằng chứng #${ins.id} đã lưu Drive + gắn sổ (chụp lúc ${proofAt})${proofOffline ? ' · POS lỗi kết nối, chờ ghi POS' : ''}`);
         if (proofOffline) shipPosQueueReplaySoon();
-        else if (!(emergencyActive('ship') && !shipPosKeyOf(user.id))) await shipnoteAfterPicked({ req, user, shopId, orderId, histRow, card: proofCard });
+        else if (held && !(emergencyActive('ship') && !shipPosKeyOf(user.id))) {
+          shipnoteAfterPicked({ req, user, shopId, orderId, histRow, card: proofCard })
+            .catch(e => console.error('[ship-pos] ghi chú ship sau gắn ảnh lỗi:', e.message));
+        }
       }
       audit(req, user, proofConfirmed ? 'Ship POS — chụp ảnh bằng chứng nhận hàng' : 'Ship POS — chụp ảnh bill backup', `${orderId ? 'Đơn ' + orderId : 'Không ghi mã đơn'} · ${name}`);
-      return send(res, 200, { ok: true, id: Number(ins.id), orderId, fileId: up.id, url: up.webViewLink, createdMs, at: nowText(), folderKind: 'ship-bill', folderId, folderName: PHOTO_FOLDER_DEFS['ship-bill'].name, proofConfirmed, picked: proofConfirmed || !!(held && shipClaimPicked(held)), pickedAt, holdStage: held ? shipClaimStage(held) : '', ...(held ? shipClaimPubFields(held) : {}) });
+      return send(res, 200, { ok: true, id: Number(ins.id), orderId, fileId: up.id, url: up.webViewLink, createdMs, at: nowText(), folderKind: 'ship-bill', folderId, folderName: PHOTO_FOLDER_DEFS['ship-bill'].name, proofConfirmed, proofPending: false, picked: proofConfirmed || !!(held && shipClaimPicked(held)), pickedAt, holdStage: held ? shipClaimStage(held) : '', ...(held ? shipClaimPubFields(held) : {}) });
     } catch (e) { return send(res, 400, { error: 'Lưu ảnh bill thất bại: ' + e.message }); }
   }
   if (p === '/api/ship-pos/bill-photos' && method === 'GET') {
