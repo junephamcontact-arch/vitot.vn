@@ -13548,7 +13548,15 @@ const SHIP_POS_DVVC_NAME_SEED = {
   'staff-r20': 'Nguyễn Xuân Hoàng',
   'staff-r25': 'Ahamove'
 };
-function shipPosDvvcNameOf(staffId) { return SHIP_POS_DVVC_NAME_SEED[String(staffId || '')] || ''; }
+function shipPosDvvcNameOf(staffId) {
+  const seed = SHIP_POS_DVVC_NAME_SEED[String(staffId || '')];
+  if (seed) return seed;
+  /* v2.201226.24: ID nhân sự có thể đổi khi dữ liệu chuyển Neon;
+     Ship đang hoạt động vẫn phải ghi được ghi chú nội bộ theo tên
+     hồ sơ hiện tại, không phụ thuộc duy nhất 6 ID seed cũ. */
+  const staff = (state.staff || []).find(x => String(x.id) === String(staffId || '') && x.active && x.dept === 'ship');
+  return staff ? String(staff.name || '').trim() : '';
+}
 /* Bản ghi kết nối POS của 1 ship, chuẩn hoá từ mọi dạng đã lưu: object
    { apiKey, shopId } hiện tại, object cũ chưa có shopId, hoặc chuỗi key
    thuần (dạng cũ nhất). shopId = 0 nghĩa là chưa nhập → dùng mặc định.
@@ -16225,7 +16233,10 @@ async function shipDvvcRetryScan(rawByOrderId) {
   return null; /* .75 B1: POS không lưu partner.delivery_name (kiểm chứng .30) — ngừng quét ghi, bớt lượt MCP nền. Hàm giữ nguyên để không đổi bề mặt code. */
   return shipHistBestEffort('quét ghi tên ship ĐVVC theo lượt đồng bộ POS', async () => {
     await shipHistEnsureReady();
-    const mappedIds = Object.keys(SHIP_POS_DVVC_NAME_SEED);
+    const mappedIds = [...new Set([
+      ...Object.keys(SHIP_POS_DVVC_NAME_SEED),
+      ...(state.staff || []).filter(x => x.active && x.dept === 'ship').map(x => String(x.id || '')).filter(Boolean)
+    ])];
     if (!mappedIds.length) return null;
     const claims = shipPosClaims();
     /* IN với placeholder tường minh thay cho ANY($1): nhất quán
@@ -16703,7 +16714,7 @@ async function shipExistingOutcomeAny(shopId, orderId) {
    ghi ghi chú, KHÔNG chuyển trạng thái POS (9->2 vẫn chờ ảnh bằng
    chứng/quét trực tiếp). Hàm dùng chung cho cả hai đường; shipId
    tách khỏi user vì Vận đơn gán cho ship khác. */
-async function shipnoteWriteForShipLocked({ req, user, shipId, shopId, orderId, histRow, holdOnly }) {
+async function shipnoteWriteForShipLocked({ req, user, shipId, shopId, orderId, histRow, holdOnly, forceVerify }) {
     /* Giữ chỗ: claim đã bị hủy/gán lại trong lúc chờ khóa ghi thì
        không ghi dòng của ship cũ nữa (hủy giữ gỡ đúng dòng). */
     if (holdOnly) {
@@ -16725,7 +16736,9 @@ async function shipnoteWriteForShipLocked({ req, user, shipId, shopId, orderId, 
        (đơn ở Đơn của tôi không có ship ở ghi chú nội bộ). Chỉ bỏ
        qua khi dòng đã lưu đúng dòng mong muốn; còn lại ghi/kiểm
        chứng thật trên POS (hàm ghi tự chống trùng dòng). */
-    if (!(st === 'ok' && storedLine === desired)) {
+    /* v2.201226.24: lượt giữ/quét/gán thật luôn kiểm chứng note POS,
+       kể cả sổ từng ghi ok; hàm ghi chống trùng nên chỉ ghi khi thiếu/sai. */
+    if (forceVerify || !(st === 'ok' && storedLine === desired)) {
       const w = await shipPosWriteShipNote({ shipId, shopId, orderId, storedLine });
       if (!w.untracked && w.status && (w.status !== st || (w.status === 'ok' && storedLine !== desired))) {
         await shipHistSetShipnoteResult({ rowId: histRow ? histRow.id : null, shopId, orderId, shipId, status: w.status, error: w.error });
@@ -16747,7 +16760,7 @@ async function shipnoteWriteForShipLocked({ req, user, shipId, shopId, orderId, 
 async function shipnoteAfterPickedLocked({ req, user, shopId, orderId, histRow, card }) {
   try {
     await shipPosWritePickedStatus({ req, user, shipId: user.id, shopId, orderId, card, histRow });
-    await shipnoteWriteForShipLocked({ req, user, shipId: user.id, shopId, orderId, histRow, holdOnly: false });
+    await shipnoteWriteForShipLocked({ req, user, shipId: user.id, shopId, orderId, histRow, holdOnly: false, forceVerify: true });
   } catch (e) { console.error('[ship-pos] ghi chú ship sau xác nhận cầm hàng lỗi:', e.message); }
 }
 /* Giữ đơn (nút/Vận đơn gán) ở 8/9: ghi ghi chú ngay, không đụng
@@ -16755,14 +16768,17 @@ async function shipnoteAfterPickedLocked({ req, user, shopId, orderId, histRow, 
    thái pending/failed để retry scan ghi bù. */
 async function shipnoteAfterHold(args) {
   return shipPosOrderWriteLock(args.shopId, args.orderId, async () => {
-    try { await shipnoteWriteForShipLocked({ ...args, holdOnly: true }); }
+    try { await shipnoteWriteForShipLocked({ ...args, holdOnly: true, forceVerify: true }); }
     catch (e) { console.error('[ship-pos] ghi chú ship khi giữ đơn lỗi:', e.message); }
   });
 }
 async function shipShipnoteRetryScan(rawByOrderId) {
   return shipHistBestEffort('quét ghi chú ship theo lượt đồng bộ POS', async () => {
     await shipHistEnsureReady();
-    const mappedIds = Object.keys(SHIP_POS_DVVC_NAME_SEED);
+    const mappedIds = [...new Set([
+      ...Object.keys(SHIP_POS_DVVC_NAME_SEED),
+      ...(state.staff || []).filter(x => x.active && x.dept === 'ship').map(x => String(x.id || '')).filter(Boolean)
+    ])];
     if (!mappedIds.length) return null;
     const claims = shipPosClaims();
     const idPh = mappedIds.map((_, i) => '$' + (i + 1)).join(', ');
