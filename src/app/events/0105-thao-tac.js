@@ -31,7 +31,7 @@ function holdShipOrder(o,viaScan){
     o.cust+" · COD "+fmtMoney(o.cod));
   toast("ok",viaScan
     ?MY_SHIP+" đã nhận đơn "+o.code+" bằng quét QR — POS sang Đã gửi hàng mới hiện nút Đã nhận"
-    :MY_SHIP+" đã giữ đơn "+o.code+" — chụp ảnh đơn hàng, POS sang Đã gửi hàng mới hiện nút Đã nhận");
+    :MY_SHIP+" đã giữ đơn "+o.code+" — POS sang Đã gửi hàng mới hiện nút Đã nhận");
   renderScreen();
 }
 function openShipConfirmPhoto(o){

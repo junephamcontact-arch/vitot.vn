@@ -1026,7 +1026,7 @@ function shipCard(o,idx,total){
   }
   else if(!mine){
     /* Giữ đơn từ Đang đóng hàng / Chờ chuyển hàng: sang Đơn của tôi ngay,
-       nhưng cần chụp ảnh đơn hàng tại đó mới hiện nút thao tác.
+       POS sang Đã gửi hàng mới hiện nút thao tác.
        Vận đơn cũng thấy đơn này chuyển sang Đã gán Lê Tuấn Sơn. */
     h+=actBtn(["Giữ đơn","ship-hold",o.code,"primary","check"],true);
   }
@@ -1034,12 +1034,9 @@ function shipCard(o,idx,total){
     /* chỉ theo dõi, không chụp ảnh/kết quả thay Ship */
   }
   else if(Number(o.posStatusCode)===8||Number(o.posStatusCode)===9){
-    /* v81: 8/9 chỉ nhận/giữ. Chưa cầm hàng thì chụp ảnh; đã quét/
-       chụp ảnh thì chờ POS sang Đã gửi hàng (2), chưa hiện Đã nhận. */
-    if(o.picked||o.photo||o.receive==="qr")
-      h+='<button type="button" class="btn gray" disabled>Chờ Đã gửi hàng</button>';
-    else
-      h+=actBtn(["Chụp ảnh đơn hàng","ship-confirm-photo",o.code,"primary","camera"],true);
+    /* v2.201226.4: 8/9 chỉ giữ/chờ; POS sang Đã gửi hàng (2)
+       là hiện nút kết quả và xác nhận được, không cần ảnh bằng chứng. */
+    h+='<button type="button" class="btn gray" disabled>Chờ Đã gửi hàng</button>';
   }
   else if(!showResult){
     /* Trạng thái khác 2/8/9: giữ thẻ tới Đã thu tiền (16) mới tự
@@ -1062,7 +1059,7 @@ CUSTOM.shipOrders=function(){
     }).join("")+'</div>';
   var list=shipPool(state.shipTab);
   if(!list.length) h+='<div class="empty"><span class="chip grey">'+ic("receipt")+'</span><b>Chưa có đơn ở mục này</b><p>'
-    +(state.shipTab==="mine"?"Quét QR nhận trực tiếp là nút thao tác hiện ngay. Giữ đơn ở Đang đóng hàng hoặc Chờ chuyển hàng thì đơn về đây, chụp ảnh đơn hàng xong mới hiện nút.":"Đơn mới sẽ hiện tại đây khi Kho đóng xong.")
+    +(state.shipTab==="mine"?"Quét QR nhận trực tiếp là nút thao tác hiện ngay. Giữ đơn ở Đang đóng hàng hoặc Chờ chuyển hàng thì đơn về đây, POS sang Đã gửi hàng là hiện nút kết quả.":"Đơn mới sẽ hiện tại đây khi Kho đóng xong.")
     +'</p></div>';
   else h+='<div class="ship-list" data-ship-list="'+state.shipTab+'">'+list.map(function(o,i){return shipCard(o,i,list.length);}).join("")+'</div>';
   return h;

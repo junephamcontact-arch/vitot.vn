@@ -242,7 +242,7 @@
         if(typeof syncDeptSeg==="function")syncDeptSeg();
         if(typeof renderScreen==="function")renderScreen();
         if(typeof toast==="function")toast("ok",reserve
-          ?"Đã giữ đơn "+id+" — chụp ảnh đơn hàng, POS sang Đã gửi hàng mới hiện nút Đã nhận"
+          ?"Đã giữ đơn "+id+" — POS sang Đã gửi hàng mới hiện nút Đã nhận"
           :(j&&j.order&&Number(j.order.status)===2
             ?"Đã nhận đơn "+id+" — chọn kết quả giao hàng"
             :"Đã nhận đơn "+id+" — POS sang Đã gửi hàng mới hiện nút Đã nhận"));
