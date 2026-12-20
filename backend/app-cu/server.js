@@ -14720,14 +14720,15 @@ function isMarketplaceCard(o) {
 async function fetchShipPoolOrdersCachedStale(apiKey, shopId, status, force) {
   const st = Number(status) || POS_ST_WAITING;
   const cfg = posSyncCfg();
-  const syncKey = cfg.apiKey && Number(cfg.shopId) === Number(shopId) ? cfg.apiKey : '';
+  const syncKey = cfg.apiKey || ''; /* v91: key đồng bộ đọc hồ FOOD kể cả cấu hình shop lệch */
   const keys = [...new Set([syncKey, apiKey].filter(Boolean))];
   const settled = await Promise.allSettled(keys.map(k => fetchShipPosOrdersCachedStale(k, shopId, st, force)));
   const byId = new Map();
-  let stale = false, staleAt = null, firstErr = null, okCount = 0;
+  let stale = false, staleAt = null, firstErr = null, okCount = 0, freshOk = 0;
   for (const r of settled) {
     if (r.status === 'fulfilled') {
       okCount++;
+      if (!r.value.stale) freshOk++;
       if (r.value.stale) { stale = true; staleAt = staleAt || r.value.staleAt || Date.now(); }
       for (const card of r.value.cards || []) {
         const prev = byId.get(Number(card.id));
@@ -14737,6 +14738,7 @@ async function fetchShipPoolOrdersCachedStale(apiKey, shopId, status, force) {
     } else if (!firstErr) firstErr = r.reason;
   }
   if (!okCount && firstErr) throw firstErr;
+  if (freshOk) { stale = false; staleAt = null; } /* v91: một key tươi đủ hiện hồ, key còn lại stale không chặn */
   const cards = [...byId.values()].filter(o => !isMarketplaceCard(o)).sort((a,b) => String(a.createdAt||'').localeCompare(String(b.createdAt||'')) || Number(a.id)-Number(b.id));
   return { cards, stale, staleAt };
 }
@@ -14750,7 +14752,7 @@ async function enrichShipPoolCards(cards, apiKey, shopId) {
   const seenNeed = new Set(); const need = (cards || []).filter(o => { const id = Number(o && o.id); if (!id || seenNeed.has(id)) return false; seenNeed.add(id); return !o.address || !o.customer || !o.phone || !o.saleCreatorName || o.cod === null || o.cod === undefined || !(o.items || []).length; }).sort((a,b) => Number(!!a.phone) - Number(!!b.phone)).slice(0, 30);
   if (!need.length) return cards;
   const cfg = posSyncCfg();
-  const syncKey = cfg.apiKey && Number(cfg.shopId) === Number(shopId) ? cfg.apiKey : '';
+  const syncKey = cfg.apiKey || ''; /* v91: key đồng bộ đọc hồ FOOD kể cả cấu hình shop lệch */
   await Promise.all(need.map(async o => {
     for (const k of [...new Set([syncKey, apiKey].filter(Boolean))]) {
       try {
@@ -14816,7 +14818,7 @@ async function fetchShipPosOrderVisible(apiKey, shopId, orderId) {
      chỉ ném lỗi khi cả hai cùng hỏng (ưu tiên lỗi kết nối để đường
      ngoại tuyến nhận diện đúng). Đây là đọc POS, không ghi POS. */
   const cfg = posSyncCfg();
-  const syncKey = cfg.apiKey && Number(cfg.shopId) === Number(shopId) ? cfg.apiKey : '';
+  const syncKey = cfg.apiKey || ''; /* v91: key đồng bộ đọc hồ FOOD kể cả cấu hình shop lệch */
   const keys = [...new Set([apiKey, syncKey].filter(Boolean))];
   let firstErr = null, connErr = null, best = null;
   for (const k of keys) {
@@ -28086,17 +28088,18 @@ async function adminRevFlows(tk) {
     /* v3.171226.106: trước lượt đọc hồ Ship, bù pos_sync thiếu từ
        nguồn cũ (throttle/flight trong hàm; đủ cấu hình thì trả ngay
        không chạm nguồn cũ) để hồ gộp được key đồng bộ ngay lượt này. */
-    try { await recoverPosSyncCfg('trước lượt đọc hồ Ship', false); }
+    try { await recoverPosSyncCfg('trước lượt đọc hồ Ship', false); await recoverShipPosKeys('trước lượt đọc hồ Ship', false); }
     catch (e) { console.error('[pos-sync-key] Khôi phục cấu hình đồng bộ POS trước lượt đọc hồ Ship lỗi:', e.message); }
     const keyOwner = user; // luôn là key của chính ship đang đăng nhập
     const ownApiKey = shipPosKeyOf(keyOwner.id);
     /* Khẩn cấp: thiếu key riêng vẫn ĐỌC hồ bằng key đồng bộ (chỉ đọc);
        ghi POS vẫn bắt buộc key riêng, thiếu thì hàng chờ Sheet. */
-    const apiKey = ownApiKey || (emergencyActive('ship') ? (posSyncCfg().apiKey || '') : '');
+    const apiKey = ownApiKey || (posSyncCfg().apiKey || ''); /* v91: thiếu key riêng vẫn đọc hồ chung bằng key đồng bộ; ghi POS vẫn bắt key riêng ở endpoint ghi */
     if (!apiKey) return send(res, 200, { connected: false, emergency: emergencyActive('ship'), pool: [], packing: [], waiting: [], mine: [], autoReleased: [], exceptions: [], exceptionCount: 0, today: todayKey(), timezone: TZ, owner: { id: keyOwner.id, name: keyOwner.name },
       message: emergencyActive('ship') ? 'Chưa kết nối được tài khoản POS — vui lòng liên hệ Admin.' : '' });
     try {
-      const shopId = shipPosShopOf(keyOwner.id);
+      const fiveShipNames = ['Lê Tuấn Sơn','Đỗ Văn Chiến','Nguyễn Bá Dần','Nguyễn Gia Bảo','Nguyễn Xuân Hoàng'];
+      const shopId = fiveShipNames.includes(keyOwner.name) ? POS_SHOP_VITOT : shipPosShopOf(keyOwner.id); /* v91: 5 Ship nhà luôn hồ VITOT FOOD, shop lưu lệch không làm mất đơn */
       /* Hồ chờ: đơn status 9 trên POS. Đơn rời 9 (Kho bấm Đã gửi hàng,
          đơn bị huỷ…) là tự mất khỏi hồ — giữ nguyên hành vi cũ.
          .24: qua ĐỆM NGẮN 10 giây theo key (poll 15 giây không lật
