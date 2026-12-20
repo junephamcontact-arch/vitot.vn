@@ -42,10 +42,12 @@
   function applyRecord(d,rec){
     if(!rec)return;
     var st=rec.st||(rec.state==="ĐÃ DUYỆT"?"Đã duyệt"
+      :rec.state==="ĐÃ GHI NHẬN"?"Đã ghi nhận"
       :rec.state==="TỪ CHỐI"?"Từ chối":d.status);
     d.status=st;
+    if(st==="Đã ghi nhận")d.autoRecorded=true;
     d.decidedBy=rec.by||rec.decidedBy||d.decidedBy;
-    if(st==="Đã duyệt")d.approveReason=rec.decisionReason
+    if(st==="Đã duyệt"||st==="Đã ghi nhận")d.approveReason=rec.decisionReason
       ||d.approveReason||"";
     if(st==="Từ chối")d.rejectReason=rec.decisionReason
       ||d.rejectReason||"";
@@ -117,6 +119,15 @@
             d.linkId=j.record.id;
             (state.ktLeave||[]).forEach(function(x){
               if(String(x.id)===String(oldId))x.id=j.record.id;});
+            var wasAuto=!!d.autoRecorded;
+            applyRecord(d,j.record);
+            if(d.status==="Chờ duyệt")d.autoRecorded=false;
+            if(wasAuto!==!!d.autoRecorded&&window.vitotReloadData)
+              window.vitotReloadData("people");
+            if(j.autoRecorded&&typeof toast==="function")
+              toast("ok","Nghỉ 1 ngày/tuần đã tự ghi nhận, không cần duyệt");
+            if(typeof renderPreservingScroll==="function")
+              renderPreservingScroll();
           }
           if(window.vitotPersistSnapshot)
             window.vitotPersistSnapshot("leave-create",

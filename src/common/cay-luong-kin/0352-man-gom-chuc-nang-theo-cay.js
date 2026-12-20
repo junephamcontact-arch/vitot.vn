@@ -979,13 +979,15 @@ function dtBadge(){
 function dtStatusPill(d){
   if(d.status==="Chờ duyệt"&&dtEscalated(d))
     return pill("Chờ Giám đốc duyệt","amber");
-  return pill(d.status,d.status==="Đã duyệt"?"green"
+  return pill(d.status,(d.status==="Đã duyệt"
+      ||d.status==="Đã ghi nhận")?"green"
     :d.status==="Chờ duyệt"?"amber"
     :d.status==="Đã hủy"?"grey":"red");
 }
 function dtCat(d){
   return d.status==="Chờ duyệt"?"cho-duyet"
-    :d.status==="Đã duyệt"?"da-duyet":"tu-choi";
+    :(d.status==="Đã duyệt"||d.status==="Đã ghi nhận")
+      ?"da-duyet":"tu-choi";
 }
 function dtPerson(d){
   return wsPeople().filter(function(p){
@@ -1008,7 +1010,8 @@ function dtDetailArg(d){
     "Lý do:"+clean(d.reason),
     "Trạng thái:"+clean(d.status),
     "Gửi lúc:"+clean(d.created),
-    "Người duyệt:"+clean(d.decidedBy||"Chưa duyệt")];
+    (d.status==="Đã ghi nhận"?"Ghi nhận:":"Người duyệt:")
+      +clean(d.decidedBy||"Chưa duyệt")];
   if(d.approveReason)
     rows.push("Lý do duyệt:"+clean(d.approveReason));
   if(d.rejectReason)
@@ -1097,7 +1100,7 @@ CUSTOM.donTu=function(){
     '<div class="filter-row" role="group" '
     +'aria-label="Lọc đơn từ">'
     +[["all","Tất cả"],["cho-duyet","Chờ duyệt"],
-      ["da-duyet","Đã duyệt"],["tu-choi","Từ chối / Đã hủy"]]
+      ["da-duyet","Đã duyệt / Đã ghi nhận"],["tu-choi","Từ chối / Đã hủy"]]
       .map(function(f,i){
         return '<button type="button" class="fchip" '
           +'data-filter="'+f[0]+'" aria-pressed="'
@@ -1175,8 +1178,8 @@ function dtApply(d,actor){
       +DT_TYPES[d.type].label);
     var note=dtAttTodayNote(d,
       d.type==="phep"?"Nghỉ phép":"Nghỉ",
-      d.type==="phep"?"Nghỉ phép đã duyệt"
-        :"Nghỉ đột xuất đã duyệt");
+      (d.type==="phep"?"Nghỉ phép ":"Nghỉ đột xuất ")
+        +(d.autoRecorded?"đã ghi nhận":"đã duyệt"));
     if(note) out.push(note);
     else out.push("Chấm công: ngày nghỉ đã ghi sẵn, "
       +"không tính chưa vào ca");
@@ -1313,7 +1316,8 @@ function dtClearTentativeLeave(d){
     var covered=state.donTu.some(function(x){
       return x!==d&&x.who===d.who
         &&(x.type==="phep"||x.type==="dotxuat")
-        &&(x.status==="Chờ duyệt"||x.status==="Đã duyệt")
+        &&(x.status==="Chờ duyệt"||x.status==="Đã duyệt"
+          ||x.status==="Đã ghi nhận")
         &&x.from<=iso&&iso<=x.to;});
     if(covered)continue;
     var code=state.saleShiftCodes[d.who+"|"+iso];
@@ -1459,24 +1463,21 @@ function dtCreate(type,v,preset){
     toast("err","Giờ bắt đầu cần trước giờ kết thúc");
     return null;
   }
-  /* June 20/12/2026: nghỉ 1 ngày/tuần không cần viết đơn.
-     Chỉ khi đã nghỉ một ngày khác trong tuần (ngày thứ 2)
-     hoặc nghỉ từ 2 ngày mới tạo đơn xin phép. */
-  if((type==="phep"||type==="dotxuat")&&d.from===d.to
-      &&!(preset&&preset.fromSchedule)
-      &&typeof dtRestViolation==="function"
-      &&!dtRestViolation(me,dtParseIso(d.from))){
-    toast("ok","Nghỉ 1 ngày/tuần không cần viết đơn · "
-      +"đăng kí ngày nghỉ "+dtFmtIso(d.from)
-      +" trực tiếp trên lịch");
-    return null;
-  }
+  /* June 20/12/2026: nghỉ 1 ngày/tuần không cần duyệt, tự ghi
+     nhận ngay. Chỉ ngày nghỉ thứ hai trong tuần hoặc nghỉ từ
+     2 ngày mới ở trạng thái chờ xin phép. */
+  var autoRecorded=(type==="phep"||type==="dotxuat")
+    &&d.from===d.to
+    &&typeof dtRestViolation==="function"
+    &&!dtRestViolation(me,dtParseIso(d.from));
+  d.autoRecorded=!!autoRecorded;
   var group=(type==="phep"||type==="dotxuat")?"nghi":type;
   var dup=state.donTu.filter(function(x){
     var xg=(x.type==="phep"||x.type==="dotxuat")
       ?"nghi":x.type;
     return x.who===d.who&&xg===group
-      &&(x.status==="Chờ duyệt"||x.status==="Đã duyệt")
+      &&(x.status==="Chờ duyệt"||x.status==="Đã duyệt"
+        ||x.status==="Đã ghi nhận")
       &&dtOverlap(x,d);
   })[0];
   if(dup){
@@ -1529,6 +1530,28 @@ function dtCreate(type,v,preset){
       by:""};
     state.ktLeave.unshift(lv);
     d.linkKind="leave"; d.linkId=lv.id;
+    if(d.autoRecorded){
+      d.status="Đã ghi nhận";
+      d.decidedBy="Tự ghi nhận";
+      d.approveReason="Nghỉ 1 ngày/tuần không cần duyệt";
+      lv.st="Đã ghi nhận"; lv.by="Tự ghi nhận";
+      dtApply(d,{name:me.name,label:"Tự ghi nhận"});
+      dtHist(d,"Đã ghi nhận",
+        "Nghỉ 1 ngày/tuần không cần duyệt · lịch, chấm công, lương đã ghi nhận",
+        "Tự ghi nhận");
+    }
+  }
+  if(d.autoRecorded){
+    ["admin","hcns"].forEach(function(dk){
+      if(dk===state.dept)return;
+      pushNotif(dk,"he-thong",
+        me.name+" nghỉ 1 ngày/tuần đã tự ghi nhận",
+        DT_TYPES[type].label+" · "+dtWhenTxt(d)
+        +" · không cần duyệt");
+    });
+    pushActivity(me.name,"Tự ghi nhận nghỉ "+d.id,
+      dtWhenTxt(d)+" · 1 ngày/tuần không cần duyệt");
+    return d;
   }
   if(dtEscalated(d))
     pushNotif("giamdoc","he-thong",
@@ -1601,7 +1624,7 @@ function dtOpenForm(type,preset,onSent){
   var fields=dtFormFields(type,preset);
   var me=wsMe();
   var sub=me.name+" · "+WS_DEPT_LBL[me.dept]
-    +" · quản lí/HCNS duyệt";
+    +" · nghỉ 1 ngày/tuần tự ghi nhận, ngày thứ hai xin phép";
   if(preset.fromSchedule)
     sub="Tuần Thứ 2–Chủ nhật · nghỉ ngày thứ 2 trong "
       +"tuần viết đơn · gửi đơn lưu tạm ngày "
@@ -1623,13 +1646,15 @@ function dtOpenForm(type,preset,onSent){
       if(!d) return;
       if(onSent) onSent(d);
       closeModal();
-      toast("ok","Đã gửi đơn "+d.id+" "
-        +DT_TYPES[type].label
-        +(dtEscalated(d)?" · chờ Giám đốc duyệt"
-          :" · chờ quản lí/HCNS duyệt")
-        +(preset.fromSchedule
-          ?" · ngày nghỉ "+dtFmtIso(preset.date)
-            +" đã lưu tạm, duyệt mới chính thức":""));
+      toast("ok",d.autoRecorded
+        ?"Đã tự ghi nhận nghỉ "+dtFmtIso(d.from)
+          +" · 1 ngày/tuần không cần duyệt"
+        :"Đã gửi đơn "+d.id+" "+DT_TYPES[type].label
+          +(dtEscalated(d)?" · chờ Giám đốc duyệt"
+            :" · chờ quản lí/HCNS duyệt")
+          +(preset.fromSchedule
+            ?" · ngày nghỉ "+dtFmtIso(preset.date)
+              +" đã lưu tạm, duyệt mới chính thức":""));
       renderPreservingScroll();
     });
   var sel=$("f_type");
@@ -1645,13 +1670,15 @@ function dtCovered(person,date){
   var byDon=state.donTu.some(function(d){
     return d.who===person.name
       &&(d.type==="phep"||d.type==="dotxuat")
-      &&(d.status==="Chờ duyệt"||d.status==="Đã duyệt")
+      &&(d.status==="Chờ duyệt"||d.status==="Đã duyệt"
+        ||d.status==="Đã ghi nhận")
       &&d.from<=iso&&iso<=d.to;
   });
   if(byDon) return true;
   return (state.ktLeave||[]).some(function(x){
     if(x.name!==person.name) return false;
-    if(x.st!=="Chờ duyệt"&&x.st!=="Đã duyệt")
+    if(x.st!=="Chờ duyệt"&&x.st!=="Đã duyệt"
+        &&x.st!=="Đã ghi nhận")
       return false;
     function isoOf(s){
       var p=String(s).split("/");
@@ -1669,16 +1696,34 @@ function dtIsRestDay(person,date,extra){
     &&wsModeOn(person,date)==="off";
 }
 function dtRestViolation(person,date,extra){
-  if(dtCovered(person,date)) return false;
-  var mon=wsMonday(date), count=0;
+  var mon=wsMonday(date), rest={}, iso=wsIso(date);
   for(var i=0;i<7;i++){
-    var d=wsAddDays(mon,i);
-    if(wsIso(d)===wsIso(date)) continue;
-    if(dtIsRestDay(person,d,extra)) count++;
+    var d=wsAddDays(mon,i), diso=wsIso(d);
+    if(diso===iso) continue;
+    var byLeave=state.donTu.some(function(x){
+      return x.who===person.name
+        &&(x.type==="phep"||x.type==="dotxuat")
+        &&(x.status==="Chờ duyệt"||x.status==="Đã duyệt"
+          ||x.status==="Đã ghi nhận")
+        &&x.from<=diso&&diso<=x.to;})
+      ||(state.ktLeave||[]).some(function(x){
+        if(x.name!==person.name)return false;
+        if(x.st!=="Chờ duyệt"&&x.st!=="Đã duyệt"
+            &&x.st!=="Đã ghi nhận")return false;
+        function isoOf(v){
+          var t=String(v||"");
+          if(/^\d{4}-\d{2}-\d{2}/.test(t))return t.slice(0,10);
+          var q=t.split("/");return q[2]+"-"+q[1]+"-"+q[0];
+        }
+        return isoOf(x.isoFrom||x.from)<=diso
+          &&diso<=isoOf(x.isoTo||x.to);});
+    if(byLeave){rest[diso]=1;continue;}
+    if(dtIsRestDay(person,d,extra))rest[diso]=1;
   }
-  return count>=1;
+  return Object.keys(rest).length>=1;
 }
 function dtSaveRestDay(person,date,code,d){
+  if(d&&d.autoRecorded){d.pendingRest=false;return;}
   var snap=dtSnapSchedule(person,wsIso(date));
   state.saleShiftCodes[person.name+"|"+wsIso(date)]=code;
   delete state.shiftTimes[person.name+"|"+wsIso(date)];

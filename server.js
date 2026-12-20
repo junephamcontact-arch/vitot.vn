@@ -3285,6 +3285,7 @@ function hrLeaveState(v) {
   const t = hrText(v).trim();
   if (!t) return 'CHỜ DUYỆT';
   if (/từ chối|tu choi|reject|denied/i.test(t)) return 'TỪ CHỐI';
+  if (/đã ghi nhận|da ghi nhan|auto.?record|recorded/i.test(t)) return 'ĐÃ GHI NHẬN';
   if (/đã duyệt|da duyet|approved|^approve/i.test(t)) return 'ĐÃ DUYỆT';
   if (/chờ|cho duyet|pending|waiting/i.test(t)) return 'CHỜ DUYỆT';
   return t.toUpperCase().slice(0, 40);
@@ -3324,6 +3325,7 @@ function hrDatasetSummary(key, ds) {
   if (key === 'hr.leave') {
     ds.waiting = ds.rows.filter(r => r.state === 'CHỜ DUYỆT').length;
     ds.approved = ds.rows.filter(r => r.state === 'ĐÃ DUYỆT').length;
+    ds.recorded = ds.rows.filter(r => r.state === 'ĐÃ GHI NHẬN').length;
     ds.rejected = ds.rows.filter(r => r.state === 'TỪ CHỐI').length;
   }
   if (key === 'hr.contracts') {
@@ -3464,7 +3466,7 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         days:hrNum(hrPick(r,['days','so_ngay','duration_days','leave_days'])) || hrDaysInclusive(from,to),
         reason:hrText(hrPick(r,['reason','ly_do','note','detail','title'])),
         state, status:state,
-        st:state === 'CHỜ DUYỆT' ? 'Chờ duyệt' : state === 'ĐÃ DUYỆT' ? 'Đã duyệt' : state === 'TỪ CHỐI' ? 'Từ chối' : state,
+        st:state === 'CHỜ DUYỆT' ? 'Chờ duyệt' : state === 'ĐÃ DUYỆT' ? 'Đã duyệt' : state === 'ĐÃ GHI NHẬN' ? 'Đã ghi nhận' : state === 'TỪ CHỐI' ? 'Từ chối' : state,
         decidedBy:hrText(hrPick(r,['decided_by','approver','approved_by','by'])),
         by:hrText(hrPick(r,['decided_by','approver','approved_by','by'])),
         decidedAt:hrText(hrPick(r,['decided_at','approved_at'])),
@@ -4147,10 +4149,161 @@ function hrLeavePublic(rec){
     reason:rec.reason||rec.detail||rec.title||'',
     state, status:state,
     st:state==='CHỜ DUYỆT'?'Chờ duyệt':state==='ĐÃ DUYỆT'?'Đã duyệt'
+      :state==='ĐÃ GHI NHẬN'?'Đã ghi nhận'
       :state==='TỪ CHỐI'?'Từ chối':state,
     by:rec.decidedBy||'', type:rec.type||'phep',
     applied:Array.isArray(rec.applied)?rec.applied:[],
     source:rec.source||'workflow'};
+}
+/* v2.201226.31 (June 20/12/2026): nghỉ 1 ngày/tuần (Thứ 2–Chủ nhật)
+   không cần duyệt, tự ghi nhận; ngày nghỉ thứ hai trong tuần mới
+   xin phép chờ duyệt. Đơn hiện tại đủ luật được chuyển trạng thái
+   tại chỗ, giữ nguyên bản ghi/lịch sử, không xóa dữ liệu thật. */
+function leaveMonday(iso){
+  const d=new Date(String(iso||'')+'T12:00:00Z');
+  if(isNaN(d))return '';
+  d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));
+  return d.toISOString().slice(0,10);
+}
+function leaveAddDays(iso,n){
+  const d=new Date(String(iso||'')+'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate()+n);
+  return d.toISOString().slice(0,10);
+}
+function leaveIsRestSchedule(x){
+  return !!x&&!x.deleted&&(x.modeKey==='off'
+    ||['P','Đ','OFF','NGHI'].includes(String(x.code||'').toUpperCase())
+    ||/^(off|nghỉ|nghi)/i.test(String(x.shift||'')));
+}
+function leaveDatesOf(rec){
+  const from=hrDateOnly(rec&&rec.from),to=hrDateOnly(rec&&(rec.to||rec.from));
+  const n=hrDaysInclusive(from,to),out=[];
+  if(!from||!n||n>366)return out;
+  for(let i=0;i<n;i++)out.push(leaveAddDays(from,i));
+  return out;
+}
+function leaveAutoEligible(w,rec,earlierPending){
+  const from=hrDateOnly(rec&&rec.from),to=hrDateOnly(rec&&(rec.to||rec.from));
+  if(!rec||rec.deleted||rec.state!=='CHỜ DUYỆT'||!from||from!==to)return false;
+  const mon=leaveMonday(from),sun=leaveAddDays(mon,6);
+  const pendingCover=date=>(w.leaves||[]).some(x=>x&&!x.deleted
+    &&x.state==='CHỜ DUYỆT'&&hrSamePerson(x,rec)
+    &&String(x.from||'')<=date&&date<=String(x.to||x.from||''));
+  for(const x of (w.leaves||[])){
+    if(!x||x===rec||x.deleted||!hrSamePerson(x,rec))continue;
+    if(!['ĐÃ DUYỆT','ĐÃ GHI NHẬN'].includes(x.state))continue;
+    /* Trùng đúng ngày đã ghi nhận/duyệt: giữ chờ xử lí trùng,
+       không tự cộng lịch/lương lần hai và không xóa bản ghi. */
+    if(leaveDatesOf(x).some(d=>d>=mon&&d<=sun))return false;
+  }
+  for(const x of (w.schedule||[])){
+    if(!leaveIsRestSchedule(x)||!hrSamePerson(x,rec))continue;
+    const date=String(x.date||'').slice(0,10);
+    if(date<mon||date>sun||date===from)continue;
+    /* Lịch tạm của chính một đơn đang chờ không phải ngày nghỉ
+       đã ghi nhận; thứ tự gửi đơn ở earlierPending quyết định. */
+    if(pendingCover(date))continue;
+    return false;
+  }
+  for(const x of (earlierPending||[])){
+    if(!x||x===rec||x.deleted||x.state!=='CHỜ DUYỆT'
+        ||!hrSamePerson(x,rec))continue;
+    if(leaveDatesOf(x).some(d=>d>=mon&&d<=sun))return false;
+  }
+  return true;
+}
+function applyLeaveRecord(w,rec,actorName,now,label){
+  const days=hrDaysInclusive(rec.from,rec.to||rec.from)||Number(rec.days)||0;
+  rec.days=days;
+  if(!rec.type)rec.type='phep';
+  const code=rec.type==='dotxuat'?'Đ':'P';
+  const shift=rec.type==='dotxuat'?'Nghỉ đột xuất':'Nghỉ phép';
+  const dates=leaveDatesOf(rec);
+  if(!Array.isArray(rec.appliedSchedule)){
+    rec.appliedSchedule=dates.map(date=>{
+      const old=w.schedule.find(x=>x.name===rec.name
+        &&x.date===date&&(!x.dept||canonicalDeptKey(x.dept)
+          ===canonicalDeptKey(rec.dept)));
+      return {date,prior:old?{...old}:null};
+    });
+  }
+  for(const date of dates){
+    w.schedule=w.schedule.filter(x=>!(x.name===rec.name
+      &&x.date===date&&(!x.dept||canonicalDeptKey(x.dept)
+        ===canonicalDeptKey(rec.dept))));
+    w.schedule.unshift({id:'leave-sched:'+rec.id+':'+date,
+      name:rec.name,dept:rec.dept,date,shift,code,
+      modeKey:'off',form:'Offline',mode:'Offline',hours:'',
+      status:shift+' '+(label==='Đã ghi nhận'?'đã ghi nhận':'đã duyệt'),
+      leaveId:rec.id,at:now,updatedBy:actorName,
+      source:label==='Đã ghi nhận'?'leave-auto':'leave-decide'});
+  }
+  w.schedule=w.schedule.slice(0,5000);
+  if(!rec.appliedPayroll){
+    const byPeriod={};
+    for(const date of dates)
+      byPeriod[date.slice(0,7)]=(byPeriod[date.slice(0,7)]||0)+1;
+    for(const [period,n] of Object.entries(byPeriod)){
+      let pay=w.payroll.find(x=>!x.deleted
+        &&x.period===period&&hrSamePerson(x,rec));
+      if(!pay){
+        pay={id:'leave-pay:'+rec.id+':'+period,
+          staffId:rec.staffId||'',name:rec.name,dept:rec.dept,
+          role:'',period,leave:0,
+          source:label==='Đã ghi nhận'?'leave-auto':'leave-decide',
+          deleted:false,history:[]};
+        w.payroll.unshift(pay);
+      }
+      pay.leave=(Number(pay.leave)||0)+n;
+      pay.updatedBy=actorName;pay.updatedAt=now;
+    }
+    rec.appliedPayroll=true;
+  }
+  rec.applied=[
+    'Lịch làm việc '+rec.from+(rec.to!==rec.from?' – '+rec.to:'')
+      +': '+code+' '+shift,
+    'Chấm công: '+shift+' '+label.toLowerCase(),
+    'Lương: +'+days+' ngày nghỉ '+label.toLowerCase()];
+  return rec;
+}
+function autoRecordLeave(w,rec,now){
+  rec.state='ĐÃ GHI NHẬN';
+  rec.autoRecorded=true;
+  rec.decidedBy='Tự ghi nhận';
+  rec.decidedAt=now;
+  rec.decisionReason='Nghỉ 1 ngày/tuần không cần duyệt';
+  rec.reason=rec.reason||rec.detail||'';
+  applyLeaveRecord(w,rec,'Tự ghi nhận',now,'Đã ghi nhận');
+  if(!Array.isArray(rec.history))rec.history=[];
+  rec.history.push({at:now,actor:'Tự ghi nhận',action:'leave-auto',
+    detail:'Nghỉ 1 ngày/tuần không cần duyệt · lịch/chấm công/lương đã ghi nhận'});
+  wfLog(w,{name:'Tự ghi nhận',dept:rec.dept||''},'leave-auto',
+    'Tự ghi nhận nghỉ '+rec.id,
+    (rec.name||'')+' · '+rec.from+' · 1 ngày/tuần không cần duyệt');
+  return rec;
+}
+function leaveOrderKey(x){
+  return String(x.createdAt||'9999')+'|'+String(x.from||'')+'|'+String(x.id||'');
+}
+function normalizeCurrentLeaves(w,now){
+  now=now||new Date().toISOString();
+  const pending=(w.leaves||[]).filter(x=>x&&!x.deleted
+    &&x.state==='CHỜ DUYỆT');
+  const candidates=pending.filter(x=>{
+    const from=hrDateOnly(x.from),to=hrDateOnly(x.to||x.from);
+    return from&&from===to;
+  }).slice().sort((a,b)=>leaveOrderKey(a).localeCompare(leaveOrderKey(b)));
+  let changed=0;
+  for(const rec of candidates){
+    if(rec.state!=='CHỜ DUYỆT')continue;
+    const earlier=pending.filter(x=>x!==rec&&x.state==='CHỜ DUYỆT'
+      &&leaveOrderKey(x)<leaveOrderKey(rec));
+    /* Đơn gửi trước trong cùng tuần giữ quyền ngày đầu; đơn sau
+       là ngày thứ hai nên ở lại chờ xin phép, không bị xóa. */
+    if(!leaveAutoEligible(w,rec,earlier))continue;
+    autoRecordLeave(w,rec,now);changed++;
+  }
+  return changed;
 }
 function wfLog(w,user,kind,label,detail){
   w.actions.unshift({id:crypto.randomUUID(),at:new Date().toISOString(),
@@ -4255,6 +4408,53 @@ function wfCan(user,depts){return isAdminLike(user)||depts.includes(user.dept);}
 function mergeHrWorkflow(data,datasets,wanted){
   const w=wfState(data);
   const modes=Object.values(hrDefaultModes(data));
+  /* Đơn hiện tại có thể chỉ nằm ở bảng Neon hr.leave, chưa vào
+     workflow. Nhận đúng bản ghi đó vào workflow (giữ id/người/
+     ngày/lý do/lịch sử gửi), rồi đơn 1 ngày đầu tuần tự ghi nhận
+     tại chỗ; ngày thứ hai giữ nguyên chờ xin phép. Không xóa hay
+     tạo lại dữ liệu thật tùy ý. */
+  let leaveChanged=0;
+  const rawLeave=datasets['hr.leave']&&Array.isArray(datasets['hr.leave'].rows)
+    ?datasets['hr.leave'].rows:[];
+  if(rawLeave.length){
+    const candWeeks=new Set(rawLeave.filter(r=>{
+      const from=hrDateOnly(r.from),to=hrDateOnly(r.to||r.from);
+      return r.state==='CHỜ DUYỆT'&&from&&from===to;
+    }).map(r=>hrNormKey(r.name)+'|'+leaveMonday(hrDateOnly(r.from))));
+    for(const r of rawLeave){
+      const from=hrDateOnly(r.from),to=hrDateOnly(r.to||r.from)||from;
+      if(!from||!r.name)continue;
+      const isPending=r.state==='CHỜ DUYỆT';
+      const relevantRecorded=['ĐÃ DUYỆT','ĐÃ GHI NHẬN'].includes(r.state)
+        &&leaveDatesOf({from,to}).some(d=>candWeeks.has(
+          hrNormKey(r.name)+'|'+leaveMonday(d)));
+      if(!isPending&&!relevantRecorded)continue;
+      const exists=(w.leaves||[]).some(x=>x&&!x.deleted
+        &&((r.id&&String(x.id)===String(r.id))
+          ||(hrSamePerson(x,r)&&x.from===from&&x.to===to)));
+      if(exists)continue;
+      const suppliedId=String(r.id||'').trim();
+      const id=suppliedId&&!/[^\w.-]/.test(suppliedId)?suppliedId
+        :'neon-leave-'+crypto.createHash('sha1')
+          .update([r.name,r.dept,from,to,r.reason].join('|')).digest('hex').slice(0,16);
+      const type=r.type==='dotxuat'||/đột xuất|dot xuat/i.test(String(r.reason||r.title||''))
+        ?'dotxuat':'phep';
+      w.leaves.unshift({id,staffId:r.staffId||'',name:r.name,dept:r.dept||'',
+        from,to,days:hrDaysInclusive(from,to)||Number(r.days)||1,
+        reason:r.reason||'',type,donTuId:r.donTuId||'',
+        title:r.title||'',detail:r.reason||'',state:r.state,
+        createdBy:r.createdBy||r.name,createdAt:r.createdAt||'',
+        decidedBy:r.decidedBy||r.by||'',decidedAt:r.decidedAt||'',
+        decisionReason:r.decisionReason||'',applied:[],
+        appliedPayroll:!isPending,appliedSchedule:isPending?undefined:[],
+        source:'neon-leave',deleted:false,
+        history:[{at:r.createdAt||new Date().toISOString(),
+          actor:r.createdBy||r.name,action:'leave-create',detail:r.reason||''}]});
+      leaveChanged++;
+    }
+  }
+  leaveChanged+=normalizeCurrentLeaves(w);
+  if(leaveChanged)connSave();
   const ensure=key=>{
     if(!datasets[key])datasets[key]={rows:[],errors:[]};
     const ds=datasets[key];
@@ -4307,7 +4507,7 @@ function mergeHrWorkflow(data,datasets,wanted){
     const ds=ensure('hr.attendance');
     const attRows=[];
     for(const rec of w.leaves){
-      if(rec.deleted||rec.state!=='ĐÃ DUYỆT')continue;
+      if(rec.deleted||!['ĐÃ DUYỆT','ĐÃ GHI NHẬN'].includes(rec.state))continue;
       const from=hrDateOnly(rec.from),to=hrDateOnly(rec.to||rec.from);
       const n=hrDaysInclusive(from,to);
       if(!from||!n||n>366)continue;
@@ -4317,7 +4517,8 @@ function mergeHrWorkflow(data,datasets,wanted){
         attRows.push({id:'leave-att:'+rec.id+':'+date,
           staffId:rec.staffId||'',name:rec.name||'',dept:rec.dept||'',
           date,checkIn:'',checkOut:'',
-          status:rec.type==='dotxuat'?'Nghỉ đột xuất đã duyệt':'Nghỉ phép đã duyệt',
+          status:(rec.type==='dotxuat'?'Nghỉ đột xuất ':'Nghỉ phép ')
+            +(rec.state==='ĐÃ GHI NHẬN'?'đã ghi nhận':'đã duyệt'),
           leaveId:rec.id,source:'workflow-leave'});
       }
     }
@@ -4457,6 +4658,7 @@ async function handleWorkflow(req,res,url){
   const user=await wfAuth(req,res); if(!user)return;
   let data; try{data=connLoad();}catch{return sendJson(req,res,500,{error:'Kho dữ liệu chưa mở được.'});}
   const w=wfState(data);
+  if(normalizeCurrentLeaves(w))connSave();
   if(req.method==='GET')return sendJson(req,res,200,wfPublic(w,user,data));
   if(req.method!=='POST')return sendJson(req,res,405,{error:'Method not allowed'});
   let body; try{body=await readBody(req, 256 * 1024);}catch(e){return sendJson(req,res,400,{error:e.message});}
@@ -4597,7 +4799,7 @@ async function handleWorkflow(req,res,url){
       const addD=(iso,n)=>{const d=new Date(iso+'T12:00:00Z');
         d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
       const covered=(name,date)=>(w.leaves||[]).some(x=>!x.deleted
-        &&x.name===name&&['CHỜ DUYỆT','ĐÃ DUYỆT'].includes(String(x.state||'').toUpperCase())
+        &&x.name===name&&['CHỜ DUYỆT','ĐÃ DUYỆT','ĐÃ GHI NHẬN'].includes(String(x.state||'').toUpperCase())
         &&String(x.from||'')<=date&&date<=String(x.to||x.from||''));
       const byPersonWeek=new Map();
       const seed=(name,date)=>{const k=name+'|'+mondayOf(date);
@@ -4630,6 +4832,33 @@ async function handleWorkflow(req,res,url){
       w.schedule.unshift(rec); saved.push(rec);
     }
     w.schedule=w.schedule.slice(0,5000);
+    /* Đăng kí trực tiếp ngày nghỉ đầu tiên trong tuần cũng tự ghi
+       nhận như đơn 1 ngày: lịch + chấm công + lương cùng một bản
+       ghi, không chờ duyệt. Ngày thứ hai đã bị chặn ở trên nếu
+       nhân viên tự đăng kí và chưa có đơn xin phép. */
+    for(const e of saved){
+      const rest=e.modeKey==='off'||['P','Đ','OFF','NGHI'].includes(String(e.code||'').toUpperCase())
+        ||/^(off|nghỉ|nghi)/i.test(String(e.shift||''));
+      if(!rest)continue;
+      const covered=(w.leaves||[]).some(x=>x&&!x.deleted&&hrSamePerson(x,e)
+        &&['CHỜ DUYỆT','ĐÃ DUYỆT','ĐÃ GHI NHẬN'].includes(x.state)
+        &&String(x.from||'')<=e.date&&e.date<=String(x.to||x.from||''));
+      if(covered)continue;
+      const rec={id:'DT-'+String(++w.seq.leave).padStart(4,'0'),
+        staffId:'',name:e.name,dept:e.dept,from:e.date,to:e.date,days:1,
+        reason:'Đăng kí nghỉ 1 ngày/tuần trên lịch',
+        type:String(e.code||'').toUpperCase()==='Đ'?'dotxuat':'phep',
+        donTuId:'',title:'Nghỉ 1 ngày/tuần '+e.date,
+        detail:'Đăng kí nghỉ 1 ngày/tuần trên lịch',state:'CHỜ DUYỆT',
+        createdBy:user.name,createdAt:now,decidedBy:'',decidedAt:'',
+        decisionReason:'',applied:[],source:'schedule-register',
+        deleted:false,history:[{at:now,actor:user.name,
+          action:'schedule-register',detail:'Đăng kí ngày nghỉ trên lịch'}]};
+      const earlier=(w.leaves||[]).filter(x=>x.state==='CHỜ DUYỆT');
+      if(leaveAutoEligible(w,rec,earlier)){
+        w.leaves.unshift(rec);autoRecordLeave(w,rec,now);
+      }
+    }
     wfLog(w,user,'schedule-register',
       'Đăng kí lịch '+saved.map(x=>x.date).slice(0,3).join(', '),
       saved.map(x=>x.name+' · '+(x.code||x.shift)).slice(0,3).join(' · '));
@@ -5104,30 +5333,15 @@ async function handleWorkflow(req,res,url){
         if(to<from)bad(400,'Ngày kết thúc nghỉ trước ngày bắt đầu.');
         const reason=hrCleanText(hrBodyPick(body,['reason','detail','title']),500);
         if(!reason)bad(400,'Thiếu lý do nghỉ.');
-        let days=hrBodyHas(body,['days'])?hrCleanNum(body.days,'Số ngày nghỉ')
-          :hrDaysInclusive(from,to);
+        const days=hrDaysInclusive(from,to);
         if(!(days>0)||days>366)bad(400,'Số ngày nghỉ chưa hợp lệ.');
-        /* Nghỉ đúng 1 ngày trong tuần và tuần đó chưa nghỉ ngày
-           nào khác: không cần viết đơn, không tạo đơn chờ duyệt. */
-        if(days===1&&from===to&&name===user.name&&!hrWrite){
-          const mon=(()=>{const d=new Date(from+'T12:00:00Z');
-            d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));
-            return d.toISOString().slice(0,10);})();
-          const sun=(()=>{const d=new Date(mon+'T12:00:00Z');
-            d.setUTCDate(d.getUTCDate()+6);return d.toISOString().slice(0,10);})();
-          const otherRest=(w.schedule||[]).some(x=>x&&!x.deleted&&x.name===name
-            &&x.date>=mon&&x.date<=sun&&x.date!==from
-            &&(x.modeKey==='off'||['P','Đ','OFF','NGHI'].includes(String(x.code||'').toUpperCase())));
-          if(!otherRest)return sendJson(req,res,200,{ok:true,noApplicationNeeded:true,
-            record:null,message:'Nghỉ 1 ngày/tuần không cần viết đơn. Đăng kí ngày nghỉ trực tiếp trên lịch.',
-            ...wfPublic(w,user,data)});
-        }
         const suppliedId=hrCleanText(body.id,80);
         const existing=w.leaves.find(x=>!x.deleted
           &&((suppliedId&&String(x.id)===suppliedId)
             ||(x.name===name&&x.from===from&&x.to===to
-              &&x.state==='CHỜ DUYỆT')));
+              &&['CHỜ DUYỆT','ĐÃ DUYỆT','ĐÃ GHI NHẬN'].includes(x.state))));
         if(existing)return sendJson(req,res,200,{ok:true,
+          autoRecorded:existing.state==='ĐÃ GHI NHẬN',
           record:hrLeavePublic(existing),...wfPublic(w,user,data)});
         const id=suppliedId&&!/[^\w.-]/.test(suppliedId)
           ?suppliedId:'DT-'+String(++w.seq.leave).padStart(4,'0');
@@ -5140,11 +5354,20 @@ async function handleWorkflow(req,res,url){
           createdAt:now,decidedBy:'',decidedAt:'',decisionReason:'',
           applied:[],source:'workflow',deleted:false,
           history:[{at:now,actor:user.name,action:act,detail:reason}]};
+        const earlierPending=(w.leaves||[]).filter(x=>x.state==='CHỜ DUYỆT');
         w.leaves.unshift(rec);
-        wfLog(w,user,act,'Gửi đơn nghỉ '+id,name+' · '+from+' – '+to+' · '+days+' ngày');
+        /* Ngày nghỉ đầu tiên trong tuần tự ghi nhận ngay, không
+           tạo hàng chờ duyệt. Ngày thứ hai/từ 2 ngày giữ CHỜ DUYỆT
+           để xin phép đúng luật. */
+        const autoRecorded=leaveAutoEligible(w,rec,earlierPending);
+        if(autoRecorded)autoRecordLeave(w,rec,now);
+        else wfLog(w,user,act,'Gửi đơn nghỉ '+id,name+' · '+from+' – '+to+' · '+days+' ngày');
         try{await connSaveAndWait();}
         catch(e){return fail(503,'Chưa ghi bền được đơn nghỉ vào Neon: '+e.message);}
-        return sendJson(req,res,201,{ok:true,record:hrLeavePublic(rec),...wfPublic(w,user,data)});
+        return sendJson(req,res,201,{ok:true,autoRecorded,
+          message:autoRecorded?'Nghỉ 1 ngày/tuần đã tự ghi nhận, không cần duyệt.'
+            :'Đơn nghỉ ngày thứ hai/từ 2 ngày đang chờ xin phép.',
+          record:hrLeavePublic(rec),...wfPublic(w,user,data)});
       }
       if(act==='leave-decide'){
         /* v2.201226.30: đơn gốc có thể nằm ở bảng Neon hr.leave,
@@ -5182,6 +5405,11 @@ async function handleWorkflow(req,res,url){
               detail:hrCleanText(body.leaveReason||body.detail,500)}]};
           w.leaves.unshift(rec);
         }
+        if(rec.state==='ĐÃ GHI NHẬN'){
+          if(approve)return sendJson(req,res,200,{ok:true,idempotent:true,
+            autoRecorded:true,record:hrLeavePublic(rec),...wfPublic(w,user,data)});
+          bad(409,'Nghỉ 1 ngày/tuần đã tự ghi nhận, không cần duyệt/từ chối.');
+        }
         if(rec.state!=='CHỜ DUYỆT'){
           const want=approve?'ĐÃ DUYỆT':'TỪ CHỐI';
           if(rec.state===want)
@@ -5218,49 +5446,7 @@ async function handleWorkflow(req,res,url){
           dates.push(new Date(Date.parse(rec.from+'T00:00:00Z')
             +i*86400000).toISOString().slice(0,10));
         if(approve){
-          if(!Array.isArray(rec.appliedSchedule)){
-            rec.appliedSchedule=dates.map(date=>{
-              const old=w.schedule.find(x=>x.name===rec.name
-                &&x.date===date&&(!x.dept||canonicalDeptKey(x.dept)
-                  ===canonicalDeptKey(rec.dept)));
-              return {date,prior:old?{...old}:null};
-            });
-          }
-          for(const date of dates){
-            w.schedule=w.schedule.filter(x=>!(x.name===rec.name
-              &&x.date===date&&(!x.dept||canonicalDeptKey(x.dept)
-                ===canonicalDeptKey(rec.dept))));
-            w.schedule.unshift({id:'leave-sched:'+rec.id+':'+date,
-              name:rec.name,dept:rec.dept,date,shift,code,
-              modeKey:'off',form:'Offline',mode:'Offline',hours:'',
-              status:shift+' đã duyệt',leaveId:rec.id,
-              at:now,updatedBy:user.name,source:'leave-decide'});
-          }
-          w.schedule=w.schedule.slice(0,5000);
-          if(!rec.appliedPayroll){
-            const byPeriod={};
-            for(const date of dates)
-              byPeriod[date.slice(0,7)]=(byPeriod[date.slice(0,7)]||0)+1;
-            for(const [period,n] of Object.entries(byPeriod)){
-              let pay=w.payroll.find(x=>!x.deleted
-                &&x.period===period&&hrSamePerson(x,rec));
-              if(!pay){
-                pay={id:'leave-pay:'+rec.id+':'+period,
-                  staffId:rec.staffId||'',name:rec.name,dept:rec.dept,
-                  role:'',period,leave:0,source:'leave-decide',
-                  deleted:false,history:[]};
-                w.payroll.unshift(pay);
-              }
-              pay.leave=(Number(pay.leave)||0)+n;
-              pay.updatedBy=user.name;pay.updatedAt=now;
-            }
-            rec.appliedPayroll=true;
-          }
-          rec.applied=[
-            'Lịch làm việc '+rec.from+(rec.to!==rec.from?' – '+rec.to:'')
-              +': '+code+' '+shift,
-            'Chấm công: '+shift+' đã duyệt',
-            'Lương: +'+days+' ngày nghỉ đã duyệt'];
+          applyLeaveRecord(w,rec,user.name,now,'Đã duyệt');
         }else{
           /* Từ chối: gỡ lịch nghỉ tạm do chính đơn này tạo/giữ,
              trả ô lịch cũ nếu đã chụp; không đụng lịch nghỉ của
@@ -5268,7 +5454,7 @@ async function handleWorkflow(req,res,url){
           for(const date of dates){
             const covered=w.leaves.some(x=>x!==rec&&!x.deleted
               &&x.name===rec.name
-              &&['CHỜ DUYỆT','ĐÃ DUYỆT'].includes(x.state)
+              &&['CHỜ DUYỆT','ĐÃ DUYỆT','ĐÃ GHI NHẬN'].includes(x.state)
               &&String(x.from||'')<=date
               &&date<=String(x.to||x.from||''));
             if(covered)continue;

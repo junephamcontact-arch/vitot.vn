@@ -279,7 +279,7 @@ CUSTOM.ktWeek=function(){
 /* ----- Nghỉ phép ----- */
 CUSTOM.ktLeave=function(){
   var rows=state.ktLeave.map(function(x){
-    var cat=x.st==="Chờ duyệt"?"cho-duyet":x.st==="Đã duyệt"?"da-duyet":"tu-choi";
+    var cat=x.st==="Chờ duyệt"?"cho-duyet":(x.st==="Đã duyệt"||x.st==="Đã ghi nhận")?"da-duyet":"tu-choi";
     var acts=x.st==="Chờ duyệt"
       ?[["Duyệt","kt-leave-ok",x.id,"primary","check"],
         ["Từ chối","kt-leave-no",x.id,"danger-tinted","x"]]
@@ -293,7 +293,7 @@ CUSTOM.ktLeave=function(){
       +dtCell("Số ngày",x.days+" ngày")
       +dtCell("Lý do",esc(x.reason),"dt-left dt-wrap")
       +dtCell("Trạng thái",pill(x.st,
-        x.st==="Chờ duyệt"?"amber":x.st==="Đã duyệt"?"green":"red"),"dt-center")
+        x.st==="Chờ duyệt"?"amber":(x.st==="Đã duyệt"||x.st==="Đã ghi nhận")?"green":"red"),"dt-center")
       +dtCell("Người duyệt",x.by?esc(x.by):"—","dt-center")
       +dtActsCell(acts)+'</tr>';
   }).join("");

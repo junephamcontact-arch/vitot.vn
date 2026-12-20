@@ -1078,7 +1078,7 @@ CUSTOM.ktLeave=function(){
   var open=state.ktOpen["nghi-phep"]||"";
   var rows=state.ktLeave.map(function(x){
     var cat=x.st==="Chờ duyệt"?"cho-duyet"
-      :x.st==="Đã duyệt"?"da-duyet":"tu-choi";
+      :(x.st==="Đã duyệt"||x.st==="Đã ghi nhận")?"da-duyet":"tu-choi";
     var isOpen=open===x.id;
     var acts=[hrDetailBtn("nghi-phep",x.id,isOpen)];
     if(x.st==="Chờ duyệt"&&hrLeaveCanDecide(x)){
@@ -1107,7 +1107,7 @@ CUSTOM.ktLeave=function(){
       +dtCell("Lý do",esc(x.reason),"dt-left dt-wrap")
       +dtCell("Trạng thái",pill(stTxt,
         x.st==="Chờ duyệt"?"amber"
-        :x.st==="Đã duyệt"?"green":"red"),"dt-center")
+        :(x.st==="Đã duyệt"||x.st==="Đã ghi nhận")?"green":"red"),"dt-center")
       +dtCell("Người duyệt",x.by?esc(x.by):"—",
         "dt-center")
       +dtActsCell(acts)+'</tr>';

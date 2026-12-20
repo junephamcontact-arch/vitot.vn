@@ -60,10 +60,16 @@
       {action:"schedule-register",entries:entries,slim:1})
     .then(function(j){
       if(seq!==saveSeq)return;
-      if(j&&j.records&&window.vitotReloadData){
-        /* Không tải lại toàn bộ: bản ghi đã bền, state hiện tại
-           đúng ô vừa đăng kí; chỉ ghi dấu để chẩn đoán. */
+      if(j&&j.records){
         window.__vtScheduleSavedAt=Date.now();
+        /* Ngày nghỉ đầu tuần được máy chủ tự ghi nhận thành bản
+           ghi nghỉ/lương; nạp lại đúng scope people để Đơn từ,
+           Nghỉ phép, chấm công và lương hiện ngay, không chờ F5. */
+        var hasRest=entries.some(function(e){
+          return e.modeKey==="off"||["P","Đ","OFF","NGHI"]
+            .indexOf(String(e.code||"").toUpperCase())>=0;});
+        if(hasRest&&window.vitotReloadData)
+          window.vitotReloadData("people");
       }
     }).catch(function(e){
       if(typeof toast==="function")

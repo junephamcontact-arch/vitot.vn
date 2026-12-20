@@ -436,6 +436,7 @@
       function statusOf(r){
         var t=String(r.st||r.status||r.state||"");
         if(/từ chối|tu choi|reject/i.test(t))return "Từ chối";
+        if(/đã ghi nhận|da ghi nhan|recorded/i.test(t))return "Đã ghi nhận";
         if(/đã duyệt|da duyet|approved/i.test(t))return "Đã duyệt";
         if(/đã hủy|da huy|cancel/i.test(t))return "Đã hủy";
         return "Chờ duyệt";
@@ -483,7 +484,7 @@
           reason:x.reason,status:x.st,
           created:old.created||x.createdAt||"",
           decidedBy:x.by||old.decidedBy||"",
-          approveReason:x.st==="Đã duyệt"
+          approveReason:(x.st==="Đã duyệt"||x.st==="Đã ghi nhận")
             ?(x.decisionReason||old.approveReason||""):"",
           rejectReason:x.st==="Từ chối"
             ?(x.decisionReason||old.rejectReason||""):"",
@@ -491,7 +492,8 @@
           applied:old.applied||[],history:old.history||[],
           appliedDone:!!old.appliedDone,payDone:!!old.payDone,
           fromSchedule:old.fromSchedule||null,
-          pendingRest:!!old.pendingRest});
+          pendingRest:!!old.pendingRest,
+          autoRecorded:x.st==="Đã ghi nhận"||!!old.autoRecorded});
       });
       var others=oldDon.filter(function(d){
         return d&&d.type!=="phep"&&d.type!=="dotxuat"
