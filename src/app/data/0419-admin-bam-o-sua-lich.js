@@ -11,7 +11,8 @@
   }
   function noHours(mode){
     return mode==="Off"||mode==="Nghỉ"
-      ||mode==="Nghỉ phép";
+      ||mode==="Nghỉ phép"||mode==="Nghỉ đột xuất"
+      ||mode==="Partner";
   }
   function iso(d){
     return d.getFullYear()+"-"
@@ -55,17 +56,25 @@
     return addDays(new Date(),idx);
   }
   function modeOf(person,date){
+    var mode=typeof wsModeOn==="function"
+      ?wsModeOn(person,date):"cty";
+    if(mode==="partner")return "Partner";
+    if(mode==="online")return "Online";
+    if(mode==="parttime")return "Parttime";
+    if(mode==="cty")return "Offline";
+    var base=(state.workForms||{})[person.name]
+      ||person.mode||"Offline";
+    return base==="Đối tác"?"Partner":base;
+  }
+  function shiftOf(person,date){
     var code=typeof saleShiftCode==="function"
       ?saleShiftCode(person,date):"";
     if(code==="P")return "Nghỉ phép";
-    if(code==="S")return "Sáng";
-    if(code==="C")return "Chiều";
-    if(code==="NGHI")return "Off";
-    var mode=typeof wsModeOn==="function"
-      ?wsModeOn(person,date):"cty";
-    return mode==="online"?"Online"
-      :mode==="parttime"?"Parttime"
-      :mode==="off"?"Off":"Offline";
+    if(code==="Đ")return "Nghỉ đột xuất";
+    if(code==="S")return "Ca sáng";
+    if(code==="C")return "Ca tối";
+    if(code==="NGHI")return "Nghỉ phép";
+    return "Ca sáng + Ca tối";
   }
   function paint(){
     document.querySelectorAll(
@@ -104,7 +113,8 @@
       return d+" "+fmt(addDays(monday,i));});
     pending={name:name,person:personOf(row,name),
       date:date,iso:iso(date),idx:idx,labels:labels,
-      mode:modeOf(personOf(row,name),date)};
+      mode:modeOf(personOf(row,name),date),
+      shift:shiftOf(personOf(row,name),date)};
     if(typeof WEEK_DAYS!=="undefined")WEEK_DAYS=labels.slice();
     openForm("schedule-edit",name);
     var day=document.getElementById("f_day");
@@ -113,13 +123,18 @@
         return '<option value="'+x+'">'+x+"</option>";}).join("");
       day.value=labels[idx];
     }
-    var mode=document.getElementById("f_mode");
+    var mode=document.getElementById("f_form");
     if(mode){
       mode.value=pending.mode;
       mode.dispatchEvent(new Event("change",{bubbles:true}));
     }
+    var shiftEl=document.getElementById("f_shift");
+    if(shiftEl){
+      shiftEl.value=pending.shift;
+      shiftEl.dispatchEvent(new Event("change",{bubbles:true}));
+    }
     var hours=document.getElementById("f_hours");
-    if(hours&&!noHours(pending.mode)){
+    if(hours&&!noHours(pending.mode)&&!noHours(pending.shift)){
       var custom=(state.shiftTimes||{})[name+"|"+pending.iso];
       var person=pending.person;
       var fixed=typeof fixedShiftSpan==="function"

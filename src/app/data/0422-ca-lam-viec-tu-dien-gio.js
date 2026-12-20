@@ -1,26 +1,31 @@
 "use strict";
-/* v93 (June 20/12/2026): form sửa lịch có Ca làm việc
-   cố định để chọn; chọn ca tự điền giờ tương ứng. */
+/* v2.201226.11 (June 20/12/2026): tách Hình thức khỏi Ca.
+   Hình thức: Online / Offline / Parttime / Partner.
+   Ca: Ca sáng / Ca tối / Ca sáng + Ca tối / Nghỉ phép /
+   Nghỉ đột xuất. Mã dữ liệu cũ giữ nguyên: S=Ca sáng,
+   C=Ca tối, P=Nghỉ phép, Đ=Nghỉ đột xuất, ""=cả hai ca. */
 (function(){
-  var SHIFTS=["Sáng","Chiều","Offline","Online",
-    "Parttime","Off","Nghỉ phép"];
-  function noHours(mode){
-    return mode==="Off"||mode==="Nghỉ phép";
+  var WORK_FORMS=["Online","Offline","Parttime","Partner"];
+  var SHIFTS=["Ca sáng","Ca tối","Ca sáng + Ca tối",
+    "Nghỉ phép","Nghỉ đột xuất"];
+  function noHours(form,shift){
+    return form==="Partner"||shift==="Nghỉ phép"
+      ||shift==="Nghỉ đột xuất";
   }
   if(typeof FORMS!=="undefined"&&FORMS["schedule-edit"]){
-    /* v95 dọn trùng: form lịch định nghĩa duy nhất tại đây;
-       0417 không còn ghi đè form rồi bị file này ghi đè tiếp. */
     FORMS["schedule-edit"].t="Sửa đăng ký lịch";
-    FORMS["schedule-edit"].sub="Chỉ Admin sửa tại bảng lịch";
+    FORMS["schedule-edit"].sub=
+      "Chỉ Admin sửa tại bảng lịch · hình thức tách khỏi ca";
     FORMS["schedule-edit"].done=function(v){
-      return "Đã đổi đăng ký "+v.day+" thành "+v.mode
-        +(noHours(v.mode)||!String(v.hours||"").trim()
+      return "Đã đổi đăng ký "+v.day+" · "+v.form+" · "+v.shift
+        +(noHours(v.form,v.shift)||!String(v.hours||"").trim()
           ?"":" · giờ làm "+String(v.hours).trim());
     };
     FORMS["schedule-edit"].fields=[
       ["day","Ngày","select",
         typeof WEEK_DAYS!=="undefined"?WEEK_DAYS:[]],
-      ["mode","Ca làm việc","select",SHIFTS],
+      ["form","Hình thức","select",WORK_FORMS],
+      ["shift","Ca","select",SHIFTS],
       ["hours","Giờ làm","text","",
         "Tự điền theo ca đã chọn"]];
   }
@@ -35,19 +40,23 @@
     }
     return {name:name,dept:"sale",mode:"Offline"};
   }
-  function hoursFor(mode,person){
-    if(noHours(mode))return "";
-    if(mode==="Sáng"){
+  function formOf(person){
+    var f=(state.workForms||{})[person.name]
+      ||person.mode||person.form||"Offline";
+    if(f==="Đối tác")f="Partner";
+    return WORK_FORMS.indexOf(f)>=0?f:"Offline";
+  }
+  function hoursFor(form,shift,person){
+    if(noHours(form,shift))return "";
+    if(shift==="Ca sáng"){
       return (typeof fixedShiftPortion==="function"
-        &&fixedShiftPortion(person,"S"))
-        ||"08:30–12:00";
+        &&fixedShiftPortion(person,"S"))||"08:30–12:00";
     }
-    if(mode==="Chiều"){
+    if(shift==="Ca tối"){
       return (typeof fixedShiftPortion==="function"
-        &&fixedShiftPortion(person,"C"))
-        ||"13:30–18:00";
+        &&fixedShiftPortion(person,"C"))||"13:30–18:00";
     }
-    if(mode==="Parttime"){
+    if(form==="Parttime"){
       return person.workHours||person.workTime
         ||"08:30–12:00";
     }
@@ -56,37 +65,31 @@
       ||person.workHours||person.workTime
       ||"08:30–18:00";
   }
-  function paint(name,force){
-    var mode=document.getElementById("f_mode");
-    var hours=document.getElementById("f_hours");
-    var wrap=document.querySelector('[data-field="hours"]');
-    if(!mode||!hours)return;
-    var label=document.querySelector(
-      '[data-field="mode"] label');
-    if(label)label.textContent="Ca làm việc";
-    var current=mode.value;
-    mode.innerHTML=SHIFTS.map(function(x){
+  function fillSelect(el,options,fallback){
+    if(!el)return fallback;
+    var current=el.value;
+    el.innerHTML=options.map(function(x){
       return '<option value="'+x+'">'+x+"</option>";
     }).join("");
-    mode.value=SHIFTS.indexOf(current)>=0
-      ?current:"Offline";
-    var hide=noHours(mode.value);
+    el.value=options.indexOf(current)>=0?current:fallback;
+    return el.value;
+  }
+  function paint(name,force){
+    var form=document.getElementById("f_form");
+    var shift=document.getElementById("f_shift");
+    var hours=document.getElementById("f_hours");
+    var wrap=document.querySelector('[data-field="hours"]');
+    if(!form||!shift||!hours)return;
+    var person=personOf(name);
+    fillSelect(form,WORK_FORMS,formOf(person));
+    fillSelect(shift,SHIFTS,"Ca sáng + Ca tối");
+    var hide=noHours(form.value,shift.value);
     if(wrap)wrap.style.display=hide?"none":"";
     hours.disabled=hide;
     hours.required=false;
     if(hide){hours.value="";return;}
-    var person=personOf(name);
-    var expected=hoursFor(mode.value,person);
-    var full=(typeof fixedShiftSpan==="function"
-      &&fixedShiftSpan(person))||"";
-    /* Mở từ ô lịch: giờ tùy chỉnh riêng được giữ; riêng
-       Sáng/Chiều nếu đang bị điền giờ cả ngày thì sửa
-       thành giờ của ca. Khi June tự đổi ca thì luôn
-       tự điền giờ ca mới. */
-    if(force||!hours.value
-        ||((mode.value==="Sáng"||mode.value==="Chiều")
-          &&hours.value===full))
-      hours.value=expected;
+    if(force||!hours.value)
+      hours.value=hoursFor(form.value,shift.value,person);
   }
   if(typeof openForm==="function"){
     var origOpenForm=openForm;
@@ -94,21 +97,22 @@
       var out=origOpenForm(name,arg);
       if(name==="schedule-edit"){
         paint(arg,false);
-        var mode=document.getElementById("f_mode");
-        if(mode&&!mode.dataset.shiftHoursBound){
-          mode.dataset.shiftHoursBound="1";
-          mode.addEventListener("change",function(){
-            paint(arg,true);
-          });
-        }
-        /* openCell đặt ngày/ca/giờ sau openForm; chạy lại
-           ở cuối lượt để nhãn, danh sách ca và giờ đúng. */
+        ["f_form","f_shift"].forEach(function(id){
+          var el=document.getElementById(id);
+          if(el&&!el.dataset.shiftHoursBound){
+            el.dataset.shiftHoursBound="1";
+            el.addEventListener("change",function(){
+              paint(arg,true);
+            });
+          }
+        });
         setTimeout(function(){paint(arg,false);},0);
       }
       return out;
     };
     window.openForm=openForm;
   }
+  window.vitotWorkForms=WORK_FORMS.slice();
   window.vitotScheduleShifts=SHIFTS.slice();
   window.vitotScheduleShiftHours=hoursFor;
 })();

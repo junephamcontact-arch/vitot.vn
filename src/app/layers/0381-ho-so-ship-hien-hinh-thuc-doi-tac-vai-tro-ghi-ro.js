@@ -4,36 +4,36 @@
     "lich-lam","lich-cham-cong","lich-sale","lich-kho","ot"];
   state.workForms=state.workForms||{};
   (typeof SHIP5!=="undefined"?SHIP5:[]).forEach(function(n){
-    state.workForms[n]="Đối tác";
+    state.workForms[n]="Partner";
   });
   function isPartnerPerson(p){
-    return !!p&&((state.workForms||{})[p.name]==="Đối tác"
+    return !!p&&(["Partner","Đối tác"].indexOf((state.workForms||{})[p.name])>=0
       ||p.dept==="ship");
   }
   function isPartnerDept(dk){
     var d=DEPTS[dk];
     return dk==="ship"
-      ||!!(d&&(state.workForms||{})[d.user]==="Đối tác");
+      ||!!(d&&["Partner","Đối tác"].indexOf((state.workForms||{})[d.user])>=0);
   }
   window.vtIsPartnerPerson=isPartnerPerson;
   window.vtIsPartnerDept=isPartnerDept;
 
-  /* Hồ sơ: Ship hiện hình thức đối tác, vai trò ghi rõ */
+  /* Hồ sơ: Ship hiện hình thức Partner, vai trò ghi rõ */
   (state.ktRoster||[]).forEach(function(p){
-    if(isPartnerPerson(p)) p.mode="Đối tác";
+    if(isPartnerPerson(p)) p.mode="Partner";
   });
-  if(DEPTS.ship) DEPTS.ship.role="Ship nhà · Đối tác";
+  if(DEPTS.ship) DEPTS.ship.role="Ship nhà · Partner";
   var vtPartnerOrigDML=defaultModeLabel;
   defaultModeLabel=function(person){
-    return isPartnerPerson(person)?"Đối tác"
+    return isPartnerPerson(person)?"Partner"
       :vtPartnerOrigDML(person);
   };
   var vtPartnerOrigTone=modeLabelTone;
   modeLabelTone=function(label){
-    return label==="Đối tác"?"purple":vtPartnerOrigTone(label);
+    return label==="Partner"?"purple":vtPartnerOrigTone(label);
   };
 
-  /* Menu: bộ phận Đối tác không có Lịch làm việc/Chấm công */
+  /* Menu: bộ phận Partner không có Lịch làm việc/Chấm công */
   Object.keys(DEPTS).forEach(function(dk){
     if(!isPartnerDept(dk)) return;
     DEPTS[dk].groups=(DEPTS[dk].groups||[]).map(function(g){
@@ -46,7 +46,7 @@
     });
   });
 
-  /* Bảng lịch/chấm công đội: Đối tác không có mặt */
+  /* Bảng lịch/chấm công đội: Partner không có mặt */
   var vtPartnerOrigWsPeople=wsPeople;
   wsPeople=function(){
     return vtPartnerOrigWsPeople().filter(function(p){
@@ -58,11 +58,11 @@
     if(isPartnerDept(state.dept)){
       var d=DEPTS[state.dept];
       return {name:d.user,dept:state.dept,role:d.role,
-        mode:"Đối tác",in:"",flag:""};
+        mode:"Partner",in:"",flag:""};
     }
     return vtPartnerOrigWsMe();
   };
-  /* Lịch tuần: gỡ chip lọc Ship (Đối tác không có lịch) */
+  /* Lịch tuần: gỡ chip lọc Ship (Partner không có lịch) */
   var vtPartnerOrigWeekPanel=wsWeekPanel;
   wsWeekPanel=function(){
     if(state.wsDept==="ship") state.wsDept="all";
@@ -70,7 +70,7 @@
       /<button type="button" class="fchip" data-act="ws-dept" data-arg="ship"[^>]*>Ship<\/button>/g,
       "");
   };
-  /* Bảng lịch HCNS + bảng chấm công HCNS: loại Đối tác */
+  /* Bảng lịch HCNS + bảng chấm công HCNS: loại Partner */
   function withoutPartnerRoster(fn){
     return function(){
       var old=state.ktRoster;
@@ -93,11 +93,11 @@
       if(!isPartnerPerson(r)) return r;
       r.days=0; r.hours=0; r.ot=0; r.leave=0; r.missing=0;
       if(r.excessMin!=null) r.excessMin=0;
-      r.status="Đối tác · theo chuyến/phí";
+      r.status="Partner · theo chuyến/phí";
       return r;
     });
   };
-  /* Tổng quan HCNS: Đối tác không đếm Đang làm/Chưa vào ca */
+  /* Tổng quan HCNS: Partner không đếm Đang làm/Chưa vào ca */
   var vtPartnerOrigKtStatus=ktStatusOf;
   ktStatusOf=function(p){
     if(isPartnerPerson(p))
@@ -105,12 +105,12 @@
     return vtPartnerOrigKtStatus(p);
   };
 
-  /* Chặn mở thẳng màn lịch/chấm công ở bộ phận Đối tác */
+  /* Chặn mở thẳng màn lịch/chấm công ở bộ phận Partner */
   var vtPartnerOrigGo=go;
   go=function(screen){
     if(isPartnerDept(state.dept)
         &&PARTNER_SCREENS.indexOf(screen)>=0){
-      toast("err","Hình thức đối tác không có Lịch làm việc "
+      toast("err","Hình thức Partner không có Lịch làm việc "
         +"và Chấm công");
       vtPartnerOrigGo(DEPTS[state.dept].home);
       return;
@@ -131,8 +131,8 @@
     ["admin","ship","hcns","vandon"].forEach(function(dk){
       var r=RULES[dk];
       if(r&&!r.rules.some(function(x){
-        return x.indexOf("hình thức đối tác")>=0;
-      })) r.rules.push("Nhân sự hình thức đối tác (ví dụ "
+        return x.indexOf("hình thức Partner")>=0;
+      })) r.rules.push("Nhân sự hình thức Partner (ví dụ "
         +"Ship) không có Lịch làm việc và không Chấm công: "
         +"không đăng kí lịch, không vào/ra ca, không nằm "
         +"trong bảng lịch tuần và bảng chấm công, lương "
@@ -141,14 +141,14 @@
         +"soát phí riêng.");
     });
 
-  /* Báo cáo nghiệm thu: ghi ngoại lệ Đối tác ở Shared Workspace */
+  /* Báo cáo nghiệm thu: ghi ngoại lệ Partner ở Shared Workspace */
   if(CUSTOM.vtAuditReport){
     var vtPartnerOrigAudit=CUSTOM.vtAuditReport;
     CUSTOM.vtAuditReport=function(){
       return vtPartnerOrigAudit().replace(
         "cùng vị trí cuối ở mọi bộ phận (Lịch làm việc, Chấm công,",
         "cùng vị trí cuối ở mọi bộ phận (Lịch làm việc, Chấm công"
-        +" — trừ hình thức đối tác như Ship không có hai mục này,");
+        +" — trừ hình thức Partner như Ship không có hai mục này,");
     };
   }
 

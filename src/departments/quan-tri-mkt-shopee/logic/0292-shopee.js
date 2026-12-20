@@ -164,7 +164,8 @@ function wsMe(){
 function wsModeKey(label){
   return label==="Online"?"online"
     :label==="Parttime"?"parttime"
-    :(label==="Nghỉ"||label==="Nghỉ phép")?"off":"cty";
+    :(label==="Partner"||label==="Đối tác")?"partner"
+    :(label==="Nghỉ"||label==="Nghỉ phép"||label==="Nghỉ đột xuất")?"off":"cty";
 }
 function wsTodayMode(p){
   if(p.dept==="sale") return wsModeKey(attOf(p.name).mode);
@@ -670,9 +671,7 @@ function wsOpenCalDay(iso){
   var hourParts=hourVal?hourVal.split("–"):["",""];
   var needHour=isPart||(!fixed
     &&(pickCode==="S"||pickCode==="C"||pickCode===""));
-  var codes=isPart?[]
-    :fixed?["","P","Đ","S","C","NGHI"]
-    :["P","Đ","S","C","NGHI"];
+  var codes=form==="Partner"?[]:["S","C","","P","Đ"];
   openModal(dowTxt+" · "+wsFmtFull(date),
     isPart?"Parttime · chỉ đăng kí giờ bắt đầu–kết thúc"
       :registered?"Đã đăng kí ngày này · đổi ca cần lý do, chờ duyệt"
@@ -683,7 +682,7 @@ function wsOpenCalDay(iso){
     +'</b></div>'
     +'<div class="shift-time-row" role="group" '
     +'aria-label="Hình thức làm việc">'
-    +["Offline","Online","Parttime"].map(function(f){
+    +["Online","Offline","Parttime","Partner"].map(function(f){
         return '<button type="button" class="btn '
           +(f===form?"primary":"gray")+' sm" '
           +'data-work-form="'+f+'" data-work-form-date="'

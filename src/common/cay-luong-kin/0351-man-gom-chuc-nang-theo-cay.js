@@ -434,8 +434,8 @@ Object.keys(RULES).forEach(function(dk){
    thức hiện cạnh tên/bộ phận, không điền vào ô ngày.
    Đăng kí tháng bấm ngày chọn mã ca + giờ. Chỉ demo.
    ============================================================ */
-var SALE_SHIFT={"":"Làm đúng ca chuẩn",P:"Nghỉ phép",
-  "Đ":"Nghỉ đột xuất",S:"Chỉ ca sáng",C:"Chỉ ca chiều",
+var SALE_SHIFT={"":"Ca sáng + Ca tối",P:"Nghỉ phép",
+  "Đ":"Nghỉ đột xuất",S:"Ca sáng",C:"Ca tối",
   NGHI:"Nghỉ"};
 /* Ngoại lệ mẫu tuần 14–20/12/2026 để thấy đủ mã;
    Hà Thị Kim P đúng ngày nghỉ phép 15/12 trong snapshot */
@@ -492,7 +492,7 @@ function defaultModeLabel(person){
    định thì giờ tự theo ca cố định, không cần điền nữa. */
 function fixedShiftOf(person){
   if(defaultModeLabel(person)==="Parttime"
-      ||defaultModeLabel(person)==="Đối tác") return "";
+      ||["Partner","Đối tác"].indexOf(defaultModeLabel(person))>=0) return "";
   if(person.workTime) return person.workTime;
   if(person.dept==="sale"){
     var sp=(state.salePeople||[]).filter(function(x){
@@ -581,7 +581,7 @@ document.addEventListener("click",function(e){
     state.workForms=state.workForms||{};
     state.workForms[me.name]=form;
     /* Parttime không giữ mã ca đang chọn dở */
-    if(form==="Parttime") state.pendingShift=null;
+    if(form==="Partner") state.pendingShift=null;
     if(me.dept==="sale"){
       var sp=(state.salePeople||[]).filter(function(y){
         return y.name===me.name; })[0];
@@ -609,7 +609,7 @@ document.addEventListener("click",function(e){
         &&state.pendingShift.iso===iso)
       ?state.pendingShift.code:saleShiftCode(me,date);
     /* Parttime lưu giờ thôi, xóa mọi mã ca của ngày đó */
-    var code2=isPart?"":(pick==="S"||pick==="C")?pick:"";
+    var code2=(pick==="S"||pick==="C"||pick==="P"||pick==="Đ")?pick:"";
     var time2=from.value+"–"+to.value;
     state.shiftTimes[me.name+"|"+iso]=time2;
     state.saleShiftCodes[me.name+"|"+iso]=code2;
@@ -631,9 +631,8 @@ document.addEventListener("click",function(e){
     return;
   }
   var code=b.getAttribute("data-sale-shift");
-  if(defaultModeLabel(me)==="Parttime"){
-    toast("err","Parttime chỉ đăng kí giờ · "
-      +"chọn giờ bắt đầu–kết thúc rồi bấm Lưu giờ");
+  if(defaultModeLabel(me)==="Partner"){
+    toast("err","Partner không có lịch làm việc và chấm công");
     return;
   }
   if((code==="S"||code==="C")&&!fixedShiftOf(me)

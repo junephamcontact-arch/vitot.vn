@@ -749,7 +749,7 @@ CUSTOM.saleReport=function(){
 /* Lịch tháng Sale: lưới Thứ 2–Chủ nhật, màu + chữ ngắn theo hình thức,
    hôm nay nổi bật, bấm ô ngày để đăng ký / đổi, chuyển tháng trước/sau */
 var CAL_TODAY={y:2026,m:11,d:15};
-var CAL_MODES={cty:["Offline","Offline"],online:["Online","Online"],off:["Nghỉ","Nghỉ"]};
+var CAL_MODES={cty:["Offline","Offline"],online:["Online","Online"],parttime:["Parttime","Parttime"],partner:["Partner","Partner"],off:["Nghỉ","Nghỉ"]};
 function calKey(y,m,d){return y+"-"+(m+1)+"-"+d;}
 function calDefaultMode(y,m,d){
   var dow=new Date(y,m,d).getDay(); /* 0=CN */

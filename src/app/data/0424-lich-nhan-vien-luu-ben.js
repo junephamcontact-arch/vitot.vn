@@ -29,10 +29,15 @@
     if(!modeKey&&!code)return null;
     var form=modeKey==="online"?"Online"
       :modeKey==="parttime"?"Parttime"
-      :modeKey==="off"?"Off":"Offline";
+      :modeKey==="partner"?"Partner"
+      :modeKey==="off"?(((state.workForms||{})[name]==="Đối tác")
+        ?"Partner":(state.workForms||{})[name]||"Offline")
+      :"Offline";
+    var shiftLabel={S:"Ca sáng",C:"Ca tối",P:"Nghỉ phép",
+      "Đ":"Nghỉ đột xuất","":"Ca sáng + Ca tối"}[code]||code;
     return {name:name,dept:dept,date:iso,modeKey:modeKey||"cty",
-      code:code,shift:code||form,form:form,mode:form,
-      hours:modeKey==="off"?""
+      code:code,shift:shiftLabel,form:form,mode:form,
+      hours:(modeKey==="off"||modeKey==="partner")?""
         :((state.shiftTimes||{})[name+"|"+iso]||"")};
   }
   var saveSeq=0;

@@ -9,7 +9,7 @@
   var DEPTS={sale:"Sale",kho:"Kho",vandon:"Vận đơn",
     thungan:"Thu ngân",ketoan:"Kế toán","ketoan-th":"Kế toán tổng hợp",
     ketoanth:"Kế toán tổng hợp",ketoannb:"Kế toán nội bộ",hcns:"HCNS",
-    quantri:"Quản trị & Tối ưu",mkt:"MKT Ads",shopee:"Shopee"};
+    quantri:"Quản trị & Tối ưu",mkt:"MKT Ads",shopee:"Shopee",ship:"Ship"};
   var filter="all", cache={at:0,rows:null,loading:false};
   function normDept(d){
     d=String(d||"");
@@ -55,13 +55,20 @@
         return rows[i];
     return null;
   }
+  var WORK_FORMS=["Online","Offline","Parttime","Partner"];
   function modeOf(p){
     var s=shiftOf(p);
-    if(s&&s.defaultMode)return s.defaultMode==="online"?"Online":"Offline";
+    if(s&&s.defaultMode)return {online:"Online",office:"Offline",
+      parttime:"Parttime",partner:"Partner"}[s.defaultMode]||"Offline";
     var m=(state.workForms||{})[p.name]||p.mode||"Offline";
-    return m==="Online"?"Online":"Offline";
+    if(m==="Đối tác")m="Partner";
+    if(p.dept==="ship"&&WORK_FORMS.indexOf(m)<0)m="Partner";
+    return WORK_FORMS.indexOf(m)>=0?m:"Offline";
   }
+  function modeTone(m){return m==="Online"?"blue":m==="Parttime"?"amber"
+    :m==="Partner"?"purple":"green";}
   function hoursOf(p){
+    if(modeOf(p)==="Partner")return "Không lịch · không chấm công";
     var s=shiftOf(p);
     if(s&&s.label)return s.label;
     if(p.workTime)return p.workTime;
@@ -95,7 +102,7 @@
         found=true;return Object.assign({},r,row);}
       return r;});
     if(!found)cache.rows.push(row);
-    var mode=row.defaultMode==="online"?"Online":"Offline";
+    var mode={online:"Online",office:"Offline",parttime:"Parttime",partner:"Partner"}[row.defaultMode]||"Offline";
     state.workForms=state.workForms||{};
     state.workForms[row.name]=mode;
     (state.salePeople||[]).forEach(function(p){
@@ -132,11 +139,11 @@
         +dtNameCell("Nhân viên",p.name,
           deptLabel(p.dept)+(p.role?" · "+p.role:""))
         +dtCell("Bộ phận",pill(deptLabel(p.dept),"grey"),"dt-center")
-        +dtCell("Mặc định",pill(mode,mode==="Online"?"blue":"green"),
+        +dtCell("Mặc định",pill(mode,modeTone(mode)),
           "dt-center")
         +dtCell("Giờ mặc định",esc(hours),"dt-center")
-        +dtCell("Hôm nay",a.mode?pill(a.mode,
-            a.mode==="Online"?"blue":a.mode==="Offline"?"green":"grey")
+        +dtCell("Hôm nay",a.mode?pill(a.mode==="Đối tác"?"Partner":a.mode,
+            modeTone(a.mode==="Đối tác"?"Partner":a.mode))
           :"—","dt-center")
         +dtCell("Vào ca",a.in?esc(a.in):"Chưa vào ca",
           "dt-time"+(a.in?"":" muted"))
@@ -145,8 +152,8 @@
           "form:staff-default",p.dept+"|"+p.name,"tinted","edit","icon"]])
         +"</tr>";
     }).join("");
-    var on=list.filter(function(p){
-      return modeOf(p)==="Online";}).length;
+    var counts={};WORK_FORMS.forEach(function(f){counts[f]=0;});
+    list.forEach(function(p){counts[modeOf(p)]++;});
     return '<div data-vt-default-shift="1">'
       +dtPanel("cal","green","Hình thức mặc định",
         pill(list.length+" nhân viên","grey"),
@@ -161,7 +168,7 @@
            ["Trạng thái","dt-center"],["Thao tác"]],
           rows,
           '<tr>'+dtTotalName("Nhân viên",list.length,
-            "Mặc định: Offline "+(list.length-on)+" · Online "+on)
+            WORK_FORMS.map(function(f){return f+" "+counts[f];}).join(" · "))
           +dtCell("Bộ phận","—","dt-center")
           +dtCell("Mặc định","—","dt-center")
           +dtCell("Giờ mặc định","—","dt-center")
@@ -183,13 +190,13 @@
 
   FORMS["staff-default"]={
     t:"Sửa giờ làm mặc định",
-    sub:"Đăng ký theo ngày thắng mặc định · để trống đoạn 2 nếu làm một đoạn",
+    sub:"Hình thức tách khỏi ca · Ca sáng/Ca tối để trống nếu không làm ca đó · Parttime đăng ký giờ từng ngày · Partner không lịch/chấm công",
     fields:[
-      ["mode","Hình thức mặc định","select",["Offline","Online"]],
-      ["in1","Đoạn 1 · giờ vào","time","08:30","",1],
-      ["out1","Đoạn 1 · giờ ra","time","12:00","",1],
-      ["in2","Đoạn 2 · giờ vào","time","",""],
-      ["out2","Đoạn 2 · giờ ra","time","18:00",""]],
+      ["mode","Hình thức mặc định","select",["Online","Offline","Parttime","Partner"]],
+      ["in1","Ca sáng · giờ vào","time","08:30",""],
+      ["out1","Ca sáng · giờ ra","time","12:00",""],
+      ["in2","Ca tối · giờ vào","time","",""],
+      ["out2","Ca tối · giờ ra","time","18:00",""]],
     done:function(v){
       return "Đã cập nhật giờ mặc định "+v.in1+"–"+v.out1
         +(v.in2?" · "+v.in2+"–"+v.out2:"")+" · "+v.mode;}};
@@ -237,28 +244,39 @@
       return origSave(name,arg,v,photoState);
     var p=findPerson(arg);
     if(!p){toast("err","Không tìm thấy nhân viên này");return "stop";}
-    var segs=[{in:v.in1,out:v.out1}];
+    var segs=[];
+    if(v.in1||v.out1){
+      if(!v.in1||!v.out1){
+        toast("err","Ca sáng cần đủ giờ vào và giờ ra");
+        return "stop";}
+      segs.push({in:v.in1,out:v.out1});
+    }
     if(v.in2||v.out2){
       if(!v.in2||!v.out2){
-        toast("err","Đoạn 2 cần đủ giờ vào và giờ ra");
+        toast("err","Ca tối cần đủ giờ vào và giờ ra");
         return "stop";}
       segs.push({in:v.in2,out:v.out2});
     }
+    if(!segs.length&&v.mode!=="Parttime"&&v.mode!=="Partner"){
+      toast("err","Online/Offline cần giờ Ca sáng hoặc Ca tối");
+      return "stop";}
     var mins=function(x){
       var t=String(x||"").match(/^(\d{1,2}):(\d{2})$/);
       return t?Number(t[1])*60+Number(t[2]):-1;};
     if(segs.some(function(s){return mins(s.in)<0||mins(s.out)<=mins(s.in);})
         ||(segs[1]&&mins(segs[1].in)<mins(segs[0].out))){
-      toast("err","Giờ mặc định chưa đúng: giờ vào phải trước giờ ra, đoạn 2 sau đoạn 1");
+      toast("err","Giờ mặc định chưa đúng: giờ vào phải trước giờ ra, Ca tối sau Ca sáng");
       return "stop";}
-    var mode=v.mode==="Online"?"online":"office";
+    var mode={Online:"online",Offline:"office",Parttime:"parttime",Partner:"partner"}[v.mode]||"office";
     window.vitotApiFetch("/api/legacy/att/staff-shifts",
       {name:p.name,segments:segs,defaultMode:mode})
       .then(function(j){
         var row=(j&&j.row)||{name:p.name,dept:p.dept,
           segments:segs,defaultMode:mode,
-          label:segs.map(function(s){
-            return s.in+"–"+s.out;}).join(" · ")};
+          label:segs.length?segs.map(function(s){
+            return s.in+"–"+s.out;}).join(" · ")
+            :(v.mode==="Partner"?"Không lịch · không chấm công"
+              :"Đăng ký giờ từng ngày")};
         if(!row.dept)row.dept=p.dept;
         applyRow(row);
         toast("ok","Đã lưu giờ mặc định của "+p.name+" · "

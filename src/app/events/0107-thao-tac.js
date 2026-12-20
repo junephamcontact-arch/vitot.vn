@@ -38,9 +38,9 @@ CUSTOM.saleReport=function(){
 
 /* ---------- Lịch làm: lịch tháng của tôi + lịch chung cả đội ---------- */
 var WEEK_DAYS=["T2 15/12","T3 16/12","T4 17/12","T5 18/12","T6 19/12","T7 20/12","CN 21/12"];
-function modeLabel(m){ return m==="cty"?"Offline":m==="online"?"Online":m==="parttime"?"Parttime":"Nghỉ"; }
+function modeLabel(m){ return m==="cty"?"Offline":m==="online"?"Online":m==="parttime"?"Parttime":m==="partner"?"Partner":"Nghỉ"; }
 function modeTone(m){ return m==="cty"?"green":m==="online"?"blue":m==="parttime"?"amber":"grey"; }
-function modeLabelTone(label){ return label==="Online"?"blue":label==="Parttime"?"amber":label==="Nghỉ"?"grey":"green"; }
+function modeLabelTone(label){ return label==="Online"?"blue":label==="Parttime"?"amber":label==="Partner"?"purple":label==="Nghỉ"?"grey":"green"; }
 var teamWeekOffset=0;
 function teamWeekMode(name,i,dateObj){
   var modes=state.scheduleWeek[name]||[];

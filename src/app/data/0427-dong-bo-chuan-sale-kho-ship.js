@@ -17,8 +17,8 @@
     state.workForms=state.workForms||{};
     (rows||[]).forEach(function(r){
       if(!r||!r.name)return;
-      var form=r.defaultMode==="online"?"Online"
-        :r.defaultMode==="off"?"Off":"Offline";
+      var form={online:"Online",office:"Offline",parttime:"Parttime",
+        partner:"Partner",off:"Off"}[r.defaultMode]||"Offline";
       /* Chỉ ghi đè khi backend có mặc định riêng hoặc chưa có;
          tránh mặc định office chung xóa hình thức đã đăng ký. */
       if(r.defaultModeCustom||!state.workForms[r.name])
@@ -41,7 +41,8 @@
     state.wsCalRegistered=state.wsCalRegistered||{};
     (j.modes||[]).forEach(function(m){
       if(!m.name||!m.date)return;
-      var key=m.mode==="online"?"online":m.mode==="off"?"off":"cty";
+      var key={online:"online",office:"cty",parttime:"parttime",
+        partner:"partner",off:"off"}[m.mode]||"cty";
       state.wsCalModes["sale|"+m.name+"|"+m.date]=key;
       state.calModes[m.name+"|"+m.date]=key;
       state.wsCalRegistered["sale|"+m.name]=true;
@@ -56,7 +57,7 @@
       state.otList=j.ot.map(function(o){
         return {id:o.id,dbId:o.id,name:o.name,day:o.date,date:o.date,
           hours:o.hours,why:o.reason||"",status:o.status,
-          mode:o.mode==="online"?"Online":"Offline",
+          mode:{online:"Online",office:"Offline",parttime:"Parttime",partner:"Partner"}[o.mode]||"Offline",
           decidedBy:o.decidedBy||""};});
     }
     applyShifts(j.staffShifts);
