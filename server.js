@@ -5962,7 +5962,7 @@ async function handleLegacy(req,res,url){
       error:'Đang khóa ghi khẩn cấp (VITOT_WRITES=0), chưa ghi dữ liệu.'});
   }
   let body=null, rawHeaders=null;
-  const rawPhoto=req.method==='POST'&&target.split('?')[0]==='/api/drive/photo'
+  const rawPhoto=req.method==='POST'&&['/api/drive/photo','/api/ship-pos/bill-photo'].includes(target.split('?')[0])
     &&/^image\/(jpeg|png|webp)$/i.test(String(req.headers['content-type']||'').split(';')[0].trim());
   if(rawPhoto){
     body=await readRawBody(req,3*1024*1024).catch(err=>({__err:err.message}));
@@ -6053,7 +6053,7 @@ async function handleLegacy(req,res,url){
       return res.end(req.method==='HEAD'?undefined:up.buffer);
     }
     if(req.method==='POST'&&up.status<400
-        &&/^\/api\/ship-pos\/(claim|unclaim|confirm|outcome|bill-photo)$/.test(target))
+        &&/^\/api\/ship-pos\/(claim|unclaim|confirm|outcome|bill-photo)$/.test(target.split('?')[0]))
       shipHubBroadcast('pool-changed',{source:'app',at:new Date().toISOString(),
         orderId:Number(body&&body.orderId)||null});
     const j=Object.assign({},up.json||{});

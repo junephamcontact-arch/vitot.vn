@@ -48,8 +48,10 @@
   function shipResult(code,label){
     var o=(typeof findOrder==="function")?findOrder(code):null;
     if(o&&o.posStatus){ if(typeof openPosBlocked==="function")openPosBlocked(o); return; }
-    if(!o||Number(o.posStatusCode)!==2){
-      toast("err","POS chưa sang Đã gửi hàng — chưa đặt kết quả được");return;
+    if(!o||!(window.vitotShipResultReady&&window.vitotShipResultReady(o))){
+      toast("err",o&&window.vitotShipProofRequired&&window.vitotShipProofRequired(o)
+        ?"Đơn giữ bằng nút Giữ đơn chưa có ảnh đã lưu — chụp ảnh lưu xong mới xác nhận được"
+        :"Đơn chưa đủ điều kiện xác nhận POS");return;
     }
     openModal(label+" đơn "+code,"Xác nhận kết quả giao hàng? Ghi thẳng POS + sổ Ship.",
       '<div class="d-row"><span>Khách</span><b>'+esc(o.cust||"")+" · "+esc(o.phone||"")+"</b></div>"
@@ -71,8 +73,10 @@
   function shipOutcome(code,label){
     var o=(typeof findOrder==="function")?findOrder(code):null;
     if(o&&o.posStatus){ if(typeof openPosBlocked==="function")openPosBlocked(o); return; }
-    if(!o||Number(o.posStatusCode)!==2){
-      toast("err","POS chưa sang Đã gửi hàng — chưa đặt kết quả được");return;
+    if(!o||!(window.vitotShipResultReady&&window.vitotShipResultReady(o))){
+      toast("err",o&&window.vitotShipProofRequired&&window.vitotShipProofRequired(o)
+        ?"Đơn giữ bằng nút Giữ đơn chưa có ảnh đã lưu — chụp ảnh lưu xong mới xác nhận được"
+        :"Đơn chưa đủ điều kiện xác nhận POS");return;
     }
     var outcome=label==="Hủy"?"cancel":label==="Hoàn 1 phần"?"partial":"return";
     var isPartial=outcome==="partial";
@@ -106,6 +110,79 @@
           render();reloadAll();
         }).catch(function(e){closeModal();err(e,"Chưa ghi được kết quả đơn "+code);reloadAll();});
       });
+  }
+
+
+  /* v2.201226.5: Giữ đơn -> chụp ảnh thật, nén nhanh, gửi nhị phân
+     tới bill-photo proof=1; chỉ khi Drive/Neon lưu xong và backend
+     proofConfirmed mới mở 4 nút. Quét trực tiếp không qua đây. */
+  function openShipProofPhoto(o){
+    if(!o)return;
+    var file=null,url="";
+    var body='<div class="d-row"><span>Khách</span><b>'+esc(o.cust||"")+" · "+esc(o.phone||"")+"</b></div>"
+      +'<div class="d-row"><span>COD cần thu</span><b>'+esc(fmtMoney(o.cod))+"</b></div>"
+      +'<div class="photo-box" id="vtShipProofBox" style="margin-top:10px"><div id="vtShipProofInner">'
+      +ic("camera")+'<div>Chưa có ảnh đơn hàng</div>'
+      +'<div class="proof-actions"><button type="button" class="btn tinted sm" id="vtShipProofCapture">'
+      +ic("camera")+'Chụp ảnh</button><button type="button" class="btn gray sm" id="vtShipProofUpload">'
+      +ic("img")+'Tải ảnh</button></div></div></div>'
+      +'<input type="file" id="vtShipProofCaptureInput" accept="image/*" capture="environment" hidden>'
+      +'<input type="file" id="vtShipProofUploadInput" accept="image/*" hidden>';
+    openModal("Chụp ảnh đơn hàng "+o.code,
+      "Ảnh lưu xong mới mở 4 nút xác nhận POS",body,"Lưu ảnh đơn hàng",function(){
+        if(!file){toast("err","Chưa chụp ảnh đơn hàng — chưa mở nút xác nhận");return;}
+        var ok=document.getElementById("modalOk");
+        if(ok){ok.disabled=true;ok.textContent="Đang lưu ảnh…";}
+        var compress=window.vitotCompressPhoto
+          ?window.vitotCompressPhoto(file):Promise.resolve(file);
+        compress.then(function(blob){
+          return fetch("/api/legacy/ship-pos/bill-photo?orderId="
+            +encodeURIComponent(o.code)+"&proof=1",{method:"POST",
+            credentials:"same-origin",
+            headers:{"x-vitot-request":"1","Content-Type":blob.type||file.type},
+            body:blob});
+        }).then(function(r){
+          return r.json().catch(function(){return {};}).then(function(j){
+            if(!r.ok||j.ok===false)throw new Error(j.error||("Máy chủ trả lỗi "+r.status));
+            return j;
+          });
+        }).then(function(j){
+          if(!j.proofConfirmed&&!j.picked)
+            throw new Error("Ảnh đã lưu nhưng chưa xác nhận được đơn — tải lại hồ Ship");
+          o.photo=true;o.picked=true;o.proofRequired=false;o.resultReady=true;
+          o.proofPhotoId=j.id||o.proofPhotoId;o.proofAt=new Date().toISOString();
+          closeModal();render();
+          toast("ok","Đã lưu ảnh đơn "+o.code+" — 4 nút xác nhận POS đã mở");
+          reloadAll();
+        }).catch(function(e){
+          if(ok){ok.disabled=false;ok.textContent="Lưu ảnh đơn hàng";}
+          err(e,"Chưa lưu được ảnh đơn "+o.code);
+        });
+      });
+    function bind(){
+      var c=document.getElementById("vtShipProofCapture"),
+          u=document.getElementById("vtShipProofUpload");
+      if(c)c.onclick=function(){var i=document.getElementById("vtShipProofCaptureInput");i.value="";i.click();};
+      if(u)u.onclick=function(){var i=document.getElementById("vtShipProofUploadInput");i.value="";i.click();};
+    }
+    function onFile(input){
+      var f=input.files&&input.files[0];if(!f)return;
+      if(f.type&&f.type.indexOf("image/")!==0){
+        toast("err","Ảnh chưa đúng định dạng, chụp hoặc tải ảnh khác");return;}
+      file=f;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);
+      var box=document.getElementById("vtShipProofBox"),
+          inner=document.getElementById("vtShipProofInner");
+      if(box)box.className="photo-box done";
+      if(inner)inner.innerHTML='<img class="proof-preview" src="'+url
+        +'" alt="Ảnh đơn hàng '+esc(o.code)+'"><div>Đã có ảnh đơn hàng</div>'
+        +'<div class="proof-actions"><button type="button" class="btn tinted sm" id="vtShipProofCapture">'
+        +ic("camera")+'Chụp lại</button><button type="button" class="btn gray sm" id="vtShipProofUpload">'
+        +ic("img")+'Tải ảnh khác</button></div>';
+      bind();
+    }
+    bind();
+    document.getElementById("vtShipProofCaptureInput").addEventListener("change",function(){onFile(this);});
+    document.getElementById("vtShipProofUploadInput").addEventListener("change",function(){onFile(this);});
   }
 
   /* ---------- SHIP: Ví tiền + Ảnh bill đọc Neon Ship ---------- */
@@ -148,6 +225,10 @@
     var origAct=window.handleAct;
     window.handleAct=function(kind,arg,label,el){
       try{
+        if(kind==="ship-confirm-photo"){
+          var po=(typeof findOrder==="function")?findOrder(arg):null;
+          openShipProofPhoto(po);return;
+        }
         if(kind==="ship-result"){
           var p=String(arg||"").split("|");shipResult(p[0],p[1]||"Đã nhận");return;
         }

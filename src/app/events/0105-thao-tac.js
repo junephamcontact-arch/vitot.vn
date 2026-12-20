@@ -30,8 +30,8 @@ function holdShipOrder(o,viaScan){
   pushActivity(MY_SHIP,(viaScan?"Quét QR nhận đơn ":"Giữ đơn ")+o.code,
     o.cust+" · COD "+fmtMoney(o.cod));
   toast("ok",viaScan
-    ?MY_SHIP+" đã nhận đơn "+o.code+" bằng quét QR — POS sang Đã gửi hàng mới hiện nút Đã nhận"
-    :MY_SHIP+" đã giữ đơn "+o.code+" — POS sang Đã gửi hàng mới hiện nút Đã nhận");
+    ?MY_SHIP+" đã quét nhận đơn "+o.code+" — 4 nút xác nhận POS đã mở"
+    :MY_SHIP+" đã giữ đơn "+o.code+" — chụp ảnh lưu xong mới mở 4 nút xác nhận");
   renderScreen();
 }
 function openShipConfirmPhoto(o){
@@ -46,7 +46,7 @@ function openShipConfirmPhoto(o){
     +'<input type="file" id="proofCaptureInput" accept="image/*" capture="environment" hidden>'
     +'<input type="file" id="proofUploadInput" accept="image/*" hidden>';
   openModal("Chụp ảnh đơn hàng "+o.code,
-    "Lưu ảnh xong, POS sang Đã gửi hàng mới hiện nút kết quả",
+    "Ảnh lưu xong mới mở 4 nút xác nhận POS",
     body,"Lưu ảnh đơn hàng",function(){
       if(!proof.done){ toast("err","Chưa chụp ảnh đơn hàng — chưa hiện nút thao tác"); return; }
       o.photo=true; o.picked=true; state.shipTab="mine"; /* POS 2 mới hiện Đã nhận */
@@ -56,7 +56,7 @@ function openShipConfirmPhoto(o){
         o.cust+" · "+(o.state||"Chờ chuyển hàng")+" · COD "+fmtMoney(o.cod));
       pushActivity(MY_SHIP,"Chụp ảnh đơn hàng "+o.code,o.cust+" · "+(o.state||"Chờ chuyển hàng"));
       closeModal();
-      toast("ok",MY_SHIP+" đã lưu ảnh đơn hàng "+o.code+" — POS sang Đã gửi hàng mới hiện nút Đã nhận");
+      toast("ok",MY_SHIP+" đã lưu ảnh đơn hàng "+o.code+" — 4 nút xác nhận POS đã mở");
       renderScreen();
     });
   function pick(input){ input.value=""; input.click(); }

@@ -1002,7 +1002,9 @@ function shipCard(o,idx,total){
   var pos=stageLabel(o);
   var posTone=o.posStatus?"red":o.stage==="sent"?"green":o.stage==="dong"?"blue":"amber";
   var posNo=(idx||0)+1, posTotal=total||1;
-  var showResult=mine&&Number(o.posStatusCode)===2; /* v81: chỉ POS Đã gửi hàng mới ấn Đã nhận/kết quả */
+  var showResult=mine&&!watch&&(window.vitotShipResultReady
+    ?window.vitotShipResultReady(o)
+    :Number(o.posStatusCode)===2); /* v2.201226.5 quét 9 mở ngay; giữ đơn chờ ảnh */
   var h='<div class="card ship-card'+(mine?" has-unhold":"")+'" data-ship-code="'+esc(o.code)+'">'
     +'<div class="ship-rail"><span class="ship-seq" aria-hidden="true">'+posNo+'</span>'
     +'<button type="button" class="ship-drag" data-ship-drag aria-label="Kéo để sắp xếp đơn '+esc(o.code)+' theo chuyến, đang ở vị trí '+posNo+'/'+posTotal+'" title="Kéo lên/xuống để xếp theo chuyến">'+ic("grip")+'</button>'
@@ -1025,18 +1027,18 @@ function shipCard(o,idx,total){
     h+='<button type="button" class="btn gray" disabled>Chưa có Ship giữ</button>';
   }
   else if(!mine){
-    /* Giữ đơn từ Đang đóng hàng / Chờ chuyển hàng: sang Đơn của tôi ngay,
-       POS sang Đã gửi hàng mới hiện nút thao tác.
-       Vận đơn cũng thấy đơn này chuyển sang Đã gán Lê Tuấn Sơn. */
+    /* Giữ đơn từ Đang đóng hàng / Chờ chuyển hàng: sang Đơn của tôi,
+       chụp/lưu ảnh xong mới mở 4 nút xác nhận POS. */
     h+=actBtn(["Giữ đơn","ship-hold",o.code,"primary","check"],true);
   }
   else if(watch){
     /* chỉ theo dõi, không chụp ảnh/kết quả thay Ship */
   }
-  else if(Number(o.posStatusCode)===8||Number(o.posStatusCode)===9){
-    /* v2.201226.4: 8/9 chỉ giữ/chờ; POS sang Đã gửi hàng (2)
-       là hiện nút kết quả và xác nhận được, không cần ảnh bằng chứng. */
-    h+='<button type="button" class="btn gray" disabled>Chờ Đã gửi hàng</button>';
+  else if(Number(o.posStatusCode)===8){
+    h+='<button type="button" class="btn gray" disabled>Chờ đóng hàng xong</button>';
+  }
+  else if(window.vitotShipProofRequired&&window.vitotShipProofRequired(o)){
+    h+=actBtn(["Chụp ảnh","ship-confirm-photo",o.code,"primary","camera"],true);
   }
   else if(!showResult){
     /* Trạng thái khác 2/8/9: giữ thẻ tới Đã thu tiền (16) mới tự
@@ -1059,7 +1061,7 @@ CUSTOM.shipOrders=function(){
     }).join("")+'</div>';
   var list=shipPool(state.shipTab);
   if(!list.length) h+='<div class="empty"><span class="chip grey">'+ic("receipt")+'</span><b>Chưa có đơn ở mục này</b><p>'
-    +(state.shipTab==="mine"?"Quét QR nhận trực tiếp là nút thao tác hiện ngay. Giữ đơn ở Đang đóng hàng hoặc Chờ chuyển hàng thì đơn về đây, POS sang Đã gửi hàng là hiện nút kết quả.":"Đơn mới sẽ hiện tại đây khi Kho đóng xong.")
+    +(state.shipTab==="mine"?"Quét trực tiếp đơn Chờ chuyển hàng là 4 nút xác nhận POS hiện ngay. Bấm Giữ đơn thì chụp ảnh lưu xong mới hiện 4 nút.":"Đơn mới sẽ hiện tại đây khi Kho đóng xong.")
     +'</p></div>';
   else h+='<div class="ship-list" data-ship-list="'+state.shipTab+'">'+list.map(function(o,i){return shipCard(o,i,list.length);}).join("")+'</div>';
   return h;

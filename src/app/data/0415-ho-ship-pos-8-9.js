@@ -49,16 +49,18 @@
       items:items,total:o.cod==null?null:Number(o.cod),
       cod:o.cod==null?null:Number(o.cod),
       fee:o.partnerFee==null?(o.fee==null?null:Number(o.fee)):Number(o.partnerFee),
-      /* v81: stage theo trạng thái POS thật. Đã quét/chụp ảnh ở
-         8/9 vẫn là Đang đóng/Chờ chuyển; chỉ POS 2 mới là sent và
-         mới hiện nút Đã nhận/kết quả. */
+      /* v2.201226.5: stage theo POS thật; điều kiện mở 4 nút theo
+         hình thức nhận: quét trực tiếp ở 9 mở ngay, Giữ đơn phải
+         chụp/lưu ảnh xong mới mở. */
       stage:stageOf(o,ship?"sent":stage),posStatusCode:Number(o.status)||0,
       picked:!!(o.holdStage==="picked"||o.pickedAt||o.proofPhotoId),
       state:o.statusName||o.state||(stage==="dong"?"Đang đóng hàng":"Chờ chuyển hàng"),
       posStatus:([8,9,2].indexOf(Number(o.status))<0?(o.statusName||o.state||""):""),
       ship:(o.claimedBy&&o.claimedBy.name)||ship||o.ship||"",sale:o.saleCreatorName||o.saleName||o.sale||"",
       createdAt:o.createdAt||"",day:"today",history:o.history||[],
-      receive:ship?"hold":"",photo:!!o.proofPhotoId,
+      receive:o.claimMethod==="scan"?"qr":ship?"hold":"",photo:!!(o.proofPhotoId||o.proofAt),
+      claimMethod:o.claimMethod||"",proofRequired:!!o.proofRequired,
+      resultReady:!!o.resultReady,proofAt:o.proofAt||"",
       proofPhotoId:o.proofPhotoId||"",holdStage:o.holdStage||"",
       holder:o.holder||null,infoMissing:!!o.infoMissing};
   }
@@ -74,6 +76,9 @@
     if(!card.history.length&&old.history&&old.history.length)
       card.history=old.history;
     if(old.photo&&!card.proofPhotoId)card.photo=true;
+    if(!card.claimMethod&&old.claimMethod)card.claimMethod=old.claimMethod;
+    if(old.resultReady&&card.posStatusCode===old.posStatusCode)card.resultReady=true;
+    if(card.resultReady)card.proofRequired=false;
     return card;
   }
   function completePayload(j){
@@ -130,7 +135,7 @@
       if(!o.code||seen[o.code])return;seen[o.code]=1;fresh.push(o);
     });
     var nextSig=JSON.stringify(fresh.map(function(o){
-      return [o.code,o.stage,o.posStatusCode,o.picked,o.photo,o.ship,o.cod,o.phone,o.cust,o.addr,
+      return [o.code,o.stage,o.posStatusCode,o.picked,o.photo,o.claimMethod,o.proofRequired,o.resultReady,o.ship,o.cod,o.phone,o.cust,o.addr,
         JSON.stringify(o.items||[])];}));
     var keep=(state.orders||[]).filter(function(o){
       return o.stage==="done"&&!seen[o.code];});
@@ -199,6 +204,19 @@
   }
   window.vitotLoadShipPool89=load;
   window.vitotApplyShipPool89=apply;
+  window.vitotShipResultReady=function(o){
+    if(!o||!o.ship)return false;
+    var st=Number(o.posStatusCode);
+    if(st!==9&&st!==2)return false;
+    if(o.resultReady)return true;
+    if(o.claimMethod==="scan")return !!o.picked;
+    if(o.claimMethod==="reserve")return !!(o.picked&&(o.photo||o.proofPhotoId||o.proofAt));
+    return st===2&&!!o.picked;
+  };
+  window.vitotShipProofRequired=function(o){
+    return !!o&&!!o.ship&&(o.proofRequired||o.claimMethod==="reserve")
+      &&!window.vitotShipResultReady(o);
+  };
 
   function notifyClaimError(code,e){
     var msg=(e&&e.message)||"Chưa thực hiện được, đã báo Admin";
@@ -228,7 +246,8 @@
           var card=mergeOld(mapCard(j.order,"cho",
             typeof MY_SHIP!=="undefined"?MY_SHIP:""),old);
           card.receive=reserve?"hold":"qr";
-          if(!reserve)card.picked=true; /* POS còn 8/9 thì chưa hiện Đã nhận */
+          if(j.proofRequired||(j.order&&j.order.proofRequired)){card.proofRequired=true;card.resultReady=false;card.picked=false;}
+          if(!reserve&&card.claimMethod==="scan"){card.picked=true;card.resultReady=Number(card.posStatusCode)===9||Number(card.posStatusCode)===2;}
           var found=false;
           state.orders=(state.orders||[]).map(function(o){
             if(Number(String(o.code).replace(/\D/g,""))===id){found=true;return card;}
@@ -241,11 +260,9 @@
         state.shipTab="mine";state.dept="ship";state.screen="don-cua-toi";
         if(typeof syncDeptSeg==="function")syncDeptSeg();
         if(typeof renderScreen==="function")renderScreen();
-        if(typeof toast==="function")toast("ok",reserve
-          ?"Đã giữ đơn "+id+" — POS sang Đã gửi hàng mới hiện nút Đã nhận"
-          :(j&&j.order&&Number(j.order.status)===2
-            ?"Đã nhận đơn "+id+" — chọn kết quả giao hàng"
-            :"Đã nhận đơn "+id+" — POS sang Đã gửi hàng mới hiện nút Đã nhận"));
+        if(typeof toast==="function")toast("ok",(reserve||(j&&j.proofRequired))
+          ?"Đã giữ đơn "+id+" — chụp ảnh lưu xong mới mở 4 nút xác nhận"
+          :"Đã quét nhận đơn "+id+" — 4 nút xác nhận POS đã mở");
         return load(true).then(function(){return true;});
       }).catch(function(e){
         notifyClaimError(id,e);
@@ -330,7 +347,7 @@
     window.openScan=function(dept){
       if(dept!=="ship")return origOpenScan(dept);
       openModal("Quét mã QR nhận hàng",
-        "Ship chỉ nhận đơn Đang đóng hàng hoặc Chờ chuyển hàng",
+        "Quét trực tiếp đơn Chờ chuyển hàng để mở ngay 4 nút xác nhận POS",
         '<div class="photo-box" style="margin-bottom:10px"><div>'+ic("scan")
         +'<div>Đưa mã đơn vào khung quét</div></div></div>'
         +fieldHTML(["code","Hoặc nhập mã đơn","text","","Ví dụ: 252068",1]),

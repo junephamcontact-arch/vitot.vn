@@ -206,9 +206,9 @@ function handleAct(kind,arg,label,el){
     openModal("Hướng dẫn thao tác cho ship","2 hình thức nhận hàng: quét QR hiện nút ngay · giữ đơn cần chụp ảnh đơn hàng",
       '<ol class="guide-list">'
       +'<li><b>Làm mới dữ liệu:</b> bấm icon <b>làm mới</b> cạnh bóng đèn hướng dẫn để cập nhật đơn mới nhất, vẫn ở nguyên tab đang xem.</li>'
-      +'<li><b>Nhận trực tiếp bằng quét QR:</b> dùng nút <b>Quét mã</b> ở tab giữa, quét đúng mã đơn là đơn vào <b>Đơn của tôi</b>, <b>không cần chụp ảnh</b>; POS sang <b>Đã gửi hàng</b> mới hiện 4 nút thao tác.</li>'
+      +'<li><b>Nhận trực tiếp bằng quét QR:</b> dùng nút <b>Quét mã</b> ở tab giữa, quét đúng mã đơn là đơn vào <b>Đơn của tôi</b>, <b>không cần chụp ảnh</b>; 4 nút xác nhận POS hiện ngay.</li>'
       +'<li><b>Giữ đơn:</b> ở <b>Đang đóng hàng</b> hoặc <b>Chờ chuyển hàng</b>, bấm <b>Giữ đơn</b> là đơn sang <b>Đơn của tôi</b> nhưng chưa hiện nút thao tác, chỉ có nút <b>Chụp ảnh đơn hàng</b> và icon <b>×</b> hủy giữ.</li>'
-      +'<li><b>Chụp ảnh đơn hàng:</b> với đơn giữ, chụp hoặc tải ảnh đơn hàng rồi bấm <b>Lưu ảnh đơn hàng</b>; POS sang <b>Đã gửi hàng</b> mới hiện 4 nút thao tác.</li>'
+      +'<li><b>Chụp ảnh đơn hàng:</b> với đơn giữ, chụp hoặc tải ảnh đơn hàng rồi bấm <b>Lưu ảnh đơn hàng</b>; ảnh lưu xong 4 nút xác nhận POS hiện ngay.</li>'
       +'<li><b>Thông tin khách:</b> tên khách, địa chỉ và ghi chú hiện đầy đủ ngay trên thẻ đơn; bấm <b>SĐT xanh</b> để gọi khách.</li><li><b>Sản phẩm:</b> tên sản phẩm ẩn trên thẻ cho gọn, bấm dòng <b>Sản phẩm (n món)</b> để mở danh sách và số lượng, bấm lại để thu vào.</li>'
       +'<li><b>Ghi chú:</b> ghi chú của đơn hiện đầy đủ dưới dòng Sản phẩm trên nền vàng. Đơn không có ghi chú thì không hiện dòng này.</li>'
       +'<li><b>Xếp theo chuyến:</b> kéo tay cầm <b>6 chấm</b> ở mép trái thẻ lên/xuống để đổi thứ tự, hoặc bấm mũi tên <b>lên/xuống</b> dưới tay cầm. Số tròn xanh là thứ tự giao ở Đơn của tôi, thứ tự giữ nguyên khi chuyển tab qua lại.</li>'
@@ -224,7 +224,7 @@ function handleAct(kind,arg,label,el){
   if(kind==="ship-result"){
     var p2=arg.split("|"), o2=findOrder(p2[0]);
     if(o2&&o2.posStatus){ openPosBlocked(o2); return; }
-    if(!o2||Number(o2.posStatusCode)!==2){ toast("err","POS chưa sang Đã gửi hàng — chưa ấn Đã nhận được"); return; }
+    if(!o2||!(window.vitotShipResultReady&&window.vitotShipResultReady(o2))){ toast("err","Đơn chưa đủ điều kiện xác nhận POS"); return; }
     openModal(p2[1]+" đơn "+p2[0],"Xác nhận kết quả giao hàng?",
       '<div class="d-row"><span>Khách</span><b>'+esc(o2.cust)+' · '+esc(o2.phone)+'</b></div>'
       +'<div class="d-row"><span>COD đã thu</span><b>'+esc(fmtMoney(o2.cod))+(o2.paid?" · khách đã thanh toán":"")+'</b></div>'
@@ -240,7 +240,7 @@ function handleAct(kind,arg,label,el){
   if(kind==="ship-result-reason"){
     var p3=arg.split("|"), o3=findOrder(p3[0]);
     if(o3&&o3.posStatus){ openPosBlocked(o3); return; }
-    if(!o3||Number(o3.posStatusCode)!==2){ toast("err","POS chưa sang Đã gửi hàng — chưa đặt kết quả được"); return; }
+    if(!o3||!(window.vitotShipResultReady&&window.vitotShipResultReady(o3))){ toast("err","Đơn chưa đủ điều kiện xác nhận POS"); return; }
     var isPartial=p3[1]==="Hoàn 1 phần";
     var body3='<div class="d-row"><span>Khách</span><b>'+esc(o3.cust)+' · '+esc(o3.phone)+'</b></div>'
       +'<div class="d-row"><span>COD cần thu</span><b>'+esc(fmtMoney(o3.cod))+'</b></div>'

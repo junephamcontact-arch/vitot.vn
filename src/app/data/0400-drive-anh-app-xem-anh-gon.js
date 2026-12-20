@@ -234,6 +234,7 @@
     return job.promise;
   }
   window.vitotDriveUpload=upload;
+  window.vitotCompressPhoto=function(file){return compress(file,"bill");};
   window.vitotDrivePending=function(){return pending;};
   window.vitotLatestPhotoJob=function(kind){
     for(var i=photoJobs.length-1;i>=0;i--)
