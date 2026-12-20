@@ -237,7 +237,8 @@ const LEGACY_INTERNAL = !UPSTREAM_EXPLICIT;
 const LEGACY_BACKGROUND = process.env.VITOT_LEGACY_BACKGROUND === '1';
 const WRITES_ENABLED = process.env.VITOT_WRITES !== '0';
 const PARENT_BACKGROUND = process.env.VITOT_BACKGROUND !== '0';
-const legacyState = { child: null, port: 0, ready: false, restarts: 0, stopping: false, error: '', exitCode: null, probing: false };
+const legacyState = { child: null, port: 0, ready: false, restarts: 0, stopping: false, error: '', exitCode: null, probing: false,
+  dbError: false, dbSuspectAt: 0, dbHealth: null, dbProbing: false, dbProbeTimer: null };
 const INTERNAL_SYNC_SECRET = crypto.randomBytes(32).toString('hex');
 /* Chẩn đoán env chỉ theo TÊN + có/không, tuyệt đối không log giá trị. */
 const LEGACY_ENV_NAMES = ['DATABASE_URL','DATABASE_URL_SHIP','DATABASE_URL_KHO','DATABASE_URL_SALE','DATABASE_URL_NHAN_VIEN','GOOGLE_SERVICE_ACCOUNT_JSON','STAFF_PIN_SECRET','SHIP_POS_KEY_SECRET','CONN_MANUAL_SECRET','VITOT_CONNECTION_SECRET','VITOT_UPSTREAM','VITOT_LEGACY_PORT','VITOT_LEGACY_BACKGROUND','VITOT_BACKGROUND','VITOT_WRITES'];
@@ -6489,6 +6490,75 @@ function legacyReady() {
   if (!LEGACY_INTERNAL) return true; /* upstream ngoài có chủ đích */
   return !!legacyState.ready;
 }
+/* v2.201226.22: legacyError database phải là trạng thái HIỆN TẠI,
+   không phải lịch sử log. Trước đây mọi dòng stderr chứa
+   Neon/Postgres/DATABASE_URL (kể cả pool idle bị Neon cắt, lỗi
+   thoáng qua đã tự hồi, cảnh báo cầu tạm lúc khởi động) ghim
+   BACKEND_DATABASE_ERROR vĩnh viễn trong healthz dù app/DB đang
+   chạy thật — probe HTTP chỉ chạy khi backend chưa ready nên
+   không bao giờ xóa. Nay dòng log DB chỉ đánh dấu nghi ngờ và
+   hẹn probe SELECT 1 thật qua /api/internal/db-health (cache,
+   gộp lượt, đêm yên tĩnh không tự đánh thức Neon); probe đạt
+   thì xóa lỗi, probe hỏng mới giữ BACKEND_DATABASE_ERROR. */
+function legacyErrorNow() {
+  if (legacyState.error) return legacyState.error;
+  return legacyState.dbError ? 'BACKEND_DATABASE_ERROR' : '';
+}
+function bkkMinutesNow() {
+  try {
+    const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok',
+      hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+    return Number(p.find(x => x.type === 'hour').value) * 60
+      + Number(p.find(x => x.type === 'minute').value);
+  } catch { return 12 * 60; }
+}
+function probeLegacyDb(force) {
+  if (!LEGACY_INTERNAL || !legacyState.port || !legacyState.ready
+      || legacyState.dbProbing) return Promise.resolve(legacyState.dbHealth);
+  const lastAt = legacyState.dbHealth ? legacyState.dbHealth.atMs : 0;
+  if (!force && Date.now() - lastAt < 60000)
+    return Promise.resolve(legacyState.dbHealth);
+  legacyState.dbProbing = true;
+  return new Promise(resolve => {
+    const payload = '{}';
+    const rq = http.request({ host: '127.0.0.1', port: legacyState.port,
+      path: '/api/internal/db-health', method: 'POST', timeout: 20000,
+      headers: { 'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(payload),
+        'X-Vitot-Internal': INTERNAL_SYNC_SECRET } }, rs => {
+      let data = '';
+      rs.setEncoding('utf8');
+      rs.on('data', d => { data += d; if (data.length > 65536) rq.destroy(); });
+      rs.on('end', () => {
+        legacyState.dbProbing = false;
+        let j = null; try { j = JSON.parse(data); } catch {}
+        if (rs.statusCode === 200 && j && typeof j.ok === 'boolean') {
+          legacyState.dbHealth = { ok: j.ok, atMs: Date.now(),
+            at: new Date().toISOString(), depts: j.depts || {} };
+          legacyState.dbError = !j.ok;
+          if (j.ok) legacyState.dbSuspectAt = 0;
+        }
+        resolve(legacyState.dbHealth);
+      });
+    });
+    rq.on('timeout', () => { legacyState.dbProbing = false; rq.destroy(); resolve(legacyState.dbHealth); });
+    rq.on('error', () => { legacyState.dbProbing = false; resolve(legacyState.dbHealth); });
+    rq.end(payload);
+  });
+}
+function scheduleLegacyDbProbe(delayMs) {
+  if (legacyState.dbProbeTimer) return;
+  let delay = delayMs == null ? 5000 : delayMs;
+  /* Probe hỏng tự log dòng SELECT 1 lỗi -> nghi ngờ lại; giãn tối
+     thiểu 60 giây giữa hai probe hỏng để không vòng lặp gọi DB. */
+  const h = legacyState.dbHealth;
+  if (h && !h.ok) delay = Math.max(delay, 60000 - (Date.now() - h.atMs));
+  legacyState.dbProbeTimer = setTimeout(() => {
+    legacyState.dbProbeTimer = null;
+    probeLegacyDb(true).catch(() => {});
+  }, delay);
+  legacyState.dbProbeTimer.unref();
+}
 function probeLegacy() {
   if (!legacyState.port || legacyState.probing) return Promise.resolve(!!legacyState.ready);
   legacyState.probing = true;
@@ -6497,6 +6567,7 @@ function probeLegacy() {
       rs.resume();
       if (!legacyState.ready) console.log(`[legacy] Backend cũ nội bộ sẵn sàng tại 127.0.0.1:${legacyState.port} (lịch nền ${LEGACY_BACKGROUND ? 'BẬT' : 'tắt'}).`);
       legacyState.ready = true; legacyState.restarts = 0; legacyState.error = ''; legacyState.exitCode = null; legacyState.probing = false;
+      scheduleLegacyDbProbe(1000);
       resolve(true);
     });
     rq.on('timeout', () => { legacyState.probing = false; if(!legacyState.error) legacyState.error='BACKEND_PROBE_TIMEOUT'; rq.destroy(); resolve(false); });
@@ -6528,7 +6599,14 @@ function spawnLegacy(port) {
       for (const line of lines) if (line.trim()) {
         if (/Cannot find module|MODULE_NOT_FOUND/.test(line)) legacyState.error='BACKEND_MODULE_NOT_FOUND';
         else if (/EADDRINUSE/.test(line)) legacyState.error='BACKEND_PORT_IN_USE';
-        else if (/password authentication failed|DATABASE_URL|Neon|Postgres/i.test(line) && isErr) legacyState.error='BACKEND_DATABASE_ERROR';
+        else if (isErr && /password authentication failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|Connection terminated|server closed the connection|too many connections|quota.*exceed|exceeded.*quota|Kiểm tra SELECT 1 .* lỗi|về cầu tạm Google Sheets/i.test(line)
+            && !/pool lỗi nền/i.test(line)) {
+          /* Chỉ nghi ngờ, chưa kết luận: probe SELECT 1 quyết định
+             healthz. Pool idle bị Neon cắt là bình thường, pool tự
+             tạo kết nối mới — không phải lỗi database hiện tại. */
+          legacyState.dbSuspectAt = Date.now();
+          scheduleLegacyDbProbe(5000);
+        }
         (isErr ? console.error : console.log)('[legacy]', line);
       }
     });
@@ -6555,6 +6633,14 @@ function startLegacyBackend() {
     return;
   }
   setInterval(() => { if (!legacyState.ready && legacyState.port) probeLegacy(); }, 5000).unref();
+  /* Probe DB định kỳ 5 phút trong giờ vận hành (05:30–23:00
+     Bangkok) để healthz tự sạch khi DB hồi và tự báo khi DB hỏng
+     thật; đêm yên tĩnh không đánh thức Neon chỉ để đo healthz.
+     Lượt nghi ngờ từ log vẫn probe ngay kể cả ban đêm. */
+  setInterval(() => {
+    const m = bkkMinutesNow();
+    if (legacyState.ready && m >= 330 && m < 1380) probeLegacyDb(false).catch(() => {});
+  }, 5 * 60 * 1000).unref();
   const fixed = Number(process.env.VITOT_LEGACY_PORT || 0);
   if (fixed > 0) { spawnLegacy(fixed); return; }
   const probe = net.createServer();
@@ -6593,7 +6679,7 @@ async function handleLegacy(req,res,url){
   if(!user) return sendJson(req,res,401,{error:'Phiên đã hết hạn, nhập PIN để đăng nhập lại.',code:'SESSION_EXPIRED'});
   if(url.pathname==='/api/legacy/status'){
     return sendJson(req,res,200,{ok:true,mergedBackend:true,version:APP_VERSION,
-      mode:LEGACY_INTERNAL?'internal':'upstream',legacyReady:legacyReady(),legacyError:legacyState.error||'',legacyRestarts:legacyState.restarts,legacyEnv:legacyEnvPresence(),canonicalHost:'vitot.onrender.com',upstreamIgnored:UPSTREAM_IGNORED,
+      mode:LEGACY_INTERNAL?'internal':'upstream',legacyReady:legacyReady(),legacyError:legacyErrorNow(),legacyRestarts:legacyState.restarts,legacyEnv:legacyEnvPresence(),canonicalHost:'vitot.onrender.com',upstreamIgnored:UPSTREAM_IGNORED,
       legacyBackground:LEGACY_BACKGROUND,dept:user.dept,writesEnabled:WRITES_ENABLED,
       endpoints:LEGACY_DEPT_ENDPOINTS[user.dept]||[]});
   }
@@ -6862,7 +6948,8 @@ const server = http.createServer((req, res) => {
       writesEnabled: WRITES_ENABLED,
       legacyMode: LEGACY_INTERNAL ? 'internal' : 'upstream',
       legacyReady: legacyReady(),
-      legacyError: legacyState.error || '',
+      legacyError: legacyErrorNow(),
+      legacyDb: legacyState.dbHealth ? { ok: legacyState.dbHealth.ok, checkedAt: legacyState.dbHealth.at, depts: legacyState.dbHealth.depts } : null,
       legacyExitCode: legacyState.exitCode,
       legacyRestarts: legacyState.restarts,
       legacyEnv: legacyEnvPresence(),
