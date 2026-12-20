@@ -24,7 +24,7 @@
     });
   });
   if(typeof SALE_SHIFT!=="undefined"){
-    SALE_SHIFT[""]="Ca sáng + Ca tối";
+    SALE_SHIFT[""]="Theo mặc định";
     SALE_SHIFT.S="Ca sáng";
     SALE_SHIFT.C="Ca tối";
     SALE_SHIFT.P="Nghỉ phép";
@@ -53,6 +53,6 @@
     });
   }
   window.vitotWorkForms=WORK_FORMS.slice();
-  window.vitotShiftLabels=["Ca sáng","Ca tối",
-    "Ca sáng + Ca tối","Nghỉ phép","Nghỉ đột xuất"];
+  window.vitotShiftLabels=["Theo mặc định","Ca sáng","Ca tối",
+    "Nghỉ phép","Nghỉ đột xuất"];
 })();

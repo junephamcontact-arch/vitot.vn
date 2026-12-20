@@ -1,12 +1,13 @@
 "use strict";
-/* v2.201226.11 (June 20/12/2026): tách Hình thức khỏi Ca.
-   Hình thức: Online / Offline / Parttime / Partner.
-   Ca: Ca sáng / Ca tối / Ca sáng + Ca tối / Nghỉ phép /
-   Nghỉ đột xuất. Mã dữ liệu cũ giữ nguyên: S=Ca sáng,
-   C=Ca tối, P=Nghỉ phép, Đ=Nghỉ đột xuất, ""=cả hai ca. */
+/* v2.201226.17 (June 20/12/2026): bỏ lựa chọn ca gộp.
+   Làm theo giờ mặc định không phải đăng ký ca; form hiện
+   "Theo mặc định" cùng thời gian mặc định đã cài. Ca đăng ký
+   riêng chỉ còn Ca sáng / Ca tối / Nghỉ phép / Nghỉ đột xuất.
+   Mã dữ liệu cũ giữ nguyên: ""=Theo mặc định, S=Ca sáng,
+   C=Ca tối, P=Nghỉ phép, Đ=Nghỉ đột xuất. */
 (function(){
   var WORK_FORMS=["Online","Offline","Parttime","Partner"];
-  var SHIFTS=["Ca sáng","Ca tối","Ca sáng + Ca tối",
+  var SHIFTS=["Theo mặc định","Ca sáng","Ca tối",
     "Nghỉ phép","Nghỉ đột xuất"];
   function noHours(form,shift){
     return form==="Partner"||shift==="Nghỉ phép"
@@ -56,12 +57,14 @@
       return (typeof fixedShiftPortion==="function"
         &&fixedShiftPortion(person,"C"))||"13:30–18:00";
     }
-    if(form==="Parttime"){
+    if(form==="Parttime"&&shift!=="Theo mặc định"){
       return person.workHours||person.workTime
         ||"08:30–12:00";
     }
-    return (typeof fixedShiftSpan==="function"
-      &&fixedShiftSpan(person))
+    /* Theo mặc định: hiện đúng các đoạn giờ đã cài, không
+       rút thành một khoảng và không tạo giờ đăng ký riêng. */
+    return (typeof fixedShiftOf==="function"
+      &&fixedShiftOf(person))
       ||person.workHours||person.workTime
       ||"08:30–18:00";
   }
@@ -82,13 +85,17 @@
     if(!form||!shift||!hours)return;
     var person=personOf(name);
     fillSelect(form,WORK_FORMS,formOf(person));
-    fillSelect(shift,SHIFTS,"Ca sáng + Ca tối");
+    fillSelect(shift,SHIFTS,"Theo mặc định");
     var hide=noHours(form.value,shift.value);
     if(wrap)wrap.style.display=hide?"none":"";
     hours.disabled=hide;
     hours.required=false;
+    var byDefault=shift.value==="Theo mặc định"
+      &&form.value!=="Parttime";
+    hours.readOnly=byDefault;
+    hours.title=byDefault?"Giờ mặc định đã cài":"";
     if(hide){hours.value="";return;}
-    if(force||!hours.value)
+    if(byDefault||force||!hours.value)
       hours.value=hoursFor(form.value,shift.value,person);
   }
   if(typeof openForm==="function"){

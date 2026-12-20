@@ -95,8 +95,9 @@
       :v.mode==="Chiều"||v.mode==="Ca tối"?"Ca tối"
       :v.mode==="Nghỉ phép"?"Nghỉ phép"
       :v.mode==="Nghỉ đột xuất"?"Nghỉ đột xuất"
-      :noHours(v.mode)?"Nghỉ phép":"Ca sáng + Ca tối");
+      :noHours(v.mode)?"Nghỉ phép":"Theo mặc định");
     var rest=shift==="Nghỉ phép"||shift==="Nghỉ đột xuất";
+    var byDefault=shift==="Theo mặc định"&&form!=="Parttime";
     var key=form==="Partner"?"partner"
       :rest?"off"
       :form==="Online"?"online"
@@ -115,7 +116,8 @@
       state.wsCalRegistered[p.dept+"|"+personKey]=true;
       state.saleShiftCodes[personKey]=code;
       var hours=String(v.hours||"").trim();
-      if(rest||form==="Partner")delete state.shiftTimes[personKey];
+      if(rest||form==="Partner"||byDefault)
+        delete state.shiftTimes[personKey];
       else if(hours)state.shiftTimes[personKey]=hours;
       else if(code==="S"||code==="C"){
         var fixed=typeof fixedShiftPortion==="function"
@@ -143,13 +145,16 @@
     }
     state.workForms=state.workForms||{};
     state.workForms[arg]=form;p.mode=form;
-    if(!rest&&form!=="Partner"&&String(v.hours||"").trim())
+    if(!rest&&!byDefault&&form!=="Partner"
+        &&String(v.hours||"").trim())
       p.workHours=String(v.hours).trim();
     var actor=DEPTS[state.dept].user;
+    var detailHours=rest||form==="Partner"?""
+      :byDefault?((typeof fixedShiftOf==="function"
+          &&fixedShiftOf(p))||String(v.hours||"").trim())
+      :(iso&&state.shiftTimes[arg+"|"+iso])||"";
     var detail=v.day+": "+form+" · "+shift
-      +(rest||form==="Partner"?""
-        :(iso&&state.shiftTimes[arg+"|"+iso]
-          ?" · "+state.shiftTimes[arg+"|"+iso]:""));
+      +(detailHours?" · "+detailHours:"");
     if(typeof pushNotif==="function")
       pushNotif(p.dept,"he-thong",
         actor+" đã sửa đăng ký lịch của "+arg,detail);

@@ -425,7 +425,7 @@ function wsWeekPanel(){
           var lbl=pt?"Parttime"+(time?" · "+time:" · chưa chọn giờ")
             :exc?code+" "+SALE_SHIFT[code]
             +(time?" · "+time:"")
-            :off?"Nghỉ":time?"Ca chuẩn · "+time:"Chưa chọn giờ";
+            :off?"Nghỉ":time?"Theo mặc định · "+time:"Chưa chọn giờ";
           return '<td class="wk-cell '
             +(pt?"wk-pt":exc?"wk-exc":off?"wk-off":"wk-std")
             +(isToday?" today":"")+'" aria-label="'
@@ -665,13 +665,13 @@ function wsOpenCalDay(iso){
   var pickCode=pending||curCode;
   var custom=state.shiftTimes[me.name+"|"+iso]||"";
   var hourVal=isPart?custom
-    :custom
-    ||((pickCode==="S"||pickCode==="C")
-      ?fixedShiftPortion(me,pickCode):fixedShiftSpan(me));
+    :(pickCode==="S"||pickCode==="C")
+      ?(custom||fixedShiftPortion(me,pickCode))
+      :fixedShiftSpan(me);
   var hourParts=hourVal?hourVal.split("–"):["",""];
   var needHour=isPart||(!fixed
     &&(pickCode==="S"||pickCode==="C"||pickCode===""));
-  var codes=form==="Partner"?[]:["S","C","","P","Đ"];
+  var codes=form==="Partner"?[]:["","S","C","P","Đ"];
   openModal(dowTxt+" · "+wsFmtFull(date),
     isPart?"Parttime · chỉ đăng kí giờ bắt đầu–kết thúc"
       :registered?"Đã đăng kí ngày này · đổi ca cần lý do, chờ duyệt"
@@ -691,12 +691,12 @@ function wsOpenCalDay(iso){
       }).join("")
     +'</div></div>'
     +codes.map(function(code){
-      var time=code===""?fixedShiftSpan(me)
+      var time=code===""?fixedShiftOf(me)
         :(code==="S"||code==="C")&&custom&&curCode===code
           ?custom:"";
       var label=code==="NGHI"?"Nghỉ"
         :code?SALE_SHIFT[code]
-        :"Ô trống · "+SALE_SHIFT[code];
+        :SALE_SHIFT[code];
       var active=code===pickCode;
       return '<div class="row"><div class="r-main"><b>'
         +(code&&code!=="NGHI"
@@ -705,7 +705,8 @@ function wsOpenCalDay(iso){
           :label)
         +(time?' · '+time:"")+'</b>'
         +(code===curCode
-          ?'<span>Đang đăng kí ca này</span>':"")
+          ?'<span>'+(code?"Đang đăng kí ca này"
+            :"Đang theo mặc định")+'</span>':"")
         +'</div><button type="button" class="btn '
         +(active?"primary":"tinted")+' sm" '
         +'data-sale-shift="'+code+'" '
@@ -727,15 +728,18 @@ function wsOpenCalDay(iso){
     +'<input type="time" id="shiftFrom" value="'
     +(hourParts[0]||"")
     +'" aria-label="Giờ bắt đầu"'
-    +(needHour?" required":"")+'>'
+    +(needHour?" required":"")
+    +(!isPart&&pickCode===""?" disabled":"")+'>'
     +'<span>–</span>'
     +'<input type="time" id="shiftTo" value="'
     +(hourParts[1]||"")
     +'" aria-label="Giờ kết thúc"'
-    +(needHour?" required":"")+'>'
+    +(needHour?" required":"")
+    +(!isPart&&pickCode===""?" disabled":"")+'>'
     +'<button type="button" class="btn '
-    +(needHour?"primary":"tinted")+' sm" '
-    +'data-sale-shift-custom="'+iso+'">'
+    +(needHour?"primary":"tinted")+' sm"'
+    +(!isPart&&pickCode===""?" disabled":"")
+    +' data-sale-shift-custom="'+iso+'">'
     +'<span class="btn-label">Lưu giờ</span></button>'
     +'</div></div></div>',"",null);
 }

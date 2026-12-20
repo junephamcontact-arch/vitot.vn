@@ -74,7 +74,7 @@
     if(code==="S")return "Ca sáng";
     if(code==="C")return "Ca tối";
     if(code==="NGHI")return "Nghỉ phép";
-    return "Ca sáng + Ca tối";
+    return "Theo mặc định";
   }
   function paint(){
     document.querySelectorAll(
@@ -137,9 +137,17 @@
     if(hours&&!noHours(pending.mode)&&!noHours(pending.shift)){
       var custom=(state.shiftTimes||{})[name+"|"+pending.iso];
       var person=pending.person;
-      var fixed=typeof fixedShiftSpan==="function"
-        ?fixedShiftSpan(person):"";
-      hours.value=custom||fixed||hours.value||"";
+      var fixed=typeof fixedShiftOf==="function"
+        ?fixedShiftOf(person):"";
+      var portion=(pending.shift==="Ca sáng"
+          ||pending.shift==="Ca tối")
+        &&typeof fixedShiftPortion==="function"
+        ?fixedShiftPortion(person,
+          pending.shift==="Ca sáng"?"S":"C"):"";
+      hours.value=pending.shift==="Theo mặc định"
+          &&pending.mode!=="Parttime"
+        ?(fixed||hours.value||"")
+        :(custom||portion||fixed||hours.value||"");
     }
     var sub=document.querySelector(".modal .m-sub,.modal .sub");
     if(sub)sub.textContent=name+" · "+labels[idx]+"/"

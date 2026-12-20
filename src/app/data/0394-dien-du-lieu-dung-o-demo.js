@@ -746,8 +746,10 @@
         state.calModes[r.name+"|"+r.date]=modeKey;
         state.calRegistered[r.name+"|"+r.date]=true;
         if(r.code!==undefined)state.saleShiftCodes[r.name+"|"+r.date]=r.code||"";
-        if(r.hours)state.shiftTimes[r.name+"|"+r.date]=r.hours;
-        else if(modeKey==="off")delete state.shiftTimes[r.name+"|"+r.date];
+        if(r.hours&&!(!r.code&&modeKey!=="parttime"))
+          state.shiftTimes[r.name+"|"+r.date]=r.hours;
+        else if(modeKey==="off"||(!r.code&&modeKey!=="parttime"))
+          delete state.shiftTimes[r.name+"|"+r.date];
       });
     }
   }

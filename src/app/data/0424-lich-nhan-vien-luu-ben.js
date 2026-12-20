@@ -34,10 +34,14 @@
         ?"Partner":(state.workForms||{})[name]||"Offline")
       :"Offline";
     var shiftLabel={S:"Ca sáng",C:"Ca tối",P:"Nghỉ phép",
-      "Đ":"Nghỉ đột xuất","":"Ca sáng + Ca tối"}[code]||code;
+      "Đ":"Nghỉ đột xuất","":"Theo mặc định"}[code]||code;
     return {name:name,dept:dept,date:iso,modeKey:modeKey||"cty",
       code:code,shift:shiftLabel,form:form,mode:form,
-      hours:(modeKey==="off"||modeKey==="partner")?""
+      /* Theo mặc định không lưu giờ riêng: giờ mặc định đổi
+         ở Hình thức mặc định là lịch tự hiện theo. Parttime
+         vẫn lưu giờ đăng ký từng ngày. */
+      hours:(modeKey==="off"||modeKey==="partner"
+          ||(!code&&modeKey!=="parttime"))?""
         :((state.shiftTimes||{})[name+"|"+iso]||"")};
   }
   var saveSeq=0;

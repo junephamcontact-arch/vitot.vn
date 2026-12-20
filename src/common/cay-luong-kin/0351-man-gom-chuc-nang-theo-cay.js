@@ -34,7 +34,7 @@ function regMonthPanel(){
         +(pt?"Parttime"+(time?" · "+time:" · chưa chọn giờ")
           :exc?shift+" "+SALE_SHIFT[shift]
             +(time?" · "+time:"")
-          :off?"Nghỉ":time?"Ca chuẩn · "+time
+          :off?"Nghỉ":time?"Theo mặc định · "+time
             :"Chưa chọn giờ")
         +(reg?" · đã đăng kí":" · chưa đăng kí")
         +(isToday?" · hôm nay":"")
@@ -434,7 +434,7 @@ Object.keys(RULES).forEach(function(dk){
    thức hiện cạnh tên/bộ phận, không điền vào ô ngày.
    Đăng kí tháng bấm ngày chọn mã ca + giờ. Chỉ demo.
    ============================================================ */
-var SALE_SHIFT={"":"Ca sáng + Ca tối",P:"Nghỉ phép",
+var SALE_SHIFT={"":"Theo mặc định",P:"Nghỉ phép",
   "Đ":"Nghỉ đột xuất",S:"Ca sáng",C:"Ca tối",
   NGHI:"Nghỉ"};
 /* Ngoại lệ mẫu tuần 14–20/12/2026 để thấy đủ mã;
@@ -529,10 +529,13 @@ state.shiftTimes=state.shiftTimes||{};
    giờ thì trống. */
 function shiftTimeOf(person,date,code){
   if(code==="P"||code==="Đ"||code==="NGHI") return "";
-  var custom=state.shiftTimes[person.name+"|"+wsIso(date)];
-  if(custom) return custom;
-  if(code==="S"||code==="C") return "";
-  return fixedShiftSpan(person);
+  if(code==="S"||code==="C"){
+    var custom=state.shiftTimes[person.name+"|"+wsIso(date)];
+    return custom||"";
+  }
+  /* Theo mặc định hiện đúng giờ mặc định đã cài, bỏ giờ
+     đăng ký riêng còn sót của lựa chọn ca gộp cũ. */
+  return fixedShiftOf(person);
 }
 function shiftDayLabel(person,date){
   /* Parttime chỉ hiện Parttime + giờ đã đăng kí */
@@ -548,7 +551,7 @@ function shiftDayLabel(person,date){
   if(code==="NGHI"||wsModeOn(person,date)==="off")
     return "Nghỉ";
   var t=shiftTimeOf(person,date,"");
-  return t?"Ca chuẩn · "+t:"Chưa chọn giờ";
+  return t?"Theo mặc định · "+t:"Chưa chọn giờ";
 }
 /* Đăng kí hình thức + mã ca + giờ trong hộp bấm từng
    ngày, mọi bộ phận. Parttime chỉ đăng kí giờ bắt đầu–
@@ -610,6 +613,10 @@ document.addEventListener("click",function(e){
       ?state.pendingShift.code:saleShiftCode(me,date);
     /* Parttime lưu giờ thôi, xóa mọi mã ca của ngày đó */
     var code2=(pick==="S"||pick==="C"||pick==="P"||pick==="Đ")?pick:"";
+    if(!isPart&&!code2){
+      toast("ok","Theo mặc định · không cần đăng ký giờ");
+      return;
+    }
     var time2=from.value+"–"+to.value;
     state.shiftTimes[me.name+"|"+iso]=time2;
     state.saleShiftCodes[me.name+"|"+iso]=code2;
@@ -659,14 +666,14 @@ document.addEventListener("click",function(e){
     code==="NGHI"?"Nghỉ"
       :code?code+" · "+SALE_SHIFT[code]
         +(time?" · "+time:"")
-      :"Ô trống · làm đúng ca chuẩn"
+      :"Theo mặc định"
         +(time?" · "+time:""));
   closeModal();
   toast("ok",me.name+" đã đăng kí ca "+wsFmtFull(date)+": "
     +(code==="NGHI"?"Nghỉ"
       :code?code+" "+SALE_SHIFT[code]
         +(time?" · "+time:"")
-      :"ô trống, làm đúng ca chuẩn"
+      :"theo mặc định"
         +(time?" · "+time:"")));
   renderPreservingScroll();
 },true);
@@ -705,10 +712,10 @@ handleAct=function(kind,arg,label,el){
     }
     pushActivity(me.name,
       "Đăng kí lịch tháng "+(m+1)+"/"+y,
-      (weekend?"Nghỉ T7–CN":"Ca chuẩn T2–T6 · "
+      (weekend?"Nghỉ T7–CN":"Theo mặc định T2–T6 · "
         +shiftTimeOf(me,WS_TODAY,""))+" · "+n+" ngày");
     toast("ok",me.name+" đã đăng kí "
-      +(weekend?"Nghỉ T7–CN":"ca chuẩn T2–T6")
+      +(weekend?"Nghỉ T7–CN":"theo mặc định T2–T6")
       +" cho "+n+" ngày tháng "+(m+1)+"/"+y);
     renderPreservingScroll();
     return;
@@ -944,7 +951,7 @@ function regShiftCell(person,date){
   if(code==="NGHI"||wsModeOn(person,date)==="off")
     return "Nghỉ";
   var t=shiftTimeOf(person,date,"");
-  return t?esc(t)+'<span class="dt-sub">Ca chuẩn</span>'
+  return t?esc(t)+'<span class="dt-sub">Theo mặc định</span>'
     :"Chưa chọn giờ";
 }
 /* Lịch sử chấm công: thêm cột Đăng kí cạnh Vào/Ra ca */
