@@ -29,9 +29,11 @@
     if(loading||!window.vitotApiFetch)return;
     loading=true;
     window.vitotApiFetch("/api/workflow").then(function(j){
-      items=(j&&j.improvements)||[];loading=false;
+      if(j&&Array.isArray(j.improvements))items=j.improvements;
+      else if(items===null)items=[];
+      loading=false;
       if(state.screen==="dong-gop-cai-tien")renderScreen({preserve:true});
-    }).catch(function(){items=[];loading=false;});
+    }).catch(function(){if(items===null)items=[];loading=false;});
   }
   CUSTOM.improvements=function(){
     if(items===null)loadItems();

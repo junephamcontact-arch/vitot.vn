@@ -68,11 +68,12 @@
   var policyAt=0,policyLoading=false,lastActivity=Date.now(),
     idleWarnEl=null,idleWarnShown=false,seenUserKey=null;
   function loadPolicy(force){
-    if(!authed()||!window.vitotApiFetch||policyLoading)return;
-    if(!force&&Date.now()-policyAt<60000)return;
+    if(!authed()||!window.vitotApiFetch||policyLoading)
+      return Promise.resolve();
+    if(!force&&Date.now()-policyAt<60000)return Promise.resolve();
     policyLoading=true;
     var reqKey=userKey();
-    window.vitotApiFetch("/api/runtime-policy").then(function(j){
+    return window.vitotApiFetch("/api/runtime-policy").then(function(j){
       if(userKey()!==reqKey)return;
       policyAt=Date.now();
       if(j&&j.ok!==false)window.__vtRuntimePolicy=j;
@@ -80,7 +81,7 @@
       policyAt=Date.now()-30000; /* lỗi thì thử lại sau 30 giây */
     }).then(function(){policyLoading=false;});
   }
-  window.vitotReloadRuntimePolicy=function(){loadPolicy(true);};
+  window.vitotReloadRuntimePolicy=function(){return loadPolicy(true);};
   function hideIdleWarn(){
     idleWarnShown=false;
     if(idleWarnEl){idleWarnEl.remove();idleWarnEl=null;}
@@ -261,9 +262,12 @@
       secLoading=false;
       if(userKey()!==reqKey)return;
       secAt=Date.now();
-      if(res[0])state.pinRequests=mapPinRequests(res[0]);
-      if(res[1])state.devices=mapDevices(res[1]);
-      if(res[2])state.onlineUsers=mapPresence(res[2]);
+      if(res[0]&&Array.isArray(res[0].requests))
+        state.pinRequests=mapPinRequests(res[0]);
+      if(res[1]&&Array.isArray(res[1].rows))
+        state.devices=mapDevices(res[1]);
+      if(res[2]&&Array.isArray(res[2].users))
+        state.onlineUsers=mapPresence(res[2]);
       if(res[3])applySettingsPayload(res[3]);
       var sig=JSON.stringify([state.pinRequests,state.devices,
         state.onlineUsers.map(function(o){

@@ -45,7 +45,6 @@
         var c0=input.closest("[data-prod-combo]");
         if(c0)comboRenderMenu(c0,false);}
       return;}
-    cache[ck]=Date.now();
     var my=++seq;
     var enc=encodeURIComponent(q||"");
     Promise.all([
@@ -56,6 +55,7 @@
         +"&blind=1&limit=20&q="+enc)
         .catch(function(){return null;})
     ]).then(function(all){
+      if(all[0]||all[1])cache[ck]=Date.now();
       if(my!==seq)return;
       window.__vtWeighProdDiag={q:q||"",
         warehouse:all[0]&&all[0].items?all[0].items.length:null,

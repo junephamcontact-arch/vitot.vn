@@ -42,12 +42,14 @@
     if(!force&&Date.now()-loadedAt<15000)return;
     loading=true;
     window.vitotApiFetch("/api/legacy/sale/promos").then(function(j){
-      loading=false;loadedAt=Date.now();loadErr="";
-      canManage=!!(j&&j.canManage);
-      if(j&&Array.isArray(j.promos))state.promos=j.promos.map(mapPromo);
+      loading=false;loadErr="";
+      if(j&&Array.isArray(j.promos)){
+        loadedAt=Date.now();canManage=!!j.canManage;
+        state.promos=j.promos.map(mapPromo);
+      }
       if(onPromoScreen())renderScreen({preserve:true});
     }).catch(function(err){
-      loading=false;loadedAt=Date.now();
+      loading=false;loadedAt=Date.now()-10000;
       loadErr=(err&&err.message)||"Chưa đọc được chương trình Sale.";
       if(onPromoScreen())renderScreen({preserve:true});
     });

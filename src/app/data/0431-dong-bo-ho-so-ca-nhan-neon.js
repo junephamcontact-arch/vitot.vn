@@ -58,20 +58,27 @@
     cache.profile=p; cache.userKey=key;
     state.profiles=state.profiles||{};
     var dept=state.dept||auth().dept;
-    state.profiles[dept]=Object.assign({},state.profiles[dept]||{},{
-      name:p.name||auth().name||"",phone:p.phone||"",
-      dob:String(p.dob||"").slice(0,10),
-      address:p.address||"",gmail:p.gmail||"",
-      joined:String(p.joined||p.startDate||"").slice(0,10)});
+    var oldProfile=state.profiles[dept]||{};
+    state.profiles[dept]=Object.assign({},oldProfile,{
+      name:p.name||auth().name||oldProfile.name||"",
+      phone:p.phone!==undefined?p.phone:(oldProfile.phone||""),
+      dob:p.dob!==undefined?String(p.dob||"").slice(0,10):(oldProfile.dob||""),
+      address:p.address!==undefined?p.address:(oldProfile.address||""),
+      gmail:p.gmail!==undefined?p.gmail:(oldProfile.gmail||""),
+      joined:(p.joined||p.startDate)!==undefined
+        ?String(p.joined||p.startDate||"").slice(0,10)
+        :(oldProfile.joined||"")});
     (state.ktRoster||[]).forEach(function(x){
       var same=(p.id&&String(x.sourceId||x.legacyId||x.id||"")
           ===String(p.id))
         ||(x.name===auth().name
           &&normDept(x.dept)===normDept(auth().dept));
       if(same){
-        x.name=p.name||x.name;x.phone=p.phone||"";
-        x.dob=String(p.dob||"").slice(0,10);
-        x.address=p.address||"";x.gmail=p.gmail||"";
+        x.name=p.name||x.name;
+        if(p.phone!==undefined)x.phone=p.phone;
+        if(p.dob!==undefined)x.dob=String(p.dob||"").slice(0,10);
+        if(p.address!==undefined)x.address=p.address;
+        if(p.gmail!==undefined)x.gmail=p.gmail;
         if(p.joined)x.joined=String(p.joined).slice(0,10);
       }});
     if(p.name&&window.VITOT_AUTH_USER)window.VITOT_AUTH_USER.name=p.name;

@@ -165,10 +165,23 @@
   blankStateOnce();
   try{ var bar=document.getElementById("cfgBar"); if(bar)bar.remove(); }catch(e){}
   var origRenderScreen=renderScreen;
+  var lastGoodRender={key:"",html:""};
   renderScreen=function(opts){
-    try{ return origRenderScreen(opts); }
+    try{
+      var out=origRenderScreen(opts);
+      if(content&&content.innerHTML)
+        lastGoodRender={key:state.dept+":"+state.screen,
+          html:content.innerHTML};
+      return out;
+    }
     catch(e){
       if(window.console)console.error("renderScreen",state.dept,state.screen,e);
+      /* Lỗi vẽ lại không xóa màn đang tốt của cùng màn hình. */
+      if(lastGoodRender.html
+          &&lastGoodRender.key===state.dept+":"+state.screen){
+        content.innerHTML=lastGoodRender.html;
+        return undefined;
+      }
       var d=DEPTS[state.dept]||{}, title="Chưa có dữ liệu";
       try{
         var def=S[(state.dept==="giamdoc"?"admin":state.dept)+":"+state.screen];

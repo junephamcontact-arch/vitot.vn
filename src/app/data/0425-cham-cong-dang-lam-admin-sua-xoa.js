@@ -124,15 +124,16 @@
     if(cache.loading&&cache.key===key)return Promise.resolve(null);
     if(!force&&cache.key===key&&cache.rows
         &&now-cache.at<15000)return Promise.resolve(cache.rows);
-    if(!force&&cache.key===key&&cache.errorAt
+    if(!force&&cache.errorKey===key&&cache.errorAt
         &&now-cache.errorAt<15000)return Promise.resolve(null);
     cache.loading=true;
     var dept=scopeDept();
     return window.vitotApiFetch(
       "/api/legacy/att/working-now?dept="+encodeURIComponent(dept))
       .then(function(j){
-        cache={key:key,at:Date.now(),rows:(j&&j.rows)||[],
-          date:(j&&j.date)||todayIso(),loading:false,errorAt:0};
+        if(!j||!Array.isArray(j.rows))throw new Error("missing rows");
+        cache={key:key,at:Date.now(),rows:j.rows,
+          date:j.date||todayIso(),loading:false,errorAt:0,errorKey:""};
         if(document.querySelector("[data-vt-working-att]")
             &&!document.querySelector("#scrim.on")){
           if(typeof renderPreservingScroll==="function")
@@ -144,7 +145,7 @@
       })
       .catch(function(){
         cache.loading=false;
-        cache.key=key;
+        cache.errorKey=key;
         cache.errorAt=Date.now();
         return null;
       });

@@ -165,6 +165,7 @@
       renderPreservingScroll();
   }
   function applyMessages(j){
+    if(!j||!Array.isArray(j.messages))return;
     var myName=me().name||"";
     var today=todayKeyBkk();
     var rows=(j&&j.messages||[]).filter(function(m){
@@ -390,7 +391,8 @@
           "Chưa kết nối được dữ liệu cân, báo Admin");
         firstWeigh=false;return;
       }
-      var tickets=mapWeigh(j.requests||[]);
+      if(!Array.isArray(j.requests))return;
+      var tickets=mapWeigh(j.requests);
       var sig=JSON.stringify(tickets.map(function(t){
         return [t.id,t.ackBy,t.lines.map(function(l){
           return [l.lineId,l.rawStatus,l.kg,l.photoFileId||l.photoUrl||"",

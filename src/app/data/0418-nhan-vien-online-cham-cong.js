@@ -66,7 +66,8 @@
     if(!force&&now-lastFetch<(realtimeOn()?25000:8000))return;
     lastFetch=now; presenceState.loading=true;
     apiJson("/api/auth/presence").then(function(j){
-      state.onlineUsers=(j.users||[]).map(function(u){
+      if(!j||!Array.isArray(j.users))throw new Error("Chưa tải được trạng thái online");
+      state.onlineUsers=j.users.map(function(u){
         return {
           name:u.name||"Nhân viên",
           dept:u.deptLabel||u.dept||"",

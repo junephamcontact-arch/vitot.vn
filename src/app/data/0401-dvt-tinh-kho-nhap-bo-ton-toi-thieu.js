@@ -41,19 +41,21 @@
   var loaded=false;
   function loadConfig(force){
     if(loaded&&!force) { paintUnits(); return Promise.resolve(); }
-    loaded=true;
+    var okCount=0;
     return Promise.all([
       fetch("/api/legacy/kho/units-config",{credentials:"same-origin"})
         .then(function(r){return r.json();}).then(function(d){
+          if(d&&(d.units||d.defaultWarehouse))okCount++;
           if(d&&d.units) applyUnits(d.units);
           if(d&&d.defaultWarehouse) state.khoDefaultWarehouse=d.defaultWarehouse;
         }).catch(function(){}),
       fetch("/api/legacy/kho/warehouses",{credentials:"same-origin"})
         .then(function(r){return r.json();}).then(function(d){
+          if(d&&(d.warehouses||d.defaultWarehouse))okCount++;
           if(d&&d.warehouses&&d.warehouses.length) state.khoWarehouses=d.warehouses;
           if(d&&d.defaultWarehouse) state.khoDefaultWarehouse=d.defaultWarehouse;
         }).catch(function(){})
-    ]);
+    ]).then(function(){ if(okCount)loaded=true; });
   }
   window.vitotLoadKhoConfig=loadConfig;
   function saveUnit(action,payload,done){

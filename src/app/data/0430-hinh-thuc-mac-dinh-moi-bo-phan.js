@@ -79,18 +79,20 @@
   function load(force){
     if(!window.vitotApiFetch
         ||!document.body.classList.contains("authed"))
-      return;
-    if(cache.loading)return;
-    if(!force&&cache.rows&&Date.now()-cache.at<30000)return;
+      return Promise.resolve();
+    if(cache.loading)return Promise.resolve();
+    if(!force&&cache.rows&&Date.now()-cache.at<30000)
+      return Promise.resolve();
     cache.loading=true;
-    window.vitotApiFetch("/api/legacy/att/staff-shifts?dept=all")
+    return window.vitotApiFetch("/api/legacy/att/staff-shifts?dept=all")
       .then(function(j){
-        cache={at:Date.now(),rows:(j&&j.rows)||[],loading:false};
+        if(!j||!Array.isArray(j.rows))throw new Error("missing rows");
+        cache={at:Date.now(),rows:j.rows,loading:false};
         if(document.querySelector("[data-vt-default-shift]")
             &&!document.querySelector("#scrim.on")
             &&typeof renderPreservingScroll==="function")
           renderPreservingScroll();
-      }).catch(function(){cache.loading=false;cache.at=Date.now();});
+      }).catch(function(){cache.loading=false;cache.at=Date.now()-20000;});
   }
   function applyRow(row){
     if(!row||!row.name)return;
@@ -289,5 +291,5 @@
       });
     return "stop";
   };
-  window.vitotReloadDefaultShifts=function(){load(true);};
+  window.vitotReloadDefaultShifts=function(){return load(true);};
 })();

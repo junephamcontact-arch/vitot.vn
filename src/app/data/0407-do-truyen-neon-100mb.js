@@ -16,7 +16,7 @@
     busy=true;
     window.vitotApiFetch("/api/connections/neon-transfer")
       .then(function(j){report=j;loadedAt=Date.now();})
-      .catch(function(e){report={error:(e&&e.message)||"Chưa đo được truyền Neon",groups:[]};})
+      .catch(function(e){if(!report||!(report.groups||[]).length)report={error:(e&&e.message)||"Chưa đo được truyền Neon",groups:[]};})
       .then(function(){busy=false;
         if(state.screen==="cai-dat"||state.screen==="cai-dat-ket-noi")
           renderScreen({preserve:true});});

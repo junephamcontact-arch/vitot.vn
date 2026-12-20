@@ -83,7 +83,9 @@
         }).catch(function(){}),
       window.vitotApiFetch("/api/legacy/kho/slips?page=1&size=100")
         .then(function(j){
-          var slips=(j&&(j.slips||j.rows||j.items))||[];
+          var slips=j&&(Array.isArray(j.slips)?j.slips
+            :Array.isArray(j.rows)?j.rows
+            :Array.isArray(j.items)?j.items:null);
           if(!Array.isArray(slips))return;
           window.__vtKhoSlipsApiLoaded=true;
           var mapped=slips.map(function(r){

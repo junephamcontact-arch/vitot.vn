@@ -55,33 +55,42 @@
       if(!sent.length){toast("info","Không còn đơn Đã gửi hàng nào chờ xác nhận");return;}
       var ids=sent.map(function(o){return Number(String(o.code).replace(/\D/g,""));});
       openModal("Xác nhận một loạt "+ids.length+" đơn Đã gửi hàng?",
-        "App ghi nhận Đã nhận + đối soát COD/phí theo đúng Ship đang giữ từng đơn, ghi POS ngay; đơn nào POS chưa ghi được sẽ tự ghi bù.",
+        "App ghi nhận Đã nhận + đối soát COD/phí theo đúng Ship đang giữ từng đơn ngay; POS ghi nền tự động.",
         sent.slice(0,30).map(function(o){
           return '<div class="d-row"><span>'+esc(o.code)+" · "+esc(o.ship)
             +'</span><b>'+esc(fmtMoney(o.cod))+"</b></div>";
         }).join("")+(sent.length>30
           ?'<div class="d-row"><span>…</span><b>'+(sent.length-30)+" đơn nữa</b></div>":""),
         "Xác nhận "+ids.length+" đơn",function(){
-          var ok=document.getElementById("modalOk");
-          if(ok){ok.disabled=true;ok.textContent="Đang xác nhận…";}
+          /* v28: ghi luôn trên màn hình, máy chủ ghi sổ/POS nền. */
+          closeModal();
+          sent.forEach(function(o){
+            window.__vtShipDoneIds=window.__vtShipDoneIds||{};
+            window.__vtShipDoneIds[String(o.code).replace(/\D/g,"")]=1;
+            o.posStatus="";
+            if(typeof completeOrder==="function")completeOrder(o,"Đã nhận","",o.cod);
+          });
+          toast("ok","Đã xác nhận "+ids.length+" đơn Đã nhận — POS ghi nền");
+          if(typeof renderScreen==="function")renderScreen({preserve:true});
           api("/api/legacy/ship-pos/admin-confirm-sent",{orderIds:ids})
           .then(function(j){
-            closeModal();
-            var done=(j&&j.done)||[],skipped=(j&&j.skipped)||[];
-            done.forEach(function(d){
-              window.__vtShipDoneIds=window.__vtShipDoneIds||{};
-              window.__vtShipDoneIds[String(d.orderId)]=1;
-            });
-            toast(done.length?"ok":"err",
-              "Đã xác nhận "+done.length+" đơn Đã nhận"
-              +(skipped.length?" · chưa xác nhận "+skipped.length+" đơn: "
+            var skipped=(j&&j.skipped)||[];
+            if(skipped.length){
+              skipped.forEach(function(x){
+                delete (window.__vtShipDoneIds||{})[String(x.orderId)];});
+              toast("err","Chưa xác nhận "+skipped.length+" đơn: "
                 +skipped.slice(0,5).map(function(x){
-                  return x.orderId+" ("+x.reason+")";}).join(", "):""));
+                  return x.orderId+" ("+x.reason+")";}).join(", "));
+            }
             if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true);
             if(typeof renderScreen==="function")renderScreen({preserve:true});
           }).catch(function(e){
-            closeModal();
-            toast("err","Chưa xác nhận loạt được: "+((e&&e.message)||"thử lại sau"));
+            var st=e&&Number(e.status);
+            if(st===400||st===403||st===404||st===409){
+              ids.forEach(function(id){delete (window.__vtShipDoneIds||{})[String(id)];});
+              toast("err","Chưa xác nhận loạt được: "+((e&&e.message)||"thử lại sau"));
+            }
+            if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true);
           });
         });
       return;

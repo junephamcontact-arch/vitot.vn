@@ -138,14 +138,14 @@
     }
     else if(scope==="promos"){fn=window.vitotLoadPromos;arg=true;}
     else if(scope==="schedule"){
-      var sjobs=[];
+      var schain=Promise.resolve();
       if(typeof window.vitotLoadSchedulePolicy==="function")
-        sjobs.push(window.vitotLoadSchedulePolicy(true));
+        schain=schain.then(function(){return window.vitotLoadSchedulePolicy(true);});
       if(typeof window.vitotReloadData==="function")
-        sjobs.push(window.vitotReloadData("schedule"));
+        schain=schain.then(function(){return window.vitotReloadData("schedule");});
       if(typeof window.vitotReloadSaleStandard==="function")
-        sjobs.push(window.vitotReloadSaleStandard());
-      return Promise.all(sjobs);}
+        schain=schain.then(function(){return window.vitotReloadSaleStandard();});
+      return schain;}
     else if(scope==="attendance"){
       fn=window.vitotReloadWorkingAttendance;}
     else if(scope==="default-shifts"){
@@ -154,19 +154,20 @@
       /* Scope settings của máy chủ: chính sách vận hành áp
          ngay; khối Bảo mật chỉ nạp lại khi đang ở màn Cài
          đặt (hook tự chặn). */
+      var rjobs=[];
       if(typeof window.vitotReloadRuntimePolicy==="function")
-        window.vitotReloadRuntimePolicy();
+        rjobs.push(window.vitotReloadRuntimePolicy());
       if(typeof window.vitotLoadSettingsSecurity==="function")
-        window.vitotLoadSettingsSecurity(true);
-      return Promise.resolve();
+        rjobs.push(window.vitotLoadSettingsSecurity(true));
+      return Promise.all(rjobs);
     }
     else if(scope==="sale"){
-      var saleJobs=[];
+      var saleChain=Promise.resolve();
       if(typeof window.vitotReloadSaleStandard==="function")
-        saleJobs.push(window.vitotReloadSaleStandard());
+        saleChain=saleChain.then(function(){return window.vitotReloadSaleStandard();});
       if(typeof window.vitotReloadData==="function")
-        saleJobs.push(window.vitotReloadData("sale"));
-      return Promise.all(saleJobs);}
+        saleChain=saleChain.then(function(){return window.vitotReloadData("sale");});
+      return saleChain;}
     else if(scope==="people"||scope==="workflow"){
       return typeof window.vitotReloadData==="function"
         ?Promise.resolve(window.vitotReloadData(scope))

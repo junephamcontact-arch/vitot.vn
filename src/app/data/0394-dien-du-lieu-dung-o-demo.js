@@ -291,10 +291,17 @@
     });
     function names(dept){return people.filter(function(r){
       return deptKey(r.dept)===dept;}).map(function(r){return r.name;});}
-    try{ SALE9.splice.apply(SALE9,[0,SALE9.length].concat(names("sale"))); }catch(e){}
-    try{ SHIP5.splice.apply(SHIP5,[0,SHIP5.length].concat(names("ship"))); }catch(e){}
-    try{ KHO_STAFF.splice.apply(KHO_STAFF,
-      [0,KHO_STAFF.length].concat(names("kho"))); }catch(e){}
+    /* Payload nhân sự thiếu một bộ phận không xóa danh sách cũ. */
+    try{ var saleNames=names("sale");
+      if(saleNames.length||!SALE9.length)
+        SALE9.splice.apply(SALE9,[0,SALE9.length].concat(saleNames)); }catch(e){}
+    try{ var shipNames=names("ship");
+      if(shipNames.length||!SHIP5.length)
+        SHIP5.splice.apply(SHIP5,[0,SHIP5.length].concat(shipNames)); }catch(e){}
+    try{ var khoNames=names("kho");
+      if(khoNames.length||!KHO_STAFF.length)
+        KHO_STAFF.splice.apply(KHO_STAFF,
+          [0,KHO_STAFF.length].concat(khoNames)); }catch(e){}
     /* v2.201226.3: không xóa workForms (ca mặc định thật nạp từ
        att/staff-shifts ở 0427); hr.people chỉ thắng khi có giá trị. */
     state.workForms=state.workForms||{};
@@ -802,7 +809,15 @@
           "khoSuggests","inventory"].indexOf(k)>=0)return;
         if(rec.collection==="shared-state"&&SHARED_KEYS.indexOf(k)<0)return;
         if(rec.collection!=="shared-state"&&!own&&SHARED_KEYS.indexOf(k)<0)return;
-        state[k]=saved[k];
+        /* Snapshot rỗng/cũ không ghi đè dữ liệu module vừa nạp. */
+        var cur=state[k],next=saved[k];
+        if(Array.isArray(next)&&!next.length&&Array.isArray(cur)&&cur.length)return;
+        if(next&&typeof next==="object"&&!Array.isArray(next)
+            &&!Object.keys(next).length&&cur&&typeof cur==="object"
+            &&Object.keys(cur).length)return;
+        if((next===null||next===undefined||next==="")
+            &&cur!==null&&cur!==undefined&&cur!=="")return;
+        state[k]=next;
       });
     });
   }
@@ -1639,23 +1654,37 @@
      đúng dataset sel.keys (+workflow/settings nếu sel yêu cầu),
      gộp vào datasets đang có, chỉ áp phần vừa kéo. Selective
      không chạm mốc đệm 15 phút của full load. */
+  function signalDataReady(ok,initial){
+    window.__vtDataReadyAt=Date.now();
+    window.__vtDataReadyOk=!!ok;
+    try{window.dispatchEvent(new CustomEvent("vitot:data-ready",{
+      detail:{ok:!!ok,initial:!!initial,dept:state.dept,
+        screen:state.screen}}));}catch(e){}
+  }
   function load(force,sel){
     if(!document.body.classList.contains("authed"))return Promise.resolve();
     if(sel&&!Object.keys(datasets).length)sel=null; /* chưa full: nạp đủ */
     if(loading){if(force)queueLoad(sel||null);
       return loadPromise||Promise.resolve();}
     if(!sel&&!force&&loadedDept===state.dept&&Date.now()-loadedAt<TTL){
-      fillKpis(); enhanceTables(); return Promise.resolve();
+      fillKpis(); enhanceTables(); signalDataReady(true,true);
+      return Promise.resolve();
     }
     var keys=sel?(sel.keys||[]):keysForDept();
     if(sel&&!keys.length&&!sel.workflow&&!sel.settings)
       return Promise.resolve();
+    var initialLoad=!loadedDept;
+    var deptAtStart=state.dept;
+    var userAtStart=String((window.VITOT_AUTH_USER||{}).id||"");
     loading=true;
+    try{window.dispatchEvent(new CustomEvent("vitot:data-loading",{
+      detail:{initial:initialLoad,dept:state.dept,
+        screen:state.screen}}));}catch(e){}
     loadPromise=Promise.all([
       keys.length
         ?window.vitotApiFetch("/api/data?compact=1&keys="+encodeURIComponent(keys.join(","))+(force?"&force=1":""))
-          .catch(function(){return {datasets:{}};})
-        :Promise.resolve({datasets:{}}),
+          .catch(function(){return null;})
+        :Promise.resolve(null),
       (!sel||sel.workflow)
         ?window.vitotApiFetch("/api/workflow")
           .catch(function(){return null;})
@@ -1668,25 +1697,35 @@
         ?window.vitotApiFetch("/api/settings").catch(function(){return null;})
         :Promise.resolve(null)
     ]).then(function(res){
-      var nextDatasets=(res[0]&&res[0].datasets)||{};
+      /* Phản hồi về muộn sau khi đổi bộ phận/tài khoản không áp
+         lên màn mới; nạp lại đúng bộ phận hiện tại. */
+      if(deptAtStart!==state.dept
+          ||userAtStart!==String((window.VITOT_AUTH_USER||{}).id||"")){
+        loading=false; loadedDept=""; loadedAt=0;
+        flushQueue();
+        if(document.body.classList.contains("authed"))
+          setTimeout(function(){load(false);},0);
+        return;
+      }
+      var dataOk=!!(res[0]&&res[0].datasets);
+      var nextDatasets=dataOk?res[0].datasets:{};
       Object.keys(nextDatasets).forEach(function(k){var d=nextDatasets[k];
         if(d&&d.rowsByTable&&(!Array.isArray(d.rows)||!d.rows.length))
           d.rows=Object.keys(d.rowsByTable).reduce(function(a,t){
             return a.concat(d.rowsByTable[t]||[]);},[]);});
-      var nextUseful=Object.keys(nextDatasets).some(function(k){var d=nextDatasets[k];
-        return d&&!d.missing&&((Array.isArray(d.rows)&&d.rows.length)
-          ||Number(d.totalRows)>0||Number(d.orders)>0);});
-      /* v75: lượt mới rỗng/lỗi không xóa dữ liệu đang hiện; chỉ thay
-         khi dữ liệu mới đủ dùng. Workflow null cũng giữ bản cũ.
-         Selective: gộp đúng key vừa kéo (key missing/lỗi giữ bản
-         cũ), dataset bộ phận khác giữ nguyên. */
-      if(sel){
-        Object.keys(nextDatasets).forEach(function(k){
-          var d=nextDatasets[k];
-          if(d&&!d.missing)datasets[k]=d;});
-      }else if(nextUseful||!Object.keys(datasets).length)
-        datasets=nextDatasets;
-      if(res[1])workflow=res[1];
+      /* v2.201226.27: giữ dữ liệu cũ tới khi dữ liệu mới sẵn sàng.
+         Gộp từng dataset ở cả full/selective: nguồn lỗi, thiếu
+         hoặc missing giữ nguyên bản đang hiện; chỉ dataset máy
+         chủ trả thành công mới thay, kể cả khi kết quả thật rỗng.
+         Trước đây full load thay toàn bộ datasets chỉ vì một
+         nguồn có dữ liệu, làm các màn còn lại về trống/0. */
+      var freshKeys={};
+      if(dataOk)keys.forEach(function(k){
+        var d=nextDatasets[k];
+        if(d&&!d.missing){datasets[k]=d;freshKeys[k]=1;}
+      });
+      var workflowOk=!!res[1];
+      if(workflowOk)workflow=res[1];
       var useful=Object.keys(datasets).some(function(k){var d=datasets[k];
         return d&&!d.missing&&((Array.isArray(d.rows)&&d.rows.length)
           ||Number(d.totalRows)>0||Number(d.orders)>0);})
@@ -1697,21 +1736,26 @@
         &&!rows("hr.people").length
         &&!(((datasets["db.nhanvien"]||{}).rowsByTable||{}).staff||[]).length)
         useful=false;
+      var partial=!dataOk&&keys.length>0
+        ||keys.some(function(k){return !freshKeys[k];})
+        ||((!sel||sel.workflow)&&!workflowOk);
       if(!sel){
         loadedDept=state.dept;
-        /* Không đệm rỗng 15 phút: thử lại sau 30 giây khi nguồn vừa nối. */
-        loadedAt=useful?Date.now():Date.now()-TTL+30000;
+        /* Thiếu/lỗi một phần thì thử lại sau 30 giây, không đệm
+           15 phút; dữ liệu cũ vẫn hiện trong lúc chờ. */
+        loadedAt=(useful&&!partial)?Date.now():Date.now()-TTL+30000;
       }
       loading=false;
-      if(!sel&&!useful&&!retryTimer)retryTimer=setTimeout(function(){
-        retryTimer=null;load(true);},30000);
+      if(!sel&&(!useful||partial)&&!retryTimer)
+        retryTimer=setTimeout(function(){
+          retryTimer=null;load(true);},30000);
       flushQueue();
-      if(sel){
-        var selKeys={};keys.forEach(function(k){selKeys[k]=1;});
-        /* workflow kéo lỗi (res[1] null, giữ bản cũ) thì không áp
-           lại snapshot cũ lên số vừa sửa. */
-        applyAll({keys:selKeys,workflow:!!(sel.workflow&&res[1])});
-      }else applyAll();
+      /* Chỉ áp đúng phần vừa tải thành công. Full load lỗi một
+         nguồn không áp lại dataset cũ/snapshot cũ lên màn hình;
+         workflow lỗi cũng vậy. Không có phần mới thì giữ nguyên
+         DOM đang hiện, không vẽ lại thành trống. */
+      var hasFresh=Object.keys(freshKeys).length>0||workflowOk;
+      if(hasFresh)applyAll({keys:freshKeys,workflow:workflowOk});
       var sysSet=res[2];
       /* v84: nạp mọi khối Cài đặt bền từ máy chủ, không chỉ công tắc
          thiết bị; Vận hành tải lại phải giữ wifi/IP/tọa độ/OT. */
@@ -1754,10 +1798,15 @@
           state.settingsDraft.shipDeviceExempt=state.settings.shipDeviceExempt;
         }
       }
-      if(typeof renderNav==="function")renderNav();
-      renderScreen({preserve:true});
+      if(hasFresh||sysSet){
+        if(typeof renderNav==="function")renderNav();
+        renderScreen({preserve:true});
+      }
+      signalDataReady(hasFresh||!!sysSet,initialLoad);
     }).catch(function(){
-      loading=false; flushQueue(); fillKpis(); enhanceTables();
+      /* Lỗi bất ngờ cũng giữ nguyên màn/dữ liệu đang hiện. */
+      loading=false; flushQueue();
+      signalDataReady(false,initialLoad);
     });
     return loadPromise;
   }

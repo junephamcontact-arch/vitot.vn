@@ -421,14 +421,15 @@
         ?window.vitotApiFetch("/api/legacy/drive/test",{},{timeout:60000})
         :window.vitotApiFetch("/api/legacy/drive/status",null,{timeout:60000});
       req.then(function(j){
-        driveBusy=false;driveLoaded=true;driveStatus=j.drive||null;
+        driveBusy=false;driveLoaded=true;if(j&&j.drive)driveStatus=j.drive;
         toast("ok",kind==="conn-drive-test"
           ?"Drive đạt: đã tải ảnh TEST và đưa vào thùng rác"
           :"Đã kiểm tra Google Drive");
         renderScreen({preserve:true});
       }).catch(function(e){
         driveBusy=false;driveLoaded=true;
-        driveStatus={connected:false,error:(e&&e.message)||"Chưa kết nối được Drive"};
+        if(!driveStatus||!driveStatus.connected)
+          driveStatus={connected:false,error:(e&&e.message)||"Chưa kết nối được Drive"};
         toast("err",(e&&e.message)||"Chưa lưu được ảnh");
         renderScreen({preserve:true});
       });
@@ -626,10 +627,11 @@
         driveLoaded=true;
         setTimeout(function(){
           window.vitotApiFetch("/api/legacy/drive/status",null,{timeout:60000})
-            .then(function(j){driveStatus=j.drive||null;
+            .then(function(j){if(j&&j.drive)driveStatus=j.drive;
               if(state.screen==="cai-dat"||state.screen==="cai-dat-ket-noi")
                 renderScreen({preserve:true});})
-            .catch(function(e){driveStatus={connected:false,
+            .catch(function(e){if(!driveStatus||!driveStatus.connected)
+              driveStatus={connected:false,
               error:(e&&e.message)||"Chưa kết nối được Drive"};
               if(state.screen==="cai-dat"||state.screen==="cai-dat-ket-noi")
                 renderScreen({preserve:true});});

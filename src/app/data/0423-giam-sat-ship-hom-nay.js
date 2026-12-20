@@ -163,6 +163,13 @@
         +"&status=holding&pageSize=100&page=1")
         .catch(function(){return null;})
     ]).then(function(all){
+      var prev=cache[period];
+      /* v2.201226.27: một nguồn lỗi không dựng lại bảng toàn 0.
+         Giữ đúng nguồn cũ của kỳ này, chỉ thay nguồn vừa về. */
+      if(prev&&!all[0]&&!all[1]&&!all[2]&&!all[3])return prev;
+      var prevSrc=(prev&&prev._src)||[];
+      var overview=all[0]||prevSrc[0]||null;
+      var stats=all[1]||prevSrc[1]||null;
       var histRows=((all[2]&&all[2].rows)||[]).slice();
       var seenHist={};
       histRows.forEach(function(o){
@@ -171,10 +178,16 @@
         var k=String(o.id||o.orderId+"|"+o.shipName);
         if(!seenHist[k]){seenHist[k]=1;histRows.push(o);}
       });
-      var data=build(all[0],all[1],{rows:histRows},period);
+      if((!all[2]||!all[3])&&prev&&Array.isArray(prev.history)){
+        prev.history.forEach(function(o){
+          var k=String(o.id||o.orderId+"|"+o.shipName);
+          if(!seenHist[k]){seenHist[k]=1;histRows.push(o);}
+        });
+      }
+      var data=build(overview,stats,{rows:histRows},period);
+      data._src=[overview,stats];
       if(force)Object.keys(detailCache).forEach(function(k){
         if(k.indexOf(period+"|")===0)delete detailCache[k];});
-      var prev=cache[period];
       cache[period]=data;
       window.__vtShipMonDiag={period:period,from:r.from,to:r.to,
         overview:!!all[0],stats:!!all[1],history:!!all[2],

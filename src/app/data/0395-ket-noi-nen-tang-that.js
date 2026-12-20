@@ -70,7 +70,9 @@
       masked:c.hasSecret?"•••• đã cấu hình":"chưa có khóa"};
   }
   function applyPayload(j){
-    payload=j||{connections:[]};
+    /* Lượt mới thiếu danh sách cổng không xóa cổng đang hiện. */
+    if(!j||!Array.isArray(j.connections))return payload;
+    payload=j;
     loadedAt=Date.now(); loadError="";
     state.connections=realConns().map(mapDemo);
     return payload;
@@ -113,7 +115,7 @@
     return api("/api/connections").then(function(j){
       loading=false; return applyPayload(j);
     }).catch(function(e){
-      loading=false; loadedAt=Date.now();
+      loading=false; loadedAt=Date.now()-TTL+30000;
       loadError=e.message||String(e);
       return payload;
     });

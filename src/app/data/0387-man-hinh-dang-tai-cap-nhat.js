@@ -156,9 +156,13 @@
   function appReady(){
     var login=document.getElementById("loginOverlay");
     var loc=document.getElementById("locOverlay");
-    return document.body.classList.contains("authed")
-      ||(login&&login.classList.contains("on"))
-      ||(loc&&loc.classList.contains("on"));
+    if((login&&login.classList.contains("on"))
+      ||(loc&&loc.classList.contains("on")))return true;
+    if(!document.body.classList.contains("authed"))return false;
+    /* v2.201226.27: đã đăng nhập chưa đủ để bỏ màn chờ. Chỉ mở
+       khi màn cũ đã khôi phục hoặc dữ liệu mới đã áp xong; tránh
+       lộ màn trống/0 trong lúc Neon/POS đang trả về. */
+    return !!window.__vtStaleScreenShown||!!window.__vtDataReadyAt;
   }
   function bootWait(startedAt){
     if(bootDone)return;

@@ -73,8 +73,8 @@ function openShipConfirmPhoto(o){
        mất kết nối khóa tới khi ảnh gắn Drive/Neon xong. */
     var proofOnline=typeof navigator==="undefined"||navigator.onLine!==false;
     o.photo=true; o.picked=true; o.proofPending=true;
-    o.proofAttachRequired=!proofOnline; o.proofConnectionLost=!proofOnline;
-    o.proofRequired=!proofOnline; o.resultReady=proofOnline;
+    o.proofAttachRequired=false; o.proofConnectionLost=false;
+    o.proofRequired=false; o.resultReady=true;
     $("proofBox").className="photo-box done";
     $("proofInner").innerHTML='<img class="proof-preview" src="'+proof.url+'" alt="Ảnh đơn hàng '+esc(o.code)+'">'
       +'<div>Đã có ảnh đơn hàng</div>'
