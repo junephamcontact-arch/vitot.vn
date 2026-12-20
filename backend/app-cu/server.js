@@ -24374,7 +24374,7 @@ async function adminRevFlows(tk) {
 
   /* .95: Admin sửa hình thức từng người từng ngày trên bảng giám sát. */
   if (p === '/api/att/admin/mode' && method === 'POST') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới sửa hình thức làm việc của nhân viên được.' });
+    if (!isAdminLikeU(user)) return send(res, 403, { error: 'Chỉ Admin mới sửa hình thức làm việc của nhân viên được.' });
     const b = await readBody(req);
     const date = String(b.date || '');
     const mode = ['office', 'online', 'off'].includes(b.mode) ? b.mode : '';
@@ -24390,21 +24390,88 @@ async function adminRevFlows(tk) {
     await attNotify([target.name], user.name, `Hình thức làm việc ngày ${attFmtD(date)} của bạn đã được Admin sửa thành ${attModeLabel(mode)}. Chấm công và cờ liên quan đã tính lại theo hình thức mới.`);
     return send(res, 200, { ok: true, mode: attModeOf(target.name, date), oldMode, recalc });
   }
-  /* .95: Admin xóa từng lượt chấm vào/ra riêng lẻ, giữ vết đã xóa. */
-  if (p === '/api/att/admin/delete-punch' && method === 'POST') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới xóa lượt chấm công được.' });
+  /* v2.201226.1 (June 20/12/2026): Admin bấm bút sửa giờ vào/ra
+     nhân sự. Bắt xác nhận + lý do, giữ vết cũ/mới trong bản ghi,
+     ghi nhật ký thao tác, báo nhân viên, tính lại cờ/giờ làm.
+     Admin-like gồm June Quản trị + vai trò Admin. */
+  if (p === '/api/att/admin/edit-punch' && method === 'POST') {
+    if (!isAdminLikeU(user)) return send(res, 403, { error: 'Chỉ Admin mới sửa lượt chấm công được.' });
+    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
     const b = await readBody(req);
-    const date = String(b.date || '');
+    const date = String(b.date || '').trim();
+    const reason = String(b.reason || '').trim();
+    const target = state.staff.find(x => x.active && x.name === String(b.name || '').trim());
+    if (!target) return send(res, 400, { error: 'Không tìm thấy nhân viên.' });
+    if (['admin', 'giamdoc', 'ship'].includes(target.dept)) return send(res, 400, { error: 'Tài khoản này không chấm công vào/ra ca.' });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date + 'T00:00:00Z'))) return send(res, 400, { error: 'Ngày chấm công không hợp lệ.' });
+    if (date > todayKey()) return send(res, 400, { error: 'Không sửa chấm công của ngày tương lai.' });
+    if (b.confirm !== true) return send(res, 400, { error: 'Cần xác nhận trước khi lưu sửa chấm công.' });
+    if (reason.length < 3) return send(res, 400, { error: 'Cần nhập lý do sửa chấm công để ghi nhật ký.' });
+    const normHm = v => {
+      const m = String(v == null ? '' : v).trim().match(/^(\d{1,2}):(\d{2})$/);
+      if (!m) return null;
+      const h = Number(m[1]), min = Number(m[2]);
+      return h <= 23 && min <= 59 ? String(h).padStart(2, '0') + ':' + m[2] : null;
+    };
+    const nextIn = normHm(b.in), nextOut = normHm(b.out);
+    if (nextIn === null || nextOut === null) return send(res, 400, { error: 'Giờ vào/ra cần đúng dạng HH:MM.' });
+    if (!nextIn && nextOut) return send(res, 400, { error: 'Có giờ ra ca thì cần có giờ vào ca.' });
+    if (nextIn && nextOut && hmToMin(nextOut) <= hmToMin(nextIn)) return send(res, 400, { error: 'Giờ ra ca cần sau giờ vào ca.' });
+    if (date === todayKey()) {
+      const pNow = nowParts();
+      const nowMin = Number(pNow.hour) * 60 + Number(pNow.minute);
+      if ((nextIn && hmToMin(nextIn) > nowMin) || (nextOut && hmToMin(nextOut) > nowMin))
+        return send(res, 400, { error: 'Không ghi giờ chấm công ở tương lai trong hôm nay.' });
+    }
+    const all = attendanceList();
+    const rec = all.find(r => r.name === target.name && r.date === date);
+    if (!rec) return send(res, 404, { error: 'Không có bản ghi chấm công của ' + target.name + ' ngày ' + attFmtD(date) + '.' });
+    const oldIn = rec.in || '', oldOut = rec.out || '';
+    if (oldIn && !nextIn) return send(res, 400, { error: 'Muốn bỏ giờ vào ca thì dùng Xóa lượt vào để ghi vết xóa.' });
+    if (oldOut && !nextOut) return send(res, 400, { error: 'Muốn bỏ giờ ra ca thì dùng Xóa lượt ra để ghi vết xóa.' });
+    if (oldIn === nextIn && oldOut === nextOut) return send(res, 400, { error: 'Giờ vào/ra chưa thay đổi.' });
+    rec.editedPunches = Array.isArray(rec.editedPunches) ? rec.editedPunches : [];
+    rec.editedPunches.push({ oldIn, oldOut, newIn: nextIn, newOut: nextOut, editedBy: user.name, editedAt: nowFull(), reason });
+    rec.in = nextIn; rec.out = nextOut;
+    if (oldIn !== nextIn) rec.inAt = nextIn ? date + ' ' + nextIn + ':00' : '';
+    if (oldOut !== nextOut) rec.outAt = nextOut ? date + ' ' + nextOut + ':00' : '';
+    if (nextIn && nextOut) delete rec.emergencyMissingIn;
+    await attendanceSave(all);
+    const evs = attEvidence();
+    let evChanged = false;
+    for (const e of evs) {
+      if (e.name !== target.name || e.date !== date || e.deletedAt) continue;
+      if (e.action === 'in' && oldIn !== nextIn) { e.hm = nextIn; e.adminEditedAt = nowFull(); e.adminEditedBy = user.name; evChanged = true; }
+      if (e.action === 'out' && oldOut !== nextOut) { e.hm = nextOut; e.adminEditedAt = nowFull(); e.adminEditedBy = user.name; evChanged = true; }
+    }
+    if (evChanged) await attSaveList('att_evidence', evs);
+    const recalc = await attRecalcDay(target.name, date, user.name, `Admin sửa chấm công ngày ${attFmtD(date)}: vào ${oldIn || '—'} → ${nextIn || '—'}, ra ${oldOut || '—'} → ${nextOut || '—'} — cờ liên quan tính lại.`);
+    audit(req, user, 'Chấm công — Admin sửa lượt chấm', `${target.name} · ${date} · vào ${oldIn || '—'} → ${nextIn || '—'} · ra ${oldOut || '—'} → ${nextOut || '—'} · lý do: ${reason} · hủy ${recalc.cancelledFlags} cờ`);
+    await attNotify([target.name], user.name, `Chấm công ngày ${attFmtD(date)} của bạn đã được Admin sửa: vào ${nextIn || '—'}, ra ${nextOut || '—'}. Lý do: ${reason}. Giờ làm và cờ liên quan đã tính lại.`);
+    return send(res, 200, { ok: true, record: { name: target.name, dept: target.dept, date, in: rec.in, out: rec.out }, recalc });
+  }
+  /* .95 + v2.201226.1: Admin xóa từng lượt chấm vào/ra riêng lẻ,
+     bắt xác nhận + lý do, giữ vết đã xóa và ghi nhật ký. */
+  if (p === '/api/att/admin/delete-punch' && method === 'POST') {
+    if (!isAdminLikeU(user)) return send(res, 403, { error: 'Chỉ Admin mới xóa lượt chấm công được.' });
+    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
+    const b = await readBody(req);
+    const date = String(b.date || '').trim();
+    const reason = String(b.reason || '').trim();
     const action = b.action === 'in' || b.action === 'out' ? b.action : '';
     const target = state.staff.find(x => x.active && x.name === String(b.name || '').trim());
     if (!target) return send(res, 400, { error: 'Không tìm thấy nhân viên.' });
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !action) return send(res, 400, { error: 'Ngày hoặc lượt chấm không hợp lệ.' });
+    if (['admin', 'giamdoc', 'ship'].includes(target.dept)) return send(res, 400, { error: 'Tài khoản này không chấm công vào/ra ca.' });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date + 'T00:00:00Z')) || date > todayKey() || !action) return send(res, 400, { error: 'Ngày hoặc lượt chấm không hợp lệ.' });
+    if (b.confirm !== true) return send(res, 400, { error: 'Cần xác nhận trước khi xóa lượt chấm công.' });
+    if (reason.length < 3) return send(res, 400, { error: 'Cần nhập lý do xóa lượt chấm công để ghi nhật ký.' });
     const all = attendanceList();
     const rec = all.find(r => r.name === target.name && r.date === date);
     const hm = rec ? (action === 'in' ? rec.in : rec.out) : '';
     if (!rec || !hm) return send(res, 404, { error: 'Không có lượt chấm ' + (action === 'in' ? 'vào' : 'ra') + ' của ' + target.name + ' ngày ' + attFmtD(date) + '.' });
+    if (action === 'in' && rec.out) return send(res, 400, { error: 'Đang có giờ ra ca ' + rec.out + ' — xóa lượt ra trước, hoặc sửa giờ vào bằng bút.' });
     rec.deletedPunches = Array.isArray(rec.deletedPunches) ? rec.deletedPunches : [];
-    rec.deletedPunches.push({ action, hm, at: action === 'in' ? (rec.inAt || '') : (rec.outAt || ''), deletedBy: user.name, deletedAt: nowFull(), reason: String(b.reason || '').trim() });
+    rec.deletedPunches.push({ action, hm, at: action === 'in' ? (rec.inAt || '') : (rec.outAt || ''), deletedBy: user.name, deletedAt: nowFull(), reason });
     if (action === 'in') { rec.in = ''; rec.inAt = ''; } else { rec.out = ''; rec.outAt = ''; }
     await attendanceSave(all);
     const evs = attEvidence();
@@ -24412,9 +24479,9 @@ async function adminRevFlows(tk) {
     for (const e of evs) if (e.name === target.name && e.date === date && e.action === action && !e.deletedAt) { e.deletedAt = nowFull(); e.deletedBy = user.name; evChanged = true; }
     if (evChanged) await attSaveList('att_evidence', evs);
     const recalc = await attRecalcDay(target.name, date, user.name, `Admin xóa lượt chấm ${action === 'in' ? 'vào' : 'ra'} lúc ${hm} ngày ${attFmtD(date)} — cờ liên quan tính lại.`);
-    audit(req, user, 'Chấm công — Admin xóa lượt chấm', `${target.name} · ${date} · chấm ${action === 'in' ? 'vào' : 'ra'} ${hm} · hủy ${recalc.cancelledFlags} cờ${b.reason ? ' · ' + String(b.reason).trim() : ''}`);
-    await attNotify([target.name], user.name, `Lượt chấm ${action === 'in' ? 'vào' : 'ra'} lúc ${hm} ngày ${attFmtD(date)} của bạn đã được Admin xóa. Giờ làm và cờ liên quan đã tính lại.`);
-    return send(res, 200, { ok: true, deleted: { name: target.name, date, action, hm }, recalc });
+    audit(req, user, 'Chấm công — Admin xóa lượt chấm', `${target.name} · ${date} · chấm ${action === 'in' ? 'vào' : 'ra'} ${hm} · lý do: ${reason} · hủy ${recalc.cancelledFlags} cờ`);
+    await attNotify([target.name], user.name, `Lượt chấm ${action === 'in' ? 'vào' : 'ra'} lúc ${hm} ngày ${attFmtD(date)} của bạn đã được Admin xóa. Lý do: ${reason}. Giờ làm và cờ liên quan đã tính lại.`);
+    return send(res, 200, { ok: true, deleted: { name: target.name, dept: target.dept, date, action, hm }, record: { name: target.name, dept: target.dept, date, in: rec.in || '', out: rec.out || '' }, recalc });
   }
   /* .97 (June chốt 09:42 12/12/2026): bảng Nhân viên đang làm phía
      Admin — ai đã chấm vào hôm nay và chưa chấm ra, mọi bộ phận.
@@ -24422,8 +24489,9 @@ async function adminRevFlows(tk) {
   if (p === '/api/att/working-now' && method === 'GET') {
     const qDept = String(url.searchParams.get('dept') || '').trim();
     const dept = qDept || defaultWorkDeptU(user);
-    if ((dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept)) || !canSuperviseWorkDeptU(user, dept))
-      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới xem bảng nhân viên đang làm được.' });
+    if ((dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept))
+        || !(isAdminLikeU(user) || user.dept === 'hcns' || canSuperviseWorkDeptU(user, dept)))
+      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, HCNS, Admin hoặc Giám đốc mới xem bảng nhân viên đang làm được.' });
     const tk = todayKey();
     const pNow = nowParts();
     const nowMin = Number(pNow.hour) * 60 + Number(pNow.minute);
@@ -24434,8 +24502,8 @@ async function adminRevFlows(tk) {
         const s = staffByName.get(r.name);
         const elapsedMin = Math.max(0, nowMin - hmToMin(r.in));
         return {
-          name: r.name, boPhan: s.boPhan || '', dept: s.dept || '',
-          mode: attModeOf(r.name, tk).mode, in: r.in, elapsedMin
+          name: r.name, boPhan: s.boPhan || '', dept: s.dept || '', role: s.role || '',
+          mode: attModeOf(r.name, tk).mode, in: r.in, out: '', elapsedMin
         };
       })
       .sort((a, b) => String(a.in).localeCompare(String(b.in)) || a.name.localeCompare(b.name, 'vi'));
