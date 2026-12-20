@@ -936,7 +936,7 @@
         if(["dept","screen","mobile","navOpen","orders","weighTickets",
           "salePeople","myReports","attendanceToday","attendancePrev","otList",
           "deptNotifs","promos","shipProofBills","notifUnread","staffList",
-          "saleTickets","stockIn","stockOut","khoChecks","khoProcess",
+          "saleTickets","stockIn","stockOut","khoChecks","khoProcess","adminNotifs","myAttendanceHistory","ktOpen","dispatchSelected",
           "khoSuggests","inventory"].indexOf(k)>=0)return;
         if(rec.collection==="shared-state"&&SHARED_KEYS.indexOf(k)<0)return;
         if(rec.collection!=="shared-state"&&!own&&SHARED_KEYS.indexOf(k)<0)return;
@@ -1275,19 +1275,21 @@
   /* orders KHÔNG vào snapshot: hồ Ship là POS + claim Neon
      (0415), snapshot dùng chung người lưu sau thắng từng ghi đè
      hồ thật bằng bản cũ kèm SĐT/địa chỉ khách, payload phình. */
+  /* Khóa dẫn xuất/UI (notifUnread, adminNotifs,
+     myAttendanceHistory, ktOpen, dispatchSelected) KHÔNG lưu
+     snapshot: nguồn thật tự tính lại khi nạp, lưu chỉ tự xung
+     đột version gây toast kỹ thuật cho nhân viên. */
   var SNAP_KEYS=[
-    "myAttendanceHistory",
     "scheduleWeek","calModes","wsCalModes","wsCalRegistered","calRegistered","shiftTimes","saleShiftCodes",
     "workForms","ktRoster","ktLeave","ktSalary",
-    "ktPayroll","ktPayCfg","donTu","donTuPay","proposals","reminders","adminNotifs",
+    "ktPayroll","ktPayCfg","donTu","donTuPay","proposals","reminders",
     "activityLog","tnTien","tnDoiSoat","tnPhiQuay","tnCa",
     "ktCod","ktCashier","ktDaily","ktShipPay","recon","spOrders",
     "spReturns","spRecon","spBatches","mktCampaigns","mktLeads",
     "mktChannels","mktDaily","qtIssues","qtImprovements","qtBottlenecks",
     "kpiPlan","settings","khoSettings","departments","navLabels",
     "codPaid","shipSeq","attendanceIn","checkedOut","tnLog",
-    "tnClosed","ktOpen","commonAttIn","commonAttOut","dispatchSelected",
-    "notifUnread"];
+    "tnClosed","commonAttIn","commonAttOut"];
   var SCHED_MAP_KEYS={calModes:1,wsCalModes:1,calRegistered:1,
     wsCalRegistered:1,shiftTimes:1,saleShiftCodes:1,workForms:1};
   function clean(v,depth,keyName){
@@ -1364,9 +1366,84 @@
   var MAP_PATCH_KEYS={calModes:1,wsCalModes:1,calRegistered:1,
     wsCalRegistered:1,shiftTimes:1,saleShiftCodes:1,workForms:1,
     scheduleWeek:1,codPaid:1};
+
+  /* v2.201226.36: xung đột version (điển hình ktRoster lưu riêng
+     theo màn, đổi màn là baseVersion cũ) tự hợp nhất 3 chiều
+     base/local/server rồi gửi lại — không hoàn về bản máy chủ
+     làm mất sửa của người dùng, không ghi đè sửa mới của người
+     khác. Trường cả hai cùng sửa: giữ sửa vừa bấm; trường chỉ
+     một phía sửa: giữ phía đó; thêm mới hai phía: gộp đủ; xóa
+     một phía mà phía kia đã sửa dòng đó: giữ dòng đã sửa. */
+  function vtSameJson(a,b){
+    return JSON.stringify(a===undefined?null:a)
+      ===JSON.stringify(b===undefined?null:b);}
+  function vtItemId(x){
+    if(!x||typeof x!=="object")return "v:"+JSON.stringify(x);
+    var id=x.sourceId||x.legacyId||x.id;
+    if(id)return "id:"+id;
+    if(x.name)return "n:"+x.name+"|"+(x.dept||"")+"|"+(x.role||"");
+    if(x.title)return "t:"+x.title;
+    if(x.code)return "c:"+x.code;
+    if(x.ship)return "s:"+x.ship;
+    if(x.day)return "d:"+x.day;
+    return "j:"+JSON.stringify(x);}
+  function vtMerge3(base,local,server){
+    if(vtSameJson(local,base))return server;
+    if(vtSameJson(server,base)||vtSameJson(local,server))return local;
+    if(Array.isArray(local)&&Array.isArray(server)){
+      var bArr=Array.isArray(base)?base:[];
+      var bMap={},lMap={},sMap={};
+      bArr.forEach(function(x){bMap[vtItemId(x)]=x;});
+      local.forEach(function(x){lMap[vtItemId(x)]=x;});
+      server.forEach(function(x){sMap[vtItemId(x)]=x;});
+      var out=[],seen={};
+      local.concat(server).forEach(function(x){
+        var id=vtItemId(x); if(seen[id])return; seen[id]=1;
+        var inB=id in bMap,inL=id in lMap,inS=id in sMap;
+        if(inB&&!inL){ /* local xóa: server chưa sửa thì xóa thật */
+          if(!vtSameJson(sMap[id],bMap[id]))out.push(sMap[id]);
+          return;}
+        if(inB&&!inS){ /* server xóa: local chưa sửa thì theo server */
+          if(!vtSameJson(lMap[id],bMap[id]))out.push(lMap[id]);
+          return;}
+        if(inL&&inS)out.push(vtMerge3(bMap[id],lMap[id],sMap[id]));
+        else out.push(inL?lMap[id]:sMap[id]);
+      });
+      return out;
+    }
+    if(local&&server&&typeof local==="object"&&typeof server==="object"
+        &&!Array.isArray(local)&&!Array.isArray(server)){
+      var bObj=base&&typeof base==="object"&&!Array.isArray(base)?base:{};
+      var out2={},keys={};
+      [bObj,local,server].forEach(function(o){
+        Object.keys(o).forEach(function(k){keys[k]=1;});});
+      Object.keys(keys).forEach(function(k){
+        var inB=k in bObj,inL=k in local,inS=k in server;
+        if(inB&&!inL){
+          if(inS&&!vtSameJson(server[k],bObj[k]))out2[k]=server[k];
+          return;}
+        if(inB&&!inS){
+          if(inL&&!vtSameJson(local[k],bObj[k]))out2[k]=local[k];
+          return;}
+        if(inL&&inS)out2[k]=vtMerge3(bObj[k],local[k],server[k]);
+        else if(inL)out2[k]=local[k];
+        else if(inS)out2[k]=server[k];
+      });
+      return out2;
+    }
+    return local; /* cả hai sửa cùng giá trị đơn: giữ sửa vừa bấm */
+  }
+  window.__vtMerge3=vtMerge3;
+  function vtPlainSaveError(msg){
+    var m=String(msg||"");
+    if(/Đăng kí lịch đang khóa/.test(m))return m;
+    if(/Chỉ sửa|Chỉ Admin|thuộc bộ phận khác|không ghi được/.test(m))
+      return "Chưa lưu được phần này, đã báo Admin.";
+    return "Chưa lưu được, đã báo Admin.";
+  }
   var persistSending=false,persistPending=null;
   var persistWaiters=[];
-  function persist(kind,label,fields,immediate){
+  function persist(kind,label,fields,immediate,attempt){
     if(applying||!document.body.classList.contains("authed"))
       return Promise.resolve(false);
     var promise=new Promise(function(resolve,reject){
@@ -1392,7 +1469,7 @@
         var waitMeta=function(){
           if(patchMeta.ready||++tries>40){
             persistWaiters=waiters.concat(persistWaiters);
-            persist(kind,label,fields,true);
+            persist(kind,label,fields,true,attempt);
             return;
           }
           setTimeout(waitMeta,250);
@@ -1402,7 +1479,7 @@
       var screen=state.screen;
       var patch={shared:{},sharedCells:{},private:{}};
       var baseVersions={shared:{},private:{}};
-      var sentShared={},sentPrivate={};
+      var sentShared={},sentPrivate={},baseSharedVal={},basePrivateVal={};
       var tooBig="";
       SHARED_KEYS.forEach(function(k){
         if(state[k]===undefined||!sharedCanWriteClient(k))return;
@@ -1413,6 +1490,8 @@
         if(cleanTruncated(state[k],0,k)){tooBig=k;return;}
         baseVersions.shared[k]=Number(meta.version||0);
         sentShared[k]=val;
+        try{baseSharedVal[k]=meta.json===undefined?undefined
+          :JSON.parse(meta.json);}catch(e){baseSharedVal[k]=undefined;}
         if(MAP_PATCH_KEYS[k]&&val&&typeof val==="object"
             &&!Array.isArray(val)){
           var baseMap={};
@@ -1444,11 +1523,12 @@
         if(cleanTruncated(state[k],0,k)){tooBig=k;return;}
         patch.private[k]=val;
         sentPrivate[k]=val;
+        try{basePrivateVal[k]=baseJson===undefined?undefined
+          :JSON.parse(baseJson);}catch(e){basePrivateVal[k]=undefined;}
         baseVersions.private[k]=meta?Number(meta.version||0):0;
       });
       if(tooBig){
-        var e1=new Error("Khóa "+tooBig
-          +" quá lớn/quá sâu, chưa lưu được — không cắt bớt im lặng.");
+        var e1=new Error("Chưa lưu được, đã báo Admin.");
         if(typeof toast==="function")toast("err",e1.message);
         done(false,e1);return;
       }
@@ -1463,8 +1543,7 @@
         label:String(label||kind||"Lưu dữ liệu").slice(0,200),
         fields:clean(fields||{},0)};
       if(JSON.stringify(body).length>170000){
-        var e2=new Error("Phần dữ liệu thay đổi quá lớn, chưa lưu được"
-          +" — không cắt bớt im lặng.");
+        var e2=new Error("Chưa lưu được, đã báo Admin.");
         if(typeof toast==="function")toast("err",e2.message);
         done(false,e2);return;
       }
@@ -1483,7 +1562,34 @@
               ?null:sentPrivate[k]),
             version:Number((j.privateVersions||{})[k]||0)};
           patchMeta.privateLoad[k]=patchMeta.private[screen][k].json;});
+        var retryMerged=false;
         rejected.forEach(function(r){
+          var stale=/bản mới hơn/.test(String(r.reason||""))
+            ||(r.cells&&Object.keys(r.cells).length
+              &&Object.keys(r.cells).every(function(c){
+                return /bản mới hơn/.test(String(r.cells[c].reason||""));}));
+          if(stale){
+            var baseVal=r.scope==="shared"?baseSharedVal[r.key]
+              :basePrivateVal[r.key];
+            var localVal=clean(state[r.key],0,r.key);
+            var merged=vtMerge3(baseVal,localVal,r.current);
+            state[r.key]=merged;
+            if(r.scope==="shared"){
+              patchMeta.shared[r.key]={
+                json:JSON.stringify(r.current===undefined?null:r.current),
+                version:Number(r.version||0)};
+            }else{
+              patchMeta.private[screen]=patchMeta.private[screen]||{};
+              patchMeta.private[screen][r.key]={
+                json:JSON.stringify(r.current===undefined?null:r.current),
+                version:Number(r.version||0)};
+              patchMeta.privateLoad[r.key]=
+                patchMeta.private[screen][r.key].json;
+            }
+            if(!vtSameJson(merged,r.current))retryMerged=true;
+            r.__merged=true;
+            return;
+          }
           if(r.scope==="shared"){
             if(r.cells&&state[r.key]&&typeof state[r.key]==="object"){
               Object.keys(r.cells).forEach(function(cell){
@@ -1523,19 +1629,30 @@
           if(window.vitotPaintScheduleControls&&j&&j.scheduleBlocked)
             window.vitotPaintScheduleControls(false);
         }
+        rejected.__retryMerged=retryMerged;
         return rejected;
       };
       window.vitotApiFetch("/api/workflow",body).then(function(j){
         var rejected=applyResult(j);
-        if(rejected.length){
-          var e=new Error(rejected[0].reason||"Một phần dữ liệu chưa lưu được.");
+        var hard=rejected.filter(function(r){return !r.__merged;});
+        if(rejected.__retryMerged&&(attempt||0)<3){
+          /* Đã hợp nhất: gửi lại ngay với version mới, không báo
+             lỗi xung đột cho người dùng. */
+          persistWaiters=waiters.concat(persistWaiters);
+          setTimeout(function(){
+            persist(kind,label,fields,true,(attempt||0)+1);},30);
+          return;
+        }
+        if(hard.length){
+          var rejected2=hard;
+          var e=new Error(vtPlainSaveError(rejected2[0].reason));
           if(typeof toast==="function")toast("err",e.message);
           done(false,e);
         }else done(true);
       }).catch(function(e){
         if(e&&e.body)applyResult(e.body);
         if(typeof toast==="function")
-          toast("err","Chưa lưu được: "+(e.message||e));
+          toast("err",vtPlainSaveError(e&&e.message||e));
         done(false,e);
       }).then(function(){
         persistSending=false;
