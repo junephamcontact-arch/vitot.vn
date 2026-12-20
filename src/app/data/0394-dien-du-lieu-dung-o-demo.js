@@ -320,8 +320,12 @@
       workflow.attendance.forEach(function(a){
         var d=dateKeyOf(a.at);
         if(d!==today)return;
-        var rec=state.attendanceToday[a.name]
-          ||{mode:deptLabel(a.dept),in:"",out:"",flag:""};
+        /* v2.201226.1: bản ghi chấm công backend hôm nay là chuẩn.
+           Sự kiện workflow cũ chỉ bù người chưa có bản ghi backend,
+           không làm sống lại giờ Admin đã sửa/xóa. */
+        if(Object.prototype.hasOwnProperty.call(
+            state.attendanceToday,a.name))return;
+        var rec={mode:deptLabel(a.dept),in:"",out:"",flag:""};
         if(a.type==="in")rec.in=hm(a.at); else rec.out=hm(a.at);
         state.attendanceToday[a.name]=rec;
       });
