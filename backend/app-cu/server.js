@@ -1683,6 +1683,7 @@ async function weighEvent(reqCode, lineId, action, actor, detail) {
   } catch (e) { console.error('Ghi nhật ký cân hàng lỗi:', e.message); }
 }
 async function weighNotify(names, content) {
+  content = cleanNotificationContent(content);
   weighTouch(); /* v143: trạng thái loa + danh sách cân tươi ngay ở poll kế tiếp */
   const list = [...new Set((names || []).filter(Boolean))];
   if (!list.length) return;
@@ -2707,7 +2708,7 @@ async function exportMessageRows() {
     if (r.mode === 'error') throw new Error(`Đọc tab ${HR_TABS.msg} lỗi: ${r.error || 'không rõ'}`);
     list = (r.rows || []).slice(1).filter(row => String(row[3] || '').trim()).map(row => ({
       time: String(row[0] || ''), from: String(row[1] || ''), to: String(row[2] || ''),
-      content: String(row[3] || ''), read: /đã đọc|x|1|true/i.test(String(row[4] || ''))
+      content: cleanNotificationContent(row[3]), read: /đã đọc|x|1|true/i.test(String(row[4] || ''))
     }));
   }
   return [HR_HEADERS.msg.slice(), ...list.map(m => [m.time, m.from, m.to, m.content, m.read ? 'Đã đọc' : ''])];
@@ -3070,13 +3071,28 @@ async function pgLoadStaff(opts) {
    của loadMessages Sheet: row = id của bảng (số nguyên duy nhất, tăng
    dần theo thời gian) để hợp đồng client (đánh dấu đã đọc theo row)
    giữ nguyên; sắp xếp mới-nhất-trước bằng auditTimeKey như bản Sheet. */
+/* v2.201226.16 June: thông báo nhân viên chỉ báo việc/trạng thái,
+   không link Drive/URL hay chi tiết kỹ thuật. Áp tại điểm gửi chung
+   và khi đọc tin cũ, không sửa dữ liệu gốc trong database. */
+function cleanNotificationContent(content) {
+  let t = String(content || '');
+  t = t.replace(/\s*Ảnh:\s*https?:\/\/\S+/gi, '');
+  t = t.replace(/\s*https?:\/\/\S+/gi, '');
+  t = t.replace(/,?\s*mở app xem ảnh nhé/gi, '');
+  t = t.replace(/\s*—\s*mở app xem số kg, ảnh đang lưu nền và xác nhận lấy nhé/gi, ' — ảnh đang lưu');
+  t = t.replace(/\s*—\s*mở app xem ảnh và xác nhận lấy nhé/gi, ' — ảnh đã lưu');
+  t = t.replace(/đã lưu xong/gi, 'đã lưu');
+  t = t.replace(/\s+([.,;:])/g, '$1').replace(/[ \t]{2,}/g, ' ').trim();
+  if (t && !/[.!?…]$/.test(t)) t += '.';
+  return t;
+}
 async function pgReadMessages() {
   await dbEnsureSystemSchema();
   const r = await dbQuery('SELECT id, at_text, sender, recipient, content, read FROM notifications ORDER BY id DESC');
   const out = r.rows.map(x => ({
     id: Number(x.id), row: Number(x.id),
     time: String(x.at_text || ''), from: String(x.sender || ''), to: String(x.recipient || ''),
-    content: String(x.content || ''), read: !!x.read
+    content: cleanNotificationContent(x.content), read: !!x.read
   }));
   out.sort((a, b) => { const ka = auditTimeKey(a.time), kb = auditTimeKey(b.time); return ka < kb ? 1 : ka > kb ? -1 : 0; });
   return out;
@@ -3087,6 +3103,7 @@ async function pgReadMessages() {
    notifications; chế độ sheet → chèn-đầu tab THONG_BAO như cũ. rows =
    mảng dòng [thời gian, người gửi, người nhận, nội dung, đã đọc]. */
 async function insertNotifications(rows) {
+  rows = (rows || []).map(r => [r[0], r[1], r[2], cleanNotificationContent(r[3]), r[4]]);
   if (systemPgActive()) {
     await dbEnsureSystemSchema();
     /* v3.09: MỘT lệnh INSERT nhiều dòng (trước đây mỗi người nhận một
@@ -3267,7 +3284,7 @@ async function pgImportSystem() {
   })) : [];
   const msgSheet = msgRows ? msgRows.slice(1).reduce((out, row) => {
     if (!String(row[3] || '').trim()) return out;
-    out.push({ time: String(row[0] || ''), from: String(row[1] || ''), to: String(row[2] || ''), content: String(row[3] || ''), read: /đã đọc|x|1|true/i.test(String(row[4] || '')) });
+    out.push({ time: String(row[0] || ''), from: String(row[1] || ''), to: String(row[2] || ''), content: cleanNotificationContent(row[3]), read: /đã đọc|x|1|true/i.test(String(row[4] || '')) });
     return out;
   }, []) : [];
   const attSheet = getSettingJson('attendance', []);
@@ -3365,7 +3382,7 @@ async function pgImportSystem() {
     && canonicalJson([...loginSheet].reverse()) === canonicalJson(loginPg);
 
   const msgPg = (await dbQuery('SELECT at_text, sender, recipient, content, read FROM notifications ORDER BY id ASC')).rows
-    .map(x => ({ time: String(x.at_text || ''), from: String(x.sender || ''), to: String(x.recipient || ''), content: String(x.content || ''), read: !!x.read }));
+    .map(x => ({ time: String(x.at_text || ''), from: String(x.sender || ''), to: String(x.recipient || ''), content: cleanNotificationContent(x.content), read: !!x.read }));
   const unreadOf = list => { const m = {}; for (const x of list) if (!x.read) m[x.to] = (m[x.to] || 0) + 1; return m; };
   const msgRep = {
     sheet: msgSheet.length, pg: msgPg.length,
@@ -6896,7 +6913,7 @@ async function loadMessages() {
         await dbEnsureSystemSchema();
         const r = await dbQuery('SELECT id, at_text, sender, recipient, content, read FROM notifications WHERE id > $1 ORDER BY id DESC', [maxId]);
         if (r.rows.length) {
-          const fresh = r.rows.map(x => ({ id: Number(x.id), row: Number(x.id), time: String(x.at_text || ''), from: String(x.sender || ''), to: String(x.recipient || ''), content: String(x.content || ''), read: !!x.read }));
+          const fresh = r.rows.map(x => ({ id: Number(x.id), row: Number(x.id), time: String(x.at_text || ''), from: String(x.sender || ''), to: String(x.recipient || ''), content: cleanNotificationContent(x.content), read: !!x.read }));
           state.messages = [...fresh, ...known];
         }
       } else state.messages = await pgReadMessages();
@@ -6913,7 +6930,7 @@ async function loadMessages() {
   const out = [];
   r.rows.slice(1).forEach((row, i) => {
     if (!String(row[3] || '').trim()) return;
-    out.push({ row: i + 2, time: String(row[0] || ''), from: String(row[1] || ''), to: String(row[2] || ''), content: String(row[3] || ''), read: /đã đọc|x|1|true/i.test(String(row[4] || '')) });
+    out.push({ row: i + 2, time: String(row[0] || ''), from: String(row[1] || ''), to: String(row[2] || ''), content: cleanNotificationContent(row[3]), read: /đã đọc|x|1|true/i.test(String(row[4] || '')) });
   });
   /* .64: tin mới CHÈN LÊN ĐẦU tab THONG_BAO nên không còn reverse() theo
      vị trí dòng được — sắp xếp theo THỜI GIAN giảm dần (mới nhất trước,
@@ -6956,7 +6973,7 @@ function msgSheetRowsToState(rows) {
   const out = [];
   (rows || []).slice(1).forEach((row, i) => {
     if (!String(row[3] || '').trim()) return;
-    out.push({ row: i + 2, time: String(row[0] || ''), from: String(row[1] || ''), to: String(row[2] || ''), content: String(row[3] || ''), read: /đã đọc|x|1|true/i.test(String(row[4] || '')) });
+    out.push({ row: i + 2, time: String(row[0] || ''), from: String(row[1] || ''), to: String(row[2] || ''), content: cleanNotificationContent(row[3]), read: /đã đọc|x|1|true/i.test(String(row[4] || '')) });
   });
   out.sort((a, b) => { const ka = auditTimeKey(a.time), kb = auditTimeKey(b.time); return ka < kb ? 1 : ka > kb ? -1 : 0; });
   return out;
@@ -19537,7 +19554,7 @@ async function posSyncNotifyPending(newItems) {
       await insertNotifications(kt.map(a => [nowVi(), 'Hệ thống', a.name, content, ''])); /* .92: rẽ nguồn Hệ thống như mọi thông báo hệ thống */
       await loadMessages();
     } else {
-      for (const a of kt) state.messages.unshift({ row: 0, time: nowVi(), from: 'Hệ thống', to: a.name, content, read: false });
+      for (const a of kt) state.messages.unshift({ row: 0, time: nowVi(), from: 'Hệ thống', to: a.name, content: cleanNotificationContent(content), read: false });
     }
   } catch (e) { console.error('Gửi thông báo mở SP trên POS cho Kế toán lỗi:', e.message); }
 }
@@ -23990,7 +24007,7 @@ async function adminRevFlows(tk) {
     await weighEvent(l.req_code, l.id, 'Kho đã cân', user,
       `${l.product_name} · ${weighActualDiffText(l, qty)}${Number.isFinite(machineQty) ? ` · máy đọc ${round3(machineQty)} kg` : ' · nhập tay'}`);
     audit(req, user, 'Cân hàng — đã cân', `${l.req_code} · ${l.product_name} · ${weighActualDiffText(l, qty)}`);
-    await weighNotify([l.sale_name], `Cân hàng: ${l.product_name} đã cân — ${weighActualDiffText(l, qty)} (phiếu ${l.req_code}, Kho ${user.name}). Hàng giữ giỏ ${weighHoldText(cfg)} — mở app ${photoPending ? 'xem số kg, ảnh đang lưu nền' : 'xem ảnh'} và xác nhận lấy nhé.${photoPending ? '' : ' Ảnh: ' + photoUrl}`);
+    await weighNotify([l.sale_name], `Cân hàng: ${l.product_name} đã cân — ${weighActualDiffText(l, qty)} (phiếu ${l.req_code}, Kho ${user.name}). Hàng giữ giỏ ${weighHoldText(cfg)}. ${photoPending ? 'Ảnh đang lưu.' : 'Ảnh đã lưu.'}`);
     return send(res, 200, { ok: true, photoPending, holdUntilMs: cfg.holdMinutes === 0 ? 0 : now + cfg.holdMinutes * 60000, holdMinutes: cfg.holdMinutes });
   }
   if (p === '/api/weigh/line/photo' && method === 'POST') {
@@ -24012,7 +24029,7 @@ async function adminRevFlows(tk) {
     await dbQuery('UPDATE weigh_lines SET photo_file_id=$2, photo_url=$3 WHERE id=$1',
       [l.id, photoFileId, photoUrl]);
     await weighEvent(l.req_code, l.id, 'Ảnh cân đã lưu Drive', user, l.product_name);
-    await weighNotify([l.sale_name], `Cân hàng: ảnh ${l.product_name} phiếu ${l.req_code} đã lưu xong, mở app xem ảnh nhé. Ảnh: ${photoUrl}`);
+    await weighNotify([l.sale_name], `Cân hàng: ảnh ${l.product_name} phiếu ${l.req_code} đã lưu.`);
     return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl });
   }
   if (p === '/api/weigh/line/out' && method === 'POST') {
