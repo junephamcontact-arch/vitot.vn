@@ -762,7 +762,7 @@ async function neonFlushMetrics() {
             [r.day, r.feature, r.sent, r.received, r.queries, r.errors, r.ms, Date.now()], dept);
         }
       } catch (e) {
-        mine.forEach(r => neonBuckets.set(r.day + '|' + r.dept + '|' + r.feature, r));
+        mine.forEach(r => { const k=r.day+'|'+r.dept+'|'+r.feature; const cur=neonBuckets.get(k); if(cur){cur.sent+=r.sent;cur.received+=r.received;cur.queries+=r.queries;cur.errors+=r.errors;cur.ms+=r.ms;} else neonBuckets.set(k,r); });
       }
     }
   } finally { neonFlushBusy = false; }
@@ -20669,6 +20669,14 @@ async function api(req, res, url) {
       }
     }
     return send(res, 200, { ok: true, message: 'Đã gửi yêu cầu tới Admin. Nếu thông tin đúng, Admin sẽ cấp PIN tạm và chuyển cho bạn.' });
+  }
+  if (p === '/api/internal/neon-flush' && method === 'POST') {
+    const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
+    const given = String(req.headers['x-vitot-internal'] || '');
+    const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
+    if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
+    await neonFlushMetrics().catch(() => {});
+    return send(res, 200, { ok:true, pending:neonBuckets.size });
   }
   if (p === '/api/internal/device-policy' && method === 'POST') {
     const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
