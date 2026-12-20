@@ -158,64 +158,11 @@
         toast("err","Chỉ Admin sửa lịch tại bảng");
         return "stop";
       }
-      var p=pending.person,isoDay=pending.iso,idx=pending.idx;
-      var base=(state.workForms&&state.workForms[arg])
-        ||p.mode||"Offline";
-      var key=v.mode==="Online"?"online"
-        :v.mode==="Parttime"?"parttime"
-        :noHours(v.mode)?"off"
-        :(v.mode==="Sáng"||v.mode==="Chiều")
-          ?(base==="Online"?"online"
-            :base==="Parttime"?"parttime":"cty")
-          :"cty";
-      var code=v.mode==="Off"||v.mode==="Nghỉ"?"NGHI"
-        :v.mode==="Nghỉ phép"?"P"
-        :v.mode==="Sáng"?"S"
-        :v.mode==="Chiều"?"C":"";
-      state.wsCalModes=state.wsCalModes||{};
-      state.wsCalRegistered=state.wsCalRegistered||{};
-      state.saleShiftCodes=state.saleShiftCodes||{};
-      state.shiftTimes=state.shiftTimes||{};
-      state.wsCalModes[p.dept+"|"+arg+"|"+isoDay]=key;
-      state.wsCalRegistered[p.dept+"|"+arg+"|"+isoDay]=true;
-      state.saleShiftCodes[arg+"|"+isoDay]=code;
-      var hours=String(v.hours||"").trim();
-      if(noHours(v.mode))delete state.shiftTimes[arg+"|"+isoDay];
-      else if(hours)state.shiftTimes[arg+"|"+isoDay]=hours;
-      else if(code==="S"||code==="C"){
-        var fixed=typeof fixedShiftPortion==="function"
-          ?fixedShiftPortion(p,code):"";
-        if(fixed)state.shiftTimes[arg+"|"+isoDay]=fixed;
-        else delete state.shiftTimes[arg+"|"+isoDay];
-      }else delete state.shiftTimes[arg+"|"+isoDay];
-      if(p.dept==="sale"){
-        state.scheduleWeek=state.scheduleWeek||{};
-        if(!state.scheduleWeek[arg])
-          state.scheduleWeek[arg]=
-            ["cty","cty","cty","cty","cty","online","off"];
-        state.scheduleWeek[arg][idx]=key;
-        state.calModes=state.calModes||{};
-        state.calRegistered=state.calRegistered||{};
-        state.calModes[arg+"|"+isoDay]=key;
-        state.calRegistered[arg+"|"+isoDay]=true;
-      }
-      if(!noHours(v.mode)&&v.mode!=="Sáng"&&v.mode!=="Chiều"){
-        state.workForms=state.workForms||{};
-        state.workForms[arg]=v.mode;
-        p.mode=v.mode;
-      }
-      var actor=DEPTS[state.dept].user;
-      var detail=v.day+": "+v.mode
-        +(noHours(v.mode)?""
-          :(state.shiftTimes[arg+"|"+isoDay]
-            ?" · "+state.shiftTimes[arg+"|"+isoDay]:""));
-      if(typeof pushNotif==="function")
-        pushNotif(p.dept,"he-thong",
-          actor+" đã sửa đăng ký lịch của "+arg,detail);
-      if(typeof pushActivity==="function")
-        pushActivity(actor,"Sửa đăng ký lịch của "+arg,detail);
+      var out=window.vitotApplyScheduleEdit
+        ?window.vitotApplyScheduleEdit(pending.person,arg,pending.iso,pending.idx,v)
+        :origHook(name,arg,v,photoState);
       pending=null;
-      return "act";
+      return out;
     };
     window.formSaveHook=formSaveHook;
   }

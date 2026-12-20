@@ -7,33 +7,12 @@
     return typeof isAdminLike==="function"
       ?isAdminLike():state.dept==="admin";
   }
-  var MODES=["Offline","Online","Parttime","Off",
-    "Nghỉ phép","Sáng","Chiều"];
   function noHours(mode){
-    return mode==="Off"||mode==="Nghỉ"
-      ||mode==="Nghỉ phép";
+    return mode==="Off"||mode==="Nghỉ"||mode==="Nghỉ phép";
   }
   if(typeof SALE_SHIFT!=="undefined"){
-    SALE_SHIFT.P="Nghỉ phép";
-    SALE_SHIFT.S="Sáng";
-    SALE_SHIFT.C="Chiều";
-    SALE_SHIFT.NGHI="Off";
-  }
-  if(typeof FORMS!=="undefined"&&FORMS["schedule-edit"]){
-    FORMS["schedule-edit"]={
-      t:"Sửa đăng ký lịch",
-      sub:"Chỉ Admin sửa tại bảng lịch",
-      fields:[
-        ["day","Ngày","select",
-          typeof WEEK_DAYS!=="undefined"?WEEK_DAYS:[]],
-        ["mode","Hình thức","select",MODES],
-        ["hours","Giờ làm","text","",
-          "Để trống nếu dùng giờ ca cố định"]],
-      done:function(v){
-        return "Đã đổi đăng ký "+v.day+" thành "+v.mode
-          +(noHours(v.mode)||!String(v.hours||"").trim()
-            ?"":" · giờ làm "+String(v.hours).trim());
-      }};
+    SALE_SHIFT.P="Nghỉ phép";SALE_SHIFT.S="Sáng";
+    SALE_SHIFT.C="Chiều";SALE_SHIFT.NGHI="Off";
   }
   function paintHours(){
     var mode=document.getElementById("f_mode");
@@ -101,90 +80,88 @@
     return "2026-"+String(m[2]).padStart(2,"0")
       +"-"+String(m[1]).padStart(2,"0");
   }
+  /* v95 dọn trùng: một hàm áp đăng ký lịch duy nhất.
+     0419 (Admin bấm ô) và hook bảng Sale dưới đây cùng gọi;
+     trước đây hai bản logic sao chép lệch nhau dần. */
+  function applyScheduleEdit(person,arg,iso,idx,v){
+    var p=person||{name:arg,dept:"sale",mode:"Offline"};
+    var base=(state.workForms&&state.workForms[arg])||p.mode||"Offline";
+    var key=v.mode==="Online"?"online"
+      :v.mode==="Parttime"?"parttime"
+      :noHours(v.mode)?"off"
+      :(v.mode==="Sáng"||v.mode==="Chiều")
+        ?(base==="Online"?"online":base==="Parttime"?"parttime":"cty")
+        :"cty";
+    var code=v.mode==="Off"||v.mode==="Nghỉ"?"NGHI"
+      :v.mode==="Nghỉ phép"?"P":v.mode==="Sáng"?"S"
+      :v.mode==="Chiều"?"C":"";
+    state.wsCalModes=state.wsCalModes||{};
+    state.wsCalRegistered=state.wsCalRegistered||{};
+    state.saleShiftCodes=state.saleShiftCodes||{};
+    state.shiftTimes=state.shiftTimes||{};
+    if(iso){
+      var personKey=arg+"|"+iso;
+      state.wsCalModes[p.dept+"|"+personKey]=key;
+      state.wsCalRegistered[p.dept+"|"+personKey]=true;
+      state.saleShiftCodes[personKey]=code;
+      var hours=String(v.hours||"").trim();
+      if(noHours(v.mode))delete state.shiftTimes[personKey];
+      else if(hours)state.shiftTimes[personKey]=hours;
+      else if(code==="S"||code==="C"){
+        var fixed=typeof fixedShiftPortion==="function"
+          ?fixedShiftPortion(p,code):"";
+        if(fixed)state.shiftTimes[personKey]=fixed;
+        else delete state.shiftTimes[personKey];
+      }else delete state.shiftTimes[personKey];
+      if(p.dept==="sale"){
+        state.calModes=state.calModes||{};
+        state.calRegistered=state.calRegistered||{};
+        state.calModes[personKey]=key;
+        state.calRegistered[personKey]=true;
+        if(typeof calKey==="function"){
+          var q=iso.split("-").map(Number);
+          state.calModes[calKey(q[0],q[1]-1,q[2])]=key;
+          state.calRegistered[calKey(q[0],q[1]-1,q[2])]=true;
+        }
+      }
+    }
+    if(p.dept==="sale"&&idx>=0){
+      state.scheduleWeek=state.scheduleWeek||{};
+      if(!state.scheduleWeek[arg])
+        state.scheduleWeek[arg]=["cty","cty","cty","cty","cty","online","off"];
+      state.scheduleWeek[arg][idx]=key;
+    }
+    if(!noHours(v.mode)&&v.mode!=="Sáng"&&v.mode!=="Chiều"){
+      state.workForms=state.workForms||{};
+      state.workForms[arg]=v.mode;p.mode=v.mode;
+      if(String(v.hours||"").trim())p.workHours=String(v.hours).trim();
+    }
+    var actor=DEPTS[state.dept].user;
+    var detail=v.day+": "+v.mode
+      +(noHours(v.mode)?""
+        :(iso&&state.shiftTimes[arg+"|"+iso]
+          ?" · "+state.shiftTimes[arg+"|"+iso]:""));
+    if(typeof pushNotif==="function")
+      pushNotif(p.dept,"he-thong",
+        actor+" đã sửa đăng ký lịch của "+arg,detail);
+    if(typeof pushActivity==="function")
+      pushActivity(actor,"Sửa đăng ký lịch của "+arg,detail);
+    return "act";
+  }
+  window.vitotApplyScheduleEdit=applyScheduleEdit;
   if(typeof formSaveHook==="function"){
     var origHook=formSaveHook;
     formSaveHook=function(name,arg,v,photoState){
       if(name!=="schedule-edit")
         return origHook(name,arg,v,photoState);
       if(!adminLike()){
-        toast("err",
-          "Nhân viên đăng kí trực tiếp trên lịch");
+        toast("err","Nhân viên đăng kí trực tiếp trên lịch");
         return "stop";
       }
-      var idx=typeof WEEK_DAYS!=="undefined"
-        ?WEEK_DAYS.indexOf(v.day):-1;
+      var idx=typeof WEEK_DAYS!=="undefined"?WEEK_DAYS.indexOf(v.day):-1;
       if(idx<0)idx=0;
-      var iso=isoOfDay(v.day);
-      var person=typeof salePerson==="function"
-        ?salePerson(arg):null;
-      var base=(state.workForms&&state.workForms[arg])
-        ||(person&&person.mode)||"Offline";
-      var key=v.mode==="Online"?"online"
-        :v.mode==="Parttime"?"parttime"
-        :noHours(v.mode)?"off"
-        :(v.mode==="Sáng"||v.mode==="Chiều")
-          ?(base==="Online"?"online"
-            :base==="Parttime"?"parttime":"cty")
-          :"cty";
-      var code=v.mode==="Off"||v.mode==="Nghỉ"?"NGHI"
-        :v.mode==="Nghỉ phép"?"P"
-        :v.mode==="Sáng"?"S"
-        :v.mode==="Chiều"?"C":"";
-      state.scheduleWeek=state.scheduleWeek||{};
-      if(!state.scheduleWeek[arg])
-        state.scheduleWeek[arg]=
-          ["cty","cty","cty","cty","cty","online","off"];
-      state.scheduleWeek[arg][idx]=key;
-      state.saleShiftCodes=state.saleShiftCodes||{};
-      state.shiftTimes=state.shiftTimes||{};
-      state.wsCalModes=state.wsCalModes||{};
-      state.wsCalRegistered=state.wsCalRegistered||{};
-      state.calModes=state.calModes||{};
-      state.calRegistered=state.calRegistered||{};
-      if(iso){
-        var personKey=arg+"|"+iso;
-        state.saleShiftCodes[personKey]=code;
-        state.wsCalModes["sale|"+personKey]=key;
-        state.wsCalRegistered["sale|"+personKey]=true;
-        state.calModes[personKey]=key;
-        state.calRegistered[personKey]=true;
-        if(typeof calKey==="function"){
-          var p=iso.split("-").map(Number);
-          state.calModes[calKey(p[0],p[1]-1,p[2])]=key;
-          state.calRegistered[calKey(p[0],p[1]-1,p[2])]=true;
-        }
-        var hours=String(v.hours||"").trim();
-        if(noHours(v.mode))delete state.shiftTimes[personKey];
-        else if(hours)state.shiftTimes[personKey]=hours;
-        else if(code==="S"||code==="C"){
-          var fixed=person&&person.workHours
-            ?person.workHours:"08:30–18:00";
-          var parts=fixed.split("·").map(function(x){
-            return x.trim();}).filter(Boolean);
-          state.shiftTimes[personKey]=code==="S"
-            ?(parts.length>1?parts[0]
-              :parts[0].split("–")[0]+"–12:00")
-            :(parts.length>1?parts[parts.length-1]
-              :"13:30–"+parts[0].split("–")[1]);
-        }else delete state.shiftTimes[personKey];
-      }
-      if(person&&!noHours(v.mode)
-          &&v.mode!=="Sáng"&&v.mode!=="Chiều")
-        person.mode=v.mode;
-      if(person&&String(v.hours||"").trim()
-          &&!noHours(v.mode)
-          &&v.mode!=="Sáng"&&v.mode!=="Chiều")
-        person.workHours=String(v.hours).trim();
-      var actor=DEPTS[state.dept].user;
-      var detail=v.day+": "+v.mode
-        +(noHours(v.mode)?""
-          :(iso&&state.shiftTimes[arg+"|"+iso]
-            ?" · "+state.shiftTimes[arg+"|"+iso]:""));
-      pushNotif("sale","he-thong",
-        actor+" đã sửa đăng ký lịch của "+arg,detail);
-      pushActivity(actor,
-        "Sửa đăng ký lịch của "+arg,detail);
-      return "act";
+      var person=typeof salePerson==="function"?salePerson(arg):null;
+      return applyScheduleEdit(person,arg,isoOfDay(v.day),idx,v);
     };
     window.formSaveHook=formSaveHook;
   }

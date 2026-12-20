@@ -4,8 +4,28 @@
    thiếu trường không được làm mất thông tin đơn. */
 (function(){
   "use strict";
-  var busy=false,pendingFresh=false,sig="",timer=null,lastGood=null,inFlight=null,autoReleaseSeen={};
+  var busy=false,pendingFresh=false,sig="",timer=null,lastGood=null,inFlight=null,autoReleaseSeen={},lastDiagToast=0;
   function authed(){return document.body.classList.contains("authed")&&window.vitotApiFetch;}
+  /* v95 GỐC HỒ TRỐNG: bản cũ chỉ nạp khi state.dept==="ship".
+     Từ v66 Admin ở nguyên giao diện Admin (dept admin, màn
+     don-ship-admin), Vận đơn ở dept vandon → không bao giờ gọi
+     hồ, dù POS có đơn 8/9. Điều kiện nạp theo người xem + màn
+     Ship thật, không theo một dept duy nhất. */
+  function viewerKind(){
+    var u=window.VITOT_AUTH_USER||{};
+    if(state.dept==="ship"||u.dept==="ship")return "ship";
+    if(state.dept==="vandon"||u.dept==="vandon")return "vandon";
+    if(u.admin||u.director||state.dept==="admin"||state.dept==="giamdoc"
+      ||(u.dept==="quantri"&&/\badmin\b/i.test(u.role||"")))return "admin";
+    return "";
+  }
+  function shipScreen(){
+    return state.dept==="ship"||state.dept==="vandon"
+      ||["don-cua-toi","don-ship-admin","van-don-giam-sat",
+        "giam-sat-ship","dieu-phoi"].indexOf(state.screen)>=0;
+  }
+  function shouldLoad(){return authed()&&!!viewerKind()&&shipScreen();}
+  window.vitotShipViewerKind=viewerKind;
   function sixDigit(code){return /^\d{6}$/.test(String(code||"").replace(/^#/,"").trim());}
   function stageOf(o,fallback){
     var st=Number(o&&o.status);
@@ -30,7 +50,7 @@
       picked:!!(o.holdStage==="picked"||o.pickedAt||o.proofPhotoId),
       state:o.statusName||o.state||(stage==="dong"?"Đang đóng hàng":"Chờ chuyển hàng"),
       posStatus:([8,9,2].indexOf(Number(o.status))<0?(o.statusName||o.state||""):""),
-      ship:ship||o.ship||"",sale:o.saleCreatorName||o.saleName||o.sale||"",
+      ship:(o.claimedBy&&o.claimedBy.name)||ship||o.ship||"",sale:o.saleCreatorName||o.saleName||o.sale||"",
       createdAt:o.createdAt||"",day:"today",history:o.history||[],
       receive:ship?"hold":"",photo:!!o.proofPhotoId,
       proofPhotoId:o.proofPhotoId||"",holdStage:o.holdStage||"",
@@ -79,6 +99,9 @@
           +(r.statusName||"ở trạng thái khác")+".");
       }
     });
+    window.__vtShipPoolDiag={connected:true,complete:j.complete!==false,
+      stale:!!j.stale,keySource:j.keySource||"",shopId:j.shopId||null,
+      counts:j.counts||null,viewer:j.viewer||null,at:Date.now()};
     var mine=(j.mine||[]).concat(j.exceptions||[])
       .filter(function(o){
         var code=String(o.code||o.id||"").replace(/\D/g,"");
@@ -88,7 +111,8 @@
         return !releasedIds[code]&&st!==16;
       })
       .map(function(o){
-        return mergeOld(mapCard(o,"cho",typeof MY_SHIP!=="undefined"?MY_SHIP:""),
+        return mergeOld(mapCard(o,"cho",
+          viewerKind()==="ship"&&typeof MY_SHIP!=="undefined"?MY_SHIP:""),
           oldBy[String(o.code||o.id)]);
       });
     var pool=(j.packing||[]).filter(function(o){return sixDigit(o.code||o.id);}).map(function(o){
@@ -120,23 +144,52 @@
     return true;
   }
   function load(fresh){
-    if(!authed()||state.dept!=="ship")return Promise.resolve(false);
+    if(!shouldLoad())return Promise.resolve(false);
     if(busy){
       if(fresh)pendingFresh=true;
       return inFlight||Promise.resolve(false);
     }
     busy=true;
     inFlight=window.vitotApiFetch("/api/legacy/ship-pos/orders"+(fresh?"?fresh=1":""))
-      .then(apply).catch(function(){
+      .then(function(j){
+        if(j&&j.connected===false){
+          window.__vtShipPoolDiag={connected:false,complete:false,
+            keySource:j.keySource||"none",shopId:j.shopId||null,
+            viewer:j.viewer||null,at:Date.now()};
+          if(Date.now()-lastDiagToast>60000&&typeof toast==="function"){
+            lastDiagToast=Date.now();
+            toast("err","Chưa kết nối được POS cho hồ Ship — Admin kiểm tra Key POS đồng bộ/Key Ship.");
+          }
+          return false;
+        }
+        return apply(j);
+      }).catch(function(e){
+        window.__vtShipPoolDiag={connected:false,complete:false,
+          error:String(e&&e.message||e).slice(0,180),at:Date.now()};
         if(lastGood&&lastGood.length)state.orders=lastGood.slice();
+        if(Date.now()-lastDiagToast>60000&&typeof toast==="function"){
+          lastDiagToast=Date.now();
+          toast("err","Chưa tải được hồ đơn Ship: "+String(e&&e.message||e));
+        }
         return false;
       }).then(function(ok){
         busy=false;inFlight=null;
         if(pendingFresh){pendingFresh=false;return load(true);}
-        if(!ok&&state.dept==="ship")setTimeout(function(){load(true);},5000);
+        if(!ok&&shouldLoad())setTimeout(function(){load(true);},5000);
         return ok;
       });
     return inFlight;
+  }
+  if(typeof shipPool==="function"&&!window.__vtShipPoolViewerWrapped){
+    window.__vtShipPoolViewerWrapped=true;
+    var origShipPool=shipPool;
+    shipPool=function(tab){
+      if(tab==="mine"&&viewerKind()!=="ship")
+        return (state.orders||[]).filter(function(o){
+          return !!o.ship&&(o.stage==="dong"||o.stage==="cho"||o.stage==="sent");});
+      return origShipPool(tab);
+    };
+    window.shipPool=shipPool;
   }
   window.vitotLoadShipPool89=load;
   window.vitotApplyShipPool89=apply;
@@ -247,7 +300,12 @@
     window.__vtShipClaimWrapped=true;
     var origHandleAct=window.handleAct;
     window.handleAct=function(kind,arg,label,el){
-      if(kind==="ship-hold"&&state.dept==="ship"){
+      if(kind==="ship-hold"){
+        if(viewerKind()!=="ship"){
+          if(typeof toast==="function")
+            toast("err","Admin/Vận đơn chỉ theo dõi hồ, Ship tự giữ đơn của mình.");
+          return;
+        }
         claim(arg,true);return;
       }
       if(kind==="ship-unhold"){
@@ -342,27 +400,27 @@
     };
   }
   setInterval(function(){
-    if(!document.hidden&&state.dept==="ship"&&Date.now()-lastLoadAt>5*60*1000){
+    if(!document.hidden&&shouldLoad()&&Date.now()-lastLoadAt>5*60*1000){
       lastLoadAt=Date.now();load(false);}
   },60000);
   document.addEventListener("visibilitychange",function(){
     if(document.hidden)return;
-    connectEvents();
-    if(Date.now()-lastLoadAt>60000){lastLoadAt=Date.now();load(true);}
+    if(shouldLoad())connectEvents();
+    if(shouldLoad()&&Date.now()-lastLoadAt>60000){lastLoadAt=Date.now();load(true);}
   });
   /* v94: phiên/bộ phận Ship có thể sẵn sàng sau lượt 800ms đầu.
      Thử lại ngắn tới khi hồ nạp thành công; vào màn/tab Ship cũng
      nạp ngay, không chờ SSE/5 phút. */
   var bootTries=0,bootTimer=setInterval(function(){
     bootTries++;
-    if(state.dept==="ship"&&authed()){
+    if(shouldLoad()){
       connectEvents();
       load(true).then(function(ok){if(ok)clearInterval(bootTimer);});
     }
     if(bootTries>=60)clearInterval(bootTimer);
   },1000);
   document.addEventListener("click",function(e){
-    if(state.dept!=="ship"||!authed())return;
+    if(!viewerKind()||!authed())return;
     if(e.target&&e.target.closest&&e.target.closest("[data-ship-tab],[data-screen]"))
       setTimeout(function(){load(true);},50);
   },true);

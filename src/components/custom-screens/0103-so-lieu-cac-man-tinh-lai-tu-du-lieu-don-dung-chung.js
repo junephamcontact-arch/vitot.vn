@@ -991,7 +991,12 @@ function shipSaleHTML(o){
     +'<span>Sale tạo đơn: <b>'+esc(o.sale)+'</b></span></div>';
 }
 function shipCard(o,idx,total){
-  var mine=o.ship===MY_SHIP&&o.stage!=="done";
+  /* v95: Admin/Vận đơn xem hồ chung — thẻ hiện Ship đang giữ,
+     không nút Giữ đơn/kết quả thay Ship; X gỡ hộ vẫn có. */
+  var viewer=typeof window!=="undefined"&&window.vitotShipViewerKind
+    ?window.vitotShipViewerKind():"ship";
+  var watch=viewer!=="ship";
+  var mine=(watch?!!o.ship:o.ship===MY_SHIP)&&o.stage!=="done";
   /* Nhãn đầu thẻ chỉ là trạng thái ở POS; hình thức nhận (Quét QR / Giữ đơn /
      Vận đơn gán) thể hiện qua luồng nút bấm, không ghi nhãn. */
   var pos=stageLabel(o);
@@ -1012,13 +1017,21 @@ function shipCard(o,idx,total){
     +shipItemsHTML(o)
     +shipNoteHTML(o)
     +shipSaleHTML(o)
+    +(watch&&o.ship?'<div class="ship-sale">'+ic("truck","xs")
+      +'<span>Ship đang giữ: <b>'+esc(o.ship)+'</b></span></div>':"")
     +'<div class="ship-cod"><span>COD cần thu'+(o.paid?" · đã thanh toán":"")+'</span><b>'+esc(fmtMoney(o.cod))+'</b></div>'
     +'<div class="row-actions'+(showResult?" ship-result-actions":"")+'">';
-  if(!mine){
+  if(watch&&!mine){
+    h+='<button type="button" class="btn gray" disabled>Chưa có Ship giữ</button>';
+  }
+  else if(!mine){
     /* Giữ đơn từ Đang đóng hàng / Chờ chuyển hàng: sang Đơn của tôi ngay,
        nhưng cần chụp ảnh đơn hàng tại đó mới hiện nút thao tác.
        Vận đơn cũng thấy đơn này chuyển sang Đã gán Lê Tuấn Sơn. */
     h+=actBtn(["Giữ đơn","ship-hold",o.code,"primary","check"],true);
+  }
+  else if(watch){
+    /* chỉ theo dõi, không chụp ảnh/kết quả thay Ship */
   }
   else if(Number(o.posStatusCode)===8||Number(o.posStatusCode)===9){
     /* v81: 8/9 chỉ nhận/giữ. Chưa cầm hàng thì chụp ảnh; đã quét/

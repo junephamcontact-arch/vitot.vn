@@ -1142,18 +1142,9 @@
     if(applying||!document.body.classList.contains("authed"))return;
     var body=null;
     try{
-      if(kind==="settings-save"&&arg==="bao-mat"){
-        /* v48: công tắc thiết bị phải xuống backend ngay khi lưu,
-           tắt là bỏ chặn mọi tài khoản, không chỉ đổi giao diện. */
-        window.vitotApiFetch("/api/settings",{section:"security",values:{
-          deviceRegister:!!state.settings.deviceRegister,
-          shipDeviceExempt:!!state.settings.shipDeviceExempt,
-          blockForeignIp:!!state.settings.blockForeignIp}})
-        .then(function(){toast("ok",state.settings.deviceRegister
-          ?"Đã bật đăng ký thiết bị":"Đã tắt đăng ký thiết bị · mọi tài khoản đăng nhập được");})
-        .catch(function(e){toast("err","Chưa đồng bộ được công tắc thiết bị: "+(e.message||e));});
-        return;
-      }
+      /* v95 dọn trùng: settings-save đi duy nhất qua 0416
+         (ghi bền + đọc lại khớp); nhánh bao-mat cũ ở đây đã
+         không còn đường gọi và từng ghi trùng 3 khóa. */
       if(kind==="submit-weigh"&&(state.weighTickets||[])[0]){
         var tk=state.weighTickets[0];
         body={action:"weigh-create",id:tk.id,

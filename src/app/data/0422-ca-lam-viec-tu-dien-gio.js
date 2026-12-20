@@ -8,6 +8,15 @@
     return mode==="Off"||mode==="Nghỉ phép";
   }
   if(typeof FORMS!=="undefined"&&FORMS["schedule-edit"]){
+    /* v95 dọn trùng: form lịch định nghĩa duy nhất tại đây;
+       0417 không còn ghi đè form rồi bị file này ghi đè tiếp. */
+    FORMS["schedule-edit"].t="Sửa đăng ký lịch";
+    FORMS["schedule-edit"].sub="Chỉ Admin sửa tại bảng lịch";
+    FORMS["schedule-edit"].done=function(v){
+      return "Đã đổi đăng ký "+v.day+" thành "+v.mode
+        +(noHours(v.mode)||!String(v.hours||"").trim()
+          ?"":" · giờ làm "+String(v.hours).trim());
+    };
     FORMS["schedule-edit"].fields=[
       ["day","Ngày","select",
         typeof WEEK_DAYS!=="undefined"?WEEK_DAYS:[]],
