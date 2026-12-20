@@ -61,6 +61,11 @@
       receive:o.claimMethod==="scan"?"qr":ship?"hold":"",photo:!!(o.proofPhotoId||o.proofAt),
       claimMethod:o.claimMethod||"",proofRequired:!!o.proofRequired,
       proofPending:!!o.proofPending,
+      /* v2.201226.12: thẻ máy chủ còn chờ gắn ảnh mà phiên này
+         không có lượt tải đang chạy (tải lại trang/mất kết nối)
+         thì khóa xác nhận tới khi ảnh gắn Drive/Neon xong. */
+      proofAttachRequired:!!(o.proofPending&&!o.proofPhotoId),
+      proofConnectionLost:false,
       resultReady:!!o.resultReady,proofAt:o.proofAt||"",
       proofPhotoId:o.proofPhotoId||"",holdStage:o.holdStage||"",
       holder:o.holder||null,infoMissing:!!o.infoMissing};
@@ -77,12 +82,21 @@
     if(!card.history.length&&old.history&&old.history.length)
       card.history=old.history;
     if(old.photo&&!card.proofPhotoId)card.photo=true;
-    /* v2.201226.8: đã chụp, ảnh đang tải nền — lượt nạp hồ mới
-       không được khóa lại 4 nút đang mở. */
+    /* v2.201226.8 + v2.201226.12: đã chụp có mạng, ảnh đang tải
+       nền thì lượt nạp hồ mới không khóa lại 4 nút đang mở.
+       Nhưng đã mất kết nối / phải chờ gắn ảnh thì giữ khóa,
+       không để payload máy chủ (proofPending) mở oan. */
     if(old.proofPending&&!card.proofPhotoId){
       card.proofPending=true;card.photo=true;card.picked=true;
-      card.resultReady=true;card.proofRequired=false;
+      card.proofConnectionLost=!!old.proofConnectionLost;
+      card.proofAttachRequired=!!old.proofAttachRequired;
+      card.resultReady=!card.proofAttachRequired;
+      card.proofRequired=card.proofAttachRequired;
       if(!card.proofAt)card.proofAt=old.proofAt||"";
+    }
+    if(card.proofPhotoId){
+      card.proofPending=false;card.proofAttachRequired=false;
+      card.proofConnectionLost=false;card.proofRequired=false;
     }
     if(!card.claimMethod&&old.claimMethod)card.claimMethod=old.claimMethod;
     if(old.resultReady&&card.posStatusCode===old.posStatusCode)card.resultReady=true;
@@ -143,7 +157,7 @@
       if(!o.code||seen[o.code])return;seen[o.code]=1;fresh.push(o);
     });
     var nextSig=JSON.stringify(fresh.map(function(o){
-      return [o.code,o.stage,o.posStatusCode,o.picked,o.photo,o.claimMethod,o.proofRequired,o.proofPending,o.resultReady,o.ship,o.cod,o.phone,o.cust,o.addr,
+      return [o.code,o.stage,o.posStatusCode,o.picked,o.photo,o.claimMethod,o.proofRequired,o.proofPending,o.proofAttachRequired,o.proofConnectionLost,o.resultReady,o.ship,o.cod,o.phone,o.cust,o.addr,
         JSON.stringify(o.items||[])];}));
     var keep=(state.orders||[]).filter(function(o){
       return o.stage==="done"&&!seen[o.code];});
@@ -216,9 +230,12 @@
     if(!o||!o.ship)return false;
     var st=Number(o.posStatusCode);
     if(st!==9&&st!==2)return false;
+    /* v2.201226.12 June chốt: mất kết nối lúc chụp/tải ảnh thì
+       khóa xác nhận tới khi ảnh gắn Drive/Neon xong. */
+    if(o.proofAttachRequired&&!o.proofPhotoId)return false;
     if(o.resultReady)return true;
     if(o.claimMethod==="scan")return !!o.picked;
-    if(o.claimMethod==="reserve")return !!(o.picked&&(o.photo||o.proofPhotoId||o.proofAt||o.proofPending));
+    if(o.claimMethod==="reserve")return !!(o.picked&&(o.proofPhotoId||o.proofAt||o.proofPending));
     return st===2&&!!o.picked;
   };
   window.vitotShipProofRequired=function(o){

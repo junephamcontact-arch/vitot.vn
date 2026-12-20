@@ -1020,7 +1020,9 @@ function shipCard(o,idx,total){
     +shipNoteHTML(o)
     +shipSaleHTML(o)
     +(o.proofPending?'<div class="ship-sale">'+ic("camera","xs")
-      +'<span>Ảnh đang tải nền</span></div>':"")
+      +'<span>'+(o.proofAttachRequired&&!watch
+        ?"Mất kết nối · chờ gắn ảnh xong mới xác nhận"
+        :"Ảnh đang tải nền")+'</span></div>':"")
     +(watch&&o.ship?'<div class="ship-sale">'+ic("truck","xs")
       +'<span>Ship đang giữ: <b>'+esc(o.ship)+'</b></span></div>':"")
     +'<div class="ship-cod"><span>COD cần thu'+(o.paid?" · đã thanh toán":"")+'</span><b>'+esc(fmtMoney(o.cod))+'</b></div>'
@@ -1046,6 +1048,12 @@ function shipCard(o,idx,total){
     h+='<button type="button" class="btn gray" disabled>POS: '
       +esc(o.posStatus)+' — báo Vận đơn</button>';
   }
+  else if(o.proofAttachRequired&&!o.proofPhotoId){
+    /* v2.201226.12: đã chụp nhưng mất kết nối — khóa 4 nút,
+       ảnh tự tải lại khi có mạng, gắn xong mới mở. */
+    h+='<button type="button" class="btn gray" disabled>Chờ gắn ảnh</button>'
+      +actBtn(["Chụp lại","ship-confirm-photo",o.code,"gray","camera"],true);
+  }
   else if(window.vitotShipProofRequired&&window.vitotShipProofRequired(o)){
     h+=actBtn(["Chụp ảnh","ship-confirm-photo",o.code,"primary","camera"],true);
   }
@@ -1070,7 +1078,7 @@ CUSTOM.shipOrders=function(){
     }).join("")+'</div>';
   var list=shipPool(state.shipTab);
   if(!list.length) h+='<div class="empty"><span class="chip grey">'+ic("receipt")+'</span><b>Chưa có đơn ở mục này</b><p>'
-    +(state.shipTab==="mine"?"Quét trực tiếp đơn Chờ chuyển hàng là 4 nút xác nhận POS hiện ngay. Bấm Giữ đơn thì chụp ảnh là hiện luôn 4 nút, ảnh tải nền.":"Đơn mới sẽ hiện tại đây khi Kho đóng xong.")
+    +(state.shipTab==="mine"?"Quét trực tiếp đơn Chờ chuyển hàng là 4 nút xác nhận POS hiện ngay. Bấm Giữ đơn thì chụp ảnh là hiện luôn 4 nút khi có mạng; mất kết nối phải chờ ảnh gắn xong.":"Đơn mới sẽ hiện tại đây khi Kho đóng xong.")
     +'</p></div>';
   else h+='<div class="ship-list" data-ship-list="'+state.shipTab+'">'+list.map(function(o,i){return shipCard(o,i,list.length);}).join("")+'</div>';
   return h;
