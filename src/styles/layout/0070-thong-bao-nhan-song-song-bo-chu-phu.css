@@ -1,0 +1,14 @@
+/* v2.201226.16: nhãn thông báo song song; bỏ chữ phụ giải thích. */
+.notif-card .notif-meta,.vt-nc-item .vt-nc-meta{
+  display:flex!important;flex-direction:row!important;
+  flex-wrap:wrap!important;align-items:center!important;
+  gap:6px 8px!important;margin-top:8px!important;
+}
+.notif-card .notif-meta .pill,.vt-nc-item .vt-nc-meta .pill{
+  display:inline-flex!important;align-items:center!important;
+  flex:0 0 auto!important;width:auto!important;margin:0!important;
+}
+.notif-card h4{margin-bottom:0!important}
+.hint,.field-hint,.login-hint,.vt-imp-note,.bill-note,
+.admin-note,.vt-role-note,.reg-note,.cfg-text,.vt-rchart-note,
+.empty p,.vt-nc-empty p{display:none!important}

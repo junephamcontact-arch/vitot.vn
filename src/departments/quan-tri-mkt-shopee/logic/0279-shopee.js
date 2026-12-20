@@ -175,9 +175,9 @@ CUSTOM.notifications=function(){
     h+='<div class="card item-card notif-card'+(n.unread?" unread":"")+'" data-cat="'+esc(n.type)+'" data-search="'
       +esc((n.from||"")+" "+n.t+" "+n.s)+'"><div class="notif-top">'
       +'<span class="chip '+(isPhat?"red":"green")+'">'+ic(isPhat?"alert":"bell")+'</span>'
-      +'<div class="r-main"><h4>'+esc(n.t)+(n.unread?' '+pill("Chưa đọc","blue"):"")+'</h4>'
+      +'<div class="r-main"><h4>'+esc(n.t)+'</h4>'
       +'<div class="c-sub">'+esc(n.s)+'</div>'
-      +'<div class="notif-meta">'+pill(isPhat?"Phạt":"Tin bộ phận",isPhat?"red":"blue")
+      +'<div class="notif-meta">'+(n.unread?pill("Chưa đọc","blue"):"")+pill(isPhat?"Phạt":"Tin bộ phận",isPhat?"red":"blue")
       +'<span>'+esc(n.from||"")+(n.time?" · "+esc(n.time):"")+'</span></div></div></div>'
       +(acts?'<div class="row-actions">'+acts+'</div>':"")+'</div>';
   });

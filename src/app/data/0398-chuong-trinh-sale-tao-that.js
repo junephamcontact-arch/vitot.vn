@@ -211,9 +211,9 @@
     };
     if(promoJob&&!promoJob.result){
       closeModal();
-      toast("info","Chương trình đang lưu · ảnh lưu Drive nền");
+      toast("info","Đang lưu chương trình");
       promoJob.promise.then(sendPromo).then(function(){
-        toast("ok","Đã lưu chương trình kèm ảnh Drive");
+        toast("ok","Đã lưu chương trình");
         loadPromos(true);
       }).catch(function(err){
         toast("err","Ảnh chưa lưu được, chương trình chưa gửi · "

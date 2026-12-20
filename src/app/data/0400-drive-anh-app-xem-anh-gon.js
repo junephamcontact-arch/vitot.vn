@@ -112,7 +112,7 @@
       +'data-vt-photo-view-job aria-label="Xem ảnh vừa chụp">'
       +'<img src="'+job.localUrl+'" alt="Ảnh vừa chụp"></button>'
       +'<div class="vt-photo-job-main"><b>'+esc(kindLabel(job.kind))+'</b>'
-      +'<span data-vt-photo-status class="vt-photo-job-status saving">Đang lưu Drive…</span></div>'
+      +'<span data-vt-photo-status class="vt-photo-job-status saving">Đang lưu…</span></div>'
       +'<button type="button" class="btn tinted sm" data-vt-photo-view-job>'
       +ic("img","sm")+'Xem ảnh</button>'
       +'<button type="button" class="btn gray sm" data-vt-photo-retry-job hidden>'
@@ -128,7 +128,7 @@
           fileId:job.result?job.result.fileId:"",
           photoUrl:job.result?job.result.photoUrl:""}],
           kindLabel(job.kind),
-          (job.state==="saving"||job.state==="queued")?"Đang lưu Drive nền · xem bản vừa chụp"
+          (job.state==="saving"||job.state==="queued")?"Đang lưu…"
             :job.state==="error"?"Chưa lưu được Drive · xem bản vừa chụp"
             :"Đã lưu Google Drive");
       }
@@ -162,7 +162,7 @@
   function runJob(job){
     job.attempt=(job.attempt||0)+1;
     var kb=Math.max(1,Math.round(job.blob.size/1024));
-    jobStatus(job,"Đang lưu Drive nền · "+kb+"KB"
+    jobStatus(job,"Đang lưu…"
       +(job.attempt>1?" · lần "+job.attempt:""),"saving");
     return uploadOnce(job).catch(function(e){
       var retryable=!e.status||e.status>=500||e.status===429;
@@ -189,7 +189,7 @@
             viewUrl:j.viewUrl||viewUrl(job.kind,j.fileId),
             folderPath:j.folderPath||"",at:Date.now()};
           lastUpload=job.result;
-          jobStatus(job,"Đã lưu Drive","done");
+          jobStatus(job,"Đã lưu","done");
           if(job.input){job.input.dataset.vtDriveFile=j.fileId;
             job.input.dataset.vtDriveUrl=job.result.photoUrl;}
           (job.callbacks||[]).slice().forEach(function(fn){
@@ -200,7 +200,7 @@
           return job.result;
         }).catch(function(e){
           job.error=e;
-          jobStatus(job,"Lỗi lưu Drive · bấm Thử lại","error");
+          jobStatus(job,"Chưa lưu được · Thử lại","error");
           moveJobToTray(job);
           throw e;
         }).then(function(v){
@@ -408,7 +408,7 @@
         fetch(viewUrl("sale-promo",p.photoFileId),{credentials:"same-origin"})
           .then(function(r){if(!r.ok)throw new Error("drive");return r.blob();})
           .then(function(b){downloadBlob(b,"chuong-trinh-vitot.jpg");
-            toast("ok","Đã tải ảnh chương trình từ Drive để gửi khách");})
+            toast("ok","Đã tải ảnh chương trình");})
           .catch(function(){openViewer([{kind:"sale-promo",
             fileId:p.photoFileId,photoUrl:p.photoUrl}],
             "Ảnh chương trình "+p.name,"Chưa tải xuống được, xem ảnh tại đây");});
@@ -429,7 +429,7 @@
       }).catch(function(e){
         driveBusy=false;driveLoaded=true;
         driveStatus={connected:false,error:(e&&e.message)||"Chưa kết nối được Drive"};
-        toast("err",(e&&e.message)||"Chưa kết nối được Google Drive");
+        toast("err",(e&&e.message)||"Chưa lưu được ảnh");
         renderScreen({preserve:true});
       });
       return;
@@ -505,7 +505,7 @@
     if(ok&&pending>0){
       photoJobs.filter(function(j){return j.state==="saving"||j.state==="queued";})
         .forEach(moveJobToTray);
-      toast("info","Đã lưu phiếu · ảnh đang lưu Drive nền");
+      toast("info","Đã lưu phiếu · ảnh đang lưu");
     }
     if(ok&&lastUpload&&Date.now()-lastUpload.at<600000){
       var up=lastUpload;
@@ -603,7 +603,7 @@
         +'<br>Không chia sẻ công khai · database chỉ giữ fileId/link'
         +(st.checkedAt?" · kiểm tra "+esc(st.checkedAt):"")+'</div>';
     }else{
-      body='<div class="vt-drive-status"><b>Chưa kết nối được Google Drive.</b> '
+      body='<div class="vt-drive-status"><b>Chưa lưu được ảnh.</b> '
         +esc(st.error||"Kiểm tra OAuth trên máy chủ rồi thử lại.")+'</div>';
     }
     return setSub("Google Drive · ảnh app")

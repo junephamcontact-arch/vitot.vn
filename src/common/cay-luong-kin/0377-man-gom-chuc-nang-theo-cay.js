@@ -951,6 +951,7 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
         +(n.s?'<span class="vt-nc-sub">'+esc(n.s)+'</span>':"")
         +'</button>'
         +'<div class="vt-nc-meta">'
+        +(n.unread?pill("Chưa đọc","blue"):"")
         +pill(isPhat?"Phạt":"Tin bộ phận",isPhat?"red":"blue")
         +'<span>'+esc(n.from||"")
         +(n.time?" · "+esc(n.time):"")+'</span></div>'

@@ -781,12 +781,12 @@
             ?window.vitotLatestPhotoJob("kho"):null;
           if(photoState&&photoState.done&&!photoState.fileId
               &&khoJob&&!khoJob.result&&Date.now()-khoJob.at<600000){
-            toast("info","Ảnh đang lưu Drive · xong sẽ tạo phiếu kèm ảnh");
+            toast("info","Ảnh đang lưu…");
             khoJob.promise.then(function(up){
               photoState.fileId=up.fileId;photoState.photoUrl=up.photoUrl;
               v.__vtPhotoWaited=true;formSaveHook(name,arg,v,photoState);
             }).catch(function(){
-              toast("err","Ảnh chưa lưu được Drive · phiếu chưa tạo, bấm Thử lại ở thẻ ảnh rồi lưu lại");});
+              toast("err","Ảnh chưa lưu được · bấm Thử lại rồi lưu lại");});
             return "stop";
           }
           var photos=(photoState&&photoState.fileId)
@@ -878,7 +878,7 @@
           pendingJob.promise.then(function(){ok.disabled=false;ok.click();})
             .catch(function(){ok.disabled=false;
               ok.textContent=isIn?"Lưu phiếu nhập":"Lưu phiếu xuất";
-              toast("err","Ảnh chưa lưu được Drive · phiếu chưa tạo, bấm Thử lại ở thẻ ảnh rồi lưu lại");});
+              toast("err","Ảnh chưa lưu được · bấm Thử lại rồi lưu lại");});
           return;
         }
       }
