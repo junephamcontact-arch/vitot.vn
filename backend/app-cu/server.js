@@ -3318,6 +3318,56 @@ async function attendanceSave(list) {
   if (systemPgActive()) { state.attendancePg = list; await pgReplaceAttendance(list); pgFingerprintAdopt('hr'); return; }
   await setSettingJson('attendance', list);
 }
+/* v2.201226.34: một lượt vào/ra ca chỉ UPSERT đúng một dòng.
+   Trước đây mỗi lượt chấm DELETE + INSERT lại toàn bộ bảng
+   attendance rồi chờ bằng chứng/cờ/thông báo mới trả lời —
+   Neon chậm là chạm timeout 25s của lớp ngoài thành 502,
+   Phạm Nhật ra ca không được. */
+async function attendanceSaveOne(rec, list) {
+  if (!systemPgActive()) { await setSettingJson('attendance', list); return; }
+  state.attendancePg = list;
+  await dbEnsureSystemSchema();
+  const staff = state.staff.find(x => x.name === rec.name);
+  await dbQuery(`INSERT INTO attendance (legacy_id, staff_id, staff_name, bo_phan, dept, work_date, check_in, check_out, check_in_at, check_out_at, data)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)
+    ON CONFLICT (staff_name, work_date) DO UPDATE SET
+      legacy_id=EXCLUDED.legacy_id, staff_id=EXCLUDED.staff_id,
+      bo_phan=EXCLUDED.bo_phan, dept=EXCLUDED.dept,
+      check_in=EXCLUDED.check_in, check_out=EXCLUDED.check_out,
+      check_in_at=EXCLUDED.check_in_at, check_out_at=EXCLUDED.check_out_at,
+      data=EXCLUDED.data`,
+    [String(rec.id || ('att-' + rec.name + '-' + rec.date)),
+     staff ? staff.id : '', String(rec.name || ''), String(rec.boPhan || ''),
+     String(rec.dept || ''), String(rec.date || ''), String(rec.in || ''),
+     String(rec.out || ''), String(rec.inAt || ''), String(rec.outAt || ''),
+     JSON.stringify(rec)], 'nhan_vien');
+  pgFingerprintAdopt('hr');
+}
+/* Bằng chứng/cờ/thông báo sau chấm công chạy nền có thử lại —
+   không chặn đáp vào/ra ca. Lượt chấm đã ghi bền trước khi xếp. */
+const punchEvidenceQueue = [];
+let punchEvidenceRunning = false;
+function queuePunchEvidence(req, user, action, date, hm, body, notify) {
+  punchEvidenceQueue.push({ req, user, action, date, hm, body, notify, attempts: 0 });
+  if (punchEvidenceRunning) return;
+  punchEvidenceRunning = true;
+  (async () => {
+    while (punchEvidenceQueue.length) {
+      const job = punchEvidenceQueue[0];
+      try {
+        await attRecordPunchEvidence(job.req, job.user, job.action, job.date, job.hm, job.body);
+        if (job.notify) await attNotify([job.user.name], 'Hệ thống', job.notify);
+        punchEvidenceQueue.shift();
+      } catch (e) {
+        job.attempts++;
+        console.error('Hàng chờ bằng chứng chấm công lỗi (lần ' + job.attempts + '):', e.message);
+        if (job.attempts >= 5) punchEvidenceQueue.shift();
+        else await new Promise(r => setTimeout(r, Math.min(60000, 3000 * job.attempts)));
+      }
+    }
+    punchEvidenceRunning = false;
+  })().catch(e => { punchEvidenceRunning = false; console.error('Hàng chờ bằng chứng chấm công dừng:', e.message); });
+}
 /* Nạp gương điểm danh từ bảng Postgres (gọi lúc khởi động ở chế độ
    pg, sau khi lật nguồn, sau khi nạp, và trong refreshHr). */
 async function loadSystemPgMirrors() {
@@ -26076,26 +26126,34 @@ async function adminRevFlows(tk) {
        tài khoản Admin chỉ kiểm soát — chặn cứng ở server, phía client cũng
        ẩn hẳn khối báo danh khỏi Admin. */
     if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin không báo danh.' });
-    if (attModeOf(user.name, todayKey()).mode === 'partner') return send(res, 403, { error: 'Hình thức Partner không chấm công.' });
     const b = await readBody(req);
     const action = String(b.action || '');
     if (action !== 'in' && action !== 'out') return send(res, 400, { error: 'Thao tác báo danh không hợp lệ.' });
     const deviceGate = await enforceDevicePolicy(user, String(b.deviceId || ''), req.headers['user-agent'] || '', trustedClientIp(req));
     if (!deviceGate.ok) return send(res, 403, { error: deviceGate.error, code: deviceGate.code || 'DEVICE_BLOCKED', deviceKind: deviceGate.kind });
-    const tk = todayKey();
+    /* v2.201226.34: hàng chờ bền trên máy gửi lại đúng giờ bấm gốc
+       (hôm nay/hôm qua, không ở tương lai quá 5 phút). */
+    const serverTk = todayKey();
     const p2 = nowParts();
-    const hm = `${p2.hour}:${p2.minute}`;
+    let tk = serverTk, hm = `${p2.hour}:${p2.minute}`;
+    const cDate = String(b.clientDate || ''), cHm = String(b.clientHm || '');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cDate) && /^([01]\d|2[0-3]):[0-5]\d$/.test(cHm)
+        && cDate <= serverTk && cDate >= addDaysKey(serverTk, -1)
+        && !(cDate === serverTk && hmToMin(cHm) > hmToMin(hm) + 5)) {
+      tk = cDate; hm = cHm;
+    }
+    if (attModeOf(user.name, tk).mode === 'partner') return send(res, 403, { error: 'Hình thức Partner không chấm công.' });
     const all = attendanceAll();
     let rec = all.find(r => r.name === user.name && r.date === tk);
     if (action === 'in') {
-      if (rec && rec.in) return send(res, 400, { error: `Đã ghi nhận vào ca lúc ${rec.in} hôm nay — không ghi lại được.` });
+      if (rec && rec.in) return send(res, 200, { ok: true, already: true, today: rec, workMinutes: rec.out ? Math.max(0, hmToMin(rec.out) - hmToMin(rec.in)) : null });
       if (!rec) { rec = { id: 'a' + Date.now(), name: user.name, boPhan: user.boPhan, dept: user.dept, date: tk, in: '', out: '', inAt: '', outAt: '' }; all.push(rec); }
       rec.in = hm; rec.inAt = nowFull(); if (rec.out) delete rec.emergencyMissingIn;
-      await attendanceSave(all);
+      await attendanceSaveOne(rec, all);
       if (req._kc) req._kc.payload = { attendance: { action, date: tk, hm, in: rec.in, out: rec.out || '', geoStatus: (b.geo && b.geo.status) || '' } };
       audit(req, user, 'Báo danh — Vào ca', `${tk} · ${hm}`);
-      const evIn = await attRecordPunchEvidence(req, user, 'in', tk, hm, b);
-      return send(res, 200, { ok: true, today: rec, workMinutes: rec.in && rec.out ? Math.max(0, hmToMin(rec.out) - hmToMin(rec.in)) : null, evidence: attIsManager(user) ? evIn : attEvidencePubForStaff(evIn) });
+      queuePunchEvidence(req, user, 'in', tk, hm, b, null);
+      return send(res, 200, { ok: true, today: rec, workMinutes: rec.in && rec.out ? Math.max(0, hmToMin(rec.out) - hmToMin(rec.in)) : null });
     }
     /* action === 'out': thường phải đã vào ca trước. Khẩn cấp Sheets:
        giờ vào có thể nằm trên Neon không đọc được → vẫn ghi Ra ca bình
@@ -26103,18 +26161,15 @@ async function adminRevFlows(tk) {
     if ((!rec || !rec.in) && !emergencyActive('nhan_vien')) return send(res, 400, { error: 'Chưa vào ca — bấm "Vào ca" trước khi ra ca.' });
     if (!rec) { rec = { id: 'a' + Date.now(), name: user.name, boPhan: user.boPhan, dept: user.dept, date: tk, in: '', out: '', inAt: '', outAt: '' }; all.push(rec); }
     if (!rec.in) rec.emergencyMissingIn = true;
-    if (rec.out) return send(res, 400, { error: `Đã ghi nhận ra ca lúc ${rec.out} hôm nay — không ghi lại được.` });
+    if (rec.out) return send(res, 200, { ok: true, already: true, today: rec, workMinutes: rec.in ? Math.max(0, hmToMin(rec.out) - hmToMin(rec.in)) : null });
     rec.out = hm; rec.outAt = nowFull();
-    await attendanceSave(all);
+    await attendanceSaveOne(rec, all);
     if (req._kc) req._kc.payload = { attendance: { action, date: tk, hm, in: rec.in || '', out: rec.out, emergencyMissingIn: !!rec.emergencyMissingIn, geoStatus: (b.geo && b.geo.status) || '' } };
     audit(req, user, 'Báo danh — Ra ca', `${tk} · ${hm}`);
-    const evOut = await attRecordPunchEvidence(req, user, 'out', tk, hm, b);
-    /* v3.24 (June 13/12/2026): kết thúc ca online có ghi vị trí thì
-       báo rõ đã dừng định vị — thông báo lưu hộp thư của chính người
-       đó; ca tại công ty/OFF không hiện. */
     const locStopped = attModeOf(user.name, tk).mode === 'online';
-    if (locStopped) await attNotify([user.name], 'Hệ thống', `Đã dừng định vị vị trí — ca online của bạn đã kết thúc lúc ${hm} ngày ${attFmtD(tk)}. App không còn ghi vị trí của bạn nữa.`);
-    return send(res, 200, { ok: true, today: rec, workMinutes: rec.in && rec.out ? Math.max(0, hmToMin(rec.out) - hmToMin(rec.in)) : null, locStopped, locNotice: locStopped ? 'Đã dừng định vị vị trí' : '', evidence: attIsManager(user) ? evOut : attEvidencePubForStaff(evOut) });
+    queuePunchEvidence(req, user, 'out', tk, hm, b,
+      locStopped ? `Đã dừng định vị vị trí — ca online của bạn đã kết thúc lúc ${hm} ngày ${attFmtD(tk)}. App không còn ghi vị trí của bạn nữa.` : null);
+    return send(res, 200, { ok: true, today: rec, workMinutes: rec.in && rec.out ? Math.max(0, hmToMin(rec.out) - hmToMin(rec.in)) : null, locStopped, locNotice: locStopped ? 'Đã dừng định vị vị trí' : '' });
   }
   /* Đối chiếu báo danh × đăng ký ca — CHỈ cho Sale (bộ phận có đăng ký
      ca), chỉ Giám sát/Admin xem. Cờ tối thiểu theo chốt của June: "Đúng",
