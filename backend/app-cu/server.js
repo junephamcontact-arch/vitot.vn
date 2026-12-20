@@ -1910,7 +1910,7 @@ async function weighListRows(range) {
       `SELECT r.id, r.code, r.sale_id, r.sale_name, r.pos_order_id, r.note, r.ack_by, r.ack_at_text, r.ack_ms, r.created_at_text, r.created_ms, r.cancelled_ms, r.cancelled_by, r.cancelled_at_text, r.cancel_reason FROM weigh_requests r
         WHERE r.deleted_ms=0 AND (r.created_ms >= $1
           OR r.id IN (SELECT request_id FROM weigh_lines WHERE status IN ('waiting','weighed')))
-        ORDER BY r.created_ms ASC, r.id ASC LIMIT 200`, [Date.now() - 7 * 86400000])).rows;
+        ORDER BY r.created_ms DESC, r.id DESC LIMIT 200`, [Date.now() - 7 * 86400000])).rows;
   if (!reqs.length) return [];
   const ids = reqs.map(r => Number(r.id));
   /* v189: không chọn cột note (weigh_lines không có cột này) — v188 chọn cột-cần kèm note làm GET danh sách cân lỗi 500, màn Kho trống dù loa vẫn đếm. */
@@ -13534,7 +13534,7 @@ function shipPosEntryNorm(e) {
 }
 function shipPosEntryOf(staffId) { return shipPosEntryNorm(shipPosKeys()[staffId]); }
 function shipPosKeyOf(staffId) { return shipPosEntryOf(staffId).apiKey; }
-function shipPosShopOf(staffId) { return shipPosEntryOf(staffId).shopId || POS_SHOP_VITOT; }
+function shipPosShopOf(staffId) { const id = shipPosEntryOf(staffId).shopId; return id === POS_SHOP_VITOT ? id : POS_SHOP_VITOT; } /* v2.201226.3: hồ Ship luôn VITOT FOOD, shop lưu lệch làm ghi POS sai shop */
 /* v98: trả CẢ hasKey lẫn connected — giao diện mới (v97) đọc hasKey,
    giao diện cũ đọc connected; thiếu một trong hai là cả đội ship hiện
    "Chưa cài" oan dù key vẫn còn (gốc vụ 17/12). Chỉ 4 ký tự cuối. */
@@ -14852,6 +14852,43 @@ async function fetchShipPosOrderVisible(apiKey, shopId, orderId) {
   if (connErr) throw connErr;
   if (firstErr && keys.length === 1) throw firstErr;
   return null;
+}
+/* v2.201226.3 KHẨN: Ship bấm Đã nhận/kết quả, app báo xong nhưng
+   POS không đổi. Gốc: đường trực tuyến chỉ ghi bằng key Ship rồi
+   đọc lại bằng đúng key đó; key Ship thiếu quyền ghi/thấy đơn
+   (partner null) thì ghi bị từ chối hoặc đọc lại không khớp ->
+   rơi hàng chờ ngoại tuyến, client vẫn toast "đã ghi POS".
+   Helper dùng chung confirm/outcome như hàng chờ ghi bù đã có:
+   ghi key Ship trước (giữ dấu vết), lỗi quyền/chưa khớp thì ghi
+   key đồng bộ, đọc lại kiểm chứng bằng cả hai key, thử đọc lại
+   2 lượt cách nhau ngắn (POS cập nhật chậm). Chỉ verified khi
+   POS thật sự ở trạng thái đích. */
+async function shipPosWriteStatusVerified(apiKey, shopId, orderId, status) {
+  const syncKey = posSyncCfg().apiKey || '';
+  const keys = [...new Set([apiKey, syncKey].filter(Boolean))];
+  let lastErr = null, backCard = null;
+  for (let i = 0; i < keys.length; i++) {
+    try {
+      await mcpCallTool(keys[i], 'pos_order_write',
+        { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status });
+    } catch (e) {
+      lastErr = e;
+      if (isPosConnError(e)) throw e;
+      continue; /* key này bị từ chối -> thử key đồng bộ */
+    }
+    for (let t = 0; t < 3; t++) {
+      try {
+        const back = await fetchShipPosOrderVisible(keys[i], shopId, orderId);
+        if (back) backCard = back;
+        if (back && Number(back.status) === Number(status))
+          return { verified: { status: back.status, statusName: back.statusName || '' },
+            backCard: back, viaKey: i === 0 ? 'ship' : 'sync' };
+      } catch (e) { lastErr = e; }
+      if (t < 2) await new Promise(r => setTimeout(r, 700));
+    }
+    /* Ghi không lỗi nhưng POS chưa đổi: thử key còn lại ghi lại. */
+  }
+  return { verified: null, backCard, error: lastErr ? lastErr.message : '' };
 }
 function cachedShipPoolCard(shopId, orderId) {
   for (const [ck, hit] of shipPosPoolCache.entries()) {
@@ -17923,6 +17960,7 @@ async function shipOfflineOutcome({ req, user, shopId, orderId, targetStatus, ou
   await emergencyShipRecord({ action: { 3:'received', 6:'cancel', 5:'return', 15:'partial' }[Number(targetStatus)] || 'pos-queue', shopId, orderId, user, note: (reason ? 'Lý do: ' + reason + ' · ' : '') + 'POS lỗi kết nối, chờ ghi POS', syncStatus: 'pos-queue' }).catch(() => {});
   audit(req, user, 'Ship POS — xác nhận kết quả (ngoại tuyến, chờ ghi POS)',
     `Đơn ${orderId} (shop ${shopId}): ${user.name} bấm ${label} lúc POS đang lỗi kết nối — app đã ghi nhận giờ bấm, sẽ tự ghi lên POS khi thông lại${reason ? ' · Lý do: ' + reason : ''}`);
+  shipPosQueueReplaySoon(); /* v2.201226.3: tự ghi bù ngay, không chờ thao tác khác */
   return { status: 200, body: { ok: true, offline: true, posQueue: 'pending', orderId, outcome: outcomeKey || '', status: Number(targetStatus), verified: null } };
 }
 
@@ -23407,6 +23445,11 @@ async function adminRevFlows(tk) {
     if (!needFeature(req, res, 'weigh')) return;
     if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, requests: [], cfg: weighCfg(), speaker: weighSpeakerStatus(0) });
     const range = weighRangeMs(url.searchParams.get('from'), url.searchParams.get('to'));
+    /* v2.201226.3: poll gửi rev đã có; revision chưa đổi thì trả
+       vài chục byte thay vì toàn bộ phiếu (giảm truyền Neon). */
+    const clientRev = Number(url.searchParams.get('rev'));
+    if (Number.isFinite(clientRev) && clientRev === weighRevision && clientRev > 0)
+      return send(res, 200, { ok: true, dbReady: true, unchanged: true, weighRev: weighRevision });
     /* v99: cache dùng chung 3,5s + single-flight theo revision.
        Nhiều Sale/Kho/Admin poll cùng lúc chỉ một lượt Neon; mọi ghi
        cân qua weighTouch xóa cache ngay nên loa không chậm. */
@@ -23653,6 +23696,26 @@ async function adminRevFlows(tk) {
     await weighEvent(l.req_code, l.id, 'Kho báo hết hàng', user, `${l.product_name} · ${weighRequestedText(l)}`);
     audit(req, user, 'Cân hàng — hết hàng', `${l.req_code} · ${l.product_name}`);
     await weighNotify([l.sale_name], `Cân hàng: ${l.product_name} đã HẾT HÀNG — ${weighRequestedText(l)} (phiếu ${l.req_code}, Kho ${user.name} báo). Sale báo khách giúp nhé.`);
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/weigh/line/restock' && method === 'POST') {
+    /* v2.201226.3: Kho báo đã có hàng lại: out -> waiting, loa lại. */
+    if (!needAct(req, res, 'weigh')) return;
+    if (user.dept !== 'kho') return send(res, 403, { error: 'Chỉ Kho mới báo đã có hàng.' });
+    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
+    const b = await readBody(req);
+    await dbEnsureWeighSchema();
+    const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_name, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
+    if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
+    if (Number(l.deleted_ms) || Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa/hủy.' });
+    if (l.status !== 'out') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — chỉ báo có hàng được dòng Hết hàng.` });
+    const upd = await dbQuery("UPDATE weigh_lines SET status='waiting', weighed_by='', weighed_by_id='', weighed_at_text='', weighed_ms=0 WHERE id=$1 AND status='out' RETURNING id", [l.id]);
+    if (!upd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
+    await dbQuery("UPDATE weigh_requests SET ack_by='', ack_by_id='', ack_at_text='', ack_ms=0 WHERE id=$1", [l.request_id]);
+    weighAlertInvalidate();
+    await weighEvent(l.req_code, l.id, 'Kho báo đã có hàng', user, `${l.product_name} · ${weighRequestedText(l)}`);
+    audit(req, user, 'Cân hàng — đã có hàng lại', `${l.req_code} · ${l.product_name}`);
+    await weighNotify([l.sale_name], `Cân hàng: ${l.product_name} ĐÃ CÓ HÀNG lại (phiếu ${l.req_code}) — Kho sẽ cân ngay.`);
     return send(res, 200, { ok: true });
   }
   if (p === '/api/weigh/pos' && method === 'POST') {
@@ -26099,10 +26162,6 @@ async function adminRevFlows(tk) {
     if (!isPromoManagerU(user)) return send(res, 403, { error: 'Chỉ Admin / quản lí Sale mới xóa chương trình được.' });
     const b = await readBody(req);
     let reason = String(b.reason || '').trim().slice(0, 500);
-    /* v2.201226.2: Hoàn 1 phần client gửi codCollected — ghi vào
-       lý do sổ lịch sử để đối soát COD thấy số đã thu một phần. */
-    if (String(b.outcome) === 'partial' && Number(b.codCollected) >= 0 && b.codCollected != null)
-      reason = (reason + ' · COD đã thu một phần: ' + Number(b.codCollected).toLocaleString('vi-VN') + 'đ').slice(0, 500);
     if (!reason) return send(res, 400, { error: 'Xóa chương trình phải nhập lý do.' });
     if (b.source === 'legacy' || String(b.id || '').startsWith('legacy:')) {
       await saleReadPrep();
@@ -29245,13 +29304,8 @@ async function adminRevFlows(tk) {
         audit(req, user, 'Ship POS — xác nhận thất bại', `Đơn ${orderId}: đang ở trạng thái ${fromStatus} (${cur.statusName || ''}) — chưa sang Đã gửi hàng nên chưa ấn Đã nhận được`);
         return send(res, 400, { error: `Đơn đang ở trạng thái "${posStatusLabel(cur)}" — POS sang Đã gửi hàng mới ấn Đã nhận được.`, code: 'NOT_SHIPPED_YET', status: fromStatus, statusName: posStatusLabel(cur) });
       }
-      await mcpCallTool(apiKey, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status: POS_ST_RECEIVED });
-      let verified = null, backCard = null;
-      try {
-        const back = await fetchShipPosOrderById(apiKey, shopId, orderId);
-        if (back) backCard = back;
-        if (back && Number(back.status) === POS_ST_RECEIVED) verified = { status: back.status, statusName: back.statusName || '' };
-      } catch { /* đọc lại lỗi không đảo ngược kết quả — verified giữ null */ }
+      const wr = await shipPosWriteStatusVerified(apiKey, shopId, orderId, POS_ST_RECEIVED);
+      let verified = wr.verified, backCard = wr.backCard;
       if (!verified) {
         const off = await shipOfflineOutcome({ req, user, shopId, orderId, targetStatus: POS_ST_RECEIVED, outcomeKey: '', reason: '', geo, photoRef });
         return send(res, off.status, off.body);
@@ -29413,7 +29467,9 @@ async function adminRevFlows(tk) {
        buộc lý do như HỦY/HOÀN — cả 3 kết quả thiếu lý do đều 400
        trước khi đụng tới POS/claim; lý do lưu vào end_reason của sổ
        lịch sử + audit qua shipHistRecordOutcome như HỦY/HOÀN. */
-    const reason = String(b.reason || '').trim().slice(0, 500);
+    let reason = String(b.reason || '').trim().slice(0, 500);
+    if (String(b.outcome) === 'partial' && b.codCollected != null && Number(b.codCollected) >= 0)
+      reason = (reason + ' · COD đã thu một phần: ' + Number(b.codCollected).toLocaleString('vi-VN') + 'đ').slice(0, 500);
     if (!reason) {
       return send(res, 400, { error: String(b.outcome) === 'partial' ? 'Phải nhập LÝ DO hoàn 1 phần.' : `Đặt kết quả "${oc.label}" phải nhập lý do.` });
     }
@@ -29497,13 +29553,8 @@ async function adminRevFlows(tk) {
         audit(req, user, 'Ship POS — đặt kết quả thất bại', `Đơn ${orderId}: đang ở trạng thái ${fromStatus} (${cur.statusName || ''}) — không đặt "${oc.label}" được`);
         return send(res, 400, { error: `Đơn đang ở trạng thái "${posStatusLabel(cur)}" — không đặt kết quả "${oc.label}" từ trạng thái này được.` });
       }
-      await mcpCallTool(apiKey, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status: oc.status });
-      let verified = null, backCard = null;
-      try {
-        const back = await fetchShipPosOrderById(apiKey, shopId, orderId);
-        if (back) backCard = back;
-        if (back && Number(back.status) === oc.status) verified = { status: back.status, statusName: back.statusName || '' };
-      } catch { /* đọc lại lỗi không đảo ngược kết quả — verified giữ null */ }
+      const wr = await shipPosWriteStatusVerified(apiKey, shopId, orderId, oc.status);
+      let verified = wr.verified, backCard = wr.backCard;
       if (!verified) {
         const off = await shipOfflineOutcome({ req, user, shopId, orderId, targetStatus: oc.status, outcomeKey: String(b.outcome), reason, geo, photoRef: null });
         return send(res, off.status, off.body);
