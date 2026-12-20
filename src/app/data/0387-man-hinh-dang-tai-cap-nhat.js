@@ -8,11 +8,13 @@
    năng, dữ liệu, đăng nhập hay phân quyền.
 
    - Mở app: hiện tới khi màn đăng nhập / app sẵn sàng.
-   - Có bản mới (healthz báo version khác, mọi deploy): hiện
-     "Đang cập nhật <bản cũ> → <bản mới>…", lưu thao tác đang
-     làm (màn, cuộn, ô nhập không phải mật khẩu/khóa, tick chọn)
-     rồi tự tải lại đúng 1 lần; mở lại khôi phục thao tác và
-     báo "Đã cập nhật <bản cũ> → <bản mới>".
+   - Có bản mới (healthz báo version khác, mọi deploy): CHỈ
+     Admin-like thấy màn "Đang cập nhật <bản cũ> → <bản mới>…"
+     và báo "Đã cập nhật …" sau khi mở lại (v85, June 20/12).
+     Nhân viên thường không thấy loading cập nhật: app lưu thao
+     tác đang làm (màn, cuộn, ô nhập không phải mật khẩu/khóa,
+     tick chọn) rồi tự tải lại nền đúng 1 lần, mở lại khôi phục
+     đúng màn/thao tác, không overlay cập nhật.
    - Mất kết nối / máy chủ lỗi khi đang dùng: hiện
      "Đang kết nối lại…", tự kiểm tra lại; nối được thì
      tự đóng, có bản mới thì cập nhật như trên.
@@ -43,6 +45,24 @@
      trạng thái; đóng xong tác vụ/kiểm tra nền không tự mở lại
      màn chờ đè lên màn đang thao tác. */
   var userClosed=false, closedUpdateVersion="", taskSeq=0, activeTaskId=0;
+  var pendingUpdateVersion="", authWaitTimer=0;
+  /* v85: lượt tải lại nền của nhân viên — không hiện overlay
+     boot/cập nhật khi mở lại, chỉ khôi phục màn đang làm. */
+  var bootSnap=null;
+  try{bootSnap=JSON.parse(sessionStorage.getItem("vt-update-restore")||"null");}catch(e){}
+  var silentBoot=!!(bootSnap&&bootSnap.silent&&bootSnap.to===CURRENT
+    &&Date.now()-(bootSnap.at||0)<10*60*1000);
+  /* Admin-like thật theo tài khoản đăng nhập (June Quản trị +
+     vai trò Admin, cờ admin có thể false). Chưa biết tài khoản
+     (chưa qua /api/auth/me) trả null để chờ, không đoán theo
+     state.dept mặc định của demo. */
+  function adminLikeState(){
+    var u=window.VITOT_AUTH_USER;
+    if(!u)return null;
+    var dept=u.dept||"";
+    return !!(u.admin||u.director||dept==="admin"||dept==="giamdoc"
+      ||(dept==="quantri"&&/\badmin\b/i.test(String(u.role||""))));
+  }
 
   function later(fn,ms){var id=setTimeout(fn,ms);timers.push(id);return id;}
   function clearTimers(){
@@ -147,6 +167,17 @@
       var snap=readRestore();
       var justUpdated=snap&&snap.to===CURRENT&&snap.from&&snap.from!==CURRENT
         &&Date.now()-(snap.at||0)<10*60*1000;
+      if(justUpdated&&snap.silent){
+        /* Nhân viên: cập nhật nền xong, giữ màn, không loading. */
+        box.classList.remove("on");
+        document.body.classList.remove("vt-load-open");
+        restoreWork(snap);
+        try{
+          sessionStorage.removeItem("vt-update-restore");
+          sessionStorage.removeItem("vt-update-target");
+        }catch(e){}
+        return;
+      }
       if(justUpdated){
         updateFrom=snap.from; updateTo=snap.to;
         statusEl.textContent="Đã cập nhật "+snap.from+" → "+snap.to;
@@ -176,15 +207,20 @@
     }
     later(function(){bootWait(startedAt);},120);
   }
-  show("boot","Đang kết nối hệ thống…",
-    ["Kết nối hệ thống","Tải dữ liệu vận hành","Chuẩn bị không gian làm việc"],
-    "","Màn hình tự đóng khi tải xong · Bấm X hoặc Esc để đóng");
-  paint(0);
-  animateTo(88,reduced?500:2400);
-  later(function(){
-    if(!bootDone&&mode==="boot")
-      statusEl.textContent="Đang tải dữ liệu vận hành…";
-  },reduced?250:1100);
+  if(silentBoot){
+    box.classList.remove("on");
+    document.body.classList.remove("vt-load-open");
+  }else{
+    show("boot","Đang kết nối hệ thống…",
+      ["Kết nối hệ thống","Tải dữ liệu vận hành","Chuẩn bị không gian làm việc"],
+      "","Màn hình tự đóng khi tải xong · Bấm X hoặc Esc để đóng");
+    paint(0);
+    animateTo(88,reduced?500:2400);
+    later(function(){
+      if(!bootDone&&mode==="boot")
+        statusEl.textContent="Đang tải dữ liệu vận hành…";
+    },reduced?250:1100);
+  }
   bootWait(Date.now());
 
   /* ---------- Kiểm tra bản mới / kết nối lại ---------- */
@@ -278,17 +314,42 @@
       return raw?JSON.parse(raw):null;
     }catch(e){return null;}
   }
+  function silentUpdate(serverVersion){
+    /* Nhân viên: lưu thao tác rồi tải lại nền, không overlay. */
+    updating=true;
+    updateFrom=CURRENT; updateTo=serverVersion;
+    try{
+      sessionStorage.setItem("vt-update-target",serverVersion);
+      var snap=snapshotWork(); snap.to=serverVersion; snap.silent=true;
+      sessionStorage.setItem("vt-update-restore",JSON.stringify(snap));
+    }catch(e){updating=false;return;}
+    location.reload();
+  }
+  function waitAuthThenUpdate(serverVersion){
+    pendingUpdateVersion=serverVersion;
+    if(authWaitTimer)return;
+    authWaitTimer=setInterval(function(){
+      if(adminLikeState()===null)return;
+      clearInterval(authWaitTimer);authWaitTimer=0;
+      var v=pendingUpdateVersion;pendingUpdateVersion="";
+      if(v)startUpdate(v);
+    },400);
+  }
   function startUpdate(serverVersion){
     if(updating||serverVersion===closedUpdateVersion)return;
+    var admin=adminLikeState();
+    if(admin===null){waitAuthThenUpdate(serverVersion);return;}
     userClosed=false;
     var key="vt-update-target";
     var tried="";
     try{tried=sessionStorage.getItem(key)||"";}catch(e){}
     if(tried===serverVersion){
-      /* Đã tải lại 1 lần mà vẫn lệch bản: không lặp vô hạn. */
-      showError("Đã có bản mới "+serverVersion+" nhưng chưa cập nhật được. Bấm Thử lại để tải lại app.");
+      /* Đã tải lại 1 lần mà vẫn lệch bản: không lặp vô hạn.
+         Chỉ Admin thấy màn lỗi cập nhật; nhân viên giữ màn. */
+      if(admin)showError("Đã có bản mới "+serverVersion+" nhưng chưa cập nhật được. Bấm Thử lại để tải lại app.");
       return;
     }
+    if(!admin){silentUpdate(serverVersion);return;}
     updating=true;
     updateFrom=CURRENT; updateTo=serverVersion;
     try{
