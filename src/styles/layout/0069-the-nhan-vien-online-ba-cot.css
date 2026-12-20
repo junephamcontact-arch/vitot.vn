@@ -1,0 +1,40 @@
+/* v90: Nhân viên online — PC 3 thẻ/dòng, Mobile tự theo bề rộng. */
+.vt-online-screen>.vt-online-cards{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:12px;
+  align-items:stretch;
+}
+.vt-online-cards>.item-card{
+  min-width:0;
+  max-width:100%;
+}
+.vt-online-cards .row-actions{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,128px),1fr));
+  gap:8px;
+  width:100%;
+}
+.vt-online-cards .row-actions .btn{
+  min-width:0;
+  width:100%;
+}
+
+/* Mobile tự tính số cột theo bề rộng thật: điện thoại dọc 1 thẻ,
+   màn ngang/tablet nhỏ đủ chỗ thì 2 thẻ. Thẻ cuối giữ đúng một cột,
+   không kéo dài hết hàng. */
+.shell.mobile .vt-online-screen>.vt-online-cards{
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));
+  gap:8px;
+}
+@media (max-width:767px){
+  .vt-online-screen>.vt-online-cards{
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));
+    gap:8px;
+  }
+}
+@media (max-width:359px){
+  .vt-online-cards .row-actions{
+    grid-template-columns:minmax(0,1fr);
+  }
+}
