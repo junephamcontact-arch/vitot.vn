@@ -363,6 +363,7 @@
       savedScheduleKeys[k]=true;});
     list.forEach(function(r){
       var mode=/online/i.test(r.form||r.mode||"")?"online"
+        :/partner|doi tac|đối tác/i.test(r.form||r.mode||"")?"partner"
         :/part/i.test(r.form||r.mode||"")?"parttime"
         :/nghi|off/i.test(r.form||r.mode||"")?"off":"cty";
       var key=deptKey(r.dept)+"|"+r.name+"|"+String(r.date||"").slice(0,10);
@@ -391,6 +392,7 @@
       if(savedScheduleKeys[deptKey(r.dept)+"|"+r.name+"|"
           +String(r.date||"").slice(0,10)])return;
       state.scheduleWeek[r.name][idx]=/online/i.test(r.form||r.mode||"")?"online"
+        :/partner|doi tac|đối tác/i.test(r.form||r.mode||"")?"partner"
         :/part/i.test(r.form||r.mode||"")?"parttime"
         :/nghi|off/i.test(r.form||r.mode||"")?"off":"cty";
     });
@@ -549,7 +551,7 @@
         status:r.is_off?"Đã tắt":"Đang chạy",note:r.condition||d.note||"",by:d.by||""};});
     /* Kho Neon: phiếu + dòng phiếu + tồn snapshot. */
     var slips=dbTable("db.kho","kho_slips"), lines=dbTable("db.kho","kho_slip_lines");
-    if(slips.length){
+    if(slips.length&&!window.__vtKhoSlipsApiLoaded){
       var lineBySlip={};
       lines.forEach(function(l){(lineBySlip[l.slip_id]=lineBySlip[l.slip_id]||[]).push(l);});
       var mapped=slips.map(function(r){
@@ -576,11 +578,11 @@
           photoUrl:ph0.url||"",photos:photos,hasPhoto:photos.length>0,
           photoLabel:"Ảnh phiếu "+(r.code||""),note:r.note||"",
           expect:r.expected_date||"",cancelled:"",_type:r.type};});
-      state.stockIn=mapped.filter(function(x){return /nhap|nhập|in/i.test(x._type||"");});
-      state.stockOut=mapped.filter(function(x){return !/nhap|nhập|in/i.test(x._type||"");});
+      state.stockIn=mapped.filter(function(x){return x._type==="in";});
+      state.stockOut=mapped.filter(function(x){return x._type==="out";});
     }
     var stock=dbTable("db.kho","pos_stock_snapshot");
-    if(stock.length)state.inventory=stock.map(function(r){
+    if(stock.length&&!window.__vtKhoInventoryApiLoaded)state.inventory=stock.map(function(r){
       var qty=num(r.stock_qty!=null?r.stock_qty:r.sellable_qty);
       return {prod:r.product_name||r.variant_code||r.product_code||"",
         unit:r.unit||"",qty:qty,book:qty,real:qty,diff:0,min:0,checkedBy:"",
@@ -595,21 +597,21 @@
         note:d.note||"",status:({pending:"Chờ duyệt",approved:"Đã duyệt",rejected:"Từ chối"})[d.status]||d.status||"Chờ duyệt",approvedBy:d.decided_by||d.approvedBy||"",
         rejectReason:d.decision_note||d.rejectReason||"",time:d.time||d.created_at_text||d.created_text||"",dbId:r.id};});
     /* Cân hàng Neon dùng chung Sale/Kho khi workflow app mới chưa có. */
-    var weighReq=dbTable("db.sale","weigh_requests").concat(dbTable("db.kho","weigh_requests"));
-    var weighLines=dbTable("db.sale","weigh_lines").concat(dbTable("db.kho","weigh_lines"));
+    var weighReq=dbTable("db.kho","weigh_requests");
+    var weighLines=dbTable("db.kho","weigh_lines");
     if(weighReq.length&&!window.__vtWeighNeonLoaded&&!(workflow&&workflow.weigh&&workflow.weigh.length)){
       var wl={}; weighLines.forEach(function(l){(wl[l.request_id]=wl[l.request_id]||[]).push(l);});
       state.weighTickets=weighReq.map(function(r){
         var ls=wl[r.id]||[];
         var done=ls.length&&ls.every(function(l){return /weighed|da-can|done/i.test(l.status||"");});
         var firstPhoto=ls.filter(function(l){return l.photo_file_id;})[0]||{};
-        return {id:r.code||String(r.id),sale:r.sale_name||"",created:hm(r.created_at_text),createdAt:r.created_at_text||r.created_at||"",createdMs:r.created_ms||0,
+        return {id:r.code||String(r.id),requestId:r.id,sale:r.sale_name||"",saleId:r.sale_id||"",ackBy:r.ack_by||"",unacked:!r.ack_by&&ls.some(function(l){return l.status==="waiting";}),created:hm(r.created_at_text),createdAt:r.created_at_text||r.created_at||"",createdMs:r.created_ms||0,
           createdMin:0,wait:"",status:done?"Đã cân xong":"Chờ cân",
           prod:ls.map(function(l){return l.product_name;}).join(", "),
           kg:"",khoBy:(ls[0]&&ls[0].weighed_by)||"",
           photo:driveViewUrl("weigh",firstPhoto.photo_file_id),
           photoFileId:firstPhoto.photo_file_id||"",photoUrl:firstPhoto.photo_url||"",
-          lines:ls.map(function(l){return {prod:l.product_name||"",note:l.sale_note||"",
+          lines:ls.map(function(l){return {lineId:l.id,prod:l.product_name||"",code:l.product_code||"",sampleCode:l.sample_code||"",warehouse:l.warehouse||"",note:l.sale_note||"",
             st:/cancel|huy/i.test(l.status||"")?"huy-lay"
               :/out|het/i.test(l.status||"")?"het"
               :/ordered|da-dat/i.test(l.status||"")?"da-dat"
@@ -617,9 +619,10 @@
               :/weighed|da-can|done/i.test(l.status||"")?"da-can":"cho",
             rawStatus:l.status||"",
             kg:l.qty==null?"":String(l.qty).replace(".",","),
-            khoBy:l.weighed_by||"",photo:driveViewUrl("weigh",l.photo_file_id),
+            khoBy:l.weighed_by||"",weighedAt:l.weighed_at_text||"",weighedMs:l.weighed_ms||0,photo:driveViewUrl("weigh",l.photo_file_id),
             photoFileId:l.photo_file_id||"",photoUrl:l.photo_url||"",
-            order:r.pos_order_id||"",recall:0,takenBy:""};})};});
+            order:r.pos_order_id||"",recall:l.reweigh_count||0,takenBy:l.confirmed_by||"",
+            cancelReason:l.cancel_reason||"",cancelledBy:l.cancelled_by||""};})};});
       state.saleTickets=state.weighTickets.map(function(t){return {id:t.id,prod:t.prod,
         status:t.status,khoBy:t.khoBy,lines:t.lines.map(function(l){
           return [l.prod,l.st==="da-can"?"Đã cân "+l.kg+" kg":"Chưa cân"];})};});
@@ -732,8 +735,9 @@
       state.shiftTimes=state.shiftTimes||{};
       workflow.schedule.forEach(function(r){
         if(!r||!r.name||!/^\d{4}-\d{2}-\d{2}$/.test(String(r.date||"")))return;
-        var modeKey=["cty","online","parttime","off"].indexOf(r.modeKey)>=0
+        var modeKey=["cty","online","parttime","partner","off"].indexOf(r.modeKey)>=0
           ?r.modeKey:/online/i.test(r.form||r.mode||"")?"online"
+          :/partner|doi tac|đối tác/i.test(r.form||r.mode||"")?"partner"
           :/part/i.test(r.form||r.mode||"")?"parttime"
           :/nghi|off/i.test(r.form||r.mode||"")?"off":"cty";
         var key=deptKey(r.dept)+"|"+r.name+"|"+r.date;
@@ -747,8 +751,8 @@
       });
     }
   }
-  var SHARED_KEYS=["orders","weighTickets","saleTickets","stockIn","stockOut",
-    "khoChecks","khoProcess","khoSuggests","inventory","salePeople",
+  /* Kho/phieu can khong vao snapshot: Neon Kho la nguon duy nhat. */
+  var SHARED_KEYS=["salePeople",
     "myReports","attendanceToday","attendancePrev","scheduleWeek","calModes",
     "wsCalModes","wsCalRegistered","calRegistered","shiftTimes","saleShiftCodes","workForms","otList","donTu",
     "proposals","reminders","deptNotifs","activityLog","tnTien","tnDoiSoat",
@@ -767,7 +771,11 @@
       var own=rec.dept===state.dept||["admin","giamdoc"].indexOf(state.dept)>=0
         ||(state.dept==="hcns"&&/hr|nhan|luong|nghi|hop-dong/.test(String(rec.collection||"")));
       Object.keys(saved).forEach(function(k){
-        if(["dept","screen","mobile","navOpen"].indexOf(k)>=0)return;
+        /* Snapshot cũ trên máy chủ còn orders: không áp lại,
+           hồ Ship chỉ từ POS/claim Neon (0415). */
+        if(["dept","screen","mobile","navOpen","orders","weighTickets",
+          "saleTickets","stockIn","stockOut","khoChecks","khoProcess",
+          "khoSuggests","inventory"].indexOf(k)>=0)return;
         if(rec.collection==="shared-state"&&SHARED_KEYS.indexOf(k)<0)return;
         if(rec.collection!=="shared-state"&&!own&&SHARED_KEYS.indexOf(k)<0)return;
         state[k]=saved[k];
@@ -1064,8 +1072,10 @@
   window.renderScreen=renderScreen;
 
   /* ---------- Lưu thật mọi nút/form demo ---------- */
-  var SNAP_KEYS=["orders","weighTickets","saleTickets","stockIn","stockOut",
-    "khoChecks","khoProcess","khoSuggests","inventory","salePeople",
+  /* orders KHÔNG vào snapshot: hồ Ship là POS + claim Neon
+     (0415), snapshot dùng chung người lưu sau thắng từng ghi đè
+     hồ thật bằng bản cũ kèm SĐT/địa chỉ khách, payload phình. */
+  var SNAP_KEYS=["salePeople",
     "myReports","attendanceToday","attendancePrev","myAttendanceHistory",
     "scheduleWeek","calModes","wsCalModes","wsCalRegistered","calRegistered","shiftTimes","saleShiftCodes",
     "workForms","otList","staffList","ktRoster","ktLeave","ktSalary",
@@ -1107,13 +1117,14 @@
     });
     return out;
   }
+  var persistSending=false,persistPending=null,lastPersistJson="";
   function persist(kind,label,fields,immediate){
     if(applying||!document.body.classList.contains("authed"))return;
     clearTimeout(saveTimer);
-    saveTimer=setTimeout(function(){
+    saveTimer=setTimeout(function sendPersist(){
       var privateKeys=SNAP_KEYS.filter(function(k){
         return SHARED_KEYS.indexOf(k)<0;});
-      var body={action:"record-upsert",collection:"shared-state",
+      var body={action:"record-upsert",collection:"shared-state",slim:1,
         screen:state.screen,kind:String(kind||"").slice(0,80),
         label:String(label||kind||"Lưu dữ liệu").slice(0,200),
         fields:clean(fields||{},0),
@@ -1138,8 +1149,17 @@
         }
         if(!cut)break;
       }
+      /* v2.201226.13: snapshot khong doi thi khong gui lai (bam tab/
+         loc khong doi du lieu van tung gui 140KB); dang gui thi chi
+         nho ban moi nhat, gui tuan tu sau khi ban truoc xong de
+         ban cu khong ve sau ghi de ban moi tren may chu. */
+      var bodyJson=JSON.stringify(body.payload);
+      if(bodyJson===lastPersistJson&&!persistPending)return;
+      if(persistSending){persistPending={kind:kind,label:label,
+        fields:fields};return;}
+      persistSending=true;lastPersistJson=bodyJson;
       window.vitotApiFetch("/api/workflow",body).then(function(j){
-        if(j&&j.records)workflow=j;
+        if(j&&j.records&&j.orders)workflow=j;
         /* v63: server chặn ghi lịch khi Admin đã khóa (client
            cũ chưa kịp biết) — hoàn đúng các khóa lịch từ bản
            ghi máy chủ trả về, khóa nút/form và báo ngay, không
@@ -1166,8 +1186,13 @@
             window.vitotPaintScheduleControls(false);
         }
       }).catch(function(e){
+        lastPersistJson="";
         if(typeof toast==="function")
           toast("err","Chưa lưu được: "+(e.message||e));
+      }).then(function(){
+        persistSending=false;
+        if(persistPending){var p=persistPending;persistPending=null;
+          persist(p.kind,p.label,p.fields,true);}
       });
     },immediate?0:250);
   }
@@ -1184,30 +1209,12 @@
       /* v95 dọn trùng: settings-save đi duy nhất qua 0416
          (ghi bền + đọc lại khớp); nhánh bao-mat cũ ở đây đã
          không còn đường gọi và từng ghi trùng 3 khóa. */
-      if(kind==="submit-weigh"&&(state.weighTickets||[])[0]){
-        var tk=state.weighTickets[0];
-        body={action:"weigh-create",id:tk.id,
-          items:(tk.lines||[]).map(function(l){return l.prod;}).join(", ")
-            ||tk.prod||"Sản phẩm cân",
-          note:(tk.lines||[]).map(function(l){return l.note;})
-            .filter(Boolean).join("; "),lines:tk.lines||[]};
-      }else if(/^form:weigh-do/.test(kind)||/Cân hàng/.test(String(label||""))){
-        var done=(state.weighTickets||[]).filter(function(x){
-          return x.kg&&String(x.kg).replace(",",".")>0;})[0];
-        if(done)body={action:"weigh-done",id:done.id,
-          kg:Number(String(done.kg).replace(",",".")),lines:done.lines||[]};
+      if(false){
       }else if(kind==="common-att-in"||kind==="check-in"){
         body={action:"attendance",type:"in"};
       }else if(kind==="common-att-out"||kind==="check-out"
           ||/^Ra ca$/.test(String(label||""))){
         body={action:"attendance",type:"out"};
-      }else if(/Gán ship hàng loạt/.test(String(label||""))){
-        var ship=(fields&&(fields.bulkShip||fields.ship))||"";
-        var ids=Object.keys(state.dispatchSelected||{})
-          .filter(function(k){return state.dispatchSelected[k];});
-        if(!ids.length)ids=(state.orders||[]).filter(function(o){
-          return o.ship===ship;}).map(function(o){return o.code;});
-        if(ship&&ids.length)body={action:"order-assign",ids:ids,ship:ship};
       }else if(/Xác nhận COD|Xác nhận đã nhận COD/.test(String(label||""))){
         var shipName=String(label||"").split("·")[1];
         shipName=shipName?shipName.trim():"";
@@ -1240,17 +1247,14 @@
           contractType:f.contractType||"",contractEnd:f.contractEnd||"",
           docDue:f.docDue||"",base:f.base||f.baseSalary||"",
           baseSalary:f.baseSalary||f.base||""};
-      }else if(kind==="ship-result"||kind==="ship-result-reason"){
-        var parts=String(arg||"").split("|");
-        var to=/Hoàn/.test(parts[1]||"")?"HOÀN"
-          :/Hủy/.test(parts[1]||"")?"ĐÃ HỦY":"ĐÃ NHẬN";
-        if(parts[0])body={action:"order-transition",id:parts[0],to:to,
-          reason:(fields&&(fields.reason||fields.note))||parts[1]||"Kết quả giao hàng"};
       }
+      /* Kết quả Ship + gán Vận đơn đã chạy đường thật POS/Neon
+         (0415/0426) — nhánh workflow order-transition/order-assign
+         cũ đã gỡ để không ghi hai sổ lệch nhau. */
     }catch(e){body=null;}
     if(!body)return;
     window.vitotApiFetch("/api/workflow",body).then(function(j){
-      if(j&&j.records)workflow=j;
+      if(j&&j.records&&j.orders)workflow=j;
       if(body.action==="staff-upsert"&&typeof toast==="function")
         toast("ok","Đã lưu nhân sự vào database"
           +(j&&j.neon?" Neon Nhân viên":"")

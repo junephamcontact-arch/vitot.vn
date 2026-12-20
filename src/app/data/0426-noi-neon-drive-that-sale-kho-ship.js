@@ -32,6 +32,7 @@
       reloadTimer=null;
       if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true);
       if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();
+      if(window.vitotReloadKhoStandard)window.vitotReloadKhoStandard();
       if(window.vitotFillScreenData)window.vitotFillScreenData();
     },800);
   }
@@ -368,10 +369,13 @@
 
   /* ---------- SHIP: Ví tiền + Ảnh bill đọc Neon Ship ---------- */
   var shipDataAt=0;
-  function loadShipWalletBills(){
+  function loadShipWalletBills(force){
     var u=window.VITOT_AUTH_USER||{};
     if(u.dept!=="ship"||!window.vitotApiFetch)return;
-    if(Date.now()-shipDataAt<20000)return;
+    /* Chỉ nạp Ví/Ảnh bill khi đang ở hai màn đó (hoặc bấm làm
+       mới): trước đây gọi Neon mỗi 60 giây ở mọi màn Ship. */
+    if(!force&&["tien-cua-toi","anh-bill"].indexOf(state.screen)<0)return;
+    if(!force&&Date.now()-shipDataAt<20000)return;
     shipDataAt=Date.now();
     api("/api/legacy/ship-pos/my-today?day=today").then(function(j){
       var rows=(j&&j.rows)||[];
@@ -399,6 +403,99 @@
   }
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(loadShipWalletBills);
   setInterval(loadShipWalletBills,60000);
+  document.addEventListener("click",function(){
+    setTimeout(loadShipWalletBills,80);
+  },true);
+
+  /* ---------- VẬN ĐƠN: gán/đổi/hủy gán thật ----------
+     Trước đây Điều phối chỉ sửa state cục bộ + workflow cũ
+     (order-assign) nên Ship không thấy đơn trong Đơn của tôi,
+     tải lại mất gán. Nay gọi đúng /vandon/assign (claim reserve,
+     chờ chụp ảnh như Giữ đơn) + /ship-pos/unclaim; SSE
+     pool-changed báo Ship/Admin/Vận đơn cùng nạp lại hồ. */
+  function vandonAssign(ids,shipName,prevShip){
+    var clean=(ids||[]).map(function(x){
+      return Number(String(x).replace(/\D/g,""));})
+      .filter(function(n){return /^\d{6}$/.test(String(n));});
+    if(!clean.length){toast("err","Chưa chọn đơn POS mã 6 số nào để gán");return Promise.resolve(false);}
+    if(!shipName){toast("err","Chưa chọn ship nhận đơn");return Promise.resolve(false);}
+    var doAssign=function(){
+      return api("/api/legacy/vandon/assign",
+        {orderIds:clean,shipName:shipName});
+    };
+    var chain=Promise.resolve(null);
+    if(prevShip&&prevShip!==shipName&&clean.length===1){
+      /* Đổi ship: gỡ claim cũ trước (Vận đơn/Admin gỡ hộ được),
+         rồi gán nguyên tử cho ship mới. Gán không được thì đơn
+         quay về hồ chung và báo rõ, không hiện gán giả. */
+      chain=api("/api/legacy/ship-pos/unclaim",{orderId:clean[0]});
+    }
+    return chain.then(doAssign).then(function(j){
+      var assigned=(j&&j.assigned)||[],skipped=(j&&j.skipped)||[];
+      assigned.forEach(function(id){
+        if(state.dispatchSelected)delete state.dispatchSelected[String(id)];
+      });
+      if(assigned.length)toast("ok","Đã gán "+assigned.length+" đơn cho "
+        +shipName+" — đơn đã vào Đơn của tôi của ship, chụp ảnh là mở xác nhận");
+      if(skipped.length)toast("err","Chưa gán được "+skipped.length+" đơn: "
+        +skipped.map(function(s){return s.orderId+" ("+(s.reason||"thử lại")+")";}).join(", "));
+      reloadAll();render();
+      return assigned.length>0;
+    }).catch(function(e){
+      err(e,prevShip&&prevShip!==shipName
+        ?"Chưa đổi được ship đơn "+clean[0]+" — kiểm tra lại hồ đơn"
+        :"Chưa gán được đơn cho "+shipName);
+      reloadAll();render();
+      return false;
+    });
+  }
+  function vandonUnassign(code){
+    var o=(typeof findOrder==="function")?findOrder(code):null;
+    if(!o||!o.ship){toast("err","Đơn "+code+" hiện không có ship nào đang giữ");return;}
+    var prev=o.ship;
+    openModal("Hủy gán đơn "+o.code+"?",
+      "Đơn sẽ rời Đơn của tôi của "+prev+" và quay về hồ "
+      +(o.stage==="sent"?"Chờ chuyển hàng":(typeof stageLabel==="function"?stageLabel(o):o.state||""))
+      +".",
+      '<div class="d-row"><span>Khách</span><b>'+esc(o.cust||"")+" · "+esc(o.phone||"")+"</b></div>"
+      +'<div class="d-row"><span>COD cần thu</span><b>'+esc(fmtMoney(o.cod))+"</b></div>",
+      "Hủy gán",function(){
+        var ok=document.getElementById("modalOk");
+        if(ok){ok.disabled=true;ok.textContent="Đang hủy gán…";}
+        api("/api/legacy/ship-pos/unclaim",
+          {orderId:Number(String(o.code).replace(/\D/g,""))})
+        .then(function(){
+          closeModal();
+          toast("ok","Đã hủy gán đơn "+o.code+" của "+prev+" — đơn đã quay về hồ Ship");
+          reloadAll();render();
+        }).catch(function(e){
+          closeModal();err(e,"Chưa hủy gán được đơn "+o.code);
+          reloadAll();render();
+        });
+      });
+  }
+  /* Modal Gán ship hàng loạt của demo: chặn nút Lưu, gọi backend
+     thật thay cho assignOrder cục bộ trong openDispatchBulkAssign. */
+  document.addEventListener("click",function(e){
+    var ok=e.target&&e.target.closest?e.target.closest("#modalOk"):null;
+    if(!ok)return;
+    var title=(document.getElementById("modalTitle")||{}).textContent||"";
+    if(title!=="Gán ship hàng loạt")return;
+    e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+    var shipEl=document.getElementById("f_bulkShip");
+    var ship=shipEl?shipEl.value:"";
+    var ids=(state.orders||[]).filter(function(o){
+      return state.dispatchSelected&&state.dispatchSelected[o.code]&&!o.ship;
+    }).map(function(o){return o.code;});
+    if(!ship){toast("err","Chưa chọn ship nhận loạt đơn");return;}
+    if(!ids.length){toast("err","Chưa chọn đơn nào để gán ship hàng loạt");return;}
+    ok.disabled=true;ok.textContent="Đang gán…";
+    vandonAssign(ids,ship,"").then(function(done){
+      ok.disabled=false;
+      if(done)closeModal();
+      else ok.textContent="Gán ship cho "+ids.length+" đơn";
+    });
+  },true);
 
   /* ---------- Chặn handleAct ---------- */
   if(typeof window.handleAct==="function"&&!window.__vtNeonDriveWrapped){
@@ -418,8 +515,9 @@
         }
         if(kind==="ship-refresh"){
           if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true);
-          loadShipWalletBills();return;
+          loadShipWalletBills(true);return;
         }
+        if(kind==="dispatch-unassign"){vandonUnassign(arg);return;}
         if(kind==="cod-pay-self"){
           api("/api/legacy/ship-pos/cod-deposit",{date:todayIso()})
           .then(function(j){
@@ -436,11 +534,42 @@
           if(!d||!o||o.value===""||!l||l.value===""||!n||n.value===""||!r||r.value===""){
             toast("err","Chưa đủ ngày, số đơn, lead và doanh thu, kiểm tra lại");return;
           }
-          api("/api/legacy/sale/report",{date:d.value,orders:Number(o.value),
-            leads:Number(l.value),newOrders:Number(n.value),revenue:num(r.value)})
+          var repBody={date:d.value,orders:Number(o.value),
+            leads:Number(l.value),newOrders:Number(n.value),
+            revenue:num(r.value)};
+          api("/api/legacy/sale/report",repBody)
           .then(function(){
             toast("ok","Đã lưu báo cáo ngày "+d.value.split("-").reverse().join("/")
-              +" vào Neon Sale");reloadAll();
+              +" vào Neon Sale");
+            /* Cap nhat ngay state hien thi (khong cong don: ghi de
+               dung ngay), khong keo lai db.sale toan bo chi de thay
+               so vua nhap — truoc day reloadAll bi dem 15 phut chan
+               nen so tren man cu toi 15 phut. */
+            var meName=(window.VITOT_AUTH_USER||{}).name||"";
+            state.myReports=state.myReports||{};
+            var prevRep=state.myReports[repBody.date]||{};
+            state.myReports[repBody.date]={orders:repBody.orders,
+              lead:repBody.leads,newOrders:repBody.newOrders,
+              rev:repBody.revenue,reported:true,
+              reportTime:prevRep.reportTime||"",note:prevRep.note||"",
+              edited:new Date().toISOString()};
+            (state.salePeople||[]).forEach(function(x){
+              if(x.name!==meName)return;
+              if(repBody.date===todayIso())
+                x.today={orders:repBody.orders,lead:repBody.leads,
+                  newOrders:repBody.newOrders,rev:repBody.revenue,
+                  reported:true,reportTime:(x.today||{}).reportTime||"",
+                  note:(x.today||{}).note||"",
+                  edited:new Date().toISOString(),
+                  reportId:(x.today||{}).reportId||"",
+                  reportDate:repBody.date};
+              if(x.month&&repBody.date.slice(0,7)===todayIso().slice(0,7)){
+                x.month.orders+=repBody.orders-(prevRep.orders||0);
+                x.month.lead+=repBody.leads-(prevRep.lead||0);
+                x.month.newOrders+=repBody.newOrders-(prevRep.newOrders||0);
+                x.month.rev+=repBody.revenue-(prevRep.rev||0);
+              }});
+            render();
           }).catch(function(e){err(e,"Chưa lưu được báo cáo");});
           return;
         }
@@ -463,7 +592,7 @@
           }else send(null);
           return;
         }
-        if(kind==="weigh-out"||kind==="weigh-recall"||kind==="weigh-restock"){
+        if(kind==="weigh-out"||kind==="weigh-recall"||kind==="weigh-restock"||kind==="weigh-ordered"){
           var parts=String(arg||"").split("|");
           var t=(typeof weighTicket==="function")?weighTicket(parts[0]):null;
           var line=t&&t.lines?t.lines[Number(parts[1])]:null;
@@ -472,11 +601,13 @@
             if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();return;}
           var path=kind==="weigh-out"?"/api/legacy/weigh/line/out"
             :kind==="weigh-restock"?"/api/legacy/weigh/line/restock"
+            :kind==="weigh-ordered"?"/api/legacy/weigh/line/ordered"
             :"/api/legacy/weigh/line/reweigh";
           api(path,{lineId:Number(lineId),reason:kind==="weigh-recall"?"Sale gọi lại cân":""})
           .then(function(){
             toast("ok",kind==="weigh-out"?"Kho đã báo hết hàng vào phiếu cân"
               :kind==="weigh-restock"?"Đã báo có hàng — phiếu quay về Chờ cân"
+              :kind==="weigh-ordered"?"Đã ghi đã đặt hàng vào phiếu cân"
               :"Đã gọi lại cân — Kho cân lại giúp nhé");
             if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();
           }).catch(function(e){err(e,"Chưa ghi được phiếu cân");});
@@ -553,6 +684,17 @@
     var origHook=formSaveHook;
     formSaveHook=function(name,arg,v,photoState){
       try{
+        if(name==="assign"&&arg){
+          var ao=(typeof findOrder==="function")?findOrder(arg):null;
+          var prevShip=ao?ao.ship:"";
+          if(prevShip&&prevShip===v.ship){
+            toast("err","Đơn "+arg+" đã gán cho "+v.ship+" rồi");return "stop";
+          }
+          vandonAssign([arg],v.ship,prevShip).then(function(done){
+            if(done)closeModal();
+          });
+          return "stop";
+        }
         if(name==="ot"){
           var from=v.from,to=v.to;
           var mins=function(s){var p=String(s||"").split(":");return Number(p[0])*60+Number(p[1]||0);};
@@ -574,7 +716,20 @@
           api("/api/legacy/sale/report-edit",{id:rid,date:v.date,
             orders:Number(v.orders),leads:Number(v.lead),
             newOrders:Number(v.newOrders),revenue:num(v.rev)})
-          .then(function(){toast("ok","Đã sửa báo cáo của "+arg+" (giữ vết)");reloadAll();})
+          .then(function(){toast("ok","Đã sửa báo cáo của "+arg+" (giữ vết)");
+            if(p&&p.today){var oldT=p.today;
+              p.today={orders:Number(v.orders),lead:Number(v.lead),
+                newOrders:Number(v.newOrders),rev:num(v.rev),
+                reported:true,reportTime:oldT.reportTime||"",
+                note:oldT.note||"",edited:new Date().toISOString(),
+                reportId:rid,reportDate:v.date};
+              if(p.month&&String(v.date).slice(0,7)===todayIso().slice(0,7)){
+                p.month.orders+=Number(v.orders)-(oldT.orders||0);
+                p.month.lead+=Number(v.lead)-(oldT.lead||0);
+                p.month.newOrders+=Number(v.newOrders)-(oldT.newOrders||0);
+                p.month.rev+=num(v.rev)-(oldT.rev||0);
+              }}
+            render();})
           .catch(function(e){err(e,"Chưa sửa được báo cáo");});
           return "act";
         }
@@ -622,6 +777,18 @@
         }
         if(name==="stock-in"||name==="stock-out"){
           var isIn=name==="stock-in";
+          var khoJob=window.vitotLatestPhotoJob
+            ?window.vitotLatestPhotoJob("kho"):null;
+          if(photoState&&photoState.done&&!photoState.fileId
+              &&khoJob&&!khoJob.result&&Date.now()-khoJob.at<600000){
+            toast("info","Ảnh đang lưu Drive · xong sẽ tạo phiếu kèm ảnh");
+            khoJob.promise.then(function(up){
+              photoState.fileId=up.fileId;photoState.photoUrl=up.photoUrl;
+              v.__vtPhotoWaited=true;formSaveHook(name,arg,v,photoState);
+            }).catch(function(){
+              toast("err","Ảnh chưa lưu được Drive · phiếu chưa tạo, bấm Thử lại ở thẻ ảnh rồi lưu lại");});
+            return "stop";
+          }
           var photos=(photoState&&photoState.fileId)
             ?[{fileId:photoState.fileId,url:photoState.photoUrl||photoState.url}]:[];
           api("/api/legacy/kho/slips",{type:isIn?"in":"out",
@@ -636,10 +803,11 @@
               weighings:Number(v.qty)>0&&v.unit==="kg"
                 ?[{gross:Number(v.qty),tare:0}]:[]}]})
           .then(function(j){
+            if(v.__vtPhotoWaited&&typeof closeModal==="function")closeModal();
             toast("ok","Đã tạo phiếu "+(isIn?"nhập ":"xuất ")
               +((j&&j.code)||"")+" vào Neon Kho");reloadAll();
           }).catch(function(e){err(e,"Chưa tạo được phiếu Kho");});
-          return "act";
+          return v.__vtPhotoWaited?"stop":"act";
         }
       }catch(e){err(e);return "stop";}
       return origHook(name,arg,v,photoState);
@@ -690,14 +858,30 @@
       if(isIn&&supplierEl&&!supplierEl.value.trim()){
         toast("err","Phiếu nhập phải có nhà cung cấp");supplierEl.focus();return;
       }
-      var photoInput=document.getElementById("khoPhotoCaptureInput")
-        ||document.getElementById("khoPhotoUploadInput");
+      var hasPreview=!!document.querySelector("#khoPhotoInner img");
       var photos=[];
-      document.querySelectorAll("#khoPhotoCaptureInput,#khoPhotoUploadInput")
+      if(hasPreview)document.querySelectorAll(
+        "#khoPhotoCaptureInput,#khoPhotoUploadInput")
         .forEach(function(inp){
           if(inp.dataset.vtDriveFile)photos.push({fileId:inp.dataset.vtDriveFile,
             url:inp.dataset.vtDriveUrl||""});
         });
+      if(hasPreview&&!photos.length&&window.vitotPhotoJobById){
+        var pendingJob=null;
+        document.querySelectorAll(
+          "#khoPhotoCaptureInput,#khoPhotoUploadInput")
+          .forEach(function(inp){
+            var j=window.vitotPhotoJobById(inp.dataset.vtPhotoJob);
+            if(j&&!j.result)pendingJob=j;});
+        if(pendingJob){
+          ok.disabled=true;ok.textContent="Đang lưu ảnh Drive…";
+          pendingJob.promise.then(function(){ok.disabled=false;ok.click();})
+            .catch(function(){ok.disabled=false;
+              ok.textContent=isIn?"Lưu phiếu nhập":"Lưu phiếu xuất";
+              toast("err","Ảnh chưa lưu được Drive · phiếu chưa tạo, bấm Thử lại ở thẻ ảnh rồi lưu lại");});
+          return;
+        }
+      }
       ok.disabled=true;ok.textContent="Đang lưu Neon…";
       api("/api/legacy/kho/slips",{type:isIn?"in":"out",
         warehouse:(document.getElementById("khoWarehouse")||{}).value

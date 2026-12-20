@@ -53,7 +53,7 @@
         label||"Đăng kí lịch",{},true);
     if(!window.vitotApiFetch)return;
     window.vitotApiFetch("/api/workflow",
-      {action:"schedule-register",entries:entries})
+      {action:"schedule-register",entries:entries,slim:1})
     .then(function(j){
       if(seq!==saveSeq)return;
       if(j&&j.records&&window.vitotReloadData){

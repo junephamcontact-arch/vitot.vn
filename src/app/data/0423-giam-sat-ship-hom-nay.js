@@ -297,7 +297,7 @@
     if(["giam-sat-ship","van-don-giam-sat"]
         .indexOf(state.screen)<0)return;
     load(currentPeriod());
-  },1000);
+  },5000); /* đệm số liệu 20 giây, tick 1 giây chỉ tốn pin */
   window.vitotLoadShipMonitor97=load;
   window.vitotShipMonitorRows97=rowsFor;
 })();

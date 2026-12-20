@@ -892,7 +892,7 @@ updateWeighStatus=function(t){
   else if(active.indexOf("het")>=0) t.status="Hết hàng";
   else if(active.indexOf("da-dat")>=0) t.status="Đã đặt hàng";
   else t.status="Đã cân xong";
-  t.prod=t.lines.length===1?t.lines[0].prod:t.lines[0].prod+" +"+(t.lines.length-1)+" sản phẩm";
+  t.prod=!t.lines.length?"":t.lines.length===1?t.lines[0].prod:t.lines[0].prod+" +"+(t.lines.length-1)+" sản phẩm";
   var weighed=t.lines.filter(function(l){return l.kg&&l.st!=="huy-lay";});
   t.kg=weighed.length?fmtKg(weighed.reduce(function(s,l){
     return s+Number(String(l.kg).replace(",","."));},0)):"";

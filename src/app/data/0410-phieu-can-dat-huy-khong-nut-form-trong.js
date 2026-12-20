@@ -93,7 +93,11 @@
               toast("err",(err&&err.message)
                 ||"Chưa hủy được, báo Admin");
             });
-        }else done();
+        }else{
+          delete cancelBusy[key];
+          toast("err","Phiếu chưa có mã dòng Neon — tải lại phiếu cân rồi hủy lại");
+          if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();
+        }
       });
   },true);
   window.vitotResetWeighForm=resetWeighForm;

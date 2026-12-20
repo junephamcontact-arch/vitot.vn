@@ -681,16 +681,19 @@ function invAlerts(){
 }
 function weighLineStatus(l){
   return {cho:["Chờ cân","amber"],"da-can":["Đã cân xong","green"],het:["Hết hàng","red"],
-    "da-dat":["Đã đặt hàng","blue"],"da-lay":["Đã xác nhận lấy","grey"]}[l.st]||[l.st,"grey"];
+    "da-dat":["Đã đặt hàng","blue"],"da-lay":["Đã xác nhận lấy","grey"],
+    "huy-lay":["Đã hủy","grey"]}[l.st]||[l.st,"grey"];
 }
 function updateWeighStatus(t){
   var sts=t.lines.map(function(l){return l.st;});
-  if(sts.every(function(s){return s==="da-can"||s==="da-lay";})) t.status="Đã cân xong";
+  if(sts.length&&sts.every(function(s){return s==="huy-lay";})) t.status="Đã hủy";
+  else if(sts.every(function(s){return s==="da-can"||s==="da-lay"||s==="huy-lay";})
+      &&sts.some(function(s){return s!=="huy-lay";})) t.status="Đã cân xong";
   else if(sts.indexOf("cho")>=0) t.status="Chờ cân";
   else if(sts.indexOf("het")>=0) t.status="Hết hàng";
   else if(sts.indexOf("da-dat")>=0) t.status="Đã đặt hàng";
   else t.status="Đã cân xong";
-  t.prod=t.lines.length===1?t.lines[0].prod:t.lines[0].prod+" +"+(t.lines.length-1)+" sản phẩm";
+  t.prod=!t.lines.length?"":t.lines.length===1?t.lines[0].prod:t.lines[0].prod+" +"+(t.lines.length-1)+" sản phẩm";
   var weighed=t.lines.filter(function(l){return l.kg;});
   t.kg=weighed.length?fmtKg(weighed.reduce(function(s,l){return s+Number(String(l.kg).replace(",","."));},0)):"";
   var lastKho=t.lines.filter(function(l){return l.khoBy;}).slice(-1)[0];

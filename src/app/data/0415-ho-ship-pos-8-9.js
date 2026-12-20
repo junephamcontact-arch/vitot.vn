@@ -4,7 +4,7 @@
    thiếu trường không được làm mất thông tin đơn. */
 (function(){
   "use strict";
-  var busy=false,pendingFresh=false,sig="",timer=null,lastGood=null,inFlight=null,autoReleaseSeen={},lastDiagToast=0;
+  var busy=false,pendingFresh=false,sig="",timer=null,lastGood=null,inFlight=null,autoReleaseSeen={},lastDiagToast=0,retryDelay=5000;
   function authed(){return document.body.classList.contains("authed")&&window.vitotApiFetch;}
   /* v95 GỐC HỒ TRỐNG: bản cũ chỉ nạp khi state.dept==="ship".
      Từ v66 Admin ở nguyên giao diện Admin (dept admin, màn
@@ -207,8 +207,16 @@
         return false;
       }).then(function(ok){
         busy=false;inFlight=null;
+        if(ok)retryDelay=5000;
         if(pendingFresh){pendingFresh=false;return load(true);}
-        if(!ok&&shouldLoad())setTimeout(function(){load(true);},5000);
+        /* POS/mạng lỗi: thử lại giãn dần 5→60 giây, tab ẩn thì
+           dừng (quay lại tab đã có lượt nạp riêng) — trước đây
+           retry fresh mỗi 5 giây vô hạn cộng boot mỗi 1 giây. */
+        if(!ok&&shouldLoad()&&!document.hidden){
+          var wait=retryDelay;
+          retryDelay=Math.min(60000,retryDelay*2);
+          setTimeout(function(){load(true);},wait);
+        }
         return ok;
       });
     return inFlight;
@@ -463,13 +471,20 @@
     bootTries++;
     if(shouldLoad()){
       connectEvents();
-      load(true).then(function(ok){if(ok)clearInterval(bootTimer);});
+      /* Lượt đầu tươi, các lượt chờ phiên sau dùng đệm máy chủ. */
+      load(bootTries===1).then(function(ok){if(ok)clearInterval(bootTimer);});
     }
     if(bootTries>=60)clearInterval(bootTimer);
   },1000);
   document.addEventListener("click",function(e){
     if(!viewerKind()||!authed())return;
-    if(e.target&&e.target.closest&&e.target.closest("[data-ship-tab],[data-screen]"))
-      setTimeout(function(){load(true);},50);
+    if(!e.target||!e.target.closest)return;
+    if(e.target.closest("[data-ship-tab]")){
+      setTimeout(function(){load(true);},50);return;
+    }
+    /* Chỉ nạp tươi khi màn đích là màn Ship/Vận đơn/Admin-Ship:
+       trước đây Ship/Vận đơn bấm bất kỳ màn nào cũng kéo hồ POS. */
+    if(e.target.closest("[data-screen]"))
+      setTimeout(function(){if(shipScreen())load(true);},50);
   },true);
 })();

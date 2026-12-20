@@ -9,7 +9,7 @@
    song song cả hai nguồn Neon: sổ Kho (kèm tồn cân) + danh mục
    snapshot (src=pos, blind che tồn), gộp trùng theo tên+mã. */
 (function(){
-  var timer=null,seq=0,preloaded=false;
+  var timer=null,seq=0,preloaded=false,cache={};
   function authed(){return document.body.classList.contains("authed")
     &&window.vitotApiFetch;}
   function merge(items){
@@ -22,12 +22,13 @@
       var name=i.label||i.name||"";if(!name)return;
       var code=i.sampleCode||i.sku||i.code||"";
       var key=name.toLowerCase()+"|"+String(code).toLowerCase();
-      var row=by[key]||by[name.toLowerCase()+"|"]
+      var row=by[key]||state.inventory.filter(function(x){
+          return String(x.prod||"").toLowerCase()===name.toLowerCase();})[0]
         ||{prod:name,min:0,checkedBy:"",checkTime:"",history:[]};
       row.prod=name;
-      row.unit=i.unit||row.unit||"Kg";
-      row.code=code||row.code||"";
-      row.warehouse=i.warehouse||row.warehouse||"";
+      if(!row.unit)row.unit=i.unit||"Kg";
+      if(!row.code)row.code=code;
+      if(!row.warehouse)row.warehouse=i.warehouse||"";
       if(i.actualStock!=null){row.real=i.actualStock;row.qty=i.actualStock;}
       if(i.balance!=null)row.book=i.balance;
       if(row.real==null){row.real=0;row.qty=0;}
@@ -37,6 +38,14 @@
   }
   function search(q,input){
     if(!authed())return;
+    var ck=String(q||"").trim().toLowerCase();
+    if(cache[ck]&&Date.now()-cache[ck]<20000){
+      if(input&&document.contains(input)
+          &&typeof comboRenderMenu==="function"){
+        var c0=input.closest("[data-prod-combo]");
+        if(c0)comboRenderMenu(c0,false);}
+      return;}
+    cache[ck]=Date.now();
     var my=++seq;
     var enc=encodeURIComponent(q||"");
     Promise.all([

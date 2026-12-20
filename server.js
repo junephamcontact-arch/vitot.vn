@@ -941,7 +941,16 @@ async function initConnStore() {
   }
 }
 
+let connKeyCache = null;
 function connKey() {
+  /* v2.201226.13: scryptSync rat nang CPU; truoc day moi connSave
+     (moi thao tac/snapshot) deu suy khoa lai, chan event loop.
+     Khoa khong doi trong mot tien trinh -> dem mot lan. */
+  if (connKeyCache) return connKeyCache;
+  connKeyCache = connKeyDerive();
+  return connKeyCache;
+}
+function connKeyDerive() {
   const envSecret = String(process.env.VITOT_CONNECTION_SECRET || '');
   if (envSecret.length >= 16) return crypto.scryptSync(envSecret, 'vitot-connections-v1', 32);
   if (CONN_DURABLE) return crypto.scryptSync(CONN_DB_URL, 'vitot-connections-v1', 32);
@@ -979,7 +988,22 @@ function connLoad() {
   connCache = decryptConnBox(raw);
   return connCache;
 }
+let connSaveTimer = null, connSaveDirty = false;
 function connSave() {
+  /* v2.201226.13 gop ghi ben: truoc day moi thao tac (ke ca snapshot
+     moi cu bam) ma hoa + ghi file + xep hang gui TOAN BO hop
+     (workflow+snapshot) len Neon Nhan vien, khong gop -> dot truyen
+     Neon va cham thao tac. Nay danh dau ban, ghi mot lan sau 700ms
+     im lang (ban moi nhat thang); duong can ben ngay (lich dang ki,
+     cai tien) di connSaveAndWait flush tuc thi nhu cu. */
+  connSaveDirty = true;
+  if (connSaveTimer) clearTimeout(connSaveTimer);
+  connSaveTimer = setTimeout(() => { connSaveTimer = null; connFlushSave(); }, 700);
+  if (connSaveTimer.unref) connSaveTimer.unref();
+}
+function connFlushSave() {
+  if (!connSaveDirty) return;
+  connSaveDirty = false;
   const data = connLoad();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', connKey(), iv);
@@ -1010,7 +1034,9 @@ function connSave() {
   }
 }
 async function connSaveAndWait() {
-  connSave();
+  if (connSaveTimer) { clearTimeout(connSaveTimer); connSaveTimer = null; }
+  connSaveDirty = true;
+  connFlushSave();
   await connSaveQueue;
   if (CONN_DURABLE && (!connDurableReady || connDurableError))
     throw new Error('Chưa ghi bền được vào Neon: '
@@ -3345,9 +3371,19 @@ async function neonDeptRows(c, items, dept) {
     const t = parseTableId(sc.id);
     if (/^(sessions|account_devices|settings|vitot_vn_connection_store)$/i.test(t.table)) return;
     try {
-      const cols = await neonQuery(c,
-        'SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 ORDER BY ordinal_position',
-        [t.schema, t.table], t.db || undefined);
+      /* v2.201226.13: cot bang dem theo cong+bang trong han dem du
+         lieu; truoc day moi luot lam moi deu hoi information_schema
+         tung bang (12 truy van Neon thua moi Neon). */
+      const colsKey = c.id + '|' + (t.db || '') + '|' + t.schema + '.' + t.table;
+      const colsHit = neonSchemaColsCache.get(colsKey);
+      let cols;
+      if (colsHit && Date.now() - colsHit.at <= DATA_CACHE_MS) cols = colsHit.cols;
+      else {
+        cols = await neonQuery(c,
+          'SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 ORDER BY ordinal_position',
+          [t.schema, t.table], t.db || undefined);
+        neonSchemaColsCache.set(colsKey, { at:Date.now(), cols });
+      }
       const safeCols = cols.map(r => String(r.column_name || ''))
         .filter(x => x && !NEON_SENSITIVE_COL.test(x)).slice(0, 40);
       if (!safeCols.length) return;
@@ -3373,14 +3409,19 @@ async function neonDeptDataset(c, selected, dept, preCounts) {
     if (isSystemTable(t)) return false;
     return gateDept === dept || (!gateDept && re.test(t.table));
   });
+  /* v2.201226.13: chi dem count(*) khi man xin db.tables (preCounts
+     dung chung). Man Sale/Kho/Ship truoc day van dem moi bang moi
+     luot lam moi chi de lay totalRows hien thi. */
   const tables = preCounts
     ? preCounts.filter(x => items.some(sc => String(sc.id) === String(x.id)))
-    : await neonTableCounts(c, items);
+    : null;
   const data = await neonDeptRows(c, items, dept);
   return { connId:c.id, connName:c.name || 'Neon', dept,
-    tableCount:tables.filter(x => x.ok).length,
-    errorCount:tables.filter(x => !x.ok).length + data.errors.length,
-    totalRows:tables.filter(x => x.ok).reduce((a,x) => a + x.rows, 0),
+    tableCount:tables ? tables.filter(x => x.ok).length
+      : Object.keys(data.rowsByTable).length,
+    errorCount:(tables ? tables.filter(x => !x.ok).length : 0) + data.errors.length,
+    totalRows:tables ? tables.filter(x => x.ok).reduce((a,x) => a + x.rows, 0)
+      : data.rows.length,
     rows:data.rows, rowsByTable:data.rowsByTable, errors:data.errors };
 }
 const DATA_PROVIDERS = {
@@ -3524,7 +3565,20 @@ function selectedScopesOf(c) {
     .filter(id => { const a = avail.get(id); return !a || (a.permission||'ok')==='ok'; })
     .map(id => ({ id, name:(avail.get(id)&&avail.get(id).name) || snap.get(id) || id }));
 }
-async function collectOneConnection(c, wantedKeys, force) {
+const collectInflight = new Map();
+function collectOneConnection(c, wantedKeys, force) {
+  /* v2.201226.13: nhieu nguoi/mo man dong thoi cung cum khoa chi
+     keo Neon/POS mot luot dung chung, khong keo trung tung nguoi. */
+  const k = c.id + '|' + wantedKeys.slice().sort().join(',')
+    + '|' + (c.updatedAt || '') + '|' + bangkokParts().dateKey;
+  const flying = collectInflight.get(k);
+  if (flying) return flying;
+  const p = collectOneConnectionInner(c, wantedKeys, force)
+    .finally(() => { if (collectInflight.get(k) === p) collectInflight.delete(k); });
+  collectInflight.set(k, p);
+  return p;
+}
+async function collectOneConnectionInner(c, wantedKeys, force) {
   const provider = DATA_PROVIDERS[c.type];
   const keys = provider.keys.filter(k => wantedKeys.includes(k)
     || (k==='pos.today' && wantedKeys.some(w=>w.startsWith('pos.'))));
@@ -4154,7 +4208,7 @@ async function handleWorkflow(req,res,url){
     const entries=[];
     for(const b of rawEntries){
       const date=String(b.date||'').slice(0,10);
-      const modeKey=['cty','online','parttime','off'].includes(b.modeKey)?b.modeKey:'';
+      const modeKey=['cty','online','parttime','partner','off'].includes(b.modeKey)?b.modeKey:'';
       const code=String(b.code||'').slice(0,10);
       const shift=String(b.shift||code||modeKey||'').slice(0,40);
       if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!shift)
@@ -4231,6 +4285,11 @@ async function handleWorkflow(req,res,url){
       saved.map(x=>x.name+' · '+(x.code||x.shift)).slice(0,3).join(' · '));
     try{await connSaveAndWait();}
     catch(e){return fail(503,'Chưa ghi bền được lịch vào Neon: '+e.message);}
+    /* v2.201226.13 slim: client dang ki lich khong can wfPublic
+       (records+payload snapshot rat lon) trong moi dap ghi. */
+    if(body.slim)return sendJson(req,res,201,{ok:true,record:saved[0]||null,
+      records:saved,durable:CONN_DURABLE&&connDurableReady,
+      summary:wfSummary(w)});
     return sendJson(req,res,201,{ok:true,record:saved[0]||null,records:saved,
       durable:CONN_DURABLE&&connDurableReady,...wfPublic(w,user,data)});
   }
@@ -4916,6 +4975,14 @@ async function handleWorkflow(req,res,url){
         await syncDevicePolicy(req,true,sys.security).catch(()=>null);
       }
     }
+    /* v2.201226.13 slim: snapshot luu moi thao tac; dap cu kem
+       wfPublic (toi 300 records + payload snapshot) khien moi cu
+       bam tai xuong tram KB thua. Client chi can scheduleBlocked +
+       ban ghi chung de hoan lich khi khoa. */
+    if(body.slim)return sendJson(req,res,200,{ok:true,
+      record:{id:rec.id,key:rec.key,updatedAt:rec.updatedAt},
+      scheduleBlocked,schedulePolicy:schedulePolicy(data),
+      records:scheduleBlocked?[rec]:[],summary:wfSummary(w)});
     return sendJson(req,res,200,{ok:true,record:rec,
       scheduleBlocked,schedulePolicy:schedulePolicy(data),
       ...wfPublic(w,user,data)});
@@ -6110,10 +6177,15 @@ async function handleLegacy(req,res,url){
       res.writeHead(up.status,headers);
       return res.end(req.method==='HEAD'?undefined:up.buffer);
     }
+    /* Mọi ghi làm đổi hồ/Đơn của tôi đều báo SSE: gồm proof-captured
+       (mở 4 nút) và Vận đơn gán loạt — thiếu hai đường này thì màn
+       Ship/Admin/Vận đơn còn lại giữ số cũ tới lượt poll dự phòng. */
     if(req.method==='POST'&&up.status<400
-        &&/^\/api\/ship-pos\/(claim|unclaim|confirm|outcome|bill-photo)$/.test(target.split('?')[0]))
+        &&(/^\/api\/ship-pos\/(claim|unclaim|confirm|outcome|bill-photo|proof-captured)$/.test(target.split('?')[0])
+          ||target.split('?')[0]==='/api/vandon/assign'))
       shipHubBroadcast('pool-changed',{source:'app',at:new Date().toISOString(),
-        orderId:Number(body&&body.orderId)||null});
+        orderId:Number(body&&body.orderId)
+          ||Number(body&&Array.isArray(body.orderIds)&&body.orderIds[0])||null});
     const j=Object.assign({},up.json||{});
     if(j.error) j.error=cleanAuthError(j.error,'Chưa thực hiện được, đã báo Admin.');
     return sendJson(req,res,up.status,j);

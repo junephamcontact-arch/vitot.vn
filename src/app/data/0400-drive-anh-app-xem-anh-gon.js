@@ -70,7 +70,7 @@
           return canvasBlob(canvas,"image/jpeg",Math.min(0.82,q+0.08));
         });
       }
-      var steps=[[max,0.72],[max,0.58],[1024,0.55],[896,0.5],[768,0.46]];
+      var steps=[[max,0.72],[max,0.58],[1024,0.55],[896,0.5],[768,0.46],[640,0.42],[512,0.38]];
       function next(i){
         return encode(steps[i][0],steps[i][1]).then(function(blob){
           if(!blob)throw new Error("Chưa nén được ảnh, chụp hoặc tải ảnh khác");
@@ -80,8 +80,11 @@
       }
       return next(0).then(function(blob){
         if(img.close)img.close();
-        if(blob.size>2.5*1024*1024)
-          throw new Error("Ảnh quá lớn sau khi nén, chụp/chọn ảnh nhỏ hơn");
+        /* Ảnh bill/proof gửi nhị phân ≤450KB theo chốt June:
+           bậc nén cuối vẫn vượt thì báo chụp lại, không gửi
+           ảnh phình qua đường truyền Ship. */
+        if(blob.size>target)
+          throw new Error("Ảnh chưa nén xuống được mức cho phép, chụp/chọn ảnh khác giúp nhé");
         return blob;
       },function(e){if(img.close)img.close();throw e;});
     });
@@ -241,6 +244,8 @@
       if(!kind||photoJobs[i].kind===kind)return photoJobs[i];
     return null;
   };
+  window.vitotPhotoJobById=function(id){
+    return photoJobs.filter(function(j){return j.id===id;})[0]||null;};
   window.vitotPhotoJobDone=function(job,fn){
     if(!job)return;
     if(job.result){fn(job.result,job);return;}
@@ -526,7 +531,10 @@
   if(typeof formSaveHook==="function"){
     var origHook=formSaveHook;
     formSaveHook=function(name,arg,v,photoState){
-      var job=window.vitotLatestPhotoJob();
+      var wantKind=name==="weigh-do"?"weigh"
+        :(name==="stock-in"||name==="stock-out")?"kho"
+        :name==="promo"?"sale-promo":null;
+      var job=wantKind?window.vitotLatestPhotoJob(wantKind):null;
       if(job&&!job.result&&Date.now()-job.at<600000){
         window.vitotPhotoJobDone(job,function(up){
           if(photoState){photoState.url=up.viewUrl;photoState.fileId=up.fileId;
@@ -539,7 +547,8 @@
           if(typeof renderScreen==="function")renderScreen({preserve:true});
         });
       }
-      if(lastUpload&&Date.now()-lastUpload.at<600000){
+      if(lastUpload&&(!wantKind||lastUpload.kind===wantKind)
+          &&Date.now()-lastUpload.at<600000){
         if(photoState&&(photoState.done||photoState.url)){
           photoState.url=lastUpload.viewUrl;
           photoState.fileId=lastUpload.fileId;

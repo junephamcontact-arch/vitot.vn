@@ -12,7 +12,7 @@
    Không đổi giao diện demo; chỉ điền đúng state demo sẵn có. */
 (function(){
   "use strict";
-  var weighSig="",notifSig="",weighBusy=false,notifBusy=false,
+  var weighSig="",notifSig="",weighBusy=false,notifBusy=false,remindMs=30000,lastNotifAt=0,
     submitBusy=false,ackBusy={},prevLines={},seenUnacked={},
     lastSpeakAt=0,firstWeigh=true,firstNotif=true,audioReady=false,pendingWeigh=[],
     weighRev=0,lastHeartbeatAt=0;
@@ -95,12 +95,15 @@
       old.setAttribute("role","link");old.tabIndex=0;
       old.setAttribute("aria-label","Mở phiếu chờ cân");
       old.addEventListener("click",function(){
+        var t0=pendingWeigh[0];
+        if(window.__vtWeighFilter&&t0){
+          window.__vtWeighFilter.tab="cho";
+          window.__vtWeighFilter.q=t0.id;}
         if(typeof go==="function")go("phieu-can");
       });
       old.addEventListener("keydown",function(e){
         if(e.key==="Enter"||e.key===" "){
-          e.preventDefault();
-          if(typeof go==="function")go("phieu-can");
+          e.preventDefault();old.click();
         }
       });
     }
@@ -187,9 +190,10 @@
     }else state.notifUnread=unread;
     return unread;
   }
-  function loadNotifs(){
+  function loadNotifs(force){
     if(!authed()||notifBusy)return Promise.resolve();
-    notifBusy=true;
+    if(!force&&Date.now()-lastNotifAt<10000)return Promise.resolve();
+    lastNotifAt=Date.now();notifBusy=true;
     return window.vitotApiFetch("/api/legacy/messages")
       .then(applyMessages)
       .catch(function(){})
@@ -204,7 +208,7 @@
       .then(function(j){
         /* Chỉ tin badge 0 khi máy chủ xác nhận còn 0 chưa đọc;
            tải lại từ Neon để chứng minh không sống lại. */
-        return loadNotifs().then(function(){
+        return loadNotifs(true).then(function(){
           if(j&&Number(j.unread)>0)
             toast("warn","Còn "+j.unread+" thông báo chưa đọc");
           else toast("ok","Đã đọc tất cả thông báo");
@@ -223,7 +227,7 @@
     paintNotifDom(notifListRef().filter(function(x){
       return x.unread;}).length);
     return window.vitotApiFetch("/api/legacy/messages/read",
-      {row:item.row}).then(loadNotifs)
+      {row:item.row}).then(function(){return loadNotifs(true);})
       .catch(function(e){
         item.unread=true;
         paintNotifDom(notifListRef().filter(function(x){
@@ -285,7 +289,7 @@
     if(dept==="kho"&&unacked.length){
       var fresh=unacked.filter(function(t){
         return !seenUnacked[t.id];});
-      var due=Date.now()-lastSpeakAt>30000;
+      var due=Date.now()-lastSpeakAt>remindMs;
       if(fresh.length||due){
         lastSpeakAt=Date.now();
         var t0=unacked[0];
@@ -374,6 +378,8 @@
       var j=res[0]||{};
       if(j.unchanged){firstWeigh=false;return;}
       if(j.weighRev)weighRev=Number(j.weighRev)||weighRev;
+      if(j.cfg&&Number(j.cfg.remindSec)>0)
+        remindMs=Math.max(3000,Number(j.cfg.remindSec)*1000);
       if(j.dbReady===false){
         if(firstWeigh)toast("err",
           "Chưa kết nối được dữ liệu cân, báo Admin");
@@ -382,7 +388,8 @@
       var tickets=mapWeigh(j.requests||[]);
       var sig=JSON.stringify(tickets.map(function(t){
         return [t.id,t.ackBy,t.lines.map(function(l){
-          return [l.lineId,l.rawStatus,l.kg,l.photoFileId||l.photoUrl||""];})];}));
+          return [l.lineId,l.rawStatus,l.kg,l.photoFileId||l.photoUrl||"",
+            l.cancelReason||"",l.order||"",l.khoBy||""];})];}));
       announceWeigh(tickets);
       window.__vtWeighNeonLoaded=true;
       /* Nguồn duy nhất Neon Kho: banner và tab/danh sách cùng
@@ -534,8 +541,7 @@
           ||photoState.url)||"";
         var photoJob=window.vitotLatestPhotoJob
           ?window.vitotLatestPhotoJob("weigh"):null;
-        var hasLocalPhoto=!!(photoState&&photoState.done
-          &&(photoState.url||photoJob));
+        var hasLocalPhoto=!!(photoState&&photoState.done&&photoState.url);
         if(!hasLocalPhoto){
           toast("err","Cần chụp ảnh cân rõ sản phẩm và số cân");
           return "stop";}
@@ -550,6 +556,10 @@
               +String(kg).replace(".",",")+" kg"
               +(photoPending?" · ảnh đang lưu Drive nền"
                 :" · đã báo Sale "+t.sale));
+            if(photoPending&&photoJob&&photoJob.promise)
+              photoJob.promise.catch(function(){
+                toast("err","Phiếu cân đã lưu kg, ảnh chưa gắn được Drive · "
+                  +"bấm Thử lại ở thẻ ảnh để gắn vào phiếu "+t.id);});
             if(photoPending&&photoJob&&window.vitotPhotoJobDone){
               window.vitotPhotoJobDone(photoJob,function(up){
                 window.vitotApiFetch("/api/legacy/weigh/line/photo",
@@ -584,8 +594,12 @@
     if(Date.now()-lastWeighPoll<gap)return;
     lastWeighPoll=Date.now();loadWeigh();
   }
+  var lastStartAt=0;
   function start(){
     if(!authed())return;
+    /* focus + visibilitychange thuong ban cung luc: mot luot thoi. */
+    if(Date.now()-lastStartAt<5000)return;
+    lastStartAt=Date.now();
     loadWeigh();loadNotifs();
   }
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(start);
@@ -597,8 +611,12 @@
     if(!document.hidden)start();
   });
   window.addEventListener("focus",start);
-  new MutationObserver(function(){injectAckButtons();})
-    .observe(document.body,{childList:true,subtree:true});
+  var ackInjectQueued=false;
+  new MutationObserver(function(){
+    if(ackInjectQueued)return;ackInjectQueued=true;
+    requestAnimationFrame(function(){ackInjectQueued=false;
+      injectAckButtons();});
+  }).observe(document.body,{childList:true,subtree:true});
   window.vitotLoadWeighNeon=loadWeigh;
   window.vitotLoadNotifsNeon=loadNotifs;
 })();

@@ -433,8 +433,8 @@ function productCatalog(){
   var out=(state.inventory||[]).map(function(x){
     var c=byName[x.prod]||[];
     return {value:x.prod,label:x.prod,code:x.code||c[1]||"",unit:x.unit,warehouse:x.warehouse||"",
-      stock:x.real,min:x.min,price:c[3]||0,
-      search:x.prod+" "+(c[1]||"")+" "+x.unit};
+      sampleCode:x.code||c[1]||"",stock:x.real,min:x.min,price:c[3]||0,
+      search:x.prod+" "+(x.code||"")+" "+(c[1]||"")+" "+x.unit};
   });
   cat.forEach(function(c){
     if(!out.some(function(p){return p.value===c[0];}))
@@ -489,7 +489,8 @@ function comboNormOption(o){
       stock:null,min:null,price:0,meta:"",search:String(o)};
   return {value:String(o.value!=null?o.value:(o.label||"")),
     label:String(o.label!=null?o.label:(o.value||"")),
-    code:o.code||"",unit:o.unit||"",
+    code:o.code||"",unit:o.unit||"",warehouse:o.warehouse||"",
+    sampleCode:o.sampleCode||o.code||"",
     stock:o.stock!=null?o.stock:null,
     min:o.min!=null?o.min:null,price:o.price||0,
     meta:o.meta||"",
@@ -751,6 +752,8 @@ function comboSelect(combo,opt,focusNext){
   input.setAttribute("data-code",opt.code||"");
   input.setAttribute("data-unit",opt.unit||"");
   input.setAttribute("data-price",opt.price||"");
+  input.setAttribute("data-warehouse",opt.warehouse||"");
+  input.setAttribute("data-sample-code",opt.sampleCode||opt.code||"");
   var clear=combo.querySelector("[data-prod-clear]");
   if(clear) clear.hidden=false;
   var field=combo.closest(".field");
@@ -774,7 +777,7 @@ function comboClear(combo,focus){
   input.setAttribute("data-selected","");
   input.setAttribute("data-code","");
   input.setAttribute("data-unit","");
-  input.setAttribute("data-price","");
+  input.setAttribute("data-price","");input.setAttribute("data-warehouse","");input.setAttribute("data-sample-code","");
   var clear=combo.querySelector("[data-prod-clear]");
   if(clear) clear.hidden=true;
   comboUpdateMeta(combo,null);
@@ -879,12 +882,14 @@ document.addEventListener("input",function(e){
     input.setAttribute("data-code",exact.code||"");
     input.setAttribute("data-unit",exact.unit||"");
     input.setAttribute("data-price",exact.price||"");
+    input.setAttribute("data-warehouse",exact.warehouse||"");
+    input.setAttribute("data-sample-code",exact.sampleCode||exact.code||"");
     comboUpdateMeta(combo,exact);
   }else{
     input.setAttribute("data-selected","");
     input.setAttribute("data-code","");
     input.setAttribute("data-unit","");
-    input.setAttribute("data-price","");
+    input.setAttribute("data-price","");input.setAttribute("data-warehouse","");input.setAttribute("data-sample-code","");
     comboUpdateMeta(combo,null);
   }
   var clear=combo.querySelector("[data-prod-clear]");
