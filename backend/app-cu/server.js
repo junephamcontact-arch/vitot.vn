@@ -14394,7 +14394,7 @@ function shipClaimMethod(c) {
   if (m === 'scan' || m === 'reserve') return m;
   return shipClaimPicked(c) ? 'scan' : 'reserve';
 }
-function shipClaimProofRequired(c) { return !!c && shipClaimMethod(c) === 'reserve' && !shipClaimPicked(c); }
+function shipClaimProofRequired(c) { return false; } /* v2.201226.4 June: nút kết quả đã hiện là đủ điều kiện xác nhận, bỏ chặn ảnh bằng chứng đơn giữ bằng nút */
 function shipClaimPubFields(c) {
   return {
     claimMethod: shipClaimMethod(c), proofRequired: shipClaimProofRequired(c),
@@ -17030,8 +17030,8 @@ function shipHistStatusOf(r) {
   if (r.ended_at && Number(r.pos_status) === POS_ST_SHIPPED) return { key: 'pos-shipped', label: 'Đã gửi hàng trên POS' };
   if (r.ended_at) return { key: 'ended', label: 'Kết thúc / thất bại' };
   const method = String(r.claim_method || '') || ((String(r.picked_at || '') || r.hold_from_status === null || r.hold_from_status === undefined) ? 'scan' : 'reserve');
-  if (method === 'reserve' && !String(r.picked_at || '')) return { key: 'holding', label: 'Giữ đơn chờ ảnh bằng chứng' };
-  if (method === 'reserve') return { key: 'holding', label: 'Đã có ảnh bằng chứng' };
+  if (method === 'reserve' && !String(r.picked_at || '')) return { key: 'holding', label: 'Giữ đơn' };
+  if (method === 'reserve') return { key: 'holding', label: 'Giữ đơn' };
   return { key: 'holding', label: 'Quét trực tiếp' };
 }
 function shipHistPub(r, includeGeo) {
@@ -17046,7 +17046,7 @@ function shipHistPub(r, includeGeo) {
     pickedAt: String(r.picked_at || ''), pickedDate: String(r.picked_date || ''),
     holdStage: String(r.picked_at || '') || r.hold_from_status === null || r.hold_from_status === undefined ? 'picked' : 'reserved',
     claimMethod: String(r.claim_method || '') || ((String(r.picked_at || '') || r.hold_from_status === null || r.hold_from_status === undefined) ? 'scan' : 'reserve'),
-    proofRequired: (String(r.claim_method || '') === 'reserve' || (!String(r.claim_method || '') && !String(r.picked_at || '') && r.hold_from_status !== null && r.hold_from_status !== undefined)) && !String(r.picked_at || ''),
+    proofRequired: false, /* v2.201226.4 bỏ chặn ảnh bằng chứng */
     proofPhotoId: r.proof_photo_id == null ? null : Number(r.proof_photo_id), proofFileId: String(r.proof_file_id || ''),
     proofAt: String(r.proof_at || ''), proofDate: String(r.proof_date || ''),
     receivedDate: String(r.claimed_date || r.ship_confirmed_date || ''),
@@ -17786,9 +17786,6 @@ async function shipOfflineClaim({ req, user, shopId, orderId, geo }) {
   }
   if (cur && cur.shipId === user.id) {
     await shipClaimLegacyStage(cur);
-    if (shipClaimProofRequired(cur)) {
-      return { status: 409, body: { error: 'Đơn này bạn giữ bằng nút Giữ đơn — quét mã không thay được ảnh bằng chứng. Vào Đơn của tôi chụp ảnh bằng chứng, ảnh lưu xong mới hiện nút thao tác.', code: 'PROOF_REQUIRED', ...shipClaimPubFields(cur) } };
-    }
     const alreadyPicked = shipClaimPicked(cur);
     const pickedAt = alreadyPicked ? (String(cur.pickedAt || '') || String(cur.at || '')) : new Date().toISOString();
     if (!alreadyPicked) {
@@ -17895,9 +17892,7 @@ async function shipOfflineOutcome({ req, user, shopId, orderId, targetStatus, ou
     return { status: 400, body: { error: 'Đơn chưa được bạn quét nhận — hãy quét nhận đơn trước rồi mới xác nhận khi POS đang lỗi kết nối.' } };
   }
   await shipClaimLegacyStage(held);
-  if (!shipClaimPicked(held)) {
-    return { status: 409, body: { error: shipClaimProofRequired(held) ? 'Đơn giữ bằng nút Giữ đơn chưa có ảnh bằng chứng đã lưu — chụp ảnh bằng chứng trong Đơn của tôi, ảnh lưu xong mới đặt kết quả được.' : 'Đơn mới giữ chỗ — hãy quét mã trên gói để xác nhận đã cầm hàng trước khi đặt kết quả.', code: shipClaimProofRequired(held) ? 'PROOF_REQUIRED' : 'NOT_PICKED' } };
-  }
+  /* v2.201226.4: không chặn kết quả vì thiếu ảnh bằng chứng. */
   const at = new Date().toISOString();
   let row = qRow;
   if (!row && dbConfigured('ship') && !emergencyActive('ship')) {
@@ -28790,11 +28785,6 @@ async function adminRevFlows(tk) {
       if (cur && cur.shipId === user.id) {
         await shipClaimLegacyStage(cur);
         const wasPicked = shipClaimPicked(cur);
-        if (!reserveOnly && shipClaimProofRequired(cur)) {
-          return send(res, 409, { error: Number(card.status) === POS_ST_PACKING
-            ? 'Kho chưa đóng xong. Đơn này bạn giữ bằng nút Giữ đơn — khi POS sang Chờ chuyển hàng, vào Đơn của tôi chụp ảnh bằng chứng; quét mã không thay được ảnh.'
-            : 'Đơn này bạn giữ bằng nút Giữ đơn — quét mã không thay được ảnh bằng chứng. Vào Đơn của tôi chụp ảnh bằng chứng, ảnh lưu xong mới hiện nút thao tác.', code: 'PROOF_REQUIRED', ...shipClaimPubFields(cur) });
-        }
         if (!reserveOnly && !wasPicked && Number(card.status) === POS_ST_PACKING) {
           return send(res, 400, { error: 'Kho chưa đóng xong — đơn còn Đang đóng hàng, chưa quét xác nhận nhận hàng được.', code: 'PACKING' });
         }
@@ -28834,9 +28824,6 @@ async function adminRevFlows(tk) {
         const holder = insClaim.existing;
         if (holder && holder.shipId === user.id) {
           await shipClaimLegacyStage(holder);
-          if (!reserveOnly && shipClaimProofRequired(holder)) {
-            return send(res, 409, { error: 'Đơn này bạn giữ bằng nút Giữ đơn — quét mã không thay được ảnh bằng chứng. Vào Đơn của tôi chụp ảnh bằng chứng, ảnh lưu xong mới hiện nút thao tác.', code: 'PROOF_REQUIRED', ...shipClaimPubFields(holder) });
-          }
           let racePickedAt = String(holder.pickedAt || '');
           {
             const raceHist = await shipHistRecordClaim({ shopId, orderId, shipId: user.id, shipName: user.name, at: holder.at, card, geo, holdFromStatus: holder.holdFromStatus, pickedAt: racePickedAt, claimMethod: shipClaimMethod(holder), proofPhotoId: holder.proofPhotoId, proofFileId: holder.proofFileId, proofAt: holder.proofAt });
@@ -28861,7 +28848,7 @@ async function adminRevFlows(tk) {
          chính; lỗi không đảo ngược claim — xem shipnoteAfterClaim). */
       if (!reserveOnly) await shipnoteAfterClaimBg(histRow, card); /* v179: chỉ chờ đánh dấu hàng chờ, ghi POS/ghi chú nền */
       else { shipnoteAfterHoldBg(histRow); shipPosQueueReplaySoon(); }
-      return send(res, 200, { ok: true, picked: !reserveOnly, pickedAt, claimMethod, proofRequired: reserveOnly, proofPhotoId: null, proofAt: '', posQueue: reserveOnly ? '' : 'pending', order: { ...card, claimedAt: at, claimedBy: { id: user.id, name: user.name }, holdFromStatus: Number(card.status), pickedAt, holdStage: reserveOnly ? 'reserved' : 'picked', claimMethod, proofRequired: reserveOnly, proofPhotoId: null, proofAt: '', posQueue: reserveOnly ? '' : 'pending' } });
+      return send(res, 200, { ok: true, picked: !reserveOnly, pickedAt, claimMethod, proofRequired: false, proofPhotoId: null, proofAt: '', posQueue: reserveOnly ? '' : 'pending', order: { ...card, claimedAt: at, claimedBy: { id: user.id, name: user.name }, holdFromStatus: Number(card.status), pickedAt, holdStage: reserveOnly ? 'reserved' : 'picked', claimMethod, proofRequired: false, proofPhotoId: null, proofAt: '', posQueue: reserveOnly ? '' : 'pending' } });
     } catch (e) {
       /* .76: lỗi KẾT NỐI tới MCP → chuyển đường ngoại tuyến: app
          ghi nhận mã + lượt giữ, ghi bù khi POS thông lại. Lỗi khác
@@ -29225,8 +29212,8 @@ async function adminRevFlows(tk) {
     }
     if (held) {
       await shipClaimLegacyStage(held);
-      await shipClaimRepairProof(held); /* v190 ảnh chụp muộn ở Đã gửi hàng mở 4 nút */
-      if (!shipClaimPicked(held)) return send(res, 409, { error: shipClaimProofRequired(held) ? 'Đơn giữ bằng nút Giữ đơn chưa có ảnh bằng chứng đã lưu — chụp ảnh bằng chứng trong Đơn của tôi, ảnh lưu xong mới đặt kết quả được.' : 'Đơn mới giữ chỗ — hãy quét mã trên gói để xác nhận đã cầm hàng trước khi đặt kết quả.', code: shipClaimProofRequired(held) ? 'PROOF_REQUIRED' : 'NOT_PICKED' });
+      await shipClaimRepairProof(held);
+      /* v2.201226.4: nút đã hiện (POS Đã gửi hàng) là xác nhận được, không cần ảnh bằng chứng. */
     }
     /* .76: đơn đã có kết quả ghi trong app đang chờ ghi POS (bấm
        ngoại tuyến trước đó) → bấm lại là trùng vô hại: kích hoạt
@@ -29501,8 +29488,8 @@ async function adminRevFlows(tk) {
     }
     if (held) {
       await shipClaimLegacyStage(held);
-      await shipClaimRepairProof(held); /* v190 ảnh chụp muộn ở Đã gửi hàng mở 4 nút */
-      if (!shipClaimPicked(held)) return send(res, 409, { error: shipClaimProofRequired(held) ? 'Đơn giữ bằng nút Giữ đơn chưa có ảnh bằng chứng đã lưu — chụp ảnh bằng chứng trong Đơn của tôi, ảnh lưu xong mới đặt kết quả được.' : 'Đơn mới giữ chỗ — hãy quét mã trên gói để xác nhận đã cầm hàng trước khi đặt kết quả.', code: shipClaimProofRequired(held) ? 'PROOF_REQUIRED' : 'NOT_PICKED' });
+      await shipClaimRepairProof(held);
+      /* v2.201226.4: nút đã hiện (POS Đã gửi hàng) là xác nhận được, không cần ảnh bằng chứng. */
     }
     /* .76: kết quả đã ghi trong app đang chờ ghi POS → bấm lại
        cùng kết quả là trùng vô hại; kết quả khác → chặn. */
