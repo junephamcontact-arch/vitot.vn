@@ -1,4 +1,6 @@
-/* v2.201226.16: nhãn thông báo song song; bỏ chữ phụ giải thích. */
+/* v2.201226.16: nhãn thông báo song song; bỏ chữ phụ giải thích.
+   v2.201226.19: không ẩn .cfg-text vì class này được gắn lên
+   nhãn chính (tiêu đề, nút, tên bộ phận) trên toàn app. */
 .notif-card .notif-meta,.vt-nc-item .vt-nc-meta{
   display:flex!important;flex-direction:row!important;
   flex-wrap:wrap!important;align-items:center!important;
@@ -10,5 +12,5 @@
 }
 .notif-card h4{margin-bottom:0!important}
 .hint,.field-hint,.login-hint,.vt-imp-note,.bill-note,
-.admin-note,.vt-role-note,.reg-note,.cfg-text,.vt-rchart-note,
+.admin-note,.vt-role-note,.reg-note,.vt-rchart-note,
 .empty p,.vt-nc-empty p{display:none!important}
