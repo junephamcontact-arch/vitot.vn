@@ -22,18 +22,37 @@
     var m=(e&&e.message)||"Chưa thực hiện được, đã báo Admin";
     if(typeof toast==="function")toast("err",(prefix?prefix+": ":"")+m);
   }
-  var reloadTimer=null;
-  function reloadAll(){
-    /* v2.201226.3 tối ưu truyền Neon: không force tải toàn bộ
-       db.*+workflow sau mỗi thao tác; gộp 800ms, chỉ làm tươi
-       hồ Ship/phiếu cân đúng bộ phận đang mở. */
+  var reloadTimer=null,reloadScopes={};
+  function reloadAll(scope){
+    /* Selective theo đúng thao tác vừa làm, gộp 800ms (nhiều
+       scope trong một nhịp thì chạy mỗi scope một lượt):
+       ship = hồ POS + ví/bill (tự chặn theo màn), kho = tồn/
+       phiếu Kho, sale = OT/lịch Sale, attendance = chấm công,
+       weigh = phiếu cân. Trước đây mọi thao tác (kể cả phiếu
+       Kho, OT Sale) đều kéo tươi hồ Ship POS + cân + Kho +
+       fillScreenData (hết đệm 15 phút là full load db.*). */
+    if(!scope)scope=state.dept==="kho"?"kho"
+      :state.dept==="sale"?"sale":"ship";
+    reloadScopes[scope]=1;
     if(reloadTimer)return;
     reloadTimer=setTimeout(function(){
       reloadTimer=null;
-      if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true);
-      if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();
-      if(window.vitotReloadKhoStandard)window.vitotReloadKhoStandard();
-      if(window.vitotFillScreenData)window.vitotFillScreenData();
+      var sc=reloadScopes;reloadScopes={};
+      if(sc.ship){
+        if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true);
+        loadShipWalletBills(false);
+      }
+      if(sc.weigh&&window.vitotLoadWeighNeon)
+        window.vitotLoadWeighNeon();
+      if(sc.kho&&window.vitotReloadKhoStandard)
+        window.vitotReloadKhoStandard();
+      if(sc.sale){
+        if(window.vitotReloadSaleStandard)
+          window.vitotReloadSaleStandard();
+        else if(window.vitotReloadData)window.vitotReloadData("sale");
+      }
+      if(sc.attendance&&window.vitotReloadData)
+        window.vitotReloadData("attendance");
     },800);
   }
   function render(){ if(typeof renderScreen==="function")renderScreen({preserve:true}); }
@@ -73,8 +92,8 @@
           toast(j&&j.verified?"ok":"info",j&&j.verified
             ?"Đã ghi Đã nhận đơn "+code+" lên POS + sổ Ship"
             :"Đã ghi nhận đơn "+code+" — POS chưa đổi trạng thái, app đang ghi bù tự động");
-          render();reloadAll();
-        }).catch(function(e){closeModal();err(e,"Chưa ghi được kết quả đơn "+code);reloadAll();});
+          render();reloadAll("ship");
+        }).catch(function(e){closeModal();err(e,"Chưa ghi được kết quả đơn "+code);reloadAll("ship");});
       });
   }
   function shipOutcome(code,label){
@@ -120,8 +139,8 @@
           toast(j&&j.verified?"ok":"info",j&&j.verified
             ?"Đã ghi "+label+" đơn "+code+" lên POS + sổ Ship"
             :"Đã ghi nhận "+label+" đơn "+code+" — POS chưa đổi trạng thái, app đang ghi bù tự động");
-          render();reloadAll();
-        }).catch(function(e){closeModal();err(e,"Chưa ghi được kết quả đơn "+code);reloadAll();});
+          render();reloadAll("ship");
+        }).catch(function(e){closeModal();err(e,"Chưa ghi được kết quả đơn "+code);reloadAll("ship");});
       });
   }
 
@@ -277,7 +296,7 @@
         toast("ok",wasLocked
           ?"Ảnh đơn "+code+" đã gắn Drive/Neon — 4 nút xác nhận POS đã mở"
           :"Ảnh đơn "+code+" đã lưu Drive");
-        render();reloadAll();
+        render();reloadAll("ship");
         return j;
       }).catch(function(e){
         job.uploadRunning=false;
@@ -439,13 +458,13 @@
         +shipName+" — đơn đã vào Đơn của tôi của ship, chụp ảnh là mở xác nhận");
       if(skipped.length)toast("err","Chưa gán được "+skipped.length+" đơn: "
         +skipped.map(function(s){return s.orderId+" ("+(s.reason||"thử lại")+")";}).join(", "));
-      reloadAll();render();
+      reloadAll("ship");render();
       return assigned.length>0;
     }).catch(function(e){
       err(e,prevShip&&prevShip!==shipName
         ?"Chưa đổi được ship đơn "+clean[0]+" — kiểm tra lại hồ đơn"
         :"Chưa gán được đơn cho "+shipName);
-      reloadAll();render();
+      reloadAll("ship");render();
       return false;
     });
   }
@@ -467,10 +486,10 @@
         .then(function(){
           closeModal();
           toast("ok","Đã hủy gán đơn "+o.code+" của "+prev+" — đơn đã quay về hồ Ship");
-          reloadAll();render();
+          reloadAll("ship");render();
         }).catch(function(e){
           closeModal();err(e,"Chưa hủy gán được đơn "+o.code);
-          reloadAll();render();
+          reloadAll("ship");render();
         });
       });
   }
@@ -581,7 +600,7 @@
             .then(function(j){
               toast("ok",act==="in"?"Đã vào ca "+((j.today||{}).in||"")
                 :"Đã ra ca "+((j.today||{}).out||""));
-              reloadAll();render();
+              reloadAll("attendance");render();
             }).catch(function(e){err(e,act==="in"?"Chưa vào ca được":"Chưa ra ca được");});
           };
           if(navigator.geolocation){
@@ -625,7 +644,7 @@
               decision:kind==="approve-suggest"?"approved":"rejected",note:note||""})
             .then(function(){
               toast("ok",kind==="approve-suggest"?"Đã duyệt đề xuất nhập"
-                :"Đã từ chối đề xuất nhập");reloadAll();
+                :"Đã từ chối đề xuất nhập");reloadAll("kho");
             }).catch(function(e){err(e,"Chưa xử lí được đề xuất");});
           };
           if(kind==="reject-suggest"){
@@ -650,7 +669,7 @@
             :api("/api/legacy/sale/ot/approve",
               {id:oid,decision:kind==="ot-approve"?"approved":"rejected"});
           call.then(function(){
-            toast("ok","Đã xử lí OT vào Neon Sale");reloadAll();
+            toast("ok","Đã xử lí OT vào Neon Sale");reloadAll("sale");
           }).catch(function(e){err(e,"Chưa xử lí được OT");});
           return;
         }
@@ -667,7 +686,7 @@
               if(!v){toast("err","Chưa nhập lý do");return;}
               closeModal();
               api("/api/legacy/kho/slips/void",{code:slip.id,reason:v.reason})
-              .then(function(){toast("ok","Đã hủy phiếu "+slip.id);reloadAll();})
+              .then(function(){toast("ok","Đã hủy phiếu "+slip.id);reloadAll("kho");})
               .catch(function(e){err(e,"Chưa hủy được phiếu");});
             });
           return;
@@ -702,7 +721,7 @@
           if(!(hours>0)){toast("err","Giờ OT chưa đúng");return "stop";}
           api("/api/legacy/sale/ot",{date:v.day,hours:hours,reason:v.why||"",
             mode:/online/i.test(v.mode||"")?"online":"office"})
-          .then(function(){toast("ok","Đã đăng ký OT vào Neon Sale");reloadAll();})
+          .then(function(){toast("ok","Đã đăng ký OT vào Neon Sale");reloadAll("sale");})
           .catch(function(e){err(e,"Chưa đăng ký được OT");});
           return "act";
         }
@@ -746,7 +765,7 @@
             .then(function(j){
               toast("ok","Đã xác nhận lấy + trừ kho"
                 +(j&&j.deductSlipCode?" · phiếu xuất "+j.deductSlipCode:""));
-              if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();reloadAll();
+              if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();reloadAll("kho");
             }).catch(function(e){err(e,"Chưa xác nhận lấy được");});
           };
           if(reqId&&v.order){
@@ -760,7 +779,7 @@
           var exp=v.expect||v.date||todayIso();
           api("/api/legacy/kho/proposals",{productName:v.prod,qty:Number(v.qty),
             unit:v.unit,expectedDate:exp,supplier:v.supplier||"",note:v.why||""})
-          .then(function(){toast("ok","Đã gửi đề xuất nhập vào Neon Kho");reloadAll();})
+          .then(function(){toast("ok","Đã gửi đề xuất nhập vào Neon Kho");reloadAll("kho");})
           .catch(function(e){err(e,"Chưa gửi được đề xuất");});
           return "act";
         }
@@ -771,7 +790,7 @@
             lines:[{name:v.prod,counted:Number(v.real)}]})
           .then(function(j){
             toast("ok","Đã tạo phiếu kiểm "+((j&&j.code)||"")+" vào Neon Kho");
-            reloadAll();
+            reloadAll("kho");
           }).catch(function(e){err(e,"Chưa tạo được phiếu kiểm");});
           return "act";
         }
@@ -805,7 +824,7 @@
           .then(function(j){
             if(v.__vtPhotoWaited&&typeof closeModal==="function")closeModal();
             toast("ok","Đã tạo phiếu "+(isIn?"nhập ":"xuất ")
-              +((j&&j.code)||"")+" vào Neon Kho");reloadAll();
+              +((j&&j.code)||"")+" vào Neon Kho");reloadAll("kho");
           }).catch(function(e){err(e,"Chưa tạo được phiếu Kho");});
           return v.__vtPhotoWaited?"stop":"act";
         }
@@ -900,7 +919,7 @@
         closeModal();
         toast("ok","Đã tạo phiếu "+(isIn?"nhập ":"xuất ")
           +((j&&j.code)||"")+" · "+lines.length+" dòng vào Neon Kho");
-        reloadAll();
+        reloadAll("kho");
       }).catch(function(er){
         ok.disabled=false;ok.textContent=isIn?"Lưu phiếu nhập":"Lưu phiếu xuất";
         err(er,"Chưa tạo được phiếu Kho");

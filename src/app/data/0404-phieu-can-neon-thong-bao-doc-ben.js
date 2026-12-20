@@ -590,12 +590,22 @@
   }
 
   var lastWeighPoll=0;
+  function realtimeOn(){
+    return typeof window.vitotRealtimeConnected==="function"
+      &&window.vitotRealtimeConnected("weigh");
+  }
   function tick(){
     if(!authed()||document.hidden)return;
-    /* v99: màn cân/Kho 4s giữ loa; màn khác Sale 10s, Admin 20s. */
+    /* v99: màn cân/Kho 4s giữ loa; màn khác Sale 10s, Admin 20s.
+       Realtime (0435 scope weigh) đang nối thì delta tự gọi
+       loadWeigh ngay khi phiếu đổi, poll chỉ còn lưới an toàn:
+       Kho 30s (vẫn kịp nhịp loa nhắc 30s), Sale 60s, khác 120s.
+       Realtime đứt thì tick 4s kế tiếp về nhịp cũ ngay. */
     var onWeigh=/can|kho/.test(String(state.screen||""));
     var gap=onWeigh||state.dept==="kho"?4000
       :state.dept==="sale"?10000:20000;
+    if(realtimeOn())gap=onWeigh||state.dept==="kho"?30000
+      :state.dept==="sale"?60000:120000;
     if(Date.now()-lastWeighPoll<gap)return;
     lastWeighPoll=Date.now();loadWeigh();
   }
@@ -610,7 +620,13 @@
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(start);
   setInterval(tick,4000);
   setInterval(function(){
-    if(authed()&&!document.hidden)loadNotifs();
+    if(!authed()||document.hidden)return;
+    /* Realtime scope notifs đang nối: thông báo mới tự về qua
+       delta, poll giãn 30s -> 120s làm lưới an toàn. Đứt
+       realtime thì lượt 30s kế tiếp poll như cũ. Lượt loadNotifs
+       đích danh (đọc/đã cân xong) không bị giãn này chặn. */
+    if(realtimeOn()&&Date.now()-lastNotifAt<120000)return;
+    loadNotifs();
   },30000);
   document.addEventListener("visibilitychange",function(){
     if(!document.hidden)start();

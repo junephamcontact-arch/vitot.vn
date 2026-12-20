@@ -434,6 +434,7 @@
     if(eventSource||!window.EventSource||!authed())return;
     eventSource=new EventSource("/api/ship-pos/events");
     eventSource.addEventListener("hello",function(e){
+      window.__vtShipSseOk=true;
       eventRetry=1000;
       if(timer){clearInterval(timer);timer=null;}
       try{var j=JSON.parse(e.data||"{}");
@@ -449,6 +450,7 @@
     });
     eventSource.addEventListener("pool-changed",scheduleFresh);
     eventSource.onerror=function(){
+      window.__vtShipSseOk=false;
       if(eventSource){eventSource.close();eventSource=null;}
       if(!timer)timer=setInterval(function(){load(false);},15000);
       setTimeout(connectEvents,eventRetry);

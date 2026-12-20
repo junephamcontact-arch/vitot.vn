@@ -135,8 +135,13 @@
     period=period||"today";
     if(!window.vitotApiFetch)return Promise.resolve(null);
     if(busy[period])return busy[period];
+    /* Realtime scope ship-monitor hoặc SSE hồ Ship đang nối:
+       delta gọi load(period,true) đích danh nên poll nền giãn
+       đệm 20s -> 60s (4 API/lượt). Đứt cả hai thì về 20s. */
+    var monTtl=(typeof window.vitotRealtimeConnected==="function"
+      &&window.vitotRealtimeConnected("ship"))?60000:20000;
     if(!force&&cache[period]
-        &&Date.now()-cache[period].at<20000)
+        &&Date.now()-cache[period].at<monTtl)
       return Promise.resolve(cache[period]);
     if(!force&&lastTry[period]
         &&Date.now()-lastTry[period]<5000)
@@ -485,6 +490,7 @@
      20 giây/lần, đổi kỳ nạp đúng kỳ đó. */
   setInterval(function(){
     if(typeof state==="undefined")return;
+    if(document.hidden)return; /* tab ẩn không kéo 4 API giám sát */
     if(!document.body.classList.contains("authed"))return;
     if(["giam-sat-ship","van-don-giam-sat"]
         .indexOf(state.screen)<0)return;

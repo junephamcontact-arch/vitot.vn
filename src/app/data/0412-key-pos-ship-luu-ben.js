@@ -117,7 +117,7 @@
         renderScreen({preserve:true});
         /* Tải lại dữ liệu nhân sự thật ngay để trạng thái sau reload
            là trạng thái máy chủ, không phải trạng thái local. */
-        if(window.vitotReloadData)window.vitotReloadData();
+        if(window.vitotReloadData)window.vitotReloadData("people");
       }).catch(function(e){
         setBusy(false);note("Chưa lưu được: "+e.message);
         toast("err","Chưa lưu được Key POS: "+e.message);

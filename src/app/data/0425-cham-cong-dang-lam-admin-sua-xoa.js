@@ -303,7 +303,7 @@
   function refreshAfterSave(){
     cache.at=0;
     loadWorking(true);
-    if(window.vitotReloadData)window.vitotReloadData();
+    if(window.vitotReloadData)window.vitotReloadData("attendance");
     if(typeof renderPreservingScroll==="function")
       renderPreservingScroll();
     else if(typeof renderScreen==="function")
@@ -514,10 +514,18 @@
 
   /* Bảng đang mở thì làm mới nhẹ 20 giây để người vừa vào/ra ca
      tự hiện/biến mất; không gọi khi tab ẩn hoặc đang mở hộp sửa. */
+  var lastWorkingPoll=0;
   setInterval(function(){
     if(document.hidden||!canSeeTeam())return;
     if(!document.querySelector("[data-vt-working-att]"))return;
     if(document.querySelector("#scrim.on"))return;
+    /* Realtime scope attendance đang nối: vào/ra ca tự về qua
+       delta (vitotReloadWorkingAttendance), poll giãn 20s ->
+       60s. Đứt realtime thì tick 20s kế tiếp poll như cũ. */
+    var rt=typeof window.vitotRealtimeConnected==="function"
+      &&window.vitotRealtimeConnected("attendance");
+    if(rt&&Date.now()-lastWorkingPoll<60000)return;
+    lastWorkingPoll=Date.now();
     loadWorking(true);
   },20000);
   if(window.vitotWhenAuthed)

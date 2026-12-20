@@ -131,7 +131,14 @@
        60 giay la du (may chu van chan ghi khi khoa) — giam poll
        cho moi tai khoan mo app ca ngay. */
     var onSched=/lich|cham-cong|dang-ki/.test(String(state.screen||""));
-    if(!onSched&&Date.now()-loadedAt<60000)return;
+    /* Realtime scope schedule đang nối: Admin khóa/mở lịch tự về
+       qua delta (vitotLoadSchedulePolicy), poll giãn màn lịch
+       15s -> 60s, màn khác 60s -> 180s. Đứt realtime thì tick
+       15s kế tiếp về nhịp cũ; máy chủ vẫn là chốt cuối chặn ghi. */
+    var rt=typeof window.vitotRealtimeConnected==="function"
+      &&window.vitotRealtimeConnected("schedule");
+    var gap=rt?(onSched?60000:180000):(onSched?0:60000);
+    if(Date.now()-loadedAt<gap)return;
     loadPolicy(true);
   },15000);
   schedBannerHTML=function(){

@@ -608,6 +608,218 @@ function isDirectorUser(user) {
     && !isTrueAdmin(user);
 }
 
+/* ===== Realtime delta SSE dùng chung: GET /api/realtime/events =====
+   Mọi user đã đăng nhập (mọi bộ phận) đều mở được. Server chỉ đẩy
+   TÍN HIỆU nhỏ {seq,scope,action,dept,at,count} khi một mutation
+   workflow/actions/settings/schedule/legacy thành công — không tên
+   khách, SĐT, tiền, PIN/key hay nội dung bản ghi. Client nhận scope
+   rồi tự tải lại đúng phần dữ liệu theo quyền của mình.
+   - Lọc bộ phận: mỗi scope có audience; Admin-like nhận mọi scope
+     thường, scope adminOnly (cài đặt bảo mật/phân quyền, dashboard/
+     audit legacy) chỉ Admin thật.
+   - Chống burst: gộp mutation cùng scope+audience trong 300ms
+     thành một event kèm count (shared-state ghi mỗi thao tác);
+     client đọc chậm bị cắt thay vì dồn bộ đệm.
+   - Heartbeat comment 25s; vòng đệm 200 event phát lại phần lỡ
+     khi EventSource nối lại kèm Last-Event-ID. */
+const rtClients = new Set();
+const rtPending = new Map(); // scope|audience -> {event, timer}
+const rtRing = [];           // {seq, frame, depts, adminOnly}
+let rtSeq = 0;
+const RT_COALESCE_MS = 300;
+const RT_MAX_CLIENTS = 600;
+const RT_MAX_PER_USER = 6;
+
+function rtCleanAction(v) {
+  const s = String(v || '').toLowerCase().replace(/[^a-z0-9/_-]+/g, '-')
+    .replace(/^-+|-+$/g, '').slice(0, 60);
+  return s || 'update';
+}
+function rtAudience(client, depts, adminOnly) {
+  if (adminOnly) return client.trueAdmin;
+  if (client.adminLike) return true;
+  return depts === '*' || (Array.isArray(depts) && depts.includes(client.dept));
+}
+function rtFlush(key) {
+  const p = rtPending.get(key); if (!p) return;
+  rtPending.delete(key);
+  const e = p.event; e.seq = ++rtSeq;
+  const payload = { seq:e.seq, scope:e.scope, action:e.action, dept:e.dept,
+    at:new Date().toISOString(), count:e.count, ...(e.extra || {}) };
+  const frame = 'id: ' + e.seq + '\nevent: delta\ndata: '
+    + JSON.stringify(payload) + '\n\n';
+  rtRing.push({ seq:e.seq, frame, depts:e.depts, adminOnly:e.adminOnly });
+  if (rtRing.length > 200) rtRing.splice(0, rtRing.length - 200);
+  for (const c of [...rtClients]) {
+    if (!rtAudience(c, e.depts, e.adminOnly)) continue;
+    try {
+      if (c.res.writableLength > 262144) { c.res.destroy(); rtClients.delete(c); continue; }
+      c.res.write(frame);
+    } catch { rtClients.delete(c); }
+  }
+}
+function rtBroadcast(scope, action, actorDept, depts, extra, adminOnly) {
+  const aud = adminOnly ? 'admin'
+    : depts === '*' ? '*' : [...new Set(depts)].sort().join(',');
+  const key = scope + '|' + aud;
+  const old = rtPending.get(key);
+  if (old) { // burst: gộp vào event đang chờ, không kéo dài hạn 300ms
+    old.event.count++;
+    old.event.action = rtCleanAction(action);
+    old.event.dept = actorDept || old.event.dept;
+    if (extra) old.event.extra = extra;
+    return;
+  }
+  const timer = setTimeout(() => rtFlush(key), RT_COALESCE_MS);
+  timer.unref();
+  rtPending.set(key, { timer, event:{ scope, action:rtCleanAction(action),
+    dept:actorDept || '', count:1, extra:extra || null,
+    depts:adminOnly ? [] : (depts === '*' ? '*' : [...new Set(depts)]),
+    adminOnly:!!adminOnly } });
+}
+/* Suy scope + audience từ action workflow / section settings /
+   đường legacy. Trả null = không phát (đọc, đăng nhập, xem PIN...).
+   Bộ phận người thao tác luôn nằm trong audience để máy khác của
+   chính họ cũng cập nhật. */
+function rtScopeOf(info) {
+  const own = info.dept || '';
+  const withOwn = depts => [...new Set([...depts, own].filter(Boolean))];
+  if (info.kind === 'workflow') {
+    const act = String(info.action || '');
+    if (/^record-/.test(act))
+      return String(info.collection || '') === 'shared-state'
+        ? { scope:'shared-state', action:act, depts:'*' }
+        : { scope:'record', action:act, depts:withOwn(['hcns']) };
+    const table = [
+      [/^order-/, 'orders', ['sale','kho','vandon','ship','thungan','ketoan','shopee']],
+      [/^weigh-/, 'weigh', ['sale','kho']],
+      [/^schedule-/, 'schedule', ['hcns']],
+      [/^attendance/, 'attendance', ['hcns']],
+      [/^staff-/, 'hr-staff', ['hcns']],
+      [/^contract-/, 'hr-contract', ['hcns']],
+      [/^payroll-/, 'hr-payroll', ['hcns','ketoan','ketoan-th']],
+      [/^leave-/, 'leave', ['hcns']],
+      [/^improvement-/, 'improvement', '*'],
+      [/^proposal-/, 'proposal', '*'],
+      [/^default-mode-/, 'schedule', '*']
+    ];
+    for (const [re, scope, depts] of table)
+      if (re.test(act))
+        return { scope, action:act, depts:depts === '*' ? '*' : withOwn(depts) };
+    return { scope:'workflow', action:act, depts:withOwn([]) };
+  }
+  if (info.kind === 'actions')
+    return { scope:'actions', action:info.action, depts:withOwn([]) };
+  if (info.kind === 'settings') {
+    if (!info.changed) return null; // lưu không đổi gì = không mutation
+    const section = rtCleanAction(info.section);
+    return section === 'business'
+      ? { scope:'settings', action:'settings-save', depts:'*', extra:{ section } }
+      : { scope:'settings', action:'settings-save', depts:[], adminOnly:true, extra:{ section } };
+  }
+  if (info.kind === 'schedule')
+    return { scope:'schedule-policy', action:info.open ? 'open' : 'lock',
+      depts:'*', extra:{ open:!!info.open } };
+  if (info.kind === 'legacy') {
+    const seg = String(info.target || '').replace(/^\/api\//, '')
+      .split('/').filter(Boolean);
+    const head = seg[0] || '';
+    if (['login','logout','session','pin-reset','loc-gate','internal','me']
+        .includes(head)) return null;
+    const joined = seg.join('/');
+    if (joined === 'staff/pin/reveal' || joined === 'staff/pos-key/check')
+      return null; // đọc PIN/kiểm key: không phát tín hiệu
+    /* Action chỉ giữ đoạn chữ ngắn (bỏ id số/chuỗi dài) — payload
+       không lộ mã đơn/bản ghi. */
+    const action = seg.filter(s => /^[a-z][a-z0-9-]{0,23}$/.test(s))
+      .slice(0, 3).join('/') || 'legacy';
+    const table = {
+      'ship-pos':['ship-orders',['ship','vandon','kho','thungan','ketoan']],
+      'ship-home':['ship-orders',['ship','vandon','kho','thungan','ketoan']],
+      vandon:['ship-orders',['ship','vandon','kho','thungan','ketoan']],
+      delivery:['ship-orders',['ship','vandon','kho','thungan','ketoan']],
+      kho:['kho',['kho','sale','vandon']],
+      weigh:['weigh',['kho','sale']],
+      sale:seg[1] === 'schedule' ? ['schedule',['hcns']] : ['sale',['sale','mkt']],
+      'work-schedule':['schedule',['hcns']],
+      att:seg[1] === 'mode' ? ['schedule',['hcns']] : ['attendance',['hcns']],
+      staff:['hr-staff',['hcns']],
+      emergency:['cod',['thungan','ketoan','ketoan-th','ship']],
+      'pos-sync':['shopee',['shopee','sale']],
+      drive:['photo',[]]
+    };
+    if (['settings','dashboard','audit','admin'].includes(head))
+      return { scope:head === 'settings' ? 'settings' : 'admin',
+        action, depts:[], adminOnly:true };
+    const hit = table[head];
+    if (hit) return { scope:hit[0], action, depts:withOwn(hit[1]) };
+    return { scope:'legacy-' + rtCleanAction(head), action, depts:withOwn([]) };
+  }
+  return null;
+}
+/* Bọc res.end ở router cho các đường ghi: handler gắn req.__rt
+   (action/section/target + bộ phận) khi đã rõ mutation; đáp thành
+   công (hoặc force khi dữ liệu đã lưu nhưng đồng bộ lỗi 502) mới
+   phát delta — lỗi 4xx/5xx không phát. */
+function rtWatch(req, res) {
+  if (!['POST','PUT','PATCH','DELETE'].includes(req.method)) return;
+  const end = res.end.bind(res);
+  let done = false;
+  res.end = (...args) => {
+    if (!done) {
+      done = true;
+      try {
+        const info = req.__rt;
+        const ok = res.statusCode >= 200 && res.statusCode < 400;
+        if (info && (ok || info.force)) {
+          const s = rtScopeOf(info);
+          if (s) rtBroadcast(s.scope, s.action, info.dept,
+            s.depts, s.extra, s.adminOnly);
+        }
+      } catch {}
+    }
+    return end(...args);
+  };
+}
+async function handleRealtimeEvents(req, res) {
+  const sess = getSession(req);
+  if (!sess) return sendJson(req, res, 401, { error:'Chưa đăng nhập.', code:'NO_SESSION' });
+  const user = await resolveSessionUser(req, sess).catch(() => null);
+  if (!user) return sendJson(req, res, 401,
+    { error:'Phiên đã hết hạn, nhập PIN để đăng nhập lại.', code:'SESSION_EXPIRED' });
+  const uid = String(user.id || (user.name + '|' + user.dept));
+  let mine = 0;
+  for (const c of rtClients) if (c.uid === uid) mine++;
+  if (rtClients.size >= RT_MAX_CLIENTS || mine >= RT_MAX_PER_USER)
+    return sendJson(req, res, 429,
+      { error:'Đang có quá nhiều kết nối cập nhật, thử lại sau.' });
+  res.writeHead(200, { 'Content-Type':'text/event-stream; charset=utf-8',
+    'Cache-Control':'no-store', Connection:'keep-alive',
+    'X-Accel-Buffering':'no', 'X-Content-Type-Options':'nosniff' });
+  const client = { res, uid, dept:user.dept,
+    adminLike:isAdminLike(user), trueAdmin:isTrueAdmin(user) };
+  rtClients.add(client);
+  res.write('retry: 3000\n');
+  res.write('event: hello\ndata: ' + JSON.stringify({
+    seq:rtSeq, dept:user.dept, at:new Date().toISOString() }) + '\n\n');
+  const lastId = Number(req.headers['last-event-id']) || 0;
+  if (lastId > 0)
+    for (const r of rtRing)
+      if (r.seq > lastId && rtAudience(client, r.depts, r.adminOnly))
+        res.write(r.frame);
+  const close = () => rtClients.delete(client);
+  req.on('close', close); res.on('close', close);
+}
+const rtHeartbeat = setInterval(() => {
+  for (const c of [...rtClients]) {
+    try {
+      if (c.res.writableLength > 65536) { c.res.destroy(); rtClients.delete(c); continue; }
+      c.res.write(': ping\n\n');
+    } catch { rtClients.delete(c); }
+  }
+}, 25000);
+rtHeartbeat.unref();
+
 /* v87: online thật theo heartbeat phiên đăng nhập. Chỉ giữ trong
    bộ nhớ máy chủ, khóa bằng băm token; không ghi Neon/POS, không
    lưu PIN/token. Máy chủ khởi động lại thì các máy đang mở tự
@@ -4203,6 +4415,8 @@ async function handleWorkflow(req,res,url){
   if(req.method!=='POST')return sendJson(req,res,405,{error:'Method not allowed'});
   let body; try{body=await readBody(req, 256 * 1024);}catch(e){return sendJson(req,res,400,{error:e.message});}
   const act=String(body.action||'');
+  req.__rt={kind:'workflow',action:act,dept:user.dept,
+    collection:String(body.collection||'').slice(0,40)};
   const now=new Date().toISOString();
   const fail=(st,msg)=>sendJson(req,res,st,{ok:false,error:msg});
   if(act==='order-create'){
@@ -5202,6 +5416,7 @@ async function handleActions(req,res,url){
   if(req.method!=='POST')return sendJson(req,res,405,{error:'Method not allowed'});
   let body; try{body=await readBody(req);}catch(e){return sendJson(req,res,400,{error:e.message});}
   const kind=String(body.kind||'').slice(0,80), label=String(body.label||kind).slice(0,200);
+  req.__rt={kind:'actions',action:kind,dept:user.dept};
   if(!kind)return sendJson(req,res,400,{ok:false,error:'Thiếu loại hành động.'});
   if(body.confirm!==true&&/del|xoa|huy|reject/i.test(kind))
     return sendJson(req,res,400,{ok:false,error:'Hành động xóa/hủy cần xác nhận trước.'});
@@ -5439,6 +5654,7 @@ async function handleSchedulePolicy(req,res){
   wfLog(w,user,"schedule-policy",body.open?"Mở đăng kí lịch":"Khóa đăng kí lịch","Admin bật/tắt trực tiếp");
   connAudit(user,body.open?"Mở đăng kí lịch":"Khóa đăng kí lịch",null,"Admin bật/tắt trực tiếp");
   await connSaveAndWait();
+  req.__rt={kind:'schedule',dept:user.dept,open:body.open,force:true};
   /* Đồng bộ backend cũ qua kênh nội bộ (v63): trước đây mượn
      token Admin gọi schedule-window, tài khoản June Quản trị +
      vai trò Admin có thể bị backend cũ từ chối im lặng nên
@@ -5567,6 +5783,9 @@ async function handleSystemSettings(req,res,url){
   /* v84: chỉ trả thành công sau khi kho bền Neon ghi xong; lỗi ghi
      phải hiện rõ thay vì giao diện báo đã lưu rồi tải lại mất. */
   const storage=await connSaveAndWait();
+  /* Đã lưu thật: phát delta kể cả khi đồng bộ backend lỗi 502 ở dưới. */
+  req.__rt={kind:'settings',dept:user.dept,section,
+    changed:changed.length,force:changed.length>0};
   if(section==="security")await syncDevicePolicy(req,true,{
     deviceRegister:settings.security.deviceRegister,
     shipDeviceExempt:settings.security.shipDeviceExempt}).catch(()=>null);
@@ -6379,6 +6598,7 @@ async function handleLegacy(req,res,url){
       endpoints:LEGACY_DEPT_ENDPOINTS[user.dept]||[]});
   }
   const target=url.pathname.replace(/^\/api\/legacy/,'/api')+(url.search||'');
+  req.__rt={kind:'legacy',dept:user.dept,target:target.split('?')[0]};
   if(req.method!=='GET' && req.method!=='HEAD' && !WRITES_ENABLED && target!=='/api/staff/pin/reveal'){
     return sendJson(req,res,423,{ok:false,code:'WRITES_LOCKED',
       error:'Đang khóa ghi khẩn cấp (VITOT_WRITES=0), chưa ghi dữ liệu.'});
@@ -6667,7 +6887,13 @@ const server = http.createServer((req, res) => {
       if(!res.headersSent)sendJson(req,res,500,{ok:false,error:'Webhook chưa xử lí được.'});});
     return;
   }
+  if (url.pathname === '/api/realtime/events' && req.method === 'GET') {
+    handleRealtimeEvents(req,res).catch(err=>{console.error('[realtime-events]',err&&err.message);
+      if(!res.headersSent)sendJson(req,res,500,{error:'Chưa mở được cập nhật trực tiếp.'});});
+    return;
+  }
   if (url.pathname.startsWith('/api/legacy/')) {
+    rtWatch(req, res);
     handleLegacy(req, res, url).catch(err => {
       console.error('[legacy]', err && err.message);
       if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
@@ -6682,6 +6908,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === '/api/workflow') {
+    rtWatch(req, res);
     neonFeatureCtx.run('Luồng vận hành', () => handleWorkflow(req, res, url)).catch(err => {
       console.error('[workflow]', err && err.message);
       if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
@@ -6689,6 +6916,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === '/api/actions') {
+    rtWatch(req, res);
     handleActions(req, res, url).catch(err => {
       console.error('[actions]', err && err.message);
       if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
@@ -6696,6 +6924,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === '/api/schedule-policy') {
+    rtWatch(req, res);
     handleSchedulePolicy(req,res).catch(err=>{console.error('[schedule-policy]',err&&err.message);if(!res.headersSent)sendJson(req,res,500,{error:'Chưa thực hiện được, đã báo Admin.'});});
     return;
   }
@@ -6707,6 +6936,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === '/api/settings') {
+    rtWatch(req, res);
     handleSystemSettings(req, res, url).catch(err => {
       console.error('[settings]', err && err.message);
       if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });

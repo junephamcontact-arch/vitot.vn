@@ -329,7 +329,7 @@
     if(!roster.length){
       toast("err","Chưa tải được danh sách nhân sự, thử lại sau ít giây");
       if(typeof window.vitotReloadData==="function")
-        window.vitotReloadData();
+        window.vitotReloadData("people");
       return;
     }
     /* Dựng select riêng để value là mã nhân sự thật,

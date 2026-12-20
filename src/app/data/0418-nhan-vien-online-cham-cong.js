@@ -32,10 +32,17 @@
       });
     });
   }
+  function realtimeOn(){
+    return typeof window.vitotRealtimeConnected==="function"
+      &&window.vitotRealtimeConnected("online");
+  }
   function heartbeat(force){
     if(!authUser()||beatBusy)return;
     var now=Date.now();
-    if(!force&&now-lastBeat<18000)return;
+    /* Realtime đang nối: heartbeat giãn 18s -> 30s, vẫn dưới nửa
+       TTL presence 75s phía máy chủ nên không bị coi offline.
+       Đứt realtime về 18s. Force (focus/hiện tab) không giãn. */
+    if(!force&&now-lastBeat<(realtimeOn()?30000:18000))return;
     lastBeat=now; beatBusy=true;
     apiJson("/api/auth/presence",{method:"POST",body:{
       dept:state.dept,screen:state.screen,doing:screenTitle()
@@ -53,7 +60,10 @@
   function fetchOnline(force){
     if(!canSeeOnline()||presenceState.loading)return;
     var now=Date.now();
-    if(!force&&now-lastFetch<8000)return;
+    /* 0435 chưa có scope online nên chỉ giãn nhẹ 8s -> 25s khi
+       realtime nối (heartbeat người khác cũng 18-30s mới đổi);
+       đứt realtime về 8s như cũ. */
+    if(!force&&now-lastFetch<(realtimeOn()?25000:8000))return;
     lastFetch=now; presenceState.loading=true;
     apiJson("/api/auth/presence").then(function(j){
       state.onlineUsers=(j.users||[]).map(function(u){

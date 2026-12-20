@@ -166,6 +166,29 @@
           ||state.dept==="ship"||state.dept==="vandon"))
       window.vitotLoadShipPool89(true);
   }
+  /* Refresh đúng phần Sale sau thao tác OT/lịch: chỉ kéo
+     sale?part=ot + part=schedule, không kéo hồ Ship/phiếu cân/
+     Kho như reloadAll cũ. Tự chặn bộ phận không liên quan. */
+  var saleLoadFlight=null;
+  window.vitotReloadSaleStandard=function(){
+    if(!authed())return Promise.resolve();
+    if(["sale","admin","giamdoc","quantri","hcns"].indexOf(state.dept)<0
+        &&me().dept!=="sale")return Promise.resolve();
+    if(saleLoadFlight)return saleLoadFlight;
+    saleLoadFlight=Promise.all([
+      window.vitotApiFetch("/api/legacy/sale?part=schedule")
+        .then(applySchedule).catch(function(){}),
+      window.vitotApiFetch("/api/legacy/sale?part=ot")
+        .then(function(j){if(j)applySchedule({ot:j.ot,
+          staffShifts:j.staffShifts});}).catch(function(){})
+    ]).then(function(){
+      saleLoadFlight=null;
+      if(typeof renderPreservingScroll==="function"
+          &&!document.querySelector(".modal.open,#modal.open"))
+        renderPreservingScroll();
+    });
+    return saleLoadFlight;
+  };
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(loadStandard);
   setTimeout(loadStandard,1500);
 

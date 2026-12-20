@@ -15,6 +15,17 @@
 
   var TTL=15*60*1000, loadedDept="", loadedAt=0, loading=false;
   var datasets={}, workflow=null, saveTimer=null, applying=false;
+  /* Realtime (0435) đang nối thì các poll nền giãn nhịp, chỉ còn
+     lưới an toàn; đứt realtime thì poll về nhịp cũ ngay (fallback).
+     Scope "ship" tính cả SSE hồ Ship POS (0415). Chưa có realtime
+     (diag chưa có/connected=false) thì luôn false = nhịp cũ. */
+  if(typeof window.vitotRealtimeConnected!=="function"){
+    window.vitotRealtimeConnected=function(scope){
+      if(scope==="ship"&&window.__vtShipSseOk===true)return true;
+      var d=window.__vtRealtimeDiag;
+      return !!(d&&d.connected===true);
+    };
+  }
   function norm(s){return String(s||"").toLowerCase()
     .normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d")
     .replace(/[^a-z0-9]+/g," ").trim();}
@@ -505,7 +516,11 @@
     return fileId?"/api/legacy/photo-file?kind="+encodeURIComponent(kind)
       +"&fileId="+encodeURIComponent(fileId)+"&size=view":"";
   }
-  function applyDbDepartments(){
+  function applyDbDepartments(sel){
+    /* sel=null: áp tất cả (full load). sel={key:1}: chỉ áp đúng
+       dataset vừa kéo tươi — không áp lại dataset cũ của bộ phận
+       khác đè lên số vừa sửa cục bộ (vd báo cáo Sale vừa lưu). */
+    if(!sel||sel["db.sale"]){
     /* Sale Neon: báo cáo thật -> salePeople/myReports, chương trình -> promos. */
     var reports=dbTable("db.sale","sale_reports");
     if(reports.length){
@@ -549,6 +564,8 @@
       return {name:r.name||d.name||"",price:num(d.price),salePrice:num(d.salePrice||d.sale_price),
         img:d.img||"",from:r.starts_on||d.from||"",to:r.ends_on||d.to||"",
         status:r.is_off?"Đã tắt":"Đang chạy",note:r.condition||d.note||"",by:d.by||""};});
+    }
+    if(!sel||sel["db.kho"]){
     /* Kho Neon: phiếu + dòng phiếu + tồn snapshot. */
     var slips=dbTable("db.kho","kho_slips"), lines=dbTable("db.kho","kho_slip_lines");
     if(slips.length&&!window.__vtKhoSlipsApiLoaded){
@@ -627,6 +644,8 @@
         status:t.status,khoBy:t.khoBy,lines:t.lines.map(function(l){
           return [l.prod,l.st==="da-can"?"Đã cân "+l.kg+" kg":"Chưa cân"];})};});
     }
+    }
+    if(!sel||sel["db.ship"]||sel["db.kho"]){
     /* Ship Neon: đơn + claim -> orders/KPI/COD. */
     var shipOrders=dbTable("db.ship","orders");
     if(!shipOrders.length)shipOrders=dbTable("db.kho","pos_received_orders")
@@ -660,6 +679,7 @@
           .reduce(function(s,o){return s+num(o.cod);},0);
         SNAP.label="Dữ liệu thật · Neon Ship";
       }catch(e){}
+    }
     }
   }
   function applyWorkflow(){
@@ -869,7 +889,15 @@
           return x.id!=="ds1"&&x.name!=="COD ship nộp";}));
     }
   }
-  function applyAll(){
+  function applyAll(opts){
+    /* opts=null: full load, áp tất cả như cũ. opts={keys:{...},
+       workflow:bool}: selective — chỉ áp phần vừa kéo tươi.
+       Snapshot/workflow cũ KHÔNG áp lại khi không kéo workflow,
+       tránh ghi đè số vừa sửa cục bộ bằng bản snapshot cũ. */
+    var sel=opts&&opts.keys?opts.keys:null;
+    var wf=!sel||!!opts.workflow;
+    function has(){for(var i=0;i<arguments.length;i++)
+      if(!sel||sel[arguments[i]])return true;return false;}
     applying=true;
     try{
       var me=window.VITOT_AUTH_USER||{};
@@ -888,9 +916,15 @@
          applyPeople chạy trước rồi snapshot ghi đè ktRoster/staffList
          nên xóa nhân sự xong load lại dòng vừa xóa sống lại, phải
          tải trang mới thấy đúng. Nay người thật thắng snapshot. */
-      applySnapshots();
-      applyPeople(); applyAttendance(); applySchedule();
-      applyLeaveContractsPayroll(); applyNotifications();
+      if(wf)applySnapshots();
+      if(has("hr.people","db.nhanvien"))applyPeople();
+      /* Chấm công/lịch chỉ áp khi dataset của nó vừa kéo tươi;
+         phần workflow.schedule vẫn áp trong applyWorkflow. */
+      if(has("hr.attendance"))applyAttendance();
+      if(has("hr.schedule"))applySchedule();
+      if(has("hr.leave","hr.contracts","hr.payroll"))
+        applyLeaveContractsPayroll();
+      if(has("hr.notifications","hr.reminders"))applyNotifications();
       /* Bia mộ xóa mềm thắng mọi danh sách snapshot còn sót. */
       try{
         var deletedStaff=((workflow&&workflow.hr&&workflow.hr.staff)||[])
@@ -913,8 +947,8 @@
          phải theo giá trị đã lưu, không báo chưa lưu giả. */
       try{ if(typeof syncSettingsDraftFromSaved==="function")
         syncSettingsDraftFromSaved(); }catch(e){}
-      applyPos();
-      var inbox=datasets["inbox.pages"];
+      if(has("pos.today","pos.shopee"))applyPos();
+      var inbox=has("inbox.pages")?datasets["inbox.pages"]:null;
       if(inbox&&!inbox.missing&&Array.isArray(inbox.pages)&&inbox.pages.length
          &&Array.isArray(state.mktChannels)&&!state.mktChannels.length){
         state.mktChannels=inbox.pages.map(function(pg,i){
@@ -922,7 +956,9 @@
             budget:0,spend:0,lead:0,orders:0,rev:0,cat:"chay",
             st:"Đã kết nối Inbox",tone:"green"};});
       }
-      applyDbDepartments(); applyWorkflow(); applyFinance();
+      applyDbDepartments(sel);
+      if(wf)applyWorkflow();
+      if(wf||has("pos.today"))applyFinance();
       try{
         var me2=window.VITOT_AUTH_USER||{};
         if(state.dept==="sale"&&me2.name
@@ -1295,7 +1331,7 @@
             me.role=rec.role||body.role;renderNav();
           }
         }
-        load(true);
+        window.vitotReloadData("people");
       }
     }).catch(function(e){
       if(body.action==="staff-upsert"&&typeof toast==="function")
@@ -1491,7 +1527,7 @@
         renderScreen({preserve:true});
         toast("ok","Đã xóa mềm "+person.name+" · "+deptLabel(person.dept)
           +" · lịch sử vẫn được giữ");
-        load(true);
+        window.vitotReloadData("people");
       }).catch(function(e){
         busy=false; btn.disabled=false;
         btn.querySelector(".btn-label").textContent="Xóa nhân sự";
@@ -1582,22 +1618,51 @@
     return keys;
   }
   var loadQueued=false,retryTimer=null,loadPromise=null;
-  function load(force){
+  function queueLoad(sel){
+    if(loadQueued===true)return; /* full đã xếp: thắng mọi selective */
+    if(!sel){loadQueued=true;return;}
+    if(!loadQueued)loadQueued={keys:[],workflow:false,settings:false};
+    (sel.keys||[]).forEach(function(k){
+      if(loadQueued.keys.indexOf(k)<0)loadQueued.keys.push(k);});
+    loadQueued.workflow=loadQueued.workflow||!!sel.workflow;
+    loadQueued.settings=loadQueued.settings||!!sel.settings;
+  }
+  function flushQueue(){
+    if(!loadQueued)return;
+    var q=loadQueued;loadQueued=false;
+    setTimeout(function(){
+      if(q===true)load(true);else load(true,q);},0);
+  }
+  /* load(force): full như cũ. load(true,sel): selective — chỉ kéo
+     đúng dataset sel.keys (+workflow/settings nếu sel yêu cầu),
+     gộp vào datasets đang có, chỉ áp phần vừa kéo. Selective
+     không chạm mốc đệm 15 phút của full load. */
+  function load(force,sel){
     if(!document.body.classList.contains("authed"))return Promise.resolve();
-    if(loading){if(force)loadQueued=true;return loadPromise||Promise.resolve();}
-    if(!force&&loadedDept===state.dept&&Date.now()-loadedAt<TTL){
+    if(sel&&!Object.keys(datasets).length)sel=null; /* chưa full: nạp đủ */
+    if(loading){if(force)queueLoad(sel||null);
+      return loadPromise||Promise.resolve();}
+    if(!sel&&!force&&loadedDept===state.dept&&Date.now()-loadedAt<TTL){
       fillKpis(); enhanceTables(); return Promise.resolve();
     }
+    var keys=sel?(sel.keys||[]):keysForDept();
+    if(sel&&!keys.length&&!sel.workflow&&!sel.settings)
+      return Promise.resolve();
     loading=true;
-    var keys=keysForDept();
     loadPromise=Promise.all([
-      window.vitotApiFetch("/api/data?compact=1&keys="+encodeURIComponent(keys.join(","))+(force?"&force=1":""))
-        .catch(function(){return {datasets:{}};}),
-      window.vitotApiFetch("/api/workflow")
-        .catch(function(){return null;}),
+      keys.length
+        ?window.vitotApiFetch("/api/data?compact=1&keys="+encodeURIComponent(keys.join(","))+(force?"&force=1":""))
+          .catch(function(){return {datasets:{}};})
+        :Promise.resolve({datasets:{}}),
+      (!sel||sel.workflow)
+        ?window.vitotApiFetch("/api/workflow")
+          .catch(function(){return null;})
+        :Promise.resolve(null),
       /* v50: công tắc thiết bị hiện đúng giá trị server đã giải
-         quyết mọi nguồn, không hiện mặc định snapshot. */
-      ["admin","quantri","giamdoc"].indexOf(state.dept)>=0
+         quyết mọi nguồn, không hiện mặc định snapshot. Selective
+         chỉ kéo settings khi scope yêu cầu. */
+      (sel?!!sel.settings
+        :["admin","quantri","giamdoc"].indexOf(state.dept)>=0)
         ?window.vitotApiFetch("/api/settings").catch(function(){return null;})
         :Promise.resolve(null)
     ]).then(function(res){
@@ -1610,8 +1675,15 @@
         return d&&!d.missing&&((Array.isArray(d.rows)&&d.rows.length)
           ||Number(d.totalRows)>0||Number(d.orders)>0);});
       /* v75: lượt mới rỗng/lỗi không xóa dữ liệu đang hiện; chỉ thay
-         khi dữ liệu mới đủ dùng. Workflow null cũng giữ bản cũ. */
-      if(nextUseful||!Object.keys(datasets).length)datasets=nextDatasets;
+         khi dữ liệu mới đủ dùng. Workflow null cũng giữ bản cũ.
+         Selective: gộp đúng key vừa kéo (key missing/lỗi giữ bản
+         cũ), dataset bộ phận khác giữ nguyên. */
+      if(sel){
+        Object.keys(nextDatasets).forEach(function(k){
+          var d=nextDatasets[k];
+          if(d&&!d.missing)datasets[k]=d;});
+      }else if(nextUseful||!Object.keys(datasets).length)
+        datasets=nextDatasets;
       if(res[1])workflow=res[1];
       var useful=Object.keys(datasets).some(function(k){var d=datasets[k];
         return d&&!d.missing&&((Array.isArray(d.rows)&&d.rows.length)
@@ -1623,14 +1695,21 @@
         &&!rows("hr.people").length
         &&!(((datasets["db.nhanvien"]||{}).rowsByTable||{}).staff||[]).length)
         useful=false;
-      loadedDept=state.dept;
-      /* Không đệm rỗng 15 phút: thử lại sau 30 giây khi nguồn vừa nối. */
-      loadedAt=useful?Date.now():Date.now()-TTL+30000;
+      if(!sel){
+        loadedDept=state.dept;
+        /* Không đệm rỗng 15 phút: thử lại sau 30 giây khi nguồn vừa nối. */
+        loadedAt=useful?Date.now():Date.now()-TTL+30000;
+      }
       loading=false;
-      if(!useful&&!retryTimer)retryTimer=setTimeout(function(){
+      if(!sel&&!useful&&!retryTimer)retryTimer=setTimeout(function(){
         retryTimer=null;load(true);},30000);
-      if(loadQueued){loadQueued=false;setTimeout(function(){load(true);},0);}
-      applyAll();
+      flushQueue();
+      if(sel){
+        var selKeys={};keys.forEach(function(k){selKeys[k]=1;});
+        /* workflow kéo lỗi (res[1] null, giữ bản cũ) thì không áp
+           lại snapshot cũ lên số vừa sửa. */
+        applyAll({keys:selKeys,workflow:!!(sel.workflow&&res[1])});
+      }else applyAll();
       var sysSet=res[2];
       /* v84: nạp mọi khối Cài đặt bền từ máy chủ, không chỉ công tắc
          thiết bị; Vận hành tải lại phải giữ wifi/IP/tọa độ/OT. */
@@ -1676,12 +1755,50 @@
       if(typeof renderNav==="function")renderNav();
       renderScreen({preserve:true});
     }).catch(function(){
-      loading=false; fillKpis(); enhanceTables();
+      loading=false; flushQueue(); fillKpis(); enhanceTables();
     });
     return loadPromise;
   }
   window.vitotFillScreenData=function(){return load(false);};
-  window.vitotReloadData=function(){return load(true);};
+  /* vitotReloadData(): full (đăng nhập, đổi kết nối). Có scope thì
+     selective: chỉ kéo đúng dataset của scope đó thay vì toàn bộ
+     db.*+workflow+settings sau mỗi thao tác nhỏ.
+     Scope: people|attendance|schedule|notifications|sale|kho|
+     ship|pos|settings|workflow, mảng key dataset, hoặc
+     {keys:[...],workflow:bool,settings:bool}. Scope lạ -> full. */
+  var RELOAD_SCOPES={
+    people:{keys:["hr.people","db.nhanvien","hr.attendance"],
+      workflow:true},
+    attendance:{keys:["hr.attendance"],workflow:true},
+    schedule:{keys:["hr.schedule"],workflow:true},
+    notifications:{keys:["hr.notifications","hr.reminders"]},
+    sale:{keys:["db.sale"]},
+    kho:{keys:["db.kho"]},
+    ship:{keys:["db.ship"]},
+    pos:{keys:["pos.today","pos.shopee"]},
+    settings:{keys:[],settings:true},
+    workflow:{keys:[],workflow:true}
+  };
+  window.vitotReloadData=function(scope){
+    if(scope==null||scope===""||scope==="all"||scope===true)
+      return load(true);
+    if(Array.isArray(scope)){
+      var ks=scope.filter(function(k){
+        return /^[a-z]+\.[a-z-]+$/.test(String(k||""));});
+      return ks.length?load(true,{keys:ks}):load(true);
+    }
+    if(typeof scope==="object"){
+      var ok=(scope.keys||[]).filter(function(k){
+        return /^[a-z]+\.[a-z-]+$/.test(String(k||""));});
+      if(ok.length||scope.workflow||scope.settings)
+        return load(true,{keys:ok,workflow:!!scope.workflow,
+          settings:!!scope.settings});
+      return load(true);
+    }
+    var sel=RELOAD_SCOPES[String(scope)];
+    return sel?load(true,{keys:sel.keys.slice(),
+      workflow:!!sel.workflow,settings:!!sel.settings}):load(true);
+  };
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(function(){load(false);});
   var obs=new MutationObserver(function(){
     if(document.body.classList.contains("authed")
