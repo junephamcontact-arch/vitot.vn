@@ -59,14 +59,16 @@
       ship:(o.claimedBy&&o.claimedBy.name)||ship||o.ship||"",sale:o.saleCreatorName||o.saleName||o.sale||"",
       createdAt:o.createdAt||"",claimedAt:o.claimedAt||"",day:"today",history:o.history||[],
       receive:o.claimMethod==="scan"?"qr":ship?"hold":"",photo:!!(o.proofPhotoId||o.proofAt),
-      claimMethod:o.claimMethod||"",proofRequired:!!o.proofRequired,
+      claimMethod:o.claimMethod||"",
+      /* v26 June: ĐÃ GỬI HÀNG (2) bỏ chặn ảnh — nút đã hiện là xác nhận được. */
+      proofRequired:Number(o.status)===2?false:!!o.proofRequired,
       proofPending:!!o.proofPending,
       /* v2.201226.12: thẻ máy chủ còn chờ gắn ảnh mà phiên này
          không có lượt tải đang chạy (tải lại trang/mất kết nối)
          thì khóa xác nhận tới khi ảnh gắn Drive/Neon xong. */
-      proofAttachRequired:!!(o.proofPending&&!o.proofPhotoId),
+      proofAttachRequired:Number(o.status)===2?false:!!(o.proofPending&&!o.proofPhotoId),
       proofConnectionLost:false,
-      resultReady:!!o.resultReady,proofAt:o.proofAt||"",
+      resultReady:Number(o.status)===2?true:!!o.resultReady,proofAt:o.proofAt||"",
       proofPhotoId:o.proofPhotoId||"",holdStage:o.holdStage||"",
       holder:o.holder||null,infoMissing:!!o.infoMissing};
   }
@@ -100,6 +102,8 @@
     }
     if(!card.claimMethod&&old.claimMethod)card.claimMethod=old.claimMethod;
     if(old.resultReady&&card.posStatusCode===old.posStatusCode)card.resultReady=true;
+    if(card.posStatusCode===2){card.resultReady=true;card.proofRequired=false;
+      card.proofAttachRequired=false;card.proofConnectionLost=false;}
     if(card.resultReady)card.proofRequired=false;
     return card;
   }
@@ -252,19 +256,17 @@
     if(!o||!o.ship)return false;
     var st=Number(o.posStatusCode);
     if(st!==9&&st!==2)return false;
-    /* v2.201226.12 June chốt: mất kết nối lúc chụp/tải ảnh thì
-       khóa xác nhận tới khi ảnh gắn Drive/Neon xong. */
+    /* v2.201226.26 June chốt cứng: ĐÃ GỬI HÀNG (2) đã hiện nút là
+       xác nhận xong, không chặn ảnh/gắn ảnh/điều kiện phụ nào. */
+    if(st===2&&(o.mine||o.ship))return true;
     if(o.proofAttachRequired&&!o.proofPhotoId)return false;
     if(o.resultReady)return true;
-    /* v2.201226.25: đơn đã ĐÃ GỬI HÀNG (2) mà Ship đang giữ thì
-       mở nút xác nhận ghi nhận đối soát, không kẹt vì thiếu ảnh/
-       claimMethod suy reserve từ ghi chú POS. */
-    if(st===2&&o.mine)return true;
     if(o.claimMethod==="scan")return !!o.picked;
     if(o.claimMethod==="reserve")return !!(o.picked&&(o.proofPhotoId||o.proofAt||o.proofPending));
     return st===2&&!!o.picked;
   };
   window.vitotShipProofRequired=function(o){
+    if(o&&Number(o.posStatusCode)===2)return false;
     return !!o&&!!o.ship&&(o.proofRequired||o.claimMethod==="reserve")
       &&!window.vitotShipResultReady(o);
   };

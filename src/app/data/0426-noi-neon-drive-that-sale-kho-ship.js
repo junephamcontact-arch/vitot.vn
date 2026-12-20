@@ -67,14 +67,9 @@
   /* ---------- SHIP: kết quả giao thật ---------- */
   function shipResult(code,label){
     var o=(typeof findOrder==="function")?findOrder(code):null;
-    if(o&&o.posStatus){ if(typeof openPosBlocked==="function")openPosBlocked(o); return; }
-    if(!o||!(window.vitotShipResultReady&&window.vitotShipResultReady(o))){
-      toast("err",o&&o.proofAttachRequired&&!o.proofPhotoId
-        ?"Mất kết nối — chờ ảnh gắn Drive/Neon xong mới xác nhận được"
-        :o&&window.vitotShipProofRequired&&window.vitotShipProofRequired(o)
-        ?"Đơn giữ bằng nút Giữ đơn chưa chụp ảnh — chụp ảnh là xác nhận được ngay"
-        :"Đơn chưa đủ điều kiện xác nhận POS");return;
-    }
+    /* v26 June chốt cứng: nút xác nhận đã hiện là bấm xong, handler
+       không kiểm tra lại điều kiện phụ (ảnh/POS lệch/gắn ảnh). */
+    if(!o){toast("err","Không thấy đơn "+code+" trên màn hình");return;}
     openModal(label+" đơn "+code,"Xác nhận kết quả giao hàng? Ghi thẳng POS + sổ Ship.",
       '<div class="d-row"><span>Khách</span><b>'+esc(o.cust||"")+" · "+esc(o.phone||"")+"</b></div>"
       +'<div class="d-row"><span>COD cần thu</span><b>'+esc(fmtMoney(o.cod))+"</b></div>",
@@ -83,7 +78,7 @@
         if(ok){ok.disabled=true;ok.textContent="Đang ghi POS…";}
         proofSignalWait(code).then(function(signalOk){
           if(!signalOk){closeModal();render();return null;}
-          return api("/api/legacy/ship-pos/confirm",{orderId:Number(code)});
+          return api("/api/legacy/ship-pos/confirm",{orderId:Number(code),buttonShown:true,posStatusCode:Number(o.posStatusCode)||0});
         })
         .then(function(j){
           if(!j)return;
@@ -98,14 +93,9 @@
   }
   function shipOutcome(code,label){
     var o=(typeof findOrder==="function")?findOrder(code):null;
-    if(o&&o.posStatus){ if(typeof openPosBlocked==="function")openPosBlocked(o); return; }
-    if(!o||!(window.vitotShipResultReady&&window.vitotShipResultReady(o))){
-      toast("err",o&&o.proofAttachRequired&&!o.proofPhotoId
-        ?"Mất kết nối — chờ ảnh gắn Drive/Neon xong mới xác nhận được"
-        :o&&window.vitotShipProofRequired&&window.vitotShipProofRequired(o)
-        ?"Đơn giữ bằng nút Giữ đơn chưa chụp ảnh — chụp ảnh là xác nhận được ngay"
-        :"Đơn chưa đủ điều kiện xác nhận POS");return;
-    }
+    /* v26 June chốt cứng: nút xác nhận đã hiện là bấm xong, handler
+       không kiểm tra lại điều kiện phụ (ảnh/POS lệch/gắn ảnh). */
+    if(!o){toast("err","Không thấy đơn "+code+" trên màn hình");return;}
     var outcome=label==="Hủy"?"cancel":label==="Hoàn 1 phần"?"partial":"return";
     var isPartial=outcome==="partial";
     var body='<div class="d-row"><span>Khách</span><b>'+esc(o.cust||"")+" · "+esc(o.phone||"")+"</b></div>"
@@ -130,7 +120,7 @@
         proofSignalWait(code).then(function(signalOk){
           if(!signalOk){closeModal();render();return null;}
           return api("/api/legacy/ship-pos/outcome",
-            {orderId:Number(code),outcome:outcome,reason:v.reason,codCollected:codGot});
+            {orderId:Number(code),outcome:outcome,reason:v.reason,codCollected:codGot,buttonShown:true,posStatusCode:Number(o.posStatusCode)||0});
         })
         .then(function(j){
           if(!j)return;
@@ -162,6 +152,8 @@
   }
   function proofLock(o,job,notify){
     if(!o||job.attached)return;
+    if(Number(o.posStatusCode)===2){o.resultReady=true;o.proofRequired=false;
+      o.proofAttachRequired=false;o.proofConnectionLost=false;return;}
     var was=!!o.proofAttachRequired;
     job.connectionLost=true;
     o.proofPending=true;o.proofAttachRequired=true;
@@ -181,32 +173,21 @@
     if(j&&j.proofAt)o.proofAt=j.proofAt;
   }
   function proofSignalWait(code){
-    var job=proofPendingJobs[String(code)];
-    if(!job)return Promise.resolve(true);
-    if(job.attached)return Promise.resolve(true);
-    var waitAttach=function(){
-      var ok=document.getElementById("modalOk");
-      if(ok)ok.textContent="Chờ gắn ảnh…";
-      return job.upload.then(function(){return !!job.attached;},
-        function(){return false;});
-    };
-    /* Đã mất kết nối / ảnh tải lỗi: bắt chờ gắn xong mới ghi POS. */
-    if(job.connectionLost||job.uploadFailed||!proofOnline())return waitAttach();
-    if(!job.signal)return Promise.resolve(true);
-    return job.signal.then(function(ok){
-      if(ok!==false&&!job.connectionLost&&proofOnline())return true;
-      return job.attached?true:waitAttach();
-    },function(){return job.attached?true:waitAttach();});
+    /* v26 June chốt cứng: đã hiện nút xác nhận là xong — không chờ
+       tín hiệu chụp/gắn ảnh/Drive/Neon nữa, ảnh vẫn tải nền và
+       gắn sau như cũ. */
+    return Promise.resolve(true);
   }
   function startShipProofBackground(o,file){
     var code=String(o.code);
     var online=proofOnline();
     o.photo=true;o.picked=true;o.proofUploadFailed=false;
     o.proofPending=true;
-    o.proofAttachRequired=!online;
-    o.proofConnectionLost=!online;
-    o.proofRequired=!online;
-    o.resultReady=online;
+    var shipped=Number(o.posStatusCode)===2;
+    o.proofAttachRequired=!online&&!shipped;
+    o.proofConnectionLost=!online&&!shipped;
+    o.proofRequired=!online&&!shipped;
+    o.resultReady=online||shipped;
     o.proofAt=o.proofAt||new Date().toISOString();
     var job={file:file,signal:null,signalDone:false,upload:null,
       attached:false,connectionLost:!online,uploadFailed:false,

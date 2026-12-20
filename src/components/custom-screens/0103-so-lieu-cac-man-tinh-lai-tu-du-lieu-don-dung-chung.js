@@ -1033,7 +1033,7 @@ function shipCard(o,idx,total){
     +shipNoteHTML(o)
     +shipSaleHTML(o)
     +(o.proofPending?'<div class="ship-sale">'+ic("camera","xs")
-      +'<span>'+(o.proofAttachRequired&&!watch
+      +'<span>'+(o.proofAttachRequired&&!watch&&Number(o.posStatusCode)!==2
         ?"Mất kết nối · chờ gắn ảnh xong mới xác nhận"
         :"Ảnh đang tải nền")+'</span></div>':"")
     +(watch&&o.ship?'<div class="ship-sale">'+ic("truck","xs")
@@ -1061,7 +1061,7 @@ function shipCard(o,idx,total){
     h+='<button type="button" class="btn gray" disabled>POS: '
       +esc(o.posStatus)+' — báo Vận đơn</button>';
   }
-  else if(o.proofAttachRequired&&!o.proofPhotoId){
+  else if(Number(o.posStatusCode)!==2&&o.proofAttachRequired&&!o.proofPhotoId){
     /* v2.201226.12: đã chụp nhưng mất kết nối — khóa 4 nút,
        ảnh tự tải lại khi có mạng, gắn xong mới mở. */
     h+='<button type="button" class="btn gray" disabled>Chờ gắn ảnh</button>'
