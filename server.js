@@ -53,6 +53,13 @@ function neonTrack(c, sent, received, ms, error, query) {
   if (error) b.errors++;
   b.ms += Math.max(0, ms || 0);
 }
+function neonRequeue(r) {
+  const key = r.day + '|' + r.dept + '|' + r.feature;
+  const cur = neonBuckets.get(key);
+  if (cur) { cur.sent += r.sent; cur.received += r.received;
+    cur.queries += r.queries; cur.errors += r.errors; cur.ms += r.ms; }
+  else neonBuckets.set(key, r);
+}
 let neonFlushBusy = false;
 async function neonFlushMetrics() {
   if (neonFlushBusy || !neonBuckets.size) return;
@@ -63,7 +70,7 @@ async function neonFlushMetrics() {
       const mine = rows.filter(r => r.dept === dept);
       const conn = typeof envNeonConn === 'function' ? envNeonConn(dept) : null;
       if (!mine.length) continue;
-      if (!conn) { mine.forEach(r => neonBuckets.set(r.day+'|'+r.dept+'|'+r.feature, r)); continue; }
+      if (!conn) { mine.forEach(r => neonRequeue(r)); continue; }
       try {
         await neonQuery(conn, `CREATE TABLE IF NOT EXISTS vitot_transfer_metrics (
           day_key text NOT NULL, feature text NOT NULL,
@@ -84,12 +91,64 @@ async function neonFlushMetrics() {
             updated_ms=EXCLUDED.updated_ms`,
             [r.day, r.feature, r.sent, r.received, r.queries, r.errors, r.ms, Date.now()]);
         }
-      } catch { mine.forEach(r => neonBuckets.set(r.day+'|'+r.dept+'|'+r.feature, r)); }
+      } catch { mine.forEach(r => neonRequeue(r)); }
     }
   } finally { neonFlushBusy = false; }
 }
 setInterval(() => neonFlushMetrics().catch(() => {}), 20000).unref();
-async function neonTransferReport() {
+async function neonStorageReport(conn) {
+  if (!conn) return { configured:false, tables:0, records:0, largest:[], error:'Chưa gắn Neon.' };
+  try {
+    const tables = await neonQuery(conn,
+      `SELECT table_schema, table_name FROM information_schema.tables
+       WHERE table_type='BASE TABLE'
+         AND table_schema NOT IN ('pg_catalog','information_schema')
+       ORDER BY table_schema, table_name`, []);
+    const counts = [];
+    // Đếm thật từng bảng trong một lượt UNION ALL; lỗi một bảng thì
+    // đếm riêng để báo đúng bảng lỗi, không làm mất cả nguồn.
+    if (tables.length) {
+      const sql = tables.map((t,i) =>
+        `SELECT ${i} AS idx, count(*)::bigint AS n FROM ${quoteIdent(t.table_schema)}.${quoteIdent(t.table_name)}`
+      ).join(' UNION ALL ');
+      try {
+        const rows = await neonQuery(conn, sql, []);
+        const byIdx = new Map(rows.map(r => [Number(r.idx), Number(r.n)||0]));
+        tables.forEach((t,i) => counts.push({ schema:t.table_schema, table:t.table_name,
+          records:byIdx.get(i)||0, ok:true }));
+      } catch {
+        for (const t of tables) {
+          try {
+            const rows = await neonQuery(conn,
+              `SELECT count(*)::bigint AS n FROM ${quoteIdent(t.table_schema)}.${quoteIdent(t.table_name)}`, []);
+            counts.push({ schema:t.table_schema, table:t.table_name,
+              records:Number(rows[0] && rows[0].n)||0, ok:true });
+          } catch (e) {
+            counts.push({ schema:t.table_schema, table:t.table_name, records:0, ok:false,
+              error:String(e && e.message || e).slice(0,180) });
+          }
+        }
+      }
+    }
+    const ok = counts.filter(x => x.ok);
+    return { configured:true, tables:counts.length,
+      tablesOk:ok.length, tablesError:counts.length-ok.length,
+      records:ok.reduce((a,x)=>a+x.records,0),
+      largest:ok.slice().sort((a,b)=>b.records-a.records).slice(0,5),
+      errors:counts.filter(x=>!x.ok).slice(0,5),
+      exact:counts.every(x=>x.ok) };
+  } catch (e) {
+    return { configured:true, tables:0, records:0, largest:[],
+      error:String(e && e.message || e).slice(0,180), exact:false };
+  }
+}
+async function neonTransferReport(req) {
+  // Backend con giữ bucket riêng; yêu cầu flush trước khi đọc để số
+  // hôm nay không thiếu tối đa 20 giây cuối. Lỗi flush không chặn báo cáo.
+  if (req && LEGACY_INTERNAL) {
+    try { await upstream(req, 'POST', '/api/internal/neon-flush', {}, null,
+      { 'X-Vitot-Internal': INTERNAL_SYNC_SECRET }); } catch {}
+  }
   await neonFlushMetrics().catch(() => {});
   const today = neonDayKey();
   const d7 = neonDayKey(Date.now() - 6 * 86400000);
@@ -128,6 +187,7 @@ async function neonTransferReport() {
     };
     const todayP = period(today);
     groups.push({ key:dept, label:NEON_GROUPS[dept], configured:!!conn, error,
+      storage:await neonStorageReport(conn),
       warningLimitBytes:100*1024*1024,
       today:todayP, days7:period(d7), month:period(monthStart),
       warningPct:Math.round(todayP.total/(100*1024*1024)*1000)/10 });
@@ -5814,7 +5874,7 @@ async function handleConnections(req, res, url) {
     }
   });
   if (p === '/api/connections/neon-transfer' && req.method === 'GET') {
-    return sendJson(req, res, 200, await neonTransferReport());
+    return sendJson(req, res, 200, await neonTransferReport(req));
   }
   if (p === '/api/connections/neon-health' && req.method === 'GET') {
     return sendJson(req, res, 200, await neonHealthReport(data));

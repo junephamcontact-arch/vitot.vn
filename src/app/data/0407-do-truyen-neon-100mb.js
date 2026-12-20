@@ -71,6 +71,8 @@
           +'<div><dt>Số truy vấn</dt><dd>'+Number(cur.queries||0).toLocaleString("vi-VN")+'</dd></div>'
           +'<div><dt>Trung bình/lượt</dt><dd>'+fmtBytes(cur.avgBytes)+'</dd></div>'
           +'<div><dt>Lỗi</dt><dd>'+Number(cur.errors||0).toLocaleString("vi-VN")+'</dd></div>'
+          +'<div><dt>Bản ghi lưu trữ</dt><dd>'+Number((g.storage||{}).records||0).toLocaleString("vi-VN")+'</dd></div>'
+          +'<div><dt>Bảng dữ liệu</dt><dd>'+Number((g.storage||{}).tables||0).toLocaleString("vi-VN")+'</dd></div>'
           +'</dl><p class="vt-neon-top">Tốn nhất: <b>'
           +(cur.topFeature?esc(cur.topFeature.name)+" · "+fmtBytes(cur.topFeature.bytes)
             :"Chưa có truy vấn trong kỳ")+'</b></p></article>';
