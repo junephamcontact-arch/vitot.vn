@@ -14419,9 +14419,13 @@ function shipClaimProofRequired(c) {
     && !(c.proofPhotoId != null || String(c.proofFileId || '') || String(c.proofAt || ''));
 } /* v2.201226.5 June: quét trực tiếp Chờ chuyển hàng mở 4 nút ngay;
      nhấn Giữ đơn phải chụp ảnh mới mở xác nhận POS.
-     v2.201226.8 June: chụp xong mở luôn, KHÔNG chờ lưu Drive —
-     proofAt là giờ CHỤP (tín hiệu proof-captured ghi pickedAt +
-     proofAt ngay), ảnh tải nền gắn proofPhotoId/proofFileId sau. */
+     v2.201226.8 June: có mạng chụp xong mở luôn, KHÔNG chờ lưu
+     Drive — proofAt là giờ CHỤP (tín hiệu proof-captured ghi
+     pickedAt + proofAt ngay), ảnh tải nền gắn proofPhotoId/
+     proofFileId sau. v2.201226.12 June chốt thêm: mất kết nối
+     lúc chụp/tải ảnh thì client khóa xác nhận và tự gửi lại,
+     chỉ mở khi bill-photo gắn Drive/Neon xong; tín hiệu chưa
+     tới máy chủ thì proofAt rỗng nên gate dưới vẫn chặn. */
 function shipClaimProofPending(c) {
   return !!c && shipClaimMethod(c) === 'reserve' && !!String(c.pickedAt || '')
     && c.proofPhotoId == null && !String(c.proofFileId || '');
@@ -14437,7 +14441,9 @@ function shipClaimResultGate(c) {
 }
 function shipClaimPubFields(c) {
   return {
-    claimMethod: shipClaimMethod(c), proofRequired: shipClaimProofRequired(c), proofPending: shipClaimProofPending(c), resultReady: shipClaimResultReady(c),
+    claimMethod: shipClaimMethod(c), proofRequired: shipClaimProofRequired(c), proofPending: shipClaimProofPending(c),
+    proofAttachRequired: false, /* client tự khóa khi mất kết nối, xem v2.201226.12 */
+    resultReady: shipClaimResultReady(c),
     proofPhotoId: c && c.proofPhotoId != null ? Number(c.proofPhotoId) : null, proofFileId: String((c && c.proofFileId) || ''),
     proofAt: String((c && c.proofAt) || '')
   };
