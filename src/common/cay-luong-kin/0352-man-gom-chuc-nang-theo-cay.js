@@ -955,7 +955,8 @@ function dtCanApprove(d){
   if(d.who===DEPTS[state.dept].user) return false;
   if(dtEscalated(d)) return state.dept==="giamdoc";
   if(state.dept==="giamdoc") return false;
-  if(state.dept==="admin"||state.dept==="hcns") return true;
+  if(isAdminLike()||state.dept==="admin"||state.dept==="hcns")
+    return true;
   return dtIsManager()&&d.dept===state.dept;
 }
 function dtVisible(){
@@ -1113,19 +1114,44 @@ CUSTOM.donTu=function(){
   return h;
 };
 /* ----- Cập nhật lịch / chấm công / lương khi duyệt ----- */
+function dtPayPeriod(d){
+  var m=String(d.from||"").match(/^(\d{4})-(\d{2})/);
+  return m?m[2]+"/"+m[1]:"";
+}
 function dtPayAdd(d,kind,qty,actor){
   if(d.payDone) return;
-  state.donTuPay.unshift({who:d.who,dept:d.dept,
-    kind:kind,qty:qty,don:d.id,period:"12/2026",
-    by:actor.label});
+  var period=dtPayPeriod(d);
+  state.donTuPay=state.donTuPay||[];
+  if(!state.donTuPay.some(function(x){
+    return x.don===d.id&&x.kind===kind;}))
+    state.donTuPay.unshift({who:d.who,dept:d.dept,
+      kind:kind,qty:qty,don:d.id,period:period,
+      by:actor.label});
+  /* Lương hiện ngay: dòng lương đúng người/kỳ tăng ngày nghỉ
+     đã duyệt; máy chủ ghi cùng số này vào payroll bền. */
+  if(d.type==="phep"||d.type==="dotxuat"){
+    var per=String(d.from||"").slice(0,7);
+    var row=(state.ktSalary||[]).filter(function(x){
+      var xp=String(x.period||"");
+      return x.name===d.who
+        &&(xp.slice(0,7)===per||xp===period);})[0];
+    if(row&&!d.paySalaryDone){
+      row.leave=(Number(row.leave)||0)+dtDays(d);
+      d.paySalaryDone=true;
+    }
+  }
 }
 function dtAttTodayNote(d,mode,flag){
   if(d.from!==wsIso(WS_TODAY)) return "";
-  if(d.dept==="sale"&&state.attendanceToday[d.who]){
+  state.attendanceToday=state.attendanceToday||{};
+  if(!state.attendanceToday[d.who])
+    state.attendanceToday[d.who]={mode:"",in:"",out:"",flag:""};
+  if(state.attendanceToday[d.who]){
     var a=state.attendanceToday[d.who];
     if(mode) a.mode=mode;
     if(flag) a.flag=flag;
-  }else{
+  }
+  {
     var p=(state.ktRoster||[]).filter(function(x){
       return x.name===d.who&&x.dept===d.dept; })[0];
     if(p){ if(mode) p.mode=mode; if(flag) p.flag=flag; }
@@ -1157,7 +1183,7 @@ function dtApply(d,actor){
     var kind=d.type==="phep"?"Ngày phép có lương"
       :"Nghỉ đột xuất không lương";
     dtPayAdd(d,kind,dtDays(d)+" ngày",actor);
-    out.push("Lương kỳ 12/2026: "+dtDays(d)+" ngày · "
+    out.push("Lương kỳ "+dtPayPeriod(d)+": "+dtDays(d)+" ngày · "
       +kind);
   }else if(d.type==="doica"){
     var date2=dtParseIso(d.from);
@@ -1185,7 +1211,7 @@ function dtApply(d,actor){
           -(Number(d.fromTime.split(":")[0])*60
             +Number(d.fromTime.split(":")[1])))
         :"1 ca",actor);
-    out.push("Lương kỳ 12/2026: tính công theo ca mới");
+    out.push("Lương kỳ "+dtPayPeriod(d)+": tính công theo ca mới");
   }else if(d.type==="ot"){
     out.push("Chấm công: Lịch sử OT "+dtFmtIso(d.from)
       +" "+d.fromTime+"–"+d.toTime+" đã duyệt");
@@ -1195,7 +1221,7 @@ function dtApply(d,actor){
         +Number(d.fromTime.split(":")[1]));
     dtPayAdd(d,"Giờ OT đã duyệt",
       commonFmtMinutes(mins),actor);
-    out.push("Lương kỳ 12/2026: +"
+    out.push("Lương kỳ "+dtPayPeriod(d)+": +"
       +commonFmtMinutes(mins)+" OT");
   }else{
     var span=fixedShiftSpan(person)||"08:30–18:00";
@@ -1215,7 +1241,7 @@ function dtApply(d,actor){
       +" được duyệt, không trừ công",
       d.type==="muon"?"đến "+d.fromTime
         :"về "+d.fromTime,actor);
-    out.push("Lương kỳ 12/2026: không trừ công, "
+    out.push("Lương kỳ "+dtPayPeriod(d)+": không trừ công, "
       +"không phạt đi muộn/về sớm");
   }
   d.payDone=true;
@@ -1279,6 +1305,38 @@ function dtSyncLinked(d){
         ?d.decidedBy.replace(/\s*\(.*\)$/,""):x.by; }
   }
 }
+function dtClearTentativeLeave(d){
+  if(d.type!=="phep"&&d.type!=="dotxuat")return;
+  var person=dtPerson(d);
+  for(var i=0;i<dtDays(d);i++){
+    var date=wsAddDays(dtParseIso(d.from),i),iso=wsIso(date);
+    var covered=state.donTu.some(function(x){
+      return x!==d&&x.who===d.who
+        &&(x.type==="phep"||x.type==="dotxuat")
+        &&(x.status==="Chờ duyệt"||x.status==="Đã duyệt")
+        &&x.from<=iso&&iso<=x.to;});
+    if(covered)continue;
+    var code=state.saleShiftCodes[d.who+"|"+iso];
+    if(code==="P"||code==="Đ"||code==="NGHI")
+      delete state.saleShiftCodes[d.who+"|"+iso];
+    var mk=wsKey(person)+"|"+iso;
+    if(state.wsCalModes[mk]==="off"){
+      delete state.wsCalModes[mk];
+      delete state.wsCalRegistered[mk];
+    }
+    if(state.calModes[d.who+"|"+iso]==="off"){
+      delete state.calModes[d.who+"|"+iso];
+      delete state.calRegistered[d.who+"|"+iso];
+    }
+  }
+}
+function dtIsoOf(v){
+  var t=String(v||"");
+  if(/^\d{4}-\d{2}-\d{2}/.test(t))return t.slice(0,10);
+  var m=t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  return m?m[3]+"-"+m[2].padStart(2,"0")+"-"
+    +m[1].padStart(2,"0"):"";
+}
 function dtDecide(d,ok,reason,actor,silent){
   if(!d||d.status!=="Chờ duyệt") return false;
   d.status=ok?"Đã duyệt":"Từ chối";
@@ -1299,7 +1357,18 @@ function dtDecide(d,ok,reason,actor,silent){
     dtRestoreSchedule(dtPerson(d),d.fromSchedule.snap);
     d.applied=["Lịch nghỉ "+dtFmtIso(d.fromSchedule.iso)
       +" đã trả về như cũ vì đơn bị từ chối"];
+  }else if(!ok){
+    dtClearTentativeLeave(d);
+    d.applied=["Lịch nghỉ "+dtWhenTxt(d)
+      +" không áp dụng vì đơn bị từ chối"];
   }
+  /* v2.201226.30: quyết định ghi máy chủ bền (0438) ngay sau
+     khi giao diện cập nhật; hr.leave/lịch/chấm công/lương đọc
+     lại từ máy chủ vẫn giữ, không chỉ snapshot trình duyệt. */
+  if((d.type==="phep"||d.type==="dotxuat")
+      &&typeof window!=="undefined"
+      &&typeof window.vitotLeaveDecisionPersist==="function")
+    window.vitotLeaveDecisionPersist(d,ok,reason,actor);
   dtHist(d,d.status,
     (reason?reason+" · ":"")
       +(ok?"Lịch, chấm công, công lương đã cập nhật"
@@ -1453,8 +1522,8 @@ function dtCreate(type,v,preset){
     state.otList.unshift(ot);
     d.linkKind="ot"; d.linkId=ot.id;
   }
-  if(type==="phep"){
-    var lv={id:"np"+Date.now(),name:me.name,dept:me.dept,
+  if(type==="phep"||type==="dotxuat"){
+    var lv={id:"np"+Date.now(),name:me.name,dept:me.dept,type:type,
       from:dtFmtIso(d.from),to:dtFmtIso(d.to),
       days:dtDays(d),reason:d.reason,st:"Chờ duyệt",
       by:""};
@@ -1799,7 +1868,19 @@ handleAct=function(kind,arg,label,el){
           return;
         }
         var actor=dtActor();
-        if(isLeave){ rec.st="Đã duyệt"; rec.by=actor.name; }
+        if(isLeave){
+          rec.st="Đã duyệt"; rec.by=actor.name;
+          var dd={id:rec.id,type:rec.type||"phep",who:rec.name,
+            dept:rec.dept,from:rec.isoFrom||dtIsoOf(rec.from),
+            to:rec.isoTo||dtIsoOf(rec.to),reason:rec.reason,
+            status:"Đã duyệt",decidedBy:actor.label,
+            approveReason:v.reason,rejectReason:"",
+            linkKind:"leave",linkId:rec.id,applied:[],history:[]};
+          state.donTu.unshift(dd);
+          dtApply(dd,actor); dd.payDone=true;
+          if(typeof window.vitotLeaveDecisionPersist==="function")
+            window.vitotLeaveDecisionPersist(dd,true,v.reason,actor);
+        }
         else{ rec.status="Đã duyệt"; rec.by=actor.label; }
         if(DEPTS[recDept]
             &&DEPTS[recDept].user===owner)
@@ -1845,6 +1926,18 @@ handleAct=function(kind,arg,label,el){
         closeModal();
         var actor=dtActor();
         lv.st="Từ chối"; lv.by=actor.name;
+        var dd2={id:lv.id,type:lv.type||"phep",who:lv.name,
+          dept:lv.dept,from:lv.isoFrom||dtIsoOf(lv.from),
+          to:lv.isoTo||dtIsoOf(lv.to),reason:lv.reason,
+          status:"Từ chối",decidedBy:actor.label,
+          approveReason:"",rejectReason:v.reason,
+          linkKind:"leave",linkId:lv.id,
+          applied:["Lịch nghỉ không áp dụng vì đơn bị từ chối"],
+          history:[]};
+        state.donTu.unshift(dd2);
+        dtClearTentativeLeave(dd2);
+        if(typeof window.vitotLeaveDecisionPersist==="function")
+          window.vitotLeaveDecisionPersist(dd2,false,v.reason,actor);
         if(DEPTS[lv.dept]
             &&DEPTS[lv.dept].user===lv.name)
           pushNotif(lv.dept,"he-thong",

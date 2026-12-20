@@ -418,12 +418,102 @@
   function applyLeaveContractsPayroll(){
     var leave=rows("hr.leave");
     if(leave.length){
-      state.ktLeave=leave.map(function(r){
-        return {id:r.id||"",name:r.name||"",dept:deptKey(r.dept),
-          from:dmy(r.from),to:dmy(r.to),days:num(r.days),
-          reason:r.reason||"",st:r.st||"Chờ duyệt",by:r.by||r.decidedBy||""};
+      /* v2.201226.30: hr.leave là nguồn thật của trạng thái nghỉ.
+         Trước đây state.donTu bị thay bằng chính các dòng ktLeave
+         (name/st/from dd/mm) nên đơn thật mất who/type/status/linkId;
+         duyệt ở Nghỉ phép không tìm thấy đơn liên kết, dtApply không
+         chạy, lịch/chấm công/lương đứng yên và tải lại bị hr.leave
+         cũ ghi đè. Nay dựng đơn từ đúng cấu trúc, giữ vết/applied/
+         lịch tạm của snapshot, đơn loại khác không bị xóa. */
+      function isoOf(v){
+        var t=String(v||"").trim();
+        var m=t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if(m)return m[1]+"-"+m[2]+"-"+m[3];
+        m=t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+        return m?m[3]+"-"+m[2].padStart(2,"0")+"-"
+          +m[1].padStart(2,"0"):"";
+      }
+      function statusOf(r){
+        var t=String(r.st||r.status||r.state||"");
+        if(/từ chối|tu choi|reject/i.test(t))return "Từ chối";
+        if(/đã duyệt|da duyet|approved/i.test(t))return "Đã duyệt";
+        if(/đã hủy|da huy|cancel/i.test(t))return "Đã hủy";
+        return "Chờ duyệt";
+      }
+      var oldDon=Array.isArray(state.donTu)?state.donTu:[];
+      var oldLeave=Array.isArray(state.ktLeave)?state.ktLeave:[];
+      function sameLeave(d,r,from,to){
+        if(!d)return false;
+        if(d.linkId&&r.id&&String(d.linkId)===String(r.id))return true;
+        if(d.id&&r.id&&String(d.id)===String(r.id))return true;
+        return d.who===r.name&&d.from===from&&d.to===to;
+      }
+      state.ktLeave=leave.map(function(r,i){
+        var from=isoOf(r.from),to=isoOf(r.to)||from;
+        var id=String(r.id||("np-hr-"+(i+1)+"-"+from));
+        var old=oldLeave.filter(function(x){
+          return String(x.id||"")===id
+            ||(x.name===r.name&&isoOf(x.isoFrom||x.from)===from
+              &&isoOf(x.isoTo||x.to)===to);})[0]||{};
+        var type=r.type==="dotxuat"||old.type==="dotxuat"
+          ||/đột xuất|dot xuat/i.test(String(r.reason||r.title||""))
+          ?"dotxuat":"phep";
+        return {id:id,name:r.name||"",dept:deptKey(r.dept||old.dept),
+          from:dmy(from),to:dmy(to),isoFrom:from,isoTo:to,
+          days:num(r.days)||old.days||1,reason:r.reason||old.reason||"",
+          st:statusOf(r),by:r.by||r.decidedBy||old.by||"",
+          type:type,staffId:r.staffId||old.staffId||"",
+          decisionReason:r.decisionReason||old.decisionReason||"",
+          decidedAt:r.decidedAt||old.decidedAt||"",
+          createdBy:r.createdBy||old.createdBy||"",
+          createdAt:r.createdAt||old.createdAt||"",
+          source:r.source||old.source||""};
       });
-      state.donTu=state.ktLeave.slice();
+      var linked=state.ktLeave.map(function(x){
+        var r=leave.filter(function(v){
+          return String(v.id||"")===String(x.id);})[0]||{};
+        var old=oldDon.filter(function(d){
+          return sameLeave(d,{id:x.id,name:x.name},x.isoFrom,x.isoTo);
+        })[0]||{};
+        return Object.assign({},old,{
+          id:old.id&&old.linkId?old.id:x.id,
+          type:x.type,who:x.name,dept:x.dept,
+          from:x.isoFrom,to:x.isoTo,fromTime:old.fromTime||"",
+          toTime:old.toTime||"",detail:old.detail||"",
+          reason:x.reason,status:x.st,
+          created:old.created||x.createdAt||"",
+          decidedBy:x.by||old.decidedBy||"",
+          approveReason:x.st==="Đã duyệt"
+            ?(x.decisionReason||old.approveReason||""):"",
+          rejectReason:x.st==="Từ chối"
+            ?(x.decisionReason||old.rejectReason||""):"",
+          linkKind:"leave",linkId:x.id,
+          applied:old.applied||[],history:old.history||[],
+          appliedDone:!!old.appliedDone,payDone:!!old.payDone,
+          fromSchedule:old.fromSchedule||null,
+          pendingRest:!!old.pendingRest});
+      });
+      var others=oldDon.filter(function(d){
+        return d&&d.type!=="phep"&&d.type!=="dotxuat"
+          &&d.linkKind!=="leave";});
+      var snapshotOnly=oldDon.filter(function(d){
+        return d&&(d.type==="phep"||d.type==="dotxuat")
+          &&!linked.some(function(x){
+            return sameLeave(d,{id:x.linkId,name:x.who},x.from,x.to);
+          });});
+      state.donTu=linked.concat(snapshotOnly,others);
+      snapshotOnly.forEach(function(d){
+        if(d.linkId&&state.ktLeave.some(function(x){
+          return String(x.id)===String(d.linkId);}))return;
+        state.ktLeave.unshift({id:d.linkId||("np-"+String(d.id).toLowerCase()),
+          name:d.who,dept:d.dept,from:dmy(d.from),to:dmy(d.to),
+          isoFrom:d.from,isoTo:d.to,
+          days:Math.max(1,Math.round((Date.parse(d.to)-Date.parse(d.from))/86400000)+1),
+          reason:d.reason,st:d.status,by:String(d.decidedBy||"").replace(/\s*\(.*\)$/,""),
+          type:d.type});
+        d.linkKind="leave";
+        d.linkId=state.ktLeave[0].id;
+      });
     }
     var contracts=rows("hr.contracts");
     if(contracts.length&&Array.isArray(state.ktRoster)){
@@ -783,7 +873,7 @@
   /* Kho/phieu can khong vao snapshot: Neon Kho la nguon duy nhat. */
   var SHARED_KEYS=[
     "scheduleWeek","calModes",
-    "wsCalModes","wsCalRegistered","calRegistered","shiftTimes","saleShiftCodes","workForms","donTu",
+    "wsCalModes","wsCalRegistered","calRegistered","shiftTimes","saleShiftCodes","workForms","donTu","donTuPay",
     "proposals","reminders","activityLog","tnTien","tnDoiSoat",
     "tnPhiQuay","tnCa","ktCod","ktCashier","ktDaily","ktShipPay","recon",
     "spOrders","spReturns","spRecon","spBatches","mktCampaigns","mktLeads",
@@ -1134,7 +1224,7 @@
     "myAttendanceHistory",
     "scheduleWeek","calModes","wsCalModes","wsCalRegistered","calRegistered","shiftTimes","saleShiftCodes",
     "workForms","ktRoster","ktLeave","ktSalary",
-    "ktPayroll","ktPayCfg","donTu","proposals","reminders","adminNotifs",
+    "ktPayroll","ktPayCfg","donTu","donTuPay","proposals","reminders","adminNotifs",
     "activityLog","tnTien","tnDoiSoat","tnPhiQuay","tnCa",
     "ktCod","ktCashier","ktDaily","ktShipPay","recon","spOrders",
     "spReturns","spRecon","spBatches","mktCampaigns","mktLeads",
@@ -1818,7 +1908,7 @@
      ship|pos|settings|workflow, mảng key dataset, hoặc
      {keys:[...],workflow:bool,settings:bool}. Scope lạ -> full. */
   var RELOAD_SCOPES={
-    people:{keys:["hr.people","db.nhanvien","hr.attendance"],
+    people:{keys:["hr.people","db.nhanvien","hr.attendance","hr.leave","hr.payroll","hr.schedule"],
       workflow:true},
     attendance:{keys:["hr.attendance"],workflow:true},
     schedule:{keys:["hr.schedule"],workflow:true},

@@ -1072,7 +1072,7 @@ function hrLeaveCanDecide(x){
   if(!x||x.st!=="Chờ duyệt") return false;
   if(x.name===DEPTS[state.dept].user) return false;
   if(x.days>=3) return state.dept==="giamdoc";
-  return state.dept==="hcns"||state.dept==="admin";
+  return isAdminLike()||state.dept==="hcns"||state.dept==="admin";
 }
 CUSTOM.ktLeave=function(){
   var open=state.ktOpen["nghi-phep"]||"";

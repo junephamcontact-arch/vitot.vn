@@ -51,7 +51,7 @@
     "hr-payroll":"people",people:"people",staff:"people",
     "shared-state":"workflow",record:"workflow",
     proposal:"workflow",improvement:"workflow",
-    leave:"schedule",photo:"notifs",shopee:"workflow"
+    leave:"people",photo:"notifs",shopee:"workflow"
   };
   var es=null,connected=false,everConnected=false,closedByUs=false;
   var retryMs=RETRY_MIN,reconnectTimer=null;
@@ -247,6 +247,10 @@
     function add(raw){
       var s=normScope(raw);
       if(s&&!seen[s]){seen[s]=true;out.push(s);}
+      /* Nghỉ phép đổi cả lịch/chấm công/lương: nạp people
+         (hr.leave/payroll/attendance/schedule) + schedule. */
+      if(String(raw||"").toLowerCase()==="leave"
+          &&!seen.schedule){seen.schedule=true;out.push("schedule");}
     }
     if(typeof j==="string"){add(j);}
     else if(j&&typeof j==="object"){
