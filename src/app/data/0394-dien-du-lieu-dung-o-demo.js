@@ -346,29 +346,44 @@
   function applySchedule(){
     var list=rows("hr.schedule");
     if(!list.length)return;
-    state.wsCalModes={}; state.calModes={}; state.calRegistered={};
+    /* v92: snapshot lịch vừa lưu thắng nguồn lịch cũ; nguồn thật
+       chỉ bổ sung ô chưa có, không ghi đè đăng ký vừa đổi. */
+    state.wsCalModes=state.wsCalModes||{};
+    state.calModes=state.calModes||{};
+    state.calRegistered=state.calRegistered||{};
+    state.wsCalRegistered=state.wsCalRegistered||{};
+    var savedScheduleKeys={};
+    Object.keys(state.wsCalModes).forEach(function(k){
+      savedScheduleKeys[k]=true;});
     list.forEach(function(r){
       var mode=/online/i.test(r.form||r.mode||"")?"online"
         :/part/i.test(r.form||r.mode||"")?"parttime"
         :/nghi|off/i.test(r.form||r.mode||"")?"off":"cty";
       var key=deptKey(r.dept)+"|"+r.name+"|"+String(r.date||"").slice(0,10);
-      state.wsCalModes[key]=mode;
-      state.calModes[r.name+"|"+String(r.date||"").slice(0,10)]=mode;
+      if(state.wsCalModes[key]==null)state.wsCalModes[key]=mode;
+      var plainKey=r.name+"|"+String(r.date||"").slice(0,10);
+      if(state.calModes[plainKey]==null)state.calModes[plainKey]=mode;
       state.calRegistered[key]=true;
+      state.calRegistered[plainKey]=true;
+      state.wsCalRegistered[key]=true;
       if(r.workTime){
         state.shiftTimes=state.shiftTimes||{};
-        state.shiftTimes[r.name+"|"+String(r.date||"").slice(0,10)]=r.workTime;
+        var timeKey=r.name+"|"+String(r.date||"").slice(0,10);
+        if(state.shiftTimes[timeKey]==null)
+          state.shiftTimes[timeKey]=r.workTime;
       }
     });
     var now=new Date(), dow=(now.getDay()+6)%7;
     var mon=new Date(now); mon.setDate(now.getDate()-dow);
-    state.scheduleWeek={};
+    state.scheduleWeek=state.scheduleWeek||{};
     list.forEach(function(r){
       var d=new Date(String(r.date||"").slice(0,10)+"T00:00:00");
       var idx=Math.round((d-mon)/86400000);
       if(idx<0||idx>6)return;
       if(!state.scheduleWeek[r.name])
         state.scheduleWeek[r.name]=["off","off","off","off","off","off","off"];
+      if(savedScheduleKeys[deptKey(r.dept)+"|"+r.name+"|"
+          +String(r.date||"").slice(0,10)])return;
       state.scheduleWeek[r.name][idx]=/online/i.test(r.form||r.mode||"")?"online"
         :/part/i.test(r.form||r.mode||"")?"parttime"
         :/nghi|off/i.test(r.form||r.mode||"")?"off":"cty";
@@ -705,7 +720,7 @@
   var SHARED_KEYS=["orders","weighTickets","saleTickets","stockIn","stockOut",
     "khoChecks","khoProcess","khoSuggests","inventory","salePeople",
     "myReports","attendanceToday","attendancePrev","scheduleWeek","calModes",
-    "wsCalModes","calRegistered","shiftTimes","workForms","otList","donTu",
+    "wsCalModes","wsCalRegistered","calRegistered","shiftTimes","saleShiftCodes","workForms","otList","donTu",
     "proposals","reminders","deptNotifs","activityLog","tnTien","tnDoiSoat",
     "tnPhiQuay","tnCa","ktCod","ktCashier","ktDaily","ktShipPay","recon",
     "spOrders","spReturns","spRecon","spBatches","mktCampaigns","mktLeads",
@@ -1022,7 +1037,7 @@
   var SNAP_KEYS=["orders","weighTickets","saleTickets","stockIn","stockOut",
     "khoChecks","khoProcess","khoSuggests","inventory","salePeople",
     "myReports","attendanceToday","attendancePrev","myAttendanceHistory",
-    "scheduleWeek","calModes","wsCalModes","calRegistered","shiftTimes",
+    "scheduleWeek","calModes","wsCalModes","wsCalRegistered","calRegistered","shiftTimes","saleShiftCodes",
     "workForms","otList","staffList","ktRoster","ktLeave","ktSalary",
     "ktPayroll","ktPayCfg","donTu","proposals","reminders","adminNotifs",
     "deptNotifs","activityLog","tnTien","tnDoiSoat","tnPhiQuay","tnCa",
