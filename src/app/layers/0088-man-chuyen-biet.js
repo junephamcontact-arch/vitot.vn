@@ -101,7 +101,7 @@ CUSTOM.shipMonitor=function(sc){
     +'<div class="sm-search"><label class="grow">'+ic("search","sm")
     +'<input type="search" id="smQuery" placeholder="Tìm mã đơn, khách, SĐT, tên tài khoản ship…" value="'+esc(state.shipMon.query)+'" aria-label="Tìm mã đơn, khách, tên tài khoản ship"></label>'
     +'<select id="smShip" aria-label="Chọn ship"><option value="all"'+(state.shipMon.ship==="all"?" selected":"")+'>Tất cả ship</option>'
-    +SHIP5.concat(["Ahamove"]).map(function(n){return '<option'+(state.shipMon.ship===n?" selected":"")+'>'+esc(n)+'</option>';}).join("")
+    +SHIP5.concat(SHIP5.indexOf("Ahamove")>=0?[]:["Ahamove"]).map(function(n){return '<option'+(state.shipMon.ship===n?" selected":"")+'>'+esc(n)+'</option>';}).join("")
     +'</select>'
     +'<button type="button" class="btn gray" data-act="ship-mon-search">'+ic("search")+'Tìm</button></div></div>';
   h+=snapSummaryHTML();
