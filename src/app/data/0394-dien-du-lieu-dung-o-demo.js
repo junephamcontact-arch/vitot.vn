@@ -21,12 +21,28 @@
   function rows(key){var d=datasets[key];
     return d&&Array.isArray(d.rows)?d.rows:[];}
   function num(v){var n=Number(v);return isFinite(n)?n:0;}
-  function todayIso(){var d=new Date();
-    return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")
-      +"-"+String(d.getDate()).padStart(2,"0");}
+  function bangkokParts(v){var d=v?new Date(v):new Date();
+    if(isNaN(d.getTime()))return null; var o={};
+    new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",
+      year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",
+      minute:"2-digit",hour12:false}).formatToParts(d)
+      .forEach(function(x){o[x.type]=x.value;});
+    o.hour=String(Number(o.hour)%24).padStart(2,"0"); return o;}
+  function todayIso(){var p=bangkokParts();
+    return p.year+"-"+p.month+"-"+p.day;}
+  function dateKeyOf(v){var s=String(v||"");
+    if(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(s.trim())){
+      var p=bangkokParts(s); return p?p.year+"-"+p.month+"-"+p.day:"";}
+    var m=s.match(/^(\d{4}-\d{2}-\d{2})/); return m?m[1]:"";}
   function dmy(iso){var m=String(iso||"").match(/^(\d{4})-(\d{2})-(\d{2})/);
     return m?m[3]+"/"+m[2]+"/"+m[1]:String(iso||"—");}
-  function hm(v){var m=String(v||"").match(/(\d{1,2}):(\d{2})/);
+  function hm(v){var s=String(v||"").trim();
+    /* Mốc ISO có Z/offset là thời điểm tuyệt đối: 00:58Z phải hiện
+       07:58 Asia/Bangkok. Giờ trần HH:mm và datetime không offset
+       là giờ Bangkok đã lưu, giữ nguyên, không cộng 7 giờ oan. */
+    if(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(s)){
+      var p=bangkokParts(s); return p?p.hour+":"+p.minute:"";}
+    var m=s.match(/(\d{1,2}):(\d{2})/);
     return m?String(m[1]).padStart(2,"0")+":"+m[2]:"";}
   function deptKey(v){
     var t=norm(v);
@@ -291,9 +307,8 @@
     var list=rows("hr.attendance");
     if(!list.length&&!(workflow&&workflow.attendance&&workflow.attendance.length))return;
     var today=todayIso();
-    var y=new Date(); y.setDate(y.getDate()-1);
-    var yIso=y.getFullYear()+"-"+String(y.getMonth()+1).padStart(2,"0")
-      +"-"+String(y.getDate()).padStart(2,"0");
+    var yIso=new Date(Date.parse(today+"T00:00:00Z")-86400000)
+      .toISOString().slice(0,10);
     state.attendanceToday={}; state.attendancePrev={};
     list.forEach(function(r){
       var d=String(r.date||"").slice(0,10);
@@ -303,7 +318,7 @@
     });
     if(workflow&&Array.isArray(workflow.attendance)){
       workflow.attendance.forEach(function(a){
-        var d=String(a.at||"").slice(0,10);
+        var d=dateKeyOf(a.at);
         if(d!==today)return;
         var rec=state.attendanceToday[a.name]
           ||{mode:deptLabel(a.dept),in:"",out:"",flag:""};
@@ -674,7 +689,7 @@
       state.activityLog=workflow.actions.map(function(a){
         return {actor:a.actor||"",dept:deptLabel(a.dept),
           action:a.label||a.kind||"",detail:a.detail||"",
-          time:hm(a.at)+" "+dmy(String(a.at||"").slice(0,10)),
+          time:hm(a.at)+" "+dmy(dateKeyOf(a.at)),
           badge:[deptLabel(a.dept),"blue"]};
       });
     }

@@ -704,8 +704,10 @@ function pushNotif(dept,type,t,s){
   if(document.getElementById("sideNav")) renderNav();
 }
 function nowTime(){
-  var d=new Date();
-  return (d.getHours()<10?"0":"")+d.getHours()+":"+(d.getMinutes()<10?"0":"")+d.getMinutes();
+  var p={}; new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",
+    hour:"2-digit",minute:"2-digit",hour12:false})
+    .formatToParts(new Date()).forEach(function(x){p[x.type]=x.value;});
+  return String(Number(p.hour)%24).padStart(2,"0")+":"+p.minute;
 }
 /* Vận đơn gán/đổi ship (kể cả đơn Đang đóng hàng): đơn vào Đơn của tôi
    của đúng ship đó; đổi ship sau khi đã chụp/quét thì ship mới nhận lại

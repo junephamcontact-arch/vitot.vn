@@ -130,12 +130,11 @@
       state.spRecon=[{id:"ds0",day:"",rev:0,fee:0,shipFee:0,returns:0,
         real:0,st:"Chưa có dữ liệu sàn",tone:"grey",cat:"cho"}];
       state.attendanceIn=false; state.checkedOut=false;
-      var now=new Date();
-      state.calYear=now.getFullYear(); state.calMonth=now.getMonth();
-      state.wsCalYear=now.getFullYear(); state.wsCalMonth=now.getMonth();
+      var bp0={}; new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).forEach(function(x){bp0[x.type]=x.value;});
+      state.calYear=Number(bp0.year); state.calMonth=Number(bp0.month)-1;
+      state.wsCalYear=state.calYear; state.wsCalMonth=state.calMonth;
       state.wsWeekOffset=0; if(!state.wsDept)state.wsDept="all";
-      var iso=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")
-        +"-"+String(now.getDate()).padStart(2,"0");
+      var iso=bp0.year+"-"+bp0.month+"-"+bp0.day;
       state.partnerFrom=iso; state.partnerTo=iso;
       if(state.ktPayroll){
         state.ktPayroll.locked=false; state.ktPayroll.lockedBy="";
@@ -159,7 +158,8 @@
     try{ LK_EXCEPTIONS.length=0; }catch(e){}
     try{ DATA_SHEETS.length=0; DATA_CALLS.length=0; }catch(e){}
     try{ Object.keys(REV3_DAYS).forEach(function(k){delete REV3_DAYS[k];}); }catch(e){}
-    try{ WS_TODAY=new Date(); WS_TODAY.setHours(0,0,0,0); }catch(e){}
+    try{ var bp={}; new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).forEach(function(x){bp[x.type]=x.value;});
+      WS_TODAY=new Date(Number(bp.year),Number(bp.month)-1,Number(bp.day)); }catch(e){}
     try{ cfgOn=false; document.body.classList.remove("cfg-on"); }catch(e){}
   }
   blankStateOnce();
