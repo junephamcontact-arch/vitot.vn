@@ -1345,7 +1345,6 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
     ["Cập nhật app","nghiep-vu","cap nhat app ban moi","Cập nhật ngay khi có bản mới"],
     ["Dữ liệu hệ thống","du-lieu","du lieu he thong nguon du lieu luot goi","Nguồn POS, Neon, Sheets, Drive, hạn mức"],
     ["Sao lưu Sheets & Drive","du-lieu","sao luu luu tru sheets drive anh","Sheets lưu trữ và Drive ảnh chứng từ"],
-    ["Đặt lại dữ liệu demo","du-lieu","dat lai du lieu demo snapshot","Về snapshot 15/12 20:34, chỉ Admin"],
     ["Nhật ký thao tác","nhat-ky","nhat ky thao tac theo doi lich su","Mọi thao tác ghi tên tài khoản"],
     ["Giao diện sáng / tối","giao-dien","giao dien sang toi theme mau","Đổi sáng/tối cho máy này"],
     ["Cài đặt cá nhân","giao-dien","ca nhan ho ten sdt gmail pin ca nhan","Họ tên, SĐT, ngày sinh, Gmail, PIN cá nhân"]
@@ -1525,18 +1524,6 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
       +'</div></section>'
       +(typeof CUSTOM.dataConn==="function"
         ?CUSTOM.dataConn({}):"");
-    if(!isDirector())
-      h+='<section class="panel set-panel">'
-        +'<div class="set-head"><span class="chip green">'
-        +ic("refresh")+'</span><div class="set-head-txt">'
-        +'<h3>Dữ liệu demo</h3><p class="set-sum">Đặt lại toàn bộ '
-        +'thao tác thử về snapshot 15/12 20:34</p></div>'
-        +pill("Chỉ Admin","blue")+'</div><div class="set-body">'
-        +vtRow("Đặt lại dữ liệu demo",
-          "Hệ thống thật không bị ảnh hưởng",
-          actBtn(["Đặt lại dữ liệu demo","demo-reset","",
-            "gray","refresh"],true))
-        +'</div></section>';
     return h;
   }
   /* 07 · Nhật ký & giám sát: nhật ký thao tác cũ, một chỗ duy nhất */

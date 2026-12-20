@@ -543,31 +543,6 @@ CUSTOM.ktLeave=function(sc){
   return sysCheckOrigKtLeave(sc);
 };
 
-var INITIAL_STATE=JSON.parse(JSON.stringify(state));
-function resetDemoData(){
-  var keep={dept:state.dept,screen:state.screen,mobile:state.mobile,navOpen:state.navOpen};
-  var fresh=JSON.parse(JSON.stringify(INITIAL_STATE));
-  Object.keys(state).forEach(function(k){ delete state[k]; });
-  Object.keys(fresh).forEach(function(k){ state[k]=fresh[k]; });
-  state.dept=keep.dept; state.screen=keep.screen; state.mobile=keep.mobile; state.navOpen=keep.navOpen;
-  reportEditDate="2026-12-15"; teamWeekOffset=0; settingsQuery="";
-  attViewDate="2026-12-15"; errDeptFilter="all"; settingsLeaveOk=false;
-  if($("globalSearch")) $("globalSearch").value="";
-  clearScreenViewMemory();
-  lastAnchorInfo=null; lastControlInfo=null;
-  $("toasts").innerHTML="";
-  closeNavMenu();
-  closeModal();
-  renderScreen({preserve:false});
-  toast("ok","Đã đặt lại demo về snapshot 15/12 20:34");
-}
-/* Đặt lại dữ liệu demo: chỉ mở từ Admin · Cài đặt */
-function openResetDemoData(){
-  openModal("Đặt lại dữ liệu",
-    "Toàn bộ thao tác thử trong demo sẽ về snapshot ban đầu 15/12 20:34, Hệ thống thật không bị ảnh hưởng.",
-    "","Đặt lại dữ liệu",resetDemoData);
-}
-
 /* ===== MASTER RESPONSIVE: sidebar thu gọn + drawer Mobile =====
    Chỉ điều hướng hiển thị; không đổi logic, dữ liệu, phân quyền.
    Tablet 768–1023 mặc định rail icon, bấm nút mở sidebar phủ lên;

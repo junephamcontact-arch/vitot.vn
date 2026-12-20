@@ -69,37 +69,7 @@ Object.keys(RULES).forEach(function(dk){
       +"hoặc hủy thì lịch trả về như cũ.");
 });
 
-/* ----- Dữ liệu demo trong Admin · Cài đặt (14:29) ----- */
-var demoOrigSettings=CUSTOM.settings;
-CUSTOM.settings=function(sc){
-  var h=demoOrigSettings(sc);
-  if(state.dept!=="admin") return h;
-  return h+'<div class="panel"><div class="panel-head">'
-    +'<span class="chip green">'+ic("settings")+'</span>'
-    +'<h3>Dữ liệu demo</h3>'
-    +pill("Chỉ Admin","blue")+'</div>'
-    +'<p style="margin:0 0 10px;font-size:13px;'
-    +'line-height:1.6;color:var(--muted)">'
-    +'Logic chạy ngay trên các màn bộ phận với trạng thái '
-    +'dùng chung. Đặt lại dữ liệu '
-    +'chỉ nằm tại đây.</p>'
-    +'<div class="row-actions" style="flex-wrap:wrap">'
-    +actBtn(["Đặt lại dữ liệu demo","demo-reset","",
-      "gray","refresh"],true)
-    +'</div></div>';
-};
-var demoOrigHandleAct=handleAct;
-handleAct=function(kind,arg,label,el){
-  if(kind==="demo-reset"){
-    if(state.dept!=="admin"){
-      toast("err","Chỉ Admin dùng được trong Cài đặt");
-      return;
-    }
-    openResetDemoData();
-    return;
-  }
-  return demoOrigHandleAct(kind,arg,label,el);
-};
+/* v2.201226.35: bỏ hẳn nút đặt lại dữ liệu khỏi source. */
 /* ===== Bảng lương HCNS 13 cột đúng nghiệp vụ (June gửi
    bảng lương thật 15:04 18/12/2026):
    (1) Lương cơ bản HCNS điền · (2) Số ngày làm việc tự lấy

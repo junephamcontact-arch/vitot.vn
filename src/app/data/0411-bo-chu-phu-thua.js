@@ -45,18 +45,6 @@
     root.querySelectorAll(".ov-sub,.login-slogan").forEach(function(el){
       if(/Món ngon nổi tiếng/i.test(txt(el)))el.remove();
     });
-    /* Khối Dữ liệu demo trong Cài đặt + mục tìm kiếm của nó. */
-    root.querySelectorAll("h3").forEach(function(h){
-      if(txt(h)!=="Dữ liệu demo")return;
-      var block=h.closest(".set-block,.set-section,.panel,.card")
-        ||h.parentElement;
-      if(block)block.remove();
-    });
-    root.querySelectorAll(
-      "[data-set-search-item],[data-search]").forEach(function(el){
-        var t=txt(el);
-        if(/^Đặt lại dữ liệu demo\b/i.test(t))el.remove();
-      });
     /* Chữ demo/snapshot còn sót trong đoạn phụ: bỏ cả đoạn,
        trừ cảnh báo thao tác thật. */
     root.querySelectorAll(

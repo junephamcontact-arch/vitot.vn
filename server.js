@@ -615,6 +615,73 @@ function isDirectorUser(user) {
     && !isTrueAdmin(user);
 }
 
+/* v2.201226.35: chủ sở hữu từng khóa shared-state. Ghi chỉ bộ
+   phận chủ khóa (Admin thật mọi khóa; Giám đốc chỉ khóa ghi rõ
+   giamdoc/đơn từ/đề xuất/lịch của mình), đọc lọc theo bộ phận
+   liên quan — khóa tài chính/MKT/Shopee không còn lộ/ghi toàn cục.
+   '*' = mọi nhân viên nhưng vẫn kiểm chủ ô/mục ở record-upsert. */
+const SHARED_KEY_WRITE = {
+  scheduleWeek:'*', calModes:'*', wsCalModes:'*', wsCalRegistered:'*',
+  calRegistered:'*', shiftTimes:'*', saleShiftCodes:'*', workForms:'*',
+  donTu:'*', donTuPay:['hcns','giamdoc','quantri'], proposals:'*', reminders:'*',
+  activityLog:[], qtImprovements:'*',
+  tnTien:['thungan','ketoan','ketoan-th'],
+  tnDoiSoat:['thungan','ketoan','ketoan-th'],
+  tnPhiQuay:['thungan','ketoan','ketoan-th'],
+  tnCa:['thungan','ketoan','ketoan-th'],
+  ktCod:['thungan','ketoan','ketoan-th'],
+  ktCashier:['thungan','ketoan','ketoan-th'],
+  ktDaily:['ketoan','ketoan-th'], ktShipPay:['ketoan','ketoan-th'],
+  recon:['kho','thungan','ketoan','ketoan-th'],
+  spOrders:['shopee','kho'], spReturns:['shopee','kho'],
+  spBatches:['shopee','kho'], spRecon:['shopee','ketoan','ketoan-th'],
+  mktCampaigns:['mkt','quantri'], mktChannels:['mkt','quantri'],
+  mktDaily:['mkt','quantri'], mktLeads:['mkt','quantri','sale'],
+  qtIssues:['quantri','giamdoc'], qtBottlenecks:['quantri','giamdoc'],
+  kpiPlan:['quantri','sale'],
+  codPaid:['thungan','ketoan','ketoan-th','vandon','ship'],
+  shipSeq:['ship','vandon']
+};
+const SHARED_KEY_READ = {
+  scheduleWeek:'*', calModes:'*', wsCalModes:'*', wsCalRegistered:'*',
+  calRegistered:'*', shiftTimes:'*', saleShiftCodes:'*', workForms:'*',
+  donTu:'*', donTuPay:'*', proposals:'*', reminders:'*',
+  qtImprovements:'*',
+  activityLog:['admin','giamdoc','quantri','hcns'],
+  tnTien:['thungan','ketoan','ketoan-th','admin','giamdoc','quantri'],
+  tnDoiSoat:['thungan','ketoan','ketoan-th','admin','giamdoc','quantri'],
+  tnPhiQuay:['thungan','ketoan','ketoan-th','admin','giamdoc','quantri'],
+  tnCa:['thungan','ketoan','ketoan-th','admin','giamdoc','quantri'],
+  ktCod:['thungan','ketoan','ketoan-th','admin','giamdoc','quantri'],
+  ktCashier:['thungan','ketoan','ketoan-th','admin','giamdoc','quantri'],
+  ktDaily:['ketoan','ketoan-th','thungan','admin','giamdoc','quantri'],
+  ktShipPay:['ketoan','ketoan-th','admin','giamdoc','quantri'],
+  recon:['kho','sale','thungan','ketoan','ketoan-th','admin','giamdoc','quantri'],
+  spOrders:['shopee','kho','admin','giamdoc','quantri'],
+  spReturns:['shopee','kho','admin','giamdoc','quantri'],
+  spBatches:['shopee','kho','admin','giamdoc','quantri'],
+  spRecon:['shopee','ketoan','ketoan-th','admin','giamdoc','quantri'],
+  mktCampaigns:['mkt','quantri','admin','giamdoc'],
+  mktChannels:['mkt','quantri','admin','giamdoc'],
+  mktDaily:['mkt','quantri','admin','giamdoc'],
+  mktLeads:['mkt','quantri','sale','admin','giamdoc'],
+  qtIssues:['quantri','admin','giamdoc','hcns'],
+  qtBottlenecks:['quantri','admin','giamdoc','hcns'],
+  kpiPlan:['sale','quantri','admin','giamdoc','hcns'],
+  codPaid:['ship','vandon','thungan','ketoan','ketoan-th','admin','giamdoc','quantri'],
+  shipSeq:['ship','vandon','admin','giamdoc','quantri']
+};
+function sharedKeyReadDepts(key){
+  const v=SHARED_KEY_READ[key];
+  return v==='*'?'*':(Array.isArray(v)?v:[]);
+}
+function sharedKeyCanWrite(user,key){
+  if(isTrueAdmin(user))return true;
+  const v=SHARED_KEY_WRITE[key];
+  if(v==='*')return true;
+  return Array.isArray(v)&&v.includes(user.dept);
+}
+
 /* ===== Realtime delta SSE dùng chung: GET /api/realtime/events =====
    Mọi user đã đăng nhập (mọi bộ phận) đều mở được. Server chỉ đẩy
    TÍN HIỆU nhỏ {seq,scope,action,dept,at,count} khi một mutation
@@ -693,12 +760,25 @@ function rtScopeOf(info) {
   const withOwn = depts => [...new Set([...depts, own].filter(Boolean))];
   if (info.kind === 'workflow') {
     const act = String(info.action || '');
-    if (/^record-/.test(act))
-      return String(info.collection || '') === 'shared-state'
-        ? { scope:'shared-state', action:act, depts:'*' }
-        : { scope:'record', action:act, depts:withOwn(['hcns']) };
+    if (/^record-/.test(act)) {
+      if (String(info.collection || '') !== 'shared-state')
+        return { scope:'record', action:act, depts:withOwn(['hcns']) };
+      /* v35: delta shared chọn lọc theo khóa đã đổi, không broadcast
+         '*' — khóa tài chính chỉ Thu ngân/Kế toán, MKT chỉ MKT... */
+      const keys = Array.isArray(info.sharedKeys) ? info.sharedKeys : [];
+      let depts = [];
+      for (const k of keys) {
+        const rd = sharedKeyReadDepts(k);
+        if (rd === '*') { depts = '*'; break; }
+        depts.push(...rd);
+      }
+      if (!keys.length) depts = withOwn([]);
+      return { scope:'shared-state', action:act,
+        depts:depts === '*' ? '*' : withOwn(depts),
+        extra:{ keys:keys.slice(0, 40) } };
+    }
     const table = [
-      [/^order-/, 'orders', ['sale','kho','vandon','ship','thungan','ketoan','shopee']],
+      [/^order-/, 'orders', ['sale','kho','vandon','ship','thungan','ketoan','ketoan-th','shopee']],
       [/^weigh-/, 'weigh', ['sale','kho']],
       [/^schedule-/, 'schedule', ['hcns']],
       [/^attendance/, 'attendance', ['hcns']],
@@ -715,13 +795,18 @@ function rtScopeOf(info) {
         return { scope, action:act, depts:depts === '*' ? '*' : withOwn(depts) };
     return { scope:'workflow', action:act, depts:withOwn([]) };
   }
+  if (info.kind === 'connections')
+    return { scope:'connections', action:info.action || 'connections',
+      depts:[], adminOnly:true };
+  if (info.kind === 'runtime-policy')
+    return { scope:'runtime-policy', action:'settings-save', depts:'*' };
   if (info.kind === 'actions')
     return { scope:'actions', action:info.action, depts:withOwn([]) };
   if (info.kind === 'settings') {
     if (!info.changed) return null; // lưu không đổi gì = không mutation
     const section = rtCleanAction(info.section);
     return section === 'business'
-      ? { scope:'settings', action:'settings-save', depts:'*', extra:{ section } }
+      ? { scope:'runtime-policy', action:'settings-save', depts:'*', extra:{ section } }
       : { scope:'settings', action:'settings-save', depts:[], adminOnly:true, extra:{ section } };
   }
   if (info.kind === 'schedule')
@@ -751,7 +836,7 @@ function rtScopeOf(info) {
       'work-schedule':['schedule',['hcns']],
       att:seg[1] === 'mode' ? ['schedule',['hcns']] : ['attendance',['hcns']],
       staff:['hr-staff',['hcns']],
-      emergency:['cod',['thungan','ketoan','ketoan-th','ship']],
+      emergency:['cod',['thungan','ketoan','ketoan-th','ship','vandon']],
       'pos-sync':['shopee',['shopee','sale']],
       drive:['photo',[]]
     };
@@ -809,11 +894,27 @@ async function handleRealtimeEvents(req, res) {
   res.write('retry: 3000\n');
   res.write('event: hello\ndata: ' + JSON.stringify({
     seq:rtSeq, dept:user.dept, at:new Date().toISOString() }) + '\n\n');
-  const lastId = Number(req.headers['last-event-id']) || 0;
-  if (lastId > 0)
-    for (const r of rtRing)
-      if (r.seq > lastId && rtAudience(client, r.depts, r.adminOnly))
-        res.write(r.frame);
+  /* v35: client nối lại thủ công gửi ?since=<seq> (EventSource mới
+     không có Last-Event-ID) — trước đây bị bỏ, lỡ delta im lặng.
+     Lấy mốc lớn hơn trong hai nguồn; mốc cũ hơn vòng đệm = đã lỡ
+     event không phát lại được, gửi resync để client bù chọn lọc. */
+  let sinceRaw = 0;
+  try { sinceRaw = Number(new URL(req.url || '/', 'http://x')
+    .searchParams.get('since')) || 0; } catch {}
+  const lastId = Math.max(Number(req.headers['last-event-id']) || 0,
+    Number.isFinite(sinceRaw) ? sinceRaw : 0);
+  if (lastId > 0 && lastId < rtSeq) {
+    const oldest = rtRing.length ? rtRing[0].seq : rtSeq + 1;
+    if (lastId < oldest - 1) {
+      res.write('id: ' + rtSeq + '\nevent: delta\ndata: '
+        + JSON.stringify({ seq:rtSeq, scope:'all', action:'resync',
+          dept:'', at:new Date().toISOString(), count:1 }) + '\n\n');
+    } else {
+      for (const r of rtRing)
+        if (r.seq > lastId && rtAudience(client, r.depts, r.adminOnly))
+          res.write(r.frame);
+    }
+  }
   const close = () => rtClients.delete(client);
   req.on('close', close); res.on('close', close);
 }
@@ -1282,7 +1383,7 @@ function connLoad() {
   connCache = decryptConnBox(raw);
   return connCache;
 }
-let connSaveTimer = null, connSaveDirty = false;
+let connSaveTimer = null, connSaveDirty = false, connFileError = '';
 function connSave() {
   /* v2.201226.13 gop ghi ben: truoc day moi thao tac (ke ca snapshot
      moi cu bam) ma hoa + ghi file + xep hang gui TOAN BO hop
@@ -1314,7 +1415,9 @@ function connFlushSave() {
     const tmp = `${CONN_STORE}.tmp-${process.pid}`;
     fs.writeFileSync(tmp, box, { mode: 0o600 });
     fs.renameSync(tmp, CONN_STORE);
-  } catch (e) { connDurableError = 'Ghi file kho lỗi: ' + String(e && e.message || e).slice(0, 160); }
+    connFileError = '';
+  } catch (e) { connFileError = 'Ghi file kho lỗi: ' + String(e && e.message || e).slice(0, 160);
+    connSaveDirty = true; }
   if (CONN_DURABLE && connDurableReady) {
     /* Ghi bền nối hàng, không chặn thao tác; lỗi ghi hiện ở payload. */
     connSaveQueue = connSaveQueue.then(() => durableQuery(
@@ -1342,6 +1445,8 @@ async function connSaveAndWait() {
   if (CONN_DURABLE && (!connDurableReady || connDurableError))
     throw new Error('Chưa ghi bền được vào Neon: '
       + (connDurableError || 'kho bền chưa sẵn sàng'));
+  if (!CONN_DURABLE && connFileError)
+    throw new Error('Chưa ghi bền được vào kho file: ' + connFileError);
   return { durable: CONN_DURABLE && connDurableReady, mode: CONN_DURABLE ? 'neon' : 'file-tam' };
 }
 function connAudit(actor, action, conn, detail) {
@@ -1822,6 +1927,22 @@ async function neonQueryPg(connStr, query, params, conn) {
     throw e;
   }
 }
+/* v2.201226.35: phân loại câu SQL đọc/ghi cho retry/fallback.
+   WITH ... INSERT/UPDATE/DELETE là câu GHI (CTE ghi) — trước đây
+   coi WITH là đọc nên lỗi đường HTTP chạy lại qua pg, ghi đôi.
+   Bảo thủ: bất kỳ từ khóa ghi nào ngoài chuỗi/comment đều là ghi;
+   chỉ SELECT/WITH...SELECT/TABLE/VALUES/EXPLAIN(không ANALYZE)
+   thuần mới là đọc. */
+function sqlIsReadOnly(query) {
+  let q = String(query || '');
+  q = q.replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/--[^\n]*/g, ' ')
+    .replace(/'(?:[^']|'')*'/g, "''");
+  if (/\b(insert|update|delete|merge|truncate|drop|create|alter|grant|revoke|copy|call|do|vacuum|reindex|cluster|refresh|lock)\b/i.test(q))
+    return false;
+  if (/^\s*explain\b/i.test(q)) return !/\banalyze\b/i.test(q);
+  return /^\s*(select|with|table|values)\b/i.test(q);
+}
 async function neonQuery(c, query, params, dbName) {
   let connStr = neonConnStr(c);
   if (!connStr) throw new Error('Dán chuỗi kết nối Neon dạng postgresql://… để kết nối tất cả database/schema/bảng.');
@@ -1854,7 +1975,7 @@ async function neonQuery(c, query, params, dbName) {
   } catch (httpErr) {
     /* v23: câu ghi lỗi đường HTTP có thể đã commit — không chạy
        lại qua pg (ghi đôi). Chỉ câu đọc mới dự phòng pg. */
-    if (!/^\s*(select|with)\b/i.test(String(query || '')))
+    if (!sqlIsReadOnly(query))
       throw new Error('Chưa rõ kết quả ghi Neon (mất đáp) — tải lại kiểm tra trước khi bấm lại.');
     return neonQueryPg(connStr, query, params, c);
   }
@@ -1863,7 +1984,7 @@ async function neonQuery(c, query, params, dbName) {
     /* v41: HTTP SQL có thể lỗi theo endpoint/pooler trong khi chuỗi
        pg trực tiếp (backend cũ dùng) vẫn tốt. Thử pg trước khi báo
        lỗi; chỉ lỗi SQL thật mới hiện đích danh. */
-    if (!/^\s*(select|with)\b/i.test(String(query || '')))
+    if (!sqlIsReadOnly(query))
       throw new Error('Neon từ chối thao tác ghi (HTTP ' + res.status + ')'
         + (payload && payload.message ? ': ' + String(payload.message).slice(0, 180) : '.'));
     try { return await neonQueryPg(connStr, query, params, c); }
@@ -1971,11 +2092,21 @@ function neonWhereByKey(meta, key, params) {
   params.push(key.__ctid);
   return `ctid = $${params.length}::tid`;
 }
+/* v35: cột nhạy cảm nhận diện theo CHỨA từ khóa (pin_encrypted,
+   token_value, password_hash, secret_key...) — trước đây chỉ khớp
+   tên exact nên cột biến thể lọt nguyên giá trị qua CRUD thô. */
+const NEON_RAW_SENSITIVE_COL =
+  /(pin|password|passwd|secret|token|hash|credential|api[_-]?key|pos[_-]?key|private[_-]?key|session|cookie|auth)/i;
+function neonColSensitive(name) {
+  const k = String(name || '');
+  if (/^(pinstatus|keystatus|pin_status|key_status)$/i.test(k)) return false;
+  return NEON_RAW_SENSITIVE_COL.test(k);
+}
 function neonSanitizeRow(row) {
   if (!row || typeof row !== 'object') return row;
   const out = {};
   for (const [k, v] of Object.entries(row)) {
-    if (/^(pin|pin_hash|password|password_hash|secret|token|hash|api_key|pos_key|credential)$/i.test(k)) continue;
+    if (neonColSensitive(k)) continue;
     out[k] = v;
   }
   return out;
@@ -1988,10 +2119,16 @@ async function neonListRows(c, tableId, limit, offset) {
   const ctidCol = meta.isView ? '' : ', ctid::text AS __ctid';
   const order = meta.primaryKey.length
     ? ' ORDER BY ' + meta.primaryKey.map(quoteIdent).join(', ') : '';
+  /* Không SELECT * nữa: cột nhạy cảm không rời database. */
+  const safeCols = meta.columns.map(x => x.name)
+    .filter(x => !neonColSensitive(x));
+  if (!safeCols.length) throw new Error('Bảng này chỉ có cột nhạy cảm, không mở CRUD thô.');
   const rows = await neonQuery(c,
-    `SELECT *${ctidCol} FROM ${qualified}${order} LIMIT $1 OFFSET $2`, [lim, off], meta.db || undefined);
+    `SELECT ${safeCols.map(quoteIdent).join(', ')}${ctidCol} FROM ${qualified}${order} LIMIT $1 OFFSET $2`, [lim, off], meta.db || undefined);
   const countRows = await neonQuery(c, `SELECT count(*)::bigint AS n FROM ${qualified}`, [], meta.db || undefined);
-  return { table: meta.id, columns: meta.columns, primaryKey: meta.primaryKey,
+  return { table: meta.id,
+    columns: meta.columns.filter(x => !neonColSensitive(x.name)),
+    primaryKey: meta.primaryKey,
     isView: meta.isView, rows: rows.map(neonSanitizeRow), total: Number(countRows[0] && countRows[0].n) || 0,
     limit: lim, offset: off };
 }
@@ -2000,6 +2137,8 @@ function neonCleanValues(meta, values) {
   const out = {};
   for (const [k, v] of Object.entries(values || {})) {
     if (!allowed.has(k)) throw new Error(`Cột ${k} không có trong bảng ${meta.id}.`);
+    if (neonColSensitive(k))
+      throw new Error(`Cột ${k} là cột nhạy cảm, không ghi qua CRUD thô.`);
     out[k] = v === '' ? null : v;
   }
   return out;
@@ -2012,7 +2151,7 @@ async function neonInsertRow(c, tableId, values) {
   const qualified = `${quoteIdent(meta.schema)}.${quoteIdent(meta.table)}`;
   const rows = await neonQuery(c,
     `INSERT INTO ${qualified} (${cols.map(quoteIdent).join(', ')}) `
-    + `VALUES (${cols.map((_, i) => '$' + (i + 1)).join(', ')}) RETURNING *`,
+    + `VALUES (${cols.map((_, i) => '$' + (i + 1)).join(', ')}) RETURNING ${cols.map(quoteIdent).join(', ')}`,
     cols.map(k => vals[k]), meta.db || undefined);
   return { table: meta.id, row: neonSanitizeRow(rows[0] || null) };
 }
@@ -2026,7 +2165,7 @@ async function neonUpdateRow(c, tableId, key, values) {
   const qualified = `${quoteIdent(meta.schema)}.${quoteIdent(meta.table)}`;
   const rows = await neonQuery(c,
     `UPDATE ${qualified} SET ${cols.map((k, i) => `${quoteIdent(k)} = $${i + 1}`).join(', ')} `
-    + `WHERE ${where} RETURNING *`, params, meta.db || undefined);
+    + `WHERE ${where} RETURNING ${cols.map(quoteIdent).join(', ')}`, params, meta.db || undefined);
   if (!rows.length) throw new Error('Không còn dòng này trong bảng (có thể đã bị xóa).');
   return { table: meta.id, row: neonSanitizeRow(rows[0]) };
 }
@@ -2035,8 +2174,10 @@ async function neonDeleteRow(c, tableId, key) {
   const params = [];
   const where = neonWhereByKey(meta, key, params);
   const qualified = `${quoteIdent(meta.schema)}.${quoteIdent(meta.table)}`;
+  const safeCols = meta.columns.map(x => x.name)
+    .filter(x => !neonColSensitive(x));
   const rows = await neonQuery(c,
-    `DELETE FROM ${qualified} WHERE ${where} RETURNING *`, params, meta.db || undefined);
+    `DELETE FROM ${qualified} WHERE ${where} RETURNING ${safeCols.length ? safeCols.map(quoteIdent).join(', ') : '1 AS deleted'}`, params, meta.db || undefined);
   if (!rows.length) throw new Error('Không còn dòng này trong bảng (có thể đã bị xóa).');
   return { table: meta.id, row: neonSanitizeRow(rows[0]) };
 }
@@ -4355,12 +4496,41 @@ function wfPublic(w,user,data){
     .filter(x=>hrRead||x.createdBy===user.name||x.name===user.name
       ||(isDeptMgr&&canonicalDeptKey(x.dept)===canonicalDeptKey(user.dept)))
     .slice(0,100).map(hrLeavePublic);
+  /* v2.201226.35: đơn khách (tên/SĐT/địa chỉ/COD) chỉ bộ phận
+     trong chuỗi đơn; phiếu cân chỉ Sale/Kho; lịch/chấm công chỉ
+     HCNS/Admin/Giám đốc/Quản trị + chính mình/bộ phận mình (quản
+     lí); đề xuất chỉ người gửi/bộ phận mình/cấp duyệt; nhật ký
+     chỉ Admin/Giám đốc/Quản trị/HCNS. Trước đây wfPublic trả mọi
+     thứ cho mọi bộ phận. */
+  const overview=['admin','giamdoc','quantri'].includes(user.dept)
+    ||isTrueAdmin(user)||!!user.director;
+  const orderDepts=['sale','kho','vandon','ship','thungan','ketoan',
+    'ketoan-th','shopee'];
+  const ordersOut=(overview||orderDepts.includes(user.dept))
+    ?w.orders.filter(o=>user.dept!=='ship'||overview
+      ||!o.ship||o.ship===user.name).slice(0,200):[];
+  const weighOut=(overview||['sale','kho'].includes(user.dept))
+    ?w.weigh.slice(0,100):[];
+  const scheduleOut=w.schedule.filter(x=>overview||user.dept==='hcns'
+    ||x.name===user.name
+    ||(isDeptMgr&&canonicalDeptKey(x.dept)===canonicalDeptKey(user.dept)))
+    .slice(0,200);
+  const attendanceOut=w.attendance.filter(x=>overview||user.dept==='hcns'
+    ||x.name===user.name
+    ||(isDeptMgr&&canonicalDeptKey(x.dept)===canonicalDeptKey(user.dept)))
+    .slice(0,200);
+  const proposalsOut=w.proposals.filter(x=>overview
+    ||['hcns'].includes(user.dept)||x.createdBy===user.name
+    ||canonicalDeptKey(x.dept)===canonicalDeptKey(user.dept))
+    .slice(0,100);
+  const actionsOut=(overview||user.dept==='hcns')
+    ?w.actions.slice(0,100):[];
   return {ok:true,summary:wfSummary(w),states:WF_ORDER_STATES,next:WF_ORDER_NEXT,
-    orders:w.orders.slice(0,200),weigh:w.weigh.slice(0,100),
-    schedule:w.schedule.slice(0,200),attendance:w.attendance.slice(0,200),
+    orders:ordersOut,weigh:weighOut,
+    schedule:scheduleOut,attendance:attendanceOut,
     payroll:hrRead?Object.values(hours).map(h=>({name:h.name,dept:h.dept,
       hours:Math.round(h.hours*100)/100,shifts:h.shifts,working:!!h.inAt})):[],
-    proposals:w.proposals.slice(0,100),leaves,
+    proposals:proposalsOut,leaves,
     improvements:(w.improvements||[]).filter(x=>!x.deleted&&(
       hrRead||['admin','giamdoc','quantri','hcns'].includes(user.dept)
       ||x.createdBy===user.name)).slice(0,200),
@@ -4380,13 +4550,30 @@ function wfPublic(w,user,data){
       isTrueAdmin(user)||r.dept===user.dept||r.collection==='shared-state'
       ||(user.dept==='hcns'&&/hr|nhan|luong|nghi|hop-dong/.test(String(r.collection||'')))))
       .slice(0,300).map(r=>{
-        if(!isDirectorUser(user)||!r.payload||typeof r.payload!=='object')return r;
+        if(!r.payload||typeof r.payload!=='object')return r;
         const payload=structuredClone(r.payload);
-        for(const g of [payload,payload.state,payload.privateState])
-          if(g&&typeof g==='object')delete g.settings;
-        return {...r,payload};
+        /* v35: shared-state lọc khóa theo bộ phận liên quan ngay ở
+           payload (tài chính/MKT/Shopee không về máy bộ phận khác);
+           keyVersions chỉ kèm khóa được đọc để client patch đúng. */
+        let keyVersions=r.keyVersions||null;
+        if(r.collection==='shared-state'&&payload.state
+            &&typeof payload.state==='object'&&!isTrueAdmin(user)){
+          for(const k of Object.keys(payload.state)){
+            const rd=sharedKeyReadDepts(k);
+            if(rd!=='*'&&!rd.includes(user.dept))delete payload.state[k];
+          }
+          if(keyVersions){
+            keyVersions={};
+            for(const k of Object.keys(payload.state))
+              if(r.keyVersions[k]!=null)keyVersions[k]=r.keyVersions[k];
+          }
+        }
+        if(isDirectorUser(user))
+          for(const g of [payload,payload.state,payload.privateState])
+            if(g&&typeof g==='object')delete g.settings;
+        return {...r,payload,...(keyVersions?{keyVersions}:{})};
       }),
-    actions:w.actions.slice(0,100),
+    actions:actionsOut,
     storage:CONN_DURABLE&&connDurableReady&&!connDurableError?'neon-ben':'file-tam',
     user:{name:user.name,dept:user.dept}};
 }
@@ -4604,6 +4791,9 @@ function hrBodyPick(body,names){
 function hrCleanText(v,max){return String(v==null?'':v).trim().slice(0,max||240);}
 function hrCleanNum(v,label){
   if(v==null||v==='')return 0;
+  /* Chuỗi không chứa chữ số nào là số sai, không nuốt thành 0. */
+  if(typeof v==='string'&&!/\d/.test(v))
+    throw new Error((label||'Số')+' chưa hợp lệ (không âm).');
   const n=typeof v==='number'?v:hrNum(v);
   if(!Number.isFinite(n)||n<0)throw new Error((label||'Số')+' chưa hợp lệ (không âm).');
   return Math.round(n*100)/100;
@@ -4672,8 +4862,15 @@ async function handleWorkflow(req,res,url){
     const cust=String(body.customer||'').trim();
     if(!cust)return fail(400,'Thiếu tên khách hàng.');
     const clientId=String(body.id||'').slice(0,40);
-    if(clientId&&w.orders.some(x=>x.id===clientId))
-      return sendJson(req,res,200,{ok:true,order:w.orders.find(x=>x.id===clientId),...wfPublic(w,user,data)});
+    if(clientId&&w.orders.some(x=>x.id===clientId)){
+      const exist=w.orders.find(x=>x.id===clientId);
+      if(exist.createdBy!==user.name&&!isAdminLike(user))
+        return fail(409,'Mã đơn này đã thuộc người tạo khác.');
+      /* v35: idempotent chỉ OK khi đã bền, không trả OK trên bản
+         ghi còn trong bộ nhớ chờ debounce. */
+      try{await connSaveAndWait();}catch(e){return fail(503,'Chưa ghi bền được đơn vào Neon: '+e.message);}
+      return sendJson(req,res,200,{ok:true,idempotent:true,order:exist,...wfPublic(w,user,data)});
+    }
     const id=clientId||('DH-'+String(++w.seq.order).padStart(4,'0'));
     const o={id,customer:cust,phone:String(body.phone||'').slice(0,30),
       address:String(body.address||'').slice(0,200),
@@ -4714,8 +4911,13 @@ async function handleWorkflow(req,res,url){
     const items=String(body.items||'').trim();
     if(!items)return fail(400,'Thiếu sản phẩm cần cân.');
     const clientId=String(body.id||'').slice(0,40);
-    if(clientId&&w.weigh.some(x=>x.id===clientId))
-      return sendJson(req,res,200,{ok:true,ticket:w.weigh.find(x=>x.id===clientId),...wfPublic(w,user,data)});
+    if(clientId&&w.weigh.some(x=>x.id===clientId)){
+      const exist=w.weigh.find(x=>x.id===clientId);
+      if(exist.createdBy!==user.name&&!isAdminLike(user))
+        return fail(409,'Mã phiếu cân này đã thuộc người tạo khác.');
+      try{await connSaveAndWait();}catch(e){return fail(503,'Chưa ghi bền được phiếu cân vào Neon: '+e.message);}
+      return sendJson(req,res,200,{ok:true,idempotent:true,ticket:exist,...wfPublic(w,user,data)});
+    }
     const id=clientId||('PC-'+String(++w.seq.weigh).padStart(4,'0'));
     const lines=Array.isArray(body.lines)?body.lines.slice(0,50).map(l=>({
       prod:String(l.prod||'').slice(0,160),note:String(l.note||'').slice(0,200),
@@ -4890,7 +5092,10 @@ async function handleWorkflow(req,res,url){
     'leave-create','leave-decide','leave-delete'];
   if(HR_ACTIONS.includes(act)){
     const bad=(st,msg)=>{const e=new Error(msg);e.status=st;throw e;};
-    const hrWrite=HR_WRITE_DEPTS.includes(user.dept)||isAdminLike(user);
+    /* v35: Giám đốc KHÔNG ghi HCNS (isAdminLike gồm director từng
+       lọt hrWrite) — chỉ HCNS/Admin thật; Giám đốc vẫn duyệt nghỉ
+       từ 3 ngày ở leave-decide riêng. */
+    const hrWrite=HR_WRITE_DEPTS.includes(user.dept)||isTrueAdmin(user);
     const needWrite=()=>{if(!hrWrite)bad(403,'Chỉ HCNS/Admin ghi dữ liệu nhân sự. Giám đốc chỉ xem.');};
     const needConfirm=what=>{
       if(body.confirm!==true)bad(400,what+' cần xác nhận trước (confirm:true).');
@@ -4901,7 +5106,7 @@ async function handleWorkflow(req,res,url){
       rec.history.push({at:now,actor:user.name,dept:user.dept,action,detail:String(detail||'').slice(0,300)});
       rec.history=rec.history.slice(-50);
     };
-    const deleteRecord=(list,label,match,defer)=>{
+    const deleteRecord=async(list,label,match,defer)=>{
       needConfirm('Xóa '+label);
       let rec=hrFindRecord(list,body)||list.find(x=>match&&match(x));
       if(!rec){
@@ -4916,7 +5121,8 @@ async function handleWorkflow(req,res,url){
       touch(rec,act,rec.deleteReason);
       wfLog(w,user,act,'Xóa '+label+' '+(rec.name||rec.id),rec.deleteReason);
       if(defer)return rec;
-      connSave();
+      try{await connSaveAndWait();}
+      catch(e){return fail(503,'Chưa ghi bền được xóa '+label+' vào Neon: '+e.message);}
       return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data)});
     };
     try{
@@ -4970,7 +5176,7 @@ async function handleWorkflow(req,res,url){
           if(!(backend&&backend.softDeleted)&&!(neon&&neon.softDeleted)
              &&!workflowFound)
             bad(404,'Không thấy đúng dòng nhân sự này trong database để xóa. Tải lại Nhân sự rồi thử lại.');
-          const rec=deleteRecord(w.staff,'nhân sự',
+          const rec=await deleteRecord(w.staff,'nhân sự',
             x=>hrSamePerson(x,{...body,id:targetId}),true);
           rec.id=targetId||rec.id; rec.staffId=rec.id;
           rec.sourceId=staffSourceIdOf(body)||staffSourceIdOf(rec);
@@ -5184,14 +5390,11 @@ async function handleWorkflow(req,res,url){
         let rec=hrFindRecord(w.contracts,body)
           ||w.contracts.find(x=>startDate&&hrSamePerson(x,body)&&x.startDate===startDate);
         const created=!rec;
-        if(created){
-          if(!hrCleanText(body.name,120)&&!hrCleanText(body.staffId,80))
-            bad(400,'Thiếu nhân sự của hợp đồng (name hoặc staffId).');
-          rec={id:hrCleanText(body.id,80)
-              ||'HD-'+String(++w.seq.contract).padStart(4,'0'),
-            source:'workflow',createdBy:user.name,createdAt:now,history:[]};
-          w.contracts.unshift(rec);
-        }
+        if(created&&!hrCleanText(body.name,120)&&!hrCleanText(body.staffId,80))
+          bad(400,'Thiếu nhân sự của hợp đồng (name hoặc staffId).');
+        /* v35: validate toàn bộ fields TRƯỚC khi unshift/gán — lỗi
+           ngày/lương không để lại bản ghi ma trong bộ nhớ rồi bị
+           ghi bền ở thao tác kế tiếp. */
         const fields={};
         if(hrBodyHas(body,['staffId']))fields.staffId=hrCleanText(body.staffId,80);
         if(hrBodyHas(body,['name']))fields.name=hrCleanText(body.name,120);
@@ -5209,18 +5412,26 @@ async function handleWorkflow(req,res,url){
         if(hrBodyHas(body,['baseSalary','base']))
           fields.baseSalary=hrCleanNum(hrBodyPick(body,['baseSalary','base']),'Lương cơ bản');
         if(hrBodyHas(body,['doc']))fields.doc=hrCleanText(body.doc,240);
+        if(hrBodyHas(body,['docDue']))fields.docDue=hrCleanDate(body.docDue,'Hạn bổ sung hồ sơ');
         if(hrBodyHas(body,['status']))fields.status=hrCleanText(body.status,60);
         if(hrBodyHas(body,['note']))fields.note=hrCleanText(body.note,300);
-        const effStart=fields.startDate||rec.startDate||'';
-        const effEnd=fields.endDate||rec.endDate||'';
+        const effStart=fields.startDate||(rec&&rec.startDate)||'';
+        const effEnd=fields.endDate||(rec&&rec.endDate)||'';
         if(effStart&&effEnd&&effEnd<effStart)
           bad(400,'Ngày hết hạn hợp đồng trước ngày bắt đầu.');
+        if(created){
+          rec={id:hrCleanText(body.id,80)
+              ||'HD-'+String(++w.seq.contract).padStart(4,'0'),
+            source:'workflow',createdBy:user.name,createdAt:now,history:[]};
+          w.contracts.unshift(rec);
+        }
         Object.assign(rec,fields,{deleted:false});
         if(rec.endDate)rec.contractEnd=rec.endDate;
         touch(rec,act,Object.keys(fields).join(', '));
         wfLog(w,user,act,(created?'Thêm hợp đồng ':'Sửa hợp đồng ')+(rec.name||rec.id),
           [rec.contractType,rec.endDate].filter(Boolean).join(' · '));
-        connSave();
+        try{await connSaveAndWait();}
+        catch(e){return fail(503,'Chưa ghi bền được hợp đồng vào Neon: '+e.message);}
         return sendJson(req,res,created&&!body.id?201:200,{ok:true,record:rec,...wfPublic(w,user,data)});
       }
       if(act==='payroll-upsert'||act==='payroll-delete'||act==='payroll-close'){
@@ -5251,7 +5462,8 @@ async function handleWorkflow(req,res,url){
                 {at:now,actor:user.name,action:'payroll-close',detail:hrCleanText(body.note,300)}]};
             wfLog(w,user,act,'Chốt kỳ lương '+period,hrCleanText(body.note,300));
           }
-          connSave();
+          try{await connSaveAndWait();}
+          catch(e){return fail(503,'Chưa ghi bền được chốt/mở kỳ lương vào Neon: '+e.message);}
           return sendJson(req,res,200,{ok:true,record:w.payrollPeriods[period],
             ...wfPublic(w,user,data)});
         }
@@ -5263,14 +5475,9 @@ async function handleWorkflow(req,res,url){
         let rec=hrFindRecord(w.payroll,body)
           ||w.payroll.find(x=>x.period===period&&hrSamePerson(x,body));
         const created=!rec;
-        if(created){
-          if(!hrCleanText(body.name,120)&&!hrCleanText(body.staffId,80))
-            bad(400,'Thiếu nhân sự của dòng lương (name hoặc staffId).');
-          rec={id:hrCleanText(body.id,80)
-              ||'BL-'+String(++w.seq.payroll).padStart(4,'0'),
-            period,source:'workflow',createdBy:user.name,createdAt:now,history:[]};
-          w.payroll.unshift(rec);
-        }
+        if(created&&!hrCleanText(body.name,120)&&!hrCleanText(body.staffId,80))
+          bad(400,'Thiếu nhân sự của dòng lương (name hoặc staffId).');
+        /* v35: validate số lương trước khi unshift/gán. */
         const fields={period};
         if(hrBodyHas(body,['staffId']))fields.staffId=hrCleanText(body.staffId,80);
         if(hrBodyHas(body,['name']))fields.name=hrCleanText(body.name,120);
@@ -5288,6 +5495,12 @@ async function handleWorkflow(req,res,url){
         /* total không gửi thì để null (chưa tính), không tự bịa công thức. */
         fields.total=hrBodyHas(body,['total'])?hrCleanNum(body.total,'Tổng lương'):null;
         if(hrBodyHas(body,['status']))fields.status=hrCleanText(body.status,60);
+        if(created){
+          rec={id:hrCleanText(body.id,80)
+              ||'BL-'+String(++w.seq.payroll).padStart(4,'0'),
+            period,source:'workflow',createdBy:user.name,createdAt:now,history:[]};
+          w.payroll.unshift(rec);
+        }
         Object.assign(rec,fields,{deleted:false,locked:false,
           status:fields.status||rec.status||'Chưa chi',
           editedBy:user.name,editedAt:now});
@@ -5296,7 +5509,8 @@ async function handleWorkflow(req,res,url){
         wfLog(w,user,act,(created?'Thêm dòng lương ':'Sửa dòng lương ')
           +(rec.name||rec.id)+' kỳ '+period,
           rec.total==null?'Chưa tính tổng':'Tổng '+rec.total);
-        connSave();
+        try{await connSaveAndWait();}
+        catch(e){return fail(503,'Chưa ghi bền được dòng lương vào Neon: '+e.message);}
         return sendJson(req,res,created&&!body.id?201:200,{ok:true,record:rec,...wfPublic(w,user,data)});
       }
       if(act==='default-mode-set'){
@@ -5310,7 +5524,8 @@ async function handleWorkflow(req,res,url){
           needConfirm('Xóa hình thức mặc định');
           const old=modes[key]||null; delete modes[key];
           wfLog(w,user,act,'Xóa hình thức mặc định '+(name||staffId),'');
-          connSave();
+          try{await connSaveAndWait();}
+          catch(e){return fail(503,'Chưa ghi bền được hình thức mặc định vào Neon: '+e.message);}
           return sendJson(req,res,200,{ok:true,record:old,...wfPublic(w,user,data)});
         }
         const mode=hrModeNorm(hrBodyPick(body,['mode','form','workForm','defaultMode']));
@@ -5320,7 +5535,8 @@ async function handleWorkflow(req,res,url){
         modes[key]=rec;
         wfLog(w,user,act,'Đặt hình thức mặc định '+(name||staffId),
           mode+(rec.workTime?' · '+rec.workTime:''));
-        connSave();
+        try{await connSaveAndWait();}
+        catch(e){return fail(503,'Chưa ghi bền được hình thức mặc định vào Neon: '+e.message);}
         return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data)});
       }
       if(act==='leave-create'){
@@ -5340,9 +5556,15 @@ async function handleWorkflow(req,res,url){
           &&((suppliedId&&String(x.id)===suppliedId)
             ||(x.name===name&&x.from===from&&x.to===to
               &&['CHỜ DUYỆT','ĐÃ DUYỆT','ĐÃ GHI NHẬN'].includes(x.state))));
-        if(existing)return sendJson(req,res,200,{ok:true,
-          autoRecorded:existing.state==='ĐÃ GHI NHẬN',
-          record:hrLeavePublic(existing),...wfPublic(w,user,data)});
+        if(existing){
+          if(existing.name!==user.name&&existing.createdBy!==user.name&&!hrWrite)
+            bad(409,'Đơn nghỉ này đã thuộc người khác.');
+          try{await connSaveAndWait();}
+          catch(e){return fail(503,'Chưa ghi bền được đơn nghỉ vào Neon: '+e.message);}
+          return sendJson(req,res,200,{ok:true,idempotent:true,
+            autoRecorded:existing.state==='ĐÃ GHI NHẬN',
+            record:hrLeavePublic(existing),...wfPublic(w,user,data)});
+        }
         const id=suppliedId&&!/[^\w.-]/.test(suppliedId)
           ?suppliedId:'DT-'+String(++w.seq.leave).padStart(4,'0');
         const type=body.type==='dotxuat'?'dotxuat':'phep';
@@ -5403,38 +5625,55 @@ async function handleWorkflow(req,res,url){
             source:'workflow-decide',deleted:false,
             history:[{at:now,actor:name,action:'leave-create',
               detail:hrCleanText(body.leaveReason||body.detail,500)}]};
-          w.leaves.unshift(rec);
+          /* v35: chưa unshift — validate quyền/lý do xong mới ghi,
+             lỗi không để lại đơn ma trong workflow. */
+          rec.__candidate=true;
         }
+        const permLevels=(systemSettings(data).permissions||{}).levels||{};
+        const deptManager=permLevels[user.name]==='Quản lí bộ phận'
+          &&canonicalDeptKey(rec.dept)===canonicalDeptKey(user.dept);
+        const canDecideLeave=hrWrite||isDirectorUser(user)||deptManager;
         if(rec.state==='ĐÃ GHI NHẬN'){
-          if(approve)return sendJson(req,res,200,{ok:true,idempotent:true,
-            autoRecorded:true,record:hrLeavePublic(rec),...wfPublic(w,user,data)});
+          if(approve){
+            if(rec.name!==user.name&&!canDecideLeave)
+              bad(403,'Không có quyền xem quyết định đơn nghỉ này.');
+            try{await connSaveAndWait();}
+            catch(e){return fail(503,'Chưa ghi bền được quyết định nghỉ vào Neon: '+e.message);}
+            return sendJson(req,res,200,{ok:true,idempotent:true,
+              autoRecorded:true,record:hrLeavePublic(rec),...wfPublic(w,user,data)});
+          }
           bad(409,'Nghỉ 1 ngày/tuần đã tự ghi nhận, không cần duyệt/từ chối.');
         }
         if(rec.state!=='CHỜ DUYỆT'){
           const want=approve?'ĐÃ DUYỆT':'TỪ CHỐI';
-          if(rec.state===want)
+          if(rec.state===want){
+            if(rec.name!==user.name&&!canDecideLeave)
+              bad(403,'Không có quyền xem quyết định đơn nghỉ này.');
+            try{await connSaveAndWait();}
+            catch(e){return fail(503,'Chưa ghi bền được quyết định nghỉ vào Neon: '+e.message);}
             return sendJson(req,res,200,{ok:true,idempotent:true,
               record:hrLeavePublic(rec),...wfPublic(w,user,data)});
+          }
           bad(409,'Đơn đã ở trạng thái '+rec.state+'.');
         }
         if(rec.name===user.name)
           bad(403,'Không tự duyệt đơn nghỉ của mình.');
         const days=hrDaysInclusive(rec.from,rec.to||rec.from)
           ||Number(rec.days)||0;
-        rec.days=days;
-        if(body.type==='dotxuat'||body.type==='phep')rec.type=body.type;
-        if(!rec.type)rec.type='phep';
-        if(body.leaveReason&&!rec.reason)
-          rec.reason=hrCleanText(body.leaveReason,500);
-        const permLevels=(systemSettings(data).permissions||{}).levels||{};
-        const deptManager=permLevels[user.name]==='Quản lí bộ phận'
-          &&canonicalDeptKey(rec.dept)===canonicalDeptKey(user.dept);
+        if(!(days>0)||days>366)bad(400,'Số ngày nghỉ chưa hợp lệ.');
         if(days>=3&&!(isDirectorUser(user)||user.dept==='hcns'||isTrueAdmin(user)))
           bad(403,'Nghỉ từ 3 ngày: Giám đốc/HCNS/Admin duyệt.');
         if(days<3&&!hrWrite&&!deptManager)
           bad(403,'Chỉ HCNS/Admin hoặc Quản lí bộ phận duyệt đơn nghỉ dưới 3 ngày.');
         if(!approve&&!hrCleanText(body.reason,300))
           bad(400,'Từ chối bắt buộc ghi lý do.');
+        /* Validate xong mới mutate. */
+        if(rec.__candidate){delete rec.__candidate;w.leaves.unshift(rec);}
+        rec.days=days;
+        if(body.type==='dotxuat'||body.type==='phep')rec.type=body.type;
+        if(!rec.type)rec.type='phep';
+        if(body.leaveReason&&!rec.reason)
+          rec.reason=hrCleanText(body.leaveReason,500);
         rec.state=approve?'ĐÃ DUYỆT':'TỪ CHỐI';
         rec.decidedBy=user.name; rec.decidedAt=now;
         rec.decisionReason=hrCleanText(body.reason,300);
@@ -5487,7 +5726,8 @@ async function handleWorkflow(req,res,url){
         return deleteRecord(w.leaves,'đơn nghỉ',x=>String(x.id)===String(body.id||''));
       }
     }catch(e){
-      return fail(e.status||400,e.message||'Chưa thực hiện được.');
+      return fail(e.status||(/ghi bền|Neon|kho file/i.test(String(e.message||''))?503:400),
+        e.message||'Chưa thực hiện được.');
     }
   }
   if(act==='record-upsert'||act==='record-delete'){
@@ -5496,163 +5736,397 @@ async function handleWorkflow(req,res,url){
     const key=collection==='shared-state'?'shared:state'
       :String(body.key||(user.dept+':'+screen+':'+collection)).slice(0,160);
     let rec=w.records.find(x=>x.key===key&&!x.deleted);
-    if(rec&&collection!=='shared-state'&&!(isAdminLike(user)||rec.dept===user.dept||user.dept==='hcns'))
-      return fail(403,'Không có quyền sửa bản ghi của bộ phận khác.');
-    /* v2.201226.14: shared-state là bản ghi toàn cục. Client hợp lệ
-       của mọi nhân viên vẫn ghi shared-state mỗi thao tác với
-       payload.state chỉ gồm khóa dùng chung (lịch, báo cáo...) và
-       settings/navLabels/departments nằm ở privateState riêng bộ
-       phận — đường đó giữ nguyên. Chỉ chặn 403 khi người không
-       phải Admin thật đưa settings/navLabels/departments vào phần
-       dùng chung (payload.state hoặc payload trực tiếp), và chặn
-       xóa shared-state. */
-    if(collection==='shared-state'&&!isTrueAdmin(user)){
-      if(act==='record-delete')
-        return fail(403,'Chỉ Admin xóa dữ liệu dùng chung hệ thống.');
-      const sharedPayload=(body.payload&&typeof body.payload==='object')
-        ?body.payload:{};
-      const sharedState=(sharedPayload.state
-        &&typeof sharedPayload.state==='object')?sharedPayload.state:{};
-      if(['settings','navLabels','departments'].some(k=>
-          k in sharedState||k in sharedPayload))
-        return fail(403,'Chỉ Admin sửa cài đặt/nhãn menu/bộ phận dùng chung hệ thống.');
-    }
-    if(act==='record-delete'){
-      if(body.confirm!==true)return fail(400,'Xóa bản ghi cần xác nhận trước.');
-      if(rec){rec.deleted=true;rec.deletedBy=user.name;rec.deletedAt=now;
-        wfLog(w,user,act,'Xóa bản ghi '+collection,screen);connSave();}
-      return sendJson(req,res,200,{ok:true,record:rec||null,...wfPublic(w,user,data)});
-    }
-    const clean=(v,depth)=>{
-      if(depth>8)return null;
-      if(Array.isArray(v))return v.slice(0,500).map(x=>clean(x,depth+1));
+    /* v2.201226.35: làm sạch KHÔNG cắt im lặng — vượt trần (mảng
+       >500, object >300 khóa, chuỗi >4000, sâu >8; map lịch
+       >3000 ô) thì báo lỗi rõ 413, không lưu bản đã cắt rồi OK. */
+    const SCHED_MAP_KEYS=['calModes','wsCalModes','calRegistered',
+      'wsCalRegistered','shiftTimes','saleShiftCodes','workForms',
+      'scheduleWeek','codPaid'];
+    const clean=(v,depth,keyName,flag)=>{
+      if(depth>8){flag.truncated=true;return null;}
+      if(Array.isArray(v)){
+        if(v.length>500)flag.truncated=true;
+        return v.slice(0,500).map(x=>clean(x,depth+1,'',flag));
+      }
       if(v&&typeof v==='object'){
         const out={};
-        for(const [k,val] of Object.entries(v).slice(0,300)){
+        const entries=Object.entries(v);
+        const cap=SCHED_MAP_KEYS.includes(keyName)?3000:300;
+        if(entries.length>cap)flag.truncated=true;
+        for(const [k,val] of entries.slice(0,cap)){
           if(/pin|password|passwd|secret|token|hash|credential|api[_-]?key|pos[_-]?key|keylast/i.test(k)
              &&!/status/i.test(k))continue;
-          out[String(k).slice(0,80)]=clean(val,depth+1);
+          out[String(k).slice(0,80)]=clean(val,depth+1,k,flag);
         }
         return out;
       }
-      if(typeof v==='string')return v.startsWith('data:image/')?'':v.slice(0,4000);
+      if(typeof v==='string'){
+        if(v.startsWith('data:image/'))return '';
+        if(v.length>4000)flag.truncated=true;
+        return v.slice(0,4000);
+      }
       if(typeof v==='number')return Number.isFinite(v)?v:0;
       if(typeof v==='boolean'||v==null)return v;
       return String(v).slice(0,1000);
     };
-    const payload=clean(body.payload||{},0);
-    /* Không chặn 413 oan: cắt dần phần snapshot lớn nhất tới khi vừa
-       trần lưu trữ; trường nhạy cảm đã bị clean loại phía trên. */
-    while(JSON.stringify(payload).length>180000){
-      const groups=[payload.state,payload.privateState].filter(Boolean);
-      let cut=false;
-      for(const g of groups){
-        let big=null,bigLen=0;
-        for(const [k,v] of Object.entries(g)){
-          /* v98: không cắt khóa lịch khi snapshot quá trần —
-             cắt là lịch đăng kí biến mất sau tải lại. */
-          if(['calModes','wsCalModes','calRegistered','wsCalRegistered',
-            'scheduleWeek','workForms','shiftTimes','saleShiftCodes'].includes(k))continue;
-          const len=JSON.stringify(v||'').length;
-          if(len>bigLen){bigLen=len;big=k;}
-        }
-        if(big&&Array.isArray(g[big])&&g[big].length>20){
-          g[big]=g[big].slice(0,Math.max(20,Math.floor(g[big].length/2)));cut=true;break;
-        }
-        if(big&&bigLen>8000){delete g[big];cut=true;break;}
+    const sameJson=(a,b)=>JSON.stringify(a===undefined?null:a)
+      ===JSON.stringify(b===undefined?null:b);
+    if(act==='record-delete'){
+      if(body.confirm!==true)return fail(400,'Xóa bản ghi cần xác nhận trước.');
+      if(collection==='shared-state'&&!isTrueAdmin(user))
+        return fail(403,'Chỉ Admin xóa dữ liệu dùng chung hệ thống.');
+      if(rec&&collection!=='shared-state'
+          &&!(isTrueAdmin(user)||rec.dept===user.dept
+            ||(user.dept==='hcns'&&/hr|nhan|luong|nghi|hop-dong/.test(collection))))
+        return fail(403,'Không có quyền xóa bản ghi của bộ phận khác.');
+      if(rec){
+        rec.deleted=true;rec.deletedBy=user.name;rec.deletedAt=now;
+        wfLog(w,user,act,'Xóa bản ghi '+collection,screen);
+        req.__rt={kind:'workflow',action:act,dept:user.dept,collection,
+          sharedKeys:collection==='shared-state'
+            ?Object.keys((rec.payload&&rec.payload.state)||{}):[]};
+        try{await connSaveAndWait();}
+        catch(e){return fail(503,'Chưa ghi bền được xóa bản ghi vào Neon: '+e.message);}
       }
-      if(!cut)break;
+      return sendJson(req,res,200,{ok:true,record:rec||null,...wfPublic(w,user,data)});
     }
-    if(JSON.stringify(payload).length>180000)
-      return fail(413,'Dữ liệu form quá lớn, chưa lưu được.');
-    /* v63 KHẨN (June): Admin khóa lịch thì client cũ không F5
-       vẫn sửa lịch qua snapshot dùng chung (calModes/...) — lỗ
-       hổng. Server là chốt cuối: nhân viên thường ghi khi khóa
-       thì mọi khóa lịch trong snapshot bị giữ nguyên giá trị
-       máy chủ đang có, phần lưu khác vẫn đi, đáp gắn cờ để
-       client hoàn giao diện + báo khóa ngay. */
-    let scheduleBlocked=false;
-    if(!isAdminLike(user)&&!schedulePolicy(data).open){
-      const SCHED_KEYS=['calModes','wsCalModes','calRegistered',
-        'scheduleWeek','workForms','shiftTimes','saleShiftCodes',
-        'otList','schedPending'];
-      const privKey0=user.dept+':'+screen+':state';
-      const priv0=w.records.find(x=>x.key===privKey0&&!x.deleted);
-      const groups=[[payload.state,rec&&rec.payload&&rec.payload.state],
-        [payload.privateState,priv0&&priv0.payload&&priv0.payload.state]];
-      for(const [incoming,current] of groups){
-        if(!incoming||typeof incoming!=='object')continue;
-        for(const k of SCHED_KEYS){
-          if(!(k in incoming))continue;
-          const cur=current?current[k]:undefined;
-          if(JSON.stringify(incoming[k])!==JSON.stringify(cur))
-            scheduleBlocked=true;
-          if(cur===undefined)delete incoming[k];
-          else incoming[k]=structuredClone(cur);
-        }
+    /* ----- Bản ghi thường (không shared): đúng bộ phận, version
+       chống ghi đè cũ, chờ bền. Giám đốc không ghi bộ phận khác. */
+    if(collection!=='shared-state'){
+      if(rec&&!(isTrueAdmin(user)||rec.dept===user.dept
+          ||(user.dept==='hcns'&&/hr|nhan|luong|nghi|hop-dong/.test(collection))))
+        return fail(403,'Không có quyền sửa bản ghi của bộ phận khác.');
+      const flag={truncated:false};
+      const payload=clean(body.payload||{},0,'',flag);
+      if(flag.truncated||JSON.stringify(payload).length>180000)
+        return fail(413,'Dữ liệu quá lớn hoặc quá sâu, chưa lưu được — không cắt bớt im lặng.');
+      if(rec&&body.baseVersion!=null
+          &&Number(body.baseVersion)<Number(rec.version||0)
+          &&!sameJson(payload,rec.payload))
+        return sendJson(req,res,409,{ok:false,code:'STALE_VERSION',
+          error:'Bản ghi đã có người sửa mới hơn, tải lại rồi sửa tiếp.',
+          record:rec,version:rec.version||0});
+      if(!rec){
+        rec={id:'BG-'+String(++w.seq.record).padStart(4,'0'),key,
+          dept:user.dept,screen,collection,createdBy:user.name,
+          createdAt:now,history:[],version:0};
+        w.records.unshift(rec);
       }
+      rec.payload=payload;rec.kind=String(body.kind||'').slice(0,80);
+      rec.fields=clean(body.fields||{},0,'',{truncated:false});
+      rec.updatedBy=user.name;rec.updatedAt=now;rec.deleted=false;
+      rec.version=Number(rec.version||0)+1;
+      rec.history=Array.isArray(rec.history)?rec.history:[];
+      rec.history.push({at:now,actor:user.name,dept:user.dept,
+        action:rec.kind||act,detail:String(body.label||collection).slice(0,200)});
+      rec.history=rec.history.slice(-50);
+      w.records=w.records.slice(0,1000);
+      wfLog(w,user,act,String(body.label||'Lưu '+collection).slice(0,200),
+        [user.dept,screen,collection].filter(Boolean).join(' · '));
+      try{await connSaveAndWait();}
+      catch(e){return fail(503,'Chưa ghi bền được bản ghi vào Neon: '+e.message);}
+      if(body.slim)return sendJson(req,res,200,{ok:true,
+        record:{id:rec.id,key:rec.key,updatedAt:rec.updatedAt},
+        version:rec.version,summary:wfSummary(w)});
+      return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data)});
     }
+    /* ----- shared-state v35: PATCH theo khóa đã đổi -----
+       Client cũ gửi toàn snapshot bị từ chối 409 (tải lại app):
+       snapshot toàn cục last-writer-wins là gốc ghi đè tài chính/
+       MKT/Shopee của bộ phận khác. Mỗi khóa: chủ sở hữu + version
+       chống bản cũ; map lịch/COD patch từng ô + chủ ô; xóa rỗng
+       là giá trị thật thắng bản cũ; khóa bị từ chối trả giá trị
+       máy chủ để client hoàn đúng khóa đó, khóa khác vẫn lưu. */
+    if(body.patchVersion!==2||!body.patch||typeof body.patch!=='object')
+      return sendJson(req,res,409,{ok:false,code:'PATCH_REQUIRED',
+        error:'App đang chạy bản cũ lưu toàn snapshot. Tải lại app rồi thao tác lại để không ghi đè dữ liệu bộ phận khác.'});
+    const patchShared=(body.patch.shared&&typeof body.patch.shared==='object')
+      ?body.patch.shared:{};
+    const patchCells=(body.patch.sharedCells&&typeof body.patch.sharedCells==='object')
+      ?body.patch.sharedCells:{};
+    const patchPrivate=(body.patch.private&&typeof body.patch.private==='object')
+      ?body.patch.private:{};
+    const baseShared=(body.baseVersions&&body.baseVersions.shared)||{};
+    const basePrivate=(body.baseVersions&&body.baseVersions.private)||{};
+    if(JSON.stringify(body.patch).length>180000)
+      return fail(413,'Phần dữ liệu thay đổi quá lớn, chưa lưu được — không cắt bớt im lặng.');
+    /* Làm sạch + kiểm trần TOÀN BỘ patch trước khi mutate bất kỳ
+       khóa nào: một khóa quá lớn không để lại nửa lượt patch. */
+    const cleanedShared={},cleanedCells={},cleanedPrivate={};
+    for(const [k,v] of Object.entries(patchShared)){
+      const flag={truncated:false};
+      cleanedShared[k]=clean(v,0,k,flag);
+      if(flag.truncated)
+        return fail(413,'Khóa '+k+' quá lớn/quá sâu, chưa lưu được — không cắt bớt im lặng.');
+    }
+    for(const [k,rawCell] of Object.entries(patchCells)){
+      const set0=(rawCell&&rawCell.set&&typeof rawCell.set==='object')
+        ?rawCell.set:{};
+      const set={};
+      for(const [cell,v] of Object.entries(set0)){
+        const flag={truncated:false};
+        set[cell]=clean(v,0,'',flag);
+        if(flag.truncated)
+          return fail(413,'Ô '+cell+' của '+k+' quá lớn, chưa lưu được.');
+      }
+      cleanedCells[k]={set,del:Array.isArray(rawCell&&rawCell.del)
+        ?rawCell.del:[]};
+    }
+    for(const [k,v] of Object.entries(patchPrivate)){
+      const flag={truncated:false};
+      cleanedPrivate[k]=clean(v,0,k,flag);
+      if(flag.truncated)
+        return fail(413,'Khóa riêng '+k+' quá lớn/quá sâu, chưa lưu được — không cắt bớt im lặng.');
+    }
+    const recWasNew=!rec;
     if(!rec){
       rec={id:'BG-'+String(++w.seq.record).padStart(4,'0'),key,
-        dept:user.dept,screen,collection,createdBy:user.name,createdAt:now,history:[]};
+        dept:'admin',screen:'',collection,createdBy:user.name,
+        createdAt:now,history:[],payload:{state:{}},
+        keyVersions:{},keyMeta:{},cellMeta:{}};
       w.records.unshift(rec);
     }
-    const snapSettings=payload.privateState&&payload.privateState.settings;
-    /* Snapshot dùng chung liên bộ phận + phần riêng bộ phận trong
-       cùng một lượt lưu: phần riêng không lộ sang bộ phận khác. */
-    if(collection==='shared-state'&&payload.privateState){
-      const privKey=user.dept+':'+screen+':state';
-      let priv=w.records.find(x=>x.key===privKey&&!x.deleted);
-      if(!priv){priv={id:'BG-'+String(++w.seq.record).padStart(4,'0'),key:privKey,
-        dept:user.dept,screen,collection:'state',createdBy:user.name,
-        createdAt:now,history:[]};w.records.unshift(priv);}
-      priv.payload={state:payload.privateState};
-      priv.kind=String(body.kind||'').slice(0,80);
-      priv.fields=clean(body.fields||{},0);
-      priv.updatedBy=user.name;priv.updatedAt=now;priv.deleted=false;
-      delete payload.privateState;
+    if(!rec.payload||typeof rec.payload!=='object')rec.payload={state:{}};
+    if(!rec.payload.state||typeof rec.payload.state!=='object')
+      rec.payload.state={};
+    if(!rec.keyVersions||typeof rec.keyVersions!=='object'){
+      rec.keyVersions={};
+      for(const k of Object.keys(rec.payload.state))rec.keyVersions[k]=1;
     }
-    /* v98: snapshot dùng chung là MỘT bản ghi toàn cục — lượt lưu
-       của người/màn khác với state cũ từng ghi đè mất lịch vừa
-       đăng kí. Khóa lịch nay gộp từng ô: ô mới thắng, ô vắng mặt
-       (state cũ/cắt payload) giữ nguyên giá trị máy chủ. Xóa giờ
-       của ngày Off đi qua bản ghi schedule-register riêng. */
-    if(collection==='shared-state'&&payload.state
-        &&rec.payload&&rec.payload.state){
-      const cur=rec.payload.state;
-      for(const k of ['calModes','wsCalModes','calRegistered',
-          'wsCalRegistered','shiftTimes','saleShiftCodes','workForms']){
-        const inc=payload.state[k],oldMap=cur[k];
-        if(oldMap&&typeof oldMap==='object'&&!Array.isArray(oldMap)){
-          payload.state[k]={...oldMap,
-            ...(inc&&typeof inc==='object'&&!Array.isArray(inc)?inc:{})};
+    if(!rec.keyMeta||typeof rec.keyMeta!=='object')rec.keyMeta={};
+    if(!rec.cellMeta||typeof rec.cellMeta!=='object')rec.cellMeta={};
+    const state0=rec.payload.state;
+    const acceptedKeys=[],rejectedKeys=[];
+    const permLevels=(systemSettings(data).permissions||{}).levels||{};
+    const isDeptMgr=permLevels[user.name]==='Quản lí bộ phận';
+    const scheduleLocked=!isAdminLike(user)&&!schedulePolicy(data).open;
+    const SCHED_KEYS=['calModes','wsCalModes','calRegistered',
+      'scheduleWeek','workForms','shiftTimes','saleShiftCodes',
+      'otList','schedPending'];
+    let scheduleBlocked=false;
+    const rejectKey=(scope,k,reason,current,version,extra)=>{
+      rejectedKeys.push({scope,key:k,reason,
+        current:current===undefined?null:structuredClone(current),
+        version:Number(version||0),...(extra||{})});
+    };
+    const cellOwnerName=(k,cell)=>{
+      const parts=String(cell).split('|');
+      if(['wsCalModes','wsCalRegistered'].includes(k))return parts[1]||'';
+      return parts[0]||'';
+    };
+    const cellCanWrite=(k,cell)=>{
+      if(isTrueAdmin(user)||user.dept==='hcns'||user.dept==='quantri'
+          ||isDeptMgr)return true;
+      if(k==='codPaid'&&['thungan','ketoan','ketoan-th','vandon']
+          .includes(user.dept))return true;
+      return cellOwnerName(k,cell)===user.name;
+    };
+    const itemOwnerOk=(k,incoming,current)=>{
+      if(!['donTu','proposals','reminders','qtImprovements'].includes(k))
+        return true;
+      if(isTrueAdmin(user)||['hcns','giamdoc','quantri'].includes(user.dept))
+        return true;
+      if(!Array.isArray(incoming))return false;
+      const idOf=x=>String((x&&(x.id||x.title))||'');
+      const curMap=new Map((Array.isArray(current)?current:[])
+        .map(x=>[idOf(x),x]));
+      const seen=new Set();
+      for(const item of incoming){
+        const id=idOf(item);seen.add(id);
+        const old=curMap.get(id);
+        if(old&&sameJson(old,item))continue;
+        const owner=item&&(item.who||item.by||item.createdBy||item.name);
+        if(owner!==user.name)return false;
+      }
+      for(const [id,old] of curMap){
+        if(seen.has(id))continue;
+        const owner=old&&(old.who||old.by||old.createdBy||old.name);
+        if(owner!==user.name)return false;
+      }
+      return true;
+    };
+    /* Khóa thường: patch nguyên khóa đã đổi. */
+    for(const [k,rawVal] of Object.entries(patchShared)){
+      const curVer=Number(rec.keyVersions[k]||0);
+      if(!(k in SHARED_KEY_WRITE)){
+        rejectKey('shared',k,'Khóa dùng chung chưa hỗ trợ hoặc chỉ Admin sửa cài đặt/menu/bộ phận.',
+          state0[k],curVer);continue;
+      }
+      if(SCHED_KEYS.includes(k)&&scheduleLocked){
+        scheduleBlocked=true;
+        rejectKey('shared',k,'Đăng kí lịch đang khóa, liên hệ quản lí.',
+          state0[k],curVer);continue;
+      }
+      if(!sharedKeyCanWrite(user,k)){
+        rejectKey('shared',k,'Khóa '+k+' thuộc bộ phận khác, không ghi được.',
+          state0[k],curVer);continue;
+      }
+      const val=cleanedShared[k];
+      if(!itemOwnerOk(k,val,state0[k])){
+        rejectKey('shared',k,'Chỉ sửa mục của chính mình trong '+k+'.',
+          state0[k],curVer);continue;
+      }
+      const base=baseShared[k]==null?null:Number(baseShared[k]);
+      if(sameJson(val,state0[k])){acceptedKeys.push(k);continue;}
+      if(base==null||base<curVer){
+        rejectKey('shared',k,'Dữ liệu '+k+' đã có bản mới hơn trên máy chủ.',
+          state0[k],curVer);continue;
+      }
+      state0[k]=val; /* kể cả rỗng []/{}: xóa rỗng thắng */
+      rec.keyVersions[k]=curVer+1;
+      rec.keyMeta[k]={by:user.name,dept:user.dept,at:now};
+      acceptedKeys.push(k);
+    }
+    /* Map lịch/COD: patch từng ô. */
+    for(const [k,rawCell] of Object.entries(patchCells)){
+      const curVer=Number(rec.keyVersions[k]||0);
+      if(!SCHED_MAP_KEYS.includes(k)||!(k in SHARED_KEY_WRITE)){
+        rejectKey('shared',k,'Khóa map chưa hỗ trợ.',state0[k],curVer);
+        continue;
+      }
+      if(SCHED_KEYS.includes(k)&&scheduleLocked){
+        scheduleBlocked=true;
+        rejectKey('shared',k,'Đăng kí lịch đang khóa, liên hệ quản lí.',
+          state0[k],curVer);continue;
+      }
+      if(!sharedKeyCanWrite(user,k)){
+        rejectKey('shared',k,'Khóa '+k+' thuộc bộ phận khác, không ghi được.',
+          state0[k],curVer);continue;
+      }
+      const set=cleanedCells[k].set;
+      const del=cleanedCells[k].del;
+      if(!state0[k]||typeof state0[k]!=='object'||Array.isArray(state0[k]))
+        state0[k]={};
+      if(!rec.cellMeta[k]||typeof rec.cellMeta[k]!=='object')
+        rec.cellMeta[k]={};
+      const base=baseShared[k]==null?null:Number(baseShared[k]);
+      const badCells={},okCells=[];
+      const tryCell=(cell,val,isDel)=>{
+        if(!cellCanWrite(k,cell)){
+          badCells[cell]={reason:'Chỉ sửa ô của chính mình.',
+            current:state0[k][cell]===undefined?null:structuredClone(state0[k][cell])};
+          return;
         }
+        const meta=rec.cellMeta[k][cell];
+        const cellVer=meta?Number(meta.v||0):0;
+        const cur=state0[k][cell];
+        if(isDel?cur===undefined:sameJson(val,cur)){okCells.push(cell);return;}
+        if(base==null||base<cellVer){
+          badCells[cell]={reason:'Ô này đã có bản mới hơn trên máy chủ.',
+            current:cur===undefined?null:structuredClone(cur)};
+          return;
+        }
+        if(isDel)delete state0[k][cell];else state0[k][cell]=val;
+        rec.cellMeta[k][cell]={v:curVer+1,by:user.name,dept:user.dept,at:now};
+        okCells.push(cell);
+      };
+      for(const [cell,val] of Object.entries(set).slice(0,3000))
+        tryCell(String(cell).slice(0,160),val,false);
+      for(const cell of del.slice(0,3000))
+        tryCell(String(cell).slice(0,160),null,true);
+      if(okCells.length){
+        rec.keyVersions[k]=curVer+1;
+        rec.keyMeta[k]={by:user.name,dept:user.dept,at:now};
+        acceptedKeys.push(k);
       }
-      if(cur.scheduleWeek&&typeof cur.scheduleWeek==='object'){
-        payload.state.scheduleWeek={...cur.scheduleWeek,
-          ...(payload.state.scheduleWeek||{})};
+      if(Object.keys(badCells).length)
+        rejectKey('shared',k,'Một số ô của '+k+' không ghi được.',
+          state0[k],rec.keyVersions[k],{cells:badCells});
+    }
+    /* Phần riêng bộ phận: patch từng khóa, version riêng. */
+    const privKey=user.dept+':'+screen+':state';
+    let priv=w.records.find(x=>x.key===privKey&&!x.deleted);
+    const privWasNew=!priv;
+    const acceptedPrivate=[];
+    if(Object.keys(patchPrivate).length){
+      if(!priv){
+        priv={id:'BG-'+String(++w.seq.record).padStart(4,'0'),key:privKey,
+          dept:user.dept,screen,collection:'state',createdBy:user.name,
+          createdAt:now,history:[],payload:{state:{}},keyVersions:{}};
+        w.records.unshift(priv);
+      }
+      if(!priv.payload||typeof priv.payload!=='object')priv.payload={state:{}};
+      if(!priv.payload.state||typeof priv.payload.state!=='object')
+        priv.payload.state={};
+      if(!priv.keyVersions||typeof priv.keyVersions!=='object'){
+        priv.keyVersions={};
+        for(const k of Object.keys(priv.payload.state))priv.keyVersions[k]=1;
+      }
+      for(const [k,rawVal] of Object.entries(patchPrivate)){
+        const curVer=Number(priv.keyVersions[k]||0);
+        if(['settings','departments','navLabels'].includes(k)
+            &&!isTrueAdmin(user)){
+          rejectKey('private',k,'Chỉ Admin sửa cài đặt/nhãn menu/bộ phận.',
+            priv.payload.state[k],curVer);continue;
+        }
+        const val=cleanedPrivate[k];
+        if(sameJson(val,priv.payload.state[k])){
+          acceptedPrivate.push(k);continue;
+        }
+        const base=basePrivate[k]==null?null:Number(basePrivate[k]);
+        if(base==null||base<curVer){
+          rejectKey('private',k,'Dữ liệu '+k+' đã có bản mới hơn trên máy chủ.',
+            priv.payload.state[k],curVer);continue;
+        }
+        priv.payload.state[k]=val;
+        priv.keyVersions[k]=curVer+1;
+        acceptedPrivate.push(k);
+      }
+      if(acceptedPrivate.length){
+        priv.kind=String(body.kind||'').slice(0,80);
+        priv.updatedBy=user.name;priv.updatedAt=now;priv.deleted=false;
       }
     }
-    rec.payload=payload; rec.kind=String(body.kind||'').slice(0,80);
-    rec.fields=clean(body.fields||{},0);
-    rec.updatedBy=user.name; rec.updatedAt=now; rec.deleted=false;
-    rec.history=Array.isArray(rec.history)?rec.history:[];
-    rec.history.push({at:now,actor:user.name,dept:user.dept,
-      action:rec.kind||act,detail:String(body.label||collection).slice(0,200)});
-    rec.history=rec.history.slice(-50);
-    w.records=w.records.slice(0,1000);
-    wfLog(w,user,act,String(body.label||'Lưu '+collection).slice(0,200),
-      [user.dept,screen,collection].filter(Boolean).join(' · '));
-    connSave();
-    /* v50: chỉ lượt lưu Bảo mật THẬT (kind settings-save) của
-       Admin thật (gồm June quantri + vai trò Admin cờ admin=false)
-       mới ghi explicit công tắc thiết bị. Snapshot incidental mọi
-       thao tác khác mang settings mặc định/cũ không được lật
-       explicit — đó là đường snapshot true mới hơn hồi sinh chặn
-       thiết bị sau khi June đã tắt. Chưa có explicit mà snapshot
-       tắt thì tự chữa tắt ngay. */
+    const changed=acceptedKeys.length||acceptedPrivate.length;
+    if(!changed){
+      if(recWasNew)w.records=w.records.filter(x=>x!==rec);
+      if(privWasNew&&priv)w.records=w.records.filter(x=>x!==priv);
+    }
+    if(changed){
+      rec.kind=String(body.kind||'').slice(0,80);
+      rec.fields=clean(body.fields||{},0,'',{truncated:false});
+      rec.updatedBy=user.name;rec.updatedAt=now;rec.deleted=false;
+      rec.history=Array.isArray(rec.history)?rec.history:[];
+      rec.history.push({at:now,actor:user.name,dept:user.dept,
+        action:rec.kind||act,
+        detail:(String(body.label||collection).slice(0,160)
+          +' · khóa: '+[...acceptedKeys,...acceptedPrivate].join(','))
+          .slice(0,300)});
+      rec.history=rec.history.slice(-50);
+      w.records=w.records.slice(0,1000);
+      wfLog(w,user,act,String(body.label||'Lưu '+collection).slice(0,200),
+        [user.dept,screen,'khóa '+[...acceptedKeys,...acceptedPrivate].join(',')]
+          .filter(Boolean).join(' · '));
+      req.__rt={kind:'workflow',action:act,dept:user.dept,collection,
+        sharedKeys:acceptedKeys.slice()};
+    }
+    const sharedVersions={};
+    for(const k of [...acceptedKeys,
+        ...rejectedKeys.filter(x=>x.scope==='shared').map(x=>x.key)])
+      sharedVersions[k]=Number(rec.keyVersions[k]||0);
+    const privateVersions={};
+    if(priv)for(const k of [...acceptedPrivate,
+        ...rejectedKeys.filter(x=>x.scope==='private').map(x=>x.key)])
+      privateVersions[k]=Number(priv.keyVersions[k]||0);
+    const outBody={ok:true,
+      record:{id:rec.id,key:rec.key,updatedAt:rec.updatedAt},
+      acceptedKeys,acceptedPrivate,rejectedKeys,
+      sharedVersions,privateVersions,
+      scheduleBlocked,schedulePolicy:schedulePolicy(data),
+      summary:wfSummary(w)};
+    if(changed){
+      try{await connSaveAndWait();}
+      catch(e){
+        return sendJson(req,res,503,{...outBody,ok:false,
+          code:'DURABLE_PENDING',
+          error:'Chưa ghi bền được vào Neon: '+e.message});
+      }
+    }
+    /* Công tắc thiết bị explicit: chỉ lượt settings-save thật của
+       Admin thật (giữ nguyên chốt v50), đọc từ patch private. */
+    const snapSettings=patchPrivate.settings;
     if(snapSettings&&typeof snapSettings.deviceRegister==='boolean'
-       &&isTrueAdmin(user)){
+       &&isTrueAdmin(user)&&acceptedPrivate.includes('settings')){
       const sys=systemSettings(data);
       const explicit=Number(sys.security.devicePolicyUpdatedAt||0)>0;
       const explicitSave=String(body.kind||'')==='settings-save';
@@ -5660,37 +6134,36 @@ async function handleWorkflow(req,res,url){
         sys.security.deviceRegister=!!snapSettings.deviceRegister;
         sys.security.shipDeviceExempt=snapSettings.shipDeviceExempt!==false;
         sys.security.devicePolicyUpdatedAt=Date.now();
-        connSave();
+        try{await connSaveAndWait();}catch(e){
+          return sendJson(req,res,503,{...outBody,ok:false,
+            error:'Chưa ghi bền được công tắc thiết bị vào Neon: '+e.message});
+        }
         await syncDevicePolicy(req,true,sys.security).catch(()=>null);
       }
     }
-    /* v2.201226.13 slim: snapshot luu moi thao tac; dap cu kem
-       wfPublic (toi 300 records + payload snapshot) khien moi cu
-       bam tai xuong tram KB thua. Client chi can scheduleBlocked +
-       ban ghi chung de hoan lich khi khoa. */
-    if(body.slim)return sendJson(req,res,200,{ok:true,
-      record:{id:rec.id,key:rec.key,updatedAt:rec.updatedAt},
-      scheduleBlocked,schedulePolicy:schedulePolicy(data),
-      records:scheduleBlocked?[rec]:[],summary:wfSummary(w)});
-    return sendJson(req,res,200,{ok:true,record:rec,
-      scheduleBlocked,schedulePolicy:schedulePolicy(data),
-      ...wfPublic(w,user,data)});
+    if(!changed&&rejectedKeys.length)
+      return sendJson(req,res,409,{...outBody,ok:false,
+        code:'PATCH_REJECTED',
+        error:rejectedKeys[0].reason});
+    if(body.slim)return sendJson(req,res,200,outBody);
+    return sendJson(req,res,200,{...outBody,...wfPublic(w,user,data)});
   }
   if(act==='improvement-create'||act==='improvement-decide'
      ||act==='improvement-delete'){
     const canDecide=isAdminLike(user)||['admin','giamdoc','quantri','hcns'].includes(user.dept)
       ||!!user.admin||!!user.director;
     const persistImprovement=async(rec)=>{
-      connSave();
       let storage={durable:false,mode:'file-tam'};
       try{storage=await connSaveAndWait();}catch(e){return fail(503,e.message);}
       if(CONN_DURABLE&&connDurableReady){
-        await durableQuery('CREATE TABLE IF NOT EXISTS vitot_improvements '
-          +'(id text PRIMARY KEY, payload jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())');
-        await durableQuery('INSERT INTO vitot_improvements (id,payload,updated_at) '
-          +'VALUES ($1,$2::jsonb,now()) ON CONFLICT (id) DO UPDATE '
-          +'SET payload=EXCLUDED.payload, updated_at=now()',
-          [rec.id,JSON.stringify(rec)]);
+        try{
+          await durableQuery('CREATE TABLE IF NOT EXISTS vitot_improvements '
+            +'(id text PRIMARY KEY, payload jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())');
+          await durableQuery('INSERT INTO vitot_improvements (id,payload,updated_at) '
+            +'VALUES ($1,$2::jsonb,now()) ON CONFLICT (id) DO UPDATE '
+            +'SET payload=EXCLUDED.payload, updated_at=now()',
+            [rec.id,JSON.stringify(rec)]);
+        }catch(e){return fail(503,'Chưa ghi bền được đóng góp vào Neon: '+e.message);}
         storage={durable:true,mode:'neon',table:'vitot_improvements'};
       }
       return storage;
@@ -5699,7 +6172,18 @@ async function handleWorkflow(req,res,url){
       const title=String(body.title||'').trim();
       const detail=String(body.detail||'').trim();
       if(!title||!detail)return fail(400,'Điền tiêu đề và bất cập đang gặp.');
-      const rec={id:'DG-'+String(++w.seq.improvement).padStart(4,'0'),
+      const clientImpId=String(body.id||'').slice(0,40);
+      if(clientImpId){
+        const exist=w.improvements.find(x=>x.id===clientImpId&&!x.deleted);
+        if(exist){
+          if(exist.createdBy!==user.name&&!canDecide)
+            return fail(409,'Mã đóng góp này đã thuộc người gửi khác.');
+          const st0=await persistImprovement(exist);
+          if(st0&&st0.error)return st0;
+          return sendJson(req,res,200,{ok:true,idempotent:true,record:exist,...wfPublic(w,user,data),storage:st0});
+        }
+      }
+      const rec={id:clientImpId||('DG-'+String(++w.seq.improvement).padStart(4,'0')),
         title:title.slice(0,200),
         category:String(body.category||'Khác').slice(0,60),
         detail:detail.slice(0,1000),
@@ -5746,19 +6230,54 @@ async function handleWorkflow(req,res,url){
   if(act==='proposal-create'){
     const title=String(body.title||'').trim();
     if(!title)return fail(400,'Thiếu nội dung đề xuất.');
-    const id='DX-'+String(++w.seq.proposal).padStart(4,'0');
+    const money=Math.max(0,Number(body.money||0)||0);
+    const clientId=String(body.id||'').slice(0,40);
+    if(clientId){
+      const exist=w.proposals.find(x=>x.id===clientId);
+      if(exist){
+        if(exist.createdBy!==user.name&&!isAdminLike(user))
+          return fail(409,'Mã đề xuất này đã thuộc người gửi khác.');
+        try{await connSaveAndWait();}catch(e){return fail(503,'Chưa ghi bền được đề xuất vào Neon: '+e.message);}
+        return sendJson(req,res,200,{ok:true,idempotent:true,record:exist,...wfPublic(w,user,data)});
+      }
+    }
+    const id=clientId||('DX-'+String(++w.seq.proposal).padStart(4,'0'));
     const rec={id,title:title.slice(0,200),detail:String(body.detail||'').slice(0,500),
-      state:'CHỜ DUYỆT',createdBy:user.name,dept:user.dept,createdAt:now,decidedBy:'',reason:''};
+      money,state:'CHỜ DUYỆT',createdBy:user.name,dept:user.dept,createdAt:now,
+      preparedBy:'',decidedBy:'',reason:''};
     w.proposals.unshift(rec);
     wfLog(w,user,act,'Gửi đề xuất '+id,title);
     try{await connSaveAndWait();}catch(e){return sendJson(req,res,503,{ok:false,code:'DURABLE_PENDING',error:'Đã ghi nhận, đang chờ ghi bền vào Neon — không bấm lại, tải lại kiểm tra.'});} return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user,data)});
+  }
+  if(act==='proposal-prepare'){
+    if(!isTrueAdmin(user)&&user.dept!=='hcns'&&user.dept!=='quantri')
+      return fail(403,'Chỉ Admin/HCNS/Quản trị trình đề xuất.');
+    const rec=w.proposals.find(x=>x.id===String(body.id||''));
+    if(!rec)return fail(404,'Không thấy đề xuất này.');
+    if(rec.state==='CHỜ GIÁM ĐỐC CHỐT'){
+      try{await connSaveAndWait();}catch(e){return fail(503,'Chưa ghi bền được đề xuất vào Neon: '+e.message);}
+      return sendJson(req,res,200,{ok:true,idempotent:true,record:rec,...wfPublic(w,user,data)});
+    }
+    if(rec.state!=='CHỜ DUYỆT')return fail(409,'Đề xuất đã ở trạng thái '+rec.state+'.');
+    rec.state='CHỜ GIÁM ĐỐC CHỐT'; rec.preparedBy=user.name;
+    rec.preparedAt=now;
+    wfLog(w,user,act,'Trình Giám đốc chốt đề xuất '+rec.id,rec.title);
+    try{await connSaveAndWait();}catch(e){return fail(503,'Chưa ghi bền được đề xuất vào Neon: '+e.message);}
+    return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data)});
   }
   if(act==='proposal-decide'){
     if(!wfCan(user,['hcns']))return fail(403,'Chỉ Admin/Giám đốc/HCNS phê duyệt.');
     const rec=w.proposals.find(x=>x.id===String(body.id||''));
     if(!rec)return fail(404,'Không thấy hồ sơ này.');
-    if(rec.state!=='CHỜ DUYỆT')return fail(409,'Hồ sơ đã ở trạng thái '+rec.state+'.');
     const approve=body.approve===true;
+    if(!['CHỜ DUYỆT','CHỜ GIÁM ĐỐC CHỐT'].includes(rec.state)){
+      const want=approve?'ĐÃ DUYỆT':'TỪ CHỐI';
+      if(rec.state===want){
+        try{await connSaveAndWait();}catch(e){return fail(503,'Chưa ghi bền được quyết định đề xuất vào Neon: '+e.message);}
+        return sendJson(req,res,200,{ok:true,idempotent:true,record:rec,...wfPublic(w,user,data)});
+      }
+      return fail(409,'Hồ sơ đã ở trạng thái '+rec.state+'.');
+    }
     if(!approve&&!String(body.reason||'').trim())return fail(400,'Từ chối bắt buộc ghi lý do.');
     rec.state=approve?'ĐÃ DUYỆT':'TỪ CHỐI'; rec.decidedBy=user.name;
     rec.reason=String(body.reason||'').slice(0,200); rec.decidedAt=now;
@@ -5781,7 +6300,8 @@ async function handleActions(req,res,url){
     return sendJson(req,res,400,{ok:false,error:'Hành động xóa/hủy cần xác nhận trước.'});
   wfLog(w,user,kind,label,
     [body.dept,body.screen,body.arg,body.detail].filter(Boolean).join(' · ').slice(0,300));
-  connSave();
+  try{await connSaveAndWait();}
+  catch(e){return sendJson(req,res,503,{ok:false,error:'Chưa ghi bền được hành động vào Neon: '+e.message});}
   return sendJson(req,res,201,{ok:true,record:w.actions[0],summary:wfSummary(w)});
 }
 /* Đo hoạt động hệ thống hôm nay (v1.191226.17): số thật cửa sổ
@@ -6012,7 +6532,8 @@ async function handleSchedulePolicy(req,res){
   settings.business.scheduleRegistrationUpdatedBy=user.name;
   wfLog(w,user,"schedule-policy",body.open?"Mở đăng kí lịch":"Khóa đăng kí lịch","Admin bật/tắt trực tiếp");
   connAudit(user,body.open?"Mở đăng kí lịch":"Khóa đăng kí lịch",null,"Admin bật/tắt trực tiếp");
-  await connSaveAndWait();
+  try{await connSaveAndWait();}
+  catch(e){return sendJson(req,res,503,{ok:false,error:"Chưa ghi bền được khóa/mở lịch vào Neon: "+e.message});}
   req.__rt={kind:'schedule',dept:user.dept,open:body.open,force:true};
   /* Đồng bộ backend cũ qua kênh nội bộ (v63): trước đây mượn
      token Admin gọi schedule-window, tài khoản June Quản trị +
@@ -6141,7 +6662,9 @@ async function handleSystemSettings(req,res,url){
   if(section==="security")settings.security.devicePolicyUpdatedAt=Date.now();
   /* v84: chỉ trả thành công sau khi kho bền Neon ghi xong; lỗi ghi
      phải hiện rõ thay vì giao diện báo đã lưu rồi tải lại mất. */
-  const storage=await connSaveAndWait();
+  let storage;
+  try{storage=await connSaveAndWait();}
+  catch(e){return sendJson(req,res,503,{ok:false,error:"Chưa ghi bền được cài đặt vào Neon: "+e.message});}
   /* Đã lưu thật: phát delta kể cả khi đồng bộ backend lỗi 502 ở dưới. */
   req.__rt={kind:'settings',dept:user.dept,section,
     changed:changed.length,force:changed.length>0};
@@ -6327,8 +6850,8 @@ async function handleData(req, res, url) {
     vandon:['db.ship',...HR_COMMON_KEYS],
     ship:['db.ship',...HR_COMMON_KEYS],
     thungan:['pos.today','db.ship','sheets.tabs',...HR_COMMON_KEYS],
-    ketoan:['pos.today','db.tables','db.kho','db.ship','sheets.tabs','drive.files',...HR_COMMON_KEYS],
-    'ketoan-th':['pos.today','pos.shopee','db.tables','db.kho','db.ship','sheets.tabs','drive.files',...HR_COMMON_KEYS],
+    ketoan:['pos.today','db.tables','db.kho','db.ship','sheets.tabs','drive.files','hr.payroll',...HR_COMMON_KEYS],
+    'ketoan-th':['pos.today','pos.shopee','db.tables','db.kho','db.ship','sheets.tabs','drive.files','hr.payroll',...HR_COMMON_KEYS],
     hcns:[...HR_DATA_KEYS,'db.nhanvien','sheets.tabs','drive.files'],
     mkt:['pos.today','inbox.pages','sheets.tabs',...HR_COMMON_KEYS],
     shopee:['pos.shopee','pos.today','shopee.shop','sheets.tabs',...HR_COMMON_KEYS],
@@ -6350,7 +6873,9 @@ async function handleData(req, res, url) {
   if (!wanted.length) wanted = acl ? acl.slice() : ALL_DATA_KEYS.slice();
   if (acl) wanted = wanted.filter(k => acl.includes(k));
   if (!hrAllowed) wanted = wanted.filter(k => !HR_SENSITIVE.includes(k)
-    || (user.dept === 'quantri' && k === 'hr.people'));
+    || (user.dept === 'quantri' && k === 'hr.people')
+    || (['ketoan','ketoan-th'].includes(user.dept)
+      && k === 'hr.payroll'));
   /* v73 pull-to-refresh: mọi bộ phận làm mới được, chống spam
      10 giây/người/cụm khóa; trong hạn dùng đệm dùng chung. */
   let force = url.searchParams.get('force') === '1';
@@ -6423,6 +6948,12 @@ async function handleConnections(req, res, url) {
     }
   }
   const p = url.pathname;
+  /* v35: mutation kết nối phát delta connections (Admin thật nhận)
+     + runtime-policy khi lịch Shopee đổi; trước đây không delta. */
+  if (req.method !== 'GET')
+    req.__rt = { kind:'connections', dept:user.dept,
+      action:p.replace('/api/connections', 'connections')
+        .replace(/[^a-z0-9/_-]+/gi, '-').slice(0, 60) };
   let data;
   try { data = connLoad(); }
   catch {
@@ -6603,6 +7134,10 @@ async function handleConnections(req, res, url) {
        Admin gắn (UUID), full theo quyền khóa; Giám đốc chỉ đọc. */
     const dbm = p.match(/^\/api\/connections\/(env-(?:sale|kho|ship|nhanvien)|[0-9a-f-]{36})\/db\/rows(?:\/(insert|update|delete))?$/i);
     if (dbm) {
+      /* v35: Giám đốc không CRUD Neon thô (kể cả đọc rows) — chỉ
+         xem tổng quan kết nối; Admin thật mới mở bảng thô. */
+      if (!isAdminUser)
+        return sendJson(req, res, 403, { error: 'Chỉ Admin mở dữ liệu bảng Neon thô. Giám đốc xem tổng quan kết nối.' });
       const conn = dbm[1].startsWith('env-')
         ? envNeonConn(dbm[1].slice(4))
         : data.connections.find(c => c.id === dbm[1]);
@@ -7405,6 +7940,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname.startsWith('/api/connections')) {
+    rtWatch(req, res);
     neonFeatureCtx.run('Cài đặt / Kết nối', () => handleConnections(req, res, url)).catch(err => {
       console.error('[connections]', err && err.message);
       if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
@@ -7490,12 +8026,32 @@ initConnStore().catch(() => {}).finally(() => {
   });
 });
 
-function shutdown(signal) {
+let shuttingDown = false;
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
   console.log(`Nhận ${signal}, đang tắt server...`);
   legacyState.stopping = true;
+  /* v35: flush mọi ghi đang debounce (connSave 700ms) + đo truyền
+     Neon + delta realtime đang gộp trước khi tắt — trước đây tắt
+     máy trong cửa sổ debounce là mất thao tác đã báo OK. Trần 8s
+     để không treo quá hạn Render gửi SIGKILL. */
+  const flush = (async () => {
+    try { for (const key of [...rtPending.keys()]) {
+      const p = rtPending.get(key);
+      if (p && p.timer) clearTimeout(p.timer);
+      rtFlush(key);
+    } } catch {}
+    try { await connSaveAndWait(); } catch (e) {
+      console.error('[shutdown] Chưa ghi bền được:', e && e.message);
+    }
+    try { await neonFlushMetrics(); } catch {}
+  })();
+  await Promise.race([flush,
+    new Promise(r => setTimeout(r, 8000).unref())]);
   if (legacyState.child) { try { legacyState.child.kill('SIGTERM'); } catch {} }
   server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 10000).unref();
+  setTimeout(() => process.exit(0), 3000).unref();
 }
 
 process.on('SIGTERM', () => shutdown('SIGTERM'));

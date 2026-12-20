@@ -71,6 +71,10 @@
         acts.push(["Đã làm","imp-decide",x.id+"|ĐÃ LÀM","tinted","check"]);
         acts.push(["Từ chối","imp-decide",x.id+"|TỪ CHỐI","danger-tinted","x"]);
       }
+      /* v35: người gửi hoặc người duyệt xóa được đóng góp. */
+      var me=(window.VITOT_AUTH_USER||{}).name||"";
+      if(canDecide()||x.createdBy===me)
+        acts.push(["Xóa","imp-delete",x.id,"danger-tinted","trash"]);
       return '<tr data-search="'+esc(x.title+" "+x.createdBy)+'">'
         +dtNameCell("Đóng góp",x.title,x.detail||"")
         +dtCell("Nhóm",esc(x.category||"Khác"),"dt-left")
@@ -94,6 +98,12 @@
          ["Trạng thái","dt-center"],["Thao tác"]],rows),
         "Chưa có đóng góp nào"));
     return h;
+  };
+  window.vitotReloadImprovements=function(list){
+    if(Array.isArray(list))items=list;
+    else{items=null;loadItems();}
+    if(state.screen==="dong-gop-cai-tien")
+      renderScreen({preserve:true});
   };
   Object.keys(DEPTS).forEach(function(dk){
     def(dk+":dong-gop-cai-tien",

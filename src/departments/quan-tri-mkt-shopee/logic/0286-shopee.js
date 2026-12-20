@@ -1777,8 +1777,7 @@ document.addEventListener("click",function(e){
   if(!cfgEditing()||!cfgTextOn) return;
   if(e.target.closest(".cfg-bar,.toolbar,.scrim,.overlay,"
       +"#sideNav,#tabbar")) return;
-  if(e.target.closest('[data-act="demo-cfg-toggle"],'
-      +'[data-act="demo-reset"]')) return;
+  if(e.target.closest('[data-act="demo-cfg-toggle"]')) return;
   var ph=e.target.closest("[data-cfg-ph]");
   if(ph){
     e.preventDefault(); e.stopPropagation();

@@ -102,14 +102,6 @@ cfgStatusText();
 var cfgOrigSetTheme=setTheme;
 setTheme=function(){ cfgOrigSetTheme(false); };
 setTheme(false);
-/* Đặt lại dữ liệu demo không xóa cấu hình tùy chỉnh của June */
-var cfgOrigResetDemoData=resetDemoData;
-resetDemoData=function(){
-  cfgOrigResetDemoData();
-  cfgApplyToState();
-  cfgStatusText();
-  renderScreen({preserve:true});
-};
 /* Chuyển PC/Mobile: cùng một cấu hình, Mobile tự thu gọn cỡ
    chữ/mật độ và tắt mọi nút sửa; về PC sửa tiếp tại chỗ */
 var cfgOrigSetMode=setMode;

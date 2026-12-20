@@ -20,7 +20,7 @@
   var POLL_MIN=15000,POLL_MAX=120000;
   var SCOPES=["weigh","notifs","kho","promos","schedule",
     "attendance","default-shifts","runtime","ship-monitor",
-    "sale","people","workflow"];
+    "sale","people","workflow","cod","connections"];
   var ALIAS={
     weigh:"weigh",weighing:"weigh","phieu-can":"weigh",
     "weigh-tickets":"weigh","can-hang":"weigh",
@@ -46,7 +46,8 @@
     "ship-mon":"ship-monitor","giam-sat-ship":"ship-monitor",
     "ship-stats":"ship-monitor",vandon:"ship-monitor",
     "ship-orders":"ship-monitor",orders:"ship-monitor",
-    "legacy-messages":"notifs",sale:"sale",cod:"ship-monitor",
+    "legacy-messages":"notifs",sale:"sale",cod:"cod",
+    connections:"connections",
     "hr-staff":"people","hr-contract":"people",
     "hr-payroll":"people",people:"people",staff:"people",
     "shared-state":"workflow",record:"workflow",
@@ -107,7 +108,14 @@
     if(scope==="sale")
       return ["sale","admin","giamdoc","quantri"].indexOf(d)>=0;
     if(scope==="people")
-      return ["admin","giamdoc","hcns","quantri"].indexOf(d)>=0;
+      return ["admin","giamdoc","hcns","quantri","ketoan",
+        "ketoan-th"].indexOf(d)>=0||/luong|nhan-su/.test(sc);
+    if(scope==="cod")
+      return ["admin","giamdoc","quantri","thungan","ketoan",
+        "ketoan-th","vandon","ship"].indexOf(d)>=0
+        ||/cod|doi-soat|thu-ngan|ke-toan/.test(sc);
+    if(scope==="connections")
+      return ["admin","giamdoc","quantri"].indexOf(d)>=0;
     if(scope==="workflow")return true;
     if(scope==="attendance")
       return ["admin","giamdoc","hcns","quantri"].indexOf(d)>=0
@@ -118,7 +126,9 @@
         ||/lich|cham-cong/.test(sc)
         ||!!document.querySelector("[data-vt-default-shift]");
     if(scope==="ship-monitor")
-      return sc==="giam-sat-ship"||sc==="van-don-giam-sat";
+      return sc==="giam-sat-ship"||sc==="van-don-giam-sat"
+        ||(["vandon","ship","admin","giamdoc","quantri"]
+          .indexOf(d)>=0&&/giam-sat|van-don|ship/.test(sc));
     return false;
   }
   function callHook(scope){
@@ -168,6 +178,13 @@
       if(typeof window.vitotReloadData==="function")
         saleChain=saleChain.then(function(){return window.vitotReloadData("sale");});
       return saleChain;}
+    else if(scope==="cod"||scope==="connections"){
+      if(scope==="connections"
+          &&typeof window.vitotReloadConnections==="function")
+        return Promise.resolve(window.vitotReloadConnections());
+      return typeof window.vitotReloadData==="function"
+        ?Promise.resolve(window.vitotReloadData(scope))
+        :Promise.resolve();}
     else if(scope==="people"||scope==="workflow"){
       return typeof window.vitotReloadData==="function"
         ?Promise.resolve(window.vitotReloadData(scope))
@@ -214,7 +231,7 @@
     /* Poll gốc đã là fallback cho cân/thông báo/lịch/chấm công/
        giám sát Ship; chỉ bù scope không có poll riêng. */
     ["kho","promos","default-shifts","runtime","sale",
-     "people","workflow"].forEach(function(s){
+     "people","workflow","cod","connections"].forEach(function(s){
       if(relevant(s))queue(s);});
   }
   /* Rev từng scope (nếu máy chủ gửi): delta cũ/trùng bị bỏ;
@@ -303,6 +320,48 @@
         scopes=["default-shifts","schedule"];
       else if(rawScope==="weigh"&&scopes.indexOf("notifs")<0)
         scopes.push("notifs");
+      else if(rawScope==="orders"||rawScope==="ship-orders"
+          ||rawScope==="cod"){
+        /* Đơn/COD đổi: Thu ngân/Kế toán/Vận đơn/Ship nạp lại
+           db.ship+workflow đúng màn COD/đối soát; màn giám sát
+           nạp thêm hook giám sát. */
+        scopes=relevant("cod")?["cod"]:[];
+        if(screen()==="giam-sat-ship"
+            ||screen()==="van-don-giam-sat")
+          scopes.push("ship-monitor");
+      }
+      else if(rawScope==="shared-state"
+          &&Array.isArray(j.keys)&&j.keys.length){
+        var keyDepts={
+          tnTien:["thungan","ketoan","ketoan-th"],
+          tnDoiSoat:["thungan","ketoan","ketoan-th"],
+          tnPhiQuay:["thungan","ketoan","ketoan-th"],
+          tnCa:["thungan","ketoan","ketoan-th"],
+          ktCod:["thungan","ketoan","ketoan-th"],
+          ktCashier:["thungan","ketoan","ketoan-th"],
+          ktDaily:["ketoan","ketoan-th"],
+          ktShipPay:["ketoan","ketoan-th"],
+          recon:["kho","thungan","ketoan","ketoan-th"],
+          spOrders:["shopee","kho"],spReturns:["shopee","kho"],
+          spBatches:["shopee","kho"],
+          spRecon:["shopee","ketoan","ketoan-th"],
+          mktCampaigns:["mkt","quantri"],
+          mktChannels:["mkt","quantri"],mktDaily:["mkt","quantri"],
+          mktLeads:["mkt","quantri","sale"],
+          qtIssues:["quantri","giamdoc"],
+          qtBottlenecks:["quantri","giamdoc"],
+          kpiPlan:["quantri","sale"],
+          codPaid:["thungan","ketoan","ketoan-th","vandon","ship"]};
+        var d0=dept();
+        var hit=j.keys.some(function(k){
+          var v=keyDepts[k];
+          return !v||["admin","giamdoc","quantri"].indexOf(d0)>=0
+            ||v.indexOf(d0)>=0;});
+        if(!hit)scopes=[];
+        else if(j.keys.indexOf("codPaid")>=0
+            &&relevant("cod")&&scopes.indexOf("cod")<0)
+          scopes.push("cod");
+      }
     }
     scopes.forEach(function(scope){
       if(scope==="all"){queueRelevant();return;}

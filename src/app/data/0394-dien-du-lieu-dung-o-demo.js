@@ -828,8 +828,15 @@
     if(Array.isArray(workflow.proposals)&&workflow.proposals.length){
       state.proposals=workflow.proposals.map(function(p){
         return {id:p.id,title:p.title||"",detail:p.detail||"",
-          status:p.state==="CHỜ DUYỆT"?"Chờ duyệt":p.state,
-          by:p.createdBy||"",dept:p.dept||"",time:hm(p.createdAt)};
+          money:num(p.money),
+          status:p.state==="CHỜ DUYỆT"?"Chờ chuẩn bị"
+            :p.state==="CHỜ GIÁM ĐỐC CHỐT"?"Chờ Giám đốc chốt"
+            :p.state==="ĐÃ DUYỆT"?"Đã duyệt"
+            :p.state==="TỪ CHỐI"?"Từ chối":p.state,
+          by:p.createdBy||"",dept:p.dept||"",
+          preparedBy:p.preparedBy||"",decidedBy:p.decidedBy||"",
+          createdAt:p.createdAt?hm(p.createdAt)+" "+dmy(dateKeyOf(p.createdAt)):"",
+          time:hm(p.createdAt)};
       });
     }
     if(Array.isArray(workflow.actions)&&workflow.actions.length){
@@ -881,8 +888,40 @@
     "spOrders","spReturns","spRecon","spBatches","mktCampaigns","mktLeads",
     "mktChannels","mktDaily","qtIssues","qtImprovements","qtBottlenecks",
     "kpiPlan","codPaid","shipSeq"];
+  /* v2.201226.35: baseline + version từng khóa shared/private để
+     persist chỉ patch khóa đã đổi kèm baseVersion; máy chủ từ
+     chối khóa cũ/không phải chủ, xóa rỗng thắng bản cũ. */
+  var patchMeta=window.__vtPatchMeta||(window.__vtPatchMeta=
+    {ready:false,shared:{},private:{},privateLoad:{}});
+  var SHARED_WRITE_CLIENT={
+    tnTien:["thungan","ketoan","ketoan-th"],
+    tnDoiSoat:["thungan","ketoan","ketoan-th"],
+    tnPhiQuay:["thungan","ketoan","ketoan-th"],
+    tnCa:["thungan","ketoan","ketoan-th"],
+    ktCod:["thungan","ketoan","ketoan-th"],
+    ktCashier:["thungan","ketoan","ketoan-th"],
+    ktDaily:["ketoan","ketoan-th"],ktShipPay:["ketoan","ketoan-th"],
+    recon:["kho","thungan","ketoan","ketoan-th"],
+    spOrders:["shopee","kho"],spReturns:["shopee","kho"],
+    spBatches:["shopee","kho"],spRecon:["shopee","ketoan","ketoan-th"],
+    mktCampaigns:["mkt","quantri"],mktChannels:["mkt","quantri"],
+    mktDaily:["mkt","quantri"],mktLeads:["mkt","quantri","sale"],
+    qtIssues:["quantri","giamdoc"],qtBottlenecks:["quantri","giamdoc"],
+    kpiPlan:["quantri","sale"],
+    codPaid:["thungan","ketoan","ketoan-th","vandon","ship"],
+    shipSeq:["ship","vandon"],activityLog:[],
+    donTuPay:["hcns","giamdoc","quantri"]};
+  function sharedCanWriteClient(k){
+    var u=window.VITOT_AUTH_USER||{};
+    if(u.admin||state.dept==="admin"
+      ||(state.dept==="quantri"&&/\badmin\b/i.test(String(u.role||""))))
+      return true;
+    var v=SHARED_WRITE_CLIENT[k];
+    return v===undefined||v.indexOf(state.dept)>=0;
+  }
   function applySnapshots(){
     if(!workflow||!Array.isArray(workflow.records))return;
+    patchMeta.ready=true;
     workflow.records.slice().sort(function(a,b){
       return String(a.updatedAt||a.createdAt||"")
         .localeCompare(String(b.updatedAt||b.createdAt||""));
@@ -901,15 +940,28 @@
           "khoSuggests","inventory"].indexOf(k)>=0)return;
         if(rec.collection==="shared-state"&&SHARED_KEYS.indexOf(k)<0)return;
         if(rec.collection!=="shared-state"&&!own&&SHARED_KEYS.indexOf(k)<0)return;
-        /* Snapshot rỗng/cũ không ghi đè dữ liệu module vừa nạp. */
         var cur=state[k],next=saved[k];
-        if(Array.isArray(next)&&!next.length&&Array.isArray(cur)&&cur.length)return;
-        if(next&&typeof next==="object"&&!Array.isArray(next)
-            &&!Object.keys(next).length&&cur&&typeof cur==="object"
-            &&Object.keys(cur).length)return;
-        if((next===null||next===undefined||next==="")
-            &&cur!==null&&cur!==undefined&&cur!=="")return;
+        var ver=rec.keyVersions&&rec.keyVersions[k]!=null
+          ?Number(rec.keyVersions[k]):null;
+        var metaBag=rec.collection==="shared-state"
+          ?patchMeta.shared
+          :(patchMeta.private[rec.screen||""]=
+            patchMeta.private[rec.screen||""]||{});
+        var oldMeta=metaBag[k];
+        if(ver!=null&&oldMeta&&Number(oldMeta.version||0)>ver)return;
+        if(ver==null){
+          /* Bản ghi cũ chưa version: giữ chốt rỗng cũ. Có version
+             thì rỗng là xóa thật, thắng dữ liệu đang hiện. */
+          if(Array.isArray(next)&&!next.length&&Array.isArray(cur)&&cur.length)return;
+          if(next&&typeof next==="object"&&!Array.isArray(next)
+              &&!Object.keys(next).length&&cur&&typeof cur==="object"
+              &&Object.keys(cur).length)return;
+          if((next===null||next===undefined||next==="")
+              &&cur!==null&&cur!==undefined&&cur!=="")return;
+        }
         state[k]=next;
+        metaBag[k]={json:JSON.stringify(next===undefined?null:next),
+          version:ver==null?(oldMeta?oldMeta.version||0:0):ver};
       });
     });
   }
@@ -1090,7 +1142,8 @@
       window.VITOT_DATA_CONNECTED=Object.keys(datasets).some(function(k){
         var d=datasets[k]; return d&&!d.missing;
       })||!!workflow;
-    }finally{applying=false;}
+    }finally{applying=false;
+      if(typeof refreshPatchBaseline==="function")refreshPatchBaseline();}
   }
 
   /* ---------- KPI + bảng demo: lọc/tìm/phân trang ---------- */
@@ -1257,91 +1310,243 @@
       return v.indexOf("data:image/")===0||v.indexOf("blob:")===0?"":v.slice(0,4000);
     return v;
   }
+  function cleanTruncated(v,depth,keyName){
+    if(depth>8)return true;
+    if(Array.isArray(v)){
+      if(v.length>500)return true;
+      return v.some(function(x){return cleanTruncated(x,depth+1,"");});
+    }
+    if(v&&typeof v==="object"){
+      var keys=Object.keys(v);
+      var cap=SCHED_MAP_KEYS[keyName]||keyName==="scheduleWeek"
+        ||keyName==="codPaid"?3000:300;
+      if(keys.length>cap)return true;
+      return keys.some(function(k){
+        if(/pin|password|passwd|secret|token|hash|credential|api[_-]?key|pos[_-]?key|keylast/i.test(k)
+           &&!/status/i.test(k))return false;
+        return cleanTruncated(v[k],depth+1,k);});
+    }
+    return typeof v==="string"&&v.length>4000
+      &&v.indexOf("data:image/")!==0;
+  }
   function snapshotState(keys){
     var out={};
     (keys||SNAP_KEYS).forEach(function(k){
-      if(state[k]!==undefined)out[k]=clean(state[k],0);
+      if(state[k]!==undefined)out[k]=clean(state[k],0,k);
     });
     return out;
   }
-  var persistSending=false,persistPending=null,lastPersistJson="";
+  /* Sau applyAll, dữ liệu dẫn xuất (workflow/dataset) đã ghi đè
+     một số khóa snapshot: baseline = trạng thái vừa nạp xong,
+     version giữ của máy chủ — thao tác kế tiếp chỉ patch phần
+     người dùng thật sự đổi từ mốc này. */
+  function refreshPatchBaseline(){
+    if(!patchMeta.ready)return;
+    SHARED_KEYS.forEach(function(k){
+      if(state[k]===undefined)return;
+      var m=patchMeta.shared[k];
+      patchMeta.shared[k]={json:JSON.stringify(clean(state[k],0,k)),
+        version:m?Number(m.version||0):0};
+    });
+    SNAP_KEYS.filter(function(k){
+      return SHARED_KEYS.indexOf(k)<0;}).forEach(function(k){
+      if(state[k]!==undefined)
+        patchMeta.privateLoad[k]=JSON.stringify(clean(state[k],0,k));
+    });
+    Object.keys(patchMeta.private).forEach(function(sc){
+      Object.keys(patchMeta.private[sc]).forEach(function(k){
+        if(state[k]!==undefined)
+          patchMeta.private[sc][k].json=
+            JSON.stringify(clean(state[k],0,k));
+      });
+    });
+  }
+  var MAP_PATCH_KEYS={calModes:1,wsCalModes:1,calRegistered:1,
+    wsCalRegistered:1,shiftTimes:1,saleShiftCodes:1,workForms:1,
+    scheduleWeek:1,codPaid:1};
+  var persistSending=false,persistPending=null;
+  var persistWaiters=[];
   function persist(kind,label,fields,immediate){
-    if(applying||!document.body.classList.contains("authed"))return;
+    if(applying||!document.body.classList.contains("authed"))
+      return Promise.resolve(false);
+    var promise=new Promise(function(resolve,reject){
+      persistWaiters.push({resolve:resolve,reject:reject});
+    });
+    window.__vtLastPersistPromise=promise;
     clearTimeout(saveTimer);
     saveTimer=setTimeout(function sendPersist(){
-      var privateKeys=SNAP_KEYS.filter(function(k){
-        return SHARED_KEYS.indexOf(k)<0;});
-      var body={action:"record-upsert",collection:"shared-state",slim:1,
-        screen:state.screen,kind:String(kind||"").slice(0,80),
-        label:String(label||kind||"Lưu dữ liệu").slice(0,200),
-        fields:clean(fields||{},0),
-        payload:{state:snapshotState(SHARED_KEYS),
-          privateState:snapshotState(privateKeys)}};
-      /* Trần payload: snapshot đầy đủ có thể vượt giới hạn server
-         (lỗi PIN Đỗ Văn Chiến). Cắt dần mảng dài nhất tới khi vừa,
-         không gửi PIN/key (clean đã loại) và không báo 413 oan. */
-      var budget=140000;
-      while(JSON.stringify(body).length>budget){
-        var groups=[body.payload.state,body.payload.privateState],cut=false;
-        for(var gi=0;gi<groups.length&&!cut;gi++){
-          var g=groups[gi]||{},big=null,bigLen=0;
-          Object.keys(g).forEach(function(k){
-            if(SCHED_MAP_KEYS[k]||k==="scheduleWeek")return;
-            var len=JSON.stringify(g[k]||"").length;
-            if(len>bigLen){bigLen=len;big=k;}
-          });
-          if(big&&Array.isArray(g[big])&&g[big].length>20){
-            g[big]=g[big].slice(0,Math.max(20,Math.floor(g[big].length/2)));cut=true;
-          }else if(big&&bigLen>8000){delete g[big];cut=true;}
-        }
-        if(!cut)break;
+      var waiters=persistWaiters;persistWaiters=[];
+      var done=function(ok,err){
+        waiters.forEach(function(w){
+          if(err)w.reject(err);else w.resolve(ok);});
+      };
+      if(persistSending){
+        persistPending={kind:kind,label:label,fields:fields,
+          waiters:waiters};
+        return;
       }
-      /* v2.201226.13: snapshot khong doi thi khong gui lai (bam tab/
-         loc khong doi du lieu van tung gui 140KB); dang gui thi chi
-         nho ban moi nhat, gui tuan tu sau khi ban truoc xong de
-         ban cu khong ve sau ghi de ban moi tren may chu. */
-      var bodyJson=JSON.stringify(body.payload);
-      if(bodyJson===lastPersistJson&&!persistPending)return;
-      if(persistSending){persistPending={kind:kind,label:label,
-        fields:fields};return;}
-      persistSending=true;lastPersistJson=bodyJson;
-      window.vitotApiFetch("/api/workflow",body).then(function(j){
-        if(j&&j.records&&j.orders)workflow=j;
-        /* v63: server chặn ghi lịch khi Admin đã khóa (client
-           cũ chưa kịp biết) — hoàn đúng các khóa lịch từ bản
-           ghi máy chủ trả về, khóa nút/form và báo ngay, không
-           để giao diện hiện lịch đã sửa giả. */
+      if(!patchMeta.ready){
+        /* Chưa nạp workflow/baseline: chờ nạp xong rồi mới diff,
+           không gửi snapshot demo ghi đè máy chủ. */
+        var tries=0;
+        var waitMeta=function(){
+          if(patchMeta.ready||++tries>40){
+            persistWaiters=waiters.concat(persistWaiters);
+            persist(kind,label,fields,true);
+            return;
+          }
+          setTimeout(waitMeta,250);
+        };
+        waitMeta();return;
+      }
+      var screen=state.screen;
+      var patch={shared:{},sharedCells:{},private:{}};
+      var baseVersions={shared:{},private:{}};
+      var sentShared={},sentPrivate={};
+      var tooBig="";
+      SHARED_KEYS.forEach(function(k){
+        if(state[k]===undefined||!sharedCanWriteClient(k))return;
+        var val=clean(state[k],0,k);
+        var json=JSON.stringify(val);
+        var meta=patchMeta.shared[k]||{json:undefined,version:0};
+        if(json===meta.json)return;
+        if(cleanTruncated(state[k],0,k)){tooBig=k;return;}
+        baseVersions.shared[k]=Number(meta.version||0);
+        sentShared[k]=val;
+        if(MAP_PATCH_KEYS[k]&&val&&typeof val==="object"
+            &&!Array.isArray(val)){
+          var baseMap={};
+          try{baseMap=JSON.parse(meta.json||"{}")||{};}catch(e){}
+          var set={},del=[];
+          Object.keys(val).forEach(function(cell){
+            if(JSON.stringify(val[cell])!==JSON.stringify(baseMap[cell]))
+              set[cell]=val[cell];});
+          Object.keys(baseMap).forEach(function(cell){
+            if(!(cell in val))del.push(cell);});
+          if(Object.keys(set).length||del.length)
+            patch.sharedCells[k]={set:set,del:del};
+          else delete baseVersions.shared[k];
+        }else{
+          patch.shared[k]=val; /* rỗng []/{} vẫn gửi: xóa thắng */
+        }
+      });
+      var privMeta=patchMeta.private[screen]||{};
+      SNAP_KEYS.filter(function(k){
+        return SHARED_KEYS.indexOf(k)<0;}).forEach(function(k){
+        if(state[k]===undefined)return;
+        if(["settings","departments","navLabels"].indexOf(k)>=0
+            &&!sharedCanWriteClient("activityLog"))return;
+        var val=clean(state[k],0,k);
+        var json=JSON.stringify(val);
+        var meta=privMeta[k];
+        var baseJson=meta?meta.json:patchMeta.privateLoad[k];
+        if(json===baseJson)return;
+        if(cleanTruncated(state[k],0,k)){tooBig=k;return;}
+        patch.private[k]=val;
+        sentPrivate[k]=val;
+        baseVersions.private[k]=meta?Number(meta.version||0):0;
+      });
+      if(tooBig){
+        var e1=new Error("Khóa "+tooBig
+          +" quá lớn/quá sâu, chưa lưu được — không cắt bớt im lặng.");
+        if(typeof toast==="function")toast("err",e1.message);
+        done(false,e1);return;
+      }
+      if(!Object.keys(patch.shared).length
+          &&!Object.keys(patch.sharedCells).length
+          &&!Object.keys(patch.private).length){
+        done(true);return;
+      }
+      var body={action:"record-upsert",collection:"shared-state",slim:1,
+        patchVersion:2,patch:patch,baseVersions:baseVersions,
+        screen:screen,kind:String(kind||"").slice(0,80),
+        label:String(label||kind||"Lưu dữ liệu").slice(0,200),
+        fields:clean(fields||{},0)};
+      if(JSON.stringify(body).length>170000){
+        var e2=new Error("Phần dữ liệu thay đổi quá lớn, chưa lưu được"
+          +" — không cắt bớt im lặng.");
+        if(typeof toast==="function")toast("err",e2.message);
+        done(false,e2);return;
+      }
+      persistSending=true;
+      var applyResult=function(j){
+        var rejected=(j&&j.rejectedKeys)||[];
+        (j&&j.acceptedKeys||[]).forEach(function(k){
+          patchMeta.shared[k]={
+            json:JSON.stringify(sentShared[k]===undefined
+              ?null:sentShared[k]),
+            version:Number((j.sharedVersions||{})[k]||0)};});
+        (j&&j.acceptedPrivate||[]).forEach(function(k){
+          patchMeta.private[screen]=patchMeta.private[screen]||{};
+          patchMeta.private[screen][k]={
+            json:JSON.stringify(sentPrivate[k]===undefined
+              ?null:sentPrivate[k]),
+            version:Number((j.privateVersions||{})[k]||0)};
+          patchMeta.privateLoad[k]=patchMeta.private[screen][k].json;});
+        rejected.forEach(function(r){
+          if(r.scope==="shared"){
+            if(r.cells&&state[r.key]&&typeof state[r.key]==="object"){
+              Object.keys(r.cells).forEach(function(cell){
+                if(r.cells[cell].current==null)delete state[r.key][cell];
+                else state[r.key][cell]=r.cells[cell].current;});
+              patchMeta.shared[r.key]={
+                json:JSON.stringify(clean(state[r.key],0,r.key)),
+                version:Number(r.version||0)};
+            }else{
+              state[r.key]=r.current;
+              patchMeta.shared[r.key]={
+                json:JSON.stringify(r.current===undefined
+                  ?null:r.current),
+                version:Number(r.version||0)};
+            }
+          }else{
+            state[r.key]=r.current;
+            patchMeta.private[screen]=patchMeta.private[screen]||{};
+            patchMeta.private[screen][r.key]={
+              json:JSON.stringify(r.current===undefined
+                ?null:r.current),
+              version:Number(r.version||0)};
+            patchMeta.privateLoad[r.key]=
+              patchMeta.private[screen][r.key].json;
+          }
+        });
         if(j&&j.scheduleBlocked){
           state.schedOpen=false;
-          var shared=(j.records||[]).filter(function(r){
-            return r.collection==="shared-state"&&!r.deleted; })[0];
-          var saved=shared&&shared.payload&&shared.payload.state;
-          ["calModes","wsCalModes","calRegistered","scheduleWeek",
-           "workForms","shiftTimes","saleShiftCodes","otList",
-           "schedPending"].forEach(function(k){
-            if(saved&&saved[k]!==undefined)state[k]=saved[k];
-          });
           if(window.vitotPaintScheduleControls)
             window.vitotPaintScheduleControls(false);
-          if(typeof toast==="function")
-            toast("err","Đăng kí lịch đang khóa, liên hệ quản lí");
+        }
+        if(rejected.length){
           if(typeof renderPreservingScroll==="function")
             renderPreservingScroll();
           else if(typeof renderScreen==="function")
             renderScreen({preserve:true});
-          if(window.vitotPaintScheduleControls)
+          if(window.vitotPaintScheduleControls&&j&&j.scheduleBlocked)
             window.vitotPaintScheduleControls(false);
         }
+        return rejected;
+      };
+      window.vitotApiFetch("/api/workflow",body).then(function(j){
+        var rejected=applyResult(j);
+        if(rejected.length){
+          var e=new Error(rejected[0].reason||"Một phần dữ liệu chưa lưu được.");
+          if(typeof toast==="function")toast("err",e.message);
+          done(false,e);
+        }else done(true);
       }).catch(function(e){
-        lastPersistJson="";
+        if(e&&e.body)applyResult(e.body);
         if(typeof toast==="function")
           toast("err","Chưa lưu được: "+(e.message||e));
+        done(false,e);
       }).then(function(){
         persistSending=false;
-        if(persistPending){var p=persistPending;persistPending=null;
-          persist(p.kind,p.label,p.fields,true);}
+        if(persistPending){
+          var p=persistPending;persistPending=null;
+          persistWaiters=p.waiters.concat(persistWaiters);
+          persist(p.kind,p.label,p.fields,true);
+        }
       });
     },immediate?0:250);
+    return promise;
   }
   /* v98: lớp đăng kí lịch gọi lưu ngay, không chờ debounce —
      tải lại ngay sau khi bấm cũng không mất lịch. */
@@ -1350,7 +1555,8 @@
      dùng chung): Sale tạo phiếu cân -> Kho cân -> Sale thấy kg;
      chấm công -> HCNS; Vận đơn gán ship -> Ship; Thu ngân nhận COD. */
   function syncWorkflow(kind,arg,label,fields){
-    if(applying||!document.body.classList.contains("authed"))return;
+    if(applying||!document.body.classList.contains("authed"))
+      return Promise.resolve(false);
     var body=null;
     try{
       /* v95 dọn trùng: settings-save đi duy nhất qua 0416
@@ -1399,8 +1605,8 @@
          (0415/0426) — nhánh workflow order-transition/order-assign
          cũ đã gỡ để không ghi hai sổ lệch nhau. */
     }catch(e){body=null;}
-    if(!body)return;
-    window.vitotApiFetch("/api/workflow",body).then(function(j){
+    if(!body)return Promise.resolve(false);
+    var syncPromise=window.vitotApiFetch("/api/workflow",body).then(function(j){
       if(j&&j.records&&j.orders)workflow=j;
       if(body.action==="staff-upsert"&&typeof toast==="function")
         toast("ok","Đã lưu nhân sự vào database"
@@ -1442,11 +1648,15 @@
         }
         window.vitotReloadData("people");
       }
+      return true;
     }).catch(function(e){
       if(body.action==="staff-upsert"&&typeof toast==="function")
         toast("err","Chưa lưu được nhân sự vào database: "
           +(e.message||e));
+      throw e;
     });
+    window.__vtLastSyncPromise=syncPromise;
+    return syncPromise;
   }
   var UI_KINDS={go:1,"ws-cal-nav":1,"ws-week-step":1,"kpi-period-step":1,
     "rev3-step":1,"rev3-mode":1,"report-date-step":1,"report-date-today":1,
@@ -1951,7 +2161,9 @@
     ship:{keys:["db.ship"]},
     pos:{keys:["pos.today","pos.shopee"]},
     settings:{keys:[],settings:true},
-    workflow:{keys:[],workflow:true}
+    workflow:{keys:[],workflow:true},
+    cod:{keys:["db.ship"],workflow:true},
+    connections:{keys:[],settings:true}
   };
   window.vitotReloadData=function(scope){
     if(scope==null||scope===""||scope==="all"||scope===true)

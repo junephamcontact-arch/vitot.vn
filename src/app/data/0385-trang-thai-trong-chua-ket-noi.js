@@ -26,7 +26,7 @@
           return r.json().catch(function(){return {};}).then(function(j){
             if(!r.ok||j.ok===false){
               var e=new Error(j.error||("Máy chủ trả lỗi "+r.status));
-              e.status=r.status; e.code=j.code;
+              e.status=r.status; e.code=j.code; e.body=j;
               if(r.status===401&&document.body.classList.contains("authed")
                   &&typeof window.vitotSessionExpired==="function")
                 window.vitotSessionExpired(j.error);
