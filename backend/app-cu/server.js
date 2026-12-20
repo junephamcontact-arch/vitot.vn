@@ -30454,6 +30454,49 @@ async function adminRevFlows(tk) {
     return send(res, 200, { ok: true, name: r.name, fileId: r.fileId, link: r.link, counts: r.counts, archiveLastRun: archiveLastRun() });
   }
   
+  /* v2.201226.10: hồ sơ cá nhân là cùng dòng staff Neon với Nhân sự.
+     Mọi tài khoản chỉ đọc/sửa hồ sơ của chính mình; Admin sửa ở Nhân
+     sự hiện ngay tại Cài đặt cá nhân và ngược lại. */
+  if (p === '/api/staff/profile' && (method === 'GET' || method === 'POST')) {
+    await refreshHr(false);
+    let me = state.staff.find(s => user.id && String(s.id) === String(user.id))
+      || state.staff.find(s => s.name === user.name && s.dept === user.dept)
+      || state.staff.find(s => s.name === user.name);
+    if (!me) return send(res, 404, { error: 'Chưa thấy hồ sơ nhân sự của tài khoản này.' });
+    const profileOf = s => ({ id:s.id, name:s.name||'', dept:s.dept||'', boPhan:s.boPhan||'',
+      role:s.role||'', phone:String(s.phone||''), dob:String(s.dob||'').slice(0,10),
+      address:String(s.address||''), gmail:String(s.gmail||''),
+      joined:String(s.joined||'').slice(0,10), startDate:String(s.joined||'').slice(0,10) });
+    if (method === 'GET') return send(res, 200, { ok:true, profile:profileOf(me) });
+    const b = await readBody(req);
+    const clean=(v,n)=>String(v==null?'':v).trim().replace(/\s+/g,' ').slice(0,n);
+    const name=clean(b.name,120)||me.name;
+    const phoneRaw=clean(b.phone,30);
+    const phoneNorm=normalizeStaffPhone(phoneRaw);
+    if(phoneRaw && !phoneNorm.ok) return send(res,400,{error:phoneNorm.error});
+    const dob=clean(b.dob,10), gmail=clean(b.gmail,120).toLowerCase();
+    const address=clean(b.address,240);
+    if(dob && !/^\d{4}-\d{2}-\d{2}$/.test(dob)) return send(res,400,{error:'Ngày sinh chưa đúng.'});
+    if(gmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(gmail)) return send(res,400,{error:'Gmail chưa đúng dạng.'});
+    const next={name,phone:phoneRaw?phoneNorm.phone:'',dob,address,gmail};
+    try{
+      if(systemPgActive()){
+        await dbEnsureSystemSchema();
+        const rows=await dbQuery(`UPDATE staff SET full_name=$1,phone=$2,dob=$3,
+          address=$4,gmail=$5 WHERE legacy_id=$6
+          RETURNING legacy_id,full_name,dept,role,phone,dob,address,gmail,joined`,
+          [next.name,next.phone,next.dob,next.address,next.gmail,me.id]);
+        if(!rows.rows.length) return send(res,404,{error:'Chưa thấy dòng hồ sơ trong Neon để lưu.'});
+        await pgLoadStaff();
+        me=state.staff.find(s=>String(s.id)===String(me.id))||me;
+      }else{
+        Object.assign(me,next);
+      }
+      audit(req,user,'Cập nhật hồ sơ cá nhân',me.name+' · '+me.boPhan);
+      return send(res,200,{ok:true,profile:profileOf(me)});
+    }catch(e){ return send(res,400,{error:e.message}); }
+  }
+
   /* ---- Nhân sự (Admin) ---- */
   if (p === '/api/staff' && method === 'GET') {
     const staffReaderAdminRole = user.dept === 'quantri'
