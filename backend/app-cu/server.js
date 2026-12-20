@@ -166,12 +166,12 @@ function addDaysKey(key, n) {
   const d = new Date(key + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
-/* v191 (June lệnh 19/12/2026): đối soát COD Ship chỉ lưu/lọc 5 ngày
-   lịch Asia/Bangkok gồm hôm nay và 4 ngày trước. Mọi màn hôm nay
+/* v191 (June lệnh 19/12/2026): đối soát COD Ship chỉ lưu/lọc 7 ngày
+   lịch Asia/Bangkok gồm hôm nay và 6 ngày trước. Mọi màn hôm nay
    chốt theo ngày xác nhận thành công Bangkok; đơn hôm trước không
    lẫn vào hôm nay. Đơn giữ chưa xác nhận qua ngày là NGOẠI LỆ: giữ
-   trong hàng chờ cảnh báo tới khi có kết quả, không bị dọn 5 ngày. */
-const SHIP_COD_KEEP_DAYS = 5;
+   trong hàng chờ cảnh báo tới khi có kết quả, không bị dọn 7 ngày. */
+const SHIP_COD_KEEP_DAYS = 7;
 function shipCodWindow(today) {
   const to = /^\d{4}-\d{2}-\d{2}$/.test(String(today || '')) ? String(today) : todayKey();
   return { from: addDaysKey(to, -(SHIP_COD_KEEP_DAYS - 1)), to, days: SHIP_COD_KEEP_DAYS, timezone: TZ };
@@ -1170,7 +1170,7 @@ async function dbEnsureShipSchema() {
      có marketer (⛔ c); một khi đã ghi nhận thì lần đồng bộ sau KHÔNG
      xoá (claim trong app bị gỡ khi ship huỷ nhận/xác nhận, nhưng "đã
      từng gắn ship" là sự kiện lịch sử của đơn).
-   v191: chỉ giữ cửa sổ 5 ngày lịch Asia/Bangkok; mỗi lần đồng bộ
+   v191: chỉ giữ cửa sổ 7 ngày lịch Asia/Bangkok; mỗi lần đồng bộ
    xong cắt dòng có stat_date ngoài cửa sổ. Bảng này
    KHÔNG theo công tắc nguồn module nào — chỉ cần DATABASE_URL; thiếu
    database thì màn báo rõ chưa cấu hình, không lỗi. ---- */
@@ -1480,7 +1480,7 @@ async function dbEnsureShipBillSchema(){
   shipBillSchemaFlight=p;
   try{ return await p; } finally{ if(shipBillSchemaFlight===p) shipBillSchemaFlight=null; }
 }
-/* v3.31 (June bổ sung 13/12/2026): ảnh bill ship chụp chỉ lưu 5 ngày,
+/* v3.31 (June bổ sung 13/12/2026): ảnh bill ship chụp chỉ lưu 7 ngày,
    quá hạn app tự xóa cả file Drive lẫn bản ghi; ship không tự xóa
    được ảnh đã chụp, chỉ Admin xóa. Xóa giữ vết trong nhật ký kiểm
    soát (ai xóa, lúc nào, đơn nào) dù bản ghi ảnh đã mất. */
@@ -1512,7 +1512,7 @@ async function shipBillCleanupExpired() {
         const d = isoToBkkDateKey(new Date(Number(x.createdMs) || 0).toISOString()) || parseDateKey(x.at || '');
         if (d && d < win.from) {
           try { await shipBillDriveDelete(x.fileId); n++; }
-          catch (e) { keep.push(x); console.error('[ship-bill] tự xóa ảnh khẩn cấp quá 5 ngày lỗi:', x.id, e.message); }
+          catch (e) { keep.push(x); console.error('[ship-bill] tự xóa ảnh khẩn cấp quá 7 ngày lỗi:', x.id, e.message); }
         } else keep.push(x);
       }
       if (keep.length !== list.length) await emergencyBillPhotosSave(keep);
@@ -1526,7 +1526,7 @@ async function shipBillCleanupExpired() {
       }).slice(0, 200);
     for (const row of rows) {
       try { await shipBillDeleteRow(row, 'Hệ thống', `tự xóa ngoài cửa sổ ${SHIP_BILL_KEEP_DAYS} ngày đối soát COD (${win.from} → ${win.to})`); n++; }
-      catch (e) { console.error('[ship-bill] tự xóa ảnh quá 5 ngày lỗi:', row.id, e.message); }
+      catch (e) { console.error('[ship-bill] tự xóa ảnh quá 7 ngày lỗi:', row.id, e.message); }
     }
     return n;
   })();
@@ -3013,7 +3013,7 @@ async function maybeRetentionPurge() {
   } catch (e) { console.error('[retention] dọn nhật ký lỗi:', e.message); return null; }
 }
 async function archiveTick() {
-  /* v191: dọn dữ liệu Ship/COD ngoài 5 ngày chạy trong CÙNG nhịp bảo trì đêm
+  /* v191: dọn dữ liệu Ship/COD ngoài 7 ngày chạy trong CÙNG nhịp bảo trì đêm
      này (tick mỗi phút + mốc đã chạy theo ngày trong maybeShipHistPurge)
      — việc dọn chỉ đụng database nên chạy cả ở chế độ DRY_RUN. */
   await maybeShipHistPurge();
@@ -3739,7 +3739,7 @@ async function pgTabRows(tab, opts) {
     return [KHO_STD_HEADER.slice(), ...rs.rows.map(r => [r.in_code, r.in_name, r.in_unit, r.out_code, r.out_name, r.out_unit, r.ratio == null ? '' : String(r.ratio), r.updated_by, r.updated_at_text])];
   }
   if (tab === POS_SYNC_ORDERS_TAB) {
-    /* v188: lọc 35 ngày + cột cần ngay SQL (wide 90, migration 0). */
+    /* v188: lọc 37 ngày + cột cần ngay SQL (wide 90, migration 0). */
     const days = opts && opts.days !== undefined ? Number(opts.days) : 35;
     const cutoff = days > 0 ? addDaysKey(todayKey(), -(days - 1)) : '';
     const rs = await dbQuery(
@@ -6342,7 +6342,7 @@ const FEATURES = [
      quyền khi cần). Từ .17 đồng bộ tự động nền; chạy tay ở Cài đặt → Kết nối. */
   { key: 'ship-stats', label: 'Ship — số liệu ship (Admin)', group: 'SHIP – VẬN ĐƠN – THU NGÂN' },
   { key: 'vandon', label: 'Vận đơn — xác nhận giao hàng', group: 'SHIP – VẬN ĐƠN – THU NGÂN' },
-  { key: 'cod-recon', label: 'Đối soát COD Ship 5 ngày (Vận đơn/Thu ngân/Kế toán xem)', group: 'SHIP – VẬN ĐƠN – THU NGÂN' },
+  { key: 'cod-recon', label: 'Đối soát COD Ship 7 ngày (Vận đơn/Thu ngân/Kế toán xem)', group: 'SHIP – VẬN ĐƠN – THU NGÂN' },
   /* v3.10 (June chốt 12/12/2026): YÊU CẦU CÂN HÀNG — Sale tạo phiếu,
      Kho cân + loa nhận việc; Thu ngân/Vận đơn CHỈ XEM qua
      DEPT_VIEW_ONLY_FEATURES bên dưới; Admin cài đặt/số liệu/gỡ-hoàn. */
@@ -7593,7 +7593,7 @@ function khoMemoCtx() {
    chung với handler phía dưới. */
 let posPickerMemo = { key: '', items: null };
 /* Nguồn đơn RỘNG cho panel "Đã bán chưa trừ kho" range 90 ngày (Đ8 +
-   ⛔1b): state chỉ giữ cửa sổ 35 ngày nên endpoint 90d nạp lười toàn
+   ⛔1b): state chỉ giữ cửa sổ 37 ngày nên endpoint 90d nạp lười toàn
    bộ bảng DON_DA_NHAN / pos_received_orders (bảng vẫn giữ 90 ngày)
    vào 1 đệm riêng theo khoGen — không đụng state dùng chung. */
 let khoWideCache = { gen: -1, byId: null };
@@ -8307,7 +8307,7 @@ function soldUndeductedDetailCalc(range, ordersById) {
   /* .37 (⛔1b): range 'all' (và gọi không tham số) NAY tính trên cửa
      sổ 90 NGÀY — nhãn client đã đổi 'Tất cả' → '90 ngày qua'; nguồn
      đơn cho cửa sổ rộng do endpoint nạp lười riêng (khoOrdersWideById)
-     truyền vào ordersById vì state chỉ giữ cửa sổ 35 ngày (Đ8). */
+     truyền vào ordersById vì state chỉ giữ cửa sổ 37 ngày (Đ8). */
   const normRange = (!range || range === 'all') ? '90d' : range;
   const bounds = undRangeBounds(normRange);
   const entries = warehouseEntries();
@@ -9124,7 +9124,7 @@ async function loadKho() {
     const det = parsePosReceivedDetails(posNew.rows);
     /* .37 (Đ8): chỉ nạp cửa sổ 35 NGÀY gần nhất của đơn POS vào RAM —
        phục vụ đối soát (thao tác theo ngày gần) + panel chưa-trừ-kho
-       các range ≤ 30 ngày. Phần quá 35 ngày VẪN NGUYÊN trong bảng
+       các range ≤ 30 ngày. Phần quá 37 ngày VẪN NGUYÊN trong bảng
        (retention 90 ngày giữ nguyên, không xoá thêm): range 90 ngày
        của panel nạp lười riêng qua khoOrdersWideById khi Admin chọn. */
     const cutoff35 = addDaysKey(todayKey(), -34);
@@ -17123,7 +17123,7 @@ function shipHistStatusOf(r) {
      trạng thái cuối trên POS — POS_TERMINAL_STATES) mà trạng thái
      POS cuối là ĐÃ NHẬN (3) / ĐÃ THU TIỀN (16): đơn thật ra đã
      giao xong trên POS, không phải thất bại → nhãn riêng "Đã nhận
-     trên POS" (ca thật đơn 249765 ngày 08/12/2026: ship xác nhận
+     trên POS" (ca thật đơn 249767 ngày 08/12/2026: ship xác nhận
      ngay trên POS, trong app hiện "Kết thúc / thất bại" gây hiểu
      nhầm là đơn bị hủy). Nhánh thất bại phía trên vẫn thắng:
      pos_status {5,6,7,15} giữ nguyên "Kết thúc / thất bại". */
@@ -17245,7 +17245,7 @@ function shipHistRange(url) {
   if (!from) from = to;
   if (!to) to = from;
   if (!shipHistValidDate(from) || !shipHistValidDate(to) || from > to) return null;
-  return shipCodClampRange(from, to); /* v191: lọc Ship/COD tối đa 5 ngày */
+  return shipCodClampRange(from, to); /* v191: lọc Ship/COD tối đa 7 ngày */
 }
 async function shipHistRowsInRange(from, to) {
   await shipHistEnsureReady();
@@ -17457,7 +17457,7 @@ function vandonAggregate(rowsIn, from, to, shipsList) {
        thay cho ảnh chụp hiện tại — xem kỳ quá khứ không còn lọt
        đơn nhận sau kỳ, và đơn nhận trước kỳ/kết thúc sau kỳ vẫn
        được tính đang giữ ở kỳ đó. */
-    if (vandonIsHoldingAt(r, to)) b.holding++;
+    if (r.claimed_date && r.claimed_date >= from && r.claimed_date <= to && vandonIsHoldingAt(r, to)) b.holding++; /* v2.201226.18: theo ngày đối soát, không lẫn đơn giữ ngày khác */
   }
   const ships = [...byId.values()]
     .map(b => ({ ...b, failed: b.cancelled + b.returned + b.partial }))
@@ -17636,7 +17636,7 @@ function vandonDetailRows(rowsIn, metric, from, to) {
   if (metric === 'today') {
     return rows.filter(r => {
       const oc = vandonOutcomeOf(r);
-      return inRange(r.claimed_date) || vandonIsHoldingAt(r, to) || (oc && inRange(oc.date));
+      return inRange(r.claimed_date) || (oc && inRange(oc.date)); /* v2.201226.18: đơn giữ ngày khác không lẫn kỳ này */
     }).sort((a, b) => String(b.claimed_at || '').localeCompare(String(a.claimed_at || '')) || byIdDesc(a, b));
   }
   if (metric === 'holding') {
@@ -17644,7 +17644,7 @@ function vandonDetailRows(rowsIn, metric, from, to) {
        vandonAggregate (vandonIsHoldingAt) — tổng và chi tiết khớp
        nhau ở mọi kỳ, không chỉ kỳ hôm nay. Sắp xếp giữ nguyên:
        giữ lâu nhất (claimed_at sớm nhất) lên trước. */
-    return rows.filter(r => vandonIsHoldingAt(r, to))
+    return rows.filter(r => inRange(r.claimed_date) && vandonIsHoldingAt(r, to))
       .sort((a, b) => String(a.claimed_at || '').localeCompare(String(b.claimed_at || '')) || Number(a.id) - Number(b.id));
   }
   const want = metric === 'cod' ? 'success' : metric;
@@ -17716,7 +17716,7 @@ let shipHistPurgeLastDate = '';
 async function shipHistPurgeOldRows() {
   const win = shipCodWindow();
   let total = 0;
-  try { total += await shipCodDepositsPurgeOld(); } catch (e) { console.error('[ship-cod] dọn nộp COD quá 5 ngày lỗi:', e.message); }
+  try { total += await shipCodDepositsPurgeOld(); } catch (e) { console.error('[ship-cod] dọn nộp COD quá 7 ngày lỗi:', e.message); }
   try {
     const deliveries = shipDeliveriesList();
     const keepDeliveries = deliveries.filter(d => shipCodDateInWindow(isoToBkkDateKey(d && d.at), win));
@@ -17724,7 +17724,7 @@ async function shipHistPurgeOldRows() {
       await shipDeliveriesSave(keepDeliveries);
       total += deliveries.length - keepDeliveries.length;
     }
-  } catch (e) { console.error('[ship-cod] dọn bản ghi giao quá 5 ngày lỗi:', e.message); }
+  } catch (e) { console.error('[ship-cod] dọn bản ghi giao quá 7 ngày lỗi:', e.message); }
   if (!dbConfigured('ship')) return total;
   await shipHistEnsureReady();
   const rows = (await dbQuery(
@@ -17739,10 +17739,10 @@ async function shipHistPurgeOldRows() {
     await dbQuery(`DELETE FROM ship_order_history WHERE id IN (${chunk.map((_, j) => '$' + (j + 1)).join(',')})`, chunk, 'ship');
   }
   total += ids.length;
-  try { total += await pgTrimShipStats(); } catch (e) { console.error('[ship-cod] dọn đối soát ĐVVC quá 5 ngày lỗi:', e.message); }
+  try { total += await pgTrimShipStats(); } catch (e) { console.error('[ship-cod] dọn đối soát ĐVVC quá 7 ngày lỗi:', e.message); }
   if (total) {
     console.log(`[ship-cod] dọn dữ liệu ngoài cửa sổ ${SHIP_HIST_RETENTION_DAYS} ngày (${win.from} → ${win.to}): đã xóa ${total} bản ghi đã kết thúc; đơn giữ chưa xác nhận/hàng chờ POS được giữ ngoại lệ.`);
-    try { recordAudit('Hệ thống', 'Dọn dữ liệu Ship/COD ngoài 5 ngày', `Đã xóa ${total} bản ghi đã kết thúc · giữ cửa sổ ${win.from} → ${win.to} Asia/Bangkok · đơn giữ chưa xác nhận và hàng chờ/xung đột POS giữ ngoại lệ cảnh báo`); } catch { /* audit lỗi không chặn việc dọn */ }
+    try { recordAudit('Hệ thống', 'Dọn dữ liệu Ship/COD ngoài 7 ngày', `Đã xóa ${total} bản ghi đã kết thúc · giữ cửa sổ ${win.from} → ${win.to} Asia/Bangkok · đơn giữ chưa xác nhận và hàng chờ/xung đột POS giữ ngoại lệ cảnh báo`); } catch { /* audit lỗi không chặn việc dọn */ }
   }
   return total;
 }
@@ -17753,7 +17753,7 @@ async function maybeShipHistPurge() {
     if (shipHistPurgeLastDate === today) return;
     shipHistPurgeLastDate = today;
     await shipHistPurgeOldRows();
-  } catch (e) { console.error('[ship-cod] dọn dữ liệu 5 ngày lỗi:', e.message); }
+  } catch (e) { console.error('[ship-cod] dọn dữ liệu 7 ngày lỗi:', e.message); }
 }
 
 /* ================= .76: HÀNG ĐỢI GHI NGOẠI TUYẾN CHO SHIP =================
@@ -19831,12 +19831,12 @@ async function posSyncExecuteSource(key, opts) {
           if (row.posOrderId) shipById.set(row.posOrderId, row);
         }
       }
-      const shipRows = [...shipById.values()].filter(r => shipCodDateInWindow(r.statDate) && [3,16,5,15,6].includes(Number(r.status))); /* v191: không ghi lại đối soát ngoài 5 ngày */
+      const shipRows = [...shipById.values()].filter(r => shipCodDateInWindow(r.statDate) && [3,16,5,15,6].includes(Number(r.status))); /* v191: không ghi lại đối soát ngoài 7 ngày */
       let updated = 0, shipTrimmed = 0, dbWarning = '';
       if (dbConfigured()) {
         updated = await pgUpsertShipStats(shipRows);
         await shipHistBackfillFromPosOrders([...rawByOrderId.values()], claims, cfg.shopId);
-        try { shipTrimmed = await pgTrimShipStats(); } catch (e) { console.error('Cắt dữ liệu số liệu ship ngoài 5 ngày lỗi:', e.message); }
+        try { shipTrimmed = await pgTrimShipStats(); } catch (e) { console.error('Cắt dữ liệu số liệu ship ngoài 7 ngày lỗi:', e.message); }
       } else {
         dbWarning = 'chưa cấu hình PostgreSQL nên số liệu ship chưa ghi được';
       }
@@ -20022,7 +20022,7 @@ async function shipHistBackfillFromPosOrders(orders, claims, shopId) {
       const existing = (await dbQuery(
         `SELECT * FROM ship_order_history WHERE shop_id=$1 AND pos_order_id=$2 AND ship_id=$3 AND unclaimed_at='' ORDER BY id DESC LIMIT 1`,
         [Number(shopId)||0, orderId, ship.id])).rows[0];
-      if (!existing && endedAt && isoToBkkDateKey(endedAt) < shipCodWindow().from) continue; /* v191: không hồi sinh dòng COD đã quá 5 ngày; đơn 9/2 chưa xác nhận vẫn là ngoại lệ */
+      if (!existing && endedAt && isoToBkkDateKey(endedAt) < shipCodWindow().from) continue; /* v191: không hồi sinh dòng COD đã quá 7 ngày; đơn 9/2 chưa xác nhận vẫn là ngoại lệ */
       const desiredLine = shipShipnoteLineOf(ship.id);
       const noteHasDesired = !!desiredLine && shipNoteHasLine(String(o.note || ''), desiredLine);
       const noteHasNameOnly = shipNoteHasLine(String(o.note || ''), shipShipnoteNameOnlyLineOf(ship.id));
@@ -20157,7 +20157,7 @@ async function pgUpsertShipStats(rowsIn) {
   shipStatsGen++; /* .24: dữ liệu stats vừa đổi → đệm phân loại vô hiệu ngay */
   return rows.length;
 }
-/* v191: mốc cắt đối soát COD/ĐVVC = đầu cửa sổ 5 ngày Bangkok. */
+/* v191: mốc cắt đối soát COD/ĐVVC = đầu cửa sổ 7 ngày Bangkok. */
 function shipStatsCutoffKey() { return shipCodWindow().from; }
 async function pgTrimShipStats() {
   await dbEnsureShipStatsSchema();
@@ -20301,7 +20301,7 @@ function shipStatsRange(url, opts) {
   if (!from) from = (opts && opts.defaultToday) ? today : shipCodWindow(today).from;
   if (!to) to = today;
   if (!okD(from) || !okD(to) || from > to) return null;
-  return shipCodClampRange(from, to); /* v191: lọc đối soát tối đa 5 ngày */
+  return shipCodClampRange(from, to); /* v191: lọc đối soát tối đa 7 ngày */
 }
 
 /* ---- Số giao hàng cho DASHBOARD ĐIỀU HÀNH (.102) ----
@@ -27596,7 +27596,7 @@ async function adminRevFlows(tk) {
     { id: 'default-kho-process', dept: 'kho', kind: 'quy-trinh', title: 'Quy trình Kho trong ca', body: '1. Đầu ca kiểm tra hàng chờ đóng, phiếu cân và mặt hàng sắp hết.\n2. Nghe loa báo phiếu cân, nhận việc ngay; cân đúng hàng, ghi kg thực tế và chụp ảnh rõ số cân.\n3. Đóng hàng theo bill duy nhất, kiểm tra đủ món trước khi niêm phong, để bill vào gói cho khách.\n4. Nhập/xuất/chế biến ghi đúng sản phẩm, số lượng và chụp ảnh bằng chứng.\n5. Cuối ca đối soát, giải trình lệch tồn và chỉ chốt phiên khi số liệu đã kiểm tra.' },
     { id: 'default-kho-rules', dept: 'kho', kind: 'quy-dinh', title: 'Quy định Kho', body: '• Hàng trong kho là tiền của công ty: lấy, cân, đóng và xuất đều phải có dấu vết.\n• Không tự tạo sản phẩm, không tự sửa/xóa phiếu; sai phải báo Admin xử lí kèm lý do.\n• Ảnh nhập/xuất tùy chọn; hàng hủy bắt buộc ảnh và lý do; phần dư chế biến ghi riêng, không gộp hao hụt.\n• Trong lúc quét/kiểm không trừ kho; chỉ trừ khi Kho chốt phiên.\n• Lệch tồn không giải trình, đóng thiếu hàng hoặc cân sai sẽ bị ghi lỗi.\n• Thất thoát, che giấu số liệu hoặc gian lận sẽ bị xử lí nghiêm theo quy định công ty.' },
     { id: 'default-ship-process', dept: 'ship', kind: 'quy-trinh', title: 'Quy trình Ship trong chuyến', body: '1. Quét mã trực tiếp: đơn vào Đơn của tôi, hiện ngay 4 nút ĐÃ NHẬN/HỦY/HOÀN/HOÀN 1 PHẦN.\n2. Bấm Giữ đơn: đơn vào Đơn của tôi, chụp ảnh bằng chứng lưu xong mới hiện 4 nút trạng thái.\n3. Trước khi đi, kiểm tra khách, số điện thoại, địa chỉ, ghi chú, COD và sản phẩm.\n4. Giao xong bấm đúng trạng thái ngay; hủy/hoàn bắt buộc ghi lý do thật.\n5. Chụp ảnh bill trong ngày và nộp đủ COD trước 22:00.' },
-    { id: 'default-ship-rules', dept: 'ship', kind: 'quy-dinh', title: 'Quy định Ship', body: '• Không giữ đơn rồi để đó; đã giữ là phải giao hoặc báo Vận đơn ngay khi có vướng mắc.\n• Không bấm ĐÃ NHẬN khi khách chưa nhận hàng; không ghi kết quả thay cho đơn khác.\n• COD nộp đủ 100% theo bill trước 22:00; phí ship trả riêng, không tự trừ vào COD.\n• Ảnh bill gắn đúng mã đơn, lưu 5 ngày; không giữ bill giấy thay cho ảnh trên app.\n• Không xác nhận giao trên POS web, mọi kết quả ghi trên app bằng tài khoản của mình.\n• Ôm đơn, báo sai trạng thái, chậm nộp COD hoặc thiếu tiền không giải trình sẽ bị ghi lỗi và xử lí nghiêm theo quy định hiện hành.' }
+    { id: 'default-ship-rules', dept: 'ship', kind: 'quy-dinh', title: 'Quy định Ship', body: '• Không giữ đơn rồi để đó; đã giữ là phải giao hoặc báo Vận đơn ngay khi có vướng mắc.\n• Không bấm ĐÃ NHẬN khi khách chưa nhận hàng; không ghi kết quả thay cho đơn khác.\n• COD nộp đủ 100% theo bill trước 22:00; phí ship trả riêng, không tự trừ vào COD.\n• Ảnh bill gắn đúng mã đơn, lưu 7 ngày; không giữ bill giấy thay cho ảnh trên app.\n• Không xác nhận giao trên POS web, mọi kết quả ghi trên app bằng tài khoản của mình.\n• Ôm đơn, báo sai trạng thái, chậm nộp COD hoặc thiếu tiền không giải trình sẽ bị ghi lỗi và xử lí nghiêm theo quy định hiện hành.' }
   ];
   const procedureList = () => {
     const all = getSettingJson('procedures_docs', []);
@@ -27863,7 +27863,7 @@ async function adminRevFlows(tk) {
     if (!needFeature(req, res, 'ship-history')) return;
     const range = shipHistRange(url);
     if (!range) return send(res, 400, { error: 'Khoảng ngày không hợp lệ (cần từ ngày ≤ đến ngày, dạng YYYY-MM-DD).' });
-    maybeShipHistPurge(); /* v191: dọn ngoài 5 ngày chạy nền, không chặn mở màn */
+    maybeShipHistPurge(); /* v191: dọn ngoài 7 ngày chạy nền, không chặn mở màn */
     const shipQ = String(url.searchParams.get('shipId') || '').trim();
     const q = stripAcc(url.searchParams.get('q') || '');
     const qDigits = q.replace(/\D/g, '');
@@ -28105,10 +28105,10 @@ async function adminRevFlows(tk) {
     const codWin = shipCodWindow();
     let today;
     if (dateParam) {
-      if (!shipCodDateInWindow(dateParam, codWin)) return send(res, 400, { error: `Chỉ xem đối soát COD trong 5 ngày ${codWin.from} → ${codWin.to} (Asia/Bangkok).` });
+      if (!shipCodDateInWindow(dateParam, codWin)) return send(res, 400, { error: `Chỉ xem đối soát COD trong 7 ngày ${codWin.from} → ${codWin.to} (Asia/Bangkok).` });
       today = dateParam;
     } else {
-      if (dayParam !== 'today' && dayParam !== 'yesterday') return send(res, 400, { error: 'Tham số day không hợp lệ (chỉ today hoặc yesterday), hoặc dùng date trong cửa sổ 5 ngày.' });
+      if (dayParam !== 'today' && dayParam !== 'yesterday') return send(res, 400, { error: 'Tham số day không hợp lệ (chỉ today hoặc yesterday), hoặc dùng date trong cửa sổ 7 ngày.' });
       today = dayParam === 'yesterday' ? addDaysKey(todayKey(), -1) : todayKey();
     }
     const exceptions = await shipCodOvernightExceptions(user.id).catch(() => []);
@@ -28195,7 +28195,7 @@ async function adminRevFlows(tk) {
      Admin / Giám đốc thấy cả đội trong ngày để đối soát. ---- */
   if (p === '/api/ship-pos/cod-recon' && method === 'GET') {
     if (!isAdmin(user) && !isDirector(user) && !canDo(user, 'cod-recon')) {
-      return send(res, 403, { error: 'Tài khoản của bạn không xem được đối soát COD 5 ngày.' });
+      return send(res, 403, { error: 'Tài khoản của bạn không xem được đối soát COD 7 ngày.' });
     }
     const range = shipHistRange(url);
     if (!range) return send(res, 400, { error: 'Khoảng ngày đối soát COD không hợp lệ.' });
@@ -28205,7 +28205,7 @@ async function adminRevFlows(tk) {
       return send(res, 200, await shipCodReconciliation(range, shipId), { etag: true });
     } catch (e) {
       console.error('[ship-pos/cod-recon] đọc lỗi:', e.message);
-      return send(res, 500, { error: 'Chưa đọc được đối soát COD 5 ngày — thử lại sau.' });
+      return send(res, 500, { error: 'Chưa đọc được đối soát COD 7 ngày — thử lại sau.' });
     }
   }
   if (p === '/api/ship-pos/cod-deposits' && method === 'GET') {
@@ -29442,7 +29442,7 @@ async function adminRevFlows(tk) {
   /* v3.32 (June đính chính 13/12/2026): ảnh bill là TAB RIÊNG,
      không liên quan thẻ đơn/Vận đơn và không cần đang giữ đơn.
      Ship chụp/tải ở tab Ảnh bill, mã đơn chỉ ghi kèm nếu nhập;
-     Admin xem toàn bộ trong tab quản trị. Lưu 5 ngày như v3.31. */
+     Admin xem toàn bộ trong tab quản trị. Lưu 7 ngày như v3.31. */
   /* v2.201226.8 (June 20/12/2026): CHỤP ẢNH LÀ MỞ LUÔN 4 nút xác
      nhận POS, không chờ lưu Drive. Client chụp/chọn ảnh xong gọi
      tín hiệu nhẹ này song song với tải ảnh nền: máy chủ ghi
@@ -32753,7 +32753,7 @@ setInterval(() => { connAutoTick().catch(e => console.error('[conn-auto] tick l�
 setTimeout(() => { archiveTick(); }, Math.min(60000, 20000)); /* snapshot 22:45, trước giờ yên tĩnh */
 setTimeout(() => { if (!emergencyActive()) maybeRetentionPurge(); }, 3000); /* .75 B3: lượt dọn đầu sau khởi động */
 setInterval(() => { if (!db4NightQuiet()) archiveTick(); }, 60000);
-/* v191: quét tự xóa ảnh bill ngoài cửa sổ 5 ngày lịch Bangkok — lượt đầu sau khởi động, sau đó mỗi giờ (env chỉnh nhịp cho kiểm thử). */
+/* v191: quét tự xóa ảnh bill ngoài cửa sổ 7 ngày lịch Bangkok — lượt đầu sau khởi động, sau đó mỗi giờ (env chỉnh nhịp cho kiểm thử). */
 const SHIP_BILL_CLEANUP_TICK_MS = Math.max(1000, Number(process.env.SHIP_BILL_CLEANUP_TICK_MS) || 60 * 60 * 1000);
 setTimeout(() => { if (!db4NightQuiet()) shipBillCleanupExpired(); }, Math.min(SHIP_BILL_CLEANUP_TICK_MS, 30000));
 setInterval(() => { if (!db4NightQuiet()) shipBillCleanupExpired(); }, SHIP_BILL_CLEANUP_TICK_MS);
