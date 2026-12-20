@@ -774,14 +774,14 @@
     }
   }
   /* Kho/phieu can khong vao snapshot: Neon Kho la nguon duy nhat. */
-  var SHARED_KEYS=["salePeople",
-    "myReports","attendanceToday","attendancePrev","scheduleWeek","calModes",
-    "wsCalModes","wsCalRegistered","calRegistered","shiftTimes","saleShiftCodes","workForms","otList","donTu",
-    "proposals","reminders","deptNotifs","activityLog","tnTien","tnDoiSoat",
+  var SHARED_KEYS=[
+    "scheduleWeek","calModes",
+    "wsCalModes","wsCalRegistered","calRegistered","shiftTimes","saleShiftCodes","workForms","donTu",
+    "proposals","reminders","activityLog","tnTien","tnDoiSoat",
     "tnPhiQuay","tnCa","ktCod","ktCashier","ktDaily","ktShipPay","recon",
     "spOrders","spReturns","spRecon","spBatches","mktCampaigns","mktLeads",
     "mktChannels","mktDaily","qtIssues","qtImprovements","qtBottlenecks",
-    "promos","kpiPlan","codPaid","shipSeq","shipProofBills","notifUnread"];
+    "kpiPlan","codPaid","shipSeq"];
   function applySnapshots(){
     if(!workflow||!Array.isArray(workflow.records))return;
     workflow.records.slice().sort(function(a,b){
@@ -796,6 +796,8 @@
         /* Snapshot cũ trên máy chủ còn orders: không áp lại,
            hồ Ship chỉ từ POS/claim Neon (0415). */
         if(["dept","screen","mobile","navOpen","orders","weighTickets",
+          "salePeople","myReports","attendanceToday","attendancePrev","otList",
+          "deptNotifs","promos","shipProofBills","notifUnread","staffList",
           "saleTickets","stockIn","stockOut","khoChecks","khoProcess",
           "khoSuggests","inventory"].indexOf(k)>=0)return;
         if(rec.collection==="shared-state"&&SHARED_KEYS.indexOf(k)<0)return;
@@ -1113,17 +1115,17 @@
   /* orders KHÔNG vào snapshot: hồ Ship là POS + claim Neon
      (0415), snapshot dùng chung người lưu sau thắng từng ghi đè
      hồ thật bằng bản cũ kèm SĐT/địa chỉ khách, payload phình. */
-  var SNAP_KEYS=["salePeople",
-    "myReports","attendanceToday","attendancePrev","myAttendanceHistory",
+  var SNAP_KEYS=[
+    "myAttendanceHistory",
     "scheduleWeek","calModes","wsCalModes","wsCalRegistered","calRegistered","shiftTimes","saleShiftCodes",
-    "workForms","otList","staffList","ktRoster","ktLeave","ktSalary",
+    "workForms","ktRoster","ktLeave","ktSalary",
     "ktPayroll","ktPayCfg","donTu","proposals","reminders","adminNotifs",
-    "deptNotifs","activityLog","tnTien","tnDoiSoat","tnPhiQuay","tnCa",
+    "activityLog","tnTien","tnDoiSoat","tnPhiQuay","tnCa",
     "ktCod","ktCashier","ktDaily","ktShipPay","recon","spOrders",
     "spReturns","spRecon","spBatches","mktCampaigns","mktLeads",
     "mktChannels","mktDaily","qtIssues","qtImprovements","qtBottlenecks",
-    "promos","kpiPlan","settings","khoSettings","departments","navLabels",
-    "codPaid","shipSeq","shipProofBills","attendanceIn","checkedOut","tnLog",
+    "kpiPlan","settings","khoSettings","departments","navLabels",
+    "codPaid","shipSeq","attendanceIn","checkedOut","tnLog",
     "tnClosed","ktOpen","commonAttIn","commonAttOut","dispatchSelected",
     "notifUnread"];
   var SCHED_MAP_KEYS={calModes:1,wsCalModes:1,calRegistered:1,

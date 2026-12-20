@@ -1,0 +1,12 @@
+/* v2.201226.23 (June 20/12/2026): bỏ thanh kéo cuộn hiển thị
+   toàn app, vẫn cuộn được bằng chuột/cảm ứng/bàn phím.
+   Áp dụng mọi vùng cuộn: trang, sidebar, modal, bảng, panel. */
+* {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+*::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
+}

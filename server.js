@@ -474,6 +474,11 @@ async function upstream(req, method, apiPath, body, token, extraHeaders) {
        đúng một lần. Đăng nhập PIN có chống gửi trùng phía trên nên
        không đốt thêm lượt khi request đầu chưa tới được backend. */
     if (!LEGACY_INTERNAL) throw err;
+    /* v23: không retry mù mutation — backend có thể đã ghi mà đáp
+       mất, gửi lại là ghi đôi. Chỉ GET/HEAD và đăng nhập (chống
+       trùng phía trên) mới thử lại. */
+    if (!['GET','HEAD'].includes(String(method).toUpperCase())
+        && !/^\/api\/(auth\/)?login/.test(apiPath)) throw err;
     await waitLegacyReady(10000);
     if (!legacyReady()) throw err;
     return upstreamOnce(req, method, apiPath, body, token, extraHeaders);
@@ -1308,7 +1313,7 @@ function connFlushSave() {
     const tmp = `${CONN_STORE}.tmp-${process.pid}`;
     fs.writeFileSync(tmp, box, { mode: 0o600 });
     fs.renameSync(tmp, CONN_STORE);
-  } catch {}
+  } catch (e) { connDurableError = 'Ghi file kho lỗi: ' + String(e && e.message || e).slice(0, 160); }
   if (CONN_DURABLE && connDurableReady) {
     /* Ghi bền nối hàng, không chặn thao tác; lỗi ghi hiện ở payload. */
     connSaveQueue = connSaveQueue.then(() => durableQuery(
@@ -1318,6 +1323,13 @@ function connFlushSave() {
       .catch(err => {
         connDurableError = String(err && err.message || err).slice(0, 200);
         console.error('[connections] Ghi kho bền lỗi:', connDurableError);
+        /* v23: lỗi ghi bền không nuốt mất thao tác — đánh dấu bẩn
+           và tự ghi lại sau 5 giây tới khi bền. */
+        connSaveDirty = true;
+        if (!connSaveTimer) {
+          connSaveTimer = setTimeout(() => { connSaveTimer = null; connFlushSave(); }, 5000);
+          if (connSaveTimer.unref) connSaveTimer.unref();
+        }
       });
   }
 }
@@ -1839,6 +1851,10 @@ async function neonQuery(c, query, params, dbName) {
     neonTrack(c, Buffer.byteLength(reqBody), Buffer.byteLength(text || ''),
       Date.now() - t0, !(res.status >= 200 && res.status < 300), query);
   } catch (httpErr) {
+    /* v23: câu ghi lỗi đường HTTP có thể đã commit — không chạy
+       lại qua pg (ghi đôi). Chỉ câu đọc mới dự phòng pg. */
+    if (!/^\s*(select|with)\b/i.test(String(query || '')))
+      throw new Error('Chưa rõ kết quả ghi Neon (mất đáp) — tải lại kiểm tra trước khi bấm lại.');
     return neonQueryPg(connStr, query, params, c);
   }
   const payload = parseMaybeJson(text);
@@ -1846,6 +1862,9 @@ async function neonQuery(c, query, params, dbName) {
     /* v41: HTTP SQL có thể lỗi theo endpoint/pooler trong khi chuỗi
        pg trực tiếp (backend cũ dùng) vẫn tốt. Thử pg trước khi báo
        lỗi; chỉ lỗi SQL thật mới hiện đích danh. */
+    if (!/^\s*(select|with)\b/i.test(String(query || '')))
+      throw new Error('Neon từ chối thao tác ghi (HTTP ' + res.status + ')'
+        + (payload && payload.message ? ': ' + String(payload.message).slice(0, 180) : '.'));
     try { return await neonQueryPg(connStr, query, params, c); }
     catch (pgErr) {
       const msg = String(pgErr && pgErr.message || pgErr);
@@ -4435,7 +4454,7 @@ async function handleWorkflow(req,res,url){
       createdBy:user.name,createdAt:now,history:[{at:now,actor:user.name,dept:user.dept,to:'MỚI'}]};
     w.orders.unshift(o); w.orders=w.orders.slice(0,1000);
     wfLog(w,user,'order-create','Tạo đơn '+id,cust+' · COD '+o.cod);
-    connSave(); return sendJson(req,res,201,{ok:true,order:o,...wfPublic(w,user,data)});
+    try{await connSaveAndWait();}catch(e){return sendJson(req,res,503,{ok:false,code:'DURABLE_PENDING',error:'Đã ghi nhận, đang chờ ghi bền vào Neon — không bấm lại, tải lại kiểm tra.'});} return sendJson(req,res,201,{ok:true,order:o,...wfPublic(w,user,data)});
   }
   if(act==='order-assign'){
     if(!wfCan(user,['vandon']))return fail(403,'Chỉ Vận đơn/Admin gán ship.');
@@ -4447,7 +4466,7 @@ async function handleWorkflow(req,res,url){
       o.ship=ship;o.history.push({at:now,actor:user.name,dept:user.dept,to:o.state,reason:'Gán ship '+ship});n++;}
     if(!n)return fail(404,'Không thấy đơn để gán ship.');
     wfLog(w,user,'order-assign','Gán ship '+ship,n+' đơn');
-    connSave(); return sendJson(req,res,200,{ok:true,assigned:n,...wfPublic(w,user,data)});
+    try{await connSaveAndWait();}catch(e){return sendJson(req,res,503,{ok:false,code:'DURABLE_PENDING',error:'Đã ghi nhận, đang chờ ghi bền vào Neon — không bấm lại, tải lại kiểm tra.'});} return sendJson(req,res,200,{ok:true,assigned:n,...wfPublic(w,user,data)});
   }
   if(act==='order-transition'){
     const o=w.orders.find(x=>x.id===String(body.id||''));
@@ -4460,7 +4479,7 @@ async function handleWorkflow(req,res,url){
     o.state=step.to;
     o.history.push({at:now,actor:user.name,dept:user.dept,to:step.to,reason:String(body.reason||'').slice(0,200)});
     wfLog(w,user,'order-transition',step.label+' · '+o.id,'Sang '+step.to);
-    connSave(); return sendJson(req,res,200,{ok:true,order:o,...wfPublic(w,user,data)});
+    try{await connSaveAndWait();}catch(e){return sendJson(req,res,503,{ok:false,code:'DURABLE_PENDING',error:'Đã ghi nhận, đang chờ ghi bền vào Neon — không bấm lại, tải lại kiểm tra.'});} return sendJson(req,res,200,{ok:true,order:o,...wfPublic(w,user,data)});
   }
   if(act==='weigh-create'){
     if(!wfCan(user,['sale']))return fail(403,'Chỉ Sale/Admin tạo phiếu cân.');
@@ -4479,7 +4498,7 @@ async function handleWorkflow(req,res,url){
       kg:null,createdBy:user.name,weighedBy:'',createdAt:now,
       history:[{at:now,actor:user.name,to:'CHỜ CÂN'}]};
     w.weigh.unshift(t); wfLog(w,user,'weigh-create','Tạo phiếu cân '+id,items);
-    connSave(); return sendJson(req,res,201,{ok:true,ticket:t,...wfPublic(w,user,data)});
+    try{await connSaveAndWait();}catch(e){return sendJson(req,res,503,{ok:false,code:'DURABLE_PENDING',error:'Đã ghi nhận, đang chờ ghi bền vào Neon — không bấm lại, tải lại kiểm tra.'});} return sendJson(req,res,201,{ok:true,ticket:t,...wfPublic(w,user,data)});
   }
   if(act==='weigh-done'){
     if(!wfCan(user,['kho']))return fail(403,'Chỉ Kho/Admin xác nhận cân.');
@@ -4497,7 +4516,7 @@ async function handleWorkflow(req,res,url){
       recall:Math.max(0,Number(l.recall||0)||0),takenBy:String(l.takenBy||'').slice(0,80)}));
     t.history.push({at:now,actor:user.name,to:'ĐÃ CÂN',kg:t.kg});
     wfLog(w,user,'weigh-done','Kho cân xong '+t.id,t.kg+' kg');
-    connSave(); return sendJson(req,res,200,{ok:true,ticket:t,...wfPublic(w,user,data)});
+    try{await connSaveAndWait();}catch(e){return sendJson(req,res,503,{ok:false,code:'DURABLE_PENDING',error:'Đã ghi nhận, đang chờ ghi bền vào Neon — không bấm lại, tải lại kiểm tra.'});} return sendJson(req,res,200,{ok:true,ticket:t,...wfPublic(w,user,data)});
   }
   if(act==='schedule-register'){
     /* v98 KHẨN (June): lịch nhân viên đăng kí xong tải lại về cũ.
@@ -4604,7 +4623,7 @@ async function handleWorkflow(req,res,url){
       note:String(body.note||'').slice(0,120)};
     w.attendance.unshift(rec); w.attendance=w.attendance.slice(0,2000);
     wfLog(w,user,'attendance',type==='in'?'Vào ca':'Ra ca',now);
-    connSave(); return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user,data)});
+    try{await connSaveAndWait();}catch(e){return sendJson(req,res,503,{ok:false,code:'DURABLE_PENDING',error:'Đã ghi nhận, đang chờ ghi bền vào Neon — không bấm lại, tải lại kiểm tra.'});} return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user,data)});
   }
   /* ----- HCNS thật v20: ghi chỉ HCNS/Admin (Giám đốc xem), xóa
      bắt buộc confirm:true, mọi thao tác nhật ký + lưu kho bền.
@@ -5393,7 +5412,7 @@ async function handleWorkflow(req,res,url){
       state:'CHỜ DUYỆT',createdBy:user.name,dept:user.dept,createdAt:now,decidedBy:'',reason:''};
     w.proposals.unshift(rec);
     wfLog(w,user,act,'Gửi đề xuất '+id,title);
-    connSave(); return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user,data)});
+    try{await connSaveAndWait();}catch(e){return sendJson(req,res,503,{ok:false,code:'DURABLE_PENDING',error:'Đã ghi nhận, đang chờ ghi bền vào Neon — không bấm lại, tải lại kiểm tra.'});} return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user,data)});
   }
   if(act==='proposal-decide'){
     if(!wfCan(user,['hcns']))return fail(403,'Chỉ Admin/Giám đốc/HCNS phê duyệt.');
@@ -5405,7 +5424,7 @@ async function handleWorkflow(req,res,url){
     rec.state=approve?'ĐÃ DUYỆT':'TỪ CHỐI'; rec.decidedBy=user.name;
     rec.reason=String(body.reason||'').slice(0,200); rec.decidedAt=now;
     wfLog(w,user,act,(approve?'Duyệt ':'Từ chối ')+rec.id,rec.title);
-    connSave(); return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data)});
+    try{await connSaveAndWait();}catch(e){return sendJson(req,res,503,{ok:false,code:'DURABLE_PENDING',error:'Đã ghi nhận, đang chờ ghi bền vào Neon — không bấm lại, tải lại kiểm tra.'});} return sendJson(req,res,200,{ok:true,record:rec,...wfPublic(w,user,data)});
   }
   return fail(400,'Hành động workflow chưa hỗ trợ: '+act);
 }
@@ -6290,9 +6309,13 @@ async function handleConnections(req, res, url) {
       } else {
         return sendJson(req, res, 404, { error: 'Không có chức năng này.' });
       }
-      connAudit(user, action, conn, `Bảng ${tableId}`);
-      conn.updatedAt = new Date().toISOString();
-      await connSaveAndWait();
+      /* v23: dòng Neon đã ghi xong — lỗi nhật ký/hộp không biến
+         thành lỗi thao tác (bấm lại là ghi đôi). */
+      try {
+        connAudit(user, action, conn, `Bảng ${tableId}`);
+        conn.updatedAt = new Date().toISOString();
+        await connSaveAndWait();
+      } catch (e) { console.error('[connections] nhật ký CRUD Neon lỗi:', e.message); }
       clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       dataCache.clear(); /* số màn liên quan lấy lại ngay */
       return sendJson(req, res, 200, Object.assign(listPayload(), { ok: true, ...out }));
@@ -6740,6 +6763,9 @@ async function handleLegacy(req,res,url){
         return sendJson(req,res,409,{error:'Có nhiều nhân viên trùng tên, chưa xác định đúng tài khoản PIN. Kiểm tra lại bộ phận của nhân viên.'});
     }
     const up=await upstream(req,req.method,target,body,sess.rec.token,rawHeaders);
+    /* v23: ghi qua backend xong bỏ đệm dữ liệu 15 phút ngay, màn
+       khác tải lại thấy số mới thay vì số cũ. */
+    if(req.method!=='GET'&&req.method!=='HEAD'&&up.status<400) clearDataCache();
     /* v73: lưu Key POS xong phải bỏ đệm nhân sự 30 giây, tải lại
        ngay thấy Đã cài từ máy chủ thay vì trạng thái cũ Chưa cài. */
     if(req.method==='POST'&&target==='/api/staff/pos-key'&&up.status<400)

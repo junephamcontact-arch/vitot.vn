@@ -139,18 +139,25 @@
       .filter(function(o){
         var code=String(o.code||o.id||"").replace(/\D/g,"");
         var st=Number(o.status);
-        /* v81 June đính chính: chỉ ĐÃ THU TIỀN (16) tự biến mất.
-           Mọi trạng thái khác vẫn ở Đơn của tôi, không tự nhả. */
-        return !releasedIds[code]&&st!==16;
+        /* v23 (June 20/12/2026): đơn đã xác nhận kết quả rời Đơn
+           của tôi ngay — trạng thái kết thúc 3/5/6/7/15/16 và mã
+           đã xác nhận trong phiên (tombstone) không quay lại dù
+           payload/đệm cũ còn chứa. Chỉ còn ở đối soát COD/phí. */
+        var doneIds=window.__vtShipDoneIds||{};
+        return !releasedIds[code]&&!doneIds[code]
+          &&[3,5,6,7,15,16].indexOf(st)<0;
       })
       .map(function(o){
         return mergeOld(mapCard(o,"cho",
           viewerKind()==="ship"&&typeof MY_SHIP!=="undefined"?MY_SHIP:""),
           oldBy[String(o.code||o.id)]);
       });
-    var pool=(j.packing||[]).filter(function(o){return sixDigit(o.code||o.id);}).map(function(o){
+    var poolDoneIds=window.__vtShipDoneIds||{};
+    var pool=(j.packing||[]).filter(function(o){return sixDigit(o.code||o.id)
+        &&!poolDoneIds[String(o.code||o.id).replace(/\D/g,"")];}).map(function(o){
         return mergeOld(mapCard(o,"dong",""),oldBy[String(o.code||o.id)]);})
-      .concat((j.waiting||[]).filter(function(o){return sixDigit(o.code||o.id);}).map(function(o){
+      .concat((j.waiting||[]).filter(function(o){return sixDigit(o.code||o.id)
+        &&!poolDoneIds[String(o.code||o.id).replace(/\D/g,"")];}).map(function(o){
         return mergeOld(mapCard(o,"cho",""),oldBy[String(o.code||o.id)]);}));
     var seen={},fresh=[];
     mine.concat(pool).forEach(function(o){
@@ -199,7 +206,11 @@
       }).catch(function(e){
         window.__vtShipPoolDiag={connected:false,complete:false,
           error:String(e&&e.message||e).slice(0,180),at:Date.now()};
-        if(lastGood&&lastGood.length)state.orders=lastGood.slice();
+        if(lastGood&&lastGood.length){
+          var doneIds2=window.__vtShipDoneIds||{};
+          state.orders=lastGood.filter(function(o){
+            return o.stage==="done"||!doneIds2[String(o.code||"").replace(/\D/g,"")];});
+        }
         if(Date.now()-lastDiagToast>60000&&typeof toast==="function"){
           lastDiagToast=Date.now();
           toast("err","Chưa tải được hồ đơn Ship: "+String(e&&e.message||e));
@@ -408,14 +419,18 @@
     (orders||[]).forEach(function(o){
       var id=Number(o.id||o.orderId),st=o.status==null?null:Number(o.status);
       if(!id)return;
-      if(st===16){
+      if([3,5,6,7,15,16].indexOf(st)>=0){
+        /* v23: POS sang trạng thái kết thúc là thẻ rời màn Ship
+           ngay + tombstone, không chờ ĐÃ THU TIỀN. */
+        window.__vtShipDoneIds=window.__vtShipDoneIds||{};
+        window.__vtShipDoneIds[String(id)]=1;
         var before=(state.orders||[]).length;
         state.orders=(state.orders||[]).filter(function(x){
           return Number(String(x.code||"").replace(/\D/g,""))!==id;});
         if(state.orders.length!==before){
           changed=true;
           if(typeof toast==="function")
-            toast("info","Đơn "+id+" đã tự nhả giữ — POS đang Đã thu tiền.");
+            toast("info","Đơn "+id+" đã kết thúc — POS đang "+(o.statusName||"trạng thái kết thúc")+".");
         }
         return;
       }

@@ -88,7 +88,7 @@
         .then(function(j){
           if(!j)return;
           closeModal();
-          if(typeof completeOrder==="function")completeOrder(o,label,"",o.cod);
+          window.__vtShipDoneIds=window.__vtShipDoneIds||{};window.__vtShipDoneIds[String(code).replace(/\D/g,"")]=1;if(typeof completeOrder==="function")completeOrder(o,label,"",o.cod);
           toast(j&&j.verified?"ok":"info",j&&j.verified
             ?"Đã ghi Đã nhận đơn "+code+" lên POS + sổ Ship"
             :"Đã ghi nhận đơn "+code+" — POS chưa đổi trạng thái, app đang ghi bù tự động");
@@ -135,7 +135,7 @@
         .then(function(j){
           if(!j)return;
           closeModal();
-          if(typeof completeOrder==="function")completeOrder(o,label,v.reason,codGot);
+          window.__vtShipDoneIds=window.__vtShipDoneIds||{};window.__vtShipDoneIds[String(code).replace(/\D/g,"")]=1;if(typeof completeOrder==="function")completeOrder(o,label,v.reason,codGot);
           toast(j&&j.verified?"ok":"info",j&&j.verified
             ?"Đã ghi "+label+" đơn "+code+" lên POS + sổ Ship"
             :"Đã ghi nhận "+label+" đơn "+code+" — POS chưa đổi trạng thái, app đang ghi bù tự động");
