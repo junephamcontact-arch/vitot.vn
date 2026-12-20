@@ -4,7 +4,7 @@
    v56: xem ảnh bill/kho/cân trong khung gọn contain PC/Mobile,
    không sổ panel lớn, đóng X/nền/Esc. */
 (function(){
-  var pending=0,lastUpload=null,photoJobs=[],jobSeq=0,driveStatus=null,driveBusy=false,
+  var pending=0,lastUpload=null,photoJobs=[],jobSeq=0,driveStatus=null,driveBusy=false,uploadActive=0,uploadQueue=[],
       driveLoaded=false,viewerState=null,lastFocus=null;
   function kindLabel(kind){
     return {bill:"Ảnh bill",weigh:"Ảnh cân",kho:"Ảnh kho",
@@ -31,40 +31,59 @@
   }
   window.vitotDriveViewUrl=viewUrl;
 
-  /* Nén ảnh trước khi gửi: cạnh dài tối đa 1600px, JPEG 0.82,
-     giảm dần nếu còn trên 2,4MB. PNG chương trình giữ PNG khi nhỏ. */
-  function compress(file,kind){
+  /* v96: nén bất đồng bộ bằng toBlob (không toDataURL/base64 chặn
+     giao diện), WebP ưu tiên, JPEG dự phòng. Bill/cân/kho cạnh dài
+     1280px, mục tiêu <=450KB; chương trình 1600px <=800KB. */
+  function canvasBlob(canvas,type,q){
+    return new Promise(function(resolve){
+      if(canvas.toBlob)canvas.toBlob(resolve,type,q);
+      else resolve(null);
+    });
+  }
+  function loadBitmap(file){
+    if(window.createImageBitmap)return createImageBitmap(file);
     return new Promise(function(resolve,reject){
-      if(!file||!/^image\//.test(file.type||"")){
-        reject(new Error("Ảnh chưa đúng định dạng, chụp hoặc tải ảnh khác"));return;
-      }
       var url=URL.createObjectURL(file),img=new Image();
-      img.onload=function(){
-        try{
-          var max=1600,scale=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));
-          var w=Math.max(1,Math.round(img.naturalWidth*scale));
-          var h=Math.max(1,Math.round(img.naturalHeight*scale));
-          var canvas=document.createElement("canvas");
-          canvas.width=w;canvas.height=h;
-          var ctx=canvas.getContext("2d");
-          ctx.fillStyle="#ffffff";ctx.fillRect(0,0,w,h);
-          ctx.drawImage(img,0,0,w,h);
-          URL.revokeObjectURL(url);
-          var keepPng=kind==="sale-promo"&&file.type==="image/png"&&file.size<900000;
-          var data=keepPng?canvas.toDataURL("image/png")
-            :canvas.toDataURL("image/jpeg",0.82);
-          var q=0.72;
-          while(data.length>3.2*1024*1024&&q>=0.45){
-            data=canvas.toDataURL("image/jpeg",q);q-=0.12;
-          }
-          if(data.length>3.5*1024*1024)
-            throw new Error("Ảnh quá lớn sau khi nén, chụp/chọn ảnh nhỏ hơn");
-          resolve(data);
-        }catch(e){URL.revokeObjectURL(url);reject(e);}
-      };
+      img.onload=function(){URL.revokeObjectURL(url);resolve(img);};
       img.onerror=function(){URL.revokeObjectURL(url);
         reject(new Error("Chưa đọc được ảnh, chụp hoặc tải ảnh khác"));};
       img.src=url;
+    });
+  }
+  function compress(file,kind){
+    if(!file||!/^image\//.test(file.type||""))
+      return Promise.reject(new Error("Ảnh chưa đúng định dạng, chụp hoặc tải ảnh khác"));
+    var max=kind==="sale-promo"?1600:1280;
+    var target=kind==="sale-promo"?800000:450000;
+    return loadBitmap(file).then(function(img){
+      var iw=img.naturalWidth||img.width,ih=img.naturalHeight||img.height;
+      function encode(edge,q){
+        var scale=Math.min(1,edge/Math.max(iw,ih));
+        var canvas=document.createElement("canvas");
+        canvas.width=Math.max(1,Math.round(iw*scale));
+        canvas.height=Math.max(1,Math.round(ih*scale));
+        var ctx=canvas.getContext("2d",{alpha:false});
+        ctx.fillStyle="#ffffff";ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.drawImage(img,0,0,canvas.width,canvas.height);
+        return canvasBlob(canvas,"image/webp",q).then(function(blob){
+          if(blob&&blob.type==="image/webp")return blob;
+          return canvasBlob(canvas,"image/jpeg",Math.min(0.82,q+0.08));
+        });
+      }
+      var steps=[[max,0.72],[max,0.58],[1024,0.55],[896,0.5],[768,0.46]];
+      function next(i){
+        return encode(steps[i][0],steps[i][1]).then(function(blob){
+          if(!blob)throw new Error("Chưa nén được ảnh, chụp hoặc tải ảnh khác");
+          if(blob.size<=target||i===steps.length-1)return blob;
+          return next(i+1);
+        });
+      }
+      return next(0).then(function(blob){
+        if(img.close)img.close();
+        if(blob.size>2.5*1024*1024)
+          throw new Error("Ảnh quá lớn sau khi nén, chụp/chọn ảnh nhỏ hơn");
+        return blob;
+      },function(e){if(img.close)img.close();throw e;});
     });
   }
   function jobStatus(job,text,stateName){
@@ -106,42 +125,101 @@
           fileId:job.result?job.result.fileId:"",
           photoUrl:job.result?job.result.photoUrl:""}],
           kindLabel(job.kind),
-          job.state==="saving"?"Đang lưu Drive nền · xem bản vừa chụp"
+          (job.state==="saving"||job.state==="queued")?"Đang lưu Drive nền · xem bản vừa chụp"
             :job.state==="error"?"Chưa lưu được Drive · xem bản vừa chụp"
             :"Đã lưu Google Drive");
       }
       if(e.target.closest("[data-vt-photo-retry-job]"))startJob(job);
     });
   }
-  function startJob(job){
-    if(job.state==="saving")return job.promise;
-    pending++;jobStatus(job,"Đang lưu Drive…","saving");
-    job.promise=compress(job.file,job.kind).then(function(dataUrl){
-      return window.vitotApiFetch("/api/legacy/drive/photo",
-        {kind:job.kind,ref:job.ref||"",dataUrl:dataUrl},{timeout:60000});
-    }).then(function(j){
-      pending--;
-      job.result={kind:job.kind,fileId:j.fileId,
-        photoUrl:j.photoUrl||j.webViewLink,
-        viewUrl:j.viewUrl||viewUrl(job.kind,j.fileId),
-        folderPath:j.folderPath||"",at:Date.now()};
-      lastUpload=job.result;
-      jobStatus(job,"Đã lưu Drive","done");
-      if(job.input){job.input.dataset.vtDriveFile=j.fileId;
-        job.input.dataset.vtDriveUrl=job.result.photoUrl;}
-      (job.callbacks||[]).slice().forEach(function(fn){
-        try{fn(job.result,job);}catch(e){}});
-      setTimeout(function(){
-        if(job.card&&job.card.closest(".vt-photo-job-tray"))job.card.remove();
-      },3500);
-      return job.result;
-    }).catch(function(e){
-      pending--;job.error=e;
-      jobStatus(job,"Lỗi lưu Drive · bấm Thử lại","error");
-      moveJobToTray(job);
+  function uploadOnce(job){
+    var path="/api/legacy/drive/photo?kind="+encodeURIComponent(job.kind)
+      +"&ref="+encodeURIComponent(job.ref||"");
+    var ctl=(typeof AbortController!=="undefined")?new AbortController():null;
+    var timer=ctl?setTimeout(function(){ctl.abort();},45000):null;
+    return fetch(path,{method:"POST",credentials:"same-origin",
+      headers:{"x-vitot-request":"1","Content-Type":job.blob.type},
+      body:job.blob,signal:ctl?ctl.signal:undefined})
+      .then(function(r){
+        if(timer)clearTimeout(timer);
+        return r.json().catch(function(){return {};}).then(function(j){
+          if(!r.ok||j.ok===false){
+            var e=new Error(j.error||("Máy chủ trả lỗi "+r.status));
+            e.status=r.status;throw e;
+          }
+          return j;
+        });
+      },function(e){
+        if(timer)clearTimeout(timer);
+        if(e&&e.name==="AbortError")
+          throw new Error("Mạng chậm, ảnh vẫn giữ để gửi lại");
+        throw e;
+      });
+  }
+  function runJob(job){
+    job.attempt=(job.attempt||0)+1;
+    var kb=Math.max(1,Math.round(job.blob.size/1024));
+    jobStatus(job,"Đang lưu Drive nền · "+kb+"KB"
+      +(job.attempt>1?" · lần "+job.attempt:""),"saving");
+    return uploadOnce(job).catch(function(e){
+      var retryable=!e.status||e.status>=500||e.status===429;
+      if(retryable&&job.attempt<3){
+        jobStatus(job,"Mạng chậm · tự gửi lại…","saving");
+        return new Promise(function(res){
+          setTimeout(res,job.attempt===1?1200:3500);
+        }).then(function(){return runJob(job);});
+      }
       throw e;
     });
+  }
+  function pumpQueue(){
+    while(uploadActive<3&&uploadQueue.length){
+      var job=uploadQueue.shift();uploadActive++;pending++;
+      job.promise=(job.blob?Promise.resolve(job.blob)
+        :compress(job.file,job.kind).then(function(blob){
+          job.blob=blob;return blob;
+        }))
+        .then(function(){return runJob(job);})
+        .then(function(j){
+          job.result={kind:job.kind,fileId:j.fileId,
+            photoUrl:j.photoUrl||j.webViewLink,
+            viewUrl:j.viewUrl||viewUrl(job.kind,j.fileId),
+            folderPath:j.folderPath||"",at:Date.now()};
+          lastUpload=job.result;
+          jobStatus(job,"Đã lưu Drive","done");
+          if(job.input){job.input.dataset.vtDriveFile=j.fileId;
+            job.input.dataset.vtDriveUrl=job.result.photoUrl;}
+          (job.callbacks||[]).slice().forEach(function(fn){
+            try{fn(job.result,job);}catch(e){}});
+          setTimeout(function(){
+            if(job.card&&job.card.closest(".vt-photo-job-tray"))job.card.remove();
+          },3500);
+          return job.result;
+        }).catch(function(e){
+          job.error=e;
+          jobStatus(job,"Lỗi lưu Drive · bấm Thử lại","error");
+          moveJobToTray(job);
+          throw e;
+        }).then(function(v){
+          uploadActive--;pending--;pumpQueue();return v;
+        },function(e){
+          uploadActive--;pending--;pumpQueue();throw e;
+        });
+      job.promise.catch(function(){});
+      if(job.waiters){var w=job.waiters;job.waiters=null;
+        w.forEach(function(fn){fn(job.promise);});}
+    }
+  }
+  function startJob(job){
+    if(job.state==="saving"||job.state==="queued")return job.promise;
+    job.attempt=0;job.state="queued";
+    jobStatus(job,"Đang nén ảnh…","saving");job.state="queued";
+    var promise=new Promise(function(resolve){
+      (job.waiters=job.waiters||[]).push(resolve);
+    });
+    job.promise=promise.then(function(p){return p;});
     job.promise.catch(function(){});
+    uploadQueue.push(job);pumpQueue();
     return job.promise;
   }
   function upload(file,kind,ref,input){
@@ -419,7 +497,7 @@
   document.addEventListener("click",function(e){
     var ok=e.target.closest&&e.target.closest("#modalOk");
     if(ok&&pending>0){
-      photoJobs.filter(function(j){return j.state==="saving";})
+      photoJobs.filter(function(j){return j.state==="saving"||j.state==="queued";})
         .forEach(moveJobToTray);
       toast("info","Đã lưu phiếu · ảnh đang lưu Drive nền");
     }

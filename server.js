@@ -265,6 +265,19 @@ function readBody(req, maxBytes) {
   });
 }
 
+function readRawBody(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0;
+    req.on('data', chunk => {
+      size += chunk.length;
+      if (size > (maxBytes || 3 * 1024 * 1024)) { reject(new Error('Ảnh gửi lên quá lớn.')); req.destroy(); return; }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
 function clientIp(req) {
   const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
   return xff || req.socket.remoteAddress || '';
@@ -345,7 +358,7 @@ function upstreamOnce(req, method, apiPath, body, token, extraHeaders) {
   return new Promise((resolve, reject) => {
     let url;
     try { url = new URL(upstreamBase() + apiPath); } catch { reject(new Error('Cấu hình máy chủ đăng nhập chưa đúng.')); return; }
-    const payload = body == null ? null : Buffer.from(JSON.stringify(body));
+    const payload = body == null ? null : (Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)));
     const headers = {
       Accept: 'application/json',
       'User-Agent': String(req.headers['user-agent'] || 'VitotWeb/1.0'),
@@ -353,7 +366,7 @@ function upstreamOnce(req, method, apiPath, body, token, extraHeaders) {
       'X-Real-IP': clientIp(req)
     };
     if (payload) {
-      headers['Content-Type'] = 'application/json';
+      headers['Content-Type'] = (extraHeaders && extraHeaders['Content-Type']) || 'application/json';
       headers['Content-Length'] = payload.length;
     }
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -1307,7 +1320,7 @@ async function pancakeMcpSessionFresh(c) {
     const payload = { jsonrpc: '2.0', method, params };
     if (!isNotif) payload.id = ++seq;
     const headers = connAuthHeaders(c, url);
-    headers['Content-Type'] = 'application/json';
+    headers['Content-Type'] = (extraHeaders && extraHeaders['Content-Type']) || 'application/json';
     headers.Accept = 'application/json, text/event-stream';
     headers['MCP-Protocol-Version'] = '2025-06-18';
     if (sessionId) headers['Mcp-Session-Id'] = sessionId;
@@ -5862,8 +5875,14 @@ async function handleLegacy(req,res,url){
     return sendJson(req,res,423,{ok:false,code:'WRITES_LOCKED',
       error:'Đang khóa ghi khẩn cấp (VITOT_WRITES=0), chưa ghi dữ liệu.'});
   }
-  let body=null;
-  if(req.method!=='GET' && req.method!=='HEAD'){
+  let body=null, rawHeaders=null;
+  const rawPhoto=req.method==='POST'&&target.split('?')[0]==='/api/drive/photo'
+    &&/^image\/(jpeg|png|webp)$/i.test(String(req.headers['content-type']||'').split(';')[0].trim());
+  if(rawPhoto){
+    body=await readRawBody(req,3*1024*1024).catch(err=>({__err:err.message}));
+    if(body.__err) return sendJson(req,res,400,{error:body.__err});
+    rawHeaders={'Content-Type':String(req.headers['content-type']).split(';')[0].trim().toLowerCase()};
+  }else if(req.method!=='GET' && req.method!=='HEAD'){
     body=await readBody(req,/\/api\/(drive\/photo|kho\/photo|kho\/slip-photo|weigh\/photo|sale\/promos\/photo|ship-pos\/bill-photo|delivery\/photo)$/.test(target.split('?')[0])?4*1024*1024:1024*1024).catch(err=>({__err:err.message}));
     if(body.__err) return sendJson(req,res,400,{error:body.__err});
   }
@@ -5906,7 +5925,7 @@ async function handleLegacy(req,res,url){
       else if(byName.length>1)
         return sendJson(req,res,409,{error:'Có nhiều nhân viên trùng tên, chưa xác định đúng tài khoản PIN. Kiểm tra lại bộ phận của nhân viên.'});
     }
-    const up=await upstream(req,req.method,target,body,sess.rec.token);
+    const up=await upstream(req,req.method,target,body,sess.rec.token,rawHeaders);
     /* v73: lưu Key POS xong phải bỏ đệm nhân sự 30 giây, tải lại
        ngay thấy Đã cài từ máy chủ thay vì trạng thái cũ Chưa cài. */
     if(req.method==='POST'&&target==='/api/staff/pos-key'&&up.status<400)
