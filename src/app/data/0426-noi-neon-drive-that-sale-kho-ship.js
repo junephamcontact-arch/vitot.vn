@@ -22,10 +22,18 @@
     var m=(e&&e.message)||"Chưa thực hiện được, đã báo Admin";
     if(typeof toast==="function")toast("err",(prefix?prefix+": ":"")+m);
   }
+  var reloadTimer=null;
   function reloadAll(){
-    if(window.vitotReloadData)window.vitotReloadData();
-    if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true);
-    if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();
+    /* v2.201226.3 tối ưu truyền Neon: không force tải toàn bộ
+       db.*+workflow sau mỗi thao tác; gộp 800ms, chỉ làm tươi
+       hồ Ship/phiếu cân đúng bộ phận đang mở. */
+    if(reloadTimer)return;
+    reloadTimer=setTimeout(function(){
+      reloadTimer=null;
+      if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true);
+      if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();
+      if(window.vitotFillScreenData)window.vitotFillScreenData();
+    },800);
   }
   function render(){ if(typeof renderScreen==="function")renderScreen({preserve:true}); }
   function todayIso(){
@@ -50,10 +58,12 @@
         var ok=document.getElementById("modalOk");
         if(ok){ok.disabled=true;ok.textContent="Đang ghi POS…";}
         api("/api/legacy/ship-pos/confirm",{orderId:Number(code)})
-        .then(function(){
+        .then(function(j){
           closeModal();
           if(typeof completeOrder==="function")completeOrder(o,label,"",o.cod);
-          toast("ok","Đã ghi Đã nhận đơn "+code+" lên POS + sổ Ship");
+          toast(j&&j.verified?"ok":"info",j&&j.verified
+            ?"Đã ghi Đã nhận đơn "+code+" lên POS + sổ Ship"
+            :"Đã ghi nhận đơn "+code+" — POS chưa đổi trạng thái, app đang ghi bù tự động");
           render();reloadAll();
         }).catch(function(e){closeModal();err(e,"Chưa ghi được kết quả đơn "+code);reloadAll();});
       });
@@ -87,10 +97,12 @@
         if(ok){ok.disabled=true;ok.textContent="Đang ghi POS…";}
         api("/api/legacy/ship-pos/outcome",
           {orderId:Number(code),outcome:outcome,reason:v.reason,codCollected:codGot})
-        .then(function(){
+        .then(function(j){
           closeModal();
           if(typeof completeOrder==="function")completeOrder(o,label,v.reason,codGot);
-          toast("ok","Đã ghi "+label+" đơn "+code+" lên POS + sổ Ship");
+          toast(j&&j.verified?"ok":"info",j&&j.verified
+            ?"Đã ghi "+label+" đơn "+code+" lên POS + sổ Ship"
+            :"Đã ghi nhận "+label+" đơn "+code+" — POS chưa đổi trạng thái, app đang ghi bù tự động");
           render();reloadAll();
         }).catch(function(e){closeModal();err(e,"Chưa ghi được kết quả đơn "+code);reloadAll();});
       });
@@ -197,10 +209,12 @@
           if(!lineId){toast("err","Chưa có mã dòng cân thật — tải lại phiếu cân rồi thử lại");
             if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();return;}
           var path=kind==="weigh-out"?"/api/legacy/weigh/line/out"
+            :kind==="weigh-restock"?"/api/legacy/weigh/line/restock"
             :"/api/legacy/weigh/line/reweigh";
           api(path,{lineId:Number(lineId),reason:kind==="weigh-recall"?"Sale gọi lại cân":""})
           .then(function(){
             toast("ok",kind==="weigh-out"?"Kho đã báo hết hàng vào phiếu cân"
+              :kind==="weigh-restock"?"Đã báo có hàng — phiếu quay về Chờ cân"
               :"Đã gọi lại cân — Kho cân lại giúp nhé");
             if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();
           }).catch(function(e){err(e,"Chưa ghi được phiếu cân");});

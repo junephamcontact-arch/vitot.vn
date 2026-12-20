@@ -1,0 +1,208 @@
+"use strict";
+/* v2.201226.3 (June 20/12/2026): rà toàn bộ Sale/Kho/Ship.
+   - Ca mặc định thật (att/staff-shifts) nạp một lần sau đăng nhập:
+     hết cảnh tất cả Offline; lịch đăng ký thật (sale?part=schedule)
+     áp vào ô lịch, OT thật áp vào otList.
+   - Đăng ký lịch ghi kép vào nguồn chấm công thật (att/mode +
+     sale/schedule cho Sale) ngoài bản ghi workflow hiển thị.
+   - Chấm công bộ phận khác (common-att-in/out) đi cùng đường Neon.
+   - Hồ Ship nạp sẵn ngay khi đăng nhập tài khoản Ship/Vận đơn/Admin
+     (không chờ mở đúng màn), vào là có đơn đi luôn. */
+(function(){
+  function authed(){return document.body.classList.contains("authed")
+    &&window.vitotApiFetch;}
+  function me(){return window.VITOT_AUTH_USER||{};}
+  var loaded=false;
+  function applyShifts(rows){
+    state.workForms=state.workForms||{};
+    (rows||[]).forEach(function(r){
+      if(!r||!r.name)return;
+      var form=r.defaultMode==="online"?"Online"
+        :r.defaultMode==="off"?"Off":"Offline";
+      /* Chỉ ghi đè khi backend có mặc định riêng hoặc chưa có;
+         tránh mặc định office chung xóa hình thức đã đăng ký. */
+      if(r.defaultModeCustom||!state.workForms[r.name])
+        state.workForms[r.name]=form;
+      var label=r.label||((r.segments||[]).map(function(s){
+        return s.in+"–"+s.out;}).join(" · "));
+      (state.salePeople||[]).forEach(function(p){
+        if(p.name===r.name){p.mode=state.workForms[r.name];
+          if(label)p.workHours=label;}});
+      (state.staffList||[]).forEach(function(p){
+        if(p.name===r.name){p.form=state.workForms[r.name];
+          if(label)p.workTime=label;}});
+    });
+  }
+  function applySchedule(j){
+    if(!j)return;
+    state.wsCalModes=state.wsCalModes||{};
+    state.calModes=state.calModes||{};
+    state.saleShiftCodes=state.saleShiftCodes||{};
+    state.wsCalRegistered=state.wsCalRegistered||{};
+    (j.modes||[]).forEach(function(m){
+      if(!m.name||!m.date)return;
+      var key=m.mode==="online"?"online":m.mode==="off"?"off":"cty";
+      state.wsCalModes["sale|"+m.name+"|"+m.date]=key;
+      state.calModes[m.name+"|"+m.date]=key;
+      state.wsCalRegistered["sale|"+m.name]=true;
+    });
+    (j.schedule||[]).forEach(function(r){
+      var m=String(r.shift||"").match(/^(\d{4}-\d{2}-\d{2}):?(.*)$/);
+      if(!r.name||!m)return;
+      if(m[2])state.saleShiftCodes[r.name+"|"+m[1]]=m[2].trim();
+      state.wsCalRegistered["sale|"+r.name]=true;
+    });
+    if(Array.isArray(j.ot)&&j.ot.length){
+      state.otList=j.ot.map(function(o){
+        return {id:o.id,dbId:o.id,name:o.name,day:o.date,date:o.date,
+          hours:o.hours,why:o.reason||"",status:o.status,
+          mode:o.mode==="online"?"Online":"Offline",
+          decidedBy:o.decidedBy||""};});
+    }
+    applyShifts(j.staffShifts);
+  }
+  function loadStandard(){
+    if(!authed()||loaded)return;
+    loaded=true;
+    var u=me();
+    var jobs=[];
+    /* Ca mặc định: quản lí/Admin xem cả đội, nhân viên xem của mình. */
+    var dept=(u.admin||u.director||["admin","giamdoc","hcns","quantri"]
+      .indexOf(state.dept)>=0)?"?dept=all":"";
+    jobs.push(window.vitotApiFetch("/api/legacy/att/staff-shifts"+dept)
+      .then(function(j){applyShifts(j&&j.rows);})
+      .catch(function(){}));
+    if(["sale","admin","giamdoc","quantri","hcns"].indexOf(state.dept)>=0
+        ||u.dept==="sale"){
+      jobs.push(window.vitotApiFetch("/api/legacy/sale?part=schedule")
+        .then(applySchedule).catch(function(){}));
+      jobs.push(window.vitotApiFetch("/api/legacy/sale?part=ot")
+        .then(function(j){if(j)applySchedule({ot:j.ot,
+          staffShifts:j.staffShifts});}).catch(function(){}));
+    }
+    if(["kho","admin","giamdoc","quantri"].indexOf(state.dept)>=0
+        ||u.dept==="kho"){
+      jobs.push(window.vitotApiFetch(
+        "/api/legacy/kho/inventory?compact=1&size=100")
+        .then(function(j){
+          if(j&&Array.isArray(j.rows)&&j.rows.length)
+            state.inventory=j.rows.map(function(r){
+              return {prod:r.name||"",unit:r.unit||"",
+                qty:r.actualStock!=null?r.actualStock:r.stock,
+                book:r.stock,real:r.actualStock!=null?r.actualStock:r.stock,
+                diff:r.diff||0,min:0,checkedBy:"",checkTime:"",
+                warehouse:r.warehouse||"",code:r.code||"",history:[]};});
+        }).catch(function(){}));
+      jobs.push(window.vitotApiFetch(
+        "/api/legacy/kho/slips?page=1&size=100")
+        .then(function(j){
+          var slips=(j&&(j.slips||j.rows||j.items))||[];
+          if(!Array.isArray(slips)||!slips.length)return;
+          var mapped=slips.map(function(r){
+            var ls=r.lines||[],first=ls[0]||{};
+            return {id:r.code||String(r.id||""),
+              prod:ls.map(function(l){return l.name||l.product_name||"";})
+                .filter(Boolean).join(", ")||r.note||"Phiếu kho",
+              qty:first.qty==null?"":String(first.qty),
+              unit:first.unit||"",warehouse:r.warehouse||"",
+              lines:ls.map(function(l){
+                return {prod:l.name||l.product_name||"",
+                  code:l.code||l.product_code||"",qty:l.qty,
+                  unit:l.unit||"",kg:l.kg||"",bi:l.tare||l.bi||0};}),
+              why:r.exportType||r.recipient||r.supplier||"",
+              by:r.creatorName||r.creator_name||"",
+              time:r.createdAt||r.created_text||"",
+              status:r.voidAll?"Đã hủy":"Đã ghi",
+              tone:r.voidAll?"red":"green",note:r.note||"",
+              _type:r.type};});
+          var ins=mapped.filter(function(x){return x._type==="in";});
+          var outs=mapped.filter(function(x){return x._type==="out";});
+          if(ins.length)state.stockIn=ins;
+          if(outs.length)state.stockOut=outs;
+        }).catch(function(){}));
+    }
+    Promise.all(jobs).then(function(){
+      if(typeof renderPreservingScroll==="function"
+          &&!document.querySelector(".modal.open,#modal.open"))
+        renderPreservingScroll();
+    });
+    /* Hồ Ship đẩy sẵn: nạp ngay sau đăng nhập, không chờ mở màn. */
+    if(window.vitotLoadShipPool89
+        &&(u.dept==="ship"||u.dept==="vandon"||u.admin||u.director
+          ||state.dept==="ship"||state.dept==="vandon"))
+      window.vitotLoadShipPool89(true);
+  }
+  if(window.vitotWhenAuthed)window.vitotWhenAuthed(loadStandard);
+  setTimeout(loadStandard,1500);
+
+  /* Ghi kép đăng ký lịch vào nguồn chấm công thật. */
+  if(window.vitotSaveScheduleEntries
+      &&!window.__vtScheduleDualWrapped){
+    window.__vtScheduleDualWrapped=true;
+    var origSave=window.vitotSaveScheduleEntries;
+    window.vitotSaveScheduleEntries=function(entries,label){
+      origSave(entries,label);
+      (entries||[]).filter(Boolean).forEach(function(e){
+        var mode=e.modeKey==="online"?"online"
+          :e.modeKey==="off"?"off":"office";
+        var mine=me().name===e.name;
+        var body={date:e.date,mode:mode,source:"weekly"};
+        if(!mine)body.forName=e.name;
+        window.vitotApiFetch("/api/legacy/att/mode",body)
+          .catch(function(err){
+            if(typeof toast==="function")toast("err",
+              "Lịch hiện trên app nhưng chưa đồng bộ chấm công "
+              +e.name+" "+e.date+": "+((err&&err.message)||err));
+          });
+        if(e.dept==="sale"){
+          var shift=e.date+":"+(e.code||"");
+          var sb={shift:shift,mode:mode};
+          if(!mine)sb.forName=e.name;
+          window.vitotApiFetch("/api/legacy/sale/schedule",sb)
+            .catch(function(){});
+        }
+      });
+    };
+  }
+
+  /* Chấm công chung mọi bộ phận vào Neon thật. */
+  if(typeof window.handleAct==="function"
+      &&!window.__vtCommonAttWrapped){
+    window.__vtCommonAttWrapped=true;
+    var origAct=window.handleAct;
+    window.handleAct=function(kind,arg,label,el){
+      if(kind==="common-att-in"||kind==="common-att-out"){
+        var act=kind==="common-att-in"?"in":"out";
+        var send=function(geo){
+          window.vitotApiFetch("/api/legacy/attendance",
+            {action:act,
+             deviceId:localStorage.getItem("vtDeviceId")||"",
+             geo:geo||null})
+          .then(function(j){
+            if(typeof toast==="function")toast("ok",
+              act==="in"?"Đã vào ca "+((j.today||{}).in||"")
+              :"Đã ra ca "+((j.today||{}).out||""));
+            if(window.vitotFillScreenData)window.vitotFillScreenData();
+            if(typeof renderScreen==="function")
+              renderScreen({preserve:true});
+          }).catch(function(e){
+            if(typeof toast==="function")toast("err",
+              (act==="in"?"Chưa vào ca được: ":"Chưa ra ca được: ")
+              +((e&&e.message)||e));
+          });
+        };
+        if(navigator.geolocation){
+          navigator.geolocation.getCurrentPosition(function(pos){
+            send({status:"ok",lat:pos.coords.latitude,
+              lng:pos.coords.longitude,
+              accuracy:pos.coords.accuracy});
+          },function(){send({status:"denied"});},
+          {timeout:4000,maximumAge:60000});
+        }else send(null);
+        return;
+      }
+      return origAct(kind,arg,label,el);
+    };
+    try{handleAct=window.handleAct;}catch(e){}
+  }
+})();

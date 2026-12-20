@@ -24,7 +24,13 @@
       ||["don-cua-toi","don-ship-admin","van-don-giam-sat",
         "giam-sat-ship","dieu-phoi"].indexOf(state.screen)>=0;
   }
-  function shouldLoad(){return authed()&&!!viewerKind()&&shipScreen();}
+  function shouldLoad(){
+    if(!authed()||!viewerKind())return false;
+    /* v2.201226.3: Ship/Vận đơn nạp sẵn hồ ngay khi đăng nhập,
+       mọi màn; Admin chỉ nạp khi mở màn Ship (tiết kiệm POS). */
+    if(viewerKind()==="ship"||viewerKind()==="vandon")return true;
+    return shipScreen();
+  }
   window.vitotShipViewerKind=viewerKind;
   function sixDigit(code){return /^\d{6}$/.test(String(code||"").replace(/^#/,"").trim());}
   function stageOf(o,fallback){

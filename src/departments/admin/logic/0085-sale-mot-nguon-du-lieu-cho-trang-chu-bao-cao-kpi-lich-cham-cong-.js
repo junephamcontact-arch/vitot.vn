@@ -432,7 +432,7 @@ function productCatalog(){
   cat.forEach(function(c){ byName[c[0]]=c; });
   var out=(state.inventory||[]).map(function(x){
     var c=byName[x.prod]||[];
-    return {value:x.prod,label:x.prod,code:c[1]||"",unit:x.unit,
+    return {value:x.prod,label:x.prod,code:x.code||c[1]||"",unit:x.unit,warehouse:x.warehouse||"",
       stock:x.real,min:x.min,price:c[3]||0,
       search:x.prod+" "+(c[1]||"")+" "+x.unit};
   });

@@ -284,7 +284,9 @@
     try{ SHIP5.splice.apply(SHIP5,[0,SHIP5.length].concat(names("ship"))); }catch(e){}
     try{ KHO_STAFF.splice.apply(KHO_STAFF,
       [0,KHO_STAFF.length].concat(names("kho"))); }catch(e){}
-    state.workForms={};
+    /* v2.201226.3: không xóa workForms (ca mặc định thật nạp từ
+       att/staff-shifts ở 0427); hr.people chỉ thắng khi có giá trị. */
+    state.workForms=state.workForms||{};
     people.forEach(function(r){
       if(r.form||r.workForm)state.workForms[r.name]=r.form||r.workForm;
     });
@@ -507,9 +509,12 @@
     if(reports.length){
       var dates=reports.map(function(r){return String(r.report_date||"").slice(0,10);})
         .filter(Boolean).sort();
-      var latest=dates[dates.length-1]||todayIso();
+      var latest=todayIso(); /* v2.201226.3: hôm nay thật, không lấy ngày mới nhất */
       var byName={};
       (state.salePeople||[]).forEach(function(x){byName[x.name]=x;});
+      Object.keys(byName).forEach(function(k){var p=byName[k];
+        if(p.month){p.month.orders=0;p.month.lead=0;p.month.newOrders=0;p.month.rev=0;}
+        p.today={orders:0,lead:0,newOrders:0,rev:0,reported:false,reportTime:"",note:"",edited:""};});
       reports.forEach(function(r){
         var name=r.staff_name||r.name||""; if(!name)return;
         var p=byName[name]||{name:name,workHours:"",mode:"",
@@ -523,7 +528,8 @@
         }
         if(d===latest){p.today={orders:num(r.orders_closed),lead:num(r.leads_received),
           newOrders:num(r.new_lead_orders),rev:num(r.revenue),reported:true,
-          reportTime:hm(r.submitted_at),note:r.note||"",edited:r.updated_at||""};}
+          reportTime:hm(r.submitted_at),note:r.note||"",edited:r.updated_at||"",
+          reportId:r.id||r.report_id||"",reportDate:d};}
         byName[name]=p;
       });
       state.salePeople=Object.keys(byName).map(function(k){return byName[k];});
@@ -586,8 +592,8 @@
       return {id:d.code||d.id||String(r.id),prod:d.prod||d.product_name||"",
         prodLabel:d.prodLabel||d.product_name||d.prod||"",qty:d.qty||"",
         qtyNum:num(d.qtyNum||d.qty),unit:d.unit||"",by:d.by||d.creator_name||"",
-        note:d.note||"",status:d.status||"Chờ duyệt",approvedBy:d.approvedBy||"",
-        rejectReason:d.rejectReason||"",time:d.time||d.created_text||""};});
+        note:d.note||"",status:({pending:"Chờ duyệt",approved:"Đã duyệt",rejected:"Từ chối"})[d.status]||d.status||"Chờ duyệt",approvedBy:d.decided_by||d.approvedBy||"",
+        rejectReason:d.decision_note||d.rejectReason||"",time:d.time||d.created_at_text||d.created_text||"",dbId:r.id};});
     /* Cân hàng Neon dùng chung Sale/Kho khi workflow app mới chưa có. */
     var weighReq=dbTable("db.sale","weigh_requests").concat(dbTable("db.kho","weigh_requests"));
     var weighLines=dbTable("db.sale","weigh_lines").concat(dbTable("db.kho","weigh_lines"));

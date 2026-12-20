@@ -4152,6 +4152,16 @@ async function handleWorkflow(req,res,url){
       const shift=String(b.shift||code||modeKey||'').slice(0,40);
       if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!shift)
         return fail(400,'Thiếu ngày hoặc ca đăng kí.');
+      /* v2.201226.3: ngày thật + không quá xa + ca trong danh sách chuẩn */
+      const dt=new Date(date+'T00:00:00Z');
+      if(isNaN(dt)||dt.toISOString().slice(0,10)!==date)
+        return fail(400,'Ngày đăng kí lịch không hợp lệ.');
+      const todayBkk=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+      if(date>todayBkk.slice(0,8)+'31'&&date.slice(0,7)>todayBkk.slice(0,7))
+        {const lim=new Date(Date.UTC(+todayBkk.slice(0,4),+todayBkk.slice(5,7)+1,0)).toISOString().slice(0,10);
+         if(date>lim)return fail(400,'Chỉ đăng ký lịch tới hết tháng sau.');}
+      if(code&&!['S','C','P','Đ','OFF','NGHI'].includes(code.toUpperCase()))
+        return fail(400,'Mã ca đăng kí không hợp lệ.');
       const name=isAdminLike(user)
         ?String(b.name||user.name).trim().slice(0,80):user.name;
       if(!name)return fail(400,'Thiếu tên nhân viên đăng kí lịch.');
@@ -4166,10 +4176,10 @@ async function handleWorkflow(req,res,url){
     }
     const saved=[];
     for(const e of entries){
-      const old=w.schedule.find(x=>x.name===e.name&&x.date===e.date);
+      const old=w.schedule.find(x=>x.name===e.name&&x.date===e.date&&(!x.dept||x.dept===e.dept));
       const rec={id:old?old.id:crypto.randomUUID(),...e,
         at:now,updatedBy:user.name,source:'schedule-register'};
-      w.schedule=w.schedule.filter(x=>!(x.name===e.name&&x.date===e.date));
+      w.schedule=w.schedule.filter(x=>!(x.name===e.name&&x.date===e.date&&(!x.dept||x.dept===e.dept)));
       w.schedule.unshift(rec); saved.push(rec);
     }
     w.schedule=w.schedule.slice(0,5000);

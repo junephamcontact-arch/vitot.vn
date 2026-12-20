@@ -14,7 +14,8 @@
   "use strict";
   var weighSig="",notifSig="",weighBusy=false,notifBusy=false,
     submitBusy=false,ackBusy={},prevLines={},seenUnacked={},
-    lastSpeakAt=0,firstWeigh=true,firstNotif=true,audioReady=false,pendingWeigh=[];
+    lastSpeakAt=0,firstWeigh=true,firstNotif=true,audioReady=false,pendingWeigh=[],
+    weighRev=0,lastHeartbeatAt=0;
   function me(){return window.VITOT_AUTH_USER||{};}
   function authed(){return document.body.classList.contains("authed")
     &&window.vitotApiFetch;}
@@ -362,12 +363,17 @@
     if(["sale","kho","admin","giamdoc","quantri"]
         .indexOf(state.dept)<0)return Promise.resolve();
     weighBusy=true;
-    var jobs=[window.vitotApiFetch("/api/legacy/weigh")];
-    if(state.dept==="kho")
+    var jobs=[window.vitotApiFetch("/api/legacy/weigh"
+      +(weighRev?"?rev="+weighRev:""))];
+    if(state.dept==="kho"&&Date.now()-lastHeartbeatAt>60000){
+      lastHeartbeatAt=Date.now();
       jobs.push(window.vitotApiFetch("/api/legacy/weigh/heartbeat",{})
         .catch(function(){return null;}));
+    }
     return Promise.all(jobs).then(function(res){
       var j=res[0]||{};
+      if(j.unchanged){firstWeigh=false;return;}
+      if(j.weighRev)weighRev=Number(j.weighRev)||weighRev;
       if(j.dbReady===false){
         if(firstWeigh)toast("err",
           "Chưa kết nối được dữ liệu cân, báo Admin");
@@ -424,7 +430,7 @@
       .then(function(j){
         toast("ok","Đã gửi phiếu cân "+(j.code||"")
           +" vào Kho · Kho nghe loa nhận cân");
-        weighSig="";return loadWeigh();
+        weighSig="";weighRev=0;return loadWeigh();
       })
       .catch(function(e){
         toast("err",e.message||"Chưa gửi được phiếu cân, báo Admin");
@@ -456,7 +462,7 @@
             +" · Sale đã nhận thông báo");
           if(window.speechSynthesis)
             window.speechSynthesis.cancel();
-          weighSig="";return Promise.all([loadWeigh(),loadNotifs()]);
+          weighSig="";weighRev=0;return Promise.all([loadWeigh(),loadNotifs()]);
         })
         .catch(function(err){
           toast("err",err.message||"Chưa nhận cân được");
@@ -550,13 +556,13 @@
                   {lineId:line.lineId,photoFileId:up.fileId,
                    photoUrl:up.photoUrl,code:t.id})
                 .then(function(){toast("ok","Đã gắn ảnh cân vào phiếu "+t.id);
-                  weighSig="";loadWeigh();})
+                  weighSig="";weighRev=0;loadWeigh();})
                 .catch(function(e){toast("err",
                   "Phiếu cân đã lưu, chưa gắn được ảnh · "
                   +((e&&e.message)||"thử lại ảnh"));});
               });
             }
-            weighSig="";
+            weighSig="";weighRev=0;
             return Promise.all([loadWeigh(),loadNotifs()]);
           })
           .catch(function(e){

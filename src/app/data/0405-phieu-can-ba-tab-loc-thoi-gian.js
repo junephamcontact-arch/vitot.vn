@@ -265,10 +265,10 @@
     else if(pend.length)
       acts=actBtn(["Cân + chụp ảnh","form:weigh-do",t.id,
           "primary","camera"],true)
-        +actBtn(["Báo hết hàng","weigh-out",t.id,
+        +actBtn(["Báo hết hàng","weigh-out",t.id+"|"+t.lines.indexOf(pend[0]),
           "danger-tinted","alert"],true);
     else if(het.length)
-      acts=actBtn(["Đã có hàng","weigh-restock",t.id,
+      acts=actBtn(["Đã có hàng","weigh-restock",t.id+"|"+t.lines.indexOf(het[0]),
           "primary","check"],true)
         +(doneLines.length?actBtn(["Xem ảnh cân","weigh-photo",
           t.id,"tinted","img"],true):"");
