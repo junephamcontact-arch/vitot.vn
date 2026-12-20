@@ -3,7 +3,7 @@ function openBillView(id){
   var bill=state.shipProofBills.filter(function(b){return b[3]===id;})[0];
   if(!bill||!bill[2]){ toast("err","Chưa mở được ảnh bill này"); return; }
   var title=bill[0]?"Ảnh bill đơn "+bill[0]:"Ảnh bill chưa gắn mã";
-  openModal(title,(bill[1]||"Vừa xong")+" · "+MY_SHIP+" chụp · ảnh lưu 5 ngày rồi tự xóa",
+  openModal(title,(bill[1]||"Vừa xong")+" · "+MY_SHIP+" chụp · ảnh lưu 7 ngày rồi tự xóa",
     '<img class="bill-view-img" src="'+esc(bill[2])+'" alt="'+esc(title)+'">',"",null);
   var modal=document.querySelector(".modal");
   if(modal) modal.classList.add("wide");

@@ -1,5 +1,10 @@
 "use strict";
-/* v97 (June 20/12/2026): Giám sát Ship hôm nay toàn 0 + trùng
+/* v2.201226.18 (June 20/12/2026): chi tiết bấm số lấy đúng
+   /vandon/detail cùng nguồn vandonAggregate với bảng đếm, gộp
+   /ship-stats/orders cho kết quả POS/Ahamove và hồ POS đang giữ;
+   dữ liệu Ship lưu 7 ngày. Trước đây chi tiết chỉ lọc 100 dòng
+   ship-history trang 1 + state.orders nên số 15 mà panel 0 đơn.
+   v97 (June 20/12/2026): Giám sát Ship hôm nay toàn 0 + trùng
    Ahamove. Nguyên nhân: bảng cũ tính từ state.orders demo đã bị
    làm trống (0385) và hồ POS 8/9 (0415) chỉ có đơn đang giữ,
    không có claim/kết quả/COD trong ngày; SHIP5 nạp từ nhân sự
@@ -13,7 +18,7 @@
   var SHIP_NHA=["Lê Tuấn Sơn","Đỗ Văn Chiến","Nguyễn Bá Dần",
     "Nguyễn Gia Bảo","Nguyễn Xuân Hoàng"];
   var NAMES=SHIP_NHA.concat(["Ahamove"]);
-  var cache={},busy={},lastTry={};
+  var cache={},busy={},lastTry={},detailCache={},detailBusy={},shipIds={},statsKeys={};
   function bkkKey(offsetDays){
     var p={};
     new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",
@@ -23,11 +28,20 @@
       Number(p.day)+(offsetDays||0)));
     return d.toISOString().slice(0,10);
   }
+  function bkkDateOf(v){
+    if(!v)return"";
+    var d=new Date(v); if(isNaN(d))return String(v).slice(0,10);
+    var p={};
+    new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",
+      year:"numeric",month:"2-digit",day:"2-digit"})
+      .formatToParts(d).forEach(function(x){p[x.type]=x.value;});
+    return p.year+"-"+p.month+"-"+p.day;
+  }
   function rangeOf(period){
     var today=bkkKey(0);
     if(period==="yesterday"){var y=bkkKey(-1);return{from:y,to:y};}
     if(period==="week")return{from:bkkKey(-6),to:today};
-    if(period==="month")return{from:today.slice(0,8)+"01",to:today};
+    if(period==="month"){var mf=today.slice(0,8)+"01",w7=bkkKey(-6);return{from:mf>w7?mf:w7,to:today};}
     return{from:today,to:today};
   }
   function normName(s){
@@ -66,8 +80,12 @@
     NAMES.forEach(function(n){rows[n]=zero(n);});
     /* 1) Sổ app: claim hôm nay, kết quả, hủy giữ, đang giữ,
        COD thành công, phí book thực tế. */
+    ((overview&&overview.shipsList)||[]).forEach(function(s){
+      var n0=canon(s.name); if(n0&&s.id)shipIds[n0]=String(s.id);
+    });
     ((overview&&overview.ships)||[]).forEach(function(s){
       var name=canon(s.shipName);
+      if(name&&s.shipId)shipIds[name]=String(s.shipId);
       if(!name)return;
       var r=rows[name];
       r._claimed=Math.max(r._claimed,num(s.received));
@@ -80,23 +98,27 @@
        thẳng trên POS và đối tác Ahamove không qua app). */
     ((stats&&stats.rows)||[]).forEach(function(s){
       var name=canon(s.name);
+      if(name&&s.key)statsKeys[name]=String(s.key);
       if(!name)return;
       mergeMax(rows[name],{received:s.success,cancel:s.cancel,
         ret:s.ret,partial:s.partial,cod:s.cod,fee:s.partnerFee});
     });
     ((stats&&stats.partners)||[]).forEach(function(s){
       var name=canon(s.name);
+      if(name&&s.key)statsKeys[name]=String(s.key);
       if(!name)return;
       mergeMax(rows[name],{received:s.success,cancel:s.cancel,
         ret:s.ret,partial:s.partial,cod:s.cod,fee:s.partnerFee});
     });
-    /* 3) Đang giữ hiện tại từ hồ POS đã nạp (0415) nếu sổ
-       chưa kịp ghi — chỉ kỳ hôm nay. */
-    if(period==="today"&&typeof state!=="undefined"){
-      var held={};
+    /* 3) Đang giữ từ hồ POS nếu sổ chưa kịp ghi — chỉ đơn nhận
+       trong đúng kỳ đối soát, không lẫn đơn giữ ngày khác. */
+    if(typeof state!=="undefined"){
+      var held={},pr=rangeOf(period);
       (state.orders||[]).forEach(function(o){
         if(!o||!o.ship)return;
         if(["dong","cho","sent"].indexOf(o.stage)<0)return;
+        var cd=bkkDateOf(o.claimedAt);
+        if(!cd||cd<pr.from||cd>pr.to)return;
         var name=canon(o.ship);
         if(name)held[name]=(held[name]||0)+1;
       });
@@ -145,6 +167,8 @@
         if(!seenHist[k]){seenHist[k]=1;histRows.push(o);}
       });
       var data=build(all[0],all[1],{rows:histRows},period);
+      if(force)Object.keys(detailCache).forEach(function(k){
+        if(k.indexOf(period+"|")===0)delete detailCache[k];});
       var prev=cache[period];
       cache[period]=data;
       window.__vtShipMonDiag={period:period,from:r.from,to:r.to,
@@ -246,48 +270,216 @@
       owner:name,assignedBy:"",packedBy:"",
       sale:o.saleCreatorName||o.saleName||""};
   }
+  var DETAIL_METRIC={total:"today",received:"success",
+    cancel:"cancelled",ret:"returned",partial:"partial",
+    sent:"pos-shipped",cancelHold:"unclaimed",holding:"holding",
+    cod:"cod",fee:"fee"};
+  var STATS_KIND={total:"all",received:"success",cod:"success",
+    fee:"all",cancel:"cancel",ret:"return",partial:"partial"};
+  function poolDetails(name,key,period){
+    if(key!=="holding"&&key!=="total")return[];
+    return (typeof state!=="undefined"?(state.orders||[]):[])
+      .filter(function(o){
+        if(!o||canon(o.ship)!==name
+          ||["dong","cho","sent"].indexOf(o.stage)<0)return false;
+        var r=rangeOf(period||currentPeriod()),cd=bkkDateOf(o.claimedAt);
+        return !!cd&&cd>=r.from&&cd<=r.to;
+      })
+      .map(function(o){return{code:String(o.code),cust:o.cust||"",
+        phone:o.phone||"",addr:o.addr||"",items:o.items||[],
+        note:o.note||"",result:"Đang giữ",cod:num(o.cod),
+        fee:num(o.fee),feeText:o.fee==null?"Chưa phát sinh"
+          :(typeof fmtMoney==="function"?fmtMoney(num(o.fee))
+            :String(o.fee)),owner:name,assignedBy:"",packedBy:"",
+        sale:o.sale||""};});
+  }
+  function fallbackDetails(name,key,period){
+    var hist=((cache[period]&&cache[period].history)||[])
+      .filter(function(o){return canon(o.shipName)===name;});
+    var r=rangeOf(period),inR=function(d){
+      return !!d&&d>=r.from&&d<=r.to;};
+    var list;
+    if(key==="holding")list=hist.filter(function(o){
+      return outcomeOf(o)==="holding"&&inR(o.claimedDate);});
+    else if(key==="total")list=hist.filter(function(o){
+      return inR(o.claimedDate)||inR(o.shipConfirmedDate)
+        ||inR(o.endedDate)||inR(o.unclaimedDate);});
+    else if(key==="fee")list=hist;
+    else if(key==="cod")list=hist.filter(function(o){
+      return outcomeOf(o)==="received";});
+    else list=hist.filter(function(o){return outcomeOf(o)===key;});
+    return mergeDetails(list.map(function(o){
+      return detailOf(o,name);}),poolDetails(name,key,period));
+  }
+  function mergeDetails(){
+    var seen={},out=[];
+    Array.prototype.forEach.call(arguments,function(list){
+      (list||[]).forEach(function(o){
+        var k=String(o.owner||"")+"|"+String(o.code);
+        if(seen[k]){
+          var old=out[seen[k]-1];
+          ["cust","phone","addr","sale","note"].forEach(function(f){
+            if(!old[f]&&o[f])old[f]=o[f];});
+          if((!old.cod)&&o.cod)old.cod=o.cod;
+          if((!old.fee)&&o.fee){old.fee=o.fee;old.feeText=o.feeText;}
+          return;
+        }
+        seen[k]=out.length+1;out.push(o);
+      });
+    });
+    return out;
+  }
+  function fetchDetailPages(period,name,key){
+    var r=rangeOf(period),metric=DETAIL_METRIC[key]||"today";
+    var base="/api/legacy/vandon/detail?from="+r.from+"&to="+r.to
+      +"&metric="+metric+"&pageSize=100"
+      +(shipIds[name]?"&shipId="+encodeURIComponent(shipIds[name]):"");
+    function page(n,acc){
+      return window.vitotApiFetch(base+"&page="+n)
+        .catch(function(){return null;})
+        .then(function(d){
+          if(!d||!d.rows)return acc;
+          acc=acc.concat(d.rows);
+          if(n<(d.totalPages||1)&&n<20)return page(n+1,acc);
+          return acc;
+        });
+    }
+    return page(1,[]).then(function(rows){
+      return rows.filter(function(o){
+        return canon(o.shipName)===name;})
+        .map(function(o){
+          var d=detailOf(o,name);
+          if(o.outcomeLabel)d.result=o.outcomeLabel;
+          if(key==="holding")d.result="Đang giữ";
+          return d;
+        });
+    });
+  }
+  function fetchStatsDetails(period,name,key){
+    var kind=STATS_KIND[key];
+    if(!kind||!statsKeys[name])return Promise.resolve([]);
+    var r=rangeOf(period);
+    return window.vitotApiFetch("/api/legacy/ship-stats/orders?from="
+      +r.from+"&to="+r.to+"&bucket="
+      +encodeURIComponent(statsKeys[name])+"&kind="+kind)
+      .catch(function(){return null;})
+      .then(function(d){
+        return ((d&&d.orders)||[]).map(function(o){
+          var labels={3:"Đã nhận",16:"Đã nhận",6:"Hủy",5:"Hoàn",
+            15:"Hoàn 1 phần"};
+          return{code:String(o.id),cust:"",phone:"",addr:"",
+            items:[],note:"",result:labels[Number(o.status)]
+              ||o.statusLabel||"",cod:num(o.cod),
+            fee:num(o.partnerFee),
+            feeText:typeof fmtMoney==="function"
+              ?fmtMoney(num(o.partnerFee)):String(o.partnerFee||0),
+            owner:name,assignedBy:"",packedBy:"",sale:""};
+        });
+      });
+  }
+  function loadDetail(period,name,key){
+    var ck=period+"|"+name+"|"+key;
+    if(detailBusy[ck])return detailBusy[ck];
+    if(detailCache[ck]&&Date.now()-detailCache[ck].at<20000)
+      return Promise.resolve(detailCache[ck]);
+    if(!window.vitotApiFetch)return Promise.resolve(null);
+    /* Số đếm đã nạp trước mới có shipId/bucket; chưa có thì nạp
+       bảng trước rồi mới hỏi chi tiết, tránh lọc sai người. */
+    var ready=cache[period]?Promise.resolve(cache[period])
+      :load(period);
+    detailBusy[ck]=ready.then(function(){
+      return Promise.all([
+        name==="Ahamove"?Promise.resolve([])
+          :fetchDetailPages(period,name,key),
+        fetchStatsDetails(period,name,key)
+      ]);
+    }).then(function(all){
+      var orders=mergeDetails(all[0],all[1],
+        poolDetails(name,key,period),fallbackDetails(name,key,period));
+      /* fee: chỉ đơn cấu thành phí; stats all gồm cả hủy phí 0,
+         loại hủy/hủy giữ khỏi chi tiết phí như backend. */
+      if(key==="fee")orders=orders.filter(function(o){
+        return o.result!=="Hủy"&&o.result!=="Hủy giữ";});
+      detailCache[ck]={orders:orders,at:Date.now()};
+      detailBusy[ck]=null;
+      if(typeof state!=="undefined"&&state.shipMonDetail
+          &&canon(state.shipMonDetail.name)===name
+          &&state.shipMonDetail.key===key
+          &&typeof renderPreservingScroll==="function")
+        renderPreservingScroll();
+      return detailCache[ck];
+    },function(){detailBusy[ck]=null;return null;});
+    return detailBusy[ck];
+  }
   if(typeof shipMonOrderDetails==="function"){
     shipMonOrderDetails=function(name,key){
       var period=currentPeriod();
+      var cname=canon(name)||name;
       var row=rowsFor(period).filter(function(r){
-        return r.name===(canon(name)||name);})[0]||null;
-      var hist=((cache[period]&&cache[period].history)||[])
-        .filter(function(o){return canon(o.shipName)===row.name;});
-      var list;
-      if(key==="total"||key==="fee")list=hist;
-      else if(key==="cod")list=hist.filter(function(o){
-        return outcomeOf(o)==="received";});
-      else list=hist.filter(function(o){
-        return outcomeOf(o)===key;});
-      var orders=list.map(function(o){return detailOf(o,row.name);});
-      if(key==="holding"||key==="total"){
-        /* Số Đang giữ còn cộng từ hồ POS đang nạp (build bước 3)
-           nên chi tiết phải gồm cả đơn hồ chưa kịp vào sổ. */
-        var seenCode={};
-        orders.forEach(function(o){seenCode[String(o.code)]=1;});
-        (typeof state!=="undefined"?(state.orders||[]):[])
-          .forEach(function(o){
-            if(!o||canon(o.ship)!==row.name)return;
-            if(["dong","cho","sent"].indexOf(o.stage)<0)return;
-            if(seenCode[String(o.code)])return;
-            seenCode[String(o.code)]=1;
-            orders.push({code:String(o.code),cust:o.cust||"",
-              phone:o.phone||"",addr:o.addr||"",items:o.items||[],
-              note:o.note||"",result:o.posStatus||"Đang giữ",
-              cod:num(o.cod),fee:num(o.fee),
-              feeText:o.fee==null?"Chưa phát sinh"
-                :(typeof fmtMoney==="function"
-                  ?fmtMoney(num(o.fee)):String(o.fee)),
-              owner:row.name,assignedBy:"",packedBy:"",
-              sale:o.sale||""});
-          });
-      }
+        return r.name===cname;})[0]||null;
+      loadDetail(period,cname,key);
+      var ck=period+"|"+cname+"|"+key;
+      var orders=detailCache[ck]?detailCache[ck].orders
+        :fallbackDetails(cname,key,period);
       return{orders:orders,
-        totalCount:key==="cod"||key==="fee"
-          ?list.length:(row&&row[key]!=null?row[key]:list.length),
-        row:row};
+        totalCount:orders.length,row:row};
     };
     window.shipMonOrderDetails=shipMonOrderDetails;
+  }
+  /* Panel chi tiết: số đơn = đúng danh sách hiện, không chú thích,
+     không vị trí giả. */
+  if(typeof shipDetailOrders==="function"){
+    shipDetailOrders=function(name,key){
+      return shipMonOrderDetails(name,key);
+    };
+    window.shipDetailOrders=shipDetailOrders;
+  }
+  if(typeof shipDetailPanelHTML==="function"){
+    shipDetailPanelHTML=function(){
+      var d=state.shipMonDetail;
+      if(!d)return"";
+      var col=SHIP_MON_COLS.filter(function(c){
+        return c[0]===d.key;})[0];
+      var label=col?col[1]:d.key;
+      var names=d.name==="Tất cả ship"?NAMES.slice():[d.name];
+      var orders=[];
+      names.forEach(function(n){
+        shipMonOrderDetails(n,d.key).orders.forEach(function(o){
+          o.owner=o.owner||n;orders.push(o);});
+      });
+      var rows=orders.map(function(o){
+        return '<tr data-search="'+esc(o.code+" "+o.cust+" "
+          +o.phone+" "+o.addr+" "+o.owner)+'">'
+          +dtCell("Đơn",'<b>'+esc(o.code)+'</b>'
+            +'<span class="dt-sub">'+esc(o.owner)+'</span>',"dt-left")
+          +dtCell("Khách",esc(o.cust||"—")
+            +(o.phone?'<span class="dt-sub"><a class="map-link" href="tel:'
+              +esc(String(o.phone).replace(/[^0-9+]/g,""))+'">'
+              +esc(o.phone)+'</a></span>':""),"dt-left dt-wrap")
+          +dtCell("Địa chỉ",esc(o.addr||"—"),"dt-left dt-wrap")
+          +dtCell("Kết quả",pill(o.result,resultTone(o.result)),
+            "dt-center")
+          +dtCell("COD",esc(fmtMoney(o.cod||0)),"dt-num")
+          +dtCell("Phí book",esc(o.feeText||fmtMoney(o.fee||0)),
+            "dt-num")+'</tr>';
+      }).join("");
+      var cols=[["Đơn","dt-left"],["Khách","dt-left"],
+        ["Địa chỉ","dt-left"],["Kết quả","dt-center"],
+        ["COD"],["Phí book"]];
+      return '<div class="panel detail-below" id="shipDetailPanel">'
+        +'<div class="panel-head"><span class="chip blue">'
+        +ic("route")+'</span><h3>'+esc(d.name)+" — "+esc(label)
+        +'</h3>'+pill(orders.length+" đơn","green")
+        +'<button type="button" class="btn gray sm" '
+        +'data-act="ship-mon-close"><span class="btn-label">'
+        +'Thu gọn</span></button></div>'
+        +(orders.length
+          ?dtPagedWrap(dtTable("Chi tiết đơn "+d.name+" "+label,
+              cols,rows),"")
+          :'<div class="empty short"><b>Chưa có đơn nào</b></div>')
+        +'</div>';
+    };
+    window.shipDetailPanelHTML=shipDetailPanelHTML;
   }
   /* Mở màn giám sát là nạp số thật; đang mở thì làm tươi
      20 giây/lần, đổi kỳ nạp đúng kỳ đó. */

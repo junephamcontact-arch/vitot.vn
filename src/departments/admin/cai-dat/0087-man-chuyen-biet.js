@@ -251,7 +251,7 @@ var RULES = {
       "Đơn giữ chưa chụp ảnh đơn hàng thì chưa bấm được nút kết quả nào; quét QR nhận trực tiếp thì không cần chụp.",
       "Hủy giữ bằng icon × ở Đơn của tôi, đơn quay về Chờ chuyển hàng.",
       "Nộp đủ 100% COD theo bill trước 22:00 cùng ngày; phí ship trả riêng, không trừ vào COD.",
-      "Ảnh bill gắn mã đơn, lưu 5 ngày rồi tự xóa.",
+      "Ảnh bill gắn mã đơn, lưu 7 ngày rồi tự xóa.",
       "Không tìm thấy đơn khi quét mã thì báo Admin, không tự ghi kết quả cho đơn khác.",
       "Thẻ đơn hiện tên tài khoản ship giữ đơn và người gán đơn để truy tìm khi cần."
     ]

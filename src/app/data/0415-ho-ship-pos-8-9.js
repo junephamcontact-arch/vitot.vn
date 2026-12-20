@@ -57,7 +57,7 @@
       state:o.statusName||o.state||(stage==="dong"?"Đang đóng hàng":"Chờ chuyển hàng"),
       posStatus:([8,9,2].indexOf(Number(o.status))<0?(o.statusName||o.state||""):""),
       ship:(o.claimedBy&&o.claimedBy.name)||ship||o.ship||"",sale:o.saleCreatorName||o.saleName||o.sale||"",
-      createdAt:o.createdAt||"",day:"today",history:o.history||[],
+      createdAt:o.createdAt||"",claimedAt:o.claimedAt||"",day:"today",history:o.history||[],
       receive:o.claimMethod==="scan"?"qr":ship?"hold":"",photo:!!(o.proofPhotoId||o.proofAt),
       claimMethod:o.claimMethod||"",proofRequired:!!o.proofRequired,
       proofPending:!!o.proofPending,

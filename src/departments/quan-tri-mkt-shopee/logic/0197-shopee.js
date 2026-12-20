@@ -15,7 +15,7 @@ var DATA_CALLS=[
   ["Neon · Ship–Vận đơn","Đơn giữ, COD, đối soát",3960,1180,"Hồ đơn quét/giữ cập nhật 60 giây"],
   ["Neon · Nhân viên","Nhân sự, chấm công, phân quyền",1720,590,"Chấm công + vị trí trong ca"],
   ["Google Sheets","Gương báo cáo, danh mục, nhật ký",7059,2032,"Danh mục sản phẩm đọc nhiều nhất"],
-  ["Google Drive","Ảnh bill, ảnh cân, sao lưu đêm",214,168,"Ảnh bill lưu 5 ngày"]
+  ["Google Drive","Ảnh bill, ảnh cân, sao lưu đêm",214,168,"Ảnh bill lưu 7 ngày"]
 ];
 function dataFactor(){ return state.dataPeriod==="week"?6.4:state.dataPeriod==="month"?17.5:1; }
 function dataNum(n){ return Math.round(n*dataFactor()).toLocaleString("vi-VN"); }

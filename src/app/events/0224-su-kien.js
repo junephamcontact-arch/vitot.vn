@@ -217,7 +217,7 @@ function handleAct(kind,arg,label,el){
       +'<li><b>Đơn đã chuyển trạng thái trên POS:</b> thẻ đơn hiện rõ trạng thái trên POS (ví dụ <b>Đã thu tiền</b>). Bấm nút kết quả sẽ báo không xác nhận được — bấm <b>Báo cáo quản lí</b> để gửi thông báo cho Vận đơn và Admin kèm tên tài khoản của bạn.</li>'
       +'<li><b>COD cần thu 0đ:</b> khách đã thanh toán rồi, không thu tiền khách.</li>'
       +'<li><b>COD:</b> nộp đủ 100% COD theo bill trước 22:00, phí ship trả riêng.</li>'
-      +'<li><b>Ảnh bill:</b> ảnh đơn hàng của đơn giữ được lưu ở tab Ảnh bill, gắn mã đơn và lưu 5 ngày.</li>'
+      +'<li><b>Ảnh bill:</b> ảnh đơn hàng của đơn giữ được lưu ở tab Ảnh bill, gắn mã đơn và lưu 7 ngày.</li>'
       +'</ol>',"",null);
     return;
   }

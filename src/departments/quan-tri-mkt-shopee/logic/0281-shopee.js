@@ -77,7 +77,7 @@ function shipDetailPanelHTML(){
     +'<button type="button" class="btn gray sm" data-act="ship-mon-close"><span class="btn-label">Thu gọn</span></button></div>'
     +(orders.length
       ?dtPagedWrap(dtTable("Chi tiết đơn "+d.name+" "+label,cols,rows),"Chưa có đơn nào")
-      :'<div class="empty short"><b>Chưa có đơn nào</b><p>Nhóm này đang bằng 0.</p></div>')
+      :'<div class="empty short"><b>Chưa có đơn nào</b></div>')
     +'</div>';
 }
 /* shipMonitor đã bọc ở lớp v187 trước, giữ nguyên để không nhân đôi panel chi tiết */

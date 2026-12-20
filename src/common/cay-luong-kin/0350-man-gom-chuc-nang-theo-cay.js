@@ -437,7 +437,7 @@ var OPS_FLOW=[
   cond:"Quét trực tiếp đơn CHỜ CHUYỂN HÀNG hiện nút kết quả ngay, không cần ảnh. Bấm Giữ đơn cần chụp ảnh bằng chứng lưu vào Ảnh bill gắn mã đơn mới hiện nút, khi giữ đơn ảnh vẫn đi kèm như thường.",
   owner:"Ship nhận bằng key POS riêng của mình để POS ghi đúng người; giữ đơn là giữ chỗ, ship khác không thấy đơn đã giữ.",
   due:"Nhận và giao trong ngày; đơn giữ quá lâu không giao báo Vận đơn.",
-  control:"Thẻ đơn hiện khách, SĐT đầy đủ bấm gọi, địa chỉ, ghi chú, COD và sản phẩm. Ảnh bill lưu 5 ngày, ship không giữ bill giấy.",
+  control:"Thẻ đơn hiện khách, SĐT đầy đủ bấm gọi, địa chỉ, ghi chú, COD và sản phẩm. Ảnh bill lưu 7 ngày, ship không giữ bill giấy.",
   exc:"POS mất kết nối ship vẫn quét nhận và xác nhận trên app, ghi Chờ ghi POS; POS hồi tự ghi bù bằng key của chính ship, không ghi trùng."},
  {id:"ship-giao",phase:"dong-giao",icon:"truck",tone:"teal",
   title:"Ship giao hàng",route:"ĐÃ GỬI HÀNG → ĐÃ NHẬN · xác nhận kết quả trên app",

@@ -1324,7 +1324,7 @@ function moneyRows(today){
 }
 CUSTOM.shipBills=function(){
   var bills=state.shipProofBills.concat([["#251085","Hôm nay 08:57"],["#251070","Hôm qua 16:20"],["#251055","Hôm qua 14:05"],["#251040","13/12 15:44"],["#251021","12/12 11:30"]]);
-  return '<p class="bill-note">'+ic("clock","xs")+'Ảnh lưu 5 ngày rồi tự xóa · bấm ảnh để xem lớn.</p>'
+  return '<p class="bill-note">'+ic("clock","xs")+'Ảnh lưu 7 ngày rồi tự xóa · bấm ảnh để xem lớn.</p>'
     +'<div class="bill-grid">'+bills.map(function(b){
       var code=b[0]||"Chưa gắn mã", time=b[1]||"Vừa xong", url=b[2]||"", id=b[3]||"";
       var act=url?"bill-view":"photo-view";
