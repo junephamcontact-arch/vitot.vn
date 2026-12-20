@@ -3960,7 +3960,8 @@ function mergeHrWorkflow(data,datasets,wanted){
     const ds=ensure('hr.schedule');
     const wfRows=w.schedule.map(r=>({id:r.id,staffId:r.staffId||'',
       name:r.name||'',dept:r.dept||'',date:r.date||'',shift:r.shift||'',
-      form:r.form||'',mode:r.form||'',workTime:r.workTime||'',
+      form:r.form||'',mode:r.mode||r.form||'',modeKey:r.modeKey||'',
+      code:r.code||'',workTime:r.hours||r.workTime||'',hours:r.hours||r.workTime||'',
       status:r.status||'Đã đăng kí',note:r.note||'',at:r.at||'',
       source:'workflow'}));
     applyRows(ds,wfRows,(r,rec)=>(rec.id&&r.id===rec.id)
@@ -4127,14 +4128,52 @@ async function handleWorkflow(req,res,url){
     connSave(); return sendJson(req,res,200,{ok:true,ticket:t,...wfPublic(w,user,data)});
   }
   if(act==='schedule-register'){
+    /* v98 KHẨN (June): lịch nhân viên đăng kí xong tải lại về cũ.
+       Gốc: bấm ngày trên lịch chỉ đổi state trình duyệt, không
+       gọi lưu; snapshot dùng chung lại bị cắt/ghi đè toàn cục.
+       Nay mỗi đăng kí ghi bản ghi riêng tại đây và chờ ghi bền
+       Neon xác nhận mới đáp thành công. Nhân viên chỉ ghi cho
+       chính mình; Admin-like sửa hộ mọi nhân sự. Khóa lịch:
+       nhân viên thường bị chặn ở server (chốt cuối). */
     if(!isAdminLike(user)&&!schedulePolicy(data).open)return fail(403,'Đăng kí lịch đang khóa, liên hệ quản lí.');
-    const date=String(body.date||'').slice(0,10), shift=String(body.shift||'').slice(0,40);
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!shift)return fail(400,'Thiếu ngày hoặc ca đăng kí.');
-    const rec={id:crypto.randomUUID(),name:user.name,dept:user.dept,date,shift,
-      form:String(body.form||'Tại công ty').slice(0,40),at:now};
-    w.schedule=w.schedule.filter(x=>!(x.name===user.name&&x.date===date));
-    w.schedule.unshift(rec); wfLog(w,user,'schedule-register','Đăng kí lịch '+date,shift+' · '+rec.form);
-    connSave(); return sendJson(req,res,201,{ok:true,record:rec,...wfPublic(w,user,data)});
+    const rawEntries=Array.isArray(body.entries)&&body.entries.length
+      ?body.entries.slice(0,62):[body];
+    const entries=[];
+    for(const b of rawEntries){
+      const date=String(b.date||'').slice(0,10);
+      const modeKey=['cty','online','parttime','off'].includes(b.modeKey)?b.modeKey:'';
+      const code=String(b.code||'').slice(0,10);
+      const shift=String(b.shift||code||modeKey||'').slice(0,40);
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!shift)
+        return fail(400,'Thiếu ngày hoặc ca đăng kí.');
+      const name=isAdminLike(user)
+        ?String(b.name||user.name).trim().slice(0,80):user.name;
+      if(!name)return fail(400,'Thiếu tên nhân viên đăng kí lịch.');
+      if(!isAdminLike(user)&&b.name&&String(b.name).trim()!==user.name)
+        return fail(403,'Nhân viên chỉ đăng kí lịch cho chính mình.');
+      entries.push({name,
+        dept:isAdminLike(user)?String(b.dept||user.dept).slice(0,30):user.dept,
+        date,shift,code,modeKey,
+        form:String(b.form||'Tại công ty').slice(0,40),
+        mode:String(b.mode||b.form||'').slice(0,40),
+        hours:String(b.hours||'').slice(0,30)});
+    }
+    const saved=[];
+    for(const e of entries){
+      const old=w.schedule.find(x=>x.name===e.name&&x.date===e.date);
+      const rec={id:old?old.id:crypto.randomUUID(),...e,
+        at:now,updatedBy:user.name,source:'schedule-register'};
+      w.schedule=w.schedule.filter(x=>!(x.name===e.name&&x.date===e.date));
+      w.schedule.unshift(rec); saved.push(rec);
+    }
+    w.schedule=w.schedule.slice(0,5000);
+    wfLog(w,user,'schedule-register',
+      'Đăng kí lịch '+saved.map(x=>x.date).slice(0,3).join(', '),
+      saved.map(x=>x.name+' · '+(x.code||x.shift)).slice(0,3).join(' · '));
+    try{await connSaveAndWait();}
+    catch(e){return fail(503,'Chưa ghi bền được lịch vào Neon: '+e.message);}
+    return sendJson(req,res,201,{ok:true,record:saved[0]||null,records:saved,
+      durable:CONN_DURABLE&&connDurableReady,...wfPublic(w,user,data)});
   }
   if(act==='attendance'){
     const type=body.type==='out'?'out':'in';
@@ -4688,6 +4727,10 @@ async function handleWorkflow(req,res,url){
       for(const g of groups){
         let big=null,bigLen=0;
         for(const [k,v] of Object.entries(g)){
+          /* v98: không cắt khóa lịch khi snapshot quá trần —
+             cắt là lịch đăng kí biến mất sau tải lại. */
+          if(['calModes','wsCalModes','calRegistered','wsCalRegistered',
+            'scheduleWeek','workForms','shiftTimes','saleShiftCodes'].includes(k))continue;
           const len=JSON.stringify(v||'').length;
           if(len>bigLen){bigLen=len;big=k;}
         }
@@ -4746,6 +4789,27 @@ async function handleWorkflow(req,res,url){
       priv.fields=clean(body.fields||{},0);
       priv.updatedBy=user.name;priv.updatedAt=now;priv.deleted=false;
       delete payload.privateState;
+    }
+    /* v98: snapshot dùng chung là MỘT bản ghi toàn cục — lượt lưu
+       của người/màn khác với state cũ từng ghi đè mất lịch vừa
+       đăng kí. Khóa lịch nay gộp từng ô: ô mới thắng, ô vắng mặt
+       (state cũ/cắt payload) giữ nguyên giá trị máy chủ. Xóa giờ
+       của ngày Off đi qua bản ghi schedule-register riêng. */
+    if(collection==='shared-state'&&payload.state
+        &&rec.payload&&rec.payload.state){
+      const cur=rec.payload.state;
+      for(const k of ['calModes','wsCalModes','calRegistered',
+          'wsCalRegistered','shiftTimes','saleShiftCodes','workForms']){
+        const inc=payload.state[k],oldMap=cur[k];
+        if(oldMap&&typeof oldMap==='object'&&!Array.isArray(oldMap)){
+          payload.state[k]={...oldMap,
+            ...(inc&&typeof inc==='object'&&!Array.isArray(inc)?inc:{})};
+        }
+      }
+      if(cur.scheduleWeek&&typeof cur.scheduleWeek==='object'){
+        payload.state.scheduleWeek={...cur.scheduleWeek,
+          ...(payload.state.scheduleWeek||{})};
+      }
     }
     rec.payload=payload; rec.kind=String(body.kind||'').slice(0,80);
     rec.fields=clean(body.fields||{},0);

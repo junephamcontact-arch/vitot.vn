@@ -708,13 +708,33 @@
           badge:[deptLabel(a.dept),"blue"]};
       });
     }
-    if(Array.isArray(workflow.schedule)&&workflow.schedule.length
-        &&!rows("hr.schedule").length){
-      datasets["hr.schedule"]={rows:workflow.schedule.map(function(r){
-        return {name:r.name,dept:r.dept,date:r.date,shift:r.shift,
-          form:r.form,mode:r.form};
-      })};
-      applySchedule();
+    if(Array.isArray(workflow.schedule)&&workflow.schedule.length){
+      /* v98: bản ghi đăng kí lịch riêng (schedule-register, đã
+         chờ ghi bền Neon) là nguồn thắng snapshot dùng chung —
+         áp SAU snapshot, ghi đè đúng ô, kể cả xóa giờ ngày Off.
+         Trước đây chỉ áp khi hr.schedule rỗng nên lịch vừa đăng
+         kí bị snapshot/nguồn cũ trả về như cũ sau tải lại. */
+      state.wsCalModes=state.wsCalModes||{};
+      state.wsCalRegistered=state.wsCalRegistered||{};
+      state.calModes=state.calModes||{};
+      state.calRegistered=state.calRegistered||{};
+      state.saleShiftCodes=state.saleShiftCodes||{};
+      state.shiftTimes=state.shiftTimes||{};
+      workflow.schedule.forEach(function(r){
+        if(!r||!r.name||!/^\d{4}-\d{2}-\d{2}$/.test(String(r.date||"")))return;
+        var modeKey=["cty","online","parttime","off"].indexOf(r.modeKey)>=0
+          ?r.modeKey:/online/i.test(r.form||r.mode||"")?"online"
+          :/part/i.test(r.form||r.mode||"")?"parttime"
+          :/nghi|off/i.test(r.form||r.mode||"")?"off":"cty";
+        var key=deptKey(r.dept)+"|"+r.name+"|"+r.date;
+        state.wsCalModes[key]=modeKey;
+        state.wsCalRegistered[key]=true;
+        state.calModes[r.name+"|"+r.date]=modeKey;
+        state.calRegistered[r.name+"|"+r.date]=true;
+        if(r.code!==undefined)state.saleShiftCodes[r.name+"|"+r.date]=r.code||"";
+        if(r.hours)state.shiftTimes[r.name+"|"+r.date]=r.hours;
+        else if(modeKey==="off")delete state.shiftTimes[r.name+"|"+r.date];
+      });
     }
   }
   var SHARED_KEYS=["orders","weighTickets","saleTickets","stockIn","stockOut",
@@ -1048,16 +1068,21 @@
     "codPaid","shipSeq","shipProofBills","attendanceIn","checkedOut","tnLog",
     "tnClosed","ktOpen","commonAttIn","commonAttOut","dispatchSelected",
     "notifUnread"];
-  function clean(v,depth){
+  var SCHED_MAP_KEYS={calModes:1,wsCalModes:1,calRegistered:1,
+    wsCalRegistered:1,shiftTimes:1,saleShiftCodes:1,workForms:1};
+  function clean(v,depth,keyName){
     if(depth>8)return null;
     if(Array.isArray(v))return v.slice(0,500).map(function(x){
       return clean(x,depth+1);});
     if(v&&typeof v==="object"){
       var out={};
-      Object.keys(v).slice(0,300).forEach(function(k){
+      /* v98: map lịch nhiều nhân sự × nhiều ngày vượt 300 ô —
+         trần 300 cũ cắt mất đăng kí ở cuối map. */
+      Object.keys(v).slice(0,SCHED_MAP_KEYS[keyName]?3000:300)
+      .forEach(function(k){
         if(/pin|password|passwd|secret|token|hash|credential|api[_-]?key|pos[_-]?key|keylast/i.test(k)
            &&!/status/i.test(k))return;
-        out[k]=clean(v[k],depth+1);
+        out[k]=clean(v[k],depth+1,k);
       });
       return out;
     }
@@ -1072,7 +1097,7 @@
     });
     return out;
   }
-  function persist(kind,label,fields){
+  function persist(kind,label,fields,immediate){
     if(applying||!document.body.classList.contains("authed"))return;
     clearTimeout(saveTimer);
     saveTimer=setTimeout(function(){
@@ -1093,6 +1118,7 @@
         for(var gi=0;gi<groups.length&&!cut;gi++){
           var g=groups[gi]||{},big=null,bigLen=0;
           Object.keys(g).forEach(function(k){
+            if(SCHED_MAP_KEYS[k]||k==="scheduleWeek")return;
             var len=JSON.stringify(g[k]||"").length;
             if(len>bigLen){bigLen=len;big=k;}
           });
@@ -1133,8 +1159,11 @@
         if(typeof toast==="function")
           toast("err","Chưa lưu được: "+(e.message||e));
       });
-    },250);
+    },immediate?0:250);
   }
+  /* v98: lớp đăng kí lịch gọi lưu ngay, không chờ debounce —
+     tải lại ngay sau khi bấm cũng không mất lịch. */
+  window.vitotPersistSnapshot=persist;
   /* Đồng bộ chuỗi liên bộ phận vào workflow máy chủ (ngoài snapshot
      dùng chung): Sale tạo phiếu cân -> Kho cân -> Sale thấy kg;
      chấm công -> HCNS; Vận đơn gán ship -> Ship; Thu ngân nhận COD. */
