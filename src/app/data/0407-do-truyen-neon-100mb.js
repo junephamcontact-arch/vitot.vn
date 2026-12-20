@@ -27,7 +27,7 @@
   function panel(){
     if(typeof isAdminLike==="function"&&!isAdminLike())return "";
     load(false);
-    var h=setSub("Truyền dữ liệu app ↔ Neon · cảnh báo 100 MB/ngày mỗi Neon");
+    var h=setSub("Truyền dữ liệu app ↔ Neon · reset 00:00 mỗi ngày · cảnh báo 100 MB/ngày mỗi Neon");
     h+='<div class="vt-neon-transfer set-item">'
       +'<div class="vt-neon-transfer-head"><div>'
       +'<b>Đo thật từ máy chủ app</b><span>'

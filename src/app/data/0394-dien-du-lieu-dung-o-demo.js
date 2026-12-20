@@ -1575,7 +1575,7 @@
     loading=true;
     var keys=keysForDept();
     loadPromise=Promise.all([
-      window.vitotApiFetch("/api/data?keys="+encodeURIComponent(keys.join(","))+(force?"&force=1":""))
+      window.vitotApiFetch("/api/data?compact=1&keys="+encodeURIComponent(keys.join(","))+(force?"&force=1":""))
         .catch(function(){return {datasets:{}};}),
       window.vitotApiFetch("/api/workflow")
         .catch(function(){return null;}),
@@ -1586,6 +1586,10 @@
         :Promise.resolve(null)
     ]).then(function(res){
       var nextDatasets=(res[0]&&res[0].datasets)||{};
+      Object.keys(nextDatasets).forEach(function(k){var d=nextDatasets[k];
+        if(d&&d.rowsByTable&&(!Array.isArray(d.rows)||!d.rows.length))
+          d.rows=Object.keys(d.rowsByTable).reduce(function(a,t){
+            return a.concat(d.rowsByTable[t]||[]);},[]);});
       var nextUseful=Object.keys(nextDatasets).some(function(k){var d=nextDatasets[k];
         return d&&!d.missing&&((Array.isArray(d.rows)&&d.rows.length)
           ||Number(d.totalRows)>0||Number(d.orders)>0);});

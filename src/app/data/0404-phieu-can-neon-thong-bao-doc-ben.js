@@ -568,9 +568,15 @@
     };
   }
 
+  var lastWeighPoll=0;
   function tick(){
     if(!authed()||document.hidden)return;
-    loadWeigh();
+    /* v99: màn cân/Kho 4s giữ loa; màn khác Sale 10s, Admin 20s. */
+    var onWeigh=/can|kho/.test(String(state.screen||""));
+    var gap=onWeigh||state.dept==="kho"?4000
+      :state.dept==="sale"?10000:20000;
+    if(Date.now()-lastWeighPoll<gap)return;
+    lastWeighPoll=Date.now();loadWeigh();
   }
   function start(){
     if(!authed())return;
@@ -580,7 +586,7 @@
   setInterval(tick,4000);
   setInterval(function(){
     if(authed()&&!document.hidden)loadNotifs();
-  },20000);
+  },30000);
   document.addEventListener("visibilitychange",function(){
     if(!document.hidden)start();
   });

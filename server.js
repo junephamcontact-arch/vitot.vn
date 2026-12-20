@@ -132,7 +132,7 @@ async function neonTransferReport() {
       today:todayP, days7:period(d7), month:period(monthStart),
       warningPct:Math.round(todayP.total/(100*1024*1024)*1000)/10 });
   }
-  return { ok:true, measuredAt:new Date().toISOString(), today,
+  return { ok:true, measuredAt:new Date().toISOString(), today, resetAt:today+'T00:00:00+07:00', resetRule:'Reset mỗi ngày 00:00 Asia/Bangkok; số hôm nay chỉ tính day_key hôm nay, bền qua deploy trong vitot_transfer_metrics từng Neon.',
     warningLimitMb:100,
     note:'Số app đo từ byte SQL/tham số gửi và byte kết quả nhận ở máy chủ app; chưa gồm TLS/giao thức PostgreSQL và truyền nội bộ Neon. Mốc 100 MB/ngày mỗi Neon là cảnh báo vận hành của Vitot, không phải hạn mức Neon.',
     neonLimitNote:'Hạn mức Neon Free thật tính riêng theo từng dự án trên Neon Console (truyền dữ liệu tháng, dung lượng lưu và CU-hrs); thanh 100 MB không thay số Neon Console.',
@@ -3024,9 +3024,14 @@ async function neonHrDatasets(c, selected, wantedKeys) {
   const errors = [];
   for (const { sc, t, kind } of wanted) {
     try {
-      const cols = await neonQuery(c,
-        'SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 ORDER BY ordinal_position',
-        [t.schema, t.table], t.db || undefined);
+      const colKey=(c.id||'')+'|'+t.schema+'.'+t.table;
+      let cols=(neonSchemaColsCache.get(colKey)||{}).cols;
+      if(!cols||Date.now()-neonSchemaColsCache.get(colKey).at>900000){
+        cols = await neonQuery(c,
+          'SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 ORDER BY ordinal_position',
+          [t.schema, t.table], t.db || undefined);
+        neonSchemaColsCache.set(colKey,{at:Date.now(),cols});
+      }
       const allCols = cols.map(x => String(x.column_name));
       const safe = allCols.filter(hrSafeCol);
       if (!safe.length) continue;
@@ -3320,6 +3325,7 @@ function neonSafeRow(row, table) {
   }
   return out;
 }
+const neonSchemaColsCache=new Map();
 async function neonDeptRows(c, items, dept) {
   const priority = NEON_DEPT_PRIORITY[dept] || [];
   const ranked = items.slice().sort((a,b) => {
@@ -5373,14 +5379,20 @@ async function handleData(req, res, url) {
     }
   }
   if (wantOps) datasets['ops.today'] = opsToday(data, datasets, sources);
+  const sourceCounts = Object.fromEntries(['db.sale','db.kho','db.ship','db.nhanvien','hr.people']
+    .map(k => [k, datasets[k]
+      ? Math.max(Array.isArray(datasets[k].rows) ? datasets[k].rows.length : 0,
+          Number(datasets[k].totalRows) || 0) : 0]));
+  /* v99 compact: db.* rows trùng hệt rowsByTable; client tự dựng
+     rows từ rowsByTable, payload HTTP giảm khoảng một nửa phần db. */
+  if (url.searchParams.get('compact') === '1')
+    for (const k of Object.keys(datasets))
+      if (k.startsWith('db.') && datasets[k].rowsByTable) datasets[k].rows = [];
   const parts = bangkokParts();
   return sendJson(req, res, 200, {
     ok:true, connected:sources.some(s=>s.ok), datasets, sources,
     workflow: wfSummary(wfState(data)),
-    sourceCounts: Object.fromEntries(['db.sale','db.kho','db.ship','db.nhanvien','hr.people']
-      .map(k => [k, datasets[k]
-        ? Math.max(Array.isArray(datasets[k].rows) ? datasets[k].rows.length : 0,
-            Number(datasets[k].totalRows) || 0) : 0])),
+    sourceCounts,
     updatedAt:new Date().toISOString(),
     updatedLabel:String(parts.hour).padStart(2,'0')+':'+String(parts.minute).padStart(2,'0'),
     dateKey:parts.dateKey, cacheMs:DATA_CACHE_MS,

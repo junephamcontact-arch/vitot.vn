@@ -123,11 +123,12 @@
   }
   window.vitotLoadSchedulePolicy=loadPolicy;
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(function(){loadPolicy(true);});
-  /* Hỏi chính sách mỗi 4 giây: Admin khóa/mở ở máy khác thì
-     màn này tự khóa/sáng nút + form, không cần F5. */
+  /* v99: hỏi mỗi 15 giây khi tab hiện; máy chủ vẫn là chốt cuối
+     chặn ghi lịch lúc khóa nên không cần poll 4 giây mọi người. */
   setInterval(function(){
-    if(document.body.classList.contains("authed"))loadPolicy(true);
-  },4000);
+    if(!document.hidden&&document.body.classList.contains("authed"))
+      loadPolicy(true);
+  },15000);
   schedBannerHTML=function(){
     loadPolicy(false);
     if(!adminLike())return "";
