@@ -1,7 +1,7 @@
 "use strict";
-/* v87 (June 20/12/2026): Nhân viên đang làm không trắng.
-   Online thật theo heartbeat phiên đăng nhập; đường chấm công
-   rõ trong menu HCNS và nút ngay trên màn online. */
+/* v87/v89 (June 20/12/2026): Nhân viên đang làm không trắng.
+   Online thật theo heartbeat phiên đăng nhập. June đã tìm thấy
+   chức năng chấm công ở nơi khác nên HCNS không thêm menu trùng. */
 (function(){
   var presenceState={status:"loading",error:"",at:0,loading:false};
   var lastBeat=0,lastFetch=0,beatBusy=false;
@@ -81,9 +81,8 @@
     });
   }
 
-  /* Menu Admin/Giám đốc: HCNS có lối thẳng tới online + chấm công.
-     Trước đây chấm công nhân sự bị giấu trong Lương · Thưởng · Phạt
-     với tên Giám sát tính lương nên June không tìm thấy. */
+  /* Menu Admin/Giám đốc: HCNS chỉ thêm Nhân viên đang làm.
+     Chấm công đã có lối vào riêng, không tạo menu trùng. */
   try{
     var hcns=(DEPTS.admin.groups||[]).filter(function(g){
       return g[0]==="HCNS";
@@ -96,24 +95,10 @@
       };
       addAfter("hcns-nhan-su",
         ["nhan-vien-dang-lam","Nhân viên đang làm","users"]);
-      addAfter("nhan-vien-dang-lam",
-        ["giam-sat-cham-cong","Chấm công nhân sự","clock"]);
       DEPTS.giamdoc.groups=DEPTS.admin.groups;
-    }
-    if(typeof TREE_HUBS!=="undefined"&&TREE_HUBS["hcns-nhan-su"]
-        &&!TREE_HUBS["hcns-nhan-su"].items.some(function(x){
-          return x[0]==="giam-sat-cham-cong";
-        })){
-      TREE_HUBS["hcns-nhan-su"].items.splice(2,0,
-        ["giam-sat-cham-cong","Chấm công nhân sự","clock"]);
     }
     if(typeof TREE_SCREEN_GROUP!=="undefined"){
       TREE_SCREEN_GROUP["nhan-vien-dang-lam"]=3;
-      TREE_SCREEN_GROUP["giam-sat-cham-cong"]=3;
-    }
-    if(typeof TITLES!=="undefined"){
-      TITLES["admin:giam-sat-cham-cong"]="Chấm công nhân sự";
-      TITLES["giamdoc:giam-sat-cham-cong"]="Chấm công nhân sự";
     }
   }catch(e){}
 
@@ -138,7 +123,6 @@
         badge:["Đang online","green"],
         cat:deptCat(o.deptKey),
         acts:[
-          ["Xem chấm công","go","admin:giam-sat-cham-cong","primary","clock"],
           ["Xem nhân sự","go","admin:nhan-su","tinted","users"]
         ]
       };
@@ -151,16 +135,16 @@
           :error?"Chưa tải được nhân viên online"
           :"Chưa có nhân viên online",
         s:error?presenceState.error
-          :"Nhân viên đăng nhập app sẽ hiện tại đây · chấm công ở HCNS → Chấm công nhân sự",
+          :"Nhân viên đăng nhập app sẽ hiện tại đây",
         badge:[loading?"Đang tải":error?"Lỗi":"Trống",
           error?"red":loading?"amber":"grey"],
         cat:"all",
-        acts:[["Xem chấm công","go","admin:giam-sat-cham-cong","primary","clock"]]
+        acts:[]
       }];
     }
     return {
-      sub:"Đang online trên app · chấm công: HCNS → Chấm công nhân sự",
-      headActs:[["Xem chấm công","go","admin:giam-sat-cham-cong","primary","clock"]],
+      sub:"Đang online trên app",
+      headActs:[],
       items:items
     };
   }
