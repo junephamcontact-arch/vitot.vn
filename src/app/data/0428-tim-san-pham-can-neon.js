@@ -3,9 +3,11 @@
    Gốc: ô tìm chỉ đọc state.inventory (Sale không nạp) + 8 sản phẩm
    demo. Luồng cũ: sản phẩm POS kéo một lần về Neon
    (pos_stock_snapshot + sổ Kho), sau đó tìm trên Neon, không gọi
-   POS nữa. Lớp này tìm qua /api/legacy/kho/products?src=warehouse
-   (backend đọc snapshot Neon + sổ Kho, blind không lộ tồn cho Sale
-   ngoài số cân cần), gộp vào state.inventory rồi vẽ lại gợi ý. */
+   POS nữa. v2.201226.8 (Sale Tâm tìm Tôm hùm bông không ra):
+   src=warehouse chỉ có hàng ĐÃ nhập sổ Kho, sản phẩm có trong
+   danh mục Neon snapshot nhưng chưa nhập sổ thì mất. Nay tìm
+   song song cả hai nguồn Neon: sổ Kho (kèm tồn cân) + danh mục
+   snapshot (src=pos, blind che tồn), gộp trùng theo tên+mã. */
 (function(){
   var timer=null,seq=0,preloaded=false;
   function authed(){return document.body.classList.contains("authed")
@@ -13,28 +15,45 @@
   function merge(items){
     state.inventory=state.inventory||[];
     var by={};
-    state.inventory.forEach(function(x){by[x.prod]=x;});
+    state.inventory.forEach(function(x){
+      by[String(x.prod||"").toLowerCase()+"|"
+        +String(x.code||"").toLowerCase()]=x;});
     (items||[]).forEach(function(i){
       var name=i.label||i.name||"";if(!name)return;
-      var row=by[name]||{prod:name,min:0,checkedBy:"",
-        checkTime:"",history:[]};
+      var code=i.sampleCode||i.sku||i.code||"";
+      var key=name.toLowerCase()+"|"+String(code).toLowerCase();
+      var row=by[key]||by[name.toLowerCase()+"|"]
+        ||{prod:name,min:0,checkedBy:"",checkTime:"",history:[]};
+      row.prod=name;
       row.unit=i.unit||row.unit||"Kg";
-      row.code=i.sampleCode||i.sku||i.code||row.code||"";
+      row.code=code||row.code||"";
       row.warehouse=i.warehouse||row.warehouse||"";
       if(i.actualStock!=null){row.real=i.actualStock;row.qty=i.actualStock;}
       if(i.balance!=null)row.book=i.balance;
       if(row.real==null){row.real=0;row.qty=0;}
-      if(!by[name]){by[name]=row;state.inventory.push(row);}
+      if(!by[key]){by[key]=row;
+        if(state.inventory.indexOf(row)<0)state.inventory.push(row);}
     });
   }
   function search(q,input){
     if(!authed())return;
     var my=++seq;
-    window.vitotApiFetch("/api/legacy/kho/products?src=warehouse"
-      +"&blind=1&stock=1&limit=20&q="+encodeURIComponent(q||""))
-    .then(function(j){
+    var enc=encodeURIComponent(q||"");
+    Promise.all([
+      window.vitotApiFetch("/api/legacy/kho/products?src=warehouse"
+        +"&blind=1&stock=1&limit=20&q="+enc)
+        .catch(function(){return null;}),
+      window.vitotApiFetch("/api/legacy/kho/products?src=pos"
+        +"&blind=1&limit=20&q="+enc)
+        .catch(function(){return null;})
+    ]).then(function(all){
       if(my!==seq)return;
-      merge(j&&j.items);
+      window.__vtWeighProdDiag={q:q||"",
+        warehouse:all[0]&&all[0].items?all[0].items.length:null,
+        catalog:all[1]&&all[1].items?all[1].items.length:null,
+        at:Date.now()};
+      merge(all[0]&&all[0].items);
+      merge(all[1]&&all[1].items);
       if(input&&document.contains(input)
           &&typeof comboRenderMenu==="function"){
         var combo=input.closest("[data-prod-combo]");

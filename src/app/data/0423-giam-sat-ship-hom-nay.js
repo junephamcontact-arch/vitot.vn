@@ -129,9 +129,22 @@
         .catch(function(){return null;}),
       window.vitotApiFetch("/api/legacy/ship-history"+q
         +"&pageSize=100&page=1")
+        .catch(function(){return null;}),
+      /* v2.201226.8: chi tiết Đang giữ lấy riêng status=holding,
+         không bị 100 dòng lịch sử trang 1 đẩy mất. */
+      window.vitotApiFetch("/api/legacy/ship-history"+q
+        +"&status=holding&pageSize=100&page=1")
         .catch(function(){return null;})
     ]).then(function(all){
-      var data=build(all[0],all[1],all[2],period);
+      var histRows=((all[2]&&all[2].rows)||[]).slice();
+      var seenHist={};
+      histRows.forEach(function(o){
+        seenHist[String(o.id||o.orderId+"|"+o.shipName)]=1;});
+      ((all[3]&&all[3].rows)||[]).forEach(function(o){
+        var k=String(o.id||o.orderId+"|"+o.shipName);
+        if(!seenHist[k]){seenHist[k]=1;histRows.push(o);}
+      });
+      var data=build(all[0],all[1],{rows:histRows},period);
       var prev=cache[period];
       cache[period]=data;
       window.__vtShipMonDiag={period:period,from:r.from,to:r.to,
@@ -200,6 +213,14 @@
     window.shipMonVisible=shipMonVisible;
   }
   function outcomeOf(o){
+    /* v2.201226.8: tin trạng thái máy chủ suy ra (status) trước
+       snapshot posStatus cũ — dòng đang giữ mà pos_status chụp
+       cũ là 2/3 từng bị xếp sang cột khác, chi tiết Đang giữ trống. */
+    if(o.status==="holding")return"holding";
+    if(o.status==="unclaimed")return"cancelHold";
+    if(o.status==="pos-shipped")return"sent";
+    if(o.status==="pending-vandon"||o.status==="vandon-confirmed"
+        ||o.status==="pos-received")return"received";
     if(o.unclaimedAt)return"cancelHold";
     var ps=o.posStatus==null?null:Number(o.posStatus);
     if(ps===5)return"ret";
@@ -238,8 +259,30 @@
         return outcomeOf(o)==="received";});
       else list=hist.filter(function(o){
         return outcomeOf(o)===key;});
-      return{orders:list.map(function(o){
-          return detailOf(o,row.name);}),
+      var orders=list.map(function(o){return detailOf(o,row.name);});
+      if(key==="holding"||key==="total"){
+        /* Số Đang giữ còn cộng từ hồ POS đang nạp (build bước 3)
+           nên chi tiết phải gồm cả đơn hồ chưa kịp vào sổ. */
+        var seenCode={};
+        orders.forEach(function(o){seenCode[String(o.code)]=1;});
+        (typeof state!=="undefined"?(state.orders||[]):[])
+          .forEach(function(o){
+            if(!o||canon(o.ship)!==row.name)return;
+            if(["dong","cho","sent"].indexOf(o.stage)<0)return;
+            if(seenCode[String(o.code)])return;
+            seenCode[String(o.code)]=1;
+            orders.push({code:String(o.code),cust:o.cust||"",
+              phone:o.phone||"",addr:o.addr||"",items:o.items||[],
+              note:o.note||"",result:o.posStatus||"Đang giữ",
+              cod:num(o.cod),fee:num(o.fee),
+              feeText:o.fee==null?"Chưa phát sinh"
+                :(typeof fmtMoney==="function"
+                  ?fmtMoney(num(o.fee)):String(o.fee)),
+              owner:row.name,assignedBy:"",packedBy:"",
+              sale:o.sale||""});
+          });
+      }
+      return{orders:orders,
         totalCount:key==="cod"||key==="fee"
           ?list.length:(row&&row[key]!=null?row[key]:list.length),
         row:row};

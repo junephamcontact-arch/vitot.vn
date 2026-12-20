@@ -208,7 +208,7 @@ function handleAct(kind,arg,label,el){
       +'<li><b>Làm mới dữ liệu:</b> bấm icon <b>làm mới</b> cạnh bóng đèn hướng dẫn để cập nhật đơn mới nhất, vẫn ở nguyên tab đang xem.</li>'
       +'<li><b>Nhận trực tiếp bằng quét QR:</b> dùng nút <b>Quét mã</b> ở tab giữa, quét đúng mã đơn là đơn vào <b>Đơn của tôi</b>, <b>không cần chụp ảnh</b>; 4 nút xác nhận POS hiện ngay.</li>'
       +'<li><b>Giữ đơn:</b> ở <b>Đang đóng hàng</b> hoặc <b>Chờ chuyển hàng</b>, bấm <b>Giữ đơn</b> là đơn sang <b>Đơn của tôi</b> nhưng chưa hiện nút thao tác, chỉ có nút <b>Chụp ảnh đơn hàng</b> và icon <b>×</b> hủy giữ.</li>'
-      +'<li><b>Chụp ảnh đơn hàng:</b> với đơn giữ, chụp hoặc tải ảnh đơn hàng rồi bấm <b>Lưu ảnh đơn hàng</b>; ảnh lưu xong 4 nút xác nhận POS hiện ngay.</li>'
+      +'<li><b>Chụp ảnh đơn hàng:</b> với đơn giữ, chụp hoặc tải ảnh đơn hàng là 4 nút xác nhận POS hiện luôn, không chờ lưu ảnh; ảnh tải nền gắn sau.</li>'
       +'<li><b>Thông tin khách:</b> tên khách, địa chỉ và ghi chú hiện đầy đủ ngay trên thẻ đơn; bấm <b>SĐT xanh</b> để gọi khách.</li><li><b>Sản phẩm:</b> tên sản phẩm ẩn trên thẻ cho gọn, bấm dòng <b>Sản phẩm (n món)</b> để mở danh sách và số lượng, bấm lại để thu vào.</li>'
       +'<li><b>Ghi chú:</b> ghi chú của đơn hiện đầy đủ dưới dòng Sản phẩm trên nền vàng. Đơn không có ghi chú thì không hiện dòng này.</li>'
       +'<li><b>Xếp theo chuyến:</b> kéo tay cầm <b>6 chấm</b> ở mép trái thẻ lên/xuống để đổi thứ tự, hoặc bấm mũi tên <b>lên/xuống</b> dưới tay cầm. Số tròn xanh là thứ tự giao ở Đơn của tôi, thứ tự giữ nguyên khi chuyển tab qua lại.</li>'

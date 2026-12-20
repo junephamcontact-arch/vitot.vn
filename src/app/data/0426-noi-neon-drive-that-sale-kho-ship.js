@@ -50,7 +50,7 @@
     if(o&&o.posStatus){ if(typeof openPosBlocked==="function")openPosBlocked(o); return; }
     if(!o||!(window.vitotShipResultReady&&window.vitotShipResultReady(o))){
       toast("err",o&&window.vitotShipProofRequired&&window.vitotShipProofRequired(o)
-        ?"Đơn giữ bằng nút Giữ đơn chưa có ảnh đã lưu — chụp ảnh lưu xong mới xác nhận được"
+        ?"Đơn giữ bằng nút Giữ đơn chưa chụp ảnh — chụp ảnh là xác nhận được ngay"
         :"Đơn chưa đủ điều kiện xác nhận POS");return;
     }
     openModal(label+" đơn "+code,"Xác nhận kết quả giao hàng? Ghi thẳng POS + sổ Ship.",
@@ -59,8 +59,12 @@
       "Xác nhận",function(){
         var ok=document.getElementById("modalOk");
         if(ok){ok.disabled=true;ok.textContent="Đang ghi POS…";}
-        api("/api/legacy/ship-pos/confirm",{orderId:Number(code)})
+        proofSignalWait(code).then(function(signalOk){
+          if(!signalOk){closeModal();render();return null;}
+          return api("/api/legacy/ship-pos/confirm",{orderId:Number(code)});
+        })
         .then(function(j){
+          if(!j)return;
           closeModal();
           if(typeof completeOrder==="function")completeOrder(o,label,"",o.cod);
           toast(j&&j.verified?"ok":"info",j&&j.verified
@@ -75,7 +79,7 @@
     if(o&&o.posStatus){ if(typeof openPosBlocked==="function")openPosBlocked(o); return; }
     if(!o||!(window.vitotShipResultReady&&window.vitotShipResultReady(o))){
       toast("err",o&&window.vitotShipProofRequired&&window.vitotShipProofRequired(o)
-        ?"Đơn giữ bằng nút Giữ đơn chưa có ảnh đã lưu — chụp ảnh lưu xong mới xác nhận được"
+        ?"Đơn giữ bằng nút Giữ đơn chưa chụp ảnh — chụp ảnh là xác nhận được ngay"
         :"Đơn chưa đủ điều kiện xác nhận POS");return;
     }
     var outcome=label==="Hủy"?"cancel":label==="Hoàn 1 phần"?"partial":"return";
@@ -99,9 +103,13 @@
         }
         var ok=document.getElementById("modalOk");
         if(ok){ok.disabled=true;ok.textContent="Đang ghi POS…";}
-        api("/api/legacy/ship-pos/outcome",
-          {orderId:Number(code),outcome:outcome,reason:v.reason,codCollected:codGot})
+        proofSignalWait(code).then(function(signalOk){
+          if(!signalOk){closeModal();render();return null;}
+          return api("/api/legacy/ship-pos/outcome",
+            {orderId:Number(code),outcome:outcome,reason:v.reason,codCollected:codGot});
+        })
         .then(function(j){
+          if(!j)return;
           closeModal();
           if(typeof completeOrder==="function")completeOrder(o,label,v.reason,codGot);
           toast(j&&j.verified?"ok":"info",j&&j.verified
@@ -113,12 +121,86 @@
   }
 
 
-  /* v2.201226.5: Giữ đơn -> chụp ảnh thật, nén nhanh, gửi nhị phân
-     tới bill-photo proof=1; chỉ khi Drive/Neon lưu xong và backend
-     proofConfirmed mới mở 4 nút. Quét trực tiếp không qua đây. */
+  /* v2.201226.8 (June 20/12/2026): Giữ đơn -> CHỤP ẢNH LÀ MỞ LUÔN
+     4 nút xác nhận POS, không chờ lưu Drive. Chụp/chọn ảnh xong:
+     mở nút ngay trên thẻ, gửi tín hiệu nhẹ proof-captured song
+     song với nén + tải ảnh nền (thử lại 3 lần) gắn Drive/Neon sau,
+     kể cả Ship đã xác nhận xong. Bấm kết quả chỉ chờ tín hiệu
+     proof-captured (nhẹ), tuyệt đối không chờ ảnh tải xong.
+     Quét trực tiếp không qua đây. */
+  var proofPendingJobs={};
+  function proofSignalWait(code){
+    var job=proofPendingJobs[String(code)];
+    if(!job||!job.signal)return Promise.resolve(true);
+    return job.signal.then(function(ok){return ok!==false;},
+      function(){return false;});
+  }
+  function startShipProofBackground(o,file){
+    var code=String(o.code);
+    o.photo=true;o.picked=true;o.proofRequired=false;
+    o.resultReady=true;o.proofPending=true;
+    o.proofAt=o.proofAt||new Date().toISOString();
+    var job={file:file,signal:null,upload:null};
+    proofPendingJobs[code]=job;
+    job.signal=api("/api/legacy/ship-pos/proof-captured",
+      {orderId:Number(code)}).then(function(j){
+        if(j&&j.proofAt)o.proofAt=j.proofAt;
+        return true;
+      }).catch(function(e){
+        /* Máy chủ từ chối thật (Kho chưa đóng xong / không còn giữ):
+           khóa nút lại, báo rõ — không mở oan. */
+        delete proofPendingJobs[code];
+        o.photo=false;o.picked=false;o.proofRequired=true;
+        o.resultReady=false;o.proofPending=false;o.proofAt="";
+        err(e,"Chưa mở được xác nhận đơn "+code);
+        render();
+        return false;
+      });
+    var attempt=0;
+    var uploadOnce=function(){
+      attempt++;
+      var compress=window.vitotCompressPhoto
+        ?window.vitotCompressPhoto(file):Promise.resolve(file);
+      return compress.then(function(blob){
+        return fetch("/api/legacy/ship-pos/bill-photo?orderId="
+          +encodeURIComponent(code)+"&proof=1",{method:"POST",
+          credentials:"same-origin",
+          headers:{"x-vitot-request":"1","Content-Type":blob.type||file.type},
+          body:blob});
+      }).then(function(r){
+        return r.json().catch(function(){return {};}).then(function(j){
+          if(!r.ok||j.ok===false)throw new Error(j.error||("Máy chủ trả lỗi "+r.status));
+          return j;
+        });
+      });
+    };
+    var uploadWithRetry=function(){
+      return uploadOnce().catch(function(e){
+        if(attempt>=3)throw e;
+        return new Promise(function(res){
+          setTimeout(res,attempt===1?1500:4000);
+        }).then(uploadWithRetry);
+      });
+    };
+    job.upload=uploadWithRetry().then(function(j){
+      o.proofPending=false;
+      if(j&&j.id)o.proofPhotoId=j.id;
+      if(proofPendingJobs[code]===job)delete proofPendingJobs[code];
+      toast("ok","Ảnh đơn "+code+" đã lưu Drive");
+      render();reloadAll();
+      return j;
+    }).catch(function(e){
+      o.proofPending=false;o.proofUploadFailed=true;
+      if(proofPendingJobs[code]===job)delete proofPendingJobs[code];
+      toast("err","Ảnh đơn "+code+" chưa tải được lên Drive — nút xác nhận vẫn mở, chụp lại ảnh trong Ảnh bill khi có mạng");
+      render();
+      return null;
+    });
+    job.upload.catch(function(){});
+    return job;
+  }
   function openShipProofPhoto(o){
     if(!o)return;
-    var file=null,url="";
     var body='<div class="d-row"><span>Khách</span><b>'+esc(o.cust||"")+" · "+esc(o.phone||"")+"</b></div>"
       +'<div class="d-row"><span>COD cần thu</span><b>'+esc(fmtMoney(o.cod))+"</b></div>"
       +'<div class="photo-box" id="vtShipProofBox" style="margin-top:10px"><div id="vtShipProofInner">'
@@ -129,35 +211,8 @@
       +'<input type="file" id="vtShipProofCaptureInput" accept="image/*" capture="environment" hidden>'
       +'<input type="file" id="vtShipProofUploadInput" accept="image/*" hidden>';
     openModal("Chụp ảnh đơn hàng "+o.code,
-      "Ảnh lưu xong mới mở 4 nút xác nhận POS",body,"Lưu ảnh đơn hàng",function(){
-        if(!file){toast("err","Chưa chụp ảnh đơn hàng — chưa mở nút xác nhận");return;}
-        var ok=document.getElementById("modalOk");
-        if(ok){ok.disabled=true;ok.textContent="Đang lưu ảnh…";}
-        var compress=window.vitotCompressPhoto
-          ?window.vitotCompressPhoto(file):Promise.resolve(file);
-        compress.then(function(blob){
-          return fetch("/api/legacy/ship-pos/bill-photo?orderId="
-            +encodeURIComponent(o.code)+"&proof=1",{method:"POST",
-            credentials:"same-origin",
-            headers:{"x-vitot-request":"1","Content-Type":blob.type||file.type},
-            body:blob});
-        }).then(function(r){
-          return r.json().catch(function(){return {};}).then(function(j){
-            if(!r.ok||j.ok===false)throw new Error(j.error||("Máy chủ trả lỗi "+r.status));
-            return j;
-          });
-        }).then(function(j){
-          if(!j.proofConfirmed&&!j.picked)
-            throw new Error("Ảnh đã lưu nhưng chưa xác nhận được đơn — tải lại hồ Ship");
-          o.photo=true;o.picked=true;o.proofRequired=false;o.resultReady=true;
-          o.proofPhotoId=j.id||o.proofPhotoId;o.proofAt=new Date().toISOString();
-          closeModal();render();
-          toast("ok","Đã lưu ảnh đơn "+o.code+" — 4 nút xác nhận POS đã mở");
-          reloadAll();
-        }).catch(function(e){
-          if(ok){ok.disabled=false;ok.textContent="Lưu ảnh đơn hàng";}
-          err(e,"Chưa lưu được ảnh đơn "+o.code);
-        });
+      "Chụp xong mở luôn 4 nút xác nhận POS — ảnh tải nền",body,"Đóng",function(){
+        closeModal();
       });
     function bind(){
       var c=document.getElementById("vtShipProofCapture"),
@@ -169,16 +224,10 @@
       var f=input.files&&input.files[0];if(!f)return;
       if(f.type&&f.type.indexOf("image/")!==0){
         toast("err","Ảnh chưa đúng định dạng, chụp hoặc tải ảnh khác");return;}
-      file=f;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);
-      var box=document.getElementById("vtShipProofBox"),
-          inner=document.getElementById("vtShipProofInner");
-      if(box)box.className="photo-box done";
-      if(inner)inner.innerHTML='<img class="proof-preview" src="'+url
-        +'" alt="Ảnh đơn hàng '+esc(o.code)+'"><div>Đã có ảnh đơn hàng</div>'
-        +'<div class="proof-actions"><button type="button" class="btn tinted sm" id="vtShipProofCapture">'
-        +ic("camera")+'Chụp lại</button><button type="button" class="btn gray sm" id="vtShipProofUpload">'
-        +ic("img")+'Tải ảnh khác</button></div>';
-      bind();
+      /* Chụp xong: mở 4 nút ngay, đóng hộp, ảnh tải nền gắn sau. */
+      startShipProofBackground(o,f);
+      closeModal();render();
+      toast("ok","Đã chụp ảnh đơn "+o.code+" — 4 nút xác nhận POS đã mở, ảnh đang tải nền");
     }
     bind();
     document.getElementById("vtShipProofCaptureInput").addEventListener("change",function(){onFile(this);});

@@ -1004,7 +1004,7 @@ function shipCard(o,idx,total){
   var posNo=(idx||0)+1, posTotal=total||1;
   var showResult=mine&&!watch&&(window.vitotShipResultReady
     ?window.vitotShipResultReady(o)
-    :Number(o.posStatusCode)===2); /* v2.201226.5 quét 9 mở ngay; giữ đơn chờ ảnh */
+    :Number(o.posStatusCode)===2); /* v2.201226.8 quét 9 mở ngay; giữ đơn chụp ảnh mở luôn, ảnh tải nền */
   var h='<div class="card ship-card'+(mine?" has-unhold":"")+'" data-ship-code="'+esc(o.code)+'">'
     +'<div class="ship-rail"><span class="ship-seq" aria-hidden="true">'+posNo+'</span>'
     +'<button type="button" class="ship-drag" data-ship-drag aria-label="Kéo để sắp xếp đơn '+esc(o.code)+' theo chuyến, đang ở vị trí '+posNo+'/'+posTotal+'" title="Kéo lên/xuống để xếp theo chuyến">'+ic("grip")+'</button>'
@@ -1019,6 +1019,8 @@ function shipCard(o,idx,total){
     +shipItemsHTML(o)
     +shipNoteHTML(o)
     +shipSaleHTML(o)
+    +(o.proofPending?'<div class="ship-sale">'+ic("camera","xs")
+      +'<span>Ảnh đang tải nền</span></div>':"")
     +(watch&&o.ship?'<div class="ship-sale">'+ic("truck","xs")
       +'<span>Ship đang giữ: <b>'+esc(o.ship)+'</b></span></div>':"")
     +'<div class="ship-cod"><span>COD cần thu'+(o.paid?" · đã thanh toán":"")+'</span><b>'+esc(fmtMoney(o.cod))+'</b></div>'
@@ -1036,6 +1038,13 @@ function shipCard(o,idx,total){
   }
   else if(Number(o.posStatusCode)===8){
     h+='<button type="button" class="btn gray" disabled>Chờ đóng hàng xong</button>';
+  }
+  else if(o.posStatus){
+    /* v2.201226.8: POS đã sang trạng thái khác 8/9/2 thì không
+       hiện Chụp ảnh/nút kết quả bấm vào mới lỗi; báo rõ trạng
+       thái để Ship/Vận đơn xử lí, X hủy giữ vẫn còn. */
+    h+='<button type="button" class="btn gray" disabled>POS: '
+      +esc(o.posStatus)+' — báo Vận đơn</button>';
   }
   else if(window.vitotShipProofRequired&&window.vitotShipProofRequired(o)){
     h+=actBtn(["Chụp ảnh","ship-confirm-photo",o.code,"primary","camera"],true);
@@ -1061,7 +1070,7 @@ CUSTOM.shipOrders=function(){
     }).join("")+'</div>';
   var list=shipPool(state.shipTab);
   if(!list.length) h+='<div class="empty"><span class="chip grey">'+ic("receipt")+'</span><b>Chưa có đơn ở mục này</b><p>'
-    +(state.shipTab==="mine"?"Quét trực tiếp đơn Chờ chuyển hàng là 4 nút xác nhận POS hiện ngay. Bấm Giữ đơn thì chụp ảnh lưu xong mới hiện 4 nút.":"Đơn mới sẽ hiện tại đây khi Kho đóng xong.")
+    +(state.shipTab==="mine"?"Quét trực tiếp đơn Chờ chuyển hàng là 4 nút xác nhận POS hiện ngay. Bấm Giữ đơn thì chụp ảnh là hiện luôn 4 nút, ảnh tải nền.":"Đơn mới sẽ hiện tại đây khi Kho đóng xong.")
     +'</p></div>';
   else h+='<div class="ship-list" data-ship-list="'+state.shipTab+'">'+list.map(function(o,i){return shipCard(o,i,list.length);}).join("")+'</div>';
   return h;

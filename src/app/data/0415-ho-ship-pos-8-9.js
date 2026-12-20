@@ -60,6 +60,7 @@
       createdAt:o.createdAt||"",day:"today",history:o.history||[],
       receive:o.claimMethod==="scan"?"qr":ship?"hold":"",photo:!!(o.proofPhotoId||o.proofAt),
       claimMethod:o.claimMethod||"",proofRequired:!!o.proofRequired,
+      proofPending:!!o.proofPending,
       resultReady:!!o.resultReady,proofAt:o.proofAt||"",
       proofPhotoId:o.proofPhotoId||"",holdStage:o.holdStage||"",
       holder:o.holder||null,infoMissing:!!o.infoMissing};
@@ -76,6 +77,13 @@
     if(!card.history.length&&old.history&&old.history.length)
       card.history=old.history;
     if(old.photo&&!card.proofPhotoId)card.photo=true;
+    /* v2.201226.8: đã chụp, ảnh đang tải nền — lượt nạp hồ mới
+       không được khóa lại 4 nút đang mở. */
+    if(old.proofPending&&!card.proofPhotoId){
+      card.proofPending=true;card.photo=true;card.picked=true;
+      card.resultReady=true;card.proofRequired=false;
+      if(!card.proofAt)card.proofAt=old.proofAt||"";
+    }
     if(!card.claimMethod&&old.claimMethod)card.claimMethod=old.claimMethod;
     if(old.resultReady&&card.posStatusCode===old.posStatusCode)card.resultReady=true;
     if(card.resultReady)card.proofRequired=false;
@@ -135,7 +143,7 @@
       if(!o.code||seen[o.code])return;seen[o.code]=1;fresh.push(o);
     });
     var nextSig=JSON.stringify(fresh.map(function(o){
-      return [o.code,o.stage,o.posStatusCode,o.picked,o.photo,o.claimMethod,o.proofRequired,o.resultReady,o.ship,o.cod,o.phone,o.cust,o.addr,
+      return [o.code,o.stage,o.posStatusCode,o.picked,o.photo,o.claimMethod,o.proofRequired,o.proofPending,o.resultReady,o.ship,o.cod,o.phone,o.cust,o.addr,
         JSON.stringify(o.items||[])];}));
     var keep=(state.orders||[]).filter(function(o){
       return o.stage==="done"&&!seen[o.code];});
@@ -210,7 +218,7 @@
     if(st!==9&&st!==2)return false;
     if(o.resultReady)return true;
     if(o.claimMethod==="scan")return !!o.picked;
-    if(o.claimMethod==="reserve")return !!(o.picked&&(o.photo||o.proofPhotoId||o.proofAt));
+    if(o.claimMethod==="reserve")return !!(o.picked&&(o.photo||o.proofPhotoId||o.proofAt||o.proofPending));
     return st===2&&!!o.picked;
   };
   window.vitotShipProofRequired=function(o){
@@ -261,7 +269,7 @@
         if(typeof syncDeptSeg==="function")syncDeptSeg();
         if(typeof renderScreen==="function")renderScreen();
         if(typeof toast==="function")toast("ok",(reserve||(j&&j.proofRequired))
-          ?"Đã giữ đơn "+id+" — chụp ảnh lưu xong mới mở 4 nút xác nhận"
+          ?"Đã giữ đơn "+id+" — chụp ảnh là mở luôn 4 nút xác nhận"
           :"Đã quét nhận đơn "+id+" — 4 nút xác nhận POS đã mở");
         return load(true).then(function(){return true;});
       }).catch(function(e){

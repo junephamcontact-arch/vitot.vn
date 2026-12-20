@@ -31,7 +31,7 @@ function holdShipOrder(o,viaScan){
     o.cust+" · COD "+fmtMoney(o.cod));
   toast("ok",viaScan
     ?MY_SHIP+" đã quét nhận đơn "+o.code+" — 4 nút xác nhận POS đã mở"
-    :MY_SHIP+" đã giữ đơn "+o.code+" — chụp ảnh lưu xong mới mở 4 nút xác nhận");
+    :MY_SHIP+" đã giữ đơn "+o.code+" — chụp ảnh là mở luôn 4 nút xác nhận");
   renderScreen();
 }
 function openShipConfirmPhoto(o){
@@ -46,9 +46,9 @@ function openShipConfirmPhoto(o){
     +'<input type="file" id="proofCaptureInput" accept="image/*" capture="environment" hidden>'
     +'<input type="file" id="proofUploadInput" accept="image/*" hidden>';
   openModal("Chụp ảnh đơn hàng "+o.code,
-    "Ảnh lưu xong mới mở 4 nút xác nhận POS",
-    body,"Lưu ảnh đơn hàng",function(){
-      if(!proof.done){ toast("err","Chưa chụp ảnh đơn hàng — chưa hiện nút thao tác"); return; }
+    "Chụp xong mở luôn 4 nút xác nhận POS — ảnh tải nền",
+    body,"Đóng",function(){
+      if(!proof.done){ closeModal(); return; }
       o.photo=true; o.picked=true; state.shipTab="mine"; /* POS 2 mới hiện Đã nhận */
       state.shipProofBills=state.shipProofBills.filter(function(b){return b[0]!==o.code;});
       state.shipProofBills.unshift([o.code,"Vừa xong",proof.url,"bill-"+Date.now()+"-"+Math.random().toString(36).slice(2,8)]);
@@ -56,7 +56,7 @@ function openShipConfirmPhoto(o){
         o.cust+" · "+(o.state||"Chờ chuyển hàng")+" · COD "+fmtMoney(o.cod));
       pushActivity(MY_SHIP,"Chụp ảnh đơn hàng "+o.code,o.cust+" · "+(o.state||"Chờ chuyển hàng"));
       closeModal();
-      toast("ok",MY_SHIP+" đã lưu ảnh đơn hàng "+o.code+" — 4 nút xác nhận POS đã mở");
+      toast("ok",MY_SHIP+" đã chụp ảnh đơn hàng "+o.code+" — 4 nút xác nhận POS đã mở");
       renderScreen();
     });
   function pick(input){ input.value=""; input.click(); }
@@ -69,6 +69,8 @@ function openShipConfirmPhoto(o){
     if(file.type&&file.type.indexOf("image/")!==0){ toast("err","Ảnh chưa đúng định dạng, chụp hoặc tải ảnh khác"); return; }
     if(proof.url) URL.revokeObjectURL(proof.url);
     proof.url=URL.createObjectURL(file); proof.done=true;
+    /* v2.201226.8: chụp xong mở luôn 4 nút, ảnh tải nền gắn sau. */
+    o.photo=true; o.picked=true; o.proofRequired=false; o.resultReady=true; o.proofPending=true;
     $("proofBox").className="photo-box done";
     $("proofInner").innerHTML='<img class="proof-preview" src="'+proof.url+'" alt="Ảnh đơn hàng '+esc(o.code)+'">'
       +'<div>Đã có ảnh đơn hàng</div>'
