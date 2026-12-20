@@ -13262,6 +13262,18 @@ function readBody(req) {
     req.on('error', reject);
   });
 }
+function readRawBody(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0;
+    req.on('data', c => {
+      size += c.length;
+      if (size > (maxBytes || 3 * 1024 * 1024)) { reject(new Error('Ảnh gửi lên quá lớn.')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
 function sessionUserFromToken(t, userActivity) {
   if (!t) return null;
   const key = tokenHash(t); // .89: Map phiên khoá bằng token_hash
@@ -22033,17 +22045,29 @@ async function adminRevFlows(tk) {
     }
   }
   if (p === '/api/drive/photo' && method === 'POST') {
-    const b = await readBody(req);
+    /* v96: nhận Blob nhị phân trực tiếp (không base64 +33%),
+       vẫn nhận JSON dataUrl của client cũ chưa cập nhật. */
+    const rawMime = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    const isRaw = ['image/jpeg', 'image/png', 'image/webp'].includes(rawMime);
+    const b = isRaw
+      ? { kind: url.searchParams.get('kind') || '', ref: url.searchParams.get('ref') || '' }
+      : await readBody(req);
     const category = driveCategoryOf(String(b.kind || b.category || '').trim());
     if (!category) return send(res, 400, { error: 'Loại ảnh Drive không hợp lệ.' });
     if (!canUploadDriveCategory(user, category))
       return send(res, 403, { error: 'Tài khoản chưa có quyền tải loại ảnh này.' });
-    const m = String(b.dataUrl || '').match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
-    if (!m) return send(res, 400, { error: 'Ảnh không đúng định dạng.' });
-    const mime = m[1].toLowerCase();
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime))
-      return send(res, 400, { error: 'Chỉ nhận ảnh JPEG, PNG hoặc WebP.' });
-    const buf = Buffer.from(m[2], 'base64');
+    let mime, buf;
+    if (isRaw) {
+      mime = rawMime;
+      buf = await readRawBody(req, 3 * 1024 * 1024).catch(() => Buffer.alloc(0));
+    } else {
+      const m = String(b.dataUrl || '').match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
+      if (!m) return send(res, 400, { error: 'Ảnh không đúng định dạng.' });
+      mime = m[1].toLowerCase();
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime))
+        return send(res, 400, { error: 'Chỉ nhận ảnh JPEG, PNG hoặc WebP.' });
+      buf = Buffer.from(m[2], 'base64');
+    }
     if (!buf.length) return send(res, 400, { error: 'Ảnh rỗng.' });
     if (buf.length > 2.5 * 1024 * 1024)
       return send(res, 400, { error: 'Ảnh quá lớn (tối đa 2,5MB). Hãy chụp/chọn ảnh nhỏ hơn.' });
@@ -22062,7 +22086,7 @@ async function adminRevFlows(tk) {
         viewUrl: `/api/legacy/photo-file?kind=${encodeURIComponent(category)}&fileId=${encodeURIComponent(up.id)}&size=view`,
         folderId, folderName: DRIVE_CATEGORY_DEFS[category].name,
         folderPath: DRIVE_APP_ROOT_NAME + ' / ' + DRIVE_CATEGORY_DEFS[category].name,
-        publicSharing: false });
+        publicSharing: false, bytes: buf.length });
     } catch (e) {
       return send(res, 400, { error: 'Tải ảnh lên Google Drive thất bại: ' + e.message });
     }
