@@ -335,8 +335,29 @@
       if(v)startUpdate(v);
     },400);
   }
+  /* v2.201226.14: Admin tắt "Cập nhật ngay khi có bản mới"
+     (runtime-policy instantUpdate=false) thì không tự tải lại
+     giữa ca; bản mới chỉ vào khi người dùng tự tải lại trang.
+     Chưa nạp được policy thì giữ hành vi cũ (cập nhật ngay). */
+  function instantUpdateOff(){
+    var pol=window.__vtRuntimePolicy;
+    return !!(pol&&pol.instantUpdate===false);
+  }
+  var policyWaitTries=0;
   function startUpdate(serverVersion){
     if(updating||serverVersion===closedUpdateVersion)return;
+    if(instantUpdateOff())return;
+    /* Đã đăng nhập mà policy chưa nạp xong: chờ tối đa ~10 giây
+       để không tự tải lại oan khi Admin đã tắt cập nhật ngay.
+       Policy lỗi hẳn thì sau đó giữ hành vi cũ. */
+    if(!window.__vtRuntimePolicy
+        &&document.body.classList.contains("authed")
+        &&policyWaitTries<5){
+      policyWaitTries++;
+      later(function(){startUpdate(serverVersion);},2000);
+      return;
+    }
+    policyWaitTries=0;
     var admin=adminLikeState();
     if(admin===null){waitAuthThenUpdate(serverVersion);return;}
     userClosed=false;

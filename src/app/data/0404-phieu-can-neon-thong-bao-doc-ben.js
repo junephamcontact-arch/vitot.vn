@@ -59,6 +59,11 @@
     }catch(e){return Promise.resolve(false);}
   }
   function speak(text){
+    /* v2.201226.14: Admin tắt Loa Kho báo phiếu cân
+       (runtime-policy weighSpeaker=false) thì loa cân im hẳn,
+       kể cả tiếng bíp; banner/toast phiếu cân vẫn hiện. */
+    var pol=window.__vtRuntimePolicy;
+    if(pol&&pol.weighSpeaker===false)return false;
     beep();
     try{
       if(window.speechSynthesis){

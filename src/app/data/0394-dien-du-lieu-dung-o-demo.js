@@ -1645,6 +1645,19 @@
             }
           });
         });
+        /* v2.201226.14: IP nội bộ hiện từ state.ipAllowlist,
+           công đoạn/định mức hiện từ khoSettings — nạp đúng
+           hai nơi giao diện đọc, không để mẫu cũ thắng. */
+        var sec0=sysSet.settings.security||{};
+        if(Array.isArray(sec0.ipAllowlist))
+          state.ipAllowlist=JSON.parse(JSON.stringify(sec0.ipAllowlist));
+        var biz0=sysSet.settings.business||{};
+        state.khoSettings=state.khoSettings||{};
+        if(Array.isArray(biz0.stages))
+          state.khoSettings.stages=JSON.parse(JSON.stringify(biz0.stages));
+        if(Array.isArray(biz0.norms))
+          state.khoSettings.norms=JSON.parse(JSON.stringify(biz0.norms));
+        if(sysSet.myIp)window.__vtSettingsMyIp=String(sysSet.myIp);
         try{ if(typeof syncSettingsDraftFromSaved==="function")
           syncSettingsDraftFromSaved(); }catch(e){}
       }

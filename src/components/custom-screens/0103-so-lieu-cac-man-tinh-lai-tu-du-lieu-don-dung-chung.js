@@ -64,9 +64,9 @@ CUSTOM.adminKho=function(){
    mục hành động (Kết nối, Cá nhân) áp dụng ngay khi bấm. */
 var SET_BLOCKS={
   "ket-noi":{label:"Kết nối",keys:[]},
-  "bao-mat":{label:"Bảo mật",keys:["blockForeignIp","ipDept_sale","ipDept_kho","ipDept_vandon","ipDept_ship","autoLogout","autoLogoutMins","sessionDays","pinThrottle","deviceRegister","shipDeviceExempt"]},
+  "bao-mat":{label:"Bảo mật",keys:["blockForeignIp","ipDept_sale","ipDept_kho","ipDept_vandon","ipDept_ship","ipAllowlist","autoLogout","autoLogoutMins","sessionDays","pinThrottle","deviceRegister","shipDeviceExempt"]},
   "phan-quyen":{label:"Phân quyền",keys:["permLevels"]},
-  "van-hanh":{label:"Vận hành",keys:["weighHoldMins","weighSpeaker","geminiKg","locGate","gpsPrimary","onlineCheckin","locPingMins","randomCheck","randomTimeoutMins","locRadiusM","instantUpdate"]},
+  "van-hanh":{label:"Vận hành",keys:["weighHoldMins","weighSpeaker","geminiKg","locGate","gpsPrimary","onlineCheckin","locPingMins","randomCheck","randomTimeoutMins","locRadiusM","instantUpdate","wifiRequire","wifiName","wifiIp","otCapMonthHours","companyLat","companyLng"]},
   "ca-nhan":{label:"Cá nhân",keys:[]}
 };
 /* Phân quyền 4 mức. Giám đốc nhìn thấy toàn bộ như Admin, chỉ
@@ -318,16 +318,18 @@ function setBlockPanel(meta,body){
 CUSTOM.settings=function(){
   var isDir=isDirector(), me=DEPTS[state.dept];
   var s=state.settings, d=settingsDraft();
-  var pendingDevices=[];
-  Object.keys(state.devices).forEach(function(name){
-    state.devices[name].forEach(function(dev,i){
+  var pendingDevices=[],primaryDevices=[];
+  Object.keys(state.devices||{}).forEach(function(name){
+    (state.devices[name]||[]).forEach(function(dev,i){
       if(dev.status==="Chờ duyệt") pendingDevices.push({name:name,dev:dev,idx:i});
+      else if(dev.status==="Đang dùng") primaryDevices.push({name:name,dev:dev,idx:i});
     });
   });
   var pinCount=state.pinRequests.length;
   var ipOn=ERR_DEPTS.filter(function(dept){return s["ipDept_"+dept[0]];})
     .map(function(dept){return dept[1];});
-  var ipWarn=ipOn.length>0&&!state.ipAllowlist.length;
+  var ipDraft=Array.isArray(d.ipAllowlist)?d.ipAllowlist:(state.ipAllowlist||[]);
+  var ipWarn=ipOn.length>0&&!ipDraft.length;
   var belowMin=0;
   var ks=state.khoSettings;
   var googleOk=!!s.googleConnected;
@@ -345,7 +347,7 @@ CUSTOM.settings=function(){
   PERM_LEVELS.forEach(function(l){ permCount[l]=0; });
   permCount["Admin toàn quyền"]=1; /* June */
   permCount["Giám đốc"]=1; /* tài khoản Giám đốc */
-  state.staffList.forEach(function(p){ permCount[permLevelOf(d.permLevels,p)]++; });
+  state.staffList.forEach(function(p){ var lv=permLevelOf(d.permLevels,p); if(permCount[lv]!=null)permCount[lv]++; });
 
   var groups=[
     {block:"ket-noi",icon:"globe",color:"blue",title:"Kết nối",saveable:false,
@@ -397,7 +399,7 @@ CUSTOM.settings=function(){
         "Đã bật giới hạn nhưng chưa có IP nào nên chưa giới hạn ai · thêm IP tại văn phòng rồi mới áp dụng thật",
         pill("Chưa giới hạn ai","amber")):"")
     +'<div class="rows">'
-    +(state.ipAllowlist.length?state.ipAllowlist.map(function(ip){
+    +(ipDraft.length?ipDraft.map(function(ip){
         return rowHTML({t:ip,s:"IP nội bộ được phép đăng nhập · June (Admin) thêm",
           badge:["Được phép","green"],
           acts:[["Xóa IP "+ip,"settings-del-ip",ip,"danger-tinted","trash"]]});
@@ -417,12 +419,20 @@ CUSTOM.settings=function(){
     +setSwitchRow("deviceRegister","Đăng ký thiết bị chấm công","Bật: mỗi tài khoản dùng thiết bị chính · Tắt: bỏ chặn thiết bị cho mọi tài khoản ngay")
     +setSwitchRow("shipDeviceExempt","Miễn đăng ký thiết bị cho Ship","Ship nhà được miễn mặc định, không phải đăng ký thiết bị")
     +'<div class="rows">'
-    +(pendingDevices.length?pendingDevices.map(function(x){
+    +((pendingDevices.length||primaryDevices.length)
+      ?pendingDevices.map(function(x){
         return rowHTML({t:x.name+" · "+x.dev.name,
-          s:x.dev.by+" đăng ký · "+x.dev.time+" · chờ June (Admin) duyệt",
+          s:(x.dev.by||x.name)+" đăng ký · "+(x.dev.time||"")
+            +" · thiết bị thứ hai đang bị chặn, duyệt là đổi sang thiết bị này",
           badge:["Chờ duyệt","amber"],
-          acts:[["Duyệt","device-approve",x.name+"|"+x.idx,"primary","check"],
-                ["Thu hồi","device-revoke",x.name+"|"+x.idx,"danger-tinted","trash"]]});
+          acts:[["Duyệt","device-approve",x.name+"|"+x.idx,"primary","check"]]});
+      }).join("")
+      +primaryDevices.map(function(x){
+        return rowHTML({t:x.name+" · "+x.dev.name,
+          s:"Thiết bị chính · thấy gần nhất "+(x.dev.time||"—")
+            +(x.dev.ip?" · IP "+x.dev.ip:""),
+          badge:["Đang dùng","green"],
+          acts:[["Thu hồi","device-revoke",x.name+"|"+x.idx,"danger-tinted","trash"]]});
       }).join("")
       :rowHTML({t:"Không có thiết bị chờ duyệt",s:"Thiết bị mới đăng ký sẽ hiện tại đây",badge:["Trống","grey"],acts:[]}))
     +'</div>'
@@ -431,8 +441,8 @@ CUSTOM.settings=function(){
     +(pinCount?state.pinRequests.map(function(r){
         return rowHTML({t:r.name,s:r.dept+" · gửi yêu cầu "+r.time+" · chờ June (Admin) duyệt cấp PIN tạm",
           badge:["Chờ duyệt","amber"],
-          acts:[["Cấp PIN tạm","pin-approve",r.name,"primary","key"],
-                ["Từ chối","pin-reject",r.name,"danger-tinted","x"]]});
+          acts:[["Cấp PIN tạm","pin-approve",r.id||r.name,"primary","key"],
+                ["Từ chối","pin-reject",r.id||r.name,"danger-tinted","x"]]});
       }).join("")
       :rowHTML({t:"Không có yêu cầu quên PIN",s:"Nhân viên quên PIN gửi yêu cầu sẽ hiện tại đây",badge:["Trống","grey"],acts:[]}))
     +'</div><div class="set-actions set-item">'
@@ -445,7 +455,7 @@ CUSTOM.settings=function(){
         s:o.dept+" · "+o.doing+" · "+o.device+" · hoạt động "+o.last,
         badge:["Đang online","green"],
         acts:[["Chi tiết","detail",o.name+"|Bộ phận:"+o.dept+"|Đang làm:"+o.doing+"|Thiết bị:"+o.device+"|Hoạt động gần nhất:"+o.last,"gray","eye"]]
-          .concat(o.name==="June"?[]:[["Đăng xuất","force-logout",o.name,"danger-tinted","x"]])});
+          .concat(o.isMe?[]:[["Đăng xuất","force-logout",o.id||o.name,"danger-tinted","x"]])});
     }).join("")
     :rowHTML({t:"Không có ai đang online",s:"Tài khoản đăng nhập sẽ hiện tại đây",badge:["Trống","grey"],acts:[]}))
     +'</div>';
@@ -500,7 +510,10 @@ CUSTOM.settings=function(){
         +'</b><span>'+esc((p.role===deptByKey(p.dept).label?p.role
             :deptByKey(p.dept).label+" · "+p.role)+" · chuẩn "+permStdLevel(p))+'</span></div>'
         +'<div class="set-ctl"><select data-perm-level="'+esc(p.name)+'" aria-label="Mức quyền của '+esc(p.name)+'">'
-        +PERM_LEVELS.map(function(l){
+        +(["Quản lí bộ phận","Nhân viên"].indexOf(cur)>=0?[]:[cur]).map(function(l){
+          return '<option selected disabled>'+esc(l)+'</option>';
+        }).join("")
+        +["Quản lí bộ phận","Nhân viên"].map(function(l){
           return '<option'+(cur===l?" selected":"")+'>'+esc(l)+'</option>';
         }).join("")+'</select></div></div>';
     }).join("");

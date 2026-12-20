@@ -533,6 +533,21 @@ function isAdminLike(user) {
     || (user.dept === 'quantri' && /\badmin\b/i.test(String(user.role || '')));
 }
 
+/* v2.201226.14: Admin THẬT cho Cài đặt/Kết nối/lịch/device-policy.
+   Chỉ cờ admin, bộ phận admin, hoặc Quản trị + vai trò Admin.
+   Giám đốc (cờ director / bộ phận giamdoc) KHÔNG tự thành Admin:
+   chỉ xem tổng quan, không sửa hệ thống. Tài khoản vừa có cờ
+   admin vừa director thì vẫn là Admin thật theo cờ admin. */
+function isTrueAdmin(user) {
+  if (!user) return false;
+  return !!user.admin || user.dept === 'admin'
+    || (user.dept === 'quantri' && /\badmin\b/i.test(String(user.role || '')));
+}
+function isDirectorUser(user) {
+  return !!user && (!!user.director || user.dept === 'giamdoc')
+    && !isTrueAdmin(user);
+}
+
 /* v87: online thật theo heartbeat phiên đăng nhập. Chỉ giữ trong
    bộ nhớ máy chủ, khóa bằng băm token; không ghi Neon/POS, không
    lưu PIN/token. Máy chủ khởi động lại thì các máy đang mở tự
@@ -3884,8 +3899,13 @@ function wfPublic(w,user,data){
   /* Lương + hồ sơ HCNS chỉ hcns/admin/giamdoc; nhân viên thường chỉ
      thấy đơn nghỉ của chính mình trong workflow dùng chung. */
   const hrRead=HR_READ_DEPTS.includes(user.dept)||!!user.admin||!!user.director;
+  /* Quản lí bộ phận theo permLevels thấy đơn nghỉ bộ phận mình để
+     duyệt (<3 ngày); không mở lương/hồ sơ HCNS. */
+  const permLevels=data?((systemSettings(data).permissions||{}).levels||{}):{};
+  const isDeptMgr=permLevels[user.name]==='Quản lí bộ phận';
   const leaves=w.leaves.filter(x=>!x.deleted)
-    .filter(x=>hrRead||x.createdBy===user.name||x.name===user.name)
+    .filter(x=>hrRead||x.createdBy===user.name||x.name===user.name
+      ||(isDeptMgr&&canonicalDeptKey(x.dept)===canonicalDeptKey(user.dept)))
     .slice(0,100).map(hrLeavePublic);
   return {ok:true,summary:wfSummary(w),states:WF_ORDER_STATES,next:WF_ORDER_NEXT,
     orders:w.orders.slice(0,200),weigh:w.weigh.slice(0,100),
@@ -3904,10 +3924,20 @@ function wfPublic(w,user,data){
       leaves,
       defaultModes:data?Object.values(hrDefaultModes(data)):[]
     }:null,
+    /* v2.201226.14: Giám đốc không nhận records private/settings
+       của bộ phận khác — chỉ bản ghi bộ phận mình + shared-state,
+       và settings trong payload bị cắt khỏi bản trả cho Giám đốc.
+       Chỉ Admin thật mới nhận mọi records nguyên trạng. */
     records:(w.records||[]).filter(r=>!r.deleted&&(
-      isAdminLike(user)||r.dept===user.dept||r.collection==='shared-state'
+      isTrueAdmin(user)||r.dept===user.dept||r.collection==='shared-state'
       ||(user.dept==='hcns'&&/hr|nhan|luong|nghi|hop-dong/.test(String(r.collection||'')))))
-      .slice(0,300),
+      .slice(0,300).map(r=>{
+        if(!isDirectorUser(user)||!r.payload||typeof r.payload!=='object')return r;
+        const payload=structuredClone(r.payload);
+        for(const g of [payload,payload.state,payload.privateState])
+          if(g&&typeof g==='object')delete g.settings;
+        return {...r,payload};
+      }),
     actions:w.actions.slice(0,100),
     storage:CONN_DURABLE&&connDurableReady&&!connDurableError?'neon-ben':'file-tam',
     user:{name:user.name,dept:user.dept}};
@@ -4791,10 +4821,17 @@ async function handleWorkflow(req,res,url){
         if(rec.name===user.name||rec.createdBy===user.name&&rec.name===user.name)
           bad(403,'Không tự duyệt đơn nghỉ của mình.');
         const days=Number(rec.days)||hrDaysInclusive(rec.from,rec.to);
-        if(days>=3&&user.dept!=='giamdoc')
-          bad(403,'Nghỉ từ 3 ngày: Giám đốc duyệt.');
-        if(days<3&&!hrWrite)
-          bad(403,'Chỉ HCNS/Admin duyệt đơn nghỉ dưới 3 ngày.');
+        /* v2.201226.14: Quản lí bộ phận theo permLevels duyệt đơn
+           cùng bộ phận khi nghỉ <3 ngày; từ 3 ngày vẫn chỉ
+           Giám đốc/HCNS/Admin thật. Không tự duyệt đơn của mình
+           (chặn phía trên). */
+        const permLevels=(systemSettings(data).permissions||{}).levels||{};
+        const deptManager=permLevels[user.name]==='Quản lí bộ phận'
+          &&canonicalDeptKey(rec.dept)===canonicalDeptKey(user.dept);
+        if(days>=3&&!(isDirectorUser(user)||user.dept==='hcns'||isTrueAdmin(user)))
+          bad(403,'Nghỉ từ 3 ngày: Giám đốc/HCNS/Admin duyệt.');
+        if(days<3&&!hrWrite&&!deptManager)
+          bad(403,'Chỉ HCNS/Admin hoặc Quản lí bộ phận duyệt đơn nghỉ dưới 3 ngày.');
         const approve=body.approve===true
           ||/^(approve|approved|duyet|đã duyệt)$/i.test(hrCleanText(body.decision,40));
         if(!approve&&!hrCleanText(body.reason,300))
@@ -4828,6 +4865,25 @@ async function handleWorkflow(req,res,url){
     let rec=w.records.find(x=>x.key===key&&!x.deleted);
     if(rec&&collection!=='shared-state'&&!(isAdminLike(user)||rec.dept===user.dept||user.dept==='hcns'))
       return fail(403,'Không có quyền sửa bản ghi của bộ phận khác.');
+    /* v2.201226.14: shared-state là bản ghi toàn cục. Client hợp lệ
+       của mọi nhân viên vẫn ghi shared-state mỗi thao tác với
+       payload.state chỉ gồm khóa dùng chung (lịch, báo cáo...) và
+       settings/navLabels/departments nằm ở privateState riêng bộ
+       phận — đường đó giữ nguyên. Chỉ chặn 403 khi người không
+       phải Admin thật đưa settings/navLabels/departments vào phần
+       dùng chung (payload.state hoặc payload trực tiếp), và chặn
+       xóa shared-state. */
+    if(collection==='shared-state'&&!isTrueAdmin(user)){
+      if(act==='record-delete')
+        return fail(403,'Chỉ Admin xóa dữ liệu dùng chung hệ thống.');
+      const sharedPayload=(body.payload&&typeof body.payload==='object')
+        ?body.payload:{};
+      const sharedState=(sharedPayload.state
+        &&typeof sharedPayload.state==='object')?sharedPayload.state:{};
+      if(['settings','navLabels','departments'].some(k=>
+          k in sharedState||k in sharedPayload))
+        return fail(403,'Chỉ Admin sửa cài đặt/nhãn menu/bộ phận dùng chung hệ thống.');
+    }
     if(act==='record-delete'){
       if(body.confirm!==true)return fail(400,'Xóa bản ghi cần xác nhận trước.');
       if(rec){rec.deleted=true;rec.deletedBy=user.name;rec.deletedAt=now;
@@ -4956,14 +5012,14 @@ async function handleWorkflow(req,res,url){
       [user.dept,screen,collection].filter(Boolean).join(' · '));
     connSave();
     /* v50: chỉ lượt lưu Bảo mật THẬT (kind settings-save) của
-       Admin-like (gồm June quantri + vai trò Admin cờ admin=false)
+       Admin thật (gồm June quantri + vai trò Admin cờ admin=false)
        mới ghi explicit công tắc thiết bị. Snapshot incidental mọi
        thao tác khác mang settings mặc định/cũ không được lật
        explicit — đó là đường snapshot true mới hơn hồi sinh chặn
        thiết bị sau khi June đã tắt. Chưa có explicit mà snapshot
        tắt thì tự chữa tắt ngay. */
     if(snapSettings&&typeof snapSettings.deviceRegister==='boolean'
-       &&isAdminLike(user)){
+       &&isTrueAdmin(user)){
       const sys=systemSettings(data);
       const explicit=Number(sys.security.devicePolicyUpdatedAt||0)>0;
       const explicitSave=String(body.kind||'')==='settings-save';
@@ -5181,6 +5237,9 @@ function cleanSettingValue(section,key,value){
   const def=SYSTEM_SETTINGS_DEFAULTS[section][key];
   if(typeof def==="boolean")return value===true;
   if(typeof def==="number"){
+    if(typeof value!=="number"
+        &&!(typeof value==="string"&&value.trim()!==""))
+      throw new Error("Giá trị số chưa hợp lệ: "+key);
     const n=Number(value); if(!Number.isFinite(n)||n<0||n>100000)
       throw new Error("Giá trị số chưa hợp lệ: "+key);
     return n;
@@ -5205,6 +5264,96 @@ function cleanSettingValue(section,key,value){
   }
   return String(value==null?"":value).slice(0,200);
 }
+/* v2.201226.14: khoảng giá trị bắt buộc của Cài đặt. Ngoài khoảng
+   là 400, không kẹp âm thầm thành giá trị khác June đã nhập. */
+const SETTING_RANGES={
+  security:{autoLogoutMins:[1,1440],sessionDays:[1,365]},
+  business:{locPingMins:[1,120],randomCheck:[0,20],
+    randomTimeoutMins:[1,120],locRadiusM:[50,5000],
+    weighHoldMins:[0,1440],otCapMonthHours:[0,200]}
+};
+function validIpv4OrCidr(v){
+  const parts=String(v||'').trim().split('/');
+  if(parts.length>2)return false;
+  const octets=parts[0].split('.');
+  if(octets.length!==4)return false;
+  for(const o of octets){
+    if(!/^(0|[1-9]\d{0,2})$/.test(o)||Number(o)>255)return false;
+  }
+  if(parts.length===2&&(!/^(0|[1-9]\d?)$/.test(parts[1])
+      ||Number(parts[1])>32))return false;
+  return true;
+}
+/* Kiểm tra bổ sung trên giá trị ĐÃ làm sạch, trước khi áp vào
+   settings (lưu từng khối là nguyên tử: một khóa sai thì không
+   khóa nào trong lượt lưu bị đổi). pending = khóa sắp áp,
+   current = settings hiện tại để kiểm cặp tọa độ. */
+function validateSettingExtras(section,pending,current){
+  const ranges=SETTING_RANGES[section]||{};
+  for(const [key,[min,max]] of Object.entries(ranges)){
+    if(!(key in pending))continue;
+    const n=pending[key];
+    if(typeof n!=='number'||!Number.isFinite(n)||n<min||n>max)
+      throw new Error('Giá trị '+key+' cần trong khoảng '+min+'–'+max+'.');
+  }
+  if(section==='security'&&'ipAllowlist' in pending){
+    const list=pending.ipAllowlist;
+    if(!Array.isArray(list)||list.some(x=>typeof x!=='string'
+        ||!validIpv4OrCidr(x)))
+      throw new Error('Danh sách IP nội bộ chỉ nhận IPv4 hoặc CIDR, ví dụ 192.168.1.10 hoặc 192.168.1.0/24.');
+    pending.ipAllowlist=list.map(x=>x.trim());
+  }
+  if(section==='business'
+      &&('companyLat' in pending||'companyLng' in pending)){
+    const lat=String(('companyLat' in pending
+      ?pending.companyLat:current.business.companyLat)||'').trim();
+    const lng=String(('companyLng' in pending
+      ?pending.companyLng:current.business.companyLng)||'').trim();
+    if((lat==='')!==(lng===''))
+      throw new Error('Tọa độ công ty cần đủ cả vĩ độ và kinh độ, hoặc để trống cả hai.');
+    if(lat!==''){
+      const la=Number(lat),ln=Number(lng);
+      if(!Number.isFinite(la)||la<-90||la>90
+          ||!Number.isFinite(ln)||ln<-180||ln>180)
+        throw new Error('Tọa độ công ty chưa hợp lệ: vĩ độ -90–90, kinh độ -180–180.');
+    }
+    if('companyLat' in pending)pending.companyLat=lat;
+    if('companyLng' in pending)pending.companyLng=lng;
+  }
+  if(section==='permissions'&&'levels' in pending){
+    const levels=pending.levels;
+    if(!levels||typeof levels!=='object'||Array.isArray(levels))
+      throw new Error('Phân quyền từng người chưa hợp lệ.');
+    const names=Object.keys(levels);
+    if(names.length>300)
+      throw new Error('Phân quyền từng người tối đa 300 người.');
+    for(const name of names){
+      if(name!==name.trim()||!name
+          ||!/^[\p{L}][\p{L}\p{M} .'-]*$/u.test(name))
+        throw new Error('Tên nhân viên trong phân quyền chưa hợp lệ: '+name);
+      if(!['Quản lí bộ phận','Nhân viên'].includes(levels[name]))
+        throw new Error('Mức quyền của '+name
+          +' chỉ nhận Quản lí bộ phận hoặc Nhân viên.');
+    }
+  }
+}
+/* Đồng bộ chính sách Bảo mật/Vận hành xuống backend qua kênh nội
+   bộ. Lỗi (kể cả backend chưa có endpoint) phải ném ra để nơi gọi
+   trả 502 kèm syncError, không báo lưu thành công giả. */
+async function syncSettingsPolicy(req,settings){
+  if(!upstreamBase())
+    throw new Error('Chưa nối được backend để đồng bộ cài đặt.');
+  const up=await upstream(req,'POST','/api/internal/settings-policy',
+    {security:structuredClone(settings.security),
+     business:structuredClone(settings.business)},
+    null,{'X-Vitot-Internal':INTERNAL_SYNC_SECRET});
+  if(up.status<200||up.status>=300)
+    throw new Error('Backend chưa nhận đồng bộ cài đặt (HTTP '
+      +up.status+')'
+      +(up.json&&up.json.error?': '+String(up.json.error).slice(0,160):''));
+  return up.json||{};
+}
+
 function schedulePolicy(data){
   const settings=systemSettings(data);
   return {open:settings.business.scheduleRegistrationOpen!==false,
@@ -5216,7 +5365,7 @@ async function handleSchedulePolicy(req,res){
   let data; try{data=connLoad();}catch{return sendJson(req,res,500,{error:"Kho cấu hình chưa mở được."});}
   if(req.method==="GET")return sendJson(req,res,200,{ok:true,schedulePolicy:schedulePolicy(data)});
   if(req.method!=="POST")return sendJson(req,res,405,{error:"Method not allowed"});
-  if(!isAdminLike(user)||user.dept==="giamdoc")
+  if(!isTrueAdmin(user))
     return sendJson(req,res,403,{error:"Chỉ Admin bật/tắt đăng kí lịch."});
   if(req.headers["x-vitot-request"]!=="1")
     return sendJson(req,res,403,{error:"Yêu cầu chưa đúng nguồn app."});
@@ -5251,26 +5400,40 @@ async function handleSystemSettings(req,res,url){
   /* v50: June dept quantri + vai trò Admin cờ admin=false là Admin
      hệ thống (isAdminLike) — trước đây bị 403 ở chính màn Cài đặt
      nên tắt công tắc thiết bị không bao giờ thành explicit. */
-  const isAdminUser=isAdminLike(user)&&user.dept!=="giamdoc";
-  const isDirector=!!user.director||user.dept==="giamdoc";
+  const isAdminUser=isTrueAdmin(user);
+  const isDirector=isDirectorUser(user);
   if(!isAdminUser&&!isDirector)
     return sendJson(req,res,403,{error:"Chỉ Admin/Giám đốc xem Cài đặt hệ thống."});
   let data; try{data=connLoad();}catch{return sendJson(req,res,500,{error:"Kho cấu hình chưa mở được."});}
   const settings=systemSettings(data);
   const w=wfState(data);
-  const payload=()=>({ok:true,canEdit:isAdminUser,isDirector,
-    /* Công tắc thiết bị đã giải quyết mọi nguồn (explicit thắng,
-       snapshot tắt tự chữa) — UI hiện đúng giá trị backend áp,
-       không hiện mặc định true của defaults. */
-    devicePolicy:devicePolicyFromStore(),
-    settings:structuredClone(settings),
-    connections:data.connections.map(c=>{const p=publicConn(c);
+  const connectionsOverview=()=>data.connections.map(c=>{const p=publicConn(c);
       return {id:p.id,name:p.name,type:p.type,typeLabel:p.typeLabel,
         dept:p.dept,status:p.status,enabled:p.enabled,
         selectedScopeCount:p.selectedScopeCount,
         selectedScopes:(p.scopes||[]).filter(x=>x.selected)
           .map(x=>({id:x.id,name:x.name})),
-        lastTest:p.lastTest,lastSync:p.lastSync};}),
+        lastTest:p.lastTest,lastSync:p.lastSync};});
+  const storageInfo=()=>({durable:CONN_DURABLE&&connDurableReady&&!connDurableError,
+      mode:CONN_DURABLE?"neon":"file-tam"});
+  /* v2.201226.14: Giám đốc chỉ nhận Vận hành (business) + tổng
+     quan Kết nối + Shopee + storage. Cắt security, permissions,
+     audit chi tiết và devicePolicy khỏi payload Giám đốc. */
+  const directorPayload=()=>({ok:true,canEdit:false,isDirector:true,
+    settings:{business:structuredClone(settings.business)},
+    connections:connectionsOverview(),
+    shopeeSchedule:publicShopeeSchedule(data),
+    storage:storageInfo()});
+  const payload=()=>({ok:true,canEdit:isAdminUser,isDirector,
+    /* IP thật của máy Admin đang mở Cài đặt (sau proxy Render),
+       để thêm IP nội bộ đúng máy văn phòng, không dùng IP mẫu. */
+    myIp:clientIp(req),
+    /* Công tắc thiết bị đã giải quyết mọi nguồn (explicit thắng,
+       snapshot tắt tự chữa) — UI hiện đúng giá trị backend áp,
+       không hiện mặc định true của defaults. */
+    devicePolicy:devicePolicyFromStore(),
+    settings:structuredClone(settings),
+    connections:connectionsOverview(),
     shopeeSchedule:publicShopeeSchedule(data),
     audit:[...(data.audit||[]).map(a=>({at:a.at,actor:a.actor,
         action:a.action,detail:[a.name,a.detail].filter(Boolean).join(" · "),
@@ -5278,13 +5441,20 @@ async function handleSystemSettings(req,res,url){
       ...(w.actions||[]).map(a=>({at:a.at,actor:a.actor,
         action:a.label||a.kind,detail:a.detail||"",source:"Thao tác"}))]
       .sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,200),
-    storage:{durable:CONN_DURABLE&&connDurableReady&&!connDurableError,
-      mode:CONN_DURABLE?"neon":"file-tam"}});
+    storage:storageInfo()});
   if(req.method==="GET"){
-    /* Mở Cài đặt là tự chữa đồng bộ công tắc xuống backend ngay,
-       June không phải gạt lại công tắc đang tắt mới hết chặn. */
+    if(isDirector)return sendJson(req,res,200,directorPayload());
+    /* Admin mở Cài đặt là tự chữa đồng bộ xuống backend ngay:
+       công tắc thiết bị + toàn bộ security/business, June không
+       phải gạt lại công tắc đang tắt mới hết chặn. Đồng bộ lỗi
+       thì gắn syncError rõ ràng vào đáp, không giấu. */
     await syncDevicePolicy(req,false).catch(()=>null);
-    return sendJson(req,res,200,payload());
+    let syncError="";
+    try{await syncSettingsPolicy(req,settings);}
+    catch(e){syncError=String(e&&e.message||e).slice(0,240);
+      console.error('[settings-policy sync]',syncError);}
+    return sendJson(req,res,200,{...payload(),
+      ...(syncError?{syncError}:{})});
   }
   if(req.method!=="POST")return sendJson(req,res,405,{error:"Method not allowed"});
   if(!isAdminUser)return sendJson(req,res,403,{error:"Chỉ Admin sửa Cài đặt hệ thống. Giám đốc chỉ xem."});
@@ -5294,15 +5464,38 @@ async function handleSystemSettings(req,res,url){
   const section=String(body.section||"");
   if(!SYSTEM_SETTINGS_DEFAULTS[section])
     return sendJson(req,res,400,{error:"Khối cấu hình chưa hỗ trợ: "+section});
-  const values=body.values&&typeof body.values==="object"?body.values:{};
+  const rawValues=body.values&&typeof body.values==="object"
+    &&!Array.isArray(body.values)?body.values:{};
+  /* permLevels là tên phía giao diện; kho hệ thống giữ ở
+     permissions.levels. Nhận cả hai tên, cùng một nguồn. */
+  const values={...rawValues};
+  if(section==="permissions"&&"permLevels" in values){
+    if("levels" in values
+        &&JSON.stringify(values.levels)!==JSON.stringify(values.permLevels))
+      return sendJson(req,res,400,
+        {error:"Phân quyền gửi hai bản khác nhau (levels/permLevels)."});
+    values.levels=values.permLevels; delete values.permLevels;
+  }
   const changed=[];
   try{
+    /* Làm sạch + kiểm tra TOÀN BỘ vào pending trước, hợp lệ hết
+       mới áp: một khóa sai không để lại nửa lượt lưu trong bộ nhớ
+       rồi bị ghi bền ở thao tác kế tiếp. */
+    const pending={};
     for(const key of Object.keys(values)){
       if(!(key in SYSTEM_SETTINGS_DEFAULTS[section]))
         throw new Error("Cài đặt chưa hỗ trợ: "+key);
-      const next=cleanSettingValue(section,key,values[key]);
-      if(JSON.stringify(next)!==JSON.stringify(settings[section][key])){
-        settings[section][key]=next; changed.push(key);
+      if(section==="permissions"&&key==="levels"
+          &&values[key]&&typeof values[key]==="object"
+          &&Object.keys(values[key]).length>300)
+        throw new Error("Phân quyền từng người tối đa 300 người.");
+      pending[key]=cleanSettingValue(section,key,values[key]);
+    }
+    validateSettingExtras(section,pending,settings);
+    for(const key of Object.keys(pending)){
+      if(JSON.stringify(pending[key])
+          !==JSON.stringify(settings[section][key])){
+        settings[section][key]=pending[key]; changed.push(key);
       }
     }
   }catch(e){return sendJson(req,res,400,{error:e.message});}
@@ -5317,7 +5510,46 @@ async function handleSystemSettings(req,res,url){
   if(section==="security")await syncDevicePolicy(req,true,{
     deviceRegister:settings.security.deviceRegister,
     shipDeviceExempt:settings.security.shipDeviceExempt}).catch(()=>null);
+  /* v2.201226.14: lưu Bảo mật/Vận hành xong phải đồng bộ backend
+     qua /api/internal/settings-policy. Đồng bộ lỗi thì 502 kèm
+     settings ĐÃ LƯU + syncError — giao diện không được báo thành
+     công trong khi backend vẫn áp chính sách cũ. */
+  if(section==="security"||section==="business"){
+    try{await syncSettingsPolicy(req,settings);}
+    catch(e){
+      const syncError=String(e&&e.message||e).slice(0,240);
+      console.error('[settings-policy sync]',syncError);
+      return sendJson(req,res,502,{...payload(),ok:false,changed,
+        storage,syncError,
+        error:"Đã lưu cài đặt nhưng chưa đồng bộ được xuống hệ thống: "
+          +syncError});
+    }
+  }
   return sendJson(req,res,200,{...payload(),changed,storage});
+}
+
+/* v2.201226.14: chính sách chạy cho MỌI nhân viên đã đăng nhập —
+   chỉ các công tắc vận hành không nhạy cảm, không IP/phân quyền/
+   tọa độ. Client dùng để áp tự đăng xuất, loa cân, cổng vị trí... */
+async function handleRuntimePolicy(req,res){
+  const user=await wfAuth(req,res); if(!user)return;
+  if(req.method!=="GET")
+    return sendJson(req,res,405,{error:"Method not allowed"});
+  let data; try{data=connLoad();}
+  catch{return sendJson(req,res,500,{error:"Kho cấu hình chưa mở được."});}
+  const settings=systemSettings(data);
+  const sec=settings.security,biz=settings.business;
+  return sendJson(req,res,200,{ok:true,
+    autoLogout:sec.autoLogout!==false,
+    autoLogoutMins:Number(sec.autoLogoutMins)||30,
+    instantUpdate:biz.instantUpdate!==false,
+    weighSpeaker:biz.weighSpeaker!==false,
+    geminiKg:biz.geminiKg!==false,
+    locGate:biz.locGate===true,
+    onlineCheckin:biz.onlineCheckin!==false,
+    locPingMins:Number(biz.locPingMins)||5,
+    randomCheck:Number(biz.randomCheck)||0,
+    randomTimeoutMins:Number(biz.randomTimeoutMins)||10});
 }
 
 
@@ -5543,8 +5775,8 @@ async function handleConnections(req, res, url) {
     try { user = await resolveSessionUser(req, sess); } catch { user = null; }
     if (!user) return sendJson(req, res, 401, { error: 'Phiên đã hết hạn, nhập PIN để đăng nhập lại.', code: 'SESSION_EXPIRED' });
   }
-  const isAdminUser = isAdminLike(user) && user.dept !== 'giamdoc';
-  const canRead = isAdminLike(user);
+  const isAdminUser = isTrueAdmin(user);
+  const canRead = isAdminUser || isDirectorUser(user);
   if (!canRead) return sendJson(req, res, 403, { error: 'Chỉ Admin mới quản lí cổng kết nối.' });
   if (req.method !== 'GET') {
     if (!isAdminUser) return sendJson(req, res, 403, { error: 'Chỉ Admin mới thêm/sửa cổng kết nối. Giám đốc xem tổng quan.' });
@@ -5588,6 +5820,10 @@ async function handleConnections(req, res, url) {
     return sendJson(req, res, 200, await neonHealthReport(data));
   }
   if (p === '/api/connections' && req.method === 'GET') {
+    /* v2.201226.14: Giám đốc GET chỉ xem tổng quan, KHÔNG kích
+       hoạt quét Neon hay tự đồng bộ shop. Quét/tự chữa chỉ khi
+       Admin thật mở màn Kết nối. */
+    if (!isAdminUser) return sendJson(req, res, 200, listPayload());
     /* Mở màn Kết nối là quét lại Neon: bảng mới tự hiện, cổng cũ
        từng tick một phần tự chuyển sang kết nối tất cả bảng. */
     let neonChanged = false;
@@ -5603,7 +5839,7 @@ async function handleConnections(req, res, url) {
         neonChanged = true;
       }
     }
-    if (neonChanged) connSave();
+    if (neonChanged) await connSaveAndWait().catch(() => {});
     clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
     // Cổng cũ đã tick shop nhưng lỗi HTTP 400 do GET MCP: tự đồng bộ lại
     // đúng shop đã chọn một lần, Admin không phải tick lại.
@@ -5645,7 +5881,7 @@ async function handleConnections(req, res, url) {
       sch.updatedBy = user.name || 'Admin';
       connAudit(user, 'Sửa giờ cập nhật Shopee', null,
         `${sch.enabled ? 'Bật' : 'Tắt'} tự cập nhật hằng ngày lúc ${sch.time} ${SHOPEE_TZ}, chỉ shop Shopee đã chọn.`);
-      connSave();
+      await connSaveAndWait();
       clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       // Giờ mới đã qua hôm nay: lượt kiểm tra kế tiếp sẽ chạy ngay một lượt.
       setTimeout(() => { checkShopeeSchedule().catch(() => {}); }, 250).unref();
@@ -5662,6 +5898,7 @@ async function handleConnections(req, res, url) {
         }
         throw err;
       }
+      await connSaveAndWait();
       return sendJson(req, res, 200, Object.assign(listPayload(), { run }));
     }
     if (p === '/api/connections/test-draft' && req.method === 'POST') {
@@ -5719,7 +5956,7 @@ async function handleConnections(req, res, url) {
         + (scan ? ` · ${scan.message} · ${isNeonConn(conn)
             ? `Đã kết nối tất cả ${selection.selected.length} bảng`
             : `Đã chọn ${selection.selected.length} ${scopeLabel(conn)}`}` : ''));
-      connSave();
+      await connSaveAndWait();
       clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       return sendJson(req, res, 201, Object.assign(listPayload(), { connection: publicConn(conn), scan, detected: resolved.detected }));
     }
@@ -5745,10 +5982,10 @@ async function handleConnections(req, res, url) {
          sẽ bị neonTableMeta báo đích danh. */
       const known = conn.envSource || (conn.availableScopes || []).some(x =>
         String(x.id) === tableId || String(x.id).endsWith('.' + tableId));
-      if (!known) {
+      if (!known && isAdminUser) {
         await scanAndApply(conn, 'Hệ thống quét bảng Neon');
         conn.updatedAt = new Date().toISOString();
-        connSave();
+        await connSaveAndWait();
         clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       }
       if (!dbm[2] && req.method === 'GET') {
@@ -5795,7 +6032,7 @@ async function handleConnections(req, res, url) {
       if (conn.type === 'pancake-pos' && (conn.selectedScopeIds || []).length) conn.lastSync = conn.lastTest;
       conn.updatedAt = conn.lastTest.at;
       connAudit(user, 'Kiểm tra đọc thử', conn, result.message);
-      connSave();
+      await connSaveAndWait();
       clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), result }));
     }
@@ -5804,7 +6041,7 @@ async function handleConnections(req, res, url) {
       conn.updatedAt = new Date().toISOString();
       conn.updatedBy = user.name || 'Admin';
       connAudit(user, isNeonConn(conn) ? 'Quét tất cả bảng Neon' : 'Quét quyền shop/tài khoản', conn, scan.message);
-      connSave();
+      await connSaveAndWait();
       clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), scan }));
     }
@@ -5833,7 +6070,7 @@ async function handleConnections(req, res, url) {
           ? ` · Bỏ chọn ${selection.removed.length}, ${selection.keepData ? 'giữ dữ liệu cũ' : 'yêu cầu xóa dữ liệu đã đồng bộ của mục bỏ chọn'}`
           : '')
         + (sync ? ' · ' + sync.message : ''));
-      connSave();
+      await connSaveAndWait();
       clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), selection, sync }));
     }
@@ -5842,7 +6079,7 @@ async function handleConnections(req, res, url) {
       conn.updatedAt = new Date().toISOString();
       conn.updatedBy = user.name || 'Admin';
       connAudit(user, conn.enabled ? 'Bật cổng' : 'Tắt cổng', conn, conn.enabled ? 'Đã bật' : 'Đã tắt');
-      connSave();
+      await connSaveAndWait();
       clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn) }));
     }
@@ -5887,7 +6124,7 @@ async function handleConnections(req, res, url) {
       }
       connAudit(user, 'Sửa cổng', conn,
         `${CONN_TYPES[conn.type]} · ${conn.dept}${body.secret ? ' · đã thay API Key' : ''}${body.clearSecret ? ' · đã xóa API Key' : ''}`);
-      connSave();
+      await connSaveAndWait();
       clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       return sendJson(req, res, 200, Object.assign(listPayload(), { connection: publicConn(conn), scan, detected: resolved.detected }));
     }
@@ -5895,7 +6132,7 @@ async function handleConnections(req, res, url) {
       if (body.confirm !== true) return sendJson(req, res, 400, { error: 'Cần xác nhận xóa cổng kết nối.' });
       data.connections = data.connections.filter(c => c.id !== conn.id);
       connAudit(user, 'Xóa cổng', conn, `${CONN_TYPES[conn.type]} · ${conn.dept}`);
-      connSave();
+      await connSaveAndWait();
       clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
       return sendJson(req, res, 200, listPayload());
     }
@@ -6400,6 +6637,13 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/api/schedule-policy') {
     handleSchedulePolicy(req,res).catch(err=>{console.error('[schedule-policy]',err&&err.message);if(!res.headersSent)sendJson(req,res,500,{error:'Chưa thực hiện được, đã báo Admin.'});});
+    return;
+  }
+  if (url.pathname === '/api/runtime-policy') {
+    handleRuntimePolicy(req, res).catch(err => {
+      console.error('[runtime-policy]', err && err.message);
+      if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
+    });
     return;
   }
   if (url.pathname === '/api/settings') {

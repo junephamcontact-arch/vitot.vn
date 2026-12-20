@@ -385,8 +385,9 @@ var state = {
   khoSettings:{
     units:["Khối lượng","Hộp","Con","Gói","Khay","Set 10 con","Chai","Bao","kg","thùng"],
     stages:["Sơ chế","Cân","Đóng gói","Cấp đông"],
-    norms:[{prod:"Cua thịt Y8",from:"con",to:"kg",ratio:"0,7",by:"June (Admin)"},
-           {prod:"Bào ngư sống",from:"kg",to:"con",ratio:"12",by:"June (Admin)"}]
+    /* Định mức thật nạp từ Cài đặt máy chủ (business.norms);
+       không để định mức mẫu hiện như đã cài đặt thật. */
+    norms:[]
   }
 };
 
