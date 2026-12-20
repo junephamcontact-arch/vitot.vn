@@ -12569,13 +12569,16 @@ async function saveSaleErrorsAll(arr, opts) {
   saleStore.errors = list;
 }
 function saleReportsAll() { return saleStore.reports != null ? saleStore.reports : getSettingJson('sale_reports', []); }
-async function saveSaleReportsAll(arr) {
-  /* .91: nguồn pg — ghi thẳng bảng sale_reports, không ghi gương. */
+async function saveSaleReportsAll(arr, opts) {
+  /* .91: nguồn pg — ghi thẳng bảng sale_reports, không ghi gương.
+     v2.201226.33: opts chuyển xuống chốt chặn rewriteSaleTab như
+     saveSaleErrorsAll — chỉ thao tác Xóa báo cáo mới truyền
+     allowShrink/allowEmpty/allowDropKeys đúng 1 dòng. */
   if (saleStore.mode === 'pg') { await pgReplaceSaleReports(arr); }
   else if (saleStore.mode === 'sheet') {
     /* Ghi tab XONG mới nhận vào bộ nhớ — ghi fail thì bộ nhớ giữ nguyên
        danh sách cũ, khớp với tab, không hiện báo cáo chưa hề được lưu. */
-    await rewriteSaleTab('reports', arr.map(saleReportToRow));
+    await rewriteSaleTab('reports', arr.map(saleReportToRow), opts || {});
     saleStore.reports = arr;
     /* Gương về CAI_DAT (best-effort) — bản sao dự phòng, giữ nguyên id gốc. */
     try { await setSettingJson('sale_reports', arr); } catch (e) { console.error('Gương sale_reports về CAI_DAT (best-effort) lỗi:', e.message); }
@@ -26599,6 +26602,46 @@ async function adminRevFlows(tk) {
     catch (e) { console.error('Thông báo sửa báo cáo lỗi:', e.message); }
     try { await attReconcileDeductions(old.name, String(date).slice(0, 7)); } catch (e) { console.error('Đối chiếu trừ điểm sửa báo cáo lỗi:', e.message); }
     return send(res, 200, { ok: true, sale_reports: out, report: rec, notified });
+  }
+  /* v2.201226.33 (June 20/12/2026): Admin XÓA báo cáo Sale đã nộp
+     (vd Phạm Nhật điền thử 100 đơn/50tr). Chỉ Admin, bắt buộc lý do
+     + confirm:true từ hộp xác nhận lần cuối. Báo cáo rời danh sách
+     (bảng/KPI/lương tự đúng vì tính sống từ saleReportsAll) nhưng
+     KHÔNG mất vết: bản sao đầy đủ + lý do + người xóa + thời điểm
+     lưu vào sale_reports_deleted, audit nhật ký, báo cho Sale. */
+  if (p === '/api/sale/report-delete' && method === 'POST') {
+    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới xóa báo cáo của Sale được.' });
+    await ensureSaleStore();
+    const b = await readBody(req);
+    const reason = String(b.reason || '').trim().slice(0, 500);
+    if (b.confirm !== true) return send(res, 400, { error: 'Chưa xác nhận xóa báo cáo.' });
+    if (reason.length < 3) return send(res, 400, { error: 'Chưa nhập lý do xóa báo cáo.' });
+    const cur = saleReportsAll();
+    let idx = cur.findIndex(r => String(r.id) === String(b.id || ''));
+    if (idx < 0 && b.name && b.oldDate) {
+      for (let i = cur.length - 1; i >= 0; i--) {
+        if (cur[i].name === String(b.name).trim() && cur[i].date === String(b.oldDate)) { idx = i; break; }
+      }
+    }
+    if (idx < 0) return send(res, 404, { error: 'Không tìm thấy báo cáo này (có thể đã bị xóa).' });
+    const old = cur[idx];
+    const fmt = r => `${r.date} · tổng ${Number(r.orders)||0} · lead ${Number(r.leads)||0} · mới ${Number(r.newOrders)||0} · DT ${(Number(r.revenue)||0).toLocaleString('vi-VN')}đ`;
+    /* Ghi vết TRƯỚC khi xóa: vết lỗi thì không xóa, không mất dấu. */
+    try {
+      const tomb = getSettingJson('sale_reports_deleted', []);
+      const list = Array.isArray(tomb) ? tomb : [];
+      list.push({ ...old, deletedAt: nowText(), deletedBy: user.name, deleteReason: reason });
+      await setSettingJson('sale_reports_deleted', list.slice(-500));
+    } catch (e) { return send(res, 500, { error: 'Chưa ghi được vết xóa nên chưa xóa báo cáo: ' + e.message }); }
+    const out = cur.filter((r, i) => i !== idx);
+    try { await saveSaleReportsAll(out, { allowShrink: 1, allowEmpty: out.length === 0, allowDropKeys: [`${old.date || ''}|${old.name || ''}|${old.at || ''}`] }); }
+    catch (e) { return send(res, 500, { error: 'Không xóa được báo cáo: ' + e.message }); }
+    audit(req, user, 'Sale — Admin xóa báo cáo ngày', `${old.name}: ${fmt(old)} · nộp lúc ${old.at || '—'}${old.note ? ' · vết cũ: ' + old.note : ''} · Lý do: ${reason}`);
+    let notified = false;
+    try { requireWritable(); await insertNotifications([[nowVi(), user.name, old.name, `Admin đã xóa báo cáo ngày ${String(old.date).split('-').reverse().join('/')} của bạn (${fmt(old)}). Lý do: ${reason}.`, '']]); await loadMessages(); notified = true; }
+    catch (e) { console.error('Thông báo xóa báo cáo lỗi:', e.message); }
+    try { await attReconcileDeductions(old.name, String(old.date).slice(0, 7)); } catch (e) { console.error('Đối chiếu trừ điểm xóa báo cáo lỗi:', e.message); }
+    return send(res, 200, { ok: true, sale_reports: out, deleted: old, notified });
   }
   /* Ghi lỗi (.32): ghi cho nhân viên BẤT KỲ bộ phận nào (danh mục mã lỗi
      dùng chung toàn công ty); người bị ghi lỗi NHẬN THÔNG BÁO trong app qua
