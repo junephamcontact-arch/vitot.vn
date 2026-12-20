@@ -1,4 +1,4 @@
-/* v74/v75/v76/v81/v82: hồ Ship chỉ kéo POS Đang đóng hàng (8) + Chờ chuyển
+/* v74/v75/v76/v81/v82/v94: hồ Ship chỉ kéo POS Đang đóng hàng (8) + Chờ chuyển
    hàng (9). Kéo làm mới giữ nguyên đơn đang hiện tới khi lượt mới
    đủ cả mine/packing/waiting/exceptions; payload lỗi, stale hoặc
    thiếu trường không được làm mất thông tin đơn. */
@@ -323,9 +323,10 @@
       eventRetry=1000;
       if(timer){clearInterval(timer);timer=null;}
       try{var j=JSON.parse(e.data||"{}");
-        if(j.signature&&j.signature!==window.__vtShipStatusSig){
-          window.__vtShipStatusSig=j.signature;scheduleFresh();}
-      }catch(err){}
+        if(j.signature)window.__vtShipStatusSig=j.signature;
+        /* v94: hello đầu tiên luôn nạp hồ, kể cả signature trùng/rỗng. */
+        if(!window.__vtShipPoolLoaded)scheduleFresh();
+      }catch(err){if(!window.__vtShipPoolLoaded)scheduleFresh();}
     });
     eventSource.addEventListener("pos-status",function(e){
       try{var j=JSON.parse(e.data||"{}");
@@ -349,5 +350,20 @@
     connectEvents();
     if(Date.now()-lastLoadAt>60000){lastLoadAt=Date.now();load(true);}
   });
-  setTimeout(function(){load(true);connectEvents();},800);
+  /* v94: phiên/bộ phận Ship có thể sẵn sàng sau lượt 800ms đầu.
+     Thử lại ngắn tới khi hồ nạp thành công; vào màn/tab Ship cũng
+     nạp ngay, không chờ SSE/5 phút. */
+  var bootTries=0,bootTimer=setInterval(function(){
+    bootTries++;
+    if(state.dept==="ship"&&authed()){
+      connectEvents();
+      load(true).then(function(ok){if(ok)clearInterval(bootTimer);});
+    }
+    if(bootTries>=60)clearInterval(bootTimer);
+  },1000);
+  document.addEventListener("click",function(e){
+    if(state.dept!=="ship"||!authed())return;
+    if(e.target&&e.target.closest&&e.target.closest("[data-ship-tab],[data-screen]"))
+      setTimeout(function(){load(true);},50);
+  },true);
 })();
