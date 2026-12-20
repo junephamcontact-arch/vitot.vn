@@ -6,7 +6,7 @@
   if(s.wifiRequire===undefined) s.wifiRequire=true;
   if(s.companyLat===undefined) s.companyLat="21.028511";
   if(s.companyLng===undefined) s.companyLng="105.854167";
-  ["wifiRequire","wifiName","wifiIp","companyLat","companyLng"]
+  ["wifiRequire","wifiName","wifiIp","otCapMonthHours","companyLat","companyLng"]
     .forEach(function(k){
       if(SET_BLOCKS["van-hanh"].keys.indexOf(k)<0)
         SET_BLOCKS["van-hanh"].keys.push(k);

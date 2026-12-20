@@ -4831,7 +4831,7 @@ const SYSTEM_SETTINGS_DEFAULTS = {
     weighHoldMins:0,weighSpeaker:true,geminiKg:true,locGate:false,
     gpsPrimary:true,onlineCheckin:true,locPingMins:5,randomCheck:3,
     randomTimeoutMins:10,locRadiusM:500,instantUpdate:true,
-    wifiRequire:false,wifiName:"",companyLat:"",companyLng:"",scheduleRegistrationOpen:true},
+    wifiRequire:false,wifiName:"VITOT-FOOD",wifiIp:"",otCapMonthHours:40,companyLat:"",companyLng:"",scheduleRegistrationOpen:true},
   data:{nightlyBackup:true,backupTime:"22:45",sheetMirror:true,drivePhotos:true},
   organization:{departments:[],staffAdditions:[]},
   permissions:{levels:{}}
@@ -4969,7 +4969,8 @@ async function handleSystemSettings(req,res,url){
   const changed=[];
   try{
     for(const key of Object.keys(values)){
-      if(!(key in SYSTEM_SETTINGS_DEFAULTS[section]))continue;
+      if(!(key in SYSTEM_SETTINGS_DEFAULTS[section]))
+        throw new Error("Cài đặt chưa hỗ trợ: "+key);
       const next=cleanSettingValue(section,key,values[key]);
       if(JSON.stringify(next)!==JSON.stringify(settings[section][key])){
         settings[section][key]=next; changed.push(key);
@@ -4979,13 +4980,15 @@ async function handleSystemSettings(req,res,url){
   if(changed.length){
     wfLog(w,user,"settings-save","Lưu cài đặt "+section,changed.join(", "));
     connAudit(user,"Lưu cài đặt hệ thống",null,section+": "+changed.join(", "));
-    connSave();
   }
-  if(section==="security"){settings.security.devicePolicyUpdatedAt=Date.now();connSave();}
+  if(section==="security")settings.security.devicePolicyUpdatedAt=Date.now();
+  /* v84: chỉ trả thành công sau khi kho bền Neon ghi xong; lỗi ghi
+     phải hiện rõ thay vì giao diện báo đã lưu rồi tải lại mất. */
+  const storage=await connSaveAndWait();
   if(section==="security")await syncDevicePolicy(req,true,{
     deviceRegister:settings.security.deviceRegister,
     shipDeviceExempt:settings.security.shipDeviceExempt}).catch(()=>null);
-  return sendJson(req,res,200,{...payload(),changed});
+  return sendJson(req,res,200,{...payload(),changed,storage});
 }
 
 

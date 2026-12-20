@@ -1577,6 +1577,24 @@
       if(loadQueued){loadQueued=false;setTimeout(function(){load(true);},0);}
       applyAll();
       var sysSet=res[2];
+      /* v84: nạp mọi khối Cài đặt bền từ máy chủ, không chỉ công tắc
+         thiết bị; Vận hành tải lại phải giữ wifi/IP/tọa độ/OT. */
+      if(sysSet&&sysSet.settings&&state.settings){
+        var secMap={security:null,business:null,permissions:null};
+        Object.keys(secMap).forEach(function(sec){
+          var vals=sysSet.settings[sec]||{};
+          Object.keys(vals).forEach(function(k){
+            if(sec==="permissions"&&k==="levels"){
+              state.settings.permLevels=JSON.parse(JSON.stringify(vals[k]||{}));
+            }else if(k!=="devicePolicyUpdatedAt"
+              &&!/UpdatedAt$|UpdatedBy$/.test(k)){
+              state.settings[k]=JSON.parse(JSON.stringify(vals[k]));
+            }
+          });
+        });
+        try{ if(typeof syncSettingsDraftFromSaved==="function")
+          syncSettingsDraftFromSaved(); }catch(e){}
+      }
       if(sysSet&&sysSet.devicePolicy
           &&typeof sysSet.devicePolicy.deviceRegister==="boolean"
           &&state.settings){
