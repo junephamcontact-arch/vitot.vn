@@ -214,6 +214,8 @@ function deptKeyOf(v) {
 const sessions = new Map(); // sid cũ -> {token, user, createdAt, expiresAt} (tương thích phiên trước v7)
 const loginAttemptCache = new Map(); // chống gửi trùng đốt lượt thử PIN upstream
 const tokenUserCache = new Map(); // sha256(token) -> {user, at} — chỉ đệm, nguồn thật là /api/me app cũ
+const presenceSessions = new Map(); // sha256(token) -> phiên online thật (heartbeat), không lưu token/PIN
+const PRESENCE_TTL_MS = 75 * 1000;
 
 const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
@@ -517,6 +519,85 @@ function isAdminLike(user) {
     || ['admin','giamdoc'].includes(user.dept)
     || (user.dept === 'quantri' && /\badmin\b/i.test(String(user.role || '')));
 }
+
+/* v87: online thật theo heartbeat phiên đăng nhập. Chỉ giữ trong
+   bộ nhớ máy chủ, khóa bằng băm token; không ghi Neon/POS, không
+   lưu PIN/token. Máy chủ khởi động lại thì các máy đang mở tự
+   heartbeat lại trong tối đa 20 giây. */
+const PRESENCE_DEPT_LABELS = {
+  admin:'Admin', giamdoc:'Giám đốc', quantri:'Quản trị & Tối ưu',
+  sale:'Sale', kho:'Kho', ship:'Ship', vandon:'Vận đơn',
+  thungan:'Thu ngân', ketoan:'Kế toán', 'ketoan-th':'Kế toán tổng hợp',
+  hcns:'HCNS', mkt:'MKT Ads', shopee:'Shopee'
+};
+function presenceKey(sess) {
+  return crypto.createHash('sha256').update(String(sess && sess.rec && sess.rec.token || '')).digest('hex');
+}
+function prunePresence(now) {
+  const at = now || Date.now();
+  for (const [key, rec] of presenceSessions)
+    if (!rec || at - rec.lastSeenAt > PRESENCE_TTL_MS) presenceSessions.delete(key);
+}
+function touchPresence(sess, user, info) {
+  if (!sess || !user || !user.name) return null;
+  const now = Date.now();
+  const key = presenceKey(sess);
+  const old = presenceSessions.get(key);
+  const clean = (v, n) => String(v || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, n);
+  const rec = {
+    user,
+    dept: clean((info && info.dept) || (old && old.dept) || user.dept, 40) || user.dept,
+    screen: clean((info && info.screen) || (old && old.screen), 80),
+    doing: clean((info && info.doing) || (old && old.doing), 120),
+    firstSeenAt: old ? old.firstSeenAt : now,
+    lastSeenAt: now,
+    validatedAt: old && old.user && old.user.name === user.name ? old.validatedAt : now
+  };
+  presenceSessions.set(key, rec);
+  prunePresence(now);
+  return rec;
+}
+async function presenceUser(req, sess) {
+  if (!sess) return null;
+  const old = presenceSessions.get(presenceKey(sess));
+  /* Heartbeat 20 giây/lần không gọi app cũ mỗi lần; xác minh lại
+     tối đa 5 phút/lần để phiên bị thu hồi không online quá lâu. */
+  if (old && old.user && Date.now() - (old.validatedAt || 0) < 5 * 60 * 1000)
+    return old.user;
+  const user = await resolveSessionUser(req, sess);
+  if (!user) presenceSessions.delete(presenceKey(sess));
+  return user;
+}
+function onlinePresenceUsers() {
+  const now = Date.now();
+  prunePresence(now);
+  const byUser = new Map();
+  for (const rec of presenceSessions.values()) {
+    const u = rec.user || {};
+    const id = String(u.id || '') || (u.name + '|' + u.dept);
+    const old = byUser.get(id);
+    if (!old || rec.lastSeenAt > old.lastSeenAt) {
+      byUser.set(id, {
+        id,
+        name: u.name || '',
+        dept: rec.dept || u.dept || '',
+        deptLabel: PRESENCE_DEPT_LABELS[rec.dept || u.dept]
+          || u.deptLabel || u.boPhan || rec.dept || '',
+        role: u.role || '',
+        screen: rec.screen || '',
+        doing: rec.doing || '',
+        firstSeenAt: old ? Math.min(old.firstSeenAt, rec.firstSeenAt) : rec.firstSeenAt,
+        lastSeenAt: rec.lastSeenAt,
+        sessions: (old ? old.sessions : 0) + 1
+      });
+    } else {
+      old.sessions += 1;
+      old.firstSeenAt = Math.min(old.firstSeenAt, rec.firstSeenAt);
+    }
+  }
+  return [...byUser.values()].sort((a, b) =>
+    b.lastSeenAt - a.lastSeenAt || a.name.localeCompare(b.name, 'vi'));
+}
 /* Lỗi từ app cũ có thể chứa chi tiết kỹ thuật (DB/host/stack) —
    nhân viên chỉ thấy câu ngắn gọn; giữ code/attemptsLeft/lock để
    giao diện hướng dẫn đúng. Câu nghiệp vụ thường (PIN sai, khóa,
@@ -595,6 +676,7 @@ async function handleAuth(req, res, url) {
       });
     }
     pruneSessions();
+    touchPresence({ rec: { token: String(up.json.token) } }, user, { dept: user.dept, doing: 'Vừa đăng nhập' });
     const sid = 't1.' + Buffer.from(String(up.json.token), 'utf8').toString('base64url');
     return sendJson(req, res, 200, { ok: true, user },
       { 'Set-Cookie': sessionCookie(req, sid, Math.floor(SESSION_TTL_MS / 1000)) });
@@ -644,6 +726,7 @@ async function handleAuth(req, res, url) {
           { 'Set-Cookie': sessionCookie(req, '', 0) });
       }
       sess.rec.user = user;
+      touchPresence(sess, user, { dept: user.dept });
       return sendJson(req, res, 200, { ok: true, user });
     } catch (err) {
       /* Mạng/máy chủ chậm không xóa phiên. */
@@ -652,10 +735,37 @@ async function handleAuth(req, res, url) {
   }
 
   if (p === '/api/auth/logout' && req.method === 'POST') {
+    presenceSessions.delete(presenceKey(sess));
     sessions.delete(sess.sid);
     upstream(req, 'POST', '/api/logout', {}, sess.rec.token).catch(() => {});
     return sendJson(req, res, 200, { ok: true },
       { 'Set-Cookie': sessionCookie(req, '', 0) });
+  }
+
+
+  if (p === '/api/auth/presence' && req.method === 'POST') {
+    const body = await readBody(req).catch(() => ({}));
+    const user = await presenceUser(req, sess).catch(() => null);
+    if (!user) return sendJson(req, res, 401,
+      { error: 'Phiên đã hết hạn, nhập PIN để đăng nhập lại.', code: 'SESSION_EXPIRED' },
+      { 'Set-Cookie': sessionCookie(req, '', 0) });
+    touchPresence(sess, user, body || {});
+    return sendJson(req, res, 200, { ok: true, ttlSeconds: PRESENCE_TTL_MS / 1000 });
+  }
+
+  if (p === '/api/auth/presence' && req.method === 'GET') {
+    const user = await presenceUser(req, sess).catch(() => null);
+    if (!user) return sendJson(req, res, 401,
+      { error: 'Phiên đã hết hạn, nhập PIN để đăng nhập lại.', code: 'SESSION_EXPIRED' },
+      { 'Set-Cookie': sessionCookie(req, '', 0) });
+    if (!isAdminLike(user) && user.dept !== 'hcns')
+      return sendJson(req, res, 403, { error: 'Chỉ Admin/HCNS xem được nhân viên đang online.' });
+    touchPresence(sess, user, { dept: user.dept, screen: 'nhan-vien-dang-lam', doing: 'Nhân viên đang làm' });
+    const users = onlinePresenceUsers();
+    return sendJson(req, res, 200, {
+      ok: true, users, count: users.length,
+      ttlSeconds: PRESENCE_TTL_MS / 1000, serverTime: Date.now()
+    });
   }
 
   if (p === '/api/auth/activity' && req.method === 'POST') {
@@ -667,6 +777,7 @@ async function handleAuth(req, res, url) {
           { error: cleanAuthError(up.json && up.json.error, 'Đã tự đăng xuất do không sử dụng — vui lòng đăng nhập lại.'), code: (up.json && up.json.code) || 'SESSION_EXPIRED' },
           { 'Set-Cookie': sessionCookie(req, '', 0) });
       }
+      if (up.status === 200 && sess.rec.user) touchPresence(sess, sess.rec.user, { dept: sess.rec.user.dept });
       return sendJson(req, res, up.status, up.json || { ok: true });
     } catch (err) {
       return sendJson(req, res, 502, { error: err.message, code: 'UPSTREAM_DOWN' });
