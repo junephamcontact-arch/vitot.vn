@@ -9466,6 +9466,24 @@ function blockForeignLoginEnabled() { return securitySettings().blockForeignLogi
    chặn/gỡ), không gắn thiết bị mới, không sinh cờ thiết bị. */
 function devicePolicyEnabled() { return securitySettings().deviceRegister !== false; }
 function shipDeviceExemptEnabled() { return securitySettings().shipDeviceExempt !== false; }
+/* v2.201226.14 Cài đặt động (đồng bộ qua /api/internal/settings-policy):
+   pinThrottle/autoLogout/autoLogoutMins/sessionDays lưu trong 'security'
+   như các công tắc trên và THI HÀNH thật ở đăng nhập/phiên. Chưa cấu hình
+   = hành vi cũ (khóa PIN bật, tự đăng xuất 30 phút, phiên 60 ngày; env
+   SESSION_* chỉ còn là mặc định khi chưa có giá trị động). */
+function pinThrottleEnabled() { return securitySettings().pinThrottle !== false; }
+function autoLogoutEnabled() { return securitySettings().autoLogout !== false; }
+function autoLogoutMins() {
+  const n = Number(securitySettings().autoLogoutMins);
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 10080) : SESSION_IDLE_MS / 60000;
+}
+/* 0 = tắt tự đăng xuất vì không sử dụng (không idle-kick). */
+function sessionIdleMs() { return autoLogoutEnabled() ? Math.max(1000, autoLogoutMins() * 60000) : 0; }
+function sessionDaysCfg() {
+  const n = Number(securitySettings().sessionDays);
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 3650) : SESSION_TTL_MS / 86400000;
+}
+function sessionTtlMs() { return Math.max(1000, sessionDaysCfg() * 86400000); }
 /* ---- Giới hạn IP nội bộ theo bộ phận (June chốt v1.291126.28) ----
    CAI_DAT 'ip_policy': { depts: { kho: true, ... }, ips: ['14.224.0.1',
    '14.224.0.0/24', ...] } — bộ phận có depts[key] = true CHỈ đăng nhập được
@@ -9997,6 +10015,7 @@ function fmtDur(ms) {
   return `${Math.max(1, Math.ceil(ms / 1000))} giây`;
 }
 function accountPinLockLeft(staffId) {
+  if (!pinThrottleEnabled()) return 0; /* v2.201226.14: tắt pinThrottle = không khóa PIN */
   const e = pinFails.get(staffId);
   if (!e || !e.lockedUntil) return 0;
   const left = e.lockedUntil - Date.now();
@@ -10010,6 +10029,7 @@ function accountPinFailCount(staffId) {
   return e ? e.count : 0;
 }
 function noteAccountPinFail(staff, ip, ua) {
+  if (!pinThrottleEnabled()) return;
   const e = pinFails.get(staff.id) || { count: 0, lockedUntil: 0 };
   if (e.lockedUntil && Date.now() < e.lockedUntil) return; // đang khoá: không đếm thêm, không gia hạn
   e.count += 1;
@@ -10082,11 +10102,11 @@ const sessions = new Map(); // .77: tokenHash -> { staffId, createdAt, expiresAt
    + SESSION_TTL_MS, thiếu cả lúc tạo thì tính từ bây giờ. */
 function sessionRec(v) {
   if (!v) return null;
-  if (typeof v === 'string') { const now = Date.now(); return { staffId: v, createdAt: now, expiresAt: now + SESSION_TTL_MS, lastActivityAt: now }; }
+  if (typeof v === 'string') { const now = Date.now(); return { staffId: v, createdAt: now, expiresAt: now + sessionTtlMs(), lastActivityAt: now }; }
   const staffId = String(v.staffId || v.staff_id || '');
   if (!staffId) return null;
   let createdAt = Number(v.createdAt) || (v.created_at ? new Date(v.created_at).getTime() : 0) || Date.now();
-  let expiresAt = Number(v.expiresAt) || (v.expires_at ? new Date(v.expires_at).getTime() : 0) || (createdAt + SESSION_TTL_MS);
+  let expiresAt = Number(v.expiresAt) || (v.expires_at ? new Date(v.expires_at).getTime() : 0) || (createdAt + sessionTtlMs());
   /* Phiên đời trước v3.64 chưa có mốc hoạt động: tính từ lúc nạp bản mới
      (một lần ân hạn 30 phút) thay vì đá ngay người đang dùng thật; mốc
      này được ghi bền ngay khi nạp/gia hạn để không tự gia hạn lặp. */
@@ -10222,12 +10242,14 @@ async function persistSessionActivity(tokenHashKey) {
 function sessionIdleInfo(tokenHashKey, rec) {
   const r = rec || sessionRec(sessions.get(tokenHashKey));
   if (!r) return null;
+  const idleMs = sessionIdleMs(); /* v2.201226.14: 0 = tắt tự đăng xuất */
   return {
     sessionKey: String(tokenHashKey || '').slice(0, 24),
-    idleTimeoutMs: SESSION_IDLE_MS,
-    idleWarnMs: SESSION_IDLE_WARN_MS,
+    idleTimeoutMs: idleMs,
+    idleWarnMs: idleMs ? Math.min(idleMs, SESSION_IDLE_WARN_MS) : 0,
+    autoLogout: idleMs > 0,
     lastActivityAt: r.lastActivityAt,
-    idleExpiresAt: Math.min(r.expiresAt, r.lastActivityAt + SESSION_IDLE_MS),
+    idleExpiresAt: idleMs ? Math.min(r.expiresAt, r.lastActivityAt + idleMs) : r.expiresAt,
     serverNow: Date.now()
   };
 }
@@ -10299,11 +10321,12 @@ async function initSessionVersion() {
          đã quá hạn 60 ngày thì bỏ + ghi dấu SESSION_EXPIRED, còn lại giữ
          nguyên mốc tạo/hết hạn gốc (không gia hạn khi restart/đổi bản). */
       let pruned = 0, normalizedIdle = 0;
+      const idleMs0 = sessionIdleMs();
       for (const [t, v] of Object.entries(stored)) {
         const rec = sessionRec(v); if (!t || !rec) continue;
         const key = /^[0-9a-f]{64}$/.test(t) ? t : tokenHash(t);
         if (rec.expiresAt <= Date.now()) { markExpired(key, rec.staffId); pruned++; continue; }
-        if (rec.lastActivityAt + SESSION_IDLE_MS <= Date.now()) { markIdleExpired(key, rec.staffId); pruned++; continue; }
+        if (idleMs0 && rec.lastActivityAt + idleMs0 <= Date.now()) { markIdleExpired(key, rec.staffId); pruned++; continue; }
         if (!v.lastActivityAt && !v.last_activity_at) normalizedIdle++;
         sessions.set(key, rec);
       }
@@ -10314,7 +10337,16 @@ async function initSessionVersion() {
     }
   } catch (e) { console.error('Khởi tạo phiên (.72/.77) lỗi:', e.message); }
 }
-function isAdmin(staff) { return staff.dept === 'admin'; }
+function isAdmin(staff) {
+  if (!staff) return false;
+  if (staff.dept === 'admin') return true;
+  /* v2.201226.14: June ở bộ phận Quản trị (quantri) với vai trò Admin là
+     Admin thật cho needAdmin/isAdmin. Giám đốc/Director/CEO (kể cả ở
+     quantri) KHÔNG thành Admin nhờ dòng này. */
+  return staff.dept === 'quantri'
+    && /\badmin\b/i.test(vhLocNormText(staff.role || ''))
+    && !isDirector(staff);
+}
 /* v3.27 (June chốt 13/12/2026): mọi bộ phận phải bật vị trí mới vào
    app, trừ Admin và Giám đốc. Giám đốc nhận diện theo vai trò/bộ phận
    ghi trên hồ sơ nhân sự (không dấu cũng khớp), máy chủ gắn cờ
@@ -13309,7 +13341,8 @@ function sessionUserFromToken(t, userActivity) {
   /* v3.64: máy chủ chốt 30 phút không sử dụng. Hoạt động thật tới
      TRƯỚC hạn mới gia hạn; chạm sau khi đã quá hạn không hồi sinh phiên.
      Request nền không mang cờ hoạt động nên không bao giờ gia hạn. */
-  if (rec.lastActivityAt + SESSION_IDLE_MS <= now) {
+  const idleMs = sessionIdleMs();
+  if (idleMs && rec.lastActivityAt + idleMs <= now) {
     sessions.delete(key); markIdleExpired(key, rec.staffId);
     persistSessions().catch(() => { /* lỗi ghi sổ không chặn việc hết hạn */ });
     return null;
@@ -13342,7 +13375,7 @@ function needUser(req, res) {
        điệp khác hẳn SESSION_REPLACED. */
     if (t && pinResetTokens.has(tokenHash(t))) { send(res, 401, { error: 'Mật khẩu của bạn đã được Admin đặt lại — đăng nhập bằng mật khẩu mới.', code: 'PIN_RESET' }); return null; }
     /* Tự đăng xuất vì 30 phút không sử dụng (v3.64). */
-    if (t && idleExpiredTokens.has(tokenHash(t))) { send(res, 401, { error: 'Đã tự đăng xuất do 30 phút không sử dụng — vui lòng đăng nhập lại.', code: 'SESSION_IDLE_EXPIRED' }); return null; }
+    if (t && idleExpiredTokens.has(tokenHash(t))) { send(res, 401, { error: `Đã tự đăng xuất do ${fmtDur(sessionIdleMs() || SESSION_IDLE_MS)} không sử dụng — vui lòng đăng nhập lại.`, code: 'SESSION_IDLE_EXPIRED' }); return null; }
     /* Phiên hết hạn 60 ngày (.77) → 401 kèm code SESSION_EXPIRED. */
     if (t && expiredTokens.has(tokenHash(t))) { send(res, 401, { error: 'Phiên đăng nhập đã hết hạn — vui lòng đăng nhập lại.', code: 'SESSION_EXPIRED' }); return null; }
     send(res, 401, { error: 'Chưa đăng nhập.' }); return null;
@@ -13390,6 +13423,7 @@ function clientIp(req) {
   return ip;
 }
 function loginBlocked(ip) {
+  if (!pinThrottleEnabled()) return false;
   const e = loginFails.get(ip);
   if (!e || !e.blockedUntil) return false;
   if (Date.now() < e.blockedUntil) return true;
@@ -13399,6 +13433,7 @@ function loginBlocked(ip) {
 /* .77: thời gian chặn-theo-IP còn lại (ms) — 0 khi không bị chặn / đã hết
    chặn; để endpoint đăng nhập báo số phút tạm khoá cho người dùng. */
 function loginBlockLeft(ip) {
+  if (!pinThrottleEnabled()) return 0;
   const e = loginFails.get(ip);
   if (!e || !e.blockedUntil) return 0;
   const left = e.blockedUntil - Date.now();
@@ -13406,6 +13441,7 @@ function loginBlockLeft(ip) {
   return left;
 }
 function noteLoginFail(ip) {
+  if (!pinThrottleEnabled()) return;
   const e = loginFails.get(ip) || { count: 0, blockedUntil: 0 };
   e.count += 1;
   if (e.count >= LOGIN_MAX_FAILS) e.blockedUntil = Date.now() + LOGIN_BLOCK_MS;
@@ -20446,7 +20482,7 @@ async function adminTodayStatus(tk, poolCount) {
   return out;
 }
 function adminOnlineCounts() {
-  const onlineIds = new Set([...sessions.entries()].filter(([, v]) => { const r = sessionRec(v); return r && r.expiresAt > Date.now() && r.lastActivityAt + SESSION_IDLE_MS > Date.now(); }).map(([, v]) => sessionStaffId(v)));
+  const onlineIds = new Set([...sessions.entries()].filter(([, v]) => { const r = sessionRec(v); return r && r.expiresAt > Date.now() && (sessionIdleMs() === 0 || r.lastActivityAt + sessionIdleMs() > Date.now()); }).map(([, v]) => sessionStaffId(v)));
   const active = state.staff.filter(s => s.active);
   return { online: active.filter(s => onlineIds.has(s.id)).length, total: active.length };
 }
@@ -20636,6 +20672,208 @@ async function api(req, res, url) {
     catch (e) { persisted = false; console.error('[device-policy] Ghi bền security lỗi (giữ giá trị bộ nhớ):', e.message); }
     return send(res, 200, { ok:true, persisted, deviceRegister:cur.deviceRegister!==false, shipDeviceExempt:cur.shipDeviceExempt!==false });
   }
+  if (p === '/api/internal/settings-policy' && method === 'POST') {
+    /* v2.201226.14: lớp ngoài đồng bộ Cài đặt (bảo mật + vận hành) qua
+       secret nội bộ + loopback như device-policy — không mượn token
+       Admin. Nhận { security, business } (chấp nhận cả dạng phẳng),
+       chỉ áp trường CÓ MẶT, lưu bền theo đúng cơ chế settings hiện có
+       ('security' / 'ip_policy' / 'weigh_cfg' / 'att_cfg' qua
+       setSettingJson/attSaveCfg — PG hay Sheet theo nguồn nền) và thi
+       hành ngay: blockForeignLogin/ip_policy ở đăng nhập,
+       pinThrottle ở khóa PIN, autoLogout/autoLogoutMins ở idle-kick,
+       sessionDays ở TTL phiên đăng nhập MỚI, weigh holdMinutes,
+       locGate/company/locTrack/locCheck ở chấm công, otCapMonthHours
+       ở duyệt OT. Giá trị bộ nhớ áp ngay (setSetting ghi state trước);
+       lỗi ghi bền chỉ log + persisted:false từng khoá như device-policy.
+       Trường sai định dạng bị bỏ qua và nêu tên trong rejected. */
+    const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
+    const given = String(req.headers['x-vitot-internal'] || '');
+    const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
+    if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
+    const b = await readBody(req).catch(() => null);
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return send(res, 400, { error: 'Dữ liệu cài đặt không hợp lệ.' });
+    const secIn = (b.security && typeof b.security === 'object' && !Array.isArray(b.security)) ? b.security : b;
+    const bizIn = (b.business && typeof b.business === 'object' && !Array.isArray(b.business)) ? b.business : b;
+    const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined && o[k] !== null;
+    const asBool = v => typeof v === 'boolean' ? v
+      : typeof v === 'number' ? (v === 1 ? true : v === 0 ? false : undefined)
+      : typeof v === 'string' ? (['true', '1', 'on', 'yes'].includes(v.trim().toLowerCase()) ? true
+        : ['false', '0', 'off', 'no'].includes(v.trim().toLowerCase()) ? false : undefined)
+      : undefined;
+    const asNum = v => {
+      if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
+      if (typeof v === 'string' && v.trim() !== '') { const n = Number(v.trim().replace(',', '.')); return Number.isFinite(n) ? n : undefined; }
+      return undefined;
+    };
+    const asList = v => Array.isArray(v) ? v.map(x => String(x).trim()).filter(Boolean)
+      : typeof v === 'string' ? v.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean)
+      : undefined;
+    const applied = [], rejected = [], persisted = {};
+    const save = async (key, fn) => {
+      try { await fn(); persisted[key] = true; }
+      catch (e) { persisted[key] = false; console.error('[settings-policy] Ghi bền ' + key + ' lỗi (giữ giá trị bộ nhớ):', e.message); }
+    };
+    /* ---- security -> 'security' ---- */
+    const cur = { ...securitySettings() };
+    let secDirty = false;
+    const setSecBool = (srcKey, dstKey) => {
+      if (!has(secIn, srcKey)) return;
+      const v = asBool(secIn[srcKey]);
+      if (v === undefined) { rejected.push(srcKey); return; }
+      cur[dstKey] = v; secDirty = true; applied.push(srcKey);
+    };
+    setSecBool('blockForeignIp', 'blockForeignLogin');
+    if (!has(secIn, 'blockForeignIp')) setSecBool('blockForeignLogin', 'blockForeignLogin');
+    setSecBool('pinThrottle', 'pinThrottle');
+    setSecBool('autoLogout', 'autoLogout');
+    setSecBool('deviceRegister', 'deviceRegister');
+    setSecBool('shipDeviceExempt', 'shipDeviceExempt');
+    if (has(secIn, 'autoLogoutMins')) {
+      const n = asNum(secIn.autoLogoutMins);
+      if (n === undefined || n <= 0) rejected.push('autoLogoutMins');
+      else { cur.autoLogoutMins = Math.min(n, 10080); secDirty = true; applied.push('autoLogoutMins'); }
+    }
+    if (has(secIn, 'sessionDays')) {
+      const n = asNum(secIn.sessionDays);
+      if (n === undefined || n <= 0) rejected.push('sessionDays');
+      else { cur.sessionDays = Math.min(n, 3650); secDirty = true; applied.push('sessionDays'); }
+    }
+    if (secDirty) await save('security', () => setSettingJson('security', cur));
+    if (cur.pinThrottle === false) { pinFails.clear(); loginFails.clear(); }
+    /* ---- ipDept_* + ipAllowlist -> 'ip_policy' { depts, ips } ---- */
+    const deptKeys = Object.keys(secIn).filter(k => k.startsWith('ipDept_'));
+    if (deptKeys.length || has(secIn, 'ipAllowlist')) {
+      const pol = ipPolicy();
+      const depts = { ...pol.depts };
+      let ips = pol.ips.slice();
+      for (const k of deptKeys) {
+        const dept = k.slice('ipDept_'.length);
+        const v = asBool(secIn[k]);
+        if (dept === 'admin' || !DEPTS.some(d => d.key === dept) || v === undefined) { rejected.push(k); continue; }
+        if (v) depts[dept] = true; else delete depts[dept];
+        applied.push(k);
+      }
+      if (has(secIn, 'ipAllowlist')) {
+        const list = asList(secIn.ipAllowlist);
+        if (list === undefined) rejected.push('ipAllowlist');
+        else {
+          ips = [];
+          for (const entry of list) {
+            if (isValidIpEntry(entry)) { if (!ips.includes(entry)) ips.push(entry); }
+            else rejected.push('ipAllowlist:' + entry);
+          }
+          applied.push('ipAllowlist');
+        }
+      }
+      await save('ip_policy', () => setSettingJson('ip_policy', { depts, ips }));
+    }
+    /* ---- business.weighHoldMins -> 'weigh_cfg'.holdMinutes ---- */
+    if (has(bizIn, 'weighHoldMins')) {
+      const n = asNum(bizIn.weighHoldMins);
+      if (n === undefined || n < 0) rejected.push('weighHoldMins');
+      else {
+        const rawW = getSettingJson('weigh_cfg', {});
+        const cfg = { ...(rawW && typeof rawW === 'object' && !Array.isArray(rawW) ? rawW : {}),
+          holdMinutes: Math.min(n, WEIGH_HOLD_MAX_MINUTES) };
+        await save('weigh_cfg', async () => {
+          await setSettingJson('weigh_cfg', cfg); weighTouch();
+          /* Như /api/weigh/config: đổi sang số dương thì dòng đang giữ
+             được ít nhất một cửa sổ mới, không tự hủy oan. */
+          if (dbConfigured() && cfg.holdMinutes > 0) {
+            try {
+              await dbEnsureWeighSchema();
+              await dbQuery(`UPDATE weigh_lines SET hold_until_ms = GREATEST(hold_until_ms, $1), remind_sent = false
+                WHERE status = 'weighed' AND hold_until_ms < $1`, [Date.now() + cfg.holdMinutes * 60000]);
+            } catch (e) { console.error('[settings-policy] Gia hạn giữ giỏ cân lỗi:', e.message); }
+          }
+        });
+        applied.push('weighHoldMins');
+      }
+    }
+    /* ---- business còn lại -> 'att_cfg' ---- */
+    const attKeys = ['locGate', 'locGateEnabled', 'locRadiusM', 'companyLat', 'companyLng',
+      'wifiIp', 'locPingMins', 'randomCheck', 'randomTimeoutMins', 'otCapMonthHours'];
+    if (attKeys.some(k => has(bizIn, k))) {
+      const rawAtt = getSettingJson('att_cfg', {});
+      const next = { ...(rawAtt && typeof rawAtt === 'object' && !Array.isArray(rawAtt) ? rawAtt : {}) };
+      next.company = { ...((rawAtt && rawAtt.company && typeof rawAtt.company === 'object') ? rawAtt.company : {}) };
+      const setAttBool = (srcKey, dstKey) => {
+        if (!has(bizIn, srcKey)) return;
+        const v = asBool(bizIn[srcKey]);
+        if (v === undefined) { rejected.push(srcKey); return; }
+        next[dstKey] = v; applied.push(srcKey);
+      };
+      setAttBool('locGate', 'locGateEnabled');
+      if (!has(bizIn, 'locGate')) setAttBool('locGateEnabled', 'locGateEnabled');
+      if (has(bizIn, 'locRadiusM')) {
+        const n = asNum(bizIn.locRadiusM);
+        if (n === undefined || n <= 0) rejected.push('locRadiusM');
+        else { next.company.radiusM = Math.max(10, Math.min(n, 100000)); applied.push('locRadiusM'); }
+      }
+      const prevLat = next.company.lat, prevLng = next.company.lng;
+      for (const [srcKey, dstKey, lo, hi] of [['companyLat', 'lat', -90, 90], ['companyLng', 'lng', -180, 180]]) {
+        if (!has(bizIn, srcKey)) continue;
+        if (typeof bizIn[srcKey] === 'string' && bizIn[srcKey].trim() === '') { next.company[dstKey] = null; applied.push(srcKey); continue; }
+        const n = asNum(bizIn[srcKey]);
+        if (n === undefined || n < lo || n > hi) { rejected.push(srcKey); continue; }
+        next.company[dstKey] = n; applied.push(srcKey);
+      }
+      if (next.company.lat === 0 && next.company.lng === 0) {
+        next.company.lat = prevLat; next.company.lng = prevLng;
+        rejected.push('companyLat/companyLng:0,0');
+      }
+      if (has(bizIn, 'wifiIp')) {
+        const list = asList(bizIn.wifiIp);
+        if (list === undefined) rejected.push('wifiIp');
+        else {
+          const ips = [];
+          for (const entry of list) {
+            /* attCfg() tự loại IP nội bộ khỏi chuẩn — loại ngay tại đây
+               và báo rõ trong rejected thay vì lưu rồi lặng lẽ mất. */
+            if (isValidIpEntry(entry) && !isPrivateIp(entry)) { if (!ips.includes(entry)) ips.push(entry); }
+            else rejected.push('wifiIp:' + entry);
+          }
+          next.company.ips = ips; applied.push('wifiIp');
+        }
+      }
+      if (has(bizIn, 'locPingMins')) {
+        const n = asNum(bizIn.locPingMins);
+        if (n === undefined || n <= 0) rejected.push('locPingMins');
+        else { next.locTrackMin = Math.max(1, Math.min(60, n)); applied.push('locPingMins'); }
+      }
+      if (has(bizIn, 'randomCheck')) {
+        const v = bizIn.randomCheck;
+        if (typeof v === 'boolean') {
+          next.locCheckCount = v ? (Number(next.locCheckCount) > 0 ? Number(next.locCheckCount) : 3) : 0;
+          applied.push('randomCheck');
+        } else {
+          const n = asNum(v);
+          if (n === undefined || n < 0) rejected.push('randomCheck');
+          else { next.locCheckCount = Math.max(0, Math.min(10, Math.round(n))); applied.push('randomCheck'); }
+        }
+      }
+      if (has(bizIn, 'randomTimeoutMins')) {
+        const n = asNum(bizIn.randomTimeoutMins);
+        if (n === undefined || n < 0) rejected.push('randomTimeoutMins');
+        else { next.locCheckTimeoutMin = Math.max(0, Math.min(120, n)); applied.push('randomTimeoutMins'); }
+      }
+      if (has(bizIn, 'otCapMonthHours')) {
+        const n = asNum(bizIn.otCapMonthHours);
+        if (n === undefined || n < 0) rejected.push('otCapMonthHours');
+        else { next.otCapMonthHours = n; applied.push('otCapMonthHours'); }
+      }
+      await save('att_cfg', () => attSaveCfg(next));
+    }
+    const ac = attCfg();
+    return send(res, 200, { ok: true, persisted, applied, rejected,
+      security: { blockForeignLogin: blockForeignLoginEnabled(), pinThrottle: pinThrottleEnabled(),
+        autoLogout: autoLogoutEnabled(), autoLogoutMins: autoLogoutMins(), sessionDays: sessionDaysCfg(),
+        deviceRegister: devicePolicyEnabled(), shipDeviceExempt: shipDeviceExemptEnabled() },
+      ipPolicy: ipPolicy(), weighCfg: weighCfg(),
+      attCfg: { locGateEnabled: ac.locGateEnabled, company: ac.company, locTrackMin: ac.locTrackMin,
+        locCheckCount: ac.locCheckCount, locCheckTimeoutMin: ac.locCheckTimeoutMin,
+        otCapMonthHours: Number(ac.otCapMonthHours) || 0 } });
+  }
   if (p === '/api/internal/schedule-policy' && method === 'POST') {
     /* v63: lớp ngoài đồng bộ khóa/mở đăng kí lịch qua secret nội
        bộ + loopback (như device-policy) — không mượn token Admin
@@ -20752,7 +20990,8 @@ async function api(req, res, url) {
       }
       const ipBlockLeft = loginBlockLeft(ip);
       if (ipBlockLeft > 0) return send(res, 429, { error: 'Quá nhiều lần nhập sai PIN. Vui lòng thử lại sau ít phút.', code: 'IP_BLOCKED', lockMinutesLeft: Math.ceil(ipBlockLeft / 60000) });
-      const attemptsLeft = owner
+      const attemptsLeft = !pinThrottleEnabled() ? null
+        : owner
         ? Math.max(0, PIN_MAX_FAILS - accountPinFailCount(owner.id))
         : Math.max(0, LOGIN_MAX_FAILS - ((loginFails.get(ip) || {}).count || 0));
       return send(res, 401, { error: emergencyActive('nhan_vien')
@@ -20765,7 +21004,7 @@ async function api(req, res, url) {
        khách không nằm trong danh sách cho phép → 403 + nhật ký đăng nhập +
        audit. Lần bị chặn KHÔNG tính vào bộ đếm dò PIN (PIN đã đúng). Chỉ
        chặn ở bước đăng nhập: phiên đã mở sẵn không bị cắt giữa chừng. */
-    if (deptIpRestricted(staff.dept)) {
+    if (!isAdmin(staff) && deptIpRestricted(staff.dept)) { /* Admin thật (gồm quantri+Admin) không bao giờ bị giới hạn IP */
       const pol = ipPolicy();
       if (!ipInAllowlist(ip, pol.ips)) {
         recordLoginLog(staff, 'Bị chặn IP nội bộ');
@@ -20796,7 +21035,7 @@ async function api(req, res, url) {
     }
     const token = crypto.randomBytes(24).toString('hex');
     const sessNow = Date.now();
-    sessions.set(tokenHash(token), { staffId: staff.id, createdAt: sessNow, expiresAt: sessNow + SESSION_TTL_MS, lastActivityAt: sessNow }); // v3.64: trần 60 ngày + tự đăng xuất sau 30 phút không sử dụng
+    sessions.set(tokenHash(token), { staffId: staff.id, createdAt: sessNow, expiresAt: sessNow + sessionTtlMs(), lastActivityAt: sessNow }); // v2.201226.14: TTL theo sessionDays (mặc định 60 ngày) + idle theo autoLogout/autoLogoutMins
     if (tempLogin) {
       const temps = pinTempMap();
       const rec = temps[staff.id];
@@ -20944,7 +21183,7 @@ async function api(req, res, url) {
        trước khi gia hạn, nên chạm sau 30 phút không hồi sinh phiên. */
     const key = tokenHash((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
     const rec = sessionRec(sessions.get(key));
-    if (!rec) return send(res, 401, { error: 'Đã tự đăng xuất do 30 phút không sử dụng — vui lòng đăng nhập lại.', code: 'SESSION_IDLE_EXPIRED' });
+    if (!rec) return send(res, 401, { error: `Đã tự đăng xuất do ${fmtDur(sessionIdleMs() || SESSION_IDLE_MS)} không sử dụng — vui lòng đăng nhập lại.`, code: 'SESSION_IDLE_EXPIRED' });
     rec.lastActivityAt = Date.now(); sessions.set(key, rec);
     persistSessionActivity(key).catch(e => console.error('Lưu mốc hoạt động phiên lỗi:', e.message));
     return send(res, 200, { ok: true, session: sessionIdleInfo(key, rec) });
@@ -21492,7 +21731,7 @@ async function adminRevFlows(tk) {
     const oc = adminOnlineCounts();
     const rows = [];
     try {
-      const onlineIds = new Set([...sessions.entries()].filter(([, v]) => { const r = sessionRec(v); return r && r.expiresAt > Date.now() && r.lastActivityAt + SESSION_IDLE_MS > Date.now(); }).map(([, v]) => sessionStaffId(v)));
+      const onlineIds = new Set([...sessions.entries()].filter(([, v]) => { const r = sessionRec(v); return r && r.expiresAt > Date.now() && (sessionIdleMs() === 0 || r.lastActivityAt + sessionIdleMs() > Date.now()); }).map(([, v]) => sessionStaffId(v)));
       const onlineStaff = state.staff.filter(s => s.active && onlineIds.has(s.id));
       /* loginAt từ bảng sessions PG (nếu có) */
       const pgLoginAt = new Map();
@@ -22117,7 +22356,9 @@ async function adminRevFlows(tk) {
     if (!isDriveAdminUser(user) && !canDo(user, 'settings-drive') && !canDo(user, 'settings-connections'))
       return send(res, 403, { error: 'Chỉ Admin xem trạng thái Google Drive.' });
     try {
-      const st = await driveAppStatus(url.searchParams.get('ensure') !== '0');
+      /* v2.201226.14: chỉ Admin thật mới tạo thư mục qua status;
+         Giám đốc/người được cấp quyền chỉ XEM trạng thái (ensure=0). */
+      const st = await driveAppStatus(isAdmin(user) && url.searchParams.get('ensure') !== '0');
       return send(res, 200, { ok: true, drive: st });
     } catch (e) {
       return send(res, 200, { ok: false, drive: { connected: false, rootName: DRIVE_APP_ROOT_NAME,
@@ -22126,7 +22367,7 @@ async function adminRevFlows(tk) {
     }
   }
   if (p === '/api/drive/test' && method === 'POST') {
-    if (!isDriveAdminUser(user) && !canAct(user, 'settings-drive'))
+    if (!isAdmin(user))
       return send(res, 403, { error: 'Chỉ Admin kiểm tra Google Drive.' });
     let up = null;
     try {
@@ -26121,9 +26362,13 @@ async function adminRevFlows(tk) {
     audit(req, user, 'Sale — Đăng ký OT', `${rec.name} · ${rec.date} · ${rec.hours} giờ`);
     return send(res, 200, { ok: true, sale_ot: out });
   }
-  /* Duyệt / từ chối OT — chỉ Giám sát / Admin, có audit từng quyết định. */
+  /* Duyệt / từ chối OT — Giám sát / Admin như cũ; v2.201226.14: tổng OT
+     ĐÃ DUYỆT trong tháng của người đăng ký + giờ của đơn này vượt trần
+     att_cfg.otCapMonthHours (0 = chưa đặt trần) thì chỉ Giám đốc/Admin
+     duyệt được (mở đường Giám đốc duyệt OT vượt trần; Giám sát vẫn từ
+     chối được, Giám đốc không duyệt thường khi chưa vượt trần). */
   if (p === '/api/sale/ot/approve' && method === 'POST') {
-    if (!isAdmin(user) && !isSaleSupervisorU(user)) return send(res, 403, { error: 'Chỉ Giám sát / Admin mới duyệt OT được.' });
+    if (!isAdmin(user) && !isSaleSupervisorU(user) && !isDirector(user)) return send(res, 403, { error: 'Chỉ Giám sát / Admin mới duyệt OT được.' });
     const b = await readBody(req);
     const decision = String(b.decision || '');
     if (decision !== 'approved' && decision !== 'rejected') return send(res, 400, { error: 'Quyết định không hợp lệ (approved / rejected).' });
@@ -26131,11 +26376,22 @@ async function adminRevFlows(tk) {
     const t = cur.find(x => x.id === b.id);
     if (!t) return send(res, 404, { error: 'Không tìm thấy đăng ký OT này.' });
     if (t.status !== 'pending') return send(res, 400, { error: 'OT này đã được xử lý trước đó.' });
+    const otMonth = String(t.date || '').slice(0, 7);
+    const otApprovedHours = cur
+      .filter(x => x.name === t.name && x.status === 'approved' && String(x.date || '').startsWith(otMonth))
+      .reduce((a, x) => a + (Number(x.hours) || 0), 0);
+    const otTotalAfter = otApprovedHours + (Number(t.hours) || 0);
+    const otCapMonthHours = Number(attCfg().otCapMonthHours) || 0;
+    const otOverCap = otCapMonthHours > 0 && otTotalAfter > otCapMonthHours + 1e-9;
+    if (otOverCap && decision === 'approved' && !isAdmin(user) && !isDirector(user))
+      return send(res, 403, { error: `OT tháng ${otMonth} của ${t.name} sẽ là ${otTotalAfter} giờ, vượt trần ${otCapMonthHours} giờ/tháng — chỉ Giám đốc / Admin duyệt được.`, otApprovedHours, otTotalAfter, otCapMonthHours, overCap: true });
+    if (!otOverCap && !isAdmin(user) && !isSaleSupervisorU(user))
+      return send(res, 403, { error: 'Chỉ Giám sát / Admin mới duyệt OT được.' });
     const out = cur.map(x => x.id === b.id ? { ...x, status: decision, decidedBy: user.name, decidedAt: nowText() } : x);
     await saveSaleOtList(out);
-    audit(req, user, decision === 'approved' ? 'Sale — Duyệt OT' : 'Sale — Từ chối OT', `${t.name} · ${t.date} · ${t.hours} giờ`);
+    audit(req, user, decision === 'approved' ? 'Sale — Duyệt OT' : 'Sale — Từ chối OT', `${t.name} · ${t.date} · ${t.hours} giờ${otOverCap ? ` · vượt trần ${otCapMonthHours} giờ/tháng (tổng ${otTotalAfter} giờ)` : ''}`);
     await attNotify([t.name], user.name, `Đăng ký OT ${t.hours} giờ ngày ${attFmtD(t.date)} (${attModeLabel(t.mode)}) của bạn đã được ${decision === 'approved' ? 'DUYỆT' : 'TỪ CHỐI'} bởi ${user.name}.`);
-    return send(res, 200, { ok: true, sale_ot: out });
+    return send(res, 200, { ok: true, sale_ot: out, otApprovedHours, otTotalAfter, otCapMonthHours, overCap: otOverCap });
   }
   if (p === '/api/sale/program' && method === 'POST') {
     if (!needAdmin(req, res)) return;
@@ -26633,10 +26889,17 @@ async function adminRevFlows(tk) {
         const psc0 = posSyncCfg();
         out.posSync = { hasKey: !!psc0.apiKey, shopId: psc0.shopId, canEditKey: secSec, status: posSyncPublicStatus(psc0) };
       }
-      if (secSec) {
+      if (secSec && !(isDirector(user) && !isAdmin(user))) {
+        /* v2.201226.14: Giám đốc (không phải Admin thật) không nhận chi
+           tiết bảo mật: blockForeignLogin/deviceRegister/shipDeviceExempt/
+           ipPolicy/myIp + pinThrottle/autoLogout/sessionDays. */
         out.blockForeignLogin = blockForeignLoginEnabled();
         out.deviceRegister = devicePolicyEnabled();
         out.shipDeviceExempt = shipDeviceExemptEnabled();
+        out.pinThrottle = pinThrottleEnabled();
+        out.autoLogout = autoLogoutEnabled();
+        out.autoLogoutMins = autoLogoutMins();
+        out.sessionDays = sessionDaysCfg();
         /* Giới hạn IP nội bộ theo bộ phận (v1.291126.28): cấu hình hiện tại +
            IP của chính phiên đang thao tác (để nút "Thêm IP hiện tại
            của tôi" điền sẵn trong 1 chạm khi đứng tại văn phòng). */
@@ -26682,9 +26945,11 @@ async function adminRevFlows(tk) {
       if (rawIps.some(x => isPrivateIp(String(x).trim()))) await attSaveCfg(out.attCfg);
       out.attCfgLog = attList('att_cfg_log').slice(-30).reverse();
       const ipInfo = trustedClientIpInfo(req);
-      out.myTrustedIp = ipInfo.ip;
-      out.myTrustedIpPublic = isPublicIp(out.myTrustedIp);
-      out.myIpMatchesCompany = attIpIsCompany(out.attCfg, out.myTrustedIp);
+      if (!(isDirector(user) && !isAdmin(user))) {
+        out.myTrustedIp = ipInfo.ip;
+        out.myTrustedIpPublic = isPublicIp(out.myTrustedIp);
+        out.myIpMatchesCompany = attIpIsCompany(out.attCfg, out.myTrustedIp);
+      }
       /* .92: chẩn đoán nguồn IP chỉ Admin thấy, để June chụp đối chiếu
          khi IP còn xoay; nhân viên/giám sát không nhận hai trường này. */
       if (isAdmin(user)) { out.myIpSource = ipInfo.source; out.myIpChain = ipInfo.chain; }
@@ -26697,11 +26962,17 @@ async function adminRevFlows(tk) {
     const b = await readBody(req);
     const cur = securitySettings();
     if ('blockForeignLogin' in b) cur.blockForeignLogin = !!b.blockForeignLogin;
+    if ('blockForeignIp' in b) cur.blockForeignLogin = !!b.blockForeignIp;
     if ('deviceRegister' in b) cur.deviceRegister = !!b.deviceRegister;
     if ('shipDeviceExempt' in b) cur.shipDeviceExempt = !!b.shipDeviceExempt;
+    if ('pinThrottle' in b) cur.pinThrottle = !!b.pinThrottle;
+    if ('autoLogout' in b) cur.autoLogout = !!b.autoLogout;
+    if ('autoLogoutMins' in b && Number(b.autoLogoutMins) > 0) cur.autoLogoutMins = Math.min(Number(b.autoLogoutMins), 10080);
+    if ('sessionDays' in b && Number(b.sessionDays) > 0) cur.sessionDays = Math.min(Number(b.sessionDays), 3650);
     await setSettingJson('security', cur);
-    audit(req, user, 'Đổi cài đặt bảo mật', `IP nước ngoài ${cur.blockForeignLogin!==false?'bật':'tắt'} · đăng ký thiết bị ${cur.deviceRegister!==false?'bật':'tắt'} · miễn Ship ${cur.shipDeviceExempt!==false?'bật':'tắt'}`);
-    return send(res, 200, { ok: true, blockForeignLogin: cur.blockForeignLogin!==false, deviceRegister: cur.deviceRegister!==false, shipDeviceExempt: cur.shipDeviceExempt!==false });
+    if (cur.pinThrottle === false) { pinFails.clear(); loginFails.clear(); }
+    audit(req, user, 'Đổi cài đặt bảo mật', `IP nước ngoài ${cur.blockForeignLogin!==false?'bật':'tắt'} · đăng ký thiết bị ${cur.deviceRegister!==false?'bật':'tắt'} · miễn Ship ${cur.shipDeviceExempt!==false?'bật':'tắt'} · khóa PIN ${cur.pinThrottle!==false?'bật':'tắt'} · tự đăng xuất ${cur.autoLogout!==false?autoLogoutMins()+' phút':'tắt'} · phiên ${sessionDaysCfg()} ngày`);
+    return send(res, 200, { ok: true, blockForeignLogin: cur.blockForeignLogin!==false, deviceRegister: cur.deviceRegister!==false, shipDeviceExempt: cur.shipDeviceExempt!==false, pinThrottle: pinThrottleEnabled(), autoLogout: autoLogoutEnabled(), autoLogoutMins: autoLogoutMins(), sessionDays: sessionDaysCfg() });
   }
   /* Tên miền riêng (.34) — chỉ Admin. Tên miền lưu ở CAI_DAT 'custom_domain'
      (chuẩn hoá: bỏ scheme/đường dẫn, chữ thường). App KHÔNG tự gắn tên miền
@@ -30020,7 +30291,7 @@ async function adminRevFlows(tk) {
      chưa bật trong project / thư mục không tồn tại / tài khoản dịch vụ chưa
      được chia quyền writer trên thư mục. */
   if (p === '/api/settings/drive-test' && method === 'POST') {
-    if (!isDriveAdminUser(user) && !canAct(user, 'settings-drive')) return send(res, 403, { error: 'Chỉ Admin kiểm tra Google Drive.' });
+    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin kiểm tra Google Drive.' });
     let up = null;
     try {
       const st = await driveAppStatus(true);
@@ -30571,15 +30842,28 @@ async function adminRevFlows(tk) {
     if (method === 'GET') return send(res, 200, { ok:true, profile:profileOf(me) });
     const b = await readBody(req);
     const clean=(v,n)=>String(v==null?'':v).trim().replace(/\s+/g,' ').slice(0,n);
-    const name=clean(b.name,120)||me.name;
-    const phoneRaw=clean(b.phone,30);
-    const phoneNorm=normalizeStaffPhone(phoneRaw);
-    if(phoneRaw && !phoneNorm.ok) return send(res,400,{error:phoneNorm.error});
-    const dob=clean(b.dob,10), gmail=clean(b.gmail,120).toLowerCase();
-    const address=clean(b.address,240);
-    if(dob && !/^\d{4}-\d{2}-\d{2}$/.test(dob)) return send(res,400,{error:'Ngày sinh chưa đúng.'});
-    if(gmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(gmail)) return send(res,400,{error:'Gmail chưa đúng dạng.'});
-    const next={name,phone:phoneRaw?phoneNorm.phone:'',dob,address,gmail};
+    /* v2.201226.14: trường KHÔNG gửi (hoặc null) thì giữ nguyên giá trị
+       hiện tại, chỉ ghi trường có mặt; gửi chuỗi rỗng = chủ động xóa
+       trường đó (trừ tên: rỗng thì giữ tên cũ). */
+    const hasField=k=>Object.prototype.hasOwnProperty.call(b,k)&&b[k]!==undefined&&b[k]!==null;
+    const next={name:me.name,phone:String(me.phone||''),dob:String(me.dob||'').slice(0,10),
+      address:String(me.address||''),gmail:String(me.gmail||'')};
+    if(hasField('name')) next.name=clean(b.name,120)||me.name;
+    if(hasField('phone')){
+      const phoneRaw=clean(b.phone,30);
+      const phoneNorm=normalizeStaffPhone(phoneRaw);
+      if(phoneRaw && !phoneNorm.ok) return send(res,400,{error:phoneNorm.error});
+      next.phone=phoneRaw?phoneNorm.phone:'';
+    }
+    if(hasField('dob')){
+      next.dob=clean(b.dob,10);
+      if(next.dob && !/^\d{4}-\d{2}-\d{2}$/.test(next.dob)) return send(res,400,{error:'Ngày sinh chưa đúng.'});
+    }
+    if(hasField('gmail')){
+      next.gmail=clean(b.gmail,120).toLowerCase();
+      if(next.gmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(next.gmail)) return send(res,400,{error:'Gmail chưa đúng dạng.'});
+    }
+    if(hasField('address')) next.address=clean(b.address,240);
     try{
       if(systemPgActive()){
         await dbEnsureSystemSchema();
@@ -30596,6 +30880,23 @@ async function adminRevFlows(tk) {
       audit(req,user,'Cập nhật hồ sơ cá nhân',me.name+' · '+me.boPhan);
       return send(res,200,{ok:true,profile:profileOf(me)});
     }catch(e){ return send(res,400,{error:e.message}); }
+  }
+
+  /* v2.201226.14: Admin đăng xuất cưỡng bức một tài khoản theo tên —
+     hủy mọi phiên đang mở của người đó (không đánh dấu PIN_RESET). */
+  if (p === '/api/staff/force-logout' && method === 'POST') {
+    if (!needAdmin(req, res)) return;
+    const b = await readBody(req).catch(() => ({}));
+    const name = String((b && b.name) || '').trim();
+    const idIn = String((b && (b.id || b.staffId)) || '').trim();
+    if (!name && !idIn) return send(res, 400, { error: 'Chưa nêu tên nhân viên cần đăng xuất.' });
+    await refreshHr(false);
+    const target = state.staff.find(s => s.active && ((idIn && String(s.id) === idIn) || (name && s.name === name)))
+      || state.staff.find(s => s.active && name && vhLocNormText(s.name) === vhLocNormText(name));
+    if (!target) return send(res, 404, { error: 'Không tìm thấy nhân viên ' + (name || idIn) + '.' });
+    const killed = await killStaffSessions(target.id, false);
+    audit(req, user, 'Đăng xuất cưỡng bức', `${target.name} · hủy ${killed} phiên`);
+    return send(res, 200, { ok: true, name: target.name, killed });
   }
 
   /* ---- Nhân sự (Admin) ---- */
@@ -31164,6 +31465,7 @@ function attDefaultCfg() {
     /* v3.28 (June 13/12/2026): cổng bắt buộc bật vị trí vào app —
        mặc định TẮT để June kiểm tra, Admin bật lại trong Cài đặt. */
     locGateEnabled: false,
+    otCapMonthHours: 0, /* v2.201226.14: trần OT/tháng (giờ); 0 = chưa đặt trần */
     /* v3.39: khóa lịch Sale — auto mặc định như hiện tại; manual Admin mở/khóa từng ngày/khoảng. */
     scheduleLockMode: 'auto', scheduleManualDays: {}, scheduleFreeUntil: '2027-01-31',
     deviceMax: { pc: 1, mobile: 1 }, /* v158: 1 máy tính chính + 1 điện thoại chính, không duyệt */
