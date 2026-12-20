@@ -24296,14 +24296,14 @@ async function adminRevFlows(tk) {
     const qDept = String(url.searchParams.get('dept') || '').trim();
     const dept = qDept || defaultWorkDeptU(user);
     if ((dept === 'all' || WORK_SCHEDULE_DEPTS.includes(dept)) && canSuperviseWorkDeptU(user, dept)) {
-      return send(res, 200, { canEdit: isAdmin(user), dept,
-        rows: workStaffList(dept).map(x => ({ ...attStaffShift(cfg, x.name), dept: x.dept, boPhan: x.boPhan || '' })) });
+      return send(res, 200, { canEdit: isAdminLikeU(user), dept,
+        rows: workStaffList(dept).map(x => ({ ...attStaffShift(cfg, x.name), dept: x.dept, boPhan: x.boPhan || '', role: x.role || '' })) });
     }
     if (qDept) return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới xem ca chuẩn cả đội được.' });
     return send(res, 200, { canEdit: false, rows: [attStaffShift(cfg, user.name)] });
   }
   if (p === '/api/att/staff-shifts' && method === 'POST') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới sửa ca chuẩn từng nhân viên được.' });
+    if (!isAdminLikeU(user)) return send(res, 403, { error: 'Chỉ Admin mới sửa ca chuẩn từng nhân viên được.' });
     const b = await readBody(req);
     const name = String(b.name || '').trim();
     const target = state.staff.find(x => x.active && x.name === name);
@@ -24326,7 +24326,7 @@ async function adminRevFlows(tk) {
     await attSaveList('att_cfg_log', log.slice(-200));
     audit(req, user, 'Chấm công — sửa ca chuẩn + hình thức mặc định', change);
     await attNotify([name], user.name, `Ca làm việc chuẩn của bạn đã được cập nhật: ${after.label}. Hình thức mặc định: ${after.defaultModeLabel}. Đăng ký hình thức theo ngày vẫn thắng mặc định; ngày chưa đăng ký riêng app dùng hình thức mặc định này.`);
-    return send(res, 200, { ok: true, row: after });
+    return send(res, 200, { ok: true, row: { ...after, dept: target.dept, boPhan: target.boPhan || '', role: target.role || '' } });
   }
   if (p === '/api/att/mode' && method === 'POST') {
     const b = await readBody(req);
