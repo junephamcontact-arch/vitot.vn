@@ -1534,7 +1534,7 @@ async function shipBillCleanupExpired() {
   try { return await p; } catch (e) { console.error('[ship-bill] quét tự xóa lỗi:', e.message); return 0; }
   finally { if (shipBillCleanupFlight === p) shipBillCleanupFlight = null; }
 }
-const WEIGH_STATUS_LABEL = { waiting: 'Chờ cân', weighed: 'Đã cân', ordered: 'Đã đặt hàng', out: 'Hết hàng', cancelled: 'Hủy' };
+const WEIGH_STATUS_LABEL = { waiting: 'Chờ cân', weighed: 'Đã cân', ordered: 'Đã đặt hàng', backordered: 'Đã đặt hàng', out: 'Hết hàng', cancelled: 'Hủy' };
 const WEIGH_OPEN = ['waiting', 'weighed'];
 const WEIGH_HOLD_MAX_MINUTES = 52560000; /* trần kỹ thuật 100 năm, tránh tràn mốc thời gian */
 function weighCfg() {
@@ -14740,7 +14740,11 @@ function fetchShipPosOrdersCachedStale(apiKey, shopId, status, force) {
   const st = Number(status) || POS_ST_WAITING;
   const ck = String(shopId) + '|' + st + '|' + crypto.createHash('sha256').update(String(apiKey || '')).digest('hex').slice(0, 16);
   const hit = shipPosPoolCache.get(ck);
-  if (!force && hit && hit.cards && Date.now() - hit.at < SHIP_POS_POOL_TTL_MS) return Promise.resolve({ cards: hit.cards, stale: false, staleAt: hit.at });
+  /* Burst guard: SSE pool-changed báo mọi màn Ship/Vận đơn/Admin
+     cùng lúc, mỗi màn lại xin fresh=1. Đệm vừa đọc POS trong
+     2,5 giây vẫn đủ tươi cho lượt gộp này — không kéo POS N lần
+     cho cùng một sự kiện. Claim/confirm vẫn đọc POS tươi riêng. */
+  if (hit && hit.cards && Date.now() - hit.at < (force ? 2500 : SHIP_POS_POOL_TTL_MS)) return Promise.resolve({ cards: hit.cards, stale: false, staleAt: hit.at });
   if (hit && hit.promise) return hit.promise;
   const prev = hit && hit.cards ? hit : null;
   const promise = fetchShipPosOrders(apiKey, shopId, st).then(cards => {
@@ -14790,14 +14794,19 @@ async function fetchShipPoolOrdersCachedStale(apiKey, shopId, status, force) {
       if (r.value.stale) { stale = true; staleAt = staleAt || r.value.staleAt || Date.now(); }
       for (const card of r.value.cards || []) {
         const prev = byId.get(Number(card.id));
-        if (!prev) byId.set(Number(card.id), card);
+        if (!prev) byId.set(Number(card.id), { ...card, items: Array.isArray(card.items) ? card.items.slice() : card.items });
         else mergeShipCardInfo(prev, card); /* v177: key nào có SĐT đầy đủ thì thắng số che/thiếu */
       }
     } else if (!firstErr) firstErr = r.reason;
   }
   if (!okCount && firstErr) throw firstErr;
   if (freshOk) { stale = false; staleAt = null; } /* v91: một key tươi đủ hiện hồ, key còn lại stale không chặn */
-  const cards = [...byId.values()].filter(o => !isMarketplaceCard(o)).sort((a,b) => String(a.createdAt||'').localeCompare(String(b.createdAt||'')) || Number(a.id)-Number(b.id));
+  /* Nhân bản thẻ trước khi enrich bù thông tin: thẻ gốc nằm trong
+     đệm dùng chung theo key, enrich sửa tại chỗ sẽ làm bẩn đệm
+     (SĐT/thông tin bù của lượt này dính sang lượt/người xem sau). */
+  const cards = [...byId.values()].filter(o => !isMarketplaceCard(o))
+    .map(o => ({ ...o, items: Array.isArray(o.items) ? o.items.slice() : o.items }))
+    .sort((a,b) => String(a.createdAt||'').localeCompare(String(b.createdAt||'')) || Number(a.id)-Number(b.id));
   return { cards, stale, staleAt };
 }
 function fetchShipPackingOrdersCachedStale(apiKey, shopId, force) {
@@ -22516,7 +22525,7 @@ async function adminRevFlows(tk) {
       const out = cand.map(({ e, codes, pos, posStatus }) => {
         const base = { key: 'wh:' + entryKeyOf(e.warehouse, e.code, e.name), warehouse: e.warehouse, code: e.code, name: e.name, label: e.name, unit: e.unit || (pos && pos.unit) || '', sku: codes.sku, sampleCode: codes.sampleCode, fromProcess: !e.fromInbound && e.processIn > 0,
           posActive: pos ? pos.posActive !== false : null, posStatus,
-          posStock: pos ? Number(pos.stock) || 0 : null };
+          posStock: blind ? null : (pos ? Number(pos.stock) || 0 : null) };
         if (!showStock) return base;
         const und = undMap.get(normProdName(e.name)) || 0;
         return { ...base, balance: e.stock, actualStock: round3(e.stock - und) };
@@ -22858,7 +22867,7 @@ async function adminRevFlows(tk) {
     const PREFIX = { in: 'NH', out: 'XH', check: 'KK', process: 'CB', recon: 'DS' };
     let code = slipCode(PREFIX[type]); /* .95: let — có thể đổi sang mã đã xác nhận khi trùng mã (khối xử lý ngay trước lúc ghi) */
     const dt = nowFull();
-    const wh = String(b.warehouse || (type === 'in' ? KHO_DEFAULT_WAREHOUSE : ''));
+    const wh = String(b.warehouse || '').trim() || KHO_DEFAULT_WAREHOUSE; /* nhap/xuat/kiem mac dinh 263 Hoang Van Thai */
     const rows = [];
     /* Ảnh chứng từ (chỉ Nhập/Xuất, .53): ref phải hợp lệ mới ghi phiếu —
        ảnh không hợp lệ → 400, KHÔNG ghi dòng nào (tránh phiếu lưu mà mất
@@ -22923,6 +22932,11 @@ async function adminRevFlows(tk) {
          (gộp dòng trùng) không vượt TỒN THỰC TẾ tại kho đã chọn. Phiếu xuất
          TỰ ĐỘNG của đối soát đi đường riêng (processKhoReconDeduction ghi
          thẳng tab, không qua endpoint này) nên không bị ảnh hưởng. */
+      for (const l of linesIn) {
+        if (!String(l.name || '').trim()) return send(res, 400, { error: 'Phiếu xuất có dòng chưa chọn sản phẩm.' });
+        if (!(Number(l.qty) > 0)) return send(res, 400, { error: `Dòng "${l.name}": số lượng xuất phải lớn hơn 0.` });
+        if (!String(l.unit || '').trim()) return send(res, 400, { error: `Dòng "${l.name}": chưa chọn ĐVT tính.` });
+      }
       const canonO = buildCanon();
       const availO = khoAvailability(wh);
       const needO = new Map();
@@ -22942,6 +22956,10 @@ async function adminRevFlows(tk) {
       }
       for (const l of linesIn) rows.push([code, wh, String(b.exportType || ''), String(b.recipient || ''), dt, l.name || '', l.sampleCode || '', Number(l.qty) || 0, l.unit || '', String(l.note || b.note || ''), user.name, '', '', '', photoCell]);
     } else if (type === 'check') {
+      for (const l of linesIn) {
+        if (!String(l.name || '').trim()) return send(res, 400, { error: 'Phiếu kiểm có dòng chưa chọn sản phẩm.' });
+        if (l.counted == null || l.counted === '' || !(Number(l.counted) >= 0)) return send(res, 400, { error: `Dòng "${l.name}": số đếm thực tế chưa đúng.` });
+      }
       for (const l of linesIn) {
         /* "Tồn hệ thống" trên phiếu kiểm = số dư SỔ KHO (Tổng nhập − Tổng xuất) tại thời điểm
            tạo phiếu — cùng quy tắc app kho; phiếu kiểm chỉ đối chiếu, không đặt lại tồn. */
@@ -23566,7 +23584,25 @@ async function adminRevFlows(tk) {
       const hit = catalog.find(e => normProdName(e.name) === normProdName(l.name)
         && (!l.warehouse || e.warehouse === l.warehouse) && (!l.code || String(e.code || '') === l.code))
         || catalog.find(e => normProdName(e.name) === normProdName(l.name) && (!l.warehouse || e.warehouse === l.warehouse));
-      if (!hit) return send(res, 400, { error: `Sản phẩm "${l.name}" không có trong kho — chỉ chọn sản phẩm từ danh mục kho nhé.` });
+      if (!hit) {
+        /* Tim phieu can gom ca danh muc POS da keo mot lan ve Neon
+           (pos_stock_snapshot) ke ca chua nhap so Kho — tao phieu
+           phai chap nhan dung nguon do, khong bat Sale chon duoc
+           roi bao khong co trong kho. Van doi chieu snapshot that,
+           khong nhan ten tu do. */
+        const snap = (state.posSyncStockItems || []).find(i =>
+          normProdName(productLabel(i, null)) === normProdName(l.name)
+          && (!l.code || [i.sku, i.sampleCode].includes(l.code))
+          && (!l.sampleCode || [i.sku, i.sampleCode].includes(l.sampleCode)))
+          || (state.posSyncStockItems || []).find(i =>
+            normProdName(productLabel(i, null)) === normProdName(l.name));
+        if (!snap) return send(res, 400, { error: `Sản phẩm "${l.name}" không có trong danh mục Neon Kho — chỉ chọn sản phẩm từ gợi ý nhé.` });
+        l.name = productLabel(snap, null); l.code = String(snap.sampleCode || snap.sku || '');
+        l.warehouse = l.warehouse || snap.warehouse || KHO_DEFAULT_WAREHOUSE;
+        l.catalogUnit = snap.unit || l.catalogUnit || '';
+        l.sampleCode = snap.sampleCode || weighSampleCandidate(l.sampleCode, l.name, l.code);
+        continue;
+      }
       l.name = hit.name; l.code = String(hit.code || ''); l.warehouse = hit.warehouse || ''; l.catalogUnit = hit.unit || '';
       /* v3.73: chốt mã mẫu từ danh mục POS lúc tạo phiếu (lưu bền);
          mã Sale chọn chỉ nhận khi khớp danh mục thật. */
@@ -23604,26 +23640,29 @@ async function adminRevFlows(tk) {
   }
   if (p === '/api/weigh/ack' && method === 'POST') {
     if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'kho') return send(res, 403, { error: 'Chỉ Kho mới xác nhận nhận việc cân.' });
+    if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới xác nhận nhận việc cân.' });
     if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
     const b = await readBody(req);
     await dbEnsureWeighSchema();
     const ids = (Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Boolean);
     const targets = ids.length
-      ? (await dbQuery(`SELECT * FROM weigh_requests WHERE id IN (${ids.map((_, i) => '$' + (i + 1)).join(',')}) AND ack_by='' AND deleted_ms=0 AND cancelled_ms=0`, ids)).rows
+      ? (await dbQuery(`SELECT * FROM weigh_requests r WHERE r.id IN (${ids.map((_, i) => '$' + (i + 1)).join(',')}) AND r.ack_by='' AND r.deleted_ms=0 AND r.cancelled_ms=0 AND EXISTS (SELECT 1 FROM weigh_lines l WHERE l.request_id=r.id AND l.status='waiting')`, ids)).rows
       : (await dbQuery(`SELECT r.id, r.code, r.sale_id, r.sale_name, r.pos_order_id, r.note, r.ack_by, r.ack_at_text, r.ack_ms, r.created_at_text, r.created_ms, r.cancelled_ms, r.cancelled_by, r.cancelled_at_text, r.cancel_reason FROM weigh_requests r
            WHERE r.ack_by='' AND r.deleted_ms=0 AND r.cancelled_ms=0
              AND r.id IN (SELECT request_id FROM weigh_lines WHERE status='waiting') ORDER BY r.id`)).rows;
+    const ackedCodes = [];
     for (const r of targets) {
-      await dbQuery('UPDATE weigh_requests SET ack_by=$2, ack_by_id=$3, ack_at_text=$4, ack_ms=$5 WHERE id=$1 AND ack_by=\'\'',
+      const ackUpd = await dbQuery('UPDATE weigh_requests SET ack_by=$2, ack_by_id=$3, ack_at_text=$4, ack_ms=$5 WHERE id=$1 AND ack_by=\'\' RETURNING id',
         [r.id, user.name, user.id, nowText(), Date.now()]);
+      if (!ackUpd.rows.length) continue; /* Kho khac vua nhan, khong bao trung */
+      ackedCodes.push(String(r.code));
       const ackLines = (await dbQuery('SELECT product_name, requested_qty, sale_note FROM weigh_lines WHERE request_id=$1 ORDER BY line_no, id', [r.id])).rows;
       const ackSummary = ackLines.map(x => `${x.product_name} (${weighRequestedText(x)})`).join(', ');
       await weighEvent(r.code, 0, 'Kho xác nhận nhận việc', user, ackSummary);
       await weighNotify([r.sale_name], `Cân hàng: Kho (${user.name}) đã nhận phiếu ${r.code} và sẽ cân ngay — ${ackSummary}.`);
     }
-    audit(req, user, 'Cân hàng — Kho nhận việc', targets.map(r => r.code).join(', ') || '(không có phiếu chờ)');
-    return send(res, 200, { ok: true, acked: targets.map(r => String(r.code)) });
+    audit(req, user, 'Cân hàng — Kho nhận việc', ackedCodes.join(', ') || '(không có phiếu chờ)');
+    return send(res, 200, { ok: true, acked: ackedCodes });
   }
   if (p === '/api/weigh/photo' && method === 'POST') {
     if (!needAct(req, res, 'weigh')) return;
@@ -23674,7 +23713,7 @@ async function adminRevFlows(tk) {
   }
   if (p === '/api/weigh/line/weigh' && method === 'POST') {
     if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'kho') return send(res, 403, { error: 'Chỉ Kho mới cân hàng.' });
+    if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới cân hàng.' });
     if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
     const b = await readBody(req);
     const qty = Number(String(b.qty == null ? '' : b.qty).replace(',', '.'));
@@ -23693,14 +23732,15 @@ async function adminRevFlows(tk) {
     const now = Date.now();
     const machineQty = (b.machineQty == null || b.machineQty === '') ? null : Number(b.machineQty);
     const machineConf = (b.machineConf == null || b.machineConf === '') ? null : Number(b.machineConf);
-    await dbQuery(
+    const weighUpd = await dbQuery(
       `UPDATE weigh_lines SET status='weighed', weighed_by=$2, weighed_by_id=$3, weighed_at_text=$4, weighed_ms=$5,
          qty=$6, machine_qty=$7, machine_conf=$8, photo_file_id=$9, photo_url=$10, hold_until_ms=$11, remind_sent=false
-       WHERE id=$1 AND status='waiting'`,
+       WHERE id=$1 AND status='waiting' RETURNING id`,
       [l.id, user.name, user.id, nowText(), now, round3(qty),
        Number.isFinite(machineQty) ? round3(machineQty) : null,
        Number.isFinite(machineConf) ? machineConf : null,
        photoFileId, photoUrl, cfg.holdMinutes === 0 ? 0 : now + cfg.holdMinutes * 60000]);
+    if (!weighUpd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
     if (!l.ack_by) {
       await dbQuery('UPDATE weigh_requests SET ack_by=$2, ack_by_id=$3, ack_at_text=$4, ack_ms=$5 WHERE id=$1 AND ack_by=\'\'',
         [l.request_id, user.name, user.id, nowText(), now]);
@@ -23724,8 +23764,10 @@ async function adminRevFlows(tk) {
     await dbEnsureWeighSchema();
     const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_name FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
     if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
-    if (!['weighed','confirmed'].includes(l.status))
+    if (!['weighed','confirmed','ordered'].includes(l.status))
       return send(res, 400, { error: 'Dòng cân chưa lưu số kg.' });
+    if (String(l.photo_file_id || '') === photoFileId)
+      return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl, duplicate: true });
     await dbQuery('UPDATE weigh_lines SET photo_file_id=$2, photo_url=$3 WHERE id=$1',
       [l.id, photoFileId, photoUrl]);
     await weighEvent(l.req_code, l.id, 'Ảnh cân đã lưu Drive', user, l.product_name);
@@ -23734,7 +23776,7 @@ async function adminRevFlows(tk) {
   }
   if (p === '/api/weigh/line/out' && method === 'POST') {
     if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'kho') return send(res, 403, { error: 'Chỉ Kho mới báo hết hàng.' });
+    if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới báo hết hàng.' });
     if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
     const b = await readBody(req);
     await dbEnsureWeighSchema();
@@ -23743,8 +23785,9 @@ async function adminRevFlows(tk) {
     if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
     if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
     if (l.status !== 'waiting') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status}.` });
-    await dbQuery("UPDATE weigh_lines SET status='out', weighed_by=$2, weighed_by_id=$3, weighed_at_text=$4, weighed_ms=$5 WHERE id=$1 AND status='waiting'",
+    const outUpd = await dbQuery("UPDATE weigh_lines SET status='out', weighed_by=$2, weighed_by_id=$3, weighed_at_text=$4, weighed_ms=$5 WHERE id=$1 AND status='waiting' RETURNING id",
       [l.id, user.name, user.id, nowText(), Date.now()]);
+    if (!outUpd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
     if (!l.ack_by) {
       await dbQuery('UPDATE weigh_requests SET ack_by=$2, ack_by_id=$3, ack_at_text=$4, ack_ms=$5 WHERE id=$1 AND ack_by=\'\'',
         [l.request_id, user.name, user.id, nowText(), Date.now()]);
@@ -23758,7 +23801,7 @@ async function adminRevFlows(tk) {
   if (p === '/api/weigh/line/restock' && method === 'POST') {
     /* v2.201226.3: Kho báo đã có hàng lại: out -> waiting, loa lại. */
     if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'kho') return send(res, 403, { error: 'Chỉ Kho mới báo đã có hàng.' });
+    if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới báo đã có hàng.' });
     if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
     const b = await readBody(req);
     await dbEnsureWeighSchema();
@@ -23865,7 +23908,7 @@ async function adminRevFlows(tk) {
       if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
       if (String(l.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale tạo phiếu mới hủy được phiếu của mình.' });
       if (l.status === 'cancelled') return send(res, 200, { ok: true, alreadyCancelled: true, returnSlipCode: String(l.return_slip_code || '') });
-      if (!WEIGH_OPEN.includes(l.status) && l.status !== 'ordered') {
+      if (!WEIGH_OPEN.includes(l.status) && l.status !== 'ordered' && l.status !== 'out') {
         return send(res, 400, { error: `Dòng này đã kết thúc (${WEIGH_STATUS_LABEL[l.status] || l.status}) — không hủy được nữa.` });
       }
       let returnSlipCode = '';
@@ -23879,7 +23922,7 @@ async function adminRevFlows(tk) {
         const upd = await dbQuery(
           `UPDATE weigh_lines SET status='cancelled', cancel_reason=$2, cancelled_by=$3,
              cancelled_at_text=$4, hold_until_ms=0, remind_sent=false
-            WHERE id=$1 AND status IN ('waiting','weighed') RETURNING id`,
+            WHERE id=$1 AND status IN ('waiting','weighed','out') RETURNING id`,
           [l.id, reason, user.name, nowText()]);
         if (!upd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
         weighAlertInvalidate(); /* dừng loa chờ cân ngay nếu hủy dòng đang chờ */
@@ -23910,7 +23953,7 @@ async function adminRevFlows(tk) {
     if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
     if (String(l.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale tạo phiếu mới yêu cầu cân lại trên phiếu của mình.' });
     if (l.status === 'ordered') return send(res, 400, { error: 'Dòng đã xác nhận lấy và trừ kho — chưa gọi lại cân được. Báo Kho/Admin gỡ/hoàn kho trước nhé.' });
-    if (l.status !== 'weighed') return send(res, 400, { error: 'Chỉ gọi lại cân được dòng Đã cân chưa xác nhận lấy.' });
+    if (l.status !== 'weighed' && l.status !== 'out') return send(res, 400, { error: 'Chỉ gọi lại cân được dòng Đã cân/Hết hàng chưa xác nhận lấy.' });
     if ((Number(l.reweigh_count) || 0) >= 2) return send(res, 400, { error: 'Dòng này đã gọi lại cân đủ 2 lần — không gọi lại thêm được, tạo phiếu mới nếu vẫn cần cân.' });
     const hasNoteEdit = Object.prototype.hasOwnProperty.call(b, 'saleNote') || Object.prototype.hasOwnProperty.call(b, 'note');
     const nextSaleNote = hasNoteEdit ? weighCleanNote(b.saleNote != null ? b.saleNote : b.note) : weighNoteOf(l);
@@ -23928,15 +23971,39 @@ async function adminRevFlows(tk) {
       weighedBy: String(l.weighed_by || ''), weighedAt: String(l.weighed_at_text || ''),
       reweighBy: user.name, reweighAt: nowText(), reason: String(b.reason || 'Ảnh mờ/không rõ số cân').trim()
     });
-    await dbQuery(
+    const reweighUpd = await dbQuery(
       `UPDATE weigh_lines SET status='waiting', sale_note=$3, qty=NULL, machine_qty=NULL, machine_conf=NULL,
          photo_file_id='', photo_url='', hold_until_ms=0, remind_sent=false, reweigh_count=reweigh_count+1, history=$2::jsonb
-       WHERE id=$1`, [l.id, JSON.stringify(hist), nextSaleNote]);
+       WHERE id=$1 AND status IN ('weighed','out') RETURNING id`, [l.id, JSON.stringify(hist), nextSaleNote]);
+    if (!reweighUpd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
     await dbQuery("UPDATE weigh_requests SET ack_by='', ack_by_id='', ack_at_text='', ack_ms=0 WHERE id=$1", [l.request_id]);
     const nextLine = { ...l, sale_note: nextSaleNote };
     await weighEvent(l.req_code, l.id, 'Sale yêu cầu cân lại', user,
       `${l.product_name} · bản cũ ${weighActualDiffText(l)} giữ vết trong nhật ký · ${weighRequestedText(nextLine)}`);
     await weighNotify(weighStaffNames('kho'), `Cân hàng: ${user.name} yêu cầu cân lại ${l.product_name} của phiếu ${l.req_code} — ${weighRequestedText(nextLine)} (ảnh/số chưa rõ). Kho cân lại và chụp rõ màn hình cân giúp nhé.`);
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/weigh/line/ordered' && method === 'POST') {
+    /* Sale chu phieu ghi Da dat hang khi Kho bao het: luu ben Neon
+       status backordered (tab Da dat hang, khong nut thao tac),
+       khac ordered = da xac nhan lay + tru kho. Truoc day nut nay
+       chi doi state/snapshot nen poll Neon ghi de ve Het hang. */
+    if (!needAct(req, res, 'weigh')) return;
+    if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale mới ghi đã đặt hàng.' });
+    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
+    const b = await readBody(req);
+    await dbEnsureWeighSchema();
+    const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_id, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
+    if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
+    if (Number(l.deleted_ms) || Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa/hủy.' });
+    if (String(l.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale tạo phiếu mới ghi đã đặt hàng trên phiếu của mình.' });
+    if (l.status === 'backordered') return send(res, 200, { ok: true, alreadyOrdered: true });
+    if (l.status !== 'out') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — chỉ ghi đã đặt hàng được dòng Hết hàng.` });
+    const ordUpd = await dbQuery("UPDATE weigh_lines SET status='backordered' WHERE id=$1 AND status='out' RETURNING id", [l.id]);
+    if (!ordUpd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
+    await weighEvent(l.req_code, l.id, 'Sale đã đặt hàng', user, `${l.product_name} · ${weighRequestedText(l)}`);
+    audit(req, user, 'Cân hàng — Sale đã đặt hàng', `${l.req_code} · ${l.product_name}`);
+    await weighNotify(weighStaffNames('kho'), `Cân hàng: ${user.name} đã đặt hàng ${l.product_name} của phiếu ${l.req_code} — hàng về Kho báo lại giúp nhé.`);
     return send(res, 200, { ok: true });
   }
   if (p === '/api/weigh/line/return' && method === 'POST') {
@@ -27428,9 +27495,16 @@ async function adminRevFlows(tk) {
   if (p === '/api/vandon/assign' && method === 'POST') {
     if (!isAdmin(user) && !canAct(user, 'vandon')) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền điều phối.' });
     const b = await readBody(req);
-    const ship = state.staff.find(x => x.active && String(x.id) === String(b.shipId || ''));
+    /* Giao diện Vận đơn chọn ship theo TÊN (SHIP5) — nhận shipName
+       khi khớp duy nhất một ship nhà đang hoạt động, ngoài shipId. */
+    const byName = b.shipName
+      ? state.staff.filter(x => x.active && x.dept === 'ship'
+          && String(x.name || '').trim().toLowerCase() === String(b.shipName).trim().toLowerCase())
+      : [];
+    const ship = state.staff.find(x => x.active && String(x.id) === String(b.shipId || ''))
+      || (byName.length === 1 ? byName[0] : null);
     if (!ship || ship.dept !== 'ship') return send(res, 400, { error: 'Chỉ gán được cho ship nhà.' });
-    const ids = [...new Set((Array.isArray(b.orderIds) ? b.orderIds : []).map(Number).filter(n => Number.isInteger(n) && n > 0))].slice(0, 100);
+    const ids = [...new Set((Array.isArray(b.orderIds) ? b.orderIds : []).map(Number).filter(n => isSixDigitPosOrderId(n)))].slice(0, 100);
     if (!ids.length) return send(res, 400, { error: 'Chưa chọn đơn nào.' });
     const shopId = shipPosShopOf(ship.id);
     const key = posSyncCfg().apiKey || shipPosKeyOf(ship.id) || '';
@@ -27862,8 +27936,13 @@ async function adminRevFlows(tk) {
     const bCod = await readBody(req).catch(() => ({}));
     const canConfirmOther = isAdmin(user) || user.dept === 'vandon' || user.dept === 'thungan';
     if (user.dept !== 'ship' && !canConfirmOther) return send(res, 403, { error: 'Chỉ ship / Vận đơn / Thu ngân / Admin mới xác nhận nộp COD được.' });
-    const targetShip = canConfirmOther && bCod.shipId
-      ? state.staff.find(x => x.active && String(x.id) === String(bCod.shipId))
+    const byNameCod = canConfirmOther && bCod.shipName
+      ? state.staff.filter(x => x.active && x.dept === 'ship'
+          && String(x.name || '').trim().toLowerCase() === String(bCod.shipName).trim().toLowerCase())
+      : [];
+    const targetShip = canConfirmOther && (bCod.shipId || bCod.shipName)
+      ? (state.staff.find(x => x.active && String(x.id) === String(bCod.shipId || ''))
+          || (byNameCod.length === 1 ? byNameCod[0] : null))
       : user;
     if (!targetShip) return send(res, 400, { error: 'Chưa chọn ship hợp lệ để đối soát COD.' });
     const date = todayKey();
@@ -28381,24 +28460,34 @@ async function adminRevFlows(tk) {
           return String(a.at).localeCompare(String(b.at));
         });
       const myClaimIds = [...new Set(myClaims.map(c => Number(c.orderId)).filter(n => Number.isInteger(n) && n > 0))];
+      /* Admin/Vận đơn xem hồ của MỌI ship: snapshot/ảnh bằng chứng
+         phải tra theo ship ĐANG GIỮ từng đơn, không theo tài khoản
+         người xem (trước đây ship_id = Admin/Vận đơn nên luôn rỗng,
+         thẻ thiếu snapshot/ảnh so với màn Ship). */
+      const claimShipIds = [...new Set(myClaims.map(c => String(c.shipId || '')).filter(Boolean))];
+      const claimOwnerByOrder = new Map(myClaims.map(c => [Number(c.orderId), String(c.shipId || '')]));
       const snapPromise = (async () => {
         const map = new Map(); let failed = false;
         if (dbConfigured('ship') && !emergencyActive('ship') && myClaimIds.length) {
           try {
             await shipHistEnsureReady();
-            const ph = myClaimIds.map((_, i) => '$' + (i + 3)).join(', ');
+            const shipPh = claimShipIds.map((_, i) => '$' + (i + 2)).join(', ');
+            const ph = myClaimIds.map((_, i) => '$' + (i + 2 + claimShipIds.length)).join(', ');
             const srows = (await dbQuery(
-              `SELECT pos_order_id, customer_name, customer_phone, address, sale_creator_name, claimed_date, cod, shipping_fee,
+              `SELECT pos_order_id, ship_id, customer_name, customer_phone, address, sale_creator_name, claimed_date, cod, shipping_fee,
                       partner_fee, tracking_code, pos_status, pos_status_name, pos_queue_status,
                       cod_refreshed_at, cod_paid_flag, updated_at, hold_from_status, picked_at,
                       claim_method, proof_photo_id, proof_file_id, proof_at, pos_shipnote_status,
                       claim_geo, confirm_geo, end_geo, claimed_at, ship_confirmed_at, ended_at
                  FROM ship_order_history
-                WHERE shop_id = $1 AND ship_id = $2 AND pos_order_id IN (${ph})
+                WHERE shop_id = $1 AND ship_id IN (${shipPh}) AND pos_order_id IN (${ph})
                   AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = ''
                 ORDER BY id DESC`,
-              [shopId, keyOwner.id, ...myClaimIds])).rows;
-            for (const sr of srows) if (!map.has(Number(sr.pos_order_id))) map.set(Number(sr.pos_order_id), sr);
+              [shopId, ...claimShipIds, ...myClaimIds])).rows;
+            for (const sr of srows) {
+              if (claimOwnerByOrder.get(Number(sr.pos_order_id)) !== String(sr.ship_id || '')) continue;
+              if (!map.has(Number(sr.pos_order_id))) map.set(Number(sr.pos_order_id), sr);
+            }
           } catch (e) { failed = true; console.error('[ship-pos] đọc snapshot dự phòng (.73) lỗi:', e.message); }
         }
         return { map, failed };
@@ -28408,14 +28497,16 @@ async function adminRevFlows(tk) {
         if (dbConfigured('ship') && !emergencyActive('ship') && myClaimIds.length) {
           try {
             await dbEnsureShipBillSchema();
-            const ph = myClaimIds.map((_, i) => '$' + (i + 3)).join(', ');
+            const shipPh = claimShipIds.map((_, i) => '$' + (i + 2)).join(', ');
+            const ph = myClaimIds.map((_, i) => '$' + (i + 2 + claimShipIds.length)).join(', ');
             const rows = (await dbQuery(
-              `SELECT id,pos_order_id,file_id,created_ms,created_at_text FROM ship_bill_photos
-                WHERE shop_id = $1 AND ship_id = $2 AND pos_order_id IN (${ph})
+              `SELECT id,pos_order_id,ship_id,file_id,created_ms,created_at_text FROM ship_bill_photos
+                WHERE shop_id = $1 AND ship_id IN (${shipPh}) AND pos_order_id IN (${ph})
                 ORDER BY created_ms DESC, id DESC LIMIT 500`,
-              [shopId, keyOwner.id, ...myClaimIds])).rows;
+              [shopId, ...claimShipIds, ...myClaimIds])).rows;
             for (const r of rows) {
               const oid = Number(r.pos_order_id);
+              if (claimOwnerByOrder.get(oid) !== String(r.ship_id || '')) continue;
               if (!map.has(oid)) map.set(oid, []);
               map.get(oid).push({ id: Number(r.id), orderId: oid, fileId: r.file_id, createdMs: Number(r.created_ms) || 0, at: r.created_at_text || '' });
             }
