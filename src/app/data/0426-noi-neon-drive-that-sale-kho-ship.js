@@ -1,0 +1,450 @@
+"use strict";
+/* v2.201226.2 (June 20/12/2026): rà Sale/Kho/Ship nối Neon + Drive.
+   Backend cũ đã có endpoint thật nhưng client mới nhiều nút chỉ sửa
+   state + snapshot dùng chung (một bản ghi toàn cục, người lưu sau
+   thắng, payload lớn bị cắt) nên tải lại mất / người khác không thấy.
+   Lớp này chặn các nút đó, gọi endpoint thật, chỉ báo thành công
+   sau khi máy chủ xác nhận, rồi tải lại dữ liệu thật:
+   - Ship: kết quả Đã nhận/Hủy/Hoàn/Hoàn 1 phần (POS + Neon Ship),
+     nộp COD, làm mới hồ, Ví tiền + Ảnh bill đọc Neon Ship.
+   - Sale: báo cáo ngày, OT đăng ký/duyệt/hủy, vào/ra ca.
+   - Kho: phiếu nhập/xuất nhiều dòng (+ảnh Drive gắn phiếu, bỏ dòng
+     demo), phiếu đơn lẻ nhập/xuất/kiểm, đề xuất + duyệt, phiếu cân
+     xác nhận lấy/báo hết/gọi lại, hủy phiếu.
+   Chưa nối trong đợt này (ghi rõ checklist): chế biến mẻ, đối soát
+   chốt phiên, KH cũ, lead MKT, đơn Sale POS, quét QR camera. */
+(function(){
+  function api(path,body){
+    if(!window.vitotApiFetch)return Promise.reject(new Error("Chưa đăng nhập"));
+    return window.vitotApiFetch(path,body||{});
+  }
+  function err(e,prefix){
+    var m=(e&&e.message)||"Chưa thực hiện được, đã báo Admin";
+    if(typeof toast==="function")toast("err",(prefix?prefix+": ":"")+m);
+  }
+  function reloadAll(){
+    if(window.vitotReloadData)window.vitotReloadData();
+    if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true);
+    if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();
+  }
+  function render(){ if(typeof renderScreen==="function")renderScreen({preserve:true}); }
+  function todayIso(){
+    try{return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",
+      year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
+    catch(e){var d=new Date();return d.getFullYear()+"-"
+      +String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+  }
+  function num(v){var n=Number(String(v==null?"":v).replace(/[.\s]/g,"").replace(",","."));return isNaN(n)?0:n;}
+
+  /* ---------- SHIP: kết quả giao thật ---------- */
+  function shipResult(code,label){
+    var o=(typeof findOrder==="function")?findOrder(code):null;
+    if(o&&o.posStatus){ if(typeof openPosBlocked==="function")openPosBlocked(o); return; }
+    if(!o||Number(o.posStatusCode)!==2){
+      toast("err","POS chưa sang Đã gửi hàng — chưa đặt kết quả được");return;
+    }
+    openModal(label+" đơn "+code,"Xác nhận kết quả giao hàng? Ghi thẳng POS + sổ Ship.",
+      '<div class="d-row"><span>Khách</span><b>'+esc(o.cust||"")+" · "+esc(o.phone||"")+"</b></div>"
+      +'<div class="d-row"><span>COD cần thu</span><b>'+esc(fmtMoney(o.cod))+"</b></div>",
+      "Xác nhận",function(){
+        var ok=document.getElementById("modalOk");
+        if(ok){ok.disabled=true;ok.textContent="Đang ghi POS…";}
+        api("/api/legacy/ship-pos/confirm",{orderId:Number(code)})
+        .then(function(){
+          closeModal();
+          if(typeof completeOrder==="function")completeOrder(o,label,"",o.cod);
+          toast("ok","Đã ghi Đã nhận đơn "+code+" lên POS + sổ Ship");
+          render();reloadAll();
+        }).catch(function(e){closeModal();err(e,"Chưa ghi được kết quả đơn "+code);reloadAll();});
+      });
+  }
+  function shipOutcome(code,label){
+    var o=(typeof findOrder==="function")?findOrder(code):null;
+    if(o&&o.posStatus){ if(typeof openPosBlocked==="function")openPosBlocked(o); return; }
+    if(!o||Number(o.posStatusCode)!==2){
+      toast("err","POS chưa sang Đã gửi hàng — chưa đặt kết quả được");return;
+    }
+    var outcome=label==="Hủy"?"cancel":label==="Hoàn 1 phần"?"partial":"return";
+    var isPartial=outcome==="partial";
+    var body='<div class="d-row"><span>Khách</span><b>'+esc(o.cust||"")+" · "+esc(o.phone||"")+"</b></div>"
+      +'<div class="d-row"><span>COD cần thu</span><b>'+esc(fmtMoney(o.cod))+"</b></div>"
+      +(isPartial?'<div style="margin-top:10px">'
+        +fieldHTML(["codGot","COD đã thu được (đ)","number",
+          String(Math.round((o.cod||0)/2/1000)*1000),"",1])+"</div>":"")
+      +fieldHTML(["reason","Lý do (cần nhập)","textarea","","Nhập lý do cụ thể",1]);
+    openModal(label+" đơn "+code,"Ghi lý do rồi bấm Xác nhận — ghi thẳng POS + sổ Ship.",body,
+      "Xác nhận",function(){
+        var v=readForm([["reason","Lý do","textarea","","",1]]);
+        if(!v){toast("err","Chưa nhập lý do");return;}
+        var codGot=0;
+        if(isPartial){
+          var cg=document.getElementById("f_codGot");codGot=cg?Number(cg.value):0;
+          if(isNaN(codGot)||codGot<0||codGot>(o.cod||0)){
+            toast("err","COD đã thu cần từ 0 đến "+fmtMoney(o.cod));return;
+          }
+        }
+        var ok=document.getElementById("modalOk");
+        if(ok){ok.disabled=true;ok.textContent="Đang ghi POS…";}
+        api("/api/legacy/ship-pos/outcome",
+          {orderId:Number(code),outcome:outcome,reason:v.reason,codCollected:codGot})
+        .then(function(){
+          closeModal();
+          if(typeof completeOrder==="function")completeOrder(o,label,v.reason,codGot);
+          toast("ok","Đã ghi "+label+" đơn "+code+" lên POS + sổ Ship");
+          render();reloadAll();
+        }).catch(function(e){closeModal();err(e,"Chưa ghi được kết quả đơn "+code);reloadAll();});
+      });
+  }
+
+  /* ---------- SHIP: Ví tiền + Ảnh bill đọc Neon Ship ---------- */
+  var shipDataAt=0;
+  function loadShipWalletBills(){
+    var u=window.VITOT_AUTH_USER||{};
+    if(u.dept!=="ship"||!window.vitotApiFetch)return;
+    if(Date.now()-shipDataAt<20000)return;
+    shipDataAt=Date.now();
+    api("/api/legacy/ship-pos/my-today?day=today").then(function(j){
+      var rows=(j&&j.rows)||[];
+      var done=rows.map(function(r){
+        return {code:String(r.orderId),cust:r.customer||"",phone:r.phone||"",
+          addr:r.address||"",note:"",items:[],total:r.cod,cod:r.cod,
+          codCollected:r.cod,fee:r.partnerFee,stage:"done",
+          result:r.resultLabel||"Đã nhận",ship:u.name||"",
+          sale:r.saleCreatorName||"",day:"today",history:[]};
+      });
+      var keep=(state.orders||[]).filter(function(o){return o.stage!=="done";});
+      var seen={};keep.forEach(function(o){seen[o.code]=1;});
+      state.orders=keep.concat(done.filter(function(o){return !seen[o.code];}));
+      if(state.screen==="tien-cua-toi")render();
+    }).catch(function(){});
+    api("/api/legacy/ship-pos/bill-photos").then(function(j){
+      var rows=(j&&j.photos)||(j&&j.rows)||[];
+      if(!Array.isArray(rows))return;
+      state.shipProofBills=rows.map(function(r){
+        return [String(r.orderId||r.order_id||""),r.createdAt||r.created_at_text||"",
+          r.viewUrl||r.url||r.photoUrl||"",r.fileId||r.file_id||""];
+      }).filter(function(b){return b[2];});
+      if(state.screen==="anh-bill")render();
+    }).catch(function(){});
+  }
+  if(window.vitotWhenAuthed)window.vitotWhenAuthed(loadShipWalletBills);
+  setInterval(loadShipWalletBills,60000);
+
+  /* ---------- Chặn handleAct ---------- */
+  if(typeof window.handleAct==="function"&&!window.__vtNeonDriveWrapped){
+    window.__vtNeonDriveWrapped=true;
+    var origAct=window.handleAct;
+    window.handleAct=function(kind,arg,label,el){
+      try{
+        if(kind==="ship-result"){
+          var p=String(arg||"").split("|");shipResult(p[0],p[1]||"Đã nhận");return;
+        }
+        if(kind==="ship-result-reason"){
+          var p2=String(arg||"").split("|");shipOutcome(p2[0],p2[1]||"Hoàn");return;
+        }
+        if(kind==="ship-refresh"){
+          if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true);
+          loadShipWalletBills();return;
+        }
+        if(kind==="cod-pay-self"){
+          api("/api/legacy/ship-pos/cod-deposit",{date:todayIso()})
+          .then(function(j){
+            toast("ok",j&&j.already?"COD hôm nay đã nộp rồi"
+              :"Đã ghi nhận nộp COD hôm nay — Thu ngân đối soát");
+            loadShipWalletBills();render();
+          }).catch(function(e){err(e,"Chưa ghi được nộp COD");});
+          return;
+        }
+        if(kind==="save-report"){
+          var d=document.getElementById("repDate"),o=document.getElementById("repOrders"),
+              l=document.getElementById("repLead"),n=document.getElementById("repNew"),
+              r=document.getElementById("repRevenue");
+          if(!d||!o||o.value===""||!l||l.value===""||!n||n.value===""||!r||r.value===""){
+            toast("err","Chưa đủ ngày, số đơn, lead và doanh thu, kiểm tra lại");return;
+          }
+          api("/api/legacy/sale/report",{date:d.value,orders:Number(o.value),
+            leads:Number(l.value),newOrders:Number(n.value),revenue:num(r.value)})
+          .then(function(){
+            toast("ok","Đã lưu báo cáo ngày "+d.value.split("-").reverse().join("/")
+              +" vào Neon Sale");reloadAll();
+          }).catch(function(e){err(e,"Chưa lưu được báo cáo");});
+          return;
+        }
+        if(kind==="check-in"||kind==="check-out"){
+          var act=kind==="check-in"?"in":"out";
+          var send=function(geo){
+            api("/api/legacy/attendance",{action:act,
+              deviceId:localStorage.getItem("vtDeviceId")||"",geo:geo||null})
+            .then(function(j){
+              toast("ok",act==="in"?"Đã vào ca "+((j.today||{}).in||"")
+                :"Đã ra ca "+((j.today||{}).out||""));
+              reloadAll();render();
+            }).catch(function(e){err(e,act==="in"?"Chưa vào ca được":"Chưa ra ca được");});
+          };
+          if(navigator.geolocation){
+            navigator.geolocation.getCurrentPosition(function(pos){
+              send({status:"ok",lat:pos.coords.latitude,lng:pos.coords.longitude,
+                accuracy:pos.coords.accuracy});
+            },function(){send({status:"denied"});},{timeout:4000,maximumAge:60000});
+          }else send(null);
+          return;
+        }
+        if(kind==="weigh-out"||kind==="weigh-recall"||kind==="weigh-restock"){
+          var parts=String(arg||"").split("|");
+          var t=(typeof weighTicket==="function")?weighTicket(parts[0]):null;
+          var line=t&&t.lines?t.lines[Number(parts[1])]:null;
+          var lineId=line&&(line.id||line.lineId);
+          if(!lineId){toast("err","Chưa có mã dòng cân thật — tải lại phiếu cân rồi thử lại");
+            if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();return;}
+          var path=kind==="weigh-out"?"/api/legacy/weigh/line/out"
+            :"/api/legacy/weigh/line/reweigh";
+          api(path,{lineId:Number(lineId),reason:kind==="weigh-recall"?"Sale gọi lại cân":""})
+          .then(function(){
+            toast("ok",kind==="weigh-out"?"Kho đã báo hết hàng vào phiếu cân"
+              :"Đã gọi lại cân — Kho cân lại giúp nhé");
+            if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();
+          }).catch(function(e){err(e,"Chưa ghi được phiếu cân");});
+          return;
+        }
+        if(kind==="approve-suggest"||kind==="reject-suggest"){
+          var sg=(state.khoSuggests||[]).filter(function(x){
+            return String(x.id)===String(arg);})[0];
+          var sid=sg&&(sg.dbId||sg.id);
+          if(!sid||isNaN(Number(sid))){
+            toast("err","Đề xuất này chưa có mã Neon — tải lại danh sách đề xuất");return;
+          }
+          var decide=function(note){
+            api("/api/legacy/kho/proposals/decide",{id:Number(sid),
+              decision:kind==="approve-suggest"?"approved":"rejected",note:note||""})
+            .then(function(){
+              toast("ok",kind==="approve-suggest"?"Đã duyệt đề xuất nhập"
+                :"Đã từ chối đề xuất nhập");reloadAll();
+            }).catch(function(e){err(e,"Chưa xử lí được đề xuất");});
+          };
+          if(kind==="reject-suggest"){
+            openModal("Từ chối đề xuất","Nhập lý do từ chối",
+              fieldHTML(["reason","Lý do","textarea","","",1]),"Từ chối",function(){
+                var v=readForm([["reason","Lý do","textarea","","",1]]);
+                if(!v){toast("err","Chưa nhập lý do");return;}
+                closeModal();decide(v.reason);
+              });
+          }else decide("");
+          return;
+        }
+        if(kind==="ot-approve"||kind==="ot-reject"||kind==="ot-cancel"){
+          var ot=(state.otList||[]).filter(function(x){
+            return String(x.id)===String(arg);})[0];
+          var oid=ot&&(ot.dbId||ot.id);
+          if(!oid||String(oid).indexOf("OT-")===0){
+            toast("err","OT này chưa có mã Neon — tải lại danh sách OT");return;
+          }
+          var call=kind==="ot-cancel"
+            ?api("/api/legacy/sale/ot",{cancel:true,id:oid})
+            :api("/api/legacy/sale/ot/approve",
+              {id:oid,decision:kind==="ot-approve"?"approved":"rejected"});
+          call.then(function(){
+            toast("ok","Đã xử lí OT vào Neon Sale");reloadAll();
+          }).catch(function(e){err(e,"Chưa xử lí được OT");});
+          return;
+        }
+        if(kind==="slip-cancel"){
+          var cp=String(arg||"").split("|");
+          var list=cp[0]==="in"?state.stockIn:state.stockOut;
+          var slip=(list||[]).filter(function(x){return String(x.id)===cp[1];})[0];
+          if(!slip||!/^[A-Z]{2}-/.test(String(slip.id))){
+            toast("err","Phiếu này chưa có mã Neon — tải lại lịch sử phiếu");return;
+          }
+          openModal("Hủy phiếu "+slip.id,"Nhập lý do hủy phiếu",
+            fieldHTML(["reason","Lý do hủy","textarea","","",1]),"Hủy phiếu",function(){
+              var v=readForm([["reason","Lý do","textarea","","",1]]);
+              if(!v){toast("err","Chưa nhập lý do");return;}
+              closeModal();
+              api("/api/legacy/kho/slips/void",{code:slip.id,reason:v.reason})
+              .then(function(){toast("ok","Đã hủy phiếu "+slip.id);reloadAll();})
+              .catch(function(e){err(e,"Chưa hủy được phiếu");});
+            });
+          return;
+        }
+      }catch(e){err(e);return;}
+      return origAct(kind,arg,label,el);
+    };
+    try{handleAct=window.handleAct;}catch(e){}
+  }
+
+  /* ---------- Chặn formSaveHook ---------- */
+  if(typeof formSaveHook==="function"&&!window.__vtNeonDriveFormWrapped){
+    window.__vtNeonDriveFormWrapped=true;
+    var origHook=formSaveHook;
+    formSaveHook=function(name,arg,v,photoState){
+      try{
+        if(name==="ot"){
+          var from=v.from,to=v.to;
+          var mins=function(s){var p=String(s||"").split(":");return Number(p[0])*60+Number(p[1]||0);};
+          var hours=Math.max(0,(mins(to)-mins(from))/60);
+          if(!(hours>0)){toast("err","Giờ OT chưa đúng");return "stop";}
+          api("/api/legacy/sale/ot",{date:v.day,hours:hours,reason:v.why||"",
+            mode:/online/i.test(v.mode||"")?"online":"office"})
+          .then(function(){toast("ok","Đã đăng ký OT vào Neon Sale");reloadAll();})
+          .catch(function(e){err(e,"Chưa đăng ký được OT");});
+          return "act";
+        }
+        if(name==="report-edit"&&arg){
+          var p=(typeof salePerson==="function")?salePerson(arg):null;
+          var rid=p&&p.today&&(p.today.reportId||p.today.id);
+          if(!rid){
+            toast("err","Báo cáo này chưa có mã Neon — Sale nộp báo cáo trước, Admin mới sửa được");
+            return "stop";
+          }
+          api("/api/legacy/sale/report-edit",{id:rid,date:v.date,
+            orders:Number(v.orders),leads:Number(v.lead),
+            newOrders:Number(v.newOrders),revenue:num(v.rev)})
+          .then(function(){toast("ok","Đã sửa báo cáo của "+arg+" (giữ vết)");reloadAll();})
+          .catch(function(e){err(e,"Chưa sửa được báo cáo");});
+          return "act";
+        }
+        if(name==="weigh-take"&&arg){
+          var wp=String(arg).split("|");
+          var t=(typeof weighTicket==="function")?weighTicket(wp[0]):null;
+          var line=t&&t.lines?t.lines[Number(wp[1])]:null;
+          var lineId=line&&(line.id||line.lineId);
+          var reqId=t&&(t.dbId||t.requestId);
+          if(!lineId){toast("err","Chưa có mã dòng cân thật — tải lại phiếu cân");
+            return "stop";}
+          var confirm=function(){
+            api("/api/legacy/weigh/line/confirm",{lineId:Number(lineId)})
+            .then(function(j){
+              toast("ok","Đã xác nhận lấy + trừ kho"
+                +(j&&j.deductSlipCode?" · phiếu xuất "+j.deductSlipCode:""));
+              if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();reloadAll();
+            }).catch(function(e){err(e,"Chưa xác nhận lấy được");});
+          };
+          if(reqId&&v.order){
+            api("/api/legacy/weigh/pos",{requestId:Number(reqId),
+              posOrderId:String(v.order).replace(/\D/g,"")})
+            .then(confirm).catch(function(e){err(e,"Chưa gắn được mã POS");});
+          }else confirm();
+          return "act";
+        }
+        if(name==="suggest"){
+          var exp=v.expect||v.date||todayIso();
+          api("/api/legacy/kho/proposals",{productName:v.prod,qty:Number(v.qty),
+            unit:v.unit,expectedDate:exp,supplier:v.supplier||"",note:v.why||""})
+          .then(function(){toast("ok","Đã gửi đề xuất nhập vào Neon Kho");reloadAll();})
+          .catch(function(e){err(e,"Chưa gửi được đề xuất");});
+          return "act";
+        }
+        if(name==="stock-check"){
+          api("/api/legacy/kho/slips",{type:"check",
+            warehouse:state.khoDefaultWarehouse||"Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân",
+            note:v.note||"",
+            lines:[{name:v.prod,counted:Number(v.real)}]})
+          .then(function(j){
+            toast("ok","Đã tạo phiếu kiểm "+((j&&j.code)||"")+" vào Neon Kho");
+            reloadAll();
+          }).catch(function(e){err(e,"Chưa tạo được phiếu kiểm");});
+          return "act";
+        }
+        if(name==="stock-in"||name==="stock-out"){
+          var isIn=name==="stock-in";
+          var photos=(photoState&&photoState.fileId)
+            ?[{fileId:photoState.fileId,url:photoState.photoUrl||photoState.url}]:[];
+          api("/api/legacy/kho/slips",{type:isIn?"in":"out",
+            warehouse:state.khoDefaultWarehouse||"Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân",
+            supplier:isIn?(v.supplier||"Chưa ghi nhà cung cấp"):"",
+            expectedDate:isIn?(v.expect||""):"",
+            exportType:isIn?"":(v.why||"Theo nhu cầu hôm nay"),
+            recipient:isIn?"":(v.recipient||""),
+            note:v.note||"",photos:photos,
+            clientRequestId:"vt"+Date.now()+Math.floor(Math.random()*1e6),
+            lines:[{name:v.prod,qty:Number(v.qty),unit:v.unit,
+              weighings:Number(v.qty)>0&&v.unit==="kg"
+                ?[{gross:Number(v.qty),tare:0}]:[]}]})
+          .then(function(j){
+            toast("ok","Đã tạo phiếu "+(isIn?"nhập ":"xuất ")
+              +((j&&j.code)||"")+" vào Neon Kho");reloadAll();
+          }).catch(function(e){err(e,"Chưa tạo được phiếu Kho");});
+          return "act";
+        }
+      }catch(e){err(e);return "stop";}
+      return origHook(name,arg,v,photoState);
+    };
+    try{window.formSaveHook=formSaveHook;}catch(e){}
+  }
+
+  /* ---------- Phiếu Kho nhiều dòng: bỏ seed demo, ghi Neon ---------- */
+  if(typeof openKhoMulti==="function"&&!window.__vtKhoMultiWrapped){
+    window.__vtKhoMultiWrapped=true;
+    var origOpen=openKhoMulti;
+    var multiKind="",multiArg="";
+    openKhoMulti=function(kind,arg){
+      multiKind=kind;multiArg=arg||"";
+      origOpen(kind,arg);
+      var body=document.getElementById("khoLinesBody");
+      if(body&&typeof khoLineHTML==="function"
+          &&!(arg&&String(arg).indexOf("suggest|")===0)){
+        body.innerHTML=khoLineHTML({});
+        if(typeof khoRefreshTotals==="function")khoRefreshTotals();
+      }
+      if(kind==="in"&&!document.getElementById("khoSupplier")){
+        var wh=document.getElementById("khoWarehouse");
+        if(wh&&wh.closest(".field")){
+          var div=document.createElement("div");
+          div.className="field";
+          div.innerHTML='<label for="khoSupplier">Nhà cung cấp</label>'
+            +'<input id="khoSupplier" type="text" placeholder="Tên nhà cung cấp">';
+          wh.closest(".field").insertAdjacentElement("afterend",div);
+        }
+      }
+    };
+    try{window.openKhoMulti=openKhoMulti;}catch(e){}
+    document.addEventListener("click",function(e){
+      var ok=e.target&&e.target.closest?e.target.closest("#modalOk"):null;
+      if(!ok||!document.getElementById("khoLinesBody"))return;
+      var title=(document.getElementById("modalTitle")||{}).textContent||"";
+      if(!/phiếu (nhập|xuất) nhiều/.test(title))return;
+      e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+      var isIn=multiKind==="in";
+      var lines=(typeof khoReadLines==="function"?khoReadLines():[])
+        .filter(function(l){return l.prod;});
+      if(!lines.length){toast("err","Chưa có dòng hàng nào");return;}
+      var bad=lines.filter(function(l){
+        return (l.qty<=0&&l.kg<=0)||(l.kg>0&&l.bi>l.kg);})[0];
+      if(bad){toast("err","Dòng "+bad.prod+" chưa đúng số lượng/kg/bì");return;}
+      var supplierEl=document.getElementById("khoSupplier");
+      if(isIn&&supplierEl&&!supplierEl.value.trim()){
+        toast("err","Phiếu nhập phải có nhà cung cấp");supplierEl.focus();return;
+      }
+      var photoInput=document.getElementById("khoPhotoCaptureInput")
+        ||document.getElementById("khoPhotoUploadInput");
+      var photos=[];
+      document.querySelectorAll("#khoPhotoCaptureInput,#khoPhotoUploadInput")
+        .forEach(function(inp){
+          if(inp.dataset.vtDriveFile)photos.push({fileId:inp.dataset.vtDriveFile,
+            url:inp.dataset.vtDriveUrl||""});
+        });
+      ok.disabled=true;ok.textContent="Đang lưu Neon…";
+      api("/api/legacy/kho/slips",{type:isIn?"in":"out",
+        warehouse:(document.getElementById("khoWarehouse")||{}).value
+          ||"Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân",
+        supplier:isIn&&supplierEl?supplierEl.value.trim():"",
+        exportType:isIn?"":((document.getElementById("f_why")||{}).value
+          ||"Theo nhu cầu hôm nay"),
+        recipient:"",photos:photos,
+        clientRequestId:"vt"+Date.now()+Math.floor(Math.random()*1e6),
+        lines:lines.map(function(l){
+          return {name:l.prod,sampleCode:l.code||"",
+            qty:l.kg>0?Math.max(0,l.kg-l.bi):l.qty,unit:l.unit,
+            weighings:l.kg>0?[{gross:l.kg,tare:l.bi}]:[]};
+        })})
+      .then(function(j){
+        closeModal();
+        toast("ok","Đã tạo phiếu "+(isIn?"nhập ":"xuất ")
+          +((j&&j.code)||"")+" · "+lines.length+" dòng vào Neon Kho");
+        reloadAll();
+      }).catch(function(er){
+        ok.disabled=false;ok.textContent=isIn?"Lưu phiếu nhập":"Lưu phiếu xuất";
+        err(er,"Chưa tạo được phiếu Kho");
+      });
+    },true);
+  }
+})();
