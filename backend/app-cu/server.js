@@ -24221,8 +24221,8 @@ async function adminRevFlows(tk) {
     const code = String(b.code || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return send(res, 400, { error: 'Ngày đăng ký không hợp lệ.' });
     if (!['', 'P', 'Đ', 'S', 'C'].includes(code)) return send(res, 400, { error: 'Mã ca không hợp lệ (để trống = ca chuẩn, hoặc P/Đ/S/C).' });
-    if (b.mode != null && !['office', 'online', 'off'].includes(b.mode))
-      return send(res, 400, { error: 'Hình thức không hợp lệ (tại công ty / online / OFF).' });
+    if (b.mode != null && !['office', 'online', 'parttime', 'partner', 'off'].includes(b.mode))
+      return send(res, 400, { error: 'Hình thức không hợp lệ (Online / Offline / Parttime / Partner / OFF).' });
     const forName = String(b.forName || '').trim();
     let target = user;
     if (forName && forName !== user.name) {
@@ -24308,15 +24308,18 @@ async function adminRevFlows(tk) {
     const name = String(b.name || '').trim();
     const target = state.staff.find(x => x.active && x.name === name);
     if (!target) return send(res, 400, { error: 'Không tìm thấy nhân viên.' });
-    const segs = attNormSegments(b.segments);
-    if (!segs) return send(res, 400, { error: 'Ca chuẩn không hợp lệ: một hoặc hai đoạn, giờ vào phải trước giờ ra, đoạn hai bắt đầu sau khi đoạn một kết thúc.' });
-    /* v3.48: hình thức mặc định sửa cùng ca chuẩn, chỉ Tại công ty/Online.
-       Không gửi trường này thì giữ mặc định hiện hành. */
-    if (b.defaultMode != null && !['office', 'online'].includes(b.defaultMode))
-      return send(res, 400, { error: 'Hình thức mặc định không hợp lệ: chỉ Tại công ty hoặc Online.' });
+    /* v2.201226.11 (June 20/12/2026): hình thức chung công ty
+       Online / Offline / Parttime / Partner. Parttime đăng ký giờ
+       từng ngày, Partner không lịch/chấm công nên không bắt giờ. */
+    if (b.defaultMode != null && !['office', 'online', 'parttime', 'partner'].includes(b.defaultMode))
+      return send(res, 400, { error: 'Hình thức mặc định không hợp lệ: Online / Offline / Parttime / Partner.' });
     const cfg = attCfg();
+    const effMode = b.defaultMode || attDefaultMode(name, cfg);
+    const segs = attNormSegments(b.segments);
+    if (!segs && !['parttime', 'partner'].includes(effMode))
+      return send(res, 400, { error: 'Ca chuẩn không hợp lệ: một hoặc hai đoạn, giờ vào phải trước giờ ra, đoạn hai bắt đầu sau khi đoạn một kết thúc.' });
     const before = attStaffShift(cfg, name);
-    cfg.staffShifts[name] = segs;
+    if (segs) cfg.staffShifts[name] = segs;
     if (b.defaultMode != null) cfg.staffDefaultModes[name] = b.defaultMode;
     await attSaveCfg(cfg);
     const after = attStaffShift(cfg, name);
@@ -24492,7 +24495,7 @@ async function adminRevFlows(tk) {
     if (!isAdminLikeU(user)) return send(res, 403, { error: 'Chỉ Admin mới sửa hình thức làm việc của nhân viên được.' });
     const b = await readBody(req);
     const date = String(b.date || '');
-    const mode = ['office', 'online', 'off'].includes(b.mode) ? b.mode : '';
+    const mode = ['office', 'online', 'parttime', 'partner', 'off'].includes(b.mode) ? b.mode : '';
     const target = state.staff.find(x => x.active && x.name === String(b.name || '').trim());
     if (!target) return send(res, 400, { error: 'Không tìm thấy nhân viên.' });
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !mode) return send(res, 400, { error: 'Ngày hoặc hình thức không hợp lệ.' });
@@ -25327,6 +25330,7 @@ async function adminRevFlows(tk) {
        tài khoản Admin chỉ kiểm soát — chặn cứng ở server, phía client cũng
        ẩn hẳn khối báo danh khỏi Admin. */
     if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin không báo danh.' });
+    if (attModeOf(user.name, todayKey()).mode === 'partner') return send(res, 403, { error: 'Hình thức Partner không chấm công.' });
     const b = await readBody(req);
     const action = String(b.action || '');
     if (action !== 'in' && action !== 'out') return send(res, 400, { error: 'Thao tác báo danh không hợp lệ.' });
@@ -31110,7 +31114,7 @@ function attCfg() {
   c.shiftTimes = { ...d.shiftTimes, ...((raw && raw.shiftTimes) || {}) };
   c.staffDefaultModes = {};
   for (const [nm, mode] of Object.entries((raw && raw.staffDefaultModes) || {}))
-    if (mode === 'office' || mode === 'online') c.staffDefaultModes[nm] = mode;
+    if (['office','online','parttime','partner'].includes(mode)) c.staffDefaultModes[nm] = mode;
   /* .98: ca chuẩn từng Sale — mặc định bảng June gửi, bản Admin đã
      sửa (raw) thắng theo từng người; đoạn ca sai định dạng bị loại,
      rỗng thì quay về mặc định của người đó (nếu có). */
@@ -31178,8 +31182,8 @@ const attModes = () => attList('att_modes');
 /* .96 (June chốt 09:29 12/12/2026): hình thức OFF = hôm đó không
    làm việc — dòng trên bảng giám sát chìm xuống, không sinh cờ
    thiếu bằng chứng, không tính ngày online. */
-const attModeLabel = m => m === 'off' ? 'OFF' : m === 'online' ? 'Online' : 'Tại công ty';
-const attParseMode = (v, fb) => ['office', 'online', 'off'].includes(v) ? v : (fb || 'office');
+const attModeLabel = m => m === 'off' ? 'OFF' : m === 'online' ? 'Online' : m === 'parttime' ? 'Parttime' : m === 'partner' ? 'Partner' : 'Offline';
+const attParseMode = (v, fb) => ['office', 'online', 'parttime', 'partner', 'off'].includes(v) ? v : ({Offline:'office',Online:'online',Parttime:'parttime',Partner:'partner','Đối tác':'partner',OFF:'off',Off:'off'}[v] || fb || 'office');
 /* ---- .89: mở đăng ký lịch Sale (June chốt 12/12/2026) ----
    Đăng ký ca + hình thức tự do tới hết tháng sau, hiệu lực ngay,
    không chờ duyệt từng ngày; chỉ Online vượt ngưỡng tháng mới chờ
@@ -31446,19 +31450,27 @@ function attModeIndex() {
 /* v3.48: hình thức mặc định từng Sale. Đọc qua cache theo chuỗi
    att_cfg để attModeOf không phân tích toàn bộ cấu hình mỗi lần gọi. */
 let attDefaultModeCache = { raw: null, map: null };
+function attWorkFormMode(name) {
+  const st = (state.staff || []).find(x => x && x.name === name);
+  const f = String((st && (st.workForm || (st._row && st._row.work_form))) || '');
+  if (f === 'Online') return 'online';
+  if (f === 'Parttime') return 'parttime';
+  if (f === 'Partner' || f === 'Đối tác' || (st && st.dept === 'ship')) return 'partner';
+  return 'office';
+}
 function attDefaultMode(name, cfg) {
-  if (cfg) return ['office', 'online'].includes((cfg.staffDefaultModes || {})[name]) ? cfg.staffDefaultModes[name] : 'office';
+  if (cfg) return ['office', 'online', 'parttime', 'partner'].includes((cfg.staffDefaultModes || {})[name]) ? cfg.staffDefaultModes[name] : attWorkFormMode(name);
   const raw = state.settings.att_cfg || '';
   if (attDefaultModeCache.raw !== raw || !attDefaultModeCache.map) {
     let map = {};
     try {
       const parsed = JSON.parse(raw || '{}');
       for (const [nm, mode] of Object.entries((parsed && parsed.staffDefaultModes) || {}))
-        if (mode === 'office' || mode === 'online') map[nm] = mode;
+        if (['office','online','parttime','partner'].includes(mode)) map[nm] = mode;
     } catch {}
     attDefaultModeCache = { raw, map };
   }
-  return attDefaultModeCache.map[name] || 'office';
+  return attDefaultModeCache.map[name] || attWorkFormMode(name);
 }
 /* Hình thức hiệu lực: đăng ký ngày đã duyệt (gồm OFF) thắng; chưa có
    đăng ký riêng thì dùng hình thức mặc định của chính người đó. */
@@ -31490,7 +31502,11 @@ function attStaffShift(cfg, name) {
     defaultModeCustom: Object.prototype.hasOwnProperty.call(cfg.staffDefaultModes || {}, name)
   };
   const segs = attNormSegments((cfg.staffShifts || {})[name]);
+  if (defaultMode === 'partner')
+    return { name, segments: [], in: '', out: '', custom: true, label: 'Không lịch · không chấm công', ...modeInfo };
   if (segs) return { name, segments: segs, in: segs[0].in, out: segs[segs.length - 1].out, custom: true, label: attShiftLabel(segs), ...modeInfo };
+  if (defaultMode === 'parttime')
+    return { name, segments: [], in: '', out: '', custom: true, label: 'Đăng ký giờ từng ngày', ...modeInfo };
   const std = cfg.shiftTimes.std;
   return { name, segments: [{ in: std.in, out: std.out }], in: std.in, out: std.out, custom: false, label: attShiftLabel([{ in: std.in, out: std.out }]), ...modeInfo };
 }
@@ -31923,7 +31939,7 @@ async function attSweepRun() {
       for (const s of sales) {
         const reg = regs.get(s.name + '|' + date) || '';
         if (reg === 'P' || reg === 'Đ') continue;
-        if (attModeOf(s.name, date).mode === 'off') continue; /* .96: OFF không sinh cờ */
+        if (['off','partner'].includes(attModeOf(s.name, date).mode)) continue; /* OFF/Partner không sinh cờ */
         const rec = attMap.get(s.name + '|' + date);
         if (!rec || !rec.in || !rec.out) {
           await attCreateFlag({ type: 'missing_punch', name: s.name, date, mode: attModeOf(s.name, date).mode,
@@ -31935,7 +31951,7 @@ async function attSweepRun() {
       }
       for (const ot of saleOtList()) {
         if (ot.date !== date || ot.status !== 'approved') continue;
-        if (attModeOf(ot.name, date).mode === 'off') continue; /* .96 */
+        if (['off','partner'].includes(attModeOf(ot.name, date).mode)) continue;
         const rec = attMap.get(ot.name + '|' + date);
         if (!rec || !rec.in || !rec.out) {
           await attCreateFlag({ type: 'ot_no_attendance', name: ot.name, date, mode: ot.mode || '',
@@ -31962,7 +31978,7 @@ async function attSweepRun() {
       for (const s of sales) {
         const reg = regs.get(s.name + '|' + tk) || '';
         if (reg === 'P' || reg === 'Đ') continue;
-        if (attModeOf(s.name, tk).mode === 'off') continue; /* .96: OFF không nhắc chấm */
+        if (['off','partner'].includes(attModeOf(s.name, tk).mode)) continue; /* OFF/Partner không nhắc chấm */
         const st = attShiftFor(cfg, s.name, reg); /* .98: nhắc theo ca chuẩn riêng */
         const rec = attMap.get(s.name + '|' + tk);
         const mode = attModeOf(s.name, tk).mode;
