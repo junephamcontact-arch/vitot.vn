@@ -11257,24 +11257,49 @@ function workStaffList(dept) {
     : s.dept === dept));
 }
 /* June 20/12/2026: nghỉ 1 ngày/tuần (Thứ 2–Chủ nhật) không cần
-   đơn; ngày nghỉ thứ 2 phải xin phép (chờ duyệt). */
+   duyệt, tự ghi nhận; ngày nghỉ thứ 2 phải xin phép (chờ duyệt).
+   Chỉ ngày nghỉ đã hiệu lực mới tính là ngày đầu; bản chờ duyệt/
+   từ chối không chặn oan và không bị xóa. */
 function restSecondDayInWeek(name, date) {
   const monday = (() => { const d = new Date(date + 'T12:00:00Z');
     d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
     return d.toISOString().slice(0, 10); })();
   const sunday = addDaysKey(monday, 6);
   const rest = new Set();
-  for (const r of attModes()) {
-    if (r && r.name === name && r.mode === 'off' && attModeActive(r)
+  const modes = attModes();
+  for (const r of modes) {
+    if (r && r.name === name && r.mode === 'off' && !r.deletedAt
+        && r.status === 'approved'
         && r.date >= monday && r.date <= sunday && r.date !== date)
       rest.add(r.date);
   }
   for (const [k, v] of parseScheduleRegs(saleScheduleList())) {
     const [nm, d] = k.split('|');
-    if (nm === name && d >= monday && d <= sunday && d !== date
-        && ['P', 'Đ'].includes(v)) rest.add(d);
+    if (nm !== name || d < monday || d > sunday || d === date
+        || !['P', 'Đ'].includes(v)) continue;
+    const pendingTentative = modes.some(r => r && !r.deletedAt
+      && r.name === name && r.date === d && r.mode === 'off'
+      && r.status === 'pending');
+    if (!pendingTentative) rest.add(d);
   }
   return rest.size >= 1;
+}
+function attAutoRecordRestModes(list) {
+  let changed = 0;
+  const pending = (list || []).filter(r => r && !r.deletedAt
+    && r.mode === 'off' && r.status === 'pending' && r.restNeedsLeave)
+    .slice().sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+  for (const r of pending) {
+    if (restSecondDayInWeek(r.name, r.date)) continue;
+    r.status = 'approved';
+    r.restNeedsLeave = false;
+    r.autoRecorded = true;
+    r.decidedBy = 'Tự ghi nhận';
+    r.decidedAt = nowFull();
+    r.decideReason = 'Nghỉ 1 ngày/tuần không cần duyệt';
+    changed++;
+  }
+  return changed;
 }
 function workScheduleInfoU(u) {
   const dept = workDeptOfU(u);
@@ -25065,6 +25090,7 @@ async function adminRevFlows(tk) {
     const source = String(b.source || 'change');
     const byManager = target.id !== user.id && canSuperviseWorkDeptU(user, target.dept);
     const list = attModes();
+    if (attAutoRecordRestModes(list)) await attSaveList('att_modes', list);
     const overLimit = attOnlineOverLimit(target.name, date, mode, list);
     const restNeedsLeave = mode === 'off' && !byManager && restSecondDayInWeek(target.name, date);
     /* .89 (June chốt 12/12/2026): đăng ký thường (weekly/open) hiệu
@@ -25079,7 +25105,7 @@ async function adminRevFlows(tk) {
       by: user.name, at: nowFull(), decidedBy: byManager ? user.name : '', decidedAt: byManager ? nowFull() : '',
       requiresAdmin: overLimit && !byManager, restNeedsLeave
     };
-    if ((isChange || restNeedsLeave) && !reg.reason) return send(res, 400, { error: restNeedsLeave ? 'Nghỉ ngày thứ 2 trong tuần cần viết đơn xin phép kèm lý do. Nghỉ 1 ngày/tuần không cần đơn.' : 'Xin đổi hình thức phải ghi lí do.' });
+    if ((isChange || restNeedsLeave) && !reg.reason) return send(res, 400, { error: restNeedsLeave ? 'Nghỉ ngày thứ 2 trong tuần cần viết đơn xin phép kèm lý do. Nghỉ 1 ngày/tuần tự ghi nhận, không cần duyệt.' : 'Xin đổi hình thức phải ghi lí do.' });
     const saved = attUpsertMode(list, reg);
     await attSaveList('att_modes', list);
     audit(req, user, 'Chấm công — đăng ký hình thức', `${target.name} · ${date} · ${attModeLabel(mode)} · ${saved.status}${saved.requiresAdmin ? ' · vượt ngưỡng online, chờ Admin' : ''}`);
@@ -25097,8 +25123,11 @@ async function adminRevFlows(tk) {
   if (p === '/api/att/mode/decide' && method === 'POST') {
     const b = await readBody(req);
     const list = attModes();
+    if (attAutoRecordRestModes(list)) await attSaveList('att_modes', list);
     const reg = list.find(r => r.id === b.id);
     if (!reg) return send(res, 404, { error: 'Không tìm thấy đăng ký hình thức.' });
+    if (reg.autoRecorded && reg.status === 'approved')
+      return send(res, 200, { ok: true, reg, autoRecorded: true });
     const regTarget = state.staff.find(x => x.active && x.name === reg.name);
     if (!canSuperviseWorkDeptU(user, regTarget ? regTarget.dept : 'sale'))
       return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới duyệt hình thức được.' });
@@ -25540,7 +25569,7 @@ async function adminRevFlows(tk) {
       };
     });
     /* .89: chờ duyệt qua ngày tự hết hiệu lực, rời hàng chờ. */
-    { const ml = attModes(); if (attExpirePendingModes(ml)) await attSaveList('att_modes', ml); }
+    { const ml = attModes(); const ch = attExpirePendingModes(ml) + attAutoRecordRestModes(ml); if (ch) await attSaveList('att_modes', ml); }
     await attLocSweepChecks(); /* v3.23: kiểm tra vị trí ngẫu nhiên + mất tín hiệu */
     return send(res, 200, {
       date, dept, deptLabel: workDeptLabel(dept),
@@ -26709,9 +26738,10 @@ async function adminRevFlows(tk) {
       if (lockErr) return send(res, 403, { error: lockErr });
       const mode = attParseMode(b0.mode);
       const ml = attModes();
+      if (attAutoRecordRestModes(ml)) await attSaveList('att_modes', ml);
       const over = attOnlineOverLimit(user.name, regDate, mode, ml);
       const restNeedsLeave = mode === 'off' && restSecondDayInWeek(user.name, regDate);
-      if (restNeedsLeave && !String(b0.reason || '').trim()) return send(res, 400, { error: 'Nghỉ ngày thứ 2 trong tuần cần viết đơn xin phép kèm lý do. Nghỉ 1 ngày/tuần không cần đơn.' });
+      if (restNeedsLeave && !String(b0.reason || '').trim()) return send(res, 400, { error: 'Nghỉ ngày thứ 2 trong tuần cần viết đơn xin phép kèm lý do. Nghỉ 1 ngày/tuần tự ghi nhận, không cần duyệt.' });
       modeReg = attUpsertMode(ml, { id: attUid('m'), name: user.name, date: regDate, mode, status: (over || restNeedsLeave) && !isSaleSupervisorU(user) ? 'pending' : 'approved', source: 'weekly', reason: String(b0.reason || ''), by: user.name, at: nowFull(), decidedBy: '', decidedAt: '', requiresAdmin: over && !isSaleSupervisorU(user) });
       await attSaveList('att_modes', ml);
       /* MỘT thông báo gộp của tháng cho quản lí, không từng ngày. */
@@ -32895,7 +32925,7 @@ async function attSweepRun() {
     const cfg = attCfg();
     const tk = todayKey();
     /* .89: chờ duyệt hình thức qua ngày tự hết hiệu lực. */
-    { const ml = attModes(); if (attExpirePendingModes(ml)) await attSaveList('att_modes', ml); }
+    { const ml = attModes(); const ch = attExpirePendingModes(ml) + attAutoRecordRestModes(ml); if (ch) await attSaveList('att_modes', ml); }
     const regs = parseScheduleRegs(saleScheduleList());
     const att = attendanceList();
     const attMap = new Map(att.map(r => [r.name + '|' + r.date, r]));
