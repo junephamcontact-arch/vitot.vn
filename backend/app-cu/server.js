@@ -13379,6 +13379,9 @@ function canAct(staff, feature) {
   const ov = grantEntry(staff.id, feature);
   if (ov.a === false) return false; // ngoại lệ cá nhân thu hồi Thao tác
   if (ov.a === true) return true;
+  /* v2.201226.32: Giám sát Sale (kể cả hồ sơ bộ phận ghi 'other')
+     luôn thao tác được báo cáo Sale; thu hồi tường minh ở trên vẫn thắng. */
+  if (feature === 'sale-reports' && isSaleSupervisorU(staff)) return true;
   const dv = deptGrantEntry(staff, feature); /* .93: chuẩn bộ phận */
   if (dv.a === false) return false;
   if (dv.a === true) return true;
@@ -26554,7 +26557,7 @@ async function adminRevFlows(tk) {
     }
     audit(req, user, existIdx >= 0 ? 'Sale — Sửa báo cáo ngày' : 'Sale — Báo cáo ngày', `${repName} · ngày ${repDate}`);
     try { await attReconcileDeductions(rec.name, String(rec.date).slice(0, 7)); } catch (e) { console.error('Đối chiếu trừ điểm báo cáo lỗi:', e.message); }
-    return send(res, 200, { ok: true, sale_reports: out });
+    return send(res, 200, { ok: true, sale_reports: out, report: rec });
   }
   /* v3.20 (June 13/12/2026): Admin sửa báo cáo ĐÃ NỘP của Sale, ngày tùy
      chỉnh không giới hạn (kể cả đổi ngày); Admin không tạo thay khi chưa
@@ -26564,7 +26567,16 @@ async function adminRevFlows(tk) {
     await ensureSaleStore();
     const b = await readBody(req);
     const cur = saleReportsAll();
-    const idx = cur.findIndex(r => String(r.id) === String(b.id || ''));
+    /* v2.201226.32: client Admin đọc db.sale nên reportId là id số
+       Neon, còn saleStore dùng id băm date|name|at|orders|revenue.
+       Khớp id trước; lệch id thì khớp đúng tên + ngày báo cáo cũ
+       (client gửi name/oldDate) thay vì 404 oan. */
+    let idx = cur.findIndex(r => String(r.id) === String(b.id || ''));
+    if (idx < 0 && b.name && b.oldDate) {
+      for (let i = cur.length - 1; i >= 0; i--) {
+        if (cur[i].name === String(b.name).trim() && cur[i].date === String(b.oldDate)) { idx = i; break; }
+      }
+    }
     if (idx < 0) return send(res, 404, { error: 'Không tìm thấy báo cáo này — Admin chỉ sửa báo cáo Sale đã nộp, không tạo thay.' });
     const old = cur[idx];
     const date = String(b.date || old.date || '');
