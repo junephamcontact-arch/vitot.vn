@@ -2299,8 +2299,7 @@ function isPromoManagerU(u) {
   if (!u) return false;
   /* v53: June Quản trị + vai trò Admin (dept không phải admin)
      tạo chương trình Sale ngay tại màn đang xem như Admin. */
-  if (isAdmin(u) || isDirector(u) || isSaleSupervisorU(u)) return true;
-  if (u.dept === 'quantri' && /\badmin\b/i.test(String(u.role || ''))) return true;
+  if (isAdminLikeU(u) || isSaleSupervisorU(u)) return true;
   return (u.dept === 'sale' || u.dept === 'other') && /quản l[íy]|trưởng nhóm|team lead/i.test((u.role || '') + ' ' + (u.boPhan || ''));
 }
 function promoStatusOf(r, today) {
@@ -6124,10 +6123,11 @@ async function trashDriveFile(id) {
   if (!j.trashed) throw new Error('Drive chưa xác nhận đã đưa file TEST vào thùng rác.');
   return true;
 }
-function isDriveAdminUser(u) {
+function isAdminLikeU(u) {
   return !!u && (isAdmin(u) || isDirector(u)
     || (u.dept === 'quantri' && /\badmin\b/i.test(String(u.role || ''))));
 }
+const isDriveAdminUser = isAdminLikeU;
 function canUploadDriveCategory(u, category) {
   if (!u) return false;
   if (isDriveAdminUser(u)) return true;
@@ -28081,25 +28081,31 @@ async function adminRevFlows(tk) {
     return send(res, 200, { ok: true, recorded, marked, unmarked, already, skipped, results });
   }
   if (p === '/api/ship-pos/orders' && method === 'GET') {
-    /* .15: bỏ màn Giao hàng POS phía quản lý — endpoint này chỉ còn
-       ship tự xem đơn của mình; Admin/Vận đơn xem Lịch sử giao hàng. */
-    if (isAdmin(user)) return send(res, 403, { error: 'Admin xem lịch sử giao hàng ở màn Lịch sử giao hàng.' });
-    if (user.dept !== 'ship') return send(res, 403, { error: 'Chỉ tài khoản Giao hàng mới xem được đơn của mình.' });
+    /* v95 GỐC HỒ TRỐNG: từ v66 Admin ở nguyên giao diện Admin
+       (state.dept='admin', màn don-ship-admin) và Vận đơn ở dept
+       'vandon', nhưng endpoint này chặn cả hai 403 còn client chỉ
+       nạp khi dept='ship' → hồ trống dù POS có đơn 8/9, trong khi
+       app cũ/Ship tự xem vẫn được. Nay Ship xem đơn của mình;
+       Admin/Vận đơn ĐỌC hồ chung bằng key đồng bộ (không giữ/thay
+       Ship, ghi POS vẫn theo endpoint nghiệp vụ riêng). */
+    const viewerShip = user.dept === 'ship';
+    const viewerPool = viewerShip || user.dept === 'vandon' || isAdminLikeU(user);
+    if (!viewerPool) return send(res, 403, { error: 'Chỉ Ship, Vận đơn hoặc Admin mới xem được hồ đơn Ship.' });
     /* v3.171226.106: trước lượt đọc hồ Ship, bù pos_sync thiếu từ
        nguồn cũ (throttle/flight trong hàm; đủ cấu hình thì trả ngay
        không chạm nguồn cũ) để hồ gộp được key đồng bộ ngay lượt này. */
     try { await recoverPosSyncCfg('trước lượt đọc hồ Ship', false); await recoverShipPosKeys('trước lượt đọc hồ Ship', false); }
     catch (e) { console.error('[pos-sync-key] Khôi phục cấu hình đồng bộ POS trước lượt đọc hồ Ship lỗi:', e.message); }
-    const keyOwner = user; // luôn là key của chính ship đang đăng nhập
-    const ownApiKey = shipPosKeyOf(keyOwner.id);
+    const keyOwner = user;
+    const ownApiKey = viewerShip ? shipPosKeyOf(keyOwner.id) : '';
     /* Khẩn cấp: thiếu key riêng vẫn ĐỌC hồ bằng key đồng bộ (chỉ đọc);
        ghi POS vẫn bắt buộc key riêng, thiếu thì hàng chờ Sheet. */
     const apiKey = ownApiKey || (posSyncCfg().apiKey || ''); /* v91: thiếu key riêng vẫn đọc hồ chung bằng key đồng bộ; ghi POS vẫn bắt key riêng ở endpoint ghi */
-    if (!apiKey) return send(res, 200, { connected: false, emergency: emergencyActive('ship'), pool: [], packing: [], waiting: [], mine: [], autoReleased: [], exceptions: [], exceptionCount: 0, today: todayKey(), timezone: TZ, owner: { id: keyOwner.id, name: keyOwner.name },
+    if (!apiKey) return send(res, 200, { connected: false, complete: false, keySource: 'none', shopId: POS_SHOP_VITOT, viewer: { dept: user.dept, ship: viewerShip }, emergency: emergencyActive('ship'), pool: [], packing: [], waiting: [], mine: [], autoReleased: [], exceptions: [], exceptionCount: 0, today: todayKey(), timezone: TZ, owner: { id: keyOwner.id, name: keyOwner.name },
       message: emergencyActive('ship') ? 'Chưa kết nối được tài khoản POS — vui lòng liên hệ Admin.' : '' });
     try {
       const fiveShipNames = ['Lê Tuấn Sơn','Đỗ Văn Chiến','Nguyễn Bá Dần','Nguyễn Gia Bảo','Nguyễn Xuân Hoàng'];
-      const shopId = fiveShipNames.includes(keyOwner.name) ? POS_SHOP_VITOT : shipPosShopOf(keyOwner.id); /* v91: 5 Ship nhà luôn hồ VITOT FOOD, shop lưu lệch không làm mất đơn */
+      const shopId = (!viewerShip || fiveShipNames.includes(keyOwner.name)) ? POS_SHOP_VITOT : shipPosShopOf(keyOwner.id); /* v91/v95: hồ chung VITOT FOOD */
       /* Hồ chờ: đơn status 9 trên POS. Đơn rời 9 (Kho bấm Đã gửi hàng,
          đơn bị huỷ…) là tự mất khỏi hồ — giữ nguyên hành vi cũ.
          .24: qua ĐỆM NGẮN 10 giây theo key (poll 15 giây không lật
@@ -28121,7 +28127,7 @@ async function adminRevFlows(tk) {
       /* v3.58: claim biết trước từ sổ app — khởi động đọc snapshot +
          ảnh bằng chứng SONG SONG với danh sách POS, không xếp hàng sau. */
       const claims = await shipClaimReconcileActive();
-      const myClaims = Object.values(claims).filter(c => Number(c.shopId) === shopId && c.shipId === keyOwner.id)
+      const myClaims = Object.values(claims).filter(c => Number(c.shopId) === shopId && (!viewerShip || c.shipId === keyOwner.id))
         .sort((a, b) => {
           const sa = Number(a.seq), sb = Number(b.seq);
           const ha = Number.isFinite(sa) && sa > 0, hb = Number.isFinite(sb) && sb > 0;
@@ -28400,8 +28406,9 @@ async function adminRevFlows(tk) {
          "Đã xuất kho") — shipHistRecordClaim chỉ patch trường khác
          số đã lưu nên không ghi thừa. */
       for (const o of mine) {
-        /* .73: thẻ snapshot lúc POS sập không ghi ngược vào sổ. */
-        if (o.staleSnapshot) continue;
+        /* .73/v95: thẻ snapshot lúc POS sập không ghi ngược vào sổ;
+           Admin/Vận đơn chỉ đọc hồ, không ghi snapshot claim. */
+        if (o.staleSnapshot || !viewerShip) continue;
         shipHistEnqueue('bổ sung snapshot claim (tải đơn)', () => shipHistRecordClaim({ shopId, orderId: Number(o.id), shipId: keyOwner.id, shipName: keyOwner.name, at: o.claimedAt, card: o, holdFromStatus: o.holdFromStatus, pickedAt: o.pickedAt, claimMethod: o.claimMethod, proofPhotoId: o.proofPhotoId, proofFileId: o.proofFileId, proofAt: o.proofAt }));
       }
       /* Hồ: đơn 9 CHƯA ai giữ + không trùng đơn của chính ship này
@@ -28451,7 +28458,7 @@ async function adminRevFlows(tk) {
       const complete = !staleState.stale
         && poolSettled.status === 'fulfilled'
         && packingSettled.status === 'fulfilled';
-      return send(res, 200, { connected: true, complete,
+      return send(res, 200, { connected: true, complete, keySource: ownApiKey ? 'ship' : 'sync', shopId, viewer: { dept: user.dept, ship: viewerShip },
         counts: { packing: packing.length, waiting: waitingCompact.length,
           mine: mineToday.length, exceptions: exceptionCards.length },
         fetchedAt: new Date().toISOString(),
@@ -28706,7 +28713,7 @@ async function adminRevFlows(tk) {
     /* v3.30 (June chốt 13/12/2026): ship tự hủy giữ đơn CỦA MÌNH
        khi thay đổi tuyến (icon X đỏ góc thẻ); Admin/Vận đơn gỡ hộ
        như cũ. Ship không đụng được đơn ship khác. */
-    if (user.dept === 'ship' || isAdmin(user) || canAct(user, 'vandon')) {
+    if (user.dept === 'ship' || isAdminLikeU(user) || canAct(user, 'vandon')) {
       /* Admin/Vận đơn gỡ nhận hộ: body kèm shopId của dòng claim (từ
          bảng theo dõi). Không có shopId thì chỉ gỡ khi đơn đang được
          giữ ở đúng một cửa hàng — tránh gỡ nhầm đơn trùng mã ở shop
