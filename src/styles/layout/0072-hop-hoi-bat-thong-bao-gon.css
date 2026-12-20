@@ -1,0 +1,78 @@
+/* v2.201226.29 (June 20/12/2026): bỏ nút nổi Bật thông báo.
+   Vào app chưa bật thì hỏi bằng một hộp gọn Bật / Để sau, dùng
+   đúng bề mặt modal, màu Vitot, nút ngắn và bo góc 10px hiện hành. */
+.vt-push-prompt{
+  z-index:95;
+  padding:16px;
+}
+.vt-push-prompt .vt-push-modal{
+  width:min(400px,100%);
+  max-width:400px;
+  max-height:calc(100dvh - 32px);
+  padding:18px;
+  border-radius:16px;
+}
+.vt-push-head{
+  display:flex;
+  align-items:flex-start;
+  gap:12px;
+  min-width:0;
+}
+.vt-push-ic{
+  flex:0 0 auto;
+  display:grid;
+  place-items:center;
+  width:40px;
+  height:40px;
+  border-radius:12px;
+  background:var(--st-green-bg,var(--primary-soft,#e7f3ea));
+  color:var(--primary,#176b3a);
+}
+.vt-push-ic svg.ic{
+  width:21px;
+  height:21px;
+}
+.vt-push-head h3{
+  margin:1px 0 3px;
+  font-size:17px;
+  line-height:1.3;
+}
+.vt-push-head .m-sub{
+  margin:0;
+  font-size:13.5px;
+  line-height:1.45;
+}
+.vt-push-error{
+  margin-top:14px;
+  padding:10px 12px;
+  border:1px solid var(--st-red-border,var(--border));
+  border-radius:10px;
+  background:var(--st-red-bg,var(--surface-muted));
+  color:var(--st-red,var(--text));
+  font-size:13px;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}
+.vt-push-error[hidden]{display:none}
+.vt-push-foot{
+  margin-top:16px;
+  padding-bottom:0;
+}
+.vt-push-foot .btn{
+  flex:1 1 0;
+  min-width:0;
+  border-radius:10px;
+}
+@media (max-width:699px){
+  .vt-push-prompt{
+    align-items:flex-end;
+    padding:12px;
+    padding-bottom:calc(12px + env(safe-area-inset-bottom,0px));
+  }
+  .vt-push-prompt .vt-push-modal{
+    width:100%;
+    max-height:calc(100dvh - 24px);
+    padding:16px;
+    border-radius:16px;
+  }
+}
