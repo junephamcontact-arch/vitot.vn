@@ -38,7 +38,11 @@
           el.textContent=t.split(/\s*·\s*Chúc bạn/i)[0];
           return;
         }
-        if(el.closest(".panel-head,.page-head")&&!WARN.test(t))
+        /* v2.201226.37: .cfg-text là dấu chữ tùy chỉnh gắn cả
+           h3/pill/nút; chỉ bỏ đoạn phụ <p>, không xóa tiêu đề,
+           pill hay nút trong panel-head (lịch mất tiêu đề/tháng). */
+        if(el.tagName==="P"
+            &&el.closest(".panel-head,.page-head")&&!WARN.test(t))
           el.remove();
       });
     /* Khẩu hiệu đăng nhập không phải ngôn ngữ công việc. */

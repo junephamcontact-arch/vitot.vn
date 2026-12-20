@@ -1,0 +1,157 @@
+/* v2.201226.37: lịch mobile 360-430 không chồng/tràn, bảng tuần
+   thành thẻ từng người; gợi ý sản phẩm rộng theo màn hình,
+   tên không chữ dọc, mã + tồn/ĐVT thẳng hàng. */
+.vt-time-line{display:block;white-space:nowrap!important}
+.prod-menu{box-sizing:border-box;overscroll-behavior:contain}
+.prod-option{box-sizing:border-box}
+@media (max-width:767px){
+  /* Đầu panel lịch: tiêu đề một hàng, pill/nút xuống hàng sau,
+     không bị flex bóp mất chữ như trước */
+  .vt-schedule-v37 .panel{padding:10px;min-width:0}
+  .vt-schedule-v37 .panel-head{
+    display:flex;flex-wrap:wrap;align-items:center;
+    gap:6px;min-width:0}
+  .vt-schedule-v37 .panel-head h3{
+    flex:1 1 calc(100% - 46px);min-width:0;
+    white-space:normal;overflow-wrap:break-word}
+  .vt-schedule-v37 .panel-head .pill{flex:0 1 auto}
+  .vt-schedule-v37 .ws-tools{
+    margin-left:auto;display:flex;align-items:center;gap:6px}
+  .vt-schedule-v37 .ws-tools input[type="date"]{
+    width:132px;min-width:0}
+  .vt-schedule-v37 .filter-row{
+    display:flex;flex-wrap:nowrap;overflow-x:auto;
+    gap:6px;padding-bottom:2px;scrollbar-width:none}
+  .vt-schedule-v37 .filter-row::-webkit-scrollbar{display:none}
+  .vt-schedule-v37 .filter-row .fchip{flex:0 0 auto}
+  .vt-schedule-v37 .reg-note,
+  .vt-schedule-v37 .reg-bulk{
+    display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+  .vt-schedule-v37 .shift-legend{
+    display:flex;flex-wrap:wrap;gap:4px}
+  /* Lịch tháng: 7 cột đều, giờ từng đoạn một dòng, không vỡ dọc */
+  .vt-schedule-v37 .cal-grid{gap:3px;min-width:0}
+  .vt-schedule-v37 .cal-dow{
+    font-size:10px;padding:2px 0;text-align:center;min-width:0}
+  .vt-schedule-v37 .cal-day{
+    min-width:0;min-height:66px;padding:4px 1px;gap:1px;
+    display:flex;flex-direction:column;align-items:center;
+    justify-content:flex-start;overflow:hidden}
+  .vt-schedule-v37 .cal-day .dnum{
+    font-size:13px;line-height:1.1}
+  .vt-schedule-v37 .cal-day .today-tag{display:none}
+  .vt-schedule-v37 .cal-day .shift-tag{
+    font-size:9px;line-height:1.1;font-weight:700;
+    white-space:nowrap}
+  .vt-schedule-v37 .cal-day .shift-time{
+    font-size:7.5px!important;line-height:1.2;
+    letter-spacing:-.03em;font-variant-numeric:tabular-nums;
+    white-space:nowrap;overflow-wrap:normal;word-break:normal;
+    text-align:center}
+  .vt-schedule-v37 .cal-day .reg-mark{
+    font-size:10px;line-height:1;margin-top:auto}
+  .vt-schedule-v37 .cal-summary{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:6px}
+  .vt-schedule-v37 .cal-summary .cs{min-width:0}
+  /* Bảng tuần: thẻ từng người, tên trên, 7 ô ngày dưới.
+     Không cuộn ngang 800px, không cột tên dính che dữ liệu. */
+  .vt-schedule-v37 .ws-week-scroll{
+    overflow:visible;max-height:none;border:0;border-radius:0}
+  .vt-schedule-v37 table.ws-week-table,
+  .vt-schedule-v37 table.week-table,
+  .shell.mobile .vt-schedule-v37 table.ws-week-table,
+  body.mobile-mode .vt-schedule-v37 table.ws-week-table{
+    display:block!important;width:100%!important;
+    min-width:0!important;max-width:100%!important}
+  .vt-schedule-v37 .ws-week-table thead,
+  .vt-schedule-v37 .week-table thead{display:none}
+  .vt-schedule-v37 .ws-week-table tbody,
+  .vt-schedule-v37 .ws-week-table tfoot,
+  .vt-schedule-v37 .week-table tbody,
+  .vt-schedule-v37 .week-table tfoot{display:block}
+  .vt-schedule-v37 .ws-week-table tbody tr,
+  .vt-schedule-v37 .ws-week-table tfoot tr,
+  .vt-schedule-v37 .week-table tbody tr,
+  .vt-schedule-v37 .week-table tfoot tr{
+    display:grid!important;grid-template-columns:repeat(7,minmax(0,1fr));
+    gap:4px;height:auto!important;min-height:0;margin:0 0 10px;padding:8px;
+    border:1px solid var(--border);border-radius:12px;
+    background:var(--surface);box-sizing:border-box}
+  .vt-schedule-v37 .ws-week-table td.wk-name,
+  .vt-schedule-v37 .week-table td.wk-name{
+    grid-column:1/-1;display:block!important;
+    position:static!important;width:auto!important;
+    min-width:0!important;max-width:none!important;padding:0 0 6px;
+    border:0;box-shadow:none;background:transparent}
+  .vt-schedule-v37 .wk-name-row{
+    display:flex;align-items:center;gap:6px;min-width:0}
+  .vt-schedule-v37 .wk-name-row b{
+    min-width:0;overflow-wrap:break-word}
+  .vt-schedule-v37 .ws-week-table td.wk-cell,
+  .vt-schedule-v37 .week-table td.wk-cell,
+  .vt-schedule-v37 .ws-week-table tfoot td:not(.wk-name),
+  .vt-schedule-v37 .week-table tfoot td:not(.wk-name){
+    position:static;display:flex;flex-direction:column;
+    align-items:center;justify-content:flex-start;gap:1px;
+    min-width:0;min-height:60px;padding:4px 1px;
+    border:1px solid var(--border);border-radius:8px;
+    box-shadow:none;text-align:center;box-sizing:border-box}
+  .vt-schedule-v37 .ws-week-table td[data-day]::before,
+  .vt-schedule-v37 .week-table td[data-day]::before{
+    content:attr(data-day)!important;display:block!important;
+    flex:none!important;width:auto!important;
+    font-size:8.5px;line-height:1.15;font-weight:700;
+    color:var(--muted);white-space:pre-line}
+  .vt-schedule-v37 .ws-week-table .wk-time,
+  .vt-schedule-v37 .week-table .wk-time{
+    display:block;font-size:7.5px!important;line-height:1.2;
+    letter-spacing:-.03em;font-variant-numeric:tabular-nums;
+    white-space:nowrap;overflow-wrap:normal;word-break:normal;
+    text-align:center}
+  .vt-schedule-v37 .wk-code{margin:0 auto}
+  /* Bảng đội/chờ duyệt dạng thẻ: nhãn trái, giá trị phải */
+  .vt-schedule-v37 .dt-table td{
+    min-width:0;gap:10px}
+  .vt-schedule-v37 .dt-table td::before{
+    flex:0 0 104px;min-width:0}
+  .vt-schedule-v37 .dt-table td>*{min-width:0}
+  /* Phiếu cân: sản phẩm đủ rộng, ghi chú xuống dưới */
+  .weigh-line{grid-template-columns:minmax(0,1fr)!important;
+    gap:0!important}
+  .weigh-line>.field{min-width:0}
+  /* Kho nhiều dòng: nhãn gọn, ô sản phẩm còn đủ chỗ */
+  .kho-lines td::before{flex-basis:76px!important}
+  .kho-lines td .prod-combo{flex:1 1 auto;min-width:0}
+  /* Menu sản phẩm: JS neo fixed theo khung nhìn; option 2 hàng */
+  .prod-menu{
+    width:auto;min-width:0;max-height:340px;
+    overflow-y:auto;overflow-x:hidden}
+  .prod-option{
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr) auto;
+    align-items:center;column-gap:10px;row-gap:3px;
+    width:100%;min-height:52px;padding:9px 11px;
+    text-align:left}
+  .prod-option-main{
+    grid-column:1/-1;min-width:0;display:block}
+  .prod-option-main b{
+    display:block;font-size:14px;line-height:1.3;
+    white-space:normal;overflow-wrap:break-word;
+    word-break:normal}
+  .prod-option-main span{
+    display:block;font-size:12px;line-height:1.3;
+    white-space:normal;overflow-wrap:break-word;
+    word-break:normal}
+  .prod-code{
+    grid-column:1;justify-self:start;white-space:nowrap;
+    overflow-wrap:normal;word-break:normal}
+  .prod-stock{
+    grid-column:2;justify-self:end;text-align:right;
+    white-space:nowrap;overflow-wrap:normal;word-break:normal}
+  .prod-meta{overflow-wrap:break-word;word-break:normal}
+}
+@media (min-width:431px) and (max-width:767px){
+  .vt-schedule-v37 .cal-day .shift-time,
+  .vt-schedule-v37 .wk-time{font-size:8.5px!important}
+}

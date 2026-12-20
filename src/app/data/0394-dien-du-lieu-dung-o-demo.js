@@ -2038,8 +2038,8 @@
   function keysForDept(){
     var reg=(window.VITOT_SCREENS||{})[state.dept]||{};
     var keys=(reg.dataKeys||[]).slice();
-    ["hr.attendance","hr.schedule","hr.notifications","hr.reminders",
-     "hr.errors"].forEach(function(k){
+    ["hr.people","hr.attendance","hr.schedule","hr.notifications",
+     "hr.reminders","hr.errors"].forEach(function(k){
       if(keys.indexOf(k)<0)keys.push(k);
     });
     if(["admin","giamdoc","hcns","quantri"].indexOf(state.dept)>=0){
@@ -2271,7 +2271,7 @@
     people:{keys:["hr.people","db.nhanvien","hr.attendance","hr.leave","hr.payroll","hr.schedule"],
       workflow:true},
     attendance:{keys:["hr.attendance"],workflow:true},
-    schedule:{keys:["hr.schedule"],workflow:true},
+    schedule:{keys:["hr.people","hr.schedule"],workflow:true},
     notifications:{keys:["hr.notifications","hr.reminders"]},
     sale:{keys:["db.sale"]},
     kho:{keys:["db.kho"]},

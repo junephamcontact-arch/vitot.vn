@@ -4511,10 +4511,18 @@ function wfPublic(w,user,data){
       ||!o.ship||o.ship===user.name).slice(0,200):[];
   const weighOut=(overview||['sale','kho'].includes(user.dept))
     ?w.weigh.slice(0,100):[];
-  const scheduleOut=w.schedule.filter(x=>overview||user.dept==='hcns'
-    ||x.name===user.name
-    ||(isDeptMgr&&canonicalDeptKey(x.dept)===canonicalDeptKey(user.dept)))
-    .slice(0,200);
+  /* v2.201226.37: Lịch làm việc Chung hiện lịch tuần mọi bộ phận
+     (trừ Giám đốc/Admin do client ẩn theo quyền). Trước đây chỉ
+     trả lịch của chính mình/bộ phận quản lí nên bảng tuần của
+     nhân viên thường trống hoặc suy ca mẫu. Chỉ trả trường lịch,
+     không kèm dữ liệu cá nhân/chấm công. */
+  const scheduleOut=w.schedule.filter(x=>!x.deleted).slice(0,1000)
+    .map(x=>({id:x.id||'',staffId:x.staffId||'',name:x.name||'',
+      dept:x.dept||'',date:x.date||'',modeKey:x.modeKey||'',
+      form:x.form||x.mode||'',mode:x.mode||x.form||'',
+      code:x.code||'',hours:x.hours||x.workTime||'',
+      workTime:x.workTime||x.hours||'',status:x.status||'',
+      fromSchedule:x.fromSchedule||null}));
   const attendanceOut=w.attendance.filter(x=>overview||user.dept==='hcns'
     ||x.name===user.name
     ||(isDeptMgr&&canonicalDeptKey(x.dept)===canonicalDeptKey(user.dept)))
@@ -6845,16 +6853,16 @@ async function handleData(req, res, url) {
      HCNS/Admin/Giám đốc (lọc ở hrFullAllowed dưới). */
   const HR_COMMON_KEYS = ['hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'];
   const DATA_ACL = {
-    sale:['db.sale','inbox.pages','sheets.tabs',...HR_COMMON_KEYS],
-    kho:['db.kho','sheets.tabs','drive.files',...HR_COMMON_KEYS],
-    vandon:['db.ship',...HR_COMMON_KEYS],
-    ship:['db.ship',...HR_COMMON_KEYS],
-    thungan:['pos.today','db.ship','sheets.tabs',...HR_COMMON_KEYS],
-    ketoan:['pos.today','db.tables','db.kho','db.ship','sheets.tabs','drive.files','hr.payroll',...HR_COMMON_KEYS],
-    'ketoan-th':['pos.today','pos.shopee','db.tables','db.kho','db.ship','sheets.tabs','drive.files','hr.payroll',...HR_COMMON_KEYS],
+    sale:['db.sale','inbox.pages','sheets.tabs','hr.people',...HR_COMMON_KEYS],
+    kho:['db.kho','sheets.tabs','drive.files','hr.people',...HR_COMMON_KEYS],
+    vandon:['db.ship','hr.people',...HR_COMMON_KEYS],
+    ship:['db.ship','hr.people',...HR_COMMON_KEYS],
+    thungan:['pos.today','db.ship','sheets.tabs','hr.people',...HR_COMMON_KEYS],
+    ketoan:['pos.today','db.tables','db.kho','db.ship','sheets.tabs','drive.files','hr.payroll','hr.people',...HR_COMMON_KEYS],
+    'ketoan-th':['pos.today','pos.shopee','db.tables','db.kho','db.ship','sheets.tabs','drive.files','hr.payroll','hr.people',...HR_COMMON_KEYS],
     hcns:[...HR_DATA_KEYS,'db.nhanvien','sheets.tabs','drive.files'],
-    mkt:['pos.today','inbox.pages','sheets.tabs',...HR_COMMON_KEYS],
-    shopee:['pos.shopee','pos.today','shopee.shop','sheets.tabs',...HR_COMMON_KEYS],
+    mkt:['pos.today','inbox.pages','sheets.tabs','hr.people',...HR_COMMON_KEYS],
+    shopee:['pos.shopee','pos.today','shopee.shop','sheets.tabs','hr.people',...HR_COMMON_KEYS],
     quantri:['pos.today','pos.shopee','db.tables','db.sale','db.kho','db.ship','db.nhanvien',
       'hr.people',...HR_COMMON_KEYS,'sheets.tabs','drive.files','inbox.pages','shopee.shop','generic.scopes','ops.today'],
     admin:null, giamdoc:null
@@ -6873,7 +6881,7 @@ async function handleData(req, res, url) {
   if (!wanted.length) wanted = acl ? acl.slice() : ALL_DATA_KEYS.slice();
   if (acl) wanted = wanted.filter(k => acl.includes(k));
   if (!hrAllowed) wanted = wanted.filter(k => !HR_SENSITIVE.includes(k)
-    || (user.dept === 'quantri' && k === 'hr.people')
+    || k === 'hr.people'
     || (['ketoan','ketoan-th'].includes(user.dept)
       && k === 'hr.payroll'));
   /* v73 pull-to-refresh: mọi bộ phận làm mới được, chống spam
@@ -6891,14 +6899,31 @@ async function handleData(req, res, url) {
     wanted.filter(k => k !== 'ops.today'), force);
   /* Gộp workflow/settings vào hr.* sau đệm Neon: sửa HCNS hiện ngay,
      không thêm lượt gọi Neon; chưa nối Neon vẫn có dataset workflow. */
-  if (wanted.includes('hr.people') && (hrAllowed || user.dept === 'quantri'))
+  if (wanted.includes('hr.people'))
     await mergeLegacyStaff(req, sess, datasets);
+  /* v2.201226.37: nhân viên thường cần roster tối thiểu để lịch
+     tuần không trống; cắt mọi trường cá nhân/lương/PIN/key. */
+  if (wanted.includes('hr.people') && !hrAllowed
+      && user.dept !== 'quantri' && datasets['hr.people']) {
+    const ds = datasets['hr.people'];
+    ds.rows = (ds.rows || []).map(r => ({
+      id:r.id || '', sourceId:r.sourceId || '', legacyId:r.legacyId || '',
+      name:r.name || '', dept:r.dept || r.boPhan || '',
+      role:r.role || '', status:r.status || '',
+      form:r.form || r.workForm || '', workForm:r.workForm || r.form || '',
+      workTime:r.workTime || ''}));
+    delete ds.legacyStaffError;
+    hrDatasetSummary('hr.people', ds);
+  }
   if (wanted.some(k => k.startsWith('hr.'))) mergeHrWorkflow(data, datasets, wanted);
   /* Bộ phận thường chỉ thấy dòng chung của chính bộ phận mình. */
   if (!hrAllowed) {
     const mine = new Set([user.dept, user.deptLabel, user.boPhan, user.name, user.id]
       .map(x => hrNormKey(x)).filter(Boolean));
     for (const k of HR_COMMON_KEYS) {
+      /* Lịch đăng kí hiện chung mọi bộ phận; chấm công/thông báo
+         vẫn chỉ chính mình/bộ phận mình. */
+      if (k === 'hr.schedule') continue;
       const ds = datasets[k]; if (!ds || !Array.isArray(ds.rows)) continue;
       ds.rows = ds.rows.filter(r => {
         const tags = [r.dept, r.group, r.recipient, r.assignee, r.name, r.staffId]
