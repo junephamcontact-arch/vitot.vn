@@ -25932,7 +25932,7 @@ async function adminRevFlows(tk) {
     const out = cur.map(x => x.id === b.id ? { ...x, status: decision, decidedBy: user.name, decidedAt: nowText() } : x);
     await saveSaleOtList(out);
     audit(req, user, decision === 'approved' ? 'Sale — Duyệt OT' : 'Sale — Từ chối OT', `${t.name} · ${t.date} · ${t.hours} giờ`);
-    await attNotify([t.name], user.name, `Đăng ký OT ${t.hours} giờ ngày ${attFmtD(t.date)} (${t.attModeLabel(mode)}) của bạn đã được ${decision === 'approved' ? 'DUYỆT' : 'TỪ CHỐI'} bởi ${user.name}.`);
+    await attNotify([t.name], user.name, `Đăng ký OT ${t.hours} giờ ngày ${attFmtD(t.date)} (${attModeLabel(t.mode)}) của bạn đã được ${decision === 'approved' ? 'DUYỆT' : 'TỪ CHỐI'} bởi ${user.name}.`);
     return send(res, 200, { ok: true, sale_ot: out });
   }
   if (p === '/api/sale/program' && method === 'POST') {
@@ -26098,7 +26098,11 @@ async function adminRevFlows(tk) {
     if (!needUser(req, res)) return;
     if (!isPromoManagerU(user)) return send(res, 403, { error: 'Chỉ Admin / quản lí Sale mới xóa chương trình được.' });
     const b = await readBody(req);
-    const reason = String(b.reason || '').trim().slice(0, 500);
+    let reason = String(b.reason || '').trim().slice(0, 500);
+    /* v2.201226.2: Hoàn 1 phần client gửi codCollected — ghi vào
+       lý do sổ lịch sử để đối soát COD thấy số đã thu một phần. */
+    if (String(b.outcome) === 'partial' && Number(b.codCollected) >= 0 && b.codCollected != null)
+      reason = (reason + ' · COD đã thu một phần: ' + Number(b.codCollected).toLocaleString('vi-VN') + 'đ').slice(0, 500);
     if (!reason) return send(res, 400, { error: 'Xóa chương trình phải nhập lý do.' });
     if (b.source === 'legacy' || String(b.id || '').startsWith('legacy:')) {
       await saleReadPrep();
