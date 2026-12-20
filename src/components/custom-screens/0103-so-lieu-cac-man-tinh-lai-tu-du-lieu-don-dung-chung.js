@@ -1009,7 +1009,7 @@ function shipCard(o,idx,total){
   var viewer=typeof window!=="undefined"&&window.vitotShipViewerKind
     ?window.vitotShipViewerKind():"ship";
   var watch=viewer!=="ship";
-  var mine=(watch?!!o.ship:o.ship===MY_SHIP)&&o.stage!=="done";
+  var mine=(watch?!!o.ship:(o.mine||o.ship===MY_SHIP))&&o.stage!=="done";
   /* Nhãn đầu thẻ chỉ là trạng thái ở POS; hình thức nhận (Quét QR / Giữ đơn /
      Vận đơn gán) thể hiện qua luồng nút bấm, không ghi nhãn. */
   var pos=stageLabel(o);

@@ -288,6 +288,7 @@ const MIME_TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.map': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
@@ -6463,6 +6464,8 @@ function resolvePublicFile(pathname) {
 
 function cacheControl(filePath) {
   if (filePath === INDEX_FILE) return 'no-cache';
+  /* v2.201226.25: service worker/manifest không cache dài, bản mới tới máy ngay. */
+  if (/[/\\](sw\.js|manifest\.webmanifest)$/.test(filePath)) return 'no-cache';
   if (filePath.includes(`${path.sep}assets${path.sep}`)) {
     return 'public, max-age=86400, stale-while-revalidate=604800';
   }

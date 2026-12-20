@@ -148,9 +148,12 @@
           &&[3,5,6,7,15,16].indexOf(st)<0;
       })
       .map(function(o){
-        return mergeOld(mapCard(o,"cho",
+        var c=mergeOld(mapCard(o,"cho",
           viewerKind()==="ship"&&typeof MY_SHIP!=="undefined"?MY_SHIP:""),
           oldBy[String(o.code||o.id)]);
+        /* v2.201226.25: thẻ Đơn của tôi theo máy chủ, không chỉ
+           khớp tên MY_SHIP (lệch tên/id là mất nút xác nhận). */
+        c.mine=true;return c;
       });
     var poolDoneIds=window.__vtShipDoneIds||{};
     var pool=(j.packing||[]).filter(function(o){return sixDigit(o.code||o.id)
@@ -253,6 +256,10 @@
        khóa xác nhận tới khi ảnh gắn Drive/Neon xong. */
     if(o.proofAttachRequired&&!o.proofPhotoId)return false;
     if(o.resultReady)return true;
+    /* v2.201226.25: đơn đã ĐÃ GỬI HÀNG (2) mà Ship đang giữ thì
+       mở nút xác nhận ghi nhận đối soát, không kẹt vì thiếu ảnh/
+       claimMethod suy reserve từ ghi chú POS. */
+    if(st===2&&o.mine)return true;
     if(o.claimMethod==="scan")return !!o.picked;
     if(o.claimMethod==="reserve")return !!(o.picked&&(o.proofPhotoId||o.proofAt||o.proofPending));
     return st===2&&!!o.picked;
