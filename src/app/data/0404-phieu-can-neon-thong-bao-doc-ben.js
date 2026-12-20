@@ -112,11 +112,13 @@
         }
       });
     }
-    old.innerHTML='<div class="vt-weigh-banner-main">'
+    var bannerHtml='<div class="vt-weigh-banner-main">'
       +ic("bell")+'<div><b>CÓ '+pendingWeigh.length
       +' ĐƠN CHỜ CÂN</b><span>'+esc(t.id)+' · Sale '+esc(t.sale)
       +' · '+esc(t.lines.map(function(l){return l.prod;}).join(", "))
       +'</span></div></div>';
+    /* v2.201226.33: banner giống hệt thì không ghi lại DOM. */
+    if(old.innerHTML!==bannerHtml)old.innerHTML=bannerHtml;
   }
   ["pointerdown","keydown","touchstart"].forEach(function(ev){
     document.addEventListener(ev,function(){

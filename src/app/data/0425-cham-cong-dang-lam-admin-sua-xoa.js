@@ -132,9 +132,11 @@
       "/api/legacy/att/working-now?dept="+encodeURIComponent(dept))
       .then(function(j){
         if(!j||!Array.isArray(j.rows))throw new Error("missing rows");
+        var rowsChanged=JSON.stringify(cache.rows||null)
+          !==JSON.stringify(j.rows);
         cache={key:key,at:Date.now(),rows:j.rows,
           date:j.date||todayIso(),loading:false,errorAt:0,errorKey:""};
-        if(document.querySelector("[data-vt-working-att]")
+        if(rowsChanged&&document.querySelector("[data-vt-working-att]")
             &&!document.querySelector("#scrim.on")){
           if(typeof renderPreservingScroll==="function")
             renderPreservingScroll();

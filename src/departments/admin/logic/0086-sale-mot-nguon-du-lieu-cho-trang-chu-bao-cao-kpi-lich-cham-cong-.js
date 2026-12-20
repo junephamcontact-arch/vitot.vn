@@ -367,6 +367,11 @@ function openNavRename(){
       renderScreen();
     });
 }
+/* v2.201226.33 chặn nháy: nhớ HTML lần vẽ trước, giống hệt thì
+   không thay DOM (sidebar/tabbar/nội dung), hết nháy làm mới. */
+var lastRawH=null,lastRawKey=null,lastNavH=null,lastTabH=null;
+window.__vtRenderDiag=window.__vtRenderDiag
+  ||{called:0,skippedIdentical:0,rendered:0};
 function renderNav(){
   var d=DEPTS[state.dept];
   shell.setAttribute("data-view-dept",state.dept);
@@ -424,7 +429,7 @@ function renderNav(){
       +'<span class="nav-chev'+(open?" open":"")+'">'+ic("chev","sm")+'</span></button>';
     if(open) g[1].forEach(function(it){ h+=navItem(it," in-group"); });
   });
-  $("sideNav").innerHTML=h;
+  if(h!==lastNavH){ $("sideNav").innerHTML=h; lastNavH=h; }
   if(navScroll) $("sideNav").scrollTop=navScroll;
   var t="";
   d.tabs.forEach(function(tab){
@@ -436,7 +441,7 @@ function renderNav(){
       +'">'+ic(tab[2])+esc(tabLbl)
       +(badge?'<span class="bdg">'+badge+'</span>':"")+'</button>';
   });
-  $("tabbar").innerHTML=t;
+  if(t!==lastTabH){ $("tabbar").innerHTML=t; lastTabH=t; }
   var bellUnread=unreadFor(state.dept);
   document.querySelectorAll("[data-bell-bdg]").forEach(function(b){
     b.textContent=bellUnread; b.style.display=bellUnread?"grid":"none";
@@ -533,6 +538,17 @@ function renderScreen(opts){
   if(sc.items) h+=itemsPanel(sc);
   if(sc.hero||sc.quick) h+='<div class="only-mobile">'+funcGrid()+'</div>';
   h+='</div>';
+  window.__vtRenderDiag.called++;
+  if(preserve&&sameScreen&&h===lastRawH&&lastRawKey===key
+      &&content.innerHTML.length>0
+      &&!window.__vtForceNextRender){
+    content.style.minHeight="";
+    window.__vtRenderDiag.skippedIdentical++;
+    return;
+  }
+  window.__vtForceNextRender=false;
+  lastRawH=h; lastRawKey=key;
+  window.__vtRenderDiag.rendered++;
   content.innerHTML=h;
   setupAccordions(saved?{open:saved.openAcc||[],closed:saved.closedAcc||[]}:null);
   if($("settingsSearch")) applySettingsSearch();

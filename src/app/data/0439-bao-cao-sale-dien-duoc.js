@@ -210,9 +210,16 @@
           +(t.edited?"|Vết sửa:"+t.edited:"");
         function cell(v){return reported?String(v):"—";}
         var acts=[actBtn(["Xem","detail",detail,"gray","eye"],true)];
-        if(reported)acts.push(actBtn(
-          ["Sửa báo cáo của "+p.name,"form:report-edit",p.name,
-            "tinted","edit","icon"],true));
+        if(reported){
+          acts.push(actBtn(
+            ["Sửa báo cáo của "+p.name,"form:report-edit",p.name,
+              "tinted","edit","icon"],true));
+          /* v2.201226.33: xóa dữ liệu báo cáo (Admin) — lý do +
+             xác nhận lần cuối + giữ vết phía máy chủ. */
+          acts.push(actBtn(
+            ["Xóa báo cáo của "+p.name,"report-delete",p.name,
+              "danger-tinted","trash","icon"],true));
+        }
         return '<tr data-cat="'+cat+'" data-search="'
           +esc(p.name+" "+status[0]+" "+dmy(date))+'"'
           +' data-orders="'+(reported?Number(t.orders)||0:0)+'"'
@@ -376,6 +383,96 @@
     }
   }
 
+  /* ===== Xóa báo cáo Sale (Admin): lý do -> xác nhận -> máy chủ
+     ghi vết rồi mới xóa; chỉ báo thành công sau khi máy chủ xong. */
+  var deleting=false;
+  function applyDeleted(name,date){
+    var p=(typeof salePerson==="function")?salePerson(name):null;
+    var prev=null;
+    if(name===meName()&&state.myReports&&state.myReports[date]){
+      prev=state.myReports[date];
+      delete state.myReports[date];
+      delete drafts[date];
+    }
+    if(p&&p.today&&p.today.reported
+        &&(!p.today.reportDate||p.today.reportDate===date)){
+      prev=prev||{orders:p.today.orders,lead:p.today.lead,
+        newOrders:p.today.newOrders,rev:p.today.rev};
+      p.today={orders:0,lead:0,newOrders:0,rev:0,reported:false,
+        reportTime:"",note:"",edited:"",reportId:"",
+        reportDate:date};
+    }
+    if(p&&p.month&&prev
+        &&date.slice(0,7)===todayIso().slice(0,7)){
+      p.month.orders-=Number(prev.orders)||0;
+      p.month.lead-=Number(prev.lead)||0;
+      p.month.newOrders-=Number(prev.newOrders)||0;
+      p.month.rev-=Number(prev.rev)||0;
+    }
+  }
+  function openDeleteReport(name){
+    var p=(typeof salePerson==="function")?salePerson(name):null;
+    if(!p||!p.today||!p.today.reported){
+      toast("err",name+" chưa nộp báo cáo — không có gì để xóa");
+      return;
+    }
+    var date=p.today.reportDate||todayIso();
+    var fields=[["reason","Lý do xóa (cần nhập, ghi nhật ký)",
+      "textarea","","Ví dụ: điền thử, điền nhầm số…",1]];
+    openModal("Xóa báo cáo · "+name,
+      "Báo cáo ngày "+dmy(date)+" · "+(p.today.orders||0)
+        +" đơn · lead "+(p.today.lead||0)+" · đơn lead mới "
+        +(p.today.newOrders||0)+" · "+fmtMoney(p.today.rev||0),
+      fields.map(fieldHTML).join(""),
+      "Tiếp tục xác nhận",function(){
+        var v=readForm(fields);
+        var reason=v?String(v.reason||"").trim():"";
+        if(reason.length<3){
+          toast("err","Chưa nhập lý do xóa báo cáo");return;
+        }
+        var body='<div class="d-row"><span>Sale</span><b>'
+          +esc(name)+'</b></div>'
+          +'<div class="d-row"><span>Ngày báo cáo</span><b>'
+          +esc(dmy(date))+'</b></div>'
+          +'<div class="d-row"><span>Số sẽ xóa</span><b>'
+          +(p.today.orders||0)+" đơn · lead "+(p.today.lead||0)
+          +" · mới "+(p.today.newOrders||0)+" · "
+          +esc(fmtMoney(p.today.rev||0))+'</b></div>'
+          +'<div class="d-row"><span>Lý do</span><b>'
+          +esc(reason)+'</b></div>'
+          +'<p class="report-note">Xóa xong Sale về Chưa nộp, '
+          +'tổng bảng/KPI trừ đúng số này. Vết xóa, lý do và '
+          +'người xóa được ghi nhật ký, Sale nhận thông báo.</p>';
+        openModal("Xác nhận xóa báo cáo · "+name,
+          "Kiểm tra kỹ trước khi xóa",body,"Xác nhận xóa",
+          function(){
+            if(deleting)return;
+            var ok=document.getElementById("modalOk");
+            if(ok){ok.disabled=true;ok.textContent="Đang xóa…";}
+            deleting=true;
+            window.vitotApiFetch("/api/legacy/sale/report-delete",{
+              id:p.today.reportId||"",name:name,oldDate:date,
+              reason:reason,confirm:true})
+              .then(function(){
+                applyDeleted(name,date);
+                closeModal();
+                toast("ok","Đã xóa báo cáo của "+name
+                  +" ngày "+dmy(date)+" · đã ghi nhật ký");
+                renderScreen({preserve:true});
+              })
+              .catch(function(e){
+                if(ok&&document.contains(ok)){
+                  ok.disabled=false;
+                  ok.textContent="Xác nhận xóa";
+                }
+                toast("err","Chưa xóa được báo cáo: "
+                  +((e&&e.message)||"kiểm tra lại rồi thử lại"));
+              })
+              .finally(function(){deleting=false;});
+          });
+      });
+  }
+
   if(typeof window.handleAct==="function"
       &&!window.__vtSaleReportWrapped){
     window.__vtSaleReportWrapped=true;
@@ -386,6 +483,10 @@
         selectedDate=validDate(arg)?arg:todayIso();
         try{reportEditDate=selectedDate;}catch(_){}
         renderScreen({preserve:true});
+        return;
+      }
+      if(kind==="report-delete"){
+        openDeleteReport(arg);
         return;
       }
       if(kind!=="save-report")

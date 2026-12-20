@@ -67,6 +67,8 @@
     lastFetch=now; presenceState.loading=true;
     apiJson("/api/auth/presence").then(function(j){
       if(!j||!Array.isArray(j.users))throw new Error("Chưa tải được trạng thái online");
+      var prevOnlineSig=JSON.stringify((state.onlineUsers||[]).map(
+        function(u){return [u.name,u.dept,u.doing,u.sessions];}));
       state.onlineUsers=j.users.map(function(u){
         return {
           name:u.name||"Nhân viên",
@@ -81,12 +83,16 @@
       });
       presenceState.status="ok"; presenceState.error="";
       presenceState.at=Date.now();
+      presenceState.changed=prevOnlineSig!==JSON.stringify(
+        state.onlineUsers.map(function(u){
+          return [u.name,u.dept,u.doing,u.sessions];}));
     }).catch(function(e){
-      presenceState.status="error";
+      presenceState.status="error"; presenceState.changed=true;
       presenceState.error=e&&e.message?e.message:"Chưa tải được trạng thái online";
     }).then(function(){
       presenceState.loading=false;
       if(state.screen==="nhan-vien-dang-lam"
+          &&presenceState.changed!==false
           &&typeof renderScreen==="function")
         renderScreen({preserve:true});
     });

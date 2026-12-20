@@ -1811,13 +1811,33 @@
          chủ trả thành công mới thay, kể cả khi kết quả thật rỗng.
          Trước đây full load thay toàn bộ datasets chỉ vì một
          nguồn có dữ liệu, làm các màn còn lại về trống/0. */
+      /* v2.201226.33: chặn nháy làm mới — dữ liệu trả về giống hệt
+         bản đang hiện thì không áp lại, không vẽ lại màn hình.
+         Chỉ so phần dữ liệu thật (rows/rowsByTable/totalRows),
+         bỏ mốc thời gian sinh payload của máy chủ. */
+      function dataSig(v){
+        try{return JSON.stringify(v==null?null:v);}catch(e){return "";}
+      }
+      function datasetSig(d){
+        if(!d)return "";
+        return dataSig([d.rows||null,d.rowsByTable||null,
+          d.totalRows||0,d.orders||0,d.missing?1:0]);
+      }
+      var dataChanged=false;
       var freshKeys={};
       if(dataOk)keys.forEach(function(k){
         var d=nextDatasets[k];
-        if(d&&!d.missing){datasets[k]=d;freshKeys[k]=1;}
+        if(d&&!d.missing){
+          if(datasetSig(datasets[k])!==datasetSig(d))
+            dataChanged=true;
+          datasets[k]=d;freshKeys[k]=1;
+        }
       });
       var workflowOk=!!res[1];
-      if(workflowOk)workflow=res[1];
+      if(workflowOk){
+        if(dataSig(workflow)!==dataSig(res[1]))dataChanged=true;
+        workflow=res[1];
+      }
       var useful=Object.keys(datasets).some(function(k){var d=datasets[k];
         return d&&!d.missing&&((Array.isArray(d.rows)&&d.rows.length)
           ||Number(d.totalRows)>0||Number(d.orders)>0);})
@@ -1847,8 +1867,15 @@
          workflow lỗi cũng vậy. Không có phần mới thì giữ nguyên
          DOM đang hiện, không vẽ lại thành trống. */
       var hasFresh=Object.keys(freshKeys).length>0||workflowOk;
-      if(hasFresh)applyAll({keys:freshKeys,workflow:workflowOk});
+      /* Lượt đầu vẫn áp/vẽ như cũ; lượt sau dữ liệu không đổi
+         thì giữ nguyên DOM, không nháy. */
+      if(hasFresh&&(dataChanged||initialLoad))
+        applyAll({keys:freshKeys,workflow:workflowOk});
       var sysSet=res[2];
+      var settingsSigBefore="";
+      try{settingsSigBefore=JSON.stringify(
+        [state.settings||null,state.ipAllowlist||null,
+         state.khoSettings||null]);}catch(e){}
       /* v84: nạp mọi khối Cài đặt bền từ máy chủ, không chỉ công tắc
          thiết bị; Vận hành tải lại phải giữ wifi/IP/tọa độ/OT. */
       if(sysSet&&sysSet.settings&&state.settings){
@@ -1890,7 +1917,11 @@
           state.settingsDraft.shipDeviceExempt=state.settings.shipDeviceExempt;
         }
       }
-      if(hasFresh||sysSet){
+      var settingsChanged=false;
+      try{settingsChanged=!!sysSet&&settingsSigBefore!==JSON.stringify(
+        [state.settings||null,state.ipAllowlist||null,
+         state.khoSettings||null]);}catch(e){}
+      if(initialLoad||dataChanged||settingsChanged){
         if(typeof renderNav==="function")renderNav();
         renderScreen({preserve:true});
       }
