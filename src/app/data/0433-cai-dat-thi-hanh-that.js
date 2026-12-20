@@ -10,7 +10,7 @@
      chặn handler demo cũ bằng cách bọc handleAct/formSaveHook
      trước mọi lớp cũ.
    - Công đoạn/định mức thêm xong lưu business stages/norms.
-   - Đổi tên menu chỉ Admin thật (Giám đốc/nhân viên không). */
+   - Bỏ tùy chỉnh giao diện/đổi tên menu thừa (v2.201226.15). */
 (function(){
   function auth(){return window.VITOT_AUTH_USER||null;}
   function authed(){
@@ -36,20 +36,28 @@
   }
 
   /* ---------- Giao diện sáng/tối nhớ theo máy ---------- */
-  var THEME_KEY="vt-theme";
+  var THEME_KEY="vt-theme", chosenTheme=null;
   function storedTheme(){
     try{return localStorage.getItem(THEME_KEY);}catch(e){return null;}
   }
   function applyStoredTheme(){
-    var t=storedTheme();
-    if(t==="dark"||t==="light")
-      document.documentElement.setAttribute("data-theme",t);
+    var t=chosenTheme||storedTheme();
+    if(t!=="dark"&&t!=="light")return;
+    document.documentElement.setAttribute("data-theme",t);
+    document.querySelectorAll("#setTheme").forEach(function(s){
+      s.checked=t==="dark";
+    });
+    document.querySelectorAll("[data-theme-state]").forEach(function(s){
+      s.textContent=t==="dark"?"Bật":"Tắt";
+      s.classList.toggle("on",t==="dark");
+    });
   }
   applyStoredTheme();
   if(typeof setTheme==="function"){
     var origSetTheme=setTheme;
     setTheme=function(dark){
-      try{localStorage.setItem(THEME_KEY,dark?"dark":"light");}
+      chosenTheme=dark?"dark":"light";
+      try{localStorage.setItem(THEME_KEY,chosenTheme);}
       catch(e){}
       return origSetTheme(dark);
     };
@@ -682,33 +690,24 @@
     window.formSaveHook=formSaveHook;
   }
 
-  /* ---------- Đổi tên menu chỉ Admin thật ---------- */
+  /* ---------- Bỏ đổi tên menu thừa ---------- */
   if(typeof openNavMenu==="function"){
-    var origOpenNavMenu=openNavMenu;
-    openNavMenu=function(target,x,y){
-      if(!trueAdmin())return;
-      return origOpenNavMenu(target,x,y);
+    openNavMenu=function(){
+      if(typeof closeNavMenu==="function")closeNavMenu();
     };
     window.openNavMenu=openNavMenu;
   }
   if(typeof openNavRename==="function"){
-    var origOpenNavRename=openNavRename;
     openNavRename=function(){
-      if(!trueAdmin()){
-        if(typeof closeNavMenu==="function")closeNavMenu();
-        toast("err","Chỉ Admin đổi tên mục menu được");
-        return;
-      }
-      return origOpenNavRename();
+      if(typeof closeNavMenu==="function")closeNavMenu();
     };
     window.openNavRename=openNavRename;
   }
-  /* Chuột phải của người không phải Admin: giữ menu trình duyệt,
-     không mở menu đổi tên. */
+  /* Chuột phải/giữ lâu trên mục menu không mở đổi tên nữa. */
   document.addEventListener("contextmenu",function(e){
     var t=e.target&&e.target.closest
       &&e.target.closest("[data-rename]");
-    if(t&&!trueAdmin())e.stopPropagation();
+    if(t)e.stopPropagation();
   },true);
 
   /* ---------- Kích hoạt nạp dữ liệu ---------- */

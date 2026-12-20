@@ -1122,7 +1122,7 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
      05 Cấu hình nghiệp vụ (khối Vận hành cũ: Kho/Cân/Chấm
      công) · 06 Dữ liệu & sao lưu (màn Dữ liệu hệ thống cũ)
      · 07 Nhật ký & giám sát (màn Nhật ký thao tác cũ) ·
-     08 Giao diện & menu (khối Cá nhân cũ: sáng/tối, tùy chỉnh).
+     08 Giao diện (sáng/tối, cá nhân).
    - App & kết nối / Cài đặt kết nối → 04. Phân quyền (màn tóm
      tắt cũ) → 02. Nhật ký thao tác → 07. Dữ liệu hệ thống và
      App & dữ liệu kết nối (Admin) → 06.
@@ -1166,8 +1166,8 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
      icon:"history",title:"Nhật ký & giám sát",
      desc:"Nhật ký thao tác toàn hệ thống"},
     {id:"giao-dien",screen:"cai-dat-giao-dien",num:"08",
-     icon:"monitor",title:"Giao diện & menu",
-     desc:"Sáng/tối, menu và tùy chỉnh hiển thị"}
+     icon:"monitor",title:"Giao diện",
+     desc:"Sáng/tối và cài đặt cá nhân"}
   ];
   var VT_BLOCK_SCREEN={"ket-noi":"cai-dat-ket-noi",
     "bao-mat":"cai-dat-bao-mat","phan-quyen":"cai-dat-phan-quyen",
@@ -1347,7 +1347,6 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
     ["Đặt lại dữ liệu demo","du-lieu","dat lai du lieu demo snapshot","Về snapshot 15/12 20:34, chỉ Admin"],
     ["Nhật ký thao tác","nhat-ky","nhat ky thao tac theo doi lich su","Mọi thao tác ghi tên tài khoản"],
     ["Giao diện sáng / tối","giao-dien","giao dien sang toi theme mau","Đổi sáng/tối cho máy này"],
-    ["Tùy chỉnh giao diện & menu","giao-dien","tuy chinh menu giao dien doi ten sidebar","Sửa trên PC, Mobile tự theo"],
     ["Cài đặt cá nhân","giao-dien","ca nhan ho ten sdt gmail pin ca nhan","Họ tên, SĐT, ngày sinh, Gmail, PIN cá nhân"]
   ];
   function vtOverviewHTML(){
@@ -1552,38 +1551,24 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
       +itemsPanel({search:"Tìm theo tên tài khoản người thực hiện…",
         items:items});
   }
-  /* 08 · Giao diện & menu: sáng/tối, tùy chỉnh, cá nhân, đăng xuất */
+  /* 08 · Giao diện: sáng/tối, cá nhân, đăng xuất */
   function vtUiHTML(){
-    var dir=isDirector(), me=DEPTS[state.dept];
+    var me=DEPTS[state.dept];
     var dark=document.documentElement
       .getAttribute("data-theme")==="dark";
-    var cfg=(typeof cfgOn!=="undefined"&&cfgOn);
     return '<section class="panel set-panel">'
       +'<div class="set-head"><span class="chip green">'+ic("monitor")
-      +'</span><div class="set-head-txt"><h3>Giao diện & menu</h3>'
-      +'<p class="set-sum">Sáng/tối, menu và tùy chỉnh hiển thị</p>'
+      +'</span><div class="set-head-txt"><h3>Giao diện</h3>'
+      +'<p class="set-sum">Sáng/tối và cài đặt cá nhân</p>'
       +'</div></div><div class="set-body">'
-      +'<div class="set-row set-item"><div><b>Giao diện tối</b>'
+      +'<div class="set-row set-item"><div><b>Bật giao diện tối</b>'
       +'<span>Đổi sáng / tối cho máy này</span></div>'
       +'<div class="set-ctl"><span class="set-state'
-      +(dark?" on":"")+'" data-theme-state>'
+      +(dark?" on":"")+'" data-theme-state style="display:inline-block">'
       +(dark?"Bật":"Tắt")+'</span>'
       +'<label class="switch"><input type="checkbox" id="setTheme" '
       +(dark?"checked":"")+' aria-label="Giao diện tối">'
       +'<span class="tr"></span></label></div></div>'
-      +(dir?vtRow("Tùy chỉnh giao diện & menu",
-          "Chỉ Admin tùy chỉnh trên PC, Mobile tự theo",
-          pill("Chỉ Admin","grey"))
-        :vtRow("Tùy chỉnh giao diện & menu",
-          "Sửa chữ, màu, tên và thứ tự menu trên PC · Mobile tự theo cùng cấu hình",
-          actBtn([cfg?"Tắt chế độ tùy chỉnh"
-            :"Chế độ tùy chỉnh"
-              +((typeof cfgDirty!=="undefined"&&cfgDirty)
-                ?" · chưa lưu":""),
-            "demo-cfg-toggle",cfg?"off":"on",
-            cfg?"primary":"tinted","settings"],true)))
-      +vtRow("Đổi tên mục menu",
-        "Chuột phải hoặc giữ lâu trên mục Sidebar rồi chọn Đổi tên · áp dụng mọi tài khoản","")
       +vtRow("Cài đặt cá nhân",
         "Họ tên, SĐT, ngày sinh, địa chỉ, Gmail và PIN cá nhân của tôi",
         vtGoBtn("Mở cá nhân","cai-dat-ca-nhan","user"))
@@ -1945,7 +1930,7 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
       +"ở Sidebar mục Cài đặt: Tài khoản & tổ chức, Vai trò & "
       +"phân quyền, Bảo mật & thiết bị, Kết nối & đồng bộ, Cấu "
       +"hình nghiệp vụ, Dữ liệu & sao lưu, Nhật ký & giám sát, "
-      +"Giao diện & menu. Tổng quan hệ thống, Luồng kín – Điểm "
+      +"Giao diện. Tổng quan hệ thống, Luồng kín – Điểm "
       +"nghẽn, Vấn đề hệ thống và Cải tiến nằm ở Giám sát vận "
       +"hành, không nằm trong Cài đặt. Key POS chỉ quản lý tại "
       +"Kết nối & đồng bộ; Cài đặt Kho chỉ tại Cấu hình nghiệp "

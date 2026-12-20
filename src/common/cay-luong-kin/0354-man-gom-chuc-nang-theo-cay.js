@@ -81,26 +81,21 @@ CUSTOM.settings=function(sc){
     +'<p style="margin:0 0 10px;font-size:13px;'
     +'line-height:1.6;color:var(--muted)">'
     +'Logic chạy ngay trên các màn bộ phận với trạng thái '
-    +'dùng chung. Đặt lại dữ liệu và tùy chỉnh giao diện '
+    +'dùng chung. Đặt lại dữ liệu '
     +'chỉ nằm tại đây.</p>'
     +'<div class="row-actions" style="flex-wrap:wrap">'
     +actBtn(["Đặt lại dữ liệu demo","demo-reset","",
       "gray","refresh"],true)
-    +actBtn([cfgOn?"Tắt chế độ tùy chỉnh"
-      :"Chế độ tùy chỉnh"+(cfgDirty?" · chưa lưu":""),
-      "demo-cfg-toggle",cfgOn?"off":"on",
-      cfgOn?"primary":"gray","settings"],true)
     +'</div></div>';
 };
 var demoOrigHandleAct=handleAct;
 handleAct=function(kind,arg,label,el){
-  if(kind==="demo-reset"||kind==="demo-cfg-toggle"){
+  if(kind==="demo-reset"){
     if(state.dept!=="admin"){
       toast("err","Chỉ Admin dùng được trong Cài đặt");
       return;
     }
-    if(kind==="demo-reset") openResetDemoData();
-    else cfgSetOn(arg==="on");
+    openResetDemoData();
     return;
   }
   return demoOrigHandleAct(kind,arg,label,el);
