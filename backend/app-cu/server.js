@@ -1620,9 +1620,9 @@ async function weighSpeakerBeat(user) {
    đi qua weighNotify nên vô hiệu đệm ngay tại đó, đơn mới lộ ra ở lượt
    poll kế tiếp (tối đa ~3 giây) không cần tải lại trang. */
 let weighAlertCache = { at: 0, rows: [], gen: -1 }, weighAlertFlight = null, weighAlertFlightGen = -1, weighAlertGen = 0;
-let weighRevision = 0; /* v143: dấu thay đổi RAM để mọi máy Sale/Kho biết tải lại đúng danh sách cân, không poll nặng */
+let weighRevision = 0; let weighListCache={at:0,rev:-1,key:'',data:null},weighListFlight=null; /* v143: dấu thay đổi RAM để mọi máy Sale/Kho biết tải lại đúng danh sách cân, không poll nặng */
 function weighAlertInvalidate() { weighAlertCache.at = 0; weighAlertGen++; } /* v3.17: thế hệ đệm chống lượt truy vấn cũ ghi đè số mới */
-function weighTouch() { weighRevision++; weighAlertInvalidate(); }
+function weighTouch() { weighRevision++; weighAlertInvalidate(); weighListCache.at=0; }
 async function weighUnackedAlert() {
   if (!dbConfigured()) return [];
   if (weighAlertCache.at && Date.now() - weighAlertCache.at < 2000) return weighAlertCache.rows; /* v143: đệm 2s, mọi ghi qua app đều weighTouch xóa đệm ngay nên không chậm cảnh báo */
@@ -23406,17 +23406,34 @@ async function adminRevFlows(tk) {
   if (p === '/api/weigh' && method === 'GET') {
     if (!needFeature(req, res, 'weigh')) return;
     if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, requests: [], cfg: weighCfg(), speaker: weighSpeakerStatus(0) });
-    await Promise.all([weighSweep(), refreshKho(false).catch(e => console.error('Nạp Kho kèm danh sách cân lỗi — vẫn trả phiếu cân từ Neon Kho:', e.message))]); /* v189: nạp nhóm Kho lỗi không được chặn màn phiếu cân */
-    /* v3.70: ?from=YYYY-MM-DD&to=YYYY-MM-DD lọc theo ngày tạo phiếu
-       (giờ Bangkok); phiếu đang mở ngoài kỳ vẫn kèm theo. Số chưa
-       xác nhận + loa lấy từ nguồn cảnh báo thật mọi ngày, bộ lọc
-       ngày không làm mất cảnh báo. */
     const range = weighRangeMs(url.searchParams.get('from'), url.searchParams.get('to'));
-    const [requests, counts, alertRows] = await Promise.all([
-      weighListRows(range),
-      weighRangeCounts().catch(() => null),
-      weighUnackedAlert().catch(() => null)
-    ]);
+    /* v99: cache dùng chung 3,5s + single-flight theo revision.
+       Nhiều Sale/Kho/Admin poll cùng lúc chỉ một lượt Neon; mọi ghi
+       cân qua weighTouch xóa cache ngay nên loa không chậm. */
+    const cacheKey = range ? range.fromMs+'-'+range.toMs : '7d';
+    let shared;
+    if (weighListCache.data && weighListCache.rev===weighRevision
+        && weighListCache.key===cacheKey && Date.now()-weighListCache.at<3500) {
+      shared = weighListCache.data;
+    } else if (weighListFlight && weighListFlight.key===cacheKey
+        && weighListFlight.rev===weighRevision) {
+      shared = await weighListFlight.promise;
+    } else {
+      const rev=weighRevision;
+      const promise=(async()=>{
+        await Promise.all([weighSweep(), refreshKho(false).catch(e => console.error('Nạp Kho kèm danh sách cân lỗi — vẫn trả phiếu cân từ Neon Kho:', e.message))]);
+        const [requests, counts, alertRows] = await Promise.all([
+          weighListRows(range), weighRangeCounts().catch(() => null),
+          weighUnackedAlert().catch(() => null)]);
+        const data={requests,counts,alertRows};
+        if(rev===weighRevision) weighListCache={at:Date.now(),rev,key:cacheKey,data};
+        return data;
+      })();
+      weighListFlight={key:cacheKey,rev,promise};
+      try{ shared=await promise; }
+      finally{ if(weighListFlight&&weighListFlight.promise===promise)weighListFlight=null; }
+    }
+    const {requests,counts,alertRows}=shared;
     const unacked = alertRows ? alertRows.length : requests.filter(r => r.unacked).length;
     return send(res, 200, {
       ok: true, dbReady: true, requests, cfg: weighCfg(), counts, weighRev: weighRevision,
