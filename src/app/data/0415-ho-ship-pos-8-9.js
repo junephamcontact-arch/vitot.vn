@@ -51,9 +51,13 @@
     return card;
   }
   function completePayload(j){
-    return !!j&&j.connected!==false&&j.complete!==false&&!j.stale
-      &&Array.isArray(j.mine)&&Array.isArray(j.packing)
-      &&Array.isArray(j.waiting)&&Array.isArray(j.exceptions);
+    if(!j||j.connected===false||!Array.isArray(j.mine)||!Array.isArray(j.packing)
+      ||!Array.isArray(j.waiting)||!Array.isArray(j.exceptions))return false;
+    var total=j.mine.length+j.packing.length+j.waiting.length+j.exceptions.length;
+    /* v91: payload stale/chưa complete nhưng CÓ đơn vẫn phải hiện;
+       chỉ giữ màn cũ khi payload rỗng mà đang có đơn, tránh mất thẻ. */
+    if((j.complete===false||j.stale)&&total===0&&lastGood&&lastGood.length)return false;
+    return true;
   }
   function apply(j){
     if(!completePayload(j)){
@@ -129,6 +133,7 @@
       }).then(function(ok){
         busy=false;inFlight=null;
         if(pendingFresh){pendingFresh=false;return load(true);}
+        if(!ok&&state.dept==="ship")setTimeout(function(){load(true);},5000);
         return ok;
       });
     return inFlight;
