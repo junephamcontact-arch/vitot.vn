@@ -11,7 +11,11 @@
 
   function authUser(){ return window.VITOT_AUTH_USER||{}; }
   function canAdmin(){
-    return typeof isAdminLike==="function"&&isAdminLike();
+    var u=authUser();
+    return (typeof isAdminLike==="function"&&isAdminLike())
+      ||u.dept==="admin"||u.dept==="giamdoc"
+      ||(u.dept==="quantri"&&/\badmin\b/i.test(String(u.role||"")))
+      ||u.admin===true;
   }
   function canSeeTeam(){
     if(typeof attCanSeeTeam==="function")return attCanSeeTeam();
@@ -161,7 +165,14 @@
           ||{name:r.name,dept:r.dept||scopeDept(),
             role:r.role||r.boPhan||"",mode:modeLabelOf(r.mode),
             in:r.in,out:"",flag:""};
-        return {p:p,a:attendanceOf(p)};
+        var a=attendanceOf(p);
+        /* Dòng backend hôm nay là chuẩn: không để lệch mã bộ phận
+           (ketoanth/ketoan-th, quantri/admin...) làm mất giờ vào. */
+        a.in=r.in||a.in; a.out=r.out||"";
+        a.mode=modeLabelOf(r.mode||a.mode);
+        a.elapsedMin=r.elapsedMin;
+        a.st="Đang làm"; a.tone="green";
+        return {p:p,a:a};
       }).filter(function(x){return x.a.in&&!x.a.out;});
     }
     return people.map(function(p){

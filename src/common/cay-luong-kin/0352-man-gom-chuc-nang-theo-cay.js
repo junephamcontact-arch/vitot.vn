@@ -1390,6 +1390,18 @@ function dtCreate(type,v,preset){
     toast("err","Giờ bắt đầu cần trước giờ kết thúc");
     return null;
   }
+  /* June 20/12/2026: nghỉ 1 ngày/tuần không cần viết đơn.
+     Chỉ khi đã nghỉ một ngày khác trong tuần (ngày thứ 2)
+     hoặc nghỉ từ 2 ngày mới tạo đơn xin phép. */
+  if((type==="phep"||type==="dotxuat")&&d.from===d.to
+      &&!(preset&&preset.fromSchedule)
+      &&typeof dtRestViolation==="function"
+      &&!dtRestViolation(me,dtParseIso(d.from))){
+    toast("ok","Nghỉ 1 ngày/tuần không cần viết đơn · "
+      +"đăng kí ngày nghỉ "+dtFmtIso(d.from)
+      +" trực tiếp trên lịch");
+    return null;
+  }
   var group=(type==="phep"||type==="dotxuat")?"nghi":type;
   var dup=state.donTu.filter(function(x){
     var xg=(x.type==="phep"||x.type==="dotxuat")

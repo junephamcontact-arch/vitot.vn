@@ -2918,12 +2918,19 @@ function hrNum(v) {
   return Number.isFinite(n) ? n : 0;
 }
 function hrDateOnly(v) {
+  if (v instanceof Date && !Number.isNaN(v.getTime())) {
+    return bangkokParts(v).dateKey;
+  }
   const t = hrText(v).trim();
   const m = t.match(/^(\d{4})-(\d{2})-(\d{2})/)
     || t.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
-  if (!m) return t.slice(0, 10);
-  return m[1].length === 4 ? `${m[1]}-${m[2]}-${m[3]}`
+  if (m) return m[1].length === 4 ? `${m[1]}-${m[2]}-${m[3]}`
     : `${m[3]}-${m[2]}-${m[1]}`;
+  const d = new Date(t);
+  if (t && !Number.isNaN(d.getTime())) {
+    return bangkokParts(d).dateKey;
+  }
+  return t.slice(0, 10);
 }
 function hrDaysInclusive(from, to) {
   const a = Date.parse(hrDateOnly(from) + 'T00:00:00Z');
@@ -3083,7 +3090,7 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         staffId:hrText(hrPick(r,['staff_id','employee_id','legacy_id','id'])),
         name:hrText(hrPick(r,['staff_name','full_name','name','employee_name'])),
         dept:hrText(hrPick(r,['dept','bo_phan','department'])),
-        date:hrText(hrPick(r,['work_date','date','ngay','shift_date'])),
+        date:hrDateOnly(hrPick(r,['work_date','date','ngay','shift_date'])),
         checkIn:hrText(hrPick(r,['check_in','check_in_at','in','vao_ca','start_time'])),
         checkOut:hrText(hrPick(r,['check_out','check_out_at','out','ra_ca','end_time'])),
         status:hrText(hrPick(r,['status','state','trang_thai','shift','ca'])),
@@ -4174,6 +4181,42 @@ async function handleWorkflow(req,res,url){
         mode:String(b.mode||b.form||'').slice(0,40),
         hours:String(b.hours||'').slice(0,30)});
     }
+    /* June 20/12/2026: mỗi người nghỉ 1 ngày/tuần (Thứ 2–Chủ nhật)
+       không cần đơn; từ ngày nghỉ thứ 2 phải có đơn xin phép đang
+       chờ duyệt/đã duyệt bao phủ đúng ngày. Admin sửa hộ được. */
+    if(!isAdminLike(user)){
+      const isRest=e=>e.modeKey==='off'||['P','Đ','OFF','NGHI'].includes(String(e.code||'').toUpperCase())
+        ||/^(off|nghỉ|nghi)/i.test(String(e.shift||''));
+      const mondayOf=iso=>{const d=new Date(iso+'T12:00:00Z');
+        const dow=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-dow);
+        return d.toISOString().slice(0,10);};
+      const addD=(iso,n)=>{const d=new Date(iso+'T12:00:00Z');
+        d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+      const covered=(name,date)=>(w.leaves||[]).some(x=>!x.deleted
+        &&x.name===name&&['CHỜ DUYỆT','ĐÃ DUYỆT'].includes(String(x.state||'').toUpperCase())
+        &&String(x.from||'')<=date&&date<=String(x.to||x.from||''));
+      const byPersonWeek=new Map();
+      const seed=(name,date)=>{const k=name+'|'+mondayOf(date);
+        if(!byPersonWeek.has(k))byPersonWeek.set(k,new Set());
+        byPersonWeek.get(k).add(date);};
+      for(const x of (w.schedule||[])){
+        if(!x||x.deleted||!/^\d{4}-\d{2}-\d{2}$/.test(String(x.date||'')))continue;
+        if(entries.some(e=>e.name===x.name&&e.date===x.date))continue;
+        if(isRest(x))seed(x.name,x.date);
+      }
+      for(const e of entries){
+        if(!isRest(e))continue;
+        const k=e.name+'|'+mondayOf(e.date);
+        const set=byPersonWeek.get(k)||new Set();
+        if(set.size>=1&&!set.has(e.date)&&!covered(e.name,e.date)){
+          const mon=mondayOf(e.date);
+          return fail(403,'Nghỉ ngày thứ 2 trong tuần '+mon.split('-').reverse().join('/')
+            +'–'+addD(mon,6).split('-').reverse().join('/')
+            +' cần viết đơn xin phép trước. Nghỉ 1 ngày/tuần không cần đơn.');
+        }
+        seed(e.name,e.date);
+      }
+    }
     const saved=[];
     for(const e of entries){
       const old=w.schedule.find(x=>x.name===e.name&&x.date===e.date&&(!x.dept||x.dept===e.dept));
@@ -4655,6 +4698,21 @@ async function handleWorkflow(req,res,url){
         let days=hrBodyHas(body,['days'])?hrCleanNum(body.days,'Số ngày nghỉ')
           :hrDaysInclusive(from,to);
         if(!(days>0)||days>366)bad(400,'Số ngày nghỉ chưa hợp lệ.');
+        /* Nghỉ đúng 1 ngày trong tuần và tuần đó chưa nghỉ ngày
+           nào khác: không cần viết đơn, không tạo đơn chờ duyệt. */
+        if(days===1&&from===to&&name===user.name&&!hrWrite){
+          const mon=(()=>{const d=new Date(from+'T12:00:00Z');
+            d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));
+            return d.toISOString().slice(0,10);})();
+          const sun=(()=>{const d=new Date(mon+'T12:00:00Z');
+            d.setUTCDate(d.getUTCDate()+6);return d.toISOString().slice(0,10);})();
+          const otherRest=(w.schedule||[]).some(x=>x&&!x.deleted&&x.name===name
+            &&x.date>=mon&&x.date<=sun&&x.date!==from
+            &&(x.modeKey==='off'||['P','Đ','OFF','NGHI'].includes(String(x.code||'').toUpperCase())));
+          if(!otherRest)return sendJson(req,res,200,{ok:true,noApplicationNeeded:true,
+            record:null,message:'Nghỉ 1 ngày/tuần không cần viết đơn. Đăng kí ngày nghỉ trực tiếp trên lịch.',
+            ...wfPublic(w,user,data)});
+        }
         const id='DT-'+String(++w.seq.leave).padStart(4,'0');
         const rec={id,staffId:hrCleanText(body.staffId,80),name,
           dept:hrCleanText(body.dept,60)||user.dept,from,to,days,reason,
