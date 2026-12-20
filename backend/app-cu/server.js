@@ -20640,6 +20640,29 @@ async function api(req, res, url) {
   if (/^\/api\/settings\/db-(import|source)(-|$)/.test(p)) {
     return send(res, 410, { error: 'Chức năng chuyển đổi dữ liệu một lần đã đóng từ bản .75 — hệ thống đã chạy hoàn toàn trên PostgreSQL.' });
   }
+  /* v2.201226.22: sức khỏe DB hiện tại cho healthz lớp ngoài.
+     Chỉ nội bộ (secret + loopback), đặt trước ensureCache để probe
+     không kéo nạp cache. SELECT 1 từng Neon đã cấu hình; trả
+     boolean từng bộ phận, không chuỗi kết nối/không thông điệp
+     lỗi thô. Bộ phận chưa cấu hình không tính hỏng (cầu tạm có
+     chủ đích); đã cấu hình mà probe hỏng hoặc đang cầu tạm vì
+     lỗi kết nối (deptDown) mới tính ok=false. */
+  if (p === '/api/internal/db-health' && method === 'POST') {
+    const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
+    const given = String(req.headers['x-vitot-internal'] || '');
+    const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
+    if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
+    const depts = {};
+    let ok = true;
+    for (const d of DB4_ORDER) {
+      if (!deptEnvConfigured(d)) { depts[d] = { configured: false, ok: null, down: false }; continue; }
+      const pr = await db4Probe(d, 1);
+      const deptOk = !!pr.ok && !deptDown[d].active;
+      depts[d] = { configured: true, ok: deptOk, down: !!deptDown[d].active, ms: pr.ms };
+      if (!deptOk) ok = false;
+    }
+    return send(res, 200, { ok, depts, at: new Date().toISOString() });
+  }
   try { await ensureCache(); }
   catch (e) { return send(res, 500, { error: 'Không đọc được dữ liệu: ' + e.message }); }
 
