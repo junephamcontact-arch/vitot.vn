@@ -820,6 +820,17 @@ function dbPool(dept) {
   db4Pools[dept] = pool;
   return pool;
 }
+/* v2.201226.35: WITH ... INSERT/UPDATE/DELETE là câu ghi (CTE ghi),
+   không retry khi mất đáp — chỉ SELECT thuần mới thử lại. */
+function sqlIsReadOnly35(text) {
+  let q = String(text || '');
+  q = q.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ')
+    .replace(/'(?:[^']|'')*'/g, "''");
+  if (/\b(insert|update|delete|merge|truncate|drop|create|alter|grant|revoke|copy|call|do|vacuum|reindex|cluster|refresh|lock)\b/i.test(q))
+    return false;
+  if (/^\s*explain\b/i.test(q)) return !/\banalyze\b/i.test(q);
+  return /^\s*(select|with|table|values)\b/i.test(q);
+}
 const PG_CONN_ERR = /ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|terminated|timeout expired|server closed|Connection terminated/i;
 async function dbQuery(text, params, deptHint) {
   const dept = (deptHint && DB4_ORDER.includes(deptHint)) ? deptHint : db4DeptOfSql(text);
@@ -850,7 +861,7 @@ async function dbQuery(text, params, deptHint) {
     if (!PG_CONN_ERR.test(String((e && e.message) || ''))) throw e;
     /* v23: câu ghi mất đáp có thể đã commit — không chạy lại
        (ghi đôi). Chỉ câu đọc mới thử lại sau 1,2 giây. */
-    if (!/^\s*(select|with)\b/i.test(String(text || ''))) throw e;
+    if (!sqlIsReadOnly35(text)) throw e;
     await new Promise(r => setTimeout(r, 1200));
     const t1 = Date.now();
     const r = await pool.query(text, params);
