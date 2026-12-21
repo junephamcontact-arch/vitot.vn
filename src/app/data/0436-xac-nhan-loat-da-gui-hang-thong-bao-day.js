@@ -174,12 +174,12 @@
     var raw=pushCleanMessage(e);
     if(status===401)return pushError(
       "Phiên đăng nhập đã hết nên chưa lưu được đăng ký thông báo. Đăng nhập lại rồi bấm Bật.","session");
+    /* v38: lỗi kỹ thuật máy chủ (tên bảng/SQL/mã lỗi) không hiện
+       cho nhân viên — chỉ câu gọn + Thử lại. */
     if(stage==="config")return pushError(
-      "Máy chủ chưa cấp được cấu hình thông báo"
-      +(raw?": "+raw:"")+". Kiểm tra kết nối rồi bấm Thử lại.","config");
+      "Chưa sẵn sàng bật thông báo. Bấm Thử lại sau ít phút.","config");
     if(stage==="server")return pushError(
-      "Máy đã cho phép nhưng máy chủ chưa lưu được đăng ký thông báo"
-      +(raw?": "+raw:"")+". Kiểm tra kết nối rồi bấm Thử lại.","server");
+      "Chưa lưu được đăng ký thông báo. Bấm Thử lại sau ít phút.","server");
     if(name==="NotAllowedError")return pushError(
       "Trình duyệt đang chặn thông báo của VITOT FOOD. Vào cài đặt trang web/trình duyệt, cho phép Thông báo rồi quay lại bấm Thử lại.","denied");
     if(name==="InvalidStateError")return pushError(
@@ -189,10 +189,9 @@
     if(name==="TypeError"&&/applicationServerKey|key/i.test(raw))return pushError(
       "Khóa thông báo phía máy chủ chưa đúng nên trình duyệt từ chối đăng ký. Báo Admin kiểm tra cấu hình thông báo.","bad-key");
     if(stage==="service-worker")return pushError(
-      "Chưa khởi động được bộ nhận thông báo trên máy"
-      +(raw?": "+raw:"")+". Tải lại app rồi bấm Thử lại.","service-worker");
-    return pushError("Chưa bật được thông báo"
-      +(raw?": "+raw:"")+". Bấm Thử lại sau ít phút.","unknown");
+      "Chưa khởi động được bộ nhận thông báo trên máy. Tải lại app rồi bấm Thử lại.","service-worker");
+    return pushError(
+      "Chưa bật được thông báo. Bấm Thử lại sau ít phút.","unknown");
   }
   function b64ToBytes(b64){
     var pad="=".repeat((4-b64.length%4)%4);
