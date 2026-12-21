@@ -17227,6 +17227,11 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
       out.push(l);
     }
     if (!placed) out.push(SHIPNOTE_UNCLAIMED_LINE);
+    /* v65: note rỗng/trống đầu dòng từng cho payload '\nĐã hủy giữ'
+       trên POS thật (đơn 252244 11:39) — bỏ dòng trống ở đầu/cuối,
+       giữ nguyên ghi chú khác ở giữa. */
+    while (out.length && !String(out[0]).trim()) out.shift();
+    while (out.length && !String(out[out.length-1]).trim()) out.pop();
     return out.join('\n');
   };
   const key = shipPosKeyOfPerson(shipId, shipName); /* v64 alias ID/tên vẫn đúng key Ship bị gỡ */
@@ -17510,7 +17515,25 @@ function shipnoteBackground(job, label) {
   } catch (e) { console.error('[ship-pos] xếp ghi chú POS nền lỗi:', e.message); }
   return pending;
 }
-async function shipShipnoteRetryScan(rawByOrderId) {
+let shipShipnoteScanInFlight = null;
+async function shipShipnoteRetryScan(rawByOrderId, opts) {
+  /* v65: vòng 60 giây + hẹn 20/60/180 giây từng chạy CHỒNG nhau,
+     mỗi vòng tuần tự 30 dòng + đọc list hồ tươi nhiều lượt, khóa
+     pg theo đơn xếp hàng trùng — đơn vừa hủy giữ (252244) chờ
+     nhiều phút mới tới lượt ghi đè. Một vòng tại một thời điểm;
+     lượt gọi khi đang quét chỉ hẹn một vòng nối tiếp duy nhất. */
+  if (shipShipnoteScanInFlight) {
+    if (!shipShipnoteScanInFlight.queued) {
+      shipShipnoteScanInFlight.queued = true;
+      shipShipnoteScanInFlight.promise.then(() => { shipShipnoteScanInFlight = null; return shipShipnoteRetryScan(rawByOrderId, opts); }).catch(() => {});
+    }
+    return shipShipnoteScanInFlight.promise;
+  }
+  const run = shipShipnoteRetryScanOnce(rawByOrderId, opts);
+  shipShipnoteScanInFlight = { promise: run, queued: false };
+  try { return await run; } finally { if (shipShipnoteScanInFlight && shipShipnoteScanInFlight.promise === run && !shipShipnoteScanInFlight.queued) shipShipnoteScanInFlight = null; }
+}
+async function shipShipnoteRetryScanOnce(rawByOrderId, opts) {
   return shipHistBestEffort('quét ghi chú ship theo lượt đồng bộ POS', async () => {
     await shipHistEnsureReady();
     const mappedIds = [...new Set([
@@ -17529,18 +17552,24 @@ async function shipShipnoteRetryScan(rawByOrderId) {
         WHERE (unclaimed_at <> '' AND pos_shipnote_status IN ('clear_pending', 'clear_failed'))
            OR (unclaimed_at <> '' AND unclaimed_date = $${mappedIds.length + 1}
                AND pos_shipnote_status IN ('cleared', '', 'ok', 'pending', 'failed')
-               AND COALESCE(pos_shipnote_error, '') NOT LIKE '%v64-verified%')
+               AND COALESCE(pos_shipnote_error, '') NOT LIKE '%v64-verified%' AND COALESCE(pos_shipnote_error, '') NOT LIKE '%v65-verified%')
            OR (ship_id IN (${idPh})
           AND unclaimed_at = '' AND ((ended_at = '' AND pos_shipnote_status IN ('pending', 'failed', '', 'ok'))
             OR (ended_at <> '' AND pos_shipnote_status IN ('pending', 'failed'))))
-        ORDER BY (CASE WHEN pos_shipnote_status IN ('clear_pending','clear_failed') THEN 0
+        ORDER BY (CASE WHEN pos_order_id = $${mappedIds.length + 2} THEN -1
+                       WHEN pos_shipnote_status IN ('clear_pending','clear_failed') THEN 0
                        WHEN unclaimed_at <> '' THEN 1
                        WHEN pos_shipnote_status = 'ok' THEN 2 ELSE 1 END),
+                 CASE WHEN unclaimed_at <> '' THEN COALESCE(NULLIF(unclaimed_at,''), pos_shipnote_at) END DESC,
                  COALESCE(NULLIF(pos_shipnote_at,''), unclaimed_at, claimed_at) ASC, id ASC LIMIT 30`,
-      [...mappedIds, todayKey()])).rows;
+      [...mappedIds, todayKey(), Number(opts && opts.priorityOrderId) || 0])).rows;
+    /* v65: clear/heal MỚI NHẤT trước (đơn vừa hủy giữ không bị
+       hàng clear_failed/heal cũ + trần heal 5 chặn); pending ghi
+       thường vẫn cũ trước. priorityOrderId = đơn vừa hủy giữ
+       được hẹn thử lại đích danh, đứng đầu vòng quét. */
     /* v64 heal: dòng hủy giữ hôm nay từng bị cleared giả/skip
        (đơn 252244) được thử ghi đè một lần; thành công gắn marker
-       v64-verified để không ghi lặp mỗi vòng 60 giây. */
+       v65-verified để không ghi lặp mỗi vòng 60 giây. */
     let done = 0, okRepair = 0, healRepair = 0;
     for (const r of rows) {
       const st = String(r.pos_shipnote_status || '');
@@ -17563,14 +17592,14 @@ async function shipShipnoteRetryScan(rawByOrderId) {
             `SELECT MAX(claimed_at) AS mc FROM ship_order_history WHERE shop_id = $1 AND pos_order_id = $2 AND claimed_at > $3`,
             [shopId0, orderId0, String(r.unclaimed_at || '')])).rows[0];
           if (newer && newer.mc) { /* đã giữ lại sau hủy: note thuộc lượt mới */
-            await shipHistSetShipnoteResult({ rowId: r.id, shopId: shopId0, orderId: orderId0, shipId: r.ship_id, shipName: r.ship_name, status: 'cleared', error: '[v64-verified] đã giữ lại sau hủy' });
+            await shipHistSetShipnoteResult({ rowId: r.id, shopId: shopId0, orderId: orderId0, shipId: r.ship_id, shipName: r.ship_name, status: 'cleared', error: '[v65-verified] đã giữ lại sau hủy' });
             continue;
           }
         }
         const cleared = await shipPosOrderWriteLock(shopId0, orderId0,
           () => shipPosClearShipNote({ shipId: r.ship_id, shipName: r.ship_name, shopId: shopId0, orderId: orderId0, storedLine }));
         if (!cleared.untracked) {
-          await shipHistSetShipnoteResult({ rowId: r.id, shopId: shopId0, orderId: orderId0, shipId: r.ship_id, shipName: r.ship_name, status: cleared.status, error: cleared.status === 'cleared' ? '[v64-verified]' : (cleared.code ? '[' + cleared.code + '] ' + cleared.error : cleared.error) });
+          await shipHistSetShipnoteResult({ rowId: r.id, shopId: shopId0, orderId: orderId0, shipId: r.ship_id, shipName: r.ship_name, status: cleared.status, error: cleared.status === 'cleared' ? '[v65-verified]' : (cleared.code ? '[' + cleared.code + '] ' + cleared.error : cleared.error) });
           if (cleared.status === 'clear_failed') recordAudit('Hệ thống', 'Ship POS — chưa xoá được thông tin ship ở ghi chú nội bộ', `Đơn ${orderId0} (shop ${shopId0}): ${cleared.error} Mã: ${cleared.code || 'SHIP_KEY_WRITE_FAILED'}. App tự thử lại bằng Key Ship.`, '');
           if (cleared.status === 'cleared') done++;
         }
@@ -30704,13 +30733,13 @@ async function adminRevFlows(tk) {
               () => shipPosClearShipNote({ shipId: target.shipId, shipName: target.shipName, shopId: clearShopId, orderId, storedLine: clearStored, knownNote: clearKnownNote }));
             posShipnoteClear = clearedNote.untracked ? 'clear_failed' : (clearedNote.status || 'clear_failed');
             posShipnoteVerified = !!clearedNote.verified;
-            if (lr2) await shipHistSetShipnoteResult({ rowId: lr2.id, shopId: clearShopId, orderId, shipId: target.shipId, shipName: target.shipName, status: posShipnoteClear, error: posShipnoteClear === 'cleared' ? '[v64-verified]' : (clearedNote.code ? '[' + clearedNote.code + '] ' + (clearedNote.error || '') : (clearedNote.error || 'SHIPNOTE_UNTRACKED')) });
+            if (lr2) await shipHistSetShipnoteResult({ rowId: lr2.id, shopId: clearShopId, orderId, shipId: target.shipId, shipName: target.shipName, status: posShipnoteClear, error: posShipnoteClear === 'cleared' ? '[v65-verified]' : (clearedNote.code ? '[' + clearedNote.code + '] ' + (clearedNote.error || '') : (clearedNote.error || 'SHIPNOTE_UNTRACKED')) });
             audit(req, user, 'Ship POS — ghi đè Đã hủy giữ ở ghi chú nội bộ khi gỡ nhận', clearedNote.status === 'cleared'
               ? `Đơn ${orderId} (shop ${clearShopId}): đã ghi đè dòng ship của ${target.shipName} thành 'Đã hủy giữ' trong ghi chú nội bộ trên POS bằng Key Ship và kiểm chứng`
               : `Đơn ${orderId} (shop ${clearShopId}): chưa ghi đè được 'Đã hủy giữ' thay dòng ship của ${target.shipName} (shipId ${target.shipId}, có key người: ${shipPosKeyOfPerson(target.shipId, target.shipName) ? 'có' : 'không'}) trong ghi chú nội bộ — ${clearedNote.error || ''} Mã: ${clearedNote.code || 'SHIP_KEY_WRITE_FAILED'} · app tự thử lại bằng Key Ship`);
             if (posShipnoteClear === 'clear_failed') {
-              for (const delay of [20000, 60000, 180000]) {
-                const t = setTimeout(() => { shipShipnoteRetryScan(null).catch(() => {}); }, delay);
+              for (const delay of [5000, 20000, 60000, 180000]) {
+                const t = setTimeout(() => { shipShipnoteRetryScan(null, { priorityOrderId: orderId }).catch(() => {}); }, delay);
                 if (t.unref) t.unref();
               }
             }
