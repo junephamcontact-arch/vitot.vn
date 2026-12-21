@@ -1079,7 +1079,7 @@ CUSTOM.shipOrders=function(){
     }).join("")+'</div>';
   var list=shipPool(state.shipTab);
   if(!list.length) h+='<div class="empty"><span class="chip grey">'+ic("receipt")+'</span><b>Chưa có đơn ở mục này</b><p>'
-    +(state.shipTab==="mine"?"Quét trực tiếp là 4 nút xác nhận hiện ngay. Bấm Giữ đơn thì chụp ảnh là hiện luôn 4 nút, không khóa.":"Đơn mới sẽ hiện tại đây khi Kho đóng xong.")
+    +(state.shipTab==="mine"?"Giữ/quét/chụp xong chờ Kho chuyển Đã gửi hàng.":"Đơn mới sẽ hiện tại đây khi Kho đóng xong.")
     +'</p></div>';
   else h+='<div class="ship-list" data-ship-list="'+state.shipTab+'">'+list.map(function(o,i){return shipCard(o,i,list.length);}).join("")+'</div>';
   return h;

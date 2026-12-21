@@ -87,7 +87,7 @@
   }
 
   normalize();
-  setInterval(normalize,3000);
+  setInterval(function(){if(!document.hidden)normalize();},15000);
 })();
 
 /* v48 C: Vận đơn xử lí Hủy/Hoàn/Hoàn 1 phần trên POS. */
@@ -139,6 +139,6 @@
       });
     }).catch(function(){loading=false;});
   }
-  setInterval(mount,3000);
+  setInterval(function(){if(!document.hidden)mount();},15000);
   setTimeout(mount,800);
 })();

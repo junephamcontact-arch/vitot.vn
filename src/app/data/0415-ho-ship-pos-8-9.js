@@ -4,7 +4,7 @@
    thiếu trường không được làm mất thông tin đơn. */
 (function(){
   "use strict";
-  var busy=false,pendingFresh=false,sig="",timer=null,lastGood=null,inFlight=null,autoReleaseSeen={},lastDiagToast=0,retryDelay=5000;
+  var busy=false,pendingFresh=false,sig="",timer=null,lastGood=null,inFlight=null,autoReleaseSeen={},lastDiagToast=0,retryDelay=5000,lastLoadAttemptAt=0;
   /* v53: hồ đơn cũ của đúng tài khoản hiện ngay khi mở/đăng nhập
      lại, lượt POS/Neon mới thay nền khi về; không chờ 10 giây. */
   function poolCacheKey(){
@@ -116,7 +116,7 @@
          nền lỗi/mất mạng không khóa xác nhận. */
       proofAttachRequired:false,
       proofConnectionLost:false,
-      resultReady:Number(o.status)===2||!!o.resultReady||!!o.proofPending||!!o.proofAt,proofAt:o.proofAt||"",
+      resultReady:Number(o.status)===2,proofAt:o.proofAt||"",
       proofPhotoId:o.proofPhotoId||"",holdStage:o.holdStage||"",
       holder:o.holder||null,infoMissing:!!o.infoMissing};
   }
@@ -140,7 +140,7 @@
       card.proofPending=true;card.photo=true;card.picked=true;
       card.proofConnectionLost=false;
       card.proofAttachRequired=false;
-      card.resultReady=true;
+      card.resultReady=card.posStatusCode===2;
       card.proofRequired=false;
       if(!card.proofAt)card.proofAt=old.proofAt||"";
     }
@@ -149,12 +149,10 @@
       card.proofConnectionLost=false;card.proofRequired=false;
     }
     if(!card.claimMethod&&old.claimMethod)card.claimMethod=old.claimMethod;
-    /* v28 June: nút đã hiện là chốt dính — POS đổi trạng thái,
-       nạp lại hồ hay SSE delta cũng không khóa/mất nút. */
-    if(old.resultReady&&(!card.ship||!old.ship||card.ship===old.ship))card.resultReady=true;
+    /* v56: quét/chụp ở POS 8/9 không mở kết quả; chỉ POS 2. */
     if(old.picked&&(old.claimMethod==="scan"||old.proofAt||old.photo||old.proofPending)
       &&(!card.ship||!old.ship||card.ship===old.ship)){
-      card.picked=true;card.resultReady=true;card.proofRequired=false;
+      card.picked=true;card.resultReady=card.posStatusCode===2;card.proofRequired=false;
       if(!card.claimMethod)card.claimMethod=old.claimMethod;
     }
     if(card.posStatusCode===2){card.resultReady=true;card.proofRequired=false;
@@ -255,7 +253,7 @@
       return o.stage==="done"&&!seen[o.code];});
     /* Chỉ thay một lần sau khi đã dựng đủ danh sách mới. */
     state.orders=fresh.concat(keep);
-    lastGood=state.orders.slice(); savePoolCache();
+    lastGood=state.orders.slice(); if(nextSig!==sig)savePoolCache();
     window.__vtShipPoolLoaded=true;
     try{
       SNAP.dangDong=fresh.filter(function(o){return o.stage==="dong"&&!o.ship;}).length;
@@ -270,6 +268,8 @@
   }
   function load(fresh){
     if(!shouldLoad())return Promise.resolve(false);
+    if(!fresh&&window.__vtShipPoolLoaded&&Date.now()-lastLoadAttemptAt<15000)
+      return Promise.resolve(true);
     if(restorePoolCache()&&shipScreen()
         &&typeof renderPreservingScroll==="function")
       renderPreservingScroll();
@@ -277,7 +277,7 @@
       if(fresh)pendingFresh=true;
       return inFlight||Promise.resolve(false);
     }
-    busy=true;
+    busy=true;lastLoadAttemptAt=Date.now();
     inFlight=window.vitotApiFetch("/api/legacy/ship-pos/orders"+(fresh?"?fresh=1":""))
       .then(function(j){
         if(j&&j.connected===false){
@@ -334,13 +334,7 @@
   window.vitotLoadShipPool89=load;
   window.vitotApplyShipPool89=apply;
   window.vitotShipResultReady=function(o){
-    if(!o||!o.ship)return false;
-    /* v28 June chốt dính: đã hiện nút (quét/chụp ảnh/POS 2) thì
-       không khóa lại vì POS lệch, mất mạng hay ảnh chưa gắn. */
-    if(o.resultReady)return true;
-    if(o.picked&&(o.claimMethod==="scan"||o.proofPhotoId||o.proofAt||o.proofPending||o.photo))return true;
-    if(Number(o.posStatusCode)===2)return true;
-    return false;
+    return !!o&&!!o.ship&&Number(o.posStatusCode)===2;
   };
   window.vitotShipProofRequired=function(o){
     if(o&&Number(o.posStatusCode)===2)return false;
@@ -397,7 +391,7 @@
       old.receive=reserve?"hold":"qr";
       if(reserve&&!old.picked){old.claimMethod="reserve";old.proofRequired=true;old.resultReady=false;}
       else{old.claimMethod="scan";old.picked=true;old.proofRequired=false;
-        old.proofAttachRequired=false;old.resultReady=true;}
+        old.proofAttachRequired=false;old.resultReady=Number(old.posStatusCode)===2;}
       state.shipTab="mine";state.dept="ship";state.screen="don-cua-toi";
       if(typeof syncDeptSeg==="function")syncDeptSeg();
       if(typeof renderScreen==="function")renderScreen({preserve:true});
@@ -411,7 +405,7 @@
             typeof MY_SHIP!=="undefined"?MY_SHIP:""),old);
           card.receive=reserve?"hold":"qr";
           if(reserve&&(j.proofRequired||(j.order&&j.order.proofRequired))){card.proofRequired=true;card.resultReady=false;card.picked=false;}
-          if(!reserve){card.claimMethod="scan";card.picked=true;card.proofRequired=false;card.proofAttachRequired=false;card.resultReady=true;}
+          if(!reserve){card.claimMethod="scan";card.picked=true;card.proofRequired=false;card.proofAttachRequired=false;card.resultReady=card.posStatusCode===2;}
           var found=false;
           state.orders=(state.orders||[]).map(function(o){
             if(Number(String(o.code).replace(/\D/g,""))===id){found=true;return card;}
@@ -592,16 +586,19 @@
         }
         return;
       }
+      var found=false;
       (state.orders||[]).forEach(function(x){
         if(Number(String(x.code||"").replace(/\D/g,""))!==id)return;
-        if(st!=null){x.posStatusCode=st;x.state=o.statusName||x.state;
+        found=true;
+        if(st!=null&&Number(x.posStatusCode)!==st){x.posStatusCode=st;x.state=o.statusName||x.state;
           x.stage=st===8?"dong":st===9?"cho":st===2?"sent":x.stage;
-          x.posStatus=([8,9,2].indexOf(st)<0?(o.statusName||""):"");}
-        changed=true;
+          x.posStatus=([8,9,2].indexOf(st)<0?(o.statusName||""):"");
+          x.resultReady=st===2;changed=true;}
       });
+      if(!found&&[8,9,2].indexOf(st)>=0)changed=true;
     });
     if(changed&&typeof renderPreservingScroll==="function")renderPreservingScroll();
-    scheduleFresh();
+    if(changed)scheduleFresh();
   }
   function connectEvents(){
     if(eventSource||!window.EventSource||!authed())return;

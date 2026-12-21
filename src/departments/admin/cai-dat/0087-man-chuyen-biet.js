@@ -241,7 +241,7 @@ var RULES = {
   },
   ship:{
     process:[
-      ["Nhận đơn","quét QR nhận trực tiếp là 4 nút kết quả hiện ngay; hoặc bấm Giữ đơn ở Đang đóng hàng / Chờ chuyển hàng rồi chụp ảnh đơn hàng, lưu xong nút mới hiện."],
+      ["Nhận đơn","giữ/quét/chụp ở Đang đóng hàng/Chờ chuyển hàng; Kho chuyển Đã gửi hàng mới hiện 4 nút kết quả."],
       ["Xếp đơn theo chuyến","ở Đơn của tôi, kéo tay cầm 6 chấm hoặc bấm mũi tên lên / xuống để xếp thứ tự giao."],
       ["Giao hàng","đọc địa chỉ và ghi chú đầy đủ trên thẻ, bấm SĐT xanh để gọi khách; COD cần thu 0đ là khách đã thanh toán, không thu tiền."],
       ["Ghi kết quả","chọn Đã nhận / Hủy / Hoàn / Hoàn 1 phần; Hủy, Hoàn và Hoàn 1 phần nhập lý do."],

@@ -114,13 +114,24 @@
     });
   }
   function shipResultQueueReplay(){
-    shipResultQueueLoad().forEach(function(item){
+    var q=shipResultQueueLoad(),keep=[];
+    q.forEach(function(item){
+      if(!item||!item.body||Number(item.body.posStatusCode)!==2){
+        if(item&&item.body)delete (window.__vtShipDoneIds||{})[String(item.body.orderId)];
+        return; /* lượt cũ bấm khi chưa POS 2: bỏ, không tự gửi sau */
+      }
+      keep.push(item);
       window.__vtShipDoneIds=window.__vtShipDoneIds||{};
-      window.__vtShipDoneIds[String(item.body&&item.body.orderId)]=1;
+      window.__vtShipDoneIds[String(item.body.orderId)]=1;
       shipResultSend(item);
     });
+    if(keep.length!==q.length)shipResultQueueSave(keep);
   }
   function shipResultRecordNow(o,code,label,reason,codGot,path,body){
+    if(!o||Number(o.posStatusCode)!==2){
+      if(typeof toast==="function")toast("err",shipStatusMessage51(o&&o.posStatusCode));
+      return;
+    }
     var me=window.VITOT_AUTH_USER||{};
     var item={id:String(code)+"-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),
       userId:me.id||"",path:path,body:body,at:Date.now()};
@@ -204,14 +215,14 @@
     job.connectionLost=true;
     o.proofPending=true;o.proofAttachRequired=false;
     o.proofConnectionLost=false;o.proofRequired=false;
-    o.resultReady=true;
+    o.resultReady=Number(o.posStatusCode)===2;
   }
   function proofUnlock(o,job,j){
     job.attached=true;job.connectionLost=false;
     o.proofPending=false;o.proofAttachRequired=false;
     o.proofConnectionLost=false;o.proofRequired=false;
     o.proofUploadFailed=false;o.photo=true;o.picked=true;
-    o.resultReady=true;
+    o.resultReady=Number(o.posStatusCode)===2;
     if(j&&j.id)o.proofPhotoId=j.id;
     if(j&&j.proofAt)o.proofAt=j.proofAt;
   }
@@ -262,7 +273,7 @@
     o.proofAttachRequired=false;
     o.proofConnectionLost=false;
     o.proofRequired=false;
-    o.resultReady=true;
+    o.resultReady=Number(o.posStatusCode)===2;
     capturedMs=Number(capturedMs)||Date.now();
     o.proofCapturedMs=capturedMs;
     o.proofAt=new Date(capturedMs).toISOString();
@@ -319,7 +330,7 @@
           /* Nút đã hiện thì không khóa lại; tín hiệu/ảnh vẫn
              thử gửi nền, xác nhận ghi sổ ngay không chờ POS. */
           job.connectionLost=true;
-          o.proofPending=true;o.resultReady=true;
+          o.proofPending=true;o.resultReady=Number(o.posStatusCode)===2;
           waitOnlineOr(8000).then(function(){
             if(current()&&!job.attached)runSignal();
           });
@@ -396,9 +407,9 @@
         job.uploadFailed=true;o.proofUploadFailed=true;
         proofLock(o,job,false);
         o.proofPending=e&&e.code==="SHIP_POS_KEY_REQUIRED"?false:true;
-        o.resultReady=true;o.proofRequired=false;
+        o.resultReady=Number(o.posStatusCode)===2;o.proofRequired=false;
         toast(e&&e.code==="SHIP_POS_KEY_REQUIRED"?"err":"info",
-          e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí.":"Ảnh đơn "+code+" đang chờ lưu nền — 4 nút xác nhận vẫn dùng được");
+          e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí.":"Ảnh đơn "+code+" đang chờ lưu nền");
         render();
         throw e;
       });
@@ -460,11 +471,11 @@
          cũng không khóa/mất nút. */
       o.photo=true;o.picked=true;o.proofPending=true;
       o.proofAttachRequired=false;o.proofConnectionLost=false;
-      o.proofRequired=false;o.resultReady=true;
+      o.proofRequired=false;o.resultReady=Number(o.posStatusCode)===2;
       var capturedMs=Date.now();
       o.proofAt=new Date(capturedMs).toISOString();
       try{startShipProofBackground(o,f,capturedMs);}catch(_e){
-        o.proofPending=true;o.resultReady=true;o.proofRequired=false;
+        o.proofPending=true;o.resultReady=Number(o.posStatusCode)===2;o.proofRequired=false;
       }
       closeModal();render();
       toast("ok",Number(o.posStatusCode)===2?"Đã chụp ảnh đơn "+o.code:shipStatusMessage51(o.posStatusCode||(o.stage==="dong"?8:o.stage==="cho"?9:0)));
@@ -528,8 +539,11 @@
   }
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(loadShipWalletBills);
   setInterval(loadShipWalletBills,60000);
-  document.addEventListener("click",function(){
-    setTimeout(loadShipWalletBills,80);
+  document.addEventListener("click",function(e){
+    if(e.target&&e.target.closest&&e.target.closest("[data-screen]"))
+      setTimeout(function(){
+        if(["tien-cua-toi","anh-bill"].indexOf(state.screen)>=0)loadShipWalletBills(false);
+      },80);
   },true);
 
   /* ---------- VẬN ĐƠN: gán/đổi/hủy gán thật ----------
