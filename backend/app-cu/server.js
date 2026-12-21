@@ -14173,6 +14173,10 @@ const SHIP_POS_PERM_ERROR = 'Tài khoản POS chưa có quyền xem đơn của 
 function shipPosErrMsg(e) {
   const m = String((e && e.message) || e || '');
   if (/403|not enough permission/i.test(m)) return SHIP_POS_PERM_ERROR;
+  /* v2.201226.52: không lộ lỗi kỹ thuật (ReferenceError/TypeError/
+     SQL/stack) cho Ship — chỉ một câu gọn, Admin xem log máy chủ. */
+  if (/is not defined|Cannot read propert|Cannot set propert|is not a function|TypeError|ReferenceError|SyntaxError|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up|relation .* does not exist|column .* does not exist|duplicate key|violates .* constraint|\bat \S+ \(/.test(m))
+    return 'Chưa thực hiện được, đã báo Admin.';
   return m;
 }
 /* .73 (sự cố MCP Pancake 502 chiều 10/12/2026): nhận diện lỗi KẾT
@@ -29988,7 +29992,7 @@ async function adminRevFlows(tk) {
         return { status: 'failed', error: shipPosErrMsg(e).slice(0, 200), viaKey: 'ship', verified: false };
       }
     };
-    const posNotePub = note => ({
+    const posNotePub = (note, card) => ({
       posNoteStatus: note && note.status ? note.status : 'failed',
       posNoteVerified: !!(note && note.verified),
       posNoteViaKey: note && note.viaKey ? note.viaKey : '',
@@ -30101,12 +30105,12 @@ async function adminRevFlows(tk) {
              theo đơn chống chồng với queue replay. */
           const posNote = shipClaimPicked(cur) ? await shipnoteAfterClaimBg(histRow, card) : await shipnoteAfterHoldBg(histRow);
           shipPosQueueReplaySoon();
-          return send(res, 200, { ok: true, already: wasPicked, picked: shipClaimPicked(cur), pickedAt, ...posNotePub(posNote), ...shipClaimPubFields(cur, card.status), order: { ...card, claimedAt: cur.at, claimedBy: { id: cur.shipId, name: cur.shipName }, holdFromStatus: cur.holdFromStatus, pickedAt, holdStage: shipClaimStage(cur), ...shipClaimPubFields(cur, card.status), posQueue: 'pending' } });
+          return send(res, 200, { ok: true, already: wasPicked, picked: shipClaimPicked(cur), pickedAt, ...posNotePub(posNote, card), ...shipClaimPubFields(cur, card.status), order: { ...card, claimedAt: cur.at, claimedBy: { id: cur.shipId, name: cur.shipName }, holdFromStatus: cur.holdFromStatus, pickedAt, holdStage: shipClaimStage(cur), ...shipClaimPubFields(cur, card.status), posQueue: 'pending' } });
         }
         await dvvcAfterClaim(histRow);
         const posNote = shipClaimPicked(cur) ? await shipnoteAfterClaimBg(histRow, card) : await shipnoteAfterHoldBg(histRow);
         shipPosQueueReplaySoon();
-        return send(res, 200, { ok: true, already: wasPicked, picked: shipClaimPicked(cur), pickedAt, ...posNotePub(posNote), ...shipClaimPubFields(cur, card.status), order: { ...card, claimedAt: cur.at, claimedBy: { id: cur.shipId, name: cur.shipName }, holdFromStatus: cur.holdFromStatus, pickedAt, holdStage: shipClaimStage(cur), ...shipClaimPubFields(cur, card.status) } });
+        return send(res, 200, { ok: true, already: wasPicked, picked: shipClaimPicked(cur), pickedAt, ...posNotePub(posNote, card), ...shipClaimPubFields(cur, card.status), order: { ...card, claimedAt: cur.at, claimedBy: { id: cur.shipId, name: cur.shipName }, holdFromStatus: cur.holdFromStatus, pickedAt, holdStage: shipClaimStage(cur), ...shipClaimPubFields(cur, card.status) } });
       }
       const at = new Date().toISOString();
       /* seq: đơn mới nhận vào CUỐI danh sách đang giao của ship (sau
@@ -30135,7 +30139,7 @@ async function adminRevFlows(tk) {
             const raceHist = await shipHistRecordClaim({ shopId, orderId, shipId: user.id, shipName: user.name, at: holder.at, card, geo, holdFromStatus: holder.holdFromStatus, pickedAt: racePickedAt, claimMethod: shipClaimMethod(holder), proofPhotoId: holder.proofPhotoId, proofFileId: holder.proofFileId, proofAt: holder.proofAt });
             var racePosNote = shipClaimPicked(holder) ? await shipnoteAfterClaimBg(raceHist, card) : await shipnoteAfterHoldBg(raceHist);
           }
-          return send(res, 200, { ok: true, already: shipClaimPicked(holder), picked: shipClaimPicked(holder), pickedAt: racePickedAt, ...posNotePub(racePosNote), ...shipClaimPubFields(holder, card.status), order: { ...card, claimedAt: holder.at, claimedBy: { id: holder.shipId, name: holder.shipName }, holdFromStatus: holder.holdFromStatus, pickedAt: racePickedAt, holdStage: shipClaimStage(holder), ...shipClaimPubFields(holder, card.status) } });
+          return send(res, 200, { ok: true, already: shipClaimPicked(holder), picked: shipClaimPicked(holder), pickedAt: racePickedAt, ...posNotePub(racePosNote, card), ...shipClaimPubFields(holder, card.status), order: { ...card, claimedAt: holder.at, claimedBy: { id: holder.shipId, name: holder.shipName }, holdFromStatus: holder.holdFromStatus, pickedAt: racePickedAt, holdStage: shipClaimStage(holder), ...shipClaimPubFields(holder, card.status) } });
         }
         return send(res, 409, {
           error: `Đơn này ship ${holder ? holder.shipName : 'khác'} đã nhận lúc ${holder ? fmtClaimTime(holder.at) : ''}.`,
@@ -30154,7 +30158,7 @@ async function adminRevFlows(tk) {
          chính; lỗi không đảo ngược claim — xem shipnoteAfterClaim). */
       const posNote = !reserveOnly ? await shipnoteAfterClaimBg(histRow, card) : await shipnoteAfterHoldBg(histRow);
       shipPosQueueReplaySoon();
-      return send(res, 200, { ok: true, picked: !reserveOnly, pickedAt, claimMethod, proofRequired: reserveOnly, resultReady: Number(card.status)===POS_ST_SHIPPED, proofPhotoId: null, proofAt: '', posQueue: reserveOnly ? '' : 'pending', ...posNotePub(posNote), order: { ...card, claimedAt: at, claimedBy: { id: user.id, name: user.name }, holdFromStatus: Number(card.status), pickedAt, holdStage: reserveOnly ? 'reserved' : 'picked', claimMethod, proofRequired: reserveOnly, resultReady: Number(card.status)===POS_ST_SHIPPED, proofPhotoId: null, proofAt: '', posQueue: reserveOnly ? '' : 'pending' } });
+      return send(res, 200, { ok: true, picked: !reserveOnly, pickedAt, claimMethod, proofRequired: reserveOnly, resultReady: Number(card.status)===POS_ST_SHIPPED, proofPhotoId: null, proofAt: '', posQueue: reserveOnly ? '' : 'pending', ...posNotePub(posNote, card), order: { ...card, claimedAt: at, claimedBy: { id: user.id, name: user.name }, holdFromStatus: Number(card.status), pickedAt, holdStage: reserveOnly ? 'reserved' : 'picked', claimMethod, proofRequired: reserveOnly, resultReady: Number(card.status)===POS_ST_SHIPPED, proofPhotoId: null, proofAt: '', posQueue: reserveOnly ? '' : 'pending' } });
     } catch (e) {
       /* .76: lỗi KẾT NỐI tới MCP → chuyển đường ngoại tuyến: app
          ghi nhận mã + lượt giữ, ghi bù khi POS thông lại. Lỗi khác
