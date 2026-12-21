@@ -14877,7 +14877,9 @@ function shipClaimResultReady(c, posStatus) {
 function shipClaimResultGate(c, posStatus) {
   if (!c) return { status: 409, error: 'Đơn chưa được bạn nhận — quét trực tiếp ở Chờ chuyển hàng hoặc bấm Giữ đơn trước.', code: 'CLAIM_REQUIRED' };
   if (Number(posStatus) === POS_ST_SHIPPED) return null;
-  return { status: 409, error: 'Kho chưa chuyển đơn sang Đã gửi hàng trên POS — Ship chỉ giữ/quét/chụp ở Đang đóng hàng/Chờ chuyển hàng, chưa ghi kết quả/ví được.', code: 'POS_NOT_SHIPPED', posStatus: Number(posStatus) || null };
+  if ([POS_ST_PACKING, POS_ST_WAITING].includes(Number(posStatus)))
+    return { status: 409, error: 'Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.', code: 'POS_NOT_SHIPPED', posStatus: Number(posStatus) };
+  return { status: 409, error: 'Sai trạng thái, liên hệ Kho.', code: 'POS_WRONG_STATUS', posStatus: Number(posStatus) || null };
 }
 /* v2.201226.26: gate cũ không biết trạng thái POS nên đơn 251666
    đã ĐÃ GỬI HÀNG, client hiện 4 nút mà máy chủ vẫn trả
@@ -14913,7 +14915,7 @@ async function shipClaimResultGateLive(held, { apiKey, shopId, orderId, user } =
   }
   const known = await shipClaimKnownPosStatus(shopId, orderId, user && user.id);
   if (known !== null && known !== undefined) return shipClaimResultGate(held, known);
-  return { status: 409, error: 'Chưa kiểm chứng được đơn đã ở Đã gửi hàng trên POS — chưa ghi kết quả/ví, chờ Kho chuyển POS 2 rồi thử lại.', code: 'POS_STATUS_UNVERIFIED', posStatus: null };
+  return { status: 409, error: 'Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.', code: 'POS_STATUS_UNVERIFIED', posStatus: null };
 }
 async function shipNotifyKhoToShipped({ orderId, shipName, posStatus, action }) {
   if (![POS_ST_PACKING, POS_ST_WAITING].includes(Number(posStatus))) return;
@@ -28032,7 +28034,27 @@ async function adminRevFlows(tk) {
   if (p === '/api/ship-pos/my-key' && method === 'GET') {
     /* Trạng thái kết nối POS của CHÍNH tài khoản đang đăng nhập — chỉ để
        hiển thị chỉ-đọc (màn Tài khoản của ship). Không có chiều ghi. */
-    return send(res, 200, { dept: user.dept, ...shipPosPublic(user) });
+    if (user.dept === 'ship' && !shipPosKeyOf(user.id)) {
+      try { await recoverShipPosKeys('kiểm tra key của Ship', false); } catch {}
+    }
+    const pub = shipPosPublic(user);
+    return send(res, 200, { dept: user.dept, ...pub,
+      readOnly: user.dept === 'ship' && !pub.hasKey });
+  }
+  /* v2.201226.49 June chốt: Ship chưa có Key POS riêng chỉ xem hồ
+     bằng key đồng bộ. Mọi ghi đơn của chính Ship bị chặn TRƯỚC claim/
+     ảnh/kết quả nên đơn không rời hồ/Đơn của tôi. Admin/Vận đơn vẫn
+     gỡ hộ được; Vận đơn gán cho Ship chưa key bị chặn riêng ở assign. */
+  if (method === 'POST' && user.dept === 'ship'
+      && ['/api/ship-pos/claim', '/api/ship-pos/unclaim',
+        '/api/ship-pos/proof-captured', '/api/ship-pos/bill-photo',
+        '/api/ship-pos/reorder', '/api/ship-pos/confirm',
+        '/api/ship-pos/outcome'].includes(p)) {
+    if (!shipPosKeyOf(user.id)) {
+      try { await recoverShipPosKeys('trước thao tác Ship', false); } catch {}
+    }
+    if (!shipPosKeyOf(user.id))
+      return send(res, 403, { error: 'Chưa có Key POS, liên hệ quản lí.', code: 'SHIP_POS_KEY_REQUIRED' });
   }
   /* ---- LỊCH SỬ GIAO HÀNG + SỐ LIỆU TỪNG SHIP TỪ APP (.15, June
      chốt 21:50 05/12) — thay màn Giao hàng POS phía quản lý.
@@ -28593,6 +28615,12 @@ async function adminRevFlows(tk) {
     if (!ship || ship.dept !== 'ship') return send(res, 400, { error: 'Chỉ gán được cho ship nhà.' });
     const ids = [...new Set((Array.isArray(b.orderIds) ? b.orderIds : []).map(Number).filter(n => isSixDigitPosOrderId(n)))].slice(0, 100);
     if (!ids.length) return send(res, 400, { error: 'Chưa chọn đơn nào.' });
+    if (!shipPosKeyOf(ship.id)) {
+      try { await recoverShipPosKeys('trước khi Vận đơn gán đơn', false); } catch {}
+    }
+    if (!shipPosKeyOf(ship.id)) return send(res, 200, { ok: true, assigned: [],
+      skipped: ids.map(orderId => ({ orderId, reason: 'Chưa có Key POS, liên hệ quản lí.', code: 'SHIP_POS_KEY_REQUIRED' })),
+      ship: { id: ship.id, name: ship.name } });
     const shopId = shipPosShopOf(ship.id);
     const key = posSyncCfg().apiKey || shipPosKeyOf(ship.id) || '';
     if (!key) return send(res, 400, { error: 'Chưa kết nối được hồ đơn — báo Admin.' });
@@ -29516,7 +29544,7 @@ async function adminRevFlows(tk) {
     /* Khẩn cấp: thiếu key riêng vẫn ĐỌC hồ bằng key đồng bộ (chỉ đọc);
        ghi POS vẫn bắt buộc key riêng, thiếu thì hàng chờ Sheet. */
     const apiKey = ownApiKey || (posSyncCfg().apiKey || ''); /* v91: thiếu key riêng vẫn đọc hồ chung bằng key đồng bộ; ghi POS vẫn bắt key riêng ở endpoint ghi */
-    if (!apiKey) return send(res, 200, { connected: false, complete: false, keySource: 'none', shopId: POS_SHOP_VITOT, viewer: { dept: user.dept, ship: viewerShip }, emergency: emergencyActive('ship'), pool: [], packing: [], waiting: [], mine: [], autoReleased: [], exceptions: [], exceptionCount: 0, today: todayKey(), timezone: TZ, owner: { id: keyOwner.id, name: keyOwner.name },
+    if (!apiKey) return send(res, 200, { connected: false, complete: false, keySource: 'none', shopId: POS_SHOP_VITOT, viewer: { dept: user.dept, ship: viewerShip, hasPosKey: !!ownApiKey, readOnly: viewerShip && !ownApiKey }, emergency: emergencyActive('ship'), pool: [], packing: [], waiting: [], mine: [], autoReleased: [], exceptions: [], exceptionCount: 0, today: todayKey(), timezone: TZ, owner: { id: keyOwner.id, name: keyOwner.name },
       message: emergencyActive('ship') ? 'Chưa kết nối được tài khoản POS — vui lòng liên hệ Admin.' : '' });
     try {
       const fiveShipNames = ['Lê Tuấn Sơn','Đỗ Văn Chiến','Nguyễn Bá Dần','Nguyễn Gia Bảo','Nguyễn Xuân Hoàng'];
@@ -29910,7 +29938,7 @@ async function adminRevFlows(tk) {
       const complete = !staleState.stale
         && poolSettled.status === 'fulfilled'
         && packingSettled.status === 'fulfilled';
-      return send(res, 200, { connected: true, complete, keySource: ownApiKey ? 'ship+sync' : 'sync', poolDiag, shopId, viewer: { dept: user.dept, ship: viewerShip },
+      return send(res, 200, { connected: true, complete, keySource: ownApiKey ? 'ship+sync' : 'sync', poolDiag, shopId, viewer: { dept: user.dept, ship: viewerShip, hasPosKey: !!ownApiKey, readOnly: viewerShip && !ownApiKey },
         counts: { packing: packing.length, waiting: waitingCompact.length,
           mine: mineToday.length, exceptions: exceptionCards.length },
         fetchedAt: new Date().toISOString(),
@@ -30054,14 +30082,14 @@ async function adminRevFlows(tk) {
           if (direct) {
             audit(req, user, reserveOnly ? 'Ship POS — giữ đơn thất bại' : 'Ship POS — quét không thấy đơn', `Đơn ${orderId} (shop ${shopId}) · ship ${user.name} · tra trực tiếp: đơn ở trạng thái ${posStatusLabel(direct)}`);
             return send(res, 400, {
-              error: `Đơn đang ở trạng thái ${posStatusLabel(direct)} — Ship chỉ nhận đơn Đang đóng hàng hoặc Chờ chuyển hàng.`,
+              error: 'Sai trạng thái, liên hệ Kho.',
               code: 'ORDER_OTHER_STATUS',
               status: Number(direct.status),
               statusName: posStatusLabel(direct)
             });
           }
           audit(req, user, reserveOnly ? 'Ship POS — giữ đơn thất bại' : 'Ship POS — quét không thấy đơn', `Đơn ${orderId} (shop ${shopId}) · ship ${user.name} · tra trực tiếp: không thấy đơn`);
-          return send(res, 400, { error: 'Không thấy đơn trên POS — đơn có thể đã bị xóa.' });
+          return send(res, 400, { error: 'Sai trạng thái, liên hệ Kho.', code: 'ORDER_OTHER_STATUS' });
           }
         }
       }
@@ -30209,12 +30237,12 @@ async function adminRevFlows(tk) {
            được trong app; không hủy đơn POS. Đã gửi hàng (2) hoặc trạng
            thái khác thì báo rõ, Vận đơn/Admin gỡ hộ để tránh mất dấu. */
         const ownKey = shipPosKeyOf(user.id) || (posSyncCfg().apiKey || '');
-        if (!ownKey) return send(res, 409, { error: 'Chưa kiểm tra được trạng thái POS để hủy giữ — báo Vận đơn/Admin gỡ hộ.' });
+        if (!ownKey) return send(res, 409, { error: 'Sai trạng thái, liên hệ Kho.', code: 'POS_WRONG_STATUS' });
         let card = null;
         try { card = await fetchShipReserveCard(ownKey, Number(target.shopId) || shopId, orderId); }
-        catch (e) { return send(res, 409, { error: 'Chưa kiểm tra được trạng thái POS để hủy giữ: ' + shipPosErrMsg(e) }); }
+        catch (e) { return send(res, 409, { error: 'Sai trạng thái, liên hệ Kho.', code: 'POS_WRONG_STATUS' }); }
         if (!card || ![POS_ST_PACKING, POS_ST_WAITING].includes(Number(card.status))) {
-          return send(res, 409, { error: `Đơn đang ở trạng thái ${card ? posStatusLabel(card) : 'không rõ'} — Ship không tự hủy giữ được nữa, báo Vận đơn/Admin gỡ hộ.`, status: card ? Number(card.status) : null, statusName: card ? posStatusLabel(card) : '' });
+          return send(res, 409, { error: 'Sai trạng thái, liên hệ Kho.', code: 'POS_WRONG_STATUS', status: card ? Number(card.status) : null, statusName: card ? posStatusLabel(card) : '' });
         }
       }
       /* v42: ghi lịch sử hủy giữ TRƯỚC khi xóa claim. Xóa trước,
@@ -30443,9 +30471,9 @@ async function adminRevFlows(tk) {
         else return send(res, 409, { error: 'POS đang lỗi kết nối và app chưa xác nhận được Kho đã đóng xong — ảnh chưa được tính là bằng chứng, hãy bấm Thử lại khi POS thông.', code: 'PROOF_POS_DOWN' });
       }
       if (!proofOffline) {
-        if (!proofCard) return send(res, 400, { error: 'Không thấy đơn trên POS — đơn có thể đã bị xóa.' });
+        if (!proofCard) return send(res, 400, { error: 'Sai trạng thái, liên hệ Kho.', code: 'ORDER_OTHER_STATUS' });
         if (![POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED].includes(Number(proofCard.status))) {
-          return send(res, 409, { error: `Đơn đang ở trạng thái ${posStatusLabel(proofCard)} — chưa xác nhận nhận hàng bằng ảnh được.` });
+          return send(res, 409, { error: 'Sai trạng thái, liên hệ Kho.', code: 'POS_WRONG_STATUS', status: Number(proofCard.status), statusName: posStatusLabel(proofCard) });
         }
       }
     }
@@ -30612,7 +30640,7 @@ async function adminRevFlows(tk) {
           } catch {}
         }
         if (!shipId) { skipped.push({ orderId, reason: 'chưa có Ship giữ đơn' }); continue; }
-        if (!shipPosKeyOf(shipId)) { skipped.push({ orderId, reason: 'Ship chưa có Key POS riêng — chưa xác nhận được (A1)', code: 'SHIP_POS_KEY_REQUIRED' }); continue; }
+        if (!shipPosKeyOf(shipId)) { skipped.push({ orderId, reason: 'Chưa có Key POS, liên hệ quản lí.', code: 'SHIP_POS_KEY_REQUIRED' }); continue; }
         const gate = await shipClaimResultGateLive(held || { shipId, shipName }, { apiKey: shipPosKeyOf(shipId), shopId, orderId, user: { id: shipId, name: shipName } });
         if (gate) { skipped.push({ orderId, reason: gate.error, code: gate.code, posStatus: gate.posStatus }); continue; }
         const at = new Date().toISOString();
@@ -30637,7 +30665,7 @@ async function adminRevFlows(tk) {
     if (isAdmin(user)) return send(res, 403, { error: 'Admin chỉ theo dõi, không xác nhận thay ship.' });
     if (user.dept !== 'ship') return send(res, 403, { error: 'Chỉ tài khoản Giao hàng mới xác nhận được đơn.' });
     const apiKey = shipPosKeyOf(user.id);
-    if (!apiKey) return send(res, 403, { error: 'Bạn chưa có Key POS riêng — chưa xác nhận kết quả được. Báo Admin cài key POS của bạn.', code: 'SHIP_POS_KEY_REQUIRED' }); /* v48 A1 */
+    if (!apiKey) return send(res, 403, { error: 'Chưa có Key POS, liên hệ quản lí.', code: 'SHIP_POS_KEY_REQUIRED' }); /* v48 A1 */
     /* v2.201226.25 June: chỉ cần ghi nhận đơn Ship đã xác nhận để
        đối soát COD/phí ship — thiếu Key POS riêng KHÔNG chặn ghi
        nhận nữa (trước đây chặn 400 ngay đầu, đơn giữ nhiều mà
@@ -30942,7 +30970,7 @@ async function adminRevFlows(tk) {
     if (isAdmin(user)) return send(res, 403, { error: 'Admin chỉ theo dõi, không đặt kết quả thay ship.' });
     if (user.dept !== 'ship') return send(res, 403, { error: 'Chỉ tài khoản Giao hàng mới đặt được kết quả đơn.' });
     const apiKey = shipPosKeyOf(user.id);
-    if (!apiKey) return send(res, 403, { error: 'Bạn chưa có Key POS riêng — chưa xác nhận kết quả được. Báo Admin cài key POS của bạn.', code: 'SHIP_POS_KEY_REQUIRED' }); /* v48 A1 */
+    if (!apiKey) return send(res, 403, { error: 'Chưa có Key POS, liên hệ quản lí.', code: 'SHIP_POS_KEY_REQUIRED' }); /* v48 A1 */
     const b = await readBody(req);
     const orderId = Number(b.orderId);
     if (!Number.isInteger(orderId) || orderId <= 0) return send(res, 400, { error: 'Mã đơn không hợp lệ.' });
