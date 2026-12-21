@@ -14384,6 +14384,24 @@ async function shipPosClaimsSave(claims) {
    kể cả POS còn 8/9 do ghi POS chưa verified hoặc đệm hồ cũ.
    Xóa claim đúng MỘT dòng (không thay toàn bảng từ RAM cũ) để
    thao tác song song không hồi sinh claim đã xóa. */
+/* v82 (June 21/12/2026): giao xong xác nhận rồi không đẩy về hồ.
+   Tombstone kết quả trong RAM: Neon Ship chập chờn/timeout thì
+   tra sổ kết quả lỗi từng trả rỗng (fail-open) + ghi chú Ship trên
+   POS hồi sinh claim, đơn đã xác nhận quay lại hồ/Đơn của tôi.
+   Nay kết quả đã ghi nhớ trong tiến trình thắng mọi lượt tra lỗi;
+   tra sổ thành công cũng nạp tombstone để lượt sau Neon sập vẫn ẩn. */
+const shipOutcomeTombstones = new Map();
+function shipOutcomeRemember(shopId, orderId, shipId) {
+  const oid = Number(orderId); if (!oid) return;
+  shipOutcomeTombstones.set(`${Number(shopId) || 0}:${oid}`,
+    { at: Date.now(), shipId: String(shipId || '') });
+  const cut = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  for (const [k, v] of shipOutcomeTombstones) if (!v || v.at < cut) shipOutcomeTombstones.delete(k);
+  shipPoolCacheEvictOrder(oid);
+}
+function shipOutcomeRemembered(shopId, orderId) {
+  return shipOutcomeTombstones.has(`${Number(shopId) || 0}:${Number(orderId)}`);
+}
 function shipPoolCacheEvictOrder(orderId) {
   try {
     for (const entry of shipPoolCache.values()) {
@@ -14409,7 +14427,8 @@ async function shipClaimDeleteOne(shopId, orderId) {
 }
 async function shipOutcomeOrderIds(shopId, orderIds) {
   const ids = [...new Set((orderIds || []).map(Number).filter(x => x > 0))];
-  if (!ids.length || !dbConfigured('ship') || emergencyActive('ship')) return new Set();
+  const remembered = new Set(ids.filter(id => shipOutcomeRemembered(shopId, id)));
+  if (!ids.length || !dbConfigured('ship') || emergencyActive('ship')) return remembered;
   try {
     await shipHistEnsureReady();
     const res = await dbQuery(
@@ -14425,8 +14444,11 @@ async function shipOutcomeOrderIds(shopId, orderIds) {
         /* v69: kết quả cũ không ẩn đơn POS đã quay lại 8/9 và chưa ai nhận;
            chỉ ẩn khi kết quả còn là sự kiện vòng đời mới nhất. */,
       [Number(shopId) || 0, ids]);
-    return new Set(res.rows.map(r => Number(r.pos_order_id)));
-  } catch (e) { console.error('[ship-pos] tra sổ kết quả lỗi:', e.message); return new Set(); }
+    const found = new Set(res.rows.map(r => Number(r.pos_order_id)));
+    for (const id of found) shipOutcomeRemember(shopId, id, '');
+    for (const id of remembered) found.add(id);
+    return found;
+  } catch (e) { console.error('[ship-pos] tra sổ kết quả lỗi, giữ tombstone đã biết:', e.message); return remembered; }
 }
 async function shipOutcomeRowOf(shopId, orderId) {
   if (!dbConfigured('ship') || emergencyActive('ship')) return null;
@@ -19153,6 +19175,7 @@ async function shipOfflineOutcome({ req, user, shopId, orderId, targetStatus, ou
     if (deliveries.length > 200) deliveries.length = 200;
     await shipDeliveriesSave(deliveries).catch(e => console.error('[ship-pos] ghi bản ghi giao hàng lỗi:', e.message));
   }
+  shipOutcomeRemember(shopId, orderId, user.id); /* v82 */
   audit(req, user, 'Ship POS — xác nhận kết quả (ngoại tuyến, chờ ghi POS)',
     `Đơn ${orderId} (shop ${shopId}): ${user.name} bấm ${label} — app ghi nhận ngay giờ bấm + đối soát, POS ghi nền/hàng chờ, Ship không chờ POS${reason ? ' · Lý do: ' + reason : ''}`);
   shipPosQueueReplaySoon(); /* v2.201226.3: tự ghi bù ngay, không chờ thao tác khác */
@@ -21177,6 +21200,11 @@ async function shipNoteOwnerRepair(shopId, cards, claims) {
     if (!info) continue;
     byOrder.set(orderId, info);
     if (!info.owner) continue;
+    /* v82: đơn đã có kết quả (tombstone) hoặc Neon Ship đang sập
+       (không tra được sổ kết quả) thì ghi chú Ship chỉ ẩn khỏi hồ
+       chung, tuyệt đối không hồi sinh claim/Đơn của tôi. */
+    if (shipOutcomeRemembered(shopId, orderId) || emergencyActive('ship')
+        || (typeof deptDown !== 'undefined' && deptDown.ship && deptDown.ship.active)) continue;
     const key = shipPosClaimKey(shopId, orderId);
     const cur = claims[key];
     if (cur && shipClaimOwnedBy(cur, info.owner)) continue;
@@ -30239,6 +30267,8 @@ async function adminRevFlows(tk) {
       /* v23: claim của đơn đã có kết quả là claim ma — xóa đúng
          dòng và loại khỏi Đơn của tôi, bất kể POS còn trạng thái nào. */
       {
+        /* v82: tombstone kết quả loại claim ma ngay cả khi Neon Ship sập. */
+        myClaims = myClaims.filter(c => !shipOutcomeRemembered(shopId, c.orderId));
         const doneIds = await shipOutcomeOrderIds(shopId, myClaims.map(c => c.orderId));
         if (doneIds.size) {
           for (const c of myClaims.filter(c => doneIds.has(Number(c.orderId))))
@@ -31374,6 +31404,7 @@ async function adminRevFlows(tk) {
         const at = new Date().toISOString();
         let verified = null;
         const row = await shipHistRecordConfirm({ shopId, orderId, shipId, shipName, at, card, heldClaim: held, geo: null });
+        shipOutcomeRemember(shopId, orderId, shipId); /* v82 */
         if (row) {
           await shipHistPatch(row.id, { pos_queue_status: 'pending', pos_queue_outcome_status: POS_ST_RECEIVED, pos_queue_outcome_at: at, pos_queue_at: at, pos_queue_next_at: '', pos_queue_last_error: '' }).catch(() => {});
         }
@@ -31573,6 +31604,7 @@ async function adminRevFlows(tk) {
          COD/phí từ thẻ sau update POS (không đọc lại được thì thẻ
          trước update). Confirm không claim vẫn có dòng riêng. */
       const confRow = await shipHistRecordConfirm({ shopId, orderId, shipId: user.id, shipName: user.name, at: confirmedAt, card: backCard || cur, heldClaim: held || null, geo });
+      shipOutcomeRemember(shopId, orderId, user.id); /* v82 */
       /* v185: ĐÃ NHẬN vào Đối soát ngay (trước chỉ hàng chờ ghi bù
          mới upsert, đường trực tuyến chờ đồng bộ POS). */
       if (confRow) await shipReconcileUpsert(confRow, POS_ST_RECEIVED).catch(e => console.error('[doi-soat] ghi ĐÃ NHẬN lỗi:', e.message));
@@ -31850,6 +31882,7 @@ async function adminRevFlows(tk) {
       if (claims[claimKey]) { delete claims[claimKey]; await shipClaimDeleteOne(shopId, orderId); /* v23 xóa đúng dòng, không thay toàn bảng */ }
       const at = new Date().toISOString();
       const ocRow = await shipHistRecordOutcome({ shopId, orderId, shipId: user.id, shipName: user.name, at, card: backCard || cur, targetStatus: oc.status, heldClaim: held || null, reason, geo });
+      shipOutcomeRemember(shopId, orderId, user.id); /* v82 */
       if (ocRow) await shipReconcileUpsert(ocRow, oc.status).catch(e => console.error('[doi-soat] ghi kết quả ship lỗi:', e.message));
       posDownClear();
       if (ocRow) await shipPosQueueCloseAfterOnline(ocRow.id, user.name);
