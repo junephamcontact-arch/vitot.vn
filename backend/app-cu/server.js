@@ -25466,15 +25466,17 @@ async function adminRevFlows(tk) {
     await attNotify([target.name], user.name, `Lượt chấm ${action === 'in' ? 'vào' : 'ra'} lúc ${hm} ngày ${attFmtD(date)} của bạn đã được Admin xóa. Lý do: ${reason}. Giờ làm và cờ liên quan đã tính lại.`);
     return send(res, 200, { ok: true, deleted: { name: target.name, dept: target.dept, date, action, hm }, record: { name: target.name, dept: target.dept, date, in: rec.in || '', out: rec.out || '' }, recalc });
   }
-  /* .97 (June chốt 09:42 12/12/2026): bảng Nhân viên đang làm phía
-     Admin — ai đã chấm vào hôm nay và chưa chấm ra, mọi bộ phận.
-     Chỉ Admin xem; Sale/giám sát gọi thẳng API bị 403. */
+  /* v2.201226.39 (June 21/12/2026): bảng chấm công hôm nay của
+     quản lí giữ cả người ĐÃ RA CA tới hết ngày, không biến mất khi
+     kết thúc. Mỗi dòng kèm vào/ra, trạng thái, giờ làm, bằng chứng
+     vị trí/thiết bị và cờ lỗi/gian lận hôm nay để quản lí đối chiếu.
+     Endpoint giữ tên working-now để client cũ không vỡ. */
   if (p === '/api/att/working-now' && method === 'GET') {
     const qDept = String(url.searchParams.get('dept') || '').trim();
     const dept = qDept || defaultWorkDeptU(user);
     if ((dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept))
         || !(isAdminLikeU(user) || user.dept === 'hcns' || canSuperviseWorkDeptU(user, dept)))
-      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, HCNS, Admin hoặc Giám đốc mới xem bảng nhân viên đang làm được.' });
+      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, HCNS, Admin hoặc Giám đốc mới xem bảng chấm công hôm nay được.' });
     const tk = todayKey();
     const pNow = nowParts();
     const nowMin = Number(pNow.hour) * 60 + Number(pNow.minute);
@@ -25483,22 +25485,96 @@ async function adminRevFlows(tk) {
       const m = String(v || '').match(/(\d{1,2}):(\d{2})/);
       return m ? `${m[1].padStart(2, '0')}:${m[2]}` : '';
     };
-    const seenWorking = new Set();
+    const evByName = new Map();
+    for (const e of attEvidence()) {
+      if (!e || e.date !== tk || e.deletedAt || !staffByName.has(e.name)) continue;
+      if (!evByName.has(e.name)) evByName.set(e.name, []);
+      evByName.get(e.name).push(e);
+    }
+    const flagsByName = new Map();
+    for (const f of attFlags()) {
+      if (!f || f.date !== tk || f.status === 'cancelled' || !staffByName.has(f.name)) continue;
+      if (!flagsByName.has(f.name)) flagsByName.set(f.name, []);
+      flagsByName.get(f.name).push(f);
+    }
+    const scheduleRegs = parseScheduleRegs(saleScheduleList());
+    const cfg = attCfg();
+    const seen = new Set();
     const rows = attendanceList()
-      .filter(r => r && parseDateKey(r.date) === tk && hmOf(r.in) && !hmOf(r.out)
-        && staffByName.has(r.name) && !seenWorking.has(r.name)
-        && seenWorking.add(r.name))
+      .filter(r => r && parseDateKey(r.date) === tk && (hmOf(r.in) || hmOf(r.out))
+        && staffByName.has(r.name) && !seen.has(r.name) && seen.add(r.name))
       .map(r => {
         const s = staffByName.get(r.name);
-        const inHm = hmOf(r.in);
-        const elapsedMin = Math.max(0, nowMin - hmToMin(inHm));
+        const inHm = hmOf(r.in), outHm = hmOf(r.out);
+        const modeInfo = attModeOf(r.name, tk);
+        const reg = scheduleRegs.get(r.name + '|' + tk) || '';
+        const shift = modeInfo.mode === 'off' ? null : attShiftFor(cfg, r.name, reg);
+        const status = inHm && outHm ? 'completed' : inHm ? 'working' : 'missing_in';
+        const rawMin = inHm && outHm ? Math.max(0, hmToMin(outHm) - hmToMin(inHm)) : 0;
+        const workMin = rawMin ? Math.max(0, rawMin - attPenaltyMin(r.name, tk, rawMin)) : 0;
+        const elapsedMin = inHm ? Math.max(0, (outHm ? hmToMin(outHm) : nowMin) - hmToMin(inHm)) : 0;
+        const evs = (evByName.get(r.name) || []).slice()
+          .sort((a, b) => String(a.hm || '').localeCompare(String(b.hm || '')));
+        const flags = (flagsByName.get(r.name) || []).slice()
+          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+        const loc = attLocSummary(r.name, tk);
+        const locLines = evs.map(e => {
+          const action = e.action === 'in' ? 'Vào' : e.action === 'out' ? 'Ra' : 'Chấm';
+          const bits = [e.detail || ''];
+          if (e.deviceLabel) bits.push('Thiết bị: ' + e.deviceLabel);
+          else if (e.deviceStatus) bits.push('Thiết bị: ' + e.deviceStatus);
+          return `${action} ${e.hm || '—'}: ${bits.filter(Boolean).join(' · ')}`;
+        });
+        if (loc && loc.points) {
+          const bits = [`${loc.points} điểm vị trí trong ca`];
+          if (loc.lastHm) bits.push('điểm cuối ' + loc.lastHm);
+          if (loc.maxDriftM != null) bits.push('lệch xa nhất ' + (loc.maxDriftM >= 1000 ? (loc.maxDriftM / 1000).toFixed(1) + ' km' : loc.maxDriftM + 'm'));
+          if (loc.checksTotal) bits.push(`kiểm tra vị trí ${loc.checksDone}/${loc.checksTotal}` + (loc.checksMissed ? `, lỡ ${loc.checksMissed}` : '') + (loc.checksDue ? `, đang chờ ${loc.checksDue}` : ''));
+          if (loc.gpsOffSince) bits.push('mất tín hiệu từ ' + loc.gpsOffSince);
+          if (loc.ipChanged) bits.push('đổi mạng trong ca');
+          locLines.push(bits.join(' · '));
+        }
+        const errLines = [];
+        if (!inHm && outHm) errLines.push('Có giờ ra nhưng thiếu giờ vào ca.');
+        for (const e of evs) if (e.verdict === 'fail')
+          errLines.push(`Bằng chứng ${e.action === 'in' ? 'vào' : e.action === 'out' ? 'ra' : 'chấm'} ${e.hm || ''} không đạt: ${e.detail || ''}`.trim());
+        for (const f of flags) {
+          const st = f.status === 'open' ? 'Chờ xử lí' : f.status === 'approved' ? 'Đã duyệt' : f.status || '';
+          errLines.push(`${f.label || f.type || 'Cờ chấm công'}${st ? ' (' + st + ')' : ''}: ${f.evidence || ''}`.trim());
+        }
+        for (const d of (Array.isArray(r.deletedPunches) ? r.deletedPunches : []))
+          errLines.push(`Admin đã xóa lượt ${d.action === 'in' ? 'vào' : 'ra'} ${d.hm || ''}${d.reason ? ': ' + d.reason : ''}`);
         return {
           name: r.name, boPhan: s.boPhan || '', dept: s.dept || '', role: s.role || '',
-          mode: attModeOf(r.name, tk).mode, in: inHm, out: '', elapsedMin
+          mode: modeInfo.mode, reg,
+          shiftLabel: modeInfo.mode === 'off' ? 'OFF' : reg === 'P' ? 'Nghỉ phép' : reg === 'Đ' ? 'Nghỉ đột xuất' : (shift ? shift.label : ''),
+          in: inHm, out: outHm, status, elapsedMin, workMin,
+          location: locLines.join('\n'), locLines,
+          error: errLines.join('\n'), errLines,
+          openFlags: flags.filter(f => f.status === 'open').length,
+          evidence: evs.map(e => ({ action: e.action, hm: e.hm || '', verdict: e.verdict || '', detail: e.detail || '', deviceLabel: e.deviceLabel || '', deviceStatus: e.deviceStatus || '' })),
+          flags: flags.map(f => ({ type: f.type || '', label: f.label || '', status: f.status || '', evidence: f.evidence || '' })),
+          locSummary: loc
         };
       })
-      .sort((a, b) => String(a.in).localeCompare(String(b.in)) || a.name.localeCompare(b.name, 'vi'));
-    return send(res, 200, { date: tk, at: `${pNow.hour}:${pNow.minute}`, rows });
+      .sort((a, b) => {
+        const rank = x => x.status === 'working' ? 0 : x.status === 'completed' ? 1 : 2;
+        return rank(a) - rank(b)
+          || (a.status === 'completed'
+            ? String(b.out).localeCompare(String(a.out))
+            : String(a.in || a.out).localeCompare(String(b.in || b.out)))
+          || a.name.localeCompare(b.name, 'vi');
+      });
+    return send(res, 200, {
+      date: tk, at: `${pNow.hour}:${pNow.minute}`, rows,
+      counts: {
+        total: rows.length,
+        working: rows.filter(r => r.status === 'working').length,
+        completed: rows.filter(r => r.status === 'completed').length,
+        missingIn: rows.filter(r => r.status === 'missing_in').length,
+        openFlags: rows.reduce((n, r) => n + (r.openFlags || 0), 0)
+      }
+    });
   }
   /* v3.23: ghi vị trí trong ca online + xác nhận kiểm tra ngẫu nhiên. */
   if (p === '/api/att/loc-status' && method === 'GET') {
