@@ -52,7 +52,7 @@
     /* Chữ demo/snapshot còn sót trong đoạn phụ: bỏ cả đoạn,
        trừ cảnh báo thao tác thật. */
     root.querySelectorAll(
-      "#content p,#content .admin-note,#content .report-note")
+      "p,.admin-note,.report-note")
       .forEach(function(el){
         var t=txt(el);
         if(/Dữ liệu demo|snapshot 15\/12|chỉ để xem bố cục/i.test(t)
@@ -60,21 +60,40 @@
           el.remove();
       });
     root.querySelectorAll(
-      "#content li,#content tr,#content .row,#content .item-card")
+      "li,tr,.row,.item-card")
       .forEach(function(el){
         if(/Nhãn nguồn dữ liệu bị tắt|Dữ liệu thật chỉ có snapshot|Dữ liệu thật kèm thời điểm/i
           .test(txt(el)))el.remove();
       });
   }
-  var queued=false;
-  function schedule(){
+  var queued=false,pendingRoots=[];
+  var RELEVANT=".src-tag,.vt-rchart-head-txt,.vt-order-chart-head,"
+    +".vt-rchart-note,.vt-rchart-empty,.panel-head,.page-head,"
+    +".cfg-text,.ov-sub,.login-slogan,.admin-note,.report-note";
+  function schedule(roots){
+    if(roots)pendingRoots=pendingRoots.concat(roots);
     if(queued)return;queued=true;
-    requestAnimationFrame(function(){queued=false;clean(document);});
+    requestAnimationFrame(function(){
+      queued=false;var list=pendingRoots;pendingRoots=[];
+      if(!list.length){clean(document);return;}
+      list.forEach(function(r){if(r&&r.isConnected!==false)clean(r);});
+    });
   }
   if(document.readyState==="loading")
-    document.addEventListener("DOMContentLoaded",schedule);
+    document.addEventListener("DOMContentLoaded",function(){schedule();});
   else schedule();
-  new MutationObserver(schedule).observe(document.documentElement,
-    {childList:true,subtree:true});
+  /* v72: chỉ quét node mới liên quan, không quét toàn trang
+     sau mỗi toast/render nền gây giật/nháy. */
+  new MutationObserver(function(records){
+    var roots=[];
+    records.forEach(function(rec){
+      Array.prototype.forEach.call(rec.addedNodes||[],function(n){
+        if(n.nodeType!==1)return;
+        if(n.matches&&n.matches(RELEVANT))roots.push(n);
+        else if(n.querySelector&&n.querySelector(RELEVANT))roots.push(n);
+      });
+    });
+    if(roots.length)schedule(roots);
+  }).observe(document.documentElement,{childList:true,subtree:true});
   window.__vtCleanSubtext=clean;
 })();

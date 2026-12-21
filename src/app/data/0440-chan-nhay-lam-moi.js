@@ -13,7 +13,7 @@
    - Dữ liệu không đổi đã bị chặn ở nguồn (0394 so chữ ký
      dataset/workflow/settings, 0418/0425 so chữ ký poll).
    - Vẽ lại nền cùng màn được gộp (coalesce): tối đa 1 lượt
-     trong 1,2 giây, nhiều lượt dồn thành một lượt cuối.
+     trong 120ms, nhiều lượt dồn thành một lượt cuối.
    - Đang mở hộp thoại hoặc đang gõ trong ô nhập: hoãn vẽ lại
      nền tới khi đóng hộp/rời ô, không giật màn dưới tay.
    - Thao tác của người dùng (bấm/gõ trong 1 giây) và chuyển
@@ -22,7 +22,7 @@
      ngay ở lõi render (0086 so chuỗi HTML), không thay DOM.
    ============================================================ */
 (function(){
-  var THROTTLE_MS=1200, GESTURE_MS=1000;
+  var THROTTLE_MS=120, GESTURE_MS=1000;
   var lastGestureAt=0, lastRenderAt=0, lastKey="";
   var pendingOpts=null, pendingTimer=null;
   var diag={executed:0,coalesced:0,deferred:0,navSkipped:0};

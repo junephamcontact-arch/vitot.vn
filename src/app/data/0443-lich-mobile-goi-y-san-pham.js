@@ -246,8 +246,15 @@
     },30);
   }
   if(window.MutationObserver&&document.body){
-    new MutationObserver(queueEnhance).observe(document.body,
-      {childList:true,subtree:true});
+    new MutationObserver(function(records){
+      var hit=records.some(function(rec){
+        return Array.prototype.some.call(rec.addedNodes||[],function(n){
+          return n.nodeType===1&&((n.matches&&n.matches(".vt-schedule-v37"))
+            ||(n.querySelector&&n.querySelector(".vt-schedule-v37"))
+            ||(n.closest&&n.closest(".vt-schedule-v37")));});
+      });
+      if(hit)queueEnhance();
+    }).observe(document.body,{childList:true,subtree:true});
   }
   var lastMobile=window.innerWidth<=767;
   window.addEventListener("resize",function(){

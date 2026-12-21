@@ -15,7 +15,7 @@
   var weighSig="",notifSig="",weighBusy=false,notifBusy=false,remindMs=30000,lastNotifAt=0,
     submitBusy=false,ackBusy={},prevLines={},seenUnacked={},
     lastSpeakAt=0,firstWeigh=true,firstNotif=true,audioReady=false,pendingWeigh=[],
-    weighRev=0,lastHeartbeatAt=0,notifLoadSeq=0;
+    weighRev=0,lastHeartbeatAt=0,notifLoadSeq=0,notifAgain=false;
   function me(){return window.VITOT_AUTH_USER||{};}
   function authed(){return document.body.classList.contains("authed")
     &&window.vitotApiFetch;}
@@ -200,14 +200,16 @@
     return unread;
   }
   function loadNotifs(force){
-    if(!authed()||notifBusy)return Promise.resolve();
+    if(!authed())return Promise.resolve();
+    if(notifBusy){if(force)notifAgain=true;return Promise.resolve();}
     if(!force&&Date.now()-lastNotifAt<10000)return Promise.resolve();
     lastNotifAt=Date.now();notifBusy=true;
     var seq=++notifLoadSeq;
     return window.vitotApiFetch("/api/legacy/messages")
       .then(function(j){if(seq===notifLoadSeq)return applyMessages(j);})
       .catch(function(){})
-      .then(function(){notifBusy=false;});
+      .then(function(){notifBusy=false;
+        if(notifAgain){notifAgain=false;loadNotifs(true);}});
   }
   function markReadAll(){
     var list=notifListRef();
@@ -643,8 +645,15 @@
   });
   window.addEventListener("focus",start);
   var ackInjectQueued=false;
-  new MutationObserver(function(){
-    if(ackInjectQueued)return;ackInjectQueued=true;
+  new MutationObserver(function(records){
+    if(ackInjectQueued)return;
+    var hit=records.some(function(rec){
+      return Array.prototype.some.call(rec.addedNodes||[],function(n){
+        return n.nodeType===1&&((n.matches&&n.matches(".weigh-ticket"))
+          ||(n.querySelector&&n.querySelector(".weigh-ticket")));});
+    });
+    if(!hit)return;
+    ackInjectQueued=true;
     requestAnimationFrame(function(){ackInjectQueued=false;
       injectAckButtons();});
   }).observe(document.body,{childList:true,subtree:true});

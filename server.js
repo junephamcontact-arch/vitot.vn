@@ -7417,14 +7417,48 @@ function resolvePublicFile(pathname) {
   return candidate;
 }
 
-function cacheControl(filePath) {
+function cacheControl(filePath, reqUrl) {
   if (filePath === INDEX_FILE) return 'no-cache';
   /* v2.201226.25: service worker/manifest không cache dài, bản mới tới máy ngay. */
   if (/[/\\](sw\.js|manifest\.webmanifest)$/.test(filePath)) return 'no-cache';
   if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+    /* v72: app.js/app.css có ?v=<hash nội dung> nên cache
+       immutable 1 năm an toàn; bản mới đổi hash là URL mới. */
+    if (/[?&]v=[a-f0-9]{8,}/i.test(String(reqUrl || '')))
+      return 'public, max-age=31536000, immutable';
     return 'public, max-age=86400, stale-while-revalidate=604800';
   }
   return 'public, max-age=3600';
+}
+/* v72: nén sẵn app.js/app.css một lần, giữ trong RAM theo ETag;
+   trước đây mỗi lượt tải nén gzip lại 3,2MB JS từ đầu. */
+const compressedStaticCache = new Map();
+function compressedStatic(filePath, etag, encoding) {
+  const key = filePath + '|' + etag + '|' + encoding;
+  let hit = compressedStaticCache.get(key);
+  if (hit) return hit;
+  hit = fs.promises.readFile(filePath).then(buf => new Promise((resolve, reject) => {
+    const done = (err, out) => err ? reject(err) : resolve(out);
+    if (encoding === 'br')
+      zlib.brotliCompress(buf, { params: {
+        [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } }, done);
+    else zlib.gzip(buf, { level: 6 }, done);
+  })).catch(err => { compressedStaticCache.delete(key); throw err; });
+  compressedStaticCache.set(key, hit);
+  while (compressedStaticCache.size > 24)
+    compressedStaticCache.delete(compressedStaticCache.keys().next().value);
+  return hit;
+}
+function warmCompressedStatic() {
+  for (const name of ['app.js', 'app.css']) {
+    const file = path.join(PUBLIC_DIR, 'assets', name);
+    fs.stat(file, (err, stat) => {
+      if (err || !stat.isFile()) return;
+      const etag = `W/"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+      compressedStatic(file, etag, 'br').catch(() => {});
+      compressedStatic(file, etag, 'gzip').catch(() => {});
+    });
+  }
 }
 
 function serveFile(req, res, filePath, stat) {
@@ -7432,7 +7466,7 @@ function serveFile(req, res, filePath, stat) {
   const etag = `W/"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
   const headers = {
     'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-    'Cache-Control': cacheControl(filePath),
+    'Cache-Control': cacheControl(filePath, req.url),
     ETag: etag,
     'Last-Modified': stat.mtime.toUTCString(),
     'X-Content-Type-Options': 'nosniff',
@@ -7444,13 +7478,22 @@ function serveFile(req, res, filePath, stat) {
     res.end();
     return;
   }
-  const acceptsGzip = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
-  if (acceptsGzip && COMPRESSIBLE.has(ext) && stat.size > 1024) {
-    headers['Content-Encoding'] = 'gzip';
-    headers.Vary = 'Accept-Encoding';
-    res.writeHead(200, headers);
-    if (req.method === 'HEAD') { res.end(); return; }
-    fs.createReadStream(filePath).pipe(zlib.createGzip()).pipe(res);
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  const encoding = /\bbr\b/.test(acceptEncoding) ? 'br'
+    : /\bgzip\b/.test(acceptEncoding) ? 'gzip' : '';
+  if (encoding && COMPRESSIBLE.has(ext) && stat.size > 1024) {
+    compressedStatic(filePath, etag, encoding).then(buf => {
+      headers['Content-Encoding'] = encoding;
+      headers.Vary = 'Accept-Encoding';
+      headers['Content-Length'] = buf.length;
+      res.writeHead(200, headers);
+      res.end(req.method === 'HEAD' ? undefined : buf);
+    }).catch(() => {
+      headers['Content-Length'] = stat.size;
+      res.writeHead(200, headers);
+      if (req.method === 'HEAD') { res.end(); return; }
+      fs.createReadStream(filePath).pipe(res);
+    });
     return;
   }
   headers['Content-Length'] = stat.size;
@@ -8115,6 +8158,7 @@ if (PARENT_BACKGROUND) {
 startLegacyBackend();
 initConnStore().catch(() => {}).finally(() => {
   server.listen(PORT, HOST, () => {
+    warmCompressedStatic();
     console.log(`Vitot Web Service đang chạy tại http://${HOST}:${PORT}`);
     console.log(`Health check: http://${HOST}:${PORT}/healthz`);
   });

@@ -148,14 +148,16 @@
     }
     else if(scope==="promos"){fn=window.vitotLoadPromos;arg=true;}
     else if(scope==="schedule"){
-      var schain=Promise.resolve();
+      /* v72: chính sách + lịch + OT chạy song song nền, không
+         cộng dồn thời gian chờ; render gộp ở lớp chống nháy. */
+      var sjobs=[];
       if(typeof window.vitotLoadSchedulePolicy==="function")
-        schain=schain.then(function(){return window.vitotLoadSchedulePolicy(true);});
+        sjobs.push(Promise.resolve(window.vitotLoadSchedulePolicy(true)));
       if(typeof window.vitotReloadData==="function")
-        schain=schain.then(function(){return window.vitotReloadData("schedule");});
+        sjobs.push(Promise.resolve(window.vitotReloadData("schedule")));
       if(typeof window.vitotReloadSaleStandard==="function")
-        schain=schain.then(function(){return window.vitotReloadSaleStandard();});
-      return schain;}
+        sjobs.push(Promise.resolve(window.vitotReloadSaleStandard()));
+      return Promise.all(sjobs);}
     else if(scope==="attendance"){
       fn=window.vitotReloadWorkingAttendance;}
     else if(scope==="default-shifts"){
@@ -172,12 +174,12 @@
       return Promise.all(rjobs);
     }
     else if(scope==="sale"){
-      var saleChain=Promise.resolve();
+      var saleJobs=[];
       if(typeof window.vitotReloadSaleStandard==="function")
-        saleChain=saleChain.then(function(){return window.vitotReloadSaleStandard();});
+        saleJobs.push(Promise.resolve(window.vitotReloadSaleStandard()));
       if(typeof window.vitotReloadData==="function")
-        saleChain=saleChain.then(function(){return window.vitotReloadData("sale");});
-      return saleChain;}
+        saleJobs.push(Promise.resolve(window.vitotReloadData("sale")));
+      return Promise.all(saleJobs);}
     else if(scope==="cod"||scope==="connections"){
       if(scope==="connections"
           &&typeof window.vitotReloadConnections==="function")

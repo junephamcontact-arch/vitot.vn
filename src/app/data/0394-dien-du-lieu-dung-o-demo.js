@@ -2047,10 +2047,12 @@
     return keys;
   }
   var loadQueued=false,retryTimer=null,loadPromise=null;
-  function queueLoad(sel){
-    if(loadQueued===true)return; /* full đã xếp: thắng mọi selective */
-    if(!sel){loadQueued=true;return;}
-    if(!loadQueued)loadQueued={keys:[],workflow:false,settings:false};
+  function queueLoad(sel,serverForce){
+    if(loadQueued&&loadQueued.full){
+      loadQueued.serverForce=loadQueued.serverForce||!!serverForce;return;}
+    if(!sel){loadQueued={full:true,serverForce:!!serverForce};return;}
+    if(!loadQueued)loadQueued={keys:[],workflow:false,settings:false,serverForce:false};
+    if(serverForce)loadQueued.serverForce=true;
     (sel.keys||[]).forEach(function(k){
       if(loadQueued.keys.indexOf(k)<0)loadQueued.keys.push(k);});
     loadQueued.workflow=loadQueued.workflow||!!sel.workflow;
@@ -2060,7 +2062,8 @@
     if(!loadQueued)return;
     var q=loadQueued;loadQueued=false;
     setTimeout(function(){
-      if(q===true)load(true);else load(true,q);},0);
+      if(q.full)load(true,null,!!q.serverForce);
+      else load(true,q,!!q.serverForce);},0);
   }
   /* load(force): full như cũ. load(true,sel): selective — chỉ kéo
      đúng dataset sel.keys (+workflow/settings nếu sel yêu cầu),
@@ -2073,10 +2076,10 @@
       detail:{ok:!!ok,initial:!!initial,dept:state.dept,
         screen:state.screen}}));}catch(e){}
   }
-  function load(force,sel){
+  function load(force,sel,serverForce){
     if(!document.body.classList.contains("authed"))return Promise.resolve();
     if(sel&&!Object.keys(datasets).length)sel=null; /* chưa full: nạp đủ */
-    if(loading){if(force)queueLoad(sel||null);
+    if(loading){if(force)queueLoad(sel||null,serverForce);
       return loadPromise||Promise.resolve();}
     if(!sel&&!force&&loadedDept===state.dept&&Date.now()-loadedAt<TTL){
       fillKpis(); enhanceTables(); signalDataReady(true,true);
@@ -2101,25 +2104,47 @@
         &&userAtStart===String((window.VITOT_AUTH_USER||{}).id||"")
         &&document.body.classList.contains("authed");
     }
+    /* v72: dữ liệu chạy nền, màn cũ đứng nguyên; các nguồn về
+       gần nhau chỉ vẽ MỘT lượt gộp, dữ liệu giống hệt không
+       áp/vẽ lại. Lượt chốt cuối không lặp apply/render của
+       nguồn đã hiện trước. */
+    function sigOf(v){try{return JSON.stringify(v==null?null:v);}catch(e){return "";}}
+    function datasetSig72(d){return d?sigOf([d.rows||null,d.rowsByTable||null,
+      d.totalRows||0,d.orders||0,d.missing?1:0]):"";}
+    var earlyAppliedKeys={},earlyWorkflowApplied=false;
+    var earlyChanged=false,renderTimer72=0,renderDone72=false;
+    function scheduleRender72(){
+      if(renderTimer72)return;
+      renderTimer72=setTimeout(function(){
+        renderTimer72=0;renderDone72=true;
+        if(!sameIdentity())return;
+        if(typeof renderNav==="function")renderNav();
+        renderScreen({preserve:true});
+      },90);
+    }
     var dataPromise=keys.length
-      ?window.vitotApiFetch("/api/data?compact=1&keys="+encodeURIComponent(keys.join(","))+(force?"&force=1":""))
+      ?window.vitotApiFetch("/api/data?compact=1&keys="+encodeURIComponent(keys.join(","))+(serverForce?"&force=1":""))
         .catch(function(){return null;})
       :Promise.resolve(null);
     dataPromise.then(function(res){
       if(!sameIdentity()||!res||!res.datasets)return;
-      var fresh={};
+      var fresh={},changed={};
       keys.forEach(function(k){
         var d=res.datasets[k];
         if(!d||d.missing)return;
         if(d.rowsByTable&&(!Array.isArray(d.rows)||!d.rows.length))
           d.rows=Object.keys(d.rowsByTable).reduce(function(a,t){
             return a.concat(d.rowsByTable[t]||[]);},[]);
+        if(initialLoad||datasetSig72(datasets[k])!==datasetSig72(d))
+          changed[k]=1;
         datasets[k]=d; fresh[k]=1;
       });
       if(!Object.keys(fresh).length)return;
-      applyAll({keys:fresh,workflow:false});
-      if(typeof renderNav==="function")renderNav();
-      renderScreen({preserve:true});
+      if(Object.keys(changed).length){
+        applyAll({keys:changed,workflow:false});
+        Object.keys(changed).forEach(function(k){earlyAppliedKeys[k]=1;});
+        earlyChanged=true;scheduleRender72();
+      }
       signalDataReady(true,initialLoad);
     });
     var workflowPromise=(!sel||sel.workflow)
@@ -2128,10 +2153,13 @@
       :Promise.resolve(null);
     workflowPromise.then(function(res){
       if(!sameIdentity()||!res)return;
+      var changed=initialLoad||sigOf(workflow)!==sigOf(res);
       workflow=res;
-      applyAll({keys:{},workflow:true});
-      if(typeof renderNav==="function")renderNav();
-      renderScreen({preserve:true});
+      if(changed){
+        applyAll({keys:{},workflow:true});
+        earlyWorkflowApplied=true;earlyChanged=true;
+        scheduleRender72();
+      }
     });
     loadPromise=Promise.all([
       dataPromise,
@@ -2222,10 +2250,13 @@
          workflow lỗi cũng vậy. Không có phần mới thì giữ nguyên
          DOM đang hiện, không vẽ lại thành trống. */
       var hasFresh=Object.keys(freshKeys).length>0||workflowOk;
-      /* Lượt đầu vẫn áp/vẽ như cũ; lượt sau dữ liệu không đổi
-         thì giữ nguyên DOM, không nháy. */
-      if(hasFresh&&(dataChanged||initialLoad))
-        applyAll({keys:freshKeys,workflow:workflowOk});
+      var unappliedKeys={};
+      Object.keys(freshKeys).forEach(function(k){
+        if(!earlyAppliedKeys[k])unappliedKeys[k]=1;});
+      var unappliedWorkflow=workflowOk&&!earlyWorkflowApplied;
+      if((Object.keys(unappliedKeys).length||unappliedWorkflow)
+          &&(dataChanged||initialLoad||earlyChanged))
+        applyAll({keys:unappliedKeys,workflow:unappliedWorkflow});
       var sysSet=res[2];
       var settingsSigBefore="";
       try{settingsSigBefore=JSON.stringify(
@@ -2276,10 +2307,10 @@
       try{settingsChanged=!!sysSet&&settingsSigBefore!==JSON.stringify(
         [state.settings||null,state.ipAllowlist||null,
          state.khoSettings||null]);}catch(e){}
-      if(initialLoad||dataChanged||settingsChanged){
-        if(typeof renderNav==="function")renderNav();
-        renderScreen({preserve:true});
-      }
+      if(settingsChanged||Object.keys(unappliedKeys).length
+          ||unappliedWorkflow
+          ||(initialLoad&&!renderDone72&&!renderTimer72))
+        scheduleRender72();
       signalDataReady(hasFresh||!!sysSet,initialLoad);
     }).catch(function(){
       /* Lỗi bất ngờ cũng giữ nguyên màn/dữ liệu đang hiện. */
@@ -2310,25 +2341,27 @@
     cod:{keys:["db.ship"],workflow:true},
     connections:{keys:[],settings:true}
   };
-  window.vitotReloadData=function(scope){
+  window.vitotReloadData=function(scope,opts){
+    var serverForce=!!(opts&&opts.force);
     if(scope==null||scope===""||scope==="all"||scope===true)
-      return load(true);
+      return load(true,null,serverForce);
     if(Array.isArray(scope)){
       var ks=scope.filter(function(k){
         return /^[a-z]+\.[a-z-]+$/.test(String(k||""));});
-      return ks.length?load(true,{keys:ks}):load(true);
+      return ks.length?load(true,{keys:ks},serverForce):load(true,null,serverForce);
     }
     if(typeof scope==="object"){
       var ok=(scope.keys||[]).filter(function(k){
         return /^[a-z]+\.[a-z-]+$/.test(String(k||""));});
       if(ok.length||scope.workflow||scope.settings)
         return load(true,{keys:ok,workflow:!!scope.workflow,
-          settings:!!scope.settings});
-      return load(true);
+          settings:!!scope.settings},serverForce);
+      return load(true,null,serverForce);
     }
     var sel=RELOAD_SCOPES[String(scope)];
     return sel?load(true,{keys:sel.keys.slice(),
-      workflow:!!sel.workflow,settings:!!sel.settings}):load(true);
+      workflow:!!sel.workflow,settings:!!sel.settings},serverForce)
+      :load(true,null,serverForce);
   };
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(function(){load(false);});
   var obs=new MutationObserver(function(){

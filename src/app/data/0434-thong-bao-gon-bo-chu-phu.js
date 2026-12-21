@@ -99,16 +99,32 @@
       if(t.length>90&&!KEEP.test(t))el.textContent="";
     });
   }
-  var queued=false;
-  function schedule(){
+  var queued=false,pendingRoots=[];
+  var RELEVANT=".notif-card,.vt-nc-item,.toast,[data-vt-photo-status],"
+    +".set-note,.report-note,#modalSub,.m-sub";
+  function schedule(roots){
+    if(roots)pendingRoots=pendingRoots.concat(roots);
     if(queued)return;queued=true;
-    requestAnimationFrame(function(){queued=false;clean(document);});
+    requestAnimationFrame(function(){
+      queued=false;var list=pendingRoots;pendingRoots=[];
+      if(!list.length){clean(document);return;}
+      list.forEach(function(r){if(r&&r.isConnected!==false)clean(r);});
+    });
   }
   if(document.readyState==="loading")
-    document.addEventListener("DOMContentLoaded",schedule);
+    document.addEventListener("DOMContentLoaded",function(){schedule();});
   else schedule();
-  new MutationObserver(schedule).observe(document.documentElement,
-    {childList:true,subtree:true});
+  new MutationObserver(function(records){
+    var roots=[];
+    records.forEach(function(rec){
+      Array.prototype.forEach.call(rec.addedNodes||[],function(n){
+        if(n.nodeType!==1)return;
+        if(n.matches&&n.matches(RELEVANT))roots.push(n);
+        else if(n.querySelector&&n.querySelector(RELEVANT))roots.push(n);
+      });
+    });
+    if(roots.length)schedule(roots);
+  }).observe(document.documentElement,{childList:true,subtree:true});
   window.__vtCleanNotice=cleanNotice;
   window.__vtCleanStaffToast=cleanStaffToast;
 })();

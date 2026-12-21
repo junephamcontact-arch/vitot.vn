@@ -21,7 +21,7 @@
   var TTL=7*24*60*60*1000, MAX_TOTAL=3200000, MAX_ONE=950000;
   var stale=null, staleSince=0, dataReadySeen=false;
   var pendingGet=0, lastGetAt=0, releaseTimer=0, captureTimer=0;
-  var lastCaptureSig="", releasing=false, lastUserKey="";
+  var lastCaptureSig="", releasing=false, lastUserKey="", lastCaptureAt=0;
   var diag={captured:0,restored:0,released:0,pendingGet:0,
     stale:false,cleared:0};
   window.__vtKeepScreenDiag=diag;
@@ -204,7 +204,7 @@
     };
     store=prune(store);
     if(writeStore(store)){
-      lastCaptureSig=sig; diag.captured++;
+      lastCaptureSig=sig; lastCaptureAt=now(); diag.captured++;
       return true;
     }
     return false;
@@ -212,8 +212,16 @@
   window.vitotCaptureKeptScreen=function(){return capture(true);};
   function scheduleCapture(){
     if(stale)return;
+    /* v72: chụp màn hình là việc nền nặng (clone DOM + ghi
+       localStorage), chỉ làm lúc trình duyệt rảnh và tối đa
+       10 giây/lượt; pagehide vẫn chụp ngay. */
+    if(now()-lastCaptureAt<10000)return;
     clearTimeout(captureTimer);
-    captureTimer=setTimeout(function(){capture(false);},900);
+    captureTimer=setTimeout(function(){
+      if(window.requestIdleCallback)
+        requestIdleCallback(function(){capture(false);},{timeout:2000});
+      else capture(false);
+    },900);
   }
 
   function pendingSnapshot(){
