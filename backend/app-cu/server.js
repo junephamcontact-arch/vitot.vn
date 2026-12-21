@@ -16911,6 +16911,8 @@ function shipShipnoteLineOf(shipId, fallbackName) {
   const phone = shipShipnotePhoneOf(shipId);
   return 'Ship: ' + name + (phone ? ' - ' + phone : '');
 }
+const SHIPNOTE_UNCLAIMED_LINE = 'Đã hủy giữ';
+function shipNoteIsUnclaimedLine(l) { return String(l || '').replace(/\r$/, '').trim() === SHIPNOTE_UNCLAIMED_LINE; }
 /* .32: dòng TÊN-ONLY của ship (dạng dòng .31 đã ghi khi hồ sơ
    chưa có SĐT) — ứng viên "dòng cũ" để thay/xoá khi dòng mong
    muốn hiện tại đã khác. */
@@ -17074,13 +17076,17 @@ async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrde
      lần từ note tươi nhất. Chỉ verified ok khi POS thật có dòng. */
   const buildNote = curNote => {
     const noteLines = String(curNote || '').split('\n').map(l => l.replace(/\r$/, ''));
-    const shipLines = noteLines.filter(l => /^Ship:\s+.+/.test(l.trim()));
+    /* v63 June chốt: Ship nhận lại ghi đè tiếp lên dòng
+       'Đã hủy giữ' (hoặc dòng Ship cũ) tại chỗ, lịch sử POS ghi
+       tài khoản thao tác; không cộng thêm dòng gây khó nhìn. */
+    const isShipStateLine = l => /^Ship:\s+.+/.test(l.trim()) || shipNoteIsUnclaimedLine(l);
+    const shipLines = noteLines.filter(isShipStateLine);
     if (shipLines.length) {
       let placed = false;
       return noteLines.filter(l => {
-        if (/^Ship:\s+.+/.test(l.trim())) { if (!placed) { placed = true; return true; } return false; }
+        if (isShipStateLine(l)) { if (!placed) { placed = true; return true; } return false; }
         return true;
-      }).map(l => /^Ship:\s+.+/.test(l.trim()) ? line : l).join('\n');
+      }).map(l => isShipStateLine(l) ? line : l).join('\n');
     }
     const presentOlds = olds.filter(o => shipNoteHasLine(curNote, o));
     return presentOlds.length ? shipNoteReplaceLines(curNote, presentOlds, line) : shipNoteAppend(curNote, line);
@@ -17105,7 +17111,7 @@ async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrde
     }
     if (!before) return { status: 'failed', code: 'SHIP_KEY_CANNOT_READ_ORDER', error: 'Key Ship không đọc được đơn và chưa có ghi chú hiện tại để ghi an toàn' + (readErr ? ': ' + shipPosErrMsg(readErr).slice(0, 120) : ''), viaKey: 'ship', verified: false };
     if (shipNoteHasLine(before.note, line) &&
-        String(before.note || '').split('\n').filter(l => /^Ship:\s+.+/.test(l.trim())).length === 1)
+        String(before.note || '').split('\n').filter(l => /^Ship:\s+.+/.test(l.trim()) || shipNoteIsUnclaimedLine(l)).length === 1)
       return { status: 'ok', error: '', viaKey: 'ship', verified: true };
     for (let attempt = 0; attempt < 2; attempt++) {
       const written = await mcpCallTool(key, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, note: buildNote(before.note) });
@@ -17132,11 +17138,11 @@ async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrde
     return { status: 'failed', code: perm ? 'SHIP_KEY_NO_EDIT_PERMISSION' : 'SHIP_KEY_WRITE_FAILED', error: perm ? `Tài khoản POS của ${shipName || shipId} chưa có quyền sửa đơn ${orderId} nên không ghi được ghi chú nội bộ: ${msg}. Cấp quyền sửa đơn cho tài khoản POS Ship; app không ghi thay bằng key Admin/key Ship đọc hồ.` : msg, viaKey: 'ship', verified: false };
   }
 }
-/* XOÁ dòng ship khỏi note khi GỠ NHẬN: chỉ xoá đúng dòng của
-   ship bị gỡ (dòng ship khác/người khác ghi tay thì giữ nguyên);
-   note không còn dòng đó (đã bị xoá/đổi trước) cũng coi là
-   'cleared'. Xoá xong đọc lại kiểm chứng; không xoá được →
-   clear_failed. */
+/* v63: GHI ĐÈ dòng ship thành 'Đã hủy giữ' khi GỠ NHẬN: chỉ
+   thay đúng dòng của ship bị gỡ tại chỗ (dòng ship khác/ghi chú
+   khác giữ nguyên); đã là 'Đã hủy giữ' hoặc Ship khác đã nhận
+   thì coi là 'cleared'. Ghi xong kiểm chứng đáp POS/đọc tươi;
+   không ghi được → clear_failed để thử lại. */
 async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedLine, knownNote }) {
   const line = shipShipnoteLineOf(shipId, shipName);
   const names = [...new Set([shipPosDvvcNameOf(shipId), String(shipName || '').trim(),
@@ -17148,24 +17154,32 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
   const isTarget = l => { const t = String(l || '').replace(/\r$/, '').trim();
     return targets.includes(t) || names.some(n => new RegExp('^Ship:\\s*' + esc(n) + '(\\s*-\\s*\\S.*)?$', 'i').test(t)); };
   const hasTarget = note => String(note || '').split('\n').some(isTarget);
-  const removeTargets = note => String(note || '').split('\n').filter(l => !isTarget(l)).join('\n');
-  /* v59 June đề xuất ghi đè trang trống cho nhanh. Phân tích an toàn:
-     chỉ ghi đè bằng phần còn lại sau khi bỏ đúng dòng Ship; ghi chú
-     cũ của Sale/Kho/Vận đơn được giữ nguyên. Nếu phần còn lại chỉ
-     còn khoảng trắng thì gửi một dấu cách thay vì chuỗi rỗng, vì
-     API POS có thể coi note='' là không đổi và bỏ qua lệnh xóa.
-     Không có ảnh chụp ghi chú đáng tin thì không tự ghi đè trắng
-     toàn bộ, tránh xóa ghi chú cũ chưa biết. */
-  const overwriteNotes = note => {
-    const remaining = removeTargets(note);
-    /* v60: June test v59 vẫn không xóa. Payload ' ' có thể bị POS
-       trim thành rỗng rồi bỏ qua như note=''. Thử lần lượt trang
-       trống thật, dấu cách, ký tự vô hình; mỗi payload đều đọc
-       lại POS tươi để kết luận, không báo cleared giả. */
-    return remaining.trim() ? [remaining] : ['', ' ', '\u200b'];
+  /* v63 June chốt 21/12/2026: hủy giữ KHÔNG xóa trắng nữa.
+     Ghi đè đúng dòng Ship thành 'Đã hủy giữ' tại chỗ bằng Key
+     POS riêng của Ship bị gỡ; Vận đơn nhìn là biết, lịch sử POS
+     ghi tài khoản thao tác, Ship khác nhận sẽ ghi đè tiếp lên
+     dòng này. Payload luôn có nội dung thật nên tránh POS bỏ
+     qua note rỗng/dấu cách như các bản xóa trắng trước. Ghi chú
+     khác của Sale/Kho/Vận đơn giữ nguyên khi đọc được note;
+     không đọc được note (đơn partner rỗng ngoài tầm Key Ship)
+     thì ghi đè thẳng 'Đã hủy giữ' như v62 ghi đè trang trống. */
+  const hasUnclaimed = note => String(note || '').split('\n').some(shipNoteIsUnclaimedLine);
+  const hasOtherShip = note => String(note || '').split('\n').some(l => /^Ship:\s+.+/.test(String(l||'').trim()) && !isTarget(l));
+  const isClearedNote = note => hasUnclaimed(note) && !hasTarget(note);
+  const overwriteNote = note => {
+    let placed = false; const out = [];
+    for (const l of String(note || '').split('\n')) {
+      if (isTarget(l) || shipNoteIsUnclaimedLine(l)) {
+        if (!placed) { out.push(SHIPNOTE_UNCLAIMED_LINE); placed = true; }
+        continue;
+      }
+      out.push(l);
+    }
+    if (!placed) out.push(SHIPNOTE_UNCLAIMED_LINE);
+    return out.join('\n');
   };
   const key = shipPosKeyOf(shipId);
-  if (!key) return { status: 'clear_failed', code: 'SHIP_POS_KEY_REQUIRED', error: 'Ship chưa có Key POS riêng để xóa ghi chú nội bộ', via: '', verified: false };
+  if (!key) return { status: 'clear_failed', code: 'SHIP_POS_KEY_REQUIRED', error: 'Ship chưa có Key POS riêng để ghi đè Đã hủy giữ vào ghi chú nội bộ', via: '', verified: false };
   const readerKey = shipPoolReaderKey();
   const readFresh = async () => {
     for (const k of [...new Set([key, readerKey].filter(Boolean))]) {
@@ -17195,11 +17209,11 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
        Ship, không chờ đọc POS trước. Chỉ khi chưa có ảnh chụp mới
        đọc tươi; đọc lại sau ghi vẫn là cổng kiểm chứng cleared. */
     let before = null;
-    if (typeof knownNote === 'string' && hasTarget(knownNote))
+    if (typeof knownNote === 'string')
       before = { note: knownNote };
     if (!before) {
       const cached = cachedShipPoolCard(shopId, orderId);
-      if (cached && cached.internalNoteKnown !== false && typeof cached.internalNote === 'string' && hasTarget(cached.internalNote))
+      if (cached && cached.internalNoteKnown !== false && typeof cached.internalNote === 'string')
         before = { note: cached.internalNote };
     }
     if (!before) before = await readFresh();
@@ -17211,20 +17225,22 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
        thẳng trang trống bằng Key Ship (chỉ khi đã hủy giữ và biết
        dòng Ship cần xóa), đọc lại/đáp POS kiểm chứng sau. */
     if (!before) before = { note: line || storedLine || targets[0] || '', unreadable: true };
-    const payloads = overwriteNotes(before.note);
-    for (let attempt = 0; attempt < Math.max(2, payloads.length); attempt++) {
+    for (let attempt = 0; attempt < 2; attempt++) {
       const curNote = String(before.note || '');
-      if (!hasTarget(curNote)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
-      const payloadNote = payloads[Math.min(attempt, payloads.length - 1)];
+      if (isClearedNote(curNote)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
+      /* Ship khác đã nhận và ghi dòng của họ: lượt hủy giữ cũ
+         không được ghi đè lên người đang giữ hiện tại. */
+      if (!hasTarget(curNote) && hasOtherShip(curNote)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
+      const payloadNote = overwriteNote(curNote);
       const written = await mcpCallTool(key, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, note: payloadNote });
       const writtenNote = written && written.data && typeof written.data.note === 'string' ? written.data.note : null;
       try { shipPosPoolCache.clear(); posMcpReadCache.clear(); } catch {}
-      if (writtenNote !== null && !hasTarget(writtenNote)) {
+      if (writtenNote !== null && isClearedNote(writtenNote)) {
         /* Đáp ghi của POS đã là bằng chứng; Key Ship không đọc lại
            được đơn partner rỗng thì không treo clear_failed/retry
            ghi đè lặp lại. Đọc tươi được mà còn dòng thì ghi tiếp. */
         const verify = await readFresh();
-        if (!verify || !hasTarget(verify.note)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
+        if (!verify || isClearedNote(verify.note)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
         before = verify;
         continue;
       }
@@ -17232,20 +17248,20 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
       for (const waitMs of [0, 500, 1200]) {
         if (waitMs) await new Promise(r => setTimeout(r, waitMs));
         after = await readFresh();
-        if (after && !hasTarget(after.note)) break;
+        if (after && isClearedNote(after.note)) break;
       }
-      if (after && !hasTarget(after.note)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
+      if (after && isClearedNote(after.note)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
       if (!after) {
         if (writtenNote !== null) before = { note: writtenNote };
-        else return { status: 'clear_failed', code: 'SHIP_KEY_WRITE_UNVERIFIED', error: 'Đã xóa bằng Key Ship nhưng chưa đọc lại được POS để kiểm chứng — app tự thử lại', via: 'key Ship', verified: false };
+        else return { status: 'clear_failed', code: 'SHIP_KEY_WRITE_UNVERIFIED', error: 'Đã ghi đè Đã hủy giữ bằng Key Ship nhưng chưa đọc lại được POS để kiểm chứng — app tự thử lại', via: 'key Ship', verified: false };
       } else before = after;
     }
-    if (!hasTarget(before.note)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
-    return { status: 'clear_failed', code: 'POS_IGNORED_NOTE_CLEAR', error: `POS nhận lệnh xóa bằng Key Ship nhưng ghi chú nội bộ đơn ${orderId} vẫn còn dòng Ship sau khi đọc lại tươi. Kiểm tra quyền sửa đơn của tài khoản POS Ship; app không xóa thay bằng key Admin/key Ship đọc hồ và tự thử lại.`, via: 'key Ship', verified: false };
+    if (isClearedNote(before.note)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
+    return { status: 'clear_failed', code: 'POS_IGNORED_NOTE_CLEAR', error: `POS nhận lệnh ghi đè 'Đã hủy giữ' bằng Key Ship nhưng ghi chú nội bộ đơn ${orderId} chưa thành 'Đã hủy giữ' sau khi đọc lại tươi. Kiểm tra quyền sửa đơn của tài khoản POS Ship; app không ghi thay bằng key Admin/key Ship đọc hồ và tự thử lại.`, via: 'key Ship', verified: false };
   } catch (e) {
     const msg = shipPosErrMsg(e).slice(0, 200);
     const perm = /403|permission|quyền|not allowed|unauthor|forbidden/i.test(msg);
-    return { status: 'clear_failed', code: perm ? 'SHIP_KEY_NO_EDIT_PERMISSION' : 'SHIP_KEY_WRITE_FAILED', error: perm ? `Tài khoản POS của ${shipName || names[0] || shipId} chưa có quyền sửa đơn ${orderId} nên không xóa được ghi chú nội bộ: ${msg}. Admin cấp quyền sửa đơn trên POS cho Ship.` : msg, via: 'key Ship', verified: false };
+    return { status: 'clear_failed', code: perm ? 'SHIP_KEY_NO_EDIT_PERMISSION' : 'SHIP_KEY_WRITE_FAILED', error: perm ? `Tài khoản POS của ${shipName || names[0] || shipId} chưa có quyền sửa đơn ${orderId} nên không ghi đè được 'Đã hủy giữ' vào ghi chú nội bộ: ${msg}. Admin cấp quyền sửa đơn trên POS cho Ship.` : msg, via: 'key Ship', verified: false };
   }
 }
 /* QUÉT THỬ LẠI GHI CHÚ SHIP trong lượt ĐỒNG BỘ POS nền — bản sao
@@ -30586,9 +30602,9 @@ async function adminRevFlows(tk) {
             posShipnoteClear = clearedNote.status || 'clear_failed';
             posShipnoteVerified = !!clearedNote.verified;
             if (lr2 && !clearedNote.untracked) await shipHistSetShipnoteResult({ rowId: lr2.id, shopId: clearShopId, orderId, shipId: target.shipId, status: posShipnoteClear, error: clearedNote.code ? '[' + clearedNote.code + '] ' + (clearedNote.error || '') : (clearedNote.error || '') });
-            audit(req, user, 'Ship POS — xoá thông tin ship ở ghi chú nội bộ khi gỡ nhận', clearedNote.status === 'cleared'
-              ? `Đơn ${orderId} (shop ${clearShopId}): đã xoá dòng ship của ${target.shipName} khỏi ghi chú nội bộ trên POS bằng Key Ship và đọc lại kiểm chứng`
-              : `Đơn ${orderId} (shop ${clearShopId}): chưa xoá được dòng ship của ${target.shipName} khỏi ghi chú nội bộ — ${clearedNote.error} Mã: ${clearedNote.code || 'SHIP_KEY_WRITE_FAILED'} · app tự thử lại bằng Key Ship`);
+            audit(req, user, 'Ship POS — ghi đè Đã hủy giữ ở ghi chú nội bộ khi gỡ nhận', clearedNote.status === 'cleared'
+              ? `Đơn ${orderId} (shop ${clearShopId}): đã ghi đè dòng ship của ${target.shipName} thành 'Đã hủy giữ' trong ghi chú nội bộ trên POS bằng Key Ship và kiểm chứng`
+              : `Đơn ${orderId} (shop ${clearShopId}): chưa ghi đè được 'Đã hủy giữ' thay dòng ship của ${target.shipName} trong ghi chú nội bộ — ${clearedNote.error} Mã: ${clearedNote.code || 'SHIP_KEY_WRITE_FAILED'} · app tự thử lại bằng Key Ship`);
             if (posShipnoteClear === 'clear_failed') {
               for (const delay of [20000, 60000, 180000]) {
                 const t = setTimeout(() => { shipShipnoteRetryScan(null).catch(() => {}); }, delay);
