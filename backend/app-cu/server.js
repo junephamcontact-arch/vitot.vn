@@ -14317,6 +14317,11 @@ async function shipClaimReconcileActive(orderId) {
             WHERE o.shop_id = ship_order_history.shop_id AND o.pos_order_id = ship_order_history.pos_order_id
               AND (o.ship_confirmed_at <> ''
                    OR (o.ended_at <> '' AND o.pos_status IN (3, 5, 6, 7, 15, 16))))
+          AND NOT EXISTS (SELECT 1 FROM ship_order_history u
+            WHERE u.shop_id = ship_order_history.shop_id AND u.pos_order_id = ship_order_history.pos_order_id
+              AND u.ship_id = ship_order_history.ship_id AND u.unclaimed_at <> ''
+              AND u.claimed_at <= ship_order_history.claimed_at
+              AND u.unclaimed_at >= ship_order_history.claimed_at) /* v42: hủy giữ thắng dòng active trùng, không hồi sinh claim */
         ORDER BY shop_id, pos_order_id, claimed_at DESC, id DESC
       ) h
       ON CONFLICT (shop_id, pos_order_id) DO UPDATE SET ship_id = EXCLUDED.ship_id, ship_name = EXCLUDED.ship_name,
@@ -16248,8 +16253,17 @@ async function shipHistRecordUnclaim({ claim, actor, at }) {
       unclaimed_at: at, unclaimed_date: isoToBkkDateKey(at),
       unclaimed_by_id: actor ? actor.id : '', unclaimed_by_name: actor ? actor.name : ''
     };
-    const active = await shipHistActiveRow(shopId, orderId, claim.shipId);
-    if (active) return shipHistPatch(active.id, patch);
+    /* v42: vá MỌI dòng active trùng của cùng lượt giữ; vá một dòng
+       để reconcile dựng claim lại từ dòng còn lại. */
+    const actives = (await dbQuery(`SELECT id FROM ship_order_history
+      WHERE shop_id = $1 AND pos_order_id = $2 AND ship_id = $3
+        AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = ''`,
+      [shopId, orderId, String(claim.shipId || '')])).rows;
+    if (actives.length) {
+      let last = null;
+      for (const r of actives) last = await shipHistPatch(r.id, patch);
+      return last;
+    }
     const claimedAt = String(claim.at || '');
     return shipHistInsertRow({
       shop_id: shopId, pos_order_id: orderId, ship_id: claim.shipId, ship_name: claim.shipName || '',
@@ -27432,6 +27446,16 @@ async function adminRevFlows(tk) {
   if (p === '/api/messages' && method === 'GET') {
     await maybeRetentionPurge().catch(() => null); /* v60: sang ngày mới dọn thông báo cũ ngay lần mở đầu */
     await refreshHr(false); // .81: tin nhắn + nhân sự làm mới theo TTL 25s
+    /* v42: RAM chỉ kéo tin mới (delta) nên cờ đã đọc ghi ở tab/
+       tiến trình khác có thể cũ; đồng bộ một chiều đã đọc từ Neon
+       trước khi trả, không bao giờ hạ đã đọc thành chưa đọc. */
+    if (systemPgActive()) {
+      try {
+        const rr = await dbQuery('SELECT id FROM notifications WHERE recipient = $1 AND read = true', [user.name]);
+        const readSet = new Set(rr.rows.map(x => Number(x.id)));
+        for (const m of state.messages) if (m.to === user.name && readSet.has(Number(m.id || m.row))) m.read = true;
+      } catch (e) { console.error('Đồng bộ cờ đã đọc thông báo lỗi:', e.message); }
+    }
     /* v151: Thông báo chỉ nhắn tin bộ phận + phạt (June chốt
        14:05 17/12/2026); đăng nhập xem ở Theo dõi thao tác. */
     const mine0 = state.messages.filter(m => (m.to === user.name || m.from === user.name) && messageVisible(m))
@@ -27483,15 +27507,22 @@ async function adminRevFlows(tk) {
     const b = await readBody(req);
     const m = state.messages.find(x => x.row === Number(b.row) && x.to === user.name);
     if (!m) return send(res, 404, { error: 'Không tìm thấy tin nhắn.' });
-    m.read = true;
     /* .92 (Module 4): nguồn Hệ thống 'pg' → row của tin chính là id
        trong bảng notifications; cập nhật đúng dòng đó. Lỗi ghi thì giữ
        trạng thái trong bộ nhớ như đường Sheet. */
     if (systemPgActive()) {
-      try { await dbEnsureSystemSchema(); await dbQuery('UPDATE notifications SET read = true WHERE id = $1', [m.row]); }
-      catch (e) { console.error('Đánh dấu đã đọc trên PostgreSQL lỗi:', e.message); }
-      return send(res, 200, { ok: true });
+      try {
+        await dbEnsureSystemSchema();
+        const upd = await dbQuery('UPDATE notifications SET read = true WHERE id = $1 AND recipient = $2 RETURNING id', [m.row, user.name]);
+        if (!upd.rows.length) return send(res, 404, { error: 'Không tìm thấy tin nhắn.' });
+      } catch (e) {
+        console.error('Đánh dấu đã đọc trên PostgreSQL lỗi:', e.message);
+        return send(res, 503, { error: 'Chưa đánh dấu đã đọc được, thử lại giúp nhé.' });
+      }
+      m.read = true;
+      return send(res, 200, { ok: true, persisted: true });
     }
+    m.read = true;
     try {
       if (WRITABLE && !DRY_RUN) {
         /* .65 — CHỐNG LỆCH DÒNG SAU CHÈN-ĐẦU (.64): số dòng của tin trong
@@ -30142,9 +30173,15 @@ async function adminRevFlows(tk) {
           return send(res, 409, { error: `Đơn đang ở trạng thái ${card ? posStatusLabel(card) : 'không rõ'} — Ship không tự hủy giữ được nữa, báo Vận đơn/Admin gỡ hộ.`, status: card ? Number(card.status) : null, statusName: card ? posStatusLabel(card) : '' });
         }
       }
+      /* v42: ghi lịch sử hủy giữ TRƯỚC khi xóa claim. Xóa trước,
+         lượt nạp hồ/reconcile chen giữa thấy dòng lịch sử còn
+         active và dựng claim lại → đơn quay về Đơn của tôi. */
+      const unclaimAt = new Date().toISOString();
+      const hist = await shipHistRecordUnclaim({ claim: target, actor: user, at: unclaimAt });
+      if (dbConfigured('ship') && !emergencyActive('ship') && !hist)
+        return send(res, 503, { error: 'Chưa ghi bền được hủy giữ — đơn vẫn ở Đơn của tôi, thử lại giúp nhé.' });
       delete claims[key];
-      await shipPosClaimsSave(claims);
-      await shipHistRecordUnclaim({ claim: target, actor: user, at: new Date().toISOString() });
+      await shipClaimDeleteOne(Number(target.shopId) || shopId, orderId);
       await emergencyShipRecord({ action: 'unclaim', shopId: Number(target.shopId) || 0, orderId, user, shipId: target.shipId, shipName: target.shipName, note: 'Hủy giữ đơn' }).catch(e => console.error('[emergency] ghi unclaim lỗi:', e.message));
       await shipPosQueueCancelForUnclaim(target); /* .76: lượt đang chờ ghi POS → huỷ hàng chờ, không ghi gì lên POS cho lượt này */
       const roleLabel = user.dept === 'ship' ? 'Ship tự hủy giữ' : (isAdmin(user) ? 'Admin' : 'Vận đơn');
@@ -30215,7 +30252,7 @@ async function adminRevFlows(tk) {
           }
         } catch (e) { console.error('[ship-pos] xoá ghi chú ship khi gỡ nhận lỗi:', e.message); }
       }
-      return send(res, 200, { ok: true, orderId, shopId: target.shopId, wasShip: { id: target.shipId, name: target.shipName }, byRole: roleLabel, posDvvcClear, posShipnoteClear });
+      return send(res, 200, { ok: true, orderId, shopId: target.shopId, posStatus: target.holdFromStatus == null ? null : Number(target.holdFromStatus), unclaimedAt: unclaimAt, wasShip: { id: target.shipId, name: target.shipName }, byRole: roleLabel, posDvvcClear, posShipnoteClear });
     }
     return send(res, 403, { error: 'Chỉ ship giữ đơn, Admin hoặc Vận đơn mới hủy giữ đơn được.' });
   }
