@@ -17098,6 +17098,17 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
     return targets.includes(t) || names.some(n => new RegExp('^Ship:\\s*' + esc(n) + '(\\s*-\\s*\\S.*)?$', 'i').test(t)); };
   const hasTarget = note => String(note || '').split('\n').some(isTarget);
   const removeTargets = note => String(note || '').split('\n').filter(l => !isTarget(l)).join('\n');
+  /* v59 June đề xuất ghi đè trang trống cho nhanh. Phân tích an toàn:
+     chỉ ghi đè bằng phần còn lại sau khi bỏ đúng dòng Ship; ghi chú
+     cũ của Sale/Kho/Vận đơn được giữ nguyên. Nếu phần còn lại chỉ
+     còn khoảng trắng thì gửi một dấu cách thay vì chuỗi rỗng, vì
+     API POS có thể coi note='' là không đổi và bỏ qua lệnh xóa.
+     Không có ảnh chụp ghi chú đáng tin thì không tự ghi đè trắng
+     toàn bộ, tránh xóa ghi chú cũ chưa biết. */
+  const overwriteNote = note => {
+    const remaining = removeTargets(note);
+    return remaining.trim() ? remaining : ' ';
+  };
   const key = shipPosKeyOf(shipId);
   if (!key) return { status: 'clear_failed', code: 'SHIP_POS_KEY_REQUIRED', error: 'Ship chưa có Key POS riêng để xóa ghi chú nội bộ', via: '', verified: false };
   const readerKey = shipPoolReaderKey();
@@ -17124,19 +17135,24 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
     return null;
   };
   try {
-    let before = await readFresh();
-    if (!before && typeof knownNote === 'string' && hasTarget(knownNote))
+    /* v59 đường nhanh: ảnh chụp ghi chú ngay trước hủy giữ đã chứa
+       dòng Ship thì ghi đè phần còn lại/trang trống ngay bằng Key
+       Ship, không chờ đọc POS trước. Chỉ khi chưa có ảnh chụp mới
+       đọc tươi; đọc lại sau ghi vẫn là cổng kiểm chứng cleared. */
+    let before = null;
+    if (typeof knownNote === 'string' && hasTarget(knownNote))
       before = { note: knownNote };
     if (!before) {
       const cached = cachedShipPoolCard(shopId, orderId);
       if (cached && cached.internalNoteKnown !== false && typeof cached.internalNote === 'string' && hasTarget(cached.internalNote))
         before = { note: cached.internalNote };
     }
+    if (!before) before = await readFresh();
     if (!before) return { status: 'clear_failed', code: 'SHIP_KEY_CANNOT_READ_ORDER', error: 'Chưa đọc được ghi chú nội bộ POS để xóa an toàn — app tự thử lại', via: 'key Ship', verified: false };
     for (let attempt = 0; attempt < 2; attempt++) {
       const curNote = String(before.note || '');
       if (!hasTarget(curNote)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
-      const written = await mcpCallTool(key, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, note: removeTargets(curNote) });
+      const written = await mcpCallTool(key, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, note: overwriteNote(curNote) });
       const writtenNote = written && written.data && typeof written.data.note === 'string' ? written.data.note : null;
       if (writtenNote !== null && !hasTarget(writtenNote)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
       let after = null;
