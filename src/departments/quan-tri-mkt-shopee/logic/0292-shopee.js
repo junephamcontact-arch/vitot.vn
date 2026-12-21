@@ -198,11 +198,17 @@ function wsModeOn(p,date){
         date.getMonth(),date.getDate())])
     return state.calModes[calKey(date.getFullYear(),
       date.getMonth(),date.getDate())];
-  var base=wsBaseModes(p), dow=wsDow(date);
-  if(dow>=5) return base[dow];
-  var weeks=Math.round((wsMonday(date)-wsMonday(WS_TODAY))
-    /(7*24*3600*1000));
-  return base[((dow+weeks)%5+5)%5];
+  /* v90 June chốt: không đăng kí thì mặc định đi làm theo
+     hình thức/giờ mặc định, kể cả cuối tuần. Chỉ ngày đã đăng
+     kí Nghỉ/Nghỉ phép/Nghỉ đột xuất mới hiện Nghỉ. */
+  var form=(state.workForms&&state.workForms[p.name])||p.form||p.mode||"";
+  if(!form&&p.dept==="sale"){
+    var sp=(state.salePeople||[]).filter(function(x){
+      return x.name===p.name;})[0];
+    if(sp)form=sp.mode||"";
+  }
+  var key=wsModeKey(form);
+  return key==="off"?"cty":key;
 }
 function wsAttOf(p){
   var mode=modeLabel(wsTodayMode(p)), inT="", outT="",
