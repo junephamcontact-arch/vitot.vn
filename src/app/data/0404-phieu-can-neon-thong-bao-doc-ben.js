@@ -17,7 +17,7 @@
     lastSpeakAt=0,firstWeigh=true,firstNotif=true,audioReady=false,pendingWeigh=[],
     weighRev=0,lastHeartbeatAt=0,notifLoadSeq=0,notifAgain=false,
     speechQueue=[],speechBusy=false,speechUnlocked=false,lastTickets=[],
-    lastQueuedAt=0;
+    lastQueuedAt=0,wakeLock=null,lastSpeechError="";
   function me(){return window.VITOT_AUTH_USER||{};}
   function authed(){return document.body.classList.contains("authed")
     &&window.vitotApiFetch;}
@@ -41,24 +41,59 @@
     var m=String(s||"").match(/(\d{1,2}):(\d{2})/);
     return m?String(m[1]).padStart(2,"0")+":"+m[2]:"";
   }
+  /* v2.201226.80: MỘT AudioContext dùng chung toàn app, tạo/
+     resume ngay trong cử chỉ chạm. Trước đây 0404 tạo context
+     riêng lúc poll (ngoài cử chỉ) nên context kẹt "suspended",
+     resume() không chạy, chuông im; 0408 lại giữ context khác.
+     Chuông WebAudio là tiếng báo chính (không phụ thuộc máy có
+     giọng đọc tiếng Việt hay không), giọng đọc là phần bổ sung. */
+  function sharedCtx(create){
+    var ctx=window.__vtAudioCtx;
+    if(!ctx&&create){
+      var AC=window.AudioContext||window.webkitAudioContext;
+      if(!AC)return null;
+      try{ctx=window.__vtAudioCtx=new AC();}catch(e){return null;}
+    }
+    return ctx||null;
+  }
+  function chime(ctx){
+    [988,1319,988].forEach(function(f,i){
+      var o=ctx.createOscillator(),g=ctx.createGain();
+      o.type="sine";o.frequency.value=f;
+      o.connect(g);g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.5,ctx.currentTime+i*0.2);
+      g.gain.exponentialRampToValueAtTime(0.001,
+        ctx.currentTime+i*0.2+0.18);
+      o.start(ctx.currentTime+i*0.2);
+      o.stop(ctx.currentTime+i*0.2+0.19);});
+  }
   function beep(){
     try{
-      var AC=window.AudioContext||window.webkitAudioContext;
-      if(!AC)return Promise.resolve(false);
-      var ctx=speak._ctx||(speak._ctx=new AC());
+      /* Đã có cử chỉ người dùng thì tạo context tại đây vẫn
+         được trình duyệt cho chạy; chưa có cử chỉ thì không
+         tạo để tránh context suspended không bao giờ mở. */
+      var ua=navigator.userActivation;
+      var ctx=sharedCtx(speechUnlocked||!!(ua&&ua.hasBeenActive));
+      if(!ctx)return Promise.resolve(false);
+      if(ctx.state==="running"){chime(ctx);audioReady=true;
+        return Promise.resolve(true);}
       return ctx.resume().then(function(){
         audioReady=ctx.state==="running";
-        [880,1174,880].forEach(function(f,i){
-          var o=ctx.createOscillator(),g=ctx.createGain();
-          o.frequency.value=f;o.connect(g);g.connect(ctx.destination);
-          g.gain.setValueAtTime(0.3,ctx.currentTime+i*0.18);
-          g.gain.exponentialRampToValueAtTime(0.001,
-            ctx.currentTime+i*0.18+0.16);
-          o.start(ctx.currentTime+i*0.18);
-          o.stop(ctx.currentTime+i*0.18+0.17);});
+        if(audioReady)chime(ctx);
         return audioReady;
-      }).catch(function(){return false;});
+      }).catch(function(){audioReady=false;return false;});
     }catch(e){return Promise.resolve(false);}
+  }
+  function speakerDiag(){
+    var ctx=sharedCtx(false);
+    window.__vtWeighSpeakerDiag={
+      dept:state.dept,screen:state.screen,authDept:me().dept||"",
+      pending:pendingWeigh.length,queue:speechQueue.length,
+      busy:speechBusy,unlocked:speechUnlocked,audioReady:audioReady,
+      ctxState:ctx?ctx.state:"none",policyOff:speakerOff(),
+      lastError:lastSpeechError,lastSpeakAt:lastSpeakAt,
+      voices:(window.speechSynthesis
+        ?(window.speechSynthesis.getVoices()||[]).length:0)};
   }
   function speakerOff(){
     var pol=window.__vtRuntimePolicy;
@@ -82,15 +117,29 @@
       var vi=voices.filter(function(v){return /^vi/i.test(v.lang);})[0];
       if(vi)u.voice=vi;
       var settled=false,started=false;
+      /* Chrome hay kẹt speechSynthesis ở trạng thái paused và
+         không bắn onend: resume định kỳ trong lúc đang đọc. */
+      var resumeTimer=setInterval(function(){
+        try{if(window.speechSynthesis.paused)
+          window.speechSynthesis.resume();}catch(e){}
+      },4000);
       var done=function(ok,err){
         if(settled)return;settled=true;speechBusy=false;
+        clearInterval(resumeTimer);
         if(ok){
-          audioReady=true;speechUnlocked=true;
+          audioReady=true;speechUnlocked=true;lastSpeechError="";
           if(item.weigh)lastSpeakAt=Date.now();
-        }else if(err==="not-allowed"||err==="audio-busy"){
-          speechUnlocked=false;audioReady=false;
-          if(item.retries<3){item.retries++;speechQueue.unshift(item);}
+        }else{
+          lastSpeechError=String(err||"unknown");
+          if(err==="not-allowed"||err==="audio-busy"){
+            speechUnlocked=false;audioReady=false;
+          }
+          /* Phiếu chờ cân không bỏ câu sau vài lần lỗi: giữ lại
+             để cử chỉ chạm kế tiếp / lượt nhắc sau đọc tiếp. */
+          var cap=item.weigh?20:3;
+          if(item.retries<cap){item.retries++;speechQueue.unshift(item);}
         }
+        speakerDiag();
         processSpeechQueue();
       };
       u.onstart=function(){
@@ -100,16 +149,23 @@
       u.onend=function(){done(true);};
       u.onerror=function(e){done(false,e&&e.error);};
       beep();
+      try{window.speechSynthesis.resume();}catch(e){}
       window.speechSynthesis.speak(u);
+      speakerDiag();
       /* Một số trình duyệt không bắn onend khi bị chặn: mở khóa
          hàng chờ sau thời lượng ước tính để câu sau không kẹt. */
       setTimeout(function(){
         if(started)done(true);
-        else done(false,"not-allowed");
+        else{
+          try{window.speechSynthesis.cancel();}catch(e){}
+          done(false,"not-allowed");
+        }
       },Math.min(20000,2500+item.text.length*90));
     }catch(e){
-      speechBusy=false;
-      if(item.retries<3){item.retries++;speechQueue.unshift(item);}
+      speechBusy=false;lastSpeechError=String(e&&e.message||e);
+      if(item.retries<(item.weigh?20:3)){
+        item.retries++;speechQueue.unshift(item);}
+      speakerDiag();
     }
   }
   function speak(text,opts){
@@ -123,7 +179,7 @@
     if(old){old.text=text;old.weigh=!!opts.weigh;}
     else speechQueue.push({key:key,text:text,weigh:!!opts.weigh,retries:0});
     if(opts.weigh)lastQueuedAt=Date.now();
-    processSpeechQueue();
+    processSpeechQueue();speakerDiag();
     return true;
   }
   function cancelWeighSpeech(){
@@ -132,19 +188,56 @@
     speechBusy=false;
   }
   function unlockAudio(test){
+    /* Gọi từ cử chỉ chạm/phím: tạo + resume AudioContext ngay
+       tại đây và phát một xung rất nhỏ để iOS/Android mở khóa
+       tiếng cho các lượt báo nền sau đó. */
     speechUnlocked=true;
+    var ctx=sharedCtx(true);
+    var ready=Promise.resolve(false);
+    if(ctx){
+      try{
+        var o=ctx.createOscillator(),g=ctx.createGain();
+        o.frequency.value=880;o.connect(g);g.connect(ctx.destination);
+        g.gain.setValueAtTime(0.001,ctx.currentTime);
+        o.start();o.stop(ctx.currentTime+0.03);
+      }catch(e){}
+      ready=ctx.resume().then(function(){
+        audioReady=ctx.state==="running";return audioReady;
+      }).catch(function(){audioReady=false;return false;});
+    }
     processSpeechQueue();
-    return beep().then(function(ok){
-      audioReady=!!ok||speechUnlocked;
-      try{localStorage.setItem("vtWeighAudioReady",audioReady?"1":"0");}catch(e){}
+    return ready.then(function(ok){
+      try{localStorage.setItem("vtWeighAudioReady",ok?"1":"0");}catch(e){}
       if(test)speak("Loa Kho đã bật. Có đơn chờ cân sẽ đọc tại đây.");
-      paintWeighBanner();
-      return audioReady;
+      paintWeighBanner();speakerDiag();
+      return ok;
     });
+  }
+  /* Thiết bị được nghe loa Kho: tài khoản Kho mọi màn; Admin/
+     Giám đốc/Quản trị Admin khi đang mở màn phiếu cân (June
+     kiểm tra trên máy Admin cũng phải nghe). Sale/Ship không
+     nghe loa Kho. */
+  function speakerEligible(){
+    if(state.dept==="kho"||me().dept==="kho")return true;
+    var admin=typeof isAdminLike==="function"&&isAdminLike();
+    return !!admin&&/phieu-can|kho/.test(String(state.screen||""));
+  }
+  function syncWakeLock(){
+    try{
+      if(speakerEligible()&&pendingWeigh.length&&!document.hidden
+          &&navigator.wakeLock&&!wakeLock){
+        navigator.wakeLock.request("screen").then(function(lock){
+          wakeLock=lock;
+          lock.addEventListener("release",function(){wakeLock=null;});
+        }).catch(function(){});
+      }else if(!pendingWeigh.length&&wakeLock){
+        var lock=wakeLock;wakeLock=null;lock.release();
+      }
+    }catch(e){}
   }
   function paintWeighBanner(){
     var old=document.getElementById("vtWeighBanner");
-    if(state.dept!=="kho"||!pendingWeigh.length){
+    if(!speakerEligible()||!pendingWeigh.length){
       if(old)old.remove();return;
     }
     var t=pendingWeigh[0];
@@ -174,14 +267,18 @@
     /* v2.201226.33: banner giống hệt thì không ghi lại DOM. */
     if(old.innerHTML!==bannerHtml)old.innerHTML=bannerHtml;
   }
-  ["pointerdown","keydown","touchstart","click"].forEach(function(ev){
+  ["pointerdown","keydown","touchstart","touchend","click"]
+  .forEach(function(ev){
     document.addEventListener(ev,function(){
-      if(!speechUnlocked||speechQueue.length)unlockAudio(false);
+      var ctx=sharedCtx(false);
+      if(!speechUnlocked||speechQueue.length||!ctx
+          ||ctx.state!=="running")unlockAudio(false);
     },{passive:true});
   });
   try{
     if(window.speechSynthesis)
-      window.speechSynthesis.onvoiceschanged=function(){};
+      window.speechSynthesis.onvoiceschanged=function(){
+        processSpeechQueue();speakerDiag();};
   }catch(e){}
 
   /* ---------- THÔNG BÁO NEON THEO TÀI KHOẢN ---------- */
@@ -358,16 +455,18 @@
     var unacked=tickets.filter(function(t){
       return t.lines.some(function(l){return l.st==="cho";})
         &&!t.ackBy;});
-    pendingWeigh=dept==="kho"?unacked:[];
-    paintWeighBanner();
-    if(dept==="kho"&&unacked.length){
+    pendingWeigh=speakerEligible()?unacked:[];
+    paintWeighBanner();syncWakeLock();speakerDiag();
+    if(speakerEligible()&&unacked.length){
       var fresh=unacked.filter(function(t){
         return !seenUnacked[t.id];});
       var due=Date.now()-Math.max(lastSpeakAt,lastQueuedAt)>remindMs;
       if(fresh.length||due){
         var t0=unacked[0];
-        speak("Có "+unacked.length+" đơn chờ cân. Phiếu "+t0.id+" của Sale "+t0.sale
-          +". "+t0.lines.map(function(l){return l.prod;}).join(", "),
+        /* Câu ngắn: đọc dài dễ kẹt TTS và chậm; sản phẩm đã
+           hiện trên banner/thẻ phiếu. */
+        speak("Có "+unacked.length+" đơn chờ cân. Phiếu "+t0.id
+          +". Sale "+t0.sale+".",
           {weigh:true,key:"weigh-pending"});
         if(fresh.length)toast("warn","Có phiếu cân mới "+t0.id
           +" · Sale "+t0.sale+" · bấm Nhận cân");
@@ -712,7 +811,12 @@
     loadNotifs();
   },30000);
   document.addEventListener("visibilitychange",function(){
-    if(!document.hidden)start();
+    if(document.hidden)return;
+    var ctx=sharedCtx(false);
+    if(ctx&&ctx.state!=="running")ctx.resume().catch(function(){});
+    try{if(window.speechSynthesis)window.speechSynthesis.resume();}
+    catch(e){}
+    syncWakeLock();processSpeechQueue();start();
   });
   window.addEventListener("focus",start);
   var ackInjectQueued=false;

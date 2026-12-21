@@ -191,21 +191,34 @@
   /* Loa tự mở: quét mã vạch + cân, mặc định to, không nút bật/thử.
      Trình duyệt chỉ cho tiếng sau chạm đầu tiên nên mở khóa ngay ở
      chạm/phím đầu tiên bất kỳ, không hiện nút riêng. */
-  var audioCtx=null;
+  /* v2.201226.80: dùng chung một AudioContext với loa cân
+     (0404) qua window.__vtAudioCtx, tạo/resume trong cử chỉ
+     chạm để context không kẹt suspended ở lượt báo nền. */
+  function loudCtx(){
+    var ctx=window.__vtAudioCtx;
+    if(!ctx){
+      var AC=window.AudioContext||window.webkitAudioContext;
+      if(!AC)return null;
+      try{ctx=window.__vtAudioCtx=new AC();}catch(e){return null;}
+    }
+    return ctx;
+  }
   function loudBeep(){
     try{
-      var AC=window.AudioContext||window.webkitAudioContext;
-      if(!AC)return;
-      audioCtx=audioCtx||new AC();
-      audioCtx.resume();
-      [880,1174].forEach(function(f,i){
-        var o=audioCtx.createOscillator(),g=audioCtx.createGain();
-        o.frequency.value=f;o.connect(g);g.connect(audioCtx.destination);
-        g.gain.setValueAtTime(0.3,audioCtx.currentTime+i*0.16);
-        g.gain.exponentialRampToValueAtTime(0.001,
-          audioCtx.currentTime+i*0.16+0.15);
-        o.start(audioCtx.currentTime+i*0.16);
-        o.stop(audioCtx.currentTime+i*0.16+0.16);});
+      var ctx=loudCtx();if(!ctx)return;
+      var play=function(){
+        if(ctx.state!=="running")return;
+        [880,1174].forEach(function(f,i){
+          var o=ctx.createOscillator(),g=ctx.createGain();
+          o.frequency.value=f;o.connect(g);g.connect(ctx.destination);
+          g.gain.setValueAtTime(0.3,ctx.currentTime+i*0.16);
+          g.gain.exponentialRampToValueAtTime(0.001,
+            ctx.currentTime+i*0.16+0.15);
+          o.start(ctx.currentTime+i*0.16);
+          o.stop(ctx.currentTime+i*0.16+0.16);});
+      };
+      if(ctx.state==="running")play();
+      else ctx.resume().then(play).catch(function(){});
     }catch(e){}
   }
   function loudSpeak(text){
@@ -217,13 +230,15 @@
       var vi=(window.speechSynthesis.getVoices()||[])
         .filter(function(v){return /^vi/i.test(v.lang);})[0];
       if(vi)u.voice=vi;
+      window.speechSynthesis.resume();
       window.speechSynthesis.speak(u);
     }catch(e){}
   }
   window.vitotSpeakLoud=loudSpeak;
   ["pointerdown","keydown","touchstart"].forEach(function(ev){
     document.addEventListener(ev,function(){
-      if(!audioCtx||audioCtx.state!=="running")loudBeep();
+      var ctx=window.__vtAudioCtx;
+      if(!ctx||ctx.state!=="running")loudBeep();
     },{passive:true});
   });
   if(typeof openScan==="function"){
