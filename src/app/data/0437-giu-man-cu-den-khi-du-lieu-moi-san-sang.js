@@ -6,22 +6,22 @@
 
    - Trong phiên: lớp 0394 chỉ thay dataset tải thành công và
      chỉ vẽ lại khi có phần mới; nguồn lỗi/thiếu giữ bản cũ.
-   - Tải lại trang/cập nhật bản mới: lưu ảnh chụp DOM của màn
-     đang xem trong sessionStorage (chết khi đóng tab), chỉ
-     khôi phục SAU khi máy chủ xác nhận đúng tài khoản + đúng
-     đường dẫn. Màn cũ hiện nguyên trong lúc dữ liệu mới nạp;
-     dữ liệu mới áp xong và các lượt đọc đầu yên mới thay một
-     lần, không lộ màn trống/0 ở giữa.
-   - Đăng xuất/hết phiên/đổi tài khoản: xóa ảnh chụp ngay.
+   - v2.201226.43: ảnh chụp DOM màn đang xem lưu bền trên máy
+     theo đúng tài khoản + bộ phận + màn (tối đa 7 ngày), chỉ
+     khôi phục SAU khi máy chủ xác nhận đúng tài khoản/quyền.
+     Đăng nhập lại/tải lại/đóng mở app đều có dữ liệu hiện ngay;
+     dữ liệu mới nạp nền và thay khi sẵn sàng, không trắng/0.
+   - Đăng xuất/hết phiên: không hiện dữ liệu nữa; tài khoản khác
+     đăng nhập không khôi phục được ảnh của người trước.
    - Không lưu mật khẩu/PIN/khóa/token trong ô nhập; bỏ script,
      iframe và thuộc tính sự kiện khỏi ảnh chụp.
    ============================================================ */
 (function(){
-  var KEY="vt-keep-screen-v1";
-  var TTL=30*60*1000, MAX_TOTAL=1800000, MAX_ONE=950000;
+  var KEY="vt-keep-screen-v2", OLD_KEY="vt-keep-screen-v1";
+  var TTL=7*24*60*60*1000, MAX_TOTAL=3200000, MAX_ONE=950000;
   var stale=null, staleSince=0, dataReadySeen=false;
   var pendingGet=0, lastGetAt=0, releaseTimer=0, captureTimer=0;
-  var lastCaptureSig="", releasing=false;
+  var lastCaptureSig="", releasing=false, lastUserKey="";
   var diag={captured:0,restored:0,released:0,pendingGet:0,
     stale:false,cleared:0};
   window.__vtKeepScreenDiag=diag;
@@ -40,7 +40,12 @@
   }
   function readStore(){
     try{
-      var raw=sessionStorage.getItem(KEY);
+      var raw=localStorage.getItem(KEY);
+      if(!raw){
+        /* Nhận ảnh chụp phiên cũ một lần để bản mới vẫn hiện ngay. */
+        raw=sessionStorage.getItem(OLD_KEY);
+        if(raw)localStorage.setItem(KEY,raw);
+      }
       var obj=raw?JSON.parse(raw):null;
       return obj&&typeof obj==="object"?obj:{};
     }catch(e){return {};}
@@ -49,9 +54,38 @@
     try{
       var raw=JSON.stringify(obj);
       if(raw.length>MAX_TOTAL)return false;
-      sessionStorage.setItem(KEY,raw);
+      localStorage.setItem(KEY,raw);
       return true;
-    }catch(e){return false;}
+    }catch(e){
+      /* Máy đầy bộ nhớ: bỏ dần ảnh cũ nhất rồi thử lại, giữ màn
+         vừa dùng để lần đăng nhập sau vẫn có dữ liệu. */
+      try{
+        var keys=Object.keys(obj).sort(function(a,b){
+          return Number(obj[a].at||0)-Number(obj[b].at||0);});
+        while(keys.length>1){
+          delete obj[keys.shift()];
+          raw=JSON.stringify(obj);
+          if(raw.length<=MAX_TOTAL){
+            localStorage.setItem(KEY,raw);return true;}
+        }
+      }catch(e2){}
+      return false;
+    }
+  }
+  function storeKey(userKeyValue,dept,screen){
+    return userKeyValue+"|"+(dept||"")+"|"+(screen||"");
+  }
+  function noteIdentity(){
+    var key=userKey();
+    if(key&&lastUserKey&&key!==lastUserKey){
+      /* Đổi tài khoản trong cùng trang: mốc dữ liệu sẵn sàng của
+         người trước không được chặn khôi phục của người mới. */
+      dataReadySeen=false; window.__vtDataReadyAt=0;
+      window.__vtDataReadyOk=false; stale=null; diag.stale=false;
+      window.__vtStaleScreenShown=false;
+    }
+    if(key)lastUserKey=key;
+    return key;
   }
   function prune(obj){
     var t=now();
@@ -61,7 +95,7 @@
     });
     var keys=Object.keys(obj).sort(function(a,b){
       return Number(obj[b].at||0)-Number(obj[a].at||0);
-    }).slice(0,8);
+    }).slice(0,24);
     var out={},total=0;
     keys.forEach(function(k){
       var size=String(obj[k].html||"").length;
@@ -73,7 +107,8 @@
   function clearStore(){
     stale=null; diag.stale=false;
     window.__vtStaleScreenShown=false;
-    try{sessionStorage.removeItem(KEY);}catch(e){}
+    try{localStorage.removeItem(KEY);}catch(e){}
+    try{sessionStorage.removeItem(OLD_KEY);}catch(e){}
     diag.cleared++;
   }
   window.vitotClearKeptScreen=clearStore;
@@ -150,19 +185,20 @@
     if(!document.body.classList.contains("authed"))return false;
     if(!window.__vtDataReadyAt&&!force)return false;
     if(window.__vtDataReadyOk===false&&!force)return false;
-    var u=user(),key=userKey(u);
+    var u=user(),key=noteIdentity();
     if(!key||typeof state==="undefined")return false;
     var html=sanitizedHtml();
     if(!meaningful(html)||html.length>MAX_ONE)return false;
     var path=pathKey();
-    var sig=key+"|"+path+"|"+html.length+"|"
+    var slot=storeKey(key,state.dept||u.dept||"",state.screen||"");
+    var sig=slot+"|"+html.length+"|"
       +html.slice(0,120)+"|"+html.slice(-120);
     if(!force&&sig===lastCaptureSig)return true;
     var content=document.getElementById("content");
     var store=prune(readStore());
-    store[path]={
+    store[slot]={
       userKey:key,dept:state.dept||u.dept||"",
-      screen:state.screen||"",html:html,at:now(),
+      screen:state.screen||"",path:path,html:html,at:now(),
       scrollY:window.scrollY||0,
       contentScroll:content?content.scrollTop||0:0
     };
@@ -182,12 +218,20 @@
 
   function pendingSnapshot(){
     var store=prune(readStore());
-    var snap=store[pathKey()]||null;
-    if(!snap)return null;
-    if(snap.userKey!==userKey()){
-      delete store[pathKey()]; writeStore(store);
-      return null;
+    var key=noteIdentity();
+    if(!key||typeof state==="undefined")return null;
+    var slot=storeKey(key,state.dept||"",state.screen||"");
+    var snap=store[slot]||null;
+    if(!snap){
+      /* Ảnh bản cũ khóa theo đường dẫn: chỉ nhận khi đúng người,
+         đúng bộ phận và đúng màn đang mở. */
+      var legacy=store[pathKey()]||null;
+      if(legacy&&legacy.userKey===key
+          &&legacy.dept===state.dept&&legacy.screen===state.screen)
+        snap=legacy;
     }
+    if(!snap||snap.userKey!==key||snap.dept!==state.dept
+        ||snap.screen!==state.screen)return null;
     return snap;
   }
   function restoreIfPossible(){
@@ -239,13 +283,11 @@
     releaseTimer=setTimeout(function(){
       if(!stale)return;
       var waited=now()-staleSince;
-      var quiet=pendingGet===0&&now()-lastGetAt>=350;
-      /* Dữ liệu chính đã về và các lượt đọc đầu đã yên: thay
-         một lần. Nguồn phụ treo quá lâu không giữ màn cũ vô hạn
-         khi dữ liệu chính đã sẵn sàng. Lượt chính lỗi thì giữ
-         màn cũ chờ lượt thử lại, không thay bằng trống. */
-      if(dataReadySeen&&window.__vtDataReadyOk
-          &&(quiet||waited>=10000)){
+      /* Dữ liệu chính đã về là thay ngay; workflow/cài đặt/nguồn
+         phụ còn nạp thì áp tiếp phía sau, không giữ màn cũ chờ
+         nguồn chậm nhất. Lượt chính lỗi thì giữ màn cũ chờ thử
+         lại, không thay bằng trống. */
+      if(dataReadySeen&&window.__vtDataReadyOk&&waited>=250){
         releaseStale(); return;
       }
       scheduleReleaseCheck();
@@ -329,7 +371,10 @@
     var orig=window[name];
     if(typeof orig!=="function"||orig.__vtKeepScreenWrapped)return;
     var wrapped=function(){
-      clearStore();
+      stale=null; diag.stale=false; dataReadySeen=false;
+      lastUserKey=""; window.__vtDataReadyAt=0;
+      window.__vtDataReadyOk=false;
+      window.__vtStaleScreenShown=false;
       return orig.apply(this,arguments);
     };
     wrapped.__vtKeepScreenWrapped=true;

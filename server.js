@@ -4045,6 +4045,19 @@ function selectedScopesOf(c) {
     .map(id => ({ id, name:(avail.get(id)&&avail.get(id).name) || snap.get(id) || id }));
 }
 const collectInflight = new Map();
+const dataRefreshInflight = new Map();
+/* v2.201226.43 stale-while-revalidate: có đệm là trả ngay để màn
+   hình luôn có dữ liệu, lượt kéo mới chạy nền một lần dùng chung.
+   Chỉ lượt đầu chưa từng có đệm mới phải chờ nguồn. */
+function scheduleDataRefresh(c, wantedKeys) {
+  const k = c.id + '|' + wantedKeys.slice().sort().join(',');
+  if (dataRefreshInflight.has(k)) return;
+  const p = Promise.resolve()
+    .then(() => collectOneConnectionInner(c, wantedKeys, true))
+    .catch(() => null)
+    .finally(() => { if (dataRefreshInflight.get(k) === p) dataRefreshInflight.delete(k); });
+  dataRefreshInflight.set(k, p);
+}
 function collectOneConnection(c, wantedKeys, force) {
   /* v2.201226.13: nhieu nguoi/mo man dong thoi cung cum khoa chi
      keo Neon/POS mot luot dung chung, khong keo trung tung nguoi. */
@@ -4081,7 +4094,25 @@ async function collectOneConnectionInner(c, wantedKeys, force) {
     const cacheKeyOf = sel => c.id + '|' + keys.slice().sort().join(',')
       + '|' + sel.map(x=>x.id).join(',') + '|' + bangkokParts().dateKey;
     let hit = dataCache.get(cacheKeyOf(selected));
-    const fresh = hit && Date.now() - hit.at <= DATA_CACHE_MS;
+    const resultFromHit = (cached, stale) => {
+      const gotKeys = Object.keys(hit.value || {});
+      const datasetCounts = {};
+      for (const [k,v] of Object.entries(hit.value || {}))
+        datasetCounts[k] = Array.isArray(v && v.rows) ? v.rows.length
+          : Number(v && v.totalRows) || 0;
+      return { source:{ ...base, datasetCounts,
+        scopes:isNeonConn(c) ? [`tất cả ${selected.length} bảng`] : selected.map(x=>x.name),
+        ok:gotKeys.length > 0, stale:!!stale,
+        error:gotKeys.length ? undefined : 'Cổng chưa cấp dữ liệu cho khóa màn này.',
+        at:new Date(hit.at).toISOString(), cached,
+        ms:Date.now()-t0, apiCalls:stats.apiCalls, responseBytes:stats.responseBytes, requestBytes:stats.requestBytes||0, cacheHits:stats.cacheHits||0 },
+        value:hit.value };
+    };
+    if (hit && hit.value && !force) {
+      const stale = Date.now() - hit.at > DATA_CACHE_MS;
+      if (stale) scheduleDataRefresh(c, wantedKeys);
+      return resultFromHit(true, stale);
+    }
     const scanAge = c.scopeScan && c.scopeScan.at ? Date.now() - Date.parse(c.scopeScan.at) : Infinity;
     if (isNeonConn(c) && (!selected.length || scanAge > DATA_CACHE_MS)) {
       /* Quét lại khi làm mới/đệm hết hạn: bảng thêm sau tự nhận,
@@ -4117,6 +4148,7 @@ async function collectOneConnectionInner(c, wantedKeys, force) {
     let cached = false;
     if (!force && hit && Date.now() - hit.at <= DATA_CACHE_MS) cached = true;
     else {
+      const prevHit = hit && hit.value ? hit : null;
       try {
         const value = await provider.provide(c, selected, keys);
         hit = { at:Date.now(), value };
@@ -4141,26 +4173,17 @@ async function collectOneConnectionInner(c, wantedKeys, force) {
           || Number(v.orders) > 0 || Number(v.tableCount) > 0
           || Number(v.totalRows) > 0));
         if (useful) dataCache.set(cacheKey, hit);
+        else if (prevHit) hit = prevHit; /* nguồn trả rỗng thoáng qua không xóa dữ liệu đang hiện */
         else dataCache.delete(cacheKey);
       } catch (err) {
+        if (prevHit) { hit = prevHit; return resultFromHit(true, true); }
         return { source:{ ...base, scopes:selected.map(x=>x.name), ok:false,
           error:String(err && err.message || err).slice(0,240),
           ms:Date.now()-t0, apiCalls:stats.apiCalls, responseBytes:stats.responseBytes, requestBytes:stats.requestBytes||0, cacheHits:stats.cacheHits||0, cached:false },
           value:null };
       }
     }
-    const gotKeys = Object.keys(hit.value || {});
-    const datasetCounts = {};
-    for (const [k,v] of Object.entries(hit.value || {}))
-      datasetCounts[k] = Array.isArray(v && v.rows) ? v.rows.length
-        : Number(v && v.totalRows) || 0;
-    return { source:{ ...base, datasetCounts,
-      scopes:isNeonConn(c) ? [`tất cả ${selected.length} bảng`] : selected.map(x=>x.name),
-      ok:gotKeys.length > 0,
-      error:gotKeys.length ? undefined : 'Cổng chưa cấp dữ liệu cho khóa màn này.',
-      at:new Date(hit.at).toISOString(), cached,
-      ms:Date.now()-t0, apiCalls:stats.apiCalls, responseBytes:stats.responseBytes, requestBytes:stats.requestBytes||0, cacheHits:stats.cacheHits||0 },
-      value:hit.value };
+    return resultFromHit(cached, false);
   }));
 }
 const envNeonConnCache = new Map();
@@ -4260,6 +4283,7 @@ async function collectDatasets(data, wantedKeys, force) {
     apiCalls:sources.reduce((a,x)=>a+(x.apiCalls||0),0),
     responseBytes:sources.reduce((a,x)=>a+(x.responseBytes||0),0),
     cachedSources:sources.filter(x=>x.cached).length,
+    staleSources:sources.filter(x=>x.stale).length,
     sources:sources.length };
   return { datasets, sources, metrics };
 }

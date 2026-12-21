@@ -2092,15 +2092,50 @@
     try{window.dispatchEvent(new CustomEvent("vitot:data-loading",{
       detail:{initial:initialLoad,dept:state.dept,
         screen:state.screen}}));}catch(e){}
+    /* v2.201226.43: nguồn nào về trước hiện trước. Trước đây
+       Promise.all chờ cả dữ liệu + workflow + cài đặt xong mới
+       áp/vẽ, một nguồn chậm giữ cả màn hình trống dù dữ liệu
+       chính đã về. Lượt cuối vẫn chốt loadedAt/retry như cũ. */
+    function sameIdentity(){
+      return deptAtStart===state.dept
+        &&userAtStart===String((window.VITOT_AUTH_USER||{}).id||"")
+        &&document.body.classList.contains("authed");
+    }
+    var dataPromise=keys.length
+      ?window.vitotApiFetch("/api/data?compact=1&keys="+encodeURIComponent(keys.join(","))+(force?"&force=1":""))
+        .catch(function(){return null;})
+      :Promise.resolve(null);
+    dataPromise.then(function(res){
+      if(!sameIdentity()||!res||!res.datasets)return;
+      var fresh={};
+      keys.forEach(function(k){
+        var d=res.datasets[k];
+        if(!d||d.missing)return;
+        if(d.rowsByTable&&(!Array.isArray(d.rows)||!d.rows.length))
+          d.rows=Object.keys(d.rowsByTable).reduce(function(a,t){
+            return a.concat(d.rowsByTable[t]||[]);},[]);
+        datasets[k]=d; fresh[k]=1;
+      });
+      if(!Object.keys(fresh).length)return;
+      applyAll({keys:fresh,workflow:false});
+      if(typeof renderNav==="function")renderNav();
+      renderScreen({preserve:true});
+      signalDataReady(true,initialLoad);
+    });
+    var workflowPromise=(!sel||sel.workflow)
+      ?window.vitotApiFetch("/api/workflow")
+        .catch(function(){return null;})
+      :Promise.resolve(null);
+    workflowPromise.then(function(res){
+      if(!sameIdentity()||!res)return;
+      workflow=res;
+      applyAll({keys:{},workflow:true});
+      if(typeof renderNav==="function")renderNav();
+      renderScreen({preserve:true});
+    });
     loadPromise=Promise.all([
-      keys.length
-        ?window.vitotApiFetch("/api/data?compact=1&keys="+encodeURIComponent(keys.join(","))+(force?"&force=1":""))
-          .catch(function(){return null;})
-        :Promise.resolve(null),
-      (!sel||sel.workflow)
-        ?window.vitotApiFetch("/api/workflow")
-          .catch(function(){return null;})
-        :Promise.resolve(null),
+      dataPromise,
+      workflowPromise,
       /* v50: công tắc thiết bị hiện đúng giá trị server đã giải
          quyết mọi nguồn, không hiện mặc định snapshot. Selective
          chỉ kéo settings khi scope yêu cầu. */

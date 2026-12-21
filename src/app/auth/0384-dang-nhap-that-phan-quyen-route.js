@@ -454,8 +454,11 @@
     lastHistoryKey=authDept+":"+state.screen;
     if(typeof toast==="function")
       toast("ok",authUser.name+" đã đăng nhập · "+DEPTS[authDept].name);
-    if(freshLogin&&typeof window.vitotReloadData==="function")
-      setTimeout(function(){window.vitotReloadData();},0);
+    /* v2.201226.43: đăng nhập hiện dữ liệu đệm/màn cũ ngay,
+       nạp nền không cưỡng bức. Trước đây vitotReloadData() xếp
+       thêm một lượt force toàn bộ sau lượt đầu, tự gây nghẽn. */
+    if(freshLogin&&typeof window.vitotFillScreenData==="function")
+      setTimeout(function(){window.vitotFillScreenData();},0);
     return checkLocation(false).then(function(){watchLocation();return true;});
   }
 
