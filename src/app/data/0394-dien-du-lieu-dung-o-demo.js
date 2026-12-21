@@ -552,17 +552,10 @@
     }
   }
   function applyNotifications(){
-    var notifs=rows("hr.notifications");
-    if(notifs.length){
-      var mapped=notifs.map(function(r){
-        return {type:"he-thong",t:r.content||"",s:[r.sender,r.at]
-          .filter(Boolean).join(" · "),unread:!r.read};
-      });
-      state.adminNotifs=mapped;
-      state.deptNotifs=state.deptNotifs||{};
-      state.deptNotifs[state.dept]=mapped;
-      state.notifUnread=mapped.filter(function(x){return x.unread;}).length;
-    }
+    /* v2.201226.42: hr.notifications là dataset chung có đệm, từng
+       ghi đè trạng thái đã đọc mới bằng bản chưa đọc cũ sau ít phút.
+       Thông báo chỉ lấy từ /api/legacy/messages theo đúng tài khoản
+       (lớp 0404); ở đây chỉ còn nhắc việc. */
     var reminders=rows("hr.reminders");
     if(reminders.length)state.reminders=reminders.map(function(r){
       return {title:r.title||"",due:r.due||"",who:r.assignee||"",

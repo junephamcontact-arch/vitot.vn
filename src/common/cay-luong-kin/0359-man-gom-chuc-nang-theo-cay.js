@@ -798,14 +798,6 @@ function hrStaffHTML(admin){
         "dt-center")
       +dtCell("Trạng thái",pill(status,
         status==="Đang làm"?"green":"grey"),"dt-center")
-      +(showSystem
-        ?dtCell("PIN",pill(p.pin,
-            p.pin==="Đã đặt"?"green":"amber"),"dt-center")
-          +dtCell("Key POS",pill(
-            typeof v187KeyTxt==="function"
-              ?v187KeyTxt(p):p.key,
-            p.key==="Đã cài"?"green":"grey"),"dt-center")
-        :"")
       +dtActsCell(acts)+'</tr>';
   }).join("");
   var cur=hrPerson(open);
@@ -881,9 +873,6 @@ function hrStaffHTML(admin){
     ["Ngày sinh","dt-center"],["Địa chỉ","dt-left"],
     ["Gmail","dt-left"],["Bộ phận / Vai trò","dt-left"],
     ["Ngày vào làm","dt-center"],["Trạng thái","dt-center"]];
-  if(showSystem)
-    cols=cols.concat([["PIN","dt-center"],
-      ["Key POS","dt-center"]]);
   cols.push(["Thao tác"]);
   var foot='<tr>'+dtTotalName("người",state.ktRoster.length,
       "Cộng các dòng đang hiện sau lọc/tìm")
@@ -894,9 +883,6 @@ function hrStaffHTML(admin){
     +dtCell("Bộ phận / Vai trò","—","dt-left")
     +dtCell("Ngày vào làm","—","dt-center")
     +dtCell("Trạng thái","—","dt-center")
-    +(showSystem
-      ?dtCell("PIN","—","dt-center")
-        +dtCell("Key POS","—","dt-center"):"")
     +dtCell("Thao tác","","dt-actions")+'</tr>';
   var wrap=dtPagedWrap(dtTable("Bảng nhân sự",cols,rows,foot),
     "Bộ phận này chưa có nhân sự nào");

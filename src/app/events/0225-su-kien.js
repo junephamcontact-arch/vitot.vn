@@ -150,8 +150,6 @@ CUSTOM.ktStaff=function(){
       +dtCell("Bộ phận / Vai trò",pill(KT_DEPT_LBL[p.dept],KT_DEPT_TONE[p.dept])
         +'<span class="dt-sub">'+esc(p.role)+'</span>',"dt-left")
       +dtCell("Trạng thái",pill(st[0],st[1]),"dt-center")
-      +dtCell("PIN",pill(p.pin,p.pin==="Đã đặt"?"green":"amber"),"dt-center")
-      +dtCell("Key POS",pill(p.key,p.key==="Đã cài"?"green":"grey"),"dt-center")
       +dtActsCell([[open===p.name?"Thu gọn":"Chi tiết","kt-detail","nhan-su|"+p.name,
         open===p.name?"gray":"tinted",open===p.name?"chev-up":"eye"]])
       +'</tr>';
@@ -167,11 +165,11 @@ CUSTOM.ktStaff=function(){
     empty:"Bộ phận này chưa có nhân sự nào",
     table:dtTable("Bảng nhân sự toàn công ty",
       [["Nhân viên","dt-left"],["Bộ phận / Vai trò","dt-left"],
-       ["Trạng thái","dt-center"],["PIN","dt-center"],["Key POS","dt-center"],["Thao tác"]],
+       ["Trạng thái","dt-center"],["Thao tác"]],
       rows,
       '<tr>'+dtTotalName("người",state.ktRoster.length,"Cộng các dòng đang hiện")
       +dtCell("Bộ phận / Vai trò","—","dt-left")+dtCell("Trạng thái","—","dt-center")
-      +dtCell("PIN","—","dt-center")+dtCell("Key POS","—","dt-center")
+      
       +dtCell("Thao tác","","dt-actions")+'</tr>'),
     detail:cur?ktDetailPanel(cur.name,KT_DEPT_LBL[cur.dept]+" · "+cur.role,
       [["Trạng thái hôm nay",ktStatusOf(cur)[0]

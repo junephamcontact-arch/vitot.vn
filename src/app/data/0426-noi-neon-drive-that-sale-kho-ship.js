@@ -495,7 +495,17 @@
         if(ok){ok.disabled=true;ok.textContent="Đang hủy gán…";}
         api("/api/legacy/ship-pos/unclaim",
           {orderId:Number(String(o.code).replace(/\D/g,""))})
-        .then(function(){
+        .then(function(j){
+          var oid=String(o.code).replace(/\D/g,"");
+          window.__vtShipUnclaimedIds=window.__vtShipUnclaimedIds||{};
+          window.__vtShipUnclaimedIds[oid]={ship:prev,at:new Date().toISOString()};
+          o.ship="";o.mine=false;o.picked=false;o.photo=false;
+          o.proofRequired=false;o.proofPending=false;o.resultReady=false;
+          o.claimMethod="";o.receive="";o.claimedAt="";
+          var st=j&&Number(j.posStatus);
+          if(st===8||st===9){o.posStatusCode=st;o.stage=st===8?"dong":"cho";
+            o.state=st===8?"Đang đóng hàng":"Chờ chuyển hàng";}
+          else if(o.stage!=="dong")o.stage="cho";
           closeModal();
           toast("ok","Đã hủy gán đơn "+o.code+" của "+prev+" — đơn đã quay về hồ Ship");
           reloadAll("ship");render();

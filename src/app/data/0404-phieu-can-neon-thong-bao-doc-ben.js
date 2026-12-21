@@ -15,7 +15,7 @@
   var weighSig="",notifSig="",weighBusy=false,notifBusy=false,remindMs=30000,lastNotifAt=0,
     submitBusy=false,ackBusy={},prevLines={},seenUnacked={},
     lastSpeakAt=0,firstWeigh=true,firstNotif=true,audioReady=false,pendingWeigh=[],
-    weighRev=0,lastHeartbeatAt=0;
+    weighRev=0,lastHeartbeatAt=0,notifLoadSeq=0;
   function me(){return window.VITOT_AUTH_USER||{};}
   function authed(){return document.body.classList.contains("authed")
     &&window.vitotApiFetch;}
@@ -137,6 +137,7 @@
       state.deptNotifs[state.dept]=[];
     return state.deptNotifs[state.dept];
   }
+  function readIds(){return window.__vtNotifReadIds=window.__vtNotifReadIds||{};}
   function paintNotifDom(unread){
     state.notifUnread=unread;
     if(typeof renderNav==="function")renderNav();
@@ -184,7 +185,7 @@
       return {id:m.id||m.row,row:m.row||m.id,
         type:phat?"phat":"tin",t:String(m.content||""),
         s:String(m.from||""),from:String(m.from||""),
-        time:String(m.time||""),unread:!m.read,_neon:true};
+        time:String(m.time||""),unread:!m.read&&!readIds()[String(m.row||m.id)],_neon:true};
     });
     var unread=mapped.filter(function(x){return x.unread;}).length;
     var sig=JSON.stringify(mapped.map(function(x){
@@ -202,15 +203,18 @@
     if(!authed()||notifBusy)return Promise.resolve();
     if(!force&&Date.now()-lastNotifAt<10000)return Promise.resolve();
     lastNotifAt=Date.now();notifBusy=true;
+    var seq=++notifLoadSeq;
     return window.vitotApiFetch("/api/legacy/messages")
-      .then(applyMessages)
+      .then(function(j){if(seq===notifLoadSeq)return applyMessages(j);})
       .catch(function(){})
       .then(function(){notifBusy=false;});
   }
   function markReadAll(){
     var list=notifListRef();
     var before=list.map(function(x){return x.unread;});
-    list.forEach(function(x){x.unread=false;});
+    notifLoadSeq++; /* lượt nạp cũ đang bay không được ghi đè */
+    list.forEach(function(x){x.unread=false;
+      if(x.row||x.id)readIds()[String(x.row||x.id)]=1;});
     paintNotifDom(0);
     return window.vitotApiFetch("/api/legacy/messages/read-all",{})
       .then(function(j){
@@ -223,7 +227,8 @@
         });
       })
       .catch(function(e){
-        list.forEach(function(x,i){x.unread=before[i];});
+        list.forEach(function(x,i){x.unread=before[i];
+          if(before[i]&&(x.row||x.id))delete readIds()[String(x.row||x.id)];});
         paintNotifDom(list.filter(function(x){
           return x.unread;}).length);
         toast("err","Chưa đánh dấu đã đọc được: "+(e.message||e));
@@ -231,13 +236,14 @@
   }
   function markReadOne(item){
     if(!item||!item.row)return Promise.resolve();
+    notifLoadSeq++;readIds()[String(item.row)]=1;
     item.unread=false;
     paintNotifDom(notifListRef().filter(function(x){
       return x.unread;}).length);
     return window.vitotApiFetch("/api/legacy/messages/read",
       {row:item.row}).then(function(){return loadNotifs(true);})
       .catch(function(e){
-        item.unread=true;
+        delete readIds()[String(item.row)];item.unread=true;
         paintNotifDom(notifListRef().filter(function(x){
           return x.unread;}).length);
         toast("err","Chưa đánh dấu đã đọc được: "+(e.message||e));

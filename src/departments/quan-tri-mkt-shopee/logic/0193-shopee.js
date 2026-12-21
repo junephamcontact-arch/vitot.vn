@@ -45,8 +45,6 @@ function staffTableHTML(admin){
       +dtNameCell("Nhân viên",p.name,p.role)
       +dtCell("Bộ phận/Vai trò",pill(KT_DEPT_LBL[p.dept],KT_DEPT_TONE[p.dept])+'<span class="dt-sub">'+esc(p.role)+'</span>',"dt-left")
       +dtCell("Trạng thái",pill(st[0],st[1]),"dt-center")
-      +dtCell("PIN",pill(p.pin,p.pin==="Đã đặt"?"green":"amber"),"dt-center")
-      +dtCell("Key POS",pill(v187KeyTxt(p),p.key==="Đã cài"?"green":"grey"),"dt-center")
       +dtActsCell(acts)+'</tr>';
   }).join("");
   var filters=[["all","Tất cả"]].concat(Object.keys(KT_DEPT_LBL).map(function(k){return [k,KT_DEPT_LBL[k]];}));
@@ -56,11 +54,11 @@ function staffTableHTML(admin){
       pill(state.ktRoster.length+" người","grey"),
       listSearchHTML("Tìm nhân viên không dấu, ví dụ: le tuan son…")
       +dtPagedWrap(dtTable("Bảng nhân sự",
-        [["Nhân viên","dt-left"],["Bộ phận/Vai trò","dt-left"],["Trạng thái","dt-center"],["PIN","dt-center"],["Key POS","dt-center"],["Thao tác"]],
+        [["Nhân viên","dt-left"],["Bộ phận/Vai trò","dt-left"],["Trạng thái","dt-center"],["Thao tác"]],
         rows,
         '<tr>'+dtTotalName("người",state.ktRoster.length,"Cộng các dòng đang hiện sau lọc/tìm")
         +dtCell("Bộ phận/Vai trò","—","dt-left")+dtCell("Trạng thái","—","dt-center")
-        +dtCell("PIN","—","dt-center")+dtCell("Key POS","—","dt-center")
+        
         +dtCell("Thao tác","","dt-actions")+'</tr>'),
         "Bộ phận này chưa có nhân sự nào"));
 }
