@@ -3318,6 +3318,30 @@ const DATA_CACHE_MS = Math.max(30000, Number(process.env.VITOT_DATA_CACHE_MS || 
 const dataCache = new Map(); // key -> {at, value}
 const dataForceAt = new Map(); // chống spam force/pull-refresh
 function clearDataCache(){ try { dataCache.clear(); } catch {} }
+/* v84: ghi qua backend chỉ bỏ đệm đúng dataset liên quan.
+   Trước đây MỌI POST thành công (kể cả heartbeat loa Kho mỗi
+   60 giây, đọc thông báo, chấm công) xóa toàn bộ đệm 15 phút,
+   lượt tải màn kế tiếp kéo lại toàn bộ 4 Neon — truyền GB/ngày. */
+function invalidateDataCacheFor(target) {
+  const t = String(target || '');
+  if (/heartbeat|presence|auth\/(login|logout)|pin\/reveal|pos-key\/check/.test(t)) return;
+  let affected = null; /* null = không rõ, bỏ toàn bộ như cũ */
+  if (/\/weigh/.test(t)) affected = ['db.kho','db.sale','hr.notifications'];
+  else if (/ship-pos|vandon|ship\//.test(t)) affected = ['db.ship','hr.notifications'];
+  else if (/\/kho\//.test(t)) affected = ['db.kho'];
+  else if (/\/sale\//.test(t)) affected = ['db.sale','hr.notifications','hr.errors'];
+  else if (/messages|notif/.test(t)) affected = ['hr.notifications'];
+  else if (/staff|attendance|schedule|leave|ot\b|hr\//.test(t))
+    affected = ['hr.people','hr.attendance','hr.schedule','hr.leave','hr.payroll','db.nhanvien'];
+  else if (/settings/.test(t)) affected = [];
+  if (!affected) { clearDataCache(); return; }
+  if (!affected.length) return;
+  for (const key of [...dataCache.keys()]) {
+    const keysPart = String(key).split('|')[1] || '';
+    if (affected.some(a => keysPart.split(',').includes(a)))
+      dataCache.delete(key);
+  }
+}
 const POS_STATUS_LABELS = {0:'Mới',17:'Chờ xác nhận',11:'Chờ hàng',12:'Chờ in',13:'Đã in',20:'Đã đặt hàng',1:'Đã xác nhận',8:'Đang đóng hàng',9:'Chờ chuyển hàng',2:'Đã gửi hàng',3:'Đã nhận',16:'Đã thu tiền',4:'Đang hoàn',15:'Hoàn một phần',5:'Hoàn hàng',6:'Đã hủy',7:'Đã xóa'};
 const POS_REVENUE_STATUSES = new Set([1,8,9,2,3,16]); // doanh thu chốt từ ĐÃ XÁC NHẬN
 function bangkokDayWindow() {
@@ -3822,11 +3846,14 @@ async function neonTableCounts(c, selected) {
   }
   return out;
 }
+/* v84: db.* chỉ kéo đúng bảng màn hình thật sự đọc (dbTable ở
+   client 0394). Trước đây mỗi lượt kéo 12 bảng x 300 dòng/Neon,
+   gồm bảng không màn nào dùng, là nguồn truyền chính. */
 const NEON_DEPT_PRIORITY = {
-  sale:['sale_reports','sale_programs','sale_promos','sale_schedule','sale_ot','sale_errors','sale_attitude','sale_kpi_plans','weigh_requests','weigh_lines'],
-  kho:['kho_slips','kho_slip_lines','pos_stock_snapshot','kho_proposals','kho_catalog','weigh_requests','weigh_lines','kho_deduct_review','pos_received_orders'],
-  ship:['ship_claims','ship_deliveries','orders','order_steps','ship_routes','ship_stats_orders','pos_received_orders'],
-  nhanvien:['staff','attendance','notifications','reminders','error_catalog']
+  sale:['sale_reports','sale_programs','sale_promos'],
+  kho:['kho_slips','kho_slip_lines','pos_stock_snapshot','kho_proposals','weigh_requests','weigh_lines'],
+  ship:['ship_claims','orders','pos_received_orders'],
+  nhanvien:['staff']
 };
 const NEON_SENSITIVE_COL = /(^|_)(pin|password|passwd|secret|token|hash|api[_-]?key|credential|session|photo|image|avatar|data_url|raw|payload|cells)($|_)/i;
 function neonSafeRow(row, table) {
@@ -3845,11 +3872,10 @@ function neonSafeRow(row, table) {
 const neonSchemaColsCache=new Map();
 async function neonDeptRows(c, items, dept) {
   const priority = NEON_DEPT_PRIORITY[dept] || [];
-  const ranked = items.slice().sort((a,b) => {
-    const ta = parseTableId(a.id).table, tb = parseTableId(b.id).table;
-    const ia = priority.indexOf(ta), ib = priority.indexOf(tb);
-    return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || ta.localeCompare(tb);
-  }).slice(0, 12);
+  const ranked = items.slice()
+    .filter(a => priority.includes(parseTableId(a.id).table))
+    .sort((a,b) => priority.indexOf(parseTableId(a.id).table)
+      - priority.indexOf(parseTableId(b.id).table));
   const rowsByTable = {}, rows = [], errors = [];
   await Promise.all(ranked.map(async sc => {
     const t = parseTableId(sc.id);
@@ -3952,7 +3978,7 @@ const DATA_PROVIDERS = {
       }};
     } },
   neon: { keys:['db.tables','db.sale','db.kho','db.ship','db.nhanvien',...HR_DATA_KEYS],
-    async provide(c, selected, wantedKeys) {
+    async provide(c, selected, wantedKeys, userDept) {
       /* Chỉ kéo khóa màn đang mở cần (trước đây mọi màn đều đếm
          tất cả bảng + kéo cả HR). HR chỉ từ cổng Nhân viên hoặc
          cổng chưa rõ bộ phận, tránh lẫn thông báo Sale/Kho/Ship
@@ -3990,9 +4016,16 @@ const DATA_PROVIDERS = {
          cả common, tránh Sale/Kho/Ship đổ thông báo/chấm công lẫn
          vào màn nhân sự và tốn lượt gọi. Màn bộ phận thường xin
          common: cổng của chính bộ phận cấp được. */
+      /* v84: khóa chung chỉ lấy từ Neon Nhân viên (nguồn chuẩn
+         chấm công/lịch/thông báo) và Neon của chính bộ phận người
+         xem (vd lỗi Sale), không hỏi cả 4 Neon mỗi lượt tải. */
+      const ownNeonDept = { sale:'sale', kho:'kho', ship:'ship',
+        vandon:'ship', thungan:'ship', hcns:'nhanvien',
+        ketoan:'kho', 'ketoan-th':'kho' }[userDept] || '';
       const hrWanted = (wantedKeys && wantedKeys.length ? wantedKeys : HR_DATA_KEYS)
-        .filter(k => (!dept || dept === 'nhanvien')
-          || (!wantsSensitive && HR_COMMON.includes(k)));
+        .filter(k => (!dept || dept === 'nhanvien' || dept === ownNeonDept)
+          && ((!dept || dept === 'nhanvien')
+            || (!wantsSensitive && HR_COMMON.includes(k))));
       if (hrWanted.some(want)) {
         jobs.push(neonHrDatasets(c, selected, hrWanted).then(hr => Object.assign(out, hr)));
       }
@@ -4054,30 +4087,45 @@ const dataRefreshInflight = new Map();
 /* v2.201226.43 stale-while-revalidate: có đệm là trả ngay để màn
    hình luôn có dữ liệu, lượt kéo mới chạy nền một lần dùng chung.
    Chỉ lượt đầu chưa từng có đệm mới phải chờ nguồn. */
-function scheduleDataRefresh(c, wantedKeys) {
+function scheduleDataRefresh(c, wantedKeys, userDept) {
   const k = c.id + '|' + wantedKeys.slice().sort().join(',');
   if (dataRefreshInflight.has(k)) return;
   const p = Promise.resolve()
-    .then(() => collectOneConnectionInner(c, wantedKeys, true))
+    .then(() => collectOneConnectionInner(c, wantedKeys, true, userDept))
     .catch(() => null)
     .finally(() => { if (dataRefreshInflight.get(k) === p) dataRefreshInflight.delete(k); });
   dataRefreshInflight.set(k, p);
 }
-function collectOneConnection(c, wantedKeys, force) {
+/* v84: một đệm chuẩn cho mỗi Neon theo bộ phận. Trước đây mỗi
+   cụm khóa màn hình là một đệm riêng nên cùng một Neon bị kéo
+   lại toàn bộ cho từng màn/scope dù đệm 15 phút còn hạn. */
+function canonicalNeonKeys(c, wantedKeys) {
+  if (!isNeonConn(c)) return wantedKeys;
+  const dept = neonDeptOf(c);
+  const HR_COMMON = ['hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'];
+  const tables = wantedKeys.includes('db.tables') ? ['db.tables'] : [];
+  if (dept === 'sale') return ['db.sale', ...HR_COMMON, ...tables];
+  if (dept === 'kho') return ['db.kho', ...HR_COMMON, ...tables];
+  if (dept === 'ship') return ['db.ship', ...HR_COMMON, ...tables];
+  if (dept === 'nhanvien') return ['db.nhanvien', ...HR_DATA_KEYS, ...tables];
+  return wantedKeys;
+}
+function collectOneConnection(c, wantedKeys, force, userDept) {
   /* v2.201226.13: nhieu nguoi/mo man dong thoi cung cum khoa chi
      keo Neon/POS mot luot dung chung, khong keo trung tung nguoi. */
   const k = c.id + '|' + wantedKeys.slice().sort().join(',')
     + '|' + (c.updatedAt || '') + '|' + bangkokParts().dateKey;
   const flying = collectInflight.get(k);
   if (flying) return flying;
-  const p = collectOneConnectionInner(c, wantedKeys, force)
+  const p = collectOneConnectionInner(c, wantedKeys, force, userDept)
     .finally(() => { if (collectInflight.get(k) === p) collectInflight.delete(k); });
   collectInflight.set(k, p);
   return p;
 }
-async function collectOneConnectionInner(c, wantedKeys, force) {
+async function collectOneConnectionInner(c, wantedKeys, force, userDept) {
   const provider = DATA_PROVIDERS[c.type];
-  const keys = provider.keys.filter(k => wantedKeys.includes(k)
+  const canonWanted = canonicalNeonKeys(c, wantedKeys);
+  const keys = provider.keys.filter(k => canonWanted.includes(k)
     || (k==='pos.today' && wantedKeys.some(w=>w.startsWith('pos.'))));
   if (!keys.length) return null;
   if (isNeonConn(c)) {
@@ -4115,7 +4163,7 @@ async function collectOneConnectionInner(c, wantedKeys, force) {
     };
     if (hit && hit.value && !force) {
       const stale = Date.now() - hit.at > DATA_CACHE_MS;
-      if (stale) scheduleDataRefresh(c, wantedKeys);
+      if (stale) scheduleDataRefresh(c, wantedKeys, userDept);
       return resultFromHit(true, stale);
     }
     const scanAge = c.scopeScan && c.scopeScan.at ? Date.now() - Date.parse(c.scopeScan.at) : Infinity;
@@ -4155,7 +4203,7 @@ async function collectOneConnectionInner(c, wantedKeys, force) {
     else {
       const prevHit = hit && hit.value ? hit : null;
       try {
-        const value = await provider.provide(c, selected, keys);
+        const value = await provider.provide(c, selected, keys, userDept);
         hit = { at:Date.now(), value };
         /* v21: không đệm kết quả rỗng/toàn lỗi 15 phút (cache độc:
            nối lại nguồn xong màn vẫn trắng). Chỉ đệm khi có ít
@@ -4192,7 +4240,7 @@ async function collectOneConnectionInner(c, wantedKeys, force) {
   }));
 }
 const envNeonConnCache = new Map();
-async function collectDatasets(data, wantedKeys, force) {
+async function collectDatasets(data, wantedKeys, force, userDept) {
   const t0 = Date.now();
   /* v21: wanted rỗng sau ACL = không cấp gì. Trước đây hiểu là
      lấy mọi khóa mọi provider -> rò hr.* chéo bộ phận. */
@@ -4233,7 +4281,7 @@ async function collectDatasets(data, wantedKeys, force) {
   }
   /* Các cổng chạy song song (trước đây tuần tự: 4 cổng Neon cộng
      dồn thời gian chờ), gộp kết quả theo đúng thứ tự cổng. */
-  const results = await Promise.all(conns.map(c => collectOneConnection(c, wantedKeys, force)));
+  const results = await Promise.all(conns.map(c => collectOneConnection(c, wantedKeys, force, userDept)));
   const datasets = {}, sources = [];
   for (const r of results) {
     if (!r) continue;
@@ -6953,7 +7001,7 @@ async function handleData(req, res, url) {
   const wantOps = wanted.includes('ops.today')
     && ['admin','giamdoc','quantri'].includes(user.dept);
   const { datasets, sources, metrics } = await collectDatasets(data,
-    wanted.filter(k => k !== 'ops.today'), force);
+    wanted.filter(k => k !== 'ops.today'), force, user.dept);
   /* Gộp workflow/settings vào hr.* sau đệm Neon: sửa HCNS hiện ngay,
      không thêm lượt gọi Neon; chưa nối Neon vẫn có dataset workflow. */
   if (wanted.includes('hr.people'))
@@ -7767,7 +7815,7 @@ async function handleLegacy(req,res,url){
     const up=await upstream(req,req.method,target,body,sess.rec.token,rawHeaders);
     /* v23: ghi qua backend xong bỏ đệm dữ liệu 15 phút ngay, màn
        khác tải lại thấy số mới thay vì số cũ. */
-    if(req.method!=='GET'&&req.method!=='HEAD'&&up.status<400) clearDataCache();
+    if(req.method!=='GET'&&req.method!=='HEAD'&&up.status<400) invalidateDataCacheFor(target);
     /* v73: lưu Key POS xong phải bỏ đệm nhân sự 30 giây, tải lại
        ngay thấy Đã cài từ máy chủ thay vì trạng thái cũ Chưa cài. */
     if(req.method==='POST'&&target==='/api/staff/pos-key'&&up.status<400)
