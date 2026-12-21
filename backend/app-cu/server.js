@@ -13941,7 +13941,26 @@ function shipPosEntryNorm(e) {
   return { apiKey: dec || (e.apiKey ? String(e.apiKey) : ''), shopId: Number(e.shopId) || 0,
     at: String(e.at || ''), by: String(e.by || ''), encrypted: !!dec };
 }
-function shipPosEntryOf(staffId) { return shipPosEntryNorm(shipPosKeys()[staffId]); }
+function shipPosEntryOf(staffId) {
+  /* v61 bằng chứng đơn 251898: cùng Nguyễn Gia Bảo nhưng hai ID
+     (seed staff-r19 và ID nhân sự mới) giữ hai key khác nhau; lượt
+     ghi hiện editor Bảo, lượt xóa hiện anonymous.vitot, hai job
+     luân phiên ghi/xóa. Chuẩn hóa theo người: xét mọi alias cùng
+     tên/seed, chọn bản ghi key mới nhất còn giải mã được. */
+  const keys = shipPosKeys();
+  const staff = (state.staff || []).find(x => String(x.id) === String(staffId || ''));
+  const name = (staff && String(staff.name || '').trim()) || SHIP_POS_DVVC_NAME_SEED[String(staffId || '')] || '';
+  const ids = [String(staffId || '')];
+  for (const [oldId, seedName] of Object.entries(SHIP_POS_DVVC_NAME_SEED))
+    if (name && seedName === name) ids.push(oldId);
+  for (const x of (state.staff || []))
+    if (name && String(x.name || '').trim() === name) ids.push(String(x.id || ''));
+  const cands = [...new Set(ids.filter(Boolean))].map((id, idx) => ({ id, idx, entry: shipPosEntryNorm(keys[id]) }))
+    .filter(x => x.entry.apiKey);
+  if (!cands.length) return shipPosEntryNorm(keys[staffId]);
+  cands.sort((a,b) => String(b.entry.at || '').localeCompare(String(a.entry.at || '')) || a.idx - b.idx);
+  return cands[0].entry;
+}
 function shipPosKeyOf(staffId) { return shipPosEntryOf(staffId).apiKey; }
 function shipPosShopOf(staffId) { const id = shipPosEntryOf(staffId).shopId; return id === POS_SHOP_VITOT ? id : POS_SHOP_VITOT; } /* v2.201226.3: hồ Ship luôn VITOT FOOD, shop lưu lệch làm ghi POS sai shop */
 /* v2.201226.56 June 21/12/2026 10:09: thay key Admin bằng key
@@ -17009,12 +17028,38 @@ async function shipShipnoteMarkPending({ rowId, shopId, orderId, shipId }) {
    (đã gặp trên POS thật) thì là 'failed' để lượt sau thử lại.
    Update CHỈ gửi trường note (nguyên note mới = note cũ + dòng
    ship) — không đụng status/partner/marketer. */
-async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrder, storedLine }) {
+async function shipNoteWriteBlockedByUnclaim({ shipId, shipName, shopId, orderId, histRow }) {
+  /* v61: chốt tại hàm ghi dùng chung, không chỉ đường giữ/quét.
+     Đơn 251898 lịch sử POS luân phiên ghi/xóa 10:20-10:48 vì
+     retry/queue/confirm gọi thẳng hàm ghi, bỏ qua guard v60. */
+  const name = String(shipName || shipPosDvvcNameOf(shipId) || '').trim().toLowerCase();
+  const cur = shipPosClaims()[shipPosClaimKey(shopId, orderId)];
+  const owned = !!(cur && shipClaimOwnedBy(cur, { id: shipId, name: shipName || shipPosDvvcNameOf(shipId) }));
+  if (!dbConfigured('ship') || emergencyActive('ship')) return owned ? null : 'Đơn không còn do Ship này giữ.';
+  try {
+    await shipHistEnsureReady();
+    const rows = (await dbQuery(
+      `SELECT ship_id, ship_name, claimed_at, unclaimed_at, ended_at, ship_confirmed_at
+         FROM ship_order_history WHERE shop_id = $1 AND pos_order_id = $2`, [Number(shopId)||0, Number(orderId)])).rows;
+    const relevant = rows.filter(r => String(r.ship_id||'') === String(shipId||'')
+      || (name && String(r.ship_name||'').trim().toLowerCase() === name));
+    const latestUnclaim = relevant.map(r => String(r.unclaimed_at||'')).filter(Boolean).sort().pop() || '';
+    if (!latestUnclaim) return null;
+    const claimAt = owned ? String(cur.at || '') : '';
+    if (owned && (!claimAt || claimAt > latestUnclaim)) return null;
+    const histAt = histRow ? [histRow.ship_confirmed_at, histRow.ended_at].map(x=>String(x||'')).filter(Boolean).sort().pop() || '' : '';
+    if (histAt && histAt > latestUnclaim && !owned) return null;
+    return 'Đơn đã hủy giữ, không ghi lại thông tin Ship.';
+  } catch { return owned ? null : 'Đơn không còn do Ship này giữ.'; }
+}
+async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrder, storedLine, histRow }) {
   const line = shipShipnoteLineOf(shipId, shipName);
   if (!line) return { status: '', error: '', viaKey: '', verified: false, untracked: true };
   const olds = [...new Set([String(storedLine || ''), shipShipnoteNameOnlyLineOf(shipId)])].filter(x => x && x !== line);
   const key = shipPosKeyOf(shipId);
   if (!key) return { status: 'failed', error: 'Ship chưa có Key POS riêng để ghi ghi chú nội bộ', viaKey: '', verified: false };
+  const blocked = await shipNoteWriteBlockedByUnclaim({ shipId, shipName, shopId, orderId, histRow });
+  if (blocked) return { status: 'skipped', code: 'SHIPNOTE_SKIPPED_AFTER_UNCLAIM', error: blocked, viaKey: '', verified: false };
   /* v54 June test thật: v53 ghi thẳng rồi báo ok không đọc lại;
      POS có thể trả thành công nhưng không lưu note bằng Key Ship,
      sổ thành ok giả và lịch nền đang tắt nên không tự sửa. Nay
@@ -17287,7 +17332,7 @@ async function shipnoteWriteForShipLocked({ req, user, shipId, shipName, shopId,
        không ghi partner/delivery_name. */
     let w = { status: 'pending', error: '', viaKey: 'ship', verified: false };
     if (true) { /* v54: không tin sổ ok cũ; job nền luôn đối chiếu POS thật */
-      w = await shipPosWriteShipNote({ shipId, shipName: shipName || (user && String(user.id) === String(shipId) ? user.name : ''), shopId, orderId, rawOrder: card || undefined, storedLine });
+      w = await shipPosWriteShipNote({ shipId, shipName: shipName || (user && String(user.id) === String(shipId) ? user.name : ''), shopId, orderId, rawOrder: card || undefined, storedLine, histRow });
       if (!w.untracked && w.status && (w.status !== st || (w.status === 'ok' && storedLine !== desired))) {
         await shipHistSetShipnoteResult({ rowId: histRow ? histRow.id : null, shopId, orderId, shipId, status: w.status, error: w.error });
       }
@@ -17409,7 +17454,7 @@ async function shipShipnoteRetryScan(rawByOrderId) {
       const w = await shipPosOrderWriteLock(shopId, orderId, async () => {
         /* v2.201226.51: kể cả sổ từng ok vẫn đọc lại bằng Key Ship;
            Ship chỉ ghi/xóa ghi chú nội bộ. */
-        return shipPosWriteShipNote({ shipId: r.ship_id, shopId, orderId, storedLine });
+        return shipPosWriteShipNote({ shipId: r.ship_id, shipName: r.ship_name, shopId, orderId, storedLine, histRow: r });
       });
       if (!w || w.untracked) continue;
       if (w.status === st && w.status !== 'failed' && storedLine === desired) continue;
@@ -18812,10 +18857,12 @@ async function shipPosQueueCancelForUnclaim(claim) {
   if (!claim || !dbConfigured()) return;
   try {
     await shipHistEnsureReady();
-    const row = await shipPosQueueRowFor(Number(claim.shopId) || POS_SHOP_VITOT, Number(claim.orderId), claim.shipId);
-    if (row && String(row.pos_queue_status) === 'pending') {
+    const rows = (await dbQuery(
+      `SELECT id FROM ship_order_history WHERE shop_id = $1 AND pos_order_id = $2
+         AND pos_queue_status = 'pending' AND pos_queue_outcome_status IS NULL`,
+      [Number(claim.shopId) || POS_SHOP_VITOT, Number(claim.orderId)])).rows;
+    for (const row of rows)
       await shipHistPatch(row.id, { pos_queue_status: 'cancelled', pos_queue_done_at: new Date().toISOString() });
-    }
   } catch (e) { console.error('[pos-queue] huỷ hàng chờ khi gỡ nhận lỗi:', e.message); }
 }
 
@@ -19033,6 +19080,11 @@ async function shipPosQueueReplayRowLocked(row) {
   const shopId = Number(row.shop_id) || POS_SHOP_VITOT;
   const orderId = Number(row.pos_order_id);
   const shipId = String(row.ship_id || '');
+  if ((row.pos_queue_outcome_status === null || row.pos_queue_outcome_status === undefined)
+      && await shipNoteWriteBlockedByUnclaim({ shipId, shipName: row.ship_name, shopId, orderId, histRow: row })) {
+    await shipHistPatch(row.id, { pos_queue_status: 'cancelled', pos_queue_done_at: new Date().toISOString(), pos_queue_last_error: 'SHIPNOTE_SKIPPED_AFTER_UNCLAIM' });
+    return 'cancelled';
+  }
   const shipKey = shipPosKeyOf(shipId);
   const writeKey = shipKey; /* v48 key Admin/sync chỉ đọc, key Ship ghi */
   const readKey = shipKey || shipPoolReaderKey(); /* đọc dự phòng key Ship đọc hồ */
@@ -19123,7 +19175,7 @@ async function shipPosQueueReplayRowLocked(row) {
      đụng). Đã ok thì bỏ qua, không trùng dòng. Lỗi ghi chú không
      chặn ghi trạng thái (kỷ luật phụ trợ sẵn có) nhưng được ghi sổ. */
   if (shipShipnoteLineOf(shipId)) {
-    const w = await shipPosWriteShipNote({ shipId, shopId, orderId, rawOrder: raw, storedLine: shipShipnoteStoredLineOf(row, shipId) });
+    const w = await shipPosWriteShipNote({ shipId, shipName: row.ship_name, shopId, orderId, rawOrder: raw, storedLine: shipShipnoteStoredLineOf(row, shipId), histRow: row });
     if (w && !w.untracked && w.status) {
       await shipHistSetShipnoteResult({ rowId: row.id, shopId, orderId, shipId, status: w.status, error: w.error });
       if (w.status === 'failed' && isPosConnError(new Error(w.error || ''))) throw shipPosQueueRetryError(w.error, true);
@@ -31089,7 +31141,7 @@ async function adminRevFlows(tk) {
           const snDesired = shipShipnoteLineOf(user.id);
           const snStored = confRow ? shipShipnoteStoredLineOf(confRow, user.id) : '';
           if (confRow && snDesired) {
-            const nw = await shipPosWriteShipNote({ shipId: user.id, shopId, orderId, storedLine: snStored });
+            const nw = await shipPosWriteShipNote({ shipId: user.id, shipName: user.name, shopId, orderId, storedLine: snStored, histRow: confRow });
             if (!nw.untracked && nw.status && (nw.status !== String(confRow.pos_shipnote_status || '') || (nw.status === 'ok' && snStored !== snDesired))) {
               await shipHistSetShipnoteResult({ rowId: confRow.id, shopId, orderId, shipId: user.id, status: nw.status, error: nw.error });
             }
