@@ -15486,8 +15486,8 @@ function shipStatusRow(o) {
     updatedAt: String(o.updated_at || '') };
 }
 async function fetchShipStatusList(apiKey, shopId, statuses, opts) {
-  const o = opts || {}; const rows = []; let calls = 0, complete = true;
-  for (let page = 1; page <= (o.maxPages || 50); page++) {
+  const o = opts || {}; const maxPages = o.maxPages || 50;
+  const fetchPage = async page => {
     const args = { action:'list', shop_id:shopId, page_size:100,
       page_number:page, filter_status:statuses, fields:SHIP_STATUS_FIELDS,
       option_sort:'last_updated_order_desc' };
@@ -15497,14 +15497,25 @@ async function fetchShipStatusList(apiKey, shopId, statuses, opts) {
       args.end_date_time = Math.floor(Date.now()/1000) + 60;
     }
     const payload = await mcpCallTool(apiKey, 'pos_order', args, { fresh:true });
-    calls++;
-    const data = Array.isArray(payload.data) ? payload.data : [];
-    for (const row of data) { const r = shipStatusRow(row); if (r) rows.push(r); }
-    const totalPages = Number(payload.total_pages) || 0;
-    if (data.length < 100 || (totalPages && page >= totalPages)) break;
-    if (page === (o.maxPages || 50)) complete = false;
-  }
-  return { rows, calls, complete };
+    return { payload, data:Array.isArray(payload.data) ? payload.data : [] };
+  };
+  /* v41 đo thật 21/12: 3 trang trạng thái gần đây kéo tuần tự
+     4,19–5,31 giây và chặn delta hồ 8/9 dù hai danh sách đã song
+     song. Trang đầu cho biết tổng trang; các trang còn lại kéo song
+     song như hồ đầy đủ, không đổi dữ liệu/quyền/quyết định claim. */
+  const first = await fetchPage(1);
+  const totalPages = Number(first.payload.total_pages) || 0;
+  const wantedPages = first.data.length < 100 ? 1
+    : Math.min(maxPages, totalPages || maxPages);
+  const rest = wantedPages > 1
+    ? await Promise.all(Array.from({ length:wantedPages - 1 },
+        (_, i) => fetchPage(i + 2)))
+    : [];
+  const rows = [];
+  for (const part of [first, ...rest])
+    for (const row of part.data) { const r = shipStatusRow(row); if (r) rows.push(r); }
+  return { rows, calls:1 + rest.length,
+    complete:!(totalPages > maxPages || (!totalPages && first.data.length >= 100 && wantedPages >= maxPages)) };
 }
 async function shipPosStatusSnapshot(force) {
   const now = Date.now();
@@ -15520,7 +15531,11 @@ async function shipPosStatusSnapshot(force) {
       fetchShipStatusList(apiKey, shopId, [POS_ST_PACKING, POS_ST_WAITING], { maxPages:50 }),
       fetchShipStatusList(apiKey, shopId,
         [POS_ST_SHIPPED, POS_ST_RECEIVED, 5, 15, POS_ST_CANCELED, POS_ST_PAID],
-        { maxPages:3, sinceSec })
+        /* Chỉ 100 đơn vừa đổi trạng thái gần nhất cho delta; đơn
+           đang giữ không lọt trang này vẫn được get status-only ở
+           dưới. Kéo 300 dòng/48 giờ mỗi poll không làm delta nhanh
+           hơn mà từng chiếm 4,19–5,31 giây. */
+        { maxPages:1, sinceSec })
     ]);
     let calls = pool.calls + recent.calls;
     const byId = new Map();
