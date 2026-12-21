@@ -8,6 +8,20 @@
    thật đổ vào đúng state/bảng/form demo sẵn có (lớp 0394).
    ============================================================ */
 (function(){
+  /* v97 June chốt: app chỉ vận hành 08:00–21:00 Asia/Bangkok.
+     Ngoài khung người dùng chủ động mở/thao tác vẫn vào được,
+     nhưng poll/SSE/loa nền dừng để không kéo Neon/POS thừa.
+     __vtFakeNow chỉ để harness kiểm giờ biên. */
+  window.vitotInOperatingWindow=function(date){
+    try{
+      var base=date||(window.__vtFakeNow?new Date(window.__vtFakeNow()):new Date());
+      var parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",
+        hour:"2-digit",minute:"2-digit",hour12:false}).formatToParts(base);
+      var g={};parts.forEach(function(x){g[x.type]=x.value;});
+      var mins=Number(g.hour)*60+Number(g.minute);
+      return mins>=8*60&&mins<21*60;
+    }catch(e){return true;}
+  };
   window.vitotApiFetch=function(path,body,opts){
     opts=opts||{};
     var timeout=opts.timeout||20000, tries=body?1:2;

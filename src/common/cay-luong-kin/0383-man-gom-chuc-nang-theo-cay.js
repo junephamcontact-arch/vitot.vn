@@ -964,28 +964,39 @@ if(typeof renderScreen==="function"){
      con trang chủ trùng lặp; đang ở trang chủ thì tab mẹ
      sáng như mục đang chọn. Drawer Mobile sao chép Sidebar
      nên tự theo đúng cấu trúc này. */
+  var lastHomeDecorKey="";
   function decorateHomeParent(nav){
     if(!nav) return;
+    var decorKey=state.dept+":"+state.screen;
+    if(decorKey===lastHomeDecorKey
+       &&nav.querySelector(".vt-home-parent"))return;
+    lastHomeDecorKey=decorKey;
     var d=DEPTS[state.dept];
     if(!d||!d.groups||!d.groups[0]
         ||d.groups[0][0]!=="Trang chủ") return;
     var btn=nav.querySelector('[data-nav-toggle="0"]');
     if(!btn) return;
     btn.classList.add("vt-home-parent");
-    btn.setAttribute("data-home-go",d.home);
-    btn.setAttribute("title","Trang chủ · "+d.name);
+    if(btn.getAttribute("data-home-go")!==d.home)
+      btn.setAttribute("data-home-go",d.home);
+    if(btn.getAttribute("title")!=="Trang chủ · "+d.name)
+      btn.setAttribute("title","Trang chủ · "+d.name);
     var kids=d.groups[0][1].filter(function(it){
       return it[0]!==d.home;
     });
     if(!kids.length){
       btn.classList.add("vt-nav-single");
-      btn.setAttribute("aria-expanded","false");
+      if(btn.getAttribute("aria-expanded")!=="false")
+        btn.setAttribute("aria-expanded","false");
     }
     if(state.screen===d.home){
       btn.classList.add("current");
-      btn.setAttribute("aria-current","page");
+      if(btn.getAttribute("aria-current")!=="page")
+        btn.setAttribute("aria-current","page");
     }else{
-      btn.removeAttribute("aria-current");
+      btn.classList.remove("current");
+      if(btn.hasAttribute("aria-current"))
+        btn.removeAttribute("aria-current");
     }
     nav.querySelectorAll(
       '.nav-item.in-group[data-go="'+d.home+'"]')

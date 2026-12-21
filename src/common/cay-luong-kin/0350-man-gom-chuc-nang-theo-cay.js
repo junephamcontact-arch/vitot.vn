@@ -962,7 +962,7 @@ function weighTicketCardHTML(t,mine){
     if(l.cancelReason) meta.push("Lý do hủy: "+l.cancelReason
       +(l.cancelledBy?" · "+l.cancelledBy:""));
     if(l.recall) meta.push("Đã gọi lại cân "+l.recall+"/2 lần");
-    return '<div class="weigh-tline st-'+esc(l.st)+'">'
+    return '<div class="weigh-tline st-'+esc(l.st)+'" data-key="line-'+esc(l.id||l.prod)+'">'
       +'<div class="weigh-tline-top"><b>'+esc(l.prod)+'</b>'
       +(l.kg?'<span class="weigh-tline-kg">'+esc(l.kg)+' <small>kg</small></span>':"")
       +'</div>'
@@ -971,7 +971,7 @@ function weighTicketCardHTML(t,mine){
       +weighLineActsHTML(t,l,i,mine)
       +'</div>';
   }).join("");
-  return '<article class="weigh-ticket '+weighTicketClass(t)
+  return '<article data-key="ticket-'+esc(t.id)+'" class="weigh-ticket '+weighTicketClass(t)
     +'" data-search="'+esc(t.id+" "+t.sale+" "
       +t.lines.map(function(l){return l.prod;}).join(" ")+" "+t.status)+'">'
     +'<div class="weigh-ticket-head"><div><h4>'+esc(t.id)+' · '+esc(t.prod)+'</h4>'

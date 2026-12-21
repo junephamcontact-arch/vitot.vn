@@ -682,6 +682,10 @@
     if(changed)scheduleFresh();
   }
   function connectEvents(){
+    if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow()){
+      if(eventSource){eventSource.close();eventSource=null;}
+      return;
+    }
     if(eventSource||!window.EventSource||!authed())return;
     eventSource=new EventSource("/api/ship-pos/events");
     eventSource.addEventListener("hello",function(e){
@@ -730,13 +734,18 @@
     eventSource.onerror=function(){
       window.__vtShipSseOk=false;
       if(eventSource){eventSource.close();eventSource=null;}
-      if(!timer)timer=setInterval(function(){load(false);},15000);
+      if(!timer)timer=setInterval(function(){if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;load(false);},15000);
       setTimeout(connectEvents,eventRetry);
       eventRetry=Math.min(30000,eventRetry*2);
     };
   }
   setInterval(function(){
-    if(!document.hidden&&shouldLoad()&&Date.now()-lastLoadAt>5*60*1000){
+    if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow()){
+      if(eventSource){eventSource.close();eventSource=null;}
+      return;
+    }
+    if(!eventSource)connectEvents(); /* 08:00 tự nối lại, nạp bù qua hello */
+    if(!document.hidden&&shouldLoad()&&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow())&&Date.now()-lastLoadAt>5*60*1000){
       lastLoadAt=Date.now();load(false);}
   },60000);
   document.addEventListener("visibilitychange",function(){

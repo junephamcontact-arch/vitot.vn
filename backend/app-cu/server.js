@@ -767,7 +767,7 @@ async function neonFlushMetrics() {
     }
   } finally { neonFlushBusy = false; }
 }
-setInterval(() => neonFlushMetrics().catch(() => {}), 60000).unref(); /* v95: gom đo truyền 60s */
+setInterval(() => { if (!db4NightQuiet()) neonFlushMetrics().catch(() => {}); }, 60000).unref(); /* v95 gom 60s; v97 ngoài 08:00–21:00 không chạm Neon */
 function db4Track(dept, rows, ms) { /* giữ tương thích cũ, đo chi tiết ở dbQuery */ }
 function db4BudgetStatus(dept) {
   const today = neonDayKey();
@@ -781,15 +781,19 @@ function db4BudgetStatus(dept) {
     budgetMbPerDay: DB4_BUDGET.mbPerDay,
     alarm70: mbDay >= 70, alarm85: mbDay >= 85, alarm95: mbDay >= 95 };
 }
-/* Đêm yên tĩnh 23:00–05:30 Asia/Bangkok: việc nền không chạm Neon
-   (trừ cảnh báo hàng chờ ghi POS quá hạn). Người dùng mở app vẫn
-   thao tác bình thường. */
+/* v97 June chốt 21/12/2026: app chỉ vận hành 08:00–21:00
+   Asia/Bangkok. Ngoài khung việc nền không chạm Neon/POS,
+   không giữ ấm; người dùng chủ động mở app vẫn thao tác được.
+   Hàng chờ POS/ghi chú Ship tồn đọng chạy bù ở tick 08:00.
+   VITOT_OPERATING_NOW_MS chỉ để harness kiểm giờ biên. */
 function db4NightQuiet(now) {
   try {
-    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(now || new Date());
+    const base = now || (Number(process.env.VITOT_OPERATING_NOW_MS) > 0
+      ? new Date(Number(process.env.VITOT_OPERATING_NOW_MS)) : new Date());
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(base);
     const h = Number(parts.find(x => x.type === 'hour').value), m = Number(parts.find(x => x.type === 'minute').value);
     const mins = h * 60 + m;
-    return mins >= 23 * 60 || mins < 5 * 60 + 30;
+    return mins < 8 * 60 || mins >= 21 * 60;
   } catch { return false; }
 }
 const db4Pools = {}; let pgLibCache = null, pgPoolErr = '';
@@ -14870,7 +14874,7 @@ const db4AutoState = { version: APP_VERSION, scheduledAt: '', lastRunAt: '', blo
 const DB4_AUTO_COOLDOWN_MS = Math.max(0, Number(process.env.DB4_AUTO_COOLDOWN_MS) || 6 * 60 * 60 * 1000);
 const DB4_AUTO_LOCK_MS = Math.max(1000, Number(process.env.DB4_AUTO_LOCK_MS) || 15 * 60 * 1000);
 function scheduleDb4Auto(reason) {
-  if (!LEGACY_BACKGROUND) return; /* v35: tắt lịch nền khi chạy song song */
+  if (!LEGACY_BACKGROUND || db4NightQuiet()) return; /* v35 một nhà; v97 ngoài 08:00–21:00 không tự migrate/probe Neon */
   if (db4AutoScheduled || db4AutoTimer || db4AutoFlight) return;
   db4AutoScheduled = true;
   db4AutoState.scheduledAt = new Date().toISOString();
@@ -17645,6 +17649,7 @@ function shipnoteBackground(job, label) {
 }
 let shipShipnoteScanInFlight = null;
 async function shipShipnoteRetryScan(rawByOrderId, opts) {
+  if (db4NightQuiet()) return null; /* v97: hàng chờ ghi chú chỉ chạy 08:00–21:00, 08:00 chạy bù */
   /* v65: vòng 60 giây + hẹn 20/60/180 giây từng chạy CHỒNG nhau,
      mỗi vòng tuần tự 30 dòng + đọc list hồ tươi nhiều lượt, khóa
      pg theo đơn xếp hàng trùng — đơn vừa hủy giữ (252244) chờ
@@ -19610,7 +19615,7 @@ async function shipPosQueueReplayRowLocked(row) {
 
 let shipPosQueueBusy = false;
 async function shipPosQueueReplayTick() {
-  if (shipPosQueueBusy || !dbConfigured()) return 0;
+  if (db4NightQuiet() || shipPosQueueBusy || !dbConfigured()) return 0; /* v97: hàng chờ POS chỉ chạy 08:00–21:00 */
   shipPosQueueBusy = true;
   let processed = 0;
   try {
@@ -20229,6 +20234,7 @@ async function connAutoCheckGate(gate, opts) {
   return st;
 }
 async function connAutoTick() {
+  if (db4NightQuiet()) return { gates: 0, alarms: [], skippedOutsideOperatingWindow: true };
   if (connAutoTickFlight) return connAutoTickFlight;
   connAutoTickFlight = (async () => {
     /* Song song độc lập: 1 cổng treo/lỗi không chặn 7 cổng còn lại. */
@@ -34559,7 +34565,7 @@ server.listen(PORT, process.env.HOST || undefined, () => { scheduleDb4Auto('list
 /* .69: lịch tự động đồng bộ POS — tick đầu ngay sau khi server tỉnh
    (chạy bù lịch bị lỡ), sau đó mỗi POS_SYNC_TICK_MS (mặc định 1 phút). */
 if (LEGACY_BACKGROUND) {
-setTimeout(() => { shipPosQueueReplaySoon(); if (!db4NightQuiet()) posSyncTick(); }, 3000);
+setTimeout(() => { if (!db4NightQuiet()) { shipPosQueueReplaySoon(); posSyncTick(); } }, 3000);
 setInterval(() => { if (!db4NightQuiet()) posSyncTick(); }, POS_SYNC_TICK_MS);
 /* v155: health 8 cổng tự vận hành — lượt đầu sau khởi động, sau đó
    mỗi CONN_AUTO_TICK_MS; từng cổng tự giãn cách khi lỗi. */
@@ -34568,8 +34574,8 @@ setInterval(() => { connAutoTick().catch(e => console.error('[conn-auto] tick l�
 /* .93: lịch lưu trữ database tự động mỗi đêm — tick đầu sau khi
    server tỉnh (chạy bù nếu đã qua giờ hẹn mà hôm nay chưa chạy), sau
    đó mỗi phút. Cấu hình + predicate ở khối EXPORT phía trên. */
-setTimeout(() => { archiveTick(); }, Math.min(60000, 20000)); /* snapshot 22:45, trước giờ yên tĩnh */
-setTimeout(() => { if (!emergencyActive()) maybeRetentionPurge(); }, 3000); /* .75 B3: lượt dọn đầu sau khởi động */
+setTimeout(() => { if (!db4NightQuiet()) archiveTick(); }, Math.min(60000, 20000)); /* v97: không archive nền ngoài 08:00–21:00 */
+setTimeout(() => { if (!db4NightQuiet() && !emergencyActive()) maybeRetentionPurge(); }, 3000); /* v97: ngoài giờ không dọn nền */
 setInterval(() => { if (!db4NightQuiet()) archiveTick(); }, 5 * 60 * 1000); /* v95: bảo trì theo ngày/giờ hẹn, tick 5 phút đủ */
 /* v191: quét tự xóa ảnh bill ngoài cửa sổ 7 ngày lịch Bangkok — lượt đầu sau khởi động, sau đó mỗi giờ (env chỉnh nhịp cho kiểm thử). */
 const SHIP_BILL_CLEANUP_TICK_MS = Math.max(1000, Number(process.env.SHIP_BILL_CLEANUP_TICK_MS) || 60 * 60 * 1000);

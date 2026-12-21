@@ -106,7 +106,7 @@
   var vtOrigRender=renderScreen;
   renderScreen=function(opts){
     vtOrigRender(opts);
-    vtDecorate();
+    if(!window.__vtLastRenderSkipped)vtDecorate();
   };
 
   /* ----- Báo cáo nghiệm thu (bước 9 của đặc tả) ----- */

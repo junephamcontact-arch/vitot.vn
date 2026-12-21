@@ -450,14 +450,10 @@
     if(!overview&&isAdmin()&&payload&&payload.shopeeSchedule){
       var sch=payload.shopeeSchedule;
       h+=setSub("Cập nhật Shopee trong POS")
-        +'<div class="set-row set-item"><div><b>Tự cập nhật Shopee hằng ngày</b>'
-        +'<span>'+(sch.enabled?"Đang bật lúc "+esc(sch.time)
-            :"Đang tắt")+' · giờ Việt Nam'
+        +'<div class="set-row set-item"><div><b>Cập nhật Shopee thủ công</b>'
+        +'<span>Tự cập nhật đã tắt · chỉ chạy khi Admin bấm Cập nhật ngay'
         +(sch.lastRunAt?" · chạy gần nhất "+esc(fmtAt(sch.lastRunAt)):"")
         +'</span></div><div class="set-ctl">'
-        +'<input type="time" id="vtShopeeTime" value="'+esc(sch.time||"23:00")
-        +'" aria-label="Giờ cập nhật Shopee">'
-        +actBtnReal("Lưu giờ","conn-shopee-save","","gray","check")
         +actBtnReal("Cập nhật ngay","conn-shopee-run","","tinted","refresh")
         +'</div></div>';
     }
@@ -505,7 +501,7 @@
         ?"/api/connections/shopee-schedule"
         :"/api/connections/shopee-schedule/run-now";
       api(path,"POST",kind==="conn-shopee-save"
-        ?{time:time,enabled:true}:{})
+        ?{time:time,enabled:false}:{})
         .then(function(j){
           afterMutation(j,j.message||"Đã cập nhật Shopee");
         }).catch(fail);

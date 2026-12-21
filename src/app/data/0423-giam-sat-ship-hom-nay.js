@@ -514,6 +514,7 @@
   setInterval(function(){
     if(typeof state==="undefined")return;
     if(document.hidden)return; /* tab ẩn không kéo 4 API giám sát */
+    if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;
     if(!document.body.classList.contains("authed"))return;
     if(["giam-sat-ship","van-don-giam-sat"]
         .indexOf(state.screen)<0)return;

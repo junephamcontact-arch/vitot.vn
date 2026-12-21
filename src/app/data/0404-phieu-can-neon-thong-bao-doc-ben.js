@@ -265,7 +265,11 @@
       +' · '+esc(t.lines.map(function(l){return l.prod;}).join(", "))
       +'</span></div></div>';
     /* v2.201226.33: banner giống hệt thì không ghi lại DOM. */
-    if(old.innerHTML!==bannerHtml)old.innerHTML=bannerHtml;
+    /* v97: so chuỗi nguồn, không so innerHTML đã serialize
+       (svg/use bị trình duyệt viết lại) để banner không ghi
+       DOM mỗi lượt poll/loa 5 giây. */
+    if(old.__vtBannerHtml!==bannerHtml){
+      old.__vtBannerHtml=bannerHtml;old.innerHTML=bannerHtml;}
   }
   ["pointerdown","keydown","touchstart","touchend","click"]
   .forEach(function(ev){
@@ -723,6 +727,7 @@
   }
   function tick(){
     if(!authed()||document.hidden)return;
+    if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return; /* v97 ngoài giờ không poll cân */
     /* v99: màn cân/Kho 4s giữ loa; màn khác Sale 10s, Admin 20s.
        Realtime (0435 scope weigh) đang nối thì delta tự gọi
        loadWeigh ngay khi phiếu đổi, poll chỉ còn lưới an toàn:
@@ -748,6 +753,7 @@
   setInterval(tick,4000);
   setInterval(function(){
     if(!authed()||document.hidden)return;
+    if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;
     /* Realtime scope notifs đang nối: thông báo mới tự về qua
        delta, poll giãn 30s -> 120s làm lưới an toàn. Đứt
        realtime thì lượt 30s kế tiếp poll như cũ. Lượt loadNotifs
@@ -768,6 +774,7 @@
      tuyệt đối không gọi Neon/POS theo nhịp này. */
   setInterval(function(){
     if(!authed()||document.hidden)return;
+    if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return; /* v97 ngoài giờ loa/banner nền dừng */
     speakPending();
   },5000);
   window.vitotLoadWeighNeon=loadWeigh;

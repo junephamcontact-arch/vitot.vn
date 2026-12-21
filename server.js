@@ -22,6 +22,23 @@ const zlib = require('node:zlib');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { execFileSync } = require('node:child_process');
 const dataMetrics = new AsyncLocalStorage(); // đo lượt gọi/byte theo từng cổng
+/* v97 June chốt 21/12/2026: app chỉ vận hành 08:00–21:00
+   Asia/Bangkok. Ngoài khung, lịch nền không gọi Neon/POS/Shopee
+   và không giữ ấm; người dùng chủ động mở/thao tác vẫn vào được.
+   VITOT_OPERATING_NOW_MS chỉ để harness kiểm giờ biên. */
+function vitotOperatingMinutes(date) {
+  const base = date || (Number(process.env.VITOT_OPERATING_NOW_MS) > 0
+    ? new Date(Number(process.env.VITOT_OPERATING_NOW_MS)) : new Date());
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone:'Asia/Bangkok',
+    hour:'2-digit', minute:'2-digit', hour12:false }).formatToParts(base);
+  const h = Number(parts.find(x => x.type === 'hour').value);
+  const m = Number(parts.find(x => x.type === 'minute').value);
+  return h * 60 + m;
+}
+function vitotInOperatingWindow(date) {
+  const mins = vitotOperatingMinutes(date);
+  return mins >= 8 * 60 && mins < 21 * 60;
+}
 
 const neonFeatureCtx = new AsyncLocalStorage();
 const neonBuckets = new Map();
@@ -98,7 +115,7 @@ async function neonFlushMetrics() {
     }
   } finally { neonFlushBusy = false; }
 }
-setInterval(() => neonFlushMetrics().catch(() => {}), 60000).unref(); /* v95: gom đo truyền 60s */
+setInterval(() => { if (vitotInOperatingWindow()) neonFlushMetrics().catch(() => {}); }, 60000).unref(); /* v95 gom 60s; v97 ngoài 08:00–21:00 không chạm Neon */
 const neonStorageCache = new Map();
 async function neonStorageReport(conn, dept) {
   const cached = dept && neonStorageCache.get(dept);
@@ -952,6 +969,7 @@ async function handleRealtimeEvents(req, res) {
   req.on('close', close); res.on('close', close);
 }
 const rtHeartbeat = setInterval(() => {
+  if (!vitotInOperatingWindow()) return; /* v97: ngoài giờ không giữ SSE/ping nền */
   for (const c of [...rtClients]) {
     try {
       if (c.res.writableLength > 65536) { c.res.destroy(); rtClients.delete(c); continue; }
@@ -3003,10 +3021,10 @@ async function testConnection(c, selectedOverride) {
     message: `Đọc thử chưa đạt (HTTP ${res.status}).` };
 }
 /* ============================================================
-   CẬP NHẬT SHOPEE HẰNG NGÀY (v1.191226.6)
-   Mặc định 23:00 Asia/Bangkok, Admin sửa giờ/bật tắt trong
-   Kết nối & đồng bộ. Chỉ shop Shopee Admin đã tick ở cổng
-   Pancake POS đang bật mới được cập nhật; không tự chọn shop.
+   CẬP NHẬT SHOPEE (v97 June hủy kéo tự động 21/12/2026)
+   Không còn lịch tự động 23:00 hay chạy bù. Chỉ nút Cập nhật
+   ngay do Admin chủ động bấm mới kéo Shopee/POS; dữ liệu và
+   lịch sử cũ giữ nguyên.
    Chống chạy trùng bằng cờ đang chạy (bộ nhớ + kho mã hóa)
    và mốc ngày tự chạy gần nhất. Ghi lần chạy/kết quả/lỗi vào
    lịch sử lịch + nhật ký kết nối.
@@ -3038,7 +3056,7 @@ function getShopeeSchedule(data) {
   let sch = data.settings.shopeeSchedule;
   if (!sch || typeof sch !== 'object') {
     sch = {
-      enabled: true, time: '23:00', timezone: SHOPEE_TZ,
+      enabled: false, time: '23:00', timezone: SHOPEE_TZ,
       sinceDateKey: bangkokParts().dateKey,
       lastAutoDateKey: null, lastRun: null, running: null, history: [],
       updatedAt: null, updatedBy: ''
@@ -3046,7 +3064,7 @@ function getShopeeSchedule(data) {
     data.settings.shopeeSchedule = sch;
     try { connSave(); } catch {}
   }
-  sch.enabled = sch.enabled !== false;
+  sch.enabled = false; /* v97: khóa kéo Shopee tự động, kể cả cấu hình cũ đang bật */
   if (!validScheduleTime(sch.time)) sch.time = '23:00';
   sch.timezone = SHOPEE_TZ;
   if (!sch.sinceDateKey) sch.sinceDateKey = bangkokParts().dateKey;
@@ -3265,6 +3283,7 @@ async function runShopeeUpdate(trigger, actor) {
   finally { if (shopeeRunPromise === work) shopeeRunPromise = null; }
 }
 async function checkShopeeSchedule() {
+  return; /* v97: June hủy kéo Shopee tự động; chỉ run-now thủ công */
   if (shopeeRunPromise) return;
   let data;
   try { data = connLoad(); } catch { return; }
@@ -7174,18 +7193,16 @@ async function handleConnections(req, res, url) {
       const time = String(body.time || '').trim();
       if (!validScheduleTime(time)) throw new Error('Giờ cập nhật Shopee cần dạng HH:MM, ví dụ 23:00.');
       sch.time = time;
-      sch.enabled = body.enabled !== false;
+      sch.enabled = false; /* v97: không bật lại kéo Shopee tự động qua API cũ */
       if (sch.enabled && !sch.sinceDateKey) sch.sinceDateKey = bangkokParts().dateKey;
       sch.updatedAt = new Date().toISOString();
       sch.updatedBy = user.name || 'Admin';
       connAudit(user, 'Sửa giờ cập nhật Shopee', null,
-        `${sch.enabled ? 'Bật' : 'Tắt'} tự cập nhật hằng ngày lúc ${sch.time} ${SHOPEE_TZ}, chỉ shop Shopee đã chọn.`);
+        `Tự cập nhật Shopee đã hủy theo chốt June; chỉ cập nhật thủ công.`);
       await connSaveAndWait();
       clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
-      // Giờ mới đã qua hôm nay: lượt kiểm tra kế tiếp sẽ chạy ngay một lượt.
-      setTimeout(() => { checkShopeeSchedule().catch(() => {}); }, 250).unref();
       return sendJson(req, res, 200, Object.assign(listPayload(), {
-        message: `Đã lưu: ${sch.enabled ? 'tự cập nhật Shopee hằng ngày lúc ' + sch.time : 'đã tắt tự cập nhật Shopee'} (${SHOPEE_TZ}).`
+        message: 'Đã tắt tự cập nhật Shopee. Chỉ cập nhật khi Admin bấm Cập nhật ngay.'
       }));
     }
     if (p === '/api/connections/shopee-schedule/run-now' && req.method === 'POST') {
@@ -7705,14 +7722,12 @@ function startLegacyBackend() {
     console.log(`[legacy] VITOT_UPSTREAM đặt rõ (${UPSTREAM_EXPLICIT}): dùng backend ngoài (dự phòng/rollback), không spawn nội bộ.`);
     return;
   }
-  setInterval(() => { if (!legacyState.ready && legacyState.port) probeLegacy(); }, 5000).unref();
-  /* Probe DB định kỳ 5 phút trong giờ vận hành (05:30–23:00
-     Bangkok) để healthz tự sạch khi DB hồi và tự báo khi DB hỏng
-     thật; đêm yên tĩnh không đánh thức Neon chỉ để đo healthz.
-     Lượt nghi ngờ từ log vẫn probe ngay kể cả ban đêm. */
+  setInterval(() => { if (vitotInOperatingWindow() && !legacyState.ready && legacyState.port) probeLegacy(); }, 5000).unref();
+  /* Probe DB định kỳ 5 phút chỉ trong khung vận hành
+     08:00–21:00 Bangkok; ngoài khung không đánh thức Neon
+     chỉ để đo healthz. */
   setInterval(() => {
-    const m = bkkMinutesNow();
-    if (legacyState.ready && m >= 330 && m < 1380) probeLegacyDb(false).catch(() => {});
+    if (legacyState.ready && vitotInOperatingWindow()) probeLegacyDb(false).catch(() => {});
   }, 5 * 60 * 1000).unref();
   const fixed = Number(process.env.VITOT_LEGACY_PORT || 0);
   if (fixed > 0) { spawnLegacy(fixed); return; }
@@ -8041,6 +8056,7 @@ const server = http.createServer((req, res) => {
       legacyEnv: legacyEnvPresence(),
       legacyBackground: LEGACY_BACKGROUND,
       shipnoteBackground: SHIPNOTE_BACKGROUND,
+      operatingWindow: { timezone:'Asia/Bangkok', from:'08:00', to:'21:00', active: vitotInOperatingWindow() },
       /* v50: công tắc thiết bị đã giải quyết (chỉ bật/tắt + nguồn,
          không dữ liệu nhạy cảm) để kiểm live June tắt đã áp chưa. */
       devicePolicy: (() => { const v = devicePolicyFromStore();
@@ -8190,16 +8206,12 @@ const server = http.createServer((req, res) => {
 const SCOPE_RECHECK_MS = Math.max(1000,
   Number(process.env.VITOT_SCOPE_RECHECK_MS || 6 * 3600 * 1000));
 if (PARENT_BACKGROUND) {
-  setTimeout(() => { recheckConnectionScopes().catch(() => {}); },
+  setTimeout(() => { if (vitotInOperatingWindow()) recheckConnectionScopes().catch(() => {}); },
     Math.min(SCOPE_RECHECK_MS, 60000)).unref();
-  setInterval(() => { recheckConnectionScopes().catch(() => {}); }, SCOPE_RECHECK_MS).unref();
+  setInterval(() => { if (vitotInOperatingWindow()) recheckConnectionScopes().catch(() => {}); }, SCOPE_RECHECK_MS).unref();
 }
-const SHOPEE_SCHEDULE_TICK_MS = Math.max(1000,
-  Number(process.env.VITOT_SHOPEE_SCHEDULE_TICK_MS || 30000));
-if (PARENT_BACKGROUND) {
-  setTimeout(() => { checkShopeeSchedule().catch(() => {}); }, 5000).unref();
-  setInterval(() => { checkShopeeSchedule().catch(() => {}); }, SHOPEE_SCHEDULE_TICK_MS).unref();
-} else {
+/* v97: không còn timer kiểm lịch Shopee 30 giây. */
+if (!PARENT_BACKGROUND) {
   console.log('[background] Lịch nền lớp giao diện tắt ở service này (nhà chính đặt VITOT_BACKGROUND=1 hoặc VITOT_LEGACY_BACKGROUND=1).');
 }
 

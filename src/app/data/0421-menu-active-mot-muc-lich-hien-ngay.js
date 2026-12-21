@@ -2,7 +2,12 @@
 /* v92 (June 20/12/2026): menu chỉ sáng một mục đúng màn;
    đổi đăng ký lịch hiện ngay và giữ sau tải lại. */
 (function(){
+  var lastPaintKey="";
   function paintNav(){
+    var paintKey=state.dept+":"+state.screen;
+    if(paintKey===lastPaintKey
+       &&document.querySelector("#sideNav .nav-item.active"))return;
+    lastPaintKey=paintKey;
     var items=Array.prototype.slice.call(
       document.querySelectorAll("#sideNav .nav-item[data-go]"));
     if(!items.length)return;
@@ -15,8 +20,10 @@
     items.forEach(function(el){
       var on=el===chosen;
       el.classList.toggle("active",on);
-      if(on)el.setAttribute("aria-current","page");
-      else el.removeAttribute("aria-current");
+      if(on){if(el.getAttribute("aria-current")!=="page")
+        el.setAttribute("aria-current","page");}
+      else if(el.hasAttribute("aria-current"))
+        el.removeAttribute("aria-current");
     });
   }
   if(typeof renderNav==="function"){
@@ -32,7 +39,7 @@
     var origRenderScreen=renderScreen;
     renderScreen=function(opts){
       var out=origRenderScreen(opts);
-      paintNav();
+      if(!window.__vtLastRenderSkipped)paintNav();
       return out;
     };
     window.renderScreen=renderScreen;

@@ -907,10 +907,11 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
     var unread=unreadFor(state.dept);
     ["pcBell","mBell"].forEach(function(id){
       var bell=$(id); if(!bell) return;
-      bell.setAttribute("aria-haspopup","dialog");
-      bell.setAttribute("aria-expanded",vtNcOpen?"true":"false");
-      bell.setAttribute("aria-label",unread
-        ?"Thông báo, "+unread+" chưa đọc":"Thông báo");
+      [["aria-haspopup","dialog"],
+       ["aria-expanded",vtNcOpen?"true":"false"],
+       ["aria-label",unread?"Thông báo, "+unread+" chưa đọc":"Thông báo"]
+      ].forEach(function(x){
+        if(bell.getAttribute(x[0])!==x[1])bell.setAttribute(x[0],x[1]);});
     });
   }
   var vtOrigRenderNav=renderNav;

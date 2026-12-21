@@ -570,6 +570,7 @@
   var lastWorkingPoll=0;
   setInterval(function(){
     if(document.hidden||!canSeeTeam())return;
+    if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;
     if(!document.querySelector("[data-vt-working-att]"))return;
     if(document.querySelector("#scrim.on"))return;
     /* Realtime scope attendance đang nối: vào/ra ca tự về qua

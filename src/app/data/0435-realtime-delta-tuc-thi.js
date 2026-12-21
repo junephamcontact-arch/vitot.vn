@@ -430,6 +430,7 @@
     pollTimer=setTimeout(function(){
       pollTimer=null;
       if(connected||!authed())return;
+      if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;
       if(!document.hidden){
         diag.fallbackPolls++;queueRelevant();
       }
@@ -445,6 +446,7 @@
     retryMs=Math.min(RETRY_MAX,retryMs*2);
   }
   function connect(){
+    if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return; /* v97 ngoài giờ không giữ SSE */
     if(es||!authed()||typeof EventSource==="undefined")return;
     closedByUs=false;
     userKey=curUserKey();
@@ -502,6 +504,11 @@
   /* Đăng nhập/đăng xuất/đổi tài khoản: body.authed + user đổi
      thì đóng kênh cũ, mở kênh đúng phiên, xóa rev cũ. */
   function syncAuth(){
+    if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow()){
+      if(es||connected)disconnect();stopPoll();
+      if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=null;}
+      return;
+    }
     if(!authed()){
       if(es||connected)disconnect();
       helloSeen=false;everConnected=false;lastRev={};

@@ -127,6 +127,7 @@
      chặn ghi lịch lúc khóa nên không cần poll 4 giây mọi người. */
   setInterval(function(){
     if(document.hidden||!document.body.classList.contains("authed"))return;
+    if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;
     /* Man lich/cham cong hoi 15 giay de thay khoa ngay; man khac
        60 giay la du (may chu van chan ghi khi khoa) — giam poll
        cho moi tai khoan mo app ca ngay. */

@@ -1108,6 +1108,17 @@ function cfgPcMenuOrder(dept){
   });
   return out;
 }
+/* v97 chống nháy: setAttribute/appendChild cùng giá trị vẫn tạo
+   mutation và kích observer trang trí; chỉ ghi khi thật sự đổi. */
+function cfgSetAttr(el,name,value){
+  if(el.getAttribute(name)!==String(value))el.setAttribute(name,value);
+}
+function cfgReorder(parent,desired){
+  var cur=Array.prototype.slice.call(parent.children);
+  if(cur.length===desired.length
+     &&cur.every(function(el,i){return el===desired[i];}))return;
+  desired.forEach(function(el){parent.appendChild(el);});
+}
 function cfgDecorateNav(){
   var menu=cfgMenuOf(state.dept);
   var editing=cfgEditing();
@@ -1128,7 +1139,7 @@ function cfgDecorateNav(){
       }
       if(!el.classList.contains("nav-item")) return;
       var screen=el.getAttribute("data-go")||"";
-      el.setAttribute("data-cfg-group",group||"");
+      cfgSetAttr(el,"data-cfg-group",group||"");
       if(group!=null&&segments[group]) segments[group].push(el);
       var hidden=menu.hidden.indexOf(screen)>=0;
       /* Đang sửa trên PC thì mục ẩn hiện mờ để mở lại; sang
@@ -1137,7 +1148,7 @@ function cfgDecorateNav(){
       el.classList.toggle("cfg-ghost",hidden&&editing);
       el.querySelectorAll(".cfg-ctl").forEach(function(c){
         c.remove(); });
-      el.draggable=editing&&!cfgTextOn;
+      if(el.draggable!==(editing&&!cfgTextOn))el.draggable=editing&&!cfgTextOn;
       if(editing) el.insertAdjacentHTML("beforeend",
         cfgCtlHTML("menu",screen,hidden));
     });
@@ -1150,7 +1161,9 @@ function cfgDecorateNav(){
         return (ia<0?999:ia)-(ib<0?999:ib);
       });
       var anchor=segments[g][segments[g].length-1].nextSibling;
-      items.forEach(function(el){ nav.insertBefore(el,anchor); });
+      var curSeg=segments[g];
+      if(!items.every(function(el,i){return el===curSeg[i];}))
+        items.forEach(function(el){ nav.insertBefore(el,anchor); });
     });
   }
   /* Tab dưới Mobile: không sửa riêng, tự theo tên/thứ tự/ẩn-hiện
@@ -1170,7 +1183,7 @@ function cfgDecorateNav(){
       el.classList.remove("cfg-ghost");
       el.querySelectorAll(".cfg-ctl").forEach(function(c){
         c.remove(); });
-      el.draggable=false;
+      if(el.draggable)el.draggable=false;
     });
     var pcOrder=cfgPcMenuOrder(state.dept);
     tabs.sort(function(a,b){
@@ -1183,7 +1196,7 @@ function cfgDecorateNav(){
     var desired=tabs.slice();
     if(fabIdx>=0) desired.splice(
       Math.min(fabIdx,desired.length),0,children[fabIdx]);
-    desired.forEach(function(el){ tabbar.appendChild(el); });
+    cfgReorder(tabbar,desired);
   }
   document.querySelectorAll(".func-grid [data-go]").forEach(function(el){
     var hidden=menu.hidden.indexOf(el.getAttribute("data-go"))>=0;
@@ -1196,8 +1209,9 @@ function cfgDecorateNav(){
     if(!lbl) return;
     var orig=el.getAttribute("data-cfg-quick-orig")
       ||lbl.textContent.trim();
-    el.setAttribute("data-cfg-quick-orig",orig);
-    lbl.textContent=navLabel(el.getAttribute("data-go"),orig);
+    cfgSetAttr(el,"data-cfg-quick-orig",orig);
+    var qLbl=navLabel(el.getAttribute("data-go"),orig);
+    if(lbl.textContent!==qLbl)lbl.textContent=qLbl;
     var hidden=menu.hidden.indexOf(el.getAttribute("data-go"))>=0;
     el.classList.toggle("cfg-hidden",hidden);
   });
@@ -1218,9 +1232,9 @@ function cfgDecorateCards(){
     if(!lblEl) return;
     var orig=card.getAttribute("data-cfg-orig")
       ||lblEl.textContent.trim();
-    card.setAttribute("data-cfg-orig",orig);
+    cfgSetAttr(card,"data-cfg-orig",orig);
     var id=cfgSlug(orig);
-    card.setAttribute("data-cfg-card",id);
+    cfgSetAttr(card,"data-cfg-card",id);
     card.classList.add("cfg-card");
     if(cfg.labels[id]){
       Array.prototype.forEach.call(lblEl.childNodes,function(n){
@@ -1236,7 +1250,7 @@ function cfgDecorateCards(){
     card.classList.toggle("cfg-ghost",hidden&&cfgEditing());
     card.querySelectorAll(":scope > .cfg-ctl").forEach(function(c){
       c.remove(); });
-    card.draggable=cfgEditing()&&!cfgTextOn;
+    if(card.draggable!==(cfgEditing()&&!cfgTextOn))card.draggable=cfgEditing()&&!cfgTextOn;
     if(cfgEditing()) card.insertAdjacentHTML("beforeend",
       cfgCtlHTML("card",id,hidden));
     if(!byParent.has(card.parentElement))
@@ -1250,7 +1264,12 @@ function cfgDecorateCards(){
         var ia=cfg.order.indexOf(a.getAttribute("data-cfg-card"));
         var ib=cfg.order.indexOf(b.getAttribute("data-cfg-card"));
         return (ia<0?999:ia)-(ib<0?999:ib);
-      }).forEach(function(el){ parent.appendChild(el); });
+      });
+      cfgReorder(parent,list.slice().sort(function(a,b){
+        var ia=cfg.order.indexOf(a.getAttribute("data-cfg-card"));
+        var ib=cfg.order.indexOf(b.getAttribute("data-cfg-card"));
+        return (ia<0?999:ia)-(ib<0?999:ib);
+      }));
     });
   }
   var h1=document.querySelector("#content .page-head h1");
@@ -1317,22 +1336,24 @@ function cfgMarkTextEl(el,screenKey,forceScope,applyOnly){
   if(!orig){
     orig=node.textContent.trim().replace(/\s+/g," ");
     if(!cfgTextEligible(orig)) return;
-    el.setAttribute("data-cfg-text-orig",orig);
+    cfgSetAttr(el,"data-cfg-text-orig",orig);
   }
-  if(forceScope) el.setAttribute("data-cfg-text-scope",forceScope);
+  if(forceScope) cfgSetAttr(el,"data-cfg-text-scope",forceScope);
   if(!applyOnly) el.classList.add("cfg-text");
   var next=cfgTextLookup(screenKey,orig);
   if(next!=null){
     var lead=node.previousSibling?" ":"";
     var trail=node.nextSibling?" ":"";
-    node.textContent=next?lead+next+trail:"";
+    var nextText=next?lead+next+trail:"";
+    if(node.textContent!==nextText)node.textContent=nextText;
     if(!applyOnly){
       el.classList.add("cfg-text-edited");
-      el.title="Đã sửa chữ trên PC · Mobile tự theo"
+      var cfgTitle="Đã sửa chữ trên PC · Mobile tự theo"
         +(cfgEditing()&&cfgTextOn?" · bấm để sửa tiếp":"");
+      if(el.title!==cfgTitle)el.title=cfgTitle;
     }
     if(el.getAttribute("aria-label")===orig)
-      el.setAttribute("aria-label",next);
+      cfgSetAttr(el,"aria-label",next);
   }else if(!applyOnly){
     el.classList.remove("cfg-text-edited");
     if(el.title&&el.title.indexOf("Đã sửa chữ")===0)
@@ -1346,7 +1367,7 @@ function cfgMarkTextEl(el,screenKey,forceScope,applyOnly){
           td.setAttribute("data-cfg-label-orig",
             td.getAttribute("data-label"));
         if(td.getAttribute("data-cfg-label-orig")===orig)
-          td.setAttribute("data-label",next!=null?next:orig);
+          cfgSetAttr(td,"data-label",next!=null?next:orig);
       });
   }
 }
@@ -1355,13 +1376,13 @@ function cfgMarkPlaceholder(el,screenKey,forceScope){
   if(!orig){
     orig=(el.getAttribute("placeholder")||"").trim();
     if(!orig) return;
-    el.setAttribute("data-cfg-ph-orig",orig);
+    cfgSetAttr(el,"data-cfg-ph-orig",orig);
   }
-  if(forceScope) el.setAttribute("data-cfg-ph-scope",forceScope);
-  el.setAttribute("data-cfg-ph","1");
+  if(forceScope) cfgSetAttr(el,"data-cfg-ph-scope",forceScope);
+  cfgSetAttr(el,"data-cfg-ph","1");
   var next=cfgTextLookup(screenKey,"@ph:"+orig);
   if(next!=null){
-    el.setAttribute("placeholder",next);
+    cfgSetAttr(el,"placeholder",next);
     el.classList.add("cfg-text-edited");
   }else{
     el.classList.remove("cfg-text-edited");
@@ -1653,7 +1674,8 @@ renderNav=function(){ cfgOrigRenderNav(); cfgDecorateNav(); };
 var cfgOrigRenderScreen=renderScreen;
 renderScreen=function(opts){
   cfgOrigRenderScreen(opts);
-  cfgDecorate();
+  /* v97: nội dung giống hệt thì không trang trí lại toàn màn. */
+  if(!window.__vtLastRenderSkipped)cfgDecorate();
 };
 function cfgRename(kind,key){
   var screenKey=state.dept+":"+state.screen;

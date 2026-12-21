@@ -147,7 +147,7 @@
   }
   setTimeout(shipResultQueueReplay,1200);
   window.addEventListener("online",shipResultQueueReplay);
-  setInterval(shipResultQueueReplay,30000);
+  setInterval(function(){if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;shipResultQueueReplay();},30000); /* v97 hàng chờ client chỉ chạy trong khung */
 
   function shipResult(code,label){
     var o=(typeof findOrder==="function")?findOrder(code):null;
@@ -536,7 +536,7 @@
     }).catch(function(){});
   }
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(loadShipWalletBills);
-  setInterval(loadShipWalletBills,60000);
+  setInterval(function(){if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;loadShipWalletBills();},60000);
   document.addEventListener("click",function(e){
     if(e.target&&e.target.closest&&e.target.closest("[data-screen]"))
       setTimeout(function(){

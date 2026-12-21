@@ -219,7 +219,7 @@
   document.addEventListener("visibilitychange",function(){
     if(!document.hidden){fetchKey(true);applyDom();}
   });
-  setInterval(function(){if(!document.hidden){fetchKey(false);applyDom();}},30000);
+  setInterval(function(){if(!document.hidden&&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow())){fetchKey(false);applyDom();}},30000);
   setTimeout(function(){fetchKey(true);applyDom();},0);
   setTimeout(function(){fetchKey(true);applyDom();},800);
 })();

@@ -1259,7 +1259,7 @@
   var origRenderScreen=renderScreen;
   renderScreen=function(opts){
     var out=origRenderScreen(opts);
-    fillKpis(); enhanceTables();
+    if(!window.__vtLastRenderSkipped){fillKpis(); enhanceTables();}
     return out;
   };
   window.renderScreen=renderScreen;

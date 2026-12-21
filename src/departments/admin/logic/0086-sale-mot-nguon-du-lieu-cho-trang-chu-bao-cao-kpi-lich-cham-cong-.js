@@ -374,14 +374,18 @@ window.__vtRenderDiag=window.__vtRenderDiag
   ||{called:0,skippedIdentical:0,rendered:0};
 function renderNav(){
   var d=DEPTS[state.dept];
-  shell.setAttribute("data-view-dept",state.dept);
+  if(shell.getAttribute("data-view-dept")!==state.dept)
+    shell.setAttribute("data-view-dept",state.dept);
   var navEl=$("sideNav");
   var navScroll=(navEl&&lastRenderedDept===state.dept)?navEl.scrollTop:0;
-  $("sideVer").textContent=APP_VER; $("sideUser").textContent=d.user; $("sideRole").textContent=d.role;
-  $("sideAvatar").textContent=d.initial; $("headUser").textContent=d.user; $("headRole").textContent=d.role; $("headAvatar").textContent=d.initial;
-  $("mVer").textContent=APP_VER;
-  if($("tbNote"))$("tbNote").textContent=d.name+" · "+d.user;
-  document.title=d.name+" · VITOT FOOD";
+  /* v97: ghi text giống hệt vẫn tạo mutation/layout; chỉ ghi khi đổi. */
+  [["sideVer",APP_VER],["sideUser",d.user],["sideRole",d.role],
+   ["sideAvatar",d.initial],["headUser",d.user],["headRole",d.role],
+   ["headAvatar",d.initial],["mVer",APP_VER],
+   ["tbNote",d.name+" · "+d.user]].forEach(function(x){
+     var el=$(x[0]);if(el&&el.textContent!==x[1])el.textContent=x[1];});
+  if(document.title!==d.name+" · VITOT FOOD")
+    document.title=d.name+" · VITOT FOOD";
   var h="";
   function badgeFor(it){
     return isAdminLike() ? adminBadge(it[0])
@@ -444,7 +448,9 @@ function renderNav(){
   if(t!==lastTabH){ $("tabbar").innerHTML=t; lastTabH=t; }
   var bellUnread=unreadFor(state.dept);
   document.querySelectorAll("[data-bell-bdg]").forEach(function(b){
-    b.textContent=bellUnread; b.style.display=bellUnread?"grid":"none";
+    if(b.textContent!==String(bellUnread))b.textContent=bellUnread;
+    var disp=bellUnread?"grid":"none";
+    if(b.style.display!==disp)b.style.display=disp;
   });
 }
 
@@ -603,16 +609,17 @@ function renderScreen(opts){
   var navControl=((!preserve||!restoreFocus)
       &&["nav","tabs","drawer","toolbar","header"].indexOf(aeRoot)>=0)
     ?controlInfoOf(ae0):null;
-  if(saved&&saved.contentHeight) content.style.minHeight=saved.contentHeight+"px";
   renderNav();
   var enterCls=preserve?"":" screen-enter";
   if(state.screen==="chuc-nang"){
+    if(saved&&saved.contentHeight)content.style.minHeight=saved.contentHeight+"px";
     vtMorphContent('<div class="screen'+(isAdminLike()?" admin-screen":"")+enterCls+'"><div class="page-head"><div><h1>Tất cả chức năng</h1><p>'+(isDirector()?"Xem toàn bộ như Admin · Cài đặt giới hạn":"Đúng quyền bộ phận "+esc(DEPTS[state.dept].name))+'</p></div>'+srcTag("demo")+'</div>'+funcGrid()+'</div>',preserve);
     finishRender(key,preserve,saved,navControl,restoreFocus); return;
   }
   var lookupKey=(isDirector()?"admin":state.dept)+":"+state.screen;
   var sc=S[lookupKey];
   if(!sc){
+    if(saved&&saved.contentHeight)content.style.minHeight=saved.contentHeight+"px";
     vtMorphContent('<div class="empty"><b>Chưa có màn này</b></div>',preserve);
     finishRender(key,preserve,saved,navControl,restoreFocus); return;
   }
@@ -651,10 +658,13 @@ function renderScreen(opts){
   if(preserve&&sameScreen&&h===lastRawH&&lastRawKey===key
       &&content.innerHTML.length>0
       &&!window.__vtForceNextRender){
-    content.style.minHeight="";
+    /* v97: HTML giống hệt = 0 render, 0 mutation nội dung. */
     window.__vtRenderDiag.skippedIdentical++;
+    window.__vtLastRenderSkipped=true;
     return;
   }
+  window.__vtLastRenderSkipped=false;
+  if(saved&&saved.contentHeight)content.style.minHeight=saved.contentHeight+"px";
   window.__vtForceNextRender=false;
   lastRawH=h; lastRawKey=key;
   window.__vtRenderDiag.rendered++;

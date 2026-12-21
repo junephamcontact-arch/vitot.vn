@@ -273,12 +273,15 @@ function acctChips(){
 function acctMenuOpen(){ return !!acctAnchor&&!acctMenuEl.hidden; }
 function syncAcctChips(){
   var d=DEPTS[state.dept];
-  if($("mAvatar")) $("mAvatar").textContent=d.initial;
+  if($("mAvatar")&&$("mAvatar").textContent!==d.initial)
+    $("mAvatar").textContent=d.initial;
   acctChips().forEach(function(chip){
-    chip.setAttribute("aria-label",
-      "Tài khoản "+d.user+", "+d.role+" — mở menu tài khoản");
-    chip.setAttribute("aria-expanded",
-      acctMenuOpen()&&chip===acctAnchor?"true":"false");
+    var lbl="Tài khoản "+d.user+", "+d.role+" — mở menu tài khoản";
+    if(chip.getAttribute("aria-label")!==lbl)
+      chip.setAttribute("aria-label",lbl);
+    var exp=acctMenuOpen()&&chip===acctAnchor?"true":"false";
+    if(chip.getAttribute("aria-expanded")!==exp)
+      chip.setAttribute("aria-expanded",exp);
   });
 }
 function closeAcctMenu(refocus){

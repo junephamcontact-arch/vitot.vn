@@ -184,6 +184,7 @@
   /* Heartbeat nhẹ 20 giây/lần, không kéo POS/Neon. Mở lại tab,
      quay lại app hoặc đổi màn thì báo ngay để Admin thấy đúng. */
   setInterval(function(){
+    if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;
     heartbeat(false);
     if(state.screen==="nhan-vien-dang-lam")fetchOnline(false);
   },5000);

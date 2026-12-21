@@ -162,6 +162,6 @@
   });
   setInterval(function(){
     watchUser();
-    if(document.getElementById("profileName"))load(false);
+    if(document.getElementById("profileName")&&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow()))load(false);
   },1000);
 })();

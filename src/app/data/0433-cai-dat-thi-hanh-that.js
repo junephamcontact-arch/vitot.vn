@@ -794,7 +794,7 @@
   });
   setInterval(function(){
     idleTick();
-    if(isSettingsScreen())loadSecurity(false);
+    if(isSettingsScreen()&&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow()))loadSecurity(false);
   },1000);
   applyStoredTheme();
   loadPolicy(true);
