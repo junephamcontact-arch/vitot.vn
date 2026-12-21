@@ -138,8 +138,7 @@
       var key=code+":"+(r.status==null?"gone":r.status);
       if(!autoReleaseSeen[key]){
         autoReleaseSeen[key]=1;
-        if(typeof toast==="function")toast("info","Đơn "+code+" đã tự nhả giữ — POS đang "
-          +(r.statusName||"ở trạng thái khác")+".");
+        if(typeof toast==="function")toast("info","Sai trạng thái, liên hệ Kho.");
       }
     });
     window.__vtShipPoolDiag={connected:true,complete:j.complete!==false,
@@ -235,7 +234,7 @@
             viewer:j.viewer||null,at:Date.now()};
           if(Date.now()-lastDiagToast>60000&&typeof toast==="function"){
             lastDiagToast=Date.now();
-            toast("err","Chưa kết nối được POS cho hồ Ship — Admin kiểm tra Key POS đồng bộ/Key Ship.");
+            toast("err","Chưa có Key POS, liên hệ quản lí.");
           }
           return false;
         }
@@ -298,6 +297,18 @@
   };
 
   function notifyClaimError(code,e){
+    if(e&&e.code==="SHIP_POS_KEY_REQUIRED"){
+      if(typeof toast==="function")toast("err","Chưa có Key POS, liên hệ quản lí.");
+      return "Chưa có Key POS, liên hệ quản lí.";
+    }
+    if(e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED")){
+      if(typeof toast==="function")toast("err","Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.");
+      return "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.";
+    }
+    if(e&&(e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")){
+      if(typeof toast==="function")toast("err","Sai trạng thái, liên hệ Kho.");
+      return "Sai trạng thái, liên hệ Kho.";
+    }
     var msg=(e&&e.message)||"Chưa thực hiện được, đã báo Admin";
     if(!/đơn/i.test(msg))msg="Đơn "+code+": "+msg;
     if(typeof toast==="function")toast("err",msg);
@@ -314,8 +325,8 @@
       return Promise.resolve(false);
     }
     if(old&&!old.ship&&old.stage!=="dong"&&old.stage!=="cho"){
-      notifyClaimError(id,new Error("Đơn đang ở trạng thái "+(old.state||old.stage)
-        +" — Ship chỉ nhận đơn Đang đóng hàng hoặc Chờ chuyển hàng."));
+      var wrongErr=new Error("Sai trạng thái, liên hệ Kho.");wrongErr.code="ORDER_OTHER_STATUS";
+      notifyClaimError(id,wrongErr);
       return Promise.resolve(false);
     }
     var optimistic=null;
@@ -353,9 +364,8 @@
         state.shipTab="mine";state.dept="ship";state.screen="don-cua-toi";
         if(typeof syncDeptSeg==="function")syncDeptSeg();
         if(typeof renderScreen==="function")renderScreen();
-        if(typeof toast==="function")toast("ok",(reserve||(j&&j.proofRequired))
-          ?"Đã giữ đơn "+id+" — chụp ảnh là mở luôn 4 nút xác nhận"
-          :"Đã quét nhận đơn "+id+" — 4 nút xác nhận đã mở");
+        if(typeof toast==="function")toast("ok",
+          (j&&j.order&&Number(j.order.status)===2)?"Đã nhận đơn "+id:"Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.");
         return load(true).then(function(){return true;});
       }).catch(function(e){
         if(optimistic&&old)Object.keys(optimistic).forEach(function(k){old[k]=optimistic[k];});
@@ -422,7 +432,10 @@
             delete window.__vtShipUnclaimedIds[String(id)];
             state.orders=before;lastGood=before.slice();sig="";
             if(typeof renderScreen==="function")renderScreen({preserve:true});
-            toast("err","Chưa hủy giữ được đơn "+raw+": "+((e&&e.message)||"máy chủ chưa trả lý do"));
+            toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
+              :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED")?"Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển."
+              :e&&(e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")?"Sai trạng thái, liên hệ Kho."
+              :"Chưa hủy giữ được đơn "+raw+": "+((e&&e.message)||"máy chủ chưa trả lý do"));
             return false;
           }
           toast("warn","Chưa rõ máy chủ đã hủy giữ đơn "+raw+" chưa — đang kiểm tra lại hồ");
@@ -470,7 +483,7 @@
     window.openScan=function(dept){
       if(dept!=="ship")return origOpenScan(dept);
       openModal("Quét mã QR nhận hàng",
-        "Quét trực tiếp đơn Chờ chuyển hàng để mở ngay 4 nút xác nhận POS",
+        "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.",
         '<div class="photo-box" style="margin-bottom:10px"><div>'+ic("scan")
         +'<div>Đưa mã đơn vào khung quét</div></div></div>'
         +fieldHTML(["code","Hoặc nhập mã đơn","text","","Ví dụ: 252068",1]),
@@ -509,7 +522,7 @@
         if(state.orders.length!==before){
           changed=true;
           if(typeof toast==="function")
-            toast("info","Đơn "+id+" đã kết thúc — POS đang "+(o.statusName||"trạng thái kết thúc")+".");
+            toast("info","Sai trạng thái, liên hệ Kho.");
         }
         return;
       }

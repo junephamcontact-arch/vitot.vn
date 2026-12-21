@@ -1057,14 +1057,16 @@ function shipCard(o,idx,total){
       +actBtn(["Hoàn 1 phần","ship-result-reason",o.code+"|Hoàn 1 phần","gray","refresh"],true);
   }
   else if(Number(o.posStatusCode)===8){
-    h+='<button type="button" class="btn gray" disabled>Chờ đóng hàng xong</button>';
+    h+='<button type="button" class="btn gray" disabled>Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.</button>';
   }
   else if(o.posStatus){
-    h+='<button type="button" class="btn gray" disabled>POS: '
-      +esc(o.posStatus)+' — báo Vận đơn</button>';
+    h+='<button type="button" class="btn gray" disabled>Sai trạng thái, liên hệ Kho.</button>';
   }
   else if(window.vitotShipProofRequired&&window.vitotShipProofRequired(o)){
     h+=actBtn(["Chụp ảnh","ship-confirm-photo",o.code,"primary","camera"],true);
+  }
+  else if(mine&&Number(o.posStatusCode)===9){
+    h+='<button type="button" class="btn gray" disabled>Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.</button>';
   }
   return h+'</div></div>';
 }

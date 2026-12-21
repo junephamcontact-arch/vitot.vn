@@ -29,9 +29,7 @@ function holdShipOrder(o,viaScan){
     o.cust+" · "+(wasStage==="dong"?"Đang đóng hàng":"Chờ chuyển hàng")+" · COD "+fmtMoney(o.cod));
   pushActivity(MY_SHIP,(viaScan?"Quét QR nhận đơn ":"Giữ đơn ")+o.code,
     o.cust+" · COD "+fmtMoney(o.cod));
-  toast("ok",viaScan
-    ?MY_SHIP+" đã quét nhận đơn "+o.code+" — 4 nút xác nhận POS đã mở"
-    :MY_SHIP+" đã giữ đơn "+o.code+" — chụp ảnh là mở luôn 4 nút xác nhận");
+  toast("ok","Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.");
   renderScreen();
 }
 function openShipConfirmPhoto(o){
@@ -47,7 +45,7 @@ function openShipConfirmPhoto(o){
     +'<input type="file" id="proofCaptureInput" accept="image/*" capture="environment" hidden>'
     +'<input type="file" id="proofUploadInput" accept="image/*" hidden>';
   openModal("Chụp ảnh đơn hàng "+o.code,
-    "Chụp xong mở luôn 4 nút xác nhận — ảnh lưu nền, không xác nhận lưu ảnh",
+    "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.",
     body,"Đóng",function(){
       if(!proof.done){ closeModal(); return; }
       o.photo=true; o.picked=true; state.shipTab="mine"; /* POS 2 mới hiện Đã nhận */
@@ -57,7 +55,7 @@ function openShipConfirmPhoto(o){
         o.cust+" · "+(o.state||"Chờ chuyển hàng")+" · COD "+fmtMoney(o.cod));
       pushActivity(MY_SHIP,"Chụp ảnh đơn hàng "+o.code,o.cust+" · "+(o.state||"Chờ chuyển hàng"));
       closeModal();
-      toast("ok",MY_SHIP+" đã chụp ảnh đơn hàng "+o.code+" — 4 nút xác nhận POS đã mở");
+      toast("ok","Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.");
       renderScreen();
     });
   function pick(input){ input.value=""; input.click(); }
@@ -77,7 +75,7 @@ function openShipConfirmPhoto(o){
     o.proofAt=o.proofAt||new Date().toISOString();
     state.shipTab="mine";
     closeModal(); renderScreen();
-    toast("ok","Đã chụp ảnh đơn "+o.code+" — 4 nút xác nhận đã mở");
+    toast("ok","Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.");
   }
   bindProofButtons();
   $("proofCaptureInput").addEventListener("change",function(){ onFile(this); });
@@ -85,7 +83,7 @@ function openShipConfirmPhoto(o){
 }
 function openScan(dept){
   var hint = dept==="kho" ? "Quét mã phiếu cân / mã hàng để đối soát trừ kho trong phiên hôm nay"
-    : dept==="ship" ? "Quét mã QR để nhận hàng trực tiếp — nút thao tác hiện ngay, không cần chụp ảnh"
+    : dept==="ship" ? "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển."
     : "Nhập mã đơn cần tra cứu";
   openModal(dept==="ship"?"Quét mã QR nhận hàng":dept==="kho"?"Quét mã phiếu / hàng":"Quét mã đơn",hint,
     '<div class="photo-box" style="margin-bottom:10px"><div>'+ic("scan")+'<div>'+(dept==="kho"?"Đưa mã phiếu / mã hàng vào khung quét":"Đưa mã đơn vào khung quét")+'</div></div></div>'
@@ -111,7 +109,7 @@ function openScan(dept){
       var o=findOrder(code);
       closeModal();
       if(!o){
-        toast("err","Không tìm thấy đơn "+code+". Chưa thực hiện được, đã báo Admin");
+        toast("err","Sai trạng thái, liên hệ Kho.");
         reportToAdmin(DEPTS[dept].user+" quét mã không tìm thấy đơn "+code);
         return;
       }
@@ -120,7 +118,7 @@ function openScan(dept){
           state.shipTab="mine"; state.dept="ship"; state.screen="don-cua-toi"; syncDeptSeg();
           renderScreen(); openPosBlocked(o); return;
         }
-        if(o.stage==="done"){ toast("err","Đơn "+code+" đã có kết quả "+o.result); return; }
+        if(o.stage==="done"){ toast("err","Sai trạng thái, liên hệ Kho."); return; }
         if(o.ship&&o.ship!==MY_SHIP){
           toast("err","Đơn "+code+" đã gán cho "+o.ship+". Chưa thực hiện được, đã báo Admin");
           reportToAdmin(MY_SHIP+" quét đơn "+code+" đã gán cho "+o.ship);

@@ -55,7 +55,7 @@
         var o=(typeof findOrder==="function")?findOrder(code):null;
         if(!o||posOf(o)!==2){
           if(typeof toast==="function")
-            toast("err","Kho chưa chuyển đơn sang Đã gửi hàng trên POS — chưa ghi kết quả/ví được.");
+            toast("err",o&&(posOf(o)===8||posOf(o)===9)?"Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.":"Sai trạng thái, liên hệ Kho.");
           return;
         }
       }
@@ -76,8 +76,8 @@
         var o=(typeof findOrder==="function")?findOrder(code):null;
         var pos=o?posOf(o):Number(body&&body.posStatusCode)||0;
         if(pos!==2){
-          var e=new Error("Kho chưa chuyển đơn sang Đã gửi hàng trên POS — chưa ghi kết quả/ví được.");
-          e.status=409;e.code="POS_NOT_SHIPPED";
+          var e=new Error(pos===8||pos===9?"Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.":"Sai trạng thái, liên hệ Kho.");
+          e.status=409;e.code=pos===8||pos===9?"POS_NOT_SHIPPED":"POS_WRONG_STATUS";
           return Promise.reject(e);
         }
         body=Object.assign({},body,{posStatusCode:2});

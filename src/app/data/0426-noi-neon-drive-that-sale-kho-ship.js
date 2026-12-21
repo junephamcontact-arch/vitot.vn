@@ -96,7 +96,10 @@
         shipResultQueueRemove(item.id);
         delete (window.__vtShipDoneIds||{})[String(item.body.orderId)];
         if(typeof toast==="function")
-          toast("err","Chưa ghi được kết quả đơn "+item.body.orderId+": "+((e&&e.message)||"máy chủ từ chối"));
+          toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
+            :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED")?"Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển."
+            :e&&(e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")?"Sai trạng thái, liên hệ Kho."
+            :"Chưa ghi được kết quả đơn "+item.body.orderId+": "+((e&&e.message)||"máy chủ từ chối"));
         reloadAll("ship");
         return;
       }
@@ -259,6 +262,11 @@
             });
             return false;
           }
+          if(e&&e.code==="SHIP_POS_KEY_REQUIRED"){
+            job.signalDone=true;o.proofPending=false;
+            if(typeof toast==="function")toast("err","Chưa có Key POS, liên hệ quản lí.");
+            return false;
+          }
           /* Nút đã hiện thì không khóa lại; tín hiệu/ảnh vẫn
              thử gửi nền, xác nhận ghi sổ ngay không chờ POS. */
           job.connectionLost=true;
@@ -329,8 +337,10 @@
            4 nút vẫn dùng được, không bắt chụp/xác nhận lại. */
         job.uploadFailed=true;o.proofUploadFailed=true;
         proofLock(o,job,false);
-        o.proofPending=true;o.resultReady=true;o.proofRequired=false;
-        toast("info","Ảnh đơn "+code+" đang chờ lưu nền — 4 nút xác nhận vẫn dùng được");
+        o.proofPending=e&&e.code==="SHIP_POS_KEY_REQUIRED"?false:true;
+        o.resultReady=true;o.proofRequired=false;
+        toast(e&&e.code==="SHIP_POS_KEY_REQUIRED"?"err":"info",
+          e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí.":"Ảnh đơn "+code+" đang chờ lưu nền — 4 nút xác nhận vẫn dùng được");
         render();
         throw e;
       });
@@ -371,7 +381,7 @@
       +'<input type="file" id="vtShipProofCaptureInput" accept="image/*" capture="environment" hidden>'
       +'<input type="file" id="vtShipProofUploadInput" accept="image/*" hidden>';
     openModal("Chụp ảnh đơn hàng "+o.code,
-      "Chụp xong mở luôn 4 nút xác nhận — ảnh lưu nền, không khóa nút",body,"Đóng",function(){
+      "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.",body,"Đóng",function(){
         closeModal();
       });
     function bind(){
@@ -381,6 +391,9 @@
       if(u)u.onclick=function(){var i=document.getElementById("vtShipProofUploadInput");i.value="";i.click();};
     }
     function onFile(input){
+      if(window.vitotShipReadOnly&&window.vitotShipReadOnly()){
+        input.value="";toast("err","Chưa có Key POS, liên hệ quản lí.");return;
+      }
       var f=input.files&&input.files[0];if(!f)return;
       if(f.type&&f.type.indexOf("image/")!==0){
         toast("err","Ảnh chưa đúng định dạng, chụp hoặc tải ảnh khác");return;}
@@ -395,7 +408,7 @@
         o.proofPending=true;o.resultReady=true;o.proofRequired=false;
       }
       closeModal();render();
-      toast("ok","Đã chụp ảnh đơn "+o.code+" — 4 nút xác nhận đã mở");
+      toast("ok",Number(o.posStatusCode)===2?"Đã chụp ảnh đơn "+o.code:"Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.");
     }
     bind();
     document.getElementById("vtShipProofCaptureInput").addEventListener("change",function(){onFile(this);});
@@ -475,7 +488,9 @@
       });
       if(assigned.length)toast("ok","Đã gán "+assigned.length+" đơn cho "
         +shipName+" — đơn đã vào Đơn của tôi của ship, chụp ảnh là mở xác nhận");
-      if(skipped.length)toast("err","Chưa gán được "+skipped.length+" đơn: "
+      if(skipped.length&&skipped.every(function(x){return x.code==="SHIP_POS_KEY_REQUIRED";}))
+        toast("err","Chưa có Key POS, liên hệ quản lí.");
+      else if(skipped.length)toast("err","Chưa gán được "+skipped.length+" đơn: "
         +skipped.map(function(s){return s.orderId+" ("+(s.reason||"thử lại")+")";}).join(", "));
       reloadAll("ship");render();
       return assigned.length>0;
