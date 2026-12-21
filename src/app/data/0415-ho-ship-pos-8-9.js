@@ -220,12 +220,12 @@
            khớp tên MY_SHIP (lệch tên/id là mất nút xác nhận). */
         c.mine=true;return c;
       });
-    var poolDoneIds=window.__vtShipDoneIds||{};
-    var pool=(j.packing||[]).filter(function(o){return sixDigit(o.code||o.id)
-        &&!poolDoneIds[String(o.code||o.id).replace(/\D/g,"")];}).map(function(o){
+    /* v69: máy chủ đã lọc claim/kết quả mới nhất; đơn còn được gửi
+       trong packing/waiting là chưa ai nhận nên client không tự ẩn
+       bằng tombstone kết quả cũ trong phiên. */
+    var pool=(j.packing||[]).filter(function(o){return sixDigit(o.code||o.id);}).map(function(o){
         return mergeOld(mapCard(o,"dong",""),oldBy[String(o.code||o.id)]);})
-      .concat((j.waiting||[]).filter(function(o){return sixDigit(o.code||o.id)
-        &&!poolDoneIds[String(o.code||o.id).replace(/\D/g,"")];}).map(function(o){
+      .concat((j.waiting||[]).filter(function(o){return sixDigit(o.code||o.id);}).map(function(o){
         return mergeOld(mapCard(o,"cho",""),oldBy[String(o.code||o.id)]);}));
     /* Đơn vừa hủy giữ về đúng hồ theo trạng thái POS 8/9, kể cả
        payload máy chủ còn stale xếp nó ở mine. */
@@ -598,6 +598,8 @@
         }
         return;
       }
+      if([8,9,2].indexOf(st)>=0&&window.__vtShipDoneIds)
+        delete window.__vtShipDoneIds[String(id)]; /* v69 POS quay lại hồ thì hiện lại */
       var found=false;
       (state.orders||[]).forEach(function(x){
         if(Number(String(x.code||"").replace(/\D/g,""))!==id)return;

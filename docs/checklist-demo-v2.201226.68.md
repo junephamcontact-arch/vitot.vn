@@ -1,4 +1,4 @@
-# Checklist v2.201226.68
+# Checklist v2.201226.69
 
 ## Phân tích đơn 252243 status 9 app không nhận (trước khi code)
 - Hồ Ship 8/9 đọc gộp key Ship đọc hồ + key riêng người xem, khử trùng mã, lọc đơn sàn/đã có kết quả/đang có claim; đơn đang claim ẩn khỏi hồ và nằm ở Đơn của tôi của người giữ.
@@ -16,7 +16,7 @@
 - Logic/mock phân trang + sort + alias: 10/10 đạt (trang đầu 30/65 vẫn đủ 3 trang; hồ nhỏ 1 trang; mã 252243 đứng đầu).
 - `npm run check`: 518 file, registry 13 bộ phận.
 - `npm run build`: 200 lượt màn, 75 CSS + 442 JS.
-- Healthz local: `version=v2.201226.68`, `legacyReady=true`, `legacyError=""`.
+- Healthz local: `version=v2.201226.69`, `legacyReady=true`, `legacyError=""`.
 
 ## Nghiệm thu
 - [ ] Đơn 252243 status 9 hiện ở Chờ chuyển hàng (hoặc Đơn của tôi nếu đã có Ship giữ), mã cao nhất đứng đầu.
