@@ -15277,6 +15277,16 @@ async function fetchShipPoolOrdersCachedStale(apiKey, shopId, status, force) {
   const settled = await Promise.allSettled(keys.map(k => fetchShipPosOrdersCachedStale(k, shopId, st, force)));
   const byId = new Map();
   let stale = false, staleAt = null, firstErr = null, okCount = 0, freshOk = 0;
+  /* v2.201226.43: Ship có key riêng mà hồ trống trong khi Ship
+     chưa key (đọc key đồng bộ) thấy đơn. Hồ đọc luôn gộp cả hai
+     và key riêng lỗi/rỗng không được làm mất phần key đồng bộ;
+     diag đếm riêng từng nguồn để Admin thấy nguồn nào hụt. */
+  const sourceDiag = { sync:0, ship:0, syncError:false, shipError:false };
+  settled.forEach((r, idx) => {
+    const label = syncKey && keys[idx] === syncKey ? 'sync' : 'ship';
+    if (r.status === 'fulfilled') sourceDiag[label] = (r.value.cards || []).length;
+    else sourceDiag[label + 'Error'] = true;
+  });
   for (const r of settled) {
     if (r.status === 'fulfilled') {
       okCount++;
@@ -15297,7 +15307,7 @@ async function fetchShipPoolOrdersCachedStale(apiKey, shopId, status, force) {
   const cards = [...byId.values()].filter(o => !isMarketplaceCard(o))
     .map(o => ({ ...o, items: Array.isArray(o.items) ? o.items.slice() : o.items }))
     .sort((a,b) => String(a.createdAt||'').localeCompare(String(b.createdAt||'')) || Number(a.id)-Number(b.id));
-  return { cards, stale, staleAt };
+  return { cards, stale, staleAt, sourceDiag };
 }
 function fetchShipPackingOrdersCachedStale(apiKey, shopId, force) {
   return fetchShipPoolOrdersCachedStale(apiKey, shopId, POS_ST_PACKING, force);
@@ -29488,6 +29498,7 @@ async function adminRevFlows(tk) {
          làm được mới giữ lỗi cũ (ném lại poolErr ở dưới). Lỗi không
          phải lỗi kết nối (403 quyền…) giữ nguyên hành vi cũ. */
       let waiting = [], packingAll = [], poolErr = null;
+      const poolDiag = { waiting:null, packing:null };
       const staleState = { stale: false, staleAt: null };
       /* v3.53: đọc song song hồ Chờ chuyển hàng (9) + Đang đóng
          hàng (8), mỗi hồ đệm riêng theo trạng thái. Một hồ lỗi kết
@@ -29576,6 +29587,7 @@ async function adminRevFlows(tk) {
       ]);
       if (poolSettled.status === 'fulfilled') {
         waiting = poolSettled.value.cards;
+        poolDiag.waiting = poolSettled.value.sourceDiag || null;
         if (poolSettled.value.stale) { staleState.stale = true; staleState.staleAt = poolSettled.value.staleAt || Date.now(); }
       } else {
         if (!isPosConnError(poolSettled.reason)) throw poolSettled.reason;
@@ -29585,18 +29597,19 @@ async function adminRevFlows(tk) {
       }
       if (packingSettled.status === 'fulfilled') {
         packingAll = packingSettled.value.cards;
+        poolDiag.packing = packingSettled.value.sourceDiag || null;
         if (packingSettled.value.stale && !staleState.stale) { staleState.stale = true; staleState.staleAt = packingSettled.value.staleAt || Date.now(); }
       } else if (isPosConnError(packingSettled.reason)) {
         packingAll = []; staleState.stale = true; posDownMark();
       } else throw packingSettled.reason;
       /* v23: đơn đã có kết quả không quay lại hồ 8/9 dù đệm/POS cũ. */
-      {
+      try {
         const poolDone = await shipOutcomeOrderIds(shopId, [...waiting, ...packingAll].map(c => c.id));
         if (poolDone.size) {
           waiting = waiting.filter(c => !poolDone.has(Number(c.id)));
           packingAll = packingAll.filter(c => !poolDone.has(Number(c.id)));
         }
-      }
+      } catch (e) { console.error('[ship-pos] lọc đơn đã có kết quả lỗi, vẫn hiện hồ:', e.message); }
       /* .76: đọc hồ tươi thành công sau khi POS sập → đóng cửa sổ
          sập + kích hoạt ghi bù hàng chờ ngay, không chờ tick phút. */
       if (!staleState.stale && posDownActive()) { posDownClear(); shipPosQueueReplaySoon(); }
@@ -29771,10 +29784,11 @@ async function adminRevFlows(tk) {
       const mine = mineCards.filter(Boolean);
       const evidenceByOrder = await evidencePromise;
       await Promise.all(mine.map(async card => {
+       try {
         const c = claims[shipPosClaimKey(shopId, card.id)];
         if (c) {
-          await shipClaimLegacyStage(c, snapByOrder.get(Number(card.id)) || null, true);
-          await shipClaimRepairProof(c, snapByOrder.get(Number(card.id)) || null); /* v190 chụp muộn */
+          await shipClaimLegacyStage(c, snapByOrder.get(Number(card.id)) || null, true).catch(() => {});
+          await shipClaimRepairProof(c, snapByOrder.get(Number(card.id)) || null).catch(() => {}); /* v190 chụp muộn */
           card.holdFromStatus = c.holdFromStatus == null ? null : Number(c.holdFromStatus);
           card.pickedAt = String(c.pickedAt || '');
           card.holdStage = shipClaimStage(c);
@@ -29798,6 +29812,7 @@ async function adminRevFlows(tk) {
           card.codRefreshedAt = String(hr.cod_refreshed_at || '');
           if (Number(hr.cod_paid_flag || 0) === 1) { card.codPaid = true; card.cod = shipHistEffectiveCod(hr); }
         }
+       } catch (e) { console.error('[ship-pos] bổ sung thẻ đơn đang giữ lỗi, vẫn hiện hồ:', e.message); }
       }));
       /* .15: bổ sung snapshot khách/COD/phí cho dòng lịch sử đang giữ
          (claim cũ backfill thiếu số) — patch rỗng thì không ghi.
@@ -29827,7 +29842,7 @@ async function adminRevFlows(tk) {
         const sr0 = snapByOrder.get(Number(o.id));
         if (sr0) mergeShipCardInfo(o, { phone: posFullPhone(sr0.customer_phone), customer: String(sr0.customer_name || ''), address: String(sr0.address || ''), saleCreatorName: String(sr0.sale_creator_name || '') });
       }
-      await enrichShipPoolCards([...mine, ...packingAll, ...pool], apiKey, shopId);
+      await enrichShipPoolCards([...mine, ...packingAll, ...pool], apiKey, shopId).catch(e => console.error('[ship-pos] bù thông tin thẻ lỗi, vẫn hiện hồ:', e.message));
       const packing = packingAll
         .filter(o => isSixDigitPosOrderId(o.id) && !claims[shipPosClaimKey(shopId, o.id)])
         .map(o => ({ id: o.id, code: o.code, customer: o.customer || '', phone: o.phone || '', phoneStatus: o.phoneStatus || (o.phone ? 'full' : 'missing'), address: o.address || '', saleCreatorName: o.saleCreatorName || o.saleName || '', saleName: o.saleName || o.saleCreatorName || '', printNote: o.printNote || '', cod: o.cod === undefined ? null : o.cod, items: o.items || [], itemsLength: o.itemsLength || (o.items || []).length, status: POS_ST_PACKING, statusName: POS_STATUS_LABELS[POS_ST_PACKING], createdAt: o.createdAt || '' }));
@@ -29858,7 +29873,7 @@ async function adminRevFlows(tk) {
       const complete = !staleState.stale
         && poolSettled.status === 'fulfilled'
         && packingSettled.status === 'fulfilled';
-      return send(res, 200, { connected: true, complete, keySource: ownApiKey ? 'ship' : 'sync', shopId, viewer: { dept: user.dept, ship: viewerShip },
+      return send(res, 200, { connected: true, complete, keySource: ownApiKey ? 'ship+sync' : 'sync', poolDiag, shopId, viewer: { dept: user.dept, ship: viewerShip },
         counts: { packing: packing.length, waiting: waitingCompact.length,
           mine: mineToday.length, exceptions: exceptionCards.length },
         fetchedAt: new Date().toISOString(),
