@@ -42,6 +42,9 @@ function neonGroupKey(c) {
 }
 function neonTrack(c, sent, received, ms, error, query) {
   if (/vitot_transfer_metrics/.test(String(query || ''))) return;
+  /* Lượt tự đo (đếm bảng/đọc báo cáo) không tính vào số truyền
+     vận hành, tránh mở panel là số tự phồng. */
+  if (String(neonFeatureCtx.getStore() || '').startsWith('__')) return;
   const dept = neonGroupKey(c); if (!dept) return;
   const day = neonDayKey();
   const feature = neonFeatureCtx.getStore() || 'Tải dữ liệu màn';
@@ -96,7 +99,15 @@ async function neonFlushMetrics() {
   } finally { neonFlushBusy = false; }
 }
 setInterval(() => neonFlushMetrics().catch(() => {}), 20000).unref();
-async function neonStorageReport(conn) {
+const neonStorageCache = new Map();
+async function neonStorageReport(conn, dept) {
+  const cached = dept && neonStorageCache.get(dept);
+  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.value;
+  const value = await neonFeatureCtx.run('__report__', () => neonStorageReportFresh(conn));
+  if (dept) neonStorageCache.set(dept, { at: Date.now(), value });
+  return value;
+}
+async function neonStorageReportFresh(conn) {
   if (!conn) return { configured:false, tables:0, records:0, largest:[], error:'Chưa gắn Neon.' };
   try {
     const tables = await neonQuery(conn,
@@ -179,18 +190,35 @@ async function neonTransferReport(req) {
       const queries = mine.reduce((a,r)=>a+r.queries,0);
       const byFeature = {};
       mine.forEach(r => { byFeature[r.feature] = (byFeature[r.feature]||0) + r.sent + r.received; });
-      const top = Object.entries(byFeature).sort((a,b)=>b[1]-a[1])[0] || null;
+      const ranked = Object.entries(byFeature).sort((a,b)=>b[1]-a[1]);
+      const top = ranked[0] || null;
       return { sent, received, total:sent+received, queries,
         errors:mine.reduce((a,r)=>a+r.errors,0),
         avgBytes:queries ? Math.round((sent+received)/queries) : 0,
-        topFeature:top ? { name:top[0], bytes:top[1] } : null };
+        topFeature:top ? { name:top[0], bytes:top[1] } : null,
+        topFeatures:ranked.slice(0,3).map(([name,bytes]) => ({ name, bytes })) };
     };
     const todayP = period(today);
     groups.push({ key:dept, label:NEON_GROUPS[dept], configured:!!conn, error,
-      storage:await neonStorageReport(conn),
+      storage:await neonStorageReport(conn, dept),
       warningLimitBytes:100*1024*1024,
       today:todayP, days7:period(d7), month:period(monthStart),
-      warningPct:Math.round(todayP.total/(100*1024*1024)*1000)/10 });
+      warningPct:Math.round(todayP.total/(100*1024*1024)*1000)/10,
+      /* Dự kiến cuối ngày theo nhịp trung bình từ 00:00
+         Asia/Bangkok tới lúc đo (tối thiểu 1 giờ để sáng sớm
+         không phóng đại); chỉ là dự kiến, không phải số thật. */
+      ...(() => {
+        const startMs = Date.parse(today + 'T00:00:00+07:00');
+        const elapsedH = Math.max(1, (Date.now() - startMs) / 3600000);
+        const pace = todayP.total / elapsedH;
+        const projected = Math.round(pace * 24);
+        return { elapsedHours:Math.round(elapsedH*10)/10,
+          paceBytesPerHour:Math.round(pace),
+          projectedTotal:projected,
+          projectedPct:Math.round(projected/(100*1024*1024)*1000)/10,
+          hoursToLimit:pace > 0 && todayP.total < 100*1024*1024
+            ? Math.round(((100*1024*1024 - todayP.total) / pace) * 10) / 10 : null };
+      })() });
   }
   return { ok:true, measuredAt:new Date().toISOString(), today, resetAt:today+'T00:00:00+07:00', resetRule:'Reset mỗi ngày 00:00 Asia/Bangkok; số hôm nay chỉ tính day_key hôm nay, bền qua deploy trong vitot_transfer_metrics từng Neon.',
     warningLimitMb:100,

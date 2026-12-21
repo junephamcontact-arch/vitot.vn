@@ -73,8 +73,18 @@
           +'<div><dt>Lỗi</dt><dd>'+Number(cur.errors||0).toLocaleString("vi-VN")+'</dd></div>'
           +'<div><dt>Bản ghi lưu trữ</dt><dd>'+Number((g.storage||{}).records||0).toLocaleString("vi-VN")+'</dd></div>'
           +'<div><dt>Bảng dữ liệu</dt><dd>'+Number((g.storage||{}).tables||0).toLocaleString("vi-VN")+'</dd></div>'
-          +'</dl><p class="vt-neon-top">Tốn nhất: <b>'
-          +(cur.topFeature?esc(cur.topFeature.name)+" · "+fmtBytes(cur.topFeature.bytes)
+          +'</dl>'
+          +(period==="today"&&g.projectedTotal!=null
+            ?'<p class="vt-neon-top">Dự kiến cuối ngày: <b>'
+              +fmtBytes(g.projectedTotal)+" · "
+              +String(g.projectedPct).replace(".",",")+"% mốc 100 MB</b>"
+              +(g.hoursToLimit!=null?" · chạm mốc sau ~"
+                +String(g.hoursToLimit).replace(".",",")+" giờ nữa":"")
+              +'</p>':"")
+          +'<p class="vt-neon-top">Tốn nhất: <b>'
+          +((cur.topFeatures&&cur.topFeatures.length)
+            ?cur.topFeatures.map(function(f){return esc(f.name)+" · "+fmtBytes(f.bytes);}).join(" · ")
+            :cur.topFeature?esc(cur.topFeature.name)+" · "+fmtBytes(cur.topFeature.bytes)
             :"Chưa có truy vấn trong kỳ")+'</b></p></article>';
       }).join("")+'</div>';
       if(report.measuredAt)
