@@ -296,18 +296,22 @@
       &&!window.vitotShipResultReady(o);
   };
 
+  function shipStatusMessage51(pos){
+    pos=Number(pos)||0;
+    if(pos===8)return "Chờ đóng hàng xong.";
+    if(pos===9)return "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.";
+    return "Sai trạng thái, liên hệ Kho.";
+  }
   function notifyClaimError(code,e){
     if(e&&e.code==="SHIP_POS_KEY_REQUIRED"){
       if(typeof toast==="function")toast("err","Chưa có Key POS, liên hệ quản lí.");
       return "Chưa có Key POS, liên hệ quản lí.";
     }
-    if(e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED")){
-      if(typeof toast==="function")toast("err","Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.");
-      return "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.";
-    }
-    if(e&&(e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")){
-      if(typeof toast==="function")toast("err","Sai trạng thái, liên hệ Kho.");
-      return "Sai trạng thái, liên hệ Kho.";
+    if(e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
+        ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")){
+      var statusMsg=shipStatusMessage51(e.posStatus||e.status);
+      if(typeof toast==="function")toast("err",statusMsg);
+      return statusMsg;
     }
     var msg=(e&&e.message)||"Chưa thực hiện được, đã báo Admin";
     if(!/đơn/i.test(msg))msg="Đơn "+code+": "+msg;
@@ -364,8 +368,12 @@
         state.shipTab="mine";state.dept="ship";state.screen="don-cua-toi";
         if(typeof syncDeptSeg==="function")syncDeptSeg();
         if(typeof renderScreen==="function")renderScreen();
-        if(typeof toast==="function")toast("ok",
-          (j&&j.order&&Number(j.order.status)===2)?"Đã nhận đơn "+id:"Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.");
+        if(typeof toast==="function"){
+          var claimPos=j&&j.order?Number(j.order.status):Number(j&&j.posStatus);
+          if(j&&j.posNoteVerified===false)
+            toast("err","Chưa ghi được thông tin Ship trên POS, app tự thử lại.");
+          else toast("ok",claimPos===2?"Đã nhận đơn "+id:shipStatusMessage51(claimPos));
+        }
         return load(true).then(function(){return true;});
       }).catch(function(e){
         if(optimistic&&old)Object.keys(optimistic).forEach(function(k){old[k]=optimistic[k];});
@@ -433,12 +441,12 @@
             state.orders=before;lastGood=before.slice();sig="";
             if(typeof renderScreen==="function")renderScreen({preserve:true});
             toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
-              :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED")?"Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển."
-              :e&&(e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")?"Sai trạng thái, liên hệ Kho."
+              :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
+                ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")
+                ?shipStatusMessage51(e.posStatus||e.status)
               :"Chưa hủy giữ được đơn "+raw+": "+((e&&e.message)||"máy chủ chưa trả lý do"));
             return false;
           }
-          toast("warn","Chưa rõ máy chủ đã hủy giữ đơn "+raw+" chưa — đang kiểm tra lại hồ");
           return load(true);
         });
       });
@@ -483,7 +491,7 @@
     window.openScan=function(dept){
       if(dept!=="ship")return origOpenScan(dept);
       openModal("Quét mã QR nhận hàng",
-        "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.",
+        "Quét mã đơn POS",
         '<div class="photo-box" style="margin-bottom:10px"><div>'+ic("scan")
         +'<div>Đưa mã đơn vào khung quét</div></div></div>'
         +fieldHTML(["code","Hoặc nhập mã đơn","text","","Ví dụ: 252068",1]),

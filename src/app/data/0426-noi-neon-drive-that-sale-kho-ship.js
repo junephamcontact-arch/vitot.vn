@@ -68,6 +68,12 @@
   /* v28 June: bấm xác nhận ghi luôn trên màn hình, gửi máy chủ
      nền. Hàng chờ bền trong máy: mất mạng/tải lại vẫn tự gửi lại;
      chỉ lỗi dứt khoát 400/403/404/409 mới hoàn tác thẻ. */
+  function shipStatusMessage51(pos){
+    pos=Number(pos)||0;
+    if(pos===8)return "Chờ đóng hàng xong.";
+    if(pos===9)return "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.";
+    return "Sai trạng thái, liên hệ Kho.";
+  }
   var SHIP_RESULT_QUEUE_KEY="vt-ship-result-queue-v1";
   var shipResultSending={};
   function shipResultQueueLoad(){
@@ -97,8 +103,9 @@
         delete (window.__vtShipDoneIds||{})[String(item.body.orderId)];
         if(typeof toast==="function")
           toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
-            :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED")?"Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển."
-            :e&&(e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")?"Sai trạng thái, liên hệ Kho."
+            :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
+              ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")
+              ?shipStatusMessage51(e.posStatus||e.status)
             :"Chưa ghi được kết quả đơn "+item.body.orderId+": "+((e&&e.message)||"máy chủ từ chối"));
         reloadAll("ship");
         return;
@@ -288,6 +295,11 @@
           job.signalRunning=false;job.signalDone=true;
           if(!current()||job.attached)return true;
           if(j&&j.proofAt)o.proofAt=j.proofAt;
+          if(j&&j.posNoteVerified===false&&typeof toast==="function")
+            toast("err","Chưa ghi được thông tin Ship trên POS, app tự thử lại.");
+          else if(j&&(Number(j.posStatus)===8||Number(j.posStatus)===9)
+              &&typeof toast==="function")
+            toast("ok",shipStatusMessage51(j.posStatus));
           return true;
         }).catch(function(e){
           job.signalRunning=false;
@@ -429,7 +441,7 @@
       +'<input type="file" id="vtShipProofCaptureInput" accept="image/*" capture="environment" hidden>'
       +'<input type="file" id="vtShipProofUploadInput" accept="image/*" hidden>';
     openModal("Chụp ảnh đơn hàng "+o.code,
-      "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.",body,"Đóng",function(){
+      shipStatusMessage51(o.posStatusCode||(o.stage==="dong"?8:o.stage==="cho"?9:0)),body,"Đóng",function(){
         closeModal();
       });
     function bind(){
@@ -457,7 +469,7 @@
         o.proofPending=true;o.resultReady=true;o.proofRequired=false;
       }
       closeModal();render();
-      toast("ok",Number(o.posStatusCode)===2?"Đã chụp ảnh đơn "+o.code:"Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.");
+      toast("ok",Number(o.posStatusCode)===2?"Đã chụp ảnh đơn "+o.code:shipStatusMessage51(o.posStatusCode||(o.stage==="dong"?8:o.stage==="cho"?9:0)));
     }
     bind();
     document.getElementById("vtShipProofCaptureInput").addEventListener("change",function(){onFile(this);});

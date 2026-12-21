@@ -15,6 +15,12 @@ function openDetail(arg){
       POS sang Đã gửi hàng (2) mới hiện 4 nút thao tác.
    Cả hai đều cập nhật ngay phía Vận đơn: Điều phối thấy Đã gán ship,
    Giám sát ship tăng Đang giữ / Đã gửi hàng. */
+function shipPosStatusMessage51(o){
+  var pos=Number(o&&(o.posStatusCode||o.status))||(o&&o.stage==="dong"?8:o&&o.stage==="cho"?9:0);
+  if(pos===8)return "Chờ đóng hàng xong.";
+  if(pos===9)return "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.";
+  return "Sai trạng thái, liên hệ Kho.";
+}
 function holdShipOrder(o,viaScan){
   var wasStage=o.stage;
   o.ship=MY_SHIP; o.partner="SHIP VITOT"; o.assignedBy="";
@@ -29,7 +35,7 @@ function holdShipOrder(o,viaScan){
     o.cust+" · "+(wasStage==="dong"?"Đang đóng hàng":"Chờ chuyển hàng")+" · COD "+fmtMoney(o.cod));
   pushActivity(MY_SHIP,(viaScan?"Quét QR nhận đơn ":"Giữ đơn ")+o.code,
     o.cust+" · COD "+fmtMoney(o.cod));
-  toast("ok","Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.");
+  toast("ok",shipPosStatusMessage51(o));
   renderScreen();
 }
 function openShipConfirmPhoto(o){
@@ -45,7 +51,7 @@ function openShipConfirmPhoto(o){
     +'<input type="file" id="proofCaptureInput" accept="image/*" capture="environment" hidden>'
     +'<input type="file" id="proofUploadInput" accept="image/*" hidden>';
   openModal("Chụp ảnh đơn hàng "+o.code,
-    "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.",
+    shipPosStatusMessage51(o),
     body,"Đóng",function(){
       if(!proof.done){ closeModal(); return; }
       o.photo=true; o.picked=true; state.shipTab="mine"; /* POS 2 mới hiện Đã nhận */
@@ -55,7 +61,7 @@ function openShipConfirmPhoto(o){
         o.cust+" · "+(o.state||"Chờ chuyển hàng")+" · COD "+fmtMoney(o.cod));
       pushActivity(MY_SHIP,"Chụp ảnh đơn hàng "+o.code,o.cust+" · "+(o.state||"Chờ chuyển hàng"));
       closeModal();
-      toast("ok","Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.");
+      toast("ok",shipPosStatusMessage51(o));
       renderScreen();
     });
   function pick(input){ input.value=""; input.click(); }
@@ -75,7 +81,7 @@ function openShipConfirmPhoto(o){
     o.proofAt=o.proofAt||new Date().toISOString();
     state.shipTab="mine";
     closeModal(); renderScreen();
-    toast("ok","Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.");
+    toast("ok",shipPosStatusMessage51(o));
   }
   bindProofButtons();
   $("proofCaptureInput").addEventListener("change",function(){ onFile(this); });
@@ -83,7 +89,7 @@ function openShipConfirmPhoto(o){
 }
 function openScan(dept){
   var hint = dept==="kho" ? "Quét mã phiếu cân / mã hàng để đối soát trừ kho trong phiên hôm nay"
-    : dept==="ship" ? "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển."
+    : dept==="ship" ? "Quét mã đơn POS"
     : "Nhập mã đơn cần tra cứu";
   openModal(dept==="ship"?"Quét mã QR nhận hàng":dept==="kho"?"Quét mã phiếu / hàng":"Quét mã đơn",hint,
     '<div class="photo-box" style="margin-bottom:10px"><div>'+ic("scan")+'<div>'+(dept==="kho"?"Đưa mã phiếu / mã hàng vào khung quét":"Đưa mã đơn vào khung quét")+'</div></div></div>'
