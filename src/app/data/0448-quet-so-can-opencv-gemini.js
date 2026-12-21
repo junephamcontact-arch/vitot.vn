@@ -380,13 +380,12 @@
      audit). Dự phòng: cắt đúng vùng khung ngắm giữa màn hình gửi
      Gemini đọc trực tiếp như mắt người. */
   function centerCropDataUrl(c){
-    var x0=Math.round(c.width*0.04),x1=Math.round(c.width*0.96);
-    var y0=Math.round(c.height*0.26),y1=Math.round(c.height*0.70);
+    /* v87 bỏ khung: không định vị được LED thì gửi toàn khung
+       hình, Gemini tự tìm ô TRỌNG LƯỢNG ở bất kỳ vị trí nào. */
     var out=document.createElement("canvas");
     out.width=900;out.height=Math.max(200,
-      Math.round(900*(y1-y0)/Math.max(1,x1-x0)));
-    out.getContext("2d").drawImage(c,x0,y0,x1-x0,y1-y0,
-      0,0,out.width,out.height);
+      Math.round(900*c.height/Math.max(1,c.width)));
+    out.getContext("2d").drawImage(c,0,0,out.width,out.height);
     return out.toDataURL("image/jpeg",0.88);
   }
   var liveCam=null,suppressScan=false;
@@ -422,11 +421,7 @@
       +"display:flex;flex-direction:column;color:#fff";
     el.innerHTML='<div style="position:relative;flex:1;overflow:hidden">'
       +'<video autoplay muted playsinline style="width:100%;height:100%;object-fit:cover"></video>'
-      +'<div id="vtLiveFrame" style="position:absolute;left:6%;right:6%;top:34%;height:26%;'
-      +'border:3px solid #fff;border-radius:14px;box-shadow:0 0 0 999px rgba(0,0,0,.35);'
-      +'display:flex;align-items:flex-end;justify-content:center;padding-bottom:8px;pointer-events:none">'
-      +'<span style="background:rgba(0,0,0,.55);padding:3px 10px;border-radius:99px;font-size:13px">'
-      +'Đưa ô TRỌNG LƯỢNG vào khung</span></div></div>'
+      +'</div>' /* v87 June chốt bỏ khung ngắm: đưa cân vào màn hình là app tự nhận diện toàn khung hình */
       +'<div style="padding:14px 16px calc(14px + env(safe-area-inset-bottom));text-align:center">'
       +'<div id="vtLiveQty" style="font-size:44px;font-weight:800;line-height:1">--,--- kg</div>'
       +'<div id="vtLiveStatus" role="status" style="min-height:22px;margin:8px 0 12px;font-size:14px">Đang mở camera…</div>'
@@ -437,7 +432,7 @@
     document.body.appendChild(el);
     var video=el.querySelector("video"),qtyEl=el.querySelector("#vtLiveQty"),
       stEl=el.querySelector("#vtLiveStatus"),shot=el.querySelector("#vtLiveShot"),
-      frame=el.querySelector("#vtLiveFrame");
+      frame={style:{}};
     var cam={el:el,stream:null,timer:null,busy:false,reads:0,
       stable:{qty:null,count:0,ready:false},lastBox:null,boxStable:0,
       lastReadAt:0,hit:null,frameCanvas:null,boxSince:0,cooldownUntil:0};
@@ -468,7 +463,7 @@
       if(liveCam!==cam){stream.getTracks().forEach(function(t){t.stop();});return;}
       cam.stream=stream;video.srcObject=stream;
       if(video.play)video.play().catch(function(){});
-      stEl.textContent="Đưa ô TRỌNG LƯỢNG vào khung, giữ yên…";
+      stEl.textContent="Hướng camera vào cân, giữ yên…";
       cam.timer=setInterval(function(){tickLive(cam,video,qtyEl,stEl,shot,frame);},650);
     }).catch(function(err){
       /* v81: quyền camera bị chặn/không có camera sau thì báo rõ
@@ -485,6 +480,23 @@
         if(inp){inp.value="";inp.click();}
       };
     });
+  }
+  /* v87: không thấy LED đỏ trong khung thì không gọi Gemini.
+     Ảnh June chụp camera hướng vào laptop vẫn báo Đang quét và
+     tốn lượt mỗi 1,6 giây dù không có cân trong khung. */
+  function redLedInFrame(canvas){
+    try{
+      var ctx=canvas.getContext("2d",{willReadFrequently:true});
+      var x0=0,x1=canvas.width,y0=0,y1=canvas.height;
+      var img=ctx.getImageData(x0,y0,x1-x0,y1-y0),d=img.data,count=0;
+      for(var i=0;i<d.length;i+=8){
+        var r=d[i],g=d[i+1],b=d[i+2];
+        var mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+        var sat=mx?((mx-mn)*255/mx):0;
+        if(r===mx&&r-g>42&&r-b>32&&sat>88&&mx>68)count++;
+      }
+      return count;
+    }catch(e){return 9999;}
   }
   function tickLive(cam,video,qtyEl,stEl,shot,frame){
     if(liveCam!==cam||video.readyState<2||cam.busy)return;
@@ -515,6 +527,14 @@
     }
     if(cam.stable.ready)return;
     var now=Date.now();
+    if(!cands.length&&redLedInFrame(c)<600){
+      stEl.textContent="Chưa thấy số cân. Hướng camera vào cân, giữ yên…";
+      return;
+    }
+    if((cam.totalReads||0)>=18){
+      stEl.textContent="Chưa đọc được sau nhiều lượt quét. Đóng camera, đưa gần ô TRỌNG LƯỢNG hơn rồi mở quét lại.";
+      return;
+    }
     if(now<cam.cooldownUntil)return;
     if(cam.reads>=12){
       /* Bảo vệ hạn mức Gemini: nghỉ 15 giây rồi quét tiếp, báo rõ
@@ -524,9 +544,9 @@
       return;
     }
     if(now-cam.lastReadAt<1600)return;
-    cam.busy=true;cam.reads++;cam.lastReadAt=now;
+    cam.busy=true;cam.reads++;cam.totalReads=(cam.totalReads||0)+1;cam.lastReadAt=now;
     stEl.textContent=cands.length?"Đang quét số cân… giữ yên"
-      :"Đang quét số cân trong khung… giữ yên";
+      :"Đang quét số cân… giữ yên";
     /* v81: mỗi lượt live chỉ 1 ảnh (cắt LED nếu định vị được,
        không thì cắt khung ngắm) — nhẹ hạn mức, nhanh hơn 3 ảnh. */
     var urls=[cands.length
@@ -542,7 +562,7 @@
           ?"Máy quét chưa sẵn sàng, báo Admin kiểm tra khóa/hạn mức."
           :(reason==="quota"
             ?"Máy quét đang hết hạn mức, app tự thử lại…"
-            :"Đang quét số cân… đưa gần ô TRỌNG LƯỢNG, giữ yên");
+            :"Đang quét số cân… đưa gần cân hơn, giữ yên");
       }
     });
   }
