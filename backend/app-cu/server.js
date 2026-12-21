@@ -2085,11 +2085,11 @@ function geminiClassify(status, text) {
   if (status >= 500) return { reason: 'gemini_server', message: 'Máy chủ Gemini đang lỗi — Kho nhập tay số kg giúp nhé.' };
   return { reason: 'gemini_error', message: 'Đọc số tự động lỗi (mã ' + status + ') — Kho nhập tay số kg giúp nhé.' };
 }
-async function geminiGenerate(parts, generationConfig) {
+async function geminiGenerate(parts, generationConfig, opts) {
   const key = String(process.env.GEMINI_API_KEY || '').trim();
   if (!key) return { ok: false, configured: false, reason: 'not_configured', message: 'Chưa cấu hình đọc số tự động (thiếu GEMINI_API_KEY trên Render) — nhập tay số kg giúp nhé.' };
   const base = String(process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-  const models = geminiModels();
+  const models = (opts && opts.models && opts.models.length) ? opts.models : geminiModels();
   let last = null;
   for (const model of models) {
     try {
@@ -2125,37 +2125,62 @@ async function weighGeminiTest() {
   return { ok: true, configured: true, model: out.model, models: out.models,
     message: `Kết nối đọc số tốt — khóa đã nhận, model đang dùng: ${out.model}.` };
 }
-async function weighReadScale(dataUrl) {
+async function weighReadScale(input) {
   if (!String(process.env.GEMINI_API_KEY || '').trim())
     return { ok: false, configured: false, reason: 'not_configured', message: 'Chưa cấu hình đọc số tự động (thiếu GEMINI_API_KEY trên Render) — nhập tay số kg giúp nhé.' };
-  const m = String(dataUrl || '').match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
-  if (!m) return { ok: false, reason: 'bad_image', message: 'Ảnh không đúng định dạng — chụp lại hoặc nhập tay số kg giúp nhé.' };
-  const prompt = 'Ảnh chụp hàng đặt trên cân điện tử. Nhiệm vụ duy nhất: đọc số KHỐI LƯỢNG trên màn hình hiển thị của cân. '
-    + 'Chỉ lấy dãy số chính của khối lượng, bỏ qua đơn giá, thành tiền, mã hàng và mọi số khác trong ảnh. '
-    + 'Đọc kỹ từng chữ số và dấu thập phân (dấu chấm hoặc dấu phẩy đều là dấu thập phân); ví dụ màn hình hiện 1.250 là 1,25 nếu đơn vị kg, hiện 1250 kèm g là 1250 gram. '
-    + 'Phân biệt đơn vị: kg/kilogram là "kg", g/gram là "g"; không thấy đơn vị thì coi là kg. '
-    + 'Ảnh mờ, chói sáng, số bị che hoặc không chắc từng chữ số thì confidence thấp dưới 0.7; không thấy màn hình cân thì value null. '
+  const rawList = Array.isArray(input) ? input : [input];
+  const images = [];
+  for (const item of rawList.slice(0, 3)) {
+    const m = String(item || '').match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
+    if (m) images.push({ mime: m[1].toLowerCase(), data: m[2].replace(/\s/g, '') });
+  }
+  if (!images.length) return { ok: false, reason: 'bad_image', message: 'Ảnh không đúng định dạng — chụp lại hoặc nhập tay số kg giúp nhé.' };
+  /* v76: client gửi ảnh cắt ô TRỌNG LƯỢNG phóng to trước, ảnh
+     toàn cảnh cuối. Prompt nói rõ thứ tự để Gemini không đọc
+     đơn giá/thành tiền và không bị hàng đỏ trên cân gây nhiễu. */
+  const prompt = 'Các ảnh theo thứ tự: ảnh cắt phóng to vùng số LED đỏ của cân (nếu có), cuối cùng là ảnh toàn cảnh hàng trên cân. '
+    + 'Nhiệm vụ duy nhất: đọc số KHỐI LƯỢNG ở ô TRỌNG LƯỢNG (KG), thường dạng x.xxx với 3 số thập phân, ví dụ 0.890, 1.765, 0.435. '
+    + 'Bỏ qua ĐƠN GIÁ, THÀNH TIỀN, mã hàng và mọi số khác. Nếu ảnh cắt chỉ thấy dãy số LED thì đó là khối lượng cần đọc. '
+    + 'Đọc kỹ từng chữ số; dấu chấm là dấu thập phân. Đơn vị kg; không thấy đơn vị thì coi là kg. '
+    + 'Ảnh mờ, chói sáng, số bị che hoặc không chắc từng chữ số thì confidence thấp dưới 0.7; không thấy số cân thì value null. '
     + 'Trả duy nhất JSON {"value": <số>, "unit": "kg"|"g", "confidence": <0..1>}, không kèm chữ nào khác.';
-  const out = await geminiGenerate(
-    [{ text: prompt }, { inline_data: { mime_type: m[1].toLowerCase(), data: m[2].replace(/\s/g, '') } }],
-    { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 256,
-      responseJsonSchema: { type: 'object', properties: {
-        value: { type: ['number', 'null'] }, unit: { type: 'string', enum: ['kg', 'g'] },
-        confidence: { type: 'number', minimum: 0, maximum: 1 } },
-        required: ['value', 'unit', 'confidence'] } });
-  if (!out.ok) return out;
-  const jm = String(out.text || '').match(/\{[\s\S]*\}/);
-  if (!jm) return { ok: false, configured: true, model: out.model, reason: 'unreadable', message: 'Chưa đọc chắc số cân (ảnh có thể mờ/chói) — chụp thẳng màn hình cân gần hơn hoặc nhập tay giúp nhé.' };
-  let parsed;
-  try { parsed = JSON.parse(jm[0]); } catch { return { ok: false, configured: true, model: out.model, reason: 'unreadable', message: 'Chưa đọc chắc số cân — chụp thẳng màn hình cân gần hơn hoặc nhập tay giúp nhé.' }; }
-  let value = Number(String(parsed.value == null ? '' : parsed.value).replace(',', '.'));
-  const unit = String(parsed.unit || 'kg').toLowerCase();
-  const conf = Math.max(0, Math.min(1, Number(parsed.confidence) || 0));
-  if (!Number.isFinite(value) || value <= 0) return { ok: false, configured: true, model: out.model, reason: 'unreadable', confidence: conf, message: 'Chưa đọc chắc số cân (ảnh có thể mờ/chói) — chụp thẳng màn hình cân gần hơn hoặc nhập tay giúp nhé.' };
-  if (unit === 'g' || unit === 'gram' || unit === 'grams') value = value / 1000;
-  value = round3(value);
-  if (value > 500) return { ok: false, configured: true, model: out.model, reason: 'unreadable', confidence: conf, message: 'Số đọc được bất thường — kiểm tra lại số trên cân và nhập tay giúp nhé.' };
-  return { ok: true, configured: true, model: out.model, qtyKg: value, confidence: conf, lowConfidence: conf < 0.7 };
+  const parts = [{ text: prompt },
+    ...images.map(im => ({ inline_data: { mime_type: im.mime, data: im.data } }))];
+  const cfg = { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 256,
+    responseJsonSchema: { type: 'object', properties: {
+      value: { type: ['number', 'null'] }, unit: { type: 'string', enum: ['kg', 'g'] },
+      confidence: { type: 'number', minimum: 0, maximum: 1 } },
+      required: ['value', 'unit', 'confidence'] } };
+  let last = null;
+  for (const model of geminiModels()) {
+    const out = await geminiGenerate(parts, cfg, { models: [model] });
+    if (!out.ok) { last = out; if (out.reason === 'invalid_key' || out.reason === 'not_configured') return out; continue; }
+    const jm = String(out.text || '').match(/\{[\s\S]*\}/);
+    let parsed = null;
+    try { parsed = jm ? JSON.parse(jm[0]) : null; } catch {}
+    if (!parsed) {
+      last = { ok: false, configured: true, model: out.model, reason: 'unreadable', message: 'Chưa đọc chắc số cân (ảnh có thể mờ/chói) — chụp thẳng màn hình cân gần hơn hoặc nhập tay giúp nhé.' };
+      continue;
+    }
+    let value = Number(String(parsed.value == null ? '' : parsed.value).replace(',', '.'));
+    const unit = String(parsed.unit || 'kg').toLowerCase();
+    const conf = Math.max(0, Math.min(1, Number(parsed.confidence) || 0));
+    if (!Number.isFinite(value) || value <= 0) {
+      last = { ok: false, configured: true, model: out.model, reason: 'unreadable', confidence: conf, message: 'Chưa đọc chắc số cân (ảnh có thể mờ/chói) — chụp thẳng màn hình cân gần hơn hoặc nhập tay giúp nhé.' };
+      continue;
+    }
+    if (unit === 'g' || unit === 'gram' || unit === 'grams') value = value / 1000;
+    value = round3(value);
+    if (value > 500) {
+      last = { ok: false, configured: true, model: out.model, reason: 'unreadable', confidence: conf, message: 'Số đọc được bất thường — kiểm tra lại số trên cân và nhập tay giúp nhé.' };
+      continue;
+    }
+    last = { ok: true, configured: true, model: out.model, qtyKg: value, confidence: conf, lowConfidence: conf < 0.7, images: images.length };
+    if (conf >= 0.7) return last;
+    /* Độ tin cậy thấp: thử model dự phòng thay vì trả ngay
+       khiến client bỏ số và Kho phải nhập tay. */
+  }
+  return last || { ok: false, configured: true, reason: 'gemini_error', message: 'Đọc số tự động đang lỗi — nhập tay số kg giúp nhé.' };
 }
 /* Số liệu quản trị mục 8 đặc tả + độ chính xác máy đọc số. */
 async function weighStats() {
@@ -25175,7 +25200,10 @@ async function adminRevFlows(tk) {
     if (!needAct(req, res, 'weigh')) return;
     if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho/Admin mới dùng đọc số cân tự động.' });
     const b = await readBody(req);
-    const out = await weighReadScale(b.dataUrl);
+    const out = await weighReadScale(Array.isArray(b.dataUrls) && b.dataUrls.length ? b.dataUrls : b.dataUrl);
+    audit(req, user, 'Cân hàng — quét số cân', out.ok
+      ? `đọc ${out.qtyKg} kg · conf ${out.confidence} · ${out.model || ''} · ${out.images || 1} ảnh`
+      : `không đọc được · ${out.reason || 'lỗi'} · ${out.model || ''}`);
     return send(res, 200, out);
   }
   if (p === '/api/weigh/line/weigh' && method === 'POST') {
