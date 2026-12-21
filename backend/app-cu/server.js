@@ -24715,7 +24715,6 @@ async function adminRevFlows(tk) {
     const reason = String(b.reason || '').trim();
     if (!code) return send(res, 400, { error: 'Thiếu mã phiếu cần hủy.' });
     if (!reason) return send(res, 400, { error: 'Phải nhập LÝ DO hủy.' });
-    if (!isAdmin(user)) return send(res, 403, { error: 'Kho không xóa phiếu — báo Admin xóa kèm lý do.' }); /* v80 */
     /* .65: chốt đọc Sheet Kho TRƯỚC khi tra phiếu — guard có thể nạp lại
        loadKho làm mới state.khoSlips, tra phiếu phải lấy bản mới nhất. */
     { const gErr = await khoWriteGuardError(); if (gErr) return send(res, 400, { error: gErr }); }
@@ -24723,11 +24722,14 @@ async function adminRevFlows(tk) {
     if (!slip) return send(res, 404, { error: 'Không tìm thấy phiếu ' + code + '.' });
     if (!['in', 'out', 'check', 'process'].includes(slip.type)) return send(res, 400, { error: 'Phiếu đối soát không hủy theo dòng được — hãy xử lý ở màn Đối soát.' });
     const feat = { in: 'kho-inbound', out: 'kho-outbound', check: 'kho-stocktake', process: 'kho-processing' }[slip.type];
-    const isToday = !!slip.dateKey && slip.dateKey === todayKey();
-    if (!isAdmin(user)) {
-      return send(res, 403, { error: 'Kho không xóa phiếu — báo Admin xóa kèm lý do.' }); /* v80 */
-      if (!isToday) return send(res, 403, { error: 'Phiếu này tạo từ ngày trước — chỉ Admin mới hủy được.' });
-      if (!canAct(user, feat)) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền thao tác tính năng phiếu này nên không hủy được.' });
+    /* v2.201226.79 June: có chức năng xóa phiếu nhập/xuất, bắt buộc
+       lý do ở trên. Xóa mềm giữ vết/audit, không xóa cứng. Kho có
+       quyền thao tác nhập/xuất tương ứng được xóa; kiểm/chế biến
+       vẫn chỉ Admin để không mở rộng ngoài yêu cầu. */
+    if (!isAdmin(user)
+        && !(['in', 'out'].includes(slip.type)
+          && user.dept === 'kho' && canAct(user, feat))) {
+      return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xóa phiếu này.' });
     }
     try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
     let targets;
@@ -24762,7 +24764,7 @@ async function adminRevFlows(tk) {
     if (khoPgActive()) mirror = await mirrorPendingKhoVoids('sau khi hủy phiếu');
     const typeLabel = { in: 'Nhập hàng', out: 'Xuất hàng', check: 'Kiểm kho', process: 'Chế biến / Sơ chế' }[slip.type];
     const wholeSlip = targets.length === (slip.lines || []).length;
-    audit(req, user, 'Hủy phiếu kho: ' + typeLabel, `Mã phiếu ${code} · ${wholeSlip ? 'hủy cả phiếu' : 'hủy dòng ' + todo.join(', ')} (${todo.length} dòng) · Lý do: ${reason}${mirror ? (mirror.pending === 0 ? ' · Đã gương xuống Sheet PHIẾU_HỦY' : ` · CHƯA gương được xuống Sheet (còn ${mirror.pending} dòng chờ quét bù)`) : ''}`);
+    audit(req, user, 'Xóa phiếu kho (hủy mềm): ' + typeLabel, `Mã phiếu ${code} · ${wholeSlip ? 'hủy cả phiếu' : 'hủy dòng ' + todo.join(', ')} (${todo.length} dòng) · Lý do: ${reason}${mirror ? (mirror.pending === 0 ? ' · Đã gương xuống Sheet PHIẾU_HỦY' : ` · CHƯA gương được xuống Sheet (còn ${mirror.pending} dòng chờ quét bù)`) : ''}`);
     return send(res, 200, { ok: true, code, voidedLines: todo, ...(mirror ? { sheetMirrored: mirror.pending === 0, sheetMirrorPending: mirror.pending } : {}) });
   }
   /* .68 (June chốt 03/12 11:32): KẾ TOÁN XÁC NHẬN PHIẾU NHẬP ĐÃ NHẬP
