@@ -187,11 +187,13 @@ function readForm(fields){
       if(f[5]&&!selected) v="";
     }
     if(f[2]==="number"){
-      /* Tiền/số nguyên viết ngăn cách .000 thì bỏ dấu chấm;
-         kg thập phân 1,5 hoặc 1.5 giữ nguyên phần thập phân,
-         không biến 1.5 kg thành 15 kg */
+      /* v86: chỉ tiền/số nguyên mới bỏ dấu chấm ngăn nghìn.
+         Kg máy quét 1.555/0.890 là thập phân 3 chữ số, bản cũ
+         biến thành 1555/890 rồi máy chủ báo số cân chưa đúng. */
       v=v.replace(/\s/g,"");
-      if(/^-?\d{1,3}(\.\d{3})+$/.test(v)) v=v.replace(/\./g,"");
+      var isMoneyField=/\(đ\)|doanh thu|giá|cod|tiền|phí|lương|thưởng|phạt/i.test(f[1])
+        ||["price","sale","rev","got","codGot","orders","lead","newOrders"].indexOf(f[0])>=0;
+      if(isMoneyField&&/^-?\d{1,3}(\.\d{3})+$/.test(v)) v=v.replace(/\./g,"");
       else v=v.replace(",",".");
     }
     if(f[2]==="unit"&&v) v=khoRememberUnit(v);
