@@ -21087,6 +21087,91 @@ function shipIdentityFromPos(o, claim) {
   }
   return null;
 }
+
+/* v71 June: ghi chú nội bộ POS có dòng Ship thì đơn đã có chủ:
+   ẩn khỏi hồ chung, trả về Đơn của tôi đúng tên đó. Claim app có
+   thể thiếu/lệch do mirror/alias nên note là nguồn chủ hiển thị;
+   sửa claim+sổ khi nhận diện duy nhất để chủ thao tác được. */
+function shipNoteOwnerOf(card) {
+  if (!card || card.internalNoteKnown === false || typeof card.internalNote !== 'string') return null;
+  const lines = String(card.internalNote || '').split('\n').map(x => x.replace(/\r$/, '').trim()).filter(Boolean);
+  const hits = [];
+  for (const line of lines) {
+    if (shipNoteIsUnclaimedLine(line)) continue;
+    const m = line.match(/^Ship\s*:?\s+(.+?)(?:\s+-\s+([0-9+().\s]{8,}))?$/i);
+    if (m) hits.push({ line, name: String(m[1] || '').replace(/\s+/g, ' ').trim(), phone: String(m[2] || '').trim() });
+  }
+  if (!hits.length) return null;
+  const digits = x => String(x || '').replace(/\D/g, '').replace(/^84(?=\d{9}$)/, '0');
+  const people = [];
+  for (const x of (state.staff || [])) {
+    if (!x || x.dept !== 'ship' || !x.active) continue;
+    people.push({ id: String(x.id || ''), name: String(x.name || '').trim(),
+      phones: [x.phone, x.sdt, x.phoneNumber, x.dienThoai].map(digits).filter(Boolean),
+      names: shipCanonicalNamesOf(x.id, x.name) });
+  }
+  for (const [id, name] of Object.entries(SHIP_POS_DVVC_NAME_SEED)) {
+    if (!people.some(x => shipNameNorm(x.name) === shipNameNorm(name)))
+      people.push({ id, name, phones: [], names: [name] });
+  }
+  const resolved = new Map();
+  for (const hit of hits) {
+    let cands = [];
+    const phone = digits(hit.phone);
+    if (phone) cands = people.filter(x => x.phones.includes(phone));
+    if (!cands.length) {
+      const hn = shipNameNorm(hit.name);
+      cands = people.filter(x => x.names.some(n => shipNameNorm(n) === hn));
+      if (!cands.length) cands = people.filter(x => x.names.some(n => {
+        const nn = shipNameNorm(n); return nn.endsWith(' ' + hn) || hn.endsWith(' ' + nn);
+      }));
+    }
+    if (cands.length === 1) resolved.set(cands[0].id, { ...cands[0], line: hit.line, noteName: hit.name });
+    else resolved.set('unknown:' + shipNameNorm(hit.name), { id: '', name: hit.name, line: hit.line, noteName: hit.name, unknown: true });
+  }
+  const vals = [...resolved.values()];
+  if (vals.length === 1 && !vals[0].unknown)
+    return { owned: true, owner: { id: vals[0].id, name: vals[0].name }, line: vals[0].line, ambiguous: false };
+  return { owned: true, owner: null, line: hits[0].line, ambiguous: vals.length > 1,
+    noteName: vals.map(x => x.name).join(' / ') };
+}
+async function shipNoteOwnerRepair(shopId, cards, claims) {
+  const byOrder = new Map();
+  const seen = new Set();
+  for (const card of (cards || [])) {
+    const orderId = Number(card && card.id);
+    if (!orderId || seen.has(orderId)) continue;
+    seen.add(orderId);
+    const info = shipNoteOwnerOf(card);
+    if (!info) continue;
+    byOrder.set(orderId, info);
+    if (!info.owner) continue;
+    const key = shipPosClaimKey(shopId, orderId);
+    const cur = claims[key];
+    if (cur && shipClaimOwnedBy(cur, info.owner)) continue;
+    const at = new Date().toISOString();
+    const rec = { shipId: info.owner.id, shipName: info.owner.name, at,
+      shopId: Number(shopId), orderId, seq: cur && cur.seq,
+      holdFromStatus: Number(card.status), pickedAt: '', claimMethod: 'reserve',
+      proofPhotoId: null, proofFileId: '', proofAt: '' };
+    try {
+      if (cur) await shipClaimDeleteOne(shopId, orderId);
+      const ins = await shipPosClaimInsertAtomic(rec);
+      const eff = ins.inserted ? rec : ins.existing;
+      if (eff && shipClaimOwnedBy(eff, info.owner)) {
+        claims[key] = eff;
+        await shipHistRecordClaim({ shopId, orderId, shipId: info.owner.id,
+          shipName: info.owner.name, at: eff.at || at, card,
+          holdFromStatus: Number(card.status), claimMethod: 'reserve' });
+      } else if (eff) claims[key] = eff;
+    } catch (e) {
+      console.error('[ship-pos] sửa claim theo ghi chú Ship lỗi:', e.message);
+      claims[key] = rec; /* hiển thị đúng chủ ngay; lượt sau sửa bền lại */
+    }
+  }
+  return byOrder;
+}
+
 async function shipHistBackfillFromPosOrders(orders, claims, shopId) {
   if (!orders || !orders.length || !dbConfigured('ship') || emergencyActive('ship')) return 0;
   return shipHistBestEffort('ghi bù lịch sử ship từ POS v171', async () => {
@@ -30204,6 +30289,24 @@ async function adminRevFlows(tk) {
           packingAll = packingAll.filter(c => !poolDone.has(Number(c.id)));
         }
       } catch (e) { console.error('[ship-pos] lọc đơn đã có kết quả lỗi, vẫn hiện hồ:', e.message); }
+      /* v71: note Ship là chủ đơn. Sửa claim thiếu/lệch và đồng bộ
+         myClaims trước khi dựng mine; note không nhận diện được vẫn
+         ẩn hồ chung, diag để Admin xử lí, không trả nhầm người. */
+      const noteOwnerByOrder = await shipNoteOwnerRepair(shopId, [...waiting, ...packingAll], claims)
+        .catch(e => { console.error('[ship-pos] đối chiếu chủ theo ghi chú lỗi:', e.message); return new Map(); });
+      for (const [orderId, info] of noteOwnerByOrder) {
+        if (!info.owner) continue;
+        const key = shipPosClaimKey(shopId, orderId);
+        const rec = claims[key] || { shipId: info.owner.id, shipName: info.owner.name,
+          at: new Date().toISOString(), shopId, orderId, holdFromStatus: null,
+          pickedAt: '', claimMethod: 'reserve', proofPhotoId: null, proofFileId: '', proofAt: '' };
+        claims[key] = rec;
+        const idx = myClaims.findIndex(c => Number(c.orderId) === orderId);
+        const visibleMine = !viewerShip || shipClaimOwnedBy(rec, keyOwner);
+        if (visibleMine && idx < 0) myClaims.push(rec);
+        else if (visibleMine && idx >= 0) myClaims[idx] = rec;
+        else if (!visibleMine && idx >= 0) myClaims.splice(idx, 1);
+      }
       /* .76: đọc hồ tươi thành công sau khi POS sập → đóng cửa sổ
          sập + kích hoạt ghi bù hàng chờ ngay, không chờ tick phút. */
       if (!staleState.stale && posDownActive()) { posDownClear(); shipPosQueueReplaySoon(); }
@@ -30431,7 +30534,7 @@ async function adminRevFlows(tk) {
       let pool = waiting.filter(o => {
         if (myIds.has(Number(o.id))) return false;
         const c = claims[shipPosClaimKey(shopId, o.id)];
-        return !c;
+        return !c && !noteOwnerByOrder.has(Number(o.id));
       });
       /* Tab ĐANG ĐÓNG HÀNG/CHỜ CHUYỂN HÀNG: mã đơn POS, khách,
          SĐT đầy đủ bấm gọi, địa chỉ, ghi chú in, COD, sản phẩm —
@@ -30449,19 +30552,26 @@ async function adminRevFlows(tk) {
       const latestClaims = shipPosClaims();
       const mineFinal = mine.filter(o => {
         const c = latestClaims[shipPosClaimKey(shopId, o.id)];
+        const noteInfo = noteOwnerByOrder.get(Number(o.id));
+        if (noteInfo && noteInfo.owner && !shipClaimOwnedBy(
+          { shipId: o.claimedBy && o.claimedBy.id, shipName: o.claimedBy && o.claimedBy.name }, noteInfo.owner)) return false;
         return !!c && String(c.shipId || '') === String((o.claimedBy && o.claimedBy.id) || c.shipId || '');
       });
       const mineFinalIds = new Set(mineFinal.map(o => Number(o.id)));
       pool = waiting.filter(o => !mineFinalIds.has(Number(o.id))
-        && !latestClaims[shipPosClaimKey(shopId, o.id)]);
+        && !latestClaims[shipPosClaimKey(shopId, o.id)]
+        && !noteOwnerByOrder.has(Number(o.id)));
       poolDiag.hidden = {
         waitingClaimed: waiting.filter(o => !!latestClaims[shipPosClaimKey(shopId, o.id)]).length,
         packingClaimed: packingAll.filter(o => !!latestClaims[shipPosClaimKey(shopId, o.id)]).length,
         claimedIds: [...waiting, ...packingAll].filter(o => !!latestClaims[shipPosClaimKey(shopId, o.id)]).map(o => Number(o.id)).slice(0, 50),
-        outcomeIds: poolDoneIds.slice(0, 50)
+        outcomeIds: poolDoneIds.slice(0, 50),
+        noteOwnedIds: [...noteOwnerByOrder.keys()].slice(0, 50),
+        noteUnknownIds: [...noteOwnerByOrder].filter(([, v]) => !v.owner).map(([id]) => id).slice(0, 50)
       }; /* v70 diag theo claim cuối, Admin phân biệt ẩn do claim/kết quả/key không thấy */
       const packing = packingAll
-        .filter(o => isSixDigitPosOrderId(o.id) && !latestClaims[shipPosClaimKey(shopId, o.id)])
+        .filter(o => isSixDigitPosOrderId(o.id) && !latestClaims[shipPosClaimKey(shopId, o.id)]
+          && !noteOwnerByOrder.has(Number(o.id)))
         .map(o => ({ id: o.id, code: o.code, customer: o.customer || '', phone: o.phone || '', phoneStatus: o.phoneStatus || (o.phone ? 'full' : 'missing'), address: o.address || '', saleCreatorName: o.saleCreatorName || o.saleName || '', saleName: o.saleName || o.saleCreatorName || '', printNote: o.printNote || '', cod: o.cod === undefined ? null : o.cod, items: o.items || [], itemsLength: o.itemsLength || (o.items || []).length, status: POS_ST_PACKING, statusName: POS_STATUS_LABELS[POS_ST_PACKING], createdAt: o.createdAt || '' }));
       const waitingCompact = pool.filter(o => isSixDigitPosOrderId(o.id)).map(o => ({ id: o.id, code: o.code, customer: o.customer || '', phone: o.phone || '', phoneStatus: o.phoneStatus || (o.phone ? 'full' : 'missing'), address: o.address || '', saleCreatorName: o.saleCreatorName || o.saleName || '', saleName: o.saleName || o.saleCreatorName || '', printNote: o.printNote || '', cod: o.cod === undefined ? null : o.cod, items: o.items || [], itemsLength: o.itemsLength || (o.items || []).length, status: POS_ST_WAITING, statusName: POS_STATUS_LABELS[POS_ST_WAITING], createdAt: o.createdAt || '' }));
       /* pool như waiting: đủ thông tin giao hàng, không mã sàn. */
