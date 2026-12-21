@@ -25271,7 +25271,16 @@ async function adminRevFlows(tk) {
     if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới cân hàng.' });
     if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
     const b = await readBody(req);
-    const qty = Number(String(b.qty == null ? '' : b.qty).replace(',', '.'));
+    let qty = Number(String(b.qty == null ? '' : b.qty).replace(',', '.'));
+    const machineQtyRaw = (b.machineQty == null || b.machineQty === '') ? null
+      : Number(String(b.machineQty).replace(',', '.'));
+    /* v86: client cũ biến kg thập phân 1.555 thành 1555 khi đọc
+       form. Số máy quét hợp lệ là chuẩn, tự chữa đúng trường hợp
+       qty gấp đúng 1000 lần số máy quét, không nới giới hạn khác. */
+    if (Number.isFinite(qty) && Number.isFinite(machineQtyRaw)
+        && machineQtyRaw > 0 && machineQtyRaw <= 30
+        && Math.abs(qty / 1000 - machineQtyRaw) <= 0.0005)
+      qty = machineQtyRaw;
     if (!Number.isFinite(qty) || qty <= 0 || qty > 500) return send(res, 400, { error: 'Số lượng cân (kg) chưa đúng — kiểm tra lại số trên cân.' });
     const photoFileId = String(b.photoFileId || '').trim();
     const photoUrl = String(b.photoUrl || '').trim();
@@ -25285,7 +25294,7 @@ async function adminRevFlows(tk) {
     if (l.status !== 'waiting') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — không cân lại tại đây.` });
     const cfg = weighCfg();
     const now = Date.now();
-    const machineQty = (b.machineQty == null || b.machineQty === '') ? null : Number(b.machineQty);
+    const machineQty = machineQtyRaw;
     const machineConf = (b.machineConf == null || b.machineConf === '') ? null : Number(b.machineConf);
     const machineSource = ['opencv', 'gemini'].includes(String(b.machineSource || '')) ? String(b.machineSource) : '';
     /* v77 June chốt không nhập tay: chỉ lưu đúng số máy quét. */
