@@ -1,5 +1,6 @@
 "use strict";
-/* v2.201226.39 (June 21/12/2026): bảng Chấm công hôm nay của
+/* v2.201226.46 bảng gọn: mỗi nhân sự một dòng PC/Mobile,
+   vị trí/lỗi chi tiết bấm dòng mới mở. Nền v2.201226.39 (June 21/12/2026): bảng Chấm công hôm nay của
    quản lí giữ cả người ĐÃ RA CA tới hết ngày, kèm vào/ra, trạng
    thái, vị trí và lỗi/cờ gian lận để đối chiếu. Chưa chấm lượt
    nào hôm nay thì không nằm trong bảng này.
@@ -228,51 +229,55 @@
         if(typeof wcCalc==="function"&&typeof WS_TODAY!=="undefined")
           wc=wcCalc(p,WS_TODAY,a.in,a.out);
       }catch(e){}
-      var locLines=Array.isArray(a.locLines)?a.locLines:[];
       var errText=String(a.err||a.flag||"");
+      var errCount=errText?errText.split("\n").filter(Boolean).length:0;
       var acts=admin?[["Sửa chấm công của "+p.name,
         "att-admin-edit",personKey(p),"tinted","edit","icon"]]:[];
       return '<tr data-cat="dang-lam" data-ws-att="'
-        +esc(personKey(p))+'" tabindex="0"'
+        +esc(personKey(p))+'" tabindex="0" aria-expanded="'
+        +(open?'true':'false')+'" title="Bấm xem vị trí và lỗi chi tiết"'
         +(open?' class="kt-open"':"")
         +' data-search="'+esc(p.name+" "+deptLabelOf(p)+" "
-          +(p.role||"")+" "+a.mode+" Đang làm")+'">'
+          +(p.role||"")+" "+a.mode+" "+a.st+" "+errText)+'">'
         +dtNameCell("Nhân viên",p.name,
           deptLabelOf(p)+(p.role?" · "+p.role:""))
         +dtCell("Hình thức",pill(a.mode,
           typeof modeTone==="function"&&typeof wsModeKey==="function"
             ?modeTone(wsModeKey(a.mode))
-            :(a.mode==="Online"?"blue":"green")),"dt-center")
+            :(a.mode==="Online"?"blue":"green")),"dt-center vt-att-mode")
         +dtCell("Ca đăng kí",esc(a.shiftLabel||(wc&&wc.regLabel)||"—"),
-          "dt-center")
-        +dtCell("Vào ca",esc(a.in||"—"),"dt-center")
-        +dtCell("Ra ca",esc(a.out||"—"),"dt-center")
-        +dtCell("Tính công / Dư",esc(a.out
-          ?durationLabel(a.workMin!=null?a.workMin:a.elapsedMin)
-          :"Đang làm · "+durationLabel(a.elapsedMin)),"dt-center")
-        +dtCell("Trạng thái",pill(a.st,a.tone),"dt-center")
-        +dtCell("Vị trí",locLines.length?locLines.map(function(l){
-            return '<span class="loc-line">'+esc(l)+'</span>';
-          }).join(""):esc(a.loc||"—"),"dt-left dt-wrap loc-cell")
-        +dtCell("Lỗi",errText?errText.split("\n").map(function(l){
-            return '<span class="loc-line">'+esc(l)+'</span>';
-          }).join(""):"—","dt-left dt-wrap")
+          "dt-center vt-att-shift")
+        +dtCell("Vào",esc(a.in||"—"),"dt-center vt-att-time")
+        +dtCell("Ra",esc(a.out||"—"),"dt-center vt-att-time")
+        +dtCell("Giờ làm",esc(durationLabel(
+          a.workMin!=null?a.workMin:a.elapsedMin)),
+          "dt-center vt-att-duration")
+        +dtCell("Trạng thái",pill(a.st,a.tone),
+          "dt-center vt-att-status")
+        +dtCell("Lỗi",errText
+          ?pill(errCount>1?errCount+" lỗi":"Có lỗi","amber")
+          :pill("Không lỗi","green"),"dt-center vt-att-error")
         +(admin?dtActsCell(acts):"")
         +'</tr>';
     }).join("");
-    var cols=[["Nhân viên","dt-left"],["Hình thức","dt-center"],
-      ["Ca đăng kí","dt-center"],["Vào ca","dt-center"],
-      ["Ra ca","dt-center"],["Tính công / Dư","dt-center"],
-      ["Trạng thái","dt-center"],["Vị trí","dt-left"],
-      ["Lỗi","dt-left"]];
-    if(admin)cols.push(["Thao tác"]);
+    var cols=[["Nhân viên","dt-left"],
+      ["Hình thức","dt-center vt-att-mode"],
+      ["Ca đăng kí","dt-center vt-att-shift"],
+      ["Vào","dt-center vt-att-time"],
+      ["Ra","dt-center vt-att-time"],
+      ["Giờ làm","dt-center vt-att-duration"],
+      ["Trạng thái","dt-center vt-att-status"],
+      ["Lỗi","dt-center vt-att-error"]];
+    if(admin)cols.push(["Thao tác","dt-center vt-att-actions"]);
+    var table=dtTable("Bảng chấm công hôm nay",cols,rows)
+      .replace('class="dt-table"',
+        'class="dt-table vt-attendance-table"');
     var h='<div data-vt-working-att="1">'
       +dtPanel("clock","green",title||"Chấm công hôm nay",
         pill(workingCount+" đang làm · "+completedCount+" đã ra ca",
           workingCount?"green":"blue"),
         listSearchHTML("Tìm theo tên tài khoản…")
-        +dtPagedWrap(dtTable("Bảng chấm công hôm nay",
-          cols,rows),"Hôm nay chưa có lượt chấm công"))
+        +dtPagedWrap(table,"Hôm nay chưa có lượt chấm công"))
       +'</div>';
     var cur=list.filter(function(x){
       return personKey(x.p)===state.wsOpen;
