@@ -171,6 +171,38 @@ function tableColSums(root,cols){
   });
   return pts.length>=2?{col:"Kết quả giao",pts:pts}:null;
 }
+/* v2.201226.73 (June 21/12/2026): biểu đồ Giám sát Ship chỉ
+   đơn ĐÃ XÁC NHẬN kết quả trong kỳ ngày đang chọn
+   (ĐÃ NHẬN/HỦY/HOÀN/HOÀN 1 PHẦN). Đơn chưa xác nhận
+   (Đã gửi hàng/Hủy giữ/Đang giữ) không vào danh sách biểu đồ;
+   bảng vận hành bên dưới vẫn giữ đủ để điều phối. */
+function confirmedShipSeries(root){
+  var tb=tableCandidates(root).filter(function(x){
+    return x.heads.some(function(h){
+      return h.toLowerCase()==="đã nhận"; });
+  })[0];
+  if(!tb) return null;
+  var cols=["ĐÃ NHẬN","HỦY","HOÀN","HOÀN 1 PHẦN"].map(function(name){
+    return tb.heads.findIndex(function(h){
+      return h.toLowerCase()===name.toLowerCase(); });
+  }).filter(function(ci){ return ci>=0; });
+  if(cols.length<2) return null;
+  var pts=[];
+  tb.rows.forEach(function(tr){
+    var tds=tr.querySelectorAll("td");
+    var label=txt(tds[0].querySelector("b")||tds[0]);
+    if(!label||/^tổng/i.test(label)) return;
+    var v=0;
+    cols.forEach(function(ci){
+      var p=tds[ci]?cellNum(tds[ci]):null;
+      if(p) v+=p.v;
+    });
+    if(v>0) pts.push({label:label.slice(0,44),v:v,unit:"đơn",
+      raw:fmtVal(v,"đơn")});
+  });
+  pts.sort(function(a,b){ return b.v-a.v; });
+  return {col:"Đơn đã xác nhận",pts:pts};
+}
 function statusData(root){
   var counts={},total=0;
   root.querySelectorAll(".pill").forEach(function(p){
@@ -410,7 +442,6 @@ var CFG={
  "admin:phe-duyet":["Phê duyệt theo trạng thái","Tỉ trọng việc chờ và đã xử lí","status","donut",null],
  "admin:kd-sale":["Đơn, lead và báo cáo Sale","Khối lượng hôm nay của đội Sale","kpi-count","hbar",null],
  "admin:vh-kho":["Khối lượng việc Kho","Phiếu, mặt hàng và đơn đang chờ","kpi-count","hbar",null],
- "admin:vh-van-don":["Khối lượng điều phối","Đơn theo trạng thái điều phối","kpi-count","hbar",null],
  "admin:vh-ship":["Khối lượng giao hàng","Đơn và COD theo trạng thái","kpi","hbar",null],
  "admin:tong-quan-he-thong":["Chỉ số hệ thống","Việc cần xử lí theo nhóm","kpi-count","hbar",null],
  "admin:luong-kin-diem-nghen":["Điểm nghẽn theo khâu","Số việc tồn ở từng điểm nghẽn","table","hbar",null],
@@ -428,8 +459,8 @@ var CFG={
  "kho:lich-su":["Phiếu theo trạng thái","Tỉ trọng phiếu trong lịch sử","status","donut",null],
  "kho:kiem-kho":["Kiểm kho","Kết quả kiểm theo trạng thái","status","donut",null],
  "kho:che-bien":["Chế biến","Phiếu chế biến theo trạng thái","status","donut",null],
- "vandon:tong-quan-dvvc":["Khối lượng điều phối","Đơn theo trạng thái","kpi-count","hbar",null],
- "vandon:giam-sat-ship":["Tổng đơn theo ship","Số đơn từng ship đang phụ trách","table","hbar",/tổng đơn/i],
+ "vandon:giam-sat-ship":["Đơn đã xác nhận theo ship","Chỉ đơn đã xác nhận kết quả trong kỳ ngày đang chọn","confirmed-ship","hbar",null],
+ "admin:van-don-giam-sat":["Đơn đã xác nhận theo ship","Chỉ đơn đã xác nhận kết quả trong kỳ ngày đang chọn","confirmed-ship","hbar",null],
  "vandon:doi-soat-cod":["COD đối soát","Tiền COD cần thu và đã thu","kpi-money","hbar",null],
  "ship:tien-cua-toi":["Ví tiền của tôi","COD đã thu, chưa thu và phí","rows","hbar",null],
  "ketoan:tong-quan-kiem-soat":["Kiểm soát nội bộ","Số tiền và chênh lệch cần xử lí","kpi","hbar",null],
@@ -488,6 +519,11 @@ var SKIP={ "cai-dat":1,"quy-trinh-quy-dinh":1,"thong-bao":1,
   "nhap-hang":1,"xuat-hang":1,"de-xuat-nhap":1,
   "ban-giao-kho-san":1,
   "tong-quan":1,"doanh-thu-3-luong-tong":1 };
+/* v2.201226.73 (June 21/12/2026): bỏ hẳn biểu đồ Tổng quan
+   Vận đơn (cả màn Vận đơn và Admin/Giám đốc Vận đơn), không
+   để đường dự phòng tự vẽ lại từ KPI/bảng. */
+var SKIP_KEYS={ "vandon:tong-quan-dvvc":1,
+  "admin:vh-van-don":1 };
 
 function pickKpi(root,mode){
   var all=kpiData(root);
@@ -515,6 +551,7 @@ function pickKpi(root,mode){
   return null;
 }
 function buildChart(root,key){
+  if(SKIP_KEYS[key]) return null;
   var cfg=CFG[key];
   var dept=key.split(":")[0],screen=key.split(":")[1];
   if(!cfg&&SKIP[screen]) return null;
@@ -571,7 +608,15 @@ function buildChart(root,key){
     unit=k.unit; note=maxNote(k.pts,unit);
     return {pts:k.pts,type:k.type||"hbar",col:"Chỉ số chính"};
   }
-  if(src==="hub"){
+  if(src==="confirmed-ship"){
+    var cs=confirmedShipSeries(root);
+    if(cs){
+      unit="đơn";
+      note=cs.pts.length?maxNote(cs.pts,unit):"";
+      data={pts:cs.pts,type:"hbar",col:cs.col};
+    }
+  }
+  else if(src==="hub"){
     var cfg2=(typeof DEPT_HOME!=="undefined")?DEPT_HOME[col]:null;
     var mets=cfg2&&cfg2.metrics?cfg2.metrics():[];
     var pts2=[];
@@ -617,14 +662,18 @@ function buildChart(root,key){
         +" người trong bảng chi tiết.";
       data={pts:g.pts,type:"donut",col:g.col}; }
   }
-  /* Dự phòng theo bản chất dữ liệu có trên màn */
-  if(!data) data=fromTable(null,null);
-  if(!data) data=fromKpi("kpi");
-  if(!data) data=fromStatus();
-  if(!data){
-    var r2=rowsData(root);
-    if(r2){ unit=r2[0].unit||""; note=maxNote(r2,unit);
-      data={pts:r2,type:"hbar",col:"Số tổng hợp"}; }
+  /* Dự phòng theo bản chất dữ liệu có trên màn. Riêng Giám sát
+     Ship không dự phòng: thiếu bảng đã xác nhận thì để trống,
+     không lấy Tổng đơn/Đang giữ chưa xác nhận vào biểu đồ. */
+  if(!data&&src!=="confirmed-ship"){
+    data=fromTable(null,null);
+    if(!data) data=fromKpi("kpi");
+    if(!data) data=fromStatus();
+    if(!data){
+      var r2=rowsData(root);
+      if(r2){ unit=r2[0].unit||""; note=maxNote(r2,unit);
+        data={pts:r2,type:"hbar",col:"Số tổng hợp"}; }
+    }
   }
   if(!cfg&&!data) return null;
   var srcTag=txt(root.querySelector(".src-tag"));
@@ -632,9 +681,11 @@ function buildChart(root,key){
   var body="",unitLbl="";
   if(!data||!data.pts.length){
     body='<div class="vt-rchart-empty" role="status">'
-      +"<b>Chưa có dữ liệu để vẽ biểu đồ</b>"
-      +"<span>Khi màn có số liệu, biểu đồ sẽ hiện tại đây; "
-      +"bảng chi tiết bên dưới vẫn giữ nguyên.</span></div>";
+      +(src==="confirmed-ship"
+        ?"<b>Chưa có đơn đã xác nhận trong kỳ</b></div>"
+        :"<b>Chưa có dữ liệu để vẽ biểu đồ</b>"
+          +"<span>Khi màn có số liệu, biểu đồ sẽ hiện tại đây; "
+          +"bảng chi tiết bên dưới vẫn giữ nguyên.</span></div>");
   }else{
     var t=type&&data.type===type?type:data.type;
     if(t==="donut") body=donutHTML(data.pts,unit);
@@ -674,7 +725,8 @@ function buildChart(root,key){
         +donutHTML(flows,"đ","luồng lớn nhất")+"</div></section>";
     }
   }
-  if(key==="vandon:giam-sat-ship"){
+  if(key==="vandon:giam-sat-ship"
+      ||key==="admin:van-don-giam-sat"){
     var sums=tableColSums(root,["ĐÃ NHẬN","HỦY","HOÀN",
       "HOÀN 1 PHẦN"]);
     if(sums){

@@ -563,8 +563,14 @@
           toast("err","Cần chụp ảnh cân rõ sản phẩm và số cân");
           return "stop";}
         var photoPending=!fileId;
+        var machine=window.__vtWeighMachine
+          &&Date.now()-window.__vtWeighMachine.at<600000
+          ?window.__vtWeighMachine:null;
         window.vitotApiFetch("/api/legacy/weigh/line/weigh",
           {lineId:line.lineId,qty:kg,photoFileId:fileId,
+           machineQty:machine?machine.qty:null,
+           machineConf:machine?machine.conf:null,
+           machineSource:machine?machine.source:"",
            photoUrl:photoPending?"":photoUrl,photoPending:photoPending,
            code:t.id})
           .then(function(){
