@@ -1449,6 +1449,7 @@ const WEIGH_PG_DDL = [
   `ALTER TABLE weigh_lines ADD COLUMN IF NOT EXISTS requested_qty numeric`,
   `ALTER TABLE weigh_lines ADD COLUMN IF NOT EXISTS sale_note text NOT NULL DEFAULT ''`,
   `ALTER TABLE weigh_lines ADD COLUMN IF NOT EXISTS sample_code text NOT NULL DEFAULT ''`,
+  `ALTER TABLE weigh_lines ADD COLUMN IF NOT EXISTS machine_source text NOT NULL DEFAULT ''`,
   `ALTER TABLE weigh_requests ADD COLUMN IF NOT EXISTS deleted_by text NOT NULL DEFAULT ''`,
   `ALTER TABLE weigh_requests ADD COLUMN IF NOT EXISTS deleted_by_id text NOT NULL DEFAULT ''`,
   `ALTER TABLE weigh_requests ADD COLUMN IF NOT EXISTS deleted_at_text text NOT NULL DEFAULT ''`,
@@ -2068,7 +2069,7 @@ async function weighReturnLine(l, actor, reason, opts) {
    trả 404 "no longer available" và lỗi bị nuốt thành thông báo chung.
    Nay dùng model Flash hiện hành + dự phòng lần lượt, lỗi phân loại
    tiếng Việt rõ (khóa sai/hết hạn mức/model không còn/mạng treo). */
-const GEMINI_DEFAULT_MODELS = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+const GEMINI_DEFAULT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash']; /* v73: chỉ model đã kiểm chứng thật 21/12/2026 (lite đọc đúng 0,890/0,435 conf 0,99/0,95); model chưa chứng minh gây chuỗi timeout dài */
 function geminiModels() {
   const env = String(process.env.GEMINI_MODEL || '').split(',').map(x => x.trim()).filter(Boolean);
   return [...new Set([...env, ...GEMINI_DEFAULT_MODELS])];
@@ -2093,7 +2094,7 @@ async function geminiGenerate(parts, generationConfig) {
   for (const model of models) {
     try {
       const r = await httpRequest(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-        method: 'POST', timeoutMs: 20000,
+        method: 'POST', timeoutMs: 12000,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig })
       });
@@ -25198,14 +25199,15 @@ async function adminRevFlows(tk) {
     const now = Date.now();
     const machineQty = (b.machineQty == null || b.machineQty === '') ? null : Number(b.machineQty);
     const machineConf = (b.machineConf == null || b.machineConf === '') ? null : Number(b.machineConf);
+    const machineSource = ['opencv', 'gemini'].includes(String(b.machineSource || '')) ? String(b.machineSource) : '';
     const weighUpd = await dbQuery(
       `UPDATE weigh_lines SET status='weighed', weighed_by=$2, weighed_by_id=$3, weighed_at_text=$4, weighed_ms=$5,
-         qty=$6, machine_qty=$7, machine_conf=$8, photo_file_id=$9, photo_url=$10, hold_until_ms=$11, remind_sent=false
+         qty=$6, machine_qty=$7, machine_conf=$8, machine_source=$12, photo_file_id=$9, photo_url=$10, hold_until_ms=$11, remind_sent=false
        WHERE id=$1 AND status='waiting' RETURNING id`,
       [l.id, user.name, user.id, nowText(), now, round3(qty),
        Number.isFinite(machineQty) ? round3(machineQty) : null,
        Number.isFinite(machineConf) ? machineConf : null,
-       photoFileId, photoUrl, cfg.holdMinutes === 0 ? 0 : now + cfg.holdMinutes * 60000]);
+       photoFileId, photoUrl, cfg.holdMinutes === 0 ? 0 : now + cfg.holdMinutes * 60000, machineSource]);
     if (!weighUpd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
     if (!l.ack_by) {
       await dbQuery('UPDATE weigh_requests SET ack_by=$2, ack_by_id=$3, ack_at_text=$4, ack_ms=$5 WHERE id=$1 AND ack_by=\'\'',
@@ -25213,7 +25215,7 @@ async function adminRevFlows(tk) {
       await weighEvent(l.req_code, 0, 'Kho xác nhận nhận việc', user, `${l.product_name} (${weighRequestedText(l)})`);
     }
     await weighEvent(l.req_code, l.id, 'Kho đã cân', user,
-      `${l.product_name} · ${weighActualDiffText(l, qty)}${Number.isFinite(machineQty) ? ` · máy đọc ${round3(machineQty)} kg` : ' · nhập tay'}`);
+      `${l.product_name} · ${weighActualDiffText(l, qty)}${Number.isFinite(machineQty) ? ` · máy đọc ${round3(machineQty)} kg (${machineSource || 'máy'})` : ' · nhập tay'}`);
     audit(req, user, 'Cân hàng — đã cân', `${l.req_code} · ${l.product_name} · ${weighActualDiffText(l, qty)}`);
     await weighNotify([l.sale_name], `Cân hàng: ${l.product_name} đã cân — ${weighActualDiffText(l, qty)} (phiếu ${l.req_code}, Kho ${user.name}). Hàng giữ giỏ ${weighHoldText(cfg)}. ${photoPending ? 'Ảnh đang lưu.' : 'Ảnh đã lưu.'}`);
     return send(res, 200, { ok: true, photoPending, holdUntilMs: cfg.holdMinutes === 0 ? 0 : now + cfg.holdMinutes * 60000, holdMinutes: cfg.holdMinutes });
@@ -25438,7 +25440,7 @@ async function adminRevFlows(tk) {
       reweighBy: user.name, reweighAt: nowText(), reason: String(b.reason || 'Ảnh mờ/không rõ số cân').trim()
     });
     const reweighUpd = await dbQuery(
-      `UPDATE weigh_lines SET status='waiting', sale_note=$3, qty=NULL, machine_qty=NULL, machine_conf=NULL,
+      `UPDATE weigh_lines SET status='waiting', sale_note=$3, qty=NULL, machine_qty=NULL, machine_conf=NULL, machine_source='',
          photo_file_id='', photo_url='', hold_until_ms=0, remind_sent=false, reweigh_count=reweigh_count+1, history=$2::jsonb
        WHERE id=$1 AND status IN ('weighed','out') RETURNING id`, [l.id, JSON.stringify(hist), nextSaleNote]);
     if (!reweighUpd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
