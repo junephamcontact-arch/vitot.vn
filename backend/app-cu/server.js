@@ -15437,7 +15437,7 @@ async function shipPosWriteStatusVerified(apiKey, shopId, orderId, status) {
         if (back) backCard = back;
         if (back && Number(back.status) === Number(status))
           return { verified: { status: back.status, statusName: back.statusName || '' },
-            backCard: back, viaKey: i === 0 ? 'ship' : 'sync' };
+            backCard: back, viaKey: apiKey && keys[i] === apiKey ? 'ship' : 'sync' };
       } catch (e) { lastErr = e; }
       if (t < 2) await new Promise(r => setTimeout(r, 700));
     }
@@ -17035,8 +17035,9 @@ async function shipPosWritePickedStatus({ req, user, shipId, shopId, orderId, ca
       if (Number(before.status) !== POS_ST_WAITING) return { status: 'skipped', card: before };
       card = before;
     }
+    let pickedViaKey = 'ship';
     try { await mcpCallTool(shipKey, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status: POS_ST_SHIPPED }); }
-    catch (we) { const sk = posSyncCfg().apiKey || ''; if (!sk || sk === shipKey) throw we; await mcpCallTool(sk, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status: POS_ST_SHIPPED }); }
+    catch (we) { const sk = posSyncCfg().apiKey || ''; if (!sk || sk === shipKey) throw we; await mcpCallTool(sk, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status: POS_ST_SHIPPED }); pickedViaKey = 'sync'; }
     let back = null;
     try { back = await fetchShipPosOrderById(shipKey, shopId, orderId); } catch {}
     if (!back || Number(back.status) !== POS_ST_SHIPPED) {
@@ -17051,7 +17052,7 @@ async function shipPosWritePickedStatus({ req, user, shipId, shopId, orderId, ca
       await shipHistPatch(row.id, { pos_status: POS_ST_SHIPPED, pos_status_name: POS_STATUS_LABELS[POS_ST_SHIPPED] || '' }).catch(() => {});
       await shipPosQueueCloseAfterOnline(row.id, user ? user.name : 'Hệ thống').catch(() => {});
     }
-    if (req && user) audit(req, user, 'Ship POS — xác nhận cầm hàng, chuyển Đã gửi hàng', `Đơn ${orderId} (shop ${shopId}): POS Chờ chuyển hàng (9) → Đã gửi hàng (2) bằng key của ${user.name}, đã đọc lại kiểm chứng`);
+    if (req && user) audit(req, user, 'Ship POS — xác nhận cầm hàng, chuyển Đã gửi hàng', `Đơn ${orderId} (shop ${shopId}): POS Chờ chuyển hàng (9) → Đã gửi hàng (2) người bấm trong app: ${user.name} · POS ghi bằng ${pickedViaKey === 'sync' ? 'key đồng bộ chung' : 'key POS riêng của ship'}, đã đọc lại kiểm chứng`);
     return { status: 'done', card: back };
   } catch (e) {
     await shipPosQueuePicked(row, e.message).catch(() => {});
@@ -18918,12 +18919,12 @@ async function shipPosQueueReplayRowLocked(row) {
      đúng tài khoản ship là người xác nhận) + đọc lại kiểm chứng.
      Key ship bị từ chối quyền → xung đột cho Vận đơn, TUYỆT ĐỐI
      không thay key đồng bộ ghi hộ (mất dấu vết người xác nhận). */
-  let finalCard = card;
+  let finalCard = card, queueViaKey = shipKey && writeKey === shipKey ? 'ship' : 'sync';
   if (action === 'write' || action === 'picked-write') {
     const writeStatus = action === 'picked-write' ? POS_ST_SHIPPED : outcome;
     try {
       try { await mcpCallTool(writeKey, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status: writeStatus }); }
-      catch (we) { const sk = posSyncCfg().apiKey || ''; if (!sk || sk === writeKey || isPosConnError(we)) throw we; await mcpCallTool(sk, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status: writeStatus }); }
+      catch (we) { const sk = posSyncCfg().apiKey || ''; if (!sk || sk === writeKey || isPosConnError(we)) throw we; await mcpCallTool(sk, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status: writeStatus }); queueViaKey = 'sync'; }
     } catch (e) {
       if (isPosConnError(e)) throw shipPosQueueRetryError(e.message, true);
       if (shipDvvcIsPermError(e)) {
@@ -18962,7 +18963,7 @@ async function shipPosQueueReplayRowLocked(row) {
      ghi trùng. */
   const doneStatus = outcome === null ? (action === 'picked-write' ? POS_ST_SHIPPED : posStatus) : (action === 'reached' ? posStatus : outcome);
   return shipPosQueueMarkDone(row, doneStatus,
-    action === 'reached' ? 'POS đã ở đúng trạng thái đích trước khi ghi bù (bổ sung tay/ghi trước đã tới) — không ghi trùng' : '');
+    action === 'reached' ? 'POS đã ở đúng trạng thái đích trước khi ghi bù (bổ sung tay/ghi trước đã tới) — không ghi trùng' : `Người bấm trong app: ${row.ship_name || shipId} · POS ghi bằng ${queueViaKey === 'sync' ? 'key đồng bộ chung' : 'key POS riêng của ship'}`);
 }
 
 let shipPosQueueBusy = false;
@@ -30798,7 +30799,7 @@ async function adminRevFlows(tk) {
          đồng thời kích hoạt ghi bù sớm cho các đơn chờ khác. */
       if (confRow) await shipPosQueueCloseAfterOnline(confRow.id, user.name);
       shipPosQueueReplaySoon();
-      audit(req, user, 'Ship POS — xác nhận đã nhận', `Đơn ${orderId} (shop ${shopId}): trạng thái ${fromStatus} → Đã nhận (${POS_ST_RECEIVED})${verified ? ' · đã đọc lại xác nhận' : ''}${photoRef ? ' · Ảnh giao hàng: ' + photoRef.url : ''}`);
+      audit(req, user, 'Ship POS — xác nhận đã nhận', `Đơn ${orderId} (shop ${shopId}): trạng thái ${fromStatus} → Đã nhận (${POS_ST_RECEIVED})${verified ? ' · đã đọc lại xác nhận' : ''} · người bấm trong app: ${user.name} · POS ghi bằng ${wr.viaKey === 'sync' ? 'key đồng bộ chung' : 'key POS riêng của ship'}${photoRef ? ' · Ảnh giao hàng: ' + photoRef.url : ''}`);
       /* .38 Đ5 — TRẢ KẾT QUẢ NGAY khi phần chính đã xong (ghi POS +
          đọc lại kiểm chứng + xoá claim + ghi sổ giao hàng/lịch
          sử). Hai việc PHỤ ở dưới (ghi tên ship vào ĐVVC .30 + thử
@@ -31050,7 +31051,7 @@ async function adminRevFlows(tk) {
       posDownClear();
       if (ocRow) await shipPosQueueCloseAfterOnline(ocRow.id, user.name);
       shipPosQueueReplaySoon();
-      audit(req, user, 'Ship POS — đặt kết quả đơn', `Đơn ${orderId} (shop ${shopId}): trạng thái ${fromStatus} → ${oc.label} (${oc.status})${verified ? ' · đã đọc lại xác nhận' : ''} · tính 1 đơn thất bại${reason ? ' · Lý do: ' + reason : ''}`);
+      audit(req, user, 'Ship POS — đặt kết quả đơn', `Đơn ${orderId} (shop ${shopId}): trạng thái ${fromStatus} → ${oc.label} (${oc.status})${verified ? ' · đã đọc lại xác nhận' : ''} · người bấm trong app: ${user.name} · POS ghi bằng ${wr.viaKey === 'sync' ? 'key đồng bộ chung' : 'key POS riêng của ship'} · tính 1 đơn thất bại${reason ? ' · Lý do: ' + reason : ''}`);
       return send(res, 200, { ok: true, orderId, outcome: String(b.outcome), status: oc.status, verified });
     } catch (e) {
       /* .76: lỗi kết nối → ghi nhận kết quả ngoại tuyến như confirm. */
