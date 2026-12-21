@@ -621,7 +621,7 @@ const DB4_TABLES = {
   ship: ['orders','order_steps','ship_claims','ship_deliveries','ship_routes','order_fees_legacy','ship_stats_orders','ship_order_history','ship_bill_photos','emergency_ship_ledger','ship_cod_deposits'],
   kho: ['kho_slips','kho_slip_lines','kho_voids','kho_pos_confirms','pos_received_orders','pos_stock_snapshot','kho_deducted_orders','kho_deduct_review','kho_catalog','kho_standards','kho_arrivals','kho_events','kho_proposals','weigh_requests','weigh_lines','weigh_events'],
   sale: ['sale_reports','sale_errors','sale_attitude','sale_kpi_plans','sale_oldcust_team','sale_schedule','sale_ot','sale_programs','sale_promos','sale_capability_reviews'],
-  nhan_vien: ['staff','audit_log','login_log','notifications','attendance','settings','sessions','account_devices','reminders','error_catalog','emergency_ledger']
+  nhan_vien: ['staff','audit_log','login_log','notifications','attendance','settings','sessions','account_devices','reminders','error_catalog','emergency_ledger','push_subscriptions']
 };
 const DB4_TABLE_DEPT = {}; for (const d of DB4_ORDER) for (const t of DB4_TABLES[d]) DB4_TABLE_DEPT[t] = d;
 function db4DeptOfSql(text) {
@@ -3201,27 +3201,85 @@ function pushEncrypt(sub, plaintext) {
   const rs = Buffer.alloc(4); rs.writeUInt32BE(4096);
   return Buffer.concat([salt, rs, Buffer.from([asPub.length]), asPub, ct]);
 }
+/* v2.201226.38: push_subscriptions thuộc Neon Nhân viên. Trước đây
+   bảng chưa nằm trong DB4_TABLES nên INSERT/SELECT/DELETE không có
+   deptHint bị db4DeptOfSql trả null và dbQuery rẽ sang Neon đầu tiên
+   (Ship), nơi bảng không tồn tại -> "relation does not exist" dù DDL
+   đã tạo đúng ở Nhân viên. Nay: khai báo bảng đúng bộ phận, mọi truy
+   vấn push chỉ rõ 'nhan_vien', và tự migrate riêng bảng này trước
+   mỗi lượt đọc/ghi (không phụ thuộc cờ migrated/nguồn hệ thống). */
+let pushPgSchemaReady = false, pushPgSchemaPromise = null;
+function pushPgConfigured() {
+  return deptEnvConfigured('nhan_vien') && !deptDown.nhan_vien.active;
+}
+async function dbEnsurePushSchema(force) {
+  if (!deptEnvConfigured('nhan_vien')) return false;
+  if (pushPgSchemaReady && !force) return true;
+  if (pushPgSchemaPromise && !force) return pushPgSchemaPromise;
+  pushPgSchemaPromise = (async () => {
+    await dbQuery(`CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id bigserial PRIMARY KEY, staff_id text NOT NULL DEFAULT '',
+      staff_name text NOT NULL DEFAULT '', endpoint text NOT NULL UNIQUE,
+      p256dh text NOT NULL DEFAULT '', auth text NOT NULL DEFAULT '',
+      created_at text NOT NULL DEFAULT '', last_ok_at text NOT NULL DEFAULT '')`,
+      null, 'nhan_vien');
+    await dbQuery(`CREATE INDEX IF NOT EXISTS push_subscriptions_staff_idx
+      ON push_subscriptions (staff_name)`, null, 'nhan_vien');
+    /* Bảng cũ thiếu cột (nếu từng tạo dở) cũng tự bổ sung. */
+    for (const col of ['staff_id', 'staff_name', 'endpoint', 'p256dh', 'auth', 'created_at', 'last_ok_at'])
+      await dbQuery(`ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS ${col} text NOT NULL DEFAULT ''`,
+        null, 'nhan_vien');
+    pushPgSchemaReady = true;
+    return true;
+  })();
+  try { return await pushPgSchemaPromise; }
+  catch (e) { pushPgSchemaReady = false; throw e; }
+  finally { pushPgSchemaPromise = null; }
+}
+async function pushDbQuery(text, params) {
+  await dbEnsurePushSchema();
+  try {
+    return await dbQuery(text, params, 'nhan_vien');
+  } catch (e) {
+    /* Bảng bị xóa/đổi schema sau lúc ensure (42P01): migrate lại
+       một lần rồi thử lại đúng một lần, không vòng lặp. */
+    if (!e || e.code !== '42P01') throw e;
+    pushPgSchemaReady = false;
+    await dbEnsurePushSchema(true);
+    return dbQuery(text, params, 'nhan_vien');
+  }
+}
 async function pushSubsForNames(names) {
   const list = [...new Set((names || []).map(x => String(x || '').trim()).filter(Boolean))];
   if (!list.length) return [];
-  if (systemPgActive()) {
-    await dbEnsureSystemSchema();
-    const ph = list.map((_, i) => '$' + (i + 1)).join(',');
-    return (await dbQuery(`SELECT staff_name, endpoint, p256dh, auth FROM push_subscriptions WHERE staff_name IN (${ph})`, list)).rows;
+  const byEndpoint = new Map();
+  if (pushPgConfigured()) {
+    try {
+      const ph = list.map((_, i) => '$' + (i + 1)).join(',');
+      const rows = (await pushDbQuery(
+        `SELECT staff_name, endpoint, p256dh, auth FROM push_subscriptions WHERE staff_name IN (${ph})`,
+        list)).rows;
+      for (const r of rows) if (r.endpoint) byEndpoint.set(r.endpoint, r);
+    } catch (e) { console.error('[push] đọc đăng ký Neon Nhân viên lỗi:', e.message); }
   }
+  /* Đăng ký cũ ở settings (trước v38 / lúc Neon lỗi) vẫn gửi được,
+     trùng endpoint thì bản Neon thắng. */
   const all = getSettingJson('push_subscriptions', []);
-  return (Array.isArray(all) ? all : []).filter(x => list.includes(String(x.staff_name || '')));
+  for (const x of (Array.isArray(all) ? all : []))
+    if (x.endpoint && list.includes(String(x.staff_name || '')) && !byEndpoint.has(x.endpoint))
+      byEndpoint.set(x.endpoint, x);
+  return [...byEndpoint.values()];
 }
 async function pushDeleteEndpoint(endpoint) {
+  if (!endpoint) return;
+  if (pushPgConfigured()) {
+    try { await pushDbQuery('DELETE FROM push_subscriptions WHERE endpoint = $1', [endpoint]); }
+    catch (e) { console.error('[push] xóa đăng ký Neon Nhân viên lỗi:', e.message); }
+  }
   try {
-    if (systemPgActive()) {
-      await dbEnsureSystemSchema();
-      await dbQuery('DELETE FROM push_subscriptions WHERE endpoint = $1', [endpoint]);
-    } else {
-      const all = getSettingJson('push_subscriptions', []);
-      await setSettingJson('push_subscriptions',
-        (Array.isArray(all) ? all : []).filter(x => x.endpoint !== endpoint));
-    }
+    const all = getSettingJson('push_subscriptions', []);
+    if (Array.isArray(all) && all.some(x => x.endpoint === endpoint))
+      await setSettingJson('push_subscriptions', all.filter(x => x.endpoint !== endpoint));
   } catch {}
 }
 async function pushSendOne(keys, sub, payload) {
@@ -27248,14 +27306,18 @@ async function adminRevFlows(tk) {
     const auth = String((sub.keys || {}).auth || '').trim();
     if (!/^https:\/\//.test(endpoint) || endpoint.length > 1000 || !p256dh || !auth)
       return send(res, 400, { error: 'Đăng ký thông báo chưa đúng định dạng.' });
-    if (systemPgActive()) {
-      await dbEnsureSystemSchema();
-      await dbQuery(`INSERT INTO push_subscriptions (staff_id, staff_name, endpoint, p256dh, auth, created_at, last_ok_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$6)
-        ON CONFLICT (endpoint) DO UPDATE SET staff_id=EXCLUDED.staff_id,
-          staff_name=EXCLUDED.staff_name, p256dh=EXCLUDED.p256dh,
-          auth=EXCLUDED.auth, last_ok_at=EXCLUDED.last_ok_at`,
-        [String(user.id || ''), String(user.name || ''), endpoint, p256dh, auth, nowFull()]);
+    if (pushPgConfigured()) {
+      try {
+        await pushDbQuery(`INSERT INTO push_subscriptions (staff_id, staff_name, endpoint, p256dh, auth, created_at, last_ok_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$6)
+          ON CONFLICT (endpoint) DO UPDATE SET staff_id=EXCLUDED.staff_id,
+            staff_name=EXCLUDED.staff_name, p256dh=EXCLUDED.p256dh,
+            auth=EXCLUDED.auth, last_ok_at=EXCLUDED.last_ok_at`,
+          [String(user.id || ''), String(user.name || ''), endpoint, p256dh, auth, nowFull()]);
+      } catch (e) {
+        console.error('[push] lưu đăng ký Neon Nhân viên lỗi:', e.message);
+        return send(res, 503, { error: 'Chưa lưu được đăng ký thông báo. Bấm Thử lại sau ít phút.' });
+      }
     } else {
       const all = getSettingJson('push_subscriptions', []);
       const list = (Array.isArray(all) ? all : []).filter(x => x.endpoint !== endpoint);
