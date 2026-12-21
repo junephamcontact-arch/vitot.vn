@@ -14025,7 +14025,7 @@ function shipPoolReader() {
   const ships = (state.staff || []).filter(x => x && x.dept === 'ship' && x.active);
   const pack = x => {
     if (!x) return null;
-    const apiKey = shipPosKeyOf(x.id);
+    const apiKey = shipPosKeyOfPerson(x.id, x.name); /* v68 alias ID/tên vẫn chọn đúng key Ship đọc hồ */
     return apiKey ? { shipId: String(x.id), shipName: String(x.name || ''), apiKey } : null;
   };
   const chosenId = String((state.settings && state.settings.ship_pool_reader_ship_id) || '');
@@ -14034,7 +14034,7 @@ function shipPoolReader() {
   let syncKey = '';
   try { syncKey = String(posSyncCfg().apiKey || ''); } catch {}
   if (syncKey) {
-    const matched = ships.find(x => shipPosKeyOf(x.id) && shipPosKeyOf(x.id) === syncKey);
+    const matched = ships.find(x => shipPosKeyOfPerson(x.id, x.name) && shipPosKeyOfPerson(x.id, x.name) === syncKey);
     if (matched) return { shipId: String(matched.id), shipName: String(matched.name || ''), apiKey: syncKey, source: 'sync-key-is-ship' };
   }
   for (const name of SHIP_POOL_READER_ORDER) {
@@ -15435,7 +15435,8 @@ async function fetchShipPosOrders(apiKey, shopId, status, opts) {
   const st = Number(status) || POS_ST_WAITING;
   const fetchPage = async (page, useFields) => {
     const args = { action:'list', shop_id:shopId, page_size:100,
-      page_number:page, filter_status:[st] };
+      page_number:page, filter_status:[st],
+      option_sort:'last_updated_order_desc' }; /* v68 đơn mới nhất trước, tránh đơn mới nằm trang sau */
     if (useFields) args.fields = POS_SHIP_ORDER_FIELDS;
     const payload = await mcpCallTool(apiKey, 'pos_order', args, opts && opts.fresh ? { fresh:true } : undefined);
     return { payload, rows:Array.isArray(payload.data) ? payload.data : [] };
@@ -15449,23 +15450,24 @@ async function fetchShipPosOrders(apiKey, shopId, status, opts) {
   }
   const total = Number(first.payload.total_entries);
   const totalPages = Number(first.payload.total_pages)
-    || (Number.isFinite(total) && total > 0 ? Math.ceil(total / 100) : 0);
+    || (Number.isFinite(total) && total > 0 && first.rows.length > 0
+      ? Math.ceil(total / first.rows.length) : 0);
   let pages = [first.rows];
-  if (first.rows.length >= 100) {
-    if (totalPages > 1) {
-      /* Biết tổng trang: kéo đúng số trang còn lại, không kéo thừa. */
-      const rest = await Promise.all(
-        Array.from({ length:Math.min(49, totalPages - 1) }, (_,i) =>
-          fetchPage(i + 2, useFields)));
-      pages = pages.concat(rest.map(x => x.rows));
-    } else {
-      /* Chưa biết tổng: từng trang một, dừng ngay trang ngắn/trống
-         thay vì kéo song song 5 trang có thể thừa 4 trang rỗng. */
-      for (let page = 2; page <= 50; page++) {
-        const next = await fetchPage(page, useFields);
-        pages.push(next.rows);
-        if (next.rows.length < 100) break;
-      }
+  /* v68 GỐC THIẾU ĐƠN MỚI (252243 status 9): bản cũ chỉ lật trang
+     khi trang đầu đủ 100 dòng. POS có thể trả ít hơn page_size yêu
+     cầu (trần trang riêng) trong khi total_entries/total_pages còn
+     trang sau — đơn mới nằm trang sau bị bỏ hẳn. Nay tổng trang từ
+     POS là chuẩn; không có tổng thì trang đầy 100 mới lật tiếp. */
+  if (totalPages > 1) {
+    const rest = await Promise.all(
+      Array.from({ length:Math.min(49, totalPages - 1) }, (_,i) =>
+        fetchPage(i + 2, useFields)));
+    pages = pages.concat(rest.map(x => x.rows));
+  } else if (first.rows.length >= 100) {
+    for (let page = 2; page <= 50; page++) {
+      const next = await fetchPage(page, useFields);
+      pages.push(next.rows);
+      if (next.rows.length < 100) break;
     }
   }
   const all = [], seen = new Set();
@@ -15573,7 +15575,7 @@ async function fetchShipPoolOrdersCachedStale(apiKey, shopId, status, force) {
      (SĐT/thông tin bù của lượt này dính sang lượt/người xem sau). */
   const cards = [...byId.values()].filter(o => !isMarketplaceCard(o))
     .map(o => ({ ...o, items: Array.isArray(o.items) ? o.items.slice() : o.items }))
-    .sort((a,b) => String(a.createdAt||'').localeCompare(String(b.createdAt||'')) || Number(a.id)-Number(b.id));
+    .sort((a,b) => Number(b.id)-Number(a.id)); /* v68 June: mã đơn cao xuống thấp */
   return { cards, stale, staleAt, sourceDiag, reader: shipPoolReaderPub() };
 }
 function fetchShipPackingOrdersCachedStale(apiKey, shopId, force) {
@@ -29095,7 +29097,7 @@ async function adminRevFlows(tk) {
         statusName: Number(o.status) === POS_ST_PACKING ? 'Đang đóng hàng' : 'Chờ chuyển hàng',
         customer: o.customer || '', phone: o.phone || '', address: o.address || '',
         cod: o.cod == null ? null : Number(o.cod), printNote: o.printNote || ''
-      })).sort((a, b) => a.status - b.status || a.id - b.id);
+      })).sort((a, b) => a.status - b.status || b.id - a.id); /* v68 mã cao xuống thấp trong từng trạng thái */
       return send(res, 200, { ok: true, connected: true, orders, ships });
     } catch (e) { return send(res, 400, { error: 'Chưa đọc được hồ đơn — thử lại sau.' }); }
   }
@@ -30039,7 +30041,7 @@ async function adminRevFlows(tk) {
        nguồn cũ (throttle/flight trong hàm; đủ cấu hình thì trả ngay
        không chạm nguồn cũ) để hồ gộp được key đồng bộ ngay lượt này. */
     const keyOwner = user;
-    const ownApiKey = viewerShip ? shipPosKeyOf(keyOwner.id) : '';
+    const ownApiKey = viewerShip ? shipPosKeyOfPerson(keyOwner.id, keyOwner.name) : ''; /* v68 alias key người xem */
     let apiKey = ownApiKey || shipPoolReaderKey();
     /* v53: đã có key đọc hồ thì khôi phục cấu hình thiếu chạy nền,
        không chặn lượt hiển thị; chỉ chờ khi chưa có key nào. */
@@ -30049,7 +30051,7 @@ async function adminRevFlows(tk) {
     } else {
       try { await recoverPosSyncCfg('trước lượt đọc hồ Ship', false); await recoverShipPosKeys('trước lượt đọc hồ Ship', false); }
       catch (e) { console.error('[pos-sync-key] Khôi phục cấu hình đồng bộ POS trước lượt đọc hồ Ship lỗi:', e.message); }
-      apiKey = (viewerShip ? shipPosKeyOf(keyOwner.id) : '') || shipPoolReaderKey();
+      apiKey = (viewerShip ? shipPosKeyOfPerson(keyOwner.id, keyOwner.name) : '') || shipPoolReaderKey();
     }
     if (!apiKey) return send(res, 200, { connected: false, complete: false, keySource: 'none', shopId: POS_SHOP_VITOT, viewer: { dept: user.dept, ship: viewerShip, hasPosKey: !!ownApiKey, readOnly: viewerShip && !ownApiKey }, emergency: emergencyActive('ship'), pool: [], packing: [], waiting: [], mine: [], autoReleased: [], exceptions: [], exceptionCount: 0, today: todayKey(), timezone: TZ, owner: { id: keyOwner.id, name: keyOwner.name },
       message: emergencyActive('ship') ? 'Chưa kết nối được tài khoản POS — vui lòng liên hệ Admin.' : '' });
@@ -30412,6 +30414,12 @@ async function adminRevFlows(tk) {
         const c = claims[shipPosClaimKey(shopId, o.id)];
         return !c;
       });
+      /* v68 diag Admin: phân biệt đơn ẩn do claim với đơn key đọc
+         hồ không thấy (không hiện kỹ thuật cho Ship). */
+      poolDiag.hidden = {
+        waitingClaimed: waiting.filter(o => !!claims[shipPosClaimKey(shopId, o.id)]).length,
+        packingClaimed: packingAll.filter(o => !!claims[shipPosClaimKey(shopId, o.id)]).length
+      };
       /* Tab ĐANG ĐÓNG HÀNG/CHỜ CHUYỂN HÀNG: mã đơn POS, khách,
          SĐT đầy đủ bấm gọi, địa chỉ, ghi chú in, COD, sản phẩm —
          không mã sàn (June 17/12: thông tin thẻ đủ mọi trạng thái). Đơn đã có ship giữ
