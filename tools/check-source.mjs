@@ -66,8 +66,11 @@ for(const id of ['vtLoad','vtLoadStatus','vtLoadBar','vtLoadFill','vtLoadPct','v
   if(!indexHtml.includes(`id="${id}"`)){console.error('index thiếu màn hình đang tải',id);errors++;}
 }
 const loadJs=fs.readFileSync(path.join(root,'src/app/data/0387-man-hinh-dang-tai-cap-nhat.js'),'utf8');
-for(const needle of ['Đang cập nhật ','Đã cập nhật ','Đang kết nối lại','/healthz','vt-update-target','vt-update-restore','snapshotWork','restoreWork']){
+for(const needle of ['cập nhật im lặng tuyệt','/api/version','vt-pending-update','prefetchAssets','activatePending','busyReason','vt-update-target','vt-update-restore','snapshotWork','restoreWork']){
   if(!loadJs.includes(needle)){console.error('Lớp loading thiếu',needle);errors++;}
+}
+for(const banned of ['show("update"','Đang cập nhật ','Đã cập nhật "+snap']){
+  if(loadJs.includes(banned)){console.error('Lớp cập nhật còn UI chắn màn',banned);errors++;}
 }
 const serverJs=fs.readFileSync(path.join(root,'server.js'),'utf8');
 if(!serverJs.includes("version: APP_VERSION")){console.error('healthz chưa trả version để nhận bản mới');errors++;}

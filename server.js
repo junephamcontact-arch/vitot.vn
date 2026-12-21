@@ -8038,6 +8038,12 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  /* v98: kiểm bản mới thật nhẹ, không kéo health/Neon. */
+  if (url.pathname === '/api/version') {
+    return sendJson(req, res, 200, { ok: true, version: APP_VERSION,
+      operatingWindow: { active: vitotInOperatingWindow() } });
+  }
+
   if (url.pathname === '/healthz' || url.pathname === '/health') {
     const ready = fs.existsSync(INDEX_FILE);
     sendJson(req, res, ready ? 200 : 503, {

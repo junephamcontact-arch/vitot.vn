@@ -558,7 +558,7 @@ CUSTOM.settings=function(){
     +setInputRow("locRadiusM","Ngưỡng lệch xa điểm chấm vào","Lệch xa hơn ngưỡng này hiện cờ trên bảng giám sát","number","m")
     +'</div>'
     +setSub("Cập nhật app")
-    +setSwitchRow("instantUpdate","Cập nhật ngay khi có bản mới","Không chờ banner · giữ nháp form, chờ quét/xác nhận/ghi xong mới cập nhật");
+    +setSwitchRow("instantUpdate","Cập nhật nền im lặng","Tải bản mới nền · không hiện gì trên màn đang dùng, chỉ áp dụng khi chuyển màn/mở lại");
 
   /* 5 · Cá nhân */
   var dark=document.documentElement.getAttribute("data-theme")==="dark";
@@ -619,7 +619,7 @@ CUSTOM.settings=function(){
           pill(setOnOff(s.gpsPrimary),s.gpsPrimary?"green":"grey"))
       +setActionRow("Sale online chấm trong app","Ghi vị trí khi chấm để đối chiếu hoạt động",
           pill(setOnOff(s.onlineCheckin),s.onlineCheckin?"green":"grey"))
-      +setActionRow("Cập nhật app","Cập nhật ngay khi có bản mới, giữ nguyên tác vụ đang làm",
+      +setActionRow("Cập nhật app","Cập nhật nền im lặng, không hiện gì trên màn đang dùng",
           pill(setOnOff(s.instantUpdate),s.instantUpdate?"green":"grey"));
   }
 

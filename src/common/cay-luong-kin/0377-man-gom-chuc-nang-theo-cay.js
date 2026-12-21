@@ -1343,7 +1343,7 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
     ["Cài đặt Kho","nghiep-vu","kho don vi tinh cong doan dinh muc","Đơn vị tính, công đoạn chế biến, định mức"],
     ["Cân hàng","nghiep-vu","can hang loa kho doc kg anh can giu gio","Loa Kho, máy đọc kg từ ảnh cân"],
     ["Chấm công wifi công ty","nghiep-vu","cham cong wifi gps vi tri cong ty","Wifi/IP/tọa độ công ty, cổng vị trí"],
-    ["Cập nhật app","nghiep-vu","cap nhat app ban moi","Cập nhật ngay khi có bản mới"],
+    ["Cập nhật app","nghiep-vu","cap nhat app ban moi","Cập nhật nền im lặng"],
     ["Dữ liệu hệ thống","du-lieu","du lieu he thong nguon du lieu luot goi","Nguồn POS, Neon, Sheets, Drive, hạn mức"],
     ["Sao lưu Sheets & Drive","du-lieu","sao luu luu tru sheets drive anh","Sheets lưu trữ và Drive ảnh chứng từ"],
     ["Nhật ký thao tác","nhat-ky","nhat ky thao tac theo doi lich su","Mọi thao tác ghi tên tài khoản"],
