@@ -236,7 +236,17 @@
       var q=String(state.shipMon.query||"").trim().toLowerCase();
       var qDigits=q.replace(/[^0-9]/g,"");
       var hist=(cache[period]&&cache[period].history)||[];
+      /* v2.201226.75 (June 21/12/2026): bảng Theo từng ship chỉ
+         hiện ship có đơn trong kỳ. Dòng tổng 0 (vd Hoàng,
+         Ahamove hôm nay) ẩn đi cho gọn. Chỉ ẩn sau khi dữ liệu
+         kỳ đó đã nạp xong: khung 0 tạm lúc chờ nạp nền vẫn giữ
+         để màn không nháy trống rồi hiện lại. Dòng tổng 0 nhưng
+         còn COD/phí (lệch dữ liệu) vẫn hiện để không giấu tiền
+         khỏi tổng bảng/xuất Excel. */
+      var loaded=!!cache[period];
       return rowsFor(period).filter(function(r){
+        if(loaded&&!num(r.total)&&!num(r.cod)&&!num(r.fee))
+          return false;
         if(state.shipMon.ship!=="all"
             &&canon(state.shipMon.ship)!==r.name
             &&state.shipMon.ship!==r.name)return false;
