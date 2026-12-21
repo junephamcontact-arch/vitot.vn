@@ -186,16 +186,31 @@ function wsBaseModes(p){
 }
 function wsModeOn(p,date){
   var iso=wsIso(date), key=wsKey(p)+"|"+iso;
-  if(state.wsCalModes[key]) return state.wsCalModes[key];
-  if(iso===wsIso(WS_TODAY)) return wsTodayMode(p);
+  /* v91: ô Nghỉ cũ còn sót (mode off không kèm mã P/Đ) là
+     mặc định cũ, không phải đăng kí nghỉ — June chỉ ra ô
+     Vũ Thuỳ Linh CN 27/12 vẫn Nghỉ sau v90. Chỉ P Nghỉ phép
+     và Đ Nghỉ đột xuất mới là nghỉ thật. */
+  var code=typeof saleShiftCode==="function"
+    ?saleShiftCode(p,date):"";
+  var rest=code==="P"||code==="Đ";
+  if(state.wsCalModes[key]
+      &&(state.wsCalModes[key]!=="off"||rest))
+    return state.wsCalModes[key];
+  if(rest)return "off";
+  if(iso===wsIso(WS_TODAY)){
+    var tm=wsTodayMode(p);
+    if(tm!=="off")return tm;
+  }
   if(iso===wsIso(wsAddDays(WS_TODAY,1))){
     var tom=state.commonAttTomorrow[
       (p.dept==="giamdoc"?"admin":p.dept)+"|"+p.name];
-    if(tom) return wsModeKey(tom);
+    if(tom&&wsModeKey(tom)!=="off") return wsModeKey(tom);
   }
   if(p.dept==="sale"&&p.name===MY_SALE
       &&state.calModes[calKey(date.getFullYear(),
-        date.getMonth(),date.getDate())])
+        date.getMonth(),date.getDate())]
+      &&state.calModes[calKey(date.getFullYear(),
+        date.getMonth(),date.getDate())]!=="off")
     return state.calModes[calKey(date.getFullYear(),
       date.getMonth(),date.getDate())];
   /* v90 June chốt: không đăng kí thì mặc định đi làm theo
