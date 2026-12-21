@@ -55,3 +55,22 @@
 .vt-weigh-banner-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}.vt-weigh-banner-acts .btn{min-height:32px}
 .vt-weigh-audio-note{font-size:12.5px;font-weight:700;margin-top:7px}
 @media(max-width:767px){.vt-weigh-banner{top:8px}.vt-weigh-banner-main b{font-size:15px}}
+
+/* v96: thẻ cân mobile chuyên nghiệp, không bẻ chữ/bóp pill. */
+.weigh-ticket-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px}
+.weigh-ticket-title{min-width:0}
+.weigh-ticket-head h4{font-size:14px;letter-spacing:.01em;overflow-wrap:normal;word-break:normal}
+.weigh-ticket-head .pill{flex:none;white-space:nowrap;word-break:normal}
+.weigh-ticket-meta{overflow-wrap:break-word}
+.weigh-tline-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px}
+.weigh-tline-top b{min-width:0;overflow-wrap:break-word;word-break:normal}
+.weigh-tline-top .pill{white-space:nowrap;word-break:normal}
+.weigh-tline-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.weigh-tline-acts .btn{width:100%;min-height:32px;height:32px;border-radius:10px;white-space:nowrap}
+@media(max-width:760px){
+  .weigh-ticket{border-radius:14px}
+  .weigh-ticket-head{padding:10px 12px 8px}
+  .weigh-ticket-lines{padding:8px 10px 10px;gap:7px}
+  .weigh-tline{padding:9px 10px}
+  .weigh-ticket-meta{font-size:12px;line-height:1.45}
+}

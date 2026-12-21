@@ -119,9 +119,12 @@
     return Math.floor(h/24)+" ngày "+(h%24)+" giờ";
   }
   if(typeof weighTicketCardHTML==="function"){
-    var origWeighCard=weighTicketCardHTML;
+    /* v96 June 21/12: thẻ cân gọn một nguồn thông tin.
+       Đầu thẻ: mã + trạng thái; dòng phụ: Sale/giờ/chờ;
+       thân thẻ chỉ sản phẩm + ghi chú/kg. Không lặp tên sản
+       phẩm ở tiêu đề, pill không bị bóp bẻ chữ dọc. */
     weighTicketCardHTML=function(t,mine){
-      var html=origWeighCard(t,mine);
+      updateWeighStatus(t);
       var createdMs=parseMs(t.createdAt,t.createdMs);
       if(!createdMs){
         var c=String(t.id||"").match(/CAN-(\d{2})(\d{2})(\d{2})-(\d{2})(\d{2})/i);
@@ -129,15 +132,41 @@
       }
       var weighedMs=Math.max.apply(null,[0].concat((t.lines||[])
         .map(function(l){return parseMs(l.weighedAt,l.weighedMs);})));
-      var done=weighedMs>0;
-      var meta='<div class="weigh-ticket-times">Tạo lúc <b>'
-        +fmtDT(createdMs)+'</b>'
-        +(done?' · Trả cân lúc <b>'+fmtDT(weighedMs)+'</b>'
-          +' · Thời gian chờ <b>'+fmtWait(weighedMs-createdMs)+'</b>'
-          :' · Đã chờ <b>'+fmtWait(Date.now()-createdMs)+'</b>')
-        +'</div>';
-      return html.replace('</div><div class="weigh-ticket-lines">',
-        meta+'</div><div class="weigh-ticket-lines">');
+      var waiting=(t.lines||[]).some(function(l){return l.st==="cho";});
+      var timeText=weighedMs&&!waiting
+        ?"Trả cân "+fmtDT(weighedMs)+" · chờ "+fmtWait(weighedMs-createdMs)
+        :fmtDT(createdMs)+" · đã chờ "+fmtWait(Date.now()-createdMs);
+      var lines=(t.lines||[]).map(function(l,i){
+        var st=weighLineStatus(l),meta=[];
+        if(l.note)meta.push("Ghi chú: "+l.note);
+        if(l.khoBy)meta.push("Người cân: "+l.khoBy);
+        if(l.order)meta.push("Đơn "+l.order);
+        if(l.takenBy)meta.push("Lấy bởi "+l.takenBy);
+        if(l.hetReason&&l.st==="het")meta.push(l.hetReason);
+        if(l.cancelReason)meta.push("Lý do hủy: "+l.cancelReason
+          +(l.cancelledBy?" · "+l.cancelledBy:""));
+        if(l.recall)meta.push("Gọi lại cân "+l.recall+"/2 lần");
+        return '<div class="weigh-tline st-'+esc(l.st)+'">'
+          +'<div class="weigh-tline-top"><b>'+esc(l.prod)+'</b>'
+          +(l.kg?'<span class="weigh-tline-kg">'+esc(l.kg)
+            +' <small>kg</small></span>'
+            :(l.st!=="cho"?pill(st[0],st[1]):""))
+          +'</div>'
+          +(meta.length?'<div class="weigh-tline-meta">'
+            +esc(meta.join(" · "))+'</div>':"")
+          +weighLineActsHTML(t,l,i,mine)+'</div>';
+      }).join("");
+      return '<article class="weigh-ticket '+weighTicketClass(t)
+        +'" data-search="'+esc(t.id+" "+t.sale+" "
+          +(t.lines||[]).map(function(l){return l.prod;}).join(" ")
+          +" "+t.status)+'">'
+        +'<div class="weigh-ticket-head"><div class="weigh-ticket-title">'
+        +'<h4>'+esc(t.id)+'</h4>'
+        +'<div class="weigh-ticket-meta">Sale '+esc(t.sale)
+        +' · '+esc(timeText)
+        +((t.lines||[]).length>1?' · '+t.lines.length+' dòng':"")
+        +'</div></div>'+pill(t.status,weighTicketTone(t))+'</div>'
+        +'<div class="weigh-ticket-lines">'+lines+'</div></article>';
     };
   }
 

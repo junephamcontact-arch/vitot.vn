@@ -542,7 +542,7 @@ CUSTOM.settings=function(){
     +actBtn(["Thêm định mức","form:kho-norm","","tinted","plus"],true)+'</div>'
     +setInputRow("weighHoldMins","Giữ giỏ hàng cân xong","Để 0 = không giới hạn, không tự hết hạn","number","phút")
     +setSub("Cân hàng")
-    +setSwitchRow("weighSpeaker","Loa Kho báo phiếu cân","Đọc “Có một đơn chờ cân”, nhắc tới khi Kho xác nhận nhận việc")
+    +setSwitchRow("weighSpeaker","Loa Kho báo phiếu cân","Đọc “Có một đơn chờ cân”, lặp mỗi 5 giây tới khi cân xong, báo hết hoặc hủy")
     +setSwitchRow("geminiKg","Máy đọc kg từ ảnh cân","Đọc số kg điền sẵn cho Kho kiểm tra · không chắc thì nhập tay, không chốt mù")
     +setActionRow("Kiểm tra đọc số cân","Kiểm tra máy đọc kg còn sẵn sàng trước ca cân",
         actBtn(["Kiểm tra","settings-gemini-check","","gray","eye"],true)
@@ -608,7 +608,7 @@ CUSTOM.settings=function(){
       +setActionRow("Giữ giỏ hàng cân xong",
           Number(s.weighHoldMins)>0?"Giữ "+s.weighHoldMins+" phút":"Không giới hạn thời gian giữ",
           pill(Number(s.weighHoldMins)>0?s.weighHoldMins+" phút":"Không giới hạn","grey"))
-      +setActionRow("Loa Kho báo phiếu cân","Đọc “Có một đơn chờ cân” tới khi Kho nhận việc",
+      +setActionRow("Loa Kho báo phiếu cân","Đọc “Có một đơn chờ cân” lặp mỗi 5 giây tới khi hết chờ cân",
           pill(setOnOff(s.weighSpeaker),s.weighSpeaker?"green":"grey"))
       +setActionRow("Máy đọc kg từ ảnh cân","Điền sẵn số kg cho Kho kiểm tra, không chốt mù",
           pill(setOnOff(s.geminiKg),s.geminiKg?"green":"grey"))

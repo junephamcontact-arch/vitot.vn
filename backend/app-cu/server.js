@@ -1665,7 +1665,7 @@ async function weighUnackedAlert() {
     const rows = (await dbQuery(
       `SELECT DISTINCT r.id, r.code FROM weigh_requests r
          JOIN weigh_lines l ON l.request_id = r.id
-        WHERE r.ack_by = '' AND r.deleted_ms = 0 AND l.status = 'waiting' ORDER BY r.id`)).rows
+        WHERE r.deleted_ms = 0 AND r.cancelled_ms = 0 AND l.status = 'waiting' ORDER BY r.id`)).rows
       .map(r => ({ id: Number(r.id), code: String(r.code || '') }));
     if (gen === weighAlertGen) weighAlertCache = { at: Date.now(), rows, gen }; /* v3.17: thay đổi giữa lúc truy vấn thì không đệm số cũ */
     return rows;
@@ -1686,7 +1686,7 @@ function weighSpeakerStatus(unackedWaiting) {
     lastSeenMs: sp.lastSeenMs, lastSeenBy: sp.by, lastSeenAt: sp.atText,
     ageSec: ageMs == null ? null : Math.round(ageMs / 1000),
     alert: !!unackedWaiting && stale,
-    alertText: (!!unackedWaiting && stale) ? 'Loa Kho mất kết nối — phiếu chờ cân chưa có người xác nhận nhận việc. Kiểm tra thiết bị loa ở khu đóng gói.' : ''
+    alertText: (!!unackedWaiting && stale) ? 'Loa Kho mất kết nối — phiếu đang chờ cân. Kiểm tra thiết bị loa ở khu đóng gói.' : ''
   };
 }
 async function weighEvent(reqCode, lineId, action, actor, detail) {
@@ -1955,7 +1955,7 @@ async function weighListRows(range) {
       adminCancelledMs: Number(r.cancelled_ms) || 0, adminCancelReason: String(r.cancel_reason || ''),
       lines: ls, closed: Number(r.cancelled_ms) > 0 || (ls.length > 0 && open.length === 0),
       waitingCount: ls.filter(l => l.status === 'waiting').length,
-      unacked: !r.ack_by && ls.some(l => l.status === 'waiting')
+      unacked: ls.some(l => l.status === 'waiting') /* v96: bỏ Nhận cân, còn waiting là còn nhắc loa */
     };
   });
 }

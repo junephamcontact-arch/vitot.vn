@@ -12,7 +12,7 @@
    Không đổi giao diện demo; chỉ điền đúng state demo sẵn có. */
 (function(){
   "use strict";
-  var weighSig="",notifSig="",weighBusy=false,notifBusy=false,remindMs=30000,lastNotifAt=0,
+  var weighSig="",notifSig="",weighBusy=false,notifBusy=false,remindMs=5000,lastNotifAt=0,
     submitBusy=false,ackBusy={},prevLines={},seenUnacked={},
     lastSpeakAt=0,firstWeigh=true,firstNotif=true,audioReady=false,pendingWeigh=[],
     weighRev=0,lastHeartbeatAt=0,notifLoadSeq=0,notifAgain=false,
@@ -115,7 +115,7 @@
       u.lang="vi-VN";u.rate=0.95;u.volume=1;
       var voices=window.speechSynthesis.getVoices()||[];
       var vi=voices.filter(function(v){return /^vi/i.test(v.lang);})[0];
-      if(vi)u.voice=vi;
+      if(vi){try{u.voice=vi;}catch(e){/* giọng lỗi không được chặn câu đọc */}}
       var settled=false,started=false;
       /* Chrome hay kẹt speechSynthesis ở trạng thái paused và
          không bắn onend: resume định kỳ trong lúc đang đọc. */
@@ -437,7 +437,7 @@
       var t={id:r.code,requestId:r.id,sale:r.saleName||"",
         saleId:r.saleId||"",created:hmOf(r.createdAt),
         createdAt:r.createdAt||"",createdMs:r.createdMs||0,
-        createdMin:0,wait:r.unacked?"chờ Kho nhận":"Chờ cân",
+        createdMin:0,wait:"Chờ cân",
         status:"Chờ cân",prod:"",kg:"",khoBy:"",
         ackBy:r.ackBy||"",unacked:!!r.unacked,lines:lines,
         photo:(lines.filter(function(l){return l.photo;})[0]||{}).photo||"",
@@ -450,36 +450,33 @@
     }).sort(function(a,b){
       return (b.createdMs||0)-(a.createdMs||0);});
   }
+  function speakPending(){
+    if(!speakerEligible()||!pendingWeigh.length||speakerOff())return;
+    if(speechBusy)return; /* không chồng tiếng; lượt 5 giây sau đọc tiếp */
+    speak("Có "+pendingWeigh.length+" đơn chờ cân",
+      {weigh:true,key:"weigh-pending"});
+  }
   function announceWeigh(tickets){
     var dept=state.dept,myName=me().name||"";
-    var unacked=tickets.filter(function(t){
-      return t.lines.some(function(l){return l.st==="cho";})
-        &&!t.ackBy;});
-    pendingWeigh=speakerEligible()?unacked:[];
+    /* v96: không còn Nhận cân. Còn dòng waiting là còn nhắc,
+       bất kể ack cũ; cân xong/báo hết/hủy thì dòng rời waiting. */
+    var waiting=tickets.filter(function(t){
+      return t.lines.some(function(l){return l.st==="cho";});});
+    var wasPending=pendingWeigh.length;
+    pendingWeigh=speakerEligible()?waiting:[];
     paintWeighBanner();syncWakeLock();speakerDiag();
-    if(speakerEligible()&&unacked.length){
-      var fresh=unacked.filter(function(t){
-        return !seenUnacked[t.id];});
-      var due=Date.now()-Math.max(lastSpeakAt,lastQueuedAt)>remindMs;
-      if(fresh.length||due){
-        var t0=unacked[0];
-        /* Câu ngắn: đọc dài dễ kẹt TTS và chậm; sản phẩm đã
-           hiện trên banner/thẻ phiếu. */
-        speak("Có "+unacked.length+" đơn chờ cân. Phiếu "+t0.id
-          +". Sale "+t0.sale+".",
-          {weigh:true,key:"weigh-pending"});
-        if(fresh.length)toast("warn","Có phiếu cân mới "+t0.id
-          +" · Sale "+t0.sale+" · bấm Nhận cân");
-      }
+    if(!waiting.length)cancelWeighSpeech();
+    else if(speakerEligible()){
+      var fresh=waiting.filter(function(t){return !seenUnacked[t.id];});
+      if(fresh.length||!wasPending)speakPending();
+      if(fresh.length)toast("warn","Có phiếu cân mới "+waiting[0].id
+        +" · Sale "+waiting[0].sale);
     }
-    unacked.forEach(function(t){seenUnacked[t.id]=1;});
+    waiting.forEach(function(t){seenUnacked[t.id]=1;});
     Object.keys(seenUnacked).forEach(function(id){
-      if(!unacked.some(function(t){return t.id===id;}))
+      if(!waiting.some(function(t){return t.id===id;}))
         delete seenUnacked[id];
     });
-    /* Sale chủ phiếu: loa chỉ báo Đã cân khi Kho xác nhận cân
-       xong VÀ ảnh cân đã gắn vào phiếu (ảnh tải nền xong mới báo,
-       không báo sớm lúc mới lưu kg). */
     if(!firstWeigh&&dept==="sale"){
       tickets.forEach(function(t){
         if(myName&&t.sale!==myName)return;
@@ -507,34 +504,6 @@
         photo:!!(l.photoFileId||l.photoUrl||l.photo)};});});
     firstWeigh=false;
   }
-  function injectAckButtons(){
-    if(["kho","admin","giamdoc"].indexOf(state.dept)<0)return;
-    (state.weighTickets||[]).filter(function(t){
-      return !t.ackBy&&t.lines.some(function(l){return l.st==="cho";});}).forEach(function(t){
-      document.querySelectorAll(".weigh-ticket").forEach(function(card){
-        var head=card.querySelector(".weigh-ticket-head h4");
-        if(!head||head.textContent.indexOf(t.id)<0)return;
-        if(card.querySelector("[data-vt-weigh-ack]"))return;
-        var acts=card.querySelector(".weigh-tline-acts");
-        if(!acts){
-          var wrap=document.createElement("div");
-          wrap.className="weigh-ticket-lines";
-          wrap.style.paddingTop="0";
-          wrap.innerHTML='<div class="weigh-tline-acts" '
-            +'style="margin-top:0"></div>';
-          card.appendChild(wrap);
-          acts=wrap.querySelector(".weigh-tline-acts");
-        }
-        var b=document.createElement("button");
-        b.type="button";b.className="btn primary sm";
-        b.setAttribute("data-vt-weigh-ack",String(t.requestId));
-        b.setAttribute("data-vt-weigh-code",t.id);
-        b.innerHTML=(typeof ic==="function"?ic("check","sm"):"")
-          +'<span class="btn-label">Nhận cân</span>';
-        acts.insertBefore(b,acts.firstChild);
-      });
-    });
-  }
   function loadWeigh(){
     if(!authed()||weighBusy)return Promise.resolve();
     if(["sale","kho","admin","giamdoc","quantri"]
@@ -558,8 +527,7 @@
         return;
       }
       if(j.weighRev)weighRev=Number(j.weighRev)||weighRev;
-      if(j.cfg&&Number(j.cfg.remindSec)>0)
-        remindMs=Math.max(3000,Number(j.cfg.remindSec)*1000);
+      remindMs=5000; /* June chốt 21/12: đọc lại mỗi 5 giây */
       if(j.dbReady===false){
         if(firstWeigh)toast("err",
           "Chưa kết nối được dữ liệu cân, báo Admin");
@@ -589,7 +557,6 @@
             &&!document.querySelector(".modal.open,#modal.open"))
           renderPreservingScroll();
       }
-      injectAckButtons();
     }).catch(function(){}).then(function(){weighBusy=false;});
   }
   function submitWeigh(btn){
@@ -618,7 +585,7 @@
     window.vitotApiFetch("/api/legacy/weigh",{lines:lines})
       .then(function(j){
         toast("ok","Đã gửi phiếu cân "+(j.code||"")
-          +" vào Kho · Kho nghe loa nhận cân");
+          +" vào Kho · Kho nghe loa báo chờ cân");
         weighSig="";weighRev=0;return loadWeigh();
       })
       .catch(function(e){
@@ -636,28 +603,6 @@
   document.addEventListener("click",function(e){
     if(!authed())return;
     var t=e.target;
-    var ack=t.closest&&t.closest("[data-vt-weigh-ack]");
-    if(ack){
-      e.preventDefault();e.stopPropagation();
-      e.stopImmediatePropagation();
-      var id=ack.getAttribute("data-vt-weigh-ack");
-      if(ackBusy[id])return;
-      ackBusy[id]=1;ack.disabled=true;
-      window.vitotApiFetch("/api/legacy/weigh/ack",
-        {ids:[Number(id)]})
-        .then(function(){
-          toast("ok","Đã nhận cân phiếu "
-            +ack.getAttribute("data-vt-weigh-code")
-            +" · Sale đã nhận thông báo");
-          cancelWeighSpeech();
-          weighSig="";weighRev=0;return Promise.all([loadWeigh(),loadNotifs()]);
-        })
-        .catch(function(err){
-          toast("err",err.message||"Chưa nhận cân được");
-        })
-        .then(function(){delete ackBusy[id];});
-      return;
-    }
     var submit=t.closest&&t.closest('[data-act="submit-weigh"]');
     if(submit){
       e.preventDefault();e.stopPropagation();
@@ -819,19 +764,12 @@
     syncWakeLock();processSpeechQueue();start();
   });
   window.addEventListener("focus",start);
-  var ackInjectQueued=false;
-  new MutationObserver(function(records){
-    if(ackInjectQueued)return;
-    var hit=records.some(function(rec){
-      return Array.prototype.some.call(rec.addedNodes||[],function(n){
-        return n.nodeType===1&&((n.matches&&n.matches(".weigh-ticket"))
-          ||(n.querySelector&&n.querySelector(".weigh-ticket")));});
-    });
-    if(!hit)return;
-    ackInjectQueued=true;
-    requestAnimationFrame(function(){ackInjectQueued=false;
-      injectAckButtons();});
-  }).observe(document.body,{childList:true,subtree:true});
+  /* Loa 5 giây chỉ phát tiếng local từ pendingWeigh đã có,
+     tuyệt đối không gọi Neon/POS theo nhịp này. */
+  setInterval(function(){
+    if(!authed()||document.hidden)return;
+    speakPending();
+  },5000);
   window.vitotLoadWeighNeon=loadWeigh;
   window.vitotLoadNotifsNeon=loadNotifs;
 })();
