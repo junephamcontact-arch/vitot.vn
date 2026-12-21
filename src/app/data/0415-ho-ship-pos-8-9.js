@@ -11,6 +11,20 @@
     var u=window.VITOT_AUTH_USER||{};
     return "vt-ship-pool-v53|"+String(u.id||u.name||"")+"|"+String(u.dept||state.dept||"");
   }
+  function tombKey(){return poolCacheKey()+"|unclaimed";}
+  function loadTombs(){
+    try{
+      var j=JSON.parse(localStorage.getItem(tombKey())||"{}");
+      var now=Date.now(),out={};
+      Object.keys(j||{}).forEach(function(k){
+        if(j[k]&&now-Date.parse(j[k].at||0)<7*24*60*60*1000)out[k]=j[k];});
+      window.__vtShipUnclaimedIds=out;return out;
+    }catch(e){window.__vtShipUnclaimedIds=window.__vtShipUnclaimedIds||{};return window.__vtShipUnclaimedIds;}
+  }
+  function saveTombs(){
+    try{localStorage.setItem(tombKey(),JSON.stringify(window.__vtShipUnclaimedIds||{}));}catch(e){}
+  }
+  loadTombs();
   function savePoolCache(){
     try{
       var u=window.VITOT_AUTH_USER||{}; if(!u.id&&!u.name)return;
@@ -25,7 +39,18 @@
       var j=JSON.parse(raw);
       if(!j||Date.now()-Number(j.at||0)>12*60*60*1000
           ||!Array.isArray(j.orders)||!j.orders.length)return false;
-      state.orders=j.orders; lastGood=j.orders.slice(); sig="";
+      var tombs=loadTombs();
+      state.orders=j.orders.map(function(o){
+        var code=String(o.code||"").replace(/\D/g,""),t=tombs[code];
+        if(t&&o.ship&&(!t.ship||o.ship===t.ship)
+            &&(!o.claimedAt||String(o.claimedAt)<=t.at)){
+          o=Object.assign({},o);o.ship="";o.mine=false;o.picked=false;
+          o.photo=false;o.resultReady=false;o.claimMethod="";o.receive="";
+          o.claimedAt="";o.stage=Number(o.posStatusCode)===8?"dong":"cho";
+          o.state=o.stage==="dong"?"Đang đóng hàng":"Chờ chuyển hàng";
+        }
+        return o;});
+      lastGood=state.orders.slice(); sig="";
       return true;
     }catch(e){return false;}
   }
@@ -168,7 +193,7 @@
     window.__vtShipPoolDiag={connected:true,complete:j.complete!==false,
       stale:!!j.stale,keySource:j.keySource||"",shopId:j.shopId||null,
       counts:j.counts||null,viewer:j.viewer||null,at:Date.now()};
-    var unclaimedIds=window.__vtShipUnclaimedIds||{};
+    var unclaimedIds=loadTombs();
     var staleMine=[];
     var mine=(j.mine||[]).concat(j.exceptions||[])
       .filter(function(o){
@@ -218,7 +243,7 @@
     });
     (j.packing||[]).concat(j.waiting||[]).forEach(function(o){
       delete unclaimedIds[String(o.code||o.id||"").replace(/\D/g,"")];
-    });
+    });saveTombs();
     var seen={},fresh=[];
     mine.concat(pool).forEach(function(o){
       if(!o.code||seen[o.code])return;seen[o.code]=1;fresh.push(o);
@@ -380,7 +405,7 @@
     return window.vitotApiFetch("/api/legacy/ship-pos/claim",
       {orderId:id,reserve:!!reserve,fromPacking:!!reserve})
       .then(function(j){
-        if(window.__vtShipUnclaimedIds)delete window.__vtShipUnclaimedIds[String(id)];
+        loadTombs();delete window.__vtShipUnclaimedIds[String(id)];saveTombs();
         if(j&&j.order){
           var card=mergeOld(mapCard(j.order,"cho",
             typeof MY_SHIP!=="undefined"?MY_SHIP:""),old);
@@ -393,7 +418,7 @@
             return o;
           });
           if(!found)state.orders.unshift(card);
-          lastGood=state.orders.slice();
+          lastGood=state.orders.slice();savePoolCache();
           window.__vtShipPoolLoaded=true;
         }
         state.shipTab="mine";state.dept="ship";state.screen="don-cua-toi";
@@ -438,9 +463,9 @@
         var card=(state.orders||[]).filter(function(o){
           return Number(String(o.code||"").replace(/\D/g,""))===id;})[0];
         var posSt=card?Number(card.posStatusCode):0;
-        window.__vtShipUnclaimedIds=window.__vtShipUnclaimedIds||{};
+        loadTombs();
         window.__vtShipUnclaimedIds[String(id)]={
-          ship:old.ship||myName,at:new Date().toISOString()};
+          ship:old.ship||myName,at:new Date().toISOString()};saveTombs();
         if(card){
           card.ship="";card.mine=false;card.picked=false;card.photo=false;
           card.proofRequired=false;card.proofPending=false;
@@ -451,7 +476,7 @@
           card.state=posSt===8?"Đang đóng hàng":"Chờ chuyển hàng";
           card.posStatus="";
         }
-        lastGood=(state.orders||[]).slice();sig="";
+        lastGood=(state.orders||[]).slice();sig="";savePoolCache();
         if(typeof renderScreen==="function")renderScreen({preserve:true});
         window.vitotApiFetch("/api/legacy/ship-pos/unclaim",{orderId:id})
         .then(function(j){
@@ -462,6 +487,7 @@
             sig="";
             if(typeof renderScreen==="function")renderScreen({preserve:true});
           }
+          savePoolCache();
           toast("ok","Đã hủy giữ đơn "+raw+" — đơn đã quay về hồ "
             +(card?card.state:"Ship"));
           setTimeout(function(){load(false);},300);
@@ -469,8 +495,8 @@
         .catch(function(e){
           var st=e&&Number(e.status);
           if(st===400||st===403||st===404||st===409||st===503){
-            delete window.__vtShipUnclaimedIds[String(id)];
-            state.orders=before;lastGood=before.slice();sig="";
+            delete window.__vtShipUnclaimedIds[String(id)];saveTombs();
+            state.orders=before;lastGood=before.slice();sig="";savePoolCache();
             if(typeof renderScreen==="function")renderScreen({preserve:true});
             toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
               :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
