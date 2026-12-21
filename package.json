@@ -13,7 +13,7 @@
     "start": "node server.js",
     "prestart": "npm run build"
   },
-  "version": "2.201226.43",
+  "version": "2.201226.45",
   "dependencies": {
     "pg": "^8.13.1"
   }

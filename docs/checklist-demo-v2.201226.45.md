@@ -1,0 +1,9 @@
+# Checklist v2.201226.45 — Chấm công Admin hiện dữ liệu + camera/key Ship
+
+- Nguyên nhân Admin Chấm công hiện “Chưa có dữ liệu”: bảng nhân sự dùng hai biến vị trí/lỗi chưa khai báo; có nhân sự đã chấm là renderer lỗi và lớp dự phòng thay cả màn. Đã khai báo từ đúng dòng chấm công, giữ vị trí từng lượt và lỗi/cờ gian lận.
+- Dữ liệu working-now về sau khi màn đã mở vẫn vẽ lại ngay ở Chấm công/Giám sát chấm công/Lịch làm việc, kể cả khung bảng chưa kịp xuất hiện.
+- Bảng giữ người đang làm và đã ra ca tới hết ngày; Admin xem vào/ra, trạng thái, vị trí, lỗi/cờ gian lận và sửa/xóa lượt theo quyền hiện hành.
+- Gộp v44: Ship chưa key riêng đọc hồ bằng key đồng bộ chung Admin cài; Ship có key đọc gộp key riêng + key đồng bộ. Xác nhận trong app ghi trách nhiệm theo tài khoản Ship đăng nhập bấm; POS ghi key riêng trước, lỗi/thiếu key mới ghi key đồng bộ chung theo chốt không chặn xác nhận. Nhật ký ghi rõ người bấm + POS ghi bằng key riêng hay key đồng bộ chung. App không lưu tên chủ tài khoản POS của key đồng bộ nên không xác định đích danh chủ key từ code/live; không lộ giá trị key.
+- Gộp v44 camera: camera sau thật tự mở khi bấm Quét mã, đọc QR/mã vạch bằng ZXing nạp lười, Ship chỉ nhận mã POS 6 số rồi tự vào luồng nhận đơn; Kho dùng cùng camera; đóng hộp/ẩn tab dừng camera; lỗi quyền/camera bận hiện rõ và giữ nhập tay.
+- Kiểm chứng local: test bảng chấm công dữ liệu TEST đạt 7/7 (tên, vào, ra, Đã ra ca, vị trí, lỗi, số đã ra ca); npm run check đạt 509 file/13 bộ phận; npm run build đạt 200 lượt màn, 72 CSS + 439 JS; healthz local v2.201226.45, legacyReady=true, legacyError rỗng; ZXing HTTP 200 đúng 441.121 byte.
+- Chưa đẩy GitHub/deploy; June chưa nghiệm thu máy thật. Khi đẩy gồm backend riêng trước, sau đó src/, docs/, tools/, assets/vendor/zxing-browser.min.js, assets/vendor/ZXING-LICENSE.txt và file gốc; deploy xong kiểm /healthz đúng v2.201226.45.

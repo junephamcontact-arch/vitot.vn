@@ -148,7 +148,9 @@
           !==JSON.stringify(j.rows);
         cache={key:key,at:Date.now(),rows:j.rows,
           date:j.date||todayIso(),loading:false,errorAt:0,errorKey:""};
-        if(rowsChanged&&document.querySelector("[data-vt-working-att]")
+        if(rowsChanged&&(document.querySelector("[data-vt-working-att]")
+            ||["cham-cong-ca-nhan","giam-sat-cham-cong",
+              "lich-lam-viec"].indexOf(state.screen)>=0)
             &&!document.querySelector("#scrim.on")){
           if(typeof renderPreservingScroll==="function")
             renderPreservingScroll();
@@ -226,6 +228,8 @@
         if(typeof wcCalc==="function"&&typeof WS_TODAY!=="undefined")
           wc=wcCalc(p,WS_TODAY,a.in,a.out);
       }catch(e){}
+      var locLines=Array.isArray(a.locLines)?a.locLines:[];
+      var errText=String(a.err||a.flag||"");
       var acts=admin?[["Sửa chấm công của "+p.name,
         "att-admin-edit",personKey(p),"tinted","edit","icon"]]:[];
       return '<tr data-cat="dang-lam" data-ws-att="'
