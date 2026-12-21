@@ -25270,6 +25270,19 @@ async function adminRevFlows(tk) {
       : `không đọc được · ${out.reason || 'lỗi'} · ${out.model || ''} · ${out.durationMs}ms`));
     return send(res, 200, out);
   }
+  if (p === '/api/weigh/scan-count' && method === 'GET') {
+    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới xem số lượt quét.' });
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+    const get = t => parts.find(x => x.type === t).value;
+    let resetDate = `${get('year')}-${get('month')}-${get('day')}`;
+    if (Number(get('hour')) < 15) {
+      const d = new Date(resetDate + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 1);
+      resetDate = d.toISOString().slice(0, 10);
+    }
+    const resetKey = resetDate + ' 15:00:00';
+    const rows = (await loadAuditRows()).filter(r => /quét số cân/.test(String(r.action || '')) && auditTimeKey(r.time) >= resetKey);
+    return send(res, 200, { ok: true, used: rows.length, limit: 500, resetAt: resetKey });
+  }
   if (p === '/api/weigh/scan-log' && method === 'GET') {
     if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới xuất nhật ký quét cân.' });
     const rows = (await loadAuditRows()).filter(r => /quét số cân|kiểm tra đọc số/.test(String(r.action || ''))).slice(0, 1000);

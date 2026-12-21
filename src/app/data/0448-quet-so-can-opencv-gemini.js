@@ -373,8 +373,9 @@
     if(!hit||!(hit.qty>0))return {qty:null,count:0,ready:false};
     var same=st&&st.qty!=null&&Math.abs(st.qty-hit.qty)<=0.001;
     var count=same?st.count+1:1;
-    return {qty:hit.qty,count:count,hit:hit,
-      ready:count>=2||(hit.conf>=0.97&&boxStable>=3)};
+    /* v93 June chốt: bắt được số đầu tiên là tự chụp/lưu luôn,
+       không quét đi quét lại chờ ổn định. */
+    return {qty:hit.qty,count:count,hit:hit,ready:true};
   }
   /* v81: LED đỏ lóa/mờ khiến ledCandidates rỗng thì camera cũ
      không bao giờ gọi Gemini (đứng im "Chưa thấy số cân", không

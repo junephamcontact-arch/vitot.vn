@@ -432,6 +432,31 @@
     });
   }
 
+  /* v93 June muốn thấy số lượt Gemini ngay ở hàng Kiểm tra
+     đọc số cân, ví dụ 50 / 500. */
+  function geminiCount(){
+    var btn=document.querySelector('[data-act="settings-gemini-log"]');
+    if(!btn||btn.dataset.vtCountLoaded)return;
+    btn.dataset.vtCountLoaded="1";
+    fetch("/api/legacy/weigh/scan-count",{credentials:"same-origin",
+      headers:{"x-vitot-request":"1"}})
+    .then(function(r){return r.json();}).then(function(j){
+      if(!j.ok)return;
+      var row=btn.closest(".set-row")||btn.parentElement;
+      var old=row.querySelector(".vt-gemini-count");
+      if(old)old.remove();
+      var span=document.createElement("span");
+      span.className="vt-gemini-count";
+      span.style.cssText="font-weight:700;margin-right:8px;white-space:nowrap";
+      span.textContent=j.used+" / "+j.limit+" lượt";
+      span.title="Lượt quét Gemini từ 15:00 hôm qua, reset 15:00 giờ Việt Nam";
+      btn.parentElement.insertBefore(span,btn);
+    }).catch(function(){});
+  }
+  new MutationObserver(function(){geminiCount();})
+    .observe(document.body,{childList:true,subtree:true});
+  geminiCount();
+
   var REAL_KINDS={
     "pin-approve":1,"pin-reject":1,"device-approve":1,
     "device-revoke":1,"force-logout":1,"settings-add-my-ip":1,
