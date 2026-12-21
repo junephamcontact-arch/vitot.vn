@@ -30428,19 +30428,11 @@ async function adminRevFlows(tk) {
       /* Hồ: đơn 9 CHƯA ai giữ + không trùng đơn của chính ship này
          (đơn của mình đã nằm ở mine). Đơn ship khác giữ → ẩn hẳn. */
       const myIds = new Set(mine.map(o => Number(o.id)));
-      const pool = waiting.filter(o => {
+      let pool = waiting.filter(o => {
         if (myIds.has(Number(o.id))) return false;
         const c = claims[shipPosClaimKey(shopId, o.id)];
         return !c;
       });
-      /* v68 diag Admin: phân biệt đơn ẩn do claim với đơn key đọc
-         hồ không thấy (không hiện kỹ thuật cho Ship). */
-      poolDiag.hidden = {
-        waitingClaimed: waiting.filter(o => !!claims[shipPosClaimKey(shopId, o.id)]).length,
-        packingClaimed: packingAll.filter(o => !!claims[shipPosClaimKey(shopId, o.id)]).length,
-        claimedIds: [...waiting, ...packingAll].filter(o => !!claims[shipPosClaimKey(shopId, o.id)]).map(o => Number(o.id)).slice(0, 50),
-        outcomeIds: poolDoneIds.slice(0, 50)
-      }; /* v69 Admin phân biệt ẩn do claim thật/kết quả mới nhất/key không thấy */
       /* Tab ĐANG ĐÓNG HÀNG/CHỜ CHUYỂN HÀNG: mã đơn POS, khách,
          SĐT đầy đủ bấm gọi, địa chỉ, ghi chú in, COD, sản phẩm —
          không mã sàn (June 17/12: thông tin thẻ đủ mọi trạng thái). Đơn đã có ship giữ
@@ -30450,8 +30442,26 @@ async function adminRevFlows(tk) {
         if (sr0) mergeShipCardInfo(o, { phone: posFullPhone(sr0.customer_phone), customer: String(sr0.customer_name || ''), address: String(sr0.address || ''), saleCreatorName: String(sr0.sale_creator_name || '') });
       }
       await Promise.race([enrichShipPoolCards([...mine, ...packingAll, ...pool], apiKey, shopId).catch(e => console.error('[ship-pos] bù thông tin thẻ lỗi, vẫn hiện hồ:', e.message)), new Promise(r => setTimeout(r, 1000))]); /* v56 enrich phụ không chặn hồ quá 1 giây */
+      /* v70 chốt claim ở thời điểm gửi payload: claim/unclaim có thể
+         xảy ra trong lúc đọc POS/enrich. Hồ 8/9 chỉ còn đơn chưa ai
+         nhận; đơn vừa hủy giữ quay lại hồ, đơn vừa nhận bị loại ngay
+         trong chính payload này, không chờ SSE/poll lượt sau. */
+      const latestClaims = shipPosClaims();
+      const mineFinal = mine.filter(o => {
+        const c = latestClaims[shipPosClaimKey(shopId, o.id)];
+        return !!c && String(c.shipId || '') === String((o.claimedBy && o.claimedBy.id) || c.shipId || '');
+      });
+      const mineFinalIds = new Set(mineFinal.map(o => Number(o.id)));
+      pool = waiting.filter(o => !mineFinalIds.has(Number(o.id))
+        && !latestClaims[shipPosClaimKey(shopId, o.id)]);
+      poolDiag.hidden = {
+        waitingClaimed: waiting.filter(o => !!latestClaims[shipPosClaimKey(shopId, o.id)]).length,
+        packingClaimed: packingAll.filter(o => !!latestClaims[shipPosClaimKey(shopId, o.id)]).length,
+        claimedIds: [...waiting, ...packingAll].filter(o => !!latestClaims[shipPosClaimKey(shopId, o.id)]).map(o => Number(o.id)).slice(0, 50),
+        outcomeIds: poolDoneIds.slice(0, 50)
+      }; /* v70 diag theo claim cuối, Admin phân biệt ẩn do claim/kết quả/key không thấy */
       const packing = packingAll
-        .filter(o => isSixDigitPosOrderId(o.id) && !claims[shipPosClaimKey(shopId, o.id)])
+        .filter(o => isSixDigitPosOrderId(o.id) && !latestClaims[shipPosClaimKey(shopId, o.id)])
         .map(o => ({ id: o.id, code: o.code, customer: o.customer || '', phone: o.phone || '', phoneStatus: o.phoneStatus || (o.phone ? 'full' : 'missing'), address: o.address || '', saleCreatorName: o.saleCreatorName || o.saleName || '', saleName: o.saleName || o.saleCreatorName || '', printNote: o.printNote || '', cod: o.cod === undefined ? null : o.cod, items: o.items || [], itemsLength: o.itemsLength || (o.items || []).length, status: POS_ST_PACKING, statusName: POS_STATUS_LABELS[POS_ST_PACKING], createdAt: o.createdAt || '' }));
       const waitingCompact = pool.filter(o => isSixDigitPosOrderId(o.id)).map(o => ({ id: o.id, code: o.code, customer: o.customer || '', phone: o.phone || '', phoneStatus: o.phoneStatus || (o.phone ? 'full' : 'missing'), address: o.address || '', saleCreatorName: o.saleCreatorName || o.saleName || '', saleName: o.saleName || o.saleCreatorName || '', printNote: o.printNote || '', cod: o.cod === undefined ? null : o.cod, items: o.items || [], itemsLength: o.itemsLength || (o.items || []).length, status: POS_ST_WAITING, statusName: POS_STATUS_LABELS[POS_ST_WAITING], createdAt: o.createdAt || '' }));
       /* pool như waiting: đủ thông tin giao hàng, không mã sàn. */
@@ -30466,7 +30476,7 @@ async function adminRevFlows(tk) {
          giữ/đang giao vẫn ở Đơn của tôi hôm nay. Đối soát COD 5
          ngày là màn riêng, không dùng danh sách này. */
       const shipToday = todayKey();
-      for (const o of mine) {
+      for (const o of mineFinal) {
         const sr0 = snapByOrder.get(Number(o.id));
         o.claimedDate = String((sr0 && sr0.claimed_date) || isoToBkkDateKey(o.claimedAt || '') || '');
         o.overnightException = !!(o.claimedDate && o.claimedDate < shipToday);
@@ -30474,8 +30484,8 @@ async function adminRevFlows(tk) {
           ? 'Giữ qua ngày chưa xác nhận kết quả — không tính vào Đơn của tôi hôm nay/COD hôm nay, cần xử lí ở Ngoại lệ qua ngày.'
           : '';
       }
-      const mineToday = mine.filter(o => !o.overnightException);
-      const exceptionCards = mine.filter(o => o.overnightException);
+      const mineToday = mineFinal.filter(o => !o.overnightException);
+      const exceptionCards = mineFinal.filter(o => o.overnightException);
       /* v150: không gửi trùng waiting ở cả pool + waiting. */
       const complete = !staleState.stale
         && poolSettled.status === 'fulfilled'
