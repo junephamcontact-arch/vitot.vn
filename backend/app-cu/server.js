@@ -2094,7 +2094,7 @@ async function geminiGenerate(parts, generationConfig, opts) {
   for (const model of models) {
     try {
       const r = await httpRequest(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-        method: 'POST', timeoutMs: 12000,
+        method: 'POST', timeoutMs: (opts && opts.timeoutMs) || 12000,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig })
       });
@@ -2125,7 +2125,8 @@ async function weighGeminiTest() {
   return { ok: true, configured: true, model: out.model, models: out.models,
     message: `Kết nối đọc số tốt — khóa đã nhận, model đang dùng: ${out.model}.` };
 }
-async function weighReadScale(input) {
+async function weighReadScale(input, opts) {
+  const live = !!(opts && opts.live); /* v81 camera trực tiếp: tối đa 2 model x 8 giây, chốt ổn định ở client bằng khung đứng yên/2 lượt cùng số; không chạy 4 model tới 48 giây làm màn quét treo */
   if (!String(process.env.GEMINI_API_KEY || '').trim())
     return { ok: false, configured: false, reason: 'not_configured', message: 'Chưa cấu hình đọc số tự động (thiếu GEMINI_API_KEY trên Render) — báo Admin, không nhập tay.' };
   const rawList = Array.isArray(input) ? input : [input];
@@ -2152,8 +2153,8 @@ async function weighReadScale(input) {
       confidence: { type: 'number', minimum: 0, maximum: 1 } },
       required: ['value', 'unit', 'confidence'] } };
   let last = null; const candidates = [];
-  for (const model of geminiModels()) {
-    const out = await geminiGenerate(parts, cfg, { models: [model] });
+  for (const model of (live ? geminiModels().slice(0, 2) : geminiModels())) {
+    const out = await geminiGenerate(parts, cfg, { models: [model], timeoutMs: live ? 8000 : 12000 });
     if (!out.ok) { last = out; if (out.reason === 'invalid_key' || out.reason === 'not_configured') return out; continue; }
     const jm = String(out.text || '').match(/\{[\s\S]*\}/);
     let parsed = null;
@@ -2178,6 +2179,7 @@ async function weighReadScale(input) {
     last = { ok: true, configured: true, model: out.model, qtyKg: value, confidence: conf, lowConfidence: conf < 0.7, images: images.length };
     candidates.push(last);
     if (conf >= 0.7) return last;
+    if (live) return last; /* client bỏ conf<0,7 và quét khung kế tiếp */
     const agree = candidates.filter(c => Math.abs(c.qtyKg - value) < 0.0005);
     if (agree.length >= 2) return { ...last, confidence: Math.max(...agree.map(c => c.confidence)), lowConfidence: false, consensus: agree.length };
     /* Độ tin cậy thấp: thử model dự phòng thay vì trả ngay
@@ -25205,8 +25207,8 @@ async function adminRevFlows(tk) {
     if (!needAct(req, res, 'weigh')) return;
     if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho/Admin mới dùng đọc số cân tự động.' });
     const b = await readBody(req);
-    const out = await weighReadScale(Array.isArray(b.dataUrls) && b.dataUrls.length ? b.dataUrls : b.dataUrl);
-    audit(req, user, 'Cân hàng — quét số cân', out.ok
+    const out = await weighReadScale(Array.isArray(b.dataUrls) && b.dataUrls.length ? b.dataUrls : b.dataUrl, { live: !!b.live });
+    audit(req, user, 'Cân hàng — quét số cân' + (b.live ? ' (camera trực tiếp)' : ''), out.ok
       ? `đọc ${out.qtyKg} kg · conf ${out.confidence} · ${out.model || ''} · ${out.images || 1} ảnh`
       : `không đọc được · ${out.reason || 'lỗi'} · ${out.model || ''}`);
     return send(res, 200, out);
