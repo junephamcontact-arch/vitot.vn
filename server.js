@@ -98,7 +98,7 @@ async function neonFlushMetrics() {
     }
   } finally { neonFlushBusy = false; }
 }
-setInterval(() => neonFlushMetrics().catch(() => {}), 20000).unref();
+setInterval(() => neonFlushMetrics().catch(() => {}), 60000).unref(); /* v95: gom đo truyền 60s */
 const neonStorageCache = new Map();
 async function neonStorageReport(conn, dept) {
   const cached = dept && neonStorageCache.get(dept);
@@ -269,7 +269,7 @@ const LEGACY_BACKGROUND = process.env.VITOT_LEGACY_BACKGROUND === '1';
 const SHIPNOTE_BACKGROUND = process.env.VITOT_SHIPNOTE_BACKGROUND === '1'
   || String(process.env.RENDER_EXTERNAL_HOSTNAME || '').toLowerCase() === 'vitot.onrender.com';
 const WRITES_ENABLED = process.env.VITOT_WRITES !== '0';
-const PARENT_BACKGROUND = process.env.VITOT_BACKGROUND !== '0';
+const PARENT_BACKGROUND = process.env.VITOT_BACKGROUND === '1' || LEGACY_BACKGROUND || SHIPNOTE_BACKGROUND; /* v95: mặc định tắt ở nhà dự phòng; nhà chính bật một cờ nền */
 const legacyState = { child: null, port: 0, ready: false, restarts: 0, stopping: false, error: '', exitCode: null, probing: false,
   dbError: false, dbSuspectAt: 0, dbHealth: null, dbProbing: false, dbProbeTimer: null };
 const INTERNAL_SYNC_SECRET = crypto.randomBytes(32).toString('hex');
@@ -8200,7 +8200,7 @@ if (PARENT_BACKGROUND) {
   setTimeout(() => { checkShopeeSchedule().catch(() => {}); }, 5000).unref();
   setInterval(() => { checkShopeeSchedule().catch(() => {}); }, SHOPEE_SCHEDULE_TICK_MS).unref();
 } else {
-  console.log('[background] VITOT_BACKGROUND=0: tắt lịch nền lớp giao diện (kiểm tra quyền kết nối + lịch Shopee) ở service này.');
+  console.log('[background] Lịch nền lớp giao diện tắt ở service này (nhà chính đặt VITOT_BACKGROUND=1 hoặc VITOT_LEGACY_BACKGROUND=1).');
 }
 
 startLegacyBackend();

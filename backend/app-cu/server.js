@@ -767,7 +767,7 @@ async function neonFlushMetrics() {
     }
   } finally { neonFlushBusy = false; }
 }
-setInterval(() => neonFlushMetrics().catch(() => {}), 20000).unref();
+setInterval(() => neonFlushMetrics().catch(() => {}), 60000).unref(); /* v95: gom đo truyền 60s */
 function db4Track(dept, rows, ms) { /* giữ tương thích cũ, đo chi tiết ở dbQuery */ }
 function db4BudgetStatus(dept) {
   const today = neonDayKey();
@@ -17743,7 +17743,7 @@ async function shipShipnoteRetryScanOnce(rawByOrderId, opts) {
     let done = 0, okRepair = 0, healRepair = 0;
     for (const r of rows) {
       const st = String(r.pos_shipnote_status || '');
-      if (st === 'ok' && !r.unclaimed_at && ++okRepair > 5) continue; /* v54 sửa ok giả dần, không dồn POS; v64 heal hủy giữ có trần riêng */
+      if (st === 'ok' && !r.unclaimed_at && ++okRepair > 1) continue; /* v95: kiểm chứng ok tối đa 1 đơn/phút */ /* v54 sửa ok giả dần, không dồn POS; v64 heal hủy giữ có trần riêng */
       const desired = shipShipnoteLineOf(r.ship_id, r.ship_name);
       const storedLine = String(r.pos_shipnote_line || '') || shipShipnoteStoredLineOf(r, r.ship_id);
       const isHeal = !!(r.unclaimed_at && !['clear_pending', 'clear_failed'].includes(st));
@@ -19618,7 +19618,7 @@ async function shipPosQueueReplayTick() {
     /* v165 sửa các lượt đã xác nhận cầm hàng trước đây nhưng POS còn
        Chờ chuyển hàng (251534): xếp hàng chờ rồi ghi bù 9->2 ngay
        trong cùng vòng, bằng key của chính ship. */
-    if (!globalThis.__shipPickedRepairAt || Date.now() - globalThis.__shipPickedRepairAt > 60000) {
+    if (!globalThis.__shipPickedRepairAt || Date.now() - globalThis.__shipPickedRepairAt > 5 * 60 * 1000) {
       globalThis.__shipPickedRepairAt = Date.now();
       try {
         /* v48: không sửa picked bằng cách tự chuyển POS 2; Kho chuyển. */
@@ -19633,7 +19633,7 @@ async function shipPosQueueReplayTick() {
             await shipHistPatch(r.id, { pos_queue_status: 'pending', pos_queue_outcome_status: Number(r.pos_queue_outcome_status ?? r.pos_status), pos_queue_outcome_at: String(r.ship_confirmed_at || r.ended_at || ''), pos_queue_at: String(r.ship_confirmed_at || r.ended_at || new Date().toISOString()), pos_queue_next_at: '', pos_queue_fail_count: 0 }).catch(() => {});
           }
         }
-        await shipShipnoteRetryScan(null).catch(e => console.error('[shipnote] quét ghi/xóa ghi chú nền lỗi:', e.message));
+        if (process.env.VITOT_SHIPNOTE_BACKGROUND !== '1') await shipShipnoteRetryScan(null).catch(e => console.error('[shipnote] quét ghi/xóa ghi chú nền lỗi:', e.message)); /* v95: vòng ghi chú riêng đã quét, không quét trùng */
       } catch (e) { console.error('[pos-queue] quét sửa lượt picked còn POS 9 lỗi:', e.message); }
     }
     const nowIso = new Date().toISOString();
@@ -19665,7 +19665,7 @@ async function shipPosQueueReplayTick() {
         }).catch(err => console.error('[pos-queue] ghi mốc thử lại lỗi:', err.message));
       }
     }
-    await shipPosQueueAlertCheck();
+    if (!globalThis.__shipQueueAlertAt || Date.now() - globalThis.__shipQueueAlertAt > 5 * 60 * 1000) { globalThis.__shipQueueAlertAt = Date.now(); await shipPosQueueAlertCheck(); } /* v95: cảnh báo theo mức giờ, không SELECT mỗi phút */
   } catch (e) { console.error('[pos-queue] vòng ghi bù lỗi:', e.message); }
   finally { shipPosQueueBusy = false; }
   return processed;
@@ -19682,7 +19682,7 @@ function shipPosQueueReplaySoon() {
 async function shipPosQueueAlertCheck() {
   if (!dbConfigured()) return;
   const rows = (await dbQuery(
-    `SELECT * FROM ship_order_history WHERE pos_queue_status = 'pending' ORDER BY pos_queue_at ASC, id ASC LIMIT 500`)).rows;
+    `SELECT id, ship_name, pos_order_id, pos_queue_at, claimed_at, pos_queue_alert_level FROM ship_order_history WHERE pos_queue_status = 'pending' ORDER BY pos_queue_at ASC, id ASC LIMIT 500`)).rows;
   if (!rows.length) return;
   const nowMs = Date.now();
   const p = bkkPartsOfIso(new Date(nowMs).toISOString());
@@ -20198,6 +20198,8 @@ async function connAutoCheckGate(gate, opts) {
   }
   if (!opts || !opts.force) {
     if (st.nextRetryAt && Date.parse(st.nextRetryAt) > Date.now()) return st; /* giãn cách kết nối lại */
+    const okMs = Math.max(60000, Number(process.env.CONN_AUTO_OK_MS) || 15 * 60 * 1000);
+    if (st.ok === true && st.lastOkAt && Date.now() - Date.parse(st.lastOkAt) < okMs) return st; /* v95: cổng khỏe kiểm lại 15 phút, lỗi vẫn backoff riêng */
     if (def.dept && db4NightQuiet()) return st; /* đêm yên tĩnh không chạm Neon */
   }
   st.checking = true; st.waiting = false;
@@ -34568,7 +34570,7 @@ setInterval(() => { connAutoTick().catch(e => console.error('[conn-auto] tick l�
    đó mỗi phút. Cấu hình + predicate ở khối EXPORT phía trên. */
 setTimeout(() => { archiveTick(); }, Math.min(60000, 20000)); /* snapshot 22:45, trước giờ yên tĩnh */
 setTimeout(() => { if (!emergencyActive()) maybeRetentionPurge(); }, 3000); /* .75 B3: lượt dọn đầu sau khởi động */
-setInterval(() => { if (!db4NightQuiet()) archiveTick(); }, 60000);
+setInterval(() => { if (!db4NightQuiet()) archiveTick(); }, 5 * 60 * 1000); /* v95: bảo trì theo ngày/giờ hẹn, tick 5 phút đủ */
 /* v191: quét tự xóa ảnh bill ngoài cửa sổ 7 ngày lịch Bangkok — lượt đầu sau khởi động, sau đó mỗi giờ (env chỉnh nhịp cho kiểm thử). */
 const SHIP_BILL_CLEANUP_TICK_MS = Math.max(1000, Number(process.env.SHIP_BILL_CLEANUP_TICK_MS) || 60 * 60 * 1000);
 setTimeout(() => { if (!db4NightQuiet()) shipBillCleanupExpired(); }, Math.min(SHIP_BILL_CLEANUP_TICK_MS, 30000));
