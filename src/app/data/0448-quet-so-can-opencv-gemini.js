@@ -407,7 +407,7 @@
     statusEl(kgInput).textContent="Đã quét "
       +String(hit.qty).replace(".",",")+" kg · kiểm tra rồi Lưu.";
   }
-  function openLive(kgInput){
+  function openLive(kgInput,onDone,label){
     stopLive();
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia
       ||!window.isSecureContext){
@@ -442,8 +442,9 @@
       if(!cam.stable.ready||!cam.frameCanvas)return;
       shot.disabled=true;stEl.textContent="Đang lưu ảnh cân…";
       cam.frameCanvas.toBlob(function(blob){
-        if(!blob){shot.disabled=false;return;}
+        if(!blob){shot.disabled=false;cam.autoShot=false;return;}
         var file=new File([blob],"anh-can.jpg",{type:"image/jpeg"});
+        if(onDone){var hit=cam.hit;stopLive();onDone(file,hit);return;}
         fillKg(cam.hit,kgInput);
         var input=document.getElementById("photoCaptureInput");
         stopLive();
@@ -463,7 +464,7 @@
       if(liveCam!==cam){stream.getTracks().forEach(function(t){t.stop();});return;}
       cam.stream=stream;video.srcObject=stream;
       if(video.play)video.play().catch(function(){});
-      stEl.textContent="Hướng camera vào cân, giữ yên…";
+      stEl.textContent=(label?label+" · ":"")+"Hướng camera vào cân, giữ yên…";
       cam.timer=setInterval(function(){tickLive(cam,video,qtyEl,stEl,shot,frame);},650);
     }).catch(function(err){
       /* v81: quyền camera bị chặn/không có camera sau thì báo rõ
@@ -630,6 +631,33 @@
     if(!kgInput)return;
     scan(input.files[0],kgInput);
   });
+  /* v89 June chốt: phiếu đã có đủ thông tin, ấn Cân + chụp ảnh
+     là mở camera quét luôn, không hiện form Cân hàng nữa. Có kg
+     tự chụp rồi lưu thẳng đúng dòng chờ cân đầu tiên của phiếu,
+     ảnh tải Drive nền và tự gắn như luồng cũ. Phiếu nhiều dòng:
+     cân xong dòng này, ấn lại để cân dòng tiếp theo. */
+  if(typeof openForm==="function"){
+    var origOpenForm=openForm;
+    openForm=function(name,arg){
+      if(name!=="weigh-do"||!arg)return origOpenForm(name,arg);
+      var t=((typeof state!=="undefined"&&state.weighTickets)||[])
+        .filter(function(x){return x.id===arg;})[0];
+      var idx=t?(t.lines||[]).findIndex(function(l){
+        return l.st==="cho"&&l.lineId;}):-1;
+      if(!t||!t.requestId||idx<0)return origOpenForm(name,arg);
+      var line=t.lines[idx];
+      openLive(null,function(file,hit){
+        window.__vtWeighMachine={qty:hit.qty,conf:hit.conf,
+          source:hit.source,at:Date.now()};
+        if(window.vitotDriveUpload)
+          window.vitotDriveUpload(file,"weigh",t.id);
+        var url="";try{url=URL.createObjectURL(file);}catch(e){}
+        formSaveHook("weigh-do",arg,
+          {kg:String(hit.qty),line:"Dòng "+(idx+1)+" · "+line.prod},
+          {done:true,url:url,fileId:"",photoUrl:""});
+      },line.prod);
+    };
+  }
   window.__vtWeighScanTest={decodeGrid:decodeGrid,
     decodeDigit:decodeDigit,ledCandidates:ledCandidates,
     localRead:localRead,lockKg:lockKg,stableNext:stableNext,
