@@ -427,7 +427,7 @@
       +'<div id="vtLiveStatus" role="status" style="min-height:22px;margin:8px 0 12px;font-size:14px">Đang mở camera…</div>'
       +'<div style="display:flex;gap:10px;justify-content:center">'
       +'<button type="button" id="vtLiveClose" style="height:48px;padding:0 22px;border-radius:10px;border:1px solid #ffffff66;background:transparent;color:#fff;font-size:16px">Đóng</button>'
-      +'<button type="button" id="vtLiveShot" disabled style="height:48px;padding:0 34px;border-radius:10px;border:0;background:#9db8a2;color:#102014;font-size:17px;font-weight:700">Chụp</button>'
+      +'<button type="button" id="vtLiveShot" disabled style="display:none;height:48px;padding:0 34px;border-radius:10px;border:0;background:#9db8a2;color:#102014;font-size:17px;font-weight:700">Chụp</button>'
       +'</div></div>';
     document.body.appendChild(el);
     var video=el.querySelector("video"),qtyEl=el.querySelector("#vtLiveQty"),
@@ -472,7 +472,7 @@
       window.__vtWeighScanLast={at:Date.now(),ok:false,
         stage:"camera",reason:(err&&err.name)||"camera_error"};
       stEl.textContent="Chưa mở được camera (quyền camera bị chặn). Bấm Chụp ảnh để chụp cân, hoặc bật quyền camera cho app rồi thử lại.";
-      shot.disabled=false;shot.textContent="Chụp ảnh";
+      shot.disabled=false;shot.style.display="";shot.textContent="Chụp ảnh";
       shot.style.background="#35d461";
       shot.onclick=function(){
         stopLive();
@@ -580,10 +580,18 @@
     cam.frameCanvas=big;
     qtyEl.textContent=String(hit.qty).replace(".",",")+" kg";
     if(cam.stable.ready){
-      frame.style.borderColor="#35d461";shot.disabled=false;
-      shot.style.background="#35d461";
-      stEl.textContent="Số đã ổn định. Ấn Chụp là xong.";
+      shot.disabled=false;shot.style.background="#35d461";
+      stEl.textContent="Đã có số cân. Đang tự chụp…";
       if(navigator.vibrate)navigator.vibrate(40);
+      /* v88 June chốt: có kg ổn định là tự chụp, không chờ ấn
+         nút. Chờ 350ms để Kho kịp thấy số, chụp đúng khung
+         hình đã đọc số làm ảnh bằng chứng. */
+      if(!cam.autoShot){
+        cam.autoShot=true;
+        setTimeout(function(){
+          if(liveCam===cam&&cam.stable.ready)shot.click();
+        },350);
+      }
     }else stEl.textContent="Đang giữ yên để chốt số…";
   }
   ["click","focusin","touchstart"].forEach(function(ev){
