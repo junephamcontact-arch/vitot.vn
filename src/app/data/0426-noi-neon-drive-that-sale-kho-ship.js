@@ -214,7 +214,40 @@
        gắn sau như cũ. */
     return Promise.resolve(true);
   }
-  function startShipProofBackground(o,file){
+  /* v2.201226.50 June: Ảnh của Ship xếp theo THỜI GIAN CHỤP.
+     Dòng ảnh: [mã đơn, chữ giờ chụp, url, fileId, capturedMs,
+     tên Ship, id bản ghi]. Chụp xong hiện ngay vào danh sách
+     đúng vị trí mốc chụp; tải Drive/Neon xong chỉ thay url/fileId
+     tại chỗ, không nhảy thứ tự theo giờ tải xong. */
+  function billCaptureText(ms){
+    var d=new Date(Number(ms)||Date.now());
+    try{
+      var p={};new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",
+        day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",
+        hour12:false}).formatToParts(d).forEach(function(x){p[x.type]=x.value;});
+      var t=new Date();var tp={};
+      new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",
+        day:"2-digit",month:"2-digit"}).formatToParts(t)
+        .forEach(function(x){tp[x.type]=x.value;});
+      return (p.day===tp.day&&p.month===tp.month?"Hôm nay "
+        :p.day+"/"+p.month+" ")+p.hour+":"+p.minute;
+    }catch(e){return "Vừa xong";}
+  }
+  function sortShipBills(){
+    (state.shipProofBills||[]).sort(function(a,b){
+      return (Number(b[4])||0)-(Number(a[4])||0);});
+  }
+  function upsertLocalBill(code,capturedMs,url){
+    var me=window.VITOT_AUTH_USER||{};
+    var key="bill-local-"+capturedMs+"-"+String(code||"");
+    state.shipProofBills=(state.shipProofBills||[])
+      .filter(function(b){return b[3]!==key;});
+    var entry=[String(code||""),billCaptureText(capturedMs),url||"",
+      key,capturedMs,me.name||"",0];
+    state.shipProofBills.push(entry);sortShipBills();
+    return entry;
+  }
+  function startShipProofBackground(o,file,capturedMs){
     var code=String(o.code);
     var online=proofOnline();
     o.photo=true;o.picked=true;o.proofUploadFailed=false;
@@ -223,8 +256,14 @@
     o.proofConnectionLost=false;
     o.proofRequired=false;
     o.resultReady=true;
-    o.proofAt=o.proofAt||new Date().toISOString();
-    var job={file:file,signal:null,signalDone:false,upload:null,
+    capturedMs=Number(capturedMs)||Date.now();
+    o.proofCapturedMs=capturedMs;
+    o.proofAt=new Date(capturedMs).toISOString();
+    var localBill=upsertLocalBill(code,capturedMs,
+      (typeof URL!=="undefined"&&URL.createObjectURL)
+        ?URL.createObjectURL(file):"");
+    var job={file:file,capturedMs:capturedMs,localBill:localBill,
+      signal:null,signalDone:false,upload:null,
       attached:false,connectionLost:!online,uploadFailed:false,
       signalRunning:false,uploadRunning:false,attempt:0,wakes:[]};
     proofPendingJobs[code]=job;
@@ -287,7 +326,8 @@
           var ctl=(typeof AbortController!=="undefined")?new AbortController():null;
           var timer=ctl?setTimeout(function(){ctl.abort();},30000):null;
           return fetch("/api/legacy/ship-pos/bill-photo?orderId="
-            +encodeURIComponent(code)+"&proof=1",{method:"POST",
+            +encodeURIComponent(code)+"&proof=1&capturedMs="
+            +encodeURIComponent(job.capturedMs),{method:"POST",
             credentials:"same-origin",
             headers:{"x-vitot-request":"1","Content-Type":blob.type||file.type},
             body:blob,signal:ctl?ctl.signal:undefined})
@@ -311,6 +351,14 @@
         job.uploadRunning=false;
         if(!current())return j;
         var wasLocked=!!o.proofAttachRequired;
+        if(job.localBill&&j){
+          if(j.url)job.localBill[2]=j.url;
+          if(j.fileId)job.localBill[3]=j.fileId;
+          if(j.id)job.localBill[6]=j.id;
+          if(j.capturedMs){job.localBill[4]=Number(j.capturedMs);
+            job.localBill[1]=billCaptureText(job.localBill[4]);}
+          sortShipBills();
+        }
         proofUnlock(o,job,j);
         delete proofPendingJobs[code];
         toast("ok","Ảnh đơn "+code+" đã lưu");
@@ -403,8 +451,9 @@
       o.photo=true;o.picked=true;o.proofPending=true;
       o.proofAttachRequired=false;o.proofConnectionLost=false;
       o.proofRequired=false;o.resultReady=true;
-      o.proofAt=o.proofAt||new Date().toISOString();
-      try{startShipProofBackground(o,f);}catch(_e){
+      var capturedMs=Date.now();
+      o.proofAt=new Date(capturedMs).toISOString();
+      try{startShipProofBackground(o,f,capturedMs);}catch(_e){
         o.proofPending=true;o.resultReady=true;o.proofRequired=false;
       }
       closeModal();render();
@@ -445,10 +494,25 @@
       var rows=j&&(Array.isArray(j.photos)?j.photos
         :Array.isArray(j.rows)?j.rows:null);
       if(!Array.isArray(rows))return;
-      state.shipProofBills=rows.map(function(r){
-        return [String(r.orderId||r.order_id||""),r.createdAt||r.created_at_text||"",
-          r.viewUrl||r.url||r.photoUrl||"",r.fileId||r.file_id||""];
+      var serverBills=rows.map(function(r){
+        var cap=Number(r.capturedMs||r.captured_ms)
+          ||Number(r.createdMs||r.created_ms)||0;
+        return [String(r.orderId||r.order_id||""),
+          cap?billCaptureText(cap):(r.at||r.createdAt||r.created_at_text||""),
+          r.viewUrl||r.url||r.photoUrl||"",r.fileId||r.file_id||"",
+          cap,r.shipName||r.ship_name||"",Number(r.id)||0];
       }).filter(function(b){return b[2];});
+      /* Ảnh vừa chụp đang tải nền (chưa có bản ghi máy chủ) giữ
+         nguyên trong danh sách, gộp rồi xếp chung theo mốc chụp;
+         bản máy chủ cùng fileId/id thì bỏ dòng cục bộ trùng. */
+      var seenFile={},seenId={};
+      serverBills.forEach(function(b){
+        if(b[3])seenFile[b[3]]=1;if(b[6])seenId[b[6]]=1;});
+      var localPending=(state.shipProofBills||[]).filter(function(b){
+        return /^bill-local-/.test(String(b[3]||""))
+          &&!seenFile[b[3]]&&!(b[6]&&seenId[b[6]]);});
+      state.shipProofBills=serverBills.concat(localPending);
+      sortShipBills();
       if(state.screen==="anh-bill")render();
     }).catch(function(){});
   }

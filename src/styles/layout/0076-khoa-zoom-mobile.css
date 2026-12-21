@@ -1,0 +1,17 @@
+/* v2.201226.50 (June 21/12/2026): mobile khóa zoom mọi cách
+   toàn app. touch-action pan-x pan-y = chỉ cuộn một ngón,
+   trình duyệt không nhận pinch-zoom/chạm đúp phóng to.
+   Tay cầm kéo Ship (touch-action:none) và vùng cuộn riêng
+   vẫn giữ quy tắc của chúng. */
+html,body{
+  touch-action:pan-x pan-y;
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
+}
+/* iOS tự phóng khi chạm ô nhập chữ dưới 16px: mobile nâng mọi
+   ô nhập/chọn lên 16px để không zoom khi gõ. */
+@media (pointer:coarse){
+  input,select,textarea{
+    font-size:16px!important;
+  }
+}

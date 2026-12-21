@@ -142,9 +142,8 @@
    MOBILE UX & SCROLL BEHAVIOR (19/12/2026, CHỈ DEMO)
    Thao tác ở đâu, xử lý tại đó: không nhảy đầu trang, không
    tự zoom, modal/drawer/bottom sheet giữ nguyên ngữ cảnh.
-   Viewport giữ width=device-width, initial-scale=1,
-   viewport-fit=cover; không khóa tỉ lệ phóng
-   để người dùng vẫn pinch zoom thủ công khi cần.
+   Viewport khóa zoom từ v2.201226.50 (June): maximum-scale=1,
+   user-scalable=no + touch-action pan-x pan-y + chặn gesture.
    ============================================================ */
 :root{
   --vt-vvh:100dvh;--vt-vv-top:0px;--vt-vv-left:0px;
@@ -159,15 +158,15 @@ body{min-height:100dvh}
 html.vt-scroll-locked,body.vt-scroll-locked{
   overflow:hidden!important;overscroll-behavior:none}
 html.vt-scroll-locked{scrollbar-gutter:stable}
-/* Chạm hai lần không tự zoom trên vùng thao tác; pinch zoom
-   thủ công vẫn nguyên vì không khóa viewport. Tay cầm kéo
+/* Chạm hai lần / chụm ngón không zoom trên vùng thao tác
+   (v2.201226.50 June khóa zoom mọi cách). Tay cầm kéo
    Ship giữ touch-action:none ở quy tắc riêng phía dưới. */
 button,a[href],input,select,textarea,label,summary,
 [role="button"],[tabindex],
 .nav-item,.nav-group-btn,.func-grid>button,.quick-card>button,
 .card,.row,.kpi,.ship-card,.dispatch-card,.weigh-card,
 .tabbar button,.ds-nav-drawer button,.modal button{
-  touch-action:manipulation}
+  touch-action:pan-x pan-y}
 .ship-drag-handle{touch-action:none!important}
 img,video,canvas,svg{max-width:100%}
 input,select,textarea{max-width:100%}

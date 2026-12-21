@@ -50,7 +50,7 @@ function openShipConfirmPhoto(o){
       if(!proof.done){ closeModal(); return; }
       o.photo=true; o.picked=true; state.shipTab="mine"; /* POS 2 mới hiện Đã nhận */
       state.shipProofBills=state.shipProofBills.filter(function(b){return b[0]!==o.code;});
-      state.shipProofBills.unshift([o.code,"Vừa xong",proof.url,"bill-"+Date.now()+"-"+Math.random().toString(36).slice(2,8)]);
+      state.shipProofBills.unshift([o.code,"Vừa xong",proof.url,"bill-local-"+Date.now()+"-"+o.code,Date.now(),MY_SHIP,0]);
       pushNotif("vandon","he-thong","Ship "+MY_SHIP+" đã nhận hàng đơn "+o.code,
         o.cust+" · "+(o.state||"Chờ chuyển hàng")+" · COD "+fmtMoney(o.cod));
       pushActivity(MY_SHIP,"Chụp ảnh đơn hàng "+o.code,o.cust+" · "+(o.state||"Chờ chuyển hàng"));

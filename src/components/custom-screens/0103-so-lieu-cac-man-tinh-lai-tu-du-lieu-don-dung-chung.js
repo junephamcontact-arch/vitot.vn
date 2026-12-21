@@ -1311,20 +1311,36 @@ function moneyRows(today){
     ;
 }
 CUSTOM.shipBills=function(){
-  var bills=state.shipProofBills.concat([["#251085","Hôm nay 08:57"],["#251070","Hôm qua 16:20"],["#251055","Hôm qua 14:05"],["#251040","13/12 15:44"],["#251021","12/12 11:30"]]);
+  /* v2.201226.50 June: Ảnh của Ship chỉ ảnh thật của Ship, xếp
+     mới nhất trước theo THỜI GIAN CHỤP (b[4]=capturedMs); bỏ 5
+     ảnh mẫu cứng từng nối cuối danh sách. */
+  var bills=(state.shipProofBills||[]).slice().sort(function(a,b){
+    return (Number(b[4])||0)-(Number(a[4])||0);});
   return '<p class="bill-note">'+ic("clock","xs")+'Ảnh lưu 7 ngày rồi tự xóa · bấm ảnh để xem lớn.</p>'
     +'<div class="bill-grid">'+bills.map(function(b){
-      var code=b[0]||"Chưa gắn mã", time=b[1]||"Vừa xong", url=b[2]||"", id=b[3]||"";
+      var code=b[0]||"Chưa gắn mã", url=b[2]||"", id=b[3]||"";
+      var time=b[1]||"Vừa xong";
+      if(Number(b[4])>0){try{
+        var pp={};new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",
+          day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",
+          hour12:false}).formatToParts(new Date(Number(b[4])))
+          .forEach(function(x){pp[x.type]=x.value;});
+        var tp={};new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",
+          day:"2-digit",month:"2-digit"}).formatToParts(new Date())
+          .forEach(function(x){tp[x.type]=x.value;});
+        time=(pp.day===tp.day&&pp.month===tp.month?"Hôm nay "
+          :pp.day+"/"+pp.month+" ")+pp.hour+":"+pp.minute;
+      }catch(e){}}
       var act=url?"bill-view":"photo-view";
       var arg=url?id:("Ảnh bill đơn "+code);
       return '<button type="button" class="bill-thumb" data-act="'+act+'" data-arg="'+esc(arg)
         +'" aria-label="Xem ảnh bill '+(b[0]?"đơn "+esc(code):"chưa gắn mã")+', '+esc(time)+'"><span class="bill-img">'
         +(url?'<img src="'+esc(url)+'" alt="Ảnh bill '+(b[0]?"đơn "+esc(code):"chưa gắn mã")+'">':ic("receipt"))
-        +'</span><span class="b-meta"><b>'+esc(code)+'</b><span class="b-time">'+esc(time)+' · '+esc(MY_SHIP)+'</span></span></button>';
+        +'</span><span class="b-meta"><b>'+esc(code)+'</b><span class="b-time">'+esc(time)+' · '+esc(b[5]||MY_SHIP)+'</span></span></button>';
     }).join("")+'</div>';
 };
 function openBillCapture(){
-  var proof={done:false,url:""};
+  var proof={done:false,url:"",file:null,capturedMs:0};
   var body='<div class="photo-box" id="billBox"><div id="billInner">'+ic("camera")
     +'<div>Chưa có ảnh bill</div>'
     +'<div class="proof-actions"><button type="button" class="btn tinted sm" id="billCapture">'+ic("camera")+'Chụp ảnh</button>'
@@ -1338,11 +1354,61 @@ function openBillCapture(){
     var raw=($("f_billCode")?$("f_billCode").value:"").trim().replace(/^#/,"").replace(/\s+/g,"");
     if(raw&&!/^[A-Za-z0-9-]+$/.test(raw)){ toast("err","Mã đơn chưa đúng, kiểm tra lại hoặc để trống"); return; }
     var code=raw?"#"+raw:"";
-    state.shipProofBills.unshift([code,"Vừa xong",proof.url,"bill-"+Date.now()+"-"+Math.random().toString(36).slice(2,8)]);
+    /* v2.201226.50 June: ảnh chụp ở tab Ảnh bill lưu thật vào
+       Ảnh của Ship (Neon Ship + Drive) theo thời gian chụp,
+       không chỉ nằm cục bộ rồi mất khi tải lại. Hiện ngay đúng
+       vị trí mốc chụp, tải nền gắn fileId tại chỗ. */
+    var capturedMs=proof.capturedMs||Date.now();
+    var entry=[code,"Vừa xong",proof.url,
+      "bill-local-"+capturedMs+"-"+(raw||""),
+      capturedMs,MY_SHIP,0];
+    state.shipProofBills=(state.shipProofBills||[])
+      .filter(function(b){return b[3]!==entry[3];});
+    state.shipProofBills.push(entry);
+    state.shipProofBills.sort(function(a,b){
+      return (Number(b[4])||0)-(Number(a[4])||0);});
     closeModal();
     pushActivity(MY_SHIP,"Chụp lưu ảnh bill"+(code?" đơn "+code:" chưa gắn mã"),"");
     toast("ok",code?MY_SHIP+" đã lưu ảnh bill đơn "+code:MY_SHIP+" đã lưu ảnh bill chưa gắn mã");
     renderScreen();
+    if(proof.file){
+      var attempt=0;
+      var send=function(){
+        var compress=window.vitotCompressPhoto
+          ?window.vitotCompressPhoto(proof.file)
+          :Promise.resolve(proof.file);
+        compress.then(function(blob){
+          return fetch("/api/legacy/ship-pos/bill-photo?orderId="
+            +encodeURIComponent(raw||"0")+"&capturedMs="
+            +encodeURIComponent(capturedMs),{method:"POST",
+            credentials:"same-origin",
+            headers:{"x-vitot-request":"1",
+              "Content-Type":blob.type||proof.file.type},
+            body:blob});
+        }).then(function(r){
+          return r.json().catch(function(){return {};})
+            .then(function(j){
+              if(!r.ok||j.ok===false){
+                var e=new Error(j.error||"Chưa lưu được ảnh");
+                e.status=r.status;e.code=j.code;throw e;}
+              return j;});
+        }).then(function(j){
+          if(j.url)entry[2]=j.url;
+          if(j.fileId)entry[3]=j.fileId;
+          if(j.id)entry[6]=j.id;
+          if(state.screen==="anh-bill")renderScreen({preserve:true});
+        }).catch(function(e){
+          attempt++;
+          var st=e&&Number(e.status);
+          if(e&&e.code==="SHIP_POS_KEY_REQUIRED"){
+            toast("err","Chưa có Key POS, liên hệ quản lí.");return;}
+          if((!st||st===408||st===429||st>=500)&&attempt<4){
+            setTimeout(send,[1500,4000,8000][attempt-1]);return;}
+          toast("err","Ảnh chưa lưu được, đã báo Admin.");
+        });
+      };
+      send();
+    }
   });
   function pick(input){ input.value=""; input.click(); }
   function bindBillButtons(){
@@ -1354,6 +1420,7 @@ function openBillCapture(){
     if(file.type&&file.type.indexOf("image/")!==0){ toast("err","Ảnh chưa đúng định dạng, chụp hoặc tải ảnh khác"); return; }
     if(proof.url) URL.revokeObjectURL(proof.url);
     proof.url=URL.createObjectURL(file); proof.done=true;
+    proof.file=file; proof.capturedMs=Date.now();
     $("billBox").className="photo-box done";
     $("billInner").innerHTML='<img class="bill-capture-preview" src="'+proof.url+'" alt="Ảnh bill vừa chụp">'
       +'<div>Đã có ảnh bill</div>'
