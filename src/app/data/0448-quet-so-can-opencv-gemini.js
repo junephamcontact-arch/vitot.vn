@@ -212,15 +212,17 @@
     ctx.drawImage(img,x0,y0,x1-x0,y1-y0,0,0,c.width,c.height);
     return c.toDataURL("image/jpeg",0.9);
   }
-  function geminiReadOnce(dataUrls){
+  function geminiReadOnce(dataUrls,opts){
+    opts=opts||{};
     var ctl=(typeof AbortController!=="undefined")
       ?new AbortController():null;
-    var timer=ctl?setTimeout(function(){ctl.abort();},40000):null;
+    var timer=ctl?setTimeout(function(){ctl.abort();},
+      opts.timeoutMs||40000):null;
     return fetch("/api/legacy/weigh/read-scale",{
       method:"POST",credentials:"same-origin",
       headers:{"Content-Type":"application/json",
         "x-vitot-request":"1"},
-      body:JSON.stringify({dataUrls:dataUrls,
+      body:JSON.stringify({dataUrls:dataUrls,live:!!opts.live,
         dataUrl:dataUrls[dataUrls.length-1]}),
       signal:ctl?ctl.signal:undefined
     }).then(function(r){
@@ -373,6 +375,20 @@
     return {qty:hit.qty,count:count,hit:hit,
       ready:count>=2||(hit.conf>=0.97&&boxStable>=3)};
   }
+  /* v81: LED đỏ lóa/mờ khiến ledCandidates rỗng thì camera cũ
+     không bao giờ gọi Gemini (đứng im "Chưa thấy số cân", không
+     audit). Dự phòng: cắt đúng vùng khung ngắm giữa màn hình gửi
+     Gemini đọc trực tiếp như mắt người. */
+  function centerCropDataUrl(c){
+    var x0=Math.round(c.width*0.04),x1=Math.round(c.width*0.96);
+    var y0=Math.round(c.height*0.26),y1=Math.round(c.height*0.70);
+    var out=document.createElement("canvas");
+    out.width=900;out.height=Math.max(200,
+      Math.round(900*(y1-y0)/Math.max(1,x1-x0)));
+    out.getContext("2d").drawImage(c,x0,y0,x1-x0,y1-y0,
+      0,0,out.width,out.height);
+    return out.toDataURL("image/jpeg",0.88);
+  }
   var liveCam=null,suppressScan=false;
   function stopLive(){
     if(!liveCam)return;
@@ -424,7 +440,7 @@
       frame=el.querySelector("#vtLiveFrame");
     var cam={el:el,stream:null,timer:null,busy:false,reads:0,
       stable:{qty:null,count:0,ready:false},lastBox:null,boxStable:0,
-      lastReadAt:0,hit:null,frameCanvas:null};
+      lastReadAt:0,hit:null,frameCanvas:null,boxSince:0,cooldownUntil:0};
     liveCam=cam;
     el.querySelector("#vtLiveClose").addEventListener("click",stopLive);
     shot.addEventListener("click",function(){
@@ -451,12 +467,23 @@
       width:{ideal:1920},height:{ideal:1080}}}).then(function(stream){
       if(liveCam!==cam){stream.getTracks().forEach(function(t){t.stop();});return;}
       cam.stream=stream;video.srcObject=stream;
+      if(video.play)video.play().catch(function(){});
       stEl.textContent="Đưa ô TRỌNG LƯỢNG vào khung, giữ yên…";
       cam.timer=setInterval(function(){tickLive(cam,video,qtyEl,stEl,shot,frame);},650);
-    }).catch(function(){
-      stopLive();
-      var inp=document.getElementById("photoCaptureInput");
-      if(inp){inp.value="";inp.click();}
+    }).catch(function(err){
+      /* v81: quyền camera bị chặn/không có camera sau thì báo rõ
+         ngay trên màn quét + nút chụp ảnh hệ thống, không đóng im
+         lặng khiến Kho tưởng quét không hoạt động. */
+      window.__vtWeighScanLast={at:Date.now(),ok:false,
+        stage:"camera",reason:(err&&err.name)||"camera_error"};
+      stEl.textContent="Chưa mở được camera (quyền camera bị chặn). Bấm Chụp ảnh để chụp cân, hoặc bật quyền camera cho app rồi thử lại.";
+      shot.disabled=false;shot.textContent="Chụp ảnh";
+      shot.style.background="#35d461";
+      shot.onclick=function(){
+        stopLive();
+        var inp=document.getElementById("photoCaptureInput");
+        if(inp){inp.value="";inp.click();}
+      };
     });
   }
   function tickLive(cam,video,qtyEl,stEl,shot,frame){
@@ -467,47 +494,64 @@
     c.width=Math.round(vw*scale);c.height=Math.round(vh*scale);
     c.getContext("2d").drawImage(video,0,0,c.width,c.height);
     var cands=[];try{cands=ledCandidates(c,true);}catch(e){}
-    if(!cands.length){
-      cam.boxStable=0;cam.lastBox=null;
-      if(!cam.stable.ready)stEl.textContent="Chưa thấy số cân. Đưa ô TRỌNG LƯỢNG vào khung, gần hơn…";
+    window.__vtWeighLiveDiag={at:Date.now(),candidates:cands.length,
+      reads:cam.reads,stableQty:cam.stable.qty,
+      ready:cam.stable.ready,boxStable:cam.boxStable};
+    if(cands.length){
+      var box=cands[0].box,cx=(box[0]+box[2])/2/c.width,cy=(box[1]+box[3])/2/c.height;
+      if(cam.lastBox&&Math.abs(cx-cam.lastBox[0])<0.03&&Math.abs(cy-cam.lastBox[1])<0.03)
+        cam.boxStable++;else{cam.boxStable=1;cam.boxSince=Date.now();}
+      cam.lastBox=[cx,cy];
+      if(cam.stable.ready&&cam.boxStable===1){
+        cam.stable={qty:null,count:0,ready:false};
+        shot.disabled=true;frame.style.borderColor="#fff";
+        qtyEl.textContent="--,--- kg";
+        stEl.textContent="Số cân vừa đổi. Giữ yên để quét lại…";
+      }
+      var localHit=null;try{localHit=localRead(cands);}catch(e){}
+      if(localHit){acceptLive(cam,localHit,c,qtyEl,stEl,shot,frame);return;}
+    }else{
+      cam.boxStable=0;cam.lastBox=null;cam.boxSince=0;
+    }
+    if(cam.stable.ready)return;
+    var now=Date.now();
+    if(now<cam.cooldownUntil)return;
+    if(cam.reads>=12){
+      /* Bảo vệ hạn mức Gemini: nghỉ 15 giây rồi quét tiếp, báo rõ
+         thay vì gọi liên tục tới hết quota rồi chết hẳn. */
+      cam.reads=0;cam.cooldownUntil=now+15000;
+      stEl.textContent="Chưa đọc được. Đưa camera gần ô TRỌNG LƯỢNG hơn, tránh lóa, giữ yên — app tự quét tiếp…";
       return;
     }
-    var box=cands[0].box,cx=(box[0]+box[2])/2/c.width,cy=(box[1]+box[3])/2/c.height;
-    if(cam.lastBox&&Math.abs(cx-cam.lastBox[0])<0.02&&Math.abs(cy-cam.lastBox[1])<0.02)
-      cam.boxStable++;else cam.boxStable=1;
-    cam.lastBox=[cx,cy];
-    if(cam.stable.ready&&cam.boxStable===1){
-      cam.stable={qty:null,count:0,ready:false};cam.reads=0;
-      shot.disabled=true;frame.style.borderColor="#fff";
-      qtyEl.textContent="--,--- kg";
-      stEl.textContent="Số cân vừa đổi. Giữ yên để quét lại…";
-    }
-    var localHit=null;try{localHit=localRead(cands);}catch(e){}
-    if(localHit){acceptLive(cam,localHit,c,qtyEl,stEl,shot,frame);return;}
-    if(cam.stable.ready)return;
-    if(cam.reads>=12){
-      if(Date.now()-cam.lastReadAt>4000)cam.reads=0;else return;
-    }
-    if(Date.now()-cam.lastReadAt<1600)return;
-    cam.busy=true;cam.reads++;cam.lastReadAt=Date.now();
-    if(!cam.stable.qty)stEl.textContent="Đang quét số cân…";
-    var urls=cands.map(function(cand){return cropDataUrl(c,c.width,c.height,c,cand);});
-    var full=document.createElement("canvas");
-    var fs=Math.min(1,1024/Math.max(c.width,c.height));
-    full.width=Math.round(c.width*fs);full.height=Math.round(c.height*fs);
-    full.getContext("2d").drawImage(c,0,0,full.width,full.height);
-    urls.push(full.toDataURL("image/jpeg",0.82));
-    geminiReadOnce(urls).then(function(hit){
+    if(now-cam.lastReadAt<1600)return;
+    cam.busy=true;cam.reads++;cam.lastReadAt=now;
+    stEl.textContent=cands.length?"Đang quét số cân… giữ yên"
+      :"Đang quét số cân trong khung… giữ yên";
+    /* v81: mỗi lượt live chỉ 1 ảnh (cắt LED nếu định vị được,
+       không thì cắt khung ngắm) — nhẹ hạn mức, nhanh hơn 3 ảnh. */
+    var urls=[cands.length
+      ?cropDataUrl(c,c.width,c.height,c,cands[0])
+      :centerCropDataUrl(c)];
+    geminiReadOnce(urls,{live:true,timeoutMs:20000}).then(function(hit){
       cam.busy=false;
       if(liveCam!==cam)return;
       if(hit)acceptLive(cam,hit,c,qtyEl,stEl,shot,frame);
-      else if(cam.reads>=12)
-        stEl.textContent="Chưa đọc được. Đưa camera gần ô TRỌNG LƯỢNG hơn, tránh lóa rồi giữ yên…";
-      else stEl.textContent="Đang quét số cân… giữ yên";
+      else{
+        var reason=(window.__vtWeighScanLast||{}).reason||"";
+        stEl.textContent=(reason==="invalid_key"||reason==="not_configured")
+          ?"Máy quét chưa sẵn sàng, báo Admin kiểm tra khóa/hạn mức."
+          :(reason==="quota"
+            ?"Máy quét đang hết hạn mức, app tự thử lại…"
+            :"Đang quét số cân… đưa gần ô TRỌNG LƯỢNG, giữ yên");
+      }
     });
   }
   function acceptLive(cam,hit,canvas,qtyEl,stEl,shot,frame){
-    cam.stable=stableNext(cam.stable,hit,cam.boxStable);
+    /* Khung đứng yên từ trước lúc gọi Gemini (>=1,2 giây) cũng là
+       ổn định: conf cao chốt ngay 1 lượt, không chờ lượt 2. */
+    var boxOk=cam.boxStable>=3
+      ||(cam.boxSince&&Date.now()-cam.boxSince>=1200)?3:cam.boxStable;
+    cam.stable=stableNext(cam.stable,hit,boxOk);
     cam.hit=hit;
     /* Giữ đúng khung hình đã đọc số làm ảnh bằng chứng. */
     var big=document.createElement("canvas");
@@ -532,7 +576,11 @@
   });
   document.addEventListener("click",function(e){
     var t=e.target;
-    if(!t||t.id!=="photoCapture")return;
+    /* v81 GỐC: nút Chụp ảnh chứa icon SVG, chạm vào icon thì
+       e.target là svg/use không có id photoCapture — handler cũ
+       bỏ qua, rơi về camera hệ thống, không quét trực tiếp. */
+    var btn=t&&t.closest?t.closest("#photoCapture"):null;
+    if(!btn)return;
     var title=(document.getElementById("modalTitle")||{}).textContent||"";
     if(!/Cân hàng/.test(title))return;
     var kgInput=document.getElementById("f_kg");if(!kgInput)return;
@@ -556,5 +604,6 @@
   });
   window.__vtWeighScanTest={decodeGrid:decodeGrid,
     decodeDigit:decodeDigit,ledCandidates:ledCandidates,
-    localRead:localRead,lockKg:lockKg,stableNext:stableNext};
+    localRead:localRead,lockKg:lockKg,stableNext:stableNext,
+    centerCropDataUrl:centerCropDataUrl};
 })();
