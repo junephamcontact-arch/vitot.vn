@@ -190,7 +190,7 @@
     });
     window.__vtShipPoolDiag={connected:true,complete:j.complete!==false,
       stale:!!j.stale,keySource:j.keySource||"",shopId:j.shopId||null,
-      counts:j.counts||null,viewer:j.viewer||null,at:Date.now()};
+      counts:j.counts||null,viewer:j.viewer||null,poolDiag:j.poolDiag||null,at:Date.now()};
     var unclaimedIds=loadTombs();
     var staleMine=[];
     var mine=(j.mine||[]).concat(j.exceptions||[])
@@ -223,10 +223,19 @@
     /* v69: máy chủ đã lọc claim/kết quả mới nhất; đơn còn được gửi
        trong packing/waiting là chưa ai nhận nên client không tự ẩn
        bằng tombstone kết quả cũ trong phiên. */
+    function poolCard(o,stage){
+      var c=mergeOld(mapCard(o,stage,""),oldBy[String(o.code||o.id)]);
+      /* v70: máy chủ gửi trong hồ nghĩa là chưa ai nhận; không thừa
+         hưởng picked/ảnh/method của lượt giữ trước qua mergeOld. */
+      c.ship="";c.mine=false;c.picked=false;c.photo=false;
+      c.proofRequired=false;c.proofPending=false;c.resultReady=false;
+      c.claimMethod="";c.receive="";c.claimedAt="";c.holder=null;
+      return c;
+    }
     var pool=(j.packing||[]).filter(function(o){return sixDigit(o.code||o.id);}).map(function(o){
-        return mergeOld(mapCard(o,"dong",""),oldBy[String(o.code||o.id)]);})
+        return poolCard(o,"dong");})
       .concat((j.waiting||[]).filter(function(o){return sixDigit(o.code||o.id);}).map(function(o){
-        return mergeOld(mapCard(o,"cho",""),oldBy[String(o.code||o.id)]);}));
+        return poolCard(o,"cho");}));
     /* Đơn vừa hủy giữ về đúng hồ theo trạng thái POS 8/9, kể cả
        payload máy chủ còn stale xếp nó ở mine. */
     staleMine.forEach(function(o){
@@ -573,7 +582,7 @@
      thẻ đang hiện; một lượt load tươi gộp sau 150ms lấy thẻ mới/thông
      tin đầy đủ. SSE đứt mới poll dự phòng 15 giây tới khi nối lại;
      màn mở lâu có lượt an toàn 5 phút và khi quay lại tab sau 60s. */
-  var eventSource=null,eventRetry=1000,lastLoadAt=Date.now(),refreshTimer=null;
+  var eventSource=null,eventRetry=1000,lastLoadAt=Date.now(),refreshTimer=null,helloSeen=0;
   function scheduleFresh(){
     if(refreshTimer)return;
     refreshTimer=setTimeout(function(){refreshTimer=null;lastLoadAt=Date.now();load(true);},150);
@@ -621,18 +630,45 @@
       window.__vtShipSseOk=true;
       eventRetry=1000;
       if(timer){clearInterval(timer);timer=null;}
+      helloSeen++;
       try{var j=JSON.parse(e.data||"{}");
+        var sigChanged=!!(j.signature&&window.__vtShipStatusSig
+          &&j.signature!==window.__vtShipStatusSig);
         if(j.signature)window.__vtShipStatusSig=j.signature;
-        /* v94: hello đầu tiên luôn nạp hồ, kể cả signature trùng/rỗng. */
-        if(!window.__vtShipPoolLoaded)scheduleFresh();
-      }catch(err){if(!window.__vtShipPoolLoaded)scheduleFresh();}
+        /* v70: nối lại SSE có thể đã lỡ pool-changed lúc đứt; nạp
+           tươi ngay thay vì chờ an toàn 5 phút. */
+        if(!window.__vtShipPoolLoaded||helloSeen>1||sigChanged)scheduleFresh();
+      }catch(err){scheduleFresh();}
     });
     eventSource.addEventListener("pos-status",function(e){
       try{var j=JSON.parse(e.data||"{}");
         if(j.signature)window.__vtShipStatusSig=j.signature;
         applyStatusDelta(j.orders||[]);}catch(err){scheduleFresh();}
     });
-    eventSource.addEventListener("pool-changed",scheduleFresh);
+    eventSource.addEventListener("pool-changed",function(e){
+      try{
+        var j=JSON.parse(e.data||"{}");
+        var ids=(Array.isArray(j.orderIds)?j.orderIds:[j.orderId])
+          .map(Number).filter(function(n){return n>0;});
+        if(ids.length&&["claim","assign","confirm","outcome"].indexOf(j.action)>=0){
+          var before=(state.orders||[]).length;
+          state.orders=(state.orders||[]).filter(function(o){
+            var id=Number(String(o.code||"").replace(/\D/g,""));
+            if(ids.indexOf(id)<0)return true;
+            /* Claim/gán: gỡ ngay khỏi hồ chưa ai nhận; lượt tươi
+               tiếp theo đưa vào Đơn của tôi đúng người giữ. */
+            if(j.action==="claim"||j.action==="assign")
+              return !(o.stage==="dong"||o.stage==="cho")||!!o.ship;
+            return false;
+          });
+          if(state.orders.length!==before){
+            lastGood=state.orders.slice();savePoolCache();
+            if(typeof renderPreservingScroll==="function")renderPreservingScroll();
+          }
+        }
+      }catch(err){}
+      scheduleFresh();
+    });
     eventSource.onerror=function(){
       window.__vtShipSseOk=false;
       if(eventSource){eventSource.close();eventSource=null;}

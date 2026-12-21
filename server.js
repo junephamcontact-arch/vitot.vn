@@ -7770,10 +7770,18 @@ async function handleLegacy(req,res,url){
        Ship/Admin/Vận đơn còn lại giữ số cũ tới lượt poll dự phòng. */
     if(req.method==='POST'&&up.status<400
         &&(/^\/api\/ship-pos\/(claim|unclaim|confirm|outcome|bill-photo|proof-captured)$/.test(target.split('?')[0])
-          ||target.split('?')[0]==='/api/vandon/assign'))
+          ||target.split('?')[0]==='/api/vandon/assign')) {
+      const actionPath=target.split('?')[0];
+      const action=actionPath==='/api/vandon/assign'?'assign'
+        :actionPath.replace('/api/ship-pos/','');
+      const assignedIds=action==='assign'&&up.json&&Array.isArray(up.json.assigned)
+        ?up.json.assigned:[];
+      const orderIds=[...new Set((assignedIds.length?assignedIds
+        :(body&&Array.isArray(body.orderIds)?body.orderIds:[body&&body.orderId]))
+        .map(Number).filter(n=>Number.isInteger(n)&&n>0))].slice(0,100);
       shipHubBroadcast('pool-changed',{source:'app',at:new Date().toISOString(),
-        orderId:Number(body&&body.orderId)
-          ||Number(body&&Array.isArray(body.orderIds)&&body.orderIds[0])||null});
+        action,orderId:orderIds[0]||null,orderIds});
+    }
     const j=Object.assign({},up.json||{});
     if(j.error) j.error=cleanAuthError(j.error,'Chưa thực hiện được, đã báo Admin.');
     return sendJson(req,res,up.status,j);
