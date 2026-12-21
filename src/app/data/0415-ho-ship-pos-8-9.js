@@ -434,13 +434,13 @@
 
   /* v82: SSE nhận delta trạng thái từ webhook/poll chung của máy
      chủ. Không còn mỗi Ship poll toàn hồ 15 giây. Delta áp ngay lên
-     thẻ đang hiện; một lượt load tươi gộp sau 600ms lấy thẻ mới/thông
+     thẻ đang hiện; một lượt load tươi gộp sau 150ms lấy thẻ mới/thông
      tin đầy đủ. SSE đứt mới poll dự phòng 15 giây tới khi nối lại;
      màn mở lâu có lượt an toàn 5 phút và khi quay lại tab sau 60s. */
   var eventSource=null,eventRetry=1000,lastLoadAt=Date.now(),refreshTimer=null;
   function scheduleFresh(){
     if(refreshTimer)return;
-    refreshTimer=setTimeout(function(){refreshTimer=null;lastLoadAt=Date.now();load(true);},600);
+    refreshTimer=setTimeout(function(){refreshTimer=null;lastLoadAt=Date.now();load(true);},150);
   }
   function applyStatusDelta(orders){
     var changed=false;

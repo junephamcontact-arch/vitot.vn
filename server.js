@@ -7754,6 +7754,8 @@ async function handleLegacy(req,res,url){
    - Webhook Pancake (một URL/shop) báo ngay, có khóa bí mật riêng.
    - Chưa có webhook: MỘT poll status-only dùng chung cho mọi Ship,
      chỉ chạy khi có ít nhất một màn Ship đang mở; lỗi giãn 10→60s.
+     v41 đo thật: poll 5 giây khi chưa webhook để đơn mới chờ trung
+     bình 2,5 giây thay vì 5 giây; webhook hoạt động vẫn 60 giây.
    - Webhook vừa hoạt động (<10 phút): poll dự phòng giãn 60 giây.
    Delta chỉ là tín hiệu giao diện; claim/confirm vẫn kiểm POS tươi. */
 const shipEventClients = new Set();
@@ -7767,14 +7769,14 @@ function shipHubBroadcast(event, data) {
 }
 function shipHubPollDelay() {
   if (shipHub.failures) return Math.min(60000, 10000 * Math.pow(2, shipHub.failures-1));
-  return Date.now() - shipHub.lastWebhookAt < 10*60*1000 ? 60000 : 10000;
+  return Date.now() - shipHub.lastWebhookAt < 10*60*1000 ? 60000 : 5000;
 }
 function shipHubSchedule(delay) {
   if (shipHub.timer) clearTimeout(shipHub.timer);
   shipHub.timer = null;
   if (!shipEventClients.size) return;
   shipHub.timer = setTimeout(() => { shipHubPoll().catch(()=>{}); },
-    Math.max(250, delay == null ? shipHubPollDelay() : delay) + Math.floor(Math.random()*750));
+    Math.max(250, delay == null ? shipHubPollDelay() : delay) + Math.floor(Math.random()*250));
   shipHub.timer.unref();
 }
 async function shipHubPoll() {
