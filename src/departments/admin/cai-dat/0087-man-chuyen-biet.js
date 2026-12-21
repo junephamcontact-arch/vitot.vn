@@ -660,13 +660,16 @@ function findOrder(code){ return state.orders.filter(function(o){return o.code==
 function findShipOrder(code){ return findOrder(code); }
 function todayOrders(){ return state.orders.filter(function(o){return o.day==="today";}); }
 function dispatchList(){
-  return state.orders.filter(function(o){return o.stage==="dong"||o.stage==="cho";});
+  return state.orders.filter(function(o){return o.stage==="dong"||o.stage==="cho";})
+    .slice().sort(function(a,b){return Number(String(b.code).replace(/\D/g,""))-Number(String(a.code).replace(/\D/g,""));});
 }
 function shipPool(tab){
   var list;
   if(tab==="mine") list=state.orders.filter(function(o){
     return o.ship===MY_SHIP&&(o.stage==="dong"||o.stage==="cho"||o.stage==="sent");});
   else list=state.orders.filter(function(o){return o.stage===tab&&!o.ship;});
+  if(tab==="dong"||tab==="cho") list=list.slice().sort(function(a,b){
+    return Number(String(b.code).replace(/\D/g,""))-Number(String(a.code).replace(/\D/g,""));});
   if(tab==="mine") list=list.slice().sort(function(a,b){
     var ia=state.shipSeq.indexOf(a.code), ib=state.shipSeq.indexOf(b.code);
     return (ia<0?999:ia)-(ib<0?999:ib);

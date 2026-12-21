@@ -242,6 +242,9 @@
     (j.packing||[]).concat(j.waiting||[]).forEach(function(o){
       delete unclaimedIds[String(o.code||o.id||"").replace(/\D/g,"")];
     });saveTombs();
+    /* v68 June: hồ Đang đóng/Chờ chuyển mã đơn cao xuống thấp;
+       Đơn của tôi giữ thứ tự chuyến Ship tự sắp. */
+    pool.sort(function(a,b){return Number(String(b.code).replace(/\D/g,""))-Number(String(a.code).replace(/\D/g,""));});
     var seen={},fresh=[];
     mine.concat(pool).forEach(function(o){
       if(!o.code||seen[o.code])return;seen[o.code]=1;fresh.push(o);
@@ -327,7 +330,10 @@
       if(tab==="mine"&&viewerKind()!=="ship")
         return (state.orders||[]).filter(function(o){
           return !!o.ship&&(o.stage==="dong"||o.stage==="cho"||o.stage==="sent");});
-      return origShipPool(tab);
+      var list=origShipPool(tab);
+      if(tab==="dong"||tab==="cho")list=list.slice().sort(function(a,b){
+        return Number(String(b.code).replace(/\D/g,""))-Number(String(a.code).replace(/\D/g,""));});
+      return list;
     };
     window.shipPool=shipPool;
   }
