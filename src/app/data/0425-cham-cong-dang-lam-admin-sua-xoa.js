@@ -1,7 +1,8 @@
 "use strict";
-/* v2.201226.1 (June 20/12/2026): bảng Chấm công đội chỉ hiện
-   nhân sự ĐÃ VÀO CA và ĐANG LÀM (có giờ vào, chưa có giờ ra).
-   Chưa vào ca / đã ra ca / nghỉ không nằm trong bảng này.
+/* v2.201226.39 (June 21/12/2026): bảng Chấm công hôm nay của
+   quản lí giữ cả người ĐÃ RA CA tới hết ngày, kèm vào/ra, trạng
+   thái, vị trí và lỗi/cờ gian lận để đối chiếu. Chưa chấm lượt
+   nào hôm nay thì không nằm trong bảng này.
    Admin có icon bút từng dòng để sửa giờ vào/ra hoặc xóa từng
    lượt; mọi sửa/xóa bắt lý do + xác nhận lần cuối, gọi backend
    thật, backend ghi nhật ký + báo nhân viên + tính lại cờ. */
@@ -110,10 +111,21 @@
         a.out=row.out||"";
         a.mode=modeLabelOf(row.mode||a.mode);
         a.elapsedMin=row.elapsedMin;
+        a.workMin=row.workMin;
+        a.shiftLabel=row.shiftLabel||"";
+        a.loc=row.location||a.loc||"";
+        a.locLines=row.locLines||[];
+        a.err=row.error||a.err||"";
+        a.errLines=row.errLines||[];
+        a.flag=a.err||a.flag||"";
+        a.openFlags=row.openFlags||0;
+        a.evidence=row.evidence||[];
+        a.flags=row.flags||[];
       }
     }
-    a.st=a.in&&!a.out?"Đang làm":a.out?"Đã hoàn thành":"Chưa vào ca";
-    a.tone=a.in&&!a.out?"green":a.out?"blue":"amber";
+    a.st=a.in&&a.out?"Đã ra ca":a.in?"Đang làm":a.out?"Thiếu giờ vào":"Chưa vào ca";
+    a.cat=a.in&&a.out?"hoan-thanh":a.in?"dang-lam":a.out?"thieu-vao":"chua-vao";
+    a.tone=a.in&&a.out?"blue":a.in?"green":"amber";
     return a;
   }
   function loadWorking(force){
@@ -152,6 +164,12 @@
         return null;
       });
   }
+  function durationLabel(min){
+    min=Math.max(0,Math.round(Number(min)||0));
+    if(!min)return "0 phút";
+    var h=Math.floor(min/60),m=min%60;
+    return h?(h+" giờ"+(m?" "+m+" phút":"")):(m+" phút");
+  }
   function workingRows(){
     loadWorking(false);
     var people=rosterPeople();
@@ -162,25 +180,32 @@
         if(!byName[p.name])byName[p.name]=p;
       });
       return cache.rows.filter(function(r){
-        return r&&r.name&&r.in&&!r.out&&r.dept!=="ship";
+        return r&&r.name&&(r.in||r.out)&&r.dept!=="ship";
       }).map(function(r){
         var p=byKey[(r.dept||"")+"|"+r.name]||byName[r.name]
           ||{name:r.name,dept:r.dept||scopeDept(),
             role:r.role||r.boPhan||"",mode:modeLabelOf(r.mode),
-            in:r.in,out:"",flag:""};
+            in:r.in,out:r.out||"",flag:""};
         var a=attendanceOf(p);
-        /* Dòng backend hôm nay là chuẩn: không để lệch mã bộ phận
-           (ketoanth/ketoan-th, quantri/admin...) làm mất giờ vào. */
-        a.in=r.in||a.in; a.out=r.out||"";
+        /* Dòng backend hôm nay là chuẩn, kể cả đã ra ca: không để
+           lệch mã bộ phận làm mất lượt chấm. */
+        a.in=r.in||""; a.out=r.out||"";
         a.mode=modeLabelOf(r.mode||a.mode);
-        a.elapsedMin=r.elapsedMin;
-        a.st="Đang làm"; a.tone="green";
+        a.elapsedMin=r.elapsedMin; a.workMin=r.workMin;
+        a.shiftLabel=r.shiftLabel||a.shiftLabel||"";
+        a.loc=r.location||a.loc||""; a.locLines=r.locLines||[];
+        a.err=r.error||""; a.errLines=r.errLines||[];
+        a.flag=a.err; a.openFlags=r.openFlags||0;
+        a.evidence=r.evidence||[]; a.flags=r.flags||[];
+        a.st=a.in&&a.out?"Đã ra ca":a.in?"Đang làm":"Thiếu giờ vào";
+        a.cat=a.in&&a.out?"hoan-thanh":a.in?"dang-lam":"thieu-vao";
+        a.tone=a.in&&a.out?"blue":a.in?"green":"amber";
         return {p:p,a:a};
-      }).filter(function(x){return x.a.in&&!x.a.out;});
+      }).filter(function(x){return x.a.in||x.a.out;});
     }
     return people.map(function(p){
       return {p:p,a:attendanceOf(p)};
-    }).filter(function(x){return x.a.in&&!x.a.out;});
+    }).filter(function(x){return x.a.in||x.a.out;});
   }
   function deptLabelOf(p){
     if(typeof WS_DEPT_LBL!=="undefined"&&WS_DEPT_LBL[p.dept])
@@ -192,6 +217,8 @@
     if(!canSeeTeam())return "";
     var list=workingRows();
     var admin=canAdmin();
+    var workingCount=list.filter(function(x){return x.a.cat==="dang-lam";}).length;
+    var completedCount=list.filter(function(x){return x.a.cat==="hoan-thanh";}).length;
     var rows=list.map(function(x){
       var p=x.p,a=x.a,open=state.wsOpen===personKey(p);
       var wc=null;
@@ -212,16 +239,20 @@
           typeof modeTone==="function"&&typeof wsModeKey==="function"
             ?modeTone(wsModeKey(a.mode))
             :(a.mode==="Online"?"blue":"green")),"dt-center")
-        +dtCell("Ca đăng kí",esc(wc&&wc.regLabel?wc.regLabel:"—"),
+        +dtCell("Ca đăng kí",esc(a.shiftLabel||(wc&&wc.regLabel)||"—"),
           "dt-center")
-        +dtCell("Vào ca",esc(a.in),"dt-center")
-        +dtCell("Ra ca","—","dt-center")
-        +dtCell("Tính công / Dư","Đang làm","dt-center")
-        +dtCell("Trạng thái",pill("Đang làm","green"),"dt-center")
-        +dtCell("Vị trí",a.gps&&a.gps.lines?a.gps.lines.map(function(l){
+        +dtCell("Vào ca",esc(a.in||"—"),"dt-center")
+        +dtCell("Ra ca",esc(a.out||"—"),"dt-center")
+        +dtCell("Tính công / Dư",esc(a.out
+          ?durationLabel(a.workMin!=null?a.workMin:a.elapsedMin)
+          :"Đang làm · "+durationLabel(a.elapsedMin)),"dt-center")
+        +dtCell("Trạng thái",pill(a.st,a.tone),"dt-center")
+        +dtCell("Vị trí",locLines.length?locLines.map(function(l){
             return '<span class="loc-line">'+esc(l)+'</span>';
           }).join(""):esc(a.loc||"—"),"dt-left dt-wrap loc-cell")
-        +dtCell("Lỗi",esc(a.flag||"—"),"dt-left dt-wrap")
+        +dtCell("Lỗi",errText?errText.split("\n").map(function(l){
+            return '<span class="loc-line">'+esc(l)+'</span>';
+          }).join(""):"—","dt-left dt-wrap")
         +(admin?dtActsCell(acts):"")
         +'</tr>';
     }).join("");
@@ -233,26 +264,31 @@
     if(admin)cols.push(["Thao tác"]);
     var h='<div data-vt-working-att="1">'
       +dtPanel("clock","green",title||"Chấm công hôm nay",
-        pill(list.length+" đang làm","green"),
+        pill(workingCount+" đang làm · "+completedCount+" đã ra ca",
+          workingCount?"green":"blue"),
         listSearchHTML("Tìm theo tên tài khoản…")
         +dtPagedWrap(dtTable("Bảng chấm công hôm nay",
-          cols,rows),"Chưa có ai đang làm"))
+          cols,rows),"Hôm nay chưa có lượt chấm công"))
       +'</div>';
     var cur=list.filter(function(x){
       return personKey(x.p)===state.wsOpen;
     })[0];
     if(cur){
       var p=cur.p,a=cur.a;
-      h+=ktDetailPanel(p.name+" · "+deptLabelOf(p),"Đang làm",[
+      h+=ktDetailPanel(p.name+" · "+deptLabelOf(p),a.st,[
         ["Tên tài khoản",p.name],
         ["Bộ phận",deptLabelOf(p)],
         ["Vai trò",p.role||"—"],
         ["Hình thức hôm nay",a.mode],
-        ["Vào ca",a.in],
-        ["Ra ca","Chưa ra ca"],
-        ["Trạng thái","Đang làm"],
-        ["Vị trí",a.loc||"—"],
-        ["Lỗi / ghi chú",a.flag||"Không có"]]);
+        ["Ca đăng kí",a.shiftLabel||"—"],
+        ["Vào ca",a.in||"—"],
+        ["Ra ca",a.out||"Chưa ra ca"],
+        ["Giờ làm",a.out?durationLabel(a.workMin!=null?a.workMin:a.elapsedMin)
+          :"Đang làm · "+durationLabel(a.elapsedMin)],
+        ["Trạng thái",a.st],
+        ["Vị trí",(a.locLines&&a.locLines.length
+          ?a.locLines.join("\n"):a.loc)||"—"],
+        ["Lỗi / cờ gian lận",a.err||a.flag||"Không có"]]);
       if(admin)h+='<div class="row-actions" style="margin-top:10px">'
         +actBtn(["Sửa chấm công của "+p.name,"att-admin-edit",
           personKey(p),"primary","edit"],true)+'</div>';
@@ -290,17 +326,21 @@
     if(nextOut)state.commonAttOut[key]=nextOut;
     else delete state.commonAttOut[key];
     if(cache.rows){
+      var oldRow=cache.rows.filter(function(r){
+        return r.name===p.name&&(!r.dept||r.dept===p.dept);
+      })[0]||{};
       cache.rows=cache.rows.filter(function(r){
         return !(r.name===p.name&&(!r.dept||r.dept===p.dept));
       });
-      if(nextIn&&!nextOut)cache.rows.push({
-        name:p.name,dept:p.dept,role:p.role||"",
-        mode:p.mode||"Offline",in:nextIn,out:""});
+      if(nextIn||nextOut)cache.rows.push(Object.assign({},oldRow,{
+        name:p.name,dept:p.dept,role:p.role||oldRow.role||"",
+        mode:oldRow.mode||p.mode||"Offline",in:nextIn,out:nextOut,
+        status:nextIn&&nextOut?"completed":nextIn?"working":"missing_in"}));
       cache.at=Date.now();
     }
     if(authUser().name===p.name){
       state.attendanceIn=!!(nextIn&&!nextOut);
-      state.checkedOut=!!nextOut;
+      state.checkedOut=!!(nextIn&&nextOut);
     }
   }
   function refreshAfterSave(){
@@ -342,7 +382,7 @@
       +'và lý do; nhân viên nhận thông báo.</p>';
     openModal("Sửa chấm công · "+p.name,
       deptLabelOf(p)+(p.role?" · "+p.role:"")
-        +" · "+dateLabel(todayIso())+" · đang làm",
+        +" · "+dateLabel(todayIso())+" · "+a.st.toLowerCase(),
       fields.map(fieldHTML).join("")+deleteActs,
       "Tiếp tục xác nhận",function(){
         var v=readForm(fields);
@@ -516,7 +556,8 @@
   }
 
   /* Bảng đang mở thì làm mới nhẹ 20 giây để người vừa vào/ra ca
-     tự hiện/biến mất; không gọi khi tab ẩn hoặc đang mở hộp sửa. */
+     cập nhật tại chỗ; đã ra ca vẫn giữ tới hết ngày. Không gọi
+     khi tab ẩn hoặc đang mở hộp sửa. */
   var lastWorkingPoll=0;
   setInterval(function(){
     if(document.hidden||!canSeeTeam())return;
