@@ -1,0 +1,38 @@
+/* v2.201226.79 (June 21/12/2026): gợi ý sản phẩm phải có thanh
+   kéo xuống để tìm. Thanh cuộn toàn app đang ẩn (0071), riêng
+   menu sản phẩm hiện thanh kéo rõ; vuốt dọc trong menu là cuộn
+   danh sách, không chọn sản phẩm. */
+.prod-menu{
+  overflow-y:auto!important;
+  overflow-x:hidden!important;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  touch-action:pan-y;
+  scrollbar-width:thin!important;
+  scrollbar-color:var(--primary,#1F6B2E) var(--surface-3,#eef3ee)!important;
+  scrollbar-gutter:stable;
+}
+.prod-menu::-webkit-scrollbar{
+  width:8px!important;
+  height:auto!important;
+  display:block!important;
+}
+.prod-menu::-webkit-scrollbar-track{
+  background:var(--surface-3,#eef3ee);
+  border-radius:99px;
+}
+.prod-menu::-webkit-scrollbar-thumb{
+  background:var(--primary,#1F6B2E);
+  border-radius:99px;
+  min-height:44px;
+}
+.prod-option{
+  touch-action:pan-y;
+  -webkit-tap-highlight-color:transparent;
+  user-select:none;
+  -webkit-user-select:none;
+}
+@media (max-width:767px){
+  .prod-menu{max-height:min(52dvh,340px)}
+  .prod-option{min-height:52px}
+}

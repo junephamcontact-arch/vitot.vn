@@ -815,14 +815,16 @@
           if(!slip||!/^[A-Z]{2}-/.test(String(slip.id))){
             toast("err","Phiếu này chưa có mã Neon — tải lại lịch sử phiếu");return;
           }
-          openModal("Hủy phiếu "+slip.id,"Nhập lý do hủy phiếu",
-            fieldHTML(["reason","Lý do hủy","textarea","","",1]),"Hủy phiếu",function(){
-              var v=readForm([["reason","Lý do","textarea","","",1]]);
-              if(!v){toast("err","Chưa nhập lý do");return;}
+          openModal("Xóa phiếu "+slip.id,
+            "Xóa mềm giữ vết để đối soát, tồn được hoàn lại. Bắt buộc nhập lý do xóa.",
+            fieldHTML(["reason","Lý do xóa","textarea","","Ví dụ: tạo nhầm, trùng phiếu, sai số lượng…",1]),"Xóa phiếu",function(){
+              var v=readForm([["reason","Lý do xóa","textarea","","",1]]);
+              var reason=v?String(v.reason||"").trim():"";
+              if(!reason){toast("err","Chưa nhập lý do xóa");return;}
               closeModal();
-              api("/api/legacy/kho/slips/void",{code:slip.id,reason:v.reason})
-              .then(function(){toast("ok","Đã hủy phiếu "+slip.id);reloadAll("kho");})
-              .catch(function(e){err(e,"Chưa hủy được phiếu");});
+              api("/api/legacy/kho/slips/void",{code:slip.id,reason:reason})
+              .then(function(){toast("ok","Đã xóa phiếu "+slip.id);reloadAll("kho");})
+              .catch(function(e){err(e,"Chưa xóa được phiếu");});
             });
           return;
         }

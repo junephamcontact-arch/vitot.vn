@@ -828,25 +828,66 @@ document.addEventListener("focusin",function(e){
   }
   if(input) comboRenderMenu(input.closest("[data-prod-combo]"),true);
 });
+/* v2.201226.79 June: Kho chạm gợi ý sản phẩm là chọn ngay, quá
+   nhạy khi muốn kéo xuống tìm. Chỉ chọn ở pointerup nếu ngón tay
+   gần như đứng yên; kéo quá 10px hoặc trình duyệt hủy cử chỉ để
+   cuộn menu thì không chọn. Click bàn phím/chương trình vẫn chọn. */
+var comboPointer=null,comboPointerSelectedAt=0;
+function comboSelectOption(option){
+  if(!option)return false;
+  var combo=option.closest("[data-prod-combo]");
+  if(!combo)return false;
+  var value=option.getAttribute("data-prod-option");
+  var opt=comboOptions(combo).filter(function(o){
+    return o.value===value;
+  })[0];
+  if(!opt)return false;
+  comboSelect(combo,opt,true);
+  return true;
+}
 document.addEventListener("pointerdown",function(e){
   if(!e.target.closest) return;
   var option=e.target.closest("[data-prod-option]");
   if(option){
-    e.preventDefault();
-    var combo=option.closest("[data-prod-combo]");
-    var value=option.getAttribute("data-prod-option");
-    var opt=comboOptions(combo).filter(function(o){
-      return o.value===value;
-    })[0];
-    if(opt) comboSelect(combo,opt,true);
+    comboPointer={id:e.pointerId,option:option,
+      x:e.clientX,y:e.clientY,at:Date.now(),moved:false};
     return;
   }
   var combo2=e.target.closest("[data-prod-combo]");
   if(!combo2) comboCloseAll(null);
 },true);
+document.addEventListener("pointermove",function(e){
+  if(!comboPointer||e.pointerId!==comboPointer.id)return;
+  if(Math.hypot(e.clientX-comboPointer.x,
+      e.clientY-comboPointer.y)>10)
+    comboPointer.moved=true;
+},true);
+document.addEventListener("pointerup",function(e){
+  if(!comboPointer||e.pointerId!==comboPointer.id)return;
+  var tap=comboPointer;comboPointer=null;
+  var option=e.target&&e.target.closest
+    ?e.target.closest("[data-prod-option]"):null;
+  if(!tap.moved&&Date.now()-tap.at<800
+      &&option===tap.option&&document.contains(tap.option)){
+    e.preventDefault();
+    if(comboSelectOption(tap.option))
+      comboPointerSelectedAt=Date.now();
+  }
+},true);
+document.addEventListener("pointercancel",function(e){
+  if(comboPointer&&e.pointerId===comboPointer.id)
+    comboPointer=null;
+},true);
 document.addEventListener("click",function(e){
   if(!e.target.closest
       ||document.body.classList.contains("cfg-text-on")) return;
+  var option=e.target.closest("[data-prod-option]");
+  if(option){
+    e.preventDefault();
+    if(Date.now()-comboPointerSelectedAt>=700)
+      comboSelectOption(option);
+    return;
+  }
   var clear=e.target.closest("[data-prod-clear]");
   if(clear){
     e.preventDefault();
