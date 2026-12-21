@@ -36,6 +36,7 @@ function holdShipOrder(o,viaScan){
 }
 function openShipConfirmPhoto(o){
   if(!o||o.ship!==MY_SHIP||o.stage==="done"||o.stage==="sent") return;
+  if(window.vitotOpenShipProofPhoto){window.vitotOpenShipProofPhoto(o);return;}
   var proof={done:false,url:""};
   var body='<div class="d-row"><span>Khách</span><b>'+esc(o.cust)+' · '+esc(o.phone)+'</b></div>'
     +'<div class="d-row"><span>COD cần thu</span><b>'+esc(fmtMoney(o.cod))+(o.paid?" · khách đã thanh toán":"")+'</b></div>'
@@ -46,7 +47,7 @@ function openShipConfirmPhoto(o){
     +'<input type="file" id="proofCaptureInput" accept="image/*" capture="environment" hidden>'
     +'<input type="file" id="proofUploadInput" accept="image/*" hidden>';
   openModal("Chụp ảnh đơn hàng "+o.code,
-    "Có mạng chụp xong mở luôn 4 nút xác nhận POS — mất kết nối chờ gắn ảnh xong",
+    "Chụp xong mở luôn 4 nút xác nhận — ảnh lưu nền, không xác nhận lưu ảnh",
     body,"Đóng",function(){
       if(!proof.done){ closeModal(); return; }
       o.photo=true; o.picked=true; state.shipTab="mine"; /* POS 2 mới hiện Đã nhận */
@@ -67,20 +68,16 @@ function openShipConfirmPhoto(o){
   function onFile(input){
     var file=input.files&&input.files[0]; if(!file) return;
     if(file.type&&file.type.indexOf("image/")!==0){ toast("err","Ảnh chưa đúng định dạng, chụp hoặc tải ảnh khác"); return; }
-    if(proof.url) URL.revokeObjectURL(proof.url);
-    proof.url=URL.createObjectURL(file); proof.done=true;
-    /* v2.201226.12: có mạng chụp xong mở luôn 4 nút, ảnh tải nền;
-       mất kết nối khóa tới khi ảnh gắn Drive/Neon xong. */
-    var proofOnline=typeof navigator==="undefined"||navigator.onLine!==false;
+    proof.done=true;
+    /* v47 June: chụp xong đóng hộp, hiện 4 nút ngay; không xem
+       lại/chụp lại/xác nhận lưu ảnh, ảnh nền lỗi không khóa. */
     o.photo=true; o.picked=true; o.proofPending=true;
     o.proofAttachRequired=false; o.proofConnectionLost=false;
     o.proofRequired=false; o.resultReady=true;
-    $("proofBox").className="photo-box done";
-    $("proofInner").innerHTML='<img class="proof-preview" src="'+proof.url+'" alt="Ảnh đơn hàng '+esc(o.code)+'">'
-      +'<div>Đã có ảnh đơn hàng</div>'
-      +'<div class="proof-actions"><button type="button" class="btn tinted sm" id="proofCapture">'+ic("camera")+'Chụp lại</button>'
-      +'<button type="button" class="btn gray sm" id="proofUpload">'+ic("img")+'Tải ảnh khác</button></div>';
-    bindProofButtons();
+    o.proofAt=o.proofAt||new Date().toISOString();
+    state.shipTab="mine";
+    closeModal(); renderScreen();
+    toast("ok","Đã chụp ảnh đơn "+o.code+" — 4 nút xác nhận đã mở");
   }
   bindProofButtons();
   $("proofCaptureInput").addEventListener("change",function(){ onFile(this); });

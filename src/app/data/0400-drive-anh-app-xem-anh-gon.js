@@ -487,6 +487,10 @@
     if(!input||input.type!=="file"||!input.files||!input.files[0])return;
     if(!/image\//.test(input.files[0].type||""))return;
     if(input.id==="cfgImportFile")return;
+    /* v47 June: ảnh Ship chụp xong mở 4 nút ngay, tải nền riêng
+       ở 0426. Handler chung không tải trùng, không hiện khay
+       Đang lưu/Chưa lưu được bắt Ship xác nhận lưu ảnh. */
+    if(/^(vtShipProof(Capture|Upload)Input|proof(Capture|Upload)Input)$/.test(input.id||""))return;
     var kind=detectKind(input);
     var title=(document.getElementById("modalTitle")||{}).textContent||"";
     var ref=(title.match(/[A-Z]{2,}-[\w-]+|\d{5,}/)||[])[0]||"";

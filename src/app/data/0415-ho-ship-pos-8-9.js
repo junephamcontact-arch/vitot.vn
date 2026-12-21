@@ -63,9 +63,8 @@
       /* v26 June: ĐÃ GỬI HÀNG (2) bỏ chặn ảnh — nút đã hiện là xác nhận được. */
       proofRequired:Number(o.status)===2?false:!!o.proofRequired,
       proofPending:!!o.proofPending,
-      /* v2.201226.12: thẻ máy chủ còn chờ gắn ảnh mà phiên này
-         không có lượt tải đang chạy (tải lại trang/mất kết nối)
-         thì khóa xác nhận tới khi ảnh gắn Drive/Neon xong. */
+      /* v47 June: ảnh còn chờ gắn nền vẫn hiện 4 nút,
+         nền lỗi/mất mạng không khóa xác nhận. */
       proofAttachRequired:false,
       proofConnectionLost:false,
       resultReady:Number(o.status)===2||!!o.resultReady||!!o.proofPending||!!o.proofAt,proofAt:o.proofAt||"",

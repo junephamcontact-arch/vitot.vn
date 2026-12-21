@@ -175,12 +175,9 @@
   }
 
 
-  /* v2.201226.8 + v2.201226.12 (June 20/12/2026):
-     - Có mạng: Giữ đơn chụp ảnh là mở luôn 4 nút xác nhận POS,
-       ảnh nén + tải Drive/Neon nền gắn sau.
-     - Mất kết nối lúc chụp hoặc trong lúc tải ảnh: KHÓA 4 nút,
-       giữ ảnh trong phiên, tự gửi lại khi có mạng; chỉ mở lại
-       khi bill-photo xác nhận ảnh đã lưu Drive + gắn Neon.
+  /* v47 June chốt: Giữ đơn chụp ảnh xong hiện 4 nút NGAY,
+     không xác nhận lưu ảnh. Ảnh nén + tải Drive/Neon nền;
+     mất mạng/nền lỗi tự gửi lại, không khóa/mất nút.
      Quét trực tiếp không qua đây. */
   var proofPendingJobs={};
   function proofOnline(){return typeof navigator==="undefined"||navigator.onLine!==false;}
@@ -254,7 +251,7 @@
           job.signalRunning=false;
           if(!current()||job.attached)return true;
           if(proofConnError(e)){
-            /* Chưa tới máy chủ: khóa, chờ ảnh gắn xong (upload
+            /* Chưa tới máy chủ: không khóa nút, chờ ảnh gắn xong (upload
                thành công tự mở) hoặc tín hiệu gửi lại khi có mạng. */
             proofLock(o,job,true);
             waitOnlineOr(8000).then(function(){
@@ -315,7 +312,7 @@
         job.uploadRunning=false;
         if(!current())throw e;
         if(proofConnError(e)){
-          /* Mất kết nối: khóa xác nhận, giữ ảnh, tự gửi lại khi
+          /* Mất kết nối: giữ 4 nút, giữ ảnh, tự gửi lại khi
              có mạng (online event đánh thức ngay), giãn dần
              1,5s -> 4s -> 8s -> 15s, không bỏ cuộc sau 3 lần. */
           job.attempt++;
@@ -328,11 +325,12 @@
               return uploadLoop();
             });
         }
-        /* Lỗi máy chủ không phải mất kết nối: vẫn khóa tới khi
-           gắn được ảnh; Ship chụp lại hoặc báo Admin. */
-        job.uploadFailed=true;
+        /* Lỗi máy chủ không phải mất kết nối: ảnh chờ nền,
+           4 nút vẫn dùng được, không bắt chụp/xác nhận lại. */
+        job.uploadFailed=true;o.proofUploadFailed=true;
         proofLock(o,job,false);
-        toast("err","Ảnh đơn "+code+" đang chờ lưu nền — nút xác nhận vẫn dùng được");
+        o.proofPending=true;o.resultReady=true;o.proofRequired=false;
+        toast("info","Ảnh đơn "+code+" đang chờ lưu nền — 4 nút xác nhận vẫn dùng được");
         render();
         throw e;
       });
@@ -386,15 +384,24 @@
       var f=input.files&&input.files[0];if(!f)return;
       if(f.type&&f.type.indexOf("image/")!==0){
         toast("err","Ảnh chưa đúng định dạng, chụp hoặc tải ảnh khác");return;}
-      var online=proofOnline();
-      startShipProofBackground(o,f);
+      /* v47 June chốt: chụp xong hiện 4 nút NGAY, không xem lại/
+         xác nhận lưu ảnh. Mở nút trước, ảnh chạy nền; nền lỗi
+         cũng không khóa/mất nút. */
+      o.photo=true;o.picked=true;o.proofPending=true;
+      o.proofAttachRequired=false;o.proofConnectionLost=false;
+      o.proofRequired=false;o.resultReady=true;
+      o.proofAt=o.proofAt||new Date().toISOString();
+      try{startShipProofBackground(o,f);}catch(_e){
+        o.proofPending=true;o.resultReady=true;o.proofRequired=false;
+      }
       closeModal();render();
-      toast("ok","Đã chụp ảnh đơn "+o.code+" — 4 nút xác nhận đã mở, ảnh đang lưu nền");
+      toast("ok","Đã chụp ảnh đơn "+o.code+" — 4 nút xác nhận đã mở");
     }
     bind();
     document.getElementById("vtShipProofCaptureInput").addEventListener("change",function(){onFile(this);});
     document.getElementById("vtShipProofUploadInput").addEventListener("change",function(){onFile(this);});
   }
+  window.vitotOpenShipProofPhoto=openShipProofPhoto;
 
   /* ---------- SHIP: Ví tiền + Ảnh bill đọc Neon Ship ---------- */
   var shipDataAt=0;

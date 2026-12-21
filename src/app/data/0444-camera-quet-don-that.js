@@ -1,5 +1,5 @@
 "use strict";
-/* v2.201226.46 (June 21/12/2026): camera quét đơn không hoạt động.
+/* v2.201226.47 (June 21/12/2026): camera quét đơn không hoạt động.
    Gốc: lớp hồ Ship ghi đè openScan thành khung ảnh giả + nhập tay;
    lớp quét cũ bấm Mở camera chỉ xin quyền rồi dừng stream ngay,
    không hiển thị video và không giải mã QR/mã vạch.
@@ -32,7 +32,7 @@
     if(libPromise)return libPromise;
     libPromise=new Promise(function(resolve,reject){
       var s=document.createElement("script");
-      s.src="/assets/vendor/zxing-browser.min.js?v=v2.201226.46";
+      s.src="/assets/vendor/zxing-browser.min.js?v=v2.201226.47";
       s.async=true;
       s.onload=function(){
         if(window.ZXingBrowser)resolve();
