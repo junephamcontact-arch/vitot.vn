@@ -2063,13 +2063,13 @@ async function weighReturnLine(l, actor, reason, opts) {
 /* Đọc số cân từ ảnh bằng Gemini (khóa CHỈ ở env server GEMINI_API_KEY,
    không lộ ra client; GEMINI_API_BASE/GEMINI_MODEL để đổi nhà cung
    cấp/mock harness). Luật cứng: máy chỉ điền sẵn, người chốt — lỗi/
-   chưa cấu hình trả ok:false để client báo rõ lý do + nhập tay.
+   chưa cấu hình trả ok:false để client báo Admin/chụp lại; June chốt không nhập tay.
    v3.13 NGUYÊN NHÂN máy không đọc được: model mặc định cũ
    gemini-2.0-flash đã bị Google tắt 01/06/2026, gọi generateContent
    trả 404 "no longer available" và lỗi bị nuốt thành thông báo chung.
    Nay dùng model Flash hiện hành + dự phòng lần lượt, lỗi phân loại
    tiếng Việt rõ (khóa sai/hết hạn mức/model không còn/mạng treo). */
-const GEMINI_DEFAULT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash']; /* v73: chỉ model đã kiểm chứng thật 21/12/2026 (lite đọc đúng 0,890/0,435 conf 0,99/0,95); model chưa chứng minh gây chuỗi timeout dài */
+const GEMINI_DEFAULT_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-3.5-flash']; /* v77 June không cho nhập tay: lite kiểm chứng thật 21/12 đọc đúng 3/3 ảnh 0,890/1,765/0,435 conf 0,99; model dự phòng chỉ chạy khi model trước lỗi/độ tin cậy thấp, flash thường hay 503 nên để cuối */
 function geminiModels() {
   const env = String(process.env.GEMINI_MODEL || '').split(',').map(x => x.trim()).filter(Boolean);
   return [...new Set([...env, ...GEMINI_DEFAULT_MODELS])];
@@ -2078,16 +2078,16 @@ function geminiClassify(status, text) {
   let msg = '', gstatus = '';
   try { const j = JSON.parse(text || '{}'); msg = String((j.error && j.error.message) || ''); gstatus = String((j.error && j.error.status) || ''); } catch {}
   const hay = (msg + ' ' + gstatus).toLowerCase();
-  if (status === 400 && /api key|api_key|key not valid|invalid.*key/.test(hay)) return { reason: 'invalid_key', fatal: true, message: 'Khóa Gemini không hợp lệ — Admin kiểm tra lại GEMINI_API_KEY trên Render, Kho nhập tay số kg giúp nhé.' };
-  if (status === 401 || status === 403) return { reason: 'invalid_key', fatal: true, message: 'Khóa Gemini bị từ chối (sai khóa hoặc chưa bật quyền) — Admin kiểm tra lại trên Render, Kho nhập tay số kg giúp nhé.' };
-  if (status === 404 || /no longer available|not found|not supported/.test(hay)) return { reason: 'model_unavailable', message: 'Model đọc số không còn khả dụng — app đang thử model dự phòng, Kho nhập tay nếu vẫn không đọc được.' };
-  if (status === 429 || /quota|rate limit|resource_exhausted/.test(hay)) return { reason: 'quota', message: 'Gemini hết hạn mức đọc số lúc này — Kho nhập tay số kg giúp nhé.' };
-  if (status >= 500) return { reason: 'gemini_server', message: 'Máy chủ Gemini đang lỗi — Kho nhập tay số kg giúp nhé.' };
-  return { reason: 'gemini_error', message: 'Đọc số tự động lỗi (mã ' + status + ') — Kho nhập tay số kg giúp nhé.' };
+  if (status === 400 && /api key|api_key|key not valid|invalid.*key/.test(hay)) return { reason: 'invalid_key', fatal: true, message: 'Khóa Gemini không hợp lệ — Admin kiểm tra lại GEMINI_API_KEY trên Render rồi Kho chụp lại.' };
+  if (status === 401 || status === 403) return { reason: 'invalid_key', fatal: true, message: 'Khóa Gemini bị từ chối (sai khóa hoặc chưa bật quyền) — Admin kiểm tra lại trên Render rồi Kho chụp lại.' };
+  if (status === 404 || /no longer available|not found|not supported/.test(hay)) return { reason: 'model_unavailable', message: 'Model đọc số không còn khả dụng — app đang thử model dự phòng.' };
+  if (status === 429 || /quota|rate limit|resource_exhausted/.test(hay)) return { reason: 'quota', message: 'Gemini hết hạn mức đọc số lúc này — app tự thử lại, chưa được thì báo Admin.' };
+  if (status >= 500) return { reason: 'gemini_server', message: 'Máy chủ Gemini đang lỗi — app tự thử lại.' };
+  return { reason: 'gemini_error', message: 'Đọc số tự động lỗi (mã ' + status + ') — app tự thử lại.' };
 }
 async function geminiGenerate(parts, generationConfig, opts) {
   const key = String(process.env.GEMINI_API_KEY || '').trim();
-  if (!key) return { ok: false, configured: false, reason: 'not_configured', message: 'Chưa cấu hình đọc số tự động (thiếu GEMINI_API_KEY trên Render) — nhập tay số kg giúp nhé.' };
+  if (!key) return { ok: false, configured: false, reason: 'not_configured', message: 'Chưa cấu hình đọc số tự động (thiếu GEMINI_API_KEY trên Render) — báo Admin, không nhập tay.' };
   const base = String(process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
   const models = (opts && opts.models && opts.models.length) ? opts.models : geminiModels();
   let last = null;
@@ -2110,12 +2110,12 @@ async function geminiGenerate(parts, generationConfig, opts) {
     } catch (e) {
       const timeout = /Hết thời gian chờ|timeout|ETIMEDOUT/i.test(String(e && e.message || ''));
       last = { ok: false, configured: true, model, models, reason: timeout ? 'timeout' : 'network',
-        message: timeout ? 'Đọc số tự động quá lâu (mạng/Gemini treo) — Kho nhập tay số kg giúp nhé.'
-                         : 'Không kết nối được Gemini — Kho nhập tay số kg giúp nhé.' };
+        message: timeout ? 'Đọc số tự động quá lâu (mạng/Gemini treo) — app tự thử lại.'
+                         : 'Không kết nối được Gemini — app tự thử lại.' };
     }
   }
-  if (last && last.reason === 'model_unavailable') last.message = 'Các model đọc số đều không khả dụng — báo Admin bấm Kiểm tra đọc số, Kho nhập tay số kg giúp nhé.';
-  return last || { ok: false, configured: true, reason: 'gemini_error', message: 'Đọc số tự động đang lỗi — nhập tay số kg giúp nhé.' };
+  if (last && last.reason === 'model_unavailable') last.message = 'Các model đọc số đều không khả dụng — báo Admin bấm Kiểm tra đọc số.';
+  return last || { ok: false, configured: true, reason: 'gemini_error', message: 'Đọc số tự động đang lỗi — app tự thử lại, chưa được thì chụp lại.' };
 }
 async function weighGeminiTest() {
   const out = await geminiGenerate(
@@ -2127,14 +2127,14 @@ async function weighGeminiTest() {
 }
 async function weighReadScale(input) {
   if (!String(process.env.GEMINI_API_KEY || '').trim())
-    return { ok: false, configured: false, reason: 'not_configured', message: 'Chưa cấu hình đọc số tự động (thiếu GEMINI_API_KEY trên Render) — nhập tay số kg giúp nhé.' };
+    return { ok: false, configured: false, reason: 'not_configured', message: 'Chưa cấu hình đọc số tự động (thiếu GEMINI_API_KEY trên Render) — báo Admin, không nhập tay.' };
   const rawList = Array.isArray(input) ? input : [input];
   const images = [];
   for (const item of rawList.slice(0, 3)) {
     const m = String(item || '').match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
     if (m) images.push({ mime: m[1].toLowerCase(), data: m[2].replace(/\s/g, '') });
   }
-  if (!images.length) return { ok: false, reason: 'bad_image', message: 'Ảnh không đúng định dạng — chụp lại hoặc nhập tay số kg giúp nhé.' };
+  if (!images.length) return { ok: false, reason: 'bad_image', message: 'Ảnh không đúng định dạng — chụp lại ảnh cân.' };
   /* v76: client gửi ảnh cắt ô TRỌNG LƯỢNG phóng to trước, ảnh
      toàn cảnh cuối. Prompt nói rõ thứ tự để Gemini không đọc
      đơn giá/thành tiền và không bị hàng đỏ trên cân gây nhiễu. */
@@ -2151,7 +2151,7 @@ async function weighReadScale(input) {
       value: { type: ['number', 'null'] }, unit: { type: 'string', enum: ['kg', 'g'] },
       confidence: { type: 'number', minimum: 0, maximum: 1 } },
       required: ['value', 'unit', 'confidence'] } };
-  let last = null;
+  let last = null; const candidates = [];
   for (const model of geminiModels()) {
     const out = await geminiGenerate(parts, cfg, { models: [model] });
     if (!out.ok) { last = out; if (out.reason === 'invalid_key' || out.reason === 'not_configured') return out; continue; }
@@ -2159,28 +2159,31 @@ async function weighReadScale(input) {
     let parsed = null;
     try { parsed = jm ? JSON.parse(jm[0]) : null; } catch {}
     if (!parsed) {
-      last = { ok: false, configured: true, model: out.model, reason: 'unreadable', message: 'Chưa đọc chắc số cân (ảnh có thể mờ/chói) — chụp thẳng màn hình cân gần hơn hoặc nhập tay giúp nhé.' };
+      last = { ok: false, configured: true, model: out.model, reason: 'unreadable', message: 'Chưa đọc chắc số cân (ảnh có thể mờ/chói) — chụp thẳng màn hình cân gần hơn rồi chụp lại.' };
       continue;
     }
     let value = Number(String(parsed.value == null ? '' : parsed.value).replace(',', '.'));
     const unit = String(parsed.unit || 'kg').toLowerCase();
     const conf = Math.max(0, Math.min(1, Number(parsed.confidence) || 0));
     if (!Number.isFinite(value) || value <= 0) {
-      last = { ok: false, configured: true, model: out.model, reason: 'unreadable', confidence: conf, message: 'Chưa đọc chắc số cân (ảnh có thể mờ/chói) — chụp thẳng màn hình cân gần hơn hoặc nhập tay giúp nhé.' };
+      last = { ok: false, configured: true, model: out.model, reason: 'unreadable', confidence: conf, message: 'Chưa đọc chắc số cân (ảnh có thể mờ/chói) — chụp thẳng màn hình cân gần hơn rồi chụp lại.' };
       continue;
     }
     if (unit === 'g' || unit === 'gram' || unit === 'grams') value = value / 1000;
     value = round3(value);
     if (value > 500) {
-      last = { ok: false, configured: true, model: out.model, reason: 'unreadable', confidence: conf, message: 'Số đọc được bất thường — kiểm tra lại số trên cân và nhập tay giúp nhé.' };
+      last = { ok: false, configured: true, model: out.model, reason: 'unreadable', confidence: conf, message: 'Số đọc được bất thường — chụp lại thẳng màn hình cân.' };
       continue;
     }
     last = { ok: true, configured: true, model: out.model, qtyKg: value, confidence: conf, lowConfidence: conf < 0.7, images: images.length };
+    candidates.push(last);
     if (conf >= 0.7) return last;
+    const agree = candidates.filter(c => Math.abs(c.qtyKg - value) < 0.0005);
+    if (agree.length >= 2) return { ...last, confidence: Math.max(...agree.map(c => c.confidence)), lowConfidence: false, consensus: agree.length };
     /* Độ tin cậy thấp: thử model dự phòng thay vì trả ngay
-       khiến client bỏ số và Kho phải nhập tay. */
+       khiến client bỏ số; v77 đối chiếu model dự phòng, không nhập tay. */
   }
-  return last || { ok: false, configured: true, reason: 'gemini_error', message: 'Đọc số tự động đang lỗi — nhập tay số kg giúp nhé.' };
+  return last || { ok: false, configured: true, reason: 'gemini_error', message: 'Đọc số tự động đang lỗi — app tự thử lại, chưa được thì chụp lại.' };
 }
 /* Số liệu quản trị mục 8 đặc tả + độ chính xác máy đọc số. */
 async function weighStats() {
@@ -25228,6 +25231,9 @@ async function adminRevFlows(tk) {
     const machineQty = (b.machineQty == null || b.machineQty === '') ? null : Number(b.machineQty);
     const machineConf = (b.machineConf == null || b.machineConf === '') ? null : Number(b.machineConf);
     const machineSource = ['opencv', 'gemini'].includes(String(b.machineSource || '')) ? String(b.machineSource) : '';
+    /* v77 June chốt không nhập tay: chỉ lưu đúng số máy quét. */
+    if (!Number.isFinite(machineQty) || !machineSource || !(machineConf >= 0.5) || Math.abs(qty - machineQty) > 0.0005)
+      return send(res, 400, { error: 'Chưa quét được số cân — chụp thẳng màn hình cân gần hơn rồi chụp lại, không nhập tay.' });
     const weighUpd = await dbQuery(
       `UPDATE weigh_lines SET status='weighed', weighed_by=$2, weighed_by_id=$3, weighed_at_text=$4, weighed_ms=$5,
          qty=$6, machine_qty=$7, machine_conf=$8, machine_source=$12, photo_file_id=$9, photo_url=$10, hold_until_ms=$11, remind_sent=false
@@ -25243,7 +25249,7 @@ async function adminRevFlows(tk) {
       await weighEvent(l.req_code, 0, 'Kho xác nhận nhận việc', user, `${l.product_name} (${weighRequestedText(l)})`);
     }
     await weighEvent(l.req_code, l.id, 'Kho đã cân', user,
-      `${l.product_name} · ${weighActualDiffText(l, qty)}${Number.isFinite(machineQty) ? ` · máy đọc ${round3(machineQty)} kg (${machineSource || 'máy'})` : ' · nhập tay'}`);
+      `${l.product_name} · ${weighActualDiffText(l, qty)}${Number.isFinite(machineQty) ? ` · máy đọc ${round3(machineQty)} kg (${machineSource || 'máy'})` : ''}`);
     audit(req, user, 'Cân hàng — đã cân', `${l.req_code} · ${l.product_name} · ${weighActualDiffText(l, qty)}`);
     await weighNotify([l.sale_name], `Cân hàng: ${l.product_name} đã cân — ${weighActualDiffText(l, qty)} (phiếu ${l.req_code}, Kho ${user.name}). Hàng giữ giỏ ${weighHoldText(cfg)}. ${photoPending ? 'Ảnh đang lưu.' : 'Ảnh đã lưu.'}`);
     return send(res, 200, { ok: true, photoPending, holdUntilMs: cfg.holdMinutes === 0 ? 0 : now + cfg.holdMinutes * 60000, holdMinutes: cfg.holdMinutes });
