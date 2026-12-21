@@ -453,10 +453,13 @@ function saleShiftCls(code){
 function saleShiftCode(person,date){
   if(!person) return "";
   var k=person.name+"|"+wsIso(date);
-  if(Object.prototype.hasOwnProperty.call(
-      state.saleShiftCodes,k))
-    return state.saleShiftCodes[k];
-  return SALE_SHIFT_SEED[k]||"";
+  var code=Object.prototype.hasOwnProperty.call(
+      state.saleShiftCodes,k)
+    ?state.saleShiftCodes[k]:(SALE_SHIFT_SEED[k]||"");
+  /* v94: mã NGHI là mặc định cũ còn sót, không phải đăng kí
+     nghỉ — chuẩn hóa thành chưa đăng kí để hiện giờ làm mặc
+     định ở mọi màn lịch/tổng đếm. Chỉ P/Đ mới là nghỉ. */
+  return code==="NGHI"?"":code;
 }
 function saleShiftLegendHTML(){
   return '<div class="shift-legend" '
