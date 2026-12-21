@@ -100,7 +100,7 @@
       var st=e&&Number(e.status);
       if(st===400||st===403||st===404||st===409){
         shipResultQueueRemove(item.id);
-        delete (window.__vtShipDoneIds||{})[String(item.body.orderId)];
+        if(window.vitotShipDoneForget)window.vitotShipDoneForget(item.body.orderId);
         if(typeof toast==="function")
           toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
             :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
@@ -117,12 +117,11 @@
     var q=shipResultQueueLoad(),keep=[];
     q.forEach(function(item){
       if(!item||!item.body||Number(item.body.posStatusCode)!==2){
-        if(item&&item.body)delete (window.__vtShipDoneIds||{})[String(item.body.orderId)];
+        if(item&&item.body)if(window.vitotShipDoneForget)window.vitotShipDoneForget(item.body.orderId);
         return; /* lượt cũ bấm khi chưa POS 2: bỏ, không tự gửi sau */
       }
       keep.push(item);
-      window.__vtShipDoneIds=window.__vtShipDoneIds||{};
-      window.__vtShipDoneIds[String(item.body.orderId)]=1;
+      if(window.vitotShipDoneRemember)window.vitotShipDoneRemember(item.body.orderId);
       shipResultSend(item);
     });
     if(keep.length!==q.length)shipResultQueueSave(keep);
@@ -138,8 +137,7 @@
     var q=shipResultQueueLoad().filter(function(x){
       return !(x.body&&Number(x.body.orderId)===Number(code));});
     q.push(item);shipResultQueueSave(q);
-    window.__vtShipDoneIds=window.__vtShipDoneIds||{};
-    window.__vtShipDoneIds[String(code).replace(/\D/g,"")]=1;
+    if(window.vitotShipDoneRemember)window.vitotShipDoneRemember(code);
     o.posStatus="";
     if(typeof completeOrder==="function")completeOrder(o,label,reason||"",codGot);
     closeModal();render();

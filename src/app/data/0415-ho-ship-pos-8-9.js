@@ -25,6 +25,36 @@
     try{localStorage.setItem(tombKey(),JSON.stringify(window.__vtShipUnclaimedIds||{}));}catch(e){}
   }
   loadTombs();
+  /* v82 (June 21/12/2026): giao xong xác nhận rồi không đẩy về hồ.
+     Tombstone kết quả bền trên máy 7 ngày theo tài khoản: Neon Ship
+     chập chờn/POS ghi nền chưa xong/tải lại app đều không làm đơn
+     đã xác nhận hiện lại hồ chung hay Đơn của tôi. Chỉ gỡ khi máy
+     chủ trả lỗi dứt khoát (400/403/404/409) ở hàng chờ kết quả. */
+  function doneKey(){return poolCacheKey()+"|done";}
+  function loadDoneIds(){
+    try{
+      var j=JSON.parse(localStorage.getItem(doneKey())||"{}");
+      var now=Date.now(),out=window.__vtShipDoneIds||{};
+      Object.keys(j||{}).forEach(function(k){
+        if(now-Number(j[k]||0)<7*24*60*60*1000)out[k]=1;});
+      window.__vtShipDoneIds=out;return out;
+    }catch(e){window.__vtShipDoneIds=window.__vtShipDoneIds||{};return window.__vtShipDoneIds;}
+  }
+  function saveDoneIds(){
+    try{
+      var j={};Object.keys(window.__vtShipDoneIds||{}).forEach(function(k){j[k]=Date.now();});
+      localStorage.setItem(doneKey(),JSON.stringify(j));
+    }catch(e){}
+  }
+  window.vitotShipDoneRemember=function(code){
+    var c=String(code||"").replace(/\D/g,"");if(!c)return;
+    loadDoneIds();window.__vtShipDoneIds[c]=1;saveDoneIds();
+  };
+  window.vitotShipDoneForget=function(code){
+    var c=String(code||"").replace(/\D/g,"");if(!c)return;
+    loadDoneIds();delete window.__vtShipDoneIds[c];saveDoneIds();
+  };
+  loadDoneIds();
   function savePoolCache(){
     try{
       var u=window.VITOT_AUTH_USER||{}; if(!u.id&&!u.name)return;
@@ -41,7 +71,9 @@
           ||!Array.isArray(j.orders)||!j.orders.length)return false;
       var tombs=loadTombs();
       var authName=String((window.VITOT_AUTH_USER||{}).name||"");
+      var doneCache=loadDoneIds();
       state.orders=j.orders.filter(function(o){
+        if(doneCache[String(o&&o.code||"").replace(/\D/g,"")])return false; /* v82 */
         /* v71 cache cũ: đơn đã có Ship giữ không nằm hồ chung. */
         return !(o&&o.ship&&(o.stage==="dong"||o.stage==="cho")
           &&viewerKind()==="ship"&&authName&&o.ship!==authName);
@@ -222,7 +254,7 @@
            của tôi ngay — trạng thái kết thúc 3/5/6/7/15/16 và mã
            đã xác nhận trong phiên (tombstone) không quay lại dù
            payload/đệm cũ còn chứa. Chỉ còn ở đối soát COD/phí. */
-        var doneIds=window.__vtShipDoneIds||{};
+        var doneIds=loadDoneIds();
         return !releasedIds[code]&&!doneIds[code]
           &&[3,5,6,7,15,16].indexOf(st)<0;
       })
@@ -234,9 +266,9 @@
            khớp tên MY_SHIP (lệch tên/id là mất nút xác nhận). */
         c.mine=true;return c;
       });
-    /* v69: máy chủ đã lọc claim/kết quả mới nhất; đơn còn được gửi
-       trong packing/waiting là chưa ai nhận nên client không tự ẩn
-       bằng tombstone kết quả cũ trong phiên. */
+    /* v82: đơn Ship này đã xác nhận kết quả (tombstone bền) không
+       hiện lại hồ chung dù máy chủ/POS/Neon đang lệch; máy chủ vẫn
+       là nguồn lọc claim/kết quả cho mọi tài khoản khác. */
     function poolCard(o,stage){
       var c=mergeOld(mapCard(o,stage,""),oldBy[String(o.code||o.id)]);
       /* v70: máy chủ gửi trong hồ nghĩa là chưa ai nhận; không thừa
@@ -246,17 +278,21 @@
       c.claimMethod="";c.receive="";c.claimedAt="";c.holder=null;
       return c;
     }
+    var donePool=loadDoneIds();
     var pool=(j.packing||[]).filter(function(o){
-        return sixDigit(o.code||o.id)&&!poolOwnerName(o);}).map(function(o){
+        return sixDigit(o.code||o.id)&&!poolOwnerName(o)
+          &&!donePool[String(o.code||o.id||"").replace(/\D/g,"")];}).map(function(o){
         return poolCard(o,"dong");})
       .concat((j.waiting||[]).filter(function(o){
-        return sixDigit(o.code||o.id)&&!poolOwnerName(o);}).map(function(o){
+        return sixDigit(o.code||o.id)&&!poolOwnerName(o)
+          &&!donePool[String(o.code||o.id||"").replace(/\D/g,"")];}).map(function(o){
         return poolCard(o,"cho");}));
     /* Đơn vừa hủy giữ về đúng hồ theo trạng thái POS 8/9, kể cả
        payload máy chủ còn stale xếp nó ở mine. */
     staleMine.forEach(function(o){
       var st=Number(o.status);
       if(st!==8&&st!==9)return;
+      if(donePool[String(o.code||o.id||"").replace(/\D/g,"")])return; /* v82 */
       var c=mergeOld(mapCard(o,st===8?"dong":"cho",""),
         oldBy[String(o.code||o.id)]);
       c.ship="";c.mine=false;c.picked=false;c.photo=false;
@@ -323,7 +359,7 @@
         window.__vtShipPoolDiag={connected:false,complete:false,
           error:String(e&&e.message||e).slice(0,180),at:Date.now()};
         if(lastGood&&lastGood.length){
-          var doneIds2=window.__vtShipDoneIds||{};
+          var doneIds2=loadDoneIds();
           state.orders=lastGood.filter(function(o){
             return o.stage==="done"||!doneIds2[String(o.code||"").replace(/\D/g,"")];});
         }
@@ -611,8 +647,7 @@
       if([3,5,6,7,15,16].indexOf(st)>=0){
         /* v23: POS sang trạng thái kết thúc là thẻ rời màn Ship
            ngay + tombstone, không chờ ĐÃ THU TIỀN. */
-        window.__vtShipDoneIds=window.__vtShipDoneIds||{};
-        window.__vtShipDoneIds[String(id)]=1;
+        window.vitotShipDoneRemember(id); /* v82 bền trên máy */
         var before=(state.orders||[]).length;
         state.orders=(state.orders||[]).filter(function(x){
           return Number(String(x.code||"").replace(/\D/g,""))!==id;});
@@ -623,8 +658,15 @@
         }
         return;
       }
-      if([8,9,2].indexOf(st)>=0&&window.__vtShipDoneIds)
-        delete window.__vtShipDoneIds[String(id)]; /* v69 POS quay lại hồ thì hiện lại */
+      /* v82: POS còn 8/9/2 do ghi nền chưa xong không gỡ tombstone
+         kết quả; đơn đã xác nhận rời màn và không quay lại hồ. */
+      if(loadDoneIds()[String(id)]){
+        var beforeDone=(state.orders||[]).length;
+        state.orders=(state.orders||[]).filter(function(x){
+          return Number(String(x.code||"").replace(/\D/g,""))!==id;});
+        if(state.orders.length!==beforeDone)changed=true;
+        return;
+      }
       var found=false;
       (state.orders||[]).forEach(function(x){
         if(Number(String(x.code||"").replace(/\D/g,""))!==id)return;

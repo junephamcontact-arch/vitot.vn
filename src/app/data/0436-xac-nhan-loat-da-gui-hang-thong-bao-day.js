@@ -73,8 +73,7 @@
           /* v28: ghi luôn trên màn hình, máy chủ ghi sổ/POS nền. */
           closeModal();
           sent.forEach(function(o){
-            window.__vtShipDoneIds=window.__vtShipDoneIds||{};
-            window.__vtShipDoneIds[String(o.code).replace(/\D/g,"")]=1;
+            if(window.vitotShipDoneRemember)window.vitotShipDoneRemember(o.code);
             o.posStatus="";
             if(typeof completeOrder==="function")completeOrder(o,"Đã nhận","",o.cod);
           });
@@ -85,7 +84,8 @@
             var skipped=(j&&j.skipped)||[];
             if(skipped.length){
               skipped.forEach(function(x){
-                delete (window.__vtShipDoneIds||{})[String(x.orderId)];});
+                if(!/đã có kết quả/.test(String(x.reason||""))
+                    &&window.vitotShipDoneForget)window.vitotShipDoneForget(x.orderId);});
               toast("err","Chưa xác nhận "+skipped.length+" đơn: "
                 +skipped.slice(0,5).map(function(x){
                   return x.orderId+" ("+x.reason+")";}).join(", "));
@@ -95,7 +95,7 @@
           }).catch(function(e){
             var st=e&&Number(e.status);
             if(st===400||st===403||st===404||st===409){
-              ids.forEach(function(id){delete (window.__vtShipDoneIds||{})[String(id)];});
+              ids.forEach(function(id){if(window.vitotShipDoneForget)window.vitotShipDoneForget(id);});
               toast("err","Chưa xác nhận loạt được: "+((e&&e.message)||"thử lại sau"));
             }
             if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true);
