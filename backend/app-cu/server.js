@@ -14382,10 +14382,17 @@ async function shipOutcomeOrderIds(shopId, orderIds) {
   try {
     await shipHistEnsureReady();
     const res = await dbQuery(
-      `SELECT DISTINCT pos_order_id FROM ship_order_history
-        WHERE shop_id = $1 AND pos_order_id = ANY($2::bigint[])
-          AND (ship_confirmed_at <> ''
-               OR (ended_at <> '' AND pos_status IN (3, 5, 6, 7, 15, 16)))`,
+      `SELECT DISTINCT pos_order_id FROM ship_order_history h
+        WHERE h.shop_id = $1 AND h.pos_order_id = ANY($2::bigint[])
+          AND (h.ship_confirmed_at <> ''
+               OR (h.ended_at <> '' AND h.pos_status IN (3, 5, 6, 7, 15, 16)))
+          AND NOT EXISTS (SELECT 1 FROM ship_order_history n
+            WHERE n.shop_id = h.shop_id AND n.pos_order_id = h.pos_order_id
+              AND ((n.claimed_at <> '' AND n.unclaimed_at = '' AND n.ship_confirmed_at = '' AND n.ended_at = ''
+                    AND n.claimed_at > GREATEST(h.ship_confirmed_at, h.ended_at))
+                   OR (n.unclaimed_at <> '' AND n.unclaimed_at > GREATEST(h.ship_confirmed_at, h.ended_at))))`
+        /* v69: kết quả cũ không ẩn đơn POS đã quay lại 8/9 và chưa ai nhận;
+           chỉ ẩn khi kết quả còn là sự kiện vòng đời mới nhất. */,
       [Number(shopId) || 0, ids]);
     return new Set(res.rows.map(r => Number(r.pos_order_id)));
   } catch (e) { console.error('[ship-pos] tra sổ kết quả lỗi:', e.message); return new Set(); }
@@ -14479,6 +14486,16 @@ async function shipClaimReconcileActiveNow(orderId) {
         WHERE u.shop_id = c.shop_id AND u.pos_order_id = c.pos_order_id
           AND u.unclaimed_at <> '' AND u.unclaimed_at >= c.claimed_at)${Number(orderId) > 0 ? ' AND c.pos_order_id = $1' : ''}`,
       params.length ? params : null).catch(() => {}); /* v55 tombstone hủy giữ xóa claim hồi sinh */
+    /* v69 claim ma: ship_claims còn dòng nhưng sổ không có lượt active
+       nào và claim đã quá 2 phút (qua cửa sổ ghi sổ nền) thì gỡ claim,
+       đơn chưa ai nhận phải hiện lại hồ 8/9 thay vì ẩn vô hạn. Claim
+       mới <2 phút giữ nguyên tránh race ghi lịch sử. */
+    await dbQuery(`DELETE FROM ship_claims c
+      WHERE replace(c.claimed_at, 'T', ' ') < to_char(now() AT TIME ZONE 'UTC' - interval '2 minutes', 'YYYY-MM-DD HH24:MI:SS')
+        AND NOT EXISTS (SELECT 1 FROM ship_order_history a
+          WHERE a.shop_id = c.shop_id AND a.pos_order_id = c.pos_order_id
+            AND a.claimed_at <> '' AND a.ship_confirmed_at = '' AND a.unclaimed_at = '' AND a.ended_at = '')${Number(orderId) > 0 ? ' AND c.pos_order_id = $1' : ''}`,
+      params.length ? params : null).catch(() => {});
     await dbQuery(`INSERT INTO ship_claims (shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at)
       SELECT shop_id, pos_order_id, ship_id, ship_name, claimed_at, NULL, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at FROM (
         SELECT DISTINCT ON (shop_id, pos_order_id) * FROM ship_order_history
@@ -30178,8 +30195,10 @@ async function adminRevFlows(tk) {
         packingAll = []; staleState.stale = true; posDownMark();
       } else throw packingSettled.reason;
       /* v23: đơn đã có kết quả không quay lại hồ 8/9 dù đệm/POS cũ. */
+      let poolDoneIds = [];
       try {
         const poolDone = await shipOutcomeOrderIds(shopId, [...waiting, ...packingAll].map(c => c.id));
+        poolDoneIds = [...poolDone];
         if (poolDone.size) {
           waiting = waiting.filter(c => !poolDone.has(Number(c.id)));
           packingAll = packingAll.filter(c => !poolDone.has(Number(c.id)));
@@ -30418,8 +30437,10 @@ async function adminRevFlows(tk) {
          hồ không thấy (không hiện kỹ thuật cho Ship). */
       poolDiag.hidden = {
         waitingClaimed: waiting.filter(o => !!claims[shipPosClaimKey(shopId, o.id)]).length,
-        packingClaimed: packingAll.filter(o => !!claims[shipPosClaimKey(shopId, o.id)]).length
-      };
+        packingClaimed: packingAll.filter(o => !!claims[shipPosClaimKey(shopId, o.id)]).length,
+        claimedIds: [...waiting, ...packingAll].filter(o => !!claims[shipPosClaimKey(shopId, o.id)]).map(o => Number(o.id)).slice(0, 50),
+        outcomeIds: poolDoneIds.slice(0, 50)
+      }; /* v69 Admin phân biệt ẩn do claim thật/kết quả mới nhất/key không thấy */
       /* Tab ĐANG ĐÓNG HÀNG/CHỜ CHUYỂN HÀNG: mã đơn POS, khách,
          SĐT đầy đủ bấm gọi, địa chỉ, ghi chú in, COD, sản phẩm —
          không mã sàn (June 17/12: thông tin thẻ đủ mọi trạng thái). Đơn đã có ship giữ
