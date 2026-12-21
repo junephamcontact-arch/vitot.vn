@@ -617,7 +617,10 @@
             o.state=st===8?"Đang đóng hàng":"Chờ chuyển hàng";}
           else if(o.stage!=="dong")o.stage="cho";
           closeModal();
-          toast("ok","Đã hủy gán đơn "+o.code+" của "+prev+" — đơn đã quay về hồ Ship");
+          if(j&&j.posShipnoteClear==="cleared")
+            toast("ok","Đã hủy gán đơn "+o.code+" của "+prev+" — đơn đã quay về hồ Ship");
+          else
+            toast("warn","Đã hủy gán đơn "+o.code+" của "+prev+" — ghi chú POS đang cập nhật, app tự thử lại.");
           reloadAll("ship");render();
         }).catch(function(e){
           closeModal();err(e,"Chưa hủy gán được đơn "+o.code);

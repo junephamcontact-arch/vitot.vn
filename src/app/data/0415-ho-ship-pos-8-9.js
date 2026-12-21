@@ -482,8 +482,14 @@
             if(typeof renderScreen==="function")renderScreen({preserve:true});
           }
           savePoolCache();
-          toast("ok","Đã hủy giữ đơn "+raw+" — đơn đã quay về hồ "
-            +(card?card.state:"Ship"));
+          /* v64: chỉ báo ghi chú POS xong khi máy chủ xác nhận
+             cleared; clear_failed/clear_pending thì nói rõ đang
+             cập nhật + tự thử lại, không báo thành công giả. */
+          if(j&&j.posShipnoteClear==="cleared")
+            toast("ok","Đã hủy giữ đơn "+raw+" — đơn đã quay về hồ "
+              +(card?card.state:"Ship"));
+          else
+            toast("warn","Đã hủy giữ đơn "+raw+" — ghi chú POS đang cập nhật, app tự thử lại.");
           setTimeout(function(){load(false);},300);
         })
         .catch(function(e){
