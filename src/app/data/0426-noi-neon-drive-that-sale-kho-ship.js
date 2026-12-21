@@ -106,7 +106,7 @@
             :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
               ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")
               ?shipStatusMessage51(e.posStatus||e.status)
-            :"Chưa ghi được kết quả đơn "+item.body.orderId+": "+((e&&e.message)||"máy chủ từ chối"));
+            :"Chưa ghi được kết quả đơn "+item.body.orderId+", thử lại sau.");
         reloadAll("ship");
         return;
       }

@@ -249,7 +249,7 @@
         }
         if(Date.now()-lastDiagToast>60000&&typeof toast==="function"){
           lastDiagToast=Date.now();
-          toast("err","Chưa tải được hồ đơn Ship: "+String(e&&e.message||e));
+          toast("err","Chưa tải được hồ đơn, thử lại sau.");
         }
         return false;
       }).then(function(ok){
@@ -314,7 +314,10 @@
       return statusMsg;
     }
     var msg=(e&&e.message)||"Chưa thực hiện được, đã báo Admin";
-    if(!/đơn/i.test(msg))msg="Đơn "+code+": "+msg;
+    /* v52: lỗi kỹ thuật không hiện cho Ship. */
+    if(/is not defined|Cannot read propert|Cannot set propert|is not a function|TypeError|ReferenceError|SyntaxError|fetch failed|NetworkError/i.test(msg))
+      msg="Chưa thực hiện được, đã báo Admin.";
+    else if(!/đơn/i.test(msg))msg="Đơn "+code+": "+msg;
     if(typeof toast==="function")toast("err",msg);
     return msg;
   }
@@ -444,7 +447,7 @@
               :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
                 ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")
                 ?shipStatusMessage51(e.posStatus||e.status)
-              :"Chưa hủy giữ được đơn "+raw+": "+((e&&e.message)||"máy chủ chưa trả lý do"));
+              :"Chưa hủy giữ được đơn "+raw+", thử lại sau.");
             return false;
           }
           return load(true);
