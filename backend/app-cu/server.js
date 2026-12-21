@@ -19178,8 +19178,33 @@ async function shipOfflineOutcome({ req, user, shopId, orderId, targetStatus, ou
   shipOutcomeRemember(shopId, orderId, user.id); /* v82 */
   audit(req, user, 'Ship POS — xác nhận kết quả (ngoại tuyến, chờ ghi POS)',
     `Đơn ${orderId} (shop ${shopId}): ${user.name} bấm ${label} — app ghi nhận ngay giờ bấm + đối soát, POS ghi nền/hàng chờ, Ship không chờ POS${reason ? ' · Lý do: ' + reason : ''}`);
-  shipPosQueueReplaySoon(); /* v2.201226.3: tự ghi bù ngay, không chờ thao tác khác */
-  return { status: 200, body: { ok: true, recorded: true, posPending: true, offline: true, posQueue: queueStatus || 'pending', orderId, outcome: outcomeKey || '', status: Number(targetStatus), verified: null } };
+  /* v83 (June 21/12/2026): xác nhận được nhưng POS không chuyển.
+     Trước đây chỉ bắn ghi bù nền rồi trả ngay; lịch nền chung đang
+     tắt trên service chính nên lượt ghi bù đầu lỗi là hàng chờ nằm
+     im, POS giữ nguyên trạng thái. Nay thử ghi POS ngay trong lượt
+     xác nhận (client đã hiện kết quả, không khóa Ship), tối đa 10
+     giây; chưa xong thì hàng chờ + vòng ghi bù 60 giây ở service
+     chính tự thử lại tới khi POS khớp hoặc thành xung đột rõ. */
+  let replayResult = '';
+  if (row && (queueStatus || 'pending') === 'pending') {
+    try {
+      replayResult = await Promise.race([
+        shipPosQueueReplayRow(row),
+        new Promise(r => setTimeout(() => r('timeout'), 10000))
+      ]);
+    } catch (e) {
+      console.error('[pos-queue] ghi POS ngay sau xác nhận lỗi, giữ hàng chờ:', e.message);
+    }
+  }
+  if (replayResult !== 'done') shipPosQueueReplaySoon();
+  return { status: 200, body: { ok: true, recorded: true,
+    posPending: replayResult !== 'done', offline: replayResult !== 'done',
+    posQueue: replayResult === 'done' ? 'done'
+      : replayResult === 'pending-vandon' ? 'pending-vandon'
+      : replayResult === 'conflict' ? 'conflict' : (queueStatus || 'pending'),
+    orderId, outcome: outcomeKey || '', status: Number(targetStatus),
+    verified: replayResult === 'done'
+      ? { status: Number(targetStatus), statusName: POS_STATUS_LABELS[Number(targetStatus)] || '' } : null } };
 }
 
 /* Đóng hàng chờ khi thao tác trực tuyến đã ghi POS xong cho lượt
@@ -34515,9 +34540,15 @@ setInterval(() => { if (!db4NightQuiet()) shipBillCleanupExpired(); }, SHIP_BILL
 }
 /* v58: vòng thử lại ghi/xóa ghi chú Ship riêng cho service chính.
    Không bật POS sync/key Admin; chỉ xử lí hàng chờ ghi chú bằng
-   Key Ship/key Ship đọc hồ. Service phụ không có biến này. */
+   Key Ship/key Ship đọc hồ. Service phụ không có biến này.
+   v83: cùng vòng service chính chạy ghi bù hàng chờ kết quả Ship
+   mỗi 60 giây — lịch nền chung đang tắt nên trước đây hàng chờ
+   xác nhận không có vòng thử lại định kỳ, POS không chuyển. */
 if (process.env.VITOT_SHIPNOTE_BACKGROUND === '1') {
   const shipnoteTick = () => { if (!db4NightQuiet()) shipShipnoteRetryScan(null).catch(e => console.error('[shipnote] vòng thử lại ghi/xóa ghi chú lỗi:', e.message)); };
+  const shipQueueTick = () => { if (!db4NightQuiet()) shipPosQueueReplayTick().catch(e => console.error('[pos-queue] vòng ghi bù service chính lỗi:', e.message)); };
   setTimeout(shipnoteTick, 5000);
   setInterval(shipnoteTick, 60000);
+  setTimeout(shipQueueTick, 8000);
+  setInterval(shipQueueTick, 60000);
 }
