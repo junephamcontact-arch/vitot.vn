@@ -1,5 +1,5 @@
 "use strict";
-/* v2.201226.77 June chốt KHÔNG nhập tay: 7 đoạn trên điện thoại
+/* v2.201226.78 June chốt camera quét trực tiếp như mã vạch: đưa ô TRỌNG LƯỢNG vào khung, số ổn định mới mở nút Chụp, ấn Chụp là xong; KHÔNG nhập tay: 7 đoạn trên điện thoại
    -> Gemini nhiều model/tự quét lại -> chưa được thì chụp lại. Chỉ quét TRỌNG LƯỢNG kg, không đơn giá/thành
    tiền. Ô kg khóa chỉ đọc, máy điền số quét, Kho kiểm tra rồi mới Lưu;
    không tự lưu, máy chủ cũng chặn lưu số không phải máy quét.
@@ -102,12 +102,12 @@
      từ chối gần như mọi ảnh thật vì loang LED). Định vị LED đỏ
      thuần JS trên canvas: nhanh, không mạng; khung tìm được vừa
      giải mã 7 đoạn cổng chặt, vừa cắt phóng to gửi Gemini. */
-  function redMask(canvas){
+  function redMask(canvas,live){
     var ctx=canvas.getContext("2d",{willReadFrequently:true});
     var img=ctx.getImageData(0,0,canvas.width,canvas.height);
     var d=img.data,W=canvas.width,H=canvas.height;
     var raw=new Uint8Array(W*H);
-    for(var y=Math.floor(H*0.45);y<H;y++){
+    for(var y=live?0:Math.floor(H*0.45);y<H;y++){
       for(var x=0;x<W;x++){
         var i=(y*W+x)*4,r=d[i],g=d[i+1],b=d[i+2];
         var mx=Math.max(r,g,b),mn=Math.min(r,g,b);
@@ -125,8 +125,8 @@
     }
     return {mask:mask,w:W,h:H};
   }
-  function ledCandidates(canvas){
-    var rm=redMask(canvas),mask=rm.mask,W=rm.w,H=rm.h;
+  function ledCandidates(canvas,live){
+    var rm=redMask(canvas,live),mask=rm.mask,W=rm.w,H=rm.h;
     var seen=new Uint8Array(W*H),boxes=[];
     for(var start=0;start<W*H;start++){
       if(!mask[start]||seen[start])continue;
@@ -167,8 +167,9 @@
     var cands=[];
     groups.forEach(function(g){
       var gw=g[2]-g[0],gh=g[3]-g[1],ratio=gw/gh;
-      if(g[0]>=W*0.38||gh<H*0.018||gh>H*0.09
-        ||ratio<1.2||ratio>4.6||g[3]<H*0.55||g[3]>H*0.97)return;
+      if(live?(gh<H*0.03||gh>H*0.35||ratio<1.2||ratio>4.6)
+        :(g[0]>=W*0.38||gh<H*0.018||gh>H*0.09
+        ||ratio<1.2||ratio>4.6||g[3]<H*0.55||g[3]>H*0.97))return;
       var pad=Math.round(gh*0.18);
       var x0=Math.max(0,g[0]-pad),y0=Math.max(0,g[1]-pad);
       var x1=Math.min(W,g[2]+pad),y1=Math.min(H,g[3]+pad);
@@ -361,6 +362,166 @@
               :"Chưa quét được cân. Chụp thẳng màn hình cân gần hơn rồi chụp lại.";
     });
   }
+
+  /* v78 camera quét trực tiếp: số phải ổn định mới cho Chụp.
+     Ổn định = 2 lượt đọc cùng số, hoặc 1 lượt Gemini conf>=0,97
+     và khung LED đứng yên 3 khung hình liên tiếp. */
+  function stableNext(st,hit,boxStable){
+    if(!hit||!(hit.qty>0))return {qty:null,count:0,ready:false};
+    var same=st&&st.qty!=null&&Math.abs(st.qty-hit.qty)<=0.001;
+    var count=same?st.count+1:1;
+    return {qty:hit.qty,count:count,hit:hit,
+      ready:count>=2||(hit.conf>=0.97&&boxStable>=3)};
+  }
+  var liveCam=null,suppressScan=false;
+  function stopLive(){
+    if(!liveCam)return;
+    clearInterval(liveCam.timer);
+    if(liveCam.stream)liveCam.stream.getTracks()
+      .forEach(function(t){t.stop();});
+    if(liveCam.el)liveCam.el.remove();
+    liveCam=null;
+  }
+  function fillKg(hit,kgInput){
+    window.__vtWeighMachine={qty:hit.qty,conf:hit.conf,
+      source:hit.source,at:Date.now()};
+    lockKg(kgInput);
+    kgInput.value=String(hit.qty);lastMachineFill=String(hit.qty);
+    kgInput.dispatchEvent(new Event("input",{bubbles:true}));
+    kgInput.dispatchEvent(new Event("change",{bubbles:true}));
+    statusEl(kgInput).textContent="Đã quét "
+      +String(hit.qty).replace(".",",")+" kg · kiểm tra rồi Lưu.";
+  }
+  function openLive(kgInput){
+    stopLive();
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia
+      ||!window.isSecureContext){
+      var inp=document.getElementById("photoCaptureInput");
+      if(inp){inp.value="";inp.click();}
+      return;
+    }
+    var el=document.createElement("div");
+    el.id="vtWeighLive";
+    el.style.cssText="position:fixed;inset:0;z-index:9999;background:#0b120c;"
+      +"display:flex;flex-direction:column;color:#fff";
+    el.innerHTML='<div style="position:relative;flex:1;overflow:hidden">'
+      +'<video autoplay muted playsinline style="width:100%;height:100%;object-fit:cover"></video>'
+      +'<div id="vtLiveFrame" style="position:absolute;left:6%;right:6%;top:34%;height:26%;'
+      +'border:3px solid #fff;border-radius:14px;box-shadow:0 0 0 999px rgba(0,0,0,.35);'
+      +'display:flex;align-items:flex-end;justify-content:center;padding-bottom:8px;pointer-events:none">'
+      +'<span style="background:rgba(0,0,0,.55);padding:3px 10px;border-radius:99px;font-size:13px">'
+      +'Đưa ô TRỌNG LƯỢNG vào khung</span></div></div>'
+      +'<div style="padding:14px 16px calc(14px + env(safe-area-inset-bottom));text-align:center">'
+      +'<div id="vtLiveQty" style="font-size:44px;font-weight:800;line-height:1">--,--- kg</div>'
+      +'<div id="vtLiveStatus" role="status" style="min-height:22px;margin:8px 0 12px;font-size:14px">Đang mở camera…</div>'
+      +'<div style="display:flex;gap:10px;justify-content:center">'
+      +'<button type="button" id="vtLiveClose" style="height:48px;padding:0 22px;border-radius:10px;border:1px solid #ffffff66;background:transparent;color:#fff;font-size:16px">Đóng</button>'
+      +'<button type="button" id="vtLiveShot" disabled style="height:48px;padding:0 34px;border-radius:10px;border:0;background:#9db8a2;color:#102014;font-size:17px;font-weight:700">Chụp</button>'
+      +'</div></div>';
+    document.body.appendChild(el);
+    var video=el.querySelector("video"),qtyEl=el.querySelector("#vtLiveQty"),
+      stEl=el.querySelector("#vtLiveStatus"),shot=el.querySelector("#vtLiveShot"),
+      frame=el.querySelector("#vtLiveFrame");
+    var cam={el:el,stream:null,timer:null,busy:false,reads:0,
+      stable:{qty:null,count:0,ready:false},lastBox:null,boxStable:0,
+      lastReadAt:0,hit:null,frameCanvas:null};
+    liveCam=cam;
+    el.querySelector("#vtLiveClose").addEventListener("click",stopLive);
+    shot.addEventListener("click",function(){
+      if(!cam.stable.ready||!cam.frameCanvas)return;
+      shot.disabled=true;stEl.textContent="Đang lưu ảnh cân…";
+      cam.frameCanvas.toBlob(function(blob){
+        if(!blob){shot.disabled=false;return;}
+        var file=new File([blob],"anh-can.jpg",{type:"image/jpeg"});
+        fillKg(cam.hit,kgInput);
+        var input=document.getElementById("photoCaptureInput");
+        stopLive();
+        if(input&&window.DataTransfer){
+          suppressScan=true;
+          var dt=new DataTransfer();dt.items.add(file);
+          input.files=dt.files;
+          input.dispatchEvent(new Event("change",{bubbles:true}));
+          setTimeout(function(){suppressScan=false;},300);
+        }
+        if(navigator.vibrate)navigator.vibrate(60);
+      },"image/jpeg",0.9);
+    });
+    navigator.mediaDevices.getUserMedia({audio:false,video:{
+      facingMode:{ideal:"environment"},
+      width:{ideal:1920},height:{ideal:1080}}}).then(function(stream){
+      if(liveCam!==cam){stream.getTracks().forEach(function(t){t.stop();});return;}
+      cam.stream=stream;video.srcObject=stream;
+      stEl.textContent="Đưa ô TRỌNG LƯỢNG vào khung, giữ yên…";
+      cam.timer=setInterval(function(){tickLive(cam,video,qtyEl,stEl,shot,frame);},650);
+    }).catch(function(){
+      stopLive();
+      var inp=document.getElementById("photoCaptureInput");
+      if(inp){inp.value="";inp.click();}
+    });
+  }
+  function tickLive(cam,video,qtyEl,stEl,shot,frame){
+    if(liveCam!==cam||video.readyState<2||cam.busy)return;
+    var vw=video.videoWidth,vh=video.videoHeight;if(!vw||!vh)return;
+    var scale=Math.min(1,960/Math.max(vw,vh));
+    var c=document.createElement("canvas");
+    c.width=Math.round(vw*scale);c.height=Math.round(vh*scale);
+    c.getContext("2d").drawImage(video,0,0,c.width,c.height);
+    var cands=[];try{cands=ledCandidates(c,true);}catch(e){}
+    if(!cands.length){
+      cam.boxStable=0;cam.lastBox=null;
+      if(!cam.stable.ready)stEl.textContent="Chưa thấy số cân. Đưa ô TRỌNG LƯỢNG vào khung, gần hơn…";
+      return;
+    }
+    var box=cands[0].box,cx=(box[0]+box[2])/2/c.width,cy=(box[1]+box[3])/2/c.height;
+    if(cam.lastBox&&Math.abs(cx-cam.lastBox[0])<0.02&&Math.abs(cy-cam.lastBox[1])<0.02)
+      cam.boxStable++;else cam.boxStable=1;
+    cam.lastBox=[cx,cy];
+    if(cam.stable.ready&&cam.boxStable===1){
+      cam.stable={qty:null,count:0,ready:false};cam.reads=0;
+      shot.disabled=true;frame.style.borderColor="#fff";
+      qtyEl.textContent="--,--- kg";
+      stEl.textContent="Số cân vừa đổi. Giữ yên để quét lại…";
+    }
+    var localHit=null;try{localHit=localRead(cands);}catch(e){}
+    if(localHit){acceptLive(cam,localHit,c,qtyEl,stEl,shot,frame);return;}
+    if(cam.stable.ready)return;
+    if(cam.reads>=12){
+      if(Date.now()-cam.lastReadAt>4000)cam.reads=0;else return;
+    }
+    if(Date.now()-cam.lastReadAt<1600)return;
+    cam.busy=true;cam.reads++;cam.lastReadAt=Date.now();
+    if(!cam.stable.qty)stEl.textContent="Đang quét số cân…";
+    var urls=cands.map(function(cand){return cropDataUrl(c,c.width,c.height,c,cand);});
+    var full=document.createElement("canvas");
+    var fs=Math.min(1,1024/Math.max(c.width,c.height));
+    full.width=Math.round(c.width*fs);full.height=Math.round(c.height*fs);
+    full.getContext("2d").drawImage(c,0,0,full.width,full.height);
+    urls.push(full.toDataURL("image/jpeg",0.82));
+    geminiReadOnce(urls).then(function(hit){
+      cam.busy=false;
+      if(liveCam!==cam)return;
+      if(hit)acceptLive(cam,hit,c,qtyEl,stEl,shot,frame);
+      else if(cam.reads>=12)
+        stEl.textContent="Chưa đọc được. Đưa camera gần ô TRỌNG LƯỢNG hơn, tránh lóa rồi giữ yên…";
+      else stEl.textContent="Đang quét số cân… giữ yên";
+    });
+  }
+  function acceptLive(cam,hit,canvas,qtyEl,stEl,shot,frame){
+    cam.stable=stableNext(cam.stable,hit,cam.boxStable);
+    cam.hit=hit;
+    /* Giữ đúng khung hình đã đọc số làm ảnh bằng chứng. */
+    var big=document.createElement("canvas");
+    big.width=canvas.width;big.height=canvas.height;
+    big.getContext("2d").drawImage(canvas,0,0);
+    cam.frameCanvas=big;
+    qtyEl.textContent=String(hit.qty).replace(".",",")+" kg";
+    if(cam.stable.ready){
+      frame.style.borderColor="#35d461";shot.disabled=false;
+      shot.style.background="#35d461";
+      stEl.textContent="Số đã ổn định. Ấn Chụp là xong.";
+      if(navigator.vibrate)navigator.vibrate(40);
+    }else stEl.textContent="Đang giữ yên để chốt số…";
+  }
   ["click","focusin","touchstart"].forEach(function(ev){
     document.addEventListener(ev,function(){
       var title=(document.getElementById("modalTitle")||{})
@@ -369,7 +530,19 @@
         lockKg(document.getElementById("f_kg"));
     },true);
   });
+  document.addEventListener("click",function(e){
+    var t=e.target;
+    if(!t||t.id!=="photoCapture")return;
+    var title=(document.getElementById("modalTitle")||{}).textContent||"";
+    if(!/Cân hàng/.test(title))return;
+    var kgInput=document.getElementById("f_kg");if(!kgInput)return;
+    e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+    openLive(kgInput);
+  },true);
+  document.addEventListener("visibilitychange",function(){
+    if(document.hidden)stopLive();});
   document.addEventListener("change",function(e){
+    if(suppressScan)return;
     var input=e.target;
     if(!input||input.type!=="file"||!input.files
       ||!input.files[0])return;
@@ -383,5 +556,5 @@
   });
   window.__vtWeighScanTest={decodeGrid:decodeGrid,
     decodeDigit:decodeDigit,ledCandidates:ledCandidates,
-    localRead:localRead,lockKg:lockKg};
+    localRead:localRead,lockKg:lockKg,stableNext:stableNext};
 })();
