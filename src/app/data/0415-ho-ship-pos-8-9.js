@@ -40,7 +40,12 @@
       if(!j||Date.now()-Number(j.at||0)>12*60*60*1000
           ||!Array.isArray(j.orders)||!j.orders.length)return false;
       var tombs=loadTombs();
-      state.orders=j.orders.map(function(o){
+      var authName=String((window.VITOT_AUTH_USER||{}).name||"");
+      state.orders=j.orders.filter(function(o){
+        /* v71 cache cũ: đơn đã có Ship giữ không nằm hồ chung. */
+        return !(o&&o.ship&&(o.stage==="dong"||o.stage==="cho")
+          &&viewerKind()==="ship"&&authName&&o.ship!==authName);
+      }).map(function(o){
         var code=String(o.code||"").replace(/\D/g,""),t=tombs[code];
         if(t&&o.ship&&(!t.ship||o.ship===t.ship)
             &&(!o.claimedAt||String(o.claimedAt)<=t.at)){
@@ -193,7 +198,16 @@
       counts:j.counts||null,viewer:j.viewer||null,poolDiag:j.poolDiag||null,at:Date.now()};
     var unclaimedIds=loadTombs();
     var staleMine=[];
-    var mine=(j.mine||[]).concat(j.exceptions||[])
+    var authName=String((window.VITOT_AUTH_USER||{}).name||"");
+    function poolOwnerName(o){
+      return String((o&&o.claimedBy&&o.claimedBy.name)||(o&&o.noteOwner&&o.noteOwner.name)
+        ||(o&&o.holder&&o.holder.name)||(o&&o.ship)||"");
+    }
+    var ownerPoolMine=(j.packing||[]).concat(j.waiting||[]).filter(function(o){
+      var owner=poolOwnerName(o);
+      return owner&&viewerKind()==="ship"&&authName&&owner===authName;
+    });
+    var mine=(j.mine||[]).concat(j.exceptions||[]).concat(ownerPoolMine)
       .filter(function(o){
         var ucode=String(o.code||o.id||"").replace(/\D/g,"");
         var tomb=unclaimedIds[ucode];
@@ -232,9 +246,11 @@
       c.claimMethod="";c.receive="";c.claimedAt="";c.holder=null;
       return c;
     }
-    var pool=(j.packing||[]).filter(function(o){return sixDigit(o.code||o.id);}).map(function(o){
+    var pool=(j.packing||[]).filter(function(o){
+        return sixDigit(o.code||o.id)&&!poolOwnerName(o);}).map(function(o){
         return poolCard(o,"dong");})
-      .concat((j.waiting||[]).filter(function(o){return sixDigit(o.code||o.id);}).map(function(o){
+      .concat((j.waiting||[]).filter(function(o){
+        return sixDigit(o.code||o.id)&&!poolOwnerName(o);}).map(function(o){
         return poolCard(o,"cho");}));
     /* Đơn vừa hủy giữ về đúng hồ theo trạng thái POS 8/9, kể cả
        payload máy chủ còn stale xếp nó ở mine. */
