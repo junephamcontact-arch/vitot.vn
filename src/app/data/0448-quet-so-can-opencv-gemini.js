@@ -223,6 +223,7 @@
       headers:{"Content-Type":"application/json",
         "x-vitot-request":"1"},
       body:JSON.stringify({dataUrls:dataUrls,live:!!opts.live,
+        ctx:window.__vtWeighCtx||null,
         dataUrl:dataUrls[dataUrls.length-1]}),
       signal:ctl?ctl.signal:undefined
     }).then(function(r){
@@ -646,6 +647,7 @@
         return l.st==="cho"&&l.lineId;}):-1;
       if(!t||!t.requestId||idx<0)return origOpenForm(name,arg);
       var line=t.lines[idx];
+      window.__vtWeighCtx={code:t.id,lineId:line.lineId,prod:line.prod};
       openLive(null,function(file,hit){
         window.__vtWeighMachine={qty:hit.qty,conf:hit.conf,
           source:hit.source,at:Date.now()};

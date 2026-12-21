@@ -25260,11 +25260,27 @@ async function adminRevFlows(tk) {
     if (!needAct(req, res, 'weigh')) return;
     if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho/Admin mới dùng đọc số cân tự động.' });
     const b = await readBody(req);
+    const t0 = Date.now();
     const out = await weighReadScale(Array.isArray(b.dataUrls) && b.dataUrls.length ? b.dataUrls : b.dataUrl, { live: !!b.live });
-    audit(req, user, 'Cân hàng — quét số cân' + (b.live ? ' (camera trực tiếp)' : ''), out.ok
-      ? `đọc ${out.qtyKg} kg · conf ${out.confidence} · ${out.model || ''} · ${out.images || 1} ảnh`
-      : `không đọc được · ${out.reason || 'lỗi'} · ${out.model || ''}`);
+    out.durationMs = Date.now() - t0;
+    const ctx = b.ctx && typeof b.ctx === 'object' ? b.ctx : {};
+    const ctxText = [ctx.code, ctx.prod].filter(Boolean).join(' · ');
+    audit(req, user, 'Cân hàng — quét số cân' + (b.live ? ' (camera trực tiếp)' : ''), (ctxText ? ctxText + ' · ' : '') + (out.ok
+      ? `đọc ${out.qtyKg} kg · conf ${out.confidence} · ${out.model || ''} · ${out.images || 1} ảnh · ${out.durationMs}ms`
+      : `không đọc được · ${out.reason || 'lỗi'} · ${out.model || ''} · ${out.durationMs}ms`));
     return send(res, 200, out);
+  }
+  if (p === '/api/weigh/scan-log' && method === 'GET') {
+    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới xuất nhật ký quét cân.' });
+    const rows = (await loadAuditRows()).filter(r => /quét số cân|kiểm tra đọc số/.test(String(r.action || ''))).slice(0, 1000);
+    let lines = [];
+    try {
+      await dbEnsureWeighSchema();
+      lines = (await dbQuery(`SELECT r.code, l.line_no, l.product_name, l.qty, l.machine_qty, l.machine_conf, l.machine_source, l.weighed_by, l.weighed_at_text, l.photo_file_id, l.photo_url, l.status
+        FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id
+        WHERE l.machine_qty IS NOT NULL ORDER BY l.weighed_ms DESC LIMIT 500`)).rows;
+    } catch {}
+    return send(res, 200, { ok: true, scans: rows, lines });
   }
   if (p === '/api/weigh/line/weigh' && method === 'POST') {
     if (!needAct(req, res, 'weigh')) return;

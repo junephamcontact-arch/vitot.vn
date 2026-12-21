@@ -435,7 +435,7 @@
   var REAL_KINDS={
     "pin-approve":1,"pin-reject":1,"device-approve":1,
     "device-revoke":1,"force-logout":1,"settings-add-my-ip":1,
-    "settings-del-ip":1,"settings-gemini-check":1,
+    "settings-del-ip":1,"settings-gemini-check":1,"settings-gemini-log":1,
     "form:temp-pin":1
   };
   var prevHandleAct=handleAct;
@@ -447,6 +447,35 @@
     }
     if(kind==="form:temp-pin"){openTempPinForm();return;}
     if(kind==="settings-gemini-check"){geminiCheck(el);return;}
+    if(kind==="settings-gemini-log"){
+      fetch("/api/legacy/weigh/scan-log",{credentials:"same-origin",
+        headers:{"x-vitot-request":"1"}})
+      .then(function(r){return r.json();}).then(function(j){
+        if(!j.ok){toast("err",j.error||"Chưa xuất được nhật ký quét");return;}
+        function csv(rows){return rows.map(function(r){
+          return r.map(function(c){return '"'+String(c==null?"":c)
+            .replace(/"/g,'""')+'"';}).join(",");}).join("\n");}
+        var out="NHAT KY QUET CAN GEMINI\n"
+          +csv([["Thời gian","Người quét","Thao tác","Chi tiết"]].concat(
+            (j.scans||[]).map(function(r){
+              return [r.time||r.at||r.at_text||"",r.account||"",r.action||"",r.detail||""];})))
+          +"\n\nDONG CAN DA LUU\n"
+          +csv([["Phiếu","Dòng","Sản phẩm","Kg lưu","Kg máy quét","Độ tin cậy","Nguồn","Người cân","Thời gian cân","Ảnh fileId","Ảnh link","Trạng thái"]].concat(
+            (j.lines||[]).map(function(l){
+              return [l.code,l.line_no,l.product_name,l.qty,l.machine_qty,
+                l.machine_conf,l.machine_source,l.weighed_by,
+                l.weighed_at_text,l.photo_file_id,l.photo_url,l.status];})));
+        var a=document.createElement("a");
+        a.href=URL.createObjectURL(new Blob(["\ufeff"+out],
+          {type:"text/csv;charset=utf-8"}));
+        a.download="nhat-ky-quet-can-gemini.csv";a.click();
+        setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
+        toast("ok","Đã tải nhật ký quét cân · "
+          +(j.scans||[]).length+" lượt quét · "
+          +(j.lines||[]).length+" dòng đã lưu");
+      }).catch(function(e){toast("err","Chưa xuất được nhật ký quét");});
+      return;
+    }
     if(kind==="settings-add-my-ip"){
       if(window.__vtSettingsMyIp){
         addIpToDraft(window.__vtSettingsMyIp);return;

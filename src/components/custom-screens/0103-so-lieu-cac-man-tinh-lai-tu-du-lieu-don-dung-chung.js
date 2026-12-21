@@ -545,7 +545,8 @@ CUSTOM.settings=function(){
     +setSwitchRow("weighSpeaker","Loa Kho báo phiếu cân","Đọc “Có một đơn chờ cân”, nhắc tới khi Kho xác nhận nhận việc")
     +setSwitchRow("geminiKg","Máy đọc kg từ ảnh cân","Đọc số kg điền sẵn cho Kho kiểm tra · không chắc thì nhập tay, không chốt mù")
     +setActionRow("Kiểm tra đọc số cân","Kiểm tra máy đọc kg còn sẵn sàng trước ca cân",
-        actBtn(["Kiểm tra","settings-gemini-check","","gray","eye"],true))
+        actBtn(["Kiểm tra","settings-gemini-check","","gray","eye"],true)
+        +actBtn(["Tải nhật ký quét","settings-gemini-log","","gray","doc"],true))
     +setSub("Chấm công & vị trí")
     +setSwitchRow("locGate","Cổng vị trí vào app","Mọi bộ phận cần bật vị trí mới vào được app, trừ Admin · tắt vị trí thì app tạm khóa")
     +setSwitchRow("gpsPrimary","Chấm công Offline","Offline chấm công bằng wifi công ty · GPS ghi tọa độ, khoảng cách · thiếu 1 lần nhấn = 0 giờ")
