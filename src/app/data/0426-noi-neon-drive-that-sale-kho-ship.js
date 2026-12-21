@@ -295,9 +295,7 @@
           job.signalRunning=false;job.signalDone=true;
           if(!current()||job.attached)return true;
           if(j&&j.proofAt)o.proofAt=j.proofAt;
-          if(j&&j.posNoteVerified===false&&typeof toast==="function")
-            toast("err","Chưa ghi được thông tin Ship trên POS, app tự thử lại.");
-          else if(j&&(Number(j.posStatus)===8||Number(j.posStatus)===9)
+          if(j&&(Number(j.posStatus)===8||Number(j.posStatus)===9)
               &&typeof toast==="function")
             toast("ok",shipStatusMessage51(j.posStatus));
           return true;

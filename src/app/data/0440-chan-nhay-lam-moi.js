@@ -91,12 +91,15 @@
       var userDriven=Date.now()-lastGestureAt<GESTURE_MS;
       /* Chuyển màn / vẽ mới rõ ràng / thao tác người dùng:
          vẽ ngay, hủy lượt nền đang chờ của màn cũ. */
-      if(opts.preserve===false||opts.force||userDriven
+      /* v53: thao tác người dùng cùng màn vẽ ngay nhưng không ép
+         thay DOM khi HTML giống hệt — poll/delta về trong 1 giây
+         sau chạm từng bị coi là userDriven và gây nháy thi thoảng. */
+      if(opts.preserve===false||opts.force
           ||!lastKey||key!==lastKey){
         if(pendingTimer){clearTimeout(pendingTimer);
           pendingTimer=null;}
         pendingOpts=null;
-        return execute(opts,true);
+        return execute(opts,opts.preserve===false||!!opts.force||key!==lastKey);
       }
       /* Vẽ lại nền cùng màn: đang mở hộp/đang gõ thì hoãn,
          dồn dập thì gộp thành một lượt cuối. */
