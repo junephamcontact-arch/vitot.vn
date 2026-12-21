@@ -1,9 +1,8 @@
 "use strict";
-/* v2.201226.76 June chốt (nền v73): quét số cân phiếu cân theo thứ tự
-   OpenCV.js 7 đoạn ngay trên điện thoại -> Gemini dự phòng ->
-   nhập tay cuối. Chỉ quét TRỌNG LƯỢNG kg, không đơn giá/thành
-   tiền. Máy chỉ điền sẵn ô kg, Kho kiểm tra rồi mới Lưu; không
-   tự lưu, không ghi đè số Kho đã gõ tay.
+/* v2.201226.77 June chốt KHÔNG nhập tay: 7 đoạn trên điện thoại
+   -> Gemini nhiều model/tự quét lại -> chưa được thì chụp lại. Chỉ quét TRỌNG LƯỢNG kg, không đơn giá/thành
+   tiền. Ô kg khóa chỉ đọc, máy điền số quét, Kho kiểm tra rồi mới Lưu;
+   không tự lưu, máy chủ cũng chặn lưu số không phải máy quét.
    Kiểm chứng 21/12/2026 trên 3 ảnh thật VICHITA V600-30KG
    (0,890 / 1,765 / 0,435 kg): OpenCV 7 đoạn đơn độc đọc sai
    chữ số thứ 3 dù điểm cao (loang LED tạo nét giả 3->9, 6->8,
@@ -212,7 +211,7 @@
     ctx.drawImage(img,x0,y0,x1-x0,y1-y0,0,0,c.width,c.height);
     return c.toDataURL("image/jpeg",0.9);
   }
-  function geminiRead(dataUrls){
+  function geminiReadOnce(dataUrls){
     var ctl=(typeof AbortController!=="undefined")
       ?new AbortController():null;
     var timer=ctl?setTimeout(function(){ctl.abort();},40000):null;
@@ -242,6 +241,32 @@
         reason:(e&&e.name==="AbortError")?"client_timeout":"network"};
       return null;});
   }
+  function geminiRead(dataUrls,onRetry){
+    var attempt=0;
+    function go(){
+      attempt++;
+      return geminiReadOnce(dataUrls).then(function(hit){
+        if(hit||attempt>=3)return hit;
+        var reason=(window.__vtWeighScanLast||{}).reason||"";
+        if(["invalid_key","not_configured"].indexOf(reason)>=0)
+          return null;
+        if(onRetry)onRetry(attempt+1);
+        return new Promise(function(resolve){
+          setTimeout(resolve,attempt===1?1200:3000);
+        }).then(go);
+      });
+    }
+    return go();
+  }
+  function lockKg(kgInput){
+    if(!kgInput)return kgInput;
+    kgInput.readOnly=true;
+    kgInput.setAttribute("readonly","readonly");
+    kgInput.setAttribute("inputmode","none");
+    kgInput.placeholder="Chụp ảnh cân để quét số kg";
+    kgInput.title="Số kg do máy quét từ ảnh cân";
+    return kgInput;
+  }
   function statusEl(kgInput){
     var el=document.getElementById("vtWeighScanStatus");
     if(el&&el.isConnected)return el;
@@ -257,9 +282,11 @@
   }
   function scan(file,kgInput){
     var seq=++scanSeq;
+    lockKg(kgInput);
+    kgInput.value="";lastMachineFill="";
+    window.__vtWeighMachine=null;
     var st=statusEl(kgInput);
     st.textContent="Đang quét số cân…";
-    var typedBefore=String(kgInput.value||"").trim();
     function bitmap(){
       if(window.createImageBitmap)return createImageBitmap(file,{imageOrientation:"from-image"}).catch(function(){return createImageBitmap(file);});
       return new Promise(function(resolve,reject){
@@ -295,7 +322,9 @@
         localScore:cands[0]&&cands[0].dec
           ?Math.round(cands[0].dec.score*100)/100:0};
       return (localHit?Promise.resolve(localHit)
-          :geminiRead(dataUrls))
+          :geminiRead(dataUrls,function(n){
+              if(seq===scanSeq)st.textContent=
+                "Đang quét lại lần "+n+"/3…";}))
         .then(function(hit){
           if(!kgInput.isConnected)
             kgInput=document.getElementById("f_kg")||kgInput;
@@ -303,30 +332,43 @@
           if(img.close)img.close();
           if(seq!==scanSeq||!kgInput.isConnected)return;
           if(!hit){
-            st.textContent="Chưa quét được cân, nhập tay.";
+            st.textContent=(window.__vtWeighScanLast
+              &&["invalid_key","not_configured"].indexOf(
+                window.__vtWeighScanLast.reason)>=0)
+              ?"Máy quét chưa sẵn sàng, báo Admin kiểm tra khóa/hạn mức."
+              :"Chưa quét được cân. Chụp thẳng màn hình cân gần hơn rồi chụp lại.";
             return;
           }
           window.__vtWeighMachine={qty:hit.qty,conf:hit.conf,
             source:hit.source,at:Date.now()};
-          var cur=String(kgInput.value||"").trim();
-          if(!cur||cur===typedBefore&&!typedBefore
-            ||cur===lastMachineFill){
-            kgInput.value=String(hit.qty);
-            lastMachineFill=String(hit.qty);
-            kgInput.dispatchEvent(new Event("input",
-              {bubbles:true}));
-            kgInput.dispatchEvent(new Event("change",
-              {bubbles:true}));
-          }
+          lockKg(kgInput);
+          kgInput.value=String(hit.qty);
+          lastMachineFill=String(hit.qty);
+          kgInput.dispatchEvent(new Event("input",
+            {bubbles:true}));
+          kgInput.dispatchEvent(new Event("change",
+            {bubbles:true}));
           st.textContent="Đã quét "
             +String(hit.qty).replace(".",",")
             +" kg · kiểm tra rồi Lưu.";
         });
     }).catch(function(){
       if(seq===scanSeq&&kgInput.isConnected)
-        st.textContent="Chưa quét được cân, nhập tay.";
+        st.textContent=(window.__vtWeighScanLast
+              &&["invalid_key","not_configured"].indexOf(
+                window.__vtWeighScanLast.reason)>=0)
+              ?"Máy quét chưa sẵn sàng, báo Admin kiểm tra khóa/hạn mức."
+              :"Chưa quét được cân. Chụp thẳng màn hình cân gần hơn rồi chụp lại.";
     });
   }
+  ["click","focusin","touchstart"].forEach(function(ev){
+    document.addEventListener(ev,function(){
+      var title=(document.getElementById("modalTitle")||{})
+        .textContent||"";
+      if(/Cân hàng/.test(title))
+        lockKg(document.getElementById("f_kg"));
+    },true);
+  });
   document.addEventListener("change",function(e){
     var input=e.target;
     if(!input||input.type!=="file"||!input.files
@@ -341,5 +383,5 @@
   });
   window.__vtWeighScanTest={decodeGrid:decodeGrid,
     decodeDigit:decodeDigit,ledCandidates:ledCandidates,
-    localRead:localRead};
+    localRead:localRead,lockKg:lockKg};
 })();

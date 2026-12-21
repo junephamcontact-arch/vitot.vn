@@ -166,7 +166,7 @@ function formSaveHook(name,arg,v,photoState){
     var lineIdx=Number(String(v.line).replace(/^Dòng (\d+).*/,"$1"))-1;
     var wl=wt.lines[lineIdx];
     if(!wl||wl.st!=="cho"){ toast("err","Dòng sản phẩm này không còn chờ cân"); return "stop"; }
-    if(Number(v.kg)<=0){ toast("err","Số kg cân thực tế cần lớn hơn 0"); return "stop"; }
+    if(Number(v.kg)<=0){ toast("err","Chưa quét được số cân, chụp lại ảnh cân"); return "stop"; }
     wl.kg=fmtKg(Number(v.kg)); wl.st="da-can"; wl.khoBy=MY_KHO; wl.photo=photoState.url;
     updateWeighStatus(wt);
     pushNotif("sale","he-thong",MY_KHO+" đã cân xong "+wl.prod+" phiếu "+wt.id,

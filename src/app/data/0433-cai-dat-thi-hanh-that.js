@@ -422,7 +422,7 @@
           ||("Máy đọc kg sẵn sàng"+(j.model?" · "+j.model:"")));
       else
         toast("err",j.message||j.error
-          ||"Máy đọc kg chưa sẵn sàng, Kho nhập tay số kg");
+          ||"Máy đọc kg chưa sẵn sàng, báo Admin kiểm tra khóa/hạn mức");
     }).catch(function(e){
       if(timer)clearTimeout(timer);
       if(btn)btn.disabled=false;

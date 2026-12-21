@@ -40,8 +40,8 @@ FORMS["ot"]={t:"Đăng ký OT",sub:"Quản lí duyệt OT trong màn Lịch Sale
 FORMS["weigh-take"]={t:"Xác nhận lấy hàng cân",sub:"Mã đơn theo từng dòng, xác nhận dòng nào trừ kho dòng đó",
   fields:[["order","Mã đơn gắn với dòng này","text","","Ví dụ: 251101",1]],
   done:function(v){return "Đã xác nhận lấy và trừ kho theo mã đơn "+v.order;}};
-FORMS["weigh-do"]={t:"Cân hàng + chụp ảnh",sub:"Cân và chụp ảnh luôn, ghi số kg thực tế rồi lưu · chưa có ảnh cân thì chưa lưu được",
-  fields:[["line","Dòng sản phẩm cân","select",["Dòng 1"]],["kg","Số kg cân thực tế","number","","Ví dụ: 2.35",1]],
+FORMS["weigh-do"]={t:"Cân hàng + chụp ảnh",sub:"Chụp ảnh cân, máy tự quét số kg rồi lưu · chưa quét được thì chụp lại",
+  fields:[["line","Dòng sản phẩm cân","select",["Dòng 1"]],["kg","Số kg máy quét","number","","Chụp ảnh cân để quét",1]],
   photo:true,photoText:"ảnh cân",done:function(v){return "Đã cân xong "+String(v.kg).replace(".",",")+" kg kèm ảnh cân, Sale đã nghe báo";}};
 FORMS["stock-in"]={t:"Tạo phiếu nhập hàng",sub:"Ảnh nhập hàng chụp trực tiếp hoặc tải lên, tùy chọn · không có ảnh vẫn lưu được phiếu · tạo xong chốt luôn",
   fields:[["prod","Sản phẩm","select",["Cua thịt Y8"]],["qty","Số lượng","number","","",1],

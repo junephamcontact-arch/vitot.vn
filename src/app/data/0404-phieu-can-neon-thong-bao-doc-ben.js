@@ -616,7 +616,7 @@
           toast("err","Dòng này không còn chờ cân");return "stop";}
         var kg=Number(String(v.kg||"").replace(",","."));
         if(!(kg>0)){
-          toast("err","Số kg cân thực tế cần lớn hơn 0");
+          toast("err","Chưa quét được số cân, chụp lại ảnh cân");
           return "stop";}
         var fileId=photoState&&photoState.fileId||"";
         var photoUrl=photoState&&(photoState.photoUrl
