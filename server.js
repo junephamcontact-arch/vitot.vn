@@ -263,6 +263,11 @@ if (UPSTREAM_IGNORED) console.log('[legacy] Bỏ qua VITOT_UPSTREAM cũ (địa 
    từng làm đăng nhập chết 'Chưa kết nối máy chủ' — tự bật nội bộ. */
 const LEGACY_INTERNAL = !UPSTREAM_EXPLICIT;
 const LEGACY_BACKGROUND = process.env.VITOT_LEGACY_BACKGROUND === '1';
+/* v58: service chính duy nhất chạy vòng thử lại ghi/xóa ghi chú
+   Ship kể cả lịch nền chung đang tắt; service phụ không chạy trùng.
+   Không bật POS sync/key Admin theo đường này. */
+const SHIPNOTE_BACKGROUND = process.env.VITOT_SHIPNOTE_BACKGROUND === '1'
+  || String(process.env.RENDER_EXTERNAL_HOSTNAME || '').toLowerCase() === 'vitot.onrender.com';
 const WRITES_ENABLED = process.env.VITOT_WRITES !== '0';
 const PARENT_BACKGROUND = process.env.VITOT_BACKGROUND !== '0';
 const legacyState = { child: null, port: 0, ready: false, restarts: 0, stopping: false, error: '', exitCode: null, probing: false,
@@ -7561,6 +7566,7 @@ function spawnLegacy(port) {
   const env = Object.assign({}, process.env, {
     PORT: String(port), HOST: '127.0.0.1',
     VITOT_LEGACY_BACKGROUND: LEGACY_BACKGROUND ? '1' : '0',
+    VITOT_SHIPNOTE_BACKGROUND: SHIPNOTE_BACKGROUND ? '1' : '0',
     VITOT_INTERNAL_SYNC_SECRET: INTERNAL_SYNC_SECRET
   });
   delete env.VITOT_UPSTREAM;
@@ -7935,6 +7941,7 @@ const server = http.createServer((req, res) => {
       legacyRestarts: legacyState.restarts,
       legacyEnv: legacyEnvPresence(),
       legacyBackground: LEGACY_BACKGROUND,
+      shipnoteBackground: SHIPNOTE_BACKGROUND,
       /* v50: công tắc thiết bị đã giải quyết (chỉ bật/tắt + nguồn,
          không dữ liệu nhạy cảm) để kiểm live June tắt đã áp chưa. */
       devicePolicy: (() => { const v = devicePolicyFromStore();
