@@ -15365,13 +15365,13 @@ const POS_SHIP_ORDER_FIELDS = ['id','status','status_name','inserted_at',
   'shipping_address','cod','shipping_fee','partner_fee','prepaid',
   'partner','note','note_print','order_sources_name','marketplace',
   'fee_marketplace','items','items_length','creator','assigning_seller'];
-async function fetchShipPosOrders(apiKey, shopId, status) {
+async function fetchShipPosOrders(apiKey, shopId, status, opts) {
   const st = Number(status) || POS_ST_WAITING;
   const fetchPage = async (page, useFields) => {
     const args = { action:'list', shop_id:shopId, page_size:100,
       page_number:page, filter_status:[st] };
     if (useFields) args.fields = POS_SHIP_ORDER_FIELDS;
-    const payload = await mcpCallTool(apiKey, 'pos_order', args);
+    const payload = await mcpCallTool(apiKey, 'pos_order', args, opts && opts.fresh ? { fresh:true } : undefined);
     return { payload, rows:Array.isArray(payload.data) ? payload.data : [] };
   };
   let useFields = true;
@@ -17105,9 +17105,13 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
      API POS có thể coi note='' là không đổi và bỏ qua lệnh xóa.
      Không có ảnh chụp ghi chú đáng tin thì không tự ghi đè trắng
      toàn bộ, tránh xóa ghi chú cũ chưa biết. */
-  const overwriteNote = note => {
+  const overwriteNotes = note => {
     const remaining = removeTargets(note);
-    return remaining.trim() ? remaining : ' ';
+    /* v60: June test v59 vẫn không xóa. Payload ' ' có thể bị POS
+       trim thành rỗng rồi bỏ qua như note=''. Thử lần lượt trang
+       trống thật, dấu cách, ký tự vô hình; mỗi payload đều đọc
+       lại POS tươi để kết luận, không báo cleared giả. */
+    return remaining.trim() ? [remaining] : ['', ' ', '\u200b'];
   };
   const key = shipPosKeyOf(shipId);
   if (!key) return { status: 'clear_failed', code: 'SHIP_POS_KEY_REQUIRED', error: 'Ship chưa có Key POS riêng để xóa ghi chú nội bộ', via: '', verified: false };
@@ -17125,7 +17129,7 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
     for (const st of [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED]) {
       for (const k of [...new Set([readerKey, key].filter(Boolean))]) {
         try {
-          const cards = await fetchShipPosOrders(k, shopId, st);
+          const cards = await fetchShipPosOrders(k, shopId, st, { fresh:true });
           const card = (cards || []).find(o => Number(o.id) === Number(orderId));
           if (card && card.internalNoteKnown !== false && typeof card.internalNote === 'string')
             return { note: card.internalNote, status: card.status };
@@ -17149,12 +17153,21 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
     }
     if (!before) before = await readFresh();
     if (!before) return { status: 'clear_failed', code: 'SHIP_KEY_CANNOT_READ_ORDER', error: 'Chưa đọc được ghi chú nội bộ POS để xóa an toàn — app tự thử lại', via: 'key Ship', verified: false };
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const payloads = overwriteNotes(before.note);
+    for (let attempt = 0; attempt < Math.max(2, payloads.length); attempt++) {
       const curNote = String(before.note || '');
       if (!hasTarget(curNote)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
-      const written = await mcpCallTool(key, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, note: overwriteNote(curNote) });
+      const payloadNote = payloads[Math.min(attempt, payloads.length - 1)];
+      const written = await mcpCallTool(key, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, note: payloadNote });
       const writtenNote = written && written.data && typeof written.data.note === 'string' ? written.data.note : null;
-      if (writtenNote !== null && !hasTarget(writtenNote)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
+      try { shipPosPoolCache.clear(); posMcpReadCache.clear(); } catch {}
+      if (writtenNote !== null && !hasTarget(writtenNote)) {
+        const verify = await readFresh();
+        if (verify && !hasTarget(verify.note)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
+        if (verify) before = verify;
+        else return { status: 'clear_failed', code: 'SHIP_KEY_WRITE_UNVERIFIED', error: 'POS đáp đã xóa nhưng chưa đọc lại được để kiểm chứng — app tự thử lại', via: 'key Ship', verified: false };
+        continue;
+      }
       let after = null;
       for (const waitMs of [0, 500, 1200]) {
         if (waitMs) await new Promise(r => setTimeout(r, waitMs));
@@ -17168,7 +17181,7 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
       } else before = after;
     }
     if (!hasTarget(before.note)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
-    return { status: 'clear_failed', code: 'SHIP_KEY_NO_EDIT_PERMISSION', error: `Tài khoản POS của ${shipName || names[0] || shipId} chưa có quyền sửa đơn ${orderId} nên POS không xóa ghi chú nội bộ Ship. Admin cấp quyền sửa đơn trên POS cho Ship; app không xóa thay bằng key Admin/key Ship đọc hồ.`, via: 'key Ship', verified: false };
+    return { status: 'clear_failed', code: 'POS_IGNORED_NOTE_CLEAR', error: `POS nhận lệnh xóa bằng Key Ship nhưng ghi chú nội bộ đơn ${orderId} vẫn còn dòng Ship sau khi đọc lại tươi. Kiểm tra quyền sửa đơn của tài khoản POS Ship; app không xóa thay bằng key Admin/key Ship đọc hồ và tự thử lại.`, via: 'key Ship', verified: false };
   } catch (e) {
     const msg = shipPosErrMsg(e).slice(0, 200);
     const perm = /403|permission|quyền|not allowed|unauthor|forbidden/i.test(msg);
@@ -17237,13 +17250,27 @@ async function shipExistingOutcomeAny(shopId, orderId) {
    chứng/quét trực tiếp). Hàm dùng chung cho cả hai đường; shipId
    tách khỏi user vì Vận đơn gán cho ship khác. */
 async function shipnoteWriteForShipLocked({ req, user, shipId, shipName, shopId, orderId, histRow, card, holdOnly, forceVerify }) {
-    if (holdOnly) {
+    {
+      /* v60 gốc hồi sinh: job ghi nền giữ/quét/chụp xếp hàng nhưng
+         chưa lấy khóa; Ship hủy giữ chạy xóa trước, job ghi cũ chạy
+         sau và ghi lại dòng Ship (đường picked trước đây không kiểm
+         claim). Mọi đường ghi đều kiểm claim hiện tại + lịch sử
+         unclaim tươi; chỉ kết quả đã kết thúc (không unclaim) mới
+         được ghi bù khi claim đã rời Đơn của tôi. */
       const cur = shipPosClaims()[shipPosClaimKey(shopId, orderId)];
-      if (!cur || !shipClaimOwnedBy(cur, { id: shipId, name: shipName })) {
-        const err = cur ? `Đơn đang do ${cur.shipName || cur.shipId} giữ, không ghi note cho ${shipName || shipId}.` : 'Đơn không còn trong Đơn của tôi, không ghi note.';
-        if (req && user) audit(req, user, 'Ship POS — ghi chú nội bộ bị bỏ qua', `Đơn ${orderId} (shop ${shopId}): ${err} Mã: SHIPNOTE_SKIPPED_HOLDER_MISMATCH.`);
-        return { status: 'skipped', code: 'SHIPNOTE_SKIPPED_HOLDER_MISMATCH', error: err, viaKey: '', verified: false };
+      const owned = !!(cur && shipClaimOwnedBy(cur, { id: shipId, name: shipName }));
+      let freshHist = histRow || null;
+      if (histRow && histRow.id && dbConfigured('ship') && !emergencyActive('ship')) {
+        try { await shipHistEnsureReady(); freshHist = (await dbQuery('SELECT * FROM ship_order_history WHERE id = $1', [Number(histRow.id)])).rows[0] || freshHist; } catch {}
       }
+      const unclaimed = !!(freshHist && freshHist.unclaimed_at);
+      const endedResult = !!(freshHist && (freshHist.ended_at || freshHist.ship_confirmed_at) && !unclaimed);
+      if (unclaimed || (!owned && !endedResult)) {
+        const err = unclaimed ? 'Đơn đã hủy giữ, không ghi lại thông tin Ship.' : (cur ? `Đơn đang do ${cur.shipName || cur.shipId} giữ, không ghi note cho ${shipName || shipId}.` : 'Đơn không còn trong Đơn của tôi, không ghi note.');
+        if (req && user) audit(req, user, 'Ship POS — ghi chú nội bộ bị bỏ qua', `Đơn ${orderId} (shop ${shopId}): ${err} Mã: SHIPNOTE_SKIPPED_AFTER_UNCLAIM.`);
+        return { status: 'skipped', code: 'SHIPNOTE_SKIPPED_AFTER_UNCLAIM', error: err, viaKey: '', verified: false };
+      }
+      if (freshHist) histRow = freshHist;
     }
     const desired = shipShipnoteLineOf(shipId, shipName || (user && String(user.id) === String(shipId) ? user.name : ''));
     if (!desired) return { status: '', error: '', viaKey: '', verified: false, untracked: true };
