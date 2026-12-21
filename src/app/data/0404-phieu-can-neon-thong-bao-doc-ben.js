@@ -15,7 +15,9 @@
   var weighSig="",notifSig="",weighBusy=false,notifBusy=false,remindMs=30000,lastNotifAt=0,
     submitBusy=false,ackBusy={},prevLines={},seenUnacked={},
     lastSpeakAt=0,firstWeigh=true,firstNotif=true,audioReady=false,pendingWeigh=[],
-    weighRev=0,lastHeartbeatAt=0,notifLoadSeq=0,notifAgain=false;
+    weighRev=0,lastHeartbeatAt=0,notifLoadSeq=0,notifAgain=false,
+    speechQueue=[],speechBusy=false,speechUnlocked=false,lastTickets=[],
+    lastQueuedAt=0;
   function me(){return window.VITOT_AUTH_USER||{};}
   function authed(){return document.body.classList.contains("authed")
     &&window.vitotApiFetch;}
@@ -58,34 +60,86 @@
       }).catch(function(){return false;});
     }catch(e){return Promise.resolve(false);}
   }
-  function speak(text){
+  function speakerOff(){
+    var pol=window.__vtRuntimePolicy;
+    return !!(pol&&pol.weighSpeaker===false);
+  }
+  function processSpeechQueue(){
+    if(speechBusy||!speechQueue.length||speakerOff())return;
+    if(!window.speechSynthesis){speechQueue.length=0;return;}
+    /* Trình duyệt chặn tiếng trước chạm đầu tiên. Giữ hàng chờ,
+       không đánh dấu đã đọc; chạm/phím bất kỳ sẽ mở khóa và đọc
+       ngay trong chính cử chỉ đó. Sau khi đã tương tác một lần,
+       các phiếu tới nền được đọc tiếp không cần chạm lại. */
+    var ua=navigator.userActivation;
+    if(!speechUnlocked&&!(ua&&ua.hasBeenActive))return;
+    var item=speechQueue.shift();
+    speechBusy=true;
+    try{
+      var u=new SpeechSynthesisUtterance(item.text);
+      u.lang="vi-VN";u.rate=0.95;u.volume=1;
+      var voices=window.speechSynthesis.getVoices()||[];
+      var vi=voices.filter(function(v){return /^vi/i.test(v.lang);})[0];
+      if(vi)u.voice=vi;
+      var settled=false,started=false;
+      var done=function(ok,err){
+        if(settled)return;settled=true;speechBusy=false;
+        if(ok){
+          audioReady=true;speechUnlocked=true;
+          if(item.weigh)lastSpeakAt=Date.now();
+        }else if(err==="not-allowed"||err==="audio-busy"){
+          speechUnlocked=false;audioReady=false;
+          if(item.retries<3){item.retries++;speechQueue.unshift(item);}
+        }
+        processSpeechQueue();
+      };
+      u.onstart=function(){
+        started=true;audioReady=true;speechUnlocked=true;
+        if(item.weigh)lastSpeakAt=Date.now();
+      };
+      u.onend=function(){done(true);};
+      u.onerror=function(e){done(false,e&&e.error);};
+      beep();
+      window.speechSynthesis.speak(u);
+      /* Một số trình duyệt không bắn onend khi bị chặn: mở khóa
+         hàng chờ sau thời lượng ước tính để câu sau không kẹt. */
+      setTimeout(function(){
+        if(started)done(true);
+        else done(false,"not-allowed");
+      },Math.min(20000,2500+item.text.length*90));
+    }catch(e){
+      speechBusy=false;
+      if(item.retries<3){item.retries++;speechQueue.unshift(item);}
+    }
+  }
+  function speak(text,opts){
     /* v2.201226.14: Admin tắt Loa Kho báo phiếu cân
        (runtime-policy weighSpeaker=false) thì loa cân im hẳn,
        kể cả tiếng bíp; banner/toast phiếu cân vẫn hiện. */
-    var pol=window.__vtRuntimePolicy;
-    if(pol&&pol.weighSpeaker===false)return false;
-    beep();
-    try{
-      if(window.speechSynthesis){
-        var u=new SpeechSynthesisUtterance(text);
-        u.lang="vi-VN";u.rate=0.95;u.volume=1;
-        var voices=window.speechSynthesis.getVoices()||[];
-        var vi=voices.filter(function(v){return /^vi/i.test(v.lang);})[0];
-        if(vi)u.voice=vi;
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.speak(u);
-        return true;
-      }
-    }catch(e){}
-    return false;
+    if(speakerOff()){speechQueue.length=0;return false;}
+    opts=opts||{};
+    var key=opts.key||text;
+    var old=speechQueue.filter(function(x){return x.key===key;})[0];
+    if(old){old.text=text;old.weigh=!!opts.weigh;}
+    else speechQueue.push({key:key,text:text,weigh:!!opts.weigh,retries:0});
+    if(opts.weigh)lastQueuedAt=Date.now();
+    processSpeechQueue();
+    return true;
+  }
+  function cancelWeighSpeech(){
+    speechQueue=speechQueue.filter(function(x){return !x.weigh;});
+    try{if(window.speechSynthesis)window.speechSynthesis.cancel();}catch(e){}
+    speechBusy=false;
   }
   function unlockAudio(test){
+    speechUnlocked=true;
+    processSpeechQueue();
     return beep().then(function(ok){
-      audioReady=!!ok;
-      try{localStorage.setItem("vtWeighAudioReady",ok?"1":"0");}catch(e){}
+      audioReady=!!ok||speechUnlocked;
+      try{localStorage.setItem("vtWeighAudioReady",audioReady?"1":"0");}catch(e){}
       if(test)speak("Loa Kho đã bật. Có đơn chờ cân sẽ đọc tại đây.");
       paintWeighBanner();
-      return ok;
+      return audioReady;
     });
   }
   function paintWeighBanner(){
@@ -120,11 +174,15 @@
     /* v2.201226.33: banner giống hệt thì không ghi lại DOM. */
     if(old.innerHTML!==bannerHtml)old.innerHTML=bannerHtml;
   }
-  ["pointerdown","keydown","touchstart"].forEach(function(ev){
+  ["pointerdown","keydown","touchstart","click"].forEach(function(ev){
     document.addEventListener(ev,function(){
-      if(!audioReady)unlockAudio(false);
-    },{once:true,passive:true});
+      if(!speechUnlocked||speechQueue.length)unlockAudio(false);
+    },{passive:true});
   });
+  try{
+    if(window.speechSynthesis)
+      window.speechSynthesis.onvoiceschanged=function(){};
+  }catch(e){}
 
   /* ---------- THÔNG BÁO NEON THEO TÀI KHOẢN ---------- */
   function notifListRef(){
@@ -305,12 +363,12 @@
     if(dept==="kho"&&unacked.length){
       var fresh=unacked.filter(function(t){
         return !seenUnacked[t.id];});
-      var due=Date.now()-lastSpeakAt>remindMs;
+      var due=Date.now()-Math.max(lastSpeakAt,lastQueuedAt)>remindMs;
       if(fresh.length||due){
-        lastSpeakAt=Date.now();
         var t0=unacked[0];
         speak("Có "+unacked.length+" đơn chờ cân. Phiếu "+t0.id+" của Sale "+t0.sale
-          +". "+t0.lines.map(function(l){return l.prod;}).join(", "));
+          +". "+t0.lines.map(function(l){return l.prod;}).join(", "),
+          {weigh:true,key:"weigh-pending"});
         if(fresh.length)toast("warn","Có phiếu cân mới "+t0.id
           +" · Sale "+t0.sale+" · bấm Nhận cân");
       }
@@ -392,7 +450,14 @@
     }
     return Promise.all(jobs).then(function(res){
       var j=res[0]||{};
-      if(j.unchanged){firstWeigh=false;return;}
+      if(j.unchanged){
+        firstWeigh=false;
+        /* Revision không đổi vẫn phải nhắc loa theo remindMs.
+           Trước đây return tại đây nên phiếu đã hiện một lần
+           rồi im hẳn, nhất là khi lần đọc đầu bị chặn quyền phát. */
+        if(lastTickets.length)announceWeigh(lastTickets);
+        return;
+      }
       if(j.weighRev)weighRev=Number(j.weighRev)||weighRev;
       if(j.cfg&&Number(j.cfg.remindSec)>0)
         remindMs=Math.max(3000,Number(j.cfg.remindSec)*1000);
@@ -407,6 +472,7 @@
         return [t.id,t.ackBy,t.lines.map(function(l){
           return [l.lineId,l.rawStatus,l.kg,l.photoFileId||l.photoUrl||"",
             l.cancelReason||"",l.order||"",l.khoBy||""];})];}));
+      lastTickets=tickets;
       announceWeigh(tickets);
       window.__vtWeighNeonLoaded=true;
       /* Nguồn duy nhất Neon Kho: banner và tab/danh sách cùng
@@ -484,8 +550,7 @@
           toast("ok","Đã nhận cân phiếu "
             +ack.getAttribute("data-vt-weigh-code")
             +" · Sale đã nhận thông báo");
-          if(window.speechSynthesis)
-            window.speechSynthesis.cancel();
+          cancelWeighSpeech();
           weighSig="";weighRev=0;return Promise.all([loadWeigh(),loadNotifs()]);
         })
         .catch(function(err){

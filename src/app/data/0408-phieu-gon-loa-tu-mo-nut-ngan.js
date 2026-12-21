@@ -222,8 +222,9 @@
   }
   window.vitotSpeakLoud=loudSpeak;
   ["pointerdown","keydown","touchstart"].forEach(function(ev){
-    document.addEventListener(ev,function(){loudBeep();},
-      {once:true,passive:true});
+    document.addEventListener(ev,function(){
+      if(!audioCtx||audioCtx.state!=="running")loudBeep();
+    },{passive:true});
   });
   if(typeof openScan==="function"){
     var origOpenScan=openScan;
