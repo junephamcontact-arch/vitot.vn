@@ -13944,6 +13944,42 @@ function shipPosEntryNorm(e) {
 function shipPosEntryOf(staffId) { return shipPosEntryNorm(shipPosKeys()[staffId]); }
 function shipPosKeyOf(staffId) { return shipPosEntryOf(staffId).apiKey; }
 function shipPosShopOf(staffId) { const id = shipPosEntryOf(staffId).shopId; return id === POS_SHOP_VITOT ? id : POS_SHOP_VITOT; } /* v2.201226.3: hồ Ship luôn VITOT FOOD, shop lưu lệch làm ghi POS sai shop */
+/* v2.201226.56 June 21/12/2026 10:09: thay key Admin bằng key
+   của MỘT Ship để đọc hồ cho các Ship còn lại. Key Ship đọc hồ
+   CHỈ ĐỌC hồ/trạng thái/thông tin hiển thị; giữ/quét/chụp/hủy/
+   kết quả/ghi-xóa note/phí vẫn bằng key riêng của Ship thao tác
+   hoặc chủ kết quả, đúng tên người đó. Ưu tiên setting
+   ship_pool_reader_ship_id; key cấu hình đồng bộ trùng đúng key
+   một Ship thì Ship đó là người đọc hồ June đã thay vào; chưa
+   chọn thì Sơn -> Chiến -> Dần -> Bảo -> Hoàng -> Ship còn lại
+   có key. Key đồng bộ không khớp Ship nào không dùng cho hồ
+   Ship vì có thể là key Admin. Không trả giá trị key ra client. */
+const SHIP_POOL_READER_ORDER = ['Lê Tuấn Sơn', 'Đỗ Văn Chiến', 'Nguyễn Bá Dần', 'Nguyễn Gia Bảo', 'Nguyễn Xuân Hoàng'];
+function shipPoolReader() {
+  const ships = (state.staff || []).filter(x => x && x.dept === 'ship' && x.active);
+  const pack = x => {
+    if (!x) return null;
+    const apiKey = shipPosKeyOf(x.id);
+    return apiKey ? { shipId: String(x.id), shipName: String(x.name || ''), apiKey } : null;
+  };
+  const chosenId = String((state.settings && state.settings.ship_pool_reader_ship_id) || '');
+  const chosen = pack(ships.find(x => String(x.id) === chosenId));
+  if (chosen) return { ...chosen, source: 'setting' };
+  let syncKey = '';
+  try { syncKey = String(posSyncCfg().apiKey || ''); } catch {}
+  if (syncKey) {
+    const matched = ships.find(x => shipPosKeyOf(x.id) && shipPosKeyOf(x.id) === syncKey);
+    if (matched) return { shipId: String(matched.id), shipName: String(matched.name || ''), apiKey: syncKey, source: 'sync-key-is-ship' };
+  }
+  for (const name of SHIP_POOL_READER_ORDER) {
+    const found = pack(ships.find(x => String(x.name || '') === name));
+    if (found) return { ...found, source: 'first-ship-with-key' };
+  }
+  for (const x of ships) { const found = pack(x); if (found) return { ...found, source: 'first-ship-with-key' }; }
+  return { shipId: '', shipName: '', apiKey: '', source: 'none' };
+}
+function shipPoolReaderKey() { return shipPoolReader().apiKey || ''; }
+function shipPoolReaderPub() { const r = shipPoolReader(); return { shipId: r.shipId, shipName: r.shipName, source: r.source }; }
 /* v98: trả CẢ hasKey lẫn connected — giao diện mới (v97) đọc hasKey,
    giao diện cũ đọc connected; thiếu một trong hai là cả đội ship hiện
    "Chưa cài" oan dù key vẫn còn (gốc vụ 17/12). Chỉ 4 ký tự cuối. */
@@ -14977,7 +15013,7 @@ async function shipClaimResultGateLive(held, { apiKey, shopId, orderId, user } =
   /* v48: buttonShown/client không còn quyền mở kết quả. Máy chủ
      phải đọc POS thật và chỉ cho ghi khi đúng POS 2. */
   if (!held) return shipClaimResultGate(held);
-  const keys = [...new Set([apiKey, posSyncCfg().apiKey || ''].filter(Boolean))];
+  const keys = [...new Set([apiKey, shipPoolReaderKey()].filter(Boolean))]; /* v56 đọc kiểm chứng: key riêng rồi key Ship đọc hồ */
   let lastErr = null;
   for (const readKey of keys) {
     try {
@@ -15064,8 +15100,12 @@ async function shipPosAppendNoteLine({ shipId, shopId, orderId, line }) {
   let lastError = '';
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const before = await fetchShipPosOrderRaw(key, shopId, orderId);
-      if (!before) { lastError = 'Không đọc được đơn trên POS bằng Key Ship'; continue; }
+      let before = await fetchShipPosOrderRaw(key, shopId, orderId).catch(() => null);
+      if (!before || !Object.prototype.hasOwnProperty.call(before, 'note')) {
+        const cached = cachedShipPoolCard(shopId, orderId);
+        before = cached && cached.internalNoteKnown !== false && typeof cached.internalNote === 'string' ? { note: cached.internalNote } : null;
+      }
+      if (!before) { lastError = 'Key Ship không đọc được đơn và hồ không có ghi chú chắc chắn để ghi lý do'; continue; }
       const curNote = String(before.note || '');
       if (shipNoteHasLine(curNote, line)) return { status: 'ok', viaKey: 'ship', verified: true };
       await mcpCallTool(key, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, note: shipNoteAppend(curNote, line) });
@@ -15081,7 +15121,7 @@ async function shipPosAppendNoteLine({ shipId, shopId, orderId, line }) {
       if (shipDvvcIsPermError(e)) break;
     }
   }
-  return { status: 'failed', error: lastError, viaKey: 'ship', verified: false };
+  return { status: 'failed', code: /403|permission|quyền/i.test(lastError) ? 'SHIP_KEY_NO_EDIT_PERMISSION' : 'SHIP_KEY_WRITE_FAILED', error: lastError, viaKey: 'ship', verified: false };
 }
 function shipClaimOwnedBy(c, user) {
   if (!c || !user) return false;
@@ -15265,7 +15305,7 @@ function mergeShipCardInfo(dst, src) {
   if (!dst.customerId && src.customerId) dst.customerId = src.customerId;
   if (!dst.address && src.address) dst.address = src.address;
   if (!dst.printNote && src.printNote) dst.printNote = src.printNote;
-  if (!dst.internalNote && src.internalNote) dst.internalNote = src.internalNote;
+  if (!dst.internalNote && src.internalNote) { dst.internalNote = src.internalNote; dst.internalNoteKnown = src.internalNoteKnown !== false; }
   if (!dst.saleCreatorName && (src.saleCreatorName || src.saleName)) dst.saleCreatorName = src.saleCreatorName || src.saleName;
   if (!dst.saleName && (src.saleName || src.saleCreatorName)) dst.saleName = src.saleName || src.saleCreatorName;
   if (!dst.createdAt && src.createdAt) dst.createdAt = src.createdAt;
@@ -15308,7 +15348,7 @@ function posOrderToCard(o) {
       for (const v of vals) { const t = String(v == null ? '' : v).trim(); if (t) return t; }
       return '';
     })(),
-    printNote: String(o.note_print || '').trim(), internalNote: String(o.note || ''),
+    printNote: String(o.note_print || '').trim(), internalNote: String(o.note || ''), internalNoteKnown: Object.prototype.hasOwnProperty.call(o, 'note'),
     sourceName: String(o.order_sources_name || o.source_name || ''),
     marketplace: !!(o.marketplace || o.is_marketplace || Number(o.fee_marketplace) > 0),
     items, itemsLength: Number(o.items_length) || items.length,
@@ -15433,9 +15473,8 @@ function isMarketplaceCard(o) {
 }
 async function fetchShipPoolOrdersCachedStale(apiKey, shopId, status, force) {
   const st = Number(status) || POS_ST_WAITING;
-  const cfg = posSyncCfg();
-  const syncKey = cfg.apiKey || ''; /* v91: key đồng bộ đọc hồ FOOD kể cả cấu hình shop lệch */
-  const keys = [...new Set([syncKey, apiKey].filter(Boolean))];
+  const readerKey = shipPoolReaderKey();
+  const keys = [...new Set([readerKey, apiKey].filter(Boolean))]; /* v56: key Ship đọc hồ + key riêng người xem */
   const settled = await Promise.allSettled(keys.map(k => fetchShipPosOrdersCachedStale(k, shopId, st, force)));
   const byId = new Map();
   let stale = false, staleAt = null, firstErr = null, okCount = 0, freshOk = 0;
@@ -15443,11 +15482,11 @@ async function fetchShipPoolOrdersCachedStale(apiKey, shopId, status, force) {
      chưa key (đọc key đồng bộ) thấy đơn. Hồ đọc luôn gộp cả hai
      và key riêng lỗi/rỗng không được làm mất phần key đồng bộ;
      diag đếm riêng từng nguồn để Admin thấy nguồn nào hụt. */
-  const sourceDiag = { sync:0, ship:0, syncError:false, shipError:false };
+  const sourceDiag = { reader:0, ship:0, readerError:false, shipError:false, sync:0, syncError:false };
   settled.forEach((r, idx) => {
-    const label = syncKey && keys[idx] === syncKey ? 'sync' : 'ship';
-    if (r.status === 'fulfilled') sourceDiag[label] = (r.value.cards || []).length;
-    else sourceDiag[label + 'Error'] = true;
+    const label = readerKey && keys[idx] === readerKey ? 'reader' : 'ship';
+    if (r.status === 'fulfilled') { sourceDiag[label] = (r.value.cards || []).length; if (label === 'reader') sourceDiag.sync = sourceDiag.reader; }
+    else { sourceDiag[label + 'Error'] = true; if (label === 'reader') sourceDiag.syncError = true; }
   });
   for (const r of settled) {
     if (r.status === 'fulfilled') {
@@ -15469,7 +15508,7 @@ async function fetchShipPoolOrdersCachedStale(apiKey, shopId, status, force) {
   const cards = [...byId.values()].filter(o => !isMarketplaceCard(o))
     .map(o => ({ ...o, items: Array.isArray(o.items) ? o.items.slice() : o.items }))
     .sort((a,b) => String(a.createdAt||'').localeCompare(String(b.createdAt||'')) || Number(a.id)-Number(b.id));
-  return { cards, stale, staleAt, sourceDiag };
+  return { cards, stale, staleAt, sourceDiag, reader: shipPoolReaderPub() };
 }
 function fetchShipPackingOrdersCachedStale(apiKey, shopId, force) {
   return fetchShipPoolOrdersCachedStale(apiKey, shopId, POS_ST_PACKING, force);
@@ -15478,33 +15517,13 @@ function fetchShipPackingOrdersCachedStale(apiKey, shopId, force) {
    thông tin thao tác thì đọc chi tiết bằng key đồng bộ/key ship bù vào,
    tối đa 30 thẻ/lượt, lỗi từng đơn không làm mất hồ. */
 async function enrichShipPoolCards(cards, apiKey, shopId) {
-  const seenNeed = new Set(); const need = (cards || []).filter(o => { const id = Number(o && o.id); if (!id || seenNeed.has(id)) return false; seenNeed.add(id); return !o.address || !o.customer || !o.phone || o.cod === null || o.cod === undefined || !(o.items || []).length; }).sort((a,b) => Number(!!a.phone) - Number(!!b.phone)).slice(0, 12);
+  const seenNeed = new Set(); const need = (cards || []).filter(o => { const id = Number(o && o.id); if (!id || seenNeed.has(id)) return false; seenNeed.add(id); return !o.address || !o.customer || o.cod === null || o.cod === undefined || !(o.items || []).length; }).slice(0, 12); /* v56 thiếu SĐT đơn thuần không kéo chi tiết */
   if (!need.length) return cards;
-  const cfg = posSyncCfg();
-  const syncKey = cfg.apiKey || ''; /* v91: key đồng bộ đọc hồ FOOD kể cả cấu hình shop lệch */
+  const readerKey = shipPoolReaderKey();
   await Promise.all(need.map(async o => {
-    /* v53: hai key đọc song song, không xếp hàng key đồng bộ rồi
-       key Ship cho từng thẻ; thiếu tên Sale không kích hoạt enrich. */
-    const fulls = await Promise.all([...new Set([syncKey, apiKey].filter(Boolean))]
+    const fulls = await Promise.all([...new Set([readerKey, apiKey].filter(Boolean))]
       .map(k => fetchShipPosOrderById(k, shopId, o.id, { cacheMs:5*60*1000 }).catch(() => null)));
     for (const full of fulls) if (full) mergeShipCardInfo(o, full);
-    /* v182: đơn chi tiết cả hai key đều che SĐT thì thử tiếp
-       pos_customer.get theo customer_id bằng cả key đồng bộ lẫn
-       key ship — quyền xem SĐT có thể khác theo tool/tài khoản.
-       Chỉ nhận số đầy đủ, không bịa từ số che. */
-    if (!o.phone && o.customerId) {
-      for (const k of [...new Set([syncKey, apiKey].filter(Boolean))]) {
-        try {
-          const payload = await mcpCallTool(k, 'pos_customer', { action: 'get', shop_id: shopId, customer_id: String(o.customerId) }, { cacheMs:5*60*1000 });
-          const cust = payload && payload.data && typeof payload.data === 'object' ? payload.data : null;
-          if (cust) {
-            const info = posOrderPhoneInfo({ customer: cust });
-            mergeShipCardInfo(o, { phone: info.phone, phoneStatus: info.phoneStatus, customer: String(cust.name || '') });
-            if (o.phone) break;
-          }
-        } catch {}
-      }
-    }
   }));
   await enrichShipPhonesFromStore(cards, shopId);
   return cards;
@@ -15545,9 +15564,7 @@ async function fetchShipPosOrderVisible(apiKey, shopId, orderId) {
      POS sập khi key đồng bộ cùng shop vẫn đọc được. Thử cả hai key,
      chỉ ném lỗi khi cả hai cùng hỏng (ưu tiên lỗi kết nối để đường
      ngoại tuyến nhận diện đúng). Đây là đọc POS, không ghi POS. */
-  const cfg = posSyncCfg();
-  const syncKey = cfg.apiKey || ''; /* v91: key đồng bộ đọc hồ FOOD kể cả cấu hình shop lệch */
-  const keys = [...new Set([apiKey, syncKey].filter(Boolean))];
+  const keys = [...new Set([apiKey].filter(Boolean))]; /* v56 chỉ key nơi gọi truyền: key riêng hoặc key Ship đọc hồ */
   let firstErr = null, connErr = null, best = null;
   for (const k of keys) {
     try {
@@ -15698,9 +15715,8 @@ async function shipPosStatusSnapshot(force) {
     return shipStatusSnapshotCache.value;
   if (shipStatusSnapshotCache.promise) return shipStatusSnapshotCache.promise;
   const job = (async () => {
-    const cfg = posSyncCfg();
-    const apiKey = cfg.apiKey || '', shopId = Number(cfg.shopId) || POS_SHOP_VITOT;
-    if (!apiKey) { const e = new Error('Chưa cài khóa đồng bộ POS.'); e.code='POS_SYNC_KEY_MISSING'; throw e; }
+    const apiKey = shipPoolReaderKey(), shopId = POS_SHOP_VITOT;
+    if (!apiKey) { const e = new Error('Chưa có key Ship đọc hồ POS.'); e.code='SHIP_POOL_READER_KEY_MISSING'; throw e; }
     const sinceSec = Math.floor((Date.now() - 48*3600*1000)/1000);
     const [pool, recent] = await Promise.all([
       fetchShipStatusList(apiKey, shopId, [POS_ST_PACKING, POS_ST_WAITING], { maxPages:50 }),
@@ -15744,7 +15760,7 @@ async function shipPosStatusSnapshot(force) {
     const value = { ok:true, shopId, orders, signature, calls,
       rows:orders.length, approxBytes:Buffer.byteLength(JSON.stringify(orders)),
       poolComplete:pool.complete, recentComplete:recent.complete,
-      fetchedAt:new Date().toISOString() };
+      reader:shipPoolReaderPub(), fetchedAt:new Date().toISOString() };
     shipStatusSnapshotCache = { at:Date.now(), promise:null, value };
     return value;
   })();
@@ -16462,9 +16478,9 @@ async function shipHistRecordEnded({ claim, card, at }) {
     let useCard = card;
     if (!useCard || shipHistSnapshot(useCard).pos_status === null) {
       try {
-        const syncKey = posSyncCfg().apiKey || '';
-        if (syncKey) {
-          const fresh = await fetchShipPosOrderById(syncKey, shopId, orderId);
+        const readerKey = shipPoolReaderKey();
+        if (readerKey) {
+          const fresh = await fetchShipPosOrderById(readerKey, shopId, orderId);
           if (fresh) useCard = fresh;
         }
       } catch { /* giữ thẻ cũ — hành vi trước .57 */ }
@@ -17026,15 +17042,15 @@ async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrde
        ghi thẳng pos_order_write.note; đọc trước bằng Key Ship chỉ
        là ưu tiên, không còn là cổng chặn trước khi ghi. */
     let before = rawOrder && typeof rawOrder.note === 'string' ? rawOrder
-      : (rawOrder && typeof rawOrder.internalNote === 'string' ? { note: rawOrder.internalNote } : null);
+      : (rawOrder && rawOrder.internalNoteKnown !== false && typeof rawOrder.internalNote === 'string' ? { note: rawOrder.internalNote } : null);
     let readErr = null;
     try {
       const fresh = await fetchShipPosOrderRaw(key, shopId, orderId);
-      if (fresh) before = fresh;
+      if (fresh && Object.prototype.hasOwnProperty.call(fresh, 'note')) before = fresh;
     } catch (e) { readErr = e; }
     if (!before) {
       const cached = cachedShipPoolCard(shopId, orderId);
-      if (cached && typeof cached.internalNote === 'string') before = { note: cached.internalNote };
+      if (cached && cached.internalNoteKnown !== false && typeof cached.internalNote === 'string') before = { note: cached.internalNote };
     }
     if (!before) return { status: 'failed', code: 'SHIP_KEY_CANNOT_READ_ORDER', error: 'Key Ship không đọc được đơn và chưa có ghi chú hiện tại để ghi an toàn' + (readErr ? ': ' + shipPosErrMsg(readErr).slice(0, 120) : ''), viaKey: 'ship', verified: false };
     if (shipNoteHasLine(before.note, line) &&
@@ -17046,7 +17062,11 @@ async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrde
       if (writtenNote !== null && shipNoteHasLine(writtenNote, line))
         return { status: 'ok', error: '', viaKey: 'ship', verified: true };
       let after = null;
-      try { after = await fetchShipPosOrderRaw(key, shopId, orderId); } catch {}
+      for (const waitMs of [0, 500, 1200]) {
+        if (waitMs) await new Promise(r => setTimeout(r, waitMs));
+        try { after = await fetchShipPosOrderRaw(key, shopId, orderId); } catch { after = null; }
+        if (after && shipNoteHasLine(after.note, line)) break;
+      }
       if (after && shipNoteHasLine(after.note, line))
         return { status: 'ok', error: '', viaKey: 'ship', verified: true };
       if (!after) {
@@ -17056,7 +17076,9 @@ async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrde
     }
     return { status: 'failed', code: 'POS_IGNORED_NOTE_WRITE', error: 'POS nhận lệnh nhưng chưa lưu ghi chú nội bộ Ship bằng Key Ship — kiểm tra quyền sửa đơn của tài khoản POS Ship', viaKey: 'ship', verified: false };
   } catch (e) {
-    return { status: 'failed', error: shipPosErrMsg(e).slice(0, 200), viaKey: 'ship', verified: false };
+    const msg = shipPosErrMsg(e).slice(0, 200);
+    const perm = /403|permission|quyền|not allowed|unauthor|forbidden/i.test(msg);
+    return { status: 'failed', code: perm ? 'SHIP_KEY_NO_EDIT_PERMISSION' : 'SHIP_KEY_WRITE_FAILED', error: perm ? `Tài khoản POS của ${shipName || shipId} chưa có quyền sửa đơn ${orderId} nên không ghi được ghi chú nội bộ: ${msg}. Cấp quyền sửa đơn cho tài khoản POS Ship; app không ghi thay bằng key Admin/key Ship đọc hồ.` : msg, viaKey: 'ship', verified: false };
   }
 }
 /* XOÁ dòng ship khỏi note khi GỠ NHẬN: chỉ xoá đúng dòng của
@@ -17074,10 +17096,10 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
      nhận lệnh mà chưa xóa thì thử lại một lần, không báo cleared giả. */
   try {
     let before = null;
-    try { before = await fetchShipPosOrderRaw(key, shopId, orderId); } catch {}
+    try { const fresh = await fetchShipPosOrderRaw(key, shopId, orderId); if (fresh && Object.prototype.hasOwnProperty.call(fresh, 'note')) before = fresh; } catch {}
     if (!before) {
       const cached = cachedShipPoolCard(shopId, orderId);
-      if (cached && typeof cached.internalNote === 'string') before = { note: cached.internalNote };
+      if (cached && cached.internalNoteKnown !== false && typeof cached.internalNote === 'string') before = { note: cached.internalNote };
     }
     if (!before) return { status: 'clear_failed', code: 'SHIP_KEY_CANNOT_READ_ORDER', error: 'Key Ship không đọc được đơn và chưa có ghi chú hiện tại để xóa an toàn', via: 'key Ship', verified: false };
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -17091,7 +17113,11 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
       if (writtenNote !== null && !targets.some(t => shipNoteHasLine(writtenNote, t)))
         return { status: 'cleared', error: '', via: 'key Ship', verified: true };
       let after = null;
-      try { after = await fetchShipPosOrderRaw(key, shopId, orderId); } catch {}
+      for (const waitMs of [0, 500, 1200]) {
+        if (waitMs) await new Promise(r => setTimeout(r, waitMs));
+        try { after = await fetchShipPosOrderRaw(key, shopId, orderId); } catch { after = null; }
+        if (after && !targets.some(t => shipNoteHasLine(after.note, t))) break;
+      }
       if (!after) {
         if (writtenNote !== null) before = { note: writtenNote };
         else return { status: 'clear_failed', code: 'SHIP_KEY_WRITE_UNVERIFIED', error: 'Đã xóa bằng Key Ship nhưng Key Ship không đọc lại được đơn để kiểm chứng', via: 'key Ship', verified: false };
@@ -17101,7 +17127,9 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
       return { status: 'cleared', error: '', via: 'key Ship', verified: true };
     return { status: 'clear_failed', error: 'POS nhận lệnh nhưng chưa xóa ghi chú nội bộ Ship bằng Key Ship', via: 'key Ship', verified: false };
   } catch (e) {
-    return { status: 'clear_failed', error: shipPosErrMsg(e).slice(0, 200), via: 'key Ship', verified: false };
+    const msg = shipPosErrMsg(e).slice(0, 200);
+    const perm = /403|permission|quyền|not allowed|unauthor|forbidden/i.test(msg);
+    return { status: 'clear_failed', code: perm ? 'SHIP_KEY_NO_EDIT_PERMISSION' : 'SHIP_KEY_WRITE_FAILED', error: perm ? `Tài khoản POS của ${shipName || shipId} chưa có quyền sửa đơn ${orderId} nên không xóa được ghi chú nội bộ: ${msg}.` : msg, via: 'key Ship', verified: false };
   }
 }
 /* QUÉT THỬ LẠI GHI CHÚ SHIP trong lượt ĐỒNG BỘ POS nền — bản sao
@@ -17168,8 +17196,11 @@ async function shipExistingOutcomeAny(shopId, orderId) {
 async function shipnoteWriteForShipLocked({ req, user, shipId, shipName, shopId, orderId, histRow, card, holdOnly, forceVerify }) {
     if (holdOnly) {
       const cur = shipPosClaims()[shipPosClaimKey(shopId, orderId)];
-      if (!cur || String(cur.shipId || '') !== String(shipId))
-        return { status: 'skipped', error: 'Đơn không còn do Ship này giữ', viaKey: '', verified: false };
+      if (!cur || !shipClaimOwnedBy(cur, { id: shipId, name: shipName })) {
+        const err = cur ? `Đơn đang do ${cur.shipName || cur.shipId} giữ, không ghi note cho ${shipName || shipId}.` : 'Đơn không còn trong Đơn của tôi, không ghi note.';
+        if (req && user) audit(req, user, 'Ship POS — ghi chú nội bộ bị bỏ qua', `Đơn ${orderId} (shop ${shopId}): ${err} Mã: SHIPNOTE_SKIPPED_HOLDER_MISMATCH.`);
+        return { status: 'skipped', code: 'SHIPNOTE_SKIPPED_HOLDER_MISMATCH', error: err, viaKey: '', verified: false };
+      }
     }
     const desired = shipShipnoteLineOf(shipId, shipName || (user && String(user.id) === String(shipId) ? user.name : ''));
     if (!desired) return { status: '', error: '', viaKey: '', verified: false, untracked: true };
@@ -17221,8 +17252,12 @@ async function shipnoteAfterHold(args) {
 function shipnoteBackground(job, label) {
   const pending = { status: 'pending', error: '', viaKey: 'ship', verified: false };
   try {
-    Promise.resolve().then(job).catch(e =>
-      console.error('[ship-pos] ' + (label || 'ghi chú POS nền') + ' lỗi:', e.message));
+    Promise.resolve().then(job).then(r => {
+      if (r && (r.status === 'failed' || r.status === 'clear_failed')) {
+        const t = setTimeout(() => { shipShipnoteRetryScan(null).catch(() => {}); }, 20000);
+        if (t.unref) t.unref();
+      }
+    }).catch(e => console.error('[ship-pos] ' + (label || 'ghi chú POS nền') + ' lỗi:', e.message));
   } catch (e) { console.error('[ship-pos] xếp ghi chú POS nền lỗi:', e.message); }
   return pending;
 }
@@ -18216,7 +18251,7 @@ function vandonDetailRows(rowsIn, metric, from, to) {
    Ship đang giữ đơn (.16). Lỗi đọc POS → giữ snapshot đã lưu,
    itemsText để trống. */
 async function vandonEnrichPageRows(rows) {
-  const syncKey = (() => { try { return posSyncCfg().apiKey || ''; } catch { return ''; } })();
+  const syncKey = shipPoolReaderKey(); /* v56 key Ship đọc hồ, chỉ đọc */
   const cache = new Map();
   const fetchCardFor = r => {
     const shopId = Number(r.shop_id) || POS_SHOP_VITOT, orderId = Number(r.pos_order_id);
@@ -18784,22 +18819,24 @@ async function shipPosQueueResolve({ id, action, note, actor }) {
   if (action === 'vandon-write') {
     const outcome = Number(row.pos_queue_outcome_status);
     if (![POS_ST_CANCELED, 5, 15].includes(outcome)) { const e = new Error('Hàng chờ này không phải Hủy/Hoàn/Hoàn 1 phần để Vận đơn ghi POS.'); e.status = 400; throw e; }
-    const key = posSyncCfg().apiKey || '';
-    if (!key) { const e = new Error('Chưa có key POS Vận đơn/Admin để ghi trạng thái.'); e.status = 503; throw e; }
+    const key = shipPosKeyOf(row.ship_id);
+    if (!key) { const e = new Error('Chưa có Key POS, liên hệ quản lí.'); e.status = 503; e.code = 'SHIP_POS_KEY_REQUIRED'; throw e; }
     const shopId = Number(row.shop_id) || POS_SHOP_VITOT, orderId = Number(row.pos_order_id);
-    const before = await fetchShipPosOrderVisible(key, shopId, orderId);
+    let before = await fetchShipPosOrderVisible(key, shopId, orderId);
+    if (!before && shipPoolReaderKey() && shipPoolReaderKey() !== key) before = await fetchShipPosOrderVisible(shipPoolReaderKey(), shopId, orderId); /* đọc kiểm chứng */
     if (!before) { const e = new Error('Không đọc được đơn trên POS.'); e.status = 502; throw e; }
     if (Number(before.status) !== outcome) {
       if (Number(before.status) !== POS_ST_SHIPPED) { const e = new Error(`POS đang ${POS_STATUS_LABELS[Number(before.status)] || before.status}, không còn Đã gửi hàng — Vận đơn kiểm tra tay trước khi ghi.`); e.status = 409; throw e; }
-      await mcpCallTool(key, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status: outcome });
-      const back = await fetchShipPosOrderVisible(key, shopId, orderId);
+      await mcpCallTool(key, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status: outcome }); /* ghi bằng key Ship chủ kết quả */
+      let back = await fetchShipPosOrderVisible(key, shopId, orderId);
+      if ((!back || Number(back.status) !== outcome) && shipPoolReaderKey() && shipPoolReaderKey() !== key) back = await fetchShipPosOrderVisible(shipPoolReaderKey(), shopId, orderId);
       if (!back || Number(back.status) !== outcome) { const e = new Error('Đã gửi ghi POS nhưng đọc lại chưa khớp trạng thái.'); e.status = 502; throw e; }
     }
     const updated = await shipHistPatch(row.id, { ...base, pos_status: outcome, pos_status_name: POS_STATUS_LABELS[outcome] || '',
       vandon_confirmed_at: at, vandon_confirmed_date: isoToBkkDateKey(at),
       vandon_confirmed_by_id: actor ? actor.id : '', vandon_confirmed_by_name: actor ? actor.name : '' });
     recordAudit(actor ? actor.name : '', 'Vận đơn xử lí Hủy/Hoàn trên POS',
-      `Đơn ${orderId} (shop ${shopId}) · ship ${row.ship_name || row.ship_id} · ${POS_QUEUE_OUTCOME_LABELS[outcome]} · lý do: ${row.pos_queue_outcome_reason || row.end_reason || ''}${note ? ' · Ghi chú: ' + note : ''}`, '');
+      `Đơn ${orderId} (shop ${shopId}) · ship ${row.ship_name || row.ship_id} · POS ghi bằng key riêng của Ship, người bấm xử lí: ${actor ? actor.name : ''} · ${POS_QUEUE_OUTCOME_LABELS[outcome]} · lý do: ${row.pos_queue_outcome_reason || row.end_reason || ''}${note ? ' · Ghi chú: ' + note : ''}`, '');
     return updated;
   }
   if (action === 'close') {
@@ -18911,7 +18948,7 @@ async function shipPosQueueReplayRowLocked(row) {
   const shipId = String(row.ship_id || '');
   const shipKey = shipPosKeyOf(shipId);
   const writeKey = shipKey; /* v48 key Admin/sync chỉ đọc, key Ship ghi */
-  const readKey = shipKey || posSyncCfg().apiKey || '';
+  const readKey = shipKey || shipPoolReaderKey(); /* đọc dự phòng key Ship đọc hồ */
   if (!readKey) throw shipPosQueueRetryError('Chưa nạp được key POS để đọc đơn — chờ vòng ghi bù sau.', false);
   /* 1) Đọc đơn hiện tại: key ship trước; key ship không đọc được
      (giới hạn tầm nhìn/quyền) thì key đồng bộ để lấy thông tin +
@@ -18923,9 +18960,9 @@ async function shipPosQueueReplayRowLocked(row) {
     if (!/not found|không tìm thấy/i.test(e.message || '')) readErr = e;
   }
   if (!raw) {
-    const syncKey = posSyncCfg().apiKey || '';
-    if (syncKey && syncKey !== shipKey) {
-      try { raw = await fetchShipPosOrderRaw(syncKey, shopId, orderId); }
+    const readerKey = shipPoolReaderKey();
+    if (readerKey && readerKey !== shipKey) {
+      try { raw = await fetchShipPosOrderRaw(readerKey, shopId, orderId); }
       catch (e) {
         if (isPosConnError(e)) throw shipPosQueueRetryError(e.message, true);
         if (!/not found|không tìm thấy/i.test(e.message || '')) readErr = readErr || e;
@@ -19028,9 +19065,9 @@ async function shipPosQueueReplayRowLocked(row) {
     let back = null;
     try { back = await fetchShipPosOrderById(writeKey, shopId, orderId); } catch { back = null; }
     if (!back) {
-      const syncKey = posSyncCfg().apiKey || '';
-      if (syncKey && syncKey !== shipKey) {
-        try { back = await fetchShipPosOrderById(syncKey, shopId, orderId); } catch { back = null; }
+      const readerKey = shipPoolReaderKey();
+      if (readerKey && readerKey !== shipKey) {
+        try { back = await fetchShipPosOrderById(readerKey, shopId, orderId); } catch { back = null; }
       }
     }
     if (!back || Number(back.status) !== writeStatus) {
@@ -28389,7 +28426,7 @@ async function adminRevFlows(tk) {
        đơn/lượt, lô 5 song song như Vận đơn. */
     try {
       const needRows = rows.filter(r => { const c = custById.get(String(r.pos_order_id)); return !c || !c.phone; }).slice(0, 30);
-      const syncKey177 = posSyncCfg().apiKey || '';
+      const syncKey177 = shipPoolReaderKey(); /* v56 chỉ đọc */
       /* v184: bù SĐT song song 10 đơn + ngân sách chờ 4 giây —
          POS chậm thì trả chi tiết ngay với số đã có, không treo màn. */
       const enrich184 = (async () => {
@@ -28627,7 +28664,7 @@ async function adminRevFlows(tk) {
     if (!needFeature(req, res, 'ship-history')) return;
     const ships = state.staff.filter(x => x.active && x.dept === 'ship').map(x => ({ id: x.id, name: x.name }));
     const shopId = POS_SHOP_VITOT;
-    const key = posSyncCfg().apiKey || '';
+    const key = shipPoolReaderKey();
     if (!key) return send(res, 200, { ok: true, connected: false, orders: [], ships });
     try {
       const [packing, waiting] = await Promise.all([
@@ -29414,7 +29451,7 @@ async function adminRevFlows(tk) {
       || shipHistNum(r.cod) === null || shipHistNum(r.shipping_fee) === null || shipHistNum(r.partner_fee) === null
       || r.pos_status === null || r.pos_status === undefined;
     const cardCache = new Map();
-    const syncKey = (() => { try { return posSyncCfg().apiKey || ''; } catch { return ''; } })();
+    const syncKey = shipPoolReaderKey(); /* v56 chỉ đọc */
     const fetchCardFor = r => {
       const shopId = Number(r.shop_id) || POS_SHOP_VITOT, orderId = Number(r.pos_order_id);
       const ck = `${shopId}:${orderId}`;
@@ -29589,7 +29626,7 @@ async function adminRevFlows(tk) {
        không chạm nguồn cũ) để hồ gộp được key đồng bộ ngay lượt này. */
     const keyOwner = user;
     const ownApiKey = viewerShip ? shipPosKeyOf(keyOwner.id) : '';
-    let apiKey = ownApiKey || (posSyncCfg().apiKey || '');
+    let apiKey = ownApiKey || shipPoolReaderKey();
     /* v53: đã có key đọc hồ thì khôi phục cấu hình thiếu chạy nền,
        không chặn lượt hiển thị; chỉ chờ khi chưa có key nào. */
     if (apiKey) {
@@ -29598,7 +29635,7 @@ async function adminRevFlows(tk) {
     } else {
       try { await recoverPosSyncCfg('trước lượt đọc hồ Ship', false); await recoverShipPosKeys('trước lượt đọc hồ Ship', false); }
       catch (e) { console.error('[pos-sync-key] Khôi phục cấu hình đồng bộ POS trước lượt đọc hồ Ship lỗi:', e.message); }
-      apiKey = (viewerShip ? shipPosKeyOf(keyOwner.id) : '') || (posSyncCfg().apiKey || '');
+      apiKey = (viewerShip ? shipPosKeyOf(keyOwner.id) : '') || shipPoolReaderKey();
     }
     if (!apiKey) return send(res, 200, { connected: false, complete: false, keySource: 'none', shopId: POS_SHOP_VITOT, viewer: { dept: user.dept, ship: viewerShip, hasPosKey: !!ownApiKey, readOnly: viewerShip && !ownApiKey }, emergency: emergencyActive('ship'), pool: [], packing: [], waiting: [], mine: [], autoReleased: [], exceptions: [], exceptionCount: 0, today: todayKey(), timezone: TZ, owner: { id: keyOwner.id, name: keyOwner.name },
       message: emergencyActive('ship') ? 'Chưa kết nối được tài khoản POS — vui lòng liên hệ Admin.' : '' });
@@ -29814,8 +29851,13 @@ async function adminRevFlows(tk) {
                về đơn nên GIỮ claim + thẻ snapshot (xem dưới). */
             let syncCard = null;
             try {
-              const sk = posSyncCfg().apiKey || '';
-              if (sk) syncCard = await fetchShipPosOrderById(sk, shopId, c.orderId);
+              const sk = shipPoolReaderKey();
+              const ownerKey = shipPosKeyOf(c.shipId);
+              const readKeys = [...new Set([ownerKey, sk].filter(Boolean))];
+              for (const rk of readKeys) {
+                const rc = await fetchShipPosOrderById(rk, shopId, c.orderId).catch(e => { syncErr = e; return null; });
+                if (rc) { if (!syncCard) syncCard = rc; else mergeShipCardInfo(syncCard, rc); if (syncCard.phone && syncCard.customer && syncCard.address) break; }
+              }
             } catch (e) { syncErr = e; syncCard = null; }
             if (syncCard) {
               if ([POS_ST_RECEIVED, 5, POS_ST_CANCELED, POS_ST_DELETED, 15, POS_ST_PAID].includes(Number(syncCard.status))) { /* v23 trạng thái kết thúc rời Đơn của tôi */
@@ -29964,7 +30006,7 @@ async function adminRevFlows(tk) {
         const sr0 = snapByOrder.get(Number(o.id));
         if (sr0) mergeShipCardInfo(o, { phone: posFullPhone(sr0.customer_phone), customer: String(sr0.customer_name || ''), address: String(sr0.address || ''), saleCreatorName: String(sr0.sale_creator_name || '') });
       }
-      await enrichShipPoolCards([...mine, ...packingAll, ...pool], apiKey, shopId).catch(e => console.error('[ship-pos] bù thông tin thẻ lỗi, vẫn hiện hồ:', e.message));
+      await Promise.race([enrichShipPoolCards([...mine, ...packingAll, ...pool], apiKey, shopId).catch(e => console.error('[ship-pos] bù thông tin thẻ lỗi, vẫn hiện hồ:', e.message)), new Promise(r => setTimeout(r, 1000))]); /* v56 enrich phụ không chặn hồ quá 1 giây */
       const packing = packingAll
         .filter(o => isSixDigitPosOrderId(o.id) && !claims[shipPosClaimKey(shopId, o.id)])
         .map(o => ({ id: o.id, code: o.code, customer: o.customer || '', phone: o.phone || '', phoneStatus: o.phoneStatus || (o.phone ? 'full' : 'missing'), address: o.address || '', saleCreatorName: o.saleCreatorName || o.saleName || '', saleName: o.saleName || o.saleCreatorName || '', printNote: o.printNote || '', cod: o.cod === undefined ? null : o.cod, items: o.items || [], itemsLength: o.itemsLength || (o.items || []).length, status: POS_ST_PACKING, statusName: POS_STATUS_LABELS[POS_ST_PACKING], createdAt: o.createdAt || '' }));
@@ -29995,7 +30037,7 @@ async function adminRevFlows(tk) {
       const complete = !staleState.stale
         && poolSettled.status === 'fulfilled'
         && packingSettled.status === 'fulfilled';
-      return send(res, 200, { connected: true, complete, keySource: ownApiKey ? 'ship+sync' : 'sync', poolDiag, shopId, viewer: { dept: user.dept, ship: viewerShip, hasPosKey: !!ownApiKey, readOnly: viewerShip && !ownApiKey },
+      return send(res, 200, { connected: true, complete, keySource: ownApiKey ? 'ship+reader' : 'reader', reader: shipPoolReaderPub(), poolDiag, shopId, viewer: { dept: user.dept, ship: viewerShip, hasPosKey: !!ownApiKey, readOnly: viewerShip && !ownApiKey },
         counts: { packing: packing.length, waiting: waitingCompact.length,
           mine: mineToday.length, exceptions: exceptionCards.length },
         fetchedAt: new Date().toISOString(),
@@ -30171,7 +30213,7 @@ async function adminRevFlows(tk) {
          tuần tự làm claim chậm/timeout phía điện thoại. Chỉ bù khi
          thiếu khách/địa chỉ/COD/sản phẩm thật. */
       if (!card.customer || !card.address || card.cod === null || card.cod === undefined || !(card.items || []).length) {
-        await enrichShipPoolCards([card], apiKey, shopId);
+        enrichShipPoolCards([card], apiKey, shopId).catch(() => {}); /* v56 bổ sung nền, không chặn giữ/quét */
       }
       /* Đọc sổ TƯƠI ngay trước khi ghi — giảm đua nhau khi hai ship
          cùng nhận một đơn gần như đồng thời. */
@@ -30401,7 +30443,7 @@ async function adminRevFlows(tk) {
     await shipClaimLegacyStage(held);
     await shipClaimRepairProof(held);
     if (shipClaimMethod(held) !== 'reserve') {
-      return send(res, 200, { ok: true, orderId, picked: true, proofPending: false, proofRequired: false, resultReady: false, ...shipClaimPubFields(held) });
+      return send(res, 200, { ok: true, orderId, picked: true, proofPending: false, proofRequired: false, resultReady: false, ...shipClaimPubFields(held, null) });
     }
     if (held.proofPhotoId != null || String(held.proofFileId || '')) {
       return send(res, 200, { ok: true, orderId, picked: true, proofConfirmed: true, proofPending: false, proofRequired: false, resultReady: false, pickedAt: String(held.pickedAt || ''), ...shipClaimPubFields(held) });
@@ -30436,7 +30478,7 @@ async function adminRevFlows(tk) {
       posNote = shipnoteBackground(() => shipnoteAfterPicked({ req, user, shopId, orderId, histRow, card: proofCard }), 'ghi chú sau chụp ảnh');
     }
     const proofPosStatus = knownStatus ?? cur.holdFromStatus;
-    return send(res, 200, { ok: true, orderId, picked: true, proofPending: true, proofRequired: false, resultReady: false, pickedAt: String(cur.pickedAt || ''), proofAt: String(cur.proofAt || ''), posNoteStatus: posNote.status || 'failed', posNoteVerified: !!posNote.verified, posNoteViaKey: posNote.viaKey || '', posStatus: Number(proofPosStatus) || null, posStatusMessage: shipPosStatusMessage(proofPosStatus), ...shipClaimPubFields(cur) });
+    return send(res, 200, { ok: true, orderId, picked: true, proofPending: true, proofRequired: false, pickedAt: String(cur.pickedAt || ''), proofAt: String(cur.proofAt || ''), posNoteStatus: posNote.status || 'failed', posNoteVerified: !!posNote.verified, posNoteViaKey: posNote.viaKey || '', posStatus: Number(proofPosStatus) || null, posStatusMessage: shipPosStatusMessage(proofPosStatus), ...shipClaimPubFields(cur, proofPosStatus) });
   }
   if (p === '/api/ship-pos/bill-photo' && method === 'POST') {
     if (user.dept !== 'ship') return send(res, 403, { error: 'Chỉ ship mới chụp/tải ảnh bill.' });
@@ -30502,9 +30544,10 @@ async function adminRevFlows(tk) {
       if (!reserveHeld && !proofPendingRow) return send(res, 409, { error: held ? 'Đơn quét trực tiếp không cần ảnh bằng chứng để mở nút thao tác.' : 'Đơn này bạn không đang giữ — không chụp ảnh bằng chứng xác nhận nhận hàng được.' });
     }
     if (reserveHeld && !shipClaimPicked(held)) {
-      const apiKey = shipPosKeyOf(user.id); /* v55 ảnh proof chỉ key Ship; key Admin/sync chỉ đọc hồ */
+      const apiKey = shipPosKeyOf(user.id);
       try {
-        proofCard = apiKey ? await fetchShipPosOrderVisible(apiKey, shopId, orderId) : null;
+        proofCard = cachedShipPoolCard(shopId, orderId) || (apiKey ? await fetchShipPosOrderVisible(apiKey, shopId, orderId) : null);
+        if (!proofCard && held) proofCard = { id: orderId, status: Number(held.holdFromStatus) || POS_ST_WAITING, statusName: '', customer: '', phone: '', address: '', cod: null, items: [], internalNote: '', internalNoteKnown: false };
       } catch (e) {
         if (!isPosConnError(e)) return send(res, 400, { error: shipPosWriteErrMsg(e) });
         posDownMark();
