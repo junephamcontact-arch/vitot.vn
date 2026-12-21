@@ -466,6 +466,115 @@ function funcGrid(){
   return h+'</div>';
 }
 
+/* v85: vẽ nền cùng màn chỉ thay đúng nút DOM đổi. Trước đây một
+   số KPI/thẻ đổi là thay toàn bộ #content: ảnh/biểu đồ/thẻ vẽ
+   lại, mắt thấy nháy và danh sách ẩn hiện. Morph giữ nguyên
+   subtree giống hệt, khớp dòng/thẻ theo khóa ổn định khi có,
+   giữ giá trị ô đang nhập và trạng thái mở/đóng tại chỗ. */
+window.__vtMorphDiag={runs:0,kept:0,changed:0,added:0,removed:0};
+function vtMorphKey(node){
+  if(!node||node.nodeType!==1)return "";
+  var k=node.id||node.getAttribute("data-key")
+    ||node.getAttribute("data-order-id")
+    ||node.getAttribute("data-code")
+    ||node.getAttribute("data-id")||"";
+  return k?node.tagName+"#"+k:"";
+}
+function vtMorphNode(oldNode,newNode){
+  var diag=window.__vtMorphDiag;
+  if(oldNode.nodeType===3||oldNode.nodeType===8){
+    if(oldNode.nodeValue!==newNode.nodeValue){
+      oldNode.nodeValue=newNode.nodeValue;diag.changed++;
+    }else diag.kept++;
+    return oldNode;
+  }
+  if(oldNode.nodeType!==1||newNode.nodeType!==1
+      ||oldNode.tagName!==newNode.tagName){
+    var repl=document.importNode(newNode,true);
+    oldNode.parentNode.replaceChild(repl,oldNode);
+    diag.changed++;return repl;
+  }
+  if(oldNode.outerHTML===newNode.outerHTML){diag.kept++;return oldNode;}
+  /* Thuộc tính: đồng bộ phần đổi, giữ class trạng thái tại chỗ
+     (mở/đóng khối, đang chọn) mà HTML nguồn không biết. */
+  var keepCls=["closed","open","acc","active","selected","on"]
+    .filter(function(c){return oldNode.classList.contains(c)
+      &&!newNode.classList.contains(c);});
+  Array.prototype.slice.call(oldNode.attributes).forEach(function(a){
+    if(!newNode.hasAttribute(a.name))oldNode.removeAttribute(a.name);
+  });
+  Array.prototype.slice.call(newNode.attributes).forEach(function(a){
+    if(oldNode.getAttribute(a.name)!==a.value)
+      oldNode.setAttribute(a.name,a.value);
+  });
+  keepCls.forEach(function(c){oldNode.classList.add(c);});
+  var tag=oldNode.tagName;
+  if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT"){
+    /* Không ghi đè giá trị người dùng đang có trên màn khi vẽ nền. */
+    diag.changed++;return oldNode;
+  }
+  if(!oldNode.childNodes.length&&!newNode.childNodes.length){
+    diag.changed++;return oldNode;
+  }
+  vtMorphChildren(oldNode,newNode);
+  diag.changed++;
+  return oldNode;
+}
+function vtMorphChildren(oldParent,newParent){
+  var diag=window.__vtMorphDiag;
+  var oldKids=Array.prototype.slice.call(oldParent.childNodes);
+  var keyed={},used=new Set();
+  oldKids.forEach(function(n){
+    var k=vtMorphKey(n);
+    if(k&&!keyed[k])keyed[k]=n;
+  });
+  var cursor=oldParent.firstChild;
+  Array.prototype.slice.call(newParent.childNodes).forEach(function(newNode){
+    var k=vtMorphKey(newNode);
+    var match=k&&keyed[k]&&!used.has(keyed[k])?keyed[k]:null;
+    if(!match){
+      /* Khớp theo vị trí khi cùng loại/thẻ: dòng bảng/thẻ không
+         khóa vẫn giữ DOM, chỉ chữ bên trong đổi. */
+      var cand=cursor;
+      while(cand&&(used.has(cand)
+          ||cand.nodeType!==newNode.nodeType
+          ||(cand.nodeType===1&&cand.tagName!==newNode.tagName)
+          ||vtMorphKey(cand)))
+        cand=cand.nextSibling;
+      match=cand||null;
+    }
+    if(match){
+      used.add(match);
+      if(match!==cursor)oldParent.insertBefore(match,cursor);
+      cursor=vtMorphNode(match,newNode).nextSibling;
+    }else{
+      var fresh=document.importNode(newNode,true);
+      oldParent.insertBefore(fresh,cursor);
+      used.add(fresh);diag.added++;
+      cursor=fresh.nextSibling;
+    }
+  });
+  oldKids.forEach(function(n){
+    if(!used.has(n)&&n.parentNode===oldParent){
+      /* Nút lớp phụ chèn sau vẽ (breadcrumb/panel tại chỗ) giữ
+         nguyên, tránh gỡ rồi chèn lại gây ẩn hiện. */
+      if(n.nodeType===1&&(n.hasAttribute("data-vt-preserve")
+          ||n.classList.contains("breadcrumb"))){diag.kept++;return;}
+      oldParent.removeChild(n);diag.removed++;
+    }
+  });
+}
+function vtMorphContent(html,preserve){
+  var diag=window.__vtMorphDiag;diag.runs++;
+  if(!preserve||!content.childNodes.length){
+    content.innerHTML=html;return;
+  }
+  var tpl=document.createElement("template");
+  tpl.innerHTML=html;
+  vtMorphChildren(content,tpl.content);
+}
+window.__vtMorphContent=vtMorphContent;
+
 function renderScreen(opts){
   opts=opts||{};
   var key=state.dept+":"+state.screen;
@@ -498,13 +607,13 @@ function renderScreen(opts){
   renderNav();
   var enterCls=preserve?"":" screen-enter";
   if(state.screen==="chuc-nang"){
-    content.innerHTML='<div class="screen'+(isAdminLike()?" admin-screen":"")+enterCls+'"><div class="page-head"><div><h1>Tất cả chức năng</h1><p>'+(isDirector()?"Xem toàn bộ như Admin · Cài đặt giới hạn":"Đúng quyền bộ phận "+esc(DEPTS[state.dept].name))+'</p></div>'+srcTag("demo")+'</div>'+funcGrid()+'</div>';
+    vtMorphContent('<div class="screen'+(isAdminLike()?" admin-screen":"")+enterCls+'"><div class="page-head"><div><h1>Tất cả chức năng</h1><p>'+(isDirector()?"Xem toàn bộ như Admin · Cài đặt giới hạn":"Đúng quyền bộ phận "+esc(DEPTS[state.dept].name))+'</p></div>'+srcTag("demo")+'</div>'+funcGrid()+'</div>',preserve);
     finishRender(key,preserve,saved,navControl,restoreFocus); return;
   }
   var lookupKey=(isDirector()?"admin":state.dept)+":"+state.screen;
   var sc=S[lookupKey];
   if(!sc){
-    content.innerHTML='<div class="empty"><b>Chưa có màn này</b></div>';
+    vtMorphContent('<div class="empty"><b>Chưa có màn này</b></div>',preserve);
     finishRender(key,preserve,saved,navControl,restoreFocus); return;
   }
   if(DYNAMIC[lookupKey]) sc=Object.assign({},sc,DYNAMIC[lookupKey](sc));
@@ -549,7 +658,7 @@ function renderScreen(opts){
   window.__vtForceNextRender=false;
   lastRawH=h; lastRawKey=key;
   window.__vtRenderDiag.rendered++;
-  content.innerHTML=h;
+  vtMorphContent(h,preserve&&sameScreen);
   setupAccordions(saved?{open:saved.openAcc||[],closed:saved.closedAcc||[]}:null);
   if($("settingsSearch")) applySettingsSearch();
   initPagedLists(saved?saved.paged:null);

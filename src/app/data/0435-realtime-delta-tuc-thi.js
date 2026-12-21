@@ -223,6 +223,12 @@
   function queue(scope){
     if(scope==="all"){SCOPES.forEach(queue);return;}
     if(!scope)return;
+    /* v85: delta bộ phận khác không kéo dữ liệu/vẽ lại màn này.
+       Trước đây mọi delta đều chạy hook, hook tự chặn muộn sau
+       khi đã gọi API. Scope liên quan mới vào hàng chờ. */
+    if(authed()&&!relevant(scope)){
+      diag.skipped=(diag.skipped||0)+1;return;
+    }
     pending[scope]=true;
     diag.queued=Object.keys(pending);
     if(document.hidden||!authed())return;
