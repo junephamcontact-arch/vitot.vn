@@ -11629,7 +11629,6 @@ async function pinHealthReport() {
       add(x, 'no-pin', 'Chưa đặt PIN và không có PIN tạm còn hạn — Admin cấp PIN tạm');
     if (tr && tr.status === 'issued' && Number(tr.expiresAt) <= Date.now())
       add(x, 'temp-expired', 'PIN tạm đã hết hạn — Admin cấp PIN tạm mới');
-    if (tr && tr.status === 'used' && !String(x.pin || '').trim())
       add(x, 'temp-used-no-new-pin', 'PIN tạm đã dùng nhưng chưa đặt PIN mới — Admin cấp PIN tạm mới');
     if (must[x.id] && !String(x.pin || '').trim() && !(tr && tr.status === 'issued' && Number(tr.expiresAt) > Date.now()))
       add(x, 'must-change-no-pin', 'Đang bắt buộc đặt PIN mới nhưng không còn PIN/PIN tạm dùng được — Admin cấp PIN tạm mới');
@@ -15912,6 +15911,106 @@ async function migrateDeptRun(dept,mode){
   }finally{
     migrateKhoBusy=false;
     await src.end().catch(()=>{});await dst.end().catch(()=>{});
+  }
+}
+
+
+/* v2.221226.38: June cắt Nhân viên sang Nhân viên-2 lúc 16:44
+   22/12/2026 trước đồng bộ cuối, thiếu 157 dòng nhật ký/thông báo/
+   đăng nhập ở Neon cũ. Gộp phần thiếu: nguồn
+   DATABASE_URL_NHAN_VIEN_CU (Neon cũ, chỉ đọc), đích
+   DATABASE_URL_NHAN_VIEN (Nhân viên-2 đang chạy). CHỈ INSERT dòng
+   khóa chính chưa có ở đích (ON CONFLICT DO NOTHING), không UPDATE,
+   không DELETE — dữ liệu mới phát sinh sau 16:44 không bị ghi đè.
+   Bảng sessions bỏ qua: không hồi sinh phiên cũ. Bảng không khóa
+   chính bỏ qua, báo rõ. Kiểm kê trước đếm dòng thiếu từng bảng. */
+const MERGE_NHAN_VIEN_SKIP = { sessions: 'phiên cũ không gộp, tránh hồi sinh đăng nhập cũ' };
+async function mergeMissingKeys(src, dst, table) {
+  const pk = await migratePkCols(src, table);
+  if (!pk.length) return { pk, missing: null };
+  const pkSel = pk.map(c => `"${c}"::text AS "${c}"`).join(',');
+  const keyOf = r => JSON.stringify(pk.map(c => r[c]));
+  const dstKeys = new Set((await dst.query(`SELECT ${pkSel} FROM "${table}"`)).rows.map(keyOf));
+  const srcRows = (await src.query(`SELECT ${pkSel} FROM "${table}"`)).rows;
+  return { pk, missing: srcRows.filter(r => !dstKeys.has(keyOf(r))).length };
+}
+async function mergeNhanVienCuRun(mode) {
+  const srcUrl = cleanDbUrl(process.env.DATABASE_URL_NHAN_VIEN_CU);
+  const dstUrl = cleanDbUrl(process.env.DATABASE_URL_NHAN_VIEN);
+  if (!srcUrl) throw new Error('Chưa có DATABASE_URL_NHAN_VIEN_CU trên Render — June nhập chuỗi Neon Nhân viên cũ thẳng vào Render rồi thử lại.');
+  if (!dstUrl) throw new Error('Thiếu DATABASE_URL_NHAN_VIEN trên Render (Nhân viên-2 đang chạy).');
+  if (srcUrl === dstUrl) throw new Error('Neon cũ và Nhân viên-2 trùng nhau — dừng để tránh tự gộp vào chính nó.');
+  if (!dbUrlDiag(srcUrl).parseOk || !dbUrlDiag(dstUrl).parseOk) throw new Error('Chuỗi kết nối Neon Nhân viên cũ/Nhân viên-2 không đúng dạng PostgreSQL (kiểm tra dấu nháy khi dán trên Render).');
+  if (migrateKhoBusy) throw new Error('Đang chạy sao chép/gộp Neon, chờ lượt này xong.');
+  migrateKhoBusy = true;
+  const src = migrateKhoPool(srcUrl), dst = migrateKhoPool(dstUrl);
+  try {
+    const cfg = MIGRATE_DEPT_CFG.nhan_vien;
+    const tables = [];
+    let totalMissing = 0, insertedTotal = 0, skippedConflictTotal = 0;
+    for (const t of cfg.tables()) {
+      const a = await migrateKhoTableInfo(src, t), b = await migrateKhoTableInfo(dst, t);
+      const row = { table: t, sourceRows: a ? a.rows : null, targetRows: b ? b.rows : null,
+        missing: null, inserted: 0, skippedConflict: 0, method: '' };
+      if (!a) { row.method = 'nguon-khong-co-bang'; tables.push(row); continue; }
+      if (!b) { row.method = 'dich-khong-co-bang'; tables.push(row); continue; }
+      const { pk, missing } = await mergeMissingKeys(src, dst, t);
+      row.missing = missing;
+      if (missing != null) totalMissing += missing;
+      if (MERGE_NHAN_VIEN_SKIP[t]) { row.method = 'bo-qua-' + MERGE_NHAN_VIEN_SKIP[t]; tables.push(row); continue; }
+      if (!pk.length) { row.method = 'bo-qua-khong-khoa-chinh'; tables.push(row); continue; }
+      if (mode === 'merge' && missing > 0) {
+        const meta = await migrateEnsureDstTable(src, dst, cfg, t);
+        const conflict = ` ON CONFLICT (${pk.map(c => '"' + c + '"').join(',')}) DO NOTHING`;
+        await migrateReadPages(src, t, meta, async rows => {
+          try {
+            const before = row.inserted;
+            const client = await dst.connect();
+            try {
+              const values = [], params = [];
+              rows.forEach((r, i) => { values.push('(' + meta.names.map((c, j) => '$' + (i * meta.names.length + j + 1) + (/^(json|jsonb)$/i.test(meta.dtype[c] || '') ? '::' + meta.dtype[c].toLowerCase() : '')).join(',') + ')');
+                meta.names.forEach(c => params.push(migrateKhoParam(r[c], meta.dtype[c]))); });
+              const res = await client.query(`INSERT INTO "${t}" (${meta.names.map(c => '"' + c + '"').join(',')}) VALUES ${values.join(',')}${conflict}`, params);
+              row.inserted += res.rowCount || 0;
+            } finally { client.release(); }
+            void before;
+          } catch (e) {
+            if (e.code !== '23505') throw new Error(`Bảng ${t}: ${e.message}`);
+            /* Khóa duy nhất phụ trùng: chèn từng dòng, dòng vướng bỏ qua,
+               không ghi đè dòng đích. */
+            for (const r of rows) {
+              try {
+                const client = await dst.connect();
+                try {
+                  const params = meta.names.map(c => migrateKhoParam(r[c], meta.dtype[c]));
+                  const ph = meta.names.map((c, j) => '$' + (j + 1) + (/^(json|jsonb)$/i.test(meta.dtype[c] || '') ? '::' + meta.dtype[c].toLowerCase() : '')).join(',');
+                  const res = await client.query(`INSERT INTO "${t}" (${meta.names.map(c => '"' + c + '"').join(',')}) VALUES (${ph})${conflict}`, params);
+                  row.inserted += res.rowCount || 0;
+                } finally { client.release(); }
+              } catch (e2) {
+                if (e2.code === '23505') row.skippedConflict++;
+                else throw new Error(`Bảng ${t}: ${e2.message}`);
+              }
+            }
+          }
+        });
+        await migrateResetSeq(dst, t);
+        row.method = 'chi-them-dong-thieu';
+        insertedTotal += row.inserted; skippedConflictTotal += row.skippedConflict;
+        const after = await migrateKhoTableInfo(dst, t);
+        row.targetRowsAfter = after ? after.rows : null;
+        const recheck = await mergeMissingKeys(src, dst, t);
+        row.missingAfter = recheck.missing;
+      } else row.method = mode === 'merge' ? 'khong-thieu' : 'kiem-ke';
+      tables.push(row);
+    }
+    return { ok: true, dept: 'nhan_vien', mode, totalMissing, insertedTotal, skippedConflictTotal, tables,
+      note: mode === 'merge'
+        ? `Gộp xong: thêm ${insertedTotal} dòng thiếu từ Neon Nhân viên cũ vào Nhân viên-2, không ghi đè dữ liệu mới sau 16:44, không xóa dòng nào. Đối chiếu số dòng từng bảng ở dưới; xong June xóa biến DATABASE_URL_NHAN_VIEN_CU trên Render để cắt hẳn Neon cũ.`
+        : `Kiểm kê: Neon cũ còn ${totalMissing} dòng chưa có ở Nhân viên-2 (theo khóa chính, chưa gộp). Bấm Gộp phần thiếu để chỉ thêm dòng thiếu, không ghi đè dữ liệu mới.` };
+  } finally {
+    migrateKhoBusy = false;
+    await src.end().catch(() => {}); await dst.end().catch(() => {});
   }
 }
 
@@ -23577,9 +23676,14 @@ async function api(req, res, url) {
     const b = await readBody(req); const mode = String(b.mode || '');
     const dept = String(b.dept || 'nhan_vien');
     if (dept !== 'nhan_vien') return send(res, 400, { error: 'Kho đã chạy vitot-kho-2, công cụ sao chép Kho đã cắt. Chỉ còn sao chép Nhân viên.' });
-    if (!['inventory','copy','sync','verify'].includes(mode)) return send(res, 400, { error: 'Chế độ không rõ: inventory | copy | sync | verify.' });
-    try { const out = await migrateDeptRun(dept, mode);
-      audit(req, user, 'Neon ' + MIGRATE_DEPT_CFG[dept].label + ' mới — ' + mode, `Bảng ${out.tables.length} · ${mode==='copy'?'đã sao chép '+out.copiedTotal+' dòng':mode==='sync'?'đồng bộ '+out.upsertedTotal+' dòng, xóa '+out.deletedTotal+' dòng thừa, '+(out.allOk?'khớp toàn bộ':'còn lệch'):mode==='verify'?(out.allOk?'khớp toàn bộ':'còn lệch'):'nguồn '+out.totalRows+' dòng, đích '+out.targetRows+' dòng'}`);
+    if (!['inventory','copy','sync','verify','merge-inventory','merge'].includes(mode)) return send(res, 400, { error: 'Chế độ không rõ: merge-inventory | merge.' });
+    try { const out = (mode === 'merge-inventory' || mode === 'merge')
+        ? await mergeNhanVienCuRun(mode === 'merge' ? 'merge' : 'inventory')
+        : await migrateDeptRun(dept, mode);
+      audit(req, user, 'Neon Nhân viên — ' + mode, mode === 'merge'
+        ? `Gộp phần thiếu Neon cũ → Nhân viên-2: thêm ${out.insertedTotal} dòng, bỏ qua trùng khóa phụ ${out.skippedConflictTotal}, không ghi đè/không xóa · ` + out.tables.map(t => t.table + ' thiếu ' + (t.missing == null ? '?' : t.missing) + ' thêm ' + t.inserted).join('; ')
+        : mode === 'merge-inventory' ? `Kiểm kê phần thiếu Neon cũ → Nhân viên-2: còn thiếu ${out.totalMissing} dòng`
+        : `Bảng ${out.tables.length} · ${mode}`);
       return send(res, 200, out); }
     catch (e) { return send(res, 400, { error: e.message }); }
   }

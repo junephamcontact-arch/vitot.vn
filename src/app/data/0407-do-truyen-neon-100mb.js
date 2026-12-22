@@ -116,98 +116,89 @@
     }
   });
 })();
-/* v2.221226.30: Kho đã chạy vitot-kho-2 qua DATABASE_URL_KHO,
-   công cụ sao chép Kho đã gỡ (không chạm Neon Kho cũ). Chỉ còn
-   sao chép/đồng bộ Nhân viên sang Neon mới trong Cài đặt Admin
-   (Kết nối & đồng bộ); chuỗi đích ở biến *_2 trên Render. */
+/* v2.221226.38: Nhân viên-2 đang chạy qua DATABASE_URL_NHAN_VIEN;
+   Neon cũ ở DATABASE_URL_NHAN_VIEN_CU chỉ để gộp phần thiếu
+   (chỉ thêm dòng khóa chính chưa có, không ghi đè dữ liệu mới
+   sau 16:44, không xóa). Công cụ sao chép/đồng bộ cũ đã gỡ khỏi
+   màn để không ghi đè Nhân viên-2. */
 (function(){
-  var DEPTS=[
-    {dept:"nhan_vien",title:"Neon Nhân viên mới",dst:"vitot-nhan-vien-2",env:"DATABASE_URL_NHAN_VIEN_2",label:"Nhân viên"}
-  ];
-  var st={nhan_vien:{busy:false,result:null}};
-  function panelOne(d){
-    var s=st[d.dept],busy=s.busy,result=s.result;
-    var h='<div class="vt-neon-transfer set-item"><div class="vt-neon-transfer-head"><div>'
-      +'<b>'+esc(d.title)+'</b><span>June nhập chuỗi kết nối đích thẳng vào biến '+esc(d.env)+' trên Render, không gửi qua chat. '
-      +'Sao chép dừng nếu Neon mới đã có dữ liệu; đã sao chép rồi thì dùng Đồng bộ phần phát sinh.</span></div></div>'
+  var st={busy:false,result:null};
+  function panel(){
+    if(typeof isAdminLike==="function"&&!isAdminLike())return "";
+    var busy=st.busy,result=st.result;
+    var h=setSub("Kho chạy vitot-kho-2 · Nhân viên chạy Nhân viên-2 · gộp phần thiếu từ Neon cũ");
+    h+='<div class="vt-neon-transfer set-item"><div class="vt-neon-transfer-head"><div>'
+      +'<b>Neon Kho · vitot-kho-2</b><span>Đang chạy qua DATABASE_URL_KHO. '
+      +'Đã cắt liên kết Neon Kho cũ.</span></div></div></div>';
+    h+='<div class="vt-neon-transfer set-item"><div class="vt-neon-transfer-head"><div>'
+      +'<b>Gộp phần thiếu: Neon Nhân viên cũ → Nhân viên-2</b>'
+      +'<span>Neon cũ ở biến DATABASE_URL_NHAN_VIEN_CU trên Render (chỉ đọc). '
+      +'Kiểm kê trước; Gộp chỉ thêm dòng chưa có theo khóa chính, '
+      +'không ghi đè dữ liệu mới sau 16:44, không xóa dòng nào, '
+      +'không gộp phiên đăng nhập cũ.</span></div></div>'
       +'<div class="vt-neon-periods">'
-      +'<button type="button" class="btn gray sm" data-vt-migrate-dept="'+d.dept+'" data-vt-migrate-mode="inventory"'+(busy?" disabled":"")+'>Kiểm kê '+esc(d.title)+'</button>'
-      +'<button type="button" class="btn primary sm" data-vt-migrate-dept="'+d.dept+'" data-vt-migrate-mode="copy"'+(busy?" disabled":"")+'>Sao chép sang '+esc(d.title)+'</button>'
-      +'<button type="button" class="btn primary sm" data-vt-migrate-dept="'+d.dept+'" data-vt-migrate-mode="sync"'+(busy?" disabled":"")+'>Đồng bộ phần phát sinh</button>'
-      +'<button type="button" class="btn gray sm" data-vt-migrate-dept="'+d.dept+'" data-vt-migrate-mode="verify"'+(busy?" disabled":"")+'>Đối chiếu sau sao chép</button>'
+      +'<button type="button" class="btn gray sm" data-vt-merge-nv="merge-inventory"'+(busy?" disabled":"")+'>Kiểm kê phần thiếu</button>'
+      +'<button type="button" class="btn primary sm" data-vt-merge-nv="merge"'+(busy?" disabled":"")+'>Gộp phần thiếu</button>'
       +'</div>';
     if(busy)h+='<p class="vt-neon-empty">Đang chạy, chờ kết quả…</p>';
     else if(result){
       if(result.error)h+='<p class="vt-neon-error">'+esc(result.error)+'</p>';
       else{
         h+='<p class="vt-neon-top">'+esc(result.note||"")+'</p>';
-        if(result.mode==="inventory")h+='<p class="vt-neon-top">Nguồn: <b>'+Number(result.totalRows||0).toLocaleString("vi-VN")
-          +' dòng</b> · Neon mới: <b>'+Number(result.targetRows||0).toLocaleString("vi-VN")+' dòng</b></p>';
-        if(result.mode==="copy")h+='<p class="vt-neon-top">Đã sao chép: <b>'+Number(result.copiedTotal||0).toLocaleString("vi-VN")+' dòng</b></p>';
-        if(result.mode==="sync")h+='<p class="vt-neon-top">Đã đồng bộ: <b>'+Number(result.upsertedTotal||0).toLocaleString("vi-VN")
-          +' dòng</b> · xóa <b>'+Number(result.deletedTotal||0).toLocaleString("vi-VN")+' dòng thừa</b> · đối chiếu: <b>'
-          +(result.allOk?"Khớp toàn bộ":"Còn lệch, chưa cắt chuyển")+'</b></p>';
-        if(result.mode==="verify")h+='<p class="vt-neon-top">Kết quả: <b>'+(result.allOk?"Khớp toàn bộ":"Còn lệch, chưa cắt chuyển")+'</b></p>';
+        if(result.mode==="inventory")h+='<p class="vt-neon-top">Còn thiếu: <b>'
+          +Number(result.totalMissing||0).toLocaleString("vi-VN")+' dòng</b></p>';
+        if(result.mode==="merge")h+='<p class="vt-neon-top">Đã thêm: <b>'
+          +Number(result.insertedTotal||0).toLocaleString("vi-VN")+' dòng</b>'
+          +(Number(result.skippedConflictTotal||0)?' · bỏ qua trùng khóa phụ <b>'
+            +Number(result.skippedConflictTotal).toLocaleString("vi-VN")+' dòng</b>':"")+'</p>';
         h+='<dl class="vt-neon-stats">'+(result.tables||[]).map(function(t){
-          var right=t.copied!=null?Number(t.copied).toLocaleString("vi-VN")+" dòng đã chép"
-            :t.upserted!=null?Number(t.upserted).toLocaleString("vi-VN")+" dòng đồng bộ"
-              +(Number(t.deleted||0)?" · xóa "+Number(t.deleted).toLocaleString("vi-VN")+" thừa":"")
-              +(t.match==null?"":t.match?" · khớp":" · LỆCH")
-            :(t.targetRows==null?"đích chưa có bảng":Number(t.targetRows).toLocaleString("vi-VN")+" dòng đích")
-              +(t.match==null?"":t.match?" · khớp":" · LỆCH");
-          return '<div><dt>'+esc(t.table)+' · '+(t.sourceRows==null?"nguồn không có":Number(t.sourceRows).toLocaleString("vi-VN")+" dòng nguồn")
+          var right=(t.targetRows==null?"Nhân viên-2 chưa có bảng"
+              :Number(t.targetRows).toLocaleString("vi-VN")+" dòng Nhân viên-2")
+            +(t.missing==null?" · không khóa chính, bỏ qua"
+              :" · thiếu "+Number(t.missing).toLocaleString("vi-VN"))
+            +(result.mode==="merge"?" · đã thêm "+Number(t.inserted||0).toLocaleString("vi-VN")
+              +(t.missingAfter!=null?" · còn thiếu "+Number(t.missingAfter).toLocaleString("vi-VN"):"")
+              +(t.targetRowsAfter!=null?" · sau gộp "+Number(t.targetRowsAfter).toLocaleString("vi-VN")+" dòng":""):"")
+            +(/^bo-qua/.test(t.method||"")?" · "+String(t.method).replace(/^bo-qua-?/,"bỏ qua: "):"");
+          return '<div><dt>'+esc(t.table)+' · '+(t.sourceRows==null?"Neon cũ không có"
+            :Number(t.sourceRows).toLocaleString("vi-VN")+" dòng Neon cũ")
             +'</dt><dd>'+esc(right)+'</dd></div>';}).join("")+'</dl>';
       }
     }
     return h+'</div>';
   }
-  function panel(){
-    if(typeof isAdminLike==="function"&&!isAdminLike())return "";
-    var h=setSub("Kho đang chạy vitot-kho-2 · sao chép Nhân viên sang Neon mới, cắt chuyển ngoài khung 21:00–08:00");
-    h+='<div class="vt-neon-transfer set-item"><div class="vt-neon-transfer-head"><div>'
-      +'<b>Neon Kho · vitot-kho-2</b><span>Đang chạy qua DATABASE_URL_KHO. '
-      +'Đã cắt liên kết Neon Kho cũ, không còn sao chép/đồng bộ Kho.</span></div></div></div>';
-    return h+DEPTS.map(panelOne).join("");
-  }
   if(typeof connCardsHTML==="function"){
     var orig=connCardsHTML;
     connCardsHTML=function(overview){var h=orig(overview);return overview?h:h+panel();};
   }
-  function run(d,mode){
-    var s=st[d.dept];
-    if(s.busy)return;
-    s.busy=true;s.result=null;renderScreen({preserve:true});
-    window.vitotApiFetch("/api/admin/migrate-kho",{dept:d.dept,mode:mode},{timeout:300000})
-      .then(function(j){s.result=j;})
-      .catch(function(err){s.result={error:(err&&err.message)||"Chưa thực hiện được, đã báo Admin"};})
-      .then(function(){s.busy=false;
+  function run(mode){
+    if(st.busy)return;
+    st.busy=true;st.result=null;renderScreen({preserve:true});
+    window.vitotApiFetch("/api/admin/migrate-kho",{dept:"nhan_vien",mode:mode},{timeout:300000})
+      .then(function(j){st.result=j;})
+      .catch(function(err){st.result={error:(err&&err.message)||"Chưa thực hiện được, đã báo Admin"};})
+      .then(function(){st.busy=false;
         if(state.screen==="cai-dat"||state.screen==="cai-dat-ket-noi")renderScreen({preserve:true});});
   }
   document.addEventListener("click",function(e){
-    var b=e.target.closest&&e.target.closest("[data-vt-migrate-mode]");
-    if(!b)return;
-    var dept=b.getAttribute("data-vt-migrate-dept"),mode=b.getAttribute("data-vt-migrate-mode");
-    var d=DEPTS.filter(function(x){return x.dept===dept;})[0];
-    if(!d||st[dept].busy)return;
-    /* Hộp xác nhận trong trang như copy v14 (confirm() native bị
-       trình duyệt tự hủy). Hủy/Đóng không gọi API. */
-    if(mode==="copy"||mode==="sync"){
-      var isCopy=mode==="copy";
-      openModal((isCopy?"Sao chép":"Đồng bộ phần phát sinh")+" Neon "+d.label+" sang Neon mới?",
-        (isCopy?"Sao chép toàn bộ Neon "+d.label+" cũ sang Neon mới "+d.dst+". Sao chép dừng nếu Neon mới đã có dữ liệu."
-          :"Đồng bộ phần phát sinh từ Neon "+d.label+" cũ sang Neon mới "+d.dst+": cập nhật/thêm dòng theo khóa chính, xóa dòng đích không còn ở nguồn, xong tự đối chiếu.")
-        +" App vẫn chạy Neon cũ, chưa cắt chuyển.",
-        '<p class="report-note">Đây là bản chụp tại thời điểm chạy: '
-        +'ghi mới trong giờ vận hành vẫn vào Neon cũ. '
-        +'Cắt chuyển làm ngoài khung 21:00–08:00 sau lượt đồng bộ cuối.</p>',
-        isCopy?"Xác nhận sao chép":"Xác nhận đồng bộ",function(){
-          if(st[dept].busy)return false;
+    var b=e.target.closest&&e.target.closest("[data-vt-merge-nv]");
+    if(!b||st.busy)return;
+    var mode=b.getAttribute("data-vt-merge-nv");
+    if(mode==="merge"){
+      openModal("Gộp phần thiếu Neon Nhân viên cũ vào Nhân viên-2?",
+        "Chỉ thêm dòng chưa có theo khóa chính từ Neon cũ (DATABASE_URL_NHAN_VIEN_CU) "
+        +"vào Nhân viên-2 đang chạy. Không ghi đè dữ liệu mới sau 16:44, "
+        +"không xóa dòng nào, không gộp phiên đăng nhập cũ.",
+        '<p class="report-note">Nên bấm Kiểm kê phần thiếu trước để xem số dòng thiếu từng bảng. '
+        +'Gộp xong đối chiếu số dòng ngay dưới nút, rồi xóa biến DATABASE_URL_NHAN_VIEN_CU trên Render để cắt hẳn Neon cũ.</p>',
+        "Xác nhận gộp phần thiếu",function(){
+          if(st.busy)return false;
           closeModal();
-          run(d,mode);
+          run(mode);
           return false;
         });
       return;
     }
-    run(d,mode);
+    run(mode);
   });
 })();
