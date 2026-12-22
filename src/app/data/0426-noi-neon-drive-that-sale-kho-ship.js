@@ -15,8 +15,12 @@
    chốt phiên, KH cũ, lead MKT, đơn Sale POS, quét QR camera. */
 (function(){
   /* v23 đo lag Ship: mẫu nhẹ hành động + ms, không mã đơn/khách. */
+  var lagLast={};
   window.vitotShipLag=function(action,ms,ok){
     if(!window.vitotApiFetch)return;
+    /* v24: mẫu pool giãn 30 giây, không thêm POST tranh đường hồ. */
+    if(action==="pool"&&ok!==false&&Date.now()-(lagLast.pool||0)<30000)return;
+    lagLast[action]=Date.now();
     window.vitotApiFetch("/api/legacy/ship-pos/lag-sample",
       {action:action,ms:Math.round(ms),ok:ok!==false}).catch(function(){});
   };

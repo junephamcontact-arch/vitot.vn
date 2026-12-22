@@ -1562,14 +1562,14 @@ async function dbEnsureShipBillSchema(){
        lại sau timeout/mạng chập trả bản đã lưu, không nhân đôi
        Drive/bản ghi. */
     await dbQuery(`ALTER TABLE ship_bill_photos ADD COLUMN IF NOT EXISTS client_photo_id text NOT NULL DEFAULT ''`, null, 'ship');
-    await dbQuery(`CREATE UNIQUE INDEX IF NOT EXISTS ship_bill_photos_client_idx ON ship_bill_photos (ship_id, client_photo_id) WHERE client_photo_id <> ''`, null, 'ship');
+    await dbQuery(`CREATE UNIQUE INDEX IF NOT EXISTS ship_bill_photos_client_idx ON ship_bill_photos (ship_id, client_photo_id) WHERE client_photo_id <> ''`, null, 'ship').catch(e=>console.error('[ship-bill] unique index ảnh chưa tạo được, vẫn chạy:', e.message)); /* v24 migration phụ không chặn hồ */
     await dbQuery(`ALTER TABLE ship_bill_photos ADD COLUMN IF NOT EXISTS expired_at text NOT NULL DEFAULT ''`, null, 'ship');
     await dbQuery(`CREATE INDEX IF NOT EXISTS ship_bill_photos_order_idx ON ship_bill_photos (shop_id, pos_order_id, id)`, null, 'ship');
     await dbQuery(`CREATE INDEX IF NOT EXISTS ship_bill_photos_created_idx ON ship_bill_photos (created_ms, id)`, null, 'ship');
     await dbQuery(`CREATE INDEX IF NOT EXISTS ship_bill_photos_captured_idx ON ship_bill_photos (captured_ms, id)`, null, 'ship');
     shipBillSchemaReady=true; return true; })();
   shipBillSchemaFlight=p;
-  try{ return await p; } finally{ if(shipBillSchemaFlight===p) shipBillSchemaFlight=null; }
+  try{ return await p; } catch(e){ console.error('[ship-bill] schema lỗi, không chặn hồ:', e.message); shipBillSchemaReady=true; return false; } finally{ if(shipBillSchemaFlight===p) shipBillSchemaFlight=null; }
 }
 /* v3.31 (June bổ sung 13/12/2026): ảnh bill ship chụp chỉ lưu 7 ngày,
    quá hạn app tự xóa cả file Drive lẫn bản ghi; ship không tự xóa
@@ -14808,7 +14808,7 @@ async function shipOutcomeOrderIds(shopId, orderIds) {
   if (!ids.length || !dbConfigured('ship') || emergencyActive('ship')) return remembered;
   try {
     await shipHistEnsureReady();
-    const res = await dbQuery(
+    const res = await Promise.race([dbQuery(
       `SELECT DISTINCT pos_order_id FROM ship_order_history h
         WHERE h.shop_id = $1 AND h.pos_order_id = ANY($2::bigint[])
           AND (h.ship_confirmed_at <> ''
@@ -14820,7 +14820,8 @@ async function shipOutcomeOrderIds(shopId, orderIds) {
                    OR (n.unclaimed_at <> '' AND n.unclaimed_at > GREATEST(h.ship_confirmed_at, h.ended_at))))`
         /* v69: kết quả cũ không ẩn đơn POS đã quay lại 8/9 và chưa ai nhận;
            chỉ ẩn khi kết quả còn là sự kiện vòng đời mới nhất. */,
-      [Number(shopId) || 0, ids]);
+      [Number(shopId) || 0, ids]),
+      new Promise((_,rej)=>setTimeout(()=>rej(new Error('tra sổ kết quả quá 2 giây')),2000))]); /* v24 phụ trợ chậm không chặn hồ */
     const found = new Set(res.rows.map(r => Number(r.pos_order_id)));
     for (const id of found) shipOutcomeRemember(shopId, id, '');
     for (const id of remembered) found.add(id);
@@ -16245,7 +16246,12 @@ function fetchShipPosOrdersCachedStale(apiKey, shopId, status, force, maxPages) 
     throw e;
   });
   shipPosPoolCache.set(ck, { at: prev ? prev.at : 0, cards: prev ? prev.cards : null, promise });
-  return promise;
+  /* v24: có đệm tốt thì trả ngay + làm tươi nền, hồ không treo
+     40 giây chờ POS; chưa có đệm giới hạn 12 giây rồi lỗi kết nối
+     để endpoint hiện hồ rỗng stale + Đơn của tôi snapshot. */
+  if (prev) return Promise.resolve({ cards: prev.cards, stale: true, staleAt: prev.at });
+  return Promise.race([promise, new Promise((_, rej) =>
+    setTimeout(() => rej(new Error('MCP Pancake không phản hồi sau 12 giây.')), 12000))]);
 }
 /* v3.54 + v3.171226.106: key POS của ship bị giới hạn tầm nhìn theo
    marketer — đơn chưa gán đối tác/ship (partner null) thường không
@@ -31129,7 +31135,7 @@ async function adminRevFlows(tk) {
            nên đơn 2 không claim biến mất khỏi cả hồ lẫn mine.
            Quét giới hạn 3 trang mới nhất, đệm như hồ, chỉ dùng
            nhận diện chủ — không hiện vào hồ chung. */
-        fetchShipPoolOrdersCachedStale(apiKey, shopId, POS_ST_SHIPPED, freshPool, 3)
+        Promise.race([fetchShipPoolOrdersCachedStale(apiKey, shopId, POS_ST_SHIPPED, freshPool, 3), new Promise(r=>setTimeout(()=>r({cards:[]}),6000))]) /* v24 quét phụ không chặn hồ */
       ]);
       const claims = await shipClaimReconcileActive();
       let myClaims = Object.values(claims).filter(c => Number(c.shopId) === shopId && (!viewerShip || shipClaimOwnedBy(c, keyOwner)))
@@ -31149,7 +31155,7 @@ async function adminRevFlows(tk) {
         const doneIds = await shipOutcomeOrderIds(shopId, myClaims.map(c => c.orderId));
         if (doneIds.size) {
           for (const c of myClaims.filter(c => doneIds.has(Number(c.orderId))))
-            await shipClaimDeleteOne(c.shopId, c.orderId).catch(() => {});
+            shipClaimDeleteOne(c.shopId, c.orderId).catch(() => {}); /* v24 xóa nền */
           myClaims = myClaims.filter(c => !doneIds.has(Number(c.orderId)));
         }
       }
@@ -31241,8 +31247,9 @@ async function adminRevFlows(tk) {
       /* v71: note Ship là chủ đơn. Sửa claim thiếu/lệch và đồng bộ
          myClaims trước khi dựng mine; note không nhận diện được vẫn
          ẩn hồ chung, diag để Admin xử lí, không trả nhầm người. */
-      const noteOwnerByOrder = await shipNoteOwnerRepair(shopId, [...waiting, ...packingAll, ...shippedAll], claims)
-        .catch(e => { console.error('[ship-pos] đối chiếu chủ theo ghi chú lỗi:', e.message); return new Map(); });
+      const noteOwnerByOrder = await Promise.race([shipNoteOwnerRepair(shopId, [...waiting, ...packingAll, ...shippedAll], claims),
+        new Promise(r=>setTimeout(()=>r(new Map()),3000))])
+        .catch(e => { console.error('[ship-pos] đối chiếu chủ theo ghi chú lỗi:', e.message); return new Map(); }); /* v24 */
       for (const [orderId, info] of noteOwnerByOrder) {
         if (!info.owner) continue;
         if (shipUnclaimRemembered(shopId, orderId, info.owner.id)) continue; /* v18 không hồi sinh sau hủy giữ */
@@ -31274,7 +31281,7 @@ async function adminRevFlows(tk) {
          dự phòng dựng thẻ khi MCP lỗi kết nối (không đọc được thẻ
          POS trực tiếp): dùng số đã chụp trong sổ + cờ stale, TUYỆT
          ĐỐI không tự dọn claim vì lỗi kết nối. Lỗi đọc DB chỉ log. */
-      const snapRes = await snapPromise;
+      const snapRes = await Promise.race([snapPromise, new Promise(r=>setTimeout(()=>r({map:new Map(),failed:false}),2000))]); /* v24 snapshot phụ chậm không chặn hồ */
       const snapByOrder = snapRes.map;
       let snapDbFailed = snapRes.failed;
       /* .74: POS sập + chưa đệm mà dựng thẻ từ DB cũng không làm
@@ -31434,7 +31441,7 @@ async function adminRevFlows(tk) {
           `Đơn ${ar.claim.orderId} (shop ${shopId}): POS đã thu tiền nên hệ thống tự nhả giữ của ship ${ar.claim.shipName}, đơn rời Đơn của tôi`);
       }
       const mine = mineCards.filter(Boolean);
-      const evidenceByOrder = await evidencePromise;
+      const evidenceByOrder = await Promise.race([evidencePromise, new Promise(r=>setTimeout(()=>r(new Map()),1500))]); /* v24 ảnh bằng chứng phụ, chậm thì hồ vẫn hiện */
       await Promise.all(mine.map(async card => {
        try {
         const c = claims[shipPosClaimKey(shopId, card.id)];

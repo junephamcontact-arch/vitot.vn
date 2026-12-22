@@ -462,6 +462,14 @@
         }
         return apply(j);
       }).catch(function(e){
+        /* v24: lượt đầu lỗi (delta/đệm/mạng chập) thử lại MỘT lượt
+           đầy đủ fresh=2 bỏ since trước khi báo lỗi cho Ship. */
+        if(!force&&!window.__vtShipPoolRetried){
+          window.__vtShipPoolRetried=true;busy=false;inFlight=null;
+          return load(true,true).then(function(ok){
+            window.__vtShipPoolRetried=false;return ok;});
+        }
+        window.__vtShipPoolRetried=false;
         if(window.vitotShipLag)window.vitotShipLag("pool",Date.now()-lagT0,false);
         window.__vtShipPoolDiag={connected:false,complete:false,
           error:String(e&&e.message||e).slice(0,180),at:Date.now()};

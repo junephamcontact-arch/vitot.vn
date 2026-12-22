@@ -542,14 +542,21 @@
             +'</div></div></div>';
         }).join("");
       var box=document.getElementById("vtShipLag23");
-      if(!rows){if(box)box.remove();return;}
       if(!box){
         box=document.createElement("section");
         box.id="vtShipLag23";box.className="card";
         box.style.cssText="margin:12px 0;padding:12px";
         host.appendChild(box);
       }
-      box.innerHTML='<h3 style="margin:0 0 8px">Độ trễ Ship</h3>'+rows;
+      box.innerHTML='<h3 style="margin:0 0 8px">Độ trễ Ship</h3>'
+        +(rows||'<div class="c-sub">Chưa có mẫu độ trễ.</div>')
+        +'<div class="row-actions" style="margin-top:8px">'
+        +'<button type="button" class="btn tinted sm" id="vtCheck5Ships24">'
+        +'<span class="btn-label">Kiểm tra 5 Ship</span></button></div>';
+      var cb=document.getElementById("vtCheck5Ships24");
+      if(cb)cb.addEventListener("click",function(){
+        if(window.vitotCheckShipPosKeys)window.vitotCheckShipPosKeys();
+        else if(typeof toast==="function")toast("err","Chưa tải được kiểm tra Key Ship, thử lại.");});
     }).catch(function(){});
   }
   setInterval(function(){
