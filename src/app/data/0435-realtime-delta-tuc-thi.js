@@ -161,9 +161,16 @@
       var kjobs=[khoSummaryJob()];
       if(typeof window.vitotReloadKhoStandard==="function")
         kjobs.push(Promise.resolve(window.vitotReloadKhoStandard()));
-      if(typeof window.vitot451ReloadInventory==="function")
+      /* v39: tồn 451 chỉ nạp khi đang xem màn tồn/trang chủ/sổ
+         Kho (trước kéo phân trang tồn lần 2 mỗi delta ở mọi màn);
+         đề xuất chỉ màn đề xuất/trang chủ. Vào màn có lượt nạp
+         riêng nên số không cũ. */
+      var ksc=String(state.screen||"");
+      if(["tra-cuu-ton","trang-chu","kho-so"].indexOf(ksc)>=0
+          &&typeof window.vitot451ReloadInventory==="function")
         kjobs.push(Promise.resolve(window.vitot451ReloadInventory()));
-      if(typeof window.vitot451ReloadProposals==="function")
+      if(["de-xuat-nhap","trang-chu"].indexOf(ksc)>=0
+          &&typeof window.vitot451ReloadProposals==="function")
         kjobs.push(Promise.resolve(window.vitot451ReloadProposals()));
       return Promise.all(kjobs);
     }
@@ -234,13 +241,31 @@
       try{period=(state.shipMon&&state.shipMon.period)
         ||"today";}catch(e){}
       return typeof fn==="function"
-        ?Promise.resolve(fn(period,true)):Promise.resolve();
+        ?Promise.resolve(fn(period,false)):Promise.resolve(); /* v39 bỏ force, TTL giám sát 20/60s */
     }
     if(typeof fn!=="function")return Promise.resolve();
     return Promise.resolve(fn(arg));
   }
+  /* v39: scope nặng (kéo dataset/tồn/báo cáo full) gộp tối
+     thiểu 15-20s/lượt/client — delta cụm cao điểm trước đây
+     kéo full mỗi ~300ms. Cân/thông báo/chấm công giữ tức thì. */
+  var SCOPE_MIN_GAP={kho:15000,"kho-config":15000,sale:15000,
+    schedule:15000,people:15000,workflow:15000,cod:15000,
+    connections:15000,"ship-monitor":20000,promos:15000,
+    "default-shifts":15000,runtime:15000};
+  var lastRunAt={},gapTimers={};
   function runScope(scope){
+    var gap=SCOPE_MIN_GAP[scope]||0;
+    if(gap&&lastRunAt[scope]&&Date.now()-lastRunAt[scope]<gap){
+      if(!gapTimers[scope]){
+        gapTimers[scope]=setTimeout(function(){
+          gapTimers[scope]=null;queue(scope);
+        },gap-(Date.now()-lastRunAt[scope]));
+      }
+      return;
+    }
     if(inFlight[scope]){again[scope]=true;return;}
+    lastRunAt[scope]=Date.now();
     inFlight[scope]=true;
     diag.refreshes[scope]=(diag.refreshes[scope]||0)+1;
     var done=function(){

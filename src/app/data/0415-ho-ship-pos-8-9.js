@@ -431,15 +431,16 @@
     if(!shouldLoad())return Promise.resolve(false);
     if(!fresh&&window.__vtShipPoolLoaded&&Date.now()-lastLoadAttemptAt<pollMs)
       return Promise.resolve(true);
-    /* v18: SSE báo đổi liên tục giờ cao điểm từng kéo tươi toàn
-       hồ mỗi 150ms. Delta đã áp tại chỗ; lượt đối chiếu nền gộp
-       tối thiểu 4 giây, chỉ nút Làm mới tay (force) mới đi ngay. */
-    if(fresh&&!force&&Date.now()-lastFreshAt<4000){
+    /* v18/v39: SSE báo đổi liên tục giờ cao điểm từng kéo tươi
+       toàn hồ mỗi 150ms. Delta đã áp tại chỗ; lượt đối chiếu nền
+       gộp tối thiểu 12 giây (v39, trước 4s — panel 19:06 Ship
+       356,8MB), chỉ nút Làm mới tay (force) mới đi ngay. */
+    if(fresh&&!force&&Date.now()-lastFreshAt<12000){
       if(!pendingFresh){
         pendingFresh=true;
         setTimeout(function(){
           if(pendingFresh&&!busy){pendingFresh=false;load(true);}
-        },4000-(Date.now()-lastFreshAt));
+        },12000-(Date.now()-lastFreshAt));
       }
       return inFlight||Promise.resolve(true);
     }

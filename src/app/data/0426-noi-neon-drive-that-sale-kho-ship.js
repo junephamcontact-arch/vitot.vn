@@ -689,7 +689,7 @@
     }).catch(function(){});
   }
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(loadShipWalletBills);
-  setInterval(function(){if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;loadShipWalletBills();},60000);
+  setInterval(function(){if(document.hidden)return;/* v39 tab ẩn không kéo ví/bill */if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;loadShipWalletBills();},60000);
   document.addEventListener("click",function(e){
     if(e.target&&e.target.closest&&e.target.closest("[data-screen]"))
       setTimeout(function(){

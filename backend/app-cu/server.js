@@ -3308,9 +3308,11 @@ function cleanNotificationContent(content) {
   if (t && !/[.!?…]$/.test(t)) t += '.';
   return t;
 }
+const msgReadFlagCache = new Map(); /* v39 */
+let salePromosCache39 = null; /* v39 đệm promos */
 async function pgReadMessages() {
   await dbEnsureSystemSchema();
-  const r = await dbQuery('SELECT id, at_text, sender, recipient, content, read FROM notifications ORDER BY id DESC');
+  const r = await dbQuery('SELECT id, at_text, sender, recipient, content, read FROM notifications ORDER BY id DESC LIMIT 500 /* v39 */');
   const out = r.rows.map(x => ({
     id: Number(x.id), row: Number(x.id),
     time: String(x.at_text || ''), from: String(x.sender || ''), to: String(x.recipient || ''),
@@ -5778,15 +5780,23 @@ function saleScheduleParts(rec) {
   const m = String((rec || {}).shift || '').trim().match(/^(\d{4}-\d{2}-\d{2}):\s*(P|Đ|S|C|Xoá|Xóa)$/);
   return m ? { date: m[1], code: m[2] } : { date: '', code: '' };
 }
+/* v39: INSERT theo lô 100 dòng/query — trước đây sửa 1 báo cáo
+   Sale ghi lại toàn bảng từng dòng (hàng trăm query Neon Sale). */
+async function pgBatchInsert(c, table, cols, rows, suffix) {
+  for (let i = 0; i < rows.length; i += 100) {
+    const chunk = rows.slice(i, i + 100);
+    const values = chunk.map((_, r) => '(' + cols.map((__, j) => '$' + (r * cols.length + j + 1)).join(',') + ')').join(',');
+    await c.query('INSERT INTO ' + table + ' (' + cols.join(',') + ') VALUES ' + values + (suffix || ''),
+      chunk.flat());
+  }
+  return rows.length;
+}
 async function pgWriteSaleReports(c, list) {
   await c.query('DELETE FROM sale_reports');
   let seq = 0;
-  for (const rawR of list || []) { const r = saleReportNorm(rawR);
-    await c.query(`INSERT INTO sale_reports (seq, report_date, staff_name, dept, orders_closed, leads_received, new_lead_orders, old_cust_messages, old_cust_orders, revenue, submitted_at, note, updated_at, updated_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-      [seq++, r.date || '', r.name || '', r.dept || '', Number(r.orders) || 0, Number(r.leads) || 0, Number(r.newOrders) || 0, Number(r.oldMsgs) || 0, Number(r.oldOrders) || 0, Number(r.revenue) || 0, r.at || '', r.note || '', r.updatedAt || '', r.updatedBy || '']);
-  }
-  return seq;
+  const rows = (list || []).map(rawR => { const r = saleReportNorm(rawR);
+    return [seq++, r.date || '', r.name || '', r.dept || '', Number(r.orders) || 0, Number(r.leads) || 0, Number(r.newOrders) || 0, Number(r.oldMsgs) || 0, Number(r.oldOrders) || 0, Number(r.revenue) || 0, r.at || '', r.note || '', r.updatedAt || '', r.updatedBy || '']; });
+  return pgBatchInsert(c, 'sale_reports', ['seq','report_date','staff_name','dept','orders_closed','leads_received','new_lead_orders','old_cust_messages','old_cust_orders','revenue','submitted_at','note','updated_at','updated_by'], rows);
 }
 async function pgWriteSaleErrors(c, list) {
   const healed = (list || []).map(e => ({ ...e }));
@@ -5795,24 +5805,18 @@ async function pgWriteSaleErrors(c, list) {
   for (const e of healed) byId.set(String(e.id), e); // trùng id (không nên có): giữ bản sau — khớp unique legacy_id
   await c.query('DELETE FROM sale_errors');
   let seq = 0;
-  for (const e of byId.values()) {
-    await c.query(`INSERT INTO sale_errors (seq, legacy_id, error_date, staff_name, dept, error_code, reason, checker, fine_amount, recorded_at, paid)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-      [seq++, String(e.id), e.date || '', e.name || '', e.dept || '', e.code || '', e.reason || '', e.checker || '', Number(e.fine) || 0, e.at || '', !!e.paid]);
-  }
-  return seq;
+  const rows = [...byId.values()].map(e =>
+    [seq++, String(e.id), e.date || '', e.name || '', e.dept || '', e.code || '', e.reason || '', e.checker || '', Number(e.fine) || 0, e.at || '', !!e.paid]);
+  return pgBatchInsert(c, 'sale_errors', ['seq','legacy_id','error_date','staff_name','dept','error_code','reason','checker','fine_amount','recorded_at','paid'], rows);
 }
 async function pgWriteSaleAttitude(c, list) {
   const byKey = new Map();
   for (const a of list || []) byKey.set(String(a.name) + '|' + String(a.month), a); // cùng người+tháng: bản sau thắng — đúng ngữ nghĩa endpoint thái độ
   await c.query('DELETE FROM sale_attitude');
   let seq = 0;
-  for (const a of byKey.values()) {
-    await c.query(`INSERT INTO sale_attitude (seq, staff_name, month, score, note, scorer, recorded_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [seq++, a.name || '', a.month || '', Number(a.score) || 0, a.note || '', a.by || '', a.at || '']);
-  }
-  return seq;
+  const rows = [...byKey.values()].map(a =>
+    [seq++, a.name || '', a.month || '', Number(a.score) || 0, a.note || '', a.by || '', a.at || '']);
+  return pgBatchInsert(c, 'sale_attitude', ['seq','staff_name','month','score','note','scorer','recorded_at'], rows);
 }
 async function pgWriteSalePlans(c, plans) {
   /* salePlanToRows chỉ trả DÒNG DỮ LIỆU (rewriteSaleTab tự thêm hàng
@@ -5839,12 +5843,9 @@ async function pgWriteSaleOldCust(c, list) {
   for (const r of list || []) byDate.set(String(r.date), r); // cùng ngày: bản sau thắng — đúng ngữ nghĩa upsert của endpoint KH cũ team
   await c.query('DELETE FROM sale_oldcust_team');
   let seq = 0;
-  for (const r of byDate.values()) {
-    await c.query(`INSERT INTO sale_oldcust_team (seq, report_date, returning_count, closed_count, entered_by, updated_at)
-      VALUES ($1,$2,$3,$4,$5,$6)`,
-      [seq++, String(r.date || ''), Number(r.returned) || 0, Number(r.closed) || 0, r.by || '', r.at || '']);
-  }
-  return seq;
+  const rows = [...byDate.values()].map(r =>
+    [seq++, String(r.date || ''), Number(r.returned) || 0, Number(r.closed) || 0, r.by || '', r.at || '']);
+  return pgBatchInsert(c, 'sale_oldcust_team', ['seq','report_date','returning_count','closed_count','entered_by','updated_at'], rows);
 }
 async function pgWriteErrorCatalog(c, list) {
   await c.query('DELETE FROM error_catalog');
@@ -5861,33 +5862,23 @@ async function pgWriteErrorCatalog(c, list) {
 async function pgWriteSaleSchedule(c, list) {
   await c.query('DELETE FROM sale_schedule');
   let seq = 0;
-  for (const rec of list || []) {
-    const parts = saleScheduleParts(rec);
-    await c.query(`INSERT INTO sale_schedule (seq, legacy_id, staff_name, week, shift_text, work_date, shift_code, note, registered_at, data)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-      [seq++, String(rec.id || ''), String(rec.name || ''), String(rec.week || ''), String(rec.shift || ''), parts.date, parts.code, String(rec.note || ''), String(rec.at || ''), JSON.stringify(rec || {})]);
-  }
-  return seq;
+  const rows = (list || []).map(rec => { const parts = saleScheduleParts(rec);
+    return [seq++, String(rec.id || ''), String(rec.name || ''), String(rec.week || ''), String(rec.shift || ''), parts.date, parts.code, String(rec.note || ''), String(rec.at || ''), JSON.stringify(rec || {})]; });
+  return pgBatchInsert(c, 'sale_schedule', ['seq','legacy_id','staff_name','week','shift_text','work_date','shift_code','note','registered_at','data'], rows);
 }
 async function pgWriteSaleOt(c, list) {
   await c.query('DELETE FROM sale_ot');
   let seq = 0;
-  for (const rec of list || []) {
-    await c.query(`INSERT INTO sale_ot (seq, legacy_id, staff_name, work_date, hours, reason, status, requested_by, requested_at, decided_by, decided_at, data)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [seq++, String(rec.id || ''), String(rec.name || ''), String(rec.date || ''), Number(rec.hours) || 0, String(rec.reason || ''), String(rec.status || ''), String(rec.by || ''), String(rec.at || ''), String(rec.decidedBy || ''), String(rec.decidedAt || ''), JSON.stringify(rec || {})]);
-  }
-  return seq;
+  const rows = (list || []).map(rec =>
+    [seq++, String(rec.id || ''), String(rec.name || ''), String(rec.date || ''), Number(rec.hours) || 0, String(rec.reason || ''), String(rec.status || ''), String(rec.by || ''), String(rec.at || ''), String(rec.decidedBy || ''), String(rec.decidedAt || ''), JSON.stringify(rec || {})]);
+  return pgBatchInsert(c, 'sale_ot', ['seq','legacy_id','staff_name','work_date','hours','reason','status','requested_by','requested_at','decided_by','decided_at','data'], rows);
 }
 async function pgWriteSalePrograms(c, list) {
   await c.query('DELETE FROM sale_programs');
   let seq = 0;
-  for (const rec of list || []) {
-    await c.query(`INSERT INTO sale_programs (legacy_id, seq, name, condition, starts_on, ends_on, is_off, data)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [String(rec.id || ('prg-' + seq)), seq++, String(rec.name || ''), String(rec.condition || ''), String(rec.from || ''), String(rec.to || ''), !!rec.off, JSON.stringify(rec || {})]);
-  }
-  return seq;
+  const rows = (list || []).map(rec => { const mySeq = seq++;
+    return [String(rec.id || ('prg-' + mySeq)), mySeq, String(rec.name || ''), String(rec.condition || ''), String(rec.from || ''), String(rec.to || ''), !!rec.off, JSON.stringify(rec || {})]; });
+  return pgBatchInsert(c, 'sale_programs', ['legacy_id','seq','name','condition','starts_on','ends_on','is_off','data'], rows);
 }
 /* pgReplace* = khuôn pgReplaceShip* (.90): thay toàn bộ 1 dataset trong
    1 transaction; dataset nào có gương RAM (catalog/lịch/OT/chương trình)
@@ -5908,18 +5899,21 @@ async function pgReplaceSaleSchedule(list) {
   await dbTxDept('sale', async c => { await pgWriteSaleSchedule(c, list); });
   if (!state.salePgLists) state.salePgLists = {};
   state.salePgLists.schedule = (list || []).map(r => ({ ...r }));
+  pgFingerprintAdopt('sale'); /* v39: thiếu adopt làm lượt đọc sau nạp lại cả 8 bảng Sale */
 }
 async function pgReplaceSaleOt(list) {
   await dbEnsureSaleSchema();
   await dbTxDept('sale', async c => { await pgWriteSaleOt(c, list); });
   if (!state.salePgLists) state.salePgLists = {};
   state.salePgLists.ot = (list || []).map(r => ({ ...r }));
+  pgFingerprintAdopt('sale'); /* v39: thiếu adopt làm lượt đọc sau nạp lại cả 8 bảng Sale */
 }
 async function pgReplaceSalePrograms(list) {
   await dbEnsureSaleSchema();
   await dbTxDept('sale', async c => { await pgWriteSalePrograms(c, list); });
   if (!state.salePgLists) state.salePgLists = {};
   state.salePgLists.programs = (list || []).map(r => ({ ...r }));
+  pgFingerprintAdopt('sale'); /* v39: thiếu adopt làm lượt đọc sau nạp lại cả 8 bảng Sale */
 }
 
 /* ---- Dựng lại dòng tab (đúng bố cục + thứ tự) từ 9 bảng PG ---- */
@@ -10101,7 +10095,7 @@ const SHEETS_TTL_MS = Math.min(60000, Math.max(5000, Number(process.env.SHEETS_C
    tươi ngay vì đường ghi tự loadKho() + tăng thế hệ; chỉ dữ liệu sửa
    tay ngoài app (Sheet ở chế độ dự phòng) chậm tối đa ~1 phút. Đệm
    HR giữ 25 giây như cũ. */
-const KHO_TTL_MS = Math.min(60000, Math.max(5000, Number(process.env.KHO_CACHE_TTL_MS) || 60000));
+const KHO_TTL_MS = Math.min(300000, Math.max(5000, Number(process.env.KHO_CACHE_TTL_MS) || 180000)); /* v39: 60s→180s vân tay Kho; ghi qua app vẫn vô hiệu đệm ngay */
 const sheetCaches = {
   kho: { at: 0, inflight: null, gen: 0, ttl: KHO_TTL_MS },
   /* v3.09: HR (nhân sự + TOÀN BỘ thông báo + gương điểm danh) trước đây
@@ -13784,7 +13778,7 @@ async function refreshSaleStoreFromSheet() {
    của client (30 giây). Mọi thao tác GHI đều đóng dấu lastRefreshAt
    (rewriteSaleTab) nên sau khi ghi, UI đọc từ chính kết quả ghi, không
    phải đọc lại Sheet. Đệm không bao giờ sống lâu hơn TTL này. */
-const SALE_REFRESH_TTL_MS = Math.max(1000, Number(process.env.SALE_REFRESH_TTL_MS) || 30000);
+const SALE_REFRESH_TTL_MS = Math.max(1000, Number(process.env.SALE_REFRESH_TTL_MS) || 120000); /* v39: 30s→120s vân tay Sale; ghi qua app đóng dấu tươi */
 let saleRefreshFlight = null;
 async function maybeRefreshSaleStore() {
   if (salePgActive()) { await ensureSalePgStore(false); return; }
@@ -15335,10 +15329,43 @@ async function shipClaimDeleteOne(shopId, orderId, opts) {
   const claims = shipPosClaims(); delete claims[key];
   await setSettingJson('ship_pos_claims', claims);
 }
+/* v39: đệm snapshot/ảnh bằng chứng hồ Ship 15s single-flight theo
+   tập claim — 5 máy poll cùng tập đơn chỉ 1 query Neon Ship. */
+const shipMineAuxCache = new Map();
+function shipMineAuxCached(key, loader) {
+  const hit = shipMineAuxCache.get(key);
+  if (hit && hit.flight) return hit.flight;
+  if (hit && Date.now() - hit.at < 15000) return Promise.resolve(hit.value);
+  const flight = Promise.resolve().then(loader).then(value => {
+    shipMineAuxCache.set(key, { at: Date.now(), value });
+    if (shipMineAuxCache.size > 100) shipMineAuxCache.delete(shipMineAuxCache.keys().next().value);
+    return value;
+  }, err => { shipMineAuxCache.delete(key); throw err; });
+  shipMineAuxCache.set(key, { at: 0, flight });
+  return flight;
+}
+/* v39: đệm tra sổ kết quả 10s single-flight theo tập mã — 5 Ship
+   poll hồ trước đây mỗi lượt 2 query history phức tạp. Tombstone
+   RAM (kết quả vừa ghi) vẫn gộp sau đệm nên không chậm kết quả mới. */
+const shipOutcomeCache = new Map();
 async function shipOutcomeOrderIds(shopId, orderIds) {
   const ids = [...new Set((orderIds || []).map(Number).filter(x => x > 0))];
   const remembered = new Set(ids.filter(id => shipOutcomeRemembered(shopId, id)));
   if (!ids.length || !dbConfigured('ship') || emergencyActive('ship')) return remembered;
+  const cacheKey = (Number(shopId) || 0) + ':' + ids.slice().sort((a,b)=>a-b).join(',');
+  const hit = shipOutcomeCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < 10000) {
+    const out = new Set(hit.found);
+    for (const id of remembered) out.add(id);
+    return out;
+  }
+  if (hit && hit.flight) {
+    const found = await hit.flight.catch(() => new Set());
+    const out = new Set(found);
+    for (const id of remembered) out.add(id);
+    return out;
+  }
+  const flight = (async () => {
   try {
     const res = await Promise.race([(async () => { await shipHistEnsureReady(); return dbQuery(
       `SELECT DISTINCT pos_order_id FROM ship_order_history h
@@ -15356,9 +15383,14 @@ async function shipOutcomeOrderIds(shopId, orderIds) {
       new Promise((_,rej)=>setTimeout(()=>rej(new Error('tra sổ kết quả quá 2 giây')),2000))]); /* v25 schema/tra sổ chậm không chặn hồ */
     const found = new Set(res.rows.map(r => Number(r.pos_order_id)));
     for (const id of found) shipOutcomeRemember(shopId, id, '');
+    shipOutcomeCache.set(cacheKey, { at: Date.now(), found: new Set(found) });
+    if (shipOutcomeCache.size > 200) shipOutcomeCache.delete(shipOutcomeCache.keys().next().value);
     for (const id of remembered) found.add(id);
     return found;
   } catch (e) { console.error('[ship-pos] tra sổ kết quả lỗi, giữ tombstone đã biết:', e.message); return remembered; }
+  })();
+  shipOutcomeCache.set(cacheKey, { at: 0, flight });
+  return flight;
 }
 async function shipOutcomeRowOf(shopId, orderId) {
   if (!dbConfigured('ship') || emergencyActive('ship')) return null;
@@ -16551,8 +16583,11 @@ function shipClaimPubFields(c, posStatus) {
     proofAt: String((c && c.proofAt) || '')
   };
 }
+const shipLegacyStageSeen = new Map(); /* v39 đệm âm tra audit claim cũ */
 async function shipClaimLegacyStage(c, knownRow, hasKnownRow) {
   if (!c) return c;
+  const legacyKey39 = (Number(c.shopId) || 0) + ':' + Number(c.orderId) + ':' + String(c.shipId || '');
+  if (Date.now() - (shipLegacyStageSeen.get(legacyKey39) || 0) < 600000) return c;
   if ((c.holdFromStatus !== null && c.holdFromStatus !== undefined || String(c.pickedAt || '')) && String(c.claimMethod || '')) return c;
   if (!dbConfigured()) return c;
   try {
@@ -16567,6 +16602,7 @@ async function shipClaimLegacyStage(c, knownRow, hasKnownRow) {
       if (!String(c.proofAt || '')) c.proofAt = String(row.proof_at || '');
       return c;
     }
+    shipLegacyStageSeen.set(legacyKey39, Date.now());
     const audits = (await dbQuery(
       `SELECT detail FROM audit_log WHERE action = 'Ship POS — nhận đơn' AND detail LIKE $1 ORDER BY id DESC LIMIT 20`,
       [`Đơn ${Number(c.orderId)} (shop ${Number(c.shopId) || POS_SHOP_VITOT}):%`])).rows;
@@ -16586,8 +16622,11 @@ async function shipClaimLegacyStage(c, knownRow, hasKnownRow) {
    lịch sử hoặc ship_bill_photos vào claim, mở 4 nút, confirm 2->3.
    Không khóa vì trạng thái Đã gửi hàng; chưa có ảnh nào thì giữ
    nguyên yêu cầu ảnh như cũ. */
+const shipRepairProofSeen = new Map(); /* v39 đệm âm tra ảnh chứng minh */
 async function shipClaimRepairProof(c, knownRow) {
   if (!c || shipClaimPicked(c) || shipClaimMethod(c) !== 'reserve') return c;
+  const repairKey39 = (Number(c.shopId) || 0) + ':' + Number(c.orderId) + ':' + String(c.shipId || '');
+  if (Date.now() - (shipRepairProofSeen.get(repairKey39) || 0) < 60000) return c;
   if (!dbConfigured('ship') || emergencyActive('ship')) return c;
   try {
     await shipHistEnsureReady();
@@ -16598,6 +16637,7 @@ async function shipClaimRepairProof(c, knownRow) {
     let proofAt = String((row && row.proof_at) || c.proofAt || '');
     let pickedAt = String((row && row.picked_at) || '');
     if (!proofPhotoId && !proofFileId && !proofAt) {
+      shipRepairProofSeen.set(repairKey39, Date.now());
       await dbEnsureShipBillSchema();
       const ph = (await dbQuery(
         `SELECT id,file_id,created_ms FROM ship_bill_photos
@@ -17224,6 +17264,7 @@ function fetchShipPosOrdersCached(apiKey, shopId) {
    best-effort). Thao tác nghiệp vụ (claim/confirm/outcome/unclaim)
    KHÔNG qua hàng đợi này — vẫn ghi đồng bộ như cũ. */
 const shipHistBgQueue = { tail: Promise.resolve() };
+const shipHistSnapSeen = new Map(); /* v39 dedupe ghi snapshot */
 function shipHistEnqueue(label, fn) {
   shipHistBgQueue.tail = shipHistBgQueue.tail.then(async () => {
     try { await fn(); } catch (e) { console.error(`[ship-history] hàng đợi ghi nền (${label}) lỗi:`, e.message); }
@@ -29310,9 +29351,17 @@ async function adminRevFlows(tk) {
     await saleReadPrep();
     const today = todayKey();
     const dbReady = await dbEnsureSalePromosSchema();
-    const rows = dbReady
-      ? (await dbQuery(`SELECT * FROM sale_promos WHERE deleted_at_text = '' ORDER BY id DESC LIMIT 500`)).rows
-      : [];
+    /* v39: đệm promos 60s dùng chung — trước đây mỗi lượt mở/
+       refresh SELECT * LIMIT 500 Neon Sale. Ghi promos qua app
+       xóa đệm ở các endpoint ghi bên dưới. */
+    let rows = [];
+    if (dbReady) {
+      if (salePromosCache39 && Date.now() - salePromosCache39.at < 60000) rows = salePromosCache39.rows;
+      else {
+        rows = (await dbQuery(`SELECT * FROM sale_promos WHERE deleted_at_text = '' ORDER BY id DESC LIMIT 500`)).rows;
+        salePromosCache39 = { at: Date.now(), rows };
+      }
+    }
     let list = rows.map(r => promoPub(r, today));
     list = list.concat(saleProgramsList().filter(r => r && !r.deletedAt).map(r => legacyProgramPub(r, today)));
     const status = String(url.searchParams.get('status') || 'all').trim();
@@ -29634,8 +29683,16 @@ async function adminRevFlows(tk) {
        trước khi trả, không bao giờ hạ đã đọc thành chưa đọc. */
     if (systemPgActive()) {
       try {
-        const rr = await dbQuery('SELECT id FROM notifications WHERE recipient = $1 AND read = true', [user.name]);
-        const readSet = new Set(rr.rows.map(x => Number(x.id)));
+        /* v39: đệm cờ đã đọc 30s/người — poll thông báo 30-120s
+           của mọi máy trước đây mỗi lượt 1 query Neon Nhân viên. */
+        const readHit39 = msgReadFlagCache.get(user.name);
+        let readSet;
+        if (readHit39 && Date.now() - readHit39.at < 30000) readSet = readHit39.set;
+        else {
+          const rr = await dbQuery('SELECT id FROM notifications WHERE recipient = $1 AND read = true', [user.name]);
+          readSet = new Set(rr.rows.map(x => Number(x.id)));
+          msgReadFlagCache.set(user.name, { at: Date.now(), set: readSet });
+        }
         for (const m of state.messages) if (m.to === user.name && readSet.has(Number(m.id || m.row))) m.read = true;
       } catch (e) { console.error('Đồng bộ cờ đã đọc thông báo lỗi:', e.message); }
     }
@@ -30877,7 +30934,7 @@ async function adminRevFlows(tk) {
     const qDigits = q.replace(/\D/g, '');
     try {
       await shipClaimReconcileActive();
-      const posSync184 = posSyncKickOrdersBackground(range.to, 60000); /* v184: trả Neon ngay, POS nền (v173 mốc 1 phút giữ) */
+      const posSync184 = posSyncKickOrdersBackground(range.to, 10 * 60000); /* v39: 60s→10 phút — overview mở là đồng bộ orders ghi lại toàn cửa sổ 2 ngày mỗi 1-3 phút, gốc Nền/đồng bộ 177,1MB; Giám sát vẫn đọc Neon ngay */
       /* v184: danh sách ship + sổ kỳ + hàng chờ POS đọc song song,
          tổng quan chỉ cột cần thiết. */
       const [shipsList, rowsRaw, posQueue, exceptions] = await Promise.all([
@@ -31825,7 +31882,7 @@ async function adminRevFlows(tk) {
          thẻ thiếu snapshot/ảnh so với màn Ship). */
       const claimShipIds = [...new Set(myClaims.map(c => String(c.shipId || '')).filter(Boolean))];
       const claimOwnerByOrder = new Map(myClaims.map(c => [Number(c.orderId), String(c.shipId || '')]));
-      const snapPromise = (async () => {
+      const snapPromise = shipMineAuxCached('snap:' + shopId + ':' + claimShipIds.slice().sort().join(',') + ':' + myClaimIds.slice().sort((a,b)=>a-b).join(','), async () => {
         const map = new Map(); let failed = false;
         if (dbConfigured('ship') && !emergencyActive('ship') && myClaimIds.length) {
           try {
@@ -31850,8 +31907,8 @@ async function adminRevFlows(tk) {
           } catch (e) { failed = true; console.error('[ship-pos] đọc snapshot dự phòng (.73) lỗi:', e.message); }
         }
         return { map, failed };
-      })();
-      const evidencePromise = (async () => {
+      });
+      const evidencePromise = shipMineAuxCached('ev:' + shopId + ':' + claimShipIds.slice().sort().join(',') + ':' + myClaimIds.slice().sort((a,b)=>a-b).join(','), async () => {
         const map = new Map();
         if (dbConfigured('ship') && !emergencyActive('ship') && myClaimIds.length) {
           try {
@@ -31872,7 +31929,7 @@ async function adminRevFlows(tk) {
           } catch (e) { console.error('[ship-pos] đọc ảnh bằng chứng lỗi:', e.message); }
         }
         return map;
-      })();
+      });
       const [poolSettled, packingSettled, shippedSettled] = await poolPromise;
       if (poolSettled.status === 'fulfilled') {
         waiting = poolSettled.value.cards;
@@ -32053,6 +32110,17 @@ async function adminRevFlows(tk) {
         /* .73/v95: thẻ snapshot lúc POS sập không ghi ngược vào sổ;
            Admin/Vận đơn chỉ đọc hồ, không ghi snapshot claim. */
         if (o.staleSnapshot || !viewerShip) continue;
+        /* v39: chỉ ghi bổ sung khi thẻ đổi (trạng thái/COD/khách/
+           địa chỉ/phí) hoặc quá 10 phút — trước đây mỗi lượt poll
+           mỗi đơn mine 1 SELECT history (+UPDATE nếu lệch). */
+        const sig39 = [o.status, o.cod, o.customer, o.phone, o.address,
+          o.shippingFee, o.partnerFee, o.trackingCode, o.holdFromStatus,
+          o.pickedAt, o.claimMethod, o.proofPhotoId, o.proofAt].join('|');
+        const key39 = shopId + ':' + Number(o.id) + ':' + keyOwner.id;
+        const prev39 = shipHistSnapSeen.get(key39);
+        if (prev39 && prev39.sig === sig39 && Date.now() - prev39.at < 600000) continue;
+        shipHistSnapSeen.set(key39, { sig: sig39, at: Date.now() });
+        if (shipHistSnapSeen.size > 2000) shipHistSnapSeen.delete(shipHistSnapSeen.keys().next().value);
         shipHistEnqueue('bổ sung snapshot claim (tải đơn)', () => shipHistRecordClaim({ shopId, orderId: Number(o.id), shipId: keyOwner.id, shipName: keyOwner.name, at: o.claimedAt, card: o, holdFromStatus: o.holdFromStatus, pickedAt: o.pickedAt, claimMethod: o.claimMethod, proofPhotoId: o.proofPhotoId, proofFileId: o.proofFileId, proofAt: o.proofAt }));
       }
       /* Hồ: đơn 9 CHƯA ai giữ + không trùng đơn của chính ship này

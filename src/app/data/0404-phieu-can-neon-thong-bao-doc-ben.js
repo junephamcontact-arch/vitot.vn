@@ -786,7 +786,7 @@
   function start(){
     if(!authed())return;
     /* focus + visibilitychange thuong ban cung luc: mot luot thoi. */
-    if(Date.now()-lastStartAt<5000)return;
+    if(Date.now()-lastStartAt<30000)return; /* v39 focus dedupe 30s */
     lastStartAt=Date.now();
     loadWeigh();loadNotifs();
   }

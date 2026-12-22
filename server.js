@@ -3410,10 +3410,15 @@ function invalidateDataCacheFor(target) {
   else if (/settings/.test(t)) affected = [];
   if (!affected) { clearDataCache(); return; }
   if (!affected.length) return;
-  for (const key of [...dataCache.keys()]) {
+  /* v39: không xóa đệm — đánh dấu stale để lượt /api/data kế
+     tiếp trả đệm ngay + làm tươi nền gộp 180s (scheduleDataRefresh).
+     Trước đây mỗi ghi Ship/Sale/cân xóa đệm, lượt tải kế kéo lại
+     300 dòng/bảng priority của Neon đó. Màn nghiệp vụ vẫn tươi
+     qua endpoint delta riêng; dataset tổng hợp chậm tối đa ~180s. */
+  for (const [key, hit] of [...dataCache.entries()]) {
     const keysPart = String(key).split('|')[1] || '';
-    if (affected.some(a => keysPart.split(',').includes(a)))
-      dataCache.delete(key);
+    if (affected.some(a => keysPart.split(',').includes(a)) && hit)
+      hit.at = Math.min(hit.at || 0, Date.now() - DATA_CACHE_MS - 1);
   }
 }
 const POS_STATUS_LABELS = {0:'Mới',17:'Chờ xác nhận',11:'Chờ hàng',12:'Chờ in',13:'Đã in',20:'Đã đặt hàng',1:'Đã xác nhận',8:'Đang đóng hàng',9:'Chờ chuyển hàng',2:'Đã gửi hàng',3:'Đã nhận',16:'Đã thu tiền',4:'Đang hoàn',15:'Hoàn một phần',5:'Hoàn hàng',6:'Đã hủy',7:'Đã xóa'};
@@ -4161,9 +4166,24 @@ const dataRefreshInflight = new Map();
 /* v2.201226.43 stale-while-revalidate: có đệm là trả ngay để màn
    hình luôn có dữ liệu, lượt kéo mới chạy nền một lần dùng chung.
    Chỉ lượt đầu chưa từng có đệm mới phải chờ nguồn. */
+const dataRefreshLastAt = new Map();
 function scheduleDataRefresh(c, wantedKeys, userDept) {
   const k = c.id + '|' + wantedKeys.slice().sort().join(',');
   if (dataRefreshInflight.has(k)) return;
+  /* v39: gộp làm tươi nền tối thiểu 90s/cổng+cụm khóa. */
+  const wait39 = 180000 - (Date.now() - (dataRefreshLastAt.get(k) || 0)); /* v39 gộp 180s */
+  if (wait39 > 0) {
+    if (!dataRefreshInflight.has(k + '|timer')) {
+      const timer = setTimeout(() => {
+        dataRefreshInflight.delete(k + '|timer');
+        scheduleDataRefresh(c, wantedKeys, userDept);
+      }, wait39);
+      if (timer.unref) timer.unref();
+      dataRefreshInflight.set(k + '|timer', timer);
+    }
+    return;
+  }
+  dataRefreshLastAt.set(k, Date.now());
   const p = Promise.resolve()
     .then(() => collectOneConnectionInner(c, wantedKeys, true, userDept))
     .catch(() => null)

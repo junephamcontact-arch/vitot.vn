@@ -247,7 +247,7 @@
   function loadSecurity(force){
     if(!authed()||!trueAdmin()||!window.vitotApiFetch)return;
     if(secLoading)return;
-    if(!force&&Date.now()-secAt<15000)return;
+    if(!force&&Date.now()-secAt<60000 /* v39 */)return;
     secLoading=true;
     var reqKey=userKey();
     var jobs=[
@@ -801,7 +801,7 @@
   });
   setInterval(function(){
     idleTick();
-    if(isSettingsScreen()&&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow()))loadSecurity(false);
+    if(!document.hidden&&isSettingsScreen()&&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow()))loadSecurity(false); /* v39 tab ẩn dừng */
   },1000);
   applyStoredTheme();
   loadPolicy(true);

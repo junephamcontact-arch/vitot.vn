@@ -90,7 +90,7 @@
     var key=watchUser();
     if(!key||!window.vitotApiFetch)return;
     if(cache.loading||(!force&&cache.userKey===key
-        &&Date.now()-cache.at<15000))return;
+        &&Date.now()-cache.at<60000 /* v39 */))return;
     cache.loading=true;
     var reqKey=key;
     window.vitotApiFetch("/api/legacy/staff/profile")
@@ -162,6 +162,6 @@
   });
   setInterval(function(){
     watchUser();
-    if(document.getElementById("profileName")&&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow()))load(false);
+    if(!document.hidden&&document.getElementById("profileName")&&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow()))load(false); /* v39 tab ẩn dừng */
   },1000);
 })();
