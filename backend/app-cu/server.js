@@ -14978,6 +14978,26 @@ async function migrateKhoStockTotals(db){
   if(lines){const r=await db.query(`SELECT coalesce(sum(qty),0)::numeric AS qty FROM kho_slip_lines`);out.slipLineQty=Number(r.rows[0].qty);}
   return out;
 }
+/* v2.221226.16: pg đọc json/jsonb thành object/mảng JS; truyền
+   nguyên mảng JS vào INSERT thì node-postgres biến thành literal
+   mảng Postgres ({}/{"a"}) -> 'invalid input syntax for type json'
+   (lỗi thật 22/12/2026, đích 0 dòng). Chuyển giá trị theo kiểu cột
+   ĐÍCH: json/jsonb stringify, cột mảng giữ mảng JS, null giữ null,
+   Date -> ISO, số/chuỗi/boolean/numeric/bigint giữ nguyên (text
+   chứa JSON không đụng). */
+function migrateKhoParam(v,type){
+  if(v===null||v===undefined)return null;
+  const t=String(type||'').toLowerCase();
+  if(t==='json'||t==='jsonb'){
+    if(typeof v==='string'){try{JSON.parse(v);return v;}catch{return JSON.stringify(v);}}
+    return JSON.stringify(v);
+  }
+  if(t.endsWith('[]'))return Array.isArray(v)||typeof v==='string'?v:[v];
+  if(v instanceof Date)return v.toISOString();
+  if(Buffer.isBuffer(v))return v;
+  if(typeof v==='object')return JSON.stringify(v);
+  return v;
+}
 async function migrateKhoRun(mode){
   const srcUrl=cleanDbUrl(process.env.DATABASE_URL_KHO);
   const dstUrl=cleanDbUrl(process.env.DATABASE_URL_KHO_2);
@@ -15018,14 +15038,24 @@ async function migrateKhoRun(mode){
         for(const c of cols.rows)
           await dst.query(`ALTER TABLE "${t}" ADD COLUMN IF NOT EXISTS "${c.column_name}" ${c.type}`);
         const names=cols.rows.map(c=>c.column_name);
+        const dcols=await dst.query(`SELECT a.attname AS column_name, format_type(a.atttypid,a.atttypmod) AS type
+          FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='public' AND c.relname=$1 AND a.attnum>0 AND NOT a.attisdropped`,[t]);
+        const dtype={};dcols.rows.forEach(c=>{dtype[c.column_name]=c.type;});
+        /* Đọc json/jsonb/mảng/date/timestamp/interval dạng ::text để
+           giữ nguyên văn: JSON 'null' không lẫn SQL NULL, ngày/giờ
+           không lệch múi giờ khi pg đổi thành Date. */
+        const stype={};cols.rows.forEach(c=>{stype[c.column_name]=String(c.type||'').toLowerCase();});
+        const selExpr=names.map(c=>/^(json|jsonb|date|time|timestamp|interval)/.test(stype[c])||stype[c].endsWith('[]')?`"${c}"::text AS "${c}"`:`"${c}"`).join(',');
         let offset=0,copied=0;
         for(;;){
-          const page=await src.query(`SELECT * FROM "${t}" ORDER BY ctid LIMIT $1 OFFSET $2`,[500,offset]);
+          const page=await src.query(`SELECT ${selExpr} FROM "${t}" ORDER BY ctid LIMIT $1 OFFSET $2`,[500,offset]);
           if(!page.rows.length)break;
           const values=[],params=[];
-          page.rows.forEach((row,i)=>{values.push('('+names.map((_,j)=>'$'+(i*names.length+j+1)).join(',')+')');
-            names.forEach(c=>params.push(row[c]));});
-          await dst.query(`INSERT INTO "${t}" (${names.map(c=>'"'+c+'"').join(',')}) VALUES ${values.join(',')}`,params);
+          page.rows.forEach((row,i)=>{values.push('('+names.map((c,j)=>'$'+(i*names.length+j+1)+(/^(json|jsonb)$/i.test(dtype[c]||'')?'::'+dtype[c].toLowerCase():'')).join(',')+')');
+            names.forEach(c=>params.push(migrateKhoParam(row[c],dtype[c])));});
+          try{await dst.query(`INSERT INTO "${t}" (${names.map(c=>'"'+c+'"').join(',')}) VALUES ${values.join(',')}`,params);}
+          catch(e){throw new Error(`Bảng ${t}: ${e.message}`);}
           copied+=page.rows.length;offset+=page.rows.length;
           if(page.rows.length<500)break;
         }
