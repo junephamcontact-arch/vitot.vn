@@ -39,7 +39,9 @@
       reloadTimer=null;
       var sc=reloadScopes;reloadScopes={};
       if(sc.ship){
-        if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true);
+        /* v18: thẻ đã cập nhật tại chỗ sau ghi trực tiếp; lượt
+           đối chiếu hồ dùng đệm/throttle, không kéo tươi toàn hồ. */
+        if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(false);
         loadShipWalletBills(false);
       }
       if(sc.weigh&&window.vitotLoadWeighNeon)
@@ -74,87 +76,70 @@
     if(pos===9)return "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.";
     return "Sai trạng thái, liên hệ Kho.";
   }
-  var SHIP_RESULT_QUEUE_KEY="vt-ship-result-queue-v1";
-  var shipResultSending={};
-  function shipResultQueueLoad(){
-    try{var a=JSON.parse(localStorage.getItem(SHIP_RESULT_QUEUE_KEY)||"[]");
-      return Array.isArray(a)?a:[];}catch(e){return[];}
+  /* v18 June chốt 13:59 22/12/2026 BỎ hàng chờ ghi Ship: bấm
+     kết quả khóa nút, ghi POS trực tiếp (Đã nhận: chuyển POS +
+     phí ĐVVC; Hủy/Hoàn: ghi lý do), thành công mới ghi thẻ/ví
+     tại chỗ, lỗi hiện ngắn và mở nút cho thử lại. Hàng chờ cũ
+     trên máy (nếu còn từ bản trước) gửi một lượt trực tiếp rồi
+     xóa, không xếp hàng/thử lại nền nữa. */
+  var shipResultLocks={};
+  function shipResultLegacyFlush(){
+    try{
+      var q=JSON.parse(localStorage.getItem("vt-ship-result-queue-v1")||"[]");
+      if(!Array.isArray(q)||!q.length)return;
+      localStorage.removeItem("vt-ship-result-queue-v1");
+      q.forEach(function(item){
+        if(item&&item.path&&item.body)api(item.path,item.body).catch(function(){});
+      });
+    }catch(e){}
   }
-  function shipResultQueueSave(a){
-    try{localStorage.setItem(SHIP_RESULT_QUEUE_KEY,JSON.stringify(a.slice(-50)));}catch(e){}
-  }
-  function shipResultQueueRemove(id){
-    shipResultQueueSave(shipResultQueueLoad().filter(function(x){return x.id!==id;}));
-  }
-  function shipResultSend(item){
-    if(!item||shipResultSending[item.id])return;
-    var me=window.VITOT_AUTH_USER||{};
-    if(item.userId&&me.id&&String(item.userId)!==String(me.id))return;
-    shipResultSending[item.id]=1;
-    api(item.path,item.body).then(function(){
-      delete shipResultSending[item.id];
-      shipResultQueueRemove(item.id);
-      reloadAll("ship");
-    }).catch(function(e){
-      delete shipResultSending[item.id];
-      var st=e&&Number(e.status);
-      if(st===400||st===403||st===404||st===409){
-        shipResultQueueRemove(item.id);
-        if(window.vitotShipDoneForget)window.vitotShipDoneForget(item.body.orderId);
-        if(typeof toast==="function")
-          toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
-            :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
-              ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")
-              ?shipStatusMessage51(e.posStatus||e.status)
-            :"Chưa ghi được kết quả đơn "+item.body.orderId+", thử lại sau.");
-        reloadAll("ship");
-        return;
-      }
-      setTimeout(function(){shipResultSend(item);},15000);
-    });
-  }
-  function shipResultQueueReplay(){
-    var q=shipResultQueueLoad(),keep=[];
-    q.forEach(function(item){
-      if(!item||!item.body||Number(item.body.posStatusCode)!==2){
-        if(item&&item.body)if(window.vitotShipDoneForget)window.vitotShipDoneForget(item.body.orderId);
-        return; /* lượt cũ bấm khi chưa POS 2: bỏ, không tự gửi sau */
-      }
-      keep.push(item);
-      if(window.vitotShipDoneRemember)window.vitotShipDoneRemember(item.body.orderId);
-      shipResultSend(item);
-    });
-    if(keep.length!==q.length)shipResultQueueSave(keep);
+  function shipResultError(code,e){
+    if(typeof toast!=="function")return;
+    toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
+      :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
+        ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")
+        ?shipStatusMessage51(e.posStatus||e.status)
+      :"Chưa ghi được kết quả đơn "+code+", thử lại sau.");
   }
   function shipResultRecordNow(o,code,label,reason,codGot,path,body){
     if(!o||Number(o.posStatusCode)!==2){
       if(typeof toast==="function")toast("err",shipStatusMessage51(o&&o.posStatusCode));
-      return;
+      return Promise.resolve(false);
     }
-    var me=window.VITOT_AUTH_USER||{};
-    var item={id:String(code)+"-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),
-      userId:me.id||"",path:path,body:body,at:Date.now()};
-    var q=shipResultQueueLoad().filter(function(x){
-      return !(x.body&&Number(x.body.orderId)===Number(code));});
-    q.push(item);shipResultQueueSave(q);
-    if(window.vitotShipDoneRemember)window.vitotShipDoneRemember(code);
-    o.posStatus="";
-    if(typeof completeOrder==="function")completeOrder(o,label,reason||"",codGot);
-    closeModal();render();
-    if(typeof toast==="function")
-      toast("ok","Đã ghi nhận "+label+" đơn "+code+" — POS ghi nền");
-    shipResultSend(item);
+    if(shipResultLocks[code])return shipResultLocks[code];
+    var okBtn=document.getElementById("modalOk");
+    var oldText=okBtn?okBtn.textContent:"";
+    if(okBtn){okBtn.disabled=true;okBtn.textContent="Đang ghi…";}
+    var job=api(path,body).then(function(){
+      if(window.vitotShipDoneRemember)window.vitotShipDoneRemember(code);
+      o.posStatus="";
+      if(typeof completeOrder==="function")completeOrder(o,label,reason||"",codGot);
+      closeModal();render();
+      if(typeof toast==="function")
+        toast("ok","Đã ghi nhận "+label+" đơn "+code);
+      reloadAll("ship");
+      return true;
+    }).catch(function(e){
+      shipResultError(code,e);
+      return false;
+    }).then(function(done){
+      delete shipResultLocks[code];
+      if(okBtn&&document.body.contains(okBtn)){
+        okBtn.disabled=false;okBtn.textContent=oldText;
+      }
+      return done;
+    });
+    shipResultLocks[code]=job;
+    return job;
   }
-  setTimeout(shipResultQueueReplay,1200);
-  window.addEventListener("online",shipResultQueueReplay);
-  setInterval(function(){if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;shipResultQueueReplay();},30000); /* v97 hàng chờ client chỉ chạy trong khung */
+  setTimeout(shipResultLegacyFlush,1200);
 
   function shipResult(code,label){
     var o=(typeof findOrder==="function")?findOrder(code):null;
     /* v26 June chốt cứng: nút xác nhận đã hiện là bấm xong, handler
        không kiểm tra lại điều kiện phụ (ảnh/POS lệch/gắn ảnh). */
     if(!o){toast("err","Không thấy đơn "+code+" trên màn hình");return;}
-    openModal(label+" đơn "+code,"Xác nhận kết quả giao hàng? Ghi sổ ngay, POS ghi nền.",
+    openModal(label+" đơn "+code,"Xác nhận kết quả giao hàng?",
       '<div class="d-row"><span>Khách</span><b>'+esc(o.cust||"")+" · "+esc(o.phone||"")+"</b></div>"
       +'<div class="d-row"><span>COD cần thu</span><b>'+esc(fmtMoney(o.cod))+"</b></div>",
       "Xác nhận",function(){
@@ -176,7 +161,7 @@
         +fieldHTML(["codGot","COD đã thu được (đ)","number",
           String(Math.round((o.cod||0)/2/1000)*1000),"",1])+"</div>":"")
       +fieldHTML(["reason","Lý do (cần nhập)","textarea","","Nhập lý do cụ thể",1]);
-    openModal(label+" đơn "+code,"Ghi lý do rồi bấm Xác nhận — ghi sổ ngay, POS ghi nền.",body,
+    openModal(label+" đơn "+code,"Ghi lý do rồi bấm Xác nhận.",body,
       "Xác nhận",function(){
         var v=readForm([["reason","Lý do","textarea","","",1]]);
         if(!v){toast("err","Chưa nhập lý do");return;}
@@ -312,12 +297,10 @@
           job.signalRunning=false;
           if(!current()||job.attached)return true;
           if(proofConnError(e)){
-            /* Chưa tới máy chủ: không khóa nút, chờ ảnh gắn xong (upload
-               thành công tự mở) hoặc tín hiệu gửi lại khi có mạng. */
+            /* v18 bỏ hàng chờ/thử lại nền: báo ngắn, Ship chụp/
+               bấm lại được; ảnh vẫn tải Drive nền như cũ. */
             proofLock(o,job,true);
-            waitOnlineOr(8000).then(function(){
-              if(current()&&!job.attached)runSignal();
-            });
+            if(typeof toast==="function")toast("err","Chưa ghi được ảnh đơn "+code+", thử lại sau.");
             return false;
           }
           if(e&&e.code==="SHIP_POS_KEY_REQUIRED"){
@@ -325,13 +308,9 @@
             if(typeof toast==="function")toast("err","Chưa có Key POS, liên hệ quản lí.");
             return false;
           }
-          /* Nút đã hiện thì không khóa lại; tín hiệu/ảnh vẫn
-             thử gửi nền, xác nhận ghi sổ ngay không chờ POS. */
           job.connectionLost=true;
           o.proofPending=true;o.resultReady=Number(o.posStatusCode)===2;
-          waitOnlineOr(8000).then(function(){
-            if(current()&&!job.attached)runSignal();
-          });
+          if(typeof toast==="function")toast("err","Chưa ghi được ảnh đơn "+code+", thử lại sau.");
           return false;
         });
       return job.signal;
@@ -666,17 +645,19 @@
           var p2=String(arg||"").split("|");shipOutcome(p2[0],p2[1]||"Hoàn");return;
         }
         if(kind==="ship-refresh"){
-          if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true);
+          if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true,true);
           loadShipWalletBills(true);return;
         }
         if(kind==="dispatch-unassign"){vandonUnassign(arg);return;}
         if(kind==="cod-pay-self"){
+          if(el&&el.disabled)return;
+          if(el)el.disabled=true;
           api("/api/legacy/ship-pos/cod-deposit",{date:todayIso()})
           .then(function(j){
             toast("ok",j&&j.already?"COD hôm nay đã nộp rồi"
               :"Đã ghi nhận nộp COD hôm nay — Thu ngân đối soát");
             loadShipWalletBills();render();
-          }).catch(function(e){err(e,"Chưa ghi được nộp COD");});
+          }).catch(function(e){if(el)el.disabled=false;err(e,"Chưa ghi được nộp COD");});
           return;
         }
         if(kind==="save-report"){

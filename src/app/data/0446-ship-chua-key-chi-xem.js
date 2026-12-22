@@ -8,7 +8,23 @@
   if(window.__vtShipNoKeyReadOnly49)return;
   window.__vtShipNoKeyReadOnly49=true;
 
-  var known=null,knownUserId="",keyFetchAt=0,keyFetching=false,lastToastAt=0;
+  var known=null,knownUserId="",keyFetchAt=0,keyFetching=false,lastToastAt=0,keyRetryMs=5000,keyRetryTimer=null;
+  /* v18: nhớ trạng thái key đã xác nhận của đúng tài khoản trên
+     máy (chỉ true/false + giờ, không giá trị key) để mở lại app
+     không khóa nút chờ kiểm tra; máy chủ vẫn chặn ghi nếu key
+     đã bị gỡ và lượt kiểm tra kế tiếp tự khóa lại. */
+  function keyCacheLoad(id){
+    try{
+      var j=JSON.parse(localStorage.getItem("vt-ship-key-v18|"+id)||"null");
+      if(j&&typeof j.hasKey==="boolean"&&Date.now()-Number(j.at||0)<12*60*60*1000)
+        return j.hasKey;
+    }catch(e){}
+    return null;
+  }
+  function keyCacheSave(id,value){
+    try{localStorage.setItem("vt-ship-key-v18|"+id,
+      JSON.stringify({hasKey:!!value,at:Date.now()}));}catch(e){}
+  }
   var ACTION_SELECTOR=[
     '[data-act="ship-hold"]','[data-act="ship-unhold"]',
     '[data-act="ship-confirm-photo"]','[data-act="ship-result"]',
@@ -22,7 +38,7 @@
   function isShip(){return authUser().dept==="ship";}
   function syncUser(){
     var id=String(authUser().id||"");
-    if(id!==knownUserId){knownUserId=id;known=null;keyFetchAt=0;}
+    if(id!==knownUserId){knownUserId=id;known=id?keyCacheLoad(id):null;keyFetchAt=0;}
     return id;
   }
   function readOnly(){
@@ -46,7 +62,8 @@
     var next=value===true?true:value===false?false:null;
     if(next===null)return;
     var changed=known!==next;
-    known=next;
+    known=next;keyRetryMs=5000;
+    if(knownUserId)keyCacheSave(knownUserId,next);
     applyDom();
     if(changed&&typeof renderScreen==="function"){
       try{renderScreen({preserve:true});}catch(e){}
@@ -83,11 +100,16 @@
   }
   function applyDom(){
     var ro=readOnly();
-    document.querySelectorAll(ACTION_SELECTOR).forEach(function(el){
+    var scope=document.getElementById("content")||document;
+    scope.querySelectorAll(ACTION_SELECTOR).forEach(function(el){
       if(ro)disableEl(el);else enableEl(el);
     });
-    document.querySelectorAll('[data-act="scan"]').forEach(function(el){
+    scope.querySelectorAll('[data-act="scan"]').forEach(function(el){
       if(ro&&scanButton(el))disableEl(el);else if(!ro)enableEl(el);
+    });
+    var scrim=document.getElementById("scrim");
+    if(scrim)scrim.querySelectorAll(ACTION_SELECTOR).forEach(function(el){
+      if(ro)disableEl(el);else enableEl(el);
     });
     /* Hộp quét/chụp đã mở trước khi biết trạng thái key: khóa
        nút gửi/camera, vẫn đóng hộp được; đơn giữ nguyên. */
@@ -128,11 +150,21 @@
     if(!isShip()||!window.vitotApiFetch||keyFetching)return;
     if(!force&&Date.now()-keyFetchAt<30000)return;
     keyFetching=true;keyFetchAt=Date.now();
-    /* Dùng fetch gốc qua wrapper dưới: wrapper chỉ chặn đường ghi,
-       my-key là GET nên đi bình thường và tự cập nhật known. */
-    window.vitotApiFetch("/api/legacy/ship-pos/my-key",{})
+    /* v18 GỐC KHÓA NÚT: bản cũ gọi my-key kèm body {} nên
+       vitotApiFetch gửi POST, máy chủ chỉ nhận GET -> 404 mãi,
+       known không bao giờ xác nhận, nút Giữ/Xác nhận mờ khóa
+       tới khi lượt tải hồ về. Nay gọi GET (không body), lỗi thì
+       thử lại giãn dần 5->15->30 giây thay vì im 30 giây. */
+    window.vitotApiFetch("/api/legacy/ship-pos/my-key")
       .then(function(j){setKnown(!!(j&&(j.hasKey||j.connected)));})
-      .catch(function(){})
+      .catch(function(){
+        if(!keyRetryTimer){
+          keyRetryTimer=setTimeout(function(){
+            keyRetryTimer=null;fetchKey(true);
+          },keyRetryMs);
+          keyRetryMs=Math.min(30000,keyRetryMs*3);
+        }
+      })
       .then(function(){keyFetching=false;applyDom();});
   }
 

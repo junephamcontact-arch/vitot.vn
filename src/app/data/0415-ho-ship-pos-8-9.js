@@ -5,6 +5,37 @@
 (function(){
   "use strict";
   var busy=false,pendingFresh=false,sig="",timer=null,lastGood=null,inFlight=null,autoReleaseSeen={},lastDiagToast=0,retryDelay=5000,lastLoadAttemptAt=0;
+  /* v18: khóa thao tác theo đơn (bấm 5 lần = 1 POST), hoãn vẽ
+     lại hồ khi ngón đang chạm để thẻ/nút không bị thay giữa
+     chừng làm mất chạm, gộp lượt tải tươi nền tối thiểu 4 giây. */
+  var actionLocks={},pointerDownAt=0,renderDeferred=false,lastFreshAt=0;
+  document.addEventListener("pointerdown",function(){pointerDownAt=Date.now();},true);
+  ["pointerup","pointercancel"].forEach(function(ev){
+    document.addEventListener(ev,function(){
+      pointerDownAt=0;
+      if(renderDeferred){renderDeferred=false;
+        setTimeout(function(){
+          if(typeof renderPreservingScroll==="function")renderPreservingScroll();
+        },60);}
+    },true);
+  });
+  function renderPool(){
+    if(pointerDownAt&&Date.now()-pointerDownAt<1500){
+      renderDeferred=true;return;
+    }
+    if(typeof renderPreservingScroll==="function")renderPreservingScroll();
+    else if(typeof render==="function")render();
+  }
+  function lockBtn(el,label){
+    if(!el||!el.tagName)return function(){};
+    var oldText=el.textContent,oldDisabled=el.disabled;
+    el.disabled=true;el.setAttribute("aria-busy","true");
+    if(label)el.textContent=label;
+    return function(){
+      el.disabled=oldDisabled;el.removeAttribute("aria-busy");
+      if(label)el.textContent=oldText;
+    };
+  }
   /* v53: hồ đơn cũ của đúng tài khoản hiện ngay khi mở/đăng nhập
      lại, lượt POS/Neon mới thay nền khi về; không chờ 10 giây. */
   function poolCacheKey(){
@@ -74,6 +105,11 @@
       var doneCache=loadDoneIds();
       state.orders=j.orders.filter(function(o){
         if(doneCache[String(o&&o.code||"").replace(/\D/g,"")])return false; /* v82 */
+        var tomb0=tombs[String(o&&o.code||"").replace(/\D/g,"")];
+        /* v18 hủy giữ ở POS 2: thẻ không hồi sinh ở Đơn của tôi
+           lẫn hồ chung sau tải lại/đăng nhập lại. */
+        if(tomb0&&Number(o.posStatusCode)!==8&&Number(o.posStatusCode)!==9)
+          return false;
         /* v71 cache cũ: đơn đã có Ship giữ không nằm hồ chung. */
         return !(o&&o.ship&&(o.stage==="dong"||o.stage==="cho")
           &&viewerKind()==="ship"&&authName&&o.ship!==authName);
@@ -325,15 +361,26 @@
     }catch(e){}
     if(nextSig!==sig){
       sig=nextSig;
-      if(typeof renderPreservingScroll==="function")renderPreservingScroll();
-      else if(typeof render==="function")render();
+      renderPool();
     }
     return true;
   }
-  function load(fresh){
+  function load(fresh,force){
     if(!shouldLoad())return Promise.resolve(false);
     if(!fresh&&window.__vtShipPoolLoaded&&Date.now()-lastLoadAttemptAt<15000)
       return Promise.resolve(true);
+    /* v18: SSE báo đổi liên tục giờ cao điểm từng kéo tươi toàn
+       hồ mỗi 150ms. Delta đã áp tại chỗ; lượt đối chiếu nền gộp
+       tối thiểu 4 giây, chỉ nút Làm mới tay (force) mới đi ngay. */
+    if(fresh&&!force&&Date.now()-lastFreshAt<4000){
+      if(!pendingFresh){
+        pendingFresh=true;
+        setTimeout(function(){
+          if(pendingFresh&&!busy){pendingFresh=false;load(true);}
+        },4000-(Date.now()-lastFreshAt));
+      }
+      return inFlight||Promise.resolve(true);
+    }
     if(restorePoolCache()&&shipScreen()
         &&typeof renderPreservingScroll==="function")
       renderPreservingScroll();
@@ -342,7 +389,8 @@
       return inFlight||Promise.resolve(false);
     }
     busy=true;lastLoadAttemptAt=Date.now();
-    inFlight=window.vitotApiFetch("/api/legacy/ship-pos/orders"+(fresh?"?fresh=1":""))
+    if(fresh)lastFreshAt=Date.now();
+    inFlight=window.vitotApiFetch("/api/legacy/ship-pos/orders"+(fresh?(force?"?fresh=2":"?fresh=1"):""))
       .then(function(j){
         if(j&&j.connected===false){
           window.__vtShipPoolDiag={connected:false,complete:false,
@@ -434,7 +482,7 @@
     if(typeof toast==="function")toast("err",msg);
     return msg;
   }
-  function claim(code,reserve){
+  function claim(code,reserve,el){
     var raw=String(code||"").replace(/^#/,"").trim();
     if(!sixDigit(raw)){notifyClaimError(code,new Error("Ship chỉ nhận đơn POS có mã 6 số."));return Promise.resolve(false);}
     var id=Number(raw);
@@ -449,21 +497,13 @@
       notifyClaimError(id,wrongErr);
       return Promise.resolve(false);
     }
-    var optimistic=null;
-    if(old&&(Number(old.posStatusCode)===8||Number(old.posStatusCode)===9
-      ||Number(old.posStatusCode)===2||old.stage==="dong"
-      ||old.stage==="cho"||old.stage==="sent")){
-      optimistic=JSON.parse(JSON.stringify(old));
-      old.ship=typeof MY_SHIP!=="undefined"?MY_SHIP:old.ship;
-      old.receive=reserve?"hold":"qr";
-      if(reserve&&!old.picked){old.claimMethod="reserve";old.proofRequired=true;old.resultReady=false;}
-      else{old.claimMethod="scan";old.picked=true;old.proofRequired=false;
-        old.proofAttachRequired=false;old.resultReady=Number(old.posStatusCode)===2;}
-      state.shipTab="mine";state.dept="ship";state.screen="don-cua-toi";
-      if(typeof syncDeptSeg==="function")syncDeptSeg();
-      if(typeof renderScreen==="function")renderScreen({preserve:true});
-    }
-    return window.vitotApiFetch("/api/legacy/ship-pos/claim",
+    /* v18 June chốt bỏ hàng chờ: bấm một lần khóa nút, máy chủ
+       ghi tên Ship vào ghi chú POS trực tiếp; thành công mới
+       hiện đã giữ/sang Đơn của tôi, lỗi thẻ giữ nguyên ở hồ và
+       nút mở lại cho thử lại. Không hiện thành công lạc quan. */
+    if(actionLocks["claim:"+id])return actionLocks["claim:"+id];
+    var unlock=lockBtn(el,reserve?"Đang giữ…":"Đang nhận…");
+    var job=window.vitotApiFetch("/api/legacy/ship-pos/claim",
       {orderId:id,reserve:!!reserve,fromPacking:!!reserve})
       .then(function(j){
         loadTombs();delete window.__vtShipUnclaimedIds[String(id)];saveTombs();
@@ -489,22 +529,23 @@
           var claimPos=j&&j.order?Number(j.order.status):Number(j&&j.posStatus);
           toast("ok",claimPos===2?"Đã nhận đơn "+id:shipStatusMessage51(claimPos));
         }
-        /* v53: ghi chú POS + nạp hồ chạy nền, không chặn thao tác. */
-        setTimeout(function(){load(false);},300);
         return true;
       }).catch(function(e){
-        if(optimistic&&old)Object.keys(optimistic).forEach(function(k){old[k]=optimistic[k];});
         notifyClaimError(id,e);
-        if(typeof renderScreen==="function")renderScreen({preserve:true});
-        setTimeout(function(){load(false);},300);
         return false;
+      }).then(function(ok){
+        delete actionLocks["claim:"+id];unlock();
+        return ok;
       });
+    actionLocks["claim:"+id]=job;
+    return job;
   }
   window.vitotShipClaim89=claim;
 
   function unclaim(code){
     var raw=String(code||"").replace(/\D/g,""),id=Number(raw);
     if(!id){toast("err","Chưa hủy giữ được: mã đơn không hợp lệ.");return;}
+    if(actionLocks["unclaim:"+id])return;
     var old=(state.orders||[]).filter(function(o){
       return Number(String(o.code||"").replace(/\D/g,""))===id;})[0]||{};
     var me=window.VITOT_AUTH_USER||{};
@@ -519,61 +560,61 @@
       '<div class="d-row"><span>Khách</span><b>'+esc(old.cust||"")+(old.phone?" · "+esc(old.phone):"")+'</b></div>'
       +(old.state?'<div class="d-row"><span>Trạng thái</span><b>'+esc(old.state)+'</b></div>':""),
       "Hủy giữ",function(){
-        closeModal();
-        var before=JSON.parse(JSON.stringify(state.orders||[]));
+        /* v18 June chốt bỏ hàng chờ: khóa nút, máy chủ ghi đè
+           "Đã hủy giữ" vào ghi chú POS trực tiếp; thành công
+           mới chuyển thẻ về hồ, lỗi thẻ vẫn ở Đơn của tôi và
+           nút mở lại cho thử lại. */
+        if(actionLocks["unclaim:"+id])return;
+        var unlock=lockBtn(document.getElementById("modalOk"),"Đang hủy giữ…");
         var card=(state.orders||[]).filter(function(o){
           return Number(String(o.code||"").replace(/\D/g,""))===id;})[0];
-        var posSt=card?Number(card.posStatusCode):0;
-        loadTombs();
-        window.__vtShipUnclaimedIds[String(id)]={
-          ship:old.ship||myName,at:new Date().toISOString()};saveTombs();
-        if(card){
-          card.ship="";card.mine=false;card.picked=false;card.photo=false;
-          card.proofRequired=false;card.proofPending=false;
-          card.proofAttachRequired=false;card.proofConnectionLost=false;
-          card.resultReady=false;card.claimMethod="";card.receive="";
-          card.claimedAt="";card.proofAt="";card.proofPhotoId="";
-          card.stage=posSt===8?"dong":"cho";
-          card.state=posSt===8?"Đang đóng hàng":"Chờ chuyển hàng";
-          card.posStatus="";
-        }
-        lastGood=(state.orders||[]).slice();sig="";savePoolCache();
-        if(typeof renderScreen==="function")renderScreen({preserve:true});
-        window.vitotApiFetch("/api/legacy/ship-pos/unclaim",{orderId:id})
+        var job=window.vitotApiFetch("/api/legacy/ship-pos/unclaim",{orderId:id})
         .then(function(j){
-          if(card&&j&&(Number(j.posStatus)===8||Number(j.posStatus)===9)){
-            card.posStatusCode=Number(j.posStatus);
-            card.stage=Number(j.posStatus)===8?"dong":"cho";
-            card.state=Number(j.posStatus)===8?"Đang đóng hàng":"Chờ chuyển hàng";
-            sig="";
-            if(typeof renderScreen==="function")renderScreen({preserve:true});
+          loadTombs();
+          window.__vtShipUnclaimedIds[String(id)]={
+            ship:old.ship||myName,at:new Date().toISOString()};saveTombs();
+          if(card){
+            var posSt=j&&Number(j.posStatus)?Number(j.posStatus)
+              :Number(card.posStatusCode);
+            if(posSt!==8&&posSt!==9){
+              /* Hủy giữ ở Đã gửi hàng (2): rời Đơn của tôi ngay,
+                 không vào hồ chung 8/9, không nhảy về Đơn của tôi. */
+              state.orders=(state.orders||[]).filter(function(o){
+                return Number(String(o.code||"").replace(/\D/g,""))!==id;});
+              card=null;
+            }else{
+            card.ship="";card.mine=false;card.picked=false;card.photo=false;
+            card.proofRequired=false;card.proofPending=false;
+            card.proofAttachRequired=false;card.proofConnectionLost=false;
+            card.resultReady=false;card.claimMethod="";card.receive="";
+            card.claimedAt="";card.proofAt="";card.proofPhotoId="";
+            card.posStatusCode=posSt===8?8:9;
+            card.stage=posSt===8?"dong":"cho";
+            card.state=posSt===8?"Đang đóng hàng":"Chờ chuyển hàng";
+            card.posStatus="";
+            }
           }
-          savePoolCache();
-          /* v64: chỉ báo ghi chú POS xong khi máy chủ xác nhận
-             cleared; clear_failed/clear_pending thì nói rõ đang
-             cập nhật + tự thử lại, không báo thành công giả. */
-          if(j&&j.posShipnoteClear==="cleared")
-            toast("ok","Đã hủy giữ đơn "+raw+" — đơn đã quay về hồ "
-              +(card?card.state:"Ship"));
-          else
-            toast("warn","Đã hủy giữ đơn "+raw+" — ghi chú POS đang cập nhật, app tự thử lại.");
-          setTimeout(function(){load(false);},300);
+          lastGood=(state.orders||[]).slice();sig="";savePoolCache();
+          closeModal();
+          if(typeof renderScreen==="function")renderScreen({preserve:true});
+          toast("ok",card?"Đã hủy giữ đơn "+raw+" — đơn đã quay về hồ "+card.state
+            :"Đã hủy giữ đơn "+raw);
+          return true;
         })
         .catch(function(e){
-          var st=e&&Number(e.status);
-          if(st===400||st===403||st===404||st===409||st===503){
-            delete window.__vtShipUnclaimedIds[String(id)];saveTombs();
-            state.orders=before;lastGood=before.slice();sig="";savePoolCache();
-            if(typeof renderScreen==="function")renderScreen({preserve:true});
-            toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
-              :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
-                ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")
-                ?shipStatusMessage51(e.posStatus||e.status)
-              :"Chưa hủy giữ được đơn "+raw+", thử lại sau.");
-            return false;
-          }
-          setTimeout(function(){load(false);},300);
+          toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
+            :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
+              ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")
+              ?shipStatusMessage51(e.posStatus||e.status)
+            :"Chưa hủy giữ được đơn "+raw+", thử lại sau.");
+          return false;
+        })
+        .then(function(ok){
+          delete actionLocks["unclaim:"+id];unlock();
+          return ok;
         });
+        actionLocks["unclaim:"+id]=job;
+        return job;
       });
   }
   window.vitotShipUnclaim=unclaim;
@@ -598,7 +639,7 @@
             toast("err","Admin/Vận đơn chỉ theo dõi hồ, Ship tự giữ đơn của mình.");
           return;
         }
-        claim(arg,true);return;
+        claim(arg,true,el);return;
       }
       if(kind==="ship-unhold"){
         unclaim(arg);return;
@@ -623,7 +664,10 @@
         "Quét / Nhận đơn",function(){
           var v=readForm([["code","Mã","text","","",1]]);
           if(!v){toast("err","Chưa nhập mã");return;}
-          closeModal();claim(v.code,false);
+          var okBtn=document.getElementById("modalOk");
+          claim(v.code,false,okBtn).then(function(done){
+            if(done)closeModal();
+          });
         });
     };
     try{openScan=window.openScan;}catch(e){}
@@ -637,7 +681,7 @@
   var eventSource=null,eventRetry=1000,lastLoadAt=Date.now(),refreshTimer=null,helloSeen=0;
   function scheduleFresh(){
     if(refreshTimer)return;
-    refreshTimer=setTimeout(function(){refreshTimer=null;lastLoadAt=Date.now();load(true);},150);
+    refreshTimer=setTimeout(function(){refreshTimer=null;lastLoadAt=Date.now();load(true);},800);
   }
   function applyStatusDelta(orders){
     var changed=false;
@@ -678,7 +722,7 @@
       });
       if(!found&&[8,9,2].indexOf(st)>=0)changed=true;
     });
-    if(changed&&typeof renderPreservingScroll==="function")renderPreservingScroll();
+    if(changed)renderPool();
     if(changed)scheduleFresh();
   }
   function connectEvents(){
@@ -725,7 +769,7 @@
           });
           if(state.orders.length!==before){
             lastGood=state.orders.slice();savePoolCache();
-            if(typeof renderPreservingScroll==="function")renderPreservingScroll();
+            renderPool();
           }
         }
       }catch(err){}
