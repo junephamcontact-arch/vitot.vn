@@ -630,7 +630,7 @@ CUSTOM.ktLeave=function(sc){
       el.removeAttribute("data-rename-key");
       el.removeAttribute("data-rename-label");
     });
-    $("dsNavDept").textContent=d.name+" · "+d.user;
+    $("dsNavDept").textContent=DEPTS[state.dept].name+" · "+DEPTS[state.dept].user;
     $("dsNavAvatar").textContent=$("sideAvatar").textContent;
     $("dsNavUser").textContent=$("sideUser").textContent;
     $("dsNavRole").textContent=$("sideRole").textContent;

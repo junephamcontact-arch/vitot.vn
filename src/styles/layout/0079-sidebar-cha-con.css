@@ -1,0 +1,25 @@
+/* 0079 — SIDEBAR CHA/CON CHUẨN JUNE CHỐT 22/12/2026 (v2.221226.8)
+   Cấp cha: icon + chữ + mũi tên xổ. Cấp con: bỏ icon, chỉ chữ
+   thụt lề thẳng hàng chữ cấp cha. Chỉ trình bày: giữ nguyên tên
+   mục, route, chức năng, phân quyền, dữ liệu/API 13 bộ phận.
+   Tablet rail chỉ icon cấp cha; Mobile giữ tab dưới hiện tại,
+   drawer menu con cũng bỏ icon cho đồng bộ. */
+#sideNav .nav-item.in-group>svg.ic,
+.ds-nav-body .nav-item.in-group>svg.ic{display:none!important}
+.shell:not(.mobile) #sideNav .nav-item.in-group,
+.ds-nav-body .nav-item.in-group{padding-left:44px}
+#sideNav .nav-group-btn.has-active,
+.ds-nav-body .nav-group-btn.has-active{
+  background:rgba(255,255,255,.14);color:#fff}
+#sideNav .nav-group-btn .nav-chev,
+.ds-nav-body .nav-group-btn .nav-chev{
+  transition:transform .18s ease}
+#sideNav .nav-group-btn[aria-expanded="true"] .nav-chev,
+.ds-nav-body .nav-group-btn[aria-expanded="true"] .nav-chev{
+  transform:rotate(90deg)}
+/* Tablet rail: chỉ icon cấp cha (+ mục cấp cao nhất), ẩn cấp con */
+.shell.rail #sideNav .nav-item.in-group{display:none!important}
+body.cfg-editing .shell.rail #sideNav .nav-item.in-group{
+  display:flex!important}
+body.cfg-editing .shell.rail #sideNav .nav-item.in-group>svg.ic{
+  display:block!important}
