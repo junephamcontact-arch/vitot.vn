@@ -183,6 +183,18 @@
   }
   window.vitotShipViewerKind=viewerKind;
   function sixDigit(code){return /^\d{6}$/.test(String(code||"").replace(/^#/,"").trim());}
+  function stateLabelVi(code,stage,raw){
+    var c=Number(code);
+    if(c===8)return "Đang đóng hàng";
+    if(c===9)return "Chờ chuyển hàng";
+    if(c===2)return "Đã gửi hàng";
+    if(stage==="dong")return "Đang đóng hàng";
+    if(stage==="cho")return "Chờ chuyển hàng";
+    if(stage==="sent")return "Đã gửi hàng";
+    var s=String(raw||"").trim();
+    /* v34: statusName POS thô (pending...) không hiện cho Ship. */
+    return /[àáâãèéêìíòóôõùúýăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(s)?s:"Chờ chuyển hàng";
+  }
   function stageOf(o,fallback){
     var st=Number(o&&o.status);
     return st===8?"dong":st===9?"cho":st===2?"sent":fallback;
@@ -204,7 +216,7 @@
          chụp/lưu ảnh xong mới mở. */
       stage:stageOf(o,ship?"sent":stage),posStatusCode:Number(o.status)||0,
       picked:!!(o.holdStage==="picked"||o.pickedAt||o.proofPhotoId),
-      state:o.statusName||o.state||(stage==="dong"?"Đang đóng hàng":"Chờ chuyển hàng"),
+      state:stateLabelVi(o.status,stageOf(o,ship?"sent":stage),o.statusName||o.state),
       posStatus:([8,9,2].indexOf(Number(o.status))<0?(o.statusName||o.state||""):""),
       ship:(o.claimedBy&&o.claimedBy.name)||ship||o.ship||"",sale:o.saleCreatorName||o.saleName||o.sale||"",
       createdAt:o.createdAt||"",claimedAt:o.claimedAt||"",day:"today",history:o.history||[],
@@ -627,7 +639,7 @@
     openModal("Hủy giữ đơn "+raw+"?",
       "Đơn rời Đơn của tôi và quay về hồ Đang đóng hàng/Chờ chuyển hàng. Thao tác này không hủy đơn trên POS.",
       '<div class="d-row"><span>Khách</span><b>'+esc(old.cust||"")+(old.phone?" · "+esc(old.phone):"")+'</b></div>'
-      +(old.state?'<div class="d-row"><span>Trạng thái</span><b>'+esc(old.state)+'</b></div>':""),
+      +'<div class="d-row"><span>Trạng thái</span><b>'+esc(stateLabelVi(old.posStatusCode,old.stage,old.state))+'</b></div>',
       "Hủy giữ",function(){
         /* v18 June chốt bỏ hàng chờ: khóa nút, máy chủ ghi đè
            "Đã hủy giữ" vào ghi chú POS trực tiếp; thành công
@@ -674,6 +686,7 @@
         })
         .catch(function(e){
           if(window.vitotShipLag)window.vitotShipLag("unclaim",Date.now()-lagT0,false);
+          closeModal(); /* v34: lỗi thật cũng đóng modal, thẻ ở Đơn của tôi bấm lại được */
           toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
             :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
               ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")

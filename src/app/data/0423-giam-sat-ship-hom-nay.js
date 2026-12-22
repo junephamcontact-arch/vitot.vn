@@ -617,6 +617,7 @@
           return load(currentPeriod(),true);
         })
         .catch(function(e){
+          if(typeof closeModal==="function")closeModal();
           if(typeof toast==="function")toast("err",
             (e&&e.message)||("Chưa hủy giữ được đơn "+id
               +" cho Ship "+shipName+", thử lại."));

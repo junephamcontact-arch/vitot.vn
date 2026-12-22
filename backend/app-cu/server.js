@@ -18338,16 +18338,31 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
          5 giây, không giữ khóa/đáp API qua vòng đọc list hồ dài.
          Bộ phận khác đã thấy 'Đã hủy giữ' ngay nếu POS lưu lệnh. */
       if (immediate)
-        return { status: 'clear_pending', code: 'SHIPNOTE_WRITE_SENT_UNVERIFIED', error: 'Đã gửi ghi đè Đã hủy giữ bằng Key Ship, đang kiểm chứng POS', via: 'key Ship', verified: false };
-      const after = await readFresh();
-      if (after && isClearedNote(after.note)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
-      if (!after) {
-        if (writtenNote !== null) before = { note: writtenNote };
-        else return { status: 'clear_failed', code: 'SHIP_KEY_WRITE_UNVERIFIED', error: 'Đã ghi đè Đã hủy giữ bằng Key Ship nhưng chưa đọc lại được POS để kiểm chứng — app tự thử lại', via: 'key Ship', verified: false };
-      } else before = after;
+        return { status: 'clear_pending', code: 'SHIPNOTE_WRITE_SENT_UNVERIFIED', error: 'Đã gửi ghi đè Đã hủy giữ bằng Key Ship, đang kiểm chứng POS', via: 'key Ship', verified: false, writeSent: true };
+      /* v34 June ảnh 17:08 đơn 252467: POS đã ghi Đã hủy giữ
+         nhưng đọc lại một lượt còn note cũ/chậm → bản cũ trả
+         502, claim không nhả, modal kẹt. Nay đọc lại ngắn 3
+         lượt (0/400/900ms); dòng Ship đích đã mất (Đã hủy giữ
+         hoặc Ship khác giữ tiếp) là cleared. Ghi POS đã thành
+         công mà 3 lượt đọc chưa kiểm chứng được → clear_pending
+         writeSent: endpoint nhả claim/đóng modal, đối chiếu nền
+         tự kiểm chứng/ghi lại, không bắt Ship bấm lại. Chỉ lỗi
+         ghi thật (ném lỗi/quyền/key) mới clear_failed. */
+      let after = null;
+      for (const waitMs of [0, 400, 900]) {
+        if (waitMs) await sleepMs(waitMs);
+        after = await readFresh();
+        if (after && (isClearedNote(after.note)
+            || (!hasTarget(after.note) && (hasUnclaimed(after.note) || hasOtherShip(after.note)))))
+          return { status: 'cleared', error: '', via: 'key Ship', verified: true };
+      }
+      if (after) before = after;
+      else if (writtenNote !== null) before = { note: writtenNote };
+      return { status: 'clear_pending', code: after ? 'POS_CLEAR_READBACK_STALE' : 'SHIP_KEY_WRITE_UNVERIFIED',
+        error: 'Đã ghi Đã hủy giữ lên POS, đang đối chiếu lại ghi chú', via: 'key Ship', verified: false, writeSent: true };
     }
     if (isClearedNote(before.note)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
-    return { status: 'clear_failed', code: 'POS_IGNORED_NOTE_CLEAR', error: `POS nhận lệnh ghi đè 'Đã hủy giữ' bằng Key Ship nhưng ghi chú nội bộ đơn ${orderId} chưa thành 'Đã hủy giữ' sau khi đọc lại tươi. Kiểm tra quyền sửa đơn của tài khoản POS Ship; app không ghi thay bằng key Admin/key Ship đọc hồ và tự thử lại.`, via: 'key Ship', verified: false };
+    return { status: 'clear_pending', code: 'POS_CLEAR_READBACK_STALE', error: 'Đã ghi Đã hủy giữ lên POS, đang đối chiếu lại ghi chú', via: 'key Ship', verified: false, writeSent: true };
   } catch (e) {
     const msg = shipPosErrMsg(e).slice(0, 200);
     const perm = /403|permission|quyền|not allowed|unauthor|forbidden/i.test(msg);
@@ -18577,7 +18592,7 @@ async function shipShipnoteRetryScan(rawByOrderId, opts) {
    vòng quét 30 dòng đang chạy dở. Chỉ dòng clear/heal của đúng
    đơn, làn ưu tiên theo đơn, kiểm chứng đọc tươi như retry. */
 async function shipShipnoteRetryOrder(orderId) {
-  return 0; /* v18 June bỏ hàng chờ: hủy giữ ghi đè trực tiếp lúc bấm, không thử lại nền */
+  /* v34: đối chiếu nền đích danh cho clear_pending (POS đã ghi, đọc lại chậm) — kiểm chứng/ghi lại ghi chú, không hồi sinh claim. */
   return shipHistBestEffort('thử lại ghi đè Đã hủy giữ đích danh đơn', async () => {
     await shipHistEnsureReady();
     const rows = (await dbQuery(
@@ -32118,7 +32133,8 @@ async function adminRevFlows(tk) {
       const clearedNote = await shipPosOrderWriteLock(clearShopId, orderId,
         () => shipPosClearShipNote({ shipId: target.shipId, shipName: target.shipName, shopId: clearShopId, orderId, storedLine: clearStored, knownNote: clearKnownNote, immediate: false, unclaimedAt: unclaimAt, posStatus: posStatusNow }),
         { priority: true, kind: 'clear' });
-      if (!clearedNote || clearedNote.status !== 'cleared') {
+      const clearPendingVerify = !!(clearedNote && clearedNote.status === 'clear_pending' && clearedNote.writeSent);
+      if (!clearedNote || (clearedNote.status !== 'cleared' && !clearPendingVerify)) {
         audit(req, user, 'Ship POS — hủy giữ chưa ghi đè được POS, giữ nguyên claim',
           `Đơn ${orderId} (shop ${clearShopId}): chưa ghi đè được 'Đã hủy giữ' thay dòng ship của ${target.shipName} — ${(clearedNote && clearedNote.error) || ''} Mã: ${(clearedNote && clearedNote.code) || 'SHIP_KEY_WRITE_FAILED'} · claim giữ nguyên, Ship bấm lại`);
         return send(res, 502, { error: user.dept === 'ship' ? 'Chưa ghi được POS, thử lại sau.'
@@ -32130,7 +32146,8 @@ async function adminRevFlows(tk) {
       const hist = await shipHistRecordUnclaim({ claim: target, actor: user, at: unclaimAt });
       if (dbConfigured('ship') && !emergencyActive('ship') && !hist)
         return send(res, 503, { error: 'Chưa ghi bền được hủy giữ — đơn vẫn ở Đơn của tôi, thử lại giúp nhé.' });
-      if (hist) await shipHistSetShipnoteResult({ rowId: hist.id, shopId: clearShopId, orderId, shipId: target.shipId, shipName: target.shipName, status: 'cleared', error: '[v18-verified]' }).catch(() => {});
+      if (hist) await shipHistSetShipnoteResult({ rowId: hist.id, shopId: clearShopId, orderId, shipId: target.shipId, shipName: target.shipName, status: clearPendingVerify ? 'clear_pending' : 'cleared', error: clearPendingVerify ? '[v34-pending-verify] POS đã ghi, đối chiếu nền' : '[v18-verified]' }).catch(() => {});
+      if (clearPendingVerify) [5000, 20000, 60000].forEach(ms => { const t = setTimeout(() => { shipShipnoteRetryOrder(orderId).catch(() => {}); }, ms); if (t.unref) t.unref(); });
       delete claims[key];
       await shipClaimDeleteOne(clearShopId, orderId, { keepPoolCard: true });
       if (shipPgActive()) {
@@ -32148,7 +32165,7 @@ async function adminRevFlows(tk) {
       const roleLabel = user.dept === 'ship' ? 'Ship tự hủy giữ' : (isAdmin(user) ? 'Admin' : 'Vận đơn');
       audit(req, user, user.dept === 'ship' ? 'Ship POS — Ship tự hủy giữ đơn' : (isAdmin(user) ? 'Ship POS — Admin gỡ nhận đơn hộ' : 'Ship POS — Vận đơn gỡ nhận đơn'),
         `Đơn ${orderId} (shop ${clearShopId}): ${roleLabel} ${user.name} gỡ ghi nhận của ship ${target.shipName} · POS ${posStatusNow} · đã ghi đè 'Đã hủy giữ' trực tiếp bằng Key Ship và kiểm chứng`);
-      return send(res, 200, { ok: true, orderId, shopId: clearShopId, posStatus: posStatusNow, unclaimedAt: unclaimAt, wasShip: { id: target.shipId, name: target.shipName }, byRole: roleLabel, posShipnoteClear: 'cleared', posShipnoteVerified: true });
+      return send(res, 200, { ok: true, orderId, shopId: clearShopId, posStatus: posStatusNow, unclaimedAt: unclaimAt, wasShip: { id: target.shipId, name: target.shipName }, byRole: roleLabel, posShipnoteClear: clearPendingVerify ? 'clear_pending' : 'cleared', posShipnoteVerified: !clearPendingVerify, pendingVerify: clearPendingVerify });
     }
     return send(res, 403, { error: 'Chỉ ship giữ đơn, Admin hoặc Vận đơn mới hủy giữ đơn được.' });
   }
