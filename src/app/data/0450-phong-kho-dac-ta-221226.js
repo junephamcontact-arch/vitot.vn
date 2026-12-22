@@ -125,7 +125,32 @@
       +".vt450-sub{display:block;font-size:13px;color:var(--muted)}"
       +".vt450-photo-img{max-width:100%;max-height:220px;"
       +"object-fit:contain;border-radius:10px;display:block;"
-      +"margin:0 auto 8px}";
+      +"margin:0 auto 8px}"
+      /* v2.221226.5: CSS lưới trang chủ đi CÙNG JS dựng markup
+         (vt450Style) — máy thật từng hiện 6 thẻ dọc 1 cột, chữ
+         dính, số lệch giữa: đúng dấu hiệu markup mới chạy với
+         app.css cũ/thiếu 0078 (lệch bản CSS/JS qua cache/cập
+         nhật nền), vì func-btn không có style nền nào khác.
+         Nay JS mới tự mang lưới 3 cột PC/2 cột Mobile, không lệ
+         thuộc bundle CSS; 0078 vẫn giữ trình bày đầy đủ. */
+      +"#shell .vt452-home-grid{display:grid;"
+      +"grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}"
+      +"#shell .vt452-home-grid .func-btn{display:flex;"
+      +"flex-direction:column;align-items:flex-start;gap:6px;"
+      +"text-align:left;min-width:0;width:100%}"
+      +"#shell .vt452-home-grid .chip{display:grid;"
+      +"place-items:center;flex:0 0 auto}"
+      +"#shell .vt452-home-grid .vt452-home-label{display:block;"
+      +"max-width:100%;overflow-wrap:break-word}"
+      +"#shell .vt452-home-grid .vt450-home-num{display:block;"
+      +"text-align:left;margin:0}"
+      +"#shell .vt452-home-grid .vt452-home-sub{display:block;"
+      +"max-width:100%;overflow-wrap:break-word;margin-top:auto}"
+      +"@media(max-width:760px){"
+      +"#shell .vt452-home-grid{"
+      +"grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}"
+      +"#shell.mobile .vt452-home-grid{"
+      +"grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}";
     document.head.appendChild(st);
   }
 
@@ -265,6 +290,17 @@
       }).then(function(r){ catCache.loading=null; return r; });
     return catCache.loading;
   }
+  /* v2.221226.5: delta kho-config làm tươi danh sách kho/ĐVT của
+     form (bỏ đệm 60s), không kéo tồn/phiếu. */
+  window.vitot450RefreshKhoConfig=function(){
+    whCache.at=0;catCache.at=0;
+    return Promise.all([loadWarehouses(true),loadCatalog(true)])
+      .then(function(){
+        refreshWarehouseSelect(
+          document.getElementById("vt450Warehouse"));
+        refreshUnitSelects(document);
+      });
+  };
   function unitOptionsHTML(selected){
     var list=unitNames(selected?[selected]:[]);
     if(!list.length&&selected) list=[selected];
@@ -300,11 +336,12 @@
       +'" type="button" data-act="'
       +escHtml(act)+'" data-arg="'+escHtml(arg||"")+'">'
       +'<span class="chip">'+icon(iconName)+"</span>"
+      +'<span class="vt452-home-label">'+escHtml(label)+"</span>"
       +(numText!=null
         ?'<span class="vt450-home-num">'+escHtml(numText)
           +"</span>":"")
-      +'<span class="vt452-home-label">'+escHtml(label)+"</span>"
-      +(sub?"<small>"+escHtml(sub)+"</small>":"")
+      +(sub?'<small class="vt452-home-sub">'+escHtml(sub)
+          +"</small>":"")
       +"</button>";
   }
   function khoHomeHTML(){

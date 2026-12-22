@@ -1662,16 +1662,16 @@ async function weighSpeakerBeat(user) {
 let weighAlertCache = { at: 0, rows: [], gen: -1 }, weighAlertFlight = null, weighAlertFlightGen = -1, weighAlertGen = 0;
 let weighRevision = 0; let weighListCache={at:0,rev:-1,key:'',data:null},weighListFlight=null; /* v143: dấu thay đổi RAM để mọi máy Sale/Kho biết tải lại đúng danh sách cân, không poll nặng */
 function weighAlertInvalidate() { weighAlertCache.at = 0; weighAlertGen++; } /* v3.17: thế hệ đệm chống lượt truy vấn cũ ghi đè số mới */
-function weighTouch() { weighRevision++; weighAlertInvalidate(); weighListCache.at=0; }
+function weighTouch() { weighRevision++; weighAlertInvalidate(); weighListCache.at=0; if (typeof khoHeldCacheClear === 'function') khoHeldCacheClear(); }
 async function weighUnackedAlert() {
   if (!dbConfigured()) return [];
-  if (weighAlertCache.at && Date.now() - weighAlertCache.at < 2000) return weighAlertCache.rows; /* v143: đệm 2s, mọi ghi qua app đều weighTouch xóa đệm ngay nên không chậm cảnh báo */
+  if (weighAlertCache.at && Date.now() - weighAlertCache.at < 8000) return weighAlertCache.rows; /* v2.221226.5: đệm loa 8s (trước 2s); mọi ghi qua app đều weighTouch xóa đệm ngay nên không chậm cảnh báo, chỉ thay đổi ngoài tiến trình mới chờ tối đa 8s */
   if (weighAlertFlight) {
     const flightGen = weighAlertFlightGen;
     const rows = await weighAlertFlight;
     /* v189: phiếu mới ghi trong lúc truy vấn cũ đang bay — lượt chờ
        chung không được nhận số cũ, hỏi lại ngay một lượt tươi. */
-    if (weighAlertCache.at && Date.now() - weighAlertCache.at < 2000) return weighAlertCache.rows;
+    if (weighAlertCache.at && Date.now() - weighAlertCache.at < 8000) return weighAlertCache.rows;
     if (flightGen !== weighAlertGen && !weighAlertFlight) return weighUnackedAlert();
     return rows;
   }
@@ -1987,18 +1987,28 @@ async function weighSweep() {
   weighSweepAt = Date.now();
   const gen = weighAlertGen;
   const run = (async () => {
-    await dbEnsureWeighSchema();
-    const now = Date.now();
-    const cfg = weighCfg();
     /* 22/12: không quét hết hạn giữ cân (không tự nhả). */
-    /* Hoàn kho tự động khi đơn POS bị hủy sau khi đã trừ qua cân. */
+    /* v2.221226.5 cắt truyền Neon: chỉ khi RAM có mã đơn POS đã hủy
+       mới truy vấn, lọc đúng các mã đó (ANY) + cột hẹp weighReturnLine
+       cần — trước đây SELECT l.* toàn bộ dòng ordered mọi lịch sử
+       mỗi lượt quét dù không đơn nào hủy. */
+    const cancelledIds = [];
+    if (state.khoPosOrderById) {
+      for (const [oid, rec] of state.khoPosOrderById) {
+        if (rec && posStatusCancelled(rec.status)) cancelledIds.push(String(oid));
+      }
+    }
+    if (!cancelledIds.length) return;
+    await dbEnsureWeighSchema();
     const ordered = (await dbQuery(
-      `SELECT l.*, r.code AS req_code, r.sale_name, r.pos_order_id FROM weigh_lines l
+      `SELECT l.id, l.request_id, l.warehouse, l.product_name, l.product_code,
+              l.qty, l.requested_qty, l.sale_note, l.photo_file_id, l.photo_url,
+              r.pos_order_id
+         FROM weigh_lines l
          JOIN weigh_requests r ON r.id = l.request_id
-        WHERE r.deleted_ms=0 AND l.status='ordered' AND r.pos_order_id <> '' ORDER BY l.id`)).rows;
+        WHERE r.deleted_ms=0 AND l.status='ordered'
+          AND r.pos_order_id = ANY($1::text[]) ORDER BY l.id`, [cancelledIds])).rows;
     for (const l of ordered) {
-      const rec = state.khoPosOrderById && state.khoPosOrderById.get(String(l.pos_order_id));
-      if (!rec || !posStatusCancelled(rec.status)) continue;
       await weighReturnLine(l, null, `Đơn POS ${l.pos_order_id} đã hủy — hoàn kho tự động`);
     }
   })();
@@ -2792,7 +2802,7 @@ async function exportTabRows(setKey, spec) {
   /* system */
   if (spec.tab === HR_TABS.staff) return exportStaffRows();
   if (spec.tab === HR_TABS.audit) {
-    const list = await loadAuditRows();
+    const list = await loadAuditRows({ full: true }); /* xuất/sao lưu: chủ đích toàn bộ */
     return [HR_HEADERS.audit.slice(), ...list.map(e => [e.time, e.account, e.action, e.detail, e.ip, e.location])];
   }
   if (spec.tab === HR_TABS.login) return exportLoginRows();
@@ -3089,7 +3099,8 @@ async function archiveTick() {
    đúng biểu thức của parser Sheet. Trả 'ok' | 'empty' (bảng trống). */
 async function pgLoadStaff(opts) {
   await dbEnsureSystemSchema();
-  const r = await dbQuery('SELECT legacy_id, row_no, full_name, dept, role, pin, status, phone, to_jsonb(staff) AS _row FROM staff ORDER BY row_no, id');
+  /* v2.221226.5: cột tường minh, bỏ to_jsonb(staff) trùng toàn bộ cột (kèm pin lần hai) mỗi lượt nạp nhân sự. */
+  const r = await dbQuery('SELECT legacy_id, row_no, full_name, dept, role, pin, status, phone, dob, address, gmail, joined, work_form, work_time, contract_type, contract_end, doc, doc_due, base_salary FROM staff ORDER BY row_no, id');
   if (!r.rows.length) return 'empty';
   state.staff = r.rows.map(x => ({
     id: String(x.legacy_id || ''), row: Number(x.row_no) || null,
@@ -3098,17 +3109,17 @@ async function pgLoadStaff(opts) {
     pin: String(x.pin == null ? '' : x.pin),
     /* .32: SĐT hồ sơ (Admin nhập ở màn Nhân sự, không xác minh). */
     phone: String(x.phone || ''),
-    dob: String((x._row && x._row.dob) || ''),
-    address: String((x._row && x._row.address) || ''),
-    gmail: String((x._row && x._row.gmail) || ''),
-    joined: String((x._row && x._row.joined) || ''),
-    workForm: String((x._row && x._row.work_form) || ''),
-    workTime: String((x._row && x._row.work_time) || ''),
-    contractType: String((x._row && x._row.contract_type) || ''),
-    contractEnd: String((x._row && x._row.contract_end) || ''),
-    doc: String((x._row && x._row.doc) || ''),
-    docDue: String((x._row && x._row.doc_due) || ''),
-    baseSalary: Number(x._row && x._row.base_salary) || 0,
+    dob: String(x.dob || ''),
+    address: String(x.address || ''),
+    gmail: String(x.gmail || ''),
+    joined: String(x.joined || ''),
+    workForm: String(x.work_form || ''),
+    workTime: String(x.work_time || ''),
+    contractType: String(x.contract_type || ''),
+    contractEnd: String(x.contract_end || ''),
+    doc: String(x.doc || ''),
+    docDue: String(x.doc_due || ''),
+    baseSalary: Number(x.base_salary) || 0,
     status: String(x.status || ''), active: !/nghỉ|ngừng|inactive|đã xóa|deleted/i.test(String(x.status || ''))
   }));
   state.staffSource = 'pg';
@@ -4167,7 +4178,15 @@ function khoCatalogKeyOf(r) {
   return [g(0), g(2), g(4), g(3), g(6)].join('|');
 }
 function khoCatalogHashOf(r) {
-  return require('crypto').createHash('sha256').update(JSON.stringify((r || []).map(c => String(c == null ? '' : c)))).digest('hex');
+  /* v2.221226.5: loại synced_at_text (cột 10, mốc giờ đồng bộ đổi
+     mỗi lượt) khỏi hash — trước đây mọi dòng đều 'đổi' mỗi lượt
+     đồng bộ nên upsert lại toàn bộ danh mục. Chỉ đổi thật
+     (tên/mã/giá tồn/trạng thái/ĐVT...) mới ghi. Lượt đồng bộ đầu
+     sau bản này hash cũ không khớp nên ghi lại một lượt, từ lượt
+     sau dòng không đổi được giữ nguyên. */
+  const cells = (r || []).map(c => String(c == null ? '' : c));
+  cells[10] = '';
+  return require('crypto').createHash('sha256').update(JSON.stringify(cells)).digest('hex');
 }
 async function pgUpsertStockDelta(rows, runId) {
   await dbEnsureKhoSchema();
@@ -7325,21 +7344,21 @@ async function markMessagesRead(user, scope) {
       await dbEnsureSystemSchema();
       /* v151: chỉ đánh dấu/đếm tin hiện ở màn Thông báo (nhắn tin
          bộ phận + phạt); tin đăng nhập/hệ thống không tính chưa đọc. */
-      const allRows = (await dbQuery('SELECT id, at_text, sender, recipient, content, read FROM notifications WHERE recipient = $1', [recipient])).rows || [];
+      const allRows = (await dbQuery('SELECT id, sender, content, read FROM notifications WHERE recipient = $1', [recipient])).rows || [];
       const visibleRows = allRows.filter(x => messageVisible({ content: x.content, from: x.sender }));
       const targetIds = visibleRows.filter(x => !x.read && inScope(x.content, x.sender)).map(x => Number(x.id)).filter(n => n > 0);
       markedRows = [];
       if (targetIds.length) {
-        const upd = await dbQuery('UPDATE notifications SET read = true WHERE recipient = $1 AND id = ANY($2::bigint[]) RETURNING id, at_text, sender, recipient, content, read', [recipient, targetIds]);
+        /* v2.221226.5: RETURNING id là đủ — nội dung đã có trong RAM/allRows, không kéo lại toàn văn mỗi tin vừa đánh dấu. */
+        const upd = await dbQuery('UPDATE notifications SET read = true WHERE recipient = $1 AND id = ANY($2::bigint[]) RETURNING id', [recipient, targetIds]);
         markedRows = upd.rows || [];
       }
       const markedIdSet = new Set(markedRows.map(x => Number(x.id)));
       const cnt = { rows: [{ total: visibleRows.length, unread: visibleRows.filter(x => !x.read && !markedIdSet.has(Number(x.id))).length }] };
       const byId = new Map((state.messages || []).map(m => [Number(m.id || m.row), m]));
       for (const x of markedRows) {
-        const id = Number(x.id);
-        const msg = { id, row: id, time: String(x.at_text || ''), from: String(x.sender || ''), to: String(x.recipient || ''), content: String(x.content || ''), read: true };
-        if (byId.has(id)) Object.assign(byId.get(id), msg); else { state.messages.push(msg); byId.set(id, msg); }
+        const hit = byId.get(Number(x.id));
+        if (hit) hit.read = true; /* tin chưa có trong gương RAM sẽ vào ở lượt loadMessages kế tiếp */
       }
       state.messages.sort((a, b) => (Number(b.id || b.row) || 0) - (Number(a.id || a.row) || 0));
       return { marked: markedRows.length, unread: Number(cnt.rows[0] && cnt.rows[0].unread) || 0, total: Number(cnt.rows[0] && cnt.rows[0].total) || 0, persisted: true };
@@ -7461,17 +7480,47 @@ function isAccountantU(u) {
 }
 function canKhoConfigU(u) { return isAdmin(u) || isDirector(u) || isKhoManagerU(u); }
 function canKhoApproveU(u) { return isAdmin(u) || isDirector(u) || isAccountantU(u); }
+/* v2.221226.5: đệm 60s single-flight cho 3 đọc cấu hình/giữ tạm
+   Kho bị gọi lặp ở mọi lượt tồn/dashboard/đối soát. Ghi qua app
+   (thêm kho, lưu ngưỡng, cân/hủy/mua qua weighTouch) xóa đệm ngay
+   nên không thấy số cũ; thay đổi ngoài tiến trình chờ tối đa 60s.
+   Trả bản sao mảng/Map để nơi gọi sửa không làm bẩn đệm. */
+const khoCfgCache = { warehouses: null, thresholds: null, held: null };
+const khoCfgGen = { warehouses: 0, thresholds: 0, held: 0 };
+function khoCfgCached(slot, loader) {
+  const hit = khoCfgCache[slot];
+  if (hit && hit.data !== undefined && Date.now() - hit.at < 60000) return Promise.resolve(hit.data);
+  if (hit && hit.flight) return hit.flight;
+  const gen = khoCfgGen[slot];
+  const flight = (async () => {
+    const data = await loader();
+    /* Ghi mới xóa đệm giữa lúc đang nạp: không đệm số cũ. */
+    if (khoCfgGen[slot] === gen) khoCfgCache[slot] = { at: Date.now(), data };
+    return data;
+  })().catch(e => { if (khoCfgCache[slot] && khoCfgCache[slot].flight === flight) khoCfgCache[slot] = null; throw e; });
+  khoCfgCache[slot] = { at: 0, flight };
+  return flight;
+}
+function khoWarehousesCacheClear() { khoCfgGen.warehouses++; khoCfgCache.warehouses = null; }
+function khoThresholdsCacheClear() { khoCfgGen.thresholds++; khoCfgCache.thresholds = null; }
+function khoHeldCacheClear() { khoCfgGen.held++; khoCfgCache.held = null; }
 async function khoWarehousesDb() {
   if (!deptEnvConfigured('kho')) return [];
-  await dbEnsureKhoSchema();
-  const rows = (await dbQuery("SELECT id, name, address, created_by, created_at_text FROM kho_warehouses WHERE active = true ORDER BY id", [], 'kho')).rows;
-  return rows.map(r => ({ id: Number(r.id), name: String(r.name || ''), address: String(r.address || ''), createdBy: String(r.created_by || ''), createdAt: String(r.created_at_text || '') }));
+  const rows = await khoCfgCached('warehouses', async () => {
+    await dbEnsureKhoSchema();
+    return (await dbQuery("SELECT id, name, address, created_by, created_at_text FROM kho_warehouses WHERE active = true ORDER BY id", [], 'kho')).rows
+      .map(r => ({ id: Number(r.id), name: String(r.name || ''), address: String(r.address || ''), createdBy: String(r.created_by || ''), createdAt: String(r.created_at_text || '') }));
+  });
+  return rows.map(r => ({ ...r }));
 }
 async function khoThresholdsDb() {
   if (!deptEnvConfigured('kho')) return [];
-  await dbEnsureKhoSchema();
-  const rows = (await dbQuery('SELECT unit, threshold, updated_by, updated_at_text FROM kho_unit_thresholds ORDER BY unit', [], 'kho')).rows;
-  return rows.map(r => ({ unit: String(r.unit || ''), threshold: r.threshold == null ? null : Number(r.threshold), updatedBy: String(r.updated_by || ''), updatedAt: String(r.updated_at_text || '') }));
+  const rows = await khoCfgCached('thresholds', async () => {
+    await dbEnsureKhoSchema();
+    return (await dbQuery('SELECT unit, threshold, updated_by, updated_at_text FROM kho_unit_thresholds ORDER BY unit', [], 'kho')).rows
+      .map(r => ({ unit: String(r.unit || ''), threshold: r.threshold == null ? null : Number(r.threshold), updatedBy: String(r.updated_by || ''), updatedAt: String(r.updated_at_text || '') }));
+  });
+  return rows.map(r => ({ ...r }));
 }
 /* Giữ tạm sau cân (22/12): dòng ĐÃ CÂN chưa Mua (ordered)/chưa Hủy
    (cancelled) giữ tồn khả dụng, KHÔNG hết hạn tự nhả. Trả Map
@@ -7484,8 +7533,14 @@ function khoThresholdOf(thMap, unit) {
   return null;
 }
 async function khoHeldQtyMap() {
+  if (!deptEnvConfigured('kho')) return new Map();
+  try {
+    const cached = await khoCfgCached('held', khoHeldQtyMapFresh);
+    return new Map(cached);
+  } catch { return new Map(); } /* lỗi đọc không đệm: lượt sau thử lại */
+}
+async function khoHeldQtyMapFresh() {
   const map = new Map();
-  if (!deptEnvConfigured('kho')) return map;
   try {
     await dbEnsureWeighSchema();
     const rows = (await dbQuery(
@@ -7500,7 +7555,7 @@ async function khoHeldQtyMap() {
       const k = entryKeyOf(r.warehouse || '', code, r.product_name || '');
       map.set(k, round3((map.get(k) || 0) + (Number(r.held) || 0)));
     }
-  } catch (e) { console.error('Đọc giữ tạm cân lỗi (heldQty=0):', e.message); }
+  } catch (e) { console.error('Đọc giữ tạm cân lỗi (heldQty=0):', e.message); throw e; }
   return map;
 }
 /* Chặn sản phẩm ngoài danh mục POS snapshot (22/12): chỉ chặn khi
@@ -9732,7 +9787,8 @@ async function loadAll() {
 async function ensureCache() {
   if (state.loaded) return;
   if (state.loading) return state.loading;
-  state.loading = loadAll().catch(e => { state.loadError = e.message; throw e; }).finally(() => { state.loading = null; });
+  /* v2.221226.5: đo truyền Neon của lượt nạp đầu gán nhãn riêng 'Khởi động', không trộn 'Nền / đồng bộ'. */
+  state.loading = neonFeatureCtx.run('Khởi động', () => loadAll()).catch(e => { state.loadError = e.message; throw e; }).finally(() => { state.loading = null; });
   return state.loading;
 }
 /* ---- .81 — ĐỆM ĐỌC SHEETS DÙNG CHUNG CHO KHO + NHÂN SỰ/TIN NHẮN ----
@@ -10506,37 +10562,86 @@ function auditTimeKey(s) {
   if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')} ${m[4].padStart(2, '0')}:${m[5]}:${m[6] || '00'}`;
   return '';
 }
-async function loadAuditRows() {
-  /* .92 (Module 4): nguồn Hệ thống 'pg' → màn Theo dõi thao tác đọc
-     từ bảng audit_log (mới nhất trước theo id — đúng thứ tự chèn-đầu
-     của tab NHAT_KY); đọc lỗi → rơi về bản trong bộ nhớ như các
-     đường lỗi khác. */
+/* v2.221226.5 cắt truyền Neon: audit_log lọc/đếm/giới hạn ngay
+   SQL, không kéo toàn bảng về RAM rồi lọc. opts:
+   - full:true chỉ cho xuất/sao lưu (việc hiếm, chủ đích toàn bộ).
+   - actionLike: mảng mẫu ILIKE trên action (vd '%quét số cân%').
+   - fromKey/toKey: 'YYYY-MM-DD HH:MM:SS' so trên khóa thời gian
+     chuẩn hoá (nhận cả at_text YYYY-MM-DD lẫn DD/MM/YYYY cũ).
+   - q: tìm chữ thường trong account/action/detail/ip/location.
+   - limit: mặc định 1000 dòng mới nhất; countOnly: chỉ đếm.
+   Đường Sheet dự phòng lọc cùng luật trong RAM sau khi đọc tab. */
+const AUDIT_KEY_SQL = `(CASE
+  WHEN at_text ~ '^\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}'
+    THEN substr(at_text, 1, 10) || ' ' || rpad(substr(at_text, 12, 8), 8, ':00')
+  WHEN at_text ~ '^\\d{1,2}/\\d{1,2}/\\d{4}[ ]+\\d{1,2}:\\d{2}'
+    THEN split_part(split_part(at_text, ' ', 1), '/', 3) || '-'
+      || lpad(split_part(split_part(at_text, ' ', 1), '/', 2), 2, '0') || '-'
+      || lpad(split_part(split_part(at_text, ' ', 1), '/', 1), 2, '0') || ' '
+      || lpad(split_part(split_part(at_text, ' ', 2), ':', 1), 2, '0') || ':'
+      || lpad(split_part(split_part(at_text, ' ', 2), ':', 2), 2, '0') || ':'
+      || lpad(coalesce(nullif(split_part(split_part(at_text, ' ', 2), ':', 3), ''), '00'), 2, '0')
+  ELSE '' END)`;
+function auditRowMatches(r, o) {
+  if (Array.isArray(o.actionLike) && o.actionLike.length) {
+    const act = String(r.action || '').toLowerCase();
+    const hit = o.actionLike.some(pat => act.includes(String(pat).replace(/%/g, '').toLowerCase()));
+    if (!hit) return false;
+  }
+  const k = auditTimeKey(r.time);
+  if (o.fromKey && (!k || k < o.fromKey)) return false;
+  if (o.toKey && (!k || k > o.toKey)) return false;
+  if (o.q && !`${r.account} ${r.action} ${r.detail} ${r.ip} ${r.location}`.toLowerCase().includes(o.q)) return false;
+  return true;
+}
+async function loadAuditRows(opts) {
+  const o = opts || {};
   if (systemPgActive()) {
     try {
       await dbEnsureSystemSchema();
-      /* v3.74: đệm nhật ký theo vân tay — mở màn Theo dõi thao tác lặp
-         lại không nạp lại toàn bảng audit_log khi chưa có dòng mới. */
-      if (loadAuditRows._cache && await pgFingerprintUnchanged('audit', ['audit_log'])) return loadAuditRows._cache.slice();
-      const r = await dbQuery('SELECT at_text, account, action, detail, ip, location FROM audit_log ORDER BY id DESC');
-      const rows = r.rows.map(x => ({
+      const where = [], params = [];
+      if (Array.isArray(o.actionLike) && o.actionLike.length) {
+        where.push('(' + o.actionLike.map(pat => { params.push(pat); return `action ILIKE $${params.length}`; }).join(' OR ') + ')');
+      }
+      if (o.fromKey) { params.push(o.fromKey); where.push(`${AUDIT_KEY_SQL} >= $${params.length}`); }
+      if (o.toKey) { params.push(o.toKey); where.push(`${AUDIT_KEY_SQL} <= $${params.length}`); }
+      if (o.q) {
+        params.push('%' + String(o.q).replace(/[\\%_]/g, c => '\\' + c) + '%');
+        where.push(`lower(account || ' ' || action || ' ' || detail || ' ' || ip || ' ' || location) LIKE $${params.length} ESCAPE '\\'`);
+      }
+      const whereSql = where.length ? ' WHERE ' + where.join(' AND ') : '';
+      if (o.countOnly) {
+        const r = await dbQuery(`SELECT COUNT(*) AS c FROM audit_log${whereSql}`, params);
+        return Number(r.rows[0] && r.rows[0].c) || 0;
+      }
+      let limitSql = '';
+      if (!o.full) {
+        params.push(Math.min(5000, Math.max(1, Number(o.limit) || 1000)));
+        limitSql = ` LIMIT $${params.length}`;
+      }
+      const r = await dbQuery(
+        `SELECT at_text, account, action, detail, ip, location FROM audit_log${whereSql} ORDER BY ${AUDIT_KEY_SQL} DESC, id DESC${limitSql}`, params);
+      return r.rows.map(x => ({
         time: String(x.at_text || ''), account: String(x.account || ''), action: String(x.action || ''),
         detail: String(x.detail || ''), ip: String(x.ip || ''), location: String(x.location || '')
       }));
-      loadAuditRows._cache = rows;
-      pgFingerprintCache.audit = await pgTablesFingerprint(['audit_log']);
-      return rows.slice();
     } catch (e) { console.error('Đọc nhật ký thao tác từ PostgreSQL lỗi — dùng bản trong bộ nhớ:', e.message); }
   }
+  let rows;
   if (WRITABLE && !DRY_RUN) {
     const r = await readTabSafe(connIds().hr, HR_TABS.audit);
     if (r.mode !== 'error') {
-      return r.rows.slice(1).filter(x => x[0]).map(x => ({
+      rows = r.rows.slice(1).filter(x => x[0]).map(x => ({
         time: String(x[0] || ''), account: String(x[1] || ''), action: String(x[2] || ''),
         detail: String(x[3] || ''), ip: String(x[4] || ''), location: String(x[5] || '')
       }));
     }
   }
-  return state.audit.slice();
+  if (!rows) rows = state.audit.slice();
+  rows = rows.filter(r => auditRowMatches(r, o));
+  rows.sort((a, b) => auditTimeKey(b.time).localeCompare(auditTimeKey(a.time)));
+  if (o.countOnly) return rows.length;
+  return o.full ? rows : rows.slice(0, Math.min(5000, Math.max(1, Number(o.limit) || 1000)));
 }
 
 /* ---------------- Phiên đăng nhập + phân quyền ---------------- */
@@ -20972,9 +21077,24 @@ function posSyncCutoffKey(runDateKey) {
 async function writePosOrdersTab(rows, runDateKey) {
   const id = connIds().kho;
   await ensurePosSyncTabs();
-  let existing = [];
-  try { existing = await apiValuesGet(id, POS_SYNC_ORDERS_TAB, 'A1:C10000'); } catch { existing = []; }
-  const seen = new Set(existing.slice(1).map(r => String((r && r[2]) || '').trim()).filter(Boolean));
+  /* v2.221226.5 cắt truyền Neon: chế độ pg chỉ hỏi đúng các mã sắp
+     ghi (ANY) để kiểm trùng — trước đây apiValuesGet kéo 35 ngày
+     pos_received_orders mỗi ngày đồng bộ. Đếm added/dup giữ nguyên.
+     Đường Sheet giữ cách đọc tab cũ. */
+  let seen;
+  if (khoPgActive()) {
+    const codes = [...new Set(rows.map(r => String((r && r[2]) || '').trim()).filter(Boolean))];
+    seen = new Set();
+    if (codes.length) {
+      const ex = await dbQuery(
+        'SELECT pos_order_id FROM pos_received_orders WHERE pos_order_id = ANY($1::text[])', [codes], 'kho');
+      for (const x of ex.rows) seen.add(String(x.pos_order_id || '').trim());
+    }
+  } else {
+    let existing = [];
+    try { existing = await apiValuesGet(id, POS_SYNC_ORDERS_TAB, 'A1:C10000'); } catch { existing = []; }
+    seen = new Set(existing.slice(1).map(r => String((r && r[2]) || '').trim()).filter(Boolean));
+  }
   const fresh = [];
   let dup = 0;
   for (const r of rows) {
@@ -24035,6 +24155,7 @@ async function adminRevFlows(tk) {
          RETURNING id, name, address, created_by, created_at_text`,
         [name, address, user.name, nowText()], 'kho');
       const r = ins.rows[0];
+      khoWarehousesCacheClear();
       audit(req, user, 'Thêm kho', name + (address ? ' · ' + address : ''));
       return send(res, 200, { ok: true, warehouse: { id: Number(r.id), name: r.name, address: r.address || '', createdBy: r.created_by || '', createdAt: r.created_at_text || '', source: 'db' } });
     } catch (e) { return send(res, 400, { error: 'Chưa lưu được kho: ' + e.message }); }
@@ -24078,6 +24199,7 @@ async function adminRevFlows(tk) {
             [unit, th, user.name, nowText()], 'kho');
         }
       }
+      khoThresholdsCacheClear();
       audit(req, user, 'Đặt ngưỡng sắp hết theo ĐVT', items.map(x => `${x.unit}: ${x.threshold == null || x.threshold === '' ? 'xóa ngưỡng' : x.threshold}`).join(', '));
       return send(res, 200, { ok: true, thresholds: await khoThresholdsDb() });
     } catch (e) { return send(res, 400, { error: 'Chưa lưu được ngưỡng sắp hết: ' + e.message }); }
@@ -25625,12 +25747,12 @@ async function adminRevFlows(tk) {
       resetDate = d.toISOString().slice(0, 10);
     }
     const resetKey = resetDate + ' 15:00:00';
-    const rows = (await loadAuditRows()).filter(r => /quét số cân/.test(String(r.action || '')) && auditTimeKey(r.time) >= resetKey);
-    return send(res, 200, { ok: true, used: rows.length, limit: 500, resetAt: resetKey });
+    const used = await loadAuditRows({ countOnly: true, actionLike: ['%quét số cân%'], fromKey: resetKey });
+    return send(res, 200, { ok: true, used, limit: 500, resetAt: resetKey });
   }
   if (p === '/api/weigh/scan-log' && method === 'GET') {
     if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới xuất nhật ký quét cân.' });
-    const rows = (await loadAuditRows()).filter(r => /quét số cân|kiểm tra đọc số/.test(String(r.action || ''))).slice(0, 1000);
+    const rows = await loadAuditRows({ actionLike: ['%quét số cân%', '%kiểm tra đọc số%'], limit: 1000 });
     let lines = [];
     try {
       await dbEnsureWeighSchema();
@@ -33525,7 +33647,6 @@ async function adminRevFlows(tk) {
      gọi nó, và màn hình Theo dõi thao tác mới bao quát cả đăng nhập (kèm IP + vị trí). */
   if (p === '/api/audit' && method === 'GET') {
     if (!needFeature(req, res, 'settings-audit')) return; // chưa cấp quyền Theo dõi thao tác: 403, không trả dữ liệu gì
-    let rows = await loadAuditRows();
     const fromRaw = String(url.searchParams.get('from') || '').trim();
     const toRaw = String(url.searchParams.get('to') || '').trim();
     const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
@@ -33533,17 +33654,13 @@ async function adminRevFlows(tk) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(fromRaw)) fromKey = fromRaw + ' 00:00:00';
     let toKey = toRaw ? auditTimeKey(toRaw) : '';
     if (/^\d{4}-\d{2}-\d{2}$/.test(toRaw)) toKey = toRaw + ' 23:59:59'; // chọn ngày → tính hết ngày đó
-    rows = rows.filter(r => {
-      const k = auditTimeKey(r.time);
-      if (fromKey && (!k || k < fromKey)) return false;
-      if (toKey && (!k || k > toKey)) return false;
-      if (q && !`${r.account} ${r.action} ${r.detail} ${r.ip} ${r.location}`.toLowerCase().includes(q)) return false;
-      return true;
-    });
-    rows.reverse(); // đảo trước để khi sort ổn định, dòng mới ghi sau nằm trước khi trùng giờ
-    rows.sort((a, b) => auditTimeKey(b.time).localeCompare(auditTimeKey(a.time)));
-    const total = rows.length;
-    return send(res, 200, { rows: rows.slice(0, 300), total, truncated: total > 300 });
+    /* v2.221226.5: lọc/đếm/giới hạn 300 ngay SQL, không kéo toàn audit_log. */
+    const auditOpts = { fromKey, toKey, q, limit: 300 };
+    const [rows, total] = await Promise.all([
+      loadAuditRows(auditOpts),
+      loadAuditRows({ ...auditOpts, countOnly: true })
+    ]);
+    return send(res, 200, { rows, total, truncated: total > 300 });
   }
 
   return send(res, 404, { error: 'Không tìm thấy API.' });

@@ -530,6 +530,13 @@
   window.vitot451ReloadInventory=function(){
     return loadInventory(true);
   };
+  /* v2.221226.5: delta kho-config chỉ nạp lại ngưỡng, không kéo tồn. */
+  window.vitot451ReloadThresholds=function(){
+    return loadThresholds(true).then(function(){
+      if(state.screen==="tra-cuu-ton"||state.screen==="trang-chu")
+        rerender();
+    });
+  };
   function invQty(r){
     var stock=num(r.stock);
     var held=r.heldQty!=null?num(r.heldQty)

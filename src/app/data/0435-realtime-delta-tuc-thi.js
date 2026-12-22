@@ -18,7 +18,7 @@
   var URL="/api/realtime/events";
   var DEBOUNCE_MS=300,RETRY_MIN=1000,RETRY_MAX=30000;
   var POLL_MIN=15000,POLL_MAX=120000;
-  var SCOPES=["weigh","notifs","kho","promos","schedule",
+  var SCOPES=["weigh","notifs","kho","kho-config","promos","schedule",
     "attendance","default-shifts","runtime","ship-monitor",
     "sale","people","workflow","cod","connections"];
   var ALIAS={
@@ -28,6 +28,11 @@
     notifications:"notifs",messages:"notifs","thong-bao":"notifs",
     kho:"kho",warehouse:"kho",inventory:"kho",stock:"kho",
     slips:"kho","kho-slips":"kho","ton-kho":"kho",
+    /* v2.221226.5: cấu hình Kho scope hẹp riêng. */
+    "kho-config":"kho-config","kho-cau-hinh":"kho-config",
+    "unit-thresholds":"kho-config",thresholds:"kho-config",
+    warehouses:"kho-config",units:"kho-config",
+    "units-config":"kho-config",catalog:"kho-config",
     promo:"promos",promos:"promos","sale-promos":"promos",
     "chuong-trinh":"promos","chuong-trinh-sale":"promos",
     schedule:"schedule",sched:"schedule",
@@ -99,7 +104,7 @@
     if(scope==="weigh")
       return ["sale","kho","admin","giamdoc","quantri"]
         .indexOf(d)>=0;
-    if(scope==="kho")
+    if(scope==="kho"||scope==="kho-config")
       return ["kho","admin","giamdoc","quantri"].indexOf(d)>=0
         ||/kho/.test(sc);
     if(scope==="promos")
@@ -137,14 +142,23 @@
     else if(scope==="notifs"){
       fn=window.vitotLoadNotifsNeon;arg=true;}
     else if(scope==="kho"){
-      /* Tồn/phiếu + cấu hình ĐVT/kho mặc định, đều là hook
-         sẵn có và tự chặn bộ phận không liên quan. */
-      var jobs=[];
-      if(typeof window.vitotReloadKhoStandard==="function")
-        jobs.push(window.vitotReloadKhoStandard());
+      /* v2.221226.5: phiếu/tồn đổi chỉ nạp tồn+phiếu, không kéo
+         thêm cấu hình ĐVT/kho/ngưỡng. */
+      return typeof window.vitotReloadKhoStandard==="function"
+        ?Promise.resolve(window.vitotReloadKhoStandard())
+        :Promise.resolve();
+    }
+    else if(scope==="kho-config"){
+      /* Ngưỡng/thêm kho/ĐVT đổi: chỉ nạp cấu hình + ngưỡng +
+         danh sách kho/ĐVT của form, KHÔNG kéo tồn+phiếu. */
+      var cjobs=[];
       if(typeof window.vitotLoadKhoConfig==="function")
-        jobs.push(window.vitotLoadKhoConfig(true));
-      return Promise.all(jobs);
+        cjobs.push(window.vitotLoadKhoConfig(true));
+      if(typeof window.vitot451ReloadThresholds==="function")
+        cjobs.push(window.vitot451ReloadThresholds());
+      if(typeof window.vitot450RefreshKhoConfig==="function")
+        cjobs.push(window.vitot450RefreshKhoConfig());
+      return Promise.all(cjobs);
     }
     else if(scope==="promos"){fn=window.vitotLoadPromos;arg=true;}
     else if(scope==="schedule"){
@@ -238,7 +252,7 @@
   function queueRelevant(){
     /* Poll gốc đã là fallback cho cân/thông báo/lịch/chấm công/
        giám sát Ship; chỉ bù scope không có poll riêng. */
-    ["kho","promos","default-shifts","runtime","sale",
+    ["kho","kho-config","promos","default-shifts","runtime","sale",
      "people","workflow","cod","connections"].forEach(function(s){
       if(relevant(s))queue(s);});
   }

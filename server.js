@@ -880,7 +880,13 @@ function rtScopeOf(info) {
       'ship-home':['ship-orders',['ship','vandon','kho','thungan','ketoan']],
       vandon:['ship-orders',['ship','vandon','kho','thungan','ketoan']],
       delivery:['ship-orders',['ship','vandon','kho','thungan','ketoan']],
-      kho:['kho',['kho','sale','vandon']],
+      /* v2.221226.5: cấu hình Kho (ngưỡng/kho/ĐVT/danh mục) tách
+         scope kho-config — client chỉ nạp lại cấu hình, không kéo
+         tồn+phiếu như delta kho thường. */
+      kho:['unit-thresholds','warehouses','units','units-config','catalog']
+        .includes(seg[1])
+        ? ['kho-config',['kho','sale','vandon']]
+        : ['kho',['kho','sale','vandon']],
       weigh:['weigh',['kho','sale']],
       sale:seg[1] === 'schedule' ? ['schedule',['hcns']] : ['sale',['sale','mkt']],
       'work-schedule':['schedule',['hcns']],
