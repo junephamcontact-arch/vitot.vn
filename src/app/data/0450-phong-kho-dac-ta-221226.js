@@ -1,0 +1,1686 @@
+"use strict";
+/* 0450 — PHÒNG KHO: ĐIỀU HƯỚNG + FORM PHIẾU (22/12/2026).
+   Đặc tả dac-ta-phong-kho-vitot-2026-12-22 Mục 2–4.4, 7.
+   Chạy sau 0449, chỉ ghi đè component/hàm sẵn có (khóa giao diện):
+   CUSTOM.deptHomeStd (trang chủ Kho), DEPTS.kho.tabs (bottom nav),
+   openKhoMulti + handleAct form:stock-in/out/check/process,
+   DYNAMIC kho:kiem-kho + kho:che-bien (bỏ seed demo, đọc phiếu
+   thật), CUSTOM.adminKho/ktKhoControl (hàng chờ duyệt kiểm).
+   June bỏ mặc định Mục 9: KHÔNG ngưỡng sắp hết mặc định, KHÔNG
+   giữ tạm 15 phút, KHÔNG bắt mã POS, không mặc định nào khác.
+   CONTRACT API (đối chiếu backend/app-cu/server.js 22/12):
+   - POST /api/legacy/kho/slips {type:"nhap"|"xuat"|"kiem"|
+     "che-bien", warehouse, supplier?, exportType?, note, photos:
+     [{fileId,url}], clientRequestId, lines:[{name,sampleCode,
+     qty,unit,counted?}]}; chế biến thêm {srcOut, stage, lines:
+     [{name,sampleCode,inputQty,inputUnit,finishedName,
+     finishedSku,finishedQty,finishedUnit,leftover,discard,
+     discardReason,discardPhotoFileId,discardPhotoUrl,
+     consumeExport, units:[{unit,inputQty,finishedQty,
+     discardQty,leftoverQty}]}]}.
+     CHƯA CHẮC: POST slips phía backend hiện map type ở GET,
+     POST còn nhận in/out/check/process — UI gửi type tiếng Việt
+     theo contract, chỉ khi máy chủ trả đúng lỗi "Loại phiếu
+     không hợp lệ" mới gửi lại 1 lần bằng type cũ. Backend còn
+     bắt stage (công đoạn) khi chế biến nên form hiện ô Công
+     đoạn lấy từ danh mục thật; units[] nhiều ĐVT backend chưa
+     lưu riêng (ĐVT chính lái tồn dở dang/thành phẩm/hủy).
+   - GET /api/legacy/kho/warehouses {warehouses:[tên],
+     warehouseItems, defaultWarehouse}.
+   - POST /api/legacy/kho/photo {kind:"nhap"|"xuat"|"kiem"|
+     "che-bien", dataUrl} -> {fileId, webViewLink}; chỉ gọi khi
+     bấm Lưu, Hủy không upload Drive, không ghi database.
+   - POST /api/legacy/kho/slips/kiem-approve {code,
+     approve:true|false, reason} (Kế toán/Giám đốc/Admin).
+   - Số trang chủ: GET /api/legacy/kho/inventory?compact=1
+     counts{lowStock,mismatch} (ngưỡng theo ĐVT đã đặt, chưa
+     đặt = không sắp hết; lệch = tồn app so kho POS Pancake),
+     phiếu cân chờ từ state.weighTickets (dòng st="cho").
+   - Phiếu xuất Sang chế biến còn tồn: GET /api/legacy/kho/
+     proc-control {wip:[{code,warehouse,lines:[{name,
+     sampleCode,unit,exported,remaining}]}]}. */
+(function(){
+  if(window.__vt450Kho) return;
+  window.__vt450Kho=true;
+
+  /* ---------- tiện ích + vai ---------- */
+  function me(){ return window.VITOT_AUTH_USER||{}; }
+  function authed(){
+    return document.body.classList.contains("authed")
+      &&typeof window.vitotApiFetch==="function";
+  }
+  function api(path,body){ return window.vitotApiFetch(path,body); }
+  function escHtml(s){
+    return typeof esc==="function"?esc(s==null?"":s)
+      :String(s==null?"":s).replace(/[&<>\"']/g,function(c){
+        return {"&":"&amp;","<":"&lt;",">":"&gt;",
+          '"':"&quot;","'":"&#39;"}[c];});
+  }
+  function icon(name,cls){
+    return typeof ic==="function"?ic(name,cls):"";
+  }
+  function norm(s){
+    return typeof normText==="function"?normText(s)
+      :String(s||"").toLowerCase().normalize("NFD")
+        .replace(/[̀-ͯ]/g,"").replace(/đ/g,"d")
+        .replace(/\s+/g," ").trim();
+  }
+  function num(v){
+    var n=Number(String(v==null?"":v).replace(/\s/g,"")
+      .replace(",","."));
+    return isFinite(n)?n:0;
+  }
+  function fmt(v){
+    return typeof fmtQty==="function"?fmtQty(v)
+      :(Math.round(num(v)*100)/100).toString().replace(".",",");
+  }
+  function rerender(){
+    if(typeof renderPreservingScroll==="function")
+      renderPreservingScroll();
+    else if(typeof renderScreen==="function")
+      renderScreen({preserve:true});
+  }
+  function isApprover(){
+    var u=me();
+    return !!u.admin||!!u.director
+      ||["admin","giamdoc","ketoan","ketoan-th"]
+        .indexOf(u.dept)>=0
+      ||["admin","giamdoc","ketoan","ketoan-th"]
+        .indexOf(state.dept)>=0;
+  }
+  function toastErr(msg){
+    if(typeof toast==="function") toast("err",msg);
+  }
+  function modalOpen(){
+    var s=document.getElementById("scrim");
+    return !!(s&&s.classList.contains("on"));
+  }
+  function toastOk(msg){
+    if(typeof toast==="function") toast("ok",msg);
+  }
+
+  /* CSS tối thiểu trên biến/component sẵn có, bo 10px. */
+  if(!document.getElementById("vt450Style")){
+    var st=document.createElement("style");
+    st.id="vt450Style";
+    st.textContent=
+      ".vt450-home-num{display:block;font-size:20px;font-weight:800;"
+      +"line-height:1.15;margin-top:2px}"
+      +".vt450-card{border:1px solid var(--border);border-radius:10px;"
+      +"padding:10px;margin:0 0 10px;background:var(--surface)}"
+      +".vt450-card-head{display:flex;align-items:center;gap:8px;"
+      +"margin-bottom:8px}"
+      +".vt450-card-head b{flex:1 1 auto;min-width:0}"
+      +".vt450-code{color:var(--muted);font-weight:600;"
+      +"font-size:12.5px}"
+      +".vt450-grid{display:grid;grid-template-columns:"
+      +"repeat(auto-fit,minmax(130px,1fr));gap:8px}"
+      +".vt450-grid .field{margin:0}"
+      +".vt450-total{font-weight:700;margin:10px 0}"
+      +".vt450-unit-row{border-top:1px solid var(--border);"
+      +"padding:8px 0}"
+      +".vt450-unit-row:first-of-type{border-top:0}"
+      +".vt450-pct{font-size:13px;color:var(--muted);margin-top:6px}"
+      +".vt450-pct b{color:var(--text)}"
+      +".vt450-sub{display:block;font-size:13px;color:var(--muted)}"
+      +".vt450-photo-img{max-width:100%;max-height:220px;"
+      +"object-fit:contain;border-radius:10px;display:block;"
+      +"margin:0 auto 8px}";
+    document.head.appendChild(st);
+  }
+
+  /* ---------- Bottom nav mobile Kho (Mục 2.2) ---------- */
+  if(typeof DEPTS!=="undefined"&&DEPTS.kho){
+    DEPTS.kho.tabs=[["trang-chu","Trang chủ","grid"],
+      ["nhap-hang","Nhập hàng","in"],
+      ["xuat-hang","Xuất hàng","out"],
+      ["phieu-can","Cân đồ","scale"],
+      ["chuc-nang","Chức năng","list"]];
+    DEPTS.kho.fab=false;
+  }
+
+  /* ---------- dữ liệu thật: tồn / kho / ĐVT / công đoạn ---------- */
+  var invCache={low:null,mismatch:null,at:0,loading:false};
+  function loadInventoryCounts(force){
+    if(!authed()||invCache.loading) return;
+    if(!force&&invCache.at&&Date.now()-invCache.at<30000) return;
+    invCache.loading=true; invCache.at=Date.now();
+    api("/api/legacy/kho/inventory?compact=1&size=100")
+      .then(function(j){
+        var c=(j&&j.counts)||{};
+        var rows=(j&&j.rows)||[];
+        invCache.low=c.lowStock!=null?Number(c.lowStock)
+          :rows.filter(function(r){return r.lowStock;}).length;
+        invCache.mismatch=c.mismatch!=null?Number(c.mismatch)
+          :rows.filter(function(r){return r.mismatch;}).length;
+      }).catch(function(){}).then(function(){
+        invCache.loading=false;
+        if(state.dept==="kho"&&state.screen==="trang-chu"
+            &&!modalOpen())
+          rerender();
+      });
+  }
+  function homeCounts(){
+    loadInventoryCounts(false);
+    var weigh=(state.weighTickets||[]).filter(function(t){
+      return (t.lines||[]).some(function(l){
+        return l.st==="cho";});
+    }).length;
+    var low=invCache.low,mismatch=invCache.mismatch;
+    if(low==null||mismatch==null){
+      /* Dự phòng từ state đã nạp: ngưỡng chỉ khi đã đặt
+         (min/threshold > 0), không mặc định; lệch diff != 0. */
+      var inv=state.inventory||[];
+      if(low==null) low=inv.filter(function(x){
+        var th=x.threshold!=null?Number(x.threshold)
+          :Number(x.min)||0;
+        var q=x.book!=null?Number(x.book):Number(x.qty)||0;
+        return th>0&&q>0&&q<=th;
+      }).length;
+      if(mismatch==null) mismatch=inv.filter(function(x){
+        return x.diff!=null&&Number(x.diff)!==0;
+      }).length;
+    }
+    return {weigh:weigh,low:low,mismatch:mismatch};
+  }
+
+  var whCache={list:null,def:"",at:0,loading:null};
+  function warehouseNames(){
+    var list=(state.khoWarehouses||[]).slice();
+    if(whCache.list&&whCache.list.length) list=whCache.list.slice();
+    var def=whCache.def||state.khoDefaultWarehouse||list[0]||"";
+    if(def&&list.indexOf(def)<0) list.unshift(def);
+    return {list:list,def:def};
+  }
+  function loadWarehouses(force){
+    if(!authed()) return Promise.resolve(warehouseNames());
+    if(whCache.loading) return whCache.loading;
+    if(!force&&whCache.list&&Date.now()-whCache.at<60000)
+      return Promise.resolve(warehouseNames());
+    whCache.loading=api("/api/legacy/kho/warehouses")
+      .then(function(j){
+        var names=[];
+        ((j&&j.warehouses)||[]).forEach(function(w){
+          var n=typeof w==="string"?w:(w&&(w.name||w.address));
+          if(n&&names.indexOf(n)<0) names.push(n);
+        });
+        ((j&&j.warehouseItems)||[]).forEach(function(w){
+          var n=w&&(w.name||w.address);
+          if(n&&names.indexOf(n)<0) names.push(n);
+        });
+        if(names.length){
+          whCache.list=names;
+          state.khoWarehouses=names.slice();
+        }
+        if(j&&j.defaultWarehouse){
+          whCache.def=j.defaultWarehouse;
+          state.khoDefaultWarehouse=j.defaultWarehouse;
+        }
+        whCache.at=Date.now();
+        return warehouseNames();
+      }).catch(function(){ return warehouseNames(); })
+      .then(function(r){ whCache.loading=null; return r; });
+    return whCache.loading;
+  }
+
+  var catCache={units:null,stages:null,at:0,loading:null};
+  function unitNames(extra){
+    var list=((state.khoSettings&&state.khoSettings.units)
+      ||[]).slice();
+    (catCache.units||[]).forEach(function(u){
+      if(u&&list.indexOf(u)<0) list.push(u);
+    });
+    (extra||[]).forEach(function(u){
+      if(u&&list.indexOf(u)<0) list.unshift(u);
+    });
+    return list;
+  }
+  function loadCatalog(force){
+    if(!authed()) return Promise.resolve(catCache);
+    if(catCache.loading) return catCache.loading;
+    if(!force&&catCache.units&&Date.now()-catCache.at<60000)
+      return Promise.resolve(catCache);
+    catCache.loading=api("/api/legacy/kho/catalog")
+      .then(function(j){
+        if(j&&Array.isArray(j.units)&&j.units.length){
+          catCache.units=j.units.slice();
+          state.khoSettings=state.khoSettings||{};
+          state.khoSettings.units=j.units.slice();
+        }
+        if(j&&Array.isArray(j.stages))
+          catCache.stages=j.stages.slice();
+        catCache.at=Date.now();
+        return catCache;
+      }).catch(function(){
+        return api("/api/legacy/kho/units-config")
+          .then(function(j){
+            if(j&&Array.isArray(j.units)&&j.units.length){
+              catCache.units=j.units.slice();
+              state.khoSettings=state.khoSettings||{};
+              state.khoSettings.units=j.units.slice();
+            }
+            catCache.at=Date.now();
+            return catCache;
+          }).catch(function(){ return catCache; });
+      }).then(function(r){ catCache.loading=null; return r; });
+    return catCache.loading;
+  }
+  function unitOptionsHTML(selected){
+    var list=unitNames(selected?[selected]:[]);
+    if(!list.length&&selected) list=[selected];
+    return list.map(function(u){
+      return '<option value="'+escHtml(u)+'"'
+        +(u===selected?" selected":"")+'>'+escHtml(u)
+        +"</option>";
+    }).join("");
+  }
+  function refreshUnitSelects(root){
+    (root||document).querySelectorAll("select.vt450-unit")
+      .forEach(function(sel){
+        var cur=sel.value;
+        sel.innerHTML=unitOptionsHTML(cur);
+        if(cur) sel.value=cur;
+      });
+  }
+  function refreshWarehouseSelect(sel){
+    if(!sel) return;
+    var cur=sel.value,w=warehouseNames();
+    sel.innerHTML=w.list.map(function(n){
+      return '<option value="'+escHtml(n)+'"'
+        +(n===(cur||w.def)?" selected":"")+'>'+escHtml(n)
+        +"</option>";
+    }).join("");
+    if(cur&&w.list.indexOf(cur)>=0) sel.value=cur;
+    else if(w.def) sel.value=w.def;
+  }
+
+  /* ---------- Trang chủ Kho: đúng 6 mục (Mục 2.1) ---------- */
+  function homeItem(act,arg,iconName,label,numText,sub){
+    return '<button class="func-btn" type="button" data-act="'
+      +escHtml(act)+'" data-arg="'+escHtml(arg||"")+'">'
+      +'<span class="chip">'+icon(iconName)+"</span>"
+      +(numText!=null
+        ?'<span class="vt450-home-num">'+escHtml(numText)
+          +"</span>":"")
+      +"<span>"+escHtml(label)+"</span>"
+      +(sub?"<small>"+escHtml(sub)+"</small>":"")
+      +"</button>";
+  }
+  function khoHomeHTML(){
+    var c=homeCounts();
+    return '<div class="panel"><div class="func-grid">'
+      +homeItem("kho450-form","nhap","in","Nhập hàng",null,
+        "Tạo phiếu nhập")
+      +homeItem("kho450-form","xuat","out","Xuất hàng",null,
+        "Tạo phiếu xuất")
+      +homeItem("kho450-form","che-bien","refresh","Chế biến",
+        null,"Tạo phiếu chế biến")
+      +homeItem("kho450-open","phieu-can","scale","Phiếu cân",
+        fmt(c.weigh),"phiếu chờ cân")
+      +homeItem("kho450-open","sap-het","box","Sắp hết hàng",
+        fmt(c.low),"sản phẩm sắp hết")
+      +homeItem("kho450-open","lech-ton","alert","Lệch tồn",
+        fmt(c.mismatch),"sản phẩm lệch tồn")
+      +"</div></div>";
+  }
+  if(typeof CUSTOM!=="undefined"){
+    var origDeptHomeStd=CUSTOM.deptHomeStd;
+    CUSTOM.deptHomeStd=function(sc){
+      if(state.dept==="kho"&&state.screen==="trang-chu")
+        return khoHomeHTML();
+      return origDeptHomeStd?origDeptHomeStd(sc):"";
+    };
+  }
+  function openHomeTarget(target){
+    if(target==="phieu-can"){
+      if(window.__vtWeighFilter)
+        window.__vtWeighFilter.tab="cho";
+      go("phieu-can");
+      return;
+    }
+    if(target==="sap-het"||target==="lech-ton"){
+      go("tra-cuu-ton");
+      setTimeout(function(){
+        var chip=document.querySelector(
+          '.fchip[data-filter="'
+          +(target==="sap-het"?"sap-het":"lech")+'"]');
+        if(chip) chip.click();
+      },60);
+      return;
+    }
+    go(target);
+  }
+
+  /* ---------- sản phẩm: chỉ Tên + Mã mẫu ---------- */
+  function productOption(name,code,unit){
+    return {value:name+"|"+(code||""),label:name,
+      code:code||"",sampleCode:code||"",unit:unit||"",
+      stock:null,meta:" ",search:name+" "+(code||"")};
+  }
+  function inventoryProductOptions(){
+    var seen={},out=[];
+    (state.inventory||[]).forEach(function(x){
+      var name=x.prod||x.name||"",code=x.code||x.sampleCode||"";
+      var key=norm(name)+"|"+norm(code);
+      if(!name||seen[key]) return;
+      seen[key]=true;
+      out.push(productOption(name,code,x.unit||""));
+    });
+    return out;
+  }
+  function vt450ProductCombo(id,label,placeholder,value,code,unit){
+    var selected=value?value+"|"+(code||""):"";
+    return productComboHTMLSafe({
+      id:id,label:label,placeholder:placeholder,
+      value:value||"",selected:selected,code:code||"",
+      unit:unit||"",options:inventoryProductOptions(),
+      noMeta:true});
+  }
+  function productComboHTMLSafe(opts){
+    if(typeof productComboHTML==="function")
+      return '<div class="field"><label>'+escHtml(opts.label)
+        +"</label>"+productComboHTML(opts)+"</div>";
+    return '<div class="field"><label>'+escHtml(opts.label)
+      +'</label><input type="text" id="'+escHtml(opts.id)
+      +'" value="'+escHtml(opts.value)+'" placeholder="'
+      +escHtml(opts.placeholder)+'"></div>';
+  }
+  var prodSearchTimer=null;
+  function searchProducts(combo){
+    var input=combo.querySelector("input");
+    if(!input||!authed()) return;
+    var src=combo.getAttribute("data-vt450-src")||"warehouse";
+    var q=input.value.trim();
+    clearTimeout(prodSearchTimer);
+    prodSearchTimer=setTimeout(function(){
+      api("/api/legacy/kho/products?src="
+          +encodeURIComponent(src)+"&blind=1&limit=20&q="
+          +encodeURIComponent(q))
+        .then(function(j){
+          var rows=(j&&j.products)||[];
+          if(!rows.length) return;
+          var opts=rows.map(function(p){
+            return productOption(p.name||"",
+              p.sampleCode||p.code||"",p.unit||"");
+          }).filter(function(o){ return o.label; });
+          if(!opts.length) return;
+          combo.setAttribute("data-options",
+            encodeURIComponent(JSON.stringify(opts)));
+          if(typeof comboRenderMenu==="function"
+              &&document.contains(combo)
+              &&document.activeElement===input)
+            comboRenderMenu(combo,false);
+        }).catch(function(){});
+    },250);
+  }
+  function readCombo(combo){
+    if(!combo) return {name:"",code:"",unit:""};
+    var input=combo.querySelector("input");
+    var selected=(input&&input.getAttribute("data-selected"))||"";
+    var name=input?input.value.trim():"";
+    var code=(input&&input.getAttribute("data-code"))||"";
+    if(selected){
+      var pos=selected.lastIndexOf("|");
+      if(pos>=0){
+        name=selected.slice(0,pos);
+        code=selected.slice(pos+1)||code;
+      }
+    }
+    return {name:name,code:code,
+      unit:(input&&input.getAttribute("data-unit"))||""};
+  }
+  function syncComboHead(combo){
+    var card=combo.closest(".vt450-card");
+    if(!card) return;
+    var head=card.querySelector(".vt450-code");
+    if(!head) return;
+    var p=readCombo(combo);
+    head.textContent=p.code?("Mã mẫu: "+p.code):"";
+    var unitSel=card.querySelector("select.vt450-unit");
+    if(unitSel&&p.unit
+        &&unitSel.getAttribute("data-vt450-touched")!=="1"){
+      if(![].some.call(unitSel.options,function(o){
+        return o.value===p.unit;
+      })){
+        var opt=document.createElement("option");
+        opt.value=p.unit; opt.textContent=p.unit;
+        unitSel.appendChild(opt);
+      }
+      unitSel.value=p.unit;
+    }
+  }
+
+  /* ---------- ảnh: giữ máy, chỉ upload khi Lưu ---------- */
+  var currentForm=null;
+  function photoBoxHTML(kind){
+    return '<div class="field"><label>Chụp ảnh</label>'
+      +'<div class="vt450-photo-box" data-kind="'
+      +escHtml(kind)+'">'
+      +'<div class="vt450-photo-preview"></div>'
+      +'<div class="row-actions">'
+      +'<label class="btn gray" style="cursor:pointer">'
+      +icon("camera","ic-sm")+" Chụp ảnh"
+      +'<input type="file" accept="image/*" capture="environment"'
+      +' data-vt450-photo hidden></label>'
+      +'<label class="btn gray" style="cursor:pointer">'
+      +icon("image","ic-sm")+" Tải ảnh lên"
+      +'<input type="file" accept="image/*"'
+      +' data-vt450-photo hidden></label>'
+      +'<button class="btn gray vt450-photo-clear"'
+      +' type="button" data-vt450-act="photo-clear" hidden>'
+      +"Xóa ảnh</button>"
+      +"</span></div></div>";
+  }
+  function setPhotoPreview(file){
+    var box=document.querySelector(".vt450-photo-box");
+    if(!box) return;
+    var preview=box.querySelector(".vt450-photo-preview");
+    var clear=box.querySelector(".vt450-photo-clear");
+    if(currentForm&&currentForm.photoUrl){
+      URL.revokeObjectURL(currentForm.photoUrl);
+      currentForm.photoUrl=null;
+    }
+    if(!file){
+      if(preview) preview.innerHTML="";
+      if(clear) clear.hidden=true;
+      return;
+    }
+    var url=URL.createObjectURL(file);
+    if(currentForm) currentForm.photoUrl=url;
+    if(preview) preview.innerHTML='<img class="vt450-photo-img"'
+      +' alt="Ảnh chứng từ" src="'+url+'">';
+    if(clear) clear.hidden=false;
+  }
+  /* Capture ở window chạy trước listener tự upload Drive của
+     0400 (capture ở document): chặn tại đây để ảnh chưa Lưu
+     không lên Drive. */
+  window.addEventListener("change",function(e){
+    var input=e.target;
+    if(!input||!input.matches
+        ||!input.matches("input[data-vt450-photo]")) return;
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    var file=input.files&&input.files[0];
+    input.value="";
+    if(!file) return;
+    if(currentForm) currentForm.photoFile=file;
+    setPhotoPreview(file);
+  },true);
+  function fileToDataUrl(file){
+    var prepare=(typeof window.vitotCompressPhoto==="function")
+      ?window.vitotCompressPhoto(file)
+      :Promise.resolve(file);
+    return Promise.resolve(prepare).then(function(blob){
+      return new Promise(function(resolve,reject){
+        var reader=new FileReader();
+        reader.onload=function(){ resolve(reader.result); };
+        reader.onerror=function(){
+          reject(new Error("Chưa đọc được ảnh đã chọn."));
+        };
+        reader.readAsDataURL(blob||file);
+      });
+    });
+  }
+  function uploadPhotoIfAny(kind){
+    if(!currentForm||!currentForm.photoFile)
+      return Promise.resolve([]);
+    return fileToDataUrl(currentForm.photoFile)
+      .then(function(dataUrl){
+        return api("/api/legacy/kho/photo",
+          {kind:kind,dataUrl:dataUrl});
+      }).then(function(j){
+        if(!j||!j.fileId)
+          throw new Error("Chưa tải được ảnh lên Drive. "
+            +"Phiếu chưa được lưu.");
+        return [{fileId:j.fileId,
+          url:j.webViewLink||j.url||"",
+          webViewLink:j.webViewLink||j.url||"",kind:kind}];
+      });
+  }
+  function cleanupFormPhoto(){
+    if(currentForm&&currentForm.photoUrl)
+      URL.revokeObjectURL(currentForm.photoUrl);
+    currentForm=null;
+  }
+  function openFormModal(title,sub,body,saveLabel,onSave){
+    var modal=openModal(title,sub,body,saveLabel,function(){
+      return onSave();
+    });
+    var cancel=document.getElementById("modalCancel");
+    if(cancel) cancel.textContent="Hủy";
+    var box=document.querySelector(".modal");
+    if(box) box.classList.add("wide");
+    return modal;
+  }
+  function setSaving(on,saveLabel){
+    var ok=document.getElementById("modalOk");
+    var cancel=document.getElementById("modalCancel");
+    if(ok){ ok.disabled=!!on;
+      ok.textContent=on?"Đang lưu…":saveLabel; }
+    if(cancel) cancel.disabled=!!on;
+  }
+  function closeFormModal(){
+    cleanupFormPhoto();
+    if(typeof closeModal==="function") closeModal();
+  }
+  function afterSlipSaved(code,kindLabel,extra){
+    closeFormModal();
+    invCache.at=0;
+    checkCache.at=0; processCache.at=0; wipCache.at=0;
+    toastOk("Đã lưu "+kindLabel+" "+code+"."
+      +(extra?" "+extra:""));
+    if(typeof window.vitotReloadKhoStandard==="function")
+      window.vitotReloadKhoStandard();
+    rerender();
+  }
+  function postSlip(payload,legacyType){
+    return api("/api/legacy/kho/slips",payload)
+      .catch(function(e){
+        var msg=String((e&&e.message)||e||"");
+        if(legacyType&&payload.type!==legacyType
+            &&/Loại phiếu không hợp lệ/i.test(msg)){
+          var retry=Object.assign({},payload,
+            {type:legacyType});
+          return api("/api/legacy/kho/slips",retry);
+        }
+        throw e;
+      });
+  }
+  function saveSlipWithCollision(payload,legacyType){
+    return postSlip(payload,legacyType).catch(function(e){
+      var d=e&&e.data;
+      if(d&&d.codeCollision&&d.proposedCode){
+        return new Promise(function(resolve,reject){
+          var settled=false;
+          openConfirm("Mã phiếu trùng",
+            "Mã phiếu vừa sinh đã có phiếu khác giữ ("
+            +((d.conflicting&&d.conflicting.creator)||"")
+            +"). Lưu phiếu này với mã "+d.proposedCode+"?",
+            function(){
+              settled=true;
+              var retry=Object.assign({},payload,
+                {confirmedCode:d.proposedCode});
+              postSlip(retry,legacyType)
+                .then(resolve,reject);
+            });
+          /* Hủy hộp xác nhận (modal đóng, chưa chốt) thì
+             dừng lưu; form đã bị hộp xác nhận thay chỗ nên
+             báo rõ phiếu chưa lưu. */
+          var poll=setInterval(function(){
+            if(settled){ clearInterval(poll); return; }
+            if(!modalOpen()){
+              clearInterval(poll);
+              reject(new Error(
+                "Chưa lưu phiếu (mã phiếu trùng)."));
+            }
+          },300);
+          setTimeout(function(){ clearInterval(poll); },
+            120000);
+        });
+      }
+      throw e;
+    });
+  }
+  function slipErrorText(e){
+    var msg=String((e&&e.message)||e||"Chưa lưu được phiếu.");
+    if(/vượt tồn/i.test(msg)&&msg.indexOf("Vượt tồn")!==0)
+      return "Vượt tồn, báo quản lí. "+msg;
+    return msg;
+  }
+
+  /* ---------- Form Nhập / Xuất / Kiểm (Mục 4.1–4.3) ---------- */
+  var SLIP_CFG={
+    nhap:{legacy:"in",title:"Tạo phiếu nhập",
+      save:"Lưu phiếu nhập",total:"Số sản phẩm đang nhập",
+      qtyLabel:"Số lượng nhập",src:"pos"},
+    xuat:{legacy:"out",title:"Tạo phiếu xuất",
+      save:"Lưu phiếu xuất",total:"Số sản phẩm đang xuất",
+      qtyLabel:"Số lượng xuất",src:"warehouse"},
+    kiem:{legacy:"check",title:"Tạo phiếu kiểm kho",
+      save:"Lưu phiếu kiểm",total:"Số sản phẩm đang kiểm",
+      qtyLabel:"Số lượng đếm thực tế",src:"warehouse"}
+  };
+  var EXPORT_PURPOSES=["Theo nhu cầu hôm nay","Sang chế biến",
+    "Hủy hỏng","Khác"];
+  function slipLineHTML(kind,idx,line){
+    line=line||{};
+    var cfg=SLIP_CFG[kind];
+    return '<div class="vt450-card vt450-slip-line">'
+      +'<div class="vt450-card-head"><b>Sản phẩm '
+      +(idx+1)+'</b><span class="vt450-code">'
+      +(line.code||line.sampleCode
+        ?"Mã mẫu: "+escHtml(line.code||line.sampleCode):"")
+      +'</span><button class="icon-btn" type="button"'
+      +' title="Xóa dòng" aria-label="Xóa dòng"'
+      +' data-vt450-act="slip-line-del">'
+      +icon("trash","ic-sm")+"</button></div>"
+      +'<div class="vt450-combo" data-vt450-src="'
+      +cfg.src+'">'
+      +vt450ProductCombo("vt450Prod"+kind+idx+"-"
+          +Math.random().toString(36).slice(2,7),
+        "Tên sản phẩm","Tìm theo tên hoặc mã mẫu",
+        line.name||line.prod||"",
+        line.code||line.sampleCode||"",line.unit||"")
+      +"</div>"
+      +'<div class="vt450-grid">'
+      +'<div class="field"><label>'+cfg.qtyLabel+'</label>'
+      +'<input class="vt450-qty" type="number" min="0"'
+      +' step="any" inputmode="decimal" value="'
+      +escHtml(line.qty!=null?line.qty:"")+'"></div>'
+      +'<div class="field"><label>ĐVT</label>'
+      +'<select class="vt450-unit">'
+      +unitOptionsHTML(line.unit||"")+"</select></div>"
+      +"</div></div>";
+  }
+  function renumberSlipLines(){
+    document.querySelectorAll(".vt450-slip-line")
+      .forEach(function(card,i){
+        var b=card.querySelector(".vt450-card-head b");
+        if(b) b.textContent="Sản phẩm "+(i+1);
+      });
+    updateSlipTotal();
+  }
+  function readSlipLines(){
+    return [].map.call(
+      document.querySelectorAll(".vt450-slip-line"),
+      function(card){
+        var combo=card.querySelector(".prod-combo");
+        var p=readCombo(combo);
+        var qtyEl=card.querySelector(".vt450-qty");
+        var unitEl=card.querySelector("select.vt450-unit");
+        return {name:p.name,code:p.code,
+          qty:qtyEl?qtyEl.value:"",
+          unit:unitEl?unitEl.value:""};
+      });
+  }
+  function updateSlipTotal(){
+    var el=document.getElementById("vt450SlipTotal");
+    if(!el||!currentForm||!SLIP_CFG[currentForm.kind]) return;
+    var n=readSlipLines().filter(function(l){
+      return l.name;}).length;
+    el.textContent=SLIP_CFG[currentForm.kind].total+": "+n;
+  }
+  function checkExportStock(lines,warehouse){
+    var need={};
+    lines.forEach(function(l){
+      var key=norm(l.name)+"|"+norm(l.code);
+      need[key]=need[key]||{name:l.name,code:l.code,
+        unit:l.unit,qty:0};
+      need[key].qty+=num(l.qty);
+    });
+    for(var key in need){
+      var n=need[key];
+      var rows=(state.inventory||[]).filter(function(x){
+        return norm(x.prod||x.name)===norm(n.name)
+          &&(!n.code||norm(x.code||x.sampleCode)===norm(n.code))
+          &&(!warehouse||!x.warehouse
+            ||x.warehouse===warehouse)
+          &&(!x.unit||!n.unit
+            ||norm(x.unit)===norm(n.unit));
+      });
+      if(!rows.length) continue;
+      var have=rows.reduce(function(sum,x){
+        var q=x.real!=null?Number(x.real)
+          :(x.actualStock!=null?Number(x.actualStock)
+            :(x.book!=null?Number(x.book):Number(x.qty)||0));
+        return sum+(isFinite(q)?q:0);
+      },0);
+      if(n.qty>have+1e-9)
+        return "Vượt tồn, báo quản lí. \""+n.name+"\""
+          +(n.unit?" ("+n.unit+")":"")
+          +" chỉ còn "+fmt(have)+", phiếu xuất cần "
+          +fmt(n.qty)+".";
+    }
+    return "";
+  }
+  function normalizeSlipKind(kind){
+    return {in:"nhap",out:"xuat",check:"kiem",
+      process:"che-bien"}[kind]||kind;
+  }
+  function slipPrefill(arg){
+    if(!arg) return {};
+    if(typeof arg==="object") return arg;
+    var s=String(arg);
+    if(s.indexOf("suggest|")===0){
+      var id=s.slice(8);
+      var hit=(state.khoSuggests||[]).find(function(x){
+        return String(x.id)===id;});
+      if(hit) return {lines:[{name:hit.prod||hit.name||"",
+        code:hit.code||hit.sampleCode||"",
+        qty:hit.qty!=null?hit.qty:"",
+        unit:hit.unit||""}]};
+      return {};
+    }
+    return {};
+  }
+  function openSlipForm(kind,arg){
+    kind=normalizeSlipKind(kind);
+    if(kind==="che-bien") return openProcessForm(arg);
+    var cfg=SLIP_CFG[kind];
+    if(!cfg) return;
+    var pre=slipPrefill(arg);
+    var lines=(pre.lines&&pre.lines.length)?pre.lines
+      :[{name:pre.name||pre.prod||"",
+        code:pre.code||pre.sampleCode||"",
+        qty:pre.qty!=null?pre.qty:"",unit:pre.unit||""}];
+    cleanupFormPhoto();
+    currentForm={kind:kind,photoFile:null,photoUrl:null,
+      saving:false};
+    var w=warehouseNames();
+    var whSel=pre.warehouse||w.def;
+    var head='<div class="vt450-grid">'
+      +'<div class="field"><label>Địa chỉ kho</label>'
+      +'<select id="vt450Warehouse">'
+      +w.list.map(function(n){
+        return '<option value="'+escHtml(n)+'"'
+          +(n===whSel?" selected":"")+">"+escHtml(n)
+          +"</option>";}).join("")
+      +"</select></div>";
+    if(kind==="xuat"){
+      var purpose=pre.exportType||pre.purpose
+        ||EXPORT_PURPOSES[0];
+      head+='<div class="field"><label>Mục đích xuất</label>'
+        +'<select id="vt450Purpose">'
+        +EXPORT_PURPOSES.map(function(p){
+          return '<option value="'+escHtml(p)+'"'
+            +(p===purpose?" selected":"")+">"+escHtml(p)
+            +"</option>";}).join("")
+        +"</select></div>";
+    }else{
+      head+='<div class="field"><label>Nhà cung cấp</label>'
+        +'<input id="vt450Supplier" type="text" value="'
+        +escHtml(pre.supplier||"")
+        +'" placeholder="Không bắt buộc"></div>';
+    }
+    head+="</div>";
+    var body=head
+      +'<div id="vt450SlipLines">'
+      +lines.map(function(l,i){
+        return slipLineHTML(kind,i,l);}).join("")
+      +"</div>"
+      +'<button class="btn gray" type="button"'
+      +' data-vt450-act="slip-line-add">'
+      +icon("plus","ic-sm")+" Thêm sản phẩm</button>"
+      +'<div class="vt450-total" id="vt450SlipTotal"></div>'
+      +photoBoxHTML(kind)
+      +'<div class="field"><label>Ghi chú</label>'
+      +'<textarea id="vt450Note" rows="2">'
+      +escHtml(pre.note||"")+"</textarea></div>";
+    openFormModal(cfg.title,"",body,cfg.save,function(){
+      saveSlipForm(kind,cfg);
+    });
+    updateSlipTotal();
+    loadWarehouses(false).then(function(){
+      refreshWarehouseSelect(
+        document.getElementById("vt450Warehouse"));
+    });
+    loadCatalog(false).then(function(){
+      refreshUnitSelects(document);
+    });
+  }
+  function saveSlipForm(kind,cfg){
+    if(!currentForm||currentForm.saving) return;
+    var whEl=document.getElementById("vt450Warehouse");
+    var warehouse=whEl?whEl.value.trim():"";
+    if(!warehouse){ toastErr("Chưa chọn địa chỉ kho."); return; }
+    var lines=readSlipLines();
+    if(!lines.length){
+      toastErr("Phiếu cần ít nhất 1 dòng sản phẩm."); return;
+    }
+    for(var i=0;i<lines.length;i++){
+      var l=lines[i];
+      if(!l.name){
+        toastErr("Dòng "+(i+1)
+          +": chưa chọn sản phẩm từ gợi ý."); return;
+      }
+      if(kind==="kiem"){
+        if(l.qty===""||!(num(l.qty)>=0)){
+          toastErr("Dòng "+(i+1)+" (\""+l.name
+            +"\"): chưa nhập số lượng đếm thực tế."); return;
+        }
+      }else if(!(num(l.qty)>0)){
+        toastErr("Dòng "+(i+1)+" (\""+l.name
+          +"\"): "+cfg.qtyLabel.toLowerCase()
+          +" phải lớn hơn 0."); return;
+      }
+      if(!l.unit){
+        toastErr("Dòng "+(i+1)+" (\""+l.name
+          +"\"): chưa chọn ĐVT."); return;
+      }
+    }
+    if(kind==="xuat"){
+      var over=checkExportStock(lines,warehouse);
+      if(over){ toastErr(over); return; }
+    }
+    var supplierEl=document.getElementById("vt450Supplier");
+    var purposeEl=document.getElementById("vt450Purpose");
+    var noteEl=document.getElementById("vt450Note");
+    currentForm.saving=true;
+    setSaving(true,cfg.save);
+    uploadPhotoIfAny(kind).then(function(photos){
+      var payload={
+        type:kind,legacyType:cfg.legacy,warehouse:warehouse,
+        supplier:supplierEl?supplierEl.value.trim():"",
+        exportType:purposeEl?purposeEl.value:"",
+        purpose:purposeEl?purposeEl.value:"",
+        note:noteEl?noteEl.value.trim():"",
+        photos:photos,photo:photos[0]||null,
+        clientRequestId:"vt450-"+kind+"-"+Date.now()+"-"
+          +Math.random().toString(36).slice(2,8),
+        lines:lines.map(function(x){
+          return {name:x.name,sampleCode:x.code,code:x.code,
+            qty:num(x.qty),counted:num(x.qty),unit:x.unit,
+            note:""};
+        })};
+      return saveSlipWithCollision(payload,cfg.legacy);
+    }).then(function(j){
+      afterSlipSaved((j&&j.code)||"",
+        {nhap:"phiếu nhập",xuat:"phiếu xuất",
+          kiem:"phiếu kiểm"}[kind],
+        kind==="kiem"?"Chờ duyệt kiểm.":"");
+    }).catch(function(e){
+      if(currentForm) currentForm.saving=false;
+      setSaving(false,cfg.save);
+      toastErr(slipErrorText(e));
+    });
+  }
+
+  /* ---------- Chế biến (Mục 4.4): phiếu xuất còn tồn thật ---------- */
+  var wipCache={slips:null,at:0,loading:null};
+  function loadWip(force){
+    if(!authed()) return Promise.resolve([]);
+    if(wipCache.loading) return wipCache.loading;
+    if(!force&&wipCache.slips&&Date.now()-wipCache.at<30000)
+      return Promise.resolve(wipCache.slips);
+    wipCache.loading=api("/api/legacy/kho/proc-control")
+      .then(function(j){
+        var slips=((j&&j.wip)||[]).map(function(s){
+          return {code:s.code,warehouse:s.warehouse||"",
+            createdAt:s.createdAt||"",creatorName:s.creatorName||"",
+            lines:(s.lines||[]).filter(function(l){
+              return Number(l.remaining)>0;
+            }).map(function(l){
+              return {name:l.name||"",
+                code:l.sampleCode||l.code||"",
+                unit:l.unit||"",
+                exported:Number(l.exported)||0,
+                remaining:Number(l.remaining)||0};
+            })};
+        }).filter(function(s){
+          return s.code&&s.lines.length;
+        });
+        wipCache.slips=slips; wipCache.at=Date.now();
+        return slips;
+      }).catch(function(){
+        /* Dự phòng dữ liệu đã nạp: phiếu xuất Sang chế biến
+           chưa hủy trong state.stockOut. */
+        var slips=(state.stockOut||[]).filter(function(s){
+          return s.why==="Sang chế biến"&&!s.voided;
+        }).map(function(s){
+          return {code:s.code,warehouse:s.warehouse||"",
+            createdAt:s.time||"",creatorName:s.by||"",
+            lines:(s.lines||[]).map(function(l){
+              return {name:l.prod||l.name||"",
+                code:l.code||l.sampleCode||"",
+                unit:l.unit||"",exported:Number(l.qty)||0,
+                remaining:Number(l.qty)||0};
+            }).filter(function(l){
+              return l.name&&l.remaining>0;})};
+        }).filter(function(s){ return s.code&&s.lines.length; });
+        wipCache.slips=slips; wipCache.at=Date.now();
+        return slips;
+      }).then(function(r){ wipCache.loading=null; return r; });
+    return wipCache.loading;
+  }
+  function processUnitRowHTML(mainUnit,isMain,row){
+    row=row||{};
+    var unitCell=isMain
+      ?'<div class="field"><label>ĐVT chính</label>'
+        +'<input class="vt450-p-unit" type="text" readonly value="'
+        +escHtml(mainUnit)+'"></div>'
+      :'<div class="field"><label>ĐVT</label>'
+        +'<select class="vt450-unit vt450-p-unit">'
+        +unitOptionsHTML(row.unit||"")+"</select></div>";
+    function qtyField(cls,label,val){
+      return '<div class="field"><label>'+label+'</label>'
+        +'<input class="'+cls+'" type="number" min="0"'
+        +' step="any" inputmode="decimal" value="'
+        +escHtml(val!=null?val:"")+'"></div>';
+    }
+    return '<div class="vt450-unit-row" data-main="'
+      +(isMain?"1":"0")+'">'
+      +'<div class="vt450-grid">'+unitCell
+      +qtyField("vt450-p-input","Nguyên liệu",row.inputQty)
+      +qtyField("vt450-p-finished","Thành phẩm",row.finishedQty)
+      +qtyField("vt450-p-discard","Hủy",row.discardQty)
+      +qtyField("vt450-p-leftover","Dư còn dùng được",
+        row.leftoverQty)
+      +"</div>"
+      +'<div class="vt450-pct">Thành phẩm: <b class="vt450-pct-fin">—</b>'
+      +' · Hủy: <b class="vt450-pct-dis">—</b>'
+      +(isMain?"":' <button class="btn gray" type="button"'
+        +' data-vt450-act="process-unit-del">Xóa ĐVT</button>')
+      +"</div></div>";
+  }
+  function processLineHTML(line,idx){
+    return '<div class="vt450-card vt450-process-line"'
+      +' data-name="'+escHtml(line.name)+'"'
+      +' data-code="'+escHtml(line.code)+'"'
+      +' data-unit="'+escHtml(line.unit)+'"'
+      +' data-remaining="'+escHtml(line.remaining)+'">'
+      +'<div class="vt450-card-head"><b>'
+      +escHtml(line.name)+'</b><span class="vt450-code">'
+      +(line.code?"Mã mẫu: "+escHtml(line.code):"")
+      +'</span><button class="icon-btn" type="button"'
+      +' title="Xóa dòng" aria-label="Xóa dòng"'
+      +' data-vt450-act="process-line-del">'
+      +icon("trash","ic-sm")+"</button></div>"
+      +'<div class="vt450-pct">Còn tồn dở dang: <b>'
+      +fmt(line.remaining)+" "+escHtml(line.unit)+"</b></div>"
+      +'<div class="vt450-combo" data-vt450-src="pos">'
+      +vt450ProductCombo("vt450Fin"+idx+"-"
+          +Math.random().toString(36).slice(2,7),
+        "Thành phẩm","Tìm theo tên hoặc mã mẫu",
+        line.name,line.code,line.unit)
+      +"</div>"
+      +'<div class="vt450-unit-rows">'
+      +processUnitRowHTML(line.unit,true,{})
+      +"</div>"
+      +'<button class="btn gray" type="button"'
+      +' data-vt450-act="process-unit-add">'
+      +icon("plus","ic-sm")+" Thêm ĐVT</button>"
+      +'<div class="field"><label>Lý do hủy</label>'
+      +'<textarea class="vt450-discard-reason" rows="2">'
+      +"</textarea></div>"
+      +"</div>";
+  }
+  function renderProcessLines(slip){
+    var box=document.getElementById("vt450ProcessLines");
+    var whEl=document.getElementById("vt450Warehouse");
+    if(whEl&&slip) whEl.value=slip.warehouse||"";
+    if(!box) return;
+    if(!slip){
+      box.innerHTML='<div class="empty">Chưa có phiếu xuất'
+        +" Sang chế biến còn tồn dở dang. Xuất nguyên liệu"
+        +" sang chế biến trước rồi tạo phiếu chế biến.</div>";
+      return;
+    }
+    box.innerHTML=slip.lines.map(function(l,i){
+      return processLineHTML(l,i);}).join("");
+    updateProcessPct();
+  }
+  function updateProcessPct(){
+    document.querySelectorAll(".vt450-unit-row")
+      .forEach(function(row){
+        var input=num(row.querySelector(".vt450-p-input")
+          &&row.querySelector(".vt450-p-input").value);
+        var fin=num(row.querySelector(".vt450-p-finished")
+          &&row.querySelector(".vt450-p-finished").value);
+        var dis=num(row.querySelector(".vt450-p-discard")
+          &&row.querySelector(".vt450-p-discard").value);
+        var finEl=row.querySelector(".vt450-pct-fin");
+        var disEl=row.querySelector(".vt450-pct-dis");
+        if(finEl) finEl.textContent=input>0
+          ?fmt(Math.round(fin/input*1000)/10)+"%":"—";
+        if(disEl) disEl.textContent=input>0
+          ?fmt(Math.round(dis/input*1000)/10)+"%":"—";
+      });
+  }
+  function readProcessLines(){
+    return [].map.call(
+      document.querySelectorAll(".vt450-process-line"),
+      function(card){
+        var combo=card.querySelector(".prod-combo");
+        var fin=readCombo(combo);
+        var units=[].map.call(
+          card.querySelectorAll(".vt450-unit-row"),
+          function(row){
+            function v(sel){
+              var el=row.querySelector(sel);
+              return el?el.value:"";
+            }
+            var input=num(v(".vt450-p-input"));
+            var finished=num(v(".vt450-p-finished"));
+            var discard=num(v(".vt450-p-discard"));
+            return {unit:v(".vt450-p-unit"),
+              inputQty:input,finishedQty:finished,
+              discardQty:discard,
+              leftoverQty:num(v(".vt450-p-leftover")),
+              finishedPct:input>0
+                ?Math.round(finished/input*1000)/10:null,
+              discardPct:input>0
+                ?Math.round(discard/input*1000)/10:null,
+              isMain:row.getAttribute("data-main")==="1"};
+          });
+        var reasonEl=card.querySelector(
+          ".vt450-discard-reason");
+        return {name:card.getAttribute("data-name")||"",
+          code:card.getAttribute("data-code")||"",
+          mainUnit:card.getAttribute("data-unit")||"",
+          remaining:num(card.getAttribute("data-remaining")),
+          finishedName:fin.name,finishedCode:fin.code,
+          discardReason:reasonEl?reasonEl.value.trim():"",
+          units:units};
+      });
+  }
+  function openProcessForm(arg){
+    var wanted=(typeof arg==="string")?arg:"";
+    cleanupFormPhoto();
+    currentForm={kind:"che-bien",photoFile:null,photoUrl:null,
+      saving:false,slips:[]};
+    var body='<div class="vt450-grid">'
+      +'<div class="field"><label>Phiếu xuất Sang chế biến</label>'
+      +'<select id="vt450SrcOut"><option value="">'
+      +"Đang tải phiếu xuất còn tồn…</option></select></div>"
+      +'<div class="field"><label>Địa chỉ kho</label>'
+      +'<input id="vt450Warehouse" type="text" readonly value="">'
+      +"</div>"
+      +'<div class="field" id="vt450StageField" hidden>'
+      +"<label>Công đoạn</label>"
+      +'<select id="vt450Stage"><option value="">'
+      +"Chọn công đoạn</option></select></div>"
+      +"</div>"
+      +'<div id="vt450ProcessLines"></div>'
+      +photoBoxHTML("che-bien")
+      +'<div class="field"><label>Ghi chú</label>'
+      +'<textarea id="vt450Note" rows="2"></textarea></div>';
+    openFormModal("Tạo phiếu chế biến","",body,
+      "Lưu phiếu chế biến",function(){ saveProcessForm(); });
+    loadCatalog(false).then(function(){
+      var stages=catCache.stages||[];
+      var field=document.getElementById("vt450StageField");
+      var sel=document.getElementById("vt450Stage");
+      if(field&&sel&&stages.length){
+        sel.innerHTML='<option value="">Chọn công đoạn</option>'
+          +stages.map(function(s){
+            return '<option value="'+escHtml(s)+'">'
+              +escHtml(s)+"</option>";}).join("");
+        field.hidden=false;
+      }
+      refreshUnitSelects(document);
+    });
+    loadWip(false).then(function(slips){
+      if(!currentForm||currentForm.kind!=="che-bien") return;
+      currentForm.slips=slips;
+      var sel=document.getElementById("vt450SrcOut");
+      if(!sel) return;
+      if(!slips.length){
+        sel.innerHTML='<option value="">'
+          +"Chưa có phiếu xuất còn tồn</option>";
+        renderProcessLines(null);
+        return;
+      }
+      sel.innerHTML=slips.map(function(s){
+        var label=s.code+" · "+s.lines.map(function(l){
+          return l.name+" còn "+fmt(l.remaining)+" "+l.unit;
+        }).join(", ");
+        return '<option value="'+escHtml(s.code)+'"'
+          +(s.code===wanted?" selected":"")+">"
+          +escHtml(label)+"</option>";
+      }).join("");
+      var current=slips.find(function(s){
+        return s.code===sel.value;})||slips[0];
+      sel.value=current.code;
+      renderProcessLines(current);
+    });
+  }
+  function saveProcessForm(){
+    if(!currentForm||currentForm.saving) return;
+    var srcEl=document.getElementById("vt450SrcOut");
+    var srcOut=srcEl?srcEl.value:"";
+    if(!srcOut){
+      toastErr("Chưa chọn phiếu xuất Sang chế biến còn tồn.");
+      return;
+    }
+    var stageEl=document.getElementById("vt450Stage");
+    var stageField=document.getElementById("vt450StageField");
+    var stage=(stageEl&&stageField&&!stageField.hidden)
+      ?stageEl.value:"";
+    if(stageField&&!stageField.hidden&&!stage){
+      toastErr("Chưa chọn công đoạn."); return;
+    }
+    var lines=readProcessLines();
+    if(!lines.length){
+      toastErr("Phiếu chế biến cần ít nhất 1 dòng sản phẩm.");
+      return;
+    }
+    var anyDiscard=false;
+    for(var i=0;i<lines.length;i++){
+      var l=lines[i];
+      var main=l.units.find(function(u){return u.isMain;})
+        ||l.units[0];
+      if(!main||!(main.inputQty>0)){
+        toastErr("Dòng \""+l.name
+          +"\": chưa nhập nguyên liệu theo ĐVT chính ("
+          +l.mainUnit+")."); return;
+      }
+      if(main.inputQty>l.remaining+1e-9){
+        toastErr("Dòng \""+l.name
+          +"\": nguyên liệu vượt tồn dở dang còn lại "
+          +fmt(l.remaining)+" "+l.mainUnit+"."); return;
+      }
+      for(var j=0;j<l.units.length;j++){
+        var u=l.units[j];
+        if(!u.unit){
+          toastErr("Dòng \""+l.name
+            +"\": có ĐVT chưa chọn."); return;
+        }
+        if(u.finishedQty<0||u.discardQty<0
+            ||u.leftoverQty<0){
+          toastErr("Dòng \""+l.name
+            +"\": số lượng không được âm."); return;
+        }
+        if(u.inputQty>0&&u.finishedQty+u.discardQty
+            +u.leftoverQty>u.inputQty+1e-9){
+          toastErr("Dòng \""+l.name+"\" ("+u.unit
+            +"): thành phẩm + hủy + dư vượt nguyên liệu.");
+          return;
+        }
+        if(u.discardQty>0) anyDiscard=true;
+      }
+      if(main.finishedQty>0&&!l.finishedName){
+        toastErr("Dòng \""+l.name
+          +"\": có thành phẩm nhưng chưa chọn thành phẩm.");
+        return;
+      }
+      var lineDiscard=l.units.some(function(u){
+        return u.discardQty>0;});
+      if(lineDiscard&&!l.discardReason){
+        toastErr("Dòng \""+l.name
+          +"\": có hàng hủy, bắt buộc ghi lý do hủy.");
+        return;
+      }
+    }
+    if(anyDiscard&&!currentForm.photoFile){
+      toastErr("Có hàng hủy, bắt buộc chụp ảnh bằng chứng.");
+      return;
+    }
+    var whEl=document.getElementById("vt450Warehouse");
+    var noteEl=document.getElementById("vt450Note");
+    currentForm.saving=true;
+    setSaving(true,"Lưu phiếu chế biến");
+    uploadPhotoIfAny("che-bien").then(function(photos){
+      var photo=photos[0]||null;
+      var payload={
+        type:"che-bien",legacyType:"process",
+        warehouse:whEl?whEl.value.trim():"",
+        srcOut:srcOut,sourceOutCode:srcOut,stage:stage,
+        note:noteEl?noteEl.value.trim():"",
+        photos:photos,photo:photo,
+        clientRequestId:"vt450-che-bien-"+Date.now()+"-"
+          +Math.random().toString(36).slice(2,8),
+        lines:lines.map(function(l){
+          var main=l.units.find(function(u){
+            return u.isMain;})||l.units[0];
+          return {name:l.name,sampleCode:l.code,code:l.code,
+            inputQty:main.inputQty,inputUnit:l.mainUnit,
+            mainUnit:l.mainUnit,consumeExport:main.inputQty,
+            finishedName:l.finishedName,
+            finishedSampleCode:l.finishedCode,
+            finishedSku:l.finishedCode,
+            finishedQty:main.finishedQty,
+            finishedUnit:l.mainUnit,
+            leftover:main.leftoverQty,discard:main.discardQty,
+            discardReason:l.discardReason,
+            discardPhotoFileId:photo?photo.fileId:"",
+            discardPhotoUrl:photo?photo.url:"",
+            units:l.units};
+        })};
+      return saveSlipWithCollision(payload,"process");
+    }).then(function(j){
+      afterSlipSaved((j&&j.code)||"","phiếu chế biến","");
+    }).catch(function(e){
+      if(currentForm) currentForm.saving=false;
+      setSaving(false,"Lưu phiếu chế biến");
+      toastErr(slipErrorText(e));
+    });
+  }
+
+  /* ---------- phiếu kiểm / chế biến thật + chờ duyệt ---------- */
+  var checkCache={slips:null,at:0,loading:null};
+  var processCache={slips:null,at:0,loading:null};
+  function loadSlips(kind,cache){
+    if(!authed()) return Promise.resolve(cache.slips||[]);
+    if(cache.loading) return cache.loading;
+    if(cache.slips&&Date.now()-cache.at<20000)
+      return Promise.resolve(cache.slips);
+    var legacy=kind==="kiem"?"check":"process";
+    cache.loading=api("/api/legacy/kho/slips?type="+kind
+        +"&page=1&size=100")
+      .catch(function(e){
+        if(/Loại phiếu không hợp lệ/i.test(
+            String((e&&e.message)||e)))
+          return api("/api/legacy/kho/slips?type="+legacy
+            +"&page=1&size=100");
+        throw e;
+      }).then(function(j){
+        cache.slips=(j&&j.slips)||[];
+        cache.at=Date.now();
+        return cache.slips;
+      }).catch(function(){ return cache.slips||[]; })
+      .then(function(r){ cache.loading=null; return r; });
+    return cache.loading;
+  }
+  function checkStatusOf(s){
+    var v=String(s.checkStatus||s.approvalStatus||"")
+      .toLowerCase();
+    if(v==="approved"||v==="rejected"||v==="pending")
+      return v;
+    var st=String(s.status||s.stage||"");
+    if(st.indexOf("đã điều chỉnh")>=0) return "approved";
+    if(st.indexOf("không điều chỉnh")>=0) return "rejected";
+    return "pending";
+  }
+  function checkStatusLabel(s){
+    return {pending:"Chờ duyệt kiểm",
+      approved:"Đã kiểm – đã điều chỉnh tồn",
+      rejected:"Đã kiểm – không điều chỉnh"}
+      [checkStatusOf(s)];
+  }
+  function slipTime(s){
+    return s.createdAt||s.time||s.date||"";
+  }
+  function checkItemHTML(s){
+    var lines=s.lines||[];
+    var first=lines[0]||{};
+    var name=first.name||first.prod||"";
+    var more=lines.length>1
+      ?" +"+(lines.length-1)+" sản phẩm":"";
+    var status=checkStatusOf(s);
+    var actions='<button class="btn gray" type="button"'
+      +' data-act="kho450-check-detail" data-arg="'
+      +escHtml(s.code)+'">Chi tiết</button>';
+    if(status==="pending"&&isApprover()){
+      actions+='<button class="btn primary" type="button"'
+        +' data-act="kho450-check-approve" data-arg="'
+        +escHtml(s.code)+'">Duyệt kiểm</button>'
+        +'<button class="btn gray" type="button"'
+        +' data-act="kho450-check-reject" data-arg="'
+        +escHtml(s.code)+'">Từ chối</button>';
+    }
+    return '<div class="row"><div class="r-main">'
+      +'<b>'+escHtml(s.code)+" · "
+      +escHtml(name)+escHtml(more)+"</b>"
+      +'<div class="vt450-sub">'
+      +escHtml([s.warehouse,s.supplier,
+        s.creatorName||s.by,slipTime(s)]
+        .filter(Boolean).join(" · "))
+      +'</span></div><span class="pill amber">'
+      +escHtml(checkStatusLabel(s))+"</span>"
+      +'<div class="row-actions">'+actions+"</div></div>";
+  }
+  function maybeLoadCheckList(){
+    if(!authed()) return;
+    var stale=!checkCache.slips
+      ||Date.now()-checkCache.at>=20000;
+    if(!stale) return;
+    loadSlips("kiem",checkCache).then(function(){
+      var onScreen=(state.dept==="kho"
+          &&state.screen==="kiem-kho")
+        ||(isApprover()
+          &&document.querySelector("[data-vt450-queue]"));
+      if(onScreen&&!modalOpen())
+        rerender();
+    });
+  }
+  function checkListHTML(){
+    maybeLoadCheckList();
+    var slips=checkCache.slips;
+    if(!slips)
+      return '<div class="panel"><div class="empty">'
+        +"Đang tải phiếu kiểm…</div></div>";
+    if(!slips.length)
+      return '<div class="panel"><div class="empty">'
+        +"Chưa có phiếu kiểm kho.</div></div>";
+    return '<div class="panel"><div class="rows">'
+      +slips.map(checkItemHTML).join("")+"</div></div>";
+  }
+  function pendingCheckQueueHTML(){
+    if(!isApprover()) return "";
+    maybeLoadCheckList();
+    var slips=(checkCache.slips||[]).filter(function(s){
+      return checkStatusOf(s)==="pending";});
+    var body=!checkCache.slips
+      ?'<div class="empty">Đang tải phiếu kiểm chờ duyệt…</div>'
+      :(!slips.length
+        ?'<div class="empty">Không có phiếu kiểm chờ duyệt.</div>'
+        :'<div class="rows">'+slips.map(checkItemHTML).join("")
+          +"</div>");
+    return '<div class="panel" data-vt450-queue="1">'
+      +'<div class="panel-head"><h3>Phiếu kiểm chờ duyệt'
+      +(slips.length?" ("+slips.length+")":"")
+      +"</h3></div>"+body+"</div>";
+  }
+  function processItemHTML(s){
+    var lines=s.lines||[];
+    var first=lines[0]||{};
+    var name=first.finishedName||first.name||first.prod||"";
+    var more=lines.length>1
+      ?" +"+(lines.length-1)+" sản phẩm":"";
+    return '<div class="row"><div class="r-main">'
+      +'<b>'+escHtml(s.code)+" · "
+      +escHtml(name)+escHtml(more)+"</b>"
+      +'<div class="vt450-sub">'
+      +escHtml([s.warehouse,s.creatorName||s.by,slipTime(s)]
+        .filter(Boolean).join(" · "))
+      +'</span></div><span class="pill green">Đã chế biến</span>'
+      +'<div class="row-actions">'
+      +'<button class="btn gray" type="button"'
+      +' data-act="kho450-process-detail" data-arg="'
+      +escHtml(s.code)+'">Chi tiết</button></div></div>';
+  }
+  function processListHTML(){
+    if(authed()&&(!processCache.slips
+        ||Date.now()-processCache.at>=20000)){
+      loadSlips("che-bien",processCache).then(function(){
+        if(state.dept==="kho"&&state.screen==="che-bien"
+            &&!modalOpen()) rerender();
+      });
+    }
+    var slips=processCache.slips;
+    if(!slips)
+      return '<div class="panel"><div class="empty">'
+        +"Đang tải phiếu chế biến…</div></div>";
+    if(!slips.length)
+      return '<div class="panel"><div class="empty">'
+        +"Chưa có phiếu chế biến.</div></div>";
+    return '<div class="panel"><div class="rows">'
+      +slips.map(processItemHTML).join("")+"</div></div>";
+  }
+  if(typeof DYNAMIC!=="undefined"){
+    DYNAMIC["kho:kiem-kho"]=function(){ return checkListHTML(); };
+    DYNAMIC["kho:che-bien"]=function(){
+      return processListHTML(); };
+  }
+  if(typeof CUSTOM!=="undefined"){
+    ["adminKho","ktKhoControl"].forEach(function(key){
+      var orig=CUSTOM[key];
+      if(typeof orig!=="function") return;
+      CUSTOM[key]=function(){
+        return pendingCheckQueueHTML()+orig.apply(this,arguments);
+      };
+    });
+  }
+  function findSlip(cache,code){
+    return (cache.slips||[]).find(function(s){
+      return s.code===code;});
+  }
+  function slipPhotosHTML(s){
+    var photos=s.photos||[];
+    if(!photos.length&&s.photo) photos=[s.photo];
+    return photos.map(function(p){
+      var url=typeof p==="string"?p:(p.url||p.webViewLink||"");
+      if(!url) return "";
+      return '<div><a href="'+escHtml(url)+'" target="_blank"'
+        +' rel="noopener">Xem ảnh chứng từ</a></div>';
+    }).join("");
+  }
+  function checkDetail(code){
+    var s=findSlip(checkCache,code);
+    if(!s){ toastErr("Chưa tải được phiếu kiểm "+code+".");
+      return; }
+    var rows=(s.lines||[]).map(function(l){
+      var counted=l.counted!=null?l.counted:l.qty;
+      var extra="";
+      if(l.variance!=null)
+        extra=" · chênh "+(Number(l.variance)>0?"+":"")
+          +fmt(l.variance);
+      if(l.systemStock!=null)
+        extra+=" · tồn sổ "+fmt(l.systemStock);
+      return '<div class="row"><div class="r-main">'
+        +'<b>'+escHtml(l.name||l.prod||"")
+        +'</b><span class="vt450-sub">'
+        +escHtml((l.sampleCode||l.code)
+          ?"Mã mẫu: "+(l.sampleCode||l.code)+" · ":"")
+        +"đếm "+fmt(counted)+" "+escHtml(l.unit||"")
+        +escHtml(extra)+"</span></div></div>";
+    }).join("");
+    var body='<div class="vt450-sub">'
+      +escHtml([s.warehouse,s.supplier,
+        s.creatorName||s.by,slipTime(s),
+        checkStatusLabel(s)].filter(Boolean).join(" · "))
+      +"</div>"
+      +(s.note?'<div class="vt450-sub">Ghi chú: '
+        +escHtml(s.note)+"</div>":"")
+      +(s.rejectReason?'<div class="vt450-sub">Lý do từ chối: '
+        +escHtml(s.rejectReason)+"</div>":"")
+      +'<div class="rows">'+rows+"</div>"
+      +slipPhotosHTML(s);
+    openModal("Phiếu kiểm "+code,"",body,"Đóng",function(){
+      closeModal();
+    });
+  }
+  function processDetail(code){
+    var s=findSlip(processCache,code);
+    if(!s){ toastErr("Chưa tải được phiếu chế biến "+code+".");
+      return; }
+    var rows=(s.lines||[]).map(function(l){
+      var input=l.inputQty!=null?l.inputQty:l.qty;
+      var fin=l.finishedQty!=null?l.finishedQty:"";
+      var pct=(Number(input)>0&&fin!=="")
+        ?" · thành phẩm "
+          +fmt(Math.round(Number(fin)/Number(input)*1000)/10)+"%"
+        :"";
+      var disPct=(Number(input)>0&&l.discard!=null)
+        ?" · hủy "
+          +fmt(Math.round(Number(l.discard)/Number(input)
+            *1000)/10)+"%":"";
+      return '<div class="row"><div class="r-main">'
+        +'<b>'+escHtml(l.name||l.prod||"")
+        +(l.finishedName?" → "+escHtml(l.finishedName):"")
+        +'</b><span class="vt450-sub">'
+        +escHtml((l.sampleCode||l.code)
+          ?"Mã mẫu: "+(l.sampleCode||l.code)+" · ":"")
+        +"nguyên liệu "+fmt(input)+" "
+        +escHtml(l.inputUnit||l.unit||"")
+        +(fin!==""?" · thành phẩm "+fmt(fin)+" "
+          +escHtml(l.finishedUnit||l.inputUnit||l.unit||""):"")
+        +(l.discard!=null?" · hủy "+fmt(l.discard):"")
+        +(l.leftover!=null?" · dư "+fmt(l.leftover):"")
+        +escHtml(pct+disPct)
+        +(l.discardReason?" · lý do hủy: "
+          +escHtml(l.discardReason):"")
+        +"</span></div></div>";
+    }).join("");
+    var body='<div class="vt450-sub">'
+      +escHtml([s.warehouse,s.creatorName||s.by,slipTime(s),
+        "Đã chế biến"].filter(Boolean).join(" · "))
+      +"</div>"
+      +(s.note?'<div class="vt450-sub">Ghi chú: '
+        +escHtml(s.note)+"</div>":"")
+      +'<div class="rows">'+rows+"</div>"
+      +slipPhotosHTML(s);
+    openModal("Phiếu chế biến "+code,"",body,"Đóng",function(){
+      closeModal();
+    });
+  }
+  function decideCheck(code,approve){
+    if(!isApprover()){
+      toastErr("Chỉ Kế toán/Giám đốc/Admin mới duyệt "
+        +"phiếu kiểm kho được."); return;
+    }
+    function send(reason){
+      api("/api/legacy/kho/slips/kiem-approve",
+        {code:code,id:code,approve:approve,
+          action:approve?"approve":"reject",
+          decision:approve?"approved":"rejected",
+          reason:reason||""})
+        .then(function(j){
+          checkCache.at=0;
+          toastOk(approve
+            ?"Đã duyệt phiếu kiểm "+code
+              +" — tồn đã điều chỉnh."
+            :"Đã từ chối phiếu kiểm "+code
+              +" — tồn không đổi.");
+          if(typeof window.vitotReloadKhoStandard==="function")
+            window.vitotReloadKhoStandard();
+          return loadSlips("kiem",checkCache);
+        }).then(function(){ rerender(); })
+        .catch(function(e){ toastErr(slipErrorText(e)); });
+    }
+    if(approve){
+      openConfirm("Duyệt phiếu kiểm",
+        "Duyệt phiếu kiểm "+code+"? Tồn sẽ điều chỉnh "
+        +"theo số đếm thực tế.",
+        function(){ send(""); });
+      return;
+    }
+    var body='<div class="field"><label>Lý do từ chối</label>'
+      +'<textarea id="vt450RejectReason" rows="3"></textarea>'
+      +"</div>";
+    openModal("Từ chối phiếu kiểm "+code,"",body,"Từ chối",
+      function(){
+        var el=document.getElementById("vt450RejectReason");
+        var reason=el?el.value.trim():"";
+        if(!reason){
+          toastErr("Từ chối phiếu kiểm bắt buộc ghi lý do.");
+          return;
+        }
+        closeModal();
+        send(reason);
+      });
+    var cancel=document.getElementById("modalCancel");
+    if(cancel) cancel.textContent="Hủy";
+  }
+
+  /* ---------- sự kiện trong form (ủy quyền) ---------- */
+  document.addEventListener("click",function(e){
+    var btn=e.target.closest
+      ?e.target.closest("[data-vt450-act]"):null;
+    if(!btn) return;
+    var act=btn.getAttribute("data-vt450-act");
+    if(act==="photo-clear"){
+      if(currentForm) currentForm.photoFile=null;
+      setPhotoPreview(null);
+      return;
+    }
+    if(act==="slip-line-add"&&currentForm){
+      var box=document.getElementById("vt450SlipLines");
+      if(!box) return;
+      var idx=box.querySelectorAll(".vt450-slip-line").length;
+      box.insertAdjacentHTML("beforeend",
+        slipLineHTML(currentForm.kind,idx,{}));
+      renumberSlipLines();
+      return;
+    }
+    if(act==="slip-line-del"){
+      var card=btn.closest(".vt450-slip-line");
+      var all=document.querySelectorAll(".vt450-slip-line");
+      if(all.length<=1){
+        toastErr("Phiếu cần ít nhất 1 dòng sản phẩm.");
+        return;
+      }
+      if(card) card.remove();
+      renumberSlipLines();
+      return;
+    }
+    if(act==="process-line-del"){
+      var pcard=btn.closest(".vt450-process-line");
+      var pall=document.querySelectorAll(
+        ".vt450-process-line");
+      if(pall.length<=1){
+        toastErr("Phiếu chế biến cần ít nhất 1 dòng sản phẩm.");
+        return;
+      }
+      if(pcard) pcard.remove();
+      return;
+    }
+    if(act==="process-unit-add"){
+      var line=btn.closest(".vt450-process-line");
+      if(!line) return;
+      var rows=line.querySelector(".vt450-unit-rows");
+      if(rows) rows.insertAdjacentHTML("beforeend",
+        processUnitRowHTML("",false,{}));
+      refreshUnitSelects(line);
+      return;
+    }
+    if(act==="process-unit-del"){
+      var row=btn.closest(".vt450-unit-row");
+      if(row) row.remove();
+      return;
+    }
+  });
+  document.addEventListener("input",function(e){
+    var t=e.target;
+    if(!t||!t.closest) return;
+    var combo=t.closest(".prod-combo");
+    if(combo&&combo.closest(".vt450-combo")){
+      searchProducts(combo);
+      setTimeout(function(){
+        syncComboHead(combo);
+        updateSlipTotal();
+      },0);
+    }
+    if(t.closest(".vt450-unit-row")) updateProcessPct();
+  });
+  document.addEventListener("change",function(e){
+    var t=e.target;
+    if(!t||!t.closest) return;
+    if(t.id==="vt450SrcOut"&&currentForm
+        &&currentForm.kind==="che-bien"){
+      var slip=(currentForm.slips||[]).find(function(s){
+        return s.code===t.value;});
+      renderProcessLines(slip||null);
+      return;
+    }
+    if(t.matches&&t.matches("select.vt450-unit"))
+      t.setAttribute("data-vt450-touched","1");
+    var combo=t.closest(".prod-combo");
+    if(combo&&combo.closest(".vt450-combo")){
+      syncComboHead(combo);
+      updateSlipTotal();
+    }
+    if(t.closest(".vt450-unit-row")) updateProcessPct();
+  });
+
+  /* ---------- nối action sẵn có + xuất API mở form ---------- */
+  if(typeof handleAct==="function"){
+    var origHandleAct=handleAct;
+    var wrappedHandleAct=function(act,arg,label,el){
+      if(act==="kho450-form"){
+        openSlipForm(arg); return;
+      }
+      if(act==="kho450-open"){
+        openHomeTarget(arg); return;
+      }
+      if(act==="form:stock-in"){
+        openSlipForm("nhap",arg); return;
+      }
+      if(act==="form:stock-out"){
+        openSlipForm("xuat",arg); return;
+      }
+      if(act==="form:stock-check"){
+        openSlipForm("kiem",arg); return;
+      }
+      if(act==="form:process"){
+        openProcessForm(arg); return;
+      }
+      if(act==="kho450-check-detail"){
+        checkDetail(arg); return;
+      }
+      if(act==="kho450-check-approve"){
+        decideCheck(arg,true); return;
+      }
+      if(act==="kho450-check-reject"){
+        decideCheck(arg,false); return;
+      }
+      if(act==="kho450-process-detail"){
+        processDetail(arg); return;
+      }
+      return origHandleAct(act,arg,label,el);
+    };
+    handleAct=wrappedHandleAct;
+    window.handleAct=wrappedHandleAct;
+  }
+  /* Mọi caller cũ của form nhập/xuất nhiều dòng mở form mới. */
+  window.openKhoMulti=function(kind,arg){
+    openSlipForm(kind,arg);
+  };
+  try{ openKhoMulti=window.openKhoMulti; }catch(e){}
+  window.vitotKhoOpenSlipForm=function(kind,prefill){
+    openSlipForm(kind,prefill||{});
+  };
+  window.vitotKhoOpenProcessForm=function(code){
+    openProcessForm(code||"");
+  };
+})();

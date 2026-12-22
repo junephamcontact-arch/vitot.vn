@@ -619,7 +619,7 @@ const DB4_LABEL = { ship: 'Ship–Vận đơn', kho: 'Kho', sale: 'Sale', nhan_v
 const DB4_URL = {}; for (const d of DB4_ORDER) DB4_URL[d] = cleanDbUrl(process.env[DB4_ENV[d]]);
 const DB4_TABLES = {
   ship: ['orders','order_steps','ship_claims','ship_deliveries','ship_routes','order_fees_legacy','ship_stats_orders','ship_order_history','ship_bill_photos','emergency_ship_ledger','ship_cod_deposits'],
-  kho: ['kho_slips','kho_slip_lines','kho_voids','kho_pos_confirms','pos_received_orders','pos_stock_snapshot','kho_deducted_orders','kho_deduct_review','kho_catalog','kho_standards','kho_arrivals','kho_events','kho_proposals','weigh_requests','weigh_lines','weigh_events'],
+  kho: ['kho_slips','kho_slip_lines','kho_voids','kho_pos_confirms','pos_received_orders','pos_stock_snapshot','kho_deducted_orders','kho_deduct_review','kho_catalog','kho_standards','kho_arrivals','kho_events','kho_proposals','weigh_requests','weigh_lines','weigh_events','kho_warehouses','kho_unit_thresholds'],
   sale: ['sale_reports','sale_errors','sale_attitude','sale_kpi_plans','sale_oldcust_team','sale_schedule','sale_ot','sale_programs','sale_promos','sale_capability_reviews'],
   nhan_vien: ['staff','audit_log','login_log','notifications','attendance','settings','sessions','account_devices','reminders','error_catalog','emergency_ledger','push_subscriptions']
 };
@@ -1093,7 +1093,19 @@ const KHO_PG_DDL = [
   `CREATE TABLE IF NOT EXISTS kho_arrivals (
      key text PRIMARY KEY, data jsonb NOT NULL DEFAULT '{}')`,
   `CREATE TABLE IF NOT EXISTS kho_events (
-     id bigserial PRIMARY KEY, seq bigint NOT NULL DEFAULT 0, data jsonb NOT NULL DEFAULT '{}')`
+     id bigserial PRIMARY KEY, seq bigint NOT NULL DEFAULT 0, data jsonb NOT NULL DEFAULT '{}')`,
+  /* 22/12/2026 (đặc tả phòng Kho Mục 5/8): kho/địa chỉ kho + ngưỡng
+     sắp hết theo ĐVT. Chưa đặt ngưỡng = KHÔNG sắp hết (June bỏ mặc
+     định tự thêm — không seed ngưỡng nào). */
+  `CREATE TABLE IF NOT EXISTS kho_warehouses (
+     id bigserial PRIMARY KEY, name text NOT NULL UNIQUE,
+     address text NOT NULL DEFAULT '', active boolean NOT NULL DEFAULT true,
+     created_by text NOT NULL DEFAULT '', created_at_text text NOT NULL DEFAULT '',
+     created_at timestamptz NOT NULL DEFAULT now())`,
+  `CREATE TABLE IF NOT EXISTS kho_unit_thresholds (
+     unit text PRIMARY KEY, threshold numeric NOT NULL,
+     updated_by text NOT NULL DEFAULT '', updated_at_text text NOT NULL DEFAULT '',
+     updated_at timestamptz NOT NULL DEFAULT now())`
 ];
 let khoSchemaReady = false, khoSchemaFlight = null;
 async function dbEnsureKhoSchema() {
@@ -1569,10 +1581,10 @@ function weighCfg() {
   const c = getSettingJson('weigh_cfg', {}) || {};
   const num = (v, d, lo, hi) => { const n = Number(v); return Number.isFinite(n) && n >= lo && n <= hi ? n : d; };
   return {
-    /* v3.141226.58 (June chốt 14/12/2026): Giữ giỏ = 0 nghĩa là
-       KHÔNG giới hạn — hàng cân xong không tự hết hạn/tự hủy.
-       Số dương bao lâu tùy ý (chỉ trần kỹ thuật 100 năm). */
-    holdMinutes: num(c.holdMinutes, 5, 0, WEIGH_HOLD_MAX_MINUTES),
+    /* 22/12/2026: June BỎ giữ tạm tự nhả — hàng đã cân giữ tồn khả
+       dụng tới khi Sale chủ phiếu bấm Mua hàng/Hủy mua, không hết
+       hạn tự nhả bất kể cấu hình cũ còn lưu. */
+    holdMinutes: 0,
     remindSec: num(c.remindSec, 15, 3, 600),
     speakerAlertMin: num(c.speakerAlertMin, 3, 0.01, 240)
   };
@@ -1963,11 +1975,8 @@ async function weighListRows(range) {
     };
   });
 }
-/* Quét ngoại lệ chạy mỗi lần đọc danh sách + trước thao tác chốt:
-   (1) dòng Đã cân quá hạn giữ → tự hủy "hết thời gian giữ", báo Kho
-       trả hàng + Sale; (2) nhắc Sale trước hạn 1 phút (1 lần);
-   (3) đơn POS đã hủy mà dòng đã trừ qua cân → hoàn kho tự động kèm
-       vết (phiếu nhập hoàn). Không chặn luồng khi quét lỗi. */
+/* Quét ngoại lệ: đơn POS đã hủy mà dòng đã trừ qua cân → hoàn kho
+   tự động kèm vết. Dòng Đã cân KHÔNG tự hết hạn/nhả giữ (22/12). */
 let weighSweepFlight = null, weighSweepAt = 0;
 const weighAdminCancelLocks = new Set();
 const weighSaleCancelLocks = new Set(); /* v122: chống Sale bấm hủy cùng dòng hai lượt song song */ /* v3.63: chống Admin bấm hủy cùng phiếu hai lượt song song */
@@ -1981,28 +1990,7 @@ async function weighSweep() {
     await dbEnsureWeighSchema();
     const now = Date.now();
     const cfg = weighCfg();
-    const weighed = (await dbQuery(
-      `SELECT l.*, r.code AS req_code, r.sale_name, r.pos_order_id FROM weigh_lines l
-         JOIN weigh_requests r ON r.id = l.request_id WHERE r.deleted_ms=0 AND l.status = 'weighed' ORDER BY l.id`)).rows;
-    for (const l of weighed) {
-      /* v3.57: Giữ giỏ = 0 là không giới hạn — kể cả dòng cân từ
-         trước khi đổi sang 0 cũng không tự hủy/nhắc hết hạn. */
-      if (cfg.holdMinutes === 0) continue;
-      const holdUntil = Number(l.hold_until_ms) || 0;
-      if (holdUntil && now > holdUntil) {
-        const upd = await dbQuery(
-          `UPDATE weigh_lines SET status='cancelled', cancel_reason='hết thời gian giữ', cancelled_by='Hệ thống', cancelled_at_text=$2
-            WHERE id=$1 AND status='weighed' RETURNING id`, [l.id, nowText()]);
-        if (upd.rows.length) {
-          await weighEvent(l.req_code, l.id, 'Tự hủy hết thời gian giữ', null, `${l.product_name} · ${weighActualDiffText(l)} — phiếu ${l.req_code}`);
-          await weighNotify(weighStaffNames('kho'), `Cân hàng: dòng ${l.product_name} (${weighActualDiffText(l)}) của phiếu ${l.req_code} đã hết thời gian giữ giỏ — Kho trả hàng từ giỏ riêng về tủ giúp nhé.`);
-          await weighNotify([l.sale_name], `Cân hàng: dòng ${l.product_name} (${weighRequestedText(l)}) của phiếu ${l.req_code} đã tự hủy vì hết thời gian giữ (${cfg.holdMinutes} phút). Muốn cân tiếp thì tạo phiếu mới nhé.`);
-        }
-      } else if (holdUntil && !l.remind_sent && holdUntil - now <= 60000) {
-        await dbQuery('UPDATE weigh_lines SET remind_sent=true WHERE id=$1', [l.id]);
-        await weighNotify([l.sale_name], `Cân hàng: dòng ${l.product_name} (${weighActualDiffText(l)}) của phiếu ${l.req_code} sắp hết thời gian giữ giỏ (dưới 1 phút) — xác nhận lấy ngay nếu khách chốt nhé.`);
-      }
-    }
+    /* 22/12: không quét hết hạn giữ cân (không tự nhả). */
     /* Hoàn kho tự động khi đơn POS bị hủy sau khi đã trừ qua cân. */
     const ordered = (await dbQuery(
       `SELECT l.*, r.code AS req_code, r.sale_name, r.pos_order_id FROM weigh_lines l
@@ -4010,7 +3998,7 @@ async function pgImportSettings() {
 const KHO_PG_SLIP_HEADERS = {
   in: ['Mã phiếu', 'Kho', 'Nhà cung cấp', 'Thời gian tạo', 'Ngày dự kiến về', 'Tên sản phẩm', 'Mã mẫu', 'Số lượng', 'ĐVT', 'Người tạo', 'Ghi chú', 'Ảnh chứng từ', 'Mã sản phẩm'],
   out: ['Mã phiếu xuất', 'Kho', 'Loại xuất', 'Người nhận', 'Thời gian', 'Tên sản phẩm', 'Mã mẫu', 'Số lượng', 'ĐVT', 'Ghi chú', 'Người tạo', '', '', '', 'Ảnh chứng từ'],
-  check: ['Mã phiếu kiểm', 'Kho', 'Thời gian', 'Mã mẫu', 'Tên sản phẩm', 'Tồn hệ thống', 'Số đếm thực tế', '', 'Ghi chú', 'Người tạo'],
+  check: ['Mã phiếu kiểm', 'Kho', 'Thời gian', 'Mã mẫu', 'Tên sản phẩm', 'Tồn hệ thống', 'Số đếm thực tế', 'Chênh lệch', 'Ghi chú', 'Người tạo', 'Trạng thái', '', 'ĐVT', 'Ảnh chứng từ', 'Duyệt kiểm', 'Người duyệt', 'Giờ duyệt', 'Lý do từ chối', 'Nhà cung cấp'],
   process: ['Mã phiếu CB', 'Kho', 'Thời gian', 'Mã mẫu', 'Nguyên liệu', 'SL vào', 'Mã TP', 'Thành phẩm', 'SL thành phẩm', 'Dùng được', 'Hủy', '', '', '', '', 'Ghi chú', 'Người tạo', '', 'Công đoạn', 'ĐVT nguyên liệu', 'Sau công đoạn', 'Dư', 'ĐVT thành phẩm', 'Lý do hủy', 'Ảnh hủy', 'Mở rộng'],
   recon: ['Mã phiên đối soát', 'Kho', 'Thời gian', 'Người tạo', 'Mã đơn', '', '', 'Đã quét', 'Cảnh báo']
 };
@@ -4090,7 +4078,7 @@ function khoPgHeadOf(type, r) {
   const base = { warehouse: g(1), createdText: '', creatorName: '', supplier: '', expectedDate: '', exportType: '', recipient: '', note: '', stage: '', prevSlipCode: '', photos: [] };
   if (type === 'in') { base.createdText = opTimeText(r[3]); base.supplier = g(2); base.expectedDate = g(4); base.creatorName = g(9); base.photos = parseSlipPhotos(r[11]); }
   else if (type === 'out') { base.exportType = g(2); base.recipient = g(3); base.createdText = opTimeText(r[4]); base.note = g(9); base.creatorName = g(10); base.photos = parseSlipPhotos(r[14]); }
-  else if (type === 'check') { base.createdText = opTimeText(r[2]); base.note = g(8); base.creatorName = g(9); }
+  else if (type === 'check') { base.createdText = opTimeText(r[2]); base.note = g(8); base.creatorName = g(9); base.photos = parseSlipPhotos(r[13]); base.supplier = g(18); }
   else if (type === 'process') { base.createdText = opTimeText(r[2]); base.note = g(15); base.creatorName = g(16); base.stage = g(18); base.prevSlipCode = parseProcExt(r[25]).prev || ''; }
   else if (type === 'recon') { base.createdText = opTimeText(r[2]); base.creatorName = g(3); }
   return base;
@@ -4099,7 +4087,7 @@ function khoPgLineOf(type, r) {
   const g = i => String(r && r[i] != null ? r[i] : '');
   if (type === 'in') return { name: g(5), sampleCode: g(6), sku: g(12), qty: numVN(r[7]), unit: g(8), systemStock: null, counted: null, data: { kg: numVN(r[13]), bi: numVN(r[14]), unitPrice: numVN(r[15]), total: numVN(r[16]) } };
   if (type === 'out') return { name: g(5), sampleCode: g(6), sku: '', qty: numVN(r[7]), unit: g(8), systemStock: null, counted: null, data: {} };
-  if (type === 'check') return { name: g(4), sampleCode: g(3), sku: '', qty: null, unit: '', systemStock: numVN(r[5]), counted: numVN(r[6]), data: {} };
+  if (type === 'check') return { name: g(4), sampleCode: g(3), sku: '', qty: null, unit: g(12), systemStock: numVN(r[5]), counted: numVN(r[6]), data: { variance: numVN(r[7]), checkStatus: g(14), decidedBy: g(15), decidedAt: g(16), rejectReason: g(17) } };
   if (type === 'process') { const p = parseProcLine(r); return { name: p.name || '', sampleCode: p.sampleCode || '', sku: p.finishedSku || '', qty: p.inputQty != null ? p.inputQty : null, unit: p.inputUnit || '', systemStock: null, counted: null, data: p }; }
   return { name: g(4), sampleCode: '', sku: '', qty: null, unit: '', systemStock: null, counted: null, data: /đã quét/i.test(g(7)) ? { code: g(4), warning: g(8) } : {} };
 }
@@ -6137,13 +6125,26 @@ const DRIVE_CATEGORY_DEFS = {
   bill: { name: 'Ảnh bill', label: 'Ảnh bill' },
   weigh: { name: 'Ảnh cân', label: 'Ảnh cân' },
   kho: { name: 'Ảnh kho', label: 'Ảnh kho' },
+  /* 22/12/2026: ảnh Kho riêng từng loại (nhập/xuất/kiểm/chế biến);
+     'kho' cũ giữ cho ảnh lịch sử, không di chuyển file cũ. */
+  'kho-nhap': { name: 'Ảnh nhập hàng', label: 'Ảnh nhập hàng' },
+  'kho-xuat': { name: 'Ảnh xuất hàng', label: 'Ảnh xuất hàng' },
+  'kho-kiem': { name: 'Ảnh kiểm hàng', label: 'Ảnh kiểm hàng' },
+  'kho-che-bien': { name: 'Ảnh chế biến', label: 'Ảnh chế biến' },
   'sale-promo': { name: 'Chương trình Sale', label: 'Ảnh chương trình Sale' },
   improvement: { name: 'Đóng góp', label: 'Ảnh đóng góp cải tiến' }
 };
 const PHOTO_FOLDER_DEFS = {
-  'kho-inbound': { name: 'Ảnh kho', label: 'Ảnh phiếu nhập kho', category: 'kho' },
-  'kho-outbound': { name: 'Ảnh kho', label: 'Ảnh phiếu xuất kho', category: 'kho' },
-  'kho-processing-discard': { name: 'Ảnh kho', label: 'Ảnh hủy chế biến', category: 'kho' },
+  'kho-inbound': { name: 'Ảnh nhập hàng', label: 'Ảnh phiếu nhập kho', category: 'kho-nhap' },
+  'kho-outbound': { name: 'Ảnh xuất hàng', label: 'Ảnh phiếu xuất kho', category: 'kho-xuat' },
+  'kho-check': { name: 'Ảnh kiểm hàng', label: 'Ảnh phiếu kiểm kho', category: 'kho-kiem' },
+  'kho-processing': { name: 'Ảnh chế biến', label: 'Ảnh chế biến', category: 'kho-che-bien' },
+  'kho-processing-discard': { name: 'Ảnh chế biến', label: 'Ảnh hủy chế biến', category: 'kho-che-bien' },
+  nhap: { name: 'Ảnh nhập hàng', label: 'Ảnh phiếu nhập kho', category: 'kho-nhap' },
+  xuat: { name: 'Ảnh xuất hàng', label: 'Ảnh phiếu xuất kho', category: 'kho-xuat' },
+  kiem: { name: 'Ảnh kiểm hàng', label: 'Ảnh phiếu kiểm kho', category: 'kho-kiem' },
+  'che-bien': { name: 'Ảnh chế biến', label: 'Ảnh chế biến', category: 'kho-che-bien' },
+  can: { name: 'Ảnh cân', label: 'Ảnh cân hàng', category: 'weigh' },
   'weigh': { name: 'Ảnh cân', label: 'Ảnh cân hàng', category: 'weigh' },
   'ship-bill': { name: 'Ảnh bill', label: 'Ảnh bill ship', category: 'bill' },
   'delivery': { name: 'Ảnh bill', label: 'Ảnh giao hàng', category: 'bill' },
@@ -6486,8 +6487,8 @@ function canUploadDriveCategory(u, category) {
     || ['ship-pos','ship-history','vandon','emergency-cod'].some(f => canDo(u, f));
   if (category === 'weigh') return ['kho','sale'].includes(u.dept)
     || ['kho-processing','kho-inbound','kho-outbound','sale-programs'].some(f => canDo(u, f));
-  if (category === 'kho') return u.dept === 'kho'
-    || ['kho-inbound','kho-outbound','kho-processing','kho-history'].some(f => canDo(u, f));
+  if (category === 'kho' || String(category).startsWith('kho-')) return u.dept === 'kho'
+    || ['kho-inbound','kho-outbound','kho-stocktake','kho-processing','kho-history'].some(f => canDo(u, f));
   return false;
 }
 
@@ -7441,6 +7442,89 @@ const KHO_REQUIRED_UNITS = ['Khối lượng', 'Hộp', 'Con', 'Gói', 'Khay', '
 const KHO_DEFAULT_UNITS = [...KHO_REQUIRED_UNITS, 'Kg', 'Lọ', 'Túi', 'Thùng', 'Cái', 'Lít'];
 const KHO_UNIT_SEED = ['kg', 'con', 'hộp', 'gói', 'khay', 'chai', 'bao', 'thùng', 'cái', 'lít', 'túi', 'lọ', 'set 10 con', 'Khối lượng'];
 const KHO_DEFAULT_WAREHOUSE = 'Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân';
+/* ---- 22/12/2026: vai Kho cho cấu hình/duyệt (đặc tả phòng Kho) ----
+   Quản lí kho nhận diện từ hồ sơ hiện có: bộ phận Kho + vai trò
+   quản lí/quản lý/giám sát/trưởng kho; đóng gói (không kèm vai quản
+   lí) KHÔNG được thêm kho/ĐVT/ngưỡng. Kế toán gồm 3 bộ phận kế toán
+   hoặc vai trò chứa "kế toán". Admin/Giám đốc dùng isAdmin/isDirector. */
+function isKhoManagerU(u) {
+  if (!u || u.dept !== 'kho') return false;
+  const t = vhLocNormText(String(u.role || '') + ' ' + String(u.boPhan || ''));
+  const mgr = /quan li|quan ly|giam sat|truong kho/.test(t);
+  if (/dong goi/.test(t) && !mgr) return false;
+  return mgr;
+}
+function isAccountantU(u) {
+  if (!u) return false;
+  if (['ketoan', 'ketoanth', 'ketoannb'].includes(u.dept)) return true;
+  return /ke toan/.test(vhLocNormText(String(u.role || '') + ' ' + String(u.boPhan || '')));
+}
+function canKhoConfigU(u) { return isAdmin(u) || isDirector(u) || isKhoManagerU(u); }
+function canKhoApproveU(u) { return isAdmin(u) || isDirector(u) || isAccountantU(u); }
+async function khoWarehousesDb() {
+  if (!deptEnvConfigured('kho')) return [];
+  await dbEnsureKhoSchema();
+  const rows = (await dbQuery("SELECT id, name, address, created_by, created_at_text FROM kho_warehouses WHERE active = true ORDER BY id", [], 'kho')).rows;
+  return rows.map(r => ({ id: Number(r.id), name: String(r.name || ''), address: String(r.address || ''), createdBy: String(r.created_by || ''), createdAt: String(r.created_at_text || '') }));
+}
+async function khoThresholdsDb() {
+  if (!deptEnvConfigured('kho')) return [];
+  await dbEnsureKhoSchema();
+  const rows = (await dbQuery('SELECT unit, threshold, updated_by, updated_at_text FROM kho_unit_thresholds ORDER BY unit', [], 'kho')).rows;
+  return rows.map(r => ({ unit: String(r.unit || ''), threshold: r.threshold == null ? null : Number(r.threshold), updatedBy: String(r.updated_by || ''), updatedAt: String(r.updated_at_text || '') }));
+}
+/* Giữ tạm sau cân (22/12): dòng ĐÃ CÂN chưa Mua (ordered)/chưa Hủy
+   (cancelled) giữ tồn khả dụng, KHÔNG hết hạn tự nhả. Trả Map
+   entryKeyOf(kho, mã canon, tên) -> heldQty (kg). */
+function khoThresholdOf(thMap, unit) {
+  const k = normUnitKey(unit);
+  if (thMap.has(k)) return thMap.get(k);
+  if (k === 'kg' && thMap.has('khối lượng')) return thMap.get('khối lượng');
+  if (k === 'khối lượng' && thMap.has('kg')) return thMap.get('kg');
+  return null;
+}
+async function khoHeldQtyMap() {
+  const map = new Map();
+  if (!deptEnvConfigured('kho')) return map;
+  try {
+    await dbEnsureWeighSchema();
+    const rows = (await dbQuery(
+      `SELECT l.warehouse, l.product_code, l.sample_code, l.product_name, COALESCE(SUM(l.qty),0) AS held
+         FROM weigh_lines l JOIN weigh_requests r ON r.id = l.request_id
+        WHERE l.status = 'weighed' AND r.deleted_ms = 0 AND r.cancelled_ms = 0
+        GROUP BY l.warehouse, l.product_code, l.sample_code, l.product_name`, [], 'kho')).rows;
+    const canon = buildCanon();
+    for (const r of rows) {
+      const raw = String(r.sample_code || r.product_code || '').trim();
+      const code = canon.get(raw) || raw;
+      const k = entryKeyOf(r.warehouse || '', code, r.product_name || '');
+      map.set(k, round3((map.get(k) || 0) + (Number(r.held) || 0)));
+    }
+  } catch (e) { console.error('Đọc giữ tạm cân lỗi (heldQty=0):', e.message); }
+  return map;
+}
+/* Chặn sản phẩm ngoài danh mục POS snapshot (22/12): chỉ chặn khi
+   snapshot CÓ dữ liệu; khớp mã (SKU/mã mẫu) hoặc tên chuẩn hoá. */
+function khoPosCatalogBlock(lines) {
+  const items = state.posSyncStockItems || [];
+  if (!items.length) return null;
+  const codes = new Set(), names = new Set();
+  for (const i of items) {
+    if (i.sku) codes.add(String(i.sku).trim());
+    if (i.sampleCode) codes.add(String(i.sampleCode).trim());
+    names.add(normProdName(productLabel(i, null)));
+    if (i.name) names.add(normProdName(i.name));
+  }
+  for (const l of lines || []) {
+    const name = String((l && l.name) || '').trim();
+    if (!name) continue;
+    const code = String((l && (l.sampleCode || l.sku || l.code)) || '').trim();
+    if (code && codes.has(code)) continue;
+    if (names.has(normProdName(name))) continue;
+    return `Sản phẩm "${name}" không có trong danh mục POS — báo quản lí thêm trên POS trước. Phiếu chưa được lưu.`;
+  }
+  return null;
+}
 async function khoUnitsNeonList(seed) {
   await dbEnsureKhoSchema();
   let rows = (await dbQuery("SELECT id, name, sort_order FROM kho_catalog WHERE kind = 'dvt' ORDER BY sort_order, id", [], 'kho')).rows;
@@ -7770,10 +7854,11 @@ function buildKhoSlips(tables) {
     ? { createdAt: opTimeText(r[4]), dateKey: parseDateKey(opTimeText(r[4])), creatorName: r[10] || '', warehouse: r[1] || '', exportType: r[2] || '', recipient: r[3] || '', note: r[9] || '', photos: parseSlipPhotos(r[14]) }
     : { name: r[5] || '', sampleCode: r[6] || '', qty: numVN(r[7]), unit: r[8] || '', note: '' });
   group(tables[KHO_TABS.check], 'check', (r, head) => head
-    ? { createdAt: opTimeText(r[2]), dateKey: parseDateKey(opTimeText(r[2])), creatorName: r[9] || '', warehouse: r[1] || '', note: r[8] || '' }
-    : (() => { const ss = numVN(r[5]), c = numVN(r[6]), v = round3(c - ss); return { sampleCode: r[3] || '', name: r[4] || '', systemStock: ss, counted: c, variance: v, matchStatus: v === 0 ? 'Khớp' : (v > 0 ? 'Thừa' : 'Thiếu'), refPresent: String(r[5] == null ? '' : r[5]).trim() !== '' }; })());
+    ? { createdAt: opTimeText(r[2]), dateKey: parseDateKey(opTimeText(r[2])), creatorName: r[9] || '', warehouse: r[1] || '', note: r[8] || '', photos: parseSlipPhotos(r[13]), supplier: String(r[18] || ''),
+        checkStatus: String(r[14] || ''), approvalStatus: String(r[14] || ''), decidedBy: String(r[15] || ''), decidedAt: String(r[16] || ''), rejectReason: String(r[17] || '') }
+    : (() => { const ss = numVN(r[5]), c = numVN(r[6]), v = round3(c - ss); return { sampleCode: r[3] || '', name: r[4] || '', systemStock: ss, counted: c, variance: v, unit: String(r[12] || ''), matchStatus: v === 0 ? 'Khớp' : (v > 0 ? 'Thừa' : 'Thiếu'), refPresent: String(r[5] == null ? '' : r[5]).trim() !== '' }; })());
   group(tables[KHO_TABS.process], 'process', (r, head) => head
-    ? { createdAt: opTimeText(r[2]), dateKey: parseDateKey(opTimeText(r[2])), creatorName: r[16] || '', warehouse: r[1] || '', note: r[15] || '', stage: String(r[18] || '').trim(), prevSlip: parseProcExt(r[25]).prev || '' }
+    ? { createdAt: opTimeText(r[2]), dateKey: parseDateKey(opTimeText(r[2])), creatorName: r[16] || '', warehouse: r[1] || '', note: r[15] || '', stage: String(r[18] || '').trim(), prevSlip: parseProcExt(r[25]).prev || '', photos: Array.isArray(parseProcExt(r[25]).photos) ? parseProcExt(r[25]).photos : [] }
     : parseProcLine(r));
   group(tables[KHO_TABS.recon], 'recon', (r, head) => head
     ? { createdAt: opTimeText(r[2]), dateKey: parseDateKey(opTimeText(r[2])), creatorName: r[3] || '', warehouse: r[1] || '' }
@@ -8008,16 +8093,32 @@ function computeLedgerReplay() {
       if (l.voided) continue; /* .64: dòng kiểm đã HỦY không vào sổ kiểm kê */
       const c = canonCode(String(l.sampleCode || '').trim());
       const k = entryKeyOf(wh, c, l.name);
-      const e = map.get(k);
-      const replayBook = e ? e.stock : 0;
+      const e0 = map.get(k);
+      const replayBook = e0 ? e0.stock : 0;
       const book = (s.manual && l.refPresent) ? (Number(l.systemStock) || 0) : replayBook;
       const counted = Number(l.counted) || 0;
+      /* 22/12: kiểm CHỜ DUYỆT không đổi tồn; Kế toán/Giám đốc/Admin
+         DUYỆT mới điều chỉnh tồn đúng chênh lệch đã lưu theo dòng
+         (đếm − tồn sổ lúc lưu). Phiếu kiểm cũ (không trạng thái) và
+         phiếu bị từ chối giữ nguyên delta 0 như trước. */
+      const approved = String(s.checkStatus || '') === 'approved';
+      const delta = approved ? round3(counted - (Number(l.systemStock) || 0)) : 0;
+      let bal = replayBook;
+      if (approved && delta !== 0) {
+        const e = entry(wh, l.sampleCode, l.name, l.unit || '');
+        e.stock = round3(e.stock + delta);
+        if (delta > 0) e.totalIn = round3(e.totalIn + delta); else e.totalOut = round3(e.totalOut - delta);
+        e.fromInbound = true;
+        touchMove(e);
+        bal = e.stock;
+      }
       checkLines.push({
         slipCode: s.code, at: s.createdAt || '', timeKey: tk, dateKey: s.dateKey || '', user: s.creatorName || '',
-        warehouse: wh, code: c, name: dispProdName(l.name), unit: (e && e.unit) || '',
-        counted, book, varBook: round3(counted - book), manual: !!s.manual
+        warehouse: wh, code: c, name: dispProdName(l.name), unit: l.unit || (e0 && e0.unit) || '',
+        counted, book, varBook: round3(counted - book), manual: !!s.manual,
+        checkStatus: String(s.checkStatus || ''), delta
       });
-      pushEvent(k, { at: s.createdAt || '', timeKey: tk, type: 'kiem', code: s.code, by: s.creatorName || '', delta: 0, balanceAfter: replayBook, counted, book });
+      pushEvent(k, { at: s.createdAt || '', timeKey: tk, type: 'kiem', code: s.code, by: s.creatorName || '', delta, balanceAfter: bal, counted, book });
     }
     else if (s.type === 'process') for (const l of s.lines || []) {
       if (l.voided) continue; /* .64: dòng chế biến đã HỦY không trừ nguyên liệu / không cộng thành phẩm */
@@ -22092,7 +22193,7 @@ async function api(req, res, url) {
       else {
         const rawW = getSettingJson('weigh_cfg', {});
         const cfg = { ...(rawW && typeof rawW === 'object' && !Array.isArray(rawW) ? rawW : {}),
-          holdMinutes: Math.min(n, WEIGH_HOLD_MAX_MINUTES) };
+          holdMinutes: 0 }; /* 22/12: không giữ tạm tự nhả, bỏ qua giá trị gửi lên */
         await save('weigh_cfg', async () => {
           await setSettingJson('weigh_cfg', cfg); weighTouch();
           /* Như /api/weigh/config: đổi sang số dương thì dòng đang giữ
@@ -22641,7 +22742,7 @@ async function api(req, res, url) {
         return send(res, 200, { ok: true, emergency: true, kc: rec.id, code, lineId: String(b.lineId), qty });
       }
       if (p === '/api/weigh/line/confirm') {
-        if (user.dept !== 'sale' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Sale chủ phiếu mới xác nhận lấy hàng cân.' });
+        if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale chủ phiếu mới bấm Mua hàng được.' });
         const rec = await emergencyRecord({ dept: 'sale', action: 'weigh-confirm', user, objectId: code,
           payload: { code, lineId: String(b.lineId || ''), posOrderId: String(b.posOrderId || ''), clientOpId: b.clientOpId || '' } });
         return send(res, 200, { ok: true, emergency: true, kc: rec.id, code });
@@ -23616,10 +23717,14 @@ async function adminRevFlows(tk) {
     } catch (e) { return send(res, 503, { error: 'Chưa đọc được ĐVT tính từ Neon Kho: ' + e.message }); }
   }
   if (p === '/api/kho/units-config' && method === 'POST') {
-    if (!isDriveAdminUser(user) && !canAct(user, 'settings-khocat'))
-      return send(res, 403, { error: 'Chỉ Admin cấu hình ĐVT tính.' });
     const b = await readBody(req);
     const action = String(b.action || '').trim();
+    /* 22/12: Admin/Giám đốc/Quản lí kho THÊM ĐVT; sửa/xóa giữ cổng cũ. */
+    if (action === 'add') {
+      if (!canKhoConfigU(user) && !canAct(user, 'settings-khocat'))
+        return send(res, 403, { error: 'Chỉ Admin/Giám đốc/Quản lí kho mới thêm ĐVT được.' });
+    } else if (!isDriveAdminUser(user) && !canAct(user, 'settings-khocat'))
+      return send(res, 403, { error: 'Chỉ Admin cấu hình ĐVT tính.' });
     const clean = v => String(v || '').trim().replace(/\s+/g, ' ');
     try {
       const before = await khoUnitsNeonList(true);
@@ -23656,12 +23761,14 @@ async function adminRevFlows(tk) {
      kho có quyền thao tác nhập hàng; Admin chỉ kiểm soát nên không
      dùng đường này (Admin quản danh mục ở Cài đặt Kho như cũ). */
   if (p === '/api/kho/units' && method === 'POST') {
-    if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát số liệu — thêm ĐVT là việc của nhân viên kho, hoặc quản danh mục ở Cài đặt Kho.' });
-    if (!needAct(req, res, 'kho-inbound')) return;
+    /* 22/12: mở thêm ĐVT cho Admin/Giám đốc/Quản lí kho; nhân viên
+       kho có quyền nhập hàng giữ đường cũ (thêm ngay trong form). */
+    if (!canKhoConfigU(user) && !canAct(user, 'kho-inbound'))
+      return send(res, 403, { error: 'Chỉ Admin/Giám đốc/Quản lí kho (hoặc nhân viên kho nhập hàng) mới thêm ĐVT được.' });
     try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
     const b = await readBody(req);
     try {
-      const r = await addKhoUnit(b.unit);
+      const r = await addKhoUnit(b.unit || b.name);
       if (r.created) audit(req, user, 'Thêm đơn vị tính Kho', r.unit);
       return send(res, 200, { ok: true, unit: r.unit, units: r.units, created: r.created });
     } catch (e) { return send(res, 400, { error: e.message }); }
@@ -23732,7 +23839,7 @@ async function adminRevFlows(tk) {
       return send(res, 400, { error: 'Ảnh quá lớn (tối đa 2,5MB). Hãy chụp/chọn ảnh nhỏ hơn.' });
     const np = nowParts();
     const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
-    const prefix = { bill: 'ANH-BILL', weigh: 'ANH-CAN', kho: 'ANH-KHO', 'sale-promo': 'CHUONG-TRINH-SALE', improvement: 'DONG-GOP' }[category];
+    const prefix = { bill: 'ANH-BILL', weigh: 'ANH-CAN', kho: 'ANH-KHO', 'kho-nhap': 'NHAP-KHO', 'kho-xuat': 'XUAT-KHO', 'kho-kiem': 'KIEM-KHO', 'kho-che-bien': 'CHE-BIEN', 'sale-promo': 'CHUONG-TRINH-SALE', improvement: 'DONG-GOP' }[category] || 'ANH';
     const ref = String(b.ref || '').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
     const name = `${prefix}${ref ? '_' + ref : ''}_${np.year}${np.month}${np.day}-${np.hour}${np.minute}${np.second}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
     try {
@@ -23799,14 +23906,14 @@ async function adminRevFlows(tk) {
       }
       allowed = allowed || ['kho','sale','vandon','thungan'].includes(user.dept)
         || ['kho-history','kho-processing','sale-programs'].some(f => canDo(user, f));
-    } else if (category === 'kho') {
+    } else if (category === 'kho' || String(category).startsWith('kho-')) {
       if (!found) {
         await refreshKho(false);
         found = state.khoSlips.some(sl => (sl.photos || []).some(ph => String(ph.fileId || '') === fileId)
           || (sl.lines || []).some(l => String(l.discardPhotoFileId || '') === fileId));
       }
       allowed = allowed || user.dept === 'kho'
-        || ['kho-history','kho-calendar','kho-inbound','kho-outbound','kho-processing'].some(f => canDo(user, f));
+        || ['kho-history','kho-calendar','kho-inbound','kho-outbound','kho-stocktake','kho-processing'].some(f => canDo(user, f)) || canKhoApproveU(user);
     } else if (category === 'improvement') {
       allowed = true; /* mọi nhân viên đã đăng nhập xem ảnh đóng góp */
     }
@@ -23826,9 +23933,18 @@ async function adminRevFlows(tk) {
      webViewLink } để client gắn vào dòng phiếu khi tạo phiếu; server tạo
      phiếu kiểm tra lại fileId + link này trước khi lưu. */
   if (p === '/api/kho/photo' && method === 'POST') {
-    if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát số liệu — tải ảnh hủy là việc của nhân viên kho.' });
-    if (!needAct(req, res, 'kho-processing')) return;
+    if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát số liệu — tải ảnh phiếu là việc của nhân viên kho.' });
     const b = await readBody(req);
+    /* 22/12: kind nhap/xuat/kiem/che-bien -> thư mục Drive riêng
+       từng loại; không gửi kind = ảnh hủy chế biến như cũ. */
+    const kindMap = { nhap: ['kho-inbound', 'kho-inbound', 'NHAP-KHO'], in: ['kho-inbound', 'kho-inbound', 'NHAP-KHO'],
+      xuat: ['kho-outbound', 'kho-outbound', 'XUAT-KHO'], out: ['kho-outbound', 'kho-outbound', 'XUAT-KHO'],
+      kiem: ['kho-check', 'kho-stocktake', 'KIEM-KHO'], check: ['kho-check', 'kho-stocktake', 'KIEM-KHO'],
+      'che-bien': ['kho-processing', 'kho-processing', 'CHE-BIEN'], process: ['kho-processing', 'kho-processing', 'CHE-BIEN'],
+      can: ['weigh', 'weigh', 'ANH-CAN'], weigh: ['weigh', 'weigh', 'ANH-CAN'] };
+    const kindRaw = String(b.kind || url.searchParams.get('kind') || '').trim();
+    const kindDef = kindMap[kindRaw] || ['kho-processing-discard', 'kho-processing', 'HUY-CHE-BIEN'];
+    if (!needAct(req, res, kindDef[1])) return;
     const m = String(b.dataUrl || '').match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
     if (!m) return send(res, 400, { error: 'Ảnh không đúng định dạng (cần ảnh dạng data URL base64).' });
     const mime = m[1].toLowerCase();
@@ -23838,13 +23954,13 @@ async function adminRevFlows(tk) {
     if (buf.length > 2.5 * 1024 * 1024) return send(res, 400, { error: 'Ảnh quá lớn (tối đa 2,5MB). Hãy chụp lại hoặc để app nén nhỏ hơn.' });
     const np = nowParts();
     const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
-    const name = `HUY-CHE-BIEN_${np.year}${np.month}${np.day}-${np.hour}${np.minute}${np.second}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
+    const name = `${kindDef[2]}_${np.year}${np.month}${np.day}-${np.hour}${np.minute}${np.second}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
     try {
-      const folderId = await ensurePhotoFolderId('kho-processing-discard');
+      const folderId = await ensurePhotoFolderId(kindDef[0]);
       const up = await uploadToDrive({ name, mimeType: mime, buffer: buf, folderId });
       if (!up.id || !up.webViewLink) throw new Error('Drive không trả về thông tin file.');
-      audit(req, user, 'Tải ảnh bằng chứng hủy (chế biến)', name);
-      return send(res, 200, { ok: true, fileId: up.id, webViewLink: up.webViewLink, folderKind: 'kho-processing-discard', folderId, folderName: PHOTO_FOLDER_DEFS['kho-processing-discard'].name });
+      audit(req, user, 'Tải ảnh Kho (' + (kindRaw || 'hủy chế biến') + ')', name);
+      return send(res, 200, { ok: true, kind: kindRaw || 'che-bien', fileId: up.id, webViewLink: up.webViewLink, folderKind: kindDef[0], category: PHOTO_FOLDER_DEFS[kindDef[0]].category, folderId, folderName: PHOTO_FOLDER_DEFS[kindDef[0]].name });
     } catch (e) { return send(res, 400, { error: 'Tải ảnh lên Google Drive thất bại: ' + e.message }); }
   }
   /* Tải ẢNH CHỨNG TỪ của phiếu NHẬP / XUẤT lên Drive (v1.291126.53):
@@ -23858,8 +23974,9 @@ async function adminRevFlows(tk) {
      ghi Sheet (xem slipPhotoCell). */
   if (p === '/api/kho/slip-photo' && method === 'POST') {
     if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát số liệu — tải ảnh phiếu là việc của nhân viên kho.' });
-    const kind = String(url.searchParams.get('kind') || 'in').trim() === 'out' ? 'out' : 'in';
-    if (!needAct(req, res, kind === 'out' ? 'kho-outbound' : 'kho-inbound')) return;
+    const kindRaw2 = String(url.searchParams.get('kind') || 'in').trim();
+    const kind = ({ in: 'in', nhap: 'in', out: 'out', xuat: 'out', check: 'check', kiem: 'check', process: 'process', 'che-bien': 'process' })[kindRaw2] || 'in';
+    if (!needAct(req, res, { in: 'kho-inbound', out: 'kho-outbound', check: 'kho-stocktake', process: 'kho-processing' }[kind])) return;
     const b = await readBody(req);
     const m = String(b.dataUrl || '').match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
     if (!m) return send(res, 400, { error: 'Ảnh không đúng định dạng (cần ảnh dạng data URL base64).' });
@@ -23870,14 +23987,14 @@ async function adminRevFlows(tk) {
     if (buf.length > 2.5 * 1024 * 1024) return send(res, 400, { error: 'Ảnh quá lớn (tối đa 2,5MB). Hãy chụp lại hoặc để app nén nhỏ hơn.' });
     const np = nowParts();
     const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
-    const name = `${kind === 'out' ? 'XUAT-KHO' : 'NHAP-KHO'}_${np.year}${np.month}${np.day}-${np.hour}${np.minute}${np.second}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
+    const name = `${({ in: 'NHAP-KHO', out: 'XUAT-KHO', check: 'KIEM-KHO', process: 'CHE-BIEN' })[kind]}_${np.year}${np.month}${np.day}-${np.hour}${np.minute}${np.second}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
     try {
-      const folderKind = kind === 'out' ? 'kho-outbound' : 'kho-inbound';
+      const folderKind = { in: 'kho-inbound', out: 'kho-outbound', check: 'kho-check', process: 'kho-processing' }[kind];
       const folderId = await ensurePhotoFolderId(folderKind);
       const up = await uploadToDrive({ name, mimeType: mime, buffer: buf, folderId });
       if (!up.id || !up.webViewLink) throw new Error('Drive không trả về thông tin file.');
-      audit(req, user, 'Tải ảnh chứng từ phiếu ' + (kind === 'out' ? 'xuất hàng' : 'nhập hàng'), name);
-      return send(res, 200, { ok: true, fileId: up.id, webViewLink: up.webViewLink, folderKind, folderId, folderName: PHOTO_FOLDER_DEFS[folderKind].name });
+      audit(req, user, 'Tải ảnh chứng từ phiếu ' + ({ in: 'nhập hàng', out: 'xuất hàng', check: 'kiểm kho', process: 'chế biến' })[kind], name);
+      return send(res, 200, { ok: true, kind, fileId: up.id, webViewLink: up.webViewLink, folderKind, category: PHOTO_FOLDER_DEFS[folderKind].category, folderId, folderName: PHOTO_FOLDER_DEFS[folderKind].name });
     } catch (e) { return send(res, 400, { error: 'Tải ảnh lên Google Drive thất bại: ' + e.message }); }
   }
   /* .37 (Đ6): danh sách TÊN KHO nhẹ — trước đây loadKhoWarehouses()
@@ -23888,14 +24005,85 @@ async function adminRevFlows(tk) {
      phẩm chế biến) ∪ kho trên các phiếu. */
   if (p === '/api/kho/warehouses' && method === 'GET') {
     if (!needUser(req, res)) return;
-    if (!canDo(user, 'kho-inventory') && !canDo(user, 'kho-recon') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !isAdmin(user)) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
+    if (!canDo(user, 'kho-inventory') && !canDo(user, 'kho-recon') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !canKhoConfigU(user) && !canKhoApproveU(user)) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
     await refreshKho(false);
     const entries = computeLedger();
-    const warehouses = [...new Set([KHO_DEFAULT_WAREHOUSE, ...entries.filter(e => e.fromInbound || e.processIn > 0).map(e => e.warehouse), ...state.khoSlips.map(s => s.warehouse)].filter(Boolean))];
-    return send(res, 200, { warehouses, defaultWarehouse: KHO_DEFAULT_WAREHOUSE }, { etag: true });
+    const derived = [...new Set([KHO_DEFAULT_WAREHOUSE, ...entries.filter(e => e.fromInbound || e.processIn > 0).map(e => e.warehouse), ...state.khoSlips.map(s => s.warehouse)].filter(Boolean))];
+    let dbItems = [];
+    try { dbItems = await khoWarehousesDb(); } catch (e) { console.error('Đọc kho_warehouses lỗi:', e.message); }
+    const warehouses = [...new Set([...dbItems.map(x => x.name), ...derived].filter(Boolean))];
+    const warehouseItems = warehouses.map(name => {
+      const hit = dbItems.find(x => x.name === name);
+      return hit ? { ...hit, source: 'db' } : { id: null, name, address: '', source: name === KHO_DEFAULT_WAREHOUSE ? 'default' : 'derived' };
+    });
+    return send(res, 200, { warehouses, warehouseItems, defaultWarehouse: KHO_DEFAULT_WAREHOUSE, canConfig: canKhoConfigU(user) });
+  }
+  if (p === '/api/kho/warehouses' && method === 'POST') {
+    if (!needUser(req, res)) return;
+    if (!canKhoConfigU(user)) return send(res, 403, { error: 'Chỉ Admin/Giám đốc/Quản lí kho mới thêm kho được.' });
+    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
+    const b = await readBody(req);
+    const name = String(b.name || b.warehouse || '').trim().replace(/\s+/g, ' ');
+    const address = String(b.address || '').trim().slice(0, 300);
+    if (!name || name.length > 200) return send(res, 400, { error: 'Tên kho từ 1 đến 200 ký tự.' });
+    if (!deptEnvConfigured('kho')) return send(res, 503, { error: 'Chưa cấu hình Neon Kho — chưa lưu được kho mới.' });
+    try {
+      await dbEnsureKhoSchema();
+      const ins = await dbQuery(
+        `INSERT INTO kho_warehouses (name, address, created_by, created_at_text) VALUES ($1,$2,$3,$4)
+         ON CONFLICT (name) DO UPDATE SET active = true, address = CASE WHEN EXCLUDED.address <> '' THEN EXCLUDED.address ELSE kho_warehouses.address END
+         RETURNING id, name, address, created_by, created_at_text`,
+        [name, address, user.name, nowText()], 'kho');
+      const r = ins.rows[0];
+      audit(req, user, 'Thêm kho', name + (address ? ' · ' + address : ''));
+      return send(res, 200, { ok: true, warehouse: { id: Number(r.id), name: r.name, address: r.address || '', createdBy: r.created_by || '', createdAt: r.created_at_text || '', source: 'db' } });
+    } catch (e) { return send(res, 400, { error: 'Chưa lưu được kho: ' + e.message }); }
+  }
+  /* Ngưỡng sắp hết theo ĐVT (22/12): chưa đặt = không sắp hết,
+     KHÔNG mặc định. threshold null = xóa ngưỡng của ĐVT đó. */
+  if (p === '/api/kho/unit-thresholds' && method === 'GET') {
+    if (!needUser(req, res)) return;
+    if (!canDo(user, 'kho-inventory') && !canKhoConfigU(user) && !canKhoApproveU(user)) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
+    try {
+      const thresholds = await khoThresholdsDb();
+      return send(res, 200, { ok: true, thresholds, canConfig: canKhoConfigU(user) });
+    } catch (e) { return send(res, 503, { error: 'Chưa đọc được ngưỡng sắp hết: ' + e.message }); }
+  }
+  if (p === '/api/kho/unit-thresholds' && method === 'POST') {
+    if (!needUser(req, res)) return;
+    if (!canKhoConfigU(user)) return send(res, 403, { error: 'Chỉ Admin/Giám đốc/Quản lí kho mới đặt ngưỡng sắp hết được.' });
+    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
+    const b = await readBody(req);
+    const items = Array.isArray(b.thresholds) ? b.thresholds : [{ unit: b.unit, threshold: b.threshold }];
+    if (!items.length || items.length > 60) return send(res, 400, { error: 'Danh sách ngưỡng không hợp lệ (tối đa 60 ĐVT).' });
+    if (!deptEnvConfigured('kho')) return send(res, 503, { error: 'Chưa cấu hình Neon Kho — chưa lưu được ngưỡng sắp hết.' });
+    try {
+      await dbEnsureKhoSchema();
+      for (const it of items) { /* kiểm toàn bộ trước khi ghi, tránh ghi dở */
+        const unit0 = String((it && it.unit) || '').trim();
+        if (!unit0 || unit0.length > 40) return send(res, 400, { error: 'ĐVT của ngưỡng không hợp lệ.' });
+        if (!(it.threshold === null || it.threshold === undefined || it.threshold === '') && !(Number.isFinite(Number(it.threshold)) && Number(it.threshold) >= 0))
+          return send(res, 400, { error: `Ngưỡng sắp hết của ĐVT "${unit0}" phải là số từ 0 trở lên, hoặc để trống để xóa ngưỡng.` });
+      }
+      for (const it of items) {
+        const unit = String((it && it.unit) || '').trim().replace(/\s+/g, ' ');
+        if (it.threshold === null || it.threshold === undefined || it.threshold === '') {
+          await dbQuery('DELETE FROM kho_unit_thresholds WHERE lower(unit) = lower($1)', [unit], 'kho');
+        } else {
+          const th = Number(it.threshold);
+          if (!Number.isFinite(th) || th < 0) return send(res, 400, { error: `Ngưỡng sắp hết của ĐVT "${unit}" phải là số từ 0 trở lên, hoặc để trống để xóa ngưỡng.` });
+          await dbQuery(
+            `INSERT INTO kho_unit_thresholds (unit, threshold, updated_by, updated_at_text) VALUES ($1,$2,$3,$4)
+             ON CONFLICT (unit) DO UPDATE SET threshold = EXCLUDED.threshold, updated_by = EXCLUDED.updated_by, updated_at_text = EXCLUDED.updated_at_text, updated_at = now()`,
+            [unit, th, user.name, nowText()], 'kho');
+        }
+      }
+      audit(req, user, 'Đặt ngưỡng sắp hết theo ĐVT', items.map(x => `${x.unit}: ${x.threshold == null || x.threshold === '' ? 'xóa ngưỡng' : x.threshold}`).join(', '));
+      return send(res, 200, { ok: true, thresholds: await khoThresholdsDb() });
+    } catch (e) { return send(res, 400, { error: 'Chưa lưu được ngưỡng sắp hết: ' + e.message }); }
   }
   if (p === '/api/kho/inventory' && method === 'GET') {
-    if (!needFeature(req, res, 'kho-inventory')) return;
+    if (!canKhoApproveU(user) && !needFeature(req, res, 'kho-inventory')) return;
     await refreshKho(false); // .81: đệm Kho TTL 25s
     const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
     const wh = String(url.searchParams.get('warehouse') || '');
@@ -23908,6 +24096,12 @@ async function adminRevFlows(tk) {
     const canon = buildCanon();
     const entries = computeLedger();
     const undMap = soldUndeductedByName();
+    /* 22/12: ngưỡng sắp hết theo ĐVT (chưa đặt = không sắp hết) +
+       giữ tạm cân (heldQty, không hết hạn tự nhả). */
+    let unitThresholds = [];
+    try { unitThresholds = await khoThresholdsDb(); } catch (e) { console.error('Đọc ngưỡng sắp hết lỗi:', e.message); }
+    const thMap = new Map(unitThresholds.map(x => [normUnitKey(x.unit), x.threshold]));
+    const heldMap = await khoHeldQtyMap();
     /* Vũ trụ sản phẩm = DANH MỤC POS GỘP với biến động phiếu kho
        theo từng kho: mỗi dòng mang tồn POS (mốc đối chiếu) + tồn sổ theo công thức của app kho
        (Tồn = Tổng nhập − Tổng xuất từ phiếu đã ghi) + Tồn thực tế = Tồn sổ − đã bán hôm nay
@@ -23943,15 +24137,26 @@ async function adminRevFlows(tk) {
     }
     let rows = [...byKey.values()].map(r => {
       const und = undMap.get(normProdName(r.name)) || 0;
-      return { ...r, soldTodayUndeducted: und, actualStock: round3(r.stock - und), diff: r.posStock == null ? null : round3(r.posStock - r.stock) };
+      const heldQty = heldMap.get(entryKeyOf(r.warehouse, r.code, r.name)) || 0;
+      const threshold = khoThresholdOf(thMap, r.unit);
+      const appQty = r.stock, posQty = r.posStock;
+      return { ...r, qty: appQty, appQty, posQty, soldTodayUndeducted: und,
+        actualStock: round3(r.stock - und), heldQty, availableQty: round3(r.stock - heldQty),
+        threshold, lowStock: threshold != null && appQty > 0 && appQty <= threshold,
+        mismatch: posQty != null && round3(posQty - appQty) !== 0,
+        diff: posQty == null ? null : round3(posQty - appQty) };
     }).filter(r => r.fromInbound || r.processIn > 0);
     const warehouses = [...new Set([...rows.map(r => r.warehouse), ...state.khoSlips.map(s => s.warehouse)].filter(Boolean))];
     const inWh = wh ? rows.filter(r => r.warehouse === wh) : rows;
-    const counts = { all: inWh.length, available: inWh.filter(r => r.stock > 0).length, out: inWh.filter(r => r.stock <= 0).length };
+    const counts = { all: inWh.length, available: inWh.filter(r => r.stock > 0).length, out: inWh.filter(r => r.stock <= 0).length,
+      low: inWh.filter(r => r.lowStock).length, lowStock: inWh.filter(r => r.lowStock).length,
+      mismatch: inWh.filter(r => r.mismatch).length };
     const summary = warehouseSummary(entries.filter(e => (e.fromInbound || e.processIn > 0) && (!wh || e.warehouse === wh)));
     let filtered = inWh;
     if (filter === 'available') filtered = filtered.filter(r => r.stock > 0);
     if (filter === 'out') filtered = filtered.filter(r => r.stock <= 0);
+    if (['low', 'lowStock', 'sap-het', 'saphet'].includes(filter)) filtered = filtered.filter(r => r.lowStock);
+    if (['mismatch', 'lech', 'diff'].includes(filter)) filtered = filtered.filter(r => r.mismatch);
     if (q) filtered = prodSearchSort(filtered.filter(r => prodSearchMatch(r.name + ' ' + r.code + ' ' + (r.sku || '') + ' ' + (r.sampleCode || '') + ' ' + r.warehouse + ' ' + (r.posStatus || ''), q)), q);
     filtered.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
     const pageRows = filtered.slice((page - 1) * size, page * size);
@@ -23963,16 +24168,20 @@ async function adminRevFlows(tk) {
         total: filtered.length, page, size,
         rows: pageRows.map(r => ({
           warehouse: r.warehouse, code: r.code, name: r.name, unit: r.unit,
-          stock: r.stock, actualStock: r.actualStock, posStock: r.posStock, diff: r.diff,
+          stock: r.stock, qty: r.qty, appQty: r.appQty, posQty: r.posQty,
+          actualStock: r.actualStock, heldQty: r.heldQty, availableQty: r.availableQty,
+          threshold: r.threshold, lowStock: r.lowStock, mismatch: r.mismatch,
+          posStock: r.posStock, diff: r.diff,
           sku: r.sku, sampleCode: r.sampleCode, posActive: r.posActive, posStatus: r.posStatus
         })),
+        counts, thresholds: unitThresholds,
         posUpdatedAt: khoPosCatalog().updatedAt, error: state.khoTablesError
       }, { etag: true });
     }
     const out = {
       counts, summary: { qty: summary.totalQty, count: summary.productCount, totalQty: summary.totalQty, productCount: summary.productCount },
       total: filtered.length, page, size, pageSize: size, totalPages: Math.max(1, Math.ceil(filtered.length / size)),
-      rows: pageRows,
+      rows: pageRows, thresholds: unitThresholds,
       warehouses, posUpdatedAt: khoPosCatalog().updatedAt, posProducts: khoPosCatalog().count, /* .78: từ snapshot đồng bộ POS mới */
       error: state.khoTablesError /* .102: bỏ field syncedAt (trước lấy từ state.backup — nguồn đã cắt) */
     };
@@ -24286,8 +24495,16 @@ async function adminRevFlows(tk) {
           if (!l.v2 || l.sameUnit) { cYIn += l.inputQty || 0; cYFin += fin; }
         }
       }
+      let cThresholds = [];
+      try { cThresholds = await khoThresholdsDb(); } catch (e) { /* không ngưỡng */ }
+      const cThMap = new Map(cThresholds.map(x => [normUnitKey(x.unit), x.threshold]));
+      const cLedger = computeLedger().filter(e => e.fromInbound || e.processIn > 0);
+      const cLow = cLedger.filter(e => { const th = khoThresholdOf(cThMap, e.unit); return th != null && e.stock > 0 && e.stock <= th; }).length;
+      const cHeldMap = await khoHeldQtyMap();
+      const cHeldQty = round3([...cHeldMap.values()].reduce((a, x) => a + x, 0));
+      const cMismatch = posItemsPreferred().length ? posComparison(cLedger.filter(e => e.fromInbound), '', 'dash').mismatchCount : 0;
       return send(res, 200, {
-        counts,
+        counts, lowStockCount: cLow, mismatchCount: cMismatch, heldQty: cHeldQty, thresholds: cThresholds,
         process: { input: round3(cIn), finished: round3(cFin), batches: cBatches,
           yieldPct: cYIn ? +(cYFin / cYIn * 100).toFixed(1) : null },
         posUpdatedAt: khoPosCatalog().updatedAt, error: state.khoTablesError
@@ -24307,6 +24524,13 @@ async function adminRevFlows(tk) {
        cộng vào tỷ lệ sẽ cho % vô nghĩa (>100%). */
     for (const s of slips.filter(s => s.type === 'process')) { batches++; for (const l of s.lines) { if (l.voided) continue; /* .27: dòng chế biến đã void không vào tổng (thống nhất computeLedger .64) */ const fin = l.v2 ? (Number(l.finishedQty) || 0) : (Number(l.usable) || 0); pIn += l.inputQty || 0; pFin += fin; pDis += l.discard || 0; pLeft += Number(l.leftover) || 0; if (!l.v2 || l.sameUnit) { yIn += l.inputQty || 0; yFin += fin; } } }
     const ledger = computeLedger().filter(e => e.fromInbound);
+    let dashThresholds = [];
+    try { dashThresholds = await khoThresholdsDb(); } catch (e) { /* chưa đặt/đọc lỗi = không sắp hết */ }
+    const dashThMap = new Map(dashThresholds.map(x => [normUnitKey(x.unit), x.threshold]));
+    const dashHeldMap = await khoHeldQtyMap();
+    const dashHeldQty = round3([...dashHeldMap.values()].reduce((a, x) => a + x, 0));
+    const dashLow = ledger.filter(e => { const th = khoThresholdOf(dashThMap, e.unit); return th != null && e.stock > 0 && e.stock <= th; })
+      .map(e => ({ ...e, threshold: khoThresholdOf(dashThMap, e.unit), heldQty: dashHeldMap.get(entryKeyOf(e.warehouse, e.code, e.name)) || 0 }));
     /* .68: phiếu nhập CHƯA xác nhận nhập POS — TOÀN THỜI GIAN (không
        theo khoảng from/to của các số khác) + riêng hôm nay; phiếu đã
        hủy toàn bộ không đếm (không còn gì để xác nhận). */
@@ -24321,7 +24545,8 @@ async function adminRevFlows(tk) {
          khoDiscardTotals — procQty/procInput của hàm khớp đúng pDis/pIn
          của khối process ở trên (cùng quy tắc loại dòng void). */
       discard: khoDiscardTotals(from, to),
-      outStock: ledger.filter(e => e.stock <= 0), lowStock: ledger.filter(e => e.stock > 0 && e.stock <= 5),
+      outStock: ledger.filter(e => e.stock <= 0), lowStock: dashLow, lowStockCount: dashLow.length,
+      heldQty: dashHeldQty, thresholds: dashThresholds,
       /* .37 (Đ1): BỎ field undeducted khỏi payload dashboard — client
          Tổng quan kho KHÔNG đọc field này (panel "Đã bán chưa trừ kho"
          tự gọi /api/kho/undeducted riêng), bản cũ tính quét toàn bộ
@@ -24332,14 +24557,42 @@ async function adminRevFlows(tk) {
     });
   }
   if (p === '/api/kho/slips' && method === 'GET') {
-    const type = String(url.searchParams.get('type') || '');
+    const typeRaw = String(url.searchParams.get('type') || '');
+    const type = ({ nhap: 'in', xuat: 'out', kiem: 'check', 'che-bien': 'process', process: 'process', in: 'in', out: 'out', check: 'check', recon: 'recon' })[typeRaw] || (typeRaw === 'can' || typeRaw === 'weigh' ? 'weigh' : '');
     /* Đọc: nhân viên kho qua tính năng thao tác, Admin qua màn số liệu kho-stats-* tương ứng. */
-    const feats = { in: ['kho-inbound', 'kho-stats-in', 'kho-pos-confirm'], out: ['kho-outbound', 'kho-stats-out'], check: ['kho-stocktake', 'kho-stats-check'], process: ['kho-processing', 'kho-stats-process'], recon: ['kho-recon', 'kho-stats-recon'], '': ['kho-history'] }; /* .68: Kế toán đọc phiếu nhập qua 'kho-pos-confirm' để làm hàng đợi xác nhận POS */
-    if (!needFeatureAny(req, res, feats[type] || ['kho-history'])) return;
+    const feats = { in: ['kho-inbound', 'kho-stats-in', 'kho-pos-confirm'], out: ['kho-outbound', 'kho-stats-out'], check: ['kho-stocktake', 'kho-stats-check'], process: ['kho-processing', 'kho-stats-process'], recon: ['kho-recon', 'kho-stats-recon'], weigh: ['kho-history', 'weigh'], '': ['kho-history'] }; /* .68: Kế toán đọc phiếu nhập qua 'kho-pos-confirm' để làm hàng đợi xác nhận POS */
+    if (!canKhoApproveU(user) && !needFeatureAny(req, res, feats[type] || ['kho-history'])) return;
     await refreshKho(false); // .81: đệm Kho TTL 25s
     const from = String(url.searchParams.get('from') || ''), to = String(url.searchParams.get('to') || '');
+    /* 22/12: tổng theo loại TRONG KỲ from/to (không theo bộ lọc type),
+       đếm trên sổ đã nạp đệm + 1 truy vấn COUNT phiếu cân — không kéo
+       toàn bộ phiếu cân/phiếu kho từ Neon khi lọc kỳ. */
+    const inPeriod = state.khoSlips.filter(s => (!from || (s.dateKey || '') >= from) && (!to || (s.dateKey || '') <= to));
+    let weighTotal = 0;
+    if (deptEnvConfigured('kho')) {
+      try {
+        await dbEnsureWeighSchema();
+        const fromMs = from ? Date.parse(from + 'T00:00:00+07:00') : 0;
+        const toMs = to ? Date.parse(to + 'T00:00:00+07:00') + 86400000 : 0;
+        const wr = await dbQuery(
+          `SELECT COUNT(*) AS c FROM weigh_requests WHERE deleted_ms = 0
+             AND ($1::bigint = 0 OR created_ms >= $1) AND ($2::bigint = 0 OR created_ms < $2)`,
+          [fromMs || 0, toMs || 0], 'kho');
+        weighTotal = Number(wr.rows[0].c) || 0;
+      } catch (e) { console.error('Đếm phiếu cân theo kỳ lỗi:', e.message); }
+    }
+    const totals = {
+      in: inPeriod.filter(s => s.type === 'in').length,
+      out: inPeriod.filter(s => s.type === 'out').length,
+      process: inPeriod.filter(s => s.type === 'process').length,
+      check: inPeriod.filter(s => s.type === 'check').length,
+      weigh: weighTotal
+    };
+    totals.nhap = totals.in; totals.xuat = totals.out; totals.cheBien = totals.process;
+    totals.kiem = totals.check; totals.can = totals.weigh;
     let slips = state.khoSlips;
-    if (type) slips = slips.filter(s => s.type === type);
+    if (type && type !== 'weigh') slips = slips.filter(s => s.type === type);
+    if (type === 'weigh') slips = [];
     if (from) slips = slips.filter(s => (s.dateKey || '') >= from);
     if (to) slips = slips.filter(s => (s.dateKey || '') <= to);
     /* .37 (Đ5): chip "Chưa xác nhận POS" của Lịch sử phiếu chuyển
@@ -24389,7 +24642,7 @@ async function adminRevFlows(tk) {
     const out = pageItems.map(s => {
       const c = JSON.parse(JSON.stringify(s));
       delete c.rowRefs;
-      if (!isAdmin(user) && c.type === 'check') for (const l of c.lines) { delete l.systemStock; delete l.variance; delete l.matchStatus; }
+      if (!canKhoApproveU(user) && c.type === 'check') for (const l of c.lines) { delete l.systemStock; delete l.variance; delete l.matchStatus; }
       if (c.type === 'recon') {
         for (const l of c.lines || []) { const rec = state.khoPosOrderById.get(String(l.code || '').trim()); l.source = rec ? (rec.source || '') : ''; l.productsText = rec ? (rec.productsText || '') : ''; }
         c.deduction = khoReconDeductionOf(s);
@@ -24407,11 +24660,11 @@ async function adminRevFlows(tk) {
       }
       return c;
     });
-    return send(res, 200, { slips: out, total, page, size: sizeOut, totalPages }, { etag: true });
+    return send(res, 200, { slips: out, total, page, size: sizeOut, totalPages, totals }, { etag: true });
   }
   if (p === '/api/kho/slips' && method === 'POST') {
     const b = await readBody(req);
-    const type = b.type;
+    const type = ({ nhap: 'in', xuat: 'out', kiem: 'check', 'che-bien': 'process' })[b.type] || b.type;
     const feat = { in: 'kho-inbound', out: 'kho-outbound', check: 'kho-stocktake', process: 'kho-processing', recon: 'kho-recon' }[type];
     if (!feat) return send(res, 400, { error: 'Loại phiếu không hợp lệ.' });
     /* Admin chỉ kiểm soát số liệu — chặn cứng tạo phiếu / chốt phiên đối soát theo bộ phận,
@@ -24431,11 +24684,21 @@ async function adminRevFlows(tk) {
        ảnh không hợp lệ → 400, KHÔNG ghi dòng nào (tránh phiếu lưu mà mất
        ảnh). Ô ảnh nằm ở cột bổ sung cuối cùng của từng tab. */
     let photoCell = '';
-    if (type === 'in' || type === 'out') {
+    if (type === 'in' || type === 'out' || type === 'check' || type === 'process') {
       /* v142: ảnh phiếu nhập/xuất tùy chọn; có đính kèm thì vẫn kiểm ref hợp lệ. */
       const pc = slipPhotoCell(b);
       if (pc === null) return send(res, 400, { error: 'Ảnh chứng từ đính kèm không hợp lệ (ảnh phải được tải lên Drive qua nút ảnh trong form trước khi tạo phiếu). Phiếu chưa được lưu.' });
       photoCell = pc;
+    }
+    /* 22/12: chặn sản phẩm ngoài danh mục POS snapshot (nếu snapshot
+       có dữ liệu) cho nhập/xuất/kiểm + thành phẩm chế biến. */
+    if (type === 'in' || type === 'out' || type === 'check') {
+      const posBlock = khoPosCatalogBlock(linesIn);
+      if (posBlock) return send(res, 400, { error: posBlock });
+    } else if (type === 'process') {
+      const posBlock = khoPosCatalogBlock(linesIn.filter(l => String((l && l.finishedName) || '').trim())
+        .map(l => ({ name: l.finishedName, sampleCode: l.finishedSku })));
+      if (posBlock) return send(res, 400, { error: posBlock });
     }
     let inboundReqId = '';
     if (type === 'in') {
@@ -24444,7 +24707,7 @@ async function adminRevFlows(tk) {
          qua computeLedger). Ảnh tùy chọn, trừ dòng bất thường: bắt
          buộc lý do (cleanInboundLines) + ít nhất 1 ảnh chứng từ. */
       if (!wh.trim()) return send(res, 400, { error: 'Chưa chọn kho nhập hàng.' });
-      if (!String(b.supplier || '').trim()) return send(res, 400, { error: 'Phiếu nhập phải có nhà cung cấp.' });
+      /* 22/12: nhà cung cấp KHÔNG bắt buộc khi nhập. */
       const expectedDate = String(b.expectedDate || '').trim();
       if (expectedDate && !/^\d{4}-\d{2}-\d{2}$/.test(expectedDate)) return send(res, 400, { error: 'Ngày về dự kiến không hợp lệ.' });
       inboundReqId = String(b.clientRequestId || '').trim();
@@ -24497,32 +24760,47 @@ async function adminRevFlows(tk) {
       }
       const canonO = buildCanon();
       const availO = khoAvailability(wh);
+      const heldMapO = await khoHeldQtyMap(); /* giữ tạm cân trừ khỏi khả dụng */
       const needO = new Map();
       for (const l of linesIn) {
         const q = Number(l.qty) || 0;
         if (!(q > 0)) continue;
         const rawCode = String(l.sampleCode || '').trim();
         const k = entryKeyOf(wh, canonO.get(rawCode) || rawCode, l.name || '');
-        const cur = needO.get(k) || { qty: 0, name: l.name || '' };
+        const cur = needO.get(k) || { qty: 0, name: l.name || '', unit: String(l.unit || '').trim() };
         cur.qty = round3(cur.qty + q);
         needO.set(k, cur);
       }
       const fmtQtyO = n => round3(n).toLocaleString('vi-VN');
       for (const [k, n] of needO) {
         const have = availO.get(k) || { stock: 0, actual: 0 };
-        if (n.qty > have.actual + 1e-9) return send(res, 400, { error: `Vượt tồn kho: "${n.name}" tại kho đang chọn chỉ còn tồn thực tế ${fmtQtyO(have.actual)} (tồn sổ ${fmtQtyO(have.stock)}), phiếu xuất cần ${fmtQtyO(n.qty)}. Giảm số lượng xuất rồi tạo lại.` });
+        const held = heldMapO.get(k) || 0;
+        const available = round3(have.actual - held);
+        if (n.qty > available + 1e-9) return send(res, 400, { error: `Vượt tồn, báo quản lí. "${n.name}"${n.unit ? ' (' + n.unit + ')' : ''} tại kho đang chọn chỉ còn khả dụng ${fmtQtyO(available)} (tồn sổ ${fmtQtyO(have.stock)}${held ? ', đang giữ tạm cân ' + fmtQtyO(held) : ''}), phiếu xuất cần ${fmtQtyO(n.qty)}.` });
       }
-      for (const l of linesIn) rows.push([code, wh, String(b.exportType || ''), String(b.recipient || ''), dt, l.name || '', l.sampleCode || '', Number(l.qty) || 0, l.unit || '', String(l.note || b.note || ''), user.name, '', '', '', photoCell]);
+      for (const l of linesIn) rows.push([code, wh, String(b.exportType || ''), String(b.recipient || ''), dt, l.name || '', l.sampleCode || '', Number(l.qty) || 0, l.unit || '', String(b.note || l.note || ''), user.name, '', '', '', photoCell]);
     } else if (type === 'check') {
+      /* 22/12: kiểm nhiều dòng + kho + ĐVT + ảnh + ghi chú; lưu CHỜ
+         DUYỆT (Kế toán/Giám đốc/Admin), KHÔNG đổi tồn lúc lưu.
+         Chênh lệch = đếm − tồn sổ lưu theo từng dòng. */
+      const ledgerForUnit = computeLedger();
       for (const l of linesIn) {
         if (!String(l.name || '').trim()) return send(res, 400, { error: 'Phiếu kiểm có dòng chưa chọn sản phẩm.' });
-        if (l.counted == null || l.counted === '' || !(Number(l.counted) >= 0)) return send(res, 400, { error: `Dòng "${l.name}": số đếm thực tế chưa đúng.` });
+        const countedRaw = l.counted != null && l.counted !== '' ? l.counted : (l.qty != null && l.qty !== '' ? l.qty : l.count);
+        if (countedRaw == null || countedRaw === '' || !(Number(countedRaw) >= 0)) return send(res, 400, { error: `Dòng "${l.name}": số đếm thực tế chưa đúng.` });
+        l._counted = Number(countedRaw);
+        let unit = String(l.unit || '').trim();
+        if (!unit) {
+          const hit = ledgerForUnit.find(e => e.warehouse === wh && normProdName(e.name) === normProdName(l.name));
+          unit = (hit && hit.unit) || '';
+        }
+        if (!unit) return send(res, 400, { error: `Dòng "${l.name}": chưa chọn ĐVT.` });
+        l._unit = unit;
       }
       for (const l of linesIn) {
-        /* "Tồn hệ thống" trên phiếu kiểm = số dư SỔ KHO (Tổng nhập − Tổng xuất) tại thời điểm
-           tạo phiếu — cùng quy tắc app kho; phiếu kiểm chỉ đối chiếu, không đặt lại tồn. */
-        const ss = ledgerBalanceOf(wh, l.sampleCode || '', l.name || ''), c = Number(l.counted) || 0, v = round3(c - ss);
-        rows.push([code, wh, dt, l.sampleCode || '', l.name || '', ss, c, v, String(b.note || ''), user.name, v === 0 ? '✅ Khớp' : `⚠️ ${v > 0 ? 'Thừa' : 'Thiếu'} ${v > 0 ? '+' : ''}${v}`, '', '']);
+        const ss = ledgerBalanceOf(wh, l.sampleCode || '', l.name || ''), c = l._counted, v = round3(c - ss);
+        rows.push([code, wh, dt, l.sampleCode || '', l.name || '', ss, c, v, String(b.note || l.note || ''), user.name,
+          'Chờ duyệt kiểm', '', l._unit, photoCell, 'pending', '', '', '', String(b.supplier || '').trim()]);
       }
     } else if (type === 'process') {
       /* PHIẾU CHẾ BIẾN MÔ HÌNH 2 — KIỂM SOÁT NGUYÊN LIỆU (v1.291126.47,
@@ -24653,7 +24931,7 @@ async function adminRevFlows(tk) {
            ĐVT + dư) để các công cụ đọc cũ không tính hao hụt âm cho phiếu
            mới; app .47 đọc theo các cột mô hình 2, không dùng cột này. */
         const usableDerived = round3(l.sameUnit ? l.finishedQty + l.leftover : 0);
-        const ext = { v: 2, wIn: l.weighings, wFin: l.finishedWeighings, prev: prevSlip, ratio, std: std ? std.ratio : null, srcOut, consumeExport: l.consumeExport, consumeGross: l.consumeGross, exportUnit: l.exportUnit, convFactor: l.convFactor, inQtyConv: l.inQtyConv, finConvFactor: l.finConvFactor, unitCost: l.unitCost, costTotal: l.costTotal, costPerFinished: l.costPerFinished, lossStdPct: l.lossStdPct, lossFlag: l.lossFlag, lossReason: l.lossReason };
+        const ext = { v: 2, photos: parseSlipPhotos(photoCell), wIn: l.weighings, wFin: l.finishedWeighings, prev: prevSlip, ratio, std: std ? std.ratio : null, srcOut, consumeExport: l.consumeExport, consumeGross: l.consumeGross, exportUnit: l.exportUnit, convFactor: l.convFactor, inQtyConv: l.inQtyConv, finConvFactor: l.finConvFactor, unitCost: l.unitCost, costTotal: l.costTotal, costPerFinished: l.costPerFinished, lossStdPct: l.lossStdPct, lossFlag: l.lossFlag, lossReason: l.lossReason };
         rows.push([
           code, wh, dt, l.sampleCode || '', l.name || '', l.inputQty,
           l.finishedSku || '', l.finishedName || '', l.finishedQty,
@@ -24749,7 +25027,9 @@ async function adminRevFlows(tk) {
       /* .94: kèm nguồn Kho HIỆU LỰC lúc ghi phiếu để client báo câu chữ
          đúng nơi đã lưu (pg → "đã lưu vào cơ sở dữ liệu"; sheet → câu cũ
          "đã ghi xuống Google Sheet") — giống khuôn nhãn động của Sale. */
-      const resp = { ok: true, code, source: khoPgActive() ? 'pg' : 'sheet' };
+      const resp = { ok: true, code, source: khoPgActive() ? 'pg' : 'sheet',
+        status: { in: 'Đã nhập', out: 'Đã xuất', check: 'Chờ duyệt kiểm', process: 'Đã chế biến', recon: 'Đã đối soát' }[type] || '',
+        ...(type === 'check' ? { checkStatus: 'pending', approvalStatus: 'pending' } : {}) };
       /* Chốt phiên ĐỐI SOÁT → tự trừ kho cho các đơn đã quét (processKhoReconDeduction).
          Lỗi ở bước trừ kho KHÔNG làm hỏng việc chốt phiên: trả kèm tóm tắt để client báo lại. */
       if (type === 'recon') {
@@ -24772,6 +25052,63 @@ async function adminRevFlows(tk) {
      quyền thao tác tính năng phiếu tương ứng được hủy; phiếu NGÀY TRƯỚC
      → CHỈ Admin. Admin hủy được mọi lúc (đây là thao tác KIỂM SOÁT —
      luật monitor-only chỉ chặn TẠO phiếu, không áp ở đây). */
+  /* 22/12: DUYỆT KIỂM KHO — chỉ Kế toán/Giám đốc/Admin. Duyệt mới
+     điều chỉnh tồn (phát lại sổ cộng chênh lệch đã lưu theo dòng);
+     từ chối bắt buộc lý do, tồn không đổi. */
+  if (p === '/api/kho/slips/kiem-approve' && method === 'POST') {
+    if (!needUser(req, res)) return;
+    if (!canKhoApproveU(user)) return send(res, 403, { error: 'Chỉ Kế toán/Giám đốc/Admin mới duyệt phiếu kiểm kho được.' });
+    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
+    { const gErr = await khoWriteGuardError(); if (gErr) return send(res, 400, { error: gErr }); }
+    const b = await readBody(req);
+    const code = String(b.code || '').trim();
+    const approve = b.approve === true || b.approve === 'true' || b.decision === 'approved' || b.action === 'approve';
+    const reject = b.approve === false || b.approve === 'false' || b.decision === 'rejected' || b.action === 'reject';
+    const reason = String(b.reason || b.note || '').trim().slice(0, 1000);
+    if (!code) return send(res, 400, { error: 'Thiếu mã phiếu kiểm.' });
+    if (!approve && !reject) return send(res, 400, { error: 'Thiếu quyết định duyệt/từ chối (approve: true/false).' });
+    if (reject && !reason) return send(res, 400, { error: 'Từ chối phiếu kiểm bắt buộc ghi lý do.' });
+    await refreshKho(false);
+    const slip = state.khoSlips.find(s => s.code === code && s.type === 'check');
+    if (!slip) return send(res, 404, { error: 'Không tìm thấy phiếu kiểm ' + code + '.' });
+    if (!slip.checkStatus) return send(res, 400, { error: 'Phiếu kiểm này là phiếu cũ, không ở trạng thái chờ duyệt.' });
+    if (slip.checkStatus !== 'pending') return send(res, 409, { error: 'Phiếu kiểm này đã được xử lí rồi (' + slip.checkStatus + ').' });
+    const status = approve ? 'approved' : 'rejected';
+    const statusText = approve ? 'Đã kiểm – đã điều chỉnh tồn' : 'Đã kiểm – không điều chỉnh';
+    const at = nowFull();
+    try {
+      if (khoPgActive()) {
+        await dbEnsureKhoSchema();
+        const upd = await dbQuery(
+          `UPDATE kho_slip_lines SET cells =
+             jsonb_set(jsonb_set(jsonb_set(jsonb_set(jsonb_set(cells,
+               '{10}', to_jsonb($2::text)), '{14}', to_jsonb($3::text)),
+               '{15}', to_jsonb($4::text)), '{16}', to_jsonb($5::text)),
+               '{17}', to_jsonb($6::text)),
+             data = COALESCE(data, '{}'::jsonb) || jsonb_build_object('checkStatus', $3::text, 'decidedBy', $4::text, 'decidedAt', $5::text, 'rejectReason', $6::text)
+           WHERE slip_id = (SELECT id FROM kho_slips WHERE code = $1 AND type = 'check')`,
+          [code, statusText, status, user.name, at, reject ? reason : ''], 'kho');
+        if (!upd.rowCount) return send(res, 404, { error: 'Không tìm thấy dòng phiếu kiểm trong Neon Kho.' });
+      } else {
+        for (const ref of slip.rowRefs || []) {
+          await apiValuesUpdate(connIds().kho, KHO_TABS.check, 'K' + ref.row, [[statusText]], true);
+          await apiValuesUpdate(connIds().kho, KHO_TABS.check, 'O' + ref.row, [[status, user.name, at, reject ? reason : '']], true);
+        }
+      }
+    } catch (e) { return send(res, 400, { error: 'Chưa lưu được quyết định duyệt kiểm: ' + e.message }); }
+    await loadKho(); stampSheetCache('kho');
+    audit(req, user, approve ? 'Duyệt phiếu kiểm kho — điều chỉnh tồn' : 'Từ chối phiếu kiểm kho',
+      `Phiếu ${code} · kho ${slip.warehouse || ''} · ${(slip.lines || []).map(l => l.name + ' chênh ' + (l.variance > 0 ? '+' : '') + l.variance + (l.unit ? ' ' + l.unit : '')).join(', ')}${reject ? ' · lý do: ' + reason : ''}`);
+    try {
+      await insertNotifications([[nowVi(), user.name, slip.creatorName,
+        approve ? `Phiếu kiểm ${code} đã được DUYỆT, tồn đã điều chỉnh theo chênh lệch. Người duyệt: ${user.name}.`
+                : `Phiếu kiểm ${code} bị TỪ CHỐI, tồn không đổi. Lý do: ${reason}. Người xử lí: ${user.name}.`, '']]);
+      await loadMessages();
+    } catch (e) { console.error('Báo duyệt kiểm lỗi:', e.message); }
+    return send(res, 200, { ok: true, code, checkStatus: status, approvalStatus: status, status: statusText,
+      decidedBy: user.name, decidedAt: at, rejectReason: reject ? reason : '',
+      lines: (slip.lines || []).map(l => ({ name: l.name, sampleCode: l.sampleCode || '', unit: l.unit || '', counted: l.counted, systemStock: l.systemStock, variance: l.variance, delta: approve ? l.variance : 0 })) });
+  }
   if (p === '/api/kho/slips/void' && method === 'POST') {
     const b = await readBody(req);
     const code = String(b.code || '').trim();
@@ -25344,7 +25681,7 @@ async function adminRevFlows(tk) {
       [l.id, user.name, user.id, nowText(), now, round3(qty),
        Number.isFinite(machineQty) ? round3(machineQty) : null,
        Number.isFinite(machineConf) ? machineConf : null,
-       photoFileId, photoUrl, cfg.holdMinutes === 0 ? 0 : now + cfg.holdMinutes * 60000, machineSource]);
+       photoFileId, photoUrl, 0, machineSource]); /* hold_until=0: không hết hạn tự nhả */
     if (!weighUpd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
     if (!l.ack_by) {
       await dbQuery('UPDATE weigh_requests SET ack_by=$2, ack_by_id=$3, ack_at_text=$4, ack_ms=$5 WHERE id=$1 AND ack_by=\'\'',
@@ -25354,8 +25691,8 @@ async function adminRevFlows(tk) {
     await weighEvent(l.req_code, l.id, 'Kho đã cân', user,
       `${l.product_name} · ${weighActualDiffText(l, qty)}${Number.isFinite(machineQty) ? ` · máy đọc ${round3(machineQty)} kg (${machineSource || 'máy'})` : ''}`);
     audit(req, user, 'Cân hàng — đã cân', `${l.req_code} · ${l.product_name} · ${weighActualDiffText(l, qty)}`);
-    await weighNotify([l.sale_name], `Cân hàng: ${l.product_name} đã cân — ${weighActualDiffText(l, qty)} (phiếu ${l.req_code}, Kho ${user.name}). Hàng giữ giỏ ${weighHoldText(cfg)}. ${photoPending ? 'Ảnh đang lưu.' : 'Ảnh đã lưu.'}`);
-    return send(res, 200, { ok: true, photoPending, holdUntilMs: cfg.holdMinutes === 0 ? 0 : now + cfg.holdMinutes * 60000, holdMinutes: cfg.holdMinutes });
+    await weighNotify([l.sale_name], `Cân hàng: ${l.product_name} đã cân — ${weighActualDiffText(l, qty)} (phiếu ${l.req_code}, Kho ${user.name}). Hàng đang giữ chờ bạn bấm Mua hàng/Hủy mua. ${photoPending ? 'Ảnh đang lưu.' : 'Ảnh đã lưu.'}`);
+    return send(res, 200, { ok: true, photoPending, holdUntilMs: 0, holdMinutes: 0, heldQty: round3(qty) });
   }
   if (p === '/api/weigh/line/photo' && method === 'POST') {
     if (!needAct(req, res, 'weigh')) return;
@@ -25446,7 +25783,7 @@ async function adminRevFlows(tk) {
   }
   if (p === '/api/weigh/line/confirm' && method === 'POST') {
     if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale mới xác nhận lấy hàng cân.' });
+    if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale chủ phiếu mới bấm Mua hàng được. Kho không bấm thay Sale.' });
     if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
     await weighSweep();
     const b = await readBody(req);
@@ -25455,16 +25792,23 @@ async function adminRevFlows(tk) {
     if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
     if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
     if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
-    if (String(l.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale tạo phiếu mới xác nhận lấy được trên phiếu của mình.' });
-    if (l.status !== 'weighed') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — chỉ xác nhận lấy được dòng Đã cân còn trong hạn giữ.` });
-    if (!String(l.pos_order_id || '').trim()) {
-      return send(res, 400, { error: 'Phiếu chưa có mã đơn POS — gắn mã đơn POS vào phiếu trước khi xác nhận lấy để trừ kho đúng đơn.', code: 'POS_REQUIRED' });
+    if (String(l.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale chủ phiếu mới bấm Mua hàng được trên phiếu của mình. Kho không bấm thay Sale.' });
+    /* Chống trùng: đã Mua rồi thì trả lại phiếu xuất cũ, không trừ lần hai. */
+    if (l.status === 'ordered' && l.deduct_slip_code) {
+      return send(res, 200, { ok: true, duplicate: true, deductSlipCode: String(l.deduct_slip_code), status: 'ordered' });
+    }
+    if (l.status !== 'weighed') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — chỉ bấm Mua hàng được dòng Đã cân.` });
+    /* 22/12: KHÔNG bắt mã đơn POS khi Mua; có gửi kèm thì gắn để đối soát. */
+    const posOrderId = String(b.posOrderId || l.pos_order_id || '').trim();
+    if (posOrderId && posOrderId !== String(l.pos_order_id || '').trim()) {
+      await dbQuery('UPDATE weigh_requests SET pos_order_id = $2 WHERE id = $1', [l.request_id, posOrderId]);
+      l.pos_order_id = posOrderId;
     }
     const guard = await khoWriteGuardError();
     if (guard) return send(res, 400, { error: guard });
     let slip = slipCode('XH');
     if (slipCodeTaken(slip)) slip = slipCodeNextFree(slip);
-    const note = `Đơn POS ${l.pos_order_id} · Phiếu cân ${l.req_code} · Dòng ${l.id} · ${weighActualDiffText(l)}`;
+    const note = `Phiếu cân ${l.req_code} · Dòng ${l.id}${l.pos_order_id ? ' · Đơn POS ' + l.pos_order_id : ''} · ${weighActualDiffText(l)}`;
     const photoCell = l.photo_file_id && /^https:\/\/(drive|docs)\.google\.com\//.test(String(l.photo_url || ''))
       ? `${l.photo_file_id}|${l.photo_url}` : '';
     /* Chốt dòng TRƯỚC khi tạo phiếu xuất: hai lượt bấm cùng lúc chỉ
@@ -25489,8 +25833,8 @@ async function adminRevFlows(tk) {
     audit(req, user, 'Cân hàng — xác nhận lấy, trừ kho', `${l.req_code} · ${note} · phiếu xuất ${slip}`);
     await loadKho();
     await weighLoadDeductedMirror();
-    await weighNotify(weighStaffNames('kho'), `Cân hàng: ${user.name} đã xác nhận lấy ${l.product_name} — ${weighActualDiffText(l)} (phiếu ${l.req_code}, đơn POS ${l.pos_order_id}) — lấy đúng túi đã cân trong giỏ riêng khi đóng gói nhé.`);
-    return send(res, 200, { ok: true, deductSlipCode: slip });
+    await weighNotify(weighStaffNames('kho'), `Cân hàng: ${user.name} đã bấm Mua hàng ${l.product_name} — ${weighActualDiffText(l)} (phiếu ${l.req_code}${l.pos_order_id ? ', đơn POS ' + l.pos_order_id : ''}) — lấy đúng túi đã cân khi đóng gói nhé.`);
+    return send(res, 200, { ok: true, deductSlipCode: slip, status: 'ordered', weighCode: l.req_code, posOrderId: String(l.pos_order_id || '') });
   }
   if (p === '/api/weigh/line/cancel' && method === 'POST') {
     /* v122: Sale chủ phiếu hủy dòng cân khi khách không lấy — chờ cân,
@@ -25498,7 +25842,7 @@ async function adminRevFlows(tk) {
        đúng một lần qua weighReturnLine). Hủy mềm giữ vết, báo Kho,
        audit; bấm lại dòng đã hủy trả ok không hoàn/báo trùng. */
     if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale mới hủy dòng cân.' });
+    if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale chủ phiếu mới bấm Hủy mua được. Kho không bấm thay Sale.' });
     if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
     const b = await readBody(req);
     const reason = String(b.reason || '').trim() || 'Khách không lấy';
@@ -25538,7 +25882,7 @@ async function adminRevFlows(tk) {
         `Cân hàng: ${user.name} đã hủy dòng ${l.product_name} (${weighActualDiffText(l)}) của phiếu ${l.req_code}. Lý do: ${reason}.`
         + (returnSlipCode ? ` Đã hoàn kho bằng phiếu ${returnSlipCode}, Kho trả hàng về tủ giúp nhé.`
           : l.status === 'weighed' ? ' Kho trả hàng từ giỏ riêng về tủ giúp nhé.' : ''));
-      return send(res, 200, { ok: true, returnSlipCode });
+      return send(res, 200, { ok: true, returnSlipCode, status: 'cancelled', heldReleased: l.status === 'weighed' ? (Number(l.qty) || 0) : 0 });
     } catch (e) {
       return send(res, 400, { error: 'Chưa hủy được dòng cân: ' + e.message });
     } finally {
@@ -25726,7 +26070,7 @@ async function adminRevFlows(tk) {
     };
     try {
       const cfg = {
-        holdMinutes: pick(b.holdMinutes, cur.holdMinutes, 0, WEIGH_HOLD_MAX_MINUTES, 'Thời gian giữ giỏ (phút, 0 = không giới hạn)'),
+        holdMinutes: 0, /* 22/12: không giữ tạm tự nhả */
         remindSec: pick(b.remindSec, cur.remindSec, 3, 600, 'Nhịp nhắc loa (giây)'),
         speakerAlertMin: pick(b.speakerAlertMin, cur.speakerAlertMin, 0.01, 240, 'Ngưỡng cảnh báo loa mất kết nối (phút)')
       };
@@ -25760,7 +26104,7 @@ async function adminRevFlows(tk) {
      phiếu như hiện tại). Mọi POST ở đây tự qua cổng khoá ghi module
      Kho ở đầu router như mọi /api/kho/*. */
   if (p === '/api/kho/proposals' && method === 'GET') {
-    if (!needFeature(req, res, 'kho-proposals')) return;
+    if (!canKhoApproveU(user) && !needFeature(req, res, 'kho-proposals')) return;
     if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, proposals: [], pending: 0 });
     await dbEnsureKhoProposalsSchema();
     const rows = (await dbQuery('SELECT * FROM kho_proposals ORDER BY id DESC LIMIT 300')).rows;
@@ -25795,15 +26139,16 @@ async function adminRevFlows(tk) {
     return send(res, 200, { ok: true, proposal: prop });
   }
   if (p === '/api/kho/proposals/decide' && method === 'POST') {
-    /* Duyệt/từ chối: CHỈ Admin (chốt cứng needAdmin, không qua cổng
-       Thao tác kho-proposals — Kho có Thao tác để TẠO đề xuất, không
-       tự duyệt đề xuất của đội mình). Từ chối bắt buộc lý do. */
-    if (!needAdmin(req, res)) return;
+    /* 22/12: duyệt đề xuất nhập chỉ Giám đốc/Kế toán/Admin; duyệt
+       KHÔNG sinh phiếu nhập, chỉ lưu trữ trạng thái + người duyệt.
+       Từ chối bắt buộc lý do. */
+    if (!needUser(req, res)) return;
+    if (!canKhoApproveU(user)) return send(res, 403, { error: 'Chỉ Giám đốc/Kế toán/Admin mới duyệt đề xuất nhập được.' });
     if (!dbConfigured()) return send(res, 503, { error: 'Chưa cấu hình PostgreSQL — chưa xử lý được đề xuất nhập hàng.' });
     const b = await readBody(req);
     const id = Number(b.id);
-    const decision = String(b.decision || '');
-    const note = String(b.note || '').trim();
+    const decision = String(b.decision || (b.approve === true ? 'approved' : b.approve === false ? 'rejected' : ''));
+    const note = String(b.note || b.reason || '').trim();
     if (!id) return send(res, 400, { error: 'Thiếu mã đề xuất.' });
     if (decision !== 'approved' && decision !== 'rejected') return send(res, 400, { error: 'Quyết định không hợp lệ (chỉ duyệt hoặc từ chối).' });
     if (decision === 'rejected' && !note) return send(res, 400, { error: 'Từ chối đề xuất bắt buộc nhập lý do.' });
@@ -25811,8 +26156,9 @@ async function adminRevFlows(tk) {
     const cur = (await dbQuery('SELECT * FROM kho_proposals WHERE id = $1', [id])).rows[0];
     if (!cur) return send(res, 404, { error: 'Không tìm thấy đề xuất này.' });
     if (String(cur.status) !== 'pending') return send(res, 409, { error: 'Đề xuất này đã được xử lý rồi.' });
-    const upd = await dbQuery('UPDATE kho_proposals SET status = $1, decided_by = $2, decided_at_text = $3, decision_note = $4 WHERE id = $5 RETURNING *',
+    const upd = await dbQuery("UPDATE kho_proposals SET status = $1, decided_by = $2, decided_at_text = $3, decision_note = $4 WHERE id = $5 AND status = 'pending' RETURNING *",
       [decision, user.name, nowText(), note, id]);
+    if (!upd.rows.length) return send(res, 409, { error: 'Đề xuất này đã được xử lý rồi.' });
     const prop = khoProposalPub(upd.rows[0]);
     audit(req, user, decision === 'approved' ? 'Đề xuất nhập hàng — DUYỆT' : 'Đề xuất nhập hàng — TỪ CHỐI',
       `${prop.productName} · SL ${prop.qty} ${prop.unit} · về dự kiến ${prop.expectedDate.split('-').reverse().join('/')} · người đề xuất ${prop.createdBy}${decision === 'rejected' ? ' · lý do: ' + note : ''}`);
@@ -25826,7 +26172,7 @@ async function adminRevFlows(tk) {
       await insertNotifications([[nowVi(), user.name, prop.createdBy, content, '']]);
       await loadMessages();
     } catch (e) { console.error('Gửi thông báo duyệt/từ chối đề xuất không thành:', e.message); }
-    return send(res, 200, { ok: true, proposal: prop });
+    return send(res, 200, { ok: true, proposal: prop, archived: true, slipCreated: false });
   }
 
   /* ---- Báo danh vào ca / ra ca (June chốt v1.291126.30) ----
