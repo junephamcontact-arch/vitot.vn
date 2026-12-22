@@ -17682,7 +17682,8 @@ function shipShipnoteLineOf(shipId, fallbackName) {
   return 'Ship: ' + name + (phone ? ' - ' + phone : '');
 }
 const SHIPNOTE_UNCLAIMED_LINE = 'Đã hủy giữ';
-function shipNoteIsUnclaimedLine(l) { return String(l || '').replace(/\r$/, '').trim() === SHIPNOTE_UNCLAIMED_LINE; }
+function shipNoteIsUnclaimedLine(l) { return /^Đã hủy giữ(\s+\d{1,2}:\d{2})?$/.test(String(l || '').replace(/\r$/, '').trim()); }
+function shipNoteUnclaimedLineNow(at) { const d = at ? new Date(at) : new Date(); const hh = String((d.getUTCHours() + 7) % 24).padStart(2, '0'); const mm = String(d.getUTCMinutes()).padStart(2, '0'); return SHIPNOTE_UNCLAIMED_LINE + ' ' + hh + ':' + mm; }
 /* .32: dòng TÊN-ONLY của ship (dạng dòng .31 đã ghi khi hồ sơ
    chưa có SĐT) — ứng viên "dòng cũ" để thay/xoá khi dòng mong
    muốn hiện tại đã khác. */
@@ -17965,12 +17966,12 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
     let placed = false; const out = [];
     for (const l of String(note || '').split('\n')) {
       if (isTarget(l) || shipNoteIsUnclaimedLine(l) || (overwriteAnyShipLine && /^Ship:\s+.+/.test(String(l || '').trim()))) {
-        if (!placed) { out.push(SHIPNOTE_UNCLAIMED_LINE); placed = true; }
+        if (!placed) { out.push(shipNoteUnclaimedLineNow(unclaimedAt)); placed = true; }
         continue;
       }
       out.push(l);
     }
-    if (!placed) out.push(SHIPNOTE_UNCLAIMED_LINE);
+    if (!placed) out.push(shipNoteUnclaimedLineNow(unclaimedAt));
     /* v65/v66: bỏ dòng trống đầu/cuối, giữ ghi chú khác ở giữa. */
     return shipNoteNormalize(out.join('\n'));
   };
@@ -17982,21 +17983,7 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
       try { const fresh = await fetchShipPosOrderRaw(k, shopId, orderId);
         if (fresh && Object.prototype.hasOwnProperty.call(fresh, 'note')) return { ...fresh, __freshNote: true }; } catch {}
     }
-    /* v58 gốc lỗi June test: hủy giữ xóa thẻ khỏi đệm hồ trước khi
-       job nền chạy; đơn partner rỗng thường không get được bằng
-       Key Ship/key Ship đọc hồ, nhưng vẫn nằm trong list hồ 8/9
-       mà key đọc hồ vừa dùng để hiện đơn. Đọc list tươi (chỉ đọc)
-       để lấy đúng ghi chú nội bộ hiện tại, không dùng key Admin. */
-    for (const st of [...new Set([Number(posStatus) || 0, POS_ST_WAITING, POS_ST_PACKING, POS_ST_SHIPPED].filter(x => [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED].includes(x)))]) {
-      for (const k of [...new Set([readerKey, key].filter(Boolean))]) {
-        try {
-          const cards = await fetchShipPosOrders(k, shopId, st, { fresh:true });
-          const card = (cards || []).find(o => Number(o.id) === Number(orderId));
-          if (card && card.internalNoteKnown !== false && typeof card.internalNote === 'string')
-            return { note: card.internalNote, status: card.status, __freshNote: true };
-        } catch {}
-      }
-    }
+    /* v26: đọc lại đúng một đơn, không kéo list hồ 8/9/2. */
     return null;
   };
   try {
@@ -18037,7 +18024,7 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
        thẳng trang trống bằng Key Ship (chỉ khi đã hủy giữ và biết
        dòng Ship cần xóa), đọc lại/đáp POS kiểm chứng sau. */
     if (!before) before = { note: line || storedLine || targets[0] || '', unreadable: true };
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 1; attempt++) /* v26 một lượt ghi duy nhất */ {
       const curNote = String(before.note || '');
       if (before.__freshNote && isClearedNote(curNote)) return { status: 'cleared', error: '', via: 'key Ship', verified: true };
       /* Ship khác ĐANG giữ thật (claim hiện tại) mới không ghi đè.
@@ -18057,7 +18044,7 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
       const payloadNote = overwriteNote(curNote);
       const written = await mcpCallTool(key, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, note: payloadNote });
       const writtenNote = written && written.data && typeof written.data.note === 'string' ? written.data.note : null;
-      try { shipPosPoolCache.clear(); posMcpReadCache.clear(); } catch {}
+      try { posMcpReadCache.clear(); for (const e of shipPosPoolCache.values()) for (const c of (e.cards||[])) if (Number(c.id)===Number(orderId)) { c.internalNote = payloadNote; c.internalNoteKnown = true; } } catch {} /* v26 đệm dùng chung cập nhật tại chỗ, delta rev phát cho 5 Ship */
       if (writtenNote !== null && isClearedNote(writtenNote))
         return { status: 'cleared', error: '', via: 'key Ship', verified: true };
       /* v67 immediate: lệnh ghi đã chạm POS; đáp không kèm note
