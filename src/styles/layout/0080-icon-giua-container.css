@@ -1,0 +1,90 @@
+/* 0080 — ICON GIỮA CONTAINER TOÀN APP (June chốt 22/12/2026, v2.221226.11)
+   Mọi icon phải nằm giữa container của nó theo cả ngang/dọc;
+   icon + chữ thẳng hàng giữa dòng. Chỉ trình bày: không đổi tên,
+   chức năng, bố cục, dữ liệu hay phân quyền. Lớp này nạp cuối để
+   thắng các lớp cũ đặt icon lệch trái/trên (margin-top, flex-start,
+   inline baseline). */
+
+/* Icon tự thân: không margin lệch, không bị kéo/bóp, căn giữa dòng */
+svg.ic{
+  margin:0!important;
+  align-self:center;
+  vertical-align:middle;
+  flex:0 0 auto!important;
+}
+
+/* Container chỉ chứa icon: icon giữa cả ngang lẫn dọc */
+.chip,.fab,.brand-mark,.avatar,.nav-chev,.ds-nav-close,
+.toast-x,.set-search-clear,.vt-load-step-ic,
+.icon-only,.btn.icon-only{
+  display:grid!important;
+  place-items:center!important;
+}
+.chip>svg.ic,.fab>svg.ic,.brand-mark>svg.ic,.avatar>svg.ic,
+.nav-chev>svg.ic,.ds-nav-close>svg.ic,.toast-x>svg.ic,
+.set-search-clear>svg.ic,.icon-only>svg.ic{
+  margin:auto!important;
+  align-self:center;
+  justify-self:center;
+}
+
+/* Nút chỉ có một icon (chuông header, menu, đóng, xóa...):
+   giữa container, không dính mép trái/trên */
+button:has(>svg.ic:only-child),
+a:has(>svg.ic:only-child){
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+}
+button:has(>svg.ic:only-child)>svg.ic,
+a:has(>svg.ic:only-child)>svg.ic{margin:auto!important}
+
+/* Hàng icon + chữ: icon giữa chiều dọc, thẳng hàng chữ */
+.btn,.icon-btn,.seg button,.nav-item,.nav-group-btn,
+.ds-nav-body .nav-item,.ds-nav-body .nav-group-btn,
+.kpi .lbl,.panel-head,.dept-head,.vt450-card-head,
+.g-search,.set-search,.vt-weigh-search,
+.ship-note,.ship-pos-alert,.ship-addr,.dept-hl,
+.set-locked-note,.vt-weigh-banner-main{
+  align-items:center!important;
+}
+.btn>svg.ic,.icon-btn>svg.ic,.seg button>svg.ic,
+.nav-item>svg.ic,.nav-group-btn>svg.ic,
+.kpi .lbl>svg.ic,.g-search>svg.ic,.set-search>svg.ic,
+.vt-weigh-search>svg.ic{margin:0!important;align-self:center}
+
+/* Sidebar: icon cấp cha giữa ô tròn của nó, chevron giữa ô chevron;
+   rail Tablet icon giữa nút */
+#sideNav .nav-item,#sideNav .nav-group-btn{align-items:center!important}
+.shell.rail #sideNav .nav-item,
+.shell.rail #sideNav .nav-group-btn{
+  justify-content:center!important;align-items:center!important}
+.shell.rail #sideNav .nav-item>svg.ic,
+.shell.rail #sideNav .nav-group-btn>svg.ic{margin:auto!important}
+
+/* Bottom Navigation: icon giữa ngang nút, FAB giữa nút tab */
+.tabbar button{
+  display:flex!important;flex-direction:column;
+  align-items:center!important;justify-content:center!important}
+.tabbar button>svg.ic{margin:0 auto!important;align-self:center}
+.tabbar button.fab-btn{align-items:center!important}
+.tabbar .fab{margin-left:auto!important;margin-right:auto!important}
+
+/* Thẻ trang chủ: chip icon giữa ô chip, chip không xô lệch */
+.func-grid .chip,.quick-card .chip,.vt452-home-grid .chip,
+.empty .chip,.tree-node .chip,.lk-node .chip{
+  display:grid!important;place-items:center!important}
+.func-grid .chip>svg.ic,.quick-card .chip>svg.ic,
+.vt452-home-grid .chip>svg.ic,.empty .chip>svg.ic{
+  margin:auto!important}
+
+/* Chuông cân Mobile: icon giữa vòng tròn chuông */
+@media(max-width:767px){
+  .vt-weigh-banner{
+    display:flex!important;align-items:center!important;
+    justify-content:center!important}
+  .vt-weigh-banner-main{
+    display:flex!important;align-items:center!important;
+    justify-content:center!important}
+  .vt-weigh-banner-main .ic{margin:auto!important}
+}
