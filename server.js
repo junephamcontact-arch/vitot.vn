@@ -291,7 +291,7 @@ const legacyState = { child: null, port: 0, ready: false, restarts: 0, stopping:
   dbError: false, dbSuspectAt: 0, dbHealth: null, dbProbing: false, dbProbeTimer: null };
 const INTERNAL_SYNC_SECRET = crypto.randomBytes(32).toString('hex');
 /* Chẩn đoán env chỉ theo TÊN + có/không, tuyệt đối không log giá trị. */
-const LEGACY_ENV_NAMES = ['DATABASE_URL','DATABASE_URL_SHIP','DATABASE_URL_KHO','DATABASE_URL_SALE','DATABASE_URL_NHAN_VIEN','GOOGLE_SERVICE_ACCOUNT_JSON','STAFF_PIN_SECRET','SHIP_POS_KEY_SECRET','CONN_MANUAL_SECRET','VITOT_CONNECTION_SECRET','VITOT_UPSTREAM','VITOT_LEGACY_PORT','VITOT_LEGACY_BACKGROUND','VITOT_BACKGROUND','VITOT_WRITES','GEMINI_API_KEY','GEMINI_MODEL'];
+const LEGACY_ENV_NAMES = ['DATABASE_URL','DATABASE_URL_SHIP','DATABASE_URL_KHO','DATABASE_URL_KHO_2','DATABASE_URL_SALE','DATABASE_URL_NHAN_VIEN','GOOGLE_SERVICE_ACCOUNT_JSON','STAFF_PIN_SECRET','SHIP_POS_KEY_SECRET','CONN_MANUAL_SECRET','VITOT_CONNECTION_SECRET','VITOT_UPSTREAM','VITOT_LEGACY_PORT','VITOT_LEGACY_BACKGROUND','VITOT_BACKGROUND','VITOT_WRITES','GEMINI_API_KEY','GEMINI_MODEL'];
 function legacyEnvPresence(){ const o={}; for(const n of LEGACY_ENV_NAMES) o[n]=!!String(process.env[n]||'').trim(); return o; }
 console.log('[legacy] Env backend nội bộ (chỉ tên, không giá trị):', JSON.stringify(legacyEnvPresence()));
 function upstreamBase() {
@@ -484,7 +484,7 @@ function upstreamOnce(req, method, apiPath, body, token, extraHeaders) {
     if (token) headers.Authorization = `Bearer ${token}`;
     if (extraHeaders) Object.assign(headers, extraHeaders);
     const lib = url.protocol === 'http:' ? http : https;
-    const up = lib.request(url, { method, headers, timeout: 25000 }, upRes => {
+    const up = lib.request(url, { method, headers, timeout: apiPath==='/api/admin/migrate-kho'?290000:25000 }, upRes => {
       const chunks = [];
       upRes.on('data', c => chunks.push(c));
       upRes.on('end', () => {
@@ -8097,6 +8097,19 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/api/realtime/events' && req.method === 'GET') {
     handleRealtimeEvents(req,res).catch(err=>{console.error('[realtime-events]',err&&err.message);
       if(!res.headersSent)sendJson(req,res,500,{error:'Chưa mở được cập nhật trực tiếp.'});});
+    return;
+  }
+  /* v13: công cụ migration Neon Kho ở backend cũ, client gọi thẳng
+     /api/admin/migrate-kho — server chính phải chuyển tiếp qua cầu
+     legacy (kèm token phiên), không rơi vào 404 cuối. Admin-only do
+     backend cũ kiểm isAdmin; server chính không mở thêm quyền. */
+  if (url.pathname === '/api/admin/migrate-kho' && req.method === 'POST') {
+    rtWatch(req, res);
+    const legacyUrl = new URL('/api/legacy/admin/migrate-kho' + (url.search || ''), url.origin);
+    handleLegacy(req, res, legacyUrl).catch(err => {
+      console.error('[migrate-kho]', err && err.message);
+      if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
+    });
     return;
   }
   if (url.pathname.startsWith('/api/legacy/')) {
