@@ -721,7 +721,8 @@ var DEPT_HOME={
   }
 };
 function deptRowsHTML(rows){
-  return '<div class="rows">'+rows.map(function(r){
+  if(typeof rows==="function")rows=rows(); /* v31: hàng việc tính lại mỗi lần vẽ, không đóng băng lúc tải */
+  return '<div class="rows">'+(rows||[]).map(function(r){
     return '<div class="row"><div class="r-main"><b>'
       +esc(r[0])+'</b></div>'
       +(r[1]?'<div class="r-amt">'+esc(r[1])+'</div>':"")

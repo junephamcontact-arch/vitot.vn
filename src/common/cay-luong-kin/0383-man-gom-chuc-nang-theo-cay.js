@@ -750,7 +750,16 @@ function injectChart(){
   var content=document.getElementById("content");
   if(!content||typeof state==="undefined") return;
   var scr=content.querySelector(".screen");
-  if(!scr||scr.querySelector(".vt-rchart,.vt-home-viz")) return;
+  if(!scr) return;
+  /* v31: biểu đồ khối lượng việc không giữ số cũ — vân tay số
+     KPI đổi (delta phiếu cân/tồn) thì dựng lại biểu đồ. */
+  var sig="";
+  try{ sig=kpiData(scr).map(function(p){
+    return p.label+"="+p.value;}).join("|"); }catch(e){}
+  var oldChart=scr.querySelector(".vt-rchart");
+  if(oldChart&&oldChart.getAttribute("data-vt-sig")!==sig)
+    oldChart.remove();
+  if(scr.querySelector(".vt-rchart,.vt-home-viz")) return;
   var dept=state.dept==="giamdoc"?"admin":state.dept;
   var key=dept+":"+state.screen;
   var html;
@@ -770,6 +779,7 @@ function injectChart(){
   var wrap=document.createElement("div");
   wrap.innerHTML=html;
   var node=wrap.firstChild;
+  if(node&&node.setAttribute)node.setAttribute("data-vt-sig",sig);
   if(anchor&&anchor.parentNode===scr)
     scr.insertBefore(node,anchor.nextSibling);
   else if(anchor) anchor.parentNode.insertBefore(node,
