@@ -448,6 +448,11 @@ CUSTOM.settings=function(){
     +'</div><div class="set-actions set-item">'
     +actBtn(["Cấp PIN tạm","form:temp-pin","","tinted","key"],true)+'</div>'
     +'<p class="set-note set-item">PIN tạm dùng một lần, hết hạn 30 phút, đăng nhập xong đổi PIN mới ngay · không gửi PIN qua Facebook.</p>'
+    +(state.pinStorage?'<p class="set-note set-item">Dạng lưu PIN: lưu thẳng '
+      +(state.pinStorage.plain||0)+' · mã hóa hai chiều còn '
+      +(state.pinStorage.encrypted||0)+' · băm một chiều chờ đăng nhập '
+      +(state.pinStorage.hashedWaitingLogin||0)+' tài khoản · chưa đặt '
+      +(state.pinStorage.empty||0)+'</p>':"")
     +setSub("Tài khoản đang online ("+state.onlineUsers.length+")")
     +'<div class="rows">'
     +(state.onlineUsers.length?state.onlineUsers.map(function(o){

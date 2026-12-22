@@ -289,6 +289,12 @@
       .then(function(r){
         window.__vitotLoginInFlight=false;
         setLoginBusy(true,"Đăng nhập thành công · đang vào app");
+        /* Bắt đặt PIN mới (PIN tạm): điền sẵn PIN vừa đăng nhập vào
+           ô PIN hiện tại trong bộ nhớ trang, nhân viên chỉ đặt PIN
+           mới, không phải gõ lại PIN tạm dễ nhầm. Không lưu trữ. */
+        if(r.user&&r.user.mustChangePin){
+          var cur=$("loginCurPin"); if(cur)cur.value=pin;
+        }
         return enterApp(r.user);
       })
       .catch(function(e){
@@ -317,6 +323,8 @@
     api("/api/auth/change-pin",{method:"POST",body:{currentPin:cur,newPin:nw}})
       .then(function(){
         if(authUser)authUser.mustChangePin=false;
+        $("loginCurPin").value="";$("loginNewPin").value="";
+        $("loginNewPin2").value="";
         btn.disabled=false;
         return enterApp(authUser);
       })
@@ -427,7 +435,11 @@
       $("loginChangePanel").hidden=false;
       loginMsg("","");
       $("loginOverlay").classList.add("on");
-      setTimeout(function(){$("loginCurPin").focus({preventScroll:true});},60);
+      setTimeout(function(){
+        var cur=$("loginCurPin"),nw=$("loginNewPin");
+        var target=(cur&&cur.value&&nw)?nw:cur;
+        if(target)target.focus({preventScroll:true});
+      },60);
       return Promise.resolve(false);
     }
     applyIdentity();

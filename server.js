@@ -1113,10 +1113,11 @@ async function handleAuth(req, res, url) {
         loginAttemptCache.set(attemptKey, { promise, at: Date.now() });
         try {
           up = await promise;
-          /* PIN đúng nhưng bị chặn thiết bị: không đệm kết quả chặn,
-             June tắt công tắc là thử lại vào ngay. */
+          /* PIN đúng nhưng bị chặn thiết bị/khóa thử sai/PIN tạm hết
+             hạn-đã dùng: không đệm kết quả, Admin cấp PIN tạm mới
+             hoặc hết khóa là thử lại vào ngay, không trả kết quả cũ. */
           if ((up.status === 200 && up.json.token)
-              || (up.json && up.json.code === 'DEVICE_BLOCKED'))
+              || (up.json && ['DEVICE_BLOCKED', 'PIN_LOCKED', 'IP_BLOCKED', 'TEMP_PIN_EXPIRED', 'TEMP_PIN_USED'].includes(up.json.code)))
             loginAttemptCache.delete(attemptKey);
           else loginAttemptCache.set(attemptKey, { result: up, at: Date.now() });
         } catch (err) {
@@ -2312,26 +2313,19 @@ function staffDeptLabel(v) {
   const raw = String(v || '').trim();
   return STAFF_DEPT_LABELS[raw.toLowerCase()] || raw || 'Sale';
 }
-/* v44: PIN nhân viên mã hóa hai chiều cùng chuẩn backend cũ
-   (pinenc$v1$ AES-256-GCM, khóa suy từ cùng env bí mật) để Admin
-   bấm mắt xem/Copy và nhân viên đăng nhập ngay. Giá trị PIN không
-   bao giờ trả API/log; chỉ trạng thái Đã đặt. */
+/* PIN nhân viên lưu THẲNG số xuống Neon Nhân viên (June chốt
+   16:47+16:56 22/12/2026): tạo/sửa/tự cấp không mã hóa lại; bản
+   pinenc$v1$ cũ chỉ giải mã thành đúng số thẳng. Giá trị PIN không
+   vào log; chỉ Admin xem/Copy qua đường reveal có nhật ký. */
 const PIN_ENC_PREFIX = 'pinenc$v1$';
 function staffPinSecretCandidates() {
   const raw = [process.env.STAFF_PIN_SECRET, process.env.CONN_MANUAL_SECRET,
     process.env.SHIP_POS_KEY_SECRET, process.env.DATABASE_URL_NHAN_VIEN,
+    process.env.DATABASE_URL_NHAN_VIEN_2,
     process.env.DATABASE_URL, process.env.DATABASE_URL_SHIP]
     .map(x => String(x || '').trim()).filter(Boolean);
   return [...new Set(raw)].map(x =>
     crypto.createHash('sha256').update('vitot-staff-pin-v1:' + x).digest());
-}
-function encryptStaffPin(pin) {
-  const secrets = staffPinSecretCandidates(); if (!secrets.length) return '';
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', secrets[0], iv);
-  const ct = Buffer.concat([cipher.update(String(pin), 'utf8'), cipher.final()]);
-  return PIN_ENC_PREFIX + [iv, cipher.getAuthTag(), ct]
-    .map(b => b.toString('base64url')).join('.');
 }
 function decryptStaffPin(stored) {
   const v = String(stored || '').trim();
@@ -2507,13 +2501,12 @@ async function neonStaffWrite(action, rec, body) {
       if (plain) used.add(plain);
     }
     autoPin = generateStaffPin(used);
-    if (body.__storedPin && decryptStaffPin(body.__storedPin))
-      autoPin = decryptStaffPin(body.__storedPin);
-    if (!encryptStaffPin(autoPin))
-      throw new Error('Chưa có bí mật mã hóa PIN phía máy chủ nên chưa tự cấp mã đăng nhập được.');
+    const givenPin = /^\d{6}$/.test(String(body.__storedPin || '').trim())
+      ? String(body.__storedPin).trim() : decryptStaffPin(body.__storedPin);
+    if (givenPin) autoPin = givenPin;
     pinAutoIssued = true;
   }
-  const storedPin = pinAutoIssued ? encryptStaffPin(autoPin) : null;
+  const storedPin = pinAutoIssued ? autoPin : null; /* lưu thẳng, không mã hóa lại */
   if (cur) {
     const profVals=[prof.dob,prof.address,prof.gmail,prof.joined,
       prof.work_form,prof.work_time,prof.contract_type,
@@ -5448,7 +5441,7 @@ async function handleWorkflow(req,res,url){
                 role:recWrite.role||'',active,phone:recWrite.phone||''};
               backendPin={legacyId:found.id,sourceId:found.id,
                 pinAutoIssued:!!cand,
-                storedPin:cand?encryptStaffPin(cand):''};
+                storedPin:cand||''};
             }else if(cand&&/đã có người dùng|da co nguoi dung/i
                 .test(String(up.json&&up.json.error||'')))continue;
             else bad(up.status||502,String(up.json&&up.json.error
@@ -5479,7 +5472,7 @@ async function handleWorkflow(req,res,url){
               }
               backendPin={legacyId:backendSaved&&backendSaved.id||'',
                 sourceId:backendSaved&&backendSaved.id||'',
-                pinAutoIssued:true,storedPin:encryptStaffPin(cand)};
+                pinAutoIssued:true,storedPin:cand};
             }else if(/đã có người dùng|da co nguoi dung/i
                 .test(String(up.json&&up.json.error||'')))continue;
             else bad(up.status||502,String(up.json&&up.json.error
@@ -7870,8 +7863,13 @@ async function handleLegacy(req,res,url){
             'SELECT legacy_id, full_name, dept, pin FROM staff WHERE full_name=$1 AND dept=$2',
             [String(body.name),staffDeptLabel(body.dept)]);
           const hit=rows.length===1?rows[0]:null;
-          const pin=hit?decryptStaffPin(hit.pin):'';
+          const storedPin=hit?String(hit.pin||'').trim():'';
+          const pin=/^\d{4,6}$/.test(storedPin)?storedPin:decryptStaffPin(storedPin);
           if(pin){
+            /* Bản mã hóa cũ: ghi lại đúng số thẳng ngay khi Admin xem. */
+            if(storedPin.startsWith(PIN_ENC_PREFIX)){
+              try{await neonQuery(c,'UPDATE staff SET pin=$2 WHERE legacy_id=$1',[hit.legacy_id,pin]);}catch{}
+            }
             try{connAudit(user,'Xem PIN nhân viên',null,
               'Đã xem PIN của '+hit.full_name+' ('+hit.dept+')');connSave();}catch{}
             return sendJson(req,res,200,{ok:true,pin,kind:'main',

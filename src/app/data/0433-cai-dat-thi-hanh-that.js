@@ -161,6 +161,7 @@
   /* ---------- Bảo mật thật: nạp dữ liệu máy chủ ---------- */
   function clearSecurityState(){
     state.pinRequests=[];
+    state.pinStorage=null;
     state.devices={};
     state.onlineUsers=[];
     secSig=""; secAt=0;
@@ -264,12 +265,14 @@
       secAt=Date.now();
       if(res[0]&&Array.isArray(res[0].requests))
         state.pinRequests=mapPinRequests(res[0]);
+      if(res[0]&&res[0].pinStorage)
+        state.pinStorage=res[0].pinStorage;
       if(res[1]&&Array.isArray(res[1].rows))
         state.devices=mapDevices(res[1]);
       if(res[2]&&Array.isArray(res[2].users))
         state.onlineUsers=mapPresence(res[2]);
       if(res[3])applySettingsPayload(res[3]);
-      var sig=JSON.stringify([state.pinRequests,state.devices,
+      var sig=JSON.stringify([state.pinRequests,state.pinStorage||null,state.devices,
         state.onlineUsers.map(function(o){
           return [o.id,o.name,o.doing,o.sessions];}),
         window.__vtSettingsMyIp||""]);
@@ -294,7 +297,7 @@
           {hour:"2-digit",minute:"2-digit"})
       :"";
     openModal("PIN tạm của "+name,
-      "Hiện một lần cho Admin · dùng một lần, hết hạn 30 phút"
+      "Dùng một lần, hết hạn 30 phút · Admin xem/copy lại được trong hạn"
         +(exp?" (tới "+exp+")":"")
         +" · không gửi PIN qua Facebook",
       '<div class="photo-box done"><div>'

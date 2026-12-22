@@ -11262,10 +11262,13 @@ async function hashPinValue(pin) {
 const PIN_ENC_PREFIX = 'pinenc$v1$';
 function staffPinSecretCandidates() {
   const raw = [process.env.STAFF_PIN_SECRET, process.env.CONN_MANUAL_SECRET, process.env.SHIP_POS_KEY_SECRET,
-    (typeof DB4_URL !== 'undefined' && DB4_URL.nhan_vien), (typeof DATABASE_URL !== 'undefined' && DATABASE_URL),
+    (typeof DB4_URL !== 'undefined' && DB4_URL.nhan_vien), process.env.DATABASE_URL_NHAN_VIEN_2,
+    (typeof DATABASE_URL !== 'undefined' && DATABASE_URL),
     (typeof DB4_URL !== 'undefined' && DB4_URL.ship)].map(x => String(x || '').trim()).filter(Boolean);
   return [...new Set(raw)].map(x => crypto.createHash('sha256').update('vitot-staff-pin-v1:' + x).digest());
 }
+/* Chỉ giữ để harness dựng bản ghi pinenc đời cũ kiểm thử giải mã;
+   KHÔNG đường production nào gọi — PIN mới/tạm/sửa đều lưu thẳng. */
 function encryptPinValue(pin) {
   const secrets = staffPinSecretCandidates(); if (!secrets.length) return '';
   const iv = crypto.randomBytes(12);
@@ -11379,7 +11382,7 @@ async function pinInUse(pin, excludeId) {
 /* Trạng thái PIN hiển thị cho bảng Nhân sự — KHÔNG kèm giá trị/băm. */
 function staffPinStatus(s) {
   const tr = pinTempRecord(s.id);
-  const tempViewable = !!(tr && plainPinValue(tr.hash));
+  const tempViewable = !!(tr && tempPlainPinValue(tr));
   if (tr && tr.status === 'used') return { pinStatus: 'PIN tạm đã dùng', tempPinExpiresAt: Number(tr.expiresAt) || 0, pinViewable: false, pinKind: 'temp-used' };
   if (tr && tr.status === 'issued' && Number(tr.expiresAt) > Date.now()) return { pinStatus: 'PIN tạm chờ', tempPinExpiresAt: Number(tr.expiresAt) || 0, pinViewable: tempViewable, pinKind: 'temp' };
   if (tr && tr.status === 'issued') return { pinStatus: 'PIN tạm hết hạn', tempPinExpiresAt: Number(tr.expiresAt) || 0, pinViewable: false, pinKind: 'temp-expired' };
@@ -11387,32 +11390,98 @@ function staffPinStatus(s) {
   return { pinStatus: has ? 'Đã đặt' : 'Chưa đặt', tempPinExpiresAt: 0,
     pinViewable: !!(has && plainPinValue(s.pin)), pinKind: has ? 'main' : 'none' };
 }
-/* MIGRATION PIN RÕ → BĂM (v96): chạy mỗi lần nạp nhân sự (khởi động,
-   refreshHr, nạp lại khẩn cấp, sau lật nguồn) — idempotent: PIN đã băm
-   bỏ qua nguyên vẹn (muối không đổi), PIN rỗng giữ rỗng, PIN rõ băm
-   muối riêng rồi ghi đè đúng cột pin/ô D hiện có, PIN người dùng không
-   đổi nên đăng nhập cũ vẫn được. Ghi bền lỗi từng người: giữ bản băm
-   trong bộ nhớ (đăng nhập vẫn đúng, API không lộ), lần nạp sau đọc lại
-   PIN rõ từ nguồn và thử ghi lại. Chỉ log SỐ LƯỢNG, không giá trị.
-   Single-flight để refresh chồng nhau không băm/ghi hai lần. */
+/* GIẢI MÃ TOÀN BỘ PIN HAI CHIỀU → LƯU THẲNG (June lệnh 16:56
+   22/12/2026, v2.221226.33): chạy tự động mỗi lần nạp nhân sự và khi
+   Admin mở Bảo mật/Nhân sự. Mọi PIN chính + PIN tạm dạng pinenc$v1$
+   giải mã được đều ghi thành đúng số thẳng nguyên PIN hiện tại —
+   KHÔNG đổi PIN nhân sự, KHÔNG mã hóa lại, KHÔNG đăng xuất/không
+   đụng phiên. Idempotent (đã thẳng thì bỏ qua), lỗi ghi từng bản
+   ghi không chặn cả lượt (giữ số thẳng trong bộ nhớ, lần nạp sau đọc
+   lại bản mã hóa từ nguồn và thử ghi lại), bản mã hóa không giải mã
+   được giữ nguyên + đếm riêng báo Admin. PIN băm một chiều
+   scrypt$v1$ không giải ngược được: giữ nguyên, đếm số tài khoản chờ
+   đăng nhập thành công mới chuyển thẳng (findStaffByPin), tuyệt đối
+   không tự đặt PIN mới thay. Chỉ log/nhật ký/hiện Admin SỐ LƯỢNG
+   theo dạng lưu, không giá trị PIN. Single-flight chống chạy chồng. */
+function pinStorageKind(stored) {
+  const v = String(stored || '').trim();
+  if (!v) return 'empty';
+  if (isPinEncrypted(v)) return 'encrypted';
+  if (looksLikePinHash(v)) return 'hashed';
+  if (/^\d{4,6}$/.test(v)) return 'plain';
+  return 'other';
+}
+function pinStorageCounts() {
+  const c = { total: 0, plain: 0, encrypted: 0, hashed: 0, empty: 0, other: 0,
+    hashedWaitingLogin: 0,
+    temp: { total: 0, plain: 0, encrypted: 0, hashed: 0, empty: 0, other: 0 } };
+  for (const s of state.staff || []) { c.total++; c[pinStorageKind(s.pin)]++; }
+  c.hashedWaitingLogin = c.hashed;
+  for (const r of Object.values(pinTempMap())) {
+    if (!r || typeof r !== 'object') continue;
+    c.temp.total++; c.temp[pinStorageKind(r.hash)]++;
+  }
+  return c;
+}
+let pinPlainMigrationState = null;
+function pinPlainMigrationSummary() {
+  if (pinPlainMigrationState) return pinPlainMigrationState;
+  const saved = getSettingJson('pin_plain_migration_v33', null);
+  return (saved && typeof saved === 'object') ? saved : null;
+}
 let pinHashMigrationFlight = null;
-function migratePlainStaffPins() {
+function migratePlainStaffPins(opts) {
   if (pinHashMigrationFlight) return pinHashMigrationFlight;
   pinHashMigrationFlight = (async () => {
-    const plain = state.staff.filter(s => isPinEncrypted(s.pin) && decryptPinValue(s.pin));
-    if (!plain.length) return 0;
-    let persisted = 0, failed = 0;
-    await pinMapBatch(plain, async s => {
-      s.pin = normalizePlainPin(decryptPinValue(s.pin));
-      try { await persistStaffPin(s); persisted++; }
+    const before = pinStorageCounts();
+    let converted = 0, persisted = 0, failed = 0, undecryptable = 0;
+    const encStaff = (state.staff || []).filter(x => isPinEncrypted(x.pin));
+    await pinMapBatch(encStaff, async x => {
+      const plain = decryptPinValue(x.pin);
+      if (!plain) { undecryptable++; return; }
+      x.pin = normalizePlainPin(plain); converted++;
+      try { await persistStaffPin(x); persisted++; }
       catch (e) { failed++; console.error('[pin-plain] Ghi PIN thẳng xuống Neon lỗi (thử lại lần nạp sau):', e.message); }
     });
-    /* KHÔNG ghi audit ở đây: migration chạy lúc khởi động/nạp lại đúng
-       cửa sổ tự chuyển Nhân viên sang Neon — một dòng NHAT_KY chen vào
-       giữa hai lượt đọc đối soát làm lệch audit nguồn/Neon và chặn
-       chuyển đổi (hồi quy v393 ghim v96 bắt được). Chỉ log số lượng. */
-    console.log(`[pin-plain] Migration v32: đã chuyển ${plain.length} PIN mã hóa sang lưu thẳng (ghi bền ${persisted}${failed ? `, lỗi ghi ${failed}` : ''}); PIN người dùng không đổi.`);
-    return plain.length;
+    /* PIN tạm mã hóa hai chiều còn trong settings cũng giải mã thẳng
+       đúng nguyên số, giữ nguyên trạng thái/hạn dùng một lần. */
+    let tempConverted = 0, tempFailed = 0, tempUndecryptable = 0;
+    const temps = pinTempMap();
+    let tempChanged = false;
+    for (const r of Object.values(temps)) {
+      if (!r || !isPinEncrypted(r.hash)) continue;
+      const plain = decryptPinValue(r.hash);
+      if (!plain) { tempUndecryptable++; continue; }
+      r.hash = normalizePlainPin(plain); tempConverted++; tempChanged = true;
+    }
+    if (tempChanged) {
+      try { await savePinTempMap(temps); }
+      catch (e) { tempFailed = tempConverted; console.error('[pin-plain] Ghi PIN tạm thẳng lỗi (thử lại lần nạp sau):', e.message); }
+    }
+    const after = pinStorageCounts();
+    const summary = { at: nowText(), atMs: Date.now(), source: String((opts && opts.source) || 'nap-nhan-su'),
+      before, after, converted, persisted, failed, undecryptable,
+      tempConverted, tempFailed, tempUndecryptable,
+      hashedWaitingLogin: after.hashedWaitingLogin };
+    const prevSummary = pinPlainMigrationSummary();
+    pinPlainMigrationState = summary;
+    /* Chỉ ghi tóm tắt/nhật ký khi có chuyển đổi thật hoặc số không
+       giải mã được thay đổi — lượt nạp lặp lại với cùng số tồn không
+       spam nhật ký/ghi settings. */
+    const failedRepeat = (failed || tempFailed) && prevSummary
+      && Number(prevSummary.failed || 0) === failed
+      && Number(prevSummary.tempFailed || 0) === tempFailed
+      && Date.now() - Number(prevSummary.atMs || 0) < 3600000;
+    const reportable = !failedRepeat && (converted || tempConverted
+      || undecryptable !== Number(prevSummary && prevSummary.undecryptable || 0)
+      || tempUndecryptable !== Number(prevSummary && prevSummary.tempUndecryptable || 0));
+    if (reportable) {
+      console.log(`[pin-plain] Giải mã PIN hai chiều → lưu thẳng: trước mã hóa ${before.encrypted}+tạm ${before.temp.encrypted}, đã chuyển ${converted}+tạm ${tempConverted} (ghi bền ${persisted}${failed ? `, lỗi ghi ${failed}` : ''}${undecryptable ? `, không giải mã được ${undecryptable}` : ''}); sau lưu thẳng ${after.plain}, còn mã hóa ${after.encrypted}, băm một chiều chờ đăng nhập ${after.hashedWaitingLogin}; PIN người dùng không đổi, phiên giữ nguyên.`);
+      try { await setSettingJson('pin_plain_migration_v33', summary); } catch {}
+      recordAudit('Hệ thống', 'Giải mã PIN lưu thẳng',
+        `Đã chuyển ${converted} PIN chính + ${tempConverted} PIN tạm từ mã hóa hai chiều thành số thẳng đúng nguyên PIN (ghi bền ${persisted}, lỗi ghi ${failed + tempFailed}, không giải mã được ${undecryptable + tempUndecryptable}); còn mã hóa ${after.encrypted}, băm một chiều chờ đăng nhập thành công ${after.hashedWaitingLogin} tài khoản; không đổi PIN, không đăng xuất`, '');
+    }
+    return summary;
   })().finally(() => { pinHashMigrationFlight = null; });
   return pinHashMigrationFlight;
 }
@@ -11512,26 +11581,52 @@ async function setPinMustChange(staffId, on) {
    sheet → ô D của dòng nhân sự trên tab NHAN_SU; nhân sự seed/local
    (không row, không pg) chỉ đổi trong bộ nhớ. */
 async function persistStaffPin(staff) {
-  if (systemPgActive()) { await dbEnsureSystemSchema(); await dbQuery('UPDATE staff SET pin = $1 WHERE legacy_id = $2', [String(staff.pin), staff.id]); }
+  if (systemPgActive()) {
+    await dbEnsureSystemSchema();
+    const r = await dbQuery('UPDATE staff SET pin = $1 WHERE legacy_id = $2', [String(staff.pin), staff.id]);
+    /* v2.221226.33: UPDATE 0 dòng = bản ghi nhân sự không có ở Neon
+       Nhân viên hiện tại — báo lỗi rõ thay vì tưởng đã lưu (cấp PIN
+       tạm/đổi PIN không được thành công giả). */
+    if (r && typeof r.rowCount === 'number' && r.rowCount === 0)
+      throw new Error('Không tìm thấy bản ghi nhân sự trên Neon Nhân viên để lưu PIN — Admin kiểm tra lại hồ sơ nhân viên rồi thử lại.');
+  }
   else if (staff.row) await apiValuesUpdate(connIds().hr, HR_TABS.staff, `D${staff.row}`, [[String(staff.pin)]], true);
 }
 
-/* ---- v3.65 + v96: QUÊN PIN — ADMIN CẤP PIN TẠM DÙNG MỘT LẦN ----
-   PIN tạm chỉ lưu dạng băm scrypt muối riêng (cùng định dạng
-   scrypt$v1$... như PIN chính, v96), hết hạn 30 phút, hiện đúng một
-   lần cho Admin trong đáp cấp để sao chép — không lưu/hiện lại, không
-   vào audit/log. Cấp PIN tạm làm PIN cũ + mọi phiên mất hiệu lực;
-   đăng nhập bằng PIN tạm gắn cờ bắt buộc đặt PIN mới ngay. Bản ghi
-   PIN tạm đời cũ (băm nhanh SHA-256, cấp trước v96) còn hạn tối đa
-   30 phút vẫn verify được để không khoá người đang chờ, hết hạn là
-   biến mất; mọi PIN tạm cấp từ v96 đều băm mạnh. */
+/* ---- QUÊN PIN — ADMIN CẤP PIN TẠM DÙNG MỘT LẦN ----
+   v32 (June chốt 16:47 22/12/2026): PIN tạm lưu THẲNG số vào bản ghi
+   settings 'pin_temp' trên Neon Nhân viên (trường hash giữ tên cũ để
+   tương thích bản ghi, giá trị là PIN thẳng), hết hạn 30 phút, Admin
+   xem/copy lại được như PIN chính, không vào audit/log. Cấp PIN tạm
+   làm PIN cũ + mọi phiên mất hiệu lực; đăng nhập bằng PIN tạm gắn cờ
+   bắt buộc đặt PIN mới ngay.
+   v2.221226.33 SỬA GỐC: bản v32 đổi cách LƯU sang thẳng nhưng
+   tempPinRecordMatches vẫn coi mọi giá trị không mang prefix
+   scrypt/pinenc là băm SHA-256 đời cũ, nên PIN tạm lưu thẳng không
+   bao giờ khớp khi đăng nhập (modal cấp thành công, nhân viên nhập
+   đúng vẫn bị báo sai PIN). Nay so khớp đủ 4 dạng lưu: thẳng 6 số
+   (v32+), pinenc$v1$ mã hóa hai chiều, scrypt$v1$ băm một chiều và
+   SHA-256 hex đời cũ — không mã hóa lại bất kỳ dạng nào. */
 const PIN_TEMP_TTL_MS = Number(process.env.PIN_TEMP_TTL_MS) > 0 ? Number(process.env.PIN_TEMP_TTL_MS) : 30 * 60 * 1000;
 const pinTempLegacyHash = pin => tokenHash('pin-temp:' + String(pin || ''));
 async function tempPinRecordMatches(rec, pin) {
   if (!rec || !rec.hash) return false;
-  if (looksLikePinHash(rec.hash)) return pinMatches(rec.hash, pin);
-  const a = Buffer.from(String(rec.hash)), b = Buffer.from(pinTempLegacyHash(pin));
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  const stored = String(rec.hash).trim();
+  if (looksLikePinHash(stored)) return pinMatches(stored, pin);
+  if (/^\d{6}$/.test(stored)) return pinMatches(stored, pin); /* v32+: lưu thẳng */
+  if (/^[a-f0-9]{64}$/i.test(stored)) { /* đời cũ: băm nhanh SHA-256 */
+    const a = Buffer.from(stored.toLowerCase()), b = Buffer.from(pinTempLegacyHash(pin));
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+  return false;
+}
+/* PIN tạm Admin xem lại được chỉ khi lưu thẳng/mã hóa hai chiều;
+   băm một chiều (scrypt/SHA-256 cũ) không xem lại được. */
+function tempPlainPinValue(rec) {
+  const stored = String((rec && rec.hash) || '').trim();
+  if (/^\d{6}$/.test(stored)) return stored;
+  if (isPinEncrypted(stored)) return decryptPinValue(stored);
+  return '';
 }
 function pinTempMap() {
   const m = getSettingJson('pin_temp', {});
@@ -11563,9 +11658,19 @@ function pinResetReqNoteIp(ip) {
    yêu cầu quên PIN và nút Đặt lại PIN cũ đều đi qua đây — không còn
    đường nào sinh PIN rõ lưu thường trực. actionLabel chỉ đổi tên thao
    tác trong audit (ai cấp cho ai lúc nào, không giá trị PIN). */
+/* Bộ phận có màn đăng nhập trên giao diện hiện tại (khớp DEPT_MAP ở
+   server.js lớp ngoài). Bộ phận tùy chỉnh ('other') chưa có màn:
+   cấp PIN tạm sẽ giết PIN cũ/phiên rồi nhân viên vẫn không vào được
+   và PIN tạm bị tiêu oan — chặn TRƯỚC khi cấp, báo rõ để Admin sửa
+   bộ phận hồ sơ trước. Giám đốc/Admin theo cờ vẫn qua. */
+const TEMP_PIN_LOGIN_DEPTS = new Set(['admin', 'sale', 'kho', 'vandon', 'ship', 'thungan', 'ketoan', 'ketoanth', 'ketoannb', 'hcns', 'quantri', 'mkt', 'shopee']);
+function tempPinDeptLoginable(target) {
+  return !!target && (TEMP_PIN_LOGIN_DEPTS.has(target.dept) || isAdmin(target) || isDirector(target));
+}
 async function issueTempPin(admin, target, req, requestId, actionLabel) {
   if (!target || !target.active) throw new Error('Nhân viên không còn hoạt động.');
   if (target.id === admin.id) throw new Error('Admin tự đổi PIN của mình ở Cài đặt cá nhân — không cấp PIN tạm cho chính mình.');
+  if (!tempPinDeptLoginable(target)) throw new Error(`Bộ phận "${target.boPhan}" chưa có màn đăng nhập trên app nên chưa cấp PIN tạm (cấp sẽ khóa PIN cũ mà nhân viên vẫn không vào được). Admin sửa bộ phận hồ sơ của ${target.name} về bộ phận đã mở rồi cấp lại.`);
   const temps = pinTempMap();
   let pin = '';
   for (let i = 0; i < 500 && !pin; i++) {
@@ -11576,9 +11681,23 @@ async function issueTempPin(admin, target, req, requestId, actionLabel) {
   const oldPin = target.pin;
   const oldTemp = temps[target.id] || null;
   const now = Date.now();
-  temps[target.id] = { hash: await storePinValue(pin), status: 'issued', issuedAt: now, expiresAt: now + PIN_TEMP_TTL_MS, issuedBy: admin.name, requestId: requestId || '', usedAt: 0, sessionHash: '' };
+  temps[target.id] = { hash: await storePinValue(pin), status: 'issued', issuedAt: now, expiresAt: now + PIN_TEMP_TTL_MS, issuedBy: admin.name, requestId: requestId || '', usedAt: 0, sessionHash: '', staffName: target.name, staffDept: target.boPhan };
   try {
     await savePinTempMap(temps);
+    /* v2.221226.33: đọc lại bản ghi PIN tạm từ nguồn bền (Neon Nhân
+       viên khi settings đang ở pg) và so khớp đúng PIN vừa cấp TRƯỚC
+       khi giết PIN cũ/phiên — ghi không bền/không khớp thì quay lui,
+       không báo cấp thành công giả. Một truy vấn nhỏ mỗi lần cấp. */
+    let savedRec = pinTempRecord(target.id);
+    if (settingsSource() === 'pg') {
+      const raw = await pgGetSettingRaw('pin_temp');
+      let parsed = null;
+      try { parsed = raw ? JSON.parse(raw) : null; } catch { parsed = null; }
+      savedRec = parsed && typeof parsed === 'object' ? parsed[target.id] : null;
+    }
+    if (!savedRec || savedRec.status !== 'issued' || Number(savedRec.expiresAt) <= Date.now()
+        || !(await tempPinRecordMatches(savedRec, pin)))
+      throw new Error('Chưa ghi bền được PIN tạm xuống Neon Nhân viên — chưa cấp, PIN cũ giữ nguyên. Thử cấp lại sau ít phút.');
     target.pin = '';
     await persistStaffPin(target);
     await setPinMustChange(target.id, true);
@@ -11601,15 +11720,37 @@ async function issueTempPin(admin, target, req, requestId, actionLabel) {
     }
   }
   if (reqChanged) await savePinResetRequests(reqs);
-  recordAudit(admin.name, actionLabel || 'Cấp PIN tạm', `Đã cấp PIN tạm dùng một lần cho ${target.name} (${target.boPhan}); PIN cũ và ${killed} phiên đang đăng nhập đã mất hiệu lực; PIN tạm hết hạn sau 30 phút, chỉ hiện một lần cho Admin sao chép`, clientIp(req));
+  recordAudit(admin.name, actionLabel || 'Cấp PIN tạm', `Đã cấp PIN tạm dùng một lần cho ${target.name} (${target.boPhan}); PIN cũ và ${killed} phiên đang đăng nhập đã mất hiệu lực; PIN tạm hết hạn sau 30 phút, Admin xem/copy lại được trong hạn`, clientIp(req));
   return { pin, expiresAt: now + PIN_TEMP_TTL_MS, killed };
 }
-async function tempPinLoginRecord(pin) {
+/* Tra PIN tạm theo giá trị nhập: ưu tiên bản ghi còn hạn dùng được;
+   khớp bản ghi hết hạn/đã dùng thì trả trạng thái riêng để đăng nhập
+   báo rõ thay vì "sai PIN" chung chung. Nhân viên tra theo staffId,
+   dự phòng duy nhất theo tên+bộ phận đã lưu lúc cấp (mã hồ sơ đổi
+   sau cắt chuyển Neon thì PIN tạm không thành mồ côi). */
+async function tempPinLookup(pin) {
+  if (!/^\d{6}$/.test(String(pin || ''))) return null;
   const now = Date.now();
-  const issued = Object.entries(pinTempMap())
-    .filter(([, r]) => r && r.status === 'issued' && Number(r.expiresAt) > now);
-  const hit = await pinScanFirst(issued, ([, r]) => tempPinRecordMatches(r, pin));
-  return hit ? { staffId: hit[0], record: hit[1] } : null;
+  const entries = Object.entries(pinTempMap()).filter(([, r]) => r && r.hash);
+  const rank = r => (r.status === 'issued' && Number(r.expiresAt) > now) ? 0
+    : (r.status === 'issued' ? 1 : (r.status === 'used' ? 2 : 3));
+  entries.sort((a, b) => rank(a[1]) - rank(b[1]));
+  const hit = await pinScanFirst(entries, ([, r]) => tempPinRecordMatches(r, pin));
+  if (!hit) return null;
+  const [staffId, record] = hit;
+  const stateName = rank(record) === 0 ? 'issued' : (rank(record) === 1 ? 'expired' : (rank(record) === 2 ? 'used' : ''));
+  if (!stateName) return null;
+  let staff = state.staff.find(x => x.active && x.id === staffId) || null;
+  if (!staff && record.staffName) {
+    const byName = state.staff.filter(x => x.active && x.name === record.staffName
+      && (!record.staffDept || x.boPhan === record.staffDept));
+    if (byName.length === 1) staff = byName[0];
+  }
+  return { staffId, record, state: stateName, staff };
+}
+async function tempPinLoginRecord(pin) {
+  const hit = await tempPinLookup(pin);
+  return hit && hit.state === 'issued' && hit.staff ? hit : null;
 }
 /* ---- v3.171226.108 — RESET PIN LOẠT MỘT LẦN (Admin kích hoạt) ----
    Reset PIN của MỌI nhân viên ĐANG LÀM trừ Admin June và trừ chính
@@ -22814,11 +22955,22 @@ async function api(req, res, url) {
     const ip = clientIp(req);
     const { pin, deviceId } = await readBody(req);
     const ua = String(req.headers['user-agent'] || '');
-    /* v96: IP đã bị khoá dò PIN thì chặn TRƯỚC verify scrypt đắt đỏ
-       (chống đốt CPU máy chủ bằng request đăng nhập hàng loạt). */
-    if (loginBlocked(ip)) return send(res, 429, { error: 'Quá nhiều lần nhập sai PIN. Vui lòng thử lại sau ít phút.', code: 'IP_BLOCKED', lockMinutesLeft: Math.ceil(loginBlockLeft(ip) / 60000) });
+    /* IP đã bị khoá dò PIN thì chặn TRƯỚC verify PIN chính đắt đỏ
+       (chống đốt CPU) — NGOẠI LỆ v2.221226.33: PIN tạm Admin vừa cấp
+       là đường khôi phục, nhân viên thử PIN cũ sai đủ ngưỡng khóa IP
+       rồi nhập PIN tạm đúng vẫn phải vào được. Lúc IP đang khóa chỉ
+       tra PIN tạm (so thẳng rẻ); không khớp PIN tạm còn hạn thì trả
+       khóa IP như cũ, không quét PIN chính, không đếm thêm. PIN tạm
+       hết hạn/đã dùng khớp đúng giá trị thì báo rõ trạng thái. */
     const deviceOwner = deviceOwnerStaff(deviceId);
-    let staff = await findStaffByPin(pin, deviceOwner && deviceOwner.id);
+    let staff = null, tempLogin = null, tempRejected = null;
+    if (loginBlocked(ip)) {
+      const hit = await tempPinLookup(pin);
+      if (hit && hit.state === 'issued' && hit.staff) { tempLogin = hit; staff = hit.staff; }
+      else if (hit && (hit.state === 'expired' || hit.state === 'used')) tempRejected = hit;
+      else return send(res, 429, { error: `Quá nhiều lần nhập sai PIN. Vui lòng thử lại sau ${fmtDur(loginBlockLeft(ip))}.`, code: 'IP_BLOCKED', lockMinutesLeft: Math.ceil(loginBlockLeft(ip) / 60000) });
+    }
+    if (!staff && !tempRejected) staff = await findStaffByPin(pin, deviceOwner && deviceOwner.id);
     if (!staff && systemPgActive() && Date.now() - (state._staffReloadAt || 0) > 2000) {
       /* v44: nhân viên vừa tạo/tự cấp PIN trực tiếp Neon đăng nhập
          ngay, không chờ đệm HR hết hạn. */
@@ -22826,11 +22978,10 @@ async function api(req, res, url) {
       try { await refreshHr(true); } catch (e) { console.error('[login] nạp lại nhân sự lỗi:', e.message); }
       staff = await findStaffByPin(pin, deviceOwner && deviceOwner.id);
     }
-    let tempLogin = null;
-    if (!staff && /^\d{6}$/.test(String(pin || ''))) {
-      tempLogin = await tempPinLoginRecord(pin);
-      if (tempLogin) staff = state.staff.find(s => s.active && s.id === tempLogin.staffId) || null;
-      if (!staff) tempLogin = null;
+    if (!staff && !tempRejected && /^\d{6}$/.test(String(pin || ''))) {
+      const hit = await tempPinLookup(pin);
+      if (hit && hit.state === 'issued' && hit.staff) { tempLogin = hit; staff = hit.staff; }
+      else if (hit && (hit.state === 'expired' || hit.state === 'used')) tempRejected = hit;
     }
     /* v3.76 KHẨN CẤP: PIN trên Sheet NHAN_SU có thể cũ/lệch PIN Neon và
        Admin vừa sửa tay trên Sheet — đăng nhập sai lúc khẩn cấp thì nạp
@@ -22839,7 +22990,7 @@ async function api(req, res, url) {
        PIN trong bộ nhớ trước khi nạp lại) gỡ khóa thử cũ của tài khoản
        + IP. Chống spam đọc Sheet: nạp tươi tối đa 1 lần/2 giây toàn cục;
        lần sai vẫn tính vào bộ đếm dò PIN như thường, không yếu bảo mật. */
-    if (!staff && emergencyActive('nhan_vien') && Date.now() - (state._emgStaffReloadAt || 0) > 2000) {
+    if (!staff && !tempRejected && emergencyActive('nhan_vien') && Date.now() - (state._emgStaffReloadAt || 0) > 2000) {
       state._emgStaffReloadAt = Date.now();
       const oldPins = new Map(state.staff.map(s => [s.id, s.pin]));
       try { await loadStaff(); invalidateSheetCache('hr'); } catch (e) { console.error('[emergency] nạp lại NHAN_SU khi đăng nhập lỗi:', e.message); }
@@ -22867,7 +23018,7 @@ async function api(req, res, url) {
        PIN ĐÚNG cũng bị từ chối kèm thời gian còn lại. Kiểm tra TRƯỚC lớp
        khoá theo IP để người dùng nhận đúng thông điệp khoá tài khoản;
        lần bị chặn này không tính thêm vào bộ đếm nào. */
-    if (staff) {
+    if (staff && !tempLogin) {
       const lockLeft = accountPinLockLeft(staff.id);
       if (lockLeft > 0) {
         recordLoginLog(staff, 'Bị chặn khoá PIN');
@@ -22875,7 +23026,15 @@ async function api(req, res, url) {
         return send(res, 423, { error: `Tài khoản đang bị khoá tạm thời do nhập sai PIN nhiều lần. Vui lòng thử lại sau ${fmtDur(lockLeft)}.`, code: 'PIN_LOCKED', lockMinutesLeft: Math.ceil(lockLeft / 60000) });
       }
     }
-    if (loginBlocked(ip)) return send(res, 429, { error: 'Quá nhiều lần nhập sai PIN. Vui lòng thử lại sau ít phút.', code: 'IP_BLOCKED', lockMinutesLeft: Math.ceil(loginBlockLeft(ip) / 60000) });
+    if (!tempLogin && !tempRejected && loginBlocked(ip)) return send(res, 429, { error: `Quá nhiều lần nhập sai PIN. Vui lòng thử lại sau ${fmtDur(loginBlockLeft(ip))}.`, code: 'IP_BLOCKED', lockMinutesLeft: Math.ceil(loginBlockLeft(ip) / 60000) });
+    if (!staff && tempRejected) {
+      /* PIN tạm khớp đúng nhưng hết hạn/đã dùng: báo rõ, KHÔNG tính
+         lần sai vào bộ đếm khóa (nhân viên không dò PIN). */
+      recordLoginLog(tempRejected.staff || null, tempRejected.state === 'expired' ? 'PIN tạm hết hạn' : 'PIN tạm đã dùng');
+      return send(res, 401, tempRejected.state === 'expired'
+        ? { error: 'PIN tạm đã hết hạn. Liên hệ Admin cấp PIN tạm mới rồi đăng nhập ngay.', code: 'TEMP_PIN_EXPIRED' }
+        : { error: 'PIN tạm đã được dùng một lần. Liên hệ Admin cấp PIN tạm mới.', code: 'TEMP_PIN_USED' });
+    }
     if (!staff) {
       noteLoginFail(ip);
       /* .57: quy lần sai này về tài khoản sở hữu THIẾT BỊ đã đăng ký (nếu
@@ -22928,6 +23087,17 @@ async function api(req, res, url) {
       recordAudit(staff.name, 'Đăng nhập bị chặn (thiết bị)', deviceGate.error, ip);
       return send(res, 403, { error: deviceGate.error, code: deviceGate.code || 'DEVICE_BLOCKED', deviceKind: deviceGate.kind });
     }
+    if (tempLogin && !emergencyActive('nhan_vien')) {
+      /* Cờ bắt đặt PIN mới gắn lại đúng mã hồ sơ hiện tại ngay tại
+         đăng nhập PIN tạm (phòng cờ cũ lệch mã sau cắt chuyển Neon):
+         ghi cờ lỗi thì chưa tạo phiên/chưa tiêu PIN tạm, báo rõ để
+         thử lại thay vì vào app rồi kẹt không có PIN chính. */
+      try { await setPinMustChange(staff.id, true); }
+      catch (e) {
+        console.error('Gắn cờ bắt đổi PIN khi đăng nhập PIN tạm lỗi:', e.message);
+        return send(res, 500, { error: 'Chưa đăng nhập được bằng PIN tạm, PIN tạm chưa bị dùng. Thử lại sau ít phút hoặc liên hệ Admin.' });
+      }
+    }
     loginFails.delete(ip);
     pinFails.delete(staff.id); // .57: đăng nhập thành công → reset bộ đếm sai PIN theo tài khoản
     /* MỘT TÀI KHOẢN — MỘT PHIÊN (v1.291126.53): đăng nhập thành công
@@ -22945,9 +23115,14 @@ async function api(req, res, url) {
     sessions.set(tokenHash(token), { staffId: staff.id, createdAt: sessNow, expiresAt: sessNow + sessionTtlMs(), lastActivityAt: sessNow }); // v2.201226.14: TTL theo sessionDays (mặc định 60 ngày) + idle theo autoLogout/autoLogoutMins
     if (tempLogin) {
       const temps = pinTempMap();
-      const rec = temps[staff.id];
+      /* Bản ghi có thể nằm dưới mã hồ sơ cũ (tra dự phòng tên+bộ
+         phận): chuyển về mã hiện tại khi tiêu, để màn đặt PIN mới
+         tra đúng bản ghi theo phiên. */
+      const rec = temps[tempLogin.staffId] || temps[staff.id];
       if (rec && rec.hash === tempLogin.record.hash && rec.status === 'issued') {
         rec.status = 'used'; rec.usedAt = sessNow; rec.sessionHash = tokenHash(token);
+        if (tempLogin.staffId !== staff.id) delete temps[tempLogin.staffId];
+        temps[staff.id] = rec;
         try { await savePinTempMap(temps); } catch (e) { console.error('Đánh dấu PIN tạm đã dùng lỗi:', e.message); }
       }
       recordAudit(staff.name, 'Đăng nhập bằng PIN tạm', emergencyActive('nhan_vien') ? 'PIN tạm đã được dùng một lần lúc cầu tạm Sheets; không bắt đặt PIN mới, cờ đổi PIN giữ nguyên khi Neon trở lại' : 'PIN tạm đã được dùng một lần; tài khoản phải đặt PIN mới ngay', ip);
@@ -32886,6 +33061,7 @@ async function adminRevFlows(tk) {
       const temps = pinTempMap(); delete temps[user.id];
       try { await savePinTempMap(temps); } catch (e) { console.error('Xoá PIN tạm sau khi đổi PIN lỗi:', e.message); }
     }
+    pinFails.delete(user.id);
     audit(req, user, 'Đổi PIN đăng nhập', tempCurrentOk ? 'Đã đặt PIN mới sau khi đăng nhập bằng PIN tạm' : 'Tự đổi PIN của tài khoản đang đăng nhập');
     return send(res, 200, { ok: true });
   }
@@ -33444,7 +33620,10 @@ async function adminRevFlows(tk) {
     if (!(canDo(user, 'settings-staff') || user.dept === 'hcns'
         || staffReaderAdminRole))
       return send(res, 403, { error: 'Chỉ HCNS/Admin mới xem danh sách nhân sự.' });
-    await refreshHr(false); // .81: nhân sự làm mới theo TTL 25s (+ migration băm PIN v96)
+    await refreshHr(false); // .81: nhân sự làm mới theo TTL 25s
+    if (isAdmin(user) || staffReaderAdminRole) {
+      try { await migratePlainStaffPins({ source: 'admin-mo-nhan-su' }); } catch (e) { console.error('[pin-plain] Migration khi Admin mở Nhân sự lỗi:', e.message); }
+    }
     /* v98: còn ship thiếu key → thử khôi phục từ nguồn cũ (ghìm 60s,
        chỉ bù chỗ thiếu) trước khi trả trạng thái Đã cài/Chưa cài. */
     try { await recoverShipPosKeys('mở danh sách nhân sự', false); } catch (e) { console.error('[ship-pos-key] Khôi phục key khi mở Nhân sự lỗi:', e.message); }
@@ -33457,7 +33636,9 @@ async function adminRevFlows(tk) {
       const tr = pinTempRecord(s.id);
       const tempActive = !!(tr && ((tr.status === 'issued' && Number(tr.expiresAt) > Date.now()) || tr.status === 'used'));
       return { id: s.id, row: s.row, name: s.name, boPhan: s.boPhan, dept: s.dept, role: s.role, pinStatus: st.pinStatus, pinViewable: !!st.pinViewable, pinKind: st.pinKind, tempPinStatus: tempActive ? tr.status : '', tempPinExpiresAt: st.tempPinExpiresAt, phone: String(s.phone || ''), dob: String(s.dob || ''), address: String(s.address || ''), gmail: String(s.gmail || ''), joined: String(s.joined || ''), startDate: String(s.joined || ''), workForm: String(s.workForm || ''), form: String(s.workForm || ''), workTime: String(s.workTime || ''), contractType: String(s.contractType || ''), contractEnd: String(s.contractEnd || ''), doc: String(s.doc || ''), docDue: String(s.docDue || ''), baseSalary: Number(s.baseSalary) || 0, active: s.active, status: String(s.status || (s.active ? 'Đang làm' : 'Nghỉ việc')), deleted: /đã xóa|deleted/i.test(String(s.status || '')), posKey: shipPosPublic(s) };
-    }), source: state.staffSource, departments: departmentNames() });
+    }), source: state.staffSource, departments: departmentNames(),
+      ...((isAdmin(user) || staffReaderAdminRole)
+        ? { pinStorage: pinStorageCounts(), pinPlainMigration: pinPlainMigrationSummary() } : {}) });
   }
   if (p === '/api/staff' && method === 'POST') {
     const staffWriterAdminRole = user.dept === 'quantri'
@@ -33494,7 +33675,7 @@ async function adminRevFlows(tk) {
     let storedPin;
     if (keepPin || samePin) {
       storedPin = String(target.pin || '');
-      if (storedPin && !looksLikePinHash(storedPin)) storedPin = await hashPinValue(storedPin); /* PIN rõ còn sót: băm ngay, không ghi rõ trở lại */
+      if (storedPin && isPinEncrypted(storedPin)) storedPin = plainPinValue(storedPin) || storedPin; /* v32: PIN mã hóa cũ giải mã chuyển thẳng, không mã hóa/băm lại */
     } else storedPin = await storePinValue(b.pin);
     /* .88: Bộ phận phải thuộc danh sách bộ phận động (đã gồm mọi giá trị
        đang có trong nhân sự nên sửa nhân sự cũ không bao giờ kẹt) — tên
@@ -33652,8 +33833,12 @@ async function adminRevFlows(tk) {
   /* ---- v3.65: HÀNG CHỜ QUÊN PIN + CẤP PIN TẠM — CHỈ ADMIN ---- */
   if (p === '/api/staff/pin-reset-requests' && method === 'GET') {
     if (!needAdmin(req, res)) return;
+    /* Admin mở Bảo mật: giải mã nốt PIN hai chiều còn sót (idempotent)
+       rồi trả SỐ LƯỢNG theo dạng lưu + tóm tắt trước/sau, không giá trị. */
+    try { await migratePlainStaffPins({ source: 'admin-mo-bao-mat' }); } catch (e) { console.error('[pin-plain] Migration khi Admin mở Bảo mật lỗi:', e.message); }
     const reqs = pinResetRequests().slice().sort((a, b) => Number(b.requestedAtMs || 0) - Number(a.requestedAtMs || 0));
-    return send(res, 200, { ok: true, requests: reqs.slice(0, 100) });
+    return send(res, 200, { ok: true, requests: reqs.slice(0, 100),
+      pinStorage: pinStorageCounts(), pinPlainMigration: pinPlainMigrationSummary() });
   }
   if (p === '/api/staff/pin-reset-requests/approve' && method === 'POST') {
     if (!needAdmin(req, res)) return;
@@ -33707,7 +33892,7 @@ async function adminRevFlows(tk) {
     /* June chốt 17/12/2026: modal PIN nhân viên bỏ ô PIN Admin; vẫn chỉ Admin tuyệt đối + audit, không log giá trị PIN. */
     const st = staffPinStatus(target);
     let pin = '', kind = st.pinKind;
-    if (kind === 'temp') pin = plainPinValue((pinTempRecord(target.id) || {}).hash);
+    if (kind === 'temp') pin = tempPlainPinValue(pinTempRecord(target.id));
     else if (kind === 'main') {
       pin = plainPinValue(target.pin);
       if (pin && isPinEncrypted(target.pin)) { target.pin = pin; persistStaffPin(target).catch(() => {}); }
@@ -33731,12 +33916,11 @@ async function adminRevFlows(tk) {
   }
 
   /* ---- ĐẶT LẠI PIN NHÂN VIÊN (.40 Đ4 + v96) — CHỈ ADMIN TUYỆT ĐỐI.
-     v96: nút Đặt lại PIN dùng CHUNG cơ chế cấp PIN tạm (issueTempPin):
-     sinh PIN tạm băm scrypt muối riêng, hiện đúng một lần trong đáp
-     để Admin sao chép, hết hạn 30 phút, dùng một lần, PIN cũ + mọi
-     phiên mất hiệu lực, đăng nhập bắt đổi PIN mới. Không còn PIN rõ
-     lưu thường trực hay xem lại được ở bảng Nhân sự. Audit ghi ai cấp
-     cho ai lúc nào, không giá trị. Admin không tự đặt lại chính mình. ---- */
+     nút Đặt lại PIN dùng CHUNG cơ chế cấp PIN tạm (issueTempPin):
+     PIN tạm lưu thẳng Neon Nhân viên (v32), hết hạn 30 phút, dùng
+     một lần, PIN cũ + mọi phiên mất hiệu lực, đăng nhập bắt đổi PIN
+     mới. Audit ghi ai cấp cho ai lúc nào, không giá trị. Admin không
+     tự đặt lại chính mình. ---- */
   if (p === '/api/staff/reset-pin' && method === 'POST') {
     if (!needAdmin(req, res)) return;
     const b = await readBody(req);
