@@ -110,21 +110,28 @@
     }
   });
 })();
-/* v2.221226.7: nút sao chép Neon Kho cũ -> vitot-kho-2 trong Cài đặt
-   Admin (Kết nối & đồng bộ). Chỉ hiện số dòng/kết quả đối chiếu;
-   chuỗi kết nối nằm ở biến DATABASE_URL_KHO_2 trên Render. */
+/* v2.221226.17: sao chép/đồng bộ Neon Kho + Nhân viên sang Neon
+   mới trong Cài đặt Admin (Kết nối & đồng bộ). Chỉ hiện số dòng/
+   kết quả đối chiếu; chuỗi kết nối đích ở biến *_2 trên Render.
+   Đồng bộ phần phát sinh: upsert khóa chính + xóa dòng thừa,
+   xong tự đối chiếu; app vẫn chạy Neon cũ tới cắt chuyển
+   ngoài khung 21:00–08:00. */
 (function(){
-  var busy=false,result=null;
-  function panel(){
-    if(typeof isAdminLike==="function"&&!isAdminLike())return "";
-    var h=setSub("Sao chép Neon Kho sang Neon mới vitot-kho-2 · app vẫn chạy Neon cũ tới khi cắt chuyển ngoài khung 21:00–08:00");
-    h+='<div class="vt-neon-transfer set-item"><div class="vt-neon-transfer-head"><div>'
-      +'<b>Neon Kho mới</b><span>June nhập chuỗi kết nối đích thẳng vào biến DATABASE_URL_KHO_2 trên Render, không gửi qua chat. '
-      +'Sao chép dừng nếu Neon mới đã có dữ liệu.</span></div></div>'
+  var DEPTS=[
+    {dept:"kho",title:"Neon Kho mới",dst:"vitot-kho-2",env:"DATABASE_URL_KHO_2",label:"Kho"},
+    {dept:"nhan_vien",title:"Neon Nhân viên mới",dst:"vitot-nhan-vien-2",env:"DATABASE_URL_NHAN_VIEN_2",label:"Nhân viên"}
+  ];
+  var st={kho:{busy:false,result:null},nhan_vien:{busy:false,result:null}};
+  function panelOne(d){
+    var s=st[d.dept],busy=s.busy,result=s.result;
+    var h='<div class="vt-neon-transfer set-item"><div class="vt-neon-transfer-head"><div>'
+      +'<b>'+esc(d.title)+'</b><span>June nhập chuỗi kết nối đích thẳng vào biến '+esc(d.env)+' trên Render, không gửi qua chat. '
+      +'Sao chép dừng nếu Neon mới đã có dữ liệu; đã sao chép rồi thì dùng Đồng bộ phần phát sinh.</span></div></div>'
       +'<div class="vt-neon-periods">'
-      +'<button type="button" class="btn gray sm" data-vt-migrate-kho="inventory"'+(busy?" disabled":"")+'>Kiểm kê Neon Kho mới</button>'
-      +'<button type="button" class="btn primary sm" data-vt-migrate-kho="copy"'+(busy?" disabled":"")+'>Sao chép sang Neon Kho mới</button>'
-      +'<button type="button" class="btn gray sm" data-vt-migrate-kho="verify"'+(busy?" disabled":"")+'>Đối chiếu sau sao chép</button>'
+      +'<button type="button" class="btn gray sm" data-vt-migrate-dept="'+d.dept+'" data-vt-migrate-mode="inventory"'+(busy?" disabled":"")+'>Kiểm kê '+esc(d.title)+'</button>'
+      +'<button type="button" class="btn primary sm" data-vt-migrate-dept="'+d.dept+'" data-vt-migrate-mode="copy"'+(busy?" disabled":"")+'>Sao chép sang '+esc(d.title)+'</button>'
+      +'<button type="button" class="btn primary sm" data-vt-migrate-dept="'+d.dept+'" data-vt-migrate-mode="sync"'+(busy?" disabled":"")+'>Đồng bộ phần phát sinh</button>'
+      +'<button type="button" class="btn gray sm" data-vt-migrate-dept="'+d.dept+'" data-vt-migrate-mode="verify"'+(busy?" disabled":"")+'>Đối chiếu sau sao chép</button>'
       +'</div>';
     if(busy)h+='<p class="vt-neon-empty">Đang chạy, chờ kết quả…</p>';
     else if(result){
@@ -134,9 +141,15 @@
         if(result.mode==="inventory")h+='<p class="vt-neon-top">Nguồn: <b>'+Number(result.totalRows||0).toLocaleString("vi-VN")
           +' dòng</b> · Neon mới: <b>'+Number(result.targetRows||0).toLocaleString("vi-VN")+' dòng</b></p>';
         if(result.mode==="copy")h+='<p class="vt-neon-top">Đã sao chép: <b>'+Number(result.copiedTotal||0).toLocaleString("vi-VN")+' dòng</b></p>';
+        if(result.mode==="sync")h+='<p class="vt-neon-top">Đã đồng bộ: <b>'+Number(result.upsertedTotal||0).toLocaleString("vi-VN")
+          +' dòng</b> · xóa <b>'+Number(result.deletedTotal||0).toLocaleString("vi-VN")+' dòng thừa</b> · đối chiếu: <b>'
+          +(result.allOk?"Khớp toàn bộ":"Còn lệch, chưa cắt chuyển")+'</b></p>';
         if(result.mode==="verify")h+='<p class="vt-neon-top">Kết quả: <b>'+(result.allOk?"Khớp toàn bộ":"Còn lệch, chưa cắt chuyển")+'</b></p>';
         h+='<dl class="vt-neon-stats">'+(result.tables||[]).map(function(t){
           var right=t.copied!=null?Number(t.copied).toLocaleString("vi-VN")+" dòng đã chép"
+            :t.upserted!=null?Number(t.upserted).toLocaleString("vi-VN")+" dòng đồng bộ"
+              +(Number(t.deleted||0)?" · xóa "+Number(t.deleted).toLocaleString("vi-VN")+" thừa":"")
+              +(t.match==null?"":t.match?" · khớp":" · LỆCH")
             :(t.targetRows==null?"đích chưa có bảng":Number(t.targetRows).toLocaleString("vi-VN")+" dòng đích")
               +(t.match==null?"":t.match?" · khớp":" · LỆCH");
           return '<div><dt>'+esc(t.table)+' · '+(t.sourceRows==null?"nguồn không có":Number(t.sourceRows).toLocaleString("vi-VN")+" dòng nguồn")
@@ -145,42 +158,50 @@
     }
     return h+'</div>';
   }
+  function panel(){
+    if(typeof isAdminLike==="function"&&!isAdminLike())return "";
+    var h=setSub("Sao chép Neon sang Neon mới · app vẫn chạy Neon cũ tới khi cắt chuyển ngoài khung 21:00–08:00");
+    return h+DEPTS.map(panelOne).join("");
+  }
   if(typeof connCardsHTML==="function"){
     var orig=connCardsHTML;
     connCardsHTML=function(overview){var h=orig(overview);return overview?h:h+panel();};
   }
-  function run(mode){
-    if(busy)return;
-    busy=true;result=null;renderScreen({preserve:true});
-    window.vitotApiFetch("/api/admin/migrate-kho",{mode:mode},{timeout:300000})
-      .then(function(j){result=j;})
-      .catch(function(err){result={error:(err&&err.message)||"Chưa thực hiện được, đã báo Admin"};})
-      .then(function(){busy=false;
+  function run(d,mode){
+    var s=st[d.dept];
+    if(s.busy)return;
+    s.busy=true;s.result=null;renderScreen({preserve:true});
+    window.vitotApiFetch("/api/admin/migrate-kho",{dept:d.dept,mode:mode},{timeout:300000})
+      .then(function(j){s.result=j;})
+      .catch(function(err){s.result={error:(err&&err.message)||"Chưa thực hiện được, đã báo Admin"};})
+      .then(function(){s.busy=false;
         if(state.screen==="cai-dat"||state.screen==="cai-dat-ket-noi")renderScreen({preserve:true});});
   }
   document.addEventListener("click",function(e){
-    var b=e.target.closest&&e.target.closest("[data-vt-migrate-kho]");
-    if(!b||busy)return;
-    var mode=b.getAttribute("data-vt-migrate-kho");
-    /* v2.221226.14: hộp xác nhận trong trang thay confirm() native
-       (trình duyệt tự hủy hộp native nên chưa chép được). Hủy/Đóng
-       không gọi API; bấm Xác nhận sao chép mới gọi copy một lượt. */
-    if(mode==="copy"){
-      openModal("Sao chép Neon Kho sang Neon mới?",
-        "Sao chép toàn bộ Neon Kho cũ sang Neon mới vitot-kho-2. "
-        +"App vẫn chạy Neon cũ, chưa cắt chuyển. "
-        +"Sao chép dừng nếu Neon mới đã có dữ liệu.",
+    var b=e.target.closest&&e.target.closest("[data-vt-migrate-mode]");
+    if(!b)return;
+    var dept=b.getAttribute("data-vt-migrate-dept"),mode=b.getAttribute("data-vt-migrate-mode");
+    var d=DEPTS.filter(function(x){return x.dept===dept;})[0];
+    if(!d||st[dept].busy)return;
+    /* Hộp xác nhận trong trang như copy v14 (confirm() native bị
+       trình duyệt tự hủy). Hủy/Đóng không gọi API. */
+    if(mode==="copy"||mode==="sync"){
+      var isCopy=mode==="copy";
+      openModal((isCopy?"Sao chép":"Đồng bộ phần phát sinh")+" Neon "+d.label+" sang Neon mới?",
+        (isCopy?"Sao chép toàn bộ Neon "+d.label+" cũ sang Neon mới "+d.dst+". Sao chép dừng nếu Neon mới đã có dữ liệu."
+          :"Đồng bộ phần phát sinh từ Neon "+d.label+" cũ sang Neon mới "+d.dst+": cập nhật/thêm dòng theo khóa chính, xóa dòng đích không còn ở nguồn, xong tự đối chiếu.")
+        +" App vẫn chạy Neon cũ, chưa cắt chuyển.",
         '<p class="report-note">Đây là bản chụp tại thời điểm chạy: '
         +'ghi mới trong giờ vận hành vẫn vào Neon cũ. '
-        +'Cắt chuyển làm ngoài khung 21:00–08:00 sau lượt chép cuối.</p>',
-        "Xác nhận sao chép",function(){
-          if(busy)return false;
+        +'Cắt chuyển làm ngoài khung 21:00–08:00 sau lượt đồng bộ cuối.</p>',
+        isCopy?"Xác nhận sao chép":"Xác nhận đồng bộ",function(){
+          if(st[dept].busy)return false;
           closeModal();
-          run("copy");
+          run(d,mode);
           return false;
         });
       return;
     }
-    run(mode);
+    run(d,mode);
   });
 })();

@@ -14998,96 +14998,227 @@ function migrateKhoParam(v,type){
   if(typeof v==='object')return JSON.stringify(v);
   return v;
 }
-async function migrateKhoRun(mode){
-  const srcUrl=cleanDbUrl(process.env.DATABASE_URL_KHO);
-  const dstUrl=cleanDbUrl(process.env.DATABASE_URL_KHO_2);
-  if(!srcUrl)throw new Error('Thiếu DATABASE_URL_KHO trên Render.');
-  if(!dstUrl)throw new Error('Chưa có DATABASE_URL_KHO_2 trên Render — June nhập chuỗi Neon vitot-kho-2 thẳng vào Render rồi thử lại.');
+/* v2.221226.17: tổng quát hóa sao chép Neon theo phòng (Kho ->
+   vitot-kho-2, Nhân viên -> vitot-nhan-vien-2) + mode sync đồng
+   bộ phần phát sinh sau lượt copy đầu: upsert theo khóa chính,
+   xóa dòng đích không còn ở nguồn, theo lô 500, transaction
+   từng bảng; bảng không khóa chính so checksum, lệch thì thay
+   toàn bảng trong transaction (chỉ bảng đó). Sync xong tự đối
+   chiếu checksum. Chuỗi đích CHỈ ở biến *_2 June nhập thẳng
+   Render; không đổi biến nguồn, không cắt app trong giờ vận
+   hành — cắt chuyển ngoài khung 21:00–08:00 sau lượt sync cuối. */
+const MIGRATE_DEPT_CFG={
+  kho:{label:'Kho',srcEnv:'DATABASE_URL_KHO',dstEnv:'DATABASE_URL_KHO_2',dstName:'vitot-kho-2',
+    tables:()=>DB4_TABLES.kho,stock:true,
+    ddl:()=>[...KHO_PG_DDL,...KHO_PROPOSALS_PG_DDL,...WEIGH_PG_DDL]},
+  nhan_vien:{label:'Nhân viên',srcEnv:'DATABASE_URL_NHAN_VIEN',dstEnv:'DATABASE_URL_NHAN_VIEN_2',dstName:'vitot-nhan-vien-2',
+    tables:()=>DB4_TABLES.nhan_vien,stock:false,
+    ddl:()=>[...SYS_PG_DDL,...SYSTEM_PG_DDL,...REMINDERS_PG_DDL,
+      `CREATE TABLE IF NOT EXISTS emergency_ledger (
+        id text PRIMARY KEY, dept text NOT NULL DEFAULT '', action text NOT NULL DEFAULT '',
+        actor text NOT NULL DEFAULT '', object_id text NOT NULL DEFAULT '', at_text text NOT NULL DEFAULT '',
+        payload jsonb NOT NULL DEFAULT '{}', merged_at timestamptz NOT NULL DEFAULT now())`]}
+};
+async function migrateCols(db,table){
+  const r=await db.query(`SELECT a.attname AS column_name, format_type(a.atttypid,a.atttypmod) AS type
+    FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relname=$1 AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum`,[table]);
+  return r.rows;
+}
+async function migratePkCols(db,table){
+  const r=await db.query(`SELECT a.attname AS column_name
+    FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+    JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=ANY(i.indkey)
+    WHERE i.indisprimary AND n.nspname='public' AND c.relname=$1
+    ORDER BY array_position(i.indkey,a.attnum)`,[table]);
+  return r.rows.map(x=>x.column_name);
+}
+/* Tạo bảng đích theo DDL phòng + thêm cột thừa nguồn có mà DDL
+   chưa có; trả tên cột/kiểu đích/kiểu nguồn/biểu thức đọc ::text
+   cho json/jsonb/mảng/date/time/timestamp/interval (giữ nguyên
+   văn như v16: JSON 'null' không lẫn SQL NULL, không lệch giờ). */
+async function migrateEnsureDstTable(src,dst,cfg,table){
+  for(const sql of cfg.ddl())await dst.query(sql);
+  const cols=await migrateCols(src,table);
+  for(const c of cols)
+    await dst.query(`ALTER TABLE "${table}" ADD COLUMN IF NOT EXISTS "${c.column_name}" ${c.type}`);
+  const names=cols.map(c=>c.column_name);
+  const dtype={};(await migrateCols(dst,table)).forEach(c=>{dtype[c.column_name]=c.type;});
+  const stype={};cols.forEach(c=>{stype[c.column_name]=String(c.type||'').toLowerCase();});
+  const selExpr=names.map(c=>/^(json|jsonb|date|time|timestamp|interval)/.test(stype[c])||stype[c].endsWith('[]')?`"${c}"::text AS "${c}"`:`"${c}"`).join(',');
+  return {names,dtype,selExpr};
+}
+async function migrateInsertPage(client,table,meta,rows,conflict){
+  const {names,dtype}=meta,values=[],params=[];
+  rows.forEach((row,i)=>{values.push('('+names.map((c,j)=>'$'+(i*names.length+j+1)+(/^(json|jsonb)$/i.test(dtype[c]||'')?'::'+dtype[c].toLowerCase():'')).join(',')+')');
+    names.forEach(c=>params.push(migrateKhoParam(row[c],dtype[c])));});
+  await client.query(`INSERT INTO "${table}" (${names.map(c=>'"'+c+'"').join(',')}) VALUES ${values.join(',')}${conflict||''}`,params);
+}
+async function migrateReadPages(src,table,meta,fn){
+  let offset=0,total=0;
+  for(;;){
+    const page=await src.query(`SELECT ${meta.selExpr} FROM "${table}" ORDER BY ctid LIMIT $1 OFFSET $2`,[500,offset]);
+    if(!page.rows.length)break;
+    await fn(page.rows);
+    total+=page.rows.length;offset+=page.rows.length;
+    if(page.rows.length<500)break;
+  }
+  return total;
+}
+async function migrateResetSeq(dst,table){
+  const seq=await dst.query(`SELECT pg_get_serial_sequence($1,'id') AS seq`,['public.'+table]).catch(()=>({rows:[{}]}));
+  if(seq.rows[0]&&seq.rows[0].seq)
+    await dst.query(`SELECT setval($1, coalesce((SELECT max(id) FROM "${table}"),1), (SELECT count(*) FROM "${table}")>0)`,[seq.rows[0].seq]);
+}
+/* Thay toàn bảng đích trong 1 transaction (bảng không khóa chính
+   lệch checksum, hoặc upsert vướng khóa duy nhất phụ). */
+async function migrateReplaceTable(src,dst,table,meta){
+  const client=await dst.connect();
+  try{
+    await client.query('BEGIN');
+    await client.query(`DELETE FROM "${table}"`);
+    const n=await migrateReadPages(src,table,meta,rows=>migrateInsertPage(client,table,meta,rows,''));
+    await client.query('COMMIT');
+    return n;
+  }catch(e){await client.query('ROLLBACK').catch(()=>{});throw new Error(`Bảng ${table}: ${e.message}`);}
+  finally{client.release();}
+}
+async function migrateSyncTable(src,dst,cfg,table){
+  const a=await migrateKhoTableInfo(src,table);
+  if(!a)return {table,sourceRows:null,upserted:0,deleted:0,method:'nguon-khong-co'};
+  const meta=await migrateEnsureDstTable(src,dst,cfg,table);
+  const pk=await migratePkCols(src,table);
+  if(!pk.length){
+    const ca=await migrateKhoChecksum(src,table),cb=await migrateKhoChecksum(dst,table);
+    if(ca&&cb&&ca.rows===cb.rows&&ca.hash===cb.hash)
+      return {table,sourceRows:a.rows,upserted:0,deleted:0,method:'khong-khoa-chinh-khop'};
+    const before=await migrateKhoTableInfo(dst,table);
+    const n=await migrateReplaceTable(src,dst,table,meta);
+    await migrateResetSeq(dst,table);
+    return {table,sourceRows:a.rows,upserted:n,deleted:before?before.rows:0,method:'khong-khoa-chinh-thay-toan-bang'};
+  }
+  const pkSel=pk.map(c=>`"${c}"::text AS "${c}"`).join(',');
+  const keyOf=r=>JSON.stringify(pk.map(c=>r[c]));
+  const srcKeys=new Set((await src.query(`SELECT ${pkSel} FROM "${table}"`)).rows.map(keyOf));
+  const dstRows=(await dst.query(`SELECT ${pkSel} FROM "${table}"`)).rows;
+  const toDelete=dstRows.filter(r=>!srcKeys.has(keyOf(r)));
+  const nonPk=meta.names.filter(c=>!pk.includes(c));
+  const conflict=` ON CONFLICT (${pk.map(c=>'"'+c+'"').join(',')}) `+(nonPk.length
+    ?`DO UPDATE SET ${nonPk.map(c=>`"${c}"=EXCLUDED."${c}"`).join(',')}`:'DO NOTHING');
+  const client=await dst.connect();
+  try{
+    await client.query('BEGIN');
+    for(let i=0;i<toDelete.length;i+=500){
+      const chunk=toDelete.slice(i,i+500),params=[];
+      const vals=chunk.map((r,j)=>'('+pk.map((c,k)=>{params.push(r[c]);return '$'+(j*pk.length+k+1)+'::'+(meta.dtype[c]||'text');}).join(',')+')').join(',');
+      await client.query(`DELETE FROM "${table}" WHERE (${pk.map(c=>'"'+c+'"').join(',')}) IN (VALUES ${vals})`,params);
+    }
+    const upserted=await migrateReadPages(src,table,meta,rows=>migrateInsertPage(client,table,meta,rows,conflict));
+    await client.query('COMMIT');
+    await migrateResetSeq(dst,table);
+    return {table,sourceRows:a.rows,upserted,deleted:toDelete.length,method:'upsert-khoa-chinh'};
+  }catch(e){
+    await client.query('ROLLBACK').catch(()=>{});
+    /* Khóa duy nhất phụ (legacy_id, endpoint...) đổi chéo giữa 2
+       dòng làm upsert vướng 23505: thay toàn bảng trong
+       transaction, vẫn nguyên tử, chỉ bảng này. */
+    if(e.code==='23505'){
+      const before=await migrateKhoTableInfo(dst,table);
+      const n=await migrateReplaceTable(src,dst,table,meta);
+      await migrateResetSeq(dst,table);
+      return {table,sourceRows:a.rows,upserted:n,deleted:before?before.rows:0,method:'thay-toan-bang-do-khoa-duy-nhat'};
+    }
+    throw new Error(`Bảng ${table}: ${e.message}`);
+  }finally{client.release();}
+}
+async function migrateVerifyTables(src,dst,cfg){
+  const tables=[];let allOk=true;
+  for(const t of cfg.tables()){
+    const a=await migrateKhoChecksum(src,t);
+    if(!a){tables.push({table:t,sourceRows:null,targetRows:null,match:null});continue;}
+    const b=await migrateKhoChecksum(dst,t);
+    const match=!!b&&a.rows===b.rows&&a.hash===b.hash;
+    if(!match)allOk=false;
+    tables.push({table:t,sourceRows:a.rows,targetRows:b?b.rows:null,match});
+  }
+  let stock=null,stockMatch=true;
+  if(cfg.stock){
+    stock={source:await migrateKhoStockTotals(src),target:await migrateKhoStockTotals(dst)};
+    stockMatch=JSON.stringify(stock.source)===JSON.stringify(stock.target);
+  }
+  return {tables,allOk:allOk&&stockMatch,stockMatch,stock};
+}
+async function migrateDeptRun(dept,mode){
+  const cfg=MIGRATE_DEPT_CFG[dept];
+  if(!cfg)throw new Error('Phòng sao chép không rõ: kho | nhan_vien.');
+  const srcUrl=cleanDbUrl(process.env[cfg.srcEnv]);
+  const dstUrl=cleanDbUrl(process.env[cfg.dstEnv]);
+  if(!srcUrl)throw new Error(`Thiếu ${cfg.srcEnv} trên Render.`);
+  if(!dstUrl)throw new Error(`Chưa có ${cfg.dstEnv} trên Render — June nhập chuỗi Neon ${cfg.dstName} thẳng vào Render rồi thử lại.`);
   if(srcUrl===dstUrl)throw new Error('Nguồn và đích trùng nhau — dừng để tránh ghi đè nguồn.');
-  if(!dbUrlDiag(srcUrl).parseOk||!dbUrlDiag(dstUrl).parseOk)throw new Error('Chuỗi kết nối Kho/Kho mới không đúng dạng PostgreSQL (kiểm tra dấu nháy khi dán trên Render).');
-  if(migrateKhoBusy)throw new Error('Đang chạy sao chép/đối chiếu Neon Kho, chờ lượt này xong.');
+  if(!dbUrlDiag(srcUrl).parseOk||!dbUrlDiag(dstUrl).parseOk)throw new Error(`Chuỗi kết nối ${cfg.label}/${cfg.label} mới không đúng dạng PostgreSQL (kiểm tra dấu nháy khi dán trên Render).`);
+  if(migrateKhoBusy)throw new Error('Đang chạy sao chép/đồng bộ/đối chiếu Neon, chờ lượt này xong.');
   migrateKhoBusy=true;
   const src=migrateKhoPool(srcUrl),dst=migrateKhoPool(dstUrl);
   try{
     const tables=[];
     if(mode==='inventory'){
       let totalRows=0,totalBytes=0,targetRows=0;
-      for(const t of DB4_TABLES.kho){
+      for(const t of cfg.tables()){
         const a=await migrateKhoTableInfo(src,t),b=await migrateKhoTableInfo(dst,t);
         if(a){totalRows+=a.rows;totalBytes+=a.bytes;}
         if(b)targetRows+=b.rows;
         tables.push({table:t,sourceRows:a?a.rows:null,sourceBytes:a?a.bytes:0,targetRows:b?b.rows:null});
       }
-      return {ok:true,mode,totalRows,totalBytes,targetRows,tables,
-        stock:{source:await migrateKhoStockTotals(src),target:await migrateKhoStockTotals(dst)},
+      return {ok:true,dept,mode,totalRows,totalBytes,targetRows,tables,
+        stock:cfg.stock?{source:await migrateKhoStockTotals(src),target:await migrateKhoStockTotals(dst)}:null,
         note:'Chưa sao chép, chưa cắt app sang Neon mới.'};
     }
     if(mode==='copy'){
-      for(const t of DB4_TABLES.kho){
+      for(const t of cfg.tables()){
         const b=await migrateKhoTableInfo(dst,t);
-        if(b&&b.rows>0)throw new Error(`Bảng đích ${t} đã có ${b.rows} dòng — dừng, không ghi đè Neon mới.`);
+        if(b&&b.rows>0)throw new Error(`Bảng đích ${t} đã có ${b.rows} dòng — dừng, không ghi đè Neon mới. Dùng Đồng bộ phần phát sinh nếu đã sao chép trước đó.`);
       }
-      for(const sql of [...KHO_PG_DDL,...KHO_PROPOSALS_PG_DDL,...WEIGH_PG_DDL])await dst.query(sql);
       let copiedTotal=0;
-      for(const t of DB4_TABLES.kho){
+      for(const t of cfg.tables()){
         const a=await migrateKhoTableInfo(src,t);
         if(!a){tables.push({table:t,sourceRows:null,copied:0});continue;}
-        const cols=await src.query(`SELECT a.attname AS column_name, format_type(a.atttypid,a.atttypmod) AS type
-          FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='public' AND c.relname=$1 AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum`,[t]);
-        for(const c of cols.rows)
-          await dst.query(`ALTER TABLE "${t}" ADD COLUMN IF NOT EXISTS "${c.column_name}" ${c.type}`);
-        const names=cols.rows.map(c=>c.column_name);
-        const dcols=await dst.query(`SELECT a.attname AS column_name, format_type(a.atttypid,a.atttypmod) AS type
-          FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='public' AND c.relname=$1 AND a.attnum>0 AND NOT a.attisdropped`,[t]);
-        const dtype={};dcols.rows.forEach(c=>{dtype[c.column_name]=c.type;});
-        /* Đọc json/jsonb/mảng/date/timestamp/interval dạng ::text để
-           giữ nguyên văn: JSON 'null' không lẫn SQL NULL, ngày/giờ
-           không lệch múi giờ khi pg đổi thành Date. */
-        const stype={};cols.rows.forEach(c=>{stype[c.column_name]=String(c.type||'').toLowerCase();});
-        const selExpr=names.map(c=>/^(json|jsonb|date|time|timestamp|interval)/.test(stype[c])||stype[c].endsWith('[]')?`"${c}"::text AS "${c}"`:`"${c}"`).join(',');
-        let offset=0,copied=0;
-        for(;;){
-          const page=await src.query(`SELECT ${selExpr} FROM "${t}" ORDER BY ctid LIMIT $1 OFFSET $2`,[500,offset]);
-          if(!page.rows.length)break;
-          const values=[],params=[];
-          page.rows.forEach((row,i)=>{values.push('('+names.map((c,j)=>'$'+(i*names.length+j+1)+(/^(json|jsonb)$/i.test(dtype[c]||'')?'::'+dtype[c].toLowerCase():'')).join(',')+')');
-            names.forEach(c=>params.push(migrateKhoParam(row[c],dtype[c])));});
-          try{await dst.query(`INSERT INTO "${t}" (${names.map(c=>'"'+c+'"').join(',')}) VALUES ${values.join(',')}`,params);}
-          catch(e){throw new Error(`Bảng ${t}: ${e.message}`);}
-          copied+=page.rows.length;offset+=page.rows.length;
-          if(page.rows.length<500)break;
-        }
-        const seq=await dst.query(`SELECT pg_get_serial_sequence($1,'id') AS seq`,['public.'+t]).catch(()=>({rows:[{}]}));
-        if(seq.rows[0]&&seq.rows[0].seq)
-          await dst.query(`SELECT setval($1, coalesce((SELECT max(id) FROM "${t}"),1), (SELECT count(*) FROM "${t}")>0)`,[seq.rows[0].seq]);
+        const meta=await migrateEnsureDstTable(src,dst,cfg,t);
+        let copied=0;
+        try{copied=await migrateReadPages(src,t,meta,rows=>migrateInsertPage(dst,t,meta,rows,''));}
+        catch(e){throw new Error(`Bảng ${t}: ${e.message}`);}
+        await migrateResetSeq(dst,t);
         copiedTotal+=copied;
         tables.push({table:t,sourceRows:a.rows,copied});
       }
-      return {ok:true,mode,copiedTotal,tables,note:'Sao chép xong, app vẫn chạy Neon Kho cũ. Bấm Đối chiếu sau sao chép; cắt chuyển ngoài khung 21:00–08:00.'};
+      return {ok:true,dept,mode,copiedTotal,tables,note:`Sao chép xong, app vẫn chạy Neon ${cfg.label} cũ. Bấm Đối chiếu sau sao chép; cắt chuyển ngoài khung 21:00–08:00.`};
+    }
+    if(mode==='sync'){
+      let upsertedTotal=0,deletedTotal=0;
+      for(const t of cfg.tables()){
+        const r=await migrateSyncTable(src,dst,cfg,t);
+        upsertedTotal+=r.upserted;deletedTotal+=r.deleted;
+        tables.push(r);
+      }
+      const v=await migrateVerifyTables(src,dst,cfg);
+      const matchBy={};v.tables.forEach(x=>{matchBy[x.table]=x;});
+      tables.forEach(r=>{const m=matchBy[r.table];if(m){r.targetRows=m.targetRows;r.match=m.match;}});
+      return {ok:true,dept,mode,upsertedTotal,deletedTotal,allOk:v.allOk,stockMatch:v.stockMatch,stock:v.stock,tables,
+        note:v.allOk?`Đồng bộ phần phát sinh xong, đối chiếu khớp toàn bộ. App vẫn chạy Neon ${cfg.label} cũ; cắt chuyển ngoài khung 21:00–08:00 sau lượt đồng bộ cuối.`
+          :'Đồng bộ xong nhưng đối chiếu còn lệch (nguồn có thể vừa phát sinh thêm) — chưa cắt chuyển, chạy Đồng bộ phần phát sinh lại ngoài giờ vận hành.'};
     }
     if(mode==='verify'){
-      let allOk=true;
-      for(const t of DB4_TABLES.kho){
-        const a=await migrateKhoChecksum(src,t);
-        if(!a){tables.push({table:t,sourceRows:null,targetRows:null,match:null});continue;}
-        const b=await migrateKhoChecksum(dst,t);
-        const match=!!b&&a.rows===b.rows&&a.hash===b.hash;
-        if(!match)allOk=false;
-        tables.push({table:t,sourceRows:a.rows,targetRows:b?b.rows:null,match});
-      }
-      const stock={source:await migrateKhoStockTotals(src),target:await migrateKhoStockTotals(dst)};
-      const stockMatch=JSON.stringify(stock.source)===JSON.stringify(stock.target);
-      return {ok:true,mode,allOk:allOk&&stockMatch,stockMatch,stock,tables,
-        note:allOk&&stockMatch?'Đối chiếu khớp toàn bộ. Cắt chuyển ngoài khung 21:00–08:00 bằng đổi DATABASE_URL_KHO trên Render.':'Có bảng/tổng tồn lệch — chưa cắt chuyển.'};
+      const v=await migrateVerifyTables(src,dst,cfg);
+      return {ok:true,dept,mode,allOk:v.allOk,stockMatch:v.stockMatch,stock:v.stock,tables:v.tables,
+        note:v.allOk?`Đối chiếu khớp toàn bộ. Cắt chuyển ngoài khung 21:00–08:00 bằng đổi ${cfg.srcEnv} trên Render.`:'Có bảng/tổng lệch — chưa cắt chuyển.'};
     }
-    throw new Error('Chế độ không rõ: inventory | copy | verify.');
+    throw new Error('Chế độ không rõ: inventory | copy | sync | verify.');
   }finally{
     migrateKhoBusy=false;
     await src.end().catch(()=>{});await dst.end().catch(()=>{});
   }
 }
+async function migrateKhoRun(mode){return migrateDeptRun('kho',mode);}
 
 async function db4Status() {
   const depts = [];
@@ -22879,11 +23010,13 @@ async function api(req, res, url) {
      COD/phí, gán ship, tổng quan) chặn riêng ở đây, phần còn lại
      chạy đường Sheet gốc sẵn có + sổ KC qua móc send(). */
   if (p === '/api/admin/migrate-kho' && method === 'POST') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới sao chép Neon Kho.' });
+    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới sao chép Neon.' });
     const b = await readBody(req); const mode = String(b.mode || '');
-    if (!['inventory','copy','verify'].includes(mode)) return send(res, 400, { error: 'Chế độ không rõ: inventory | copy | verify.' });
-    try { const out = await migrateKhoRun(mode);
-      audit(req, user, 'Neon Kho mới — ' + mode, `Bảng ${out.tables.length} · ${mode==='copy'?'đã sao chép '+out.copiedTotal+' dòng':mode==='verify'?(out.allOk?'khớp toàn bộ':'còn lệch'):'nguồn '+out.totalRows+' dòng, đích '+out.targetRows+' dòng'}`);
+    const dept = String(b.dept || 'kho');
+    if (!['kho','nhan_vien'].includes(dept)) return send(res, 400, { error: 'Phòng sao chép không rõ: kho | nhan_vien.' });
+    if (!['inventory','copy','sync','verify'].includes(mode)) return send(res, 400, { error: 'Chế độ không rõ: inventory | copy | sync | verify.' });
+    try { const out = await migrateDeptRun(dept, mode);
+      audit(req, user, 'Neon ' + MIGRATE_DEPT_CFG[dept].label + ' mới — ' + mode, `Bảng ${out.tables.length} · ${mode==='copy'?'đã sao chép '+out.copiedTotal+' dòng':mode==='sync'?'đồng bộ '+out.upsertedTotal+' dòng, xóa '+out.deletedTotal+' dòng thừa, '+(out.allOk?'khớp toàn bộ':'còn lệch'):mode==='verify'?(out.allOk?'khớp toàn bộ':'còn lệch'):'nguồn '+out.totalRows+' dòng, đích '+out.targetRows+' dòng'}`);
       return send(res, 200, out); }
     catch (e) { return send(res, 400, { error: e.message }); }
   }
