@@ -57,6 +57,10 @@
   }
   function headHTML(){
     var n=weighWaiting();
+    /* v2.221226.12: nút Tạo phiếu nhập ở hero chỉ trang chủ Kho,
+       màn con giữ nút chính trong màn, không trùng hai chỗ. */
+    var isHome=typeof state!=="undefined"
+      &&state.screen==="trang-chu";
     return '<div class="vt452-head-meta"><b data-vt452-date>'
       +escHtml(todayText())+'</b><span data-vt452-wh>'
       +escHtml(warehouseText())+"</span></div>"
@@ -65,10 +69,13 @@
       +icon("scale")+'<span class="btn-label">Phiếu cân</span>'
       +'<span class="vt452-head-count" data-vt452-weigh-count>'
       +n+"</span></button>"
-      +'<button type="button" class="btn vt452-head-new"'
-      +' data-act="kho450-form" data-arg="nhap">'
-      +icon("plus")+'<span class="btn-label">Tạo phiếu nhập</span>'
-      +"</button>";
+      +(isHome
+        ?'<button type="button" class="btn vt452-head-new"'
+          +' data-act="kho450-form" data-arg="nhap">'
+          +icon("plus")
+          +'<span class="btn-label">Tạo phiếu nhập</span>'
+          +"</button>"
+        :"");
   }
   function refreshHead(root){
     if(!root) return;
@@ -91,6 +98,7 @@
         head=document.createElement("div");
         head.className="vt452-head";
         head.setAttribute("data-vt452-head","1");
+        head.setAttribute("data-vt452-screen",state.screen);
         head.innerHTML=headHTML();
         pc.insertBefore(head,pc.firstChild);
         /* Bỏ khoảng đệm flex trống sẵn có để header nằm trái. */
@@ -101,7 +109,7 @@
         head.remove();
         var sp=pc.querySelector(":scope > div");
         if(sp) sp.style.display="";
-      }else if(show) refreshHead(head);
+      }else if(show&&head.getAttribute("data-vt452-screen")!==state.screen){head.setAttribute("data-vt452-screen",state.screen);head.innerHTML=headHTML();}else if(show) refreshHead(head);
     }
     if(content){
       var mbar=content.querySelector(":scope > [data-vt452-mbar]");
@@ -110,11 +118,12 @@
         mbar=document.createElement("div");
         mbar.className="vt452-mbar";
         mbar.setAttribute("data-vt452-mbar","1");
+        mbar.setAttribute("data-vt452-screen",state.screen);
         mbar.innerHTML=headHTML();
         content.insertBefore(mbar,content.firstChild);
       }else if(!showMobile&&mbar){
         mbar.remove();
-      }else if(showMobile) refreshHead(mbar);
+      }else if(showMobile&&mbar.getAttribute("data-vt452-screen")!==state.screen){mbar.setAttribute("data-vt452-screen",state.screen);mbar.innerHTML=headHTML();}else if(showMobile) refreshHead(mbar);
     }
   }
   var timer=0;

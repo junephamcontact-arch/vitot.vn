@@ -390,14 +390,21 @@
   }
 
   /* ---------- sản phẩm: chỉ Tên + Mã mẫu ---------- */
-  function productOption(name,code,unit,status){
+  function productOption(name,code,unit,status,stock){
     /* v2.221226.6: hàng Không hoạt động/Không còn trên POS vẫn
-       chọn nhập được, hiện cảnh báo ngay trong gợi ý. */
+       chọn nhập được, hiện cảnh báo ngay trong gợi ý.
+       v2.221226.12: hiện tồn kho hiện tại + ĐVT từ Neon Kho đã
+       đồng bộ ngay trong gợi ý và dưới ô chọn. */
     var warn=status&&status!=="Hoạt động"
-      ?"⚠ "+status+" — vẫn nhập được":" ";
+      ?"⚠ "+status+" — vẫn nhập được":"";
+    var hasStock=stock!=null&&isFinite(Number(stock));
+    var stockTxt=hasStock
+      ?"Tồn "+fmt(Number(stock))+(unit?" "+unit:""):"";
+    var meta=[stockTxt,warn].filter(Boolean).join(" · ");
     return {value:name+"|"+(code||""),label:name,
       code:code||"",sampleCode:code||"",unit:unit||"",
-      stock:null,meta:warn,search:name+" "+(code||"")};
+      stock:hasStock?Number(stock):null,meta:meta||" ",
+      search:name+" "+(code||"")};
   }
   function inventoryProductOptions(){
     var seen={},out=[];
@@ -406,7 +413,7 @@
       var key=norm(name)+"|"+norm(code);
       if(!name||seen[key]) return;
       seen[key]=true;
-      out.push(productOption(name,code,x.unit||""));
+      out.push(productOption(name,code,x.unit||"",x.posStatus||"",x.real!=null?x.real:(x.actualStock!=null?x.actualStock:(x.book!=null?x.book:(x.stock!=null?x.stock:x.qty)))));
     });
     return out;
   }
@@ -415,8 +422,7 @@
     return productComboHTMLSafe({
       id:id,label:label,placeholder:placeholder,
       value:value||"",selected:selected,code:code||"",
-      unit:unit||"",options:inventoryProductOptions(),
-      noMeta:true});
+      unit:unit||"",options:inventoryProductOptions()});
   }
   function productComboHTMLSafe(opts){
     if(typeof productComboHTML==="function")
@@ -441,8 +447,13 @@
     var q=input.value.trim();
     clearTimeout(prodSearchTimer);
     prodSearchTimer=setTimeout(function(){
+      /* v2.221226.12: bỏ blind=1 — blind che tồn kho nên dữ liệu
+         kho đã có không hiện trong form. Kèm kho đang chọn để
+         tồn đúng kho nhập. Backend vẫn tự che theo quyền. */
+      var whEl=document.getElementById("vt450Warehouse");
       api("/api/legacy/kho/products?src="
-          +encodeURIComponent(src)+"&blind=1&limit=20&q="
+          +encodeURIComponent(src)+"&limit=20&warehouse="
+          +encodeURIComponent(whEl?whEl.value:"")+"&q="
           +encodeURIComponent(q))
         .then(function(j){
           /* v2.221226.6: backend trả {items:[...]}, bản cũ đọc
@@ -451,9 +462,12 @@
           var rows=(j&&(j.items||j.products))||[];
           var opts=rows.map(function(p){
             return productOption(p.label||p.name||"",
-              p.sampleCode||p.code||"",p.unit||"",
+              p.sampleCode||p.code||"",p.unit||p.storeUnit||"",
               p.posStatus||(p.posActive===false
-                ?"Không hoạt động":""));
+                ?"Không hoạt động":""),
+              p.storeStock!=null?p.storeStock
+                :(p.actualStock!=null?p.actualStock
+                :(p.balance!=null?p.balance:p.stock)));
           }).filter(function(o){ return o.label; });
           combo.setAttribute("data-options",
             encodeURIComponent(JSON.stringify(opts)));
@@ -871,7 +885,7 @@
       +'<div class="vt452-info-grid">'
       +'<div class="field"><label>Địa chỉ kho</label>'
       +'<select id="vt450Warehouse">'
-      +w.list.map(function(n){
+      +(w.list.length?w.list:(whSel?[whSel]:[])).map(function(n){
         return '<option value="'+escHtml(n)+'"'
           +(n===whSel?" selected":"")+">"+escHtml(n)
           +"</option>";}).join("")

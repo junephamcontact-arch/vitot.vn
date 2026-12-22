@@ -1,0 +1,26 @@
+/* v2.221226.12 — Mobile Kho: lề thoáng + khóa zoom form phiếu.
+   June chụp 22/12/2026: nội dung sát lề, phiếu zoom khó thao tác.
+   - Lề Mobile toàn màn Kho/form: content 16px, thẻ/form 16px,
+     modal bottom-sheet 18px, gợi ý sản phẩm padding rõ.
+   - Khóa zoom: ô nhập/chọn/textarea Mobile font 16px (iOS không
+     tự phóng khi focus), touch-action pan-y giữ cuộn một ngón,
+     chặn pinch/double-tap đã có ở 0447 + viewport user-scalable=no. */
+@media(max-width:760px){
+  #shell.mobile .content,.content{padding:16px 16px 104px}
+  #shell[data-view-dept="kho"].mobile .panel,
+  #shell[data-view-dept="kho"].mobile .card{padding:16px}
+  .vt452-mbar{padding:14px 16px}
+  .vt452-form-sec{padding:16px}
+  .vt450-card{padding:16px}
+  .vt452-slip-card,.vt452-inv-card,.vt452-hist-card,
+  .vt452-set-card,.vt452-home{padding:16px}
+  .modal,#scrim .modal,body.mobile-mode .modal{padding:18px 16px}
+  .prod-option{padding:12px 14px}
+  .prod-menu{padding:6px}
+  input,select,textarea{font-size:16px!important}
+  .modal,.vt452-form-sec,.vt450-card{touch-action:pan-y}
+}
+#shell.mobile input,#shell.mobile select,#shell.mobile textarea{
+  font-size:16px!important}
+#shell.mobile .modal,#shell.mobile .vt452-form-sec,
+#shell.mobile .vt450-card{touch-action:pan-y}
