@@ -1743,7 +1743,7 @@ async function weighSpeakerBeat(user) {
 let weighAlertCache = { at: 0, rows: [], gen: -1 }, weighAlertFlight = null, weighAlertFlightGen = -1, weighAlertGen = 0;
 let weighRevision = 0; let weighListCache={at:0,rev:-1,key:'',data:null},weighListFlight=null; /* v143: dấu thay đổi RAM để mọi máy Sale/Kho biết tải lại đúng danh sách cân, không poll nặng */
 function weighAlertInvalidate() { weighAlertCache.at = 0; weighAlertGen++; } /* v3.17: thế hệ đệm chống lượt truy vấn cũ ghi đè số mới */
-function weighTouch() { weighRevision++; weighAlertInvalidate(); weighListCache.at=0; if (typeof khoHeldCacheClear === 'function') khoHeldCacheClear(); }
+function weighTouch() { weighRevision++; weighAlertInvalidate(); weighListCache.at=0; if (typeof khoHeldCacheClear === 'function') khoHeldCacheClear(); if (typeof khoSummaryCacheClear === 'function') khoSummaryCacheClear(); }
 /* v2.221226.22 DELTA HỒ SHIP + PHIẾU CÂN: máy chủ giữ snapshot
    hash từng thẻ trong RAM theo viewer+shop (hồ Ship) / theo khóa
    khoảng ngày (phiếu cân), hết hạn 10 phút, tối đa vài snapshot
@@ -3157,81 +3157,89 @@ async function runArchiveExport(trigger, account) {
 }
 let archiveTickBusy = false;
 
-/* ---- RETENTION: audit 12 tháng, login 6 tháng. Thông báo theo
-   June chốt 20/12/2026: chỉ lưu trong ngày Asia/Bangkok, sang
-   ngày mới tự xóa dòng notifications trước hôm nay (cả đã đọc và
-   chưa đọc) để nhẹ dữ liệu. CHỈ xóa bảng notifications, không
-   xóa việc/chứng từ/phiếu liên quan. Ngày không đọc được thì
-   GIỮ (không xóa mù). Chạy 1 lần/ngày + lượt đầu sau khởi động
-   + lần mở Thông báo đầu tiên của ngày. ---- */
-const RETENTION_DAYS = { audit: 365, login: 183 };
-let retentionPurgeLastDate = '';
-async function retentionPurgeTable(table, days, extraWhere) {
-  const cutoff = addDaysKey(todayKey(), -days);
-  let total = 0;
-  for (;;) {
-    const rows = (await dbQuery(`SELECT id, at_text FROM ${table} ${extraWhere || ''} ORDER BY id ASC LIMIT 1000`)).rows;
-    if (!rows.length) break;
-    const ids = rows.filter(r => { const k = auditTimeKey(r.at_text); return !!k && k.slice(0, 10) < cutoff; }).map(r => Number(r.id));
-    if (!ids.length) break;
-    for (let i = 0; i < ids.length; i += 200) {
-      const chunk = ids.slice(i, i + 200);
-      await dbQuery(`DELETE FROM ${table} WHERE id IN (${chunk.map((_, j) => '$' + (j + 1)).join(',')})`, chunk);
-    }
-    total += ids.length;
-    if (rows.length < 1000) break;
-  }
-  return total;
+/* ---- RETENTION v2.221226.41 (June chốt tối ưu 4 Neon):
+   - Nhật ký quan trọng (xóa/hủy/duyệt/chốt/tiền/COD/lương/PIN/
+     quyền/kết nối/Neon/POS/gộp/bảo mật/khóa/kỷ luật/đối soát/
+     nhập-xuất-trừ kho) giữ 90 ngày; nhật ký thường + lịch sử
+     đăng nhập giữ 30 ngày.
+   - Thông báo ĐÃ ĐỌC xóa khi sang ngày mới (Asia/Bangkok);
+     chưa đọc giữ nguyên. Phiên hết hạn (expires_at < now) xóa;
+     phiên không hạn (legacy) giữ.
+   - Dọn nền chỉ khung 08:00–21:00, lô nhỏ tối đa 100 dòng/
+     lượt xóa, tối đa 5 lô/bảng/lần tick 5 phút, single-flight;
+     còn tồn đọng thì tick sau dọn tiếp. Ngày không đọc được
+     (khóa rỗng) thì GIỮ, không xóa mù, không xóa ngoài hạn.
+   - Nhật ký số dòng đã dọn từng loại sau mỗi lượt có xóa. ---- */
+const RETENTION_DAYS = { auditImportant: 90, auditNormal: 30, login: 30 };
+const RETENTION_BATCH = 100, RETENTION_MAX_BATCHES = 5;
+const RETENTION_IMPORTANT_RE = '(xóa|xoá|hủy|huỷ|phê duyệt|duyệt|chốt|thanh toán|cod|tiền|lương|pin|quyền|kết nối|neon|pos|gộp|bảo mật|khoá|khóa|nghỉ việc|kỷ luật|kỉ luật|thất thoát|bồi thường|đối soát|hoàn tiền|trừ kho|xuất kho|nhập kho|đăng xuất cưỡng bức)';
+function retentionImportant(action, detail) {
+  return new RegExp(RETENTION_IMPORTANT_RE, 'i').test(String(action || '') + ' ' + String(detail || ''));
 }
-async function retentionPurgeNotificationsBeforeToday() {
-  const today = todayKey(); /* todayKey theo Asia/Bangkok */
-  let total = 0, lastId = 0;
-  for (;;) {
-    const rows = (await dbQuery(
-      'SELECT id, at_text FROM notifications WHERE id > $1 ORDER BY id ASC LIMIT 1000',
-      [lastId])).rows;
-    if (!rows.length) break;
-    lastId = Number(rows[rows.length - 1].id) || lastId;
-    const ids = rows.filter(r => {
-      const k = auditTimeKey(r.at_text);
-      return !!k && k.slice(0, 10) < today;
-    }).map(r => Number(r.id));
-    for (let i = 0; i < ids.length; i += 200) {
-      const chunk = ids.slice(i, i + 200);
-      await dbQuery(
-        `DELETE FROM notifications WHERE id IN (${chunk.map((_, j) => '$' + (j + 1)).join(',')})`,
-        chunk);
-    }
-    total += ids.length;
-    if (rows.length < 1000) break;
-  }
-  if (total && Array.isArray(state.messages)) {
-    state.messages = state.messages.filter(m => {
-      const k = auditTimeKey(m.time);
-      return !k || k.slice(0, 10) >= today;
-    });
+let retentionFlight = null;
+async function retentionDeleteBatches(sql, params) {
+  let total = 0;
+  for (let i = 0; i < RETENTION_MAX_BATCHES; i++) {
+    const r = await dbQuery(sql, params);
+    const n = (r.rows || []).length;
+    total += n;
+    if (n < RETENTION_BATCH) break;
   }
   return total;
 }
 async function maybeRetentionPurge() {
-  try {
-    if (!dbConfigured() || !systemPgActive()) return null;
-    const today = todayKey();
-    if (retentionPurgeLastDate === today) return null;
-    retentionPurgeLastDate = today;
-    await dbEnsureSystemSchema();
-    const counts = {
-      audit: await retentionPurgeTable('audit_log', RETENTION_DAYS.audit),
-      login: await retentionPurgeTable('login_log', RETENTION_DAYS.login),
-      notifications: await retentionPurgeNotificationsBeforeToday()
-    };
-    if (counts.audit || counts.login || counts.notifications) {
-      console.log(`[retention] đã dọn audit ${counts.audit} · login ${counts.login} · thông báo trước hôm nay ${counts.notifications} dòng.`);
-      try { recordAudit('Hệ thống', 'Dọn nhật ký quá hạn lưu trữ', `Audit quá ${RETENTION_DAYS.audit} ngày: ${counts.audit} dòng · Đăng nhập quá ${RETENTION_DAYS.login} ngày: ${counts.login} dòng · Thông báo trước hôm nay (Asia/Bangkok): ${counts.notifications} dòng · chỉ xóa thông báo, không xóa việc/chứng từ liên quan`); } catch { /* audit lỗi không chặn dọn */ }
-      try { state.messages = await pgReadMessages(); } catch { /* gương tin nhắn làm mới ở refreshHr sau */ }
-    }
-    return counts;
-  } catch (e) { console.error('[retention] dọn nhật ký lỗi:', e.message); return null; }
+  if (retentionFlight) return retentionFlight;
+  const job = (async () => {
+    try {
+      if (db4NightQuiet()) return null; /* ngoài 08:00–21:00 không dọn nền */
+      if (!dbConfigured() || !systemPgActive()) return null;
+      await dbEnsureSystemSchema();
+      await dbEnsureSysSchema();
+      const today = todayKey();
+      const cut90 = addDaysKey(today, -RETENTION_DAYS.auditImportant);
+      const cut30 = addDaysKey(today, -RETENTION_DAYS.auditNormal);
+      const dateKey = `substr(${AUDIT_KEY_SQL}, 1, 10)`;
+      const counts = {};
+      counts.auditImportant = await retentionDeleteBatches(
+        `DELETE FROM audit_log WHERE id IN (SELECT id FROM audit_log
+           WHERE ${dateKey} <> '' AND ${dateKey} < $1
+             AND (action || ' ' || detail) ~* $2 ORDER BY id ASC LIMIT ${RETENTION_BATCH})
+         RETURNING id`, [cut90, RETENTION_IMPORTANT_RE]);
+      counts.auditNormal = await retentionDeleteBatches(
+        `DELETE FROM audit_log WHERE id IN (SELECT id FROM audit_log
+           WHERE ${dateKey} <> '' AND ${dateKey} < $1
+             AND NOT ((action || ' ' || detail) ~* $2) ORDER BY id ASC LIMIT ${RETENTION_BATCH})
+         RETURNING id`, [cut30, RETENTION_IMPORTANT_RE]);
+      counts.login = await retentionDeleteBatches(
+        `DELETE FROM login_log WHERE id IN (SELECT id FROM login_log
+           WHERE ${dateKey} <> '' AND ${dateKey} < $1 ORDER BY id ASC LIMIT ${RETENTION_BATCH})
+         RETURNING id`, [cut30]);
+      counts.notificationsRead = await retentionDeleteBatches(
+        `DELETE FROM notifications WHERE id IN (SELECT id FROM notifications
+           WHERE read = true AND ${dateKey} <> '' AND ${dateKey} < $1
+           ORDER BY id ASC LIMIT ${RETENTION_BATCH})
+         RETURNING id`, [today]);
+      counts.sessionsExpired = await retentionDeleteBatches(
+        `DELETE FROM sessions WHERE token_hash IN (SELECT token_hash FROM sessions
+           WHERE expires_at IS NOT NULL AND expires_at < now()
+           ORDER BY expires_at ASC LIMIT ${RETENTION_BATCH})
+         RETURNING token_hash`, null);
+      const total = Object.values(counts).reduce((a, x) => a + x, 0);
+      if (total) {
+        if (counts.notificationsRead && Array.isArray(state.messages)) {
+          state.messages = state.messages.filter(m => {
+            const k = auditTimeKey(m.time);
+            return !(m.read && k && k.slice(0, 10) < today);
+          });
+        }
+        console.log(`[retention] đã dọn audit quan trọng ${counts.auditImportant} · audit thường ${counts.auditNormal} · đăng nhập ${counts.login} · thông báo đã đọc ${counts.notificationsRead} · phiên hết hạn ${counts.sessionsExpired} dòng.`);
+        try { recordAudit('Hệ thống', 'Dọn nhật ký quá hạn lưu trữ', `Audit quan trọng quá ${RETENTION_DAYS.auditImportant} ngày: ${counts.auditImportant} dòng · Audit thường quá ${RETENTION_DAYS.auditNormal} ngày: ${counts.auditNormal} dòng · Đăng nhập quá ${RETENTION_DAYS.login} ngày: ${counts.login} dòng · Thông báo đã đọc trước hôm nay: ${counts.notificationsRead} dòng · Phiên hết hạn: ${counts.sessionsExpired} dòng · dọn lô nhỏ trong khung 08:00–21:00, không xóa ngoài hạn`); } catch { /* audit lỗi không chặn dọn */ }
+      }
+      return counts;
+    } catch (e) { console.error('[retention] dọn nhật ký lỗi:', e.message); return null; }
+  })();
+  retentionFlight = job;
+  try { return await job; } finally { if (retentionFlight === job) retentionFlight = null; }
 }
 async function archiveTick() {
   /* v191: dọn dữ liệu Ship/COD ngoài 7 ngày chạy trong CÙNG nhịp bảo trì đêm
@@ -3978,6 +3986,7 @@ async function pgSetSetting(key, value) {
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
     [key, JSON.stringify(text)]);
   pgSettingHash.set(key, hash);
+  if (typeof settingsPgFingerprint !== 'undefined') settingsPgFingerprint = '';
 }
 async function pgGetSettingRaw(key) {
   await dbEnsureSysSchema();
@@ -3987,8 +3996,22 @@ async function pgGetSettingRaw(key) {
 /* Nạp settings từ Postgres vào bộ nhớ — CHỈ thay state.settings khi đọc
    THÀNH CÔNG toàn bộ (khuôn last-good của .65); lỗi thì ném ra để nơi
    gọi giữ nguyên bản tốt gần nhất. */
+let settingsPgFingerprint = '';
 async function loadSettingsFromPg() {
   await dbEnsureSysSchema();
+  /* v41: vân tay rẻ (số khóa + mốc sửa mới nhất + tổng độ dài)
+     trước — không đổi và RAM đã có settings thì bỏ nạp toàn bộ
+     bảng settings (kèm khóa kết nối lớn) mỗi lượt refresh. */
+  try {
+    const fp = await dbQuery(`SELECT count(*)::bigint AS n,
+      COALESCE(max(updated_at)::text, '') AS mx,
+      COALESCE(sum(length(value::text)), 0)::bigint AS bytes FROM settings`);
+    const r0 = fp.rows[0] || {};
+    const fingerprint = [r0.n, r0.mx, r0.bytes].join(':');
+    if (fingerprint && fingerprint === settingsPgFingerprint
+        && state.settings && Object.keys(state.settings).length) return;
+    var pendingSettingsFingerprint = fingerprint;
+  } catch { var pendingSettingsFingerprint = ''; }
   const r = await dbQuery('SELECT key, value FROM settings');
   const next = {};
   for (const row of r.rows) {
@@ -3997,6 +4020,7 @@ async function loadSettingsFromPg() {
   }
   state.settings = next;
   state.settingsRows = { _count: r.rows.length + 1 };
+  if (pendingSettingsFingerprint) settingsPgFingerprint = pendingSettingsFingerprint;
 }
 /* Đếm nhanh 3 bảng nền cho khối trạng thái ở Cài đặt (chỉ số lượng —
    không giá trị nào rời server). */
@@ -7256,7 +7280,19 @@ function rowsToObjects(rows) {
 }
 
 /* ---- CAI_DAT (trong Sheet Nhân sự & Hệ thống): khoá -> giá trị JSON/chuỗi ---- */
+/* v41: file HCNS trên Drive — Neon chỉ giữ liên kết/fileId,
+   không lưu nội dung file/base64 vào settings. Giá trị chứa
+   data:;base64 ở khóa hồ sơ/file bị gỡ phần nội dung, giữ
+   liên kết Drive nếu có trong cùng giá trị. */
+function hcnsDriveLinkOnly(key, value) {
+  const text = String(value == null ? '' : value);
+  if (!/hcns|hr[_-]?doc|doc[_-]?file|file[_-]?doc|ho[_-]?so/i.test(String(key || ''))) return text;
+  if (!/data:[^;]+;base64,/i.test(text)) return text;
+  const link = text.match(/https:\/\/(?:drive|docs)\.google\.com\/[^\s"'\\]+/i);
+  return link ? link[0] : '';
+}
 async function setSetting(key, value) {
+  value = hcnsDriveLinkOnly(key, value);
   state.settings[key] = value;
   /* .89 (Module 0): nguồn nền đang là 'pg' → ghi thẳng vào bảng
      settings trên PostgreSQL. Lỗi ghi NÉM RA cho người gọi xử lý/báo
@@ -7537,7 +7573,7 @@ async function loadMessages() {
       const maxId = known.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0);
       if (known.length && maxId > 0) {
         await dbEnsureSystemSchema();
-        const r = await dbQuery('SELECT id, at_text, sender, recipient, content, read FROM notifications WHERE id > $1 ORDER BY id DESC', [maxId]);
+        const r = await dbQuery('SELECT id, at_text, sender, recipient, content, read FROM notifications WHERE id > $1 ORDER BY id DESC LIMIT 500', [maxId]);
         if (r.rows.length) {
           const fresh = r.rows.map(x => ({ id: Number(x.id), row: Number(x.id), time: String(x.at_text || ''), from: String(x.sender || ''), to: String(x.recipient || ''), content: cleanNotificationContent(x.content), read: !!x.read }));
           state.messages = [...fresh, ...known];
@@ -7618,7 +7654,10 @@ async function markMessagesRead(user, scope) {
       await dbEnsureSystemSchema();
       /* v151: chỉ đánh dấu/đếm tin hiện ở màn Thông báo (nhắn tin
          bộ phận + phạt); tin đăng nhập/hệ thống không tính chưa đọc. */
-      const allRows = (await dbQuery('SELECT id, sender, content, read FROM notifications WHERE recipient = $1', [recipient])).rows || [];
+      /* v41: chỉ kéo tin CHƯA đọc của người nhận + đếm tổng rẻ,
+         không quét toàn bộ tin đã đọc/nội dung mỗi lượt đánh dấu. */
+      const allRows = (await dbQuery('SELECT id, sender, content, read FROM notifications WHERE recipient = $1 AND read = false', [recipient])).rows || [];
+      const totalRows = Number(((await dbQuery('SELECT COUNT(*) AS c FROM notifications WHERE recipient = $1', [recipient])).rows[0] || {}).c) || 0;
       const visibleRows = allRows.filter(x => messageVisible({ content: x.content, from: x.sender }));
       const targetIds = visibleRows.filter(x => !x.read && inScope(x.content, x.sender)).map(x => Number(x.id)).filter(n => n > 0);
       markedRows = [];
@@ -7628,7 +7667,7 @@ async function markMessagesRead(user, scope) {
         markedRows = upd.rows || [];
       }
       const markedIdSet = new Set(markedRows.map(x => Number(x.id)));
-      const cnt = { rows: [{ total: visibleRows.length, unread: visibleRows.filter(x => !x.read && !markedIdSet.has(Number(x.id))).length }] };
+      const cnt = { rows: [{ total: totalRows, unread: visibleRows.filter(x => !x.read && !markedIdSet.has(Number(x.id))).length }] };
       const byId = new Map((state.messages || []).map(m => [Number(m.id || m.row), m]));
       for (const x of markedRows) {
         const hit = byId.get(Number(x.id));
@@ -7776,7 +7815,7 @@ function khoCfgCached(slot, loader) {
   return flight;
 }
 function khoWarehousesCacheClear() { khoCfgGen.warehouses++; khoCfgCache.warehouses = null; }
-function khoThresholdsCacheClear() { khoCfgGen.thresholds++; khoCfgCache.thresholds = null; }
+function khoThresholdsCacheClear() { khoCfgGen.thresholds++; khoCfgCache.thresholds = null; if (typeof khoSummaryCacheClear === 'function') khoSummaryCacheClear(); }
 function khoHeldCacheClear() { khoCfgGen.held++; khoCfgCache.held = null; }
 async function khoWarehousesDb() {
   if (!deptEnvConfigured('kho')) return [];
@@ -8673,7 +8712,24 @@ function khoInventoryCounts(rows) {
 }
 /* Số tổng Kho một mốc: phiếu cân chờ + tồn + đề xuất chờ duyệt
    đọc trong cùng lượt, asOf chung cho mọi thẻ/màn. */
+let khoSummaryCache = null, khoSummaryFlight = null, khoSummaryGen = 0;
+function khoSummaryCacheClear() { khoSummaryGen++; khoSummaryCache = null; }
 async function khoSummaryCounts() {
+  /* v41: đệm 5s + single-flight dùng chung mọi màn/máy; ghi thật
+     (cân qua weighTouch, ngưỡng, đề xuất) vô hiệu ngay nên số
+     sau thao tác vẫn tươi tức thì, lượt đọc lặp không chạm Neon. */
+  if (khoSummaryCache && Date.now() - khoSummaryCache.at < 5000)
+    return khoSummaryCache.data;
+  if (khoSummaryFlight) return khoSummaryFlight;
+  const gen = khoSummaryGen;
+  const job = khoSummaryCountsFresh().then(data => {
+    if (khoSummaryGen === gen) khoSummaryCache = { at: Date.now(), data };
+    return data;
+  }).finally(() => { if (khoSummaryFlight === job) khoSummaryFlight = null; });
+  khoSummaryFlight = job;
+  return job;
+}
+async function khoSummaryCountsFresh() {
   const asOf = new Date().toISOString();
   const inv = await khoInventoryRows();
   const counts = khoInventoryCounts(inv.rows);
@@ -10962,7 +11018,25 @@ function auditRowMatches(r, o) {
   if (o.q && !`${r.account} ${r.action} ${r.detail} ${r.ip} ${r.location}`.toLowerCase().includes(o.q)) return false;
   return true;
 }
+const auditRowsCache = new Map(); /* v41: đệm audit 15s theo bộ lọc */
 async function loadAuditRows(opts) {
+  const o = opts || {};
+  if (systemPgActive() && !o.full) {
+    const cacheKey = JSON.stringify([o.actionLike || [], o.fromKey || '', o.toKey || '', o.q || '', o.limit || 1000, !!o.countOnly]);
+    const hit = auditRowsCache.get(cacheKey);
+    if (hit && Date.now() - hit.at < 15000) return hit.data;
+    if (hit && hit.flight) return hit.flight;
+    const flight = loadAuditRowsFresh(o).then(data => {
+      auditRowsCache.set(cacheKey, { at: Date.now(), data });
+      if (auditRowsCache.size > 24) auditRowsCache.delete(auditRowsCache.keys().next().value);
+      return data;
+    }).catch(e => { auditRowsCache.delete(cacheKey); throw e; });
+    auditRowsCache.set(cacheKey, { at: 0, flight });
+    return flight;
+  }
+  return loadAuditRowsFresh(o);
+}
+async function loadAuditRowsFresh(opts) {
   const o = opts || {};
   if (systemPgActive()) {
     try {
@@ -15562,7 +15636,7 @@ let shipClaimsFingerprint = ''; /* v2.221226.40 vân tay bảng claim */
 let shipClaimReconcileAt = 0, shipClaimReconcileFlight = null;
 async function shipClaimsRefresh(force) {
   if (!shipPgActive()) return shipPosClaims();
-  if (!force && Date.now() - shipClaimsFreshAt < 2500) return shipPosClaims();
+  if (!force && Date.now() - shipClaimsFreshAt < 10000) return shipPosClaims(); /* v41: đọc thường giãn 10s, ghi trong tiến trình cập nhật RAM ngay */
   if (shipClaimsFlight) return shipClaimsFlight;
   const gen0 = shipClaimsGen;
   const job = (async () => {
@@ -27539,6 +27613,7 @@ async function adminRevFlows(tk) {
       [String(b.productCode || ''), String(b.sampleCode || ''), productName, String(b.sku || ''), qty,
        String(b.unit || '').trim(), expectedDate, String(b.supplier || '').trim(), String(b.note || '').trim(),
        user.name, user.id, nowText()]);
+    khoSummaryCacheClear();
     const prop = khoProposalPub(ins.rows[0]);
     audit(req, user, 'Đề xuất nhập hàng — tạo mới', `${prop.productName} · SL ${prop.qty} ${prop.unit} · về dự kiến ${prop.expectedDate.split('-').reverse().join('/')}`);
     return send(res, 200, { ok: true, proposal: prop });
@@ -27564,6 +27639,7 @@ async function adminRevFlows(tk) {
     const upd = await dbQuery("UPDATE kho_proposals SET status = $1, decided_by = $2, decided_at_text = $3, decision_note = $4 WHERE id = $5 AND status = 'pending' RETURNING *",
       [decision, user.name, nowText(), note, id]);
     if (!upd.rows.length) return send(res, 409, { error: 'Đề xuất này đã được xử lý rồi.' });
+    khoSummaryCacheClear();
     const prop = khoProposalPub(upd.rows[0]);
     audit(req, user, decision === 'approved' ? 'Đề xuất nhập hàng — DUYỆT' : 'Đề xuất nhập hàng — TỪ CHỐI',
       `${prop.productName} · SL ${prop.qty} ${prop.unit} · về dự kiến ${prop.expectedDate.split('-').reverse().join('/')} · người đề xuất ${prop.createdBy}${decision === 'rejected' ? ' · lý do: ' + note : ''}`);
