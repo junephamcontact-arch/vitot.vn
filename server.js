@@ -7906,16 +7906,14 @@ async function handleLegacy(req,res,url){
 }
 
 /* v82: Ship nhận đổi trạng thái POS qua SSE.
-   - Webhook Pancake (một URL/shop) báo ngay, có khóa bí mật riêng.
-   - Chưa có webhook: MỘT poll status-only dùng chung cho mọi Ship,
-     chỉ chạy khi có ít nhất một màn Ship đang mở; lỗi giãn 10→60s.
-     v41 đo thật: poll 5 giây khi chưa webhook để đơn mới chờ trung
-     bình 2,5 giây thay vì 5 giây; webhook hoạt động vẫn 60 giây.
-   - Webhook vừa hoạt động (<10 phút): poll dự phòng giãn 60 giây.
+   - Không webhook (v27): MỘT poll status-only dùng chung cho mọi Ship,
+     chỉ chạy khi có ít nhất một màn Ship đang mở.
+     Nhịp thích ứng 5/15/30 giây theo thay đổi, lỗi backoff giữ hồ cũ.
    Delta chỉ là tín hiệu giao diện; claim/confirm vẫn kiểm POS tươi. */
 const shipEventClients = new Set();
 const shipHub = { timer:null, busy:false, failures:0, lastSignature:'',
-  statuses:new Map(), lastWebhookAt:0, lastPollAt:0, lastError:'', polls:0, posCalls:0 };
+  statuses:new Map(), lastPollAt:0, lastError:'', polls:0, posCalls:0,
+  unchanged:0, nextPollMs:5000 }; /* v27 không webhook, nhịp thích ứng */
 function shipHubBroadcast(event, data) {
   const frame = 'event: '+event+'\ndata: '+JSON.stringify(data)+'\n\n';
   for (const client of [...shipEventClients]) {
@@ -7923,8 +7921,11 @@ function shipHubBroadcast(event, data) {
   }
 }
 function shipHubPollDelay() {
-  if (shipHub.failures) return Math.min(60000, 10000 * Math.pow(2, shipHub.failures-1));
-  return Date.now() - shipHub.lastWebhookAt < 10*60*1000 ? 60000 : 15000; /* v25 một poll dùng chung 15s */
+  /* v27: lỗi backoff 5→10→20→30s giữ hồ cũ; có thay đổi 5s,
+     không đổi 15s rồi 30s. Ngoài khung chỉ hẹn kiểm tra lại 60s. */
+  if (!vitotInOperatingWindow()) return 60000;
+  if (shipHub.failures) return Math.min(30000, 5000 * Math.pow(2, shipHub.failures-1));
+  return shipHub.nextPollMs || 5000;
 }
 function shipHubSchedule(delay) {
   if (shipHub.timer) clearTimeout(shipHub.timer);
@@ -7935,7 +7936,8 @@ function shipHubSchedule(delay) {
   shipHub.timer.unref();
 }
 async function shipHubPoll() {
-  if (!shipEventClients.size || shipHub.busy) { shipHubSchedule(); return; }
+  if (!shipEventClients.size || shipHub.busy || !vitotInOperatingWindow()) {
+    shipHubSchedule(); return; } /* v27 ngoài 08:00–21:00 dừng kéo POS */
   shipHub.busy = true;
   try {
     const fakeReq = { headers:{ 'user-agent':'VitotShipStatusHub' },
@@ -7947,6 +7949,14 @@ async function shipHubPoll() {
       throw new Error((up.json && up.json.error) || ('HTTP '+up.status));
     shipHub.polls++; shipHub.posCalls += Number(up.json.calls) || 0;
     shipHub.lastPollAt = Date.now(); shipHub.failures = 0; shipHub.lastError = '';
+    if (up.json.changed || (shipHub.lastSignature
+        && up.json.signature !== shipHub.lastSignature)) {
+      shipHub.unchanged = 0; shipHub.nextPollMs = 5000;
+    } else {
+      shipHub.unchanged++;
+      shipHub.nextPollMs = Number(up.json.nextPollMs)
+        || (shipHub.unchanged >= 2 ? 30000 : 15000);
+    }
     const next = new Map();
     for (const o of up.json.orders || []) next.set(Number(o.id), o);
     if (shipHub.lastSignature && up.json.signature !== shipHub.lastSignature) {
@@ -7984,7 +7994,7 @@ async function handleShipEvents(req,res) {
   res.write('retry: 3000\n');
   res.write('event: hello\ndata: '+JSON.stringify({
     signature:shipHub.lastSignature, clients:shipEventClients.size,
-    webhookConfigured:!!String(process.env.VITOT_POS_WEBHOOK_SECRET||'').trim(),
+    webhookConfigured:false, /* v27 không webhook */
     pollMs:shipHubPollDelay(), at:new Date().toISOString() })+'\n\n');
   const heartbeat=setInterval(()=>{ try{res.write(': ping\n\n');}catch{} },25000);
   heartbeat.unref();
@@ -7993,53 +8003,6 @@ async function handleShipEvents(req,res) {
   req.on('close',close); res.on('close',close);
   shipHubSchedule(250);
 }
-function shipWebhookOrders(body) {
-  const out=[], seen=new Set();
-  const visit=(v,depth)=>{
-    if(!v||typeof v!=='object'||depth>5||out.length>=100)return;
-    if(Array.isArray(v)){ for(const x of v)visit(x,depth+1); return; }
-    const id=Number(v.id||v.order_id||v.orderId||v.pos_order_id);
-    const status=Number(v.status);
-    if(Number.isInteger(id)&&id>0&&Number.isFinite(status)&&!seen.has(id)){
-      seen.add(id); out.push({id,status,
-        statusName:String(v.status_name||v.statusName||''),
-        updatedAt:String(v.updated_at||v.updatedAt||'')});
-    }
-    for(const k of ['data','order','orders','payload','event']) if(v[k])visit(v[k],depth+1);
-  };
-  visit(body,0); return out;
-}
-let shipWebhookPending=new Map(), shipWebhookTimer=null;
-async function handlePancakeWebhook(req,res,url) {
-  const secret=String(process.env.VITOT_POS_WEBHOOK_SECRET||'').trim();
-  if(!secret) return sendJson(req,res,503,{ok:false,configured:false,
-    error:'Webhook POS chưa được Admin cấu hình khóa bí mật.'});
-  const given=String(url.pathname.split('/').pop()||'')
-    || String(req.headers['x-vitot-webhook-secret']||'');
-  const a=Buffer.from(given), b=Buffer.from(secret);
-  if(a.length!==b.length||!crypto.timingSafeEqual(a,b))
-    return sendJson(req,res,403,{ok:false,error:'Webhook không đúng khóa.'});
-  const body=await readBody(req,512*1024).catch(err=>({__err:err.message}));
-  if(body.__err) return sendJson(req,res,400,{ok:false,error:body.__err});
-  const orders=shipWebhookOrders(body).filter(o=>[8,9,2].includes(Number(o.status))); /* v25 chỉ 8/9/2 */
-  shipHub.lastWebhookAt=Date.now();
-  for(const o of orders){ shipWebhookPending.set(o.id,o); shipHub.statuses.set(o.id,o); }
-  /* Trả Pancake ngay; gộp burst 500ms rồi mới báo Ship + xóa đệm POS. */
-  sendJson(req,res,200,{ok:true,accepted:orders.length});
-  if(shipWebhookTimer)clearTimeout(shipWebhookTimer);
-  shipWebhookTimer=setTimeout(async()=>{
-    const batch=[...shipWebhookPending.values()]; shipWebhookPending.clear();
-    shipHubBroadcast('pos-status',{source:'webhook',at:new Date().toISOString(),orders:batch});
-    try{
-      const fakeReq={headers:{'user-agent':'VitotPosWebhook'},socket:{remoteAddress:'127.0.0.1'}};
-      await upstream(fakeReq,'POST','/api/internal/ship-pos/status-snapshot',
-        {source:'webhook',orders:batch},null,{'X-Vitot-Internal':INTERNAL_SYNC_SECRET});
-    }catch(e){ console.error('[pos-webhook] Xóa đệm backend lỗi:',e.message); }
-    shipHubSchedule(60000);
-  },500);
-  shipWebhookTimer.unref();
-}
-
 const server = http.createServer((req, res) => {
   let url;
   try {
@@ -8090,9 +8053,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname.startsWith('/api/webhooks/pancake-pos') && req.method === 'POST') {
-    handlePancakeWebhook(req,res,url).catch(err=>{console.error('[pos-webhook]',err&&err.message);
-      if(!res.headersSent)sendJson(req,res,500,{ok:false,error:'Webhook chưa xử lí được.'});});
-    return;
+    return sendJson(req,res,410,{ok:false,error:'Webhook đã tắt.'}); /* v27 không webhook */
   }
   if (url.pathname === '/api/realtime/events' && req.method === 'GET') {
     handleRealtimeEvents(req,res).catch(err=>{console.error('[realtime-events]',err&&err.message);

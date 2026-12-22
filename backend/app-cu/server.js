@@ -16176,17 +16176,22 @@ function posOrderToCard(o) {
    cứng; không tham số nào từ client len vào được. */
 /* v73: hồ Ship chỉ xin đúng trường thẻ cần. POS bỏ trường thiết yếu
    trong đáp fields thì gọi lại trang đó không fields (không thiếu đơn). */
-const POS_SHIP_ORDER_FIELDS = ['id','status','status_name','inserted_at',
-  'bill_full_name','bill_phone_number','customer','customer_id',
-  'shipping_address','cod','shipping_fee','partner_fee','prepaid',
-  'partner','note','note_print','order_sources_name','marketplace',
-  'fee_marketplace','items','items_length','creator','assigning_seller'];
+/* v27: trường tối thiểu cho thẻ Ship (bỏ customer/partner/phí phụ). */
+const POS_SHIP_ORDER_FIELDS = ['id','status','status_name','inserted_at','updated_at',
+  'bill_full_name','bill_phone_number','shipping_address','cod','shipping_fee',
+  'note','note_print','order_sources_name','marketplace','fee_marketplace',
+  'items','items_length','creator'];
 async function fetchShipPosOrders(apiKey, shopId, status, opts) {
   const st = Number(status) || POS_ST_WAITING;
   const fetchPage = async (page, useFields) => {
     const args = { action:'list', shop_id:shopId, page_size:100,
       page_number:page, filter_status:[st],
       option_sort:'last_updated_order_desc' }; /* v68 đơn mới nhất trước, tránh đơn mới nằm trang sau */
+    if (opts && opts.sinceSec) { /* v27 chỉ đơn vừa cập nhật */
+      args.update_status = 'updated_at';
+      args.start_date_time = opts.sinceSec;
+      args.end_date_time = Math.floor(Date.now()/1000) + 60;
+    }
     if (useFields) args.fields = POS_SHIP_ORDER_FIELDS;
     const payload = await mcpCallTool(apiKey, 'pos_order', args, opts && opts.fresh ? { fresh:true } : undefined);
     return { payload, rows:Array.isArray(payload.data) ? payload.data : [] };
@@ -16250,34 +16255,64 @@ const shipPosPoolCache = new Map();
    stale:true + staleAt (thời điểm dữ liệu, epoch ms); chưa từng
    đọc thành công (app vừa khởi động) → ném lỗi như cũ, không bịa
    dữ liệu. Lượt đang bay vẫn gộp chung như .24. */
+/* v27 nhịp thích ứng + backoff: thay đổi 5s, không đổi 15s rồi 30s;
+   POS lỗi giữ hồ cũ, thử lại giãn 5→10→20→30s; ngoài 08:00–21:00
+   không kéo POS. Có đệm thì lượt thường trả đệm ngay + tươi nền;
+   lượt tươi (SSE/tay) chờ chung một lượt kéo single-flight cho 5 Ship.
+   Giữa hai lượt đối chiếu đầy đủ (5 phút) chỉ kéo đơn vừa cập nhật
+   rồi gộp vào đệm; đơn rời 8/9/2 được lượt đầy đủ + delta trạng thái dọn. */
+function shipPoolSignature(cards) {
+  return (cards || []).map(c => [c.id, c.status, c.internalNote || '', c.cod].join(':')).join('|');
+}
 function fetchShipPosOrdersCachedStale(apiKey, shopId, status, force, maxPages) {
   const st = Number(status) || POS_ST_WAITING;
   const ck = String(shopId) + '|' + st + '|' + (Number(maxPages) || 50) + '|' + crypto.createHash('sha256').update(String(apiKey || '')).digest('hex').slice(0, 16);
   const hit = shipPosPoolCache.get(ck);
-  /* Burst guard: SSE pool-changed báo mọi màn Ship/Vận đơn/Admin
-     cùng lúc, mỗi màn lại xin fresh=1. Đệm vừa đọc POS trong
-     2,5 giây vẫn đủ tươi cho lượt gộp này — không kéo POS N lần
-     cho cùng một sự kiện. Claim/confirm vẫn đọc POS tươi riêng. */
-  if (hit && hit.cards && Date.now() - hit.at < (force === 2 || force === true ? 2500 : force ? 6000 : SHIP_POS_POOL_TTL_MS)) /* v25 burst 5 máy gộp một lượt */ /* v18 bão SSE fresh=1 gộp 6s, Làm mới tay fresh=2 đi ngay */ return Promise.resolve({ cards: hit.cards, stale: false, staleAt: hit.at });
-  if (hit && hit.promise) return hit.promise;
   const prev = hit && hit.cards ? hit : null;
-  const promise = fetchShipPosOrders(apiKey, shopId, st, { maxPages, fresh: !!force }).then(cards => { /* v25 lượt kéo dùng chung, fresh bỏ đệm MCP 10s */
+  if (db4NightQuiet()) /* v27 ngoài khung dừng kéo POS, giữ hồ cũ */
+    return Promise.resolve({ cards: prev ? prev.cards : [], stale: true, staleAt: prev ? prev.at : null });
+  const ttl = force === 2 || force === true ? 2500 : force ? 6000 : ((hit && hit.ttlMs) || SHIP_POS_POOL_TTL_MS);
+  if (prev && Date.now() - prev.at < ttl)
+    return Promise.resolve({ cards: prev.cards, stale: false, staleAt: prev.at });
+  if (hit && hit.promise) {
+    if (prev && !force) return Promise.resolve({ cards: prev.cards, stale: true, staleAt: prev.at });
+    return hit.promise;
+  }
+  if (hit && hit.nextRetryAt && Date.now() < hit.nextRetryAt) {
+    if (prev) return Promise.resolve({ cards: prev.cards, stale: true, staleAt: prev.at });
+    return Promise.reject(hit.lastError || new Error('POS chưa phản hồi, đang giãn nhịp thử lại.'));
+  }
+  const incremental = !!(prev && force !== 2 && prev.fullAt && Date.now() - prev.fullAt < 5 * 60 * 1000);
+  const sinceSec = incremental ? Math.floor(prev.at / 1000) - 120 : 0;
+  const promise = fetchShipPosOrders(apiKey, shopId, st,
+    { maxPages, fresh: !!force, sinceSec }).then(fetched => {
     const at = Date.now();
-    shipPosPoolCache.set(ck, { at, cards, promise: null });
+    let cards = fetched;
+    if (incremental) {
+      const byId = new Map(prev.cards.map(c => [Number(c.id), c]));
+      for (const c of fetched) byId.set(Number(c.id), c);
+      cards = [...byId.values()].sort((a, b) => Number(b.id) - Number(a.id));
+    }
+    const changed = !prev || shipPoolSignature(cards) !== shipPoolSignature(prev.cards);
+    const unchanged = changed ? 0 : ((prev && prev.unchanged) || 0) + 1;
+    const ttlMs = changed ? 5000 : unchanged >= 2 ? 30000 : 15000;
+    shipPosPoolCache.set(ck, { at, cards, promise: null,
+      fullAt: incremental ? prev.fullAt : at, unchanged, ttlMs,
+      failures: 0, nextRetryAt: 0, lastError: null });
     return { cards, stale: false, staleAt: at };
   }).catch(e => {
-    if (prev) {
-      shipPosPoolCache.set(ck, { at: prev.at, cards: prev.cards, promise: null });
-      return { cards: prev.cards, stale: true, staleAt: prev.at };
-    }
-    shipPosPoolCache.delete(ck);
+    const failures = ((hit && hit.failures) || 0) + 1;
+    const backoff = Math.min(30000, 5000 * Math.pow(2, failures - 1));
+    shipPosPoolCache.set(ck, { at: prev ? prev.at : 0, cards: prev ? prev.cards : null,
+      promise: null, fullAt: prev ? prev.fullAt : 0,
+      unchanged: prev ? prev.unchanged : 0, ttlMs: prev ? prev.ttlMs : 15000,
+      failures, nextRetryAt: Date.now() + backoff, lastError: e });
+    if (prev) return { cards: prev.cards, stale: true, staleAt: prev.at };
     throw e;
   });
-  shipPosPoolCache.set(ck, { at: prev ? prev.at : 0, cards: prev ? prev.cards : null, promise });
-  /* v24: có đệm tốt thì trả ngay + làm tươi nền, hồ không treo
-     40 giây chờ POS; chưa có đệm giới hạn 12 giây rồi lỗi kết nối
-     để endpoint hiện hồ rỗng stale + Đơn của tôi snapshot. */
-  if (prev && !force) return Promise.resolve({ cards: prev.cards, stale: true, staleAt: prev.at }); /* v25 fresh chờ lượt kéo dùng chung, poll thường trả đệm ngay */
+  shipPosPoolCache.set(ck, { ...(hit || {}), at: prev ? prev.at : 0,
+    cards: prev ? prev.cards : null, promise });
+  if (prev && !force) return Promise.resolve({ cards: prev.cards, stale: true, staleAt: prev.at });
   return Promise.race([promise, new Promise((_, rej) =>
     setTimeout(() => rej(new Error('MCP Pancake không phản hồi sau 12 giây.')), 12000))]);
 }
@@ -16487,11 +16522,11 @@ async function fetchShipReserveCard(apiKey, shopId, orderId) {
    - trạng thái sau giữ 2/3/5/6/15/16 cập nhật 48 giờ gần nhất.
    Đơn đang giữ không nằm hai danh sách và chưa biết trạng thái mới
    được get status-only một lần rồi nhớ RAM; lần đổi trạng thái sau
-   đó lọt danh sách 48 giờ. Webhook chỉ làm mất đệm + báo delta,
+   đó lọt danh sách 48 giờ. v27 không webhook.
    quyết định claim/confirm vẫn đọc POS tươi ở endpoint nghiệp vụ. */
 const SHIP_STATUS_FIELDS = ['id','status','status_name','updated_at'];
 let shipStatusKnown = new Map();
-let shipStatusSnapshotCache = { at:0, promise:null, value:null };
+let shipStatusSnapshotCache = { at:0, fullAt:0, promise:null, value:null, unchanged:0, ttlMs:5000 };
 function shipStatusRow(o) {
   const id = Number(o && o.id), status = Number(o && o.status);
   if (!Number.isInteger(id) || id <= 0 || !Number.isFinite(status)) return null;
@@ -16538,10 +16573,24 @@ async function shipPosStatusSnapshot(force) {
   const job = (async () => {
     const apiKey = shipPoolReaderKey(), shopId = POS_SHOP_VITOT;
     if (!apiKey) { const e = new Error('Chưa có key Ship đọc hồ POS.'); e.code='SHIP_POOL_READER_KEY_MISSING'; throw e; }
-    /* v25 June chốt: làm tươi nền chỉ đọc đúng 8/9/2. */
+    /* v27: chỉ đơn vừa cập nhật 8/9/2, trường tối thiểu; đối chiếu
+       đầy đủ 5 phút/lần để dọn đơn đã rời 8/9/2. Ngoài khung dừng. */
+    if (db4NightQuiet()) { /* v27 ngoài khung: không kéo POS */
+      shipStatusSnapshotCache.promise = null;
+      return shipStatusSnapshotCache.value || { ok:true, shopId, orders:[],
+        signature:'', calls:0, rows:0, approxBytes:2, poolComplete:false,
+        recentComplete:false, reader:shipPoolReaderPub(),
+        fetchedAt:new Date().toISOString(), changed:false, nextPollMs:30000 };
+    }
+    const prevSnap = shipStatusSnapshotCache.value;
+    const incremental = !!(prevSnap && shipStatusSnapshotCache.fullAt
+      && Date.now() - shipStatusSnapshotCache.fullAt < 5 * 60 * 1000);
     const pool = await fetchShipStatusList(apiKey, shopId,
-      [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED], { maxPages:50 });
-    const byId = new Map();
+      [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED],
+      { maxPages:50, sinceSec: incremental
+        ? Math.floor(shipStatusSnapshotCache.at / 1000) - 120 : 0 });
+    const byId = new Map(incremental
+      ? (prevSnap.orders || []).map(r => [r.id, r]) : []);
     for (const r of pool.rows) byId.set(r.id, r);
     const orders = [...byId.values()].sort((a,b) => a.id-b.id);
     const signature = crypto.createHash('sha1')
@@ -16550,24 +16599,18 @@ async function shipPosStatusSnapshot(force) {
       rows:orders.length, approxBytes:Buffer.byteLength(JSON.stringify(orders)),
       poolComplete:pool.complete, recentComplete:true,
       reader:shipPoolReaderPub(), fetchedAt:new Date().toISOString() };
-    shipStatusSnapshotCache = { at:Date.now(), promise:null, value };
+    const changedSnap = !prevSnap || prevSnap.signature !== signature;
+    const unchangedSnap = changedSnap ? 0 : (shipStatusSnapshotCache.unchanged || 0) + 1;
+    value.changed = changedSnap;
+    value.nextPollMs = changedSnap ? 5000 : unchangedSnap >= 2 ? 30000 : 15000;
+    shipStatusSnapshotCache = { at:Date.now(), promise:null, value,
+      fullAt: incremental ? shipStatusSnapshotCache.fullAt : Date.now(),
+      unchanged: unchangedSnap, ttlMs: value.nextPollMs };
     return value;
   })();
   shipStatusSnapshotCache.promise = job;
   try { return await job; }
   catch (e) { shipStatusSnapshotCache.promise = null; throw e; }
-}
-function shipPosStatusWebhook(orders) {
-  const accepted = [];
-  for (const raw of Array.isArray(orders) ? orders.slice(0,100) : []) {
-    const r = shipStatusRow(raw);
-    if (!r) continue;
-    shipStatusKnown.set(r.id, r); accepted.push(r);
-  }
-  shipPosPoolCache.clear();
-  try { posMcpReadCache.clear(); } catch {}
-  shipStatusSnapshotCache = { at:0, promise:null, value:null };
-  return accepted;
 }
 function fetchShipPosOrdersCached(apiKey, shopId) {
   /* Nơi gọi cũ (màn Đơn hàng Admin .46) giữ hành vi cũ: dữ liệu
@@ -22662,10 +22705,6 @@ async function api(req, res, url) {
     const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
     if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
     const b = await readBody(req).catch(() => ({}));
-    if (b.source === 'webhook') {
-      const orders = shipPosStatusWebhook(b.orders);
-      return send(res, 200, { ok:true, source:'webhook', orders, accepted:orders.length });
-    }
     try { return send(res, 200, await shipPosStatusSnapshot(b.force === true)); }
     catch (e) { return send(res, 502, { ok:false, code:e.code || 'POS_STATUS_POLL_FAILED', error:e.message }); }
   }

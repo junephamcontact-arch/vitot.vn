@@ -4,7 +4,7 @@
    thiếu trường không được làm mất thông tin đơn. */
 (function(){
   "use strict";
-  var busy=false,pendingFresh=false,sig="",timer=null,lastGood=null,inFlight=null,autoReleaseSeen={},lastDiagToast=0,retryDelay=5000,lastLoadAttemptAt=0;
+  var busy=false,pendingFresh=false,sig="",timer=null,lastGood=null,inFlight=null,autoReleaseSeen={},lastDiagToast=0,retryDelay=5000,lastLoadAttemptAt=0,pollMs=5000; /* v27 nhịp thích ứng máy chủ báo */
   /* v18: khóa thao tác theo đơn (bấm 5 lần = 1 POST), hoãn vẽ
      lại hồ khi ngón đang chạm để thẻ/nút không bị thay giữa
      chừng làm mất chạm, gộp lượt tải tươi nền tối thiểu 4 giây. */
@@ -417,7 +417,7 @@
   }
   function load(fresh,force){
     if(!shouldLoad())return Promise.resolve(false);
-    if(!fresh&&window.__vtShipPoolLoaded&&Date.now()-lastLoadAttemptAt<15000)
+    if(!fresh&&window.__vtShipPoolLoaded&&Date.now()-lastLoadAttemptAt<pollMs)
       return Promise.resolve(true);
     /* v18: SSE báo đổi liên tục giờ cao điểm từng kéo tươi toàn
        hồ mỗi 150ms. Delta đã áp tại chỗ; lượt đối chiếu nền gộp
@@ -745,7 +745,7 @@
     try{openScan=window.openScan;}catch(e){}
   }
 
-  /* v82: SSE nhận delta trạng thái từ webhook/poll chung của máy
+  /* v82: SSE nhận delta trạng thái từ poll chung (v27 không webhook) của máy
      chủ. Không còn mỗi Ship poll toàn hồ 15 giây. Delta áp ngay lên
      thẻ đang hiện; một lượt load tươi gộp sau 150ms lấy thẻ mới/thông
      tin đầy đủ. SSE đứt mới poll dự phòng 15 giây tới khi nối lại;
@@ -810,6 +810,7 @@
       if(timer){clearInterval(timer);timer=null;}
       helloSeen++;
       try{var j=JSON.parse(e.data||"{}");
+        if(j.pollMs)pollMs=Math.max(5000,Math.min(30000,Number(j.pollMs)||5000));
         var sigChanged=!!(j.signature&&window.__vtShipStatusSig
           &&j.signature!==window.__vtShipStatusSig);
         if(j.signature)window.__vtShipStatusSig=j.signature;
@@ -820,6 +821,7 @@
     });
     eventSource.addEventListener("pos-status",function(e){
       try{var j=JSON.parse(e.data||"{}");
+        pollMs=5000; /* có delta = cao điểm, nhịp 5s */
         if(j.signature)window.__vtShipStatusSig=j.signature;
         applyStatusDelta(j.orders||[]);}catch(err){scheduleFresh();}
     });
@@ -850,7 +852,7 @@
     eventSource.onerror=function(){
       window.__vtShipSseOk=false;
       if(eventSource){eventSource.close();eventSource=null;}
-      if(!timer)timer=setInterval(function(){if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;load(false);},15000);
+      if(!timer)timer=setInterval(function(){if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;load(false);},5000); /* v27 poll dự phòng theo pollMs trong load */
       setTimeout(connectEvents,eventRetry);
       eventRetry=Math.min(30000,eventRetry*2);
     };
