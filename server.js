@@ -2810,9 +2810,10 @@ async function neonStaffWrite(action, rec, body) {
   const origName = String(body.origName || '').trim();
   const origDept = staffDeptLabel(body.origDept || dept);
   if (action === 'delete') {
-    /* v45 xóa mềm đúng một dòng: ưu tiên mã nguồn; thiếu mã mà
-       trùng tên+bộ phận thì báo mơ hồ, tuyệt đối không xóa cả hai
-       và không DELETE cứng khỏi Neon. */
+    /* v45 (June chốt 21:31 22/12/2026): xóa HẲN đúng một dòng khỏi
+       Neon Nhân viên kèm phiên/thiết bị; ưu tiên mã nguồn, thiếu mã
+       mà trùng tên+bộ phận thì báo mơ hồ, không xóa cả hai. Nhật ký
+       giữ theo retention, không đụng bộ phận khác. */
     const wantedId = staffSourceIdOf(rec) || staffSourceIdOf(body);
     let candidates = [];
     if (wantedId) candidates = await neonQuery(c,
@@ -2840,24 +2841,34 @@ async function neonStaffWrite(action, rec, body) {
       }
     }
     const target = candidates[0] || null;
-    if (!target) return { source:'neon-nhanvien', softDeleted:false,
-      deleted:0, legacyId:wantedId || '', remainingDuplicates:0 };
-    if (target.deleted_at || /đã xóa|deleted/i.test(String(target.status || '')))
-      return { source:'neon-nhanvien', softDeleted:true, alreadyDeleted:true,
-        deleted:0, legacyId:target.legacy_id, remainingDuplicates:0 };
+    if (!target) return { source:'neon-nhanvien', hardDeleted:false,
+      softDeleted:false, deleted:0, legacyId:wantedId || '',
+      remainingDuplicates:0 };
+    await neonQuery(c,
+      'DELETE FROM sessions WHERE staff_id=$1', [target.legacy_id])
+      .catch(() => []);
+    await neonQuery(c,
+      'DELETE FROM account_devices WHERE staff_id=$1', [target.legacy_id])
+      .catch(() => []);
+    for (const key of ['pin_temp', 'pin_must_change']) {
+      await neonQuery(c,
+        `UPDATE settings SET value = to_jsonb(
+           ((value #>> '{}')::jsonb - $1)::text), updated_at = now()
+         WHERE key = $2 AND jsonb_typeof(value) = 'string'
+           AND (value #>> '{}') LIKE '{%'`,
+        [target.legacy_id, key]).catch(() => []);
+    }
     const rows = await neonQuery(c,
-      `UPDATE staff SET status='Đã xóa', deleted_at=now(),
-         deleted_by=$2, delete_reason=$3
-       WHERE legacy_id=$1 AND deleted_at IS NULL
-       RETURNING legacy_id, full_name, dept, deleted_at`,
-      [target.legacy_id, String(body.__actor || '').slice(0,120),
-       String(body.reason || '').slice(0,300)]);
+      `DELETE FROM staff WHERE legacy_id=$1
+       RETURNING legacy_id, full_name, dept`,
+      [target.legacy_id]);
     const remain = await neonQuery(c,
       `SELECT count(*)::int AS n FROM staff
        WHERE full_name=$1 AND dept=$2 AND legacy_id<>$3
          AND deleted_at IS NULL AND COALESCE(status,'') NOT ILIKE '%đã xóa%'`,
       [target.full_name, target.dept, target.legacy_id]);
-    return { source:'neon-nhanvien', softDeleted:rows.length > 0,
+    return { source:'neon-nhanvien', hardDeleted:rows.length > 0,
+      softDeleted:rows.length > 0,
       deleted:rows.length, legacyId:target.legacy_id,
       sourceId:target.legacy_id,
       remainingDuplicates:Number(remain[0] && remain[0].n) || 0 };
@@ -5786,7 +5797,7 @@ async function handleWorkflow(req,res,url){
                sourceId:staffSourceIdOf(body),legacyId:staffSourceIdOf(body),
                role:hrCleanText(body.role,80),phone:hrCleanText(body.phone,30)};
           const reason=hrCleanText(body.reason,300)
-            ||'Xóa mềm nhân sự theo xác nhận Admin/HCNS';
+            ||'Xóa nhân viên theo xác nhận Admin/HCNS';
           let backend=null, backendError='';
           const sess=getSession(req);
           if(sess&&sess.rec&&sess.rec.token){
@@ -5806,30 +5817,30 @@ async function handleWorkflow(req,res,url){
             }
           }
           let neon=null;
-          if(!backend||!backend.softDeleted){
+          if(!backend||!(backend.hardDeleted||backend.softDeleted)){
             neon=await neonStaffWrite('delete',cur,
               {...body,id:targetId,__actor:user.name,reason});
           }
           const workflowFound=w.staff.some(x=>!x.deleted
             &&hrSamePerson(x,{...body,id:targetId}));
-          if(!(backend&&backend.softDeleted)&&!(neon&&neon.softDeleted)
+          if(!(backend&&(backend.hardDeleted||backend.softDeleted))
+             &&!(neon&&(neon.hardDeleted||neon.softDeleted))
              &&!workflowFound)
             bad(404,'Không thấy đúng dòng nhân sự này trong database để xóa. Tải lại Nhân sự rồi thử lại.');
-          const rec=await deleteRecord(w.staff,'nhân sự',
-            x=>hrSamePerson(x,{...body,id:targetId}),true);
-          rec.id=targetId||rec.id; rec.staffId=rec.id;
-          rec.sourceId=staffSourceIdOf(body)||staffSourceIdOf(rec);
-          rec.legacyId=rec.sourceId; rec.name=targetName; rec.dept=targetDept;
-          rec.status='Đã xóa'; rec.softDeleted=true;
-          wfLog(w,user,'staff-delete-soft',
-            'Xóa mềm nhân sự '+targetName,
+          /* Xóa hẳn khỏi workflow Neon Nhân viên: gỡ bản ghi, không
+             giữ dòng đã xóa; nhật ký wfLog/connAudit giữ retention. */
+          const rec={id:targetId,name:targetName,dept:targetDept,
+            hardDeleted:true};
+          w.staff=w.staff.filter(x=>!hrSamePerson(x,{...body,id:targetId}));
+          wfLog(w,user,'staff-delete',
+            'Xóa nhân viên '+targetName,
             staffDeptLabel(targetDept)+' · '+reason);
-          connAudit(user,'Xóa mềm nhân sự',null,
+          connAudit(user,'Xóa nhân viên',null,
             targetName+' · '+staffDeptLabel(targetDept)+' · '+reason);
           const storage=await connSaveAndWait();
           legacyStaffCache={at:0,rows:null};
           clearDataCache();
-          return sendJson(req,res,200,{ok:true,softDeleted:true,
+          return sendJson(req,res,200,{ok:true,hardDeleted:true,softDeleted:true,
             record:rec,backend,backendError:backendError||undefined,
             neon,storage,...wfPublic(w,user,data)});
         }

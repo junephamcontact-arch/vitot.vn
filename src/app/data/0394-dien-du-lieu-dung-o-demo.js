@@ -1913,9 +1913,9 @@
     openModal("Xóa nhân sự · "+person.name,
       deptLabel(person.dept)+" · "+person.role+" · "+(person.employmentStatus||person.status||"Đang làm"),
       '<p class="report-note">Xác nhận xóa <b>'+esc(person.name)+'</b> thuộc bộ phận <b>'
-      +esc(deptLabel(person.dept))+'</b>. Đây là xóa mềm: dòng này biến mất khỏi Nhân sự, '
-      +'mã đăng nhập bị khóa, nhưng lịch sử chấm công/lương/hồ sơ và nhật ký vẫn được giữ. '
-      +'Không xóa cứng dữ liệu vận hành.</p>'
+      +esc(deptLabel(person.dept))+'</b>. Nhân viên này sẽ bị xóa hẳn khỏi Neon Nhân viên '
+      +'cùng phiên đăng nhập, thiết bị và PIN tạm liên quan; không đăng nhập lại được. '
+      +'Nhật ký thao tác vẫn giữ theo thời hạn lưu trữ.</p>'
       +(dup>1?'<p class="report-note">Đang có '+dup+' dòng trùng tên + bộ phận. '
         +'Chỉ đúng dòng đang bấm mới bị xóa, các dòng còn lại giữ nguyên.</p>':"")
       +'<div class="field" data-field="deleteReason"><label>Lý do xóa</label>'
@@ -1953,8 +1953,8 @@
           state.ktOpen["nhan-su"]="";
         if(typeof renderNav==="function")renderNav();
         renderScreen({preserve:true});
-        toast("ok","Đã xóa mềm "+person.name+" · "+deptLabel(person.dept)
-          +" · lịch sử vẫn được giữ");
+        toast("ok","Đã xóa "+person.name+" · "+deptLabel(person.dept)
+          +" khỏi Neon Nhân viên");
         window.vitotReloadData("people");
       }).catch(function(e){
         busy=false; btn.disabled=false;

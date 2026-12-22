@@ -34663,10 +34663,12 @@ async function adminRevFlows(tk) {
     } catch (e) { return send(res, 400, { error: e.message }); }
   }
 
-  /* v45: xóa mềm nhân sự đúng một dòng (trùng tên an toàn).
-     Chỉ Admin/HCNS hoặc tài khoản được cấp Thao tác Cài đặt — Nhân sự.
-     Không DELETE cứng: status=Đã xóa + deleted_at/by/reason, khóa
-     đăng nhập/phiên, giữ lịch sử vận hành và nhật ký. */
+  /* v45 (June chốt 21:31 22/12/2026): xóa nhân viên là XÓA HẲN
+     bản ghi staff khỏi Neon Nhân viên, kèm phiên/thiết bị/PIN tạm
+     liên quan. Chỉ Admin/HCNS hoặc tài khoản được cấp Thao tác
+     Cài đặt — Nhân sự. Nhật ký thao tác giữ theo retention,
+     không đụng dữ liệu bộ phận khác. Đường /delete-soft giữ tên
+     cũ để client cũ không vỡ, hành vi nay là xóa hẳn. */
   if (p === '/api/staff/delete-soft' && method === 'POST') {
     const actor = needUser(req, res); if (!actor) return;
     const actorAdminRole = actor.dept === 'quantri'
@@ -34700,42 +34702,47 @@ async function adminRevFlows(tk) {
     if (!target) return send(res, 404, { error: 'Không thấy đúng dòng nhân sự này để xóa.' });
     if (target.id === actor.id)
       return send(res, 400, { error: 'Không tự xóa tài khoản đang đăng nhập.' });
-    if (/đã xóa|deleted/i.test(String(target.status || '')))
-      return send(res, 200, { ok:true, softDeleted:true, alreadyDeleted:true,
-        id:target.id, name:target.name, boPhan:target.boPhan,
-        remainingDuplicates:0 });
-    const reason = String(b.reason || 'Xóa mềm nhân sự').trim().slice(0, 300);
+    const reason = String(b.reason || 'Xóa nhân viên').trim().slice(0, 300);
     try {
-      if (systemPgActive()) {
-        await dbEnsureSystemSchema();
-        const upd = await dbQuery(
-          `UPDATE staff SET status='Đã xóa', deleted_at=now(),
-             deleted_by=$2, delete_reason=$3
-           WHERE legacy_id=$1 AND deleted_at IS NULL
-           RETURNING legacy_id`,
-          [target.id, actor.name, reason]);
-        if (!upd.rows.length)
-          return send(res, 404, { error: 'Không còn dòng nhân sự này trong database.' });
-        await pgLoadStaff();
-      } else {
-        requireWritable();
-        if (!target.row)
-          return send(res, 404, { error: 'Dòng nhân sự chưa có vị trí nguồn để xóa mềm.' });
-        await apiValuesUpdate(connIds().hr, HR_TABS.staff, `A${target.row}`,
-          [[target.name, target.boPhan, target.role, target.pin, 'Đã xóa']], true);
-        if (WRITABLE) await loadStaff();
-        else { target.status = 'Đã xóa'; target.active = false; }
-      }
+      if (!systemPgActive())
+        return send(res, 503, { error: 'Neon Nhân viên chưa sẵn sàng nên chưa xóa được nhân viên. Thử lại sau ít phút.' });
+      await dbEnsureSystemSchema();
+      /* Xóa liên quan trước, staff sau cùng: lỗi giữa chừng thì hồ sơ
+         còn nguyên để thử lại, không mất người mà phiên còn sống. */
       const killed = await killStaffSessions(target.id, true);
+      await dbQuery('DELETE FROM sessions WHERE staff_id=$1', [target.id]);
+      const devDel = await dbQuery(
+        'DELETE FROM account_devices WHERE staff_id=$1', [target.id]);
+      if (state.devicesPg && typeof state.devicesPg === 'object')
+        delete state.devicesPg[target.id];
+      const temps = pinTempMap();
+      if (temps[target.id]) { delete temps[target.id]; await savePinTempMap(temps); }
+      await setPinMustChange(target.id, false);
+      const ex = deviceExtras();
+      let exChanged = false;
+      for (const k of ['pending', 'blocked']) {
+        if (Array.isArray(ex[k]) && ex[k].some(x => x && x.staffId === target.id)) {
+          ex[k] = ex[k].filter(x => !(x && x.staffId === target.id)); exChanged = true;
+        }
+      }
+      if (exChanged) await saveDeviceExtras(ex);
+      const del = await dbQuery(
+        'DELETE FROM staff WHERE legacy_id=$1 RETURNING legacy_id',
+        [target.id]);
+      if (!del.rows.length)
+        return send(res, 404, { error: 'Không còn dòng nhân sự này trong Neon Nhân viên.' });
       pinFails.delete(target.id);
-      audit(req, actor, 'Xóa mềm nhân sự',
-        `${target.name} · ${target.boPhan} · ${reason} · giữ lịch sử, khóa đăng nhập`);
+      await pgLoadStaff();
+      audit(req, actor, 'Xóa nhân viên',
+        `${target.name} · ${target.boPhan} · ${reason} · đã xóa hẳn khỏi Neon Nhân viên, giữ nhật ký theo retention`);
       const remainingDuplicates = state.staff.filter(s =>
         s.id !== target.id && s.name === target.name
         && s.boPhan === target.boPhan
         && !/đã xóa|deleted/i.test(String(s.status || ''))).length;
-      return send(res, 200, { ok:true, softDeleted:true, id:target.id,
-        name:target.name, boPhan:target.boPhan, killedSessions:killed,
+      return send(res, 200, { ok:true, hardDeleted:true, softDeleted:true,
+        id:target.id, name:target.name, boPhan:target.boPhan,
+        killedSessions:killed,
+        deletedDevices:Number(devDel.rowCount) || 0,
         remainingDuplicates });
     } catch (e) { return send(res, 400, { error: e.message }); }
   }
