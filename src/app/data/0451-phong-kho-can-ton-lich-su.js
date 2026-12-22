@@ -1253,18 +1253,6 @@
     var whs=SET.warehouses||state.khoWarehouses||[];
     return '<div class="rows" data-vt451-kho-settings>'
       +'<div class="row"><div class="r-main">'
-      +'<b>Thêm ĐVT</b>'
-      +'<span>Admin/Giám đốc/Quản lí kho thêm ĐVT vào danh mục'
-      +' chọn của mọi form Kho</span>'
-      +'<div class="vt451-set-row">'
-      +'<input type="text" data-vt451-new-unit maxlength="40"'
-      +' placeholder="Ví dụ: kg, con, hộp"'
-      +' aria-label="ĐVT mới">'
-      +'<button type="button" class="btn primary sm"'
-      +' data-vt451-add-unit>'+ic("plus","sm")
-      +'<span class="btn-label">Thêm ĐVT</span></button>'
-      +'</div></div></div>'
-      +'<div class="row"><div class="r-main">'
       +'<b>Thêm kho</b>'
       +'<span>Kho/địa chỉ kho mới hiện trong phiếu nhập/xuất/'
       +'kiểm và tra cứu tồn</span>'
@@ -1319,7 +1307,8 @@
       if(me().dept==="kho"||state.dept==="kho"){
         document.querySelectorAll(
           '[data-act="vt-unit-add"],[data-vt-unit-edit],'
-          +'[data-vt-unit-del]').forEach(function(el){
+          +'[data-vt-unit-del],[data-vt-unit-addbox],'
+          +'[data-vt-unit-menu]').forEach(function(el){
             el.style.display="none";});
       }
       return;
@@ -1328,7 +1317,7 @@
       return;
     var anchor=null;
     var unitsBox=document.querySelector("[data-vt-units]");
-    if(unitsBox) anchor=unitsBox.closest(".row");
+    if(unitsBox) anchor=unitsBox.closest(".vt-unit-card,.row");
     if(!anchor){
       var subs=document.querySelectorAll(".set-sub,h3,h4");
       for(var i=0;i<subs.length;i++){

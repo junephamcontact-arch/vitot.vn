@@ -14,11 +14,19 @@
     document.querySelectorAll("[data-vt-units]").forEach(function(box){
       if(box._vtUnits===units().join("|")) return;
       box._vtUnits=units().join("|");
-      box.innerHTML=units().map(function(u){
-        return '<span class="vt-unit-chip"><b>'+esc(u)+'</b>'
-          +'<button type="button" data-vt-unit-edit="'+esc(u)+'" aria-label="Sửa ĐVT '+esc(u)+'" title="Sửa ĐVT">'+ic("edit","sm")+'</button>'
-          +'<button type="button" data-vt-unit-del="'+esc(u)+'" aria-label="Xóa ĐVT '+esc(u)+'" title="Xóa ĐVT">'+ic("trash","sm")+'</button></span>';
+      box.innerHTML=units().map(function(u,i){
+        var n=("0"+(i+1)).slice(-2);
+        return '<div class="vt-unit-item"><div class="vt-unit-item-main">'
+          +'<b>'+esc(u)+'</b><span>Đơn vị #'+n+'</span></div>'
+          +'<button type="button" class="vt-unit-menu-btn" data-vt-unit-menu'
+          +' aria-label="Thao tác ĐVT '+esc(u)+'" aria-haspopup="menu">···</button>'
+          +'<div class="vt-unit-menu" role="menu" hidden>'
+          +'<button type="button" data-vt-unit-edit="'+esc(u)+'">Sửa</button>'
+          +'<button type="button" class="danger" data-vt-unit-del="'+esc(u)+'">Xóa</button>'
+          +'</div></div>';
       }).join("")||'<span class="vt-unit-empty">Chưa tải được ĐVT tính từ Neon Kho</span>';
+      document.querySelectorAll("[data-vt-units-count]").forEach(function(b){
+        b.textContent=units().length+" đơn vị"; });
     });
   }
   function cleanupMin(){
@@ -87,6 +95,33 @@
   document.addEventListener("click",function(ev){
     var add=ev.target.closest&&ev.target.closest('[data-act="vt-unit-add"]');
     if(add){ ev.preventDefault(); ev.stopPropagation(); unitModal("add",""); return; }
+    var menuBtn=ev.target.closest&&ev.target.closest("[data-vt-unit-menu]");
+    if(menuBtn){
+      ev.preventDefault();
+      var menu=menuBtn.parentElement.querySelector(".vt-unit-menu");
+      var wasHidden=!menu||menu.hidden;
+      document.querySelectorAll(".vt-unit-menu").forEach(function(m){ m.hidden=true; });
+      if(menu) menu.hidden=!wasHidden;
+      return;
+    }
+    if(!(ev.target.closest&&ev.target.closest(".vt-unit-menu")))
+      document.querySelectorAll(".vt-unit-menu").forEach(function(m){ m.hidden=true; });
+    var addInline=ev.target.closest&&ev.target.closest("[data-vt-unit-add-inline]");
+    if(addInline){
+      ev.preventDefault();
+      var box=addInline.closest("[data-vt-unit-addbox]");
+      var input=box&&box.querySelector("[data-vt-unit-new]");
+      var newName=input?input.value.trim().replace(/\s+/g," "):"";
+      if(!newName){ toast("err","Nhập tên đơn vị tính"); if(input)input.focus(); return; }
+      addInline.disabled=true;
+      saveUnit("add",{name:newName},function(){
+        addInline.disabled=false;
+        if(input) input.value="";
+        toast("ok","Đã thêm đơn vị tính \u201c"+newName+"\u201d");
+      });
+      setTimeout(function(){ addInline.disabled=false; },4000);
+      return;
+    }
     var ed=ev.target.closest&&ev.target.closest("[data-vt-unit-edit]");
     if(ed){ ev.preventDefault(); unitModal("update",ed.getAttribute("data-vt-unit-edit")); return; }
     var del=ev.target.closest&&ev.target.closest("[data-vt-unit-del]");
@@ -113,6 +148,15 @@
       return prevHandle.apply(this,arguments);
     };
   }
+  document.addEventListener("keydown",function(ev){
+    if(ev.key!=="Enter") return;
+    var input=ev.target.closest&&ev.target.closest("[data-vt-unit-new]");
+    if(!input) return;
+    ev.preventDefault();
+    var btn=input.closest("[data-vt-unit-addbox]")
+      .querySelector("[data-vt-unit-add-inline]");
+    if(btn) btn.click();
+  });
   var timer=0;
   new MutationObserver(function(){
     clearTimeout(timer);
