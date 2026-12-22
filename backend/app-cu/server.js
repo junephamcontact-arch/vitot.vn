@@ -16013,8 +16013,11 @@ async function fetchShipPosOrders(apiKey, shopId, status, opts) {
   };
   let useFields = true;
   let first = await fetchPage(1, useFields);
+  /* v19: thiếu trường note thì không nhận diện được chủ Ship/SĐT
+     ship ngoài trong ghi chú — đọc lại không fields như thiếu
+     trường thiết yếu khác. */
   if (first.rows.length && first.rows.every(o =>
-      !o || !('id' in o) || !('status' in o) || !('items' in o) || !('shipping_address' in o))) {
+      !o || !('id' in o) || !('status' in o) || !('items' in o) || !('shipping_address' in o) || !('note' in o))) {
     useFields = false;
     first = await fetchPage(1, useFields);
   }
@@ -16028,13 +16031,14 @@ async function fetchShipPosOrders(apiKey, shopId, status, opts) {
      cầu (trần trang riêng) trong khi total_entries/total_pages còn
      trang sau — đơn mới nằm trang sau bị bỏ hẳn. Nay tổng trang từ
      POS là chuẩn; không có tổng thì trang đầy 100 mới lật tiếp. */
+  const maxPages = Math.max(1, Math.min(50, Number(opts && opts.maxPages) || 50)); /* v19 quét ĐÃ GỬI HÀNG giới hạn trang */
   if (totalPages > 1) {
     const rest = await Promise.all(
-      Array.from({ length:Math.min(49, totalPages - 1) }, (_,i) =>
+      Array.from({ length:Math.min(maxPages - 1, totalPages - 1) }, (_,i) =>
         fetchPage(i + 2, useFields)));
     pages = pages.concat(rest.map(x => x.rows));
   } else if (first.rows.length >= 100) {
-    for (let page = 2; page <= 50; page++) {
+    for (let page = 2; page <= maxPages; page++) {
       const next = await fetchPage(page, useFields);
       pages.push(next.rows);
       if (next.rows.length < 100) break;
@@ -16066,9 +16070,9 @@ const shipPosPoolCache = new Map();
    stale:true + staleAt (thời điểm dữ liệu, epoch ms); chưa từng
    đọc thành công (app vừa khởi động) → ném lỗi như cũ, không bịa
    dữ liệu. Lượt đang bay vẫn gộp chung như .24. */
-function fetchShipPosOrdersCachedStale(apiKey, shopId, status, force) {
+function fetchShipPosOrdersCachedStale(apiKey, shopId, status, force, maxPages) {
   const st = Number(status) || POS_ST_WAITING;
-  const ck = String(shopId) + '|' + st + '|' + crypto.createHash('sha256').update(String(apiKey || '')).digest('hex').slice(0, 16);
+  const ck = String(shopId) + '|' + st + '|' + (Number(maxPages) || 50) + '|' + crypto.createHash('sha256').update(String(apiKey || '')).digest('hex').slice(0, 16);
   const hit = shipPosPoolCache.get(ck);
   /* Burst guard: SSE pool-changed báo mọi màn Ship/Vận đơn/Admin
      cùng lúc, mỗi màn lại xin fresh=1. Đệm vừa đọc POS trong
@@ -16077,7 +16081,7 @@ function fetchShipPosOrdersCachedStale(apiKey, shopId, status, force) {
   if (hit && hit.cards && Date.now() - hit.at < (force === 2 || force === true ? 0 : force ? 6000 : SHIP_POS_POOL_TTL_MS)) /* v18 bão SSE fresh=1 gộp 6s, Làm mới tay fresh=2 đi ngay */ return Promise.resolve({ cards: hit.cards, stale: false, staleAt: hit.at });
   if (hit && hit.promise) return hit.promise;
   const prev = hit && hit.cards ? hit : null;
-  const promise = fetchShipPosOrders(apiKey, shopId, st).then(cards => {
+  const promise = fetchShipPosOrders(apiKey, shopId, st, { maxPages }).then(cards => {
     const at = Date.now();
     shipPosPoolCache.set(ck, { at, cards, promise: null });
     return { cards, stale: false, staleAt: at };
@@ -16109,11 +16113,11 @@ function isMarketplaceCard(o) {
   const src = String((o && o.sourceName) || '').toLowerCase();
   return /shopee|tiktok|lazada|sendo|tiki|marketplace|sàn/.test(src);
 }
-async function fetchShipPoolOrdersCachedStale(apiKey, shopId, status, force) {
+async function fetchShipPoolOrdersCachedStale(apiKey, shopId, status, force, maxPages) {
   const st = Number(status) || POS_ST_WAITING;
   const readerKey = shipPoolReaderKey();
   const keys = [...new Set([readerKey, apiKey].filter(Boolean))]; /* v56: key Ship đọc hồ + key riêng người xem */
-  const settled = await Promise.allSettled(keys.map(k => fetchShipPosOrdersCachedStale(k, shopId, st, force)));
+  const settled = await Promise.allSettled(keys.map(k => fetchShipPosOrdersCachedStale(k, shopId, st, force, maxPages)));
   const byId = new Map();
   let stale = false, staleAt = null, firstErr = null, okCount = 0, freshOk = 0;
   /* v2.201226.43: Ship có key riêng mà hồ trống trong khi Ship
@@ -21413,7 +21417,21 @@ function shipNoteOwnerOf(card) {
     const m = line.match(/^Ship\s*:?\s+(.+?)(?:\s+-\s+([0-9+().\s]{8,}))?$/i);
     if (m) hits.push({ line, name: String(m[1] || '').replace(/\s+/g, ' ').trim(), phone: String(m[2] || '').trim() });
   }
-  if (!hits.length) return null;
+  if (!hits.length) {
+    /* v19 June 22/12/2026: ghi chú chỉ có một dòng SĐT Việt Nam
+       đứng riêng = đã book ship ngoài -> ẩn khỏi hồ chung Ship
+       nhà, không trả về Đơn của tôi của ai. Chỉ dòng SĐT đứng
+       riêng mới tính; SĐT trong câu dài/mã đơn/số tiền/kg không
+       ẩn. Có dòng Đã hủy giữ thì đơn quay hồ chung như cũ. */
+    if (lines.some(shipNoteIsUnclaimedLine)) return null;
+    const phoneLine = lines.find(line => {
+      if (!/^(?:\+?84|0)[\s.\-]?\d{3}[\s.\-]?\d{3}[\s.\-]?\d{3,4}$/.test(line)) return false;
+      const d = line.replace(/\D/g, '').replace(/^84(?=\d{9}$)/, '0');
+      return /^0\d{9}$/.test(d);
+    });
+    if (phoneLine) return { owned: true, owner: null, external: true, line: phoneLine, ambiguous: false, noteName: 'Ship ngoài' };
+    return null;
+  }
   const digits = x => String(x || '').replace(/\D/g, '').replace(/^84(?=\d{9}$)/, '0');
   const people = [];
   for (const x of (state.staff || [])) {
@@ -30814,7 +30832,7 @@ async function adminRevFlows(tk) {
          null (client đổi câu banner). Chỉ khi dựng từ DB cũng không
          làm được mới giữ lỗi cũ (ném lại poolErr ở dưới). Lỗi không
          phải lỗi kết nối (403 quyền…) giữ nguyên hành vi cũ. */
-      let waiting = [], packingAll = [], poolErr = null;
+      let waiting = [], packingAll = [], shippedAll = [], poolErr = null;
       const poolDiag = { waiting:null, packing:null };
       const staleState = { stale: false, staleAt: null };
       /* v3.53: đọc song song hồ Chờ chuyển hàng (9) + Đang đóng
@@ -30825,7 +30843,14 @@ async function adminRevFlows(tk) {
       const freshPool = url.searchParams.get('fresh') === '2' ? 2 : (url.searchParams.get('fresh') === '1' ? 1 : 0); /* v18 fresh=1 gộp 6s, fresh=2 tay bấm đi ngay */
       const poolPromise = Promise.allSettled([
         fetchShipPoolOrdersCachedStale(apiKey, shopId, POS_ST_WAITING, freshPool),
-        fetchShipPackingOrdersCachedStale(apiKey, shopId, freshPool)
+        fetchShipPackingOrdersCachedStale(apiKey, shopId, freshPool),
+        /* v19 June 22/12/2026: đơn ĐÃ GỬI HÀNG (2) có dòng Ship
+           trong ghi chú mà claim Neon thiếu phải trả về Đơn của
+           tôi để Ship xác nhận 4 nút. Trước đây chỉ quét hồ 8/9
+           nên đơn 2 không claim biến mất khỏi cả hồ lẫn mine.
+           Quét giới hạn 3 trang mới nhất, đệm như hồ, chỉ dùng
+           nhận diện chủ — không hiện vào hồ chung. */
+        fetchShipPoolOrdersCachedStale(apiKey, shopId, POS_ST_SHIPPED, freshPool, 3)
       ]);
       const claims = await shipClaimReconcileActive();
       let myClaims = Object.values(claims).filter(c => Number(c.shopId) === shopId && (!viewerShip || shipClaimOwnedBy(c, keyOwner)))
@@ -30904,7 +30929,7 @@ async function adminRevFlows(tk) {
         }
         return map;
       })();
-      const [poolSettled, packingSettled] = await poolPromise;
+      const [poolSettled, packingSettled, shippedSettled] = await poolPromise;
       if (poolSettled.status === 'fulfilled') {
         waiting = poolSettled.value.cards;
         poolDiag.waiting = poolSettled.value.sourceDiag || null;
@@ -30922,20 +30947,22 @@ async function adminRevFlows(tk) {
       } else if (isPosConnError(packingSettled.reason)) {
         packingAll = []; staleState.stale = true; posDownMark();
       } else throw packingSettled.reason;
+      if (shippedSettled && shippedSettled.status === 'fulfilled') shippedAll = shippedSettled.value.cards || [];
       /* v23: đơn đã có kết quả không quay lại hồ 8/9 dù đệm/POS cũ. */
       let poolDoneIds = [];
       try {
-        const poolDone = await shipOutcomeOrderIds(shopId, [...waiting, ...packingAll].map(c => c.id));
+        const poolDone = await shipOutcomeOrderIds(shopId, [...waiting, ...packingAll, ...shippedAll].map(c => c.id));
         poolDoneIds = [...poolDone];
         if (poolDone.size) {
           waiting = waiting.filter(c => !poolDone.has(Number(c.id)));
           packingAll = packingAll.filter(c => !poolDone.has(Number(c.id)));
+          shippedAll = shippedAll.filter(c => !poolDone.has(Number(c.id)));
         }
       } catch (e) { console.error('[ship-pos] lọc đơn đã có kết quả lỗi, vẫn hiện hồ:', e.message); }
       /* v71: note Ship là chủ đơn. Sửa claim thiếu/lệch và đồng bộ
          myClaims trước khi dựng mine; note không nhận diện được vẫn
          ẩn hồ chung, diag để Admin xử lí, không trả nhầm người. */
-      const noteOwnerByOrder = await shipNoteOwnerRepair(shopId, [...waiting, ...packingAll], claims)
+      const noteOwnerByOrder = await shipNoteOwnerRepair(shopId, [...waiting, ...packingAll, ...shippedAll], claims)
         .catch(e => { console.error('[ship-pos] đối chiếu chủ theo ghi chú lỗi:', e.message); return new Map(); });
       for (const [orderId, info] of noteOwnerByOrder) {
         if (!info.owner) continue;
@@ -31010,7 +31037,7 @@ async function adminRevFlows(tk) {
          lại, không get POS từng đơn nữa. Đơn không còn trong hồ
          (sang 2/kết thúc/không thấy) mới get theo ID như cũ. */
       const poolCardById = new Map();
-      for (const o of [...packingAll, ...waiting]) if (!poolCardById.has(Number(o.id))) poolCardById.set(Number(o.id), o);
+      for (const o of [...packingAll, ...waiting, ...shippedAll]) if (!poolCardById.has(Number(o.id))) poolCardById.set(Number(o.id), o);
       for (let i = 0; i < myClaims.length; i += 5) {
         const batch = await Promise.all(myClaims.slice(i, i + 5).map(async c => {
           const pooled = poolCardById.get(Number(c.orderId));
@@ -31194,6 +31221,17 @@ async function adminRevFlows(tk) {
          nhận; đơn vừa hủy giữ quay lại hồ, đơn vừa nhận bị loại ngay
          trong chính payload này, không chờ SSE/poll lượt sau. */
       const latestClaims = shipPosClaims();
+      /* v19: claim vừa sửa từ ghi chú Ship trong chính lượt này là
+         nguồn chủ hiển thị; gương claim đọc lại có thể chưa kịp
+         bền (Neon chập/ghi nền) làm mineFinal lọc mất đơn khỏi
+         Đơn của tôi dù ghi chú POS đã có tên Ship. Gộp claim đã
+         đối chiếu theo ghi chú vào latestClaims; lượt sau ghi chú
+         vẫn dựng lại bền qua tải lại/đăng nhập lại. */
+      for (const [orderId, info] of noteOwnerByOrder) {
+        if (!info.owner) continue;
+        const k = shipPosClaimKey(shopId, orderId);
+        if (claims[k] && shipClaimOwnedBy(claims[k], info.owner)) latestClaims[k] = claims[k];
+      }
       const mineFinal = mine.filter(o => {
         const c = latestClaims[shipPosClaimKey(shopId, o.id)];
         const noteInfo = noteOwnerByOrder.get(Number(o.id));
@@ -31211,7 +31249,9 @@ async function adminRevFlows(tk) {
         claimedIds: [...waiting, ...packingAll].filter(o => !!latestClaims[shipPosClaimKey(shopId, o.id)]).map(o => Number(o.id)).slice(0, 50),
         outcomeIds: poolDoneIds.slice(0, 50),
         noteOwnedIds: [...noteOwnerByOrder.keys()].slice(0, 50),
-        noteUnknownIds: [...noteOwnerByOrder].filter(([, v]) => !v.owner).map(([id]) => id).slice(0, 50)
+        noteUnknownIds: [...noteOwnerByOrder].filter(([, v]) => !v.owner && !v.external).map(([id]) => id).slice(0, 50),
+        noteExternalIds: [...noteOwnerByOrder].filter(([, v]) => v.external).map(([id]) => id).slice(0, 50),
+        shippedScanned: shippedAll.length
       }; /* v70 diag theo claim cuối, Admin phân biệt ẩn do claim/kết quả/key không thấy */
       const packing = packingAll
         .filter(o => isSixDigitPosOrderId(o.id) && !latestClaims[shipPosClaimKey(shopId, o.id)]
