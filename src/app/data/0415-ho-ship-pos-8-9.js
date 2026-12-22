@@ -308,7 +308,7 @@
       var key=code+":"+(r.status==null?"gone":r.status);
       if(!autoReleaseSeen[key]){
         autoReleaseSeen[key]=1;
-        if(typeof toast==="function")toast("info","Sai trạng thái, liên hệ Kho.");
+        if(typeof toast==="function")toast("info","Trạng thái không đúng, liên hệ Kho.");
       }
     });
     window.__vtShipPoolDiag={connected:true,complete:j.complete!==false,
@@ -526,9 +526,9 @@
 
   function shipStatusMessage51(pos){
     pos=Number(pos)||0;
-    if(pos===8)return "Chờ đóng hàng xong.";
-    if(pos===9)return "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.";
-    return "Sai trạng thái, liên hệ Kho.";
+    if(pos===8)return "Trạng thái không đúng, liên hệ Kho.";
+    if(pos===9)return "Trạng thái không đúng, liên hệ Kho.";
+    return "Trạng thái không đúng, liên hệ Kho.";
   }
   function notifyClaimError(code,e){
     if(e&&e.code==="SHIP_POS_KEY_REQUIRED"){
@@ -560,7 +560,7 @@
       return Promise.resolve(false);
     }
     if(old&&!old.ship&&old.stage!=="dong"&&old.stage!=="cho"){
-      var wrongErr=new Error("Sai trạng thái, liên hệ Kho.");wrongErr.code="ORDER_OTHER_STATUS";
+      var wrongErr=new Error("Trạng thái không đúng, liên hệ Kho.");wrongErr.code="ORDER_OTHER_STATUS";
       notifyClaimError(id,wrongErr);
       return Promise.resolve(false);
     }
@@ -770,7 +770,7 @@
         if(state.orders.length!==before){
           changed=true;
           if(typeof toast==="function")
-            toast("info","Sai trạng thái, liên hệ Kho.");
+            toast("info","Trạng thái không đúng, liên hệ Kho.");
         }
         return;
       }

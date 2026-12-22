@@ -91,9 +91,9 @@
      chỉ lỗi dứt khoát 400/403/404/409 mới hoàn tác thẻ. */
   function shipStatusMessage51(pos){
     pos=Number(pos)||0;
-    if(pos===8)return "Chờ đóng hàng xong.";
-    if(pos===9)return "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.";
-    return "Sai trạng thái, liên hệ Kho.";
+    if(pos===8)return "Trạng thái không đúng, liên hệ Kho.";
+    if(pos===9)return "Trạng thái không đúng, liên hệ Kho.";
+    return "Trạng thái không đúng, liên hệ Kho.";
   }
   /* v18 June chốt 13:59 22/12/2026 BỎ hàng chờ ghi Ship: bấm
      kết quả khóa nút, ghi POS trực tiếp (Đã nhận: chuyển POS +

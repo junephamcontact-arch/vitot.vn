@@ -7924,7 +7924,7 @@ function shipHubBroadcast(event, data) {
 }
 function shipHubPollDelay() {
   if (shipHub.failures) return Math.min(60000, 10000 * Math.pow(2, shipHub.failures-1));
-  return Date.now() - shipHub.lastWebhookAt < 10*60*1000 ? 60000 : 5000;
+  return Date.now() - shipHub.lastWebhookAt < 10*60*1000 ? 60000 : 15000; /* v25 một poll dùng chung 15s */
 }
 function shipHubSchedule(delay) {
   if (shipHub.timer) clearTimeout(shipHub.timer);
@@ -7956,7 +7956,7 @@ async function shipHubPoll() {
         if (!old || Number(old.status) !== Number(o.status)) changed.push(o);
       }
       for (const [id,o] of shipHub.statuses)
-        if (!next.has(id) && [8,9].includes(Number(o.status)))
+        if (!next.has(id) && [8,9,2].includes(Number(o.status)))
           changed.push({ id, status:null, statusName:'Đã rời hồ Đang đóng/Chờ chuyển', removed:true });
       if (changed.length) shipHubBroadcast('pos-status',
         { source:'poll', at:new Date().toISOString(), orders:changed.slice(0,200),
@@ -8021,7 +8021,7 @@ async function handlePancakeWebhook(req,res,url) {
     return sendJson(req,res,403,{ok:false,error:'Webhook không đúng khóa.'});
   const body=await readBody(req,512*1024).catch(err=>({__err:err.message}));
   if(body.__err) return sendJson(req,res,400,{ok:false,error:body.__err});
-  const orders=shipWebhookOrders(body);
+  const orders=shipWebhookOrders(body).filter(o=>[8,9,2].includes(Number(o.status))); /* v25 chỉ 8/9/2 */
   shipHub.lastWebhookAt=Date.now();
   for(const o of orders){ shipWebhookPending.set(o.id,o); shipHub.statuses.set(o.id,o); }
   /* Trả Pancake ngay; gộp burst 500ms rồi mới báo Ship + xóa đệm POS. */
