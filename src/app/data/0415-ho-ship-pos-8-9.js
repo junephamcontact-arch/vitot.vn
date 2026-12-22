@@ -413,7 +413,7 @@
         }
         if(Date.now()-lastDiagToast>60000&&typeof toast==="function"){
           lastDiagToast=Date.now();
-          toast("err","Chưa tải được hồ đơn, thử lại sau.");
+          toast("err","Chưa tải được, thử lại."); /* v20 lỗi DB/mạng: giữ màn cũ lastGood, không suy chưa giữ/chưa kết quả */
         }
         return false;
       }).then(function(ok){

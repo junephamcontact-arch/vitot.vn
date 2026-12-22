@@ -817,12 +817,25 @@ function dbPool(dept) {
   }
   const diag = dbUrlDiag(DB4_URL[dept]);
   if (!diag.parseOk) throw new Error(DB4_ENV[dept] + ' không đúng dạng chuỗi kết nối PostgreSQL (kiểm tra dấu nháy/khoảng trắng khi dán trên Render).');
-  const poolOpts = { connectionString: DB4_URL[dept], max: 4, connectionTimeoutMillis: 15000, idleTimeoutMillis: 60000, keepAlive: true, keepAliveInitialDelayMillis: 10000, query_timeout: 30000, statement_timeout: 30000 };
+  /* v20: max 6 + chờ kết nối tối đa 8s (trước 4/15s: 4 lượt giữ
+     client lâu là probe/truy vấn xếp hàng đúng 15s rồi timeout).
+     Neon pooler chịu tốt pool nhỏ này; idle 30s tránh giữ compute. */
+  const poolOpts = { connectionString: DB4_URL[dept], max: 6, connectionTimeoutMillis: 8000, idleTimeoutMillis: 30000, keepAlive: true, keepAliveInitialDelayMillis: 10000, query_timeout: 20000, statement_timeout: 20000 };
   try { const host = new URL(DB4_URL[dept]).hostname; if (host.endsWith('.neon.tech') && !/sslmode=disable/i.test(DB4_URL[dept])) poolOpts.ssl = { rejectUnauthorized: true }; } catch {}
   const pool = new pgLibCache.Pool(poolOpts);
   if (pool.on) pool.on('error', e => console.error('PostgreSQL ' + DB4_LABEL[dept] + ' pool lỗi nền:', e.message));
   db4Pools[dept] = pool;
   return pool;
+}
+let shipLockPool = null;
+function dbShipLockPool() {
+  if (shipLockPool) return shipLockPool;
+  if (!pgLibCache) dbPool('ship'); /* nạp thư viện pg + kiểm tra URL */
+  const opts = { connectionString: DB4_URL.ship, max: 4, connectionTimeoutMillis: 3000, idleTimeoutMillis: 10000, keepAlive: true, query_timeout: 5000, statement_timeout: 5000 };
+  try { const host = new URL(DB4_URL.ship).hostname; if (host.endsWith('.neon.tech') && !/sslmode=disable/i.test(DB4_URL.ship)) opts.ssl = { rejectUnauthorized: true }; } catch {}
+  shipLockPool = new pgLibCache.Pool(opts);
+  if (shipLockPool.on) shipLockPool.on('error', e => console.error('PostgreSQL Ship pool khóa lỗi nền:', e.message));
+  return shipLockPool;
 }
 /* v2.201226.35: WITH ... INSERT/UPDATE/DELETE là câu ghi (CTE ghi),
    không retry khi mất đáp — chỉ SELECT thuần mới thử lại. */
@@ -861,16 +874,26 @@ async function dbQuery(text, params, deptHint) {
     return r;
   } catch (e) {
     if (sent) neonTrack(dept, sent, neonBytes(String(e && e.message || e)), Date.now() - t0, true);
-    if (isPgQuotaOrConnError(e) && !emergencyMode.probeDepth) activateEmergency(e.message, dept);
+    /* v20: timeout chờ pool/kết nối thoáng KHÔNG bật cầu tạm
+       deptDown ngay — trước đây một lượt timeout 15s khóa mọi
+       truy vấn bộ phận tới khi probe gỡ, Ship tưởng mất claim.
+       Chỉ quota/too-many-connections mới cầu tạm tức thì; câu
+       đọc thử lại một lần ngắn, hỏng nữa mới cầu tạm. Câu ghi
+       mất đáp có thể đã commit nên không chạy lại (v23). */
+    const hardDown = /quota|exceeded|53000|too many connections/i.test(String((e && e.message) || ''));
+    if (hardDown && !emergencyMode.probeDepth) activateEmergency(e.message, dept);
     if (!PG_CONN_ERR.test(String((e && e.message) || ''))) throw e;
-    /* v23: câu ghi mất đáp có thể đã commit — không chạy lại
-       (ghi đôi). Chỉ câu đọc mới thử lại sau 1,2 giây. */
     if (!sqlIsReadOnly35(text)) throw e;
-    await new Promise(r => setTimeout(r, 1200));
+    await new Promise(r => setTimeout(r, 400));
     const t1 = Date.now();
-    const r = await pool.query(text, params);
-    if (sent) neonTrack(dept, sent, neonBytes(r && r.rows), Date.now() - t1, false);
-    return r;
+    try {
+      const r = await pool.query(text, params);
+      if (sent) neonTrack(dept, sent, neonBytes(r && r.rows), Date.now() - t1, false);
+      return r;
+    } catch (e2) {
+      if (isPgQuotaOrConnError(e2) && !emergencyMode.probeDepth) activateEmergency(e2.message, dept);
+      throw e2;
+    }
   }
 }
 /* Delta theo updated_at/mã tăng: chỉ kéo dòng đổi từ mốc lần trước,
@@ -931,32 +954,54 @@ async function dbTx(fn, deptHint) {
       throw e;
     }
   };
+  let txErr = null;
   try { await client.query('BEGIN'); const out = await fn(client); await client.query('COMMIT'); return out; }
-  catch (e) { try { await client.query('ROLLBACK'); } catch { /* đã rollback/hỏng kết nối */ } throw e; }
-  finally { client.release(); }
+  catch (e) { txErr = PG_CONN_ERR.test(String((e && e.message) || '')) ? e : null; try { await client.query('ROLLBACK'); } catch { txErr = txErr || e; } throw e; }
+  finally { client.release(txErr || undefined); }
 }
 const db4ProbeState = {}; for (const d of DB4_ORDER) db4ProbeState[d] = { ok: null, at: '', error: '', attempts: 0, ms: null };
-async function db4Probe(dept, tries) {
-  const max = Math.max(1, Number(tries) || 1);
-  let lastErr = null;
-  for (let i = 0; i < max; i++) {
-    const t0 = Date.now();
-    try {
-      await dbPool(dept).query('SELECT 1 AS one');
-      db4ProbeState[dept] = { ok: true, at: new Date().toISOString(), error: '', attempts: i + 1, ms: Date.now() - t0 };
-      if (deptDown[dept].active && deptMigrated(dept)) deptDown[dept] = { active: false, reason: '', since: '' };
-      return db4ProbeState[dept];
-    } catch (e) {
-      lastErr = e;
-      db4ProbeState[dept] = { ok: false, at: new Date().toISOString(), error: String(e.message || e).slice(0, 300), attempts: i + 1, ms: Date.now() - t0 };
-      if (i + 1 < max) await new Promise(r => setTimeout(r, Math.min(8000, (Number(process.env.DB4_PROBE_RETRY_MS) || 2000) * Math.pow(2, i))));
-    }
-  }
-  console.error('[db4] Kiểm tra SELECT 1 ' + DB4_LABEL[dept] + ' lỗi:', db4ProbeState[dept].error);
+/* v20: probe SELECT 1 một lượt/dept (single-flight), đệm kết quả
+   15 giây, trần 7 giây/lượt và hủy client khi quá trần — probe
+   không tự xếp hàng chiếm pool gây timeout dây chuyền. */
+const db4ProbeFlight = {};
+async function db4ProbeOnce(dept) {
+  const t0 = Date.now();
+  let client = null, timer = null, timedOut = false;
+  try {
+    const got = dbPool(dept).connect();
+    got.then(c => { if (timedOut) { try { c.release(new Error('probe timeout')); } catch {} } }).catch(() => {});
+    client = await Promise.race([got, new Promise((_, rej) => {
+      timer = setTimeout(() => { timedOut = true; rej(new Error('probe timeout')); }, 7000);
+    })]);
+    await client.query('SELECT 1 AS one');
+    client.release(); client = null;
+    db4ProbeState[dept] = { ok: true, at: new Date().toISOString(), atMs: Date.now(), error: '', attempts: 1, ms: Date.now() - t0 };
+    if (deptDown[dept].active && deptMigrated(dept)) deptDown[dept] = { active: false, reason: '', since: '' };
+  } catch (e) {
+    if (client) { try { client.release(e); } catch {} client = null; }
+    db4ProbeState[dept] = { ok: false, at: new Date().toISOString(), atMs: Date.now(), error: String(e.message || e).slice(0, 300), attempts: 1, ms: Date.now() - t0 };
+    console.error('[db4] Kiểm tra SELECT 1 ' + DB4_LABEL[dept] + ' lỗi:', db4ProbeState[dept].error);
+  } finally { if (timer) clearTimeout(timer); }
   return db4ProbeState[dept];
 }
+async function db4Probe(dept, tries, force) {
+  const cur = db4ProbeState[dept];
+  if (!force && cur && cur.ok !== null && Date.now() - (cur.atMs || 0) < 15000) return cur;
+  if (db4ProbeFlight[dept]) return db4ProbeFlight[dept];
+  const job = (async () => {
+    let st = await db4ProbeOnce(dept);
+    const max = Math.max(1, Number(tries) || 1);
+    for (let i = 1; i < max && !st.ok; i++) {
+      await new Promise(r => setTimeout(r, Math.min(4000, (Number(process.env.DB4_PROBE_RETRY_MS) || 1000) * Math.pow(2, i - 1))));
+      st = await db4ProbeOnce(dept); st.attempts = i + 1;
+    }
+    return st;
+  })();
+  db4ProbeFlight[dept] = job;
+  try { return await job; } finally { if (db4ProbeFlight[dept] === job) delete db4ProbeFlight[dept]; }
+}
 async function db4ProbeAll() {
-  for (const d of DB4_ORDER) if (deptEnvConfigured(d)) await db4Probe(d, 2);
+  await Promise.all(DB4_ORDER.filter(d => deptEnvConfigured(d)).map(d => db4Probe(d, 2)));
   return db4ProbeState;
 }
 async function dbCheckConnection(dept) {
@@ -14736,7 +14781,7 @@ async function shipClaimReconcileActive(orderId) {
      trong tiến trình cập nhật ngay; đối chiếu sửa lệch chạy nền
      tối đa 15 giây/lượt, tranh chấp thật do chèn claim nguyên tử
      + kiểm tra dòng lịch sử đang giữ ở endpoint claim quyết định. */
-  if (Date.now() - shipClaimReconcileAt > 15000 && !shipClaimReconcileFlight) {
+  if (Date.now() - shipClaimReconcileAt > 60000 && !shipClaimReconcileFlight) { /* v20: đối chiếu toàn sổ nặng, giãn 60s/lượt nền */
     shipClaimReconcileAt = Date.now();
     shipClaimReconcileFlight = shipClaimReconcileActiveNow(orderId)
       .catch(() => shipPosClaims())
@@ -17975,12 +18020,19 @@ function shipPosOrderWriteLock(shopId, orderId, fn, opts) {
     let client = null;
     try {
       if (dbConfigured('ship') && !emergencyActive('ship')) {
-        client = await dbPool('ship').connect();
+        /* v20 GỐC timeout 15s: khóa advisory từng mượn client của
+           pool truy vấn Ship (max 4) và giữ suốt lượt gọi POS
+           (nhiều giây); 4 lượt ghi/repair chồng nhau cạn pool,
+           probe SELECT 1 + hồ xếp hàng đúng connectionTimeout.
+           Nay khóa dùng pool riêng max 4/chờ 3s: không lấy được
+           khóa thì chạy khóa RAM như cũ, pool truy vấn không bị
+           khóa ghi chú chiếm. */
+        client = await dbShipLockPool().connect();
         await client.query('SELECT pg_advisory_lock(hashtext($1))', ['vitot-shipnote:' + k]);
       }
     } catch (e) {
       console.error('[shipnote] khóa Neon theo đơn lỗi, dùng khóa RAM:', e.message);
-      if (client) { try { client.release(); } catch {} client = null; }
+      if (client) { try { client.release(e); } catch {} client = null; }
     }
     try {
       if (kind === 'write' && genAtQueue !== shipNoteOrderGenOf(shopId, orderId))
@@ -17988,8 +18040,12 @@ function shipPosOrderWriteLock(shopId, orderId, fn, opts) {
       return await fn();
     } finally {
       if (client) {
-        try { await client.query('SELECT pg_advisory_unlock(hashtext($1))', ['vitot-shipnote:' + k]); } catch {}
-        try { client.release(); } catch {}
+        let unlockErr = null;
+        try { await client.query('SELECT pg_advisory_unlock(hashtext($1))', ['vitot-shipnote:' + k]); }
+        catch (e) { unlockErr = e; }
+        /* Mở khóa lỗi: hủy client, không trả client còn giữ
+           advisory lock về pool cho lượt sau kẹt theo. */
+        try { client.release(unlockErr || undefined); } catch {}
       }
     }
   };
