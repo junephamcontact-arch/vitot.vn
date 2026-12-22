@@ -11294,11 +11294,54 @@ async function hashPinValue(pin) {
 }
 const PIN_ENC_PREFIX = 'pinenc$v1$';
 function staffPinSecretCandidates() {
-  const raw = [process.env.STAFF_PIN_SECRET, process.env.CONN_MANUAL_SECRET, process.env.SHIP_POS_KEY_SECRET,
-    (typeof DB4_URL !== 'undefined' && DB4_URL.nhan_vien), process.env.DATABASE_URL_NHAN_VIEN_2,
+  /* v2.221226.37: PIN hai chiều đời cũ mã hóa bằng bí mật đầu tiên có
+     mặt lúc đó — thường là chuỗi Neon Nhân viên CŨ khi thiếu
+     STAFF_PIN_SECRET. Cắt sang Nhân viên-2 + xóa biến dự phòng làm
+     khóa cũ biến mất khỏi danh sách ứng viên nên 29 PIN không giải
+     mã được dù migration chạy đúng. Nay quét MỌI biến môi trường
+     DATABASE_URL/bí mật liên quan (kể cả _CU/_2 nếu June thêm lại),
+     chuỗi Neon còn lưu trong settings kết nối, và các biến thể định
+     dạng chuỗi (bỏ ngoặc, bỏ sslmode/channel_binding, đổi
+     postgres/postgresql) — chỉ dùng giải mã nội bộ, không log giá trị. */
+  const raw = [process.env.STAFF_PIN_SECRET, process.env.CONN_MANUAL_SECRET,
+    process.env.SHIP_POS_KEY_SECRET, process.env.VITOT_CONNECTION_SECRET,
+    (typeof DB4_URL !== 'undefined' && DB4_URL.nhan_vien),
+    process.env.DATABASE_URL_NHAN_VIEN_CU, process.env.DATABASE_URL_NHAN_VIEN_2,
     (typeof DATABASE_URL !== 'undefined' && DATABASE_URL),
-    (typeof DB4_URL !== 'undefined' && DB4_URL.ship)].map(x => String(x || '').trim()).filter(Boolean);
-  return [...new Set(raw)].map(x => crypto.createHash('sha256').update('vitot-staff-pin-v1:' + x).digest());
+    (typeof DB4_URL !== 'undefined' && DB4_URL.ship),
+    (typeof DB4_URL !== 'undefined' && DB4_URL.kho),
+    (typeof DB4_URL !== 'undefined' && DB4_URL.sale)];
+  for (const [k, v] of Object.entries(process.env))
+    if (/DATABASE_URL|STAFF_PIN|CONN_MANUAL|SHIP_POS_KEY|VITOT_CONNECTION/.test(k)) raw.push(v);
+  try {
+    for (const v of Object.values((typeof state !== 'undefined' && state.settings) || {})) {
+      const t = String(v || '');
+      const m = t.match(/postgres(?:ql)?:\/\/[^\s"'\\]+/g);
+      if (m) raw.push(...m);
+    }
+  } catch {}
+  const variants = [];
+  for (const item of raw) {
+    let v = String(item || '').trim().replace(/^["']|["']$/g, '');
+    if (!v) continue;
+    const add = x => { if (x && !variants.includes(x)) variants.push(x); };
+    add(v);
+    try { if (typeof cleanDbUrl === 'function') add(cleanDbUrl(v)); } catch {}
+    if (/^postgres(ql)?:\/\//i.test(v)) {
+      add(v.replace(/^postgres:\/\//i, 'postgresql://'));
+      add(v.replace(/^postgresql:\/\//i, 'postgres://'));
+      try {
+        const u = new URL(v);
+        u.searchParams.delete('sslmode'); u.searchParams.delete('channel_binding');
+        add(u.toString()); add(u.toString().replace(/\?$/, ''));
+        const bare = u.toString().replace(/\?$/, '');
+        for (const q of ['?sslmode=require', '?sslmode=require&channel_binding=require'])
+          for (const b of [bare, bare.replace(/^postgres:\/\//i, 'postgresql://'),
+              bare.replace(/^postgresql:\/\//i, 'postgres://')]) add(b + q);
+      } catch {}
+    }
+  }
+  return variants.map(x => crypto.createHash('sha256').update('vitot-staff-pin-v1:' + x).digest());
 }
 /* Chỉ giữ để harness dựng bản ghi pinenc đời cũ kiểm thử giải mã;
    KHÔNG đường production nào gọi — PIN mới/tạm/sửa đều lưu thẳng. */
@@ -11576,9 +11619,10 @@ async function pinHealthReport() {
     if (dupIds.has(x.id))
       add(x, 'duplicate-pin', 'PIN trùng với tài khoản khác — đăng nhập có thể nhầm người, Admin cấp PIN tạm để đổi PIN riêng');
     if (kind === 'encrypted' && !plainPinValue(x.pin))
-      add(x, 'undecryptable', 'PIN mã hóa hai chiều không giải mã được — Admin cấp PIN tạm để đặt PIN mới');
-    else if (kind === 'hashed' && x.active)
-      add(x, 'hashed-waiting-login', 'PIN băm một chiều chờ đăng nhập thành công mới chuyển lưu thẳng (không xem/copy lại được trước lúc đó)');
+      add(x, 'undecryptable', 'PIN mã hóa hai chiều chưa giải mã được vì thiếu khóa cũ — Admin thêm biến DATABASE_URL_NHAN_VIEN_CU (chuỗi Neon Nhân viên cũ) trên Render rồi mở lại Bảo mật, hoặc cấp PIN tạm để đặt PIN mới');
+    /* v37: PIN băm một chiều KHÔNG phải lỗi tài khoản (June chốt lưu
+       thẳng, không yêu cầu đăng nhập để tự băm) — chỉ đếm ở dòng dạng
+       lưu, không đưa vào danh sách lỗi. */
     else if (kind === 'other')
       add(x, 'bad-format', 'PIN lưu sai định dạng, không đăng nhập được — Admin cấp PIN tạm để đặt PIN mới');
     else if (kind === 'empty' && x.active && !(tr && tr.status === 'issued' && Number(tr.expiresAt) > Date.now()))
@@ -11606,7 +11650,20 @@ async function pinHealthReport() {
         boPhan: (owner && owner.boPhan) || r.staffDept || '', code: 'temp-undecryptable',
         reason: 'PIN tạm mã hóa hai chiều không giải mã được — Admin cấp PIN tạm mới' });
   }
-  const report = { at: nowText(), total: issues.length, issues: issues.slice(0, 200) };
+  /* v37: một dòng cho một tài khoản — gộp mọi nguyên nhân của cùng
+     người (kể cả dòng hồ sơ trùng tên+bộ phận) thành một dòng, bỏ
+     trùng dòng; PIN lưu thẳng không bao giờ là lỗi. */
+  const merged = new Map();
+  for (const it of issues) {
+    const key = (it.name || '') + '|' + (it.boPhan || '');
+    const cur = merged.get(key);
+    if (!cur) { merged.set(key, { ...it, codes: [it.code] }); continue; }
+    if (!cur.codes.includes(it.code)) cur.codes.push(it.code);
+    if (!cur.reason.split('; ').includes(it.reason))
+      cur.reason += '; ' + it.reason;
+  }
+  const deduped = [...merged.values()];
+  const report = { at: nowText(), total: deduped.length, issues: deduped.slice(0, 200) };
   pinHealthCache = { key: cacheKey, at: Date.now(), report };
   return report;
 }

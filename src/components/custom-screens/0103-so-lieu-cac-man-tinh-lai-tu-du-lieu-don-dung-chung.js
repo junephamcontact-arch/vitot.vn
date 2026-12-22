@@ -450,15 +450,15 @@ CUSTOM.settings=function(){
     +'<p class="set-note set-item">PIN tạm dùng một lần, hết hạn 30 phút, đăng nhập xong đổi PIN mới ngay · không gửi PIN qua Facebook.</p>'
     +(state.pinStorage?'<p class="set-note set-item">Dạng lưu PIN: lưu thẳng '
       +(state.pinStorage.plain||0)+' · mã hóa hai chiều còn '
-      +(state.pinStorage.encrypted||0)+' · băm một chiều chờ đăng nhập '
-      +(state.pinStorage.hashedWaitingLogin||0)+' tài khoản · chưa đặt '
+      +(state.pinStorage.encrypted||0)+' · băm một chiều '
+      +(state.pinStorage.hashedWaitingLogin||0)+' · chưa đặt '
       +(state.pinStorage.empty||0)
       +((state.pinStorage.other||0)?' · sai định dạng '
         +state.pinStorage.other:'')
       +((state.pinStorage.temp&&(state.pinStorage.temp.total||0))
         ?' · PIN tạm: thẳng '+(state.pinStorage.temp.plain||0)
           +' · hai chiều '+(state.pinStorage.temp.encrypted||0)
-          +' · băm '+(state.pinStorage.temp.hashed||0):'')
+          +' · băm một chiều '+(state.pinStorage.temp.hashed||0):'')
       +'</p>':"")
     +(state.pinHealth&&state.pinHealth.issues&&state.pinHealth.issues.length
       ?setSub("Tài khoản lỗi PIN ("+state.pinHealth.issues.length+")")

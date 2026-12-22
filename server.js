@@ -2341,12 +2341,38 @@ function staffStatusIsInactive(v) {
    vào log; chỉ Admin xem/Copy qua đường reveal có nhật ký. */
 const PIN_ENC_PREFIX = 'pinenc$v1$';
 function staffPinSecretCandidates() {
+  /* v2.221226.37: như backend — quét mọi biến DATABASE_URL/bí mật
+     (kể cả Neon Nhân viên cũ _CU/_2) + biến thể định dạng chuỗi để
+     giải mã PIN hai chiều đời cũ sau cắt Nhân viên-2. Không log giá trị. */
   const raw = [process.env.STAFF_PIN_SECRET, process.env.CONN_MANUAL_SECRET,
-    process.env.SHIP_POS_KEY_SECRET, process.env.DATABASE_URL_NHAN_VIEN,
-    process.env.DATABASE_URL_NHAN_VIEN_2,
-    process.env.DATABASE_URL, process.env.DATABASE_URL_SHIP]
-    .map(x => String(x || '').trim()).filter(Boolean);
-  return [...new Set(raw)].map(x =>
+    process.env.SHIP_POS_KEY_SECRET, process.env.VITOT_CONNECTION_SECRET,
+    process.env.DATABASE_URL_NHAN_VIEN, process.env.DATABASE_URL_NHAN_VIEN_CU,
+    process.env.DATABASE_URL_NHAN_VIEN_2, process.env.DATABASE_URL,
+    process.env.DATABASE_URL_SHIP, process.env.DATABASE_URL_KHO,
+    process.env.DATABASE_URL_SALE];
+  for (const [k, v] of Object.entries(process.env))
+    if (/DATABASE_URL|STAFF_PIN|CONN_MANUAL|SHIP_POS_KEY|VITOT_CONNECTION/.test(k)) raw.push(v);
+  const variants = [];
+  for (const item of raw) {
+    const v = String(item || '').trim().replace(/^["']|["']$/g, '');
+    if (!v) continue;
+    const add = x => { if (x && !variants.includes(x)) variants.push(x); };
+    add(v);
+    if (/^postgres(ql)?:\/\//i.test(v)) {
+      add(v.replace(/^postgres:\/\//i, 'postgresql://'));
+      add(v.replace(/^postgresql:\/\//i, 'postgres://'));
+      try {
+        const u = new URL(v);
+        u.searchParams.delete('sslmode'); u.searchParams.delete('channel_binding');
+        add(u.toString()); add(u.toString().replace(/\?$/, ''));
+        const bare = u.toString().replace(/\?$/, '');
+        for (const q of ['?sslmode=require', '?sslmode=require&channel_binding=require'])
+          for (const b of [bare, bare.replace(/^postgres:\/\//i, 'postgresql://'),
+              bare.replace(/^postgresql:\/\//i, 'postgres://')]) add(b + q);
+      } catch {}
+    }
+  }
+  return variants.map(x =>
     crypto.createHash('sha256').update('vitot-staff-pin-v1:' + x).digest());
 }
 function decryptStaffPin(stored) {
