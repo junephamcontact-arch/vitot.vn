@@ -390,10 +390,14 @@
   }
 
   /* ---------- sản phẩm: chỉ Tên + Mã mẫu ---------- */
-  function productOption(name,code,unit){
+  function productOption(name,code,unit,status){
+    /* v2.221226.6: hàng Không hoạt động/Không còn trên POS vẫn
+       chọn nhập được, hiện cảnh báo ngay trong gợi ý. */
+    var warn=status&&status!=="Hoạt động"
+      ?"⚠ "+status+" — vẫn nhập được":" ";
     return {value:name+"|"+(code||""),label:name,
       code:code||"",sampleCode:code||"",unit:unit||"",
-      stock:null,meta:" ",search:name+" "+(code||"")};
+      stock:null,meta:warn,search:name+" "+(code||"")};
   }
   function inventoryProductOptions(){
     var seen={},out=[];
@@ -427,7 +431,13 @@
   function searchProducts(combo){
     var input=combo.querySelector("input");
     if(!input||!authed()) return;
-    var src=combo.getAttribute("data-vt450-src")||"warehouse";
+    /* v2.221226.6: data-vt450-src nằm trên thẻ bọc .vt450-combo,
+       combo truyền vào là .prod-combo bên trong — đọc từ thẻ bọc,
+       không thì phiếu nhập luôn tìm src=warehouse (chỉ hàng đã
+       từng nhập) và hàng POS mới đồng bộ không bao giờ hiện. */
+    var wrap=combo.closest(".vt450-combo");
+    var src=(wrap&&wrap.getAttribute("data-vt450-src"))
+      ||combo.getAttribute("data-vt450-src")||"warehouse";
     var q=input.value.trim();
     clearTimeout(prodSearchTimer);
     prodSearchTimer=setTimeout(function(){
@@ -435,20 +445,37 @@
           +encodeURIComponent(src)+"&blind=1&limit=20&q="
           +encodeURIComponent(q))
         .then(function(j){
-          var rows=(j&&j.products)||[];
-          if(!rows.length) return;
+          /* v2.221226.6: backend trả {items:[...]}, bản cũ đọc
+             j.products nên luôn rỗng và return im lặng — phiếu
+             nhập tìm không thấy hàng dù đã đồng bộ POS. */
+          var rows=(j&&(j.items||j.products))||[];
           var opts=rows.map(function(p){
-            return productOption(p.name||"",
-              p.sampleCode||p.code||"",p.unit||"");
+            return productOption(p.label||p.name||"",
+              p.sampleCode||p.code||"",p.unit||"",
+              p.posStatus||(p.posActive===false
+                ?"Không hoạt động":""));
           }).filter(function(o){ return o.label; });
-          if(!opts.length) return;
           combo.setAttribute("data-options",
             encodeURIComponent(JSON.stringify(opts)));
+          if(j&&j.posNote)
+            combo.setAttribute("data-empty-text",j.posNote);
+          else combo.removeAttribute("data-empty-text");
+          /* Rỗng cũng vẽ menu: hiện rõ không thấy/danh mục trống,
+             không im lặng để người dùng tưởng chưa tải. */
           if(typeof comboRenderMenu==="function"
               &&document.contains(combo)
               &&document.activeElement===input)
             comboRenderMenu(combo,false);
-        }).catch(function(){});
+        }).catch(function(){
+          combo.setAttribute("data-options",
+            encodeURIComponent("[]"));
+          combo.setAttribute("data-empty-text",
+            "Chưa tìm được sản phẩm, đã báo Admin. Thử lại sau ít phút.");
+          if(typeof comboRenderMenu==="function"
+              &&document.contains(combo)
+              &&document.activeElement===input)
+            comboRenderMenu(combo,false);
+        });
     },250);
   }
   function readCombo(combo){

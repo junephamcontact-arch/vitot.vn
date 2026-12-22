@@ -24383,8 +24383,11 @@ async function adminRevFlows(tk) {
        kể cả quyền tùy chỉnh thiếu 'weigh' (ca Sale Tâm tìm Tôm
        hùm bông không ra) — chỉ danh mục, blind vẫn che tồn. */
     if (!['sale', 'kho'].includes(user.dept) && !canDo(user, 'kho-inventory') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !canDo(user, 'weigh') && !canDo(user, 'sale-programs')) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
-    /* v188: thao tác Kho chỉ Neon/RAM danh mục chuẩn, không POS, không nạp lại toàn Kho khi tìm. */
-    if (!state.khoLoadedOnce || !(state.posSyncStockItems || []).length) await refreshKho(false);
+    /* v188: thao tác Kho chỉ Neon/RAM danh mục chuẩn, không POS, không nạp lại toàn Kho khi tìm.
+       v2.221226.6: luôn qua refreshKho(false) như mọi màn Kho (đệm
+       TTL 25s) — bản cũ bỏ qua khi RAM đã có hàng nên đồng bộ POS
+       xong danh mục trong RAM vẫn cũ vô hạn tới khi màn khác nạp. */
+    await refreshKho(false);
     const src = String(url.searchParams.get('src') || 'pos');
     /* v3.10: Sale chọn sản phẩm cân chỉ thấy danh mục, không thấy số tồn. */
     const blind = url.searchParams.get('blind') === '1' || (!canDo(user, 'kho-inventory') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !canDo(user, 'sale-programs'));
