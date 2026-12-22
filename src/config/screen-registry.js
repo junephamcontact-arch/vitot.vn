@@ -8,19 +8,9 @@ window.VITOT_SCREENS = {
   "role": "Admin",
   "home": "tong-quan",
   "dataKeys": [
-   "pos.today",
-   "pos.shopee",
-   "db.sale",
-   "db.kho",
-   "db.ship",
-   "db.nhanvien",
-   "db.tables",
    "hr.people",
    "hr.attendance",
    "hr.schedule",
-   "hr.leave",
-   "hr.contracts",
-   "hr.payroll",
    "ops.today"
   ],
   "screens": [
@@ -613,19 +603,9 @@ window.VITOT_SCREENS = {
   "role": "Giám đốc",
   "home": "tong-quan",
   "dataKeys": [
-   "pos.today",
-   "pos.shopee",
-   "db.sale",
-   "db.kho",
-   "db.ship",
-   "db.nhanvien",
-   "db.tables",
    "hr.people",
    "hr.attendance",
    "hr.schedule",
-   "hr.leave",
-   "hr.contracts",
-   "hr.payroll",
    "ops.today"
   ],
   "screens": [
@@ -1079,23 +1059,9 @@ window.VITOT_SCREENS = {
   "home": "tong-quan-he-thong",
   "dataKeys": [
    "ops.today",
-   "pos.today",
-   "pos.shopee",
-   "db.tables",
-   "db.sale",
-   "db.kho",
-   "db.ship",
-   "db.nhanvien",
    "hr.people",
    "hr.attendance",
-   "hr.schedule",
-   "hr.notifications",
-   "hr.reminders",
-   "hr.errors",
-   "inbox.pages",
-   "sheets.tabs",
-   "drive.files",
-   "shopee.shop"
+   "hr.schedule"
   ],
   "screens": [
    {

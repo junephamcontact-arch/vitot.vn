@@ -853,7 +853,18 @@ function sqlIsReadOnly35(text) {
 }
 const PG_CONN_ERR = /ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|terminated|timeout expired|server closed|Connection terminated/i;
 async function dbQuery(text, params, deptHint) {
-  const dept = (deptHint && DB4_ORDER.includes(deptHint)) ? deptHint : db4DeptOfSql(text);
+  /* v44 June chốt bộ phận nào Neon đó: hint lệch bảng là chặn
+     đích danh, không query sang Neon bộ phận khác. Bảng đo
+     truyền dùng chung mọi Neon được miễn. */
+  const tableDept44 = db4DeptOfSql(text);
+  if (deptHint && DB4_ORDER.includes(deptHint) && tableDept44
+      && tableDept44 !== deptHint
+      && !/vitot_transfer_metrics/.test(String(text || ''))) {
+    const e = new Error('Truy vấn bảng ' + tableDept44
+      + ' không được chạy trên Neon ' + deptHint + '.');
+    e.code = 'DB4_CROSS_DEPT'; throw e;
+  }
+  const dept = (deptHint && DB4_ORDER.includes(deptHint)) ? deptHint : tableDept44;
   if (!dept) {
     /* Truy vấn không gắn bảng bộ phận (SELECT 1 kiểm tra): dùng dự
        án đầu tiên đã cấu hình theo thứ tự chuyển; không có thì báo
@@ -6071,8 +6082,16 @@ async function loadSaleStoreFromPg() {
   const [repRows, errRows, attRows, planRows, ocRows] = await Promise.all([
     pgSaleTabRows('reports'), pgSaleTabRows('errors'), pgSaleTabRows('attitude'), pgSaleTabRows('kpiPlan'), pgSaleTabRows('oldCust')
   ]);
+  /* v44: error_catalog thuộc Nhân viên — đệm 15 phút phía Sale,
+     Sale đổi không kéo chéo catalog mỗi lượt nạp lại. */
   const catRows = systemPgActive()
-    ? (await dbEnsureSystemSchema(), (await dbQuery('SELECT code, name, group_name, note, fine_amount, level, dept_scope FROM error_catalog ORDER BY seq, code', null, 'nhan_vien')).rows)
+    ? (global.__vtCatCache44
+        && Date.now() - global.__vtCatCache44.at < 900000
+        ? global.__vtCatCache44.rows
+        : (await dbEnsureSystemSchema(),
+          global.__vtCatCache44 = { at: Date.now(), rows:
+            (await dbQuery('SELECT code, name, group_name, note, fine_amount, level, dept_scope FROM error_catalog ORDER BY seq, code', null, 'nhan_vien')).rows },
+          global.__vtCatCache44.rows))
     : errorCatalog().map(e => ({ code: e.code, name: e.name, group_name: e.group, note: e.note, fine_amount: e.fine, level: e.level, dept_scope: e.dept }));
   const sch = await dbQuery('SELECT data FROM sale_schedule ORDER BY seq, id');
   const ot = await dbQuery('SELECT data FROM sale_ot ORDER BY seq, id');
@@ -24742,7 +24761,19 @@ async function adminRevFlows(tk) {
     if (!dbConfigured()) return send(res, 200, { month, empty: true, reason: 'Chưa có dữ liệu đơn đã đồng bộ', meta: { ...metaBase, skipped: 0 } });
     try {
       await dbEnsureKhoSchema();
-      const rows = (await dbQuery('SELECT date_key, customer_name, customer_phone, total_amount, source FROM pos_received_orders ORDER BY date_key, id')).rows;
+      /* v44: chỉ cửa sổ 3 tháng + đệm 5 phút, không kéo toàn
+         bảng pos_received_orders mỗi lượt Admin mở. */
+      const since44 = new Date(Date.now() - 92 * 86400000)
+        .toISOString().slice(0, 10);
+      if (!global.__vtCustCache44
+          || Date.now() - global.__vtCustCache44.at > 300000
+          || global.__vtCustCache44.since !== since44) {
+        const fresh44 = (await dbQuery(
+          'SELECT date_key, customer_name, customer_phone, total_amount, source FROM pos_received_orders WHERE date_key >= $1 ORDER BY date_key, id',
+          [since44], 'kho')).rows;
+        global.__vtCustCache44 = { at: Date.now(), since: since44, rows: fresh44 };
+      }
+      const rows = global.__vtCustCache44.rows;
       if (!rows.length) return send(res, 200, { month, empty: true, reason: 'Chưa có dữ liệu đơn đã đồng bộ', meta: { ...metaBase, skipped: 0 } });
       const channelOf = src => {
         const m = String(src || '').match(/\(([^()]*)\)\s*$/);

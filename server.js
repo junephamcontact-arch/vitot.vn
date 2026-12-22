@@ -1711,8 +1711,10 @@ function cleanDbUrl(v){
   if(/^["'][\s\S]*["']$/.test(out))out=out.slice(1,-1).trim();
   return out.replace(/\s+/g,'');
 }
+/* v44: bỏ fallback DATABASE_URL chung — kho kết nối chỉ Neon
+   Nhân viên; thiếu biến thì báo rõ, không lặng lẽ dùng Neon cũ. */
 const CONN_DB_URL = cleanDbUrl(process.env.VITOT_CONNECTION_DATABASE_URL
-  || process.env.DATABASE_URL_NHAN_VIEN || process.env.DATABASE_URL || '');
+  || process.env.DATABASE_URL_NHAN_VIEN || '');
 const CONN_DURABLE = /^postgres(ql)?:\/\//i.test(CONN_DB_URL);
 let connCache = null;
 let connDurableReady = false;
@@ -4613,12 +4615,14 @@ function scheduleDataRefresh(c, wantedKeys, userDept) {
 function canonicalNeonKeys(c, wantedKeys) {
   if (!isNeonConn(c)) return wantedKeys;
   const dept = neonDeptOf(c);
-  const HR_COMMON = ['hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'];
+  /* v44 June chốt bộ phận nào Neon đó: hr.* (lịch/chấm công/
+     thông báo/HCNS) CHỈ Neon Nhân viên cấp; Sale/Kho/Ship
+     không còn cấp khóa HR chung -> không quét/chạm chéo. */
   const allow = {
-    sale:['db.sale', ...HR_COMMON, 'db.tables'],
-    kho:['db.kho', ...HR_COMMON, 'db.tables'],
-    ship:['db.ship', ...HR_COMMON, 'db.tables'],
-    nhanvien:['db.nhanvien', ...HR_DATA_KEYS, 'db.tables']
+    sale:['db.sale'],
+    kho:['db.kho'],
+    ship:['db.ship'],
+    nhanvien:['db.nhanvien', ...HR_DATA_KEYS]
   }[dept];
   if (!allow) return wantedKeys;
   return wantedKeys.filter(k => allow.includes(k));
@@ -4794,6 +4798,15 @@ async function collectDatasets(data, wantedKeys, force, userDept) {
   }
   /* Các cổng chạy song song (trước đây tuần tự: 4 cổng Neon cộng
      dồn thời gian chờ), gộp kết quả theo đúng thứ tự cổng. */
+  /* v44: chỉ gọi cổng Neon của đúng bộ phận có khóa được xin;
+     cổng bộ phận khác không bị quét/chạm. Cổng không rõ bộ
+     phận không cấp db/hr (chỉ Admin quản lí ở màn kết nối). */
+  const keyDept44 = k => k === 'db.sale' ? 'sale' : k === 'db.kho' ? 'kho'
+    : k === 'db.ship' ? 'ship'
+    : (k === 'db.nhanvien' || k.startsWith('hr.')) ? 'nhanvien' : '';
+  const wantedDepts44 = new Set(wantedKeys.map(keyDept44).filter(Boolean));
+  conns = conns.filter(c => !isNeonConn(c)
+    || wantedDepts44.has(neonDeptOf(c)));
   const results = await Promise.all(conns.map(c => collectOneConnection(c, wantedKeys, force, userDept)));
   const datasets = {}, sources = [];
   for (const r of results) {
@@ -7501,7 +7514,12 @@ async function handleData(req, res, url) {
   const acl = isAdminLike(user) ? null : DATA_ACL[user.dept];
   const hrAllowed = HR_READ_DEPTS.includes(user.dept) || isAdminLike(user);
   const HR_SENSITIVE = ['hr.people','hr.leave','hr.contracts','hr.payroll'];
-  if (!wanted.length) wanted = acl ? acl.slice() : ALL_DATA_KEYS.slice();
+  /* v44: không truyền keys không còn nghĩa tải toàn bộ 4 Neon;
+     Admin tổng hợp qua đệm/summary, vào màn bộ phận nào mới
+     xin đúng khóa bộ phận đó. db.tables (đếm mọi bảng) bỏ. */
+  if (!wanted.length) wanted = acl ? acl.slice()
+    : ['hr.people','hr.attendance','hr.schedule','ops.today'];
+  wanted = wanted.filter(k => k !== 'db.tables');
   if (acl) wanted = wanted.filter(k => acl.includes(k));
   if (!hrAllowed) wanted = wanted.filter(k => !HR_SENSITIVE.includes(k)
     || k === 'hr.people'
@@ -7561,6 +7579,26 @@ async function handleData(req, res, url) {
     .map(k => [k, datasets[k]
       ? Math.max(Array.isArray(datasets[k].rows) ? datasets[k].rows.length : 0,
           Number(datasets[k].totalRows) || 0) : 0]));
+  /* v44 delta dataset: client gửi have=key:sig của bản đang
+     đệm; sig khớp thì không gửi lại dataset (unchanged), chỉ
+     bản ghi/dataset đổi mới qua mạng. Sig tính trên rows thật. */
+  const crypto44 = require('crypto');
+  const sigOf44 = ds => crypto44.createHash('sha1')
+    .update(JSON.stringify([ds.rows || null, ds.rowsByTable || null,
+      ds.totalRows || 0])).digest('hex').slice(0, 16);
+  const have44 = {};
+  String(url.searchParams.get('have') || '').split(',').forEach(part => {
+    const i = part.lastIndexOf(':');
+    if (i > 0) have44[part.slice(0, i)] = part.slice(i + 1);
+  });
+  const unchanged44 = [];
+  for (const k of Object.keys(datasets)) {
+    if (!datasets[k] || datasets[k].missing) continue;
+    datasets[k].sig = sigOf44(datasets[k]);
+    if (have44[k] && have44[k] === datasets[k].sig) {
+      unchanged44.push(k); delete datasets[k];
+    }
+  }
   /* v99 compact: db.* rows trùng hệt rowsByTable; client tự dựng
      rows từ rowsByTable, payload HTTP giảm khoảng một nửa phần db. */
   if (url.searchParams.get('compact') === '1')
@@ -7569,6 +7607,7 @@ async function handleData(req, res, url) {
   const parts = bangkokParts();
   return sendJson(req, res, 200, {
     ok:true, connected:sources.some(s=>s.ok), datasets, sources,
+    unchanged:unchanged44,
     workflow: wfSummary(wfState(data)),
     sourceCounts,
     updatedAt:new Date().toISOString(),

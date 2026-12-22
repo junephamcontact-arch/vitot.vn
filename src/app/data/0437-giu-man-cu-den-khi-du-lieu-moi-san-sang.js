@@ -423,7 +423,7 @@
         &&typeof window.vitotReloadData==="function"){
       /* Quay lại từ bộ nhớ trình duyệt: màn cũ còn nguyên,
          chỉ nạp lại nền để thay khi dữ liệu mới sẵn sàng. */
-      window.vitotReloadData();
+      window.vitotFillScreenData&&window.vitotFillScreenData();
     }
   });
 })();

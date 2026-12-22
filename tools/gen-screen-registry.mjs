@@ -42,13 +42,13 @@ for(const line of screensMd.split('\n')){
   if(m&&curDept)fileOf[curDept+':'+m[1]]=m[2];
 }
 const DATA_KEYS={
-  admin:['pos.today','pos.shopee','db.sale','db.kho','db.ship','db.nhanvien','db.tables','hr.people','hr.attendance','hr.schedule','hr.leave','hr.contracts','hr.payroll','ops.today'],
-  giamdoc:['pos.today','pos.shopee','db.sale','db.kho','db.ship','db.nhanvien','db.tables','hr.people','hr.attendance','hr.schedule','hr.leave','hr.contracts','hr.payroll','ops.today'],
+  admin:['hr.people','hr.attendance','hr.schedule','ops.today'],
+  giamdoc:['hr.people','hr.attendance','hr.schedule','ops.today'],
   sale:['db.sale','inbox.pages','sheets.tabs','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
   kho:['db.kho','sheets.tabs','drive.files','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
   vandon:['pos.today','db.ship','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
   ship:['db.ship','pos.today','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
-  quantri:['ops.today','pos.today','pos.shopee','db.tables','db.sale','db.kho','db.ship','db.nhanvien','hr.people','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors','inbox.pages','sheets.tabs','drive.files','shopee.shop'],
+  quantri:['ops.today','hr.people','hr.attendance','hr.schedule'],
   mkt:['inbox.pages','pos.today','sheets.tabs','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
   shopee:['pos.shopee','pos.today','shopee.shop','sheets.tabs','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],
   ketoan:['pos.today','db.ship','db.kho','db.tables','sheets.tabs','drive.files','hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'],

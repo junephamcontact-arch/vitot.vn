@@ -1,8 +1,8 @@
-# CẤU TRÚC MÀN — ROUTE — QUYỀN (v2.221226.43)
+# CẤU TRÚC MÀN — ROUTE — QUYỀN (v2.221226.44)
 
 Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8f0f7f1bce7bad2d7`) tách từng màn thành file riêng trong `src/departments/<bộ-phận>/screens/`, CSS/JS nạp đúng thứ tự gốc theo `docs/source-manifest.json`. Đăng nhập PIN thật qua `/api/auth/*`; bộ phận lấy từ tài khoản, chỉ thấy màn của bộ phận mình; không thanh chuyển bộ phận demo; không lớp phủ chèn panel — dữ liệu chỉ điền vào phần tử demo sẵn có.
 
-## admin — Admin (25 màn, khóa dữ liệu: pos.today, pos.shopee, db.sale, db.kho, db.ship, db.nhanvien, db.tables, hr.people, hr.attendance, hr.schedule, hr.leave, hr.contracts, hr.payroll, ops.today)
+## admin — Admin (25 màn, khóa dữ liệu: hr.people, hr.attendance, hr.schedule, ops.today)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
@@ -113,7 +113,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/ship/loi-cua-toi` | Lỗi & phạt của tôi | `src/departments/ship/screens/0079-loi-cua-toi.js` |
 | `/ship/quy-trinh-quy-dinh` | Quy trình & Quy định | `src/departments/ship/screens/0084-quy-trinh-quy-dinh.js` |
 
-## giamdoc — Giám đốc (25 màn, khóa dữ liệu: pos.today, pos.shopee, db.sale, db.kho, db.ship, db.nhanvien, db.tables, hr.people, hr.attendance, hr.schedule, hr.leave, hr.contracts, hr.payroll, ops.today)
+## giamdoc — Giám đốc (25 màn, khóa dữ liệu: hr.people, hr.attendance, hr.schedule, ops.today)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
@@ -197,7 +197,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/thungan/luong-kin-van-hanh` | Luồng kín vận hành | `(màn sinh lúc chạy từ component demo)` |
 | `/thungan/quy-trinh-quy-dinh` | Quy trình & Quy định | `src/departments/thu-ngan/screens/0272-quy-trinh-quy-dinh.js` |
 
-## quantri — Quản trị & Tối ưu (13 màn, khóa dữ liệu: ops.today, pos.today, pos.shopee, db.tables, db.sale, db.kho, db.ship, db.nhanvien, hr.people, hr.attendance, hr.schedule, hr.notifications, hr.reminders, hr.errors, inbox.pages, sheets.tabs, drive.files, shopee.shop)
+## quantri — Quản trị & Tối ưu (13 màn, khóa dữ liệu: ops.today, hr.people, hr.attendance, hr.schedule)
 
 | Route | Màn | File định nghĩa |
 |---|---|---|

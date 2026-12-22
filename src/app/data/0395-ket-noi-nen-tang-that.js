@@ -127,7 +127,7 @@
     if(typeof renderPreservingScroll==="function")renderPreservingScroll();
     else renderScreen({preserve:true});
     if(message&&typeof toast==="function")toast("ok",message);
-    if(window.vitotReloadData)window.vitotReloadData();
+    if(window.vitotReloadData)window.vitotReloadData("connections");
   }
   function busyModal(on,text){
     ["modalOk","modalCancel"].forEach(function(id){
