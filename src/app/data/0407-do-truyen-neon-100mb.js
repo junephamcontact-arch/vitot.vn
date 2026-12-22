@@ -70,7 +70,13 @@
           +'<div><dt>Tổng</dt><dd>'+fmtBytes(cur.total)+'</dd></div>'
           +'<div><dt>Số truy vấn</dt><dd>'+Number(cur.queries||0).toLocaleString("vi-VN")+'</dd></div>'
           +'<div><dt>Trung bình/lượt</dt><dd>'+fmtBytes(cur.avgBytes)+'</dd></div>'
-          +'<div><dt>Lỗi</dt><dd>'+Number(cur.errors||0).toLocaleString("vi-VN")+'</dd></div>'
+          +'<div><dt>'+esc(cur.errorsScope||"Lỗi trong kỳ")+'</dt><dd>'
+          +Number(cur.errorsCurrent!=null?cur.errorsCurrent:cur.errors||0).toLocaleString("vi-VN")
+          +(Number(cur.errorsAccumulated||0)>0
+            ?' <small>(tích lũy trước cắt Kho-2: '
+              +Number(cur.errorsAccumulated).toLocaleString("vi-VN")+')</small>'
+            :"")
+          +'</dd></div>'
           +'<div><dt>Bản ghi lưu trữ</dt><dd>'+Number((g.storage||{}).records||0).toLocaleString("vi-VN")+'</dd></div>'
           +'<div><dt>Bảng dữ liệu</dt><dd>'+Number((g.storage||{}).tables||0).toLocaleString("vi-VN")+'</dd></div>'
           +'</dl>'

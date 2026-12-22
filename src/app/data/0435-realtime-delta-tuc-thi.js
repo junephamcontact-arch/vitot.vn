@@ -136,22 +136,41 @@
           .indexOf(d)>=0&&/giam-sat|van-don|ship/.test(sc));
     return false;
   }
+  function khoSummaryJob(){
+    /* v31: delta đổi 1 phiếu/tồn/ngưỡng/đề xuất phải cập nhật
+       mọi màn — summary một nguồn/một mốc vẽ lại thẻ, khối
+       lượng việc, Admin home, sổ Kho. */
+    return typeof window.vitotKhoSummaryRefresh==="function"
+      ?Promise.resolve(window.vitotKhoSummaryRefresh(true))
+      :Promise.resolve();
+  }
   function callHook(scope){
     var fn=null,arg;
-    if(scope==="weigh"){fn=window.vitotLoadWeighNeon;}
+    if(scope==="weigh"){
+      var wjobs=[];
+      if(typeof window.vitotLoadWeighNeon==="function")
+        wjobs.push(Promise.resolve(window.vitotLoadWeighNeon()));
+      wjobs.push(khoSummaryJob());
+      return Promise.all(wjobs);
+    }
     else if(scope==="notifs"){
       fn=window.vitotLoadNotifsNeon;arg=true;}
     else if(scope==="kho"){
       /* v2.221226.5: phiếu/tồn đổi chỉ nạp tồn+phiếu, không kéo
          thêm cấu hình ĐVT/kho/ngưỡng. */
-      return typeof window.vitotReloadKhoStandard==="function"
-        ?Promise.resolve(window.vitotReloadKhoStandard())
-        :Promise.resolve();
+      var kjobs=[khoSummaryJob()];
+      if(typeof window.vitotReloadKhoStandard==="function")
+        kjobs.push(Promise.resolve(window.vitotReloadKhoStandard()));
+      if(typeof window.vitot451ReloadInventory==="function")
+        kjobs.push(Promise.resolve(window.vitot451ReloadInventory()));
+      if(typeof window.vitot451ReloadProposals==="function")
+        kjobs.push(Promise.resolve(window.vitot451ReloadProposals()));
+      return Promise.all(kjobs);
     }
     else if(scope==="kho-config"){
       /* Ngưỡng/thêm kho/ĐVT đổi: chỉ nạp cấu hình + ngưỡng +
          danh sách kho/ĐVT của form, KHÔNG kéo tồn+phiếu. */
-      var cjobs=[];
+      var cjobs=[khoSummaryJob()];
       if(typeof window.vitotLoadKhoConfig==="function")
         cjobs.push(window.vitotLoadKhoConfig(true));
       if(typeof window.vitot451ReloadThresholds==="function")
@@ -202,9 +221,12 @@
         ?Promise.resolve(window.vitotReloadData(scope))
         :Promise.resolve();}
     else if(scope==="people"||scope==="workflow"){
-      return typeof window.vitotReloadData==="function"
-        ?Promise.resolve(window.vitotReloadData(scope))
-        :Promise.resolve();}
+      var pjobs=[];
+      if(typeof window.vitotReloadData==="function")
+        pjobs.push(Promise.resolve(window.vitotReloadData(scope)));
+      /* Đề xuất nhập đi scope workflow: summary phải tươi theo. */
+      if(scope==="workflow")pjobs.push(khoSummaryJob());
+      return Promise.all(pjobs);}
     else if(scope==="ship-monitor"){
       if(!relevant(scope))return Promise.resolve();
       fn=window.vitotLoadShipMonitor97;

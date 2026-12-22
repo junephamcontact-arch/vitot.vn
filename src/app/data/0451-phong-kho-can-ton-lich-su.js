@@ -547,18 +547,13 @@
     return {stock:stock,held:held,avail:avail};
   }
   function invTabsOf(r){
+    /* v31: tab sổ Kho dùng ĐÚNG cờ máy chủ của summary — còn/hết
+       theo tồn app, sắp hết theo ngưỡng ĐVT trên tồn app (không
+       theo khả dụng sau giữ tạm), lệch theo cờ mismatch. */
     var q=invQty(r),tabs=["all"];
-    if(q.avail>0) tabs.push("con"); else tabs.push("het");
-    var thr=INV.thresholds
-      ?INV.thresholds[norm(r.unit||"")]:null;
-    /* Sắp hết chỉ theo ngưỡng ĐVT đã đặt; chưa đặt thì không
-       sản phẩm nào vào tab này. */
-    if((thr&&q.avail>0&&q.avail<=thr.threshold)
-        ||r.lowStock===true)
-      tabs.push("sap-het");
-    if(r.mismatch===true
-        ||(r.posStock!=null&&r.diff!=null&&num(r.diff)!==0))
-      tabs.push("lech");
+    if(q.stock>0) tabs.push("con"); else tabs.push("het");
+    if(r.lowStock===true) tabs.push("sap-het");
+    if(r.mismatch===true) tabs.push("lech");
     return tabs;
   }
   function invCard(r,idx){
@@ -613,6 +608,14 @@
     rows.forEach(function(r){
       invTabsOf(r).forEach(function(t){counts[t]++;});
     });
+    /* v31: số trên tab lấy summary chung khi đã có mốc máy chủ,
+       khớp thẻ Admin/trang chủ Kho tại cùng asOf. */
+    if(window.vitotKhoSummaryCounts){
+      var sc=window.vitotKhoSummaryCounts();
+      if(sc&&sc.asOf){ counts.all=sc.total; counts.con=sc.available;
+        counts["sap-het"]=sc.lowStock; counts.het=sc.outStock;
+        counts.lech=sc.mismatch; }
+    }
     var q=norm(INV.q);
     var shown=rows.map(function(r,i){return {r:r,i:i};})
       .filter(function(x){

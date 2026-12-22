@@ -64,7 +64,10 @@ function neonTrack(c, sent, received, ms, error, query) {
   if (String(neonFeatureCtx.getStore() || '').startsWith('__')) return;
   const dept = neonGroupKey(c); if (!dept) return;
   const day = neonDayKey();
-  const feature = neonFeatureCtx.getStore() || 'Tải dữ liệu màn';
+  const rawFeature = neonFeatureCtx.getStore() || 'Tải dữ liệu màn';
+  /* v31: mốc epoch Kho-2 — số đo mới mang tiền tố để tách lỗi kỳ
+     hiện tại sau cắt khỏi lỗi tích lũy trước cắt, không xóa lịch sử. */
+  const feature = dept === 'kho' ? 'Kho-2 · ' + rawFeature : rawFeature;
   const key = day + '|' + dept + '|' + feature;
   let b = neonBuckets.get(key);
   if (!b) { b = { day, dept, feature, sent:0, received:0, queries:0, errors:0, ms:0 };
@@ -206,11 +209,16 @@ async function neonTransferReport(req) {
       const received = mine.reduce((a,r)=>a+r.received,0);
       const queries = mine.reduce((a,r)=>a+r.queries,0);
       const byFeature = {};
-      mine.forEach(r => { byFeature[r.feature] = (byFeature[r.feature]||0) + r.sent + r.received; });
+      mine.forEach(r => { const name = String(r.feature).replace(/^Kho-2 · /, '');
+        byFeature[name] = (byFeature[name]||0) + r.sent + r.received; });
       const ranked = Object.entries(byFeature).sort((a,b)=>b[1]-a[1]);
       const top = ranked[0] || null;
+      const isCur = r => dept !== 'kho' || String(r.feature).startsWith('Kho-2 · ');
+      const errorsCurrent = mine.filter(isCur).reduce((a,r)=>a+r.errors,0);
+      const errorsAccumulated = mine.filter(r=>!isCur(r)).reduce((a,r)=>a+r.errors,0);
       return { sent, received, total:sent+received, queries,
-        errors:mine.reduce((a,r)=>a+r.errors,0),
+        errors:errorsCurrent, errorsCurrent, errorsAccumulated,
+        errorsScope:dept==='kho' ? 'Lỗi kỳ hiện tại sau cắt Kho-2' : 'Lỗi trong kỳ',
         avgBytes:queries ? Math.round((sent+received)/queries) : 0,
         topFeature:top ? { name:top[0], bytes:top[1] } : null,
         topFeatures:ranked.slice(0,3).map(([name,bytes]) => ({ name, bytes })) };

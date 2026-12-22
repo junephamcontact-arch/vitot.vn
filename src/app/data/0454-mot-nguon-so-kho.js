@@ -1,0 +1,152 @@
+/* ============================================================
+   v2.221226.31 — MỘT NGUỒN SỐ KHO, MỘT MỐC THỜI GIAN.
+   Gốc lệch 16:42 22/12: thẻ trên đếm phiếu cân từ state, biểu đồ
+   khối lượng việc parse DOM lúc KPI còn 0; cảnh báo tồn mỗi màn
+   một định nghĩa (100 dòng đầu min=0 / hết hàng trộn đã bán chưa
+   trừ / sắp hết theo ngưỡng); lệch tồn 0 vì diff không được map;
+   đề xuất 0 vì state.khoSuggests chưa nạp; Admin ghi cứng lệch 1.
+   Nay mọi màn đọc summary máy chủ /api/kho/summary (asOf + rev
+   chung): phiếu cân chờ, cảnh báo tồn = hết ∪ sắp hết ∪ lệch,
+   lệch tồn, đề xuất chờ duyệt. Delta weigh/kho/kho-config/
+   workflow làm tươi summary một lượt rồi vẽ lại — thẻ, khối
+   lượng việc, Admin home, sổ Kho cùng một số, cùng một mốc.
+   ============================================================ */
+(function(){
+  "use strict";
+  var summary=null, flight=null, loadedAt=0;
+  function num(v){ var n=Number(v); return isFinite(n)?n:0; }
+  /* Dự phòng khi summary chưa về: tính từ state bằng ĐÚNG định
+     nghĩa máy chủ (cờ outStock/lowStock/mismatch trên từng dòng),
+     không dùng min=0 hay book-real như trước. */
+  function fallback(){
+    var inv=(window.state&&state.inventory)||[];
+    var out=0,low=0,mis=0,alert=0;
+    inv.forEach(function(r){
+      var o=r.outStock===true||num(r.qty!=null?r.qty:r.stock)<=0;
+      var l=r.lowStock===true;
+      var m=r.mismatch===true||(r.diff!=null&&num(r.diff)!==0);
+      if(o)out++; if(l)low++; if(m)mis++; if(o||l||m)alert++;
+    });
+    var weigh=0;
+    ((window.state&&state.weighTickets)||[]).forEach(function(t){
+      if((t.lines||[]).some(function(l){return l.st==="cho";}))weigh++;
+    });
+    var prop=0;
+    ((window.state&&state.khoSuggests)||[]).forEach(function(g){
+      if(g.status==="Chờ duyệt"||g.status==="pending")prop++;
+    });
+    return {asOf:"",rev:"fallback",weighWaiting:weigh,
+      stockAlerts:alert,lowStock:low,outStock:out,mismatch:mis,
+      proposalsPending:prop,total:inv.length,
+      available:inv.filter(function(r){return num(r.qty!=null?r.qty:r.stock)>0;}).length};
+  }
+  function counts(){ return summary||fallback(); }
+  function applySummary(d){
+    if(!d||typeof d!=="object")return counts();
+    summary={asOf:String(d.asOf||""),rev:String(d.rev||""),
+      weighWaiting:num(d.weighWaiting),stockAlerts:num(d.stockAlerts),
+      lowStock:num(d.lowStock),outStock:num(d.outStock),
+      mismatch:num(d.mismatch),proposalsPending:num(d.proposalsPending),
+      total:num(d.total),available:num(d.available),heldQty:num(d.heldQty)};
+    loadedAt=Date.now();
+    return summary;
+  }
+  function relevant(){
+    var d=window.state&&state.dept, r=window.state&&state.route;
+    return d==="kho"||d==="admin"||d==="giam-doc"||d==="quan-tri"
+      ||/kho|vh-kho/.test(String(r||""));
+  }
+  function refresh(force){
+    if(flight)return flight;
+    if(!force&&summary&&Date.now()-loadedAt<15000)
+      return Promise.resolve(summary);
+    if(!window.vitotApiFetch)return Promise.resolve(counts());
+    if(!(document.body&&document.body.classList.contains("authed")))
+      return Promise.resolve(counts());
+    flight=window.vitotApiFetch("/api/legacy/kho/summary")
+      .then(function(d){
+        var before=summary&&summary.rev;
+        var s=applySummary(d);
+        if(relevant()&&s.rev!==before
+          &&typeof renderPreservingScroll==="function")
+          renderPreservingScroll();
+        return s;
+      })
+      .catch(function(){ return counts(); })
+      .then(function(s){ flight=null; return s; });
+    return flight;
+  }
+  window.vitotKhoSummaryCounts=counts;
+  window.vitotKhoSummaryRefresh=refresh;
+  window.__vtKhoSummaryTest={fallback:fallback,applySummary:applySummary,
+    counts:counts};
+
+  /* Thẻ tổng quan Kho (DEPT_HOME) + việc/ngoại lệ cùng summary. */
+  function metrics(){
+    var c=counts();
+    return [
+      ["scale","Phiếu cân chờ",c.weighWaiting+" <small>phiếu</small>","warn"],
+      ["box","Cảnh báo tồn",c.stockAlerts+" <small>mặt hàng</small>","warn"],
+      ["alert","Lệch tồn",c.mismatch+" <small>mặt hàng</small>","warn"],
+      ["in","Đề xuất nhập chờ",
+        c.proposalsPending+" <small>đề xuất</small>","warn"],
+      ["check","Đã xác nhận chờ Kho",
+        (window.SNAP?num(SNAP.xacNhan):0)+" <small>đơn</small>"]
+    ];
+  }
+  if(window.DEPT_HOME&&DEPT_HOME.kho){
+    DEPT_HOME.kho.metrics=metrics;
+    DEPT_HOME.kho.viec=function(){ var c=counts(); return [
+      ["Cân hàng chờ",c.weighWaiting+" phiếu","can-hang"],
+      ["Xử lí cảnh báo tồn",c.stockAlerts+" mặt hàng","ton-kho"],
+      ["Duyệt đề xuất nhập",c.proposalsPending+" đề xuất","de-xuat-nhap"]
+    ];};
+    DEPT_HOME.kho.ngoai=function(){ var c=counts(); return [
+      ["Lệch tồn so POS",c.mismatch+" mặt hàng","ton-kho"]
+    ];};
+  }
+  /* Danh sách cảnh báo tồn: cùng cờ định nghĩa với summary. */
+  if(typeof window.invAlerts==="function"||true){
+    window.invAlerts=function(){
+      return ((window.state&&state.inventory)||[])
+        .filter(function(r){ return r.stockAlert===true
+          ||r.outStock===true||r.lowStock===true||r.mismatch===true; })
+        .map(function(r){
+          var kind=r.outStock?"out":(r.lowStock?"low":"mismatch");
+          return Object.assign({},r,{kind:kind,
+            label:kind==="out"?"Hết hàng":kind==="low"?"Sắp hết":"Lệch tồn"});
+        });
+    };
+  }
+  /* Admin home: khối Kho thay số cứng bằng summary chung. */
+  if(typeof window.adminDeptBlocks==="function"){
+    var origBlocks=window.adminDeptBlocks;
+    window.adminDeptBlocks=function(){
+      var blocks=origBlocks();
+      var c=counts();
+      (blocks||[]).forEach(function(b){
+        if(b&&b.dept==="kho"){
+          b.metrics=[
+            ["Phiếu cân chờ",c.weighWaiting+" phiếu"],
+            ["Cảnh báo tồn",c.stockAlerts+" mặt hàng"],
+            ["Lệch tồn",c.mismatch+" mặt hàng"],
+            ["Đề xuất chờ duyệt",c.proposalsPending+" đề xuất"]
+          ];
+          b.note="Hết "+c.outStock+" · Sắp hết "+c.lowStock
+            +" · Lệch "+c.mismatch+" mặt hàng";
+          b.status=c.stockAlerts>0?"warn":"ok";
+          b.statusText=c.stockAlerts>0
+            ?c.stockAlerts+" cảnh báo tồn":"Tồn ổn";
+        }
+      });
+      return blocks;
+    };
+  }
+  /* Nạp summary khi vào màn liên quan; delta gọi refresh(true)
+     từ 0435. Kiểm tra nhẹ mỗi lần đổi route qua sự kiện click
+     điều hướng sẵn có — không polling riêng. */
+  document.addEventListener("click",function(){
+    setTimeout(function(){ if(relevant())refresh(false); },0);
+  },true);
+  setTimeout(function(){ if(relevant())refresh(false); },800);
+})();

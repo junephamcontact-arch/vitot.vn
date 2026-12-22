@@ -69,18 +69,36 @@
   function loadKhoStandard(){
     if(khoLoadFlight)return khoLoadFlight;
     khoLoadFlight=Promise.all([
-      window.vitotApiFetch("/api/legacy/kho/inventory?compact=1&size=100")
-        .then(function(j){
-          if(j&&Array.isArray(j.rows)){
-            window.__vtKhoInventoryApiLoaded=true;
-            state.inventory=j.rows.map(function(r){
-              return {prod:r.name||"",unit:r.unit||"",
-                qty:r.actualStock!=null?r.actualStock:r.stock,
-                book:r.stock,real:r.actualStock!=null?r.actualStock:r.stock,
-                diff:r.diff||0,min:0,checkedBy:"",checkTime:"",
-                warehouse:r.warehouse||"",
-                code:r.sampleCode||r.code||r.sku||"",history:[]};});}
-        }).catch(function(){}),
+      /* v31: nạp ĐỦ trang tồn (trước chỉ 100 dòng đầu) và mang cờ
+         outStock/lowStock/mismatch/stockAlert của máy chủ — mọi
+         màn đếm cùng định nghĩa, qty là tồn app (không trộn tồn
+         thực tế đã bán chưa trừ vào cảnh báo). */
+      (function(){
+        var all=[],page=1;
+        function step(){
+          return window.vitotApiFetch(
+            "/api/legacy/kho/inventory?compact=1&size=100&page="+page)
+            .then(function(j){
+              var rows=(j&&Array.isArray(j.rows))?j.rows:[];
+              all=all.concat(rows);
+              if(rows.length===100&&page<20
+                &&(!j.total||all.length<j.total)){page++;return step();}
+              window.__vtKhoInventoryApiLoaded=true;
+              state.inventory=all.map(function(r){
+                return {prod:r.name||"",unit:r.unit||"",
+                  qty:r.stock,book:r.stock,
+                  real:r.actualStock!=null?r.actualStock:r.stock,
+                  diff:r.diff,min:r.threshold||0,threshold:r.threshold,
+                  outStock:r.outStock===true,lowStock:r.lowStock===true,
+                  mismatch:r.mismatch===true,
+                  stockAlert:r.stockAlert===true,
+                  posStock:r.posStock,checkedBy:"",checkTime:"",
+                  warehouse:r.warehouse||"",
+                  code:r.sampleCode||r.code||r.sku||"",history:[]};});
+            });
+        }
+        return step();
+      })().catch(function(){}),
       window.vitotApiFetch("/api/legacy/kho/slips?page=1&size=100")
         .then(function(j){
           var slips=j&&(Array.isArray(j.slips)?j.slips

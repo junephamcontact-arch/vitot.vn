@@ -186,6 +186,15 @@
       });
   }
   function homeCounts(){
+    /* v31: trang chủ Kho đọc summary một nguồn/một mốc chung
+       với Admin/sổ Kho/biểu đồ, không cache riêng 30 giây. */
+    if(window.vitotKhoSummaryCounts){
+      if(window.vitotKhoSummaryRefresh)
+        window.vitotKhoSummaryRefresh(false);
+      var c=window.vitotKhoSummaryCounts();
+      return {weigh:c.weighWaiting,low:c.lowStock,
+        mismatch:c.mismatch,alerts:c.stockAlerts};
+    }
     loadInventoryCounts(false);
     var weigh=(state.weighTickets||[]).filter(function(t){
       return (t.lines||[]).some(function(l){

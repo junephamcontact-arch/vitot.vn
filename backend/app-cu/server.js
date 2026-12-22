@@ -712,7 +712,8 @@ function neonBytes(v) {
 function neonTrack(dept, sent, received, ms, error) {
   try {
     const day = neonDayKey();
-    const feature = neonFeatureCtx.getStore() || 'Nền / đồng bộ';
+    const rawFeature = neonFeatureCtx.getStore() || 'Nền / đồng bộ';
+    const feature = dept === 'kho' ? 'Kho-2 · ' + rawFeature : rawFeature; /* v31 epoch Kho-2 */
     const key = day + '|' + dept + '|' + feature;
     let b = neonBuckets.get(key);
     if (!b) { b = { day, dept, feature, sent: 0, received: 0, queries: 0, errors: 0, ms: 0 };
@@ -8486,6 +8487,100 @@ function posComparisonCalc(entries, q) {
   return { rows: filtered, mismatchCount, totalRows };
 }
 
+/* v2.221226.31: MỘT nguồn số Kho cho mọi màn. Định nghĩa duy nhất:
+   - Vũ trụ tồn: dòng sổ Kho đã từng nhập hoặc có thành phẩm chế biến
+     (fromInbound || processIn > 0), gộp theo kho + mã canon + tên.
+   - Sắp hết: ngưỡng ĐVT đã đặt và 0 < tồn app <= ngưỡng (chưa đặt
+     ngưỡng = không sắp hết, không mặc định).
+   - Hết hàng: tồn app <= 0. Lệch tồn: có tồn POS và POS - app != 0.
+   - Cảnh báo tồn: hợp (union) hết hàng ∪ sắp hết ∪ lệch tồn, đếm
+     mỗi dòng một lần. Thẻ con dùng đúng thành phần của hợp này.
+   Inventory/dashboard/summary cùng gọi hàm này, cùng mốc asOf. */
+async function khoInventoryRows() {
+  const canon = buildCanon();
+  const entries = computeLedger();
+  const undMap = soldUndeductedByName();
+  let unitThresholds = [];
+  try { unitThresholds = await khoThresholdsDb(); } catch (e) { console.error('Đọc ngưỡng sắp hết lỗi:', e.message); }
+  const thMap = new Map(unitThresholds.map(x => [normUnitKey(x.unit), x.threshold]));
+  const heldMap = await khoHeldQtyMap();
+  const byKey = new Map();
+  for (const i of posItemsPreferred()) {
+    const label = productLabel(i, null);
+    const c = canon.get(i.sampleCode || i.sku) || i.sampleCode || i.sku || '';
+    if (!c && !label) continue;
+    const k = (i.warehouse || '') + '\u0001' + c + '\u0002' + normProdName(label);
+    let r = byKey.get(k);
+    if (!r) { r = { warehouse: i.warehouse || '', code: c, name: dispProdName(label), unit: i.unit || '', stock: 0, totalIn: 0, totalOut: 0, processIn: 0, fromInbound: false, posStock: 0, sku: '', sampleCode: '', category: i.category || '', posActive: i.posActive !== false, posStatus: i.posStatus || (i.posActive === false ? 'Không hoạt động' : 'Hoạt động') }; byKey.set(k, r); }
+    r.posStock = round3(r.posStock + (Number(i.stock) || 0));
+    if (i.sku && !r.sku) r.sku = i.sku;
+    if (i.sampleCode && !r.sampleCode) r.sampleCode = i.sampleCode;
+  }
+  for (const e of entries) {
+    const k = e.warehouse + '\u0001' + e.code + '\u0002' + normProdName(e.name);
+    let r = byKey.get(k);
+    if (!r) { r = { warehouse: e.warehouse, code: e.code, name: e.name, unit: '', stock: 0, totalIn: 0, totalOut: 0, processIn: 0, fromInbound: false, posStock: null, sku: '', sampleCode: '', category: '', posActive: null, posStatus: 'Chưa có trên POS' }; byKey.set(k, r); }
+    r.stock = e.stock; r.totalIn = e.totalIn; r.totalOut = e.totalOut; r.processIn = e.processIn; r.fromInbound = e.fromInbound;
+    r.name = e.name; if (e.unit) r.unit = e.unit;
+    const codes = resolveProdCodes(e.code, e.name, e.warehouse);
+    if (!r.sku) r.sku = codes.sku;
+    if (!r.sampleCode) r.sampleCode = codes.sampleCode;
+  }
+  const rows = [...byKey.values()].map(r => {
+    const und = undMap.get(normProdName(r.name)) || 0;
+    const heldQty = heldMap.get(entryKeyOf(r.warehouse, r.code, r.name)) || 0;
+    const threshold = khoThresholdOf(thMap, r.unit);
+    const appQty = r.stock, posQty = r.posStock;
+    const outStock = appQty <= 0;
+    const lowStock = threshold != null && appQty > 0 && appQty <= threshold;
+    const mismatch = posQty != null && round3(posQty - appQty) !== 0;
+    return { ...r, qty: appQty, appQty, posQty, soldTodayUndeducted: und,
+      actualStock: round3(r.stock - und), heldQty, availableQty: round3(r.stock - heldQty),
+      threshold, outStock, lowStock, mismatch,
+      stockAlert: outStock || lowStock || mismatch,
+      diff: posQty == null ? null : round3(posQty - appQty) };
+  }).filter(r => r.fromInbound || r.processIn > 0);
+  return { rows, entries, unitThresholds, heldMap };
+}
+function khoInventoryCounts(rows) {
+  return { all: rows.length,
+    available: rows.filter(r => r.stock > 0).length,
+    out: rows.filter(r => r.outStock).length,
+    low: rows.filter(r => r.lowStock).length,
+    lowStock: rows.filter(r => r.lowStock).length,
+    mismatch: rows.filter(r => r.mismatch).length,
+    stockAlerts: rows.filter(r => r.stockAlert).length };
+}
+/* Số tổng Kho một mốc: phiếu cân chờ + tồn + đề xuất chờ duyệt
+   đọc trong cùng lượt, asOf chung cho mọi thẻ/màn. */
+async function khoSummaryCounts() {
+  const asOf = new Date().toISOString();
+  const inv = await khoInventoryRows();
+  const counts = khoInventoryCounts(inv.rows);
+  let weighWaiting = 0, proposalsPending = 0;
+  if (deptEnvConfigured('kho')) {
+    await dbEnsureWeighSchema();
+    await dbEnsureKhoProposalsSchema();
+    const wr = await dbQuery(
+      `SELECT COUNT(DISTINCT r.id) AS c FROM weigh_requests r
+        JOIN weigh_lines l ON l.request_id = r.id
+       WHERE r.deleted_ms = 0 AND r.cancelled_ms = 0 AND l.status = 'waiting'`, [], 'kho');
+    weighWaiting = Number(wr.rows[0].c) || 0;
+    const pr = await dbQuery(
+      "SELECT COUNT(*) AS c FROM kho_proposals WHERE status = 'pending'", [], 'kho');
+    proposalsPending = Number(pr.rows[0].c) || 0;
+  }
+  const heldQty = round3([...inv.heldMap.values()].reduce((a, x) => a + x, 0));
+  const out = { asOf, weighWaiting, proposalsPending, heldQty,
+    total: counts.all, available: counts.available, outStock: counts.out,
+    lowStock: counts.lowStock, mismatch: counts.mismatch,
+    stockAlerts: counts.stockAlerts,
+    posUpdatedAt: khoPosCatalog().updatedAt, error: state.khoTablesError || '' };
+  out.rev = [out.weighWaiting, out.stockAlerts, out.lowStock, out.outStock,
+    out.mismatch, out.proposalsPending, out.total].join('-');
+  return out;
+}
+
 /* ================= TỔNG HỢP DASHBOARD ADMIN (v1.291126.18) =================
    Chỉ tính cho tài khoản Admin ở /api/dashboard, từ ĐÚNG các nguồn các màn
    nghiệp vụ đang dùng (state đã nạp bởi loadKho / loadAll / kho Sale và sổ
@@ -11191,9 +11286,17 @@ function decryptPinValue(stored) {
   return '';
 }
 function isPinEncrypted(stored) { return String(stored || '').trim().startsWith(PIN_ENC_PREFIX); }
-/* PIN đặt/cấp mới v105: mã hóa hai chiều; thiếu bí mật env thì băm
-   scrypt dự phòng, tuyệt đối không lưu rõ. */
-async function storePinValue(pin) { return encryptPinValue(pin) || hashPinValue(pin); }
+/* June chốt 16:47 22/12/2026 v32: mã đăng nhập lưu thẳng số xuống
+   Neon, không mã hóa hai chiều. PIN cũ pinenc/scrypt chuyển đổi một
+   lần khi giải mã được hoặc đăng nhập thành công. */
+async function storePinValue(pin) { return normalizePlainPin(pin); }
+function plainPinValue(stored) {
+  const v = String(stored || '').trim();
+  if (!v) return '';
+  if (isPinEncrypted(v)) return decryptPinValue(v);
+  if (looksLikePinHash(v)) return '';
+  return normalizePlainPin(v);
+}
 function pinInputCandidates(input) {
   const i = String(input == null ? '' : input).trim();
   const out = [i];
@@ -11256,7 +11359,12 @@ async function findStaffByPin(pin, preferredId) {
      quét hết như cũ. */
   const rank = s => (preferredId && s.id === preferredId ? 0 : isPinEncrypted(s.pin) ? 1 : isPinHash(s.pin) ? 3 : 2);
   active.sort((a, b) => rank(a) - rank(b));
-  return pinScanFirst(active, s => pinMatches(s.pin, pin));
+  const hit = await pinScanFirst(active, s => pinMatches(s.pin, pin));
+  if (hit && looksLikePinHash(hit.pin)) {
+    hit.pin = normalizePlainPin(pin);
+    persistStaffPin(hit).catch(e => console.error('[pin-plain] Chuyển PIN cũ sang lưu thẳng lỗi:', e.message));
+  }
+  return hit;
 }
 /* PIN ứng viên đã có người dùng chưa: verify băm từng tài khoản (trừ
    excludeId) + PIN tạm đang chờ/đã dùng của người khác. */
@@ -11271,13 +11379,13 @@ async function pinInUse(pin, excludeId) {
 /* Trạng thái PIN hiển thị cho bảng Nhân sự — KHÔNG kèm giá trị/băm. */
 function staffPinStatus(s) {
   const tr = pinTempRecord(s.id);
-  const tempViewable = !!(tr && isPinEncrypted(tr.hash) && decryptPinValue(tr.hash));
+  const tempViewable = !!(tr && plainPinValue(tr.hash));
   if (tr && tr.status === 'used') return { pinStatus: 'PIN tạm đã dùng', tempPinExpiresAt: Number(tr.expiresAt) || 0, pinViewable: false, pinKind: 'temp-used' };
   if (tr && tr.status === 'issued' && Number(tr.expiresAt) > Date.now()) return { pinStatus: 'PIN tạm chờ', tempPinExpiresAt: Number(tr.expiresAt) || 0, pinViewable: tempViewable, pinKind: 'temp' };
   if (tr && tr.status === 'issued') return { pinStatus: 'PIN tạm hết hạn', tempPinExpiresAt: Number(tr.expiresAt) || 0, pinViewable: false, pinKind: 'temp-expired' };
   const has = !!String(s.pin || '').trim();
   return { pinStatus: has ? 'Đã đặt' : 'Chưa đặt', tempPinExpiresAt: 0,
-    pinViewable: !!(has && isPinEncrypted(s.pin) && decryptPinValue(s.pin)), pinKind: has ? 'main' : 'none' };
+    pinViewable: !!(has && plainPinValue(s.pin)), pinKind: has ? 'main' : 'none' };
 }
 /* MIGRATION PIN RÕ → BĂM (v96): chạy mỗi lần nạp nhân sự (khởi động,
    refreshHr, nạp lại khẩn cấp, sau lật nguồn) — idempotent: PIN đã băm
@@ -11291,23 +11399,19 @@ let pinHashMigrationFlight = null;
 function migratePlainStaffPins() {
   if (pinHashMigrationFlight) return pinHashMigrationFlight;
   pinHashMigrationFlight = (async () => {
-    const plain = state.staff.filter(s => {
-      const v = String(s.pin || '').trim();
-      return v && !looksLikePinHash(v);
-    });
+    const plain = state.staff.filter(s => isPinEncrypted(s.pin) && decryptPinValue(s.pin));
     if (!plain.length) return 0;
     let persisted = 0, failed = 0;
     await pinMapBatch(plain, async s => {
-      const hashed = await hashPinValue(s.pin);
-      s.pin = hashed;
+      s.pin = normalizePlainPin(decryptPinValue(s.pin));
       try { await persistStaffPin(s); persisted++; }
-      catch (e) { failed++; console.error('[pin-hash] Ghi băm PIN xuống nguồn bền lỗi (giữ bản băm trong bộ nhớ, thử lại lần nạp sau):', e.message); }
+      catch (e) { failed++; console.error('[pin-plain] Ghi PIN thẳng xuống Neon lỗi (thử lại lần nạp sau):', e.message); }
     });
     /* KHÔNG ghi audit ở đây: migration chạy lúc khởi động/nạp lại đúng
        cửa sổ tự chuyển Nhân viên sang Neon — một dòng NHAT_KY chen vào
        giữa hai lượt đọc đối soát làm lệch audit nguồn/Neon và chặn
        chuyển đổi (hồi quy v393 ghim v96 bắt được). Chỉ log số lượng. */
-    console.log(`[pin-hash] Migration v96: đã băm ${plain.length} PIN rõ (ghi bền ${persisted}${failed ? `, lỗi ghi ${failed}` : ''}); PIN người dùng không đổi.`);
+    console.log(`[pin-plain] Migration v32: đã chuyển ${plain.length} PIN mã hóa sang lưu thẳng (ghi bền ${persisted}${failed ? `, lỗi ghi ${failed}` : ''}); PIN người dùng không đổi.`);
     return plain.length;
   })().finally(() => { pinHashMigrationFlight = null; });
   return pinHashMigrationFlight;
@@ -24486,6 +24590,11 @@ async function adminRevFlows(tk) {
       return send(res, 200, { ok: true, thresholds: await khoThresholdsDb() });
     } catch (e) { return send(res, 400, { error: 'Chưa lưu được ngưỡng sắp hết: ' + e.message }); }
   }
+  if (p === '/api/kho/summary' && method === 'GET') {
+    if (!canKhoApproveU(user) && !needFeature(req, res, 'kho-inventory')) return;
+    await refreshKho(false);
+    return send(res, 200, await khoSummaryCounts(), { etag: true });
+  }
   if (p === '/api/kho/inventory' && method === 'GET') {
     if (!canKhoApproveU(user) && !needFeature(req, res, 'kho-inventory')) return;
     await refreshKho(false); // .81: đệm Kho TTL 25s
@@ -24497,64 +24606,14 @@ async function adminRevFlows(tk) {
        giá trị ngoài tập này quay về 50. */
     const reqSize = parseInt(url.searchParams.get('size') || '50') || 50;
     const size = [30, 50, 100].includes(reqSize) ? reqSize : 50;
-    const canon = buildCanon();
-    const entries = computeLedger();
-    const undMap = soldUndeductedByName();
-    /* 22/12: ngưỡng sắp hết theo ĐVT (chưa đặt = không sắp hết) +
-       giữ tạm cân (heldQty, không hết hạn tự nhả). */
-    let unitThresholds = [];
-    try { unitThresholds = await khoThresholdsDb(); } catch (e) { console.error('Đọc ngưỡng sắp hết lỗi:', e.message); }
-    const thMap = new Map(unitThresholds.map(x => [normUnitKey(x.unit), x.threshold]));
-    const heldMap = await khoHeldQtyMap();
-    /* Vũ trụ sản phẩm = DANH MỤC POS GỘP với biến động phiếu kho
-       theo từng kho: mỗi dòng mang tồn POS (mốc đối chiếu) + tồn sổ theo công thức của app kho
-       (Tồn = Tổng nhập − Tổng xuất từ phiếu đã ghi) + Tồn thực tế = Tồn sổ − đã bán hôm nay
-       chưa trừ. Sản phẩm chỉ có trong sổ kho (không có ở POS) vẫn liệt kê, posStock = null.
-       BẢNG CHÍNH chỉ hiện SẢN PHẨM CỦA KHO (fromInbound — đã từng xuất hiện trong phiếu Nhập):
-       sản phẩm POS chưa nhập kho lần nào KHÔNG hiện ở bảng chính (June chốt 29/11, v1.291126.13);
-       khối Đối chiếu kho POS chính (posCompare) vốn đã lọc fromInbound, giữ nguyên.
-       .101: danh mục POS ở đây đi qua posItemsPreferred() — posStock từng
-       dòng CÙNG NGUỒN với nhãn "POS cập nhật …" trên màn (snapshot tươi).
-       .102: posItemsPreferred chỉ còn snapshot — rỗng thì posStock để
-       trống (null) đúng bản chất, không mượn số backup 01/12 nữa. */
-    const byKey = new Map();
-    for (const i of posItemsPreferred()) {
-      const label = productLabel(i, null);
-      const c = canon.get(i.sampleCode || i.sku) || i.sampleCode || i.sku || '';
-      if (!c && !label) continue;
-      const k = (i.warehouse || '') + '\u0001' + c + '\u0002' + normProdName(label);
-      let r = byKey.get(k);
-      if (!r) { r = { warehouse: i.warehouse || '', code: c, name: dispProdName(label), unit: i.unit || '', stock: 0, totalIn: 0, totalOut: 0, processIn: 0, fromInbound: false, posStock: 0, sku: '', sampleCode: '', category: i.category || '', posActive: i.posActive !== false, posStatus: i.posStatus || (i.posActive === false ? 'Không hoạt động' : 'Hoạt động') }; byKey.set(k, r); }
-      r.posStock = round3(r.posStock + (Number(i.stock) || 0));
-      if (i.sku && !r.sku) r.sku = i.sku;
-      if (i.sampleCode && !r.sampleCode) r.sampleCode = i.sampleCode;
-    }
-    for (const e of entries) {
-      const k = e.warehouse + '\u0001' + e.code + '\u0002' + normProdName(e.name);
-      let r = byKey.get(k);
-      if (!r) { r = { warehouse: e.warehouse, code: e.code, name: e.name, unit: '', stock: 0, totalIn: 0, totalOut: 0, processIn: 0, fromInbound: false, posStock: null, sku: '', sampleCode: '', category: '', posActive: null, posStatus: 'Chưa có trên POS' }; byKey.set(k, r); }
-      r.stock = e.stock; r.totalIn = e.totalIn; r.totalOut = e.totalOut; r.processIn = e.processIn; r.fromInbound = e.fromInbound;
-      r.name = e.name; if (e.unit) r.unit = e.unit;
-      const codes = resolveProdCodes(e.code, e.name, e.warehouse);
-      if (!r.sku) r.sku = codes.sku;
-      if (!r.sampleCode) r.sampleCode = codes.sampleCode;
-    }
-    let rows = [...byKey.values()].map(r => {
-      const und = undMap.get(normProdName(r.name)) || 0;
-      const heldQty = heldMap.get(entryKeyOf(r.warehouse, r.code, r.name)) || 0;
-      const threshold = khoThresholdOf(thMap, r.unit);
-      const appQty = r.stock, posQty = r.posStock;
-      return { ...r, qty: appQty, appQty, posQty, soldTodayUndeducted: und,
-        actualStock: round3(r.stock - und), heldQty, availableQty: round3(r.stock - heldQty),
-        threshold, lowStock: threshold != null && appQty > 0 && appQty <= threshold,
-        mismatch: posQty != null && round3(posQty - appQty) !== 0,
-        diff: posQty == null ? null : round3(posQty - appQty) };
-    }).filter(r => r.fromInbound || r.processIn > 0);
+    /* v31: một nguồn số — khoInventoryRows dùng chung inventory/
+       dashboard/summary, không định nghĩa lại tại endpoint. */
+    const inv = await khoInventoryRows();
+    const entries = inv.entries, unitThresholds = inv.unitThresholds;
+    const rows = inv.rows;
     const warehouses = [...new Set([...rows.map(r => r.warehouse), ...state.khoSlips.map(s => s.warehouse)].filter(Boolean))];
     const inWh = wh ? rows.filter(r => r.warehouse === wh) : rows;
-    const counts = { all: inWh.length, available: inWh.filter(r => r.stock > 0).length, out: inWh.filter(r => r.stock <= 0).length,
-      low: inWh.filter(r => r.lowStock).length, lowStock: inWh.filter(r => r.lowStock).length,
-      mismatch: inWh.filter(r => r.mismatch).length };
+    const counts = khoInventoryCounts(inWh);
     const summary = warehouseSummary(entries.filter(e => (e.fromInbound || e.processIn > 0) && (!wh || e.warehouse === wh)));
     let filtered = inWh;
     if (filter === 'available') filtered = filtered.filter(r => r.stock > 0);
@@ -24574,7 +24633,7 @@ async function adminRevFlows(tk) {
           warehouse: r.warehouse, code: r.code, name: r.name, unit: r.unit,
           stock: r.stock, qty: r.qty, appQty: r.appQty, posQty: r.posQty,
           actualStock: r.actualStock, heldQty: r.heldQty, availableQty: r.availableQty,
-          threshold: r.threshold, lowStock: r.lowStock, mismatch: r.mismatch,
+          threshold: r.threshold, lowStock: r.lowStock, outStock: r.outStock, mismatch: r.mismatch, stockAlert: r.stockAlert,
           posStock: r.posStock, diff: r.diff,
           sku: r.sku, sampleCode: r.sampleCode, posActive: r.posActive, posStatus: r.posStatus
         })),
@@ -24902,16 +24961,12 @@ async function adminRevFlows(tk) {
           if (!l.v2 || l.sameUnit) { cYIn += l.inputQty || 0; cYFin += fin; }
         }
       }
-      let cThresholds = [];
-      try { cThresholds = await khoThresholdsDb(); } catch (e) { /* không ngưỡng */ }
-      const cThMap = new Map(cThresholds.map(x => [normUnitKey(x.unit), x.threshold]));
-      const cLedger = computeLedger().filter(e => e.fromInbound || e.processIn > 0);
-      const cLow = cLedger.filter(e => { const th = khoThresholdOf(cThMap, e.unit); return th != null && e.stock > 0 && e.stock <= th; }).length;
-      const cHeldMap = await khoHeldQtyMap();
-      const cHeldQty = round3([...cHeldMap.values()].reduce((a, x) => a + x, 0));
-      const cMismatch = posItemsPreferred().length ? posComparison(cLedger.filter(e => e.fromInbound), '', 'dash').mismatchCount : 0;
+      /* v31: dashboard compact dùng đúng summary một nguồn/một mốc. */
+      const cSum = await khoSummaryCounts();
+      const cThresholds = await khoThresholdsDb().catch(() => []);
       return send(res, 200, {
-        counts, lowStockCount: cLow, mismatchCount: cMismatch, heldQty: cHeldQty, thresholds: cThresholds,
+        counts, summary: cSum, lowStockCount: cSum.lowStock, mismatchCount: cSum.mismatch,
+        stockAlertCount: cSum.stockAlerts, heldQty: cSum.heldQty, thresholds: cThresholds,
         process: { input: round3(cIn), finished: round3(cFin), batches: cBatches,
           yieldPct: cYIn ? +(cYFin / cYIn * 100).toFixed(1) : null },
         posUpdatedAt: khoPosCatalog().updatedAt, error: state.khoTablesError
@@ -33652,11 +33707,14 @@ async function adminRevFlows(tk) {
     /* June chốt 17/12/2026: modal PIN nhân viên bỏ ô PIN Admin; vẫn chỉ Admin tuyệt đối + audit, không log giá trị PIN. */
     const st = staffPinStatus(target);
     let pin = '', kind = st.pinKind;
-    if (kind === 'temp') pin = decryptPinValue((pinTempRecord(target.id) || {}).hash);
-    else if (kind === 'main') pin = decryptPinValue(target.pin);
+    if (kind === 'temp') pin = plainPinValue((pinTempRecord(target.id) || {}).hash);
+    else if (kind === 'main') {
+      pin = plainPinValue(target.pin);
+      if (pin && isPinEncrypted(target.pin)) { target.pin = pin; persistStaffPin(target).catch(() => {}); }
+    }
     if (!pin) {
       recordAudit(user.name, 'Xem PIN nhân viên', `PIN của ${target.name} (${target.boPhan}) chưa xem lại được (${st.pinStatus})`, clientIp(req));
-      return send(res, 409, { error: 'PIN hiện tại được đặt trước bản mã hóa hai chiều nên không xem lại được. Hãy cấp PIN tạm hoặc đặt PIN mới, từ đó Admin xem lại được.', pinStatus: st.pinStatus, pinViewable: false });
+      return send(res, 409, { error: 'PIN cũ dạng băm một chiều không xem lại được. Nhân viên đăng nhập một lần hoặc Admin đặt PIN mới, từ đó lưu thẳng xem lại được.', pinStatus: st.pinStatus, pinViewable: false });
     }
     recordAudit(user.name, 'Xem PIN nhân viên', `Đã xem ${kind === 'temp' ? 'PIN tạm' : 'PIN'} của ${target.name} (${target.boPhan})`, clientIp(req));
     return send(res, 200, { ok: true, pin, kind, pinStatus: st.pinStatus, expiresAt: st.tempPinExpiresAt || 0, hideAfterSeconds: 10 });
