@@ -109,20 +109,33 @@
        giây/lượt rơi 404 và hộp hàng chờ không bao giờ hiện. */
     window.vitotApiFetch("/api/legacy/vandon/pos-queue").then(function(j){
       loading=false;
-      var rows=((j&&j.pending)||[]).filter(function(r){
-        return r.queueStatus==="pending-vandon"||[6,5,15].indexOf(Number(r.outcomeStatus))>=0;
-      });
+      /* v23: hiện cả pending cũ trước v18 để Vận đơn xử lí tay
+         từng dòng, kèm tuổi chờ; không tự ghi bù nền. */
+      var rows=((j&&j.pending)||[]).slice();
       if(!rows.length||document.getElementById("vtVandonOutcomeQueue48"))return;
       var box=document.createElement("section");
       box.id="vtVandonOutcomeQueue48";
       box.className="card";
       box.style.cssText="margin:12px 0;padding:12px";
-      box.innerHTML='<h3 style="margin:0 0 8px">Chờ Vận đơn xử lí Hủy/Hoàn trên POS ('+rows.length+')</h3>'
+      var oldRows=rows.filter(function(r){return r.queueStatus==="pending";});
+      box.innerHTML='<h3 style="margin:0 0 8px">Chờ Vận đơn xử lí trên POS ('+rows.length
+        +(oldRows.length?' · pending cũ '+oldRows.length:"")+')</h3>'
         +rows.map(function(r){
+          var isOld=r.queueStatus==="pending";
+          var age=Number(r.ageMin)||0;
+          var ageTxt=age>=1440?Math.round(age/1440)+" ngày":age>=60?Math.round(age/60)+" giờ":age+" phút";
           return '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--border,#dfe8df)">'
             +'<div><b>Đơn '+esc48(r.orderId)+'</b> · '+esc48(r.outcomeLabel||"")+' · Ship '+esc48(r.shipName||"")
-            +(r.outcomeReason?'<div>'+esc48(r.outcomeReason)+'</div>':"")+'</div>'
-            +'<button type="button" class="btn primary sm" data-vandon-write48="'+esc48(r.id)+'">Xử lí POS</button></div>';
+            +' · chờ '+esc48(ageTxt)+(isOld?' · pending cũ':"")
+            +(r.outcomeReason?'<div>'+esc48(r.outcomeReason)+'</div>':"")
+            +(r.lastError?'<div>'+esc48(r.lastError)+'</div>':"")
+            +(isOld?'<input type="text" placeholder="Lý do đã xử lí" data-vandon-note48="'+esc48(r.id)+'" style="margin-top:6px;max-width:260px">':"")
+            +'</div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">'
+            +(isOld
+              ?'<button type="button" class="btn primary sm" data-vandon-retry48="'+esc48(r.id)+'">Ghi lại POS</button>'
+               +'<button type="button" class="btn gray sm" data-vandon-close48="'+esc48(r.id)+'">Đã xử lí</button>'
+              :'<button type="button" class="btn primary sm" data-vandon-write48="'+esc48(r.id)+'">Xử lí POS</button>')
+            +'</div></div>';
         }).join("");
       host.insertBefore(box,host.firstChild);
       box.querySelectorAll("[data-vandon-write48]").forEach(function(btn){
@@ -138,6 +151,37 @@
             if(typeof toast==="function")toast("err",(e&&e.message)||"Chưa xử lí được POS");
           });
         });
+      });
+      function resolveOld(btn,action){
+        var id=btn.getAttribute(action==="retry-write"
+          ?"data-vandon-retry48":"data-vandon-close48");
+        var noteEl=box.querySelector('[data-vandon-note48="'+id+'"]');
+        var note=noteEl?String(noteEl.value||"").trim():"";
+        if(action==="close"&&!note){
+          if(typeof toast==="function")toast("err","Ghi lý do đã xử lí trước");
+          if(noteEl)noteEl.focus();
+          return;
+        }
+        var row=btn.closest("div");
+        box.querySelectorAll("button").forEach(function(b){
+          if(b.closest("div")===row)b.disabled=true;});
+        btn.textContent="Đang xử lí…";
+        window.vitotApiFetch("/api/legacy/vandon/pos-queue/resolve",
+          {id:Number(id),action:action,note:note})
+        .then(function(){
+          if(typeof toast==="function")toast("ok","Đã xử lí dòng hàng chờ");
+          box.remove();lastAt=0;mount();
+        }).catch(function(e){
+          box.querySelectorAll("button").forEach(function(b){b.disabled=false;});
+          btn.textContent=action==="retry-write"?"Ghi lại POS":"Đã xử lí";
+          if(typeof toast==="function")toast("err",(e&&e.message)||"Chưa xử lí được");
+        });
+      }
+      box.querySelectorAll("[data-vandon-retry48]").forEach(function(btn){
+        btn.addEventListener("click",function(){resolveOld(btn,"retry-write");});
+      });
+      box.querySelectorAll("[data-vandon-close48]").forEach(function(btn){
+        btn.addEventListener("click",function(){resolveOld(btn,"close");});
       });
     }).catch(function(){loading=false;});
   }

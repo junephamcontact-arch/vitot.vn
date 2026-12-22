@@ -520,6 +520,43 @@
         .indexOf(state.screen)<0)return;
     load(currentPeriod());
   },5000); /* đệm số liệu 20 giây, tick 1 giây chỉ tốn pin */
+  /* v23 panel đo lag Ship trong màn Giám sát sẵn có. */
+  var lagLastAt=0;
+  function mountLag(){
+    if(["giam-sat-ship","van-don-giam-sat"].indexOf(state.screen)<0)return;
+    if(Date.now()-lagLastAt<30000)return;
+    var host=document.getElementById("content")||document.querySelector("main");
+    if(!host||!window.vitotApiFetch)return;
+    lagLastAt=Date.now();
+    window.vitotApiFetch("/api/legacy/vandon/ship-lag").then(function(j){
+      var lag=(j&&j.lag)||{};
+      var labels={pool:"Mở hồ",claim:"Giữ",unclaim:"Hủy giữ",
+        confirm:"Đã nhận",outcome:"Hủy/Hoàn",scan:"Quét"};
+      var rows=Object.keys(labels).filter(function(k){return lag[k];})
+        .map(function(k){
+          var x=lag[k];
+          return '<div class="row"><div class="r-main"><b>'+labels[k]
+            +'</b><div class="c-sub">Trung vị '+(x.medianMs==null?"—":x.medianMs+"ms")
+            +' · gần nhất '+(x.lastMs==null?"—":x.lastMs+"ms")
+            +' · '+x.count+' mẫu'+(x.failCount?' · lỗi '+x.failCount:"")
+            +'</div></div></div>';
+        }).join("");
+      var box=document.getElementById("vtShipLag23");
+      if(!rows){if(box)box.remove();return;}
+      if(!box){
+        box=document.createElement("section");
+        box.id="vtShipLag23";box.className="card";
+        box.style.cssText="margin:12px 0;padding:12px";
+        host.appendChild(box);
+      }
+      box.innerHTML='<h3 style="margin:0 0 8px">Độ trễ Ship</h3>'+rows;
+    }).catch(function(){});
+  }
+  setInterval(function(){
+    if(document.hidden)return;
+    if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;
+    mountLag();
+  },5000);
   window.vitotLoadShipMonitor97=load;
   window.vitotShipMonitorRows97=rowsFor;
 })();

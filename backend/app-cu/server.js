@@ -1558,6 +1558,12 @@ async function dbEnsureShipBillSchema(){
        xong lệch thứ tự không xáo danh sách. Bảng cũ bổ sung cột;
        dòng cũ captured_ms=0 đọc dự phòng created_ms. */
     await dbQuery(`ALTER TABLE ship_bill_photos ADD COLUMN IF NOT EXISTS captured_ms bigint NOT NULL DEFAULT 0`, null, 'ship');
+    /* v23: khóa trùng ảnh theo id máy Ship sinh (IndexedDB) — gửi
+       lại sau timeout/mạng chập trả bản đã lưu, không nhân đôi
+       Drive/bản ghi. */
+    await dbQuery(`ALTER TABLE ship_bill_photos ADD COLUMN IF NOT EXISTS client_photo_id text NOT NULL DEFAULT ''`, null, 'ship');
+    await dbQuery(`CREATE UNIQUE INDEX IF NOT EXISTS ship_bill_photos_client_idx ON ship_bill_photos (ship_id, client_photo_id) WHERE client_photo_id <> ''`, null, 'ship');
+    await dbQuery(`ALTER TABLE ship_bill_photos ADD COLUMN IF NOT EXISTS expired_at text NOT NULL DEFAULT ''`, null, 'ship');
     await dbQuery(`CREATE INDEX IF NOT EXISTS ship_bill_photos_order_idx ON ship_bill_photos (shop_id, pos_order_id, id)`, null, 'ship');
     await dbQuery(`CREATE INDEX IF NOT EXISTS ship_bill_photos_created_idx ON ship_bill_photos (created_ms, id)`, null, 'ship');
     await dbQuery(`CREATE INDEX IF NOT EXISTS ship_bill_photos_captured_idx ON ship_bill_photos (captured_ms, id)`, null, 'ship');
@@ -1569,7 +1575,9 @@ async function dbEnsureShipBillSchema(){
    quá hạn app tự xóa cả file Drive lẫn bản ghi; ship không tự xóa
    được ảnh đã chụp, chỉ Admin xóa. Xóa giữ vết trong nhật ký kiểm
    soát (ai xóa, lúc nào, đơn nào) dù bản ghi ảnh đã mất. */
-const SHIP_BILL_KEEP_DAYS = SHIP_COD_KEEP_DAYS;
+/* v23 June chốt 15:35 22/12/2026: ảnh bill Drive chỉ giữ 3 ngày
+   rồi xóa file, bản ghi đánh dấu hết hạn; COD/đối soát giữ 7 ngày. */
+const SHIP_BILL_KEEP_DAYS = 3;
 async function shipBillDriveDelete(fileId) {
   if (!fileId) return true;
   const token = await driveToken();
@@ -1583,35 +1591,57 @@ async function shipBillDeleteRow(row, actorName, reason) {
   try { recordAudit(actorName, 'Ship POS — xóa ảnh bill backup', `${Number(row.pos_order_id) ? 'Đơn ' + row.pos_order_id : 'Không ghi mã đơn'} · ảnh #${row.id} chụp ${row.created_at_text || ''} · ${reason} · xóa lúc ${nowText()}`); } catch {}
 }
 let shipBillCleanupFlight = null;
-async function shipBillCleanupExpired() {
+async function shipBillCleanupExpired(nowMs) {
   if (shipBillCleanupFlight) return shipBillCleanupFlight;
   const p = (async () => {
-    const win = shipCodWindow();
-    let n = 0;
-    /* Cầu tạm khẩn cấp cũng theo đúng chính sách 5 ngày: xóa file
-       Drive trước, chỉ gỡ khỏi danh sách khi xóa file thành công. */
+    /* v23: quá 3 ngày theo mốc chụp (thiếu thì mốc tải lên) xóa
+       file Drive + đánh dấu bản ghi hết hạn. Không đụng ảnh chưa
+       gửi trên máy Ship (IndexedDB, máy chủ không có) và ảnh đơn
+       còn hàng chờ/xung đột đối soát chưa xong. Lịch nền gọi
+       trong khung 08:00-21:00 qua db4NightQuiet. */
+    const cutoff = (Number(nowMs) || Date.now()) - SHIP_BILL_KEEP_DAYS * 86400000;
+    let n = 0, held = 0;
     try {
       const list = emergencyBillPhotos();
       const keep = [];
       for (const x of list) {
-        const d = isoToBkkDateKey(new Date(Number(x.createdMs) || 0).toISOString()) || parseDateKey(x.at || '');
-        if (d && d < win.from) {
+        const ms = Number(x.capturedMs) || Number(x.createdMs) || 0;
+        if (ms && ms < cutoff) {
           try { await shipBillDriveDelete(x.fileId); n++; }
-          catch (e) { keep.push(x); console.error('[ship-bill] tự xóa ảnh khẩn cấp quá 7 ngày lỗi:', x.id, e.message); }
+          catch (e) { keep.push(x); console.error('[ship-bill] tự xóa ảnh khẩn cấp quá 3 ngày lỗi:', x.id, e.message); }
         } else keep.push(x);
       }
       if (keep.length !== list.length) await emergencyBillPhotosSave(keep);
     } catch (e) { console.error('[ship-bill] quét ảnh khẩn cấp lỗi:', e.message); }
-    if (!dbConfigured('ship')) return n;
-    await dbEnsureShipBillSchema();
-    const rows = (await dbQuery('SELECT * FROM ship_bill_photos WHERE created_ms>0 ORDER BY id LIMIT 1000', [], 'ship')).rows
-      .filter(row => {
-        const d = isoToBkkDateKey(new Date(Number(row.created_ms) || 0).toISOString()) || parseDateKey(row.created_at_text || '');
-        return !!d && d < win.from;
-      }).slice(0, 200);
-    for (const row of rows) {
-      try { await shipBillDeleteRow(row, 'Hệ thống', `tự xóa ngoài cửa sổ ${SHIP_BILL_KEEP_DAYS} ngày đối soát COD (${win.from} → ${win.to})`); n++; }
-      catch (e) { console.error('[ship-bill] tự xóa ảnh quá 7 ngày lỗi:', row.id, e.message); }
+    if (dbConfigured('ship')) {
+      await dbEnsureShipBillSchema();
+      const rows = (await dbQuery(
+        `SELECT * FROM ship_bill_photos
+          WHERE COALESCE(expired_at,'') = '' AND file_id <> ''
+            AND COALESCE(NULLIF(captured_ms,0), created_ms) > 0
+            AND COALESCE(NULLIF(captured_ms,0), created_ms) < $1
+          ORDER BY id LIMIT 200`, [cutoff], 'ship')).rows;
+      for (const row of rows) {
+        try {
+          if (Number(row.pos_order_id) > 0 && dbConfigured()) {
+            await shipHistEnsureReady().catch(() => {});
+            const open = (await dbQuery(
+              `SELECT id FROM ship_order_history
+                WHERE shop_id=$1 AND pos_order_id=$2
+                  AND pos_queue_status IN ('pending','conflict','pending-vandon')
+                LIMIT 1`, [Number(row.shop_id) || 0, Number(row.pos_order_id)])).rows[0];
+            if (open) { held++; continue; }
+          }
+          await shipBillDriveDelete(row.file_id);
+          await dbQuery(`UPDATE ship_bill_photos SET expired_at=$2, file_id='', photo_url='' WHERE id=$1`,
+            [row.id, new Date().toISOString()], 'ship');
+          n++;
+        } catch (e) { console.error('[ship-bill] tự xóa ảnh quá 3 ngày lỗi:', row.id, e.message); }
+      }
+    }
+    if (n || held) {
+      try { recordAudit('Hệ thống', 'Dọn ảnh bill Drive quá 3 ngày',
+        `Đã xóa ${n} ảnh Drive quá ${SHIP_BILL_KEEP_DAYS} ngày, đánh dấu bản ghi hết hạn · giữ ${held} ảnh đơn còn đối soát chưa xong · COD/đối soát vẫn giữ ${SHIP_COD_KEEP_DAYS} ngày`); } catch {}
     }
     return n;
   })();
@@ -19643,11 +19673,12 @@ async function shipPosQueueLists() {
   };
 }
 async function shipPosQueueSummary() {
-  const out = { pending: 0, conflicts: 0, oldestAgeMin: 0, oldestOrderId: null, alertLevel: 0, pendingCod: 0 };
+  const out = { pending: 0, oldPending: 0, conflicts: 0, oldestAgeMin: 0, oldestOrderId: null, alertLevel: 0, pendingCod: 0 };
   if (!dbConfigured()) return out;
   try {
     const { pending, conflicts } = await shipPosQueueLists();
     out.pending = pending.length;
+    out.oldPending = pending.filter(x => x.queueStatus === 'pending').length;
     out.conflicts = conflicts.length;
     if (pending.length) {
       const oldest = pending.reduce((a, b) => (b.ageMin > a.ageMin ? b : a), pending[0]);
@@ -19666,11 +19697,54 @@ async function shipPosQueueSummary() {
      chỉ đóng mục xung đột kèm ghi chú người xử lí.
    - revert: huỷ kết quả trong app theo POS — sổ sửa về trạng thái
      POS thật, số liệu đếm lại theo đó, giữ dấu vết sửa + người sửa. */
-async function shipPosQueueResolve({ id, action, note, actor }) {
+const shipPosQueueResolveInFlight = new Set();
+const shipLagSamples = {}; /* v23 mẫu lag Ship trong RAM */
+async function shipPosQueueResolve(args) {
+  const lockId = Number(args && args.id) || 0;
+  if (shipPosQueueResolveInFlight.has(lockId)) {
+    const e = new Error('Dòng này đang được xử lí, chờ lượt hiện tại xong.');
+    e.status = 409; throw e;
+  }
+  shipPosQueueResolveInFlight.add(lockId);
+  try { return await shipPosQueueResolveLocked(args); }
+  finally { shipPosQueueResolveInFlight.delete(lockId); }
+}
+async function shipPosQueueResolveLocked({ id, action, note, actor }) {
   await shipHistEnsureReady();
   const row = (await dbQuery('SELECT * FROM ship_order_history WHERE id = $1', [Number(id)])).rows[0];
   if (!row) { const e = new Error('Không tìm thấy dòng hàng chờ này.'); e.status = 404; throw e; }
-  if (!['conflict','pending-vandon'].includes(String(row.pos_queue_status || ''))) { const e = new Error('Đơn này không còn ở hàng chờ Vận đơn/xung đột.'); e.status = 400; throw e; }
+  /* v23: pending cũ trước v18 (vòng ghi bù nền đã tắt) xử lí tay
+     từng dòng: ghi lại thẳng POS một lượt khi Vận đơn bấm, hoặc
+     đóng kèm lý do bắt buộc. Không tự ghi bù nền. */
+  if (!['pending','conflict','pending-vandon'].includes(String(row.pos_queue_status || ''))) { const e = new Error('Đơn này không còn ở hàng chờ Vận đơn/xung đột.'); e.status = 400; throw e; }
+  if (action === 'retry-write') {
+    if (String(row.pos_queue_status) !== 'pending') { const e = new Error('Chỉ dòng pending cũ mới ghi lại POS theo cách này.'); e.status = 400; throw e; }
+    recordAudit(actor ? actor.name : '', 'Hàng chờ cũ — Vận đơn bấm ghi lại POS',
+      `Đơn ${row.pos_order_id} (shop ${row.shop_id}) · ship ${row.ship_name || row.ship_id} · kết quả: ${POS_QUEUE_OUTCOME_LABELS[Number(row.pos_queue_outcome_status)] || 'Đang giữ'} · ghi bằng Key Ship riêng, một lượt tay, không ghi bù nền`, '');
+    try {
+      const result = await shipPosQueueReplayRow(row);
+      const fresh = (await dbQuery('SELECT * FROM ship_order_history WHERE id = $1', [Number(id)])).rows[0] || row;
+      if (String(fresh.pos_queue_status || '') === 'pending') {
+        const e = new Error('Chưa ghi được POS, dòng vẫn chờ xử lí tay.');
+        e.status = 502; throw e;
+      }
+      await shipHistPatch(row.id, { pos_queue_resolved_at: new Date().toISOString(),
+        pos_queue_resolved_by_name: actor ? actor.name : '',
+        pos_queue_resolve_note: ('Ghi lại POS tay: ' + result + (note ? ' · ' + note : '')).slice(0, 500) }).catch(() => {});
+      return (await dbQuery('SELECT * FROM ship_order_history WHERE id = $1', [Number(id)])).rows[0] || fresh;
+    } catch (e) {
+      if (e && e.queueRetry) {
+        await shipHistPatch(row.id, { pos_queue_last_error: String(e.message || '').slice(0, 500),
+          pos_queue_attempts: Number(row.pos_queue_attempts || 0) + 1 }).catch(() => {});
+        const err = new Error('Chưa ghi được POS, thử lại sau.'); err.status = 502; throw err;
+      }
+      throw e;
+    }
+  }
+  if (String(row.pos_queue_status) === 'pending' && action === 'close' && !String(note || '').trim()) {
+    const e = new Error('Đóng dòng pending cũ phải ghi lý do đã xử lí.');
+    e.status = 400; throw e;
+  }
   const at = new Date().toISOString();
   const base = {
     pos_queue_status: 'done', pos_queue_done_at: at,
@@ -29361,6 +29435,21 @@ async function adminRevFlows(tk) {
       'Nguyễn Gia Bảo', 'Nguyễn Xuân Hoàng'];
     const norm = x => String(x || '').trim().replace(/\s+/g, ' ').toLowerCase();
     const ships = [];
+    /* v23: mốc hồ 8/9 theo key đọc hồ để so tầm nhìn từng key Ship
+       (đơn partner rỗng key thường hay bị POS giấu). Chỉ đếm số,
+       không trả mã đơn/khách. */
+    let readerPool = null;
+    try {
+      const rk = shipPoolReaderKey();
+      if (rk) {
+        const [c8, c9] = await Promise.all([
+          fetchShipPosOrders(rk, POS_SHOP_VITOT, POS_ST_PACKING, { maxPages: 2 }),
+          fetchShipPosOrders(rk, POS_SHOP_VITOT, POS_ST_WAITING, { maxPages: 2 })]);
+        readerPool = { packing: c8.length, waiting: c9.length,
+          partnerEmpty: c8.concat(c9).filter(c => !String(c.partnerName || '').trim()).length,
+          readerName: shipPoolReaderPub().shipName || '' };
+      }
+    } catch { readerPool = null; }
     for (const name of wanted) {
       const target = state.staff.find(x => norm(x.name) === norm(name)
         && String(x.dept || x.boPhan || '').toLowerCase().includes('ship'))
@@ -29393,12 +29482,31 @@ async function adminRevFlows(tk) {
           if (ps === 'full') full++; else if (ps === 'masked') masked++;
         }
         const phonePermission = full > 0 ? 'full' : (masked > 0 ? 'masked' : 'unknown');
+        /* v23 tầm nhìn hồ 8/9 của chính key Ship này. */
+        let pool = null;
+        try {
+          const [p8, p9] = await Promise.all([
+            fetchShipPosOrders(entry.apiKey, shopId, POS_ST_PACKING, { maxPages: 2 }),
+            fetchShipPosOrders(entry.apiKey, shopId, POS_ST_WAITING, { maxPages: 2 })]);
+          pool = { packing: p8.length, waiting: p9.length,
+            partnerEmpty: p8.concat(p9).filter(c => !String(c.partnerName || '').trim()).length };
+          if (readerPool) {
+            pool.readerPacking = readerPool.packing;
+            pool.readerWaiting = readerPool.waiting;
+            pool.missing = Math.max(0, readerPool.packing - pool.packing)
+              + Math.max(0, readerPool.waiting - pool.waiting);
+            pool.poolOk = pool.missing === 0;
+          }
+        } catch { pool = null; }
         ships.push({ name: target.name, staffId: target.id, hasKey: true,
-          decryptOk: true, posOk: true, shopId, phonePermission,
+          decryptOk: true, posOk: true, shopId, phonePermission, pool,
           message: 'Đọc được đơn shop ' + shopId + ' · '
             + (phonePermission === 'full' ? 'SĐT khách đầy đủ'
               : phonePermission === 'masked' ? 'POS đang che SĐT khách'
-              : 'chưa đủ đơn mẫu để kết luận quyền SĐT') + '.' });
+              : 'chưa đủ đơn mẫu để kết luận quyền SĐT')
+            + (pool ? ' · Hồ 8/9 thấy ' + pool.packing + '/' + pool.waiting + ' đơn'
+              + (pool.missing ? ', thiếu ' + pool.missing + ' so key đọc hồ — cần cấp quyền xem tất cả đơn' : ', đủ so key đọc hồ')
+              : ' · Chưa đo được hồ 8/9') + '.' });
       } catch (e) {
         ships.push({ name: target.name, staffId: target.id, hasKey: true,
           decryptOk: true, posOk: false, shopId,
@@ -29412,7 +29520,7 @@ async function adminRevFlows(tk) {
         : 'đọc POS lỗi')).join('; ')
       + ' (chỉ đọc POS, không ghi giá trị key/4 số cuối/SĐT khách)');
     return send(res, 200, { ok: true, checkedAt: nowFull(),
-      okCount: ships.filter(x => x.posOk).length, ships });
+      okCount: ships.filter(x => x.posOk).length, readerPool, ships });
   }
   /* v98 KHÔI PHỤC KEY THỦ CÔNG (Admin): cùng cơ chế tự động lúc khởi
      động/mở Nhân sự — bù từ Sheet CAI_DAT cũ + Neon cũ, chỉ chỗ thiếu. */
@@ -30129,6 +30237,33 @@ async function adminRevFlows(tk) {
      bấm, tuổi chờ, COD/phí tạm tính để đối soát/bổ sung tay. Đóng
      xung đột chỉ Vận đơn (canAct 'vandon', Admin gồm trong đó) và
      không bao giờ ghi đè trạng thái POS. */
+  /* v23 đo lag Ship: mẫu nhẹ client gửi (hành động + ms, không
+     mã đơn/khách/SĐT), giữ vòng 200 mẫu/hành động trong RAM,
+     Admin/Vận đơn xem trung vị + gần nhất ở Giám sát Ship. */
+  if (p === '/api/ship-pos/lag-sample' && method === 'POST') {
+    const b = await readBody(req).catch(() => ({}));
+    const action = ['pool','claim','unclaim','confirm','outcome','scan'].includes(String(b.action || '')) ? String(b.action) : '';
+    const ms = Math.round(Number(b.ms));
+    if (!action || !Number.isFinite(ms) || ms < 0 || ms > 120000)
+      return send(res, 400, { error: 'Mẫu đo không hợp lệ.' });
+    shipLagSamples[action] = shipLagSamples[action] || [];
+    shipLagSamples[action].push({ ms, at: Date.now(), ok: b.ok !== false });
+    if (shipLagSamples[action].length > 200) shipLagSamples[action].splice(0, shipLagSamples[action].length - 200);
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/vandon/ship-lag' && method === 'GET') {
+    if (!canAct(user, 'vandon') && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Vận đơn/Admin xem đo lag Ship.' });
+    const out = {};
+    for (const [action, list] of Object.entries(shipLagSamples)) {
+      const sorted = list.map(x => x.ms).sort((a, b2) => a - b2);
+      out[action] = { count: list.length,
+        medianMs: sorted.length ? sorted[Math.floor(sorted.length / 2)] : null,
+        lastMs: list.length ? list[list.length - 1].ms : null,
+        lastAt: list.length ? new Date(list[list.length - 1].at).toISOString() : '',
+        failCount: list.filter(x => !x.ok).length };
+    }
+    return send(res, 200, { ok: true, lag: out });
+  }
   if (p === '/api/vandon/pos-queue' && method === 'GET') {
     if (!needFeature(req, res, 'ship-history')) return;
     if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, pending: [], conflicts: [] });
@@ -31908,7 +32043,7 @@ async function adminRevFlows(tk) {
     if (!dbConfigured('ship') && !emergencyActive('ship')) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
     const rawMime = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
     const isRaw = ['image/jpeg', 'image/png', 'image/webp'].includes(rawMime);
-    const b = isRaw ? { orderId: url.searchParams.get('orderId') || '', proof: url.searchParams.get('proof') === '1', capturedMs: url.searchParams.get('capturedMs') || '' } : await readBody(req);
+    const b = isRaw ? { orderId: url.searchParams.get('orderId') || '', proof: url.searchParams.get('proof') === '1', capturedMs: url.searchParams.get('capturedMs') || '', clientPhotoId: url.searchParams.get('clientPhotoId') || '' } : await readBody(req);
     /* v2.201226.50: mốc chụp do máy Ship gửi (lúc bấm chụp/chọn
        ảnh). Kẹp trong cửa sổ giữ ảnh 7 ngày + lệch đồng hồ 5 phút;
        ngoài khoảng thì lấy giờ máy chủ, không tin mốc vô lí. */
@@ -31930,6 +32065,18 @@ async function adminRevFlows(tk) {
       buf = Buffer.from(m[2], 'base64');
     }
     if (!buf.length || buf.length > 2.5*1024*1024) return send(res, 400, { error: 'Ảnh rỗng hoặc quá lớn (tối đa 2,5MB).' });
+    /* v23 khóa trùng theo id ảnh máy Ship (IndexedDB): lượt gửi lại
+       sau timeout trả bản đã lưu, không tải Drive lần hai. */
+    const clientPhotoId = String(b.clientPhotoId || '').trim().slice(0, 80);
+    if (clientPhotoId && dbConfigured('ship') && !emergencyActive('ship')) {
+      await dbEnsureShipBillSchema();
+      const dup = (await dbQuery('SELECT id,shop_id,pos_order_id,file_id,photo_url,created_ms,captured_ms FROM ship_bill_photos WHERE ship_id=$1 AND client_photo_id=$2 LIMIT 1', [String(user.id), clientPhotoId], 'ship')).rows[0];
+      if (dup) return send(res, 200, { ok: true, already: true, id: Number(dup.id), orderId: Number(dup.pos_order_id), fileId: dup.file_id, url: dup.photo_url, createdMs: Number(dup.created_ms) || 0, capturedMs: Number(dup.captured_ms) || 0, proofConfirmed: false, proofPending: false });
+    }
+    if (clientPhotoId && emergencyActive('ship')) {
+      const dup0 = emergencyBillPhotos().find(x => x.clientPhotoId === clientPhotoId && String(x.shipId) === String(user.id));
+      if (dup0) return send(res, 200, { ok: true, already: true, id: Number(dup0.id), orderId: Number(dup0.orderId), fileId: dup0.fileId, url: dup0.url, createdMs: Number(dup0.createdMs) || 0, capturedMs: Number(dup0.capturedMs) || 0, proofConfirmed: false, proofPending: false });
+    }
     /* v3.59 + v2.201226.8: ảnh từ thẻ Đơn của tôi (proof:true) là
        ảnh cầm hàng cho đơn giữ bằng nút. Chụp xong nút đã mở ngay
        qua proof-captured; lượt tải này chỉ gắn ảnh Drive vào claim/
@@ -32003,14 +32150,22 @@ async function adminRevFlows(tk) {
       if (emergencyActive('ship')) {
         ins = { id: createdMs };
         const list = emergencyBillPhotos();
-        list.unshift({ id: createdMs, shopId, orderId, shipId: user.id, shipName: user.name, fileId: up.id, url: up.webViewLink, createdMs, capturedMs, at: nowText() });
+        list.unshift({ id: createdMs, shopId, orderId, shipId: user.id, shipName: user.name, fileId: up.id, url: up.webViewLink, createdMs, capturedMs, clientPhotoId, at: nowText() });
         list.sort((a, b2) => (Number(b2.capturedMs) || Number(b2.createdMs) || 0) - (Number(a.capturedMs) || Number(a.createdMs) || 0));
         await emergencyBillPhotosSave(list);
         await emergencyShipRecord({ action: reserveHeld ? 'proof' : 'bill', shopId, orderId, user, card: proofCard, note: 'Ảnh: ' + up.webViewLink }).catch(() => {});
       } else {
         await dbEnsureShipBillSchema();
-        ins = (await dbQuery(`INSERT INTO ship_bill_photos (shop_id,pos_order_id,ship_id,ship_name,file_id,photo_url,created_ms,created_at_text,captured_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-          [shopId, orderId, user.id, user.name, up.id, up.webViewLink, createdMs, nowText(), capturedMs])).rows[0];
+        try {
+          ins = (await dbQuery(`INSERT INTO ship_bill_photos (shop_id,pos_order_id,ship_id,ship_name,file_id,photo_url,created_ms,created_at_text,captured_ms,client_photo_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+            [shopId, orderId, user.id, user.name, up.id, up.webViewLink, createdMs, nowText(), capturedMs, clientPhotoId])).rows[0];
+        } catch (eIns) {
+          if (clientPhotoId && String(eIns.code || '') === '23505') {
+            const dup = (await dbQuery('SELECT id,pos_order_id,file_id,photo_url,created_ms,captured_ms FROM ship_bill_photos WHERE ship_id=$1 AND client_photo_id=$2 LIMIT 1', [String(user.id), clientPhotoId], 'ship')).rows[0];
+            if (dup) return send(res, 200, { ok: true, already: true, id: Number(dup.id), orderId: Number(dup.pos_order_id), fileId: dup.file_id, url: dup.photo_url, createdMs: Number(dup.created_ms) || 0, capturedMs: Number(dup.captured_ms) || 0, proofConfirmed: false, proofPending: false });
+          }
+          throw eIns;
+        }
       }
       let proofConfirmed = false, pickedAt = held ? String(held.pickedAt || '') : String((proofPendingRow && proofPendingRow.picked_at) || '');
       const needsProofAttach = (reserveHeld || !!proofPendingRow)
@@ -32062,8 +32217,8 @@ async function adminRevFlows(tk) {
     const where = [], args = [];
     if (!isAdmin(user)) { args.push(user.id); where.push(`ship_id=$${args.length}`); }
     if (orderId > 0) { args.push(orderId); where.push(`pos_order_id=$${args.length}`); }
-    const rows = (await dbQuery(`SELECT id,shop_id,pos_order_id,ship_id,ship_name,file_id,photo_url,created_ms,created_at_text,captured_ms FROM ship_bill_photos${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY COALESCE(NULLIF(captured_ms,0),created_ms) DESC, id DESC LIMIT 500`, args, 'ship')).rows
-      .filter(r => shipCodDateInWindow(isoToBkkDateKey(new Date(Number(r.created_ms) || 0).toISOString()) || parseDateKey(r.created_at_text || '')));
+    const rows = (await dbQuery(`SELECT id,shop_id,pos_order_id,ship_id,ship_name,file_id,photo_url,created_ms,created_at_text,captured_ms,expired_at FROM ship_bill_photos${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY COALESCE(NULLIF(captured_ms,0),created_ms) DESC, id DESC LIMIT 500`, args, 'ship')).rows
+      .filter(r => !String(r.expired_at || '') && (Number(r.captured_ms) || Number(r.created_ms) || 0) >= Date.now() - SHIP_BILL_KEEP_DAYS * 86400000);
     return send(res, 200, { photos: rows.map(r => ({ id:Number(r.id), orderId:Number(r.pos_order_id), shipId:r.ship_id, shipName:r.ship_name, fileId:r.file_id, url:r.photo_url, createdMs:Number(r.created_ms) || 0, capturedMs:Number(r.captured_ms) || Number(r.created_ms) || 0, at:r.created_at_text, canDelete:isAdmin(user) })),
       window: shipCodWindow(), timezone: TZ }, { etag: true });
   }
@@ -32336,7 +32491,13 @@ async function adminRevFlows(tk) {
       const feeNote = await shipConfirmFeeNoteDirect({ req, user, shopId, orderId, confRow, card: backCard || cur });
       if (!feeNote.ok)
         return send(res, 502, { error: 'Chưa ghi được POS, thử lại sau.', code: 'POS_WRITE_FAILED' });
-      return send(res, 200, { ok: true, orderId, verified });
+      /* v23 ví COD một lần: khóa kết quả theo đơn + sổ dedupe +
+         đối soát upsert theo mã đơn; đáp tách rõ COD thu hộ và
+         phí ship, không trừ phí vào COD. */
+      return send(res, 200, { ok: true, orderId, verified,
+        wallet: { cod: confRow && confRow.cod !== null && confRow.cod !== undefined ? Number(confRow.cod) : (cur.cod ?? null),
+          partnerFee: confRow && confRow.partner_fee !== null && confRow.partner_fee !== undefined ? Number(confRow.partner_fee) : (cur.partnerFee ?? null),
+          countedOnce: true } });
     } catch (e) {
       /* v18: lỗi kết nối POS → 502 ngắn, không ghi nhận ngoại tuyến. */
       if (isPosConnError(e)) {

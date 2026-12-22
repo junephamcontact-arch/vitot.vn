@@ -166,9 +166,10 @@
       +'<div id="shipKeyCheckRows"></div>',"",null);
     api("/api/legacy/staff/pos-key/check-ships",{}).then(function(j){
       var rows=(j.ships||[]).map(function(x){
-        var status=!x.hasKey?"Chưa có key"
+        var status=!x.hasKey?"Chưa có key · chỉ xem"
           :!x.decryptOk?"Có key nhưng không giải mã được"
-          :x.posOk?"Đọc POS đạt":"Có key, đọc POS lỗi";
+          :x.posOk?(x.pool&&x.pool.missing?"Đọc POS đạt · hồ thiếu quyền":"Đọc POS đạt · hồ đủ")
+          :"Có key, đọc POS lỗi";
         var detail=x.error||x.message||"";
         return '<div class="row"><div class="r-main"><b>'+esc(x.name)
           +'</b><div class="c-sub">'+esc(status)

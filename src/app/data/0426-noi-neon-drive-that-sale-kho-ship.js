@@ -14,9 +14,24 @@
    Chưa nối trong đợt này (ghi rõ checklist): chế biến mẻ, đối soát
    chốt phiên, KH cũ, lead MKT, đơn Sale POS, quét QR camera. */
 (function(){
+  /* v23 đo lag Ship: mẫu nhẹ hành động + ms, không mã đơn/khách. */
+  window.vitotShipLag=function(action,ms,ok){
+    if(!window.vitotApiFetch)return;
+    window.vitotApiFetch("/api/legacy/ship-pos/lag-sample",
+      {action:action,ms:Math.round(ms),ok:ok!==false}).catch(function(){});
+  };
   function api(path,body){
     if(!window.vitotApiFetch)return Promise.reject(new Error("Chưa đăng nhập"));
-    return window.vitotApiFetch(path,body||{});
+    var m=String(path||"").match(/\/ship-pos\/(confirm|outcome)$/);
+    if(!m)return window.vitotApiFetch(path,body||{});
+    var t0=Date.now();
+    return window.vitotApiFetch(path,body||{}).then(function(j){
+      window.vitotShipLag(m[1]==="confirm"?"confirm":"outcome",Date.now()-t0,true);
+      return j;
+    },function(e){
+      window.vitotShipLag(m[1]==="confirm"?"confirm":"outcome",Date.now()-t0,false);
+      throw e;
+    });
   }
   function err(e,prefix){
     var m=(e&&e.message)||"Chưa thực hiện được, đã báo Admin";
@@ -184,6 +199,77 @@
      mất mạng/nền lỗi tự gửi lại, không khóa/mất nút.
      Quét trực tiếp không qua đây. */
   var proofPendingJobs={};
+  /* v23 June 15:34: ảnh bill lưu IndexedDB trên máy Ship ngay khi
+     chụp (blob nén + mã đơn + mốc chụp + trạng thái), xem offline,
+     có mạng gửi Drive theo thứ tự chụp, thành công mới xóa tạm,
+     khóa trùng theo id ảnh cả client lẫn máy chủ. */
+  var VT_PHOTO_DB="vitot-ship-photos-v23",VT_PHOTO_STORE="pending";
+  function photoDb(){
+    return new Promise(function(res,rej){
+      if(typeof indexedDB==="undefined"){rej(new Error("Máy không hỗ trợ lưu ảnh tạm"));return;}
+      var rq=indexedDB.open(VT_PHOTO_DB,1);
+      rq.onupgradeneeded=function(){
+        var db=rq.result;
+        if(!db.objectStoreNames.contains(VT_PHOTO_STORE))
+          db.createObjectStore(VT_PHOTO_STORE,{keyPath:"id"});
+      };
+      rq.onsuccess=function(){res(rq.result);};
+      rq.onerror=function(){rej(rq.error||new Error("Không mở được bộ nhớ ảnh"));};
+    });
+  }
+  function photoDbTx(mode,fn){
+    return photoDb().then(function(db){
+      return new Promise(function(res,rej){
+        var tx=db.transaction(VT_PHOTO_STORE,mode);
+        var store=tx.objectStore(VT_PHOTO_STORE);
+        var out;
+        try{out=fn(store);}catch(e){rej(e);return;}
+        tx.oncomplete=function(){db.close();res(out&&out.result!==undefined?out.result:out);};
+        tx.onerror=function(){db.close();rej(tx.error||new Error("Lưu ảnh tạm lỗi"));};
+        tx.onabort=function(){db.close();rej(tx.error||new Error("Lưu ảnh tạm bị hủy"));};
+      });
+    });
+  }
+  function photoDbPut(rec){return photoDbTx("readwrite",function(st){return st.put(rec);});}
+  function photoDbDel(id){return photoDbTx("readwrite",function(st){return st.delete(id);});}
+  function photoDbAll(){
+    return photoDbTx("readonly",function(st){return st.getAll();})
+      .then(function(rows){
+        return (rows||[]).sort(function(a,b){
+          return (Number(a.capturedMs)||0)-(Number(b.capturedMs)||0)
+            ||String(a.id).localeCompare(String(b.id));});
+      });
+  }
+  function photoStorageWarn(){
+    if(!(navigator.storage&&navigator.storage.estimate))return;
+    navigator.storage.estimate().then(function(e){
+      if(e&&e.quota&&e.usage/e.quota>0.85&&typeof toast==="function")
+        toast("err","Bộ nhớ máy gần đầy, ảnh chưa gửi có thể không lưu thêm được");
+    }).catch(function(){});
+  }
+  function unsentPhotoCount(){
+    return Object.keys(proofPendingJobs).length;
+  }
+  function renderUnsentBadge(){
+    var n=unsentPhotoCount();
+    var el=document.getElementById("vtUnsentPhotos");
+    var u=window.VITOT_AUTH_USER||{};
+    if(u.dept!=="ship"||!n){if(el)el.remove();return;}
+    if(!el){
+      el=document.createElement("button");
+      el.id="vtUnsentPhotos";el.type="button";
+      el.style.cssText="position:fixed;right:12px;bottom:84px;z-index:60;"
+        +"border:0;border-radius:999px;padding:8px 12px;"
+        +"background:#1F6B2E;color:#fff;font-size:13px;"
+        +"box-shadow:0 4px 14px rgba(0,0,0,.25)";
+      el.addEventListener("click",function(){
+        window.vitotRetryShipPhotos();
+      });
+      document.body.appendChild(el);
+    }
+    el.textContent=n+" ảnh chưa gửi · Thử lại";
+  }
+  window.vitotUnsentShipPhotos=unsentPhotoCount;
   function proofOnline(){return typeof navigator==="undefined"||navigator.onLine!==false;}
   function proofConnError(e){
     if(!proofOnline())return true;
@@ -244,11 +330,15 @@
     state.shipProofBills=(state.shipProofBills||[])
       .filter(function(b){return b[3]!==key;});
     var entry=[String(code||""),billCaptureText(capturedMs),url||"",
-      key,capturedMs,me.name||"",0];
+      key,capturedMs,me.name||"",0,"Đang lưu"];
     state.shipProofBills.push(entry);sortShipBills();
     return entry;
   }
-  function startShipProofBackground(o,file,capturedMs){
+  var photoSendChain=Promise.resolve();
+  function startShipProofBackground(o,file,capturedMs,opts){
+    opts=opts||{};
+    var photoId=String(opts.photoId||("photo-"+Date.now()+"-"
+      +Math.random().toString(36).slice(2,10)));
     var code=String(o.code);
     var online=proofOnline();
     o.photo=true;o.picked=true;o.proofUploadFailed=false;
@@ -263,12 +353,38 @@
     var localBill=upsertLocalBill(code,capturedMs,
       (typeof URL!=="undefined"&&URL.createObjectURL)
         ?URL.createObjectURL(file):"");
-    var job={file:file,capturedMs:capturedMs,localBill:localBill,
-      signal:null,signalDone:false,upload:null,
+    localBill[7]="Đang lưu";localBill[8]=photoId;
+    var job={file:file,blob:opts.blob||null,photoId:photoId,code:code,
+      capturedMs:capturedMs,localBill:localBill,
+      signal:null,signalDone:!!opts.restored||!!opts.billOnly,upload:null,
       attached:false,connectionLost:!online,uploadFailed:false,
       signalRunning:false,uploadRunning:false,attempt:0,wakes:[]};
-    proofPendingJobs[code]=job;
-    function current(){return proofPendingJobs[code]===job;}
+    if(proofPendingJobs[photoId])return proofPendingJobs[photoId];
+    proofPendingJobs[photoId]=job;
+    renderUnsentBadge();
+    function setPhotoStatus(txt){
+      if(job.localBill)job.localBill[7]=txt;
+      renderUnsentBadge();
+      if(state.screen==="anh-bill")render();
+    }
+    job.setStatus=setPhotoStatus;
+    /* Lưu blob nén vào IndexedDB ngay; lỗi bộ nhớ báo rõ, ảnh
+       vẫn thử gửi trực tiếp trong lượt này. */
+    job.persisted=(job.blob?Promise.resolve(job.blob)
+      :(window.vitotCompressPhoto?window.vitotCompressPhoto(file)
+        :Promise.resolve(file))).then(function(blob){
+        job.blob=blob;
+        return photoDbPut({id:photoId,orderId:Number(code)||0,
+          capturedMs:capturedMs,blob:blob,
+          type:blob.type||file.type||"image/jpeg",
+          status:"pending",attempt:0}).then(function(){
+            photoStorageWarn();return blob;});
+      }).catch(function(e){
+        if(typeof toast==="function")
+          toast("err","Chưa lưu được ảnh vào máy, giữ app mở để gửi");
+        return job.blob||file;
+      });
+    function current(){return proofPendingJobs[photoId]===job;}
     function waitOnlineOr(ms){
       return new Promise(function(res){
         var done=false;
@@ -318,14 +434,13 @@
     var uploadOnce=function(){
       return new Promise(function(res,rej){
         if(!proofOnline()){var e=new Error("Mất kết nối");rej(e);return;}
-        var compress=window.vitotCompressPhoto
-          ?window.vitotCompressPhoto(file):Promise.resolve(file);
-        compress.then(function(blob){
+        job.persisted.then(function(blob){
           var ctl=(typeof AbortController!=="undefined")?new AbortController():null;
           var timer=ctl?setTimeout(function(){ctl.abort();},30000):null;
           return fetch("/api/legacy/ship-pos/bill-photo?orderId="
-            +encodeURIComponent(code)+"&proof=1&capturedMs="
-            +encodeURIComponent(job.capturedMs),{method:"POST",
+            +encodeURIComponent(code)+(opts.billOnly?"":"&proof=1")+"&capturedMs="
+            +encodeURIComponent(job.capturedMs)+"&clientPhotoId="
+            +encodeURIComponent(job.photoId),{method:"POST",
             credentials:"same-origin",
             headers:{"x-vitot-request":"1","Content-Type":blob.type||file.type},
             body:blob,signal:ctl?ctl.signal:undefined})
@@ -358,7 +473,10 @@
           sortShipBills();
         }
         proofUnlock(o,job,j);
-        delete proofPendingJobs[code];
+        setPhotoStatus("Đã lưu");
+        photoDbDel(job.photoId).catch(function(){});
+        delete proofPendingJobs[photoId];
+        renderUnsentBadge();
         toast("ok","Ảnh đơn "+code+" đã lưu");
         render();reloadAll("ship");
         return j;
@@ -371,8 +489,16 @@
              1,5s -> 4s -> 8s -> 15s, không bỏ cuộc sau 3 lần. */
           job.attempt++;
           proofLock(o,job,true);
-          var delays=[1500,4000,8000,15000];
-          return waitOnlineOr(delays[Math.min(job.attempt-1,3)])
+          if(job.attempt>8){
+            job.uploadFailed=true;o.proofUploadFailed=true;
+            setPhotoStatus("Chưa lưu được");
+            if(typeof toast==="function")
+              toast("err","Ảnh đơn "+code+" chưa gửi được, đã lưu trên máy");
+            return null;
+          }
+          setPhotoStatus("Đang lưu");
+          var delays=[1500,4000,8000,15000,30000];
+          return waitOnlineOr(delays[Math.min(job.attempt-1,4)])
             .then(function(){
               if(!current()||job.attached)return null;
               runSignal();
@@ -382,17 +508,29 @@
         /* Lỗi máy chủ không phải mất kết nối: ảnh chờ nền,
            4 nút vẫn dùng được, không bắt chụp/xác nhận lại. */
         job.uploadFailed=true;o.proofUploadFailed=true;
+        setPhotoStatus("Chưa lưu được");
         proofLock(o,job,false);
         o.proofPending=e&&e.code==="SHIP_POS_KEY_REQUIRED"?false:true;
         o.resultReady=Number(o.posStatusCode)===2;o.proofRequired=false;
         toast(e&&e.code==="SHIP_POS_KEY_REQUIRED"?"err":"info",
           e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí.":"Ảnh đơn "+code+" đang chờ lưu nền");
         render();
-        throw e;
+        return null;
       });
     };
+    job.retryNow=function(){
+      if(job.attached||job.uploadRunning)return job.upload;
+      job.attempt=0;job.uploadFailed=false;o.proofUploadFailed=false;
+      setPhotoStatus("Đang lưu");
+      runSignal();
+      job.upload=photoSendChain.then(function(){return uploadLoop();});
+      photoSendChain=job.upload.catch(function(){});
+      return job.upload;
+    };
     runSignal();
-    job.upload=uploadLoop();
+    /* Gửi tuần tự theo thứ tự chụp, một ảnh một lượt. */
+    job.upload=photoSendChain.then(function(){return uploadLoop();});
+    photoSendChain=job.upload.catch(function(){});
     job.upload.catch(function(){});
     return job;
   }
@@ -404,7 +542,7 @@
       Object.keys(proofPendingJobs).forEach(function(code){
         var job=proofPendingJobs[code];
         if(!job||job.attached)return;
-        var o=(typeof findOrder==="function")?findOrder(code):null;
+        var o=(typeof findOrder==="function")?findOrder(job.code||code):null;
         if(o)proofLock(o,job,true);
       });
     });
@@ -415,6 +553,38 @@
       });
     });
   }
+  window.vitotQueueShipPhoto=function(code,file,capturedMs){
+    return startShipProofBackground(
+      {code:String(code||"0"),posStatusCode:0},file,
+      capturedMs||Date.now(),{billOnly:true});
+  };
+  window.vitotRetryShipPhotos=function(){
+    Object.keys(proofPendingJobs).forEach(function(id){
+      var job=proofPendingJobs[id];
+      if(job&&job.retryNow)job.retryNow();
+    });
+    renderUnsentBadge();
+  };
+  /* Mở lại app: ảnh chưa gửi còn trong IndexedDB tự xếp hàng gửi
+     theo thứ tự chụp khi có mạng. */
+  function resumeShipPhotos(){
+    var u=window.VITOT_AUTH_USER||{};
+    if(u.dept!=="ship")return;
+    photoDbAll().then(function(rows){
+      rows.forEach(function(r){
+        if(!r||!r.blob||proofPendingJobs[r.id])return;
+        var code=String(r.orderId||"");
+        var o=(typeof findOrder==="function"&&findOrder(code))
+          ||{code:code,posStatusCode:0};
+        startShipProofBackground(o,r.blob,Number(r.capturedMs)||Date.now(),
+          {photoId:r.id,blob:r.blob,restored:true,billOnly:!Number(r.orderId)});
+      });
+      renderUnsentBadge();
+    }).catch(function(){});
+  }
+  if(window.vitotWhenAuthed)window.vitotWhenAuthed(resumeShipPhotos);
+  setTimeout(resumeShipPhotos,1500);
+  setInterval(renderUnsentBadge,15000);
   function openShipProofPhoto(o){
     if(!o)return;
     var body='<div class="d-row"><span>Khách</span><b>'+esc(o.cust||"")+" · "+esc(o.phone||"")+"</b></div>"

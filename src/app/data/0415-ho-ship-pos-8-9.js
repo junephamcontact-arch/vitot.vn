@@ -444,9 +444,11 @@
     if(fresh)qs.push(force?"fresh=2":"fresh=1");
     if(!force&&poolRev&&lastFullLists&&poolRevOwner===poolCacheKey())
       qs.push("since="+encodeURIComponent(poolRev));
+    var lagT0=Date.now();
     inFlight=window.vitotApiFetch("/api/legacy/ship-pos/orders"
       +(qs.length?"?"+qs.join("&"):""))
       .then(function(j){
+        if(window.vitotShipLag)window.vitotShipLag("pool",Date.now()-lagT0,true);
         if(j&&j.connected===false){
           poolRev="";poolRevOwner="";lastFullLists=null;
           window.__vtShipPoolDiag={connected:false,complete:false,
@@ -460,6 +462,7 @@
         }
         return apply(j);
       }).catch(function(e){
+        if(window.vitotShipLag)window.vitotShipLag("pool",Date.now()-lagT0,false);
         window.__vtShipPoolDiag={connected:false,complete:false,
           error:String(e&&e.message||e).slice(0,180),at:Date.now()};
         if(lastGood&&lastGood.length){
@@ -559,9 +562,11 @@
        nút mở lại cho thử lại. Không hiện thành công lạc quan. */
     if(actionLocks["claim:"+id])return actionLocks["claim:"+id];
     var unlock=lockBtn(el,reserve?"Đang giữ…":"Đang nhận…");
+    var lagT0=Date.now();
     var job=window.vitotApiFetch("/api/legacy/ship-pos/claim",
       {orderId:id,reserve:!!reserve,fromPacking:!!reserve})
       .then(function(j){
+        if(window.vitotShipLag)window.vitotShipLag("claim",Date.now()-lagT0,true);
         loadTombs();delete window.__vtShipUnclaimedIds[String(id)];saveTombs();
         if(j&&j.order){
           var card=mergeOld(mapCard(j.order,"cho",
@@ -624,8 +629,10 @@
         var unlock=lockBtn(document.getElementById("modalOk"),"Đang hủy giữ…");
         var card=(state.orders||[]).filter(function(o){
           return Number(String(o.code||"").replace(/\D/g,""))===id;})[0];
+        var lagT0=Date.now();
         var job=window.vitotApiFetch("/api/legacy/ship-pos/unclaim",{orderId:id})
         .then(function(j){
+          if(window.vitotShipLag)window.vitotShipLag("unclaim",Date.now()-lagT0,true);
           loadTombs();
           window.__vtShipUnclaimedIds[String(id)]={
             ship:old.ship||myName,at:new Date().toISOString()};saveTombs();
@@ -658,6 +665,7 @@
           return true;
         })
         .catch(function(e){
+          if(window.vitotShipLag)window.vitotShipLag("unclaim",Date.now()-lagT0,false);
           toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
             :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
               ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")

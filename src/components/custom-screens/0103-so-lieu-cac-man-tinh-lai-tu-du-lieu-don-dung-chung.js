@@ -1326,7 +1326,7 @@ CUSTOM.shipBills=function(){
      ảnh mẫu cứng từng nối cuối danh sách. */
   var bills=(state.shipProofBills||[]).slice().sort(function(a,b){
     return (Number(b[4])||0)-(Number(a[4])||0);});
-  return '<p class="bill-note">'+ic("clock","xs")+'Ảnh lưu 7 ngày rồi tự xóa · bấm ảnh để xem lớn.</p>'
+  return '<p class="bill-note">'+ic("clock","xs")+'Ảnh Drive lưu 3 ngày rồi tự xóa · bấm ảnh để xem lớn.</p>'
     +'<div class="bill-grid">'+bills.map(function(b){
       var code=b[0]||"Chưa gắn mã", url=b[2]||"", id=b[3]||"";
       var time=b[1]||"Vừa xong";
@@ -1346,7 +1346,7 @@ CUSTOM.shipBills=function(){
       return '<button type="button" class="bill-thumb" data-act="'+act+'" data-arg="'+esc(arg)
         +'" aria-label="Xem ảnh bill '+(b[0]?"đơn "+esc(code):"chưa gắn mã")+', '+esc(time)+'"><span class="bill-img">'
         +(url?'<img src="'+esc(url)+'" alt="Ảnh bill '+(b[0]?"đơn "+esc(code):"chưa gắn mã")+'">':ic("receipt"))
-        +'</span><span class="b-meta"><b>'+esc(code)+'</b><span class="b-time">'+esc(time)+' · '+esc(b[5]||MY_SHIP)+'</span></span></button>';
+        +'</span><span class="b-meta"><b>'+esc(code)+'</b><span class="b-time">'+esc(time)+' · '+esc(b[5]||MY_SHIP)+(b[7]?' · '+esc(b[7]):'')+'</span></span></button>';
     }).join("")+'</div>';
 };
 function openBillCapture(){
@@ -1381,43 +1381,10 @@ function openBillCapture(){
     pushActivity(MY_SHIP,"Chụp lưu ảnh bill"+(code?" đơn "+code:" chưa gắn mã"),"");
     toast("ok",code?MY_SHIP+" đã lưu ảnh bill đơn "+code:MY_SHIP+" đã lưu ảnh bill chưa gắn mã");
     renderScreen();
-    if(proof.file){
-      var attempt=0;
-      var send=function(){
-        var compress=window.vitotCompressPhoto
-          ?window.vitotCompressPhoto(proof.file)
-          :Promise.resolve(proof.file);
-        compress.then(function(blob){
-          return fetch("/api/legacy/ship-pos/bill-photo?orderId="
-            +encodeURIComponent(raw||"0")+"&capturedMs="
-            +encodeURIComponent(capturedMs),{method:"POST",
-            credentials:"same-origin",
-            headers:{"x-vitot-request":"1",
-              "Content-Type":blob.type||proof.file.type},
-            body:blob});
-        }).then(function(r){
-          return r.json().catch(function(){return {};})
-            .then(function(j){
-              if(!r.ok||j.ok===false){
-                var e=new Error(j.error||"Chưa lưu được ảnh");
-                e.status=r.status;e.code=j.code;throw e;}
-              return j;});
-        }).then(function(j){
-          if(j.url)entry[2]=j.url;
-          if(j.fileId)entry[3]=j.fileId;
-          if(j.id)entry[6]=j.id;
-          if(state.screen==="anh-bill")renderScreen({preserve:true});
-        }).catch(function(e){
-          attempt++;
-          var st=e&&Number(e.status);
-          if(e&&e.code==="SHIP_POS_KEY_REQUIRED"){
-            toast("err","Chưa có Key POS, liên hệ quản lí.");return;}
-          if((!st||st===408||st===429||st>=500)&&attempt<4){
-            setTimeout(send,[1500,4000,8000][attempt-1]);return;}
-          toast("err","Ảnh chưa lưu được, đã báo Admin.");
-        });
-      };
-      send();
+    if(proof.file&&window.vitotQueueShipPhoto){
+      /* v23: cùng hàng chờ IndexedDB trên máy Ship, gửi Drive
+         khi có mạng, khóa trùng theo id ảnh. */
+      window.vitotQueueShipPhoto(raw||"0",proof.file,capturedMs);
     }
   });
   function pick(input){ input.value=""; input.click(); }
