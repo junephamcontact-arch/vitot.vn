@@ -9,6 +9,34 @@
      lại hồ khi ngón đang chạm để thẻ/nút không bị thay giữa
      chừng làm mất chạm, gộp lượt tải tươi nền tối thiểu 4 giây. */
   var actionLocks={},pointerDownAt=0,renderDeferred=false,lastFreshAt=0;
+  /* v22 delta hồ Ship: giữ bản đầy đủ cuối + poolRev của đúng
+     tài khoản; lượt sau gửi since=<poolRev> nhận upsert/remove
+     rồi gộp vào bản đầy đủ, apply như cũ (giữ cuộn/thẻ, sig
+     chống render thừa). Delta lỗi/thiếu bản nền → bỏ rev, lượt
+     sau tải đầy đủ. fresh=2 tay bấm luôn tải đầy đủ. */
+  var poolRev="",poolRevOwner="",lastFullLists=null;
+  function mergeDeltaList(oldList,d){
+    if(!Array.isArray(oldList)||!d||!Array.isArray(d.upsert)
+        ||!Array.isArray(d.remove))return null;
+    var byId={},order=[];
+    oldList.forEach(function(o){
+      var id=String(o&&o.id!=null?o.id:(o&&o.code));
+      if(id&&!(id in byId)){byId[id]=o;order.push(id);}
+    });
+    d.remove.forEach(function(id){delete byId[String(id)];});
+    d.upsert.forEach(function(o){
+      var id=String(o&&o.id!=null?o.id:(o&&o.code));
+      if(!id)return;
+      if(!(id in byId))order.push(id);
+      byId[id]=o;
+    });
+    if(Array.isArray(d.order))order=d.order.map(String);
+    return order.filter(function(id){return byId[id];})
+      .map(function(id){return byId[id];});
+  }
+  window.vitotShipMergeDeltaList=mergeDeltaList;
+  window.vitotShipPoolDeltaState=function(){
+    return {poolRev:poolRev,hasFull:!!lastFullLists};};
   document.addEventListener("pointerdown",function(){pointerDownAt=Date.now();},true);
   ["pointerup","pointercancel"].forEach(function(ev){
     document.addEventListener(ev,function(){
@@ -243,10 +271,32 @@
     return true;
   }
   function apply(j){
+    if(j&&j.delta){
+      var merged={},okDelta=!!(lastFullLists&&j.deltaLists
+        &&poolRevOwner===poolCacheKey());
+      if(okDelta){
+        ["packing","waiting","mine","exceptions"].forEach(function(name){
+          var m=mergeDeltaList(lastFullLists[name],j.deltaLists[name]);
+          if(!m)okDelta=false;else merged[name]=m;
+        });
+      }
+      if(okDelta&&j.counts){
+        ["packing","waiting","mine","exceptions"].forEach(function(name){
+          if(j.counts[name]!=null&&merged[name].length!==j.counts[name])
+            okDelta=false;
+        });
+      }
+      if(!okDelta){poolRev="";poolRevOwner="";lastFullLists=null;return false;}
+      j=Object.assign({},j,merged);
+      delete j.delta;delete j.deltaLists;
+    }
     if(!completePayload(j)){
       /* Lượt mới chưa đủ: giữ nguyên state.orders đang hiện. */
       return false;
     }
+    lastFullLists={packing:j.packing,waiting:j.waiting,
+      mine:j.mine,exceptions:j.exceptions};
+    if(j.poolRev){poolRev=String(j.poolRev);poolRevOwner=poolCacheKey();}
     var oldBy={};
     (state.orders||[]).forEach(function(o){if(o&&o.code)oldBy[String(o.code)]=o;});
     var released=Array.isArray(j.autoReleased)?j.autoReleased:[];
@@ -390,9 +440,15 @@
     }
     busy=true;lastLoadAttemptAt=Date.now();
     if(fresh)lastFreshAt=Date.now();
-    inFlight=window.vitotApiFetch("/api/legacy/ship-pos/orders"+(fresh?(force?"?fresh=2":"?fresh=1"):""))
+    var qs=[];
+    if(fresh)qs.push(force?"fresh=2":"fresh=1");
+    if(!force&&poolRev&&lastFullLists&&poolRevOwner===poolCacheKey())
+      qs.push("since="+encodeURIComponent(poolRev));
+    inFlight=window.vitotApiFetch("/api/legacy/ship-pos/orders"
+      +(qs.length?"?"+qs.join("&"):""))
       .then(function(j){
         if(j&&j.connected===false){
+          poolRev="";poolRevOwner="";lastFullLists=null;
           window.__vtShipPoolDiag={connected:false,complete:false,
             keySource:j.keySource||"none",shopId:j.shopId||null,
             viewer:j.viewer||null,at:Date.now()};

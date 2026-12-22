@@ -145,10 +145,16 @@
   }
   window.vitotApplyShipReadOnly=applyDom;
 
+  /* v22: đã biết có key thì giãn kiểm mạng 30s→120s (key ít
+     khi bị gỡ giữa ca; máy chủ vẫn chặn ghi nếu key đã gỡ).
+     Chưa có key/chưa rõ giữ 30s để Admin cài key xong nút mở
+     sớm. Vào màn Ship/visibilitychange/focus vẫn kiểm ngay. */
+  function keyFetchGapMs(){return known===true?120000:30000;}
+  window.__vtShipKeyFetchGapMs=keyFetchGapMs;
   function fetchKey(force){
     syncUser();
     if(!isShip()||!window.vitotApiFetch||keyFetching)return;
-    if(!force&&Date.now()-keyFetchAt<30000)return;
+    if(!force&&Date.now()-keyFetchAt<keyFetchGapMs())return;
     keyFetching=true;keyFetchAt=Date.now();
     /* v18 GỐC KHÓA NÚT: bản cũ gọi my-key kèm body {} nên
        vitotApiFetch gửi POST, máy chủ chỉ nhận GET -> 404 mãi,
@@ -232,10 +238,16 @@
 
   if(typeof renderScreen==="function"&&!window.__vtShipNoKeyRender49){
     window.__vtShipNoKeyRender49=true;
-    var origRender=renderScreen;
+    var origRender=renderScreen,lastKeyScreen="";
     renderScreen=function(opts){
       var out=origRender.apply(this,arguments);
       applyDom();
+      /* v22: vừa vào màn Ship thì kiểm key ngay, không chờ nhịp. */
+      var scr=String((typeof state!=="undefined"&&state.screen)||"");
+      if(scr!==lastKeyScreen){
+        lastKeyScreen=scr;
+        if(["don-cua-toi","anh-bill"].indexOf(scr)>=0)fetchKey(true);
+      }
       return out;
     };
     try{window.renderScreen=renderScreen;}catch(e){}
@@ -251,6 +263,7 @@
   document.addEventListener("visibilitychange",function(){
     if(!document.hidden){fetchKey(true);applyDom();}
   });
+  window.addEventListener("focus",function(){fetchKey(true);applyDom();});
   setInterval(function(){if(!document.hidden&&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow())){fetchKey(false);applyDom();}},30000);
   setTimeout(function(){fetchKey(true);applyDom();},0);
   setTimeout(function(){fetchKey(true);applyDom();},800);

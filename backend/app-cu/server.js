@@ -1708,6 +1708,82 @@ let weighAlertCache = { at: 0, rows: [], gen: -1 }, weighAlertFlight = null, wei
 let weighRevision = 0; let weighListCache={at:0,rev:-1,key:'',data:null},weighListFlight=null; /* v143: dấu thay đổi RAM để mọi máy Sale/Kho biết tải lại đúng danh sách cân, không poll nặng */
 function weighAlertInvalidate() { weighAlertCache.at = 0; weighAlertGen++; } /* v3.17: thế hệ đệm chống lượt truy vấn cũ ghi đè số mới */
 function weighTouch() { weighRevision++; weighAlertInvalidate(); weighListCache.at=0; if (typeof khoHeldCacheClear === 'function') khoHeldCacheClear(); }
+/* v2.221226.22 DELTA HỒ SHIP + PHIẾU CÂN: máy chủ giữ snapshot
+   hash từng thẻ trong RAM theo viewer+shop (hồ Ship) / theo khóa
+   khoảng ngày (phiếu cân), hết hạn 10 phút, tối đa vài snapshot
+   mỗi viewer. Client đã có bản đầy đủ gửi since=<rev>; máy chủ
+   trả delta upsert/remove theo từng danh sách thay vì toàn bộ
+   mảng. Rev lệch/không còn snapshot/lần đầu/fresh=2 tay bấm thì
+   trả đầy đủ như cũ. Rev là hash nội dung (ổn định, cùng nội
+   dung cùng rev nên nhiều máy dùng chung snapshot), định dạng
+   thẻ không đổi. Không ghi POS/Neon, không thêm bảng. */
+const vtDeltaStores = { ship: new Map(), weigh: new Map() };
+const VT_DELTA_TTL_MS = 10 * 60 * 1000;
+const VT_DELTA_KEEP = { ship: 4, weigh: 16 };
+function vtDeltaStable(v) {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v === undefined ? null : v);
+  if (Array.isArray(v)) return '[' + v.map(vtDeltaStable).join(',') + ']';
+  return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + vtDeltaStable(v[k])).join(',') + '}';
+}
+function vtDeltaCardHash(card) {
+  return crypto.createHash('sha1').update(vtDeltaStable(card)).digest('hex').slice(0, 16);
+}
+function vtDeltaSnapOf(lists, idOf) {
+  const snap = { at: Date.now(), lists: {} };
+  const revParts = [];
+  for (const name of Object.keys(lists)) {
+    const order = [], hash = {};
+    for (const card of (lists[name] || [])) {
+      const id = String(idOf(card));
+      if (!id || hash[id] !== undefined) continue;
+      order.push(id); hash[id] = vtDeltaCardHash(card);
+      revParts.push(name + ':' + id + ':' + hash[id]);
+    }
+    snap.lists[name] = { order, hash };
+  }
+  snap.rev = 'd' + crypto.createHash('sha1').update(revParts.join('|')).digest('hex').slice(0, 20);
+  return snap;
+}
+function vtDeltaRemember(storeName, viewerKey, lists, idOf) {
+  const snap = vtDeltaSnapOf(lists, idOf);
+  const store = vtDeltaStores[storeName];
+  const now = Date.now();
+  let arr = (store.get(viewerKey) || []).filter(x => now - x.at < VT_DELTA_TTL_MS && x.rev !== snap.rev);
+  arr.push(snap);
+  const keep = VT_DELTA_KEEP[storeName] || 4;
+  if (arr.length > keep) arr = arr.slice(arr.length - keep);
+  store.delete(viewerKey); store.set(viewerKey, arr);
+  /* Chặn phình RAM: tối đa 200 viewer mỗi store, bỏ viewer cũ nhất. */
+  while (store.size > 200) store.delete(store.keys().next().value);
+  return snap.rev;
+}
+function vtDeltaCompute(storeName, viewerKey, sinceRev, lists, idOf) {
+  if (!sinceRev) return null;
+  const store = vtDeltaStores[storeName];
+  const now = Date.now();
+  const arr = (store.get(viewerKey) || []).filter(x => now - x.at < VT_DELTA_TTL_MS);
+  const old = arr.find(x => x.rev === sinceRev);
+  if (!old) return null;
+  const delta = {};
+  for (const name of Object.keys(lists)) {
+    const oldList = old.lists[name] || { order: [], hash: {} };
+    const upsert = [], seen = new Set(), order = [];
+    for (const card of (lists[name] || [])) {
+      const id = String(idOf(card));
+      if (!id || seen.has(id)) continue;
+      seen.add(id); order.push(id);
+      if (oldList.hash[id] !== vtDeltaCardHash(card)) upsert.push(card);
+    }
+    const remove = oldList.order.filter(id => !seen.has(id))
+      .map(id => (/^\d+$/.test(id) ? Number(id) : id));
+    const d = { upsert, remove };
+    /* Chỉ gửi thứ tự khi thứ tự đổi, để gộp delta ra đúng danh
+       sách máy chủ (Đơn của tôi theo thứ tự chuyến Ship sắp). */
+    if (order.join(',') !== oldList.order.join(',')) d.order = order.map(id => (/^\d+$/.test(id) ? Number(id) : id));
+    delta[name] = d;
+  }
+  return delta;
+}
 async function weighUnackedAlert() {
   if (!dbConfigured()) return [];
   if (weighAlertCache.at && Date.now() - weighAlertCache.at < 8000) return weighAlertCache.rows; /* v2.221226.5: đệm loa 8s (trước 2s); mọi ghi qua app đều weighTouch xóa đệm ngay nên không chậm cảnh báo, chỉ thay đổi ngoài tiến trình mới chờ tối đa 8s */
@@ -6091,7 +6167,7 @@ async function pgImportSale() {
   /* Kiểm chứng 4 dataset settings: đếm + so toàn bộ sau khi đọc lại. */
   const cnt = await salePgCounts();
   const catBack = (deptEnvConfigured('nhan_vien') && deptMigrated('nhan_vien'))
-    ? (await dbQuery('SELECT * FROM error_catalog ORDER BY seq, code', null, 'nhan_vien')).rows.map(x => normalizeCatalogEntry({ code: x.code, name: x.name, group: x.group_name, note: x.note, fine: x.fine_amount, level: x.level, dept: x.dept_scope }))
+    ? (await dbQuery('SELECT code, name, group_name, note, fine_amount, level, dept_scope FROM error_catalog ORDER BY seq, code', null, 'nhan_vien') /* v22: chi cot dung */).rows.map(x => normalizeCatalogEntry({ code: x.code, name: x.name, group: x.group_name, note: x.note, fine: x.fine_amount, level: x.level, dept: x.dept_scope }))
     : errorCatalog();
   const catSorted = (list) => (list || []).map(e => normalizeCatalogEntry(e)).filter(e => e.code).sort((a, b) => a.code < b.code ? -1 : 1);
   const schBack = (await dbQuery('SELECT data FROM sale_schedule ORDER BY seq, id')).rows.map(x => pgJsonData(x.data));
@@ -16905,7 +16981,7 @@ async function shipHistBackfill() {
   const p = (async () => {
     await dbEnsureShipHistorySchema();
     await dbEnsureShipStatsSchema();
-    const statsRows = (await dbQuery('SELECT * FROM ship_stats_orders')).rows;
+    const statsRows = (await dbQuery('SELECT shop_id, pos_order_id, cod, shipping_fee, partner_fee, status FROM ship_stats_orders')).rows; /* v22: chi cot dung, bang toan lich su */
     const statsByKey = new Map(statsRows.map(r => [`${Number(r.shop_id) || 0}:${Number(r.pos_order_id)}`, r]));
     const supplement = (shopId, orderId) => {
       const st = statsByKey.get(`${Number(shopId) || 0}:${Number(orderId)}`);
@@ -23283,7 +23359,7 @@ async function adminRevFlows(tk) {
       if (dbConfigured()) {
         try {
           await dbEnsureShipHistorySchema();
-          const rows = (await dbQuery('SELECT * FROM ship_order_history WHERE claimed_date = $1 OR ship_confirmed_date = $1 OR ended_date = $1', [tk])).rows;
+          const rows = (await dbQuery('SELECT pos_order_id, claimed_at, ship_confirmed_at, vandon_confirmed_at, ended_at, unclaimed_at, pos_status, pos_status_name, ship_name, customer_name, customer_phone, address, cod FROM ship_order_history WHERE claimed_date = $1 OR ship_confirmed_date = $1 OR ended_date = $1', [tk])).rows; /* v22: chi cot dung (shipHistIsFailed doc pos_status) */
           for (const r of rows) {
             const id = String(r.pos_order_id);
             if (!id) continue;
@@ -25672,12 +25748,24 @@ async function adminRevFlows(tk) {
     }
     const {requests,counts,alertRows}=shared;
     const unacked = alertRows ? alertRows.length : requests.filter(r => r.unacked).length;
-    return send(res, 200, {
-      ok: true, dbReady: true, requests, cfg: weighCfg(), counts, weighRev: weighRevision,
+    /* v22 delta phiếu cân theo id phiếu: rev đổi không còn trả
+       toàn danh sách 7 ngày cho mọi máy poll. Client gửi kèm rev
+       hiện tại + weighSince=<token>; token khớp snapshot RAM thì
+       trả delta upsert/remove requests + counts/cfg/speaker đầy
+       đủ. unchanged giữ nguyên ở trên; lần đầu/token lệch →
+       đầy đủ như cũ. Bảng cân giữ nguyên Neon Kho. */
+    const weighSince = String(url.searchParams.get('weighSince') || '');
+    const weighToken = vtDeltaRemember('weigh', cacheKey, { requests }, r => r.id);
+    const weighDelta = weighSince
+      ? vtDeltaCompute('weigh', cacheKey, weighSince, { requests }, r => r.id) : null;
+    const weighBase = {
+      ok: true, dbReady: true, cfg: weighCfg(), counts, weighRev: weighRevision, weighSince: weighToken,
       range: range ? { fromMs: range.fromMs, toMs: range.toMs } : null,
       speaker: weighSpeakerStatus(unacked), unackedCount: unacked,
       me: { id: user.id, name: user.name, dept: user.dept, admin: isAdmin(user) }
-    }, { etag: true });
+    };
+    if (weighDelta) return send(res, 200, { ...weighBase, delta: true, deltaRequests: weighDelta.requests }, { etag: true });
+    return send(res, 200, { ...weighBase, requests }, { etag: true });
   }
   if (p === '/api/weigh' && method === 'POST') {
     if (!needAct(req, res, 'weigh')) return;
@@ -31340,15 +31428,28 @@ async function adminRevFlows(tk) {
       const complete = !staleState.stale
         && poolSettled.status === 'fulfilled'
         && packingSettled.status === 'fulfilled';
-      return send(res, 200, { connected: true, complete, keySource: ownApiKey ? 'ship+reader' : 'reader', reader: shipPoolReaderPub(), poolDiag, shopId, viewer: { dept: user.dept, ship: viewerShip, hasPosKey: !!ownApiKey, readOnly: viewerShip && !ownApiKey },
+      /* v22 delta hồ Ship: snapshot hash theo viewer+shop, trả
+         poolRev mọi lượt. Client đã có bản đầy đủ gửi
+         since=<poolRev> → chỉ delta upsert/remove từng danh sách
+         + counts/autoReleased/stale đầy đủ, không gửi mảng đầy
+         đủ. Rev lệch/không snapshot/lần đầu/fresh=2 tay bấm →
+         đầy đủ như cũ. */
+      const poolLists = { packing, waiting: waitingCompact, mine: mineToday, exceptions: exceptionCards };
+      const poolViewerKey = String(keyOwner.id || keyOwner.name || '') + '|' + shopId;
+      const poolRev = vtDeltaRemember('ship', poolViewerKey, poolLists, c => c.id);
+      const sinceRev = String(url.searchParams.get('since') || '');
+      const poolDelta = (freshPool !== 2 && sinceRev)
+        ? vtDeltaCompute('ship', poolViewerKey, sinceRev, poolLists, c => c.id) : null;
+      const poolBase = { connected: true, complete, keySource: ownApiKey ? 'ship+reader' : 'reader', reader: shipPoolReaderPub(), poolDiag, shopId, viewer: { dept: user.dept, ship: viewerShip, hasPosKey: !!ownApiKey, readOnly: viewerShip && !ownApiKey },
         counts: { packing: packing.length, waiting: waitingCompact.length,
           mine: mineToday.length, exceptions: exceptionCards.length },
-        fetchedAt: new Date().toISOString(),
-        packing, waiting: waitingCompact, mine: mineToday,
+        fetchedAt: new Date().toISOString(), poolRev,
         autoReleased: autoReleased.map(ar => ({ orderId: Number(ar.claim.orderId), code: String(ar.claim.orderId), status: ar.card ? Number(ar.card.status) : null, statusName: ar.card ? posStatusLabel(ar.card) : 'không còn trên POS' })),
-        exceptions: exceptionCards, exceptionCount: exceptionCards.length,
+        exceptionCount: exceptionCards.length,
         today: shipToday, timezone: TZ,
-        total: pool.length + mineToday.length, owner: { id: keyOwner.id, name: keyOwner.name }, stale: staleState.stale, staleAt: staleState.stale && staleState.staleAt ? new Date(staleState.staleAt).toISOString() : null }, { etag: true });
+        total: pool.length + mineToday.length, owner: { id: keyOwner.id, name: keyOwner.name }, stale: staleState.stale, staleAt: staleState.stale && staleState.staleAt ? new Date(staleState.staleAt).toISOString() : null };
+      if (poolDelta) return send(res, 200, { ...poolBase, delta: true, deltaLists: poolDelta }, { etag: true });
+      return send(res, 200, { ...poolBase, packing, waiting: waitingCompact, mine: mineToday, exceptions: exceptionCards }, { etag: true });
     } catch (e) { return send(res, 400, { error: shipPosErrMsg(e) }); }
   }
   /* ---- Lớp nhận đơn ảo (.52): claim / unclaim ----

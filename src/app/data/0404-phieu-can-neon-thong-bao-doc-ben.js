@@ -15,7 +15,8 @@
   var weighSig="",notifSig="",weighBusy=false,notifBusy=false,remindMs=5000,lastNotifAt=0,
     submitBusy=false,ackBusy={},prevLines={},seenUnacked={},
     lastSpeakAt=0,firstWeigh=true,firstNotif=true,audioReady=false,pendingWeigh=[],
-    weighRev=0,lastHeartbeatAt=0,notifLoadSeq=0,notifAgain=false,
+    weighRev=0,weighSinceToken="",lastRequests=null,
+    lastHeartbeatAt=0,notifLoadSeq=0,notifAgain=false,
     speechQueue=[],speechBusy=false,speechUnlocked=false,lastTickets=[],
     lastQueuedAt=0,wakeLock=null,lastSpeechError="";
   function me(){return window.VITOT_AUTH_USER||{};}
@@ -511,13 +512,40 @@
         photo:!!(l.photoFileId||l.photoUrl||l.photo)};});});
     firstWeigh=false;
   }
+  /* v22 delta phiếu cân theo id phiếu: gộp upsert/remove vào
+     danh sách đầy đủ cuối rồi mapWeigh như cũ. Delta lỗi/thiếu
+     bản nền → bỏ token + rev, lượt poll sau tải đầy đủ. */
+  function mergeWeighDelta(oldList,d){
+    if(!Array.isArray(oldList)||!d||!Array.isArray(d.upsert)
+        ||!Array.isArray(d.remove))return null;
+    var byId={},order=[];
+    oldList.forEach(function(o){
+      var id=String(o&&o.id);
+      if(id&&id!=="undefined"&&!(id in byId)){byId[id]=o;order.push(id);}
+    });
+    d.remove.forEach(function(id){delete byId[String(id)];});
+    d.upsert.forEach(function(o){
+      var id=String(o&&o.id);
+      if(!id||id==="undefined")return;
+      if(!(id in byId))order.push(id);
+      byId[id]=o;
+    });
+    if(Array.isArray(d.order))order=d.order.map(String);
+    return order.filter(function(id){return byId[id];})
+      .map(function(id){return byId[id];});
+  }
+  window.vitotWeighMergeDelta=mergeWeighDelta;
   function loadWeigh(){
     if(!authed()||weighBusy)return Promise.resolve();
     if(["sale","kho","admin","giamdoc","quantri"]
         .indexOf(state.dept)<0)return Promise.resolve();
     weighBusy=true;
+    var wqs=[];
+    if(weighRev)wqs.push("rev="+weighRev);
+    if(weighSinceToken&&lastRequests)
+      wqs.push("weighSince="+encodeURIComponent(weighSinceToken));
     var jobs=[window.vitotApiFetch("/api/legacy/weigh"
-      +(weighRev?"?rev="+weighRev:""))];
+      +(wqs.length?"?"+wqs.join("&"):""))];
     if(state.dept==="kho"&&Date.now()-lastHeartbeatAt>60000){
       lastHeartbeatAt=Date.now();
       jobs.push(window.vitotApiFetch("/api/legacy/weigh/heartbeat",{})
@@ -533,7 +561,17 @@
         if(lastTickets.length)announceWeigh(lastTickets);
         return;
       }
+      if(j.delta){
+        var mergedReq=mergeWeighDelta(lastRequests,j.deltaRequests);
+        if(!mergedReq){
+          weighSinceToken="";lastRequests=null;weighRev=0;return;
+        }
+        j=Object.assign({},j,{requests:mergedReq});
+        delete j.delta;delete j.deltaRequests;
+      }
       if(j.weighRev)weighRev=Number(j.weighRev)||weighRev;
+      if(j.weighSince)weighSinceToken=String(j.weighSince);
+      if(Array.isArray(j.requests))lastRequests=j.requests;
       remindMs=5000; /* June chốt 21/12: đọc lại mỗi 5 giây */
       if(j.dbReady===false){
         if(firstWeigh)toast("err",
