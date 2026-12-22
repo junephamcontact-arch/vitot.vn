@@ -149,16 +149,38 @@
     var orig=connCardsHTML;
     connCardsHTML=function(overview){var h=orig(overview);return overview?h:h+panel();};
   }
-  document.addEventListener("click",function(e){
-    var b=e.target.closest&&e.target.closest("[data-vt-migrate-kho]");
-    if(!b||busy)return;
-    var mode=b.getAttribute("data-vt-migrate-kho");
-    if(mode==="copy"&&!window.confirm("Sao chép toàn bộ Neon Kho cũ sang Neon mới vitot-kho-2? App vẫn chạy Neon cũ, chưa cắt chuyển."))return;
+  function run(mode){
+    if(busy)return;
     busy=true;result=null;renderScreen({preserve:true});
     window.vitotApiFetch("/api/admin/migrate-kho",{mode:mode},{timeout:300000})
       .then(function(j){result=j;})
       .catch(function(err){result={error:(err&&err.message)||"Chưa thực hiện được, đã báo Admin"};})
       .then(function(){busy=false;
         if(state.screen==="cai-dat"||state.screen==="cai-dat-ket-noi")renderScreen({preserve:true});});
+  }
+  document.addEventListener("click",function(e){
+    var b=e.target.closest&&e.target.closest("[data-vt-migrate-kho]");
+    if(!b||busy)return;
+    var mode=b.getAttribute("data-vt-migrate-kho");
+    /* v2.221226.14: hộp xác nhận trong trang thay confirm() native
+       (trình duyệt tự hủy hộp native nên chưa chép được). Hủy/Đóng
+       không gọi API; bấm Xác nhận sao chép mới gọi copy một lượt. */
+    if(mode==="copy"){
+      openModal("Sao chép Neon Kho sang Neon mới?",
+        "Sao chép toàn bộ Neon Kho cũ sang Neon mới vitot-kho-2. "
+        +"App vẫn chạy Neon cũ, chưa cắt chuyển. "
+        +"Sao chép dừng nếu Neon mới đã có dữ liệu.",
+        '<p class="report-note">Đây là bản chụp tại thời điểm chạy: '
+        +'ghi mới trong giờ vận hành vẫn vào Neon cũ. '
+        +'Cắt chuyển làm ngoài khung 21:00–08:00 sau lượt chép cuối.</p>',
+        "Xác nhận sao chép",function(){
+          if(busy)return false;
+          closeModal();
+          run("copy");
+          return false;
+        });
+      return;
+    }
+    run(mode);
   });
 })();
