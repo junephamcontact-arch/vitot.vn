@@ -123,6 +123,7 @@
       var box=document.createElement("section");
       box.id="vtVandonOutcomeQueue48";
       box.className="card";
+      box.setAttribute("data-vt-preserve","1");
       box.style.cssText="margin:12px 0;padding:12px";
       var oldRows=rows.filter(function(r){return r.queueStatus==="pending";});
       box.innerHTML='<h3 style="margin:0 0 8px">Chờ Vận đơn xử lí trên POS ('+rows.length

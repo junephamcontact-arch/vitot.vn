@@ -563,6 +563,7 @@
       if(!box){
         box=document.createElement("section");
         box.id="vtShipLag23";box.className="card";
+        box.setAttribute("data-vt-preserve","1");
         box.style.cssText="margin:12px 0;padding:12px";
         host.appendChild(box);
       }

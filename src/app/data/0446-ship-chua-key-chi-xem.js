@@ -137,6 +137,7 @@
       old=document.createElement("div");
       old.id="vtShipNoKeyNotice";
       old.className="vt-ship-no-key-notice";
+      old.setAttribute("data-vt-preserve","1");
       old.setAttribute("role","status");
       old.textContent="Chưa có Key POS, liên hệ quản lí.";
     }

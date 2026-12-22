@@ -22,8 +22,9 @@
      ngay ở lõi render (0086 so chuỗi HTML), không thay DOM.
    ============================================================ */
 (function(){
-  var THROTTLE_MS=120, GESTURE_MS=1000;
+  var THROTTLE_MS=250, GESTURE_MS=1000;
   var lastGestureAt=0, lastRenderAt=0, lastKey="";
+  var lastScrollAt=0;
   var pendingOpts=null, pendingTimer=null;
   var diag={executed:0,coalesced:0,deferred:0,navSkipped:0};
   window.__vtNoFlickerDiag=diag;
@@ -52,9 +53,33 @@
     var content=document.getElementById("content");
     return !!(content&&content.contains(a));
   }
-  function blocked(){
-    return modalOpen()||typing();
+  /* v42: vẽ nền hoãn khi đang cuộn (đổi chiều cao thẻ giữa
+     chừng làm nhảy), camera quét/cân đang mở, tab ẩn. Xả một
+     lượt duy nhất khi yên/đóng/hiện lại. Thao tác người dùng
+     và chuyển màn vẫn vẽ ngay ở nhánh trên. */
+  function cameraOpen(){
+    if(document.querySelector(
+        "#scrim.on video,video[data-vt-camera],.vt-cam-on"))
+      return true;
+    var vids=document.querySelectorAll("video");
+    for(var i=0;i<vids.length;i++){
+      if(vids[i].srcObject&&!vids[i].paused)return true;
+    }
+    return false;
   }
+  function blocked(){
+    return modalOpen()||typing()||cameraOpen()
+      ||document.hidden
+      ||Date.now()-lastScrollAt<350;
+  }
+  window.addEventListener("scroll",function(){
+    lastScrollAt=Date.now();
+    if(pendingOpts)schedulePending(pendingOpts,400);
+  },{passive:true,capture:true});
+  document.addEventListener("visibilitychange",function(){
+    if(!document.hidden&&pendingOpts)
+      setTimeout(flushPending,120);
+  });
 
   var origRenderScreen=(typeof renderScreen==="function")
     ?renderScreen:null;

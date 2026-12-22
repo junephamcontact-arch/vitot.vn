@@ -223,6 +223,21 @@ function restoreViewState(saved,opts){
       mp.innerHTML=moneyRows(false);
     }
   }
+  if(saved.__light){
+    /* v42 vẽ nền cùng màn: DOM giữ nguyên nút, cuộn/lọc/nháp/
+       focus không hề mất. Chỉ neo lại khi cuộn thật sự lệch
+       (thẻ đổi chiều cao), không scrollTo + rAF + hẹn 160ms
+       mỗi lượt delta như trước. */
+    if(Math.abs((window.scrollY||0)-saved.scrollY)>2)
+      alignAnchor(saved.anchor,saved.scrollY);
+    if(opts.focus!==false&&saved.focusWasInPage
+        &&(!document.activeElement
+          ||document.activeElement===document.body)){
+      var lctl=findControl(saved.control);
+      if(lctl)focusNoScroll(lctl);
+    }
+    return;
+  }
   restoreScrollBoxes(saved.scrollBoxes);
   content.querySelectorAll(".seg").forEach(function(s,i){
     if(saved.segScroll&&saved.segScroll[i]) s.scrollLeft=saved.segScroll[i];
@@ -433,7 +448,15 @@ function renderNav(){
       +'<span class="nav-chev'+(open?" open":"")+'">'+ic("chev","sm")+'</span></button>';
     if(open) g[1].forEach(function(it){ h+=navItem(it," in-group"); });
   });
-  if(h!==lastNavH){ $("sideNav").innerHTML=h; lastNavH=h; }
+  if(h!==lastNavH){
+    /* v42: badge đổi một số không thay toàn bộ sidebar. */
+    var navHost=$("sideNav");
+    if(navHost&&navHost.childNodes.length){
+      var ntpl=document.createElement("template");
+      ntpl.innerHTML=h;vtMorphChildren(navHost,ntpl.content);
+    }else if(navHost)navHost.innerHTML=h;
+    lastNavH=h;
+  }
   if(navScroll) $("sideNav").scrollTop=navScroll;
   var t="";
   d.tabs.forEach(function(tab){
@@ -445,7 +468,14 @@ function renderNav(){
       +'">'+ic(tab[2])+esc(tabLbl)
       +(badge?'<span class="bdg">'+badge+'</span>':"")+'</button>';
   });
-  if(t!==lastTabH){ $("tabbar").innerHTML=t; lastTabH=t; }
+  if(t!==lastTabH){
+    var tabHost=$("tabbar");
+    if(tabHost&&tabHost.childNodes.length){
+      var ttpl=document.createElement("template");
+      ttpl.innerHTML=t;vtMorphChildren(tabHost,ttpl.content);
+    }else if(tabHost)tabHost.innerHTML=t;
+    lastTabH=t;
+  }
   var bellUnread=unreadFor(state.dept);
   document.querySelectorAll("[data-bell-bdg]").forEach(function(b){
     if(b.textContent!==String(bellUnread))b.textContent=bellUnread;
@@ -483,8 +513,38 @@ function vtMorphKey(node){
   var k=node.id||node.getAttribute("data-key")
     ||node.getAttribute("data-order-id")
     ||node.getAttribute("data-code")
-    ||node.getAttribute("data-id")||"";
+    ||node.getAttribute("data-id")
+    ||node.getAttribute("data-go")
+    ||node.getAttribute("data-nav-toggle")||"";
   return k?node.tagName+"#"+k:"";
+}
+/* v42: nút lớp phụ chèn sau vẽ (panel độ trễ/hàng chờ Vận đơn/
+   thông báo chưa key/thanh Kho mobile/breadcrumb/nút thu gọn)
+   phải sống qua mọi lượt vẽ nền cùng màn. Trước đây morph gỡ
+   chúng, observer/interval chèn lại sau 40ms-15s: ẩn/hiện
+   liên tục là nháy June thấy. Chỉ chuyển màn (innerHTML) mới
+   dọn, lớp phụ tự chèn lại đúng màn của nó. */
+function vtMorphPreserved(node){
+  if(!node||node.nodeType!==1)return false;
+  if(node.hasAttribute("data-vt-preserve")
+      ||node.hasAttribute("data-vt452-mbar"))return true;
+  if(node.classList&&(node.classList.contains("breadcrumb")
+      ||node.classList.contains("acc-toggle")))return true;
+  return ["vtShipLag23","vtVandonOutcomeQueue48",
+    "vtShipNoKeyNotice"].indexOf(node.id)>=0;
+}
+function vtMorphAttrs(oldNode,newNode){
+  var keepCls=["closed","open","acc","active","selected","on"]
+    .filter(function(c){return oldNode.classList.contains(c)
+      &&!newNode.classList.contains(c);});
+  Array.prototype.slice.call(oldNode.attributes).forEach(function(a){
+    if(!newNode.hasAttribute(a.name))oldNode.removeAttribute(a.name);
+  });
+  Array.prototype.slice.call(newNode.attributes).forEach(function(a){
+    if(oldNode.getAttribute(a.name)!==a.value)
+      oldNode.setAttribute(a.name,a.value);
+  });
+  keepCls.forEach(function(c){oldNode.classList.add(c);});
 }
 function vtMorphNode(oldNode,newNode){
   var diag=window.__vtMorphDiag;
@@ -501,19 +561,29 @@ function vtMorphNode(oldNode,newNode){
     diag.changed++;return repl;
   }
   if(oldNode.outerHTML===newNode.outerHTML){diag.kept++;return oldNode;}
-  /* Thuộc tính: đồng bộ phần đổi, giữ class trạng thái tại chỗ
-     (mở/đóng khối, đang chọn) mà HTML nguồn không biết. */
-  var keepCls=["closed","open","acc","active","selected","on"]
-    .filter(function(c){return oldNode.classList.contains(c)
-      &&!newNode.classList.contains(c);});
-  Array.prototype.slice.call(oldNode.attributes).forEach(function(a){
-    if(!newNode.hasAttribute(a.name))oldNode.removeAttribute(a.name);
-  });
-  Array.prototype.slice.call(newNode.attributes).forEach(function(a){
-    if(oldNode.getAttribute(a.name)!==a.value)
-      oldNode.setAttribute(a.name,a.value);
-  });
-  keepCls.forEach(function(c){oldNode.classList.add(c);});
+  vtMorphAttrs(oldNode,newNode);
+  /* v42: panel đã bọc accordion (head + .acc-body) so với HTML
+     nguồn (head + dòng): morph head với head, thân nguồn vào
+     đúng .acc-body cũ. Trước đây khớp vị trí lệch một nấc,
+     thân bị gỡ/bọc lại mỗi lượt vẽ nền. */
+  var accBody=null;
+  for(var ai=0;ai<oldNode.childNodes.length;ai++){
+    var an=oldNode.childNodes[ai];
+    if(an.nodeType===1&&an.classList
+        &&an.classList.contains("acc-body")){accBody=an;break;}
+  }
+  if(accBody&&oldNode.classList.contains("acc")){
+    var newKids=Array.prototype.slice.call(newNode.childNodes);
+    var oldHead=oldNode.firstChild;
+    if(oldHead&&newKids.length
+        &&oldHead.nodeType===newKids[0].nodeType)
+      vtMorphNode(oldHead,newKids[0]);
+    var frag=document.createDocumentFragment();
+    newKids.slice(1).forEach(function(n){
+      frag.appendChild(document.importNode(n,true));});
+    vtMorphChildren(accBody,frag);
+    diag.changed++;return oldNode;
+  }
   var tag=oldNode.tagName;
   if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT"){
     /* Không ghi đè giá trị người dùng đang có trên màn khi vẽ nền. */
@@ -535,14 +605,16 @@ function vtMorphChildren(oldParent,newParent){
     if(k&&!keyed[k])keyed[k]=n;
   });
   var cursor=oldParent.firstChild;
+  while(cursor&&vtMorphPreserved(cursor))cursor=cursor.nextSibling;
   Array.prototype.slice.call(newParent.childNodes).forEach(function(newNode){
     var k=vtMorphKey(newNode);
-    var match=k&&keyed[k]&&!used.has(keyed[k])?keyed[k]:null;
+    var match=k&&keyed[k]&&!used.has(keyed[k])
+      &&!vtMorphPreserved(keyed[k])?keyed[k]:null;
     if(!match){
       /* Khớp theo vị trí khi cùng loại/thẻ: dòng bảng/thẻ không
          khóa vẫn giữ DOM, chỉ chữ bên trong đổi. */
       var cand=cursor;
-      while(cand&&(used.has(cand)
+      while(cand&&(used.has(cand)||vtMorphPreserved(cand)
           ||cand.nodeType!==newNode.nodeType
           ||(cand.nodeType===1&&cand.tagName!==newNode.tagName)
           ||vtMorphKey(cand)))
@@ -559,13 +631,14 @@ function vtMorphChildren(oldParent,newParent){
       used.add(fresh);diag.added++;
       cursor=fresh.nextSibling;
     }
+    while(cursor&&vtMorphPreserved(cursor))
+      cursor=cursor.nextSibling;
   });
   oldKids.forEach(function(n){
     if(!used.has(n)&&n.parentNode===oldParent){
       /* Nút lớp phụ chèn sau vẽ (breadcrumb/panel tại chỗ) giữ
          nguyên, tránh gỡ rồi chèn lại gây ẩn hiện. */
-      if(n.nodeType===1&&(n.hasAttribute("data-vt-preserve")
-          ||n.classList.contains("breadcrumb"))){diag.kept++;return;}
+      if(vtMorphPreserved(n)){diag.kept++;return;}
       oldParent.removeChild(n);diag.removed++;
     }
   });
@@ -664,7 +737,9 @@ function renderScreen(opts){
     return;
   }
   window.__vtLastRenderSkipped=false;
-  if(saved&&saved.contentHeight)content.style.minHeight=saved.contentHeight+"px";
+  if(saved)saved.__light=!!(preserve&&sameScreen);
+  if(saved&&saved.contentHeight&&!(preserve&&sameScreen))
+    content.style.minHeight=saved.contentHeight+"px";
   window.__vtForceNextRender=false;
   lastRawH=h; lastRawKey=key;
   window.__vtRenderDiag.rendered++;
@@ -755,12 +830,33 @@ function setupAccordions(accState){
        không để khoảng trống). Vẽ lại cùng màn: giữ đúng khối người
        dùng đã thu/mở. */
     var wasOpen=!accState||!(h3&&accState.closed.indexOf(normText(h3.textContent))>=0);
+    /* v42: đã bọc rồi thì chỉ đồng bộ mở/đóng, không bọc thêm
+       lớp .acc-body/nút thu gọn mỗi lượt vẽ nền. */
+    var hasBody=false,hasToggle=false;
+    for(var bi=0;bi<panel.children.length;bi++){
+      if(panel.children[bi].classList.contains("acc-body"))hasBody=true;
+    }
+    if(head.querySelector(".acc-toggle"))hasToggle=true;
+    if(panel.classList.contains("acc")&&hasBody&&hasToggle){
+      panel.classList.toggle("closed",!wasOpen);
+      var tg=head.querySelector(".acc-toggle");
+      tg.setAttribute("aria-expanded",String(wasOpen));
+      return;
+    }
     panel.classList.add("acc");
     if(!wasOpen) panel.classList.add("closed");
-    var body=document.createElement("div"); body.className="acc-body";
-    while(head.nextSibling) body.appendChild(head.nextSibling);
-    panel.appendChild(body);
+    var body=null;
+    for(var bj=0;bj<panel.children.length;bj++){
+      if(panel.children[bj].classList.contains("acc-body"))
+        body=panel.children[bj];
+    }
+    if(!body){
+      body=document.createElement("div"); body.className="acc-body";
+      while(head.nextSibling) body.appendChild(head.nextSibling);
+      panel.appendChild(body);
+    }
     head.classList.add("acc-head");
+    if(head.querySelector(".acc-toggle"))return;
     var btn=document.createElement("button");
     btn.type="button"; btn.className="acc-toggle"; btn.setAttribute("aria-expanded",String(wasOpen));
     btn.setAttribute("aria-label","Mở hoặc thu gọn: "+(h3?h3.textContent:"mục này"));

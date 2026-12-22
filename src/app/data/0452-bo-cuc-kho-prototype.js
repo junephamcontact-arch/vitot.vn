@@ -121,6 +121,7 @@
         mbar=document.createElement("div");
         mbar.className="vt452-mbar";
         mbar.setAttribute("data-vt452-mbar","1");
+        mbar.setAttribute("data-vt-preserve","1");
         mbar.setAttribute("data-vt452-screen",state.screen);
         mbar.innerHTML=headHTML();
         content.insertBefore(mbar,content.firstChild);
