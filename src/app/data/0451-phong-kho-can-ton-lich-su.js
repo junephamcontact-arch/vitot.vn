@@ -565,26 +565,33 @@
       :["Còn hàng","green"];
     var sub=[];
     if(r.warehouse) sub.push(r.warehouse);
+    sub.push(tabLabel);
     if(q.held!=null&&q.held>0)
       sub.push("Giữ tạm "+fmt(q.held)+" "+(r.unit||"")
         +" · tồn app "+fmt(q.stock)+" "+(r.unit||""));
+    var diffHTML="";
     if(tabs.indexOf("lech")>=0){
       var diffAppPos=Math.round((q.stock-num(r.posStock))*100)/100;
-      sub.push("Tồn app "+fmt(q.stock)+" "+(r.unit||"")
-        +" · tồn POS "+fmt(r.posStock)+" "+(r.unit||"")
-        +" · chênh lệch (app − POS) "
-        +(diffAppPos>0?"+":"")+fmt(diffAppPos)+" "+(r.unit||""));
+      diffHTML='<div class="vt452-diff">'
+        +"<div><span>Tồn app</span><b>"+fmt(q.stock)+" "
+        +escHtml(r.unit||"")+"</b></div>"
+        +"<div><span>Tồn POS</span><b>"+fmt(r.posStock)+" "
+        +escHtml(r.unit||"")+"</b></div>"
+        +'<div><span>Chênh lệch</span><b class="diff-val">'
+        +(diffAppPos>0?"+":"")+fmt(diffAppPos)+" "
+        +escHtml(r.unit||"")+"</b></div></div>";
     }
-    return '<div class="card item-card" data-search="'
+    return '<div class="vt452-inv-card" data-search="'
       +escHtml(r.name+" "+code+" "+(r.sku||""))+'">'
-      +'<div class="stock-main"><div class="stock-info">'
-      +'<h4>'+escHtml(r.name)
+      +'<div class="vt452-inv-head"><h4>'+escHtml(r.name)
       +(code?' <span class="vt451-code">'+escHtml(code)
-        +'</span>':"")+' '+pill(badge[0],badge[1])+'</h4>'
-      +'<div class="stock-sub">Số lượng <b>'+fmt(q.avail)
-      +' '+escHtml(r.unit||"")+'</b> · '+escHtml(tabLabel)
-      +(sub.length?"<br>"+escHtml(sub.join(" · ")):"")
-      +'</div></div></div>'
+        +'</span>':"")+"</h4>"+pill(badge[0],badge[1])+"</div>"
+      +'<div class="vt452-inv-qty'
+      +(tabs.indexOf("het")>=0?" out":"")+'">'+fmt(q.avail)
+      +" <small>"+escHtml(r.unit||"")+"</small></div>"
+      +'<div class="vt452-inv-sub">'
+      +escHtml(sub.join(" · "))+"</div>"
+      +diffHTML
       +'<div class="row-actions">'
       +'<button type="button" class="btn tinted sm"'
       +' data-vt451-propose="'+idx+'">'+ic("in","sm")
@@ -1039,15 +1046,15 @@
     return loadHistory(true);
   };
   function histCard(x,idx){
-    return '<div class="card item-card" data-cat="'
-      +escHtml(x.kind)+'"><div class="stock-main">'
-      +'<div class="stock-info"><h4>'+escHtml(x.code)
-      +' '+pill(x.status[0],x.status[1])+'</h4>'
-      +'<div class="stock-sub">'+escHtml(TYPE_LABEL[x.kind]
+    return '<div class="vt452-hist-card" data-cat="'
+      +escHtml(x.kind)+'">'
+      +'<div class="vt452-hist-head"><b>'+escHtml(x.code)
+      +"</b>"+pill(x.status[0],x.status[1])+"</div>"
+      +'<div class="vt452-hist-meta">'+escHtml(TYPE_LABEL[x.kind]
         ||x.kind)+' · '+escHtml(x.time||"—")+' · '
       +escHtml(x.by||"—")+' tạo · '+x.lines.length+' dòng'
       +(x.photos.length?" · có ảnh":"")
-      +'</div></div></div>'
+      +"</div>"
       +'<div class="row-actions">'
       +'<button type="button" class="btn gray sm"'
       +' data-vt451-hist-detail="'+idx+'">'+ic("eye","sm")
@@ -1064,12 +1071,12 @@
     rows.forEach(function(x){
       if(counts[x.kind]!=null) counts[x.kind]++;
     });
-    var h='<div class="vt451-sum" aria-label="Tổng phiếu theo kỳ">'
+    var h='<div class="vt452-hist-sum" aria-label="Tổng phiếu theo kỳ">'
       +[["in","Phiếu nhập"],["out","Phiếu xuất"],
         ["process","Phiếu chế biến"],["weigh","Phiếu cân"],
         ["check","Phiếu kiểm"]].map(function(x){
-        return '<div class="card"><b>'+counts[x[0]]+'</b>'
-          +'<span>'+x[1]+'</span></div>';
+        return '<div class="vt452-sum-cell"><b>'+counts[x[0]]
+          +'</b><span>'+x[1]+'</span></div>';
       }).join("")+'</div>'
       +'<div class="vt-history-filter"'
       +' aria-label="Lọc lịch sử phiếu theo thời gian">'
@@ -1131,7 +1138,7 @@
       return h+'<div class="empty"><b>Không có phiếu nào</b>'
         +'<p>Đổi khoảng thời gian, loại phiếu hoặc từ khóa.'
         +'</p></div>';
-    return h+'<div class="vt451-cards">'
+    return h+'<div class="vt452-hist-cards">'
       +shown.map(function(o){return histCard(o.x,o.i);})
       .join("")+'</div>';
   }
@@ -1251,13 +1258,16 @@
   function settingsPanelHTML(){
     var units=settingsUnits();
     var whs=SET.warehouses||state.khoWarehouses||[];
-    return '<div class="rows" data-vt451-kho-settings>'
-      +'<div class="row"><div class="r-main">'
-      +'<b>Thêm kho</b>'
-      +'<span>Kho/địa chỉ kho mới hiện trong phiếu nhập/xuất/'
-      +'kiểm và tra cứu tồn</span>'
-      +(whs.length?'<span>Đang có: '
-        +escHtml(whs.join(" · "))+'</span>':"")
+    return '<div class="vt452-set-grid" data-vt451-kho-settings>'
+      +'<div class="vt452-set-card">'
+      +"<h4>Danh sách kho vận hành</h4>"
+      +"<p>Kho/địa chỉ kho mới hiện trong phiếu nhập/xuất/"
+      +"kiểm và tra cứu tồn</p>"
+      +(whs.length?whs.map(function(w){
+          return '<div class="vt452-wh-item"><b>'
+            +escHtml(w)+"</b>"+pill("Hoạt động","green")
+            +"</div>";
+        }).join(""):"")
       +'<div class="vt451-set-row">'
       +'<input type="text" data-vt451-new-warehouse'
       +' maxlength="160" placeholder="Tên kho / địa chỉ kho"'
@@ -1265,11 +1275,11 @@
       +'<button type="button" class="btn primary sm"'
       +' data-vt451-add-warehouse>'+ic("plus","sm")
       +'<span class="btn-label">Thêm kho</span></button>'
-      +'</div></div></div>'
-      +'<div class="row"><div class="r-main">'
-      +'<b>Ngưỡng sắp hết theo ĐVT</b>'
-      +'<span>Để trống = chưa đặt ngưỡng cho ĐVT đó, tab Sắp hết'
-      +' không hiện sản phẩm của ĐVT chưa đặt</span>'
+      +"</div></div>"
+      +'<div class="vt452-set-card">'
+      +"<h4>Ngưỡng cảnh báo sắp hết theo ĐVT</h4>"
+      +"<p>Để trống = chưa đặt ngưỡng cho ĐVT đó, tab Sắp hết"
+      +" không hiện sản phẩm của ĐVT chưa đặt</p>"
       +(units.length?units.map(function(u){
           var thr=INV.thresholds
             ?INV.thresholds[norm(u)]:null;
@@ -1286,7 +1296,7 @@
             +'</button></div>';
         }).join("")
         :'<span>Chưa tải được danh mục ĐVT</span>')
-      +'</div></div></div>';
+      +"</div></div>";
   }
   function refreshSettingsPanel(){
     document.querySelectorAll("[data-vt451-kho-settings]")

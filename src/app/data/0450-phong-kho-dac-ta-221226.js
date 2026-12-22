@@ -295,20 +295,21 @@
   }
 
   /* ---------- Trang chủ Kho: đúng 6 mục (Mục 2.1) ---------- */
-  function homeItem(act,arg,iconName,label,numText,sub){
-    return '<button class="func-btn" type="button" data-act="'
+  function homeItem(act,arg,iconName,label,numText,sub,tone){
+    return '<button class="func-btn'+(tone?" tone-"+tone:"")
+      +'" type="button" data-act="'
       +escHtml(act)+'" data-arg="'+escHtml(arg||"")+'">'
       +'<span class="chip">'+icon(iconName)+"</span>"
       +(numText!=null
         ?'<span class="vt450-home-num">'+escHtml(numText)
           +"</span>":"")
-      +"<span>"+escHtml(label)+"</span>"
+      +'<span class="vt452-home-label">'+escHtml(label)+"</span>"
       +(sub?"<small>"+escHtml(sub)+"</small>":"")
       +"</button>";
   }
   function khoHomeHTML(){
     var c=homeCounts();
-    return '<div class="panel"><div class="func-grid">'
+    return '<div class="panel vt452-home"><div class="vt452-home-grid">'
       +homeItem("kho450-form","nhap","in","Nhập hàng",null,
         "Tạo phiếu nhập")
       +homeItem("kho450-form","xuat","out","Xuất hàng",null,
@@ -316,11 +317,11 @@
       +homeItem("kho450-form","che-bien","refresh","Chế biến",
         null,"Tạo phiếu chế biến")
       +homeItem("kho450-open","phieu-can","scale","Phiếu cân",
-        fmt(c.weigh),"phiếu chờ cân")
+        fmt(c.weigh),"phiếu chờ cân","amber")
       +homeItem("kho450-open","sap-het","box","Sắp hết hàng",
-        fmt(c.low),"sản phẩm sắp hết")
+        fmt(c.low),"sản phẩm sắp hết","amber")
       +homeItem("kho450-open","lech-ton","alert","Lệch tồn",
-        fmt(c.mismatch),"sản phẩm lệch tồn")
+        fmt(c.mismatch),"sản phẩm lệch tồn","red")
       +"</div></div>";
   }
   if(typeof CUSTOM!=="undefined"){
@@ -448,6 +449,33 @@
       }
       unitSel.value=p.unit;
     }
+  }
+
+  /* Tồn phần mềm dòng kiểm: chỉ hiển thị từ tồn thật đã nạp
+     (state.inventory), không gửi kèm phiếu, không đổi logic. */
+  function updateCheckSystemStock(card){
+    if(!card) return;
+    var el=card.querySelector("[data-vt452-system-stock]");
+    if(!el) return;
+    var combo=card.querySelector(".prod-combo");
+    var pp=combo?readCombo(combo):{name:"",code:""};
+    var rows=(state.inventory||[]).filter(function(x){
+      return pp.name
+        &&norm(x.prod||x.name)===norm(pp.name)
+        &&(!pp.code||norm(x.code||x.sampleCode)===norm(pp.code));
+    });
+    if(!rows.length){ el.textContent="—"; return; }
+    var sum=rows.reduce(function(acc,x){
+      var q=x.book!=null?Number(x.book)
+        :(x.stock!=null?Number(x.stock):Number(x.qty)||0);
+      return acc+(isFinite(q)?q:0);
+    },0);
+    var unit=(rows[0]&&(rows[0].unit||""))||"";
+    el.textContent=fmt(sum)+(unit?" "+unit:"");
+  }
+  function refreshCheckSystemStocks(){
+    document.querySelectorAll(".vt450-slip-line")
+      .forEach(updateCheckSystemStock);
   }
 
   /* ---------- ảnh: giữ máy, chỉ upload khi Lưu ---------- */
@@ -646,8 +674,8 @@
     line=line||{};
     var cfg=SLIP_CFG[kind];
     return '<div class="vt450-card vt450-slip-line">'
-      +'<div class="vt450-card-head"><b>Sản phẩm '
-      +(idx+1)+'</b><span class="vt450-code">'
+      +'<div class="vt450-card-head"><b>Dòng #'
+      +String(idx+1).padStart(2,"0")+'</b><span class="vt450-code">'
       +(line.code||line.sampleCode
         ?"Mã mẫu: "+escHtml(line.code||line.sampleCode):"")
       +'</span><button class="icon-btn" type="button"'
@@ -662,7 +690,12 @@
         line.name||line.prod||"",
         line.code||line.sampleCode||"",line.unit||"")
       +"</div>"
-      +'<div class="vt450-grid">'
+      +(kind==="kiem"
+        ?'<div class="vt452-check-nums">'
+          +'<div class="field"><label>Tồn phần mềm</label>'
+          +'<div class="vt452-system-stock"'
+          +' data-vt452-system-stock>—</div></div>'
+        :'<div class="vt450-grid">')
       +'<div class="field"><label>'+cfg.qtyLabel+'</label>'
       +'<input class="vt450-qty" type="number" min="0"'
       +' step="any" inputmode="decimal" value="'
@@ -676,9 +709,10 @@
     document.querySelectorAll(".vt450-slip-line")
       .forEach(function(card,i){
         var b=card.querySelector(".vt450-card-head b");
-        if(b) b.textContent="Sản phẩm "+(i+1);
+        if(b) b.textContent="Dòng #"+String(i+1).padStart(2,"0");
       });
     updateSlipTotal();
+    refreshCheckSystemStocks();
   }
   function readSlipLines(){
     return [].map.call(
@@ -698,7 +732,8 @@
     if(!el||!currentForm||!SLIP_CFG[currentForm.kind]) return;
     var n=readSlipLines().filter(function(l){
       return l.name;}).length;
-    el.textContent=SLIP_CFG[currentForm.kind].total+": "+n;
+    el.innerHTML=escHtml(SLIP_CFG[currentForm.kind].total)
+      +": <b>"+n+"</b>";
   }
   function checkExportStock(lines,warehouse){
     var need={};
@@ -768,7 +803,8 @@
       saving:false};
     var w=warehouseNames();
     var whSel=pre.warehouse||w.def;
-    var head='<div class="vt450-grid">'
+    var head='<div class="vt452-form-sec"><h4>Thông tin chung</h4>'
+      +'<div class="vt452-info-grid">'
       +'<div class="field"><label>Địa chỉ kho</label>'
       +'<select id="vt450Warehouse">'
       +w.list.map(function(n){
@@ -792,24 +828,34 @@
         +escHtml(pre.supplier||"")
         +'" placeholder="Không bắt buộc"></div>';
     }
-    head+="</div>";
+    head+="</div></div>";
+    var listTitle={nhap:"Danh sách hàng hóa nhập kho",
+      xuat:"Danh sách hàng hóa xuất kho",
+      kiem:"Danh sách hàng hóa kiểm kho"}[kind];
     var body=head
+      +'<div class="vt452-form-sec"><h4>'+listTitle
+      +'<button class="btn gray" type="button"'
+      +' data-vt450-act="slip-line-add">'
+      +icon("plus","ic-sm")+" Thêm sản phẩm</button></h4>"
       +'<div id="vt450SlipLines">'
       +lines.map(function(l,i){
         return slipLineHTML(kind,i,l);}).join("")
       +"</div>"
-      +'<button class="btn gray" type="button"'
-      +' data-vt450-act="slip-line-add">'
-      +icon("plus","ic-sm")+" Thêm sản phẩm</button>"
-      +'<div class="vt450-total" id="vt450SlipTotal"></div>'
+      +'<div class="vt452-total-bar">'
+      +'<div class="vt450-total" id="vt450SlipTotal"></div></div>'
+      +"</div>"
+      +'<div class="vt452-form-sec"><h4>Ghi chú &amp; ảnh</h4>'
+      +'<div class="vt452-note-grid">'
       +photoBoxHTML(kind)
       +'<div class="field"><label>Ghi chú</label>'
       +'<textarea id="vt450Note" rows="2">'
-      +escHtml(pre.note||"")+"</textarea></div>";
+      +escHtml(pre.note||"")+"</textarea></div>"
+      +"</div></div>";
     openFormModal(cfg.title,"",body,cfg.save,function(){
       saveSlipForm(kind,cfg);
     });
     updateSlipTotal();
+    refreshCheckSystemStocks();
     loadWarehouses(false).then(function(){
       refreshWarehouseSelect(
         document.getElementById("vt450Warehouse"));
@@ -956,8 +1002,11 @@
       +qtyField("vt450-p-leftover","Dư còn dùng được",
         row.leftoverQty)
       +"</div>"
-      +'<div class="vt450-pct">Thành phẩm: <b class="vt450-pct-fin">—</b>'
-      +' · Hủy: <b class="vt450-pct-dis">—</b>'
+      +'<div class="vt452-pct-row">'
+      +'<span class="vt452-pct fin">Thành phẩm: '
+      +'<b class="vt450-pct-fin">—</b></span>'
+      +'<span class="vt452-pct dis">Hủy: '
+      +'<b class="vt450-pct-dis">—</b></span>'
       +(isMain?"":' <button class="btn gray" type="button"'
         +' data-vt450-act="process-unit-del">Xóa ĐVT</button>')
       +"</div></div>";
@@ -1068,7 +1117,8 @@
     cleanupFormPhoto();
     currentForm={kind:"che-bien",photoFile:null,photoUrl:null,
       saving:false,slips:[]};
-    var body='<div class="vt450-grid">'
+    var body='<div class="vt452-form-sec"><h4>Thông tin chung</h4>'
+      +'<div class="vt452-info-grid">'
       +'<div class="field"><label>Phiếu xuất Sang chế biến</label>'
       +'<select id="vt450SrcOut"><option value="">'
       +"Đang tải phiếu xuất còn tồn…</option></select></div>"
@@ -1079,11 +1129,16 @@
       +"<label>Công đoạn</label>"
       +'<select id="vt450Stage"><option value="">'
       +"Chọn công đoạn</option></select></div>"
-      +"</div>"
-      +'<div id="vt450ProcessLines"></div>'
+      +"</div></div>"
+      +'<div class="vt452-form-sec"><h4>Danh sách nguyên liệu'
+      +' chế biến</h4>'
+      +'<div id="vt450ProcessLines"></div></div>'
+      +'<div class="vt452-form-sec"><h4>Ghi chú &amp; ảnh</h4>'
+      +'<div class="vt452-note-grid">'
       +photoBoxHTML("che-bien")
       +'<div class="field"><label>Ghi chú</label>'
-      +'<textarea id="vt450Note" rows="2"></textarea></div>';
+      +'<textarea id="vt450Note" rows="2"></textarea></div>'
+      +"</div></div>";
     openFormModal("Tạo phiếu chế biến","",body,
       "Lưu phiếu chế biến",function(){ saveProcessForm(); });
     loadCatalog(false).then(function(){
@@ -1298,15 +1353,16 @@
         +' data-act="kho450-check-reject" data-arg="'
         +escHtml(s.code)+'">Từ chối</button>';
     }
-    return '<div class="row"><div class="r-main">'
-      +'<b>'+escHtml(s.code)+" · "
+    return '<div class="vt452-slip-card">'
+      +'<div class="vt452-slip-head"><b>'+escHtml(s.code)+" · "
       +escHtml(name)+escHtml(more)+"</b>"
-      +'<div class="vt450-sub">'
+      +'<span class="pill amber">'
+      +escHtml(checkStatusLabel(s))+"</span></div>"
+      +'<div class="vt452-slip-meta">'
       +escHtml([s.warehouse,s.supplier,
         s.creatorName||s.by,slipTime(s)]
         .filter(Boolean).join(" · "))
-      +'</span></div><span class="pill amber">'
-      +escHtml(checkStatusLabel(s))+"</span>"
+      +"</div>"
       +'<div class="row-actions">'+actions+"</div></div>";
   }
   function maybeLoadCheckList(){
@@ -1332,8 +1388,8 @@
     if(!slips.length)
       return '<div class="panel"><div class="empty">'
         +"Chưa có phiếu kiểm kho.</div></div>";
-    return '<div class="panel"><div class="rows">'
-      +slips.map(checkItemHTML).join("")+"</div></div>";
+    return '<div class="vt452-slip-list">'
+      +slips.map(checkItemHTML).join("")+"</div>";
   }
   function pendingCheckQueueHTML(){
     if(!isApprover()) return "";
@@ -1344,12 +1400,14 @@
       ?'<div class="empty">Đang tải phiếu kiểm chờ duyệt…</div>'
       :(!slips.length
         ?'<div class="empty">Không có phiếu kiểm chờ duyệt.</div>'
-        :'<div class="rows">'+slips.map(checkItemHTML).join("")
-          +"</div>");
+        :'<div class="vt452-slip-list">'
+          +slips.map(checkItemHTML).join("")+"</div>");
     return '<div class="panel" data-vt450-queue="1">'
-      +'<div class="panel-head"><h3>Phiếu kiểm chờ duyệt'
-      +(slips.length?" ("+slips.length+")":"")
-      +"</h3></div>"+body+"</div>";
+      +'<div class="panel-head vt452-queue-head">'
+      +"<h3>Phiếu kiểm chờ duyệt</h3>"
+      +(slips.length?'<span class="vt452-queue-count">'
+        +slips.length+"</span>":"")
+      +"</div>"+body+"</div>";
   }
   function processItemHTML(s){
     var lines=s.lines||[];
@@ -1357,13 +1415,14 @@
     var name=first.finishedName||first.name||first.prod||"";
     var more=lines.length>1
       ?" +"+(lines.length-1)+" sản phẩm":"";
-    return '<div class="row"><div class="r-main">'
-      +'<b>'+escHtml(s.code)+" · "
+    return '<div class="vt452-slip-card">'
+      +'<div class="vt452-slip-head"><b>'+escHtml(s.code)+" · "
       +escHtml(name)+escHtml(more)+"</b>"
-      +'<div class="vt450-sub">'
+      +'<span class="pill green">Đã chế biến</span></div>'
+      +'<div class="vt452-slip-meta">'
       +escHtml([s.warehouse,s.creatorName||s.by,slipTime(s)]
         .filter(Boolean).join(" · "))
-      +'</span></div><span class="pill green">Đã chế biến</span>'
+      +"</div>"
       +'<div class="row-actions">'
       +'<button class="btn gray" type="button"'
       +' data-act="kho450-process-detail" data-arg="'
@@ -1384,8 +1443,8 @@
     if(!slips.length)
       return '<div class="panel"><div class="empty">'
         +"Chưa có phiếu chế biến.</div></div>";
-    return '<div class="panel"><div class="rows">'
-      +slips.map(processItemHTML).join("")+"</div></div>";
+    return '<div class="vt452-slip-list">'
+      +slips.map(processItemHTML).join("")+"</div>";
   }
   if(typeof DYNAMIC!=="undefined"){
     DYNAMIC["kho:kiem-kho"]=function(){ return checkListHTML(); };
@@ -1421,19 +1480,29 @@
       return; }
     var rows=(s.lines||[]).map(function(l){
       var counted=l.counted!=null?l.counted:l.qty;
-      var extra="";
-      if(l.variance!=null)
-        extra=" · chênh "+(Number(l.variance)>0?"+":"")
-          +fmt(l.variance);
-      if(l.systemStock!=null)
-        extra+=" · tồn sổ "+fmt(l.systemStock);
-      return '<div class="row"><div class="r-main">'
-        +'<b>'+escHtml(l.name||l.prod||"")
-        +'</b><span class="vt450-sub">'
-        +escHtml((l.sampleCode||l.code)
-          ?"Mã mẫu: "+(l.sampleCode||l.code)+" · ":"")
-        +"đếm "+fmt(counted)+" "+escHtml(l.unit||"")
-        +escHtml(extra)+"</span></div></div>";
+      var unit=l.unit||"";
+      var sys=l.systemStock;
+      var variance=l.variance;
+      if(variance==null&&sys!=null&&counted!=null)
+        variance=Math.round((num(counted)-num(sys))*100)/100;
+      var diffCls=variance==null?""
+        :(Number(variance)<0?"diff-neg":"diff-pos");
+      return '<div class="vt452-check-line"><b>'
+        +escHtml(l.name||l.prod||"")
+        +((l.sampleCode||l.code)
+          ?' <span class="vt450-code">Mã mẫu: '
+            +escHtml(l.sampleCode||l.code)+"</span>":"")
+        +"</b>"
+        +'<div class="vt452-check-figs">'
+        +"<div><span>Tồn phần mềm</span><b>"
+        +(sys!=null?fmt(sys)+" "+escHtml(unit):"—")+"</b></div>"
+        +"<div><span>Đếm thực tế</span><b>"
+        +fmt(counted)+" "+escHtml(unit)+"</b></div>"
+        +'<div><span>Chênh lệch</span><b class="'+diffCls+'">'
+        +(variance!=null
+          ?(Number(variance)>0?"+":"")+fmt(variance)
+            +" "+escHtml(unit):"—")
+        +"</b></div></div></div>";
     }).join("");
     var body='<div class="vt450-sub">'
       +escHtml([s.warehouse,s.supplier,
@@ -1444,8 +1513,7 @@
         +escHtml(s.note)+"</div>":"")
       +(s.rejectReason?'<div class="vt450-sub">Lý do từ chối: '
         +escHtml(s.rejectReason)+"</div>":"")
-      +'<div class="rows">'+rows+"</div>"
-      +slipPhotosHTML(s);
+      +rows+slipPhotosHTML(s);
     openModal("Phiếu kiểm "+code,"",body,"Đóng",function(){
       closeModal();
     });
@@ -1609,6 +1677,7 @@
       setTimeout(function(){
         syncComboHead(combo);
         updateSlipTotal();
+        refreshCheckSystemStocks();
       },0);
     }
     if(t.closest(".vt450-unit-row")) updateProcessPct();
@@ -1629,6 +1698,7 @@
     if(combo&&combo.closest(".vt450-combo")){
       syncComboHead(combo);
       updateSlipTotal();
+      refreshCheckSystemStocks();
     }
     if(t.closest(".vt450-unit-row")) updateProcessPct();
   });
