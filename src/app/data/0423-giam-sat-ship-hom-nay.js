@@ -287,7 +287,8 @@
     var labels={received:"Đã nhận",cancel:"Hủy",ret:"Hoàn",
       partial:"Hoàn 1 phần",sent:"Đã gửi hàng",
       cancelHold:"Hủy giữ",holding:"Đang giữ"};
-    return{code:String(o.orderId),cust:o.customer||"",
+    return{code:String(o.orderId),shopId:Number(o.shopId)||0,
+      holding:oc==="holding",cust:o.customer||"",
       phone:o.phone||"",addr:o.address||"",items:[],
       note:"",result:labels[oc]||o.statusLabel||"",
       cod:oc==="received"?num(o.cod):num(o.cod),
@@ -313,7 +314,8 @@
         var r=rangeOf(period||currentPeriod()),cd=bkkDateOf(o.claimedAt);
         return !!cd&&cd>=r.from&&cd<=r.to;
       })
-      .map(function(o){return{code:String(o.code),cust:o.cust||"",
+      .map(function(o){return{code:String(o.code),
+        shopId:Number(o.shopId)||0,holding:true,cust:o.cust||"",
         phone:o.phone||"",addr:o.addr||"",items:o.items||[],
         note:o.note||"",result:"Đang giữ",cod:num(o.cod),
         fee:num(o.fee),feeText:o.fee==null?"Chưa phát sinh"
@@ -485,7 +487,15 @@
               +esc(String(o.phone).replace(/[^0-9+]/g,""))+'">'
               +esc(o.phone)+'</a></span>':""),"dt-left dt-wrap")
           +dtCell("Địa chỉ",esc(o.addr||"—"),"dt-left dt-wrap")
-          +dtCell("Kết quả",pill(o.result,resultTone(o.result)),
+          +dtCell("Kết quả",pill(o.result,resultTone(o.result))
+            +((o.holding||o.result==="Đang giữ")
+              &&SHIP_NHA.indexOf(o.owner)>=0
+              ?'<div style="margin-top:6px"><button type="button" '
+                +'class="btn tinted sm" style="border-radius:10px" '
+                +'data-vt-admin-unclaim="1" data-code="'+esc(o.code)
+                +'" data-shop="'+esc(o.shopId||0)+'" data-ship="'
+                +esc(o.owner)+'"><span class="btn-label">Hủy giữ'
+                +'</span></button></div>':""),
             "dt-center")
           +dtCell("COD",esc(fmtMoney(o.cod||0)),"dt-num")
           +dtCell("Phí book",esc(o.feeText||fmtMoney(o.fee||0)),
@@ -564,6 +574,75 @@
     if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;
     mountLag();
   },5000);
+  /* v28 (June 22/12/2026): Admin hủy giữ hộ ngay trong Giám sát
+     Ship, ở nguyên giao diện Admin. Hộp xác nhận nêu mã đơn + tên
+     Ship; một thao tác một lệnh khóa bấm đúp; máy chủ ghi đè Đã
+     hủy giữ + giờ bằng key riêng của Ship đang giữ, đọc lại kiểm
+     chứng mới nhả claim. Lỗi hiện rõ nguyên nhân, claim giữ nguyên. */
+  var adminUnclaimLocks={};
+  function adminUnclaim(code,shopId,shipName,btn){
+    var id=Number(String(code||"").replace(/\D/g,""));
+    if(!id||adminUnclaimLocks[id])return;
+    if(typeof openModal!=="function"){
+      if(typeof toast==="function")
+        toast("err","Chưa mở được hộp xác nhận, thử lại.");
+      return;
+    }
+    openModal("Hủy giữ đơn "+id+" cho Ship "+shipName+"?",
+      "Đơn 8/9 quay hồ chung, đơn Đã gửi hàng rời Đơn của tôi của "
+      +"Ship. Ghi chú POS ghi đè Đã hủy giữ kèm giờ bằng key riêng "
+      +"của Ship "+shipName+".",
+      '<div class="d-row"><span>Mã đơn</span><b>'+id+'</b></div>'
+      +'<div class="d-row"><span>Ship đang giữ</span><b>'
+      +esc(shipName)+'</b></div>',
+      "Hủy giữ",function(){
+        if(adminUnclaimLocks[id])return;
+        var okBtn=document.getElementById("modalOk");
+        if(okBtn){okBtn.disabled=true;
+          var lb=okBtn.querySelector(".btn-label");
+          if(lb)lb.textContent="Đang hủy giữ…";}
+        if(btn)btn.disabled=true;
+        var job=window.vitotApiFetch(
+          "/api/legacy/ship-pos/unclaim",
+          {orderId:id,shopId:Number(shopId)||0})
+        .then(function(j){
+          if(typeof closeModal==="function")closeModal();
+          if(typeof toast==="function")toast("ok",
+            "Đã hủy giữ đơn "+id+" cho Ship "+shipName
+            +(j&&Number(j.posStatus)===2
+              ?" — đơn đã rời Đơn của tôi."
+              :" — đơn đã quay hồ chung."));
+          Object.keys(detailCache).forEach(function(k){
+            delete detailCache[k];});
+          return load(currentPeriod(),true);
+        })
+        .catch(function(e){
+          if(typeof toast==="function")toast("err",
+            (e&&e.message)||("Chưa hủy giữ được đơn "+id
+              +" cho Ship "+shipName+", thử lại."));
+          return null;
+        })
+        .then(function(r){
+          delete adminUnclaimLocks[id];
+          if(btn)btn.disabled=false;
+          if(okBtn)okBtn.disabled=false;
+          if(typeof renderPreservingScroll==="function")
+            renderPreservingScroll();
+          return r;
+        });
+        adminUnclaimLocks[id]=job;
+        return job;
+      });
+  }
+  window.vitotAdminUnclaimShip28=adminUnclaim;
+  document.addEventListener("click",function(e){
+    var b=e.target&&e.target.closest
+      ?e.target.closest("[data-vt-admin-unclaim]"):null;
+    if(!b)return;
+    e.preventDefault();e.stopPropagation();
+    adminUnclaim(b.getAttribute("data-code"),
+      b.getAttribute("data-shop"),b.getAttribute("data-ship"),b);
+  },true);
   window.vitotLoadShipMonitor97=load;
   window.vitotShipMonitorRows97=rowsFor;
 })();

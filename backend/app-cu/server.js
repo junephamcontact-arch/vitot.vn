@@ -14811,12 +14811,15 @@ function shipLedgerRetry(key, fn) {
 function shipRaceMs(promise, ms, label) {
   return Promise.race([promise, new Promise((_,rej)=>setTimeout(()=>rej(new Error(label||'Neon Ship chậm')),ms))]);
 }
-async function shipClaimDeleteOne(shopId, orderId) {
+async function shipClaimDeleteOne(shopId, orderId, opts) {
   const key = shipPosClaimKey(shopId, orderId);
   shipClaimsGen++;
   if (state.shipClaimsPg) delete state.shipClaimsPg[key];
   shipClaimsFreshAt = Date.now();
-  shipPoolCacheEvictOrder(orderId);
+  /* v28 hủy giữ: giữ thẻ trong đệm hồ (ghi chú đã ghi đè Đã hủy
+     giữ tại chỗ) để đơn 8/9 quay hồ chung + delta phát ngay cho
+     5 Ship, không chờ lượt kéo POS kế tiếp. Kết quả giao vẫn đuổi thẻ. */
+  if (!(opts && opts.keepPoolCard)) shipPoolCacheEvictOrder(orderId);
   if (dbConfigured('ship') && !emergencyActive('ship')) {
     try {
       await shipRaceMs((async () => { await shipClaimsEnsureReady();
@@ -31848,7 +31851,9 @@ async function adminRevFlows(tk) {
       const clearShopId = Number(target.shopId) || shopId || POS_SHOP_VITOT;
       const targetKey = shipPosKeyOfPerson(target.shipId, target.shipName);
       if (!targetKey)
-        return send(res, 403, { error: 'Chưa có Key POS, liên hệ quản lí.', code: 'SHIP_POS_KEY_REQUIRED' });
+        return send(res, 403, { error: user.dept === 'ship' ? 'Chưa có Key POS, liên hệ quản lí.'
+          : `Ship ${target.shipName} chưa có Key POS riêng nên chưa hủy giữ được đơn ${orderId}. Không ghi thay bằng key Admin.`,
+          code: 'SHIP_POS_KEY_REQUIRED', orderId, wasShip: { id: target.shipId, name: target.shipName } });
       let posStatusNow = target.holdFromStatus == null ? null : Number(target.holdFromStatus);
       {
         let card = null;
@@ -31883,7 +31888,10 @@ async function adminRevFlows(tk) {
       if (!clearedNote || clearedNote.status !== 'cleared') {
         audit(req, user, 'Ship POS — hủy giữ chưa ghi đè được POS, giữ nguyên claim',
           `Đơn ${orderId} (shop ${clearShopId}): chưa ghi đè được 'Đã hủy giữ' thay dòng ship của ${target.shipName} — ${(clearedNote && clearedNote.error) || ''} Mã: ${(clearedNote && clearedNote.code) || 'SHIP_KEY_WRITE_FAILED'} · claim giữ nguyên, Ship bấm lại`);
-        return send(res, 502, { error: 'Chưa ghi được POS, thử lại sau.', code: 'POS_WRITE_FAILED', posStatus: posStatusNow });
+        return send(res, 502, { error: user.dept === 'ship' ? 'Chưa ghi được POS, thử lại sau.'
+            : ((clearedNote && clearedNote.error) || `Chưa ghi đè được Đã hủy giữ cho đơn ${orderId} bằng key của Ship ${target.shipName} — claim giữ nguyên.`),
+          code: (clearedNote && clearedNote.code) || 'POS_WRITE_FAILED', posStatus: posStatusNow,
+          orderId, wasShip: { id: target.shipId, name: target.shipName }, claimKept: true });
       }
       /* POS đã là "Đã hủy giữ" → giờ mới ghi sổ + xóa claim. */
       const hist = await shipHistRecordUnclaim({ claim: target, actor: user, at: unclaimAt });
@@ -31891,11 +31899,11 @@ async function adminRevFlows(tk) {
         return send(res, 503, { error: 'Chưa ghi bền được hủy giữ — đơn vẫn ở Đơn của tôi, thử lại giúp nhé.' });
       if (hist) await shipHistSetShipnoteResult({ rowId: hist.id, shopId: clearShopId, orderId, shipId: target.shipId, shipName: target.shipName, status: 'cleared', error: '[v18-verified]' }).catch(() => {});
       delete claims[key];
-      await shipClaimDeleteOne(clearShopId, orderId);
+      await shipClaimDeleteOne(clearShopId, orderId, { keepPoolCard: true });
       if (shipPgActive()) {
         const after = await shipClaimsRefresh(true);
         if (after[shipPosClaimKey(clearShopId, orderId)]) {
-          await shipClaimDeleteOne(clearShopId, orderId);
+          await shipClaimDeleteOne(clearShopId, orderId, { keepPoolCard: true });
           const verify = await shipClaimsRefresh(true);
           if (verify[shipPosClaimKey(clearShopId, orderId)])
             return send(res, 503, { error: 'Chưa hủy giữ bền được — thử lại giúp nhé.', code: 'UNCLAIM_NOT_DURABLE' });
