@@ -13,9 +13,16 @@
   window.__vtCameraScan44=true;
   var origOpenScan=openScan;
   var controls=null,starting=false,done=false,observer=null,libPromise=null;
+  var nativeStream=null,nativeRaf=0,nativeBusy=false,torchOn=false;
 
   function stopCamera(){
     if(controls){try{controls.stop();}catch(e){}controls=null;}
+    if(nativeRaf){cancelAnimationFrame(nativeRaf);nativeRaf=0;}
+    nativeBusy=false;torchOn=false;
+    if(nativeStream){
+      try{nativeStream.getTracks().forEach(function(t){t.stop();});}catch(e){}
+      nativeStream=null;
+    }
     starting=false;
     var v=document.getElementById("vtScanVideo");
     if(v&&v.srcObject){
@@ -80,6 +87,78 @@
     if(ok)ok.click();
   }
 
+  function startNative(dept,video){
+    if(typeof window.BarcodeDetector!=="function")
+      return Promise.resolve(false);
+    var detector;
+    try{
+      detector=new window.BarcodeDetector({formats:[
+        "qr_code","code_128","code_39","ean_13","ean_8"]});
+    }catch(e){return Promise.resolve(false);}
+    return navigator.mediaDevices.getUserMedia({audio:false,video:{
+      facingMode:{ideal:"environment"},
+      width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}}})
+    .then(function(stream){
+      if(done||!document.getElementById("vtScanVideo")){
+        stream.getTracks().forEach(function(t){t.stop();});
+        return false;
+      }
+      nativeStream=stream;
+      video.srcObject=stream;
+      var track=stream.getVideoTracks()[0];
+      try{
+        var caps=track.getCapabilities?track.getCapabilities():{};
+        if(caps.focusMode&&caps.focusMode.indexOf("continuous")>=0)
+          track.applyConstraints({advanced:[{focusMode:"continuous"}]})
+            .catch(function(){});
+        var torchBtn=document.getElementById("vtScanTorch");
+        if(torchBtn&&caps.torch){
+          torchBtn.style.display="";
+          torchBtn.onclick=function(){
+            torchOn=!torchOn;
+            track.applyConstraints({advanced:[{torch:torchOn}]})
+              .catch(function(){torchOn=false;});
+            torchBtn.textContent=torchOn?"Tắt đèn":"Bật đèn";
+          };
+        }
+      }catch(e){}
+      var canvas=document.createElement("canvas");
+      var ctx=canvas.getContext("2d",{willReadFrequently:true});
+      var lastAt=0;
+      var loop=function(now){
+        if(done||!nativeStream)return;
+        nativeRaf=requestAnimationFrame(loop);
+        if(nativeBusy||now-lastAt<50)return;
+        if(!video.videoWidth||video.readyState<2)return;
+        lastAt=now;nativeBusy=true;
+        /* Crop vùng giữa đúng khung trắng (inset 18% 8%): giảm
+           pixel giải mã, mã ngoài khung không nhận nhầm. */
+        var vw=video.videoWidth,vh=video.videoHeight;
+        var sx=Math.round(vw*0.08),sy=Math.round(vh*0.18);
+        var sw=Math.round(vw*0.84),sh=Math.round(vh*0.64);
+        var scale=Math.min(1,960/sw);
+        canvas.width=Math.round(sw*scale);
+        canvas.height=Math.round(sh*scale);
+        try{ctx.drawImage(video,sx,sy,sw,sh,0,0,canvas.width,canvas.height);}
+        catch(e){nativeBusy=false;return;}
+        detector.detect(canvas).then(function(codes){
+          nativeBusy=false;
+          if(done||!codes||!codes.length)return;
+          accept(codes[0].rawValue,dept);
+        }).catch(function(){nativeBusy=false;});
+      };
+      nativeRaf=requestAnimationFrame(loop);
+      return true;
+    }).catch(function(e){
+      /* Quyền/camera lỗi thật thì báo như cũ, không rơi ZXing
+         xin quyền lần hai. Lỗi khác mới fallback. */
+      var name=e&&e.name||"";
+      if(name==="NotAllowedError"||name==="SecurityError"
+        ||name==="NotFoundError"||name==="NotReadableError")throw e;
+      return false;
+    });
+  }
+
   function startCamera(dept){
     if(starting||done)return;
     var video=document.getElementById("vtScanVideo");
@@ -94,19 +173,46 @@
     }
     starting=true;
     setStatus("Đang mở camera…",false);
-    loadLib().then(function(){
-      if(done||!document.getElementById("vtScanVideo")){starting=false;return null;}
-      var reader=new window.ZXingBrowser.BrowserMultiFormatReader();
-      return reader.decodeFromConstraints(
-        {audio:false,video:{facingMode:{ideal:"environment"},
-          width:{ideal:1280},height:{ideal:720}}},
-        video,
-        function(result){
-          if(result)accept(result.getText?result.getText():String(result),dept);
-        });
+    /* v21 (June 22/12/2026): quét nhanh hơn. Gốc chậm: ZXing mặc
+       định chờ 500ms giữa hai lần giải mã (tối đa 2 lần/giây) và
+       giải mã mọi định dạng trên toàn khung. Nay ưu tiên
+       BarcodeDetector gốc trình duyệt (Chrome Android): crop vùng
+       giữa khung, nhịp ~50ms không giải mã chồng. Không có thì
+       ZXing giới hạn định dạng đơn + chờ 50ms. */
+    startNative(dept,video).then(function(ok){
+      if(ok)return "native";
+      return loadLib().then(function(){
+        if(done||!document.getElementById("vtScanVideo"))return null;
+        var hints=null;
+        try{
+          var ZX=window.ZXingBrowser;
+          if(ZX.DecodeHintType&&ZX.BarcodeFormat){
+            hints=new Map();
+            hints.set(ZX.DecodeHintType.POSSIBLE_FORMATS,[
+              ZX.BarcodeFormat.QR_CODE,ZX.BarcodeFormat.CODE_128,
+              ZX.BarcodeFormat.CODE_39,ZX.BarcodeFormat.EAN_13,
+              ZX.BarcodeFormat.EAN_8]);
+          }
+        }catch(e){hints=null;}
+        var reader=new window.ZXingBrowser.BrowserMultiFormatReader(
+          hints,{delayBetweenScanAttempts:50,delayBetweenScanSuccess:50});
+        return reader.decodeFromConstraints(
+          {audio:false,video:{facingMode:{ideal:"environment"},
+            width:{ideal:1280},height:{ideal:720},
+            frameRate:{ideal:30}}},
+          video,
+          function(result){
+            if(result)accept(result.getText?result.getText():String(result),dept);
+          });
+      });
     }).then(function(c){
       starting=false;
       if(!c)return;
+      if(c==="native"){
+        if(done||!document.getElementById("vtScanVideo")){stopCamera();return;}
+        setStatus("Đưa mã QR/mã vạch vào khung. Đọc được mã app tự nhận đơn.",false);
+        return;
+      }
       if(done||!document.getElementById("vtScanVideo")){
         try{c.stop();}catch(e){}
         return;
@@ -147,6 +253,7 @@
       +'</div>'
       +'<div style="display:flex;align-items:center;gap:8px;margin-top:8px">'
       +'<button type="button" class="btn gray sm" id="vtScanRetry">Mở lại camera</button>'
+      +'<button type="button" class="btn gray sm" id="vtScanTorch" style="display:none">Bật đèn</button>'
       +'<div id="vtScanStatus" role="status" style="font-size:13px;line-height:1.35">Đang mở camera…</div>'
       +'</div>';
     if(fake)fake.replaceWith(box);

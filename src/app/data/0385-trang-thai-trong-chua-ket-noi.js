@@ -22,7 +22,27 @@
       return mins>=8*60&&mins<21*60;
     }catch(e){return true;}
   };
+  /* v21 (June 22/12/2026): một thao tác một lệnh toàn app.
+     Lệnh giống hệt đang bay (cùng đường + cùng nội dung) dùng
+     chung một lượt gọi: bấm đúp nút ghi, poll chồng delta, hai
+     lớp cùng kéo một scope không còn gửi trùng. Lệnh tuần tự
+     sau khi lượt trước xong vẫn đi bình thường. opts.noDedupe
+     để thoát khi thật sự cần hai lượt song song giống hệt. */
+  var apiInFlight={};
   window.vitotApiFetch=function(path,body,opts){
+    opts=opts||{};
+    var dedupeKey=opts.noDedupe?null:(body?"POST ":"GET ")+path
+      +(body?" "+JSON.stringify(body):"");
+    if(dedupeKey&&apiInFlight[dedupeKey])return apiInFlight[dedupeKey];
+    var job=vitotApiFetchOnce(path,body,opts);
+    if(dedupeKey){
+      apiInFlight[dedupeKey]=job;
+      var clear=function(){if(apiInFlight[dedupeKey]===job)delete apiInFlight[dedupeKey];};
+      job.then(clear,clear);
+    }
+    return job;
+  };
+  function vitotApiFetchOnce(path,body,opts){
     opts=opts||{};
     var timeout=opts.timeout||20000, tries=body?1:2;
     function once(n){

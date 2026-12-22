@@ -105,7 +105,9 @@
     var host=document.getElementById("content")||document.querySelector("main");
     if(!host||document.getElementById("vtVandonOutcomeQueue48"))return;
     loading=true;lastAt=Date.now();
-    window.vitotApiFetch("/api/legacy/vandon/pos-queue",{}).then(function(j){
+    /* v21: máy chủ chỉ nhận GET; trước đây gửi POST {} nên 15
+       giây/lượt rơi 404 và hộp hàng chờ không bao giờ hiện. */
+    window.vitotApiFetch("/api/legacy/vandon/pos-queue").then(function(j){
       loading=false;
       var rows=((j&&j.pending)||[]).filter(function(r){
         return r.queueStatus==="pending-vandon"||[6,5,15].indexOf(Number(r.outcomeStatus))>=0;
