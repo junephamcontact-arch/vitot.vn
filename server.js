@@ -1117,7 +1117,7 @@ async function handleAuth(req, res, url) {
              hạn-đã dùng: không đệm kết quả, Admin cấp PIN tạm mới
              hoặc hết khóa là thử lại vào ngay, không trả kết quả cũ. */
           if ((up.status === 200 && up.json.token)
-              || (up.json && ['DEVICE_BLOCKED', 'PIN_LOCKED', 'IP_BLOCKED', 'TEMP_PIN_EXPIRED', 'TEMP_PIN_USED'].includes(up.json.code)))
+              || (up.json && ['DEVICE_BLOCKED', 'DEVICE_ID_REQUIRED', 'PIN_LOCKED', 'IP_BLOCKED', 'TEMP_PIN_EXPIRED', 'TEMP_PIN_USED', 'TEMP_PIN_ORPHAN', 'ACCOUNT_INACTIVE', 'PIN_DUPLICATE', 'DEPT_NOT_OPEN'].includes(up.json.code)))
             loginAttemptCache.delete(attemptKey);
           else loginAttemptCache.set(attemptKey, { result: up, at: Date.now() });
         } catch (err) {
@@ -1146,7 +1146,8 @@ async function handleAuth(req, res, url) {
          hủy phiên vừa tạo ở app cũ, không để phiên treo. */
       upstream(req, 'POST', '/api/logout', {}, up.json.token).catch(() => {});
       return sendJson(req, res, 403, {
-        error: 'Bộ phận của tài khoản này chưa được mở trên giao diện mới. Liên hệ Admin.'
+        error: 'Bộ phận của tài khoản này chưa được mở đăng nhập trên app. Liên hệ Admin sửa bộ phận hồ sơ.',
+        code: 'DEPT_NOT_OPEN'
       });
     }
     pruneSessions();
@@ -2311,7 +2312,28 @@ const STAFF_DEPT_LABELS = { admin:'Admin', giamdoc:'Giám đốc', sale:'Sale', 
   quantri:'Quản trị & Tối ưu', mkt:'MKT Ads', shopee:'Shopee' };
 function staffDeptLabel(v) {
   const raw = String(v || '').trim();
-  return STAFF_DEPT_LABELS[raw.toLowerCase()] || raw || 'Sale';
+  if (STAFF_DEPT_LABELS[raw.toLowerCase()]) return STAFF_DEPT_LABELS[raw.toLowerCase()];
+  /* v36: biến thể tên bộ phận (không dấu/thừa khoảng trắng/Ship/Quản trị/
+     Nhân sự/Marketing) quy về nhãn chuẩn để hồ sơ không rơi bộ phận lạ. */
+  const norm = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '');
+  const alias = { giaohang:'ship', quantri:'quantri', quantritoiuu:'quantri',
+    nhansu:'hcns', marketing:'mkt', mktads:'mkt', ketoannoibo:'ketoannb',
+    ketoantonghop:'ketoanth' }[norm];
+  if (alias) return STAFF_DEPT_LABELS[alias];
+  const byNorm = Object.keys(STAFF_DEPT_LABELS).find(k =>
+    STAFF_DEPT_LABELS[k].toLowerCase().normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
+      .replace(/[^a-z0-9]+/g, '') === norm);
+  return (byNorm && STAFF_DEPT_LABELS[byNorm]) || raw || 'Sale';
+}
+/* v36: 'Nghỉ phép'/'Nghỉ đột xuất' là nghỉ ca, không phải nghỉ việc —
+   không được ghi thành trạng thái Nghỉ khóa đăng nhập. */
+function staffStatusIsInactive(v) {
+  const t = String(v || '').toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+  if (/nghi phep|nghi dot xuat/.test(t)) return false;
+  return /(^|\s)(nghi|ngung)(\s|$)|nghi viec|da nghi|inactive|vo hieu|disabled/.test(t);
 }
 /* PIN nhân viên lưu THẲNG số xuống Neon Nhân viên (June chốt
    16:47+16:56 22/12/2026): tạo/sửa/tự cấp không mã hóa lại; bản
@@ -2451,7 +2473,7 @@ async function neonStaffWrite(action, rec, body) {
       sourceId:target.legacy_id,
       remainingDuplicates:Number(remain[0] && remain[0].n) || 0 };
   }
-  const status = /nghỉ|nghi/i.test(String(rec.status || body.status || body.employmentStatus || ''))
+  const status = staffStatusIsInactive(rec.status || body.status || body.employmentStatus || '')
     ? 'Nghỉ' : 'Đang làm';
   const role = String(rec.role || body.role || '').trim();
   const phone = String(rec.phone || body.phone || '').trim();
@@ -5421,7 +5443,7 @@ async function handleWorkflow(req,res,url){
             +(body.origName||recWrite.name)+' · '+origDeptLabel
             +' nhưng chưa có mã nguồn để sửa đúng dòng. Chưa sửa dòng nào.');
         const found=candidates[0]||null;
-        const active=!/nghỉ|nghi/i.test(String(recWrite.status||''));
+        const active=!staffStatusIsInactive(recWrite.status||'');
         if(found&&found.id){
           recWrite.legacyId=found.id; recWrite.sourceId=found.id;
           if(!recWrite.id||/^NV-/.test(recWrite.id))recWrite.id=found.id;

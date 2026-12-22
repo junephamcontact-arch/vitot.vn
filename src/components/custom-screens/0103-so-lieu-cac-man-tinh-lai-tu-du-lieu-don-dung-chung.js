@@ -452,7 +452,23 @@ CUSTOM.settings=function(){
       +(state.pinStorage.plain||0)+' · mã hóa hai chiều còn '
       +(state.pinStorage.encrypted||0)+' · băm một chiều chờ đăng nhập '
       +(state.pinStorage.hashedWaitingLogin||0)+' tài khoản · chưa đặt '
-      +(state.pinStorage.empty||0)+'</p>':"")
+      +(state.pinStorage.empty||0)
+      +((state.pinStorage.other||0)?' · sai định dạng '
+        +state.pinStorage.other:'')
+      +((state.pinStorage.temp&&(state.pinStorage.temp.total||0))
+        ?' · PIN tạm: thẳng '+(state.pinStorage.temp.plain||0)
+          +' · hai chiều '+(state.pinStorage.temp.encrypted||0)
+          +' · băm '+(state.pinStorage.temp.hashed||0):'')
+      +'</p>':"")
+    +(state.pinHealth&&state.pinHealth.issues&&state.pinHealth.issues.length
+      ?setSub("Tài khoản lỗi PIN ("+state.pinHealth.issues.length+")")
+        +'<div class="rows">'
+        +state.pinHealth.issues.map(function(x){
+          return rowHTML({t:x.name+(x.boPhan?" · "+x.boPhan:""),
+            s:x.reason,badge:["Cần xử lí","amber"],acts:[]});
+        }).join("")+'</div>'
+      :(state.pinHealth
+        ?'<p class="set-note set-item">Không có tài khoản lỗi PIN.</p>':""))
     +setSub("Tài khoản đang online ("+state.onlineUsers.length+")")
     +'<div class="rows">'
     +(state.onlineUsers.length?state.onlineUsers.map(function(o){

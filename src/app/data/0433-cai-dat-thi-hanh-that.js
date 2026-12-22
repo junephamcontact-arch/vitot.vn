@@ -162,6 +162,7 @@
   function clearSecurityState(){
     state.pinRequests=[];
     state.pinStorage=null;
+    state.pinHealth=null;
     state.devices={};
     state.onlineUsers=[];
     secSig=""; secAt=0;
@@ -267,12 +268,15 @@
         state.pinRequests=mapPinRequests(res[0]);
       if(res[0]&&res[0].pinStorage)
         state.pinStorage=res[0].pinStorage;
+      if(res[0]&&res[0].pinHealth)
+        state.pinHealth=res[0].pinHealth;
       if(res[1]&&Array.isArray(res[1].rows))
         state.devices=mapDevices(res[1]);
       if(res[2]&&Array.isArray(res[2].users))
         state.onlineUsers=mapPresence(res[2]);
       if(res[3])applySettingsPayload(res[3]);
-      var sig=JSON.stringify([state.pinRequests,state.pinStorage||null,state.devices,
+      var sig=JSON.stringify([state.pinRequests,state.pinStorage||null,
+        state.pinHealth||null,state.devices,
         state.onlineUsers.map(function(o){
           return [o.id,o.name,o.doing,o.sessions];}),
         window.__vtSettingsMyIp||""]);

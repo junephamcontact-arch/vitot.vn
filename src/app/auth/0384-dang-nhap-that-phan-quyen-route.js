@@ -305,6 +305,11 @@
           msg+=" Còn "+e.body.attemptsLeft+" lần thử trước khi tạm khóa.";
         if(e.body&&e.body.attemptsLeft===1)
           msg+=" Dừng thử tiếp: bấm mắt kiểm tra đúng từng số, hoặc liên hệ Admin đối chiếu nguồn PIN trước lần cuối.";
+        /* v36: lỗi đúng PIN nhưng bị chặn nguyên nhân khác đã có thông
+           điệp riêng từ máy chủ; nhắc không thử lại PIN cũ để khỏi khóa. */
+        if(e.code==="ACCOUNT_INACTIVE"||e.code==="PIN_DUPLICATE"
+          ||e.code==="DEPT_NOT_OPEN"||e.code==="TEMP_PIN_ORPHAN")
+          msg+=" Không thử lại PIN này nhiều lần để tránh bị khóa thử sai.";
         $("loginPin").value=""; syncLoginSubmit();
         loginMsg("err",msg);
         $("loginPin").focus({preventScroll:true});
