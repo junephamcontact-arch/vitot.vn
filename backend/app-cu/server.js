@@ -14945,6 +14945,122 @@ async function db4Reconcile(dept) {
   } catch {}
   return out;
 }
+/* v2.221226.7: sao chép Neon Kho cũ -> Neon Kho mới (vitot-kho-2)
+   chạy ngay trên Render. Chuỗi đích CHỈ ở biến DATABASE_URL_KHO_2
+   June nhập thẳng Render; endpoint Admin-only, chỉ trả số dòng/
+   checksum/tổng tồn, không bao giờ trả chuỗi kết nối. Chưa cắt
+   app sang đích: DATABASE_URL_KHO giữ nguyên tới khi June chốt
+   ngoài khung vận hành. */
+let migrateKhoBusy=false;
+function migrateKhoPool(url){
+  if(!pgLibCache) pgLibCache=process.env.VITOT_PG_LIB?require(process.env.VITOT_PG_LIB):require('pg');
+  const opts={connectionString:url,max:2,connectionTimeoutMillis:15000,query_timeout:120000,statement_timeout:120000};
+  try{const h=new URL(url).hostname;if(h.endsWith('.neon.tech')&&!/sslmode=disable/i.test(url))opts.ssl={rejectUnauthorized:true};}catch{}
+  return new pgLibCache.Pool(opts);
+}
+async function migrateKhoTableInfo(db,table){
+  const ex=await db.query(`SELECT to_regclass($1) IS NOT NULL AS ok`,['public.'+table]);
+  if(!ex.rows[0].ok)return null;
+  const c=await db.query(`SELECT count(*)::bigint AS n, pg_total_relation_size($1)::bigint AS bytes FROM "${table}"`,['public.'+table]);
+  return {rows:Number(c.rows[0].n),bytes:Number(c.rows[0].bytes)};
+}
+async function migrateKhoChecksum(db,table){
+  const cols=await db.query(`SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position`,[table]);
+  if(!cols.rows.length)return null;
+  const expr=cols.rows.map(r=>`coalesce("${r.column_name}"::text,'')`).join(` || '|' || `);
+  const r=await db.query(`SELECT count(*)::bigint AS n, coalesce(sum(hashtext(${expr})::bigint),0)::bigint AS h FROM "${table}"`);
+  return {rows:Number(r.rows[0].n),hash:String(r.rows[0].h)};
+}
+async function migrateKhoStockTotals(db){
+  const out={};
+  const snap=await migrateKhoTableInfo(db,'pos_stock_snapshot');
+  if(snap){const r=await db.query(`SELECT coalesce(sum(stock_qty),0)::numeric AS stock, coalesce(sum(sellable_qty),0)::numeric AS sellable FROM pos_stock_snapshot`);
+    out.posStockQty=Number(r.rows[0].stock);out.posSellableQty=Number(r.rows[0].sellable);}
+  const lines=await migrateKhoTableInfo(db,'kho_slip_lines');
+  if(lines){const r=await db.query(`SELECT coalesce(sum(qty),0)::numeric AS qty FROM kho_slip_lines`);out.slipLineQty=Number(r.rows[0].qty);}
+  return out;
+}
+async function migrateKhoRun(mode){
+  const srcUrl=cleanDbUrl(process.env.DATABASE_URL_KHO);
+  const dstUrl=cleanDbUrl(process.env.DATABASE_URL_KHO_2);
+  if(!srcUrl)throw new Error('Thiếu DATABASE_URL_KHO trên Render.');
+  if(!dstUrl)throw new Error('Chưa có DATABASE_URL_KHO_2 trên Render — June nhập chuỗi Neon vitot-kho-2 thẳng vào Render rồi thử lại.');
+  if(srcUrl===dstUrl)throw new Error('Nguồn và đích trùng nhau — dừng để tránh ghi đè nguồn.');
+  if(!dbUrlDiag(srcUrl).parseOk||!dbUrlDiag(dstUrl).parseOk)throw new Error('Chuỗi kết nối Kho/Kho mới không đúng dạng PostgreSQL (kiểm tra dấu nháy khi dán trên Render).');
+  if(migrateKhoBusy)throw new Error('Đang chạy sao chép/đối chiếu Neon Kho, chờ lượt này xong.');
+  migrateKhoBusy=true;
+  const src=migrateKhoPool(srcUrl),dst=migrateKhoPool(dstUrl);
+  try{
+    const tables=[];
+    if(mode==='inventory'){
+      let totalRows=0,totalBytes=0,targetRows=0;
+      for(const t of DB4_TABLES.kho){
+        const a=await migrateKhoTableInfo(src,t),b=await migrateKhoTableInfo(dst,t);
+        if(a){totalRows+=a.rows;totalBytes+=a.bytes;}
+        if(b)targetRows+=b.rows;
+        tables.push({table:t,sourceRows:a?a.rows:null,sourceBytes:a?a.bytes:0,targetRows:b?b.rows:null});
+      }
+      return {ok:true,mode,totalRows,totalBytes,targetRows,tables,
+        stock:{source:await migrateKhoStockTotals(src),target:await migrateKhoStockTotals(dst)},
+        note:'Chưa sao chép, chưa cắt app sang Neon mới.'};
+    }
+    if(mode==='copy'){
+      for(const t of DB4_TABLES.kho){
+        const b=await migrateKhoTableInfo(dst,t);
+        if(b&&b.rows>0)throw new Error(`Bảng đích ${t} đã có ${b.rows} dòng — dừng, không ghi đè Neon mới.`);
+      }
+      for(const sql of [...KHO_PG_DDL,...KHO_PROPOSALS_PG_DDL,...WEIGH_PG_DDL])await dst.query(sql);
+      let copiedTotal=0;
+      for(const t of DB4_TABLES.kho){
+        const a=await migrateKhoTableInfo(src,t);
+        if(!a){tables.push({table:t,sourceRows:null,copied:0});continue;}
+        const cols=await src.query(`SELECT column_name, format_type(a.atttypid,a.atttypmod) AS type
+          FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='public' AND c.relname=$1 AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum`,[t]);
+        for(const c of cols.rows)
+          await dst.query(`ALTER TABLE "${t}" ADD COLUMN IF NOT EXISTS "${c.column_name}" ${c.type}`);
+        const names=cols.rows.map(c=>c.column_name);
+        let offset=0,copied=0;
+        for(;;){
+          const page=await src.query(`SELECT * FROM "${t}" ORDER BY ctid LIMIT $1 OFFSET $2`,[500,offset]);
+          if(!page.rows.length)break;
+          const values=[],params=[];
+          page.rows.forEach((row,i)=>{values.push('('+names.map((_,j)=>'$'+(i*names.length+j+1)).join(',')+')');
+            names.forEach(c=>params.push(row[c]));});
+          await dst.query(`INSERT INTO "${t}" (${names.map(c=>'"'+c+'"').join(',')}) VALUES ${values.join(',')}`,params);
+          copied+=page.rows.length;offset+=page.rows.length;
+          if(page.rows.length<500)break;
+        }
+        const seq=await dst.query(`SELECT pg_get_serial_sequence($1,'id') AS seq`,['public.'+t]).catch(()=>({rows:[{}]}));
+        if(seq.rows[0]&&seq.rows[0].seq)
+          await dst.query(`SELECT setval($1, coalesce((SELECT max(id) FROM "${t}"),1), (SELECT count(*) FROM "${t}")>0)`,[seq.rows[0].seq]);
+        copiedTotal+=copied;
+        tables.push({table:t,sourceRows:a.rows,copied});
+      }
+      return {ok:true,mode,copiedTotal,tables,note:'Sao chép xong, app vẫn chạy Neon Kho cũ. Bấm Đối chiếu sau sao chép; cắt chuyển ngoài khung 21:00–08:00.'};
+    }
+    if(mode==='verify'){
+      let allOk=true;
+      for(const t of DB4_TABLES.kho){
+        const a=await migrateKhoChecksum(src,t);
+        if(!a){tables.push({table:t,sourceRows:null,targetRows:null,match:null});continue;}
+        const b=await migrateKhoChecksum(dst,t);
+        const match=!!b&&a.rows===b.rows&&a.hash===b.hash;
+        if(!match)allOk=false;
+        tables.push({table:t,sourceRows:a.rows,targetRows:b?b.rows:null,match});
+      }
+      const stock={source:await migrateKhoStockTotals(src),target:await migrateKhoStockTotals(dst)};
+      const stockMatch=JSON.stringify(stock.source)===JSON.stringify(stock.target);
+      return {ok:true,mode,allOk:allOk&&stockMatch,stockMatch,stock,tables,
+        note:allOk&&stockMatch?'Đối chiếu khớp toàn bộ. Cắt chuyển ngoài khung 21:00–08:00 bằng đổi DATABASE_URL_KHO trên Render.':'Có bảng/tổng tồn lệch — chưa cắt chuyển.'};
+    }
+    throw new Error('Chế độ không rõ: inventory | copy | verify.');
+  }finally{
+    migrateKhoBusy=false;
+    await src.end().catch(()=>{});await dst.end().catch(()=>{});
+  }
+}
+
 async function db4Status() {
   const depts = [];
   for (const d of DB4_ORDER) { const r = await db4Reconcile(d).catch(e => ({ dept: d, label: DB4_LABEL[d], env: DB4_ENV[d], configured: deptEnvConfigured(d), bridge: deptBridge(d), down: deptDown[d].active, downReason: deptDown[d].reason || '', probe: db4ProbeState[d], envDiag: dbUrlDiag(DB4_URL[d]), error: String(e.message || e).slice(0, 300) })); r.auto = getSettingJson('db4_auto_' + d, null); if (!r.error && r.auto && r.auto.status === 'failed') r.error = r.auto.error || ''; depts.push(r); }
@@ -22733,6 +22849,15 @@ async function api(req, res, url) {
      nhập/ghi Google Sheets; phần chỉ-Neon (cân, chương trình Sale,
      COD/phí, gán ship, tổng quan) chặn riêng ở đây, phần còn lại
      chạy đường Sheet gốc sẵn có + sổ KC qua móc send(). */
+  if (p === '/api/admin/migrate-kho' && method === 'POST') {
+    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới sao chép Neon Kho.' });
+    const b = await readBody(req); const mode = String(b.mode || '');
+    if (!['inventory','copy','verify'].includes(mode)) return send(res, 400, { error: 'Chế độ không rõ: inventory | copy | verify.' });
+    try { const out = await migrateKhoRun(mode);
+      audit(req, user, 'Neon Kho mới — ' + mode, `Bảng ${out.tables.length} · ${mode==='copy'?'đã sao chép '+out.copiedTotal+' dòng':mode==='verify'?(out.allOk?'khớp toàn bộ':'còn lệch'):'nguồn '+out.totalRows+' dòng, đích '+out.targetRows+' dòng'}`);
+      return send(res, 200, out); }
+    catch (e) { return send(res, 400, { error: e.message }); }
+  }
   if (p === '/api/db4/status' && method === 'GET') {
     if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới xem trạng thái cơ sở dữ liệu.' });
     return send(res, 200, await db4Status());

@@ -110,3 +110,55 @@
     }
   });
 })();
+/* v2.221226.7: nút sao chép Neon Kho cũ -> vitot-kho-2 trong Cài đặt
+   Admin (Kết nối & đồng bộ). Chỉ hiện số dòng/kết quả đối chiếu;
+   chuỗi kết nối nằm ở biến DATABASE_URL_KHO_2 trên Render. */
+(function(){
+  var busy=false,result=null;
+  function panel(){
+    if(typeof isAdminLike==="function"&&!isAdminLike())return "";
+    var h=setSub("Sao chép Neon Kho sang Neon mới vitot-kho-2 · app vẫn chạy Neon cũ tới khi cắt chuyển ngoài khung 21:00–08:00");
+    h+='<div class="vt-neon-transfer set-item"><div class="vt-neon-transfer-head"><div>'
+      +'<b>Neon Kho mới</b><span>June nhập chuỗi kết nối đích thẳng vào biến DATABASE_URL_KHO_2 trên Render, không gửi qua chat. '
+      +'Sao chép dừng nếu Neon mới đã có dữ liệu.</span></div></div>'
+      +'<div class="vt-neon-periods">'
+      +'<button type="button" class="btn gray sm" data-vt-migrate-kho="inventory"'+(busy?" disabled":"")+'>Kiểm kê Neon Kho mới</button>'
+      +'<button type="button" class="btn primary sm" data-vt-migrate-kho="copy"'+(busy?" disabled":"")+'>Sao chép sang Neon Kho mới</button>'
+      +'<button type="button" class="btn gray sm" data-vt-migrate-kho="verify"'+(busy?" disabled":"")+'>Đối chiếu sau sao chép</button>'
+      +'</div>';
+    if(busy)h+='<p class="vt-neon-empty">Đang chạy, chờ kết quả…</p>';
+    else if(result){
+      if(result.error)h+='<p class="vt-neon-error">'+esc(result.error)+'</p>';
+      else{
+        h+='<p class="vt-neon-top">'+esc(result.note||"")+'</p>';
+        if(result.mode==="inventory")h+='<p class="vt-neon-top">Nguồn: <b>'+Number(result.totalRows||0).toLocaleString("vi-VN")
+          +' dòng</b> · Neon mới: <b>'+Number(result.targetRows||0).toLocaleString("vi-VN")+' dòng</b></p>';
+        if(result.mode==="copy")h+='<p class="vt-neon-top">Đã sao chép: <b>'+Number(result.copiedTotal||0).toLocaleString("vi-VN")+' dòng</b></p>';
+        if(result.mode==="verify")h+='<p class="vt-neon-top">Kết quả: <b>'+(result.allOk?"Khớp toàn bộ":"Còn lệch, chưa cắt chuyển")+'</b></p>';
+        h+='<dl class="vt-neon-stats">'+(result.tables||[]).map(function(t){
+          var right=t.copied!=null?Number(t.copied).toLocaleString("vi-VN")+" dòng đã chép"
+            :(t.targetRows==null?"đích chưa có bảng":Number(t.targetRows).toLocaleString("vi-VN")+" dòng đích")
+              +(t.match==null?"":t.match?" · khớp":" · LỆCH");
+          return '<div><dt>'+esc(t.table)+' · '+(t.sourceRows==null?"nguồn không có":Number(t.sourceRows).toLocaleString("vi-VN")+" dòng nguồn")
+            +'</dt><dd>'+esc(right)+'</dd></div>';}).join("")+'</dl>';
+      }
+    }
+    return h+'</div>';
+  }
+  if(typeof connCardsHTML==="function"){
+    var orig=connCardsHTML;
+    connCardsHTML=function(overview){var h=orig(overview);return overview?h:h+panel();};
+  }
+  document.addEventListener("click",function(e){
+    var b=e.target.closest&&e.target.closest("[data-vt-migrate-kho]");
+    if(!b||busy)return;
+    var mode=b.getAttribute("data-vt-migrate-kho");
+    if(mode==="copy"&&!window.confirm("Sao chép toàn bộ Neon Kho cũ sang Neon mới vitot-kho-2? App vẫn chạy Neon cũ, chưa cắt chuyển."))return;
+    busy=true;result=null;renderScreen({preserve:true});
+    window.vitotApiFetch("/api/admin/migrate-kho",{mode:mode},{timeout:300000})
+      .then(function(j){result=j;})
+      .catch(function(err){result={error:(err&&err.message)||"Chưa thực hiện được, đã báo Admin"};})
+      .then(function(){busy=false;
+        if(state.screen==="cai-dat"||state.screen==="cai-dat-ket-noi")renderScreen({preserve:true});});
+  });
+})();
