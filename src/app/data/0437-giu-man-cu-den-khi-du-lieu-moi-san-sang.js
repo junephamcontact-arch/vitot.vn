@@ -81,6 +81,8 @@
       /* Đổi tài khoản trong cùng trang: mốc dữ liệu sẵn sàng của
          người trước không được chặn khôi phục của người mới. */
       dataReadySeen=false; window.__vtDataReadyAt=0;
+      if(typeof window.vtClearScreenDomCache==="function")
+        window.vtClearScreenDomCache();
       window.__vtDataReadyOk=false; stale=null; diag.stale=false;
       window.__vtStaleScreenShown=false;
     }
@@ -381,6 +383,8 @@
     var wrapped=function(){
       stale=null; diag.stale=false; dataReadySeen=false;
       lastUserKey=""; window.__vtDataReadyAt=0;
+      if(typeof window.vtClearScreenDomCache==="function")
+        window.vtClearScreenDomCache();
       window.__vtDataReadyOk=false;
       window.__vtStaleScreenShown=false;
       return orig.apply(this,arguments);

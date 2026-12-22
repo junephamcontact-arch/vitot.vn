@@ -534,13 +534,26 @@ function vtMorphPreserved(node){
     "vtShipNoKeyNotice"].indexOf(node.id)>=0;
 }
 function vtMorphAttrs(oldNode,newNode){
+  /* v43: nut sidebar/tabbar active phai chuyen theo tab, khong
+     giu active o nut cu (2 nut sang cung luc = nhay sidebar). */
+  var isNavBtn=oldNode.hasAttribute("data-go")
+    ||oldNode.hasAttribute("data-nav-toggle");
   var keepCls=["closed","open","acc","active","selected","on"]
     .filter(function(c){return oldNode.classList.contains(c)
-      &&!newNode.classList.contains(c);});
+      &&!newNode.classList.contains(c)
+      &&!(isNavBtn&&(c==="active"||c==="open"));});
+  /* v43: o nhap giu value/checked dang co (loc/nhap) khi
+     morph quay lai tab, khong ghi de bang HTML nguon rong. */
+  var isField=["INPUT","TEXTAREA","SELECT"]
+    .indexOf(oldNode.tagName)>=0;
   Array.prototype.slice.call(oldNode.attributes).forEach(function(a){
+    if(isField&&(a.name==="value"||a.name==="checked"
+        ||a.name==="selected"))return;
     if(!newNode.hasAttribute(a.name))oldNode.removeAttribute(a.name);
   });
   Array.prototype.slice.call(newNode.attributes).forEach(function(a){
+    if(isField&&(a.name==="value"||a.name==="checked"
+        ||a.name==="selected"))return;
     if(oldNode.getAttribute(a.name)!==a.value)
       oldNode.setAttribute(a.name,a.value);
   });
@@ -654,6 +667,51 @@ function vtMorphContent(html,preserve){
 }
 window.__vtMorphContent=vtMorphContent;
 
+/* v43 CHUYEN TAB SIDEBAR KHONG NHAY: June bao chuyen tab nao
+   cung nhay. Goc: moi lan chuyen man preserve=false nen
+   vtMorphContent thay toan bo innerHTML (ke ca quay lai tab
+   vua roi, du da co nho cuon/loc), kem animation mo
+   screen-enter opacity 0->1, dong bang chieu cao man cu roi
+   bo, panel phu lop sau chen lai sau khi ve. Nay DOM tung
+   tab duoc giu nguyen trong dem (toi da 12 tab, LRU): roi
+   tab cat DOM vao dem, quay lai gan lai nguyen nut (cuon/
+   loc/nhap/panel phu/bieu do con nguyen), roi morph dung
+   phan du lieu doi; HTML giong het thi 0 mutation. Tab co
+   video/camera khong dem. Dang xuat/doi tai khoan xoa dem. */
+var vtScreenDomCache={},vtScreenDomOrder=[];
+window.__vtScreenDomDiag={stashed:0,restored:0,evicted:0,
+  skippedIdentical:0};
+function vtStashScreenDom(key){
+  if(!key||!content.childNodes.length)return;
+  if(content.querySelector("video"))return;
+  var frag=document.createDocumentFragment();
+  while(content.firstChild)frag.appendChild(content.firstChild);
+  vtScreenDomCache[key]={frag:frag,
+    raw:lastRawKey===key?lastRawH:null};
+  vtScreenDomOrder=vtScreenDomOrder.filter(function(k){
+    return k!==key;});
+  vtScreenDomOrder.push(key);
+  window.__vtScreenDomDiag.stashed++;
+  while(vtScreenDomOrder.length>12){
+    var old=vtScreenDomOrder.shift();
+    delete vtScreenDomCache[old];
+    window.__vtScreenDomDiag.evicted++;
+  }
+}
+function vtTakeScreenDom(key){
+  var entry=vtScreenDomCache[key];
+  if(!entry)return null;
+  delete vtScreenDomCache[key];
+  vtScreenDomOrder=vtScreenDomOrder.filter(function(k){
+    return k!==key;});
+  content.appendChild(entry.frag);
+  window.__vtScreenDomDiag.restored++;
+  return entry;
+}
+window.vtClearScreenDomCache=function(){
+  vtScreenDomCache={};vtScreenDomOrder=[];
+};
+
 function renderScreen(opts){
   opts=opts||{};
   var key=state.dept+":"+state.screen;
@@ -666,14 +724,33 @@ function renderScreen(opts){
   var preserve=opts.preserve!=null?!!opts.preserve:sameScreen;
   var saved=opts.saved||null;
   var restoreFocus=true;
+  /* v43: roi tab cat DOM vao dem, quay lai gan lai nguyen nut
+     truoc khi ve: hien du lieu dem ngay, khong trang/nhay. */
+  var domEntry=null,domRestored=false,cachedRaw=null;
+  if(lastRenderedKey&&!sameScreen){
+    vtStashScreenDom(lastRenderedKey);
+    if(opts.preserve===false){
+      delete vtScreenDomCache[key];
+      vtScreenDomOrder=vtScreenDomOrder.filter(function(k){
+        return k!==key;});
+    }else domEntry=vtTakeScreenDom(key);
+  }else if(sameScreen&&opts.preserve===false){
+    delete vtScreenDomCache[key];
+    vtScreenDomOrder=vtScreenDomOrder.filter(function(k){
+      return k!==key;});
+  }
   if(opts.preserve===false){
     preserve=false; saved=null;
     delete screenViewMemory[viewMemoryKey(state.dept,state.screen)];
-  }else if(!saved&&preserve){
+  }else if(!saved&&preserve&&sameScreen){
     saved=captureViewState();
   }else if(!saved&&!sameScreen&&opts.restoreMemory!==false){
     saved=screenViewMemory[viewMemoryKey(state.dept,state.screen)]||null;
     if(saved){ preserve=true; restoreFocus=false; }
+  }
+  if(domEntry){
+    domRestored=true; cachedRaw=domEntry.raw; preserve=true;
+    if(!saved)restoreFocus=false;
   }
   /* Chuyển màn bằng menu/tab/drawer/thanh bộ phận: focus ở lại
      đúng điều khiển vừa bấm, không nhảy vào form của màn cũ */
@@ -683,16 +760,16 @@ function renderScreen(opts){
       &&["nav","tabs","drawer","toolbar","header"].indexOf(aeRoot)>=0)
     ?controlInfoOf(ae0):null;
   renderNav();
-  var enterCls=preserve?"":" screen-enter";
+  /* v43: bo animation mo khi chuyen tab (opacity 0->1 +
+     dich 8px moi lan bam sidebar la nhay June thay). */
+  var enterCls="";
   if(state.screen==="chuc-nang"){
-    if(saved&&saved.contentHeight)content.style.minHeight=saved.contentHeight+"px";
     vtMorphContent('<div class="screen'+(isAdminLike()?" admin-screen":"")+enterCls+'"><div class="page-head"><div><h1>Tất cả chức năng</h1><p>'+(isDirector()?"Xem toàn bộ như Admin · Cài đặt giới hạn":"Đúng quyền bộ phận "+esc(DEPTS[state.dept].name))+'</p></div>'+srcTag("demo")+'</div>'+funcGrid()+'</div>',preserve);
     finishRender(key,preserve,saved,navControl,restoreFocus); return;
   }
   var lookupKey=(isDirector()?"admin":state.dept)+":"+state.screen;
   var sc=S[lookupKey];
   if(!sc){
-    if(saved&&saved.contentHeight)content.style.minHeight=saved.contentHeight+"px";
     vtMorphContent('<div class="empty"><b>Chưa có màn này</b></div>',preserve);
     finishRender(key,preserve,saved,navControl,restoreFocus); return;
   }
@@ -728,22 +805,30 @@ function renderScreen(opts){
   if(sc.hero||sc.quick) h+='<div class="only-mobile">'+funcGrid()+'</div>';
   h+='</div>';
   window.__vtRenderDiag.called++;
-  if(preserve&&sameScreen&&h===lastRawH&&lastRawKey===key
-      &&content.innerHTML.length>0
-      &&!window.__vtForceNextRender){
-    /* v97: HTML giống hệt = 0 render, 0 mutation nội dung. */
+  if(((preserve&&sameScreen&&h===lastRawH&&lastRawKey===key
+        &&!window.__vtForceNextRender)
+      ||(domRestored&&cachedRaw!=null&&h===cachedRaw))
+      &&content.innerHTML.length>0){
+    /* HTML giong het = 0 mutation noi dung, ke ca quay lai
+       tab tu dem DOM: chi phuc hoi cuon/loc tu nho man. */
     window.__vtRenderDiag.skippedIdentical++;
     window.__vtLastRenderSkipped=true;
+    if(domRestored){
+      window.__vtScreenDomDiag.skippedIdentical++;
+      lastRawH=h; lastRawKey=key;
+      window.__vtForceNextRender=false;
+      setupAccordions(saved?{open:saved.openAcc||[],
+        closed:saved.closedAcc||[]}:null);
+      finishRender(key,preserve,saved,navControl,restoreFocus);
+    }
     return;
   }
   window.__vtLastRenderSkipped=false;
   if(saved)saved.__light=!!(preserve&&sameScreen);
-  if(saved&&saved.contentHeight&&!(preserve&&sameScreen))
-    content.style.minHeight=saved.contentHeight+"px";
   window.__vtForceNextRender=false;
   lastRawH=h; lastRawKey=key;
   window.__vtRenderDiag.rendered++;
-  vtMorphContent(h,preserve&&sameScreen);
+  vtMorphContent(h,preserve&&(sameScreen||domRestored));
   setupAccordions(saved?{open:saved.openAcc||[],closed:saved.closedAcc||[]}:null);
   if($("settingsSearch")) applySettingsSearch();
   initPagedLists(saved?saved.paged:null);
@@ -901,10 +986,19 @@ function confirmLeaveSettings(next){
 function go(screen){
   if(screen!=="cai-dat"&&confirmLeaveSettings(function(){go(screen);})) return;
   state.screen=screen;
+  /* v43: mot nhom sidebar mo (chuan June chot). Truoc day moi
+     lan chuyen tab chi mo them nhom dich, nhom cu van mo:
+     sidebar dai dan, muc duoi dich cho moi lan bam. */
+  var targetGroup=-1;
   DEPTS[state.dept].groups.forEach(function(g,gi){
-    if(g[1].some(function(it){return it[0]===screen;})) state.navOpen[state.dept+":"+gi]=true;
+    if(g[1].some(function(it){return it[0]===screen;}))
+      targetGroup=gi;
   });
   if(isAdminLike()&&ADMIN_DETAIL_GROUP[screen]!=null)
-    state.navOpen[state.dept+":"+ADMIN_DETAIL_GROUP[screen]]=true;
+    targetGroup=ADMIN_DETAIL_GROUP[screen];
+  if(targetGroup>=0)DEPTS[state.dept].groups.forEach(
+    function(g,gi){
+      state.navOpen[state.dept+":"+gi]=(gi===targetGroup);
+    });
   renderScreen();
 }

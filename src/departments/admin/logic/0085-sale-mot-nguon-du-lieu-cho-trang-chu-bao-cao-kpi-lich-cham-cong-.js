@@ -1319,7 +1319,10 @@ function rememberCurrentView(){
   screenViewMemory[viewMemoryKey(
     lastRenderedKey.slice(0,i),lastRenderedKey.slice(i+1))]=saved;
 }
-function clearScreenViewMemory(){ screenViewMemory={}; }
+function clearScreenViewMemory(){ screenViewMemory={};
+  if(typeof window!=="undefined"
+      &&typeof window.vtClearScreenDomCache==="function")
+    window.vtClearScreenDomCache(); }
 function syncHistory(key){
   try{ history.scrollRestoration="manual"; }catch(e){}
   if(lastHistoryKey===key) return;

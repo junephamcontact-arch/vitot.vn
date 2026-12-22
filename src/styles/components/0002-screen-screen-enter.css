@@ -1,6 +1,7 @@
 /* Animation vào màn chỉ chạy khi chuyển sang màn hình khác hẳn;
    vẽ lại cùng một màn (bấm nút, tick, lưu, lọc…) không nháy */
-.screen.screen-enter{animation:viewIn .26s var(--ease)}
+/* v43: chuyen tab khong animation mo (nhay). */
+.screen.screen-enter{animation:none}
 @keyframes viewIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 
 /* ===== Nút: gọn, bo 10px, icon + chữ thẳng hàng ===== */
