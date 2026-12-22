@@ -15012,7 +15012,7 @@ async function migrateKhoRun(mode){
       for(const t of DB4_TABLES.kho){
         const a=await migrateKhoTableInfo(src,t);
         if(!a){tables.push({table:t,sourceRows:null,copied:0});continue;}
-        const cols=await src.query(`SELECT column_name, format_type(a.atttypid,a.atttypmod) AS type
+        const cols=await src.query(`SELECT a.attname AS column_name, format_type(a.atttypid,a.atttypmod) AS type
           FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname='public' AND c.relname=$1 AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum`,[t]);
         for(const c of cols.rows)
