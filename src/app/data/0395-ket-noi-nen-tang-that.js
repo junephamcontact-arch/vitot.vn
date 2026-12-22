@@ -82,6 +82,7 @@
     var timer=ctl?setTimeout(function(){ctl.abort();},45000):null;
     return fetch(path,{method:method||"GET",credentials:"same-origin",
       headers:Object.assign({"X-Vitot-Request":"1"},
+        window.vitotActivityHeaders?window.vitotActivityHeaders():{},
         body?{"Content-Type":"application/json"}:{}),
       body:body?JSON.stringify(body):undefined,
       signal:ctl?ctl.signal:undefined})
@@ -541,5 +542,5 @@
     return out;
   };
   window.renderScreen=renderScreen;
-  window.vitotReloadConnections=function(){return load(true);};
+  window.vitotReloadConnections=function(force){return load(!!force);}; /* v40 delta non-force TTL, bẩn-vào-màn mới force */
 })();

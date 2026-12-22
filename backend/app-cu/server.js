@@ -3960,12 +3960,24 @@ function sysPgActive() { return deptEnvConfigured('nhan_vien') && !deptDown.nhan
    phòng hờ gặp value dạng object (chỉ khi ai đó ghi tay ngoài app) thì
    stringify lại để lớp bộ nhớ luôn nhận chuỗi như Sheet. */
 const pgSettingRaw = v => (typeof v === 'string' ? v : (v == null ? '' : JSON.stringify(v)));
+/* v2.221226.40: vân tay giá trị settings đã ghi/nạp trong tiến trình —
+   ghi lại đúng giá trị cũ (đồng bộ định kỳ, snapshot) thì bỏ qua,
+   không tốn lượt ghi Neon Nhân viên. Vân tay chỉ nạp từ lần đọc
+   settings thật hoặc lần ghi thành công nên khớp = DB đã có đúng
+   giá trị đó; chưa biết vân tay thì vẫn ghi như cũ. */
+const pgSettingHash = new Map();
+const pgSettingHashOf = v => crypto.createHash('sha256')
+  .update(String(v == null ? '' : v)).digest('hex');
 async function pgSetSetting(key, value) {
+  const text = String(value == null ? '' : value);
+  const hash = pgSettingHashOf(text);
+  if (pgSettingHash.get(key) === hash) return;
   await dbEnsureSysSchema();
   await dbQuery(
     `INSERT INTO settings (key, value, updated_at) VALUES ($1, $2::jsonb, now())
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-    [key, JSON.stringify(String(value == null ? '' : value))]);
+    [key, JSON.stringify(text)]);
+  pgSettingHash.set(key, hash);
 }
 async function pgGetSettingRaw(key) {
   await dbEnsureSysSchema();
@@ -3979,7 +3991,10 @@ async function loadSettingsFromPg() {
   await dbEnsureSysSchema();
   const r = await dbQuery('SELECT key, value FROM settings');
   const next = {};
-  for (const row of r.rows) next[row.key] = pgSettingRaw(row.value);
+  for (const row of r.rows) {
+    next[row.key] = pgSettingRaw(row.value);
+    pgSettingHash.set(row.key, pgSettingHashOf(next[row.key]));
+  }
   state.settings = next;
   state.settingsRows = { _count: r.rows.length + 1 };
 }
@@ -4904,20 +4919,104 @@ async function pgReplaceShipRoutes(routes) {
     }
   });
 }
+/* v2.221226.40: ghi bản ghi giao hàng theo DIFF so với gương RAM
+   (state.shipDeliveriesPg = danh sách đã ghi bền gần nhất). Lượt
+   xác nhận Đã nhận thường chỉ thêm đúng 1 dòng ở đầu danh sách —
+   trước đây mỗi lượt DELETE + ghi lại tối đa 200 dòng. Nay chỉ
+   INSERT dòng mới (seq tăng dần, thứ tự cũ giữ nguyên), DELETE
+   dòng bị cắt, UPDATE dòng đổi nội dung. Diff lớn/đổi thứ tự/
+   thiếu khóa thì thay toàn bộ như cũ; cứ 500 lượt diff lại thay
+   toàn bộ một lần để seq không phình vô hạn (cắt định kỳ). */
+let shipDeliveriesSeqMax = null, shipDeliveriesDiffWrites = 0;
+const shipDeliveryKeyOf = r => (r && Number(r.orderId) > 0)
+  ? `${Number(r.shopId) || 0}:${Number(r.orderId)}` : '';
+const shipDeliveryParams = (seq, r) => [seq,
+  (r.shopId == null || r.shopId === '') ? null : Number(r.shopId),
+  (r.orderId == null || r.orderId === '') ? null : Number(r.orderId),
+  String(r.shipId || ''), String(r.shipName || ''), String(r.at || ''),
+  String(r.photoFileId || ''), String(r.photoLink || ''),
+  (r.fromStatus == null || r.fromStatus === '') ? null : Number(r.fromStatus),
+  JSON.stringify(r)];
 async function pgReplaceShipDeliveries(list) {
   await dbEnsureShipSchema();
-  const arr = (Array.isArray(list) ? list : []).slice(0, 200);
+  const arr = (Array.isArray(list) ? list : []).slice(0, 200)
+    .map(rec => (rec && typeof rec === 'object') ? rec : {});
+  const prev = Array.isArray(state.shipDeliveriesPg) ? state.shipDeliveriesPg : null;
+  const fullReplace = async () => {
+    await dbTxDept('ship', async client => { const q = (t, p) => client.query(t, p);
+      await q('DELETE FROM ship_deliveries');
+      let i = 0;
+      for (const r of arr) {
+        /* seq: bản ghi đầu mảng (mới nhất) có seq LỚN nhất. */
+        await q('INSERT INTO ship_deliveries (seq, shop_id, pos_order_id, ship_id, ship_name, delivered_at, photo_file_id, photo_link, from_status, data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+          shipDeliveryParams(arr.length - i, r));
+        i++;
+      }
+    });
+    shipDeliveriesSeqMax = arr.length;
+    shipDeliveriesDiffWrites = 0;
+  };
+  if (!prev || shipDeliveriesDiffWrites >= 500
+      || arr.some(r => !shipDeliveryKeyOf(r))
+      || prev.some(r => !shipDeliveryKeyOf(r))) return fullReplace();
+  const prevMap = new Map(prev.map(r => [shipDeliveryKeyOf(r), r]));
+  const nextMap = new Map(arr.map(r => [shipDeliveryKeyOf(r), r]));
+  if (prevMap.size !== prev.length || nextMap.size !== arr.length)
+    return fullReplace();
+  const added = arr.filter(r => !prevMap.has(shipDeliveryKeyOf(r)));
+  const removed = prev.filter(r => !nextMap.has(shipDeliveryKeyOf(r)));
+  const changed = arr.filter(r => prevMap.has(shipDeliveryKeyOf(r))
+    && JSON.stringify(prevMap.get(shipDeliveryKeyOf(r))) !== JSON.stringify(r));
+  /* Thứ tự tương đối của các dòng chung phải giữ nguyên, không thì
+     seq cũ không còn phản ánh đúng thứ tự danh sách. */
+  const prevOrder = prev.filter(r => nextMap.has(shipDeliveryKeyOf(r)))
+    .map(shipDeliveryKeyOf).join('|');
+  const nextOrder = arr.filter(r => prevMap.has(shipDeliveryKeyOf(r)))
+    .map(shipDeliveryKeyOf).join('|');
+  if (prevOrder !== nextOrder
+      || added.length + removed.length + changed.length > 10)
+    return fullReplace();
+  if (!added.length && !removed.length && !changed.length) return;
+  if (added.length && shipDeliveriesSeqMax == null) {
+    const r = await dbQuery(
+      'SELECT COALESCE(max(seq), 0)::bigint AS mx FROM ship_deliveries');
+    shipDeliveriesSeqMax = Number(r.rows[0] && r.rows[0].mx) || 0;
+  }
+  /* Dòng mới phải đứng trước mọi dòng chung (đầu danh sách) để seq
+     tăng dần khớp thứ tự; thêm ở giữa/cuối thì thay toàn bộ. */
+  const firstCommonAt = arr.findIndex(r => prevMap.has(shipDeliveryKeyOf(r)));
+  if (added.some(r => firstCommonAt >= 0
+      && arr.indexOf(r) > firstCommonAt)) return fullReplace();
   await dbTxDept('ship', async client => { const q = (t, p) => client.query(t, p);
-    await q('DELETE FROM ship_deliveries');
-    let i = 0;
-    for (const rec of arr) {
-      const r = (rec && typeof rec === 'object') ? rec : {};
-      /* seq: bản ghi đầu mảng (mới nhất) có seq LỚN nhất. */
-      await q('INSERT INTO ship_deliveries (seq, shop_id, pos_order_id, ship_id, ship_name, delivered_at, photo_file_id, photo_link, from_status, data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
-        [arr.length - i, (r.shopId == null || r.shopId === '') ? null : Number(r.shopId), (r.orderId == null || r.orderId === '') ? null : Number(r.orderId), String(r.shipId || ''), String(r.shipName || ''), String(r.at || ''), String(r.photoFileId || ''), String(r.photoLink || ''), (r.fromStatus == null || r.fromStatus === '') ? null : Number(r.fromStatus), JSON.stringify(r)]);
-      i++;
+    for (const r of removed)
+      await q('DELETE FROM ship_deliveries WHERE shop_id = $1 AND pos_order_id = $2',
+        [Number(r.shopId) || 0, Number(r.orderId)]);
+    for (const r of changed) {
+      const upd = await q(`UPDATE ship_deliveries SET ship_id = $3,
+        ship_name = $4, delivered_at = $5, photo_file_id = $6,
+        photo_link = $7, from_status = $8, data = $9
+        WHERE shop_id = $1 AND pos_order_id = $2`,
+        [Number(r.shopId) || 0, Number(r.orderId), String(r.shipId || ''),
+         String(r.shipName || ''), String(r.at || ''),
+         String(r.photoFileId || ''), String(r.photoLink || ''),
+         (r.fromStatus == null || r.fromStatus === '') ? null : Number(r.fromStatus),
+         JSON.stringify(r)]);
+      if ((upd.rowCount || 0) !== 1)
+        throw new Error('ship_deliveries diff lệch số dòng');
     }
+    /* Dòng mới nhất ở đầu mảng nhận seq lớn nhất. */
+    for (let i = added.length - 1; i >= 0; i--) {
+      shipDeliveriesSeqMax = (shipDeliveriesSeqMax || 0) + 1;
+      await q('INSERT INTO ship_deliveries (seq, shop_id, pos_order_id, ship_id, ship_name, delivered_at, photo_file_id, photo_link, from_status, data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+        shipDeliveryParams(shipDeliveriesSeqMax, added[i]));
+    }
+  }).catch(async err => {
+    /* Diff lệch (DB đổi ngoài gương RAM): thay toàn bộ cho khớp
+       danh sách đích, không để sổ giao hàng lệch âm thầm. */
+    console.error('[ship-deliveries] ghi diff lỗi, thay toàn bộ:', err.message);
+    await fullReplace();
   });
+  shipDeliveriesDiffWrites++;
 }
 /* ---- Điểm truy cập DUY NHẤT của 4 sổ (rẽ nhánh theo nguồn) ----
    Chế độ sheet giữ nguyên hành vi cũ (đọc settings mỗi lần — object
@@ -11047,9 +11146,22 @@ async function persistSessions() {
   await setSettingJson('sessions', obj);
 }
 let sessionActivityPersistAt = 0;
+/* v2.221226.40: mốc hoạt động phiên ghi bền tối đa 1 lần/60 giây/
+   người cả ở đường PostgreSQL (trước đây mỗi thao tác là một UPDATE
+   Neon Nhân viên). RAM vẫn chốt hạn không hoạt động tức thì; ghi
+   bền chỉ để sống qua restart nên chậm tối đa 60 giây là an toàn. */
+const sessionActivityPersistByUser = new Map();
 async function persistSessionActivity(tokenHashKey) {
   const rec = sessionRec(sessions.get(tokenHashKey));
   if (!rec) return;
+  const nowMs = Date.now();
+  if (nowMs - (sessionActivityPersistByUser.get(tokenHashKey) || 0) < 60000)
+    return;
+  sessionActivityPersistByUser.set(tokenHashKey, nowMs);
+  if (sessionActivityPersistByUser.size > 2000) {
+    for (const [k, at] of sessionActivityPersistByUser)
+      if (nowMs - at > 3600000) sessionActivityPersistByUser.delete(k);
+  }
   if (sysPgActive()) {
     await dbEnsureSysSchema();
     await dbQuery('UPDATE sessions SET last_activity_at = $2 WHERE token_hash = $1', [tokenHashKey, new Date(rec.lastActivityAt).toISOString()]);
@@ -15248,6 +15360,10 @@ function shipOutcomeRemember(shopId, orderId, shipId) {
   const oid = Number(orderId); if (!oid) return;
   shipOutcomeTombstones.set(`${Number(shopId) || 0}:${oid}`,
     { at: Date.now(), shipId: String(shipId || '') });
+  /* v2.221226.40: sự kiện đơn xóa đệm SĐT + ghi đệm kết quả theo đơn. */
+  try { shipPhoneCacheForget(orderId); } catch {}
+  try { shipOutcomeCache.set(`${Number(shopId) || 0}:${oid}`,
+    { at: Date.now(), found: true }); } catch {}
   const cut = Date.now() - 7 * 24 * 60 * 60 * 1000;
   for (const [k, v] of shipOutcomeTombstones) if (!v || v.at < cut) shipOutcomeTombstones.delete(k);
   shipPoolCacheEvictOrder(oid);
@@ -15263,6 +15379,8 @@ function shipUnclaimRemember(shopId, orderId, shipId) {
   const oid = Number(orderId); if (!oid) return;
   shipUnclaimTombstones.set(`${Number(shopId) || 0}:${oid}`,
     { at: Date.now(), shipId: String(shipId || '') });
+  try { shipPhoneCacheForget(orderId);
+    shipOutcomeCache.delete(`${Number(shopId) || 0}:${oid}`); } catch {}
   const cut = Date.now() - 7 * 24 * 60 * 60 * 1000;
   for (const [k, v] of shipUnclaimTombstones) if (!v || v.at < cut) shipUnclaimTombstones.delete(k);
 }
@@ -15305,6 +15423,8 @@ function shipRaceMs(promise, ms, label) {
 }
 async function shipClaimDeleteOne(shopId, orderId, opts) {
   const key = shipPosClaimKey(shopId, orderId);
+  try { shipPhoneCacheForget(orderId);
+    shipOutcomeCache.delete(`${Number(shopId) || 0}:${Number(orderId)}`); } catch {}
   shipClaimsGen++;
   if (state.shipClaimsPg) delete state.shipClaimsPg[key];
   shipClaimsFreshAt = Date.now();
@@ -15344,53 +15464,76 @@ function shipMineAuxCached(key, loader) {
   shipMineAuxCache.set(key, { at: 0, flight });
   return flight;
 }
-/* v39: đệm tra sổ kết quả 10s single-flight theo tập mã — 5 Ship
-   poll hồ trước đây mỗi lượt 2 query history phức tạp. Tombstone
-   RAM (kết quả vừa ghi) vẫn gộp sau đệm nên không chậm kết quả mới. */
+/* v39: đệm tra sổ kết quả single-flight. v2.221226.40: đệm theo
+   TỪNG đơn thay vì theo cả tập mã — hồ poll 15s mà tập mã nhích một
+   đơn là trước đây tra lại toàn tập trên Neon Ship. Nay chỉ mã chưa
+   có đệm tươi mới vào truy vấn: kết quả dương giữ 60 giây (tombstone
+   RAM vẫn giữ 7 ngày như cũ), kết quả âm giữ 10 giây. Sự kiện đơn
+   (xác nhận/hủy giữ/xóa claim) xóa/ghi đè đệm ngay nên không chậm
+   kết quả mới; đơn quay lại vòng đời mới vẫn được tra lại sau TTL. */
 const shipOutcomeCache = new Map();
+const shipOutcomeFlights = new Map();
 async function shipOutcomeOrderIds(shopId, orderIds) {
   const ids = [...new Set((orderIds || []).map(Number).filter(x => x > 0))];
   const remembered = new Set(ids.filter(id => shipOutcomeRemembered(shopId, id)));
   if (!ids.length || !dbConfigured('ship') || emergencyActive('ship')) return remembered;
-  const cacheKey = (Number(shopId) || 0) + ':' + ids.slice().sort((a,b)=>a-b).join(',');
-  const hit = shipOutcomeCache.get(cacheKey);
-  if (hit && Date.now() - hit.at < 10000) {
-    const out = new Set(hit.found);
-    for (const id of remembered) out.add(id);
-    return out;
+  const shopKey = Number(shopId) || 0;
+  const freshFound = id => {
+    const hit = shipOutcomeCache.get(`${shopKey}:${id}`);
+    if (!hit) return null;
+    const ttl = hit.found ? 60000 : 10000;
+    return Date.now() - hit.at < ttl ? !!hit.found : null;
+  };
+  for (let round = 0; round < 3; round++) {
+    const missing = ids.filter(id => !remembered.has(id) && freshFound(id) === null);
+    if (!missing.length) break;
+    const flightKey = shopKey + ':' + missing.slice().sort((a, b) => a - b).join(',');
+    let flight = shipOutcomeFlights.get(flightKey);
+    if (!flight) {
+      flight = (async () => {
+        try {
+          const res = await Promise.race([(async () => { await shipHistEnsureReady(); return dbQuery(
+            `SELECT DISTINCT pos_order_id FROM ship_order_history h
+              WHERE h.shop_id = $1 AND h.pos_order_id = ANY($2::bigint[])
+                AND (h.ship_confirmed_at <> ''
+                     OR (h.ended_at <> '' AND h.pos_status IN (3, 5, 6, 7, 15, 16)))
+                AND NOT EXISTS (SELECT 1 FROM ship_order_history n
+                  WHERE n.shop_id = h.shop_id AND n.pos_order_id = h.pos_order_id
+                    AND ((n.claimed_at <> '' AND n.unclaimed_at = '' AND n.ship_confirmed_at = '' AND n.ended_at = ''
+                          AND n.claimed_at > GREATEST(h.ship_confirmed_at, h.ended_at))
+                         OR (n.unclaimed_at <> '' AND n.unclaimed_at > GREATEST(h.ship_confirmed_at, h.ended_at))))`
+              /* v69: kết quả cũ không ẩn đơn POS đã quay lại 8/9 và chưa ai nhận;
+                 chỉ ẩn khi kết quả còn là sự kiện vòng đời mới nhất. */,
+            [shopKey, missing]); })(),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('tra sổ kết quả quá 2 giây')), 2000))]); /* v25 schema/tra sổ chậm không chặn hồ */
+          const found = new Set(res.rows.map(r => Number(r.pos_order_id)));
+          const now = Date.now();
+          for (const id of missing)
+            shipOutcomeCache.set(`${shopKey}:${id}`, { at: now, found: found.has(id) });
+          for (const id of found) shipOutcomeRemember(shopId, id, '');
+          if (shipOutcomeCache.size > 5000) {
+            for (const [k, v] of shipOutcomeCache)
+              if (now - v.at > 3600000) shipOutcomeCache.delete(k);
+          }
+          return found;
+        } catch (e) {
+          console.error('[ship-pos] tra sổ kết quả lỗi, giữ tombstone đã biết:', e.message);
+          return new Set();
+        }
+      })();
+      shipOutcomeFlights.set(flightKey, flight);
+      flight.finally(() => {
+        if (shipOutcomeFlights.get(flightKey) === flight)
+          shipOutcomeFlights.delete(flightKey);
+      });
+    }
+    const found = await flight.catch(() => new Set());
+    for (const id of found) remembered.add(id);
+    /* Lượt tra lỗi không ghi đệm âm: thoát vòng, giữ tombstone. */
+    if (missing.some(id => freshFound(id) === null)) break;
   }
-  if (hit && hit.flight) {
-    const found = await hit.flight.catch(() => new Set());
-    const out = new Set(found);
-    for (const id of remembered) out.add(id);
-    return out;
-  }
-  const flight = (async () => {
-  try {
-    const res = await Promise.race([(async () => { await shipHistEnsureReady(); return dbQuery(
-      `SELECT DISTINCT pos_order_id FROM ship_order_history h
-        WHERE h.shop_id = $1 AND h.pos_order_id = ANY($2::bigint[])
-          AND (h.ship_confirmed_at <> ''
-               OR (h.ended_at <> '' AND h.pos_status IN (3, 5, 6, 7, 15, 16)))
-          AND NOT EXISTS (SELECT 1 FROM ship_order_history n
-            WHERE n.shop_id = h.shop_id AND n.pos_order_id = h.pos_order_id
-              AND ((n.claimed_at <> '' AND n.unclaimed_at = '' AND n.ship_confirmed_at = '' AND n.ended_at = ''
-                    AND n.claimed_at > GREATEST(h.ship_confirmed_at, h.ended_at))
-                   OR (n.unclaimed_at <> '' AND n.unclaimed_at > GREATEST(h.ship_confirmed_at, h.ended_at))))`
-        /* v69: kết quả cũ không ẩn đơn POS đã quay lại 8/9 và chưa ai nhận;
-           chỉ ẩn khi kết quả còn là sự kiện vòng đời mới nhất. */,
-      [Number(shopId) || 0, ids]); })(),
-      new Promise((_,rej)=>setTimeout(()=>rej(new Error('tra sổ kết quả quá 2 giây')),2000))]); /* v25 schema/tra sổ chậm không chặn hồ */
-    const found = new Set(res.rows.map(r => Number(r.pos_order_id)));
-    for (const id of found) shipOutcomeRemember(shopId, id, '');
-    shipOutcomeCache.set(cacheKey, { at: Date.now(), found: new Set(found) });
-    if (shipOutcomeCache.size > 200) shipOutcomeCache.delete(shipOutcomeCache.keys().next().value);
-    for (const id of remembered) found.add(id);
-    return found;
-  } catch (e) { console.error('[ship-pos] tra sổ kết quả lỗi, giữ tombstone đã biết:', e.message); return remembered; }
-  })();
-  shipOutcomeCache.set(cacheKey, { at: 0, flight });
-  return flight;
+  for (const id of ids) if (freshFound(id)) remembered.add(id);
+  return remembered;
 }
 async function shipOutcomeRowOf(shopId, orderId) {
   if (!dbConfigured('ship') || emergencyActive('ship')) return null;
@@ -15415,6 +15558,7 @@ async function shipOutcomeRowOf(shopId, orderId) {
    cho lượt đọc) và khôi phục claim từ dòng lịch sử đang giữ mới
    nhất nếu thiếu/lệch ship cũ hơn. */
 let shipClaimsFreshAt = 0, shipClaimsFlight = null;
+let shipClaimsFingerprint = ''; /* v2.221226.40 vân tay bảng claim */
 let shipClaimReconcileAt = 0, shipClaimReconcileFlight = null;
 async function shipClaimsRefresh(force) {
   if (!shipPgActive()) return shipPosClaims();
@@ -15423,6 +15567,25 @@ async function shipClaimsRefresh(force) {
   const gen0 = shipClaimsGen;
   const job = (async () => {
     await dbEnsureShipSchema();
+    /* v2.221226.40: vân tay rẻ trước (count + max seq/mã đơn + max
+       xmin để bắt cả sửa tại chỗ picked/proof) — không đổi thì giữ
+       gương RAM, không kéo toàn bộ dòng claim mỗi 2,5 giây. Mutation
+       trong tiến trình vẫn cập nhật RAM tức thì như cũ; vân tay lỗi
+       thì kéo toàn bộ như cũ, không kẹt claim cũ. */
+    let fingerprint = '';
+    try {
+      const fp = await dbQuery(`SELECT count(*)::bigint AS n,
+        COALESCE(max(seq), 0)::bigint AS mx,
+        COALESCE(max(pos_order_id), 0)::bigint AS mo,
+        COALESCE(max(xmin::text::bigint), 0) AS xv FROM ship_claims`);
+      const r0 = fp.rows[0] || {};
+      fingerprint = [r0.n, r0.mx, r0.mo, r0.xv].join(':');
+      if (fingerprint && fingerprint === shipClaimsFingerprint
+          && state.shipClaimsPg) {
+        shipClaimsFreshAt = Date.now();
+        return shipPosClaims();
+      }
+    } catch { fingerprint = ''; }
     const c = await dbQuery('SELECT shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at FROM ship_claims');
     const claims = {};
     for (const r of c.rows) {
@@ -15432,6 +15595,7 @@ async function shipClaimsRefresh(force) {
     }
     if (gen0 !== shipClaimsGen) return shipPosClaims(); /* v55 hủy giữ/ghi mới thắng refresh cũ */
     state.shipClaimsPg = claims; shipClaimsFreshAt = Date.now();
+    if (fingerprint) shipClaimsFingerprint = fingerprint;
     return shipPosClaims();
   })();
   shipClaimsFlight = job;
@@ -17027,10 +17191,34 @@ async function enrichShipPoolCards(cards, apiKey, shopId) {
    đầy đủ qua posFullPhone; số che trong sổ không hiện/bịa.
    Từng bảng truy vấn riêng (định tuyến Neon theo bộ phận), lỗi
    bảng nào bỏ qua bảng đó. */
+/* v2.221226.40: đệm SĐT bù theo đơn, kể cả kết quả âm (sổ không có
+   số đầy đủ). Trước đây mỗi lượt poll hồ lại tra 3 bảng cho cùng
+   các đơn thiếu SĐT. Số dương giữ 6 giờ, kết quả âm giữ 15 phút;
+   sự kiện đơn (xác nhận/hủy giữ/xóa claim) xóa đệm ngay. Lỗi tra
+   một bảng thì không ghi kết quả âm để lượt sau tra lại. */
+const shipPhoneCache = new Map();
+function shipPhoneCacheForget(orderId) {
+  const oid = Number(orderId);
+  if (!oid) return;
+  for (const k of shipPhoneCache.keys())
+    if (k.endsWith(':' + oid)) shipPhoneCache.delete(k);
+}
 async function enrichShipPhonesFromStore(cards, shopId) {
   const need = [...new Map((cards || []).filter(o => o && !o.phone && Number(o.id) > 0).map(o => [Number(o.id), o])).values()].slice(0, 60);
   if (!need.length || emergencyActive('ship')) return cards;
-  const ids = need.map(o => Number(o.id));
+  const shopKey = Number(shopId) || 0;
+  const now = Date.now();
+  const fetchNeed = [];
+  for (const card of need) {
+    const hit = shipPhoneCache.get(`${shopKey}:${Number(card.id)}`);
+    const ttl = hit && hit.phone ? 6 * 3600000 : 15 * 60000;
+    if (hit && now - hit.at < ttl) {
+      if (hit.phone) mergeShipCardInfo(card,
+        { phone: hit.phone, phoneStatus: hit.phoneStatus, customer: hit.customer });
+    } else fetchNeed.push(card);
+  }
+  if (!fetchNeed.length) return cards;
+  const ids = fetchNeed.map(o => Number(o.id));
   const ph = ids.map((_, i) => '$' + (i + 2)).join(', ');
   const ph1 = ids.map((_, i) => '$' + (i + 1)).join(', ');
   const sources = [
@@ -17038,15 +17226,27 @@ async function enrichShipPhonesFromStore(cards, shopId) {
     [`SELECT pos_order_id, customer_name, customer_phone FROM pos_received_orders WHERE pos_order_id IN (${ph1}) ORDER BY id DESC`, ids],
     [`SELECT pos_order_id, customer_name, customer_phone FROM orders WHERE pos_order_id IN (${ph1}) ORDER BY id DESC`, ids]
   ];
+  let hadError = false;
   for (const [sql, params] of sources) {
-    if (need.every(o => o.phone)) break;
+    if (fetchNeed.every(o => o.phone)) break;
     try {
       const rows = (await dbQuery(sql, params)).rows;
       for (const r of rows) {
-        const card = need.find(o => Number(o.id) === Number(r.pos_order_id));
+        const card = fetchNeed.find(o => Number(o.id) === Number(r.pos_order_id));
         if (card && !card.phone) mergeShipCardInfo(card, { phone: posFullPhone(r.customer_phone), phoneStatus: storedPhoneInfo(r.customer_phone).phoneStatus, customer: String(r.customer_name || '') });
       }
-    } catch (e) { console.error('[ship-phone] bù SĐT từ sổ lỗi:', e.message); }
+    } catch (e) { hadError = true; console.error('[ship-phone] bù SĐT từ sổ lỗi:', e.message); }
+  }
+  for (const card of fetchNeed) {
+    if (!card.phone && hadError) continue;
+    shipPhoneCache.set(`${shopKey}:${Number(card.id)}`, {
+      at: Date.now(), phone: String(card.phone || ''),
+      phoneStatus: String(card.phoneStatus || ''),
+      customer: String(card.customer || '') });
+  }
+  if (shipPhoneCache.size > 5000) {
+    for (const [k, v] of shipPhoneCache)
+      if (Date.now() - v.at > 6 * 3600000) shipPhoneCache.delete(k);
   }
   return cards;
 }
@@ -17448,7 +17648,7 @@ async function shipHistBestEffort(label, fn) {
     return null;
   }
 }
-async function shipHistInsertRow(r) {
+async function shipHistInsertRow(r, opts) {
   const res = await dbQuery(
     `INSERT INTO ship_order_history
        (shop_id, pos_order_id, ship_id, ship_name,
@@ -17486,7 +17686,7 @@ async function shipHistInsertRow(r) {
        confirm_geo = COALESCE(ship_order_history.confirm_geo, EXCLUDED.confirm_geo),
        end_geo = COALESCE(ship_order_history.end_geo, EXCLUDED.end_geo),
        updated_at = now()
-     RETURNING *`,
+     RETURNING ${opts && opts.idOnly ? 'id' : '*'}`,
     [Number(r.shop_id) || 0, Number(r.pos_order_id), String(r.ship_id || ''), String(r.ship_name || ''),
      String(r.claimed_at || ''), String(r.claimed_date || ''), String(r.ship_confirmed_at || ''), String(r.ship_confirmed_date || ''),
      String(r.vandon_confirmed_at || ''), String(r.vandon_confirmed_date || ''), String(r.vandon_confirmed_by_id || ''), String(r.vandon_confirmed_by_name || ''),
@@ -17520,13 +17720,13 @@ const SHIP_HIST_PATCH_COLS = ['ship_name', 'claimed_at', 'claimed_date', 'hold_f
   'pos_queue_next_at', 'pos_queue_last_error', 'pos_queue_done_at',
   'pos_queue_conflict_reason', 'pos_queue_conflict_pos_status', 'pos_queue_alert_level',
   'pos_queue_resolved_at', 'pos_queue_resolved_by_name', 'pos_queue_resolve_note', 'cod_collected'];
-async function shipHistPatch(id, patch) {
+async function shipHistPatch(id, patch, opts) {
   const cols = SHIP_HIST_PATCH_COLS.filter(c => patch[c] !== undefined);
   if (!cols.length) return null;
   /* .26: cột geo là jsonb — ép kiểu ::jsonb + JSON.stringify như các
      cột jsonb khác trong app (settings/kho_arrivals). */
   const sets = cols.map((c, i) => SHIP_GEO_COLS.includes(c) ? `${c} = $${i + 2}::jsonb` : `${c} = $${i + 2}`).join(', ');
-  const res = await dbQuery(`UPDATE ship_order_history SET ${sets}, updated_at = now() WHERE id = $1 RETURNING *`,
+  const res = await dbQuery(`UPDATE ship_order_history SET ${sets}, updated_at = now() WHERE id = $1 RETURNING ${opts && opts.idOnly ? 'id' : '*'}`,
     [Number(id), ...cols.map(c => SHIP_GEO_COLS.includes(c) ? (patch[c] === null ? null : JSON.stringify(patch[c])) : patch[c])]);
   return res.rows[0] || null;
 }
@@ -17740,7 +17940,7 @@ async function shipHistBackfill() {
         ...(c.proofPhotoId != null ? { proof_photo_id: Number(c.proofPhotoId) } : {}),
         ...(String(c.proofFileId || '') ? { proof_file_id: String(c.proofFileId) } : {}),
         ...(String(c.proofAt || '') ? { proof_at: String(c.proofAt), proof_date: isoToBkkDateKey(c.proofAt) } : {})
-      });
+      }, { idOnly: true });
     }
     /* Bản ghi giao còn tồn tại → dòng đã ship xác nhận. Nếu đã có
        dòng xác nhận đúng mốc giờ (confirm .15 ghi trước, backfill
@@ -19411,7 +19611,12 @@ async function shipHistApplyStatsRows(rows) {
            pos_status_name = CASE WHEN ship_order_history.pos_queue_status IN ('pending', 'conflict') THEN ship_order_history.pos_status_name WHEN v.pos_status_name <> '' THEN v.pos_status_name ELSE ship_order_history.pos_status_name END,
            updated_at = now()
          FROM (VALUES ${tuples.join(', ')}) AS v(shop_id, pos_order_id, shipping_fee, partner_fee, pos_status, pos_status_name)
-         WHERE ship_order_history.shop_id = v.shop_id AND ship_order_history.pos_order_id = v.pos_order_id`,
+         WHERE ship_order_history.shop_id = v.shop_id AND ship_order_history.pos_order_id = v.pos_order_id
+           AND (COALESCE(v.shipping_fee, ship_order_history.shipping_fee) IS DISTINCT FROM ship_order_history.shipping_fee
+             OR (CASE WHEN v.partner_fee IS NULL OR (v.partner_fee = 0 AND COALESCE(ship_order_history.partner_fee, 0) > 0) THEN ship_order_history.partner_fee ELSE v.partner_fee END) IS DISTINCT FROM ship_order_history.partner_fee
+             OR (COALESCE(ship_order_history.pos_queue_status, '') NOT IN ('pending', 'conflict')
+                 AND (COALESCE(v.pos_status, ship_order_history.pos_status) IS DISTINCT FROM ship_order_history.pos_status
+                   OR (CASE WHEN v.pos_status_name <> '' THEN v.pos_status_name ELSE ship_order_history.pos_status_name END) IS DISTINCT FROM ship_order_history.pos_status_name)))`,
         params);
     }
     return true;
@@ -22239,6 +22444,14 @@ function runPosSyncSource(key, opts) {
    màn mãi không hiển thị dù Neon đã có số. */
 function posSyncKickOrdersBackground(rangeTo, maxAgeMs) {
   try {
+    /* v2.221226.40: kick nền chỉ trong khung vận hành 08:00–21:00
+       Asia/Bangkok. Nút đồng bộ tay gọi thẳng runPosSyncSource nên
+       vẫn chạy ngoài khung khi người dùng chủ động bấm. */
+    if (db4NightQuiet()) {
+      const running0 = posSyncRuntime.byKey.has('orders')
+        || posSyncRuntime.currentKey === 'orders';
+      return { syncing: running0, staleSec: null };
+    }
     const cfg = posSyncCfg();
     const last = posSyncTimeMs(cfg.orders.lastSuccessAt);
     const staleMs = last ? Date.now() - last : null;
@@ -22406,11 +22619,21 @@ async function shipNoteOwnerRepair(shopId, cards, claims) {
   return byOrder;
 }
 
+/* v2.221226.40: ghi bù lịch sử Ship từ POS theo hash từng đơn.
+   Trước đây mỗi lượt đồng bộ POS, từng đơn đều SELECT * + PATCH
+   (RETURNING *) + khử trùng SELECT * dù không đổi gì. Nay: hash
+   trường sẽ ghi của đơn không đổi so với lượt đã áp thành công
+   trong tiến trình thì bỏ qua hẳn; đơn mới/đổi thì SELECT lô theo
+   mã đơn (chỉ cột cần so), chỉ PATCH trường thật sự khác với
+   RETURNING id, khử trùng chỉ khi vừa tạo dòng hoặc đơn có >1
+   dòng. Restart tiến trình thì hash rỗng, lượt đầu đối chiếu DB
+   như cũ nên không mất ghi bù. */
+const shipHistBackfillHash = new Map();
 async function shipHistBackfillFromPosOrders(orders, claims, shopId) {
   if (!orders || !orders.length || !dbConfigured('ship') || emergencyActive('ship')) return 0;
   return shipHistBestEffort('ghi bù lịch sử ship từ POS v171', async () => {
     await shipHistEnsureReady();
-    let done = 0;
+    const candidates = [];
     for (const o of orders) {
       const orderId = Number(o && o.id); const status = Number(o && o.status);
       if (!orderId || ![9, 2, 3, 16, 5, 15, 6].includes(status)) continue;
@@ -22431,13 +22654,60 @@ async function shipHistBackfillFromPosOrders(orders, claims, shopId) {
         cod: posMoneyOrNull(o.cod), shipping_fee: posMoneyOrNull(o.shipping_fee), partner_fee: posMoneyOrNull(o.partner_fee),
         pos_status: status, pos_status_name: POS_STATUS_LABELS[status] || ''
       };
-      const existing = (await dbQuery(
-        `SELECT * FROM ship_order_history WHERE shop_id=$1 AND pos_order_id=$2 AND ship_id=$3 AND unclaimed_at='' ORDER BY id DESC LIMIT 1`,
-        [Number(shopId)||0, orderId, ship.id])).rows[0];
-      if (!existing && endedAt && isoToBkkDateKey(endedAt) < shipCodWindow().from) continue; /* v191: không hồi sinh dòng COD đã quá 7 ngày; đơn 9/2 chưa xác nhận vẫn là ngoại lệ */
       const desiredLine = shipShipnoteLineOf(ship.id);
       const noteHasDesired = !!desiredLine && shipNoteHasLine(String(o.note || ''), desiredLine);
       const noteHasNameOnly = shipNoteHasLine(String(o.note || ''), shipShipnoteNameOnlyLineOf(ship.id));
+      const hash = crypto.createHash('sha1').update(JSON.stringify(
+        [status, ship.id, ship.name, claimedAt, shippedAt, confirmedAt,
+         endedAt, snap, noteHasDesired, noteHasNameOnly, desiredLine]))
+        .digest('hex');
+      const hashKey = `${Number(shopId) || 0}:${orderId}:${ship.id}`;
+      if (shipHistBackfillHash.get(hashKey) === hash) continue;
+      candidates.push({ orderId, status, ship, claimedAt, shippedAt,
+        confirmedAt, endedAt, snap, desiredLine, noteHasDesired,
+        noteHasNameOnly, hash, hashKey });
+    }
+    if (!candidates.length) return 0;
+    /* SELECT lô theo mã đơn, chỉ cột cần đối chiếu patch. */
+    const existingByKey = new Map(), rowsPerOrder = new Map();
+    const candIds = [...new Set(candidates.map(c => c.orderId))];
+    for (let i = 0; i < candIds.length; i += 500) {
+      const part = candIds.slice(i, i + 500);
+      const rows = (await dbQuery(
+        `SELECT id, pos_order_id, ship_id, ship_name, claimed_at,
+           claim_method, ship_confirmed_at, ended_at, picked_at,
+           pos_shipnote_status, pos_shipnote_line, customer_name,
+           customer_phone, address, tracking_code, cod, shipping_fee,
+           partner_fee, pos_status, pos_status_name
+         FROM ship_order_history
+         WHERE shop_id = $1 AND pos_order_id = ANY($2::bigint[])
+           AND unclaimed_at = '' ORDER BY id DESC`,
+        [Number(shopId) || 0, part])).rows;
+      for (const r of rows) {
+        const oid = Number(r.pos_order_id);
+        rowsPerOrder.set(oid, (rowsPerOrder.get(oid) || 0) + 1);
+        const k = `${oid}:${r.ship_id}`;
+        if (!existingByKey.has(k)) existingByKey.set(k, r);
+      }
+    }
+    const sameVal = (a, b) => {
+      const na = (a === null || a === undefined) ? '' : a;
+      const nb = (b === null || b === undefined) ? '' : b;
+      if (String(na) === String(nb)) return true;
+      const fa = Number(na), fb = Number(nb);
+      return na !== '' && nb !== '' && Number.isFinite(fa)
+        && Number.isFinite(fb) && fa === fb;
+    };
+    let done = 0;
+    for (const c of candidates) {
+      const { orderId, status, ship, claimedAt, shippedAt, confirmedAt,
+        endedAt, snap, desiredLine, noteHasDesired, noteHasNameOnly } = c;
+      const existing = existingByKey.get(`${orderId}:${ship.id}`) || null;
+      if (!existing && endedAt && isoToBkkDateKey(endedAt) < shipCodWindow().from) {
+        shipHistBackfillHash.set(c.hashKey, c.hash);
+        continue; /* v191: không hồi sinh dòng COD đã quá 7 ngày; đơn 9/2 chưa xác nhận vẫn là ngoại lệ */
+      }
+      let inserted = false;
       if (existing) {
         /* v175: chỉ 'ok' khi note POS THẬT SỰ chứa đúng dòng Ship
            tên+SĐT. Nhận diện ship từ claim/status_history/marketer
@@ -22454,7 +22724,11 @@ async function shipHistBackfillFromPosOrders(orders, claims, shopId) {
         if (confirmedAt && !existing.ship_confirmed_at) { patch.ship_confirmed_at = confirmedAt; patch.ship_confirmed_date = isoToBkkDateKey(confirmedAt); }
         if (endedAt) { patch.ended_at = endedAt; patch.ended_date = isoToBkkDateKey(endedAt); }
         if ([9,2].includes(status) && !existing.ship_confirmed_at) { patch.ended_at=''; patch.ended_date=''; }
-        await shipHistPatch(existing.id, patch);
+        /* Chỉ ghi trường thật sự khác dòng hiện có. */
+        for (const k of Object.keys(patch))
+          if (sameVal(existing[k], patch[k])) delete patch[k];
+        if (Object.keys(patch).length)
+          await shipHistPatch(existing.id, patch, { idOnly: true });
       } else {
         const row = await shipHistInsertRow({
           shop_id: Number(shopId)||0, pos_order_id: orderId, ship_id: ship.id, ship_name: ship.name,
@@ -22462,13 +22736,18 @@ async function shipHistBackfillFromPosOrders(orders, claims, shopId) {
           ship_confirmed_at: confirmedAt, ship_confirmed_date: isoToBkkDateKey(confirmedAt),
           ended_at: endedAt, ended_date: isoToBkkDateKey(endedAt),
           ...snap, source: 'pos-sync-v171', source_key: `pos-sync:${Number(shopId)||0}:${orderId}:${ship.id}`
-        });
+        }, { idOnly: true });
+        inserted = !!row;
         if (row) await shipHistPatch(row.id, { ...(shippedAt ? { picked_at: shippedAt, picked_date: isoToBkkDateKey(shippedAt) } : {}),
           ...((noteHasDesired || noteHasNameOnly) ? { claim_method: 'pos-note' } : {}),
           pos_shipnote_status: noteHasDesired ? 'ok' : (desiredLine ? 'pending' : ''),
-          ...(noteHasDesired ? { pos_shipnote_line: desiredLine } : {}) });
+          ...(noteHasDesired ? { pos_shipnote_line: desiredLine } : {}) }, { idOnly: true });
       }
-      await shipHistDedupeScoped(shopId, orderId, ship.id).catch(() => {}); /* v176 */
+      if (inserted || (rowsPerOrder.get(orderId) || 0) > 1)
+        await shipHistDedupeScoped(shopId, orderId, ship.id).catch(() => {}); /* v176 */
+      shipHistBackfillHash.set(c.hashKey, c.hash);
+      if (shipHistBackfillHash.size > 10000)
+        shipHistBackfillHash.delete(shipHistBackfillHash.keys().next().value);
       done++;
     }
     return done;
@@ -22517,11 +22796,25 @@ function shipStatsRowFromPos(o, claims, shopId) {
     internalNote: String(o.note || '').trim().slice(0, 2000)
   };
 }
+/* v2.221226.40: hash dòng stats đã ghi trong tiến trình — lượt
+   đồng bộ POS kéo lại cửa sổ 2 ngày, phần lớn đơn không đổi thì
+   không gửi upsert lại. Dòng đổi vẫn upsert kèm WHERE khác biệt
+   phía DB (dưới) nên updated_at không bị bump vô điều kiện. */
+const shipStatsRowHash = new Map();
+const shipStatsHashOf = r => crypto.createHash('sha1').update(JSON.stringify(
+  [r.posOrderId, r.shopId, r.status, r.statusAt, r.receivedAt, r.statDate,
+   r.partnerName, r.shipKey, r.shipName, r.cod, r.prepaid, r.shippingFee,
+   r.partnerFee, r.totalPrice, r.claimedShipId, r.claimedShipName,
+   r.createdDate || '', r.sourceName || '', !!r.isMarketplace,
+   r.internalNote === undefined || r.internalNote === null
+     ? null : String(r.internalNote)])).digest('hex');
 async function pgUpsertShipStats(rowsIn) {
   const rows = (rowsIn || []).filter(r => shipCodDateInWindow(r && r.statDate)); /* v191 */
   if (!rows.length) return 0;
+  const changedRows = rows.filter(r =>
+    shipStatsRowHash.get(String(r.posOrderId)) !== shipStatsHashOf(r));
   await dbEnsureShipStatsSchema();
-  await dbTxDept('ship', async client => {
+  if (changedRows.length) await dbTxDept('ship', async client => {
     /* v184: ghi lô 100 dòng/lượt thay vì 1 truy vấn/đơn nối tiếp.
        Hai lô riêng: dòng có internalNote (đồng bộ POS) ghi đè ghi
        chú, dòng không mang ghi chú (xác nhận trong app) giữ cũ. */
@@ -22544,9 +22837,28 @@ async function pgUpsertShipStats(rowsIn) {
            source_name = CASE WHEN EXCLUDED.source_name <> '' THEN EXCLUDED.source_name ELSE ship_stats_orders.source_name END,
            is_marketplace = EXCLUDED.is_marketplace,
            internal_note = ${noteSet ? 'EXCLUDED.internal_note' : 'ship_stats_orders.internal_note'},
-           updated_at = now()`;
+           updated_at = now()
+         WHERE ship_stats_orders.shop_id IS DISTINCT FROM EXCLUDED.shop_id
+           OR (CASE WHEN ship_stats_orders.status IN (3,6,5,15,16) AND EXCLUDED.status IN (0,1,8,9,2) THEN ship_stats_orders.status ELSE EXCLUDED.status END) IS DISTINCT FROM ship_stats_orders.status
+           OR (CASE WHEN ship_stats_orders.status IN (3,6,5,15,16) AND EXCLUDED.status IN (0,1,8,9,2) THEN ship_stats_orders.status_at ELSE EXCLUDED.status_at END) IS DISTINCT FROM ship_stats_orders.status_at
+           OR ship_stats_orders.received_at IS DISTINCT FROM EXCLUDED.received_at
+           OR ship_stats_orders.stat_date IS DISTINCT FROM EXCLUDED.stat_date
+           OR (EXCLUDED.partner_name <> '' AND ship_stats_orders.partner_name IS DISTINCT FROM EXCLUDED.partner_name)
+           OR (EXCLUDED.ship_key <> '' AND ship_stats_orders.ship_key IS DISTINCT FROM EXCLUDED.ship_key)
+           OR (EXCLUDED.ship_name <> '' AND ship_stats_orders.ship_name IS DISTINCT FROM EXCLUDED.ship_name)
+           OR (EXCLUDED.cod IS NOT NULL AND ship_stats_orders.cod IS DISTINCT FROM EXCLUDED.cod)
+           OR ship_stats_orders.prepaid IS DISTINCT FROM EXCLUDED.prepaid
+           OR (EXCLUDED.shipping_fee IS NOT NULL AND ship_stats_orders.shipping_fee IS DISTINCT FROM EXCLUDED.shipping_fee)
+           OR (CASE WHEN EXCLUDED.partner_fee IS NULL THEN ship_stats_orders.partner_fee WHEN EXCLUDED.partner_fee = 0 AND COALESCE(ship_stats_orders.partner_fee, 0) > 0 THEN ship_stats_orders.partner_fee ELSE EXCLUDED.partner_fee END) IS DISTINCT FROM ship_stats_orders.partner_fee
+           OR (EXCLUDED.total_price IS NOT NULL AND ship_stats_orders.total_price IS DISTINCT FROM EXCLUDED.total_price)
+           OR (EXCLUDED.claimed_ship_id <> '' AND ship_stats_orders.claimed_ship_id IS DISTINCT FROM EXCLUDED.claimed_ship_id)
+           OR (EXCLUDED.claimed_ship_name <> '' AND ship_stats_orders.claimed_ship_name IS DISTINCT FROM EXCLUDED.claimed_ship_name)
+           OR (EXCLUDED.created_date <> '' AND ship_stats_orders.created_date IS DISTINCT FROM EXCLUDED.created_date)
+           OR (EXCLUDED.source_name <> '' AND ship_stats_orders.source_name IS DISTINCT FROM EXCLUDED.source_name)
+           OR ship_stats_orders.is_marketplace IS DISTINCT FROM EXCLUDED.is_marketplace
+           ${noteSet ? "OR ship_stats_orders.internal_note IS DISTINCT FROM EXCLUDED.internal_note" : ''}`;
     for (const noteSet of [true, false]) {
-      const part = rows.filter(r => (r.internalNote !== undefined && r.internalNote !== null) === noteSet);
+      const part = changedRows.filter(r => (r.internalNote !== undefined && r.internalNote !== null) === noteSet);
       for (let i = 0; i < part.length; i += 100) {
         const chunk = part.slice(i, i + 100);
         const values = chunk.map((_, j) => '(' + Array.from({ length: 20 }, (_, k) => '$' + (j * 20 + k + 1)).join(',') + ', now())').join(',');
@@ -22556,6 +22868,9 @@ async function pgUpsertShipStats(rowsIn) {
       }
     }
   });
+  for (const r of changedRows)
+    shipStatsRowHash.set(String(r.posOrderId), shipStatsHashOf(r));
+  if (shipStatsRowHash.size > 20000) shipStatsRowHash.clear();
   /* .15: đồng bộ POS cập nhật COD/phí/trạng thái cho sổ lịch sử khớp
      shop/đơn (best-effort trong helper — lỗi lịch sử không làm hỏng
      đồng bộ số liệu POS; không ghi đè số đã có bằng null, không tự
@@ -22566,7 +22881,7 @@ async function pgUpsertShipStats(rowsIn) {
      toán khi cod về 0). Chỉ đối chiếu nội bộ trên dữ liệu lượt kéo
      đã có — không gọi POS thêm. */
   await shipHistRefreshCodFromStats(rows);
-  shipStatsGen++; /* .24: dữ liệu stats vừa đổi → đệm phân loại vô hiệu ngay */
+  if (changedRows.length) shipStatsGen++; /* .24+v40: chỉ vô hiệu đệm phân loại khi stats thật đổi */
   return rows.length;
 }
 /* v191: mốc cắt đối soát COD/ĐVVC = đầu cửa sổ 7 ngày Bangkok. */

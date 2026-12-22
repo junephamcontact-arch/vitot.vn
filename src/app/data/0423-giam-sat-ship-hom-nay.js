@@ -19,6 +19,7 @@
     "Nguyễn Gia Bảo","Nguyễn Xuân Hoàng"];
   var NAMES=SHIP_NHA.concat(["Ahamove"]);
   var cache={},busy={},lastTry={},detailCache={},detailBusy={},shipIds={},statsKeys={};
+  var histAt={};
   function bkkKey(offsetDays){
     var p={};
     new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",
@@ -149,19 +150,25 @@
     lastTry[period]=Date.now();
     var r=rangeOf(period);
     var q="?from="+r.from+"&to="+r.to;
+    /* v40: history+holding (2 API nặng) chỉ khi vào màn lần đầu
+       của kỳ / đổi kỳ (cache kỳ chưa có) / force tay / đã cũ
+       >5 phút. Lượt delta/TTL thường chỉ overview+stats, giữ
+       history cũ trong cache để bảng không nhảy. */
+    var needHist=!!force||!cache[period]
+      ||Date.now()-(histAt[period]||0)>5*60*1000;
     busy[period]=Promise.all([
       window.vitotApiFetch("/api/legacy/vandon/overview"+q)
         .catch(function(){return null;}),
       window.vitotApiFetch("/api/legacy/ship-stats"+q)
         .catch(function(){return null;}),
-      window.vitotApiFetch("/api/legacy/ship-history"+q
+      needHist?window.vitotApiFetch("/api/legacy/ship-history"+q
         +"&pageSize=100&page=1")
-        .catch(function(){return null;}),
+        .catch(function(){return null;}):Promise.resolve(null),
       /* v2.201226.8: chi tiết Đang giữ lấy riêng status=holding,
          không bị 100 dòng lịch sử trang 1 đẩy mất. */
-      window.vitotApiFetch("/api/legacy/ship-history"+q
+      needHist?window.vitotApiFetch("/api/legacy/ship-history"+q
         +"&status=holding&pageSize=100&page=1")
-        .catch(function(){return null;})
+        .catch(function(){return null;}):Promise.resolve(null)
     ]).then(function(all){
       var prev=cache[period];
       /* v2.201226.27: một nguồn lỗi không dựng lại bảng toàn 0.
@@ -188,6 +195,7 @@
       data._src=[overview,stats];
       if(force)Object.keys(detailCache).forEach(function(k){
         if(k.indexOf(period+"|")===0)delete detailCache[k];});
+      if(all[2])histAt[period]=Date.now();
       cache[period]=data;
       window.__vtShipMonDiag={period:period,from:r.from,to:r.to,
         overview:!!all[0],stats:!!all[1],history:!!all[2],
@@ -534,7 +542,7 @@
   var lagLastAt=0;
   function mountLag(){
     if(["giam-sat-ship","van-don-giam-sat"].indexOf(state.screen)<0)return;
-    if(Date.now()-lagLastAt<30000)return;
+    if(Date.now()-lagLastAt<5*60*1000)return; /* v40 lag giãn 5 phút */
     var host=document.getElementById("content")||document.querySelector("main");
     if(!host||!window.vitotApiFetch)return;
     lagLastAt=Date.now();

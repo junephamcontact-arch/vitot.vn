@@ -56,9 +56,18 @@
     return d==="kho"||d==="admin"||d==="giam-doc"||d==="quan-tri"
       ||/kho|vh-kho/.test(String(r||""));
   }
+  function hotScreen(){
+    var sc=String((window.state&&state.screen)||"");
+    return (window.state&&state.dept==="kho")
+      ||/can|kho/.test(sc);
+  }
   function refresh(force){
     if(flight)return flight;
-    if(!force&&summary&&Date.now()-loadedAt<15000)
+    /* v40: force (delta) không bypass TTL 15s ngoài màn Kho/cân;
+       đang Kho/cân giữ tươi ngay cho chuông/thẻ. Chưa có summary
+       thì vẫn nạp lần đầu ở mọi màn liên quan. */
+    if(summary&&Date.now()-loadedAt<15000
+        &&(!force||!hotScreen()))
       return Promise.resolve(summary);
     if(!window.vitotApiFetch)return Promise.resolve(counts());
     if(!(document.body&&document.body.classList.contains("authed")))

@@ -31,7 +31,7 @@
 
   function api(path,body){
     return fetch(path,{method:"POST",credentials:"same-origin",
-      headers:{"Content-Type":"application/json"},
+      headers:Object.assign({"Content-Type":"application/json"},window.vitotActivityHeaders?window.vitotActivityHeaders():{}),
       body:JSON.stringify(body||{})})
       .then(function(r){
         return r.json().catch(function(){return{};}).then(function(j){

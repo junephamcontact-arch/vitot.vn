@@ -70,7 +70,19 @@
   function loadPolicy(force){
     if(!authed()||!window.vitotApiFetch||policyLoading)
       return Promise.resolve();
-    if(!force&&Date.now()-policyAt<60000)return Promise.resolve();
+    /* v40: TTL 60s -> 300s; tab ẩn/ngoài 08:00-21:00 dừng
+       (đã có policy thì giữ dùng, hiện tab/trong giờ nạp bù
+       theo TTL). Lần đầu chưa có policy vẫn nạp. */
+    if(window.__vtRuntimePolicy&&(document.hidden
+        ||(window.vitotInOperatingWindow
+          &&!window.vitotInOperatingWindow())))
+      return Promise.resolve();
+    if(!force&&Date.now()-policyAt<300000)return Promise.resolve();
+    if(force&&window.__vtRuntimePolicy
+        &&Date.now()-policyAt<300000
+        &&(document.hidden||(window.vitotInOperatingWindow
+          &&!window.vitotInOperatingWindow())))
+      return Promise.resolve();
     policyLoading=true;
     var reqKey=userKey();
     return window.vitotApiFetch("/api/runtime-policy").then(function(j){
@@ -78,7 +90,7 @@
       policyAt=Date.now();
       if(j&&j.ok!==false)window.__vtRuntimePolicy=j;
     }).catch(function(){
-      policyAt=Date.now()-30000; /* lỗi thì thử lại sau 30 giây */
+      policyAt=Date.now()-270000; /* lỗi thì thử lại sau 30 giây trong TTL 300s */
     }).then(function(){policyLoading=false;});
   }
   window.vitotReloadRuntimePolicy=function(){return loadPolicy(true);};
@@ -414,8 +426,8 @@
     var timer=ctl?setTimeout(function(){ctl.abort();},60000):null;
     fetch("/api/legacy/weigh/read-scale/test",{
       method:"POST",credentials:"same-origin",
-      headers:{"Content-Type":"application/json",
-        "x-vitot-request":"1"},
+      headers:Object.assign({"Content-Type":"application/json",
+        "x-vitot-request":"1"},window.vitotActivityHeaders?window.vitotActivityHeaders():{}),
       body:"{}",signal:ctl?ctl.signal:undefined
     }).then(function(r){
       return r.json().catch(function(){return {};})
@@ -446,7 +458,7 @@
     if(!btn||btn.dataset.vtCountLoaded)return;
     btn.dataset.vtCountLoaded="1";
     fetch("/api/legacy/weigh/scan-count",{credentials:"same-origin",
-      headers:{"x-vitot-request":"1"}})
+      headers:Object.assign({"x-vitot-request":"1"},window.vitotActivityHeaders?window.vitotActivityHeaders():{})})
     .then(function(r){return r.json();}).then(function(j){
       if(!j.ok)return;
       var row=btn.closest(".set-row")||btn.parentElement;
@@ -481,7 +493,7 @@
     if(kind==="settings-gemini-check"){geminiCheck(el);return;}
     if(kind==="settings-gemini-log"){
       fetch("/api/legacy/weigh/scan-log",{credentials:"same-origin",
-        headers:{"x-vitot-request":"1"}})
+        headers:Object.assign({"x-vitot-request":"1"},window.vitotActivityHeaders?window.vitotActivityHeaders():{})})
       .then(function(r){return r.json();}).then(function(j){
         if(!j.ok){toast("err",j.error||"Chưa xuất được nhật ký quét");return;}
         function csv(rows){return rows.map(function(r){
@@ -803,6 +815,174 @@
     idleTick();
     if(!document.hidden&&isSettingsScreen()&&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow()))loadSecurity(false); /* v39 tab ẩn dừng */
   },1000);
+
+  /* ---------- v40 Hoạt động nhân viên (Admin, trong Cài đặt) ----------
+     Panel theo mẫu set-panel sẵn có, gắn cuối .set-main, không
+     đổi bố cục chung. Chỉ nạp khi Admin mở màn Cài đặt; đổi
+     ngày mới gọi lại. Số từ GET /api/admin/activity?day= (máy
+     chủ tổng hợp header x-vh-* + nhật ký thao tác), xuất CSV
+     qua /api/admin/activity/export.csv. */
+  var actDay="",actRows=null,actLoading=false,actError="",
+    actLoadedDay="";
+  function actToday(){
+    try{return new Intl.DateTimeFormat("en-CA",{
+      timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit",
+      day:"2-digit"}).format(new Date());}
+    catch(e){var d=new Date();return d.getFullYear()+"-"
+      +String(d.getMonth()+1).padStart(2,"0")+"-"
+      +String(d.getDate()).padStart(2,"0");}
+  }
+  function actPick(r,keys){
+    for(var i=0;i<keys.length;i++)
+      if(r&&r[keys[i]]!=null&&r[keys[i]]!=="")return r[keys[i]];
+    return "";
+  }
+  function actNum(v){
+    var n=Number(v);return isFinite(n)?n:0;
+  }
+  function actRowsOf(j){
+    if(!j)return [];
+    var list=j.rows||j.items||j.activity||j.data||j.summary;
+    return Array.isArray(list)?list:[];
+  }
+  function actTableHTML(){
+    if(actLoading&&!actRows)
+      return '<div class="empty short"><b>Đang tải hoạt động…</b></div>';
+    if(actError&&!actRows)
+      return '<div class="empty short"><b>Chưa tải được hoạt động</b>'
+        +'<p>'+esc(actError)+'</p></div>';
+    var rows=actRows||[];
+    if(!rows.length)
+      return '<div class="empty short"><b>Chưa có hoạt động ngày này</b></div>';
+    var shown=rows.slice(0,500);
+    var h='<div style="overflow-x:auto"><table class="dt-table">'
+      +'<thead><tr><th>Giờ</th><th>Bộ phận</th><th>Nhân viên</th>'
+      +'<th>Màn</th><th>Thao tác</th><th>OK</th><th>Fail</th>'
+      +'<th>p50</th><th>p95</th><th>Lỗi</th></tr></thead><tbody>';
+    h+=shown.map(function(r){
+      var p50=actPick(r,["p50Ms","p50","medianMs"]);
+      var p95=actPick(r,["p95Ms","p95"]);
+      return '<tr><td>'+esc(actPick(r,["hour","gio","time","bucket"])||"—")
+        +'</td><td>'+esc(actPick(r,["dept","boPhan","department","deptLabel"])||"—")
+        +'</td><td>'+esc(actPick(r,["name","user","employee","staff","userName"])||"—")
+        +'</td><td>'+esc(actPick(r,["screen","man","screenKey"])||"—")
+        +'</td><td>'+esc(actPick(r,["action","thaoTac","op","endpoint","route"])||"—")
+        +'</td><td>'+actNum(actPick(r,["ok","success","okCount"]))
+        +'</td><td>'+actNum(actPick(r,["fail","failed","errorCount","failCount"]))
+        +'</td><td>'+(p50===""?"—":esc(p50)+"ms")
+        +'</td><td>'+(p95===""?"—":esc(p95)+"ms")
+        +'</td><td>'+esc(actPick(r,["error","lastError","loi","errorSample"])||"")
+        +'</td></tr>';
+    }).join("");
+    h+='</tbody></table></div>';
+    if(rows.length>shown.length)
+      h+='<p class="set-note">Hiện '+shown.length+'/'+rows.length
+        +' dòng tổng hợp · xuất CSV để xem đủ.</p>';
+    return h;
+  }
+  function actPanelHTML(){
+    if(!actDay)actDay=actToday();
+    return '<div class="set-head"><span class="chip blue">'
+      +(typeof ic==="function"?ic("chart"):"")+'</span>'
+      +'<div class="set-head-txt"><h3>Hoạt động nhân viên</h3>'
+      +'<p class="set-sum">Tổng hợp theo giờ · bộ phận · nhân viên'
+      +' · màn · thao tác</p></div></div>'
+      +'<div class="set-body">'
+      +'<div class="set-actions set-item" style="display:flex;'
+      +'gap:8px;flex-wrap:wrap;align-items:center">'
+      +'<input type="date" id="vtActDay" value="'+esc(actDay)+'"'
+      +' aria-label="Ngày xem hoạt động">'
+      +'<button type="button" class="btn tinted sm" id="vtActReload">'
+      +'<span class="btn-label">Xem</span></button>'
+      +'<button type="button" class="btn gray sm" id="vtActCsv">'
+      +'<span class="btn-label">Xuất CSV</span></button></div>'
+      +'<div id="vtActBody">'+actTableHTML()+'</div></div>';
+  }
+  function actPaint(){
+    var el=document.getElementById("vtAdminActivity40");
+    if(el)el.innerHTML=actPanelHTML();
+  }
+  function loadActivity(force){
+    if(!trueAdmin()||!isSettingsScreen()||actLoading)return;
+    if(!actDay)actDay=actToday();
+    if(!force&&actLoadedDay===actDay&&actRows)return;
+    actLoading=true;actError="";
+    window.vitotApiFetch("/api/admin/activity?day="
+      +encodeURIComponent(actDay))
+      .then(function(j){
+        actRows=actRowsOf(j);actLoadedDay=actDay;
+      })
+      .catch(function(e){
+        actError=(e&&e.message)||"Chưa tải được hoạt động";
+        if(actLoadedDay!==actDay)actRows=null;
+      })
+      .then(function(){actLoading=false;actPaint();});
+  }
+  function exportActivityCsv(){
+    if(!trueAdmin())return;
+    if(!actDay)actDay=actToday();
+    fetch("/api/admin/activity/export.csv?day="
+      +encodeURIComponent(actDay),{credentials:"same-origin",
+      headers:Object.assign({"x-vitot-request":"1"},
+        window.vitotActivityHeaders?window.vitotActivityHeaders():{})})
+      .then(function(r){
+        if(!r.ok)throw new Error("Máy chủ trả lỗi "+r.status);
+        return r.blob();
+      })
+      .then(function(blob){
+        var a=document.createElement("a");
+        a.href=URL.createObjectURL(blob);
+        a.download="hoat-dong-nhan-vien-"+actDay+".csv";
+        document.body.appendChild(a);a.click();a.remove();
+        setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
+      })
+      .catch(function(e){
+        if(typeof toast==="function")
+          toast("err","Chưa xuất được CSV: "+((e&&e.message)||e));
+      });
+  }
+  function decorateActivity(){
+    if(!trueAdmin()||!isSettingsScreen()){
+      var old=document.getElementById("vtAdminActivity40");
+      if(old)old.remove();
+      return;
+    }
+    var main=document.querySelector(".set-main");
+    if(!main)return;
+    if(!document.getElementById("vtAdminActivity40")){
+      var sec=document.createElement("section");
+      sec.className="panel set-panel";
+      sec.id="vtAdminActivity40";
+      sec.innerHTML=actPanelHTML();
+      main.appendChild(sec);
+    }
+    loadActivity(false);
+  }
+  document.addEventListener("click",function(e){
+    if(!e.target||!e.target.closest)return;
+    if(e.target.closest("#vtActReload")){
+      var inp=document.getElementById("vtActDay");
+      if(inp&&inp.value)actDay=inp.value;
+      loadActivity(true);actPaint();return;
+    }
+    if(e.target.closest("#vtActCsv")){
+      var inp2=document.getElementById("vtActDay");
+      if(inp2&&inp2.value)actDay=inp2.value;
+      exportActivityCsv();return;
+    }
+    setTimeout(decorateActivity,60);
+  },true);
+  document.addEventListener("change",function(e){
+    if(e.target&&e.target.id==="vtActDay"&&e.target.value){
+      actDay=e.target.value;loadActivity(true);
+    }
+  },true);
+  var actDecoTimer=0;
+  new MutationObserver(function(){
+    clearTimeout(actDecoTimer);
+    actDecoTimer=setTimeout(decorateActivity,80);
+  }).observe(document.documentElement,{childList:true,subtree:true});
+  window.vitotLoadAdminActivity=loadActivity;
   applyStoredTheme();
   loadPolicy(true);
   maybeLoadSecurity(true);

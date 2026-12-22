@@ -28,6 +28,25 @@
      lớp cùng kéo một scope không còn gửi trùng. Lệnh tuần tự
      sau khi lượt trước xong vẫn đi bình thường. opts.noDedupe
      để thoát khi thật sự cần hai lượt song song giống hệt. */
+  /* v40 đo hoạt động: header màn/thiết bị/bản cho máy chủ tổng
+     hợp theo giờ/bộ phận/nhân viên/màn/thao tác. Chỉ mã màn
+     (dept:screen), PC/Mobile, version — không PIN, không nội
+     dung form, không mã đơn/khách. */
+  window.vitotActivityHeaders=function(){
+    var scr="";
+    try{
+      scr=String((typeof state!=="undefined"&&state.dept)||"")
+        +":"+String((typeof state!=="undefined"&&state.screen)||"");
+    }catch(e){scr="";}
+    scr=scr.replace(/[^a-zA-Z0-9:_-]/g,"").slice(0,80);
+    var mobile=false;
+    try{mobile=(typeof state!=="undefined"&&state.mobile===true)
+      ||window.innerWidth<=767;}catch(e){}
+    return {"x-vh-screen":scr||"unknown",
+      "x-vh-device":mobile?"Mobile":"PC",
+      "x-vh-version":String(window.VITOT_APP_VERSION||"")
+        .replace(/[^a-zA-Z0-9._-]/g,"").slice(0,32)};
+  };
   var apiInFlight={};
   window.vitotApiFetch=function(path,body,opts){
     opts=opts||{};
@@ -52,6 +71,7 @@
         /* v50: server bắt x-vitot-request cho ghi Cài đặt/kết nối,
            client chưa từng gửi nên lưu Bảo mật explicit luôn 403. */
         headers:Object.assign({"x-vitot-request":"1"},
+          window.vitotActivityHeaders(),
           body?{"Content-Type":"application/json"}:{},opts.headers||{}),
         body:body?JSON.stringify(body):undefined,
         signal:ctl?ctl.signal:undefined})

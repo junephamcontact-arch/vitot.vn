@@ -51,13 +51,13 @@
     if(loaded&&!force) { paintUnits(); return Promise.resolve(); }
     var okCount=0;
     return Promise.all([
-      fetch("/api/legacy/kho/units-config",{credentials:"same-origin"})
+      fetch("/api/legacy/kho/units-config",{credentials:"same-origin",headers:window.vitotActivityHeaders?window.vitotActivityHeaders():{}})
         .then(function(r){return r.json();}).then(function(d){
           if(d&&(d.units||d.defaultWarehouse))okCount++;
           if(d&&d.units) applyUnits(d.units);
           if(d&&d.defaultWarehouse) state.khoDefaultWarehouse=d.defaultWarehouse;
         }).catch(function(){}),
-      fetch("/api/legacy/kho/warehouses",{credentials:"same-origin"})
+      fetch("/api/legacy/kho/warehouses",{credentials:"same-origin",headers:window.vitotActivityHeaders?window.vitotActivityHeaders():{}})
         .then(function(r){return r.json();}).then(function(d){
           if(d&&(d.warehouses||d.defaultWarehouse))okCount++;
           if(d&&d.warehouses&&d.warehouses.length) state.khoWarehouses=d.warehouses;
@@ -68,7 +68,7 @@
   window.vitotLoadKhoConfig=loadConfig;
   function saveUnit(action,payload,done){
     fetch("/api/legacy/kho/units-config",{method:"POST",credentials:"same-origin",
-      headers:{"Content-Type":"application/json"},
+      headers:Object.assign({"Content-Type":"application/json"},window.vitotActivityHeaders?window.vitotActivityHeaders():{}),
       body:JSON.stringify(Object.assign({action:action},payload))})
     .then(function(r){return r.json().then(function(d){
       if(!r.ok||d.error) throw new Error(d.error||"Chưa lưu được ĐVT tính"); return d;});})

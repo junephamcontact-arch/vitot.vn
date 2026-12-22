@@ -136,6 +136,38 @@
           .indexOf(d)>=0&&/giam-sat|van-don|ship/.test(sc));
     return false;
   }
+  /* v40 khóa màn scope nặng: promos/security/connections/cod/
+     people/db.sale chỉ nạp khi đang đúng màn; ngoài màn đánh
+     dấu bẩn, vào màn nạp một lượt (force qua TTL vì đã bẩn).
+     Cân/thông báo/lịch/chấm công giữ đường riêng ở dưới. */
+  var dirty={},dirtySecurity=false;
+  function onScopeScreen(scope){
+    var sc=screen(),d=dept();
+    if(scope==="promos")
+      return sc==="chuong-trinh"||sc==="chuong-trinh-sale";
+    if(scope==="connections")
+      return /ket-noi|cai-dat/.test(sc);
+    if(scope==="cod")
+      return /cod|doi-soat|thu-ngan|ke-toan|tong-quan-dvvc/.test(sc);
+    if(scope==="people")
+      return /nhan-su|luong|hop-dong|nghi-phep|cham-cong|lich|nhan-vien|theo-doi|ca-chuan|danh-gia|loi-phat/.test(sc);
+    if(scope==="sale")
+      return /bao-cao-sale|tong-quan-sale|lich-sale|ke-hoach-kpi|bo-phan-sale|chuong-trinh/.test(sc)
+        ||(d==="sale"&&sc==="trang-chu");
+    return true;
+  }
+  var SCREEN_LOCKED={promos:1,connections:1,cod:1,people:1,sale:1};
+  function flushDirty(){
+    if(!authed()||document.hidden)return;
+    Object.keys(dirty).forEach(function(scope){
+      if(onScopeScreen(scope)){delete dirty[scope];queue(scope,true);}
+    });
+    if(dirtySecurity&&/cai-dat/.test(screen())){
+      dirtySecurity=false;
+      if(typeof window.vitotLoadSettingsSecurity==="function")
+        window.vitotLoadSettingsSecurity(true);
+    }
+  }
   function khoSummaryJob(){
     /* v31: delta đổi 1 phiếu/tồn/ngưỡng/đề xuất phải cập nhật
        mọi màn — summary một nguồn/một mốc vẽ lại thẻ, khối
@@ -144,7 +176,7 @@
       ?Promise.resolve(window.vitotKhoSummaryRefresh(true))
       :Promise.resolve();
   }
-  function callHook(scope){
+  function callHook(scope,fromDirty){
     var fn=null,arg;
     if(scope==="weigh"){
       var wjobs=[];
@@ -154,7 +186,8 @@
       return Promise.all(wjobs);
     }
     else if(scope==="notifs"){
-      fn=window.vitotLoadNotifsNeon;arg=true;}
+      /* v40 notifs non-force: TTL 15s trong 0404 chặn cụm delta. */
+      fn=window.vitotLoadNotifsNeon;arg=false;}
     else if(scope==="kho"){
       /* v2.221226.5: phiếu/tồn đổi chỉ nạp tồn+phiếu, không kéo
          thêm cấu hình ĐVT/kho/ngưỡng. */
@@ -186,7 +219,7 @@
         cjobs.push(window.vitot450RefreshKhoConfig());
       return Promise.all(cjobs);
     }
-    else if(scope==="promos"){fn=window.vitotLoadPromos;arg=true;}
+    else if(scope==="promos"){fn=window.vitotLoadPromos;arg=!!fromDirty;}
     else if(scope==="schedule"){
       /* v72: chính sách + lịch + OT chạy song song nền, không
          cộng dồn thời gian chờ; render gộp ở lớp chống nháy. */
@@ -209,8 +242,11 @@
       var rjobs=[];
       if(typeof window.vitotReloadRuntimePolicy==="function")
         rjobs.push(window.vitotReloadRuntimePolicy());
-      if(typeof window.vitotLoadSettingsSecurity==="function")
-        rjobs.push(window.vitotLoadSettingsSecurity(true));
+      /* Bảo mật chỉ màn Cài đặt; ngoài màn đánh dấu bẩn. */
+      if(/cai-dat/.test(screen())
+          &&typeof window.vitotLoadSettingsSecurity==="function")
+        rjobs.push(window.vitotLoadSettingsSecurity(!!fromDirty));
+      else dirtySecurity=true;
       return Promise.all(rjobs);
     }
     else if(scope==="sale"){
@@ -223,7 +259,8 @@
     else if(scope==="cod"||scope==="connections"){
       if(scope==="connections"
           &&typeof window.vitotReloadConnections==="function")
-        return Promise.resolve(window.vitotReloadConnections());
+        return Promise.resolve(
+          window.vitotReloadConnections(!!fromDirty));
       return typeof window.vitotReloadData==="function"
         ?Promise.resolve(window.vitotReloadData(scope))
         :Promise.resolve();}
@@ -252,14 +289,22 @@
   var SCOPE_MIN_GAP={kho:15000,"kho-config":15000,sale:15000,
     schedule:15000,people:15000,workflow:15000,cod:15000,
     connections:15000,"ship-monitor":20000,promos:15000,
-    "default-shifts":15000,runtime:15000};
+    "default-shifts":15000,runtime:15000,
+    notifs:15000,attendance:15000};
+  /* Weigh min-gap 15s chỉ bộ phận xem gián tiếp (Admin/Giám
+     đốc/Quản trị); Kho cân + Sale phiếu giữ ngay cho chuông. */
+  function scopeGap(scope){
+    if(scope==="weigh")
+      return ["kho","sale"].indexOf(dept())>=0?0:15000;
+    return SCOPE_MIN_GAP[scope]||0;
+  }
   var lastRunAt={},gapTimers={};
-  function runScope(scope){
-    var gap=SCOPE_MIN_GAP[scope]||0;
+  function runScope(scope,fromDirty){
+    var gap=scopeGap(scope);
     if(gap&&lastRunAt[scope]&&Date.now()-lastRunAt[scope]<gap){
       if(!gapTimers[scope]){
         gapTimers[scope]=setTimeout(function(){
-          gapTimers[scope]=null;queue(scope);
+          gapTimers[scope]=null;queue(scope,fromDirty);
         },gap-(Date.now()-lastRunAt[scope]));
       }
       return;
@@ -272,25 +317,30 @@
       inFlight[scope]=false;
       if(again[scope]){again[scope]=false;queue(scope);}
     };
-    try{callHook(scope).then(done,done);}
+    try{callHook(scope,fromDirty).then(done,done);}
     catch(e){done();}
   }
   function flush(){
     flushTimer=null;
     if(!authed()||document.hidden)return;
-    var list=Object.keys(pending);pending={};diag.queued=[];
-    list.forEach(runScope);
+    var list=Object.keys(pending);
+    var flags=pending;pending={};diag.queued=[];
+    list.forEach(function(scope){runScope(scope,flags[scope]);});
   }
-  function queue(scope){
-    if(scope==="all"){SCOPES.forEach(queue);return;}
+  function queue(scope,fromDirty){
+    if(scope==="all"){
+      SCOPES.forEach(function(x){queue(x,fromDirty);});return;}
     if(!scope)return;
+    if(SCREEN_LOCKED[scope]&&authed()&&!onScopeScreen(scope)){
+      dirty[scope]=true;diag.dirty=Object.keys(dirty);return;
+    }
     /* v85: delta bộ phận khác không kéo dữ liệu/vẽ lại màn này.
        Trước đây mọi delta đều chạy hook, hook tự chặn muộn sau
        khi đã gọi API. Scope liên quan mới vào hàng chờ. */
     if(authed()&&!relevant(scope)){
       diag.skipped=(diag.skipped||0)+1;return;
     }
-    pending[scope]=true;
+    pending[scope]=pending[scope]||!!fromDirty;
     diag.queued=Object.keys(pending);
     if(document.hidden||!authed())return;
     if(flushTimer)return;
@@ -590,7 +640,7 @@
   /* Watchdog nhẹ: bắt đăng nhập muộn/đổi user mà observer lỡ,
      và kênh chết im lặng (không sự kiện quá lâu thì nối lại). */
   setInterval(function(){
-    syncAuth();
+    syncAuth();flushDirty();
     /* Chỉ canh kênh chết im lặng khi máy chủ có heartbeat;
        không có heartbeat thì 90 giây yên tĩnh là bình thường,
        không tự cắt kênh đang tốt. */
@@ -619,6 +669,9 @@
       retryMs=RETRY_MIN;connect();
     }
   });
+  document.addEventListener("click",function(){
+    setTimeout(flushDirty,60);
+  },true);
   window.addEventListener("online",function(){
     if(authed()&&!es){retryMs=RETRY_MIN;connect();}
   });
@@ -629,7 +682,8 @@
       return {connected:connected,queued:Object.keys(pending),
         lastEventAt:diag.lastEventAt,lastScope:diag.lastScope,
         reconnects:diag.reconnects,
-        fallbackPolls:diag.fallbackPolls};
+        fallbackPolls:diag.fallbackPolls,
+        dirty:Object.keys(dirty)};
     }
   };
   syncAuth();

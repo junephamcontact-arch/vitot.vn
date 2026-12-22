@@ -765,9 +765,15 @@
      tin đầy đủ. SSE đứt mới poll dự phòng 15 giây tới khi nối lại;
      màn mở lâu có lượt an toàn 5 phút và khi quay lại tab sau 60s. */
   var eventSource=null,eventRetry=1000,lastLoadAt=Date.now(),refreshTimer=null,helloSeen=0;
+  var freshWhileHidden=false;
   function scheduleFresh(){
+    /* v40: tab ẩn không fresh hồ; đánh dấu, hiện tab nạp 1 lần. */
+    if(document.hidden){freshWhileHidden=true;return;}
     if(refreshTimer)return;
-    refreshTimer=setTimeout(function(){refreshTimer=null;lastLoadAt=Date.now();load(true);},800);
+    refreshTimer=setTimeout(function(){
+      refreshTimer=null;
+      if(document.hidden){freshWhileHidden=true;return;}
+      lastLoadAt=Date.now();load(true);},800);
   }
   function applyStatusDelta(orders){
     var changed=false;
@@ -816,6 +822,11 @@
       if(eventSource){eventSource.close();eventSource=null;}
       return;
     }
+    /* v40: chỉ Ship/Vận đơn/Admin-màn-Ship mới mở SSE hồ Ship;
+       Sale/Kho/HCNS không giữ kết nối + delta hồ. Tab ẩn chưa
+       mở mới (kết nối đang có giữ nguyên, fresh đã chặn ở trên). */
+    if(!shouldLoad())return;
+    if(document.hidden&&!eventSource)return;
     if(eventSource||!window.EventSource||!authed())return;
     eventSource=new EventSource("/api/ship-pos/events");
     eventSource.addEventListener("hello",function(e){
@@ -866,7 +877,7 @@
     eventSource.onerror=function(){
       window.__vtShipSseOk=false;
       if(eventSource){eventSource.close();eventSource=null;}
-      if(!timer)timer=setInterval(function(){if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;load(false);},5000); /* v27 poll dự phòng theo pollMs trong load */
+      if(!timer)timer=setInterval(function(){if(document.hidden)return;/* v40 tab ẩn không poll dự phòng */if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;if(!shouldLoad())return;load(false);},5000); /* v27 poll dự phòng theo pollMs trong load */
       setTimeout(connectEvents,eventRetry);
       eventRetry=Math.min(30000,eventRetry*2);
     };
@@ -876,21 +887,25 @@
       if(eventSource){eventSource.close();eventSource=null;}
       return;
     }
-    if(!eventSource)connectEvents(); /* 08:00 tự nối lại, nạp bù qua hello */
+    if(!eventSource&&!document.hidden)connectEvents(); /* 08:00 tự nối lại, nạp bù qua hello */
     if(!document.hidden&&shouldLoad()&&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow())&&Date.now()-lastLoadAt>5*60*1000){
       lastLoadAt=Date.now();load(false);}
   },60000);
   document.addEventListener("visibilitychange",function(){
     if(document.hidden)return;
     if(shouldLoad())connectEvents();
-    if(shouldLoad()&&Date.now()-lastLoadAt>60000){lastLoadAt=Date.now();load(true);}
+    /* v40: hiện tab nạp đúng 1 lần nếu có delta lúc ẩn hoặc
+       hồ đã cũ >60s; hai điều kiện gộp một lượt. */
+    if(shouldLoad()&&(freshWhileHidden
+        ||Date.now()-lastLoadAt>60000)){
+      freshWhileHidden=false;lastLoadAt=Date.now();load(true);}
   });
   /* v94: phiên/bộ phận Ship có thể sẵn sàng sau lượt 800ms đầu.
      Thử lại ngắn tới khi hồ nạp thành công; vào màn/tab Ship cũng
      nạp ngay, không chờ SSE/5 phút. */
   var bootTries=0,bootTimer=setInterval(function(){
     bootTries++;
-    if(shouldLoad()){
+    if(shouldLoad()&&!document.hidden){
       connectEvents();
       /* Lượt đầu tươi, các lượt chờ phiên sau dùng đệm máy chủ. */
       load(false).then(function(ok){if(ok)clearInterval(bootTimer);});

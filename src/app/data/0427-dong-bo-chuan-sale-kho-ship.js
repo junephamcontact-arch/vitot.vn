@@ -65,26 +65,29 @@
     }
     applyShifts(j.staffShifts);
   }
-  var khoLoadFlight=null;
-  function loadKhoStandard(){
-    if(khoLoadFlight)return khoLoadFlight;
-    khoLoadFlight=Promise.all([
-      /* v31: nạp ĐỦ trang tồn (trước chỉ 100 dòng đầu) và mang cờ
-         outStock/lowStock/mismatch/stockAlert của máy chủ — mọi
-         màn đếm cùng định nghĩa, qty là tồn app (không trộn tồn
-         thực tế đã bán chưa trừ vào cảnh báo). */
-      (function(){
-        var all=[],page=1;
-        function step(){
-          return window.vitotApiFetch(
-            "/api/legacy/kho/inventory?compact=1&size=100&page="+page)
-            .then(function(j){
-              var rows=(j&&Array.isArray(j.rows))?j.rows:[];
-              all=all.concat(rows);
-              if(rows.length===100&&page<20
-                &&(!j.total||all.length<j.total)){page++;return step();}
-              window.__vtKhoInventoryApiLoaded=true;
-              state.inventory=all.map(function(r){
+  /* v40 cắt truyền Kho: inventory/slips (phân trang, nặng) chỉ
+     nạp khi đang màn tồn/phiếu/lịch sử/trang chủ Kho. Màn khác
+     (Admin tổng quan, Sale, HCNS...) chỉ đánh dấu bẩn; vào đúng
+     màn mới nạp một lượt. Summary nhẹ (0454) vẫn cập nhật số thẻ. */
+  var KHO_DATA_SCREENS=["trang-chu","tra-cuu-ton","ton-kho","kho-so",
+    "lich-su","nhap-hang","xuat-hang","kiem-kho","che-bien","doi-soat",
+    "de-xuat-nhap","can-hang","phieu-can"];
+  function khoDataScreen(){
+    var sc=String(state.screen||"");
+    if(KHO_DATA_SCREENS.indexOf(sc)<0)return false;
+    /* Trang chủ chỉ Kho cần tồn/phiếu; Admin/Giám đốc ở trang chủ
+       đọc summary, mở màn Kho cụ thể mới nạp chi tiết. */
+    if(sc==="trang-chu")return state.dept==="kho"||me().dept==="kho";
+    return true;
+  }
+  window.vitotKhoDataScreen=khoDataScreen;
+  /* Một loader tồn dùng chung 0427+0451: delta trước đây kéo
+     inventory phân trang hai lần (state.inventory + INV.rows).
+     Nay một flight, một cache raw; 0451 đọc raw, 0427 map state. */
+  var invRaw=null,invFlight=null,invAt=0;
+  function mapInventoryState(all){
+    window.__vtKhoInventoryApiLoaded=true;
+    state.inventory=all.map(function(r){
                 return {prod:r.name||"",unit:r.unit||"",
                   qty:r.stock,book:r.stock,
                   real:r.actualStock!=null?r.actualStock:r.stock,
@@ -95,10 +98,42 @@
                   posStock:r.posStock,checkedBy:"",checkTime:"",
                   warehouse:r.warehouse||"",
                   code:r.sampleCode||r.code||r.sku||"",history:[]};});
-            });
-        }
-        return step();
-      })().catch(function(){}),
+  }
+  function loadInventoryRaw(force){
+    if(invFlight)return invFlight;
+    if(!force&&invRaw)return Promise.resolve(invRaw);
+    var all=[],page=1;
+    function step(){
+      return window.vitotApiFetch(
+        "/api/legacy/kho/inventory?compact=1&size=100&page="+page)
+        .then(function(j){
+          var rows=(j&&Array.isArray(j.rows))?j.rows:[];
+          all=all.concat(rows);
+          if(rows.length===100&&page<20
+            &&(!j.total||all.length<j.total)){page++;return step();}
+          return all;
+        });
+    }
+    invFlight=step().then(function(rows){
+      invRaw=rows;invAt=Date.now();
+      mapInventoryState(rows);
+      invFlight=null;
+      return rows;
+    }).catch(function(e){invFlight=null;throw e;});
+    return invFlight;
+  }
+  window.vitotLoadKhoInventoryRaw=loadInventoryRaw;
+  window.vitotKhoInventoryRawAt=function(){return invAt;};
+  var khoLoadFlight=null,khoDirty=false;
+  function loadKhoStandard(){
+    if(!khoDataScreen()){
+      khoDirty=true;window.__vtKhoDirty=true;
+      return Promise.resolve();
+    }
+    khoDirty=false;window.__vtKhoDirty=false;
+    if(khoLoadFlight)return khoLoadFlight;
+    khoLoadFlight=Promise.all([
+      loadInventoryRaw(true).catch(function(){}),
       window.vitotApiFetch("/api/legacy/kho/slips?page=1&size=100")
         .then(function(j){
           var slips=j&&(Array.isArray(j.slips)?j.slips
@@ -151,6 +186,15 @@
       if(typeof renderPreservingScroll==="function"
           &&!document.querySelector(".modal.open,#modal.open"))
         renderPreservingScroll();});};
+  /* Vào màn Kho sau khi bị đánh dấu bẩn lúc ở màn khác: nạp
+     một lượt (click điều hướng xong state.screen đã đổi). */
+  document.addEventListener("click",function(){
+    if(!khoDirty)return;
+    setTimeout(function(){
+      if(khoDirty&&khoDataScreen()&&authed())
+        window.vitotReloadKhoStandard();
+    },60);
+  },true);
   function loadStandard(){
     if(!authed()||loaded)return;
     loaded=true;

@@ -23,7 +23,8 @@
     return fetch(path,{
       method:opts.method||"GET",
       credentials:"same-origin",
-      headers:{"Content-Type":"application/json"},
+      headers:Object.assign({"Content-Type":"application/json"},
+        window.vitotActivityHeaders?window.vitotActivityHeaders():{}),
       body:opts.body==null?undefined:JSON.stringify(opts.body)
     }).then(function(r){
       return r.json().catch(function(){return {};}).then(function(j){
@@ -38,7 +39,12 @@
   }
   function heartbeat(force){
     if(!authUser()||beatBusy)return;
+    /* v40: tab ẩn dừng heartbeat (Admin thấy lastSeen cũ dần,
+       đúng là không đang dùng); hiện tab/focus dedupe 15s,
+       không bắn 3 lượt visibility+focus+pageshow cùng lúc. */
+    if(document.hidden)return;
     var now=Date.now();
+    if(force&&lastBeat&&now-lastBeat<15000)return;
     /* Realtime đang nối: heartbeat giãn 18s -> 30s, vẫn dưới nửa
        TTL presence 75s phía máy chủ nên không bị coi offline.
        Đứt realtime về 18s. Force (focus/hiện tab) không giãn. */
@@ -58,6 +64,7 @@
     return dept==="vandon"?"vandon":dept||"all";
   }
   function fetchOnline(force){
+    if(document.hidden)return;
     if(!canSeeOnline()||presenceState.loading)return;
     var now=Date.now();
     /* 0435 chưa có scope online nên chỉ giãn nhẹ 8s -> 25s khi

@@ -220,8 +220,8 @@
       opts.timeoutMs||40000):null;
     return fetch("/api/legacy/weigh/read-scale",{
       method:"POST",credentials:"same-origin",
-      headers:{"Content-Type":"application/json",
-        "x-vitot-request":"1"},
+      headers:Object.assign({"Content-Type":"application/json",
+        "x-vitot-request":"1"},window.vitotActivityHeaders?window.vitotActivityHeaders():{}),
       body:JSON.stringify({dataUrls:dataUrls,live:!!opts.live,
         ctx:window.__vtWeighCtx||null,
         dataUrl:dataUrls[dataUrls.length-1]}),

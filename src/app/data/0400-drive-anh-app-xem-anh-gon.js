@@ -141,7 +141,7 @@
     var ctl=(typeof AbortController!=="undefined")?new AbortController():null;
     var timer=ctl?setTimeout(function(){ctl.abort();},45000):null;
     return fetch(path,{method:"POST",credentials:"same-origin",
-      headers:{"x-vitot-request":"1","Content-Type":job.blob.type},
+      headers:Object.assign({"x-vitot-request":"1","Content-Type":job.blob.type},window.vitotActivityHeaders?window.vitotActivityHeaders():{}),
       body:job.blob,signal:ctl?ctl.signal:undefined})
       .then(function(r){
         if(timer)clearTimeout(timer);
@@ -405,7 +405,7 @@
     if(kind==="promo-download"){
       var p=(state.promos||[]).filter(function(x){return x.name===arg;})[0];
       if(p&&p.photoFileId){
-        fetch(viewUrl("sale-promo",p.photoFileId),{credentials:"same-origin"})
+        fetch(viewUrl("sale-promo",p.photoFileId),{credentials:"same-origin",headers:window.vitotActivityHeaders?window.vitotActivityHeaders():{}})
           .then(function(r){if(!r.ok)throw new Error("drive");return r.blob();})
           .then(function(b){downloadBlob(b,"chuong-trinh-vitot.jpg");
             toast("ok","Đã tải ảnh chương trình");})

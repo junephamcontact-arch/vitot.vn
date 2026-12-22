@@ -317,7 +317,9 @@
   }
   window.vitotWorkingAttendancePanel=panelHTML;
   window.vitotReloadWorkingAttendance=function(){
-    return loadWorking(true);
+    /* v40 delta non-force: TTL 15s trong loadWorking; sửa tay
+       vẫn force qua refreshAfterSave. */
+    return loadWorking(false);
   };
 
   function applyLocal(p,nextIn,nextOut){

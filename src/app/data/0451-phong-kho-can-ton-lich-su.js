@@ -497,9 +497,27 @@
       .then(function(v){INV.thrLoading=false;return v;});
   }
   function loadInventory(force){
-    if(INV.loading||(INV.rows&&!force))
+    if(INV.loading||(INV.rows&&!force&&!INV.dirty))
       return Promise.resolve(INV.rows||[]);
     if(!authed()) return Promise.resolve([]);
+    /* v40: dùng chung loader tồn 0427 (một flight/cache raw),
+       delta Kho không kéo inventory phân trang hai lần. */
+    if(typeof window.vitotLoadKhoInventoryRaw==="function"){
+      INV.loading=true;INV.error="";
+      return Promise.all([
+        window.vitotLoadKhoInventoryRaw(!!force||!!INV.dirty),
+        loadThresholds(force)
+      ]).then(function(res){
+        INV.rows=res[0];INV.loading=false;INV.dirty=false;
+        if(state.screen==="tra-cuu-ton") rerender();
+        return INV.rows;
+      }).catch(function(e){
+        INV.loading=false;
+        INV.error=(e&&e.message)||"Chưa tải được tồn kho";
+        if(state.screen==="tra-cuu-ton") rerender();
+        return INV.rows||[];
+      });
+    }
     INV.loading=true;INV.error="";
     var rows=[],page=1;
     function next(){
@@ -528,6 +546,11 @@
       });
   }
   window.vitot451ReloadInventory=function(){
+    /* v40: ngoài màn tồn/trang chủ Kho chỉ đánh dấu bẩn. */
+    if(["tra-cuu-ton","trang-chu","kho-so","ton-kho"]
+        .indexOf(state.screen)<0){
+      INV.dirty=true;return Promise.resolve(INV.rows||[]);
+    }
     return loadInventory(true);
   };
   /* v2.221226.5: delta kho-config chỉ nạp lại ngưỡng, không kéo tồn. */
@@ -601,7 +624,8 @@
       +'</button></div></div>';
   }
   function inventoryHTML(){
-    if(!INV.rows&&!INV.loading&&!INV.error&&authed())
+    if((!INV.rows||INV.dirty)&&!INV.loading&&authed()
+        &&!(INV.error&&!INV.rows))
       loadInventory(false);
     var rows=INV.rows||[];
     var counts={all:0,con:0,"sap-het":0,het:0,lech:0};
@@ -786,11 +810,14 @@
       });
   }
   window.vitot451ReloadProposals=function(){
+    if(["de-xuat-nhap","trang-chu"].indexOf(state.screen)<0){
+      PROP.dirty=true;return Promise.resolve(PROP.rows||[]);
+    }
     return loadProposals(true);
   };
   function proposalsHTML(){
-    if(!PROP.rows&&!PROP.loading&&!PROP.error&&authed())
-      loadProposals(false);
+    if((!PROP.rows||PROP.dirty)&&!PROP.loading&&authed())
+      loadProposals(!!PROP.dirty).then(function(){PROP.dirty=false;});
     var rows=PROP.rows||[];
     var h='<div class="panel"><div class="panel-head">'
       +'<span class="chip orange">'+ic("in")+'</span>'
@@ -1053,6 +1080,9 @@
     });
   }
   window.vitot451ReloadHistory=function(){
+    if(state.screen!=="lich-su"){
+      HIST.dirty=true;return Promise.resolve(HIST.rows||[]);
+    }
     return loadHistory(true);
   };
   function histCard(x,idx){
@@ -1073,9 +1103,9 @@
   }
   function historyHTML(){
     var b=histBounds(),key=b[0]+"|"+b[1];
-    if((!HIST.rows||HIST.key!==key)&&!HIST.loading
-        &&!(HIST.error&&HIST.key===key)&&authed())
-      loadHistory(false);
+    if((!HIST.rows||HIST.key!==key||HIST.dirty)&&!HIST.loading
+        &&!(HIST.error&&HIST.key===key&&!HIST.dirty)&&authed())
+      loadHistory(!!HIST.dirty).then(function(){HIST.dirty=false;});
     var rows=HIST.rows||[];
     var counts={in:0,out:0,process:0,weigh:0,check:0};
     rows.forEach(function(x){

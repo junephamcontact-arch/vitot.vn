@@ -673,6 +673,366 @@ function isDirectorUser(user) {
     && !isTrueAdmin(user);
 }
 
+/* ===== v2.221226.40 ĐO HOẠT ĐỘNG 06:00–22:00 Asia/Bangkok =====
+   June chốt đo từ 23/12/2026: ai (bộ phận/nhân viên) dùng màn nào,
+   thao tác gì, PC/Mobile, bản app nào, theo từng giờ; đếm đạt/lỗi,
+   bucket thời lượng cho p50/p95, mã lỗi ngắn khi lỗi.
+   - Chỉ gom trong RAM theo khóa giờ|bộ phận|nhân viên|màn|thao tác|
+     thiết bị|version; flush 60 giây/lượt (chỉ trong khung đo) upsert
+     lô vào MỘT bảng tổng hợp activity_hourly trên Neon Nhân viên.
+   - Tuyệt đối không lưu PIN/Key/secret/nội dung khách/body: chỉ lấy
+     nhân viên/bộ phận từ phiên, màn từ header x-vh-screen, thiết bị
+     từ x-vh-device, version từ x-vh-version (thiếu thì bản server),
+     thao tác suy từ đường dẫn đã cắt id, lỗi chỉ mã ngắn/HTTP code.
+   - Đo sau khi đáp xong, try/catch nuốt lỗi: không làm chậm/hỏng
+     thao tác thật. Ngoài 06:00–22:00 không ghi nhận, không flush.
+   - Chưa có hộp lỗi hệ thống sẵn (error_catalog là danh mục lỗi
+     Sale) nên lỗi fail gom vào activity_hourly.error_codes và API
+     Admin trả top lỗi. */
+const ACTIVITY_START_DAY = process.env.VITOT_ACTIVITY_START_DAY || '2026-12-23';
+const ACTIVITY_DUR_EDGES = [50, 100, 250, 500, 1000, 2000, 5000, 10000, 30000];
+const activityBuckets = new Map();
+let activityTableReady = false, activityFlushBusy = false;
+function activityNow() {
+  const ms = Number(process.env.VITOT_ACTIVITY_NOW_MS) || 0;
+  return ms > 0 ? new Date(ms) : new Date();
+}
+function activityParts(date) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Bangkok',
+    year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit',
+    minute:'2-digit', hour12:false }).formatToParts(date || activityNow());
+  const get = t => parts.find(x => x.type === t).value;
+  return { day:`${get('year')}-${get('month')}-${get('day')}`,
+    hour:Number(get('hour')) % 24, minute:Number(get('minute')) };
+}
+function activityInWindow(date) {
+  const p = activityParts(date);
+  const mins = p.hour * 60 + p.minute;
+  return p.day >= ACTIVITY_START_DAY && mins >= 6 * 60 && mins < 22 * 60;
+}
+const activityClean = (v, max) => String(v || '')
+  .replace(/[^\p{L}\p{N} ._/|-]/gu, '-').trim().slice(0, max || 80);
+function activityScreenOf(req) {
+  const raw = String(req.headers['x-vh-screen'] || '').trim();
+  const clean = raw.replace(/[^a-zA-Z0-9/_-]/g, '-').slice(0, 80);
+  return clean || 'unknown';
+}
+function activityDeviceOf(req) {
+  const raw = String(req.headers['x-vh-device'] || '').toLowerCase();
+  if (/mobile|phone|tablet|android|ios|iphone|ipad/.test(raw)) return 'Mobile';
+  if (/pc|desktop|windows|mac|linux/.test(raw)) return 'PC';
+  return /mobile|android|iphone|ipad/i.test(
+    String(req.headers['user-agent'] || '')) ? 'Mobile' : 'PC';
+}
+function activityVersionOf(req) {
+  const raw = String(req.headers['x-vh-version'] || '').trim();
+  return /^[a-zA-Z0-9._-]{1,30}$/.test(raw) ? raw : (APP_VERSION || 'unknown');
+}
+function activityActionOf(method, pathname) {
+  const p = String(pathname || '').replace(/^\/api\/legacy(?=\/)/, '/api');
+  if (p === '/api/auth/login') return 'login';
+  if (p === '/api/auth/logout') return 'logout';
+  if (p === '/api/auth/change-pin') return 'change-pin';
+  if (p.startsWith('/api/auth/pin-reset')) return 'pin-reset';
+  if (p === '/api/attendance' && method === 'POST') return 'attendance-punch';
+  if (p === '/api/att/mode' && method === 'POST') return 'attendance-mode';
+  if (p.startsWith('/api/att/')) return 'attendance-' +
+    (p.split('/').filter(x => /^[a-z][a-z0-9-]{0,23}$/.test(x)).slice(2, 4)
+      .join('-') || 'view');
+  const segs = p.replace(/^\/api\//, '').split('/')
+    .filter(x => /^[a-z][a-z0-9-]{0,23}$/.test(x)).slice(0, 3);
+  return (String(method || 'GET').toLowerCase() + ' ' +
+    (segs.join('/') || 'api')).slice(0, 80);
+}
+function activityUserOf(req) {
+  try {
+    if (req.__vhUser) return req.__vhUser;
+    const sess = getSession(req);
+    if (!sess) return null;
+    if (sess.rec.user) return sess.rec.user;
+    const hash = crypto.createHash('sha256')
+      .update(String(sess.rec.token || '')).digest('hex');
+    const hit = tokenUserCache.get(hash);
+    return hit ? hit.user : null;
+  } catch { return null; }
+}
+function activityRecord(req, pathname, status, durMs, errorCode) {
+  try {
+    if (!activityInWindow()) return;
+    const p = activityParts();
+    const user = activityUserOf(req);
+    const dept = activityClean(user && user.dept, 40) || 'unknown';
+    const staff = activityClean(user && (user.name || user.id), 80) || 'unknown';
+    const screen = activityScreenOf(req);
+    const action = activityActionOf(req.method, pathname);
+    const device = activityDeviceOf(req);
+    const version = activityVersionOf(req);
+    const key = [p.day, p.hour, dept, staff, screen, action, device, version]
+      .join('|');
+    let b = activityBuckets.get(key);
+    if (!b) {
+      b = { day:p.day, hour:p.hour, dept, staff, screen, action, device,
+        version, ok:0, fail:0,
+        dur:new Array(ACTIVITY_DUR_EDGES.length + 1).fill(0), errors:{} };
+      activityBuckets.set(key, b);
+    }
+    if (status >= 200 && status < 400) b.ok++;
+    else {
+      b.fail++;
+      const code = /^[A-Z][A-Z0-9_]{1,39}$/.test(String(errorCode || ''))
+        ? String(errorCode) : 'HTTP_' + (Number(status) || 0);
+      b.errors[code] = (b.errors[code] || 0) + 1;
+    }
+    let bi = ACTIVITY_DUR_EDGES.findIndex(e => durMs <= e);
+    if (bi < 0) bi = ACTIVITY_DUR_EDGES.length;
+    b.dur[bi]++;
+    if (activityBuckets.size > 10000) {
+      /* Trần RAM: bỏ khóa cũ nhất, đo hoạt động không được phình bộ nhớ. */
+      activityBuckets.delete(activityBuckets.keys().next().value);
+    }
+  } catch {}
+}
+const ACTIVITY_SKIP = [/^\/healthz$/, /^\/health$/, /^\/api\/version$/,
+  /^\/api\/realtime\/events$/, /^\/api\/ship-pos\/events$/,
+  /^\/api\/auth\/(presence|activity|me)$/, /^\/api\/internal\//,
+  /^\/api\/admin\/activity(\/export\.csv)?$/];
+function activityWatch(req, res, url) {
+  try {
+    if (!url.pathname.startsWith('/api/')) return;
+    if (ACTIVITY_SKIP.some(re => re.test(url.pathname))) return;
+    if (!activityInWindow()) return;
+    const t0 = Date.now();
+    const pathname = url.pathname;
+    let done = false, errorCode = '';
+    const finish = () => {
+      if (done) return;
+      done = true;
+      activityRecord(req, pathname, res.statusCode || 0,
+        Date.now() - t0, errorCode);
+    };
+    const end = res.end.bind(res);
+    res.end = (...args) => {
+      try {
+        if ((res.statusCode || 0) >= 400 && !errorCode) {
+          const chunk = args.find(a => Buffer.isBuffer(a)
+            || typeof a === 'string');
+          const text = chunk ? String(chunk).slice(0, 65536) : '';
+          const m = text.match(/"code"\s*:\s*"([A-Z][A-Z0-9_]{1,39})"/);
+          if (m) errorCode = m[1];
+        }
+      } catch {}
+      const out = end(...args);
+      finish();
+      return out;
+    };
+    res.on('close', finish);
+  } catch {}
+}
+async function activityFlush() {
+  if (activityFlushBusy || !activityBuckets.size) return 0;
+  if (!activityInWindow()) return 0;
+  const conn = envNeonConn('nhanvien');
+  if (!conn) return 0;
+  activityFlushBusy = true;
+  const rows = [...activityBuckets.values()];
+  activityBuckets.clear();
+  try {
+    await neonFeatureCtx.run('Đo hoạt động', async () => {
+      if (!activityTableReady) {
+        await neonQuery(conn, `CREATE TABLE IF NOT EXISTS activity_hourly (
+          day text NOT NULL, hour int NOT NULL, dept text NOT NULL,
+          staff text NOT NULL, screen text NOT NULL, action text NOT NULL,
+          device text NOT NULL, version text NOT NULL,
+          ok_count bigint NOT NULL DEFAULT 0,
+          fail_count bigint NOT NULL DEFAULT 0,
+          dur_buckets jsonb NOT NULL DEFAULT '[]',
+          error_codes jsonb NOT NULL DEFAULT '{}',
+          PRIMARY KEY (day, hour, dept, staff, screen, action, device, version))`, []);
+        activityTableReady = true;
+      }
+      const CHUNK = 100;
+      for (let i = 0; i < rows.length; i += CHUNK) {
+        const part = rows.slice(i, i + CHUNK);
+        const params = [];
+        const values = part.map(r => {
+          const b = params.length;
+          params.push(r.day, r.hour, r.dept, r.staff, r.screen, r.action,
+            r.device, r.version, r.ok, r.fail,
+            JSON.stringify(r.dur), JSON.stringify(r.errors));
+          return '(' + Array.from({ length:12 },
+            (_, k) => '$' + (b + k + 1)).join(',') + ')';
+        });
+        await neonQuery(conn, `INSERT INTO activity_hourly
+          (day,hour,dept,staff,screen,action,device,version,
+           ok_count,fail_count,dur_buckets,error_codes)
+          VALUES ${values.join(',')}
+          ON CONFLICT (day,hour,dept,staff,screen,action,device,version)
+          DO UPDATE SET
+            ok_count = activity_hourly.ok_count + EXCLUDED.ok_count,
+            fail_count = activity_hourly.fail_count + EXCLUDED.fail_count,
+            dur_buckets = (SELECT jsonb_agg(
+                COALESCE((activity_hourly.dur_buckets->>gi)::bigint, 0)
+                + COALESCE((EXCLUDED.dur_buckets->>gi)::bigint, 0)
+                ORDER BY gi)
+              FROM generate_series(0, ${ACTIVITY_DUR_EDGES.length}) AS gi),
+            error_codes = (SELECT COALESCE(jsonb_object_agg(k, s), '{}'::jsonb)
+              FROM (SELECT key AS k, sum(value::bigint) AS s FROM (
+                SELECT * FROM jsonb_each_text(activity_hourly.error_codes)
+                UNION ALL
+                SELECT * FROM jsonb_each_text(EXCLUDED.error_codes)) t
+                GROUP BY key) u)`, params);
+      }
+    });
+    return rows.length;
+  } catch (err) {
+    /* Ghi lỗi thì gom lại RAM chờ lượt flush sau, không mất số đo
+       và không chạm thao tác người dùng. */
+    for (const r of rows) {
+      const key = [r.day, r.hour, r.dept, r.staff, r.screen, r.action,
+        r.device, r.version].join('|');
+      const cur = activityBuckets.get(key);
+      if (!cur) { activityBuckets.set(key, r); continue; }
+      cur.ok += r.ok; cur.fail += r.fail;
+      r.dur.forEach((n, i) => { cur.dur[i] += n; });
+      for (const [code, n] of Object.entries(r.errors))
+        cur.errors[code] = (cur.errors[code] || 0) + n;
+    }
+    console.error('[activity] flush lỗi, giữ RAM chờ lượt sau:',
+      String(err && err.message || err).slice(0, 160));
+    return 0;
+  } finally { activityFlushBusy = false; }
+}
+const activityFlushTimer = setInterval(() => {
+  activityFlush().catch(() => {});
+}, 60000);
+activityFlushTimer.unref();
+function activityPercentile(dur, pct) {
+  const total = (dur || []).reduce((a, n) => a + (Number(n) || 0), 0);
+  if (!total) return 0;
+  const target = Math.max(1, Math.ceil(total * pct / 100));
+  let acc = 0;
+  for (let i = 0; i < dur.length; i++) {
+    acc += Number(dur[i]) || 0;
+    if (acc >= target)
+      return ACTIVITY_DUR_EDGES[Math.min(i, ACTIVITY_DUR_EDGES.length - 1)];
+  }
+  return ACTIVITY_DUR_EDGES[ACTIVITY_DUR_EDGES.length - 1];
+}
+async function handleAdminActivity(req, res, url) {
+  const sess = getSession(req);
+  if (!sess) return sendJson(req, res, 401,
+    { error:'Chưa đăng nhập.', code:'NO_SESSION' });
+  const user = await resolveSessionUser(req, sess).catch(() => null);
+  if (!user) return sendJson(req, res, 401,
+    { error:'Phiên đã hết hạn, nhập PIN để đăng nhập lại.', code:'SESSION_EXPIRED' });
+  if (!isTrueAdmin(user)) return sendJson(req, res, 403,
+    { error:'Chỉ Admin xem đo hoạt động.', code:'ADMIN_ONLY' });
+  const dayParam = String(url.searchParams.get('day') || '').trim();
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(dayParam)
+    ? dayParam : activityParts().day;
+  const merged = new Map();
+  const addRow = r => {
+    const key = [r.day, r.hour, r.dept, r.staff, r.screen, r.action,
+      r.device, r.version].join('|');
+    let cur = merged.get(key);
+    if (!cur) {
+      cur = { day:r.day, hour:Number(r.hour), dept:r.dept, staff:r.staff,
+        screen:r.screen, action:r.action, device:r.device,
+        version:r.version, ok:0, fail:0,
+        dur:new Array(ACTIVITY_DUR_EDGES.length + 1).fill(0), errors:{} };
+      merged.set(key, cur);
+    }
+    cur.ok += Number(r.ok) || 0;
+    cur.fail += Number(r.fail) || 0;
+    (Array.isArray(r.dur) ? r.dur : []).forEach((n, i) => {
+      if (i < cur.dur.length) cur.dur[i] += Number(n) || 0;
+    });
+    const errs = (r.errors && typeof r.errors === 'object') ? r.errors : {};
+    for (const [code, n] of Object.entries(errs))
+      cur.errors[code] = (cur.errors[code] || 0) + (Number(n) || 0);
+  };
+  let source = 'ram';
+  const conn = envNeonConn('nhanvien');
+  if (conn) {
+    try {
+      const rows = await neonFeatureCtx.run('Đo hoạt động', () => neonQuery(conn,
+        `SELECT day, hour, dept, staff, screen, action, device, version,
+           ok_count, fail_count, dur_buckets, error_codes
+         FROM activity_hourly WHERE day = $1
+         ORDER BY hour, dept, staff, screen, action`, [day]));
+      for (const r of rows) addRow({ ...r, ok:r.ok_count, fail:r.fail_count,
+        dur:typeof r.dur_buckets === 'string'
+          ? JSON.parse(r.dur_buckets || '[]') : r.dur_buckets,
+        errors:typeof r.error_codes === 'string'
+          ? JSON.parse(r.error_codes || '{}') : r.error_codes });
+      source = 'neon+ram';
+    } catch { source = 'ram'; /* bảng chưa tạo/lỗi đọc: hiện phần RAM */ }
+  }
+  let pending = 0;
+  for (const r of activityBuckets.values())
+    if (r.day === day) { addRow(r); pending++; }
+  const rows = [...merged.values()].map(r => ({ ...r,
+    total:r.ok + r.fail,
+    p50Ms:activityPercentile(r.dur, 50),
+    p95Ms:activityPercentile(r.dur, 95) }))
+    .sort((a, b) => a.hour - b.hour || b.total - a.total);
+  if (url.pathname.endsWith('/export.csv')) {
+    const esc = v => '"' + String(v == null ? '' : v)
+      .replace(/"/g, '""') + '"';
+    const lines = [['day','hour','dept','staff','screen','action','device',
+      'version','ok','fail','total','p50_ms','p95_ms','error_codes']
+      .join(',')];
+    for (const r of rows) lines.push([r.day, r.hour, r.dept, r.staff,
+      r.screen, r.action, r.device, r.version, r.ok, r.fail, r.total,
+      r.p50Ms, r.p95Ms,
+      Object.entries(r.errors).map(([c, n]) => c + ':' + n).join(' ')]
+      .map(esc).join(','));
+    const payload = Buffer.from('\uFEFF' + lines.join('\r\n') + '\r\n');
+    res.writeHead(200, { 'Content-Type':'text/csv; charset=utf-8',
+      'Content-Length':payload.length, 'Cache-Control':'no-store',
+      'Content-Disposition':`attachment; filename="activity-${day}.csv"`,
+      'X-Content-Type-Options':'nosniff' });
+    return res.end(req.method === 'HEAD' ? undefined : payload);
+  }
+  const groupBy = field => {
+    const m = new Map();
+    for (const r of rows) {
+      const k = String(r[field]);
+      let g = m.get(k);
+      if (!g) { g = { key:k, ok:0, fail:0, total:0,
+        dur:new Array(ACTIVITY_DUR_EDGES.length + 1).fill(0) }; m.set(k, g); }
+      g.ok += r.ok; g.fail += r.fail; g.total += r.total;
+      r.dur.forEach((n, i) => { g.dur[i] += n; });
+    }
+    return [...m.values()].map(g => ({ key:g.key, ok:g.ok, fail:g.fail,
+      total:g.total, p50Ms:activityPercentile(g.dur, 50),
+      p95Ms:activityPercentile(g.dur, 95) }))
+      .sort((a, b) => b.total - a.total);
+  };
+  const errMap = new Map();
+  for (const r of rows)
+    for (const [code, n] of Object.entries(r.errors))
+      errMap.set(code, (errMap.get(code) || 0) + n);
+  const allDur = new Array(ACTIVITY_DUR_EDGES.length + 1).fill(0);
+  rows.forEach(r => r.dur.forEach((n, i) => { allDur[i] += n; }));
+  return sendJson(req, res, 200, {
+    ok:true, day, timezone:'Asia/Bangkok', window:{ from:'06:00', to:'22:00' },
+    startDay:ACTIVITY_START_DAY, source, pendingRows:pending,
+    totals:{ ok:rows.reduce((a, r) => a + r.ok, 0),
+      fail:rows.reduce((a, r) => a + r.fail, 0),
+      total:rows.reduce((a, r) => a + r.total, 0),
+      p50Ms:activityPercentile(allDur, 50),
+      p95Ms:activityPercentile(allDur, 95) },
+    byHour:groupBy('hour').sort((a, b) => Number(a.key) - Number(b.key)),
+    byDept:groupBy('dept'), byStaff:groupBy('staff'),
+    byScreen:groupBy('screen'), byAction:groupBy('action'),
+    byDevice:groupBy('device'), byVersion:groupBy('version'),
+    topErrors:[...errMap.entries()].map(([code, count]) => ({ code, count }))
+      .sort((a, b) => b.count - a.count).slice(0, 20),
+    rows
+  });
+}
+
 /* v2.201226.35: chủ sở hữu từng khóa shared-state. Ghi chỉ bộ
    phận chủ khóa (Admin thật mọi khóa; Giám đốc chỉ khóa ghi rõ
    giamdoc/đơn từ/đề xuất/lịch của mình), đọc lọc theo bộ phận
@@ -1151,6 +1511,7 @@ async function handleAuth(req, res, url) {
       });
     }
     pruneSessions();
+    req.__vhUser = user; /* v40 đo hoạt động đăng nhập */
     touchPresence({ rec: { token: String(up.json.token) } }, user, { dept: user.dept, doing: 'Vừa đăng nhập' });
     const sid = 't1.' + Buffer.from(String(up.json.token), 'utf8').toString('base64url');
     return sendJson(req, res, 200, { ok: true, user },
@@ -3635,6 +3996,37 @@ function hrDatasetSummary(key, ds) {
   }
   return ds;
 }
+/* v2.221226.40: vân tay rẻ từng bảng dataset (count + max id/seq +
+   max xmin để bắt sửa tại chỗ như cân xong/báo cáo Sale sửa dòng cũ)
+   trước mỗi lượt refresh. Vân tay không đổi thì dùng lại rows đã
+   kéo trong RAM, không kéo lại 300 dòng/bảng từ Neon. Vân tay lỗi
+   (view không có xmin, bảng chưa có) thì kéo rows như cũ. */
+const neonTableRowsCache = new Map();
+async function neonTableFingerprint(c, t, allCols) {
+  try {
+    const idCol = allCols.includes('id') ? 'id'
+      : allCols.includes('seq') ? 'seq' : '';
+    const mx = idCol ? `COALESCE(max(${quoteIdent(idCol)})::text, '')` : "''";
+    const rows = await neonQuery(c,
+      `SELECT count(*)::bigint AS n, ${mx} AS mx,
+         COALESCE(max(xmin::text::bigint), 0) AS xv
+       FROM ${quoteIdent(t.schema)}.${quoteIdent(t.table)}`,
+      [], t.db || undefined);
+    const r = rows[0] || {};
+    return [r.n, r.mx, r.xv].join(':');
+  } catch { return ''; }
+}
+function neonTableCacheGet(key, fp) {
+  if (!fp) return null;
+  const hit = neonTableRowsCache.get(key);
+  return hit && hit.fp === fp ? hit : null;
+}
+function neonTableCacheSet(key, fp, rows) {
+  if (!fp) return;
+  neonTableRowsCache.set(key, { fp, rows:structuredClone(rows) });
+  if (neonTableRowsCache.size > 300)
+    neonTableRowsCache.delete(neonTableRowsCache.keys().next().value);
+}
 async function neonHrDatasets(c, selected, wantedKeys) {
   const kinds = wantedKeys && wantedKeys.length
     ? wantedKeys.filter(k => k.startsWith('hr.')).map(k => k.slice(3)) : null;
@@ -3668,10 +4060,16 @@ async function neonHrDatasets(c, selected, wantedKeys) {
       const orderCol = safe.find(x => /^(period|pay_period|from_date|start_date|work_date|date|due_date|created_at|at_text|updated_at|id)$/i.test(x));
       const order = orderCol ? ` ORDER BY ${quoteIdent(orderCol)} DESC` : '';
       const limit = { people:500, payroll:500, schedule:500 }[kind] || 300;
+      const fpKey = (c.id || '') + '|hr:' + kind + '|' + (t.db || '') + '.'
+        + t.schema + '.' + t.table + '|' + safe.join(',');
+      const fp = await neonTableFingerprint(c, t, allCols);
+      const fpHit = neonTableCacheGet(fpKey, fp);
+      let mapped = fpHit ? structuredClone(fpHit.rows) : null;
+      if (!mapped) {
       const rows = await neonQuery(c,
         `SELECT ${safe.map(quoteIdent).concat(derived).join(', ')} FROM ${quoteIdent(t.schema)}.${quoteIdent(t.table)}${order} LIMIT ${limit}`,
         [], t.db || undefined);
-      let mapped = [];
+      mapped = [];
       if (kind === 'people') mapped = rows.map(r => {
         const startDate = hrDateOnly(hrPick(r,['start_date','joined','join_date','hire_date','ngay_vao_lam','employment_start']));
         const form = hrText(hrPick(r,['work_form','form','default_mode','work_mode','mode','hinh_thuc','hinh_thuc_lam_viec']));
@@ -3821,6 +4219,8 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         source:'neon', connId:c.id, connName:c.name || 'Neon'
         };
       }).filter(x => x.name || x.staffId || x.date);
+      neonTableCacheSet(fpKey, fp, mapped);
+      }
       const key = 'hr.' + kind;
       if (!out[key]) out[key] = { rows:[], errors:[] };
       out[key].rows.push(...mapped);
@@ -3979,8 +4379,17 @@ async function neonDeptRows(c, items, dept) {
       const orderCol = safeCols.includes('id') ? 'id' : safeCols.includes('seq') ? 'seq' : '';
       const sql = `SELECT ${safeCols.map(quoteIdent).join(', ')} FROM ${quoteIdent(t.schema)}.${quoteIdent(t.table)}`
         + (orderCol ? ` ORDER BY ${quoteIdent(orderCol)} DESC` : '') + ' LIMIT 300';
-      const got = await neonQuery(c, sql, [], t.db || undefined);
-      const clean = got.map(r => neonSafeRow(r, t.table));
+      const fpKey = c.id + '|db:' + dept + '|' + (t.db || '') + '.'
+        + t.schema + '.' + t.table + '|' + safeCols.join(',');
+      const fp = await neonTableFingerprint(c, t, cols.map(r => String(r.column_name || '')));
+      const fpHit = neonTableCacheGet(fpKey, fp);
+      let clean;
+      if (fpHit) clean = structuredClone(fpHit.rows);
+      else {
+        const got = await neonQuery(c, sql, [], t.db || undefined);
+        clean = got.map(r => neonSafeRow(r, t.table));
+        neonTableCacheSet(fpKey, fp, clean);
+      }
       rowsByTable[t.table] = clean;
       rows.push(...clean);
     } catch (err) {
@@ -4168,6 +4577,10 @@ const dataRefreshInflight = new Map();
    Chỉ lượt đầu chưa từng có đệm mới phải chờ nguồn. */
 const dataRefreshLastAt = new Map();
 function scheduleDataRefresh(c, wantedKeys, userDept) {
+  /* v2.221226.40: làm tươi nền chỉ trong khung vận hành 08:00–21:00.
+     Timer hẹn trước 21:00 mà cháy sau 21:00 cũng dừng tại đây;
+     người dùng chủ động tải/force ngoài khung vẫn đi đường trực tiếp. */
+  if (!vitotInOperatingWindow()) return;
   const k = c.id + '|' + wantedKeys.slice().sort().join(',');
   if (dataRefreshInflight.has(k)) return;
   /* v39: gộp làm tươi nền tối thiểu 90s/cổng+cụm khóa. */
@@ -4190,19 +4603,25 @@ function scheduleDataRefresh(c, wantedKeys, userDept) {
     .finally(() => { if (dataRefreshInflight.get(k) === p) dataRefreshInflight.delete(k); });
   dataRefreshInflight.set(k, p);
 }
-/* v84: một đệm chuẩn cho mỗi Neon theo bộ phận. Trước đây mỗi
-   cụm khóa màn hình là một đệm riêng nên cùng một Neon bị kéo
-   lại toàn bộ cho từng màn/scope dù đệm 15 phút còn hạn. */
+/* v84: một đệm chuẩn cho mỗi Neon theo bộ phận. v2.221226.40: bỏ
+   tự mở rộng khóa chung HR/nhân sự khi request không xin khóa đó —
+   trước đây màn chỉ xin db.sale cũng kéo thêm 5 khóa HR common từ
+   Neon Sale, màn Nhân viên xin 1 khóa cũng kéo cả 9 khóa HR.
+   Nay chỉ giữ đúng khóa đã xin mà cổng bộ phận này cấp được;
+   vân tay từng bảng (neonTableFingerprint) lo phần không kéo lại
+   rows khi dữ liệu không đổi. */
 function canonicalNeonKeys(c, wantedKeys) {
   if (!isNeonConn(c)) return wantedKeys;
   const dept = neonDeptOf(c);
   const HR_COMMON = ['hr.attendance','hr.schedule','hr.notifications','hr.reminders','hr.errors'];
-  const tables = wantedKeys.includes('db.tables') ? ['db.tables'] : [];
-  if (dept === 'sale') return ['db.sale', ...HR_COMMON, ...tables];
-  if (dept === 'kho') return ['db.kho', ...HR_COMMON, ...tables];
-  if (dept === 'ship') return ['db.ship', ...HR_COMMON, ...tables];
-  if (dept === 'nhanvien') return ['db.nhanvien', ...HR_DATA_KEYS, ...tables];
-  return wantedKeys;
+  const allow = {
+    sale:['db.sale', ...HR_COMMON, 'db.tables'],
+    kho:['db.kho', ...HR_COMMON, 'db.tables'],
+    ship:['db.ship', ...HR_COMMON, 'db.tables'],
+    nhanvien:['db.nhanvien', ...HR_DATA_KEYS, 'db.tables']
+  }[dept];
+  if (!allow) return wantedKeys;
+  return wantedKeys.filter(k => allow.includes(k));
 }
 function collectOneConnection(c, wantedKeys, force, userDept) {
   /* v2.201226.13: nhieu nguoi/mo man dong thoi cung cum khoa chi
@@ -7852,6 +8271,7 @@ async function handleLegacy(req,res,url){
       endpoints:LEGACY_DEPT_ENDPOINTS[user.dept]||[]});
   }
   const target=url.pathname.replace(/^\/api\/legacy/,'/api')+(url.search||'');
+  req.__vhUser=user; /* v40 đo hoạt động */
   req.__rt={kind:'legacy',dept:user.dept,target:target.split('?')[0]};
   if(req.method!=='GET' && req.method!=='HEAD' && !WRITES_ENABLED && target!=='/api/staff/pin/reveal'){
     return sendJson(req,res,423,{ok:false,code:'WRITES_LOCKED',
@@ -8085,6 +8505,7 @@ const server = http.createServer((req, res) => {
     sendJson(req, res, 400, { ok: false, error: 'Bad request' });
     return;
   }
+  activityWatch(req, res, url); /* v40 đo hoạt động 06:00–22:00 */
 
   /* v98: kiểm bản mới thật nhẹ, không kéo health/Neon. */
   if (url.pathname === '/api/version') {
@@ -8143,6 +8564,15 @@ const server = http.createServer((req, res) => {
     const legacyUrl = new URL('/api/legacy/admin/migrate-kho' + (url.search || ''), url.origin);
     handleLegacy(req, res, legacyUrl).catch(err => {
       console.error('[migrate-kho]', err && err.message);
+      if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
+    });
+    return;
+  }
+  if ((url.pathname === '/api/admin/activity'
+      || url.pathname === '/api/admin/activity/export.csv')
+      && req.method === 'GET') {
+    handleAdminActivity(req, res, url).catch(err => {
+      console.error('[activity]', err && err.message);
       if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
     });
     return;
@@ -8309,6 +8739,7 @@ async function shutdown(signal) {
       console.error('[shutdown] Chưa ghi bền được:', e && e.message);
     }
     try { await neonFlushMetrics(); } catch {}
+    try { await activityFlush(); } catch {} /* v40 chỉ flush trong khung đo */
   })();
   await Promise.race([flush,
     new Promise(r => setTimeout(r, 8000).unref())]);

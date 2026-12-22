@@ -149,7 +149,8 @@
      khi bị gỡ giữa ca; máy chủ vẫn chặn ghi nếu key đã gỡ).
      Chưa có key/chưa rõ giữ 30s để Admin cài key xong nút mở
      sớm. Vào màn Ship/visibilitychange/focus vẫn kiểm ngay. */
-  function keyFetchGapMs(){return known===true?120000:30000;}
+  /* v40: đã có key giãn 120s -> 300s; chưa key giữ 30s. */
+  function keyFetchGapMs(){return known===true?300000:30000;}
   window.__vtShipKeyFetchGapMs=keyFetchGapMs;
   function fetchKey(force){
     syncUser();
@@ -260,10 +261,13 @@
     e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
     notify();applyDom();
   },true);
+  /* v40 focus/hiện tab nhịp thường (non-force): đã có key
+     không hỏi my-key mỗi lần chạm app, chờ đủ 300s. Vào màn
+     Ship lần đầu vẫn kiểm ngay ở render wrap phía trên. */
   document.addEventListener("visibilitychange",function(){
-    if(!document.hidden){fetchKey(true);applyDom();}
+    if(!document.hidden){fetchKey(false);applyDom();}
   });
-  window.addEventListener("focus",function(){fetchKey(true);applyDom();});
+  window.addEventListener("focus",function(){fetchKey(false);applyDom();});
   setInterval(function(){if(!document.hidden&&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow())){fetchKey(false);applyDom();}},30000);
   setTimeout(function(){fetchKey(true);applyDom();},0);
   setTimeout(function(){fetchKey(true);applyDom();},800);

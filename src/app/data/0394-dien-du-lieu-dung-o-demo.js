@@ -2045,6 +2045,45 @@
     return keys;
   }
   var loadQueued=false,retryTimer=null,loadPromise=null;
+  /* v40 dataset retry giãn dần 30s -> 5 phút -> 15 phút (trước
+     lặp 30s vô hạn khi một key thiếu/lỗi), tab ẩn/ngoài
+     08:00-21:00 hoãn, chỉ kéo lại key còn thiếu. */
+  var retryStep=0,retrySel=null;
+  function scheduleDatasetRetry(sel){
+    retrySel=sel||null;
+    if(retryTimer)return;
+    var waits=[30000,5*60*1000,15*60*1000];
+    var wait=waits[Math.min(retryStep,waits.length-1)];
+    retryStep++;
+    retryTimer=setTimeout(function(){
+      retryTimer=null;
+      if(document.hidden
+          ||(window.vitotInOperatingWindow
+            &&!window.vitotInOperatingWindow())){
+        /* Hoãn không gọi API; hiện tab/trong giờ mới kéo. */
+        retryStep=Math.max(0,retryStep-1);
+        scheduleDatasetRetry(retrySel);
+        return;
+      }
+      var sel2=retrySel;retrySel=null;
+      if(sel2)load(true,sel2);
+      else load(true);
+    },wait);
+  }
+  document.addEventListener("visibilitychange",function(){
+    if(document.hidden||!retryTimer)return;
+    /* Hiện tab: nếu đang hoãn vì ẩn thì kéo sớm một lượt. */
+    clearTimeout(retryTimer);retryTimer=null;
+    if(window.vitotInOperatingWindow
+        &&!window.vitotInOperatingWindow()){
+      retryStep=Math.max(0,retryStep-1);
+      scheduleDatasetRetry(retrySel);return;
+    }
+    var sel2=retrySel;retrySel=null;
+    setTimeout(function(){
+      if(sel2)load(true,sel2);else load(true);
+    },800);
+  });
   function queueLoad(sel,serverForce){
     if(loadQueued&&loadQueued.full){
       loadQueued.serverForce=loadQueued.serverForce||!!serverForce;return;}
@@ -2232,16 +2271,24 @@
       var partial=!dataOk&&keys.length>0
         ||keys.some(function(k){return !freshKeys[k];})
         ||((!sel||sel.workflow)&&!workflowOk);
-      if(!sel){
+      if(!sel||sel.__retry){
         loadedDept=state.dept;
-        /* Thiếu/lỗi một phần thì thử lại sau 30 giây, không đệm
-           15 phút; dữ liệu cũ vẫn hiện trong lúc chờ. */
         loadedAt=(useful&&!partial)?Date.now():Date.now()-TTL+30000;
       }
       loading=false;
-      if(!sel&&(!useful||partial)&&!retryTimer)
-        retryTimer=setTimeout(function(){
-          retryTimer=null;load(true);},30000);
+      if((!sel||sel.__retry)&&(!useful||partial)){
+        /* Chỉ kéo key thiếu/lỗi (+workflow nếu lỗi), không kéo
+           lại toàn bộ db.* mỗi lượt retry. */
+        var missing=keys.filter(function(k){return !freshKeys[k];});
+        if(!useful&&missing.indexOf("hr.people")<0
+            &&["admin","giamdoc","hcns","quantri"]
+              .indexOf(state.dept)>=0)
+          missing.push("hr.people","db.nhanvien");
+        scheduleDatasetRetry({keys:missing,
+          workflow:!workflowOk,__retry:true});
+      }else if(!sel||sel.__retry){
+        retryStep=0;retrySel=null;
+      }
       flushQueue();
       /* Chỉ áp đúng phần vừa tải thành công. Full load lỗi một
          nguồn không áp lại dataset cũ/snapshot cũ lên màn hình;

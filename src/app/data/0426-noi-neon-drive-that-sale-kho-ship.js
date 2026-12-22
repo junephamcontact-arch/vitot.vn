@@ -18,8 +18,11 @@
   var lagLast={};
   window.vitotShipLag=function(action,ms,ok){
     if(!window.vitotApiFetch)return;
-    /* v24: mẫu pool giãn 30 giây, không thêm POST tranh đường hồ. */
-    if(action==="pool"&&ok!==false&&Date.now()-(lagLast.pool||0)<30000)return;
+    /* v40: mẫu ok giãn 30 giây -> 5 phút mỗi action (pool/giữ/
+       hủy/xác nhận), không thêm POST tranh đường hồ. Mẫu lỗi
+       vẫn gửi nhưng gộp 30 giây để không spam khi mạng hỏng. */
+    var lagGap=ok===false?30000:5*60*1000;
+    if(Date.now()-(lagLast[action]||0)<lagGap)return;
     lagLast[action]=Date.now();
     window.vitotApiFetch("/api/legacy/ship-pos/lag-sample",
       {action:action,ms:Math.round(ms),ok:ok!==false}).catch(function(){});
@@ -638,16 +641,26 @@
   window.vitotOpenShipProofPhoto=openShipProofPhoto;
 
   /* ---------- SHIP: Ví tiền + Ảnh bill đọc Neon Ship ---------- */
-  var shipDataAt=0;
-  function loadShipWalletBills(force){
+  var walletAt=0,billAt=0;
+  function loadShipWalletBills(force,which){
     var u=window.VITOT_AUTH_USER||{};
     if(u.dept!=="ship"||!window.vitotApiFetch)return;
-    /* Chỉ nạp Ví/Ảnh bill khi đang ở hai màn đó (hoặc bấm làm
-       mới): trước đây gọi Neon mỗi 60 giây ở mọi màn Ship. */
-    if(!force&&["tien-cua-toi","anh-bill"].indexOf(state.screen)<0)return;
-    if(!force&&Date.now()-shipDataAt<20000)return;
-    shipDataAt=Date.now();
-    api("/api/legacy/ship-pos/my-today?day=today").then(function(j){
+    /* v40 tách endpoint theo màn + giãn 120s: màn Ví chỉ kéo
+       my-today, màn Ảnh bill chỉ kéo bill-photos (trước kéo cả
+       hai mỗi lượt). force tay (làm mới/nộp COD) đi ngay đúng
+       màn; force ngoài hai màn mới kéo cả hai như cũ. */
+    var onWallet=state.screen==="tien-cua-toi";
+    var onBill=state.screen==="anh-bill";
+    if(!force&&!onWallet&&!onBill)return;
+    var wantWallet=which?which==="wallet":(onWallet||(!onBill&&force));
+    var wantBill=which?which==="bill":(onBill||(!onWallet&&force));
+    var now=Date.now();
+    if(wantWallet&&!force&&now-walletAt<120000)wantWallet=false;
+    if(wantBill&&!force&&now-billAt<120000)wantBill=false;
+    if(!wantWallet&&!wantBill)return;
+    if(wantWallet)walletAt=now;
+    if(wantBill)billAt=now;
+    if(wantWallet)api("/api/legacy/ship-pos/my-today?day=today").then(function(j){
       if(!j||!Array.isArray(j.rows))return;
       var rows=j.rows;
       var done=rows.map(function(r){
@@ -662,7 +675,7 @@
       state.orders=keep.concat(done.filter(function(o){return !seen[o.code];}));
       if(state.screen==="tien-cua-toi")render();
     }).catch(function(){});
-    api("/api/legacy/ship-pos/bill-photos").then(function(j){
+    if(wantBill)api("/api/legacy/ship-pos/bill-photos").then(function(j){
       var rows=j&&(Array.isArray(j.photos)?j.photos
         :Array.isArray(j.rows)?j.rows:null);
       if(!Array.isArray(rows))return;
@@ -689,7 +702,7 @@
     }).catch(function(){});
   }
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(loadShipWalletBills);
-  setInterval(function(){if(document.hidden)return;/* v39 tab ẩn không kéo ví/bill */if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;loadShipWalletBills();},60000);
+  setInterval(function(){if(document.hidden)return;/* v39 tab ẩn không kéo ví/bill */if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;loadShipWalletBills();},120000);
   document.addEventListener("click",function(e){
     if(e.target&&e.target.closest&&e.target.closest("[data-screen]"))
       setTimeout(function(){
@@ -830,7 +843,7 @@
           .then(function(j){
             toast("ok",j&&j.already?"COD hôm nay đã nộp rồi"
               :"Đã ghi nhận nộp COD hôm nay — Thu ngân đối soát");
-            loadShipWalletBills();render();
+            loadShipWalletBills(true,"wallet");render();
           }).catch(function(e){if(el)el.disabled=false;err(e,"Chưa ghi được nộp COD");});
           return;
         }

@@ -365,7 +365,7 @@
   function loadNotifs(force){
     if(!authed())return Promise.resolve();
     if(notifBusy){if(force)notifAgain=true;return Promise.resolve();}
-    if(!force&&Date.now()-lastNotifAt<10000)return Promise.resolve();
+    if(!force&&Date.now()-lastNotifAt<15000)return Promise.resolve(); /* v40 TTL notifs 15s */
     lastNotifAt=Date.now();notifBusy=true;
     var seq=++notifLoadSeq;
     return window.vitotApiFetch("/api/legacy/messages")
@@ -777,8 +777,11 @@
     var onWeigh=/can|kho/.test(String(state.screen||""));
     var gap=onWeigh||state.dept==="kho"?4000
       :state.dept==="sale"?10000:20000;
-    if(realtimeOn())gap=onWeigh||state.dept==="kho"?30000
-      :state.dept==="sale"?60000:120000;
+    /* v40 SSE sống: poll an toàn cân Kho 30->60s, Sale 60->120s
+       (delta vẫn gọi ngay, loa local 5s không đổi). SSE đứt
+       về nhịp cũ 4/10/20s ở trên. */
+    if(realtimeOn())gap=onWeigh||state.dept==="kho"?60000
+      :state.dept==="sale"?120000:180000;
     if(Date.now()-lastWeighPoll<gap)return;
     lastWeighPoll=Date.now();loadWeigh();
   }

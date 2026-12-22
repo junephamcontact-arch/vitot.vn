@@ -92,7 +92,7 @@
 
 /* v48 C: Vận đơn xử lí Hủy/Hoàn/Hoàn 1 phần trên POS. */
 (function(){
-  var loading=false,lastAt=0;
+  var loading=false,lastAt=0,emptyUntil=0;
   function esc48(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){
     return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
   function canSee(){
@@ -100,6 +100,11 @@
     return u.dept==="vandon"||u.admin||u.director||state.dept==="vandon"||state.dept==="admin";
   }
   function mount(){
+    /* v40: hàng chờ rỗng đệm 5 phút, không hỏi pos-queue mỗi
+       15s ở màn Vận đơn/Giám sát khi không có việc. Có dòng
+       chờ thì giữ nhịp 15s để xử lí ngay. */
+    if(Date.now()<emptyUntil
+        &&!document.getElementById("vtVandonOutcomeQueue48"))return;
     if(!canSee()||loading||Date.now()-lastAt<15000)return;
     if(["giam-sat-ship","dieu-phoi","tong-quan-dvvc","doi-soat-cod"].indexOf(state.screen)<0)return;
     var host=document.getElementById("content")||document.querySelector("main");
@@ -112,7 +117,9 @@
       /* v23: hiện cả pending cũ trước v18 để Vận đơn xử lí tay
          từng dòng, kèm tuổi chờ; không tự ghi bù nền. */
       var rows=((j&&j.pending)||[]).slice();
-      if(!rows.length||document.getElementById("vtVandonOutcomeQueue48"))return;
+      if(!rows.length){emptyUntil=Date.now()+5*60*1000;return;}
+      emptyUntil=0;
+      if(document.getElementById("vtVandonOutcomeQueue48"))return;
       var box=document.createElement("section");
       box.id="vtVandonOutcomeQueue48";
       box.className="card";
@@ -145,7 +152,7 @@
             {id:Number(btn.getAttribute("data-vandon-write48")),action:"vandon-write"})
           .then(function(){
             if(typeof toast==="function")toast("ok","Đã xử lí trạng thái trên POS");
-            box.remove();lastAt=0;mount();
+            box.remove();lastAt=0;emptyUntil=0;mount();
           }).catch(function(e){
             btn.disabled=false;btn.textContent="Xử lí POS";
             if(typeof toast==="function")toast("err",(e&&e.message)||"Chưa xử lí được POS");
@@ -170,7 +177,7 @@
           {id:Number(id),action:action,note:note})
         .then(function(){
           if(typeof toast==="function")toast("ok","Đã xử lí dòng hàng chờ");
-          box.remove();lastAt=0;mount();
+          box.remove();lastAt=0;emptyUntil=0;mount();
         }).catch(function(e){
           box.querySelectorAll("button").forEach(function(b){b.disabled=false;});
           btn.textContent=action==="retry-write"?"Ghi lại POS":"Đã xử lí";
