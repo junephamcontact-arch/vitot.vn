@@ -54,7 +54,7 @@
         var width=Math.min(100,pct);
         var tone=pct>=100?"red":pct>=70?"amber":"green";
         return '<article class="vt-neon-card"><div class="vt-neon-card-head">'
-          +'<b>Neon '+esc(g.label)+'</b>'
+          +'<b>Neon '+esc(g.label)+(g.project?' · '+esc(g.project):'')+'</b>'
           +pill(g.configured?(pct>=100?"Vượt 100 MB":pct>=70?"Sắp chạm 100 MB":"Trong mốc 100 MB"):"Chưa gắn",
             g.configured?tone:"grey")+'</div>'
           +'<div class="vt-neon-bar" role="meter" aria-valuemin="0" '
@@ -110,18 +110,15 @@
     }
   });
 })();
-/* v2.221226.17: sao chép/đồng bộ Neon Kho + Nhân viên sang Neon
-   mới trong Cài đặt Admin (Kết nối & đồng bộ). Chỉ hiện số dòng/
-   kết quả đối chiếu; chuỗi kết nối đích ở biến *_2 trên Render.
-   Đồng bộ phần phát sinh: upsert khóa chính + xóa dòng thừa,
-   xong tự đối chiếu; app vẫn chạy Neon cũ tới cắt chuyển
-   ngoài khung 21:00–08:00. */
+/* v2.221226.30: Kho đã chạy vitot-kho-2 qua DATABASE_URL_KHO,
+   công cụ sao chép Kho đã gỡ (không chạm Neon Kho cũ). Chỉ còn
+   sao chép/đồng bộ Nhân viên sang Neon mới trong Cài đặt Admin
+   (Kết nối & đồng bộ); chuỗi đích ở biến *_2 trên Render. */
 (function(){
   var DEPTS=[
-    {dept:"kho",title:"Neon Kho mới",dst:"vitot-kho-2",env:"DATABASE_URL_KHO_2",label:"Kho"},
     {dept:"nhan_vien",title:"Neon Nhân viên mới",dst:"vitot-nhan-vien-2",env:"DATABASE_URL_NHAN_VIEN_2",label:"Nhân viên"}
   ];
-  var st={kho:{busy:false,result:null},nhan_vien:{busy:false,result:null}};
+  var st={nhan_vien:{busy:false,result:null}};
   function panelOne(d){
     var s=st[d.dept],busy=s.busy,result=s.result;
     var h='<div class="vt-neon-transfer set-item"><div class="vt-neon-transfer-head"><div>'
@@ -160,7 +157,10 @@
   }
   function panel(){
     if(typeof isAdminLike==="function"&&!isAdminLike())return "";
-    var h=setSub("Sao chép Neon sang Neon mới · app vẫn chạy Neon cũ tới khi cắt chuyển ngoài khung 21:00–08:00");
+    var h=setSub("Kho đang chạy vitot-kho-2 · sao chép Nhân viên sang Neon mới, cắt chuyển ngoài khung 21:00–08:00");
+    h+='<div class="vt-neon-transfer set-item"><div class="vt-neon-transfer-head"><div>'
+      +'<b>Neon Kho · vitot-kho-2</b><span>Đang chạy qua DATABASE_URL_KHO. '
+      +'Đã cắt liên kết Neon Kho cũ, không còn sao chép/đồng bộ Kho.</span></div></div></div>';
     return h+DEPTS.map(panelOne).join("");
   }
   if(typeof connCardsHTML==="function"){

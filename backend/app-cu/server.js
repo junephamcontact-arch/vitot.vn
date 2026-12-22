@@ -15144,12 +15144,11 @@ async function db4Reconcile(dept) {
   } catch {}
   return out;
 }
-/* v2.221226.7: sao chép Neon Kho cũ -> Neon Kho mới (vitot-kho-2)
-   chạy ngay trên Render. Chuỗi đích CHỈ ở biến DATABASE_URL_KHO_2
-   June nhập thẳng Render; endpoint Admin-only, chỉ trả số dòng/
-   checksum/tổng tồn, không bao giờ trả chuỗi kết nối. Chưa cắt
-   app sang đích: DATABASE_URL_KHO giữ nguyên tới khi June chốt
-   ngoài khung vận hành. */
+/* v2.221226.30: June đã đổi DATABASE_URL_KHO sang vitot-kho-2 và
+   lệnh cắt liên kết Neon Kho cũ. App chỉ chạy Kho-2 qua
+   DATABASE_URL_KHO; công cụ sao chép Kho đã gỡ, không đọc biến
+   dự phòng Kho, không xóa dữ liệu Neon cũ. Khối dưới chỉ còn
+   phục vụ sao chép Nhân viên sang vitot-nhan-vien-2. */
 let migrateKhoBusy=false;
 function migrateKhoPool(url){
   if(!pgLibCache) pgLibCache=process.env.VITOT_PG_LIB?require(process.env.VITOT_PG_LIB):require('pg');
@@ -15199,8 +15198,8 @@ function migrateKhoParam(v,type){
   if(typeof v==='object')return JSON.stringify(v);
   return v;
 }
-/* v2.221226.17: tổng quát hóa sao chép Neon theo phòng (Kho ->
-   vitot-kho-2, Nhân viên -> vitot-nhan-vien-2) + mode sync đồng
+/* v2.221226.17: sao chép Neon theo phòng (v30 chỉ còn Nhân viên
+   -> vitot-nhan-vien-2) + mode sync đồng
    bộ phần phát sinh sau lượt copy đầu: upsert theo khóa chính,
    xóa dòng đích không còn ở nguồn, theo lô 500, transaction
    từng bảng; bảng không khóa chính so checksum, lệch thì thay
@@ -15209,9 +15208,6 @@ function migrateKhoParam(v,type){
    Render; không đổi biến nguồn, không cắt app trong giờ vận
    hành — cắt chuyển ngoài khung 21:00–08:00 sau lượt sync cuối. */
 const MIGRATE_DEPT_CFG={
-  kho:{label:'Kho',srcEnv:'DATABASE_URL_KHO',dstEnv:'DATABASE_URL_KHO_2',dstName:'vitot-kho-2',
-    tables:()=>DB4_TABLES.kho,stock:true,
-    ddl:()=>[...KHO_PG_DDL,...KHO_PROPOSALS_PG_DDL,...WEIGH_PG_DDL]},
   nhan_vien:{label:'Nhân viên',srcEnv:'DATABASE_URL_NHAN_VIEN',dstEnv:'DATABASE_URL_NHAN_VIEN_2',dstName:'vitot-nhan-vien-2',
     tables:()=>DB4_TABLES.nhan_vien,stock:false,
     ddl:()=>[...SYS_PG_DDL,...SYSTEM_PG_DDL,...REMINDERS_PG_DDL,
@@ -15351,7 +15347,7 @@ async function migrateVerifyTables(src,dst,cfg){
 }
 async function migrateDeptRun(dept,mode){
   const cfg=MIGRATE_DEPT_CFG[dept];
-  if(!cfg)throw new Error('Phòng sao chép không rõ: kho | nhan_vien.');
+  if(!cfg)throw new Error('Phòng sao chép không rõ: nhan_vien.');
   const srcUrl=cleanDbUrl(process.env[cfg.srcEnv]);
   const dstUrl=cleanDbUrl(process.env[cfg.dstEnv]);
   if(!srcUrl)throw new Error(`Thiếu ${cfg.srcEnv} trên Render.`);
@@ -15419,7 +15415,6 @@ async function migrateDeptRun(dept,mode){
     await src.end().catch(()=>{});await dst.end().catch(()=>{});
   }
 }
-async function migrateKhoRun(mode){return migrateDeptRun('kho',mode);}
 
 async function db4Status() {
   const depts = [];
@@ -23005,8 +23000,8 @@ async function api(req, res, url) {
   if (p === '/api/admin/migrate-kho' && method === 'POST') {
     if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới sao chép Neon.' });
     const b = await readBody(req); const mode = String(b.mode || '');
-    const dept = String(b.dept || 'kho');
-    if (!['kho','nhan_vien'].includes(dept)) return send(res, 400, { error: 'Phòng sao chép không rõ: kho | nhan_vien.' });
+    const dept = String(b.dept || 'nhan_vien');
+    if (dept !== 'nhan_vien') return send(res, 400, { error: 'Kho đã chạy vitot-kho-2, công cụ sao chép Kho đã cắt. Chỉ còn sao chép Nhân viên.' });
     if (!['inventory','copy','sync','verify'].includes(mode)) return send(res, 400, { error: 'Chế độ không rõ: inventory | copy | sync | verify.' });
     try { const out = await migrateDeptRun(dept, mode);
       audit(req, user, 'Neon ' + MIGRATE_DEPT_CFG[dept].label + ' mới — ' + mode, `Bảng ${out.tables.length} · ${mode==='copy'?'đã sao chép '+out.copiedTotal+' dòng':mode==='sync'?'đồng bộ '+out.upsertedTotal+' dòng, xóa '+out.deletedTotal+' dòng thừa, '+(out.allOk?'khớp toàn bộ':'còn lệch'):mode==='verify'?(out.allOk?'khớp toàn bộ':'còn lệch'):'nguồn '+out.totalRows+' dòng, đích '+out.targetRows+' dòng'}`);

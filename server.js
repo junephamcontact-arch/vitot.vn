@@ -216,7 +216,7 @@ async function neonTransferReport(req) {
         topFeatures:ranked.slice(0,3).map(([name,bytes]) => ({ name, bytes })) };
     };
     const todayP = period(today);
-    groups.push({ key:dept, label:NEON_GROUPS[dept], configured:!!conn, error,
+    groups.push({ key:dept, label:NEON_GROUPS[dept], project:dept==='kho'?'vitot-kho-2':'', configured:!!conn, error,
       storage:await neonStorageReport(conn, dept),
       warningLimitBytes:100*1024*1024,
       today:todayP, days7:period(d7), month:period(monthStart),
@@ -291,7 +291,7 @@ const legacyState = { child: null, port: 0, ready: false, restarts: 0, stopping:
   dbError: false, dbSuspectAt: 0, dbHealth: null, dbProbing: false, dbProbeTimer: null };
 const INTERNAL_SYNC_SECRET = crypto.randomBytes(32).toString('hex');
 /* Chẩn đoán env chỉ theo TÊN + có/không, tuyệt đối không log giá trị. */
-const LEGACY_ENV_NAMES = ['DATABASE_URL','DATABASE_URL_SHIP','DATABASE_URL_KHO','DATABASE_URL_KHO_2','DATABASE_URL_SALE','DATABASE_URL_NHAN_VIEN','DATABASE_URL_NHAN_VIEN_2','GOOGLE_SERVICE_ACCOUNT_JSON','STAFF_PIN_SECRET','SHIP_POS_KEY_SECRET','CONN_MANUAL_SECRET','VITOT_CONNECTION_SECRET','VITOT_UPSTREAM','VITOT_LEGACY_PORT','VITOT_LEGACY_BACKGROUND','VITOT_BACKGROUND','VITOT_WRITES','GEMINI_API_KEY','GEMINI_MODEL'];
+const LEGACY_ENV_NAMES = ['DATABASE_URL','DATABASE_URL_SHIP','DATABASE_URL_KHO','DATABASE_URL_SALE','DATABASE_URL_NHAN_VIEN','DATABASE_URL_NHAN_VIEN_2','GOOGLE_SERVICE_ACCOUNT_JSON','STAFF_PIN_SECRET','SHIP_POS_KEY_SECRET','CONN_MANUAL_SECRET','VITOT_CONNECTION_SECRET','VITOT_UPSTREAM','VITOT_LEGACY_PORT','VITOT_LEGACY_BACKGROUND','VITOT_BACKGROUND','VITOT_WRITES','GEMINI_API_KEY','GEMINI_MODEL'];
 function legacyEnvPresence(){ const o={}; for(const n of LEGACY_ENV_NAMES) o[n]=!!String(process.env[n]||'').trim(); return o; }
 console.log('[legacy] Env backend nội bộ (chỉ tên, không giá trị):', JSON.stringify(legacyEnvPresence()));
 function upstreamBase() {
