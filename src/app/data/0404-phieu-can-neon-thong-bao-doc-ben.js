@@ -259,8 +259,11 @@
         }
       });
     }
+    old.setAttribute("aria-label","Mở phiếu cân đồ, có "
+      +pendingWeigh.length+" phiếu chờ cân");
     var bannerHtml='<div class="vt-weigh-banner-main">'
-      +ic("bell")+'<div><b>CÓ '+pendingWeigh.length
+      +ic("bell")+'<span class="vt-weigh-count">'
+      +pendingWeigh.length+'</span><div><b>CÓ '+pendingWeigh.length
       +' ĐƠN CHỜ CÂN</b><span>'+esc(t.id)+' · Sale '+esc(t.sale)
       +' · '+esc(t.lines.map(function(l){return l.prod;}).join(", "))
       +'</span></div></div>';

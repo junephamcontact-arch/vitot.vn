@@ -1314,6 +1314,19 @@
       });
   }
   function decorateSettings(){
+    /* June chốt 22/12/2026: cài đặt chỉ trong khung Cài đặt,
+       không hiện ngoài màn vận hành/tổng quan. Panel kho/ngưỡng
+       chỉ ở Cấu hình nghiệp vụ (cai-dat-nghiep-vu); màn cũ
+       cai-dat chỉ khi có thẻ ĐVT trong khung. Ngoài ra gỡ. */
+    var inBizSettings=state.screen==="cai-dat-nghiep-vu"
+      ||(state.screen==="cai-dat"
+        &&document.querySelector("[data-vt-units]"));
+    if(!inBizSettings){
+      document.querySelectorAll(
+        "[data-vt451-kho-settings]").forEach(function(el){
+          el.remove();});
+      return;
+    }
     var allowed=canKhoSettings();
     /* Đóng gói (Kho không phải quản lí) không thấy phần thêm
        ĐVT/kho/ngưỡng, kể cả nút Thêm ĐVT sẵn có của 0401. */
@@ -1343,10 +1356,6 @@
           anchor=subs[i];break;
         }
       }
-    }
-    if(!anchor&&state.screen==="cai-dat"){
-      var screen=document.querySelector("#content .screen");
-      if(screen) anchor=screen.lastElementChild;
     }
     if(!anchor) return;
     var wrap=document.createElement("div");
