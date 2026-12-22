@@ -6647,8 +6647,12 @@ async function syncSettingsPolicy(req,settings){
 }
 
 function schedulePolicy(data){
+  /* v2.221226.10 (June chốt 22/12/2026): bỏ công tắc bật/tắt
+     đăng kí lịch, mặc định luôn mở. Giá trị khóa cũ đã lưu
+     (scheduleRegistrationOpen=false) không còn hiệu lực, nhân
+     viên đăng kí được ngay không cần Admin mở lại. */
   const settings=systemSettings(data);
-  return {open:settings.business.scheduleRegistrationOpen!==false,
+  return {open:true,
     updatedAt:settings.business.scheduleRegistrationUpdatedAt||'',
     updatedBy:settings.business.scheduleRegistrationUpdatedBy||''};
 }
@@ -6662,10 +6666,11 @@ async function handleSchedulePolicy(req,res){
   if(req.headers["x-vitot-request"]!=="1")
     return sendJson(req,res,403,{error:"Yêu cầu chưa đúng nguồn app."});
   let body; try{body=await readBody(req);}catch(e){return sendJson(req,res,400,{error:e.message});}
-  if(typeof body.open!=="boolean")
-    return sendJson(req,res,400,{error:"Chưa chọn mở hoặc khóa đăng kí lịch."});
+  /* v2.221226.10: không còn công tắc — client cũ gửi khóa cũng
+     chỉ ghi nhận mở, không khóa được lịch nữa. */
+  body.open=true;
   const settings=systemSettings(data), w=wfState(data);
-  settings.business.scheduleRegistrationOpen=body.open;
+  settings.business.scheduleRegistrationOpen=true;
   settings.business.scheduleRegistrationUpdatedAt=new Date().toISOString();
   settings.business.scheduleRegistrationUpdatedBy=user.name;
   wfLog(w,user,"schedule-policy",body.open?"Mở đăng kí lịch":"Khóa đăng kí lịch","Admin bật/tắt trực tiếp");

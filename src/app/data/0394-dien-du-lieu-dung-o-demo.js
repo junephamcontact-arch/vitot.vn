@@ -1609,18 +1609,16 @@
               patchMeta.private[screen][r.key].json;
           }
         });
-        if(j&&j.scheduleBlocked){
-          state.schedOpen=false;
-          if(window.vitotPaintScheduleControls)
-            window.vitotPaintScheduleControls(false);
-        }
+        /* v2.221226.10: bỏ công tắc đăng kí lịch, luôn mở —
+           scheduleBlocked từ máy chủ cũ không khóa client nữa. */
+        state.schedOpen=true;
         if(rejected.length){
           if(typeof renderPreservingScroll==="function")
             renderPreservingScroll();
           else if(typeof renderScreen==="function")
             renderScreen({preserve:true});
-          if(window.vitotPaintScheduleControls&&j&&j.scheduleBlocked)
-            window.vitotPaintScheduleControls(false);
+          if(window.vitotPaintScheduleControls)
+            window.vitotPaintScheduleControls(true);
         }
         rejected.__retryMerged=retryMerged;
         return rejected;

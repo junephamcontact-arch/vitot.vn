@@ -13688,13 +13688,11 @@ function saleOverview(mk) {
    .32 dạng { mode: 'open'|'closed', day } vẫn đọc được: còn hiệu lực
    trong ngày đặt lệnh thì hiểu là manual tương ứng, qua ngày thì về auto. */
 function scheduleWindowState() {
-  /* v52 (June chốt 20/12/2026): bỏ tự động mở thứ 7 và ngày tự mở.
-     Chỉ một công tắc Admin bật/tắt trực tiếp (schedule_window manual).
-     Chưa từng đặt thì mặc định MỞ để nhân viên đăng kí được. */
+  /* v2.221226.10 (June chốt 22/12/2026): bỏ công tắc bật/tắt
+     đăng kí lịch, mặc định luôn mở. schedule_window khóa cũ
+     đã lưu không còn hiệu lực. */
   const tk = todayKey();
-  const ov = getSettingJson('schedule_window', null);
-  const open = !(ov && ov.mode === 'manual' && ov.open === false)
-    && !(ov && ov.mode === 'closed' && ov.day === tk);
+  const open = true;
   const [y, m] = tk.split('-').map(Number);
   const maxDate = new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10);
   return {
@@ -22539,9 +22537,10 @@ async function api(req, res, url) {
     const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
     if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
     const b = await readBody(req).catch(() => ({}));
-    if (typeof b.open !== 'boolean') return send(res, 400, { error: 'Chưa chọn mở hoặc khóa đăng kí lịch.' });
+    /* v2.221226.10: luôn mở, đồng bộ khóa cũ cũng thành mở. */
+    b.open = true;
     let persisted = true;
-    try { await setSettingJson('schedule_window', { mode: 'manual', open: b.open, by: String(b.by || 'Admin'), at: nowText() }); }
+    try { await setSettingJson('schedule_window', { mode: 'manual', open: true, by: String(b.by || 'Admin'), at: nowText() }); }
     catch (e) { persisted = false; console.error('[schedule-policy] Ghi bền schedule_window lỗi:', e.message); }
     return send(res, 200, { ok: true, persisted, scheduleWindow: scheduleWindowState() });
   }
@@ -28088,7 +28087,7 @@ async function adminRevFlows(tk) {
     if (mode === 'auto') {
       return send(res, 400, { error: 'Đã bỏ tự động mở thứ 7. Admin bật/tắt đăng kí lịch trực tiếp.' });
     } else if (mode === 'manual' || mode === 'open' || mode === 'closed') {
-      const open = mode === 'open' ? true : mode === 'closed' ? false : !!b.open;
+      const open = true; /* v2.221226.10: bỏ công tắc, luôn mở */
       await setSettingJson('schedule_window', { mode: 'manual', open, by: user.name, at: nowText() });
       audit(req, user, open ? 'Sale — Mở cửa đăng ký lịch (gạt tay)' : 'Sale — Khoá cửa đăng ký lịch (gạt tay)', `Ngày ${todayKey()}`);
     } else return send(res, 400, { error: 'Chế độ không hợp lệ (manual).' });
