@@ -172,7 +172,8 @@
   function shipScreen(){
     return state.dept==="ship"||state.dept==="vandon"
       ||["don-cua-toi","don-ship-admin","van-don-giam-sat",
-        "giam-sat-ship","dieu-phoi"].indexOf(state.screen)>=0;
+        "giam-sat-ship","dieu-phoi","vh-van-don","vh-ship",
+        "tong-quan-dvvc"].indexOf(state.screen)>=0; /* v74 hub Admin Vận đơn/Ship cũng nạp cùng hồ, không hiện hồ 0 */
   }
   function shouldLoad(){
     if(!authed()||!viewerKind())return false;
@@ -464,6 +465,9 @@
     try{
       SNAP.dangDong=fresh.filter(function(o){return o.stage==="dong"&&!o.ship;}).length;
       SNAP.choChuyen=fresh.filter(function(o){return o.stage==="cho"&&!o.ship;}).length;
+      /* v74 KPI thẻ/tab/Vận đơn một nguồn state.orders sau apply. */
+      SNAP.daGui=fresh.filter(function(o){return o.stage==="sent"&&o.ship;}).length;
+      SNAP.shipMine=fresh.filter(function(o){return o.ship&&(o.stage==="dong"||o.stage==="cho"||o.stage==="sent");}).length;
     }catch(e){}
     if(nextSig!==sig){
       sig=nextSig;
@@ -478,8 +482,9 @@
     if(restorePoolCache()&&shipScreen()
         &&typeof renderPreservingScroll==="function")
       renderPreservingScroll();
-    if(!fresh&&window.__vtShipPoolLoaded&&Date.now()-lastLoadAttemptAt<pollMs)
-      return Promise.resolve(true);
+    if(!fresh&&window.__vtShipPoolLoaded&&Date.now()-lastLoadAttemptAt<pollMs
+        &&(state.orders||[]).length)
+      return Promise.resolve(true); /* v74 state rỗng không bị cổng nhịp chặn nạp lại */
     /* v18/v39: SSE báo đổi liên tục giờ cao điểm từng kéo tươi
        toàn hồ mỗi 150ms. Delta đã áp tại chỗ; lượt đối chiếu nền
        gộp tối thiểu 12 giây (v39, trước 4s — panel 19:06 Ship
@@ -977,10 +982,14 @@
          kể cả ảnh màn cũ đang giữ; lượt nạp nền chỉ bổ sung dữ liệu,
          không quyết định tab có chuyển hay không. */
       state.shipTab=tabBtn.getAttribute("data-ship-tab");
-      if(restorePoolCache()&&typeof renderScreen==="function")
-        renderScreen({preserve:true,user:true});
-      else if(typeof renderScreen==="function")
-        renderScreen({preserve:true,user:true});
+      restorePoolCache();
+      /* v74: handler này đăng kí trước lớp giữ màn cũ (0437) nên
+         renderScreen từng bị ảnh cũ nuốt; nhả ảnh cũ tường minh
+         rồi ép vẽ lượt bấm, tab đích hiện ngay từ state.orders. */
+      if(typeof window.vitotReleaseKeptScreen==="function")
+        window.vitotReleaseKeptScreen();
+      if(typeof renderScreen==="function")
+        renderScreen({preserve:true,user:true,force:true});
       setTimeout(function(){load(false);},50);
       return;
     }

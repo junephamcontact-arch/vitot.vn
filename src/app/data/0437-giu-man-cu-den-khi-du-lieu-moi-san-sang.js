@@ -200,7 +200,7 @@
     var store=prune(readStore());
     store[slot]={
       userKey:key,dept:state.dept||u.dept||"",
-      screen:state.screen||"",path:path,html:html,at:now(),
+      screen:state.screen||"",shipTab:state.shipTab||"",path:path,html:html,at:now(),
       scrollY:window.scrollY||0,
       contentScroll:content?content.scrollTop||0:0
     };
@@ -255,6 +255,8 @@
       return false;
     var content=document.getElementById("content");
     if(!content)return false;
+    if(["mine","dong","cho"].indexOf(snap.shipTab)>=0)
+      state.shipTab=snap.shipTab; /* v74 ảnh cũ và state cùng tab */
     content.innerHTML=snap.html;
     content.setAttribute("aria-busy","true");
     stale=snap; staleSince=now(); diag.stale=true;
@@ -288,6 +290,8 @@
     });
     scheduleCapture();
   }
+  window.vitotReleaseKeptScreen=function(){
+    if(!stale)return false; releaseStale(); return true;};
   function scheduleReleaseCheck(){
     clearTimeout(releaseTimer);
     releaseTimer=setTimeout(function(){

@@ -515,7 +515,10 @@ function vtMorphKey(node){
     ||node.getAttribute("data-code")
     ||node.getAttribute("data-id")
     ||node.getAttribute("data-go")
-    ||node.getAttribute("data-nav-toggle")||"";
+    ||node.getAttribute("data-ship-tab")
+    ||node.getAttribute("data-ship-list")
+    ||node.getAttribute("data-ship-code")
+    ||node.getAttribute("data-nav-toggle")||""; /* v74 morph tab/list/thẻ Ship theo khóa, không khớp vị trí */
   return k?node.tagName+"#"+k:"";
 }
 /* v42: nút lớp phụ chèn sau vẽ (panel độ trễ/hàng chờ Vận đơn/
@@ -537,6 +540,7 @@ function vtMorphAttrs(oldNode,newNode){
   /* v43: nut sidebar/tabbar active phai chuyen theo tab, khong
      giu active o nut cu (2 nut sang cung luc = nhay sidebar). */
   var isNavBtn=oldNode.hasAttribute("data-go")
+    ||oldNode.hasAttribute("data-ship-tab")
     ||oldNode.hasAttribute("data-nav-toggle");
   var keepCls=["closed","open","acc","active","selected","on"]
     .filter(function(c){return oldNode.classList.contains(c)
