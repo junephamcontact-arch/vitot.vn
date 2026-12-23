@@ -12472,7 +12472,7 @@ const saleDeptStaffList = () => state.staff.filter(s => s.active && s.dept === '
    ĐÚNG bộ phận mình; quản lí/giám sát bộ phận giám sát + đăng ký hộ
    đúng bộ phận mình (Giám sát Sale giữ nguyên phạm vi Sale, kể cả khi
    hồ sơ thuộc bộ phận tùy chỉnh 'other'); Admin/Giám đốc xem tất cả. */
-const WORK_SCHEDULE_DEPTS = ['sale', 'kho', 'vandon', 'ship', 'thungan', 'ketoan', 'hcns', 'quantri', 'ketoanth', 'ketoannb', 'mkt', 'shopee']; /* v196 */
+const WORK_SCHEDULE_DEPTS = ['sale', 'kho', 'vandon', 'ship', 'thungan', 'ketoan', 'hcns', 'quantri', 'ketoanth', 'ketoannb', 'ketoan-th', 'ketoan-nb', 'mkt', 'shopee', 'other']; /* v196; v2.221226.52 thêm mã bộ phận biến thể/tùy chỉnh để bảng chấm công toàn bộ của Admin/HCNS không lọc mất người */
 const workDeptLabel = k => k === 'all' ? 'Tất cả bộ phận' : (deptByKey(k).boPhan || k);
 const isDeptManagerU = u => !!(u && /giám sát|quản l[íy]|trưởng (nhóm|bộ phận|ca)|team lead/i.test((u.role || '') + ' ' + (u.boPhan || '')));
 const canSeeAllWorkU = u => !!(u && (isAdmin(u) || isDirector(u) || (u.dept === 'quantri' && /\badmin\b/i.test(String(u.role || '')))));
