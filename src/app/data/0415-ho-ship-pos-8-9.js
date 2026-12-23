@@ -395,9 +395,16 @@
       var key=code+":"+(r.status==null?"gone":r.status);
       if(!autoReleaseSeen[key]){
         autoReleaseSeen[key]=1;
+        /* v101 POS hủy/xóa: chuyển Hủy + trừ COD/phí ở Ví. */
+        var moved101=[6,7].indexOf(Number(r.status))>=0&&viewerKind()==="ship"
+          &&window.vitotShipPosCancelled101
+          &&window.vitotShipPosCancelled101(code,r.status);
+        if(!moved101&&[6,7].indexOf(Number(r.status))>=0&&viewerKind()==="ship"
+          &&window.vitotLoadShipWalletBills101)
+          window.vitotLoadShipWalletBills101(true,"wallet");
         if(typeof toast==="function")toast("info",
-          Number(r.status)===6?"Đơn "+code+" đã hủy trên POS, đã rời Đơn của tôi."
-          :Number(r.status)===7?"Đơn "+code+" đã xóa trên POS, đã rời Đơn của tôi."
+          Number(r.status)===6?"Đơn "+code+" đã hủy trên POS, đã chuyển Hủy và trừ COD/phí."
+          :Number(r.status)===7?"Đơn "+code+" đã xóa trên POS, đã chuyển Hủy và trừ COD/phí."
           :"Đơn "+code+" đã rời Đơn của tôi.");
       }
     });
@@ -930,17 +937,32 @@
         return;
       }
       if([3,5,6,7,15,16].indexOf(st)>=0){
-        /* v23: POS sang trạng thái kết thúc là thẻ rời màn Ship
-           ngay + tombstone, không chờ ĐÃ THU TIỀN. */
         window.vitotShipDoneRemember(id); /* v82 bền trên máy */
+        /* v101 POS hủy/xóa không xóa dòng Ví: chuyển Hủy, COD/phí
+           về 0 ở ngày nhận gốc. Máy không có thẻ/bản ghi local thì
+           tải Ví Hôm nay/Hôm qua từ Neon. */
+        if([6,7].indexOf(st)>=0&&viewerKind()==="ship"){
+          var moved101=window.vitotShipPosCancelled101
+            &&window.vitotShipPosCancelled101(id,st);
+          if(!moved101&&window.vitotLoadShipWalletBills101)
+            window.vitotLoadShipWalletBills101(true,"wallet");
+          changed=true;
+          if(typeof toast==="function")
+            toast("info",st===7
+              ?"Đơn "+id+" đã xóa trên POS, đã chuyển Hủy và trừ COD/phí."
+              :"Đơn "+id+" đã hủy trên POS, đã chuyển Hủy và trừ COD/phí.");
+          return;
+        }
         var before=(state.orders||[]).length;
         state.orders=(state.orders||[]).filter(function(x){
-          return Number(String(x.code||"").replace(/\D/g,""))!==id;});
+          return Number(String(x.code||"").replace(/\D/g,""))!==id||x.stage==="done";});
         if(state.orders.length!==before){
           changed=true;
           if(typeof toast==="function")
             toast("info","Đơn "+id+" đã rời Đơn của tôi.");
         }
+        if(window.vitotLoadShipWalletBills101)
+          window.vitotLoadShipWalletBills101(true,"wallet");
         return;
       }
       /* v82: POS còn 8/9/2 do ghi nền chưa xong không gỡ tombstone

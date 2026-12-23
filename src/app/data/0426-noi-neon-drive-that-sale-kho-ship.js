@@ -87,6 +87,10 @@
       +String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
   }
   function num(v){var n=Number(String(v==null?"":v).replace(/[.\s]/g,"").replace(",","."));return isNaN(n)?0:n;}
+  function yesterdayIso101(){
+    var d=new Date(todayIso()+"T12:00:00Z");d.setUTCDate(d.getUTCDate()-1);
+    return d.toISOString().slice(0,10);
+  }
 
   /* ---------- SHIP: kết quả giao thật ---------- */
   /* v28 June: bấm xác nhận ghi luôn trên màn hình, gửi máy chủ
@@ -122,6 +126,15 @@
   }
   /* v79 POS 6/7: loại thẻ ngay, không retry chụp/xác nhận. */
   function shipTerminalRemove79(code,status){
+    /* v101 POS hủy: chuyển Hủy + trừ COD/phí, không xóa mất dòng. */
+    if(window.vitotShipPosCancelled101&&window.vitotShipPosCancelled101(code,status)){
+      if(typeof toast==="function")toast("info",
+        Number(status)===7?"Đơn "+code+" đã xóa trên POS, đã chuyển Hủy và trừ COD/phí."
+        :"Đơn "+code+" đã hủy trên POS, đã chuyển Hủy và trừ COD/phí.");
+      if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true,true);
+      loadShipWalletBills(true,"wallet");
+      return;
+    }
     state.orders=(state.orders||[]).filter(function(o){
       return String(o.code)!==String(code);});
     if(typeof toast==="function")toast("info",
@@ -150,48 +163,101 @@
       :posError98||"Chưa ghi được kết quả đơn "+code+", thử lại sau.");
   }
 
-  /* v100 June: ấn Đã nhận là ẩn + tính ví ngay trên máy, không
-     chờ API/Neon. Bản ghi bền theo tài khoản để tải lại không
-     hiện lại/cộng trùng; POS lỗi dứt khoát mới hoàn tác, timeout/
-     mất mạng giữ nguyên và thử lại idempotent nền. */
-  function receivedLocalKey100(){
+  /* v101 June: giao diện lưu kết quả Hôm nay/Hôm qua trên máy.
+     Đã nhận tính COD/phí ngay; Ship tự Hủy vào Hủy ngay COD/phí 0;
+     POS hủy chuyển dòng đã nhận thành Hủy và trừ tiền ở ngày gốc.
+     Bản ghi bền theo tài khoản, tự dọn ngoài 2 ngày; timeout giữ
+     nguyên và thử lại idempotent, lỗi dứt khoát mới hoàn tác. */
+  function outcomeLocalKey101(){
     var u=window.VITOT_AUTH_USER||{};
-    return "vt-ship-received-v100|"+String(u.id||u.name||"");
+    return "vt-ship-outcomes-v101|"+String(u.id||u.name||"");
   }
-  function receivedLocalLoad100(){
-    try{var j=JSON.parse(localStorage.getItem(receivedLocalKey100())||"{}");
-      return j&&typeof j==="object"&&!Array.isArray(j)?j:{};}catch(e){return {};}
+  function outcomeLocalLoad101(){
+    try{
+      var raw=localStorage.getItem(outcomeLocalKey101());
+      if(raw){var j=JSON.parse(raw);return j&&typeof j==="object"&&!Array.isArray(j)?j:{};}
+      /* Nâng bản ghi Đã nhận v100 lên kho kết quả 2 ngày v101. */
+      var u=window.VITOT_AUTH_USER||{};
+      var old=JSON.parse(localStorage.getItem("vt-ship-received-v100|"+String(u.id||u.name||""))||"{}");
+      var map={};
+      Object.keys(old||{}).forEach(function(code){
+        var r=old[code];if(!r)return;
+        map[code]={code:String(code),cust:r.cust||"",phone:r.phone||"",addr:r.addr||"",
+          cod:r.cod==null?null:Number(r.cod),codCollected:r.cod==null?null:Number(r.cod),
+          fee:r.fee==null?null:Number(r.fee),feeCollected:r.fee==null?null:Number(r.fee),
+          shippingFee:r.shippingFee==null?null:Number(r.shippingFee),
+          partnerFee:r.partnerFee==null?null:Number(r.partnerFee),
+          ship:r.ship||"",sale:r.sale||"",day:r.day||todayIso(),at:r.at||Date.now(),
+          result:"Đã nhận",reason:"",path:"/api/legacy/ship-pos/confirm",
+          body:r.body||null,pending:!!r.pending};
+      });
+      if(Object.keys(map).length)localStorage.setItem(outcomeLocalKey101(),JSON.stringify(map));
+      return map;
+    }catch(e){return {};}
   }
-  function receivedLocalSave100(map){
-    try{localStorage.setItem(receivedLocalKey100(),JSON.stringify(map||{}));}catch(e){}
+  function outcomeLocalSave101(map){
+    try{localStorage.setItem(outcomeLocalKey101(),JSON.stringify(map||{}));}catch(e){}
   }
-  function receivedLocalPut100(rec){
-    var map=receivedLocalLoad100();map[String(rec.code)]=rec;receivedLocalSave100(map);
+  function outcomeLocalPut101(rec){
+    var map=outcomeLocalLoad101();map[String(rec.code)]=rec;outcomeLocalSave101(map);
   }
-  function receivedLocalDelete100(code){
-    var map=receivedLocalLoad100();delete map[String(code)];receivedLocalSave100(map);
+  function outcomeLocalDelete101(code){
+    var map=outcomeLocalLoad101();delete map[String(code)];outcomeLocalSave101(map);
   }
-  function receivedOrder100(rec){
+  function outcomeOrder101(rec){
+    var day=rec.day===yesterdayIso101()?"yesterday":"today";
     return {code:String(rec.code),cust:rec.cust||"",phone:rec.phone||"",
       addr:rec.addr||"",note:"",items:[],total:rec.cod,cod:rec.cod,
-      codCollected:rec.cod,fee:rec.fee,feeCollected:rec.fee,
+      codCollected:rec.codCollected==null?0:Number(rec.codCollected),
+      fee:rec.fee,feeCollected:rec.feeCollected==null?0:Number(rec.feeCollected),
       shippingFee:rec.shippingFee,partnerFee:rec.partnerFee,
-      stage:"done",result:"Đã nhận",ship:rec.ship||"",sale:rec.sale||"",
-      day:"today",history:[],localReceived100:true};
+      stage:"done",result:rec.result||"Đã nhận",reason:rec.reason||"",
+      ship:rec.ship||"",sale:rec.sale||"",day:day,time:rec.time||"",
+      history:[],localOutcome101:true};
   }
-  function receivedRestore100(){
-    var map=receivedLocalLoad100(),changed=false;
+  function outcomeRestore101(){
+    var map=outcomeLocalLoad101(),changed=false,today=todayIso(),yday=yesterdayIso101();
     Object.keys(map).forEach(function(code){
       var rec=map[code];
-      if(!rec||rec.day!==todayIso()){delete map[code];changed=true;return;}
+      if(!rec||(rec.day!==today&&rec.day!==yday)){delete map[code];changed=true;return;}
       var hit=(state.orders||[]).filter(function(o){return String(o.code)===String(code);})[0];
-      if(hit&&hit.stage==="done")return;
+      if(hit&&hit.stage==="done"&&hit.result===rec.result
+        &&Number(hit.codCollected||0)===Number(rec.codCollected||0)
+        &&Number(hit.feeCollected||0)===Number(rec.feeCollected||0))return;
       state.orders=(state.orders||[]).filter(function(o){return String(o.code)!==String(code);});
-      state.orders.push(receivedOrder100(rec));changed=true;
+      state.orders.push(outcomeOrder101(rec));changed=true;
     });
-    if(changed)receivedLocalSave100(map);
+    if(changed)outcomeLocalSave101(map);
     return changed;
   }
+  /* POS hủy/xóa: đơn đang giữ hoặc đã nhận đều thành Hủy, COD/phí
+     về 0 nhưng giữ nguyên ngày nhận gốc để trừ đúng Hôm nay/Hôm qua. */
+  window.vitotShipPosCancelled101=function(code,status){
+    code=String(code||"").replace(/\D/g,"");if(!code)return false;
+    var map=outcomeLocalLoad101(),rec=map[code]||null;
+    var o=(state.orders||[]).filter(function(x){
+      return String(x.code||"").replace(/\D/g,"")===code;})[0]||null;
+    if(!o&&!rec)return false;
+    var day=(rec&&rec.day)||(o&&o.day==="yesterday"?yesterdayIso101():todayIso());
+    if(day!==todayIso()&&day!==yesterdayIso101())day=todayIso();
+    var next={code:code,cust:(o&&o.cust)||(rec&&rec.cust)||"",
+      phone:(o&&o.phone)||(rec&&rec.phone)||"",addr:(o&&o.addr)||(rec&&rec.addr)||"",
+      cod:o&&o.cod!=null?Number(o.cod):(rec?rec.cod:null),codCollected:0,
+      fee:o&&o.fee!=null?Number(o.fee):(rec?rec.fee:null),feeCollected:0,
+      shippingFee:o&&o.shippingFee!=null?Number(o.shippingFee):(rec?rec.shippingFee:null),
+      partnerFee:o&&o.partnerFee!=null?Number(o.partnerFee):(rec?rec.partnerFee:null),
+      ship:(o&&o.ship)||(rec&&rec.ship)||((window.VITOT_AUTH_USER||{}).name||""),
+      sale:(o&&o.sale)||(rec&&rec.sale)||"",day:day,at:Date.now(),
+      result:"Hủy",reason:Number(status)===7?"POS đã xóa đơn":"POS đã hủy đơn",
+      path:null,body:null,pending:false,time:(o&&o.time)||(rec&&rec.time)||""};
+    outcomeLocalPut101(next);
+    if(window.vitotShipDoneRemember)window.vitotShipDoneRemember(code);
+    state.orders=(state.orders||[]).filter(function(x){
+      return String(x.code||"").replace(/\D/g,"")!==code;});
+    state.orders.push(outcomeOrder101(next));
+    render();
+    return true;
+  };
   function receivedDefinitive100(e){
     if(!e)return false;
     if(e.code==="SHIP_ACTION_IN_PROGRESS"||e.code==="POS_WRITE_UNVERIFIED"
@@ -200,48 +266,56 @@
   }
   function shipResultRecordNow(o,code,label,reason,codGot,path,body){
     /* v72 không chặn theo trạng thái đệm client; máy chủ đọc POS
-       tươi bằng Key Ship riêng và trả lỗi ngắn nếu chưa đạt. */
+       tươi bằng Key Ship riêng và trả lỗi ngắn nếu chưa đạt.
+       v101: Đã nhận và Ship tự Hủy đều hiện kết quả ngay. Chỉ Đã
+       nhận mới ghi phí ship ở ĐVVC (máy chủ điền partner_fee sau
+       lượt status); Hủy COD/phí 0, không ghi phí ĐVVC. */
     if(shipResultLocks[code])return shipResultLocks[code];
     var okBtn=document.getElementById("modalOk");
     var oldText=okBtn?okBtn.textContent:"";
     if(okBtn){okBtn.disabled=true;okBtn.textContent="Đang ghi…";}
-    var optimistic100=/\/ship-pos\/confirm$/.test(path)&&label==="Đã nhận";
-    var before100=null,rec100=null;
-    if(optimistic100){
-      before100={stage:o.stage,result:o.result,reason:o.reason,day:o.day,
+    var optimistic101=(/\/ship-pos\/confirm$/.test(path)&&label==="Đã nhận")
+      ||(/\/ship-pos\/outcome$/.test(path)&&label==="Hủy");
+    var before101=null,rec101=null;
+    if(optimistic101){
+      before101={stage:o.stage,result:o.result,reason:o.reason,day:o.day,
         time:o.time,codCollected:o.codCollected,feeCollected:o.feeCollected,
         posStatus:o.posStatus,posStatusCode:o.posStatusCode};
-      rec100={code:String(code),cust:o.cust||"",phone:o.phone||"",addr:o.addr||"",
+      var fee101=o.fee==null?(o.partnerFee==null?null:Number(o.partnerFee)):Number(o.fee);
+      rec101={code:String(code),cust:o.cust||"",phone:o.phone||"",addr:o.addr||"",
         cod:o.cod==null?null:Number(o.cod),
-        fee:o.fee==null?(o.partnerFee==null?null:Number(o.partnerFee)):Number(o.fee),
+        codCollected:label==="Đã nhận"?(o.cod==null?null:Number(o.cod)):0,
+        fee:fee101,feeCollected:label==="Đã nhận"?fee101:0,
         shippingFee:o.shippingFee==null?null:Number(o.shippingFee),
-        partnerFee:o.partnerFee==null?(o.fee==null?null:Number(o.fee)):Number(o.partnerFee),
+        partnerFee:o.partnerFee==null?fee101:Number(o.partnerFee),
         ship:o.ship||((window.VITOT_AUTH_USER||{}).name||""),sale:o.sale||"",
-        day:todayIso(),at:Date.now(),body:body,pending:true};
-      receivedLocalPut100(rec100);
+        day:o.day==="yesterday"?yesterdayIso101():todayIso(),at:Date.now(),
+        result:label,reason:reason||"",path:path,body:body,pending:true,time:o.time||""};
+      outcomeLocalPut101(rec101);
       if(window.vitotShipDoneRemember)window.vitotShipDoneRemember(code);
-      o.posStatus="";o.stage="done";o.result="Đã nhận";o.reason="";
-      o.day="today";o.codCollected=o.cod;o.feeCollected=rec100.fee;
-      o.localReceived100=true;
+      o.posStatus="";o.stage="done";o.result=label;o.reason=reason||"";
+      o.day=rec101.day===yesterdayIso101()?"yesterday":"today";
+      o.codCollected=rec101.codCollected;o.feeCollected=rec101.feeCollected;
+      o.localOutcome101=true;
       closeModal();render();
     }
-    var attempt100=function(triesLeft){
-      return api(path,body,optimistic100?{timeout:45000}:null).then(function(j){
-        if(optimistic100&&rec100){
-          rec100.pending=false;receivedLocalPut100(rec100);
+    var attempt101=function(triesLeft){
+      return api(path,body,optimistic101?{timeout:45000}:null).then(function(j){
+        if(optimistic101&&rec101){
+          rec101.pending=false;outcomeLocalPut101(rec101);
         }
         return j;
       }).catch(function(e){
-        if(optimistic100&&!receivedDefinitive100(e)&&triesLeft>0){
+        if(optimistic101&&!receivedDefinitive100(e)&&triesLeft>0){
           return new Promise(function(res){setTimeout(res,triesLeft>2?5000:15000);})
-            .then(function(){return attempt100(triesLeft-1);});
+            .then(function(){return attempt101(triesLeft-1);});
         }
         throw e;
       });
     };
-    var job=attempt100(optimistic100?3:0).then(function(){
+    var job=attempt101(optimistic101?3:0).then(function(){
       if(window.vitotShipDoneRemember)window.vitotShipDoneRemember(code);
-      if(!optimistic100){
+      if(!optimistic101){
         o.posStatus="";
         if(typeof completeOrder==="function")completeOrder(o,label,reason||"",codGot);
       }
@@ -251,16 +325,16 @@
       reloadAll("ship");
       return true;
     }).catch(function(e){
-      if(optimistic100&&!receivedDefinitive100(e)){
-        /* Timeout/mất đáp: POS có thể đã ghi. Giữ ẩn + ví, không
-           báo lỗi 20 giây; bản ghi bền sẽ thử lại khi mở ví/app. */
+      if(optimistic101&&!receivedDefinitive100(e)){
+        /* Timeout/mất đáp: giữ kết quả + ví, không báo lỗi chờ;
+           bản ghi bền 2 ngày sẽ thử lại khi mở Ví/app. */
         return true;
       }
-      if(optimistic100&&before100){
-        receivedLocalDelete100(code);
+      if(optimistic101&&before101){
+        outcomeLocalDelete101(code);
         if(window.vitotShipDoneForget)window.vitotShipDoneForget(code);
-        Object.keys(before100).forEach(function(k){o[k]=before100[k];});
-        delete o.localReceived100;render();
+        Object.keys(before101).forEach(function(k){o[k]=before101[k];});
+        delete o.localOutcome101;render();
       }
       shipResultError(code,e);
       return false;
@@ -274,6 +348,7 @@
     shipResultLocks[code]=job;
     return job;
   }
+  setTimeout(function(){outcomeRestore101();render();},0);
   setTimeout(shipResultLegacyFlush,1200);
 
   function shipResult(code,label,el){
@@ -772,13 +847,16 @@
 
   /* ---------- SHIP: Ví tiền đọc Neon Ship, Ảnh bill trên máy ---------- */
   var walletAt=0,billAt=0;
+  function walletTime101(iso){
+    var t=Date.parse(iso||"");if(!isFinite(t))return "";
+    try{return new Intl.DateTimeFormat("vi-VN",{timeZone:"Asia/Bangkok",
+      hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(t));}
+    catch(e){return "";}
+  }
   function loadShipWalletBills(force,which){
     var u=window.VITOT_AUTH_USER||{};
     if(u.dept!=="ship"||!window.vitotApiFetch)return;
-    receivedRestore100(); /* v100 ví hiện ngay bản ghi máy */
-    /* v63: màn Ví kéo my-today như cũ; màn Ảnh bill chỉ đọc
-       IndexedDB trên máy Ship, không gọi bill-photos/Drive nữa
-       (tiết kiệm một lượt API + ảnh không qua đường truyền). */
+    outcomeRestore101(); /* v101 ví hiện ngay Hôm nay/Hôm qua trên máy */
     var onWallet=state.screen==="tien-cua-toi";
     var onBill=state.screen==="anh-bill";
     if(!force&&!onWallet&&!onBill)return;
@@ -790,38 +868,59 @@
     if(!wantWallet&&!wantBill)return;
     if(wantWallet)walletAt=now;
     if(wantBill)billAt=now;
-    if(wantWallet)api("/api/legacy/ship-pos/my-today?day=today").then(function(j){
-      if(!j||!Array.isArray(j.rows))return;
-      var rows=j.rows;
-      var done=rows.map(function(r){
-        return {code:String(r.orderId),cust:r.customer||"",phone:r.phone||"",
-          addr:r.address||"",note:"",items:[],total:r.cod,cod:r.cod,
-          codCollected:r.cod,fee:r.partnerFee,stage:"done",
-          result:r.resultLabel||"Đã nhận",ship:u.name||"",
-          sale:r.saleCreatorName||"",day:"today",history:[]};
+    if(wantWallet)Promise.all([
+      api("/api/legacy/ship-pos/my-today?day=today").catch(function(){return null;}),
+      api("/api/legacy/ship-pos/my-today?day=yesterday").catch(function(){return null;})
+    ]).then(function(parts){
+      var serverDone={},serverList=[];
+      [["today",parts[0]],["yesterday",parts[1]]].forEach(function(pair){
+        var day=pair[0],j=pair[1];
+        if(!j||!Array.isArray(j.rows))return;
+        j.rows.forEach(function(r){
+          var result=r.resultKey==="success"?"Đã nhận"
+            :r.resultKey==="cancelled"?"Hủy"
+            :r.resultKey==="returned"?"Hoàn"
+            :r.resultKey==="partial"?"Hoàn 1 phần":(r.resultLabel||"Đã nhận");
+          var o={code:String(r.orderId),cust:r.customer||"",phone:r.phone||"",
+            addr:r.address||"",note:"",items:[],total:r.cod,cod:r.cod,
+            codCollected:result==="Hủy"||result==="Hoàn"?0:(r.cod==null?0:Number(r.cod)),
+            fee:r.partnerFee,feeCollected:result==="Hủy"||result==="Hoàn"?0
+              :(r.partnerFee==null?0:Number(r.partnerFee)),
+            stage:"done",result:result,reason:r.endReason||"",
+            ship:u.name||"",sale:r.saleName||r.saleCreatorName||"",
+            day:day,time:walletTime101(r.resultAt),history:[]};
+          serverDone[o.code]=o;serverList.push(o);
+        });
       });
-      var serverDone={};done.forEach(function(o){serverDone[String(o.code)]=1;});
-      var localMap=receivedLocalLoad100(),localDone=[];
-      Object.keys(localMap).forEach(function(code){
-        var rec=localMap[code];
-        if(!rec||rec.day!==todayIso()){delete localMap[code];return;}
-        if(serverDone[code]){delete localMap[code];return;}
-        localDone.push(receivedOrder100(rec));
-        if(rec.pending&&rec.body&&!shipResultLocks[code]){
-          var ro=receivedOrder100(rec);
-          shipResultRecordNow(ro,code,"Đã nhận","",ro.cod,
-            "/api/legacy/ship-pos/confirm",rec.body);
+      var map=outcomeLocalLoad101(),today=todayIso(),yday=yesterdayIso101(),changed=false;
+      var localList=[];
+      Object.keys(map).forEach(function(code){
+        var rec=map[code];
+        if(!rec||(rec.day!==today&&rec.day!==yday)){delete map[code];changed=true;return;}
+        var srv=serverDone[code];
+        if(srv&&!rec.pending){delete map[code];changed=true;return;}
+        if(srv&&rec.pending&&srv.result===rec.result){delete map[code];changed=true;return;}
+        localList.push(outcomeOrder101(rec));
+        if(rec.pending&&rec.path&&rec.body&&!shipResultLocks[code]){
+          var o=outcomeOrder101(rec);
+          shipResultRecordNow(o,code,rec.result,rec.reason||"",rec.codCollected||0,rec.path,rec.body);
         }
       });
-      receivedLocalSave100(localMap);
-      var keep=(state.orders||[]).filter(function(o){return o.stage!=="done";});
-      var seen={};keep.forEach(function(o){seen[o.code]=1;});
-      state.orders=keep.concat(done.concat(localDone).filter(function(o){
-        if(seen[o.code])return false;seen[o.code]=1;return true;}));
+      if(changed)outcomeLocalSave101(map);
+      var doneCodes={};
+      localList.concat(serverList).forEach(function(o){doneCodes[o.code]=true;});
+      var keep=(state.orders||[]).filter(function(o){
+        return o.stage!=="done"&&!doneCodes[String(o.code)];});
+      var seen={},done=[];
+      localList.concat(serverList).forEach(function(o){
+        if(seen[o.code])return;seen[o.code]=true;done.push(o);
+      });
+      state.orders=keep.concat(done);
       if(state.screen==="tien-cua-toi")render();
     }).catch(function(){});
     if(wantBill)loadLocalShipPhotos();
   }
+  window.vitotLoadShipWalletBills101=loadShipWalletBills;
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(loadShipWalletBills);
   setInterval(function(){if(document.hidden)return;/* v100 màn Ví đang mở thì đối soát cả ngoài 21:00, throttle 120s trong load */loadShipWalletBills();},120000);
   document.addEventListener("click",function(e){

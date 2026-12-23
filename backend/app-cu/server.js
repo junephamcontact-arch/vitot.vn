@@ -168,12 +168,12 @@ function addDaysKey(key, n) {
   const d = new Date(key + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
-/* v191 (June lệnh 19/12/2026): đối soát COD Ship chỉ lưu/lọc 7 ngày
-   lịch Asia/Bangkok gồm hôm nay và 6 ngày trước. Mọi màn hôm nay
-   chốt theo ngày xác nhận thành công Bangkok; đơn hôm trước không
-   lẫn vào hôm nay. Đơn giữ chưa xác nhận qua ngày là NGOẠI LỆ: giữ
-   trong hàng chờ cảnh báo tới khi có kết quả, không bị dọn 7 ngày. */
-const SHIP_COD_KEEP_DAYS = 7;
+/* v101 (June chốt 23/12/2026): giao diện Ship chỉ lưu Hôm nay/
+   Hôm qua (2 ngày lịch Asia/Bangkok). Neon chỉ giữ tạm để đối
+   soát: dòng đã đối soát (Vận đơn xác nhận) ra khỏi 2 ngày thì
+   tự xóa, không giữ cố định 7 ngày; dòng chưa đối soát/đang giữ/
+   hàng chờ POS là NGOẠI LỆ giữ tới khi đối soát xong. */
+const SHIP_COD_KEEP_DAYS = 2;
 function shipCodWindow(today) {
   const to = /^\d{4}-\d{2}-\d{2}$/.test(String(today || '')) ? String(today) : todayKey();
   return { from: addDaysKey(to, -(SHIP_COD_KEEP_DAYS - 1)), to, days: SHIP_COD_KEEP_DAYS, timezone: TZ };
@@ -7046,7 +7046,7 @@ const FEATURES = [
      quyền khi cần). Từ .17 đồng bộ tự động nền; chạy tay ở Cài đặt → Kết nối. */
   { key: 'ship-stats', label: 'Ship — số liệu ship (Admin)', group: 'SHIP – VẬN ĐƠN – THU NGÂN' },
   { key: 'vandon', label: 'Vận đơn — xác nhận giao hàng', group: 'SHIP – VẬN ĐƠN – THU NGÂN' },
-  { key: 'cod-recon', label: 'Đối soát COD Ship 7 ngày (Vận đơn/Thu ngân/Kế toán xem)', group: 'SHIP – VẬN ĐƠN – THU NGÂN' },
+  { key: 'cod-recon', label: 'Đối soát COD Ship 2 ngày (Vận đơn/Thu ngân/Kế toán xem)', group: 'SHIP – VẬN ĐƠN – THU NGÂN' },
   /* v3.10 (June chốt 12/12/2026): YÊU CẦU CÂN HÀNG — Sale tạo phiếu,
      Kho cân + loa nhận việc; Thu ngân/Vận đơn CHỈ XEM qua
      DEPT_VIEW_ONLY_FEATURES bên dưới; Admin cài đặt/số liệu/gỡ-hoàn. */
@@ -17887,6 +17887,68 @@ async function shipPoolProbeWindow(anchor, knownIds, readKeys) {
   return { rows, foundIds:shipPoolProbeState.foundIds, calls,
     probed:ids.length, cacheHits, anchor:top };
 }
+/* v101: POS hủy/xóa sau khi Ship đã nhận: vá sổ Neon sang Hủy,
+   COD/phí hiệu dụng về 0 ở ngày nhận gốc và đối soát stats cùng
+   mã. Chỉ chạy một lần cho mỗi chuyển trạng thái terminal, nền
+   không chặn snapshot/SSE; không ghi phí ĐVVC ở Hủy. */
+const shipTerminalHistHandled101 = new Map();
+async function shipPosTerminalHistory101(rows) {
+  const fresh = (rows || []).filter(r => shipPosCanceledDeleted(r && r.status));
+  if (!fresh.length || !dbConfigured('ship') || emergencyActive('ship')) return 0;
+  const todo = [];
+  for (const r of fresh) {
+    const key = `${Number(r.id)}:${Number(r.status)}:${String(r.updatedAt || '')}`;
+    if (shipTerminalHistHandled101.has(key)) continue;
+    shipTerminalHistHandled101.set(key, Date.now());
+    todo.push({ ...r, __key101:key });
+  }
+  if (!todo.length) return 0;
+  try {
+    await shipHistEnsureReady();
+    const ids = [...new Set(todo.map(r => Number(r.id)).filter(Boolean))];
+    const yesterday = addDaysKey(todayKey(), -1);
+    const hist = (await dbQuery(
+      `SELECT * FROM ship_order_history
+        WHERE shop_id = $1 AND pos_order_id IN (${ids.map((_, i) => '$' + (i + 3)).join(', ')})
+          AND unclaimed_at = ''
+          AND ((ship_confirmed_at = '' AND ended_at = '')
+            OR ship_confirmed_date >= $2 OR ended_date >= $2)
+        ORDER BY id DESC`, [POS_SHOP_VITOT, yesterday, ...ids], 'ship')).rows;
+    let patched = 0;
+    const latestByOrder = new Map();
+    for (const row of hist) {
+      const term = todo.find(r => Number(r.id) === Number(row.pos_order_id));
+      if (!term) continue;
+      const at = Number.isFinite(Date.parse(term.updatedAt || '')) ? new Date(term.updatedAt).toISOString() : new Date().toISOString();
+      const patch = {
+        pos_status: Number(term.status),
+        pos_status_name: POS_STATUS_LABELS[Number(term.status)] || '',
+        ended_at: String(row.ended_at || '') || at,
+        ended_date: String(row.ended_date || '') || isoToBkkDateKey(at),
+        end_reason: String(row.end_reason || '') || (Number(term.status) === POS_ST_DELETED ? 'POS đã xóa đơn' : 'POS đã hủy đơn')
+      };
+      if (String(row.pos_queue_status || '') === 'pending-vandon') {
+        patch.pos_queue_status = 'done';
+        patch.pos_queue_done_at = at;
+        patch.pos_queue_last_error = '';
+      }
+      const updated = await shipHistPatch(row.id, patch);
+      patched++;
+      if (!latestByOrder.has(Number(row.pos_order_id)))
+        latestByOrder.set(Number(row.pos_order_id), updated || { ...row, ...patch });
+    }
+    for (const row of latestByOrder.values())
+      await shipReconcileUpsert(row, Number(row.pos_status)).catch(() => {});
+    if (shipTerminalHistHandled101.size > 1000) {
+      const cut = Date.now() - 86400000;
+      for (const [k, at] of shipTerminalHistHandled101) if (at < cut) shipTerminalHistHandled101.delete(k);
+    }
+    return patched;
+  } catch (e) {
+    for (const r of todo) shipTerminalHistHandled101.delete(r.__key101);
+    throw e;
+  }
+}
 async function shipPosStatusSnapshot(force) {
   const now = Date.now();
   const cacheTtl = Math.max(4000, Number(shipStatusSnapshotCache.ttlMs) || 5000);
@@ -18015,6 +18077,7 @@ async function shipPosStatusSnapshot(force) {
     const terminal90 = relevant90.filter(r => shipPosCanceledDeleted(r.status))
       .sort((a,b) => b.id-a.id).slice(0, 50);
     const orders = [...trimmed90.rows, ...terminal90].sort((a,b) => a.id-b.id);
+    shipPosTerminalHistory101(terminal90).catch(e => console.error('[ship-pos] v101 vá sổ POS hủy lỗi:', e.message));
     shipBackgroundOrders90.clear();
     for (const r of trimmed90.rows) shipBackgroundOrders90.set(Number(r.id), r);
     const signature = crypto.createHash('sha1')
@@ -20411,12 +20474,17 @@ function shipTodayEffectiveFee(r) {
    Ngoài các trường hợp trên → null (không phải kết quả hôm nay). */
 function shipTodayOutcomeOf(r, today) {
   const ps = (r.pos_status === null || r.pos_status === undefined || r.pos_status === '') ? null : Number(r.pos_status);
-  const endedToday = String(r.ended_date || '') === today;
-  if (endedToday && ps === POS_ST_CANCELED) return { key: 'cancelled', label: 'HỦY', at: String(r.ended_at || '') };
-  if (endedToday && ps === 5) return { key: 'returned', label: 'HOÀN', at: String(r.ended_at || '') };
-  if (endedToday && ps === 15) return { key: 'partial', label: 'HOÀN 1 PHẦN', at: String(r.ended_at || '') };
-  if (String(r.ship_confirmed_date || '') === today) return { key: 'success', label: 'ĐÃ NHẬN', at: String(r.ship_confirmed_at || '') };
-  if (endedToday && (ps === POS_ST_RECEIVED || ps === POS_ST_PAID)) return { key: 'success', label: 'ĐÃ NHẬN', at: String(r.ended_at || '') };
+  const confirmedDate = String(r.ship_confirmed_date || '');
+  const endedDate = String(r.ended_date || '');
+  /* v101: POS hủy/hoàn sau khi Ship đã nhận thì trừ tiền và hiện
+     Hủy/Hoàn ở NGÀY NHẬN GỐC, không tạo số âm/ngày hủy mới. */
+  const outcomeDate = confirmedDate || endedDate;
+  if (outcomeDate !== today) return null;
+  if (ps === POS_ST_CANCELED || ps === POS_ST_DELETED) return { key: 'cancelled', label: 'HỦY', at: String(r.ended_at || r.ship_confirmed_at || '') };
+  if (ps === 5) return { key: 'returned', label: 'HOÀN', at: String(r.ended_at || r.ship_confirmed_at || '') };
+  if (ps === 15) return { key: 'partial', label: 'HOÀN 1 PHẦN', at: String(r.ended_at || r.ship_confirmed_at || '') };
+  if (confirmedDate === today) return { key: 'success', label: 'ĐÃ NHẬN', at: String(r.ship_confirmed_at || '') };
+  if (endedDate === today && (ps === POS_ST_RECEIVED || ps === POS_ST_PAID)) return { key: 'success', label: 'ĐÃ NHẬN', at: String(r.ended_at || '') };
   return null;
 }
 function shipHistStatusOf(r) {
@@ -20551,7 +20619,7 @@ function shipHistRange(url) {
   if (!from) from = to;
   if (!to) to = from;
   if (!shipHistValidDate(from) || !shipHistValidDate(to) || from > to) return null;
-  return shipCodClampRange(from, to); /* v191: lọc Ship/COD tối đa 7 ngày */
+  return shipCodClampRange(from, to); /* v101: lọc Ship/COD tối đa 2 ngày */
 }
 /* v62: sổ Ship chỉ là bản ghi đo lường/ghi POS — đọc đúng cột
    payload dùng, không SELECT * kéo geo/marketer/hàng chờ thừa qua
@@ -21036,21 +21104,27 @@ async function vandonEnrichPageRows(rows) {
     }));
   }
 }
-/* ---- v191: DỌN DỮ LIỆU SHIP/COD NGOÀI 5 NGÀY (June lệnh
-   19/12/2026, thay chính sách sổ Ship 90 ngày + stats 12 tháng).
-   Cửa sổ là 5 ngày lịch Asia/Bangkok gồm hôm nay. Chỉ xóa dòng
-   ĐÃ KẾT THÚC mà sự kiện cuối trước cửa sổ. NGOẠI LỆ TUYỆT ĐỐI:
-   đơn đang giữ chưa xác nhận (kể cả giữ qua nhiều ngày) và dòng
-   chờ/xung đột ghi POS không bị xóa; chúng nằm hàng chờ cảnh báo
-   tới khi có kết quả. Cùng lượt dọn ship_stats_orders,
-   ship_cod_deposits, bản ghi giao hàng cũ; ảnh bill dọn riêng
-   kèm xóa file Drive. ---- */
+/* ---- v101: NEON SHIP CHỈ GIỮ TẠM TỚI ĐỐI SOÁT (June chốt
+   23/12/2026). Giao diện Hôm nay/Hôm qua; dòng đã đối soát ra
+   khỏi cửa sổ 2 ngày thì tự xóa, không giữ cố định 7 ngày.
+   NGOẠI LỆ: đơn đang giữ, hàng chờ/xung đột/chờ Vận đơn và đơn
+   Đã nhận chưa Vận đơn xác nhận giữ tới khi đối soát xong. ---- */
 const SHIP_HIST_RETENTION_DAYS = SHIP_COD_KEEP_DAYS;
 let shipHistPurgeLastDate = '';
+function shipHistReconciled101(r) {
+  if (String(r.vandon_confirmed_at || '')) return true;
+  if (String(r.unclaimed_at || '')) return true;
+  const queue = String(r.pos_queue_status || '');
+  if (['pending', 'conflict', 'pending-vandon'].includes(queue)) return false;
+  if (String(r.ended_at || '') && [5, POS_ST_CANCELED, POS_ST_DELETED, 15].includes(Number(r.pos_status))) return true;
+  if (String(r.ended_at || '') && [POS_ST_RECEIVED, POS_ST_PAID].includes(Number(r.pos_status))
+      && !String(r.ship_confirmed_at || '')) return true;
+  return false;
+}
 async function shipHistPurgeOldRows() {
   const win = shipCodWindow();
   let total = 0;
-  try { total += await shipCodDepositsPurgeOld(); } catch (e) { console.error('[ship-cod] dọn nộp COD quá 7 ngày lỗi:', e.message); }
+  try { total += await shipCodDepositsPurgeOld(); } catch (e) { console.error('[ship-cod] dọn nộp COD ngoài 2 ngày lỗi:', e.message); }
   try {
     const deliveries = shipDeliveriesList();
     const keepDeliveries = deliveries.filter(d => shipCodDateInWindow(isoToBkkDateKey(d && d.at), win));
@@ -21058,28 +21132,31 @@ async function shipHistPurgeOldRows() {
       await shipDeliveriesSave(keepDeliveries);
       total += deliveries.length - keepDeliveries.length;
     }
-  } catch (e) { console.error('[ship-cod] dọn bản ghi giao quá 7 ngày lỗi:', e.message); }
+  } catch (e) { console.error('[ship-cod] dọn bản ghi giao ngoài 2 ngày lỗi:', e.message); }
   if (!dbConfigured('ship')) return total;
   await shipHistEnsureReady();
   const rows = (await dbQuery(
-    `SELECT id, claimed_date, ship_confirmed_date, vandon_confirmed_date, unclaimed_date, ended_date FROM ship_order_history
-      WHERE COALESCE(pos_queue_status, '') NOT IN ('pending', 'conflict')
+    `SELECT id, claimed_date, ship_confirmed_at, ship_confirmed_date,
+            vandon_confirmed_at, vandon_confirmed_date, unclaimed_at, unclaimed_date,
+            ended_at, ended_date, pos_status, pos_queue_status
+       FROM ship_order_history
+      WHERE COALESCE(pos_queue_status, '') NOT IN ('pending', 'conflict', 'pending-vandon')
         AND NOT (claimed_at <> '' AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = '')
         AND claimed_date < $1 AND ship_confirmed_date < $1
         AND vandon_confirmed_date < $1 AND unclaimed_date < $1
-        AND ended_date < $1`, [win.from], 'ship')).rows; /* v62 lọc ứng viên xóa ngay ở DB, không kéo toàn sổ đã kết thúc về RAM */
+        AND ended_date < $1`, [win.from], 'ship')).rows;
   const lastDate = r => [r.ended_date, r.unclaimed_date, r.vandon_confirmed_date, r.ship_confirmed_date, r.claimed_date].map(x => String(x || '')).sort().pop() || '';
-  const ids = rows.filter(r => { const d = lastDate(r); return !!d && d < win.from; })
+  const ids = rows.filter(r => { const d = lastDate(r); return !!d && d < win.from && shipHistReconciled101(r); })
     .map(r => Number(r.id)).filter(n => Number.isInteger(n) && n > 0);
   for (let i = 0; i < ids.length; i += 200) {
     const chunk = ids.slice(i, i + 200);
     await dbQuery(`DELETE FROM ship_order_history WHERE id IN (${chunk.map((_, j) => '$' + (j + 1)).join(',')})`, chunk, 'ship');
   }
   total += ids.length;
-  try { total += await pgTrimShipStats(); } catch (e) { console.error('[ship-cod] dọn đối soát ĐVVC quá 7 ngày lỗi:', e.message); }
+  try { total += await pgTrimShipStats(); } catch (e) { console.error('[ship-cod] dọn đối soát ĐVVC ngoài 2 ngày lỗi:', e.message); }
   if (total) {
-    console.log(`[ship-cod] dọn dữ liệu ngoài cửa sổ ${SHIP_HIST_RETENTION_DAYS} ngày (${win.from} → ${win.to}): đã xóa ${total} bản ghi đã kết thúc; đơn giữ chưa xác nhận/hàng chờ POS được giữ ngoại lệ.`);
-    try { recordAudit('Hệ thống', 'Dọn dữ liệu Ship/COD ngoài 7 ngày', `Đã xóa ${total} bản ghi đã kết thúc · giữ cửa sổ ${win.from} → ${win.to} Asia/Bangkok · đơn giữ chưa xác nhận và hàng chờ/xung đột POS giữ ngoại lệ cảnh báo`); } catch { /* audit lỗi không chặn việc dọn */ }
+    console.log(`[ship-cod] dọn dữ liệu đã đối soát ngoài cửa sổ ${SHIP_HIST_RETENTION_DAYS} ngày (${win.from} → ${win.to}): đã xóa ${total} bản ghi; chưa đối soát/đang giữ/hàng chờ POS giữ ngoại lệ.`);
+    try { recordAudit('Hệ thống', 'Dọn dữ liệu Ship/COD đã đối soát ngoài 2 ngày', `Đã xóa ${total} bản ghi · giữ giao diện ${win.from} → ${win.to} Asia/Bangkok · chưa đối soát, đơn đang giữ và hàng chờ POS giữ tới khi đối soát xong`); } catch { /* audit lỗi không chặn việc dọn */ }
   }
   return total;
 }
@@ -21090,7 +21167,7 @@ async function maybeShipHistPurge() {
     if (shipHistPurgeLastDate === today) return;
     shipHistPurgeLastDate = today;
     await shipHistPurgeOldRows();
-  } catch (e) { console.error('[ship-cod] dọn dữ liệu 7 ngày lỗi:', e.message); }
+  } catch (e) { console.error('[ship-cod] dọn dữ liệu đã đối soát lỗi:', e.message); }
 }
 
 /* ================= .76: HÀNG ĐỢI GHI NGOẠI TUYẾN CHO SHIP =================
@@ -21482,10 +21559,12 @@ async function shipReconcileUpsert(row, outcomeStatus) {
     status: st, statusAt: isoToBkkText(at), receivedAt: st === 3 ? isoToBkkText(at) : '',
     statDate: date, createdDate: String(row.claimed_date || date), sourceName: '', isMarketplace: false,
     partnerName: 'SHIP VITOT', shipKey: '', shipName: String(row.ship_name || ''),
-    cod: st === 15 && row.cod_collected !== null && row.cod_collected !== undefined ? Number(row.cod_collected) : (row.cod === null || row.cod === undefined ? null : Number(row.cod)),
+    /* v101 POS/Ship hủy hoặc hoàn toàn bộ: COD + phí hiệu dụng 0
+       ở đối soát ngày nhận gốc; chỉ Đã nhận mới ghi phí ĐVVC. */
+    cod: [5, 6].includes(st) ? 0 : st === 15 && row.cod_collected !== null && row.cod_collected !== undefined ? Number(row.cod_collected) : (row.cod === null || row.cod === undefined ? null : Number(row.cod)),
     prepaid: null,
     shippingFee: row.shipping_fee === null || row.shipping_fee === undefined ? null : Number(row.shipping_fee),
-    partnerFee: row.partner_fee === null || row.partner_fee === undefined ? null : Number(row.partner_fee),
+    partnerFee: [5, 6].includes(st) ? 0 : row.partner_fee === null || row.partner_fee === undefined ? null : Number(row.partner_fee),
     totalPrice: null, claimedShipId: String(row.ship_id || ''), claimedShipName: String(row.ship_name || '')
   }]);
   return true;
@@ -23062,7 +23141,7 @@ async function posSyncExecuteSource(key, opts) {
           if (row.posOrderId) shipById.set(row.posOrderId, row);
         }
       }
-      const shipRows = [...shipById.values()].filter(r => shipCodDateInWindow(r.statDate) && [3,16,5,15,6].includes(Number(r.status))); /* v191: không ghi lại đối soát ngoài 7 ngày */
+      const shipRows = [...shipById.values()].filter(r => shipCodDateInWindow(r.statDate) && [3,16,5,15,6].includes(Number(r.status))); /* v191: không ghi lại đối soát ngoài 2 ngày */
       let updated = 0, shipTrimmed = 0, dbWarning = '';
       if (dbConfigured()) {
         updated = await pgUpsertShipStats(shipRows);
@@ -23426,7 +23505,7 @@ async function shipHistBackfillFromPosOrders(orders, claims, shopId) {
       const existing = existingByKey.get(`${orderId}:${ship.id}`) || null;
       if (!existing && endedAt && isoToBkkDateKey(endedAt) < shipCodWindow().from) {
         shipHistBackfillHash.set(c.hashKey, c.hash);
-        continue; /* v191: không hồi sinh dòng COD đã quá 7 ngày; đơn 9/2 chưa xác nhận vẫn là ngoại lệ */
+        continue; /* v191: không hồi sinh dòng COD đã quá 2 ngày; đơn 9/2 chưa xác nhận vẫn là ngoại lệ */
       }
       let inserted = false;
       if (existing) {
@@ -23605,7 +23684,7 @@ async function pgUpsertShipStats(rowsIn) {
   if (changedRows.length) shipStatsGen++; /* .24+v40: chỉ vô hiệu đệm phân loại khi stats thật đổi */
   return rows.length;
 }
-/* v191: mốc cắt đối soát COD/ĐVVC = đầu cửa sổ 7 ngày Bangkok. */
+/* v191: mốc cắt đối soát COD/ĐVVC = đầu cửa sổ 2 ngày Bangkok. */
 function shipStatsCutoffKey() { return shipCodWindow().from; }
 async function pgTrimShipStats() {
   await dbEnsureShipStatsSchema();
@@ -23749,7 +23828,7 @@ function shipStatsRange(url, opts) {
   if (!from) from = (opts && opts.defaultToday) ? today : shipCodWindow(today).from;
   if (!to) to = today;
   if (!okD(from) || !okD(to) || from > to) return null;
-  return shipCodClampRange(from, to); /* v191: lọc đối soát tối đa 7 ngày */
+  return shipCodClampRange(from, to); /* v191: lọc đối soát tối đa 2 ngày */
 }
 
 /* ---- Số giao hàng cho DASHBOARD ĐIỀU HÀNH (.102) ----
@@ -35946,35 +36025,37 @@ async function adminRevFlows(tk) {
     const codWin = shipCodWindow();
     let today;
     if (dateParam) {
-      if (!shipCodDateInWindow(dateParam, codWin)) return send(res, 400, { error: `Chỉ xem đối soát COD trong 7 ngày ${codWin.from} → ${codWin.to} (Asia/Bangkok).` });
+      if (!shipCodDateInWindow(dateParam, codWin)) return send(res, 400, { error: `Chỉ xem đối soát COD trong Hôm nay/Hôm qua (2 ngày) ${codWin.from} → ${codWin.to} (Asia/Bangkok).` });
       today = dateParam;
     } else {
-      if (dayParam !== 'today' && dayParam !== 'yesterday') return send(res, 400, { error: 'Tham số day không hợp lệ (chỉ today hoặc yesterday), hoặc dùng date trong cửa sổ 7 ngày.' });
+      if (dayParam !== 'today' && dayParam !== 'yesterday') return send(res, 400, { error: 'Tham số day không hợp lệ (chỉ today hoặc yesterday), hoặc dùng date trong Hôm nay/Hôm qua.' });
       today = dayParam === 'yesterday' ? addDaysKey(todayKey(), -1) : todayKey();
     }
     const exceptions = await shipCodOvernightExceptions(user.id).catch(() => []);
     if (emergencyActive('ship')) {
       const rows = (await emergencyLedgerRows().catch(() => []))
-        .filter(r => shipClaimOwnedBy(r, user) && isoToBkkDateKey(r.at) === today && r.action === 'received'); /* v191: chỉ thành công đúng ngày */
+        .filter(r => shipClaimOwnedBy(r, user) && isoToBkkDateKey(r.at) === today
+          && ['received', 'cancel', 'return', 'partial'].includes(r.action)); /* v101 đủ kết quả Hôm nay/Hôm qua */
       const seen = new Set(); const out = []; let totalCod = 0;
       for (const r of rows) {
         const k = r.shopId + ':' + r.orderId;
         if (seen.has(k)) continue; seen.add(k);
         const success = r.action === 'received';
         if (success) totalCod += Number(r.cod) || 0;
+        const resultKey = success ? 'success' : r.action === 'cancel' ? 'cancelled' : r.action === 'return' ? 'returned' : 'partial';
         out.push({ orderId: r.orderId, shopId: r.shopId, customer: '', phone: '', address: '', saleCreatorName: '', saleName: '', claimedAt: '',
-          resultKey: success ? 'success' : 'failed', resultLabel: EMERGENCY_LABELS[r.action] || r.action, resultAt: r.at,
-          endReason: r.note || '', cod: r.cod, codPaid: false, partnerFee: null,
+          resultKey, resultLabel: EMERGENCY_LABELS[r.action] || r.action, resultAt: r.at,
+          endReason: r.note || '', cod: success || r.action === 'partial' ? r.cod : 0, codPaid: false, partnerFee: success ? null : 0,
           posQueueStatus: r.syncStatus === 'pos-queue' ? 'pending' : '' });
       }
       return send(res, 200, { ok: true, dbReady: true, emergency: true, date: today, day: dayParam, window: codWin, timezone: TZ,
-        successOnly: true, total: out.length, totalCod, totalPartnerFee: 0,
+        successOnly: false, total: out.length, totalCod, totalPartnerFee: 0,
         pendingCount: out.filter(x => x.posQueueStatus === 'pending').length, conflictCount: 0,
         exceptions, exceptionCount: exceptions.length, rows: out });
     }
     if (!dbConfigured('ship')) {
       return send(res, 200, { ok: true, dbReady: false, date: today, day: dayParam, window: codWin, timezone: TZ,
-        successOnly: true, total: 0, totalCod: 0, totalPartnerFee: 0, exceptions, exceptionCount: exceptions.length, rows: [] });
+        successOnly: false, total: 0, totalCod: 0, totalPartnerFee: 0, exceptions, exceptionCount: exceptions.length, rows: [] });
     }
     try {
       await shipHistEnsureReady();
@@ -35985,14 +36066,14 @@ async function adminRevFlows(tk) {
            FROM ship_order_history
           WHERE ship_id = $1 AND unclaimed_at = ''
             AND (ship_confirmed_date = $2
-              OR (ended_date = $2 AND pos_status IN ($3, $4)))
+              OR (ended_date = $2 AND pos_status IN ($3, $4, $5, $6, $7, $8)))
           ORDER BY id DESC`,
-        [String(user.id), today, POS_ST_RECEIVED, POS_ST_PAID], 'ship')).rows;
+        [String(user.id), today, POS_ST_RECEIVED, POS_ST_PAID, POS_ST_CANCELED, POS_ST_DELETED, 5, 15], 'ship')).rows; /* v101 đủ Đã nhận/Hủy/Hoàn/Hoàn 1 phần */
       const out = [];
       let totalCod = 0, totalPartnerFee = 0, pendingCount = 0, conflictCount = 0;
       for (const r of rows) {
         const oc = shipTodayOutcomeOf(r, today);
-        if (!oc || oc.key !== 'success') continue; /* v191: hôm nay chỉ xác nhận thành công hôm nay */
+        if (!oc) continue; /* v101: Hủy/Hoàn hiện đúng ngày nhận gốc, COD/phí đã trừ */
         const cod = shipHistEffectiveCod(r);
         /* .76: đơn đang chờ ghi POS mà sổ chưa có phí book thì phí
            tạm tính = phí ship báo khách đã biết (số app sẽ điền khi
@@ -36007,6 +36088,8 @@ async function adminRevFlows(tk) {
           const sf = shipHistNum(r.shipping_fee);
           if (sf !== null && sf > 0) fee = sf;
         }
+        if (oc.key === 'cancelled' || oc.key === 'returned') fee = 0;
+        else if (oc.key === 'partial' && fee !== null) fee = Math.round(fee / 2 / 1000) * 1000;
         if (oc.key === 'success' && cod !== null) totalCod += cod;
         if (fee !== null) totalPartnerFee += fee;
         out.push({
@@ -36024,7 +36107,7 @@ async function adminRevFlows(tk) {
       out.sort((a, b) => String(b.resultAt || '').localeCompare(String(a.resultAt || '')) || b.orderId - a.orderId);
       const walletAudit = await shipWalletAuditScan(user.id);
       return send(res, 200, { ok: true, dbReady: true, date: today, day: dayParam, window: codWin, timezone: TZ,
-        successOnly: true, total: out.length, totalCod, totalPartnerFee, pendingCount, conflictCount,
+        successOnly: false, total: out.length, totalCod, totalPartnerFee, pendingCount, conflictCount,
         walletAudit, walletAuditCount: walletAudit.length,
         exceptions, exceptionCount: exceptions.length, rows: out }, { etag: true });
     } catch (e) { console.error('[ship-pos/my-today] đọc sổ lịch sử lỗi:', e.message); return send(res, 500, { error: 'Không đọc được đơn hôm nay của bạn: ' + e.message }); }
@@ -36038,7 +36121,7 @@ async function adminRevFlows(tk) {
      Admin / Giám đốc thấy cả đội trong ngày để đối soát. ---- */
   if (p === '/api/ship-pos/cod-recon' && method === 'GET') {
     if (!isAdmin(user) && !isDirector(user) && !canDo(user, 'cod-recon')) {
-      return send(res, 403, { error: 'Tài khoản của bạn không xem được đối soát COD 7 ngày.' });
+      return send(res, 403, { error: 'Tài khoản của bạn không xem được đối soát COD 2 ngày.' });
     }
     const range = shipHistRange(url);
     if (!range) return send(res, 400, { error: 'Khoảng ngày đối soát COD không hợp lệ.' });
@@ -36051,7 +36134,7 @@ async function adminRevFlows(tk) {
       return send(res, 200, recon, { etag: true });
     } catch (e) {
       console.error('[ship-pos/cod-recon] đọc lỗi:', e.message);
-      return send(res, 500, { error: 'Chưa đọc được đối soát COD 7 ngày — thử lại sau.' });
+      return send(res, 500, { error: 'Chưa đọc được đối soát COD 2 ngày — thử lại sau.' });
     }
   }
   if (p === '/api/ship-pos/cod-deposits' && method === 'GET') {
