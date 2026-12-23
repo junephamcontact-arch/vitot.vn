@@ -1083,9 +1083,7 @@ function shipCard(o,idx,total){
   else if(watch){
     /* v77 Admin/Vận đơn chỉ theo dõi, không chụp/kết quả thay Ship;
        vẫn hiện rõ bước đang chờ theo chuẩn POS 8/9/2. */
-    if(window.vitotShipProofRequired&&window.vitotShipProofRequired(o))
-      h+='<button type="button" class="btn gray" disabled>Chờ Ship chụp ảnh</button>';
-    else if(Number(o.posStatusCode)===2)
+    if(Number(o.posStatusCode)===2)
       /* v88 June: Đã gửi hàng không hiện thông báo trạng thái,
          chỉ hiện bước chờ Ship xác nhận cho Admin/Vận đơn. */
       h+='<button type="button" class="btn gray" disabled>Chờ Ship xác nhận</button>';
@@ -1095,13 +1093,10 @@ function shipCard(o,idx,total){
       h+='<button type="button" class="btn gray" disabled>Liên hệ Kho chuyển trạng thái Đã gửi hàng.</button>';
   }
   else if(mine){
-    /* v86 June: Đơn của tôi LUÔN hiện 4 nút xác nhận. Chưa chụp
-       thì thêm Chụp ảnh (giữ/chụp ghi tên Ship POS, ảnh lưu máy
-       3 ngày). Chỉ POS Đã gửi hàng + đã chụp/quét mới ấn được
-       kết quả; POS 8 bấm nút báo Chờ đóng hàng, POS 9 báo
-       Liên hệ Kho chuyển trạng thái Đã gửi hàng (0445 + máy chủ). */
-    if(window.vitotShipProofRequired&&window.vitotShipProofRequired(o))
-      h+=actBtn(["Chụp ảnh","ship-confirm-photo",o.code,"primary","camera"],true);
+    /* v91 June: Đơn của tôi chỉ 4 nút xác nhận, không nút
+       Chụp ảnh. Chỉ POS Đã gửi hàng mới ấn được kết quả;
+       POS 8 bấm nút báo Chờ đóng hàng, POS 9 báo Liên hệ Kho
+       chuyển trạng thái Đã gửi hàng (0445 + máy chủ). */
     h+=actBtn(["Đã nhận","ship-result",o.code+"|Đã nhận","primary","check"],true)
       +actBtn(["Hủy","ship-result-reason",o.code+"|Hủy","danger-tinted","x"],true)
       +actBtn(["Hoàn","ship-result-reason",o.code+"|Hoàn","gray","refresh"],true)

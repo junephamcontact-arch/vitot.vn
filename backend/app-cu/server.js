@@ -16745,15 +16745,9 @@ function shipClaimHasProof(c) {
   return !!c && (c.proofPhotoId != null || !!String(c.proofFileId || '') || !!String(c.proofAt || ''));
 }
 function shipClaimProofRequired(c, posStatus) {
-  /* v72 một cổng duy nhất: reserve/vandon-wait phải chụp xong mới
-     mở kết quả, kể cả POS đã Đã gửi hàng. Scan là đường cầm hàng
-     trực tiếp, không qua cổng ảnh. v79 POS 6/7 và trạng thái đã
-     biết ngoài 8/9/2 tuyệt đối không hiện Chụp ảnh; status chưa
-     biết vẫn cho chụp để cổng chụp đọc POS tươi quyết định. */
-  const st = posStatus === null || posStatus === undefined || posStatus === '' ? null : Number(posStatus);
-  return !!c && (shipClaimMethod(c) === 'reserve' || shipClaimMethod(c) === 'vandon-wait')
-    && !shipClaimHasProof(c)
-    && (st === null || [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED].includes(st));
+  /* v91 June: bỏ nút/cổng Chụp ảnh ở Đơn của tôi. Xác nhận chỉ
+     theo trạng thái POS: Đã gửi hàng là ấn được. */
+  return false;
 } /* v2.201226.5 June: quét trực tiếp Chờ chuyển hàng mở 4 nút ngay;
      nhấn Giữ đơn phải chụp ảnh mới mở xác nhận POS.
      v2.201226.8 June: có mạng chụp xong mở luôn, KHÔNG chờ lưu
@@ -16773,8 +16767,7 @@ function shipClaimResultReady(c, posStatus) {
   /* v2.201226.48 June chốt đảo luật cũ: POS 8/9 chỉ giữ/quét/chụp,
      tuyệt đối chưa hiện/ghi kết quả. Chỉ POS 2 (Kho đã chuyển
      Đã gửi hàng) mới mở 4 nút và ghi ví/đối soát. */
-  return !!c && shipClaimMethod(c) !== 'vandon-wait' && Number(posStatus) === POS_ST_SHIPPED
-    && (shipClaimMethod(c) === 'scan' || shipClaimHasProof(c));
+  return !!c && Number(posStatus) === POS_ST_SHIPPED;
 }
 function shipPosStatusMessage(posStatus) {
   /* v88 June: Đã gửi hàng là đúng, không hiện thông báo trạng
@@ -16789,14 +16782,8 @@ function shipPosStatusMessage(posStatus) {
   return 'Liên hệ Kho chuyển trạng thái Đã gửi hàng.';
 }
 function shipClaimResultGate(c, posStatus) {
-  if (c && shipClaimMethod(c) === 'vandon-wait')
-    return { status: 409, error: 'Đơn đang ở hố chờ Vận đơn — chụp ảnh đơn hàng trước.', code: 'VANDON_WAIT_PHOTO_REQUIRED', posStatus: Number(posStatus) || null };
   if (!c) return { status: 409, error: 'Đơn chưa được bạn nhận — quét trực tiếp ở Chờ chuyển hàng hoặc bấm Giữ đơn trước.', code: 'CLAIM_REQUIRED' };
-  if (Number(posStatus) === POS_ST_SHIPPED) {
-    if (shipClaimProofRequired(c, posStatus))
-      return { status: 409, error: 'Chụp ảnh đơn hàng trước khi xác nhận.', code: 'PHOTO_REQUIRED', posStatus: POS_ST_SHIPPED };
-    return null;
-  }
+  if (Number(posStatus) === POS_ST_SHIPPED) return null;
   if ([POS_ST_PACKING, POS_ST_WAITING].includes(Number(posStatus)))
     return { status: 409, error: shipPosStatusMessage(posStatus), code: 'POS_NOT_SHIPPED', posStatus: Number(posStatus) };
   if (shipPosCanceledDeleted(posStatus))
@@ -16828,7 +16815,7 @@ async function shipClaimResultGateLive(held, { apiKey, shopId, orderId, user } =
      một lượt bằng Key POS riêng của chính Ship; không để đệm hồ/
      snapshot sổ cũ chặn đơn POS 2 thật. Chỉ khi đọc trực tiếp
      không thấy/lỗi mới rơi về đệm/sổ để báo trạng thái chờ Kho. */
-  if (!held || shipClaimMethod(held) === 'vandon-wait') return shipClaimResultGate(held);
+  if (!held) return shipClaimResultGate(held);
   let direct = null;
   /* v78: ghi vẫn bằng Key Ship riêng; đọc trạng thái/kiểm chứng
      được phép rơi về key Ship đọc hồ khi đơn partner rỗng ngoài
@@ -17034,9 +17021,12 @@ function shipPoolClassify79(card, opts) {
   if (card && card.partnerPresent && String(card.partnerName || '').trim()
       && !/SHIP VITOT/i.test(String(card.partnerName || '')))
     return { ...base, flow: 'dispatch-blocked', hiddenReason: 'partner-present' };
-  const common = noteKnown && note === '';
+  const noteLines = noteKnown ? note.split('\n').map(x => x.replace(/\r$/, '').trim()).filter(Boolean) : [];
+  const returned91 = noteLines.some(shipNoteIsUnclaimedLine)
+    && !noteLines.some(line => /^Ship\s*:?\s+.+/i.test(line) && !shipNoteIsUnclaimedLine(line));
+  const common = noteKnown && (note === '' || returned91);
   const hiddenReason = !noteKnown ? 'note-unknown'
-    : note ? 'internal-note' : '';
+    : common ? '' : 'internal-note';
   return { ...base, common, assignable: true, dispatchOnly: !common,
     hiddenReason, flow: common ? (st === POS_ST_PACKING ? 'common-packing' : 'common-waiting') : 'dispatch-only' };
 }
@@ -35807,7 +35797,7 @@ async function adminRevFlows(tk) {
     }
     if (assigned.length) {
       audit(req, user, 'Vận đơn đẩy đơn vào hố chờ Ship', `${user.name} đẩy ${assigned.length} đơn vào hố chờ của ${ship.name}: ${assigned.join(', ')} — chưa ghi POS, Ship chụp ảnh xong mới ghi bằng Key POS riêng`);
-      if (newlyAssigned.length) { try { await insertNotifications([[nowVi(), user.name, ship.name, `${user.name} đã gán ${newlyAssigned.length} đơn vào hố của bạn: ${newlyAssigned.join(', ')}. Vào Đơn của tôi bấm Chụp ảnh để nhận đơn.`, '']]); } catch {} }
+      if (newlyAssigned.length) { try { await insertNotifications([[nowVi(), user.name, ship.name, `${user.name} đã gán ${newlyAssigned.length} đơn vào hố của bạn: ${newlyAssigned.join(', ')}. Vào Đơn của tôi để nhận đơn.`, '']]); } catch {} }
     }
     return send(res, 200, { ok: true, assigned, newlyAssigned, skipped, posNotes, waiting: true, assignedBy: user.name, ship: { id: ship.id, name: ship.name } });
   }
@@ -37634,9 +37624,6 @@ async function adminRevFlows(tk) {
           holder: { id: cur.shipId, name: cur.shipName, at: cur.at }
         });
       }
-      if (cur && shipClaimOwnedBy(cur, user) && shipClaimMethod(cur) === 'vandon-wait') {
-        return send(res, 409, { error: 'Đơn đang ở hố chờ Vận đơn — bấm Chụp ảnh ở Đơn của tôi để nhận đơn.', code: 'VANDON_WAIT_PHOTO_REQUIRED', holder: { id: cur.shipId, name: cur.shipName, at: cur.at } });
-      }
       if (cur && shipClaimOwnedBy(cur, user)) {
         await shipClaimLegacyStage(cur);
         const wasPicked = shipClaimPicked(cur);
@@ -37727,7 +37714,7 @@ async function adminRevFlows(tk) {
       shipUnclaimForget(shopId, orderId);
       if (!reserveOnly) await shipNotifyKhoToShipped({ orderId, shipName: user.name, posStatus: Number(card.status), action: 'quét cầm hàng' });
       audit(req, user, reserveOnly ? 'Ship POS — giữ đơn chờ ảnh bằng chứng' : 'Ship POS — quét trực tiếp nhận hàng', `Đơn ${orderId} (shop ${shopId}): ${user.name} ${reserveOnly ? 'giữ bằng nút từ ' + posStatusLabel(card) + ' — đã ghi thông tin ship vào ghi chú nội bộ POS trực tiếp, chụp ảnh rồi báo Kho chuyển Đã gửi hàng' : 'quét cầm hàng khi POS ' + posStatusLabel(card) + ' — đã ghi ghi chú POS trực tiếp + báo Kho chuyển Đã gửi hàng, chưa mở kết quả/ví tới POS 2'}`);
-      return send(res, 200, { ok: true, picked: !reserveOnly, pickedAt, claimMethod, proofRequired: reserveOnly, resultReady: Number(card.status)===POS_ST_SHIPPED, proofPhotoId: null, proofAt: '', posQueue: '', ...posNotePub(posNote, card), order: { ...card, claimedAt: at, claimedBy: { id: user.id, name: user.name }, holdFromStatus: Number(card.status), pickedAt, holdStage: reserveOnly ? 'reserved' : 'picked', claimMethod, proofRequired: reserveOnly, resultReady: Number(card.status)===POS_ST_SHIPPED, proofPhotoId: null, proofAt: '', posQueue: '' } });
+      return send(res, 200, { ok: true, picked: !reserveOnly, pickedAt, claimMethod, proofRequired: false, resultReady: Number(card.status)===POS_ST_SHIPPED, proofPhotoId: null, proofAt: '', posQueue: '', ...posNotePub(posNote, card), order: { ...card, claimedAt: at, claimedBy: { id: user.id, name: user.name }, holdFromStatus: Number(card.status), pickedAt, holdStage: reserveOnly ? 'reserved' : 'picked', claimMethod, proofRequired: false, resultReady: Number(card.status)===POS_ST_SHIPPED, proofPhotoId: null, proofAt: '', posQueue: '' } });
     } catch (e) {
       /* v18: lỗi kết nối POS → lỗi ngắn, không giữ ngoại tuyến/hàng chờ. */
       if (isPosConnError(e)) {

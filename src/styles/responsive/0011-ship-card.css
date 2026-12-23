@@ -196,3 +196,9 @@
 @container (max-width:290px){
   .ship-card .row-actions.ship-result-actions .btn{gap:1px;padding-left:1px;padding-right:1px;letter-spacing:-.45px}
 }
+
+/* v91: Đơn của tôi đúng 4 nút, chữ một dòng trọn trong nút. */
+.ship-card .row-actions.ship-result-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.ship-card .row-actions.ship-result-actions .btn{min-width:0;padding-left:2px;padding-right:2px;gap:2px;white-space:nowrap;overflow:hidden;font-size:clamp(9px,2.7cqw,11px);letter-spacing:-.2px}
+.ship-card .row-actions.ship-result-actions .btn .btn-label{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:clip;overflow-wrap:normal}
+.ship-card .row-actions.ship-result-actions .btn svg.ic{flex:none;width:10px;height:10px}

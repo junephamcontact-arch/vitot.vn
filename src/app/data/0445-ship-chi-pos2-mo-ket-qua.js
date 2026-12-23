@@ -22,10 +22,8 @@
         if(!o)return;
         var pos=posOf(o);
         if(pos)o.posStatusCode=pos;
-        var hasProof=!!(o.proofAt||o.proofPhotoId||o.photo);
-        o.resultReady=pos===2&&o.claimMethod!=="vandon-wait"
-          &&(o.claimMethod==="scan"||hasProof);
-        o.proofRequired=(o.claimMethod==="vandon-wait"||o.claimMethod==="reserve")&&!hasProof;
+        o.resultReady=pos===2;
+        o.proofRequired=false;
         o.proofAttachRequired=false;
       });
     }catch(e){}
@@ -52,13 +50,12 @@
         normalize();
         var code=String(arg||"").split("|")[0];
         var o=(typeof findOrder==="function")?findOrder(code):null;
-        if(!o||posOf(o)!==2||o.claimMethod==="vandon-wait"
-            ||(o.claimMethod==="reserve"&&!(o.proofAt||o.proofPhotoId||o.photo))){
+        if(!o||posOf(o)!==2){
           if(typeof toast==="function")
             /* v88 June: Đang đóng hàng chờ đóng; Chờ chuyển hàng
                liên hệ Kho chuyển Đã gửi hàng; Đã gửi hàng không
                hiện thông báo trạng thái. */
-            toast("err",!o?"Không tìm thấy đơn.":posOf(o)===8?"Chờ đóng hàng.":posOf(o)!==2?"Liên hệ Kho chuyển trạng thái Đã gửi hàng.":"Chụp ảnh đơn hàng trước khi xác nhận.");
+            toast("err",!o?"Không tìm thấy đơn.":posOf(o)===8?"Chờ đóng hàng.":"Liên hệ Kho chuyển trạng thái Đã gửi hàng.");
           return;
         }
       }

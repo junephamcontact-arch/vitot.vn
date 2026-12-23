@@ -482,6 +482,8 @@
       c.ship="";c.mine=false;c.picked=false;c.photo=false;
       c.proofRequired=false;c.proofPending=false;c.resultReady=false;
       c.claimMethod="";c.receive="";c.claimedAt="";
+      c.assignable=true;c.dispatchOnly=false;c.hiddenReason="";
+      c.flow=st===8?"common-packing":"common-waiting";
       pool.push(c);
     });
     (j.packing||[]).concat(j.waiting||[]).forEach(function(o){
@@ -657,15 +659,9 @@
     return !!o&&!!(o.proofAt||o.proofPhotoId||o.photo);
   };
   window.vitotShipResultReady=function(o){
-    return !!o&&!!o.ship&&Number(o.posStatusCode)===2
-      &&o.claimMethod!=="vandon-wait"
-      &&(o.claimMethod==="scan"||window.vitotShipHasProof(o));
+    return !!o&&!!o.ship&&Number(o.posStatusCode)===2;
   };
-  window.vitotShipProofRequired=function(o){
-    return !!o&&!!o.ship&&[0,8,9,2].indexOf(Number(o.posStatusCode)||0)>=0
-      &&(o.claimMethod==="vandon-wait"||o.claimMethod==="reserve")
-      &&!window.vitotShipHasProof(o);
-  };
+  window.vitotShipProofRequired=function(o){return false;};
 
   function shipStatusMessage51(pos){
     pos=Number(pos)||0;
@@ -810,6 +806,8 @@
             card.proofRequired=false;card.proofPending=false;
             card.proofAttachRequired=false;card.proofConnectionLost=false;
             card.resultReady=false;card.claimMethod="";card.receive="";
+            card.assignable=true;card.dispatchOnly=false;card.hiddenReason="";
+            card.flow=posSt===8?"common-packing":"common-waiting";
             card.claimedAt="";card.proofAt="";card.proofPhotoId="";
             card.posStatusCode=posSt===8?8:9;
             card.stage=posSt===8?"dong":"cho";
@@ -958,7 +956,7 @@
         if(st!=null&&Number(x.posStatusCode)!==st){x.posStatusCode=st;x.state=stateLabelVi(st,st===8?"dong":st===9?"cho":st===2?"sent":x.stage,o.statusName); /* v70 delta không mang nhãn sai */
           x.stage=st===8?"dong":st===9?"cho":st===2?"sent":x.stage;
           x.posStatus=([8,9,2].indexOf(st)<0?(o.statusName||""):"");
-          x.resultReady=st===2&&x.claimMethod!=="vandon-wait"&&(x.claimMethod==="scan"||!!(x.proofAt||x.proofPhotoId||x.photo));x.proofRequired=(x.claimMethod==="vandon-wait"||x.claimMethod==="reserve")&&!(x.proofAt||x.proofPhotoId||x.photo);changed=true;}
+          x.resultReady=st===2;x.proofRequired=false;changed=true;}
       });
       if(!found&&[8,9,2].indexOf(st)>=0)changed=true;
     });
