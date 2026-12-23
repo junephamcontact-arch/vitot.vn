@@ -34839,22 +34839,48 @@ async function adminRevFlows(tk) {
     if (!ship || ship.dept !== 'ship') return send(res, 400, { error: 'Chỉ gán được cho ship nhà.' });
     const ids = [...new Set((Array.isArray(b.orderIds) ? b.orderIds : []).map(Number).filter(n => isSixDigitPosOrderId(n)))].slice(0, 100);
     if (!ids.length) return send(res, 400, { error: 'Chưa chọn đơn nào.' });
-    if (!shipPosKeyOf(ship.id)) {
+    /* v59 gốc Vận đơn không gán được: đơn chưa gán (partner rỗng)
+       ngoài tầm nhìn Key POS riêng của Ship nhận (Kiểm tra 5 Ship
+       23/12: Sơn/Dần key đạt nhưng hồ 8/9 thấy 0/4 đơn) — bản cũ
+       đọc thẻ bằng key Ship nhận nên card luôn rỗng, mọi lượt gán
+       bị bỏ qua với lý do sai 'không còn ở Đang đóng/Chờ chuyển'.
+       Nay đọc thẻ/trạng thái/ghi chú hiện tại bằng key Ship đọc hồ
+       (chỉ đọc, đúng chốt key đọc hồ) — vẫn 1 lượt đọc/đơn như cũ,
+       không tăng truyền; ghi ghi chú + claim vẫn bằng Key POS
+       riêng của Ship nhận, không key Admin/chung. Key nhận xét
+       theo người (alias ID/tên) như đường ghi ghi chú. */
+    if (!shipPosKeyOfPerson(ship.id, ship.name)) {
       try { await recoverShipPosKeys('trước khi Vận đơn gán đơn', false); } catch {}
     }
-    if (!shipPosKeyOf(ship.id)) return send(res, 200, { ok: true, assigned: [],
-      skipped: ids.map(orderId => ({ orderId, reason: 'Chưa có Key POS, liên hệ quản lí.', code: 'SHIP_POS_KEY_REQUIRED' })),
+    if (!shipPosKeyOfPerson(ship.id, ship.name)) return send(res, 200, { ok: true, assigned: [],
+      skipped: ids.map(orderId => ({ orderId, reason: `Chưa gán được cho ${ship.name}: chưa có Key POS dùng được, liên hệ quản lí nhập lại key.`, code: 'SHIP_POS_KEY_REQUIRED' })),
       ship: { id: ship.id, name: ship.name } });
     const shopId = shipPosShopOf(ship.id);
-    const key = shipPosKeyOf(ship.id) || ''; /* v55 gán đơn kéo thẻ bằng key Ship; key Admin/sync chỉ đọc hồ */
-    if (!key) return send(res, 400, { error: 'Chưa kết nối được hồ đơn — báo Admin.' });
+    const key = shipPosKeyOfPerson(ship.id, ship.name) || '';
+    const readerKey = shipPoolReaderKey() || key;
     const assigned = [], skipped = [], posNotes = [];
     await shipClaimReconcileActive();
     for (const orderId of ids) {
       try {
-        let card = null;
-        try { card = await fetchShipPosOrderVisible(key, shopId, orderId); } catch { card = null; }
-        if (!card || ![POS_ST_PACKING, POS_ST_WAITING].includes(Number(card.status))) { skipped.push({ orderId, reason: 'Đơn không còn ở Đang đóng hàng/Chờ chuyển hàng' }); continue; }
+        let card = null, readErr = null;
+        try { card = await fetchShipPosOrderVisible(readerKey, shopId, orderId); } catch (e) { readErr = e; }
+        if (!card && readerKey !== key) {
+          try { card = await fetchShipPosOrderVisible(key, shopId, orderId); } catch (e) { readErr = readErr || e; }
+        }
+        if (!card) card = cachedShipPoolCard(shopId, orderId);
+        if (!card) {
+          const m = String((readErr && readErr.message) || '');
+          skipped.push({ orderId, code: /401|unauthor/i.test(m) ? 'SHIP_POS_KEY_INVALID' : 'ORDER_NOT_VISIBLE',
+            reason: /401|unauthor/i.test(m)
+              ? `Chưa gán được cho ${ship.name}: Key POS không còn hiệu lực, liên hệ quản lí nhập lại key.`
+              : 'Chưa đọc được đơn trên POS, thử lại sau.' });
+          continue;
+        }
+        if (![POS_ST_PACKING, POS_ST_WAITING].includes(Number(card.status))) {
+          skipped.push({ orderId, code: 'ORDER_WRONG_STATUS', posStatus: Number(card.status),
+            reason: `Đơn đang ở ${card.statusName || POS_STATUS_LABELS[Number(card.status)] || ('trạng thái ' + card.status)}, Vận đơn chỉ gán khi Đang đóng hàng/Chờ chuyển hàng.` });
+          continue;
+        }
         const claims = shipPosClaims();
         const seq = Math.max(0, ...Object.values(claims).filter(c => c.shipId === ship.id && Number(c.shopId) === shopId).map(c => Number(c.seq) || 0)) + 1;
         const at = new Date().toISOString();
@@ -34869,7 +34895,11 @@ async function adminRevFlows(tk) {
           await shipHistRecordUnclaim({ claim: { shopId, orderId, shipId: ship.id, shipName: ship.name, at }, actor: user, at: new Date().toISOString() }).catch(() => {});
           await shipClaimDeleteOne(shopId, orderId).catch(() => {});
           shipUnclaimRemember(shopId, orderId, ship.id);
-          skipped.push({ orderId, reason: 'Chưa ghi được POS, thử lại sau.' });
+          const noteErr = String((assignNote && assignNote.error) || '');
+          skipped.push({ orderId, code: (assignNote && assignNote.code) || 'SHIPNOTE_WRITE_FAILED',
+            reason: /401|unauthor/i.test(noteErr)
+              ? `Chưa gán được cho ${ship.name}: Key POS không còn hiệu lực, liên hệ quản lí nhập lại key.`
+              : (noteErr ? `Chưa gán được cho ${ship.name}: ${noteErr}` : 'Chưa ghi được ghi chú POS, thử lại sau.') });
           continue;
         }
         shipUnclaimForget(shopId, orderId);

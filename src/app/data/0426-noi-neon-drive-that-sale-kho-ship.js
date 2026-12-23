@@ -740,8 +740,8 @@
       });
       if(assigned.length)toast("ok","Đã gán "+assigned.length+" đơn cho "
         +shipName+" — đơn đã vào Đơn của tôi của ship, chụp ảnh là mở xác nhận");
-      if(skipped.length&&skipped.every(function(x){return x.code==="SHIP_POS_KEY_REQUIRED";}))
-        toast("err","Chưa có Key POS, liên hệ quản lí.");
+      if(skipped.length&&skipped.every(function(x){return x.code==="SHIP_POS_KEY_REQUIRED"||x.code==="SHIP_POS_KEY_INVALID";}))
+        toast("err",(skipped[0]&&skipped[0].reason)||("Chưa gán được cho "+shipName+": chưa có Key POS dùng được, liên hệ quản lí nhập lại key."));
       else if(skipped.length)toast("err","Chưa gán được "+skipped.length+" đơn: "
         +skipped.map(function(s){return s.orderId+" ("+(s.reason||"thử lại")+")";}).join(", "));
       reloadAll("ship");render();
