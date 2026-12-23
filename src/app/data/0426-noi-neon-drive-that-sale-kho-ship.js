@@ -180,18 +180,21 @@
   }
   setTimeout(shipResultLegacyFlush,1200);
 
-  function shipResult(code,label){
+  function shipResult(code,label,el){
     var o=(typeof findOrder==="function")?findOrder(code):null;
     /* v26 June chốt cứng: nút xác nhận đã hiện là bấm xong, handler
-       không kiểm tra lại điều kiện phụ (ảnh/POS lệch/gắn ảnh). */
+       không kiểm tra lại điều kiện phụ (ảnh/POS lệch/gắn ảnh).
+       v99 June chốt: bỏ hộp xác nhận Đã nhận, ấn là ghi POS ngay
+       bằng Key Ship, đơn tính ngay; khóa bấm đúp shipResultLocks
+       trong shipResultRecordNow giữ nguyên, nút khóa tới khi xong. */
     if(!o){toast("err","Không thấy đơn "+code+" trên màn hình");return;}
-    openModal(label+" đơn "+code,"Xác nhận kết quả giao hàng?",
-      '<div class="d-row"><span>Khách</span><b>'+esc(o.cust||"")+" · "+esc(o.phone||"")+"</b></div>"
-      +'<div class="d-row"><span>COD cần thu</span><b>'+esc(fmtMoney(o.cod))+"</b></div>",
-      "Xác nhận",function(){
-        shipResultRecordNow(o,code,label,"",o.cod,
-          "/api/legacy/ship-pos/confirm",
-          {orderId:Number(code),posStatusCode:Number(o.posStatusCode)||0,cod:o.cod==null?null:Number(o.cod),shippingFee:o.shippingFee==null?null:Number(o.shippingFee),partnerFee:o.partnerFee==null?(o.fee==null?null:Number(o.fee)):Number(o.partnerFee)});
+    if(el&&el.disabled)return;
+    if(el)el.disabled=true;
+    shipResultRecordNow(o,code,label,"",o.cod,
+      "/api/legacy/ship-pos/confirm",
+      {orderId:Number(code),posStatusCode:Number(o.posStatusCode)||0,cod:o.cod==null?null:Number(o.cod),shippingFee:o.shippingFee==null?null:Number(o.shippingFee),partnerFee:o.partnerFee==null?(o.fee==null?null:Number(o.fee)):Number(o.partnerFee)})
+      .then(function(done){
+        if(!done&&el&&document.body.contains(el))el.disabled=false;
       });
   }
   function shipOutcome(code,label){
@@ -915,7 +918,7 @@
           openShipProofPhoto(po);return;
         }
         if(kind==="ship-result"){
-          var p=String(arg||"").split("|");shipResult(p[0],p[1]||"Đã nhận");return;
+          var p=String(arg||"").split("|");shipResult(p[0],p[1]||"Đã nhận",el);return;
         }
         if(kind==="ship-result-reason"){
           var p2=String(arg||"").split("|");shipOutcome(p2[0],p2[1]||"Hoàn");return;
