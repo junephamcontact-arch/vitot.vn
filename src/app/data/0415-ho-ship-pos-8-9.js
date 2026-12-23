@@ -469,7 +469,12 @@
       SNAP.daGui=fresh.filter(function(o){return o.stage==="sent"&&o.ship;}).length;
       SNAP.shipMine=fresh.filter(function(o){return o.ship&&(o.stage==="dong"||o.stage==="cho"||o.stage==="sent");}).length;
     }catch(e){}
-    if(nextSig!==sig){
+    /* v75: sig không đổi vẫn phải vẽ khi đang ở màn Ship. Lượt
+       apply trước có thể bị ảnh màn cũ nuốt render (0437) hoặc DOM
+       đang hiện 0 sau tải lại; sig đã cập nhật nên lượt sau tưởng
+       không đổi và không vẽ, counts kẹt 0 tới khi bấm tab khác.
+       HTML giống hệt bị lõi render bỏ qua, không nháy thêm. */
+    if(nextSig!==sig||shipScreen()){
       sig=nextSig;
       renderPool();
     }
@@ -973,6 +978,21 @@
     }
     if(bootTries>=60)clearInterval(bootTimer);
   },1000);
+  /* v75: tải lại trực tiếp route don-ship-admin (Admin) không chờ
+     bấm tab mới nạp hồ. Dataset Admin không gồm db.ship nên
+     data-ready/authed là mốc route + phiên đã sẵn: nạp hồ ngay
+     một lượt (load tự gộp busy/cổng nhịp, không tăng polling). */
+  window.addEventListener("vitot:data-ready",function(){
+    if(shipScreen()&&shouldLoad()&&!document.hidden){
+      connectEvents();load(false);
+    }
+  });
+  if(typeof window.vitotWhenAuthed==="function")
+    window.vitotWhenAuthed(function(){
+      if(shipScreen()&&shouldLoad()&&!document.hidden){
+        connectEvents();load(false);
+      }
+    });
   document.addEventListener("click",function(e){
     if(!viewerKind()||!authed())return;
     if(!e.target||!e.target.closest)return;
@@ -987,10 +1007,19 @@
          renderScreen từng bị ảnh cũ nuốt; nhả ảnh cũ tường minh
          rồi ép vẽ lượt bấm, tab đích hiện ngay từ state.orders. */
       if(typeof window.vitotReleaseKeptScreen==="function")
-        window.vitotReleaseKeptScreen();
+        window.vitotReleaseKeptScreen(true); /* v75 cấm khôi phục ảnh cũ đè tab đích */
       if(typeof renderScreen==="function")
         renderScreen({preserve:true,user:true,force:true});
-      setTimeout(function(){load(false);},50);
+      var tabAtClick=state.shipTab,screenAtClick=state.screen;
+      setTimeout(function(){
+        load(false).then(function(){
+          /* v75: nạp xong vẽ lại đúng tab vừa bấm, kể cả apply
+             sig không đổi/render bị lớp giữ màn nuốt lượt đầu. */
+          if(state.screen===screenAtClick&&state.shipTab===tabAtClick
+              &&typeof renderScreen==="function")
+            renderScreen({preserve:true,user:true,force:true});
+        });
+      },50);
       return;
     }
     /* v73: sidebar/drawer dùng data-go, bottom nav dùng data-screen.
