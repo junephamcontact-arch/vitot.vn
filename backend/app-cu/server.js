@@ -17803,8 +17803,88 @@ async function fetchShipStatusList(apiKey, shopId, statuses, opts) {
   const rows = [];
   for (const part of [first, ...rest])
     for (const row of part.data) { const r = shipStatusRow(row); if (r) rows.push(r); }
-  return { rows, calls:1 + rest.length,
-    complete:!(totalPages > maxPages || (wantedPages >= maxPages && rows.length >= maxPages * Math.max(1, first.data.length))) };
+  const uniqRows = [...new Map(rows.map(r => [r.id, r])).values()];
+  /* v84: total_entries là mốc POS báo; rows ít hơn tổng = key mù
+     một phần (đơn chưa đối tác) hoặc phân trang hụt, không được
+     báo complete. gap để diag/coverage báo thiếu quyền đọc. */
+  const gap = Number.isFinite(totalEntries) && totalEntries > uniqRows.length
+    ? totalEntries - uniqRows.length : 0;
+  return { rows:uniqRows, calls:1 + rest.length,
+    totalEntries:Number.isFinite(totalEntries) ? totalEntries : null, gap,
+    complete:!gap && !(totalPages > maxPages || (wantedPages >= maxPages && uniqRows.length >= maxPages * Math.max(1, first.data.length))) };
+}
+
+/* v84 ĐỌC BÙ DẢI MÃ: hợp list key Ship vẫn mù đơn chưa đối tác
+   (252645/252641/252647 POS 9 ghi chú rỗng mất khỏi hồ), nhưng
+   đọc trực tiếp đúng mã bằng key Ship đọc được (v78). Mã đơn POS
+   tăng dần nên quét dải mã gần nhất quanh mã lớn nhất đã thấy,
+   trường tối thiểu, chỉ key Ship chỉ-đọc, tuyệt đối không key
+   Admin/chung. Đệm theo mã: 8/9 60 giây, trạng thái khác/hủy
+   10 phút, không thấy 2 phút; một lượt quét tối đa cửa sổ 240 mã,
+   song song 20, mã mới trước. Ước tính khi đệm nguội ~240 lượt
+   get nhỏ một lần, ổn định ~24 lượt/phút máy chủ-POS, không qua
+   Neon, không nhân theo người xem. Mã ngoài cửa sổ mà mọi key
+   list đều mù thì coverage báo chưa đủ quyền, không im lặng. */
+const SHIP_POOL_PROBE_WINDOW = 240;
+const shipPoolProbeCache = new Map();
+let shipPoolProbeState = { at:0, anchor:0, foundIds:[], calls:0, probed:0, cacheHits:0 };
+async function shipPoolProbeRow(orderId, readKeys) {
+  const oid = Number(orderId);
+  const hit = shipPoolProbeCache.get(oid);
+  if (hit) {
+    const ttl = hit.row && [POS_ST_PACKING, POS_ST_WAITING].includes(hit.row.status)
+      ? 60000 : hit.row ? 600000 : 120000;
+    if (Date.now() - hit.at < ttl) return { row:hit.row, calls:0, cacheHit:true };
+  }
+  let calls = 0, row = null;
+  for (const entry of readKeys) {
+    calls++;
+    try {
+      const payload = await Promise.race([
+        mcpCallTool(entry.apiKey, 'pos_order',
+          { action:'get', shop_id:POS_SHOP_VITOT, order_id:String(oid),
+            fields:SHIP_STATUS_FIELDS }, { fresh:true }),
+        new Promise(r => setTimeout(() => r(null), 2500))]);
+      const o = payload && payload.data && typeof payload.data === 'object'
+        && !Array.isArray(payload.data) ? payload.data : null;
+      row = o ? shipStatusRow(o) : null;
+      if (row) break;
+    } catch {}
+  }
+  shipPoolProbeCache.set(oid, { at:Date.now(), row });
+  if (shipPoolProbeCache.size > 3000) {
+    for (const [k, v] of shipPoolProbeCache)
+      if (Date.now() - v.at > 600000) shipPoolProbeCache.delete(k);
+  }
+  return { row, calls, cacheHit:false };
+}
+async function shipPoolProbeWindow(anchor, knownIds, readKeys) {
+  const top = Number(anchor) || 0;
+  if (!top || !readKeys.length) return { rows:[], foundIds:[], calls:0, probed:0, cacheHits:0, anchor:top };
+  const ids = [];
+  for (let id = top + 40; id > top + 40 - SHIP_POOL_PROBE_WINDOW && id > 0; id--)
+    if (!knownIds.has(id)) ids.push(id);
+  const rows = [], foundIds = [];
+  let calls = 0, cacheHits = 0;
+  for (let i = 0; i < ids.length; i += 20) {
+    const part = await Promise.all(ids.slice(i, i + 20)
+      .map(id => shipPoolProbeRow(id, readKeys).catch(() => ({ row:null, calls:0 }))));
+    for (const r of part) {
+      calls += r.calls || 0;
+      if (r.cacheHit) cacheHits++;
+      if (r.row && [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED,
+          POS_ST_CANCELED, POS_ST_DELETED].includes(r.row.status)) {
+        rows.push(r.row);
+        if ([POS_ST_PACKING, POS_ST_WAITING].includes(r.row.status))
+          foundIds.push(r.row.id);
+      }
+    }
+  }
+  shipPoolProbeState = { at:Date.now(), anchor:top,
+    foundIds:[...new Set(foundIds)].sort((a,b) => b-a),
+    calls, probed:ids.length, cacheHits };
+  return { rows, foundIds:shipPoolProbeState.foundIds, calls,
+    probed:ids.length, cacheHits, anchor:top };
 }
 async function shipPosStatusSnapshot(force) {
   const now = Date.now();
@@ -17880,7 +17960,9 @@ async function shipPosStatusSnapshot(force) {
         if (!firstErr) firstErr = res.reason;
         keyDiag.push({ shipId:entry.shipId, shipName:entry.shipName,
           source:entry.source, ok:false, packing:0, waiting:0, shipped:0,
-          canceledDeleted:0 });
+          canceledDeleted:0, packingIds:[], waitingIds:[],
+          totalEntries:null, gap:null,
+          error:String((res.reason && res.reason.message) || res.reason || '').slice(0, 120) });
         return;
       }
       okKeys++;
@@ -17892,17 +17974,50 @@ async function shipPosStatusSnapshot(force) {
         source:entry.source, ok:true,
         packing:count(POS_ST_PACKING), waiting:count(POS_ST_WAITING),
         shipped:count(POS_ST_SHIPPED),
-        canceledDeleted:terminal.rows.length });
+        canceledDeleted:terminal.rows.length,
+        packingIds:active.rows.filter(r => r.status === POS_ST_PACKING).map(r => r.id),
+        waitingIds:active.rows.filter(r => r.status === POS_ST_WAITING).map(r => r.id),
+        totalEntries:active.totalEntries, gap:active.gap });
       for (const r of active.rows) applyRow(r);
       for (const r of terminal.rows) applyRow(r);
     });
     if (!okKeys && firstErr) throw firstErr;
+    /* v84 đọc bù dải mã quanh mã lớn nhất hợp key thấy; mã 8/9
+       list mù (252645/252641/252647) lộ qua get trực tiếp key Ship.
+       Chỉ quét lại khi anchor đổi hoặc đệm quét quá 60 giây. */
+    const anchor84 = Math.max(0, ...[...byId.keys()].map(Number));
+    let probe84 = { rows:[], foundIds:shipPoolProbeState.foundIds,
+      calls:0, probed:0, cacheHits:0, anchor:anchor84 };
+    if (anchor84 && (anchor84 !== shipPoolProbeState.anchor
+        || Date.now() - shipPoolProbeState.at > 60000)) {
+      probe84 = await shipPoolProbeWindow(anchor84,
+        new Set([...byId.keys()].map(Number)), readKeys)
+        .catch(() => probe84);
+      calls += probe84.calls || 0;
+      for (const r of probe84.rows) applyRow(r);
+    } else {
+      for (const [id, hit] of shipPoolProbeCache)
+        if (hit.row && [POS_ST_PACKING, POS_ST_WAITING].includes(hit.row.status)
+            && Date.now() - hit.at < 120000) applyRow(hit.row);
+    }
     const orders = [...byId.values()].sort((a,b) => a.id-b.id);
     const signature = crypto.createHash('sha1')
       .update(orders.map(o => o.id+':'+o.status+':'+(o.updatedAt || '')+':'+(o.internalNoteKnown ? o.internalNote : '?')+':'+(o.partnerName || '')).join(',')).digest('hex').slice(0,16);
+    const gap84 = keyDiag.reduce((m, k) => Math.max(m, Number(k.gap) || 0), 0);
+    const badKeys84 = keyDiag.filter(k => !k.ok).length;
+    const coverage84 = { complete:poolComplete && !gap84 && !badKeys84,
+      gap:gap84, badKeys:badKeys84, keys:keyDiag.length,
+      probeFoundIds:probe84.foundIds || [],
+      warning:(gap84 || badKeys84 || !poolComplete)
+        ? 'Key Ship chưa đủ quyền đọc hết đơn POS chưa đối tác — đã đọc bù dải mã gần nhất bằng key Ship, Admin kiểm tra quyền Key POS 5 Ship.'
+        : '' };
     const value = { ok:true, shopId, orders, signature, calls,
       rows:orders.length, approxBytes:Buffer.byteLength(JSON.stringify(orders)),
-      poolComplete, recentComplete:true, keyDiag,
+      poolComplete:coverage84.complete, recentComplete:true, keyDiag,
+      coverage:coverage84,
+      probe:{ anchor:probe84.anchor, probed:probe84.probed,
+        calls:probe84.calls, cacheHits:probe84.cacheHits,
+        foundIds:probe84.foundIds || [] },
       reader:shipPoolReaderPub(), fetchedAt:new Date().toISOString() };
     const changedSnap = !prevSnap || prevSnap.signature !== signature;
     const unchangedSnap = changedSnap ? 0 : (shipStatusSnapshotCache.unchanged || 0) + 1;
@@ -35470,7 +35585,9 @@ async function adminRevFlows(tk) {
           outcomeIds: [...outcomeIds],
           canceledDeletedIds: [...canceledDeletedIds],
           snapshotMissingIds, directRecoveredIds,
-          keyDiag: (snapshot && snapshot.keyDiag) || []
+          keyDiag: (snapshot && snapshot.keyDiag) || [],
+          coverage: (snapshot && snapshot.coverage) || null,
+          probe: (snapshot && snapshot.probe) || null
         } }, ships });
     } catch (e) { return send(res, 400, { error: 'Chưa đọc được hồ đơn — thử lại sau.' }); }
   }
@@ -37203,6 +37320,8 @@ async function adminRevFlows(tk) {
         snapshotMissingIds: snapshotMissingIds79.slice(0, 50),
         directRecoveredIds: directRecoveredIds79.slice(0, 50),
         keyDiag: (snapshot79 && snapshot79.keyDiag) || [],
+        coverage: (snapshot79 && snapshot79.coverage) || null,
+        probe: (snapshot79 && snapshot79.probe) || null,
         keySource: 'ship-keys-union',
         reader: shipPoolReaderPub()
       };
