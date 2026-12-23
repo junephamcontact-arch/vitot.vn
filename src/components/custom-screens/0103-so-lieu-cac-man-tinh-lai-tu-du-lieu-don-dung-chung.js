@@ -1069,7 +1069,18 @@ function shipCard(o,idx,total){
     h+=actBtn(["Giữ đơn","ship-hold",o.code,"primary","check"],true);
   }
   else if(watch){
-    /* chỉ theo dõi, không chụp ảnh/kết quả thay Ship */
+    /* v77 Admin/Vận đơn chỉ theo dõi, không chụp/kết quả thay Ship;
+       vẫn hiện rõ bước đang chờ theo chuẩn POS 8/9/2. */
+    if(window.vitotShipProofRequired&&window.vitotShipProofRequired(o))
+      h+='<button type="button" class="btn gray" disabled>Chờ Ship chụp ảnh</button>';
+    else if(Number(o.posStatusCode)===8)
+      h+='<button type="button" class="btn gray" disabled>Chờ đóng hàng xong.</button>';
+    else if(Number(o.posStatusCode)===9)
+      h+='<button type="button" class="btn gray" disabled>Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.</button>';
+    else if(Number(o.posStatusCode)===2)
+      h+='<button type="button" class="btn gray" disabled>Đã gửi hàng — chờ Ship xác nhận</button>';
+    else
+      h+='<button type="button" class="btn gray" disabled>Trạng thái không đúng, liên hệ Kho.</button>';
   }
   else if(o.claimMethod==="vandon-wait"&&!o.proofAt&&!o.proofPhotoId){
     /* v69 hố chờ chưa chụp: chỉ Chụp ảnh, kể cả POS Đã gửi hàng. */

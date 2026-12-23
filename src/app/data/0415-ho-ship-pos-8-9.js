@@ -196,12 +196,11 @@
     if(c===8)return "Đang đóng hàng";
     if(c===9)return "Chờ chuyển hàng";
     if(c===2)return "Đã gửi hàng";
-    if(stage==="dong")return "Đang đóng hàng";
-    if(stage==="cho")return "Chờ chuyển hàng";
-    if(stage==="sent")return "Đã gửi hàng";
     var s=String(raw||"").trim();
+    /* v77 status null/không rõ không suy nhãn từ stage cache; giữ
+       nhãn máy chủ như “Trạng thái không đúng, liên hệ Kho.” */
     /* v34: statusName POS thô (pending...) không hiện cho Ship. */
-    return /[àáâãèéêìíòóôõùúýăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(s)?s:"Chờ chuyển hàng";
+    return /[àáâãèéêìíòóôõùúýăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(s)?s:"Trạng thái không đúng, liên hệ Kho.";
   }
   function stageOf(o,fallback){
     var st=Number(o&&o.status);
@@ -276,7 +275,8 @@
       card.picked=true;card.resultReady=card.posStatusCode===2&&card.claimMethod!=="vandon-wait"&&(card.claimMethod==="scan"||!!(card.proofAt||card.proofPhotoId||card.photo));card.proofRequired=(card.claimMethod==="vandon-wait"||card.claimMethod==="reserve")&&!(card.proofAt||card.proofPhotoId||card.photo);
       if(!card.claimMethod)card.claimMethod=old.claimMethod;
     }
-    if(card.claimMethod==="vandon-wait"){card.resultReady=false;card.proofRequired=true;
+    if(card.claimMethod==="vandon-wait"){card.resultReady=false;
+      card.proofRequired=!(card.proofAt||card.proofPhotoId||card.photo||old.proofAt||old.photo);
       if(!old.proofAt&&!old.photo){card.picked=false;card.photo=false;card.proofPending=false;}}
     else if(card.posStatusCode===2){
       card.resultReady=card.claimMethod==="scan"||!!(card.proofAt||card.proofPhotoId||card.photo);

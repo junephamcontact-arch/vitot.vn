@@ -16899,6 +16899,49 @@ function shipFlowOf(card, claim, opts) {
   if (o.noteHidden) return 'note-hidden';
   return st === POS_ST_PACKING ? 'common-packing' : 'common-waiting';
 }
+/* v77 chuẩn trạng thái claim: holdFromStatus/snapshot sổ chỉ là
+   lịch sử lúc nhận, tuyệt đối không phải trạng thái POS hiện tại.
+   Claim thiếu thẻ trong lượt quét 8/9/2 (đơn partner rỗng có thể
+   ngoài tầm nhìn list, như 252587 POS 2 nhưng app hiện 8) được đọc
+   trực tiếp đúng mã bằng Key POS riêng của Ship đang giữ, rồi key
+   đọc hồ. Chỉ claim thiếu thẻ mới phát sinh lượt đọc này; đệm 15
+   giây + gộp lượt đang bay để poll hồ không kéo POS lặp. */
+const shipClaimDirectCardCache = new Map();
+async function shipClaimDirectCard(c, viewerKey) {
+  if (!c) return null;
+  const shopId = Number(c.shopId) || POS_SHOP_VITOT;
+  const orderId = Number(c.orderId);
+  if (!orderId) return null;
+  const cacheKey = shopId + ':' + orderId + ':' + String(c.shipId || c.shipName || '');
+  const hit = shipClaimDirectCardCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < (hit.card ? 15000 : 5000)) return hit.card;
+  if (hit && hit.promise) return hit.promise;
+  const keys = [...new Set([
+    shipPosKeyOfPerson(c.shipId, c.shipName),
+    shipPoolReaderKey(),
+    viewerKey
+  ].filter(Boolean))];
+  const promise = (async () => {
+    for (const key of keys) {
+      try {
+        const card = await Promise.race([
+          fetchShipPosOrderVisible(key, shopId, orderId),
+          new Promise(r => setTimeout(() => r(null), 2500))
+        ]);
+        if (card && card.status != null && Number.isFinite(Number(card.status))) return card;
+      } catch {}
+    }
+    return null;
+  })();
+  shipClaimDirectCardCache.set(cacheKey, { at: Date.now(), card: null, promise });
+  const card = await promise;
+  shipClaimDirectCardCache.set(cacheKey, { at: Date.now(), card, promise: null });
+  if (shipClaimDirectCardCache.size > 500) {
+    for (const [k, v] of shipClaimDirectCardCache)
+      if (!v.promise && Date.now() - v.at > 60000) shipClaimDirectCardCache.delete(k);
+  }
+  return card;
+}
 const shipLegacyStageSeen = new Map(); /* v39 đệm âm tra audit claim cũ */
 async function shipClaimLegacyStage(c, knownRow, hasKnownRow) {
   if (!c) return c;
@@ -36186,8 +36229,13 @@ async function adminRevFlows(tk) {
           const prev = canon.get(id);
           const at = Date.parse(card.updatedAt || '') || 0;
           const prevAt = prev ? (Date.parse(prev.updatedAt || '') || 0) : -1;
-          if (!prev || at > prevAt || (at === prevAt && rank(Number(card.status)) > rank(Number(prev.status))))
-            canon.set(id, card);
+          /* v77: thẻ thiếu updated_at không thắng thẻ POS 2 chỉ vì
+             thẻ còn lại cũng thiếu mốc; cùng/không mốc thì 2 > 9 > 8.
+             Chỉ khi cả hai có mốc POS thật mới lấy mốc mới nhất. */
+          const wins = !prev
+            || (at && prevAt && (at > prevAt || (at === prevAt && rank(Number(card.status)) > rank(Number(prev.status)))))
+            || ((!at || !prevAt) && rank(Number(card.status)) > rank(Number(prev.status)));
+          if (wins) canon.set(id, card);
         }
         packingAll = [...canon.values()].filter(c => Number(c.status) === POS_ST_PACKING);
         waiting = [...canon.values()].filter(c => Number(c.status) === POS_ST_WAITING);
@@ -36320,19 +36368,34 @@ async function adminRevFlows(tk) {
          myClaims từ shippedAll; không claim + rời 8/9 thì không hiện. */
       const poolCardById = new Map();
       for (const o of [...packingAll, ...waiting, ...shippedAll]) if (!poolCardById.has(Number(o.id))) poolCardById.set(Number(o.id), o);
-      /* v69: quét thẻ Đã gửi hàng giới hạn 3 trang/timeout phụ có
-         thể hụt đơn đang giữ đã sang POS 2, làm thẻ snapshot hiện
-         "Trạng thái không đúng" dù POS đạt. Bù trạng thái từ
-         snapshot trạng thái dùng chung (đệm/SSE, không polling mới)
-         cho claim thiếu thẻ; chỉ nhận 8/9/2. */
+      /* v77: claim thiếu thẻ quét 8/9/2 đọc trực tiếp đúng mã POS
+         trước mọi snapshot. Đây là điểm 252587: POS 2, partner rỗng
+         nên list key Ship/key đọc hồ hụt, app lấy holdFromStatus=8
+         làm hiện tại. Đọc trực tiếp bằng key Ship đang giữ thắng;
+         snapshot trạng thái dùng chung chỉ dự phòng khi đọc trực
+         tiếp không thấy. Không tăng polling nền. */
       const mineStatusById = new Map();
+      const mineStatusSourceById = new Map();
+      const missingClaims77 = myClaims.filter(c => !poolCardById.has(Number(c.orderId)));
+      for (let i = 0; i < missingClaims77.length; i += 5) {
+        await Promise.all(missingClaims77.slice(i, i + 5).map(async c => {
+          const direct = await shipClaimDirectCard(c, apiKey).catch(() => null);
+          if (!direct) return;
+          poolCardById.set(Number(c.orderId), direct);
+          mineStatusById.set(Number(c.orderId), Number(direct.status));
+          mineStatusSourceById.set(Number(c.orderId), 'direct-pos');
+        }));
+      }
       if (myClaims.some(c => !poolCardById.has(Number(c.orderId)))) {
         try {
           const snap69 = await Promise.race([shipPosStatusSnapshot(false),
             new Promise(r => setTimeout(() => r(null), 2500))]);
           for (const r of (snap69 && snap69.orders) || [])
-            if ([POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED].includes(Number(r.status)))
+            if ([POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED].includes(Number(r.status))
+                && !mineStatusById.has(Number(r.id))) {
               mineStatusById.set(Number(r.id), Number(r.status));
+              mineStatusSourceById.set(Number(r.id), 'status-snapshot');
+            }
         } catch (e) { console.error('[ship-pos] bù trạng thái đơn đang giữ lỗi, giữ snapshot:', e.message); }
       }
       for (const c of myClaims) {
@@ -36348,14 +36411,15 @@ async function adminRevFlows(tk) {
             mineCards.push({ ...snap, status: knownStatus69,
               statusName: POS_STATUS_LABELS[knownStatus69],
               claimedAt: c.at, claimedBy: { id: c.shipId, name: c.shipName }, posQueue });
-          } else if ([POS_ST_PACKING, POS_ST_WAITING].includes(Number(c.holdFromStatus))) {
-            /* v70: claim hố chờ/giữ từ POS 8/9 nhưng thẻ hồ hụt do
-               cache/delta thì giữ đúng trạng thái chờ Kho đã biết
-               lúc nhận, không báo sai trạng thái và không mở kết quả. */
-            const holdStatus70 = Number(c.holdFromStatus);
-            mineCards.push({ ...snap, status: holdStatus70,
-              statusName: POS_STATUS_LABELS[holdStatus70], resultReady: false,
-              claimedAt: c.at, claimedBy: { id: c.shipId, name: c.shipName }, posQueue });
+          } else if (mineStatusById.has(Number(c.orderId))) {
+            /* Đọc trực tiếp thấy trạng thái ngoài 8/9/2: hiện đúng
+               trạng thái POS đó, không suy về lúc giữ và không mở
+               kết quả. Claim vẫn giữ để Ship/Vận đơn xử lí. */
+            const directStatus77 = Number(mineStatusById.get(Number(c.orderId)));
+            mineCards.push({ ...snap, status: directStatus77,
+              statusName: POS_STATUS_LABELS[directStatus77] || 'Trạng thái không đúng, liên hệ Kho.',
+              resultReady: false, claimedAt: c.at,
+              claimedBy: { id: c.shipId, name: c.shipName }, posQueue });
           } else {
             /* Snapshot cũ có thể ghi 8/9; đơn đã rời hồ quét 8/9/2
                và snapshot trạng thái cũng không biết thì không
@@ -36540,6 +36604,8 @@ async function adminRevFlows(tk) {
         commonWaitingIds: waitingCompact.map(o => Number(o.id)).slice(0, 50),
         vandonWaitIds: mineToday.filter(o => o.claimMethod === 'vandon-wait').map(o => Number(o.id)).slice(0, 50),
         mineIds: mineToday.map(o => Number(o.id)).slice(0, 50),
+        mineStatusById: Object.fromEntries(mineToday.map(o => [Number(o.id), o.status == null ? null : Number(o.status)])),
+        mineStatusSourceById: Object.fromEntries(mineStatusSourceById),
         exceptionIds: exceptionCards.map(o => Number(o.id)).slice(0, 50),
         noteHiddenIds: [...noteHiddenIds].slice(0, 50),
         claimedIds: Object.values(commonClaims).filter(c => Number(c.shopId) === shopId).map(c => Number(c.orderId)).slice(0, 50),
