@@ -426,8 +426,11 @@
           job.signalRunning=false;job.signalDone=true;
           if(!current())return true;
           if(j&&j.proofAt)o.proofAt=j.proofAt;
-          if(job.wasVandonWait){o.claimMethod="reserve";o.proofRequired=false;
-            o.resultReady=Number(o.posStatusCode)===2;}
+          if(j&&Number(j.posStatus))o.posStatusCode=Number(j.posStatus);
+          if(j&&j.claimMethod)o.claimMethod=j.claimMethod;
+          o.photo=true;o.picked=true;o.proofRequired=false;
+          o.resultReady=j&&typeof j.resultReady==="boolean"
+            ?j.resultReady:Number(o.posStatusCode)===2;
           if(j&&(Number(j.posStatus)===8||Number(j.posStatus)===9)
               &&typeof toast==="function")
             toast("ok",shipStatusMessage51(j.posStatus));
@@ -445,15 +448,20 @@
             return false;
           }
           job.signalFailed=true;
-          if((job.wasVandonWait||e&&e.claimMethod==="reserve")&&(e&&["vandon-wait","reserve"].indexOf(e.claimMethod)>=0
-              ||e&&["SHIP_POS_KEY_REQUIRED","SHIP_POS_KEY_INVALID","POS_WRITE_FAILED"].indexOf(e.code)>=0)){
+          if(e&&["SHIP_POS_KEY_REQUIRED","SHIP_POS_KEY_INVALID","POS_WRITE_FAILED",
+              "SHIP_KEY_CANNOT_READ_ORDER","SHIP_KEY_WRITE_UNVERIFIED",
+              "POS_IGNORED_NOTE_WRITE","SHIP_KEY_NO_EDIT_PERMISSION",
+              "SHIP_KEY_WRITE_FAILED","CLAIM_REQUIRED","CLAIM_CHANGED",
+              "SHIPNOTE_SKIPPED_AFTER_UNCLAIM"].indexOf(e.code)>=0){
             /* Ghi POS lỗi: vẫn hố chờ, hiện lại nút Chụp ảnh. */
             o.claimMethod=job.wasVandonWait?"vandon-wait":"reserve";
             o.picked=false;o.photo=false;o.proofAt="";
             o.proofPending=false;o.proofRequired=true;o.resultReady=false;
             job.signalFailed=false; /* v70 giữ job để Thử lại ghi POS, không báo chụp xong giả */
             if(typeof toast==="function")toast("err",e.code==="SHIP_POS_KEY_REQUIRED"
-              ?"Chưa có Key POS, liên hệ quản lí.":(e.message||"Chưa ghi được POS, thử lại sau."));
+              ?"Chưa có Key POS, liên hệ quản lí."
+              :e.code==="SHIP_POS_KEY_INVALID"?"Key POS không còn hiệu lực, liên hệ quản lí."
+              :(e.message||"Chưa ghi được POS, thử lại sau."));
             render();renderUnsentBadge();return false;
           }
           if(e&&e.code==="SHIP_POS_KEY_REQUIRED"){
@@ -462,9 +470,10 @@
             finishJob();return false;
           }
           job.connectionLost=true;
-          o.proofPending=true;o.resultReady=Number(o.posStatusCode)===2;
-          if(typeof toast==="function")toast("err","Chưa ghi được ảnh đơn "+code+", thử lại sau.");
-          finishJob();
+          o.picked=false;o.photo=false;o.proofAt="";
+          o.proofPending=false;o.proofRequired=true;o.resultReady=false;
+          if(typeof toast==="function")toast("err",(e&&e.message)||("Chưa ghi được ảnh đơn "+code+", thử lại sau."));
+          render();renderUnsentBadge();
           return false;
         });
       return job.signal;
