@@ -710,7 +710,10 @@
       notifyClaimError(id,new Error("Đơn đang được Ship "+old.ship+" giữ."));
       return Promise.resolve(false);
     }
-    if(old&&!old.ship&&old.stage!=="dong"&&old.stage!=="cho"){
+    /* v103 June: quét POS 8/9 vào thẳng Đơn của tôi luôn; stage
+       thẻ cũ lệch mã POS 8/9 không chặn quét, máy chủ chốt POS thật. */
+    if(old&&!old.ship&&old.stage!=="dong"&&old.stage!=="cho"
+        &&[8,9].indexOf(Number(old.posStatusCode))<0){
       var wrongErr=new Error(Number(old.posStatusCode)===2?"Đơn không còn ở Đơn chờ lấy.":shipStatusMessage51(old.posStatusCode));wrongErr.code="ORDER_OTHER_STATUS";wrongErr.posStatus=Number(old.posStatusCode)||null;
       notifyClaimError(id,wrongErr);
       return Promise.resolve(false);
@@ -732,6 +735,10 @@
             typeof MY_SHIP!=="undefined"?MY_SHIP:""),old);
           card.receive=reserve?"hold":"qr";
           if(reserve&&(j.proofRequired||(j.order&&j.order.proofRequired))){card.proofRequired=true;card.resultReady=false;card.picked=false;}
+          /* v103 June: quét 8 Đang đóng/9 Chờ chuyển vào thẳng
+             Đơn của tôi luôn; chỉ POS 2 Đã gửi hàng mới xác nhận
+             được (8 Chờ đóng hàng, 9 Liên hệ Kho chuyển Đã gửi). */
+          card.mine=true;card.flow="mine";card.dispatchOnly=false;
           if(!reserve){card.claimMethod="scan";card.picked=true;card.proofRequired=false;card.proofAttachRequired=false;card.resultReady=card.posStatusCode===2;}
           var found=false;
           state.orders=(state.orders||[]).map(function(o){

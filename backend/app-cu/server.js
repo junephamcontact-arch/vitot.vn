@@ -37596,7 +37596,7 @@ async function adminRevFlows(tk) {
           return send(res, 502, { error: 'Chưa giữ được, thử lại.', code: (posNote&&posNote.code)||'POS_WRITE_FAILED' });
         }
         shipUnclaimForget(shopId, orderId);
-        return send(res, 200, { ok: true, already: wasPicked, picked: shipClaimPicked(cur), pickedAt, ...posNotePub(posNote, card), ...shipClaimPubFields(cur, card.status), order: { ...card, claimedAt: cur.at, claimedBy: { id: cur.shipId, name: cur.shipName }, holdFromStatus: cur.holdFromStatus, pickedAt, holdStage: shipClaimStage(cur), ...shipClaimPubFields(cur, card.status) } });
+        return send(res, 200, { ok: true, already: wasPicked, picked: shipClaimPicked(cur), pickedAt, ...posNotePub(posNote, card), ...shipClaimPubFields(cur, card.status), order: { ...card, claimedAt: cur.at, claimedBy: { id: cur.shipId, name: cur.shipName }, holdFromStatus: cur.holdFromStatus, pickedAt, holdStage: shipClaimStage(cur), flow: 'mine', mine: true, ...shipClaimPubFields(cur, card.status) } });
       }
       const at = new Date().toISOString();
       /* seq: đơn mới nhận vào CUỐI danh sách đang giao của ship (sau
@@ -37631,7 +37631,7 @@ async function adminRevFlows(tk) {
             }
             shipUnclaimForget(shopId, orderId);
           }
-          return send(res, 200, { ok: true, already: shipClaimPicked(holder), picked: shipClaimPicked(holder), pickedAt: racePickedAt, ...posNotePub(racePosNote, card), ...shipClaimPubFields(holder, card.status), order: { ...card, claimedAt: holder.at, claimedBy: { id: holder.shipId, name: holder.shipName }, holdFromStatus: holder.holdFromStatus, pickedAt: racePickedAt, holdStage: shipClaimStage(holder), ...shipClaimPubFields(holder, card.status) } });
+          return send(res, 200, { ok: true, already: shipClaimPicked(holder), picked: shipClaimPicked(holder), pickedAt: racePickedAt, ...posNotePub(racePosNote, card), ...shipClaimPubFields(holder, card.status), order: { ...card, claimedAt: holder.at, claimedBy: { id: holder.shipId, name: holder.shipName }, holdFromStatus: holder.holdFromStatus, pickedAt: racePickedAt, holdStage: shipClaimStage(holder), flow: 'mine', mine: true, ...shipClaimPubFields(holder, card.status) } });
         }
         return send(res, 409, {
           error: `Đơn này ship ${holder ? holder.shipName : 'khác'} đã nhận lúc ${holder ? fmtClaimTime(holder.at) : ''}.`,
@@ -37658,7 +37658,7 @@ async function adminRevFlows(tk) {
       shipUnclaimForget(shopId, orderId);
       if (!reserveOnly) await shipNotifyKhoToShipped({ orderId, shipName: user.name, posStatus: Number(card.status), action: 'quét cầm hàng' });
       audit(req, user, reserveOnly ? 'Ship POS — giữ đơn chờ ảnh bằng chứng' : 'Ship POS — quét trực tiếp nhận hàng', `Đơn ${orderId} (shop ${shopId}): ${user.name} ${reserveOnly ? 'giữ bằng nút từ ' + posStatusLabel(card) + ' — đã ghi thông tin ship vào ghi chú nội bộ POS trực tiếp, chụp ảnh rồi báo Kho chuyển Đã gửi hàng' : 'quét cầm hàng khi POS ' + posStatusLabel(card) + ' — đã ghi ghi chú POS trực tiếp + báo Kho chuyển Đã gửi hàng, chưa mở kết quả/ví tới POS 2'}`);
-      return send(res, 200, { ok: true, picked: !reserveOnly, pickedAt, claimMethod, proofRequired: false, resultReady: Number(card.status)===POS_ST_SHIPPED, proofPhotoId: null, proofAt: '', posQueue: '', ...posNotePub(posNote, card), order: { ...card, claimedAt: at, claimedBy: { id: user.id, name: user.name }, holdFromStatus: Number(card.status), pickedAt, holdStage: reserveOnly ? 'reserved' : 'picked', claimMethod, proofRequired: false, resultReady: Number(card.status)===POS_ST_SHIPPED, proofPhotoId: null, proofAt: '', posQueue: '' } });
+      return send(res, 200, { ok: true, picked: !reserveOnly, pickedAt, claimMethod, proofRequired: false, resultReady: Number(card.status)===POS_ST_SHIPPED, proofPhotoId: null, proofAt: '', posQueue: '', ...posNotePub(posNote, card), order: { ...card, claimedAt: at, claimedBy: { id: user.id, name: user.name }, holdFromStatus: Number(card.status), pickedAt, holdStage: reserveOnly ? 'reserved' : 'picked', flow: 'mine', mine: true, claimMethod, proofRequired: false, resultReady: Number(card.status)===POS_ST_SHIPPED, /* v103 quét 8/9 vào Đơn của tôi, chỉ POS 2 xác nhận */ proofPhotoId: null, proofAt: '', posQueue: '' } });
     } catch (e) {
       /* v18: lỗi kết nối POS → lỗi ngắn, không giữ ngoại tuyến/hàng chờ. */
       if (isPosConnError(e)) {
