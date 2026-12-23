@@ -17182,7 +17182,9 @@ const shipPosPoolCache = new Map();
    Giữa hai lượt đối chiếu đầy đủ (5 phút) chỉ kéo đơn vừa cập nhật
    rồi gộp vào đệm; đơn rời 8/9/2 được lượt đầy đủ + delta trạng thái dọn. */
 function shipPoolSignature(cards) {
-  return (cards || []).map(c => [c.id, c.status, c.internalNote || '', c.cod].join(':')).join('|');
+  return (cards || []).map(c => [c.id, c.status, c.internalNote || '',
+    c.internalNoteKnown === false ? 'note?' : 'note', c.partnerPresent ? 'partner' : '',
+    c.partnerName || '', c.sourceName || '', c.marketplace ? 'marketplace' : '', c.cod].join(':')).join('|');
 }
 function fetchShipPosOrdersCachedStale(apiKey, shopId, status, force, maxPages) {
   const st = Number(status) || POS_ST_WAITING;
@@ -17203,7 +17205,12 @@ function fetchShipPosOrdersCachedStale(apiKey, shopId, status, force, maxPages) 
     return Promise.reject(hit.lastError || new Error('POS chưa phản hồi, đang giãn nhịp thử lại.'));
   }
   const incremental = !!(prev && force !== 2 && prev.fullAt && Date.now() - prev.fullAt < 5 * 60 * 1000);
-  const sinceSec = incremental ? Math.floor(prev.at / 1000) - 120 : 0;
+  /* v68: cửa sổ incremental tính từ lần đối chiếu ĐẦY ĐỦ gần nhất,
+     không từ lượt cache cuối. Đơn không ghi chú (252579/252578)
+     cập nhật trước lượt cache cuối nhưng chưa từng vào cache từng
+     bị loại khỏi mọi lượt incremental tới mốc full 5 phút. Mở lại
+     tối đa 5 phút + 120 giây chồng lấn, vẫn một lượt POS dùng chung. */
+  const sinceSec = incremental ? Math.floor(prev.fullAt / 1000) - 120 : 0;
   const promise = fetchShipPosOrders(apiKey, shopId, st,
     { maxPages, fresh: !!force, sinceSec }).then(fetched => {
     const at = Date.now();
@@ -17256,7 +17263,12 @@ function isMarketplaceCard(o) {
 async function fetchShipPoolOrdersCachedStale(apiKey, shopId, status, force, maxPages) {
   const st = Number(status) || POS_ST_WAITING;
   const readerKey = shipPoolReaderKey();
-  const keys = [readerKey || apiKey].filter(Boolean); /* v25: MỘT key đọc hồ của một Ship dùng chung 5 máy, không kéo theo từng Ship */
+  /* v68: key đọc hồ là đường chính dùng chung; nếu Ship đang xem có
+     key riêng khác key đọc hồ thì gộp thêm đúng key của người xem
+     (đệm riêng theo key) để đơn partner rỗng/không ghi chú mà key
+     đọc hồ không thấy vẫn hiện cho Ship đó. Admin/Vận đơn apiKey =
+     key đọc hồ nên vẫn một lượt. Không dùng key Admin/chung. */
+  const keys = [...new Set([readerKey, apiKey].filter(Boolean))];
   const settled = await Promise.allSettled(keys.map(k => fetchShipPosOrdersCachedStale(k, shopId, st, force, maxPages)));
   const byId = new Map();
   let stale = false, staleAt = null, firstErr = null, okCount = 0, freshOk = 0;
@@ -17544,7 +17556,7 @@ async function shipPosStatusSnapshot(force) {
     const pool = await fetchShipStatusList(apiKey, shopId,
       [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED],
       { maxPages:50, sinceSec: incremental
-        ? Math.floor(shipStatusSnapshotCache.at / 1000) - 120 : 0 });
+        ? Math.floor(shipStatusSnapshotCache.fullAt / 1000) - 120 : 0 }); /* v68 như hồ thẻ: không bỏ sót đơn cập nhật trước lượt cache cuối */
     const byId = new Map(incremental
       ? (prevSnap.orders || []).map(r => [r.id, r]) : []);
     for (const r of pool.rows) byId.set(r.id, r);
@@ -18683,27 +18695,21 @@ function shipShipnoteLineOf(shipId, fallbackName) {
 }
 const SHIPNOTE_UNCLAIMED_LINE = 'Đã hủy giữ';
 function shipNoteIsUnclaimedLine(l) { return /^Đã hủy giữ(\s+\d{1,2}:\d{2})?$/.test(String(l || '').replace(/\r$/, '').trim()); }
-/* v67 sửa ẩn oan v64: ghi chú nội bộ thường (vd "chú", giờ giao)
-   KHÔNG phải dấu đã có ship — đơn partner rỗng vẫn phải hiện hồ
-   chung để Ship nhận. Chỉ ẩn khi ghi chú cho thấy đã phân công:
-   dòng Ship đang giữ, dòng SĐT đứng riêng, hoặc "book <SĐT>".
-   Đã hủy giữ không còn dòng Ship -> quay hồ chung. Note chưa đọc
-   được không ẩn oan. Đơn đã có đối tác giao hàng trên POS cũng
-   ẩn hồ chung ở endpoint (đã book ngoài/đã phân công), trừ đúng
-   chủ claim/hố chờ vẫn ở Đơn của tôi. */
+/* v68 June chốt 23/12/2026: KHÔNG có ghi chú nội bộ mới hiện hồ
+   chung Ship. Mọi ghi chú nội bộ không rỗng đều ẩn khỏi 2 tab chung,
+   kể cả ghi chú thường như "chú". Ngoại lệ duy nhất: đã có dòng
+   "Đã hủy giữ" và không còn dòng Ship đang giữ thì đơn quay hồ
+   chung. Ship đúng người/hố chờ Vận đơn vẫn ở Đơn của tôi vì mine
+   dựng từ claim, không qua lọc hồ chung này. Note chưa đọc được
+   (thiếu trường note) không ẩn oan. Đơn đã có đối tác giao hàng
+   cũng ẩn hồ chung ở endpoint, trừ đúng chủ claim/hố chờ. */
 function shipInternalNoteHidesCommon(card) {
   if (!card || card.internalNoteKnown === false || typeof card.internalNote !== 'string') return false;
   const lines = String(card.internalNote || '').split('\n').map(x => x.replace(/\r$/, '').trim()).filter(Boolean);
   if (!lines.length) return false;
-  if (lines.some(line => /^Ship\s*:?\s+.+/i.test(line) && !shipNoteIsUnclaimedLine(line))) return true;
-  const phoneOnly = line => {
-    if (!/^(?:\+?84|0)[\s.\-]?\d{3}[\s.\-]?\d{3}[\s.\-]?\d{3,4}$/.test(line)) return false;
-    const d = line.replace(/\D/g, '').replace(/^84(?=\d{9}$)/, '0');
-    return /^0\d{9}$/.test(d);
-  };
-  if (lines.some(phoneOnly)) return true;
-  if (lines.some(line => /^book\b.*(?:\+?84|0)\d[\d\s.\-]{7,}\d$/i.test(line))) return true;
-  return false;
+  const hasShipLine = lines.some(line => /^Ship\s*:?\s+.+/i.test(line) && !shipNoteIsUnclaimedLine(line));
+  if (!hasShipLine && lines.some(shipNoteIsUnclaimedLine)) return false;
+  return true;
 }
 function shipNoteUnclaimedLineNow(at) { const d = at ? new Date(at) : new Date(); const hh = String((d.getUTCHours() + 7) % 24).padStart(2, '0'); const mm = String(d.getUTCMinutes()).padStart(2, '0'); return SHIPNOTE_UNCLAIMED_LINE + ' ' + hh + ':' + mm; }
 /* .32: dòng TÊN-ONLY của ship (dạng dòng .31 đã ghi khi hồ sơ
@@ -36118,9 +36124,10 @@ async function adminRevFlows(tk) {
         if (info.owner && shipUnclaimRemembered(shopId, orderId, info.owner.id)) continue;
         noteHiddenIds.add(Number(orderId));
       }
-      /* v67: chỉ ghi chú phân công ship / đơn đã có đối tác mới
-         ẩn hồ chung 8/9; ghi chú thường vẫn hiện. Đúng chủ/hố
-         chờ vẫn mine vì mine dựng từ claim, không qua lọc này. */
+      /* v68 June chốt: chỉ đơn KHÔNG ghi chú nội bộ mới hiện hồ
+         chung 8/9; mọi ghi chú không rỗng (kể cả "chú") đều ẩn.
+         Đúng chủ/hố chờ vẫn mine vì mine dựng từ claim, không qua
+         lọc này. Đã hủy giữ không còn dòng Ship quay hồ chung. */
       const noteNonEmptyIds = [];
       const partnerHiddenIds = [];
       for (const card of [...waiting, ...packingAll]) {
@@ -36337,6 +36344,12 @@ async function adminRevFlows(tk) {
         noteExternalIds: [...noteOwnerByOrder].filter(([, v]) => v.external).map(([id]) => id).slice(0, 50),
         noteNonEmptyIds: noteNonEmptyIds.slice(0, 50),
         partnerHiddenIds: partnerHiddenIds.slice(0, 50),
+        rawWaitingIds: waiting.map(o => Number(o.id)).filter(Boolean).slice(0, 50),
+        rawPackingIds: packingAll.map(o => Number(o.id)).filter(Boolean).slice(0, 50),
+        emptyNoteIds: [...waiting, ...packingAll]
+          .filter(o => o.internalNoteKnown !== false && !String(o.internalNote || '').trim())
+          .map(o => Number(o.id)).filter(Boolean).slice(0, 50),
+        noteHiddenIds: [...noteHiddenIds].slice(0, 50),
         shippedScanned: shippedAll.length
       }; /* v70 diag theo claim cuối, Admin phân biệt ẩn do claim/kết quả/key không thấy */
       const packing = packingAll

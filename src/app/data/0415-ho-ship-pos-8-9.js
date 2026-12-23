@@ -14,7 +14,7 @@
      rồi gộp vào bản đầy đủ, apply như cũ (giữ cuộn/thẻ, sig
      chống render thừa). Delta lỗi/thiếu bản nền → bỏ rev, lượt
      sau tải đầy đủ. fresh=2 tay bấm luôn tải đầy đủ. */
-  var poolRev="",poolRevOwner="",lastFullLists=null;
+  var poolRev="",poolRevOwner="",lastFullLists=null,deltaMismatch=false;
   function mergeDeltaList(oldList,d){
     if(!Array.isArray(oldList)||!d||!Array.isArray(d.upsert)
         ||!Array.isArray(d.remove))return null;
@@ -300,7 +300,7 @@
             okDelta=false;
         });
       }
-      if(!okDelta){poolRev="";poolRevOwner="";lastFullLists=null;return false;}
+      if(!okDelta){poolRev="";poolRevOwner="";lastFullLists=null;deltaMismatch=true;return false;} /* v68 delta lệch: tải đầy đủ ngay ở load */
       j=Object.assign({},j,merged);
       delete j.delta;delete j.deltaLists;
     }
@@ -500,6 +500,8 @@
         return false;
       }).then(function(ok){
         busy=false;inFlight=null;
+        if(!ok&&deltaMismatch&&!force){deltaMismatch=false;return load(true,true);} /* v68 không chờ retry, đơn không note hiện ngay lượt đầy đủ */
+        deltaMismatch=false;
         if(ok)retryDelay=5000;
         if(pendingFresh){pendingFresh=false;return load(true);}
         /* POS/mạng lỗi: thử lại giãn dần 5→60 giây, tab ẩn thì
