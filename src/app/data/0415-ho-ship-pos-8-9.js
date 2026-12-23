@@ -235,6 +235,8 @@
       items:items,total:o.cod==null?null:Number(o.cod),
       cod:o.cod==null?null:Number(o.cod),
       fee:o.partnerFee==null?(o.fee==null?null:Number(o.fee)):Number(o.partnerFee),
+      shippingFee:o.shippingFee==null?null:Number(o.shippingFee),
+      partnerFee:o.partnerFee==null?(o.fee==null?null:Number(o.fee)):Number(o.partnerFee),
       /* v2.201226.5: stage theo POS thật; điều kiện mở 4 nút theo
          hình thức nhận: quét trực tiếp ở 9 mở ngay, Giữ đơn phải
          chụp/lưu ảnh xong mới mở. */
@@ -786,7 +788,7 @@
         var card=(state.orders||[]).filter(function(o){
           return Number(String(o.code||"").replace(/\D/g,""))===id;})[0];
         var lagT0=Date.now();
-        var job=window.vitotApiFetch("/api/legacy/ship-pos/unclaim",{orderId:id})
+        var job=window.vitotApiFetch("/api/legacy/ship-pos/unclaim",{orderId:id,posStatusCode:Number(old.posStatusCode)||0})
         .then(function(j){
           if(window.vitotShipLag)window.vitotShipLag("unclaim",Date.now()-lagT0,true);
           loadTombs();

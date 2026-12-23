@@ -186,7 +186,7 @@
       "Xác nhận",function(){
         shipResultRecordNow(o,code,label,"",o.cod,
           "/api/legacy/ship-pos/confirm",
-          {orderId:Number(code),buttonShown:true,posStatusCode:Number(o.posStatusCode)||0});
+          {orderId:Number(code),posStatusCode:Number(o.posStatusCode)||0,cod:o.cod==null?null:Number(o.cod),shippingFee:o.shippingFee==null?null:Number(o.shippingFee),partnerFee:o.partnerFee==null?(o.fee==null?null:Number(o.fee)):Number(o.partnerFee)});
       });
   }
   function shipOutcome(code,label){
@@ -215,7 +215,7 @@
         }
         shipResultRecordNow(o,code,label,v.reason,codGot,
           "/api/legacy/ship-pos/outcome",
-          {orderId:Number(code),outcome:outcome,reason:v.reason,codCollected:codGot,buttonShown:true,posStatusCode:Number(o.posStatusCode)||0});
+          {orderId:Number(code),outcome:outcome,reason:v.reason,codCollected:codGot,posStatusCode:Number(o.posStatusCode)||0});
       });
   }
 
@@ -772,25 +772,20 @@
     if(!el)return;
     var act=el.getAttribute("data-act")||"";
     if(act!=="form:assign"&&act!=="dispatch-bulk-assign")return;
-    if(vandonShipsCache&&Date.now()-vandonShipsAt<60000){
-      setTimeout(annotateAssignModal,0);return;
-    }
-    e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
-    loadVandonShips(true).then(function(){
-      if(act==="dispatch-bulk-assign"){
-        if(typeof openDispatchBulkAssign==="function")openDispatchBulkAssign();
-      }else if(typeof openForm==="function"){
-        openForm("assign",el.getAttribute("data-arg")||"");
-      }
-      annotateAssignModal();
-    });
+    /* v93: mở hộp ngay, danh sách Ship bổ sung song song. */
+    setTimeout(annotateAssignModal,0);
+    if(!(vandonShipsCache&&Date.now()-vandonShipsAt<60000))
+      loadVandonShips(true).then(annotateAssignModal).catch(function(){});
   },true);
+  var vandonAssignLocks={};
   function vandonAssign(ids,shipName,prevShip){
     var clean=(ids||[]).map(function(x){
       return Number(String(x).replace(/\D/g,""));})
       .filter(function(n){return /^\d{6}$/.test(String(n));});
     if(!clean.length){toast("err","Chưa chọn đơn POS mã 6 số nào để gán");return Promise.resolve(false);}
     if(!shipName){toast("err","Chưa chọn ship nhận đơn");return Promise.resolve(false);}
+    var assignLockKey=clean.join(",")+"|"+shipName+"|"+(prevShip||"");
+    if(vandonAssignLocks[assignLockKey])return vandonAssignLocks[assignLockKey];
     var doAssign=function(){
       return api("/api/legacy/vandon/assign",
         {orderIds:clean,shipName:shipName});
@@ -807,9 +802,9 @@
       /* Đổi ship: gỡ claim cũ trước (Vận đơn/Admin gỡ hộ được),
          rồi gán nguyên tử cho ship mới. Gán không được thì đơn
          quay về hồ chung và báo rõ, không hiện gán giả. */
-      chain=api("/api/legacy/ship-pos/unclaim",{orderId:clean[0]});
+      chain=api("/api/legacy/ship-pos/unclaim",{orderId:clean[0],posStatusCode:current90?Number(current90.posStatusCode)||0:0});
     }
-    return chain.then(doAssign).then(function(j){
+    var assignJob=chain.then(doAssign).then(function(j){
       var assigned=(j&&j.assigned)||[],skipped=(j&&j.skipped)||[];
       assigned.forEach(function(id){
         if(state.dispatchSelected)delete state.dispatchSelected[String(id)];
@@ -832,14 +827,18 @@
         :"Chưa gán được đơn cho "+shipName);
       reloadAll("ship");render();
       return false;
-    });
+    }).then(function(done){delete vandonAssignLocks[assignLockKey];return done;});
+    vandonAssignLocks[assignLockKey]=assignJob;
+    return assignJob;
   }
+  var vandonUnassignLocks={};
   function vandonUnassign(code){
     var o=(typeof findOrder==="function")?findOrder(code):null;
     if(!o||!o.ship){toast("err","Đơn "+code+" hiện không có ship nào đang giữ");return;}
     if(Number(o.posStatusCode)===2||o.stage==="sent"){
       toast("err","Trạng thái Đã gửi hàng không hủy giữ được.");return;
     }
+    if(vandonUnassignLocks[code])return;
     var prev=o.ship;
     openModal("Hủy gán đơn "+o.code+"?",
       "Đơn sẽ rời Đơn của tôi của "+prev+" và quay về hồ "
@@ -850,8 +849,9 @@
       "Hủy gán",function(){
         var ok=document.getElementById("modalOk");
         if(ok){ok.disabled=true;ok.textContent="Đang hủy gán…";}
+        vandonUnassignLocks[code]=true;
         api("/api/legacy/ship-pos/unclaim",
-          {orderId:Number(String(o.code).replace(/\D/g,""))})
+          {orderId:Number(String(o.code).replace(/\D/g,"")),posStatusCode:Number(o.posStatusCode)||0})
         .then(function(j){
           var oid=String(o.code).replace(/\D/g,"");
           window.__vtShipUnclaimedIds=window.__vtShipUnclaimedIds||{};
@@ -870,7 +870,8 @@
             toast("warn","Đã hủy gán đơn "+o.code+" của "+prev+" — ghi chú POS đang cập nhật, app tự thử lại.");
           reloadAll("ship");render();
         }).catch(function(e){
-          closeModal();err(e,"Chưa hủy gán được đơn "+o.code);
+          delete vandonUnassignLocks[code];
+          closeModal();err(e,"Chưa hủy gán được đơn "+o.code+" — thử lại");
           reloadAll("ship");render();
         });
       });
