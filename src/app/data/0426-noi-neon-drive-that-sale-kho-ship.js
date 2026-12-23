@@ -132,8 +132,10 @@
     else if(typeof reloadAll==="function")reloadAll("ship");
   }
   function shipResultError(code,e){
+    /* v95: lỗi xác nhận phải đóng modal trước toast; modal phủ
+       toàn màn hình còn mở sẽ chặn tab Đơn của tôi phía sau. */
+    if(typeof closeModal==="function")closeModal();
     if(e&&e.code==="POS_CANCELED_DELETED"){
-      if(typeof closeModal==="function")closeModal();
       shipTerminalRemove79(code,e.posStatus!=null?e.posStatus:(e.body&&e.body.posStatus));
       return;
     }
