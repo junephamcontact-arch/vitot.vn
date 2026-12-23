@@ -545,8 +545,9 @@
 
   function shipStatusMessage51(pos){
     pos=Number(pos)||0;
-    if(pos===8)return "Trạng thái không đúng, liên hệ Kho.";
-    if(pos===9)return "Trạng thái không đúng, liên hệ Kho.";
+    if(pos===8)return "Chờ đóng hàng xong.";
+    if(pos===9)return "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.";
+    if(pos===2)return "Đã gửi hàng.";
     return "Trạng thái không đúng, liên hệ Kho.";
   }
   function notifyClaimError(code,e){
@@ -813,7 +814,7 @@
       (state.orders||[]).forEach(function(x){
         if(Number(String(x.code||"").replace(/\D/g,""))!==id)return;
         found=true;
-        if(st!=null&&Number(x.posStatusCode)!==st){x.posStatusCode=st;x.state=o.statusName||x.state;
+        if(st!=null&&Number(x.posStatusCode)!==st){x.posStatusCode=st;x.state=stateLabelVi(st,st===8?"dong":st===9?"cho":st===2?"sent":x.stage,o.statusName); /* v70 delta không mang nhãn sai */
           x.stage=st===8?"dong":st===9?"cho":st===2?"sent":x.stage;
           x.posStatus=([8,9,2].indexOf(st)<0?(o.statusName||""):"");
           x.resultReady=st===2&&x.claimMethod!=="vandon-wait";if(x.claimMethod==="vandon-wait")x.proofRequired=true;changed=true;}

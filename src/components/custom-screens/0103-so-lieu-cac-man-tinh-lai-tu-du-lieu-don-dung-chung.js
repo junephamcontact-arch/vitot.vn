@@ -1087,16 +1087,17 @@ function shipCard(o,idx,total){
        hàng; chụp xong máy chủ mới ghi POS bằng key Ship. */
     h+=actBtn(["Chụp ảnh","ship-confirm-photo",o.code,"primary","camera"],true);
   }
-  else if(Number(o.posStatusCode)===8){
-    h+='<button type="button" class="btn gray" disabled>Trạng thái không đúng, liên hệ Kho.</button>';
-  }
-  else if(o.posStatus){
-    h+='<button type="button" class="btn gray" disabled>Trạng thái không đúng, liên hệ Kho.</button>';
-  }
   else if(window.vitotShipProofRequired&&window.vitotShipProofRequired(o)){
+    /* v70 reserve POS 8/9 chưa chụp luôn hiện Chụp ảnh trước nhãn chờ Kho. */
     h+=actBtn(["Chụp ảnh","ship-confirm-photo",o.code,"primary","camera"],true);
   }
+  else if(Number(o.posStatusCode)===8){
+    h+='<button type="button" class="btn gray" disabled>Chờ đóng hàng xong.</button>';
+  }
   else if(mine&&Number(o.posStatusCode)===9){
+    h+='<button type="button" class="btn gray" disabled>Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.</button>';
+  }
+  else if(o.posStatus){
     h+='<button type="button" class="btn gray" disabled>Trạng thái không đúng, liên hệ Kho.</button>';
   }
   return h+'</div></div>';

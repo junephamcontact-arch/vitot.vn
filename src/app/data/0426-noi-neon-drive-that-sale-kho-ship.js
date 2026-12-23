@@ -94,8 +94,9 @@
      chỉ lỗi dứt khoát 400/403/404/409 mới hoàn tác thẻ. */
   function shipStatusMessage51(pos){
     pos=Number(pos)||0;
-    if(pos===8)return "Trạng thái không đúng, liên hệ Kho.";
-    if(pos===9)return "Trạng thái không đúng, liên hệ Kho.";
+    if(pos===8)return "Chờ đóng hàng xong.";
+    if(pos===9)return "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.";
+    if(pos===2)return "Đã gửi hàng.";
     return "Trạng thái không đúng, liên hệ Kho.";
   }
   /* v18 June chốt 13:59 22/12/2026 BỎ hàng chờ ghi Ship: bấm
@@ -446,14 +447,16 @@
             return false;
           }
           job.signalFailed=true;
-          if(job.wasVandonWait&&(e&&e.claimMethod==="vandon-wait"
+          if((job.wasVandonWait||e&&e.claimMethod==="reserve")&&(e&&["vandon-wait","reserve"].indexOf(e.claimMethod)>=0
               ||e&&["SHIP_POS_KEY_REQUIRED","SHIP_POS_KEY_INVALID","POS_WRITE_FAILED"].indexOf(e.code)>=0)){
             /* Ghi POS lỗi: vẫn hố chờ, hiện lại nút Chụp ảnh. */
-            o.claimMethod="vandon-wait";o.picked=false;o.photo=false;
+            o.claimMethod=job.wasVandonWait?"vandon-wait":"reserve";
+            o.picked=false;o.photo=false;o.proofAt="";
             o.proofPending=false;o.proofRequired=true;o.resultReady=false;
+            job.signalFailed=false; /* v70 giữ job để Thử lại ghi POS, không báo chụp xong giả */
             if(typeof toast==="function")toast("err",e.code==="SHIP_POS_KEY_REQUIRED"
               ?"Chưa có Key POS, liên hệ quản lí.":(e.message||"Chưa ghi được POS, thử lại sau."));
-            render();finishJob();return false;
+            render();renderUnsentBadge();return false;
           }
           if(e&&e.code==="SHIP_POS_KEY_REQUIRED"){
             o.proofPending=false;
