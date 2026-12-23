@@ -18682,6 +18682,21 @@ function shipShipnoteLineOf(shipId, fallbackName) {
 }
 const SHIPNOTE_UNCLAIMED_LINE = 'Đã hủy giữ';
 function shipNoteIsUnclaimedLine(l) { return /^Đã hủy giữ(\s+\d{1,2}:\d{2})?$/.test(String(l || '').replace(/\r$/, '').trim()); }
+/* v64 June chốt 23/12/2026: ghi chú nội bộ POS không rỗng thì
+   ẩn khỏi 2 tab hồ chung Ship (Đang đóng/Chờ chuyển), bất kể nội
+   dung ghi chú. Ngoại lệ duy nhất: dòng Đã hủy giữ và không còn
+   dòng Ship đang giữ -> quay hồ chung. Đơn đúng Ship nhà/hố chờ
+   Vận đơn vẫn ở Đơn của tôi vì mine dựng từ claim/ghi chú chủ,
+   không qua bộ lọc hồ chung này. Note chưa đọc được (unknown)
+   không kết luận ẩn oan. */
+function shipInternalNoteHidesCommon(card) {
+  if (!card || card.internalNoteKnown === false || typeof card.internalNote !== 'string') return false;
+  const lines = String(card.internalNote || '').split('\n').map(x => x.replace(/\r$/, '').trim()).filter(Boolean);
+  if (!lines.length) return false;
+  const hasActiveShipLine = lines.some(line => /^Ship\s*:?\s+.+/i.test(line) && !shipNoteIsUnclaimedLine(line));
+  if (!hasActiveShipLine && lines.some(shipNoteIsUnclaimedLine)) return false;
+  return true;
+}
 function shipNoteUnclaimedLineNow(at) { const d = at ? new Date(at) : new Date(); const hh = String((d.getUTCHours() + 7) % 24).padStart(2, '0'); const mm = String(d.getUTCMinutes()).padStart(2, '0'); return SHIPNOTE_UNCLAIMED_LINE + ' ' + hh + ':' + mm; }
 /* .32: dòng TÊN-ONLY của ship (dạng dòng .31 đã ghi khi hồ sơ
    chưa có SĐT) — ứng viên "dòng cũ" để thay/xoá khi dòng mong
@@ -36057,6 +36072,17 @@ async function adminRevFlows(tk) {
         if (info.owner && shipUnclaimRemembered(shopId, orderId, info.owner.id)) continue;
         noteHiddenIds.add(Number(orderId));
       }
+      /* v64: mọi ghi chú nội bộ không rỗng ẩn hồ chung 8/9;
+         Đã hủy giữ quay hồ, đúng chủ/hố chờ vẫn mine. */
+      const noteNonEmptyIds = [];
+      for (const card of [...waiting, ...packingAll]) {
+        if (!shipInternalNoteHidesCommon(card)) continue;
+        const oid = Number(card.id);
+        if (noteOwnerByOrder.get(oid)?.owner
+            && shipUnclaimRemembered(shopId, oid, noteOwnerByOrder.get(oid).owner.id)) continue;
+        noteHiddenIds.add(oid);
+        if (!noteNonEmptyIds.includes(oid)) noteNonEmptyIds.push(oid);
+      }
       for (const [orderId, info] of noteOwnerByOrder) {
         if (!info.owner) continue;
         if (shipUnclaimRemembered(shopId, orderId, info.owner.id)) continue; /* v18 không hồi sinh sau hủy giữ */
@@ -36257,6 +36283,7 @@ async function adminRevFlows(tk) {
         noteOwnedIds: [...noteOwnerByOrder.keys()].slice(0, 50),
         noteUnknownIds: [...noteOwnerByOrder].filter(([, v]) => !v.owner && !v.external).map(([id]) => id).slice(0, 50),
         noteExternalIds: [...noteOwnerByOrder].filter(([, v]) => v.external).map(([id]) => id).slice(0, 50),
+        noteNonEmptyIds: noteNonEmptyIds.slice(0, 50),
         shippedScanned: shippedAll.length
       }; /* v70 diag theo claim cuối, Admin phân biệt ẩn do claim/kết quả/key không thấy */
       const packing = packingAll
