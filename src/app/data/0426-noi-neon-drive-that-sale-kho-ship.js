@@ -120,15 +120,13 @@
     if(typeof toast!=="function")return;
     toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
       :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
-        ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")
-        ?shipStatusMessage51(e.posStatus||e.status)
+        ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS"||e.code==="PHOTO_REQUIRED"||e.code==="VANDON_WAIT_PHOTO_REQUIRED")
+        ?((e.code==="PHOTO_REQUIRED"||e.code==="VANDON_WAIT_PHOTO_REQUIRED")?"Chụp ảnh đơn hàng trước khi xác nhận.":shipStatusMessage51(e.posStatus||e.status))
       :"Chưa ghi được kết quả đơn "+code+", thử lại sau.");
   }
   function shipResultRecordNow(o,code,label,reason,codGot,path,body){
-    if(!o||Number(o.posStatusCode)!==2){
-      if(typeof toast==="function")toast("err",shipStatusMessage51(o&&o.posStatusCode));
-      return Promise.resolve(false);
-    }
+    /* v72 không chặn theo trạng thái đệm client; máy chủ đọc POS
+       tươi bằng Key Ship riêng và trả lỗi ngắn nếu chưa đạt. */
     if(shipResultLocks[code])return shipResultLocks[code];
     var okBtn=document.getElementById("modalOk");
     var oldText=okBtn?okBtn.textContent:"";

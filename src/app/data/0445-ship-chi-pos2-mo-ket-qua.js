@@ -22,12 +22,11 @@
         if(!o)return;
         var pos=posOf(o);
         if(pos)o.posStatusCode=pos;
-        o.resultReady=pos===2&&o.claimMethod!=="vandon-wait";
-        if(o.claimMethod==="vandon-wait"){o.proofRequired=true;o.proofAttachRequired=false;}
-        else if(pos===2){o.proofRequired=false;o.proofAttachRequired=false;}
-        else if(o.claimMethod==="reserve"&&!o.photo&&!o.proofPhotoId&&!o.proofAt) /* v70 pickedAt không thay ảnh */
-          o.proofRequired=true;
-        else o.proofRequired=false;
+        var hasProof=!!(o.proofAt||o.proofPhotoId||o.photo);
+        o.resultReady=pos===2&&o.claimMethod!=="vandon-wait"
+          &&(o.claimMethod==="scan"||hasProof);
+        o.proofRequired=(o.claimMethod==="vandon-wait"||o.claimMethod==="reserve")&&!hasProof;
+        o.proofAttachRequired=false;
       });
     }catch(e){}
   }
@@ -53,9 +52,10 @@
         normalize();
         var code=String(arg||"").split("|")[0];
         var o=(typeof findOrder==="function")?findOrder(code):null;
-        if(!o||posOf(o)!==2||o.claimMethod==="vandon-wait"){
+        if(!o||posOf(o)!==2||o.claimMethod==="vandon-wait"
+            ||(o.claimMethod==="reserve"&&!(o.proofAt||o.proofPhotoId||o.photo))){
           if(typeof toast==="function")
-            toast("err",o&&posOf(o)===8?"Chờ đóng hàng xong.":o&&posOf(o)===9?"Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.":"Trạng thái không đúng, liên hệ Kho.");
+            toast("err",o&&o.claimMethod!=="scan"&&!(o.proofAt||o.proofPhotoId||o.photo)?"Chụp ảnh đơn hàng trước khi xác nhận.":o&&posOf(o)===8?"Chờ đóng hàng xong.":o&&posOf(o)===9?"Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.":"Trạng thái không đúng, liên hệ Kho.");
           return;
         }
       }
@@ -63,28 +63,8 @@
     };
   }
 
-  /* Hàng chờ kết quả cũ trên máy: nếu lúc bấm chưa POS 2 thì
-     không tự gửi khi đơn đổi trạng thái sau này. Trả 409 để lớp
-     hàng chờ cũ dừng lượt sai và báo Ship; ví máy chủ không đổi. */
-  if(typeof window.vitotApiFetch==="function"&&!window.__vtShipPos2Fetch48){
-    window.__vtShipPos2Fetch48=true;
-    var origFetch=window.vitotApiFetch;
-    window.vitotApiFetch=function(path,body){
-      if(/\/ship-pos\/(confirm|outcome)$/.test(String(path||""))){
-        normalize();
-        var code=body&&body.orderId;
-        var o=(typeof findOrder==="function")?findOrder(code):null;
-        var pos=o?posOf(o):Number(body&&body.posStatusCode)||0;
-        if(pos!==2||(o&&o.claimMethod==="vandon-wait")){
-          var e=new Error(pos===8?"Chờ đóng hàng xong.":pos===9?"Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.":"Trạng thái không đúng, liên hệ Kho.");
-          e.status=409;e.code=pos===8||pos===9?"POS_NOT_SHIPPED":"POS_WRONG_STATUS";e.posStatus=pos;
-          return Promise.reject(e);
-        }
-        body=Object.assign({},body,{posStatusCode:2});
-      }
-      return origFetch.call(this,path,body);
-    };
-  }
+  /* v72 bỏ cổng fetch trùng: máy chủ đọc POS tươi bằng Key Ship
+     riêng lúc bấm là cổng duy nhất, client không chặn theo đệm cũ. */
 
   normalize();
   setInterval(function(){if(!document.hidden&&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow()))normalize();},15000);

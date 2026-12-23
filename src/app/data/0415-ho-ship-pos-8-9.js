@@ -223,13 +223,13 @@
       receive:o.claimMethod==="scan"?"qr":ship?"hold":"",photo:!!(o.proofPhotoId||o.proofAt),
       claimMethod:o.claimMethod||"",
       /* v26 June: ĐÃ GỬI HÀNG (2) bỏ chặn ảnh — nút đã hiện là xác nhận được. */
-      proofRequired:o.claimMethod==="vandon-wait"?true:(Number(o.status)===2?false:!!o.proofRequired),
+      proofRequired:(o.claimMethod==="vandon-wait"||o.claimMethod==="reserve")&&!(o.proofAt||o.proofPhotoId),
       proofPending:!!o.proofPending,
       /* v47 June: ảnh còn chờ gắn nền vẫn hiện 4 nút,
          nền lỗi/mất mạng không khóa xác nhận. */
       proofAttachRequired:false,
       proofConnectionLost:false,
-            resultReady:Number(o.status)===2&&o.claimMethod!=="vandon-wait",proofAt:o.proofAt||"",
+            resultReady:Number(o.status)===2&&o.claimMethod!=="vandon-wait"&&(o.claimMethod==="scan"||!!(o.proofAt||o.proofPhotoId)),proofAt:o.proofAt||"",
       proofPhotoId:o.proofPhotoId||"",holdStage:o.holdStage||"",
       holder:o.holder||null,infoMissing:!!o.infoMissing};
   }
@@ -253,8 +253,8 @@
       card.proofPending=true;card.photo=true;card.picked=true;
       card.proofConnectionLost=false;
       card.proofAttachRequired=false;
-      card.resultReady=card.posStatusCode===2&&card.claimMethod!=="vandon-wait";
-      card.proofRequired=card.claimMethod==="vandon-wait";
+      card.resultReady=card.posStatusCode===2&&card.claimMethod!=="vandon-wait"&&(card.claimMethod==="scan"||!!(card.proofAt||card.proofPhotoId||card.photo));
+      card.proofRequired=(card.claimMethod==="vandon-wait"||card.claimMethod==="reserve")&&!(card.proofAt||card.proofPhotoId||card.photo);
       if(!card.proofAt)card.proofAt=old.proofAt||"";
     }
     if(card.proofPhotoId){
@@ -265,12 +265,14 @@
     /* v56: quét/chụp ở POS 8/9 không mở kết quả; chỉ POS 2. */
     if(old.picked&&(old.claimMethod==="scan"||old.proofAt||old.photo||old.proofPending)
       &&(!card.ship||!old.ship||card.ship===old.ship)){
-      card.picked=true;card.resultReady=card.posStatusCode===2&&card.claimMethod!=="vandon-wait";card.proofRequired=card.claimMethod==="vandon-wait";
+      card.picked=true;card.resultReady=card.posStatusCode===2&&card.claimMethod!=="vandon-wait"&&(card.claimMethod==="scan"||!!(card.proofAt||card.proofPhotoId||card.photo));card.proofRequired=(card.claimMethod==="vandon-wait"||card.claimMethod==="reserve")&&!(card.proofAt||card.proofPhotoId||card.photo);
       if(!card.claimMethod)card.claimMethod=old.claimMethod;
     }
     if(card.claimMethod==="vandon-wait"){card.resultReady=false;card.proofRequired=true;
       if(!old.proofAt&&!old.photo){card.picked=false;card.photo=false;card.proofPending=false;}}
-    else if(card.posStatusCode===2){card.resultReady=true;card.proofRequired=false;
+    else if(card.posStatusCode===2){
+      card.resultReady=card.claimMethod==="scan"||!!(card.proofAt||card.proofPhotoId||card.photo);
+      card.proofRequired=card.claimMethod==="reserve"&&!card.resultReady;
       card.proofAttachRequired=false;card.proofConnectionLost=false;}
     if(card.resultReady)card.proofRequired=false;
     return card;
@@ -550,15 +552,20 @@
   }
   window.vitotLoadShipPool89=load;
   window.vitotApplyShipPool89=apply;
+  /* v72 một cổng client duy nhất, khớp máy chủ:
+     POS 2 + (scan cầm hàng trực tiếp hoặc đã chụp) mới mở kết quả. */
+  window.vitotShipHasProof=function(o){
+    return !!o&&!!(o.proofAt||o.proofPhotoId||o.photo);
+  };
   window.vitotShipResultReady=function(o){
     return !!o&&!!o.ship&&Number(o.posStatusCode)===2
-      &&o.claimMethod!=="vandon-wait";
+      &&o.claimMethod!=="vandon-wait"
+      &&(o.claimMethod==="scan"||window.vitotShipHasProof(o));
   };
   window.vitotShipProofRequired=function(o){
-    if(o&&o.claimMethod==="vandon-wait")return !!o.ship;
-    if(o&&Number(o.posStatusCode)===2)return false;
-    return !!o&&!!o.ship&&(o.proofRequired||o.claimMethod==="reserve")
-      &&!window.vitotShipResultReady(o);
+    return !!o&&!!o.ship
+      &&(o.claimMethod==="vandon-wait"||o.claimMethod==="reserve")
+      &&!window.vitotShipHasProof(o);
   };
 
   function shipStatusMessage51(pos){
@@ -835,7 +842,7 @@
         if(st!=null&&Number(x.posStatusCode)!==st){x.posStatusCode=st;x.state=stateLabelVi(st,st===8?"dong":st===9?"cho":st===2?"sent":x.stage,o.statusName); /* v70 delta không mang nhãn sai */
           x.stage=st===8?"dong":st===9?"cho":st===2?"sent":x.stage;
           x.posStatus=([8,9,2].indexOf(st)<0?(o.statusName||""):"");
-          x.resultReady=st===2&&x.claimMethod!=="vandon-wait";if(x.claimMethod==="vandon-wait")x.proofRequired=true;changed=true;}
+          x.resultReady=st===2&&x.claimMethod!=="vandon-wait"&&(x.claimMethod==="scan"||!!(x.proofAt||x.proofPhotoId||x.photo));x.proofRequired=(x.claimMethod==="vandon-wait"||x.claimMethod==="reserve")&&!(x.proofAt||x.proofPhotoId||x.photo);changed=true;}
       });
       if(!found&&[8,9,2].indexOf(st)>=0)changed=true;
     });
