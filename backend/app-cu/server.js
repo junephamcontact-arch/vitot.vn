@@ -17015,6 +17015,14 @@ function shipPoolClassify79(card, opts) {
     return { ...base, flow: 'dispatch-blocked', hiddenReason: 'note-owner-unknown' };
   if (noteInfo && noteInfo.owner)
     return { ...base, flow: 'mine', hiddenReason: 'note-owner' };
+  /* v83: POS đã gắn đối tác ngoài (vd 252642 partner SHIP NỘI
+     THÀNH + ghi chú "báo ck") thì Vận đơn vẫn thấy/tìm kèm lý do
+     partner-present, không tính chưa gán/gán Ship nhà, không hồ
+     chung. Partner SHIP VITOT (khối giao hàng nhà tạo sẵn) không
+     chặn. Hồ chung vẫn chỉ theo ghi chú rỗng + chưa claim. */
+  if (card && card.partnerPresent && String(card.partnerName || '').trim()
+      && !/SHIP VITOT/i.test(String(card.partnerName || '')))
+    return { ...base, flow: 'dispatch-blocked', hiddenReason: 'partner-present' };
   const common = noteKnown && note === '';
   const hiddenReason = !noteKnown ? 'note-unknown'
     : note ? 'internal-note' : '';
@@ -17855,9 +17863,15 @@ async function shipPosStatusSnapshot(force) {
       const prev = byId.get(r.id);
       const at = Date.parse(r.updatedAt || '') || 0;
       const prevAt = prev ? (Date.parse(prev.updatedAt || '') || 0) : -1;
+      /* v83: cùng mốc updated_at mà ghi chú/đối tác đổi (252642
+         gắn SHIP NỘI THÀNH) vẫn phải cập nhật, không giữ row cũ. */
       if (!prev || at > prevAt
-          || (at === prevAt && shipPosCanceledDeleted(r.status)
-              && !shipPosCanceledDeleted(prev.status)))
+          || (at === prevAt && (shipPosCanceledDeleted(r.status)
+              && !shipPosCanceledDeleted(prev.status)
+              || r.status !== prev.status
+              || r.internalNote !== prev.internalNote
+              || r.partnerName !== prev.partnerName
+              || !!r.partnerPresent !== !!prev.partnerPresent)))
         byId.set(r.id, r);
     };
     settled.forEach((res, idx) => {
@@ -35370,6 +35384,14 @@ async function adminRevFlows(tk) {
             card.status = Number(row.status);
             card.statusName = POS_STATUS_LABELS[Number(row.status)] || '';
             if (row.updatedAt) card.updatedAt = row.updatedAt;
+            if (row.internalNoteKnown) {
+              card.internalNote = String(row.internalNote || '');
+              card.internalNoteKnown = true;
+            }
+            card.partnerName = String(row.partnerName || '');
+            card.partnerPresent = !!row.partnerPresent;
+            if (row.isMarketplace) card.isMarketplace = true;
+            if (row.sourceName) card.sourceName = row.sourceName;
           }
         }
         const missing = snapshot.orders.filter(r =>
@@ -36678,6 +36700,17 @@ async function adminRevFlows(tk) {
               card.status = Number(row.status);
               card.statusName = POS_STATUS_LABELS[Number(row.status)] || row.statusName || '';
               if (row.updatedAt) card.updatedAt = row.updatedAt;
+              /* v83 snapshot hợp key mang ghi chú/đối tác mới nhất:
+                 thẻ list key đọc hồ cũ không được giữ ghi chú/đối
+                 tác cũ làm ẩn/hiện sai (252642/252645/252641). */
+              if (row.internalNoteKnown) {
+                card.internalNote = String(row.internalNote || '');
+                card.internalNoteKnown = true;
+              }
+              card.partnerName = String(row.partnerName || '');
+              card.partnerPresent = !!row.partnerPresent;
+              if (row.isMarketplace) card.isMarketplace = true;
+              if (row.sourceName) card.sourceName = row.sourceName;
             }
           }
           /* Claim/hố chờ POS 6/7 dù không còn thẻ list: dọn ngay,
@@ -36717,9 +36750,11 @@ async function adminRevFlows(tk) {
         const poolDone = await shipOutcomeOrderIds(shopId, [...waiting, ...packingAll, ...shippedAll].map(c => c.id));
         poolDoneIds = [...poolDone];
         if (poolDone.size) {
+          /* v83: kết quả cũ ở POS 8/9 không loại thẻ trước classify
+             (252645/252641 tìm Vận đơn ra 0): giữ thẻ, classify
+             flow=done/hiddenReason=outcome, Vận đơn thấy/tìm kèm
+             lý do, hồ chung/assignable loại. Chỉ quét POS 2 lọc. */
           const keepClaimed = c => !poolDone.has(Number(c.id)) || !!claims[shipPosClaimKey(shopId, c.id)];
-          waiting = waiting.filter(keepClaimed);
-          packingAll = packingAll.filter(keepClaimed);
           shippedAll = shippedAll.filter(keepClaimed);
         }
       } catch (e) { console.error('[ship-pos] lọc đơn đã có kết quả lỗi, vẫn hiện hồ:', e.message); }

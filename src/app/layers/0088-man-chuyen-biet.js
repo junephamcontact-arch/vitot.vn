@@ -97,7 +97,9 @@ function shipMonPoolSearchHTML(){
   if(!hits.length)return "";
   var rows=hits.map(function(o){
     var where=o.ship?("Đã gán "+o.ship)
-      :o.assignable===false?"Chưa gán · không gán Ship nhà"
+      :o.hiddenReason==="partner-present"?"Chưa gán · đã có đối tác ngoài"+(o.partnerName?" ("+o.partnerName+")":"")
+      :o.hiddenReason==="outcome"?"Chưa gán · đã có kết quả cũ"
+      :o.assignable===false?"Chưa gán · không gán Ship nhà"+(o.hiddenReason?" ("+o.hiddenReason+")":"")
       :o.dispatchOnly?"Chưa gán · ẩn hồ chung (có ghi chú)"
       :"Chưa gán · hồ chung Ship";
     return '<tr data-search="'+esc(o.code+" "+o.cust+" "+o.phone+" "+o.addr+" "+where)+'">'

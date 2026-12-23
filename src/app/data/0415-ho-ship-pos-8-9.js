@@ -459,7 +459,7 @@
       else if(c.posStatusCode===9)c.stage="cho";
       return c;
     }
-    var donePool=loadDoneIds();
+    var donePool=viewerKind()==="ship"?loadDoneIds():{}; /* v83 tombstone máy chỉ ẩn hồ của chính Ship; Admin/Vận đơn vẫn thấy/tìm đủ 8/9 kèm lý do */
     var pool=(j.packing||[]).filter(function(o){
         return sixDigit(o.code||o.id)&&!poolOwnerName(o)
           &&!donePool[String(o.code||o.id||"").replace(/\D/g,"")];}).map(function(o){
