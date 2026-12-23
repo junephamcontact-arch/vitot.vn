@@ -602,9 +602,8 @@
       SNAP.created=num(d.orders); SNAP.codToday=num(d.cod);
       SNAP.prepaid=num(d.prepaid);
       SNAP.moi=st("0","MỚI","Mới"); SNAP.xacNhan=st("1","ĐÃ XÁC NHẬN");
-      SNAP.dangDong=st("8","ĐANG ĐÓNG HÀNG");
-      SNAP.choChuyen=st("9","CHỜ CHUYỂN HÀNG");
-      SNAP.daGui=st("2","ĐÃ GỬI HÀNG");
+      /* v76 số Ship/Vận đơn chỉ từ state.orders (0415 sync),
+         pos.today không ghi đè dangDong/choChuyen/daGui gây lệch hồ. */
       SNAP.collectedOrders=st("16","ĐÃ THU TIỀN");
       SNAP.codUnpaidToday=Math.max(0,num(d.cod));
       SNAP.codUnpaidTodayN=num(d.orders);
@@ -797,8 +796,8 @@
       try{
         SNAP.moi=state.orders.filter(function(o){return o.stage==="moi";}).length;
         SNAP.xacNhan=state.orders.filter(function(o){return o.stage==="xac-nhan";}).length;
-        SNAP.choChuyen=state.orders.filter(function(o){return o.stage==="cho";}).length;
-        SNAP.daGui=state.orders.filter(function(o){return o.stage==="sent";}).length;
+        if(window.vitotSyncShipSnapFromState)
+          window.vitotSyncShipSnapFromState();
         SNAP.codToday=state.orders.reduce(function(s,o){return s+num(o.cod);},0);
         SNAP.codUnpaidToday=state.orders.filter(function(o){return o.stage!=="done";})
           .reduce(function(s,o){return s+num(o.cod);},0);

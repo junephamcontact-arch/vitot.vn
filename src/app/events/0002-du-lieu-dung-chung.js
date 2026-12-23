@@ -43,7 +43,7 @@ var SNAP = {
   codUnpaidToday:39964330, codUnpaidTodayN:89,
   codDeliveredUnpaid:25626782, codDeliveredUnpaidN:47,
   moi:17, moiSum:12391000, xacNhan:10, xacNhanSum:3372900,
-  dangDong:0, choChuyen:0, daGui:55, daGuiSum:21161600
+  dangDong:0, choChuyen:0, daGui:0, shipMine:0, daGuiSum:21161600 /* v76 số Ship chỉ sync từ state.orders */
 };
 /* Hiệu suất Sale tính từ báo cáo ngày (state.salePeople). */
 function snapSummaryHTML(){

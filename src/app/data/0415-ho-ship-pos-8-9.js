@@ -8,7 +8,7 @@
   /* v18: khóa thao tác theo đơn (bấm 5 lần = 1 POST), hoãn vẽ
      lại hồ khi ngón đang chạm để thẻ/nút không bị thay giữa
      chừng làm mất chạm, gộp lượt tải tươi nền tối thiểu 4 giây. */
-  var actionLocks={},pointerDownAt=0,renderDeferred=false,lastFreshAt=0;
+  var actionLocks={},lastFreshAt=0;
   /* v22 delta hồ Ship: giữ bản đầy đủ cuối + poolRev của đúng
      tài khoản; lượt sau gửi since=<poolRev> nhận upsert/remove
      rồi gộp vào bản đầy đủ, apply như cũ (giữ cuộn/thẻ, sig
@@ -37,21 +37,27 @@
   window.vitotShipMergeDeltaList=mergeDeltaList;
   window.vitotShipPoolDeltaState=function(){
     return {poolRev:poolRev,hasFull:!!lastFullLists};};
-  document.addEventListener("pointerdown",function(){pointerDownAt=Date.now();},true);
-  ["pointerup","pointercancel"].forEach(function(ev){
-    document.addEventListener(ev,function(){
-      pointerDownAt=0;
-      if(renderDeferred){renderDeferred=false;
-        setTimeout(function(){
-          if(typeof renderPreservingScroll==="function")renderPreservingScroll();
-        },60);}
-    },true);
-  });
+  /* v76 một state một render: state.orders/state.shipTab vẽ thẳng,
+     không hàng chờ render, không ảnh màn/đệm DOM quyết định thay. */
+  function syncShipSnap(){
+    try{
+      var orders=state.orders||[];
+      SNAP.dangDong=orders.filter(function(o){
+        return o.stage==="dong"&&!o.ship;}).length;
+      SNAP.choChuyen=orders.filter(function(o){
+        return o.stage==="cho"&&!o.ship;}).length;
+      SNAP.daGui=orders.filter(function(o){
+        return o.stage==="sent"&&o.ship;}).length;
+      SNAP.shipMine=orders.filter(function(o){
+        return o.ship&&(o.stage==="dong"||o.stage==="cho"
+          ||o.stage==="sent");}).length;
+    }catch(e){}
+  }
+  window.vitotSyncShipSnapFromState=syncShipSnap;
   function renderPool(){
-    if(pointerDownAt&&Date.now()-pointerDownAt<1500){
-      renderDeferred=true;return;
-    }
-    if(typeof renderPreservingScroll==="function")renderPreservingScroll();
+    syncShipSnap();
+    if(typeof renderScreen==="function")
+      renderScreen({preserve:true,user:true,force:true});
     else if(typeof render==="function")render();
   }
   function lockBtn(el,label){
@@ -151,7 +157,7 @@
           o.state=o.stage==="dong"?"Đang đóng hàng":"Chờ chuyển hàng";
         }
         return o;});
-      lastGood=state.orders.slice(); sig="";
+      lastGood=state.orders.slice(); sig=""; syncShipSnap();
       return true;
     }catch(e){return false;}
   }
@@ -171,9 +177,10 @@
   }
   function shipScreen(){
     return state.dept==="ship"||state.dept==="vandon"
-      ||["don-cua-toi","don-ship-admin","van-don-giam-sat",
-        "giam-sat-ship","dieu-phoi","vh-van-don","vh-ship",
-        "tong-quan-dvvc"].indexOf(state.screen)>=0; /* v74 hub Admin Vận đơn/Ship cũng nạp cùng hồ, không hiện hồ 0 */
+      ||["don-cua-toi","don-ship-admin","anh-bill","anh-bill-admin",
+        "van-don-giam-sat","giam-sat-ship","dieu-phoi","vh-van-don",
+        "vh-ship","tong-quan-dvvc","doi-soat-cod","doi-soat-dvvc"]
+        .indexOf(state.screen)>=0; /* v76 mọi màn Ship/Vận đơn cùng một hồ */
   }
   function shouldLoad(){
     if(!authed()||!viewerKind())return false;
@@ -462,18 +469,9 @@
     lastGood=state.orders.slice(); if(nextSig!==sig)savePoolCache();
     window.__vtShipPoolLoaded=true;
     lastLoadAt=Date.now();
-    try{
-      SNAP.dangDong=fresh.filter(function(o){return o.stage==="dong"&&!o.ship;}).length;
-      SNAP.choChuyen=fresh.filter(function(o){return o.stage==="cho"&&!o.ship;}).length;
-      /* v74 KPI thẻ/tab/Vận đơn một nguồn state.orders sau apply. */
-      SNAP.daGui=fresh.filter(function(o){return o.stage==="sent"&&o.ship;}).length;
-      SNAP.shipMine=fresh.filter(function(o){return o.ship&&(o.stage==="dong"||o.stage==="cho"||o.stage==="sent");}).length;
-    }catch(e){}
-    /* v75: sig không đổi vẫn phải vẽ khi đang ở màn Ship. Lượt
-       apply trước có thể bị ảnh màn cũ nuốt render (0437) hoặc DOM
-       đang hiện 0 sau tải lại; sig đã cập nhật nên lượt sau tưởng
-       không đổi và không vẽ, counts kẹt 0 tới khi bấm tab khác.
-       HTML giống hệt bị lõi render bỏ qua, không nháy thêm. */
+    syncShipSnap(); /* v76 KPI/tab/Vận đơn một nguồn state.orders */
+    /* v76: sig không đổi vẫn vẽ trực tiếp khi đang ở màn Ship;
+       DOM hiện tại không phải nguồn sự thật. */
     if(nextSig!==sig||shipScreen()){
       sig=nextSig;
       renderPool();
@@ -484,9 +482,7 @@
     if(!shouldLoad())return Promise.resolve(false);
     /* v73: cache hồ khôi phục vào state.orders trước mọi cổng nhịp,
        để số tab/KPI/Vận đơn cùng một nguồn ngay khi mở màn Admin. */
-    if(restorePoolCache()&&shipScreen()
-        &&typeof renderPreservingScroll==="function")
-      renderPreservingScroll();
+    if(restorePoolCache()&&shipScreen())renderPool();
     if(!fresh&&window.__vtShipPoolLoaded&&Date.now()-lastLoadAttemptAt<pollMs
         &&(state.orders||[]).length)
       return Promise.resolve(true); /* v74 state rỗng không bị cổng nhịp chặn nạp lại */
@@ -667,7 +663,7 @@
             return o;
           });
           if(!found)state.orders.unshift(card);
-          lastGood=state.orders.slice();savePoolCache();
+          lastGood=state.orders.slice();savePoolCache();syncShipSnap();
           window.__vtShipPoolLoaded=true;
         }
         state.shipTab="mine";state.dept="ship";state.screen="don-cua-toi";
@@ -744,7 +740,7 @@
             card.posStatus="";
             }
           }
-          lastGood=(state.orders||[]).slice();sig="";savePoolCache();
+          lastGood=(state.orders||[]).slice();sig="";savePoolCache();syncShipSnap();
           closeModal();
           if(typeof renderScreen==="function")renderScreen({preserve:true});
           toast("ok",card?"Đã hủy giữ đơn "+raw+" — đơn đã quay về hồ "+card.state
@@ -880,7 +876,7 @@
       });
       if(!found&&[8,9,2].indexOf(st)>=0)changed=true;
     });
-    if(changed)renderPool();
+    if(changed){syncShipSnap();renderPool();}
     if(changed)scheduleFresh();
   }
   function connectEvents(){
@@ -933,7 +929,7 @@
             return false;
           });
           if(state.orders.length!==before){
-            lastGood=state.orders.slice();savePoolCache();
+            lastGood=state.orders.slice();savePoolCache();syncShipSnap();
             renderPool();
           }
         }
@@ -966,66 +962,67 @@
         ||Date.now()-lastLoadAt>60000)){
       freshWhileHidden=false;lastLoadAt=Date.now();load(true);}
   });
-  /* v94: phiên/bộ phận Ship có thể sẵn sàng sau lượt 800ms đầu.
-     Thử lại ngắn tới khi hồ nạp thành công; vào màn/tab Ship cũng
-     nạp ngay, không chờ SSE/5 phút. */
+  /* v76 BOOT MỘT CỔNG: route trực tiếp/tải lại/đăng nhập/data-ready/
+     điều hướng đều vào bootShipPool. Cache hồ (nếu có) vào
+     state.orders và vẽ ngay; load hồ tươi bổ sung một lượt gộp
+     busy/cổng nhịp hiện có, không tăng polling. Không chờ bấm tab. */
+  var bootRenderedKey="";
+  function bootShipPool(renderNow){
+    if(!shipScreen()||document.hidden)return Promise.resolve(false);
+    var restored=restorePoolCache();
+    syncShipSnap();
+    var key=state.dept+":"+state.screen+":"+state.shipTab;
+    if(renderNow||restored||bootRenderedKey!==key){
+      bootRenderedKey=key;
+      if(authed())renderPool();
+    }
+    if(!shouldLoad())return Promise.resolve(false);
+    connectEvents();
+    return load(false).then(function(ok){
+      if(shipScreen())renderPool();
+      return ok;
+    });
+  }
+  window.vitotBootShipPool76=bootShipPool;
   var bootTries=0,bootTimer=setInterval(function(){
     bootTries++;
     if(shouldLoad()&&!document.hidden){
-      connectEvents();
-      /* Lượt đầu tươi, các lượt chờ phiên sau dùng đệm máy chủ. */
-      load(false).then(function(ok){if(ok)clearInterval(bootTimer);});
+      bootShipPool(false).then(function(ok){
+        if(ok)clearInterval(bootTimer);});
     }
     if(bootTries>=60)clearInterval(bootTimer);
   },1000);
-  /* v75: tải lại trực tiếp route don-ship-admin (Admin) không chờ
-     bấm tab mới nạp hồ. Dataset Admin không gồm db.ship nên
-     data-ready/authed là mốc route + phiên đã sẵn: nạp hồ ngay
-     một lượt (load tự gộp busy/cổng nhịp, không tăng polling). */
   window.addEventListener("vitot:data-ready",function(){
-    if(shipScreen()&&shouldLoad()&&!document.hidden){
-      connectEvents();load(false);
-    }
+    bootShipPool(true);
   });
   if(typeof window.vitotWhenAuthed==="function")
-    window.vitotWhenAuthed(function(){
-      if(shipScreen()&&shouldLoad()&&!document.hidden){
-        connectEvents();load(false);
-      }
-    });
+    window.vitotWhenAuthed(function(){bootShipPool(true);});
+  setTimeout(function(){bootShipPool(true);},0);
   document.addEventListener("click",function(e){
-    if(!viewerKind()||!authed())return;
     if(!e.target||!e.target.closest)return;
     var tabBtn=e.target.closest("[data-ship-tab]");
     if(tabBtn){
-      /* v73: bấm tab là đổi state + vẽ ngay từ state.orders một nguồn,
-         kể cả ảnh màn cũ đang giữ; lượt nạp nền chỉ bổ sung dữ liệu,
-         không quyết định tab có chuyển hay không. */
-      state.shipTab=tabBtn.getAttribute("data-ship-tab");
+      /* v76 handler tab duy nhất: đổi state, vẽ trực tiếp ngay,
+         chặn mọi handler tab trùng phía sau. Nạp nền chỉ bổ sung
+         dữ liệu rồi vẽ lại đúng tab nếu người dùng chưa chuyển. */
+      var tab=tabBtn.getAttribute("data-ship-tab");
+      if(["mine","dong","cho"].indexOf(tab)<0)return;
+      e.preventDefault();e.stopPropagation();
+      if(e.stopImmediatePropagation)e.stopImmediatePropagation();
+      state.shipTab=tab;
       restorePoolCache();
-      /* v74: handler này đăng kí trước lớp giữ màn cũ (0437) nên
-         renderScreen từng bị ảnh cũ nuốt; nhả ảnh cũ tường minh
-         rồi ép vẽ lượt bấm, tab đích hiện ngay từ state.orders. */
-      if(typeof window.vitotReleaseKeptScreen==="function")
-        window.vitotReleaseKeptScreen(true); /* v75 cấm khôi phục ảnh cũ đè tab đích */
-      if(typeof renderScreen==="function")
-        renderScreen({preserve:true,user:true,force:true});
+      renderPool();
       var tabAtClick=state.shipTab,screenAtClick=state.screen;
-      setTimeout(function(){
-        load(false).then(function(){
-          /* v75: nạp xong vẽ lại đúng tab vừa bấm, kể cả apply
-             sig không đổi/render bị lớp giữ màn nuốt lượt đầu. */
-          if(state.screen===screenAtClick&&state.shipTab===tabAtClick
-              &&typeof renderScreen==="function")
-            renderScreen({preserve:true,user:true,force:true});
-        });
-      },50);
+      load(false).then(function(){
+        if(state.screen===screenAtClick&&state.shipTab===tabAtClick)
+          renderPool();
+      });
       return;
     }
-    /* v73: sidebar/drawer dùng data-go, bottom nav dùng data-screen.
-       Cả hai đường vào Đơn Ship/Điều phối đều nạp cùng hồ; trước đây
-       chỉ data-screen nên Admin/Vận đơn vào bằng sidebar thấy hồ 0. */
+    if(!viewerKind()||!authed())return;
+    /* Sidebar/drawer data-go, bottom nav data-screen: vào màn
+       Ship/Vận đơn là boot cùng một cổng, số không lệch theo đường vào. */
     if(e.target.closest("[data-screen],[data-go]"))
-      setTimeout(function(){if(shipScreen())load(false);},50);
+      setTimeout(function(){bootShipPool(true);},50);
   },true);
 })();

@@ -466,8 +466,7 @@ document.addEventListener("click",function(e){
     renderScreen();
     return;
   }
-  var shipTab=e.target.closest("[data-ship-tab]");
-  if(shipTab){ state.shipTab=shipTab.getAttribute("data-ship-tab"); renderScreen({preserve:true,user:true}); return; }
+  /* v76 tab Ship chỉ một handler trực tiếp ở 0415; bỏ handler trùng tại đây. */
   var moneyTab=e.target.closest("[data-money-tab]");
   if(moneyTab){
     withKeptPosition(function(){

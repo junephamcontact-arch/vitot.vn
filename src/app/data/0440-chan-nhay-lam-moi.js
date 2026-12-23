@@ -26,7 +26,20 @@
   var lastGestureAt=0, lastRenderAt=0, lastKey="";
   var lastScrollAt=0;
   var pendingOpts=null, pendingTimer=null;
-  var diag={executed:0,coalesced:0,deferred:0,navSkipped:0};
+  var diag={executed:0,coalesced:0,deferred:0,navSkipped:0,
+    shipDirect:0};
+  var SHIP_DIRECT_SCREENS={"don-cua-toi":1,"don-ship-admin":1,
+    "anh-bill":1,"anh-bill-admin":1,"dieu-phoi":1,
+    "giam-sat-ship":1,"van-don-giam-sat":1,"tong-quan-dvvc":1,
+    "vh-van-don":1,"vh-ship":1,"doi-soat-cod":1,
+    "doi-soat-dvvc":1};
+  function shipDirect(){
+    try{
+      return typeof state!=="undefined"
+        &&(state.dept==="ship"||state.dept==="vandon"
+          ||!!SHIP_DIRECT_SCREENS[state.screen||""]);
+    }catch(e){return false;}
+  }
   window.__vtNoFlickerDiag=diag;
 
   ["pointerdown","keydown","click","touchstart"].forEach(function(ev){
@@ -113,6 +126,14 @@
     renderScreen=function(opts){
       opts=opts||{};
       var key=screenKey();
+      if(shipDirect()){
+        /* v76 Ship/Vận đơn một state một render: không gộp/hoãn
+           vì cuộn/modal/gõ; tab và dữ liệu hồ vẽ trực tiếp. */
+        if(pendingTimer){clearTimeout(pendingTimer);
+          pendingTimer=null;}
+        pendingOpts=null; diag.shipDirect++;
+        return execute(opts,true);
+      }
       var userDriven=Date.now()-lastGestureAt<GESTURE_MS;
       /* Chuyển màn / vẽ mới rõ ràng / thao tác người dùng:
          vẽ ngay, hủy lượt nền đang chờ của màn cũ. */

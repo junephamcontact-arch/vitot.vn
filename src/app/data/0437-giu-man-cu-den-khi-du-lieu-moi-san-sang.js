@@ -13,6 +13,9 @@
      dữ liệu mới nạp nền và thay khi sẵn sàng, không trắng/0.
    - Đăng xuất/hết phiên: không hiện dữ liệu nữa; tài khoản khác
      đăng nhập không khôi phục được ảnh của người trước.
+   - v76: màn Ship/Vận đơn gỡ hẳn lớp này. Không chụp, không
+     khôi phục, không giữ render; state.orders/state.shipTab là
+     nguồn duy nhất và renderScreen vẽ trực tiếp.
    - Không lưu mật khẩu/PIN/khóa/token trong ô nhập; bỏ script,
      iframe và thuộc tính sự kiện khỏi ảnh chụp.
    ============================================================ */
@@ -22,14 +25,28 @@
   var stale=null, staleSince=0, dataReadySeen=false;
   var pendingGet=0, lastGetAt=0, releaseTimer=0, captureTimer=0;
   var lastCaptureSig="", releasing=false, lastUserKey="", lastCaptureAt=0;
-  /* v75: người dùng đã bấm tab/điều hướng nhả ảnh cũ thì không
-     khôi phục lại ảnh cũ trong cùng phiên cho màn đó. Trước đây
-     render lượt bấm (0415) xong, restoreIfPossible chạy sau orig
-     render khi data chưa ready, ghi đè DOM + state.shipTab về tab
-     của ảnh cũ: bấm Đơn của tôi trông không chuyển. */
-  var restoreSuppressed={};
   var diag={captured:0,restored:0,released:0,pendingGet:0,
-    stale:false,cleared:0};
+    stale:false,cleared:0,shipBypassed:0};
+  var SHIP_NO_KEEP_SCREENS={"don-cua-toi":1,"don-ship-admin":1,
+    "anh-bill":1,"anh-bill-admin":1,"dieu-phoi":1,
+    "giam-sat-ship":1,"van-don-giam-sat":1,"tong-quan-dvvc":1,
+    "vh-van-don":1,"vh-ship":1,"doi-soat-cod":1,
+    "doi-soat-dvvc":1};
+  function shipNoKeep(dept,screen){
+    return dept==="ship"||dept==="vandon"
+      ||!!SHIP_NO_KEEP_SCREENS[screen||""];
+  }
+  function currentShipNoKeep(){
+    return typeof state!=="undefined"
+      &&shipNoKeep(state.dept||"",state.screen||"");
+  }
+  function dropStale(){
+    if(!stale)return;
+    stale=null; diag.stale=false;
+    window.__vtStaleScreenShown=false;
+    var content=document.getElementById("content");
+    if(content)content.removeAttribute("aria-busy");
+  }
   window.__vtKeepScreenDiag=diag;
 
   function now(){return Date.now();}
@@ -86,7 +103,7 @@
     if(key&&lastUserKey&&key!==lastUserKey){
       /* Đổi tài khoản trong cùng trang: mốc dữ liệu sẵn sàng của
          người trước không được chặn khôi phục của người mới. */
-      dataReadySeen=false; restoreSuppressed={}; window.__vtDataReadyAt=0;
+      dataReadySeen=false; window.__vtDataReadyAt=0;
       if(typeof window.vtClearScreenDomCache==="function")
         window.vtClearScreenDomCache();
       window.__vtDataReadyOk=false; stale=null; diag.stale=false;
@@ -99,7 +116,8 @@
     var t=now();
     Object.keys(obj).forEach(function(k){
       var x=obj[k];
-      if(!x||!x.html||t-Number(x.at||0)>TTL)delete obj[k];
+      if(!x||!x.html||t-Number(x.at||0)>TTL
+          ||shipNoKeep(x.dept||"",x.screen||""))delete obj[k];
     });
     var keys=Object.keys(obj).sort(function(a,b){
       return Number(obj[b].at||0)-Number(obj[a].at||0);
@@ -189,6 +207,7 @@
     return true;
   }
   function capture(force){
+    if(currentShipNoKeep()){diag.shipBypassed++;return false;}
     if(stale||releasing)return false;
     if(!document.body.classList.contains("authed"))return false;
     if(!window.__vtDataReadyAt&&!force)return false;
@@ -219,7 +238,7 @@
   }
   window.vitotCaptureKeptScreen=function(){return capture(true);};
   function scheduleCapture(){
-    if(stale)return;
+    if(stale||currentShipNoKeep())return;
     /* v72: chụp màn hình là việc nền nặng (clone DOM + ghi
        localStorage), chỉ làm lúc trình duyệt rảnh và tối đa
        10 giây/lượt; pagehide vẫn chụp ngay. */
@@ -233,6 +252,7 @@
   }
 
   function pendingSnapshot(){
+    if(currentShipNoKeep())return null;
     var store=prune(readStore());
     var key=noteIdentity();
     if(!key||typeof state==="undefined")return null;
@@ -251,10 +271,8 @@
     return snap;
   }
   function restoreIfPossible(){
+    if(currentShipNoKeep()){diag.shipBypassed++;return false;}
     if(stale||window.__vtDataReadyAt)return false;
-    if(typeof state!=="undefined"
-        &&restoreSuppressed[(state.dept||"")+":"+(state.screen||"")])
-      return false; /* v75 lượt bấm của người dùng thắng ảnh cũ */
     if(!document.body.classList.contains("authed"))return false;
     if(typeof state==="undefined")return false;
     var snap=pendingSnapshot();
@@ -264,8 +282,6 @@
       return false;
     var content=document.getElementById("content");
     if(!content)return false;
-    if(["mine","dong","cho"].indexOf(snap.shipTab)>=0)
-      state.shipTab=snap.shipTab; /* v74 ảnh cũ và state cùng tab */
     content.innerHTML=snap.html;
     content.setAttribute("aria-busy","true");
     stale=snap; staleSince=now(); diag.stale=true;
@@ -279,9 +295,13 @@
     return true;
   }
   function releaseStale(userNav){
-    if(userNav&&typeof state!=="undefined")
-      restoreSuppressed[(state.dept||"")+":"+(state.screen||"")]=true;
     if(!stale)return;
+    if(shipNoKeep(stale.dept||"",stale.screen||"")){
+      dropStale(); diag.shipBypassed++;
+      if(typeof origRenderScreen==="function")
+        origRenderScreen({preserve:true,user:!!userNav,force:true});
+      return;
+    }
     var snap=stale;
     stale=null; diag.stale=false; diag.released++;
     window.__vtStaleScreenShown=false;
@@ -302,11 +322,6 @@
     scheduleCapture();
   }
   window.vitotReleaseKeptScreen=function(userNav){
-    /* v75: nhả do bấm tab/điều hướng kể cả khi stale đã bị lượt
-       capture trước nhả: vẫn ghi suppression để render sau đó
-       không khôi phục ảnh cũ đè tab đích. */
-    if(userNav&&typeof state!=="undefined")
-      restoreSuppressed[(state.dept||"")+":"+(state.screen||"")]=true;
     if(!stale)return false; releaseStale(userNav); return true;};
   function scheduleReleaseCheck(){
     clearTimeout(releaseTimer);
@@ -367,19 +382,19 @@
     ?renderScreen:null;
   if(origRenderScreen){
     renderScreen=function(opts){
+      if(currentShipNoKeep()){
+        /* v76 một state một render: bỏ mọi ảnh cũ còn sót, vẽ
+           thẳng state hiện tại; không restore/capture sau render. */
+        dropStale(); diag.shipBypassed++;
+        return origRenderScreen(opts);
+      }
       if(stale&&!releasing){
         if(typeof state!=="undefined"
             &&(state.dept!==stale.dept||state.screen!==stale.screen)){
           /* Người dùng tự chuyển màn: bỏ giữ màn cũ, vẽ màn mới
              từ dữ liệu đang có như bình thường. */
-          stale=null;diag.stale=false;
-          window.__vtStaleScreenShown=false;
-          var c=document.getElementById("content");
-          if(c)c.removeAttribute("aria-busy");
+          dropStale();
         }else if(opts&&opts.user){
-          /* v75: lượt vẽ do người dùng bấm tab cùng màn không bị
-             ảnh cũ nuốt; nhả ảnh + cấm khôi phục lại, rồi vẽ tab
-             đích từ state đang có. */
           releaseStale(true);
         }else{
           /* Dữ liệu mới đang tích vào state phía sau; màn cũ
@@ -401,9 +416,10 @@
      ảnh cũ ngay ở capture, trước handler tab/bottom nav, để lượt
      bấm đó vẽ màn/tab đích từ dữ liệu đang có. */
   document.addEventListener("click",function(e){
+    if(currentShipNoKeep()){dropStale();return;}
     if(!stale||releasing||!e.target||!e.target.closest)return;
-    if(e.target.closest("[data-ship-tab],[data-go],[data-nav-toggle]"))
-      releaseStale(true); /* v75 */
+    if(e.target.closest("[data-go],[data-nav-toggle]"))
+      releaseStale(true);
   },true);
 
   window.addEventListener("vitot:data-ready",function(e){
@@ -422,7 +438,7 @@
     var orig=window[name];
     if(typeof orig!=="function"||orig.__vtKeepScreenWrapped)return;
     var wrapped=function(){
-      stale=null; diag.stale=false; dataReadySeen=false; restoreSuppressed={};
+      stale=null; diag.stale=false; dataReadySeen=false;
       lastUserKey=""; window.__vtDataReadyAt=0;
       if(typeof window.vtClearScreenDomCache==="function")
         window.vtClearScreenDomCache();
@@ -454,6 +470,13 @@
     document.addEventListener("DOMContentLoaded",startObservers);
   else startObservers();
 
+  try{
+    var bootStore=readStore();
+    var bootCount=Object.keys(bootStore).length;
+    var bootPruned=prune(bootStore);
+    if(Object.keys(bootPruned).length!==bootCount)
+      writeStore(bootPruned);
+  }catch(e){}
   window.addEventListener("pagehide",function(){capture(true);});
   window.addEventListener("beforeunload",function(){capture(true);});
   document.addEventListener("visibilitychange",function(){

@@ -684,8 +684,32 @@ window.__vtMorphContent=vtMorphContent;
    video/camera khong dem. Dang xuat/doi tai khoan xoa dem. */
 var vtScreenDomCache={},vtScreenDomOrder=[];
 window.__vtScreenDomDiag={stashed:0,restored:0,evicted:0,
-  skippedIdentical:0};
+  skippedIdentical:0,shipBypassed:0};
+/* v76: màn Ship/Vận đơn không dùng ảnh/đệm DOM. Một state
+   (state.orders + state.shipTab) vẽ trực tiếp mỗi lượt; DOM cũ
+   không được quyết định tab, số đếm hay danh sách đang hiện. */
+var VT_SHIP_NO_DOM_SCREENS={"don-cua-toi":1,"don-ship-admin":1,
+  "anh-bill":1,"anh-bill-admin":1,"dieu-phoi":1,
+  "giam-sat-ship":1,"van-don-giam-sat":1,"tong-quan-dvvc":1,
+  "vh-van-don":1,"vh-ship":1,"doi-soat-cod":1,
+  "doi-soat-dvvc":1};
+function vtIsShipNoDomKey(key){
+  var parts=String(key||"").split(":");
+  return parts[0]==="ship"||parts[0]==="vandon"
+    ||!!VT_SHIP_NO_DOM_SCREENS[parts.slice(1).join(":")];
+}
+function vtDropScreenDom(key){
+  if(!key)return;
+  delete vtScreenDomCache[key];
+  vtScreenDomOrder=vtScreenDomOrder.filter(function(k){
+    return k!==key;});
+}
 function vtStashScreenDom(key){
+  if(vtIsShipNoDomKey(key)){
+    vtDropScreenDom(key);
+    window.__vtScreenDomDiag.shipBypassed++;
+    return;
+  }
   if(!key||!content.childNodes.length)return;
   if(content.querySelector("video"))return;
   var frag=document.createDocumentFragment();
@@ -703,6 +727,11 @@ function vtStashScreenDom(key){
   }
 }
 function vtTakeScreenDom(key){
+  if(vtIsShipNoDomKey(key)){
+    vtDropScreenDom(key);
+    window.__vtScreenDomDiag.shipBypassed++;
+    return null;
+  }
   var entry=vtScreenDomCache[key];
   if(!entry)return null;
   delete vtScreenDomCache[key];
@@ -719,6 +748,8 @@ window.vtClearScreenDomCache=function(){
 function renderScreen(opts){
   opts=opts||{};
   var key=state.dept+":"+state.screen;
+  var shipDirect=vtIsShipNoDomKey(key);
+  if(shipDirect)vtDropScreenDom(key);
   var sameScreen=lastRenderedKey===key;
   /* Rời màn nào thì ghi nhớ đúng vị trí/ngữ cảnh của màn đó.
      Quay lại bằng menu/tab/drawer/nút quay lại: phục hồi chỗ cũ.
@@ -733,15 +764,10 @@ function renderScreen(opts){
   var domEntry=null,domRestored=false,cachedRaw=null;
   if(lastRenderedKey&&!sameScreen){
     vtStashScreenDom(lastRenderedKey);
-    if(opts.preserve===false){
-      delete vtScreenDomCache[key];
-      vtScreenDomOrder=vtScreenDomOrder.filter(function(k){
-        return k!==key;});
-    }else domEntry=vtTakeScreenDom(key);
+    if(opts.preserve===false)vtDropScreenDom(key);
+    else domEntry=vtTakeScreenDom(key);
   }else if(sameScreen&&opts.preserve===false){
-    delete vtScreenDomCache[key];
-    vtScreenDomOrder=vtScreenDomOrder.filter(function(k){
-      return k!==key;});
+    vtDropScreenDom(key);
   }
   if(opts.preserve===false){
     preserve=false; saved=null;
@@ -809,7 +835,7 @@ function renderScreen(opts){
   if(sc.hero||sc.quick) h+='<div class="only-mobile">'+funcGrid()+'</div>';
   h+='</div>';
   window.__vtRenderDiag.called++;
-  if(((preserve&&sameScreen&&h===lastRawH&&lastRawKey===key
+  if(!shipDirect&&((preserve&&sameScreen&&h===lastRawH&&lastRawKey===key
         &&!window.__vtForceNextRender)
       ||(domRestored&&cachedRaw!=null&&h===cachedRaw))
       &&content.innerHTML.length>0){
