@@ -15582,16 +15582,22 @@ async function shipClaimDeleteOne(shopId, orderId, opts) {
      5 Ship, không chờ lượt kéo POS kế tiếp. Kết quả giao vẫn đuổi thẻ. */
   if (!(opts && opts.keepPoolCard)) shipPoolCacheEvictOrder(orderId);
   if (dbConfigured('ship') && !emergencyActive('ship')) {
+    const claimedBefore = opts && opts.claimedAt ? String(opts.claimedAt) : '';
+    const deleteClaim92 = async () => {
+      await shipClaimsEnsureReady();
+      /* v92: xóa/ghi bù hủy giữ chỉ xóa đúng lượt cũ; Ship giữ lại
+         ngay sau hủy giữ thì lượt mới claimed_at lớn hơn, tuyệt đối
+         không bị lượt xóa chậm của lượt cũ xóa mất. */
+      if (claimedBefore) await dbQuery(
+        'DELETE FROM ship_claims WHERE shop_id = $1 AND pos_order_id = $2 AND claimed_at <= $3',
+        [Number(shopId) || 0, Number(orderId), claimedBefore]);
+      else await dbQuery('DELETE FROM ship_claims WHERE shop_id = $1 AND pos_order_id = $2',
+        [Number(shopId) || 0, Number(orderId)]);
+    };
     try {
-      await shipRaceMs((async () => { await shipClaimsEnsureReady();
-        await dbQuery('DELETE FROM ship_claims WHERE shop_id = $1 AND pos_order_id = $2',
-          [Number(shopId) || 0, Number(orderId)]); })(), 1500, 'xóa claim Neon Ship chậm');
+      await shipRaceMs(deleteClaim92(), 1500, 'xóa claim Neon Ship chậm');
     } catch (e) {
-      shipLedgerRetry(`claim-delete:${shopId}:${orderId}`, async () => {
-        await shipClaimsEnsureReady();
-        await dbQuery('DELETE FROM ship_claims WHERE shop_id = $1 AND pos_order_id = $2',
-          [Number(shopId) || 0, Number(orderId)]);
-      });
+      shipLedgerRetry(`claim-delete:${shopId}:${orderId}:${claimedBefore}`, deleteClaim92);
     }
     return;
   }
@@ -18762,7 +18768,20 @@ async function shipHistRecordClaim({ shopId, orderId, shipId, shipName, at, card
   }
   return shipHistBestEffort('ghi lượt nhận đơn', async () => {
     await shipHistEnsureReady();
-    const active = await shipHistActiveRow(shopId, orderId, shipId);
+    let active = await shipHistActiveRow(shopId, orderId, shipId);
+    if (active && at && String(active.claimed_at || '') < String(at)) {
+      /* v92: sổ hủy giữ ghi chậm còn dòng active của lượt cũ; lượt
+         giữ lại claimed_at mới hơn phải tạo dòng riêng. Tái dùng
+         dòng cũ làm ghi bù hủy giữ vá unclaimed_at lên lượt mới,
+         ghi tên POS bị chặn 'đã hủy giữ' và claim bị hoàn. */
+      const un92 = (await dbQuery(
+        `SELECT MAX(unclaimed_at) AS unclaimed_at FROM ship_order_history
+          WHERE shop_id = $1 AND pos_order_id = $2 AND unclaimed_at <> ''`,
+        [Number(shopId) || 0, Number(orderId)])).rows[0];
+      const latestUn92 = String((un92 && un92.unclaimed_at) || '');
+      if ((latestUn92 && String(active.claimed_at || '') <= latestUn92 && latestUn92 < String(at))
+          || shipUnclaimRemembered(shopId, orderId, shipId)) active = null;
+    }
     if (active) {
       const patch = { ...shipHistSnapshotPatch(card), ...(active.ship_name ? {} : { ship_name: shipName || '' }) };
       if ((active.hold_from_status === null || active.hold_from_status === undefined) && holdFromStatus !== undefined && holdFromStatus !== null) patch.hold_from_status = Number(holdFromStatus);
@@ -18867,8 +18886,9 @@ async function shipHistRecordUnclaim({ claim, actor, at }) {
        để reconcile dựng claim lại từ dòng còn lại. */
     const actives = (await dbQuery(`SELECT id FROM ship_order_history
       WHERE shop_id = $1 AND pos_order_id = $2
-        AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = ''`,
-      [shopId, orderId])).rows; /* v55 vá mọi dòng active của đơn, kể cả lệch ship_id alias */
+        AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = ''
+        AND ($3 = '' OR claimed_at <= $3)`,
+      [shopId, orderId, String(claim.at || '')])).rows; /* v92 chỉ vá lượt hủy giữ + alias cùng lượt; lượt giữ lại claimed_at mới hơn không bị ghi bù hủy giữ vá mất */
     if (actives.length) {
       let last = null;
       for (const r of actives) last = await shipHistPatch(r.id, patch);
@@ -21305,6 +21325,32 @@ async function shipPosClaimInsertAtomic({ shopId, orderId, shipId, shipName, at,
         if (res.rows.length) { state.shipClaimsPg[key] = rec; return { inserted: true, existing: null }; }
         const cur = (await dbQuery('SELECT * FROM ship_claims WHERE shop_id = $1 AND pos_order_id = $2', [Number(shopId), Number(orderId)])).rows[0];
         const existing = cur ? { shipId: String(cur.ship_id || ''), shipName: String(cur.ship_name || ''), at: String(cur.claimed_at || ''), shopId: Number(cur.shop_id), orderId: Number(cur.pos_order_id), seq: cur.seq, holdFromStatus: cur.hold_from_status == null ? null : Number(cur.hold_from_status), pickedAt: String(cur.picked_at || ''), claimMethod: String(cur.claim_method || ''), proofPhotoId: cur.proof_photo_id == null ? null : Number(cur.proof_photo_id), proofFileId: String(cur.proof_file_id || ''), proofAt: String(cur.proof_at || ''), assignedById: String(cur.assigned_by_id || ''), assignedByName: String(cur.assigned_by_name || '') } : null;
+        if (existing && shipClaimOwnedBy(existing, { id: shipId, name: shipName })
+            && String(existing.at || '') < String(at || '')) {
+          /* v92: claim Neon của lượt đã hủy giữ chưa xóa kịp chặn
+             giữ lại (existing.at cũ -> sổ/ghi POS coi đã hủy giữ).
+             Chỉ thay khi có dấu hủy giữ sau lượt cũ, trước lượt mới. */
+          let stale92 = shipUnclaimRemembered(shopId, orderId, existing.shipId);
+          if (!stale92) {
+            try {
+              const un92 = (await dbQuery(
+                `SELECT MAX(unclaimed_at) AS unclaimed_at FROM ship_order_history
+                  WHERE shop_id = $1 AND pos_order_id = $2 AND unclaimed_at <> ''`,
+                [Number(shopId) || 0, Number(orderId)])).rows[0];
+              const latestUn92 = String((un92 && un92.unclaimed_at) || '');
+              stale92 = !!(latestUn92 && String(existing.at || '') <= latestUn92 && latestUn92 < String(at || ''));
+            } catch {}
+          }
+          if (stale92) {
+            await dbQuery('DELETE FROM ship_claims WHERE shop_id = $1 AND pos_order_id = $2 AND claimed_at <= $3',
+              [Number(shopId), Number(orderId), String(existing.at || '')]);
+            const res92 = await dbQuery(
+              `INSERT INTO ship_claims (shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at, assigned_by_id, assigned_by_name)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT (shop_id, pos_order_id) DO NOTHING RETURNING *`,
+              [Number(shopId), Number(orderId), String(shipId), String(shipName || ''), String(at), seq == null ? null : Number(seq), rec.holdFromStatus, rec.pickedAt, rec.claimMethod, rec.proofPhotoId, rec.proofFileId, rec.proofAt, rec.assignedById, rec.assignedByName]);
+            if (res92.rows.length) { state.shipClaimsPg[key] = rec; return { inserted: true, existing: null }; }
+          }
+        }
         if (existing) state.shipClaimsPg[key] = existing;
         return { inserted: false, existing };
       })(), 1500, 'ghi claim Neon Ship chậm');
@@ -37792,7 +37838,7 @@ async function adminRevFlows(tk) {
         const waitAt = new Date().toISOString();
         const waitStatus = target.holdFromStatus == null ? POS_ST_WAITING : Number(target.holdFromStatus);
         delete claims[key];
-        await shipClaimDeleteOne(waitShopId, orderId, { keepPoolCard: true });
+        await shipClaimDeleteOne(waitShopId, orderId, { keepPoolCard: true, claimedAt: target.at });
         let waitLedgerPending = false;
         try {
           await shipRaceMs((async () => {
@@ -37865,7 +37911,7 @@ async function adminRevFlows(tk) {
          refresh Neon cham con hoi sinh claim). */
       shipUnclaimRemember(clearShopId, orderId, target.shipId);
       delete claims[key];
-      await shipClaimDeleteOne(clearShopId, orderId, { keepPoolCard: true });
+      await shipClaimDeleteOne(clearShopId, orderId, { keepPoolCard: true, claimedAt: target.at });
       let ledgerPending = false;
       const writeUnclaimLedger = async () => {
         const hist = await shipHistRecordUnclaim({ claim: target, actor: user, at: unclaimAt });
