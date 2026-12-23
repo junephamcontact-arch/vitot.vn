@@ -1114,7 +1114,7 @@
       if(has("hr.schedule"))applySchedule();
       if(has("hr.leave","hr.contracts","hr.payroll"))
         applyLeaveContractsPayroll();
-      if(has("hr.notifications","hr.reminders"))applyNotifications();
+      if(has("hr.reminders"))applyNotifications();
       /* Bia mộ xóa mềm thắng mọi danh sách snapshot còn sót. */
       try{
         var deletedStaff=((workflow&&workflow.hr&&workflow.hr.staff)||[])
@@ -2074,7 +2074,7 @@
      delta scope đó mới nạp, không nạp cả 4 Neon lúc vào. */
   function keysForDept(){
     var d=state.dept;
-    var hrMine=["hr.attendance","hr.schedule","hr.notifications"];
+    var hrMine=["hr.attendance","hr.schedule"]; /* v85 thông báo một đường /messages */
     var own={
       sale:["db.sale"].concat(hrMine),
       kho:["db.kho"].concat(hrMine),
@@ -2082,7 +2082,7 @@
       vandon:["db.ship"].concat(hrMine),
       thungan:["db.ship","pos.today"].concat(hrMine),
       hcns:["hr.people","hr.attendance","hr.schedule","hr.leave",
-        "hr.contracts","hr.payroll","hr.notifications",
+        "hr.contracts","hr.payroll",
         "hr.reminders","hr.errors","db.nhanvien"],
       admin:["hr.people","hr.attendance","hr.schedule","hr.leave",
         "hr.contracts","hr.payroll","ops.today"],
@@ -2451,7 +2451,7 @@
     people:{keys:["hr.people","db.nhanvien","hr.attendance","hr.leave","hr.payroll","hr.schedule"]},
     attendance:{keys:["hr.attendance"]},
     schedule:{keys:["hr.schedule"]},
-    notifications:{keys:["hr.notifications","hr.reminders"]},
+    notifications:{keys:["hr.reminders"]},
     sale:{keys:["db.sale"]},
     kho:{keys:["db.kho"]},
     ship:{keys:["db.ship"]},

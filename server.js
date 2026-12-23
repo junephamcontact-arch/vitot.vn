@@ -85,6 +85,7 @@ function neonRequeue(r) {
 }
 let neonFlushBusy = false;
 async function neonFlushMetrics() {
+  if (!METRICS_ENABLED85) { neonBuckets.clear(); return; } /* v85 secondary không ghi metrics */
   if (neonFlushBusy || !neonBuckets.size) return;
   neonFlushBusy = true;
   const rows = [...neonBuckets.values()]; neonBuckets.clear();
@@ -287,19 +288,30 @@ if (UPSTREAM_IGNORED) console.log('[legacy] Bỏ qua VITOT_UPSTREAM cũ (địa 
 /* VITOT_LEGACY_INTERNAL=0 còn sót mà không có upstream ngoài hợp lệ
    từng làm đăng nhập chết 'Chưa kết nối máy chủ' — tự bật nội bộ. */
 const LEGACY_INTERNAL = !UPSTREAM_EXPLICIT;
-const LEGACY_BACKGROUND = process.env.VITOT_LEGACY_BACKGROUND === '1';
-/* v58: service chính duy nhất chạy vòng thử lại ghi/xóa ghi chú
-   Ship kể cả lịch nền chung đang tắt; service phụ không chạy trùng.
-   Không bật POS sync/key Admin theo đường này. */
-const SHIPNOTE_BACKGROUND = process.env.VITOT_SHIPNOTE_BACKGROUND === '1'
-  || String(process.env.RENDER_EXTERNAL_HOSTNAME || '').toLowerCase() === 'vitot.onrender.com';
-const WRITES_ENABLED = process.env.VITOT_WRITES !== '0';
-const PARENT_BACKGROUND = process.env.VITOT_BACKGROUND === '1' || LEGACY_BACKGROUND || SHIPNOTE_BACKGROUND; /* v95: mặc định tắt ở nhà dự phòng; nhà chính bật một cờ nền */
+/* v85 MỘT NHÀ BẰNG CẤU HÌNH: VITOT_HOME_ROLE=primary|secondary.
+   Hostname/custom domain .click không suy vai trò. Thiếu vai trò
+   giữ hành vi cũ để deploy trước khi đặt env không khóa nhầm nhà
+   chính; secondary ép tắt ghi/nền kể cả cờ cũ còn sót =1. */
+const HOME_ROLE85 = ['primary','secondary'].includes(String(process.env.VITOT_HOME_ROLE || '').trim().toLowerCase())
+  ? String(process.env.VITOT_HOME_ROLE).trim().toLowerCase() : 'unset';
+const HOME_SECONDARY85 = HOME_ROLE85 === 'secondary';
+const HOME_PRIMARY85 = HOME_ROLE85 === 'primary';
+const LEGACY_BACKGROUND = HOME_SECONDARY85 ? false
+  : HOME_PRIMARY85 ? true : process.env.VITOT_LEGACY_BACKGROUND === '1';
+const SHIPNOTE_BACKGROUND = false; /* v85 bỏ hàng chờ ghi chú nền/cờ hostname */
+const WRITES_ENABLED = HOME_SECONDARY85 ? false
+  : HOME_PRIMARY85 ? true : process.env.VITOT_WRITES !== '0';
+const PARENT_BACKGROUND = HOME_SECONDARY85 ? false
+  : HOME_PRIMARY85 ? true
+  : process.env.VITOT_BACKGROUND === '1' || LEGACY_BACKGROUND;
+const ACTIVITY_ENABLED85 = !HOME_SECONDARY85;
+const METRICS_ENABLED85 = !HOME_SECONDARY85;
+if (HOME_ROLE85 === 'unset') console.log('[home-role] Chưa đặt VITOT_HOME_ROLE=primary|secondary; giữ hành vi cờ cũ, chưa khóa một nhà.');
 const legacyState = { child: null, port: 0, ready: false, restarts: 0, stopping: false, error: '', exitCode: null, probing: false,
   dbError: false, dbSuspectAt: 0, dbHealth: null, dbProbing: false, dbProbeTimer: null };
 const INTERNAL_SYNC_SECRET = crypto.randomBytes(32).toString('hex');
 /* Chẩn đoán env chỉ theo TÊN + có/không, tuyệt đối không log giá trị. */
-const LEGACY_ENV_NAMES = ['DATABASE_URL','DATABASE_URL_SHIP','DATABASE_URL_KHO','DATABASE_URL_SALE','DATABASE_URL_NHAN_VIEN','DATABASE_URL_NHAN_VIEN_2','GOOGLE_SERVICE_ACCOUNT_JSON','STAFF_PIN_SECRET','SHIP_POS_KEY_SECRET','CONN_MANUAL_SECRET','VITOT_CONNECTION_SECRET','VITOT_UPSTREAM','VITOT_LEGACY_PORT','VITOT_LEGACY_BACKGROUND','VITOT_BACKGROUND','VITOT_WRITES','GEMINI_API_KEY','GEMINI_MODEL'];
+const LEGACY_ENV_NAMES = ['DATABASE_URL','DATABASE_URL_SHIP','DATABASE_URL_KHO','DATABASE_URL_SALE','DATABASE_URL_NHAN_VIEN','DATABASE_URL_NHAN_VIEN_2','GOOGLE_SERVICE_ACCOUNT_JSON','STAFF_PIN_SECRET','SHIP_POS_KEY_SECRET','CONN_MANUAL_SECRET','VITOT_CONNECTION_SECRET','VITOT_UPSTREAM','VITOT_LEGACY_PORT','VITOT_HOME_ROLE','VITOT_LEGACY_BACKGROUND','VITOT_BACKGROUND','VITOT_WRITES','GEMINI_API_KEY','GEMINI_MODEL'];
 function legacyEnvPresence(){ const o={}; for(const n of LEGACY_ENV_NAMES) o[n]=!!String(process.env[n]||'').trim(); return o; }
 console.log('[legacy] Env backend nội bộ (chỉ tên, không giá trị):', JSON.stringify(legacyEnvPresence()));
 function upstreamBase() {
@@ -758,7 +770,7 @@ function activityUserOf(req) {
 }
 function activityRecord(req, pathname, status, durMs, errorCode) {
   try {
-    if (!activityInWindow()) return;
+    if (!ACTIVITY_ENABLED85 || !activityInWindow()) return;
     const p = activityParts();
     const user = activityUserOf(req);
     const dept = activityClean(user && user.dept, 40) || 'unknown';
@@ -829,6 +841,7 @@ function activityWatch(req, res, url) {
   } catch {}
 }
 async function activityFlush() {
+  if (!ACTIVITY_ENABLED85) { activityBuckets.clear(); return 0; }
   if (activityFlushBusy || !activityBuckets.size) return 0;
   if (!activityInWindow()) return 0;
   const conn = envNeonConn('nhanvien');
@@ -1807,7 +1820,7 @@ async function durableQuery(query, params) {
 async function initConnStore() {
   if (!CONN_DURABLE) return;
   try {
-    await durableQuery('CREATE TABLE IF NOT EXISTS vitot_vn_connection_store '
+    if (!HOME_SECONDARY85) await durableQuery('CREATE TABLE IF NOT EXISTS vitot_vn_connection_store '
       + '(id text PRIMARY KEY, box text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())');
     const rows = await durableQuery(
       'SELECT box FROM vitot_vn_connection_store WHERE id = $1', ['main']);
@@ -1823,8 +1836,8 @@ async function initConnStore() {
       connDurableReady = true;
       /* Lần đầu có kho bền: chuyển hộp file tạm hiện có lên bền. */
       const local = connLoad();
-      if (local.connections.length || local.audit.length
-          || Object.keys(local.settings || {}).length) connSave();
+      if (!HOME_SECONDARY85 && (local.connections.length || local.audit.length
+          || Object.keys(local.settings || {}).length)) connSave();
     }
   } catch (err) {
     connDurableError = String(err && err.message || err).slice(0, 200);
@@ -1881,6 +1894,7 @@ function connLoad() {
 }
 let connSaveTimer = null, connSaveDirty = false, connFileError = '';
 function connSave() {
+  if (HOME_SECONDARY85) return; /* v85 nhà phụ không ghi đè hộp kết nối */
   /* v2.201226.13 gop ghi ben: truoc day moi thao tac (ke ca snapshot
      moi cu bam) ma hoa + ghi file + xep hang gui TOAN BO hop
      (workflow+snapshot) len Neon Nhan vien, khong gop -> dot truyen
@@ -1934,6 +1948,7 @@ function connFlushSave() {
   }
 }
 async function connSaveAndWait() {
+  if (HOME_SECONDARY85) return { durable:false, mode:'secondary-readonly' };
   if (connSaveTimer) { clearTimeout(connSaveTimer); connSaveTimer = null; }
   connSaveDirty = true;
   connFlushSave();
@@ -3840,11 +3855,11 @@ function invalidateDataCacheFor(target) {
   const t = String(target || '');
   if (/heartbeat|presence|auth\/(login|logout)|pin\/reveal|pos-key\/check/.test(t)) return;
   let affected = null; /* null = không rõ, bỏ toàn bộ như cũ */
-  if (/\/weigh/.test(t)) affected = ['db.kho','db.sale','hr.notifications'];
-  else if (/ship-pos|vandon|ship\//.test(t)) affected = ['db.ship','hr.notifications'];
+  if (/\/weigh/.test(t)) affected = ['db.kho','db.sale'];
+  else if (/ship-pos|vandon|ship\//.test(t)) affected = ['db.ship'];
   else if (/\/kho\//.test(t)) affected = ['db.kho'];
-  else if (/\/sale\//.test(t)) affected = ['db.sale','hr.notifications','hr.errors'];
-  else if (/messages|notif/.test(t)) affected = ['hr.notifications'];
+  else if (/\/sale\//.test(t)) affected = ['db.sale','hr.errors'];
+  else if (/messages|notif/.test(t)) affected = []; /* v85 thông báo một đường /messages */
   else if (/staff|attendance|schedule|leave|ot\b|hr\//.test(t))
     affected = ['hr.people','hr.attendance','hr.schedule','hr.leave','hr.payroll','db.nhanvien'];
   else if (/settings/.test(t)) affected = [];
@@ -4136,17 +4151,37 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         derived.push(`(${quoteIdent(pinCol)} IS NOT NULL AND ${quoteIdent(pinCol)}::text <> '') AS pin_set`);
       if (kind === 'people' && keyCol && !safe.includes('key_set'))
         derived.push(`(${quoteIdent(keyCol)} IS NOT NULL AND ${quoteIdent(keyCol)}::text <> '') AS key_set`);
+      if (kind === 'notifications') { /* v85 stub client cũ, không query Neon */
+        out['hr.notifications'] = { rows:[], totalRows:0, stub85:true }; continue;
+      }
       const orderCol = safe.find(x => /^(period|pay_period|from_date|start_date|work_date|date|due_date|created_at|at_text|updated_at|id)$/i.test(x));
       const order = orderCol ? ` ORDER BY ${quoteIdent(orderCol)} DESC` : '';
       const limit = { people:500, payroll:500, schedule:500 }[kind] || 300;
+      /* v85 cửa sổ hẹp dùng chung: chấm công 62 ngày, lịch tháng
+         trước -> tháng sau; đưa cửa sổ vào fpKey qua nửa đêm. */
+      const today85 = bangkokParts().dateKey;
+      const shiftDay85 = n => { const d = new Date(today85 + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0,10); };
+      const month85 = (y,m) => y + '-' + String(m).padStart(2,'0');
+      const y85 = Number(today85.slice(0,4)), m85 = Number(today85.slice(5,7));
+      const schedFrom85 = month85(m85 === 1 ? y85 - 1 : y85, m85 === 1 ? 12 : m85 - 1) + '-01';
+      const schedTo85 = month85(m85 >= 11 ? y85 + 1 : y85, m85 >= 11 ? m85 - 10 : m85 + 2) + '-01';
+      const dateCol85 = kind === 'attendance'
+        ? safe.find(x => /^(work_date|date|shift_date)$/i.test(x))
+        : kind === 'schedule' ? safe.find(x => /^(date|shift_date|work_date)$/i.test(x)) : '';
+      const window85 = dateCol85 && kind === 'attendance'
+        ? { from:shiftDay85(-62), to:shiftDay85(1) }
+        : dateCol85 && kind === 'schedule' ? { from:schedFrom85, to:schedTo85 } : null;
+      const where85 = window85
+        ? ` WHERE ${quoteIdent(dateCol85)}::text >= '${window85.from}' AND ${quoteIdent(dateCol85)}::text < '${window85.to}'` : '';
       const fpKey = (c.id || '') + '|hr:' + kind + '|' + (t.db || '') + '.'
-        + t.schema + '.' + t.table + '|' + safe.join(',');
+        + t.schema + '.' + t.table + '|' + safe.join(',')
+        + (window85 ? '|win:' + window85.from + ':' + window85.to : '');
       const fp = await neonTableFingerprint(c, t, allCols);
       const fpHit = neonTableCacheGet(fpKey, fp);
       let mapped = fpHit ? structuredClone(fpHit.rows) : null;
       if (!mapped) {
       const rows = await neonQuery(c,
-        `SELECT ${safe.map(quoteIdent).concat(derived).join(', ')} FROM ${quoteIdent(t.schema)}.${quoteIdent(t.table)}${order} LIMIT ${limit}`,
+        `SELECT ${safe.map(quoteIdent).concat(derived).join(', ')} FROM ${quoteIdent(t.schema)}.${quoteIdent(t.table)}${where85}${order} LIMIT ${limit}`,
         [], t.db || undefined);
       mapped = [];
       if (kind === 'people') mapped = rows.map(r => {
@@ -4345,6 +4380,8 @@ async function neonHrDatasets(c, selected, wantedKeys) {
       out[key].errors.push(e);
     hrDatasetSummary(key, out[key]);
   }
+  if (kinds && kinds.includes('notifications'))
+    out['hr.notifications'] = { rows:[], totalRows:0, stub85:true };
   if (kinds && kinds.length) {
     for (const kind of kinds) {
       const key = 'hr.' + kind;
@@ -5237,16 +5274,20 @@ function wfPublic(w,user,data){
      trả lịch của chính mình/bộ phận quản lí nên bảng tuần của
      nhân viên thường trống hoặc suy ca mẫu. Chỉ trả trường lịch,
      không kèm dữ liệu cá nhân/chấm công. */
-  const scheduleOut=w.schedule.filter(x=>!x.deleted).slice(0,1000)
+  const today85=bangkokParts().dateKey;
+  const schedFrom85=(()=>{const d=new Date(today85.slice(0,7)+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()-1);return d.toISOString().slice(0,10);})();
+  const schedTo85=(()=>{const d=new Date(today85.slice(0,7)+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+2);return d.toISOString().slice(0,10);})();
+  const attFrom85=(()=>{const d=new Date(today85+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-62);return d.toISOString().slice(0,10);})();
+  const scheduleOut=w.schedule.filter(x=>!x.deleted&&(!x.date||(String(x.date)>=schedFrom85&&String(x.date)<schedTo85))).slice(0,1000)
     .map(x=>({id:x.id||'',staffId:x.staffId||'',name:x.name||'',
       dept:x.dept||'',date:x.date||'',modeKey:x.modeKey||'',
       form:x.form||x.mode||'',mode:x.mode||x.form||'',
       code:x.code||'',hours:x.hours||x.workTime||'',
       workTime:x.workTime||x.hours||'',status:x.status||'',
       fromSchedule:x.fromSchedule||null}));
-  const attendanceOut=w.attendance.filter(x=>overview||user.dept==='hcns'
+  const attendanceOut=w.attendance.filter(x=>(!x.date&&!x.at||String(x.date||x.at).slice(0,10)>=attFrom85)&&(overview||user.dept==='hcns'
     ||x.name===user.name
-    ||(isDeptMgr&&canonicalDeptKey(x.dept)===canonicalDeptKey(user.dept)))
+    ||(isDeptMgr&&canonicalDeptKey(x.dept)===canonicalDeptKey(user.dept))))
     .slice(0,200);
   const proposalsOut=w.proposals.filter(x=>overview
     ||['hcns'].includes(user.dept)||x.createdBy===user.name
@@ -8307,6 +8348,7 @@ function spawnLegacy(port) {
   }
   const env = Object.assign({}, process.env, {
     PORT: String(port), HOST: '127.0.0.1',
+    VITOT_HOME_ROLE: HOME_ROLE85,
     VITOT_LEGACY_BACKGROUND: LEGACY_BACKGROUND ? '1' : '0',
     VITOT_SHIPNOTE_BACKGROUND: SHIPNOTE_BACKGROUND ? '1' : '0',
     VITOT_INTERNAL_SYNC_SECRET: INTERNAL_SYNC_SECRET
@@ -8408,7 +8450,7 @@ async function handleLegacy(req,res,url){
   const target=url.pathname.replace(/^\/api\/legacy/,'/api')+(url.search||'');
   req.__vhUser=user; /* v40 đo hoạt động */
   req.__rt={kind:'legacy',dept:user.dept,target:target.split('?')[0]};
-  if(req.method!=='GET' && req.method!=='HEAD' && !WRITES_ENABLED && target!=='/api/staff/pin/reveal'){
+  if(req.method!=='GET' && req.method!=='HEAD' && !WRITES_ENABLED){
     return sendJson(req,res,423,{ok:false,code:'WRITES_LOCKED',
       error:'Đang khóa ghi khẩn cấp (VITOT_WRITES=0), chưa ghi dữ liệu.'});
   }
@@ -8641,6 +8683,14 @@ const server = http.createServer((req, res) => {
     return;
   }
   activityWatch(req, res, url); /* v40 đo hoạt động 06:00–22:00 */
+  /* v85 khóa ghi tầng route: secondary/VITOT_WRITES=0 chặn mọi
+     POST/PUT/PATCH/DELETE trừ đăng nhập/đăng xuất/presence. */
+  if (!WRITES_ENABLED && !['GET','HEAD','OPTIONS'].includes(req.method)
+      && !['/api/auth/login','/api/auth/logout','/api/auth/presence',
+        '/api/legacy/auth/login','/api/legacy/auth/logout'].includes(url.pathname)) {
+    return sendJson(req, res, 423, { ok:false, code:'WRITES_LOCKED',
+      error:'Nhà dự phòng chỉ đọc, chưa ghi dữ liệu.' });
+  }
 
   /* v98: kiểm bản mới thật nhẹ, không kéo health/Neon. */
   if (url.pathname === '/api/version') {
@@ -8666,6 +8716,8 @@ const server = http.createServer((req, res) => {
       legacyEnv: legacyEnvPresence(),
       legacyBackground: LEGACY_BACKGROUND,
       shipnoteBackground: SHIPNOTE_BACKGROUND,
+      homeRole: HOME_ROLE85, parentBackground: PARENT_BACKGROUND,
+      activityEnabled: ACTIVITY_ENABLED85, metricsEnabled: METRICS_ENABLED85,
       operatingWindow: { timezone:'Asia/Bangkok', from:'08:00', to:'21:00', active: vitotInOperatingWindow() },
       /* v50: công tắc thiết bị đã giải quyết (chỉ bật/tắt + nguồn,
          không dữ liệu nhạy cảm) để kiểm live June tắt đã áp chưa. */

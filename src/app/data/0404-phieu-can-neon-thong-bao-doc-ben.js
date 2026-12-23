@@ -368,7 +368,7 @@
     if(!force&&Date.now()-lastNotifAt<15000)return Promise.resolve(); /* v40 TTL notifs 15s */
     lastNotifAt=Date.now();notifBusy=true;
     var seq=++notifLoadSeq;
-    return window.vitotApiFetch("/api/legacy/messages")
+    return window.vitotApiFetch("/api/legacy/messages?scope=inbox-today")
       .then(function(j){if(seq===notifLoadSeq)return applyMessages(j);})
       .catch(function(){})
       .then(function(){notifBusy=false;

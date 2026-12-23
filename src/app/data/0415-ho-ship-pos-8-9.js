@@ -1003,7 +1003,7 @@
     eventSource.onerror=function(){
       window.__vtShipSseOk=false;
       if(eventSource){eventSource.close();eventSource=null;}
-      if(!timer)timer=setInterval(function(){if(document.hidden)return;/* v40 tab ẩn không poll dự phòng */if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;if(!shouldLoad())return;load(false);},5000); /* v27 poll dự phòng theo pollMs trong load */
+      if(!timer)timer=setInterval(function(){if(document.hidden)return;/* v40 tab ẩn không poll dự phòng */if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;if(!shouldLoad())return;load(false);},15000); /* v85 poll chỉ khi SSE đứt, load gate pollMs */
       setTimeout(connectEvents,eventRetry);
       eventRetry=Math.min(30000,eventRetry*2);
     };
@@ -1054,8 +1054,8 @@
       bootShipPool(false).then(function(ok){
         if(ok)clearInterval(bootTimer);});
     }
-    if(bootTries>=60)clearInterval(bootTimer);
-  },1000);
+    if(bootTries>=12)clearInterval(bootTimer);
+  },5000); /* v85 boot 5s, không quét 1s */
   window.addEventListener("vitot:data-ready",function(){
     bootShipPool(true);
   });

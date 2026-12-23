@@ -56,7 +56,9 @@ const PORT = process.env.PORT || 3000;
    thao tác tay của người dùng (kể cả endpoint đồng bộ thủ công) không đổi.
    Service cũ vitot.onrender.com chưa có env này trong code cũ nên vẫn chạy
    như trước; khi chuyển hẳn một service mới bật =1 ở đúng một nơi. */
-const LEGACY_BACKGROUND = process.env.VITOT_LEGACY_BACKGROUND === '1';
+const HOME_ROLE85 = String(process.env.VITOT_HOME_ROLE || '').trim().toLowerCase();
+const HOME_SECONDARY85 = HOME_ROLE85 === 'secondary';
+const LEGACY_BACKGROUND = !HOME_SECONDARY85 && process.env.VITOT_LEGACY_BACKGROUND === '1'; /* v85 secondary ép tắt nền */
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const TZ = 'Asia/Bangkok';
@@ -18067,6 +18069,82 @@ async function shipPoolDirectCard(orderId, viewerKey) {
   }
   return card;
 }
+
+/* v85 MỘT SERVICE LẮP HỒ Vận đơn/Ship: POS là nguồn trạng thái
+   duy nhất. Hai endpoint chỉ khác quyền/payload/mine; overlay
+   snapshot, POS 6/7, trạng thái ngoài phạm vi và đọc bù mã thiếu
+   đi qua đúng hàm này. Claim một nguồn ship_claims/gương RAM do
+   caller truyền vào; hàm không tự reconcile/dựng claim. */
+async function shipPoolAssemble85(opts) {
+  const o = opts || {};
+  const allowed = new Set((o.allowedStatuses || [POS_ST_PACKING, POS_ST_WAITING]).map(Number));
+  const byId = new Map();
+  for (const raw of o.cards || []) {
+    if (!raw || !Number(raw.id)) continue;
+    const card = { ...raw };
+    const id = Number(card.id);
+    byId.set(id, mergeShipPoolCard(byId.get(id), card));
+  }
+  const canceledDeletedIds = new Set(), outsideIds = new Set();
+  const snapshotMissingIds = [], directRecoveredIds = [];
+  const terminal = async (id, status) => {
+    id = Number(id); status = Number(status);
+    if (canceledDeletedIds.has(id)) return;
+    canceledDeletedIds.add(id); byId.delete(id); shipPoolCacheEvictOrder(id);
+    if (o.onTerminal) await o.onTerminal(id, status).catch(() => false);
+  };
+  const snapshot = o.snapshot;
+  if (snapshot && Array.isArray(snapshot.orders)) {
+    const snapById = new Map(snapshot.orders.map(r => [Number(r.id), r]));
+    for (const [id, card] of [...byId]) {
+      const row = snapById.get(id); if (!row) continue;
+      const rowAt = Date.parse(row.updatedAt || '') || 0;
+      const cardAt = Date.parse(card.updatedAt || '') || 0;
+      const rowWins = (!rowAt && !cardAt) || (!cardAt && rowAt > 0)
+        || (rowAt > 0 && cardAt > 0 && rowAt >= cardAt);
+      if (!rowWins) continue;
+      if (shipPosCanceledDeleted(row.status)) { await terminal(id, row.status); continue; }
+      if (!allowed.has(Number(row.status))) {
+        outsideIds.add(id); byId.delete(id); continue;
+      }
+      card.status = Number(row.status);
+      card.statusName = POS_STATUS_LABELS[Number(row.status)] || card.statusName || '';
+      if (row.updatedAt) card.updatedAt = row.updatedAt;
+      if (row.internalNoteKnown) {
+        card.internalNote = String(row.internalNote || '');
+        card.internalNoteKnown = true;
+      }
+      card.partnerName = String(row.partnerName || '');
+      card.partnerPresent = !!row.partnerPresent;
+      if (row.isMarketplace) card.isMarketplace = true;
+      if (row.sourceName) card.sourceName = row.sourceName;
+    }
+    for (const id of o.claimOrderIds || []) {
+      const row = snapById.get(Number(id));
+      if (row && shipPosCanceledDeleted(row.status)) await terminal(id, row.status);
+    }
+    const missing = snapshot.orders.filter(r =>
+      [POS_ST_PACKING, POS_ST_WAITING].includes(Number(r.status))
+      && !byId.has(Number(r.id)) && !canceledDeletedIds.has(Number(r.id))
+      && !outsideIds.has(Number(r.id)));
+    snapshotMissingIds.push(...missing.map(r => Number(r.id)));
+    for (let i = 0; i < Math.min(missing.length, 60); i += 5) {
+      await Promise.all(missing.slice(i, i + 5).map(async row => {
+        const card = await shipPoolDirectCard(row.id, o.viewerKey).catch(() => null);
+        if (!card) { byId.set(Number(row.id), shipPoolSnapshotCard80(row)); return; }
+        if (shipPosCanceledDeleted(card.status)) { await terminal(row.id, card.status); return; }
+        if (allowed.has(Number(card.status))) {
+          byId.set(Number(card.id), { ...card });
+          directRecoveredIds.push(Number(card.id));
+        } else outsideIds.add(Number(row.id));
+      }));
+    }
+  }
+  for (const [id, card] of [...byId])
+    if (!allowed.has(Number(card.status))) { outsideIds.add(id); byId.delete(id); }
+  return { byId, canceledDeletedIds, outsideIds, snapshotMissingIds, directRecoveredIds };
+}
+
 function fetchShipPosOrdersCached(apiKey, shopId) {
   /* Nơi gọi cũ (màn Đơn hàng Admin .46) giữ hành vi cũ: dữ liệu
      stale coi như đọc lỗi để nguồn A tự bỏ qua như trước .73. */
@@ -32036,7 +32114,7 @@ async function adminRevFlows(tk) {
   }
   /* ---- .80: API chấm công có bằng chứng / thiết bị / thái độ 4 mục ---- */
   if (p === '/api/att/mine' && method === 'GET') {
-    await attSweep(false);
+    if (LEGACY_BACKGROUND) await attSweep(false); /* v85 một nhà nền */
     const cfg = attCfg();
     const tk = todayKey();
     const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : tk.slice(0, 7);
@@ -32602,7 +32680,7 @@ async function adminRevFlows(tk) {
     const boardStaff = workStaffList(dept);
     const boardNames = new Set(boardStaff.map(x => x.name));
     await ensureDevicePolicyMigration(true);
-    await attSweep(false);
+    if (LEGACY_BACKGROUND) await attSweep(false); /* v85 một nhà nền */
     await attLocSweepChecks(true).catch(() => {}); /* v3.25: quá hạn hỏi vị trí thành cờ ngay khi Admin mở bảng */
     const cfg = attCfg();
     const tk = todayKey();
@@ -32841,7 +32919,7 @@ async function adminRevFlows(tk) {
   }
   if (p === '/api/att/attitude' && method === 'GET') {
     const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : todayKey().slice(0, 7);
-    await attSweep(false);
+    if (LEGACY_BACKGROUND) await attSweep(false); /* v85 một nhà nền */
     const sales = state.staff.filter(s => s.active && s.dept === 'sale');
     const rows = attIsManager(user) ? sales.map(s => attAttitudeOf(s.name, month)) : [attAttitudePubForStaff(attAttitudeOf(user.name, month))];
     const old = {};
@@ -33308,7 +33386,7 @@ async function adminRevFlows(tk) {
       'reports-full': ['reports', 'reportWindow', 'staffShifts', 'saleStorage', 'saleStorageError', 'saleError'],
       schedule: ['schedule', 'modes', 'staffShifts', 'scheduleWindow'],
       errors: ['errors', 'catalog', 'attitude', 'attitudeAll', 'staffShifts'],
-      ot: ['ot', 'staffShifts', 'scheduleWindow'],
+      ot: ['ot', 'scheduleWindow'], /* v85 bỏ staffShifts trùng */
       kpi: ['reports', 'attitude', 'attitudeAll', 'staffShifts', 'reportWindow']
     };
     let out = data;
@@ -33317,6 +33395,16 @@ async function adminRevFlows(tk) {
         data.reports = data.reports.filter(r => String(r.date || '').slice(0, 7) === curMk);
       if (part === 'errors' || part === 'kpi')
         data.attitudeAll = data.attitudeAll.filter(a => a.month === curMk);
+      if (part === 'schedule' || part === 'ot') { /* v85 cửa sổ hẹp */
+        const d85 = new Date(curMk + '-01T00:00:00Z');
+        const from85 = new Date(d85); from85.setUTCMonth(from85.getUTCMonth() - 1);
+        const to85 = new Date(d85); to85.setUTCMonth(to85.getUTCMonth() + 2);
+        const f85 = from85.toISOString().slice(0,10), t85 = to85.toISOString().slice(0,10);
+        if (part === 'schedule') {
+          data.schedule = data.schedule.filter(r => !r.date || (String(r.date) >= f85 && String(r.date) < t85));
+          data.modes = data.modes.filter(r => !r.date || (String(r.date) >= f85 && String(r.date) < t85));
+        } else data.ot = data.ot.filter(r => !r.date || (String(r.date) >= f85 && String(r.date) < t85));
+      }
       out = { part };
       for (const k of PARTS[part]) out[k] = data[k];
     }
@@ -34325,7 +34413,7 @@ async function adminRevFlows(tk) {
     return send(res, 200, { ok: true, sent: subs.length });
   }
   if (p === '/api/messages' && method === 'GET') {
-    await maybeRetentionPurge().catch(() => null); /* v60: sang ngày mới dọn thông báo cũ ngay lần mở đầu */
+    if (LEGACY_BACKGROUND) await maybeRetentionPurge().catch(() => null); /* v85 retention một đường nền nhà chính */
     await refreshHr(false); // .81: tin nhắn + nhân sự làm mới theo TTL 25s
     /* v42: RAM chỉ kéo tin mới (delta) nên cờ đã đọc ghi ở tab/
        tiến trình khác có thể cũ; đồng bộ một chiều đã đọc từ Neon
@@ -34355,8 +34443,12 @@ async function adminRevFlows(tk) {
     /* v162: màn Thông báo chỉ nhận 200 tin mới nhất; unread/total
        vẫn đếm đúng toàn bộ. Tin cũ hơn vẫn ở Neon Nhân viên/Sheet
        cầu tạm, không xóa. */
-    const total = mine.length;
-    const page = mine.slice(0, 200); /* state.messages mới nhất trước */
+    const scope85 = String(url.searchParams.get('scope') || '');
+    const scoped85 = scope85 === 'inbox-today'
+      ? mine.filter(m => { if (m.to !== user.name) return false; const t85 = String(m.time || ''); const d85 = t85.match(/(\d{2})\/(\d{2})\/(\d{4})/); return !d85 || (d85[3] + '-' + d85[2] + '-' + d85[1]) >= todayKey(); })
+      : mine;
+    const total = scoped85.length;
+    const page = scoped85.slice(0, 200); /* v85 inbox-today lọc trước slice */
     return send(res, 200, { messages: page, total, truncated: total > page.length, unread: mine.filter(m => m.to === user.name && !m.read).length }, { etag: true });
   }
   if (p === '/api/messages' && method === 'POST') {
@@ -35474,61 +35566,28 @@ async function adminRevFlows(tk) {
           new Promise(r => setTimeout(() => r(null), 8000))]).catch(() => null)
       ]);
       const claims = await shipClaimsRefresh(false).catch(() => shipPosClaims());
-      shipClaimReconcileActive().catch(() => {});
-      const byId = new Map();
-      for (const o of [...(packing.cards || []), ...(waiting.cards || [])])
-        byId.set(Number(o.id), mergeShipPoolCard(byId.get(Number(o.id)), o));
-      const canceledDeletedIds = new Set();
-      const snapshotMissingIds = [], directRecoveredIds = [];
-      if (snapshot && Array.isArray(snapshot.orders)) {
-        const snapById = new Map(snapshot.orders.map(r => [Number(r.id), r]));
-        for (const [id, card] of [...byId]) {
-          const row = snapById.get(id); if (!row) continue;
-          const rowAt = Date.parse(row.updatedAt || '') || 0;
-          const cardAt = Date.parse(card.updatedAt || '') || 0;
-          if (cardAt && rowAt < cardAt) continue;
-          if (shipPosCanceledDeleted(row.status)) {
-            canceledDeletedIds.add(id); byId.delete(id);
-            shipPoolCacheEvictOrder(id);
-            const claim = claims[shipPosClaimKey(shopId, id)];
-            if (claim) {
-              await shipClaimCleanupCanceledDeleted(claim, { id, status: row.status }).catch(() => false);
-              delete claims[shipPosClaimKey(shopId, id)];
-            }
-          } else if ([POS_ST_PACKING, POS_ST_WAITING].includes(Number(row.status))) {
-            card.status = Number(row.status);
-            card.statusName = POS_STATUS_LABELS[Number(row.status)] || '';
-            if (row.updatedAt) card.updatedAt = row.updatedAt;
-            if (row.internalNoteKnown) {
-              card.internalNote = String(row.internalNote || '');
-              card.internalNoteKnown = true;
-            }
-            card.partnerName = String(row.partnerName || '');
-            card.partnerPresent = !!row.partnerPresent;
-            if (row.isMarketplace) card.isMarketplace = true;
-            if (row.sourceName) card.sourceName = row.sourceName;
+      /* v85 claim một nguồn ship_claims/gương RAM; endpoint hồ
+         không reconcile toàn sổ. Chốt claim tươi cuối lắp hồ. */
+      const assembled85 = await shipPoolAssemble85({
+        cards: [...(packing.cards || []), ...(waiting.cards || [])],
+        snapshot, viewerKey: key,
+        allowedStatuses: [POS_ST_PACKING, POS_ST_WAITING],
+        claimOrderIds: Object.values(claims).map(c => c.orderId),
+        onTerminal: async (id, status) => {
+          const claim = claims[shipPosClaimKey(shopId, id)];
+          if (claim) {
+            await shipClaimCleanupCanceledDeleted(claim, { id, status }).catch(() => false);
+            delete claims[shipPosClaimKey(shopId, id)];
           }
         }
-        const missing = snapshot.orders.filter(r =>
-          [POS_ST_PACKING, POS_ST_WAITING].includes(Number(r.status))
-          && !byId.has(Number(r.id)) && !canceledDeletedIds.has(Number(r.id)));
-        snapshotMissingIds.push(...missing.map(r => Number(r.id)));
-        for (let i = 0; i < Math.min(missing.length, 60); i += 5) {
-          await Promise.all(missing.slice(i, i + 5).map(async row => {
-            const card = await shipPoolDirectCard(row.id, key).catch(() => null);
-            if (!card) { byId.set(Number(row.id), shipPoolSnapshotCard80(row)); return; }
-            if (shipPosCanceledDeleted(card.status)) {
-              canceledDeletedIds.add(Number(row.id));
-              shipPoolCacheEvictOrder(row.id);
-              return;
-            }
-            if ([POS_ST_PACKING, POS_ST_WAITING].includes(Number(card.status))) {
-              byId.set(Number(card.id), card);
-              directRecoveredIds.push(Number(card.id));
-            }
-          }));
-        }
-      }
+      });
+      const byId = assembled85.byId;
+      const canceledDeletedIds = assembled85.canceledDeletedIds;
+      const snapshotMissingIds = assembled85.snapshotMissingIds;
+      const directRecoveredIds = assembled85.directRecoveredIds;
+      const latestClaims85 = await shipClaimsRefresh(false).catch(() => claims);
+      for (const k of Object.keys(claims)) delete claims[k];
+      Object.assign(claims, latestClaims85);
       const raw = [...byId.values()]
         .filter(o => [POS_ST_PACKING, POS_ST_WAITING].includes(Number(o.status)));
       await enrichShipPoolCards(raw, key, shopId).catch(() => {});
@@ -36651,8 +36710,7 @@ async function adminRevFlows(tk) {
       /* v71 khôi phục hiển thị: nạp gương claim từ Neon trước khi phân
          luồng (đệm/vân tay trong refresh), reconcile sửa lệch chạy nền.
          Trước đây restart/mirror rỗng làm hố chờ mất khỏi Đơn của tôi. */
-      const claims = await shipClaimsRefresh(false).catch(() => shipPosClaims());
-      shipClaimReconcileActive().catch(() => {});
+      const claims = await shipClaimsRefresh(false).catch(() => shipPosClaims()); /* v85 claim một nguồn, không reconcile ở endpoint hồ */
       let myClaims = Object.values(claims).filter(c => Number(c.shopId) === shopId && (!viewerShip || shipClaimOwnedBy(c, keyOwner)))
         .sort((a, b) => {
           const sa = Number(a.seq), sb = Number(b.seq);
@@ -36776,19 +36834,13 @@ async function adminRevFlows(tk) {
          thấy mà thẻ thiếu thì đọc bù đúng mã; POS 6/7 mới nhất là
          tombstone loại thẻ + claim/hố chờ ngay trong lượt này. */
       const autoReleased79 = [];
-      const canceledDeletedIds79 = new Set();
-      const snapshotMissingIds79 = [];
-      const directRecoveredIds79 = [];
-      let snapshot79 = null;
-      {
-        snapshot79 = await snapshotPromise79;
-        const canon79 = new Map();
-        for (const card of [...packingAll, ...waiting, ...shippedAll])
-          canon79.set(Number(card.id), card);
-        const cleanupTerminal79 = async (orderId, status) => {
-          canceledDeletedIds79.add(Number(orderId));
-          canon79.delete(Number(orderId));
-          shipPoolCacheEvictOrder(orderId);
+      let snapshot79 = await snapshotPromise79;
+      const assembled85 = await shipPoolAssemble85({
+        cards: [...packingAll, ...waiting, ...shippedAll],
+        snapshot: snapshot79, viewerKey: apiKey,
+        allowedStatuses: [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED],
+        claimOrderIds: myClaims.map(c => c.orderId),
+        onTerminal: async (orderId, status) => {
           const key = shipPosClaimKey(shopId, orderId);
           const claim = claims[key];
           if (claim && Number(claim.shopId) === shopId) {
@@ -36800,66 +36852,14 @@ async function adminRevFlows(tk) {
             if (visible && !autoReleased79.some(x => Number(x.claim.orderId) === Number(orderId)))
               autoReleased79.push({ claim, card: { id: Number(orderId), status: Number(status) } });
           }
-        };
-        if (snapshot79 && Array.isArray(snapshot79.orders)) {
-          const snapById79 = new Map(snapshot79.orders.map(r => [Number(r.id), r]));
-          for (const [id, card] of [...canon79]) {
-            const row = snapById79.get(id);
-            if (!row) continue;
-            const rowAt = Date.parse(row.updatedAt || '') || 0;
-            const cardAt = Date.parse(card.updatedAt || '') || 0;
-            const rowWins = !cardAt || rowAt > cardAt
-              || (rowAt === cardAt && shipPosCanceledDeleted(row.status));
-            if (!rowWins) continue;
-            if (shipPosCanceledDeleted(row.status)) {
-              await cleanupTerminal79(id, row.status);
-            } else if ([POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED].includes(Number(row.status))) {
-              card.status = Number(row.status);
-              card.statusName = POS_STATUS_LABELS[Number(row.status)] || row.statusName || '';
-              if (row.updatedAt) card.updatedAt = row.updatedAt;
-              /* v83 snapshot hợp key mang ghi chú/đối tác mới nhất:
-                 thẻ list key đọc hồ cũ không được giữ ghi chú/đối
-                 tác cũ làm ẩn/hiện sai (252642/252645/252641). */
-              if (row.internalNoteKnown) {
-                card.internalNote = String(row.internalNote || '');
-                card.internalNoteKnown = true;
-              }
-              card.partnerName = String(row.partnerName || '');
-              card.partnerPresent = !!row.partnerPresent;
-              if (row.isMarketplace) card.isMarketplace = true;
-              if (row.sourceName) card.sourceName = row.sourceName;
-            }
-          }
-          /* Claim/hố chờ POS 6/7 dù không còn thẻ list: dọn ngay,
-             không chờ đọc trực tiếp từng claim ở vòng mine. */
-          for (const c of [...myClaims]) {
-            const row = snapById79.get(Number(c.orderId));
-            if (row && shipPosCanceledDeleted(row.status))
-              await cleanupTerminal79(c.orderId, row.status);
-          }
-          const missing79 = snapshot79.orders.filter(r =>
-            [POS_ST_PACKING, POS_ST_WAITING].includes(Number(r.status))
-            && !canon79.has(Number(r.id)) && !canceledDeletedIds79.has(Number(r.id)));
-          snapshotMissingIds79.push(...missing79.map(r => Number(r.id)));
-          for (let i = 0; i < Math.min(missing79.length, 60); i += 5) {
-            await Promise.all(missing79.slice(i, i + 5).map(async row => {
-              const card = await shipPoolDirectCard(row.id, apiKey).catch(() => null);
-              if (!card) { canon79.set(Number(row.id), shipPoolSnapshotCard80(row)); return; }
-              if (shipPosCanceledDeleted(card.status)) {
-                await cleanupTerminal79(row.id, card.status);
-                return;
-              }
-              if ([POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED].includes(Number(card.status))) {
-                canon79.set(Number(card.id), card);
-                directRecoveredIds79.push(Number(card.id));
-              }
-            }));
-          }
         }
-        packingAll = [...canon79.values()].filter(c => Number(c.status) === POS_ST_PACKING);
-        waiting = [...canon79.values()].filter(c => Number(c.status) === POS_ST_WAITING);
-        shippedAll = [...canon79.values()].filter(c => Number(c.status) === POS_ST_SHIPPED);
-      }
+      });
+      const canceledDeletedIds79 = assembled85.canceledDeletedIds;
+      const snapshotMissingIds79 = assembled85.snapshotMissingIds;
+      const directRecoveredIds79 = assembled85.directRecoveredIds;
+      packingAll = [...assembled85.byId.values()].filter(c => Number(c.status) === POS_ST_PACKING);
+      waiting = [...assembled85.byId.values()].filter(c => Number(c.status) === POS_ST_WAITING);
+      shippedAll = [...assembled85.byId.values()].filter(c => Number(c.status) === POS_ST_SHIPPED);
       /* v71: kết quả cũ chỉ ẩn hồ chung khi chưa có claim hiện hành.
          Claim/hố chờ mới không bị lọc khỏi cả 3 luồng. */
       let poolDoneIds = [];

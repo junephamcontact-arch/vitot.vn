@@ -176,7 +176,6 @@ window.VITOT_SCREENS = {
    "sheets.tabs",
    "hr.attendance",
    "hr.schedule",
-   "hr.notifications",
    "hr.reminders",
    "hr.errors"
   ],
@@ -295,7 +294,6 @@ window.VITOT_SCREENS = {
    "drive.files",
    "hr.attendance",
    "hr.schedule",
-   "hr.notifications",
    "hr.reminders",
    "hr.errors"
   ],
@@ -431,7 +429,6 @@ window.VITOT_SCREENS = {
    "db.ship",
    "hr.attendance",
    "hr.schedule",
-   "hr.notifications",
    "hr.reminders",
    "hr.errors"
   ],
@@ -525,7 +522,6 @@ window.VITOT_SCREENS = {
    "pos.today",
    "hr.attendance",
    "hr.schedule",
-   "hr.notifications",
    "hr.reminders",
    "hr.errors"
   ],
@@ -774,7 +770,6 @@ window.VITOT_SCREENS = {
    "drive.files",
    "hr.attendance",
    "hr.schedule",
-   "hr.notifications",
    "hr.reminders",
    "hr.errors"
   ],
@@ -864,7 +859,6 @@ window.VITOT_SCREENS = {
    "hr.leave",
    "hr.contracts",
    "hr.payroll",
-   "hr.notifications",
    "hr.reminders",
    "hr.errors",
    "db.nhanvien",
@@ -968,7 +962,6 @@ window.VITOT_SCREENS = {
    "sheets.tabs",
    "hr.attendance",
    "hr.schedule",
-   "hr.notifications",
    "hr.reminders",
    "hr.errors"
   ],
@@ -1154,7 +1147,6 @@ window.VITOT_SCREENS = {
    "sheets.tabs",
    "hr.attendance",
    "hr.schedule",
-   "hr.notifications",
    "hr.reminders",
    "hr.errors"
   ],
@@ -1244,7 +1236,6 @@ window.VITOT_SCREENS = {
    "sheets.tabs",
    "hr.attendance",
    "hr.schedule",
-   "hr.notifications",
    "hr.reminders",
    "hr.errors"
   ],
@@ -1337,7 +1328,6 @@ window.VITOT_SCREENS = {
    "drive.files",
    "hr.attendance",
    "hr.schedule",
-   "hr.notifications",
    "hr.reminders",
    "hr.errors"
   ],
