@@ -4121,6 +4121,75 @@ function neonTableCacheSet(key, fp, rows) {
   if (neonTableRowsCache.size > 300)
     neonTableRowsCache.delete(neonTableRowsCache.keys().next().value);
 }
+/* v105: vân tay GỘP một truy vấn cho mọi bảng của một Neon (trước:
+   mỗi bảng một truy vấn vân tay mỗi lượt làm tươi — Kho 6, Ship 3,
+   Nhân viên tới 9 lượt chỉ để hỏi "có đổi không"). Lỗi gộp -> rỗng,
+   nơi gọi kéo rows như cũ, không kẹt dữ liệu cũ. */
+async function neonTableFingerprints105(c, items) {
+  const out = new Map();
+  const usable = (items || []).filter(x => x && x.t && x.t.table);
+  if (!usable.length) return out;
+  try {
+    const sql = usable.map((x, i) => {
+      const allCols = x.allCols || [];
+      const idCol = allCols.includes('id') ? 'id'
+        : allCols.includes('seq') ? 'seq' : '';
+      const mx = idCol ? `COALESCE(max(${quoteIdent(idCol)})::text, '')` : "''";
+      return `SELECT ${i} AS idx, count(*)::bigint AS n, ${mx} AS mx,
+        COALESCE(max(xmin::text::bigint), 0) AS xv
+        FROM ${quoteIdent(x.t.schema)}.${quoteIdent(x.t.table)}`;
+    }).join(' UNION ALL ');
+    const rows = await neonQuery(c, sql, [], usable[0].t.db || undefined);
+    for (const r of rows || []) {
+      const x = usable[Number(r.idx)];
+      if (x) out.set(x.fpKey, [r.n, r.mx, r.xv].join(':'));
+    }
+  } catch { return new Map(); }
+  return out;
+}
+/* v105: delta theo xmin — vân tay đổi nhưng chỉ vài dòng ghi mới thì
+   kéo đúng dòng đổi (xmin > mốc cũ) và gộp vào đệm, thay vì kéo lại
+   300 dòng/bảng. Xóa dòng (count giảm), delta tràn trần, hoặc delta
+   rỗng mà vân tay đổi (dòng rời cửa sổ lọc) -> null = kéo đầy đủ. */
+function neonFpParts105(fp) {
+  const a = String(fp || '').split(':');
+  return { n:Number(a[0]) || 0, mx:a[1] || '', xv:Number(a[2]) || 0 };
+}
+function neonDeltaPlan105(hit, fp) {
+  if (!hit || !hit.fp || !fp || hit.fp === fp) return null;
+  const prev = neonFpParts105(hit.fp), cur = neonFpParts105(fp);
+  if (!prev.xv || cur.xv <= prev.xv || cur.n < prev.n) return null;
+  return { prevXv:prev.xv, prevN:prev.n, curN:cur.n };
+}
+function neonMergeDelta105(cachedRows, deltaRows, keyOf, limit, sortDescKey) {
+  const byKey = new Map();
+  const order = [];
+  for (const r of cachedRows || []) { const k = keyOf(r); byKey.set(k, r); order.push(k); }
+  for (const r of deltaRows || []) {
+    const k = keyOf(r);
+    if (!byKey.has(k)) order.unshift(k);
+    byKey.set(k, r);
+  }
+  let rows = order.map(k => byKey.get(k));
+  if (sortDescKey) rows.sort((a, b) =>
+    (Number(b[sortDescKey]) || 0) - (Number(a[sortDescKey]) || 0));
+  return rows.slice(0, limit || 300);
+}
+/* Xóa + thêm cùng lúc (count không giảm) mà delta có khóa mới:
+   dòng đã xóa còn trong đệm -> bỏ delta, kéo đầy đủ. */
+function neonDeltaUsable105(cachedRows, deltaRows, keyOf, plan) {
+  if (!deltaRows || !deltaRows.length || deltaRows.length > 300) return false;
+  if (plan.curN > plan.prevN) return true;
+  const keys = new Set((cachedRows || []).map(keyOf));
+  return deltaRows.every(r => keys.has(keyOf(r)));
+}
+function neonRowKey105(r) {
+  if (r && r.id != null && r.id !== '') return 'id:' + r.id;
+  if (r && r.seq != null && r.seq !== '') return 'seq:' + r.seq;
+  if (r && r.legacy_id) return 'legacy:' + r.legacy_id;
+  if (r && r.code) return 'code:' + r.code;
+  return 'json:' + JSON.stringify(r || {});
+}
 async function neonHrDatasets(c, selected, wantedKeys) {
   const kinds = wantedKeys && wantedKeys.length
     ? wantedKeys.filter(k => k.startsWith('hr.')).map(k => k.slice(3)) : null;
@@ -4128,11 +4197,48 @@ async function neonHrDatasets(c, selected, wantedKeys) {
     .filter(x => x.kind && (!kinds || kinds.includes(x.kind)));
   const out = {};
   const errors = [];
+  /* v105: chuẩn bị cột + khóa vân tay mọi bảng trước, hỏi vân tay
+     gộp một truy vấn; vòng chính dùng lại, không hỏi từng bảng. */
+  const prep105 = new Map();
+  for (const { sc, t, kind } of wanted) {
+    try {
+      const colKey = (c.id || '') + '|' + t.schema + '.' + t.table;
+      let cols = (neonSchemaColsCache.get(colKey) || {}).cols;
+      if (!cols || Date.now() - neonSchemaColsCache.get(colKey).at > 86400000) {
+        cols = await neonQuery(c,
+          'SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 ORDER BY ordinal_position',
+          [t.schema, t.table], t.db || undefined);
+        neonSchemaColsCache.set(colKey, { at:Date.now(), cols });
+      }
+      const allCols = cols.map(x => String(x.column_name));
+      const safe = allCols.filter(hrSafeCol);
+      const today85 = bangkokParts().dateKey;
+      const shiftDay85 = n => { const d = new Date(today85 + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0,10); };
+      const month85 = (y,m) => y + '-' + String(m).padStart(2,'0');
+      const y85 = Number(today85.slice(0,4)), m85 = Number(today85.slice(5,7));
+      const schedFrom85 = month85(m85 === 1 ? y85 - 1 : y85, m85 === 1 ? 12 : m85 - 1) + '-01';
+      const schedTo85 = month85(m85 >= 11 ? y85 + 1 : y85, m85 >= 11 ? m85 - 10 : m85 + 2) + '-01';
+      const dateCol85 = kind === 'attendance'
+        ? safe.find(x => /^(work_date|date|shift_date)$/i.test(x))
+        : kind === 'schedule' ? safe.find(x => /^(date|shift_date|work_date)$/i.test(x)) : '';
+      const window85 = dateCol85 && kind === 'attendance'
+        ? { from:shiftDay85(-62), to:shiftDay85(1) }
+        : dateCol85 && kind === 'schedule' ? { from:schedFrom85, to:schedTo85 } : null;
+      const fpKey = (c.id || '') + '|hr:' + kind + '|' + (t.db || '') + '.'
+        + t.schema + '.' + t.table + '|' + safe.join(',')
+        + (window85 ? '|win:' + window85.from + ':' + window85.to : '');
+      prep105.set(sc, { cols, allCols, safe, window85, dateCol85, fpKey });
+    } catch { /* vòng chính tự báo lỗi đúng bảng */ }
+  }
+  const fpMap105 = await neonTableFingerprints105(c,
+    wanted.filter(x => prep105.has(x.sc)).map(x => ({
+      t:x.t, allCols:prep105.get(x.sc).allCols, fpKey:prep105.get(x.sc).fpKey })));
   for (const { sc, t, kind } of wanted) {
     try {
       const colKey=(c.id||'')+'|'+t.schema+'.'+t.table;
-      let cols=(neonSchemaColsCache.get(colKey)||{}).cols;
-      if(!cols||Date.now()-neonSchemaColsCache.get(colKey).at>900000){
+      let cols=(prep105.get(sc) || {}).cols
+        || (neonSchemaColsCache.get(colKey)||{}).cols;
+      if(!cols||Date.now()-neonSchemaColsCache.get(colKey).at>86400000){
         cols = await neonQuery(c,
           'SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 ORDER BY ordinal_position',
           [t.schema, t.table], t.db || undefined);
@@ -4176,11 +4282,35 @@ async function neonHrDatasets(c, selected, wantedKeys) {
       const fpKey = (c.id || '') + '|hr:' + kind + '|' + (t.db || '') + '.'
         + t.schema + '.' + t.table + '|' + safe.join(',')
         + (window85 ? '|win:' + window85.from + ':' + window85.to : '');
-      const fp = await neonTableFingerprint(c, t, allCols);
+      const fp = fpMap105.get(fpKey)
+        || await neonTableFingerprint(c, t, allCols);
       const fpHit = neonTableCacheGet(fpKey, fp);
       let mapped = fpHit ? structuredClone(fpHit.rows) : null;
+      /* v105 delta dòng đổi cho bảng HR (staff là chính): kéo đúng
+         dòng xmin mới, map riêng rồi gộp theo khóa nghiệp vụ. */
+      const deltaPlan105 = !mapped && neonDeltaPlan105(
+        neonTableRowsCache.get(fpKey), fp);
+      let deltaBase105 = null;
+      if (deltaPlan105) {
+        try {
+          const dWhere = (where85 ? where85 + ' AND ' : ' WHERE ')
+            + `xmin::text::bigint > ${deltaPlan105.prevXv}`;
+          const dRows = await neonQuery(c,
+            `SELECT ${safe.map(quoteIdent).concat(derived).join(', ')} FROM ${quoteIdent(t.schema)}.${quoteIdent(t.table)}${dWhere}${order} LIMIT 301`,
+            [], t.db || undefined);
+          const cached105 = neonTableRowsCache.get(fpKey).rows;
+          const cachedIds105 = new Set(cached105.map(r => String(r.id || '')));
+          const usable105 = dRows.length && dRows.length <= 300
+            && (deltaPlan105.curN > deltaPlan105.prevN
+              || dRows.every(r => cachedIds105.has(
+                String(r.id != null ? r.id : (r.legacy_id || '')))));
+          if (usable105)
+            deltaBase105 = { rows:dRows,
+              cached:structuredClone(cached105) };
+        } catch { deltaBase105 = null; }
+      }
       if (!mapped) {
-      const rows = await neonQuery(c,
+      const rows = deltaBase105 ? deltaBase105.rows : await neonQuery(c,
         `SELECT ${safe.map(quoteIdent).concat(derived).join(', ')} FROM ${quoteIdent(t.schema)}.${quoteIdent(t.table)}${where85}${order} LIMIT ${limit}`,
         [], t.db || undefined);
       mapped = [];
@@ -4346,6 +4476,16 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         source:'neon', connId:c.id, connName:c.name || 'Neon'
         };
       }).filter(x => x.name || x.staffId || x.date);
+      if (deltaBase105) {
+        const sig105 = r => kind === 'people' ? (r.id || (r.name + '|' + r.dept))
+          : kind === 'attendance' ? ((r.staffId || r.name) + '|' + r.date + '|' + r.checkIn)
+          : kind === 'leave' ? (r.id || ((r.staffId || r.name) + '|' + r.from + '|' + r.to))
+          : kind === 'contracts' ? (r.id || ((r.staffId || r.name) + '|' + r.startDate + '|' + r.endDate))
+          : kind === 'payroll' ? (r.id || (r.period + '|' + (r.staffId || r.name) + '|' + r.dept))
+          : kind === 'schedule' ? (r.id || ((r.staffId || r.name) + '|' + r.date + '|' + r.shift))
+          : JSON.stringify(r);
+        mapped = neonMergeDelta105(deltaBase105.cached, mapped, sig105, limit);
+      }
       neonTableCacheSet(fpKey, fp, mapped);
       }
       const key = 'hr.' + kind;
@@ -4485,6 +4625,34 @@ async function neonDeptRows(c, items, dept) {
     .sort((a,b) => priority.indexOf(parseTableId(a.id).table)
       - priority.indexOf(parseTableId(b.id).table));
   const rowsByTable = {}, rows = [], errors = [];
+  /* v105: cột + vân tay gộp một truy vấn cho mọi bảng bộ phận. */
+  const prep105 = new Map();
+  for (const sc of ranked) {
+    const t = parseTableId(sc.id);
+    if (/^(sessions|account_devices|settings|vitot_vn_connection_store)$/i.test(t.table)) continue;
+    try {
+      const colsKey = c.id + '|' + (t.db || '') + '|' + t.schema + '.' + t.table;
+      const colsHit = neonSchemaColsCache.get(colsKey);
+      let cols;
+      if (colsHit && Date.now() - colsHit.at <= 86400000) cols = colsHit.cols;
+      else {
+        cols = await neonQuery(c,
+          'SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 ORDER BY ordinal_position',
+          [t.schema, t.table], t.db || undefined);
+        neonSchemaColsCache.set(colsKey, { at:Date.now(), cols });
+      }
+      const safeCols = cols.map(r => String(r.column_name || ''))
+        .filter(x => x && !NEON_SENSITIVE_COL.test(x)).slice(0, 40);
+      const fpKey = c.id + '|db:' + dept + '|' + (t.db || '') + '.'
+        + t.schema + '.' + t.table + '|' + safeCols.join(',');
+      prep105.set(sc, { cols, safeCols, fpKey,
+        allCols:cols.map(r => String(r.column_name || '')) });
+    } catch { /* vòng chính báo lỗi đúng bảng */ }
+  }
+  const fpMap105 = await neonTableFingerprints105(c,
+    ranked.filter(sc => prep105.has(sc)).map(sc => ({
+      t:parseTableId(sc.id), allCols:prep105.get(sc).allCols,
+      fpKey:prep105.get(sc).fpKey })));
   await Promise.all(ranked.map(async sc => {
     const t = parseTableId(sc.id);
     if (/^(sessions|account_devices|settings|vitot_vn_connection_store)$/i.test(t.table)) return;
@@ -4494,8 +4662,8 @@ async function neonDeptRows(c, items, dept) {
          tung bang (12 truy van Neon thua moi Neon). */
       const colsKey = c.id + '|' + (t.db || '') + '|' + t.schema + '.' + t.table;
       const colsHit = neonSchemaColsCache.get(colsKey);
-      let cols;
-      if (colsHit && Date.now() - colsHit.at <= DATA_CACHE_MS) cols = colsHit.cols;
+      let cols = (prep105.get(sc) || {}).cols;
+      if (!cols && colsHit && Date.now() - colsHit.at <= 86400000) cols = colsHit.cols;
       else {
         cols = await neonQuery(c,
           'SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 ORDER BY ordinal_position',
@@ -4510,13 +4678,36 @@ async function neonDeptRows(c, items, dept) {
         + (orderCol ? ` ORDER BY ${quoteIdent(orderCol)} DESC` : '') + ' LIMIT 300';
       const fpKey = c.id + '|db:' + dept + '|' + (t.db || '') + '.'
         + t.schema + '.' + t.table + '|' + safeCols.join(',');
-      const fp = await neonTableFingerprint(c, t, cols.map(r => String(r.column_name || '')));
+      const fp = fpMap105.get(fpKey)
+        || await neonTableFingerprint(c, t, cols.map(r => String(r.column_name || '')));
       const fpHit = neonTableCacheGet(fpKey, fp);
       let clean;
       if (fpHit) clean = structuredClone(fpHit.rows);
       else {
-        const got = await neonQuery(c, sql, [], t.db || undefined);
-        clean = got.map(r => neonSafeRow(r, t.table));
+        /* v105 delta xmin: chỉ kéo dòng đổi, gộp vào cửa sổ 300. */
+        const deltaPlan105 = neonDeltaPlan105(neonTableRowsCache.get(fpKey), fp);
+        let delta105 = null;
+        if (deltaPlan105) {
+          try {
+            const dSql = `SELECT ${safeCols.map(quoteIdent).join(', ')} FROM ${quoteIdent(t.schema)}.${quoteIdent(t.table)}`
+              + ` WHERE xmin::text::bigint > ${deltaPlan105.prevXv}`
+              + (orderCol ? ` ORDER BY ${quoteIdent(orderCol)} DESC` : '') + ' LIMIT 301';
+            const dGot = await neonQuery(c, dSql, [], t.db || undefined);
+            if (dGot.length && dGot.length <= 300) delta105 = dGot;
+          } catch { delta105 = null; }
+        }
+        const deltaClean105 = delta105
+          ? delta105.map(r => neonSafeRow(r, t.table)) : null;
+        if (deltaClean105 && neonDeltaUsable105(
+            neonTableRowsCache.get(fpKey).rows, deltaClean105,
+            neonRowKey105, deltaPlan105)) {
+          clean = neonMergeDelta105(
+            structuredClone(neonTableRowsCache.get(fpKey).rows),
+            deltaClean105, neonRowKey105, 300, orderCol || '');
+        } else {
+          const got = await neonQuery(c, sql, [], t.db || undefined);
+          clean = got.map(r => neonSafeRow(r, t.table));
+        }
         neonTableCacheSet(fpKey, fp, clean);
       }
       rowsByTable[t.table] = clean;
@@ -4705,12 +4896,17 @@ const dataRefreshInflight = new Map();
    hình luôn có dữ liệu, lượt kéo mới chạy nền một lần dùng chung.
    Chỉ lượt đầu chưa từng có đệm mới phải chờ nguồn. */
 const dataRefreshLastAt = new Map();
+const dataForceGate105 = new Map(); /* v105 cổng force theo Neon */
 function scheduleDataRefresh(c, wantedKeys, userDept) {
   /* v2.221226.40: làm tươi nền chỉ trong khung vận hành 08:00–21:00.
      Timer hẹn trước 21:00 mà cháy sau 21:00 cũng dừng tại đây;
      người dùng chủ động tải/force ngoài khung vẫn đi đường trực tiếp. */
   if (!vitotInOperatingWindow()) return;
-  const k = c.id + '|' + wantedKeys.slice().sort().join(',');
+  /* v105: cổng làm tươi theo Neon, không theo cụm khóa — trước đây
+     mỗi cụm khóa màn hình tự làm tươi 180s/lượt, cộng dồn thành
+     kéo lặp cùng bảng. Dataset tổng hợp chậm tối đa một nhịp cổng;
+     endpoint vận hành realtime không đi đường này. */
+  const k = c.id;
   if (dataRefreshInflight.has(k)) return;
   /* v39: gộp làm tươi nền tối thiểu 90s/cổng+cụm khóa. */
   const wait39 = 180000 - (Date.now() - (dataRefreshLastAt.get(k) || 0)); /* v39 gộp 180s */
@@ -4810,8 +5006,14 @@ async function collectOneConnectionInner(c, wantedKeys, force, userDept) {
       if (stale) scheduleDataRefresh(c, wantedKeys, userDept);
       return resultFromHit(true, stale);
     }
+    /* v105: force tay cũng gộp theo Neon 60 giây — nhiều người kéo
+       làm mới cùng lúc chỉ một lượt chạm Neon, còn lại nhận đệm. */
+    if (force && hit && hit.value
+        && Date.now() - (dataForceGate105.get(c.id) || 0) < 60000)
+      return resultFromHit(true, Date.now() - hit.at > DATA_CACHE_MS);
+    if (force) dataForceGate105.set(c.id, Date.now());
     const scanAge = c.scopeScan && c.scopeScan.at ? Date.now() - Date.parse(c.scopeScan.at) : Infinity;
-    if (isNeonConn(c) && (!selected.length || scanAge > DATA_CACHE_MS)) {
+    if (isNeonConn(c) && (!selected.length || scanAge > 6 * 3600000)) { /* v105 quét bảng 6 giờ/lượt, Admin mở Kết nối vẫn quét ngay */
       /* Quét lại khi làm mới/đệm hết hạn: bảng thêm sau tự nhận,
          nhưng mở màn trong hạn đệm không quét lại (điểm nghẽn cũ:
          quét + đếm mọi bảng ở mọi lượt mở màn). */

@@ -938,7 +938,9 @@ async function dbDeltaQuery(dept, table, columns, since, opts) {
 const pgFingerprintCache = {};
 async function pgTablesFingerprint(tables) {
   try {
-    const cols = tables.map((t, i) => `(SELECT count(*)::text || ':' || coalesce(sum(hashtext(x::text)), 0)::text FROM ${t} x) AS f${i}`).join(', ');
+    /* v105: vân tay count + max(xmin) — bắt thêm/sửa/xóa mà không
+       hash toàn bộ dòng mọi bảng mỗi lượt (compute Neon). */
+    const cols = tables.map((t, i) => `(SELECT count(*)::text || ':' || coalesce(max(xmin::text::bigint), 0)::text FROM ${t} x) AS f${i}`).join(', ');
     const r = await dbQuery(`SELECT ${cols}`);
     if (!r.rows[0]) return null;
     return tables.map((t, i) => String(r.rows[0]['f' + i])).join('|');
@@ -10152,15 +10154,18 @@ async function loadKho() {
     changedGroups: changedGroups ? [...changedGroups] : Object.keys(KHO_LOAD_GROUPS),
     groups: groupStats,
     totalBytes: Object.values(groupStats).reduce((a, x) => a + (x.bytes || 0), 0) };
+  /* v105: dùng lại vân tay đã hỏi đầu lượt, không hỏi lại 2 lượt
+     cuối loadKho như trước. Lượt nạp đầu chưa có vân tay thì hỏi
+     đúng một lượt để làm mốc nhóm. */
   if (pendingGroupFp) khoGroupFp = pendingGroupFp;
   else if (khoPgActive()) {
     const fp = await pgTablesFingerprint(KHO_PG_TABLES);
     if (fp) { const parts = fp.split('|'); khoGroupFp = {};
-      for (const [g, tables] of Object.entries(KHO_LOAD_GROUPS)) khoGroupFp[g] = tables.map(t => parts[KHO_PG_TABLES.indexOf(t)] || '').join('|'); }
+      for (const [g, tables] of Object.entries(KHO_LOAD_GROUPS)) khoGroupFp[g] = tables.map(t => parts[KHO_PG_TABLES.indexOf(t)] || '').join('|');
+      pgFingerprintCache.kho = fp; }
   }
   state.syncAt.kho = Date.now();
   state.khoLoadedOnce = true; /* v3.74: từ nay cổng vân tay được phép bỏ qua nạp lại khi dữ liệu không đổi */
-  if (khoPgActive()) pgFingerprintCache.kho = await pgTablesFingerprint(KHO_PG_TABLES);
   state.khoGen = (state.khoGen || 0) + 1; /* .37 Đ2: nạp xong 1 bản state mới → tăng thế hệ đệm tính toán */
 }
 
@@ -10332,15 +10337,17 @@ const refreshKho = force => refreshSheetCache('kho', loadKho, force);
    (trước đây ở boot/khởi tạo chúng chạy nối tiếp qua loadAll). */
 const refreshHr = force => refreshSheetCache('hr', async () => {
   /* v3.74: vân tay staff/notifications/attendance không đổi (hoặc vừa
-     ghi qua app, RAM đã khớp) → bỏ qua nạp lại toàn bảng HR. */
-  if (!force && systemPgActive() && state.staff.length
+     ghi qua app, RAM đã khớp) → bỏ qua nạp lại toàn bảng HR.
+     v105: mode 'fp' bỏ TTL nhưng vẫn qua cổng vân tay — đăng nhập
+     sai PIN / xóa nhân sự không còn nạp toàn bảng mỗi lượt. */
+  if (force !== true && systemPgActive() && state.staff.length
       && await pgFingerprintUnchanged('hr', ['staff', 'notifications', 'attendance'])) return;
   await Promise.all([loadStaff(), loadMessages()]);
   if (systemPgActive()) {
     try { await loadSystemPgMirrors(); } catch (e) { console.error('Nạp lại gương điểm danh (refreshHr) lỗi:', e.message); }
     pgFingerprintCache.hr = await pgTablesFingerprint(['staff', 'notifications', 'attendance']);
   }
-}, force); /* .92: chế độ pg nạp kèm gương điểm danh */
+}, force === true || force === 'fp'); /* .92: chế độ pg nạp kèm gương điểm danh */
 /* Móc vô hiệu hoá đệm theo (file, tab) của MỌI lần ghi Sheets thật —
    gọi từ tầng ghi cấp thấp nên không endpoint ghi nào lọt được:
    - File Kho (mọi tab) → đệm Kho.
@@ -18636,9 +18643,14 @@ async function shipHistDedupeConfirmedOnce() {
   if (shipHistDedupeReady) return 0;
   if (shipHistDedupeFlight) return shipHistDedupeFlight;
   const p = (async () => {
+    /* v105: khử trùng chỉ cửa sổ ví 2 ngày (Hôm nay/Hôm qua) thay
+       vì quét toàn bộ lịch sử mỗi lần khởi động; trùng theo đơn
+       ngoài cửa sổ do shipHistDedupeScoped xử lí khi chạm đơn. */
     const rows = (await dbQuery(
       `SELECT * FROM ship_order_history
-        WHERE unclaimed_at = '' AND (ship_confirmed_at <> '' OR ended_at <> '')`)).rows;
+        WHERE unclaimed_at = '' AND (ship_confirmed_at <> '' OR ended_at <> '')
+          AND (ship_confirmed_date >= $1 OR ended_date >= $1)`,
+      [addDaysKey(todayKey(), -1)])).rows;
     const deleted = await shipHistDedupeDbRows(rows);
     shipHistDedupeReady = true;
     if (deleted) console.log(`[ship-history] v176 đã xóa ${deleted} dòng xác nhận trùng, mỗi đơn/ship giữ 1 dòng kết quả.`);
@@ -18673,7 +18685,16 @@ async function shipHistBackfill() {
   const p = (async () => {
     await dbEnsureShipHistorySchema();
     await dbEnsureShipStatsSchema();
-    const statsRows = (await dbQuery('SELECT shop_id, pos_order_id, cod, shipping_fee, partner_fee, status FROM ship_stats_orders')).rows; /* v22: chi cot dung, bang toan lich su */
+    /* v105: supplement chỉ cần đơn claim/giao hiện hành trong RAM —
+       hỏi đúng các mã đó, không kéo toàn bảng ship_stats_orders
+       mỗi lần khởi động/deploy. */
+    const bfIds105 = [...new Set([
+      ...Object.values(shipPosClaims()).map(c => Number(c.orderId)),
+      ...shipDeliveriesList().map(d => Number(d.orderId))
+    ].filter(n => n > 0))];
+    const statsRows = bfIds105.length ? (await dbQuery(
+      'SELECT shop_id, pos_order_id, cod, shipping_fee, partner_fee, status FROM ship_stats_orders WHERE pos_order_id::bigint = ANY($1::bigint[])',
+      [bfIds105])).rows : [];
     const statsByKey = new Map(statsRows.map(r => [`${Number(r.shop_id) || 0}:${Number(r.pos_order_id)}`, r]));
     const supplement = (shopId, orderId) => {
       const st = statsByKey.get(`${Number(shopId) || 0}:${Number(orderId)}`);
@@ -28091,7 +28112,7 @@ async function api(req, res, url) {
       /* v44: nhân viên vừa tạo/tự cấp PIN trực tiếp Neon đăng nhập
          ngay, không chờ đệm HR hết hạn. */
       state._staffReloadAt = Date.now();
-      try { await refreshHr(true); } catch (e) { console.error('[login] nạp lại nhân sự lỗi:', e.message); }
+      try { await refreshHr('fp'); } catch (e) { console.error('[login] nạp lại nhân sự lỗi:', e.message); }
       staff = await findStaffByPin(pin, deviceOwner && deviceOwner.id);
     }
     if ((!staff || staff.__pinAmbiguous) && !tempRejected && /^\d{6}$/.test(String(pin || ''))) {
@@ -39481,7 +39502,7 @@ async function adminRevFlows(tk) {
     const b = await readBody(req);
     if (b.confirm !== true)
       return send(res, 400, { error: 'Xóa nhân sự cần xác nhận trước.' });
-    await refreshHr(true);
+    await refreshHr('fp');
     const wantedId = String(b.id || '').trim();
     const name = String(b.name || '').trim();
     const boPhan = String(b.boPhan || b.dept || '').trim();
@@ -39607,7 +39628,7 @@ async function adminRevFlows(tk) {
         return byDept.length === 1 ? byDept[0] : (byName.length === 1 ? byName[0] : null);
       };
       target = findByName();
-      if (!target) { try { await refreshHr(true); } catch {} target = findByName(); }
+      if (!target) { try { await refreshHr('fp'); } catch {} target = findByName(); }
     }
     if (!target) return send(res, 404, { error: 'Không tìm thấy tài khoản đăng nhập của nhân viên này. Lưu lại nhân sự để hệ thống tự cấp mã đăng nhập.' });
     /* June chốt 17/12/2026: modal PIN nhân viên bỏ ô PIN Admin; vẫn chỉ Admin tuyệt đối + audit, không log giá trị PIN. */
