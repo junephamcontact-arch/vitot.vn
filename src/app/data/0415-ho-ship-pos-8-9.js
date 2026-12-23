@@ -214,9 +214,9 @@
       /* v2.201226.5: stage theo POS thật; điều kiện mở 4 nút theo
          hình thức nhận: quét trực tiếp ở 9 mở ngay, Giữ đơn phải
          chụp/lưu ảnh xong mới mở. */
-      stage:stageOf(o,ship?"sent":stage),posStatusCode:Number(o.status)||0,
+      stage:stageOf(o,ship?"cho":stage),posStatusCode:Number(o.status)||0,
       picked:!!(o.holdStage==="picked"||o.pickedAt||o.proofPhotoId),
-      state:stateLabelVi(o.status,stageOf(o,ship?"sent":stage),o.statusName||o.state),
+      state:stateLabelVi(o.status,stageOf(o,ship?"cho":stage),o.statusName||o.state),
       posStatus:([8,9,2].indexOf(Number(o.status))<0?(o.statusName||o.state||""):""),
       ship:(o.claimedBy&&o.claimedBy.name)||ship||o.ship||"",sale:o.saleCreatorName||o.saleName||o.sale||"",
       createdAt:o.createdAt||"",claimedAt:o.claimedAt||"",day:"today",history:o.history||[],
@@ -253,8 +253,8 @@
       card.proofPending=true;card.photo=true;card.picked=true;
       card.proofConnectionLost=false;
       card.proofAttachRequired=false;
-      card.resultReady=card.posStatusCode===2;
-      card.proofRequired=false;
+      card.resultReady=card.posStatusCode===2&&card.claimMethod!=="vandon-wait";
+      card.proofRequired=card.claimMethod==="vandon-wait";
       if(!card.proofAt)card.proofAt=old.proofAt||"";
     }
     if(card.proofPhotoId){
@@ -265,7 +265,7 @@
     /* v56: quét/chụp ở POS 8/9 không mở kết quả; chỉ POS 2. */
     if(old.picked&&(old.claimMethod==="scan"||old.proofAt||old.photo||old.proofPending)
       &&(!card.ship||!old.ship||card.ship===old.ship)){
-      card.picked=true;card.resultReady=card.posStatusCode===2;card.proofRequired=false;
+      card.picked=true;card.resultReady=card.posStatusCode===2&&card.claimMethod!=="vandon-wait";card.proofRequired=card.claimMethod==="vandon-wait";
       if(!card.claimMethod)card.claimMethod=old.claimMethod;
     }
     if(card.claimMethod==="vandon-wait"){card.resultReady=false;card.proofRequired=true;
@@ -816,7 +816,7 @@
         if(st!=null&&Number(x.posStatusCode)!==st){x.posStatusCode=st;x.state=o.statusName||x.state;
           x.stage=st===8?"dong":st===9?"cho":st===2?"sent":x.stage;
           x.posStatus=([8,9,2].indexOf(st)<0?(o.statusName||""):"");
-          x.resultReady=st===2;changed=true;}
+          x.resultReady=st===2&&x.claimMethod!=="vandon-wait";if(x.claimMethod==="vandon-wait")x.proofRequired=true;changed=true;}
       });
       if(!found&&[8,9,2].indexOf(st)>=0)changed=true;
     });

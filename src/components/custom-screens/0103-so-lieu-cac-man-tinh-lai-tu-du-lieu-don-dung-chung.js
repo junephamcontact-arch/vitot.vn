@@ -1071,6 +1071,10 @@ function shipCard(o,idx,total){
   else if(watch){
     /* chỉ theo dõi, không chụp ảnh/kết quả thay Ship */
   }
+  else if(o.claimMethod==="vandon-wait"&&!o.proofAt&&!o.proofPhotoId){
+    /* v69 hố chờ chưa chụp: chỉ Chụp ảnh, kể cả POS Đã gửi hàng. */
+    h+=actBtn(["Chụp ảnh","ship-confirm-photo",o.code,"primary","camera"],true);
+  }
   else if(showResult){
     /* v28 June: nút đã hiện đứng trước mọi nhánh chặn phụ. */
     h+=actBtn(["Đã nhận","ship-result",o.code+"|Đã nhận","primary","check"],true)

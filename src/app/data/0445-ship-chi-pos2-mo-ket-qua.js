@@ -12,9 +12,8 @@
     if(!o)return 0;
     var n=Number(o.posStatusCode||o.status||0);
     if(n)return n;
-    if(o.stage==="dong")return 8;
-    if(o.stage==="cho")return 9;
-    if(o.stage==="sent")return 2;
+    /* v69: stage là nhãn hiển thị/fallback, không phải bằng chứng
+       POS 2. Thẻ snapshot status null không được suy ra Đã gửi. */
     return 0;
   }
   function normalize(){

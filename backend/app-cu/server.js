@@ -17088,7 +17088,7 @@ function posOrderToCard(o) {
     sourceName: String(o.order_sources_name || o.source_name || ''),
     marketplace: !!(o.marketplace || o.is_marketplace || Number(o.fee_marketplace) > 0),
     items, itemsLength: Number(o.items_length) || items.length,
-    status: o.status, statusName: o.status_name || ''
+    status: o.status, statusName: POS_STATUS_LABELS[Number(o.status)] || o.status_name || ''
   };
 }
 /* Hồ đơn Chờ chuyển hàng — shopId là ID cửa hàng ĐÃ LƯU cho ship (server
@@ -36219,6 +36219,21 @@ async function adminRevFlows(tk) {
          myClaims từ shippedAll; không claim + rời 8/9 thì không hiện. */
       const poolCardById = new Map();
       for (const o of [...packingAll, ...waiting, ...shippedAll]) if (!poolCardById.has(Number(o.id))) poolCardById.set(Number(o.id), o);
+      /* v69: quét thẻ Đã gửi hàng giới hạn 3 trang/timeout phụ có
+         thể hụt đơn đang giữ đã sang POS 2, làm thẻ snapshot hiện
+         "Trạng thái không đúng" dù POS đạt. Bù trạng thái từ
+         snapshot trạng thái dùng chung (đệm/SSE, không polling mới)
+         cho claim thiếu thẻ; chỉ nhận 8/9/2. */
+      const mineStatusById = new Map();
+      if (myClaims.some(c => !poolCardById.has(Number(c.orderId)))) {
+        try {
+          const snap69 = await Promise.race([shipPosStatusSnapshot(false),
+            new Promise(r => setTimeout(() => r(null), 2500))]);
+          for (const r of (snap69 && snap69.orders) || [])
+            if ([POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED].includes(Number(r.status)))
+              mineStatusById.set(Number(r.id), Number(r.status));
+        } catch (e) { console.error('[ship-pos] bù trạng thái đơn đang giữ lỗi, giữ snapshot:', e.message); }
+      }
       for (const c of myClaims) {
         const pooled = poolCardById.get(Number(c.orderId));
         const srQ0 = snapByOrder.get(Number(c.orderId));
@@ -36227,10 +36242,18 @@ async function adminRevFlows(tk) {
           mineCards.push({ ...pooled, claimedAt: c.at, claimedBy: { id: c.shipId, name: c.shipName }, posQueue });
         } else {
           const snap = snapshotCardOf(c);
-          /* Snapshot cũ có thể ghi 8/9; đơn đã rời hồ quét 8/9/2
-             thì không khẳng định trạng thái POS, không mở nút. */
-          mineCards.push({ ...snap, status: null, statusName: 'Trạng thái không đúng, liên hệ Kho.',
-            resultReady: false, claimedAt: c.at, claimedBy: { id: c.shipId, name: c.shipName }, posQueue });
+          const knownStatus69 = mineStatusById.get(Number(c.orderId));
+          if ([POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED].includes(knownStatus69)) {
+            mineCards.push({ ...snap, status: knownStatus69,
+              statusName: POS_STATUS_LABELS[knownStatus69],
+              claimedAt: c.at, claimedBy: { id: c.shipId, name: c.shipName }, posQueue });
+          } else {
+            /* Snapshot cũ có thể ghi 8/9; đơn đã rời hồ quét 8/9/2
+               và snapshot trạng thái cũng không biết thì không
+               khẳng định trạng thái POS, không mở nút. */
+            mineCards.push({ ...snap, status: null, statusName: 'Trạng thái không đúng, liên hệ Kho.',
+              resultReady: false, claimedAt: c.at, claimedBy: { id: c.shipId, name: c.shipName }, posQueue });
+          }
         }
       }
       const mine = mineCards.filter(Boolean);
@@ -36241,6 +36264,15 @@ async function adminRevFlows(tk) {
         if (c) {
           await shipClaimLegacyStage(c, snapByOrder.get(Number(card.id)) || null, true).catch(() => {});
           await shipClaimRepairProof(c, snapByOrder.get(Number(card.id)) || null).catch(() => {}); /* v190 chụp muộn */
+          /* v69: sổ còn vandon-wait + chưa proofAt thì claim vẫn là
+             hố chờ, dù ghi chú POS/note-repair đã dựng reserve.
+             Chưa chụp tuyệt đối không mở 4 nút, kể cả POS 2. */
+          const histClaim69 = snapByOrder.get(Number(card.id));
+          if (histClaim69 && String(histClaim69.claim_method || '') === 'vandon-wait'
+              && !String(c.proofAt || histClaim69.proof_at || '')
+              && c.proofPhotoId == null && histClaim69.proof_photo_id == null
+              && !String(c.proofFileId || histClaim69.proof_file_id || ''))
+            c.claimMethod = 'vandon-wait';
           card.holdFromStatus = c.holdFromStatus == null ? null : Number(c.holdFromStatus);
           card.pickedAt = String(c.pickedAt || '');
           card.holdStage = shipClaimStage(c);
