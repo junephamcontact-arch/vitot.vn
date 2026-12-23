@@ -1035,7 +1035,8 @@ function shipCard(o,idx,total){
   /* Nhãn đầu thẻ chỉ là trạng thái ở POS; hình thức nhận (Quét QR / Giữ đơn /
      Vận đơn gán) thể hiện qua luồng nút bấm, không ghi nhãn. */
   var pos=stageLabel(o);
-  var posTone=o.posStatus?"red":o.stage==="sent"?"green":o.stage==="dong"?"blue":"amber";
+  var terminal79=[6,7].indexOf(Number(o.posStatusCode))>=0;
+  var posTone=terminal79||o.posStatus?"red":o.stage==="sent"?"green":o.stage==="dong"?"blue":"amber";
   var posNo=(idx||0)+1, posTotal=total||1;
   var showResult=mine&&!watch&&(window.vitotShipResultReady
     ?window.vitotShipResultReady(o)
@@ -1046,7 +1047,7 @@ function shipCard(o,idx,total){
     +'<button type="button" class="ship-move" data-ship-move="-1" aria-label="Đưa đơn '+esc(o.code)+' lên một vị trí" title="Đưa lên"'+(posNo<=1?" disabled":"")+'>'+ic("chev-up")+'</button>'
     +'<button type="button" class="ship-move" data-ship-move="1" aria-label="Đưa đơn '+esc(o.code)+' xuống một vị trí" title="Đưa xuống"'+(posNo>=posTotal?" disabled":"")+'>'+ic("chev-down")+'</button></div>'
     +'<div class="ship-head"><h4>'+esc(o.code)+' '+pill(pos,posTone)+'</h4>'
-    +(mine?'<button type="button" class="ship-unhold ship-unhold-x" data-act="ship-unhold" data-arg="'+esc(o.code)+'" aria-label="Hủy giữ đơn '+esc(o.code)+'">'+ic("x")+'</button>':"")
+    +(mine&&!terminal79?'<button type="button" class="ship-unhold ship-unhold-x" data-act="ship-unhold" data-arg="'+esc(o.code)+'" aria-label="Hủy giữ đơn '+esc(o.code)+'">'+ic("x")+'</button>':"")
     +'</div>'
     +'<div class="ship-cust">'+ic("user","xs")+'<b>'+esc(o.cust)+'</b>'
     +'<a class="ship-call" href="tel:'+esc(o.phone.replace(/[^0-9+]/g,""))+'" aria-label="Gọi khách '+esc(o.cust)+' '+esc(o.phone)+'" title="Bấm để gọi khách">'+ic("call")+'<span>'+esc(o.phone)+'</span></a></div>'
@@ -1060,7 +1061,12 @@ function shipCard(o,idx,total){
       +'<span>Ship đang giữ: <b>'+esc(o.ship)+'</b></span></div>':"")
     +'<div class="ship-cod"><span>COD cần thu'+(o.paid?" · đã thanh toán":"")+'</span><b>'+esc(fmtMoney(o.cod))+'</b></div>'
     +'<div class="row-actions'+(showResult?" ship-result-actions":"")+'">';
-  if(watch&&!mine){
+  if(terminal79){
+    /* v79 POS 6/7 thắng mọi nhánh: không Chụp ảnh/xác nhận/giữ. */
+    h+='<button type="button" class="btn gray" disabled>'
+      +(Number(o.posStatusCode)===6?"Đơn đã hủy trên POS.":"Đơn đã xóa trên POS.")+'</button>';
+  }
+  else if(watch&&!mine){
     h+='<button type="button" class="btn gray" disabled>Chưa có Ship giữ</button>';
   }
   else if(!mine){

@@ -650,6 +650,8 @@ function pushActivity(actor,action,detail){
     detail:detail||"",time:nowTime()+" hôm nay",badge:[deptName,tone]});
 }
 function stageLabel(o){
+  if(Number(o.posStatusCode)===6) return "Đã hủy";
+  if(Number(o.posStatusCode)===7) return "Đã xóa";
   /* Đơn đã chuyển trạng thái trên POS (ví dụ Đã thu tiền) thì báo rõ
      trạng thái đó ở mọi nơi, thay nhãn vận hành nội bộ */
   if(o.posStatus) return o.posStatus;
@@ -660,14 +662,21 @@ function findOrder(code){ return state.orders.filter(function(o){return o.code==
 function findShipOrder(code){ return findOrder(code); }
 function todayOrders(){ return state.orders.filter(function(o){return o.day==="today";}); }
 function dispatchList(){
-  return state.orders.filter(function(o){return o.stage==="dong"||o.stage==="cho";})
+  /* v79 Vận đơn thấy cả dispatch-only để gán/biết lý do chặn;
+     POS 6/7 rời hẳn điều phối. */
+  return state.orders.filter(function(o){
+    return (o.stage==="dong"||o.stage==="cho")
+      &&[6,7].indexOf(Number(o.posStatusCode))<0;})
     .slice().sort(function(a,b){return Number(String(b.code).replace(/\D/g,""))-Number(String(a.code).replace(/\D/g,""));});
 }
 function shipPool(tab){
   var list;
   if(tab==="mine") list=state.orders.filter(function(o){
-    return o.ship===MY_SHIP&&(o.stage==="dong"||o.stage==="cho"||o.stage==="sent");});
-  else list=state.orders.filter(function(o){return o.stage===tab&&!o.ship;});
+    return o.ship===MY_SHIP&&[6,7].indexOf(Number(o.posStatusCode))<0
+      &&(o.stage==="dong"||o.stage==="cho"||o.stage==="sent");});
+  else list=state.orders.filter(function(o){
+    return o.stage===tab&&!o.ship&&!o.dispatchOnly
+      &&[6,7].indexOf(Number(o.posStatusCode))<0;});
   if(tab==="dong"||tab==="cho") list=list.slice().sort(function(a,b){
     return Number(String(b.code).replace(/\D/g,""))-Number(String(a.code).replace(/\D/g,""));});
   if(tab==="mine") list=list.slice().sort(function(a,b){
@@ -680,9 +689,10 @@ function orderStats(){
   var s={dong:0,dongCod:0,cho:0,unassigned:0,sent:0,sentCod:0,sentCodCount:0,
     received:0,receivedCod:0,notDone:0,doneToday:0,totalToday:0,feeToday:0,holdingMine:0};
   todayOrders().forEach(function(o){
-    if(o.stage==="dong"){ s.dong++; s.dongCod+=o.cod; }
-    if(o.stage==="cho") s.cho++;
-    if((o.stage==="dong"||o.stage==="cho")&&!o.ship) s.unassigned++;
+    if(o.stage==="dong"&&!o.dispatchOnly){ s.dong++; s.dongCod+=o.cod; }
+    if(o.stage==="cho"&&!o.dispatchOnly) s.cho++;
+    /* v79 chưa gán của Vận đơn = assignable thật, gồm ghi chú thường. */
+    if((o.stage==="dong"||o.stage==="cho")&&!o.ship&&o.assignable) s.unassigned++;
     if(o.stage==="sent"&&!o.posStatus){ s.sent++; s.sentCod+=o.cod; if(o.cod>0) s.sentCodCount++; }
     if(o.stage==="done"){
       s.doneToday++; s.feeToday+=o.feeCollected||0;
@@ -1152,13 +1162,13 @@ CUSTOM.partnerRecon=function(){
    Đơn ship tự giữ cũng hiện ở đây với nhãn Đã gán để Vận đơn theo dõi. */
 function dispatchSelectedOrders(){
   return dispatchList().filter(function(o){
-    return state.dispatchSelected[o.code]&&!o.ship;
+    return state.dispatchSelected[o.code]&&!o.ship&&o.assignable!==false;
   });
 }
 function dispatchBulkBarHTML(){
   var sel=dispatchSelectedOrders();
   var cod=sel.reduce(function(a,o){return a+o.cod;},0);
-  var selectable=dispatchList().some(function(o){return !o.ship;});
+  var selectable=dispatchList().some(function(o){return !o.ship&&o.assignable!==false;});
   return '<div class="dispatch-bulk" data-dispatch-bulk>'
     +'<span class="db-count">Đã chọn '+sel.length+' đơn'
     +'<small>'+(sel.length?"COD cần thu "+esc(fmtMoney(cod)):"Chưa chọn đơn")+'</small></span>'
@@ -1187,7 +1197,7 @@ function refreshDispatchBulk(){
     content.querySelectorAll("[data-dispatch-check]").forEach(function(cb){
       var code=cb.getAttribute("data-dispatch-check");
       var o=findOrder(code);
-      cb.checked=!!state.dispatchSelected[code]&&!!o&&!o.ship;
+      cb.checked=!!state.dispatchSelected[code]&&!!o&&!o.ship&&o.assignable!==false;
       var card=cb.closest(".dispatch-card");
       if(card) card.classList.toggle("selected",cb.checked);
     });
@@ -1204,17 +1214,28 @@ CUSTOM.dispatchOrders=function(){
   h+='<div class="cards" data-paged>';
   list.forEach(function(o){
     var assigned=o.ship;
-    var checked=!!state.dispatchSelected[o.code]&&!assigned;
+    var blocked=!assigned&&o.assignable===false;
+    var checked=!!state.dispatchSelected[o.code]&&!assigned&&!blocked;
+    var reasonTxt={"internal-note":"Ẩn hồ chung: có ghi chú nội bộ",
+      "note-unknown":"Ẩn hồ chung: chưa đọc được ghi chú",
+      "external-note":"Đã book ship ngoài — không gán Ship nhà",
+      "note-owner-unknown":"Ghi chú Ship chưa rõ người — kiểm tra POS",
+      outcome:"Đã có kết quả — không gán lại",
+      marketplace:"Đơn sàn — không gán Ship nhà",
+      "non-6-digit":"Mã không phải 6 số — không gán Ship nhà"}[o.hiddenReason]||"";
     var status=stageLabel(o);
     h+='<article class="card item-card dispatch-card'+(checked?" selected":"")+'" data-cat="all" data-search="'
       +esc(o.code+" "+o.cust+" "+o.phone+" "+o.addr+" "+orderActorText(o))+'">'
       +'<div class="dispatch-head">'
       +'<label class="dispatch-check"><input type="checkbox" data-dispatch-check="'+esc(o.code)+'"'
-      +(checked?" checked":"")+(assigned?" disabled":"")
+      +(checked?" checked":"")+((assigned||blocked)?" disabled":"")
       +' aria-label="Chọn đơn '+esc(o.code)+' ('+esc(status)+') để điều phối ship hàng loạt"></label>'
       +'<h4>'+esc(o.code)+' '+pill(status,o.stage==="dong"?"blue":"amber")+'</h4></div>'
       +'<div class="c-sub" style="margin-bottom:2px">'+(o.stage==="dong"?"Kho đang đóng hàng":"Kho đã đóng xong")
       +(assigned?'<span class="dispatch-assigned">'+pill("Đã gán "+assigned,"green")+'</span>':"")+'</div>'
+      +(reasonTxt?'<div class="c-sub">'+esc(reasonTxt)
+        +(o.internalNote?' · '+esc(o.internalNote):"")
+        +(o.partnerName?' · Đối tác: '+esc(o.partnerName):"")+'</div>':"")
       +orderActorLine(o)
       +'<div class="ship-cust">'+ic("user","xs")+'<b>'+esc(o.cust)+'</b>'
       +'<a class="ship-call" href="tel:'+esc(o.phone.replace(/[^0-9+]/g,""))+'" aria-label="Gọi khách '+esc(o.cust)+' '+esc(o.phone)+'" title="Bấm để gọi khách">'+ic("call")+'<span>'+esc(o.phone)+'</span></a></div>'
@@ -1226,6 +1247,7 @@ CUSTOM.dispatchOrders=function(){
       +(assigned
         ?actBtn(["Đổi ship","form:assign",o.code,"tinted","truck"],true)
           +actBtn(["Hủy gán","dispatch-unassign",o.code,"danger-tinted","x"],true)
+        :blocked?'<button type="button" class="btn gray" disabled>Không gán Ship nhà</button>'
         :actBtn(["Gán ship","form:assign",o.code,"primary","truck"],true))
       +actBtn(["Chi tiết","dispatch-detail",o.code,"gray","eye"],true)
       +'</div></article>';

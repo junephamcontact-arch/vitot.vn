@@ -42,15 +42,18 @@
   function syncShipSnap(){
     try{
       var orders=state.orders||[];
+      /* v79 hồ chung không gồm dispatch-only của Vận đơn. */
       SNAP.dangDong=orders.filter(function(o){
-        return o.stage==="dong"&&!o.ship;}).length;
+        return o.stage==="dong"&&!o.ship&&!o.dispatchOnly;}).length;
       SNAP.choChuyen=orders.filter(function(o){
-        return o.stage==="cho"&&!o.ship;}).length;
+        return o.stage==="cho"&&!o.ship&&!o.dispatchOnly;}).length;
+      SNAP.assignable=orders.filter(function(o){
+        return o.assignable&&!o.ship;}).length;
       SNAP.daGui=orders.filter(function(o){
         return o.stage==="sent"&&o.ship;}).length;
       SNAP.shipMine=orders.filter(function(o){
-        return o.ship&&(o.stage==="dong"||o.stage==="cho"
-          ||o.stage==="sent");}).length;
+        return o.ship&&[6,7].indexOf(Number(o.posStatusCode))<0
+          &&(o.stage==="dong"||o.stage==="cho"||o.stage==="sent");}).length;
     }catch(e){}
   }
   window.vitotSyncShipSnapFromState=syncShipSnap;
@@ -138,6 +141,7 @@
       var authName=String((window.VITOT_AUTH_USER||{}).name||"");
       var doneCache=loadDoneIds();
       state.orders=j.orders.filter(function(o){
+        if([6,7].indexOf(Number(o&&o.posStatusCode))>=0)return false; /* v79 */
         if(doneCache[String(o&&o.code||"").replace(/\D/g,"")])return false; /* v82 */
         var tomb0=tombs[String(o&&o.code||"").replace(/\D/g,"")];
         /* v18 hủy giữ ở POS 2: thẻ không hồi sinh ở Đơn của tôi
@@ -196,6 +200,8 @@
     if(c===8)return "Đang đóng hàng";
     if(c===9)return "Chờ chuyển hàng";
     if(c===2)return "Đã gửi hàng";
+    if(c===6)return "Đã hủy";
+    if(c===7)return "Đã xóa";
     var s=String(raw||"").trim();
     /* v77 status null/không rõ không suy nhãn từ stage cache; giữ
        nhãn máy chủ như “Trạng thái không đúng, liên hệ Kho.” */
@@ -230,7 +236,12 @@
       receive:o.claimMethod==="scan"?"qr":ship?"hold":"",photo:!!(o.proofPhotoId||o.proofAt),
       claimMethod:o.claimMethod||"",
       /* v26 June: ĐÃ GỬI HÀNG (2) bỏ chặn ảnh — nút đã hiện là xác nhận được. */
-      proofRequired:(o.claimMethod==="vandon-wait"||o.claimMethod==="reserve")&&!(o.proofAt||o.proofPhotoId),
+      /* v79 chỉ POS 8/9/2 (hoặc chưa biết) mới yêu cầu chụp. */
+      proofRequired:[0,8,9,2].indexOf(Number(o.status)||0)>=0
+        &&(o.claimMethod==="vandon-wait"||o.claimMethod==="reserve")&&!(o.proofAt||o.proofPhotoId),
+      assignable:!!o.assignable,dispatchOnly:!!o.dispatchOnly,
+      hiddenReason:o.hiddenReason||"",flow:o.flow||"",
+      internalNote:o.internalNote||"",partnerName:o.partnerName||"",
       proofPending:!!o.proofPending,
       /* v47 June: ảnh còn chờ gắn nền vẫn hiện 4 nút,
          nền lỗi/mất mạng không khóa xác nhận. */
@@ -241,6 +252,10 @@
       holder:o.holder||null,infoMissing:!!o.infoMissing};
   }
   function mergeOld(card,old){
+    if([6,7].indexOf(Number(card.posStatusCode))>=0){
+      card.proofRequired=false;card.proofPending=false;card.resultReady=false;
+      return card; /* v79 không hồi sinh nút từ cache cũ */
+    }
     if(!old)return card;
     ["cust","phone","phoneStatus","addr","note","sale","createdAt"].forEach(function(k){
       if(!card[k]&&old[k])card[k]=old[k];
@@ -288,7 +303,8 @@
   function completePayload(j){
     if(!j||j.connected===false||!Array.isArray(j.mine)||!Array.isArray(j.packing)
       ||!Array.isArray(j.waiting)||!Array.isArray(j.exceptions))return false;
-    var total=j.mine.length+j.packing.length+j.waiting.length+j.exceptions.length;
+    if(!Array.isArray(j.assignable))j.assignable=[];
+    var total=j.mine.length+j.packing.length+j.waiting.length+j.exceptions.length+j.assignable.length;
     /* v91: payload stale/chưa complete nhưng CÓ đơn vẫn phải hiện;
        chỉ giữ màn cũ khi payload rỗng mà đang có đơn, tránh mất thẻ. */
     if((j.complete===false||j.stale)&&total===0&&lastGood&&lastGood.length)return false;
@@ -299,13 +315,13 @@
       var merged={},okDelta=!!(lastFullLists&&j.deltaLists
         &&poolRevOwner===poolCacheKey());
       if(okDelta){
-        ["packing","waiting","mine","exceptions"].forEach(function(name){
+        ["packing","waiting","mine","exceptions","assignable"].forEach(function(name){
           var m=mergeDeltaList(lastFullLists[name],j.deltaLists[name]);
           if(!m)okDelta=false;else merged[name]=m;
         });
       }
       if(okDelta&&j.counts){
-        ["packing","waiting","mine","exceptions"].forEach(function(name){
+        ["packing","waiting","mine","exceptions","assignable"].forEach(function(name){
           if(j.counts[name]!=null&&merged[name].length!==j.counts[name])
             okDelta=false;
         });
@@ -321,12 +337,12 @@
     /* v73 một nguồn số: counts máy chủ phải khớp đúng 4 danh sách.
        Lệch counts/list (delta/cache/viewer khác) không áp, tải đầy đủ
        lại; tab/KPI/Vận đơn cùng đếm từ state.orders sau apply. */
-    if(j.counts&&["packing","waiting","mine","exceptions"].some(function(name){
+    if(j.counts&&["packing","waiting","mine","exceptions","assignable"].some(function(name){
         return j.counts[name]!=null&&j[name].length!==j.counts[name];})){
       deltaMismatch=true;poolRev="";poolRevOwner="";lastFullLists=null;
       return false;
     }
-    var payloadTotal=j.mine.length+j.packing.length+j.waiting.length+j.exceptions.length;
+    var payloadTotal=j.mine.length+j.packing.length+j.waiting.length+j.exceptions.length+(j.assignable||[]).length;
     if(payloadTotal===0&&lastGood&&lastGood.length){
       /* v73: payload rỗng không tự ghi đè hồ đang có. Chỉ chấp nhận
          trống khi máy chủ complete, không stale và diag chứng minh
@@ -340,16 +356,18 @@
         ||(Array.isArray(flows.mineIds)&&flows.mineIds.length)
         ||(Array.isArray(flows.commonWaitingIds)&&flows.commonWaitingIds.length)
         ||(Array.isArray(flows.commonPackingIds)&&flows.commonPackingIds.length);
+      var terminalReleased=(j.autoReleased||[]).some(function(r){
+        return [6,7].indexOf(Number(r.status))>=0;});
       var provenEmpty=j.complete!==false&&!j.stale&&!diagHasOrders
         &&flows.rawByStatus&&Array.isArray(flows.claimedIds);
-      if(!provenEmpty||emptyPoolStreak<1){
+      if(!terminalReleased&&(!provenEmpty||emptyPoolStreak<1)){
         emptyPoolStreak++;deltaMismatch=true;poolRev="";poolRevOwner="";lastFullLists=null;
         return false;
       }
     }
     emptyPoolStreak=0;
     lastFullLists={packing:j.packing,waiting:j.waiting,
-      mine:j.mine,exceptions:j.exceptions};
+      mine:j.mine,exceptions:j.exceptions,assignable:j.assignable||[]};
     if(j.poolRev){poolRev=String(j.poolRev);poolRevOwner=poolCacheKey();}
     var oldBy={};
     (state.orders||[]).forEach(function(o){if(o&&o.code)oldBy[String(o.code)]=o;});
@@ -362,7 +380,10 @@
       var key=code+":"+(r.status==null?"gone":r.status);
       if(!autoReleaseSeen[key]){
         autoReleaseSeen[key]=1;
-        if(typeof toast==="function")toast("info","Trạng thái không đúng, liên hệ Kho.");
+        if(typeof toast==="function")toast("info",
+          Number(r.status)===6?"Đơn "+code+" đã hủy trên POS, đã rời Đơn của tôi."
+          :Number(r.status)===7?"Đơn "+code+" đã xóa trên POS, đã rời Đơn của tôi."
+          :"Trạng thái không đúng, liên hệ Kho.");
       }
     });
     window.__vtShipPoolDiag={connected:true,complete:j.complete!==false,
@@ -421,6 +442,7 @@
       c.ship="";c.mine=false;c.picked=false;c.photo=false;
       c.proofRequired=false;c.proofPending=false;c.resultReady=false;
       c.claimMethod="";c.receive="";c.claimedAt="";c.holder=null;
+      if(o.assignable===undefined){c.assignable=true;c.dispatchOnly=false;}
       /* v71 stage hồ chung theo POS thật của thẻ, không theo mảng
          cache cũ chứa thẻ. */
       if(c.posStatusCode===8)c.stage="dong";
@@ -455,12 +477,25 @@
     /* v68 June: hồ Đang đóng/Chờ chuyển mã đơn cao xuống thấp;
        Đơn của tôi giữ thứ tự chuyến Ship tự sắp. */
     pool.sort(function(a,b){return Number(String(b.code).replace(/\D/g,""))-Number(String(a.code).replace(/\D/g,""));});
+    /* v79 Vận đơn/Admin: đơn dispatch-only (ghi chú thường/bị chặn
+       kèm lý do) vào state.orders cho Điều phối, nhưng dispatchOnly
+       giữ chúng ngoài hồ chung Ship/KPI hồ chung. */
+    var dispatch=(j.assignable||[]).filter(function(o){
+        return [8,9].indexOf(Number(o.status))>=0
+          &&!donePool[String(o.code||o.id||"").replace(/\D/g,"")];})
+      .map(function(o){
+        var c=poolCard(o,Number(o.status)===8?"dong":"cho");
+        c.assignable=!!o.assignable;
+        c.dispatchOnly=!!o.dispatchOnly||!o.assignable;
+        c.hiddenReason=o.hiddenReason||"";c.flow=o.flow||"";
+        c.internalNote=o.internalNote||"";c.partnerName=o.partnerName||"";
+        return c;});
     var seen={},fresh=[];
-    mine.concat(pool).forEach(function(o){
+    mine.concat(pool).concat(dispatch).forEach(function(o){
       if(!o.code||seen[o.code])return;seen[o.code]=1;fresh.push(o);
     });
     var nextSig=JSON.stringify(fresh.map(function(o){
-      return [o.code,o.stage,o.posStatusCode,o.picked,o.photo,o.claimMethod,o.proofRequired,o.proofPending,o.proofAttachRequired,o.proofConnectionLost,o.resultReady,o.ship,o.cod,o.phone,o.cust,o.addr,
+      return [o.code,o.stage,o.posStatusCode,o.picked,o.photo,o.claimMethod,o.proofRequired,o.proofPending,o.proofAttachRequired,o.proofConnectionLost,o.resultReady,o.ship,o.cod,o.phone,o.cust,o.addr,o.assignable,o.dispatchOnly,o.hiddenReason,o.internalNote,o.partnerName,
         JSON.stringify(o.items||[])];}));
     var keep=(state.orders||[]).filter(function(o){
       return o.stage==="done"&&!seen[o.code];});
@@ -572,8 +607,11 @@
     shipPool=function(tab){
       if(tab==="mine"&&viewerKind()!=="ship")
         return (state.orders||[]).filter(function(o){
-          return !!o.ship&&(o.stage==="dong"||o.stage==="cho"||o.stage==="sent");});
-      var list=origShipPool(tab);
+          return !!o.ship&&[6,7].indexOf(Number(o.posStatusCode))<0
+            &&(o.stage==="dong"||o.stage==="cho"||o.stage==="sent");});
+      var list=origShipPool(tab).filter(function(o){
+        return [6,7].indexOf(Number(o.posStatusCode))<0
+          &&!((tab==="dong"||tab==="cho")&&o.dispatchOnly);});
       if(tab==="dong"||tab==="cho")list=list.slice().sort(function(a,b){
         return Number(String(b.code).replace(/\D/g,""))-Number(String(a.code).replace(/\D/g,""));});
       return list;
@@ -593,7 +631,7 @@
       &&(o.claimMethod==="scan"||window.vitotShipHasProof(o));
   };
   window.vitotShipProofRequired=function(o){
-    return !!o&&!!o.ship
+    return !!o&&!!o.ship&&[0,8,9,2].indexOf(Number(o.posStatusCode)||0)>=0
       &&(o.claimMethod==="vandon-wait"||o.claimMethod==="reserve")
       &&!window.vitotShipHasProof(o);
   };
@@ -603,6 +641,8 @@
     if(pos===8)return "Chờ đóng hàng xong.";
     if(pos===9)return "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.";
     if(pos===2)return "Đã gửi hàng.";
+    if(pos===6)return "Đơn đã hủy trên POS.";
+    if(pos===7)return "Đơn đã xóa trên POS.";
     return "Trạng thái không đúng, liên hệ Kho.";
   }
   function notifyClaimError(code,e){

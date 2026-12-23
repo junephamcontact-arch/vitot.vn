@@ -97,6 +97,8 @@
     if(pos===8)return "Chờ đóng hàng xong.";
     if(pos===9)return "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.";
     if(pos===2)return "Đã gửi hàng.";
+    if(pos===6)return "Đơn đã hủy trên POS.";
+    if(pos===7)return "Đơn đã xóa trên POS.";
     return "Trạng thái không đúng, liên hệ Kho.";
   }
   /* v18 June chốt 13:59 22/12/2026 BỎ hàng chờ ghi Ship: bấm
@@ -116,7 +118,23 @@
       });
     }catch(e){}
   }
+  /* v79 POS 6/7: loại thẻ ngay, không retry chụp/xác nhận. */
+  function shipTerminalRemove79(code,status){
+    state.orders=(state.orders||[]).filter(function(o){
+      return String(o.code)!==String(code);});
+    if(typeof toast==="function")toast("info",
+      Number(status)===7?"Đơn "+code+" đã xóa trên POS, đã rời Đơn của tôi."
+      :"Đơn "+code+" đã hủy trên POS, đã rời Đơn của tôi.");
+    if(typeof render==="function")render();
+    if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(true,true);
+    else if(typeof reloadAll==="function")reloadAll("ship");
+  }
   function shipResultError(code,e){
+    if(e&&e.code==="POS_CANCELED_DELETED"){
+      if(typeof closeModal==="function")closeModal();
+      shipTerminalRemove79(code,e.posStatus||e.status);
+      return;
+    }
     if(typeof toast!=="function")return;
     toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
       :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
@@ -439,6 +457,14 @@
         }).catch(function(e){
           job.signalRunning=false;
           if(!current())return true;
+          if(e&&e.code==="POS_CANCELED_DELETED"){
+            job.signalDone=true;job.signalFailed=true;
+            o.proofPending=false;o.proofRequired=false;o.resultReady=false;
+            delete proofPendingJobs[photoId];
+            shipTerminalRemove79(code,e.posStatus||e.status);
+            renderUnsentBadge();
+            return false;
+          }
           if(proofConnError(e)){
             /* Mất kết nối: ảnh vẫn lưu máy, ghi nhận chụp thử lại
                bằng badge; nút kết quả giữ nguyên như cũ. */
