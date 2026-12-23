@@ -1,5 +1,5 @@
 "use strict";
-/* HRM đợt 1 v2.221226.48: nối backend Neon Nhân viên vào đúng
+/* HRM đợt 1+2 v2.221226.49: nối backend Neon Nhân viên vào đúng
    màn HCNS/tài khoản demo sẵn có. Giữ sidebar, 5 số chính,
    nút 10px; không dựng giao diện song song. */
 (function(){
@@ -14,7 +14,7 @@
     if(data&&!force)return;
     loading=true;
     window.vitotApiFetch("/api/legacy/hrm",null,{timeout:30000}).then(function(j){
-      data=j;error="";loading=false;rerender();
+      data=j;window.__vtHrmData=j;error="";loading=false;rerender();
     }).catch(function(e){
       loading=false;error=(e&&e.message)||"Chưa tải được HRM";rerender();
     });
@@ -289,5 +289,6 @@
         "Đã gửi giải trình");
     }
   },true);
+  window.__vtHrmPost=post;window.__vtHrmLoad=load;
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(function(){load(false);});
 })();

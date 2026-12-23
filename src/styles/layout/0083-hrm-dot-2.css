@@ -1,0 +1,6 @@
+/* HRM đợt 2 v2.221226.49 — dùng component demo sẵn có, nút 10px. */
+.hrm48 .panel .panel{margin-top:12px}
+.hrm48 a{color:var(--primary,#1F6B2E);font-weight:600}
+@media(max-width:760px){
+  .hrm48 .hrm48-actions .btn{flex:1 1 auto}
+}
