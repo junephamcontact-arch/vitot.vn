@@ -23,7 +23,7 @@ function shipMonScaled(row){
   });
   return out;
 }
-function fmtMoney(v){ return v.toLocaleString("vi-VN")+"đ"; }
+function fmtMoney(v){ if(v==null||v===""||(typeof v==="number"&&!isFinite(v))) return "—"; var n=Number(v); return isFinite(n)?n.toLocaleString("vi-VN")+"đ":"—"; }
 function shipMonRow(name){
   /* Hôm nay là số thật từ đơn; kỳ khác quy đổi từ hôm nay như trước */
   var row=shipMonTodayRows().filter(function(r){return r.name===name;})[0];
