@@ -17452,8 +17452,13 @@ function fetchShipPosOrdersCachedStale(apiKey, shopId, status, force, maxPages) 
   const ck = String(shopId) + '|' + st + '|' + (Number(maxPages) || 50) + '|' + crypto.createHash('sha256').update(String(apiKey || '')).digest('hex').slice(0, 16);
   const hit = shipPosPoolCache.get(ck);
   const prev = hit && hit.cards ? hit : null;
-  if (db4NightQuiet()) /* v27 ngoài khung dừng kéo POS, giữ hồ cũ */
-    return Promise.resolve({ cards: prev ? prev.cards : [], stale: true, staleAt: prev ? prev.at : null });
+  /* v89 GỐC MẤT HỒ 21:03: cổng khung 08:00–21:00 từng chặn cả
+     lượt người dùng chủ động mở/bấm tab sau 21:00; deploy/restart
+     làm đệm nguội nên trả [] stale và đơn POS 8 (252718) biến mất.
+     Hàm này chỉ được gọi từ endpoint người dùng mở hồ/Admin đơn
+     hàng, không có timer nền gọi trực tiếp: ngoài khung vẫn đọc
+     POS một lượt dùng chung + đệm/single-flight như trong khung.
+     SSE/poll/timer nền vẫn dừng ngoài khung ở server.js/client. */
   const ttl = force === 2 || force === true ? 2500 : force ? 6000 : ((hit && hit.ttlMs) || SHIP_POS_POOL_TTL_MS);
   if (prev && Date.now() - prev.at < ttl)
     return Promise.resolve({ cards: prev.cards, stale: false, staleAt: prev.at });
@@ -17914,13 +17919,11 @@ async function shipPosStatusSnapshot(force) {
        POS 6/7 vừa cập nhật làm tombstone loại claim/hồ chung.
        Incremental từ lần full gần nhất -120 giây; full 6/7 chỉ
        cửa sổ 10 phút để không kéo lịch sử hủy toàn shop. */
-    if (db4NightQuiet()) {
-      shipStatusSnapshotCache.promise = null;
-      return shipStatusSnapshotCache.value || { ok:true, shopId, orders:[],
-        signature:'', calls:0, rows:0, approxBytes:2, poolComplete:false,
-        recentComplete:false, reader:shipPoolReaderPub(), keyDiag:[],
-        fetchedAt:new Date().toISOString(), changed:false, nextPollMs:30000 };
-    }
+    /* v89: snapshot chỉ chạy khi endpoint hồ người dùng gọi hoặc
+       hub SSE trong khung gọi; hub đã tự dừng ngoài 08:00–21:00.
+       Không trả snapshot rỗng ngoài khung nữa — đó là lớp làm
+       252718 (POS 8, ghi chú rỗng) mất khỏi Đơn chờ lấy/Vận đơn
+       sau deploy v88 lúc 21:01 khi đệm nguội. */
     const prevSnap = shipStatusSnapshotCache.value;
     const incremental = !!(prevSnap && shipStatusSnapshotCache.fullAt
       && Date.now() - shipStatusSnapshotCache.fullAt < 5 * 60 * 1000);
@@ -18029,7 +18032,8 @@ async function shipPosStatusSnapshot(force) {
       probe:{ anchor:probe84.anchor, probed:probe84.probed,
         calls:probe84.calls, cacheHits:probe84.cacheHits,
         foundIds:probe84.foundIds || [] },
-      reader:shipPoolReaderPub(), fetchedAt:new Date().toISOString() };
+      reader:shipPoolReaderPub(), outsideOperatingWindow:db4NightQuiet(),
+      onDemandOutsideWindow:db4NightQuiet(), fetchedAt:new Date().toISOString() };
     const changedSnap = !prevSnap || prevSnap.signature !== signature;
     const unchangedSnap = changedSnap ? 0 : (shipStatusSnapshotCache.unchanged || 0) + 1;
     value.changed = changedSnap;

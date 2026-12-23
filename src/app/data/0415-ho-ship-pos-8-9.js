@@ -619,7 +619,11 @@
         /* POS/mạng lỗi: thử lại giãn dần 5→60 giây, tab ẩn thì
            dừng (quay lại tab đã có lượt nạp riêng) — trước đây
            retry fresh mỗi 5 giây vô hạn cộng boot mỗi 1 giây. */
-        if(!ok&&shouldLoad()&&!document.hidden){
+        /* v89 ngoài khung: lượt mở/bấm tab vẫn tải POS chủ động,
+           nhưng lỗi không tự retry nền vô hạn; người dùng bấm tab/
+           tải lại mới thử lượt mới. SSE/poll nền vẫn dừng. */
+        if(!ok&&shouldLoad()&&!document.hidden
+            &&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow())){
           var wait=retryDelay;
           retryDelay=Math.min(60000,retryDelay*2);
           setTimeout(function(){load(true);},wait);
