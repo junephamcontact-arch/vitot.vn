@@ -621,7 +621,7 @@ const DB4_TABLES = {
   ship: ['orders','order_steps','ship_claims','ship_deliveries','ship_routes','order_fees_legacy','ship_stats_orders','ship_order_history','ship_bill_photos','emergency_ship_ledger','ship_cod_deposits'],
   kho: ['kho_slips','kho_slip_lines','kho_voids','kho_pos_confirms','pos_received_orders','pos_stock_snapshot','kho_deducted_orders','kho_deduct_review','kho_catalog','kho_standards','kho_arrivals','kho_events','kho_proposals','weigh_requests','weigh_lines','weigh_events','kho_warehouses','kho_unit_thresholds'],
   sale: ['sale_reports','sale_errors','sale_attitude','sale_kpi_plans','sale_oldcust_team','sale_schedule','sale_ot','sale_programs','sale_promos','sale_capability_reviews'],
-  nhan_vien: ['staff','audit_log','login_log','notifications','attendance','settings','sessions','account_devices','reminders','error_catalog','emergency_ledger','push_subscriptions']
+  nhan_vien: ['staff','audit_log','login_log','notifications','attendance','settings','sessions','account_devices','reminders','error_catalog','emergency_ledger','push_subscriptions','hrm_config','hrm_shifts','hrm_schedule','hrm_schedule_locks','hrm_requests','hrm_request_events','hrm_leave_ledger','hrm_attendance_adjustments','hrm_announcements','hrm_announcement_reads','hrm_audit']
 };
 const DB4_TABLE_DEPT = {}; for (const d of DB4_ORDER) for (const t of DB4_TABLES[d]) DB4_TABLE_DEPT[t] = d;
 function db4DeptOfSql(text) {
@@ -2755,6 +2755,17 @@ const SYSTEM_PG_DDL = [
   `ALTER TABLE staff ADD COLUMN IF NOT EXISTS doc text NOT NULL DEFAULT ''`,
   `ALTER TABLE staff ADD COLUMN IF NOT EXISTS doc_due text NOT NULL DEFAULT ''`,
   `ALTER TABLE staff ADD COLUMN IF NOT EXISTS base_salary numeric NOT NULL DEFAULT 0`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS employee_code text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS attendance_code text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS emergency_name text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS emergency_phone text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS emergency_relation text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS bank_name text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS bank_account text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS bank_holder text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS photo_url text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS document_url text NOT NULL DEFAULT ''`,
+  `ALTER TABLE staff ADD COLUMN IF NOT EXISTS is_test boolean NOT NULL DEFAULT false`,
   `CREATE TABLE IF NOT EXISTS audit_log (
      id bigserial PRIMARY KEY, at_text text NOT NULL DEFAULT '',
      account text NOT NULL DEFAULT '', action text NOT NULL DEFAULT '',
@@ -3276,7 +3287,7 @@ async function archiveTick() {
 async function pgLoadStaff(opts) {
   await dbEnsureSystemSchema();
   /* v2.221226.5: cột tường minh, bỏ to_jsonb(staff) trùng toàn bộ cột (kèm pin lần hai) mỗi lượt nạp nhân sự. */
-  const r = await dbQuery('SELECT legacy_id, row_no, full_name, dept, role, pin, status, phone, dob, address, gmail, joined, work_form, work_time, contract_type, contract_end, doc, doc_due, base_salary FROM staff ORDER BY row_no, id');
+  const r = await dbQuery('SELECT legacy_id, row_no, full_name, dept, role, pin, status, phone, dob, address, gmail, joined, work_form, work_time, contract_type, contract_end, doc, doc_due, base_salary, employee_code, attendance_code, emergency_name, emergency_phone, emergency_relation, bank_name, bank_account, bank_holder, photo_url, document_url, is_test FROM staff ORDER BY row_no, id');
   if (!r.rows.length) return 'empty';
   state.staff = r.rows.map(x => ({
     id: String(x.legacy_id || ''), row: Number(x.row_no) || null,
@@ -3296,6 +3307,11 @@ async function pgLoadStaff(opts) {
     doc: String(x.doc || ''),
     docDue: String(x.doc_due || ''),
     baseSalary: Number(x.base_salary) || 0,
+    employeeCode: String(x.employee_code || ''), attendanceCode: String(x.attendance_code || ''),
+    emergencyName: String(x.emergency_name || ''), emergencyPhone: String(x.emergency_phone || ''),
+    emergencyRelation: String(x.emergency_relation || ''), bankName: String(x.bank_name || ''),
+    bankAccount: String(x.bank_account || ''), bankHolder: String(x.bank_holder || ''),
+    photoUrl: String(x.photo_url || ''), documentUrl: String(x.document_url || ''), isTest: !!x.is_test,
     status: String(x.status || ''), active: staffStatusActive(x.status)
   }));
   state.staffSource = 'pg';
@@ -23445,6 +23461,696 @@ async function posSyncTick() {
 }
 
 /* ---------------- API ---------------- */
+
+/* ================= HRM ĐỢT 1 v2.221226.48 =================
+   Một hồ sơ gốc staff + mã nhân viên duy nhất; lịch/ca, đơn từ,
+   phép, điều chỉnh công, thông báo/quy định, nhật ký trên Neon
+   Nhân viên. Chấm công gốc attendance không sửa/xóa: duyệt đơn
+   ghi điều chỉnh riêng + đồng bộ lịch hiện hành (sale_schedule/
+   att_modes) để màn lịch/chấm công cũ chạy liên tục. Dữ liệu
+   nghiệp vụ chỉ chuyển trạng thái, không DELETE. TEST tách thật
+   bằng is_test + mã TEST, mặc định không trộn vào số thật. */
+const HRM_REQUEST_TYPES = {
+  leave_paid:'Nghỉ phép', leave_unpaid:'Nghỉ không lương', sick:'Nghỉ ốm',
+  maternity:'Thai sản', personal:'Việc riêng', comp:'Nghỉ bù',
+  shift_swap:'Đổi ca', overtime:'Tăng ca', late_early:'Đi muộn/về sớm',
+  explain:'Giải trình chấm công', profile_change:'Đề xuất sửa hồ sơ'
+};
+const HRM_LEAVE_TYPES = ['leave_paid','leave_unpaid','sick','maternity','personal','comp'];
+let hrmSchemaReady = false, hrmSchemaPromise = null;
+async function hrmEnsureSchema() {
+  if (!systemPgActive()) {
+    const e = new Error('Neon Nhân viên chưa sẵn sàng, HRM chưa ghi dữ liệu. Chấm công hiện hành vẫn chạy như cũ.');
+    e.status = 503; throw e;
+  }
+  if (hrmSchemaReady) return;
+  if (hrmSchemaPromise) return hrmSchemaPromise;
+  hrmSchemaPromise = (async () => {
+    await dbEnsureSystemSchema();
+    const ddl = [
+      `ALTER TABLE staff ADD COLUMN IF NOT EXISTS employee_code text NOT NULL DEFAULT ''`,
+      `ALTER TABLE staff ADD COLUMN IF NOT EXISTS attendance_code text NOT NULL DEFAULT ''`,
+      `ALTER TABLE staff ADD COLUMN IF NOT EXISTS emergency_name text NOT NULL DEFAULT ''`,
+      `ALTER TABLE staff ADD COLUMN IF NOT EXISTS emergency_phone text NOT NULL DEFAULT ''`,
+      `ALTER TABLE staff ADD COLUMN IF NOT EXISTS emergency_relation text NOT NULL DEFAULT ''`,
+      `ALTER TABLE staff ADD COLUMN IF NOT EXISTS bank_name text NOT NULL DEFAULT ''`,
+      `ALTER TABLE staff ADD COLUMN IF NOT EXISTS bank_account text NOT NULL DEFAULT ''`,
+      `ALTER TABLE staff ADD COLUMN IF NOT EXISTS bank_holder text NOT NULL DEFAULT ''`,
+      `ALTER TABLE staff ADD COLUMN IF NOT EXISTS photo_url text NOT NULL DEFAULT ''`,
+      `ALTER TABLE staff ADD COLUMN IF NOT EXISTS document_url text NOT NULL DEFAULT ''`,
+      `ALTER TABLE staff ADD COLUMN IF NOT EXISTS is_test boolean NOT NULL DEFAULT false`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS staff_employee_code_uidx ON staff (employee_code) WHERE employee_code <> ''`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS staff_attendance_code_uidx ON staff (attendance_code) WHERE attendance_code <> ''`,
+      `CREATE TABLE IF NOT EXISTS hrm_config (
+         key text PRIMARY KEY, value jsonb NOT NULL DEFAULT '{}'::jsonb,
+         version integer NOT NULL DEFAULT 1, updated_by text NOT NULL DEFAULT '',
+         updated_at text NOT NULL DEFAULT '')`,
+      `CREATE TABLE IF NOT EXISTS hrm_shifts (
+         id bigserial PRIMARY KEY, code text NOT NULL, name text NOT NULL DEFAULT '',
+         segments jsonb NOT NULL DEFAULT '[]'::jsonb, work_form text NOT NULL DEFAULT 'office',
+         active boolean NOT NULL DEFAULT true, is_test boolean NOT NULL DEFAULT false,
+         created_by text NOT NULL DEFAULT '', created_at text NOT NULL DEFAULT '',
+         updated_by text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '',
+         UNIQUE (code, is_test))`,
+      `CREATE TABLE IF NOT EXISTS hrm_schedule (
+         id bigserial PRIMARY KEY, staff_id text NOT NULL, employee_code text NOT NULL DEFAULT '',
+         staff_name text NOT NULL DEFAULT '', dept text NOT NULL DEFAULT '', bo_phan text NOT NULL DEFAULT '',
+         work_date text NOT NULL, shift_code text NOT NULL DEFAULT '', mode text NOT NULL DEFAULT 'office',
+         status text NOT NULL DEFAULT 'approved', source text NOT NULL DEFAULT 'hrm',
+         request_id bigint, note text NOT NULL DEFAULT '', is_test boolean NOT NULL DEFAULT false,
+         created_by text NOT NULL DEFAULT '', created_at text NOT NULL DEFAULT '',
+         updated_by text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '',
+         UNIQUE (staff_id, work_date, is_test))`,
+      `CREATE INDEX IF NOT EXISTS hrm_schedule_date_idx ON hrm_schedule (work_date, dept, is_test)`,
+      `CREATE TABLE IF NOT EXISTS hrm_schedule_locks (
+         id bigserial PRIMARY KEY, dept text NOT NULL DEFAULT 'all', from_date text NOT NULL,
+         to_date text NOT NULL, reason text NOT NULL DEFAULT '', active boolean NOT NULL DEFAULT true,
+         is_test boolean NOT NULL DEFAULT false, created_by text NOT NULL DEFAULT '',
+         created_at text NOT NULL DEFAULT '', unlocked_by text NOT NULL DEFAULT '',
+         unlocked_at text NOT NULL DEFAULT '')`,
+      `CREATE TABLE IF NOT EXISTS hrm_requests (
+         id bigserial PRIMARY KEY, code text NOT NULL UNIQUE, type text NOT NULL,
+         staff_id text NOT NULL, employee_code text NOT NULL DEFAULT '',
+         staff_name text NOT NULL DEFAULT '', dept text NOT NULL DEFAULT '', bo_phan text NOT NULL DEFAULT '',
+         target_staff_id text NOT NULL DEFAULT '', target_name text NOT NULL DEFAULT '',
+         from_date text NOT NULL DEFAULT '', to_date text NOT NULL DEFAULT '',
+         days numeric NOT NULL DEFAULT 0, hours numeric NOT NULL DEFAULT 0,
+         reason text NOT NULL DEFAULT '', payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+         status text NOT NULL DEFAULT 'pending', current_step integer NOT NULL DEFAULT 0,
+         approver_role text NOT NULL DEFAULT '', decided_by text NOT NULL DEFAULT '',
+         decided_at text NOT NULL DEFAULT '', decision_reason text NOT NULL DEFAULT '',
+         applied jsonb NOT NULL DEFAULT '[]'::jsonb, idempotency_key text NOT NULL DEFAULT '',
+         is_test boolean NOT NULL DEFAULT false, created_by text NOT NULL DEFAULT '',
+         created_at text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '')`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS hrm_requests_idem_uidx ON hrm_requests (idempotency_key) WHERE idempotency_key <> ''`,
+      `CREATE INDEX IF NOT EXISTS hrm_requests_status_idx ON hrm_requests (status, approver_role, is_test, id DESC)`,
+      `CREATE INDEX IF NOT EXISTS hrm_requests_staff_idx ON hrm_requests (staff_id, is_test, id DESC)`,
+      `CREATE TABLE IF NOT EXISTS hrm_request_events (
+         id bigserial PRIMARY KEY, request_id bigint NOT NULL, actor text NOT NULL DEFAULT '',
+         actor_role text NOT NULL DEFAULT '', action text NOT NULL DEFAULT '',
+         detail text NOT NULL DEFAULT '', before jsonb NOT NULL DEFAULT '{}'::jsonb,
+         after jsonb NOT NULL DEFAULT '{}'::jsonb, at_text text NOT NULL DEFAULT '')`,
+      `CREATE TABLE IF NOT EXISTS hrm_leave_ledger (
+         id bigserial PRIMARY KEY, staff_id text NOT NULL, employee_code text NOT NULL DEFAULT '',
+         staff_name text NOT NULL DEFAULT '', year integer NOT NULL, kind text NOT NULL,
+         days numeric NOT NULL DEFAULT 0, request_id bigint, reason text NOT NULL DEFAULT '',
+         is_test boolean NOT NULL DEFAULT false, created_by text NOT NULL DEFAULT '',
+         created_at text NOT NULL DEFAULT '')`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS hrm_leave_request_kind_uidx ON hrm_leave_ledger (request_id, kind) WHERE request_id IS NOT NULL`,
+      `CREATE INDEX IF NOT EXISTS hrm_leave_staff_year_idx ON hrm_leave_ledger (staff_id, year, is_test)`,
+      `CREATE TABLE IF NOT EXISTS hrm_attendance_adjustments (
+         id bigserial PRIMARY KEY, staff_id text NOT NULL, employee_code text NOT NULL DEFAULT '',
+         staff_name text NOT NULL DEFAULT '', work_date text NOT NULL, kind text NOT NULL,
+         minutes integer NOT NULL DEFAULT 0, days numeric NOT NULL DEFAULT 0,
+         request_id bigint, reason text NOT NULL DEFAULT '', approved_by text NOT NULL DEFAULT '',
+         is_test boolean NOT NULL DEFAULT false, created_at text NOT NULL DEFAULT '')`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS hrm_att_adj_request_uidx ON hrm_attendance_adjustments (request_id, work_date, kind) WHERE request_id IS NOT NULL`,
+      `CREATE TABLE IF NOT EXISTS hrm_announcements (
+         id bigserial PRIMARY KEY, title text NOT NULL, body text NOT NULL DEFAULT '',
+         kind text NOT NULL DEFAULT 'announcement', audience jsonb NOT NULL DEFAULT '{}'::jsonb,
+         version integer NOT NULL DEFAULT 1, status text NOT NULL DEFAULT 'published',
+         effective_from text NOT NULL DEFAULT '', effective_to text NOT NULL DEFAULT '',
+         require_ack boolean NOT NULL DEFAULT true, is_test boolean NOT NULL DEFAULT false,
+         created_by text NOT NULL DEFAULT '', created_at text NOT NULL DEFAULT '',
+         updated_by text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '')`,
+      `CREATE TABLE IF NOT EXISTS hrm_announcement_reads (
+         announcement_id bigint NOT NULL, staff_id text NOT NULL,
+         read_at text NOT NULL DEFAULT '', PRIMARY KEY (announcement_id, staff_id))`,
+      `CREATE TABLE IF NOT EXISTS hrm_audit (
+         id bigserial PRIMARY KEY, actor text NOT NULL DEFAULT '', actor_role text NOT NULL DEFAULT '',
+         action text NOT NULL DEFAULT '', object_type text NOT NULL DEFAULT '',
+         object_id text NOT NULL DEFAULT '', staff_id text NOT NULL DEFAULT '',
+         before jsonb NOT NULL DEFAULT '{}'::jsonb, after jsonb NOT NULL DEFAULT '{}'::jsonb,
+         reason text NOT NULL DEFAULT '', is_test boolean NOT NULL DEFAULT false,
+         at_text text NOT NULL DEFAULT '')`,
+      `CREATE INDEX IF NOT EXISTS hrm_audit_at_idx ON hrm_audit (id DESC, is_test)`
+    ];
+    for (const sql of ddl) await dbQuery(sql, null, 'nhan_vien');
+    /* Mã nhân viên duy nhất suy từ dòng hồ sơ gốc, không đổi mã đã có.
+       TEST nhận diện theo tên/mã TEST để tách khỏi số thật. */
+    await dbQuery(`UPDATE staff SET is_test = true
+      WHERE is_test = false AND (upper(full_name) LIKE 'TEST %' OR upper(employee_code) LIKE 'TEST%')`, null, 'nhan_vien');
+    await dbQuery(`UPDATE staff SET employee_code = CASE WHEN is_test
+        THEN 'TEST-' || lpad(id::text, 4, '0')
+        ELSE 'VT-' || lpad(id::text, 4, '0') END
+      WHERE employee_code = ''`, null, 'nhan_vien');
+    await dbQuery(`UPDATE staff SET attendance_code = employee_code WHERE attendance_code = ''`, null, 'nhan_vien');
+    const shifts = [
+      ['STD','Ca chuẩn', JSON.stringify([{in:'08:00',out:'17:30'}]), 'office'],
+      ['S','Ca sáng', JSON.stringify([{in:'08:00',out:'12:00'}]), 'office'],
+      ['C','Ca chiều', JSON.stringify([{in:'13:30',out:'17:30'}]), 'office'],
+      ['OFF','Nghỉ', '[]', 'off'], ['P','Nghỉ phép', '[]', 'off'], ['Đ','Nghỉ đột xuất', '[]', 'off']
+    ];
+    for (const s of shifts) {
+      await dbQuery(`INSERT INTO hrm_shifts (code,name,segments,work_form,is_test,created_by,created_at,updated_by,updated_at)
+        VALUES ($1,$2,$3::jsonb,$4,false,'Hệ thống',$5,'Hệ thống',$5)
+        ON CONFLICT (code,is_test) DO NOTHING`, [s[0],s[1],s[2],s[3],nowFull()], 'nhan_vien');
+    }
+    hrmSchemaReady = true;
+  })();
+  try { await hrmSchemaPromise; } finally { hrmSchemaPromise = null; }
+}
+function hrmIsTestStaff(s) {
+  return !!(s && (s.isTest || /^TEST\b/i.test(String(s.name || '')) || /^TEST/i.test(String(s.employeeCode || ''))));
+}
+function hrmRoleOf(u) {
+  if (!u) return 'employee';
+  if (isAdmin(u)) return 'system_admin';
+  if (isDirector(u)) return 'director';
+  if (u.dept === 'hcns') return /quản trị|quản lí|quản lý|trưởng|admin/i.test(u.role || '') ? 'hr_admin' : 'hr';
+  if (['ketoan','ketoanth','ketoannb'].includes(u.dept)) return 'accountant';
+  if (isDeptManagerU(u) || isSaleSupervisorU(u)) return 'manager';
+  return 'employee';
+}
+function hrmCanManage(u) { return ['system_admin','hr_admin','hr'].includes(hrmRoleOf(u)); }
+function hrmCanViewAll(u) { return ['system_admin','director','hr_admin','hr'].includes(hrmRoleOf(u)); }
+function hrmTestScope(u, requested) {
+  if (hrmIsTestStaff(u)) return true;
+  return requested === true && ['system_admin','hr_admin'].includes(hrmRoleOf(u));
+}
+function hrmClean(v, n) { return String(v == null ? '' : v).trim().replace(/\s+/g,' ').slice(0, n || 300); }
+function hrmDate(v) { const s = String(v || '').slice(0,10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ''; }
+function hrmDays(from, to) {
+  if (!from || !to || to < from) return 0;
+  return Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000) + 1;
+}
+function hrmDates(from, to) {
+  const out = []; let d = from;
+  while (d && d <= to && out.length < 92) { out.push(d); d = addDaysKey(d, 1); }
+  return out;
+}
+async function hrmAudit(req, u, action, objectType, objectId, staffId, before, after, reason, isTest) {
+  try {
+    await dbQuery(`INSERT INTO hrm_audit (actor,actor_role,action,object_type,object_id,staff_id,before,after,reason,is_test,at_text)
+      VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11)`,
+      [u ? u.name : 'Hệ thống', hrmRoleOf(u), action, objectType, String(objectId || ''), String(staffId || ''),
+       JSON.stringify(before || {}), JSON.stringify(after || {}), hrmClean(reason,500), !!isTest, nowFull()], 'nhan_vien');
+  } catch (e) { console.error('[hrm] ghi nhật ký lỗi:', e.message); }
+  if (req && u) audit(req, u, 'HRM — ' + action, hrmClean(reason || objectType + ' ' + objectId, 300));
+}
+async function hrmStaffRows(isTest) {
+  await hrmEnsureSchema();
+  const r = await dbQuery(`SELECT legacy_id,row_no,full_name,dept,role,status,phone,dob,address,gmail,joined,
+      work_form,work_time,contract_type,contract_end,doc,doc_due,employee_code,attendance_code,
+      emergency_name,emergency_phone,emergency_relation,bank_name,bank_account,bank_holder,
+      photo_url,document_url,is_test
+    FROM staff WHERE is_test=$1 ORDER BY full_name,legacy_id`, [!!isTest], 'nhan_vien');
+  return r.rows.map(x => {
+    const live = state.staff.find(s => String(s.id) === String(x.legacy_id)) || {};
+    return { id:String(x.legacy_id), employeeCode:x.employee_code || '', attendanceCode:x.attendance_code || '',
+      name:x.full_name || '', dept:live.dept || deptOfBoPhan(x.dept || '').key, boPhan:x.dept || '',
+      role:x.role || '', status:x.status || '', active:staffStatusActive(x.status),
+      phone:x.phone || '', dob:String(x.dob || '').slice(0,10), address:x.address || '', gmail:x.gmail || '',
+      joined:String(x.joined || '').slice(0,10), workForm:x.work_form || '', workTime:x.work_time || '',
+      contractType:x.contract_type || '', contractEnd:String(x.contract_end || '').slice(0,10),
+      doc:x.doc || '', docDue:String(x.doc_due || '').slice(0,10),
+      emergencyName:x.emergency_name || '', emergencyPhone:x.emergency_phone || '',
+      emergencyRelation:x.emergency_relation || '', bankName:x.bank_name || '',
+      bankAccount:x.bank_account || '', bankHolder:x.bank_holder || '',
+      photoUrl:x.photo_url || '', documentUrl:x.document_url || '', isTest:!!x.is_test };
+  });
+}
+function hrmPublicProfile(p, u) {
+  const full = hrmCanManage(u) || hrmRoleOf(u) === 'director' || (u && String(u.id) === String(p.id));
+  const out = { ...p };
+  if (!full) {
+    out.phone = ''; out.dob = ''; out.address = ''; out.gmail = '';
+    out.emergencyName = ''; out.emergencyPhone = ''; out.emergencyRelation = '';
+    out.bankName = ''; out.bankAccount = ''; out.bankHolder = ''; out.documentUrl = '';
+  } else if (out.bankAccount) {
+    out.bankAccountMasked = '••' + String(out.bankAccount).slice(-4);
+    if (!(hrmCanManage(u) || (u && String(u.id) === String(p.id)))) out.bankAccount = out.bankAccountMasked;
+  }
+  out.missing = ['phone','dob','address','gmail','joined','emergencyName','emergencyPhone']
+    .filter(k => !String(out[k] || '').trim());
+  return out;
+}
+async function hrmLeaveBalances(isTest, staffId, year) {
+  const y = Number(year) || Number(todayKey().slice(0,4));
+  const params = [!!isTest, y]; let where = 'is_test=$1 AND year=$2';
+  if (staffId) { params.push(String(staffId)); where += ' AND staff_id=$3'; }
+  const r = await dbQuery(`SELECT staff_id,employee_code,staff_name,
+      COALESCE(SUM(days) FILTER (WHERE kind IN ('grant','adjust')),0) AS granted,
+      COALESCE(SUM(days) FILTER (WHERE kind='use'),0) AS used
+    FROM hrm_leave_ledger WHERE ${where} GROUP BY staff_id,employee_code,staff_name`, params, 'nhan_vien');
+  const p = await dbQuery(`SELECT staff_id,COALESCE(SUM(days),0) AS pending FROM hrm_requests
+    WHERE is_test=$1 AND status='pending' AND type='leave_paid'
+      AND EXTRACT(YEAR FROM NULLIF(from_date,'')::date)=$2 ${staffId ? 'AND staff_id=$3' : ''}
+    GROUP BY staff_id`, params, 'nhan_vien').catch(() => ({ rows:[] }));
+  const pending = new Map(p.rows.map(x => [String(x.staff_id), Number(x.pending) || 0]));
+  return r.rows.map(x => {
+    const granted = Number(x.granted) || 0, used = Number(x.used) || 0;
+    const pend = pending.get(String(x.staff_id)) || 0;
+    return { staffId:String(x.staff_id), employeeCode:x.employee_code || '', name:x.staff_name || '',
+      year:y, granted, used, pending:pend, remaining:granted - used, available:granted - used - pend };
+  });
+}
+function hrmApprovalFlow(type, days) {
+  if (type === 'profile_change') return ['hr'];
+  if (HRM_LEAVE_TYPES.includes(type) && Number(days) >= 3) return ['manager','hr','director'];
+  if (['leave_paid','sick','maternity','comp'].includes(type)) return ['manager','hr'];
+  return ['manager'];
+}
+function hrmCanDecide(u, row) {
+  if (!u || !row || row.status !== 'pending') return false;
+  if (String(row.staff_id) === String(u.id)) return false;
+  const role = hrmRoleOf(u), step = row.approver_role;
+  if (role === 'system_admin') return true;
+  if (step === 'director') return role === 'director';
+  if (step === 'hr') return ['hr','hr_admin'].includes(role);
+  if (step === 'manager') return role === 'manager' && canSuperviseWorkDeptU(u, row.dept);
+  return false;
+}
+async function hrmMirrorSchedule(staff, date, code, mode, note) {
+  if (!staff || hrmIsTestStaff(staff)) return;
+  const cur = saleScheduleList();
+  const kept = cur.filter(row => {
+    if (row.deletedAt || row.name !== staff.name) return true;
+    const m = String(row.shift || '').trim().match(/^(\d{4}-\d{2}-\d{2}):/);
+    return !(m && m[1] === date);
+  });
+  const legacyCode = ['P','Đ','S','C'].includes(code) ? code : (mode === 'off' ? 'Đ' : 'Xoá');
+  kept.push({ id:'hrm-' + Date.now().toString(36) + Math.random().toString(36).slice(2,6),
+    name:staff.name, dept:staff.dept, boPhan:staff.boPhan || '', week:date,
+    shift:`${date}: ${legacyCode}`, note:hrmClean(note,200), at:nowText(), by:'HRM' });
+  await saveSaleScheduleList(kept);
+  const modes = attModes();
+  attUpsertMode(modes, { id:attUid('m'), name:staff.name, date,
+    mode:['office','online','parttime','partner','off'].includes(mode) ? mode : 'office',
+    status:'approved', source:'hrm', reason:hrmClean(note,200), by:'HRM', at:nowFull(),
+    decidedBy:'HRM', decidedAt:nowFull() });
+  await attSaveList('att_modes', modes);
+}
+async function hrmUpsertSchedule(u, staff, date, shiftCode, mode, source, requestId, note, isTest) {
+  const r = await dbQuery(`INSERT INTO hrm_schedule
+      (staff_id,employee_code,staff_name,dept,bo_phan,work_date,shift_code,mode,status,source,request_id,note,is_test,created_by,created_at,updated_by,updated_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'approved',$9,$10,$11,$12,$13,$14,$13,$14)
+    ON CONFLICT (staff_id,work_date,is_test) DO UPDATE SET
+      employee_code=EXCLUDED.employee_code,staff_name=EXCLUDED.staff_name,dept=EXCLUDED.dept,
+      bo_phan=EXCLUDED.bo_phan,shift_code=EXCLUDED.shift_code,mode=EXCLUDED.mode,
+      status='approved',source=EXCLUDED.source,request_id=EXCLUDED.request_id,note=EXCLUDED.note,
+      updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at
+    RETURNING *`,
+    [String(staff.id), staff.employeeCode || '', staff.name, staff.dept, staff.boPhan || '', date,
+     shiftCode || 'STD', mode || 'office', source || 'hrm', requestId || null, hrmClean(note,300),
+     !!isTest, u ? u.name : 'Hệ thống', nowFull()], 'nhan_vien');
+  await hrmMirrorSchedule(staff, date, shiftCode, mode, note);
+  return r.rows[0];
+}
+async function hrmApplyApproved(req, u, row) {
+  const applied = [];
+  const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+  const people = await hrmStaffRows(!!row.is_test);
+  const staff = people.find(x => String(x.id) === String(row.staff_id));
+  if (!staff) return applied;
+  if (HRM_LEAVE_TYPES.includes(row.type)) {
+    const code = row.type === 'leave_paid' ? 'P' : 'Đ';
+    for (const date of hrmDates(row.from_date, row.to_date)) {
+      await hrmUpsertSchedule(u, staff, date, code, 'off', 'request:' + row.code, row.id, HRM_REQUEST_TYPES[row.type], !!row.is_test);
+      await dbQuery(`INSERT INTO hrm_attendance_adjustments
+          (staff_id,employee_code,staff_name,work_date,kind,minutes,days,request_id,reason,approved_by,is_test,created_at)
+        VALUES ($1,$2,$3,$4,$5,0,1,$6,$7,$8,$9,$10)
+        ON CONFLICT (request_id, work_date, kind) WHERE request_id IS NOT NULL DO NOTHING`,
+        [staff.id, staff.employeeCode, staff.name, date, row.type, row.id, row.reason, u.name, !!row.is_test, nowFull()], 'nhan_vien')
+        .catch(() => {});
+    }
+    if (row.type === 'leave_paid') {
+      await dbQuery(`INSERT INTO hrm_leave_ledger
+          (staff_id,employee_code,staff_name,year,kind,days,request_id,reason,is_test,created_by,created_at)
+        VALUES ($1,$2,$3,$4,'use',$5,$6,$7,$8,$9,$10)
+        ON CONFLICT (request_id,kind) WHERE request_id IS NOT NULL DO NOTHING`,
+        [staff.id, staff.employeeCode, staff.name, Number(String(row.from_date).slice(0,4)) || Number(todayKey().slice(0,4)),
+         Number(row.days) || 0, row.id, row.reason, !!row.is_test, u.name, nowFull()], 'nhan_vien');
+      applied.push('Trừ phép một lần');
+    }
+    applied.push('Cập nhật lịch nghỉ', 'Ghi điều chỉnh công riêng, không sửa chấm công gốc');
+  } else if (row.type === 'shift_swap') {
+    const target = people.find(x => String(x.id) === String(row.target_staff_id));
+    const date = row.from_date;
+    const mine = (await dbQuery('SELECT * FROM hrm_schedule WHERE staff_id=$1 AND work_date=$2 AND is_test=$3',
+      [staff.id,date,!!row.is_test], 'nhan_vien')).rows[0];
+    const theirs = target ? (await dbQuery('SELECT * FROM hrm_schedule WHERE staff_id=$1 AND work_date=$2 AND is_test=$3',
+      [target.id,date,!!row.is_test], 'nhan_vien')).rows[0] : null;
+    await hrmUpsertSchedule(u, staff, date, payload.toShift || (theirs && theirs.shift_code) || 'STD',
+      payload.toMode || (theirs && theirs.mode) || 'office', 'request:' + row.code, row.id, 'Đổi ca đã duyệt', !!row.is_test);
+    if (target) await hrmUpsertSchedule(u, target, date, payload.fromShift || (mine && mine.shift_code) || 'STD',
+      payload.fromMode || (mine && mine.mode) || 'office', 'request:' + row.code, row.id, 'Đổi ca đã duyệt', !!row.is_test);
+    applied.push('Cập nhật lịch hai nhân viên');
+  } else if (['overtime','late_early','explain'].includes(row.type)) {
+    const minutes = Math.round((Number(row.hours) || 0) * 60) || Number(payload.minutes) || 0;
+    await dbQuery(`INSERT INTO hrm_attendance_adjustments
+        (staff_id,employee_code,staff_name,work_date,kind,minutes,days,request_id,reason,approved_by,is_test,created_at)
+      VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,$9,$10,$11)
+      ON CONFLICT (request_id, work_date, kind) WHERE request_id IS NOT NULL DO NOTHING`,
+      [staff.id, staff.employeeCode, staff.name, row.from_date || todayKey(), row.type, minutes,
+       row.id, row.reason, u.name, !!row.is_test, nowFull()], 'nhan_vien');
+    applied.push(row.type === 'overtime' ? 'Ghi tăng ca vào công' : 'Ghi điều chỉnh công, giữ bản chấm gốc');
+  } else if (row.type === 'profile_change') {
+    const fields = { phone:'phone', dob:'dob', address:'address', gmail:'gmail',
+      emergencyName:'emergency_name', emergencyPhone:'emergency_phone',
+      emergencyRelation:'emergency_relation', bankName:'bank_name',
+      bankAccount:'bank_account', bankHolder:'bank_holder', photoUrl:'photo_url', documentUrl:'document_url' };
+    const sets = [], vals = [];
+    for (const [k,col] of Object.entries(fields)) {
+      if (payload[k] == null) continue;
+      vals.push(hrmClean(payload[k], k === 'address' ? 300 : 160)); sets.push(col + '=$' + vals.length);
+    }
+    if (sets.length) {
+      vals.push(staff.id);
+      await dbQuery(`UPDATE staff SET ${sets.join(',')} WHERE legacy_id=$${vals.length}`, vals, 'nhan_vien');
+      await pgLoadStaff().catch(() => {});
+      applied.push('Cập nhật hồ sơ gốc');
+    }
+  }
+  if (!row.is_test) {
+    await attNotify([staff.name], u.name,
+      `Đơn ${HRM_REQUEST_TYPES[row.type] || row.type} ${row.code} đã được duyệt. ${applied.join('; ')}.`);
+  }
+  return applied;
+}
+function hrmAnomalies(u, people, isTest) {
+  if (isTest) return [];
+  const names = new Set(people.map(x => x.name));
+  const byName = new Map(people.map(x => [x.name,x]));
+  const out = [];
+  for (const f of attFlags().slice(-300).reverse()) {
+    if (!names.has(f.name) || ['approved','rejected','explained','closed'].includes(String(f.status || ''))) continue;
+    const p = byName.get(f.name);
+    out.push({ id:'flag:' + f.id, staffId:p.id, employeeCode:p.employeeCode, name:f.name, dept:p.dept,
+      date:f.date || '', type:f.type || 'flag', label:attFlagLabelForStaff(f), status:f.status || 'open',
+      detail:hrmCanManage(u) || hrmRoleOf(u) === 'director' ? hrmClean(f.evidence || f.label,300) : '',
+      explainText:f.explainText || '' });
+  }
+  const tk = todayKey(), regs = parseScheduleRegs(saleScheduleList());
+  const att = new Map(attendanceList().filter(r => r.date === tk).map(r => [r.name,r]));
+  for (const p of people.filter(x => x.active)) {
+    const mode = attModeOf(p.name, tk), code = regs.get(p.name + '|' + tk) || '';
+    if (mode === 'off' || mode === 'partner' || ['P','Đ'].includes(code)) continue;
+    const r = att.get(p.name);
+    if (!r || !r.in) out.push({ id:'missing:' + p.id + ':' + tk, staffId:p.id, employeeCode:p.employeeCode,
+      name:p.name, dept:p.dept, date:tk, type:'missing_punch', label:'Chưa chấm vào hôm nay', status:'open', detail:'', explainText:'' });
+    else if (!r.out && nowParts().hour >= '18') out.push({ id:'missing-out:' + p.id + ':' + tk, staffId:p.id,
+      employeeCode:p.employeeCode, name:p.name, dept:p.dept, date:tk, type:'missing_punch',
+      label:'Chưa chấm ra', status:'open', detail:'Vào ' + r.in, explainText:'' });
+  }
+  return out.slice(0,200);
+}
+async function hrmBootstrap(u, requestedTest) {
+  await hrmEnsureSchema();
+  const isTest = hrmTestScope(u, requestedTest);
+  const role = hrmRoleOf(u);
+  let people = await hrmStaffRows(isTest);
+  if (!hrmCanViewAll(u)) {
+    people = role === 'manager' ? people.filter(x => x.dept === u.dept || String(x.id) === String(u.id))
+      : people.filter(x => String(x.id) === String(u.id));
+  }
+  const visibleIds = new Set(people.map(x => String(x.id)));
+  const reqRows = (await dbQuery(`SELECT * FROM hrm_requests WHERE is_test=$1 ORDER BY id DESC LIMIT 300`,
+    [isTest], 'nhan_vien')).rows.filter(r => hrmCanViewAll(u) || visibleIds.has(String(r.staff_id))
+      || String(r.target_staff_id) === String(u.id));
+  const requests = reqRows.map(r => ({ id:Number(r.id), code:r.code, type:r.type,
+    typeLabel:HRM_REQUEST_TYPES[r.type] || r.type, staffId:String(r.staff_id), employeeCode:r.employee_code,
+    name:r.staff_name, dept:r.dept, boPhan:r.bo_phan, targetStaffId:r.target_staff_id, targetName:r.target_name,
+    from:r.from_date, to:r.to_date, days:Number(r.days) || 0, hours:Number(r.hours) || 0,
+    reason:r.reason, payload:r.payload || {}, status:r.status, currentStep:Number(r.current_step) || 0,
+    approverRole:r.approver_role, decidedBy:r.decided_by, decidedAt:r.decided_at,
+    decisionReason:r.decision_reason, applied:r.applied || [], createdBy:r.created_by,
+    createdAt:r.created_at, canDecide:hrmCanDecide(u,r), isTest:!!r.is_test }));
+  const schedule = (await dbQuery(`SELECT * FROM hrm_schedule WHERE is_test=$1
+      AND work_date >= $2 AND work_date <= $3 ORDER BY work_date,staff_name LIMIT 1000`,
+    [isTest, addDaysKey(todayKey(),-7), addDaysKey(todayKey(),31)], 'nhan_vien')).rows
+    .filter(r => hrmCanViewAll(u) || visibleIds.has(String(r.staff_id)))
+    .map(r => ({ id:Number(r.id), staffId:String(r.staff_id), employeeCode:r.employee_code, name:r.staff_name,
+      dept:r.dept, boPhan:r.bo_phan, date:r.work_date, shiftCode:r.shift_code, mode:r.mode,
+      status:r.status, source:r.source, note:r.note }));
+  const shifts = (await dbQuery(`SELECT code,name,segments,work_form,active FROM hrm_shifts
+      WHERE is_test=$1 AND active=true ORDER BY code`, [isTest], 'nhan_vien')).rows
+    .map(r => ({ code:r.code, name:r.name, segments:r.segments || [], workForm:r.work_form }));
+  const balancesAll = await hrmLeaveBalances(isTest, '', Number(todayKey().slice(0,4)));
+  const balances = balancesAll.filter(x => hrmCanViewAll(u) || visibleIds.has(String(x.staffId)));
+  const announcements = (await dbQuery(`SELECT a.*,
+      EXISTS(SELECT 1 FROM hrm_announcement_reads rd WHERE rd.announcement_id=a.id AND rd.staff_id=$2) AS read
+    FROM hrm_announcements a WHERE a.is_test=$1 AND a.status='published'
+    ORDER BY a.id DESC LIMIT 100`, [isTest, String(u.id)], 'nhan_vien')).rows
+    .filter(r => {
+      const a = r.audience || {};
+      return !a.dept || a.dept === 'all' || a.dept === u.dept || hrmCanViewAll(u);
+    }).map(r => ({ id:Number(r.id), title:r.title, body:r.body, kind:r.kind, audience:r.audience || {},
+      version:Number(r.version) || 1, effectiveFrom:r.effective_from, effectiveTo:r.effective_to,
+      requireAck:!!r.require_ack, read:!!r.read, createdBy:r.created_by, createdAt:r.created_at }));
+  const locks = (await dbQuery(`SELECT * FROM hrm_schedule_locks WHERE is_test=$1 AND active=true ORDER BY id DESC LIMIT 50`,
+    [isTest], 'nhan_vien')).rows.map(r => ({ id:Number(r.id), dept:r.dept, from:r.from_date, to:r.to_date,
+      reason:r.reason, createdBy:r.created_by, createdAt:r.created_at }));
+  const auditRows = hrmCanViewAll(u) ? (await dbQuery(`SELECT * FROM hrm_audit WHERE is_test=$1 ORDER BY id DESC LIMIT 100`,
+    [isTest], 'nhan_vien')).rows.map(r => ({ id:Number(r.id), actor:r.actor, actorRole:r.actor_role,
+      action:r.action, objectType:r.object_type, objectId:r.object_id, staffId:r.staff_id,
+      before:r.before || {}, after:r.after || {}, reason:r.reason, at:r.at_text })) : [];
+  const anomalies = hrmAnomalies(u, people, isTest)
+    .filter(x => hrmCanViewAll(u) || visibleIds.has(String(x.staffId)));
+  const active = people.filter(x => x.active);
+  const todayAtt = new Map(attendanceList().filter(r => r.date === todayKey()).map(r => [r.name,r]));
+  const dashboard = {
+    total:active.length,
+    workingToday:active.filter(x => { const r = todayAtt.get(x.name); return r && r.in && !r.out; }).length,
+    notCheckedIn:anomalies.filter(x => x.type === 'missing_punch').length,
+    pendingRequests:requests.filter(x => x.status === 'pending').length,
+    anomalies:anomalies.length,
+    missingProfiles:active.filter(x => hrmPublicProfile(x,u).missing.length).length,
+    contractSoon:active.filter(x => x.contractEnd && x.contractEnd >= todayKey()
+      && x.contractEnd <= addDaysKey(todayKey(),45)).length,
+    scheduleToday:schedule.filter(x => x.date === todayKey() && x.mode !== 'off').length,
+    unreadAnnouncements:announcements.filter(x => x.requireAck && !x.read).length
+  };
+  const me = people.find(x => String(x.id) === String(u.id))
+    || (await hrmStaffRows(hrmIsTestStaff(u))).find(x => String(x.id) === String(u.id)) || null;
+  return { ok:true, version:'v2.221226.48', role, isTest,
+    canManage:hrmCanManage(u), canViewAll:hrmCanViewAll(u),
+    me:me ? hrmPublicProfile(me,u) : null,
+    people:people.map(x => hrmPublicProfile(x,u)), dashboard, requests, schedule, shifts,
+    balances, announcements, locks, anomalies, audit:auditRows,
+    requestTypes:Object.entries(HRM_REQUEST_TYPES).map(([key,label]) => ({key,label})) };
+}
+async function hrmHandle(req, res, url, user, method) {
+  try {
+    await hrmEnsureSchema();
+    if (method === 'GET') {
+      return send(res, 200, await hrmBootstrap(user, url.searchParams.get('test') === '1'));
+    }
+    const b = await readBody(req);
+    const action = hrmClean(b.action, 60);
+    const isTest = hrmTestScope(user, b.test === true);
+    const role = hrmRoleOf(user);
+    const people = await hrmStaffRows(isTest);
+    const findStaff = id => people.find(x => String(x.id) === String(id || ''))
+      || people.find(x => x.employeeCode && x.employeeCode === String(id || ''));
+    if (action === 'seed-test') {
+      if (!['system_admin','hr_admin'].includes(role)) return send(res,403,{error:'Chỉ Admin/HCNS quản trị tạo dữ liệu TEST.'});
+      const existing = await hrmStaffRows(true);
+      if (!existing.some(x => x.name === 'TEST Nguyễn Anh Thư')) {
+        const mx = await dbQuery('SELECT COALESCE(MAX(row_no),1) AS m FROM staff', null, 'nhan_vien');
+        const rowNo = (Number(mx.rows[0].m) || 1) + 1;
+        await dbQuery(`INSERT INTO staff (row_no,legacy_id,full_name,dept,role,pin,status,employee_code,attendance_code,is_test)
+          VALUES ($1,$2,'TEST Nguyễn Anh Thư','HCNS','TEST','','Đã nghỉ','TEST-NAT','TEST-NAT',true)
+          ON CONFLICT (legacy_id) DO NOTHING`, [rowNo,'test-nguyen-anh-thu'], 'nhan_vien');
+      }
+      await hrmAudit(req,user,'Tạo dữ liệu TEST','staff','TEST-NAT','test-nguyen-anh-thu',{},{name:'TEST Nguyễn Anh Thư'},'TEST tách dữ liệu thật, không cấp PIN đăng nhập',true);
+      return send(res,200,{ok:true,test:true,message:'Đã có hồ sơ TEST Nguyễn Anh Thư tách dữ liệu thật.'});
+    }
+    if (action === 'profile-update') {
+      const target = findStaff(b.staffId || user.id);
+      if (!target) return send(res,404,{error:'Không tìm thấy hồ sơ nhân viên.'});
+      const direct = hrmCanManage(user);
+      if (!direct && String(target.id) !== String(user.id))
+        return send(res,403,{error:'Nhân viên chỉ đề xuất sửa hồ sơ của mình.'});
+      const payload = {};
+      for (const k of ['phone','dob','address','gmail','emergencyName','emergencyPhone','emergencyRelation','bankName','bankAccount','bankHolder','photoUrl','documentUrl'])
+        if (b[k] != null) payload[k] = hrmClean(b[k], k === 'address' ? 300 : 160);
+      if (direct) {
+        const fake = { type:'profile_change', staff_id:target.id, payload, is_test:isTest, code:'HRM-PROFILE', reason:hrmClean(b.reason,300) };
+        await hrmApplyApproved(req,user,fake);
+        await hrmAudit(req,user,'Sửa hồ sơ gốc','staff',target.employeeCode,target.id,{},Object.keys(payload),b.reason,isTest);
+        return send(res,200,{ok:true,applied:['Cập nhật hồ sơ gốc']});
+      }
+      b.type = 'profile_change'; b.payload = payload; b.staffId = target.id;
+      b.reason = b.reason || 'Đề xuất cập nhật hồ sơ cá nhân';
+    }
+    if (action === 'request-create' || action === 'profile-update') {
+      const target = findStaff(b.staffId || user.id);
+      if (!target) return send(res,404,{error:'Không tìm thấy nhân viên gửi đơn.'});
+      if (String(target.id) !== String(user.id) && !hrmCanManage(user)
+          && !(role === 'manager' && target.dept === user.dept))
+        return send(res,403,{error:'Chỉ gửi đơn cho mình; quản lí gửi hộ đúng bộ phận, HCNS/Admin gửi hộ toàn công ty.'});
+      const type = hrmClean(b.type,40);
+      if (!HRM_REQUEST_TYPES[type]) return send(res,400,{error:'Loại đơn chưa hỗ trợ.'});
+      const from = hrmDate(b.from || b.date || todayKey());
+      const to = hrmDate(b.to || b.from || b.date || from);
+      if (!from || !to || to < from) return send(res,400,{error:'Thời gian đơn chưa đúng.'});
+      const days = HRM_LEAVE_TYPES.includes(type) ? (Number(b.days) || hrmDays(from,to)) : 0;
+      if (type === 'leave_paid') {
+        const bal = (await hrmLeaveBalances(isTest,target.id,Number(from.slice(0,4))))[0];
+        if (bal && bal.available < days)
+          return send(res,409,{error:`Phép còn khả dụng ${bal.available} ngày, đơn xin ${days} ngày. HCNS cấp/điều chỉnh phép trước.`});
+      }
+      const flow = hrmApprovalFlow(type,days);
+      const code = 'HRM-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2,5).toUpperCase();
+      const idem = hrmClean(b.idempotencyKey,120);
+      const ins = await dbQuery(`INSERT INTO hrm_requests
+          (code,type,staff_id,employee_code,staff_name,dept,bo_phan,target_staff_id,target_name,
+           from_date,to_date,days,hours,reason,payload,status,current_step,approver_role,
+           idempotency_key,is_test,created_by,created_at,updated_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,'pending',0,$16,$17,$18,$19,$20,$20)
+        ON CONFLICT (idempotency_key) WHERE idempotency_key <> '' DO UPDATE SET updated_at=hrm_requests.updated_at
+        RETURNING *`,
+        [code,type,target.id,target.employeeCode,target.name,target.dept,target.boPhan,
+         hrmClean(b.targetStaffId,80),hrmClean(b.targetName,120),from,to,days,Number(b.hours)||0,
+         hrmClean(b.reason,500),JSON.stringify(b.payload || {}),flow[0],idem,isTest,user.name,nowFull()], 'nhan_vien');
+      const row = ins.rows[0];
+      await dbQuery(`INSERT INTO hrm_request_events (request_id,actor,actor_role,action,detail,after,at_text)
+        VALUES ($1,$2,$3,'created',$4,$5::jsonb,$6)`,
+        [row.id,user.name,role,HRM_REQUEST_TYPES[type],JSON.stringify({flow}),nowFull()], 'nhan_vien');
+      await hrmAudit(req,user,'Tạo đơn','request',row.code,target.id,{},{type,from,to,days,flow},b.reason,isTest);
+      if (!isTest) {
+        const approvers = state.staff.filter(s => s.active && !hrmIsTestStaff(s) && (
+          flow[0] === 'manager' ? canSuperviseWorkDeptU(s,target.dept)
+          : flow[0] === 'hr' ? s.dept === 'hcns' : isDirector(s))).map(s => s.name);
+        await attNotify(approvers,user.name,`Đơn ${HRM_REQUEST_TYPES[type]} ${row.code} của ${target.name} chờ duyệt.`);
+      }
+      return send(res,200,{ok:true,request:{id:Number(row.id),code:row.code,status:row.status,approverRole:row.approver_role}});
+    }
+    if (action === 'request-decide') {
+      const r = await dbQuery('SELECT * FROM hrm_requests WHERE id=$1 AND is_test=$2', [Number(b.id)||0,isTest], 'nhan_vien');
+      const row = r.rows[0];
+      if (!row) return send(res,404,{error:'Không tìm thấy đơn.'});
+      if (!hrmCanDecide(user,row)) return send(res,403,{error:'Đơn đang chờ đúng vai trò duyệt; người gửi không tự duyệt.'});
+      const approve = b.approve === true;
+      const reason = hrmClean(b.reason,500);
+      if (!approve && !reason) return send(res,400,{error:'Từ chối đơn cần ghi lý do.'});
+      const flow = hrmApprovalFlow(row.type,Number(row.days)||0);
+      const step = Number(row.current_step) || 0;
+      let status = approve ? 'pending' : 'rejected', nextStep = step, nextRole = row.approver_role, applied = [];
+      if (approve && step >= flow.length - 1) status = 'approved';
+      else if (approve) { nextStep = step + 1; nextRole = flow[nextStep]; }
+      const upd = await dbQuery(`UPDATE hrm_requests SET status=$1,current_step=$2,approver_role=$3,
+          decided_by=$4,decided_at=$5,decision_reason=$6,updated_at=$5
+        WHERE id=$7 AND status='pending' AND current_step=$8 RETURNING *`,
+        [status,nextStep,nextRole,user.name,nowFull(),reason,row.id,step], 'nhan_vien');
+      if (!upd.rows.length) return send(res,409,{error:'Đơn vừa được xử lí ở lượt khác, tải lại để xem trạng thái mới.'});
+      const saved = upd.rows[0];
+      if (status === 'approved') {
+        applied = await hrmApplyApproved(req,user,saved);
+        await dbQuery('UPDATE hrm_requests SET applied=$1::jsonb,updated_at=$2 WHERE id=$3',
+          [JSON.stringify(applied),nowFull(),row.id], 'nhan_vien');
+      } else if (!isTest) {
+        await attNotify([row.staff_name],user.name,approve
+          ? `Đơn ${row.code} đã qua bước duyệt, đang chờ ${nextRole === 'director' ? 'Giám đốc' : nextRole === 'hr' ? 'HCNS' : 'quản lí'} duyệt.`
+          : `Đơn ${row.code} đã bị từ chối: ${reason}`);
+      }
+      await dbQuery(`INSERT INTO hrm_request_events (request_id,actor,actor_role,action,detail,before,after,at_text)
+        VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8)`,
+        [row.id,user.name,role,approve?'approved-step':'rejected',reason,
+         JSON.stringify({step,role:row.approver_role}),JSON.stringify({status,nextStep,nextRole,applied}),nowFull()], 'nhan_vien');
+      await hrmAudit(req,user,approve?'Duyệt đơn':'Từ chối đơn','request',row.code,row.staff_id,
+        {status:row.status,step},{status,nextStep,applied},reason,isTest);
+      return send(res,200,{ok:true,status,applied,nextApproverRole:nextRole});
+    }
+    if (action === 'request-cancel') {
+      const r = await dbQuery('SELECT * FROM hrm_requests WHERE id=$1 AND is_test=$2', [Number(b.id)||0,isTest], 'nhan_vien');
+      const row = r.rows[0];
+      if (!row || row.status !== 'pending') return send(res,409,{error:'Chỉ hủy đơn đang chờ duyệt.'});
+      if (String(row.staff_id) !== String(user.id) && !hrmCanManage(user))
+        return send(res,403,{error:'Chỉ người gửi hoặc HCNS hủy đơn chờ duyệt.'});
+      await dbQuery(`UPDATE hrm_requests SET status='cancelled',decided_by=$1,decided_at=$2,decision_reason=$3,updated_at=$2 WHERE id=$4`,
+        [user.name,nowFull(),hrmClean(b.reason,300),row.id], 'nhan_vien');
+      await hrmAudit(req,user,'Hủy đơn chờ duyệt','request',row.code,row.staff_id,{status:'pending'},{status:'cancelled'},b.reason,isTest);
+      return send(res,200,{ok:true,status:'cancelled'});
+    }
+    if (action === 'leave-grant') {
+      if (!hrmCanManage(user)) return send(res,403,{error:'Chỉ HCNS/Admin cấp hoặc điều chỉnh phép.'});
+      const target = findStaff(b.staffId);
+      const days = Number(b.days);
+      if (!target || !Number.isFinite(days) || days === 0) return send(res,400,{error:'Chọn nhân viên và số ngày phép khác 0.'});
+      const kind = days < 0 || b.kind === 'adjust' ? 'adjust' : 'grant';
+      await dbQuery(`INSERT INTO hrm_leave_ledger (staff_id,employee_code,staff_name,year,kind,days,reason,is_test,created_by,created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [target.id,target.employeeCode,target.name,Number(b.year)||Number(todayKey().slice(0,4)),kind,days,
+         hrmClean(b.reason,300),isTest,user.name,nowFull()], 'nhan_vien');
+      await hrmAudit(req,user,kind==='grant'?'Cấp phép':'Điều chỉnh phép','leave',target.employeeCode,target.id,{},{days,kind},b.reason,isTest);
+      return send(res,200,{ok:true,balance:(await hrmLeaveBalances(isTest,target.id,Number(b.year)||Number(todayKey().slice(0,4))))[0] || null});
+    }
+    if (action === 'shift-save') {
+      if (!hrmCanManage(user)) return send(res,403,{error:'Chỉ HCNS/Admin cấu hình ca.'});
+      const code = hrmClean(b.code,20).toUpperCase();
+      if (!code) return send(res,400,{error:'Chưa nhập mã ca.'});
+      await dbQuery(`INSERT INTO hrm_shifts (code,name,segments,work_form,active,is_test,created_by,created_at,updated_by,updated_at)
+        VALUES ($1,$2,$3::jsonb,$4,true,$5,$6,$7,$6,$7)
+        ON CONFLICT (code,is_test) DO UPDATE SET name=EXCLUDED.name,segments=EXCLUDED.segments,
+          work_form=EXCLUDED.work_form,active=true,updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at`,
+        [code,hrmClean(b.name,80)||code,JSON.stringify(Array.isArray(b.segments)?b.segments:[]),
+         hrmClean(b.workForm,20)||'office',isTest,user.name,nowFull()], 'nhan_vien');
+      await hrmAudit(req,user,'Cấu hình ca','shift',code,'',{},{code,segments:b.segments},b.reason,isTest);
+      return send(res,200,{ok:true});
+    }
+    if (action === 'schedule-assign') {
+      const target = findStaff(b.staffId);
+      const date = hrmDate(b.date);
+      if (!target || !date) return send(res,400,{error:'Chọn nhân viên và ngày xếp lịch.'});
+      if (!hrmCanManage(user) && !(role === 'manager' && target.dept === user.dept))
+        return send(res,403,{error:'Chỉ HCNS/Admin hoặc quản lí đúng bộ phận xếp lịch.'});
+      const locked = await dbQuery(`SELECT id FROM hrm_schedule_locks WHERE is_test=$1 AND active=true
+          AND (dept='all' OR dept=$2) AND from_date<=$3 AND to_date>=$3 LIMIT 1`,
+        [isTest,target.dept,date], 'nhan_vien');
+      if (locked.rows.length && !hrmCanManage(user))
+        return send(res,409,{error:'Lịch khoảng này đã khóa, liên hệ HCNS.'});
+      const before = (await dbQuery('SELECT * FROM hrm_schedule WHERE staff_id=$1 AND work_date=$2 AND is_test=$3',
+        [target.id,date,isTest], 'nhan_vien')).rows[0] || {};
+      const saved = await hrmUpsertSchedule(user,target,date,hrmClean(b.shiftCode,20)||'STD',
+        hrmClean(b.mode,20)||'office','hrm-assign',null,b.note,isTest);
+      await hrmAudit(req,user,'Xếp lịch/ca','schedule',target.employeeCode + '|' + date,target.id,
+        before,{shiftCode:saved.shift_code,mode:saved.mode},b.note,isTest);
+      return send(res,200,{ok:true,schedule:saved});
+    }
+    if (action === 'schedule-lock' || action === 'schedule-unlock') {
+      if (!hrmCanManage(user)) return send(res,403,{error:'Chỉ HCNS/Admin khóa/mở lịch.'});
+      if (action === 'schedule-unlock') {
+        await dbQuery(`UPDATE hrm_schedule_locks SET active=false,unlocked_by=$1,unlocked_at=$2 WHERE id=$3 AND is_test=$4`,
+          [user.name,nowFull(),Number(b.id)||0,isTest], 'nhan_vien');
+      } else {
+        const from = hrmDate(b.from), to = hrmDate(b.to || b.from);
+        if (!from || !to || to < from) return send(res,400,{error:'Khoảng khóa lịch chưa đúng.'});
+        await dbQuery(`INSERT INTO hrm_schedule_locks (dept,from_date,to_date,reason,is_test,created_by,created_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          [hrmClean(b.dept,30)||'all',from,to,hrmClean(b.reason,300),isTest,user.name,nowFull()], 'nhan_vien');
+      }
+      await hrmAudit(req,user,action==='schedule-lock'?'Khóa lịch':'Mở khóa lịch','schedule-lock',b.id||'', '',{},{from:b.from,to:b.to,dept:b.dept},b.reason,isTest);
+      return send(res,200,{ok:true});
+    }
+    if (action === 'announcement-create') {
+      if (!hrmCanManage(user) && role !== 'director')
+        return send(res,403,{error:'Chỉ HCNS/Admin/Giám đốc ban hành thông báo/quy định.'});
+      const title = hrmClean(b.title,160);
+      if (!title) return send(res,400,{error:'Chưa nhập tiêu đề.'});
+      const r = await dbQuery(`INSERT INTO hrm_announcements
+          (title,body,kind,audience,version,status,effective_from,effective_to,require_ack,is_test,created_by,created_at,updated_by,updated_at)
+        VALUES ($1,$2,$3,$4::jsonb,$5,'published',$6,$7,$8,$9,$10,$11,$10,$11) RETURNING id`,
+        [title,hrmClean(b.body,2000),b.kind==='regulation'?'regulation':'announcement',
+         JSON.stringify({dept:hrmClean(b.dept,30)||'all'}),Math.max(1,Number(b.version)||1),
+         hrmDate(b.effectiveFrom),hrmDate(b.effectiveTo),b.requireAck!==false,isTest,user.name,nowFull()], 'nhan_vien');
+      await hrmAudit(req,user,'Ban hành thông báo/quy định','announcement',r.rows[0].id,'',{},{title,kind:b.kind,dept:b.dept},'',isTest);
+      return send(res,200,{ok:true,id:Number(r.rows[0].id)});
+    }
+    if (action === 'announcement-ack') {
+      await dbQuery(`INSERT INTO hrm_announcement_reads (announcement_id,staff_id,read_at)
+        VALUES ($1,$2,$3) ON CONFLICT (announcement_id,staff_id) DO UPDATE SET read_at=EXCLUDED.read_at`,
+        [Number(b.id)||0,String(user.id),nowFull()], 'nhan_vien');
+      return send(res,200,{ok:true,read:true});
+    }
+    return send(res,400,{error:'Thao tác HRM chưa hỗ trợ.'});
+  } catch (e) {
+    return send(res, e.status || 500, { error:e.message || 'Chưa thực hiện được HRM.' });
+  }
+}
+
+
 async function api(req, res, url) {
   const p = url.pathname;
   const method = req.method;
@@ -24109,6 +24815,7 @@ async function api(req, res, url) {
     return send(res, 200, { ok: true, session: sessionIdleInfo(key, rec) });
   }
   if (p === '/api/me') return send(res, 200, { user: publicUser(user), session: sessionIdleInfo(tokenHash((req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) });
+  if (p === '/api/hrm' && (method === 'GET' || method === 'POST')) return hrmHandle(req, res, url, user, method);
 
   /* v3.75: chế độ khẩn cấp TOÀN BỘ BỘ PHẬN — mọi bộ phận đăng
      nhập/ghi Google Sheets; phần chỉ-Neon (cân, chương trình Sale,

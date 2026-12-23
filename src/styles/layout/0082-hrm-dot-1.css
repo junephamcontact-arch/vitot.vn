@@ -1,0 +1,24 @@
+/* HRM đợt 1 v2.221226.48 — dùng component demo HCNS sẵn có,
+   nút bo đúng 10px, form gọn PC/Mobile, không tràn ngang. */
+.hrm48{margin-top:16px}
+.hrm48 .panel{margin-top:14px}
+.hrm48-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.hrm48-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end}
+.hrm48-form label{display:grid;gap:5px;font-size:12px;font-weight:600;color:var(--muted,#667085)}
+.hrm48-form input,.hrm48-form select,.hrm48-form textarea{
+  width:100%;min-height:38px;border:1px solid var(--border,#dfe7df);border-radius:10px;
+  padding:8px 10px;background:var(--surface,#fff);color:var(--text,#172033);font:inherit}
+.hrm48-form textarea{min-height:64px;resize:vertical}
+.hrm48 .btn,.hrm48 button{border-radius:10px!important}
+.hrm48-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.hrm48-table{width:100%;border-collapse:collapse}
+.hrm48-table th,.hrm48-table td{padding:9px 8px;border-bottom:1px solid var(--border,#e5eae6);text-align:left;vertical-align:top}
+.hrm48-table th{font-size:12px;color:var(--muted,#667085)}
+.hrm48-scroll{overflow-x:auto}
+.hrm48-muted{color:var(--muted,#667085);font-size:12px}
+.hrm48-empty{padding:14px;color:var(--muted,#667085)}
+@media(max-width:760px){
+  .hrm48-form,.hrm48-grid{grid-template-columns:1fr}
+  .hrm48-form input,.hrm48-form select,.hrm48-form textarea{font-size:16px}
+  .hrm48-table th:nth-child(4),.hrm48-table td:nth-child(4){display:none}
+}
