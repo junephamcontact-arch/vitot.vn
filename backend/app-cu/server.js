@@ -621,7 +621,7 @@ const DB4_TABLES = {
   ship: ['orders','order_steps','ship_claims','ship_deliveries','ship_routes','order_fees_legacy','ship_stats_orders','ship_order_history','ship_bill_photos','emergency_ship_ledger','ship_cod_deposits'],
   kho: ['kho_slips','kho_slip_lines','kho_voids','kho_pos_confirms','pos_received_orders','pos_stock_snapshot','kho_deducted_orders','kho_deduct_review','kho_catalog','kho_standards','kho_arrivals','kho_events','kho_proposals','weigh_requests','weigh_lines','weigh_events','kho_warehouses','kho_unit_thresholds'],
   sale: ['sale_reports','sale_errors','sale_attitude','sale_kpi_plans','sale_oldcust_team','sale_schedule','sale_ot','sale_programs','sale_promos','sale_capability_reviews'],
-  nhan_vien: ['staff','audit_log','login_log','notifications','attendance','settings','sessions','account_devices','reminders','error_catalog','emergency_ledger','push_subscriptions','hrm_config','hrm_shifts','hrm_schedule','hrm_schedule_locks','hrm_requests','hrm_request_events','hrm_leave_ledger','hrm_attendance_adjustments','hrm_announcements','hrm_announcement_reads','hrm_audit','hrm_contracts','hrm_offboarding','hrm_assets','hrm_asset_events','hrm_insurance','hrm_insurance_events','hrm_export_logs']
+  nhan_vien: ['staff','audit_log','login_log','notifications','attendance','settings','sessions','account_devices','reminders','error_catalog','emergency_ledger','push_subscriptions','hrm_config','hrm_shifts','hrm_schedule','hrm_schedule_locks','hrm_requests','hrm_request_events','hrm_leave_ledger','hrm_attendance_adjustments','hrm_announcements','hrm_announcement_reads','hrm_audit','hrm_contracts','hrm_offboarding','hrm_assets','hrm_asset_events','hrm_insurance','hrm_insurance_events','hrm_export_logs','hrm_salary_access','hrm_salary_profiles','hrm_payroll_config_history','hrm_payroll_periods','hrm_payroll_attendance','hrm_payroll_items','hrm_payroll_lines','hrm_payslip_queries','hrm_payroll_events']
 };
 const DB4_TABLE_DEPT = {}; for (const d of DB4_ORDER) for (const t of DB4_TABLES[d]) DB4_TABLE_DEPT[t] = d;
 function db4DeptOfSql(text) {
@@ -23645,7 +23645,99 @@ async function hrmEnsureSchema() {
          id bigserial PRIMARY KEY, actor text NOT NULL DEFAULT '', actor_role text NOT NULL DEFAULT '',
          report text NOT NULL DEFAULT '', filters jsonb NOT NULL DEFAULT '{}'::jsonb,
          row_count integer NOT NULL DEFAULT 0, is_test boolean NOT NULL DEFAULT false,
-         at_text text NOT NULL DEFAULT '')`
+         at_text text NOT NULL DEFAULT '')`,
+      `CREATE TABLE IF NOT EXISTS hrm_salary_access (
+         id bigserial PRIMARY KEY, staff_id text NOT NULL, staff_name text NOT NULL DEFAULT '',
+         active boolean NOT NULL DEFAULT true, note text NOT NULL DEFAULT '',
+         is_test boolean NOT NULL DEFAULT false, granted_by text NOT NULL DEFAULT '',
+         granted_at text NOT NULL DEFAULT '', revoked_by text NOT NULL DEFAULT '',
+         revoked_at text NOT NULL DEFAULT '', UNIQUE (staff_id,is_test))`,
+      `CREATE TABLE IF NOT EXISTS hrm_salary_profiles (
+         id bigserial PRIMARY KEY, staff_id text NOT NULL, employee_code text NOT NULL DEFAULT '',
+         staff_name text NOT NULL DEFAULT '', dept text NOT NULL DEFAULT '', bo_phan text NOT NULL DEFAULT '',
+         base_salary numeric NOT NULL DEFAULT 0, allowances jsonb NOT NULL DEFAULT '[]'::jsonb,
+         effective_from text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'pending_approval',
+         note text NOT NULL DEFAULT '', is_test boolean NOT NULL DEFAULT false,
+         created_by text NOT NULL DEFAULT '', created_at text NOT NULL DEFAULT '',
+         updated_by text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '',
+         approved_by text NOT NULL DEFAULT '', approved_at text NOT NULL DEFAULT '')`,
+      `CREATE INDEX IF NOT EXISTS hrm_salary_profiles_staff_idx ON hrm_salary_profiles (staff_id,is_test,status)`,
+      `CREATE TABLE IF NOT EXISTS hrm_payroll_config_history (
+         id bigserial PRIMARY KEY, version integer NOT NULL, value jsonb NOT NULL DEFAULT '{}'::jsonb,
+         effective_from text NOT NULL DEFAULT '', note text NOT NULL DEFAULT '',
+         actor text NOT NULL DEFAULT '', is_test boolean NOT NULL DEFAULT false,
+         at_text text NOT NULL DEFAULT '', UNIQUE (version,is_test))`,
+      `CREATE TABLE IF NOT EXISTS hrm_payroll_periods (
+         id bigserial PRIMARY KEY, code text NOT NULL, name text NOT NULL DEFAULT '',
+         from_date text NOT NULL, to_date text NOT NULL,
+         status text NOT NULL DEFAULT 'open',
+         manager_confirms jsonb NOT NULL DEFAULT '[]'::jsonb,
+         attendance_locked_by text NOT NULL DEFAULT '', attendance_locked_at text NOT NULL DEFAULT '',
+         attendance_version integer NOT NULL DEFAULT 0,
+         calculated_by text NOT NULL DEFAULT '', calculated_at text NOT NULL DEFAULT '',
+         calc_version integer NOT NULL DEFAULT 0, formula_version integer NOT NULL DEFAULT 0,
+         formula_snapshot jsonb NOT NULL DEFAULT '{}'::jsonb,
+         totals jsonb NOT NULL DEFAULT '{}'::jsonb,
+         reconcile_report jsonb NOT NULL DEFAULT '{}'::jsonb,
+         reconciled_by text NOT NULL DEFAULT '', reconciled_at text NOT NULL DEFAULT '',
+         submitted_by text NOT NULL DEFAULT '', submitted_at text NOT NULL DEFAULT '',
+         approved_by text NOT NULL DEFAULT '', approved_at text NOT NULL DEFAULT '',
+         approve_note text NOT NULL DEFAULT '', paid_by text NOT NULL DEFAULT '',
+         paid_at text NOT NULL DEFAULT '', payment_ref text NOT NULL DEFAULT '',
+         locked_by text NOT NULL DEFAULT '', locked_at text NOT NULL DEFAULT '',
+         is_test boolean NOT NULL DEFAULT false, created_by text NOT NULL DEFAULT '',
+         created_at text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '',
+         UNIQUE (code,is_test))`,
+      `CREATE TABLE IF NOT EXISTS hrm_payroll_attendance (
+         id bigserial PRIMARY KEY, period_id bigint NOT NULL, staff_id text NOT NULL,
+         employee_code text NOT NULL DEFAULT '', staff_name text NOT NULL DEFAULT '',
+         dept text NOT NULL DEFAULT '', bo_phan text NOT NULL DEFAULT '',
+         work_days numeric NOT NULL DEFAULT 0, paid_leave_days numeric NOT NULL DEFAULT 0,
+         unpaid_days numeric NOT NULL DEFAULT 0, overtime_hours numeric NOT NULL DEFAULT 0,
+         late_count integer NOT NULL DEFAULT 0, late_minutes integer NOT NULL DEFAULT 0,
+         source text NOT NULL DEFAULT 'auto', note text NOT NULL DEFAULT '',
+         is_test boolean NOT NULL DEFAULT false, updated_by text NOT NULL DEFAULT '',
+         updated_at text NOT NULL DEFAULT '', UNIQUE (period_id,staff_id,is_test))`,
+      `CREATE TABLE IF NOT EXISTS hrm_payroll_items (
+         id bigserial PRIMARY KEY, period_id bigint NOT NULL, staff_id text NOT NULL,
+         employee_code text NOT NULL DEFAULT '', staff_name text NOT NULL DEFAULT '',
+         kind text NOT NULL, amount numeric NOT NULL DEFAULT 0,
+         reason text NOT NULL DEFAULT '', is_test boolean NOT NULL DEFAULT false,
+         created_by text NOT NULL DEFAULT '', created_at text NOT NULL DEFAULT '')`,
+      `CREATE INDEX IF NOT EXISTS hrm_payroll_items_period_idx ON hrm_payroll_items (period_id,is_test,staff_id)`,
+      `CREATE TABLE IF NOT EXISTS hrm_payroll_lines (
+         id bigserial PRIMARY KEY, period_id bigint NOT NULL, staff_id text NOT NULL,
+         employee_code text NOT NULL DEFAULT '', staff_name text NOT NULL DEFAULT '',
+         dept text NOT NULL DEFAULT '', bo_phan text NOT NULL DEFAULT '',
+         work_days numeric NOT NULL DEFAULT 0, paid_leave_days numeric NOT NULL DEFAULT 0,
+         unpaid_days numeric NOT NULL DEFAULT 0, paid_days numeric NOT NULL DEFAULT 0,
+         overtime_hours numeric NOT NULL DEFAULT 0, late_count integer NOT NULL DEFAULT 0,
+         late_minutes integer NOT NULL DEFAULT 0, base_salary numeric NOT NULL DEFAULT 0,
+         salary_amount numeric NOT NULL DEFAULT 0, allowances jsonb NOT NULL DEFAULT '[]'::jsonb,
+         allowance_total numeric NOT NULL DEFAULT 0, item_allowance numeric NOT NULL DEFAULT 0,
+         bonus numeric NOT NULL DEFAULT 0, attendance_bonus numeric NOT NULL DEFAULT 0,
+         overtime_amount numeric NOT NULL DEFAULT 0, deductions jsonb NOT NULL DEFAULT '[]'::jsonb,
+         deduction_total numeric NOT NULL DEFAULT 0, insurance_employee numeric,
+         insurance_employer numeric, gross numeric NOT NULL DEFAULT 0,
+         net numeric NOT NULL DEFAULT 0, employer_cost numeric NOT NULL DEFAULT 0,
+         warnings jsonb NOT NULL DEFAULT '[]'::jsonb,
+         status text NOT NULL DEFAULT 'calculated', is_test boolean NOT NULL DEFAULT false,
+         created_at text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '',
+         UNIQUE (period_id,staff_id,is_test))`,
+      `CREATE INDEX IF NOT EXISTS hrm_payroll_lines_period_idx ON hrm_payroll_lines (period_id,is_test,bo_phan)`,
+      `CREATE TABLE IF NOT EXISTS hrm_payslip_queries (
+         id bigserial PRIMARY KEY, period_id bigint NOT NULL, line_id bigint,
+         staff_id text NOT NULL, employee_code text NOT NULL DEFAULT '',
+         staff_name text NOT NULL DEFAULT '', message text NOT NULL DEFAULT '',
+         status text NOT NULL DEFAULT 'open', answer text NOT NULL DEFAULT '',
+         answered_by text NOT NULL DEFAULT '', answered_at text NOT NULL DEFAULT '',
+         is_test boolean NOT NULL DEFAULT false, created_at text NOT NULL DEFAULT '')`,
+      `CREATE TABLE IF NOT EXISTS hrm_payroll_events (
+         id bigserial PRIMARY KEY, period_id bigint, actor text NOT NULL DEFAULT '',
+         actor_role text NOT NULL DEFAULT '', action text NOT NULL DEFAULT '',
+         detail text NOT NULL DEFAULT '', before jsonb NOT NULL DEFAULT '{}'::jsonb,
+         after jsonb NOT NULL DEFAULT '{}'::jsonb, is_test boolean NOT NULL DEFAULT false,
+         at_text text NOT NULL DEFAULT '')`,
     ];
     for (const sql of ddl) await dbQuery(sql, null, 'nhan_vien');
     /* Mã nhân viên duy nhất suy từ dòng hồ sơ gốc, không đổi mã đã có.
@@ -24152,8 +24244,64 @@ async function hrmReportExport(req, u, b, isTest, people) {
   const role = hrmRoleOf(u);
   const allowed = report === 'hcns' ? hrmCanViewAll(u)
     : report === 'operations' ? (hrmCanViewAll(u) || role === 'manager')
-    : report === 'accounting' ? (hrmCanViewAll(u) || role === 'accountant') : false;
+    : report === 'accounting' ? (hrmCanViewAll(u) || role === 'accountant')
+    : report === 'payroll' ? true /* nhánh payroll tự kiểm quyền lương chi tiết */ : false;
   if (!allowed) { const e = new Error('Không có quyền xuất báo cáo này.'); e.status = 403; throw e; }
+  if (report === 'payroll') {
+    const grants = await hrmPayrollGrants(isTest);
+    if (!hrmPayrollCanDetail(u, grants)) {
+      const e = new Error('Báo cáo lương/chi phí nhân sự cần quyền lương chi tiết riêng.'); e.status = 403; throw e;
+    }
+    const deptF = hrmClean(b.dept, 40), fromF = hrmDate(b.from), toF = hrmDate(b.to);
+    const statusF = hrmClean(b.status, 40);
+    const periods = (await dbQuery(`SELECT * FROM hrm_payroll_periods WHERE is_test=$1
+        AND ($2='' OR from_date>=$2) AND ($3='' OR to_date<=$3)
+        ORDER BY from_date,code LIMIT 60`, [isTest,fromF,toF], 'nhan_vien')).rows
+      .filter(r => !statusF || r.status === statusF);
+    const pids = periods.map(r => Number(r.id));
+    const lineRows = pids.length ? (await dbQuery(`SELECT * FROM hrm_payroll_lines
+        WHERE is_test=$1 AND period_id = ANY($2::bigint[])
+        ORDER BY period_id,bo_phan,staff_name LIMIT 3000`, [isTest,pids], 'nhan_vien')).rows
+      .filter(r => !deptF || deptF === 'all' || r.dept === deptF || r.bo_phan === deptF) : [];
+    const periodById = new Map(periods.map(r => [Number(r.id),r]));
+    const rows = [['Kỳ lương','Trạng thái kỳ','Mã nhân viên','Họ tên','Bộ phận','Ngày công',
+      'Phép có lương','Nghỉ không lương','Tăng ca (giờ)','Lương cơ bản','Lương theo công',
+      'Phụ cấp','Thưởng','Thưởng chuyên cần','Tiền tăng ca','Khấu trừ','BHXH NLĐ',
+      'Tổng thu nhập','Thực lĩnh','BHXH công ty','Chi phí nhân sự']];
+    for (const r of lineRows) {
+      const per = periodById.get(Number(r.period_id)) || {};
+      rows.push([per.code || '', HRM_PAYROLL_STATUSES[per.status] || per.status || '',
+        r.employee_code, r.staff_name, r.bo_phan, Number(r.work_days) || 0,
+        Number(r.paid_leave_days) || 0, Number(r.unpaid_days) || 0,
+        Number(r.overtime_hours) || 0, hrmNum(r.base_salary), hrmNum(r.salary_amount),
+        hrmNum(r.allowance_total) + hrmNum(r.item_allowance), hrmNum(r.bonus),
+        hrmNum(r.attendance_bonus), hrmNum(r.overtime_amount), hrmNum(r.deduction_total),
+        r.insurance_employee == null ? '' : hrmNum(r.insurance_employee),
+        hrmNum(r.gross), hrmNum(r.net),
+        r.insurance_employer == null ? '' : hrmNum(r.insurance_employer),
+        hrmNum(r.employer_cost)]);
+    }
+    const byDept = new Map();
+    for (const r of lineRows) {
+      const k = (periodById.get(Number(r.period_id)) || {}).code + '|' + r.bo_phan;
+      if (!byDept.has(k)) byDept.set(k, { people:0, gross:0, net:0, employerCost:0 });
+      const x = byDept.get(k);
+      x.people++; x.gross += hrmNum(r.gross); x.net += hrmNum(r.net);
+      x.employerCost += hrmNum(r.employer_cost);
+    }
+    rows.push([]);
+    rows.push(['TỔNG CHI PHÍ NHÂN SỰ THEO KỲ/BỘ PHẬN','Số người','Tổng thu nhập','Thực lĩnh','Chi phí nhân sự']);
+    for (const [k,x] of byDept) rows.push([k,x.people,x.gross,x.net,x.employerCost]);
+    const csv = hrmCsv(rows);
+    const filename = 'bao-cao-chi-phi-nhan-su-' + todayKey() + '.csv';
+    await dbQuery(`INSERT INTO hrm_export_logs (actor,actor_role,report,filters,row_count,is_test,at_text)
+      VALUES ($1,$2,'payroll',$3::jsonb,$4,$5,$6)`,
+      [u.name, role, JSON.stringify({ dept:deptF, from:fromF, to:toF, status:statusF }),
+       lineRows.length, isTest, nowFull()], 'nhan_vien');
+    await hrmAudit(req, u, 'Xuất báo cáo chi phí nhân sự/lương', 'report', filename, '',
+      {}, { rows:lineRows.length, dept:deptF, from:fromF, to:toF, status:statusF }, b.reason, isTest);
+    return { ok:true, report, filename, rows:lineRows.length, csv };
+  }
   const dept = hrmClean(b.dept, 40), from = hrmDate(b.from), to = hrmDate(b.to);
   const status = hrmClean(b.status, 40);
   let scoped = people;
@@ -24232,6 +24380,368 @@ async function hrmReportExport(req, u, b, isTest, people) {
   return { ok:true, report, filename, rows:Math.max(0, rows.length - 1), csv };
 }
 
+/* ===== HRM đợt 3 v2.221226.50: lương/thưởng/chuyên cần.
+   Luồng tách người: quản lí xác nhận vận hành -> HCNS chốt công
+   -> Kế toán tính/đối chiếu -> cấp thẩm quyền duyệt lương ->
+   thanh toán (người khác người duyệt) -> phiếu lương/thắc mắc
+   -> khóa kỳ. Lương chi tiết cấp quyền riêng (hrm_salary_access);
+   quản lí bộ phận chỉ thấy công bộ phận mình, không thấy tiền.
+   Công thức cấu hình có phiên bản, không hard-code tỷ lệ/phụ
+   cấp/chuyên cần chưa chốt; kỳ đã tính giữ ảnh chụp công thức.
+   Chấm công gốc không đụng: chốt công chỉ đọc attendanceList +
+   lịch/điều chỉnh đã duyệt, ghi bảng công lương riêng. ===== */
+const HRM_PAYROLL_STATUSES = { open:'Đang mở', attendance_locked:'HCNS đã chốt công',
+  calculated:'Kế toán đã tính', reconciled:'Đã đối chiếu',
+  pending_approval:'Chờ duyệt lương', approved:'Đã duyệt lương',
+  paid:'Đã thanh toán', locked:'Đã khóa kỳ', rejected:'Bị từ chối duyệt' };
+const HRM_PAYROLL_ITEM_KINDS = { bonus:'Thưởng', attendance_bonus:'Thưởng chuyên cần',
+  allowance:'Phụ cấp kỳ', deduction:'Khấu trừ', advance:'Tạm ứng đã chi',
+  penalty:'Phạt/trừ khác', other_income:'Thu nhập khác' };
+const HRM_PAYROLL_FLOW = { 'payroll-attendance-lock':['open'],
+  'payroll-calculate':['attendance_locked','calculated','reconciled','rejected'],
+  'payroll-reconcile':['calculated'],
+  'payroll-submit':['reconciled'],
+  'payroll-approve':['pending_approval'],
+  'payroll-pay':['approved'],
+  'payroll-lock':['paid'] };
+function hrmPayrollFlowOk(status, action) {
+  return (HRM_PAYROLL_FLOW[action] || []).includes(status);
+}
+function hrmPayrollCanDetail(u, grants) {
+  const role = hrmRoleOf(u);
+  if (['system_admin','director'].includes(role)) return true;
+  /* Quản lí bộ phận không bao giờ xem lương chi tiết người khác,
+     kể cả khi lỡ được cấp quyền: quyền riêng chỉ cho HCNS/Kế toán. */
+  if (!['hr','hr_admin','accountant'].includes(role)) return false;
+  return (grants || []).some(g => g.active !== false
+    && String(g.staffId != null ? g.staffId : g.staff_id) === String(u && u.id));
+}
+function hrmPayrollRound(v, step) {
+  const n = Number(v) || 0, s = Number(step) || 1;
+  return s > 1 ? Math.round(n / s) * s : Math.round(n);
+}
+/* Tính một dòng lương từ công đã chốt + cấu trúc lương + khoản
+   kỳ + công thức cấu hình. Thiếu cấu hình thì khoản tương ứng
+   bằng 0 kèm cảnh báo, không tự điền tỷ lệ/phụ cấp mặc định. */
+function hrmPayrollCalcLine(input, cfg, insCfg) {
+  const c = cfg || {}, warnings = [];
+  const std = Number(c.standardWorkDays) || 0;
+  const paidDays = (Number(input.workDays) || 0) + (Number(input.paidLeaveDays) || 0);
+  const base = Number(input.baseSalary) || 0;
+  if (!base) warnings.push('Chưa có lương cơ bản đã duyệt');
+  if (!std) warnings.push('Chưa cấu hình ngày công chuẩn');
+  const salaryAmount = std > 0 ? base * paidDays / std : 0;
+  const allowances = (Array.isArray(input.allowances) ? input.allowances : [])
+    .map(a => ({ name:hrmClean(a && a.name,80), amount:hrmNum(a && a.amount) }))
+    .filter(a => a.name || a.amount);
+  const allowanceTotal = allowances.reduce((s,a) => s + a.amount, 0);
+  const items = Array.isArray(input.items) ? input.items : [];
+  const sumKind = kinds => items.filter(x => kinds.includes(x.kind))
+    .reduce((s,x) => s + (Number(x.amount) || 0), 0);
+  let attendanceBonus = sumKind(['attendance_bonus']);
+  const cfgBonus = c.attendanceBonusAmount == null ? null : Number(c.attendanceBonusAmount);
+  const minDays = c.attendanceBonusMinDays == null ? null : Number(c.attendanceBonusMinDays);
+  const maxLate = c.attendanceBonusMaxLate == null ? null : Number(c.attendanceBonusMaxLate);
+  if (!attendanceBonus && cfgBonus != null && cfgBonus > 0
+      && (minDays == null || paidDays >= minDays)
+      && (maxLate == null || (Number(input.lateCount) || 0) <= maxLate)
+      && !(Number(input.unpaidDays) > 0 && c.attendanceBonusRequireFull === true))
+    attendanceBonus = cfgBonus;
+  else if (!attendanceBonus && cfgBonus == null)
+    warnings.push('Chưa cấu hình thưởng chuyên cần');
+  const overtimeHours = Number(input.overtimeHours) || 0;
+  const otRate = c.overtimeRate == null ? null : Number(c.overtimeRate);
+  let overtimeAmount = 0;
+  if (overtimeHours > 0) {
+    if (otRate != null && std > 0 && base > 0)
+      overtimeAmount = base / std / (Number(c.standardHoursPerDay) || 8) * otRate * overtimeHours;
+    else warnings.push('Có tăng ca nhưng chưa cấu hình hệ số tăng ca/ngày công chuẩn');
+  }
+  const bonus = sumKind(['bonus','other_income']);
+  const itemAllowance = sumKind(['allowance']);
+  const deductions = items.filter(x => ['deduction','advance','penalty'].includes(x.kind))
+    .map(x => ({ kind:x.kind, label:HRM_PAYROLL_ITEM_KINDS[x.kind] || x.kind,
+      amount:Number(x.amount) || 0, reason:x.reason || '' }));
+  const insBase = Number(input.insuranceBase) || 0;
+  const ins = hrmInsuranceMoney(insBase, insCfg || {});
+  if (insBase > 0 && ins.employeeAmount == null)
+    warnings.push('Chưa cấu hình tỷ lệ BHXH nên chưa trừ BHXH');
+  if (ins.employeeAmount) deductions.push({ kind:'insurance_employee',
+    label:'BHXH người lao động', amount:ins.employeeAmount, reason:'' });
+  const lateRate = c.lateDeductionPerMinute == null ? null : Number(c.lateDeductionPerMinute);
+  const lateMinutes = Number(input.lateMinutes) || 0;
+  if (lateMinutes > 0 && lateRate != null && lateRate > 0)
+    deductions.push({ kind:'late', label:'Trừ đi muộn', amount:lateMinutes * lateRate, reason:'' });
+  const deductionTotal = deductions.reduce((s,x) => s + x.amount, 0);
+  const gross = salaryAmount + allowanceTotal + itemAllowance + bonus
+    + attendanceBonus + overtimeAmount;
+  const net = gross - deductionTotal;
+  const employerInsurance = ins.employerAmount || 0;
+  const step = Number(c.roundingStep) || 1;
+  return { paidDays, salaryAmount:hrmPayrollRound(salaryAmount,step),
+    allowances, allowanceTotal:hrmPayrollRound(allowanceTotal,step),
+    itemAllowance:hrmPayrollRound(itemAllowance,step),
+    bonus:hrmPayrollRound(bonus,step),
+    attendanceBonus:hrmPayrollRound(attendanceBonus,step),
+    overtimeHours, overtimeAmount:hrmPayrollRound(overtimeAmount,step),
+    deductions:deductions.map(d => ({ ...d, amount:hrmPayrollRound(d.amount,step) })),
+    deductionTotal:hrmPayrollRound(deductionTotal,step),
+    insuranceEmployee:ins.employeeAmount, insuranceEmployer:ins.employerAmount,
+    gross:hrmPayrollRound(gross,step), net:hrmPayrollRound(net,step),
+    employerCost:hrmPayrollRound(gross + employerInsurance,step), warnings };
+}
+function hrmPayrollTotals(lines) {
+  const t = { people:lines.length, workDays:0, paidDays:0, gross:0, net:0,
+    deductionTotal:0, bonus:0, attendanceBonus:0, overtimeAmount:0,
+    allowanceTotal:0, employerCost:0, insuranceEmployee:0, insuranceEmployer:0 };
+  for (const l of lines) {
+    t.workDays += Number(l.workDays) || 0; t.paidDays += Number(l.paidDays) || 0;
+    t.gross += Number(l.gross) || 0; t.net += Number(l.net) || 0;
+    t.deductionTotal += Number(l.deductionTotal) || 0;
+    t.bonus += Number(l.bonus) || 0;
+    t.attendanceBonus += Number(l.attendanceBonus) || 0;
+    t.overtimeAmount += Number(l.overtimeAmount) || 0;
+    t.allowanceTotal += Number(l.allowanceTotal) || 0 + (Number(l.itemAllowance) || 0);
+    t.employerCost += Number(l.employerCost) || 0;
+    t.insuranceEmployee += Number(l.insuranceEmployee) || 0;
+    t.insuranceEmployer += Number(l.insuranceEmployer) || 0;
+  }
+  for (const k of Object.keys(t)) if (k !== 'people') t[k] = Math.round(t[k] * 100) / 100;
+  return t;
+}
+function hrmPayrollReconcile(lines, storedTotals) {
+  const totals = hrmPayrollTotals(lines);
+  const errors = [], warnings = [];
+  if (!lines.length) errors.push('Chưa có dòng lương nào');
+  const seen = new Set();
+  for (const l of lines) {
+    if (seen.has(String(l.staffId))) errors.push('Trùng dòng lương: ' + l.name);
+    seen.add(String(l.staffId));
+    if (!(Number(l.baseSalary) > 0)) warnings.push(l.name + ': chưa có lương cơ bản đã duyệt');
+    if (Number(l.net) < 0) warnings.push(l.name + ': thực lĩnh âm ' + l.net);
+    for (const w of (l.warnings || [])) warnings.push(l.name + ': ' + w);
+  }
+  if (storedTotals) {
+    for (const k of ['gross','net','employerCost'])
+      if (Math.abs((Number(storedTotals[k]) || 0) - totals[k]) > 1)
+        errors.push('Tổng ' + k + ' lệch: lưu ' + storedTotals[k] + ', cộng dòng ' + totals[k]);
+  }
+  return { ok:!errors.length, errors, warnings:[...new Set(warnings)].slice(0,100), totals };
+}
+async function hrmPayrollGrants(isTest) {
+  return (await dbQuery(`SELECT * FROM hrm_salary_access WHERE is_test=$1 AND active=true`,
+    [isTest], 'nhan_vien')).rows.map(r => ({ id:Number(r.id), staffId:String(r.staff_id),
+      name:r.staff_name, grantedBy:r.granted_by, grantedAt:r.granted_at,
+      note:r.note, active:true }));
+}
+async function hrmPayrollConfig(isTest) {
+  const key = isTest ? 'payroll_formula_test' : 'payroll_formula';
+  const r = await dbQuery(`SELECT value,version,updated_by,updated_at FROM hrm_config WHERE key=$1`,
+    [key], 'nhan_vien').catch(() => ({ rows:[] }));
+  const v = (r.rows[0] && r.rows[0].value) || {};
+  const num = k => (v[k] == null || v[k] === '' || !Number.isFinite(Number(v[k]))) ? null : Number(v[k]);
+  const cfg = { standardWorkDays:num('standardWorkDays'),
+    standardHoursPerDay:num('standardHoursPerDay'), overtimeRate:num('overtimeRate'),
+    attendanceBonusAmount:num('attendanceBonusAmount'),
+    attendanceBonusMinDays:num('attendanceBonusMinDays'),
+    attendanceBonusMaxLate:num('attendanceBonusMaxLate'),
+    attendanceBonusRequireFull:v.attendanceBonusRequireFull === true,
+    lateDeductionPerMinute:num('lateDeductionPerMinute'),
+    roundingStep:num('roundingStep'), effectiveFrom:hrmDate(v.effectiveFrom),
+    note:hrmClean(v.note,300),
+    version:r.rows[0] ? Number(r.rows[0].version) || 1 : 0,
+    updatedBy:r.rows[0] ? r.rows[0].updated_by : '',
+    updatedAt:r.rows[0] ? r.rows[0].updated_at : '' };
+  cfg.configured = cfg.standardWorkDays != null && cfg.standardWorkDays > 0;
+  return cfg;
+}
+async function hrmPayrollPeriodRow(id, isTest) {
+  return (await dbQuery('SELECT * FROM hrm_payroll_periods WHERE id=$1 AND is_test=$2',
+    [Number(id) || 0, isTest], 'nhan_vien')).rows[0] || null;
+}
+function hrmPayrollPeriodPublic(r, canDetail) {
+  const totals = r.totals || {};
+  return { id:Number(r.id), code:r.code, name:r.name, fromDate:r.from_date, toDate:r.to_date,
+    status:r.status, statusLabel:HRM_PAYROLL_STATUSES[r.status] || r.status,
+    managerConfirms:Array.isArray(r.manager_confirms) ? r.manager_confirms : [],
+    attendanceLockedBy:r.attendance_locked_by, attendanceLockedAt:r.attendance_locked_at,
+    attendanceVersion:Number(r.attendance_version) || 0,
+    calculatedBy:r.calculated_by, calculatedAt:r.calculated_at,
+    calcVersion:Number(r.calc_version) || 0,
+    formulaVersion:Number(r.formula_version) || 0,
+    formula:canDetail ? (r.formula_snapshot || {}) : {},
+    reconcile:canDetail ? (r.reconcile_report || {}) : {},
+    reconciledBy:r.reconciled_by, reconciledAt:r.reconciled_at,
+    submittedBy:r.submitted_by, submittedAt:r.submitted_at,
+    approvedBy:r.approved_by, approvedAt:r.approved_at,
+    approveNote:r.approve_note, paidBy:r.paid_by, paidAt:r.paid_at,
+    paymentRef:canDetail ? r.payment_ref : '', lockedBy:r.locked_by, lockedAt:r.locked_at,
+    totals:canDetail ? totals : { people:totals.people || 0, workDays:totals.workDays || 0 },
+    createdBy:r.created_by, createdAt:r.created_at };
+}
+function hrmPayrollLinePublic(r, canDetail, ownPayslip) {
+  const base = { id:Number(r.id), periodId:Number(r.period_id), staffId:String(r.staff_id),
+    employeeCode:r.employee_code, name:r.staff_name, dept:r.dept, boPhan:r.bo_phan,
+    workDays:Number(r.work_days) || 0, paidLeaveDays:Number(r.paid_leave_days) || 0,
+    unpaidDays:Number(r.unpaid_days) || 0, paidDays:Number(r.paid_days) || 0,
+    overtimeHours:Number(r.overtime_hours) || 0, lateCount:Number(r.late_count) || 0,
+    lateMinutes:Number(r.late_minutes) || 0, status:r.status };
+  if (!canDetail && !ownPayslip) return base;
+  return { ...base, baseSalary:hrmNum(r.base_salary),
+    salaryAmount:hrmNum(r.salary_amount),
+    allowances:Array.isArray(r.allowances) ? r.allowances : [],
+    allowanceTotal:hrmNum(r.allowance_total), itemAllowance:hrmNum(r.item_allowance),
+    bonus:hrmNum(r.bonus), attendanceBonus:hrmNum(r.attendance_bonus),
+    overtimeAmount:hrmNum(r.overtime_amount),
+    deductions:Array.isArray(r.deductions) ? r.deductions : [],
+    deductionTotal:hrmNum(r.deduction_total),
+    insuranceEmployee:r.insurance_employee == null ? null : hrmNum(r.insurance_employee),
+    insuranceEmployer:r.insurance_employer == null ? null : hrmNum(r.insurance_employer),
+    gross:hrmNum(r.gross), net:hrmNum(r.net), employerCost:hrmNum(r.employer_cost),
+    warnings:Array.isArray(r.warnings) ? r.warnings : [] };
+}
+async function hrmPayrollPhase3(u, people, visibleIds, isTest) {
+  const role = hrmRoleOf(u);
+  const grants = await hrmPayrollGrants(isTest);
+  const canDetail = hrmPayrollCanDetail(u, grants);
+  const periodRows = (await dbQuery(`SELECT * FROM hrm_payroll_periods WHERE is_test=$1
+      ORDER BY from_date DESC,id DESC LIMIT 24`, [isTest], 'nhan_vien')).rows;
+  const periods = periodRows.map(r => hrmPayrollPeriodPublic(r, canDetail));
+  const periodById = new Map(periodRows.map(r => [Number(r.id), r]));
+  const payslipStatuses = ['approved','paid','locked'];
+  const lineRows = (await dbQuery(`SELECT * FROM hrm_payroll_lines WHERE is_test=$1
+      ORDER BY period_id DESC,bo_phan,staff_name LIMIT 1500`, [isTest], 'nhan_vien')).rows;
+  const lines = lineRows.filter(r => {
+    if (canDetail) return true;
+    if (String(r.staff_id) === String(u.id))
+      return payslipStatuses.includes((periodById.get(Number(r.period_id)) || {}).status);
+    if (role === 'manager') return visibleIds.has(String(r.staff_id));
+    if (hrmCanManage(u)) return true; /* HCNS thấy công, tiền bị cắt ở public */
+    return false;
+  }).map(r => hrmPayrollLinePublic(r, canDetail,
+    String(r.staff_id) === String(u.id)
+      && payslipStatuses.includes((periodById.get(Number(r.period_id)) || {}).status)));
+  const myPayslips = lines.filter(l => String(l.staffId) === String(u.id) && l.net != null)
+    .map(l => ({ ...l, period:periods.find(p => p.id === l.periodId) || null }));
+  const attRows = (await dbQuery(`SELECT * FROM hrm_payroll_attendance WHERE is_test=$1
+      ORDER BY period_id DESC,bo_phan,staff_name LIMIT 1500`, [isTest], 'nhan_vien')).rows
+    .filter(r => canDetail || hrmCanManage(u) || visibleIds.has(String(r.staff_id))
+      || String(r.staff_id) === String(u.id))
+    .map(r => ({ id:Number(r.id), periodId:Number(r.period_id), staffId:String(r.staff_id),
+      employeeCode:r.employee_code, name:r.staff_name, dept:r.dept, boPhan:r.bo_phan,
+      workDays:Number(r.work_days) || 0, paidLeaveDays:Number(r.paid_leave_days) || 0,
+      unpaidDays:Number(r.unpaid_days) || 0, overtimeHours:Number(r.overtime_hours) || 0,
+      lateCount:Number(r.late_count) || 0, lateMinutes:Number(r.late_minutes) || 0,
+      source:r.source, note:r.note, updatedBy:r.updated_by, updatedAt:r.updated_at }));
+  const items = canDetail || hrmCanManage(u)
+    ? (await dbQuery(`SELECT * FROM hrm_payroll_items WHERE is_test=$1
+        ORDER BY period_id DESC,id DESC LIMIT 500`, [isTest], 'nhan_vien')).rows
+      .map(r => ({ id:Number(r.id), periodId:Number(r.period_id), staffId:String(r.staff_id),
+        employeeCode:r.employee_code, name:r.staff_name, kind:r.kind,
+        kindLabel:HRM_PAYROLL_ITEM_KINDS[r.kind] || r.kind,
+        amount:canDetail ? hrmNum(r.amount) : null, reason:r.reason,
+        createdBy:r.created_by, createdAt:r.created_at })) : [];
+  const profiles = (await dbQuery(`SELECT * FROM hrm_salary_profiles WHERE is_test=$1
+      ORDER BY staff_name,id DESC LIMIT 500`, [isTest], 'nhan_vien')).rows
+    .filter(r => canDetail || hrmCanManage(u) || String(r.staff_id) === String(u.id))
+    .map(r => ({ id:Number(r.id), staffId:String(r.staff_id), employeeCode:r.employee_code,
+      name:r.staff_name, dept:r.dept, boPhan:r.bo_phan,
+      baseSalary:canDetail || String(r.staff_id) === String(u.id) ? hrmNum(r.base_salary) : null,
+      allowances:canDetail || String(r.staff_id) === String(u.id)
+        ? (Array.isArray(r.allowances) ? r.allowances : []) : [],
+      effectiveFrom:r.effective_from, status:r.status, note:r.note,
+      createdBy:r.created_by, createdAt:r.created_at,
+      approvedBy:r.approved_by, approvedAt:r.approved_at }));
+  const queries = (await dbQuery(`SELECT * FROM hrm_payslip_queries WHERE is_test=$1
+      ORDER BY id DESC LIMIT 200`, [isTest], 'nhan_vien')).rows
+    .filter(r => canDetail || hrmCanManage(u) || String(r.staff_id) === String(u.id))
+    .map(r => ({ id:Number(r.id), periodId:Number(r.period_id), lineId:Number(r.line_id) || 0,
+      staffId:String(r.staff_id), employeeCode:r.employee_code, name:r.staff_name,
+      message:r.message, status:r.status, answer:r.answer,
+      answeredBy:r.answered_by, answeredAt:r.answered_at, createdAt:r.created_at }));
+  const cfg = await hrmPayrollConfig(isTest);
+  const configHistory = canDetail || ['system_admin','hr_admin'].includes(role)
+    ? (await dbQuery(`SELECT * FROM hrm_payroll_config_history WHERE is_test=$1
+        ORDER BY version DESC LIMIT 30`, [isTest], 'nhan_vien')).rows
+      .map(r => ({ version:Number(r.version), value:r.value || {},
+        effectiveFrom:r.effective_from, note:r.note, actor:r.actor, at:r.at_text })) : [];
+  /* Chi phí nhân sự theo bộ phận/kỳ: chỉ người có quyền lương
+     chi tiết; quản lí không nhận số tiền tổng bộ phận mình. */
+  const costByDept = [];
+  if (canDetail) {
+    const map = new Map();
+    for (const l of lines) {
+      const k = l.periodId + '|' + (l.boPhan || l.dept);
+      if (!map.has(k)) map.set(k, { periodId:l.periodId, boPhan:l.boPhan || l.dept,
+        people:0, gross:0, net:0, employerCost:0, bonus:0, attendanceBonus:0 });
+      const x = map.get(k);
+      x.people++; x.gross += Number(l.gross) || 0; x.net += Number(l.net) || 0;
+      x.employerCost += Number(l.employerCost) || 0;
+      x.bonus += Number(l.bonus) || 0;
+      x.attendanceBonus += Number(l.attendanceBonus) || 0;
+    }
+    costByDept.push(...map.values());
+  }
+  const counts = { payrollPeriods:periods.length,
+    payrollPendingApproval:periods.filter(p => p.status === 'pending_approval').length,
+    payrollOpenQueries:queries.filter(q => q.status === 'open').length,
+    payrollCanDetail:canDetail ? 1 : 0 };
+  return { canDetail, grants:['system_admin','director'].includes(role) ? grants : [],
+    periods, lines, myPayslips, attendance:attRows, items, profiles, queries,
+    config:canDetail || ['system_admin','hr_admin','accountant'].includes(role) ? cfg
+      : { configured:cfg.configured, version:cfg.version },
+    configHistory, costByDept, counts,
+    itemKinds:Object.entries(HRM_PAYROLL_ITEM_KINDS).map(([key,label]) => ({ key, label })) };
+}
+async function hrmPayrollEvent(periodId, u, action, detail, before, after, isTest) {
+  await dbQuery(`INSERT INTO hrm_payroll_events
+      (period_id,actor,actor_role,action,detail,before,after,is_test,at_text)
+    VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9)`,
+    [periodId || null, u ? u.name : 'Hệ thống', hrmRoleOf(u), action,
+     hrmClean(detail,500), JSON.stringify(before || {}), JSON.stringify(after || {}),
+     !!isTest, nowFull()], 'nhan_vien').catch(() => {});
+}
+/* Công tự động một kỳ từ chấm công gốc + lịch đăng kí + điều
+   chỉnh đã duyệt. Chỉ đọc, không sửa bản chấm gốc. TEST không
+   có chấm công thật nên công tự động bằng 0, HCNS nhập tay. */
+async function hrmPayrollAutoAttendance(period, people, isTest) {
+  const from = period.from_date, to = period.to_date;
+  const att = isTest ? [] : attendanceList().filter(r => r.date >= from && r.date <= to);
+  const regs = isTest ? new Map() : parseScheduleRegs(saleScheduleList());
+  const sched = (await dbQuery(`SELECT * FROM hrm_schedule WHERE is_test=$1
+      AND work_date>=$2 AND work_date<=$3`, [isTest, from, to], 'nhan_vien')).rows;
+  const adj = (await dbQuery(`SELECT * FROM hrm_attendance_adjustments WHERE is_test=$1
+      AND work_date>=$2 AND work_date<=$3`, [isTest, from, to], 'nhan_vien')).rows;
+  const out = new Map();
+  for (const p of people) {
+    const mine = att.filter(r => r.name === p.name);
+    let workDays = 0, workMinutes = 0;
+    for (const r of mine) {
+      if (r.in) workDays += 1;
+      if (r.in && r.out) workMinutes += Math.max(0, hmToMin(r.out) - hmToMin(r.in));
+    }
+    let paidLeave = 0, unpaid = 0;
+    for (const date of hrmDates(from, to)) {
+      const code = regs.get(p.name + '|' + date) || '';
+      if (code === 'P') paidLeave += 1;
+      else if (code === 'Đ') unpaid += 1;
+    }
+    for (const s of sched.filter(x => String(x.staff_id) === String(p.id))) {
+      if (s.shift_code === 'P' && !regs.has(p.name + '|' + s.work_date)) paidLeave += 1;
+      else if (s.shift_code === 'Đ' && !regs.has(p.name + '|' + s.work_date)) unpaid += 1;
+    }
+    let overtimeMinutes = 0;
+    for (const a of adj.filter(x => String(x.staff_id) === String(p.id))) {
+      if (a.kind === 'overtime') overtimeMinutes += Number(a.minutes) || 0;
+      else if (a.kind === 'leave_paid' && !regs.size) paidLeave += Number(a.days) || 0;
+    }
+    out.set(String(p.id), { workDays, paidLeaveDays:paidLeave, unpaidDays:unpaid,
+      overtimeHours:Math.round(overtimeMinutes / 60 * 100) / 100,
+      lateCount:0, lateMinutes:0, workMinutes });
+  }
+  return out;
+}
+
 async function hrmBootstrap(u, requestedTest) {
   await hrmEnsureSchema();
   const isTest = hrmTestScope(u, requestedTest);
@@ -24300,9 +24810,11 @@ async function hrmBootstrap(u, requestedTest) {
   };
   const phase2 = await hrmPhase2(u, people, visibleIds, isTest);
   Object.assign(dashboard, phase2.counts);
+  const phase3 = await hrmPayrollPhase3(u, people, visibleIds, isTest);
+  Object.assign(dashboard, phase3.counts);
   const me = people.find(x => String(x.id) === String(u.id))
     || (await hrmStaffRows(hrmIsTestStaff(u))).find(x => String(x.id) === String(u.id)) || null;
-  return { ok:true, version:'v2.221226.49', role, isTest,
+  return { ok:true, version:'v2.221226.50', role, isTest,
     canManage:hrmCanManage(u), canViewAll:hrmCanViewAll(u),
     me:me ? hrmPublicProfile(me,u) : null,
     people:people.map(x => hrmPublicProfile(x,u)), dashboard, requests, schedule, shifts,
@@ -24310,7 +24822,11 @@ async function hrmBootstrap(u, requestedTest) {
     contracts:phase2.contracts, offboarding:phase2.offboarding, assets:phase2.assets,
     assetEvents:phase2.assetEvents, insurance:phase2.insurance,
     insuranceEvents:phase2.insuranceEvents, insuranceConfig:phase2.insuranceConfig,
-    alerts:phase2.alerts, exportLogs:phase2.exportLogs, reportTypes:phase2.reportTypes,
+    alerts:phase2.alerts, exportLogs:phase2.exportLogs,
+    reportTypes:[...phase2.reportTypes,
+      { key:'payroll', label:'Báo cáo chi phí nhân sự / lương (quyền chi tiết)',
+        canExport:phase3.canDetail }],
+    payroll:phase3,
     requestTypes:Object.entries(HRM_REQUEST_TYPES).map(([key,label]) => ({key,label})) };
 }
 async function hrmHandle(req, res, url, user, method) {
@@ -24799,6 +25315,535 @@ async function hrmHandle(req, res, url, user, method) {
         target.employeeCode,target.id,{status:cur?cur.status:'',base:oldBase},
         {status,base:newBase,effectiveDate:eff},b.reason,isTest);
       return send(res,200,{ok:true,status,salaryBase:newBase});
+    }
+    /* ===== HRM đợt 3 v50 actions: lương tách tạo/duyệt/thanh toán ===== */
+    if (String(action).startsWith('payroll-') || String(action).startsWith('salary-')
+        || action === 'payslip-query-create') {
+      const grants = await hrmPayrollGrants(isTest);
+      const canDetail = hrmPayrollCanDetail(user, grants);
+      const err = (status, message) => send(res, status, { error:message });
+      const periodOf = async () => hrmPayrollPeriodRow(b.periodId || b.id, isTest);
+      const editable = p => p && !['approved','paid','locked'].includes(p.status);
+      if (action === 'salary-access-grant' || action === 'salary-access-revoke') {
+        if (!['system_admin','director'].includes(role))
+          return err(403,'Chỉ Admin/Giám đốc cấp/thu hồi quyền lương chi tiết.');
+        const target = findStaff(b.staffId);
+        if (!target) return err(404,'Không tìm thấy nhân viên.');
+        const targetRole = hrmRoleOf(state.staff.find(s => String(s.id) === String(target.id))
+          || { dept:target.dept, role:target.role });
+        if (action === 'salary-access-grant'
+            && !['hr','hr_admin','accountant'].includes(targetRole))
+          return err(403,'Quyền lương chi tiết chỉ cấp cho HCNS/Kế toán; quản lí bộ phận không xem lương chi tiết.');
+        if (action === 'salary-access-grant') {
+          await dbQuery(`INSERT INTO hrm_salary_access
+              (staff_id,staff_name,active,note,is_test,granted_by,granted_at,revoked_by,revoked_at)
+            VALUES ($1,$2,true,$3,$4,$5,$6,'','')
+            ON CONFLICT (staff_id,is_test) DO UPDATE SET staff_name=EXCLUDED.staff_name,
+              active=true,note=EXCLUDED.note,granted_by=EXCLUDED.granted_by,
+              granted_at=EXCLUDED.granted_at,revoked_by='',revoked_at=''`,
+            [target.id,target.name,hrmClean(b.note,300),isTest,user.name,nowFull()], 'nhan_vien');
+        } else {
+          await dbQuery(`UPDATE hrm_salary_access SET active=false,revoked_by=$1,revoked_at=$2
+            WHERE staff_id=$3 AND is_test=$4`, [user.name,nowFull(),target.id,isTest], 'nhan_vien');
+        }
+        await hrmAudit(req,user,action === 'salary-access-grant'
+          ? 'Cấp quyền lương chi tiết' : 'Thu hồi quyền lương chi tiết',
+          'salary-access',target.employeeCode,target.id,{},{target:target.name},b.note,isTest);
+        return send(res,200,{ok:true});
+      }
+      if (action === 'payroll-config-save' || action === 'payroll-config-restore') {
+        if (!['system_admin','hr_admin'].includes(role))
+          return err(403,'Chỉ Admin/HCNS quản trị cấu hình công thức lương.');
+        let value;
+        if (action === 'payroll-config-restore') {
+          const h = (await dbQuery(`SELECT * FROM hrm_payroll_config_history
+              WHERE is_test=$1 AND version=$2`, [isTest, Number(b.version) || 0],
+            'nhan_vien')).rows[0];
+          if (!h) return err(404,'Không tìm thấy phiên bản công thức để khôi phục.');
+          value = h.value || {};
+        } else {
+          const num = k => (b[k] == null || b[k] === '' ? null : Number(b[k]));
+          value = { standardWorkDays:num('standardWorkDays'),
+            standardHoursPerDay:num('standardHoursPerDay'),
+            overtimeRate:num('overtimeRate'),
+            attendanceBonusAmount:num('attendanceBonusAmount'),
+            attendanceBonusMinDays:num('attendanceBonusMinDays'),
+            attendanceBonusMaxLate:num('attendanceBonusMaxLate'),
+            attendanceBonusRequireFull:b.attendanceBonusRequireFull === true,
+            lateDeductionPerMinute:num('lateDeductionPerMinute'),
+            roundingStep:num('roundingStep'),
+            effectiveFrom:hrmDate(b.effectiveFrom), note:hrmClean(b.note,300) };
+          for (const [k,v] of Object.entries(value))
+            if (typeof v === 'number' && (!Number.isFinite(v) || v < 0))
+              return err(400,'Công thức lương: ' + k + ' phải là số không âm hoặc để trống.');
+        }
+        const before = await hrmPayrollConfig(isTest);
+        const key = isTest ? 'payroll_formula_test' : 'payroll_formula';
+        const upd = await dbQuery(`INSERT INTO hrm_config (key,value,version,updated_by,updated_at)
+            VALUES ($1,$2::jsonb,1,$3,$4)
+            ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value,
+              version=hrm_config.version+1,updated_by=EXCLUDED.updated_by,
+              updated_at=EXCLUDED.updated_at RETURNING version`,
+          [key,JSON.stringify(value),user.name,nowFull()], 'nhan_vien');
+        const version = Number(upd.rows[0].version) || 1;
+        await dbQuery(`INSERT INTO hrm_payroll_config_history
+            (version,value,effective_from,note,actor,is_test,at_text)
+          VALUES ($1,$2::jsonb,$3,$4,$5,$6,$7)
+          ON CONFLICT (version,is_test) DO NOTHING`,
+          [version,JSON.stringify(value),hrmDate(value.effectiveFrom),
+           hrmClean(value.note || b.reason,300),user.name,isTest,nowFull()], 'nhan_vien');
+        await hrmAudit(req,user,action === 'payroll-config-restore'
+          ? 'Khôi phục công thức lương thành phiên bản mới' : 'Cấu hình công thức lương',
+          'payroll-config',key,'',before,{...value,version},b.reason || b.note,isTest);
+        return send(res,200,{ok:true,version,config:await hrmPayrollConfig(isTest)});
+      }
+      if (action === 'salary-profile-save') {
+        if (!hrmCanManage(user))
+          return err(403,'Chỉ HCNS/Admin lập cấu trúc lương; Kế toán không sửa hồ sơ/cấu trúc gốc.');
+        const target = findStaff(b.staffId);
+        if (!target) return err(404,'Không tìm thấy nhân viên.');
+        const base = hrmNum(b.baseSalary);
+        if (!(base > 0)) return err(400,'Chưa nhập lương cơ bản lớn hơn 0.');
+        const allowances = (Array.isArray(b.allowances) ? b.allowances
+          : hrmClean(b.allowances,1000).split(/[;\n]/).map(s => {
+              const m = s.split(/[:=]/); return { name:(m[0] || '').trim(),
+                amount:Number(String(m[1] || '').replace(/[^\d.-]/g,'')) || 0 }; }))
+          .map(a => ({ name:hrmClean(a.name,80), amount:hrmNum(a.amount) }))
+          .filter(a => a.name && a.amount);
+        const r = await dbQuery(`INSERT INTO hrm_salary_profiles
+            (staff_id,employee_code,staff_name,dept,bo_phan,base_salary,allowances,
+             effective_from,status,note,is_test,created_by,created_at,updated_by,updated_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,'pending_approval',$9,$10,$11,$12,$11,$12)
+          RETURNING id`,
+          [target.id,target.employeeCode,target.name,target.dept,target.boPhan,base,
+           JSON.stringify(allowances),hrmDate(b.effectiveFrom) || todayKey(),
+           hrmClean(b.note,500),isTest,user.name,nowFull()], 'nhan_vien');
+        await hrmAudit(req,user,'Lập cấu trúc lương chờ duyệt','salary-profile',r.rows[0].id,
+          target.id,{},{baseSalary:base,allowances},b.note,isTest);
+        return send(res,200,{ok:true,id:Number(r.rows[0].id),status:'pending_approval'});
+      }
+      if (action === 'salary-profile-decide') {
+        if (!['system_admin','director','hr_admin'].includes(role))
+          return err(403,'Chỉ Giám đốc/HCNS quản trị/Admin duyệt cấu trúc lương.');
+        const cur = (await dbQuery('SELECT * FROM hrm_salary_profiles WHERE id=$1 AND is_test=$2',
+          [Number(b.id) || 0,isTest], 'nhan_vien')).rows[0];
+        if (!cur) return err(404,'Không tìm thấy cấu trúc lương.');
+        if (cur.status !== 'pending_approval')
+          return err(409,'Cấu trúc lương không ở trạng thái chờ duyệt.');
+        if (String(cur.staff_id) === String(user.id) || cur.created_by === user.name)
+          return err(403,'Không tự duyệt cấu trúc lương của mình/bản mình lập.');
+        const approve = b.approve !== false;
+        if (!approve && !hrmClean(b.reason,300))
+          return err(400,'Từ chối cấu trúc lương phải ghi lý do.');
+        const next = approve ? 'active' : 'rejected';
+        await dbQuery(`UPDATE hrm_salary_profiles SET status=$1,approved_by=$2,approved_at=$3,
+            updated_by=$2,updated_at=$3 WHERE id=$4`, [next,user.name,nowFull(),cur.id], 'nhan_vien');
+        if (approve) await dbQuery(`UPDATE hrm_salary_profiles SET status='superseded',
+            updated_by=$1,updated_at=$2 WHERE staff_id=$3 AND is_test=$4
+            AND status='active' AND id<>$5`,
+          [user.name,nowFull(),cur.staff_id,isTest,cur.id], 'nhan_vien');
+        await hrmAudit(req,user,approve ? 'Duyệt cấu trúc lương' : 'Từ chối cấu trúc lương',
+          'salary-profile',cur.id,cur.staff_id,{status:cur.status},{status:next},b.reason,isTest);
+        return send(res,200,{ok:true,status:next});
+      }
+      if (action === 'payroll-period-create') {
+        if (!hrmCanManage(user) && role !== 'accountant')
+          return err(403,'Chỉ HCNS/Admin/Kế toán mở kỳ lương.');
+        const from = hrmDate(b.fromDate), to = hrmDate(b.toDate);
+        if (!from || !to || to < from) return err(400,'Khoảng kỳ lương chưa đúng.');
+        const code = hrmClean(b.code,40) || ('LUONG-' + from.slice(0,7));
+        const dup = (await dbQuery(`SELECT id FROM hrm_payroll_periods
+            WHERE code=$1 AND is_test=$2 LIMIT 1`, [code,isTest], 'nhan_vien')).rows[0];
+        if (dup) return err(409,'Mã kỳ lương ' + code + ' đã tồn tại.');
+        const r = await dbQuery(`INSERT INTO hrm_payroll_periods
+            (code,name,from_date,to_date,status,is_test,created_by,created_at,updated_at)
+          VALUES ($1,$2,$3,$4,'open',$5,$6,$7,$7) RETURNING *`,
+          [code,hrmClean(b.name,160) || ('Kỳ lương ' + from + ' – ' + to),from,to,
+           isTest,user.name,nowFull()], 'nhan_vien');
+        await hrmPayrollEvent(r.rows[0].id,user,'create','Mở kỳ lương ' + code,{},{from,to},isTest);
+        await hrmAudit(req,user,'Mở kỳ lương','payroll-period',code,'',{},{from,to},b.reason,isTest);
+        return send(res,200,{ok:true,period:hrmPayrollPeriodPublic(r.rows[0],canDetail)});
+      }
+      const period = await periodOf();
+      if (!period && action !== 'payroll-query-answer')
+        return err(404,'Không tìm thấy kỳ lương.');
+      if (action === 'payroll-manager-confirm') {
+        if (role !== 'manager' && role !== 'system_admin')
+          return err(403,'Quản lí bộ phận xác nhận vận hành kỳ lương của bộ phận mình.');
+        if (!editable(period)) return err(409,'Kỳ lương đã duyệt/khóa, không xác nhận thêm.');
+        const dept = role === 'manager' ? user.dept : hrmClean(b.dept,40);
+        if (!dept) return err(400,'Chưa rõ bộ phận xác nhận.');
+        const confirms = (Array.isArray(period.manager_confirms) ? period.manager_confirms : [])
+          .filter(x => x.dept !== dept);
+        confirms.push({ dept, by:user.name, at:nowFull(), note:hrmClean(b.note,300) });
+        await dbQuery(`UPDATE hrm_payroll_periods SET manager_confirms=$1::jsonb,updated_at=$2
+          WHERE id=$3`, [JSON.stringify(confirms),nowFull(),period.id], 'nhan_vien');
+        await hrmPayrollEvent(period.id,user,'manager-confirm',
+          'Quản lí xác nhận vận hành bộ phận ' + dept,{},{dept},isTest);
+        await hrmAudit(req,user,'Quản lí xác nhận vận hành kỳ lương','payroll-period',
+          period.code,'',{},{dept},b.note,isTest);
+        return send(res,200,{ok:true,managerConfirms:confirms});
+      }
+      if (action === 'payroll-attendance-adjust') {
+        if (!hrmCanManage(user)) return err(403,'Chỉ HCNS/Admin điều chỉnh công chốt lương.');
+        if (period.status !== 'open')
+          return err(409,'Công đã chốt; mở lại chốt công trước khi điều chỉnh.');
+        const target = findStaff(b.staffId);
+        if (!target) return err(404,'Không tìm thấy nhân viên.');
+        if (!hrmClean(b.reason,300)) return err(400,'Điều chỉnh công phải ghi lý do.');
+        await dbQuery(`INSERT INTO hrm_payroll_attendance
+            (period_id,staff_id,employee_code,staff_name,dept,bo_phan,work_days,
+             paid_leave_days,unpaid_days,overtime_hours,late_count,late_minutes,
+             source,note,is_test,updated_by,updated_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'manual',$13,$14,$15,$16)
+          ON CONFLICT (period_id,staff_id,is_test) DO UPDATE SET
+            work_days=EXCLUDED.work_days,paid_leave_days=EXCLUDED.paid_leave_days,
+            unpaid_days=EXCLUDED.unpaid_days,overtime_hours=EXCLUDED.overtime_hours,
+            late_count=EXCLUDED.late_count,late_minutes=EXCLUDED.late_minutes,
+            source='manual',note=EXCLUDED.note,updated_by=EXCLUDED.updated_by,
+            updated_at=EXCLUDED.updated_at`,
+          [period.id,target.id,target.employeeCode,target.name,target.dept,target.boPhan,
+           Math.max(0,Number(b.workDays) || 0),Math.max(0,Number(b.paidLeaveDays) || 0),
+           Math.max(0,Number(b.unpaidDays) || 0),Math.max(0,Number(b.overtimeHours) || 0),
+           Math.max(0,Math.round(Number(b.lateCount) || 0)),
+           Math.max(0,Math.round(Number(b.lateMinutes) || 0)),
+           hrmClean(b.reason,500),isTest,user.name,nowFull()], 'nhan_vien');
+        await hrmAudit(req,user,'Điều chỉnh công chốt lương','payroll-attendance',
+          period.code,target.id,{},{workDays:b.workDays,overtimeHours:b.overtimeHours},
+          b.reason,isTest);
+        return send(res,200,{ok:true});
+      }
+      if (action === 'payroll-attendance-lock' || action === 'payroll-attendance-unlock') {
+        if (!hrmCanManage(user)) return err(403,'Chỉ HCNS/Admin chốt/mở chốt công.');
+        if (action === 'payroll-attendance-unlock') {
+          if (!['system_admin','hr_admin'].includes(role))
+            return err(403,'Chỉ Admin/HCNS quản trị mở lại chốt công.');
+          if (!['attendance_locked','calculated','reconciled','rejected'].includes(period.status))
+            return err(409,'Kỳ lương không ở trạng thái mở lại chốt công được.');
+          if (!hrmClean(b.reason,300)) return err(400,'Mở lại chốt công phải ghi lý do.');
+          await dbQuery(`UPDATE hrm_payroll_periods SET status='open',updated_at=$1 WHERE id=$2`,
+            [nowFull(),period.id], 'nhan_vien');
+          await hrmPayrollEvent(period.id,user,'attendance-unlock','Mở lại chốt công',
+            {status:period.status},{status:'open'},isTest);
+          await hrmAudit(req,user,'Mở lại chốt công kỳ lương','payroll-period',period.code,
+            '',{status:period.status},{status:'open'},b.reason,isTest);
+          return send(res,200,{ok:true,status:'open'});
+        }
+        if (!hrmPayrollFlowOk(period.status,action))
+          return err(409,'Kỳ lương đang ' + (HRM_PAYROLL_STATUSES[period.status] || period.status)
+            + ', chưa chốt công được.');
+        const active = people.filter(x => x.active);
+        const auto = await hrmPayrollAutoAttendance(period, active, isTest);
+        const manual = new Map((await dbQuery(`SELECT * FROM hrm_payroll_attendance
+            WHERE period_id=$1 AND is_test=$2 AND source='manual'`,
+          [period.id,isTest], 'nhan_vien')).rows.map(r => [String(r.staff_id),r]));
+        for (const p of active) {
+          if (manual.has(String(p.id))) continue;
+          const a = auto.get(String(p.id)) || {};
+          await dbQuery(`INSERT INTO hrm_payroll_attendance
+              (period_id,staff_id,employee_code,staff_name,dept,bo_phan,work_days,
+               paid_leave_days,unpaid_days,overtime_hours,late_count,late_minutes,
+               source,note,is_test,updated_by,updated_at)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'auto',$13,$14,$15,$16)
+            ON CONFLICT (period_id,staff_id,is_test) DO UPDATE SET
+              work_days=EXCLUDED.work_days,paid_leave_days=EXCLUDED.paid_leave_days,
+              unpaid_days=EXCLUDED.unpaid_days,overtime_hours=EXCLUDED.overtime_hours,
+              late_count=EXCLUDED.late_count,late_minutes=EXCLUDED.late_minutes,
+              source='auto',updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at`,
+            [period.id,p.id,p.employeeCode,p.name,p.dept,p.boPhan,
+             a.workDays || 0,a.paidLeaveDays || 0,a.unpaidDays || 0,a.overtimeHours || 0,
+             a.lateCount || 0,a.lateMinutes || 0,
+             isTest ? 'TEST: công tự động 0, HCNS nhập tay trước chốt' : 'Từ chấm công gốc + lịch/điều chỉnh đã duyệt',
+             isTest,user.name,nowFull()], 'nhan_vien');
+        }
+        const version = (Number(period.attendance_version) || 0) + 1;
+        await dbQuery(`UPDATE hrm_payroll_periods SET status='attendance_locked',
+            attendance_locked_by=$1,attendance_locked_at=$2,attendance_version=$3,updated_at=$2
+          WHERE id=$4`, [user.name,nowFull(),version,period.id], 'nhan_vien');
+        await hrmPayrollEvent(period.id,user,'attendance-lock',
+          'HCNS chốt công ' + active.length + ' người, phiên bản ' + version,
+          {status:period.status},{status:'attendance_locked',version},isTest);
+        await hrmAudit(req,user,'HCNS chốt công kỳ lương','payroll-period',period.code,
+          '',{status:period.status},{people:active.length,version},b.reason,isTest);
+        return send(res,200,{ok:true,status:'attendance_locked',people:active.length,version});
+      }
+      if (action === 'payroll-item-save' || action === 'payroll-item-delete') {
+        if (!hrmCanManage(user) && !(role === 'accountant' && canDetail))
+          return err(403,'Chỉ HCNS/Admin hoặc Kế toán có quyền lương chi tiết nhập thưởng/khấu trừ kỳ.');
+        if (!editable(period) || period.status === 'pending_approval')
+          return err(409,'Kỳ lương đã trình duyệt/duyệt/khóa, không sửa khoản kỳ.');
+        if (action === 'payroll-item-delete') {
+          await dbQuery('DELETE FROM hrm_payroll_items WHERE id=$1 AND period_id=$2 AND is_test=$3',
+            [Number(b.itemId) || 0,period.id,isTest], 'nhan_vien');
+          await hrmAudit(req,user,'Xóa khoản thưởng/khấu trừ kỳ','payroll-item',b.itemId,
+            '',{},{period:period.code},b.reason,isTest);
+          return send(res,200,{ok:true});
+        }
+        const target = findStaff(b.staffId);
+        const kind = HRM_PAYROLL_ITEM_KINDS[b.kind] ? b.kind : '';
+        const amount = hrmNum(b.amount);
+        if (!target || !kind || !(amount > 0))
+          return err(400,'Chọn nhân viên, loại khoản và số tiền lớn hơn 0.');
+        const r = await dbQuery(`INSERT INTO hrm_payroll_items
+            (period_id,staff_id,employee_code,staff_name,kind,amount,reason,is_test,
+             created_by,created_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+          [period.id,target.id,target.employeeCode,target.name,kind,amount,
+           hrmClean(b.reason,500),isTest,user.name,nowFull()], 'nhan_vien');
+        await hrmAudit(req,user,'Nhập ' + HRM_PAYROLL_ITEM_KINDS[kind] + ' kỳ lương',
+          'payroll-item',r.rows[0].id,target.id,{},{kind,amount,period:period.code},
+          b.reason,isTest);
+        return send(res,200,{ok:true,id:Number(r.rows[0].id)});
+      }
+      if (action === 'payroll-calculate') {
+        if (!(role === 'accountant' && canDetail) && role !== 'system_admin')
+          return err(403,'Kế toán có quyền lương chi tiết mới tính lương; HCNS chốt công, không tự tính/duyệt lương.');
+        if (!hrmPayrollFlowOk(period.status,action))
+          return err(409,'HCNS chốt công trước, Kế toán mới tính lương được.');
+        const cfg = await hrmPayrollConfig(isTest);
+        if (!cfg.configured)
+          return err(409,'Chưa cấu hình công thức lương (ngày công chuẩn). Admin/HCNS quản trị cấu hình trước, hệ thống không tự điền tỷ lệ.');
+        const attRows = (await dbQuery(`SELECT * FROM hrm_payroll_attendance
+            WHERE period_id=$1 AND is_test=$2 ORDER BY bo_phan,staff_name`,
+          [period.id,isTest], 'nhan_vien')).rows;
+        if (!attRows.length) return err(409,'Chưa có bảng công đã chốt.');
+        const profiles = new Map((await dbQuery(`SELECT * FROM hrm_salary_profiles
+            WHERE is_test=$1 AND status='active' AND effective_from<=$2
+            ORDER BY effective_from DESC,id DESC`, [isTest,period.to_date], 'nhan_vien')).rows
+          .reduce((m,r) => { if (!m.has(String(r.staff_id))) m.set(String(r.staff_id),r); return m; },
+            new Map()));
+        const items = (await dbQuery(`SELECT * FROM hrm_payroll_items
+            WHERE period_id=$1 AND is_test=$2`, [period.id,isTest], 'nhan_vien')).rows;
+        const insurance = new Map((await dbQuery(`SELECT * FROM hrm_insurance
+            WHERE is_test=$1 AND status='enrolled'`, [isTest], 'nhan_vien')).rows
+          .map(r => [String(r.staff_id),r]));
+        const insCfg = await hrmInsuranceConfig();
+        const lines = [];
+        for (const a of attRows) {
+          const prof = profiles.get(String(a.staff_id));
+          const ins = insurance.get(String(a.staff_id));
+          const calc = hrmPayrollCalcLine({
+            workDays:Number(a.work_days) || 0,
+            paidLeaveDays:Number(a.paid_leave_days) || 0,
+            unpaidDays:Number(a.unpaid_days) || 0,
+            overtimeHours:Number(a.overtime_hours) || 0,
+            lateCount:Number(a.late_count) || 0, lateMinutes:Number(a.late_minutes) || 0,
+            baseSalary:prof ? hrmNum(prof.base_salary) : 0,
+            allowances:prof && Array.isArray(prof.allowances) ? prof.allowances : [],
+            items:items.filter(x => String(x.staff_id) === String(a.staff_id))
+              .map(x => ({ kind:x.kind, amount:hrmNum(x.amount), reason:x.reason })),
+            insuranceBase:ins ? hrmNum(ins.salary_base) : 0 }, cfg, insCfg);
+          lines.push({ staffId:String(a.staff_id), employeeCode:a.employee_code,
+            name:a.staff_name, dept:a.dept, boPhan:a.bo_phan,
+            workDays:Number(a.work_days) || 0,
+            paidLeaveDays:Number(a.paid_leave_days) || 0,
+            unpaidDays:Number(a.unpaid_days) || 0,
+            overtimeHours:Number(a.overtime_hours) || 0,
+            lateCount:Number(a.late_count) || 0, lateMinutes:Number(a.late_minutes) || 0,
+            baseSalary:prof ? hrmNum(prof.base_salary) : 0, ...calc });
+        }
+        const totals = hrmPayrollTotals(lines);
+        for (const l of lines) {
+          await dbQuery(`INSERT INTO hrm_payroll_lines
+              (period_id,staff_id,employee_code,staff_name,dept,bo_phan,work_days,
+               paid_leave_days,unpaid_days,paid_days,overtime_hours,late_count,late_minutes,
+               base_salary,salary_amount,allowances,allowance_total,item_allowance,bonus,
+               attendance_bonus,overtime_amount,deductions,deduction_total,
+               insurance_employee,insurance_employer,gross,net,employer_cost,warnings,
+               status,is_test,created_at,updated_at)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18,$19,
+               $20,$21,$22::jsonb,$23,$24,$25,$26,$27,$28,$29::jsonb,'calculated',$30,$31,$31)
+            ON CONFLICT (period_id,staff_id,is_test) DO UPDATE SET
+              employee_code=EXCLUDED.employee_code,staff_name=EXCLUDED.staff_name,
+              dept=EXCLUDED.dept,bo_phan=EXCLUDED.bo_phan,work_days=EXCLUDED.work_days,
+              paid_leave_days=EXCLUDED.paid_leave_days,unpaid_days=EXCLUDED.unpaid_days,
+              paid_days=EXCLUDED.paid_days,overtime_hours=EXCLUDED.overtime_hours,
+              late_count=EXCLUDED.late_count,late_minutes=EXCLUDED.late_minutes,
+              base_salary=EXCLUDED.base_salary,salary_amount=EXCLUDED.salary_amount,
+              allowances=EXCLUDED.allowances,allowance_total=EXCLUDED.allowance_total,
+              item_allowance=EXCLUDED.item_allowance,bonus=EXCLUDED.bonus,
+              attendance_bonus=EXCLUDED.attendance_bonus,
+              overtime_amount=EXCLUDED.overtime_amount,deductions=EXCLUDED.deductions,
+              deduction_total=EXCLUDED.deduction_total,
+              insurance_employee=EXCLUDED.insurance_employee,
+              insurance_employer=EXCLUDED.insurance_employer,gross=EXCLUDED.gross,
+              net=EXCLUDED.net,employer_cost=EXCLUDED.employer_cost,
+              warnings=EXCLUDED.warnings,status='calculated',updated_at=EXCLUDED.updated_at`,
+            [period.id,l.staffId,l.employeeCode,l.name,l.dept,l.boPhan,l.workDays,
+             l.paidLeaveDays,l.unpaidDays,l.paidDays,l.overtimeHours,l.lateCount,l.lateMinutes,
+             l.baseSalary,l.salaryAmount,JSON.stringify(l.allowances),l.allowanceTotal,
+             l.itemAllowance,l.bonus,l.attendanceBonus,l.overtimeAmount,
+             JSON.stringify(l.deductions),l.deductionTotal,l.insuranceEmployee,
+             l.insuranceEmployer,l.gross,l.net,l.employerCost,JSON.stringify(l.warnings),
+             isTest,nowFull()], 'nhan_vien');
+        }
+        const calcVersion = (Number(period.calc_version) || 0) + 1;
+        await dbQuery(`UPDATE hrm_payroll_periods SET status='calculated',
+            calculated_by=$1,calculated_at=$2,calc_version=$3,formula_version=$4,
+            formula_snapshot=$5::jsonb,totals=$6::jsonb,reconcile_report='{}'::jsonb,
+            updated_at=$2 WHERE id=$7`,
+          [user.name,nowFull(),calcVersion,cfg.version,JSON.stringify(cfg),
+           JSON.stringify(totals),period.id], 'nhan_vien');
+        await hrmPayrollEvent(period.id,user,'calculate',
+          'Kế toán tính lương lần ' + calcVersion + ', công thức bản ' + cfg.version,
+          {status:period.status},{status:'calculated',totals},isTest);
+        await hrmAudit(req,user,'Kế toán tính lương','payroll-period',period.code,'',
+          {status:period.status},{calcVersion,formulaVersion:cfg.version,totals},b.reason,isTest);
+        return send(res,200,{ok:true,status:'calculated',calcVersion,totals});
+      }
+      if (action === 'payroll-reconcile') {
+        if (!(role === 'accountant' && canDetail) && role !== 'system_admin')
+          return err(403,'Kế toán có quyền lương chi tiết mới đối chiếu lương.');
+        if (!hrmPayrollFlowOk(period.status,action))
+          return err(409,'Tính lương xong mới đối chiếu được.');
+        const lineRows = (await dbQuery(`SELECT * FROM hrm_payroll_lines
+            WHERE period_id=$1 AND is_test=$2`, [period.id,isTest], 'nhan_vien')).rows
+          .map(r => hrmPayrollLinePublic(r,true,false));
+        const report = hrmPayrollReconcile(lineRows, period.totals || {});
+        const next = report.ok ? 'reconciled' : 'calculated';
+        await dbQuery(`UPDATE hrm_payroll_periods SET status=$1,reconcile_report=$2::jsonb,
+            reconciled_by=$3,reconciled_at=$4,updated_at=$4 WHERE id=$5`,
+          [next,JSON.stringify(report),user.name,nowFull(),period.id], 'nhan_vien');
+        await hrmPayrollEvent(period.id,user,'reconcile',
+          report.ok ? 'Đối chiếu khớp' : 'Đối chiếu còn lỗi: ' + report.errors.join('; '),
+          {status:period.status},{status:next,report},isTest);
+        await hrmAudit(req,user,'Kế toán đối chiếu lương','payroll-period',period.code,'',
+          {},{ok:report.ok,errors:report.errors,warnings:report.warnings.length},b.reason,isTest);
+        return send(res,200,{ok:report.ok,status:next,report});
+      }
+      if (action === 'payroll-submit') {
+        if (!(role === 'accountant' && canDetail) && role !== 'system_admin')
+          return err(403,'Kế toán trình duyệt lương sau đối chiếu.');
+        if (!hrmPayrollFlowOk(period.status,action))
+          return err(409,'Đối chiếu khớp trước khi trình duyệt lương.');
+        await dbQuery(`UPDATE hrm_payroll_periods SET status='pending_approval',
+            submitted_by=$1,submitted_at=$2,updated_at=$2 WHERE id=$3`,
+          [user.name,nowFull(),period.id], 'nhan_vien');
+        await hrmPayrollEvent(period.id,user,'submit','Trình duyệt lương',
+          {status:period.status},{status:'pending_approval'},isTest);
+        await hrmAudit(req,user,'Trình duyệt lương','payroll-period',period.code,'',
+          {},{totals:period.totals || {}},b.reason,isTest);
+        if (!isTest) await attNotify(state.staff.filter(s => s.active && isDirector(s))
+          .map(s => s.name), user.name,
+          `Kỳ lương ${period.code} đã đối chiếu, chờ cấp thẩm quyền duyệt.`).catch(() => {});
+        return send(res,200,{ok:true,status:'pending_approval'});
+      }
+      if (action === 'payroll-approve') {
+        if (!['system_admin','director'].includes(role))
+          return err(403,'Cấp thẩm quyền duyệt lương: Giám đốc/Admin. HCNS/Kế toán không tự duyệt lương.');
+        if (!hrmPayrollFlowOk(period.status,action))
+          return err(409,'Kỳ lương không ở trạng thái chờ duyệt.');
+        if (period.calculated_by === user.name || period.submitted_by === user.name)
+          return err(403,'Người tính/trình lương không tự duyệt lương.');
+        const approve = b.approve !== false;
+        if (!approve && !hrmClean(b.reason,300))
+          return err(400,'Từ chối duyệt lương phải ghi lý do.');
+        const next = approve ? 'approved' : 'rejected';
+        await dbQuery(`UPDATE hrm_payroll_periods SET status=$1,approved_by=$2,
+            approved_at=$3,approve_note=$4,updated_at=$3 WHERE id=$5`,
+          [next,user.name,nowFull(),hrmClean(b.reason,500),period.id], 'nhan_vien');
+        await dbQuery(`UPDATE hrm_payroll_lines SET status=$1,updated_at=$2
+          WHERE period_id=$3 AND is_test=$4`, [next,nowFull(),period.id,isTest], 'nhan_vien');
+        await hrmPayrollEvent(period.id,user,approve ? 'approve' : 'reject',
+          approve ? 'Duyệt lương' : 'Từ chối duyệt lương: ' + hrmClean(b.reason,300),
+          {status:period.status},{status:next},isTest);
+        await hrmAudit(req,user,approve ? 'Duyệt lương' : 'Từ chối duyệt lương',
+          'payroll-period',period.code,'',{status:period.status},{status:next},b.reason,isTest);
+        return send(res,200,{ok:true,status:next});
+      }
+      if (action === 'payroll-pay') {
+        if (!(role === 'accountant' && canDetail) && role !== 'system_admin')
+          return err(403,'Kế toán có quyền lương chi tiết thanh toán lương; HCNS không mặc nhiên thanh toán.');
+        if (!hrmPayrollFlowOk(period.status,action))
+          return err(409,'Duyệt lương xong mới thanh toán được.');
+        if (period.approved_by === user.name)
+          return err(403,'Tách duyệt và thanh toán: người duyệt lương không thanh toán kỳ này.');
+        await dbQuery(`UPDATE hrm_payroll_periods SET status='paid',paid_by=$1,paid_at=$2,
+            payment_ref=$3,updated_at=$2 WHERE id=$4`,
+          [user.name,nowFull(),hrmClean(b.paymentRef,200),period.id], 'nhan_vien');
+        await dbQuery(`UPDATE hrm_payroll_lines SET status='paid',updated_at=$1
+          WHERE period_id=$2 AND is_test=$3`, [nowFull(),period.id,isTest], 'nhan_vien');
+        await hrmPayrollEvent(period.id,user,'pay','Thanh toán lương',
+          {status:period.status},{status:'paid',paymentRef:hrmClean(b.paymentRef,200)},isTest);
+        await hrmAudit(req,user,'Thanh toán lương','payroll-period',period.code,'',
+          {status:period.status},{status:'paid'},b.reason,isTest);
+        if (!isTest) {
+          const names = (await dbQuery(`SELECT staff_name FROM hrm_payroll_lines
+              WHERE period_id=$1 AND is_test=false`, [period.id], 'nhan_vien')).rows
+            .map(r => r.staff_name);
+          await attNotify(names,user.name,
+            `Phiếu lương kỳ ${period.code} đã có trong Tài khoản. Thắc mắc lương gửi ngay trên phiếu.`).catch(() => {});
+        }
+        return send(res,200,{ok:true,status:'paid'});
+      }
+      if (action === 'payroll-lock' || action === 'payroll-unlock') {
+        if (action === 'payroll-lock') {
+          if (!['system_admin','director','hr_admin'].includes(role)
+              && !(role === 'accountant' && canDetail))
+            return err(403,'Không có quyền khóa kỳ lương.');
+          if (!hrmPayrollFlowOk(period.status,action))
+            return err(409,'Thanh toán xong mới khóa kỳ lương.');
+          await dbQuery(`UPDATE hrm_payroll_periods SET status='locked',locked_by=$1,
+              locked_at=$2,updated_at=$2 WHERE id=$3`, [user.name,nowFull(),period.id], 'nhan_vien');
+          await dbQuery(`UPDATE hrm_payroll_lines SET status='locked',updated_at=$1
+            WHERE period_id=$2 AND is_test=$3`, [nowFull(),period.id,isTest], 'nhan_vien');
+          await hrmPayrollEvent(period.id,user,'lock','Khóa kỳ lương',
+            {status:period.status},{status:'locked'},isTest);
+          await hrmAudit(req,user,'Khóa kỳ lương','payroll-period',period.code,'',
+            {status:period.status},{status:'locked'},b.reason,isTest);
+          return send(res,200,{ok:true,status:'locked'});
+        }
+        if (!['system_admin','director'].includes(role))
+          return err(403,'Chỉ Admin/Giám đốc mở khóa kỳ lương.');
+        if (period.status !== 'locked') return err(409,'Kỳ lương chưa khóa.');
+        if (!hrmClean(b.reason,300)) return err(400,'Mở khóa kỳ lương phải ghi lý do.');
+        await dbQuery(`UPDATE hrm_payroll_periods SET status='paid',updated_at=$1 WHERE id=$2`,
+          [nowFull(),period.id], 'nhan_vien');
+        await hrmPayrollEvent(period.id,user,'unlock','Mở khóa kỳ lương: ' + hrmClean(b.reason,300),
+          {status:'locked'},{status:'paid'},isTest);
+        await hrmAudit(req,user,'Mở khóa kỳ lương','payroll-period',period.code,'',
+          {status:'locked'},{status:'paid'},b.reason,isTest);
+        return send(res,200,{ok:true,status:'paid'});
+      }
+      if (action === 'payslip-query-create') {
+        if (!['approved','paid','locked'].includes(period.status))
+          return err(409,'Phiếu lương duyệt xong nhân viên mới xem/thắc mắc được.');
+        const line = (await dbQuery(`SELECT * FROM hrm_payroll_lines
+            WHERE period_id=$1 AND staff_id=$2 AND is_test=$3`,
+          [period.id,String(user.id),isTest], 'nhan_vien')).rows[0];
+        if (!line) return err(404,'Không có phiếu lương của bạn trong kỳ này.');
+        const message = hrmClean(b.message || b.reason,1000);
+        if (!message) return err(400,'Chưa nhập nội dung thắc mắc lương.');
+        const me = people.find(x => String(x.id) === String(user.id)) || {};
+        const r = await dbQuery(`INSERT INTO hrm_payslip_queries
+            (period_id,line_id,staff_id,employee_code,staff_name,message,status,is_test,created_at)
+          VALUES ($1,$2,$3,$4,$5,$6,'open',$7,$8) RETURNING id`,
+          [period.id,line.id,String(user.id),me.employeeCode || line.employee_code,
+           user.name,message,isTest,nowFull()], 'nhan_vien');
+        await hrmAudit(req,user,'Thắc mắc phiếu lương','payslip-query',r.rows[0].id,
+          String(user.id),{},{period:period.code},message,isTest);
+        if (!isTest) await attNotify(attAdminNames(),user.name,
+          `Thắc mắc lương kỳ ${period.code} từ ${user.name}: ${message}`).catch(() => {});
+        return send(res,200,{ok:true,id:Number(r.rows[0].id),status:'open'});
+      }
+      if (action === 'payroll-query-answer') {
+        if (!canDetail && !hrmCanManage(user))
+          return err(403,'HCNS/Kế toán có quyền lương trả lời thắc mắc lương.');
+        const cur = (await dbQuery('SELECT * FROM hrm_payslip_queries WHERE id=$1 AND is_test=$2',
+          [Number(b.queryId || b.id) || 0,isTest], 'nhan_vien')).rows[0];
+        if (!cur) return err(404,'Không tìm thấy thắc mắc lương.');
+        const answer = hrmClean(b.answer,1000);
+        if (!answer) return err(400,'Chưa nhập câu trả lời thắc mắc lương.');
+        const next = b.close === true ? 'closed' : 'answered';
+        await dbQuery(`UPDATE hrm_payslip_queries SET answer=$1,status=$2,answered_by=$3,
+            answered_at=$4 WHERE id=$5`, [answer,next,user.name,nowFull(),cur.id], 'nhan_vien');
+        await hrmAudit(req,user,'Trả lời thắc mắc lương','payslip-query',cur.id,cur.staff_id,
+          {status:cur.status},{status:next},answer,isTest);
+        if (!isTest) await attNotify([cur.staff_name],user.name,
+          `Thắc mắc lương của bạn đã được trả lời: ${answer}`).catch(() => {});
+        return send(res,200,{ok:true,status:next});
+      }
+      return err(400,'Thao tác lương chưa hỗ trợ.');
     }
     if (action === 'report-export') {
       return send(res,200,await hrmReportExport(req,user,b,isTest,people));

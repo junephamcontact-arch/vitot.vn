@@ -1,0 +1,5 @@
+/* HRM đợt 3 v2.221226.50 — lương dùng component demo sẵn có, nút 10px. */
+.hrm48 .btn{border-radius:10px}
+@media(max-width:760px){
+  .hrm48-table th:nth-child(5),.hrm48-table td:nth-child(5){display:table-cell}
+}
