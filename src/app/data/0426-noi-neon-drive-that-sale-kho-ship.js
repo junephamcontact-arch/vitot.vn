@@ -348,6 +348,7 @@
       +Math.random().toString(36).slice(2,10)));
     var code=String(o.code);
     var online=proofOnline();
+    var wasVandonWait=o.claimMethod==="vandon-wait";
     o.photo=true;o.picked=true;o.proofUploadFailed=false;
     o.proofPending=true;
     o.proofAttachRequired=false;
@@ -361,7 +362,7 @@
       (typeof URL!=="undefined"&&URL.createObjectURL)
         ?URL.createObjectURL(file):"");
     localBill[7]="Đang lưu";localBill[8]=photoId;
-    var job={file:file,blob:opts.blob||null,photoId:photoId,code:code,
+    var job={file:file,blob:opts.blob||null,photoId:photoId,code:code,wasVandonWait:wasVandonWait,
       capturedMs:capturedMs,localBill:localBill,
       signal:null,signalDone:!!opts.restored||!!opts.billOnly,upload:null,
       attached:false,connectionLost:!online,uploadFailed:false,
@@ -412,6 +413,8 @@
           job.signalRunning=false;job.signalDone=true;
           if(!current()||job.attached)return true;
           if(j&&j.proofAt)o.proofAt=j.proofAt;
+          if(job.wasVandonWait){o.claimMethod="reserve";o.proofRequired=false;
+            o.resultReady=Number(o.posStatusCode)===2;}
           if(j&&(Number(j.posStatus)===8||Number(j.posStatus)===9)
               &&typeof toast==="function")
             toast("ok",shipStatusMessage51(j.posStatus));
@@ -425,6 +428,15 @@
             proofLock(o,job,true);
             if(typeof toast==="function")toast("err","Chưa ghi được ảnh đơn "+code+", thử lại sau.");
             return false;
+          }
+          if(job.wasVandonWait&&(e&&e.claimMethod==="vandon-wait"
+              ||e&&["SHIP_POS_KEY_REQUIRED","SHIP_POS_KEY_INVALID","POS_WRITE_FAILED"].indexOf(e.code)>=0)){
+            /* Ghi POS lỗi: vẫn hố chờ, hiện lại nút Chụp ảnh. */
+            o.claimMethod="vandon-wait";o.picked=false;o.photo=false;
+            o.proofPending=false;o.proofRequired=true;o.resultReady=false;
+            if(typeof toast==="function")toast("err",e.code==="SHIP_POS_KEY_REQUIRED"
+              ?"Chưa có Key POS, liên hệ quản lí.":(e.message||"Chưa ghi được POS, thử lại sau."));
+            render();return false;
           }
           if(e&&e.code==="SHIP_POS_KEY_REQUIRED"){
             job.signalDone=true;o.proofPending=false;
@@ -479,6 +491,7 @@
             job.localBill[1]=billCaptureText(job.localBill[4]);}
           sortShipBills();
         }
+        if(job.wasVandonWait)o.claimMethod="reserve";
         proofUnlock(o,job,j);
         setPhotoStatus("Đã lưu");
         photoDbDel(job.photoId).catch(function(){});
@@ -738,8 +751,8 @@
       assigned.forEach(function(id){
         if(state.dispatchSelected)delete state.dispatchSelected[String(id)];
       });
-      if(assigned.length)toast("ok","Đã gán "+assigned.length+" đơn cho "
-        +shipName+" — đơn đã vào Đơn của tôi của ship, chụp ảnh là mở xác nhận");
+      if(assigned.length)toast("ok","Đã đẩy "+assigned.length+" đơn vào hố chờ của "
+        +shipName+" — Ship khác không thấy ở hồ chung, Ship chụp ảnh mới nhận đơn");
       if(skipped.length&&skipped.every(function(x){return x.code==="SHIP_POS_KEY_REQUIRED"||x.code==="SHIP_POS_KEY_INVALID";}))
         toast("err",(skipped[0]&&skipped[0].reason)||("Chưa gán được cho "+shipName+": chưa có Key POS dùng được, liên hệ quản lí nhập lại key."));
       else if(skipped.length)toast("err","Chưa gán được "+skipped.length+" đơn: "
@@ -781,7 +794,7 @@
             o.state=st===8?"Đang đóng hàng":"Chờ chuyển hàng";}
           else if(o.stage!=="dong")o.stage="cho";
           closeModal();
-          if(j&&j.posShipnoteClear==="cleared")
+          if(j&&(j.posShipnoteClear==="cleared"||j.posShipnoteClear==="waiting-cleared"))
             toast("ok","Đã hủy gán đơn "+o.code+" của "+prev+" — đơn đã quay về hồ Ship");
           else
             toast("warn","Đã hủy gán đơn "+o.code+" của "+prev+" — ghi chú POS đang cập nhật, app tự thử lại.");

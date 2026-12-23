@@ -23,8 +23,9 @@
         if(!o)return;
         var pos=posOf(o);
         if(pos)o.posStatusCode=pos;
-        o.resultReady=pos===2;
-        if(pos===2){o.proofRequired=false;o.proofAttachRequired=false;}
+        o.resultReady=pos===2&&o.claimMethod!=="vandon-wait";
+        if(o.claimMethod==="vandon-wait"){o.proofRequired=true;o.proofAttachRequired=false;}
+        else if(pos===2){o.proofRequired=false;o.proofAttachRequired=false;}
         else if(o.claimMethod==="reserve"&&!o.photo&&!o.proofPhotoId&&!o.proofAt&&!o.picked)
           o.proofRequired=true;
         else o.proofRequired=false;
@@ -53,7 +54,7 @@
         normalize();
         var code=String(arg||"").split("|")[0];
         var o=(typeof findOrder==="function")?findOrder(code):null;
-        if(!o||posOf(o)!==2){
+        if(!o||posOf(o)!==2||o.claimMethod==="vandon-wait"){
           if(typeof toast==="function")
             toast("err",o&&posOf(o)===8?"Trạng thái không đúng, liên hệ Kho.":o&&posOf(o)===9?"Trạng thái không đúng, liên hệ Kho.":"Trạng thái không đúng, liên hệ Kho.");
           return;
@@ -75,7 +76,7 @@
         var code=body&&body.orderId;
         var o=(typeof findOrder==="function")?findOrder(code):null;
         var pos=o?posOf(o):Number(body&&body.posStatusCode)||0;
-        if(pos!==2){
+        if(pos!==2||(o&&o.claimMethod==="vandon-wait")){
           var e=new Error(pos===8?"Trạng thái không đúng, liên hệ Kho.":pos===9?"Trạng thái không đúng, liên hệ Kho.":"Trạng thái không đúng, liên hệ Kho.");
           e.status=409;e.code=pos===8||pos===9?"POS_NOT_SHIPPED":"POS_WRONG_STATUS";e.posStatus=pos;
           return Promise.reject(e);

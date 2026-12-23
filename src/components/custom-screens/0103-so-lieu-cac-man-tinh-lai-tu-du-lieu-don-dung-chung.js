@@ -1078,6 +1078,11 @@ function shipCard(o,idx,total){
       +actBtn(["Hoàn","ship-result-reason",o.code+"|Hoàn","gray","refresh"],true)
       +actBtn(["Hoàn 1 phần","ship-result-reason",o.code+"|Hoàn 1 phần","gray","refresh"],true);
   }
+  else if(o.claimMethod==="vandon-wait"){
+    /* v60 hố chờ Vận đơn: chụp ảnh như giữ đơn, kể cả Đang đóng
+       hàng; chụp xong máy chủ mới ghi POS bằng key Ship. */
+    h+=actBtn(["Chụp ảnh","ship-confirm-photo",o.code,"primary","camera"],true);
+  }
   else if(Number(o.posStatusCode)===8){
     h+='<button type="button" class="btn gray" disabled>Trạng thái không đúng, liên hệ Kho.</button>';
   }

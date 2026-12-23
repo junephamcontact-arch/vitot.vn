@@ -223,13 +223,13 @@
       receive:o.claimMethod==="scan"?"qr":ship?"hold":"",photo:!!(o.proofPhotoId||o.proofAt),
       claimMethod:o.claimMethod||"",
       /* v26 June: ĐÃ GỬI HÀNG (2) bỏ chặn ảnh — nút đã hiện là xác nhận được. */
-      proofRequired:Number(o.status)===2?false:!!o.proofRequired,
+      proofRequired:o.claimMethod==="vandon-wait"?true:(Number(o.status)===2?false:!!o.proofRequired),
       proofPending:!!o.proofPending,
       /* v47 June: ảnh còn chờ gắn nền vẫn hiện 4 nút,
          nền lỗi/mất mạng không khóa xác nhận. */
       proofAttachRequired:false,
       proofConnectionLost:false,
-      resultReady:Number(o.status)===2,proofAt:o.proofAt||"",
+            resultReady:Number(o.status)===2&&o.claimMethod!=="vandon-wait",proofAt:o.proofAt||"",
       proofPhotoId:o.proofPhotoId||"",holdStage:o.holdStage||"",
       holder:o.holder||null,infoMissing:!!o.infoMissing};
   }
@@ -268,7 +268,9 @@
       card.picked=true;card.resultReady=card.posStatusCode===2;card.proofRequired=false;
       if(!card.claimMethod)card.claimMethod=old.claimMethod;
     }
-    if(card.posStatusCode===2){card.resultReady=true;card.proofRequired=false;
+    if(card.claimMethod==="vandon-wait"){card.resultReady=false;card.proofRequired=true;
+      if(!old.proofAt&&!old.photo){card.picked=false;card.photo=false;card.proofPending=false;}}
+    else if(card.posStatusCode===2){card.resultReady=true;card.proofRequired=false;
       card.proofAttachRequired=false;card.proofConnectionLost=false;}
     if(card.resultReady)card.proofRequired=false;
     return card;
@@ -529,9 +531,11 @@
   window.vitotLoadShipPool89=load;
   window.vitotApplyShipPool89=apply;
   window.vitotShipResultReady=function(o){
-    return !!o&&!!o.ship&&Number(o.posStatusCode)===2;
+    return !!o&&!!o.ship&&Number(o.posStatusCode)===2
+      &&o.claimMethod!=="vandon-wait";
   };
   window.vitotShipProofRequired=function(o){
+    if(o&&o.claimMethod==="vandon-wait")return !!o.ship;
     if(o&&Number(o.posStatusCode)===2)return false;
     return !!o&&!!o.ship&&(o.proofRequired||o.claimMethod==="reserve")
       &&!window.vitotShipResultReady(o);
