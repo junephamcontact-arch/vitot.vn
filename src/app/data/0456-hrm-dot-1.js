@@ -4,19 +4,30 @@
    nút 10px; không dựng giao diện song song. */
 (function(){
   if(window.__vt48Hrm)return; window.__vt48Hrm=true;
-  var data=null,loading=false,error="";
+  var data=null,loading=false,error="",lastLoadAt=0,loadQueued=false;
   function esc48(v){return typeof esc==="function"?esc(v):String(v==null?"":v).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
   function pill48(t,tone){return typeof pill==="function"?pill(t,tone):'<span class="pill '+(tone||"grey")+'">'+esc48(t)+'</span>';}
   function today(){return new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"});}
   function rerender(){if(typeof renderPreservingScroll==="function")renderPreservingScroll();}
   function load(force){
-    if(loading||!window.vitotApiFetch)return;
+    if(!window.vitotApiFetch)return;
     if(data&&!force)return;
-    loading=true;
+    /* v57 delta: lượt làm tươi HRM giãn tối thiểu 10 giây, đang tải
+       thì xếp hàng một lượt sau, không kéo Neon Nhân viên dồn dập. */
+    if(loading){if(force)loadQueued=true;return;}
+    if(force&&data&&Date.now()-lastLoadAt<10000){
+      if(!loadQueued){loadQueued=true;
+        setTimeout(function(){loadQueued=false;load(true);},
+          10000-(Date.now()-lastLoadAt));}
+      return;
+    }
+    loading=true;lastLoadAt=Date.now();
     window.vitotApiFetch("/api/legacy/hrm",null,{timeout:30000}).then(function(j){
       data=j;window.__vtHrmData=j;error="";loading=false;rerender();
+      if(loadQueued){loadQueued=false;load(true);}
     }).catch(function(e){
       loading=false;error=(e&&e.message)||"Chưa tải được HRM";rerender();
+      if(loadQueued){loadQueued=false;load(true);}
     });
   }
   function post(body,okMsg){
@@ -290,5 +301,9 @@
     }
   },true);
   window.__vtHrmPost=post;window.__vtHrmLoad=load;
+  /* v57: lớp 0460 quản lí HCNS/Admin dùng lại đúng panel HRM này
+     thay vì ghi đè mất nút giải trình/xếp lịch/khóa lịch. */
+  window.__vtHrmPanels={attendance:attendancePanel,
+    schedule:schedulePanel,staff:staffPanel,leave:leavePanel};
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(function(){load(false);});
 })();

@@ -206,7 +206,7 @@
   function accessPanel(){
     var d=D(),p=P(); if(!p||!["system_admin","director"].includes(d.role))return"";
     var granted={};(p.grants||[]).forEach(function(g){granted[String(g.staffId)]=g;});
-    var candidates=d.people.filter(function(x){return x.active&&["hcns","ketoan","ketoanth","ketoannb"].includes(x.dept);});
+    var candidates=d.people.filter(function(x){return x.active&&["hcns","ketoan","ketoanth","ketoannb","ketoan-th","ketoan-nb"].includes(x.dept);});
     var rows=candidates.length?candidates.map(function(x){
       var g=granted[String(x.id)];
       return '<div class="row"><div class="r-main"><b>'+esc(x.employeeCode+" · "+x.name)+'</b><span>'

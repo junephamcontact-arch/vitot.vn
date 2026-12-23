@@ -92,6 +92,11 @@
     if(typeof otApprovePanel==="function")h+=otApprovePanel();
     if(typeof schedPendingPanel==="function")
       h+=schedPendingPanel();
+    /* v57: giữ panel bất thường/giải trình HRM (0456) dưới bảng
+       chấm công toàn bộ; trước đây ghi đè CUSTOM.ktAttendance làm
+       mất nút Giải trình của HCNS/Admin. */
+    if(window.__vtHrmPanels&&window.__vtHrmPanels.attendance)
+      h+=window.__vtHrmPanels.attendance();
     return h||mgmtNote("Chấm công toàn bộ nhân viên",
       "Hôm nay chưa có lượt chấm công nào.",
       "cham-cong-ca-nhan","Mở chấm công của tôi");
@@ -125,6 +130,12 @@
     }
     if(typeof schedPendingPanel==="function")
       h+=schedPendingPanel();
+    /* v57: giữ panel lịch/ca HRM (xếp lịch, khóa/mở khóa lịch)
+       dưới lịch toàn bộ; trước đây ghi đè CUSTOM.ktWeek làm mất
+       các nút thao tác này của HCNS/Admin. */
+    if(window.__vtHrmPanels&&window.__vtHrmPanels.schedule)
+      h+='</div>'+window.__vtHrmPanels.schedule()
+        +'<div class="ws-schedule vt-schedule-v37">';
     return '<div class="ws-schedule vt-schedule-v37">'+h+'</div>';
   }
   CUSTOM.ktWeek=managementSchedule;

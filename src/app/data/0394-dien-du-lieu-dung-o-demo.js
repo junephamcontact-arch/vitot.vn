@@ -61,7 +61,8 @@
     if(!t)return "";
     if(/giam doc/.test(t))return "giamdoc";
     if(/hcns|nhan su/.test(t))return "hcns";
-    if(/ke toan tong hop/.test(t))return "ketoan-th";
+    if(/ke toan tong hop|ketoanth/.test(t))return "ketoan-th";
+    if(/ke toan noi bo|ketoannb/.test(t))return "ketoan-nb";
     if(/ke toan/.test(t))return "ketoan";
     if(/thu ngan/.test(t))return "thungan";
     if(/van don/.test(t))return "vandon";
@@ -77,7 +78,8 @@
   function deptLabel(k){
     return {admin:"Admin",giamdoc:"Giám đốc",sale:"Sale",kho:"Kho",
       vandon:"Vận đơn",ship:"Ship",thungan:"Thu ngân",ketoan:"Kế toán",
-      "ketoan-th":"Kế toán tổng hợp",hcns:"HCNS",quantri:"Quản trị & Tối ưu",
+      "ketoan-th":"Kế toán tổng hợp","ketoan-nb":"Kế toán nội bộ",
+      hcns:"HCNS",quantri:"Quản trị & Tối ưu",
       mkt:"MKT Ads",shopee:"Shopee"}[k]||k||"Chưa rõ bộ phận";
   }
 
@@ -222,6 +224,27 @@
     }
   }catch(e){}
 
+  /* v57: bảng nhân sự demo thiếu nhãn Giám đốc/Kế toán tổng hợp/
+     nội bộ nên pill/filter hiện trống/lệch khóa Neon. Bổ sung nhãn
+     vào đúng bảng demo, không đổi bố cục. */
+  try{
+    if(typeof KT_DEPT_LBL!=="undefined"){
+      KT_DEPT_LBL.giamdoc="Giám đốc";
+      KT_DEPT_LBL["ketoan-th"]="Kế toán tổng hợp";
+      KT_DEPT_LBL["ketoan-nb"]="Kế toán nội bộ";
+    }
+    if(typeof KT_DEPT_TONE!=="undefined"){
+      KT_DEPT_TONE.giamdoc="purple";
+      KT_DEPT_TONE["ketoan-th"]="teal";
+      KT_DEPT_TONE["ketoan-nb"]="teal";
+    }
+  }catch(e){}
+  function personActive(r){
+    if(r&&r.active!=null)return !!r.active;
+    var s=String((r&&(r.status||r.employmentStatus))||"").toLowerCase();
+    if(/nghỉ phép|nghi phep|nghỉ đột xuất|nghi dot xuat/.test(s))return true;
+    return !/nghỉ việc|nghi viec|đã nghỉ|da nghi|^nghỉ$|inactive|disabled|khóa tài khoản|đã xóa|deleted/.test(s);
+  }
   /* ---------- Đổ dataset vào đúng state demo ---------- */
   function applyPeople(){
     var people=rows("hr.people").filter(function(r){return r.name&&!r.deleted&&!/đã xóa|da xoa|deleted/i.test(String(r.status||""));});
@@ -262,11 +285,10 @@
     people.forEach(function(r){
       if(r.keyHint)state.keyLast[deptKey(r.dept)+"|"+r.name]=String(r.keyHint).slice(-4);
     });
-    state.staffList=people.filter(function(r){
-      return !/nghỉ|nghi/i.test(String(r.status||r.employmentStatus||""));
-    }).map(function(r){
-      return {name:r.name,role:r.role||deptLabel(deptKey(r.dept)),
-        dept:deptKey(r.dept)};
+    state.staffList=people.filter(personActive).map(function(r){
+      return {name:r.name,employeeCode:r.employeeCode||"",
+        role:r.role||deptLabel(deptKey(r.dept)),
+        dept:deptKey(r.dept),boPhan:r.boPhan||r.dept||""};
     });
     var att={}; rows("hr.attendance").forEach(function(r){
       if(String(r.date||"").slice(0,10)===todayIso())att[r.name]=r;
@@ -276,7 +298,9 @@
       var sid=/^staff-[a-z0-9-]+$/i.test(String(r.sourceId||r.legacyId||r.id||""))
         ?String(r.sourceId||r.legacyId||r.id):"";
       return {id:sid||r.id||"",sourceId:sid,legacyId:sid,
-        name:r.name,dept:deptKey(r.dept),
+        employeeCode:r.employeeCode||"",
+        attendanceCode:r.attendanceCode||"",
+        name:r.name,dept:deptKey(r.dept),boPhan:r.boPhan||r.dept||"",
         role:r.role||deptLabel(deptKey(r.dept)),
         pin:r.pinStatus||"Chưa đặt",key:r.keyStatus||"Chưa cài",
         keyHint:String(r.keyHint||"").slice(-4),keyShopId:r.keyShopId||null,
@@ -288,13 +312,11 @@
         gmail:r.gmail||"",joined:r.joined||r.startDate||"",
         startDate:r.startDate||r.joined||"",
         workTime:r.workTime||"",baseSalary:num(r.baseSalary),
-        status:r.status||"",
-        employmentStatus:/nghỉ|nghi/i.test(String(r.status||r.employmentStatus||""))
-          ?"Đã nghỉ":"Đang làm"};
+        status:r.status||"",active:personActive(r),
+        employmentStatus:personActive(r)?"Đang làm":"Đã nghỉ"};
     });
     function names(dept){return people.filter(function(r){
-      return deptKey(r.dept)===dept
-        &&!/nghỉ|nghi/i.test(String(r.status||r.employmentStatus||""));
+      return deptKey(r.dept)===dept&&personActive(r);
       }).map(function(r){return r.name;});}
     /* Payload nhân sự thiếu một bộ phận không xóa danh sách cũ. */
     try{ var saleNames=names("sale");
@@ -2063,8 +2085,10 @@
       hcns:["hr.people","hr.attendance","hr.schedule","hr.leave",
         "hr.contracts","hr.payroll","hr.notifications",
         "hr.reminders","hr.errors","db.nhanvien"],
-      admin:["hr.people","hr.attendance","hr.schedule","ops.today"],
-      giamdoc:["hr.people","hr.attendance","hr.schedule","ops.today"],
+      admin:["hr.people","hr.attendance","hr.schedule","hr.leave",
+        "hr.contracts","hr.payroll","ops.today"],
+      giamdoc:["hr.people","hr.attendance","hr.schedule","hr.leave",
+        "hr.contracts","hr.payroll","ops.today"],
       quantri:["hr.people","hr.attendance","hr.schedule","ops.today"],
       ketoan:["db.ship","hr.payroll"].concat(hrMine),
       "ketoan-th":["db.ship","hr.payroll"].concat(hrMine),
@@ -2461,6 +2485,8 @@
       return load(false);
     }
     var sel=RELOAD_SCOPES[String(scope)];
+    if(String(scope)==="people"&&window.__vtHrmLoad)
+      window.__vtHrmLoad(true);
     return sel?load(true,{keys:sel.keys.slice(),
       workflow:!!sel.workflow,settings:!!sel.settings},serverForce)
       :load(false); /* v44 scope lạ không tải toàn bộ */

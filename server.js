@@ -4031,8 +4031,8 @@ function hrDatasetSummary(key, ds) {
     ds.byDept = {};
     for (const r of ds.rows) ds.byDept[r.dept || 'Chưa rõ bộ phận'] =
       (ds.byDept[r.dept || 'Chưa rõ bộ phận'] || 0) + 1;
-    ds.active = ds.rows.filter(r =>
-      !/off|nghỉ|inactive|disabled|khóa|khoa/i.test(String(r.status || ''))).length;
+    ds.active = ds.rows.filter(r => r.active !== false
+      && !/nghỉ việc|nghi viec|đã nghỉ|da nghi|inactive|disabled|khóa tài khoản|khoa tai khoan/i.test(String(r.status || ''))).length;
   }
   if (key === 'hr.attendance' || key === 'hr.schedule') {
     ds.todayKey = bangkokParts().dateKey;
@@ -4153,7 +4153,15 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         const startDate = hrDateOnly(hrPick(r,['start_date','joined','join_date','hire_date','ngay_vao_lam','employment_start']));
         const form = hrText(hrPick(r,['work_form','form','default_mode','work_mode','mode','hinh_thuc','hinh_thuc_lam_viec']));
         return {
-        id:hrText(hrPick(r,['legacy_id','staff_id','employee_id','employee_code','ma_nv','id','code'])),
+        id:hrText(hrPick(r,['legacy_id','staff_id','employee_id','id','code'])),
+        employeeCode:hrText(hrPick(r,['employee_code','ma_nv','employee_id'])),
+        attendanceCode:hrText(hrPick(r,['attendance_code','ma_cham_cong'])),
+        boPhan:hrText(hrPick(r,['dept','department','bo_phan','bophan','team'])),
+        active:(()=>{const v=hrPick(r,['employment_status','status','state','trang_thai','active']);
+          if(v===true||v===1)return true; if(v===false||v===0)return false;
+          const s=hrText(v).toLowerCase();
+          if(/nghỉ phép|nghi phep|nghỉ đột xuất|nghi dot xuat/.test(s))return true;
+          return !/nghỉ việc|nghi viec|đã nghỉ|da nghi|^nghỉ$|^nghi$|inactive|disabled|vô hiệu|vo hieu|khóa tài khoản|khoa tai khoan|đã xóa|da xoa|deleted/.test(s);})(),
         sourceId:staffSourceIdOf({legacy_id:hrPick(r,['legacy_id']),staff_id:hrPick(r,['staff_id']),id:hrPick(r,['id'])}),
         legacyId:hrText(hrPick(r,['legacy_id'])),
         name:hrText(hrPick(r,['full_name','name','staff_name','employee_name','display_name','username','ten','ho_ten','ho_va_ten','ten_nhan_vien'])),
@@ -4178,6 +4186,7 @@ async function neonHrDatasets(c, selected, wantedKeys) {
       }).filter(x => x.name || x.id);
       else if (kind === 'attendance') mapped = rows.map(r => ({
         staffId:hrText(hrPick(r,['staff_id','employee_id','legacy_id','id'])),
+        employeeCode:hrText(hrPick(r,['employee_code','ma_nv'])),
         name:hrText(hrPick(r,['staff_name','full_name','name','employee_name'])),
         dept:hrText(hrPick(r,['dept','bo_phan','department'])),
         date:hrDateOnly(hrPick(r,['work_date','date','ngay','shift_date'])),
@@ -4214,6 +4223,7 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         return {
         id:hrText(hrPick(r,['id','leave_id','code'])),
         staffId:hrText(hrPick(r,['staff_id','employee_id','legacy_id'])),
+        employeeCode:hrText(hrPick(r,['employee_code','ma_nv'])),
         name:hrText(hrPick(r,['staff_name','full_name','name','employee_name'])),
         dept:hrText(hrPick(r,['dept','bo_phan','department'])),
         from, to,
@@ -4236,6 +4246,7 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         return {
         id:hrText(hrPick(r,['id','contract_id','code'])),
         staffId:hrText(hrPick(r,['staff_id','employee_id','legacy_id'])),
+        employeeCode:hrText(hrPick(r,['employee_code','ma_nv'])),
         name:hrText(hrPick(r,['staff_name','full_name','name','employee_name'])),
         dept:hrText(hrPick(r,['dept','bo_phan','department'])),
         role:hrText(hrPick(r,['role','position','chuc_vu'])),
@@ -4258,6 +4269,7 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         id:hrText(hrPick(r,['id','payroll_id','code'])),
         period:hrText(hrPick(r,['period','pay_period','period_key','ky','month'])).slice(0,7),
         staffId:hrText(hrPick(r,['staff_id','employee_id','legacy_id'])),
+        employeeCode:hrText(hrPick(r,['employee_code','ma_nv'])),
         name:hrText(hrPick(r,['staff_name','full_name','name','employee_name'])),
         dept:hrText(hrPick(r,['dept','bo_phan','department'])),
         role:hrText(hrPick(r,['role','position','chuc_vu'])),
@@ -4287,6 +4299,7 @@ async function neonHrDatasets(c, selected, wantedKeys) {
         return {
         id:hrText(hrPick(r,['id','schedule_id','code'])),
         staffId:hrText(hrPick(r,['staff_id','employee_id','legacy_id'])),
+        employeeCode:hrText(hrPick(r,['employee_code','ma_nv'])),
         name:hrText(hrPick(r,['staff_name','full_name','name','employee_name'])),
         dept:hrText(hrPick(r,['dept','bo_phan','department'])),
         date:hrDateOnly(hrPick(r,['work_date','date','shift_date','ngay'])),

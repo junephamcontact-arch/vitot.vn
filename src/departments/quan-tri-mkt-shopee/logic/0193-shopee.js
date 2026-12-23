@@ -41,9 +41,9 @@ function staffTableHTML(admin){
       acts.push([(p.key==="Đã cài"?"Sửa key":"Nhập key"),"key-pos",id,"gray","key"]);
     }
     acts.push(["Chi tiết "+p.name,"detail",p.name+"|Bộ phận:"+KT_DEPT_LBL[p.dept]+"|Vai trò:"+p.role+"|Trạng thái:"+st[0]+"|PIN:"+p.pin+"|Key POS:"+v187KeyTxt(p),"gray","eye","icon"]);
-    return '<tr data-cat="'+p.dept+'" data-search="'+esc(p.name+" "+KT_DEPT_LBL[p.dept]+" "+p.role+" "+st[0]+" "+p.pin+" "+v187KeyTxt(p))+'">'
-      +dtNameCell("Nhân viên",p.name,p.role)
-      +dtCell("Bộ phận/Vai trò",pill(KT_DEPT_LBL[p.dept],KT_DEPT_TONE[p.dept])+'<span class="dt-sub">'+esc(p.role)+'</span>',"dt-left")
+    return '<tr data-cat="'+p.dept+'" data-search="'+esc((p.employeeCode||"")+" "+p.name+" "+(KT_DEPT_LBL[p.dept]||p.boPhan||p.dept)+" "+p.role+" "+st[0]+" "+p.pin+" "+v187KeyTxt(p))+'">'
+      +dtNameCell("Nhân viên",p.name,(p.employeeCode?p.employeeCode+" · ":"")+p.role)
+      +dtCell("Bộ phận/Vai trò",pill(KT_DEPT_LBL[p.dept]||p.boPhan||p.dept,KT_DEPT_TONE[p.dept]||"grey")+'<span class="dt-sub">'+esc(p.role)+'</span>',"dt-left")
       +dtCell("Trạng thái",pill(st[0],st[1]),"dt-center")
       +dtActsCell(acts)+'</tr>';
   }).join("");

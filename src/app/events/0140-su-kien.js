@@ -1098,6 +1098,7 @@ function ktTableScreen(o){
   return h;
 }
 function ktStatusOf(p){
+  if(p.employmentStatus==="Đã nghỉ"||p.active===false) return ["Đã nghỉ","grey","nghi"];
   if(p.mode==="Nghỉ phép"||p.mode==="Nghỉ") return ["Nghỉ","grey","nghi"];
   if(p.in) return ["Đang làm","green","dang-lam"];
   return ["Chưa vào ca","amber","chua-vao"];

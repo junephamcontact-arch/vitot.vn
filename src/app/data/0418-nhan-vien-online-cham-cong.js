@@ -64,7 +64,8 @@
     /* v56: khóa bộ phận thật phải khớp chip lọc — Kế toán tổng
        hợp (ketoan-th) vào chip Kế toán, Giám đốc vào chip Admin,
        không bị lọc mất khi June chọn chip bộ phận. */
-    if(dept==="ketoan-th")return "ketoan";
+    if(dept==="ketoan-th"||dept==="ketoanth"||dept==="ketoan-nb"
+      ||dept==="ketoannb")return "ketoan";
     if(dept==="giamdoc")return "admin";
     return dept||"all";
   }
