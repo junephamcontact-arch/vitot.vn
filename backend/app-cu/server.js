@@ -17021,6 +17021,19 @@ function shipPoolClassify79(card, opts) {
   return { ...base, common, assignable: true, dispatchOnly: !common,
     hiddenReason, flow: common ? (st === POS_ST_PACKING ? 'common-packing' : 'common-waiting') : 'dispatch-only' };
 }
+/* v80 thẻ tối thiểu từ snapshot: snapshot hợp key thấy mã 8/9 mà
+   mọi lượt đọc thẻ đều mù/timeout thì Vận đơn vẫn thấy + tìm được
+   mã để gán; ghi chú chưa biết nên dispatch-only, không vào hồ
+   chung Ship. Gán đơn đọc trực tiếp lại trước khi tạo hố chờ. */
+function shipPoolSnapshotCard80(row) {
+  const st = Number(row && row.status);
+  return { id:Number(row.id), code:String(row.id), status:st,
+    statusName:POS_STATUS_LABELS[st] || '', customer:'', phone:'',
+    address:'', cod:null, printNote:'', items:[], itemsLength:0,
+    internalNote:'', internalNoteKnown:false, partnerName:'',
+    partnerPresent:false, isMarketplace:false,
+    updatedAt:String(row.updatedAt || ''), snapshotOnly:true };
+}
 /* v77 chuẩn trạng thái claim: holdFromStatus/snapshot sổ chỉ là
    lịch sử lúc nhận, tuyệt đối không phải trạng thái POS hiện tại.
    Claim thiếu thẻ trong lượt quét 8/9/2 (đơn partner rỗng có thể
@@ -35309,7 +35322,7 @@ async function adminRevFlows(tk) {
         key ? fetchShipPackingOrdersCachedStale(key, shopId, false).catch(() => ({ cards: [] })) : Promise.resolve({ cards: [] }),
         key ? fetchShipPoolOrdersCachedStale(key, shopId, POS_ST_WAITING, false).catch(() => ({ cards: [] })) : Promise.resolve({ cards: [] }),
         Promise.race([shipPosStatusSnapshot(false),
-          new Promise(r => setTimeout(() => r(null), 2500))]).catch(() => null)
+          new Promise(r => setTimeout(() => r(null), 8000))]).catch(() => null)
       ]);
       const claims = await shipClaimsRefresh(false).catch(() => shipPosClaims());
       shipClaimReconcileActive().catch(() => {});
@@ -35346,7 +35359,7 @@ async function adminRevFlows(tk) {
         for (let i = 0; i < Math.min(missing.length, 60); i += 5) {
           await Promise.all(missing.slice(i, i + 5).map(async row => {
             const card = await shipPoolDirectCard(row.id, key).catch(() => null);
-            if (!card) return;
+            if (!card) { byId.set(Number(row.id), shipPoolSnapshotCard80(row)); return; }
             if (shipPosCanceledDeleted(card.status)) {
               canceledDeletedIds.add(Number(row.id));
               shipPoolCacheEvictOrder(row.id);
@@ -36464,7 +36477,7 @@ async function adminRevFlows(tk) {
          ảnh bằng chứng SONG SONG với danh sách POS, không xếp hàng sau. */
       const freshPool = url.searchParams.get('fresh') === '2' ? 2 : (url.searchParams.get('fresh') === '1' ? 1 : 0); /* v18 fresh=1 gộp 6s, fresh=2 tay bấm đi ngay */
       const snapshotPromise79 = Promise.race([shipPosStatusSnapshot(false),
-        new Promise(r => setTimeout(() => r(null), 2500))]).catch(() => null); /* v79 song song thẻ hồ */
+        new Promise(r => setTimeout(() => r(null), 8000))]).catch(() => null); /* v80 chờ snapshot hợp key, không mất mã Vận đơn */ /* v79 song song thẻ hồ */
       const poolPromise = Promise.allSettled([
         fetchShipPoolOrdersCachedStale(apiKey, shopId, POS_ST_WAITING, freshPool),
         fetchShipPackingOrdersCachedStale(apiKey, shopId, freshPool),
@@ -36661,7 +36674,7 @@ async function adminRevFlows(tk) {
           for (let i = 0; i < Math.min(missing79.length, 60); i += 5) {
             await Promise.all(missing79.slice(i, i + 5).map(async row => {
               const card = await shipPoolDirectCard(row.id, apiKey).catch(() => null);
-              if (!card) return;
+              if (!card) { canon79.set(Number(row.id), shipPoolSnapshotCard80(row)); return; }
               if (shipPosCanceledDeleted(card.status)) {
                 await cleanupTerminal79(row.id, card.status);
                 return;
@@ -36812,12 +36825,25 @@ async function adminRevFlows(tk) {
          tiếp không thấy. Không tăng polling nền. */
       const mineStatusById = new Map();
       const mineStatusSourceById = new Map();
-      const missingClaims77 = myClaims.filter(c => !poolCardById.has(Number(c.orderId)));
+      const missingClaims77 = myClaims.filter(c => {
+        const pooled = poolCardById.get(Number(c.orderId));
+        /* v80 thẻ POS 2 trong đệm list có thể cũ hơn hủy POS;
+           claim Đã gửi hàng luôn đọc trực tiếp đúng mã (đệm 15s)
+           để 6/7 thắng, không kẹt Đơn của tôi. */
+        return !pooled || Number(pooled.status) === POS_ST_SHIPPED;
+      });
       for (let i = 0; i < missingClaims77.length; i += 5) {
         await Promise.all(missingClaims77.slice(i, i + 5).map(async c => {
           const direct = await shipClaimDirectCard(c, apiKey).catch(() => null);
           if (!direct) return;
-          poolCardById.set(Number(c.orderId), direct);
+          const pooled80 = poolCardById.get(Number(c.orderId));
+          poolCardById.set(Number(c.orderId), pooled80
+            ? { ...pooled80, ...direct,
+                customer: direct.customer || pooled80.customer || '',
+                phone: direct.phone || pooled80.phone || '',
+                address: direct.address || pooled80.address || '',
+                items: (direct.items && direct.items.length) ? direct.items : (pooled80.items || []) }
+            : direct);
           mineStatusById.set(Number(c.orderId), Number(direct.status));
           mineStatusSourceById.set(Number(c.orderId), 'direct-pos');
         }));

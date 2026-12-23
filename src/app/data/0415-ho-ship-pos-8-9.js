@@ -491,8 +491,22 @@
         c.internalNote=o.internalNote||"";c.partnerName=o.partnerName||"";
         return c;});
     var seen={},fresh=[];
+    /* v80 một mã một thẻ, classify máy chủ ở dispatch thắng thẻ hồ
+       trùng: không mất assignable/dispatchOnly làm Vận đơn chưa gán
+       lệch hồ và tìm mã ra 0. */
     mine.concat(pool).concat(dispatch).forEach(function(o){
-      if(!o.code||seen[o.code])return;seen[o.code]=1;fresh.push(o);
+      if(!o.code)return;
+      if(seen[o.code]){
+        var prev=seen[o.code];
+        if(o.assignable!==undefined)prev.assignable=!!o.assignable;
+        if(o.dispatchOnly!==undefined)prev.dispatchOnly=!!o.dispatchOnly;
+        if(o.hiddenReason)prev.hiddenReason=o.hiddenReason;
+        if(o.flow)prev.flow=o.flow;
+        if(o.internalNote)prev.internalNote=o.internalNote;
+        if(o.partnerName)prev.partnerName=o.partnerName;
+        return;
+      }
+      seen[o.code]=o;fresh.push(o);
     });
     var nextSig=JSON.stringify(fresh.map(function(o){
       return [o.code,o.stage,o.posStatusCode,o.picked,o.photo,o.claimMethod,o.proofRequired,o.proofPending,o.proofAttachRequired,o.proofConnectionLost,o.resultReady,o.ship,o.cod,o.phone,o.cust,o.addr,o.assignable,o.dispatchOnly,o.hiddenReason,o.internalNote,o.partnerName,
