@@ -215,7 +215,7 @@
     var s=String(raw||"").trim();
     /* v87: status null/không rõ không suy nhãn từ stage cache và
        không hiện câu cũ; nhãn thẻ là Chưa rõ trạng thái, thao tác
-       xác nhận sẽ báo Liên hệ Kho chuyển trạng thái để xác nhận.
+       xác nhận sẽ báo theo POS 8/9; POS 2 không báo trạng thái.
        statusName POS thô (pending...) không hiện cho Ship. */
     return /[àáâãèéêìíòóôõùúýăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(s)&&s!=="Trạng thái không đúng, liên hệ Kho."?s:"Chưa rõ trạng thái";
   }
@@ -665,11 +665,14 @@
 
   function shipStatusMessage51(pos){
     pos=Number(pos)||0;
-    /* v87 June: chưa Đã gửi hàng (8/9/không rõ/khác) một câu duy nhất. */
-    if(pos===2)return "Đã gửi hàng.";
+    /* v88 June: Đã gửi hàng không hiện thông báo trạng thái;
+       Đang đóng hàng chờ đóng, Chờ chuyển hàng liên hệ Kho. */
+    if(pos===2)return "";
+    if(pos===8)return "Chờ đóng hàng.";
+    if(pos===9)return "Liên hệ Kho chuyển trạng thái Đã gửi hàng.";
     if(pos===6)return "Đơn đã hủy trên POS.";
     if(pos===7)return "Đơn đã xóa trên POS.";
-    return "Liên hệ Kho chuyển trạng thái để xác nhận.";
+    return "Liên hệ Kho chuyển trạng thái Đã gửi hàng.";
   }
   function notifyClaimError(code,e){
     if(e&&e.code==="SHIP_POS_KEY_REQUIRED"){
@@ -701,7 +704,7 @@
       return Promise.resolve(false);
     }
     if(old&&!old.ship&&old.stage!=="dong"&&old.stage!=="cho"){
-      var wrongErr=new Error("Liên hệ Kho chuyển trạng thái để xác nhận.");wrongErr.code="ORDER_OTHER_STATUS";wrongErr.posStatus=Number(old.posStatusCode)||null;
+      var wrongErr=new Error(Number(old.posStatusCode)===2?"Đơn không còn ở Đơn chờ lấy.":shipStatusMessage51(old.posStatusCode));wrongErr.code="ORDER_OTHER_STATUS";wrongErr.posStatus=Number(old.posStatusCode)||null;
       notifyClaimError(id,wrongErr);
       return Promise.resolve(false);
     }

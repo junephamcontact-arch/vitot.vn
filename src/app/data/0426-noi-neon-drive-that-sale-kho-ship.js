@@ -94,11 +94,14 @@
      chỉ lỗi dứt khoát 400/403/404/409 mới hoàn tác thẻ. */
   function shipStatusMessage51(pos){
     pos=Number(pos)||0;
-    /* v87 June: chưa Đã gửi hàng (8/9/không rõ/khác) một câu duy nhất. */
-    if(pos===2)return "Đã gửi hàng.";
+    /* v88 June: Đã gửi hàng không hiện thông báo trạng thái;
+       Đang đóng hàng chờ đóng, Chờ chuyển hàng liên hệ Kho. */
+    if(pos===2)return "";
+    if(pos===8)return "Chờ đóng hàng.";
+    if(pos===9)return "Liên hệ Kho chuyển trạng thái Đã gửi hàng.";
     if(pos===6)return "Đơn đã hủy trên POS.";
     if(pos===7)return "Đơn đã xóa trên POS.";
-    return "Liên hệ Kho chuyển trạng thái để xác nhận.";
+    return "Liên hệ Kho chuyển trạng thái Đã gửi hàng.";
   }
   /* v18 June chốt 13:59 22/12/2026 BỎ hàng chờ ghi Ship: bấm
      kết quả khóa nút, ghi POS trực tiếp (Đã nhận: chuyển POS +

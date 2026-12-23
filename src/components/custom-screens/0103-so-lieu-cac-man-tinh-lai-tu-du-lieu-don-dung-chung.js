@@ -1086,17 +1086,20 @@ function shipCard(o,idx,total){
     if(window.vitotShipProofRequired&&window.vitotShipProofRequired(o))
       h+='<button type="button" class="btn gray" disabled>Chờ Ship chụp ảnh</button>';
     else if(Number(o.posStatusCode)===2)
-      h+='<button type="button" class="btn gray" disabled>Đã gửi hàng — chờ Ship xác nhận</button>';
+      /* v88 June: Đã gửi hàng không hiện thông báo trạng thái,
+         chỉ hiện bước chờ Ship xác nhận cho Admin/Vận đơn. */
+      h+='<button type="button" class="btn gray" disabled>Chờ Ship xác nhận</button>';
+    else if(Number(o.posStatusCode)===8)
+      h+='<button type="button" class="btn gray" disabled>Chờ đóng hàng.</button>';
     else
-      /* v87 June: chưa Đã gửi hàng một câu duy nhất, bỏ câu cũ. */
-      h+='<button type="button" class="btn gray" disabled>Liên hệ Kho chuyển trạng thái để xác nhận.</button>';
+      h+='<button type="button" class="btn gray" disabled>Liên hệ Kho chuyển trạng thái Đã gửi hàng.</button>';
   }
   else if(mine){
     /* v86 June: Đơn của tôi LUÔN hiện 4 nút xác nhận. Chưa chụp
        thì thêm Chụp ảnh (giữ/chụp ghi tên Ship POS, ảnh lưu máy
        3 ngày). Chỉ POS Đã gửi hàng + đã chụp/quét mới ấn được
-       kết quả; chưa Đã gửi hàng bấm nút sẽ báo Liên hệ Kho
-       chuyển trạng thái để xác nhận (cổng ở 0445 + máy chủ). */
+       kết quả; POS 8 bấm nút báo Chờ đóng hàng, POS 9 báo
+       Liên hệ Kho chuyển trạng thái Đã gửi hàng (0445 + máy chủ). */
     if(window.vitotShipProofRequired&&window.vitotShipProofRequired(o))
       h+=actBtn(["Chụp ảnh","ship-confirm-photo",o.code,"primary","camera"],true);
     h+=actBtn(["Đã nhận","ship-result",o.code+"|Đã nhận","primary","check"],true)

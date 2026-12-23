@@ -79,10 +79,16 @@
           if(timer)clearTimeout(timer);
           return r.json().catch(function(){return {};}).then(function(j){
             if(!r.ok||j.ok===false){
-              /* v87: chặn câu cũ từ máy chủ/đệm bản trước ở một cổng. */
-              var errText=String(j.error||("Máy chủ trả lỗi "+r.status))
-                .replace("Trạng thái không đúng, liên hệ Kho.",
-                  "Liên hệ Kho chuyển trạng thái để xác nhận.");
+              /* v88: chặn câu cũ từ máy chủ/đệm bản trước ở một cổng,
+                 đổi theo trạng thái POS thật trong body lỗi. */
+              var errPos88=j.posStatus!=null?Number(j.posStatus)
+                :(typeof j.status==="number"&&j.status<100?j.status:null);
+              var errText=String(j.error||("Máy chủ trả lỗi "+r.status));
+              if(errText==="Trạng thái không đúng, liên hệ Kho."
+                  ||errText==="Liên hệ Kho chuyển trạng thái để xác nhận.")
+                errText=errPos88===8?"Chờ đóng hàng."
+                  :errPos88===2?"Đơn không còn ở Đơn chờ lấy."
+                  :"Liên hệ Kho chuyển trạng thái Đã gửi hàng.";
               var e=new Error(errText);
               e.status=r.status; e.httpStatus=r.status; e.code=j.code; e.body=j;
               /* v87: e.status là HTTP (409...), trạng thái POS nằm

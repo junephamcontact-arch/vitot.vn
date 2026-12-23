@@ -16777,12 +16777,16 @@ function shipClaimResultReady(c, posStatus) {
     && (shipClaimMethod(c) === 'scan' || shipClaimHasProof(c));
 }
 function shipPosStatusMessage(posStatus) {
-  /* v87 June: bỏ hẳn câu cũ. Chưa Đã gửi hàng (8/9/không rõ/
-     trạng thái khác) chỉ một câu duy nhất; hủy/xóa báo đúng việc. */
-  if (Number(posStatus) === POS_ST_SHIPPED) return 'Đã gửi hàng.';
+  /* v88 June: Đã gửi hàng là đúng, không hiện thông báo trạng
+     thái. Đang đóng hàng báo chờ đóng; Chờ chuyển hàng báo liên
+     hệ Kho chuyển Đã gửi hàng. Hủy/xóa báo đúng việc; trạng thái
+     chưa rõ/khác vẫn cần Kho kiểm tra/chuyển để xác nhận. */
+  if (Number(posStatus) === POS_ST_SHIPPED) return '';
+  if (Number(posStatus) === POS_ST_PACKING) return 'Chờ đóng hàng.';
+  if (Number(posStatus) === POS_ST_WAITING) return 'Liên hệ Kho chuyển trạng thái Đã gửi hàng.';
   if (Number(posStatus) === POS_ST_CANCELED) return 'Đơn đã hủy trên POS.';
   if (Number(posStatus) === POS_ST_DELETED) return 'Đơn đã xóa trên POS.';
-  return 'Liên hệ Kho chuyển trạng thái để xác nhận.';
+  return 'Liên hệ Kho chuyển trạng thái Đã gửi hàng.';
 }
 function shipClaimResultGate(c, posStatus) {
   if (c && shipClaimMethod(c) === 'vandon-wait')
@@ -16846,7 +16850,7 @@ async function shipClaimResultGateLive(held, { apiKey, shopId, orderId, user } =
     return shipClaimResultGate(held, Number(cached.status));
   const known = await shipClaimKnownPosStatus(shopId, orderId, user && user.id);
   if (Number(known) === POS_ST_SHIPPED) return shipClaimResultGate(held, POS_ST_SHIPPED);
-  return { status: 409, error: 'Liên hệ Kho chuyển trạng thái để xác nhận.', code: 'POS_STATUS_UNVERIFIED', posStatus: null };
+  return { status: 409, error: 'Liên hệ Kho chuyển trạng thái Đã gửi hàng.', code: 'POS_STATUS_UNVERIFIED', posStatus: null };
 }
 async function shipNotifyKhoToShipped({ orderId, shipName, posStatus, action }) {
   if (![POS_ST_PACKING, POS_ST_WAITING].includes(Number(posStatus))) return;
@@ -37520,7 +37524,11 @@ async function adminRevFlows(tk) {
           if (direct) {
             audit(req, user, reserveOnly ? 'Ship POS — giữ đơn thất bại' : 'Ship POS — quét không thấy đơn', `Đơn ${orderId} (shop ${shopId}) · ship ${user.name} · tra trực tiếp: đơn ở trạng thái ${posStatusLabel(direct)}`);
             return send(res, 400, {
-              error: shipPosStatusMessage(direct.status),
+              /* v88: POS 2 không hiện thông báo trạng thái; nếu đơn
+                 không thuộc Ship này/không còn ở Đơn chờ lấy thì
+                 báo đúng việc để không trả lỗi trống. */
+              error: Number(direct.status) === POS_ST_SHIPPED
+                ? 'Đơn không còn ở Đơn chờ lấy.' : shipPosStatusMessage(direct.status),
               code: 'ORDER_OTHER_STATUS',
               posStatus: Number(direct.status),
               status: Number(direct.status),

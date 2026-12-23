@@ -55,8 +55,10 @@
         if(!o||posOf(o)!==2||o.claimMethod==="vandon-wait"
             ||(o.claimMethod==="reserve"&&!(o.proofAt||o.proofPhotoId||o.photo))){
           if(typeof toast==="function")
-            /* v86 June: chưa Đã gửi hàng thì báo đúng câu này. */
-            toast("err",!o?"Không tìm thấy đơn.":posOf(o)!==2?"Liên hệ Kho chuyển trạng thái để xác nhận.":o.claimMethod!=="scan"&&!(o.proofAt||o.proofPhotoId||o.photo)?"Chụp ảnh đơn hàng trước khi xác nhận.":"Liên hệ Kho chuyển trạng thái để xác nhận.");
+            /* v88 June: Đang đóng hàng chờ đóng; Chờ chuyển hàng
+               liên hệ Kho chuyển Đã gửi hàng; Đã gửi hàng không
+               hiện thông báo trạng thái. */
+            toast("err",!o?"Không tìm thấy đơn.":posOf(o)===8?"Chờ đóng hàng.":posOf(o)!==2?"Liên hệ Kho chuyển trạng thái Đã gửi hàng.":"Chụp ảnh đơn hàng trước khi xác nhận.");
           return;
         }
       }

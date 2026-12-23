@@ -17,12 +17,14 @@ function openDetail(arg){
    Giám sát ship tăng Đang giữ / Đã gửi hàng. */
 function shipPosStatusMessage51(o){
   var pos=Number(o&&(o.posStatusCode||o.status))||(o&&o.stage==="dong"?8:o&&o.stage==="cho"?9:0);
-  /* v87 June: bỏ hẳn câu cũ. Chưa Đã gửi hàng chỉ báo một câu
-     duy nhất để Ship liên hệ Kho chuyển trạng thái xác nhận. */
-  if(pos===2)return "Đã gửi hàng.";
+  /* v88 June: Đã gửi hàng không hiện thông báo trạng thái;
+     Đang đóng hàng chờ đóng, Chờ chuyển hàng liên hệ Kho. */
+  if(pos===2)return "";
+  if(pos===8)return "Chờ đóng hàng.";
+  if(pos===9)return "Liên hệ Kho chuyển trạng thái Đã gửi hàng.";
   if(pos===6)return "Đơn đã hủy trên POS.";
   if(pos===7)return "Đơn đã xóa trên POS.";
-  return "Liên hệ Kho chuyển trạng thái để xác nhận.";
+  return "Liên hệ Kho chuyển trạng thái Đã gửi hàng.";
 }
 function holdShipOrder(o,viaScan){
   var wasStage=o.stage;
@@ -38,7 +40,7 @@ function holdShipOrder(o,viaScan){
     o.cust+" · "+(wasStage==="dong"?"Đang đóng hàng":"Chờ chuyển hàng")+" · COD "+fmtMoney(o.cod));
   pushActivity(MY_SHIP,(viaScan?"Quét QR nhận đơn ":"Giữ đơn ")+o.code,
     o.cust+" · COD "+fmtMoney(o.cod));
-  toast("ok",shipPosStatusMessage51(o));
+  var statusMsg51=shipPosStatusMessage51(o); if(statusMsg51)toast("ok",statusMsg51);
   renderScreen();
 }
 function openShipConfirmPhoto(o){
@@ -64,7 +66,7 @@ function openShipConfirmPhoto(o){
         o.cust+" · "+(o.state||"Chờ chuyển hàng")+" · COD "+fmtMoney(o.cod));
       pushActivity(MY_SHIP,"Chụp ảnh đơn hàng "+o.code,o.cust+" · "+(o.state||"Chờ chuyển hàng"));
       closeModal();
-      toast("ok",shipPosStatusMessage51(o));
+      var statusMsg51=shipPosStatusMessage51(o); if(statusMsg51)toast("ok",statusMsg51);
       renderScreen();
     });
   function pick(input){ input.value=""; input.click(); }
@@ -84,7 +86,7 @@ function openShipConfirmPhoto(o){
     o.proofAt=o.proofAt||new Date().toISOString();
     state.shipTab="mine";
     closeModal(); renderScreen();
-    toast("ok",shipPosStatusMessage51(o));
+    var statusMsg51=shipPosStatusMessage51(o); if(statusMsg51)toast("ok",statusMsg51);
   }
   bindProofButtons();
   $("proofCaptureInput").addEventListener("change",function(){ onFile(this); });
