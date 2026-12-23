@@ -85,8 +85,8 @@ body.cfg-editing .shell.rail .nav-group-btn .bdg{position:static;margin-left:aut
   background:var(--surface);color:var(--text);position:relative}
 .m-menu-btn::after{content:"";position:absolute;inset:-3px}
 .ds-nav-backdrop{position:fixed;inset:0;z-index:84;background:rgba(10,24,14,.48);
-  opacity:0;transition:opacity .22s var(--ease)}
-.ds-nav-backdrop.on{opacity:1}
+  opacity:0;pointer-events:none;transition:opacity .22s var(--ease)}
+.ds-nav-backdrop.on{opacity:1;pointer-events:auto}
 .ds-nav-backdrop[hidden],.ds-nav-drawer[hidden]{display:none!important}
 .ds-nav-drawer{position:fixed;top:0;bottom:0;left:0;z-index:85;
   width:min(330px,88vw);display:flex;flex-direction:column;color:#eaf4ec;

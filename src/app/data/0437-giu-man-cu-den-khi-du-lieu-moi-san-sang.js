@@ -300,6 +300,10 @@
       if(dataReadySeen&&window.__vtDataReadyOk&&waited>=250){
         releaseStale(); return;
       }
+      /* v58: dữ liệu chính lỗi/chưa về không được giữ ảnh màn cũ
+         vô hạn. Sau 8 giây trả màn thật đang có để Ship bấm tab/
+         bottom nav vẫn phản hồi, không đứng yên như treo app. */
+      if(waited>=8000){releaseStale();return;}
       scheduleReleaseCheck();
     },350);
   }
@@ -364,6 +368,18 @@
     };
     window.renderScreen=renderScreen;
   }
+
+  /* v58 GỐC TAB SHIP KHÔNG PHẢN HỒI: ảnh màn cũ (stale) nuốt mọi
+     renderScreen cùng màn, kể cả bấm Đang đóng/Chờ chuyển; nếu
+     dữ liệu chính lỗi/chưa sẵn sàng thì vòng chờ không có hạn,
+     tab trông như chết. Chạm điều hướng của người dùng phải nhả
+     ảnh cũ ngay ở capture, trước handler tab/bottom nav, để lượt
+     bấm đó vẽ màn/tab đích từ dữ liệu đang có. */
+  document.addEventListener("click",function(e){
+    if(!stale||releasing||!e.target||!e.target.closest)return;
+    if(e.target.closest("[data-ship-tab],[data-go],[data-nav-toggle]"))
+      releaseStale();
+  },true);
 
   window.addEventListener("vitot:data-ready",function(e){
     dataReadySeen=true;

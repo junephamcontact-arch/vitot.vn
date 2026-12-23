@@ -467,7 +467,7 @@ document.addEventListener("click",function(e){
     return;
   }
   var shipTab=e.target.closest("[data-ship-tab]");
-  if(shipTab){ state.shipTab=shipTab.getAttribute("data-ship-tab"); renderScreen(); return; }
+  if(shipTab){ state.shipTab=shipTab.getAttribute("data-ship-tab"); renderScreen({preserve:true,user:true}); return; }
   var moneyTab=e.target.closest("[data-money-tab]");
   if(moneyTab){
     withKeptPosition(function(){

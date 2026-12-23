@@ -119,13 +119,17 @@
       /* v53: thao tác người dùng cùng màn vẽ ngay nhưng không ép
          thay DOM khi HTML giống hệt — poll/delta về trong 1 giây
          sau chạm từng bị coi là userDriven và gây nháy thi thoảng. */
-      if(opts.preserve===false||opts.force
+      if(opts.preserve===false||opts.force||opts.user
+          ||(userDriven&&!blocked())
           ||!lastKey||key!==lastKey){
         if(pendingTimer){clearTimeout(pendingTimer);
           pendingTimer=null;}
         pendingOpts=null;
         return execute(opts,opts.preserve===false||!!opts.force||key!==lastKey);
       }
+      /* v58: lượt vẽ do người dùng bấm tab/điều hướng (opts.user)
+         vẽ ngay kể cả vừa cuộn; chỉ vẽ nền mới hoãn/gộp. */
+      if(opts.user)return execute(opts);
       /* Vẽ lại nền cùng màn: đang mở hộp/đang gõ thì hoãn,
          dồn dập thì gộp thành một lượt cuối. */
       if(blocked()){

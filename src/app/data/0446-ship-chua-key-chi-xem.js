@@ -98,13 +98,29 @@
     if(el.getAttribute("title")==="Chưa có Key POS, liên hệ quản lí.")el.removeAttribute("title");
     el.classList.remove("vt-ship-readonly-disabled");
   }
+  var NAV_SELECTOR='[data-ship-tab],[data-go],[data-nav-toggle],#tabbar button:not([data-act="scan"])';
   function applyDom(){
     var ro=readOnly();
+    /* v58: chưa Key POS chỉ khóa nút GHI POS. Tab hồ đơn, bottom
+       nav, sidebar/drawer luôn bấm xem được; gỡ mọi khóa sót từ
+       DOM đệm/ảnh màn cũ trên nút điều hướng. */
+    document.querySelectorAll(NAV_SELECTOR).forEach(function(el){
+      el.disabled=false;
+      el.removeAttribute("aria-disabled");
+      el.classList.remove("vt-ship-readonly-disabled");
+      if(el.dataset)delete el.dataset.vtNoKeyDisabled;
+      if(el.getAttribute("title")==="Chưa có Key POS, liên hệ quản lí.")
+        el.removeAttribute("title");
+    });
     var scope=document.getElementById("content")||document;
     scope.querySelectorAll(ACTION_SELECTOR).forEach(function(el){
       if(ro)disableEl(el);else enableEl(el);
     });
     scope.querySelectorAll('[data-act="scan"]').forEach(function(el){
+      if(ro&&scanButton(el))disableEl(el);else if(!ro)enableEl(el);
+    });
+    var tabbar=document.getElementById("tabbar");
+    if(tabbar)tabbar.querySelectorAll('[data-act="scan"]').forEach(function(el){
       if(ro&&scanButton(el))disableEl(el);else if(!ro)enableEl(el);
     });
     var scrim=document.getElementById("scrim");
@@ -257,6 +273,10 @@
 
   document.addEventListener("click",function(e){
     if(!readOnly())return;
+    /* Điều hướng xem đơn không bao giờ bị khóa chưa-key chặn. */
+    if(e.target&&e.target.closest
+        &&e.target.closest('[data-ship-tab],[data-go],[data-nav-toggle]'))
+      return;
     var btn=actionButton(e.target);
     if(!btn)return;
     e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();

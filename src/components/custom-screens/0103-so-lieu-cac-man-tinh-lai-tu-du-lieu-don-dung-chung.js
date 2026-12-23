@@ -999,14 +999,16 @@ CUSTOM.khoRecon=function(){
     +'</div><div class="row-actions" style="margin-top:14px">'+actBtn(["Chốt phiên đối soát","confirm","Đoàn Thị Phương Mai đã chốt phiên, phiếu xuất trừ kho đã được tạo","primary","check"])+'</div></div>';
 };
 function shipItemsHTML(o){
-  var items=o.items||[]; if(!items.length) return "";
+  var items=Array.isArray(o.items)?o.items:[]; if(!items.length) return "";
+  if(!state.shipItemsOpen||typeof state.shipItemsOpen!=="object")
+    state.shipItemsOpen={};
   var open=!!state.shipItemsOpen[o.code];
   return '<button type="button" class="ship-items-toggle" data-act="ship-items" data-arg="'+esc(o.code)
     +'" aria-expanded="'+open+'" aria-label="'+(open?"Thu gọn":"Xem")+' sản phẩm đơn '+esc(o.code)+'">'
     +ic("box","xs")+'<span class="st-label">Sản phẩm ('+items.length+' món)</span>'
     +'<span class="st-chev">'+ic("chev","xs")+'</span></button>'
     +'<div class="ship-items'+(open?" open":"")+'">'
-    +items.map(function(it){return '<div class="si-row"><span>'+esc(it[0])+'</span><b>'+esc(it[1])+'</b></div>';}).join("")
+    +items.map(function(it){var a=Array.isArray(it)?it:[it&&it.name||it&&it.title||"",it&&it.qty||""];return '<div class="si-row"><span>'+esc(a[0])+'</span><b>'+esc(a[1])+'</b></div>';}).join("")
     +'</div>';
 }
 function shipNoteHTML(o){
@@ -1022,6 +1024,8 @@ function shipSaleHTML(o){
     +'<span>Sale tạo đơn: <b>'+esc(o.sale)+'</b></span></div>';
 }
 function shipCard(o,idx,total){
+  o=o||{}; o.code=String(o.code||""); o.cust=String(o.cust||"");
+  o.phone=String(o.phone||""); o.addr=String(o.addr||"");
   /* v95: Admin/Vận đơn xem hồ chung — thẻ hiện Ship đang giữ,
      không nút Giữ đơn/kết quả thay Ship; X gỡ hộ vẫn có. */
   var viewer=typeof window!=="undefined"&&window.vitotShipViewerKind
@@ -1089,6 +1093,11 @@ function shipCard(o,idx,total){
   return h+'</div></div>';
 }
 CUSTOM.shipOrders=function(){
+  if(!Array.isArray(state.orders))state.orders=[];
+  if(!Array.isArray(state.shipSeq))state.shipSeq=[];
+  if(!state.shipItemsOpen||typeof state.shipItemsOpen!=="object")
+    state.shipItemsOpen={};
+  if(["mine","dong","cho"].indexOf(state.shipTab)<0)state.shipTab="mine";
   var tabs=[["mine","Đơn của tôi"],["dong","Đang đóng hàng"],["cho","Chờ chuyển hàng"]];
   var h='<div class="seg tab-seg ship-tab-seg" role="group" aria-label="Hồ đơn của ship">'
     +tabs.map(function(t){
