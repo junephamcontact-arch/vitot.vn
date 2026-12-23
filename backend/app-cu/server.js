@@ -23738,6 +23738,145 @@ async function hrmEnsureSchema() {
          detail text NOT NULL DEFAULT '', before jsonb NOT NULL DEFAULT '{}'::jsonb,
          after jsonb NOT NULL DEFAULT '{}'::jsonb, is_test boolean NOT NULL DEFAULT false,
          at_text text NOT NULL DEFAULT '')`,
+      /* ===== HRM đợt 4 v51: tuyển dụng/đào tạo/KPI/khen thưởng-kỷ luật/
+         phúc lợi/tài sản nâng cao. Mọi bảng is_test tách TEST/thật,
+         không DELETE dữ liệu nghiệp vụ, chỉ chuyển trạng thái. ===== */
+      `CREATE TABLE IF NOT EXISTS hrm_recruit_needs (
+         id bigserial PRIMARY KEY, code text NOT NULL, title text NOT NULL DEFAULT '',
+         dept text NOT NULL DEFAULT '', bo_phan text NOT NULL DEFAULT '',
+         position text NOT NULL DEFAULT '', quantity integer NOT NULL DEFAULT 1,
+         reason text NOT NULL DEFAULT '', needed_by text NOT NULL DEFAULT '',
+         status text NOT NULL DEFAULT 'pending_approval',
+         requested_by text NOT NULL DEFAULT '', requested_by_id text NOT NULL DEFAULT '',
+         decided_by text NOT NULL DEFAULT '', decided_at text NOT NULL DEFAULT '',
+         decision_reason text NOT NULL DEFAULT '', is_test boolean NOT NULL DEFAULT false,
+         created_at text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '',
+         UNIQUE (code,is_test))`,
+      `CREATE TABLE IF NOT EXISTS hrm_candidates (
+         id bigserial PRIMARY KEY, need_id bigint NOT NULL, name text NOT NULL DEFAULT '',
+         phone text NOT NULL DEFAULT '', email text NOT NULL DEFAULT '',
+         source text NOT NULL DEFAULT '', stage text NOT NULL DEFAULT 'applied',
+         score numeric, note text NOT NULL DEFAULT '',
+         staff_id text NOT NULL DEFAULT '', employee_code text NOT NULL DEFAULT '',
+         stage_reason text NOT NULL DEFAULT '', is_test boolean NOT NULL DEFAULT false,
+         created_by text NOT NULL DEFAULT '', created_at text NOT NULL DEFAULT '',
+         updated_by text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '')`,
+      `CREATE INDEX IF NOT EXISTS hrm_candidates_need_idx ON hrm_candidates (need_id,is_test,stage)`,
+      `CREATE TABLE IF NOT EXISTS hrm_interviews (
+         id bigserial PRIMARY KEY, candidate_id bigint NOT NULL,
+         round integer NOT NULL DEFAULT 1, scheduled_at text NOT NULL DEFAULT '',
+         interviewer text NOT NULL DEFAULT '', mode text NOT NULL DEFAULT 'office',
+         result text NOT NULL DEFAULT 'pending', score numeric,
+         note text NOT NULL DEFAULT '', is_test boolean NOT NULL DEFAULT false,
+         created_by text NOT NULL DEFAULT '', created_at text NOT NULL DEFAULT '',
+         updated_by text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '')`,
+      `CREATE INDEX IF NOT EXISTS hrm_interviews_candidate_idx ON hrm_interviews (candidate_id,is_test)`,
+      `CREATE TABLE IF NOT EXISTS hrm_training_plans (
+         id bigserial PRIMARY KEY, code text NOT NULL, title text NOT NULL DEFAULT '',
+         dept text NOT NULL DEFAULT '', bo_phan text NOT NULL DEFAULT '',
+         objective text NOT NULL DEFAULT '', from_date text NOT NULL DEFAULT '',
+         to_date text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'draft',
+         created_by text NOT NULL DEFAULT '', created_by_id text NOT NULL DEFAULT '',
+         decided_by text NOT NULL DEFAULT '', decided_at text NOT NULL DEFAULT '',
+         decision_reason text NOT NULL DEFAULT '', is_test boolean NOT NULL DEFAULT false,
+         created_at text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '',
+         UNIQUE (code,is_test))`,
+      `CREATE TABLE IF NOT EXISTS hrm_training_classes (
+         id bigserial PRIMARY KEY, plan_id bigint, code text NOT NULL,
+         title text NOT NULL DEFAULT '', trainer text NOT NULL DEFAULT '',
+         location text NOT NULL DEFAULT '', start_date text NOT NULL DEFAULT '',
+         end_date text NOT NULL DEFAULT '', capacity integer NOT NULL DEFAULT 0,
+         pass_score numeric, status text NOT NULL DEFAULT 'planned',
+         is_test boolean NOT NULL DEFAULT false,
+         created_by text NOT NULL DEFAULT '', created_at text NOT NULL DEFAULT '',
+         updated_by text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '',
+         UNIQUE (code,is_test))`,
+      `CREATE TABLE IF NOT EXISTS hrm_training_enrollments (
+         id bigserial PRIMARY KEY, class_id bigint NOT NULL, staff_id text NOT NULL,
+         employee_code text NOT NULL DEFAULT '', staff_name text NOT NULL DEFAULT '',
+         dept text NOT NULL DEFAULT '', bo_phan text NOT NULL DEFAULT '',
+         attendance_status text NOT NULL DEFAULT 'registered', score numeric,
+         result text NOT NULL DEFAULT 'pending', note text NOT NULL DEFAULT '',
+         is_test boolean NOT NULL DEFAULT false,
+         created_by text NOT NULL DEFAULT '', created_at text NOT NULL DEFAULT '',
+         updated_by text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '',
+         UNIQUE (class_id,staff_id,is_test))`,
+      `CREATE INDEX IF NOT EXISTS hrm_training_enroll_staff_idx ON hrm_training_enrollments (staff_id,is_test,id DESC)`,
+      `CREATE TABLE IF NOT EXISTS hrm_kpi_goals (
+         id bigserial PRIMARY KEY, code text NOT NULL, staff_id text NOT NULL,
+         employee_code text NOT NULL DEFAULT '', staff_name text NOT NULL DEFAULT '',
+         dept text NOT NULL DEFAULT '', bo_phan text NOT NULL DEFAULT '',
+         period_label text NOT NULL DEFAULT '', from_date text NOT NULL DEFAULT '',
+         to_date text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'draft',
+         self_score numeric, manager_score numeric, final_score numeric,
+         self_comment text NOT NULL DEFAULT '', manager_comment text NOT NULL DEFAULT '',
+         created_by text NOT NULL DEFAULT '', created_by_id text NOT NULL DEFAULT '',
+         decided_by text NOT NULL DEFAULT '', decided_at text NOT NULL DEFAULT '',
+         decision_reason text NOT NULL DEFAULT '', is_test boolean NOT NULL DEFAULT false,
+         created_at text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '',
+         UNIQUE (code,is_test))`,
+      `CREATE INDEX IF NOT EXISTS hrm_kpi_goals_staff_idx ON hrm_kpi_goals (staff_id,is_test,id DESC)`,
+      `CREATE TABLE IF NOT EXISTS hrm_kpi_items (
+         id bigserial PRIMARY KEY, goal_id bigint NOT NULL, name text NOT NULL DEFAULT '',
+         unit text NOT NULL DEFAULT '', target_value numeric NOT NULL DEFAULT 0,
+         actual_value numeric, weight numeric NOT NULL DEFAULT 0,
+         direction text NOT NULL DEFAULT 'higher', note text NOT NULL DEFAULT '',
+         is_test boolean NOT NULL DEFAULT false,
+         created_at text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '')`,
+      `CREATE INDEX IF NOT EXISTS hrm_kpi_items_goal_idx ON hrm_kpi_items (goal_id,is_test)`,
+      `CREATE TABLE IF NOT EXISTS hrm_recognition (
+         id bigserial PRIMARY KEY, kind text NOT NULL DEFAULT 'reward',
+         staff_id text NOT NULL, employee_code text NOT NULL DEFAULT '',
+         staff_name text NOT NULL DEFAULT '', dept text NOT NULL DEFAULT '',
+         bo_phan text NOT NULL DEFAULT '', title text NOT NULL DEFAULT '',
+         reason text NOT NULL DEFAULT '', amount numeric NOT NULL DEFAULT 0,
+         effective_date text NOT NULL DEFAULT '',
+         status text NOT NULL DEFAULT 'pending_approval',
+         created_by text NOT NULL DEFAULT '', created_by_id text NOT NULL DEFAULT '',
+         decided_by text NOT NULL DEFAULT '', decided_at text NOT NULL DEFAULT '',
+         decision_reason text NOT NULL DEFAULT '', is_test boolean NOT NULL DEFAULT false,
+         created_at text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '')`,
+      `CREATE INDEX IF NOT EXISTS hrm_recognition_staff_idx ON hrm_recognition (staff_id,is_test,id DESC)`,
+      `CREATE TABLE IF NOT EXISTS hrm_benefits (
+         id bigserial PRIMARY KEY, code text NOT NULL, name text NOT NULL DEFAULT '',
+         description text NOT NULL DEFAULT '', eligibility text NOT NULL DEFAULT '',
+         value_amount numeric NOT NULL DEFAULT 0, capacity integer NOT NULL DEFAULT 0,
+         register_from text NOT NULL DEFAULT '', register_to text NOT NULL DEFAULT '',
+         active boolean NOT NULL DEFAULT true, is_test boolean NOT NULL DEFAULT false,
+         created_by text NOT NULL DEFAULT '', created_at text NOT NULL DEFAULT '',
+         updated_by text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '',
+         UNIQUE (code,is_test))`,
+      `CREATE TABLE IF NOT EXISTS hrm_benefit_regs (
+         id bigserial PRIMARY KEY, benefit_id bigint NOT NULL, staff_id text NOT NULL,
+         employee_code text NOT NULL DEFAULT '', staff_name text NOT NULL DEFAULT '',
+         dept text NOT NULL DEFAULT '', bo_phan text NOT NULL DEFAULT '',
+         status text NOT NULL DEFAULT 'pending', note text NOT NULL DEFAULT '',
+         decided_by text NOT NULL DEFAULT '', decided_at text NOT NULL DEFAULT '',
+         decision_reason text NOT NULL DEFAULT '', is_test boolean NOT NULL DEFAULT false,
+         created_at text NOT NULL DEFAULT '', updated_at text NOT NULL DEFAULT '')`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS hrm_benefit_regs_active_uidx
+         ON hrm_benefit_regs (benefit_id,staff_id,is_test)
+         WHERE status IN ('pending','approved')`,
+      `ALTER TABLE hrm_assets ADD COLUMN IF NOT EXISTS location text NOT NULL DEFAULT ''`,
+      `ALTER TABLE hrm_assets ADD COLUMN IF NOT EXISTS warranty_end text NOT NULL DEFAULT ''`,
+      `ALTER TABLE hrm_assets ADD COLUMN IF NOT EXISTS next_maintenance text NOT NULL DEFAULT ''`,
+      `ALTER TABLE hrm_assets ADD COLUMN IF NOT EXISTS last_checked_at text NOT NULL DEFAULT ''`,
+      `ALTER TABLE hrm_assets ADD COLUMN IF NOT EXISTS check_status text NOT NULL DEFAULT ''`,
+      `CREATE TABLE IF NOT EXISTS hrm_asset_maintenance (
+         id bigserial PRIMARY KEY, asset_id bigint NOT NULL, asset_code text NOT NULL DEFAULT '',
+         kind text NOT NULL DEFAULT 'maintenance', scheduled_date text NOT NULL DEFAULT '',
+         done_date text NOT NULL DEFAULT '', cost numeric NOT NULL DEFAULT 0,
+         vendor text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'planned',
+         note text NOT NULL DEFAULT '', actor text NOT NULL DEFAULT '',
+         is_test boolean NOT NULL DEFAULT false, at_text text NOT NULL DEFAULT '')`,
+      `CREATE INDEX IF NOT EXISTS hrm_asset_maint_idx ON hrm_asset_maintenance (asset_id,is_test,status)`,
+      `CREATE TABLE IF NOT EXISTS hrm_asset_checks (
+         id bigserial PRIMARY KEY, asset_id bigint NOT NULL, asset_code text NOT NULL DEFAULT '',
+         check_date text NOT NULL DEFAULT '', result text NOT NULL DEFAULT 'ok',
+         location text NOT NULL DEFAULT '', note text NOT NULL DEFAULT '',
+         actor text NOT NULL DEFAULT '', is_test boolean NOT NULL DEFAULT false,
+         at_text text NOT NULL DEFAULT '')`,
+      `CREATE INDEX IF NOT EXISTS hrm_asset_checks_idx ON hrm_asset_checks (asset_id,is_test,id DESC)`,
     ];
     for (const sql of ddl) await dbQuery(sql, null, 'nhan_vien');
     /* Mã nhân viên duy nhất suy từ dòng hồ sơ gốc, không đổi mã đã có.
@@ -24742,6 +24881,282 @@ async function hrmPayrollAutoAttendance(period, people, isTest) {
   return out;
 }
 
+/* ===== HRM đợt 4 v2.221226.51: tuyển dụng/đào tạo/KPI/khen thưởng-
+   kỷ luật/phúc lợi/tài sản nâng cao. Luồng duyệt tách người tạo/
+   duyệt, không tự duyệt của mình; tiếp nhận ứng viên tạo đúng một
+   hồ sơ gốc staff + mã nhân viên duy nhất, chưa cấp PIN tại đây.
+   Cổng nhân viên chỉ dữ liệu của mình; quản lí chỉ bộ phận mình.
+   Chấm công gốc không đụng; TEST tách thật is_test mọi bảng. ===== */
+const HRM4_NEED_STATUSES = { pending_approval:'Chờ duyệt nhu cầu', approved:'Đã duyệt — đang tuyển',
+  rejected:'Bị từ chối', closed:'Đã đóng tuyển' };
+const HRM4_CANDIDATE_STAGES = { applied:'Mới ứng tuyển', screening:'Sàng lọc CV',
+  interview:'Phỏng vấn', offer:'Đề nghị nhận việc', hired:'Đã tiếp nhận',
+  rejected:'Không phù hợp', withdrawn:'Ứng viên rút' };
+const HRM4_CANDIDATE_FLOW = { applied:['screening','interview','rejected','withdrawn'],
+  screening:['interview','rejected','withdrawn'],
+  interview:['offer','rejected','withdrawn'],
+  offer:['hired','rejected','withdrawn'], hired:[], rejected:[], withdrawn:[] };
+const HRM4_PLAN_STATUSES = { draft:'Nháp kế hoạch', pending_approval:'Chờ duyệt kế hoạch',
+  approved:'Đã duyệt kế hoạch', running:'Đang đào tạo', done:'Đã hoàn thành', cancelled:'Đã hủy' };
+const HRM4_CLASS_STATUSES = { planned:'Sắp mở lớp', running:'Đang học', done:'Đã kết thúc', cancelled:'Đã hủy lớp' };
+const HRM4_KPI_STATUSES = { draft:'Nháp mục tiêu', pending_approval:'Chờ duyệt mục tiêu',
+  approved:'Đã duyệt — đang thực hiện', self_review:'Nhân viên đã tự đánh giá',
+  manager_review:'Quản lí đã đánh giá', finalized:'Đã chốt đánh giá', rejected:'Bị từ chối' };
+const HRM4_RECOGNITION_KINDS = { reward:'Khen thưởng', discipline:'Kỷ luật' };
+const HRM4_APPROVAL_STATUSES = { pending_approval:'Chờ duyệt', pending:'Chờ duyệt',
+  approved:'Đã duyệt', rejected:'Bị từ chối', cancelled:'Đã hủy' };
+function hrmCandidateStageOk(from, to) {
+  return (HRM4_CANDIDATE_FLOW[from] || []).includes(to);
+}
+function hrmKpiAchievement(item) {
+  const target = Number(item && item.targetValue != null ? item.targetValue : item && item.target_value) || 0;
+  const actual = item && item.actualValue != null ? Number(item.actualValue)
+    : item && item.actual_value != null ? Number(item.actual_value) : null;
+  if (actual == null || !Number.isFinite(actual) || !target) return null;
+  const ratio = (item && item.direction) === 'lower'
+    ? (actual === 0 ? 2 : target / actual) : actual / target;
+  return Math.max(0, Math.min(2, ratio)) * 100;
+}
+/* Điểm KPI = trung bình có trọng số % đạt từng chỉ tiêu; chỉ tiêu
+   chưa có kết quả thực tế không tính, không tự điền số. */
+function hrmKpiScore(items) {
+  let wsum = 0, total = 0, counted = 0;
+  for (const it of (items || [])) {
+    const ach = hrmKpiAchievement(it);
+    if (ach == null) continue;
+    const w = Number(it.weight) > 0 ? Number(it.weight) : 1;
+    wsum += w; total += ach * w; counted++;
+  }
+  return { score:wsum ? Math.round(total / wsum * 100) / 100 : null,
+    counted, totalItems:(items || []).length };
+}
+function hrmTrainingResult(score, passScore) {
+  if (score == null || score === '' || passScore == null || passScore === '') return 'pending';
+  return Number(score) >= Number(passScore) ? 'pass' : 'fail';
+}
+function hrmDaysUntil(date, today) {
+  if (!date || !today) return null;
+  return Math.round((Date.parse(date + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86400000);
+}
+function hrmMaintenanceState(nextDate, today) {
+  const d = hrmDaysUntil(nextDate, today);
+  if (d == null) return 'none';
+  return d < 0 ? 'overdue' : d <= 30 ? 'due_soon' : 'ok';
+}
+async function hrmPhase4(u, people, visibleIds, isTest) {
+  const role = hrmRoleOf(u);
+  const viewAll = hrmCanViewAll(u);
+  const vis = id => viewAll || visibleIds.has(String(id));
+  const today = todayKey();
+  const q = (sql, params) => dbQuery(sql, params, 'nhan_vien').then(r => r.rows);
+  const needsAll = await q(`SELECT * FROM hrm_recruit_needs WHERE is_test=$1 ORDER BY id DESC LIMIT 200`, [isTest]);
+  const needs = needsAll.filter(r => viewAll || (role === 'manager' && r.dept === u.dept)).map(r => ({
+    id:Number(r.id), code:r.code, title:r.title, dept:r.dept, boPhan:r.bo_phan,
+    position:r.position, quantity:Number(r.quantity) || 1, reason:r.reason,
+    neededBy:r.needed_by, status:r.status, statusLabel:HRM4_NEED_STATUSES[r.status] || r.status,
+    requestedBy:r.requested_by, decidedBy:r.decided_by, decidedAt:r.decided_at,
+    decisionReason:r.decision_reason, createdAt:r.created_at }));
+  const needIds = new Set(needs.map(x => x.id));
+  const needById = new Map(needsAll.map(r => [Number(r.id), r]));
+  const candidates = (await q(`SELECT * FROM hrm_candidates WHERE is_test=$1 ORDER BY id DESC LIMIT 500`, [isTest]))
+    .filter(r => needIds.has(Number(r.need_id))).map(r => {
+      const n = needById.get(Number(r.need_id)) || {};
+      return { id:Number(r.id), needId:Number(r.need_id), needCode:n.code || '', position:n.position || '',
+        boPhan:n.bo_phan || '', name:r.name, phone:r.phone, email:r.email, source:r.source,
+        stage:r.stage, stageLabel:HRM4_CANDIDATE_STAGES[r.stage] || r.stage,
+        score:r.score == null ? null : Number(r.score), note:r.note,
+        staffId:r.staff_id, employeeCode:r.employee_code, stageReason:r.stage_reason,
+        createdBy:r.created_by, createdAt:r.created_at, updatedAt:r.updated_at };
+    });
+  const candIds = new Set(candidates.map(x => x.id));
+  const interviews = (await q(`SELECT * FROM hrm_interviews WHERE is_test=$1 ORDER BY scheduled_at DESC,id DESC LIMIT 500`, [isTest]))
+    .filter(r => candIds.has(Number(r.candidate_id))).map(r => ({
+      id:Number(r.id), candidateId:Number(r.candidate_id), round:Number(r.round) || 1,
+      scheduledAt:r.scheduled_at, interviewer:r.interviewer, mode:r.mode, result:r.result,
+      score:r.score == null ? null : Number(r.score), note:r.note,
+      createdBy:r.created_by, createdAt:r.created_at }));
+  const plans = (await q(`SELECT * FROM hrm_training_plans WHERE is_test=$1 ORDER BY id DESC LIMIT 200`, [isTest]))
+    .filter(r => viewAll || !r.dept || r.dept === 'all' || r.dept === u.dept || role === 'manager')
+    .map(r => ({ id:Number(r.id), code:r.code, title:r.title, dept:r.dept, boPhan:r.bo_phan,
+      objective:r.objective, fromDate:r.from_date, toDate:r.to_date, status:r.status,
+      statusLabel:HRM4_PLAN_STATUSES[r.status] || r.status, createdBy:r.created_by,
+      decidedBy:r.decided_by, decisionReason:r.decision_reason, createdAt:r.created_at }));
+  const classes = (await q(`SELECT * FROM hrm_training_classes WHERE is_test=$1 ORDER BY start_date DESC,id DESC LIMIT 300`, [isTest]))
+    .map(r => ({ id:Number(r.id), planId:r.plan_id == null ? null : Number(r.plan_id), code:r.code,
+      title:r.title, trainer:r.trainer, location:r.location, startDate:r.start_date,
+      endDate:r.end_date, capacity:Number(r.capacity) || 0,
+      passScore:r.pass_score == null ? null : Number(r.pass_score), status:r.status,
+      statusLabel:HRM4_CLASS_STATUSES[r.status] || r.status, createdBy:r.created_by }));
+  const enrollments = (await q(`SELECT * FROM hrm_training_enrollments WHERE is_test=$1 ORDER BY id DESC LIMIT 1000`, [isTest]))
+    .filter(r => vis(r.staff_id)).map(r => ({ id:Number(r.id), classId:Number(r.class_id),
+      staffId:String(r.staff_id), employeeCode:r.employee_code, name:r.staff_name,
+      dept:r.dept, boPhan:r.bo_phan, attendanceStatus:r.attendance_status,
+      score:r.score == null ? null : Number(r.score), result:r.result, note:r.note,
+      updatedBy:r.updated_by, updatedAt:r.updated_at }));
+  const kpiItemsAll = await q(`SELECT * FROM hrm_kpi_items WHERE is_test=$1 ORDER BY id LIMIT 2000`, [isTest]);
+  const itemsByGoal = new Map();
+  for (const r of kpiItemsAll) {
+    const item = { id:Number(r.id), goalId:Number(r.goal_id), name:r.name, unit:r.unit,
+      targetValue:Number(r.target_value) || 0,
+      actualValue:r.actual_value == null ? null : Number(r.actual_value),
+      weight:Number(r.weight) || 0, direction:r.direction, note:r.note };
+    item.achievement = hrmKpiAchievement(item);
+    if (!itemsByGoal.has(item.goalId)) itemsByGoal.set(item.goalId, []);
+    itemsByGoal.get(item.goalId).push(item);
+  }
+  const kpiGoals = (await q(`SELECT * FROM hrm_kpi_goals WHERE is_test=$1 ORDER BY id DESC LIMIT 500`, [isTest]))
+    .filter(r => vis(r.staff_id)).map(r => {
+      const items = itemsByGoal.get(Number(r.id)) || [];
+      const calc = hrmKpiScore(items);
+      return { id:Number(r.id), code:r.code, staffId:String(r.staff_id),
+        employeeCode:r.employee_code, name:r.staff_name, dept:r.dept, boPhan:r.bo_phan,
+        periodLabel:r.period_label, fromDate:r.from_date, toDate:r.to_date, status:r.status,
+        statusLabel:HRM4_KPI_STATUSES[r.status] || r.status, items,
+        computedScore:calc.score, countedItems:calc.counted,
+        selfScore:r.self_score == null ? null : Number(r.self_score),
+        managerScore:r.manager_score == null ? null : Number(r.manager_score),
+        finalScore:r.final_score == null ? null : Number(r.final_score),
+        selfComment:r.self_comment, managerComment:r.manager_comment,
+        createdBy:r.created_by, decidedBy:r.decided_by, decisionReason:r.decision_reason,
+        createdAt:r.created_at };
+    });
+  const recognition = (await q(`SELECT * FROM hrm_recognition WHERE is_test=$1 ORDER BY id DESC LIMIT 500`, [isTest]))
+    .filter(r => vis(r.staff_id)).map(r => ({ id:Number(r.id), kind:r.kind,
+      kindLabel:HRM4_RECOGNITION_KINDS[r.kind] || r.kind, staffId:String(r.staff_id),
+      employeeCode:r.employee_code, name:r.staff_name, dept:r.dept, boPhan:r.bo_phan,
+      title:r.title, reason:r.reason,
+      amount:(viewAll || String(r.staff_id) === String(u.id)) ? Number(r.amount) || 0 : null,
+      effectiveDate:r.effective_date, status:r.status,
+      statusLabel:HRM4_APPROVAL_STATUSES[r.status] || r.status,
+      createdBy:r.created_by, decidedBy:r.decided_by, decisionReason:r.decision_reason,
+      createdAt:r.created_at }));
+  const benefits = (await q(`SELECT * FROM hrm_benefits WHERE is_test=$1 ORDER BY active DESC,id DESC LIMIT 200`, [isTest]))
+    .map(r => ({ id:Number(r.id), code:r.code, name:r.name, description:r.description,
+      eligibility:r.eligibility, valueAmount:Number(r.value_amount) || 0,
+      capacity:Number(r.capacity) || 0, registerFrom:r.register_from, registerTo:r.register_to,
+      active:!!r.active, createdBy:r.created_by }));
+  const benefitRegs = (await q(`SELECT * FROM hrm_benefit_regs WHERE is_test=$1 ORDER BY id DESC LIMIT 1000`, [isTest]))
+    .filter(r => vis(r.staff_id)).map(r => ({ id:Number(r.id), benefitId:Number(r.benefit_id),
+      staffId:String(r.staff_id), employeeCode:r.employee_code, name:r.staff_name,
+      dept:r.dept, boPhan:r.bo_phan, status:r.status,
+      statusLabel:HRM4_APPROVAL_STATUSES[r.status] || r.status, note:r.note,
+      decidedBy:r.decided_by, decisionReason:r.decision_reason, createdAt:r.created_at }));
+  const assetRows = await q(`SELECT id,code,name,status,assigned_staff_id,assigned_name,
+      location,warranty_end,next_maintenance,last_checked_at,check_status
+    FROM hrm_assets WHERE is_test=$1 ORDER BY status,name LIMIT 1000`, [isTest]);
+  const assetVis = r => viewAll || role === 'accountant' || !r.assigned_staff_id
+    || visibleIds.has(String(r.assigned_staff_id)) || String(r.assigned_staff_id) === String(u.id);
+  const assetsAdvanced = assetRows.filter(assetVis).map(r => ({ id:Number(r.id), code:r.code,
+    name:r.name, status:r.status, assignedStaffId:r.assigned_staff_id, assignedName:r.assigned_name,
+    location:r.location || '', warrantyEnd:r.warranty_end || '',
+    nextMaintenance:r.next_maintenance || '', lastCheckedAt:r.last_checked_at || '',
+    checkStatus:r.check_status || '',
+    maintenanceState:hrmMaintenanceState(r.next_maintenance || '', today),
+    warrantyDaysLeft:hrmDaysUntil(r.warranty_end || '', today) }));
+  const assetIds = new Set(assetsAdvanced.map(x => x.id));
+  const maintenance = (await q(`SELECT * FROM hrm_asset_maintenance WHERE is_test=$1 ORDER BY id DESC LIMIT 500`, [isTest]))
+    .filter(r => assetIds.has(Number(r.asset_id))).map(r => ({ id:Number(r.id),
+      assetId:Number(r.asset_id), assetCode:r.asset_code, kind:r.kind,
+      scheduledDate:r.scheduled_date, doneDate:r.done_date, cost:Number(r.cost) || 0,
+      vendor:r.vendor, status:r.status, note:r.note, actor:r.actor, at:r.at_text }));
+  const assetChecks = (await q(`SELECT * FROM hrm_asset_checks WHERE is_test=$1 ORDER BY id DESC LIMIT 500`, [isTest]))
+    .filter(r => assetIds.has(Number(r.asset_id))).map(r => ({ id:Number(r.id),
+      assetId:Number(r.asset_id), assetCode:r.asset_code, checkDate:r.check_date,
+      result:r.result, location:r.location, note:r.note, actor:r.actor, at:r.at_text }));
+  /* Cảnh báo/dashboard đợt 4: chỉ từ dữ liệu người xem được phép thấy. */
+  const alerts = [];
+  for (const n of needs) {
+    if (n.status === 'pending_approval')
+      alerts.push({ level:'amber', kind:'recruit_need_pending', name:n.position || n.title,
+        date:n.neededBy, label:'Nhu cầu tuyển ' + n.code + ' chờ duyệt: ' + n.quantity + ' ' + n.position + ' (' + n.boPhan + ')' });
+    if (n.status === 'approved' && n.neededBy && n.neededBy < today)
+      alerts.push({ level:'red', kind:'recruit_need_overdue', name:n.position || n.title,
+        date:n.neededBy, label:'Tuyển ' + n.code + ' quá hạn cần người ' + n.neededBy + ' chưa đóng' });
+  }
+  const candById = new Map(candidates.map(x => [x.id, x]));
+  for (const iv of interviews) {
+    if (iv.result !== 'pending') continue;
+    const day = String(iv.scheduledAt || '').slice(0,10);
+    const c = candById.get(iv.candidateId);
+    if (day && day < today)
+      alerts.push({ level:'red', kind:'interview_result_missing', name:c ? c.name : '',
+        date:day, label:'Phỏng vấn ' + (c ? c.name : '') + ' ngày ' + day + ' chưa ghi kết quả' });
+    else if (day === today)
+      alerts.push({ level:'amber', kind:'interview_today', name:c ? c.name : '',
+        date:day, label:'Phỏng vấn hôm nay: ' + (c ? c.name : '') + ' ' + String(iv.scheduledAt).slice(11,16) });
+  }
+  for (const cl of classes) {
+    const d = hrmDaysUntil(cl.startDate, today);
+    if (cl.status === 'planned' && d != null && d >= 0 && d <= 7)
+      alerts.push({ level:'amber', kind:'training_class_soon', name:cl.title, date:cl.startDate,
+        label:'Lớp ' + cl.code + ' ' + cl.title + ' mở ' + cl.startDate });
+  }
+  for (const g of kpiGoals) {
+    if (g.status === 'pending_approval')
+      alerts.push({ level:'amber', kind:'kpi_pending', staffId:g.staffId, name:g.name,
+        date:g.toDate, label:'Mục tiêu KPI ' + g.periodLabel + ' của ' + g.name + ' chờ duyệt' });
+    else if (['approved','self_review','manager_review'].includes(g.status)
+        && g.toDate && g.toDate < today)
+      alerts.push({ level:'red', kind:'kpi_review_overdue', staffId:g.staffId, name:g.name,
+        date:g.toDate, label:'KPI ' + g.periodLabel + ' của ' + g.name + ' quá hạn đánh giá/chốt' });
+  }
+  for (const r of recognition) if (r.status === 'pending_approval')
+    alerts.push({ level:r.kind === 'discipline' ? 'red' : 'amber', kind:'recognition_pending',
+      staffId:r.staffId, name:r.name, date:r.effectiveDate,
+      label:r.kindLabel + ' chờ duyệt: ' + r.name + ' — ' + r.title });
+  for (const b of benefits) {
+    const d = hrmDaysUntil(b.registerTo, today);
+    if (b.active && d != null && d >= 0 && d <= 7)
+      alerts.push({ level:'amber', kind:'benefit_closing', name:b.name, date:b.registerTo,
+        label:'Phúc lợi ' + b.name + ' đóng đăng ký ' + b.registerTo });
+  }
+  const pendingRegs = benefitRegs.filter(x => x.status === 'pending').length;
+  if (pendingRegs && (viewAll || role === 'manager'))
+    alerts.push({ level:'amber', kind:'benefit_regs_pending', name:'Phúc lợi', date:'',
+      label:pendingRegs + ' đăng ký phúc lợi chờ duyệt' });
+  for (const a of assetsAdvanced) {
+    if (a.maintenanceState === 'overdue')
+      alerts.push({ level:'red', kind:'asset_maintenance_overdue', staffId:a.assignedStaffId || '',
+        name:a.assignedName || a.name, date:a.nextMaintenance,
+        label:'Tài sản ' + a.code + ' ' + a.name + ' quá hạn bảo trì ' + a.nextMaintenance });
+    else if (a.maintenanceState === 'due_soon')
+      alerts.push({ level:'amber', kind:'asset_maintenance_due', staffId:a.assignedStaffId || '',
+        name:a.assignedName || a.name, date:a.nextMaintenance,
+        label:'Tài sản ' + a.code + ' ' + a.name + ' bảo trì ' + a.nextMaintenance });
+    if (a.warrantyDaysLeft != null && a.warrantyDaysLeft >= 0 && a.warrantyDaysLeft <= 30
+        && !['retired','lost'].includes(a.status))
+      alerts.push({ level:'amber', kind:'asset_warranty_ending', staffId:a.assignedStaffId || '',
+        name:a.assignedName || a.name, date:a.warrantyEnd,
+        label:'Tài sản ' + a.code + ' ' + a.name + ' hết bảo hành ' + a.warrantyEnd });
+    if (['damaged','missing','mismatch'].includes(a.checkStatus))
+      alerts.push({ level:'red', kind:'asset_check_' + a.checkStatus, staffId:a.assignedStaffId || '',
+        name:a.assignedName || a.name, date:String(a.lastCheckedAt || '').slice(0,10),
+        label:'Kiểm kê tài sản ' + a.code + ' ' + a.name + ': ' + a.checkStatus });
+  }
+  alerts.sort((a,b) => (a.level === b.level ? String(a.date).localeCompare(String(b.date))
+    : a.level === 'red' ? -1 : 1));
+  const counts = {
+    recruitNeedsPending:needs.filter(x => x.status === 'pending_approval').length,
+    recruitNeedsOpen:needs.filter(x => x.status === 'approved').length,
+    candidatesActive:candidates.filter(x => !['hired','rejected','withdrawn'].includes(x.stage)).length,
+    interviewsPending:interviews.filter(x => x.result === 'pending').length,
+    trainingPlansOpen:plans.filter(x => ['approved','running'].includes(x.status)).length,
+    trainingClassesOpen:classes.filter(x => ['planned','running'].includes(x.status)).length,
+    trainingEnrolled:enrollments.filter(x => x.attendanceStatus !== 'absent').length,
+    kpiPending:kpiGoals.filter(x => x.status === 'pending_approval').length,
+    kpiReviewOpen:kpiGoals.filter(x => ['approved','self_review','manager_review'].includes(x.status)).length,
+    recognitionPending:recognition.filter(x => x.status === 'pending_approval').length,
+    benefitsActive:benefits.filter(x => x.active).length,
+    benefitRegsPending:pendingRegs,
+    assetMaintenanceDue:assetsAdvanced.filter(x => ['overdue','due_soon'].includes(x.maintenanceState)).length,
+    assetCheckIssues:assetsAdvanced.filter(x => ['damaged','missing','mismatch'].includes(x.checkStatus)).length,
+    alerts4:alerts.length, alerts4Red:alerts.filter(x => x.level === 'red').length
+  };
+  return { needs, candidates, interviews, plans, classes, enrollments, kpiGoals,
+    recognition, benefits, benefitRegs, assetsAdvanced, maintenance, assetChecks,
+    alerts:alerts.slice(0,300), counts };
+}
+
 async function hrmBootstrap(u, requestedTest) {
   await hrmEnsureSchema();
   const isTest = hrmTestScope(u, requestedTest);
@@ -24812,9 +25227,11 @@ async function hrmBootstrap(u, requestedTest) {
   Object.assign(dashboard, phase2.counts);
   const phase3 = await hrmPayrollPhase3(u, people, visibleIds, isTest);
   Object.assign(dashboard, phase3.counts);
+  const phase4 = await hrmPhase4(u, people, visibleIds, isTest);
+  Object.assign(dashboard, phase4.counts);
   const me = people.find(x => String(x.id) === String(u.id))
     || (await hrmStaffRows(hrmIsTestStaff(u))).find(x => String(x.id) === String(u.id)) || null;
-  return { ok:true, version:'v2.221226.50', role, isTest,
+  return { ok:true, version:'v2.221226.51', role, isTest,
     canManage:hrmCanManage(u), canViewAll:hrmCanViewAll(u),
     me:me ? hrmPublicProfile(me,u) : null,
     people:people.map(x => hrmPublicProfile(x,u)), dashboard, requests, schedule, shifts,
@@ -24826,7 +25243,8 @@ async function hrmBootstrap(u, requestedTest) {
     reportTypes:[...phase2.reportTypes,
       { key:'payroll', label:'Báo cáo chi phí nhân sự / lương (quyền chi tiết)',
         canExport:phase3.canDetail }],
-    payroll:phase3,
+    payroll:phase3, phase4,
+    alerts4:phase4.alerts,
     requestTypes:Object.entries(HRM_REQUEST_TYPES).map(([key,label]) => ({key,label})) };
 }
 async function hrmHandle(req, res, url, user, method) {
@@ -25844,6 +26262,672 @@ async function hrmHandle(req, res, url, user, method) {
         return send(res,200,{ok:true,status:next});
       }
       return err(400,'Thao tác lương chưa hỗ trợ.');
+    }
+    /* ===== HRM đợt 4 v51 actions ===== */
+    if (/^(recruit|candidate|interview|training|kpi|recognition|benefit|asset-maint|asset-check|asset-advanced)-/.test(action)) {
+      const err = (status, message) => send(res, status, { error:message });
+      const code4 = prefix => prefix + '-' + Date.now().toString(36).toUpperCase()
+        + Math.random().toString(36).slice(2,5).toUpperCase();
+      const canApprove4 = ['system_admin','director','hr_admin'].includes(role);
+      const rowOf = async (table, id) => (await dbQuery(
+        `SELECT * FROM ${table} WHERE id=$1 AND is_test=$2`, [Number(id) || 0, isTest], 'nhan_vien')).rows[0] || null;
+      /* --- Tuyển dụng: nhu cầu → duyệt → ứng viên → phỏng vấn → tiếp nhận --- */
+      if (action === 'recruit-need-create') {
+        const boPhan = hrmClean(b.boPhan, 80) || user.boPhan || '';
+        const dept = hrmClean(b.dept, 30) || deptOfBoPhan(boPhan).key;
+        if (!hrmCanManage(user) && !(role === 'manager' && dept === user.dept))
+          return err(403,'Chỉ quản lí đúng bộ phận hoặc HCNS/Admin đề xuất nhu cầu tuyển dụng.');
+        const position = hrmClean(b.position || b.title, 120);
+        const quantity = Math.max(1, Math.min(100, Number(b.quantity) || 1));
+        if (!position || !boPhan) return err(400,'Chưa nhập vị trí/bộ phận cần tuyển.');
+        const code = hrmClean(b.code, 40) || code4('TD');
+        const r = await dbQuery(`INSERT INTO hrm_recruit_needs
+            (code,title,dept,bo_phan,position,quantity,reason,needed_by,status,
+             requested_by,requested_by_id,is_test,created_at,updated_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending_approval',$9,$10,$11,$12,$12) RETURNING *`,
+          [code,hrmClean(b.title,160) || position,dept,boPhan,position,quantity,
+           hrmClean(b.reason,500),hrmDate(b.neededBy),user.name,String(user.id),isTest,nowFull()], 'nhan_vien');
+        await hrmAudit(req,user,'Đề xuất nhu cầu tuyển dụng','recruit-need',code,'',
+          {},{position,boPhan,quantity},b.reason,isTest);
+        return send(res,200,{ok:true,id:Number(r.rows[0].id),code,status:'pending_approval'});
+      }
+      if (action === 'recruit-need-decide' || action === 'recruit-need-close') {
+        const need = await rowOf('hrm_recruit_needs', b.id);
+        if (!need) return err(404,'Không tìm thấy nhu cầu tuyển dụng.');
+        if (action === 'recruit-need-close') {
+          if (!hrmCanManage(user) && role !== 'director')
+            return err(403,'Chỉ HCNS/Admin/Giám đốc đóng tuyển.');
+          if (need.status === 'closed') return err(409,'Nhu cầu này đã đóng tuyển.');
+          await dbQuery(`UPDATE hrm_recruit_needs SET status='closed',updated_at=$1 WHERE id=$2`,
+            [nowFull(),need.id], 'nhan_vien');
+          await hrmAudit(req,user,'Đóng tuyển','recruit-need',need.code,'',
+            {status:need.status},{status:'closed'},b.reason,isTest);
+          return send(res,200,{ok:true,status:'closed'});
+        }
+        if (!canApprove4) return err(403,'Chỉ Giám đốc/HCNS quản trị/Admin duyệt nhu cầu tuyển dụng.');
+        if (need.status !== 'pending_approval') return err(409,'Nhu cầu không còn chờ duyệt.');
+        if (String(need.requested_by_id) === String(user.id))
+          return err(403,'Người đề xuất nhu cầu không tự duyệt nhu cầu của mình.');
+        const approve = b.approve === true;
+        if (!approve && !hrmClean(b.reason,500)) return err(400,'Từ chối nhu cầu tuyển dụng phải ghi lý do.');
+        const next = approve ? 'approved' : 'rejected';
+        await dbQuery(`UPDATE hrm_recruit_needs SET status=$1,decided_by=$2,decided_at=$3,
+            decision_reason=$4,updated_at=$3 WHERE id=$5 AND status='pending_approval'`,
+          [next,user.name,nowFull(),hrmClean(b.reason,500),need.id], 'nhan_vien');
+        await hrmAudit(req,user,approve ? 'Duyệt nhu cầu tuyển dụng' : 'Từ chối nhu cầu tuyển dụng',
+          'recruit-need',need.code,'',{status:need.status},{status:next},b.reason,isTest);
+        return send(res,200,{ok:true,status:next});
+      }
+      if (action === 'candidate-create') {
+        const need = await rowOf('hrm_recruit_needs', b.needId);
+        if (!need) return err(404,'Không tìm thấy nhu cầu tuyển dụng.');
+        if (need.status !== 'approved') return err(409,'Nhu cầu chưa được duyệt/đã đóng, chưa thêm ứng viên.');
+        if (!hrmCanManage(user) && !(role === 'manager' && need.dept === user.dept))
+          return err(403,'Chỉ HCNS/Admin hoặc quản lí đúng bộ phận thêm ứng viên.');
+        const name = hrmClean(b.name, 120);
+        if (!name) return err(400,'Chưa nhập tên ứng viên.');
+        const r = await dbQuery(`INSERT INTO hrm_candidates
+            (need_id,name,phone,email,source,stage,note,is_test,created_by,created_at,updated_by,updated_at)
+          VALUES ($1,$2,$3,$4,$5,'applied',$6,$7,$8,$9,$8,$9) RETURNING id`,
+          [need.id,name,hrmClean(b.phone,30),hrmClean(b.email,120),hrmClean(b.source,80),
+           hrmClean(b.note,500),isTest,user.name,nowFull()], 'nhan_vien');
+        await hrmAudit(req,user,'Thêm ứng viên','candidate',r.rows[0].id,'',
+          {},{name,need:need.code,position:need.position},b.note,isTest);
+        return send(res,200,{ok:true,id:Number(r.rows[0].id),stage:'applied'});
+      }
+      if (action === 'candidate-stage' || action === 'candidate-hire') {
+        const cand = await rowOf('hrm_candidates', b.id);
+        if (!cand) return err(404,'Không tìm thấy ứng viên.');
+        const need = await rowOf('hrm_recruit_needs', cand.need_id);
+        if (!hrmCanManage(user) && !(role === 'manager' && need && need.dept === user.dept))
+          return err(403,'Chỉ HCNS/Admin hoặc quản lí đúng bộ phận xử lí ứng viên.');
+        if (action === 'candidate-stage') {
+          const to = hrmClean(b.stage, 30);
+          if (!HRM4_CANDIDATE_STAGES[to] || to === 'hired')
+            return err(400,'Giai đoạn ứng viên chưa đúng; tiếp nhận dùng thao tác Tiếp nhận thành hồ sơ.');
+          if (!hrmCandidateStageOk(cand.stage, to))
+            return err(409,`Không chuyển ứng viên từ ${HRM4_CANDIDATE_STAGES[cand.stage]} sang ${HRM4_CANDIDATE_STAGES[to]}.`);
+          if (['rejected','withdrawn'].includes(to) && !hrmClean(b.reason,500))
+            return err(400,'Loại ứng viên/ứng viên rút phải ghi lý do.');
+          await dbQuery(`UPDATE hrm_candidates SET stage=$1,stage_reason=$2,
+              score=COALESCE($3,score),note=CASE WHEN $4<>'' THEN $4 ELSE note END,
+              updated_by=$5,updated_at=$6 WHERE id=$7`,
+            [to,hrmClean(b.reason,500),b.score == null || b.score === '' ? null : Number(b.score),
+             hrmClean(b.note,500),user.name,nowFull(),cand.id], 'nhan_vien');
+          await hrmAudit(req,user,'Chuyển giai đoạn ứng viên','candidate',cand.id,'',
+            {stage:cand.stage},{stage:to,name:cand.name},b.reason,isTest);
+          return send(res,200,{ok:true,stage:to});
+        }
+        /* Tiếp nhận thành hồ sơ: chỉ HCNS/Admin, ứng viên ở đề nghị
+           nhận việc hoặc đã phỏng vấn đạt; tạo đúng một hồ sơ gốc. */
+        if (!hrmCanManage(user)) return err(403,'Chỉ HCNS/Admin tiếp nhận ứng viên thành hồ sơ nhân viên.');
+        if (cand.staff_id) return err(409,'Ứng viên đã được tiếp nhận thành hồ sơ ' + cand.employee_code + '.');
+        const passed = (await dbQuery(`SELECT id FROM hrm_interviews
+            WHERE candidate_id=$1 AND is_test=$2 AND result='pass' LIMIT 1`,
+          [cand.id,isTest], 'nhan_vien')).rows.length > 0;
+        if (cand.stage !== 'offer' && !passed)
+          return err(409,'Ứng viên cần ở giai đoạn Đề nghị nhận việc hoặc đã có phỏng vấn đạt trước khi tiếp nhận.');
+        if (!need) return err(404,'Không tìm thấy nhu cầu tuyển của ứng viên.');
+        const dup = people.find(x => x.active && ((cand.phone && x.phone === cand.phone)
+          || x.name.toLowerCase() === String(cand.name).toLowerCase()));
+        if (dup) return err(409,'Đã có hồ sơ nhân viên trùng tên/số điện thoại: ' + dup.employeeCode + ' · ' + dup.name + '. Kiểm tra trước khi tiếp nhận.');
+        const boPhan = hrmClean(b.boPhan,80) || need.bo_phan;
+        if (!departmentNames().includes(boPhan))
+          return err(400,`Bộ phận "${boPhan}" chưa có trong danh sách bộ phận — Admin tạo bộ phận trước khi tiếp nhận.`);
+        const mx = await dbQuery('SELECT COALESCE(MAX(row_no),1) AS m FROM staff', null, 'nhan_vien');
+        const rowNo = (Number(mx.rows[0].m) || 1) + 1;
+        const legacyId = 'staff-r' + rowNo;
+        const empCode = (isTest ? 'TEST-' : 'VT-') + String(rowNo).padStart(4,'0');
+        await dbQuery(`INSERT INTO staff (row_no,legacy_id,full_name,dept,role,pin,status,phone,
+            employee_code,attendance_code,is_test,joined)
+          VALUES ($1,$2,$3,$4,$5,'','Đang làm',$6,$7,$7,$8,$9)`,
+          [rowNo,legacyId,cand.name,boPhan,hrmClean(b.position,120) || need.position,
+           cand.phone,empCode,isTest,hrmDate(b.joined) || todayKey()], 'nhan_vien');
+        await dbQuery(`UPDATE hrm_candidates SET stage='hired',staff_id=$1,employee_code=$2,
+            updated_by=$3,updated_at=$4 WHERE id=$5`,
+          [legacyId,empCode,user.name,nowFull(),cand.id], 'nhan_vien');
+        const hired = (await dbQuery(`SELECT COUNT(*) AS c FROM hrm_candidates
+            WHERE need_id=$1 AND is_test=$2 AND stage='hired'`, [need.id,isTest], 'nhan_vien')).rows[0];
+        let needStatus = need.status;
+        if ((Number(hired.c) || 0) >= (Number(need.quantity) || 1) && need.status === 'approved') {
+          needStatus = 'closed';
+          await dbQuery(`UPDATE hrm_recruit_needs SET status='closed',updated_at=$1 WHERE id=$2`,
+            [nowFull(),need.id], 'nhan_vien');
+        }
+        if (!isTest) await pgLoadStaff().catch(() => {});
+        await hrmAudit(req,user,'Tiếp nhận ứng viên thành hồ sơ','candidate',cand.id,legacyId,
+          {stage:cand.stage},{stage:'hired',employeeCode:empCode,boPhan,needStatus},
+          'Hồ sơ gốc mới, chưa cấp PIN đăng nhập tại bước tiếp nhận',isTest);
+        return send(res,200,{ok:true,stage:'hired',staffId:legacyId,employeeCode:empCode,needStatus});
+      }
+      if (action === 'interview-create' || action === 'interview-result') {
+        if (action === 'interview-create') {
+          const cand = await rowOf('hrm_candidates', b.candidateId);
+          if (!cand) return err(404,'Không tìm thấy ứng viên.');
+          const need = await rowOf('hrm_recruit_needs', cand.need_id);
+          if (!hrmCanManage(user) && !(role === 'manager' && need && need.dept === user.dept))
+            return err(403,'Chỉ HCNS/Admin hoặc quản lí đúng bộ phận xếp phỏng vấn.');
+          if (['hired','rejected','withdrawn'].includes(cand.stage))
+            return err(409,'Ứng viên đã kết thúc quá trình tuyển, không xếp phỏng vấn mới.');
+          const when = hrmClean(b.scheduledAt, 30);
+          if (!when) return err(400,'Chưa nhập lịch phỏng vấn.');
+          const r = await dbQuery(`INSERT INTO hrm_interviews
+              (candidate_id,round,scheduled_at,interviewer,mode,result,note,is_test,
+               created_by,created_at,updated_by,updated_at)
+            VALUES ($1,$2,$3,$4,$5,'pending',$6,$7,$8,$9,$8,$9) RETURNING id`,
+            [cand.id,Math.max(1,Number(b.round) || 1),when,hrmClean(b.interviewer,120),
+             hrmClean(b.mode,30) || 'office',hrmClean(b.note,500),isTest,user.name,nowFull()], 'nhan_vien');
+          if (cand.stage === 'applied' || cand.stage === 'screening')
+            await dbQuery(`UPDATE hrm_candidates SET stage='interview',updated_by=$1,updated_at=$2 WHERE id=$3`,
+              [user.name,nowFull(),cand.id], 'nhan_vien');
+          await hrmAudit(req,user,'Xếp lịch phỏng vấn','interview',r.rows[0].id,'',
+            {},{candidate:cand.name,scheduledAt:when},b.note,isTest);
+          return send(res,200,{ok:true,id:Number(r.rows[0].id)});
+        }
+        const iv = await rowOf('hrm_interviews', b.id);
+        if (!iv) return err(404,'Không tìm thấy lịch phỏng vấn.');
+        const cand = await rowOf('hrm_candidates', iv.candidate_id);
+        const need = cand ? await rowOf('hrm_recruit_needs', cand.need_id) : null;
+        if (!hrmCanManage(user) && !(role === 'manager' && need && need.dept === user.dept))
+          return err(403,'Chỉ HCNS/Admin hoặc quản lí đúng bộ phận ghi kết quả phỏng vấn.');
+        const result = ['pass','fail'].includes(b.result) ? b.result : '';
+        if (!result) return err(400,'Kết quả phỏng vấn phải là Đạt hoặc Không đạt.');
+        await dbQuery(`UPDATE hrm_interviews SET result=$1,score=$2,
+            note=CASE WHEN $3<>'' THEN $3 ELSE note END,updated_by=$4,updated_at=$5 WHERE id=$6`,
+          [result,b.score == null || b.score === '' ? null : Number(b.score),
+           hrmClean(b.note,500),user.name,nowFull(),iv.id], 'nhan_vien');
+        await hrmAudit(req,user,'Ghi kết quả phỏng vấn','interview',iv.id,'',
+          {result:iv.result},{result,candidate:cand ? cand.name : ''},b.note,isTest);
+        return send(res,200,{ok:true,result});
+      }
+      /* --- Đào tạo: kế hoạch → duyệt → lớp → điểm danh/kết quả --- */
+      if (action === 'training-plan-save' || action === 'training-plan-decide') {
+        if (action === 'training-plan-save') {
+          const boPhan = hrmClean(b.boPhan,80);
+          const dept = hrmClean(b.dept,30) || (boPhan ? deptOfBoPhan(boPhan).key : 'all');
+          if (!hrmCanManage(user) && !(role === 'manager' && (dept === user.dept || dept === 'all')))
+            return err(403,'Chỉ quản lí đúng bộ phận hoặc HCNS/Admin lập kế hoạch đào tạo.');
+          const title = hrmClean(b.title,160);
+          if (!title) return err(400,'Chưa nhập tên kế hoạch đào tạo.');
+          const from = hrmDate(b.fromDate), to = hrmDate(b.toDate);
+          if (from && to && to < from) return err(400,'Thời gian đào tạo chưa đúng.');
+          const code = hrmClean(b.code,40) || code4('DT');
+          const submit = b.submit === true;
+          const r = await dbQuery(`INSERT INTO hrm_training_plans
+              (code,title,dept,bo_phan,objective,from_date,to_date,status,
+               created_by,created_by_id,is_test,created_at,updated_at)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12) RETURNING id`,
+            [code,title,dept,boPhan,hrmClean(b.objective,500),from,to,
+             submit ? 'pending_approval' : 'draft',user.name,String(user.id),isTest,nowFull()], 'nhan_vien');
+          await hrmAudit(req,user,'Lập kế hoạch đào tạo','training-plan',code,'',
+            {},{title,dept,submit},b.objective,isTest);
+          return send(res,200,{ok:true,id:Number(r.rows[0].id),code,
+            status:submit ? 'pending_approval' : 'draft'});
+        }
+        const plan = await rowOf('hrm_training_plans', b.id);
+        if (!plan) return err(404,'Không tìm thấy kế hoạch đào tạo.');
+        if (b.submit === true) {
+          if (plan.status !== 'draft' && plan.status !== 'cancelled')
+            return err(409,'Kế hoạch không ở trạng thái nháp để trình duyệt.');
+          if (!hrmCanManage(user) && String(plan.created_by_id) !== String(user.id))
+            return err(403,'Chỉ người lập hoặc HCNS/Admin trình duyệt kế hoạch.');
+          await dbQuery(`UPDATE hrm_training_plans SET status='pending_approval',updated_at=$1 WHERE id=$2`,
+            [nowFull(),plan.id], 'nhan_vien');
+          await hrmAudit(req,user,'Trình duyệt kế hoạch đào tạo','training-plan',plan.code,'',
+            {status:plan.status},{status:'pending_approval'},'',isTest);
+          return send(res,200,{ok:true,status:'pending_approval'});
+        }
+        if (!canApprove4) return err(403,'Chỉ Giám đốc/HCNS quản trị/Admin duyệt kế hoạch đào tạo.');
+        if (plan.status !== 'pending_approval') return err(409,'Kế hoạch không còn chờ duyệt.');
+        if (String(plan.created_by_id) === String(user.id))
+          return err(403,'Người lập kế hoạch đào tạo không tự duyệt kế hoạch của mình.');
+        const approve = b.approve === true;
+        if (!approve && !hrmClean(b.reason,500)) return err(400,'Từ chối kế hoạch đào tạo phải ghi lý do.');
+        const next = approve ? 'approved' : 'draft';
+        await dbQuery(`UPDATE hrm_training_plans SET status=$1,decided_by=$2,decided_at=$3,
+            decision_reason=$4,updated_at=$3 WHERE id=$5`,
+          [next,user.name,nowFull(),hrmClean(b.reason,500),plan.id], 'nhan_vien');
+        await hrmAudit(req,user,approve ? 'Duyệt kế hoạch đào tạo' : 'Trả lại kế hoạch đào tạo',
+          'training-plan',plan.code,'',{status:plan.status},{status:next},b.reason,isTest);
+        return send(res,200,{ok:true,status:next});
+      }
+      if (action === 'training-class-save' || action === 'training-class-status') {
+        if (!hrmCanManage(user) && role !== 'manager')
+          return err(403,'Chỉ HCNS/Admin/quản lí mở lớp đào tạo.');
+        if (action === 'training-class-save') {
+          let plan = null;
+          if (b.planId) {
+            plan = await rowOf('hrm_training_plans', b.planId);
+            if (!plan) return err(404,'Không tìm thấy kế hoạch đào tạo.');
+            if (!['approved','running'].includes(plan.status))
+              return err(409,'Kế hoạch đào tạo chưa được duyệt, chưa mở lớp.');
+          }
+          const title = hrmClean(b.title,160);
+          if (!title) return err(400,'Chưa nhập tên lớp đào tạo.');
+          const code = hrmClean(b.code,40) || code4('LOP');
+          const r = await dbQuery(`INSERT INTO hrm_training_classes
+              (plan_id,code,title,trainer,location,start_date,end_date,capacity,pass_score,
+               status,is_test,created_by,created_at,updated_by,updated_at)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'planned',$10,$11,$12,$11,$12) RETURNING id`,
+            [plan ? plan.id : null,code,title,hrmClean(b.trainer,120),hrmClean(b.location,160),
+             hrmDate(b.startDate),hrmDate(b.endDate),Math.max(0,Number(b.capacity) || 0),
+             b.passScore == null || b.passScore === '' ? null : Number(b.passScore),
+             isTest,user.name,nowFull()], 'nhan_vien');
+          if (plan && plan.status === 'approved')
+            await dbQuery(`UPDATE hrm_training_plans SET status='running',updated_at=$1 WHERE id=$2`,
+              [nowFull(),plan.id], 'nhan_vien');
+          await hrmAudit(req,user,'Mở lớp đào tạo','training-class',code,'',
+            {},{title,plan:plan ? plan.code : ''},'',isTest);
+          return send(res,200,{ok:true,id:Number(r.rows[0].id),code,status:'planned'});
+        }
+        const cls = await rowOf('hrm_training_classes', b.id);
+        if (!cls) return err(404,'Không tìm thấy lớp đào tạo.');
+        const next = ['planned','running','done','cancelled'].includes(b.status) ? b.status : '';
+        if (!next) return err(400,'Trạng thái lớp chưa đúng.');
+        await dbQuery(`UPDATE hrm_training_classes SET status=$1,updated_by=$2,updated_at=$3 WHERE id=$4`,
+          [next,user.name,nowFull(),cls.id], 'nhan_vien');
+        await hrmAudit(req,user,'Đổi trạng thái lớp đào tạo','training-class',cls.code,'',
+          {status:cls.status},{status:next},b.reason,isTest);
+        return send(res,200,{ok:true,status:next});
+      }
+      if (action === 'training-enroll' || action === 'training-attendance') {
+        const cls = await rowOf('hrm_training_classes', b.classId);
+        if (!cls) return err(404,'Không tìm thấy lớp đào tạo.');
+        if (action === 'training-enroll') {
+          const target = findStaff(b.staffId || user.id);
+          if (!target) return err(404,'Không tìm thấy nhân viên đăng ký học.');
+          if (String(target.id) !== String(user.id) && !hrmCanManage(user)
+              && !(role === 'manager' && target.dept === user.dept))
+            return err(403,'Nhân viên chỉ đăng ký học cho mình; quản lí đăng ký hộ đúng bộ phận.');
+          if (['done','cancelled'].includes(cls.status))
+            return err(409,'Lớp đã kết thúc/hủy, không đăng ký thêm.');
+          if (Number(cls.capacity) > 0) {
+            const c = (await dbQuery(`SELECT COUNT(*) AS c FROM hrm_training_enrollments
+                WHERE class_id=$1 AND is_test=$2`, [cls.id,isTest], 'nhan_vien')).rows[0];
+            const already = (await dbQuery(`SELECT id FROM hrm_training_enrollments
+                WHERE class_id=$1 AND staff_id=$2 AND is_test=$3`,
+              [cls.id,target.id,isTest], 'nhan_vien')).rows.length;
+            if (!already && (Number(c.c) || 0) >= Number(cls.capacity))
+              return err(409,'Lớp đã đủ sĩ số ' + cls.capacity + '.');
+          }
+          await dbQuery(`INSERT INTO hrm_training_enrollments
+              (class_id,staff_id,employee_code,staff_name,dept,bo_phan,attendance_status,
+               result,is_test,created_by,created_at,updated_by,updated_at)
+            VALUES ($1,$2,$3,$4,$5,$6,'registered','pending',$7,$8,$9,$8,$9)
+            ON CONFLICT (class_id,staff_id,is_test) DO NOTHING`,
+            [cls.id,target.id,target.employeeCode,target.name,target.dept,target.boPhan,
+             isTest,user.name,nowFull()], 'nhan_vien');
+          await hrmAudit(req,user,'Đăng ký đào tạo','training-enrollment',cls.code,target.id,
+            {},{class:cls.title,staff:target.name},'',isTest);
+          return send(res,200,{ok:true});
+        }
+        if (!hrmCanManage(user) && role !== 'manager')
+          return err(403,'Chỉ HCNS/Admin/quản lí điểm danh/ghi kết quả đào tạo.');
+        const target = findStaff(b.staffId);
+        if (!target) return err(404,'Không tìm thấy học viên.');
+        const enr = (await dbQuery(`SELECT * FROM hrm_training_enrollments
+            WHERE class_id=$1 AND staff_id=$2 AND is_test=$3`,
+          [cls.id,target.id,isTest], 'nhan_vien')).rows[0];
+        if (!enr) return err(404,'Nhân viên chưa đăng ký lớp này.');
+        if (role === 'manager' && target.dept !== user.dept && !hrmCanManage(user))
+          return err(403,'Quản lí chỉ điểm danh nhân viên bộ phận mình.');
+        const att = ['registered','present','absent','excused'].includes(b.attendanceStatus)
+          ? b.attendanceStatus : enr.attendance_status;
+        const score = b.score == null || b.score === '' ? enr.score : Number(b.score);
+        let result = ['pass','fail','pending'].includes(b.result) ? b.result : enr.result;
+        if (!b.result && score != null) result = hrmTrainingResult(score, cls.pass_score);
+        await dbQuery(`UPDATE hrm_training_enrollments SET attendance_status=$1,score=$2,
+            result=$3,note=CASE WHEN $4<>'' THEN $4 ELSE note END,updated_by=$5,updated_at=$6
+          WHERE id=$7`,
+          [att,score,result,hrmClean(b.note,500),user.name,nowFull(),enr.id], 'nhan_vien');
+        await hrmAudit(req,user,'Điểm danh/kết quả đào tạo','training-enrollment',cls.code,target.id,
+          {attendance:enr.attendance_status,result:enr.result},{attendance:att,score,result},b.note,isTest);
+        return send(res,200,{ok:true,attendanceStatus:att,score,result});
+      }
+      /* --- KPI: mục tiêu/chỉ tiêu → duyệt → kết quả → đánh giá/chốt --- */
+      if (action === 'kpi-goal-save') {
+        const target = findStaff(b.staffId || user.id);
+        if (!target) return err(404,'Không tìm thấy nhân viên giao KPI.');
+        if (String(target.id) !== String(user.id) && !hrmCanManage(user)
+            && !(role === 'manager' && target.dept === user.dept))
+          return err(403,'Chỉ quản lí đúng bộ phận/HCNS/Admin giao KPI; nhân viên tự lập mục tiêu của mình.');
+        const items = (Array.isArray(b.items) ? b.items : []).map(x => ({
+          name:hrmClean(x && x.name,160), unit:hrmClean(x && x.unit,40),
+          targetValue:Number(x && x.targetValue) || 0,
+          weight:Number(x && x.weight) || 0,
+          direction:(x && x.direction) === 'lower' ? 'lower' : 'higher',
+          note:hrmClean(x && x.note,300) })).filter(x => x.name);
+        if (!items.length) return err(400,'Chưa có chỉ tiêu KPI nào.');
+        const period = hrmClean(b.periodLabel,60) || todayKey().slice(0,7);
+        let goal = b.id ? await rowOf('hrm_kpi_goals', b.id) : null;
+        if (goal && !['draft','rejected'].includes(goal.status))
+          return err(409,'Mục tiêu KPI đã duyệt, không sửa chỉ tiêu tại đây.');
+        if (!goal) {
+          const code = hrmClean(b.code,40) || code4('KPI');
+          const r = await dbQuery(`INSERT INTO hrm_kpi_goals
+              (code,staff_id,employee_code,staff_name,dept,bo_phan,period_label,
+               from_date,to_date,status,created_by,created_by_id,is_test,created_at,updated_at)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'draft',$10,$11,$12,$13,$13) RETURNING *`,
+            [code,target.id,target.employeeCode,target.name,target.dept,target.boPhan,period,
+             hrmDate(b.fromDate),hrmDate(b.toDate),user.name,String(user.id),isTest,nowFull()], 'nhan_vien');
+          goal = r.rows[0];
+        } else {
+          await dbQuery(`UPDATE hrm_kpi_goals SET period_label=$1,from_date=$2,to_date=$3,
+              status='draft',updated_at=$4 WHERE id=$5`,
+            [period,hrmDate(b.fromDate),hrmDate(b.toDate),nowFull(),goal.id], 'nhan_vien');
+          await dbQuery('DELETE FROM hrm_kpi_items WHERE goal_id=$1 AND is_test=$2',
+            [goal.id,isTest], 'nhan_vien');
+        }
+        for (const it of items)
+          await dbQuery(`INSERT INTO hrm_kpi_items
+              (goal_id,name,unit,target_value,weight,direction,note,is_test,created_at,updated_at)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)`,
+            [goal.id,it.name,it.unit,it.targetValue,it.weight,it.direction,it.note,isTest,nowFull()], 'nhan_vien');
+        await hrmAudit(req,user,'Lập mục tiêu/chỉ tiêu KPI','kpi-goal',goal.code,target.id,
+          {},{period,items:items.length},'',isTest);
+        return send(res,200,{ok:true,id:Number(goal.id),code:goal.code,status:'draft'});
+      }
+      if (action === 'kpi-submit' || action === 'kpi-decide' || action === 'kpi-actual'
+          || action === 'kpi-self-review' || action === 'kpi-manager-review' || action === 'kpi-finalize') {
+        const goal = await rowOf('hrm_kpi_goals', b.id || b.goalId);
+        if (!goal) return err(404,'Không tìm thấy mục tiêu KPI.');
+        const own = String(goal.staff_id) === String(user.id);
+        const mgrOf = role === 'manager' && goal.dept === user.dept;
+        if (action === 'kpi-submit') {
+          if (!own && !hrmCanManage(user) && !mgrOf) return err(403,'Chỉ nhân viên/quản lí/HCNS trình duyệt KPI này.');
+          if (!['draft','rejected'].includes(goal.status)) return err(409,'Mục tiêu KPI không ở trạng thái nháp.');
+          await dbQuery(`UPDATE hrm_kpi_goals SET status='pending_approval',updated_at=$1 WHERE id=$2`,
+            [nowFull(),goal.id], 'nhan_vien');
+          await hrmAudit(req,user,'Trình duyệt mục tiêu KPI','kpi-goal',goal.code,goal.staff_id,
+            {status:goal.status},{status:'pending_approval'},'',isTest);
+          return send(res,200,{ok:true,status:'pending_approval'});
+        }
+        if (action === 'kpi-decide') {
+          if (goal.status !== 'pending_approval') return err(409,'Mục tiêu KPI không còn chờ duyệt.');
+          if (own) return err(403,'Nhân viên không tự duyệt mục tiêu KPI của mình.');
+          if (!canApprove4 && !mgrOf && !hrmCanManage(user))
+            return err(403,'Chỉ quản lí đúng bộ phận/HCNS quản trị/Giám đốc/Admin duyệt KPI.');
+          const approve = b.approve === true;
+          if (!approve && !hrmClean(b.reason,500)) return err(400,'Từ chối mục tiêu KPI phải ghi lý do.');
+          const next = approve ? 'approved' : 'rejected';
+          await dbQuery(`UPDATE hrm_kpi_goals SET status=$1,decided_by=$2,decided_at=$3,
+              decision_reason=$4,updated_at=$3 WHERE id=$5`,
+            [next,user.name,nowFull(),hrmClean(b.reason,500),goal.id], 'nhan_vien');
+          await hrmAudit(req,user,approve ? 'Duyệt mục tiêu KPI' : 'Từ chối mục tiêu KPI',
+            'kpi-goal',goal.code,goal.staff_id,{status:goal.status},{status:next},b.reason,isTest);
+          return send(res,200,{ok:true,status:next});
+        }
+        if (!['approved','self_review','manager_review'].includes(goal.status))
+          return err(409,'KPI chưa duyệt hoặc đã chốt, không cập nhật kết quả/đánh giá.');
+        if (action === 'kpi-actual') {
+          if (!own && !hrmCanManage(user) && !mgrOf) return err(403,'Chỉ nhân viên/quản lí/HCNS cập nhật kết quả KPI.');
+          const rows = Array.isArray(b.items) ? b.items : [];
+          if (!rows.length) return err(400,'Chưa có kết quả chỉ tiêu nào.');
+          for (const x of rows)
+            await dbQuery(`UPDATE hrm_kpi_items SET actual_value=$1,updated_at=$2
+                WHERE id=$3 AND goal_id=$4 AND is_test=$5`,
+              [x.actualValue == null || x.actualValue === '' ? null : Number(x.actualValue),
+               nowFull(),Number(x.id) || 0,goal.id,isTest], 'nhan_vien');
+          await hrmAudit(req,user,'Cập nhật kết quả KPI','kpi-goal',goal.code,goal.staff_id,
+            {},{items:rows.length},'',isTest);
+          return send(res,200,{ok:true});
+        }
+        if (action === 'kpi-self-review') {
+          if (!own) return err(403,'Chỉ nhân viên tự đánh giá KPI của mình.');
+          await dbQuery(`UPDATE hrm_kpi_goals SET status='self_review',
+              self_score=$1,self_comment=$2,updated_at=$3 WHERE id=$4`,
+            [b.score == null || b.score === '' ? null : Number(b.score),
+             hrmClean(b.comment,1000),nowFull(),goal.id], 'nhan_vien');
+          await hrmAudit(req,user,'Nhân viên tự đánh giá KPI','kpi-goal',goal.code,goal.staff_id,
+            {status:goal.status},{status:'self_review',score:b.score},b.comment,isTest);
+          return send(res,200,{ok:true,status:'self_review'});
+        }
+        if (action === 'kpi-manager-review') {
+          if (own) return err(403,'Nhân viên không tự đánh giá quản lí cho KPI của mình.');
+          if (!mgrOf && !hrmCanManage(user) && !canApprove4)
+            return err(403,'Chỉ quản lí đúng bộ phận/HCNS/Giám đốc/Admin đánh giá KPI.');
+          await dbQuery(`UPDATE hrm_kpi_goals SET status='manager_review',
+              manager_score=$1,manager_comment=$2,updated_at=$3 WHERE id=$4`,
+            [b.score == null || b.score === '' ? null : Number(b.score),
+             hrmClean(b.comment,1000),nowFull(),goal.id], 'nhan_vien');
+          await hrmAudit(req,user,'Quản lí đánh giá KPI','kpi-goal',goal.code,goal.staff_id,
+            {status:goal.status},{status:'manager_review',score:b.score},b.comment,isTest);
+          return send(res,200,{ok:true,status:'manager_review'});
+        }
+        /* kpi-finalize */
+        if (!canApprove4 && !hrmCanManage(user))
+          return err(403,'Chỉ HCNS quản trị/Giám đốc/Admin chốt đánh giá KPI.');
+        const items = (await dbQuery('SELECT * FROM hrm_kpi_items WHERE goal_id=$1 AND is_test=$2',
+          [goal.id,isTest], 'nhan_vien')).rows;
+        const calc = hrmKpiScore(items.map(x => ({ targetValue:Number(x.target_value) || 0,
+          actualValue:x.actual_value == null ? null : Number(x.actual_value),
+          weight:Number(x.weight) || 0, direction:x.direction })));
+        const finalScore = b.finalScore == null || b.finalScore === ''
+          ? calc.score : Number(b.finalScore);
+        if (finalScore == null)
+          return err(400,'Chưa có kết quả chỉ tiêu để tính điểm KPI; nhập kết quả thực tế hoặc điểm chốt.');
+        await dbQuery(`UPDATE hrm_kpi_goals SET status='finalized',final_score=$1,
+            decided_by=$2,decided_at=$3,updated_at=$3 WHERE id=$4`,
+          [finalScore,user.name,nowFull(),goal.id], 'nhan_vien');
+        await hrmAudit(req,user,'Chốt đánh giá KPI','kpi-goal',goal.code,goal.staff_id,
+          {status:goal.status},{status:'finalized',finalScore,computed:calc.score},b.reason,isTest);
+        if (!isTest) await attNotify([goal.staff_name],user.name,
+          `KPI ${goal.period_label} của bạn đã chốt: ${finalScore} điểm.`).catch(() => {});
+        return send(res,200,{ok:true,status:'finalized',finalScore,computedScore:calc.score});
+      }
+      /* --- Khen thưởng / kỷ luật: hồ sơ chờ duyệt, tách người lập/duyệt --- */
+      if (action === 'recognition-create' || action === 'recognition-decide') {
+        if (action === 'recognition-create') {
+          const target = findStaff(b.staffId);
+          if (!target) return err(404,'Không tìm thấy nhân viên.');
+          if (!hrmCanManage(user) && !(role === 'manager' && target.dept === user.dept))
+            return err(403,'Chỉ quản lí đúng bộ phận/HCNS/Admin lập hồ sơ khen thưởng/kỷ luật.');
+          if (String(target.id) === String(user.id))
+            return err(403,'Không tự lập hồ sơ khen thưởng/kỷ luật cho mình.');
+          const kind = b.kind === 'discipline' ? 'discipline' : 'reward';
+          const title = hrmClean(b.title,160), reason = hrmClean(b.reason,1000);
+          if (!title || !reason) return err(400,'Chưa nhập tiêu đề/lý do khen thưởng/kỷ luật.');
+          const r = await dbQuery(`INSERT INTO hrm_recognition
+              (kind,staff_id,employee_code,staff_name,dept,bo_phan,title,reason,amount,
+               effective_date,status,created_by,created_by_id,is_test,created_at,updated_at)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending_approval',$11,$12,$13,$14,$14) RETURNING id`,
+            [kind,target.id,target.employeeCode,target.name,target.dept,target.boPhan,title,reason,
+             Math.max(0,Number(b.amount) || 0),hrmDate(b.effectiveDate) || todayKey(),
+             user.name,String(user.id),isTest,nowFull()], 'nhan_vien');
+          await hrmAudit(req,user,'Lập hồ sơ ' + HRM4_RECOGNITION_KINDS[kind],'recognition',
+            r.rows[0].id,target.id,{},{kind,title,staff:target.name},reason,isTest);
+          return send(res,200,{ok:true,id:Number(r.rows[0].id),status:'pending_approval'});
+        }
+        const rec = await rowOf('hrm_recognition', b.id);
+        if (!rec) return err(404,'Không tìm thấy hồ sơ khen thưởng/kỷ luật.');
+        if (!canApprove4) return err(403,'Chỉ Giám đốc/HCNS quản trị/Admin duyệt khen thưởng/kỷ luật.');
+        if (rec.status !== 'pending_approval') return err(409,'Hồ sơ không còn chờ duyệt.');
+        if (String(rec.created_by_id) === String(user.id))
+          return err(403,'Người lập hồ sơ không tự duyệt khen thưởng/kỷ luật.');
+        if (String(rec.staff_id) === String(user.id))
+          return err(403,'Không tự duyệt khen thưởng/kỷ luật của mình.');
+        const approve = b.approve === true;
+        if (!approve && !hrmClean(b.reason,500)) return err(400,'Từ chối hồ sơ phải ghi lý do.');
+        const next = approve ? 'approved' : 'rejected';
+        await dbQuery(`UPDATE hrm_recognition SET status=$1,decided_by=$2,decided_at=$3,
+            decision_reason=$4,updated_at=$3 WHERE id=$5 AND status='pending_approval'`,
+          [next,user.name,nowFull(),hrmClean(b.reason,500),rec.id], 'nhan_vien');
+        await hrmAudit(req,user,(approve ? 'Duyệt ' : 'Từ chối ') + HRM4_RECOGNITION_KINDS[rec.kind],
+          'recognition',rec.id,rec.staff_id,{status:rec.status},{status:next,title:rec.title},b.reason,isTest);
+        if (!isTest && approve) await attNotify([rec.staff_name],user.name,
+          `${HRM4_RECOGNITION_KINDS[rec.kind]}: ${rec.title}.`).catch(() => {});
+        return send(res,200,{ok:true,status:next});
+      }
+      /* --- Phúc lợi: cấu hình → đăng ký → duyệt --- */
+      if (action === 'benefit-save') {
+        if (!hrmCanManage(user)) return err(403,'Chỉ HCNS/Admin cấu hình phúc lợi.');
+        const name = hrmClean(b.name,160);
+        if (!name) return err(400,'Chưa nhập tên phúc lợi.');
+        const from = hrmDate(b.registerFrom), to = hrmDate(b.registerTo);
+        if (from && to && to < from) return err(400,'Thời gian đăng ký phúc lợi chưa đúng.');
+        const code = hrmClean(b.code,40) || code4('PL');
+        const r = await dbQuery(`INSERT INTO hrm_benefits
+            (code,name,description,eligibility,value_amount,capacity,register_from,register_to,
+             active,is_test,created_by,created_at,updated_by,updated_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$11,$12)
+          ON CONFLICT (code,is_test) DO UPDATE SET name=EXCLUDED.name,
+            description=EXCLUDED.description,eligibility=EXCLUDED.eligibility,
+            value_amount=EXCLUDED.value_amount,capacity=EXCLUDED.capacity,
+            register_from=EXCLUDED.register_from,register_to=EXCLUDED.register_to,
+            active=EXCLUDED.active,updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at
+          RETURNING id`,
+          [code,name,hrmClean(b.description,1000),hrmClean(b.eligibility,500),
+           Math.max(0,Number(b.valueAmount) || 0),Math.max(0,Number(b.capacity) || 0),
+           from,to,b.active !== false,isTest,user.name,nowFull()], 'nhan_vien');
+        await hrmAudit(req,user,'Cấu hình phúc lợi','benefit',code,'',{},{name,from,to},'',isTest);
+        return send(res,200,{ok:true,id:Number(r.rows[0].id),code});
+      }
+      if (action === 'benefit-register' || action === 'benefit-decide' || action === 'benefit-cancel') {
+        if (action === 'benefit-register') {
+          const ben = await rowOf('hrm_benefits', b.benefitId);
+          if (!ben) return err(404,'Không tìm thấy phúc lợi.');
+          const target = findStaff(b.staffId || user.id);
+          if (!target) return err(404,'Không tìm thấy nhân viên đăng ký phúc lợi.');
+          if (String(target.id) !== String(user.id) && !hrmCanManage(user))
+            return err(403,'Nhân viên chỉ đăng ký phúc lợi cho mình; HCNS/Admin đăng ký hộ.');
+          if (!ben.active) return err(409,'Phúc lợi đang ngừng đăng ký.');
+          const today = todayKey();
+          if (ben.register_from && today < ben.register_from)
+            return err(409,'Phúc lợi mở đăng ký từ ' + ben.register_from + '.');
+          if (ben.register_to && today > ben.register_to)
+            return err(409,'Phúc lợi đã đóng đăng ký ' + ben.register_to + '.');
+          if (Number(ben.capacity) > 0) {
+            const c = (await dbQuery(`SELECT COUNT(*) AS c FROM hrm_benefit_regs
+                WHERE benefit_id=$1 AND is_test=$2 AND status IN ('pending','approved')`,
+              [ben.id,isTest], 'nhan_vien')).rows[0];
+            if ((Number(c.c) || 0) >= Number(ben.capacity))
+              return err(409,'Phúc lợi đã đủ suất ' + ben.capacity + '.');
+          }
+          try {
+            const r = await dbQuery(`INSERT INTO hrm_benefit_regs
+                (benefit_id,staff_id,employee_code,staff_name,dept,bo_phan,status,note,
+                 is_test,created_at,updated_at)
+              VALUES ($1,$2,$3,$4,$5,$6,'pending',$7,$8,$9,$9) RETURNING id`,
+              [ben.id,target.id,target.employeeCode,target.name,target.dept,target.boPhan,
+               hrmClean(b.note,500),isTest,nowFull()], 'nhan_vien');
+            await hrmAudit(req,user,'Đăng ký phúc lợi','benefit-reg',r.rows[0].id,target.id,
+              {},{benefit:ben.name,staff:target.name},b.note,isTest);
+            return send(res,200,{ok:true,id:Number(r.rows[0].id),status:'pending'});
+          } catch (e) {
+            if (/hrm_benefit_regs_active_uidx|duplicate key/i.test(e.message || ''))
+              return err(409,'Nhân viên đã đăng ký phúc lợi này, đang chờ duyệt/đã duyệt.');
+            throw e;
+          }
+        }
+        const reg = await rowOf('hrm_benefit_regs', b.id);
+        if (!reg) return err(404,'Không tìm thấy đăng ký phúc lợi.');
+        if (action === 'benefit-cancel') {
+          if (String(reg.staff_id) !== String(user.id) && !hrmCanManage(user))
+            return err(403,'Chỉ nhân viên hoặc HCNS/Admin hủy đăng ký phúc lợi.');
+          if (reg.status !== 'pending') return err(409,'Chỉ hủy đăng ký phúc lợi đang chờ duyệt.');
+          await dbQuery(`UPDATE hrm_benefit_regs SET status='cancelled',updated_at=$1 WHERE id=$2`,
+            [nowFull(),reg.id], 'nhan_vien');
+          await hrmAudit(req,user,'Hủy đăng ký phúc lợi','benefit-reg',reg.id,reg.staff_id,
+            {status:reg.status},{status:'cancelled'},b.reason,isTest);
+          return send(res,200,{ok:true,status:'cancelled'});
+        }
+        if (!hrmCanManage(user) && role !== 'director')
+          return err(403,'Chỉ HCNS/Admin/Giám đốc duyệt đăng ký phúc lợi.');
+        if (reg.status !== 'pending') return err(409,'Đăng ký phúc lợi không còn chờ duyệt.');
+        if (String(reg.staff_id) === String(user.id) && !['system_admin','director'].includes(role))
+          return err(403,'Không tự duyệt đăng ký phúc lợi của mình.');
+        const approve = b.approve === true;
+        if (!approve && !hrmClean(b.reason,500)) return err(400,'Từ chối đăng ký phúc lợi phải ghi lý do.');
+        const next = approve ? 'approved' : 'rejected';
+        await dbQuery(`UPDATE hrm_benefit_regs SET status=$1,decided_by=$2,decided_at=$3,
+            decision_reason=$4,updated_at=$3 WHERE id=$5 AND status='pending'`,
+          [next,user.name,nowFull(),hrmClean(b.reason,500),reg.id], 'nhan_vien');
+        await hrmAudit(req,user,approve ? 'Duyệt đăng ký phúc lợi' : 'Từ chối đăng ký phúc lợi',
+          'benefit-reg',reg.id,reg.staff_id,{status:reg.status},{status:next},b.reason,isTest);
+        if (!isTest) await attNotify([reg.staff_name],user.name,
+          approve ? 'Đăng ký phúc lợi của bạn đã được duyệt.'
+            : 'Đăng ký phúc lợi của bạn bị từ chối: ' + hrmClean(b.reason,300)).catch(() => {});
+        return send(res,200,{ok:true,status:next});
+      }
+      /* --- Tài sản nâng cao: bảo trì/kiểm kê/vị trí/bảo hành --- */
+      if (action === 'asset-advanced-save' || action === 'asset-maint-create'
+          || action === 'asset-maint-done' || action === 'asset-check-create') {
+        if (!hrmCanManage(user) && role !== 'accountant')
+          return err(403,'Chỉ HCNS/Admin/Kế toán quản lí bảo trì/kiểm kê tài sản.');
+        if (action === 'asset-maint-done') {
+          const m = await rowOf('hrm_asset_maintenance', b.id);
+          if (!m) return err(404,'Không tìm thấy lịch bảo trì.');
+          if (m.status !== 'planned') return err(409,'Lịch bảo trì không còn ở trạng thái kế hoạch.');
+          const doneDate = hrmDate(b.doneDate) || todayKey();
+          await dbQuery(`UPDATE hrm_asset_maintenance SET status='done',done_date=$1,
+              cost=CASE WHEN $2>0 THEN $2 ELSE cost END,actor=$3,at_text=$4 WHERE id=$5`,
+            [doneDate,Math.max(0,Number(b.cost) || 0),user.name,nowFull(),m.id], 'nhan_vien');
+          const next = hrmDate(b.nextMaintenance);
+          if (next) await dbQuery('UPDATE hrm_assets SET next_maintenance=$1,updated_by=$2,updated_at=$3 WHERE id=$4',
+            [next,user.name,nowFull(),m.asset_id], 'nhan_vien');
+          await hrmAudit(req,user,'Hoàn thành bảo trì tài sản','asset-maintenance',m.asset_code,'',
+            {status:m.status},{status:'done',doneDate,nextMaintenance:next},b.note,isTest);
+          return send(res,200,{ok:true,status:'done'});
+        }
+        const asset = await rowOf('hrm_assets', b.assetId || b.id);
+        if (!asset) return err(404,'Không tìm thấy tài sản.');
+        if (action === 'asset-advanced-save') {
+          await dbQuery(`UPDATE hrm_assets SET
+              location=CASE WHEN $1<>'' THEN $1 ELSE location END,
+              warranty_end=CASE WHEN $2<>'' THEN $2 ELSE warranty_end END,
+              next_maintenance=CASE WHEN $3<>'' THEN $3 ELSE next_maintenance END,
+              updated_by=$4,updated_at=$5 WHERE id=$6`,
+            [hrmClean(b.location,160),hrmDate(b.warrantyEnd),hrmDate(b.nextMaintenance),
+             user.name,nowFull(),asset.id], 'nhan_vien');
+          await hrmAudit(req,user,'Cập nhật tài sản nâng cao','asset',asset.code,'',
+            {location:asset.location,warrantyEnd:asset.warranty_end,nextMaintenance:asset.next_maintenance},
+            {location:b.location,warrantyEnd:b.warrantyEnd,nextMaintenance:b.nextMaintenance},'',isTest);
+          return send(res,200,{ok:true});
+        }
+        if (action === 'asset-maint-create') {
+          const scheduled = hrmDate(b.scheduledDate);
+          if (!scheduled) return err(400,'Chưa nhập ngày bảo trì.');
+          const kind = ['maintenance','repair','inspection'].includes(b.kind) ? b.kind : 'maintenance';
+          const r = await dbQuery(`INSERT INTO hrm_asset_maintenance
+              (asset_id,asset_code,kind,scheduled_date,cost,vendor,status,note,actor,is_test,at_text)
+            VALUES ($1,$2,$3,$4,$5,$6,'planned',$7,$8,$9,$10) RETURNING id`,
+            [asset.id,asset.code,kind,scheduled,Math.max(0,Number(b.cost) || 0),
+             hrmClean(b.vendor,160),hrmClean(b.note,500),user.name,isTest,nowFull()], 'nhan_vien');
+          await dbQuery('UPDATE hrm_assets SET next_maintenance=$1,updated_by=$2,updated_at=$3 WHERE id=$4',
+            [scheduled,user.name,nowFull(),asset.id], 'nhan_vien');
+          await hrmAudit(req,user,'Lên lịch bảo trì tài sản','asset-maintenance',asset.code,'',
+            {},{kind,scheduledDate:scheduled},b.note,isTest);
+          return send(res,200,{ok:true,id:Number(r.rows[0].id),status:'planned'});
+        }
+        /* asset-check-create: kiểm kê ghi kết quả, hỏng/mất đồng bộ trạng thái tài sản. */
+        const result = ['ok','damaged','missing','mismatch'].includes(b.result) ? b.result : '';
+        if (!result) return err(400,'Kết quả kiểm kê chưa đúng.');
+        if (result !== 'ok' && !hrmClean(b.note,500))
+          return err(400,'Kiểm kê hỏng/mất/lệch phải ghi ghi chú.');
+        const checkDate = hrmDate(b.checkDate) || todayKey();
+        const r = await dbQuery(`INSERT INTO hrm_asset_checks
+            (asset_id,asset_code,check_date,result,location,note,actor,is_test,at_text)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+          [asset.id,asset.code,checkDate,result,hrmClean(b.location,160),
+           hrmClean(b.note,500),user.name,isTest,nowFull()], 'nhan_vien');
+        const nextStatus = result === 'damaged' ? 'damaged' : result === 'missing' ? 'lost' : asset.status;
+        await dbQuery(`UPDATE hrm_assets SET last_checked_at=$1,check_status=$2,status=$3,
+            location=CASE WHEN $4<>'' THEN $4 ELSE location END,
+            condition_note=CASE WHEN $5<>'' THEN $5 ELSE condition_note END,
+            updated_by=$6,updated_at=$7 WHERE id=$8`,
+          [checkDate,result,nextStatus,hrmClean(b.location,160),hrmClean(b.note,500),
+           user.name,nowFull(),asset.id], 'nhan_vien');
+        await dbQuery(`INSERT INTO hrm_asset_events
+            (asset_id,asset_code,staff_id,staff_name,action,note,actor,is_test,at_text)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [asset.id,asset.code,asset.assigned_staff_id || '',asset.assigned_name || '',
+           'Kiểm kê: ' + result,hrmClean(b.note,500),user.name,isTest,nowFull()], 'nhan_vien');
+        await hrmAudit(req,user,'Kiểm kê tài sản','asset-check',asset.code,
+          asset.assigned_staff_id || '',{status:asset.status,checkStatus:asset.check_status},
+          {result,status:nextStatus,checkDate},b.note,isTest);
+        return send(res,200,{ok:true,id:Number(r.rows[0].id),result,status:nextStatus});
+      }
+      return err(400,'Thao tác HRM đợt 4 chưa hỗ trợ.');
     }
     if (action === 'report-export') {
       return send(res,200,await hrmReportExport(req,user,b,isTest,people));
