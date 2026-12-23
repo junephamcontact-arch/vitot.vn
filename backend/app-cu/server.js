@@ -17711,11 +17711,12 @@ async function fetchShipPosOrderVisible(apiKey, shopId, orderId) {
    key đồng bộ, đọc lại kiểm chứng bằng cả hai key, thử đọc lại
    2 lượt cách nhau ngắn (POS cập nhật chậm). Chỉ verified khi
    POS thật sự ở trạng thái đích. */
-async function shipPosWriteStatusVerified(apiKey, shopId, orderId, status, extra) {
-  /* v93 June: Đã nhận đúng một lần gọi POS, không đọc cổng/đọc lại/thử lại.
-     Phí ĐVVC còn thiếu đi kèm cùng lượt ghi này. */
+async function shipPosWriteStatusVerified(apiKey, shopId, orderId, status) {
+  /* v98 June: Đã nhận chỉ gửi status bằng Key riêng của Ship,
+     đúng một lần gọi POS. partner_fee điền riêng sau khi trạng
+     thái đã ghi; lỗi phí không được làm hỏng lượt Đã nhận. */
   const written = await mcpCallTool(apiKey, 'pos_order_write',
-    { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status, ...(extra || {}) });
+    { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status });
   const data = written && written.data && typeof written.data === 'object' ? written.data : null;
   return { verified: { status, statusName: POS_STATUS_LABELS[status] || '' },
     backCard: data && Number(data.id || orderId) === Number(orderId) ? data : null, viaKey: 'ship' };
@@ -19101,10 +19102,12 @@ async function shipDvvcMarkPending({ rowId, shopId, orderId, shipId }) {
    key đồng bộ POS (posSyncCfg) sau — dùng khi key ship bị POS từ
    chối quyền ghi (đặc tả Mục 2). via ghi rõ nguồn key đã dùng
    ('ship' | 'sync') để nơi gọi đưa vào audit. */
-function shipDvvcKeyCandidates(shipId) {
+function shipDvvcKeyCandidates(shipId, shipName, apiKey) {
   /* v48 A1/key Admin đọc, key Ship ghi: ghi chú/partner/phí ĐVVC
-     chỉ bằng key riêng của Ship, không fallback key Admin/sync. */
-  const shipKey = shipPosKeyOf(shipId);
+     chỉ bằng key riêng của Ship, không fallback key Admin/sync.
+     v98: nơi gọi đã chốt đúng Key riêng của người/Ship giữ đơn thì
+     dùng đúng key đó cho lượt điền phí riêng. */
+  const shipKey = apiKey || shipPosKeyOfPerson(shipId, shipName);
   return shipKey ? [{ key: shipKey, via: 'ship' }] : [];
 }
 function shipDvvcIsPermError(e) { return /403|not enough permission/i.test(String((e && e.message) || e || '')); }
@@ -20024,8 +20027,8 @@ async function shipHistSetFeeFillResult({ rowId, shopId, orderId, shipId, status
      khớp — lượt đồng bộ trong ngày sẽ thử lại.
    - { status:'' }: POS thiếu shipping_fee → chưa kết luận được,
      nơi gọi KHÔNG ghi trạng thái (lượt sau thử lại). */
-async function shipPosFillPartnerFee({ shipId, shopId, orderId, card, rawOrder }) {
-  const keys = shipDvvcKeyCandidates(shipId);
+async function shipPosFillPartnerFee({ shipId, shipName, apiKey, shopId, orderId, card, rawOrder }) {
+  const keys = shipDvvcKeyCandidates(shipId, shipName, apiKey);
   let partnerFee = null, shippingFee = null, have = false;
   if (card) { partnerFee = shipHistNum(card.partnerFee); shippingFee = shipHistNum(card.shippingFee); have = true; }
   else if (rawOrder) { partnerFee = posMoneyOrNull(rawOrder.partner_fee); shippingFee = posMoneyOrNull(rawOrder.shipping_fee); have = true; }
@@ -20078,6 +20081,38 @@ async function shipPosFillPartnerFee({ shipId, shopId, orderId, card, rawOrder }
     }
   }
   return { status: 'failed', error: lastError, fee: null, viaKey: '' };
+}
+/* v98: partner_fee chỉ điền ở lượt riêng SAU khi POS đã ghi Đã
+   nhận. Hàm này không ném lỗi ra nơi gọi: phí lỗi/chưa khớp chỉ
+   ghi trạng thái điền phí vào sổ, không chặn/không hoàn Đã nhận. */
+async function shipFillPartnerFeeAfterReceived98({ shipId, shipName, apiKey, shopId, orderId, card, row }) {
+  try {
+    /* Đáp ghi trạng thái có thể là đơn thô POS (partner_fee/
+       shipping_fee) hoặc thẻ app (partnerFee/shippingFee). Thiếu
+       số phí trong thẻ thì bỏ thẻ để lượt điền phí tự đọc POS
+       bằng Key riêng của Ship, không kết luận hụt. */
+    const rawCard = card && (card.partner_fee !== undefined || card.shipping_fee !== undefined)
+      && card.partnerFee === undefined && card.shippingFee === undefined;
+    const knownShippingFee = rawCard ? posMoneyOrNull(card.shipping_fee)
+      : (card ? shipHistNum(card.shippingFee) : null);
+    const feeInput = knownShippingFee === null ? {}
+      : rawCard ? { rawOrder: card } : { card };
+    const ff = await shipPosFillPartnerFee({ shipId, shipName, apiKey, shopId, orderId, ...feeInput });
+    if (ff && ff.status) {
+      await shipHistSetFeeFillResult({ rowId: row && row.id, shopId, orderId, shipId,
+        status: ff.status, error: ff.error, fee: ff.fee });
+    }
+    if (row && ff && ff.fee !== null && ff.fee !== undefined) {
+      await shipReconcileUpsert({ ...row, partner_fee: Number(ff.fee) }, POS_ST_RECEIVED).catch(() => {});
+    }
+    return ff;
+  } catch (e) {
+    try {
+      await shipHistSetFeeFillResult({ rowId: row && row.id, shopId, orderId, shipId,
+        status: 'failed', error: shipPosErrMsg(e).slice(0, 200), fee: null });
+    } catch {}
+    return { status: 'failed', error: shipPosErrMsg(e), fee: null, viaKey: '' };
+  }
 }
 /* QUÉT THỬ LẠI ĐIỀN PHÍ SHIP ở cuối mỗi lượt ĐỒNG BỘ POS nền:
    các dòng CÓ KẾT QUẢ HÔM NAY ở kết quả ĐÃ NHẬN (trạng thái POS
@@ -37981,12 +38016,12 @@ async function adminRevFlows(tk) {
           } catch {}
         }
         if (!shipId) { skipped.push({ orderId, reason: 'chưa có Ship giữ đơn' }); return; }
-        if (!shipPosKeyOf(shipId)) { skipped.push({ orderId, reason: 'Chưa có Key POS, liên hệ quản lí.', code: 'SHIP_POS_KEY_REQUIRED' }); return; }
-        const gate = await shipClaimResultGateLive(held || { shipId, shipName }, { apiKey: shipPosKeyOf(shipId), shopId, orderId, user: { id: shipId, name: shipName } });
+        if (!shipPosKeyOfPerson(shipId, shipName)) { skipped.push({ orderId, reason: 'Chưa có Key POS, liên hệ quản lí.', code: 'SHIP_POS_KEY_REQUIRED' }); return; }
+        const gate = await shipClaimResultGateLive(held || { shipId, shipName }, { apiKey: shipPosKeyOfPerson(shipId, shipName), shopId, orderId, user: { id: shipId, name: shipName } });
         if (gate) { skipped.push({ orderId, reason: gate.error, code: gate.code, posStatus: gate.posStatus }); return; }
         card = (held && held.__posCard72) || cachedShipPoolCard(shopId, orderId) || shipBackgroundOrders90.get(orderId) || { id: orderId, status: POS_ST_SHIPPED };
-        const feeExtra = Number(card.shippingFee) > 0 && !(Number(card.partnerFee) > 0) ? { partner_fee: Number(card.shippingFee) } : null;
-        const wr = await shipPosWriteStatusVerified(shipPosKeyOf(shipId), shopId, orderId, POS_ST_RECEIVED, feeExtra);
+        const shipApiKey = shipPosKeyOfPerson(shipId, shipName);
+        const wr = await shipPosWriteStatusVerified(shipApiKey, shopId, orderId, POS_ST_RECEIVED);
         const at = new Date().toISOString();
         const [row] = await Promise.all([
           shipHistRecordConfirm({ shopId, orderId, shipId, shipName, at, card: wr.backCard || card, heldClaim: held, geo: null }),
@@ -37994,11 +38029,13 @@ async function adminRevFlows(tk) {
         ]);
         shipOutcomeRemember(shopId, orderId, shipId);
         if (row) await shipReconcileUpsert(row, POS_ST_RECEIVED).catch(() => {});
+        /* v98: phí điền riêng sau Đã nhận, không chờ/không chặn kết quả loạt. */
+        shipFillPartnerFeeAfterReceived98({ shipId, shipName, apiKey: shipApiKey, shopId, orderId, card: wr.backCard || card, row }).catch(() => {});
         delete claims[shipPosClaimKey(shopId, orderId)];
         audit(req, user, 'Ship POS — Admin xác nhận một loạt Đã gửi hàng', `Đơn ${orderId} (shop ${shopId}): ${shipName} Đã nhận, June/Admin xác nhận loạt · POS đã Đã nhận trực tiếp bằng Key Ship`);
         done.push({ orderId, shipName, verified: true, recorded: true, posPending: false });
       } catch (e) {
-        skipped.push({ orderId, reason: String(e && e.message || 'chưa xác nhận được').slice(0, 160) });
+        skipped.push({ orderId, reason: shipPosWriteErrMsg(e).slice(0, 240) });
       } finally { ocGuard.release(); }
     }));
     return send(res, 200, { ok: true, done, skipped, doneCount: done.length, skippedCount: skipped.length });
@@ -38101,8 +38138,7 @@ async function adminRevFlows(tk) {
          (Vận đơn thao tác trên POS, ship khác…) rơi xuống nhánh
          lỗi trạng thái như cũ. */
       if (!held) return send(res, 409, { error: 'Đơn chưa được bạn giữ — giữ đơn trước khi xác nhận.' });
-      const feeExtra = Number(cur.shippingFee) > 0 && !(Number(cur.partnerFee) > 0) ? { partner_fee: Number(cur.shippingFee) } : null;
-      const wr = await shipPosWriteStatusVerified(apiKey, shopId, orderId, POS_ST_RECEIVED, feeExtra);
+      const wr = await shipPosWriteStatusVerified(apiKey, shopId, orderId, POS_ST_RECEIVED);
       let verified = wr.verified, backCard = wr.backCard;
       if (!verified)
         return send(res, 409, { error: 'Chưa ghi được kết quả, thử lại.', code: 'POS_WRITE_UNVERIFIED', posStatus: POS_ST_SHIPPED });
@@ -38135,6 +38171,10 @@ async function adminRevFlows(tk) {
         ]);
         if (tail.some(j => j.status === 'rejected')) ledgerPending = true;
       }
+      /* v98: partner_fee điền riêng sau khi POS + sổ Đã nhận xong;
+         không chờ lượt phí và lỗi phí không chặn đáp Đã nhận. */
+      shipFillPartnerFeeAfterReceived98({ shipId: user.id, shipName: user.name, apiKey, shopId, orderId,
+        card: backCard || cur, row: confRow }).catch(() => {});
       posDownClear();
       audit(req, user, 'Ship POS — xác nhận đã nhận', `Đơn ${orderId} (shop ${shopId}): trạng thái ${fromStatus} → Đã nhận (${POS_ST_RECEIVED}) · một lần gọi POS · người bấm trong app: ${user.name} · POS ghi bằng key POS riêng của ship${photoRef ? ' · Ảnh giao hàng: ' + photoRef.url : ''}`);
       /* v23 ví COD một lần: khóa kết quả theo đơn + sổ dedupe +
@@ -38148,7 +38188,8 @@ async function adminRevFlows(tk) {
       /* v18: lỗi kết nối POS → 502 ngắn, không ghi nhận ngoại tuyến. */
       if (isPosConnError(e)) {
         posDownMark();
-        return send(res, 502, { error: 'Chưa ghi được POS, thử lại sau.', code: 'POS_WRITE_FAILED' });
+        audit(req, user, 'Ship POS — xác nhận thất bại', `Đơn ${orderId}: ${e.message}`);
+        return send(res, 502, { error: shipPosWriteErrMsg(e), code: 'POS_WRITE_FAILED' });
       }
       /* NHAT_KY giữ chi tiết lỗi gốc của Pancake; ship chỉ thấy bản dịch
          thân thiện (shipPosErrMsg) — không lộ JSON thô (.51). */
