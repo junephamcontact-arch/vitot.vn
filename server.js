@@ -2859,16 +2859,16 @@ async function neonStaffWrite(action, rec, body) {
         [target.legacy_id, key]).catch(() => []);
     }
     const rows = await neonQuery(c,
-      `DELETE FROM staff WHERE legacy_id=$1
-       RETURNING legacy_id, full_name, dept`,
+      `UPDATE staff SET status='Đã nghỉ', pin=''
+       WHERE legacy_id=$1 RETURNING legacy_id, full_name, dept`,
       [target.legacy_id]);
     const remain = await neonQuery(c,
       `SELECT count(*)::int AS n FROM staff
        WHERE full_name=$1 AND dept=$2 AND legacy_id<>$3
          AND deleted_at IS NULL AND COALESCE(status,'') NOT ILIKE '%đã xóa%'`,
       [target.full_name, target.dept, target.legacy_id]);
-    return { source:'neon-nhanvien', hardDeleted:rows.length > 0,
-      softDeleted:rows.length > 0,
+    return { source:'neon-nhanvien', resigned:rows.length > 0,
+      hardDeleted:false, softDeleted:rows.length > 0, status:'Đã nghỉ',
       deleted:rows.length, legacyId:target.legacy_id,
       sourceId:target.legacy_id,
       remainingDuplicates:Number(remain[0] && remain[0].n) || 0 };
@@ -5827,20 +5827,26 @@ async function handleWorkflow(req,res,url){
              &&!(neon&&(neon.hardDeleted||neon.softDeleted))
              &&!workflowFound)
             bad(404,'Không thấy đúng dòng nhân sự này trong database để xóa. Tải lại Nhân sự rồi thử lại.');
-          /* Xóa hẳn khỏi workflow Neon Nhân viên: gỡ bản ghi, không
-             giữ dòng đã xóa; nhật ký wfLog/connAudit giữ retention. */
-          const rec={id:targetId,name:targetName,dept:targetDept,
-            hardDeleted:true};
-          w.staff=w.staff.filter(x=>!hrSamePerson(x,{...body,id:targetId}));
+          /* v47: giữ hồ sơ workflow, chuyển Đã nghỉ; chỉ tài khoản
+             đăng nhập bị xóa ở backend/Neon phía trên. */
+          let rec=w.staff.find(x=>hrSamePerson(x,{...body,id:targetId}));
+          if(!rec){rec={id:targetId,name:targetName,dept:targetDept,
+            sourceId:staffSourceIdOf(body),legacyId:staffSourceIdOf(body),
+            role:hrCleanText(body.role,80),phone:hrCleanText(body.phone,30),
+            history:[]};w.staff.unshift(rec);}
+          rec.status='Đã nghỉ';rec.employmentStatus='Đã nghỉ';
+          rec.active=false;rec.resignedAt=now;rec.resignedBy=user.name;
+          rec.resignReason=reason;delete rec.deleted;
+          touch(rec,'staff-delete',reason);
           wfLog(w,user,'staff-delete',
-            'Xóa nhân viên '+targetName,
-            staffDeptLabel(targetDept)+' · '+reason);
-          connAudit(user,'Xóa nhân viên',null,
+            'Nhân viên Đã nghỉ '+targetName,
+            staffDeptLabel(targetDept)+' · '+reason+' · giữ hồ sơ/lịch sử, xóa tài khoản đăng nhập');
+          connAudit(user,'Nhân viên Đã nghỉ',null,
             targetName+' · '+staffDeptLabel(targetDept)+' · '+reason);
           const storage=await connSaveAndWait();
           legacyStaffCache={at:0,rows:null};
           clearDataCache();
-          return sendJson(req,res,200,{ok:true,hardDeleted:true,softDeleted:true,
+          return sendJson(req,res,200,{ok:true,resigned:true,hardDeleted:false,softDeleted:true,status:'Đã nghỉ',
             record:rec,backend,backendError:backendError||undefined,
             neon,storage,...wfPublic(w,user,data)});
         }
@@ -7443,7 +7449,7 @@ async function mergeLegacyStaff(req, sess, datasets) {
         contractEnd:String(x.contractEnd || base.contractEnd || ''),
         doc:String(x.doc || base.doc || ''),
         docDue:String(x.docDue || base.docDue || ''),
-        status:x.active === false ? 'Nghỉ việc' : 'Đang làm',
+        status:x.active === false ? 'Đã nghỉ' : 'Đang làm',
         pinStatus:String(x.pinStatus || base.pinStatus || 'Chưa đặt'),
         keyStatus:hasKey ? 'Đã cài' : (base.keyStatus || 'Chưa cài'),
         keyHint:hasKey ? String(x.posKey.keyHint || '').slice(-4) : '',

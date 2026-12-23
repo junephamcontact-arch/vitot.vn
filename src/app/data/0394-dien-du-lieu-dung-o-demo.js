@@ -262,7 +262,9 @@
     people.forEach(function(r){
       if(r.keyHint)state.keyLast[deptKey(r.dept)+"|"+r.name]=String(r.keyHint).slice(-4);
     });
-    state.staffList=people.map(function(r){
+    state.staffList=people.filter(function(r){
+      return !/nghỉ|nghi/i.test(String(r.status||r.employmentStatus||""));
+    }).map(function(r){
       return {name:r.name,role:r.role||deptLabel(deptKey(r.dept)),
         dept:deptKey(r.dept)};
     });
@@ -288,10 +290,12 @@
         workTime:r.workTime||"",baseSalary:num(r.baseSalary),
         status:r.status||"",
         employmentStatus:/nghỉ|nghi/i.test(String(r.status||r.employmentStatus||""))
-          ?"Nghỉ việc":"Đang làm"};
+          ?"Đã nghỉ":"Đang làm"};
     });
     function names(dept){return people.filter(function(r){
-      return deptKey(r.dept)===dept;}).map(function(r){return r.name;});}
+      return deptKey(r.dept)===dept
+        &&!/nghỉ|nghi/i.test(String(r.status||r.employmentStatus||""));
+      }).map(function(r){return r.name;});}
     /* Payload nhân sự thiếu một bộ phận không xóa danh sách cũ. */
     try{ var saleNames=names("sale");
       if(saleNames.length||!SALE9.length)
@@ -1910,26 +1914,27 @@
     var dup=(state.ktRoster||[]).filter(function(x){
       return x.name===person.name&&x.dept===person.dept;}).length;
     var busy=false;
-    openModal("Xóa nhân sự · "+person.name,
+    openModal("Chuyển Đã nghỉ · "+person.name,
       deptLabel(person.dept)+" · "+person.role+" · "+(person.employmentStatus||person.status||"Đang làm"),
       '<p class="report-note">Xác nhận xóa <b>'+esc(person.name)+'</b> thuộc bộ phận <b>'
-      +esc(deptLabel(person.dept))+'</b>. Nhân viên này sẽ bị xóa hẳn khỏi Neon Nhân viên '
-      +'cùng phiên đăng nhập, thiết bị và PIN tạm liên quan; không đăng nhập lại được. '
-      +'Nhật ký thao tác vẫn giữ theo thời hạn lưu trữ.</p>'
+      +esc(deptLabel(person.dept))+'</b> sang trạng thái <b>Đã nghỉ</b>. '
+      +'Hồ sơ nghiệp vụ, lịch sử công, lương và nhật ký vẫn được giữ để Admin/HCNS tra cứu; '
+      +'chỉ xóa tài khoản đăng nhập gồm PIN, phiên đăng nhập, thiết bị và PIN tạm. '
+      +'Nhân viên Đã nghỉ không đăng nhập được và không hiện trong lịch/chấm công hiện hành.</p>'
       +(dup>1?'<p class="report-note">Đang có '+dup+' dòng trùng tên + bộ phận. '
         +'Chỉ đúng dòng đang bấm mới bị xóa, các dòng còn lại giữ nguyên.</p>':"")
-      +'<div class="field" data-field="deleteReason"><label>Lý do xóa</label>'
+      +'<div class="field" data-field="deleteReason"><label>Lý do nghỉ</label>'
       +'<textarea id="staffDeleteReason" rows="3" placeholder="Ví dụ: Dòng trùng Phạm Nhật, giữ dòng còn lại"></textarea></div>'
       +'<p class="report-note" id="staffDeleteNote">Thao tác được ghi nhật ký người xóa, thời gian và lý do.</p>'
       +'<div class="pin-row"><button type="button" class="btn gray sm" id="staffDeleteCancel">'
       +'<span class="btn-label">Hủy</span></button>'
       +'<button type="button" class="btn danger sm" id="staffDeleteConfirm">'
-      +ic("trash","sm")+'<span class="btn-label">Xóa nhân sự</span></button></div>',"",null);
+      +ic("trash","sm")+'<span class="btn-label">Chuyển Đã nghỉ</span></button></div>',"",null);
     $("staffDeleteCancel").addEventListener("click",function(){closeModal();});
     $("staffDeleteConfirm").addEventListener("click",function(){
       if(busy)return; busy=true;
       var btn=$("staffDeleteConfirm"),note=$("staffDeleteNote");
-      btn.disabled=true; btn.querySelector(".btn-label").textContent="Đang xóa…";
+      btn.disabled=true; btn.querySelector(".btn-label").textContent="Đang chuyển…";
       var reason=String(($("staffDeleteReason")||{}).value||"").trim()
         ||(dup>1?"Xóa dòng nhân sự trùng":"Nhân sự không còn sử dụng");
       window.vitotApiFetch("/api/workflow",{action:"staff-delete",confirm:true,
@@ -1937,7 +1942,7 @@
         dept:person.dept,role:person.role,phone:person.phone||"",reason:reason})
       .then(function(j){
         closeModal();
-        state.ktRoster=(state.ktRoster||[]).filter(function(x){return x!==person;});
+        person.status="Đã nghỉ";person.employmentStatus="Đã nghỉ";
         state.staffList=(state.staffList||[]).filter(function(x){
           return !(x.name===person.name&&x.dept===person.dept&&dup<=1);});
         if(dup<=1){
@@ -1953,12 +1958,12 @@
           state.ktOpen["nhan-su"]="";
         if(typeof renderNav==="function")renderNav();
         renderScreen({preserve:true});
-        toast("ok","Đã xóa "+person.name+" · "+deptLabel(person.dept)
-          +" khỏi Neon Nhân viên");
+        toast("ok","Đã chuyển "+person.name+" · "+deptLabel(person.dept)
+          +" sang Đã nghỉ, hồ sơ vẫn giữ");
         window.vitotReloadData("people");
       }).catch(function(e){
         busy=false; btn.disabled=false;
-        btn.querySelector(".btn-label").textContent="Xóa nhân sự";
+        btn.querySelector(".btn-label").textContent="Chuyển Đã nghỉ";
         if(note)note.textContent="Chưa xóa được: "+(e.message||e);
         toast("err","Chưa xóa được nhân sự: "+(e.message||e));
       });

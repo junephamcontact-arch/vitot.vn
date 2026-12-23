@@ -34656,12 +34656,12 @@ async function adminRevFlows(tk) {
     } catch (e) { return send(res, 400, { error: e.message }); }
   }
 
-  /* v45 (June chốt 21:31 22/12/2026): xóa nhân viên là XÓA HẲN
-     bản ghi staff khỏi Neon Nhân viên, kèm phiên/thiết bị/PIN tạm
-     liên quan. Chỉ Admin/HCNS hoặc tài khoản được cấp Thao tác
-     Cài đặt — Nhân sự. Nhật ký thao tác giữ theo retention,
-     không đụng dữ liệu bộ phận khác. Đường /delete-soft giữ tên
-     cũ để client cũ không vỡ, hành vi nay là xóa hẳn. */
+  /* v47 (June chốt 23/12/2026): nhân viên nghỉ chuyển trạng thái
+     Đã nghỉ, GIỮ hồ sơ nghiệp vụ/lịch sử công/lương/nhật ký trong
+     Neon Nhân viên; chỉ xóa tài khoản đăng nhập: PIN, phiên,
+     thiết bị, PIN tạm. Đã nghỉ không đăng nhập, không hiện lịch/
+     chấm công hiện hành (mọi danh sách hiện hành lọc s.active),
+     Admin/HCNS vẫn tra cứu hồ sơ. Đường /delete-soft giữ tên cũ. */
   if (p === '/api/staff/delete-soft' && method === 'POST') {
     const actor = needUser(req, res); if (!actor) return;
     const actorAdminRole = actor.dept === 'quantri'
@@ -34720,19 +34720,20 @@ async function adminRevFlows(tk) {
       }
       if (exChanged) await saveDeviceExtras(ex);
       const del = await dbQuery(
-        'DELETE FROM staff WHERE legacy_id=$1 RETURNING legacy_id',
+        `UPDATE staff SET status='Đã nghỉ', pin=''
+         WHERE legacy_id=$1 RETURNING legacy_id`,
         [target.id]);
       if (!del.rows.length)
         return send(res, 404, { error: 'Không còn dòng nhân sự này trong Neon Nhân viên.' });
       pinFails.delete(target.id);
       await pgLoadStaff();
-      audit(req, actor, 'Xóa nhân viên',
-        `${target.name} · ${target.boPhan} · ${reason} · đã xóa hẳn khỏi Neon Nhân viên, giữ nhật ký theo retention`);
+      audit(req, actor, 'Nhân viên Đã nghỉ',
+        `${target.name} · ${target.boPhan} · ${reason} · chuyển Đã nghỉ, giữ hồ sơ/lịch sử công/lương/nhật ký, đã xóa tài khoản/phiên/thiết bị/PIN tạm`);
       const remainingDuplicates = state.staff.filter(s =>
         s.id !== target.id && s.name === target.name
         && s.boPhan === target.boPhan
         && !/đã xóa|deleted/i.test(String(s.status || ''))).length;
-      return send(res, 200, { ok:true, hardDeleted:true, softDeleted:true,
+      return send(res, 200, { ok:true, resigned:true, hardDeleted:false, softDeleted:true, status:'Đã nghỉ',
         id:target.id, name:target.name, boPhan:target.boPhan,
         killedSessions:killed,
         deletedDevices:Number(devDel.rowCount) || 0,
