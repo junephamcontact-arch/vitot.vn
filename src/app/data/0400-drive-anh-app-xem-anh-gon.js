@@ -351,6 +351,11 @@
         items.push({kind:"weigh",fileId:l.photoFileId||"",
           src:l.photo||"",photoUrl:l.photoUrl||"",
           label:(l.prod||"")+(l.kg?" · "+l.kg+" kg":"")});
+      if(l.backupPhotoFileId||l.backupPhoto||l.backupPhotoUrl)
+        items.push({kind:"weigh",fileId:l.backupPhotoFileId||"",
+          src:l.backupPhoto||"",photoUrl:l.backupPhotoUrl||"",
+          label:(l.prod||"")+" · ảnh dự phòng"
+            +(l.backupPhotoBy?" · "+l.backupPhotoBy:"")});
     });
     if(!items.length&&t&&(t.photoFileId||t.photo||t.photoUrl))
       items.push({kind:"weigh",fileId:t.photoFileId||"",
@@ -490,7 +495,7 @@
     /* v47 June: ảnh Ship chụp xong mở 4 nút ngay, tải nền riêng
        ở 0426. Handler chung không tải trùng, không hiện khay
        Đang lưu/Chưa lưu được bắt Ship xác nhận lưu ảnh. */
-    if(/^(vtShipProof(Capture|Upload)Input|proof(Capture|Upload)Input|billCaptureInput|billUploadInput)$/.test(input.id||""))return;
+    if(/^(vtShipProof(Capture|Upload)Input|proof(Capture|Upload)Input|billCaptureInput|billUploadInput|vtWeighBackupInput)$/.test(input.id||""))return; /* v54: ảnh dự phòng phiếu cân tải riêng ở 0461, gắn đúng dòng */
     var kind=detectKind(input);
     var title=(document.getElementById("modalTitle")||{}).textContent||"";
     var ref=(title.match(/[A-Z]{2,}-[\w-]+|\d{5,}/)||[])[0]||"";

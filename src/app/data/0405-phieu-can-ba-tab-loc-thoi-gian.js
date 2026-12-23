@@ -216,6 +216,11 @@
     else if(pend.length)
       acts=actBtn(["Cân + chụp ảnh","form:weigh-do",t.id,
           "primary","camera"],true)
+        +actBtn(["Chụp ảnh dự phòng","weigh-backup-photo",
+          t.id+"|"+t.lines.indexOf(pend[0]),"tinted","camera"],true)
+        +(pend[0].backupPhotoFileId
+          ?actBtn(["Xem ảnh dự phòng","weigh-photo",t.id,
+            "gray","img"],true):"")
         +actBtn(["Báo hết hàng","weigh-out",t.id+"|"+t.lines.indexOf(pend[0]),
           "danger-tinted","alert"],true);
     else if(het.length)

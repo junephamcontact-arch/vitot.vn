@@ -213,6 +213,10 @@
         if(l.recall<2) acts.push(actBtn(["Gọi lại cân",
           "weigh-recall",t.id+"|"+i,"gray","refresh"],true));
       }else if(l.st==="cho"){
+        acts.push(actBtn(["Chụp ảnh dự phòng","weigh-backup-photo",
+          t.id+"|"+i,"tinted","camera"],true));
+        if(l.backupPhotoFileId) acts.push(actBtn(
+          ["Xem ảnh dự phòng","weigh-photo",t.id,"gray","img"],true));
         acts.push(actBtn(["Hủy lấy","weigh-cancel-take",
           t.id+"|"+i,"danger-tinted","x"],true));
       }else if(l.st==="het"){
@@ -259,6 +263,9 @@
           +(l.cancelledBy?" · "+l.cancelledBy:""));
         if(l.recall) meta.push("Gọi lại cân "+l.recall+"/2 lần");
         var photo=l.photo||l.photoUrl||"";
+        var backupPhoto=l.backupPhoto||l.backupPhotoUrl||"";
+        if(l.backupPhotoBy) meta.push("Ảnh dự phòng: "
+          +l.backupPhotoBy+(l.backupPhotoAt?" · "+l.backupPhotoAt:""));
         return '<div class="weigh-tline st-'+escHtml(l.st)+'">'
           +'<div class="weigh-tline-top"><b>'+escHtml(l.prod)+'</b>'
           +(code?' <span class="vt451-code">'+escHtml(code)
@@ -280,6 +287,15 @@
             +'cursor:pointer"><img class="vt451-photo" src="'
             +escHtml(photo)+'" alt="Ảnh cân '+escHtml(l.prod)
             +'" loading="lazy"></button></div>':"")
+          +(backupPhoto&&backupPhoto!==photo
+            ?'<div style="margin-top:6px">'
+            +'<button type="button" data-act="weigh-photo"'
+            +' data-arg="'+escHtml(t.id)+'"'
+            +' aria-label="Xem ảnh dự phòng '+escHtml(l.prod)+'"'
+            +' style="padding:0;border:0;background:none;'
+            +'cursor:pointer"><img class="vt451-photo" src="'
+            +escHtml(backupPhoto)+'" alt="Ảnh dự phòng '
+            +escHtml(l.prod)+'" loading="lazy"></button></div>':"")
           +(meta.length?'<div class="weigh-tline-meta">'
             +escHtml(meta.join(" · "))+'</div>':"")
           +weighLineActsHTML(t,l,i,mine)+'</div>';
