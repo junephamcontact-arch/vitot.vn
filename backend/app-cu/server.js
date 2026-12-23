@@ -1418,7 +1418,9 @@ const SHIP_HISTORY_PG_DDL = [
   /* .75 A3: hai nhánh OR theo ended_date/unclaimed_date của
      vandonRowsForRange có index riêng khi sổ lớn dần. */
   `CREATE INDEX IF NOT EXISTS ship_order_history_ended_date_idx ON ship_order_history (ended_date)`,
-  `CREATE INDEX IF NOT EXISTS ship_order_history_unclaimed_date_idx ON ship_order_history (unclaimed_date)`
+  `CREATE INDEX IF NOT EXISTS ship_order_history_unclaimed_date_idx ON ship_order_history (unclaimed_date)`,
+  `CREATE INDEX IF NOT EXISTS ship_order_history_confirmed_ship_idx ON ship_order_history (ship_confirmed_date, ship_id)`,
+  `CREATE INDEX IF NOT EXISTS ship_order_history_claimed_ship_idx ON ship_order_history (claimed_date, ship_id)`
 ];
 let shipHistorySchemaReady = false, shipHistorySchemaFlight = null;
 async function dbEnsureShipHistorySchema() {
@@ -9688,7 +9690,7 @@ async function shipCodReconciliation(rangeIn, shipId) {
     const args = [range.from, range.to]; let shipWhere = '';
     if (shipId) { args.push(String(shipId)); shipWhere = ' AND ship_id = $3'; }
     const hist = shipHistMergeDupRows((await dbQuery(
-      `SELECT * FROM ship_order_history
+      `SELECT ${SHIP_HIST_PUB_COLS} FROM ship_order_history
         WHERE unclaimed_at = ''${shipWhere}
           AND ((ship_confirmed_date >= $1 AND ship_confirmed_date <= $2)
             OR (ended_date >= $1 AND ended_date <= $2 AND pos_status IN (3, 16)))
@@ -20034,6 +20036,11 @@ function shipHistRange(url) {
   if (!shipHistValidDate(from) || !shipHistValidDate(to) || from > to) return null;
   return shipCodClampRange(from, to); /* v191: lọc Ship/COD tối đa 7 ngày */
 }
+/* v62: sổ Ship chỉ là bản ghi đo lường/ghi POS — đọc đúng cột
+   payload dùng, không SELECT * kéo geo/marketer/hàng chờ thừa qua
+   Neon mỗi lượt Giám sát/chi tiết. Cột gồm đủ shipHistPub +
+   trạng thái/kết quả/khử trùng, giữ nguyên số liệu hiển thị. */
+const SHIP_HIST_PUB_COLS = 'id, shop_id, pos_order_id, ship_id, ship_name, customer_name, customer_phone, address, sale_creator_name, tracking_code, claimed_at, claimed_date, hold_from_status, picked_at, picked_date, claim_method, proof_photo_id, proof_file_id, proof_at, proof_date, ship_confirmed_at, ship_confirmed_date, vandon_confirmed_at, vandon_confirmed_date, vandon_confirmed_by_id, vandon_confirmed_by_name, pos_note_recorded_at, pos_note_recorded_date, pos_note_recorded_by_id, pos_note_recorded_by_name, pos_dvvc_status, pos_dvvc_at, pos_dvvc_error, pos_shipnote_status, pos_shipnote_at, pos_shipnote_error, pos_shipnote_line, pos_queue_status, pos_queue_outcome_status, pos_queue_at, pos_queue_done_at, pos_queue_conflict_reason, unclaimed_at, unclaimed_date, unclaimed_by_name, ended_at, ended_date, end_reason, pos_status, pos_status_name, cod, shipping_fee, partner_fee, cod_paid_flag, cod_refreshed_at, pos_feefill_status, pos_feefill_at, pos_feefill_error, source, claim_geo, confirm_geo, end_geo';
 async function shipHistRowsInRange(from, to) {
   await shipHistEnsureReady();
   /* v2.201226.8: Giám sát Ship đếm Đang giữ gồm lượt giữ từ
@@ -20041,7 +20048,7 @@ async function shipHistRowsInRange(from, to) {
      có sự kiện trong kỳ -> số 14 mà chi tiết trống. Kéo thêm
      mọi dòng đang giữ hoạt động, khớp nguồn đếm. */
   const rows = (await dbQuery(
-    `SELECT * FROM ship_order_history
+    `SELECT ${SHIP_HIST_PUB_COLS} FROM ship_order_history
       WHERE (claimed_date >= $1 AND claimed_date <= $2)
          OR (ship_confirmed_date >= $1 AND ship_confirmed_date <= $2)
          OR (vandon_confirmed_date >= $1 AND vandon_confirmed_date <= $2)
@@ -20054,7 +20061,19 @@ async function shipHistRowsInRange(from, to) {
   rows.sort((a, b) => latest(b).localeCompare(latest(a)) || Number(b.id) - Number(a.id));
   return shipHistMergeDupRows(rows); /* v176 */
 }
+let shipHistShipsCache = { at: 0, list: null, flight: null };
 async function shipHistShipsList() {
+  /* v62: danh sách Ship đổi hiếm — đệm RAM 60 giây + một lượt
+     bay chung, bỏ quét DISTINCT toàn sổ mỗi lượt overview/lịch sử. */
+  if (shipHistShipsCache.list && Date.now() - shipHistShipsCache.at < 60000)
+    return shipHistShipsCache.list;
+  if (shipHistShipsCache.flight) return shipHistShipsCache.flight;
+  shipHistShipsCache.flight = shipHistShipsListNow()
+    .then(list => { shipHistShipsCache = { at: Date.now(), list, flight: null }; return list; })
+    .catch(e => { shipHistShipsCache.flight = null; throw e; });
+  return shipHistShipsCache.flight;
+}
+async function shipHistShipsListNow() {
   const byId = new Map();
   for (const s of state.staff || []) {
     if (s.active && s.dept === 'ship') byId.set(s.id, { id: s.id, name: s.name });
@@ -20177,13 +20196,24 @@ function vandonRowMatchesQ(r, q, qDigits) {
    kéo về, dù không còn sự kiện nào nằm trong kỳ (trước .69 các
    dòng này bị bỏ sót khi xem kỳ quá khứ: đã kết thúc ở hiện tại
    nên mệnh đề "đang hoạt động" không còn khớp). */
+const vandonRowsFlights = new Map();
 async function vandonRowsForRange(from, to, opts) {
+  /* v62: Admin + Vận đơn mở Giám sát cùng lúc chỉ một lượt truy
+     vấn Neon dùng chung (gộp lượt đang bay, không đệm số cũ). */
+  const flightKey = from + '|' + to + '|' + (opts && opts.overview ? 'ov' : 'dt');
+  if (vandonRowsFlights.has(flightKey)) return vandonRowsFlights.get(flightKey);
+  const flight = vandonRowsForRangeNow(from, to, opts)
+    .finally(() => { if (vandonRowsFlights.get(flightKey) === flight) vandonRowsFlights.delete(flightKey); });
+  vandonRowsFlights.set(flightKey, flight);
+  return flight;
+}
+async function vandonRowsForRangeNow(from, to, opts) {
   await shipHistEnsureReady();
   /* v184: tổng quan chỉ lấy cột cần cho aggregate/lọc/ẩn test,
      không SELECT * (geo/ảnh/ghi chú dài) qua Neon mỗi lượt mở. */
   const cols = opts && opts.overview
     ? 'id, shop_id, pos_order_id, ship_id, ship_name, claimed_at, claimed_date, picked_at, proof_at, ship_confirmed_at, ship_confirmed_date, ended_at, ended_date, unclaimed_at, unclaimed_date, vandon_confirmed_at, pos_status, cod, shipping_fee, partner_fee, source, claim_method, pos_shipnote_status, pos_shipnote_line, tracking_code, customer_name, customer_phone, address, end_reason'
-    : '*';
+    : SHIP_HIST_PUB_COLS; /* v62 chi tiết/xuất cũng chỉ cột payload */
   return (await dbQuery(
     `SELECT ${cols} FROM ship_order_history
       WHERE (claimed_date >= $1 AND claimed_date <= $2)
@@ -20517,7 +20547,10 @@ async function shipHistPurgeOldRows() {
   const rows = (await dbQuery(
     `SELECT id, claimed_date, ship_confirmed_date, vandon_confirmed_date, unclaimed_date, ended_date FROM ship_order_history
       WHERE COALESCE(pos_queue_status, '') NOT IN ('pending', 'conflict')
-        AND NOT (claimed_at <> '' AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = '')`, null, 'ship')).rows;
+        AND NOT (claimed_at <> '' AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = '')
+        AND claimed_date < $1 AND ship_confirmed_date < $1
+        AND vandon_confirmed_date < $1 AND unclaimed_date < $1
+        AND ended_date < $1`, [win.from], 'ship')).rows; /* v62 lọc ứng viên xóa ngay ở DB, không kéo toàn sổ đã kết thúc về RAM */
   const lastDate = r => [r.ended_date, r.unclaimed_date, r.vandon_confirmed_date, r.ship_confirmed_date, r.claimed_date].map(x => String(x || '')).sort().pop() || '';
   const ids = rows.filter(r => { const d = lastDate(r); return !!d && d < win.from; })
     .map(r => Number(r.id)).filter(n => Number.isInteger(n) && n > 0);
@@ -34375,22 +34408,10 @@ async function adminRevFlows(tk) {
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     if (page > totalPages) page = totalPages;
     const pageRows = pubs.slice((page - 1) * pageSize, page * pageSize);
-    if (date === today) {
-      for (const c of Object.values(shipPosClaims())) {
-        await shipClaimLegacyStage(c);
-        for (const r of histRows) {
-          if (Number(r.shop_id) === Number(c.shopId) && Number(r.pos_order_id) === Number(c.orderId) && String(r.ship_id) === String(c.shipId)
-            && !r.ship_confirmed_at && !r.unclaimed_at && !r.ended_at) {
-            if (c.holdFromStatus !== null && c.holdFromStatus !== undefined) r.hold_from_status = Number(c.holdFromStatus);
-            if (String(c.pickedAt || '')) { r.picked_at = String(c.pickedAt); r.picked_date = isoToBkkDateKey(c.pickedAt); }
-            r.claim_method = shipClaimMethod(c);
-            if (c.proofPhotoId != null) r.proof_photo_id = Number(c.proofPhotoId);
-            if (String(c.proofFileId || '')) r.proof_file_id = String(c.proofFileId);
-            if (String(c.proofAt || '')) { r.proof_at = String(c.proofAt); r.proof_date = isoToBkkDateKey(c.proofAt); }
-          }
-        }
-      }
-    }
+    /* v62: gỡ khối chết copy từ màn Ship đang giữ (date/today/
+       histRows không tồn tại ở endpoint này) — trước đây mỗi lượt
+       lịch sử ném ReferenceError, Giám sát gọi 2 API lịch sử đều
+       hỏng và tốn đường truyền vô ích. */
     let ships = [];
     try { ships = await shipHistShipsList(); } catch (e) { console.error('[ship-history] đọc danh sách ship lỗi:', e.message); }
     return send(res, 200, { ok: true, dbReady: true, from: range.from, to: range.to, rows: pageRows, total, page, pageSize, totalPages, ships });
@@ -34405,10 +34426,10 @@ async function adminRevFlows(tk) {
     try {
       await shipHistEnsureReady();
       rows = (await dbQuery(
-        `SELECT * FROM ship_order_history
+        `SELECT ship_id, ship_name, claimed_date, ship_confirmed_date, unclaimed_at, vandon_confirmed_at, pos_status, cod, shipping_fee, partner_fee FROM ship_order_history
           WHERE (claimed_date >= $1 AND claimed_date <= $2)
              OR (ship_confirmed_date >= $1 AND ship_confirmed_date <= $2)`,
-        [range.from, range.to])).rows;
+        [range.from, range.to])).rows; /* v62 chỉ cột tổng hợp */
     } catch (e) { console.error('[ship-history] đọc số liệu app lỗi:', e.message); return send(res, 500, { error: 'Không đọc được số liệu từng ship từ app: ' + e.message }); }
     const byShip = new Map();
     const bucket = r => {

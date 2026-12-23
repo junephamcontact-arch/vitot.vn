@@ -920,6 +920,10 @@
     if(!viewerKind()||!authed())return;
     if(!e.target||!e.target.closest)return;
     if(e.target.closest("[data-ship-tab]")){
+      /* v62: chuyển tab vẽ ngay từ đệm; SSE đang nối + hồ vừa nạp
+         <30 giây thì không gọi thêm lượt hồ (delta tự đẩy thay đổi). */
+      if(window.__vtShipSseOk&&window.__vtShipPoolLoaded
+          &&Date.now()-lastLoadAt<30000)return;
       setTimeout(function(){load(false);},50);return;
     }
     /* Chỉ nạp tươi khi màn đích là màn Ship/Vận đơn/Admin-Ship:
