@@ -1,5 +1,5 @@
 "use strict";
-/* v2.221226.55 — ẢNH DỰ PHÒNG PHIẾU CÂN + MÃ CÂN ĐIỀN TAY
+/* v2.221226.55/65 — ẢNH DỰ PHÒNG PHIẾU CÂN + MÃ CÂN ĐIỀN TAY
    (June đính chính 23/12/2026).
    Ấn "Chụp ảnh dự phòng" hiện ô điền mã cân bằng tay trước;
    không tự sinh mã, trống mã không mở camera. Mã ghi rõ lên
@@ -274,7 +274,67 @@
     input.addEventListener("input",function(){err.textContent="";});
     setTimeout(function(){input.focus();},30);
   }
+  function deleteCode(ctx){
+    var key=ctx.t.id+"|"+ctx.l.lineId+"|delete-code";
+    if(busy[key])return;
+    var code=normalizeCode(ctx.l.backupPhotoCode);
+    if(!code){toast("err","Dòng cân này không còn mã cân để xóa");return;}
+    if(typeof openModal!=="function"){
+      toast("err","Chưa mở được hộp xác nhận, tải lại rồi thử lại");return;}
+    openModal("Xóa mã cân "+code+"?",
+      "Phiếu "+ctx.t.id+" · "+ctx.l.prod
+      +". Chỉ xóa mã cân trên phiếu; không xóa phiếu, ảnh, số kg hay trạng thái. Lịch sử vẫn giữ mã đã xóa, người xóa, thời gian và lý do.",
+      (typeof fieldHTML==="function"
+        ?fieldHTML(["reason","Lý do xóa mã cân","textarea","",
+          "Ví dụ: điền nhầm mã cân",1])
+        :'<label>Lý do xóa mã cân<textarea id="f_reason" rows="3" '
+          +'style="box-sizing:border-box;width:100%;margin-top:7px;'
+          +'padding:10px;border:1px solid #b9c9bc;border-radius:10px">'
+          +'</textarea></label>'),
+      "Xóa mã cân",function(){
+        var reason="";
+        if(typeof readForm==="function"){
+          var v=readForm([["reason","Lý do","textarea","","",1]]);
+          if(!v){toast("err","Chưa nhập lý do xóa mã cân");return;}
+          reason=String(v.reason||"").trim();
+        }else{
+          var inp=document.getElementById("f_reason");
+          reason=String(inp&&inp.value||"").trim();
+        }
+        if(!reason){toast("err","Chưa nhập lý do xóa mã cân");return;}
+        if(busy[key])return;
+        busy[key]=1;
+        window.vitotApiFetch(
+          "/api/legacy/weigh/line/backup-code/delete",
+          {lineId:ctx.l.lineId,code:code,reason:reason})
+          .then(function(j){
+            ctx.l.backupPhotoCode="";
+            if(typeof closeModal==="function")closeModal();
+            toast("ok","Đã xóa mã cân "
+              +((j&&j.deletedCode)||code)+" · phiếu "+ctx.t.id);
+            if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();
+            if(typeof renderPreservingScroll==="function")
+              renderPreservingScroll();
+            else if(typeof renderScreen==="function")
+              renderScreen({preserve:true});
+          })
+          .catch(function(e){
+            toast("err",(e&&e.message)
+              ||"Chưa xóa được mã cân, thử lại");
+          })
+          .then(function(){delete busy[key];});
+      });
+  }
   document.addEventListener("click",function(e){
+    var delBtn=e.target.closest
+      &&e.target.closest('[data-act="weigh-backup-code-delete"]');
+    if(delBtn){
+      e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+      var delCtx=ticketLine(delBtn.getAttribute("data-arg"));
+      if(!delCtx.t||!delCtx.l||!delCtx.l.lineId){
+        toast("err","Chưa thấy dòng cân này, tải lại rồi thử lại");return;}
+      deleteCode(delCtx);return;
+    }
     var btn=e.target.closest
       &&e.target.closest('[data-act="weigh-backup-photo"]');
     if(!btn)return;
@@ -289,5 +349,5 @@
     if(document.hidden)stopCam();});
   window.__vt461Test={ticketLine:ticketLine,
     normalizeCode:normalizeCode,validCode:validCode,
-    fileCode:fileCode,drawCode:drawCode,stampFile:stampFile};
+    fileCode:fileCode,drawCode:drawCode,stampFile:stampFile,deleteCode:deleteCode};
 })();

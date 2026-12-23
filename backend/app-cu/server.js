@@ -30891,6 +30891,44 @@ async function adminRevFlows(tk) {
     audit(req, user, 'Cân hàng — ảnh dự phòng', `${l.req_code} · ${l.product_name} · mã cân ${manualCode} · không quét kg`);
     return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl, backupPhotoCode: manualCode, backupPhotoBy: user.name, backupPhotoAt: atText, status: l.status, qty: l.qty == null ? null : Number(l.qty) });
   }
+  if (p === '/api/weigh/line/backup-code/delete' && method === 'POST') {
+    /* v2.221226.65: Kho/Admin xóa riêng mã cân điền tay trên
+       phiếu cân. Chỉ làm rỗng backup_photo_code; không xóa phiếu,
+       dòng, ảnh dự phòng, kg hay trạng thái. Bắt xác nhận ở giao
+       diện + lý do; lịch sử weigh_events/audit giữ mã đã xóa,
+       phiếu, người xóa, thời gian và lý do. */
+    if (!needAct(req, res, 'weigh')) return;
+    if (user.dept !== 'kho' && !isAdmin(user))
+      return send(res, 403, { error: 'Chỉ Kho hoặc Admin mới xóa được mã cân.' });
+    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
+    const b = await readBody(req);
+    const reason = String(b.reason || '').trim().replace(/\s+/g, ' ').slice(0, 300);
+    if (!reason) return send(res, 400, { error: 'Nhập lý do xóa mã cân.' });
+    const expectedCode = String(b.code || b.backupPhotoCode || '').trim().replace(/\s+/g, ' ').slice(0, 64);
+    await dbEnsureWeighSchema();
+    const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
+    if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
+    if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
+    if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
+    const deletedCode = String(l.backup_photo_code || '').trim();
+    if (!deletedCode) return send(res, 409, { error: 'Dòng cân này không còn mã cân để xóa.', code: 'WEIGH_CODE_EMPTY' });
+    if (expectedCode && expectedCode !== deletedCode)
+      return send(res, 409, { error: 'Mã cân vừa thay đổi — tải lại phiếu rồi thử lại.', code: 'WEIGH_CODE_CHANGED' });
+    const upd = await dbQuery(
+      "UPDATE weigh_lines SET backup_photo_code='' WHERE id=$1 AND backup_photo_code=$2 RETURNING id",
+      [l.id, l.backup_photo_code]);
+    if (!upd.rows.length)
+      return send(res, 409, { error: 'Mã cân vừa thay đổi — tải lại phiếu rồi thử lại.', code: 'WEIGH_CODE_CHANGED' });
+    const atText = nowText();
+    await weighEvent(l.req_code, l.id, 'Xóa mã cân', user,
+      `${l.product_name} · mã cân đã xóa ${deletedCode} · lý do: ${reason}`);
+    audit(req, user, 'Cân hàng — xóa mã cân',
+      `${l.req_code} · ${l.product_name} · mã cân đã xóa ${deletedCode} · ${atText} · lý do: ${reason}`);
+    return send(res, 200, { ok: true, lineId: l.id, ticketCode: l.req_code,
+      deletedCode, deletedBy: user.name, deletedAt: atText, reason,
+      backupPhotoCode: '', status: l.status,
+      qty: l.qty == null ? null : Number(l.qty) });
+  }
   if (p === '/api/weigh/line/out' && method === 'POST') {
     if (!needAct(req, res, 'weigh')) return;
     if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới báo hết hàng.' });

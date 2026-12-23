@@ -267,6 +267,12 @@
         if(l.backupPhotoBy||l.backupPhotoCode) meta.push("Ảnh dự phòng: "
           +(l.backupPhotoCode?"mã cân "+l.backupPhotoCode+" · ":"")
           +l.backupPhotoBy+(l.backupPhotoAt?" · "+l.backupPhotoAt:""));
+        var canDeleteWeighCode=!!l.backupPhotoCode
+          &&(me().dept==="kho"||me().dept==="admin"||isAdmin());
+        var deleteWeighCodeBtn=canDeleteWeighCode
+          ?'<div class="weigh-tline-acts">'
+            +actBtn(["Xóa mã cân","weigh-backup-code-delete",
+              t.id+"|"+i,"danger-tinted","x"],true)+'</div>':"";
         return '<div class="weigh-tline st-'+escHtml(l.st)+'">'
           +'<div class="weigh-tline-top"><b>'+escHtml(l.prod)+'</b>'
           +(code?' <span class="vt451-code">'+escHtml(code)
@@ -299,7 +305,7 @@
             +escHtml(l.prod)+'" loading="lazy"></button></div>':"")
           +(meta.length?'<div class="weigh-tline-meta">'
             +escHtml(meta.join(" · "))+'</div>':"")
-          +weighLineActsHTML(t,l,i,mine)+'</div>';
+          +deleteWeighCodeBtn+weighLineActsHTML(t,l,i,mine)+'</div>';
       }).join("");
       return '<article class="weigh-ticket '
         +(typeof weighTicketClass==="function"
