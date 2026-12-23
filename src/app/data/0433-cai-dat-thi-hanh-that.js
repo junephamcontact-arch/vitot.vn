@@ -284,7 +284,9 @@
         state.pinHealth=res[0].pinHealth;
       if(res[1]&&Array.isArray(res[1].rows))
         state.devices=mapDevices(res[1]);
-      if(res[2]&&Array.isArray(res[2].users))
+      /* v56: lượt nạp Cài đặt về muộn không ghi đè danh sách
+         online tươi hơn của màn Nhân viên đang làm. */
+      if(res[2]&&Array.isArray(res[2].users)&&isSettingsScreen())
         state.onlineUsers=mapPresence(res[2]);
       if(res[3])applySettingsPayload(res[3]);
       var sig=JSON.stringify([state.pinRequests,state.pinStorage||null,

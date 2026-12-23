@@ -27019,6 +27019,44 @@ async function api(req, res, url) {
     await neonFlushMetrics().catch(() => {});
     return send(res, 200, { ok:true, pending:neonBuckets.size });
   }
+  /* v56: phiên thật cho màn Nhân viên đang làm (Admin-HCNS).
+     Trước đây màn chỉ dựa heartbeat RAM lớp ngoài (TTL 75 giây,
+     tab ẩn/mobile đóng băng timer là mất dấu) nên nhân viên đang
+     đăng nhập, phiên Neon Nhân viên còn hạn vẫn không hiện.
+     Endpoint nội bộ này trả phiên còn hạn + hoạt động trong hạn
+     tự đăng xuất (tắt tự đăng xuất thì cửa sổ online 30 phút),
+     lớp ngoài gộp với heartbeat để có màn/đang làm. Chỉ secret
+     nội bộ + loopback; không token/PIN. Đọc Map sessions đã nạp
+     từ Neon Nhân viên, không truy vấn Neon mỗi lượt xem. */
+  if (p === '/api/internal/presence-sessions' && method === 'POST') {
+    const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
+    const given = String(req.headers['x-vitot-internal'] || '');
+    const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
+    if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
+    const now = Date.now();
+    const windowMs = sessionIdleMs() || 30 * 60 * 1000;
+    const byStaff = new Map();
+    for (const v of sessions.values()) {
+      const rec = sessionRec(v);
+      if (!rec || rec.expiresAt <= now) continue;
+      if (rec.lastActivityAt + windowMs <= now) continue;
+      const staff = state.staff.find(s => s.id === rec.staffId && s.active);
+      if (!staff) continue;
+      const old = byStaff.get(staff.id);
+      if (!old || rec.lastActivityAt > old.lastActivityAt) {
+        byStaff.set(staff.id, {
+          user: publicUser(staff),
+          lastActivityAt: rec.lastActivityAt,
+          firstSeenAt: old ? Math.min(old.firstSeenAt, rec.createdAt) : rec.createdAt,
+          sessions: (old ? old.sessions : 0) + 1
+        });
+      } else {
+        old.sessions += 1;
+        old.firstSeenAt = Math.min(old.firstSeenAt, rec.createdAt);
+      }
+    }
+    return send(res, 200, { ok: true, users: [...byStaff.values()], windowMs, serverTime: now });
+  }
   if (p === '/api/internal/device-policy' && method === 'POST') {
     const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
     const given = String(req.headers['x-vitot-internal'] || '');

@@ -1105,7 +1105,10 @@
               return (sid&&(x.sourceId===sid||x.legacyId===sid||x.id===sid))
                 ||(x.name===d.name&&deptKey(x.dept)===deptKey(d.dept)
                   &&(!d.role||!x.role||x.role===d.role));});};
-          ["ktRoster","staffList","salePeople","onlineUsers"].forEach(function(k){
+          /* v56: onlineUsers là trạng thái phiên thật máy chủ,
+             không lọc theo bia mộ snapshot (trùng tên/bộ phận với
+             hồ sơ đã xóa là người đang online bị ẩn oan). */
+          ["ktRoster","staffList","salePeople"].forEach(function(k){
             if(Array.isArray(state[k]))state[k]=state[k].filter(function(x){return !isDeleted(x);});});
           deletedStaff.forEach(function(d){
             if(state.devices)delete state.devices[d.name];

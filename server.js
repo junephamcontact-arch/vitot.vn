@@ -1401,6 +1401,71 @@ async function presenceUser(req, sess) {
   if (!user) presenceSessions.delete(presenceKey(sess));
   return user;
 }
+/* v56: gộp heartbeat RAM với phiên thật Neon Nhân viên (qua
+   backend nội bộ, đệm 10 giây + single-flight, không kéo Neon
+   mỗi lượt Admin mở màn). Heartbeat cho màn/đang làm tươi;
+   phiên thật cứu người tab ẩn/mobile đóng băng timer, máy chủ
+   vừa khởi động lại, hoặc heartbeat đứt mà phiên còn hạn. */
+let presenceSessionCache = { at: 0, users: [] };
+let presenceSessionInflight = null;
+async function backendPresenceUsers(req) {
+  if (Date.now() - presenceSessionCache.at < 10000)
+    return presenceSessionCache.users;
+  if (presenceSessionInflight) return presenceSessionInflight;
+  presenceSessionInflight = (async () => {
+    try {
+      const up = await upstream(req, 'POST',
+        '/api/internal/presence-sessions', {}, null,
+        { 'X-Vitot-Internal': INTERNAL_SYNC_SECRET });
+      if (up.status !== 200 || !up.json || !Array.isArray(up.json.users))
+        return presenceSessionCache.users;
+      const users = [];
+      for (const row of up.json.users) {
+        const user = mapUser(row && row.user);
+        if (!user || !user.name) continue;
+        users.push({
+          id: user.id || (user.name + '|' + user.dept),
+          name: user.name,
+          dept: user.dept,
+          deptLabel: PRESENCE_DEPT_LABELS[user.dept]
+            || user.deptLabel || user.boPhan || user.dept,
+          role: user.role || '',
+          screen: '', doing: 'Đang dùng app',
+          firstSeenAt: Number(row.firstSeenAt) || Number(row.lastActivityAt) || Date.now(),
+          lastSeenAt: Number(row.lastActivityAt) || Date.now(),
+          sessions: Math.max(1, Number(row.sessions) || 1),
+          source: 'session'
+        });
+      }
+      presenceSessionCache = { at: Date.now(), users };
+      return users;
+    } catch { return presenceSessionCache.users; }
+    finally { presenceSessionInflight = null; }
+  })();
+  return presenceSessionInflight;
+}
+function mergePresenceUsers(heartbeatUsers, sessionUsers) {
+  const byId = new Map();
+  for (const u of sessionUsers || []) byId.set(String(u.id), { ...u });
+  for (const u of heartbeatUsers || []) {
+    const key = String(u.id);
+    const old = byId.get(key);
+    if (!old) { byId.set(key, { ...u, source: 'heartbeat' }); continue; }
+    byId.set(key, {
+      ...old, ...u,
+      dept: u.dept || old.dept,
+      deptLabel: u.deptLabel || old.deptLabel,
+      screen: u.screen || old.screen,
+      doing: u.doing || old.doing,
+      firstSeenAt: Math.min(old.firstSeenAt || u.firstSeenAt, u.firstSeenAt || old.firstSeenAt),
+      lastSeenAt: Math.max(old.lastSeenAt || 0, u.lastSeenAt || 0),
+      sessions: Math.max(old.sessions || 1, u.sessions || 1),
+      source: 'both'
+    });
+  }
+  return [...byId.values()].sort((a, b) =>
+    b.lastSeenAt - a.lastSeenAt || a.name.localeCompare(b.name, 'vi'));
+}
 function onlinePresenceUsers() {
   const now = Date.now();
   prunePresence(now);
@@ -1597,7 +1662,8 @@ async function handleAuth(req, res, url) {
     if (!isAdminLike(user) && user.dept !== 'hcns')
       return sendJson(req, res, 403, { error: 'Chỉ Admin/HCNS xem được nhân viên đang online.' });
     touchPresence(sess, user, { dept: user.dept, screen: 'nhan-vien-dang-lam', doing: 'Nhân viên đang làm' });
-    const users = onlinePresenceUsers();
+    const users = mergePresenceUsers(onlinePresenceUsers(),
+      await backendPresenceUsers(req));
     return sendJson(req, res, 200, {
       ok: true, users, count: users.length,
       ttlSeconds: PRESENCE_TTL_MS / 1000, serverTime: Date.now()

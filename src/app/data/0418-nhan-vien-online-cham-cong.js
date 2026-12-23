@@ -42,7 +42,7 @@
     /* v40: tab ẩn dừng heartbeat (Admin thấy lastSeen cũ dần,
        đúng là không đang dùng); hiện tab/focus dedupe 15s,
        không bắn 3 lượt visibility+focus+pageshow cùng lúc. */
-    if(document.hidden)return;
+    if(document.hidden&&!force)return; /* v56: ẩn tab vẫn cho một lượt force báo dấu cuối */
     var now=Date.now();
     if(force&&lastBeat&&now-lastBeat<15000)return;
     /* Realtime đang nối: heartbeat giãn 18s -> 30s, vẫn dưới nửa
@@ -61,21 +61,27 @@
     return Math.round(sec/60)+" phút trước";
   }
   function deptCat(dept){
-    return dept==="vandon"?"vandon":dept||"all";
+    /* v56: khóa bộ phận thật phải khớp chip lọc — Kế toán tổng
+       hợp (ketoan-th) vào chip Kế toán, Giám đốc vào chip Admin,
+       không bị lọc mất khi June chọn chip bộ phận. */
+    if(dept==="ketoan-th")return "ketoan";
+    if(dept==="giamdoc")return "admin";
+    return dept||"all";
   }
   function fetchOnline(force){
     if(document.hidden)return;
     if(!canSeeOnline()||presenceState.loading)return;
     var now=Date.now();
-    /* 0435 chưa có scope online nên chỉ giãn nhẹ 8s -> 25s khi
-       realtime nối (heartbeat người khác cũng 18-30s mới đổi);
-       đứt realtime về 8s như cũ. */
-    if(!force&&now-lastFetch<(realtimeOn()?25000:8000))return;
+    /* v56: màn đang mở chỉ kéo tối đa 8 giây/lượt bất kể
+       realtime (payload nhỏ, không Neon) — trước đây giãn 25s
+       nên nhân viên vừa vào/ra hiện chậm, June tưởng không hiện. */
+    if(!force&&now-lastFetch<8000)return;
     lastFetch=now; presenceState.loading=true;
     apiJson("/api/auth/presence").then(function(j){
       if(!j||!Array.isArray(j.users))throw new Error("Chưa tải được trạng thái online");
       var prevOnlineSig=JSON.stringify((state.onlineUsers||[]).map(
-        function(u){return [u.name,u.dept,u.doing,u.sessions];}));
+        function(u){return [u.name,u.dept,u.doing,u.sessions,
+          Math.floor((u.lastSeenAt||0)/30000)];}));
       state.onlineUsers=j.users.map(function(u){
         return {
           name:u.name||"Nhân viên",
@@ -92,7 +98,8 @@
       presenceState.at=Date.now();
       presenceState.changed=prevOnlineSig!==JSON.stringify(
         state.onlineUsers.map(function(u){
-          return [u.name,u.dept,u.doing,u.sessions];}));
+          return [u.name,u.dept,u.doing,u.sessions,
+            Math.floor((u.lastSeenAt||0)/30000)];}));
     }).catch(function(e){
       presenceState.status="error"; presenceState.changed=true;
       presenceState.error=e&&e.message?e.message:"Chưa tải được trạng thái online";
@@ -198,6 +205,12 @@
   document.addEventListener("visibilitychange",function(){
     if(!document.hidden){heartbeat(true);
       if(state.screen==="nhan-vien-dang-lam")fetchOnline(true);}
+    else{
+      /* v56: báo dấu cuối ngay khi ẩn tab (một lượt), sau đó
+         phiên thật phía máy chủ giữ người này trong danh sách
+         tới hết hạn hoạt động — không biến mất sau 75 giây. */
+      lastBeat=0; heartbeat(true);
+    }
   });
   window.addEventListener("focus",function(){heartbeat(true);});
   window.addEventListener("pageshow",function(){heartbeat(true);});
