@@ -1145,8 +1145,9 @@ function workQueue(dept){
     add(3,"Nhập hàng nhiều dòng, cân kg trừ bì","","Nhập hàng",
       "nhap-hang");
   }else if(dept==="vandon"){
-    var un=(typeof orderStats==="function")?orderStats().unassigned:0;
-    var choShip=(typeof shipPool==="function")?shipPool("cho").length:0;
+    var st81=(typeof orderStats==="function")?orderStats():{};
+    var un=st81.assignableCho||0;
+    var choShip=st81.commonCho||0;
     add(1,"Đơn CHỜ CHUYỂN HÀNG chưa gán ship",un+" đơn",
       "Điều phối","dieu-phoi");
     add(1,"Hồ đơn chờ chuyển hàng",choShip+" đơn","Điều phối",

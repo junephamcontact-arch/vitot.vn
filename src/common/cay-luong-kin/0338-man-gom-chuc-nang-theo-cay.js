@@ -620,17 +620,17 @@ var DEPT_HOME={
       ["Đối soát trừ kho","doi-soat"]]
   },
   vandon:{
-    metrics:function(){return [
-      ["box","Chưa gán ship",
-        ((typeof orderStats==="function")
-          ?orderStats().unassigned:0)+" <small>đơn</small>",
-        "warn"],
-      ["truck","Đã gửi hàng",SNAP.daGui+" <small>đơn</small>"],
+    metrics:function(){
+      /* v81 overview một nguồn assignable/common/state.orders:
+         chưa gán gồm dispatch-only, hồ chung chỉ không ghi chú. */
+      var st=(typeof orderStats==="function")?orderStats():{};
+      return [
+      ["box","Chưa gán ship",(st.unassigned||0)+" <small>đơn</small>","warn"],
+      ["truck","Hồ chung Ship",(st.common||0)+" <small>đơn</small>"],
       ["wallet","COD chưa thu",
         fmtMoney(SNAP.codDeliveredUnpaid),"warn"],
       ["route","Ship nhà","5 <small>ship</small>"],
-      ["check","Đã xác nhận chờ Kho",SNAP.xacNhan
-        +" <small>đơn</small>"]
+      ["check","Đã gửi hàng",SNAP.daGui+" <small>đơn</small>"]
     ];},
     viec:[["Điều phối đơn","Gán ship nhà","dieu-phoi"],
       ["Giám sát ship","Đơn đang giao","giam-sat-ship"],

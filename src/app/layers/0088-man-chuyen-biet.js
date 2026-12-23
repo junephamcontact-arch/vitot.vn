@@ -87,6 +87,32 @@ function shipMonVisible(){
     });
   });
 }
+/* v81 tìm Giám sát cùng nguồn state.orders với Vận đơn: đơn chưa
+   gán/hồ chung/dispatch-only/blocked (vd 252622) chưa có dòng
+   lịch sử theo Ship vẫn tìm thấy, không trả 0. */
+function shipMonPoolSearchHTML(){
+  var q=String(state.shipMon.query||"").trim();
+  if(!q||typeof dispatchSearchOrders!=="function")return "";
+  var hits=dispatchSearchOrders(q);
+  if(!hits.length)return "";
+  var rows=hits.map(function(o){
+    var where=o.ship?("Đã gán "+o.ship)
+      :o.assignable===false?"Chưa gán · không gán Ship nhà"
+      :o.dispatchOnly?"Chưa gán · ẩn hồ chung (có ghi chú)"
+      :"Chưa gán · hồ chung Ship";
+    return '<tr data-search="'+esc(o.code+" "+o.cust+" "+o.phone+" "+o.addr+" "+where)+'">'
+      +'<td data-label="Đơn"><b>'+esc(o.code)+'</b><span class="dt-sub">'+esc(stageLabel(o))+'</span></td>'
+      +'<td data-label="Khách">'+esc(o.cust||"—")
+      +(o.phone?'<span class="dt-sub">'+esc(o.phone)+'</span>':"")+'</td>'
+      +'<td data-label="Địa chỉ">'+esc(o.addr||"—")+'</td>'
+      +'<td data-label="Điều phối">'+esc(where)+'</td>'
+      +'<td data-label="COD">'+esc(fmtMoney(o.cod||0))+'</td></tr>';
+  }).join("");
+  return '<div class="sm-card sm-table-wrap"><div class="panel-head" style="margin-bottom:6px">'
+    +'<h3>Đơn đang điều phối khớp tìm kiếm</h3>'+pill(hits.length+" đơn","green")+'</div>'
+    +'<table class="sm-table"><thead><tr><th>Đơn</th><th>Khách</th><th>Địa chỉ</th>'
+    +'<th>Điều phối</th><th>COD</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+}
 CUSTOM.shipMonitor=function(sc){
   var rows=shipMonVisible();
   var tot={}; SHIP_MON_COLS.forEach(function(c){tot[c[0]]=0;});
@@ -106,6 +132,7 @@ CUSTOM.shipMonitor=function(sc){
     +'<button type="button" class="btn gray" data-act="ship-mon-search">'+ic("search")+'Tìm</button></div></div>';
   h+=snapSummaryHTML();
   if(sc&&sc.adminView) h+='<p class="admin-note"><b>Snapshot 15/12 20:34</b> là số chốt ở hàng trên. Bảng theo từng ship chưa có trong snapshot nên chỉ để xem bố cục giám sát, không cộng vào COD snapshot.</p>';
+  h+=shipMonPoolSearchHTML();
   h+='<div class="sm-stats">'
     +[[tot.total,"Tổng đơn"],[tot.received,"Đã giao"],[notDone,"Chưa thành công"],
       [fmtMoney(tot.cod),"COD thu hộ thành công"],[fmtMoney(tot.fee),"Phí book thực tế"]]
@@ -121,7 +148,7 @@ CUSTOM.shipMonitor=function(sc){
     +SHIP_MON_COLS.map(function(c){return '<th>'+esc(c[1])+'</th>';}).join("")
     +'</tr></thead><tbody>';
   if(!rows.length){
-    h+='<tr><td class="ship-name" data-label="">Không tìm thấy ship / đơn nào khớp</td></tr>';
+    h+='<tr><td class="ship-name" data-label="">Chưa có dòng theo Ship khớp — xem đơn đang điều phối ở trên</td></tr>';
   }else{
     rows.forEach(function(r){
       h+='<tr><td class="ship-name" data-label="">'+esc(r.name)+'</td>'

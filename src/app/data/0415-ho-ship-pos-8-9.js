@@ -42,13 +42,23 @@
   function syncShipSnap(){
     try{
       var orders=state.orders||[];
-      /* v79 hồ chung không gồm dispatch-only của Vận đơn. */
-      SNAP.dangDong=orders.filter(function(o){
-        return o.stage==="dong"&&!o.ship&&!o.dispatchOnly;}).length;
-      SNAP.choChuyen=orders.filter(function(o){
-        return o.stage==="cho"&&!o.ship&&!o.dispatchOnly;}).length;
-      SNAP.assignable=orders.filter(function(o){
-        return o.assignable&&!o.ship;}).length;
+      /* v81 một nguồn state.orders: assignable (chưa gán) và
+         common (hồ chung) đếm cùng vandonPoolStats với Vận đơn. */
+      if(typeof vandonPoolStats==="function"){
+        var pool81=vandonPoolStats();
+        SNAP.dangDong=pool81.commonDong;
+        SNAP.choChuyen=pool81.commonCho;
+        SNAP.assignable=pool81.unassigned;
+        SNAP.common=pool81.common.length;
+        SNAP.blocked=pool81.blockedCount;
+      }else{
+        SNAP.dangDong=orders.filter(function(o){
+          return o.stage==="dong"&&!o.ship&&!o.dispatchOnly;}).length;
+        SNAP.choChuyen=orders.filter(function(o){
+          return o.stage==="cho"&&!o.ship&&!o.dispatchOnly;}).length;
+        SNAP.assignable=orders.filter(function(o){
+          return o.assignable&&!o.ship;}).length;
+      }
       SNAP.daGui=orders.filter(function(o){
         return o.stage==="sent"&&o.ship;}).length;
       SNAP.shipMine=orders.filter(function(o){

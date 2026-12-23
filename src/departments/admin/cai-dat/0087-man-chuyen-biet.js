@@ -91,7 +91,7 @@ function adminDeptBlocks(){
      note:"Kho vận hành độc lập kiểm soát hàng hóa và số lượng dưới kho: tồn kho, phiếu cân, nhập / xuất / kiểm / chế biến và đối soát trừ kho. Cần xử lí tôm sú hết hàng, lệch tồn cua thịt Y8 và "+suggWait.length+" đề xuất nhập chờ duyệt của "+suggWait.map(function(g){return g.by;}).filter(function(n,i,a){return a.indexOf(n)===i;}).join(", ")+"."},
     {key:"giao-hang",screen:"bo-phan-giao-hang",group:2,title:"Giao hàng",icon:"truck",color:"blue",
      status:(st.unassigned||st.sentCod)?"warn":"ok",statusTxt:(st.unassigned||st.sentCod)?"Cần chú ý":"Ổn",
-     metrics:[["Đang đóng hàng",SNAP.dangDong+" đơn","Pipeline FOOD từ 13/12"],["Chờ chuyển hàng",SNAP.choChuyen+" đơn","Chờ Vận đơn điều phối Ship"],
+     metrics:[["Đang đóng hàng",st.dong+" đơn","Hồ chung Ship · chưa gán "+st.assignableDong+" đơn"],["Chờ chuyển hàng",st.cho+" đơn","Hồ chung Ship · chưa gán "+st.assignableCho+" đơn"],
               ["Đã thu tiền",fmtMoney(SNAP.collected),SNAP.collectedOrders+" đơn đã thu"],["Đơn đã hủy",SNAP.canceled+" đơn","Trong ngày snapshot"]],
      hl:["Đối soát COD trước 22:00","Mở Vận đơn · Ship để xử lí đơn và COD trong ngày"],
      note:"Pipeline FOOD từ 13/12: "+SNAP.moi+" Mới, "+SNAP.xacNhan+" Đã xác nhận chờ Kho đóng hàng, không còn Đang đóng hàng/Chờ chuyển hàng, "+SNAP.daGui+" Đã gửi hàng. COD chưa thu "+fmtMoney(SNAP.codUnpaidToday)+" — chốt trước 22:00."},
@@ -661,24 +661,76 @@ function stageLabel(o){
 function findOrder(code){ return state.orders.filter(function(o){return o.code===code;})[0]; }
 function findShipOrder(code){ return findOrder(code); }
 function todayOrders(){ return state.orders.filter(function(o){return o.day==="today";}); }
+/* v81 MỘT NGUỒN Vận đơn/Ship: state.orders đã gộp classify máy chủ.
+   Overview, Điều phối, tìm mã, Giám sát đều đếm/tìm từ đây:
+   assignable = chưa gán, gán Ship nhà được (gồm dispatch-only có
+   ghi chú thường); common = hồ chung Ship (không ghi chú, chưa ai
+   giữ); blocked = Vận đơn thấy kèm lý do, không gán Ship nhà.
+   Chưa gán 2 mà hồ chung 1 là đúng khi 1 đơn dispatch-only. */
+function vandonPoolOrders(){
+  var by={},out=[];
+  (state.orders||[]).forEach(function(o){
+    if(!o||(o.stage!=="dong"&&o.stage!=="cho")
+      ||[6,7].indexOf(Number(o.posStatusCode))>=0)return;
+    var code=String(o.code||"").replace(/\D/g,"")||String(o.code||"");
+    if(!code)return;
+    if(!by[code]){by[code]=Object.assign({},o);out.push(by[code]);return;}
+    var prev=by[code];
+    /* Thẻ dispatch mang classify thật thắng thẻ hồ trùng mã. */
+    if(o.assignable===false)prev.assignable=false;
+    else if(o.assignable===true&&prev.assignable!==false)prev.assignable=true;
+    if(o.dispatchOnly)prev.dispatchOnly=true;
+    ["ship","hiddenReason","flow","internalNote","partnerName","cust","phone","addr","assignedBy"].forEach(function(k){
+      if(o[k]&&!prev[k])prev[k]=o[k];});
+    if(o.stage==="cho")prev.stage="cho";
+  });
+  return out.sort(function(a,b){
+    return Number(String(b.code).replace(/\D/g,""))-Number(String(a.code).replace(/\D/g,""));});
+}
+function vandonPoolStats(){
+  var all=vandonPoolOrders();
+  var assignable=all.filter(function(o){return !o.ship&&o.assignable!==false;});
+  var common=all.filter(function(o){
+    return !o.ship&&!o.dispatchOnly&&o.assignable!==false;});
+  var blocked=all.filter(function(o){return !o.ship&&o.assignable===false;});
+  return {all:all,assignable:assignable,common:common,blocked:blocked,
+    claimed:all.filter(function(o){return !!o.ship;}),
+    unassigned:assignable.length,
+    assignableDong:assignable.filter(function(o){return o.stage==="dong";}).length,
+    assignableCho:assignable.filter(function(o){return o.stage==="cho";}).length,
+    commonDong:common.filter(function(o){return o.stage==="dong";}).length,
+    commonCho:common.filter(function(o){return o.stage==="cho";}).length,
+    blockedCount:blocked.length};
+}
+function dispatchSearchOrders(q){
+  var needle=String(q||"").trim().toLowerCase().replace(/^#/,"");
+  var digits=needle.replace(/\D/g,"");
+  var list=vandonPoolOrders();
+  if(!needle)return list;
+  return list.filter(function(o){
+    var hay=[o.code,o.cust,o.phone,o.addr,o.ship,o.assignedBy,o.sale,
+      o.internalNote,o.partnerName,o.hiddenReason,stageLabel(o)]
+      .join(" ").toLowerCase();
+    return hay.indexOf(needle)>=0
+      ||(digits&&String(o.code||"").replace(/\D/g,"").indexOf(digits)>=0)
+      ||(digits&&String(o.phone||"").replace(/\D/g,"").indexOf(digits)>=0);
+  });
+}
+if(typeof window!=="undefined"){
+  window.vitotVandonPoolStats=vandonPoolStats;
+  window.vitotDispatchSearchOrders=dispatchSearchOrders;
+}
 function dispatchList(){
-  /* v79 Vận đơn thấy cả dispatch-only để gán/biết lý do chặn;
-     POS 6/7 rời hẳn điều phối. */
-  return state.orders.filter(function(o){
-    return (o.stage==="dong"||o.stage==="cho")
-      &&[6,7].indexOf(Number(o.posStatusCode))<0;})
-    .slice().sort(function(a,b){return Number(String(b.code).replace(/\D/g,""))-Number(String(a.code).replace(/\D/g,""));});
+  /* v81 Điều phối = toàn bộ 8/9 một nguồn: assignable + blocked
+     kèm lý do + đã gán; POS 6/7 rời hẳn. */
+  return vandonPoolOrders();
 }
 function shipPool(tab){
   var list;
   if(tab==="mine") list=state.orders.filter(function(o){
     return o.ship===MY_SHIP&&[6,7].indexOf(Number(o.posStatusCode))<0
       &&(o.stage==="dong"||o.stage==="cho"||o.stage==="sent");});
-  else list=state.orders.filter(function(o){
-    return o.stage===tab&&!o.ship&&!o.dispatchOnly
-      &&[6,7].indexOf(Number(o.posStatusCode))<0;});
-  if(tab==="dong"||tab==="cho") list=list.slice().sort(function(a,b){
-    return Number(String(b.code).replace(/\D/g,""))-Number(String(a.code).replace(/\D/g,""));});
+  else list=vandonPoolStats().common.filter(function(o){return o.stage===tab;});
   if(tab==="mine") list=list.slice().sort(function(a,b){
     var ia=state.shipSeq.indexOf(a.code), ib=state.shipSeq.indexOf(b.code);
     return (ia<0?999:ia)-(ib<0?999:ib);
@@ -686,13 +738,16 @@ function shipPool(tab){
   return list;
 }
 function orderStats(){
-  var s={dong:0,dongCod:0,cho:0,unassigned:0,sent:0,sentCod:0,sentCodCount:0,
+  var pool=vandonPoolStats();
+  var s={dong:pool.commonDong,dongCod:0,cho:pool.commonCho,
+    unassigned:pool.unassigned,assignable:pool.unassigned,
+    assignableDong:pool.assignableDong,assignableCho:pool.assignableCho,
+    common:pool.common.length,commonDong:pool.commonDong,
+    commonCho:pool.commonCho,blocked:pool.blockedCount,
+    sent:0,sentCod:0,sentCodCount:0,
     received:0,receivedCod:0,notDone:0,doneToday:0,totalToday:0,feeToday:0,holdingMine:0};
+  pool.common.forEach(function(o){if(o.stage==="dong")s.dongCod+=Number(o.cod)||0;});
   todayOrders().forEach(function(o){
-    if(o.stage==="dong"&&!o.dispatchOnly){ s.dong++; s.dongCod+=o.cod; }
-    if(o.stage==="cho"&&!o.dispatchOnly) s.cho++;
-    /* v79 chưa gán của Vận đơn = assignable thật, gồm ghi chú thường. */
-    if((o.stage==="dong"||o.stage==="cho")&&!o.ship&&o.assignable) s.unassigned++;
     if(o.stage==="sent"&&!o.posStatus){ s.sent++; s.sentCod+=o.cod; if(o.cod>0) s.sentCodCount++; }
     if(o.stage==="done"){
       s.doneToday++; s.feeToday+=o.feeCollected||0;
@@ -1225,7 +1280,7 @@ CUSTOM.dispatchOrders=function(){
       "non-6-digit":"Mã không phải 6 số — không gán Ship nhà"}[o.hiddenReason]||"";
     var status=stageLabel(o);
     h+='<article class="card item-card dispatch-card'+(checked?" selected":"")+'" data-cat="all" data-search="'
-      +esc(o.code+" "+o.cust+" "+o.phone+" "+o.addr+" "+orderActorText(o))+'">'
+      +esc(o.code+" "+o.cust+" "+o.phone+" "+o.addr+" "+orderActorText(o)+" "+(o.internalNote||"")+" "+(o.partnerName||"")+" "+status)+'">'
       +'<div class="dispatch-head">'
       +'<label class="dispatch-check"><input type="checkbox" data-dispatch-check="'+esc(o.code)+'"'
       +(checked?" checked":"")+((assigned||blocked)?" disabled":"")

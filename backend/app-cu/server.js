@@ -37080,10 +37080,14 @@ async function adminRevFlows(tk) {
         directRecoveredIds: directRecoveredIds79.slice(0, 50),
         shippedScanned: shippedAll.length
       };
+      /* v81 thẻ hồ chung cũng mang classify như assignable: client
+         không phải mặc định assignable=true/dispatchOnly=false rồi
+         lệch counts/search khi delta chỉ còn một danh sách. */
       const packing = packingAll
         .filter(o => classifyById79.get(Number(o.id))?.common)
-        .map(o => compact79(o));
-      const waitingCompact = pool.map(o => compact79(o));
+        .map(o => compact79(o, classifyById79.get(Number(o.id))));
+      const waitingCompact = pool.map(o =>
+        compact79(o, classifyById79.get(Number(o.id))));
       /* Vận đơn/Admin thấy đủ 8/9 chưa claim: gán được + bị chặn
          kèm lý do. Ship thường không nhận danh sách dispatch-only. */
       const assignableCards = viewerShip ? [] : [...packingAll, ...waiting]
@@ -37168,6 +37172,9 @@ async function adminRevFlows(tk) {
           mine: mineToday.length, exceptions: exceptionCards.length,
           assignable: assignableCards.length,
           assignableReady: assignableCards.filter(o => o.assignable).length,
+          common: packing.length + waitingCompact.length,
+          commonWaiting: waitingCompact.length,
+          blocked: assignableCards.filter(o => !o.assignable).length,
           rawPacking: packingAll.length, rawWaiting: waiting.length,
           canceledDeleted: canceledDeletedIds79.size },
         fetchedAt: new Date().toISOString(), poolRev,

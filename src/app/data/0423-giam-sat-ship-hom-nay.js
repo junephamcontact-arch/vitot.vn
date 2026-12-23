@@ -260,6 +260,11 @@
             &&state.shipMon.ship!==r.name)return false;
         if(!q)return true;
         if(r.name.toLowerCase().indexOf(q)>=0)return true;
+        /* v81 cùng nguồn state.orders: đơn đang giữ/chưa gán khớp
+           mã không bị lịch sử claimed làm mất khỏi Giám sát. */
+        if(typeof dispatchSearchOrders==="function"
+            &&dispatchSearchOrders(q).some(function(o){
+              return canon(o.ship)===r.name;}))return true;
         return hist.some(function(o){
           return canon(o.shipName)===r.name&&(
             String(o.orderId).indexOf(q.replace(/^#/,""))>=0
