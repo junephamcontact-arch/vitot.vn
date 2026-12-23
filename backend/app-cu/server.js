@@ -19597,13 +19597,53 @@ async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrde
       return { status: 'failed', code: 'POS_CANCELED_DELETED', error: shipPosStatusMessage(before.status), viaKey: 'ship', verified: false, posStatus: Number(before.status) };
     if (!before || !Object.prototype.hasOwnProperty.call(before, 'note'))
       return { status: 'failed', code: 'SHIP_KEY_CANNOT_READ_ORDER', error: 'Chưa đọc được ghi chú POS, thử lại.', viaKey: 'ship', verified: false };
-    if (shipNoteHasLine(before.note, line) && !shipNoteHasBlankEdge(before.note) &&
-        String(before.note || '').split('\n').filter(l => /^Ship:\s+.+/.test(l.trim()) || shipNoteIsUnclaimedLine(l)).length === 1)
-      return { status: 'ok', error: '', viaKey: 'ship', verified: true, posStatus: Number(before.status) || null };
+    /* v104 June: lại không ghi thông tin Ship vào POS khi quét/giữ.
+       Gốc: v93 bỏ đọc lại kiểm chứng, POS trả thành công nhưng
+       không lưu ghi chú bằng Key Ship (đã gặp thật ở v54) vẫn bị
+       báo ok/verified, claim vào Đơn của tôi mà POS không có dòng
+       Ship. Khôi phục đúng kỷ luật v54 chỉ cho hàm ghi này: ghi
+       bằng Key Ship riêng rồi đọc tươi kiểm chứng đúng một dòng
+       Ship; thiếu thì ghi lại đúng một lần từ ghi chú tươi nhất
+       rồi đọc lại; vẫn thiếu thì failed để nơi gọi hoàn claim,
+       Ship bấm lại — tuyệt đối không ok giả. Ghi chú đệm/thẻ cũ
+       nói đã có dòng cũng phải qua đọc tươi mới tính ok. */
+    const noteVerified = note => shipNoteHasLine(note, line) && !shipNoteHasBlankEdge(note) &&
+      String(note || '').split('\n').filter(l => /^Ship:\s+.+/.test(l.trim()) || shipNoteIsUnclaimedLine(l)).length === 1;
+    const readFreshNote = async () => {
+      /* Đọc cả Key Ship + key đọc hồ: key Ship có thể thấy đơn
+         nhưng ghi chú trống/che, lấy bản đã có dòng Ship, không
+         thì bản ghi chú dài nhất — tránh kết luận thiếu oan. */
+      const reads = [...new Set([key, shipPoolReaderKey()].filter(Boolean))]
+        .map(k => fetchShipPosOrderRaw(k, shopId, orderId));
+      const settled = reads.length ? await Promise.allSettled(reads) : [];
+      const cands = settled.filter(r => r.status === 'fulfilled' && r.value
+        && Object.prototype.hasOwnProperty.call(r.value, 'note')).map(r => r.value);
+      if (!cands.length) return null;
+      return cands.find(c => noteVerified(c.note))
+        || cands.sort((a, b) => String(b.note || '').length - String(a.note || '').length)[0];
+    };
+    const okResult = (note, status) => {
+      try { posMcpReadCache.clear(); for (const e of shipPosPoolCache.values()) for (const c of (e.cards || [])) if (Number(c.id) === Number(orderId)) { c.internalNote = note; c.internalNoteKnown = true; } } catch {}
+      return { status: 'ok', error: '', viaKey: 'ship', verified: true, posStatus: Number(status) || Number(before.status) || null };
+    };
+    if (noteVerified(before.note)) {
+      const fresh0 = await readFreshNote();
+      if (fresh0 && noteVerified(fresh0.note)) return okResult(fresh0.note, fresh0.status);
+      if (fresh0) before = fresh0;
+    }
     if (abortedByUnclaim()) return { status: 'skipped', code: 'SHIPNOTE_SKIPPED_AFTER_UNCLAIM', error: 'Đơn đã hủy giữ, không ghi lại thông tin Ship.', viaKey: '', verified: false };
-    /* v93: một lượt ghi POS duy nhất, không đọc lại/thử lại. */
-    await mcpCallTool(key, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, note: buildNote(before.note) });
-    return { status: 'ok', error: '', viaKey: 'ship', verified: true, posStatus: Number(before.status) || null };
+    let curNote = before.note;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const payloadNote = buildNote(curNote);
+      await mcpCallTool(key, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, note: payloadNote });
+      const fresh = await readFreshNote();
+      if (fresh && shipPosCanceledDeleted(fresh.status))
+        return { status: 'failed', code: 'POS_CANCELED_DELETED', error: shipPosStatusMessage(fresh.status), viaKey: 'ship', verified: false, posStatus: Number(fresh.status) };
+      if (fresh && noteVerified(fresh.note)) return okResult(fresh.note, fresh.status);
+      if (abortedByUnclaim()) return { status: 'skipped', code: 'SHIPNOTE_SKIPPED_AFTER_UNCLAIM', error: 'Đơn đã hủy giữ, không ghi lại thông tin Ship.', viaKey: '', verified: false };
+      if (fresh) curNote = fresh.note;
+    }
+    return { status: 'failed', code: 'SHIPNOTE_NOT_PERSISTED', error: 'POS chưa lưu thông tin Ship vào ghi chú nội bộ, thử lại.', viaKey: 'ship', verified: false, posStatus: Number(before.status) || null };
   } catch (e) {
     const msg = shipPosErrMsg(e).slice(0, 200);
     const perm = /403|permission|quyền|not allowed|unauthor|forbidden/i.test(msg);
