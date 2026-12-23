@@ -796,6 +796,13 @@
         {orderIds:clean,shipName:shipName});
     };
     var chain=Promise.resolve(null);
+    var current90=(state.orders||[]).filter(function(o){
+      return Number(String(o.code||"").replace(/\D/g,""))===clean[0];})[0];
+    if(prevShip&&prevShip!==shipName&&current90
+        &&(Number(current90.posStatusCode)===2||current90.stage==="sent")){
+      toast("err","Trạng thái Đã gửi hàng không hủy giữ được.");
+      return Promise.resolve(false);
+    }
     if(prevShip&&prevShip!==shipName&&clean.length===1){
       /* Đổi ship: gỡ claim cũ trước (Vận đơn/Admin gỡ hộ được),
          rồi gán nguyên tử cho ship mới. Gán không được thì đơn
@@ -830,6 +837,9 @@
   function vandonUnassign(code){
     var o=(typeof findOrder==="function")?findOrder(code):null;
     if(!o||!o.ship){toast("err","Đơn "+code+" hiện không có ship nào đang giữ");return;}
+    if(Number(o.posStatusCode)===2||o.stage==="sent"){
+      toast("err","Trạng thái Đã gửi hàng không hủy giữ được.");return;
+    }
     var prev=o.ship;
     openModal("Hủy gán đơn "+o.code+"?",
       "Đơn sẽ rời Đơn của tôi của "+prev+" và quay về hồ "

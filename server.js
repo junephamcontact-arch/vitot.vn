@@ -8596,7 +8596,7 @@ function shipHubPollDelay() {
      không đổi 15s rồi 30s. Ngoài khung chỉ hẹn kiểm tra lại 60s. */
   if (!vitotInOperatingWindow()) return 60000;
   if (shipHub.failures) return Math.min(30000, 5000 * Math.pow(2, shipHub.failures-1));
-  return shipHub.nextPollMs || 5000;
+  return 5000; /* v90 một lượt POS dùng chung mỗi 5 giây khi có màn Ship/Vận đơn mở */
 }
 function shipHubSchedule(delay) {
   if (shipHub.timer) clearTimeout(shipHub.timer);
@@ -8622,25 +8622,26 @@ async function shipHubPoll() {
     shipHub.lastPollAt = Date.now(); shipHub.failures = 0; shipHub.lastError = '';
     if (up.json.changed || (shipHub.lastSignature
         && up.json.signature !== shipHub.lastSignature)) {
-      shipHub.unchanged = 0; shipHub.nextPollMs = 5000;
-    } else {
-      shipHub.unchanged++;
-      shipHub.nextPollMs = Number(up.json.nextPollMs)
-        || (shipHub.unchanged >= 2 ? 30000 : 15000);
-    }
+      shipHub.unchanged = 0;
+    } else shipHub.unchanged++;
+    shipHub.nextPollMs = 5000; /* v90 không giãn 15/30 giây làm đơn nhảy chậm */
     const next = new Map();
     for (const o of up.json.orders || []) next.set(Number(o.id), o);
     if (shipHub.lastSignature && up.json.signature !== shipHub.lastSignature) {
       const changed = [];
       for (const [id,o] of next) {
         const old = shipHub.statuses.get(id);
-        if (!old || Number(old.status) !== Number(o.status)) changed.push(o);
+        if (!old || Number(old.status) !== Number(o.status)
+            || String(old.updatedAt || '') !== String(o.updatedAt || '')
+            || String(old.internalNote || '') !== String(o.internalNote || '')
+            || String(old.partnerName || '') !== String(o.partnerName || ''))
+          changed.push(o);
       }
       for (const [id,o] of shipHub.statuses)
         if (!next.has(id) && [8,9,2].includes(Number(o.status)))
           changed.push({ id, status:null, statusName:'Đã rời hồ Đang đóng/Chờ chuyển', removed:true });
       if (changed.length) shipHubBroadcast('pos-status',
-        { source:'poll', at:new Date().toISOString(), orders:changed.slice(0,200),
+        { source:'poll', at:new Date().toISOString(), orders:changed.slice(0,250),
           signature:up.json.signature });
     }
     shipHub.statuses = next; shipHub.lastSignature = up.json.signature || '';

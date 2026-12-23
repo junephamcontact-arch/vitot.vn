@@ -137,7 +137,7 @@
     try{
       var u=window.VITOT_AUTH_USER||{}; if(!u.id&&!u.name)return;
       localStorage.setItem(poolCacheKey(),JSON.stringify({
-        at:Date.now(),orders:(state.orders||[]).slice(0,200)}));
+        at:Date.now(),orders:(state.orders||[]).slice(0,250)}));
     }catch(e){}
   }
   function restorePoolCache(){
@@ -540,7 +540,7 @@
     }
     return true;
   }
-  function load(fresh,force){
+  function load(fresh,force,immediate90){
     if(!shouldLoad())return Promise.resolve(false);
     /* v73: cache hồ khôi phục vào state.orders trước mọi cổng nhịp,
        để số tab/KPI/Vận đơn cùng một nguồn ngay khi mở màn Admin. */
@@ -552,7 +552,7 @@
        toàn hồ mỗi 150ms. Delta đã áp tại chỗ; lượt đối chiếu nền
        gộp tối thiểu 12 giây (v39, trước 4s — panel 19:06 Ship
        356,8MB), chỉ nút Làm mới tay (force) mới đi ngay. */
-    if(fresh&&!force&&Date.now()-lastFreshAt<12000){
+    if(fresh&&!force&&!immediate90&&Date.now()-lastFreshAt<12000){
       if(!pendingFresh){
         pendingFresh=true;
         setTimeout(function(){
@@ -768,6 +768,10 @@
     var me=window.VITOT_AUTH_USER||{};
     var myName=me.name||(typeof MY_SHIP!=="undefined"?MY_SHIP:"");
     var isShip=me.dept==="ship"||state.dept==="ship";
+    /* v90 June: Đã gửi hàng không hủy giữ/thay đổi được. */
+    if(Number(old.posStatusCode)===2||old.stage==="sent"){
+      toast("err","Trạng thái Đã gửi hàng không hủy giữ được.");return;
+    }
     if(isShip&&old.ship&&myName&&old.ship!==myName){
       toast("err","Đơn "+raw+" đang được Ship "+old.ship+" giữ — bạn chỉ hủy giữ đơn của mình.");
       return;
@@ -823,7 +827,8 @@
         .catch(function(e){
           if(window.vitotShipLag)window.vitotShipLag("unclaim",Date.now()-lagT0,false);
           closeModal(); /* v34: lỗi thật cũng đóng modal, thẻ ở Đơn của tôi bấm lại được */
-          toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
+          toast("err",e&&e.code==="POS_SHIPPED_UNCLAIM_LOCKED"?"Trạng thái Đã gửi hàng không hủy giữ được."
+            :e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
             :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
               ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")
               ?shipStatusMessage51(e.posStatus!=null?e.posStatus:(e.body&&e.body.posStatus))
@@ -908,7 +913,7 @@
     refreshTimer=setTimeout(function(){
       refreshTimer=null;
       if(document.hidden){freshWhileHidden=true;return;}
-      lastLoadAt=Date.now();load(true);},800);
+      lastLoadAt=Date.now();load(true,false,true);},150); /* v90 SSE đẩy ngay, delta since poolRev, không chờ ấn tab/gộp 12 giây */
   }
   function applyStatusDelta(orders){
     var changed=false;
@@ -939,6 +944,14 @@
         return;
       }
       var found=false;
+      /* v90 hồ chung chuyển Đã gửi hàng thì ẩn ngay; chỉ đơn có
+         Ship giữ mới ở lại Đơn của tôi với stage sent. */
+      if(st===2){
+        var beforeCommon90=(state.orders||[]).length;
+        state.orders=(state.orders||[]).filter(function(x){
+          return Number(String(x.code||"").replace(/\D/g,""))!==id||!!x.ship;});
+        if(state.orders.length!==beforeCommon90)changed=true;
+      }
       (state.orders||[]).forEach(function(x){
         if(Number(String(x.code||"").replace(/\D/g,""))!==id)return;
         found=true;

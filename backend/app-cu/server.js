@@ -17428,6 +17428,31 @@ async function fetchShipPosOrders(apiKey, shopId, status, opts) {
    đọc POS). Đường CLAIM (quyết định ghi) KHÔNG qua đệm này — vẫn đọc
    tươi như cũ để không nhận đơn trên dữ liệu cũ. */
 const SHIP_POS_POOL_TTL_MS = 20000; /* v3.58: đệm 20s > nhịp poll 15s, poll xen kẽ dùng đệm; nút cập nhật tay fresh=1 vẫn đọc tươi */
+const SHIP_BG_MAX_ORDERS90 = 250; /* v90 June: nền máy chủ giữ tối đa 250 đơn POS 8/9/2 dùng chung (5 Ship x ~50), không nhân theo người xem */
+const shipBackgroundOrders90 = new Map(); /* một nền RAM dùng chung Ship/Vận đơn; Neon chỉ claim giữ/gán + kết quả/COD sau POS */
+function shipBackgroundTrim90(rows, priorityIds) {
+  const pri = new Set((priorityIds || []).map(Number).filter(Boolean));
+  const byId = new Map();
+  for (const r of rows || []) {
+    const id = Number(r && (r.id != null ? r.id : r.orderId));
+    if (id) byId.set(id, r);
+  }
+  const all = [...byId.values()].sort((a, b) =>
+    Number(b.id != null ? b.id : b.orderId) - Number(a.id != null ? a.id : a.orderId));
+  if (all.length <= SHIP_BG_MAX_ORDERS90) return { rows: all, dropped: 0 };
+  const keep = [], kept = new Set();
+  for (const r of all) {
+    const id = Number(r.id != null ? r.id : r.orderId);
+    if (pri.has(id) && keep.length < SHIP_BG_MAX_ORDERS90) { keep.push(r); kept.add(id); }
+  }
+  for (const r of all) {
+    const id = Number(r.id != null ? r.id : r.orderId);
+    if (keep.length >= SHIP_BG_MAX_ORDERS90) break;
+    if (!kept.has(id)) { keep.push(r); kept.add(id); }
+  }
+  keep.sort((a, b) => Number(b.id != null ? b.id : b.orderId) - Number(a.id != null ? a.id : a.orderId));
+  return { rows: keep, dropped: all.length - keep.length };
+}
 const shipPosPoolCache = new Map();
 /* .73: lõi đệm hồ có SUY GIẢM ÊM khi MCP Pancake lỗi (sự cố 502
    chiều 10/12/2026 — mọi ship mở danh sách đều chết modal): đệm
@@ -17487,6 +17512,7 @@ function fetchShipPosOrdersCachedStale(apiKey, shopId, status, force, maxPages) 
       for (const c of fetched) byId.set(Number(c.id), c);
       cards = [...byId.values()].sort((a, b) => Number(b.id) - Number(a.id));
     }
+    cards = shipBackgroundTrim90(cards).rows; /* v90 trần nền 250 thẻ/trạng thái dùng chung */
     const changed = !prev || shipPoolSignature(cards) !== shipPoolSignature(prev.cards);
     const unchanged = changed ? 0 : ((prev && prev.unchanged) || 0) + 1;
     const ttlMs = changed ? 5000 : unchanged >= 2 ? 30000 : 15000;
@@ -18014,7 +18040,24 @@ async function shipPosStatusSnapshot(force) {
         if (hit.row && [POS_ST_PACKING, POS_ST_WAITING].includes(hit.row.status)
             && Date.now() - hit.at < 120000) applyRow(hit.row);
     }
-    const orders = [...byId.values()].sort((a,b) => a.id-b.id);
+    /* v90 một nền máy chủ tối đa 250 đơn POS 8/9/2 dùng chung:
+       incremental không tích lũy vô hạn; terminal 6/7 chỉ giữ cửa
+       sổ ngắn để loại claim/hồ, trạng thái ngoài phạm vi bỏ khỏi
+       nền. Đơn claim cũ ngoài 250 vẫn đọc trực tiếp đúng mã khi
+       dựng Đơn của tôi/xác nhận, không mất quyền giữ ở Neon. */
+    const terminalCutoff90 = Date.now() - 10 * 60 * 1000;
+    const relevant90 = [...byId.values()].filter(r =>
+      [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED].includes(Number(r.status))
+      || (shipPosCanceledDeleted(r.status)
+        && (Date.parse(r.updatedAt || '') || Date.now()) >= terminalCutoff90));
+    const active90 = relevant90.filter(r =>
+      [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED].includes(Number(r.status)));
+    const trimmed90 = shipBackgroundTrim90(active90);
+    const terminal90 = relevant90.filter(r => shipPosCanceledDeleted(r.status))
+      .sort((a,b) => b.id-a.id).slice(0, 50);
+    const orders = [...trimmed90.rows, ...terminal90].sort((a,b) => a.id-b.id);
+    shipBackgroundOrders90.clear();
+    for (const r of trimmed90.rows) shipBackgroundOrders90.set(Number(r.id), r);
     const signature = crypto.createHash('sha1')
       .update(orders.map(o => o.id+':'+o.status+':'+(o.updatedAt || '')+':'+(o.internalNoteKnown ? o.internalNote : '?')+':'+(o.partnerName || '')).join(',')).digest('hex').slice(0,16);
     const gap84 = keyDiag.reduce((m, k) => Math.max(m, Number(k.gap) || 0), 0);
@@ -18032,12 +18075,17 @@ async function shipPosStatusSnapshot(force) {
       probe:{ anchor:probe84.anchor, probed:probe84.probed,
         calls:probe84.calls, cacheHits:probe84.cacheHits,
         foundIds:probe84.foundIds || [] },
+      background:{ maxOrders:SHIP_BG_MAX_ORDERS90,
+        kept:trimmed90.rows.length, dropped:trimmed90.dropped,
+        packing:trimmed90.rows.filter(r => r.status === POS_ST_PACKING).length,
+        waiting:trimmed90.rows.filter(r => r.status === POS_ST_WAITING).length,
+        shipped:trimmed90.rows.filter(r => r.status === POS_ST_SHIPPED).length },
       reader:shipPoolReaderPub(), outsideOperatingWindow:db4NightQuiet(),
       onDemandOutsideWindow:db4NightQuiet(), fetchedAt:new Date().toISOString() };
     const changedSnap = !prevSnap || prevSnap.signature !== signature;
     const unchangedSnap = changedSnap ? 0 : (shipStatusSnapshotCache.unchanged || 0) + 1;
     value.changed = changedSnap;
-    value.nextPollMs = changedSnap ? 5000 : unchangedSnap >= 2 ? 30000 : 15000;
+    value.nextPollMs = 5000; /* v90 June: đơn tự nhảy nhanh nhất, hub một lượt POS dùng chung mỗi 5 giây khi có màn Ship/Vận đơn mở; delta nhỏ, không qua Neon */
     shipStatusSnapshotCache = { at:Date.now(), promise:null, value,
       fullAt: incremental ? shipStatusSnapshotCache.fullAt : Date.now(),
       unchanged: unchangedSnap, ttlMs: value.nextPollMs };
@@ -18155,7 +18203,13 @@ async function shipPoolAssemble85(opts) {
   }
   for (const [id, card] of [...byId])
     if (!allowed.has(Number(card.status))) { outsideIds.add(id); byId.delete(id); }
-  return { byId, canceledDeletedIds, outsideIds, snapshotMissingIds, directRecoveredIds };
+  /* v90 trần nền 250: ưu tiên đơn đang claim/hố chờ, còn lại mã
+     mới nhất; hồ chung POS 2 đã bị allowed/classify loại trước đó. */
+  const trimmedAssemble90 = shipBackgroundTrim90([...byId.values()], o.claimOrderIds || []);
+  const keptAssemble90 = new Set(trimmedAssemble90.rows.map(c => Number(c.id)));
+  for (const id of [...byId.keys()]) if (!keptAssemble90.has(Number(id))) byId.delete(id);
+  return { byId, canceledDeletedIds, outsideIds, snapshotMissingIds, directRecoveredIds,
+    backgroundDropped: trimmedAssemble90.dropped };
 }
 
 function fetchShipPosOrdersCached(apiKey, shopId) {
@@ -35660,6 +35714,7 @@ async function adminRevFlows(tk) {
           snapshotMissingIds, directRecoveredIds,
           keyDiag: (snapshot && snapshot.keyDiag) || [],
           coverage: (snapshot && snapshot.coverage) || null,
+          background: (snapshot && snapshot.background) || null,
           probe: (snapshot && snapshot.probe) || null
         } }, ships });
     } catch (e) { return send(res, 400, { error: 'Chưa đọc được hồ đơn — thử lại sau.' }); }
@@ -37336,6 +37391,7 @@ async function adminRevFlows(tk) {
         directRecoveredIds: directRecoveredIds79.slice(0, 50),
         keyDiag: (snapshot79 && snapshot79.keyDiag) || [],
         coverage: (snapshot79 && snapshot79.coverage) || null,
+        background: (snapshot79 && snapshot79.background) || null,
         probe: (snapshot79 && snapshot79.probe) || null,
         keySource: 'ship-keys-union',
         reader: shipPoolReaderPub()
@@ -37712,6 +37768,34 @@ async function adminRevFlows(tk) {
       }
       if (user.dept === 'ship' && target && !shipClaimOwnedBy(target, user)) return send(res, 403, { error: `Đơn này đang được Ship ${target.shipName} giữ — bạn chỉ hủy giữ đơn của mình.` });
       if (!target) return send(res, 404, { error: user.dept === 'ship' ? 'Máy chủ không thấy bạn đang giữ đơn này — đơn có thể đã được gỡ hoặc đã kết thúc.' : 'Đơn này hiện không có ship nào đang giữ.' });
+      /* v90 June: Đơn của tôi đã Đã gửi hàng thì không thay đổi/
+         hủy giữ được nữa, kể cả Ship/Admin/Vận đơn/đổi Ship. POS
+         là nguồn trạng thái duy nhất: nền 250 trước, chưa biết thì
+         đọc trực tiếp đúng mã bằng key Ship đang giữ/key đọc hồ.
+         Chặn trước mọi xóa claim/ghi ghi chú/Neon. */
+      {
+        const bg90 = shipBackgroundOrders90.get(orderId);
+        let status90 = bg90 ? Number(bg90.status) : null;
+        if (status90 == null || ![POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED].includes(status90)) {
+          const keys90 = [...new Set([
+            shipPosKeyOfPerson(target.shipId, target.shipName),
+            shipPoolReaderKey()
+          ].filter(Boolean))];
+          for (const key90 of keys90) {
+            try {
+              const card90 = await Promise.race([
+                fetchShipPosOrderVisible(key90, Number(target.shopId) || shopId || POS_SHOP_VITOT, orderId),
+                new Promise(r => setTimeout(() => r(null), 2500))]);
+              if (card90 && card90.status != null) { status90 = Number(card90.status); break; }
+            } catch {}
+          }
+        }
+        if (status90 === POS_ST_SHIPPED)
+          return send(res, 409, { error: 'Trạng thái Đã gửi hàng không hủy giữ được.',
+            code: 'POS_SHIPPED_UNCLAIM_LOCKED', posStatus: POS_ST_SHIPPED,
+            orderId, claimKept: true,
+            wasShip: { id: target.shipId, name: target.shipName } });
+      }
       await shipClaimLegacyStage(target);
       /* v60 hủy hố chờ trước chụp: chưa ghi POS nên chỉ nhả claim,
          không cần Key POS, không ghi Đã hủy giữ; đơn 8/9 quay hồ
