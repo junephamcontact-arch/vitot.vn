@@ -309,7 +309,7 @@
       feeText:o.partnerFee==null?"Chưa phát sinh"
         :(typeof fmtMoney==="function"
           ?fmtMoney(num(o.partnerFee)):String(o.partnerFee)),
-      owner:name,assignedBy:"",packedBy:"",
+      owner:name,assignedBy:o.assigned_by_name||o.assignedBy||"",packedBy:"",
       sale:o.saleCreatorName||o.saleName||""};
   }
   var DETAIL_METRIC={total:"today",received:"success",
@@ -333,7 +333,7 @@
         note:o.note||"",result:"Đang giữ",cod:num(o.cod),
         fee:num(o.fee),feeText:o.fee==null?"Chưa phát sinh"
           :(typeof fmtMoney==="function"?fmtMoney(num(o.fee))
-            :String(o.fee)),owner:name,assignedBy:"",packedBy:"",
+            :String(o.fee)),owner:name,assignedBy:o.assigned_by_name||o.assignedBy||"",packedBy:"",
         sale:o.sale||""};});
   }
   function fallbackDetails(name,key,period){
@@ -416,7 +416,7 @@
             fee:num(o.partnerFee),
             feeText:typeof fmtMoney==="function"
               ?fmtMoney(num(o.partnerFee)):String(o.partnerFee||0),
-            owner:name,assignedBy:"",packedBy:"",sale:""};
+            owner:name,assignedBy:o.assigned_by_name||o.assignedBy||"",packedBy:"",sale:""};
         });
       });
   }

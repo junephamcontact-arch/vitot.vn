@@ -244,7 +244,7 @@
       ship:(o.claimedBy&&o.claimedBy.name)||ship||o.ship||"",sale:o.saleCreatorName||o.saleName||o.sale||"",
       createdAt:o.createdAt||"",claimedAt:o.claimedAt||"",day:"today",history:o.history||[],
       receive:o.claimMethod==="scan"?"qr":ship?"hold":"",photo:!!(o.proofPhotoId||o.proofAt),
-      claimMethod:o.claimMethod||"",
+      claimMethod:o.claimMethod||"",assignedBy:o.assignedBy||"",
       /* v26 June: ĐÃ GỬI HÀNG (2) bỏ chặn ảnh — nút đã hiện là xác nhận được. */
       /* v79 chỉ POS 8/9/2 (hoặc chưa biết) mới yêu cầu chụp. */
       proofRequired:[0,8,9,2].indexOf(Number(o.status)||0)>=0
@@ -281,7 +281,7 @@
        nền thì lượt nạp hồ mới không khóa lại 4 nút đang mở.
        Nhưng đã mất kết nối / phải chờ gắn ảnh thì giữ khóa,
        không để payload máy chủ (proofPending) mở oan. */
-    if(old.proofPending&&!card.proofPhotoId){
+    if(old.proofPending&&!card.proofPhotoId&&!card.proofAt){
       card.proofPending=true;card.photo=true;card.picked=true;
       card.proofConnectionLost=false;
       card.proofAttachRequired=false;
@@ -294,6 +294,8 @@
       card.proofConnectionLost=false;card.proofRequired=false;
     }
     if(!card.claimMethod&&old.claimMethod)card.claimMethod=old.claimMethod;
+    if(!card.assignedBy&&old.assignedBy)card.assignedBy=old.assignedBy;
+    if(old.photoLocalSaved)card.photoLocalSaved=true;
     /* v56: quét/chụp ở POS 8/9 không mở kết quả; chỉ POS 2. */
     if(old.picked&&(old.claimMethod==="scan"||old.proofAt||old.photo||old.proofPending)
       &&(!card.ship||!old.ship||card.ship===old.ship)){
@@ -635,8 +637,8 @@
             &&(o.stage==="dong"||o.stage==="cho"||o.stage==="sent");});
       var list=origShipPool(tab).filter(function(o){
         return [6,7].indexOf(Number(o.posStatusCode))<0
-          &&!((tab==="dong"||tab==="cho")&&o.dispatchOnly);});
-      if(tab==="dong"||tab==="cho")list=list.slice().sort(function(a,b){
+          &&!((tab==="waiting"||tab==="dong"||tab==="cho")&&o.dispatchOnly);});
+      if(tab==="waiting"||tab==="dong"||tab==="cho")list=list.slice().sort(function(a,b){
         return Number(String(b.code).replace(/\D/g,""))-Number(String(a.code).replace(/\D/g,""));});
       return list;
     };
@@ -1070,7 +1072,7 @@
          chặn mọi handler tab trùng phía sau. Nạp nền chỉ bổ sung
          dữ liệu rồi vẽ lại đúng tab nếu người dùng chưa chuyển. */
       var tab=tabBtn.getAttribute("data-ship-tab");
-      if(["mine","dong","cho"].indexOf(tab)<0)return;
+      if(["mine","waiting"].indexOf(tab)<0)return;
       e.preventDefault();e.stopPropagation();
       if(e.stopImmediatePropagation)e.stopImmediatePropagation();
       state.shipTab=tab;

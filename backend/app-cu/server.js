@@ -1216,7 +1216,7 @@ const SHIP_PG_DDL = [
      ship_id text NOT NULL DEFAULT '', ship_name text NOT NULL DEFAULT '',
      claimed_at text NOT NULL DEFAULT '', seq int,
      hold_from_status int, picked_at text NOT NULL DEFAULT '',
-     claim_method text NOT NULL DEFAULT '', proof_photo_id bigint, proof_file_id text NOT NULL DEFAULT '', proof_at text NOT NULL DEFAULT '',
+     claim_method text NOT NULL DEFAULT '', proof_photo_id bigint, proof_file_id text NOT NULL DEFAULT '', proof_at text NOT NULL DEFAULT '', assigned_by_id text NOT NULL DEFAULT '', assigned_by_name text NOT NULL DEFAULT '',
      PRIMARY KEY (shop_id, pos_order_id))`,
   `ALTER TABLE ship_claims ADD COLUMN IF NOT EXISTS hold_from_status int`,
   `ALTER TABLE ship_claims ADD COLUMN IF NOT EXISTS picked_at text NOT NULL DEFAULT ''`,
@@ -1224,6 +1224,8 @@ const SHIP_PG_DDL = [
   `ALTER TABLE ship_claims ADD COLUMN IF NOT EXISTS proof_photo_id bigint`,
   `ALTER TABLE ship_claims ADD COLUMN IF NOT EXISTS proof_file_id text NOT NULL DEFAULT ''`,
   `ALTER TABLE ship_claims ADD COLUMN IF NOT EXISTS proof_at text NOT NULL DEFAULT ''`,
+  `ALTER TABLE ship_claims ADD COLUMN IF NOT EXISTS assigned_by_id text NOT NULL DEFAULT ''`,
+  `ALTER TABLE ship_claims ADD COLUMN IF NOT EXISTS assigned_by_name text NOT NULL DEFAULT ''`,
   `CREATE INDEX IF NOT EXISTS ship_claims_ship_idx ON ship_claims (ship_id)`,
   `CREATE TABLE IF NOT EXISTS ship_deliveries (
      id bigserial PRIMARY KEY, seq bigint NOT NULL DEFAULT 0,
@@ -1315,7 +1317,7 @@ const SHIP_HISTORY_PG_DDL = [
      ship_id text NOT NULL DEFAULT '', ship_name text NOT NULL DEFAULT '',
      claimed_at text NOT NULL DEFAULT '', claimed_date text NOT NULL DEFAULT '',
      hold_from_status int, picked_at text NOT NULL DEFAULT '', picked_date text NOT NULL DEFAULT '',
-     claim_method text NOT NULL DEFAULT '', proof_photo_id bigint, proof_file_id text NOT NULL DEFAULT '', proof_at text NOT NULL DEFAULT '', proof_date text NOT NULL DEFAULT '',
+     claim_method text NOT NULL DEFAULT '', proof_photo_id bigint, proof_file_id text NOT NULL DEFAULT '', proof_at text NOT NULL DEFAULT '', proof_date text NOT NULL DEFAULT '', assigned_by_id text NOT NULL DEFAULT '', assigned_by_name text NOT NULL DEFAULT '',
      ship_confirmed_at text NOT NULL DEFAULT '', ship_confirmed_date text NOT NULL DEFAULT '',
      vandon_confirmed_at text NOT NULL DEFAULT '', vandon_confirmed_date text NOT NULL DEFAULT '',
      vandon_confirmed_by_id text NOT NULL DEFAULT '', vandon_confirmed_by_name text NOT NULL DEFAULT '',
@@ -1355,6 +1357,8 @@ const SHIP_HISTORY_PG_DDL = [
   `ALTER TABLE ship_order_history ADD COLUMN IF NOT EXISTS proof_file_id text NOT NULL DEFAULT ''`,
   `ALTER TABLE ship_order_history ADD COLUMN IF NOT EXISTS proof_at text NOT NULL DEFAULT ''`,
   `ALTER TABLE ship_order_history ADD COLUMN IF NOT EXISTS proof_date text NOT NULL DEFAULT ''`,
+  `ALTER TABLE ship_order_history ADD COLUMN IF NOT EXISTS assigned_by_id text NOT NULL DEFAULT ''`,
+  `ALTER TABLE ship_order_history ADD COLUMN IF NOT EXISTS assigned_by_name text NOT NULL DEFAULT ''`,
   `ALTER TABLE ship_order_history ADD COLUMN IF NOT EXISTS claim_geo jsonb`,
   `ALTER TABLE ship_order_history ADD COLUMN IF NOT EXISTS confirm_geo jsonb`,
   `ALTER TABLE ship_order_history ADD COLUMN IF NOT EXISTS end_geo jsonb`,
@@ -4895,10 +4899,10 @@ async function loadShipPgMirrors() {
   if (shipMirrorsFlight) return shipMirrorsFlight;
   const p = (async () => {
     await dbEnsureShipSchema();
-    const c = await dbQuery('SELECT shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at FROM ship_claims');
+    const c = await dbQuery('SELECT shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at, assigned_by_id, assigned_by_name FROM ship_claims');
     const claims = {};
     for (const r of c.rows) {
-      const rec = { shipId: r.ship_id || '', shipName: r.ship_name || '', at: r.claimed_at || '', shopId: Number(r.shop_id), orderId: Number(r.pos_order_id), holdFromStatus: (r.hold_from_status == null ? null : Number(r.hold_from_status)), pickedAt: String(r.picked_at || ''), claimMethod: String(r.claim_method || ''), proofPhotoId: r.proof_photo_id == null ? null : Number(r.proof_photo_id), proofFileId: String(r.proof_file_id || ''), proofFileId: String(r.proof_file_id || ''), proofAt: String(r.proof_at || '') };
+      const rec = { shipId: r.ship_id || '', shipName: r.ship_name || '', at: r.claimed_at || '', shopId: Number(r.shop_id), orderId: Number(r.pos_order_id), holdFromStatus: (r.hold_from_status == null ? null : Number(r.hold_from_status)), pickedAt: String(r.picked_at || ''), claimMethod: String(r.claim_method || ''), proofPhotoId: r.proof_photo_id == null ? null : Number(r.proof_photo_id), proofFileId: String(r.proof_file_id || ''), proofFileId: String(r.proof_file_id || ''), proofAt: String(r.proof_at || ''), assignedById: String(r.assigned_by_id || ''), assignedByName: String(r.assigned_by_name || '') };
       if (r.seq != null) rec.seq = Number(r.seq);
       claims[`${Number(r.shop_id)}:${Number(r.pos_order_id)}`] = rec;
     }
@@ -4930,7 +4934,7 @@ async function pgReplaceShipClaims(claims) {
     const shopId = Number(v.shopId != null ? v.shopId : parts[0]);
     const orderId = Number(v.orderId != null ? v.orderId : parts[1]);
     if (!Number.isFinite(shopId) || !Number.isFinite(orderId)) continue;
-    want.set(shopId + ':' + orderId, [shopId, orderId, String(v.shipId || ''), String(v.shipName || ''), String(v.at || ''), (v.seq == null || v.seq === '') ? null : Number(v.seq), (v.holdFromStatus == null || v.holdFromStatus === '') ? null : Number(v.holdFromStatus), String(v.pickedAt || ''), String(v.claimMethod || ''), (v.proofPhotoId == null || v.proofPhotoId === '') ? null : Number(v.proofPhotoId), String(v.proofFileId || ''), String(v.proofAt || '')]);
+    want.set(shopId + ':' + orderId, [shopId, orderId, String(v.shipId || ''), String(v.shipName || ''), String(v.at || ''), (v.seq == null || v.seq === '') ? null : Number(v.seq), (v.holdFromStatus == null || v.holdFromStatus === '') ? null : Number(v.holdFromStatus), String(v.pickedAt || ''), String(v.claimMethod || ''), (v.proofPhotoId == null || v.proofPhotoId === '') ? null : Number(v.proofPhotoId), String(v.proofFileId || ''), String(v.proofAt || ''), String(v.assignedById || ''), String(v.assignedByName || '')]);
   }
   /* v55: whole-map từ RAM cũ không được hồi sinh claim đã hủy giữ.
      Dòng lịch sử unclaimed_at >= claimed_at của claim muốn ghi là
@@ -4949,7 +4953,7 @@ async function pgReplaceShipClaims(claims) {
     }
   } catch (e) { console.error('[ship-claims] lọc tombstone hủy giữ lỗi:', e.message); }
   await dbTxDept('ship', async client => { const q = (t, p) => client.query(t, p);
-    const cur = (await q('SELECT shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at FROM ship_claims')).rows;
+    const cur = (await q('SELECT shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at, assigned_by_id, assigned_by_name FROM ship_claims')).rows;
     const curMap = new Map(cur.map(r => [Number(r.shop_id) + ':' + Number(r.pos_order_id), r]));
     for (const [k, row] of want) {
       const c = curMap.get(k);
@@ -4958,10 +4962,11 @@ async function pgReplaceShipClaims(claims) {
         && ((c.seq == null ? null : Number(c.seq)) === row[5])
         && ((c.hold_from_status == null ? null : Number(c.hold_from_status)) === row[6])
         && String(c.picked_at || '') === row[7] && String(c.claim_method || '') === row[8]
-        && ((c.proof_photo_id == null ? null : Number(c.proof_photo_id)) === row[9]) && String(c.proof_file_id || '') === row[10] && String(c.proof_at || '') === row[11];
+        && ((c.proof_photo_id == null ? null : Number(c.proof_photo_id)) === row[9]) && String(c.proof_file_id || '') === row[10] && String(c.proof_at || '') === row[11]
+        && String(c.assigned_by_id || '') === row[12] && String(c.assigned_by_name || '') === row[13];
       if (same) continue;
-      await q(`INSERT INTO ship_claims (shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-        ON CONFLICT (shop_id, pos_order_id) DO UPDATE SET ship_id = EXCLUDED.ship_id, ship_name = EXCLUDED.ship_name, claimed_at = EXCLUDED.claimed_at, seq = EXCLUDED.seq, hold_from_status = EXCLUDED.hold_from_status, picked_at = EXCLUDED.picked_at, claim_method = EXCLUDED.claim_method, proof_photo_id = EXCLUDED.proof_photo_id, proof_file_id = EXCLUDED.proof_file_id, proof_at = EXCLUDED.proof_at`, row);
+      await q(`INSERT INTO ship_claims (shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at, assigned_by_id, assigned_by_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+        ON CONFLICT (shop_id, pos_order_id) DO UPDATE SET ship_id = EXCLUDED.ship_id, ship_name = EXCLUDED.ship_name, claimed_at = EXCLUDED.claimed_at, seq = EXCLUDED.seq, hold_from_status = EXCLUDED.hold_from_status, picked_at = EXCLUDED.picked_at, claim_method = EXCLUDED.claim_method, proof_photo_id = EXCLUDED.proof_photo_id, proof_file_id = EXCLUDED.proof_file_id, proof_at = EXCLUDED.proof_at, assigned_by_id = EXCLUDED.assigned_by_id, assigned_by_name = EXCLUDED.assigned_by_name`, row);
     }
     for (const k of curMap.keys()) {
       if (want.has(k)) continue;
@@ -4970,7 +4975,7 @@ async function pgReplaceShipClaims(claims) {
     }
   });
   const kept = {};
-  for (const [k, row] of want) kept[k] = { shipId: row[2], shipName: row[3], at: row[4], shopId: row[0], orderId: row[1], seq: row[5], holdFromStatus: row[6], pickedAt: row[7], claimMethod: row[8], proofPhotoId: row[9], proofFileId: row[10], proofAt: row[11] };
+  for (const [k, row] of want) kept[k] = { shipId: row[2], shipName: row[3], at: row[4], shopId: row[0], orderId: row[1], seq: row[5], holdFromStatus: row[6], pickedAt: row[7], claimMethod: row[8], proofPhotoId: row[9], proofFileId: row[10], proofAt: row[11], assignedById: row[12], assignedByName: row[13] };
   return kept;
 }
 async function pgReplaceShipRoutes(routes) {
@@ -15764,10 +15769,10 @@ async function shipClaimsRefresh(force) {
         return shipPosClaims();
       }
     } catch { fingerprint = ''; }
-    const c = await dbQuery('SELECT shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at FROM ship_claims');
+    const c = await dbQuery('SELECT shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at, assigned_by_id, assigned_by_name FROM ship_claims');
     const claims = {};
     for (const r of c.rows) {
-      const rec = { shipId: r.ship_id || '', shipName: r.ship_name || '', at: r.claimed_at || '', shopId: Number(r.shop_id), orderId: Number(r.pos_order_id), holdFromStatus: (r.hold_from_status == null ? null : Number(r.hold_from_status)), pickedAt: String(r.picked_at || ''), claimMethod: String(r.claim_method || ''), proofPhotoId: r.proof_photo_id == null ? null : Number(r.proof_photo_id), proofFileId: String(r.proof_file_id || ''), proofAt: String(r.proof_at || '') };
+      const rec = { shipId: r.ship_id || '', shipName: r.ship_name || '', at: r.claimed_at || '', shopId: Number(r.shop_id), orderId: Number(r.pos_order_id), holdFromStatus: (r.hold_from_status == null ? null : Number(r.hold_from_status)), pickedAt: String(r.picked_at || ''), claimMethod: String(r.claim_method || ''), proofPhotoId: r.proof_photo_id == null ? null : Number(r.proof_photo_id), proofFileId: String(r.proof_file_id || ''), proofAt: String(r.proof_at || ''), assignedById: String(r.assigned_by_id || ''), assignedByName: String(r.assigned_by_name || '') };
       if (r.seq != null) rec.seq = Number(r.seq);
       claims[`${Number(r.shop_id)}:${Number(r.pos_order_id)}`] = rec;
     }
@@ -15825,8 +15830,8 @@ async function shipClaimReconcileActiveNow(orderId) {
        hố chờ là phân công đang hiệu lực; ghi sổ nền lỗi/chậm từng làm
        reconcile xóa claim, đơn có ghi chú/partner biến mất khỏi mọi
        luồng. Chỉ kết quả mới hơn hoặc hủy giữ mới gỡ claim. */
-    await dbQuery(`INSERT INTO ship_claims (shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at)
-      SELECT shop_id, pos_order_id, ship_id, ship_name, claimed_at, NULL, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at FROM (
+    await dbQuery(`INSERT INTO ship_claims (shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at, assigned_by_id, assigned_by_name)
+      SELECT shop_id, pos_order_id, ship_id, ship_name, claimed_at, NULL, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at, assigned_by_id, assigned_by_name FROM (
         SELECT DISTINCT ON (shop_id, pos_order_id) * FROM ship_order_history
         WHERE claimed_at <> '' AND ship_id <> '' AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = ''${filter}
           AND NOT EXISTS (SELECT 1 FROM ship_order_history o
@@ -15845,7 +15850,9 @@ async function shipClaimReconcileActiveNow(orderId) {
         claim_method = CASE WHEN EXCLUDED.claim_method <> '' THEN EXCLUDED.claim_method ELSE ship_claims.claim_method END,
         proof_photo_id = COALESCE(EXCLUDED.proof_photo_id, ship_claims.proof_photo_id),
         proof_file_id = CASE WHEN EXCLUDED.proof_file_id <> '' THEN EXCLUDED.proof_file_id ELSE ship_claims.proof_file_id END,
-        proof_at = CASE WHEN EXCLUDED.proof_at <> '' THEN EXCLUDED.proof_at ELSE ship_claims.proof_at END
+        proof_at = CASE WHEN EXCLUDED.proof_at <> '' THEN EXCLUDED.proof_at ELSE ship_claims.proof_at END,
+        assigned_by_id = CASE WHEN EXCLUDED.assigned_by_id <> '' THEN EXCLUDED.assigned_by_id ELSE ship_claims.assigned_by_id END,
+        assigned_by_name = CASE WHEN EXCLUDED.assigned_by_name <> '' THEN EXCLUDED.assigned_by_name ELSE ship_claims.assigned_by_name END
       WHERE EXCLUDED.claimed_at > ship_claims.claimed_at AND EXCLUDED.ship_id = ship_claims.ship_id /* v190: không hạ cấp picked/proof, không cướp claim ship khác */`, params.length ? params : null);
   } catch (e) { console.error('[ship-claims] đối chiếu claim từ sổ đang giữ lỗi:', e.message); }
   return shipClaimsRefresh(true);
@@ -16958,7 +16965,7 @@ function shipClaimPubFields(c, posStatus) {
     proofAttachRequired: false, /* client tự khóa khi mất kết nối, xem v2.201226.12; POS 2 client không khóa nữa (v26) */
     resultReady: shipClaimResultReady(c, posStatus),
     proofPhotoId: c && c.proofPhotoId != null ? Number(c.proofPhotoId) : null, proofFileId: String((c && c.proofFileId) || ''),
-    proofAt: String((c && c.proofAt) || '')
+    proofAt: String((c && c.proofAt) || ''), assignedBy: String((c && c.assignedByName) || ''), assignedById: String((c && c.assignedById) || '')
   };
 }
 /* v71 PHÂN TÁCH 3 LUỒNG SHIP — một hàm quyết định duy nhất:
@@ -18396,7 +18403,7 @@ async function shipHistInsertRow(r, opts) {
      String(r.source || ''), String(r.source_key || '')]);
   return res.rows[0] || null;
 }
-const SHIP_HIST_PATCH_COLS = ['ship_name', 'claimed_at', 'claimed_date', 'hold_from_status', 'picked_at', 'picked_date', 'claim_method', 'proof_photo_id', 'proof_file_id', 'proof_at', 'proof_date', 'ship_confirmed_at', 'ship_confirmed_date',
+const SHIP_HIST_PATCH_COLS = ['ship_name', 'claimed_at', 'claimed_date', 'hold_from_status', 'picked_at', 'picked_date', 'claim_method', 'proof_photo_id', 'proof_file_id', 'proof_at', 'proof_date', 'assigned_by_id', 'assigned_by_name', 'ship_confirmed_at', 'ship_confirmed_date',
   'vandon_confirmed_at', 'vandon_confirmed_date', 'vandon_confirmed_by_id', 'vandon_confirmed_by_name',
   'pos_note_recorded_at', 'pos_note_recorded_date', 'pos_note_recorded_by_id', 'pos_note_recorded_by_name',
   'unclaimed_at', 'unclaimed_date', 'unclaimed_by_id', 'unclaimed_by_name', 'ended_at', 'ended_date', 'end_reason',
@@ -18696,7 +18703,7 @@ async function shipHistEnsureReady() {
   await shipHistDedupeConfirmedOnce().catch(e => console.error('[ship-history] khử trùng xác nhận lỗi:', e.message));
   return true;
 }
-async function shipHistRecordClaim({ shopId, orderId, shipId, shipName, at, card, geo, holdFromStatus, pickedAt, claimMethod, proofPhotoId, proofFileId, proofAt }) {
+async function shipHistRecordClaim({ shopId, orderId, shipId, shipName, at, card, geo, holdFromStatus, pickedAt, claimMethod, proofPhotoId, proofFileId, proofAt, assignedById, assignedByName }) {
   if (emergencyActive('ship')) {
     const action = proofAt ? 'proof' : (pickedAt ? 'scan' : 'hold');
     await emergencyShipRecord({ action, shopId, orderId, shipId, shipName, card, note: claimMethod ? 'Cách nhận: ' + claimMethod : '' })
@@ -18714,6 +18721,7 @@ async function shipHistRecordClaim({ shopId, orderId, shipId, shipName, at, card
       if (active.proof_photo_id == null && proofPhotoId != null) patch.proof_photo_id = Number(proofPhotoId);
       if (!String(active.proof_file_id || '') && proofFileId) patch.proof_file_id = String(proofFileId);
       if (!String(active.proof_at || '') && proofAt) { patch.proof_at = String(proofAt); patch.proof_date = isoToBkkDateKey(proofAt); }
+      if (!String(active.assigned_by_name || '') && assignedByName) { patch.assigned_by_id = String(assignedById || ''); patch.assigned_by_name = String(assignedByName); }
       /* .26: điểm vị trí lúc NHẬN chỉ ghi khi dòng chưa có — lượt
          nhận đầu tiên là mốc chuẩn, các lần bổ sung snapshot sau
          (tải danh sách đơn) không ghi đè. */
@@ -18728,7 +18736,7 @@ async function shipHistRecordClaim({ shopId, orderId, shipId, shipName, at, card
     const row = await shipHistInsertRow({
       shop_id: shopId, pos_order_id: orderId, ship_id: shipId, ship_name: shipName || '',
       claimed_at: at, claimed_date: isoToBkkDateKey(at), ...shipHistSnapshot(card),
-      claim_geo: geo || null,
+      claim_geo: geo || null, assigned_by_id: String(assignedById || ''), assigned_by_name: String(assignedByName || ''),
       source: 'claim', source_key: `claim:${Number(shopId) || 0}:${Number(orderId)}:${shipId}:${at}`
     });
     if (row && ((holdFromStatus !== undefined && holdFromStatus !== null) || pickedAt || claimMethod || proofPhotoId != null || proofFileId || proofAt)) {
@@ -19258,8 +19266,8 @@ function shipShipnoteLineOf(shipId, fallbackName) {
   const phone = shipShipnotePhoneOf(shipId);
   return 'Ship: ' + name + (phone ? ' - ' + phone : '');
 }
-const SHIPNOTE_UNCLAIMED_LINE = 'Đã hủy giữ';
-function shipNoteIsUnclaimedLine(l) { return /^Đã hủy giữ(\s+\d{1,2}:\d{2})?$/.test(String(l || '').replace(/\r$/, '').trim()); }
+const SHIPNOTE_UNCLAIMED_LINE = 'Hủy giữ lúc';
+function shipNoteIsUnclaimedLine(l) { return /^(Đã hủy giữ(\s+\d{1,2}:\d{2})?|Hủy giữ lúc\s+\d{1,2}:\d{2})$/.test(String(l || '').replace(/\r$/, '').trim()); }
 /* v68 June chốt 23/12/2026: KHÔNG có ghi chú nội bộ mới hiện hồ
    chung Ship. Mọi ghi chú nội bộ không rỗng đều ẩn khỏi 2 tab chung,
    kể cả ghi chú thường như "chú". Ngoại lệ duy nhất: đã có dòng
@@ -20657,7 +20665,7 @@ function shipHistRange(url) {
    payload dùng, không SELECT * kéo geo/marketer/hàng chờ thừa qua
    Neon mỗi lượt Giám sát/chi tiết. Cột gồm đủ shipHistPub +
    trạng thái/kết quả/khử trùng, giữ nguyên số liệu hiển thị. */
-const SHIP_HIST_PUB_COLS = 'id, shop_id, pos_order_id, ship_id, ship_name, customer_name, customer_phone, address, sale_creator_name, tracking_code, claimed_at, claimed_date, hold_from_status, picked_at, picked_date, claim_method, proof_photo_id, proof_file_id, proof_at, proof_date, ship_confirmed_at, ship_confirmed_date, vandon_confirmed_at, vandon_confirmed_date, vandon_confirmed_by_id, vandon_confirmed_by_name, pos_note_recorded_at, pos_note_recorded_date, pos_note_recorded_by_id, pos_note_recorded_by_name, pos_dvvc_status, pos_dvvc_at, pos_dvvc_error, pos_shipnote_status, pos_shipnote_at, pos_shipnote_error, pos_shipnote_line, pos_queue_status, pos_queue_outcome_status, pos_queue_at, pos_queue_done_at, pos_queue_conflict_reason, unclaimed_at, unclaimed_date, unclaimed_by_name, ended_at, ended_date, end_reason, pos_status, pos_status_name, cod, shipping_fee, partner_fee, cod_paid_flag, cod_refreshed_at, pos_feefill_status, pos_feefill_at, pos_feefill_error, source, claim_geo, confirm_geo, end_geo';
+const SHIP_HIST_PUB_COLS = 'id, shop_id, pos_order_id, ship_id, ship_name, customer_name, customer_phone, address, sale_creator_name, tracking_code, claimed_at, claimed_date, hold_from_status, picked_at, picked_date, claim_method, proof_photo_id, proof_file_id, proof_at, proof_date, assigned_by_id, assigned_by_name, ship_confirmed_at, ship_confirmed_date, vandon_confirmed_at, vandon_confirmed_date, vandon_confirmed_by_id, vandon_confirmed_by_name, pos_note_recorded_at, pos_note_recorded_date, pos_note_recorded_by_id, pos_note_recorded_by_name, pos_dvvc_status, pos_dvvc_at, pos_dvvc_error, pos_shipnote_status, pos_shipnote_at, pos_shipnote_error, pos_shipnote_line, pos_queue_status, pos_queue_outcome_status, pos_queue_at, pos_queue_done_at, pos_queue_conflict_reason, unclaimed_at, unclaimed_date, unclaimed_by_name, ended_at, ended_date, end_reason, pos_status, pos_status_name, cod, shipping_fee, partner_fee, cod_paid_flag, cod_refreshed_at, pos_feefill_status, pos_feefill_at, pos_feefill_error, source, claim_geo, confirm_geo, end_geo';
 async function shipHistRowsInRange(from, to) {
   await shipHistEnsureReady();
   /* v2.201226.8: Giám sát Ship đếm Đang giữ gồm lượt giữ từ
@@ -21229,9 +21237,9 @@ function posDownActive() { return Date.now() < posDownUntilMs; }
    giờ của người đang giữ. Chế độ pg: INSERT ... ON CONFLICT DO
    NOTHING ngay trên bảng (không qua gương RAM) rồi cập nhật gương.
    Chế độ Sheet cũ (một tiến trình): kiểm tra + ghi sổ như trước. */
-async function shipPosClaimInsertAtomic({ shopId, orderId, shipId, shipName, at, seq, holdFromStatus, pickedAt, claimMethod, proofPhotoId, proofFileId, proofAt }) {
+async function shipPosClaimInsertAtomic({ shopId, orderId, shipId, shipName, at, seq, holdFromStatus, pickedAt, claimMethod, proofPhotoId, proofFileId, proofAt, assignedById, assignedByName }) {
   const key = shipPosClaimKey(shopId, orderId);
-  const rec = { shipId, shipName, at, shopId: Number(shopId), orderId: Number(orderId), seq, holdFromStatus: holdFromStatus == null ? null : Number(holdFromStatus), pickedAt: String(pickedAt || ''), claimMethod: String(claimMethod || ''), proofPhotoId: proofPhotoId == null ? null : Number(proofPhotoId), proofFileId: String(proofFileId || ''), proofAt: String(proofAt || '') };
+  const rec = { shipId, shipName, at, shopId: Number(shopId), orderId: Number(orderId), seq, holdFromStatus: holdFromStatus == null ? null : Number(holdFromStatus), pickedAt: String(pickedAt || ''), claimMethod: String(claimMethod || ''), proofPhotoId: proofPhotoId == null ? null : Number(proofPhotoId), proofFileId: String(proofFileId || ''), proofAt: String(proofAt || ''), assignedById: String(assignedById || ''), assignedByName: String(assignedByName || '') };
   if (shipPgActive()) {
     const mirror = shipPosClaims()[key];
     if (mirror && !shipClaimOwnedBy(mirror, { id: shipId, name: shipName }))
@@ -21240,13 +21248,13 @@ async function shipPosClaimInsertAtomic({ shopId, orderId, shipId, shipName, at,
       return await shipRaceMs((async () => {
         await dbEnsureShipSchema();
         const res = await dbQuery(
-          `INSERT INTO ship_claims (shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (shop_id, pos_order_id) DO NOTHING RETURNING *`,
-          [Number(shopId), Number(orderId), String(shipId), String(shipName || ''), String(at), seq == null ? null : Number(seq), rec.holdFromStatus, rec.pickedAt, rec.claimMethod, rec.proofPhotoId, rec.proofFileId, rec.proofAt]);
+          `INSERT INTO ship_claims (shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at, assigned_by_id, assigned_by_name)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT (shop_id, pos_order_id) DO NOTHING RETURNING *`,
+          [Number(shopId), Number(orderId), String(shipId), String(shipName || ''), String(at), seq == null ? null : Number(seq), rec.holdFromStatus, rec.pickedAt, rec.claimMethod, rec.proofPhotoId, rec.proofFileId, rec.proofAt, rec.assignedById, rec.assignedByName]);
         if (!state.shipClaimsPg) state.shipClaimsPg = {};
         if (res.rows.length) { state.shipClaimsPg[key] = rec; return { inserted: true, existing: null }; }
         const cur = (await dbQuery('SELECT * FROM ship_claims WHERE shop_id = $1 AND pos_order_id = $2', [Number(shopId), Number(orderId)])).rows[0];
-        const existing = cur ? { shipId: String(cur.ship_id || ''), shipName: String(cur.ship_name || ''), at: String(cur.claimed_at || ''), shopId: Number(cur.shop_id), orderId: Number(cur.pos_order_id), seq: cur.seq, holdFromStatus: cur.hold_from_status == null ? null : Number(cur.hold_from_status), pickedAt: String(cur.picked_at || ''), claimMethod: String(cur.claim_method || ''), proofPhotoId: cur.proof_photo_id == null ? null : Number(cur.proof_photo_id), proofFileId: String(cur.proof_file_id || ''), proofAt: String(cur.proof_at || '') } : null;
+        const existing = cur ? { shipId: String(cur.ship_id || ''), shipName: String(cur.ship_name || ''), at: String(cur.claimed_at || ''), shopId: Number(cur.shop_id), orderId: Number(cur.pos_order_id), seq: cur.seq, holdFromStatus: cur.hold_from_status == null ? null : Number(cur.hold_from_status), pickedAt: String(cur.picked_at || ''), claimMethod: String(cur.claim_method || ''), proofPhotoId: cur.proof_photo_id == null ? null : Number(cur.proof_photo_id), proofFileId: String(cur.proof_file_id || ''), proofAt: String(cur.proof_at || ''), assignedById: String(cur.assigned_by_id || ''), assignedByName: String(cur.assigned_by_name || '') } : null;
         if (existing) state.shipClaimsPg[key] = existing;
         return { inserted: false, existing };
       })(), 1500, 'ghi claim Neon Ship chậm');
@@ -21258,9 +21266,9 @@ async function shipPosClaimInsertAtomic({ shopId, orderId, shipId, shipName, at,
       shipLedgerRetry(`claim-insert:${shopId}:${orderId}:${shipId}`, async () => {
         await dbEnsureShipSchema();
         await dbQuery(
-          `INSERT INTO ship_claims (shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (shop_id, pos_order_id) DO NOTHING`,
-          [Number(shopId), Number(orderId), String(shipId), String(shipName || ''), String(at), seq == null ? null : Number(seq), rec.holdFromStatus, rec.pickedAt, rec.claimMethod, rec.proofPhotoId, rec.proofFileId, rec.proofAt]);
+          `INSERT INTO ship_claims (shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at, assigned_by_id, assigned_by_name)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT (shop_id, pos_order_id) DO NOTHING`,
+          [Number(shopId), Number(orderId), String(shipId), String(shipName || ''), String(at), seq == null ? null : Number(seq), rec.holdFromStatus, rec.pickedAt, rec.claimMethod, rec.proofPhotoId, rec.proofFileId, rec.proofAt, rec.assignedById, rec.assignedByName]);
       });
       return { inserted: true, existing: null, ledgerPending: true };
     }
@@ -35670,7 +35678,7 @@ async function adminRevFlows(tk) {
     if (!ids.length) return send(res, 400, { error: 'Chưa chọn đơn nào.' });
     const shopId = shipPosShopOf(ship.id);
     const readerKey = shipPoolReaderKey() || '';
-    const assigned = [], skipped = [], posNotes = [];
+    const assigned = [], newlyAssigned = [], skipped = [], posNotes = [];
     await shipClaimReconcileActive();
     for (const orderId of ids) {
       try {
@@ -35721,7 +35729,7 @@ async function adminRevFlows(tk) {
         }
         const seq = Math.max(0, ...Object.values(claims).filter(c => c.shipId === ship.id && Number(c.shopId) === shopId).map(c => Number(c.seq) || 0)) + 1;
         const at = new Date().toISOString();
-        const ins = await shipPosClaimInsertAtomic({ shopId, orderId, shipId: ship.id, shipName: ship.name, at, seq, holdFromStatus: Number(card.status), pickedAt: '', claimMethod: 'vandon-wait' });
+        const ins = await shipPosClaimInsertAtomic({ shopId, orderId, shipId: ship.id, shipName: ship.name, at, seq, holdFromStatus: Number(card.status), pickedAt: '', claimMethod: 'vandon-wait', assignedById: user.id, assignedByName: user.name });
         if (!ins.inserted) {
           if (ins.existing && shipClaimOwnedBy(ins.existing, ship) && shipClaimMethod(ins.existing) === 'vandon-wait') {
             assigned.push(orderId);
@@ -35729,7 +35737,8 @@ async function adminRevFlows(tk) {
           } else skipped.push({ orderId, reason: `Đã có ship ${ins.existing ? ins.existing.shipName : 'khác'} giữ` });
           continue;
         }
-        await shipHistRecordClaim({ shopId, orderId, shipId: ship.id, shipName: ship.name, at, card, holdFromStatus: Number(card.status), pickedAt: '', claimMethod: 'vandon-wait' });
+        await shipHistRecordClaim({ shopId, orderId, shipId: ship.id, shipName: ship.name, at, card, holdFromStatus: Number(card.status), pickedAt: '', claimMethod: 'vandon-wait', assignedById: user.id, assignedByName: user.name });
+        newlyAssigned.push(orderId);
         shipUnclaimForget(shopId, orderId);
         posNotes.push({ orderId, status: 'waiting', verified: false, viaKey: '', posStatus: Number(card.status), posStatusMessage: shipPosStatusMessage(card.status) });
         assigned.push(orderId);
@@ -35737,9 +35746,9 @@ async function adminRevFlows(tk) {
     }
     if (assigned.length) {
       audit(req, user, 'Vận đơn đẩy đơn vào hố chờ Ship', `${user.name} đẩy ${assigned.length} đơn vào hố chờ của ${ship.name}: ${assigned.join(', ')} — chưa ghi POS, Ship chụp ảnh xong mới ghi bằng Key POS riêng`);
-      try { await insertNotifications([[nowVi(), user.name, ship.name, `Vận đơn đã đẩy ${assigned.length} đơn vào hố chờ của bạn: ${assigned.join(', ')}. Vào Đơn của tôi bấm Chụp ảnh để nhận đơn.`, '']]); } catch {}
+      if (newlyAssigned.length) { try { await insertNotifications([[nowVi(), user.name, ship.name, `${user.name} đã gán ${newlyAssigned.length} đơn vào hố của bạn: ${newlyAssigned.join(', ')}. Vào Đơn của tôi bấm Chụp ảnh để nhận đơn.`, '']]); } catch {} }
     }
-    return send(res, 200, { ok: true, assigned, skipped, posNotes, waiting: true, ship: { id: ship.id, name: ship.name } });
+    return send(res, 200, { ok: true, assigned, newlyAssigned, skipped, posNotes, waiting: true, assignedBy: user.name, ship: { id: ship.id, name: ship.name } });
   }
 
   if (p === '/api/vandon/delete-test-data/preview' && method === 'GET') {
@@ -37710,6 +37719,7 @@ async function adminRevFlows(tk) {
             if (dbConfigured('ship') && !emergencyActive('ship') && !hist) throw new Error('chua ghi duoc so huy ho cho');
           })(), 1500, 'ghi so huy ho cho Neon Ship cham');
         } catch (e) { waitLedgerPending = true; }
+        if (user.dept !== 'ship') { try { await insertNotifications([[nowVi(), user.name, target.shipName, `${user.name} đã gỡ đơn ${orderId} khỏi hố của bạn — đơn đã quay về Đơn chờ lấy.`, '']]); } catch {} }
         audit(req, user, 'Ship POS — hủy hố chờ Vận đơn', `Đơn ${orderId} (shop ${waitShopId}): ${user.name} hủy hố chờ của ${target.shipName} trước khi chụp ảnh — chưa ghi POS, đơn quay hồ chung`);
         return send(res, 200, { ok: true, orderId, shopId: waitShopId, posStatus: waitStatus, unclaimedAt: waitAt, wasShip: { id: target.shipId, name: target.shipName }, byRole: user.dept === 'ship' ? 'Ship tự hủy hố chờ' : (isAdmin(user) ? 'Admin' : 'Vận đơn'), posShipnoteClear: 'waiting-cleared', posShipnoteVerified: true, pendingVerify: false, ledgerPending: waitLedgerPending, waiting: true });
       }
@@ -37789,6 +37799,7 @@ async function adminRevFlows(tk) {
       if (clearPendingVerify) [5000, 20000, 60000].forEach(ms => { const t = setTimeout(() => { shipShipnoteRetryOrder(orderId).catch(() => {}); }, ms); if (t.unref) t.unref(); });
       await emergencyShipRecord({ action: 'unclaim', shopId: clearShopId, orderId, user, shipId: target.shipId, shipName: target.shipName, note: 'Hủy giữ đơn' }).catch(e => console.error('[emergency] ghi unclaim lỗi:', e.message));
       const roleLabel = user.dept === 'ship' ? 'Ship tự hủy giữ' : (isAdmin(user) ? 'Admin' : 'Vận đơn');
+      if (user.dept !== 'ship') { try { await insertNotifications([[nowVi(), user.name, target.shipName, `${user.name} đã gỡ đơn ${orderId} của bạn — đơn đã rời Đơn của tôi.`, '']]); } catch {} }
       audit(req, user, user.dept === 'ship' ? 'Ship POS — Ship tự hủy giữ đơn' : (isAdmin(user) ? 'Ship POS — Admin gỡ nhận đơn hộ' : 'Ship POS — Vận đơn gỡ nhận đơn'),
         `Đơn ${orderId} (shop ${clearShopId}): ${roleLabel} ${user.name} gỡ ghi nhận của ship ${target.shipName} · POS ${posStatusNow} · đã ghi đè 'Đã hủy giữ' trực tiếp bằng Key Ship và kiểm chứng`);
       return send(res, 200, { ok: true, orderId, shopId: clearShopId, posStatus: posStatusNow, unclaimedAt: unclaimAt, wasShip: { id: target.shipId, name: target.shipName }, byRole: roleLabel, posShipnoteClear: clearPendingVerify ? 'clear_pending' : 'cleared', posShipnoteVerified: !clearPendingVerify, pendingVerify: clearPendingVerify, ledgerPending, message: ledgerPending ? 'Da ghi POS, so dang ghi bu.' : '' });

@@ -55,7 +55,8 @@
         if(!o||posOf(o)!==2||o.claimMethod==="vandon-wait"
             ||(o.claimMethod==="reserve"&&!(o.proofAt||o.proofPhotoId||o.photo))){
           if(typeof toast==="function")
-            toast("err",o&&o.claimMethod!=="scan"&&!(o.proofAt||o.proofPhotoId||o.photo)?"Chụp ảnh đơn hàng trước khi xác nhận.":o&&posOf(o)===8?"Chờ đóng hàng xong.":o&&posOf(o)===9?"Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.":"Trạng thái không đúng, liên hệ Kho.");
+            /* v86 June: chưa Đã gửi hàng thì báo đúng câu này. */
+            toast("err",o&&posOf(o)!==2?"Liên hệ Kho chuyển trạng thái để xác nhận.":o&&o.claimMethod!=="scan"&&!(o.proofAt||o.proofPhotoId||o.photo)?"Chụp ảnh đơn hàng trước khi xác nhận.":"Trạng thái không đúng, liên hệ Kho.");
           return;
         }
       }

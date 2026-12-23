@@ -660,12 +660,9 @@ var DEPT_HOME={
       ["receipt","Đơn của tôi",
         ((typeof shipPool==="function")
           ?shipPool("mine").length:0)+" <small>đơn</small>"],
-      ["box","Đang đóng hàng",
+      ["truck","Đơn chờ lấy",
         ((typeof shipPool==="function")
-          ?shipPool("dong").length:0)+" <small>đơn</small>"],
-      ["truck","Chờ chuyển hàng",
-        ((typeof shipPool==="function")
-          ?shipPool("cho").length:0)+" <small>đơn</small>"],
+          ?shipPool("waiting").length:0)+" <small>đơn</small>"],
       ["check","Đã giao hôm nay",done.length
         +" <small>đơn</small>"],
       ["wallet","COD đang giữ",fmtMoney(cod),

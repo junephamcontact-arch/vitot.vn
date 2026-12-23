@@ -553,8 +553,7 @@ CUSTOM.shipOrders=function(){
   var cod=Math.max(0,held-Math.min(held,state.codPaid[MY_SHIP]||0));
   var kpis=[
     ["receipt","Đơn của tôi",shipPool("mine").length+" <small>đơn</small>",MY_SHIP,""],
-    ["box","Đang đóng hàng",shipPool("dong").length+" <small>đơn</small>","Giữ đơn được",""],
-    ["truck","Chờ chuyển hàng",shipPool("cho").length+" <small>đơn</small>","Quét hoặc giữ đơn",""],
+    ["truck","Đơn chờ lấy",shipPool("waiting").length+" <small>đơn</small>","Giữ hoặc quét đơn",""],
     ["check","Đã giao hôm nay",done.length+" <small>đơn</small>",MY_SHIP,""],
     ["wallet","COD đang giữ",fmtMoney(cod).replace("đ","<small>đ</small>"),
       "Nộp đủ trước 22:00",cod?"warn":""]

@@ -1055,12 +1055,18 @@ function shipCard(o,idx,total){
     +shipItemsHTML(o)
     +shipNoteHTML(o)
     +shipSaleHTML(o)
-    +(o.proofPending?'<div class="ship-sale">'+ic("camera","xs")
-      +'<span>Ảnh lưu trên máy</span></div>':"")
+    +(o.assignedBy?'<div class="ship-sale">'+ic("user","xs")
+      +'<span>Người gán: <b>'+esc(o.assignedBy)+'</b></span></div>':"")
+    +(o.photoLocalSaved?'<div class="ship-sale">'+ic("camera","xs")
+      +'<span>Đã lưu ảnh trên máy · giữ 3 ngày</span></div>'
+      :o.proofPending?'<div class="ship-sale">'+ic("camera","xs")
+      +'<span>Đang lưu ảnh trên máy…</span></div>'
+      :(o.proofAt||o.photo)?'<div class="ship-sale">'+ic("camera","xs")
+      +'<span>Ảnh lưu trên máy Ship · giữ 3 ngày</span></div>':"")
     +(watch&&o.ship?'<div class="ship-sale">'+ic("truck","xs")
       +'<span>Ship đang giữ: <b>'+esc(o.ship)+'</b></span></div>':"")
     +'<div class="ship-cod"><span>COD cần thu'+(o.paid?" · đã thanh toán":"")+'</span><b>'+esc(fmtMoney(o.cod))+'</b></div>'
-    +'<div class="row-actions'+(showResult?" ship-result-actions":"")+'">';
+    +'<div class="row-actions'+((showResult||(mine&&!watch))?" ship-result-actions":"")+'">';
   if(terminal79){
     /* v79 POS 6/7 thắng mọi nhánh: không Chụp ảnh/xác nhận/giữ. */
     h+='<button type="button" class="btn gray" disabled>'
@@ -1088,34 +1094,18 @@ function shipCard(o,idx,total){
     else
       h+='<button type="button" class="btn gray" disabled>Trạng thái không đúng, liên hệ Kho.</button>';
   }
-  else if(o.claimMethod==="vandon-wait"&&!o.proofAt&&!o.proofPhotoId){
-    /* v69 hố chờ chưa chụp: chỉ Chụp ảnh, kể cả POS Đã gửi hàng. */
-    h+=actBtn(["Chụp ảnh","ship-confirm-photo",o.code,"primary","camera"],true);
-  }
-  else if(showResult){
-    /* v28 June: nút đã hiện đứng trước mọi nhánh chặn phụ. */
+  else if(mine){
+    /* v86 June: Đơn của tôi LUÔN hiện 4 nút xác nhận. Chưa chụp
+       thì thêm Chụp ảnh (giữ/chụp ghi tên Ship POS, ảnh lưu máy
+       3 ngày). Chỉ POS Đã gửi hàng + đã chụp/quét mới ấn được
+       kết quả; chưa Đã gửi hàng bấm nút sẽ báo Liên hệ Kho
+       chuyển trạng thái để xác nhận (cổng ở 0445 + máy chủ). */
+    if(window.vitotShipProofRequired&&window.vitotShipProofRequired(o))
+      h+=actBtn(["Chụp ảnh","ship-confirm-photo",o.code,"primary","camera"],true);
     h+=actBtn(["Đã nhận","ship-result",o.code+"|Đã nhận","primary","check"],true)
       +actBtn(["Hủy","ship-result-reason",o.code+"|Hủy","danger-tinted","x"],true)
       +actBtn(["Hoàn","ship-result-reason",o.code+"|Hoàn","gray","refresh"],true)
       +actBtn(["Hoàn 1 phần","ship-result-reason",o.code+"|Hoàn 1 phần","gray","refresh"],true);
-  }
-  else if(o.claimMethod==="vandon-wait"){
-    /* v60 hố chờ Vận đơn: chụp ảnh như giữ đơn, kể cả Đang đóng
-       hàng; chụp xong máy chủ mới ghi POS bằng key Ship. */
-    h+=actBtn(["Chụp ảnh","ship-confirm-photo",o.code,"primary","camera"],true);
-  }
-  else if(window.vitotShipProofRequired&&window.vitotShipProofRequired(o)){
-    /* v70 reserve POS 8/9 chưa chụp luôn hiện Chụp ảnh trước nhãn chờ Kho. */
-    h+=actBtn(["Chụp ảnh","ship-confirm-photo",o.code,"primary","camera"],true);
-  }
-  else if(Number(o.posStatusCode)===8){
-    h+='<button type="button" class="btn gray" disabled>Chờ đóng hàng xong.</button>';
-  }
-  else if(mine&&Number(o.posStatusCode)===9){
-    h+='<button type="button" class="btn gray" disabled>Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.</button>';
-  }
-  else if(o.posStatus){
-    h+='<button type="button" class="btn gray" disabled>Trạng thái không đúng, liên hệ Kho.</button>';
   }
   return h+'</div></div>';
 }
@@ -1124,8 +1114,11 @@ CUSTOM.shipOrders=function(){
   if(!Array.isArray(state.shipSeq))state.shipSeq=[];
   if(!state.shipItemsOpen||typeof state.shipItemsOpen!=="object")
     state.shipItemsOpen={};
-  if(["mine","dong","cho"].indexOf(state.shipTab)<0)state.shipTab="mine";
-  var tabs=[["mine","Đơn của tôi"],["dong","Đang đóng hàng"],["cho","Chờ chuyển hàng"]];
+  /* v86: bỏ 2 tab Đang đóng/Chờ chuyển, chỉ Đơn chờ lấy (POS 8+9).
+     Tab cũ còn trong state/session tự chuyển về Đơn chờ lấy. */
+  if(state.shipTab==="dong"||state.shipTab==="cho")state.shipTab="waiting";
+  if(["mine","waiting"].indexOf(state.shipTab)<0)state.shipTab="mine";
+  var tabs=[["mine","Đơn của tôi"],["waiting","Đơn chờ lấy"]];
   var h='<div class="seg tab-seg ship-tab-seg" role="group" aria-label="Hồ đơn của ship">'
     +tabs.map(function(t){
       var n=shipPool(t[0]).length;
@@ -1133,7 +1126,7 @@ CUSTOM.shipOrders=function(){
     }).join("")+'</div>';
   var list=shipPool(state.shipTab);
   if(!list.length) h+='<div class="empty"><span class="chip grey">'+ic("receipt")+'</span><b>Chưa có đơn ở mục này</b><p>'
-    +(state.shipTab==="mine"?"Giữ/quét/chụp xong chờ Kho chuyển Đã gửi hàng.":"Đơn mới sẽ hiện tại đây khi Kho đóng xong.")
+    +(state.shipTab==="mine"?"Giữ/quét đơn ở Đơn chờ lấy để nhận đơn.":"Đơn Đang đóng hàng và Chờ chuyển hàng mới sẽ hiện tại đây.")
     +'</p></div>';
   else h+='<div class="ship-list" data-ship-list="'+state.shipTab+'">'+list.map(function(o,i){return shipCard(o,i,list.length);}).join("")+'</div>';
   return h;

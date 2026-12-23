@@ -730,7 +730,13 @@ function shipPool(tab){
   if(tab==="mine") list=state.orders.filter(function(o){
     return o.ship===MY_SHIP&&[6,7].indexOf(Number(o.posStatusCode))<0
       &&(o.stage==="dong"||o.stage==="cho"||o.stage==="sent");});
-  else list=vandonPoolStats().common.filter(function(o){return o.stage===tab;});
+  /* v86 June: Ship chỉ một tab Đơn chờ lấy = POS 8 Đang đóng +
+     POS 9 Chờ chuyển (hồ chung không ghi chú như luật cũ). */
+  else if(tab==="waiting"||tab==="dong"||tab==="cho")
+    list=vandonPoolStats().common.filter(function(o){
+      return tab==="waiting"
+        ?(o.stage==="dong"||o.stage==="cho"):o.stage===tab;});
+  else list=[];
   if(tab==="mine") list=list.slice().sort(function(a,b){
     var ia=state.shipSeq.indexOf(a.code), ib=state.shipSeq.indexOf(b.code);
     return (ia<0?999:ia)-(ib<0?999:ib);
