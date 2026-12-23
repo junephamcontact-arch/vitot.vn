@@ -34980,31 +34980,64 @@ async function adminRevFlows(tk) {
       .map(x => ({ id: x.id, name: x.name, hasPosKey: !!shipPosKeyOfPerson(x.id, x.name) }));
     return send(res, 200, { ok: true, ships });
   }
-  /* Vận đơn điều phối: hồ Đang đóng hàng (8) + Chờ chuyển hàng (9)
-     chưa ai giữ + danh sách ship nhà. Chỉ đọc POS qua đệm dùng chung. */
+  /* Vận đơn điều phối: cùng một nguồn/luật với hồ Ship
+     (/api/ship-pos/orders): POS 8/9 mã 6 số, chưa claim, ghi chú
+     nội bộ rỗng/Đã hủy giữ, chưa kết quả. Không lọc riêng làm
+     Chờ chuyển Ship hiện 252579/252578 còn Vận đơn hồ 0. */
   if (p === '/api/vandon/pool' && method === 'GET') {
     if (!needFeature(req, res, 'ship-history')) return;
     const ships = state.staff.filter(x => x.active && x.dept === 'ship').map(x => ({ id: x.id, name: x.name }));
     const shopId = POS_SHOP_VITOT;
     const key = shipPoolReaderKey();
-    if (!key) return send(res, 200, { ok: true, connected: false, orders: [], ships });
+    if (!key) return send(res, 200, { ok: true, connected: false, orders: [],
+      counts: { packing: 0, waiting: 0, total: 0 }, ships });
     try {
       const [packing, waiting] = await Promise.all([
         fetchShipPackingOrdersCachedStale(key, shopId, false).catch(() => ({ cards: [] })),
         fetchShipPoolOrdersCachedStale(key, shopId, POS_ST_WAITING, false).catch(() => ({ cards: [] }))
       ]);
       await enrichShipPoolCards([...(packing.cards || []), ...(waiting.cards || [])], key, shopId);
-      const claims = await shipClaimReconcileActive();
-      const held = new Set(Object.values(claims).filter(c => Number(c.shopId) === shopId).map(c => Number(c.orderId)));
+      const claims = await shipClaimsRefresh(false).catch(() => shipPosClaims());
+      shipClaimReconcileActive().catch(() => {});
       const byId = new Map();
-      for (const o of [...(packing.cards || []), ...(waiting.cards || [])]) if (!byId.has(Number(o.id))) byId.set(Number(o.id), o);
-      const orders = [...byId.values()].filter(o => !held.has(Number(o.id))).map(o => ({
+      for (const o of [...(packing.cards || []), ...(waiting.cards || [])]) {
+        const id = Number(o.id); if (!isSixDigitPosOrderId(id)) continue;
+        const prev = byId.get(id);
+        const at = Date.parse(o.updatedAt || '') || 0;
+        const prevAt = prev ? (Date.parse(prev.updatedAt || '') || 0) : -1;
+        if (!prev || at > prevAt) byId.set(id, o);
+      }
+      const raw = [...byId.values()];
+      const outcomeIds = await shipOutcomeOrderIds(shopId, raw.map(o => o.id))
+        .catch(() => new Set());
+      const orders = raw.filter(o => {
+        const claim = claims[shipPosClaimKey(shopId, o.id)];
+        const flow = shipFlowOf(o, claim, {
+          noteHidden: shipInternalNoteHidesCommon(o),
+          outcome: outcomeIds.has(Number(o.id)) && !claim
+        });
+        return flow === 'common-packing' || flow === 'common-waiting';
+      }).map(o => ({
         id: Number(o.id), code: o.code || String(o.id), status: Number(o.status),
         statusName: Number(o.status) === POS_ST_PACKING ? 'Đang đóng hàng' : 'Chờ chuyển hàng',
         customer: o.customer || '', phone: o.phone || '', address: o.address || '',
         cod: o.cod == null ? null : Number(o.cod), printNote: o.printNote || ''
-      })).sort((a, b) => a.status - b.status || b.id - a.id); /* v68 mã cao xuống thấp trong từng trạng thái */
-      return send(res, 200, { ok: true, connected: true, orders, ships });
+      })).sort((a, b) => a.status - b.status || b.id - a.id);
+      const counts = {
+        packing: orders.filter(o => o.status === POS_ST_PACKING).length,
+        waiting: orders.filter(o => o.status === POS_ST_WAITING).length,
+        total: orders.length
+      };
+      return send(res, 200, { ok: true, connected: true, orders, counts,
+        poolDiag: { flows: {
+          rawPackingIds: raw.filter(o => Number(o.status) === POS_ST_PACKING).map(o => Number(o.id)),
+          rawWaitingIds: raw.filter(o => Number(o.status) === POS_ST_WAITING).map(o => Number(o.id)),
+          commonPackingIds: orders.filter(o => o.status === POS_ST_PACKING).map(o => o.id),
+          commonWaitingIds: orders.filter(o => o.status === POS_ST_WAITING).map(o => o.id),
+          claimedIds: raw.filter(o => claims[shipPosClaimKey(shopId, o.id)]).map(o => Number(o.id)),
+          noteHiddenIds: raw.filter(o => shipInternalNoteHidesCommon(o)).map(o => Number(o.id)),
+          outcomeIds: [...outcomeIds]
+        } }, ships });
     } catch (e) { return send(res, 400, { error: 'Chưa đọc được hồ đơn — thử lại sau.' }); }
   }
   /* v60 Vận đơn đẩy vào HỐ CHỜ riêng của Ship được chọn: claim

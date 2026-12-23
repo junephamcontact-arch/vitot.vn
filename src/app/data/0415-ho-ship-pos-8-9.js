@@ -310,15 +310,36 @@
       /* Lượt mới chưa đủ: giữ nguyên state.orders đang hiện. */
       return false;
     }
-    var payloadTotal=j.mine.length+j.packing.length+j.waiting.length+j.exceptions.length;
-    if(payloadTotal===0&&lastGood&&lastGood.length&&emptyPoolStreak<1){
-      /* v71: một payload rỗng complete bất thường (key/cache/POS chập)
-         không được xóa sạch màn + cache. Giữ đơn cũ, tải đầy đủ lại;
-         lượt đầy đủ thứ hai vẫn rỗng mới chấp nhận hồ thật sự trống. */
-      emptyPoolStreak++;deltaMismatch=true;poolRev="";poolRevOwner="";lastFullLists=null;
+    /* v73 một nguồn số: counts máy chủ phải khớp đúng 4 danh sách.
+       Lệch counts/list (delta/cache/viewer khác) không áp, tải đầy đủ
+       lại; tab/KPI/Vận đơn cùng đếm từ state.orders sau apply. */
+    if(j.counts&&["packing","waiting","mine","exceptions"].some(function(name){
+        return j.counts[name]!=null&&j[name].length!==j.counts[name];})){
+      deltaMismatch=true;poolRev="";poolRevOwner="";lastFullLists=null;
       return false;
     }
-    if(payloadTotal>0)emptyPoolStreak=0; else emptyPoolStreak=0;
+    var payloadTotal=j.mine.length+j.packing.length+j.waiting.length+j.exceptions.length;
+    if(payloadTotal===0&&lastGood&&lastGood.length){
+      /* v73: payload rỗng không tự ghi đè hồ đang có. Chỉ chấp nhận
+         trống khi máy chủ complete, không stale và diag chứng minh
+         POS 8/9/2 + claim đều rỗng; diag còn mã (252579/252578) mà
+         list rỗng là lệch nguồn, giữ lastGood/cache và tải đầy đủ. */
+      var flows=(j.poolDiag&&j.poolDiag.flows)||{};
+      var raw=flows.rawByStatus||{};
+      var diagHasOrders=["packing","waiting","shipped"].some(function(k){
+          return Array.isArray(raw[k])&&raw[k].length;})
+        ||(Array.isArray(flows.claimedIds)&&flows.claimedIds.length)
+        ||(Array.isArray(flows.mineIds)&&flows.mineIds.length)
+        ||(Array.isArray(flows.commonWaitingIds)&&flows.commonWaitingIds.length)
+        ||(Array.isArray(flows.commonPackingIds)&&flows.commonPackingIds.length);
+      var provenEmpty=j.complete!==false&&!j.stale&&!diagHasOrders
+        &&flows.rawByStatus&&Array.isArray(flows.claimedIds);
+      if(!provenEmpty||emptyPoolStreak<1){
+        emptyPoolStreak++;deltaMismatch=true;poolRev="";poolRevOwner="";lastFullLists=null;
+        return false;
+      }
+    }
+    emptyPoolStreak=0;
     lastFullLists={packing:j.packing,waiting:j.waiting,
       mine:j.mine,exceptions:j.exceptions};
     if(j.poolRev){poolRev=String(j.poolRev);poolRevOwner=poolCacheKey();}
@@ -439,6 +460,7 @@
     state.orders=fresh.concat(keep);
     lastGood=state.orders.slice(); if(nextSig!==sig)savePoolCache();
     window.__vtShipPoolLoaded=true;
+    lastLoadAt=Date.now();
     try{
       SNAP.dangDong=fresh.filter(function(o){return o.stage==="dong"&&!o.ship;}).length;
       SNAP.choChuyen=fresh.filter(function(o){return o.stage==="cho"&&!o.ship;}).length;
@@ -451,6 +473,11 @@
   }
   function load(fresh,force){
     if(!shouldLoad())return Promise.resolve(false);
+    /* v73: cache hồ khôi phục vào state.orders trước mọi cổng nhịp,
+       để số tab/KPI/Vận đơn cùng một nguồn ngay khi mở màn Admin. */
+    if(restorePoolCache()&&shipScreen()
+        &&typeof renderPreservingScroll==="function")
+      renderPreservingScroll();
     if(!fresh&&window.__vtShipPoolLoaded&&Date.now()-lastLoadAttemptAt<pollMs)
       return Promise.resolve(true);
     /* v18/v39: SSE báo đổi liên tục giờ cao điểm từng kéo tươi
@@ -466,9 +493,6 @@
       }
       return inFlight||Promise.resolve(true);
     }
-    if(restorePoolCache()&&shipScreen()
-        &&typeof renderPreservingScroll==="function")
-      renderPreservingScroll();
     if(busy){
       if(fresh)pendingFresh=true;
       return inFlight||Promise.resolve(false);
@@ -947,16 +971,23 @@
   document.addEventListener("click",function(e){
     if(!viewerKind()||!authed())return;
     if(!e.target||!e.target.closest)return;
-    if(e.target.closest("[data-ship-tab]")){
-      /* v62: chuyển tab vẽ ngay từ đệm; SSE đang nối + hồ vừa nạp
-         <30 giây thì không gọi thêm lượt hồ (delta tự đẩy thay đổi). */
-      if(window.__vtShipSseOk&&window.__vtShipPoolLoaded
-          &&Date.now()-lastLoadAt<30000)return;
-      setTimeout(function(){load(false);},50);return;
+    var tabBtn=e.target.closest("[data-ship-tab]");
+    if(tabBtn){
+      /* v73: bấm tab là đổi state + vẽ ngay từ state.orders một nguồn,
+         kể cả ảnh màn cũ đang giữ; lượt nạp nền chỉ bổ sung dữ liệu,
+         không quyết định tab có chuyển hay không. */
+      state.shipTab=tabBtn.getAttribute("data-ship-tab");
+      if(restorePoolCache()&&typeof renderScreen==="function")
+        renderScreen({preserve:true,user:true});
+      else if(typeof renderScreen==="function")
+        renderScreen({preserve:true,user:true});
+      setTimeout(function(){load(false);},50);
+      return;
     }
-    /* Chỉ nạp tươi khi màn đích là màn Ship/Vận đơn/Admin-Ship:
-       trước đây Ship/Vận đơn bấm bất kỳ màn nào cũng kéo hồ POS. */
-    if(e.target.closest("[data-screen]"))
+    /* v73: sidebar/drawer dùng data-go, bottom nav dùng data-screen.
+       Cả hai đường vào Đơn Ship/Điều phối đều nạp cùng hồ; trước đây
+       chỉ data-screen nên Admin/Vận đơn vào bằng sidebar thấy hồ 0. */
+    if(e.target.closest("[data-screen],[data-go]"))
       setTimeout(function(){if(shipScreen())load(false);},50);
   },true);
 })();
