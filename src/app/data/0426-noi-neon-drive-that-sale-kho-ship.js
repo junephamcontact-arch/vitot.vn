@@ -729,6 +729,74 @@
      tải lại mất gán. Nay gọi đúng /vandon/assign (claim reserve,
      chờ chụp ảnh như Giữ đơn) + /ship-pos/unclaim; SSE
      pool-changed báo Ship/Admin/Vận đơn cùng nạp lại hồ. */
+  /* v61 gốc Vận đơn không hiện tên Ship để gán: SHIP5 bị làm
+     trống lúc khởi động và Vận đơn không nạp hr.people (bộ phận
+     nào Neon đó) nên dropdown gán đơn lẻ/hàng loạt trống trơn.
+     Nay mở hộp gán mới gọi /vandon/ships (RAM máy chủ, vài trăm
+     byte, không Neon/POS): hiện đủ 5 Ship, chưa key ghi rõ
+     "Chưa có Key POS" ngay trên lựa chọn nhưng vẫn chọn/đẩy hố
+     chờ được (key chỉ xét lúc Ship chụp ảnh như v60). */
+  var vandonShipsCache=null,vandonShipsAt=0,vandonShipsJob=null;
+  function vandonShipKeyMap(){
+    var m={};(vandonShipsCache||[]).forEach(function(x){m[x.name]=!!x.hasPosKey;});
+    return m;
+  }
+  function loadVandonShips(force){
+    if(!force&&vandonShipsCache&&Date.now()-vandonShipsAt<60000)
+      return Promise.resolve(vandonShipsCache);
+    if(vandonShipsJob)return vandonShipsJob;
+    vandonShipsJob=window.vitotApiFetch("/api/legacy/vandon/ships").then(function(j){
+      var ships=(j&&j.ships)||[];
+      if(ships.length){
+        vandonShipsCache=ships;vandonShipsAt=Date.now();
+        try{
+          var names=ships.map(function(x){return x.name;});
+          if(typeof SHIP5!=="undefined")
+            SHIP5.splice.apply(SHIP5,[0,SHIP5.length].concat(names));
+        }catch(e){}
+      }
+      vandonShipsJob=null;
+      return vandonShipsCache||[];
+    }).catch(function(){vandonShipsJob=null;return vandonShipsCache||[];});
+    return vandonShipsJob;
+  }
+  function annotateShipSelect(sel){
+    if(!sel)return;
+    var ships=vandonShipsCache||[];
+    if(!ships.length)return;
+    var cur=sel.value;
+    sel.innerHTML=ships.map(function(x){
+      return '<option value="'+esc(x.name)+'">'+esc(x.name)
+        +(x.hasPosKey?"":" — Chưa có Key POS")+"</option>";
+    }).join("");
+    if(cur&&ships.some(function(x){return x.name===cur;}))sel.value=cur;
+    sel.disabled=false;
+  }
+  function annotateAssignModal(){
+    annotateShipSelect(document.getElementById("f_ship"));
+    annotateShipSelect(document.getElementById("f_bulkShip"));
+  }
+  /* Mở hộp Gán ship/Đổi ship/Gán hàng loạt: nạp danh sách Ship
+     trước rồi mới mở, hộp hiện đủ tên ngay lần đầu. Lỗi nạp vẫn
+     mở hộp với danh sách sẵn có, không chặn thao tác. */
+  document.addEventListener("click",function(e){
+    var el=e.target&&e.target.closest?e.target.closest("[data-act]"):null;
+    if(!el)return;
+    var act=el.getAttribute("data-act")||"";
+    if(act!=="form:assign"&&act!=="dispatch-bulk-assign")return;
+    if(vandonShipsCache&&Date.now()-vandonShipsAt<60000){
+      setTimeout(annotateAssignModal,0);return;
+    }
+    e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+    loadVandonShips(true).then(function(){
+      if(act==="dispatch-bulk-assign"){
+        if(typeof openDispatchBulkAssign==="function")openDispatchBulkAssign();
+      }else if(typeof openForm==="function"){
+        openForm("assign",el.getAttribute("data-arg")||"");
+      }
+      annotateAssignModal();
+    });
+  },true);
   function vandonAssign(ids,shipName,prevShip){
     var clean=(ids||[]).map(function(x){
       return Number(String(x).replace(/\D/g,""));})
@@ -753,6 +821,10 @@
       });
       if(assigned.length)toast("ok","Đã đẩy "+assigned.length+" đơn vào hố chờ của "
         +shipName+" — Ship khác không thấy ở hồ chung, Ship chụp ảnh mới nhận đơn");
+      if(assigned.length&&vandonShipsCache
+          &&vandonShipKeyMap()[shipName]===false)
+        toast("warn",shipName+" chưa có Key POS — đơn vẫn nằm hố chờ, "
+          +"Ship chụp ảnh sẽ chưa ghi POS được, liên hệ quản lí nhập lại key");
       if(skipped.length&&skipped.every(function(x){return x.code==="SHIP_POS_KEY_REQUIRED"||x.code==="SHIP_POS_KEY_INVALID";}))
         toast("err",(skipped[0]&&skipped[0].reason)||("Chưa gán được cho "+shipName+": chưa có Key POS dùng được, liên hệ quản lí nhập lại key."));
       else if(skipped.length)toast("err","Chưa gán được "+skipped.length+" đơn: "

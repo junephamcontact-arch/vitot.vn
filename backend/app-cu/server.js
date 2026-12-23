@@ -34837,6 +34837,18 @@ async function adminRevFlows(tk) {
     audit(req, user, 'Sửa hạn mức kết nối', `${key}: ${quota[key].used}/${quota[key].limit} ${quota[key].unit} (đã xác nhận PIN)`);
     return send(res, 200, { ok: true, quota: quota[key] });
   }
+  /* v61 Vận đơn chọn Ship đẩy hố chờ: danh sách 5 Ship nhà từ
+     RAM nhân sự + trạng thái có Key POS dùng được hay chưa (chỉ
+     boolean, không giá trị key). Không truy vấn Neon/POS, payload
+     vài trăm byte, chỉ gọi khi mở hộp gán. Gốc lỗi v60: Vận đơn
+     không nạp hr.people (bộ phận nào Neon đó) nên SHIP5 bị làm
+     trống, dropdown gán không có tên nào để chọn. */
+  if (p === '/api/vandon/ships' && method === 'GET') {
+    if (!isAdmin(user) && !canAct(user, 'vandon')) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền điều phối.' });
+    const ships = state.staff.filter(x => x.active && x.dept === 'ship')
+      .map(x => ({ id: x.id, name: x.name, hasPosKey: !!shipPosKeyOfPerson(x.id, x.name) }));
+    return send(res, 200, { ok: true, ships });
+  }
   /* Vận đơn điều phối: hồ Đang đóng hàng (8) + Chờ chuyển hàng (9)
      chưa ai giữ + danh sách ship nhà. Chỉ đọc POS qua đệm dùng chung. */
   if (p === '/api/vandon/pool' && method === 'GET') {
