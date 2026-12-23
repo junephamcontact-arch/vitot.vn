@@ -15616,7 +15616,10 @@ async function shipOutcomeOrderIds(shopId, orderIds) {
                   WHERE n.shop_id = h.shop_id AND n.pos_order_id = h.pos_order_id
                     AND ((n.claimed_at <> '' AND n.unclaimed_at = '' AND n.ship_confirmed_at = '' AND n.ended_at = ''
                           AND n.claimed_at > GREATEST(h.ship_confirmed_at, h.ended_at))
-                         OR (n.unclaimed_at <> '' AND n.unclaimed_at > GREATEST(h.ship_confirmed_at, h.ended_at))))`
+                         OR (n.unclaimed_at <> '' AND n.unclaimed_at > GREATEST(h.ship_confirmed_at, h.ended_at))))
+                AND NOT EXISTS (SELECT 1 FROM ship_claims c
+                  WHERE c.shop_id = h.shop_id AND c.pos_order_id = h.pos_order_id
+                    AND c.claimed_at > GREATEST(h.ship_confirmed_at, h.ended_at)) /* v71 claim/hố chờ mới thắng kết quả cũ */`
               /* v69: kết quả cũ không ẩn đơn POS đã quay lại 8/9 và chưa ai nhận;
                  chỉ ẩn khi kết quả còn là sự kiện vòng đời mới nhất. */,
             [shopKey, missing]); })(),
@@ -15750,23 +15753,18 @@ async function shipClaimReconcileActiveNow(orderId) {
         SELECT 1 FROM ship_order_history o
         WHERE o.shop_id = c.shop_id AND o.pos_order_id = c.pos_order_id
           AND (o.ship_confirmed_at <> ''
-               OR (o.ended_at <> '' AND o.pos_status IN (3, 5, 6, 7, 15, 16))))${Number(orderId) > 0 ? ' AND c.pos_order_id = $1' : ''}`,
+               OR (o.ended_at <> '' AND o.pos_status IN (3, 5, 6, 7, 15, 16)))
+          AND c.claimed_at <= GREATEST(o.ship_confirmed_at, o.ended_at))${Number(orderId) > 0 ? ' AND c.pos_order_id = $1' : ''}`,
       params.length ? params : null).catch(() => {});
     await dbQuery(`DELETE FROM ship_claims c WHERE EXISTS (
         SELECT 1 FROM ship_order_history u
         WHERE u.shop_id = c.shop_id AND u.pos_order_id = c.pos_order_id
           AND u.unclaimed_at <> '' AND u.unclaimed_at >= c.claimed_at)${Number(orderId) > 0 ? ' AND c.pos_order_id = $1' : ''}`,
       params.length ? params : null).catch(() => {}); /* v55 tombstone hủy giữ xóa claim hồi sinh */
-    /* v69 claim ma: ship_claims còn dòng nhưng sổ không có lượt active
-       nào và claim đã quá 2 phút (qua cửa sổ ghi sổ nền) thì gỡ claim,
-       đơn chưa ai nhận phải hiện lại hồ 8/9 thay vì ẩn vô hạn. Claim
-       mới <2 phút giữ nguyên tránh race ghi lịch sử. */
-    await dbQuery(`DELETE FROM ship_claims c
-      WHERE replace(c.claimed_at, 'T', ' ') < to_char(now() AT TIME ZONE 'UTC' - interval '2 minutes', 'YYYY-MM-DD HH24:MI:SS')
-        AND NOT EXISTS (SELECT 1 FROM ship_order_history a
-          WHERE a.shop_id = c.shop_id AND a.pos_order_id = c.pos_order_id
-            AND a.claimed_at <> '' AND a.ship_confirmed_at = '' AND a.unclaimed_at = '' AND a.ended_at = '')${Number(orderId) > 0 ? ' AND c.pos_order_id = $1' : ''}`,
-      params.length ? params : null).catch(() => {});
+    /* v71: KHÔNG xóa claim chỉ vì thiếu dòng lịch sử active. Claim/
+       hố chờ là phân công đang hiệu lực; ghi sổ nền lỗi/chậm từng làm
+       reconcile xóa claim, đơn có ghi chú/partner biến mất khỏi mọi
+       luồng. Chỉ kết quả mới hơn hoặc hủy giữ mới gỡ claim. */
     await dbQuery(`INSERT INTO ship_claims (shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at)
       SELECT shop_id, pos_order_id, ship_id, ship_name, claimed_at, NULL, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at FROM (
         SELECT DISTINCT ON (shop_id, pos_order_id) * FROM ship_order_history
@@ -16869,6 +16867,22 @@ function shipClaimPubFields(c, posStatus) {
     proofAt: String((c && c.proofAt) || '')
   };
 }
+/* v71 PHÂN TÁCH 3 LUỒNG SHIP — một hàm quyết định duy nhất:
+   1) common-packing/common-waiting: POS 8/9, chưa claim, không ghi
+      chú nội bộ, chưa kết quả -> hồ chung.
+   2) vandon-wait: claim Vận đơn, chưa chụp -> Đơn của tôi đúng Ship.
+   3) mine: claim reserve/scan/đã chụp -> Đơn của tôi đúng Ship.
+   Claim đang hiệu lực thắng ghi chú/partner/kết quả cũ; POS 8/9/2
+   là nguồn trạng thái duy nhất, claim không tự suy trạng thái. */
+function shipFlowOf(card, claim, opts) {
+  const o = opts || {};
+  if (claim) return shipClaimMethod(claim) === 'vandon-wait' ? 'vandon-wait' : 'mine';
+  if (o.outcome) return 'done';
+  const st = Number(card && card.status);
+  if (st !== POS_ST_PACKING && st !== POS_ST_WAITING) return 'outside';
+  if (o.noteHidden) return 'note-hidden';
+  return st === POS_ST_PACKING ? 'common-packing' : 'common-waiting';
+}
 const shipLegacyStageSeen = new Map(); /* v39 đệm âm tra audit claim cũ */
 async function shipClaimLegacyStage(c, knownRow, hasKnownRow) {
   if (!c) return c;
@@ -17043,7 +17057,12 @@ function mergeShipCardInfo(dst, src) {
   if (!dst.customerId && src.customerId) dst.customerId = src.customerId;
   if (!dst.address && src.address) dst.address = src.address;
   if (!dst.printNote && src.printNote) dst.printNote = src.printNote;
-  if (!dst.internalNote && src.internalNote) { dst.internalNote = src.internalNote; dst.internalNoteKnown = src.internalNoteKnown !== false; }
+  /* v71: ghi chú rỗng đã biết từ key đọc hồ là dữ kiện thật, key Ship
+     đệm cũ không được lấp ghi chú cũ vào làm ẩn hồ chung. Chỉ bù khi
+     thẻ chính chưa biết ghi chú. */
+  if (dst.internalNoteKnown === false && src.internalNoteKnown !== false) {
+    dst.internalNote = String(src.internalNote || ''); dst.internalNoteKnown = true;
+  }
   if (!dst.saleCreatorName && (src.saleCreatorName || src.saleName)) dst.saleCreatorName = src.saleCreatorName || src.saleName;
   if (!dst.saleName && (src.saleName || src.saleCreatorName)) dst.saleName = src.saleName || src.saleCreatorName;
   if (!dst.createdAt && src.createdAt) dst.createdAt = src.createdAt;
@@ -17065,7 +17084,7 @@ function posOrderToCard(o) {
   const saleCreatorName = String(saleCreator.name || o.creator_name || o.assigning_seller_name || '').replace(/\s+/g, ' ').trim();
   return {
     id: o.id, code: String(o.id),
-    createdAt: o.inserted_at || '', saleCreatorName, saleName: saleCreatorName,
+    createdAt: o.inserted_at || '', updatedAt: o.updated_at || '', saleCreatorName, saleName: saleCreatorName,
     customer: String(o.bill_full_name || sa.full_name || ''),
     customerId: String((o.customer && typeof o.customer === 'object' && o.customer.customer_id) || o.customer_id || ''),
     phone: phoneInfo.phone, phoneStatus: phoneInfo.phoneStatus,
@@ -22817,7 +22836,10 @@ async function shipNoteOwnerRepair(shopId, cards, claims) {
         || (typeof deptDown !== 'undefined' && deptDown.ship && deptDown.ship.active)) continue;
     const key = shipPosClaimKey(shopId, orderId);
     const cur = claims[key];
-    if (cur && shipClaimOwnedBy(cur, info.owner)) continue;
+    /* v71: claim/hố chờ trong app là phân công hiện hành. Ghi chú POS
+       cũ của Ship khác không được xóa/cướp claim đang hiệu lực; chỉ
+       dựng claim từ ghi chú khi chưa ai giữ. */
+    if (cur) continue;
     const at = new Date().toISOString();
     const rec = { shipId: info.owner.id, shipName: info.owner.name, at,
       shopId: Number(shopId), orderId, seq: cur && cur.seq,
@@ -36004,7 +36026,11 @@ async function adminRevFlows(tk) {
            nhận diện chủ — không hiện vào hồ chung. */
         Promise.race([fetchShipPoolOrdersCachedStale(apiKey, shopId, POS_ST_SHIPPED, freshPool, 3), new Promise(r=>setTimeout(()=>r({cards:[]}),6000))]) /* v24 quét phụ không chặn hồ */
       ]);
-      const claims = await shipClaimReconcileActive();
+      /* v71 khôi phục hiển thị: nạp gương claim từ Neon trước khi phân
+         luồng (đệm/vân tay trong refresh), reconcile sửa lệch chạy nền.
+         Trước đây restart/mirror rỗng làm hố chờ mất khỏi Đơn của tôi. */
+      const claims = await shipClaimsRefresh(false).catch(() => shipPosClaims());
+      shipClaimReconcileActive().catch(() => {});
       let myClaims = Object.values(claims).filter(c => Number(c.shopId) === shopId && (!viewerShip || shipClaimOwnedBy(c, keyOwner)))
         .sort((a, b) => {
           const sa = Number(a.seq), sb = Number(b.seq);
@@ -36100,15 +36126,35 @@ async function adminRevFlows(tk) {
         packingAll = []; staleState.stale = true; posDownMark();
       } else throw packingSettled.reason;
       if (shippedSettled && shippedSettled.status === 'fulfilled') shippedAll = shippedSettled.value.cards || [];
-      /* v23: đơn đã có kết quả không quay lại hồ 8/9 dù đệm/POS cũ. */
+      /* v71 canonical POS: cùng mã có thể nằm đệm 8 và 9/2 khi Kho
+         vừa chuyển trạng thái. Chọn thẻ updated_at mới nhất (hòa thì
+         2 > 9 > 8) rồi mới phân luồng, không hiện trùng/sai trạng thái. */
+      {
+        const canon = new Map();
+        const rank = st => st === POS_ST_SHIPPED ? 3 : st === POS_ST_WAITING ? 2 : st === POS_ST_PACKING ? 1 : 0;
+        for (const card of [...packingAll, ...waiting, ...shippedAll]) {
+          const id = Number(card.id); if (!id) continue;
+          const prev = canon.get(id);
+          const at = Date.parse(card.updatedAt || '') || 0;
+          const prevAt = prev ? (Date.parse(prev.updatedAt || '') || 0) : -1;
+          if (!prev || at > prevAt || (at === prevAt && rank(Number(card.status)) > rank(Number(prev.status))))
+            canon.set(id, card);
+        }
+        packingAll = [...canon.values()].filter(c => Number(c.status) === POS_ST_PACKING);
+        waiting = [...canon.values()].filter(c => Number(c.status) === POS_ST_WAITING);
+        shippedAll = [...canon.values()].filter(c => Number(c.status) === POS_ST_SHIPPED);
+      }
+      /* v71: kết quả cũ chỉ ẩn hồ chung khi chưa có claim hiện hành.
+         Claim/hố chờ mới không bị lọc khỏi cả 3 luồng. */
       let poolDoneIds = [];
       try {
         const poolDone = await shipOutcomeOrderIds(shopId, [...waiting, ...packingAll, ...shippedAll].map(c => c.id));
         poolDoneIds = [...poolDone];
         if (poolDone.size) {
-          waiting = waiting.filter(c => !poolDone.has(Number(c.id)));
-          packingAll = packingAll.filter(c => !poolDone.has(Number(c.id)));
-          shippedAll = shippedAll.filter(c => !poolDone.has(Number(c.id)));
+          const keepClaimed = c => !poolDone.has(Number(c.id)) || !!claims[shipPosClaimKey(shopId, c.id)];
+          waiting = waiting.filter(keepClaimed);
+          packingAll = packingAll.filter(keepClaimed);
+          shippedAll = shippedAll.filter(keepClaimed);
         }
       } catch (e) { console.error('[ship-pos] lọc đơn đã có kết quả lỗi, vẫn hiện hồ:', e.message); }
       /* v71: note Ship là chủ đơn. Sửa claim thiếu/lệch và đồng bộ
@@ -36134,10 +36180,13 @@ async function adminRevFlows(tk) {
       const noteNonEmptyIds = [];
       const partnerHiddenIds = [];
       for (const card of [...waiting, ...packingAll]) {
-        if (card.partnerPresent && !claims[shipPosClaimKey(shopId, card.id)]) {
-          noteHiddenIds.add(Number(card.id));
-          if (!partnerHiddenIds.includes(Number(card.id))) partnerHiddenIds.push(Number(card.id));
-        }
+        /* v71: partner trên POS không tự ẩn đơn. June chốt hồ chung
+           theo ghi chú nội bộ + claim; partner có thể xuất hiện khi
+           Kho/ĐVVC đã tạo khối giao hàng nhưng Ship nhà chưa nhận.
+           Chỉ ghi diag partnerPresentIds, không lọc. */
+        if (card.partnerPresent && !claims[shipPosClaimKey(shopId, card.id)]
+            && !partnerHiddenIds.includes(Number(card.id)))
+          partnerHiddenIds.push(Number(card.id));
         if (!shipInternalNoteHidesCommon(card)) continue;
         const oid = Number(card.id);
         if (noteOwnerByOrder.get(oid)?.owner
@@ -36366,27 +36415,32 @@ async function adminRevFlows(tk) {
         const k = shipPosClaimKey(shopId, orderId);
         if (claims[k] && shipClaimOwnedBy(claims[k], info.owner)) latestClaims[k] = claims[k];
       }
+      /* v71: Đơn của tôi tin claim chụp ở đầu lượt. Gương claim đổi
+         trong lúc enrich/reconcile nền không được làm đơn biến mất;
+         chỉ tombstone hủy giữ/kết quả đúng chủ mới loại. Ghi chú cũ
+         khác chủ cũng không cướp claim/hố chờ hiện hành. */
       const mineFinal = mine.filter(o => {
-        const c = latestClaims[shipPosClaimKey(shopId, o.id)];
-        const noteInfo = noteOwnerByOrder.get(Number(o.id));
-        if (noteInfo && noteInfo.owner && !shipClaimOwnedBy(
-          { shipId: o.claimedBy && o.claimedBy.id, shipName: o.claimedBy && o.claimedBy.name }, noteInfo.owner)) return false;
-        return !!c && String(c.shipId || '') === String((o.claimedBy && o.claimedBy.id) || c.shipId || '');
+        const c = claims[shipPosClaimKey(shopId, o.id)];
+        if (!c) return false;
+        if (shipOutcomeRemembered(shopId, o.id)) return false;
+        if (shipUnclaimRemembered(shopId, o.id, c.shipId)) return false;
+        return true;
       });
       const mineFinalIds = new Set(mineFinal.map(o => Number(o.id)));
+      const commonClaims = { ...claims, ...latestClaims };
       pool = waiting.filter(o => !mineFinalIds.has(Number(o.id))
-        && !latestClaims[shipPosClaimKey(shopId, o.id)]
-        && !noteHiddenIds.has(Number(o.id)));
+        && shipFlowOf(o, commonClaims[shipPosClaimKey(shopId, o.id)],
+          { noteHidden: noteHiddenIds.has(Number(o.id)) }) === 'common-waiting');
       poolDiag.hidden = {
-        waitingClaimed: waiting.filter(o => !!latestClaims[shipPosClaimKey(shopId, o.id)]).length,
-        packingClaimed: packingAll.filter(o => !!latestClaims[shipPosClaimKey(shopId, o.id)]).length,
-        claimedIds: [...waiting, ...packingAll].filter(o => !!latestClaims[shipPosClaimKey(shopId, o.id)]).map(o => Number(o.id)).slice(0, 50),
+        waitingClaimed: waiting.filter(o => !!commonClaims[shipPosClaimKey(shopId, o.id)]).length,
+        packingClaimed: packingAll.filter(o => !!commonClaims[shipPosClaimKey(shopId, o.id)]).length,
+        claimedIds: [...waiting, ...packingAll].filter(o => !!commonClaims[shipPosClaimKey(shopId, o.id)]).map(o => Number(o.id)).slice(0, 50),
         outcomeIds: poolDoneIds.slice(0, 50),
         noteOwnedIds: [...noteOwnerByOrder.keys()].slice(0, 50),
         noteUnknownIds: [...noteOwnerByOrder].filter(([, v]) => !v.owner && !v.external).map(([id]) => id).slice(0, 50),
         noteExternalIds: [...noteOwnerByOrder].filter(([, v]) => v.external).map(([id]) => id).slice(0, 50),
         noteNonEmptyIds: noteNonEmptyIds.slice(0, 50),
-        partnerHiddenIds: partnerHiddenIds.slice(0, 50),
+        partnerHiddenIds: [], partnerPresentIds: partnerHiddenIds.slice(0, 50),
         rawWaitingIds: waiting.map(o => Number(o.id)).filter(Boolean).slice(0, 50),
         rawPackingIds: packingAll.map(o => Number(o.id)).filter(Boolean).slice(0, 50),
         emptyNoteIds: [...waiting, ...packingAll]
@@ -36396,12 +36450,13 @@ async function adminRevFlows(tk) {
         shippedScanned: shippedAll.length
       }; /* v70 diag theo claim cuối, Admin phân biệt ẩn do claim/kết quả/key không thấy */
       const packing = packingAll
-        .filter(o => isSixDigitPosOrderId(o.id) && !latestClaims[shipPosClaimKey(shopId, o.id)]
-          && !noteHiddenIds.has(Number(o.id)))
+        .filter(o => isSixDigitPosOrderId(o.id)
+          && shipFlowOf(o, commonClaims[shipPosClaimKey(shopId, o.id)],
+            { noteHidden: noteHiddenIds.has(Number(o.id)) }) === 'common-packing')
         .map(o => ({ id: o.id, code: o.code, customer: o.customer || '', phone: o.phone || '', phoneStatus: o.phoneStatus || (o.phone ? 'full' : 'missing'), address: o.address || '', saleCreatorName: o.saleCreatorName || o.saleName || '', saleName: o.saleName || o.saleCreatorName || '', printNote: o.printNote || '', cod: o.cod === undefined ? null : o.cod, items: o.items || [], itemsLength: o.itemsLength || (o.items || []).length, status: POS_ST_PACKING, statusName: POS_STATUS_LABELS[POS_ST_PACKING], createdAt: o.createdAt || '' }));
       const waitingCompact = pool.filter(o => isSixDigitPosOrderId(o.id)).map(o => ({ id: o.id, code: o.code, customer: o.customer || '', phone: o.phone || '', phoneStatus: o.phoneStatus || (o.phone ? 'full' : 'missing'), address: o.address || '', saleCreatorName: o.saleCreatorName || o.saleName || '', saleName: o.saleName || o.saleCreatorName || '', printNote: o.printNote || '', cod: o.cod === undefined ? null : o.cod, items: o.items || [], itemsLength: o.itemsLength || (o.items || []).length, status: POS_ST_WAITING, statusName: POS_STATUS_LABELS[POS_ST_WAITING], createdAt: o.createdAt || '' }));
       /* pool như waiting: đủ thông tin giao hàng, không mã sàn. */
-      for (const o of mine) { delete o.trackingCode; delete o.sourceName; delete o.marketplace; delete o.customerId; delete o.internalNote; }
+      for (const o of mine) { delete o.trackingCode; delete o.sourceName; delete o.marketplace; delete o.customerId; delete o.internalNote; delete o.updatedAt; }
       /* v192 (June báo 19/12/2026): Đơn của tôi HÔM NAY chỉ gồm đơn
          ship giữ/đang giao trong hôm nay Asia/Bangkok. Đơn giữ từ
          hôm trước trở về trước mà chưa xác nhận kết quả KHÔNG lẫn
@@ -36415,13 +36470,35 @@ async function adminRevFlows(tk) {
       for (const o of mineFinal) {
         const sr0 = snapByOrder.get(Number(o.id));
         o.claimedDate = String((sr0 && sr0.claimed_date) || isoToBkkDateKey(o.claimedAt || '') || '');
-        o.overnightException = !!(o.claimedDate && o.claimedDate < shipToday);
+        /* v71: hố chờ/chưa chụp qua ngày vẫn ở Đơn của tôi để Ship xử
+           lí, không bị đẩy sang Ngoại lệ làm tưởng mất đơn. */
+        o.overnightException = !!(o.claimedDate && o.claimedDate < shipToday
+          && o.claimMethod !== 'vandon-wait'
+          && (o.proofAt || o.proofPhotoId || o.pickedAt));
         o.exceptionWarning = o.overnightException
           ? 'Giữ qua ngày chưa xác nhận kết quả — không tính vào Đơn của tôi hôm nay/COD hôm nay, cần xử lí ở Ngoại lệ qua ngày.'
           : '';
       }
       const mineToday = mineFinal.filter(o => !o.overnightException);
       const exceptionCards = mineFinal.filter(o => o.overnightException);
+      poolDiag.flows = {
+        rawByStatus: {
+          packing: packingAll.map(o => Number(o.id)).slice(0, 50),
+          waiting: waiting.map(o => Number(o.id)).slice(0, 50),
+          shipped: shippedAll.map(o => Number(o.id)).slice(0, 50)
+        },
+        commonPackingIds: packing.map(o => Number(o.id)).slice(0, 50),
+        commonWaitingIds: waitingCompact.map(o => Number(o.id)).slice(0, 50),
+        vandonWaitIds: mineToday.filter(o => o.claimMethod === 'vandon-wait').map(o => Number(o.id)).slice(0, 50),
+        mineIds: mineToday.map(o => Number(o.id)).slice(0, 50),
+        exceptionIds: exceptionCards.map(o => Number(o.id)).slice(0, 50),
+        noteHiddenIds: [...noteHiddenIds].slice(0, 50),
+        claimedIds: Object.values(commonClaims).filter(c => Number(c.shopId) === shopId).map(c => Number(c.orderId)).slice(0, 50),
+        outcomeIds: poolDoneIds.slice(0, 50),
+        partnerPresentIds: partnerHiddenIds.slice(0, 50),
+        keySource: ownApiKey ? 'ship+reader' : 'reader',
+        reader: shipPoolReaderPub()
+      };
       /* v150: không gửi trùng waiting ở cả pool + waiting. */
       const complete = !staleState.stale
         && poolSettled.status === 'fulfilled'

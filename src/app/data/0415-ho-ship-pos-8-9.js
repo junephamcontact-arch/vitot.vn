@@ -14,7 +14,7 @@
      rồi gộp vào bản đầy đủ, apply như cũ (giữ cuộn/thẻ, sig
      chống render thừa). Delta lỗi/thiếu bản nền → bỏ rev, lượt
      sau tải đầy đủ. fresh=2 tay bấm luôn tải đầy đủ. */
-  var poolRev="",poolRevOwner="",lastFullLists=null,deltaMismatch=false;
+  var poolRev="",poolRevOwner="",lastFullLists=null,deltaMismatch=false,emptyPoolStreak=0; /* v71 chống payload rỗng bất thường làm mất hết đơn */
   function mergeDeltaList(oldList,d){
     if(!Array.isArray(oldList)||!d||!Array.isArray(d.upsert)
         ||!Array.isArray(d.remove))return null;
@@ -308,6 +308,15 @@
       /* Lượt mới chưa đủ: giữ nguyên state.orders đang hiện. */
       return false;
     }
+    var payloadTotal=j.mine.length+j.packing.length+j.waiting.length+j.exceptions.length;
+    if(payloadTotal===0&&lastGood&&lastGood.length&&emptyPoolStreak<1){
+      /* v71: một payload rỗng complete bất thường (key/cache/POS chập)
+         không được xóa sạch màn + cache. Giữ đơn cũ, tải đầy đủ lại;
+         lượt đầy đủ thứ hai vẫn rỗng mới chấp nhận hồ thật sự trống. */
+      emptyPoolStreak++;deltaMismatch=true;poolRev="";poolRevOwner="";lastFullLists=null;
+      return false;
+    }
+    if(payloadTotal>0)emptyPoolStreak=0; else emptyPoolStreak=0;
     lastFullLists={packing:j.packing,waiting:j.waiting,
       mine:j.mine,exceptions:j.exceptions};
     if(j.poolRev){poolRev=String(j.poolRev);poolRevOwner=poolCacheKey();}
@@ -364,7 +373,12 @@
           oldBy[String(o.code||o.id)]);
         /* v2.201226.25: thẻ Đơn của tôi theo máy chủ, không chỉ
            khớp tên MY_SHIP (lệch tên/id là mất nút xác nhận). */
-        c.mine=true;return c;
+        c.mine=true;
+        /* v71: máy chủ đã xác định đây là Đơn của tôi; tên hiển thị
+           theo tài khoản Ship đang xem để shipPool('mine') không lọc
+           mất vì lệch tên claimedBy/id đời cũ. */
+        if(viewerKind()==="ship"&&typeof MY_SHIP!=="undefined"&&MY_SHIP)c.ship=MY_SHIP;
+        return c;
       });
     /* v82: đơn Ship này đã xác nhận kết quả (tombstone bền) không
        hiện lại hồ chung dù máy chủ/POS/Neon đang lệch; máy chủ vẫn
@@ -376,6 +390,10 @@
       c.ship="";c.mine=false;c.picked=false;c.photo=false;
       c.proofRequired=false;c.proofPending=false;c.resultReady=false;
       c.claimMethod="";c.receive="";c.claimedAt="";c.holder=null;
+      /* v71 stage hồ chung theo POS thật của thẻ, không theo mảng
+         cache cũ chứa thẻ. */
+      if(c.posStatusCode===8)c.stage="dong";
+      else if(c.posStatusCode===9)c.stage="cho";
       return c;
     }
     var donePool=loadDoneIds();
