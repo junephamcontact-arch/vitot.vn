@@ -264,7 +264,8 @@
         if(l.recall) meta.push("Gọi lại cân "+l.recall+"/2 lần");
         var photo=l.photo||l.photoUrl||"";
         var backupPhoto=l.backupPhoto||l.backupPhotoUrl||"";
-        if(l.backupPhotoBy) meta.push("Ảnh dự phòng: "
+        if(l.backupPhotoBy||l.backupPhotoCode) meta.push("Ảnh dự phòng: "
+          +(l.backupPhotoCode?"mã cân "+l.backupPhotoCode+" · ":"")
           +l.backupPhotoBy+(l.backupPhotoAt?" · "+l.backupPhotoAt:""));
         return '<div class="weigh-tline st-'+escHtml(l.st)+'">'
           +'<div class="weigh-tline-top"><b>'+escHtml(l.prod)+'</b>'

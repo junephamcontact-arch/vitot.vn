@@ -355,6 +355,7 @@
         items.push({kind:"weigh",fileId:l.backupPhotoFileId||"",
           src:l.backupPhoto||"",photoUrl:l.backupPhotoUrl||"",
           label:(l.prod||"")+" · ảnh dự phòng"
+            +(l.backupPhotoCode?" · mã cân "+l.backupPhotoCode:"")
             +(l.backupPhotoBy?" · "+l.backupPhotoBy:"")});
     });
     if(!items.length&&t&&(t.photoFileId||t.photo||t.photoUrl))

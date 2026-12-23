@@ -735,6 +735,12 @@
             kg:l.qty==null?"":String(l.qty).replace(".",","),
             khoBy:l.weighed_by||"",weighedAt:l.weighed_at_text||"",weighedMs:l.weighed_ms||0,photo:driveViewUrl("weigh",l.photo_file_id),
             photoFileId:l.photo_file_id||"",photoUrl:l.photo_url||"",
+            backupPhoto:driveViewUrl("weigh",l.backup_photo_file_id),
+            backupPhotoFileId:l.backup_photo_file_id||"",
+            backupPhotoUrl:l.backup_photo_url||"",
+            backupPhotoBy:l.backup_photo_by||"",
+            backupPhotoAt:l.backup_photo_at_text||"",
+            backupPhotoCode:l.backup_photo_code||"",
             order:r.pos_order_id||"",recall:l.reweigh_count||0,takenBy:l.confirmed_by||"",
             cancelReason:l.cancel_reason||"",cancelledBy:l.cancelled_by||""};})};});
       state.saleTickets=state.weighTickets.map(function(t){return {id:t.id,prod:t.prod,
@@ -813,7 +819,11 @@
                 :String(l.kg).replace(".",","),
               khoBy:l.khoBy||t.weighedBy||"",photo:l.photo||t.photo||"",
               photoFileId:l.photoFileId||t.photoFileId||"",
-              photoUrl:l.photoUrl||t.photoUrl||"",order:l.order||"",
+              photoUrl:l.photoUrl||t.photoUrl||"",
+              backupPhoto:l.backupPhoto||"",backupPhotoFileId:l.backupPhotoFileId||"",
+              backupPhotoUrl:l.backupPhotoUrl||"",backupPhotoBy:l.backupPhotoBy||"",
+              backupPhotoAt:l.backupPhotoAt||"",backupPhotoCode:l.backupPhotoCode||"",
+              order:l.order||"",
               recall:num(l.recall),takenBy:l.takenBy||""};})};
       });
       state.saleTickets=state.weighTickets.map(function(t){

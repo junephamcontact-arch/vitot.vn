@@ -1534,6 +1534,8 @@ const WEIGH_PG_DDL = [
   `ALTER TABLE weigh_lines ADD COLUMN IF NOT EXISTS backup_photo_by text NOT NULL DEFAULT ''`,
   `ALTER TABLE weigh_lines ADD COLUMN IF NOT EXISTS backup_photo_at_text text NOT NULL DEFAULT ''`,
   `ALTER TABLE weigh_lines ADD COLUMN IF NOT EXISTS backup_photo_ms bigint NOT NULL DEFAULT 0`,
+  /* v2.221226.55 mã cân điền tay kèm ảnh dự phòng: lưu đúng dòng, không tự sinh */ 
+  `ALTER TABLE weigh_lines ADD COLUMN IF NOT EXISTS backup_photo_code text NOT NULL DEFAULT ''`,
   `ALTER TABLE weigh_requests ADD COLUMN IF NOT EXISTS deleted_by text NOT NULL DEFAULT ''`,
   `ALTER TABLE weigh_requests ADD COLUMN IF NOT EXISTS deleted_by_id text NOT NULL DEFAULT ''`,
   `ALTER TABLE weigh_requests ADD COLUMN IF NOT EXISTS deleted_at_text text NOT NULL DEFAULT ''`,
@@ -2059,7 +2061,7 @@ function weighLinePub(l) {
     machineConf: l.machine_conf == null ? null : Number(l.machine_conf),
     photoFileId: String(l.photo_file_id || ''), photoUrl: String(l.photo_url || ''),
     backupPhotoFileId: String(l.backup_photo_file_id || ''), backupPhotoUrl: String(l.backup_photo_url || ''),
-    backupPhotoBy: String(l.backup_photo_by || ''), backupPhotoAt: String(l.backup_photo_at_text || ''),
+    backupPhotoBy: String(l.backup_photo_by || ''), backupPhotoAt: String(l.backup_photo_at_text || ''), backupPhotoCode: String(l.backup_photo_code || ''),
     thumbUrl: l.photo_file_id ? `/api/weigh/photo-file?size=thumb&fileId=${encodeURIComponent(l.photo_file_id)}` : '', /* v148: bản nhỏ, gốc size=full */
     fullUrl: l.photo_file_id ? `/api/weigh/photo-file?size=full&fileId=${encodeURIComponent(l.photo_file_id)}` : '',
     holdUntilMs: Number(l.hold_until_ms) || 0,
@@ -2132,7 +2134,7 @@ async function weighListRows(range) {
   const ids = reqs.map(r => Number(r.id));
   /* v189: không chọn cột note (weigh_lines không có cột này) — v188 chọn cột-cần kèm note làm GET danh sách cân lỗi 500, màn Kho trống dù loa vẫn đếm. */
   const lines = (await dbQuery(
-    `SELECT id, request_id, line_no, product_name, product_code, sample_code, warehouse, unit, catalog_unit, status, weighed_by, weighed_at_text, weighed_ms, sale_note, requested_qty, qty, machine_qty, machine_conf, photo_file_id, photo_url, backup_photo_file_id, backup_photo_url, backup_photo_by, backup_photo_at_text, hold_until_ms, confirmed_by, confirmed_at_text, deduct_slip_code, return_slip_code, cancel_reason, cancelled_by, cancelled_at_text, returned_by, returned_at_text, reweigh_count FROM weigh_lines WHERE request_id IN (${ids.map((_, i) => '$' + (i + 1)).join(',')}) ORDER BY request_id, line_no, id LIMIT 1000`, ids)).rows;
+    `SELECT id, request_id, line_no, product_name, product_code, sample_code, warehouse, unit, catalog_unit, status, weighed_by, weighed_at_text, weighed_ms, sale_note, requested_qty, qty, machine_qty, machine_conf, photo_file_id, photo_url, backup_photo_file_id, backup_photo_url, backup_photo_by, backup_photo_at_text, backup_photo_code, hold_until_ms, confirmed_by, confirmed_at_text, deduct_slip_code, return_slip_code, cancel_reason, cancelled_by, cancelled_at_text, returned_by, returned_at_text, reweigh_count FROM weigh_lines WHERE request_id IN (${ids.map((_, i) => '$' + (i + 1)).join(',')}) ORDER BY request_id, line_no, id LIMIT 1000`, ids)).rows;
   const byReq = new Map();
   for (const l of lines) { const k = Number(l.request_id); if (!byReq.has(k)) byReq.set(k, []); byReq.get(k).push(l); }
   return reqs.map(r => {
@@ -28879,14 +28881,14 @@ async function adminRevFlows(tk) {
     const np = nowParts();
     const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
     const prefix = { bill: 'ANH-BILL', weigh: 'ANH-CAN', kho: 'ANH-KHO', 'kho-nhap': 'NHAP-KHO', 'kho-xuat': 'XUAT-KHO', 'kho-kiem': 'KIEM-KHO', 'kho-che-bien': 'CHE-BIEN', 'sale-promo': 'CHUONG-TRINH-SALE', improvement: 'DONG-GOP' }[category] || 'ANH';
-    const ref = String(b.ref || '').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+    const ref = String(b.ref || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
     const name = `${prefix}${ref ? '_' + ref : ''}_${np.year}${np.month}${np.day}-${np.hour}${np.minute}${np.second}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
     try {
       const folderId = await ensureDriveCategoryFolderId(category);
       const up = await uploadToDrive({ name, mimeType: mime, buffer: buf, folderId });
       if (!up.id || !up.webViewLink) throw new Error('Drive không trả fileId/link ảnh.');
       audit(req, user, 'Tải ảnh lên Google Drive', `${DRIVE_APP_ROOT_NAME} / ${DRIVE_CATEGORY_DEFS[category].name} · ${name}`);
-      return send(res, 200, { ok: true, category, fileId: up.id, photoFileId: up.id,
+      return send(res, 200, { ok: true, category, name, fileId: up.id, photoFileId: up.id,
         webViewLink: up.webViewLink, photoUrl: up.webViewLink,
         viewUrl: `/api/legacy/photo-file?kind=${encodeURIComponent(category)}&fileId=${encodeURIComponent(up.id)}&size=view`,
         folderId, folderName: DRIVE_CATEGORY_DEFS[category].name,
@@ -30724,7 +30726,7 @@ async function adminRevFlows(tk) {
     return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl });
   }
   if (p === '/api/weigh/line/backup-photo' && method === 'POST') {
-    /* v2.221226.54 June: Chụp ảnh dự phòng cạnh Cân + chụp ảnh —
+    /* v2.221226.55 June: Chụp ảnh dự phòng, điền mã cân bằng tay —
        lưu Drive gắn đúng phiếu/dòng, KHÔNG quét kg, KHÔNG Gemini,
        KHÔNG đổi kg/trạng thái dòng (vẫn chờ cân). Kho/Admin mọi
        phiếu; Sale chỉ phiếu của mình. */
@@ -30733,6 +30735,10 @@ async function adminRevFlows(tk) {
     const b = await readBody(req);
     const photoFileId = String(b.photoFileId || '').trim();
     const photoUrl = String(b.photoUrl || '').trim();
+    /* v55: mã cân do người chụp điền tay, máy chủ không tự sinh. */
+    const manualCode = String(b.manualCode || b.backupCode || '').trim().replace(/\s+/g, ' ').slice(0, 64);
+    if (!manualCode || !/[\p{L}\p{N}]/u.test(manualCode))
+      return send(res, 400, { error: 'Chưa điền mã cân bằng tay.' });
     if (!photoFileId || !/^https:\/\/(drive|docs)\.google\.com\//.test(photoUrl))
       return send(res, 400, { error: 'Ảnh dự phòng chưa lưu xong trên Drive.' });
     await dbEnsureWeighSchema();
@@ -30747,13 +30753,13 @@ async function adminRevFlows(tk) {
     if (['cancelled'].includes(l.status))
       return send(res, 400, { error: 'Dòng cân này đã hủy — không gắn ảnh dự phòng.' });
     if (String(l.backup_photo_file_id || '') === photoFileId)
-      return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl, duplicate: true, backupPhotoBy: l.backup_photo_by || '', backupPhotoAt: l.backup_photo_at_text || '' });
+      return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl, duplicate: true, backupPhotoCode: l.backup_photo_code || manualCode, backupPhotoBy: l.backup_photo_by || '', backupPhotoAt: l.backup_photo_at_text || '' });
     const atText = nowText();
-    await dbQuery('UPDATE weigh_lines SET backup_photo_file_id=$2, backup_photo_url=$3, backup_photo_by=$4, backup_photo_at_text=$5, backup_photo_ms=$6 WHERE id=$1',
-      [l.id, photoFileId, photoUrl, user.name, atText, Date.now()]);
-    await weighEvent(l.req_code, l.id, 'Ảnh dự phòng phiếu cân', user, l.product_name);
-    audit(req, user, 'Cân hàng — ảnh dự phòng', `${l.req_code} · ${l.product_name} · không quét kg`);
-    return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl, backupPhotoBy: user.name, backupPhotoAt: atText, status: l.status, qty: l.qty == null ? null : Number(l.qty) });
+    await dbQuery('UPDATE weigh_lines SET backup_photo_file_id=$2, backup_photo_url=$3, backup_photo_by=$4, backup_photo_at_text=$5, backup_photo_ms=$6, backup_photo_code=$7 WHERE id=$1',
+      [l.id, photoFileId, photoUrl, user.name, atText, Date.now(), manualCode]);
+    await weighEvent(l.req_code, l.id, 'Ảnh dự phòng phiếu cân', user, `${l.product_name} · mã cân ${manualCode}`);
+    audit(req, user, 'Cân hàng — ảnh dự phòng', `${l.req_code} · ${l.product_name} · mã cân ${manualCode} · không quét kg`);
+    return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl, backupPhotoCode: manualCode, backupPhotoBy: user.name, backupPhotoAt: atText, status: l.status, qty: l.qty == null ? null : Number(l.qty) });
   }
   if (p === '/api/weigh/line/out' && method === 'POST') {
     if (!needAct(req, res, 'weigh')) return;

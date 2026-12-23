@@ -1,16 +1,15 @@
 "use strict";
-/* v2.221226.54 — ẢNH DỰ PHÒNG PHIẾU CÂN (June 23/12/2026).
-   Nút "Chụp ảnh dự phòng" cạnh Cân + chụp ảnh (Kho) và trên
-   phiếu của Sale chủ phiếu: mở camera chụp thường, lưu Drive
-   (thư mục Ảnh cân) rồi gắn đúng phiếu/dòng qua
-   /weigh/line/backup-photo. KHÔNG quét kg, KHÔNG gọi Gemini,
-   KHÔNG ghi kg/trạng thái — dòng vẫn chờ cân, luồng quét kg
-   tự động (0448) giữ nguyên. Ảnh dự phòng lưu cột riêng phía
-   máy chủ, không đè ảnh cân chính. */
+/* v2.221226.55 — ẢNH DỰ PHÒNG PHIẾU CÂN + MÃ CÂN ĐIỀN TAY
+   (June đính chính 23/12/2026).
+   Ấn "Chụp ảnh dự phòng" hiện ô điền mã cân bằng tay trước;
+   không tự sinh mã, trống mã không mở camera. Mã ghi rõ lên
+   ảnh, vào tên file Drive và lưu đúng phiếu/dòng. KHÔNG quét
+   kg, KHÔNG gọi Gemini, KHÔNG ghi kg/trạng thái — dòng vẫn
+   chờ cân, luồng quét kg tự động (0448) giữ nguyên v54. */
 (function(){
   if(window.__vt461Backup) return;
   window.__vt461Backup=true;
-  var busy={},stream=null,overlay=null,pending=null;
+  var busy={},stream=null,overlay=null,codeOverlay=null,pending=null;
 
   function ticketLine(arg){
     var p=String(arg||"").split("|");
@@ -19,40 +18,114 @@
     var l=t?(t.lines||[])[Number(p[1])]:null;
     return {t:t,l:l,idx:Number(p[1])};
   }
+  function normalizeCode(v){
+    return String(v||"").trim().replace(/\s+/g," ").slice(0,64);
+  }
+  function validCode(v){
+    return /[0-9A-Za-zÀ-ỹ]/.test(normalizeCode(v));
+  }
+  function fileCode(v){
+    return normalizeCode(v).normalize("NFD")
+      .replace(/[\u0300-\u036f]/g,"")
+      .replace(/đ/g,"d").replace(/Đ/g,"D")
+      .replace(/[^A-Za-z0-9]+/g,"-")
+      .replace(/^-+|-+$/g,"").slice(0,40);
+  }
+  function drawCode(g,w,h,code){
+    var text="MÃ CÂN: "+code;
+    var band=Math.max(56,Math.min(118,Math.round(h*0.12)));
+    g.save();
+    g.fillStyle="rgba(13,26,16,0.94)";
+    g.fillRect(0,h-band,w,band);
+    g.fillStyle="#35d461";
+    g.fillRect(0,h-band,w,Math.max(4,Math.round(band*0.07)));
+    var size=Math.min(64,Math.max(24,Math.round(band*0.52)));
+    g.textAlign="center";g.textBaseline="middle";
+    function setFont(s){
+      g.font="800 "+s+"px Arial, sans-serif";
+    }
+    setFont(size);
+    while(size>18&&g.measureText(text).width>w-28){
+      size-=2;setFont(size);
+    }
+    g.fillStyle="#ffffff";
+    g.fillText(text,w/2,h-band/2+2,w-20);
+    g.restore();
+    return {band:band,size:size,text:text};
+  }
+  function loadImage(file){
+    if(window.createImageBitmap)return createImageBitmap(file);
+    return new Promise(function(resolve,reject){
+      var url=URL.createObjectURL(file),img=new Image();
+      img.onload=function(){URL.revokeObjectURL(url);resolve(img);};
+      img.onerror=function(){URL.revokeObjectURL(url);
+        reject(new Error("Chưa đọc được ảnh, chụp lại"));};
+      img.src=url;
+    });
+  }
+  function stampFile(file,ctx){
+    return loadImage(file).then(function(img){
+      var iw=img.naturalWidth||img.width,ih=img.naturalHeight||img.height;
+      if(!iw||!ih)throw new Error("Chưa đọc được ảnh, chụp lại");
+      var scale=Math.min(1,1600/Math.max(iw,ih));
+      var c=document.createElement("canvas");
+      c.width=Math.round(iw*scale);c.height=Math.round(ih*scale);
+      var g=c.getContext("2d");
+      g.drawImage(img,0,0,c.width,c.height);
+      drawCode(g,c.width,c.height,ctx.manualCode);
+      if(img.close)img.close();
+      return new Promise(function(resolve,reject){
+        c.toBlob(function(blob){
+          if(!blob){reject(new Error("Chưa ghi được mã cân lên ảnh, thử lại"));return;}
+          resolve(new File([blob],
+            "anh-du-phong-ma-can-"+fileCode(ctx.manualCode)+".jpg",
+            {type:"image/jpeg"}));
+        },"image/jpeg",0.9);
+      });
+    });
+  }
   function stopCam(){
     if(stream){stream.getTracks().forEach(function(tr){tr.stop();});
       stream=null;}
     if(overlay){overlay.remove();overlay=null;}
   }
+  function closeCode(){
+    if(codeOverlay){codeOverlay.remove();codeOverlay=null;}
+  }
   function save(file,ctx){
     var key=ctx.t.id+"|"+ctx.l.lineId;
     if(busy[key])return;
     busy[key]=1;
-    toast("info","Đang lưu ảnh dự phòng phiếu "+ctx.t.id+"…");
-    window.vitotDriveUpload(file,"weigh",ctx.t.id)
-      .then(function(up){
-        return window.vitotApiFetch(
-          "/api/legacy/weigh/line/backup-photo",
-          {lineId:ctx.l.lineId,photoFileId:up.fileId,
-           photoUrl:up.photoUrl,code:ctx.t.id})
-          .then(function(j){
-            ctx.l.backupPhotoFileId=up.fileId;
-            ctx.l.backupPhotoUrl=up.photoUrl;
-            ctx.l.backupPhoto=up.viewUrl||"";
-            ctx.l.backupPhotoBy=(j&&j.backupPhotoBy)||"";
-            ctx.l.backupPhotoAt=(j&&j.backupPhotoAt)||"";
-            toast("ok","Đã lưu ảnh dự phòng · "+ctx.l.prod
-              +" · phiếu "+ctx.t.id+" · vẫn chờ cân");
-            if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();
-            if(typeof renderPreservingScroll==="function")
-              renderPreservingScroll();
-          });
-      })
-      .catch(function(e){
-        toast("err",(e&&e.message)
-          ||"Chưa lưu được ảnh dự phòng, thử lại");
-      })
-      .then(function(){delete busy[key];});
+    toast("info","Đang lưu ảnh dự phòng mã cân "
+      +ctx.manualCode+" · phiếu "+ctx.t.id+"…");
+    stampFile(file,ctx).then(function(stamped){
+      return window.vitotDriveUpload(stamped,"weigh",
+        ctx.t.id+"_MA-CAN-"+fileCode(ctx.manualCode));
+    }).then(function(up){
+      return window.vitotApiFetch(
+        "/api/legacy/weigh/line/backup-photo",
+        {lineId:ctx.l.lineId,photoFileId:up.fileId,
+         photoUrl:up.photoUrl,code:ctx.t.id,
+         manualCode:ctx.manualCode})
+        .then(function(j){
+          ctx.l.backupPhotoFileId=up.fileId;
+          ctx.l.backupPhotoUrl=up.photoUrl;
+          ctx.l.backupPhoto=up.viewUrl||"";
+          ctx.l.backupPhotoCode=(j&&j.backupPhotoCode)
+            ||ctx.manualCode;
+          ctx.l.backupPhotoBy=(j&&j.backupPhotoBy)||"";
+          ctx.l.backupPhotoAt=(j&&j.backupPhotoAt)||"";
+          toast("ok","Đã lưu ảnh dự phòng · mã cân "
+            +ctx.manualCode+" · "+ctx.l.prod
+            +" · phiếu "+ctx.t.id+" · vẫn chờ cân");
+          if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();
+          if(typeof renderPreservingScroll==="function")
+            renderPreservingScroll();
+        });
+    }).catch(function(e){
+      toast("err",(e&&e.message)
+        ||"Chưa lưu được ảnh dự phòng, thử lại");
+    }).then(function(){delete busy[key];});
   }
   function fallbackInput(ctx){
     var inp=document.getElementById("vtWeighBackupInput");
@@ -79,12 +152,17 @@
       +"background:#0b120c;display:flex;flex-direction:column;color:#fff";
     el.innerHTML='<div style="position:relative;flex:1;overflow:hidden">'
       +'<video autoplay muted playsinline '
-      +'style="width:100%;height:100%;object-fit:cover"></video></div>'
+      +'style="width:100%;height:100%;object-fit:cover"></video>'
+      +'<div style="position:absolute;left:12px;right:12px;bottom:12px;'
+      +'background:rgba(13,26,16,.92);border-top:4px solid #35d461;'
+      +'border-radius:10px;padding:10px 12px;text-align:center;'
+      +'font-size:20px;font-weight:800;overflow-wrap:anywhere">'
+      +'MÃ CÂN: '+esc(ctx.manualCode)+'</div></div>'
       +'<div style="padding:14px 16px calc(14px + env(safe-area-inset-bottom));text-align:center">'
       +'<div style="font-size:15px;font-weight:700">Ảnh dự phòng · '
       +esc(ctx.l.prod)+' · phiếu '+esc(ctx.t.id)+'</div>'
       +'<div role="status" style="min-height:22px;margin:6px 0 12px;'
-      +'font-size:14px">Chụp ảnh cân để lưu dự phòng, không quét số kg.</div>'
+      +'font-size:14px">Mã cân sẽ ghi rõ lên ảnh. Không quét số kg.</div>'
       +'<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">'
       +'<button type="button" data-vt461-close style="height:48px;'
       +'padding:0 22px;border-radius:10px;border:1px solid #ffffff66;'
@@ -105,12 +183,17 @@
         var scale=Math.min(1,1600/Math.max(video.videoWidth,video.videoHeight));
         c.width=Math.round(video.videoWidth*scale);
         c.height=Math.round(video.videoHeight*scale);
-        c.getContext("2d").drawImage(video,0,0,c.width,c.height);
+        var g=c.getContext("2d");
+        g.drawImage(video,0,0,c.width,c.height);
+        drawCode(g,c.width,c.height,ctx.manualCode);
         status.textContent="Đang lưu ảnh dự phòng…";
         c.toBlob(function(blob){
           stopCam();
           if(!blob){toast("err","Chưa chụp được ảnh, thử lại");return;}
-          save(new File([blob],"anh-du-phong-can.jpg",
+          /* Ảnh camera trong app đã ghi mã; stampFile ghi lại
+             cùng mã ở cùng vị trí để mọi đường chụp giống nhau. */
+          save(new File([blob],
+            "anh-du-phong-ma-can-"+fileCode(ctx.manualCode)+".jpg",
             {type:"image/jpeg"}),ctx);
         },"image/jpeg",0.9);
       });
@@ -124,6 +207,73 @@
       })
       .catch(function(){stopCam();fallbackInput(ctx);});
   }
+  function openCode(ctx){
+    closeCode();stopCam();
+    var el=document.createElement("div");
+    el.id="vtWeighBackupCode";
+    el.setAttribute("role","dialog");
+    el.setAttribute("aria-modal","true");
+    el.setAttribute("aria-label","Điền mã cân bằng tay");
+    el.style.cssText="position:fixed;inset:0;z-index:10000;"
+      +"background:rgba(8,18,10,.62);display:flex;align-items:flex-end;"
+      +"justify-content:center;padding:14px;"
+      +"padding-bottom:calc(14px + env(safe-area-inset-bottom))";
+    el.innerHTML='<div style="width:min(460px,100%);background:#fff;'
+      +'color:#172033;border-radius:16px;padding:18px;'
+      +'box-shadow:0 18px 50px rgba(0,0,0,.28)">'
+      +'<div style="font-size:18px;font-weight:800">'
+      +'Chụp ảnh dự phòng</div>'
+      +'<div style="margin-top:4px;color:#5b6b60;font-size:14px">'
+      +esc(ctx.l.prod)+' · phiếu '+esc(ctx.t.id)+'</div>'
+      +'<label for="vtWeighBackupCodeInput" '
+      +'style="display:block;margin-top:16px;font-weight:700">'
+      +'Mã cân (điền bằng tay)</label>'
+      +'<input id="vtWeighBackupCodeInput" type="text" '
+      +'autocomplete="off" autocapitalize="characters" '
+      +'maxlength="64" placeholder="Nhập mã cân" '
+      +'style="box-sizing:border-box;width:100%;height:52px;'
+      +'margin-top:7px;padding:0 14px;border:1.5px solid #b9c9bc;'
+      +'border-radius:10px;font-size:18px;font-weight:700">'
+      +'<div style="margin-top:7px;color:#5b6b60;font-size:13px">'
+      +'Mã này ghi rõ lên ảnh, vào tên file Drive và đúng dòng phiếu. '
+      +'Không tự sinh mã, không quét kg.</div>'
+      +'<div data-vt461-code-err role="alert" '
+      +'style="min-height:20px;margin-top:6px;color:#c00000;'
+      +'font-size:14px;font-weight:700"></div>'
+      +'<div style="display:flex;gap:10px;flex-wrap:wrap">'
+      +'<button type="button" data-vt461-code-close '
+      +'style="flex:1;min-width:120px;height:50px;border-radius:10px;'
+      +'border:1px solid #cbd8cd;background:#fff;color:#172033;'
+      +'font-size:16px;font-weight:700">Hủy</button>'
+      +'<button type="button" data-vt461-code-next '
+      +'style="flex:1.4;min-width:150px;height:50px;border-radius:10px;'
+      +'border:0;background:#1f6b2e;color:#fff;'
+      +'font-size:16px;font-weight:800">Tiếp tục chụp</button>'
+      +'</div></div>';
+    document.body.appendChild(el);codeOverlay=el;
+    var input=el.querySelector("#vtWeighBackupCodeInput");
+    var err=el.querySelector("[data-vt461-code-err]");
+    function submit(){
+      var code=normalizeCode(input.value);
+      if(!validCode(code)){
+        err.textContent="Điền mã cân bằng tay trước khi chụp.";
+        input.focus();return;
+      }
+      ctx.manualCode=code;
+      closeCode();
+      openCam(ctx);
+    }
+    el.querySelector("[data-vt461-code-close]")
+      .addEventListener("click",closeCode);
+    el.querySelector("[data-vt461-code-next]")
+      .addEventListener("click",submit);
+    input.addEventListener("keydown",function(e){
+      if(e.key==="Enter"){e.preventDefault();submit();}
+      if(e.key==="Escape"){e.preventDefault();closeCode();}
+    });
+    input.addEventListener("input",function(){err.textContent="";});
+    setTimeout(function(){input.focus();},30);
+  }
   document.addEventListener("click",function(e){
     var btn=e.target.closest
       &&e.target.closest('[data-act="weigh-backup-photo"]');
@@ -133,9 +283,11 @@
     if(!ctx.t||!ctx.l||!ctx.l.lineId){
       toast("err","Chưa thấy dòng cân này, tải lại rồi thử lại");return;}
     if(busy[ctx.t.id+"|"+ctx.l.lineId])return;
-    openCam(ctx);
+    openCode(ctx);
   },true);
   document.addEventListener("visibilitychange",function(){
     if(document.hidden)stopCam();});
-  window.__vt461Test={ticketLine:ticketLine};
+  window.__vt461Test={ticketLine:ticketLine,
+    normalizeCode:normalizeCode,validCode:validCode,
+    fileCode:fileCode,drawCode:drawCode,stampFile:stampFile};
 })();

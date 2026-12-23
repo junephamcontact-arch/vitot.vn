@@ -444,6 +444,7 @@
           backupPhotoUrl:l.backupPhotoUrl||"",
           backupPhotoBy:l.backupPhotoBy||"",
           backupPhotoAt:l.backupPhotoAt||"",
+          backupPhotoCode:l.backupPhotoCode||"",
           order:r.posOrderId||"",recall:l.reweighCount||0,
           takenBy:l.confirmedBy||"",
           hetReason:l.status==="out"?"Kho báo hết hàng":"",
@@ -590,7 +591,7 @@
       var sig=JSON.stringify(tickets.map(function(t){
         return [t.id,t.ackBy,t.lines.map(function(l){
           return [l.lineId,l.rawStatus,l.kg,l.photoFileId||l.photoUrl||"",
-            l.backupPhotoFileId||"",
+            l.backupPhotoFileId||"",l.backupPhotoCode||"",
             l.cancelReason||"",l.order||"",l.khoBy||""];})];}));
       lastTickets=tickets;
       announceWeigh(tickets);
