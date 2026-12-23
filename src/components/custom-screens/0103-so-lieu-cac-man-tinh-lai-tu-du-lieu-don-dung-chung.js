@@ -1065,7 +1065,7 @@ function shipCard(o,idx,total){
       +'<span>Ảnh lưu trên máy Ship · giữ 3 ngày</span></div>':"")
     +(watch&&o.ship?'<div class="ship-sale">'+ic("truck","xs")
       +'<span>Ship đang giữ: <b>'+esc(o.ship)+'</b></span></div>':"")
-    +'<div class="ship-cod"><span>COD cần thu'+(o.paid?" · đã thanh toán":"")+'</span><b>'+esc(fmtMoney(o.cod))+'</b></div>'
+    +'<div class="ship-cod"><span>COD cần thu'+(o.paid?" · đã thanh toán":"")+'</span><b>'+esc(o.cod==null||o.cod===""?"—":fmtMoney(o.cod))+'</b></div>' /* v96 COD rỗng hiện —, không làm lỗi vẽ thẻ */
     +'<div class="row-actions'+((showResult||(mine&&!watch))?" ship-result-actions":"")+'">';
   if(terminal79){
     /* v79 POS 6/7 thắng mọi nhánh: không Chụp ảnh/xác nhận/giữ. */
