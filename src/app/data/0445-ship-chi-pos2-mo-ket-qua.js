@@ -11,6 +11,10 @@
   function posOf(o){
     if(!o)return 0;
     var n=Number(o.posStatusCode||o.status||0);
+    /* v94: thẻ đã hiện Đã gửi hàng (stage sent) mà mã còn 8/9 cũ
+       là hai nguồn lệch nhau; không chặn tại client bằng mã cũ,
+       để máy chủ chốt theo nền/cache/đọc đúng mã POS. */
+    if(o.stage==="sent"&&n!==2)return 2;
     if(n)return n;
     /* v69: stage là nhãn hiển thị/fallback, không phải bằng chứng
        POS 2. Thẻ snapshot status null không được suy ra Đã gửi. */

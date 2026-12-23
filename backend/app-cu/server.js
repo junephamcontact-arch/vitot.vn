@@ -16810,8 +16810,17 @@ async function shipClaimResultGateLive(held, { apiKey, shopId, orderId, user, kn
   if (!held) return shipClaimResultGate(held);
   const bg = shipBackgroundOrders90.get(Number(orderId));
   const cached = cachedShipPoolCard(shopId, orderId);
-  const known = [knownStatus, bg && bg.status, cached && cached.status]
-    .map(Number).find(x => [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED, POS_ST_RECEIVED, POS_ST_CANCELED, POS_ST_DELETED].includes(x));
+  /* v94 GỐC LỖI: trạng thái client gửi lên có thể là 9 cũ trong
+     khi thẻ/nền đã sang Đã gửi hàng (2), nhưng cổng lấy client
+     trước nên chặn oan "Liên hệ Kho...". Nền/cache máy chủ thắng
+     client; các nguồn lệch nhau thì đọc trực tiếp đúng mã POS
+     một lượt để chốt, không để trạng thái cũ quyết định. Bình
+     thường các nguồn khớp nhau vẫn không đọc thêm, Đã nhận vẫn
+     đúng một lần ghi POS. */
+  const statusSources94 = [bg && bg.status, cached && cached.status, knownStatus]
+    .map(Number).filter(x => [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED, POS_ST_RECEIVED, POS_ST_CANCELED, POS_ST_DELETED].includes(x));
+  const statusConflict94 = new Set(statusSources94).size > 1;
+  const known = statusConflict94 ? null : statusSources94[0];
   if (known != null) {
     const card = bg || cached || null;
     if (shipPosCanceledDeleted(known)) await shipClaimCleanupCanceledDeleted(held, card || { id: orderId, status: known }).catch(() => {});
@@ -16830,6 +16839,18 @@ async function shipClaimResultGateLive(held, { apiKey, shopId, orderId, user, kn
     if (gate) gate.card = direct;
     else held.__posCard72 = direct;
     return gate;
+  }
+  if (statusSources94.length) {
+    /* Đọc trực tiếp không thấy (key mù đơn): dùng nền/cache máy
+       chủ, tuyệt đối không quay lại trạng thái client cũ. */
+    const fallback94 = statusSources94[0];
+    const card94 = bg || cached || null;
+    if (shipPosCanceledDeleted(fallback94))
+      await shipClaimCleanupCanceledDeleted(held, card94 || { id: orderId, status: fallback94 }).catch(() => {});
+    const gate94 = shipClaimResultGate(held, fallback94);
+    if (gate94) gate94.card = card94;
+    else if (card94) held.__posCard72 = card94;
+    return gate94;
   }
   return { status: 409, error: 'Liên hệ Kho chuyển trạng thái Đã gửi hàng.', code: 'POS_STATUS_UNVERIFIED', posStatus: null };
 }

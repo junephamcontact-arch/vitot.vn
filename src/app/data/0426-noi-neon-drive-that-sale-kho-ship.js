@@ -141,7 +141,8 @@
     toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
       :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
         ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")
-        ?shipStatusMessage51(e.posStatus!=null?e.posStatus:(e.body&&e.body.posStatus))
+        ?(shipStatusMessage51(e.posStatus!=null?e.posStatus:(e.body&&e.body.posStatus))
+          ||"Chưa ghi được kết quả đơn "+code+", thử lại sau.")
       :"Chưa ghi được kết quả đơn "+code+", thử lại sau.");
   }
   function shipResultRecordNow(o,code,label,reason,codGot,path,body){
