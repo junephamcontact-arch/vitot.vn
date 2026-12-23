@@ -20181,12 +20181,43 @@ async function shipFillPartnerFeeAfterReceived98({ shipId, shipName, apiKey, sho
    deliveries/sổ/đối soát/phí chạy nền idempotent theo mã đơn.
    Một job/đơn trong tiến trình, thử lại giãn dần; client còn bản
    ghi bền và gọi lại confirm sau restart để kích hoạt lại job. */
+/* v102 June: chỉ ghi trường partner_fee (không tạo khối ĐVVC).
+   Lượt ghi phí chạy SONG SONG ngay khi POS Đã nhận, không chờ
+   Neon/sổ/đối soát; vẫn là lượt POS riêng sau status (gộp
+   status+partner_fee từng làm POS từ chối cả Đã nhận). Lỗi thì
+   thử lại idempotent tới filled/skipped; bấm lại/mở Ví kích
+   hoạt lại qua cùng job dedupe theo mã đơn. */
+const shipPartnerFeeJobs102 = new Map();
+function shipPartnerFeeBackground102(args) {
+  const key = `${Number(args.shopId) || 0}:${Number(args.orderId) || 0}`;
+  const old = shipPartnerFeeJobs102.get(key);
+  if (old) { old.args = { ...old.args, ...args }; return old.promise; }
+  const job = { args, attempt: 0, result: null, promise: null };
+  shipPartnerFeeJobs102.set(key, job);
+  job.promise = (async () => {
+    const delays = [0, 5000, 15000, 30000, 60000, 60000, 60000, 60000];
+    while (job.attempt < delays.length) {
+      if (delays[job.attempt]) await new Promise(r => setTimeout(r, delays[job.attempt]));
+      job.attempt++;
+      const a = job.args;
+      const ff = await shipFillPartnerFeeAfterReceived98({ shipId:a.shipId, shipName:a.shipName,
+        apiKey:a.apiKey, shopId:a.shopId, orderId:a.orderId, card:a.card, row:a.row || null })
+        .catch(e => ({ status:'failed', error:shipPosErrMsg(e), fee:null }));
+      job.result = ff;
+      if (ff && (ff.status === 'filled' || ff.status === 'skipped')) break;
+    }
+    shipPartnerFeeJobs102.delete(key);
+    return job.result;
+  })();
+  return job.promise;
+}
 const shipReceivedLedgerJobs100 = new Map();
 function shipReceivedLedgerBackground100(args) {
   const key = `${Number(args.shopId) || 0}:${Number(args.orderId) || 0}`;
+  shipPartnerFeeBackground102(args); /* v102 phí song song, không chờ sổ Neon */
   const old = shipReceivedLedgerJobs100.get(key);
   if (old) { old.args = { ...old.args, ...args }; return old.promise; }
-  const job = { args, attempt: 0, feeDone: false, promise: null };
+  const job = { args, attempt: 0, promise: null };
   shipReceivedLedgerJobs100.set(key, job);
   job.promise = (async () => {
     const delays = [0, 5000, 15000, 30000, 60000, 60000, 60000, 60000, 60000, 60000];
@@ -20219,10 +20250,15 @@ function shipReceivedLedgerBackground100(args) {
           ]);
           if (tail.some(j => j.status === 'rejected')) ok = false;
         }
-        if (!job.feeDone) {
-          job.feeDone = true;
-          shipFillPartnerFeeAfterReceived98({ shipId:a.shipId, shipName:a.shipName,
-            apiKey:a.apiKey, shopId:a.shopId, orderId:a.orderId, card:a.card, row:confRow }).catch(() => {});
+        /* v102: phí có thể filled trước khi dòng sổ kịp tạo —
+           vá kết quả phí đã biết vào đúng dòng vừa ghi. */
+        const feeJob102 = shipPartnerFeeJobs102.get(key);
+        const feeRes102 = feeJob102 && feeJob102.result;
+        if (confRow && feeRes102 && (feeRes102.status === 'filled' || feeRes102.status === 'skipped')) {
+          await shipHistSetFeeFillResult({ rowId:confRow.id, shopId:a.shopId, orderId:a.orderId,
+            shipId:a.shipId, status:feeRes102.status, error:feeRes102.error, fee:feeRes102.fee }).catch(() => {});
+          if (feeRes102.fee !== null && feeRes102.fee !== undefined)
+            await shipReconcileUpsert({ ...confRow, partner_fee:Number(feeRes102.fee) }, POS_ST_RECEIVED).catch(() => {});
         }
         if (ok) break;
       } catch (e) {
@@ -36084,9 +36120,18 @@ async function adminRevFlows(tk) {
         const qStatus = (qStatusRaw === 'pending' || qStatusRaw === 'conflict') ? qStatusRaw : '';
         if (qStatus === 'pending') pendingCount++;
         if (qStatus === 'conflict') conflictCount++;
-        if ((fee === null || fee === 0) && qStatus === 'pending' && oc.key === 'success') {
+        if ((fee === null || fee === 0) && oc.key === 'success') {
+          /* v102 ví tính phí ngay bằng shipping_fee dự kiến sẽ
+             điền vào partner_fee; mở Ví kích hoạt ghi phí lại. */
           const sf = shipHistNum(r.shipping_fee);
-          if (sf !== null && sf > 0) fee = sf;
+          if (sf !== null && sf > 0) {
+            fee = sf;
+            const feeKey102 = shipPosKeyOfPerson(user.id, user.name);
+            if (feeKey102) shipPartnerFeeBackground102({ shipId:user.id, shipName:user.name,
+              apiKey:feeKey102, shopId:Number(r.shop_id) || POS_SHOP_VITOT,
+              orderId:Number(r.pos_order_id),
+              card:{ shippingFee:sf, partnerFee:shipHistNum(r.partner_fee) }, row:r });
+          }
         }
         if (oc.key === 'cancelled' || oc.key === 'returned') fee = 0;
         else if (oc.key === 'partial' && fee !== null) fee = Math.round(fee / 2 / 1000) * 1000;
@@ -36100,6 +36145,7 @@ async function adminRevFlows(tk) {
           resultKey: oc.key, resultLabel: oc.label, resultAt: oc.at,
           endReason: String(r.end_reason || ''),
           cod, codPaid: Number(r.cod_paid_flag || 0) === 1,
+          shippingFee: shipHistNum(r.shipping_fee),
           partnerFee: fee,
           posQueueStatus: qStatus
         });
@@ -38166,6 +38212,8 @@ async function adminRevFlows(tk) {
         card = (held && held.__posCard72) || cachedShipPoolCard(shopId, orderId) || shipBackgroundOrders90.get(orderId) || { id: orderId, status: POS_ST_SHIPPED };
         const shipApiKey = shipPosKeyOfPerson(shipId, shipName);
         const wr = await shipPosWriteStatusVerified(shipApiKey, shopId, orderId, POS_ST_RECEIVED);
+        /* v102 ghi partner_fee song song ngay, không chờ sổ Neon. */
+        shipPartnerFeeBackground102({ shipId, shipName, apiKey:shipApiKey, shopId, orderId, card:wr.backCard || card });
         const at = new Date().toISOString();
         const [row] = await Promise.all([
           shipHistRecordConfirm({ shopId, orderId, shipId, shipName, at, card: wr.backCard || card, heldClaim: held, geo: null }),
@@ -38173,8 +38221,7 @@ async function adminRevFlows(tk) {
         ]);
         shipOutcomeRemember(shopId, orderId, shipId);
         if (row) await shipReconcileUpsert(row, POS_ST_RECEIVED).catch(() => {});
-        /* v98: phí điền riêng sau Đã nhận, không chờ/không chặn kết quả loạt. */
-        shipFillPartnerFeeAfterReceived98({ shipId, shipName, apiKey: shipApiKey, shopId, orderId, card: wr.backCard || card, row }).catch(() => {});
+        /* v102 phí đã chạy song song từ lúc POS Đã nhận. */
         delete claims[shipPosClaimKey(shopId, orderId)];
         audit(req, user, 'Ship POS — Admin xác nhận một loạt Đã gửi hàng', `Đơn ${orderId} (shop ${shopId}): ${shipName} Đã nhận, June/Admin xác nhận loạt · POS đã Đã nhận trực tiếp bằng Key Ship`);
         done.push({ orderId, shipName, verified: true, recorded: true, posPending: false });
@@ -38221,6 +38268,9 @@ async function adminRevFlows(tk) {
       const doneAny = await shipExistingOutcomeFast100(shopId, orderId);
       if (doneAny && shipHistOutcomeKeyOf(doneAny) === 'success') {
         shipOutcomeRemember(shopId, orderId, user.id);
+        /* v102 bấm lại kích hoạt ghi partner_fee nếu còn thiếu. */
+        shipPartnerFeeBackground102({ shipId:user.id, shipName:user.name, apiKey, shopId, orderId,
+          card:{ shippingFee:shipHistNum(doneAny.shipping_fee), partnerFee:shipHistNum(doneAny.partner_fee) }, row:doneAny });
         shipClaimDeleteOne(shopId, orderId).catch(() => {}); /* v100 nền */
         return send(res, 200, { ok: true, orderId, already: true, verified: { status: POS_ST_RECEIVED, statusName: POS_STATUS_LABELS[POS_ST_RECEIVED] || '' } });
       }
@@ -38239,8 +38289,12 @@ async function adminRevFlows(tk) {
         holder: { id: held.shipId, name: held.shipName, at: held.at }
       });
     }
-    if (!held && shipOutcomeRemembered(shopId, orderId))
+    if (!held && shipOutcomeRemembered(shopId, orderId)) {
+      shipPartnerFeeBackground102({ shipId:user.id, shipName:user.name, apiKey, shopId, orderId,
+        card:{ shippingFee:b.shippingFee == null ? null : Number(b.shippingFee),
+          partnerFee:b.partnerFee == null ? null : Number(b.partnerFee) } });
       return send(res, 200, { ok: true, orderId, already: true, verified: { status: POS_ST_RECEIVED, statusName: POS_STATUS_LABELS[POS_ST_RECEIVED] || '' }, wallet: { countedOnce: true } });
+    }
     {
       const gateHeld = held || { shipId: user.id, shipName: user.name };
       const gate = await shipClaimResultGateLive(gateHeld, { apiKey, shopId, orderId, user, knownStatus: b.posStatusCode });

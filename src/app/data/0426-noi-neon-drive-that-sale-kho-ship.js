@@ -281,13 +281,17 @@
       before101={stage:o.stage,result:o.result,reason:o.reason,day:o.day,
         time:o.time,codCollected:o.codCollected,feeCollected:o.feeCollected,
         posStatus:o.posStatus,posStatusCode:o.posStatusCode};
-      var fee101=o.fee==null?(o.partnerFee==null?null:Number(o.partnerFee)):Number(o.fee);
+      /* v102 ví tính phí ngay: partner_fee chưa có/0 thì lấy
+         shippingFee dự kiến sẽ điền, không chờ POS ghi xong. */
+      var partnerFee102=o.partnerFee==null?(o.fee==null?null:Number(o.fee)):Number(o.partnerFee);
+      var fee101=label==="Đã nhận"&&!(partnerFee102>0)&&o.shippingFee!=null
+        ?Number(o.shippingFee):partnerFee102;
       rec101={code:String(code),cust:o.cust||"",phone:o.phone||"",addr:o.addr||"",
         cod:o.cod==null?null:Number(o.cod),
         codCollected:label==="Đã nhận"?(o.cod==null?null:Number(o.cod)):0,
         fee:fee101,feeCollected:label==="Đã nhận"?fee101:0,
         shippingFee:o.shippingFee==null?null:Number(o.shippingFee),
-        partnerFee:o.partnerFee==null?fee101:Number(o.partnerFee),
+        partnerFee:fee101,
         ship:o.ship||((window.VITOT_AUTH_USER||{}).name||""),sale:o.sale||"",
         day:o.day==="yesterday"?yesterdayIso101():todayIso(),at:Date.now(),
         result:label,reason:reason||"",path:path,body:body,pending:true,time:o.time||""};
@@ -884,8 +888,13 @@
           var o={code:String(r.orderId),cust:r.customer||"",phone:r.phone||"",
             addr:r.address||"",note:"",items:[],total:r.cod,cod:r.cod,
             codCollected:result==="Hủy"||result==="Hoàn"?0:(r.cod==null?0:Number(r.cod)),
-            fee:r.partnerFee,feeCollected:result==="Hủy"||result==="Hoàn"?0
-              :(r.partnerFee==null?0:Number(r.partnerFee)),
+            fee:(r.partnerFee==null||Number(r.partnerFee)===0)&&result==="Đã nhận"&&r.shippingFee!=null
+              ?Number(r.shippingFee):r.partnerFee,
+            feeCollected:result==="Hủy"||result==="Hoàn"?0
+              :((r.partnerFee==null||Number(r.partnerFee)===0)&&result==="Đã nhận"&&r.shippingFee!=null
+                ?Number(r.shippingFee):(r.partnerFee==null?0:Number(r.partnerFee))),
+            shippingFee:r.shippingFee==null?null:Number(r.shippingFee),
+            partnerFee:r.partnerFee==null?null:Number(r.partnerFee),
             stage:"done",result:result,reason:r.endReason||"",
             ship:u.name||"",sale:r.saleName||r.saleCreatorName||"",
             day:day,time:walletTime101(r.resultAt),history:[]};
