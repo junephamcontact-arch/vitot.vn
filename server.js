@@ -8594,7 +8594,7 @@ function shipHubBroadcast(event, data) {
 function shipHubPollDelay() {
   /* v27: lỗi backoff 5→10→20→30s giữ hồ cũ; có thay đổi 5s,
      không đổi 15s rồi 30s. Ngoài khung chỉ hẹn kiểm tra lại 60s. */
-  if (!vitotInOperatingWindow()) return 60000;
+  /* v100 có màn Ship/Vận đơn mở (client SSE) thì poll cả ngoài 21:00; không client thì schedule tự dừng */
   if (shipHub.failures) return Math.min(30000, 5000 * Math.pow(2, shipHub.failures-1));
   return 5000; /* v90 một lượt POS dùng chung mỗi 5 giây khi có màn Ship/Vận đơn mở */
 }
@@ -8607,8 +8607,8 @@ function shipHubSchedule(delay) {
   shipHub.timer.unref();
 }
 async function shipHubPoll() {
-  if (!shipEventClients.size || shipHub.busy || !vitotInOperatingWindow()) {
-    shipHubSchedule(); return; } /* v27 ngoài 08:00–21:00 dừng kéo POS */
+  if (!shipEventClients.size || shipHub.busy) {
+    shipHubSchedule(); return; } /* v100 chỉ poll khi có màn Ship/Vận đơn mở, kể cả ngoài 21:00 */
   shipHub.busy = true;
   try {
     const fakeReq = { headers:{ 'user-agent':'VitotShipStatusHub' },
@@ -8627,8 +8627,10 @@ async function shipHubPoll() {
     shipHub.nextPollMs = 5000; /* v90 không giãn 15/30 giây làm đơn nhảy chậm */
     const next = new Map();
     for (const o of up.json.orders || []) next.set(Number(o.id), o);
-    if (shipHub.lastSignature && up.json.signature !== shipHub.lastSignature) {
+    if (up.json.signature !== shipHub.lastSignature) {
       const changed = [];
+      /* v100 restart: lượt đầu không còn gieo nền im lặng; phát
+         toàn bộ snapshot hiện tại để client đang mở tự cập nhật. */
       for (const [id,o] of next) {
         const old = shipHub.statuses.get(id);
         if (!old || Number(old.status) !== Number(o.status)

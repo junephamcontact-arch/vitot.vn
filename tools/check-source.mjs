@@ -45,7 +45,7 @@ for(const ref of files.filter(f=>f.endsWith('.js'))){
 // Version app mới: một nguồn duy nhất, hiện login + sidebar + tài liệu.
 // Quy tắc: v<chính>.<DDMMYY>.<1-99>; sau v1.191226.99 là v2.191226.1.
 const cfg=fs.readFileSync(path.join(root,'src/config/app-config.js'),'utf8');
-const vmMatch=cfg.match(/VITOT_APP_VERSION\s*=\s*"(v\d+\.\d{6}\.(?:[1-9]\d?))"/);
+const vmMatch=cfg.match(/VITOT_APP_VERSION\s*=\s*"(v\d+\.\d{6}\.(?:[1-9]\d*))"/);
 if(!vmMatch){console.error('Thiếu/sai VITOT_APP_VERSION');errors++;}
 else{
   const ver=vmMatch[1];

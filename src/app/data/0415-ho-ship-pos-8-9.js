@@ -623,11 +623,9 @@
         /* POS/mạng lỗi: thử lại giãn dần 5→60 giây, tab ẩn thì
            dừng (quay lại tab đã có lượt nạp riêng) — trước đây
            retry fresh mỗi 5 giây vô hạn cộng boot mỗi 1 giây. */
-        /* v89 ngoài khung: lượt mở/bấm tab vẫn tải POS chủ động,
-           nhưng lỗi không tự retry nền vô hạn; người dùng bấm tab/
-           tải lại mới thử lượt mới. SSE/poll nền vẫn dừng. */
-        if(!ok&&shouldLoad()&&!document.hidden
-            &&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow())){
+        /* v100: màn đang mở là tín hiệu vận hành; lỗi thử lại
+           giãn 5→60s cả ngoài 21:00, đóng màn/tab ẩn thì dừng. */
+        if(!ok&&shouldLoad()&&!document.hidden){ /* v100 màn Ship/Vận đơn mở thì thử lại cả ngoài 21:00 */
           var wait=retryDelay;
           retryDelay=Math.min(60000,retryDelay*2);
           setTimeout(function(){load(true);},wait);
@@ -920,6 +918,17 @@
     (orders||[]).forEach(function(o){
       var id=Number(o.id||o.orderId),st=o.status==null?null:Number(o.status);
       if(!id)return;
+      if(st==null||o.removed||[8,9,2,3,5,6,7,15,16].indexOf(st)<0){
+        /* v100 đơn rời 8/9/2 sang trạng thái khác: hồ chung ẩn
+           ngay, Đơn của tôi giữ tới lượt delta đối chiếu classify;
+           luôn hẹn tải tươi, không nằm lại thẻ cũ. */
+        var beforeRemoved100=(state.orders||[]).length;
+        state.orders=(state.orders||[]).filter(function(x){
+          return Number(String(x.code||"").replace(/\D/g,""))!==id||!!x.ship;});
+        if(state.orders.length!==beforeRemoved100)changed=true;
+        else changed=true;
+        return;
+      }
       if([3,5,6,7,15,16].indexOf(st)>=0){
         /* v23: POS sang trạng thái kết thúc là thẻ rời màn Ship
            ngay + tombstone, không chờ ĐÃ THU TIỀN. */
@@ -966,10 +975,8 @@
     if(changed)scheduleFresh();
   }
   function connectEvents(){
-    if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow()){
-      if(eventSource){eventSource.close();eventSource=null;}
-      return;
-    }
+    /* v100 June: màn Ship/Vận đơn đang mở thì SSE chạy cả ngoài
+       21:00; shouldLoad() là cổng duy nhất, đóng màn là không mở. */
     /* v40: chỉ Ship/Vận đơn/Admin-màn-Ship mới mở SSE hồ Ship;
        Sale/Kho/HCNS không giữ kết nối + delta hồ. Tab ẩn chưa
        mở mới (kết nối đang có giữ nguyên, fresh đã chặn ở trên). */
@@ -984,8 +991,8 @@
       helloSeen++;
       try{var j=JSON.parse(e.data||"{}");
         if(j.pollMs)pollMs=Math.max(5000,Math.min(30000,Number(j.pollMs)||5000));
-        var sigChanged=!!(j.signature&&window.__vtShipStatusSig
-          &&j.signature!==window.__vtShipStatusSig);
+        var sigChanged=!!(j.signature
+          &&j.signature!==window.__vtShipStatusSig); /* v100 restart/chữ ký lạ nạp tươi */
         if(j.signature)window.__vtShipStatusSig=j.signature;
         /* v70: nối lại SSE có thể đã lỡ pool-changed lúc đứt; nạp
            tươi ngay thay vì chờ an toàn 5 phút. */
@@ -1025,18 +1032,14 @@
     eventSource.onerror=function(){
       window.__vtShipSseOk=false;
       if(eventSource){eventSource.close();eventSource=null;}
-      if(!timer)timer=setInterval(function(){if(document.hidden)return;/* v40 tab ẩn không poll dự phòng */if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return;if(!shouldLoad())return;load(false);},15000); /* v85 poll chỉ khi SSE đứt, load gate pollMs */
+      if(!timer)timer=setInterval(function(){if(document.hidden)return;/* v100 tab ẩn dừng, màn mở poll dự phòng cả ngoài 21:00 */if(!shouldLoad())return;load(false);},15000); /* v85 poll chỉ khi SSE đứt, load gate pollMs */
       setTimeout(connectEvents,eventRetry);
       eventRetry=Math.min(30000,eventRetry*2);
     };
   }
   setInterval(function(){
-    if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow()){
-      if(eventSource){eventSource.close();eventSource=null;}
-      return;
-    }
-    if(!eventSource&&!document.hidden)connectEvents(); /* 08:00 tự nối lại, nạp bù qua hello */
-    if(!document.hidden&&shouldLoad()&&(!window.vitotInOperatingWindow||window.vitotInOperatingWindow())&&Date.now()-lastLoadAt>5*60*1000){
+    if(!eventSource&&!document.hidden)connectEvents(); /* v100 tự nối lại cả ngoài 21:00 khi màn mở */
+    if(!document.hidden&&shouldLoad()&&Date.now()-lastLoadAt>5*60*1000){
       lastLoadAt=Date.now();load(false);}
   },60000);
   document.addEventListener("visibilitychange",function(){
