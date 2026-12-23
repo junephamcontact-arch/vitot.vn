@@ -16,7 +16,7 @@
     submitBusy=false,ackBusy={},prevLines={},seenUnacked={},
     lastSpeakAt=0,firstWeigh=true,firstNotif=true,audioReady=false,pendingWeigh=[],
     weighRev=0,weighSinceToken="",lastRequests=null,
-    lastHeartbeatAt=0,notifLoadSeq=0,notifAgain=false,
+    lastHeartbeatAt=0,notifLoadSeq=0,notifAgain=false,weighAgain=false,
     speechQueue=[],speechBusy=false,speechUnlocked=false,lastTickets=[],
     lastQueuedAt=0,wakeLock=null,lastSpeechError="";
   function me(){return window.VITOT_AUTH_USER||{};}
@@ -543,8 +543,12 @@
       .map(function(id){return byId[id];});
   }
   window.vitotWeighMergeDelta=mergeWeighDelta;
-  function loadWeigh(){
-    if(!authed()||weighBusy)return Promise.resolve();
+  function loadWeigh(force){
+    if(!authed())return Promise.resolve();
+    /* v66: xóa mã cân xong gọi loadWeigh(true); lượt poll cũ đang
+       bay mang dữ liệu trước xóa không được nuốt lượt tải lại,
+       xếp hàng chạy ngay sau để mã đã xóa không hiện lại. */
+    if(weighBusy){if(force)weighAgain=true;return Promise.resolve();}
     if(["sale","kho","admin","giamdoc","quantri"]
         .indexOf(state.dept)<0)return Promise.resolve();
     weighBusy=true;
@@ -611,7 +615,8 @@
             &&!document.querySelector(".modal.open,#modal.open"))
           renderPreservingScroll();
       }
-    }).catch(function(){}).then(function(){weighBusy=false;});
+    }).catch(function(){}).then(function(){weighBusy=false;
+      if(weighAgain){weighAgain=false;return loadWeigh(true);}});
   }
   function submitWeigh(btn){
     if(submitBusy)return;

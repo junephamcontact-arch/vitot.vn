@@ -30910,8 +30910,8 @@ async function adminRevFlows(tk) {
     if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
     if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
     if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
-    const deletedCode = String(l.backup_photo_code || '').trim();
-    if (!deletedCode) return send(res, 409, { error: 'Dòng cân này không còn mã cân để xóa.', code: 'WEIGH_CODE_EMPTY' });
+    const deletedCode = String(l.backup_photo_code || '').trim().replace(/\s+/g, ' ');
+    if (!deletedCode) return send(res, 200, { ok: true, lineId: l.id, ticketCode: l.req_code, deletedCode: expectedCode, alreadyDeleted: true, backupPhotoCode: '', weighRev: weighRevision });
     if (expectedCode && expectedCode !== deletedCode)
       return send(res, 409, { error: 'Mã cân vừa thay đổi — tải lại phiếu rồi thử lại.', code: 'WEIGH_CODE_CHANGED' });
     const upd = await dbQuery(
@@ -30926,7 +30926,7 @@ async function adminRevFlows(tk) {
       `${l.req_code} · ${l.product_name} · mã cân đã xóa ${deletedCode} · ${atText} · lý do: ${reason}`);
     return send(res, 200, { ok: true, lineId: l.id, ticketCode: l.req_code,
       deletedCode, deletedBy: user.name, deletedAt: atText, reason,
-      backupPhotoCode: '', status: l.status,
+      backupPhotoCode: '', weighRev: weighRevision, status: l.status,
       qty: l.qty == null ? null : Number(l.qty) });
   }
   if (p === '/api/weigh/line/out' && method === 'POST') {

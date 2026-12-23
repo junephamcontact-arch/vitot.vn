@@ -272,7 +272,13 @@
         var deleteWeighCodeBtn=canDeleteWeighCode
           ?'<div class="weigh-tline-acts">'
             +actBtn(["Xóa mã cân","weigh-backup-code-delete",
-              t.id+"|"+i,"danger-tinted","x"],true)+'</div>':"";
+              t.id+"|"+i,"danger-tinted","x","text"],true)
+              .replace('data-act=','data-weigh-line-id="'
+                +escHtml(l.lineId||"")+'" data-weigh-ticket="'
+                +escHtml(t.id)+'" data-weigh-code="'
+                +escHtml(l.backupPhotoCode)+'" data-weigh-prod="'
+                +escHtml(l.prod)+'" data-act=')
+            +'</div>':"";
         return '<div class="weigh-tline st-'+escHtml(l.st)+'">'
           +'<div class="weigh-tline-top"><b>'+escHtml(l.prod)+'</b>'
           +(code?' <span class="vt451-code">'+escHtml(code)
