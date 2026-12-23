@@ -17024,14 +17024,20 @@ function shipPoolClassify79(card, opts) {
 /* v80 thẻ tối thiểu từ snapshot: snapshot hợp key thấy mã 8/9 mà
    mọi lượt đọc thẻ đều mù/timeout thì Vận đơn vẫn thấy + tìm được
    mã để gán; ghi chú chưa biết nên dispatch-only, không vào hồ
-   chung Ship. Gán đơn đọc trực tiếp lại trước khi tạo hố chờ. */
+   chung Ship. v82 snapshot mang note/partner thật: ghi chú rỗng
+   đã biết thì thẻ snapshot vào hồ chung như thẻ đầy đủ, không
+   còn dispatch-only oan khi mọi key Ship mù đơn partner rỗng.
+   Gán đơn đọc trực tiếp lại trước khi tạo hố chờ. */
 function shipPoolSnapshotCard80(row) {
   const st = Number(row && row.status);
   return { id:Number(row.id), code:String(row.id), status:st,
     statusName:POS_STATUS_LABELS[st] || '', customer:'', phone:'',
     address:'', cod:null, printNote:'', items:[], itemsLength:0,
-    internalNote:'', internalNoteKnown:false, partnerName:'',
-    partnerPresent:false, isMarketplace:false,
+    internalNote:String(row.internalNote || ''),
+    internalNoteKnown:row.internalNoteKnown === true,
+    partnerName:String(row.partnerName || ''),
+    partnerPresent:!!row.partnerPresent,
+    isMarketplace:!!row.isMarketplace, sourceName:String(row.sourceName || ''),
     updatedAt:String(row.updatedAt || ''), snapshotOnly:true };
 }
 /* v77 chuẩn trạng thái claim: holdFromStatus/snapshot sổ chỉ là
@@ -17732,14 +17738,21 @@ async function fetchShipReserveCard(apiKey, shopId, orderId) {
    được get status-only một lần rồi nhớ RAM; lần đổi trạng thái sau
    đó lọt danh sách 48 giờ. v27 không webhook.
    quyết định claim/confirm vẫn đọc POS tươi ở endpoint nghiệp vụ. */
-const SHIP_STATUS_FIELDS = ['id','status','status_name','updated_at'];
+const SHIP_STATUS_FIELDS = ['id','status','status_name','updated_at','note','partner','order_sources_name','marketplace','fee_marketplace']; /* v82 note/partner để classify hồ chung từ snapshot */
 let shipStatusKnown = new Map();
 let shipStatusSnapshotCache = { at:0, fullAt:0, promise:null, value:null, unchanged:0, ttlMs:5000 };
 function shipStatusRow(o) {
   const id = Number(o && o.id), status = Number(o && o.status);
   if (!Number.isInteger(id) || id <= 0 || !Number.isFinite(status)) return null;
+  const partner = (o.partner && typeof o.partner === 'object' && !Array.isArray(o.partner)) ? o.partner : null;
   return { id, status, statusName: POS_STATUS_LABELS[status] || String(o.status_name || ''),
-    updatedAt: String(o.updated_at || '') };
+    updatedAt: String(o.updated_at || ''),
+    internalNote: String(o.note || ''),
+    internalNoteKnown: Object.prototype.hasOwnProperty.call(o, 'note'),
+    partnerName: partner ? String(partner.partner_name || '').trim() : '',
+    partnerPresent: !!(partner && Object.keys(partner).length),
+    sourceName: String(o.order_sources_name || ''),
+    isMarketplace: !!(o.marketplace || o.is_marketplace || Number(o.fee_marketplace) > 0) };
 }
 async function fetchShipStatusList(apiKey, shopId, statuses, opts) {
   const o = opts || {}; const maxPages = o.maxPages || 50;
@@ -17818,8 +17831,15 @@ async function shipPosStatusSnapshot(force) {
       : Math.floor(Date.now() / 1000) - 600;
     const settled = await Promise.allSettled(readKeys.map(async entry => {
       const [active, terminal] = await Promise.all([
+        /* v82 GỐC MẤT ĐƠN 17:07: snapshot đầy đủ kéo cả POS 2
+           (2.706 đơn, tối đa 50 trang/key) nên lượt hợp key vượt
+           8 giây chờ ở handler, snapshot=null, mã 9 key đọc hồ mù
+           không được bù. Đối chiếu đầy đủ chỉ 8/9; POS 2 chỉ kéo
+           trong cửa sổ incremental để loại đơn vừa rời 8/9. Claim
+           POS 2 đọc trực tiếp đúng mã, không cần quét toàn bộ 2. */
         fetchShipStatusList(entry.apiKey, shopId,
-          [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED],
+          incremental ? [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED]
+            : [POS_ST_PACKING, POS_ST_WAITING],
           { maxPages:50, sinceSec }),
         fetchShipStatusList(entry.apiKey, shopId,
           [POS_ST_CANCELED, POS_ST_DELETED],
@@ -17865,7 +17885,7 @@ async function shipPosStatusSnapshot(force) {
     if (!okKeys && firstErr) throw firstErr;
     const orders = [...byId.values()].sort((a,b) => a.id-b.id);
     const signature = crypto.createHash('sha1')
-      .update(orders.map(o => o.id+':'+o.status+':'+(o.updatedAt || '')).join(',')).digest('hex').slice(0,16);
+      .update(orders.map(o => o.id+':'+o.status+':'+(o.updatedAt || '')+':'+(o.internalNoteKnown ? o.internalNote : '?')+':'+(o.partnerName || '')).join(',')).digest('hex').slice(0,16);
     const value = { ok:true, shopId, orders, signature, calls,
       rows:orders.length, approxBytes:Buffer.byteLength(JSON.stringify(orders)),
       poolComplete, recentComplete:true, keyDiag,
