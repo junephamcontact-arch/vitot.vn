@@ -328,7 +328,7 @@ CUSTOM.myErrors=function(){
         ATT_LABELS.map(function(l,i){
           return '<tr>'+dtNameCell("Mục chấm",l,me.attitudeBy+" chấm")
             +dtCell("Điểm",'<span class="dt-score"><b>'+me.attitude[i]+'</b>'
-              +dtProg(me.attitude[i]/5*100)+'</span>',"dt-num")
++'</span>',"dt-num")
             +dtCell("Tối đa",5,"dt-num")+'</tr>';
         }).join(""),
         '<tr>'+dtTotalName("mục",4,me.attitudeBy+" chấm")

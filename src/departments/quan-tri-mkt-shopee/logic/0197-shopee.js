@@ -97,7 +97,7 @@ CUSTOM.dataConn=function(){
     function cell(q){
       var pct=connQuotaPct(q);
       return fmtQuotaNum(q.used)+'/'+fmtQuotaNum(q.limit)+' '+esc(q.unit)+' · '+pct+'%'
-        +'<span class="data-bar"><i class="'+connTone(pct)+'" style="width:'+Math.min(pct,100)+'%"></i></span>';
+        +'';
     }
     var maxPct=connMaxPct(c);
     return '<tr data-search="'+esc(c.name)+'">'

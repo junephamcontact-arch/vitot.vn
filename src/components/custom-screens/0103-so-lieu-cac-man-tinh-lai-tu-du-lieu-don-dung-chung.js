@@ -193,10 +193,7 @@ function connCard(c,overview){
       var pct=connQuotaPct(q), tone=connTone(pct);
       return '<div class="conn-q"><div class="conn-q-top"><span>'+esc(q.label)
         +'</span><b>'+fmtQuotaNum(q.used)+'/'+fmtQuotaNum(q.limit)+' '+esc(q.unit)
-        +' · '+pct+'%</b></div>'
-        +'<div class="conn-bar" role="progressbar" aria-label="Hạn mức '+esc(q.label)
-        +' của '+esc(c.name)+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'">'
-        +'<i class="'+tone+'" style="width:'+Math.min(pct,100)+'%"></i></div></div>';
+        +' · '+pct+'%</b></div></div>';
     }).join("");
   }else if(c.id!=="oracle"){
     h+='<div class="conn-meta">Hạn mức tháng: không áp hạn mức trong demo</div>';

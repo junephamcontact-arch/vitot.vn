@@ -167,55 +167,6 @@
       label+=" "+(F.from||"…")+" → "+(F.to||"…");
     return label;
   }
-  function orderedChartHTML(){
-    var bySale={};
-    periodList().forEach(function(t){
-      var sale=(t.sale||"").trim()||"Chưa rõ Sale";
-      var g=bySale[sale]||(bySale[sale]={sale:sale,total:0,ordered:0});
-      g.total++;
-      if(hasOrderedLine(t))g.ordered++;
-    });
-    var rows=Object.keys(bySale).map(function(k){
-      var g=bySale[k];
-      g.rate=g.total?g.ordered/g.total*100:0;
-      return g;
-    }).sort(function(a,b){
-      return b.rate-a.rate||b.ordered-a.ordered
-        ||b.total-a.total||a.sale.localeCompare(b.sale,"vi");
-    });
-    var total=rows.reduce(function(a,g){return a+g.total;},0);
-    var ordered=rows.reduce(function(a,g){return a+g.ordered;},0);
-    var pct=function(v){
-      return (Math.round(v*10)/10).toString().replace(".",",")+"%";};
-    var h='<section class="vt-order-chart" '
-      +'aria-label="Biểu đồ tỉ lệ đặt hàng của các Sale">'
-      +'<div class="vt-order-chart-head"><div>'
-      +'<h3>Tỉ lệ đặt hàng theo Sale</h3>'
-      +'<p>'+esc(rangeLabel())
-      +(F.q?' · tìm “'+esc(F.q)+'”':"")
-      +' · phiếu có dòng Đã đặt hàng / tổng phiếu</p></div>'
-      +'<b>'+ordered+'/'+total+' phiếu · '
-      +pct(total?ordered/total*100:0)+'</b></div>';
-    if(!rows.length)
-      return h+'<p class="vt-order-chart-empty">'
-        +'Chưa có phiếu cân trong kỳ lọc.</p></section>';
-    h+='<div class="vt-order-chart-cols" role="img" '
-      +'aria-label="'+esc(rows.map(function(g){
-        return g.sale+" "+g.ordered+"/"+g.total+" phiếu, "
-          +pct(g.rate);}).join("; "))+'">'
-      +rows.map(function(g){
-        return '<div class="vt-order-col" title="'
-          +esc(g.sale+": "+g.ordered+"/"+g.total+" phiếu · "
-            +pct(g.rate))+'">'
-          +'<b class="vt-order-rate">'+pct(g.rate)+'</b>'
-          +'<span class="vt-order-count">'+g.ordered+"/"+g.total
-          +' phiếu</span>'
-          +'<span class="vt-order-track"><i style="height:'
-          +Math.max(g.rate,g.ordered?4:0).toFixed(1)+'%"></i></span>'
-          +'<span class="vt-order-sale">'+esc(g.sale)+'</span></div>';
-      }).join("")+'</div></section>';
-    return h;
-  }
   function filterHTML(c){
     var h='<div class="vt-weigh-filter">'
       +'<div class="vt-weigh-tabs" role="tablist" '
@@ -292,7 +243,7 @@
     var list=filtered(),c=counts(list);
     var shown=weighSortForSale(list.filter(function(t){
       return ticketTab(t)===F.tab;}));
-    return filterHTML(c)+orderedChartHTML()+gridHTML(shown,khoCard);
+    return filterHTML(c)+gridHTML(shown,khoCard);
   };
 
   CUSTOM.saleWeigh=function(){
@@ -313,7 +264,7 @@
     var team=shown.filter(function(t){return t.sale!==MY_SALE;});
     h+='<div class="panel"><div class="panel-head">'
       +'<span class="chip orange">'+ic("list")+'</span>'
-      +'<h3>Phiếu cân</h3></div>'+filterHTML(c)+orderedChartHTML();
+      +'<h3>Phiếu cân</h3></div>'+filterHTML(c);
     if(!shown.length)h+=emptyHTML();
     else{
       if(mine.length)

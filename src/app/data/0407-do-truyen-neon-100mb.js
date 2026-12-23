@@ -57,9 +57,6 @@
           +'<b>Neon '+esc(g.label)+(g.project?' · '+esc(g.project):'')+'</b>'
           +pill(g.configured?(pct>=100?"Vượt 100 MB":pct>=70?"Sắp chạm 100 MB":"Trong mốc 100 MB"):"Chưa gắn",
             g.configured?tone:"grey")+'</div>'
-          +'<div class="vt-neon-bar" role="meter" aria-valuemin="0" '
-          +'aria-valuemax="100" aria-valuenow="'+Math.min(100,pct)+'">'
-          +'<i class="'+tone+'" style="width:'+width+'%"></i></div>'
           +'<div class="vt-neon-bar-label"><b>'+fmtBytes(today.total)
           +' / 100 MB hôm nay</b><span>'+String(pct).replace(".",",")
           +'% mốc cảnh báo</span></div>'

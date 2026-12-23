@@ -570,7 +570,7 @@ CUSTOM.penalty=function(){
           return dtCell(ATT_LABELS[i],v+"/5","dt-num");
         }).join("")
       +dtCell("Tổng",'<span class="dt-score"><b>'+att+'/20</b>'
-        +dtProg(att/20*100)+'</span>',"dt-num")
++'</span>',"dt-num")
       +dtActsCell([["Chấm điểm","form:attitude",p.name,"tinted","star"]])
       +'</tr>';
   }).join("");

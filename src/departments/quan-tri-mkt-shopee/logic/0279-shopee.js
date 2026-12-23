@@ -342,10 +342,7 @@ connCard=function(c,overview){
     h+=c.quota.map(function(q){
       var pct=connQuotaPct(q),tone=connTone(pct);
       return '<div class="conn-q"><div class="conn-q-top"><span>'+esc(q.label)+'</span><b>'
-        +fmtQuotaNum(q.used)+'/'+fmtQuotaNum(q.limit)+' '+esc(q.unit)+' · '+pct+'%</b></div>'
-        +'<div class="conn-bar" role="progressbar" aria-label="Hạn mức '+esc(q.label)+' của '+esc(c.name)
-        +'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'"><i class="'+tone
-        +'" style="width:'+Math.min(pct,100)+'%"></i></div></div>';
+        +fmtQuotaNum(q.used)+'/'+fmtQuotaNum(q.limit)+' '+esc(q.unit)+' · '+pct+'%</b></div></div>';
     }).join("");
   }
   h+='<div class="conn-meta">'+esc(c.lastKind||"kiểm tra")+' gần nhất '+esc(c.last||"—")

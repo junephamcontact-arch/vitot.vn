@@ -544,6 +544,28 @@ var SKIP={ "cai-dat":1,"quy-trinh-quy-dinh":1,"thong-bao":1,
    để đường dự phòng tự vẽ lại từ KPI/bảng. */
 var SKIP_KEYS={ "vandon:tong-quan-dvvc":1,
   "admin:vh-van-don":1 };
+/* v2.221226.53 (June 23/12/2026): Admin/HCNS/Kho/Ship/Sale/Cài đặt
+   chỉ giữ biểu đồ chỉ số kinh doanh (doanh thu/xu hướng/tỉ trọng
+   tương tự). Bỏ biểu đồ nhân sự/trạng thái/khối lượng việc/đo kỹ
+   thuật và mọi biểu đồ dự phòng ngoài danh sách trắng này; số
+   chính/bảng/list giữ nguyên. Tổng quan Admin/Giám đốc giữ biểu
+   đồ doanh thu + tỉ trọng 4 luồng vẽ riêng (vt-home-viz). */
+var BUSINESS_CHART_KEYS={
+  "admin:doanh-thu-3-luong":1,
+  "admin:kd-sale":1,
+  "admin:bao-cao-sale":1
+};
+var BUSINESS_CHART_SCOPED_DEPTS={
+  admin:1,giamdoc:1,hcns:1,kho:1,ship:1,sale:1
+};
+function businessChartAllowed(key){
+  var dept=String(key||"").split(":")[0];
+  var screen=String(key||"").split(":")[1]||"";
+  if(/^cai-dat($|-)/.test(screen)) return false;
+  if(BUSINESS_CHART_SCOPED_DEPTS[dept])
+    return !!BUSINESS_CHART_KEYS[key];
+  return true;
+}
 
 function pickKpi(root,mode){
   var all=kpiData(root);
@@ -571,6 +593,7 @@ function pickKpi(root,mode){
   return null;
 }
 function buildChart(root,key){
+  if(!businessChartAllowed(key)) return null;
   if(SKIP_KEYS[key]) return null;
   if(/^cai-dat($|-)/.test(key.split(":")[1]||"")) return null; /* v46: Cài đặt/Bảo mật không biểu đồ đo */
   var cfg=CFG[key];
@@ -750,23 +773,6 @@ function buildChart(root,key){
         +donutHTML(flows,"đ","luồng lớn nhất")+"</div></section>";
     }
   }
-  if(key==="vandon:giam-sat-ship"
-      ||key==="admin:van-don-giam-sat"){
-    var sums=tableColSums(root,["ĐÃ NHẬN","HỦY","HOÀN",
-      "HOÀN 1 PHẦN"]);
-    if(sums){
-      second='<section class="panel vt-rchart" '
-        +'aria-label="Kết quả giao hàng">'
-        +'<div class="panel-head"><span class="chip green">'
-        +(typeof ic==="function"?ic("target"):"")+"</span>"
-        +'<div class="vt-rchart-head-txt"><h3>Kết quả giao</h3>'
-        +"<p>Cộng từ bảng theo từng ship"
-        +(srcTag?" · "+esc2(srcTag):"")+"</p></div></div>"
-        +'<div class="vt-rchart-body">'
-        +donutHTML(sums.pts,"đơn","kết quả chính")
-        +"</div></section>";
-    }
-  }
   if(second)
     return '<div class="vt-rchart-grid two">'+html+second+"</div>";
   return html;
@@ -776,6 +782,13 @@ function injectChart(){
   if(!content||typeof state==="undefined") return;
   var scr=content.querySelector(".screen");
   if(!scr) return;
+  var dept0=state.dept==="giamdoc"?"admin":state.dept;
+  var key0=dept0+":"+state.screen;
+  if(!businessChartAllowed(key0)){
+    scr.querySelectorAll(".vt-rchart,.vt-rchart-grid,.vt-order-chart")
+      .forEach(function(el){ el.remove(); });
+    return;
+  }
   /* v31: biểu đồ khối lượng việc không giữ số cũ — vân tay số
      KPI đổi (delta phiếu cân/tồn) thì dựng lại biểu đồ. */
   var sig="";

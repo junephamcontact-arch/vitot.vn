@@ -1135,7 +1135,6 @@ CUSTOM.partnerRecon=function(){
       +'<div class="partner-head"><h4>'+esc(p.name)+' '+pill(p.type,p.name==="SHIP VITOT"?"green":"blue")+'</h4></div>'
       +'<div class="partner-main"><span class="p-orders">'+p.total+' <small>'+(kind==="today"?"đơn hôm nay":kind==="day"?"đơn trong ngày":"đơn trong kỳ")+'</small></span>'
       +'<span class="p-share">Tỉ trọng '+shareTxt+'</span></div>'
-      +'<span class="prog" aria-hidden="true"><i style="width:'+share.toFixed(1)+'%"></i></span>'
       +'<div class="partner-metrics">'
       +'<div class="partner-metric"><span>Đã giao</span><b>'+p.success+' đơn</b><span>Trên '+p.total+' đơn · tỉ lệ '+successPct+'%</span></div>'
       +'<div class="partner-metric"><span>Chưa thành công</span><b>'+(p.total-p.success)+' đơn</b></div>'
