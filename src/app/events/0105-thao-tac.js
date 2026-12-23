@@ -17,9 +17,12 @@ function openDetail(arg){
    Giám sát ship tăng Đang giữ / Đã gửi hàng. */
 function shipPosStatusMessage51(o){
   var pos=Number(o&&(o.posStatusCode||o.status))||(o&&o.stage==="dong"?8:o&&o.stage==="cho"?9:0);
-  if(pos===8)return "Trạng thái không đúng, liên hệ Kho.";
-  if(pos===9)return "Trạng thái không đúng, liên hệ Kho.";
-  return "Trạng thái không đúng, liên hệ Kho.";
+  /* v87 June: bỏ hẳn câu cũ. Chưa Đã gửi hàng chỉ báo một câu
+     duy nhất để Ship liên hệ Kho chuyển trạng thái xác nhận. */
+  if(pos===2)return "Đã gửi hàng.";
+  if(pos===6)return "Đơn đã hủy trên POS.";
+  if(pos===7)return "Đơn đã xóa trên POS.";
+  return "Liên hệ Kho chuyển trạng thái để xác nhận.";
 }
 function holdShipOrder(o,viaScan){
   var wasStage=o.stage;
@@ -115,7 +118,7 @@ function openScan(dept){
       var o=findOrder(code);
       closeModal();
       if(!o){
-        toast("err","Trạng thái không đúng, liên hệ Kho.");
+        toast("err","Không tìm thấy đơn "+code+".");
         reportToAdmin(DEPTS[dept].user+" quét mã không tìm thấy đơn "+code);
         return;
       }
@@ -124,7 +127,7 @@ function openScan(dept){
           state.shipTab="mine"; state.dept="ship"; state.screen="don-cua-toi"; syncDeptSeg();
           renderScreen(); openPosBlocked(o); return;
         }
-        if(o.stage==="done"){ toast("err","Trạng thái không đúng, liên hệ Kho."); return; }
+        if(o.stage==="done"){ toast("err","Đơn "+code+" đã hoàn thành."); return; }
         if(o.ship&&o.ship!==MY_SHIP){
           toast("err","Đơn "+code+" đã gán cho "+o.ship+". Chưa thực hiện được, đã báo Admin");
           reportToAdmin(MY_SHIP+" quét đơn "+code+" đã gán cho "+o.ship);

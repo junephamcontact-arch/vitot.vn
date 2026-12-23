@@ -1085,14 +1085,11 @@ function shipCard(o,idx,total){
        vẫn hiện rõ bước đang chờ theo chuẩn POS 8/9/2. */
     if(window.vitotShipProofRequired&&window.vitotShipProofRequired(o))
       h+='<button type="button" class="btn gray" disabled>Chờ Ship chụp ảnh</button>';
-    else if(Number(o.posStatusCode)===8)
-      h+='<button type="button" class="btn gray" disabled>Chờ đóng hàng xong.</button>';
-    else if(Number(o.posStatusCode)===9)
-      h+='<button type="button" class="btn gray" disabled>Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.</button>';
     else if(Number(o.posStatusCode)===2)
       h+='<button type="button" class="btn gray" disabled>Đã gửi hàng — chờ Ship xác nhận</button>';
     else
-      h+='<button type="button" class="btn gray" disabled>Trạng thái không đúng, liên hệ Kho.</button>';
+      /* v87 June: chưa Đã gửi hàng một câu duy nhất, bỏ câu cũ. */
+      h+='<button type="button" class="btn gray" disabled>Liên hệ Kho chuyển trạng thái để xác nhận.</button>';
   }
   else if(mine){
     /* v86 June: Đơn của tôi LUÔN hiện 4 nút xác nhận. Chưa chụp

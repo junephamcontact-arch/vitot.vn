@@ -79,8 +79,17 @@
           if(timer)clearTimeout(timer);
           return r.json().catch(function(){return {};}).then(function(j){
             if(!r.ok||j.ok===false){
-              var e=new Error(j.error||("Máy chủ trả lỗi "+r.status));
-              e.status=r.status; e.code=j.code; e.body=j;
+              /* v87: chặn câu cũ từ máy chủ/đệm bản trước ở một cổng. */
+              var errText=String(j.error||("Máy chủ trả lỗi "+r.status))
+                .replace("Trạng thái không đúng, liên hệ Kho.",
+                  "Liên hệ Kho chuyển trạng thái để xác nhận.");
+              var e=new Error(errText);
+              e.status=r.status; e.httpStatus=r.status; e.code=j.code; e.body=j;
+              /* v87: e.status là HTTP (409...), trạng thái POS nằm
+                 ở posStatus/status nhỏ trong body. Tách rõ để client
+                 không sinh thông báo trạng thái sai. */
+              e.posStatus=j.posStatus!=null?Number(j.posStatus)
+                :(typeof j.status==="number"&&j.status<100?j.status:null);
               if(r.status===401&&document.body.classList.contains("authed")
                   &&typeof window.vitotSessionExpired==="function")
                 window.vitotSessionExpired(j.error);

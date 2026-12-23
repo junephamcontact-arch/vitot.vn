@@ -56,7 +56,7 @@
             ||(o.claimMethod==="reserve"&&!(o.proofAt||o.proofPhotoId||o.photo))){
           if(typeof toast==="function")
             /* v86 June: chưa Đã gửi hàng thì báo đúng câu này. */
-            toast("err",o&&posOf(o)!==2?"Liên hệ Kho chuyển trạng thái để xác nhận.":o&&o.claimMethod!=="scan"&&!(o.proofAt||o.proofPhotoId||o.photo)?"Chụp ảnh đơn hàng trước khi xác nhận.":"Trạng thái không đúng, liên hệ Kho.");
+            toast("err",!o?"Không tìm thấy đơn.":posOf(o)!==2?"Liên hệ Kho chuyển trạng thái để xác nhận.":o.claimMethod!=="scan"&&!(o.proofAt||o.proofPhotoId||o.photo)?"Chụp ảnh đơn hàng trước khi xác nhận.":"Liên hệ Kho chuyển trạng thái để xác nhận.");
           return;
         }
       }

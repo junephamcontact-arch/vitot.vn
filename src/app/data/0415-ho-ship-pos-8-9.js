@@ -213,10 +213,11 @@
     if(c===6)return "Đã hủy";
     if(c===7)return "Đã xóa";
     var s=String(raw||"").trim();
-    /* v77 status null/không rõ không suy nhãn từ stage cache; giữ
-       nhãn máy chủ như “Trạng thái không đúng, liên hệ Kho.” */
-    /* v34: statusName POS thô (pending...) không hiện cho Ship. */
-    return /[àáâãèéêìíòóôõùúýăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(s)?s:"Trạng thái không đúng, liên hệ Kho.";
+    /* v87: status null/không rõ không suy nhãn từ stage cache và
+       không hiện câu cũ; nhãn thẻ là Chưa rõ trạng thái, thao tác
+       xác nhận sẽ báo Liên hệ Kho chuyển trạng thái để xác nhận.
+       statusName POS thô (pending...) không hiện cho Ship. */
+    return /[àáâãèéêìíòóôõùúýăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(s)&&s!=="Trạng thái không đúng, liên hệ Kho."?s:"Chưa rõ trạng thái";
   }
   function stageOf(o,fallback){
     var st=Number(o&&o.status);
@@ -395,7 +396,7 @@
         if(typeof toast==="function")toast("info",
           Number(r.status)===6?"Đơn "+code+" đã hủy trên POS, đã rời Đơn của tôi."
           :Number(r.status)===7?"Đơn "+code+" đã xóa trên POS, đã rời Đơn của tôi."
-          :"Trạng thái không đúng, liên hệ Kho.");
+          :"Đơn "+code+" đã rời Đơn của tôi.");
       }
     });
     window.__vtShipPoolDiag={connected:true,complete:j.complete!==false,
@@ -664,12 +665,11 @@
 
   function shipStatusMessage51(pos){
     pos=Number(pos)||0;
-    if(pos===8)return "Chờ đóng hàng xong.";
-    if(pos===9)return "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.";
+    /* v87 June: chưa Đã gửi hàng (8/9/không rõ/khác) một câu duy nhất. */
     if(pos===2)return "Đã gửi hàng.";
     if(pos===6)return "Đơn đã hủy trên POS.";
     if(pos===7)return "Đơn đã xóa trên POS.";
-    return "Trạng thái không đúng, liên hệ Kho.";
+    return "Liên hệ Kho chuyển trạng thái để xác nhận.";
   }
   function notifyClaimError(code,e){
     if(e&&e.code==="SHIP_POS_KEY_REQUIRED"){
@@ -678,7 +678,7 @@
     }
     if(e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
         ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")){
-      var statusMsg=shipStatusMessage51(e.posStatus||e.status);
+      var statusMsg=shipStatusMessage51(e.posStatus!=null?e.posStatus:(e.body&&e.body.posStatus));
       if(typeof toast==="function")toast("err",statusMsg);
       return statusMsg;
     }
@@ -701,7 +701,7 @@
       return Promise.resolve(false);
     }
     if(old&&!old.ship&&old.stage!=="dong"&&old.stage!=="cho"){
-      var wrongErr=new Error("Trạng thái không đúng, liên hệ Kho.");wrongErr.code="ORDER_OTHER_STATUS";
+      var wrongErr=new Error("Liên hệ Kho chuyển trạng thái để xác nhận.");wrongErr.code="ORDER_OTHER_STATUS";wrongErr.posStatus=Number(old.posStatusCode)||null;
       notifyClaimError(id,wrongErr);
       return Promise.resolve(false);
     }
@@ -819,7 +819,7 @@
           toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
             :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
               ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS")
-              ?shipStatusMessage51(e.posStatus||e.status)
+              ?shipStatusMessage51(e.posStatus!=null?e.posStatus:(e.body&&e.body.posStatus))
             :"Chưa hủy giữ được đơn "+raw+", thử lại sau.");
           return false;
         })
@@ -918,7 +918,7 @@
         if(state.orders.length!==before){
           changed=true;
           if(typeof toast==="function")
-            toast("info","Trạng thái không đúng, liên hệ Kho.");
+            toast("info","Đơn "+id+" đã rời Đơn của tôi.");
         }
         return;
       }

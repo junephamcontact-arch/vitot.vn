@@ -16777,14 +16777,12 @@ function shipClaimResultReady(c, posStatus) {
     && (shipClaimMethod(c) === 'scan' || shipClaimHasProof(c));
 }
 function shipPosStatusMessage(posStatus) {
-  /* v70: POS 8/9 là trạng thái hợp lệ đang chờ Kho, không báo
-     sai trạng thái. Chỉ trạng thái khác/không rõ mới liên hệ Kho. */
-  if (Number(posStatus) === POS_ST_PACKING) return 'Chờ đóng hàng xong.';
-  if (Number(posStatus) === POS_ST_WAITING) return 'Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.';
+  /* v87 June: bỏ hẳn câu cũ. Chưa Đã gửi hàng (8/9/không rõ/
+     trạng thái khác) chỉ một câu duy nhất; hủy/xóa báo đúng việc. */
   if (Number(posStatus) === POS_ST_SHIPPED) return 'Đã gửi hàng.';
   if (Number(posStatus) === POS_ST_CANCELED) return 'Đơn đã hủy trên POS.';
   if (Number(posStatus) === POS_ST_DELETED) return 'Đơn đã xóa trên POS.';
-  return 'Trạng thái không đúng, liên hệ Kho.';
+  return 'Liên hệ Kho chuyển trạng thái để xác nhận.';
 }
 function shipClaimResultGate(c, posStatus) {
   if (c && shipClaimMethod(c) === 'vandon-wait')
@@ -16848,7 +16846,7 @@ async function shipClaimResultGateLive(held, { apiKey, shopId, orderId, user } =
     return shipClaimResultGate(held, Number(cached.status));
   const known = await shipClaimKnownPosStatus(shopId, orderId, user && user.id);
   if (Number(known) === POS_ST_SHIPPED) return shipClaimResultGate(held, POS_ST_SHIPPED);
-  return { status: 409, error: 'Trạng thái không đúng, liên hệ Kho.', code: 'POS_STATUS_UNVERIFIED', posStatus: null };
+  return { status: 409, error: 'Liên hệ Kho chuyển trạng thái để xác nhận.', code: 'POS_STATUS_UNVERIFIED', posStatus: null };
 }
 async function shipNotifyKhoToShipped({ orderId, shipName, posStatus, action }) {
   if (![POS_ST_PACKING, POS_ST_WAITING].includes(Number(posStatus))) return;
@@ -37086,14 +37084,14 @@ async function adminRevFlows(tk) {
                kết quả. Claim vẫn giữ để Ship/Vận đơn xử lí. */
             const directStatus77 = Number(mineStatusById.get(Number(c.orderId)));
             mineCards.push({ ...snap, status: directStatus77,
-              statusName: POS_STATUS_LABELS[directStatus77] || 'Trạng thái không đúng, liên hệ Kho.',
+              statusName: POS_STATUS_LABELS[directStatus77] || 'Chưa rõ trạng thái',
               resultReady: false, claimedAt: c.at,
               claimedBy: { id: c.shipId, name: c.shipName }, posQueue });
           } else {
             /* Snapshot cũ có thể ghi 8/9; đơn đã rời hồ quét 8/9/2
                và snapshot trạng thái cũng không biết thì không
                khẳng định trạng thái POS, không mở nút. */
-            mineCards.push({ ...snap, status: null, statusName: 'Trạng thái không đúng, liên hệ Kho.',
+            mineCards.push({ ...snap, status: null, statusName: 'Chưa rõ trạng thái',
               resultReady: false, claimedAt: c.at, claimedBy: { id: c.shipId, name: c.shipName }, posQueue });
           }
         }
@@ -37530,7 +37528,7 @@ async function adminRevFlows(tk) {
             });
           }
           audit(req, user, reserveOnly ? 'Ship POS — giữ đơn thất bại' : 'Ship POS — quét không thấy đơn', `Đơn ${orderId} (shop ${shopId}) · ship ${user.name} · tra trực tiếp: không thấy đơn`);
-          return send(res, 400, { error: 'Trạng thái không đúng, liên hệ Kho.', code: 'ORDER_OTHER_STATUS' });
+          return send(res, 400, { error: 'Không tìm thấy đơn trên POS.', code: 'ORDER_NOT_FOUND', posStatus: null });
           }
         }
       }
@@ -38028,7 +38026,7 @@ async function adminRevFlows(tk) {
         else return send(res, 409, { error: 'POS đang lỗi kết nối và app chưa xác nhận được Kho đã đóng xong — ảnh chưa được tính là bằng chứng, hãy bấm Thử lại khi POS thông.', code: 'PROOF_POS_DOWN' });
       }
       if (!proofOffline) {
-        if (!proofCard) return send(res, 400, { error: 'Trạng thái không đúng, liên hệ Kho.', code: 'ORDER_OTHER_STATUS' });
+        if (!proofCard) return send(res, 400, { error: 'Không tìm thấy đơn trên POS.', code: 'ORDER_NOT_FOUND', posStatus: null });
         if (![POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED].includes(Number(proofCard.status))) {
           return send(res, 409, { error: shipPosStatusMessage(proofCard.status), code: 'POS_WRONG_STATUS', posStatus: Number(proofCard.status), status: Number(proofCard.status), statusName: posStatusLabel(proofCard) });
         }
@@ -38349,7 +38347,7 @@ async function adminRevFlows(tk) {
       const wr = await shipPosWriteStatusVerified(apiKey, shopId, orderId, POS_ST_RECEIVED);
       let verified = wr.verified, backCard = wr.backCard;
       if (!verified)
-        return send(res, 409, { error: 'Trạng thái không đúng, liên hệ Kho.', code: 'POS_WRONG_STATUS' });
+        return send(res, 409, { error: 'Chưa ghi được kết quả, thử lại.', code: 'POS_WRITE_UNVERIFIED', posStatus: POS_ST_SHIPPED });
       /* POS đã ghi nhận → GIỜ mới: xoá claim (nếu có) + ghi bản ghi
          giao hàng kèm ref ảnh. POS lỗi ở các bước trên thì KHÔNG ghi
          gì cả và claim giữ nguyên (nhánh catch lo audit thất bại). */

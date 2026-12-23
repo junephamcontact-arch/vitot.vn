@@ -94,12 +94,11 @@
      chỉ lỗi dứt khoát 400/403/404/409 mới hoàn tác thẻ. */
   function shipStatusMessage51(pos){
     pos=Number(pos)||0;
-    if(pos===8)return "Chờ đóng hàng xong.";
-    if(pos===9)return "Chưa chuyển ĐÃ GỬI HÀNG, liên hệ Kho chuyển.";
+    /* v87 June: chưa Đã gửi hàng (8/9/không rõ/khác) một câu duy nhất. */
     if(pos===2)return "Đã gửi hàng.";
     if(pos===6)return "Đơn đã hủy trên POS.";
     if(pos===7)return "Đơn đã xóa trên POS.";
-    return "Trạng thái không đúng, liên hệ Kho.";
+    return "Liên hệ Kho chuyển trạng thái để xác nhận.";
   }
   /* v18 June chốt 13:59 22/12/2026 BỎ hàng chờ ghi Ship: bấm
      kết quả khóa nút, ghi POS trực tiếp (Đã nhận: chuyển POS +
@@ -132,14 +131,14 @@
   function shipResultError(code,e){
     if(e&&e.code==="POS_CANCELED_DELETED"){
       if(typeof closeModal==="function")closeModal();
-      shipTerminalRemove79(code,e.posStatus||e.status);
+      shipTerminalRemove79(code,e.posStatus!=null?e.posStatus:(e.body&&e.body.posStatus));
       return;
     }
     if(typeof toast!=="function")return;
     toast("err",e&&e.code==="SHIP_POS_KEY_REQUIRED"?"Chưa có Key POS, liên hệ quản lí."
       :e&&(e.code==="POS_NOT_SHIPPED"||e.code==="POS_STATUS_UNVERIFIED"
         ||e.code==="ORDER_OTHER_STATUS"||e.code==="POS_WRONG_STATUS"||e.code==="PHOTO_REQUIRED"||e.code==="VANDON_WAIT_PHOTO_REQUIRED")
-        ?((e.code==="PHOTO_REQUIRED"||e.code==="VANDON_WAIT_PHOTO_REQUIRED")?"Chụp ảnh đơn hàng trước khi xác nhận.":shipStatusMessage51(e.posStatus||e.status))
+        ?((e.code==="PHOTO_REQUIRED"||e.code==="VANDON_WAIT_PHOTO_REQUIRED")?"Chụp ảnh đơn hàng trước khi xác nhận.":shipStatusMessage51(e.posStatus!=null?e.posStatus:(e.body&&e.body.posStatus)))
       :"Chưa ghi được kết quả đơn "+code+", thử lại sau.");
   }
   function shipResultRecordNow(o,code,label,reason,codGot,path,body){
@@ -495,7 +494,7 @@
             job.signalDone=true;job.signalFailed=true;
             o.proofPending=false;o.proofRequired=false;o.resultReady=false;
             delete proofPendingJobs[photoId];
-            shipTerminalRemove79(code,e.posStatus||e.status);
+            shipTerminalRemove79(code,e.posStatus!=null?e.posStatus:(e.body&&e.body.posStatus));
             renderUnsentBadge();
             return false;
           }
