@@ -111,9 +111,9 @@ FORMS["kho-sched"]={t:"Đăng ký ca Kho",sub:"Đăng ký ca theo ngày cho "+MY
 FORMS["ip-add"]={t:"Thêm IP nội bộ",sub:"IP đơn hoặc dải IP dạng 192.168.1.0/24 · chỉ Admin thêm được",
   fields:[["ip","IP / dải IP nội bộ","text","","Ví dụ: 192.168.1.50 hoặc 192.168.1.0/24",1]],
   done:function(v){return "Đã thêm IP nội bộ "+v.ip.trim();}};
-FORMS["device"]={t:"Đăng ký thiết bị",sub:"Thiết bị mới chờ Admin duyệt nhưng vẫn dùng được",
+FORMS["device"]={t:"Đăng ký thiết bị",sub:"Hệ thống tự ghi nhận thiết bị đang dùng, không cần Admin duyệt",
   fields:[["name","Tên thiết bị","text","","Ví dụ: Điện thoại cá nhân",1]],
-  done:function(v){return "Đã đăng ký thiết bị "+v.name+", chờ Admin duyệt";}};
+  done:function(v){return "Đã ghi nhận thiết bị đang dùng "+v.name;}};
 
 function cloneForm(f,fields,sub){
   return {t:f.t,sub:sub||f.sub,fields:fields,done:f.done,check:f.check,photo:f.photo,photoOptional:f.photoOptional,photoText:f.photoText};

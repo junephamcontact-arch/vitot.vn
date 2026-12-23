@@ -209,7 +209,7 @@
         out[row.name].push({
           name:kind,by:row.name,
           time:dev.lastSeen||dev.firstSeen||"",
-          status:dev.status==="blocked"?"Chờ duyệt":"Đang dùng",
+          status:"Đang dùng",
           staffId:row.staffId||"",deviceId:dev.deviceId||"",
           kind:dev.kind||"",rawStatus:dev.status||"",
           ip:dev.lastIp||"",ua:dev.ua||""});
@@ -477,7 +477,7 @@
   geminiCount();
 
   var REAL_KINDS={
-    "pin-approve":1,"pin-reject":1,"device-approve":1,
+    "pin-approve":1,"pin-reject":1,
     "device-revoke":1,"force-logout":1,"settings-add-my-ip":1,
     "settings-del-ip":1,"settings-gemini-check":1,"settings-gemini-log":1,
     "form:temp-pin":1
@@ -588,13 +588,13 @@
         });
       return;
     }
-    if(kind==="device-approve"||kind==="device-revoke"){
+    if(kind==="device-revoke"){
       var found=deviceOf(arg);
       if(!found||!found.dev.staffId||!found.dev.deviceId){
         toast("err","Chưa có mã thiết bị thật, tải lại danh sách");
         loadSecurity(true);return;
       }
-      var approve=kind==="device-approve";
+      var approve=false;
       openModal(approve
           ?"Đổi thiết bị chính của "+found.name
           :"Thu hồi thiết bị chính của "+found.name,
@@ -607,7 +607,7 @@
         "",approve?"Đổi sang thiết bị này":"Thu hồi thiết bị",
         function(){
           window.vitotApiFetch("/api/legacy/att/devices/decide",{
-            action:approve?"approve":"revoke",
+            action:"revoke",
             staffId:found.dev.staffId,
             deviceId:found.dev.deviceId
           }).then(function(){

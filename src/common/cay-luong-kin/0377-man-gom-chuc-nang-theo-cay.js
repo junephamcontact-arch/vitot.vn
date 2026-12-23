@@ -1226,7 +1226,7 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
     }
     if(g.id==="bao-mat"){
       if(dir) return ["Chỉ Admin","grey",true];
-      var wait=(state.pinRequests||[]).length+vtPendingDevices();
+      var wait=(state.pinRequests||[]).length;
       return wait?[wait+" chờ duyệt","amber",true]
         :[(state.onlineUsers||[]).length+" đang online","green",false];
     }
@@ -1332,7 +1332,7 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
     ["Giới hạn IP nước ngoài","bao-mat","ip nuoc ngoai dang nhap truy cap","Chặn đăng nhập từ IP ngoài Việt Nam"],
     ["IP nội bộ theo bộ phận","bao-mat","ip noi bo danh sach ip van phong","Chỉ đăng nhập từ IP nội bộ đã thêm"],
     ["Tự đăng xuất","bao-mat","tu dang xuat phien khong dung","Đăng xuất khi không dùng, báo trước 60 giây"],
-    ["Thiết bị chấm công","bao-mat","thiet bi cham cong dang ky duyet","Duyệt thiết bị mới, miễn cho Ship"],
+    ["Thiết bị đang dùng","bao-mat","thiet bi dang dung cham cong","Tự ghi nhận khi đăng nhập, Ship miễn đăng ký"],
     ["Tài khoản đang online","bao-mat","dang online ai dang lam dang xuat","Ai đang đăng nhập và đang làm gì"],
     ["PIN cá nhân của tôi","bao-mat","pin ca nhan doi pin cua toi","PIN đăng nhập của chính bạn, khác PIN nhân viên"],
     ["Kết nối POS Pancake","ket-noi","pos pancake dong bo don hang","Cổng POS, kiểm tra và sửa cấu hình"],
@@ -1678,7 +1678,7 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
   var vtOrigAdminBadge=adminBadge;
   adminBadge=function(screen){
     if(screen==="cai-dat-bao-mat"&&!isDirector())
-      return (state.pinRequests||[]).length+vtPendingDevices();
+      return (state.pinRequests||[]).length;
     if(screen==="cai-dat-ket-noi") return vtConnErr();
     if(screen==="cai-dat-phan-quyen"&&!isDirector())
       return vtPermDiff();

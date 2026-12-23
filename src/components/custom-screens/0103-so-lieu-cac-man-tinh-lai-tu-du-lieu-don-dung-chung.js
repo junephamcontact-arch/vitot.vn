@@ -321,8 +321,7 @@ CUSTOM.settings=function(){
   var pendingDevices=[],primaryDevices=[];
   Object.keys(state.devices||{}).forEach(function(name){
     (state.devices[name]||[]).forEach(function(dev,i){
-      if(dev.status==="Chờ duyệt") pendingDevices.push({name:name,dev:dev,idx:i});
-      else if(dev.status==="Đang dùng") primaryDevices.push({name:name,dev:dev,idx:i});
+      if(dev.status==="Đang dùng") primaryDevices.push({name:name,dev:dev,idx:i});
     });
   });
   var pinCount=state.pinRequests.length;
@@ -338,7 +337,7 @@ CUSTOM.settings=function(){
   var connWait=state.connections.filter(function(c){return connStatus(c)==="wait";}).length;
   var connRun=state.connections.filter(function(c){return connStatus(c)==="run";}).length;
   var connNear=state.connections.filter(function(c){return connMaxPct(c)>=70;}).length;
-  var waitTotal=pinCount+pendingDevices.length;
+  var waitTotal=pinCount;
   /* Ai khác chuẩn phân quyền, tính theo bản nháp đang sửa */
   var permDiff=state.staffList.filter(function(p){
     return permLevelOf(d.permLevels,p)!==permStdLevel(p);
@@ -415,26 +414,18 @@ CUSTOM.settings=function(){
     +setInputRow("sessionDays","Giữ phiên đăng nhập","Lên bản mới không đăng xuất, giữ nguyên tác vụ đang làm","number","ngày")
     +'</div>'
     +setSwitchRow("pinThrottle","Tạm dừng khi đoán PIN","Sai PIN 5 lần trong 10 phút theo IP sẽ tạm dừng đăng nhập")
-    +setSub("Thiết bị chấm công"+(pendingDevices.length?" · "+pendingDevices.length+" chờ duyệt":""))
-    +setSwitchRow("deviceRegister","Đăng ký thiết bị chấm công","Bật: mỗi tài khoản dùng thiết bị chính · Tắt: bỏ chặn thiết bị cho mọi tài khoản ngay")
-    +setSwitchRow("shipDeviceExempt","Miễn đăng ký thiết bị cho Ship","Ship nhà được miễn mặc định, không phải đăng ký thiết bị")
+    +setSub("Thiết bị đang dùng")
+    +setSwitchRow("deviceRegister","Ghi nhận thiết bị đang dùng","Đăng nhập đúng PIN tự ghi nhận thiết bị hiện tại và đăng xuất phiên cũ · đổi trình duyệt cùng máy không cần Admin duyệt · Ship miễn đăng ký")
     +'<div class="rows">'
-    +((pendingDevices.length||primaryDevices.length)
-      ?pendingDevices.map(function(x){
+    +(primaryDevices.length
+      ?primaryDevices.map(function(x){
         return rowHTML({t:x.name+" · "+x.dev.name,
-          s:(x.dev.by||x.name)+" đăng ký · "+(x.dev.time||"")
-            +" · thiết bị thứ hai đang bị chặn, duyệt là đổi sang thiết bị này",
-          badge:["Chờ duyệt","amber"],
-          acts:[["Duyệt","device-approve",x.name+"|"+x.idx,"primary","check"]]});
-      }).join("")
-      +primaryDevices.map(function(x){
-        return rowHTML({t:x.name+" · "+x.dev.name,
-          s:"Thiết bị chính · thấy gần nhất "+(x.dev.time||"—")
+          s:"Thiết bị đang dùng · thấy gần nhất "+(x.dev.time||"—")
             +(x.dev.ip?" · IP "+x.dev.ip:""),
           badge:["Đang dùng","green"],
           acts:[["Thu hồi","device-revoke",x.name+"|"+x.idx,"danger-tinted","trash"]]});
       }).join("")
-      :rowHTML({t:"Không có thiết bị chờ duyệt",s:"Thiết bị mới đăng ký sẽ hiện tại đây",badge:["Trống","grey"],acts:[]}))
+      :rowHTML({t:"Chưa ghi nhận thiết bị đang dùng",s:"Đăng nhập đúng PIN sẽ tự ghi nhận thiết bị hiện tại · Ship miễn đăng ký",badge:["Trống","grey"],acts:[]}))
     +'</div>'
     +setSub("Cấp PIN tạm"+(pinCount?" · "+pinCount+" chờ duyệt":""))
     +'<div class="rows">'
@@ -656,7 +647,6 @@ CUSTOM.settings=function(){
   /* Cảnh báo: chỉ hiện khi có việc thật cần xử lí */
   var alerts=[];
   if(pinCount) alerts.push([pinCount+" yêu cầu quên PIN đang chờ duyệt cấp PIN tạm","bao-mat"]);
-  if(pendingDevices.length) alerts.push([pendingDevices.length+" thiết bị chấm công mới đang chờ duyệt","bao-mat"]);
   if(ipWarn) alerts.push(["Đã bật giới hạn IP nội bộ ("+ipOn.join(", ")+") nhưng danh sách IP đang trống nên chưa giới hạn ai","bao-mat"]);
   if(connErr) alerts.push([connErr+" cổng kết nối đang lỗi ("+connErrList.map(function(c){return c.name;}).join(", ")+") · kiểm tra ở mục Kết nối","ket-noi"]);
   if(isDir) alerts=connErr?[[connErr+" cổng kết nối đang lỗi ("+connErrList.map(function(c){return c.name;}).join(", ")+") · xem tổng quan ở mục Kết nối, Admin xử lí","ket-noi"]]:[];

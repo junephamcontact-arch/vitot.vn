@@ -10766,7 +10766,7 @@ async function ensureDevicePolicyMigrationInner(force) {
       ex.blocked = (ex.blocked || []).filter(x => !(x.staffId === staff.id && x.deviceId === pend.deviceId));
       promoted.push({ staffId: staff.id, name: staff.name, kind, deviceId: String(pend.deviceId) });
     } else if (!slot || slot.deviceId !== pend.deviceId) {
-      upsertBlockedDevice(ex, staff, String(pend.deviceId), kind, pend.lastIp || '', pend.ua || '', pend.status === 'rejected' ? 'rejected' : (devicePrimaryOwner(book, String(pend.deviceId), staff.id) ? 'other_account' : 'second_device'));
+      /* v46: đăng ký chờ cũ không thành việc duyệt Admin; chỉ thiết bị đang dùng được ghi nhận. */
       blocked.push({ staffId: staff.id, name: staff.name, kind, deviceId: String(pend.deviceId) });
     }
   }
@@ -10816,8 +10816,7 @@ async function enforceDevicePolicyInner(staff, deviceId, ua, ip, opts) {
   const otherOwner = devicePrimaryOwner(book, deviceId, staff.id);
   if (otherOwner) {
     if (isAdmin(staff)) return { ok: true, status: 'admin-exempt', kind };
-    upsertBlockedDevice(ex, staff, deviceId, kind, ip, ua, 'other_account');
-    await saveDeviceExtras(ex).catch(e => console.error('Lưu lượt thiết bị bị chặn lỗi:', e.message));
+    /* v46: không tạo hàng chờ/việc duyệt Admin cho thiết bị khác. */
     return { ok: false, status: 'blocked', kind, code: 'DEVICE_BLOCKED', primaryKind: kind,
       error: `Thiết bị ${label} này đang là thiết bị chính của tài khoản khác nên không đăng nhập tài khoản ${staff.name} được. Hãy dùng thiết bị chính của bạn; nếu đây là máy dùng chung hoặc đã chuyển máy, liên hệ Admin.` };
   }
@@ -10847,16 +10846,13 @@ async function enforceDevicePolicyInner(staff, deviceId, ua, ip, opts) {
       recordAudit(staff.name, 'Thiết bị — tự gắn lại khi đăng nhập', `${label} mới đã thành thiết bị chính duy nhất sau khi nhập đúng PIN; thiết bị ${label} cũ ${String(oldDeviceId).slice(0, 8)}… bị thay thế`, ip || '');
       return { ok: true, status: 'rebound', kind };
     }
-    upsertBlockedDevice(ex, staff, deviceId, kind, ip, ua, 'second_device');
-    ex.pending = (ex.pending || []).filter(x => !(x.staffId === staff.id && x.deviceId === deviceId));
-    await saveDeviceExtras(ex).catch(e => console.error('Lưu lượt thiết bị bị chặn lỗi:', e.message));
+    ex.pending = (ex.pending || []).filter(x => x.staffId !== staff.id);
+    ex.blocked = (ex.blocked || []).filter(x => x.staffId !== staff.id);
+    await saveDeviceExtras(ex).catch(e => console.error('Dọn hàng chờ thiết bị cũ lỗi:', e.message));
     return { ok: false, status: 'blocked', kind, code: 'DEVICE_BLOCKED', primaryKind: kind,
       error: `Thiết bị ${label} này không phải thiết bị chính của tài khoản ${staff.name} nên đã bị chặn đăng nhập. Hãy dùng thiết bị ${label} đã gắn đầu tiên; nếu đã đổi máy, liên hệ Admin gỡ hoặc đổi thiết bị chính.` };
   }
-  const blockedRow = (ex.blocked || []).find(x => x.staffId === staff.id && x.deviceId === deviceId);
-  if (blockedRow || (ex.revoked || []).includes(deviceId)) {
-    upsertBlockedDevice(ex, staff, deviceId, kind, ip, ua, blockedRow && blockedRow.reason ? blockedRow.reason : 'removed');
-    await saveDeviceExtras(ex).catch(e => console.error('Lưu lượt thiết bị bị chặn lỗi:', e.message));
+  if ((ex.revoked || []).includes(deviceId)) {
     return { ok: false, status: 'blocked', kind, code: 'DEVICE_BLOCKED', primaryKind: kind,
       error: `Thiết bị ${label} này đã bị Admin gỡ khỏi tài khoản ${staff.name} nên không đăng nhập được. Hãy dùng thiết bị chính hiện tại hoặc liên hệ Admin đổi thiết bị.` };
   }
@@ -10937,11 +10933,9 @@ async function processLoginDeviceInner(staff, deviceId, ua, ip) {
       }
       return;
     }
-    /* Admin được dùng thiết bị khác để còn gỡ/đổi cho nhân viên;
-       nhân viên thường đã bị chặn trước khi tạo phiên ở login. */
-    if (isAdmin(staff)) return;
-    upsertBlockedDevice(exDev, staff, deviceId, type, ip, ua, 'second_device');
-    exDev.pending = (exDev.pending || []).filter(x => !(x.staffId === staff.id && x.deviceId === deviceId));
+    /* v46: đổi trình duyệt/máy khi đăng nhập đúng PIN đã tự ghi nhận thiết bị đang dùng và đá phiên cũ; không sinh việc duyệt. */
+    exDev.pending = (exDev.pending || []).filter(x => x.staffId !== staff.id);
+    exDev.blocked = (exDev.blocked || []).filter(x => x.staffId !== staff.id);
     await saveDeviceExtras(exDev);
   } catch (e) { console.error('Sổ thiết bị chính lỗi:', e.message); }
 }
@@ -28705,13 +28699,10 @@ async function adminRevFlows(tk) {
           const slot = rec[kind];
           if (slot && slot.deviceId) devices.push({ deviceId: slot.deviceId, kind, status: 'primary', primary: true, firstSeen: slot.firstSeen || '', lastSeen: slot.lastSeen || '', lastIp: slot.lastIp || '', ua: slot.ua || '' });
         }
-        for (const blocked of (ex.blocked || []).filter(x => x.staffId === s.id)) {
-          if (!devices.some(d => d.deviceId === blocked.deviceId)) devices.push({ deviceId: blocked.deviceId, kind: blocked.kind, status: 'blocked', primary: false, firstSeen: blocked.firstSeen || '', lastSeen: blocked.lastSeen || '', lastIp: blocked.lastIp || '', ua: blocked.ua || '', reason: blocked.reason || 'second_device' });
-        }
       }
       return { staffId: s.id, name: s.name, dept: s.boPhan, deptKey: s.dept, deviceExempt: deviceExemptDept(s), devices };
     });
-    return send(res, 200, { rows, shared: ex.shared, blockedDevices: ex.blocked || [], pendingDevices: [], deviceMax: { pc: 1, mobile: 1 }, deviceExemptDepts: attCfg().deviceExemptDepts });
+    return send(res, 200, { rows, shared: ex.shared, blockedDevices: [], pendingDevices: [], deviceMax: { pc: 1, mobile: 1 }, deviceExemptDepts: ['ship'] });
   }
   if (p === '/api/att/devices/decide' && method === 'POST') {
     if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới gỡ hoặc đổi thiết bị chính được.' });
@@ -28763,7 +28754,10 @@ async function adminRevFlows(tk) {
         await attNotify([target.name], user.name, `Admin đã gỡ thiết bị ${label} chính của bạn. Thiết bị ${label} đầu tiên đăng nhập tiếp theo sẽ tự thành thiết bị chính; thiết bị vừa gỡ không tự gắn lại được.`);
         return { status: 200, body: { ok: true, action: 'remove', kind, sessionsKilled: killed } };
       }
-      if (action === 'replace' || action === 'approve') {
+      if (action === 'replace' || action === 'approve' || action === 'reject') {
+        return { status: 400, body: { error: 'Đã bỏ duyệt/đổi thiết bị. Hệ thống chỉ ghi nhận thiết bị đang dùng sau khi đăng nhập đúng PIN; Admin chỉ thu hồi khi cần bảo mật.' } };
+      }
+      if (false) {
         /* approve là tên cũ của giao diện trước v158: nay hiểu là Admin
            chủ động đổi sang thiết bị đang bị chặn, không còn duyệt. */
         const otherOwner = devicePrimaryOwner(book, deviceId, target.id);
@@ -28798,8 +28792,7 @@ async function adminRevFlows(tk) {
         await attNotify([target.name], user.name, `Admin đã đổi thiết bị ${label} chính của bạn sang máy mới. Hãy đăng nhập lại trên máy mới; máy cũ đã bị chặn.`);
         return { status: 200, body: { ok: true, action: 'replace', kind, sessionsKilled: killed } };
       }
-      if (action === 'reject') return { status: 400, body: { error: 'Đã bỏ duyệt/từ chối thiết bị. Thiết bị thứ hai tự bị chặn; Admin chỉ gỡ hoặc đổi thiết bị chính.' } };
-      return { status: 400, body: { error: 'Thao tác không hợp lệ. Admin chỉ gỡ hoặc đổi thiết bị chính.' } };
+      return { status: 400, body: { error: 'Thao tác không hợp lệ. Admin chỉ thu hồi thiết bị đang dùng khi cần bảo mật.' } };
     });
     return send(res, result.status, result.body);
   }
@@ -35209,8 +35202,9 @@ function saleReportWindow() {
    chính, không bị chặn thiết bị thứ hai và không sinh cờ thiết bị. */
 function deviceExemptDept(staff) {
   if (!staff || !devicePolicyEnabled()) return !devicePolicyEnabled();
+  const key = staff.dept || deptKeyOf(staff.boPhan);
+  if (key === 'ship') return true; /* v46 June chốt: Ship miễn đăng ký thiết bị */
   if (!shipDeviceExemptEnabled()) return false;
-  const key = staff.dept || deptOfBoPhan(staff.boPhan).key;
   return attCfg().deviceExemptDepts.includes(key);
 }
 const attList = key => { const v = getSettingJson(key, []); return Array.isArray(v) ? v : []; };

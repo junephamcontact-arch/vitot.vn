@@ -14,7 +14,7 @@ CUSTOM.account=function(){
   var devices=(state.devices[d.user]||[]);
   var devRows=devices.map(function(x){
     return '<div class="set-row"><div><b>'+esc(x.name)+'</b><span>'+esc(x.by)+' đăng ký · '+esc(x.time)+' · '+esc(x.status)+'</span></div>'
-      +pill(x.status,x.status==="Đang dùng"?"green":"amber")+'</div>';
+      +pill("Đang dùng","green")+'</div>';
   }).join("");
   return '<div class="panel"><div class="set-row"><div><b>'+esc(d.user)+'</b><span>'+esc(d.role)+' · Vitot Food</span></div><span class="avatar" aria-hidden="true">'+esc(d.initial)+'</span></div>'
     +extra
@@ -22,9 +22,9 @@ CUSTOM.account=function(){
     +'<div class="set-row"><div><b>Giao diện tối</b><span>Đổi sáng / tối cho máy này</span></div><label class="switch"><input type="checkbox" id="setTheme" '+(document.documentElement.getAttribute("data-theme")==="dark"?"checked":"")+' aria-label="Giao diện tối"><span class="tr"></span></label></div>'
     +'<div class="set-row"><div><b>Đăng xuất</b><span>Thoát khỏi app trên máy này</span></div>'+actBtn(["Đăng xuất","confirm","Đã đăng xuất khỏi app","danger-tinted","x"],true)+'</div></div>'
     +(state.dept==="sale"||state.dept==="kho"
-      ?'<div class="panel"><div class="panel-head"><span class="chip blue">'+ic("monitor")+'</span><h3>Thiết bị đăng ký'+esc(d.user)+'</h3></div>'
+      ?'<div class="panel"><div class="panel-head"><span class="chip blue">'+ic("monitor")+'</span><h3>Thiết bị đang dùng · '+esc(d.user)+'</h3></div>'
         +(devRows||'<p style="color:var(--muted);margin:0">Chưa có thiết bị nào được ghi nhận.</p>')
-        +'<div class="row-actions" style="margin-top:10px">'+actBtn(["Đăng ký thiết bị","form:device","","tinted","plus"],true)+'</div>'
+        
         +'</div>'
       :"");
 };

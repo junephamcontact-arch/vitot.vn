@@ -331,9 +331,9 @@ function formSaveHook(name,arg,v,photoState){
   }
   if(name==="device"){
     if(!state.devices[actor]) state.devices[actor]=[];
-    state.devices[actor].push({name:v.name,by:actor,time:"vừa xong",status:"Chờ duyệt"});
-    pushNotif("admin","he-thong",actor+" đăng ký thiết bị mới",v.name+" · chờ Admin duyệt, vẫn dùng và chấm công được");
-    pushActivity(actor,"Đăng ký thiết bị "+v.name,"Chờ Admin duyệt");
+    state.devices[actor]=[{name:v.name,by:actor,time:"vừa xong",status:"Đang dùng"}];
+    
+    pushActivity(actor,"Ghi nhận thiết bị đang dùng",v.name);
     return "act";
   }
   return "";
@@ -347,7 +347,7 @@ function handleActSaleKho(kind,arg,label,el){
      vẫn dùng bình thường. */
   if(isDirector()&&["settings-save","settings-revert","settings-conn","conn-edit","conn-add",
       "perm-reset","settings-gemini-check","settings-add-my-ip","settings-del-ip",
-      "pin-approve","pin-reject","device-approve","device-revoke","force-logout",
+      "pin-approve","pin-reject","device-revoke","force-logout",
       "form:ip-add","form:temp-pin","form:kho-unit","form:kho-stage","form:kho-norm","form:kho-min"
      ].indexOf(kind)>=0){
     toast("err","Mục Cài đặt này chỉ Admin thấy đầy đủ · Giám đốc xem tổng quan Kết nối, chỉ xem Vận hành và Cá nhân");
@@ -644,15 +644,10 @@ function handleActSaleKho(kind,arg,label,el){
       "Đã ghi nhận",function(){ closeModal(); renderScreen(); });
     return true;
   }
-  if(kind==="device-approve"||kind==="device-revoke"){
+  if(kind==="device-revoke"){
     var dp=String(arg).split("|"), dName=dp[0], dIdx=Number(dp[1]);
     var dev=(state.devices[dName]||[])[dIdx]; if(!dev) return true;
-    if(kind==="device-approve"){
-      dev.status="Đang dùng";
-      pushNotif(personDeptKey(dName)||"admin","he-thong",
-        MY_ADMIN+" (Admin) đã duyệt thiết bị "+dev.name+" của "+dName,"Thiết bị đã ghi nhận để chấm công");
-      pushActivity(MY_ADMIN,"Duyệt thiết bị của "+dName,dev.name);
-      toast("ok","Đã duyệt thiết bị "+dev.name+" của "+dName);
+    if(false){
     }else{
       dev.status="Đã thu hồi";
       pushNotif(personDeptKey(dName)||"admin","he-thong",

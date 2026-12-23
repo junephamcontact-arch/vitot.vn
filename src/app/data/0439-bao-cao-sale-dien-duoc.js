@@ -47,6 +47,8 @@
     var n=Number(String(v==null?"":v).replace(/[.\\s]/g,"").replace(",","."));
     return isNaN(n)?NaN:n;
   }
+  function pct1(n,d){ return Number(d)>0?((Number(n)||0)/Number(d)*100).toLocaleString("vi-VN",{minimumFractionDigits:1,maximumFractionDigits:1})+"%":"—"; }
+  function moneyAvg(rev,orders){ return Number(orders)>0?fmtMoney(Math.round((Number(rev)||0)/Number(orders))):"—"; }
   function meName(){
     return (window.VITOT_AUTH_USER||{}).name
       ||(typeof MY_SALE!=="undefined"?MY_SALE:"")||"";
@@ -113,7 +115,7 @@
         +today.orders+' đơn</b></span><span>Lead <b>'+today.lead
         +'</b></span><span>Đơn lead mới <b>'+today.newOrders
         +'</b></span><span>Doanh thu bán hàng <b>'
-        +esc(fmtTr(today.rev))+'</b></span><span>'
+        +esc(fmtTr(today.rev))+'</b></span><span>Tỉ lệ chốt <b>'+pct1(today.newOrders,today.lead)+'</b></span><span>GTTB <b>'+moneyAvg(today.rev,today.orders)+'</b></span><span>'
         +(today.reported
           ?"Đã nộp lúc <b>"+esc(today.reportTime||"")+"</b>"
           :"<b>Chưa nộp</b> báo cáo hôm nay")
@@ -137,7 +139,14 @@
         +'<input type="text" inputmode="numeric" data-money="1" '
         +'id="repRevenue" value="'+esc(revValue)
         +'" placeholder="Ví dụ: 1.000.000"></div>'
+        +'<div class="field"><label for="repCloseRate">Tỉ lệ chốt (tự tính)</label>'
+        +'<input type="text" id="repCloseRate" readonly value="'
+        +esc(pct1(r.newOrders,r.lead))+'" aria-describedby="repCalcFormula"></div>'
+        +'<div class="field"><label for="repAvgValue">GTTB (tự tính)</label>'
+        +'<input type="text" id="repAvgValue" readonly value="'
+        +esc(moneyAvg(num(r.rev),r.orders))+'" aria-describedby="repCalcFormula"></div>'
         +'</div>'
+        +'<p class="report-note" id="repCalcFormula">Tỉ lệ chốt = Đơn lead mới ÷ Lead × 100 · GTTB = Doanh thu ÷ Tổng đơn · mẫu số 0 hiện —</p>'
         +(saved&&saved.reportTime
           ?'<p class="report-note">Giờ báo cáo lần đầu: '
             +dmy(date)+' '+esc(saved.reportTime)+'</p>':"")
@@ -168,7 +177,7 @@
               +(x.reportTime?" lúc "+x.reportTime:"")
               +" · "+(x.orders||0)+" đơn · lead "+(x.lead||0)
               +" · đơn lead mới "+(x.newOrders||0)
-              +" · "+fmtTr(x.rev||0)
+              +" · "+fmtTr(x.rev||0)+" · chốt "+pct1(x.newOrders,x.lead)+" · GTTB "+moneyAvg(x.rev,x.orders)
               +(x.edited?" · đã sửa":""),
             badge:["Đã nộp","green"],
             acts:[["Sửa báo cáo "+dmy(d),"report-load",d,
@@ -204,6 +213,7 @@
           +"|Đơn lead mới:"+(reported?t.newOrders:"—")
           +"|Doanh thu bán hàng:"
           +(reported?fmtMoney(t.rev):"—")
+          +("|Tỉ lệ chốt:"+(reported?pct1(t.newOrders,t.lead)+" (Đơn lead mới ÷ Lead)":"—")+"|GTTB:"+(reported?moneyAvg(t.rev,t.orders)+" (Doanh thu ÷ Tổng đơn)":"—"))
           +(reported&&t.reportTime
             ?"|Thời gian báo cáo lần đầu:"+dmy(date)+" "+t.reportTime
             :"|Thời gian báo cáo:Chưa nộp")
@@ -235,6 +245,10 @@
           +cell(t.newOrders)+'</td>'
           +'<td class="dt-rev" data-label="Doanh thu bán hàng">'
           +(reported?esc(fmtMoney(t.rev)):"—")+'</td>'
+          +'<td class="dt-num" data-label="Tỉ lệ chốt">'
+          +(reported?pct1(t.newOrders,t.lead):"—")+'</td>'
+          +'<td class="dt-rev" data-label="GTTB">'
+          +(reported?esc(moneyAvg(t.rev,t.orders)):"—")+'</td>'
           +'<td class="dt-center" data-label="Trạng thái">'
           +pill(status[0],status[1])
           +(t.edited?'<span class="dt-sub">'+esc(t.edited)+'</span>':"")
@@ -261,9 +275,8 @@
         +'<b>'+tot.lead+' <small>lead</small></b>'
         +'<span class="ps-sub">Đơn lead mới <strong>'
         +tot.newOrders+' đơn</strong></span>'
-        +'<span class="ps-sub">Tỉ lệ chốt <strong>'
-        +(tot.lead?Math.round(tot.newOrders/tot.lead*100):0)
-        +'%</strong></span></div>'
+        +'<span class="ps-sub">Tỉ lệ chốt <strong>'+pct1(tot.newOrders,tot.lead)+'</strong> = Đơn lead mới ÷ Lead</span>'
+        +'<span class="ps-sub">GTTB <strong>'+esc(moneyAvg(tot.rev,tot.orders))+'</strong> = Doanh thu ÷ Tổng đơn</span></div>'
         +'<div class="ps"><span class="ps-lbl">Đã nộp báo cáo</span>'
         +'<b>'+reported+'<small>/'+total+' Sale</small></b>'
         +'<span class="ps-sub">Ngày '+dmy(date)+'</span></div></div>'
@@ -287,7 +300,7 @@
         +dmy(date)+'"><thead><tr>'
         +'<th scope="col">Sale</th><th scope="col">Tổng đơn</th>'
         +'<th scope="col">Lead</th><th scope="col">Đơn lead mới</th>'
-        +'<th scope="col">Doanh thu bán hàng</th>'
+        +'<th scope="col">Doanh thu bán hàng</th><th scope="col">Tỉ lệ chốt</th><th scope="col">GTTB</th>'
         +'<th scope="col" class="dt-center">Trạng thái</th>'
         +'<th scope="col">Thao tác</th>'
         +'<th scope="col">Thời gian báo cáo</th>'
@@ -303,6 +316,8 @@
         +'data-total="newOrders">'+tot.newOrders+'</td>'
         +'<td class="dt-rev" data-label="Doanh thu bán hàng" '
         +'data-total="rev">'+esc(fmtMoney(tot.rev))+'</td>'
+        +'<td class="dt-num" data-label="Tỉ lệ chốt" data-total-pct="newOrders/lead">'+pct1(tot.newOrders,tot.lead)+'</td>'
+        +'<td class="dt-rev" data-label="GTTB" data-total-ratio="rev/orders" data-total-format="money">'+esc(moneyAvg(tot.rev,tot.orders))+'</td>'
         +'<td class="dt-center" data-label="Trạng thái">—</td>'
         +'<td class="dt-actions" data-label="Thao tác"></td>'
         +'<td class="dt-time muted" data-label="Thời gian báo cáo">—</td>'
@@ -317,7 +332,14 @@
 
   document.addEventListener("input",function(e){
     if(["repOrders","repLead","repNew","repRevenue"]
-        .indexOf(e.target.id)>=0)captureDraft();
+        .indexOf(e.target.id)>=0){
+      captureDraft();
+      var o=document.getElementById("repOrders"),l=document.getElementById("repLead"),
+          n=document.getElementById("repNew"),r=document.getElementById("repRevenue"),
+          c=document.getElementById("repCloseRate"),a=document.getElementById("repAvgValue");
+      if(c)c.value=pct1(num(n&&n.value),num(l&&l.value));
+      if(a)a.value=moneyAvg(num(r&&r.value),num(o&&o.value));
+    }
   },true);
   document.addEventListener("change",function(e){
     if(e.target.id!=="repDate")return;

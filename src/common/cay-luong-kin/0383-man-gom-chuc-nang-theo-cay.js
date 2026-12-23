@@ -203,6 +203,25 @@ function confirmedShipSeries(root){
   pts.sort(function(a,b){ return b.v-a.v; });
   return {col:"Đơn đã xác nhận",pts:pts};
 }
+function saleShareSeries(root){
+  var rows=[].slice.call(root.querySelectorAll("[data-report-table] tbody tr[data-rev],table.dt-table tbody tr[data-rev]"));
+  var pts=[],seen={};
+  rows.forEach(function(tr){
+    var label=txt(tr.querySelector("td b")||tr.querySelector("td"));
+    var rev=Number(tr.getAttribute("data-rev")||0);
+    if(!label||seen[label]||!(rev>0)) return;
+    seen[label]=1; pts.push({label:label,v:rev,unit:"đ",raw:fmtVal(rev,"đ")});
+  });
+  if(pts.length<2&&typeof state!=="undefined"&&Array.isArray(state.salePeople)){
+    pts=state.salePeople.filter(function(p){return p.today&&p.today.reported&&Number(p.today.rev)>0;})
+      .map(function(p){return {label:p.name,v:Number(p.today.rev),unit:"đ",raw:fmtVal(Number(p.today.rev),"đ")};});
+  }
+  var total=pts.reduce(function(t,p){return t+p.v;},0);
+  if(!total||pts.length<2) return null;
+  pts.sort(function(a,b){return b.v-a.v;});
+  pts.forEach(function(p){ p.raw=fmtVal(p.v,"đ")+" · "+fmtNum(p.v/total*100)+"% tổng"; });
+  return {pts:pts,total:total};
+}
 function statusData(root){
   var counts={},total=0;
   root.querySelectorAll(".pill").forEach(function(p){
@@ -338,7 +357,7 @@ function hbarHTML(pts,unit){
     var cls=p.v<0?" neg":(i===0&&pts.length>2?"":"");
     return '<div class="vt-hbar'+cls+'">'
       +'<span class="vt-hbar-lbl">'+esc2(p.label)+'</span>'
-      +'<span class="vt-hbar-val">'+esc2(fmtVal(p.v,p.unit||unit))
+      +'<span class="vt-hbar-val">'+esc2(p.raw||fmtVal(p.v,p.unit||unit))
       +'</span><span class="vt-hbar-track" role="img" '
       +'aria-label="'+esc2(p.label+": "+fmtVal(p.v,p.unit||unit))
       +'" data-tip="'+esc2(p.label+": "+fmtVal(p.v,p.unit||unit))
@@ -440,7 +459,8 @@ var CFG={
  "admin:doanh-thu-3-luong":["Doanh thu theo ngày","Cột theo ngày trong kỳ đang chọn · tiền đầy đủ ở bảng chi tiết","table","col",/doanh thu$/i],
  "admin:kiem-soat-ngoai-le":["Ngoại lệ theo hạng mục","Số việc ngoại lệ đang mở","table","hbar",null],
  "admin:phe-duyet":["Phê duyệt theo trạng thái","Tỉ trọng việc chờ và đã xử lí","status","donut",null],
- "admin:kd-sale":["Đơn, lead và báo cáo Sale","Khối lượng hôm nay của đội Sale","kpi-count","hbar",null],
+ "admin:kd-sale":["Doanh thu Sale theo % tổng","Tỉ trọng doanh thu từng Sale trong tổng đội · mẫu số: tổng doanh thu các Sale đã nộp","sale-share","hbar",null],
+ "admin:bao-cao-sale":["Doanh thu Sale theo % tổng","Tỉ trọng doanh thu từng Sale trong tổng đội · mẫu số: tổng doanh thu các Sale đã nộp","sale-share","hbar",null],
  "admin:vh-kho":["Khối lượng việc Kho","Phiếu, mặt hàng và đơn đang chờ","kpi-count","hbar",null],
  "admin:vh-ship":["Khối lượng giao hàng","Đơn và COD theo trạng thái","kpi","hbar",null],
  "admin:tong-quan-he-thong":["Chỉ số hệ thống","Việc cần xử lí theo nhóm","kpi-count","hbar",null],
@@ -552,6 +572,7 @@ function pickKpi(root,mode){
 }
 function buildChart(root,key){
   if(SKIP_KEYS[key]) return null;
+  if(/^cai-dat($|-)/.test(key.split(":")[1]||"")) return null; /* v46: Cài đặt/Bảo mật không biểu đồ đo */
   var cfg=CFG[key];
   var dept=key.split(":")[0],screen=key.split(":")[1];
   if(!cfg&&SKIP[screen]) return null;
@@ -608,7 +629,11 @@ function buildChart(root,key){
     unit=k.unit; note=maxNote(k.pts,unit);
     return {pts:k.pts,type:k.type||"hbar",col:"Chỉ số chính"};
   }
-  if(src==="confirmed-ship"){
+  if(src==="sale-share"){
+    var ss=saleShareSeries(root);
+    if(ss){ unit="đ"; note="Mẫu số: tổng doanh thu đã nộp "+esc2(fmtVal(ss.total,"đ"))+". Không hiện tỉ lệ chưa nộp trong biểu đồ."; data={pts:ss.pts,type:"hbar",col:"% tổng doanh thu"}; }
+  }
+  else if(src==="confirmed-ship"){
     var cs=confirmedShipSeries(root);
     if(cs){
       unit="đơn";
@@ -665,7 +690,7 @@ function buildChart(root,key){
   /* Dự phòng theo bản chất dữ liệu có trên màn. Riêng Giám sát
      Ship không dự phòng: thiếu bảng đã xác nhận thì để trống,
      không lấy Tổng đơn/Đang giữ chưa xác nhận vào biểu đồ. */
-  if(!data&&src!=="confirmed-ship"){
+  if(!data&&src!=="confirmed-ship"&&src!=="sale-share"){
     data=fromTable(null,null);
     if(!data) data=fromKpi("kpi");
     if(!data) data=fromStatus();
