@@ -1055,7 +1055,7 @@ function shipCard(o,idx,total){
     +shipNoteHTML(o)
     +shipSaleHTML(o)
     +(o.proofPending?'<div class="ship-sale">'+ic("camera","xs")
-      +'<span>Ảnh đang lưu nền</span></div>':"")
+      +'<span>Ảnh lưu trên máy</span></div>':"")
     +(watch&&o.ship?'<div class="ship-sale">'+ic("truck","xs")
       +'<span>Ship đang giữ: <b>'+esc(o.ship)+'</b></span></div>':"")
     +'<div class="ship-cod"><span>COD cần thu'+(o.paid?" · đã thanh toán":"")+'</span><b>'+esc(fmtMoney(o.cod))+'</b></div>'
@@ -1348,7 +1348,9 @@ CUSTOM.shipBills=function(){
      ảnh mẫu cứng từng nối cuối danh sách. */
   var bills=(state.shipProofBills||[]).slice().sort(function(a,b){
     return (Number(b[4])||0)-(Number(a[4])||0);});
-  return '<p class="bill-note">'+ic("clock","xs")+'Ảnh Drive lưu 3 ngày rồi tự xóa · bấm ảnh để xem lớn.</p>'
+  return '<p class="bill-note">'+ic("clock","xs")+(state.dept==="ship"
+    ?'Ảnh lưu trên máy Ship 3 ngày rồi tự xóa · bấm ảnh để xem lớn.'
+    :'Ảnh Drive cũ lưu 3 ngày rồi tự xóa · bấm ảnh để xem lớn.')+'</p>'
     +'<div class="bill-grid">'+bills.map(function(b){
       var code=b[0]||"Chưa gắn mã", url=b[2]||"", id=b[3]||"";
       var time=b[1]||"Vừa xong";
@@ -1386,14 +1388,15 @@ function openBillCapture(){
     var raw=($("f_billCode")?$("f_billCode").value:"").trim().replace(/^#/,"").replace(/\s+/g,"");
     if(raw&&!/^[A-Za-z0-9-]+$/.test(raw)){ toast("err","Mã đơn chưa đúng, kiểm tra lại hoặc để trống"); return; }
     var code=raw?"#"+raw:"";
-    /* v2.201226.50 June: ảnh chụp ở tab Ảnh bill lưu thật vào
-       Ảnh của Ship (Neon Ship + Drive) theo thời gian chụp,
-       không chỉ nằm cục bộ rồi mất khi tải lại. Hiện ngay đúng
-       vị trí mốc chụp, tải nền gắn fileId tại chỗ. */
+    /* v63 June: ảnh chụp ở tab Ảnh bill chỉ lưu IndexedDB trên
+       máy Ship (3 ngày), không tải Drive/Neon. Hiện ngay đúng
+       vị trí mốc chụp, mở lại app vẫn xem được trên máy này. */
     var capturedMs=proof.capturedMs||Date.now();
+    var photoId="bill-"+capturedMs+"-"
+      +Math.random().toString(36).slice(2,10);
     var entry=[code,"Vừa xong",proof.url,
-      "bill-local-"+capturedMs+"-"+(raw||""),
-      capturedMs,MY_SHIP,0];
+      "bill-local-"+photoId,
+      capturedMs,MY_SHIP,0,"Đang lưu trên máy",photoId];
     state.shipProofBills=(state.shipProofBills||[])
       .filter(function(b){return b[3]!==entry[3];});
     state.shipProofBills.push(entry);
@@ -1404,9 +1407,8 @@ function openBillCapture(){
     toast("ok",code?MY_SHIP+" đã lưu ảnh bill đơn "+code:MY_SHIP+" đã lưu ảnh bill chưa gắn mã");
     renderScreen();
     if(proof.file&&window.vitotQueueShipPhoto){
-      /* v23: cùng hàng chờ IndexedDB trên máy Ship, gửi Drive
-         khi có mạng, khóa trùng theo id ảnh. */
-      window.vitotQueueShipPhoto(raw||"0",proof.file,capturedMs);
+      /* v63: lưu IndexedDB trên máy Ship, không gửi Drive. */
+      window.vitotQueueShipPhoto(raw||"0",proof.file,capturedMs,photoId);
     }
   });
   function pick(input){ input.value=""; input.click(); }

@@ -376,7 +376,7 @@
     var fid=/^bill-/.test(String(bill[3]||""))?"":bill[3];
     openViewer([{kind:"bill",fileId:fid||"",src:bill[2]||""}],
       bill[0]?"Ảnh bill đơn "+bill[0]:"Ảnh bill chưa gắn mã",
-      (bill[1]||"Vừa xong")+" · ảnh lưu trên Google Drive");
+      (bill[1]||"Vừa xong")+(fid?" · ảnh Drive cũ":" · ảnh lưu trên máy Ship"));
   }
   if(typeof openBillView==="function")openBillView=openBill;
   if(typeof openCodBillView==="function"){
@@ -493,9 +493,8 @@
     if(!input||input.type!=="file"||!input.files||!input.files[0])return;
     if(!/image\//.test(input.files[0].type||""))return;
     if(input.id==="cfgImportFile")return;
-    /* v47 June: ảnh Ship chụp xong mở 4 nút ngay, tải nền riêng
-       ở 0426. Handler chung không tải trùng, không hiện khay
-       Đang lưu/Chưa lưu được bắt Ship xác nhận lưu ảnh. */
+    /* v47 June: ảnh Ship chụp xong mở 4 nút ngay; v63 ảnh chỉ
+       lưu máy ở 0426. Handler chung không tải Drive trùng. */
     if(/^(vtShipProof(Capture|Upload)Input|proof(Capture|Upload)Input|billCaptureInput|billUploadInput|vtWeighBackupInput)$/.test(input.id||""))return; /* v54: ảnh dự phòng phiếu cân tải riêng ở 0461, gắn đúng dòng */
     var kind=detectKind(input);
     var title=(document.getElementById("modalTitle")||{}).textContent||"";

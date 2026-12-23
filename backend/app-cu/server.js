@@ -16694,8 +16694,10 @@ function shipClaimProofRequired(c, posStatus) {
      chỉ mở khi bill-photo gắn Drive/Neon xong; tín hiệu chưa
      tới máy chủ thì proofAt rỗng nên gate dưới vẫn chặn. */
 function shipClaimProofPending(c) {
+  /* v63: ảnh chỉ lưu máy Ship, proofAt (giờ chụp, tín hiệu nhẹ
+     ghi) là mốc đã chụp xong — không còn chờ gắn file Drive. */
   return !!c && (shipClaimMethod(c) === 'reserve' || shipClaimMethod(c) === 'vandon-wait') && !!String(c.pickedAt || '')
-    && c.proofPhotoId == null && !String(c.proofFileId || '');
+    && !String(c.proofAt || '') && c.proofPhotoId == null && !String(c.proofFileId || '');
 }
 function shipClaimResultReady(c, posStatus) {
   /* v2.201226.48 June chốt đảo luật cũ: POS 8/9 chỉ giữ/quét/chụp,
@@ -19944,7 +19946,7 @@ function shipHistPub(r, includeGeo) {
     holdStage: String(r.picked_at || '') || r.hold_from_status === null || r.hold_from_status === undefined ? 'picked' : 'reserved',
     claimMethod: String(r.claim_method || '') || ((String(r.picked_at || '') || r.hold_from_status === null || r.hold_from_status === undefined) ? 'scan' : 'reserve'),
     proofRequired: ((String(r.claim_method || '') === 'reserve' || String(r.claim_method || '') === 'vandon-wait') && r.proof_photo_id == null && !String(r.proof_file_id || '') && !String(r.proof_at || '')), /* v2.201226.8 giữ đơn chưa chụp ảnh */
-    proofPending: (String(r.claim_method || '') === 'reserve' && !!String(r.picked_at || '') && r.proof_photo_id == null && !String(r.proof_file_id || '')), /* đã chụp, ảnh đang tải nền */
+    proofPending: (String(r.claim_method || '') === 'reserve' && !!String(r.picked_at || '') && !String(r.proof_at || '') && r.proof_photo_id == null && !String(r.proof_file_id || '')), /* v63 ảnh lưu máy Ship, proof_at là đã chụp */
     resultReady: Number(r.pos_status) === POS_ST_SHIPPED && String(r.claim_method || '') !== 'vandon-wait', /* v48 chỉ POS 2; v60 hố chờ chụp trước */
     proofPhotoId: r.proof_photo_id == null ? null : Number(r.proof_photo_id), proofFileId: String(r.proof_file_id || ''),
     proofAt: String(r.proof_at || ''), proofDate: String(r.proof_date || ''),
@@ -36774,14 +36776,15 @@ async function adminRevFlows(tk) {
       held = activated.claim;
       const waitStatus = await shipClaimKnownPosStatus(shopId, orderId, user.id) ?? held.holdFromStatus;
       await shipNotifyKhoToShipped({ orderId, shipName: user.name, posStatus: waitStatus, action: 'chụp ảnh cầm hàng' });
-      return send(res, 200, { ok: true, orderId, picked: true, proofPending: true, proofRequired: false, pickedAt: String(held.pickedAt || ''), proofAt: String(held.proofAt || ''), posNoteStatus: activated.posNote.status || 'ok', posNoteVerified: !!activated.posNote.verified, posNoteViaKey: activated.posNote.viaKey || 'ship', posStatus: Number(waitStatus) || null, posStatusMessage: shipPosStatusMessage(waitStatus), ...shipClaimPubFields(held, waitStatus) });
+      return send(res, 200, { ok: true, orderId, picked: true, proofPending: false, proofRequired: false, pickedAt: String(held.pickedAt || ''), proofAt: String(held.proofAt || ''), posNoteStatus: activated.posNote.status || 'ok', posNoteVerified: !!activated.posNote.verified, posNoteViaKey: activated.posNote.viaKey || 'ship', posStatus: Number(waitStatus) || null, posStatusMessage: shipPosStatusMessage(waitStatus), ...shipClaimPubFields(held, waitStatus) });
     }
     await shipClaimRepairProof(held);
     if (shipClaimMethod(held) !== 'reserve') {
       return send(res, 200, { ok: true, orderId, picked: true, proofPending: false, proofRequired: false, resultReady: false, ...shipClaimPubFields(held, null) });
     }
-    if (held.proofPhotoId != null || String(held.proofFileId || '')) {
-      return send(res, 200, { ok: true, orderId, picked: true, proofConfirmed: true, proofPending: false, proofRequired: false, resultReady: false, pickedAt: String(held.pickedAt || ''), ...shipClaimPubFields(held) });
+    if (held.proofPhotoId != null || String(held.proofFileId || '') || String(held.proofAt || '')) {
+      /* v63: đã chụp (ảnh trên máy Ship) — tín hiệu lặp không ghi lại. */
+      return send(res, 200, { ok: true, orderId, picked: true, proofConfirmed: true, proofPending: false, proofRequired: false, resultReady: false, pickedAt: String(held.pickedAt || ''), proofAt: String(held.proofAt || ''), ...shipClaimPubFields(held) });
     }
     if (shipClaimProofPending(held)) {
       return send(res, 200, { ok: true, orderId, picked: true, already: true, proofPending: true, proofRequired: false, resultReady: false, pickedAt: String(held.pickedAt || ''), proofAt: String(held.proofAt || ''), ...shipClaimPubFields(held) });
@@ -36811,10 +36814,16 @@ async function adminRevFlows(tk) {
     /* v18: dòng Ship đã ghi trực tiếp lúc giữ, chụp ảnh không ghi lại nền. */
     const posNote = { status: 'ok', error: '', viaKey: 'ship', verified: true };
     const proofPosStatus = knownStatus ?? cur.holdFromStatus;
-    return send(res, 200, { ok: true, orderId, picked: true, proofPending: true, proofRequired: false, pickedAt: String(cur.pickedAt || ''), proofAt: String(cur.proofAt || ''), posNoteStatus: posNote.status || 'failed', posNoteVerified: !!posNote.verified, posNoteViaKey: posNote.viaKey || '', posStatus: Number(proofPosStatus) || null, posStatusMessage: shipPosStatusMessage(proofPosStatus), ...shipClaimPubFields(cur, proofPosStatus) });
+    return send(res, 200, { ok: true, orderId, picked: true, proofPending: false, proofRequired: false, pickedAt: String(cur.pickedAt || ''), proofAt: String(cur.proofAt || ''), posNoteStatus: posNote.status || 'failed', posNoteVerified: !!posNote.verified, posNoteViaKey: posNote.viaKey || '', posStatus: Number(proofPosStatus) || null, posStatusMessage: shipPosStatusMessage(proofPosStatus), ...shipClaimPubFields(cur, proofPosStatus) });
   }
   if (p === '/api/ship-pos/bill-photo' && method === 'POST') {
     if (user.dept !== 'ship') return send(res, 403, { error: 'Chỉ ship mới chụp/tải ảnh bill.' });
+    /* v63 June chốt 23/12/2026: ảnh Ship chỉ lưu trên máy Ship,
+       không tải Drive nữa (nhận/giao thành công app + POS đã ghi
+       nhận). Chặn cả client bản cũ còn xếp hàng gửi; ảnh Drive
+       cũ không xóa, bill-photos/bill-photo-file vẫn xem như cũ,
+       retention 3 ngày hiện có giữ nguyên. */
+    return send(res, 410, { error: 'Ảnh Ship lưu trên máy, không tải lên nữa.', code: 'SHIP_PHOTO_LOCAL_ONLY' });
     if (!dbConfigured('ship') && !emergencyActive('ship')) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
     const rawMime = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
     const isRaw = ['image/jpeg', 'image/png', 'image/webp'].includes(rawMime);
