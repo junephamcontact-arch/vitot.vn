@@ -1,7 +1,11 @@
 {
  "checkpoint": "v2.221226.120 (Production/GitHub) + checkpoint-truoc.sha256 đợt này",
  "chucNang": "src/departments/mkt-ads/chuc-nang/",
- "chucNangFiles": [],
+ "chucNangFiles": [
+  ".gitkeep",
+  "0143-mkt-ads.js",
+  "0229-mkt-ads.js"
+ ],
  "customKeys": [
   "mktCampaigns",
   "mktChannels",
@@ -20,7 +24,6 @@
  ],
  "deployGate": "June duyệt Phase 2; chưa push/deploy Production",
  "externalDependenciesNotTouched": [
-  "renderer/logic MKT trong src/departments/quan-tri-mkt-shopee/ (thư mục 14)",
   "API/backend dùng chung backend/app-cu/server.js",
   "Pancake Inbox/POS qua backend dùng chung"
  ],
