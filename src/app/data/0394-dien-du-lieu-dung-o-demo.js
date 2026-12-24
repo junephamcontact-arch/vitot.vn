@@ -2081,9 +2081,11 @@
       ship:["db.ship"].concat(hrMine),
       vandon:["db.ship"].concat(hrMine),
       thungan:["db.ship","pos.today"].concat(hrMine),
+      /* v106: staff một đường hr.people; db.nhanvien chỉ dự phòng
+         khi hr.people rỗng (retry bên dưới tự thêm). */
       hcns:["hr.people","hr.attendance","hr.schedule","hr.leave",
         "hr.contracts","hr.payroll",
-        "hr.reminders","hr.errors","db.nhanvien"],
+        "hr.reminders","hr.errors"],
       admin:["hr.people","hr.attendance","hr.schedule","hr.leave",
         "hr.contracts","hr.payroll","ops.today"],
       giamdoc:["hr.people","hr.attendance","hr.schedule","hr.leave",
@@ -2448,7 +2450,7 @@
      ship|pos|settings|workflow, mảng key dataset, hoặc
      {keys:[...],workflow:bool,settings:bool}. Scope lạ -> full. */
   var RELOAD_SCOPES={
-    people:{keys:["hr.people","db.nhanvien","hr.attendance","hr.leave","hr.payroll","hr.schedule"]},
+    people:{keys:["hr.people","hr.attendance","hr.leave","hr.payroll","hr.schedule"]},
     attendance:{keys:["hr.attendance"]},
     schedule:{keys:["hr.schedule"]},
     notifications:{keys:["hr.reminders"]},
@@ -2484,8 +2486,19 @@
       return load(false);
     }
     var sel=RELOAD_SCOPES[String(scope)];
-    if(String(scope)==="people"&&window.__vtHrmLoad)
-      window.__vtHrmLoad(true);
+    if(String(scope)==="people"){
+      /* v106: delta người không kéo payroll/db.nhanvien/HRM full
+         ngoài màn lương/hồ sơ/HRM; HCNS/Admin/Giám đốc/Quản trị/
+         Kế toán giữ đủ như cũ. */
+      var scr106=String(state.screen||"");
+      var hrDept106=["hcns","admin","giamdoc","quantri","ketoan",
+        "ketoan-tonghop","ketoan-noibo"].indexOf(state.dept)>=0;
+      var hrScreen106=/luong|nhan-su|ho-so|hop-dong|tai-san|bhxh|tuyen|dao-tao|kpi|khen|ky-luat|phuc-loi|hcns|hrm|tai-khoan|thong-bao|quy-dinh/.test(scr106);
+      if(!hrDept106&&!hrScreen106)
+        sel={keys:["hr.people","hr.attendance","hr.leave","hr.schedule"]};
+      if(window.__vtHrmLoad&&(hrDept106||hrScreen106))
+        window.__vtHrmLoad(true);
+    }
     return sel?load(true,{keys:sel.keys.slice(),
       workflow:!!sel.workflow,settings:!!sel.settings},serverForce)
       :load(false); /* v44 scope lạ không tải toàn bộ */

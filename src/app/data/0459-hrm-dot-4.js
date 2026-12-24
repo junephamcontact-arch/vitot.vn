@@ -384,7 +384,7 @@
   function wrap(name,extra){
     if(typeof CUSTOM==="undefined"||typeof CUSTOM[name]!=="function")return;
     var orig=CUSTOM[name];
-    CUSTOM[name]=function(sc){return orig.apply(this,arguments)+extra();};
+    CUSTOM[name]=function(sc){if(window.__vtHrmLoad)window.__vtHrmLoad(false);return orig.apply(this,arguments)+extra();};
   }
   wrap("ktHrHome",function(){return dashboardPanel()+recruitPanel()+trainingPanel();});
   wrap("ktStaff",staffPanel);

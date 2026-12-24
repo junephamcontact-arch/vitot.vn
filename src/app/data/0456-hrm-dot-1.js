@@ -305,5 +305,7 @@
      thay vì ghi đè mất nút giải trình/xếp lịch/khóa lịch. */
   window.__vtHrmPanels={attendance:attendancePanel,
     schedule:schedulePanel,staff:staffPanel,leave:leavePanel};
-  if(window.vitotWhenAuthed)window.vitotWhenAuthed(function(){load(false);});
+  /* v106: không kéo HRM full cho mọi tài khoản lúc đăng nhập.
+     Panel HRM tự gọi load(false) khi vẽ (wrap ở trên); Ship/Kho/
+     Sale ở màn vận hành không chạm Neon Nhân viên thừa. */
 })();

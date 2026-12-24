@@ -84,6 +84,7 @@ function neonRequeue(r) {
   else neonBuckets.set(key, r);
 }
 let neonFlushBusy = false;
+const neonMetricsTableReady106 = new Set(); /* v106 tạo bảng metrics một lần/process/Neon */
 async function neonFlushMetrics() {
   if (!METRICS_ENABLED85) { neonBuckets.clear(); return; } /* v85 secondary không ghi metrics */
   if (neonFlushBusy || !neonBuckets.size) return;
@@ -95,27 +96,41 @@ async function neonFlushMetrics() {
       const conn = typeof envNeonConn === 'function' ? envNeonConn(dept) : null;
       if (!mine.length) continue;
       if (!conn) { mine.forEach(r => neonRequeue(r)); continue; }
+      let metricsDone106 = 0;
       try {
-        await neonQuery(conn, `CREATE TABLE IF NOT EXISTS vitot_transfer_metrics (
-          day_key text NOT NULL, feature text NOT NULL,
-          sent_bytes bigint NOT NULL DEFAULT 0, received_bytes bigint NOT NULL DEFAULT 0,
-          queries bigint NOT NULL DEFAULT 0, errors bigint NOT NULL DEFAULT 0,
-          duration_ms bigint NOT NULL DEFAULT 0, updated_ms bigint NOT NULL DEFAULT 0,
-          PRIMARY KEY(day_key, feature))`, []);
-        for (const r of mine) {
+        if (!neonMetricsTableReady106.has(dept)) {
+          await neonQuery(conn, `CREATE TABLE IF NOT EXISTS vitot_transfer_metrics (
+            day_key text NOT NULL, feature text NOT NULL,
+            sent_bytes bigint NOT NULL DEFAULT 0, received_bytes bigint NOT NULL DEFAULT 0,
+            queries bigint NOT NULL DEFAULT 0, errors bigint NOT NULL DEFAULT 0,
+            duration_ms bigint NOT NULL DEFAULT 0, updated_ms bigint NOT NULL DEFAULT 0,
+            PRIMARY KEY(day_key, feature))`, []);
+          neonMetricsTableReady106.add(dept);
+        }
+        /* v106: một INSERT lô cho mọi feature của Neon, thay N lượt. */
+        for (let i = 0; i < mine.length; i += 100) {
+          const part = mine.slice(i, i + 100), params = [], now106 = Date.now();
+          const values = part.map(r => {
+            const b = params.length;
+            params.push(r.day, r.feature, r.sent, r.received, r.queries,
+              r.errors, r.ms, now106);
+            return '(' + Array.from({ length:8 },
+              (_, k) => '$' + (b + k + 1)).join(',') + ')';
+          });
           await neonQuery(conn, `INSERT INTO vitot_transfer_metrics
             (day_key,feature,sent_bytes,received_bytes,queries,errors,duration_ms,updated_ms)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+            VALUES ${values.join(',')}
             ON CONFLICT(day_key,feature) DO UPDATE SET
             sent_bytes=vitot_transfer_metrics.sent_bytes+EXCLUDED.sent_bytes,
             received_bytes=vitot_transfer_metrics.received_bytes+EXCLUDED.received_bytes,
             queries=vitot_transfer_metrics.queries+EXCLUDED.queries,
             errors=vitot_transfer_metrics.errors+EXCLUDED.errors,
             duration_ms=vitot_transfer_metrics.duration_ms+EXCLUDED.duration_ms,
-            updated_ms=EXCLUDED.updated_ms`,
-            [r.day, r.feature, r.sent, r.received, r.queries, r.errors, r.ms, Date.now()]);
+            updated_ms=EXCLUDED.updated_ms`, params);
+          metricsDone106 = i + part.length;
         }
-      } catch { mine.forEach(r => neonRequeue(r)); }
+      } catch { neonMetricsTableReady106.delete(dept);
+        mine.slice(metricsDone106).forEach(r => neonRequeue(r)); }
     }
   } finally { neonFlushBusy = false; }
 }
@@ -4238,7 +4253,8 @@ async function neonHrDatasets(c, selected, wantedKeys) {
       const colKey=(c.id||'')+'|'+t.schema+'.'+t.table;
       let cols=(prep105.get(sc) || {}).cols
         || (neonSchemaColsCache.get(colKey)||{}).cols;
-      if(!cols||Date.now()-neonSchemaColsCache.get(colKey).at>86400000){
+      const colsHit106=neonSchemaColsCache.get(colKey);
+      if(!cols||!colsHit106||Date.now()-colsHit106.at>86400000){
         cols = await neonQuery(c,
           'SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 ORDER BY ordinal_position',
           [t.schema, t.table], t.db || undefined);
@@ -4664,7 +4680,7 @@ async function neonDeptRows(c, items, dept) {
       const colsHit = neonSchemaColsCache.get(colsKey);
       let cols = (prep105.get(sc) || {}).cols;
       if (!cols && colsHit && Date.now() - colsHit.at <= 86400000) cols = colsHit.cols;
-      else {
+      else if (!cols) { /* v106: có cột đệm prep105 thì dùng luôn, không hỏi information_schema lại mỗi lượt */
         cols = await neonQuery(c,
           'SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 ORDER BY ordinal_position',
           [t.schema, t.table], t.db || undefined);
@@ -4897,6 +4913,7 @@ const dataRefreshInflight = new Map();
    Chỉ lượt đầu chưa từng có đệm mới phải chờ nguồn. */
 const dataRefreshLastAt = new Map();
 const dataForceGate105 = new Map(); /* v105 cổng force theo Neon */
+const dataRefreshPending106 = new Map(); /* v106 gộp khóa chờ cổng */
 function scheduleDataRefresh(c, wantedKeys, userDept) {
   /* v2.221226.40: làm tươi nền chỉ trong khung vận hành 08:00–21:00.
      Timer hẹn trước 21:00 mà cháy sau 21:00 cũng dừng tại đây;
@@ -4907,6 +4924,11 @@ function scheduleDataRefresh(c, wantedKeys, userDept) {
      kéo lặp cùng bảng. Dataset tổng hợp chậm tối đa một nhịp cổng;
      endpoint vận hành realtime không đi đường này. */
   const k = c.id;
+  const pend106 = dataRefreshPending106.get(k)
+    || { keys:new Set(), userDept };
+  (wantedKeys || []).forEach(x => pend106.keys.add(x));
+  pend106.userDept = userDept;
+  dataRefreshPending106.set(k, pend106);
   if (dataRefreshInflight.has(k)) return;
   /* v39: gộp làm tươi nền tối thiểu 90s/cổng+cụm khóa. */
   const wait39 = 180000 - (Date.now() - (dataRefreshLastAt.get(k) || 0)); /* v39 gộp 180s */
@@ -4914,7 +4936,9 @@ function scheduleDataRefresh(c, wantedKeys, userDept) {
     if (!dataRefreshInflight.has(k + '|timer')) {
       const timer = setTimeout(() => {
         dataRefreshInflight.delete(k + '|timer');
-        scheduleDataRefresh(c, wantedKeys, userDept);
+        const pend = dataRefreshPending106.get(k);
+        scheduleDataRefresh(c, pend ? [...pend.keys] : wantedKeys,
+          pend ? pend.userDept : userDept);
       }, wait39);
       if (timer.unref) timer.unref();
       dataRefreshInflight.set(k + '|timer', timer);
@@ -4922,8 +4946,10 @@ function scheduleDataRefresh(c, wantedKeys, userDept) {
     return;
   }
   dataRefreshLastAt.set(k, Date.now());
+  const keys106 = [...(dataRefreshPending106.get(k) || {keys:new Set(wantedKeys)}).keys];
+  dataRefreshPending106.delete(k);
   const p = Promise.resolve()
-    .then(() => collectOneConnectionInner(c, wantedKeys, true, userDept))
+    .then(() => collectOneConnectionInner(c, keys106, true, userDept))
     .catch(() => null)
     .finally(() => { if (dataRefreshInflight.get(k) === p) dataRefreshInflight.delete(k); });
   dataRefreshInflight.set(k, p);
@@ -4953,8 +4979,8 @@ function canonicalNeonKeys(c, wantedKeys) {
 function collectOneConnection(c, wantedKeys, force, userDept) {
   /* v2.201226.13: nhieu nguoi/mo man dong thoi cung cum khoa chi
      keo Neon/POS mot luot dung chung, khong keo trung tung nguoi. */
-  const k = c.id + '|' + wantedKeys.slice().sort().join(',')
-    + '|' + (c.updatedAt || '') + '|' + bangkokParts().dateKey;
+  const k = c.id + '|' + canonicalNeonKeys(c, wantedKeys).slice().sort().join(',')
+    + '|' + (c.updatedAt || '') + '|' + bangkokParts().dateKey; /* v106 khóa chuẩn hóa */
   const flying = collectInflight.get(k);
   if (flying) return flying;
   const p = collectOneConnectionInner(c, wantedKeys, force, userDept)
@@ -5821,7 +5847,14 @@ async function handleWorkflow(req,res,url){
   let data; try{data=connLoad();}catch{return sendJson(req,res,500,{error:'Kho dữ liệu chưa mở được.'});}
   const w=wfState(data);
   if(normalizeCurrentLeaves(w))connSave();
-  if(req.method==='GET')return sendJson(req,res,200,wfPublic(w,user,data));
+  if(req.method==='GET'){
+    /* v106: màn Đóng góp chỉ lấy improvements, không kéo workflow full. */
+    if(url.searchParams.get('part')==='improvements'){
+      const pub=wfPublic(w,user,data);
+      return sendJson(req,res,200,{ok:true,improvements:pub.improvements||[]});
+    }
+    return sendJson(req,res,200,wfPublic(w,user,data));
+  }
   if(req.method!=='POST')return sendJson(req,res,405,{error:'Method not allowed'});
   let body; try{body=await readBody(req, 256 * 1024);}catch(e){return sendJson(req,res,400,{error:e.message});}
   const act=String(body.action||'');
@@ -8035,7 +8068,7 @@ async function handleConnections(req, res, url) {
       }
     }
     if (neonChanged) await connSaveAndWait().catch(() => {});
-    clearDataCache(); /* v21: cổng đổi -> bỏ đệm dữ liệu cũ */
+    if (neonChanged) clearDataCache(); /* v106: không đổi cổng thì giữ đệm */
     // Cổng cũ đã tick shop nhưng lỗi HTTP 400 do GET MCP: tự đồng bộ lại
     // đúng shop đã chọn một lần, Admin không phải tick lại.
     for (const conn of data.connections) {

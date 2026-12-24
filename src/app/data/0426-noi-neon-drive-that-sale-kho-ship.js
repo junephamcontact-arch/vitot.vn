@@ -850,7 +850,7 @@
   window.vitotOpenShipProofPhoto=openShipProofPhoto;
 
   /* ---------- SHIP: Ví tiền đọc Neon Ship, Ảnh bill trên máy ---------- */
-  var walletAt=0,billAt=0;
+  var walletAt=0,billAt=0,walletFlight106=false,walletForceAt106=0,walletTimer106=null;
   function walletTime101(iso){
     var t=Date.parse(iso||"");if(!isFinite(t))return "";
     try{return new Intl.DateTimeFormat("vi-VN",{timeZone:"Asia/Bangkok",
@@ -867,12 +867,21 @@
     var wantWallet=which?which==="wallet":(onWallet||(!onBill&&force));
     var wantBill=which?which==="bill":(onBill||(!onWallet&&force));
     var now=Date.now();
+    /* v106: delta kết thúc dồn dập chỉ force Ví một lượt/15 giây,
+       lượt sau hẹn gộp; đang bay không gọi trùng hai ngày. */
+    if(wantWallet&&force&&state.screen!=="tien-cua-toi"
+        &&(walletFlight106||now-walletForceAt106<15000)){
+      if(!walletTimer106)walletTimer106=setTimeout(function(){
+        walletTimer106=null;loadShipWalletBills(true,"wallet");},15000);
+      wantWallet=false;
+    }
+    if(wantWallet&&force)walletForceAt106=now;
     if(wantWallet&&!force&&now-walletAt<120000)wantWallet=false;
     if(wantBill&&!force&&now-billAt<120000)wantBill=false;
     if(!wantWallet&&!wantBill)return;
     if(wantWallet)walletAt=now;
     if(wantBill)billAt=now;
-    if(wantWallet)Promise.all([
+    if(wantWallet){walletFlight106=true;Promise.all([
       api("/api/legacy/ship-pos/my-today?day=today").catch(function(){return null;}),
       api("/api/legacy/ship-pos/my-today?day=yesterday").catch(function(){return null;})
     ]).then(function(parts){
@@ -926,7 +935,7 @@
       });
       state.orders=keep.concat(done);
       if(state.screen==="tien-cua-toi")render();
-    }).catch(function(){});
+    }).catch(function(){}).then(function(){walletFlight106=false;});}
     if(wantBill)loadLocalShipPhotos();
   }
   window.vitotLoadShipWalletBills101=loadShipWalletBills;

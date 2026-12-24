@@ -726,6 +726,7 @@ function neonTrack(dept, sent, received, ms, error) {
   } catch {}
 }
 let neonFlushBusy = false;
+const neonMetricsTableReady106 = new Set(); /* v106 */
 async function neonFlushMetrics() {
   if (neonFlushBusy || !neonBuckets.size) return;
   neonFlushBusy = true;
@@ -744,27 +745,37 @@ async function neonFlushMetrics() {
         });
         continue;
       }
+      let metricsDone106 = 0;
       try {
-        await dbQuery(`CREATE TABLE IF NOT EXISTS vitot_transfer_metrics (
-          day_key text NOT NULL, feature text NOT NULL,
-          sent_bytes bigint NOT NULL DEFAULT 0, received_bytes bigint NOT NULL DEFAULT 0,
-          queries bigint NOT NULL DEFAULT 0, errors bigint NOT NULL DEFAULT 0,
-          duration_ms bigint NOT NULL DEFAULT 0, updated_ms bigint NOT NULL DEFAULT 0,
-          PRIMARY KEY(day_key, feature))`, [], dept);
-        for (const r of mine) {
+        if (!neonMetricsTableReady106.has(dept)) {
+          await dbQuery(`CREATE TABLE IF NOT EXISTS vitot_transfer_metrics (
+            day_key text NOT NULL, feature text NOT NULL,
+            sent_bytes bigint NOT NULL DEFAULT 0, received_bytes bigint NOT NULL DEFAULT 0,
+            queries bigint NOT NULL DEFAULT 0, errors bigint NOT NULL DEFAULT 0,
+            duration_ms bigint NOT NULL DEFAULT 0, updated_ms bigint NOT NULL DEFAULT 0,
+            PRIMARY KEY(day_key, feature))`, [], dept);
+          neonMetricsTableReady106.add(dept);
+        }
+        for (let i = 0; i < mine.length; i += 100) {
+          const part = mine.slice(i, i + 100), params = [], now106 = Date.now();
+          const values = part.map(r => { const b = params.length;
+            params.push(r.day, r.feature, r.sent, r.received, r.queries,
+              r.errors, r.ms, now106);
+            return '(' + Array.from({length:8},(_,k)=>'$'+(b+k+1)).join(',') + ')'; });
           await dbQuery(`INSERT INTO vitot_transfer_metrics
             (day_key,feature,sent_bytes,received_bytes,queries,errors,duration_ms,updated_ms)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+            VALUES ${values.join(',')}
             ON CONFLICT(day_key,feature) DO UPDATE SET
             sent_bytes=vitot_transfer_metrics.sent_bytes+EXCLUDED.sent_bytes,
             received_bytes=vitot_transfer_metrics.received_bytes+EXCLUDED.received_bytes,
             queries=vitot_transfer_metrics.queries+EXCLUDED.queries,
             errors=vitot_transfer_metrics.errors+EXCLUDED.errors,
             duration_ms=vitot_transfer_metrics.duration_ms+EXCLUDED.duration_ms,
-            updated_ms=EXCLUDED.updated_ms`,
-            [r.day, r.feature, r.sent, r.received, r.queries, r.errors, r.ms, Date.now()], dept);
+            updated_ms=EXCLUDED.updated_ms`, params, dept);
+          metricsDone106 = i + part.length;
         }
-      } catch (e) {
+      } catch (e) { neonMetricsTableReady106.delete(dept);
+        mine.splice(0, metricsDone106);
         mine.forEach(r => { const k=r.day+'|'+r.dept+'|'+r.feature; const cur=neonBuckets.get(k); if(cur){cur.sent+=r.sent;cur.received+=r.received;cur.queries+=r.queries;cur.errors+=r.errors;cur.ms+=r.ms;} else neonBuckets.set(k,r); });
       }
     }
@@ -26041,11 +26052,31 @@ async function hrmBootstrap(u, requestedTest) {
     alerts4:phase4.alerts,
     requestTypes:Object.entries(HRM_REQUEST_TYPES).map(([key,label]) => ({key,label})) };
 }
+/* v106: HRM bootstrap kéo nhiều bảng Neon Nhân viên; nhiều máy
+   Admin/HCNS mở cùng lúc dùng chung đệm 10 giây theo đúng người/
+   quyền/ngày + gộp lượt đang bay. POST HRM xóa đệm sau khi xong
+   nên số sau thao tác vẫn tươi; payload/chức năng không đổi. */
+const hrmBootstrapCache106 = new Map();
+async function hrmBootstrapCached106(u, requestedTest) {
+  const key = JSON.stringify([u && u.id, u && u.dept, u && u.role,
+    u && u.boPhan, !!requestedTest, todayKey()]);
+  const hit = hrmBootstrapCache106.get(key);
+  if (hit && Date.now() - hit.at < 10000) return hit.job;
+  const job = hrmBootstrap(u, requestedTest);
+  hrmBootstrapCache106.set(key, { at:Date.now(), job });
+  try { return await job; }
+  catch (e) { if ((hrmBootstrapCache106.get(key) || {}).job === job)
+    hrmBootstrapCache106.delete(key); throw e; }
+}
 async function hrmHandle(req, res, url, user, method) {
+  try { return await hrmHandleInner106(req, res, url, user, method); }
+  finally { if (method !== 'GET') hrmBootstrapCache106.clear(); }
+}
+async function hrmHandleInner106(req, res, url, user, method) {
   try {
     await hrmEnsureSchema();
     if (method === 'GET') {
-      return send(res, 200, await hrmBootstrap(user, url.searchParams.get('test') === '1'));
+      return send(res, 200, await hrmBootstrapCached106(user, url.searchParams.get('test') === '1'));
     }
     const b = await readBody(req);
     const action = hrmClean(b.action, 60);

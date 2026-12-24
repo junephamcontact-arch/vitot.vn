@@ -67,8 +67,8 @@
        đang Kho/cân giữ tươi ngay cho chuông/thẻ. Chưa có summary
        thì vẫn nạp lần đầu ở mọi màn liên quan. */
     if(summary&&Date.now()-loadedAt<15000
-        &&(!force||!hotScreen()))
-      return Promise.resolve(summary);
+        &&(!force||!hotScreen()||Date.now()-loadedAt<5000))
+      return Promise.resolve(summary); /* v106 delta cân dồn dập: summary nóng vẫn gộp 5 giây */
     if(!window.vitotApiFetch)return Promise.resolve(counts());
     if(!(document.body&&document.body.classList.contains("authed")))
       return Promise.resolve(counts());

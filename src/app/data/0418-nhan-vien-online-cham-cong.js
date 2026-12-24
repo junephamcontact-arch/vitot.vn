@@ -76,7 +76,7 @@
     /* v56: màn đang mở chỉ kéo tối đa 8 giây/lượt bất kể
        realtime (payload nhỏ, không Neon) — trước đây giãn 25s
        nên nhân viên vừa vào/ra hiện chậm, June tưởng không hiện. */
-    if(!force&&now-lastFetch<8000)return;
+    if(!force&&now-lastFetch<15000)return; /* v106 màn online 15 giây */
     lastFetch=now; presenceState.loading=true;
     apiJson("/api/auth/presence").then(function(j){
       if(!j||!Array.isArray(j.users))throw new Error("Chưa tải được trạng thái online");

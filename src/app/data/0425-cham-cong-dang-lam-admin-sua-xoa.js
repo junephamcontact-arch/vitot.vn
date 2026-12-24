@@ -584,6 +584,6 @@
     lastWorkingPoll=Date.now();
     loadWorking(true);
   },20000);
-  if(window.vitotWhenAuthed)
-    window.vitotWhenAuthed(function(){ loadWorking(false); });
+  /* v106: không kéo working-now lúc đăng nhập; bảng chấm công
+     vẽ ra tự gọi loadWorking (workingRows), poll chỉ khi bảng hiện. */
 })();

@@ -28,7 +28,7 @@
   function loadItems(){
     if(loading||!window.vitotApiFetch)return;
     loading=true;
-    window.vitotApiFetch("/api/workflow").then(function(j){
+    window.vitotApiFetch("/api/workflow?part=improvements").then(function(j){
       if(j&&Array.isArray(j.improvements))items=j.improvements;
       else if(items===null)items=[];
       loading=false;

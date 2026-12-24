@@ -63,7 +63,11 @@
   };
   function vitotApiFetchOnce(path,body,opts){
     opts=opts||{};
-    var timeout=opts.timeout||20000, tries=body?1:2;
+    var timeout=opts.timeout||20000;
+    /* v106: GET nặng lỗi không tự retry nhân đôi lượt đọc lớn;
+       endpoint nhỏ giữ retry một lần như cũ. */
+    var heavy106=/^\/api\/(data|workflow)(\?|$)|^\/api\/legacy\/(hrm|kho\/(inventory|slips)|ship-pos\/(ship-history|my-today)|vandon\/(detail|overview))/.test(path);
+    var tries=body||heavy106?1:2;
     function once(n){
       var ctl=(typeof AbortController!=="undefined")?new AbortController():null;
       var timer=ctl?setTimeout(function(){ctl.abort();},timeout):null;

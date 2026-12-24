@@ -209,7 +209,9 @@
       jobs.push(window.vitotApiFetch("/api/legacy/att/staff-shifts"+dept)
         .then(function(j){applyShifts(j&&j.rows);})
         .catch(function(){}));
-    if(["sale","admin","giamdoc","quantri","hcns"].indexOf(state.dept)>=0
+    /* v106: HCNS boot không kéo Sale schedule/OT chéo Neon Sale;
+       delta/thao tác lịch vẫn gọi vitotReloadSaleStandard. */
+    if(["sale","admin","giamdoc","quantri"].indexOf(state.dept)>=0
         ||u.dept==="sale"){
       jobs.push(window.vitotApiFetch("/api/legacy/sale?part=schedule")
         .then(applySchedule).catch(function(){}));

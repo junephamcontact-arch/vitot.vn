@@ -162,8 +162,19 @@
     clearTimeout(timer);
     timer=setTimeout(function(){ paintUnits(); cleanupMin(); },30);
   }).observe(document.documentElement,{childList:true,subtree:true});
-  document.addEventListener("DOMContentLoaded",function(){
-    paintUnits(); cleanupMin(); loadConfig(false);
-  });
-  setTimeout(function(){ paintUnits(); cleanupMin(); loadConfig(false); },800);
+  /* v106: cấu hình Kho chỉ nạp lúc boot cho Kho/Admin/Giám đốc/
+     Quản trị; bộ phận khác mở màn Kho/Cài đặt nghiệp vụ mới nạp
+     qua vitotLoadKhoConfig như cũ, không kéo Neon Kho chéo. */
+  function bootConfig106(){
+    paintUnits(); cleanupMin();
+    var u=window.VITOT_AUTH_USER||{};
+    var d=String(u.dept||(typeof state!=="undefined"&&state.dept)||"");
+    if(["kho","admin","giamdoc","quantri"].indexOf(d)>=0
+        ||(typeof state!=="undefined"
+          &&["kho","admin","giamdoc","quantri"].indexOf(state.dept)>=0))
+      loadConfig(false);
+  }
+  document.addEventListener("DOMContentLoaded",bootConfig106);
+  setTimeout(bootConfig106,800);
+  if(window.vitotWhenAuthed)window.vitotWhenAuthed(bootConfig106);
 })();

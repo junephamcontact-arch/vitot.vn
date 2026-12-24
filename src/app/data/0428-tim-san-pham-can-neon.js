@@ -39,7 +39,7 @@
   function search(q,input){
     if(!authed())return;
     var ck=String(q||"").trim().toLowerCase();
-    if(cache[ck]&&Date.now()-cache[ck]<20000){
+    if(cache[ck]&&Date.now()-cache[ck]<300000){ /* v106 cache tìm sản phẩm 5 phút */
       if(input&&document.contains(input)
           &&typeof comboRenderMenu==="function"){
         var c0=input.closest("[data-prod-combo]");
@@ -76,8 +76,8 @@
     if(u.dept!=="sale"&&state.dept!=="sale")return;
     preloaded=true;search("",null);
   }
-  if(window.vitotWhenAuthed)window.vitotWhenAuthed(preload);
-  setTimeout(preload,1500);
+  /* v106: không preload sản phẩm cân lúc Sale đăng nhập; chạm ô
+     tìm sản phẩm (focusin) mới nạp hai nguồn như cũ. */
   document.addEventListener("input",function(e){
     var input=e.target;
     if(!input||!input.classList
