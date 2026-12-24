@@ -72,7 +72,8 @@ for(const needle of ['cập nhật im lặng tuyệt','/api/version','vt-pending
 for(const banned of ['show("update"','Đang cập nhật ','Đã cập nhật "+snap']){
   if(loadJs.includes(banned)){console.error('Lớp cập nhật còn UI chắn màn',banned);errors++;}
 }
-const serverJs=fs.readFileSync(path.join(root,'server.js'),'utf8');
+const serverJs=fs.readFileSync(path.join(root,'server.js'),'utf8')
+  + ['admin','quantri','hcns','shopee'].map(m=>fs.readFileSync(path.join(root,'backend/modules',m,'handlers.js'),'utf8')).join('\n'); /* handler root đã chuyển vào module 24/12/2026 */
 if(!serverJs.includes("version: APP_VERSION")){console.error('healthz chưa trả version để nhận bản mới');errors++;}
 for(const needle of ['syncPancakeSelectedShops','shop_id: shopId','pos_order','pos_product','autoSyncAttempted']){
   if(!serverJs.includes(needle)){console.error('Đồng bộ shop đã chọn thiếu',needle);errors++;}

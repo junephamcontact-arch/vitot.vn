@@ -16,7 +16,7 @@ function loadHandlers() {
     if (!Array.isArray(h.ROUTES) || typeof h.createHandlers !== 'function' || !Array.isArray(h.LEGACY_ENDPOINTS))
       throw new Error('Handler contract thiếu ở module ' + id);
     for (const r of h.ROUTES) {
-      const key = (r.method || '*') + ' ' + String(r.path);
+      const key = r.id + ' ' + (r.method || '*') + ' ' + String(r.path); /* route emergency trùng method+path route thường, id phân biệt */
       if (seen.has(key)) throw new Error('Route handler trích trùng: ' + key);
       seen.add(key);
     }

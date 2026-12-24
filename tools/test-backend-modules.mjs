@@ -222,9 +222,13 @@ await (async () => {
   assert.equal(Object.keys(backend.handlers).length, 13);
   assert.deepEqual(backend.legacyEndpoints.ship, ['/api/ship-pos/orders','/api/ship-pos/my-today','/api/ship-pos/my-stats','/api/ship-pos/cod-recon']);
   assert.deepEqual(backend.legacyEndpoints['ketoan-th'], ['/api/admin/profit','/api/dashboard']);
-  const extracted = Object.values(backend.handlers).flatMap(h => h.ROUTES.map(r => (r.method || '*') + ' ' + String(r.path)));
+  const extracted = Object.values(backend.handlers).flatMap(h => h.ROUTES.map(r => r.id + ' ' + (r.method || '*') + ' ' + String(r.path)));
   assert.equal(new Set(extracted).size, extracted.length);
-  assert.equal(extracted.length, 39); /* 10 route cũ + 29 handler Ship/Vận đơn thật 24/12/2026 */
+  assert.equal(extracted.length, 296); /* 39 route tới Ship/Vận đơn + 255 handler legacy 11 module + 2 Shopee schedule root 24/12/2026 */
+  assert.deepEqual(Object.fromEntries(Object.entries(backend.handlers).map(([k,h])=>[k,h.ROUTES.length])),
+    { giamdoc:2, mkt:7, shopee:2, quantri:16, thungan:4, ketoan:4, 'ketoan-th':1, vandon:12, sale:26, hcns:37, kho:74, ship:20, admin:91 });
+  for (const m of ['admin','hcns','quantri','sale','mkt','shopee','kho','thungan','ketoan','ketoan-th','giamdoc'])
+    assert.ok(backend.handlers[m].ROUTES.length > 0, m + ' có handler thật');
   // Admin 410 pre-auth + POS metrics gate
   backend.handlers.admin.dbMigrationClosedHandler({ send }, { res: {} });
   assert.equal(sent.at(-1).status, 410);

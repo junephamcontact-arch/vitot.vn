@@ -209,3 +209,35 @@ claim/assign/confirm. Chi tiết/trạng thái từng module/rollback:
 - Checkpoint/rollback: `/tmp/vitot-ship-vandon-checkpoint/` + SHA256.txt.
 - Kiểm thử: harness 27 PASS (39 route trích), check 541 file/13 bộ
   phận, build 200 lượt màn. Chưa push/deploy, chưa nghiệm thu máy thật.
+
+## Tách toàn bộ handler legacy 11 module còn lại (24/12/2026, local chưa push)
+
+- 255 handler route trong legacy `api()` trích nguyên văn sang
+  `backend/modules/<module>/handlers.js` từng module một (checkpoint
+  `/tmp/vitot-legacy11-checkpoint/` + SHA256.txt, check/build sau mỗi
+  module): Admin 89, Kho 73, HCNS 36, Sale 24, Quản trị 15, MKT Ads 7,
+  Thu ngân 4, Kế toán nội bộ 4, Giám đốc 2, Kế toán tổng hợp 1
+  (cộng route đã trích trước: Admin 91, Kho 74, HCNS 37, Sale 26,
+  Quản trị 16). Legacy `api()` còn 0 route chưa trích, chỉ dispatch
+  tại đúng vị trí/thứ tự gate cũ, dependency tiêm từ legacy.
+- HRM `hrmHandle/hrmHandleInner106` (1.690 dòng) chuyển vào HCNS
+  handlers; root handler `handleAuth/handleSystemSettings/handleData/
+  handleConnections` vào Admin, `handleWorkflow/handleActions/
+  handleRuntimePolicy/handleAdminActivity` vào Quản trị,
+  `handleSchedulePolicy` vào HCNS; 2 route Shopee schedule trích từ
+  handleConnections sang Shopee handlers. Tổng registry 296 route.
+- Legacy `backend/app-cu/server.js` 37.395 → 28.521 dòng, root
+  `server.js` 9.059 → 6.523 dòng. Helper dùng chung (state, Neon/POS
+  reader/writer, cache) còn ở legacy/root làm dependency tiêm —
+  chưa gỡ `app-cu`, chưa xóa 305 đường dẫn cũ GitHub (công cụ
+  push-files không xóa file).
+- Giữ nguyên API/database/giao diện/chức năng, Ship/Vận đơn giữ
+  nghiệp vụ. Không thêm polling/delta/query: dispatch chỉ tạo object
+  deps nhỏ mỗi request, ước tính truyền Neon tăng 0 MB/ngày; chặn
+  tải toàn bộ/đọc lặp/kéo chéo Neon giữ nguyên cơ chế delta/đệm cũ.
+- Kiểm thử: harness 27 PASS (296 route, số route từng module),
+  check 541 file/13 bộ phận, build 200 lượt màn, smoke local
+  secondary version/healthz/root 200/404. Chưa push/deploy, chưa
+  nghiệm thu PIN/ghi POS-Neon/máy thật PC/Mobile/Tablet.
+- Rollback: khôi phục checkpoint `/tmp/vitot-legacy11-checkpoint/`
+  (server.js, backend/, docs, tools), không migration dữ liệu.

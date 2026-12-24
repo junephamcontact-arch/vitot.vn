@@ -173,6 +173,11 @@ const quantriHandlers = require('../modules/quantri/handlers');
 const saleHandlers = require('../modules/sale/handlers');
 const shipHandlers = require('../modules/ship/handlers');
 const vandonHandlers = require('../modules/vandon/handlers');
+const ketoanHandlers = require('../modules/ketoan/handlers');
+const thunganHandlers = require('../modules/thungan/handlers');
+const mktHandlers = require('../modules/mkt/handlers');
+const ketoanThHandlers = require('../modules/ketoan-th/handlers');
+const giamdocHandlers = require('../modules/giamdoc/handlers');
 
 const { warehouseSummary } = createKetoanthDomain({ warehouseEntries });
 
@@ -24962,1700 +24967,7 @@ async function hrmBootstrapCached106(u, requestedTest) {
   catch (e) { if ((hrmBootstrapCache106.get(key) || {}).job === job)
     hrmBootstrapCache106.delete(key); throw e; }
 }
-async function hrmHandle(req, res, url, user, method) {
-  try { return await hrmHandleInner106(req, res, url, user, method); }
-  finally { if (method !== 'GET') hrmBootstrapCache106.clear(); }
-}
-async function hrmHandleInner106(req, res, url, user, method) {
-  try {
-    await hrmEnsureSchema();
-    if (method === 'GET') {
-      return send(res, 200, await hrmBootstrapCached106(user, url.searchParams.get('test') === '1'));
-    }
-    const b = await readBody(req);
-    const action = hrmClean(b.action, 60);
-    const isTest = hrmTestScope(user, b.test === true);
-    const role = hrmRoleOf(user);
-    const people = await hrmStaffRows(isTest);
-    const findStaff = id => people.find(x => String(x.id) === String(id || ''))
-      || people.find(x => x.employeeCode && x.employeeCode === String(id || ''));
-    if (action === 'seed-test') {
-      if (!['system_admin','hr_admin'].includes(role)) return send(res,403,{error:'Chỉ Admin/HCNS quản trị tạo dữ liệu TEST.'});
-      const existing = await hrmStaffRows(true);
-      if (!existing.some(x => x.name === 'TEST Nguyễn Anh Thư')) {
-        const mx = await dbQuery('SELECT COALESCE(MAX(row_no),1) AS m FROM staff', null, 'nhan_vien');
-        const rowNo = (Number(mx.rows[0].m) || 1) + 1;
-        await dbQuery(`INSERT INTO staff (row_no,legacy_id,full_name,dept,role,pin,status,employee_code,attendance_code,is_test)
-          VALUES ($1,$2,'TEST Nguyễn Anh Thư','HCNS','TEST','','Đã nghỉ','TEST-NAT','TEST-NAT',true)
-          ON CONFLICT (legacy_id) DO NOTHING`, [rowNo,'test-nguyen-anh-thu'], 'nhan_vien');
-      }
-      await hrmAudit(req,user,'Tạo dữ liệu TEST','staff','TEST-NAT','test-nguyen-anh-thu',{},{name:'TEST Nguyễn Anh Thư'},'TEST tách dữ liệu thật, không cấp PIN đăng nhập',true);
-      return send(res,200,{ok:true,test:true,message:'Đã có hồ sơ TEST Nguyễn Anh Thư tách dữ liệu thật.'});
-    }
-    if (action === 'profile-update') {
-      const target = findStaff(b.staffId || user.id);
-      if (!target) return send(res,404,{error:'Không tìm thấy hồ sơ nhân viên.'});
-      const direct = hrmCanManage(user);
-      if (!direct && String(target.id) !== String(user.id))
-        return send(res,403,{error:'Nhân viên chỉ đề xuất sửa hồ sơ của mình.'});
-      const payload = {};
-      for (const k of ['phone','dob','address','gmail','emergencyName','emergencyPhone','emergencyRelation','bankName','bankAccount','bankHolder','photoUrl','documentUrl'])
-        if (b[k] != null) payload[k] = hrmClean(b[k], k === 'address' ? 300 : 160);
-      if (direct) {
-        const fake = { type:'profile_change', staff_id:target.id, payload, is_test:isTest, code:'HRM-PROFILE', reason:hrmClean(b.reason,300) };
-        await hrmApplyApproved(req,user,fake);
-        await hrmAudit(req,user,'Sửa hồ sơ gốc','staff',target.employeeCode,target.id,{},Object.keys(payload),b.reason,isTest);
-        return send(res,200,{ok:true,applied:['Cập nhật hồ sơ gốc']});
-      }
-      b.type = 'profile_change'; b.payload = payload; b.staffId = target.id;
-      b.reason = b.reason || 'Đề xuất cập nhật hồ sơ cá nhân';
-    }
-    if (action === 'request-create' || action === 'profile-update') {
-      const target = findStaff(b.staffId || user.id);
-      if (!target) return send(res,404,{error:'Không tìm thấy nhân viên gửi đơn.'});
-      if (String(target.id) !== String(user.id) && !hrmCanManage(user)
-          && !(role === 'manager' && target.dept === user.dept))
-        return send(res,403,{error:'Chỉ gửi đơn cho mình; quản lí gửi hộ đúng bộ phận, HCNS/Admin gửi hộ toàn công ty.'});
-      const type = hrmClean(b.type,40);
-      if (!HRM_REQUEST_TYPES[type]) return send(res,400,{error:'Loại đơn chưa hỗ trợ.'});
-      const from = hrmDate(b.from || b.date || todayKey());
-      const to = hrmDate(b.to || b.from || b.date || from);
-      if (!from || !to || to < from) return send(res,400,{error:'Thời gian đơn chưa đúng.'});
-      const days = HRM_LEAVE_TYPES.includes(type) ? (Number(b.days) || hrmDays(from,to)) : 0;
-      if (type === 'leave_paid') {
-        const bal = (await hrmLeaveBalances(isTest,target.id,Number(from.slice(0,4))))[0];
-        if (bal && bal.available < days)
-          return send(res,409,{error:`Phép còn khả dụng ${bal.available} ngày, đơn xin ${days} ngày. HCNS cấp/điều chỉnh phép trước.`});
-      }
-      const flow = hrmApprovalFlow(type,days);
-      const code = 'HRM-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2,5).toUpperCase();
-      const idem = hrmClean(b.idempotencyKey,120);
-      const ins = await dbQuery(`INSERT INTO hrm_requests
-          (code,type,staff_id,employee_code,staff_name,dept,bo_phan,target_staff_id,target_name,
-           from_date,to_date,days,hours,reason,payload,status,current_step,approver_role,
-           idempotency_key,is_test,created_by,created_at,updated_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,'pending',0,$16,$17,$18,$19,$20,$20)
-        ON CONFLICT (idempotency_key) WHERE idempotency_key <> '' DO UPDATE SET updated_at=hrm_requests.updated_at
-        RETURNING *`,
-        [code,type,target.id,target.employeeCode,target.name,target.dept,target.boPhan,
-         hrmClean(b.targetStaffId,80),hrmClean(b.targetName,120),from,to,days,Number(b.hours)||0,
-         hrmClean(b.reason,500),JSON.stringify(b.payload || {}),flow[0],idem,isTest,user.name,nowFull()], 'nhan_vien');
-      const row = ins.rows[0];
-      await dbQuery(`INSERT INTO hrm_request_events (request_id,actor,actor_role,action,detail,after,at_text)
-        VALUES ($1,$2,$3,'created',$4,$5::jsonb,$6)`,
-        [row.id,user.name,role,HRM_REQUEST_TYPES[type],JSON.stringify({flow}),nowFull()], 'nhan_vien');
-      await hrmAudit(req,user,'Tạo đơn','request',row.code,target.id,{},{type,from,to,days,flow},b.reason,isTest);
-      if (!isTest) {
-        const approvers = state.staff.filter(s => s.active && !hrmIsTestStaff(s) && (
-          flow[0] === 'manager' ? canSuperviseWorkDeptU(s,target.dept)
-          : flow[0] === 'hr' ? s.dept === 'hcns' : isDirector(s))).map(s => s.name);
-        await attNotify(approvers,user.name,`Đơn ${HRM_REQUEST_TYPES[type]} ${row.code} của ${target.name} chờ duyệt.`);
-      }
-      return send(res,200,{ok:true,request:{id:Number(row.id),code:row.code,status:row.status,approverRole:row.approver_role}});
-    }
-    if (action === 'request-decide') {
-      const r = await dbQuery('SELECT * FROM hrm_requests WHERE id=$1 AND is_test=$2', [Number(b.id)||0,isTest], 'nhan_vien');
-      const row = r.rows[0];
-      if (!row) return send(res,404,{error:'Không tìm thấy đơn.'});
-      if (!hrmCanDecide(user,row)) return send(res,403,{error:'Đơn đang chờ đúng vai trò duyệt; người gửi không tự duyệt.'});
-      const approve = b.approve === true;
-      const reason = hrmClean(b.reason,500);
-      if (!approve && !reason) return send(res,400,{error:'Từ chối đơn cần ghi lý do.'});
-      const flow = hrmApprovalFlow(row.type,Number(row.days)||0);
-      const step = Number(row.current_step) || 0;
-      let status = approve ? 'pending' : 'rejected', nextStep = step, nextRole = row.approver_role, applied = [];
-      if (approve && step >= flow.length - 1) status = 'approved';
-      else if (approve) { nextStep = step + 1; nextRole = flow[nextStep]; }
-      const upd = await dbQuery(`UPDATE hrm_requests SET status=$1,current_step=$2,approver_role=$3,
-          decided_by=$4,decided_at=$5,decision_reason=$6,updated_at=$5
-        WHERE id=$7 AND status='pending' AND current_step=$8 RETURNING *`,
-        [status,nextStep,nextRole,user.name,nowFull(),reason,row.id,step], 'nhan_vien');
-      if (!upd.rows.length) return send(res,409,{error:'Đơn vừa được xử lí ở lượt khác, tải lại để xem trạng thái mới.'});
-      const saved = upd.rows[0];
-      if (status === 'approved') {
-        applied = await hrmApplyApproved(req,user,saved);
-        await dbQuery('UPDATE hrm_requests SET applied=$1::jsonb,updated_at=$2 WHERE id=$3',
-          [JSON.stringify(applied),nowFull(),row.id], 'nhan_vien');
-      } else if (!isTest) {
-        await attNotify([row.staff_name],user.name,approve
-          ? `Đơn ${row.code} đã qua bước duyệt, đang chờ ${nextRole === 'director' ? 'Giám đốc' : nextRole === 'hr' ? 'HCNS' : 'quản lí'} duyệt.`
-          : `Đơn ${row.code} đã bị từ chối: ${reason}`);
-      }
-      await dbQuery(`INSERT INTO hrm_request_events (request_id,actor,actor_role,action,detail,before,after,at_text)
-        VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8)`,
-        [row.id,user.name,role,approve?'approved-step':'rejected',reason,
-         JSON.stringify({step,role:row.approver_role}),JSON.stringify({status,nextStep,nextRole,applied}),nowFull()], 'nhan_vien');
-      await hrmAudit(req,user,approve?'Duyệt đơn':'Từ chối đơn','request',row.code,row.staff_id,
-        {status:row.status,step},{status,nextStep,applied},reason,isTest);
-      return send(res,200,{ok:true,status,applied,nextApproverRole:nextRole});
-    }
-    if (action === 'request-cancel') {
-      const r = await dbQuery('SELECT * FROM hrm_requests WHERE id=$1 AND is_test=$2', [Number(b.id)||0,isTest], 'nhan_vien');
-      const row = r.rows[0];
-      if (!row || row.status !== 'pending') return send(res,409,{error:'Chỉ hủy đơn đang chờ duyệt.'});
-      if (String(row.staff_id) !== String(user.id) && !hrmCanManage(user))
-        return send(res,403,{error:'Chỉ người gửi hoặc HCNS hủy đơn chờ duyệt.'});
-      await dbQuery(`UPDATE hrm_requests SET status='cancelled',decided_by=$1,decided_at=$2,decision_reason=$3,updated_at=$2 WHERE id=$4`,
-        [user.name,nowFull(),hrmClean(b.reason,300),row.id], 'nhan_vien');
-      await hrmAudit(req,user,'Hủy đơn chờ duyệt','request',row.code,row.staff_id,{status:'pending'},{status:'cancelled'},b.reason,isTest);
-      return send(res,200,{ok:true,status:'cancelled'});
-    }
-    if (action === 'leave-grant') {
-      if (!hrmCanManage(user)) return send(res,403,{error:'Chỉ HCNS/Admin cấp hoặc điều chỉnh phép.'});
-      const target = findStaff(b.staffId);
-      const days = Number(b.days);
-      if (!target || !Number.isFinite(days) || days === 0) return send(res,400,{error:'Chọn nhân viên và số ngày phép khác 0.'});
-      const kind = days < 0 || b.kind === 'adjust' ? 'adjust' : 'grant';
-      await dbQuery(`INSERT INTO hrm_leave_ledger (staff_id,employee_code,staff_name,year,kind,days,reason,is_test,created_by,created_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [target.id,target.employeeCode,target.name,Number(b.year)||Number(todayKey().slice(0,4)),kind,days,
-         hrmClean(b.reason,300),isTest,user.name,nowFull()], 'nhan_vien');
-      await hrmAudit(req,user,kind==='grant'?'Cấp phép':'Điều chỉnh phép','leave',target.employeeCode,target.id,{},{days,kind},b.reason,isTest);
-      return send(res,200,{ok:true,balance:(await hrmLeaveBalances(isTest,target.id,Number(b.year)||Number(todayKey().slice(0,4))))[0] || null});
-    }
-    if (action === 'shift-save') {
-      if (!hrmCanManage(user)) return send(res,403,{error:'Chỉ HCNS/Admin cấu hình ca.'});
-      const code = hrmClean(b.code,20).toUpperCase();
-      if (!code) return send(res,400,{error:'Chưa nhập mã ca.'});
-      await dbQuery(`INSERT INTO hrm_shifts (code,name,segments,work_form,active,is_test,created_by,created_at,updated_by,updated_at)
-        VALUES ($1,$2,$3::jsonb,$4,true,$5,$6,$7,$6,$7)
-        ON CONFLICT (code,is_test) DO UPDATE SET name=EXCLUDED.name,segments=EXCLUDED.segments,
-          work_form=EXCLUDED.work_form,active=true,updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at`,
-        [code,hrmClean(b.name,80)||code,JSON.stringify(Array.isArray(b.segments)?b.segments:[]),
-         hrmClean(b.workForm,20)||'office',isTest,user.name,nowFull()], 'nhan_vien');
-      await hrmAudit(req,user,'Cấu hình ca','shift',code,'',{},{code,segments:b.segments},b.reason,isTest);
-      return send(res,200,{ok:true});
-    }
-    if (action === 'schedule-assign') {
-      const target = findStaff(b.staffId);
-      const date = hrmDate(b.date);
-      if (!target || !date) return send(res,400,{error:'Chọn nhân viên và ngày xếp lịch.'});
-      if (!hrmCanManage(user) && !(role === 'manager' && target.dept === user.dept))
-        return send(res,403,{error:'Chỉ HCNS/Admin hoặc quản lí đúng bộ phận xếp lịch.'});
-      const locked = await dbQuery(`SELECT id FROM hrm_schedule_locks WHERE is_test=$1 AND active=true
-          AND (dept='all' OR dept=$2) AND from_date<=$3 AND to_date>=$3 LIMIT 1`,
-        [isTest,target.dept,date], 'nhan_vien');
-      if (locked.rows.length && !hrmCanManage(user))
-        return send(res,409,{error:'Lịch khoảng này đã khóa, liên hệ HCNS.'});
-      const before = (await dbQuery('SELECT * FROM hrm_schedule WHERE staff_id=$1 AND work_date=$2 AND is_test=$3',
-        [target.id,date,isTest], 'nhan_vien')).rows[0] || {};
-      const saved = await hrmUpsertSchedule(user,target,date,hrmClean(b.shiftCode,20)||'STD',
-        hrmClean(b.mode,20)||'office','hrm-assign',null,b.note,isTest);
-      await hrmAudit(req,user,'Xếp lịch/ca','schedule',target.employeeCode + '|' + date,target.id,
-        before,{shiftCode:saved.shift_code,mode:saved.mode},b.note,isTest);
-      return send(res,200,{ok:true,schedule:saved});
-    }
-    if (action === 'schedule-lock' || action === 'schedule-unlock') {
-      if (!hrmCanManage(user)) return send(res,403,{error:'Chỉ HCNS/Admin khóa/mở lịch.'});
-      if (action === 'schedule-unlock') {
-        await dbQuery(`UPDATE hrm_schedule_locks SET active=false,unlocked_by=$1,unlocked_at=$2 WHERE id=$3 AND is_test=$4`,
-          [user.name,nowFull(),Number(b.id)||0,isTest], 'nhan_vien');
-      } else {
-        const from = hrmDate(b.from), to = hrmDate(b.to || b.from);
-        if (!from || !to || to < from) return send(res,400,{error:'Khoảng khóa lịch chưa đúng.'});
-        await dbQuery(`INSERT INTO hrm_schedule_locks (dept,from_date,to_date,reason,is_test,created_by,created_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-          [hrmClean(b.dept,30)||'all',from,to,hrmClean(b.reason,300),isTest,user.name,nowFull()], 'nhan_vien');
-      }
-      await hrmAudit(req,user,action==='schedule-lock'?'Khóa lịch':'Mở khóa lịch','schedule-lock',b.id||'', '',{},{from:b.from,to:b.to,dept:b.dept},b.reason,isTest);
-      return send(res,200,{ok:true});
-    }
-    if (action === 'announcement-create') {
-      if (!hrmCanManage(user) && role !== 'director')
-        return send(res,403,{error:'Chỉ HCNS/Admin/Giám đốc ban hành thông báo/quy định.'});
-      const title = hrmClean(b.title,160);
-      if (!title) return send(res,400,{error:'Chưa nhập tiêu đề.'});
-      const r = await dbQuery(`INSERT INTO hrm_announcements
-          (title,body,kind,audience,version,status,effective_from,effective_to,require_ack,is_test,created_by,created_at,updated_by,updated_at)
-        VALUES ($1,$2,$3,$4::jsonb,$5,'published',$6,$7,$8,$9,$10,$11,$10,$11) RETURNING id`,
-        [title,hrmClean(b.body,2000),b.kind==='regulation'?'regulation':'announcement',
-         JSON.stringify({dept:hrmClean(b.dept,30)||'all'}),Math.max(1,Number(b.version)||1),
-         hrmDate(b.effectiveFrom),hrmDate(b.effectiveTo),b.requireAck!==false,isTest,user.name,nowFull()], 'nhan_vien');
-      await hrmAudit(req,user,'Ban hành thông báo/quy định','announcement',r.rows[0].id,'',{},{title,kind:b.kind,dept:b.dept},'',isTest);
-      return send(res,200,{ok:true,id:Number(r.rows[0].id)});
-    }
-    if (action === 'announcement-ack') {
-      await dbQuery(`INSERT INTO hrm_announcement_reads (announcement_id,staff_id,read_at)
-        VALUES ($1,$2,$3) ON CONFLICT (announcement_id,staff_id) DO UPDATE SET read_at=EXCLUDED.read_at`,
-        [Number(b.id)||0,String(user.id),nowFull()], 'nhan_vien');
-      return send(res,200,{ok:true,read:true});
-    }
-    /* ===== HRM đợt 2 v49 actions ===== */
-    if (action === 'contract-save') {
-      if (!hrmCanManage(user)) return send(res,403,{error:'Chỉ HCNS/Admin lập/sửa hợp đồng.'});
-      const target = findStaff(b.staffId);
-      if (!target) return send(res,404,{error:'Không tìm thấy nhân viên.'});
-      const kind = HRM_CONTRACT_KINDS[b.kind] ? b.kind : 'fixed';
-      const start = hrmDate(b.startDate), end = hrmDate(b.endDate), prob = hrmDate(b.probationEnd);
-      if (!start) return send(res,400,{error:'Chưa nhập ngày bắt đầu hợp đồng.'});
-      if (end && end < start) return send(res,400,{error:'Ngày hết hạn trước ngày bắt đầu.'});
-      const missing = Array.isArray(b.missingDocs) ? b.missingDocs.map(x => hrmClean(x,120)).filter(Boolean)
-        : hrmClean(b.missingDocs,500).split(/[,;]/).map(x => x.trim()).filter(Boolean);
-      /* Lập/sửa không tự thành chính thức: luôn chờ duyệt, trừ bản
-         đã active được sửa thông tin phụ (giữ nguyên trạng thái). */
-      if (b.id) {
-        const cur = (await dbQuery('SELECT * FROM hrm_contracts WHERE id=$1 AND is_test=$2',
-          [Number(b.id)||0,isTest], 'nhan_vien')).rows[0];
-        if (!cur) return send(res,404,{error:'Không tìm thấy hợp đồng.'});
-        const nextStatus = cur.status === 'active' && kind === cur.kind ? 'active' : 'pending_approval';
-        await dbQuery(`UPDATE hrm_contracts SET kind=$1,code=$2,start_date=$3,end_date=$4,
-            probation_end=$5,status=$6,doc_url=$7,missing_docs=$8::jsonb,note=$9,
-            updated_by=$10,updated_at=$11 WHERE id=$12`,
-          [kind,hrmClean(b.code,80),start,end,prob,nextStatus,hrmClean(b.docUrl,500),
-           JSON.stringify(missing),hrmClean(b.note,500),user.name,nowFull(),cur.id], 'nhan_vien');
-        await hrmAudit(req,user,'Sửa hợp đồng/hồ sơ pháp lý','contract',cur.id,target.id,
-          {kind:cur.kind,status:cur.status,endDate:cur.end_date},
-          {kind,status:nextStatus,endDate:end},b.reason,isTest);
-        return send(res,200,{ok:true,id:Number(cur.id),status:nextStatus});
-      }
-      const r = await dbQuery(`INSERT INTO hrm_contracts
-          (staff_id,employee_code,staff_name,dept,bo_phan,kind,code,start_date,end_date,
-           probation_end,status,doc_url,missing_docs,note,is_test,created_by,created_at,updated_by,updated_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending_approval',$11,$12::jsonb,$13,$14,$15,$16,$15,$16)
-        RETURNING id`,
-        [target.id,target.employeeCode,target.name,target.dept,target.boPhan,kind,
-         hrmClean(b.code,80),start,end,prob,hrmClean(b.docUrl,500),JSON.stringify(missing),
-         hrmClean(b.note,500),isTest,user.name,nowFull()], 'nhan_vien');
-      await hrmAudit(req,user,'Lập hợp đồng chờ duyệt','contract',r.rows[0].id,target.id,{},
-        {kind,start,end,probationEnd:prob},b.reason,isTest);
-      return send(res,200,{ok:true,id:Number(r.rows[0].id),status:'pending_approval'});
-    }
-    if (action === 'contract-decide') {
-      /* Duyệt chuyển chính thức/hiệu lực: Giám đốc hoặc HCNS quản
-         trị/Admin. Người lập không tự duyệt bản của mình. */
-      if (!['system_admin','director','hr_admin'].includes(role))
-        return send(res,403,{error:'Chỉ Giám đốc/HCNS quản trị/Admin duyệt hợp đồng.'});
-      const cur = (await dbQuery('SELECT * FROM hrm_contracts WHERE id=$1 AND is_test=$2',
-        [Number(b.id)||0,isTest], 'nhan_vien')).rows[0];
-      if (!cur) return send(res,404,{error:'Không tìm thấy hợp đồng.'});
-      if (cur.status !== 'pending_approval')
-        return send(res,409,{error:'Hợp đồng không ở trạng thái chờ duyệt.'});
-      if (String(cur.staff_id) === String(user.id))
-        return send(res,403,{error:'Không tự duyệt hợp đồng của chính mình.'});
-      const approve = b.approve !== false;
-      if (!approve && !hrmClean(b.reason,300))
-        return send(res,400,{error:'Từ chối hợp đồng phải ghi lý do.'});
-      const next = approve ? 'active' : 'draft';
-      await dbQuery(`UPDATE hrm_contracts SET status=$1,approved_by=$2,approved_at=$3,
-          updated_by=$2,updated_at=$3 WHERE id=$4`,
-        [next,user.name,nowFull(),cur.id], 'nhan_vien');
-      if (approve) {
-        await dbQuery(`UPDATE hrm_contracts SET status='superseded',updated_by=$1,updated_at=$2
-          WHERE staff_id=$3 AND is_test=$4 AND status='active' AND id<>$5`,
-          [user.name,nowFull(),cur.staff_id,isTest,cur.id], 'nhan_vien');
-        await dbQuery(`UPDATE staff SET contract_type=$1,contract_end=$2 WHERE legacy_id=$3`,
-          [HRM_CONTRACT_KINDS[cur.kind] || cur.kind, cur.end_date || '', cur.staff_id], 'nhan_vien')
-          .catch(() => {});
-        await pgLoadStaff().catch(() => {});
-      }
-      await hrmAudit(req,user,approve?'Duyệt hợp đồng/chuyển chính thức':'Từ chối duyệt hợp đồng',
-        'contract',cur.id,cur.staff_id,{status:cur.status,kind:cur.kind},
-        {status:next},b.reason,isTest);
-      return send(res,200,{ok:true,status:next});
-    }
-    if (action === 'offboarding-create') {
-      const target = findStaff(b.staffId);
-      if (!target) return send(res,404,{error:'Không tìm thấy nhân viên.'});
-      const self = String(target.id) === String(user.id);
-      if (!self && !hrmCanManage(user) && role !== 'director'
-          && !(role === 'manager' && target.dept === user.dept))
-        return send(res,403,{error:'Không có quyền tạo bàn giao nghỉ việc cho người này.'});
-      const open = (await dbQuery(`SELECT id FROM hrm_offboarding WHERE staff_id=$1 AND is_test=$2
-          AND status NOT IN ('completed','cancelled') LIMIT 1`, [target.id,isTest], 'nhan_vien')).rows[0];
-      if (open) return send(res,409,{error:'Nhân viên đã có checklist bàn giao đang mở.'});
-      const checklist = HRM_OFFBOARDING_ITEMS.map(([key,label,owner]) =>
-        ({ key,label,ownerRole:owner,status:'pending',doneBy:'',doneAt:'',note:'' }));
-      const r = await dbQuery(`INSERT INTO hrm_offboarding
-          (staff_id,employee_code,staff_name,dept,bo_phan,reason,last_working_day,status,
-           checklist,is_test,created_by,created_at,updated_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,'open',$8::jsonb,$9,$10,$11,$11) RETURNING id`,
-        [target.id,target.employeeCode,target.name,target.dept,target.boPhan,
-         hrmClean(b.reason,500),hrmDate(b.lastWorkingDay),JSON.stringify(checklist),
-         isTest,user.name,nowFull()], 'nhan_vien');
-      await hrmAudit(req,user,'Tạo checklist bàn giao nghỉ việc','offboarding',r.rows[0].id,
-        target.id,{},{lastWorkingDay:hrmDate(b.lastWorkingDay),items:checklist.length},b.reason,isTest);
-      if (!isTest) await attNotify(attAdminNames(), user.name,
-        `Bàn giao nghỉ việc: ${target.name} (${target.boPhan}), ngày cuối ${hrmDate(b.lastWorkingDay) || 'chưa chốt'}. Checklist quản lí/HCNS/Kế toán/IT/tài sản/BGĐ đã mở.`).catch(() => {});
-      return send(res,200,{ok:true,id:Number(r.rows[0].id),checklist});
-    }
-    if (action === 'offboarding-item') {
-      const cur = (await dbQuery('SELECT * FROM hrm_offboarding WHERE id=$1 AND is_test=$2',
-        [Number(b.id)||0,isTest], 'nhan_vien')).rows[0];
-      if (!cur) return send(res,404,{error:'Không tìm thấy checklist bàn giao.'});
-      if (['completed','cancelled'].includes(cur.status))
-        return send(res,409,{error:'Checklist đã đóng.'});
-      const key = hrmClean(b.key,30);
-      if (!HRM_OFFBOARDING_ITEMS.some(x => x[0] === key))
-        return send(res,400,{error:'Mục bàn giao không hợp lệ.'});
-      if (!hrmCanCompleteOffboarding(user, key, cur))
-        return send(res,403,{error:'Mục này do vai trò phụ trách xác nhận.'});
-      const items = Array.isArray(cur.checklist) ? cur.checklist : [];
-      const item = items.find(x => x.key === key);
-      if (!item) return send(res,400,{error:'Checklist thiếu mục này.'});
-      const done = b.done !== false;
-      if (key === 'assets' && done) {
-        const held = (await dbQuery(`SELECT code,name FROM hrm_assets WHERE is_test=$1
-            AND assigned_staff_id=$2 AND status='assigned' LIMIT 5`,
-          [isTest,cur.staff_id], 'nhan_vien')).rows;
-        if (held.length) return send(res,409,{error:'Chưa thu hồi tài sản: '
-          + held.map(x => x.code + ' ' + x.name).join('; ')});
-      }
-      item.status = done ? 'done' : 'pending';
-      item.doneBy = done ? user.name : ''; item.doneAt = done ? nowFull() : '';
-      item.note = hrmClean(b.note,300);
-      const allDone = items.every(x => x.status === 'done');
-      const nextStatus = allDone ? 'completed' : 'in_progress';
-      await dbQuery(`UPDATE hrm_offboarding SET checklist=$1::jsonb,status=$2,
-          completed_at=$3,updated_at=$4 WHERE id=$5`,
-        [JSON.stringify(items),nextStatus,allDone ? nowFull() : '',nowFull(),cur.id], 'nhan_vien');
-      if (allDone && !isTest) {
-        /* Đủ 6 mục mới chuyển Đã nghỉ (giữ hồ sơ) + khóa phiên. */
-        await dbQuery(`UPDATE staff SET status='Đã nghỉ' WHERE legacy_id=$1`,
-          [cur.staff_id], 'nhan_vien').catch(() => {});
-        await dbQuery(`DELETE FROM sessions WHERE staff_id=$1`, [cur.staff_id], 'nhan_vien')
-          .catch(() => {});
-        await pgLoadStaff().catch(() => {});
-      }
-      await hrmAudit(req,user,(done?'Xác nhận bàn giao: ':'Mở lại bàn giao: ') + item.label,
-        'offboarding',cur.id,cur.staff_id,{status:cur.status},
-        {key,status:nextStatus,allDone},b.note,isTest);
-      return send(res,200,{ok:true,status:nextStatus,allDone,checklist:items});
-    }
-    if (action === 'asset-save') {
-      if (!hrmCanManage(user) && role !== 'accountant')
-        return send(res,403,{error:'Chỉ HCNS/Admin/Kế toán quản lí tài sản.'});
-      const code = hrmClean(b.code,60).toUpperCase(), name = hrmClean(b.name,160);
-      if (!code || !name) return send(res,400,{error:'Chưa nhập mã/tên tài sản.'});
-      if (b.id) {
-        const cur = (await dbQuery('SELECT * FROM hrm_assets WHERE id=$1 AND is_test=$2',
-          [Number(b.id)||0,isTest], 'nhan_vien')).rows[0];
-        if (!cur) return send(res,404,{error:'Không tìm thấy tài sản.'});
-        await dbQuery(`UPDATE hrm_assets SET code=$1,name=$2,category=$3,serial=$4,
-            purchase_value=$5,note=$6,updated_by=$7,updated_at=$8 WHERE id=$9`,
-          [code,name,hrmClean(b.category,80),hrmClean(b.serial,120),hrmNum(b.purchaseValue),
-           hrmClean(b.note,500),user.name,nowFull(),cur.id], 'nhan_vien')
-          .catch(e => { if (/unique|duplicate/i.test(e.message)) { e.status = 409; e.message = 'Mã tài sản đã tồn tại.'; } throw e; });
-        await hrmAudit(req,user,'Sửa tài sản','asset',code,cur.assigned_staff_id || '',
-          {name:cur.name},{name},b.reason,isTest);
-        return send(res,200,{ok:true,id:Number(cur.id)});
-      }
-      const r = await dbQuery(`INSERT INTO hrm_assets
-          (code,name,category,serial,status,purchase_value,note,is_test,created_by,created_at,updated_by,updated_at)
-        VALUES ($1,$2,$3,$4,'in_stock',$5,$6,$7,$8,$9,$8,$9) RETURNING id`,
-        [code,name,hrmClean(b.category,80),hrmClean(b.serial,120),hrmNum(b.purchaseValue),
-         hrmClean(b.note,500),isTest,user.name,nowFull()], 'nhan_vien')
-        .catch(e => { if (/unique|duplicate/i.test(e.message)) { e.status = 409; e.message = 'Mã tài sản đã tồn tại.'; } throw e; });
-      await dbQuery(`INSERT INTO hrm_asset_events (asset_id,asset_code,action,note,actor,is_test,at_text)
-        VALUES ($1,$2,'create',$3,$4,$5,$6)`,
-        [r.rows[0].id,code,hrmClean(b.note,300),user.name,isTest,nowFull()], 'nhan_vien');
-      await hrmAudit(req,user,'Thêm tài sản','asset',code,'',{},{name},b.reason,isTest);
-      return send(res,200,{ok:true,id:Number(r.rows[0].id)});
-    }
-    if (action === 'asset-move') {
-      if (!hrmCanManage(user) && role !== 'accountant')
-        return send(res,403,{error:'Chỉ HCNS/Admin/Kế toán cấp phát/thu hồi tài sản.'});
-      const cur = (await dbQuery('SELECT * FROM hrm_assets WHERE id=$1 AND is_test=$2',
-        [Number(b.id)||0,isTest], 'nhan_vien')).rows[0];
-      if (!cur) return send(res,404,{error:'Không tìm thấy tài sản.'});
-      const move = hrmClean(b.move,20);
-      let next = cur.status, staffId = cur.assigned_staff_id || '', staffName = cur.assigned_name || '';
-      let assignedAt = cur.assigned_at || '', returnedAt = cur.returned_at || '';
-      if (move === 'assign') {
-        const target = findStaff(b.staffId);
-        if (!target) return send(res,404,{error:'Không tìm thấy nhân viên nhận tài sản.'});
-        if (!['in_stock','returned'].includes(cur.status))
-          return send(res,409,{error:'Tài sản đang ' + (HRM_ASSET_STATUSES[cur.status] || cur.status) + ', chưa cấp phát được.'});
-        next = 'assigned'; staffId = target.id; staffName = target.name;
-        assignedAt = nowFull(); returnedAt = '';
-      } else if (move === 'return') {
-        if (cur.status !== 'assigned') return send(res,409,{error:'Tài sản không ở trạng thái đang cấp phát.'});
-        next = 'returned'; returnedAt = nowFull();
-      } else if (['damaged','lost','maintenance','retired','in_stock'].includes(move)) {
-        next = move; if (move === 'in_stock') { staffId = ''; staffName = ''; }
-      } else return send(res,400,{error:'Thao tác tài sản không hợp lệ.'});
-      if ((move === 'damaged' || move === 'lost') && !hrmClean(b.note,300))
-        return send(res,400,{error:'Hỏng/mất tài sản phải ghi tình trạng/lý do.'});
-      await dbQuery(`UPDATE hrm_assets SET status=$1,assigned_staff_id=$2,assigned_name=$3,
-          assigned_at=$4,returned_at=$5,condition_note=$6,updated_by=$7,updated_at=$8 WHERE id=$9`,
-        [next,staffId,staffName,assignedAt,returnedAt,
-         hrmClean(b.note,500) || cur.condition_note || '',user.name,nowFull(),cur.id], 'nhan_vien');
-      await dbQuery(`INSERT INTO hrm_asset_events
-          (asset_id,asset_code,staff_id,staff_name,action,note,actor,is_test,at_text)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [cur.id,cur.code,staffId,staffName,move,hrmClean(b.note,500),user.name,isTest,nowFull()],
-        'nhan_vien');
-      await hrmAudit(req,user,'Tài sản: ' + (HRM_ASSET_STATUSES[next] || next),'asset',cur.code,
-        staffId,{status:cur.status},{status:next,staffName},b.note,isTest);
-      return send(res,200,{ok:true,status:next});
-    }
-    if (action === 'insurance-config') {
-      if (!['system_admin','hr_admin'].includes(role))
-        return send(res,403,{error:'Chỉ Admin/HCNS quản trị cấu hình tỷ lệ BHXH.'});
-      const rate = k => (b[k] == null || b[k] === '' ? null : Number(b[k]));
-      const value = { employeeRate:rate('employeeRate'), employerRate:rate('employerRate'),
-        bhytEmployeeRate:rate('bhytEmployeeRate'), bhytEmployerRate:rate('bhytEmployerRate'),
-        bhtnEmployeeRate:rate('bhtnEmployeeRate'), bhtnEmployerRate:rate('bhtnEmployerRate'),
-        effectiveFrom:hrmDate(b.effectiveFrom), note:hrmClean(b.note,300) };
-      for (const [k,v] of Object.entries(value))
-        if (k.endsWith('Rate') && v != null && (!Number.isFinite(v) || v < 0 || v > 100))
-          return send(res,400,{error:'Tỷ lệ BHXH phải từ 0 đến 100%.'});
-      const before = await hrmInsuranceConfig();
-      await dbQuery(`INSERT INTO hrm_config (key,value,version,updated_by,updated_at)
-        VALUES ('bhxh_rates',$1::jsonb,1,$2,$3)
-        ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value,
-          version=hrm_config.version+1,updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at`,
-        [JSON.stringify(value),user.name,nowFull()], 'nhan_vien');
-      await hrmAudit(req,user,'Cấu hình tỷ lệ BHXH','insurance-config','bhxh_rates','',
-        before,value,b.reason,isTest);
-      return send(res,200,{ok:true,config:await hrmInsuranceConfig()});
-    }
-    if (action === 'insurance-save' || action === 'insurance-event') {
-      if (!hrmCanManage(user) && role !== 'accountant')
-        return send(res,403,{error:'Chỉ HCNS/Admin/Kế toán quản lí BHXH.'});
-      const target = findStaff(b.staffId);
-      if (!target) return send(res,404,{error:'Không tìm thấy nhân viên.'});
-      const cur = (await dbQuery('SELECT * FROM hrm_insurance WHERE staff_id=$1 AND is_test=$2',
-        [target.id,isTest], 'nhan_vien')).rows[0];
-      const kind = action === 'insurance-event'
-        ? (HRM_INSURANCE_KINDS[b.kind] ? b.kind : '') : (cur ? 'adjust_base' : 'enroll');
-      if (!kind) return send(res,400,{error:'Loại tăng/giảm BHXH không hợp lệ.'});
-      const oldBase = cur ? hrmNum(cur.salary_base) : 0;
-      const newBase = b.salaryBase == null || b.salaryBase === '' ? oldBase : hrmNum(b.salaryBase);
-      if (newBase < 0) return send(res,400,{error:'Mức đóng BHXH không hợp lệ.'});
-      let status = cur ? cur.status : 'not_enrolled';
-      if (['enroll','increase','resume'].includes(kind)) status = 'enrolled';
-      else if (kind === 'decrease' || kind === 'stop') status = 'stopped';
-      else if (kind === 'suspend') status = 'suspended';
-      if (b.status && ['not_enrolled','enrolled','suspended','stopped'].includes(b.status)
-          && action === 'insurance-save') status = b.status;
-      const eff = hrmDate(b.effectiveDate) || todayKey();
-      await dbQuery(`INSERT INTO hrm_insurance
-          (staff_id,employee_code,staff_name,dept,bo_phan,insurance_no,status,enrolled_from,
-           salary_base,note,is_test,created_by,created_at,updated_by,updated_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$12,$13)
-        ON CONFLICT (staff_id,is_test) DO UPDATE SET employee_code=EXCLUDED.employee_code,
-          staff_name=EXCLUDED.staff_name,dept=EXCLUDED.dept,bo_phan=EXCLUDED.bo_phan,
-          insurance_no=CASE WHEN EXCLUDED.insurance_no<>'' THEN EXCLUDED.insurance_no ELSE hrm_insurance.insurance_no END,
-          status=EXCLUDED.status,
-          enrolled_from=CASE WHEN EXCLUDED.enrolled_from<>'' THEN EXCLUDED.enrolled_from ELSE hrm_insurance.enrolled_from END,
-          salary_base=EXCLUDED.salary_base,note=EXCLUDED.note,
-          updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at`,
-        [target.id,target.employeeCode,target.name,target.dept,target.boPhan,
-         hrmClean(b.insuranceNo,40),status,hrmDate(b.enrolledFrom) || (status === 'enrolled' ? eff : ''),
-         newBase,hrmClean(b.note,500),isTest,user.name,nowFull()], 'nhan_vien');
-      await dbQuery(`INSERT INTO hrm_insurance_events
-          (staff_id,employee_code,staff_name,kind,effective_date,old_base,new_base,reason,actor,is_test,at_text)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [target.id,target.employeeCode,target.name,kind,eff,oldBase,newBase,
-         hrmClean(b.reason,500),user.name,isTest,nowFull()], 'nhan_vien');
-      await hrmAudit(req,user,'BHXH: ' + HRM_INSURANCE_KINDS[kind],'insurance',
-        target.employeeCode,target.id,{status:cur?cur.status:'',base:oldBase},
-        {status,base:newBase,effectiveDate:eff},b.reason,isTest);
-      return send(res,200,{ok:true,status,salaryBase:newBase});
-    }
-    /* ===== HRM đợt 3 v50 actions: lương tách tạo/duyệt/thanh toán ===== */
-    if (String(action).startsWith('payroll-') || String(action).startsWith('salary-')
-        || action === 'payslip-query-create') {
-      const grants = await hrmPayrollGrants(isTest);
-      const canDetail = hrmPayrollCanDetail(user, grants);
-      const err = (status, message) => send(res, status, { error:message });
-      const periodOf = async () => hrmPayrollPeriodRow(b.periodId || b.id, isTest);
-      const editable = p => p && !['approved','paid','locked'].includes(p.status);
-      if (action === 'salary-access-grant' || action === 'salary-access-revoke') {
-        if (!['system_admin','director'].includes(role))
-          return err(403,'Chỉ Admin/Giám đốc cấp/thu hồi quyền lương chi tiết.');
-        const target = findStaff(b.staffId);
-        if (!target) return err(404,'Không tìm thấy nhân viên.');
-        const targetRole = hrmRoleOf(state.staff.find(s => String(s.id) === String(target.id))
-          || { dept:target.dept, role:target.role });
-        if (action === 'salary-access-grant'
-            && !['hr','hr_admin','accountant'].includes(targetRole))
-          return err(403,'Quyền lương chi tiết chỉ cấp cho HCNS/Kế toán; quản lí bộ phận không xem lương chi tiết.');
-        if (action === 'salary-access-grant') {
-          await dbQuery(`INSERT INTO hrm_salary_access
-              (staff_id,staff_name,active,note,is_test,granted_by,granted_at,revoked_by,revoked_at)
-            VALUES ($1,$2,true,$3,$4,$5,$6,'','')
-            ON CONFLICT (staff_id,is_test) DO UPDATE SET staff_name=EXCLUDED.staff_name,
-              active=true,note=EXCLUDED.note,granted_by=EXCLUDED.granted_by,
-              granted_at=EXCLUDED.granted_at,revoked_by='',revoked_at=''`,
-            [target.id,target.name,hrmClean(b.note,300),isTest,user.name,nowFull()], 'nhan_vien');
-        } else {
-          await dbQuery(`UPDATE hrm_salary_access SET active=false,revoked_by=$1,revoked_at=$2
-            WHERE staff_id=$3 AND is_test=$4`, [user.name,nowFull(),target.id,isTest], 'nhan_vien');
-        }
-        await hrmAudit(req,user,action === 'salary-access-grant'
-          ? 'Cấp quyền lương chi tiết' : 'Thu hồi quyền lương chi tiết',
-          'salary-access',target.employeeCode,target.id,{},{target:target.name},b.note,isTest);
-        return send(res,200,{ok:true});
-      }
-      if (action === 'payroll-config-save' || action === 'payroll-config-restore') {
-        if (!['system_admin','hr_admin'].includes(role))
-          return err(403,'Chỉ Admin/HCNS quản trị cấu hình công thức lương.');
-        let value;
-        if (action === 'payroll-config-restore') {
-          const h = (await dbQuery(`SELECT * FROM hrm_payroll_config_history
-              WHERE is_test=$1 AND version=$2`, [isTest, Number(b.version) || 0],
-            'nhan_vien')).rows[0];
-          if (!h) return err(404,'Không tìm thấy phiên bản công thức để khôi phục.');
-          value = h.value || {};
-        } else {
-          const num = k => (b[k] == null || b[k] === '' ? null : Number(b[k]));
-          value = { standardWorkDays:num('standardWorkDays'),
-            standardHoursPerDay:num('standardHoursPerDay'),
-            overtimeRate:num('overtimeRate'),
-            attendanceBonusAmount:num('attendanceBonusAmount'),
-            attendanceBonusMinDays:num('attendanceBonusMinDays'),
-            attendanceBonusMaxLate:num('attendanceBonusMaxLate'),
-            attendanceBonusRequireFull:b.attendanceBonusRequireFull === true,
-            lateDeductionPerMinute:num('lateDeductionPerMinute'),
-            roundingStep:num('roundingStep'),
-            effectiveFrom:hrmDate(b.effectiveFrom), note:hrmClean(b.note,300) };
-          for (const [k,v] of Object.entries(value))
-            if (typeof v === 'number' && (!Number.isFinite(v) || v < 0))
-              return err(400,'Công thức lương: ' + k + ' phải là số không âm hoặc để trống.');
-        }
-        const before = await hrmPayrollConfig(isTest);
-        const key = isTest ? 'payroll_formula_test' : 'payroll_formula';
-        const upd = await dbQuery(`INSERT INTO hrm_config (key,value,version,updated_by,updated_at)
-            VALUES ($1,$2::jsonb,1,$3,$4)
-            ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value,
-              version=hrm_config.version+1,updated_by=EXCLUDED.updated_by,
-              updated_at=EXCLUDED.updated_at RETURNING version`,
-          [key,JSON.stringify(value),user.name,nowFull()], 'nhan_vien');
-        const version = Number(upd.rows[0].version) || 1;
-        await dbQuery(`INSERT INTO hrm_payroll_config_history
-            (version,value,effective_from,note,actor,is_test,at_text)
-          VALUES ($1,$2::jsonb,$3,$4,$5,$6,$7)
-          ON CONFLICT (version,is_test) DO NOTHING`,
-          [version,JSON.stringify(value),hrmDate(value.effectiveFrom),
-           hrmClean(value.note || b.reason,300),user.name,isTest,nowFull()], 'nhan_vien');
-        await hrmAudit(req,user,action === 'payroll-config-restore'
-          ? 'Khôi phục công thức lương thành phiên bản mới' : 'Cấu hình công thức lương',
-          'payroll-config',key,'',before,{...value,version},b.reason || b.note,isTest);
-        return send(res,200,{ok:true,version,config:await hrmPayrollConfig(isTest)});
-      }
-      if (action === 'salary-profile-save') {
-        if (!hrmCanManage(user))
-          return err(403,'Chỉ HCNS/Admin lập cấu trúc lương; Kế toán không sửa hồ sơ/cấu trúc gốc.');
-        const target = findStaff(b.staffId);
-        if (!target) return err(404,'Không tìm thấy nhân viên.');
-        const base = hrmNum(b.baseSalary);
-        if (!(base > 0)) return err(400,'Chưa nhập lương cơ bản lớn hơn 0.');
-        const allowances = (Array.isArray(b.allowances) ? b.allowances
-          : hrmClean(b.allowances,1000).split(/[;\n]/).map(s => {
-              const m = s.split(/[:=]/); return { name:(m[0] || '').trim(),
-                amount:Number(String(m[1] || '').replace(/[^\d.-]/g,'')) || 0 }; }))
-          .map(a => ({ name:hrmClean(a.name,80), amount:hrmNum(a.amount) }))
-          .filter(a => a.name && a.amount);
-        const r = await dbQuery(`INSERT INTO hrm_salary_profiles
-            (staff_id,employee_code,staff_name,dept,bo_phan,base_salary,allowances,
-             effective_from,status,note,is_test,created_by,created_at,updated_by,updated_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,'pending_approval',$9,$10,$11,$12,$11,$12)
-          RETURNING id`,
-          [target.id,target.employeeCode,target.name,target.dept,target.boPhan,base,
-           JSON.stringify(allowances),hrmDate(b.effectiveFrom) || todayKey(),
-           hrmClean(b.note,500),isTest,user.name,nowFull()], 'nhan_vien');
-        await hrmAudit(req,user,'Lập cấu trúc lương chờ duyệt','salary-profile',r.rows[0].id,
-          target.id,{},{baseSalary:base,allowances},b.note,isTest);
-        return send(res,200,{ok:true,id:Number(r.rows[0].id),status:'pending_approval'});
-      }
-      if (action === 'salary-profile-decide') {
-        if (!['system_admin','director','hr_admin'].includes(role))
-          return err(403,'Chỉ Giám đốc/HCNS quản trị/Admin duyệt cấu trúc lương.');
-        const cur = (await dbQuery('SELECT * FROM hrm_salary_profiles WHERE id=$1 AND is_test=$2',
-          [Number(b.id) || 0,isTest], 'nhan_vien')).rows[0];
-        if (!cur) return err(404,'Không tìm thấy cấu trúc lương.');
-        if (cur.status !== 'pending_approval')
-          return err(409,'Cấu trúc lương không ở trạng thái chờ duyệt.');
-        if (String(cur.staff_id) === String(user.id) || cur.created_by === user.name)
-          return err(403,'Không tự duyệt cấu trúc lương của mình/bản mình lập.');
-        const approve = b.approve !== false;
-        if (!approve && !hrmClean(b.reason,300))
-          return err(400,'Từ chối cấu trúc lương phải ghi lý do.');
-        const next = approve ? 'active' : 'rejected';
-        await dbQuery(`UPDATE hrm_salary_profiles SET status=$1,approved_by=$2,approved_at=$3,
-            updated_by=$2,updated_at=$3 WHERE id=$4`, [next,user.name,nowFull(),cur.id], 'nhan_vien');
-        if (approve) await dbQuery(`UPDATE hrm_salary_profiles SET status='superseded',
-            updated_by=$1,updated_at=$2 WHERE staff_id=$3 AND is_test=$4
-            AND status='active' AND id<>$5`,
-          [user.name,nowFull(),cur.staff_id,isTest,cur.id], 'nhan_vien');
-        await hrmAudit(req,user,approve ? 'Duyệt cấu trúc lương' : 'Từ chối cấu trúc lương',
-          'salary-profile',cur.id,cur.staff_id,{status:cur.status},{status:next},b.reason,isTest);
-        return send(res,200,{ok:true,status:next});
-      }
-      if (action === 'payroll-period-create') {
-        if (!hrmCanManage(user) && role !== 'accountant')
-          return err(403,'Chỉ HCNS/Admin/Kế toán mở kỳ lương.');
-        const from = hrmDate(b.fromDate), to = hrmDate(b.toDate);
-        if (!from || !to || to < from) return err(400,'Khoảng kỳ lương chưa đúng.');
-        const code = hrmClean(b.code,40) || ('LUONG-' + from.slice(0,7));
-        const dup = (await dbQuery(`SELECT id FROM hrm_payroll_periods
-            WHERE code=$1 AND is_test=$2 LIMIT 1`, [code,isTest], 'nhan_vien')).rows[0];
-        if (dup) return err(409,'Mã kỳ lương ' + code + ' đã tồn tại.');
-        const r = await dbQuery(`INSERT INTO hrm_payroll_periods
-            (code,name,from_date,to_date,status,is_test,created_by,created_at,updated_at)
-          VALUES ($1,$2,$3,$4,'open',$5,$6,$7,$7) RETURNING *`,
-          [code,hrmClean(b.name,160) || ('Kỳ lương ' + from + ' – ' + to),from,to,
-           isTest,user.name,nowFull()], 'nhan_vien');
-        await hrmPayrollEvent(r.rows[0].id,user,'create','Mở kỳ lương ' + code,{},{from,to},isTest);
-        await hrmAudit(req,user,'Mở kỳ lương','payroll-period',code,'',{},{from,to},b.reason,isTest);
-        return send(res,200,{ok:true,period:hrmPayrollPeriodPublic(r.rows[0],canDetail)});
-      }
-      const period = await periodOf();
-      if (!period && action !== 'payroll-query-answer')
-        return err(404,'Không tìm thấy kỳ lương.');
-      if (action === 'payroll-manager-confirm') {
-        if (role !== 'manager' && role !== 'system_admin')
-          return err(403,'Quản lí bộ phận xác nhận vận hành kỳ lương của bộ phận mình.');
-        if (!editable(period)) return err(409,'Kỳ lương đã duyệt/khóa, không xác nhận thêm.');
-        const dept = role === 'manager' ? user.dept : hrmClean(b.dept,40);
-        if (!dept) return err(400,'Chưa rõ bộ phận xác nhận.');
-        const confirms = (Array.isArray(period.manager_confirms) ? period.manager_confirms : [])
-          .filter(x => x.dept !== dept);
-        confirms.push({ dept, by:user.name, at:nowFull(), note:hrmClean(b.note,300) });
-        await dbQuery(`UPDATE hrm_payroll_periods SET manager_confirms=$1::jsonb,updated_at=$2
-          WHERE id=$3`, [JSON.stringify(confirms),nowFull(),period.id], 'nhan_vien');
-        await hrmPayrollEvent(period.id,user,'manager-confirm',
-          'Quản lí xác nhận vận hành bộ phận ' + dept,{},{dept},isTest);
-        await hrmAudit(req,user,'Quản lí xác nhận vận hành kỳ lương','payroll-period',
-          period.code,'',{},{dept},b.note,isTest);
-        return send(res,200,{ok:true,managerConfirms:confirms});
-      }
-      if (action === 'payroll-attendance-adjust') {
-        if (!hrmCanManage(user)) return err(403,'Chỉ HCNS/Admin điều chỉnh công chốt lương.');
-        if (period.status !== 'open')
-          return err(409,'Công đã chốt; mở lại chốt công trước khi điều chỉnh.');
-        const target = findStaff(b.staffId);
-        if (!target) return err(404,'Không tìm thấy nhân viên.');
-        if (!hrmClean(b.reason,300)) return err(400,'Điều chỉnh công phải ghi lý do.');
-        await dbQuery(`INSERT INTO hrm_payroll_attendance
-            (period_id,staff_id,employee_code,staff_name,dept,bo_phan,work_days,
-             paid_leave_days,unpaid_days,overtime_hours,late_count,late_minutes,
-             source,note,is_test,updated_by,updated_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'manual',$13,$14,$15,$16)
-          ON CONFLICT (period_id,staff_id,is_test) DO UPDATE SET
-            work_days=EXCLUDED.work_days,paid_leave_days=EXCLUDED.paid_leave_days,
-            unpaid_days=EXCLUDED.unpaid_days,overtime_hours=EXCLUDED.overtime_hours,
-            late_count=EXCLUDED.late_count,late_minutes=EXCLUDED.late_minutes,
-            source='manual',note=EXCLUDED.note,updated_by=EXCLUDED.updated_by,
-            updated_at=EXCLUDED.updated_at`,
-          [period.id,target.id,target.employeeCode,target.name,target.dept,target.boPhan,
-           Math.max(0,Number(b.workDays) || 0),Math.max(0,Number(b.paidLeaveDays) || 0),
-           Math.max(0,Number(b.unpaidDays) || 0),Math.max(0,Number(b.overtimeHours) || 0),
-           Math.max(0,Math.round(Number(b.lateCount) || 0)),
-           Math.max(0,Math.round(Number(b.lateMinutes) || 0)),
-           hrmClean(b.reason,500),isTest,user.name,nowFull()], 'nhan_vien');
-        await hrmAudit(req,user,'Điều chỉnh công chốt lương','payroll-attendance',
-          period.code,target.id,{},{workDays:b.workDays,overtimeHours:b.overtimeHours},
-          b.reason,isTest);
-        return send(res,200,{ok:true});
-      }
-      if (action === 'payroll-attendance-lock' || action === 'payroll-attendance-unlock') {
-        if (!hrmCanManage(user)) return err(403,'Chỉ HCNS/Admin chốt/mở chốt công.');
-        if (action === 'payroll-attendance-unlock') {
-          if (!['system_admin','hr_admin'].includes(role))
-            return err(403,'Chỉ Admin/HCNS quản trị mở lại chốt công.');
-          if (!['attendance_locked','calculated','reconciled','rejected'].includes(period.status))
-            return err(409,'Kỳ lương không ở trạng thái mở lại chốt công được.');
-          if (!hrmClean(b.reason,300)) return err(400,'Mở lại chốt công phải ghi lý do.');
-          await dbQuery(`UPDATE hrm_payroll_periods SET status='open',updated_at=$1 WHERE id=$2`,
-            [nowFull(),period.id], 'nhan_vien');
-          await hrmPayrollEvent(period.id,user,'attendance-unlock','Mở lại chốt công',
-            {status:period.status},{status:'open'},isTest);
-          await hrmAudit(req,user,'Mở lại chốt công kỳ lương','payroll-period',period.code,
-            '',{status:period.status},{status:'open'},b.reason,isTest);
-          return send(res,200,{ok:true,status:'open'});
-        }
-        if (!hrmPayrollFlowOk(period.status,action))
-          return err(409,'Kỳ lương đang ' + (HRM_PAYROLL_STATUSES[period.status] || period.status)
-            + ', chưa chốt công được.');
-        const active = people.filter(x => x.active);
-        const auto = await hrmPayrollAutoAttendance(period, active, isTest);
-        const manual = new Map((await dbQuery(`SELECT * FROM hrm_payroll_attendance
-            WHERE period_id=$1 AND is_test=$2 AND source='manual'`,
-          [period.id,isTest], 'nhan_vien')).rows.map(r => [String(r.staff_id),r]));
-        for (const p of active) {
-          if (manual.has(String(p.id))) continue;
-          const a = auto.get(String(p.id)) || {};
-          await dbQuery(`INSERT INTO hrm_payroll_attendance
-              (period_id,staff_id,employee_code,staff_name,dept,bo_phan,work_days,
-               paid_leave_days,unpaid_days,overtime_hours,late_count,late_minutes,
-               source,note,is_test,updated_by,updated_at)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'auto',$13,$14,$15,$16)
-            ON CONFLICT (period_id,staff_id,is_test) DO UPDATE SET
-              work_days=EXCLUDED.work_days,paid_leave_days=EXCLUDED.paid_leave_days,
-              unpaid_days=EXCLUDED.unpaid_days,overtime_hours=EXCLUDED.overtime_hours,
-              late_count=EXCLUDED.late_count,late_minutes=EXCLUDED.late_minutes,
-              source='auto',updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at`,
-            [period.id,p.id,p.employeeCode,p.name,p.dept,p.boPhan,
-             a.workDays || 0,a.paidLeaveDays || 0,a.unpaidDays || 0,a.overtimeHours || 0,
-             a.lateCount || 0,a.lateMinutes || 0,
-             isTest ? 'TEST: công tự động 0, HCNS nhập tay trước chốt' : 'Từ chấm công gốc + lịch/điều chỉnh đã duyệt',
-             isTest,user.name,nowFull()], 'nhan_vien');
-        }
-        const version = (Number(period.attendance_version) || 0) + 1;
-        await dbQuery(`UPDATE hrm_payroll_periods SET status='attendance_locked',
-            attendance_locked_by=$1,attendance_locked_at=$2,attendance_version=$3,updated_at=$2
-          WHERE id=$4`, [user.name,nowFull(),version,period.id], 'nhan_vien');
-        await hrmPayrollEvent(period.id,user,'attendance-lock',
-          'HCNS chốt công ' + active.length + ' người, phiên bản ' + version,
-          {status:period.status},{status:'attendance_locked',version},isTest);
-        await hrmAudit(req,user,'HCNS chốt công kỳ lương','payroll-period',period.code,
-          '',{status:period.status},{people:active.length,version},b.reason,isTest);
-        return send(res,200,{ok:true,status:'attendance_locked',people:active.length,version});
-      }
-      if (action === 'payroll-item-save' || action === 'payroll-item-delete') {
-        if (!hrmCanManage(user) && !(role === 'accountant' && canDetail))
-          return err(403,'Chỉ HCNS/Admin hoặc Kế toán có quyền lương chi tiết nhập thưởng/khấu trừ kỳ.');
-        if (!editable(period) || period.status === 'pending_approval')
-          return err(409,'Kỳ lương đã trình duyệt/duyệt/khóa, không sửa khoản kỳ.');
-        if (action === 'payroll-item-delete') {
-          await dbQuery('DELETE FROM hrm_payroll_items WHERE id=$1 AND period_id=$2 AND is_test=$3',
-            [Number(b.itemId) || 0,period.id,isTest], 'nhan_vien');
-          await hrmAudit(req,user,'Xóa khoản thưởng/khấu trừ kỳ','payroll-item',b.itemId,
-            '',{},{period:period.code},b.reason,isTest);
-          return send(res,200,{ok:true});
-        }
-        const target = findStaff(b.staffId);
-        const kind = HRM_PAYROLL_ITEM_KINDS[b.kind] ? b.kind : '';
-        const amount = hrmNum(b.amount);
-        if (!target || !kind || !(amount > 0))
-          return err(400,'Chọn nhân viên, loại khoản và số tiền lớn hơn 0.');
-        const r = await dbQuery(`INSERT INTO hrm_payroll_items
-            (period_id,staff_id,employee_code,staff_name,kind,amount,reason,is_test,
-             created_by,created_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-          [period.id,target.id,target.employeeCode,target.name,kind,amount,
-           hrmClean(b.reason,500),isTest,user.name,nowFull()], 'nhan_vien');
-        await hrmAudit(req,user,'Nhập ' + HRM_PAYROLL_ITEM_KINDS[kind] + ' kỳ lương',
-          'payroll-item',r.rows[0].id,target.id,{},{kind,amount,period:period.code},
-          b.reason,isTest);
-        return send(res,200,{ok:true,id:Number(r.rows[0].id)});
-      }
-      if (action === 'payroll-calculate') {
-        if (!(role === 'accountant' && canDetail) && role !== 'system_admin')
-          return err(403,'Kế toán có quyền lương chi tiết mới tính lương; HCNS chốt công, không tự tính/duyệt lương.');
-        if (!hrmPayrollFlowOk(period.status,action))
-          return err(409,'HCNS chốt công trước, Kế toán mới tính lương được.');
-        const cfg = await hrmPayrollConfig(isTest);
-        if (!cfg.configured)
-          return err(409,'Chưa cấu hình công thức lương (ngày công chuẩn). Admin/HCNS quản trị cấu hình trước, hệ thống không tự điền tỷ lệ.');
-        const attRows = (await dbQuery(`SELECT * FROM hrm_payroll_attendance
-            WHERE period_id=$1 AND is_test=$2 ORDER BY bo_phan,staff_name`,
-          [period.id,isTest], 'nhan_vien')).rows;
-        if (!attRows.length) return err(409,'Chưa có bảng công đã chốt.');
-        const profiles = new Map((await dbQuery(`SELECT * FROM hrm_salary_profiles
-            WHERE is_test=$1 AND status='active' AND effective_from<=$2
-            ORDER BY effective_from DESC,id DESC`, [isTest,period.to_date], 'nhan_vien')).rows
-          .reduce((m,r) => { if (!m.has(String(r.staff_id))) m.set(String(r.staff_id),r); return m; },
-            new Map()));
-        const items = (await dbQuery(`SELECT * FROM hrm_payroll_items
-            WHERE period_id=$1 AND is_test=$2`, [period.id,isTest], 'nhan_vien')).rows;
-        const insurance = new Map((await dbQuery(`SELECT * FROM hrm_insurance
-            WHERE is_test=$1 AND status='enrolled'`, [isTest], 'nhan_vien')).rows
-          .map(r => [String(r.staff_id),r]));
-        const insCfg = await hrmInsuranceConfig();
-        const lines = [];
-        for (const a of attRows) {
-          const prof = profiles.get(String(a.staff_id));
-          const ins = insurance.get(String(a.staff_id));
-          const calc = hrmPayrollCalcLine({
-            workDays:Number(a.work_days) || 0,
-            paidLeaveDays:Number(a.paid_leave_days) || 0,
-            unpaidDays:Number(a.unpaid_days) || 0,
-            overtimeHours:Number(a.overtime_hours) || 0,
-            lateCount:Number(a.late_count) || 0, lateMinutes:Number(a.late_minutes) || 0,
-            baseSalary:prof ? hrmNum(prof.base_salary) : 0,
-            allowances:prof && Array.isArray(prof.allowances) ? prof.allowances : [],
-            items:items.filter(x => String(x.staff_id) === String(a.staff_id))
-              .map(x => ({ kind:x.kind, amount:hrmNum(x.amount), reason:x.reason })),
-            insuranceBase:ins ? hrmNum(ins.salary_base) : 0 }, cfg, insCfg);
-          lines.push({ staffId:String(a.staff_id), employeeCode:a.employee_code,
-            name:a.staff_name, dept:a.dept, boPhan:a.bo_phan,
-            workDays:Number(a.work_days) || 0,
-            paidLeaveDays:Number(a.paid_leave_days) || 0,
-            unpaidDays:Number(a.unpaid_days) || 0,
-            overtimeHours:Number(a.overtime_hours) || 0,
-            lateCount:Number(a.late_count) || 0, lateMinutes:Number(a.late_minutes) || 0,
-            baseSalary:prof ? hrmNum(prof.base_salary) : 0, ...calc });
-        }
-        const totals = hrmPayrollTotals(lines);
-        for (const l of lines) {
-          await dbQuery(`INSERT INTO hrm_payroll_lines
-              (period_id,staff_id,employee_code,staff_name,dept,bo_phan,work_days,
-               paid_leave_days,unpaid_days,paid_days,overtime_hours,late_count,late_minutes,
-               base_salary,salary_amount,allowances,allowance_total,item_allowance,bonus,
-               attendance_bonus,overtime_amount,deductions,deduction_total,
-               insurance_employee,insurance_employer,gross,net,employer_cost,warnings,
-               status,is_test,created_at,updated_at)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18,$19,
-               $20,$21,$22::jsonb,$23,$24,$25,$26,$27,$28,$29::jsonb,'calculated',$30,$31,$31)
-            ON CONFLICT (period_id,staff_id,is_test) DO UPDATE SET
-              employee_code=EXCLUDED.employee_code,staff_name=EXCLUDED.staff_name,
-              dept=EXCLUDED.dept,bo_phan=EXCLUDED.bo_phan,work_days=EXCLUDED.work_days,
-              paid_leave_days=EXCLUDED.paid_leave_days,unpaid_days=EXCLUDED.unpaid_days,
-              paid_days=EXCLUDED.paid_days,overtime_hours=EXCLUDED.overtime_hours,
-              late_count=EXCLUDED.late_count,late_minutes=EXCLUDED.late_minutes,
-              base_salary=EXCLUDED.base_salary,salary_amount=EXCLUDED.salary_amount,
-              allowances=EXCLUDED.allowances,allowance_total=EXCLUDED.allowance_total,
-              item_allowance=EXCLUDED.item_allowance,bonus=EXCLUDED.bonus,
-              attendance_bonus=EXCLUDED.attendance_bonus,
-              overtime_amount=EXCLUDED.overtime_amount,deductions=EXCLUDED.deductions,
-              deduction_total=EXCLUDED.deduction_total,
-              insurance_employee=EXCLUDED.insurance_employee,
-              insurance_employer=EXCLUDED.insurance_employer,gross=EXCLUDED.gross,
-              net=EXCLUDED.net,employer_cost=EXCLUDED.employer_cost,
-              warnings=EXCLUDED.warnings,status='calculated',updated_at=EXCLUDED.updated_at`,
-            [period.id,l.staffId,l.employeeCode,l.name,l.dept,l.boPhan,l.workDays,
-             l.paidLeaveDays,l.unpaidDays,l.paidDays,l.overtimeHours,l.lateCount,l.lateMinutes,
-             l.baseSalary,l.salaryAmount,JSON.stringify(l.allowances),l.allowanceTotal,
-             l.itemAllowance,l.bonus,l.attendanceBonus,l.overtimeAmount,
-             JSON.stringify(l.deductions),l.deductionTotal,l.insuranceEmployee,
-             l.insuranceEmployer,l.gross,l.net,l.employerCost,JSON.stringify(l.warnings),
-             isTest,nowFull()], 'nhan_vien');
-        }
-        const calcVersion = (Number(period.calc_version) || 0) + 1;
-        await dbQuery(`UPDATE hrm_payroll_periods SET status='calculated',
-            calculated_by=$1,calculated_at=$2,calc_version=$3,formula_version=$4,
-            formula_snapshot=$5::jsonb,totals=$6::jsonb,reconcile_report='{}'::jsonb,
-            updated_at=$2 WHERE id=$7`,
-          [user.name,nowFull(),calcVersion,cfg.version,JSON.stringify(cfg),
-           JSON.stringify(totals),period.id], 'nhan_vien');
-        await hrmPayrollEvent(period.id,user,'calculate',
-          'Kế toán tính lương lần ' + calcVersion + ', công thức bản ' + cfg.version,
-          {status:period.status},{status:'calculated',totals},isTest);
-        await hrmAudit(req,user,'Kế toán tính lương','payroll-period',period.code,'',
-          {status:period.status},{calcVersion,formulaVersion:cfg.version,totals},b.reason,isTest);
-        return send(res,200,{ok:true,status:'calculated',calcVersion,totals});
-      }
-      if (action === 'payroll-reconcile') {
-        if (!(role === 'accountant' && canDetail) && role !== 'system_admin')
-          return err(403,'Kế toán có quyền lương chi tiết mới đối chiếu lương.');
-        if (!hrmPayrollFlowOk(period.status,action))
-          return err(409,'Tính lương xong mới đối chiếu được.');
-        const lineRows = (await dbQuery(`SELECT * FROM hrm_payroll_lines
-            WHERE period_id=$1 AND is_test=$2`, [period.id,isTest], 'nhan_vien')).rows
-          .map(r => hrmPayrollLinePublic(r,true,false));
-        const report = hrmPayrollReconcile(lineRows, period.totals || {});
-        const next = report.ok ? 'reconciled' : 'calculated';
-        await dbQuery(`UPDATE hrm_payroll_periods SET status=$1,reconcile_report=$2::jsonb,
-            reconciled_by=$3,reconciled_at=$4,updated_at=$4 WHERE id=$5`,
-          [next,JSON.stringify(report),user.name,nowFull(),period.id], 'nhan_vien');
-        await hrmPayrollEvent(period.id,user,'reconcile',
-          report.ok ? 'Đối chiếu khớp' : 'Đối chiếu còn lỗi: ' + report.errors.join('; '),
-          {status:period.status},{status:next,report},isTest);
-        await hrmAudit(req,user,'Kế toán đối chiếu lương','payroll-period',period.code,'',
-          {},{ok:report.ok,errors:report.errors,warnings:report.warnings.length},b.reason,isTest);
-        return send(res,200,{ok:report.ok,status:next,report});
-      }
-      if (action === 'payroll-submit') {
-        if (!(role === 'accountant' && canDetail) && role !== 'system_admin')
-          return err(403,'Kế toán trình duyệt lương sau đối chiếu.');
-        if (!hrmPayrollFlowOk(period.status,action))
-          return err(409,'Đối chiếu khớp trước khi trình duyệt lương.');
-        await dbQuery(`UPDATE hrm_payroll_periods SET status='pending_approval',
-            submitted_by=$1,submitted_at=$2,updated_at=$2 WHERE id=$3`,
-          [user.name,nowFull(),period.id], 'nhan_vien');
-        await hrmPayrollEvent(period.id,user,'submit','Trình duyệt lương',
-          {status:period.status},{status:'pending_approval'},isTest);
-        await hrmAudit(req,user,'Trình duyệt lương','payroll-period',period.code,'',
-          {},{totals:period.totals || {}},b.reason,isTest);
-        if (!isTest) await attNotify(state.staff.filter(s => s.active && isDirector(s))
-          .map(s => s.name), user.name,
-          `Kỳ lương ${period.code} đã đối chiếu, chờ cấp thẩm quyền duyệt.`).catch(() => {});
-        return send(res,200,{ok:true,status:'pending_approval'});
-      }
-      if (action === 'payroll-approve') {
-        if (!['system_admin','director'].includes(role))
-          return err(403,'Cấp thẩm quyền duyệt lương: Giám đốc/Admin. HCNS/Kế toán không tự duyệt lương.');
-        if (!hrmPayrollFlowOk(period.status,action))
-          return err(409,'Kỳ lương không ở trạng thái chờ duyệt.');
-        if (period.calculated_by === user.name || period.submitted_by === user.name)
-          return err(403,'Người tính/trình lương không tự duyệt lương.');
-        const approve = b.approve !== false;
-        if (!approve && !hrmClean(b.reason,300))
-          return err(400,'Từ chối duyệt lương phải ghi lý do.');
-        const next = approve ? 'approved' : 'rejected';
-        await dbQuery(`UPDATE hrm_payroll_periods SET status=$1,approved_by=$2,
-            approved_at=$3,approve_note=$4,updated_at=$3 WHERE id=$5`,
-          [next,user.name,nowFull(),hrmClean(b.reason,500),period.id], 'nhan_vien');
-        await dbQuery(`UPDATE hrm_payroll_lines SET status=$1,updated_at=$2
-          WHERE period_id=$3 AND is_test=$4`, [next,nowFull(),period.id,isTest], 'nhan_vien');
-        await hrmPayrollEvent(period.id,user,approve ? 'approve' : 'reject',
-          approve ? 'Duyệt lương' : 'Từ chối duyệt lương: ' + hrmClean(b.reason,300),
-          {status:period.status},{status:next},isTest);
-        await hrmAudit(req,user,approve ? 'Duyệt lương' : 'Từ chối duyệt lương',
-          'payroll-period',period.code,'',{status:period.status},{status:next},b.reason,isTest);
-        return send(res,200,{ok:true,status:next});
-      }
-      if (action === 'payroll-pay') {
-        if (!(role === 'accountant' && canDetail) && role !== 'system_admin')
-          return err(403,'Kế toán có quyền lương chi tiết thanh toán lương; HCNS không mặc nhiên thanh toán.');
-        if (!hrmPayrollFlowOk(period.status,action))
-          return err(409,'Duyệt lương xong mới thanh toán được.');
-        if (period.approved_by === user.name)
-          return err(403,'Tách duyệt và thanh toán: người duyệt lương không thanh toán kỳ này.');
-        await dbQuery(`UPDATE hrm_payroll_periods SET status='paid',paid_by=$1,paid_at=$2,
-            payment_ref=$3,updated_at=$2 WHERE id=$4`,
-          [user.name,nowFull(),hrmClean(b.paymentRef,200),period.id], 'nhan_vien');
-        await dbQuery(`UPDATE hrm_payroll_lines SET status='paid',updated_at=$1
-          WHERE period_id=$2 AND is_test=$3`, [nowFull(),period.id,isTest], 'nhan_vien');
-        await hrmPayrollEvent(period.id,user,'pay','Thanh toán lương',
-          {status:period.status},{status:'paid',paymentRef:hrmClean(b.paymentRef,200)},isTest);
-        await hrmAudit(req,user,'Thanh toán lương','payroll-period',period.code,'',
-          {status:period.status},{status:'paid'},b.reason,isTest);
-        if (!isTest) {
-          const names = (await dbQuery(`SELECT staff_name FROM hrm_payroll_lines
-              WHERE period_id=$1 AND is_test=false`, [period.id], 'nhan_vien')).rows
-            .map(r => r.staff_name);
-          await attNotify(names,user.name,
-            `Phiếu lương kỳ ${period.code} đã có trong Tài khoản. Thắc mắc lương gửi ngay trên phiếu.`).catch(() => {});
-        }
-        return send(res,200,{ok:true,status:'paid'});
-      }
-      if (action === 'payroll-lock' || action === 'payroll-unlock') {
-        if (action === 'payroll-lock') {
-          if (!['system_admin','director','hr_admin'].includes(role)
-              && !(role === 'accountant' && canDetail))
-            return err(403,'Không có quyền khóa kỳ lương.');
-          if (!hrmPayrollFlowOk(period.status,action))
-            return err(409,'Thanh toán xong mới khóa kỳ lương.');
-          await dbQuery(`UPDATE hrm_payroll_periods SET status='locked',locked_by=$1,
-              locked_at=$2,updated_at=$2 WHERE id=$3`, [user.name,nowFull(),period.id], 'nhan_vien');
-          await dbQuery(`UPDATE hrm_payroll_lines SET status='locked',updated_at=$1
-            WHERE period_id=$2 AND is_test=$3`, [nowFull(),period.id,isTest], 'nhan_vien');
-          await hrmPayrollEvent(period.id,user,'lock','Khóa kỳ lương',
-            {status:period.status},{status:'locked'},isTest);
-          await hrmAudit(req,user,'Khóa kỳ lương','payroll-period',period.code,'',
-            {status:period.status},{status:'locked'},b.reason,isTest);
-          return send(res,200,{ok:true,status:'locked'});
-        }
-        if (!['system_admin','director'].includes(role))
-          return err(403,'Chỉ Admin/Giám đốc mở khóa kỳ lương.');
-        if (period.status !== 'locked') return err(409,'Kỳ lương chưa khóa.');
-        if (!hrmClean(b.reason,300)) return err(400,'Mở khóa kỳ lương phải ghi lý do.');
-        await dbQuery(`UPDATE hrm_payroll_periods SET status='paid',updated_at=$1 WHERE id=$2`,
-          [nowFull(),period.id], 'nhan_vien');
-        await hrmPayrollEvent(period.id,user,'unlock','Mở khóa kỳ lương: ' + hrmClean(b.reason,300),
-          {status:'locked'},{status:'paid'},isTest);
-        await hrmAudit(req,user,'Mở khóa kỳ lương','payroll-period',period.code,'',
-          {status:'locked'},{status:'paid'},b.reason,isTest);
-        return send(res,200,{ok:true,status:'paid'});
-      }
-      if (action === 'payslip-query-create') {
-        if (!['approved','paid','locked'].includes(period.status))
-          return err(409,'Phiếu lương duyệt xong nhân viên mới xem/thắc mắc được.');
-        const line = (await dbQuery(`SELECT * FROM hrm_payroll_lines
-            WHERE period_id=$1 AND staff_id=$2 AND is_test=$3`,
-          [period.id,String(user.id),isTest], 'nhan_vien')).rows[0];
-        if (!line) return err(404,'Không có phiếu lương của bạn trong kỳ này.');
-        const message = hrmClean(b.message || b.reason,1000);
-        if (!message) return err(400,'Chưa nhập nội dung thắc mắc lương.');
-        const me = people.find(x => String(x.id) === String(user.id)) || {};
-        const r = await dbQuery(`INSERT INTO hrm_payslip_queries
-            (period_id,line_id,staff_id,employee_code,staff_name,message,status,is_test,created_at)
-          VALUES ($1,$2,$3,$4,$5,$6,'open',$7,$8) RETURNING id`,
-          [period.id,line.id,String(user.id),me.employeeCode || line.employee_code,
-           user.name,message,isTest,nowFull()], 'nhan_vien');
-        await hrmAudit(req,user,'Thắc mắc phiếu lương','payslip-query',r.rows[0].id,
-          String(user.id),{},{period:period.code},message,isTest);
-        if (!isTest) await attNotify(attAdminNames(),user.name,
-          `Thắc mắc lương kỳ ${period.code} từ ${user.name}: ${message}`).catch(() => {});
-        return send(res,200,{ok:true,id:Number(r.rows[0].id),status:'open'});
-      }
-      if (action === 'payroll-query-answer') {
-        if (!canDetail && !hrmCanManage(user))
-          return err(403,'HCNS/Kế toán có quyền lương trả lời thắc mắc lương.');
-        const cur = (await dbQuery('SELECT * FROM hrm_payslip_queries WHERE id=$1 AND is_test=$2',
-          [Number(b.queryId || b.id) || 0,isTest], 'nhan_vien')).rows[0];
-        if (!cur) return err(404,'Không tìm thấy thắc mắc lương.');
-        const answer = hrmClean(b.answer,1000);
-        if (!answer) return err(400,'Chưa nhập câu trả lời thắc mắc lương.');
-        const next = b.close === true ? 'closed' : 'answered';
-        await dbQuery(`UPDATE hrm_payslip_queries SET answer=$1,status=$2,answered_by=$3,
-            answered_at=$4 WHERE id=$5`, [answer,next,user.name,nowFull(),cur.id], 'nhan_vien');
-        await hrmAudit(req,user,'Trả lời thắc mắc lương','payslip-query',cur.id,cur.staff_id,
-          {status:cur.status},{status:next},answer,isTest);
-        if (!isTest) await attNotify([cur.staff_name],user.name,
-          `Thắc mắc lương của bạn đã được trả lời: ${answer}`).catch(() => {});
-        return send(res,200,{ok:true,status:next});
-      }
-      return err(400,'Thao tác lương chưa hỗ trợ.');
-    }
-    /* ===== HRM đợt 4 v51 actions ===== */
-    if (/^(recruit|candidate|interview|training|kpi|recognition|benefit|asset-maint|asset-check|asset-advanced)-/.test(action)) {
-      const err = (status, message) => send(res, status, { error:message });
-      const code4 = prefix => prefix + '-' + Date.now().toString(36).toUpperCase()
-        + Math.random().toString(36).slice(2,5).toUpperCase();
-      const canApprove4 = ['system_admin','director','hr_admin'].includes(role);
-      const rowOf = async (table, id) => (await dbQuery(
-        `SELECT * FROM ${table} WHERE id=$1 AND is_test=$2`, [Number(id) || 0, isTest], 'nhan_vien')).rows[0] || null;
-      /* --- Tuyển dụng: nhu cầu → duyệt → ứng viên → phỏng vấn → tiếp nhận --- */
-      if (action === 'recruit-need-create') {
-        const boPhan = hrmClean(b.boPhan, 80) || user.boPhan || '';
-        const dept = hrmClean(b.dept, 30) || deptOfBoPhan(boPhan).key;
-        if (!hrmCanManage(user) && !(role === 'manager' && dept === user.dept))
-          return err(403,'Chỉ quản lí đúng bộ phận hoặc HCNS/Admin đề xuất nhu cầu tuyển dụng.');
-        const position = hrmClean(b.position || b.title, 120);
-        const quantity = Math.max(1, Math.min(100, Number(b.quantity) || 1));
-        if (!position || !boPhan) return err(400,'Chưa nhập vị trí/bộ phận cần tuyển.');
-        const code = hrmClean(b.code, 40) || code4('TD');
-        const r = await dbQuery(`INSERT INTO hrm_recruit_needs
-            (code,title,dept,bo_phan,position,quantity,reason,needed_by,status,
-             requested_by,requested_by_id,is_test,created_at,updated_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending_approval',$9,$10,$11,$12,$12) RETURNING *`,
-          [code,hrmClean(b.title,160) || position,dept,boPhan,position,quantity,
-           hrmClean(b.reason,500),hrmDate(b.neededBy),user.name,String(user.id),isTest,nowFull()], 'nhan_vien');
-        await hrmAudit(req,user,'Đề xuất nhu cầu tuyển dụng','recruit-need',code,'',
-          {},{position,boPhan,quantity},b.reason,isTest);
-        return send(res,200,{ok:true,id:Number(r.rows[0].id),code,status:'pending_approval'});
-      }
-      if (action === 'recruit-need-decide' || action === 'recruit-need-close') {
-        const need = await rowOf('hrm_recruit_needs', b.id);
-        if (!need) return err(404,'Không tìm thấy nhu cầu tuyển dụng.');
-        if (action === 'recruit-need-close') {
-          if (!hrmCanManage(user) && role !== 'director')
-            return err(403,'Chỉ HCNS/Admin/Giám đốc đóng tuyển.');
-          if (need.status === 'closed') return err(409,'Nhu cầu này đã đóng tuyển.');
-          await dbQuery(`UPDATE hrm_recruit_needs SET status='closed',updated_at=$1 WHERE id=$2`,
-            [nowFull(),need.id], 'nhan_vien');
-          await hrmAudit(req,user,'Đóng tuyển','recruit-need',need.code,'',
-            {status:need.status},{status:'closed'},b.reason,isTest);
-          return send(res,200,{ok:true,status:'closed'});
-        }
-        if (!canApprove4) return err(403,'Chỉ Giám đốc/HCNS quản trị/Admin duyệt nhu cầu tuyển dụng.');
-        if (need.status !== 'pending_approval') return err(409,'Nhu cầu không còn chờ duyệt.');
-        if (String(need.requested_by_id) === String(user.id))
-          return err(403,'Người đề xuất nhu cầu không tự duyệt nhu cầu của mình.');
-        const approve = b.approve === true;
-        if (!approve && !hrmClean(b.reason,500)) return err(400,'Từ chối nhu cầu tuyển dụng phải ghi lý do.');
-        const next = approve ? 'approved' : 'rejected';
-        await dbQuery(`UPDATE hrm_recruit_needs SET status=$1,decided_by=$2,decided_at=$3,
-            decision_reason=$4,updated_at=$3 WHERE id=$5 AND status='pending_approval'`,
-          [next,user.name,nowFull(),hrmClean(b.reason,500),need.id], 'nhan_vien');
-        await hrmAudit(req,user,approve ? 'Duyệt nhu cầu tuyển dụng' : 'Từ chối nhu cầu tuyển dụng',
-          'recruit-need',need.code,'',{status:need.status},{status:next},b.reason,isTest);
-        return send(res,200,{ok:true,status:next});
-      }
-      if (action === 'candidate-create') {
-        const need = await rowOf('hrm_recruit_needs', b.needId);
-        if (!need) return err(404,'Không tìm thấy nhu cầu tuyển dụng.');
-        if (need.status !== 'approved') return err(409,'Nhu cầu chưa được duyệt/đã đóng, chưa thêm ứng viên.');
-        if (!hrmCanManage(user) && !(role === 'manager' && need.dept === user.dept))
-          return err(403,'Chỉ HCNS/Admin hoặc quản lí đúng bộ phận thêm ứng viên.');
-        const name = hrmClean(b.name, 120);
-        if (!name) return err(400,'Chưa nhập tên ứng viên.');
-        const r = await dbQuery(`INSERT INTO hrm_candidates
-            (need_id,name,phone,email,source,stage,note,is_test,created_by,created_at,updated_by,updated_at)
-          VALUES ($1,$2,$3,$4,$5,'applied',$6,$7,$8,$9,$8,$9) RETURNING id`,
-          [need.id,name,hrmClean(b.phone,30),hrmClean(b.email,120),hrmClean(b.source,80),
-           hrmClean(b.note,500),isTest,user.name,nowFull()], 'nhan_vien');
-        await hrmAudit(req,user,'Thêm ứng viên','candidate',r.rows[0].id,'',
-          {},{name,need:need.code,position:need.position},b.note,isTest);
-        return send(res,200,{ok:true,id:Number(r.rows[0].id),stage:'applied'});
-      }
-      if (action === 'candidate-stage' || action === 'candidate-hire') {
-        const cand = await rowOf('hrm_candidates', b.id);
-        if (!cand) return err(404,'Không tìm thấy ứng viên.');
-        const need = await rowOf('hrm_recruit_needs', cand.need_id);
-        if (!hrmCanManage(user) && !(role === 'manager' && need && need.dept === user.dept))
-          return err(403,'Chỉ HCNS/Admin hoặc quản lí đúng bộ phận xử lí ứng viên.');
-        if (action === 'candidate-stage') {
-          const to = hrmClean(b.stage, 30);
-          if (!HRM4_CANDIDATE_STAGES[to] || to === 'hired')
-            return err(400,'Giai đoạn ứng viên chưa đúng; tiếp nhận dùng thao tác Tiếp nhận thành hồ sơ.');
-          if (!hrmCandidateStageOk(cand.stage, to))
-            return err(409,`Không chuyển ứng viên từ ${HRM4_CANDIDATE_STAGES[cand.stage]} sang ${HRM4_CANDIDATE_STAGES[to]}.`);
-          if (['rejected','withdrawn'].includes(to) && !hrmClean(b.reason,500))
-            return err(400,'Loại ứng viên/ứng viên rút phải ghi lý do.');
-          await dbQuery(`UPDATE hrm_candidates SET stage=$1,stage_reason=$2,
-              score=COALESCE($3,score),note=CASE WHEN $4<>'' THEN $4 ELSE note END,
-              updated_by=$5,updated_at=$6 WHERE id=$7`,
-            [to,hrmClean(b.reason,500),b.score == null || b.score === '' ? null : Number(b.score),
-             hrmClean(b.note,500),user.name,nowFull(),cand.id], 'nhan_vien');
-          await hrmAudit(req,user,'Chuyển giai đoạn ứng viên','candidate',cand.id,'',
-            {stage:cand.stage},{stage:to,name:cand.name},b.reason,isTest);
-          return send(res,200,{ok:true,stage:to});
-        }
-        /* Tiếp nhận thành hồ sơ: chỉ HCNS/Admin, ứng viên ở đề nghị
-           nhận việc hoặc đã phỏng vấn đạt; tạo đúng một hồ sơ gốc. */
-        if (!hrmCanManage(user)) return err(403,'Chỉ HCNS/Admin tiếp nhận ứng viên thành hồ sơ nhân viên.');
-        if (cand.staff_id) return err(409,'Ứng viên đã được tiếp nhận thành hồ sơ ' + cand.employee_code + '.');
-        const passed = (await dbQuery(`SELECT id FROM hrm_interviews
-            WHERE candidate_id=$1 AND is_test=$2 AND result='pass' LIMIT 1`,
-          [cand.id,isTest], 'nhan_vien')).rows.length > 0;
-        if (cand.stage !== 'offer' && !passed)
-          return err(409,'Ứng viên cần ở giai đoạn Đề nghị nhận việc hoặc đã có phỏng vấn đạt trước khi tiếp nhận.');
-        if (!need) return err(404,'Không tìm thấy nhu cầu tuyển của ứng viên.');
-        const dup = people.find(x => x.active && ((cand.phone && x.phone === cand.phone)
-          || x.name.toLowerCase() === String(cand.name).toLowerCase()));
-        if (dup) return err(409,'Đã có hồ sơ nhân viên trùng tên/số điện thoại: ' + dup.employeeCode + ' · ' + dup.name + '. Kiểm tra trước khi tiếp nhận.');
-        const boPhan = hrmClean(b.boPhan,80) || need.bo_phan;
-        if (!departmentNames().includes(boPhan))
-          return err(400,`Bộ phận "${boPhan}" chưa có trong danh sách bộ phận — Admin tạo bộ phận trước khi tiếp nhận.`);
-        const mx = await dbQuery('SELECT COALESCE(MAX(row_no),1) AS m FROM staff', null, 'nhan_vien');
-        const rowNo = (Number(mx.rows[0].m) || 1) + 1;
-        const legacyId = 'staff-r' + rowNo;
-        const empCode = (isTest ? 'TEST-' : 'VT-') + String(rowNo).padStart(4,'0');
-        await dbQuery(`INSERT INTO staff (row_no,legacy_id,full_name,dept,role,pin,status,phone,
-            employee_code,attendance_code,is_test,joined)
-          VALUES ($1,$2,$3,$4,$5,'','Đang làm',$6,$7,$7,$8,$9)`,
-          [rowNo,legacyId,cand.name,boPhan,hrmClean(b.position,120) || need.position,
-           cand.phone,empCode,isTest,hrmDate(b.joined) || todayKey()], 'nhan_vien');
-        await dbQuery(`UPDATE hrm_candidates SET stage='hired',staff_id=$1,employee_code=$2,
-            updated_by=$3,updated_at=$4 WHERE id=$5`,
-          [legacyId,empCode,user.name,nowFull(),cand.id], 'nhan_vien');
-        const hired = (await dbQuery(`SELECT COUNT(*) AS c FROM hrm_candidates
-            WHERE need_id=$1 AND is_test=$2 AND stage='hired'`, [need.id,isTest], 'nhan_vien')).rows[0];
-        let needStatus = need.status;
-        if ((Number(hired.c) || 0) >= (Number(need.quantity) || 1) && need.status === 'approved') {
-          needStatus = 'closed';
-          await dbQuery(`UPDATE hrm_recruit_needs SET status='closed',updated_at=$1 WHERE id=$2`,
-            [nowFull(),need.id], 'nhan_vien');
-        }
-        if (!isTest) await pgLoadStaff().catch(() => {});
-        await hrmAudit(req,user,'Tiếp nhận ứng viên thành hồ sơ','candidate',cand.id,legacyId,
-          {stage:cand.stage},{stage:'hired',employeeCode:empCode,boPhan,needStatus},
-          'Hồ sơ gốc mới, chưa cấp PIN đăng nhập tại bước tiếp nhận',isTest);
-        return send(res,200,{ok:true,stage:'hired',staffId:legacyId,employeeCode:empCode,needStatus});
-      }
-      if (action === 'interview-create' || action === 'interview-result') {
-        if (action === 'interview-create') {
-          const cand = await rowOf('hrm_candidates', b.candidateId);
-          if (!cand) return err(404,'Không tìm thấy ứng viên.');
-          const need = await rowOf('hrm_recruit_needs', cand.need_id);
-          if (!hrmCanManage(user) && !(role === 'manager' && need && need.dept === user.dept))
-            return err(403,'Chỉ HCNS/Admin hoặc quản lí đúng bộ phận xếp phỏng vấn.');
-          if (['hired','rejected','withdrawn'].includes(cand.stage))
-            return err(409,'Ứng viên đã kết thúc quá trình tuyển, không xếp phỏng vấn mới.');
-          const when = hrmClean(b.scheduledAt, 30);
-          if (!when) return err(400,'Chưa nhập lịch phỏng vấn.');
-          const r = await dbQuery(`INSERT INTO hrm_interviews
-              (candidate_id,round,scheduled_at,interviewer,mode,result,note,is_test,
-               created_by,created_at,updated_by,updated_at)
-            VALUES ($1,$2,$3,$4,$5,'pending',$6,$7,$8,$9,$8,$9) RETURNING id`,
-            [cand.id,Math.max(1,Number(b.round) || 1),when,hrmClean(b.interviewer,120),
-             hrmClean(b.mode,30) || 'office',hrmClean(b.note,500),isTest,user.name,nowFull()], 'nhan_vien');
-          if (cand.stage === 'applied' || cand.stage === 'screening')
-            await dbQuery(`UPDATE hrm_candidates SET stage='interview',updated_by=$1,updated_at=$2 WHERE id=$3`,
-              [user.name,nowFull(),cand.id], 'nhan_vien');
-          await hrmAudit(req,user,'Xếp lịch phỏng vấn','interview',r.rows[0].id,'',
-            {},{candidate:cand.name,scheduledAt:when},b.note,isTest);
-          return send(res,200,{ok:true,id:Number(r.rows[0].id)});
-        }
-        const iv = await rowOf('hrm_interviews', b.id);
-        if (!iv) return err(404,'Không tìm thấy lịch phỏng vấn.');
-        const cand = await rowOf('hrm_candidates', iv.candidate_id);
-        const need = cand ? await rowOf('hrm_recruit_needs', cand.need_id) : null;
-        if (!hrmCanManage(user) && !(role === 'manager' && need && need.dept === user.dept))
-          return err(403,'Chỉ HCNS/Admin hoặc quản lí đúng bộ phận ghi kết quả phỏng vấn.');
-        const result = ['pass','fail'].includes(b.result) ? b.result : '';
-        if (!result) return err(400,'Kết quả phỏng vấn phải là Đạt hoặc Không đạt.');
-        await dbQuery(`UPDATE hrm_interviews SET result=$1,score=$2,
-            note=CASE WHEN $3<>'' THEN $3 ELSE note END,updated_by=$4,updated_at=$5 WHERE id=$6`,
-          [result,b.score == null || b.score === '' ? null : Number(b.score),
-           hrmClean(b.note,500),user.name,nowFull(),iv.id], 'nhan_vien');
-        await hrmAudit(req,user,'Ghi kết quả phỏng vấn','interview',iv.id,'',
-          {result:iv.result},{result,candidate:cand ? cand.name : ''},b.note,isTest);
-        return send(res,200,{ok:true,result});
-      }
-      /* --- Đào tạo: kế hoạch → duyệt → lớp → điểm danh/kết quả --- */
-      if (action === 'training-plan-save' || action === 'training-plan-decide') {
-        if (action === 'training-plan-save') {
-          const boPhan = hrmClean(b.boPhan,80);
-          const dept = hrmClean(b.dept,30) || (boPhan ? deptOfBoPhan(boPhan).key : 'all');
-          if (!hrmCanManage(user) && !(role === 'manager' && (dept === user.dept || dept === 'all')))
-            return err(403,'Chỉ quản lí đúng bộ phận hoặc HCNS/Admin lập kế hoạch đào tạo.');
-          const title = hrmClean(b.title,160);
-          if (!title) return err(400,'Chưa nhập tên kế hoạch đào tạo.');
-          const from = hrmDate(b.fromDate), to = hrmDate(b.toDate);
-          if (from && to && to < from) return err(400,'Thời gian đào tạo chưa đúng.');
-          const code = hrmClean(b.code,40) || code4('DT');
-          const submit = b.submit === true;
-          const r = await dbQuery(`INSERT INTO hrm_training_plans
-              (code,title,dept,bo_phan,objective,from_date,to_date,status,
-               created_by,created_by_id,is_test,created_at,updated_at)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12) RETURNING id`,
-            [code,title,dept,boPhan,hrmClean(b.objective,500),from,to,
-             submit ? 'pending_approval' : 'draft',user.name,String(user.id),isTest,nowFull()], 'nhan_vien');
-          await hrmAudit(req,user,'Lập kế hoạch đào tạo','training-plan',code,'',
-            {},{title,dept,submit},b.objective,isTest);
-          return send(res,200,{ok:true,id:Number(r.rows[0].id),code,
-            status:submit ? 'pending_approval' : 'draft'});
-        }
-        const plan = await rowOf('hrm_training_plans', b.id);
-        if (!plan) return err(404,'Không tìm thấy kế hoạch đào tạo.');
-        if (b.submit === true) {
-          if (plan.status !== 'draft' && plan.status !== 'cancelled')
-            return err(409,'Kế hoạch không ở trạng thái nháp để trình duyệt.');
-          if (!hrmCanManage(user) && String(plan.created_by_id) !== String(user.id))
-            return err(403,'Chỉ người lập hoặc HCNS/Admin trình duyệt kế hoạch.');
-          await dbQuery(`UPDATE hrm_training_plans SET status='pending_approval',updated_at=$1 WHERE id=$2`,
-            [nowFull(),plan.id], 'nhan_vien');
-          await hrmAudit(req,user,'Trình duyệt kế hoạch đào tạo','training-plan',plan.code,'',
-            {status:plan.status},{status:'pending_approval'},'',isTest);
-          return send(res,200,{ok:true,status:'pending_approval'});
-        }
-        if (!canApprove4) return err(403,'Chỉ Giám đốc/HCNS quản trị/Admin duyệt kế hoạch đào tạo.');
-        if (plan.status !== 'pending_approval') return err(409,'Kế hoạch không còn chờ duyệt.');
-        if (String(plan.created_by_id) === String(user.id))
-          return err(403,'Người lập kế hoạch đào tạo không tự duyệt kế hoạch của mình.');
-        const approve = b.approve === true;
-        if (!approve && !hrmClean(b.reason,500)) return err(400,'Từ chối kế hoạch đào tạo phải ghi lý do.');
-        const next = approve ? 'approved' : 'draft';
-        await dbQuery(`UPDATE hrm_training_plans SET status=$1,decided_by=$2,decided_at=$3,
-            decision_reason=$4,updated_at=$3 WHERE id=$5`,
-          [next,user.name,nowFull(),hrmClean(b.reason,500),plan.id], 'nhan_vien');
-        await hrmAudit(req,user,approve ? 'Duyệt kế hoạch đào tạo' : 'Trả lại kế hoạch đào tạo',
-          'training-plan',plan.code,'',{status:plan.status},{status:next},b.reason,isTest);
-        return send(res,200,{ok:true,status:next});
-      }
-      if (action === 'training-class-save' || action === 'training-class-status') {
-        if (!hrmCanManage(user) && role !== 'manager')
-          return err(403,'Chỉ HCNS/Admin/quản lí mở lớp đào tạo.');
-        if (action === 'training-class-save') {
-          let plan = null;
-          if (b.planId) {
-            plan = await rowOf('hrm_training_plans', b.planId);
-            if (!plan) return err(404,'Không tìm thấy kế hoạch đào tạo.');
-            if (!['approved','running'].includes(plan.status))
-              return err(409,'Kế hoạch đào tạo chưa được duyệt, chưa mở lớp.');
-          }
-          const title = hrmClean(b.title,160);
-          if (!title) return err(400,'Chưa nhập tên lớp đào tạo.');
-          const code = hrmClean(b.code,40) || code4('LOP');
-          const r = await dbQuery(`INSERT INTO hrm_training_classes
-              (plan_id,code,title,trainer,location,start_date,end_date,capacity,pass_score,
-               status,is_test,created_by,created_at,updated_by,updated_at)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'planned',$10,$11,$12,$11,$12) RETURNING id`,
-            [plan ? plan.id : null,code,title,hrmClean(b.trainer,120),hrmClean(b.location,160),
-             hrmDate(b.startDate),hrmDate(b.endDate),Math.max(0,Number(b.capacity) || 0),
-             b.passScore == null || b.passScore === '' ? null : Number(b.passScore),
-             isTest,user.name,nowFull()], 'nhan_vien');
-          if (plan && plan.status === 'approved')
-            await dbQuery(`UPDATE hrm_training_plans SET status='running',updated_at=$1 WHERE id=$2`,
-              [nowFull(),plan.id], 'nhan_vien');
-          await hrmAudit(req,user,'Mở lớp đào tạo','training-class',code,'',
-            {},{title,plan:plan ? plan.code : ''},'',isTest);
-          return send(res,200,{ok:true,id:Number(r.rows[0].id),code,status:'planned'});
-        }
-        const cls = await rowOf('hrm_training_classes', b.id);
-        if (!cls) return err(404,'Không tìm thấy lớp đào tạo.');
-        const next = ['planned','running','done','cancelled'].includes(b.status) ? b.status : '';
-        if (!next) return err(400,'Trạng thái lớp chưa đúng.');
-        await dbQuery(`UPDATE hrm_training_classes SET status=$1,updated_by=$2,updated_at=$3 WHERE id=$4`,
-          [next,user.name,nowFull(),cls.id], 'nhan_vien');
-        await hrmAudit(req,user,'Đổi trạng thái lớp đào tạo','training-class',cls.code,'',
-          {status:cls.status},{status:next},b.reason,isTest);
-        return send(res,200,{ok:true,status:next});
-      }
-      if (action === 'training-enroll' || action === 'training-attendance') {
-        const cls = await rowOf('hrm_training_classes', b.classId);
-        if (!cls) return err(404,'Không tìm thấy lớp đào tạo.');
-        if (action === 'training-enroll') {
-          const target = findStaff(b.staffId || user.id);
-          if (!target) return err(404,'Không tìm thấy nhân viên đăng ký học.');
-          if (String(target.id) !== String(user.id) && !hrmCanManage(user)
-              && !(role === 'manager' && target.dept === user.dept))
-            return err(403,'Nhân viên chỉ đăng ký học cho mình; quản lí đăng ký hộ đúng bộ phận.');
-          if (['done','cancelled'].includes(cls.status))
-            return err(409,'Lớp đã kết thúc/hủy, không đăng ký thêm.');
-          if (Number(cls.capacity) > 0) {
-            const c = (await dbQuery(`SELECT COUNT(*) AS c FROM hrm_training_enrollments
-                WHERE class_id=$1 AND is_test=$2`, [cls.id,isTest], 'nhan_vien')).rows[0];
-            const already = (await dbQuery(`SELECT id FROM hrm_training_enrollments
-                WHERE class_id=$1 AND staff_id=$2 AND is_test=$3`,
-              [cls.id,target.id,isTest], 'nhan_vien')).rows.length;
-            if (!already && (Number(c.c) || 0) >= Number(cls.capacity))
-              return err(409,'Lớp đã đủ sĩ số ' + cls.capacity + '.');
-          }
-          await dbQuery(`INSERT INTO hrm_training_enrollments
-              (class_id,staff_id,employee_code,staff_name,dept,bo_phan,attendance_status,
-               result,is_test,created_by,created_at,updated_by,updated_at)
-            VALUES ($1,$2,$3,$4,$5,$6,'registered','pending',$7,$8,$9,$8,$9)
-            ON CONFLICT (class_id,staff_id,is_test) DO NOTHING`,
-            [cls.id,target.id,target.employeeCode,target.name,target.dept,target.boPhan,
-             isTest,user.name,nowFull()], 'nhan_vien');
-          await hrmAudit(req,user,'Đăng ký đào tạo','training-enrollment',cls.code,target.id,
-            {},{class:cls.title,staff:target.name},'',isTest);
-          return send(res,200,{ok:true});
-        }
-        if (!hrmCanManage(user) && role !== 'manager')
-          return err(403,'Chỉ HCNS/Admin/quản lí điểm danh/ghi kết quả đào tạo.');
-        const target = findStaff(b.staffId);
-        if (!target) return err(404,'Không tìm thấy học viên.');
-        const enr = (await dbQuery(`SELECT * FROM hrm_training_enrollments
-            WHERE class_id=$1 AND staff_id=$2 AND is_test=$3`,
-          [cls.id,target.id,isTest], 'nhan_vien')).rows[0];
-        if (!enr) return err(404,'Nhân viên chưa đăng ký lớp này.');
-        if (role === 'manager' && target.dept !== user.dept && !hrmCanManage(user))
-          return err(403,'Quản lí chỉ điểm danh nhân viên bộ phận mình.');
-        const att = ['registered','present','absent','excused'].includes(b.attendanceStatus)
-          ? b.attendanceStatus : enr.attendance_status;
-        const score = b.score == null || b.score === '' ? enr.score : Number(b.score);
-        let result = ['pass','fail','pending'].includes(b.result) ? b.result : enr.result;
-        if (!b.result && score != null) result = hrmTrainingResult(score, cls.pass_score);
-        await dbQuery(`UPDATE hrm_training_enrollments SET attendance_status=$1,score=$2,
-            result=$3,note=CASE WHEN $4<>'' THEN $4 ELSE note END,updated_by=$5,updated_at=$6
-          WHERE id=$7`,
-          [att,score,result,hrmClean(b.note,500),user.name,nowFull(),enr.id], 'nhan_vien');
-        await hrmAudit(req,user,'Điểm danh/kết quả đào tạo','training-enrollment',cls.code,target.id,
-          {attendance:enr.attendance_status,result:enr.result},{attendance:att,score,result},b.note,isTest);
-        return send(res,200,{ok:true,attendanceStatus:att,score,result});
-      }
-      /* --- KPI: mục tiêu/chỉ tiêu → duyệt → kết quả → đánh giá/chốt --- */
-      if (action === 'kpi-goal-save') {
-        const target = findStaff(b.staffId || user.id);
-        if (!target) return err(404,'Không tìm thấy nhân viên giao KPI.');
-        if (String(target.id) !== String(user.id) && !hrmCanManage(user)
-            && !(role === 'manager' && target.dept === user.dept))
-          return err(403,'Chỉ quản lí đúng bộ phận/HCNS/Admin giao KPI; nhân viên tự lập mục tiêu của mình.');
-        const items = (Array.isArray(b.items) ? b.items : []).map(x => ({
-          name:hrmClean(x && x.name,160), unit:hrmClean(x && x.unit,40),
-          targetValue:Number(x && x.targetValue) || 0,
-          weight:Number(x && x.weight) || 0,
-          direction:(x && x.direction) === 'lower' ? 'lower' : 'higher',
-          note:hrmClean(x && x.note,300) })).filter(x => x.name);
-        if (!items.length) return err(400,'Chưa có chỉ tiêu KPI nào.');
-        const period = hrmClean(b.periodLabel,60) || todayKey().slice(0,7);
-        let goal = b.id ? await rowOf('hrm_kpi_goals', b.id) : null;
-        if (goal && !['draft','rejected'].includes(goal.status))
-          return err(409,'Mục tiêu KPI đã duyệt, không sửa chỉ tiêu tại đây.');
-        if (!goal) {
-          const code = hrmClean(b.code,40) || code4('KPI');
-          const r = await dbQuery(`INSERT INTO hrm_kpi_goals
-              (code,staff_id,employee_code,staff_name,dept,bo_phan,period_label,
-               from_date,to_date,status,created_by,created_by_id,is_test,created_at,updated_at)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'draft',$10,$11,$12,$13,$13) RETURNING *`,
-            [code,target.id,target.employeeCode,target.name,target.dept,target.boPhan,period,
-             hrmDate(b.fromDate),hrmDate(b.toDate),user.name,String(user.id),isTest,nowFull()], 'nhan_vien');
-          goal = r.rows[0];
-        } else {
-          await dbQuery(`UPDATE hrm_kpi_goals SET period_label=$1,from_date=$2,to_date=$3,
-              status='draft',updated_at=$4 WHERE id=$5`,
-            [period,hrmDate(b.fromDate),hrmDate(b.toDate),nowFull(),goal.id], 'nhan_vien');
-          await dbQuery('DELETE FROM hrm_kpi_items WHERE goal_id=$1 AND is_test=$2',
-            [goal.id,isTest], 'nhan_vien');
-        }
-        for (const it of items)
-          await dbQuery(`INSERT INTO hrm_kpi_items
-              (goal_id,name,unit,target_value,weight,direction,note,is_test,created_at,updated_at)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)`,
-            [goal.id,it.name,it.unit,it.targetValue,it.weight,it.direction,it.note,isTest,nowFull()], 'nhan_vien');
-        await hrmAudit(req,user,'Lập mục tiêu/chỉ tiêu KPI','kpi-goal',goal.code,target.id,
-          {},{period,items:items.length},'',isTest);
-        return send(res,200,{ok:true,id:Number(goal.id),code:goal.code,status:'draft'});
-      }
-      if (action === 'kpi-submit' || action === 'kpi-decide' || action === 'kpi-actual'
-          || action === 'kpi-self-review' || action === 'kpi-manager-review' || action === 'kpi-finalize') {
-        const goal = await rowOf('hrm_kpi_goals', b.id || b.goalId);
-        if (!goal) return err(404,'Không tìm thấy mục tiêu KPI.');
-        const own = String(goal.staff_id) === String(user.id);
-        const mgrOf = role === 'manager' && goal.dept === user.dept;
-        if (action === 'kpi-submit') {
-          if (!own && !hrmCanManage(user) && !mgrOf) return err(403,'Chỉ nhân viên/quản lí/HCNS trình duyệt KPI này.');
-          if (!['draft','rejected'].includes(goal.status)) return err(409,'Mục tiêu KPI không ở trạng thái nháp.');
-          await dbQuery(`UPDATE hrm_kpi_goals SET status='pending_approval',updated_at=$1 WHERE id=$2`,
-            [nowFull(),goal.id], 'nhan_vien');
-          await hrmAudit(req,user,'Trình duyệt mục tiêu KPI','kpi-goal',goal.code,goal.staff_id,
-            {status:goal.status},{status:'pending_approval'},'',isTest);
-          return send(res,200,{ok:true,status:'pending_approval'});
-        }
-        if (action === 'kpi-decide') {
-          if (goal.status !== 'pending_approval') return err(409,'Mục tiêu KPI không còn chờ duyệt.');
-          if (own) return err(403,'Nhân viên không tự duyệt mục tiêu KPI của mình.');
-          if (!canApprove4 && !mgrOf && !hrmCanManage(user))
-            return err(403,'Chỉ quản lí đúng bộ phận/HCNS quản trị/Giám đốc/Admin duyệt KPI.');
-          const approve = b.approve === true;
-          if (!approve && !hrmClean(b.reason,500)) return err(400,'Từ chối mục tiêu KPI phải ghi lý do.');
-          const next = approve ? 'approved' : 'rejected';
-          await dbQuery(`UPDATE hrm_kpi_goals SET status=$1,decided_by=$2,decided_at=$3,
-              decision_reason=$4,updated_at=$3 WHERE id=$5`,
-            [next,user.name,nowFull(),hrmClean(b.reason,500),goal.id], 'nhan_vien');
-          await hrmAudit(req,user,approve ? 'Duyệt mục tiêu KPI' : 'Từ chối mục tiêu KPI',
-            'kpi-goal',goal.code,goal.staff_id,{status:goal.status},{status:next},b.reason,isTest);
-          return send(res,200,{ok:true,status:next});
-        }
-        if (!['approved','self_review','manager_review'].includes(goal.status))
-          return err(409,'KPI chưa duyệt hoặc đã chốt, không cập nhật kết quả/đánh giá.');
-        if (action === 'kpi-actual') {
-          if (!own && !hrmCanManage(user) && !mgrOf) return err(403,'Chỉ nhân viên/quản lí/HCNS cập nhật kết quả KPI.');
-          const rows = Array.isArray(b.items) ? b.items : [];
-          if (!rows.length) return err(400,'Chưa có kết quả chỉ tiêu nào.');
-          for (const x of rows)
-            await dbQuery(`UPDATE hrm_kpi_items SET actual_value=$1,updated_at=$2
-                WHERE id=$3 AND goal_id=$4 AND is_test=$5`,
-              [x.actualValue == null || x.actualValue === '' ? null : Number(x.actualValue),
-               nowFull(),Number(x.id) || 0,goal.id,isTest], 'nhan_vien');
-          await hrmAudit(req,user,'Cập nhật kết quả KPI','kpi-goal',goal.code,goal.staff_id,
-            {},{items:rows.length},'',isTest);
-          return send(res,200,{ok:true});
-        }
-        if (action === 'kpi-self-review') {
-          if (!own) return err(403,'Chỉ nhân viên tự đánh giá KPI của mình.');
-          await dbQuery(`UPDATE hrm_kpi_goals SET status='self_review',
-              self_score=$1,self_comment=$2,updated_at=$3 WHERE id=$4`,
-            [b.score == null || b.score === '' ? null : Number(b.score),
-             hrmClean(b.comment,1000),nowFull(),goal.id], 'nhan_vien');
-          await hrmAudit(req,user,'Nhân viên tự đánh giá KPI','kpi-goal',goal.code,goal.staff_id,
-            {status:goal.status},{status:'self_review',score:b.score},b.comment,isTest);
-          return send(res,200,{ok:true,status:'self_review'});
-        }
-        if (action === 'kpi-manager-review') {
-          if (own) return err(403,'Nhân viên không tự đánh giá quản lí cho KPI của mình.');
-          if (!mgrOf && !hrmCanManage(user) && !canApprove4)
-            return err(403,'Chỉ quản lí đúng bộ phận/HCNS/Giám đốc/Admin đánh giá KPI.');
-          await dbQuery(`UPDATE hrm_kpi_goals SET status='manager_review',
-              manager_score=$1,manager_comment=$2,updated_at=$3 WHERE id=$4`,
-            [b.score == null || b.score === '' ? null : Number(b.score),
-             hrmClean(b.comment,1000),nowFull(),goal.id], 'nhan_vien');
-          await hrmAudit(req,user,'Quản lí đánh giá KPI','kpi-goal',goal.code,goal.staff_id,
-            {status:goal.status},{status:'manager_review',score:b.score},b.comment,isTest);
-          return send(res,200,{ok:true,status:'manager_review'});
-        }
-        /* kpi-finalize */
-        if (!canApprove4 && !hrmCanManage(user))
-          return err(403,'Chỉ HCNS quản trị/Giám đốc/Admin chốt đánh giá KPI.');
-        const items = (await dbQuery('SELECT * FROM hrm_kpi_items WHERE goal_id=$1 AND is_test=$2',
-          [goal.id,isTest], 'nhan_vien')).rows;
-        const calc = hrmKpiScore(items.map(x => ({ targetValue:Number(x.target_value) || 0,
-          actualValue:x.actual_value == null ? null : Number(x.actual_value),
-          weight:Number(x.weight) || 0, direction:x.direction })));
-        const finalScore = b.finalScore == null || b.finalScore === ''
-          ? calc.score : Number(b.finalScore);
-        if (finalScore == null)
-          return err(400,'Chưa có kết quả chỉ tiêu để tính điểm KPI; nhập kết quả thực tế hoặc điểm chốt.');
-        await dbQuery(`UPDATE hrm_kpi_goals SET status='finalized',final_score=$1,
-            decided_by=$2,decided_at=$3,updated_at=$3 WHERE id=$4`,
-          [finalScore,user.name,nowFull(),goal.id], 'nhan_vien');
-        await hrmAudit(req,user,'Chốt đánh giá KPI','kpi-goal',goal.code,goal.staff_id,
-          {status:goal.status},{status:'finalized',finalScore,computed:calc.score},b.reason,isTest);
-        if (!isTest) await attNotify([goal.staff_name],user.name,
-          `KPI ${goal.period_label} của bạn đã chốt: ${finalScore} điểm.`).catch(() => {});
-        return send(res,200,{ok:true,status:'finalized',finalScore,computedScore:calc.score});
-      }
-      /* --- Khen thưởng / kỷ luật: hồ sơ chờ duyệt, tách người lập/duyệt --- */
-      if (action === 'recognition-create' || action === 'recognition-decide') {
-        if (action === 'recognition-create') {
-          const target = findStaff(b.staffId);
-          if (!target) return err(404,'Không tìm thấy nhân viên.');
-          if (!hrmCanManage(user) && !(role === 'manager' && target.dept === user.dept))
-            return err(403,'Chỉ quản lí đúng bộ phận/HCNS/Admin lập hồ sơ khen thưởng/kỷ luật.');
-          if (String(target.id) === String(user.id))
-            return err(403,'Không tự lập hồ sơ khen thưởng/kỷ luật cho mình.');
-          const kind = b.kind === 'discipline' ? 'discipline' : 'reward';
-          const title = hrmClean(b.title,160), reason = hrmClean(b.reason,1000);
-          if (!title || !reason) return err(400,'Chưa nhập tiêu đề/lý do khen thưởng/kỷ luật.');
-          const r = await dbQuery(`INSERT INTO hrm_recognition
-              (kind,staff_id,employee_code,staff_name,dept,bo_phan,title,reason,amount,
-               effective_date,status,created_by,created_by_id,is_test,created_at,updated_at)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending_approval',$11,$12,$13,$14,$14) RETURNING id`,
-            [kind,target.id,target.employeeCode,target.name,target.dept,target.boPhan,title,reason,
-             Math.max(0,Number(b.amount) || 0),hrmDate(b.effectiveDate) || todayKey(),
-             user.name,String(user.id),isTest,nowFull()], 'nhan_vien');
-          await hrmAudit(req,user,'Lập hồ sơ ' + HRM4_RECOGNITION_KINDS[kind],'recognition',
-            r.rows[0].id,target.id,{},{kind,title,staff:target.name},reason,isTest);
-          return send(res,200,{ok:true,id:Number(r.rows[0].id),status:'pending_approval'});
-        }
-        const rec = await rowOf('hrm_recognition', b.id);
-        if (!rec) return err(404,'Không tìm thấy hồ sơ khen thưởng/kỷ luật.');
-        if (!canApprove4) return err(403,'Chỉ Giám đốc/HCNS quản trị/Admin duyệt khen thưởng/kỷ luật.');
-        if (rec.status !== 'pending_approval') return err(409,'Hồ sơ không còn chờ duyệt.');
-        if (String(rec.created_by_id) === String(user.id))
-          return err(403,'Người lập hồ sơ không tự duyệt khen thưởng/kỷ luật.');
-        if (String(rec.staff_id) === String(user.id))
-          return err(403,'Không tự duyệt khen thưởng/kỷ luật của mình.');
-        const approve = b.approve === true;
-        if (!approve && !hrmClean(b.reason,500)) return err(400,'Từ chối hồ sơ phải ghi lý do.');
-        const next = approve ? 'approved' : 'rejected';
-        await dbQuery(`UPDATE hrm_recognition SET status=$1,decided_by=$2,decided_at=$3,
-            decision_reason=$4,updated_at=$3 WHERE id=$5 AND status='pending_approval'`,
-          [next,user.name,nowFull(),hrmClean(b.reason,500),rec.id], 'nhan_vien');
-        await hrmAudit(req,user,(approve ? 'Duyệt ' : 'Từ chối ') + HRM4_RECOGNITION_KINDS[rec.kind],
-          'recognition',rec.id,rec.staff_id,{status:rec.status},{status:next,title:rec.title},b.reason,isTest);
-        if (!isTest && approve) await attNotify([rec.staff_name],user.name,
-          `${HRM4_RECOGNITION_KINDS[rec.kind]}: ${rec.title}.`).catch(() => {});
-        return send(res,200,{ok:true,status:next});
-      }
-      /* --- Phúc lợi: cấu hình → đăng ký → duyệt --- */
-      if (action === 'benefit-save') {
-        if (!hrmCanManage(user)) return err(403,'Chỉ HCNS/Admin cấu hình phúc lợi.');
-        const name = hrmClean(b.name,160);
-        if (!name) return err(400,'Chưa nhập tên phúc lợi.');
-        const from = hrmDate(b.registerFrom), to = hrmDate(b.registerTo);
-        if (from && to && to < from) return err(400,'Thời gian đăng ký phúc lợi chưa đúng.');
-        const code = hrmClean(b.code,40) || code4('PL');
-        const r = await dbQuery(`INSERT INTO hrm_benefits
-            (code,name,description,eligibility,value_amount,capacity,register_from,register_to,
-             active,is_test,created_by,created_at,updated_by,updated_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$11,$12)
-          ON CONFLICT (code,is_test) DO UPDATE SET name=EXCLUDED.name,
-            description=EXCLUDED.description,eligibility=EXCLUDED.eligibility,
-            value_amount=EXCLUDED.value_amount,capacity=EXCLUDED.capacity,
-            register_from=EXCLUDED.register_from,register_to=EXCLUDED.register_to,
-            active=EXCLUDED.active,updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at
-          RETURNING id`,
-          [code,name,hrmClean(b.description,1000),hrmClean(b.eligibility,500),
-           Math.max(0,Number(b.valueAmount) || 0),Math.max(0,Number(b.capacity) || 0),
-           from,to,b.active !== false,isTest,user.name,nowFull()], 'nhan_vien');
-        await hrmAudit(req,user,'Cấu hình phúc lợi','benefit',code,'',{},{name,from,to},'',isTest);
-        return send(res,200,{ok:true,id:Number(r.rows[0].id),code});
-      }
-      if (action === 'benefit-register' || action === 'benefit-decide' || action === 'benefit-cancel') {
-        if (action === 'benefit-register') {
-          const ben = await rowOf('hrm_benefits', b.benefitId);
-          if (!ben) return err(404,'Không tìm thấy phúc lợi.');
-          const target = findStaff(b.staffId || user.id);
-          if (!target) return err(404,'Không tìm thấy nhân viên đăng ký phúc lợi.');
-          if (String(target.id) !== String(user.id) && !hrmCanManage(user))
-            return err(403,'Nhân viên chỉ đăng ký phúc lợi cho mình; HCNS/Admin đăng ký hộ.');
-          if (!ben.active) return err(409,'Phúc lợi đang ngừng đăng ký.');
-          const today = todayKey();
-          if (ben.register_from && today < ben.register_from)
-            return err(409,'Phúc lợi mở đăng ký từ ' + ben.register_from + '.');
-          if (ben.register_to && today > ben.register_to)
-            return err(409,'Phúc lợi đã đóng đăng ký ' + ben.register_to + '.');
-          if (Number(ben.capacity) > 0) {
-            const c = (await dbQuery(`SELECT COUNT(*) AS c FROM hrm_benefit_regs
-                WHERE benefit_id=$1 AND is_test=$2 AND status IN ('pending','approved')`,
-              [ben.id,isTest], 'nhan_vien')).rows[0];
-            if ((Number(c.c) || 0) >= Number(ben.capacity))
-              return err(409,'Phúc lợi đã đủ suất ' + ben.capacity + '.');
-          }
-          try {
-            const r = await dbQuery(`INSERT INTO hrm_benefit_regs
-                (benefit_id,staff_id,employee_code,staff_name,dept,bo_phan,status,note,
-                 is_test,created_at,updated_at)
-              VALUES ($1,$2,$3,$4,$5,$6,'pending',$7,$8,$9,$9) RETURNING id`,
-              [ben.id,target.id,target.employeeCode,target.name,target.dept,target.boPhan,
-               hrmClean(b.note,500),isTest,nowFull()], 'nhan_vien');
-            await hrmAudit(req,user,'Đăng ký phúc lợi','benefit-reg',r.rows[0].id,target.id,
-              {},{benefit:ben.name,staff:target.name},b.note,isTest);
-            return send(res,200,{ok:true,id:Number(r.rows[0].id),status:'pending'});
-          } catch (e) {
-            if (/hrm_benefit_regs_active_uidx|duplicate key/i.test(e.message || ''))
-              return err(409,'Nhân viên đã đăng ký phúc lợi này, đang chờ duyệt/đã duyệt.');
-            throw e;
-          }
-        }
-        const reg = await rowOf('hrm_benefit_regs', b.id);
-        if (!reg) return err(404,'Không tìm thấy đăng ký phúc lợi.');
-        if (action === 'benefit-cancel') {
-          if (String(reg.staff_id) !== String(user.id) && !hrmCanManage(user))
-            return err(403,'Chỉ nhân viên hoặc HCNS/Admin hủy đăng ký phúc lợi.');
-          if (reg.status !== 'pending') return err(409,'Chỉ hủy đăng ký phúc lợi đang chờ duyệt.');
-          await dbQuery(`UPDATE hrm_benefit_regs SET status='cancelled',updated_at=$1 WHERE id=$2`,
-            [nowFull(),reg.id], 'nhan_vien');
-          await hrmAudit(req,user,'Hủy đăng ký phúc lợi','benefit-reg',reg.id,reg.staff_id,
-            {status:reg.status},{status:'cancelled'},b.reason,isTest);
-          return send(res,200,{ok:true,status:'cancelled'});
-        }
-        if (!hrmCanManage(user) && role !== 'director')
-          return err(403,'Chỉ HCNS/Admin/Giám đốc duyệt đăng ký phúc lợi.');
-        if (reg.status !== 'pending') return err(409,'Đăng ký phúc lợi không còn chờ duyệt.');
-        if (String(reg.staff_id) === String(user.id) && !['system_admin','director'].includes(role))
-          return err(403,'Không tự duyệt đăng ký phúc lợi của mình.');
-        const approve = b.approve === true;
-        if (!approve && !hrmClean(b.reason,500)) return err(400,'Từ chối đăng ký phúc lợi phải ghi lý do.');
-        const next = approve ? 'approved' : 'rejected';
-        await dbQuery(`UPDATE hrm_benefit_regs SET status=$1,decided_by=$2,decided_at=$3,
-            decision_reason=$4,updated_at=$3 WHERE id=$5 AND status='pending'`,
-          [next,user.name,nowFull(),hrmClean(b.reason,500),reg.id], 'nhan_vien');
-        await hrmAudit(req,user,approve ? 'Duyệt đăng ký phúc lợi' : 'Từ chối đăng ký phúc lợi',
-          'benefit-reg',reg.id,reg.staff_id,{status:reg.status},{status:next},b.reason,isTest);
-        if (!isTest) await attNotify([reg.staff_name],user.name,
-          approve ? 'Đăng ký phúc lợi của bạn đã được duyệt.'
-            : 'Đăng ký phúc lợi của bạn bị từ chối: ' + hrmClean(b.reason,300)).catch(() => {});
-        return send(res,200,{ok:true,status:next});
-      }
-      /* --- Tài sản nâng cao: bảo trì/kiểm kê/vị trí/bảo hành --- */
-      if (action === 'asset-advanced-save' || action === 'asset-maint-create'
-          || action === 'asset-maint-done' || action === 'asset-check-create') {
-        if (!hrmCanManage(user) && role !== 'accountant')
-          return err(403,'Chỉ HCNS/Admin/Kế toán quản lí bảo trì/kiểm kê tài sản.');
-        if (action === 'asset-maint-done') {
-          const m = await rowOf('hrm_asset_maintenance', b.id);
-          if (!m) return err(404,'Không tìm thấy lịch bảo trì.');
-          if (m.status !== 'planned') return err(409,'Lịch bảo trì không còn ở trạng thái kế hoạch.');
-          const doneDate = hrmDate(b.doneDate) || todayKey();
-          await dbQuery(`UPDATE hrm_asset_maintenance SET status='done',done_date=$1,
-              cost=CASE WHEN $2>0 THEN $2 ELSE cost END,actor=$3,at_text=$4 WHERE id=$5`,
-            [doneDate,Math.max(0,Number(b.cost) || 0),user.name,nowFull(),m.id], 'nhan_vien');
-          const next = hrmDate(b.nextMaintenance);
-          if (next) await dbQuery('UPDATE hrm_assets SET next_maintenance=$1,updated_by=$2,updated_at=$3 WHERE id=$4',
-            [next,user.name,nowFull(),m.asset_id], 'nhan_vien');
-          await hrmAudit(req,user,'Hoàn thành bảo trì tài sản','asset-maintenance',m.asset_code,'',
-            {status:m.status},{status:'done',doneDate,nextMaintenance:next},b.note,isTest);
-          return send(res,200,{ok:true,status:'done'});
-        }
-        const asset = await rowOf('hrm_assets', b.assetId || b.id);
-        if (!asset) return err(404,'Không tìm thấy tài sản.');
-        if (action === 'asset-advanced-save') {
-          await dbQuery(`UPDATE hrm_assets SET
-              location=CASE WHEN $1<>'' THEN $1 ELSE location END,
-              warranty_end=CASE WHEN $2<>'' THEN $2 ELSE warranty_end END,
-              next_maintenance=CASE WHEN $3<>'' THEN $3 ELSE next_maintenance END,
-              updated_by=$4,updated_at=$5 WHERE id=$6`,
-            [hrmClean(b.location,160),hrmDate(b.warrantyEnd),hrmDate(b.nextMaintenance),
-             user.name,nowFull(),asset.id], 'nhan_vien');
-          await hrmAudit(req,user,'Cập nhật tài sản nâng cao','asset',asset.code,'',
-            {location:asset.location,warrantyEnd:asset.warranty_end,nextMaintenance:asset.next_maintenance},
-            {location:b.location,warrantyEnd:b.warrantyEnd,nextMaintenance:b.nextMaintenance},'',isTest);
-          return send(res,200,{ok:true});
-        }
-        if (action === 'asset-maint-create') {
-          const scheduled = hrmDate(b.scheduledDate);
-          if (!scheduled) return err(400,'Chưa nhập ngày bảo trì.');
-          const kind = ['maintenance','repair','inspection'].includes(b.kind) ? b.kind : 'maintenance';
-          const r = await dbQuery(`INSERT INTO hrm_asset_maintenance
-              (asset_id,asset_code,kind,scheduled_date,cost,vendor,status,note,actor,is_test,at_text)
-            VALUES ($1,$2,$3,$4,$5,$6,'planned',$7,$8,$9,$10) RETURNING id`,
-            [asset.id,asset.code,kind,scheduled,Math.max(0,Number(b.cost) || 0),
-             hrmClean(b.vendor,160),hrmClean(b.note,500),user.name,isTest,nowFull()], 'nhan_vien');
-          await dbQuery('UPDATE hrm_assets SET next_maintenance=$1,updated_by=$2,updated_at=$3 WHERE id=$4',
-            [scheduled,user.name,nowFull(),asset.id], 'nhan_vien');
-          await hrmAudit(req,user,'Lên lịch bảo trì tài sản','asset-maintenance',asset.code,'',
-            {},{kind,scheduledDate:scheduled},b.note,isTest);
-          return send(res,200,{ok:true,id:Number(r.rows[0].id),status:'planned'});
-        }
-        /* asset-check-create: kiểm kê ghi kết quả, hỏng/mất đồng bộ trạng thái tài sản. */
-        const result = ['ok','damaged','missing','mismatch'].includes(b.result) ? b.result : '';
-        if (!result) return err(400,'Kết quả kiểm kê chưa đúng.');
-        if (result !== 'ok' && !hrmClean(b.note,500))
-          return err(400,'Kiểm kê hỏng/mất/lệch phải ghi ghi chú.');
-        const checkDate = hrmDate(b.checkDate) || todayKey();
-        const r = await dbQuery(`INSERT INTO hrm_asset_checks
-            (asset_id,asset_code,check_date,result,location,note,actor,is_test,at_text)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-          [asset.id,asset.code,checkDate,result,hrmClean(b.location,160),
-           hrmClean(b.note,500),user.name,isTest,nowFull()], 'nhan_vien');
-        const nextStatus = result === 'damaged' ? 'damaged' : result === 'missing' ? 'lost' : asset.status;
-        await dbQuery(`UPDATE hrm_assets SET last_checked_at=$1,check_status=$2,status=$3,
-            location=CASE WHEN $4<>'' THEN $4 ELSE location END,
-            condition_note=CASE WHEN $5<>'' THEN $5 ELSE condition_note END,
-            updated_by=$6,updated_at=$7 WHERE id=$8`,
-          [checkDate,result,nextStatus,hrmClean(b.location,160),hrmClean(b.note,500),
-           user.name,nowFull(),asset.id], 'nhan_vien');
-        await dbQuery(`INSERT INTO hrm_asset_events
-            (asset_id,asset_code,staff_id,staff_name,action,note,actor,is_test,at_text)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-          [asset.id,asset.code,asset.assigned_staff_id || '',asset.assigned_name || '',
-           'Kiểm kê: ' + result,hrmClean(b.note,500),user.name,isTest,nowFull()], 'nhan_vien');
-        await hrmAudit(req,user,'Kiểm kê tài sản','asset-check',asset.code,
-          asset.assigned_staff_id || '',{status:asset.status,checkStatus:asset.check_status},
-          {result,status:nextStatus,checkDate},b.note,isTest);
-        return send(res,200,{ok:true,id:Number(r.rows[0].id),result,status:nextStatus});
-      }
-      return err(400,'Thao tác HRM đợt 4 chưa hỗ trợ.');
-    }
-    if (action === 'report-export') {
-      return send(res,200,await hrmReportExport(req,user,b,isTest,people));
-    }
-    return send(res,400,{error:'Thao tác HRM chưa hỗ trợ.'});
-  } catch (e) {
-    return send(res, e.status || 500, { error:e.message || 'Chưa thực hiện được HRM.' });
-  }
-}
+
 
 
 async function api(req, res, url) {
@@ -26675,20 +24987,7 @@ async function api(req, res, url) {
      chủ đích); đã cấu hình mà probe hỏng hoặc đang cầu tạm vì
      lỗi kết nối (deptDown) mới tính ok=false. */
   if (p === '/api/internal/db-health' && method === 'POST') {
-    const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
-    const given = String(req.headers['x-vitot-internal'] || '');
-    const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
-    if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
-    const depts = {};
-    let ok = true;
-    for (const d of DB4_ORDER) {
-      if (!deptEnvConfigured(d)) { depts[d] = { configured: false, ok: null, down: false }; continue; }
-      const pr = await db4Probe(d, 1);
-      const deptOk = !!pr.ok && !deptDown[d].active;
-      depts[d] = { configured: true, ok: deptOk, down: !!deptDown[d].active, ms: pr.ms };
-      if (!deptOk) ok = false;
-    }
-    return send(res, 200, { ok, depts, at: new Date().toISOString() });
+    return adminHandlers.adminApiInternalDbHealthPostHandler({ DB4_ORDER, db4Probe, deptDown, deptEnvConfigured, send }, { req, res, url, method, path: p });
   }
   try { await ensureCache(); }
   catch (e) { return send(res, 500, { error: 'Không đọc được dữ liệu: ' + e.message }); }
@@ -26697,36 +24996,10 @@ async function api(req, res, url) {
     return hcnsHandlers.pinResetOptionsHandler({ send, departmentNames }, { req, res, url, method, path: p });
   }
   if (p === '/api/pin-reset/request' && method === 'POST') {
-    const ip = clientIp(req);
-    const b = await readBody(req);
-    const name = String(b.name || '').trim().replace(/\s+/g, ' ');
-    const boPhan = String(b.boPhan || '').trim();
-    if (!name || !boPhan) return send(res, 400, { error: 'Hãy nhập họ tên và chọn bộ phận.' });
-    if (pinResetReqRateLimited(ip)) return send(res, 429, { error: 'Bạn đã gửi yêu cầu nhiều lần. Vui lòng chờ ít phút hoặc liên hệ Admin.' });
-    pinResetReqNoteIp(ip);
-    const target = state.staff.find(s => s.active
-      && vhLocNormText(s.name) === vhLocNormText(name)
-      && vhLocNormText(s.boPhan) === vhLocNormText(boPhan));
-    if (target) {
-      const reqs = pinResetRequests();
-      const pending = reqs.find(r => r.staffId === target.id && r.status === 'pending');
-      const recent = reqs.some(r => r.staffId === target.id && Number(r.requestedAtMs) > Date.now() - 10 * 60000);
-      if (!pending && !recent) {
-        reqs.push({ id: 'prr-' + Date.now().toString(36) + '-' + crypto.randomBytes(4).toString('hex'), staffId: target.id, name: target.name, boPhan: target.boPhan, requestedAt: nowText(), requestedAtMs: Date.now(), status: 'pending', decidedBy: '', decidedAt: '', reason: '' });
-        await savePinResetRequests(reqs);
-        recordAudit(target.name, 'Yêu cầu cấp lại PIN', `Nhân viên gửi yêu cầu quên PIN từ màn đăng nhập (${target.boPhan})`, ip);
-        attNotify(attAdminNames(), 'Hệ thống', `Yêu cầu quên PIN: ${target.name} (${target.boPhan}) vừa gửi yêu cầu cấp PIN tạm. Vào Cài đặt → Nhân sự để duyệt cấp hoặc từ chối.`).catch(() => {});
-      }
-    }
-    return send(res, 200, { ok: true, message: 'Đã gửi yêu cầu tới Admin. Nếu thông tin đúng, Admin sẽ cấp PIN tạm và chuyển cho bạn.' });
+    return hcnsHandlers.hcnsApiPinResetRequestPostHandler({ attAdminNames, attNotify, clientIp, crypto, nowText, pinResetReqNoteIp, pinResetReqRateLimited, pinResetRequests, readBody, recordAudit, savePinResetRequests, send, state, vhLocNormText }, { req, res, url, method, path: p });
   }
   if (p === '/api/internal/neon-flush' && method === 'POST') {
-    const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
-    const given = String(req.headers['x-vitot-internal'] || '');
-    const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
-    if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
-    await neonFlushMetrics().catch(() => {});
-    return send(res, 200, { ok:true, pending:neonBuckets.size });
+    return adminHandlers.adminApiInternalNeonFlushPostHandler({ neonBuckets, neonFlushMetrics, send }, { req, res, url, method, path: p });
   }
   /* v56: phiên thật cho màn Nhân viên đang làm (Admin-HCNS).
      Trước đây màn chỉ dựa heartbeat RAM lớp ngoài (TTL 75 giây,
@@ -26738,501 +25011,22 @@ async function api(req, res, url) {
      nội bộ + loopback; không token/PIN. Đọc Map sessions đã nạp
      từ Neon Nhân viên, không truy vấn Neon mỗi lượt xem. */
   if (p === '/api/internal/presence-sessions' && method === 'POST') {
-    const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
-    const given = String(req.headers['x-vitot-internal'] || '');
-    const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
-    if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
-    const now = Date.now();
-    const windowMs = sessionIdleMs() || 30 * 60 * 1000;
-    const byStaff = new Map();
-    for (const v of sessions.values()) {
-      const rec = sessionRec(v);
-      if (!rec || rec.expiresAt <= now) continue;
-      if (rec.lastActivityAt + windowMs <= now) continue;
-      const staff = state.staff.find(s => s.id === rec.staffId && s.active);
-      if (!staff) continue;
-      const old = byStaff.get(staff.id);
-      if (!old || rec.lastActivityAt > old.lastActivityAt) {
-        byStaff.set(staff.id, {
-          user: publicUser(staff),
-          lastActivityAt: rec.lastActivityAt,
-          firstSeenAt: old ? Math.min(old.firstSeenAt, rec.createdAt) : rec.createdAt,
-          sessions: (old ? old.sessions : 0) + 1
-        });
-      } else {
-        old.sessions += 1;
-        old.firstSeenAt = Math.min(old.firstSeenAt, rec.createdAt);
-      }
-    }
-    return send(res, 200, { ok: true, users: [...byStaff.values()], windowMs, serverTime: now });
+    return adminHandlers.adminApiInternalPresenceSessionsPostHandler({ publicUser, send, sessionIdleMs, sessionRec, sessions, state }, { req, res, url, method, path: p });
   }
   if (p === '/api/internal/device-policy' && method === 'POST') {
-    const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
-    const given = String(req.headers['x-vitot-internal'] || '');
-    const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
-    if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
-    const b = await readBody(req).catch(() => ({}));
-    const cur = securitySettings();
-    if ('deviceRegister' in b) cur.deviceRegister = !!b.deviceRegister;
-    if ('shipDeviceExempt' in b) cur.shipDeviceExempt = !!b.shipDeviceExempt;
-    /* v50: giá trị bộ nhớ áp ngay cho cổng đăng nhập; lỗi ghi bền
-       (PG/Sheet) chỉ log + persisted:false, không trả 500 làm lớp
-       ngoài tưởng đồng bộ thất bại rồi nhân viên vẫn bị chặn.
-       Lớp ngoài đồng bộ lại trước mỗi đăng nhập nên restart vẫn
-       tự chữa về đúng công tắc June đã chốt. */
-    let persisted = true;
-    try { await setSettingJson('security', cur); }
-    catch (e) { persisted = false; console.error('[device-policy] Ghi bền security lỗi (giữ giá trị bộ nhớ):', e.message); }
-    return send(res, 200, { ok:true, persisted, deviceRegister:cur.deviceRegister!==false, shipDeviceExempt:cur.shipDeviceExempt!==false });
+    return adminHandlers.adminApiInternalDevicePolicyPostHandler({ readBody, securitySettings, send, setSettingJson }, { req, res, url, method, path: p });
   }
   if (p === '/api/internal/settings-policy' && method === 'POST') {
-    /* v2.201226.14: lớp ngoài đồng bộ Cài đặt (bảo mật + vận hành) qua
-       secret nội bộ + loopback như device-policy — không mượn token
-       Admin. Nhận { security, business } (chấp nhận cả dạng phẳng),
-       chỉ áp trường CÓ MẶT, lưu bền theo đúng cơ chế settings hiện có
-       ('security' / 'ip_policy' / 'weigh_cfg' / 'att_cfg' qua
-       setSettingJson/attSaveCfg — PG hay Sheet theo nguồn nền) và thi
-       hành ngay: blockForeignLogin/ip_policy ở đăng nhập,
-       pinThrottle ở khóa PIN, autoLogout/autoLogoutMins ở idle-kick,
-       sessionDays ở TTL phiên đăng nhập MỚI, weigh holdMinutes,
-       locGate/company/locTrack/locCheck ở chấm công, otCapMonthHours
-       ở duyệt OT. Giá trị bộ nhớ áp ngay (setSetting ghi state trước);
-       lỗi ghi bền chỉ log + persisted:false từng khoá như device-policy.
-       Trường sai định dạng bị bỏ qua và nêu tên trong rejected. */
-    const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
-    const given = String(req.headers['x-vitot-internal'] || '');
-    const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
-    if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
-    const b = await readBody(req).catch(() => null);
-    if (!b || typeof b !== 'object' || Array.isArray(b)) return send(res, 400, { error: 'Dữ liệu cài đặt không hợp lệ.' });
-    const secIn = (b.security && typeof b.security === 'object' && !Array.isArray(b.security)) ? b.security : b;
-    const bizIn = (b.business && typeof b.business === 'object' && !Array.isArray(b.business)) ? b.business : b;
-    const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined && o[k] !== null;
-    const asBool = v => typeof v === 'boolean' ? v
-      : typeof v === 'number' ? (v === 1 ? true : v === 0 ? false : undefined)
-      : typeof v === 'string' ? (['true', '1', 'on', 'yes'].includes(v.trim().toLowerCase()) ? true
-        : ['false', '0', 'off', 'no'].includes(v.trim().toLowerCase()) ? false : undefined)
-      : undefined;
-    const asNum = v => {
-      if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
-      if (typeof v === 'string' && v.trim() !== '') { const n = Number(v.trim().replace(',', '.')); return Number.isFinite(n) ? n : undefined; }
-      return undefined;
-    };
-    const asList = v => Array.isArray(v) ? v.map(x => String(x).trim()).filter(Boolean)
-      : typeof v === 'string' ? v.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean)
-      : undefined;
-    const applied = [], rejected = [], persisted = {};
-    const save = async (key, fn) => {
-      try { await fn(); persisted[key] = true; }
-      catch (e) { persisted[key] = false; console.error('[settings-policy] Ghi bền ' + key + ' lỗi (giữ giá trị bộ nhớ):', e.message); }
-    };
-    /* ---- security -> 'security' ---- */
-    const cur = { ...securitySettings() };
-    let secDirty = false;
-    const setSecBool = (srcKey, dstKey) => {
-      if (!has(secIn, srcKey)) return;
-      const v = asBool(secIn[srcKey]);
-      if (v === undefined) { rejected.push(srcKey); return; }
-      cur[dstKey] = v; secDirty = true; applied.push(srcKey);
-    };
-    setSecBool('blockForeignIp', 'blockForeignLogin');
-    if (!has(secIn, 'blockForeignIp')) setSecBool('blockForeignLogin', 'blockForeignLogin');
-    setSecBool('pinThrottle', 'pinThrottle');
-    setSecBool('autoLogout', 'autoLogout');
-    setSecBool('deviceRegister', 'deviceRegister');
-    setSecBool('shipDeviceExempt', 'shipDeviceExempt');
-    if (has(secIn, 'autoLogoutMins')) {
-      const n = asNum(secIn.autoLogoutMins);
-      if (n === undefined || n <= 0) rejected.push('autoLogoutMins');
-      else { cur.autoLogoutMins = Math.min(n, 10080); secDirty = true; applied.push('autoLogoutMins'); }
-    }
-    if (has(secIn, 'sessionDays')) {
-      const n = asNum(secIn.sessionDays);
-      if (n === undefined || n <= 0) rejected.push('sessionDays');
-      else { cur.sessionDays = Math.min(n, 3650); secDirty = true; applied.push('sessionDays'); }
-    }
-    if (secDirty) await save('security', () => setSettingJson('security', cur));
-    if (cur.pinThrottle === false) { pinFails.clear(); loginFails.clear(); }
-    /* ---- ipDept_* + ipAllowlist -> 'ip_policy' { depts, ips } ---- */
-    const deptKeys = Object.keys(secIn).filter(k => k.startsWith('ipDept_'));
-    if (deptKeys.length || has(secIn, 'ipAllowlist')) {
-      const pol = ipPolicy();
-      const depts = { ...pol.depts };
-      let ips = pol.ips.slice();
-      for (const k of deptKeys) {
-        const dept = k.slice('ipDept_'.length);
-        const v = asBool(secIn[k]);
-        if (dept === 'admin' || !DEPTS.some(d => d.key === dept) || v === undefined) { rejected.push(k); continue; }
-        if (v) depts[dept] = true; else delete depts[dept];
-        applied.push(k);
-      }
-      if (has(secIn, 'ipAllowlist')) {
-        const list = asList(secIn.ipAllowlist);
-        if (list === undefined) rejected.push('ipAllowlist');
-        else {
-          ips = [];
-          for (const entry of list) {
-            if (isValidIpEntry(entry)) { if (!ips.includes(entry)) ips.push(entry); }
-            else rejected.push('ipAllowlist:' + entry);
-          }
-          applied.push('ipAllowlist');
-        }
-      }
-      await save('ip_policy', () => setSettingJson('ip_policy', { depts, ips }));
-    }
-    /* ---- business.weighHoldMins -> 'weigh_cfg'.holdMinutes ---- */
-    if (has(bizIn, 'weighHoldMins')) {
-      const n = asNum(bizIn.weighHoldMins);
-      if (n === undefined || n < 0) rejected.push('weighHoldMins');
-      else {
-        const rawW = getSettingJson('weigh_cfg', {});
-        const cfg = { ...(rawW && typeof rawW === 'object' && !Array.isArray(rawW) ? rawW : {}),
-          holdMinutes: 0 }; /* 22/12: không giữ tạm tự nhả, bỏ qua giá trị gửi lên */
-        await save('weigh_cfg', async () => {
-          await setSettingJson('weigh_cfg', cfg); weighTouch();
-          /* Như /api/weigh/config: đổi sang số dương thì dòng đang giữ
-             được ít nhất một cửa sổ mới, không tự hủy oan. */
-          if (dbConfigured() && cfg.holdMinutes > 0) {
-            try {
-              await dbEnsureWeighSchema();
-              await dbQuery(`UPDATE weigh_lines SET hold_until_ms = GREATEST(hold_until_ms, $1), remind_sent = false
-                WHERE status = 'weighed' AND hold_until_ms < $1`, [Date.now() + cfg.holdMinutes * 60000]);
-            } catch (e) { console.error('[settings-policy] Gia hạn giữ giỏ cân lỗi:', e.message); }
-          }
-        });
-        applied.push('weighHoldMins');
-      }
-    }
-    /* ---- business còn lại -> 'att_cfg' ---- */
-    const attKeys = ['locGate', 'locGateEnabled', 'locRadiusM', 'companyLat', 'companyLng',
-      'wifiIp', 'locPingMins', 'randomCheck', 'randomTimeoutMins', 'otCapMonthHours'];
-    if (attKeys.some(k => has(bizIn, k))) {
-      const rawAtt = getSettingJson('att_cfg', {});
-      const next = { ...(rawAtt && typeof rawAtt === 'object' && !Array.isArray(rawAtt) ? rawAtt : {}) };
-      next.company = { ...((rawAtt && rawAtt.company && typeof rawAtt.company === 'object') ? rawAtt.company : {}) };
-      const setAttBool = (srcKey, dstKey) => {
-        if (!has(bizIn, srcKey)) return;
-        const v = asBool(bizIn[srcKey]);
-        if (v === undefined) { rejected.push(srcKey); return; }
-        next[dstKey] = v; applied.push(srcKey);
-      };
-      setAttBool('locGate', 'locGateEnabled');
-      if (!has(bizIn, 'locGate')) setAttBool('locGateEnabled', 'locGateEnabled');
-      if (has(bizIn, 'locRadiusM')) {
-        const n = asNum(bizIn.locRadiusM);
-        if (n === undefined || n <= 0) rejected.push('locRadiusM');
-        else { next.company.radiusM = Math.max(10, Math.min(n, 100000)); applied.push('locRadiusM'); }
-      }
-      const prevLat = next.company.lat, prevLng = next.company.lng;
-      for (const [srcKey, dstKey, lo, hi] of [['companyLat', 'lat', -90, 90], ['companyLng', 'lng', -180, 180]]) {
-        if (!has(bizIn, srcKey)) continue;
-        if (typeof bizIn[srcKey] === 'string' && bizIn[srcKey].trim() === '') { next.company[dstKey] = null; applied.push(srcKey); continue; }
-        const n = asNum(bizIn[srcKey]);
-        if (n === undefined || n < lo || n > hi) { rejected.push(srcKey); continue; }
-        next.company[dstKey] = n; applied.push(srcKey);
-      }
-      if (next.company.lat === 0 && next.company.lng === 0) {
-        next.company.lat = prevLat; next.company.lng = prevLng;
-        rejected.push('companyLat/companyLng:0,0');
-      }
-      if (has(bizIn, 'wifiIp')) {
-        const list = asList(bizIn.wifiIp);
-        if (list === undefined) rejected.push('wifiIp');
-        else {
-          const ips = [];
-          for (const entry of list) {
-            /* attCfg() tự loại IP nội bộ khỏi chuẩn — loại ngay tại đây
-               và báo rõ trong rejected thay vì lưu rồi lặng lẽ mất. */
-            if (isValidIpEntry(entry) && !isPrivateIp(entry)) { if (!ips.includes(entry)) ips.push(entry); }
-            else rejected.push('wifiIp:' + entry);
-          }
-          next.company.ips = ips; applied.push('wifiIp');
-        }
-      }
-      if (has(bizIn, 'locPingMins')) {
-        const n = asNum(bizIn.locPingMins);
-        if (n === undefined || n <= 0) rejected.push('locPingMins');
-        else { next.locTrackMin = Math.max(1, Math.min(60, n)); applied.push('locPingMins'); }
-      }
-      if (has(bizIn, 'randomCheck')) {
-        const v = bizIn.randomCheck;
-        if (typeof v === 'boolean') {
-          next.locCheckCount = v ? (Number(next.locCheckCount) > 0 ? Number(next.locCheckCount) : 3) : 0;
-          applied.push('randomCheck');
-        } else {
-          const n = asNum(v);
-          if (n === undefined || n < 0) rejected.push('randomCheck');
-          else { next.locCheckCount = Math.max(0, Math.min(10, Math.round(n))); applied.push('randomCheck'); }
-        }
-      }
-      if (has(bizIn, 'randomTimeoutMins')) {
-        const n = asNum(bizIn.randomTimeoutMins);
-        if (n === undefined || n < 0) rejected.push('randomTimeoutMins');
-        else { next.locCheckTimeoutMin = Math.max(0, Math.min(120, n)); applied.push('randomTimeoutMins'); }
-      }
-      if (has(bizIn, 'otCapMonthHours')) {
-        const n = asNum(bizIn.otCapMonthHours);
-        if (n === undefined || n < 0) rejected.push('otCapMonthHours');
-        else { next.otCapMonthHours = n; applied.push('otCapMonthHours'); }
-      }
-      await save('att_cfg', () => attSaveCfg(next));
-    }
-    const ac = attCfg();
-    return send(res, 200, { ok: true, persisted, applied, rejected,
-      security: { blockForeignLogin: blockForeignLoginEnabled(), pinThrottle: pinThrottleEnabled(),
-        autoLogout: autoLogoutEnabled(), autoLogoutMins: autoLogoutMins(), sessionDays: sessionDaysCfg(),
-        deviceRegister: devicePolicyEnabled(), shipDeviceExempt: shipDeviceExemptEnabled() },
-      ipPolicy: ipPolicy(), weighCfg: weighCfg(),
-      attCfg: { locGateEnabled: ac.locGateEnabled, company: ac.company, locTrackMin: ac.locTrackMin,
-        locCheckCount: ac.locCheckCount, locCheckTimeoutMin: ac.locCheckTimeoutMin,
-        otCapMonthHours: Number(ac.otCapMonthHours) || 0 } });
+    return adminHandlers.adminApiInternalSettingsPolicyPostHandler({ DEPTS, attCfg, attSaveCfg, autoLogoutEnabled, autoLogoutMins, blockForeignLoginEnabled, dbConfigured, dbEnsureWeighSchema, dbQuery, devicePolicyEnabled, getSettingJson, ipPolicy, isPrivateIp, isValidIpEntry, loginFails, pinFails, pinThrottleEnabled, readBody, securitySettings, send, sessionDaysCfg, setSettingJson, shipDeviceExemptEnabled, weighCfg, weighTouch }, { req, res, url, method, path: p });
   }
   if (p === '/api/internal/schedule-policy' && method === 'POST') {
-    /* v63: lớp ngoài đồng bộ khóa/mở đăng kí lịch qua secret nội
-       bộ + loopback (như device-policy) — không mượn token Admin
-       nên June Quản trị + vai trò Admin khóa là backend cũ khóa
-       thật, nhân viên client cũ ghi lịch bị 403 tại đây. */
-    const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
-    const given = String(req.headers['x-vitot-internal'] || '');
-    const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
-    if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
-    const b = await readBody(req).catch(() => ({}));
-    /* v2.221226.10: luôn mở, đồng bộ khóa cũ cũng thành mở. */
-    b.open = true;
-    let persisted = true;
-    try { await setSettingJson('schedule_window', { mode: 'manual', open: true, by: String(b.by || 'Admin'), at: nowText() }); }
-    catch (e) { persisted = false; console.error('[schedule-policy] Ghi bền schedule_window lỗi:', e.message); }
-    return send(res, 200, { ok: true, persisted, scheduleWindow: scheduleWindowState() });
+    return adminHandlers.adminApiInternalSchedulePolicyPostHandler({ nowText, readBody, scheduleWindowState, send, setSettingJson }, { req, res, url, method, path: p });
   }
   if (p === '/api/internal/ship-pos/status-snapshot' && method === 'POST') {
-    const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
-    const given = String(req.headers['x-vitot-internal'] || '');
-    const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
-    if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
-    const b = await readBody(req).catch(() => ({}));
-    try { return send(res, 200, await shipPosStatusSnapshot(b.force === true)); }
-    catch (e) { return send(res, 502, { ok:false, code:e.code || 'POS_STATUS_POLL_FAILED', error:e.message }); }
+    return adminHandlers.adminApiInternalShipPosStatusSnapshotPostHandler({ readBody, send, shipPosStatusSnapshot }, { req, res, url, method, path: p });
   }
   if (p === '/api/login' && method === 'POST') {
-    const ip = clientIp(req);
-    const { pin, deviceId } = await readBody(req);
-    const ua = String(req.headers['user-agent'] || '');
-    /* IP đã bị khoá dò PIN thì chặn TRƯỚC verify PIN chính đắt đỏ
-       (chống đốt CPU) — NGOẠI LỆ v2.221226.33: PIN tạm Admin vừa cấp
-       là đường khôi phục, nhân viên thử PIN cũ sai đủ ngưỡng khóa IP
-       rồi nhập PIN tạm đúng vẫn phải vào được. Lúc IP đang khóa chỉ
-       tra PIN tạm (so thẳng rẻ); không khớp PIN tạm còn hạn thì trả
-       khóa IP như cũ, không quét PIN chính, không đếm thêm. PIN tạm
-       hết hạn/đã dùng khớp đúng giá trị thì báo rõ trạng thái. */
-    const deviceOwner = deviceOwnerStaff(deviceId);
-    let staff = null, tempLogin = null, tempRejected = null;
-    if (loginBlocked(ip)) {
-      const hit = await tempPinLookup(pin);
-      if (hit && hit.state === 'issued' && hit.staff) { tempLogin = hit; staff = hit.staff; }
-      else if (hit && ['expired', 'used', 'orphan', 'inactive'].includes(hit.state)) tempRejected = hit;
-      else return send(res, 429, { error: `Quá nhiều lần nhập sai PIN. Vui lòng thử lại sau ${fmtDur(loginBlockLeft(ip))}.`, code: 'IP_BLOCKED', lockMinutesLeft: Math.ceil(loginBlockLeft(ip) / 60000) });
-    }
-    if (!staff && !tempRejected) staff = await findStaffByPin(pin, deviceOwner && deviceOwner.id);
-    if (!staff && systemPgActive() && Date.now() - (state._staffReloadAt || 0) > 2000) {
-      /* v44: nhân viên vừa tạo/tự cấp PIN trực tiếp Neon đăng nhập
-         ngay, không chờ đệm HR hết hạn. */
-      state._staffReloadAt = Date.now();
-      try { await refreshHr('fp'); } catch (e) { console.error('[login] nạp lại nhân sự lỗi:', e.message); }
-      staff = await findStaffByPin(pin, deviceOwner && deviceOwner.id);
-    }
-    if ((!staff || staff.__pinAmbiguous) && !tempRejected && /^\d{6}$/.test(String(pin || ''))) {
-      const hit = await tempPinLookup(pin);
-      if (hit && hit.state === 'issued' && hit.staff) { tempLogin = hit; staff = hit.staff; }
-      else if (hit && ['expired', 'used', 'orphan', 'inactive'].includes(hit.state)) tempRejected = hit;
-    }
-    /* v3.76 KHẨN CẤP: PIN trên Sheet NHAN_SU có thể cũ/lệch PIN Neon và
-       Admin vừa sửa tay trên Sheet — đăng nhập sai lúc khẩn cấp thì nạp
-       lại NHAN_SU TƯƠI (bỏ qua TTL đệm HR) rồi kiểm tra lại đúng 1 lần,
-       PIN vừa sửa dùng được ngay không chờ restart. PIN đúng mới (khác
-       PIN trong bộ nhớ trước khi nạp lại) gỡ khóa thử cũ của tài khoản
-       + IP. Chống spam đọc Sheet: nạp tươi tối đa 1 lần/2 giây toàn cục;
-       lần sai vẫn tính vào bộ đếm dò PIN như thường, không yếu bảo mật. */
-    if (!staff && !tempRejected && emergencyActive('nhan_vien') && Date.now() - (state._emgStaffReloadAt || 0) > 2000) {
-      state._emgStaffReloadAt = Date.now();
-      const oldPins = new Map(state.staff.map(s => [s.id, s.pin]));
-      try { await loadStaff(); invalidateSheetCache('hr'); } catch (e) { console.error('[emergency] nạp lại NHAN_SU khi đăng nhập lỗi:', e.message); }
-      staff = await findStaffByPin(pin, deviceOwner && deviceOwner.id);
-      /* v96: PIN vừa sửa trên Sheet nhận diện bằng verify — chuỗi băm
-         đổi muối sau migration không tính là đổi PIN. */
-      if (staff && !(await pinMatches(oldPins.get(staff.id) || '', pin))) {
-        pinFails.delete(staff.id); loginFails.delete(ip);
-        recordAudit(staff.name, 'Đăng nhập khẩn cấp', 'PIN vừa cập nhật trên Sheet NHAN_SU — đã gỡ khóa thử cũ', ip);
-      }
-    }
-    /* v36: PIN đúng của tài khoản nghỉ/vô hiệu tra riêng để báo đúng
-       nguyên nhân, không đốt lượt thử khóa như sai PIN. */
-    let inactiveHit = null;
-    if ((!staff || staff.__pinAmbiguous) && !tempLogin && !tempRejected)
-      inactiveHit = await findInactiveStaffByPin(pin);
-    /* Chặn IP nước ngoài (June chốt v1.291126.15): chỉ chặn ở bước ĐĂNG NHẬP,
-       trước khi kết luận PIN đúng/sai (không lộ tính đúng sai của PIN cho IP lạ,
-       và lần bị chặn KHÔNG tính vào bộ đếm dò PIN). IP private/loopback luôn
-       qua; không tra được quốc gia (geo lỗi/timeout) thì vẫn cho đăng nhập. */
-    if (blockForeignLoginEnabled() && !isPrivateIp(ip)) {
-      const geo = await lookupCountryCode(ip);
-      if (geo.cc && geo.cc !== 'VN') {
-        recordLoginLog(staff, 'Bị chặn IP nước ngoài');
-        recordAudit(staff ? staff.name : '', 'Đăng nhập bị chặn', `IP nước ngoài: ${[geo.city, geo.country].filter(Boolean).join(', ') || geo.cc}`, ip);
-        return send(res, 403, { error: 'App chỉ cho phép truy cập từ Việt Nam. IP của bạn đang ở nước ngoài nên đã bị chặn.' });
-      }
-    }
-    /* KHOÁ TẠM THEO TÀI KHOẢN (.57): tài khoản đang bị khoá vì dò PIN thì
-       PIN ĐÚNG cũng bị từ chối kèm thời gian còn lại. Kiểm tra TRƯỚC lớp
-       khoá theo IP để người dùng nhận đúng thông điệp khoá tài khoản;
-       lần bị chặn này không tính thêm vào bộ đếm nào. */
-    if (staff && !staff.__pinAmbiguous && !tempLogin) {
-      const lockLeft = accountPinLockLeft(staff.id);
-      if (lockLeft > 0) {
-        recordLoginLog(staff, 'Bị chặn khoá PIN');
-        recordAudit(staff.name, 'Đăng nhập bị chặn (khoá PIN)', `Tài khoản đang bị khoá tạm do nhập sai PIN nhiều lần — còn ${fmtDur(lockLeft)}`, ip);
-        return send(res, 423, { error: `Tài khoản đang bị khoá tạm thời do nhập sai PIN nhiều lần. Vui lòng thử lại sau ${fmtDur(lockLeft)}.`, code: 'PIN_LOCKED', lockMinutesLeft: Math.ceil(lockLeft / 60000) });
-      }
-    }
-    if (!tempLogin && !tempRejected && loginBlocked(ip)) return send(res, 429, { error: `Quá nhiều lần nhập sai PIN. Vui lòng thử lại sau ${fmtDur(loginBlockLeft(ip))}.`, code: 'IP_BLOCKED', lockMinutesLeft: Math.ceil(loginBlockLeft(ip) / 60000) });
-    if ((!staff || staff.__pinAmbiguous) && tempRejected) {
-      /* PIN tạm khớp đúng nhưng hết hạn/đã dùng/mồ côi/tài khoản nghỉ:
-         báo rõ từng nguyên nhân, KHÔNG tính lần sai vào bộ đếm khóa
-         (nhân viên không dò PIN). */
-      const rej = {
-        expired: [401, 'PIN tạm đã hết hạn. Liên hệ Admin cấp PIN tạm mới rồi đăng nhập ngay.', 'TEMP_PIN_EXPIRED', 'PIN tạm hết hạn'],
-        used: [401, 'PIN tạm đã được dùng một lần. Liên hệ Admin cấp PIN tạm mới.', 'TEMP_PIN_USED', 'PIN tạm đã dùng'],
-        orphan: [401, 'PIN tạm này không còn khớp hồ sơ nhân viên nào. Liên hệ Admin cấp PIN tạm mới cho đúng hồ sơ.', 'TEMP_PIN_ORPHAN', 'PIN tạm mồ côi'],
-        inactive: [403, 'Tài khoản đang nghỉ/vô hiệu nên chưa đăng nhập được. Liên hệ Admin kiểm tra trạng thái hồ sơ.', 'ACCOUNT_INACTIVE', 'Tài khoản nghỉ/vô hiệu'],
-      }[tempRejected.state];
-      recordLoginLog(tempRejected.staff || null, rej[3]);
-      return send(res, rej[0], { error: rej[1], code: rej[2] });
-    }
-    if (staff && staff.__pinAmbiguous) {
-      /* v36: PIN trùng nhiều tài khoản đang làm, thiết bị không chỉ rõ
-         người — không tạo phiên nhầm người, không tính sai PIN. */
-      recordLoginLog(null, 'PIN trùng nhiều tài khoản');
-      recordAudit('', 'Đăng nhập bị chặn (PIN trùng)', `PIN nhập vào trùng ${staff.matches.length} tài khoản đang làm — cần Admin cấp PIN tạm đổi PIN riêng`, ip);
-      return send(res, 409, { error: 'PIN này đang trùng với tài khoản khác nên chưa đăng nhập được. Liên hệ Admin cấp PIN tạm để đặt PIN riêng.', code: 'PIN_DUPLICATE' });
-    }
-    if (!staff && inactiveHit) {
-      recordLoginLog(inactiveHit, 'Tài khoản nghỉ/vô hiệu');
-      return send(res, 403, { error: 'Tài khoản đang nghỉ/vô hiệu nên chưa đăng nhập được. Liên hệ Admin kiểm tra trạng thái hồ sơ.', code: 'ACCOUNT_INACTIVE' });
-    }
-    if (!staff) {
-      noteLoginFail(ip);
-      /* .57: quy lần sai này về tài khoản sở hữu THIẾT BỊ đã đăng ký (nếu
-         có) để đếm vào bộ đếm khoá theo tài khoản — đủ 5 lần liên tiếp
-         thì khoá + báo Admin (xem noteAccountPinFail). */
-      const owner = deviceOwnerStaff(deviceId);
-      if (owner) noteAccountPinFail(owner, ip, ua);
-      recordLoginLog(null, 'Sai PIN'); recordAudit('', 'Đăng nhập thất bại', 'Sai PIN', ip);
-      /* .77: CẢNH BÁO SỐ LẦN THỬ CÒN LẠI + báo khoá NGAY khi lần sai này
-         chạm ngưỡng — trước đây người dùng không hề biết mình sắp bị
-         khoá, tới lúc bị khoá thì chỉ thấy "bị văng". Số còn lại tính
-         trên ĐÚNG bộ đếm đang áp cho lần thử này: quy thuộc được tài
-         khoản (thiết bị đã đăng ký) → bộ đếm theo tài khoản; không quy
-         thuộc được → bộ đếm theo IP. Ngưỡng và thời gian khoá của .57
-         KHÔNG đổi; lần sai thường vẫn 401 như cũ. */
-      if (owner) {
-        const lockLeft = accountPinLockLeft(owner.id);
-        if (lockLeft > 0) return send(res, 423, { error: `Tài khoản đang bị khoá tạm thời do nhập sai PIN nhiều lần. Vui lòng thử lại sau ${fmtDur(lockLeft)}.`, code: 'PIN_LOCKED', lockMinutesLeft: Math.ceil(lockLeft / 60000) });
-      }
-      const ipBlockLeft = loginBlockLeft(ip);
-      if (ipBlockLeft > 0) return send(res, 429, { error: 'Quá nhiều lần nhập sai PIN. Vui lòng thử lại sau ít phút.', code: 'IP_BLOCKED', lockMinutesLeft: Math.ceil(ipBlockLeft / 60000) });
-      const attemptsLeft = !pinThrottleEnabled() ? null
-        : owner
-        ? Math.max(0, PIN_MAX_FAILS - accountPinFailCount(owner.id))
-        : Math.max(0, LOGIN_MAX_FAILS - ((loginFails.get(ip) || {}).count || 0));
-      return send(res, 401, { error: emergencyActive('nhan_vien')
-        ? 'Mã PIN không đúng. Vui lòng thử lại hoặc liên hệ Admin.'
-        : 'Mã PIN không đúng. Vui lòng thử lại.', attemptsLeft, emergency: emergencyActive('nhan_vien') });
-    }
-    /* v36: bộ phận tùy chỉnh chưa mở màn đăng nhập — báo rõ ngay tại
-       máy chủ, không tạo phiên rồi bị lớp ngoài hủy, không tiêu PIN tạm. */
-    if (!tempPinDeptLoginable(staff)) {
-      recordLoginLog(staff, 'Bộ phận chưa mở đăng nhập');
-      return send(res, 403, { error: `Bộ phận "${staff.boPhan}" của tài khoản này chưa được mở đăng nhập trên app. Liên hệ Admin sửa bộ phận hồ sơ.`, code: 'DEPT_NOT_OPEN' });
-    }
-    /* Giới hạn IP nội bộ theo bộ phận (June chốt v1.291126.28): chạy SAU khi
-       đã xác định được nhân viên từ PIN (cần biết bộ phận) và SAU lớp chặn IP
-       nước ngoài ở trên — hai lớp cùng tồn tại. Bộ phận bị giới hạn mà IP
-       khách không nằm trong danh sách cho phép → 403 + nhật ký đăng nhập +
-       audit. Lần bị chặn KHÔNG tính vào bộ đếm dò PIN (PIN đã đúng). Chỉ
-       chặn ở bước đăng nhập: phiên đã mở sẵn không bị cắt giữa chừng. */
-    if (!isAdmin(staff) && deptIpRestricted(staff.dept)) { /* Admin thật (gồm quantri+Admin) không bao giờ bị giới hạn IP */
-      const pol = ipPolicy();
-      if (!ipInAllowlist(ip, pol.ips)) {
-        recordLoginLog(staff, 'Bị chặn IP nội bộ');
-        recordAudit(staff.name, 'Đăng nhập bị chặn (IP nội bộ)', `Bộ phận ${staff.boPhan} chỉ dùng được tại mạng công ty · IP: ${ip}`, ip);
-        return send(res, 403, { error: `Bộ phận ${staff.boPhan} chỉ dùng được ứng dụng tại mạng công ty. IP hiện tại của bạn: ${ip}` });
-      }
-    }
-    /* v158: thiết bị đầu tiên của từng loại tự gắn; thiết bị thứ hai
-       cùng loại bị chặn TRƯỚC khi tạo phiên/tiêu PIN tạm. Ship miễn,
-       Admin không bị khóa để còn gỡ/đổi thiết bị cho nhân viên. */
-    const deviceGate = await enforceDevicePolicy(staff, deviceId, ua, ip, { allowRebind: true });
-    if (!deviceGate.ok) {
-      recordLoginLog(staff, 'Bị chặn thiết bị thứ hai');
-      recordAudit(staff.name, 'Đăng nhập bị chặn (thiết bị)', deviceGate.error, ip);
-      return send(res, 403, { error: deviceGate.error, code: deviceGate.code || 'DEVICE_BLOCKED', deviceKind: deviceGate.kind });
-    }
-    if (tempLogin && !emergencyActive('nhan_vien')) {
-      /* Cờ bắt đặt PIN mới gắn lại đúng mã hồ sơ hiện tại ngay tại
-         đăng nhập PIN tạm (phòng cờ cũ lệch mã sau cắt chuyển Neon):
-         ghi cờ lỗi thì chưa tạo phiên/chưa tiêu PIN tạm, báo rõ để
-         thử lại thay vì vào app rồi kẹt không có PIN chính. */
-      try { await setPinMustChange(staff.id, true); }
-      catch (e) {
-        console.error('Gắn cờ bắt đổi PIN khi đăng nhập PIN tạm lỗi:', e.message);
-        return send(res, 500, { error: 'Chưa đăng nhập được bằng PIN tạm, PIN tạm chưa bị dùng. Thử lại sau ít phút hoặc liên hệ Admin.' });
-      }
-    }
-    loginFails.delete(ip);
-    pinFails.delete(staff.id); // .57: đăng nhập thành công → reset bộ đếm sai PIN theo tài khoản
-    /* MỘT TÀI KHOẢN — MỘT PHIÊN (v1.291126.53): đăng nhập thành công
-       vô hiệu NGAY mọi phiên cũ của CHÍNH tài khoản này (áp dụng mọi
-       tài khoản kể cả Admin; tài khoản khác không bị đụng). Token cũ
-       bị ghi dấu "đã thay thế" để request sau nhận SESSION_REPLACED.
-       Có phiên bị thay thế → ghi NHAT_KY qua recordAudit (chi tiết
-       không chứa token hay thông tin nhạy cảm). */
-    let replacedCount = 0;
-    for (const [t, v] of sessions) {
-      if (sessionStaffId(v) === staff.id) { sessions.delete(t); markReplaced(t, staff.id); replacedCount++; }
-    }
-    const token = crypto.randomBytes(24).toString('hex');
-    const sessNow = Date.now();
-    sessions.set(tokenHash(token), { staffId: staff.id, createdAt: sessNow, expiresAt: sessNow + sessionTtlMs(), lastActivityAt: sessNow }); // v2.201226.14: TTL theo sessionDays (mặc định 60 ngày) + idle theo autoLogout/autoLogoutMins
-    if (tempLogin) {
-      const temps = pinTempMap();
-      /* Bản ghi có thể nằm dưới mã hồ sơ cũ (tra dự phòng tên+bộ
-         phận): chuyển về mã hiện tại khi tiêu, để màn đặt PIN mới
-         tra đúng bản ghi theo phiên. */
-      const rec = temps[tempLogin.staffId] || temps[staff.id];
-      if (rec && rec.hash === tempLogin.record.hash && rec.status === 'issued') {
-        rec.status = 'used'; rec.usedAt = sessNow; rec.sessionHash = tokenHash(token);
-        if (tempLogin.staffId !== staff.id) delete temps[tempLogin.staffId];
-        temps[staff.id] = rec;
-        try { await savePinTempMap(temps); } catch (e) { console.error('Đánh dấu PIN tạm đã dùng lỗi:', e.message); }
-      }
-      recordAudit(staff.name, 'Đăng nhập bằng PIN tạm', emergencyActive('nhan_vien') ? 'PIN tạm đã được dùng một lần lúc cầu tạm Sheets; không bắt đặt PIN mới, cờ đổi PIN giữ nguyên khi Neon trở lại' : 'PIN tạm đã được dùng một lần; tài khoản phải đặt PIN mới ngay', ip);
-    }
-    /* .72/.77: ghi xuyên sổ phiên xuống kho bền (cả phiên mới lẫn các
-       phiên cũ vừa bị thay thế) để restart + đổi bản vẫn còn phiên
-       trong hạn 60 ngày. Lỗi ghi sổ không chặn đăng nhập. */
-    persistSessions().catch(e => console.error('Lưu sổ phiên (.72) lỗi:', e.message)); /* v161: phiên RAM dùng ngay, ghi bền nền */
-    if (replacedCount > 0) recordAudit(staff.name, 'Đăng xuất do đăng nhập nơi khác', `Phiên cũ bị vô hiệu vì tài khoản đăng nhập trên thiết bị khác (${replacedCount} phiên)`, ip);
-    recordLoginLog(staff, 'Thành công');
-    recordAudit(staff.name, 'Đăng nhập', 'Thành công', ip);
-    /* .57: đăng nhập BÌNH THƯỜNG không báo Admin nữa (luật .54 đã bỏ).
-       Thay vào đó cập nhật SỔ THIẾT BỊ CHÍNH + chỉ báo khi BẤT
-       THƯỜNG (IP nước ngoài từ thiết bị chính)
-       — chạy nền qua hàng đợi riêng, không await: lỗi sổ/thông báo
-       không bao giờ chặn được lần đăng nhập này. Áp dụng cho MỌI tài
-       khoản kể cả Admin. */
-    processLoginDevice(staff, deviceId, ua, ip);
-    return send(res, 200, { token, user: publicUser(staff), version: APP_VERSION,
-      unread: state.messages.filter(m => m.to === staff.name && !m.read && messageVisible(m)).length,
-      session: sessionIdleInfo(tokenHash(token)) });
+    return adminHandlers.adminApiLoginPostHandler({ APP_VERSION, LOGIN_MAX_FAILS, PIN_MAX_FAILS, accountPinFailCount, accountPinLockLeft, blockForeignLoginEnabled, clientIp, crypto, deptIpRestricted, deviceOwnerStaff, emergencyActive, enforceDevicePolicy, findInactiveStaffByPin, findStaffByPin, fmtDur, invalidateSheetCache, ipInAllowlist, ipPolicy, isAdmin, isPrivateIp, loadStaff, loginBlockLeft, loginBlocked, loginFails, lookupCountryCode, markReplaced, messageVisible, noteAccountPinFail, noteLoginFail, persistSessions, pinFails, pinMatches, pinTempMap, pinThrottleEnabled, processLoginDevice, publicUser, readBody, recordAudit, recordLoginLog, refreshHr, savePinTempMap, send, sessionIdleInfo, sessionStaffId, sessionTtlMs, sessions, setPinMustChange, state, systemPgActive, tempPinDeptLoginable, tempPinLookup, tokenHash }, { req, res, url, method, path: p });
   }
   /* ---- Kết nối Google trong app (.40) ----
      GET /api/google/connect: điều hướng trình duyệt KHÔNG mang header
@@ -27247,54 +25041,10 @@ async function api(req, res, url) {
      với code lỗi ĐÃ ÁNH XẠ sang thông điệp dễ hiểu phía client — không
      để lộ token hay mã lỗi thô của Google ra URL. */
   if (p === '/api/google/connect' && method === 'GET') {
-    const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || String(url.searchParams.get('t') || '');
-    const staff = sessionUserFromToken(t, false);
-    if (!staff) return send(res, 401, { error: 'Chưa đăng nhập.' });
-    /* .60: Admin hoặc tài khoản được cấp Thao tác phần Kết nối Google. */
-    if (!isAdmin(staff) && !canAct(staff, 'settings-google')) return send(res, 403, { error: 'Chưa được cấp quyền thao tác phần Kết nối Google.' });
-    if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET) { redirectTo(res, '/?google=error&code=not_configured'); return; }
-    for (const [k, v] of googleOAuthStates) { if (!v || v.exp < Date.now()) googleOAuthStates.delete(k); }
-    const stateNonce = crypto.randomBytes(24).toString('hex');
-    googleOAuthStates.set(stateNonce, { staffId: staff.id, name: staff.name, exp: Date.now() + 10 * 60 * 1000 });
-    const q = new URLSearchParams({
-      client_id: OAUTH_CLIENT_ID, redirect_uri: googleRedirectUri(req), response_type: 'code',
-      scope: GOOGLE_CONNECT_SCOPES.join(' '), access_type: 'offline', prompt: 'consent', state: stateNonce
-    });
-    redirectTo(res, `${GOOGLE_AUTH_BASE}/o/oauth2/v2/auth?${q.toString()}`);
-    return;
+    return adminHandlers.adminApiGoogleConnectGetHandler({ GOOGLE_AUTH_BASE, GOOGLE_CONNECT_SCOPES, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, auth, canAct, crypto, googleOAuthStates, googleRedirectUri, isAdmin, redirectTo, send, sessionUserFromToken, state }, { req, res, url, method, path: p });
   }
   if (p === '/api/google/callback' && method === 'GET') {
-    const fail = code => redirectTo(res, `/?google=error&code=${code}`);
-    try {
-      const gErr = url.searchParams.get('error');
-      if (gErr) { console.error('Google trả lỗi ở bước đồng ý:', gErr); return fail(gErr === 'access_denied' ? 'access_denied' : 'google_error'); }
-      const code = url.searchParams.get('code') || '';
-      const st = url.searchParams.get('state') || '';
-      const bound = googleOAuthStates.get(st);
-      if (bound) googleOAuthStates.delete(st); // state chỉ dùng 1 lần, đúng hay sai đều huỷ
-      if (!bound || bound.exp < Date.now() || !code) return fail('bad_state');
-      const body = [
-        ['code', code], ['client_id', OAUTH_CLIENT_ID], ['client_secret', OAUTH_CLIENT_SECRET],
-        ['redirect_uri', googleRedirectUri(req)], ['grant_type', 'authorization_code']
-      ].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-      const r = await httpRequest(TOKEN_URL, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
-      let j = {}; try { j = JSON.parse(r.text || '{}'); } catch { /* giữ rỗng */ }
-      if (r.status !== 200 || !j.access_token) {
-        console.error('Đổi code kết nối Google lỗi:', r.status, String(r.text || '').slice(0, 200));
-        return fail(String(j.error || '') === 'redirect_uri_mismatch' ? 'redirect_mismatch' : 'exchange_failed');
-      }
-      if (!j.refresh_token) { console.error('Google không trả refresh token ở lần kết nối này.'); return fail('no_refresh'); }
-      const ui = await httpRequest(GOOGLE_USERINFO_URL, { headers: { Authorization: `Bearer ${j.access_token}` } });
-      let uj = {}; try { uj = JSON.parse(ui.text || '{}'); } catch { /* giữ rỗng */ }
-      const email = String(uj.email || '').trim();
-      if (ui.status !== 200 || !email) { console.error('Lấy email tài khoản Google lỗi:', ui.status, String(ui.text || '').slice(0, 160)); return fail('userinfo_failed'); }
-      /* GHI ĐÈ kết nối cũ nếu có — tại một thời điểm chỉ 1 tài khoản. */
-      await setSettingJson('google_connection', { refreshToken: String(j.refresh_token), email, at: nowText(), by: bound.name });
-      connTokenCache = { token: '', exp: 0 };
-      recordAudit(bound.name, 'Kết nối Google', `Đã kết nối tài khoản ${email} làm tài khoản Google của app (thay thế kết nối trước nếu có)`, clientIp(req));
-      redirectTo(res, '/?google=connected');
-      return;
-    } catch (e) { console.error('Callback kết nối Google lỗi:', e.message); return fail('unknown'); }
+    return adminHandlers.adminApiGoogleCallbackGetHandler({ GOOGLE_USERINFO_URL, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, TOKEN_URL, clientIp, connTokenCache, googleOAuthStates, googleRedirectUri, httpRequest, nowText, recordAudit, redirectTo, setSettingJson, __set_connTokenCache: v => { connTokenCache = v; } }, { req, res, url, method, path: p });
   }
   const user = needUser(req, res);
   if (!user) return;
@@ -27310,196 +25060,65 @@ async function api(req, res, url) {
      chính xác thì mọi API nghiệp vụ trả LOC_REQUIRED, chỉ đường xác
      minh/đăng xuất/bootstrap/me/activity được qua để client mở khóa. */
   if (p === '/api/loc-gate/verify' && method === 'POST') {
-    if (!locGateRequired(user)) return send(res, 200, { ok: true, required: false });
-    const b = await readBody(req).catch(() => ({}));
-    const key = tokenHash((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
-    const rec = sessionRec(sessions.get(key));
-    if (!rec) return send(res, 401, { error: 'Chưa đăng nhập.' });
-    const ip = clientIp(req);
-    if (b && (b.status === 'denied' || b.status === 'unavailable' || b.status === 'unsupported' || b.status === 'timeout')) {
-      delete rec.locVerifiedAt; sessions.set(key, rec);
-      persistSessions().catch(() => { /* khóa vẫn áp trong bộ nhớ */ });
-      locGateAudit(user, 'Đăng nhập bị chặn (vị trí)', b.status === 'denied' ? 'Quyền vị trí bị chặn/tắt trong lúc dùng app — app khóa cứng' : 'Mất tín hiệu định vị trong lúc dùng app — app khóa cứng', ip);
-      return send(res, 403, { error: 'Bật vị trí để vào app.', code: 'LOC_REQUIRED' });
-    }
-    const v = validateLocFix(b);
-    if (!v.ok) {
-      locGateAudit(user, 'Đăng nhập bị chặn (vị trí)', 'Chưa đạt cổng vị trí: ' + v.reason, ip);
-      return send(res, 403, { error: 'Chưa lấy được vị trí đủ tươi và chính xác. Bật định vị rồi thử lại.', code: 'LOC_REQUIRED', reason: v.reason });
-    }
-    /* Chống nhảy vị trí giả: cùng phiên vừa đạt ở một nơi mà điểm mới
-       cách quá xa trong thời gian quá ngắn thì chặn + ghi nhật ký. */
-    if (rec.locVerifiedAt && Number.isFinite(rec.locLat)) {
-      const dLat = (v.lat - rec.locLat) * 111320, dLng = (v.lng - rec.locLng) * 111320 * Math.cos(v.lat * Math.PI / 180);
-      const distM = Math.hypot(dLat, dLng), dtH = Math.max((Date.now() - rec.locVerifiedAt) / 3600000, 1 / 3600);
-      if (distM > 5000 && distM / 1000 / dtH > 300) {
-        locGateAudit(user, 'Đăng nhập bị chặn (vị trí)', 'Nghi giả vị trí: nhảy ' + Math.round(distM / 1000) + ' km trong ' + Math.max(1, Math.round(dtH * 60)) + ' phút', ip);
-        return send(res, 403, { error: 'Vị trí thay đổi bất thường. Kiểm tra định vị rồi thử lại.', code: 'LOC_REQUIRED', reason: 'nhảy vị trí bất thường' });
-      }
-    }
-    const firstVerify = !rec.locVerifiedAt || Date.now() - rec.locVerifiedAt > 10 * 60000;
-    rec.locVerifiedAt = Date.now(); rec.locLat = v.lat; rec.locLng = v.lng; rec.locAcc = v.acc; rec.locTs = v.ts;
-    sessions.set(key, rec);
-    persistSessions().catch(() => { /* đạt cổng vẫn áp trong bộ nhớ */ });
-    if (firstVerify) locGateAudit(user, 'Đăng nhập — vị trí đạt', 'Tọa độ ' + v.lat.toFixed(5) + ', ' + v.lng.toFixed(5) + ' · sai số ' + v.acc + 'm', ip);
-    return send(res, 200, { ok: true, required: true, acc: v.acc });
+    return adminHandlers.adminApiLocGateVerifyPostHandler({ clientIp, locGateAudit, locGateRequired, persistSessions, readBody, send, sessionRec, sessions, tokenHash, validateLocFix }, { req, res, url, user, method, path: p });
   }
   if (locGateRequired(user) && !['/api/logout', '/api/me', '/api/bootstrap', '/api/bootstrap/version', '/api/session/activity'].includes(p)) {
     const rec = sessionRec(sessions.get(tokenHash((req.headers.authorization || '').replace(/^Bearer\s+/i, ''))));
     if (!rec || !rec.locVerifiedAt) return send(res, 403, { error: 'Bật vị trí để vào app.', code: 'LOC_REQUIRED' });
   }
-  if (p === '/api/logout' && method === 'POST') { sessions.delete(tokenHash((req.headers.authorization || '').replace(/^Bearer\s+/i, ''))); try { await persistSessions(); } catch { /* lỗi ghi sổ phiên không chặn đăng xuất */ } return send(res, 200, { ok: true }); }
-  if (p === '/api/session/activity' && method === 'POST') {
-    /* Client chỉ gọi khi có thao tác thật; auth() ở trên đã kiểm hạn
-       trước khi gia hạn, nên chạm sau 30 phút không hồi sinh phiên. */
-    const key = tokenHash((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
-    const rec = sessionRec(sessions.get(key));
-    if (!rec) return send(res, 401, { error: `Đã tự đăng xuất do ${fmtDur(sessionIdleMs() || SESSION_IDLE_MS)} không sử dụng — vui lòng đăng nhập lại.`, code: 'SESSION_IDLE_EXPIRED' });
-    rec.lastActivityAt = Date.now(); sessions.set(key, rec);
-    persistSessionActivity(key).catch(e => console.error('Lưu mốc hoạt động phiên lỗi:', e.message));
-    return send(res, 200, { ok: true, session: sessionIdleInfo(key, rec) });
+  if (p === '/api/logout' && method === 'POST') {
+    return adminHandlers.adminApiLogoutPostHandler({ persistSessions, send, sessions, tokenHash }, { req, res, url, user, method, path: p });
   }
-  if (p === '/api/me') return send(res, 200, { user: publicUser(user), session: sessionIdleInfo(tokenHash((req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) });
-  if (p === '/api/hrm' && (method === 'GET' || method === 'POST')) return hrmHandle(req, res, url, user, method);
+  if (p === '/api/session/activity' && method === 'POST') {
+    return adminHandlers.adminApiSessionActivityPostHandler({ SESSION_IDLE_MS, fmtDur, persistSessionActivity, send, sessionIdleInfo, sessionIdleMs, sessionRec, sessions, tokenHash }, { req, res, url, user, method, path: p });
+  }
+  if (p === '/api/me') {
+    return adminHandlers.adminApiMeHandler({ publicUser, send, sessionIdleInfo, tokenHash }, { req, res, url, user, method, path: p });
+  }
+  if (p === '/api/hrm' && (method === 'GET' || method === 'POST')) {
+    return hcnsHandlers.hcnsApiHrmHandler({ HRM4_CANDIDATE_STAGES, HRM4_RECOGNITION_KINDS, HRM_ASSET_STATUSES, HRM_CONTRACT_KINDS, HRM_INSURANCE_KINDS, HRM_LEAVE_TYPES, HRM_OFFBOARDING_ITEMS, HRM_PAYROLL_ITEM_KINDS, HRM_PAYROLL_STATUSES, HRM_REQUEST_TYPES, attAdminNames, attNotify, canSuperviseWorkDeptU, dbQuery, departmentNames, deptOfBoPhan, grants, hrmApplyApproved, hrmApprovalFlow, hrmAudit, hrmBootstrapCache106, hrmBootstrapCached106, hrmCanCompleteOffboarding, hrmCanDecide, hrmCanManage, hrmCandidateStageOk, hrmClean, hrmDate, hrmDays, hrmEnsureSchema, hrmInsuranceConfig, hrmIsTestStaff, hrmKpiScore, hrmLeaveBalances, hrmNum, hrmPayrollAutoAttendance, hrmPayrollCalcLine, hrmPayrollCanDetail, hrmPayrollConfig, hrmPayrollEvent, hrmPayrollFlowOk, hrmPayrollGrants, hrmPayrollLinePublic, hrmPayrollPeriodPublic, hrmPayrollPeriodRow, hrmPayrollReconcile, hrmPayrollTotals, hrmReportExport, hrmRoleOf, hrmStaffRows, hrmTestScope, hrmTrainingResult, hrmUpsertSchedule, isDirector, nowFull, pgLoadStaff, readBody, send, sessions, state, todayKey }, { req, res, url, user, method, path: p });
+  }
 
   /* v3.75: chế độ khẩn cấp TOÀN BỘ BỘ PHẬN — mọi bộ phận đăng
      nhập/ghi Google Sheets; phần chỉ-Neon (cân, chương trình Sale,
      COD/phí, gán ship, tổng quan) chặn riêng ở đây, phần còn lại
      chạy đường Sheet gốc sẵn có + sổ KC qua móc send(). */
   if (p === '/api/admin/migrate-kho' && method === 'POST') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới sao chép Neon.' });
-    const b = await readBody(req); const mode = String(b.mode || '');
-    const dept = String(b.dept || 'nhan_vien');
-    if (dept !== 'nhan_vien') return send(res, 400, { error: 'Kho đã chạy vitot-kho-2, công cụ sao chép Kho đã cắt. Chỉ còn sao chép Nhân viên.' });
-    if (!['inventory','copy','sync','verify','merge-inventory','merge'].includes(mode)) return send(res, 400, { error: 'Chế độ không rõ: merge-inventory | merge.' });
-    try { const out = (mode === 'merge-inventory' || mode === 'merge')
-        ? await mergeNhanVienCuRun(mode === 'merge' ? 'merge' : 'inventory')
-        : await migrateDeptRun(dept, mode);
-      audit(req, user, 'Neon Nhân viên — ' + mode, mode === 'merge'
-        ? `Gộp phần thiếu Neon cũ → Nhân viên-2: thêm ${out.insertedTotal} dòng, bỏ qua trùng khóa phụ ${out.skippedConflictTotal}, không ghi đè/không xóa · ` + out.tables.map(t => t.table + ' thiếu ' + (t.missing == null ? '?' : t.missing) + ' thêm ' + t.inserted).join('; ')
-        : mode === 'merge-inventory' ? `Kiểm kê phần thiếu Neon cũ → Nhân viên-2: còn thiếu ${out.totalMissing} dòng`
-        : `Bảng ${out.tables.length} · ${mode}`);
-      return send(res, 200, out); }
-    catch (e) { return send(res, 400, { error: e.message }); }
+    return adminHandlers.adminApiAdminMigrateKhoPostHandler({ audit, isAdmin, mergeNhanVienCuRun, migrateDeptRun, readBody, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/db4/status' && method === 'GET') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới xem trạng thái cơ sở dữ liệu.' });
-    return send(res, 200, await db4Status());
+    return adminHandlers.adminApiDb4StatusGetHandler({ db4Status, isAdmin, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/db4/migrate' && method === 'POST') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới chuyển bộ phận sang Neon mới.' });
-    const b = await readBody(req); const dept = String(b.dept || '');
-    if (!DB4_ORDER.includes(dept)) return send(res, 400, { error: 'Bộ phận không hợp lệ (ship/kho/sale/nhan_vien).' });
-    if (!deptBridge(dept) && (!String(b.reason || '').trim() || !(await pinMatches(user.pin, b.pin))))
-      return send(res, 400, { error: 'Bộ phận đang chạy Neon — nạp lại bắt buộc lý do + nhập lại PIN Admin.' });
-    try { const out = await db4Migrate(dept, user.name); audit(req, user, 'Chuyển ' + DB4_LABEL[dept] + ' sang Neon riêng', `KC hợp nhất ${out.kc.merged} · trùng ${out.kc.skipped} · chờ ${out.kc.waiting}`); return send(res, 200, out); }
-    catch (e) { return send(res, 400, { error: e.message }); }
+    return adminHandlers.adminApiDb4MigratePostHandler({ DB4_LABEL, DB4_ORDER, audit, db4Migrate, deptBridge, isAdmin, pinMatches, readBody, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/db4/rollback' && method === 'POST') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới quay lui bộ phận về Sheets.' });
-    const b = await readBody(req); const dept = String(b.dept || '');
-    try { const out = await db4Rollback(dept); audit(req, user, 'Quay lui ' + DB4_LABEL[dept] + ' về Sheets', 'Cầu tạm từng bộ phận'); return send(res, 200, out); }
-    catch (e) { return send(res, 400, { error: e.message }); }
+    return adminHandlers.adminApiDb4RollbackPostHandler({ DB4_LABEL, audit, db4Rollback, isAdmin, readBody, send }, { req, res, url, user, method, path: p });
   }
   if (emergencyActive()) {
     if (p === '/api/emergency/status' && method === 'GET') {
-      const all = await emergencyAllRows().catch(() => []);
-      const visible = isAdmin(user) ? all : all.filter(r => r.dept === user.dept);
-      const pending = visible.filter(r => r.syncStatus !== 'merged');
-      const byDept = {};
-      for (const r of pending) byDept[r.dept] = (byDept[r.dept] || 0) + 1;
-      return send(res, 200, { ok: true, emergency: true, since: emergencyMode.since,
-        pending: pending.length, byDept, rows: pending.slice(0, 300),
-        message: '' });
+      return adminHandlers.adminApiEmergencyStatusGetHandler({ emergencyAllRows, emergencyMode, isAdmin, send }, { req, res, url, user, method, path: p });
     }
     if (p === '/api/emergency/merge' && method === 'POST') {
-      if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới hợp nhất dữ liệu khẩn cấp.' });
-      try { const out = await emergencyMergeToPg(user.name); audit(req, user, 'Hợp nhất dữ liệu khẩn cấp', `Tổng ${out.total} · đã hợp nhất ${out.merged} · bỏ qua trùng ${out.skipped} · xung đột ${out.conflicts.length}`); return send(res, 200, out); }
-      catch (e) { return send(res, 503, { error: 'Cơ sở dữ liệu chưa trở lại — dữ liệu khẩn cấp vẫn nằm an toàn trên Google Sheet.', detail: e.message }); }
+      return adminHandlers.adminApiEmergencyMergePostHandler({ audit, emergencyMergeToPg, isAdmin, send }, { req, res, url, user, method, path: p });
     }
     /* Thu ngân/Vận đơn/Admin: COD từ sổ ship + xác nhận thu/phí. */
     if (p === '/api/emergency/cod' && method === 'GET' && emergencyActive('ship')) {
-      if (!(isAdmin(user) || user.dept === 'thungan' || canAct(user, 'vandon')))
-        return send(res, 403, { error: 'Chỉ Thu ngân, Vận đơn hoặc Admin mới xem đối soát COD.' });
-      const [shipRows, gen] = await Promise.all([emergencyLedgerRows().catch(() => []), emergencyGenericRows().catch(() => [])]);
-      const feeOf = {}, confirmed = {};
-      for (const r of gen) {
-        if (r.action === 'partner-fee') feeOf[r.objectId] = Number((r.payload || {}).partnerFee) || 0;
-        if (r.action === 'cod-confirm') confirmed[r.objectId] = r.actor;
-      }
-      const rows = shipRows.filter(r => r.action === 'received').map(r => ({
-        orderId: r.orderId, shopId: r.shopId, shipName: r.shipName, cod: r.cod || 0,
-        partnerFee: feeOf[String(r.orderId)] || 0, confirmedBy: confirmed[String(r.orderId)] || '', at: r.at }));
-      return send(res, 200, { ok: true, emergency: true, rows,
-        totalCod: rows.reduce((a, r) => a + r.cod, 0),
-        totalPartnerFee: rows.reduce((a, r) => a + r.partnerFee, 0),
-        note: rows.length ? '' : 'Chưa có dữ liệu COD khẩn cấp.' });
+      return thunganHandlers.thunganEmergencyApiEmergencyCodGetHandler({ canAct, emergencyGenericRows, emergencyLedgerRows, isAdmin, send }, { req, res, url, user, method, path: p });
     }
     if ((p === '/api/emergency/cod-confirm' || p === '/api/emergency/partner-fee') && method === 'POST' && emergencyActive('ship')) {
-      if (!(isAdmin(user) || user.dept === 'thungan'))
-        return send(res, 403, { error: 'Chỉ Thu ngân hoặc Admin mới xác nhận thu tiền / sửa phí book.' });
-      const b = await readBody(req);
-      const orderId = Number(b.orderId) || 0;
-      if (!orderId) return send(res, 400, { error: 'Thiếu mã đơn.' });
-      const isFee = p.endsWith('partner-fee');
-      const rec = await emergencyRecord({ dept: 'thungan', action: isFee ? 'partner-fee' : 'cod-confirm',
-        user, objectId: orderId,
-        payload: isFee ? { partnerFee: Math.max(0, Math.round(Number(b.partnerFee) || 0)), clientOpId: b.clientOpId || '' }
-                       : { amount: Number(b.amount) || 0, clientOpId: b.clientOpId || '' } });
-      return send(res, 200, { ok: true, emergency: true, kc: rec.id, orderId });
+      return thunganHandlers.thunganEmergencyApiEmergencyCodConfirmPostHandler({ emergencyRecord, isAdmin, readBody, send }, { req, res, url, user, method, path: p });
     }
     /* Vận đơn gán ship: ghi claim phía Sheet + sổ KC. */
     if (p === '/api/emergency/assign' && method === 'POST' && emergencyActive('ship')) {
-      if (!(isAdmin(user) || canAct(user, 'vandon')))
-        return send(res, 403, { error: 'Chỉ Vận đơn hoặc Admin mới gán ship.' });
-      const b = await readBody(req);
-      const orderId = Number(b.orderId) || 0, shopId = Number(b.shopId) || 20000801;
-      const ship = state.staff.find(x => x.id === String(b.shipId || '') && x.active);
-      if (!orderId || !ship) return send(res, 400, { error: 'Thiếu mã đơn hoặc ship không hợp lệ.' });
-      const claims = shipPosClaims();
-      claims[shipPosClaimKey(shopId, orderId)] = { shopId, orderId, shipId: ship.id, shipName: ship.name,
-        at: new Date().toISOString(), holdFromStatus: 9, claimMethod: 'vandon-assign', assignedBy: user.name };
-      await shipPosClaimsSave(claims);
-      /* v18: gán khẩn cấp ghi ghi chú Ship trực tiếp; lỗi bỏ gán. */
-      const emergencyNote = await shipnoteAfterHold({ req, user, shipId: ship.id, shipName: ship.name, shopId, orderId, histRow: null });
-      if (!emergencyNote || (emergencyNote.status !== 'ok' && !emergencyNote.untracked)) {
-        delete claims[shipPosClaimKey(shopId, orderId)];
-        await shipPosClaimsSave(claims).catch(() => {});
-        shipUnclaimRemember(shopId, orderId, ship.id);
-        return send(res, 502, { error: 'Chưa ghi được POS, thử lại sau.', code: 'POS_WRITE_FAILED' });
-      }
-      shipUnclaimForget(shopId, orderId);
-      const rec = await emergencyRecord({ dept: 'vandon', action: 'assign-ship', user, objectId: orderId,
-        payload: { shopId, shipId: ship.id, shipName: ship.name, clientOpId: b.clientOpId || '' } });
-      return send(res, 200, { ok: true, emergency: true, kc: rec.id, orderId, shipId: ship.id, shipName: ship.name, posNoteStatus: emergencyNote.status || 'failed', posNoteVerified: !!emergencyNote.verified, posNoteViaKey: emergencyNote.viaKey || '' });
+      return adminHandlers.adminEmergencyApiEmergencyAssignPostHandler({ canAct, emergencyRecord, isAdmin, readBody, send, shipPosClaimKey, shipPosClaims, shipPosClaimsSave, shipUnclaimForget, shipUnclaimRemember, shipnoteAfterHold, state }, { req, res, url, user, method, path: p });
     }
     /* Cân hàng khẩn cấp (Sale tạo, Kho nhận/cân, Sale xác nhận). */
     if (p === '/api/weigh' && method === 'GET' && emergencyActive('kho')) {
-      if (!canView(user, 'weigh') && !isAdmin(user)) return send(res, 403, { error: 'Bạn chưa được cấp quyền xem cân hàng.' });
-      const requests = await emergencyWeighTickets().catch(() => []);
-      const unacked = requests.filter(r => r.unacked).length;
-      return send(res, 200, { ok: true, dbReady: true, emergency: true, requests, cfg: weighCfg(),
-        counts: null, range: null, speaker: weighSpeakerStatus(unacked), unackedCount: unacked,
-        serverNowMs: Date.now(), me: { id: user.id, name: user.name, dept: user.dept, admin: isAdmin(user) },
-        note: 'Phiếu cân cũ trên cơ sở dữ liệu: Chưa có dữ liệu lúc chạy tạm.' });
+      return khoHandlers.khoEmergencyApiWeighGetHandler({ canView, emergencyWeighTickets, isAdmin, send, weighCfg, weighSpeakerStatus }, { req, res, url, user, method, path: p });
     }
     if (p === '/api/weigh' && method === 'POST' && emergencyActive('kho')) {
-      if (user.dept !== 'sale' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Sale mới tạo phiếu yêu cầu cân.' });
-      const b = await readBody(req);
-      const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 20)
-        .map(l => ({ name: String((l && l.name) || '').trim(), code: String((l && l.code) || ''),
-          sampleCode: String((l && l.sampleCode) || ''), warehouse: String((l && l.warehouse) || ''),
-          catalogUnit: String((l && (l.catalogUnit || l.unit)) || ''),
-          saleNote: String((l && (l.saleNote != null ? l.saleNote : l.note)) || '').slice(0, 240) }))
-        .filter(l => l.name);
-      if (!lines.length) return send(res, 400, { error: 'Chọn ít nhất 1 sản phẩm cần cân.' });
-      const code = slipCode('CAN') + '-KC';
-      const rec = await emergencyRecord({ dept: 'sale', action: 'weigh-create', user, objectId: code,
-        payload: { code, saleId: user.id, saleName: user.name, posOrderId: String(b.posOrderId || ''),
-          note: String(b.note || ''), lines, createdAt: nowText(), createdMs: Date.now(), clientOpId: b.clientOpId || '' } });
-      const tickets = await emergencyWeighTickets().catch(() => []);
-      return send(res, 200, { ok: true, emergency: true, kc: rec.id,
-        request: tickets.find(t => t.code === (rec.payload.code || code)) || { code, lines } });
+      return khoHandlers.khoEmergencyApiWeighPostHandler({ emergencyRecord, emergencyWeighTickets, isAdmin, nowText, readBody, send, slipCode }, { req, res, url, user, method, path: p });
     }
     if (['/api/weigh/ack','/api/weigh/line/weigh','/api/weigh/line/confirm','/api/weigh/cancel','/api/weigh/delete'].includes(p) && method === 'POST' && emergencyActive('kho')) {
       const b = await readBody(req);
@@ -27530,13 +25149,7 @@ async function api(req, res, url) {
     }
     /* Chương trình Sale khẩn cấp: xem mọi Sale, quản trị Admin/quản lí. */
     if (p === '/api/sale/promos' && method === 'GET' && emergencyActive('sale')) {
-      if (!canView(user, 'sale-programs') && !isPromoManagerU(user)) return send(res, 403, { error: 'Bạn chưa được cấp quyền xem chương trình Sale.' });
-      await ensureSaleStore().catch(() => {}); await maybeRefreshSaleStore().catch(() => {});
-      const today = todayKey();
-      let list = await emergencyPromos().catch(() => []);
-      try { list = list.concat(saleProgramsList().filter(r => r && !r.deletedAt).map(r => legacyProgramPub(r, today))); } catch {}
-      return send(res, 200, { ok: true, today, emergency: true, canManage: isPromoManagerU(user), promos: list,
-        note: 'Chương trình cũ trên cơ sở dữ liệu: Chưa có dữ liệu lúc chạy tạm.' });
+      return mktHandlers.mktEmergencyApiSalePromosGetHandler({ canView, emergencyPromos, ensureSaleStore, isPromoManagerU, legacyProgramPub, maybeRefreshSaleStore, saleProgramsList, send, todayKey }, { req, res, url, user, method, path: p });
     }
     if (['/api/sale/promos','/api/sale/promos/update','/api/sale/promos/end','/api/sale/promos/delete'].includes(p) && method === 'POST' && emergencyActive('sale')) {
       if (!isPromoManagerU(user)) return send(res, 403, { error: 'Chỉ Admin / quản lí Sale mới quản trị chương trình được.' });
@@ -27564,26 +25177,10 @@ async function api(req, res, url) {
     }
     /* Tổng quan/Vận đơn/lịch sử ship: số từ sổ khẩn cấp, thiếu ghi rõ. */
     if (p === '/api/dashboard' && method === 'GET' && emergencyActive('ship') && emergencyActive('kho') && emergencyActive('sale')) {
-      if (!canView(user, 'dashboard') && !isAdmin(user)) return send(res, 403, { error: 'Bạn chưa được cấp quyền xem tổng quan.' });
-      const all = await emergencyAllRows().catch(() => []);
-      const pending = all.filter(r => r.syncStatus !== 'merged');
-      const byDept = {}; for (const r of pending) byDept[r.dept] = (byDept[r.dept] || 0) + 1;
-      const received = all.filter(r => r.action === 'received');
-      const compactEm = url.searchParams.get('compact') === '1';
-      return send(res, 200, { ok: true, emergency: true, note: 'Số cũ: Chưa có dữ liệu.',
-        today: { orders: received.length, cod: received.reduce((a, r) => a + (r.cod || 0), 0) },
-        ...(compactEm ? {} : { month: { orders: null, cod: null }, byCarrier: [], last7: [] }), poolCount: null,
-        queuePos: pending.filter(r => r.syncStatus === 'pos-queue').length, queueCod: null, queueCodSum: null,
-        feePayable: null, discardToday: { rate: null }, kho: { products: null, outStock: null, posUpdatedAt: '' },
-        emergencyPending: pending.length, emergencyByDept: byDept });
+      return giamdocHandlers.giamdocEmergencyApiDashboardGetHandler({ canView, emergencyAllRows, isAdmin, send }, { req, res, url, user, method, path: p });
     }
     if ((p === '/api/vandon/overview' || p === '/api/ship-history' || p === '/api/ship-stats') && method === 'GET' && emergencyActive('ship')) {
-      if (!(isAdmin(user) || canAct(user, 'vandon') || user.dept === 'thungan'))
-        return send(res, 403, { error: 'Chỉ Vận đơn, Thu ngân hoặc Admin mới xem mục này.' });
-      const rows = await emergencyLedgerRows().catch(() => []);
-      return send(res, 200, { ok: true, emergency: true, rows: rows.slice(0, 300),
-        totalCod: rows.filter(r => r.action === 'received').reduce((a, r) => a + (r.cod || 0), 0),
-        note: 'Số liệu cũ trên cơ sở dữ liệu: Chưa có dữ liệu lúc chạy tạm.' });
+      return adminHandlers.adminEmergencyApiVandonOverviewGetHandler({ canAct, emergencyLedgerRows, isAdmin, send }, { req, res, url, user, method, path: p });
     }
     if (p.startsWith('/api/sale/') && emergencyActive('sale')) { if (saleStore.mode === 'pg') { saleStore.mode = null; saleStore.reports = null; } await ensureSaleStore().catch(() => {}); await refreshSaleStoreFromSheet().catch(e => console.error('[emergency] làm mới Sale lỗi:', e.message)); }
     /* Gắn sổ KC cho ghi đường Sheet gốc (báo cáo Sale, phiếu Kho,
@@ -27628,31 +25225,10 @@ async function api(req, res, url) {
     };
   };
   if (p === '/api/bootstrap') {
-    if (state.staff.length) refreshHr(false).catch(() => {}); else await refreshHr(false); /* v161: có dữ liệu RAM thì trả ngay, làm mới nền */
-    const boot = buildBootstrapPayload();
-    /* v162: giao diện mới chỉ dùng user/version/staff/navLabels/prefs/
-       unread/locGate — compact bỏ danh mục tính năng tĩnh + trường
-       thừa đã có ở bootstrap đầy đủ cho giao diện cũ. */
-    if (url.searchParams.get('compact') === '1') {
-      return send(res, 200, { user: boot.user, version: boot.version, minVersion: boot.minVersion,
-        emergency: boot.emergency, locGateEnabled: boot.locGateEnabled, navLabels: boot.navLabels,
-        prefs: boot.prefs, unread: boot.unread, staff: boot.staff, workSchedule: boot.workSchedule });
-    }
-    return send(res, 200, boot);
+    return adminHandlers.adminApiBootstrapHandler({ refreshHr, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/bootstrap/version' && method === 'GET') {
-    if (state.staff.length) refreshHr(false).catch(() => {}); else await refreshHr(false);
-    /* .75 A4: đệm chữ ký theo người dùng 10 giây — poll 30 giây của
-       mọi client không còn dựng payload + băm lại mỗi lượt; thay đổi
-       thật chậm nhất 10 giây mới lộ sig mới (client poll 30 giây). */
-    const nowMs = Date.now();
-    const cachedSig = bootstrapSigCache.get(user.id);
-    if (cachedSig && cachedSig.version === APP_VERSION && cachedSig.minVersion === APP_MIN_VERSION && nowMs - cachedSig.at < 10000) {
-      return send(res, 200, { sig: cachedSig.sig, version: APP_VERSION, minVersion: APP_MIN_VERSION });
-    }
-    const sig = crypto.createHash('sha1').update(JSON.stringify(buildBootstrapPayload())).digest('hex');
-    bootstrapSigCache.set(user.id, { sig, version: APP_VERSION, minVersion: APP_MIN_VERSION, at: nowMs });
-    return send(res, 200, { sig, version: APP_VERSION, minVersion: APP_MIN_VERSION });
+    return adminHandlers.adminApiBootstrapVersionGetHandler({ APP_MIN_VERSION, APP_VERSION, bootstrapSigCache, crypto, refreshHr, send, state }, { req, res, url, user, method, path: p });
   }
 
   /* v3.11: THỜI GIAN THỰC TOÀN CỤC — client poll nhẹ 3 giây ở MỌI màn:
@@ -27661,50 +25237,7 @@ async function api(req, res, url) {
      loa đọc đúng số ở bất kỳ màn nào. Thông báo lấy từ bộ nhớ (mọi
      ghi qua app cập nhật ngay), đơn cân qua đệm chung 1 giây. */
   if (p === '/api/realtime' && method === 'GET') {
-    const mine = state.messages.filter(m => m.to === user.name && messageVisible(m));
-    const unread = mine.filter(m => !m.read).length;
-    const recent = mine.slice(0, 20).map(m => ({
-      key: String(m.id || m.row || '') + '|' + String(m.time || '') + '|' + String(m.from || '') + '|' + String(m.content || ''),
-      time: String(m.time || ''), from: String(m.from || ''),
-      content: attIsManager(user) ? String(m.content || '') : staffSafeText(m.content),
-      kind: messageKind(m),
-      read: !!m.read
-    }));
-    /* v150 delta: client gửi msgRev của lượt trước; thông báo không
-       đổi thì không gửi lại 20 dòng mỗi 1–3 giây. Client cũ không
-       gửi msgRev vẫn nhận đủ messages như cũ. */
-    const msgRev = crypto.createHash('sha1')
-      .update(unread + '|' + recent.map(m => m.key + '|' + (m.read ? 1 : 0)).join('\n'))
-      .digest('hex').slice(0, 16);
-    const msgChanged = String(url.searchParams.get('msgRev') || '') !== msgRev;
-    let weigh = null;
-    if (user.dept === 'kho' || isAdmin(user)) { /* v3.12: Admin cũng nhận loa (June test bằng Admin, máy loa có thể đăng nhập Admin) */
-      const rows = await weighUnackedAlert().catch(() => []);
-      weigh = {
-        unackedCount: rows.length,
-        unackedIds: rows.map(r => r.id),
-        unackedCodes: rows.map(r => r.code),
-        remindSec: weighCfg().remindSec
-      };
-    }
-    /* Chỉ gọi đúng phần của bộ phận: loa ĐÃ NHẬN/ĐÃ CÂN + vị trí
-       online là của Sale; Kho/Ship không nhận/không chờ các phần đó. */
-    const isSale = user.dept === 'sale';
-    const weighVoice = isSale ? await weighSaleVoiceEvents(user).catch(() => []) : [];
-    if (isSale || isAdmin(user)) await attLocSweepChecks().catch(() => {});
-    else attLocSweepChecks().catch(() => {}); /* quét nền thưa 10s, không chặn phản hồi Kho/Ship */
-    let shipRev = '';
-    if (user.dept === 'ship' || user.dept === 'vandon' || isAdmin(user) || isDirector(user)) {
-      await shipClaimsRefresh(false).catch(() => {});
-      shipRev = shipClaimsRevision();
-    }
-    const out = {
-      ok: true, version: APP_VERSION, minVersion: APP_MIN_VERSION,
-      unread, msgRev, weigh, weighRev: weighRevision, shipRev
-    };
-    if (msgChanged) out.messages = recent;
-    if (isSale) { out.weighVoice = weighVoice; out.attLoc = attLocStatusFor(user); }
-    return send(res, 200, out);
+    return adminHandlers.adminApiRealtimeGetHandler({ APP_MIN_VERSION, APP_VERSION, attIsManager, attLocStatusFor, attLocSweepChecks, crypto, isAdmin, isDirector, messageKind, messageVisible, send, shipClaimsRefresh, shipClaimsRevision, staffSafeText, state, weighCfg, weighRevision, weighSaleVoiceEvents, weighUnackedAlert }, { req, res, url, user, method, path: p });
   }
 
   /* ---- Tổng quan điều hành ---- */
@@ -27744,59 +25277,7 @@ async function adminRevFlows(tk) {
 }
 
   if (p === '/api/dashboard' && method === 'GET') {
-    if (!needFeature(req, res, 'dashboard')) return;
-    const tk = todayKey(), mk = tk.slice(0, 7);
-    /* .102: khối số giao hàng (Hôm nay / Tháng này / Theo đơn vị VC /
-       7 ngày) lấy từ bảng ship_stats_orders — đồng bộ POS của app
-       (dashboardDeliveryStats) — KHÔNG còn đọc tab GIAO_HÀNG của file
-       DATA BASE BACKUP (đóng băng 30/11/2026).
-       .23 (Việc 1b): 4 số chờ lấy từ dashboardQueueStats +
-       dashboardPoolCount (xem định nghĩa ở 2 hàm đó) — payload KHÔNG
-       còn byStatus của kho đơn cổ điển. */
-    /* v3.09: các khối độc lập chạy SONG SONG thay vì nối tiếp chờ nhau. */
-    const compactDash = url.searchParams.get('compact') === '1';
-    const [dStats, qStats, pool] = await Promise.all([dashboardDeliveryStats(tk, mk, compactDash), dashboardQueueStats(tk), dashboardPoolCount()]);
-    const today = dStats.today, month = dStats.month, byCarrier = dStats.byCarrier, last7 = dStats.last7;
-    /* .28 (June yêu cầu 06/12): TỈ LỆ HỦY CHUNG hôm nay — gộp đúng 2
-       thành phần của Tổng quan kho .27 qua hàm dùng chung
-       khoDiscardTotals: tử = hủy xuất + hủy chế biến; mẫu = tổng xuất
-       + kg vào chế biến. Mẫu = 0 → rate null (client hiện "—"). */
-    await refreshKho(false); // đệm Kho TTL 25s như các màn Kho
-    const discT = khoDiscardTotals(tk, tk);
-    const discardQty = round3(discT.outQty + discT.procQty), discardBase = round3(discT.outTotal + discT.procInput);
-    const posCat = khoPosCatalog(); /* .78: số SP + mốc cập nhật catalog POS phía Kho từ snapshot đồng bộ mới */
-    const dashOut = {
-      today, ...(compactDash ? {} : { month, byCarrier, last7 }),
-      poolCount: pool.count, poolCountError: pool.error, poolOldestHours: (pool.oldestHours === undefined ? null : pool.oldestHours), /* .46 Mảng 2: tuổi đơn pool cũ nhất (giờ) */
-      queuePos: qStats.queuePos,
-      queueCod: qStats.queueCod,
-      queueCodSum: qStats.queueCodSum,
-      feePayable: qStats.feePayable,
-      discardToday: { rate: discardBase ? +(discardQty / discardBase * 100).toFixed(1) : null, discardQty, baseQty: discardBase, outRate: discT.outPct, procRate: discT.procPct },
-      /* .102 (#10): outStock đếm theo snapshot tươi qua posItemsPreferred()
-         — trước đây đếm từ state.backup.items (tồn 01/12) trong khi
-         products/posUpdatedAt lấy từ snapshot tươi (hai nguồn một payload). */
-      kho: { products: posCat.count, outStock: posItemsPreferred().filter(i => i.stock <= 0).length, posUpdatedAt: posCat.updatedAt },
-      deliverySource: 'ship_stats_orders', deliverySyncedAt: dStats.syncedAt, posSync: posSyncPublicStatus()
-    };
-    /* Khối số liệu các bộ phận (Sale / Kho / Nhân sự) — CHỈ Admin nhận
-       (v1.291126.18); dashboard của các bộ phận khác giữ nguyên payload cũ.
-       .38: ensureSaleStore TRƯỚC khi tính — khối Sale (phạt + báo cáo app)
-       phải đọc từ kho Sheet DATA SALE VITOT như mọi màn Sale khác, không
-       đọc bản sao CAI_DAT khi kho Sheet chưa được khởi tạo ở request này. */
-    if (isAdmin(user) || isDirector(user)) { await Promise.all([ensureSaleStore().then(() => maybeRefreshSaleStore()), refreshKho(false)]); dashOut.admin = adminDashboardExtras(tk, mk);
-      /* .46 (Mảng 2): todayStatus / online / attention cho Tổng quan
-         Admin mới — suy từ ĐÚNG các nguồn vừa tính ở trên + bảng
-         ship_stats_orders hôm nay; lỗi đọc từng phần không làm dashboard
-         500 (hàm con tự nuốt lỗi và trả rỗng an toàn). */
-      const [todayStatus, posQueue] = compactDash ? [null, null] : await Promise.all([adminTodayStatus(tk, pool.count), shipPosQueueSummary()]);
-      dashOut.admin.todayStatus = todayStatus;
-      dashOut.admin.online = adminOnlineCounts();
-      dashOut.admin.posQueue = posQueue;
-      dashOut.admin.attention = adminAttentionItems(dashOut.admin, pool, qStats);
-      dashOut.admin.revFlows = await adminRevFlows(tk);
-    } // .81: khối Admin dùng dữ liệu Kho (đối chiếu POS) → làm mới Kho theo TTL như các nguồn khác
-    return send(res, 200, dashOut);
+    return giamdocHandlers.giamdocApiDashboardGetHandler({ adminAttentionItems, adminDashboardExtras, adminOnlineCounts, adminRevFlows, adminTodayStatus, dashboardDeliveryStats, dashboardPoolCount, dashboardQueueStats, ensureSaleStore, isAdmin, isDirector, khoDiscardTotals, khoPosCatalog, maybeRefreshSaleStore, needFeature, posItemsPreferred, posSyncPublicStatus, refreshKho, round3, send, shipPosQueueSummary, todayKey }, { req, res, url, user, method, path: p });
   }
 
   /* ---- .46 (Mảng 2): ĐƠN HÀNG HÔM NAY cho Admin (CHỈ ĐỌC) ----
@@ -27809,94 +25290,7 @@ async function adminRevFlows(tk) {
      (confirmSource 'none', counts.confirm = 0): app không đồng bộ
      trạng thái POS 17/0 vào nguồn nào — không chế số. */
   if (p === '/api/admin/orders' && method === 'GET') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới có quyền này.' });
-    const tk = todayKey();
-    const emptyMilestones = () => ({ claimedAt: '', shipConfirmedAt: '', vandonConfirmedAt: '', endedAt: '' });
-    const byId = new Map();
-    let hadError = false;
-    try {
-      /* Nguồn A — giàu nhất */
-      try {
-        const cfg = posSyncCfg();
-        if (cfg.apiKey) {
-          const cards = await fetchShipPosOrdersCached(cfg.apiKey, cfg.shopId);
-          for (const c of cards) {
-            const id = String(c.id);
-            if (!id || byId.has(id)) continue;
-            byId.set(id, {
-              id, time: String(c.createdAt || ''), statusKey: 'waiting', statusLabel: 'Chờ chuyển hàng', pill: 'amber',
-              customer: String(c.customer || ''), phone: posFullPhone(c.phone), phoneStatus: c.phoneStatus || storedPhoneInfo(c.phone).phoneStatus, address: String(c.address || ''),
-              cod: (c.cod === undefined ? null : c.cod), prepaid: (c.prepaid === undefined ? null : c.prepaid),
-              items: Array.isArray(c.items) ? c.items : [], itemsLength: Number(c.itemsLength) || (Array.isArray(c.items) ? c.items.length : 0),
-              shipLabel: '', partnerName: String(c.partnerName || ''), milestones: emptyMilestones()
-            });
-          }
-        }
-      } catch (e) { hadError = true; console.error('.46 admin/orders: nguồn A (hồ POS đệm) lỗi — bỏ qua nguồn A:', e.message); }
-      /* Nguồn B — lịch sử ship RAM v119 */
-      {
-        try {
-          const rows = shipLocal119.history.filter(r =>
-            r.claimed_date === tk || r.ship_confirmed_date === tk || r.ended_date === tk);
-          for (const r of rows) {
-            const id = String(r.pos_order_id);
-            if (!id) continue;
-            const milestones = { claimedAt: String(r.claimed_at || ''), shipConfirmedAt: String(r.ship_confirmed_at || ''), vandonConfirmedAt: String(r.vandon_confirmed_at || ''), endedAt: String(r.ended_at || '') };
-            const shipLabel = r.ship_name ? `Ship nhà · ${r.ship_name}` : '';
-            const existing = byId.get(id);
-            if (existing) { /* A giàu hơn về khách/sản phẩm — chỉ bổ sung mốc + ship từ B */
-              existing.milestones = milestones;
-              if (!existing.shipLabel) existing.shipLabel = shipLabel;
-              continue;
-            }
-            let statusKey, statusLabel, pill;
-            if (r.unclaimed_at) { statusKey = 'other'; statusLabel = 'Đã hủy nhận'; pill = 'grey'; }
-            else if (r.ended_at) {
-              if (shipHistIsFailed(r)) { statusKey = 'other'; statusLabel = POS_STATUS_LABELS[Number(r.pos_status)] || String(r.pos_status_name || 'Kết thúc'); pill = 'red'; }
-              else if ([POS_ST_RECEIVED, POS_ST_PAID].includes(Number(r.pos_status))) { statusKey = 'delivered'; statusLabel = 'Đã giao'; pill = 'green'; }
-              else { statusKey = 'other'; statusLabel = POS_STATUS_LABELS[Number(r.pos_status)] || String(r.pos_status_name || 'Kết thúc'); pill = 'grey'; }
-            } else if (Number(r.pos_status) === 2) { statusKey = 'delivering'; statusLabel = 'Đang giao'; pill = 'amber'; }
-            else { statusKey = 'waiting'; statusLabel = 'Chờ chuyển hàng'; pill = 'amber'; }
-            byId.set(id, {
-              id, time: String(r.ship_confirmed_at || r.claimed_at || r.ended_at || ''), statusKey, statusLabel, pill,
-              customer: String(r.customer_name || ''), ...storedPhoneInfo(r.customer_phone), address: String(r.address || ''),
-              cod: (r.cod === null || r.cod === undefined) ? null : Number(r.cod), prepaid: null,
-              items: [], itemsLength: 0, shipLabel, partnerName: '', milestones
-            });
-          }
-        } catch (e) { hadError = true; console.error('.46 admin/orders: nguồn B (ship_order_history) lỗi — bỏ qua nguồn B:', e.message); }
-        /* Nguồn C — số liệu ship đã đồng bộ, chỉ đơn chưa có ở A/B */
-        try {
-          const rows = [...shipLocal119.stats.values()].filter(r =>
-            r.stat_date === tk && [POS_ST_RECEIVED, POS_ST_PAID].includes(Number(r.status)));
-          for (const r of rows) {
-            const id = String(r.pos_order_id);
-            if (!id || byId.has(id)) continue;
-            const shipName = String(r.ship_name || r.claimed_ship_name || '').trim();
-            byId.set(id, {
-              id, time: String(r.status_at || r.received_at || ''), statusKey: 'delivered', statusLabel: 'Đã giao', pill: 'green',
-              customer: '', phone: '', address: '',
-              cod: (r.cod === null || r.cod === undefined) ? null : Number(r.cod), prepaid: (r.prepaid === null || r.prepaid === undefined) ? null : Number(r.prepaid),
-              items: [], itemsLength: 0,
-              shipLabel: shipName ? `Ship nhà · ${shipName}` : String(r.partner_name || ''), partnerName: String(r.partner_name || ''), milestones: emptyMilestones()
-            });
-          }
-        } catch (e) { hadError = true; console.error('.46 admin/orders: nguồn C (ship_stats_orders) lỗi — bỏ qua nguồn C:', e.message); }
-      }
-    } catch (e) {
-      console.error('.46 admin/orders lỗi:', e.message);
-      return send(res, 200, { date: tk, confirmSource: 'none', counts: { all: 0, confirm: 0, waiting: 0, delivering: 0, delivered: 0 }, orders: [], truncated: false, error: true });
-    }
-    const allOrders = [...byId.values()].sort((a, b) => {
-      const ta = Date.parse(a.time || ''), tb = Date.parse(b.time || '');
-      if (Number.isFinite(ta) && Number.isFinite(tb)) return tb - ta;
-      return String(b.time || '').localeCompare(String(a.time || ''));
-    });
-    const truncated = allOrders.length > 300;
-    const orders = allOrders.slice(0, 300);
-    const counts = { all: orders.length, confirm: 0, waiting: 0, delivering: 0, delivered: 0 };
-    for (const o of orders) if (counts[o.statusKey] !== undefined) counts[o.statusKey]++;
-    return send(res, 200, { date: tk, confirmSource: 'none', counts, orders, truncated, ...(hadError ? { error: true } : {}) });
+    return adminHandlers.adminApiAdminOrdersGetHandler({ POS_STATUS_LABELS, POS_ST_PAID, POS_ST_RECEIVED, fetchShipPosOrdersCached, isAdmin, posFullPhone, posSyncCfg, send, shipHistIsFailed, shipLocal119, storedPhoneInfo, todayKey }, { req, res, url, user, method, path: p });
   }
 
   /* ---- .46 (Mảng 2): TÀI KHOẢN ĐANG ONLINE (CHỈ ĐỌC) ----
@@ -27915,75 +25309,7 @@ async function adminRevFlows(tk) {
      device: slot pc/mobile có lastSeen mới nhất trong sổ thiết bị
      account_devices (hàm accountDevices dùng chung). */
   if (p === '/api/admin/online' && method === 'GET') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới có quyền này.' });
-    const updatedAt = new Date().toISOString();
-    const oc = adminOnlineCounts();
-    const rows = [];
-    try {
-      const onlineIds = new Set([...sessions.entries()].filter(([, v]) => { const r = sessionRec(v); return r && r.expiresAt > Date.now() && (sessionIdleMs() === 0 || r.lastActivityAt + sessionIdleMs() > Date.now()); }).map(([, v]) => sessionStaffId(v)));
-      const onlineStaff = state.staff.filter(s => s.active && onlineIds.has(s.id));
-      /* loginAt từ bảng sessions PG (nếu có) */
-      const pgLoginAt = new Map();
-      if (sysPgActive()) {
-        try {
-          await dbEnsureSysSchema();
-          const r = await dbQuery('SELECT staff_id, MIN(created_at) AS login_at FROM sessions GROUP BY staff_id');
-          for (const row of r.rows) {
-            const v = row.login_at;
-            pgLoginAt.set(String(row.staff_id), v instanceof Date ? v.toISOString() : String(v || ''));
-          }
-        } catch (e) { console.error('.46 admin/online: đọc sessions PG lỗi — rơi về audit:', e.message); }
-      }
-      const book = accountDevices();
-      const uaShort = ua => {
-        const s = String(ua || '');
-        if (s.includes('iPhone')) return 'iPhone';
-        if (s.includes('Android')) return 'Android';
-        if (s.includes('Windows')) return 'Windows';
-        if (s.includes('Mac')) return 'Mac';
-        return '';
-      };
-      for (const s of onlineStaff) {
-        /* audit của nhân viên này (account = tên nhân viên trong state.audit) */
-        let loginAuditKey = '', loginAuditVal = '', lastKey = '', lastVal = '';
-        for (const a of state.audit) {
-          if (!a || a.account !== s.name) continue;
-          const k = auditTimeKey(a.time);
-          if (!k) continue;
-          if (k > lastKey) { lastKey = k; lastVal = a.time; }
-          if (a.action === 'Đăng nhập' && a.detail === 'Thành công' && k > loginAuditKey) { loginAuditKey = k; loginAuditVal = a.time; }
-        }
-        let loginAt = pgLoginAt.get(String(s.id)) || '';
-        if (!loginAt && loginAuditVal) loginAt = loginAuditVal;
-        let lastActivity = lastVal || '';
-        if (loginAt && (!lastActivity || auditTimeKey(lastActivity) < auditTimeKey(loginAt))) lastActivity = loginAt;
-        /* thiết bị: slot có lastSeen mới nhất */
-        let device = '—';
-        const rec = book[s.id];
-        if (rec && typeof rec === 'object') {
-          let best = null;
-          for (const kind of ['pc', 'mobile']) {
-            const slot = rec[kind];
-            if (!slot || !slot.deviceId) continue;
-            const k = auditTimeKey(slot.lastSeen || '');
-            if (!best || k > best.k) best = { kind, slot, k };
-          }
-          if (best) {
-            const label = best.kind === 'pc' ? 'PC' : 'Điện thoại';
-            const short = uaShort(best.slot.ua);
-            device = short ? `${label} · ${short}` : label;
-            const blockedDev = !deviceExemptDept(s) && (deviceExtras().blocked || []).some(x => x.staffId === s.id);
-            device += deviceExemptDept(s) ? ' · Miễn thiết bị chính' : (blockedDev ? ' · Thiết bị chính · có thiết bị thứ hai bị chặn' : ' · Thiết bị chính');
-          }
-        }
-        rows.push({ staffId: s.id, name: s.name, dept: s.boPhan, deptKey: s.dept, device, loginAt, lastActivity });
-      }
-      rows.sort((a, b) => auditTimeKey(b.lastActivity).localeCompare(auditTimeKey(a.lastActivity)));
-    } catch (e) {
-      console.error('.46 admin/online lỗi:', e.message);
-      return send(res, 200, { online: oc.online, total: oc.total, updatedAt, rows: [], error: true });
-    }
-    return send(res, 200, { online: oc.online, total: oc.total, updatedAt, rows });
+    return adminHandlers.adminApiAdminOnlineGetHandler({ accountDevices, adminOnlineCounts, audit, auditTimeKey, dbEnsureSysSchema, dbQuery, deviceExemptDept, deviceExtras, isAdmin, send, sessionIdleMs, sessionRec, sessionStaffId, sessions, state, sysPgActive }, { req, res, url, user, method, path: p });
   }
 
   /* ---- .46 (Mảng 2): KHÁCH HÀNG THEO THÁNG (CHỈ Admin, CHỈ ĐỌC) ----
@@ -27993,99 +25319,7 @@ async function adminRevFlows(tk) {
      đếm vào meta.skipped. "Khách mới" = lần đầu xuất hiện trong cửa sổ
      dữ liệu đã đồng bộ (meta.windowNote ghi rõ giới hạn này). */
   if (p === '/api/admin/customers' && method === 'GET') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới có quyền này.' });
-    const tk = todayKey();
-    let month = String(url.searchParams.get('month') || tk.slice(0, 7));
-    if (!/^\d{4}-\d{2}$/.test(month)) month = tk.slice(0, 7);
-    const windowNote = 'Khách mới = lần đầu xuất hiện trong dữ liệu đơn đã đồng bộ (lưu 3 tháng)';
-    const metaBase = { windowNote, source: 'pos_received_orders — đơn Đã nhận/Đã thu tiền đã đồng bộ' };
-    if (!dbConfigured()) return send(res, 200, { month, empty: true, reason: 'Chưa có dữ liệu đơn đã đồng bộ', meta: { ...metaBase, skipped: 0 } });
-    try {
-      await dbEnsureKhoSchema();
-      /* v44: chỉ cửa sổ 3 tháng + đệm 5 phút, không kéo toàn
-         bảng pos_received_orders mỗi lượt Admin mở. */
-      const since44 = new Date(Date.now() - 92 * 86400000)
-        .toISOString().slice(0, 10);
-      if (!global.__vtCustCache44
-          || Date.now() - global.__vtCustCache44.at > 300000
-          || global.__vtCustCache44.since !== since44) {
-        const fresh44 = (await dbQuery(
-          'SELECT date_key, customer_name, customer_phone, total_amount, source FROM pos_received_orders WHERE date_key >= $1 ORDER BY date_key, id',
-          [since44], 'kho')).rows;
-        global.__vtCustCache44 = { at: Date.now(), since: since44, rows: fresh44 };
-      }
-      const rows = global.__vtCustCache44.rows;
-      if (!rows.length) return send(res, 200, { month, empty: true, reason: 'Chưa có dữ liệu đơn đã đồng bộ', meta: { ...metaBase, skipped: 0 } });
-      const channelOf = src => {
-        const m = String(src || '').match(/\(([^()]*)\)\s*$/);
-        const inner = (m ? m[1] : '').toLowerCase();
-        if (inner.includes('facebook')) return 'Facebook';
-        if (inner.includes('zalo')) return 'Zalo';
-        return 'Khác';
-      };
-      const custKey = r => {
-        const phone = String(r.customer_phone || '').replace(/[\s.\-()]/g, '');
-        if (phone) return 'p:' + phone;
-        const name = String(r.customer_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
-        return name ? 'name:' + name : '';
-      };
-      let skipped = 0;
-      const byCust = new Map(); /* key -> { firstDate, firstRow, rows: [] } */
-      for (const r of rows) {
-        const dk = String(r.date_key || '').slice(0, 10);
-        if (!dk) { skipped++; continue; }
-        const k = custKey(r);
-        if (!k) { skipped++; continue; }
-        let c = byCust.get(k);
-        if (!c) { c = { firstDate: dk, firstRow: r, rows: [] }; byCust.set(k, c); }
-        if (dk < c.firstDate) { c.firstDate = dk; c.firstRow = r; }
-        c.rows.push(r);
-      }
-      const monthStart = month + '-01';
-      let newCustomers = 0, returningCustomers = 0, repeat14Count = 0;
-      const chanAgg = new Map(['Facebook', 'Zalo', 'Khác'].map(ch => [ch, { channel: ch, newCustomers: 0, returningCustomers: 0, revenue: 0 }]));
-      const newFirstAmounts = [], returningAmounts = [];
-      const dayMs = d => Date.parse(d + 'T12:00:00Z');
-      for (const c of byCust.values()) {
-        const inMonth = c.rows.filter(r => String(r.date_key || '').slice(0, 7) === month);
-        if (!inMonth.length) continue;
-        const isNew = c.firstDate.slice(0, 7) === month;
-        const isReturning = c.firstDate < monthStart;
-        if (!isNew && !isReturning) continue;
-        /* kênh phân loại khách = kênh của đơn đầu tiên TRONG THÁNG của khách */
-        const firstInMonth = inMonth.slice().sort((a, b) => String(a.date_key).localeCompare(String(b.date_key)))[0];
-        const agg = chanAgg.get(channelOf(firstInMonth.source));
-        if (isNew) {
-          newCustomers++; agg.newCustomers++;
-          newFirstAmounts.push(Number(c.firstRow.total_amount) || 0);
-          /* quay lại trong 14 ngày: đơn thứ hai (toàn bảng) cách đơn đầu ≤ 14 ngày */
-          const sortedDates = c.rows.map(r => String(r.date_key).slice(0, 10)).sort();
-          if (sortedDates.length >= 2 && (dayMs(sortedDates[1]) - dayMs(sortedDates[0])) <= 14 * 86400000) repeat14Count++;
-        } else { returningCustomers++; agg.returningCustomers++; }
-        for (const r of inMonth) {
-          /* doanh thu kênh = theo kênh của TỪNG đơn trong tháng */
-          chanAgg.get(channelOf(r.source)).revenue += Number(r.total_amount) || 0;
-          /* đơn KHÔNG phải đơn đầu (toàn cục) của khách → nhóm quay lại cho AOV */
-          if (r !== c.firstRow) returningAmounts.push(Number(r.total_amount) || 0);
-        }
-        if (isReturning) { /* mọi đơn trong tháng của khách quay lại đều không phải đơn đầu — đã cộng ở vòng trên */ }
-      }
-      const avg = arr => arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : null;
-      const newAvg = avg(newFirstAmounts), returningAvg = avg(returningAmounts);
-      const aov = {
-        newAvg, returningAvg,
-        diffPct: (newAvg !== null && returningAvg !== null && newAvg !== 0) ? +(((returningAvg - newAvg) / newAvg) * 100).toFixed(1) : null
-      };
-      return send(res, 200, {
-        month, empty: false,
-        summary: { newCustomers, returningCustomers, repeat14Pct: newCustomers ? +((repeat14Count / newCustomers) * 100).toFixed(1) : 0 },
-        byChannel: [...chanAgg.values()], aov,
-        meta: { ...metaBase, skipped }
-      });
-    } catch (e) {
-      console.error('.46 admin/customers lỗi:', e.message);
-      return send(res, 200, { month, empty: true, reason: 'Chưa có dữ liệu đơn đã đồng bộ', error: true, meta: { ...metaBase, skipped: 0 } });
-    }
+    return adminHandlers.adminApiAdminCustomersGetHandler({ dbConfigured, dbEnsureKhoSchema, dbQuery, isAdmin, send, todayKey }, { req, res, url, user, method, path: p });
   }
 
   /* ---- .46 (Mảng 2): LÃI & CHI PHÍ (CHỈ Admin, CHỈ ĐỌC) ----
@@ -28095,17 +25329,7 @@ async function adminRevFlows(tk) {
      = Σ(shipping_fee − partner_fee) trên ship_stats_orders trạng thái
      3/16 trong tháng mà CẢ HAI phí đều có số. */
   if (p === '/api/admin/profit' && method === 'GET') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới có quyền này.' });
-    const tk = todayKey();
-    let month = String(url.searchParams.get('month') || tk.slice(0, 7));
-    if (!/^\d{4}-\d{2}$/.test(month)) month = tk.slice(0, 7);
-    let feeDiff = null, hadError = false;
-    try {
-      {
-        feeDiff = profitFeeDiff([...shipLocal119.stats.values()], month);
-      }
-    } catch (e) { hadError = true; console.error('.46 admin/profit: đọc ship_stats_orders lỗi — feeDiff null:', e.message); }
-    return send(res, 200, { month, costDataReady: false, missing: 'Phiếu nhập chưa có đơn giá nhập và chưa nối chi phí quảng cáo', feeDiff, ...(hadError ? { error: true } : {}) });
+    return ketoanThHandlers.ketoanThApiAdminProfitGetHandler({ isAdmin, profitFeeDiff, send, shipLocal119, todayKey }, { req, res, url, user, method, path: p });
   }
 
   /* Endpoint /api/delivery/fee đã GỠ ở v1.291126.9 (June chốt): app không đặt
@@ -28273,366 +25497,58 @@ async function adminRevFlows(tk) {
   const procCanView = user => isAdmin(user) || canDo(user, 'kho-processing') || canAct(user, 'kho-processing') || canDo(user, 'kho-inventory') || canDo(user, 'kho-stats-process');
   const procCanApprove = user => isAdmin(user) || (user.dept === 'kho' && /quản lí|quản lý|giám sát/i.test(user.role || '')) || canAct(user, 'settings-khocat');
   if (p === '/api/kho/proc-control' && method === 'GET') {
-    if (!needUser(req, res)) return;
-    if (!procCanView(user)) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem kiểm soát chế biến.' });
-    await refreshKho(false);
-    const { ctrl, slips } = procWipState();
-    return send(res, 200, {
-      exportType: PROC_EXPORT_TYPE, wipWarnDays: ctrl.wipWarnDays, lossStandards: ctrl.lossStandards,
-      wip: slips, report: procReport(),
-      returns: ctrl.returns.slice(-50), adjustments: ctrl.adjustments.slice(-50),
-      canApprove: procCanApprove(user), canConfig: isAdmin(user) || canAct(user, 'settings-khocat')
-    });
+    return khoHandlers.khoApiKhoProcControlGetHandler({ PROC_EXPORT_TYPE, canAct, isAdmin, needUser, procCanApprove, procCanView, procReport, procWipState, refreshKho, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/proc-control/config' && method === 'POST') {
-    const b = await readBody(req);
-    if (!needAct(req, res, 'settings-khocat')) return;
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    const ctrl = procCtrl();
-    if (b.wipWarnDays !== undefined) {
-      const d = Number(b.wipWarnDays);
-      if (!(d >= 0 && d <= 90)) return send(res, 400, { error: 'Ngày cảnh báo tồn dở dang phải từ 0 đến 90.' });
-      ctrl.wipWarnDays = d;
-    }
-    if (b.lossStandards !== undefined) {
-      if (!Array.isArray(b.lossStandards) || b.lossStandards.length > 200) return send(res, 400, { error: 'Định mức hao hụt không đúng định dạng (tối đa 200 dòng).' });
-      const out = [];
-      for (const x of b.lossStandards) {
-        const pct = Number(x && x.maxLossPct);
-        if (!(pct >= 0 && pct <= 100)) return send(res, 400, { error: 'Mỗi định mức hao hụt cần % tối đa từ 0 đến 100.' });
-        out.push({ stage: String(x.stage || '').trim(), productName: String(x.productName || '').trim(), productCode: String(x.productCode || '').trim(), maxLossPct: pct });
-      }
-      ctrl.lossStandards = out;
-    }
-    await saveProcCtrl(ctrl);
-    audit(req, user, 'Cập nhật kiểm soát chế biến', `Cảnh báo treo ${ctrl.wipWarnDays} ngày · ${ctrl.lossStandards.length} định mức hao hụt`);
-    return send(res, 200, { ok: true, wipWarnDays: ctrl.wipWarnDays, lossStandards: ctrl.lossStandards });
+    return khoHandlers.khoApiKhoProcControlConfigPostHandler({ audit, needAct, procCtrl, readBody, requireWritable, saveProcCtrl, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/proc-control/approve-flag' && method === 'POST') {
-    if (!needUser(req, res)) return;
-    if (!procCanApprove(user)) return send(res, 403, { error: 'Chỉ quản lí Kho / Admin mới duyệt cờ hao hụt được.' });
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    const b = await readBody(req);
-    const code = String(b.code || '').trim();
-    if (!code) return send(res, 400, { error: 'Thiếu mã phiếu chế biến.' });
-    const ctrl = procCtrl();
-    ctrl.flagApprovals[code] = { status: b.action === 'reject' ? 'rejected' : 'approved', by: user.name, at: nowFull(), note: String(b.note || '').trim() };
-    await saveProcCtrl(ctrl);
-    audit(req, user, 'Duyệt cờ hao hụt chế biến', `Phiếu ${code} · ${ctrl.flagApprovals[code].status}${ctrl.flagApprovals[code].note ? ' · ' + ctrl.flagApprovals[code].note : ''}`);
-    return send(res, 200, { ok: true, code, approval: ctrl.flagApprovals[code] });
+    return khoHandlers.khoApiKhoProcControlApproveFlagPostHandler({ audit, needUser, nowFull, procCanApprove, procCtrl, readBody, requireWritable, saveProcCtrl, send }, { req, res, url, user, method, path: p });
   }
   /* Trả nguyên liệu dở dang về kho chính: sinh phiếu NHẬP gắn phiếu xuất
      gốc (supplier ghi rõ) + ghi liên kết vào proc_control.returns. */
   if (p === '/api/kho/proc-return' && method === 'POST') {
-    if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát số liệu — trả hàng dở dang là việc của nhân viên kho.' });
-    if (!needAct(req, res, 'kho-inbound')) return;
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    { const gErr = await khoWriteGuardError(); if (gErr) return send(res, 400, { error: gErr }); }
-    const b = await readBody(req);
-    const srcOut = String(b.srcOut || '').trim();
-    const linesIn = Array.isArray(b.lines) ? b.lines : [];
-    if (!srcOut || !linesIn.length) return send(res, 400, { error: 'Thiếu phiếu xuất gốc hoặc dòng trả kho.' });
-    const { slips } = procWipState();
-    const wip = slips.find(x => x.code === srcOut);
-    if (!wip) return send(res, 400, { error: `Không tìm thấy phiếu xuất sang chế biến ${srcOut} còn hiệu lực.` });
-    const rows = [], retLines = [];
-    let code = slipCode('NH');
-    if (slipCodeTaken(code)) code = slipCodeNextFree(code);
-    for (const l of linesIn) {
-      const qty = Number(l.qty) || 0;
-      if (!(qty > 0)) return send(res, 400, { error: 'Số lượng trả kho phải lớn hơn 0.' });
-      const cur = wip.lines.find(x => procKeyOf(x.sampleCode, x.name) === procKeyOf(l.sampleCode, l.name));
-      if (!cur) return send(res, 400, { error: `"${l.name || ''}" không có trong phiếu xuất ${srcOut}.` });
-      if (qty > cur.remaining + 1e-9) return send(res, 400, { error: `Trả vượt tồn dở dang: "${cur.name}" phiếu ${srcOut} chỉ còn ${round3(cur.remaining).toLocaleString('vi-VN')} ${cur.unit}, đang trả ${qty.toLocaleString('vi-VN')}.` });
-      rows.push([code, wip.warehouse, `Trả từ chế biến — phiếu xuất ${srcOut}`, nowFull(), '', cur.name, cur.sampleCode, qty, cur.unit, user.name, '', '', resolveSkuForLine(cur.sampleCode || '', cur.name || '')]);
-      retLines.push({ name: cur.name, sampleCode: cur.sampleCode, qty, unit: cur.unit });
-    }
-    try {
-      await appendKhoRows(KHO_TABS.in, rows);
-      const ctrl = procCtrl();
-      ctrl.returns.push({ inCode: code, srcOut, lines: retLines, by: user.name, at: nowFull() });
-      await saveProcCtrl(ctrl);
-      await loadKho(); stampSheetCache('kho');
-      audit(req, user, 'Trả nguyên liệu dở dang về kho', `Phiếu nhập ${code} · gốc phiếu xuất ${srcOut} · ${retLines.map(x => x.name + ' ' + x.qty + ' ' + x.unit).join(', ')}`);
-      return send(res, 200, { ok: true, code, srcOut });
-    } catch (e) { return send(res, 400, { error: e.message }); }
+    return khoHandlers.khoApiKhoProcReturnPostHandler({ KHO_TABS, appendKhoRows, audit, isAdmin, khoWriteGuardError, loadKho, needAct, nowFull, procCtrl, procKeyOf, procWipState, readBody, requireWritable, resolveSkuForLine, round3, saveProcCtrl, send, slipCode, slipCodeNextFree, slipCodeTaken, stampSheetCache }, { req, res, url, user, method, path: p });
   }
   /* Phiếu điều chỉnh tồn dở dang (phiếu xuất đã tiêu hao không sửa trực
      tiếp): Kho tạo yêu cầu, quản lí Kho/Admin duyệt mới áp vào cân bằng. */
   if (p === '/api/kho/proc-adjust' && method === 'POST') {
-    if (!needUser(req, res)) return;
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    const b = await readBody(req);
-    const ctrl = procCtrl();
-    if (b.action === 'approve' || b.action === 'reject') {
-      if (!procCanApprove(user)) return send(res, 403, { error: 'Chỉ quản lí Kho / Admin mới duyệt phiếu điều chỉnh được.' });
-      const adj = ctrl.adjustments.find(x => x.id === b.id);
-      if (!adj) return send(res, 404, { error: 'Không tìm thấy phiếu điều chỉnh.' });
-      if (adj.status !== 'pending') return send(res, 400, { error: 'Phiếu điều chỉnh này đã được xử lí rồi.' });
-      adj.status = b.action === 'approve' ? 'approved' : 'rejected';
-      adj.approvedBy = user.name; adj.approvedAt = nowFull(); adj.approveNote = String(b.note || '').trim();
-      await saveProcCtrl(ctrl);
-      audit(req, user, 'Duyệt phiếu điều chỉnh chế biến', `${adj.id} · phiếu xuất ${adj.srcOut} · ${adj.name} ${adj.deltaQty > 0 ? '+' : ''}${adj.deltaQty} · ${adj.status}`);
-      return send(res, 200, { ok: true, adjustment: adj });
-    }
-    if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát số liệu — tạo phiếu điều chỉnh là việc của nhân viên kho.' });
-    if (!needAct(req, res, 'kho-processing')) return;
-    const srcOut = String(b.srcOut || '').trim();
-    const deltaQty = Number(b.deltaQty) || 0;
-    const reason = String(b.reason || '').trim();
-    if (!srcOut || !deltaQty || !reason) return send(res, 400, { error: 'Phiếu điều chỉnh cần phiếu xuất gốc, số điều chỉnh khác 0 và lí do.' });
-    const { slips } = procWipState();
-    const wip = slips.find(x => x.code === srcOut);
-    if (!wip) return send(res, 400, { error: `Không tìm thấy phiếu xuất sang chế biến ${srcOut}.` });
-    const cur = wip.lines.find(x => procKeyOf(x.sampleCode, x.name) === procKeyOf(b.sampleCode, b.name));
-    if (!cur) return send(res, 400, { error: `"${b.name || ''}" không có trong phiếu xuất ${srcOut}.` });
-    const adj = { id: 'DC-' + Date.now().toString(36).toUpperCase(), srcOut, name: cur.name, sampleCode: cur.sampleCode, unit: cur.unit, deltaQty, reason, by: user.name, at: nowFull(), status: 'pending' };
-    ctrl.adjustments.push(adj);
-    await saveProcCtrl(ctrl);
-    audit(req, user, 'Tạo phiếu điều chỉnh chế biến', `${adj.id} · phiếu xuất ${srcOut} · ${cur.name} ${deltaQty > 0 ? '+' : ''}${deltaQty} ${cur.unit} · ${reason}`);
-    return send(res, 200, { ok: true, adjustment: adj });
+    return khoHandlers.khoApiKhoProcAdjustPostHandler({ audit, isAdmin, needAct, needUser, nowFull, procCanApprove, procCtrl, procKeyOf, procWipState, readBody, requireWritable, saveProcCtrl, send }, { req, res, url, user, method, path: p });
   }
   /* Danh mục Kho (ĐVT tùy chỉnh + công đoạn) + định mức quy đổi (.47):
      ĐỌC cho mọi tài khoản có quyền kho (form phiếu cần); GHI chỉ Admin —
      ghi xuống 2 tab DANH_MỤC_KHO / ĐỊNH_MỨC_QUY_ĐỔI của Sheet Kho. */
   if (p === '/api/kho/catalog' && method === 'GET') {
-    if (!needUser(req, res)) return;
-    if (!canDo(user, 'kho-inventory') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !isAdmin(user) && !canDo(user, 'settings-khocat')) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
-    await refreshKho(false);
-    let units = state.khoUnits || KHO_DEFAULT_UNITS;
-    try { const neon = await khoUnitsNeonList(true); if (neon.units.length) units = neon.units; } catch (e) {}
-    return send(res, 200, {
-      units, stages: state.khoStages || KHO_DEFAULT_STAGES,
-      standards: state.khoStandards || [], admin: isAdmin(user),
-      defaultWarehouse: KHO_DEFAULT_WAREHOUSE
-    });
+    return khoHandlers.khoApiKhoCatalogGetHandler({ KHO_DEFAULT_STAGES, KHO_DEFAULT_UNITS, KHO_DEFAULT_WAREHOUSE, canAct, canDo, isAdmin, khoUnitsNeonList, needUser, refreshKho, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/catalog' && method === 'POST') {
-    const b = await readBody(req);
-    /* ĐVT tùy chỉnh: nhân viên Kho có quyền nhập hàng được THÊM đơn vị
-       mới (chỉ thêm, không sửa/xóa danh mục/công đoạn/định mức) qua
-       { addUnits:[...] } ngay khi tạo phiếu nhập — lưu bền vào danh mục.
-       Mọi ghi danh mục còn lại thuộc Cài đặt Kho (.60: Admin hoặc tài
-       khoản được cấp Thao tác 'settings-khocat'). */
-    const addUnitsOnly = Array.isArray(b.addUnits) && b.addUnits.length && b.units === undefined && b.stages === undefined && b.standards === undefined;
-    if (addUnitsOnly) {
-      if (!canAct(user, 'kho-inbound') && !isAdmin(user)) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền thêm đơn vị tính.' });
-    } else if (!needAct(req, res, 'settings-khocat')) return;
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    const cleanList = (arr, label) => {
-      if (!Array.isArray(arr)) return null;
-      const out = [], seen = new Set();
-      for (const v of arr) {
-        const s = String(v || '').trim().replace(/\s+/g, ' ');
-        if (!s) continue;
-        if (s.length > 40) throw new Error(`${label} "${s}" quá dài (tối đa 40 ký tự).`);
-        const k = s.toLowerCase();
-        if (seen.has(k)) continue;
-        seen.add(k); out.push(s);
-      }
-      if (out.length > 60) throw new Error(`${label}: tối đa 60 mục.`);
-      return out;
-    };
-    try {
-      await ensureKhoCatalogTabs();
-      /* .65 — CHỐT ĐỌC-ĐỐI-CHIẾU trước khi GHI ĐÈ 2 tab danh mục (tương
-         đương chốt .44 của rewriteSaleTab): đọc lại THẬT cả 2 tab ngay
-         trong thao tác này. Đọc lỗi phía nào → HUỶ TOÀN BỘ lần lưu, vì
-         rewrite ghi đè toàn tab từ dữ liệu đang có: nếu lần đọc Kho gần
-         nhất bị lỗi, bộ nhớ đang giữ bản mặc định/rỗng và ghi đè sẽ XOÁ
-         danh mục/định mức thật trên Sheet (đúng họ lỗi mất dữ liệu Sale
-         30/11). Giá trị "giữ nguyên" cho trường Admin không sửa cũng lấy
-         từ lần đọc tươi này, và số dòng đệm xoá đuôi lấy đúng số dòng
-         thật vừa đọc — không tin bộ nhớ nữa. */
-      const [catR65, stdR65] = await Promise.all([readTabSafe(connIds().kho, KHO_CAT_TAB), readTabSafe(connIds().kho, KHO_STD_TAB)]);
-      if (catR65.mode === 'error' || stdR65.mode === 'error') {
-        return send(res, 400, { error: `Không đọc đối chiếu được tab danh mục Kho trên Sheet (${(catR65.error || stdR65.error || 'lỗi đọc').slice(0, 140)}) — đã huỷ lần lưu này để tránh ghi đè mất dữ liệu. Bấm Đồng bộ rồi thử lại.` });
-      }
-      const freshCat = parseKhoCatalog(catR65.rows, stdR65.rows, true, true);
-      const unitsRaw = addUnitsOnly
-        ? cleanList([...freshCat.units, ...b.addUnits], 'Đơn vị tính')
-        : b.units === undefined ? freshCat.units : cleanList(b.units, 'Đơn vị tính');
-      const units = unitsRaw ? ensureRequiredKhoUnits(unitsRaw) : unitsRaw;
-      const stages = b.stages === undefined ? freshCat.stages : cleanList(b.stages, 'Công đoạn');
-      if (!units || !units.length) return send(res, 400, { error: 'Danh mục đơn vị tính không được để trống.' });
-      if (!stages || !stages.length) return send(res, 400, { error: 'Danh mục công đoạn không được để trống.' });
-      let standards = freshCat.standards;
-      if (b.standards !== undefined) {
-        if (!Array.isArray(b.standards)) return send(res, 400, { error: 'Định mức quy đổi không đúng định dạng.' });
-        if (b.standards.length > 200) return send(res, 400, { error: 'Tối đa 200 định mức quy đổi.' });
-        standards = [];
-        for (const s of b.standards) {
-          const inName = String((s && s.inName) || '').trim(), finName = String((s && s.finName) || '').trim();
-          const ratio = Number(s && s.ratio);
-          if (!inName || !finName || !(ratio > 0)) return send(res, 400, { error: 'Mỗi định mức cần: tên nguyên liệu, tên thành phẩm và tỷ lệ > 0.' });
-          standards.push({ inCode: String(s.inCode || '').trim(), inName, inUnit: String(s.inUnit || '').trim(), finCode: String(s.finCode || '').trim(), finName, finUnit: String(s.finUnit || '').trim(), ratio });
-        }
-      }
-      const catRows = [
-        ...units.map((u, i) => ['dvt', u, i + 1]),
-        ...stages.map((s, i) => ['congdoan', s, i + 1])
-      ];
-      const stdRows = standards.map(s => [s.inCode, s.inName, s.inUnit, s.finCode, s.finName, s.finUnit, s.ratio, user.name, nowFull()]);
-      /* .65: đệm xoá đuôi theo số dòng THẬT vừa đọc đối chiếu (freshCat),
-         không theo bộ nhớ — bộ nhớ có thể đang giữ 0 sau một lần đọc lỗi. */
-      await rewriteKhoCatalogTab(KHO_CAT_TAB, KHO_CAT_HEADER, catRows, freshCat.catRows);
-      await rewriteKhoCatalogTab(KHO_STD_TAB, KHO_STD_HEADER, stdRows, freshCat.stdRows);
-      state.khoUnits = units; state.khoStages = stages; state.khoStandards = standards;
-      state.khoCatRowCounts = { cat: catRows.length + 1, std: stdRows.length + 1 };
-      audit(req, user, 'Cập nhật danh mục Kho', `${units.length} ĐVT · ${stages.length} công đoạn · ${standards.length} định mức quy đổi`);
-      return send(res, 200, { ok: true, units, stages, standards });
-    } catch (e) { return send(res, 400, { error: e.message }); }
+    return khoHandlers.khoApiKhoCatalogPostHandler({ KHO_CAT_HEADER, KHO_CAT_TAB, KHO_STD_HEADER, KHO_STD_TAB, audit, canAct, connIds, ensureKhoCatalogTabs, ensureRequiredKhoUnits, isAdmin, needAct, nowFull, parseKhoCatalog, readBody, readTabSafe, requireWritable, rewriteKhoCatalogTab, send, state }, { req, res, url, user, method, path: p });
   }
   /* v57 ĐVT tính cấu hình vận hành: thêm/sửa/xóa lưu Neon Kho
      (kho_catalog kind=dvt), nhập hàng chọn từ danh sách này. */
   if (p === '/api/kho/units-config' && method === 'GET') {
-    if (!needUser(req, res)) return;
-    try {
-      const neon = await khoUnitsNeonList(true);
-      return send(res, 200, { ok: true, units: neon.units, storage: 'neon-kho',
-        defaultWarehouse: KHO_DEFAULT_WAREHOUSE });
-    } catch (e) { return send(res, 503, { error: 'Chưa đọc được ĐVT tính từ Neon Kho: ' + e.message }); }
+    return khoHandlers.khoApiKhoUnitsConfigGetHandler({ KHO_DEFAULT_WAREHOUSE, khoUnitsNeonList, needUser, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/units-config' && method === 'POST') {
-    const b = await readBody(req);
-    const action = String(b.action || '').trim();
-    /* 22/12: Admin/Giám đốc/Quản lí kho THÊM ĐVT; sửa/xóa giữ cổng cũ. */
-    if (action === 'add') {
-      if (!canKhoConfigU(user) && !canAct(user, 'settings-khocat'))
-        return send(res, 403, { error: 'Chỉ Admin/Giám đốc/Quản lí kho mới thêm ĐVT được.' });
-    } else if (!isDriveAdminUser(user) && !canAct(user, 'settings-khocat'))
-      return send(res, 403, { error: 'Chỉ Admin cấu hình ĐVT tính.' });
-    const clean = v => String(v || '').trim().replace(/\s+/g, ' ');
-    try {
-      const before = await khoUnitsNeonList(true);
-      if (action === 'add') {
-        const name = clean(b.name);
-        if (!name || name.length > 40) return send(res, 400, { error: 'Tên ĐVT tính từ 1 đến 40 ký tự.' });
-        if (before.units.some(u => normUnitKey(u) === normUnitKey(name)))
-          return send(res, 400, { error: 'ĐVT tính "' + name + '" đã có.' });
-        await dbQuery("INSERT INTO kho_catalog (kind, name, sort_order) VALUES ('dvt', $1, (SELECT COALESCE(MAX(sort_order),0)+1 FROM kho_catalog WHERE kind='dvt'))", [name], 'kho');
-        audit(req, user, 'Thêm ĐVT tính', name + ' · lưu Neon Kho');
-      } else if (action === 'update') {
-        const oldName = clean(b.oldName), name = clean(b.name);
-        if (!oldName || !name || name.length > 40) return send(res, 400, { error: 'ĐVT tính cũ/mới không hợp lệ.' });
-        const hit = before.units.find(u => normUnitKey(u) === normUnitKey(oldName));
-        if (!hit) return send(res, 404, { error: 'Không thấy ĐVT tính "' + oldName + '".' });
-        if (before.units.some(u => normUnitKey(u) === normUnitKey(name) && normUnitKey(u) !== normUnitKey(oldName)))
-          return send(res, 400, { error: 'ĐVT tính "' + name + '" đã có.' });
-        await dbQuery("UPDATE kho_catalog SET name = $1 WHERE kind = 'dvt' AND lower(name) = lower($2)", [name, hit], 'kho');
-        audit(req, user, 'Sửa ĐVT tính', hit + ' → ' + name + ' · lưu Neon Kho');
-      } else if (action === 'delete') {
-        const name = clean(b.name);
-        if (b.confirm !== true) return send(res, 400, { error: 'Xóa ĐVT tính cần xác nhận.' });
-        if (before.units.length <= 1) return send(res, 400, { error: 'Phải giữ ít nhất một ĐVT tính.' });
-        const hit = before.units.find(u => normUnitKey(u) === normUnitKey(name));
-        if (!hit) return send(res, 404, { error: 'Không thấy ĐVT tính "' + name + '".' });
-        await dbQuery("DELETE FROM kho_catalog WHERE kind = 'dvt' AND lower(name) = lower($1)", [hit], 'kho');
-        audit(req, user, 'Xóa ĐVT tính', hit + ' · chỉ xóa khỏi danh sách chọn, không sửa phiếu/tồn cũ');
-      } else return send(res, 400, { error: 'Thao tác ĐVT tính không hợp lệ.' });
-      const after = await khoUnitsNeonList(false);
-      return send(res, 200, { ok: true, units: after.units, storage: 'neon-kho' });
-    } catch (e) { return send(res, 400, { error: 'Chưa lưu được ĐVT tính vào Neon Kho: ' + e.message }); }
+    return khoHandlers.khoApiKhoUnitsConfigPostHandler({ audit, canAct, canKhoConfigU, dbQuery, isDriveAdminUser, khoUnitsNeonList, normUnitKey, readBody, send }, { req, res, url, user, method, path: p });
   }
   /* Thêm 1 ĐVT mới từ form phiếu nhập (lưu bền, chỉ thêm): nhân viên
      kho có quyền thao tác nhập hàng; Admin chỉ kiểm soát nên không
      dùng đường này (Admin quản danh mục ở Cài đặt Kho như cũ). */
   if (p === '/api/kho/units' && method === 'POST') {
-    /* 22/12: mở thêm ĐVT cho Admin/Giám đốc/Quản lí kho; nhân viên
-       kho có quyền nhập hàng giữ đường cũ (thêm ngay trong form). */
-    if (!canKhoConfigU(user) && !canAct(user, 'kho-inbound'))
-      return send(res, 403, { error: 'Chỉ Admin/Giám đốc/Quản lí kho (hoặc nhân viên kho nhập hàng) mới thêm ĐVT được.' });
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    const b = await readBody(req);
-    try {
-      const r = await addKhoUnit(b.unit || b.name);
-      if (r.created) audit(req, user, 'Thêm đơn vị tính Kho', r.unit);
-      return send(res, 200, { ok: true, unit: r.unit, units: r.units, created: r.created });
-    } catch (e) { return send(res, 400, { error: e.message }); }
+    return khoHandlers.khoApiKhoUnitsPostHandler({ addKhoUnit, audit, canAct, canKhoConfigU, readBody, requireWritable, send }, { req, res, url, user, method, path: p });
   }
   /* v55 Drive ảnh app: trạng thái/kiểm tra/test + upload chung.
      OAuth GOOGLE_OAUTH_* backend cũ tự kết nối, không lộ secret,
      không chia sẻ công khai; DB chỉ giữ fileId/link. */
   if (p === '/api/drive/status' && method === 'GET') {
-    if (!isDriveAdminUser(user) && !canDo(user, 'settings-drive') && !canDo(user, 'settings-connections'))
-      return send(res, 403, { error: 'Chỉ Admin xem trạng thái Google Drive.' });
-    try {
-      /* v2.201226.14: chỉ Admin thật mới tạo thư mục qua status;
-         Giám đốc/người được cấp quyền chỉ XEM trạng thái (ensure=0). */
-      const st = await driveAppStatus(isAdmin(user) && url.searchParams.get('ensure') !== '0');
-      return send(res, 200, { ok: true, drive: st });
-    } catch (e) {
-      return send(res, 200, { ok: false, drive: { connected: false, rootName: DRIVE_APP_ROOT_NAME,
-        folders: Object.entries(DRIVE_CATEGORY_DEFS).map(([category, def]) => ({ category, name: def.name, label: def.label, folderId: driveFolderSavedId(category), path: DRIVE_APP_ROOT_NAME + ' / ' + def.name })),
-        publicSharing: false, checkedAt: nowFull(), error: String(e.message || e).slice(0, 400) } });
-    }
+    return khoHandlers.khoApiDriveStatusGetHandler({ DRIVE_APP_ROOT_NAME, DRIVE_CATEGORY_DEFS, canDo, driveAppStatus, driveFolderSavedId, isAdmin, isDriveAdminUser, nowFull, path, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/drive/test' && method === 'POST') {
-    if (!isAdmin(user))
-      return send(res, 403, { error: 'Chỉ Admin kiểm tra Google Drive.' });
-    let up = null;
-    try {
-      const st = await driveAppStatus(true);
-      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
-      const np = nowParts();
-      const name = `TEST-VITOT-DRIVE_${np.year}${np.month}${np.day}-${np.hour}${np.minute}${np.second}.png`;
-      up = await uploadToDrive({ name, mimeType: 'image/png', buffer: png, folderId: st.rootFolderId });
-      if (!up.id) throw new Error('Drive không trả fileId ảnh TEST.');
-      await trashDriveFile(up.id);
-      audit(req, user, 'Kiểm tra Google Drive ảnh app', `Tải ảnh TEST vào ${DRIVE_APP_ROOT_NAME} rồi đưa vào thùng rác thành công (nguồn: ${st.sourceLabel})`);
-      return send(res, 200, { ok: true, drive: st, test: { uploaded: true, trashed: true, fileId: up.id, name } });
-    } catch (e) {
-      audit(req, user, 'Kiểm tra Google Drive ảnh app', 'LỖI — ' + String(e.message || e).slice(0, 180));
-      return send(res, 400, { ok: false, error: 'Kiểm tra Google Drive thất bại: ' + e.message,
-        test: up && up.id ? { uploaded: true, trashed: false, fileId: up.id } : { uploaded: false, trashed: false } });
-    }
+    return khoHandlers.khoApiDriveTestPostHandler({ DRIVE_APP_ROOT_NAME, audit, driveAppStatus, isAdmin, nowParts, send, trashDriveFile, uploadToDrive }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/drive/photo' && method === 'POST') {
-    /* v96: nhận Blob nhị phân trực tiếp (không base64 +33%),
-       vẫn nhận JSON dataUrl của client cũ chưa cập nhật. */
-    const rawMime = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-    const isRaw = ['image/jpeg', 'image/png', 'image/webp'].includes(rawMime);
-    const b = isRaw
-      ? { kind: url.searchParams.get('kind') || '', ref: url.searchParams.get('ref') || '' }
-      : await readBody(req);
-    const category = driveCategoryOf(String(b.kind || b.category || '').trim());
-    if (!category) return send(res, 400, { error: 'Loại ảnh Drive không hợp lệ.' });
-    if (!canUploadDriveCategory(user, category))
-      return send(res, 403, { error: 'Tài khoản chưa có quyền tải loại ảnh này.' });
-    let mime, buf;
-    if (isRaw) {
-      mime = rawMime;
-      buf = await readRawBody(req, 3 * 1024 * 1024).catch(() => Buffer.alloc(0));
-    } else {
-      const m = String(b.dataUrl || '').match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
-      if (!m) return send(res, 400, { error: 'Ảnh không đúng định dạng.' });
-      mime = m[1].toLowerCase();
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime))
-        return send(res, 400, { error: 'Chỉ nhận ảnh JPEG, PNG hoặc WebP.' });
-      buf = Buffer.from(m[2], 'base64');
-    }
-    if (!buf.length) return send(res, 400, { error: 'Ảnh rỗng.' });
-    if (buf.length > 2.5 * 1024 * 1024)
-      return send(res, 400, { error: 'Ảnh quá lớn (tối đa 2,5MB). Hãy chụp/chọn ảnh nhỏ hơn.' });
-    const np = nowParts();
-    const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
-    const prefix = { bill: 'ANH-BILL', weigh: 'ANH-CAN', kho: 'ANH-KHO', 'kho-nhap': 'NHAP-KHO', 'kho-xuat': 'XUAT-KHO', 'kho-kiem': 'KIEM-KHO', 'kho-che-bien': 'CHE-BIEN', 'sale-promo': 'CHUONG-TRINH-SALE', improvement: 'DONG-GOP' }[category] || 'ANH';
-    const ref = String(b.ref || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
-    const name = `${prefix}${ref ? '_' + ref : ''}_${np.year}${np.month}${np.day}-${np.hour}${np.minute}${np.second}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
-    try {
-      const folderId = await ensureDriveCategoryFolderId(category);
-      const up = await uploadToDrive({ name, mimeType: mime, buffer: buf, folderId });
-      if (!up.id || !up.webViewLink) throw new Error('Drive không trả fileId/link ảnh.');
-      audit(req, user, 'Tải ảnh lên Google Drive', `${DRIVE_APP_ROOT_NAME} / ${DRIVE_CATEGORY_DEFS[category].name} · ${name}`);
-      return send(res, 200, { ok: true, category, name, fileId: up.id, photoFileId: up.id,
-        webViewLink: up.webViewLink, photoUrl: up.webViewLink,
-        viewUrl: `/api/legacy/photo-file?kind=${encodeURIComponent(category)}&fileId=${encodeURIComponent(up.id)}&size=view`,
-        folderId, folderName: DRIVE_CATEGORY_DEFS[category].name,
-        folderPath: DRIVE_APP_ROOT_NAME + ' / ' + DRIVE_CATEGORY_DEFS[category].name,
-        publicSharing: false, bytes: buf.length });
-    } catch (e) {
-      return send(res, 400, { error: 'Tải ảnh lên Google Drive thất bại: ' + e.message });
-    }
+    return khoHandlers.khoApiDrivePhotoPostHandler({ DRIVE_APP_ROOT_NAME, DRIVE_CATEGORY_DEFS, api, audit, canUploadDriveCategory, crypto, driveCategoryOf, ensureDriveCategoryFolderId, nowParts, readBody, readRawBody, send, uploadToDrive }, { req, res, url, user, method, path: p });
   }
   /* v3.34: xem ảnh kho + ảnh giao hàng cũ TRONG APP kèm phiên.
      fileId phải thuộc đúng bản ghi của chức năng (phiếu nhập/xuất,
@@ -28640,61 +25556,7 @@ async function adminRevFlows(tk) {
      quyền xem chức năng đó — không biến endpoint thành cửa tải mọi
      file Drive. Ảnh cũ ở thư mục cũ vẫn xem được, không di chuyển. */
   if (p === '/api/photo-file' && method === 'GET') {
-    const kind = String(url.searchParams.get('kind') || '').trim();
-    const category = driveCategoryOf(kind);
-    const fileId = String(url.searchParams.get('fileId') || '').trim();
-    if (!fileId || !category) return send(res, 404, { error: 'Không tìm thấy ảnh.' });
-    let allowed = isDriveAdminUser(user), found = false;
-    /* Ảnh mới: file nằm đúng thư mục loại trong VITOT - Ảnh app
-       là đủ chứng cứ thuộc app, kể cả lúc form chưa lưu bản ghi. */
-    try {
-      const folderId = driveFolderSavedId(category);
-      if (folderId) {
-        const meta = await driveFolderMeta(fileId);
-        found = !!(meta && !meta.trashed && Array.isArray(meta.parents) && meta.parents.includes(folderId)
-          && String(meta.mimeType || '').startsWith('image/'));
-      }
-    } catch (e) { /* kiểm bản ghi cũ bên dưới */ }
-    if (category === 'sale-promo') {
-      if (!found && await dbEnsureSalePromosSchema()) {
-        const r = await dbQuery(`SELECT id FROM sale_promos WHERE photo_file_id = $1 AND deleted_at_text = '' LIMIT 1`, [fileId]);
-        found = r.rows.length > 0;
-      }
-      allowed = allowed || canDo(user, 'sale-programs') || user.dept === 'sale';
-    } else if (category === 'bill') {
-      const rec = shipDeliveriesList().find(d => String(d.photoFileId || '') === fileId);
-      if (!found) found = !!rec;
-      if (!found) {
-        const hit119 = shipLocal119.billPhotos.find(r => r.file_id === fileId);
-        found = !!hit119;
-        if (hit119 && String(hit119.ship_id || '') === String(user.id)) allowed = true;
-      }
-      allowed = allowed || ['ship','vandon','thungan','ketoan','ketoan-th'].includes(user.dept)
-        || canDo(user, 'ship-history') || canDo(user, 'vandon') || (rec && reshipClaimOwnedBy(c, user));
-    } else if (category === 'weigh') {
-      if (!found) {
-        try {
-          const r = await dbQuery('SELECT id FROM weigh_lines WHERE photo_file_id = $1 LIMIT 1', [fileId]);
-          found = r.rows.length > 0;
-        } catch (e) {}
-      }
-      allowed = allowed || ['kho','sale','vandon','thungan'].includes(user.dept)
-        || ['kho-history','kho-processing','sale-programs'].some(f => canDo(user, f));
-    } else if (category === 'kho' || String(category).startsWith('kho-')) {
-      if (!found) {
-        await refreshKho(false);
-        found = state.khoSlips.some(sl => (sl.photos || []).some(ph => String(ph.fileId || '') === fileId)
-          || (sl.lines || []).some(l => String(l.discardPhotoFileId || '') === fileId));
-      }
-      allowed = allowed || user.dept === 'kho'
-        || ['kho-history','kho-calendar','kho-inbound','kho-outbound','kho-stocktake','kho-processing'].some(f => canDo(user, f)) || canKhoApproveU(user);
-    } else if (category === 'improvement') {
-      allowed = true; /* mọi nhân viên đã đăng nhập xem ảnh đóng góp */
-    }
-    if (!found) return send(res, 404, { error: 'Không tìm thấy ảnh.' });
-    if (!allowed) return send(res, 403, { error: 'Bạn không có quyền xem ảnh này.' });
-    try { return await sendDrivePhoto(req, res, fileId, DRIVE_CATEGORY_DEFS[category].label); }
-    catch (e) { return send(res, 400, { error: 'Không tải được ảnh từ Drive: ' + e.message }); }
+    return khoHandlers.khoApiPhotoFileGetHandler({ DRIVE_CATEGORY_DEFS, canDo, canKhoApproveU, dbEnsureSalePromosSchema, dbQuery, driveCategoryOf, driveFolderMeta, driveFolderSavedId, isDriveAdminUser, refreshKho, send, sendDrivePhoto, shipDeliveriesList, shipLocal119, state }, { req, res, url, user, method, path: p });
   }
   /* Tải ẢNH BẰNG CHỨNG HỦY của phiếu chế biến lên Drive (.47): tái dùng
      ĐÚNG cơ chế tải của ảnh giao hàng (uploadToDrive + token OAuth của chủ
@@ -28707,35 +25569,7 @@ async function adminRevFlows(tk) {
      webViewLink } để client gắn vào dòng phiếu khi tạo phiếu; server tạo
      phiếu kiểm tra lại fileId + link này trước khi lưu. */
   if (p === '/api/kho/photo' && method === 'POST') {
-    if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát số liệu — tải ảnh phiếu là việc của nhân viên kho.' });
-    const b = await readBody(req);
-    /* 22/12: kind nhap/xuat/kiem/che-bien -> thư mục Drive riêng
-       từng loại; không gửi kind = ảnh hủy chế biến như cũ. */
-    const kindMap = { nhap: ['kho-inbound', 'kho-inbound', 'NHAP-KHO'], in: ['kho-inbound', 'kho-inbound', 'NHAP-KHO'],
-      xuat: ['kho-outbound', 'kho-outbound', 'XUAT-KHO'], out: ['kho-outbound', 'kho-outbound', 'XUAT-KHO'],
-      kiem: ['kho-check', 'kho-stocktake', 'KIEM-KHO'], check: ['kho-check', 'kho-stocktake', 'KIEM-KHO'],
-      'che-bien': ['kho-processing', 'kho-processing', 'CHE-BIEN'], process: ['kho-processing', 'kho-processing', 'CHE-BIEN'],
-      can: ['weigh', 'weigh', 'ANH-CAN'], weigh: ['weigh', 'weigh', 'ANH-CAN'] };
-    const kindRaw = String(b.kind || url.searchParams.get('kind') || '').trim();
-    const kindDef = kindMap[kindRaw] || ['kho-processing-discard', 'kho-processing', 'HUY-CHE-BIEN'];
-    if (!needAct(req, res, kindDef[1])) return;
-    const m = String(b.dataUrl || '').match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
-    if (!m) return send(res, 400, { error: 'Ảnh không đúng định dạng (cần ảnh dạng data URL base64).' });
-    const mime = m[1].toLowerCase();
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) return send(res, 400, { error: 'Chỉ nhận ảnh JPEG, PNG hoặc WebP.' });
-    const buf = Buffer.from(m[2], 'base64');
-    if (!buf.length) return send(res, 400, { error: 'Ảnh rỗng.' });
-    if (buf.length > 2.5 * 1024 * 1024) return send(res, 400, { error: 'Ảnh quá lớn (tối đa 2,5MB). Hãy chụp lại hoặc để app nén nhỏ hơn.' });
-    const np = nowParts();
-    const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
-    const name = `${kindDef[2]}_${np.year}${np.month}${np.day}-${np.hour}${np.minute}${np.second}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
-    try {
-      const folderId = await ensurePhotoFolderId(kindDef[0]);
-      const up = await uploadToDrive({ name, mimeType: mime, buffer: buf, folderId });
-      if (!up.id || !up.webViewLink) throw new Error('Drive không trả về thông tin file.');
-      audit(req, user, 'Tải ảnh Kho (' + (kindRaw || 'hủy chế biến') + ')', name);
-      return send(res, 200, { ok: true, kind: kindRaw || 'che-bien', fileId: up.id, webViewLink: up.webViewLink, folderKind: kindDef[0], category: PHOTO_FOLDER_DEFS[kindDef[0]].category, folderId, folderName: PHOTO_FOLDER_DEFS[kindDef[0]].name });
-    } catch (e) { return send(res, 400, { error: 'Tải ảnh lên Google Drive thất bại: ' + e.message }); }
+    return khoHandlers.khoApiKhoPhotoPostHandler({ PHOTO_FOLDER_DEFS, audit, crypto, ensurePhotoFolderId, isAdmin, needAct, nowParts, readBody, send, uploadToDrive }, { req, res, url, user, method, path: p });
   }
   /* Tải ẢNH CHỨNG TỪ của phiếu NHẬP / XUẤT lên Drive (v1.291126.53):
      cùng cơ chế với /api/kho/photo (uploadToDrive + THƯ MỤC RIÊNG CỦA
@@ -28747,29 +25581,7 @@ async function adminRevFlows(tk) {
      về được client gắn vào body tạo phiếu, server kiểm lại ref trước khi
      ghi Sheet (xem slipPhotoCell). */
   if (p === '/api/kho/slip-photo' && method === 'POST') {
-    if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát số liệu — tải ảnh phiếu là việc của nhân viên kho.' });
-    const kindRaw2 = String(url.searchParams.get('kind') || 'in').trim();
-    const kind = ({ in: 'in', nhap: 'in', out: 'out', xuat: 'out', check: 'check', kiem: 'check', process: 'process', 'che-bien': 'process' })[kindRaw2] || 'in';
-    if (!needAct(req, res, { in: 'kho-inbound', out: 'kho-outbound', check: 'kho-stocktake', process: 'kho-processing' }[kind])) return;
-    const b = await readBody(req);
-    const m = String(b.dataUrl || '').match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
-    if (!m) return send(res, 400, { error: 'Ảnh không đúng định dạng (cần ảnh dạng data URL base64).' });
-    const mime = m[1].toLowerCase();
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) return send(res, 400, { error: 'Chỉ nhận ảnh JPEG, PNG hoặc WebP.' });
-    const buf = Buffer.from(m[2], 'base64');
-    if (!buf.length) return send(res, 400, { error: 'Ảnh rỗng.' });
-    if (buf.length > 2.5 * 1024 * 1024) return send(res, 400, { error: 'Ảnh quá lớn (tối đa 2,5MB). Hãy chụp lại hoặc để app nén nhỏ hơn.' });
-    const np = nowParts();
-    const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
-    const name = `${({ in: 'NHAP-KHO', out: 'XUAT-KHO', check: 'KIEM-KHO', process: 'CHE-BIEN' })[kind]}_${np.year}${np.month}${np.day}-${np.hour}${np.minute}${np.second}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
-    try {
-      const folderKind = { in: 'kho-inbound', out: 'kho-outbound', check: 'kho-check', process: 'kho-processing' }[kind];
-      const folderId = await ensurePhotoFolderId(folderKind);
-      const up = await uploadToDrive({ name, mimeType: mime, buffer: buf, folderId });
-      if (!up.id || !up.webViewLink) throw new Error('Drive không trả về thông tin file.');
-      audit(req, user, 'Tải ảnh chứng từ phiếu ' + ({ in: 'nhập hàng', out: 'xuất hàng', check: 'kiểm kho', process: 'chế biến' })[kind], name);
-      return send(res, 200, { ok: true, kind, fileId: up.id, webViewLink: up.webViewLink, folderKind, category: PHOTO_FOLDER_DEFS[folderKind].category, folderId, folderName: PHOTO_FOLDER_DEFS[folderKind].name });
-    } catch (e) { return send(res, 400, { error: 'Tải ảnh lên Google Drive thất bại: ' + e.message }); }
+    return khoHandlers.khoApiKhoSlipPhotoPostHandler({ PHOTO_FOLDER_DEFS, audit, crypto, ensurePhotoFolderId, isAdmin, needAct, nowParts, readBody, send, uploadToDrive }, { req, res, url, user, method, path: p });
   }
   /* .37 (Đ6): danh sách TÊN KHO nhẹ — trước đây loadKhoWarehouses()
      phía client phải tải /api/kho/inventory ĐẦY ĐỦ (kèm toàn bộ tính
@@ -28778,390 +25590,63 @@ async function adminRevFlows(tk) {
      của /inventory: kho của sản phẩm kho (đã từng nhập hoặc thành
      phẩm chế biến) ∪ kho trên các phiếu. */
   if (p === '/api/kho/warehouses' && method === 'GET') {
-    if (!needUser(req, res)) return;
-    if (!canDo(user, 'kho-inventory') && !canDo(user, 'kho-recon') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !canKhoConfigU(user) && !canKhoApproveU(user)) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
-    await refreshKho(false);
-    const entries = computeLedger();
-    const derived = [...new Set([KHO_DEFAULT_WAREHOUSE, ...entries.filter(e => e.fromInbound || e.processIn > 0).map(e => e.warehouse), ...state.khoSlips.map(s => s.warehouse)].filter(Boolean))];
-    let dbItems = [];
-    try { dbItems = await khoWarehousesDb(); } catch (e) { console.error('Đọc kho_warehouses lỗi:', e.message); }
-    const warehouses = [...new Set([...dbItems.map(x => x.name), ...derived].filter(Boolean))];
-    const warehouseItems = warehouses.map(name => {
-      const hit = dbItems.find(x => x.name === name);
-      return hit ? { ...hit, source: 'db' } : { id: null, name, address: '', source: name === KHO_DEFAULT_WAREHOUSE ? 'default' : 'derived' };
-    });
-    return send(res, 200, { warehouses, warehouseItems, defaultWarehouse: KHO_DEFAULT_WAREHOUSE, canConfig: canKhoConfigU(user) });
+    return khoHandlers.khoApiKhoWarehousesGetHandler({ KHO_DEFAULT_WAREHOUSE, canAct, canDo, canKhoApproveU, canKhoConfigU, computeLedger, khoWarehousesDb, needUser, refreshKho, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/warehouses' && method === 'POST') {
-    if (!needUser(req, res)) return;
-    if (!canKhoConfigU(user)) return send(res, 403, { error: 'Chỉ Admin/Giám đốc/Quản lí kho mới thêm kho được.' });
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    const b = await readBody(req);
-    const name = String(b.name || b.warehouse || '').trim().replace(/\s+/g, ' ');
-    const address = String(b.address || '').trim().slice(0, 300);
-    if (!name || name.length > 200) return send(res, 400, { error: 'Tên kho từ 1 đến 200 ký tự.' });
-    if (!deptEnvConfigured('kho')) return send(res, 503, { error: 'Chưa cấu hình Neon Kho — chưa lưu được kho mới.' });
-    try {
-      await dbEnsureKhoSchema();
-      const ins = await dbQuery(
-        `INSERT INTO kho_warehouses (name, address, created_by, created_at_text) VALUES ($1,$2,$3,$4)
-         ON CONFLICT (name) DO UPDATE SET active = true, address = CASE WHEN EXCLUDED.address <> '' THEN EXCLUDED.address ELSE kho_warehouses.address END
-         RETURNING id, name, address, created_by, created_at_text`,
-        [name, address, user.name, nowText()], 'kho');
-      const r = ins.rows[0];
-      khoWarehousesCacheClear();
-      audit(req, user, 'Thêm kho', name + (address ? ' · ' + address : ''));
-      return send(res, 200, { ok: true, warehouse: { id: Number(r.id), name: r.name, address: r.address || '', createdBy: r.created_by || '', createdAt: r.created_at_text || '', source: 'db' } });
-    } catch (e) { return send(res, 400, { error: 'Chưa lưu được kho: ' + e.message }); }
+    return khoHandlers.khoApiKhoWarehousesPostHandler({ audit, canKhoConfigU, dbEnsureKhoSchema, dbQuery, deptEnvConfigured, khoWarehousesCacheClear, needUser, nowText, readBody, requireWritable, send }, { req, res, url, user, method, path: p });
   }
   /* Ngưỡng sắp hết theo ĐVT (22/12): chưa đặt = không sắp hết,
      KHÔNG mặc định. threshold null = xóa ngưỡng của ĐVT đó. */
   if (p === '/api/kho/unit-thresholds' && method === 'GET') {
-    if (!needUser(req, res)) return;
-    if (!canDo(user, 'kho-inventory') && !canKhoConfigU(user) && !canKhoApproveU(user)) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
-    try {
-      const thresholds = await khoThresholdsDb();
-      return send(res, 200, { ok: true, thresholds, canConfig: canKhoConfigU(user) });
-    } catch (e) { return send(res, 503, { error: 'Chưa đọc được ngưỡng sắp hết: ' + e.message }); }
+    return khoHandlers.khoApiKhoUnitThresholdsGetHandler({ canDo, canKhoApproveU, canKhoConfigU, khoThresholdsDb, needUser, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/unit-thresholds' && method === 'POST') {
-    if (!needUser(req, res)) return;
-    if (!canKhoConfigU(user)) return send(res, 403, { error: 'Chỉ Admin/Giám đốc/Quản lí kho mới đặt ngưỡng sắp hết được.' });
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    const b = await readBody(req);
-    const items = Array.isArray(b.thresholds) ? b.thresholds : [{ unit: b.unit, threshold: b.threshold }];
-    if (!items.length || items.length > 60) return send(res, 400, { error: 'Danh sách ngưỡng không hợp lệ (tối đa 60 ĐVT).' });
-    if (!deptEnvConfigured('kho')) return send(res, 503, { error: 'Chưa cấu hình Neon Kho — chưa lưu được ngưỡng sắp hết.' });
-    try {
-      await dbEnsureKhoSchema();
-      for (const it of items) { /* kiểm toàn bộ trước khi ghi, tránh ghi dở */
-        const unit0 = String((it && it.unit) || '').trim();
-        if (!unit0 || unit0.length > 40) return send(res, 400, { error: 'ĐVT của ngưỡng không hợp lệ.' });
-        if (!(it.threshold === null || it.threshold === undefined || it.threshold === '') && !(Number.isFinite(Number(it.threshold)) && Number(it.threshold) >= 0))
-          return send(res, 400, { error: `Ngưỡng sắp hết của ĐVT "${unit0}" phải là số từ 0 trở lên, hoặc để trống để xóa ngưỡng.` });
-      }
-      for (const it of items) {
-        const unit = String((it && it.unit) || '').trim().replace(/\s+/g, ' ');
-        if (it.threshold === null || it.threshold === undefined || it.threshold === '') {
-          await dbQuery('DELETE FROM kho_unit_thresholds WHERE lower(unit) = lower($1)', [unit], 'kho');
-        } else {
-          const th = Number(it.threshold);
-          if (!Number.isFinite(th) || th < 0) return send(res, 400, { error: `Ngưỡng sắp hết của ĐVT "${unit}" phải là số từ 0 trở lên, hoặc để trống để xóa ngưỡng.` });
-          await dbQuery(
-            `INSERT INTO kho_unit_thresholds (unit, threshold, updated_by, updated_at_text) VALUES ($1,$2,$3,$4)
-             ON CONFLICT (unit) DO UPDATE SET threshold = EXCLUDED.threshold, updated_by = EXCLUDED.updated_by, updated_at_text = EXCLUDED.updated_at_text, updated_at = now()`,
-            [unit, th, user.name, nowText()], 'kho');
-        }
-      }
-      khoThresholdsCacheClear();
-      audit(req, user, 'Đặt ngưỡng sắp hết theo ĐVT', items.map(x => `${x.unit}: ${x.threshold == null || x.threshold === '' ? 'xóa ngưỡng' : x.threshold}`).join(', '));
-      return send(res, 200, { ok: true, thresholds: await khoThresholdsDb() });
-    } catch (e) { return send(res, 400, { error: 'Chưa lưu được ngưỡng sắp hết: ' + e.message }); }
+    return khoHandlers.khoApiKhoUnitThresholdsPostHandler({ audit, canKhoConfigU, dbEnsureKhoSchema, dbQuery, deptEnvConfigured, khoThresholdsCacheClear, khoThresholdsDb, needUser, nowText, readBody, requireWritable, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/summary' && method === 'GET') {
     return khoHandlers.khoSummaryHandler({ send, canKhoApproveU, needFeature, refreshKho, khoSummaryCounts }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/inventory' && method === 'GET') {
-    if (!canKhoApproveU(user) && !needFeature(req, res, 'kho-inventory')) return;
-    await refreshKho(false); // .81: đệm Kho TTL 25s
-    const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
-    const wh = String(url.searchParams.get('warehouse') || '');
-    const filter = String(url.searchParams.get('filter') || 'all');
-    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1') || 1);
-    /* Phân trang thật (June chốt 29/11, v1.291126.13): size chỉ nhận 30/50/100, mặc định 50,
-       giá trị ngoài tập này quay về 50. */
-    const reqSize = parseInt(url.searchParams.get('size') || '50') || 50;
-    const size = [30, 50, 100].includes(reqSize) ? reqSize : 50;
-    /* v31: một nguồn số — khoInventoryRows dùng chung inventory/
-       dashboard/summary, không định nghĩa lại tại endpoint. */
-    const inv = await khoInventoryRows();
-    const entries = inv.entries, unitThresholds = inv.unitThresholds;
-    const rows = inv.rows;
-    const warehouses = [...new Set([...rows.map(r => r.warehouse), ...state.khoSlips.map(s => s.warehouse)].filter(Boolean))];
-    const inWh = wh ? rows.filter(r => r.warehouse === wh) : rows;
-    const counts = khoInventoryCounts(inWh);
-    const summary = warehouseSummary(entries.filter(e => (e.fromInbound || e.processIn > 0) && (!wh || e.warehouse === wh)));
-    let filtered = inWh;
-    if (filter === 'available') filtered = filtered.filter(r => r.stock > 0);
-    if (filter === 'out') filtered = filtered.filter(r => r.stock <= 0);
-    if (['low', 'lowStock', 'sap-het', 'saphet'].includes(filter)) filtered = filtered.filter(r => r.lowStock);
-    if (['mismatch', 'lech', 'diff'].includes(filter)) filtered = filtered.filter(r => r.mismatch);
-    if (q) filtered = prodSearchSort(filtered.filter(r => prodSearchMatch(r.name + ' ' + r.code + ' ' + (r.sku || '') + ' ' + (r.sampleCode || '') + ' ' + r.warehouse + ' ' + (r.posStatus || ''), q)), q);
-    filtered.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
-    const pageRows = filtered.slice((page - 1) * size, page * size);
-    /* v150 compact cho Trang chủ/Tra cứu tồn Kho: đúng trường thẻ tồn
-       dùng, bỏ tổng nhập/xuất/chế biến/danh mục/số đã bán chưa trừ và
-       các khối tổng hợp màn này không đọc. */
-    if (url.searchParams.get('compact') === '1') {
-      return send(res, 200, {
-        total: filtered.length, page, size,
-        rows: pageRows.map(r => ({
-          warehouse: r.warehouse, code: r.code, name: r.name, unit: r.unit,
-          stock: r.stock, qty: r.qty, appQty: r.appQty, posQty: r.posQty,
-          actualStock: r.actualStock, heldQty: r.heldQty, availableQty: r.availableQty,
-          threshold: r.threshold, lowStock: r.lowStock, outStock: r.outStock, mismatch: r.mismatch, stockAlert: r.stockAlert,
-          posStock: r.posStock, diff: r.diff,
-          sku: r.sku, sampleCode: r.sampleCode, posActive: r.posActive, posStatus: r.posStatus
-        })),
-        counts, thresholds: unitThresholds,
-        posUpdatedAt: khoPosCatalog().updatedAt, error: state.khoTablesError
-      }, { etag: true });
-    }
-    const out = {
-      counts, summary: { qty: summary.totalQty, count: summary.productCount, totalQty: summary.totalQty, productCount: summary.productCount },
-      total: filtered.length, page, size, pageSize: size, totalPages: Math.max(1, Math.ceil(filtered.length / size)),
-      rows: pageRows, thresholds: unitThresholds,
-      warehouses, posUpdatedAt: khoPosCatalog().updatedAt, posProducts: khoPosCatalog().count, /* .78: từ snapshot đồng bộ POS mới */
-      error: state.khoTablesError /* .102: bỏ field syncedAt (trước lấy từ state.backup — nguồn đã cắt) */
-    };
-    /* .37 (Đ7): khối Đối chiếu kho POS chính KHÔNG còn nằm trong đáp
-       /inventory — chuyển sang endpoint riêng /api/kho/pos-compare
-       (ngay dưới đây) để Tra cứu tải 1 lần khi mở màn thay vì kèm
-       theo mọi lần gõ tìm kiếm/đổi trang. Số liệu không đổi (cùng
-       hàm posComparison, nay có đệm Đ2). */
-    return send(res, 200, out);
+    return khoHandlers.khoApiKhoInventoryGetHandler({ canKhoApproveU, khoInventoryCounts, khoInventoryRows, khoPosCatalog, needFeature, prodSearchMatch, prodSearchSort, refreshKho, send, state, warehouseSummary }, { req, res, url, user, method, path: p });
   }
   /* .37 (Đ7): Đối chiếu kho POS chính (gộp mã + tên toàn cục) — CHỈ
      ADMIN như cổng cũ trong /inventory. Đáp = đúng khối posCompare
      mà /inventory từng trả (rows/mismatchCount/totalRows). */
   if (p === '/api/kho/pos-compare' && method === 'GET') {
-    if (!needFeature(req, res, 'kho-inventory')) return;
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới xem được đối chiếu kho POS.' });
-    await refreshKho(false);
-    const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
-    const wh = String(url.searchParams.get('warehouse') || '');
-    const entries = computeLedger();
-    return send(res, 200, posComparison(entries.filter(e => e.fromInbound && (!wh || e.warehouse === wh)), q, 'inv:' + wh));
+    return khoHandlers.khoApiKhoPosCompareGetHandler({ computeLedger, isAdmin, needFeature, posComparison, refreshKho, send }, { req, res, url, user, method, path: p });
   }
   /* v3.71: danh mục sản phẩm POS (phụ trợ tra cứu) — mọi sản phẩm đồng
      bộ từ POS kèm trạng thái + tồn kho cửa hàng nếu đã từng nhập.
      Chỉ ĐỌC sổ kho, không ghi đè gì. */
   if (p === '/api/kho/pos-catalog' && method === 'GET') {
-    if (!needUser(req, res)) return;
-    if (!canDo(user, 'kho-inventory') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !isAdmin(user)) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
-    await refreshKho(false);
-    const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
-    const status = String(url.searchParams.get('status') || 'all');
-    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1') || 1);
-    const reqSize = parseInt(url.searchParams.get('size') || '50') || 50;
-    const size = [30, 50, 100].includes(reqSize) ? reqSize : 50;
-    const store = storeStockByPosKey();
-    const groups = new Map();
-    for (const i of state.posSyncStockItems || []) {
-      const k = (i.sku ? 'c:' + i.sku : 'n:' + normProdName(i.name));
-      let g = groups.get(k);
-      if (!g) { g = { code: i.sku || '', name: i.name || '', unit: i.unit || '', active: false, onPos: true, variants: [], storeStock: null, storeUnit: '' }; groups.set(k, g); }
-      if (i.posActive !== false) g.active = true;
-      if (!g.unit && i.unit) g.unit = i.unit;
-      if (i.sampleCode && !g.variants.includes(i.sampleCode)) g.variants.push(i.sampleCode);
-      const st = store.get((i.sampleCode || i.sku || '') + '\u0002' + normProdName(productLabel(i, null)))
-        || store.get((i.sku || '') + '\u0002' + normProdName(i.name || ''));
-      if (st) { g.storeStock = round3((g.storeStock || 0) + st.stock); if (!g.storeUnit) g.storeUnit = st.unit || ''; }
-    }
-    const snap = posSyncCfg().snapshot;
-    for (const x of (snap && snap.items) || []) {
-      if (x.onPos !== false) continue;
-      const k = x.code ? 'c:' + x.code : 'n:' + normProdName(x.name);
-      if (!groups.has(k)) groups.set(k, { code: x.code || '', name: x.name || '', unit: x.unit || '', active: false, onPos: false, variants: [], storeStock: null, storeUnit: '', lastSeenAt: x.lastSeenAt || '' });
-    }
-    let rows = [...groups.values()].map(g => ({ ...g,
-      posStatus: !g.onPos ? 'Không còn trên POS' : g.active ? 'Hoạt động' : 'Không hoạt động',
-      unit: g.storeUnit || g.unit || 'Kg' }));
-    const counts = { all: rows.length, active: rows.filter(r => r.onPos && r.active).length,
-      inactive: rows.filter(r => r.onPos && !r.active).length, missing: rows.filter(r => !r.onPos).length };
-    if (status === 'active') rows = rows.filter(r => r.onPos && r.active);
-    else if (status === 'inactive') rows = rows.filter(r => r.onPos && !r.active);
-    else if (status === 'missing') rows = rows.filter(r => !r.onPos);
-    if (q) rows = rows.filter(r => prodSearchMatch(r.name + ' ' + r.code + ' ' + r.variants.join(' '), q));
-    rows.sort((a, b) => (a.onPos === b.onPos ? (a.active === b.active ? a.name.localeCompare(b.name, 'vi') : a.active ? -1 : 1) : a.onPos ? -1 : 1));
-    return send(res, 200, { rows: rows.slice((page - 1) * size, page * size), total: rows.length, page, size,
-      totalPages: Math.max(1, Math.ceil(rows.length / size)), counts, posUpdatedAt: khoPosCatalog().updatedAt });
+    return khoHandlers.khoApiKhoPosCatalogGetHandler({ canAct, canDo, isAdmin, khoPosCatalog, needUser, normProdName, posSyncCfg, prodSearchMatch, productLabel, refreshKho, round3, send, state, storeStockByPosKey }, { req, res, url, user, method, path: p });
   }
   /* Nguồn chọn sản phẩm cho các form phiếu — cùng 2 dataset như app kho:
      src=pos: danh mục POS (picker Nhập + thành phẩm Chế biến); src=warehouse: "sản phẩm của kho"
      (picker Xuất / Kiểm / Chế biến — chỉ mã đã từng nhập). blind=1 hoặc KHÔNG phải Admin:
      tuyệt đối không kèm số tồn/bán POS và (bản mù) cả số sổ kho. */
   if (p === '/api/kho/products' && method === 'GET') {
-    /* Nguồn chọn sản phẩm phục vụ CẢ màn Tra cứu (kho-inventory) lẫn các form
-       phiếu: người chỉ có quyền THAO TÁC 1 loại phiếu (không có kho-inventory)
-       vẫn phải tra được sản phẩm để lập phiếu (v1.291126.27). */
-    if (!needUser(req, res)) return;
-    /* v2.201226.8: Sale/Kho luôn tra được danh mục cho phiếu cân
-       kể cả quyền tùy chỉnh thiếu 'weigh' (ca Sale Tâm tìm Tôm
-       hùm bông không ra) — chỉ danh mục, blind vẫn che tồn. */
-    if (!['sale', 'kho'].includes(user.dept) && !canDo(user, 'kho-inventory') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !canDo(user, 'weigh') && !canDo(user, 'sale-programs')) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
-    /* v188: thao tác Kho chỉ Neon/RAM danh mục chuẩn, không POS, không nạp lại toàn Kho khi tìm.
-       v2.221226.6: luôn qua refreshKho(false) như mọi màn Kho (đệm
-       TTL 25s) — bản cũ bỏ qua khi RAM đã có hàng nên đồng bộ POS
-       xong danh mục trong RAM vẫn cũ vô hạn tới khi màn khác nạp. */
-    await refreshKho(false);
-    const src = String(url.searchParams.get('src') || 'pos');
-    /* v3.10: Sale chọn sản phẩm cân chỉ thấy danh mục, không thấy số tồn. */
-    const blind = url.searchParams.get('blind') === '1' || (!canDo(user, 'kho-inventory') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !canDo(user, 'sale-programs'));
-    const wh = String(url.searchParams.get('warehouse') || '');
-    const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
-    if (src === 'warehouse') {
-      const showStock = !blind || (canDo(user, 'weigh') && url.searchParams.get('stock') === '1');
-      const undMap = showStock ? soldUndeductedByName() : null;
-      /* .47: picker kho gồm cả BÁN THÀNH PHẨM (chỉ xuất hiện qua phiếu chế
-         biến, processIn > 0, chưa từng có phiếu Nhập) — thành phẩm của phiếu
-         công đoạn trước phải chọn lại được làm đầu vào của phiếu sau. Sổ đối
-         soát / "bán hôm nay" vẫn dùng warehouseEntries() như cũ. */
-      let items = computeLedger().filter(e => e.fromInbound || e.processIn > 0);
-      if (wh) items = items.filter(e => e.warehouse === wh);
-      items.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
-      /* v150: lọc/xếp hạng/cắt limit trước khi dựng payload; tra POS
-         qua chỉ mục mã, không quét toàn bộ danh mục cho từng mặt hàng. */
-      let cand = items.map(e => {
-        const codes = resolveProdCodes(e.code, e.name, e.warehouse);
-        const pos = findPosItem(codes.sampleCode || codes.sku || e.code, e.name, e.warehouse);
-        return { e, codes, pos, name: e.name, code: e.code, sku: codes.sku, sampleCode: codes.sampleCode,
-          warehouse: e.warehouse, posStatus: pos ? (pos.posStatus || (pos.posActive === false ? 'Không hoạt động' : 'Hoạt động')) : 'Chưa có trên POS' };
-      });
-      if (q) cand = prodSearchSort(cand.filter(x => prodSearchMatch(x.name + ' ' + x.code + ' ' + x.sku + ' ' + x.sampleCode + ' ' + x.warehouse + ' ' + x.posStatus, q)), q);
-      const limit = Math.min(20, Math.max(1, parseInt(url.searchParams.get('limit') || '20') || 20));
-      cand = cand.slice(0, limit);
-      const out = cand.map(({ e, codes, pos, posStatus }) => {
-        const base = { key: 'wh:' + entryKeyOf(e.warehouse, e.code, e.name), warehouse: e.warehouse, code: e.code, name: e.name, label: e.name, unit: e.unit || (pos && pos.unit) || '', sku: codes.sku, sampleCode: codes.sampleCode, fromProcess: !e.fromInbound && e.processIn > 0,
-          posActive: pos ? pos.posActive !== false : null, posStatus,
-          posStock: blind ? null : (pos ? Number(pos.stock) || 0 : null) };
-        if (!showStock) return base;
-        const und = undMap.get(normProdName(e.name)) || 0;
-        return { ...base, balance: e.stock, actualStock: round3(e.stock - und) };
-      });
-      return send(res, 200, { items: out }, { etag: true });
-    }
-    const hideNums = blind || !isAdmin(user);
-    /* 1.291126.100: nguồn picker POS = state.posSyncStockItems
-       (tab TỒN_KHO_POS / bảng pos_stock_snapshot — đồng bộ tồn kho MỚI
-       NHẤT do chính app ghi, nạp ở loadKho). .102: đây là nguồn DUY
-       NHẤT — snapshot rỗng thì danh mục RỖNG kèm posNote nói rõ lý do
-       (chưa đồng bộ được tồn POS), KHÔNG còn lùi về state.backup.items
-       của file DATA BASE BACKUP đã cắt. posUpdatedAt theo
-       khoPosCatalog() (mốc snapshot đồng bộ mới). */
-    const srcItems = state.posSyncStockItems || [];
-    /* .37 (Đ9): memoize mảng items đã map theo (khoGen + mốc snapshot
-       posStockUpdatedAt + chế độ mù số): mốc không đổi → trả bản đệm,
-       không map lại toàn bộ snapshot mỗi lần mở form phiếu. */
-    const posMemoKey = (state.khoGen || 0) + '|' + (state.posStockUpdatedAt || '') + '|' + (hideNums ? 'blind' : 'full') + '|' + (blind ? 'b1' : 'b0');
-    let items;
-    if (posPickerMemo.key === posMemoKey && posPickerMemo.items) items = posPickerMemo.items;
-    else {
-      const store = blind ? null : storeStockByPosKey();
-      items = srcItems.map(i => {
-        const st = store ? (store.get((i.sampleCode || i.sku || '') + '\u0002' + normProdName(productLabel(i, null)))
-          || store.get((i.sku || '') + '\u0002' + normProdName(i.name || ''))) : null;
-        const base = { key: i.key, sku: i.sku, name: i.name, variant: i.variant, label: productLabel(i, null), sampleCode: i.sampleCode, barcode: i.barcode, category: i.category, warehouse: i.warehouse, supplier: i.supplier,
-          /* v3.71: trạng thái POS + đơn vị + tồn cửa hàng cho ô tìm nhập kho;
-             hàng mới chưa có tồn cửa hàng vẫn chọn nhập được. */
-          posActive: i.posActive !== false, posStatus: i.posStatus || (i.posActive === false ? 'Không hoạt động' : 'Hoạt động'),
-          unit: (st && st.unit) || i.unit || 'Kg',
-          storeStock: blind ? undefined : (st ? st.stock : null), storeUnit: st ? (st.unit || '') : '' };
-        return hideNums ? base : { ...base, stock: i.stock, sellable: i.sellable };
-      });
-      posPickerMemo = { key: posMemoKey, items };
-    }
-    const limit = Math.min(20, Math.max(1, parseInt(url.searchParams.get('limit') || '20') || 20));
-    let outItems = khoCatalogSearch(items, q, limit);
-    if (q && outItems.length < limit) {
-      const seen = new Set(outItems.map(i => (i.sampleCode || i.sku || '') + '|' + normProdName(i.label || i.name || '')));
-      for (const e of computeLedger().filter(x => x.fromInbound || x.processIn > 0)) {
-        if (outItems.length >= limit) break;
-        const codes = resolveProdCodes(e.code, e.name, e.warehouse);
-        const key = (codes.sampleCode || codes.sku || '') + '|' + normProdName(e.name);
-        if (seen.has(key)) continue;
-        if (!prodSearchMatch(e.name + ' ' + e.code + ' ' + codes.sku + ' ' + codes.sampleCode + ' ' + e.warehouse, q)) continue;
-        seen.add(key);
-        outItems.push({ key: 'wh:' + entryKeyOf(e.warehouse, e.code, e.name), sku: codes.sku, name: e.name, label: e.name,
-          sampleCode: codes.sampleCode, warehouse: e.warehouse, unit: e.unit || 'Kg',
-          posActive: null, posStatus: 'Chưa có trên POS', storeStock: blind ? undefined : e.stock });
-      }
-    }
-    return send(res, 200, { items: outItems.slice(0, 20), posUpdatedAt: khoPosCatalog().updatedAt, posNote: items.length ? '' : 'Danh mục Neon Kho đang trống — Admin đồng bộ sản phẩm POS trong Cài đặt → Kết nối, rồi mở lại form.' });
+    return khoHandlers.khoApiKhoProductsGetHandler({ canAct, canDo, computeLedger, entryKeyOf, findPosItem, isAdmin, khoCatalogSearch, khoPosCatalog, needUser, normProdName, posPickerMemo, prodSearchMatch, prodSearchSort, productLabel, refreshKho, resolveProdCodes, round3, send, soldUndeductedByName, state, storeStockByPosKey, __set_posPickerMemo: v => { posPickerMemo = v; } }, { req, res, url, user, method, path: p });
   }
   /* Thẻ kho: chuỗi biến động của 1 sản phẩm (phát lại sổ kho) + tồn POS đối chiếu */
   if (p === '/api/kho/stock-card' && method === 'GET') {
-    if (!needUser(req, res)) return;
-    if (!canDo(user, 'kho-inventory') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f))) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
-    await refreshKho(false); // .81: đệm Kho TTL 25s
-    const wh = String(url.searchParams.get('warehouse') || '');
-    const code = String(url.searchParams.get('code') || '');
-    const name = String(url.searchParams.get('name') || '');
-    const entries = computeLedger();
-    const canon = buildCanon();
-    const canonCode = canon.get(code) || code || '';
-    const e = entries.find(x => x.warehouse === wh && x.code === canonCode && normProdName(x.name) === normProdName(name))
-      || entries.find(x => x.code === canonCode && normProdName(x.name) === normProdName(name))
-      || entries.find(x => x.code === canonCode);
-    const key = e ? entryKeyOf(e.warehouse, e.code, e.name) : entryKeyOf(wh, canonCode, name);
-    const events = (ledgerExtra.eventsByKey.get(key) || []).slice()
-      .sort((a, b) => b.timeKey.localeCompare(a.timeKey) || b.code.localeCompare(a.code))
-      .map(ev => ({ at: ev.at, type: ev.type, code: ev.code, by: ev.by, delta: ev.delta, balanceAfter: ev.balanceAfter, counted: ev.counted, book: ev.book }));
-    const pos = posStockByProdKey().get((e ? e.code : canonCode) + '\u0002' + normProdName(e ? e.name : name));
-    const codes = resolveProdCodes(e ? e.code : canonCode, e ? e.name : name, e ? e.warehouse : wh);
-    const entry = e
-      ? { warehouse: e.warehouse, code: e.code, name: e.name, unit: e.unit, sku: codes.sku, sampleCode: codes.sampleCode, stock: e.stock, totalIn: e.totalIn, totalOut: e.totalOut, processIn: e.processIn, posStock: pos ? pos.stock : 0 }
-      : { warehouse: wh, code: canonCode, name: dispProdName(name), unit: '', sku: codes.sku, sampleCode: codes.sampleCode, stock: 0, totalIn: 0, totalOut: 0, processIn: 0, posStock: pos ? pos.stock : 0 };
-    return send(res, 200, { entry, events });
+    return khoHandlers.khoApiKhoStockCardGetHandler({ buildCanon, canAct, canDo, computeLedger, dispProdName, entryKeyOf, ledgerExtra, needUser, normProdName, posStockByProdKey, refreshKho, resolveProdCodes, send }, { req, res, url, user, method, path: p });
   }
   /* Màn Đối soát đơn: số bán theo ngày (.73: ngày NHẬN HÀNG từ DON_DA_NHAN) +
      kỳ vọng/quét/thiếu/thừa của ngày + các phiên gần đây + hàng chờ trừ kho
      (chỉ Admin thấy hàng chờ). */
   if (p === '/api/kho/recon' && method === 'GET') {
-    /* Đọc: nhân viên kho qua 'kho-recon', Admin qua màn số liệu 'kho-stats-recon'. */
-    if (!needFeatureAny(req, res, ['kho-recon', 'kho-stats-recon'])) return;
-    await refreshKho(false); // .81: đệm Kho TTL 25s
-    const date = String(url.searchParams.get('date') || todayKey());
-    const expected = [...new Set(state.khoPosExpected.filter(o => o.dateKey === date).map(o => o.orderId))];
-    const scannedRows = [];
-    for (const s of state.khoSlips) if (s.type === 'recon' && s.dateKey === date) for (const l of s.lines || []) if (l.code) scannedRows.push(l.code);
-    const scannedSet = new Set(scannedRows);
-    const expSet = new Set(expected);
-    const sessions = state.khoSlips.filter(s => s.type === 'recon').slice(0, 10).map(s => {
-      const c = JSON.parse(JSON.stringify(s)); delete c.rowRefs;
-      for (const l of c.lines || []) { const rec = state.khoPosOrderById.get(String(l.code || '').trim()); l.source = rec ? (rec.source || '') : ''; l.productsText = rec ? (rec.productsText || '') : ''; }
-      c.deduction = khoReconDeductionOf(s);
-      return c;
-    });
-    return send(res, 200, {
-      date, sales: salesDataFor(date),
-      stats: {
-        expectedCount: expected.length, scannedRows: scannedRows.length, scannedDistinct: scannedSet.size,
-        missing: expected.filter(c => !scannedSet.has(c)), extra: [...scannedSet].filter(c => !expSet.has(c)),
-        duplicates: scannedRows.length - scannedSet.size
-      },
-      sessions, deductedCount: Object.keys(khoDeducted()).length,
-      /* v3.10: phần đã trừ qua cân hiện rõ ở màn đối soát (không trừ lại). */
-      weighDeducted: Object.entries(state.weighDeducted || {}).flatMap(([orderId, arr]) => arr.map(w => ({ orderId, ...w }))),
-      review: isAdmin(user) ? khoDeductReview() : [],
-      posError: state.khoPosError, error: state.khoTablesError
-    }, { etag: true });
+    return khoHandlers.khoApiKhoReconGetHandler({ isAdmin, khoDeductReview, khoDeducted, khoReconDeductionOf, needFeatureAny, refreshKho, salesDataFor, send, state, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/deduct-review/dismiss' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    const review = khoDeductReview().filter(x => x.id !== String(b.id || ''));
-    await saveKhoDeductReview(review);
-    audit(req, user, 'Kho — bỏ qua dòng chờ trừ kho', String(b.id || ''));
-    return send(res, 200, { ok: true, review });
+    return khoHandlers.khoApiKhoDeductReviewDismissPostHandler({ audit, khoDeductReview, needAdmin, readBody, saveKhoDeductReview, send }, { req, res, url, user, method, path: p });
   }
   /* .72: dữ liệu panel "Đã bán chưa trừ kho" theo BỘ LỌC THỜI GIAN —
      endpoint riêng để panel tải lại khi đổi chip mà không tải lại cả
      màn Tổng quan kho. range: today (mặc định) · yesterday · 7d ·
      30d · all; giá trị lạ → today. Cổng như dashboard kho. */
   if (p === '/api/kho/undeducted' && method === 'GET') {
-    if (!needFeature(req, res, 'kho-dashboard')) return;
-    await refreshKho(false); // .81: đệm Kho TTL 25s
-    const rq = String(url.searchParams.get('range') || 'today');
-    const range = ['today', 'yesterday', '7d', '30d', '90d', 'all'].includes(rq) ? rq : 'today';
-    /* .37 (⛔1b): 'all' cũ nay là cửa sổ 90 NGÀY — nguồn đơn nạp lười
-       riêng (khoOrdersWideById) vì state chỉ giữ 35 ngày (Đ8); các
-       range ≤ 30 ngày tính thẳng từ state như cũ. */
-    if (range === 'all' || range === '90d') {
-      const byId = await khoOrdersWideById();
-      return send(res, 200, soldUndeductedDetail('90d', byId));
-    }
-    return send(res, 200, soldUndeductedDetail(range));
+    return khoHandlers.khoApiKhoUndeductedGetHandler({ khoOrdersWideById, needFeature, refreshKho, send, soldUndeductedDetail }, { req, res, url, user, method, path: p });
   }
   /* .27: dữ liệu card "Hủy theo tháng" ở Tổng quan kho — tổng hợp phía
      SERVER theo tháng (endpoint /api/kho/slips trần 300 phiếu nên không
@@ -29175,601 +25660,16 @@ async function adminRevFlows(tk) {
      Trả đủ mọi ngày trong tháng (ngày không có dữ kiện = 0) để client
      vẽ cột theo ngày. */
   if (p === '/api/kho/discard-month' && method === 'GET') {
-    if (!needFeature(req, res, 'kho-dashboard')) return;
-    await refreshKho(false); // .81: đệm Kho TTL 25s
-    const mq = String(url.searchParams.get('month') || '');
-    const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(mq) ? mq : todayKey().slice(0, 7);
-    const dim = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
-    const dayMap = new Map();
-    let tOut = 0, tOutAll = 0, tPDis = 0, tPIn = 0;
-    for (const s of state.khoSlips) {
-      if (!s.dateKey || s.dateKey.slice(0, 7) !== month) continue;
-      if (s.type !== 'out' && s.type !== 'process') continue;
-      let cell = dayMap.get(s.dateKey);
-      if (!cell) { cell = { out: 0, proc: 0 }; dayMap.set(s.dateKey, cell); }
-      for (const l of s.lines) {
-        if (l.voided) continue;
-        if (s.type === 'out') { const q = l.qty || 0; tOutAll += q; if (s.exportType === 'Hủy hàng hỏng') { tOut += q; cell.out += q; } }
-        else { const d = l.discard || 0; tPIn += l.inputQty || 0; tPDis += d; cell.proc += d; }
-      }
-    }
-    const days = [];
-    for (let d = 1; d <= dim; d++) {
-      const key = month + '-' + String(d).padStart(2, '0');
-      const v = dayMap.get(key) || { out: 0, proc: 0 };
-      days.push({ date: key, outQty: round3(v.out), procQty: round3(v.proc) });
-    }
-    return send(res, 200, {
-      month, days,
-      totals: { outQty: round3(tOut), outTotal: round3(tOutAll), outPct: tOutAll ? +(tOut / tOutAll * 100).toFixed(1) : null, procQty: round3(tPDis), procInput: round3(tPIn), procPct: tPIn ? +(tPDis / tPIn * 100).toFixed(1) : null }
-    });
+    return khoHandlers.khoApiKhoDiscardMonthGetHandler({ needFeature, refreshKho, round3, send, state, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/dashboard' && method === 'GET') {
-    if (!needFeature(req, res, 'kho-dashboard')) return;
-    await refreshKho(false); // .81: đệm Kho TTL 25s — mở màn Tổng quan Kho trong TTL = 0 lượt đọc Sheets
-    const from = url.searchParams.get('from') || todayKey(), to = url.searchParams.get('to') || todayKey();
-    const inRange = s => (s.dateKey || '') >= from && (s.dateKey || '') <= to;
-    const slips = state.khoSlips.filter(inRange);
-    /* v150 compact cho Trang chủ Kho: chỉ đếm phiếu + hiệu suất chế
-       biến mà màn hình dùng; không tính/gửi byDay, danh sách hết tồn/
-       tồn thấp, phiếu gần đây, hủy và phiếu chờ xác nhận POS. */
-    if (url.searchParams.get('compact') === '1') {
-      let cIn = 0, cFin = 0, cBatches = 0, cYIn = 0, cYFin = 0;
-      const counts = { in: 0, out: 0, check: 0, process: 0, recon: 0 };
-      for (const sl of slips) {
-        if (counts[sl.type] !== undefined) counts[sl.type]++;
-        if (sl.type !== 'process') continue;
-        cBatches++;
-        for (const l of sl.lines) {
-          if (l.voided) continue;
-          const fin = l.v2 ? (Number(l.finishedQty) || 0) : (Number(l.usable) || 0);
-          cIn += l.inputQty || 0; cFin += fin;
-          if (!l.v2 || l.sameUnit) { cYIn += l.inputQty || 0; cYFin += fin; }
-        }
-      }
-      /* v31: dashboard compact dùng đúng summary một nguồn/một mốc. */
-      const cSum = await khoSummaryCounts();
-      const cThresholds = await khoThresholdsDb().catch(() => []);
-      return send(res, 200, {
-        counts, summary: cSum, lowStockCount: cSum.lowStock, mismatchCount: cSum.mismatch,
-        stockAlertCount: cSum.stockAlerts, heldQty: cSum.heldQty, thresholds: cThresholds,
-        process: { input: round3(cIn), finished: round3(cFin), batches: cBatches,
-          yieldPct: cYIn ? +(cYFin / cYIn * 100).toFixed(1) : null },
-        posUpdatedAt: khoPosCatalog().updatedAt, error: state.khoTablesError
-      }, { etag: true });
-    }
-    const byDay = {};
-    /* .27: byDay LOẠI dòng đã void (trước .27 cộng cả dòng void — lệch
-       quy tắc slipQty .64). Khối hủy của khoảng KHÔNG tính tại đây
-       nữa: từ .28 dùng hàm dùng chung khoDiscardTotals (định nghĩa ở
-       nhóm hàm Dashboard) — cùng công thức .27, một nguồn duy nhất. */
-    for (const s of slips) { if (!byDay[s.dateKey]) byDay[s.dateKey] = { date: s.dateKey, inQty: 0, outQty: 0 }; for (const l of s.lines) { if (l.voided) continue; if (s.type === 'in') byDay[s.dateKey].inQty += l.qty || 0; if (s.type === 'out') byDay[s.dateKey].outQty += l.qty || 0; } }
-    let pIn = 0, pFin = 0, pDis = 0, pLeft = 0, batches = 0, yIn = 0, yFin = 0;
-    /* .47 (đặc tả mục 3.9): hiệu suất tính từ THÀNH PHẨM THẬT của mô hình 2;
-       phiếu cũ (v1) chưa có thành phẩm tường minh trong cùng nghĩa → dùng
-       "Dùng được" như trước để số lịch sử không nhảy. yieldPct CHỈ tính
-       trên các dòng CÙNG ĐVT vào/ra (yIn/yFin): dòng đổi ĐVT (chai → hộp)
-       cộng vào tỷ lệ sẽ cho % vô nghĩa (>100%). */
-    for (const s of slips.filter(s => s.type === 'process')) { batches++; for (const l of s.lines) { if (l.voided) continue; /* .27: dòng chế biến đã void không vào tổng (thống nhất computeLedger .64) */ const fin = l.v2 ? (Number(l.finishedQty) || 0) : (Number(l.usable) || 0); pIn += l.inputQty || 0; pFin += fin; pDis += l.discard || 0; pLeft += Number(l.leftover) || 0; if (!l.v2 || l.sameUnit) { yIn += l.inputQty || 0; yFin += fin; } } }
-    const ledger = computeLedger().filter(e => e.fromInbound);
-    let dashThresholds = [];
-    try { dashThresholds = await khoThresholdsDb(); } catch (e) { /* chưa đặt/đọc lỗi = không sắp hết */ }
-    const dashThMap = new Map(dashThresholds.map(x => [normUnitKey(x.unit), x.threshold]));
-    const dashHeldMap = await khoHeldQtyMap();
-    const dashHeldQty = round3([...dashHeldMap.values()].reduce((a, x) => a + x, 0));
-    const dashLow = ledger.filter(e => { const th = khoThresholdOf(dashThMap, e.unit); return th != null && e.stock > 0 && e.stock <= th; })
-      .map(e => ({ ...e, threshold: khoThresholdOf(dashThMap, e.unit), heldQty: dashHeldMap.get(entryKeyOf(e.warehouse, e.code, e.name)) || 0 }));
-    /* .68: phiếu nhập CHƯA xác nhận nhập POS — TOÀN THỜI GIAN (không
-       theo khoảng from/to của các số khác) + riêng hôm nay; phiếu đã
-       hủy toàn bộ không đếm (không còn gì để xác nhận). */
-    const posUnc = state.khoSlips.filter(s => s.type === 'in' && !s.voidAll && !(s.posConfirm && s.posConfirm.confirmed));
-    return send(res, 200, {
-      posUnconfirmed: { total: posUnc.length, today: posUnc.filter(s => s.dateKey === todayKey()).length },
-      counts: { in: slips.filter(s => s.type === 'in').length, out: slips.filter(s => s.type === 'out').length, check: slips.filter(s => s.type === 'check').length, process: slips.filter(s => s.type === 'process').length, recon: slips.filter(s => s.type === 'recon').length },
-      byDay: Object.values(byDay).sort((a, b) => a.date.localeCompare(b.date)),
-      process: { input: round3(pIn), finished: round3(pFin), usable: round3(pFin), discard: round3(pDis), leftover: round3(pLeft), loss: round3(pIn - pFin - pDis - pLeft), batches, yieldPct: yIn ? +(yFin / yIn * 100).toFixed(1) : null },
-      /* .27: khối HỦY của khoảng from/to cho 2 thẻ liền nhau ở Tổng quan
-         kho — tính server cho thống nhất. Từ .28: qua hàm dùng chung
-         khoDiscardTotals — procQty/procInput của hàm khớp đúng pDis/pIn
-         của khối process ở trên (cùng quy tắc loại dòng void). */
-      discard: khoDiscardTotals(from, to),
-      outStock: ledger.filter(e => e.stock <= 0), lowStock: dashLow, lowStockCount: dashLow.length,
-      heldQty: dashHeldQty, thresholds: dashThresholds,
-      /* .37 (Đ1): BỎ field undeducted khỏi payload dashboard — client
-         Tổng quan kho KHÔNG đọc field này (panel "Đã bán chưa trừ kho"
-         tự gọi /api/kho/undeducted riêng), bản cũ tính quét toàn bộ
-         đơn 90 ngày + phát lại sổ chỉ để gửi thừa. */
-      recent: state.khoSlips.slice(0, 10).map(s => ({ code: s.code, type: s.type, createdAt: s.createdAt, creatorName: s.creatorName, warehouse: s.warehouse, lines: s.lines.length })),
-      posProducts: khoPosCatalog().count, posActiveProducts: khoPosCatalog().activeCount, posInactiveProducts: khoPosCatalog().inactiveCount, posUpdatedAt: khoPosCatalog().updatedAt, error: state.khoTablesError, /* .78: từ snapshot đồng bộ POS mới */
-      headerWarn: state.khoHeaderWarn || '' /* .65: cảnh báo tiêu đề tab Kho lệch khuôn (xem loadKho) */
-    });
+    return khoHandlers.khoApiKhoDashboardGetHandler({ computeLedger, entryKeyOf, khoDiscardTotals, khoHeldQtyMap, khoPosCatalog, khoSummaryCounts, khoThresholdOf, khoThresholdsDb, needFeature, normUnitKey, refreshKho, round3, send, state, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/slips' && method === 'GET') {
-    const typeRaw = String(url.searchParams.get('type') || '');
-    const type = ({ nhap: 'in', xuat: 'out', kiem: 'check', 'che-bien': 'process', process: 'process', in: 'in', out: 'out', check: 'check', recon: 'recon' })[typeRaw] || (typeRaw === 'can' || typeRaw === 'weigh' ? 'weigh' : '');
-    /* Đọc: nhân viên kho qua tính năng thao tác, Admin qua màn số liệu kho-stats-* tương ứng. */
-    const feats = { in: ['kho-inbound', 'kho-stats-in', 'kho-pos-confirm'], out: ['kho-outbound', 'kho-stats-out'], check: ['kho-stocktake', 'kho-stats-check'], process: ['kho-processing', 'kho-stats-process'], recon: ['kho-recon', 'kho-stats-recon'], weigh: ['kho-history', 'weigh'], '': ['kho-history'] }; /* .68: Kế toán đọc phiếu nhập qua 'kho-pos-confirm' để làm hàng đợi xác nhận POS */
-    if (!canKhoApproveU(user) && !needFeatureAny(req, res, feats[type] || ['kho-history'])) return;
-    await refreshKho(false); // .81: đệm Kho TTL 25s
-    const from = String(url.searchParams.get('from') || ''), to = String(url.searchParams.get('to') || '');
-    /* 22/12: tổng theo loại TRONG KỲ from/to (không theo bộ lọc type),
-       đếm trên sổ đã nạp đệm + 1 truy vấn COUNT phiếu cân — không kéo
-       toàn bộ phiếu cân/phiếu kho từ Neon khi lọc kỳ. */
-    const inPeriod = state.khoSlips.filter(s => (!from || (s.dateKey || '') >= from) && (!to || (s.dateKey || '') <= to));
-    let weighTotal = 0;
-    if (deptEnvConfigured('kho')) {
-      try {
-        await dbEnsureWeighSchema();
-        const fromMs = from ? Date.parse(from + 'T00:00:00+07:00') : 0;
-        const toMs = to ? Date.parse(to + 'T00:00:00+07:00') + 86400000 : 0;
-        const wr = await dbQuery(
-          `SELECT COUNT(*) AS c FROM weigh_requests WHERE deleted_ms = 0
-             AND ($1::bigint = 0 OR created_ms >= $1) AND ($2::bigint = 0 OR created_ms < $2)`,
-          [fromMs || 0, toMs || 0], 'kho');
-        weighTotal = Number(wr.rows[0].c) || 0;
-      } catch (e) { console.error('Đếm phiếu cân theo kỳ lỗi:', e.message); }
-    }
-    const totals = {
-      in: inPeriod.filter(s => s.type === 'in').length,
-      out: inPeriod.filter(s => s.type === 'out').length,
-      process: inPeriod.filter(s => s.type === 'process').length,
-      check: inPeriod.filter(s => s.type === 'check').length,
-      weigh: weighTotal
-    };
-    totals.nhap = totals.in; totals.xuat = totals.out; totals.cheBien = totals.process;
-    totals.kiem = totals.check; totals.can = totals.weigh;
-    let slips = state.khoSlips;
-    if (type && type !== 'weigh') slips = slips.filter(s => s.type === type);
-    if (type === 'weigh') slips = [];
-    if (from) slips = slips.filter(s => (s.dateKey || '') >= from);
-    if (to) slips = slips.filter(s => (s.dateKey || '') <= to);
-    /* .37 (Đ5): chip "Chưa xác nhận POS" của Lịch sử phiếu chuyển
-       thành bộ lọc PHÍA SERVER (posUnconfirmed=1) — cùng điều kiện
-       client vẫn lọc tới .36, nay lọc trên toàn tập trước phân trang
-       nên số trang/tổng không lệch khi bật chip. */
-    if (url.searchParams.get('posUnconfirmed') === '1') slips = slips.filter(s => s.type === 'in' && !s.voidAll && !(s.posConfirm && s.posConfirm.confirmed));
-    const total = slips.length;
-    /* .37 (Đ5): ?summary=1 — chỉ Admin (5 màn Số liệu): trả các tổng
-       đã gộp theo đúng công thức client .36 (khoSlipsSummary), client
-       không tải từng phiếu cho phần thẻ/bảng tổng nữa. */
-    if (url.searchParams.get('summary') === '1') {
-      if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới xem được số liệu tổng hợp.' });
-      return send(res, 200, { summary: khoSlipsSummary(type, slips), total });
-    }
-    /* .37 (Đ5): PHÂN TRANG PHÍA SERVER — có page/size thì chỉ cắt +
-       deep-copy + bổ sung hiển thị cho ĐÚNG trang trả về (bản cũ sao
-       chép sâu cả 300 phiếu rồi client tự cắt). Không kèm page/size
-       → giữ khuôn cũ (300 phiếu đầu) cho các đường gọi còn lại. Đáp
-       luôn kèm total/page/size/totalPages. */
-    const hasPage = url.searchParams.has('page') || url.searchParams.has('size');
-    let page = 1, sizeOut, totalPages, pageItems;
-    if (hasPage) {
-      /* size hợp lệ 1–100 (client chỉ gửi 30/50/100 theo helper phân
-         trang chung); ngoài khoảng → mặc định 50. */
-      const reqSize = parseInt(url.searchParams.get('size') || '50') || 50;
-      sizeOut = reqSize >= 1 && reqSize <= 100 ? reqSize : 50;
-      totalPages = Math.max(1, Math.ceil(total / sizeOut));
-      page = Math.min(Math.max(1, parseInt(url.searchParams.get('page') || '1') || 1), totalPages);
-      pageItems = slips.slice((page - 1) * sizeOut, page * sizeOut);
-    } else {
-      sizeOut = Math.min(total, 300); totalPages = 1;
-      pageItems = slips.slice(0, 300);
-    }
-    /* Bổ sung hiển thị như app kho: Mã SP tra ngược POS cho từng dòng phiếu (mơ hồ → để trống);
-       dòng đối soát kèm Nguồn đơn + Sản phẩm (POS) từ DON_DA_NHAN (.73) + khối trừ kho của phiên.
-       Kiểm kho MÙ cho người không phải Admin: xoá tồn hệ thống/chênh lệch khỏi payload. */
-    const canon = buildCanon();
-    const skuByKey = new Map();
-    for (const i of posItemsPreferred()) { /* .102: chỉ snapshot tươi — như mọi điểm tra cứu khác */
-      if (!i.sku) continue;
-      const c = canon.get(i.sampleCode || i.sku) || i.sampleCode || i.sku || '';
-      const k = c + '\u0002' + normProdName(productLabel(i, null));
-      let set = skuByKey.get(k); if (!set) { set = new Set(); skuByKey.set(k, set); }
-      set.add(i.sku);
-    }
-    const out = pageItems.map(s => {
-      const c = JSON.parse(JSON.stringify(s));
-      delete c.rowRefs;
-      if (!canKhoApproveU(user) && c.type === 'check') for (const l of c.lines) { delete l.systemStock; delete l.variance; delete l.matchStatus; }
-      if (c.type === 'recon') {
-        for (const l of c.lines || []) { const rec = state.khoPosOrderById.get(String(l.code || '').trim()); l.source = rec ? (rec.source || '') : ''; l.productsText = rec ? (rec.productsText || '') : ''; }
-        c.deduction = khoReconDeductionOf(s);
-      } else {
-        for (const l of c.lines || []) {
-          if (!l || (l.sampleCode === undefined && !l.name)) continue;
-          /* .58: dòng Nhập đã LƯU Mã sản phẩm ở cột [12] thì dùng số đã
-             lưu (không tra lại — giữ nguyên dữ kiện lúc tạo phiếu); dòng
-             chưa có (phiếu cũ / loại phiếu khác) mới tra danh mục như cũ. */
-          if (l.sku) continue;
-          const cc = canon.get(l.sampleCode || '') || l.sampleCode || '';
-          const set = skuByKey.get(cc + '\u0002' + normProdName(l.name || ''));
-          l.sku = set && set.size === 1 ? [...set][0] : '';
-        }
-      }
-      return c;
-    });
-    return send(res, 200, { slips: out, total, page, size: sizeOut, totalPages, totals }, { etag: true });
+    return khoHandlers.khoApiKhoSlipsGetHandler({ buildCanon, canKhoApproveU, dbEnsureWeighSchema, dbQuery, deptEnvConfigured, isAdmin, khoReconDeductionOf, khoSlipsSummary, needFeatureAny, normProdName, posItemsPreferred, productLabel, refreshKho, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/slips' && method === 'POST') {
-    const b = await readBody(req);
-    const type = ({ nhap: 'in', xuat: 'out', kiem: 'check', 'che-bien': 'process' })[b.type] || b.type;
-    const feat = { in: 'kho-inbound', out: 'kho-outbound', check: 'kho-stocktake', process: 'kho-processing', recon: 'kho-recon' }[type];
-    if (!feat) return send(res, 400, { error: 'Loại phiếu không hợp lệ.' });
-    /* Admin chỉ kiểm soát số liệu — chặn cứng tạo phiếu / chốt phiên đối soát theo bộ phận,
-       kể cả khi tài khoản Admin có grant đặc biệt (June chốt 29/11, v1.291126.12). */
-    if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát số liệu — tạo phiếu là việc của nhân viên kho.' });
-    if (!needAct(req, res, feat)) return;
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    { const gErr = await khoWriteGuardError(); if (gErr) return send(res, 400, { error: gErr }); } /* .65: Sheet Kho đang đọc lỗi → không tạo phiếu trên sổ thiếu */
-    const linesIn = Array.isArray(b.lines) ? b.lines : [];
-    if (!linesIn.length) return send(res, 400, { error: 'Chưa có dòng nào trong phiếu.' });
-    const PREFIX = { in: 'NH', out: 'XH', check: 'KK', process: 'CB', recon: 'DS' };
-    let code = slipCode(PREFIX[type]); /* .95: let — có thể đổi sang mã đã xác nhận khi trùng mã (khối xử lý ngay trước lúc ghi) */
-    const dt = nowFull();
-    const wh = String(b.warehouse || '').trim() || KHO_DEFAULT_WAREHOUSE; /* nhap/xuat/kiem mac dinh 263 Hoang Van Thai */
-    const rows = [];
-    /* Ảnh chứng từ (chỉ Nhập/Xuất, .53): ref phải hợp lệ mới ghi phiếu —
-       ảnh không hợp lệ → 400, KHÔNG ghi dòng nào (tránh phiếu lưu mà mất
-       ảnh). Ô ảnh nằm ở cột bổ sung cuối cùng của từng tab. */
-    let photoCell = '';
-    if (type === 'in' || type === 'out' || type === 'check' || type === 'process') {
-      /* v142: ảnh phiếu nhập/xuất tùy chọn; có đính kèm thì vẫn kiểm ref hợp lệ. */
-      const pc = slipPhotoCell(b);
-      if (pc === null) return send(res, 400, { error: 'Ảnh chứng từ đính kèm không hợp lệ (ảnh phải được tải lên Drive qua nút ảnh trong form trước khi tạo phiếu). Phiếu chưa được lưu.' });
-      photoCell = pc;
-    }
-    /* 22/12: chặn sản phẩm ngoài danh mục POS snapshot (nếu snapshot
-       có dữ liệu) cho nhập/xuất/kiểm + thành phẩm chế biến. */
-    if (type === 'in' || type === 'out' || type === 'check') {
-      const posBlock = khoPosCatalogBlock(linesIn);
-      if (posBlock) return send(res, 400, { error: posBlock });
-    } else if (type === 'process') {
-      const posBlock = khoPosCatalogBlock(linesIn.filter(l => String((l && l.finishedName) || '').trim())
-        .map(l => ({ name: l.finishedName, sampleCode: l.finishedSku })));
-      if (posBlock) return send(res, 400, { error: posBlock });
-    }
-    let inboundReqId = '';
-    if (type === 'in') {
-      /* PHIẾU NHẬP NHIỀU DÒNG: kiểm tra TOÀN BỘ dòng trước khi ghi bất
-         kỳ dòng nào (1 phiếu = nhiều dòng cùng mã, tồn cộng từng dòng
-         qua computeLedger). Ảnh tùy chọn, trừ dòng bất thường: bắt
-         buộc lý do (cleanInboundLines) + ít nhất 1 ảnh chứng từ. */
-      if (!wh.trim()) return send(res, 400, { error: 'Chưa chọn kho nhập hàng.' });
-      /* 22/12: nhà cung cấp KHÔNG bắt buộc khi nhập. */
-      const expectedDate = String(b.expectedDate || '').trim();
-      if (expectedDate && !/^\d{4}-\d{2}-\d{2}$/.test(expectedDate)) return send(res, 400, { error: 'Ngày về dự kiến không hợp lệ.' });
-      inboundReqId = String(b.clientRequestId || '').trim();
-      if (inboundReqId && !/^[A-Za-z0-9._-]{8,80}$/.test(inboundReqId)) return send(res, 400, { error: 'Mã chống trùng phiếu không hợp lệ — tải lại form rồi tạo phiếu.' });
-      /* Chống trùng khi gửi lại (mất mạng/bấm đúp): cùng clientRequestId
-         đã có phiếu → trả đúng mã phiếu cũ, không ghi thêm dòng nào. */
-      if (inboundReqId) {
-        const dup = state.khoSlips.find(s => s.type === 'in' && s.clientRequestId === inboundReqId);
-        if (dup) return send(res, 200, { ok: true, code: dup.code, duplicate: true, source: khoPgActive() ? 'pg' : 'sheet' });
-        if (khoInboundInFlight.has(inboundReqId)) return send(res, 409, { error: 'Phiếu này đang được tạo — chờ vài giây rồi kiểm tra Lịch sử phiếu, không bấm tạo lại.' });
-      }
-      const cleaned = cleanInboundLines(linesIn, state.khoUnits || []);
-      if (cleaned.error) return send(res, 400, { error: cleaned.error });
-      const inLines = cleaned.lines;
-      if (inLines.some(l => l.abnormal) && !photoCell) {
-        return send(res, 400, { error: 'Có dòng hàng bất thường — bắt buộc chụp/chọn ít nhất 1 ảnh chứng từ và ghi lý do bất thường ở dòng đó. Phiếu chưa được lưu.' });
-      }
-      /* ĐVT mới (chưa có trong danh mục) được lưu bền trước khi ghi
-         phiếu; lưu ĐVT lỗi thì chưa ghi phiếu để không mất ĐVT. */
-      const knownUnitKeys = new Set(ensureRequiredKhoUnits(state.khoUnits || []).map(normUnitKey));
-      for (const l of inLines) {
-        if (knownUnitKeys.has(normUnitKey(l.unit))) continue;
-        try {
-          const added = await addKhoUnit(l.unit);
-          l.unit = added.unit;
-          knownUnitKeys.add(normUnitKey(l.unit));
-          if (added.created) audit(req, user, 'Thêm đơn vị tính Kho', added.unit);
-        } catch (e) { return send(res, 400, { error: `Chưa lưu được ĐVT mới "${l.unit}": ${e.message} Phiếu chưa được lưu.` }); }
-      }
-      const slipNote = String(b.note || '').trim().slice(0, 1000);
-      for (const l of inLines) {
-        const grossKg = l.weighings.length ? round3(l.weighings.reduce((a, w) => a + w.gross, 0)) : 0;
-        const tareKg = l.weighings.length ? round3(l.weighings.reduce((a, w) => a + w.tare, 0)) : 0;
-        const ext = JSON.stringify({ v: 1, reqId: inboundReqId, slipNote, weighings: l.weighings, abnormal: l.abnormal, abnormalReason: l.abnormalReason, unitPrice: l.unitPrice || 0 });
-        /* .58: cột [12] Mã sản phẩm tra từ danh mục POS, client sku dự
-           phòng. [10] ghi chú dòng · [13–16] kg/bì/đơn giá/thành tiền ·
-           [17] JSON chi tiết (cân từng lần/bất thường/chống trùng). */
-        rows.push([code, wh, String(b.supplier || '').trim(), dt, expectedDate, l.name, l.sampleCode, l.qty, l.unit, user.name, l.note || '', photoCell, resolveSkuForLine(l.sampleCode, l.name) || l.sku, grossKg || '', tareKg || '', l.unitPrice || '', l.total || '', ext]);
-      }
-    } else if (type === 'out') {
-      /* CHẶN CỨNG VƯỢT TỒN cho phiếu Xuất (v1.291126.47 — đặc tả mục 3.6):
-         cùng cơ chế với phiếu Chế biến — tổng SL xuất của từng sản phẩm
-         (gộp dòng trùng) không vượt TỒN THỰC TẾ tại kho đã chọn. Phiếu xuất
-         TỰ ĐỘNG của đối soát đi đường riêng (processKhoReconDeduction ghi
-         thẳng tab, không qua endpoint này) nên không bị ảnh hưởng. */
-      for (const l of linesIn) {
-        if (!String(l.name || '').trim()) return send(res, 400, { error: 'Phiếu xuất có dòng chưa chọn sản phẩm.' });
-        if (!(Number(l.qty) > 0)) return send(res, 400, { error: `Dòng "${l.name}": số lượng xuất phải lớn hơn 0.` });
-        if (!String(l.unit || '').trim()) return send(res, 400, { error: `Dòng "${l.name}": chưa chọn ĐVT tính.` });
-      }
-      const canonO = buildCanon();
-      const availO = khoAvailability(wh);
-      const heldMapO = await khoHeldQtyMap(); /* giữ tạm cân trừ khỏi khả dụng */
-      const needO = new Map();
-      for (const l of linesIn) {
-        const q = Number(l.qty) || 0;
-        if (!(q > 0)) continue;
-        const rawCode = String(l.sampleCode || '').trim();
-        const k = entryKeyOf(wh, canonO.get(rawCode) || rawCode, l.name || '');
-        const cur = needO.get(k) || { qty: 0, name: l.name || '', unit: String(l.unit || '').trim() };
-        cur.qty = round3(cur.qty + q);
-        needO.set(k, cur);
-      }
-      const fmtQtyO = n => round3(n).toLocaleString('vi-VN');
-      for (const [k, n] of needO) {
-        const have = availO.get(k) || { stock: 0, actual: 0 };
-        const held = heldMapO.get(k) || 0;
-        const available = round3(have.actual - held);
-        if (n.qty > available + 1e-9) return send(res, 400, { error: `Vượt tồn, báo quản lí. "${n.name}"${n.unit ? ' (' + n.unit + ')' : ''} tại kho đang chọn chỉ còn khả dụng ${fmtQtyO(available)} (tồn sổ ${fmtQtyO(have.stock)}${held ? ', đang giữ tạm cân ' + fmtQtyO(held) : ''}), phiếu xuất cần ${fmtQtyO(n.qty)}.` });
-      }
-      for (const l of linesIn) rows.push([code, wh, String(b.exportType || ''), String(b.recipient || ''), dt, l.name || '', l.sampleCode || '', Number(l.qty) || 0, l.unit || '', String(b.note || l.note || ''), user.name, '', '', '', photoCell]);
-    } else if (type === 'check') {
-      /* 22/12: kiểm nhiều dòng + kho + ĐVT + ảnh + ghi chú; lưu CHỜ
-         DUYỆT (Kế toán/Giám đốc/Admin), KHÔNG đổi tồn lúc lưu.
-         Chênh lệch = đếm − tồn sổ lưu theo từng dòng. */
-      const ledgerForUnit = computeLedger();
-      for (const l of linesIn) {
-        if (!String(l.name || '').trim()) return send(res, 400, { error: 'Phiếu kiểm có dòng chưa chọn sản phẩm.' });
-        const countedRaw = l.counted != null && l.counted !== '' ? l.counted : (l.qty != null && l.qty !== '' ? l.qty : l.count);
-        if (countedRaw == null || countedRaw === '' || !(Number(countedRaw) >= 0)) return send(res, 400, { error: `Dòng "${l.name}": số đếm thực tế chưa đúng.` });
-        l._counted = Number(countedRaw);
-        let unit = String(l.unit || '').trim();
-        if (!unit) {
-          const hit = ledgerForUnit.find(e => e.warehouse === wh && normProdName(e.name) === normProdName(l.name));
-          unit = (hit && hit.unit) || '';
-        }
-        if (!unit) return send(res, 400, { error: `Dòng "${l.name}": chưa chọn ĐVT.` });
-        l._unit = unit;
-      }
-      for (const l of linesIn) {
-        const ss = ledgerBalanceOf(wh, l.sampleCode || '', l.name || ''), c = l._counted, v = round3(c - ss);
-        rows.push([code, wh, dt, l.sampleCode || '', l.name || '', ss, c, v, String(b.note || l.note || ''), user.name,
-          'Chờ duyệt kiểm', '', l._unit, photoCell, 'pending', '', '', '', String(b.supplier || '').trim()]);
-      }
-    } else if (type === 'process') {
-      /* PHIẾU CHẾ BIẾN MÔ HÌNH 2 — KIỂM SOÁT NGUYÊN LIỆU (v1.291126.47,
-         đặc tả đã duyệt 01/12): 1 phiếu = 1 CÔNG ĐOẠN; nguyên liệu vào ghi
-         theo TỪNG LẦN CÂN (app cộng tổng); đầu ra tường minh THÀNH PHẨM /
-         DƯ / HỦY (bỏ hẳn "Dùng được" tự khai); hủy > 0 bắt buộc LÝ DO + ẢNH
-         bằng chứng đã tải qua /api/kho/photo; đổi ĐVT được (chai → hộp)
-         kèm TỶ LỆ QUY ĐỔI thực tế + đối chiếu ĐỊNH MỨC (chỉ báo lệch,
-         không chặn). Các chốt chặn cứng phía server:
-         (a) SL vào (gộp dòng trùng sản phẩm) ≤ TỒN THỰC TẾ tại kho — đặc
-             tả 3.5 (bản .46 chặn theo tồn sổ; .47 đổi cơ số theo chốt mới,
-             lỗi kèm cả tồn thực tế + tồn sổ);
-         (b) cùng ĐVT vào/ra: Thành phẩm + Dư + Hủy ≤ Vào — đặc tả 3.4,
-             hao hụt không bao giờ âm;
-         (c) mốc "sau công đoạn" (tùy chọn — 3.1) phải nằm trong [0, Vào].
-         Định danh sản phẩm khớp đúng sổ kho: kho + mã đã chuẩn hoá + tên
-         đã chuẩn hoá. Vi phạm → 400 kèm số, KHÔNG ghi dòng nào xuống Sheet. */
-      const stage = String(b.stage || '').trim();
-      if (!stage) return send(res, 400, { error: 'Phiếu chế biến phải chọn công đoạn (1 phiếu = 1 công đoạn).' });
-      const stages = state.khoStages || KHO_DEFAULT_STAGES;
-      if (stages.length && !stages.some(s => s.toLowerCase() === stage.toLowerCase())) return send(res, 400, { error: `Công đoạn "${stage}" không có trong danh mục công đoạn. Chọn lại từ danh mục (Admin quản trong Cài đặt Kho).` });
-      const fmtQtyP = n => round3(n).toLocaleString('vi-VN');
-      const cleanWeighings = w => (Array.isArray(w) ? w : [])
-        .map(x => ({ q: round3(Number(x && (x.q != null ? x.q : x.qty)) || 0), b: Math.max(0, Math.floor(Number(x && x.b) || 0)) }))
-        .filter(x => x.q > 0);
-      const lines = linesIn.map((l, idx) => {
-        const wIn = cleanWeighings(l.weighings || l.inputWeighings);
-        const wFin = cleanWeighings(l.finishedWeighings);
-        const iq = wIn.length ? round3(wIn.reduce((a, x) => a + x.q, 0)) : (Number(l.inputQty) || 0);
-        const fq = wFin.length ? round3(wFin.reduce((a, x) => a + x.q, 0)) : (Number(l.finishedQty != null ? l.finishedQty : l.posQty) || 0);
-        return {
-          idx, name: String(l.name || ''), sampleCode: String(l.sampleCode || ''),
-          inputQty: iq, inputUnit: String(l.inputUnit || '').trim(), weighings: wIn,
-          afterStageQty: (l.afterStageQty === '' || l.afterStageQty == null) ? null : Number(l.afterStageQty),
-          finishedSku: String(l.finishedSku || ''), finishedName: String(l.finishedName || ''),
-          finishedQty: fq, finishedUnit: String(l.finishedUnit || '').trim(), finishedWeighings: wFin,
-          leftover: Number(l.leftover) || 0, discard: Number(l.discard) || 0,
-          inQtyConv: Number(l.inQtyConv) > 0 ? round3(Number(l.inQtyConv)) : null,
-          discardReason: String(l.discardReason || l.reason || '').trim(),
-          discardPhotoFileId: String(l.discardPhotoFileId || '').trim(), discardPhotoUrl: String(l.discardPhotoUrl || '').trim()
-        };
-      });
-      for (const l of lines) {
-        if (!l.name) return send(res, 400, { error: `Dòng ${l.idx + 1}: chưa chọn nguyên liệu.` });
-        if (!(l.inputQty > 0)) return send(res, 400, { error: `Dòng ${l.idx + 1} ("${l.name}"): chưa nhập lượng nguyên liệu vào (theo các lần cân).` });
-        if (l.leftover < 0 || l.discard < 0 || l.finishedQty < 0) return send(res, 400, { error: `Dòng ${l.idx + 1} ("${l.name}"): số lượng đầu ra không được âm.` });
-        if (l.finishedQty > 0 && !l.finishedName) return send(res, 400, { error: `Dòng ${l.idx + 1} ("${l.name}"): có SL thành phẩm nhưng chưa chọn thành phẩm từ danh mục.` });
-        if (l.afterStageQty != null && !(l.afterStageQty >= 0 && l.afterStageQty <= l.inputQty + 1e-9)) return send(res, 400, { error: `Dòng ${l.idx + 1} ("${l.name}"): lượng sau công đoạn (${fmtQtyP(l.afterStageQty)}) phải nằm trong khoảng 0 – lượng vào (${fmtQtyP(l.inputQty)}).` });
-        if (l.discard > 0) {
-          if (!l.discardReason) return send(res, 400, { error: `Dòng ${l.idx + 1} ("${l.name}"): có hàng hủy (${fmtQtyP(l.discard)}) — bắt buộc ghi LÝ DO hủy.` });
-          const photoOk = !!l.discardPhotoFileId && l.discardPhotoFileId.length <= 200 && /^https:\/\/(drive|docs)\.google\.com\//.test(l.discardPhotoUrl);
-          if (!photoOk) return send(res, 400, { error: `Dòng ${l.idx + 1} ("${l.name}"): có hàng hủy (${fmtQtyP(l.discard)}) — bắt buộc chụp ẢNH bằng chứng hủy (tải qua nút ảnh trên dòng phiếu).` });
-        }
-        /* (b) .84: chặn đầu ra vượt đầu vào CHỈ khi cùng ĐVT, hoặc khác
-           ĐVT nhưng đã khai lượng vào quy đổi theo ĐVT chế biến
-           (inQtyConv). Khác ĐVT chưa khai quy đổi: thành phẩm bao
-           nhiêu cũng được (10 Kg → 200 Con), không so hai số khác
-           đơn vị, hao hụt để trống. */
-        const sameUnit = !l.finishedUnit || normUnit(l.inputUnit) === normUnit(l.finishedUnit);
-        const outSum = round3((l.finishedQty || 0) + l.leftover + l.discard);
-        const lossBase = sameUnit ? l.inputQty : l.inQtyConv;
-        if (lossBase != null && outSum > lossBase + 1e-9) return send(res, 400, { error: `Đầu ra vượt đầu vào: dòng ${l.idx + 1} ("${l.name}") — Thành phẩm ${fmtQtyP(l.finishedQty)} + Dư ${fmtQtyP(l.leftover)} + Hủy ${fmtQtyP(l.discard)} = ${fmtQtyP(outSum)} ${l.finishedUnit || ''}, vượt lượng vào ${fmtQtyP(lossBase)} ${sameUnit ? (l.inputUnit || '') : (l.finishedUnit || '')} đúng ${fmtQtyP(round3(outSum - lossBase))}. Kiểm tra lại số đã cân/đếm.` });
-        l.sameUnit = sameUnit;
-        l.lossBase = lossBase;
-      }
-      /* .83: chặn vượt tồn kho chính thay bằng chặn tiêu hao vượt tồn dở dang của phiếu xuất (khối srcOut phía dưới). */
-      /* .83: PHIẾU XUẤT SANG CHẾ BIẾN LÀ ĐIỀU KIỆN TIÊN QUYẾT — không
-         có phiếu xuất còn tồn dở dang thì không tạo được phiếu chế biến. */
-      const srcOut = String(b.srcOut || '').trim();
-      if (!srcOut) return send(res, 400, { error: 'Chế biến bắt buộc có phiếu xuất kho sang chế biến trước. Hãy xuất nguyên liệu sang chế biến (phiếu Xuất, phân loại "Sang chế biến") rồi chọn mã phiếu xuất đó ở form chế biến.' });
-      const { slips: wipSlips, ctrl: procCfg } = procWipState();
-      const wip = wipSlips.find(x => x.code === srcOut);
-      if (!wip) return send(res, 400, { error: `Không tìm thấy phiếu xuất sang chế biến ${srcOut} còn hiệu lực. Kiểm tra lại mã phiếu xuất (phiếu Xuất phân loại "Sang chế biến").` });
-      if (wip.warehouse && wh && wip.warehouse !== wh) return send(res, 400, { error: `Phiếu xuất ${srcOut} thuộc kho "${wip.warehouse}", không khớp kho đang chọn "${wh}".` });
-      const consumeNeed = new Map();
-      for (const l of lines) {
-        const raw = linesIn[l.idx] || {};
-        const cur = wip.lines.find(x => procKeyOf(x.sampleCode, x.name) === procKeyOf(l.sampleCode, l.name));
-        if (!cur) return send(res, 400, { error: `Dòng ${l.idx + 1} ("${l.name}"): nguyên liệu này không có trong phiếu xuất ${srcOut}. Một mẻ chỉ tiêu hao nguyên liệu của phiếu xuất đã chọn.` });
-        l.exportUnit = cur.unit;
-        /* Tiêu hao tồn dở dang theo ĐVT xuất: client gửi consumeExport;
-           không gửi mà cùng ĐVT thì lấy lượng vào; khác ĐVT bắt buộc
-           khai số tiêu hao + hệ số quy đổi của mẻ được lưu lại. */
-        let consume = Number(raw.consumeExport) || 0;
-        if (!(consume > 0)) {
-          if (normUnit(l.inputUnit) === normUnit(cur.unit)) consume = l.inputQty;
-          else return send(res, 400, { error: `Dòng ${l.idx + 1} ("${l.name}"): ĐVT chế biến (${l.inputUnit || '?'}) khác ĐVT xuất (${cur.unit}) — phải nhập số tiêu hao theo ĐVT xuất để app lưu hệ số quy đổi của mẻ.` });
-        }
-        l.consumeGross = round3(consume);
-        l.convFactor = l.consumeGross > 0 ? +(l.inputQty / l.consumeGross).toFixed(6) : 1;
-        /* .84: hệ số ĐVT thành phẩm trên 1 ĐVT xuất — cùng ĐVT dùng
-           convFactor; khác ĐVT lấy lượng vào quy đổi (inQtyConv) chia
-           tiêu hao xuất; chưa khai quy đổi → null (không quy đổi bừa). */
-        l.finConvFactor = l.sameUnit ? l.convFactor
-          : (l.inQtyConv != null && l.consumeGross > 0 ? +(l.inQtyConv / l.consumeGross).toFixed(6) : null);
-        /* Dư ở lại tồn dở dang: trừ phần dư quy về ĐVT xuất khỏi tiêu
-           hao ròng (dư theo ĐVT thành phẩm nên chia finConvFactor). */
-        l.consumeExport = round3(l.consumeGross - (l.finConvFactor > 0 ? l.leftover / l.finConvFactor : 0));
-        if (l.consumeExport < -1e-9) return send(res, 400, { error: `Dòng ${l.idx + 1} ("${l.name}"): phần dư vượt lượng tiêu hao của mẻ.` });
-        l.unitCost = Number(raw.unitCost) > 0 ? Number(raw.unitCost) : null;
-        l.costTotal = l.unitCost != null ? Math.round(l.unitCost * l.consumeGross) : null;
-        l.costPerFinished = l.costTotal != null && l.finishedQty > 0 ? Math.round(l.costTotal / l.finishedQty) : null;
-        const k = procKeyOf(l.sampleCode, l.name);
-        const agg = consumeNeed.get(k) || { qty: 0, cur };
-        agg.qty = round3(agg.qty + l.consumeExport);
-        consumeNeed.set(k, agg);
-        /* Định mức hao hụt: chưa đặt = chưa gắn cờ. Vượt định mức bắt
-           buộc lí do, phiếu vẫn chốt tồn thành phẩm kèm cờ chờ duyệt
-           (không tắc vận hành). */
-        const lossPct = l.lossBase != null && l.lossBase > 0 ? +(((l.lossBase - l.finishedQty - l.leftover - l.discard) / l.lossBase) * 100).toFixed(1) : null;
-        const std = procCfg.lossStandards.find(x =>
-          (!x.stage || x.stage.toLowerCase() === stage.toLowerCase()) &&
-          (!x.productName && !x.productCode || procKeyOf(x.productCode, x.productName) === k));
-        l.lossStdPct = std ? std.maxLossPct : null;
-        l.lossFlag = !!(std && lossPct != null && lossPct > std.maxLossPct + 1e-9);
-        l.lossReason = String(raw.lossReason || b.lossReason || '').trim();
-        if (l.lossFlag && !l.lossReason) return send(res, 400, { error: `Dòng ${l.idx + 1} ("${l.name}"): hao hụt ${lossPct}% vượt định mức ${std.maxLossPct}% — bắt buộc ghi lí do hao hụt, phiếu sẽ gắn cờ chờ quản lí duyệt.` });
-      }
-      for (const { qty, cur } of consumeNeed.values()) {
-        if (qty > cur.remaining + 1e-9) return send(res, 400, { error: `Tiêu hao vượt tồn dở dang: "${cur.name}" phiếu xuất ${srcOut} chỉ còn ${fmtQtyP(cur.remaining)} ${cur.unit}, mẻ này cần ${fmtQtyP(qty)} ${cur.unit}. Giảm lượng chế biến hoặc xuất thêm phiếu mới.` });
-      }
-      const prevSlip = String(b.prevSlip || '').trim();
-      for (const l of lines) {
-        const std = l.finishedQty > 0 ? findConvStandard(state.khoStandards || [], l) : null;
-        const ratio = l.inputQty > 0 && l.finishedQty > 0 ? +(l.finishedQty / l.inputQty).toFixed(4) : null;
-        const loss = l.lossBase != null ? round3(l.lossBase - l.finishedQty - l.leftover - l.discard) : null;
-        /* Cột 9 "Dùng được" của bố cục cũ: ghi số SUY RA (thành phẩm cùng
-           ĐVT + dư) để các công cụ đọc cũ không tính hao hụt âm cho phiếu
-           mới; app .47 đọc theo các cột mô hình 2, không dùng cột này. */
-        const usableDerived = round3(l.sameUnit ? l.finishedQty + l.leftover : 0);
-        const ext = { v: 2, photos: parseSlipPhotos(photoCell), wIn: l.weighings, wFin: l.finishedWeighings, prev: prevSlip, ratio, std: std ? std.ratio : null, srcOut, consumeExport: l.consumeExport, consumeGross: l.consumeGross, exportUnit: l.exportUnit, convFactor: l.convFactor, inQtyConv: l.inQtyConv, finConvFactor: l.finConvFactor, unitCost: l.unitCost, costTotal: l.costTotal, costPerFinished: l.costPerFinished, lossStdPct: l.lossStdPct, lossFlag: l.lossFlag, lossReason: l.lossReason };
-        rows.push([
-          code, wh, dt, l.sampleCode || '', l.name || '', l.inputQty,
-          l.finishedSku || '', l.finishedName || '', l.finishedQty,
-          usableDerived, l.discard, loss == null ? '' : loss,
-          l.inputQty ? +(usableDerived / l.inputQty * 100).toFixed(1) : 0,
-          l.lossBase ? +(l.discard / l.lossBase * 100).toFixed(1) : 0,
-          loss == null || !l.lossBase ? '' : +(loss / l.lossBase * 100).toFixed(1),
-          String(b.note || ''), user.name, '',
-          stage, l.inputUnit, l.afterStageQty == null ? '' : l.afterStageQty, l.leftover,
-          l.finishedUnit, l.discardReason,
-          l.discardPhotoFileId ? `${l.discardPhotoFileId}|${l.discardPhotoUrl}` : '',
-          JSON.stringify(ext)
-        ]);
-      }
-    } else if (type === 'recon') {
-      /* Cột F "Nguồn đơn (POS)" + G "Sản phẩm (POS)": lấy từ bản ghi của chính mã đơn trong
-         tab DON_DA_NHAN (Sheet Kho, .73) — đơn không có trong tab thì để trống. Mỗi lượt
-         quét = 1 dòng (quét trùng được phép, client đã hỏi xác nhận). */
-      for (const l of linesIn) {
-        const c = String(l.code || '').trim(); if (!c) continue;
-        const rec = state.khoPosOrderById.get(c);
-        rows.push([code, wh, dt, user.name, c, rec ? (rec.source || '') : '', rec ? (rec.productsText || '') : '', 'Đã quét xuất kho', '']);
-      }
-      if (!rows.length) return send(res, 400, { error: 'Chưa quét đơn nào.' });
-    }
-    /* .95 (June chốt 04/12 06:35–06:36): MÃ PHIẾU TRÙNG — cảnh báo +
-       người nhập XÁC NHẬN mới tạo. Mã sinh theo giây: mã gốc đã có
-       phiếu giữ → KHÔNG ghi gì, trả 409 { codeCollision, baseCode,
-       proposedCode (hậu tố -2/-3… trống gần nhất), conflicting (phiếu
-       đang giữ mã gốc) }. Client hiện hộp xác nhận; người nhập đồng ý
-       thì gửi lại kèm confirmedCode — server kiểm tra LẠI mã đó còn
-       trống mới ghi (bị lấy mất trong lúc chờ → 409 vòng mới với hậu
-       tố tiếp theo). Mã xác nhận chỉ chấp nhận đúng mã gốc hoặc mã
-       gốc + hậu tố -<số>. */
-    {
-      const confirmedCode = String(b.confirmedCode || '').trim();
-      const collision409 = holder => send(res, 409, {
-        codeCollision: true, baseCode: code, proposedCode: slipCodeNextFree(code),
-        conflicting: { code: holder.code, creator: holder.creatorName || '', createdAt: holder.createdAt || '' }
-      });
-      if (confirmedCode) {
-        const escRe = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (confirmedCode !== code && !new RegExp('^' + escRe + '-\\d+$').test(confirmedCode)) {
-          return send(res, 400, { error: 'Mã phiếu xác nhận không hợp lệ — mã phải là mã gốc hoặc mã gốc kèm hậu tố -2, -3…' });
-        }
-        const holder = state.khoSlips.find(s => s.code === confirmedCode);
-        if (holder) return collision409(holder);
-        if (confirmedCode !== code) { code = confirmedCode; for (const r of rows) r[0] = code; }
-      } else {
-        const holder = state.khoSlips.find(s => s.code === code);
-        if (holder) return collision409(holder);
-      }
-    }
-    /* Chống trùng đồng thời cho phiếu nhập: khóa reqId ngay trước khi
-       ghi (kiểm lại phiếu đã có sau các bước chờ ở trên), gỡ khóa ở
-       cả đường thành công lẫn lỗi phía dưới. */
-    if (type === 'in' && inboundReqId) {
-      const dup2 = state.khoSlips.find(s => s.type === 'in' && s.clientRequestId === inboundReqId);
-      if (dup2) return send(res, 200, { ok: true, code: dup2.code, duplicate: true, source: khoPgActive() ? 'pg' : 'sheet' });
-      if (khoInboundInFlight.has(inboundReqId)) return send(res, 409, { error: 'Phiếu này đang được tạo — chờ vài giây rồi kiểm tra Lịch sử phiếu, không bấm tạo lại.' });
-      khoInboundInFlight.add(inboundReqId);
-    }
-    try {
-      /* .58: phiếu Nhập dùng cột [12] 'Mã sản phẩm' — bảo đảm ô tiêu đề
-         M1 có đúng tên cột trước khi ghi dòng đầu tiên mang mã (tab cũ
-         chưa có cột này). Best-effort: lỗi bước này không chặn tạo phiếu.
-         .65: chỉ kiểm tra 1 LẦN cho mỗi tiến trình (cờ khoInSkuHeaderOk)
-         — bản cũ đọc lại A1:M1 ở MỌI lần tạo phiếu nhập, thừa 1 vòng
-         Google cho mỗi phiếu; tiêu đề đã đúng thì không tự mất giữa
-         chừng, app khởi động lại sẽ kiểm tra lại. Cột bổ sung phiếu
-         nhập nhiều dòng [13–17] cũng gắn tiêu đề tại đây. */
-      if (type === 'in' && WRITABLE && !DRY_RUN && !khoInSkuHeaderOk) {
-        try {
-          const head = await apiValuesGet(connIds().kho, KHO_TABS.in, 'A1:R1');
-          const h = head[0] || [];
-          if (!head.length || String(h[12] || '').trim() !== 'Mã sản phẩm') await apiValuesUpdate(connIds().kho, KHO_TABS.in, 'M1', [['Mã sản phẩm']], true);
-          const extraHead = ['Kg cả bì', 'Bì', 'Đơn giá', 'Thành tiền', 'Chi tiết nhập (JSON)'];
-          if (extraHead.some((label, i) => String(h[13 + i] || '').trim() !== label)) await apiValuesUpdate(connIds().kho, KHO_TABS.in, 'N1', [extraHead], true);
-          khoInSkuHeaderOk = true;
-        } catch (e) { console.error('Ghi tiêu đề cột bổ sung (NHẬP_HÀNG M1:R1) lỗi (bỏ qua):', e.message); }
-      }
-      await appendKhoRows(KHO_TABS[type], rows);
-      await loadKho();
-      stampSheetCache('kho'); // .81: vừa đọc lại sau ghi → đóng dấu đệm Kho
-      audit(req, user, 'Tạo phiếu kho: ' + ({ in: 'Nhập hàng', out: 'Xuất hàng', check: 'Kiểm kho', process: 'Chế biến / Sơ chế', recon: 'Đối soát đơn' }[type] || type), `Mã phiếu ${code} · ${rows.length} dòng · kho ${wh}`);
-      /* .71: phiếu NHẬP — kiểm ngay các dòng so với snapshot POS mới
-         nhất: sản phẩm chưa có trên POS → danh sách chờ + báo Kế
-         toán mở. Hàm tự nuốt lỗi, không chặn việc tạo phiếu. */
-      if (type === 'in') {
-        const created = state.khoSlips.find(s => s.code === code && s.type === 'in');
-        if (created) await posSyncCheckInboundSlip(created);
-      }
-      /* .94: kèm nguồn Kho HIỆU LỰC lúc ghi phiếu để client báo câu chữ
-         đúng nơi đã lưu (pg → "đã lưu vào cơ sở dữ liệu"; sheet → câu cũ
-         "đã ghi xuống Google Sheet") — giống khuôn nhãn động của Sale. */
-      const resp = { ok: true, code, source: khoPgActive() ? 'pg' : 'sheet',
-        status: { in: 'Đã nhập', out: 'Đã xuất', check: 'Chờ duyệt kiểm', process: 'Đã chế biến', recon: 'Đã đối soát' }[type] || '',
-        ...(type === 'check' ? { checkStatus: 'pending', approvalStatus: 'pending' } : {}) };
-      /* Chốt phiên ĐỐI SOÁT → tự trừ kho cho các đơn đã quét (processKhoReconDeduction).
-         Lỗi ở bước trừ kho KHÔNG làm hỏng việc chốt phiên: trả kèm tóm tắt để client báo lại. */
-      if (type === 'recon') {
-        try { resp.deduction = await processKhoReconDeduction(user, { code, warehouse: wh, lines: linesIn }); }
-        catch (e) { resp.deduction = { error: e.message || 'Không trừ kho tự động được.' }; }
-      }
-      if (inboundReqId) khoInboundInFlight.delete(inboundReqId);
-      return send(res, 200, resp);
-    } catch (e) {
-      if (inboundReqId) khoInboundInFlight.delete(inboundReqId);
-      return send(res, 400, { error: e.message });
-    }
+    return khoHandlers.khoApiKhoSlipsPostHandler({ DRY_RUN, KHO_DEFAULT_STAGES, KHO_DEFAULT_WAREHOUSE, KHO_TABS, WRITABLE, addKhoUnit, apiValuesGet, apiValuesUpdate, appendKhoRows, audit, buildCanon, cleanInboundLines, computeLedger, connIds, ensureRequiredKhoUnits, entryKeyOf, findConvStandard, https, isAdmin, khoAvailability, khoHeldQtyMap, khoInSkuHeaderOk, khoInboundInFlight, khoPgActive, khoPosCatalogBlock, khoWriteGuardError, ledgerBalanceOf, loadKho, needAct, normProdName, normUnit, normUnitKey, nowFull, parseSlipPhotos, posSyncCheckInboundSlip, procKeyOf, procWipState, processKhoReconDeduction, readBody, requireWritable, resolveSkuForLine, round3, send, slipCode, slipCodeNextFree, slipPhotoCell, stampSheetCache, state, __set_khoInSkuHeaderOk: v => { khoInSkuHeaderOk = v; } }, { req, res, url, user, method, path: p });
   }
   /* .64 (June chốt 02/12 19:02): HỦY phiếu/dòng Kho thay XOÁ CỨNG.
      Body: { code, lineNo? (bỏ trống = hủy CẢ PHIẾU), reason (BẮT BUỘC) }.
@@ -29784,116 +25684,10 @@ async function adminRevFlows(tk) {
      điều chỉnh tồn (phát lại sổ cộng chênh lệch đã lưu theo dòng);
      từ chối bắt buộc lý do, tồn không đổi. */
   if (p === '/api/kho/slips/kiem-approve' && method === 'POST') {
-    if (!needUser(req, res)) return;
-    if (!canKhoApproveU(user)) return send(res, 403, { error: 'Chỉ Kế toán/Giám đốc/Admin mới duyệt phiếu kiểm kho được.' });
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    { const gErr = await khoWriteGuardError(); if (gErr) return send(res, 400, { error: gErr }); }
-    const b = await readBody(req);
-    const code = String(b.code || '').trim();
-    const approve = b.approve === true || b.approve === 'true' || b.decision === 'approved' || b.action === 'approve';
-    const reject = b.approve === false || b.approve === 'false' || b.decision === 'rejected' || b.action === 'reject';
-    const reason = String(b.reason || b.note || '').trim().slice(0, 1000);
-    if (!code) return send(res, 400, { error: 'Thiếu mã phiếu kiểm.' });
-    if (!approve && !reject) return send(res, 400, { error: 'Thiếu quyết định duyệt/từ chối (approve: true/false).' });
-    if (reject && !reason) return send(res, 400, { error: 'Từ chối phiếu kiểm bắt buộc ghi lý do.' });
-    await refreshKho(false);
-    const slip = state.khoSlips.find(s => s.code === code && s.type === 'check');
-    if (!slip) return send(res, 404, { error: 'Không tìm thấy phiếu kiểm ' + code + '.' });
-    if (!slip.checkStatus) return send(res, 400, { error: 'Phiếu kiểm này là phiếu cũ, không ở trạng thái chờ duyệt.' });
-    if (slip.checkStatus !== 'pending') return send(res, 409, { error: 'Phiếu kiểm này đã được xử lí rồi (' + slip.checkStatus + ').' });
-    const status = approve ? 'approved' : 'rejected';
-    const statusText = approve ? 'Đã kiểm – đã điều chỉnh tồn' : 'Đã kiểm – không điều chỉnh';
-    const at = nowFull();
-    try {
-      if (khoPgActive()) {
-        await dbEnsureKhoSchema();
-        const upd = await dbQuery(
-          `UPDATE kho_slip_lines SET cells =
-             jsonb_set(jsonb_set(jsonb_set(jsonb_set(jsonb_set(cells,
-               '{10}', to_jsonb($2::text)), '{14}', to_jsonb($3::text)),
-               '{15}', to_jsonb($4::text)), '{16}', to_jsonb($5::text)),
-               '{17}', to_jsonb($6::text)),
-             data = COALESCE(data, '{}'::jsonb) || jsonb_build_object('checkStatus', $3::text, 'decidedBy', $4::text, 'decidedAt', $5::text, 'rejectReason', $6::text)
-           WHERE slip_id = (SELECT id FROM kho_slips WHERE code = $1 AND type = 'check')`,
-          [code, statusText, status, user.name, at, reject ? reason : ''], 'kho');
-        if (!upd.rowCount) return send(res, 404, { error: 'Không tìm thấy dòng phiếu kiểm trong Neon Kho.' });
-      } else {
-        for (const ref of slip.rowRefs || []) {
-          await apiValuesUpdate(connIds().kho, KHO_TABS.check, 'K' + ref.row, [[statusText]], true);
-          await apiValuesUpdate(connIds().kho, KHO_TABS.check, 'O' + ref.row, [[status, user.name, at, reject ? reason : '']], true);
-        }
-      }
-    } catch (e) { return send(res, 400, { error: 'Chưa lưu được quyết định duyệt kiểm: ' + e.message }); }
-    await loadKho(); stampSheetCache('kho');
-    audit(req, user, approve ? 'Duyệt phiếu kiểm kho — điều chỉnh tồn' : 'Từ chối phiếu kiểm kho',
-      `Phiếu ${code} · kho ${slip.warehouse || ''} · ${(slip.lines || []).map(l => l.name + ' chênh ' + (l.variance > 0 ? '+' : '') + l.variance + (l.unit ? ' ' + l.unit : '')).join(', ')}${reject ? ' · lý do: ' + reason : ''}`);
-    try {
-      await insertNotifications([[nowVi(), user.name, slip.creatorName,
-        approve ? `Phiếu kiểm ${code} đã được DUYỆT, tồn đã điều chỉnh theo chênh lệch. Người duyệt: ${user.name}.`
-                : `Phiếu kiểm ${code} bị TỪ CHỐI, tồn không đổi. Lý do: ${reason}. Người xử lí: ${user.name}.`, '']]);
-      await loadMessages();
-    } catch (e) { console.error('Báo duyệt kiểm lỗi:', e.message); }
-    return send(res, 200, { ok: true, code, checkStatus: status, approvalStatus: status, status: statusText,
-      decidedBy: user.name, decidedAt: at, rejectReason: reject ? reason : '',
-      lines: (slip.lines || []).map(l => ({ name: l.name, sampleCode: l.sampleCode || '', unit: l.unit || '', counted: l.counted, systemStock: l.systemStock, variance: l.variance, delta: approve ? l.variance : 0 })) });
+    return khoHandlers.khoApiKhoSlipsKiemApprovePostHandler({ KHO_TABS, apiValuesUpdate, audit, canKhoApproveU, connIds, dbEnsureKhoSchema, dbQuery, insertNotifications, khoPgActive, khoWriteGuardError, loadKho, loadMessages, needUser, nowFull, nowVi, readBody, refreshKho, requireWritable, send, stampSheetCache, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/slips/void' && method === 'POST') {
-    const b = await readBody(req);
-    const code = String(b.code || '').trim();
-    const reason = String(b.reason || '').trim();
-    if (!code) return send(res, 400, { error: 'Thiếu mã phiếu cần hủy.' });
-    if (!reason) return send(res, 400, { error: 'Phải nhập LÝ DO hủy.' });
-    /* .65: chốt đọc Sheet Kho TRƯỚC khi tra phiếu — guard có thể nạp lại
-       loadKho làm mới state.khoSlips, tra phiếu phải lấy bản mới nhất. */
-    { const gErr = await khoWriteGuardError(); if (gErr) return send(res, 400, { error: gErr }); }
-    const slip = state.khoSlips.find(s => s.code === code);
-    if (!slip) return send(res, 404, { error: 'Không tìm thấy phiếu ' + code + '.' });
-    if (!['in', 'out', 'check', 'process'].includes(slip.type)) return send(res, 400, { error: 'Phiếu đối soát không hủy theo dòng được — hãy xử lý ở màn Đối soát.' });
-    const feat = { in: 'kho-inbound', out: 'kho-outbound', check: 'kho-stocktake', process: 'kho-processing' }[slip.type];
-    /* v2.201226.79 June: có chức năng xóa phiếu nhập/xuất, bắt buộc
-       lý do ở trên. Xóa mềm giữ vết/audit, không xóa cứng. Kho có
-       quyền thao tác nhập/xuất tương ứng được xóa; kiểm/chế biến
-       vẫn chỉ Admin để không mở rộng ngoài yêu cầu. */
-    if (!isAdmin(user)
-        && !(['in', 'out'].includes(slip.type)
-          && user.dept === 'kho' && canAct(user, feat))) {
-      return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xóa phiếu này.' });
-    }
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    let targets;
-    if (b.lineNo !== undefined && b.lineNo !== null && b.lineNo !== '') {
-      const n = Number(b.lineNo);
-      if (!Number.isInteger(n) || n < 1 || n > (slip.lines || []).length) return send(res, 400, { error: 'Số thứ tự dòng cần hủy không hợp lệ.' });
-      targets = [n];
-    } else {
-      targets = (slip.lines || []).map((_, i) => i + 1);
-    }
-    /* .83: phiếu xuất sang chế biến đã bị tiêu hao thì KHÔNG hủy/sửa
-       trực tiếp — điều chỉnh bằng phiếu điều chỉnh có duyệt. */
-    if (slip.type === 'out' && String(slip.exportType || '').trim() === 'Sang chế biến') {
-      const consumed = state.khoSlips.some(ps => ps.type === 'process' && !ps.voidAll && (ps.lines || []).some(pl => !pl.voided && pl.srcOut === slip.code));
-      if (consumed) return send(res, 400, { error: `Phiếu xuất ${code} đã được chế biến tiêu hao — không hủy trực tiếp được. Hãy tạo phiếu điều chỉnh tồn dở dang (màn Số liệu chế biến) để quản lí duyệt.` });
-    }
-    const todo = targets.filter(n => !(slip.lines[n - 1] || {}).voided);
-    if (!todo.length) return send(res, 400, { error: targets.length === 1 ? 'Dòng này đã hủy rồi.' : 'Cả phiếu này đã hủy rồi.' });
-    const at = nowFull();
-    const rows = todo.map(n => [slip.code, n, String((slip.lines[n - 1] || {}).name || ''), reason, user.name, at]);
-    try {
-      await ensureKhoVoidTab();
-      await insertRowsTop(connIds().kho, KHO_VOID_TAB, rows, true);
-      await loadKho();
-      stampSheetCache('kho'); // .81: vừa đọc lại sau ghi → đóng dấu đệm Kho
-    } catch (e) { return send(res, 400, { error: e.message }); }
-    /* .84 bổ sung: chế độ pg → GƯƠNG bản đầy đủ của phiếu hủy xuống
-       Sheet PHIẾU_HỦY. Đây là bước PHỤ sau khi Postgres đã ghi xong:
-       Sheet lỗi thì thao tác hủy VẪN thành công — dòng hủy nằm ở trạng
-       thái chưa-gương (sheet_mirrored_at rỗng) chờ quét bù. */
-    let mirror = null;
-    if (khoPgActive()) mirror = await mirrorPendingKhoVoids('sau khi hủy phiếu');
-    const typeLabel = { in: 'Nhập hàng', out: 'Xuất hàng', check: 'Kiểm kho', process: 'Chế biến / Sơ chế' }[slip.type];
-    const wholeSlip = targets.length === (slip.lines || []).length;
-    audit(req, user, 'Xóa phiếu kho (hủy mềm): ' + typeLabel, `Mã phiếu ${code} · ${wholeSlip ? 'hủy cả phiếu' : 'hủy dòng ' + todo.join(', ')} (${todo.length} dòng) · Lý do: ${reason}${mirror ? (mirror.pending === 0 ? ' · Đã gương xuống Sheet PHIẾU_HỦY' : ` · CHƯA gương được xuống Sheet (còn ${mirror.pending} dòng chờ quét bù)`) : ''}`);
-    return send(res, 200, { ok: true, code, voidedLines: todo, ...(mirror ? { sheetMirrored: mirror.pending === 0, sheetMirrorPending: mirror.pending } : {}) });
+    return khoHandlers.khoApiKhoSlipsVoidPostHandler({ KHO_VOID_TAB, audit, canAct, connIds, ensureKhoVoidTab, insertRowsTop, isAdmin, khoPgActive, khoWriteGuardError, loadKho, mirrorPendingKhoVoids, nowFull, readBody, requireWritable, send, stampSheetCache, state }, { req, res, url, user, method, path: p });
   }
   /* .68 (June chốt 03/12 11:32): KẾ TOÁN XÁC NHẬN PHIẾU NHẬP ĐÃ NHẬP
      KHO TRÊN POS. Body: { code, action: 'confirm' | 'unconfirm' }.
@@ -29905,84 +25699,25 @@ async function adminRevFlows(tk) {
      không áp luật monitor-only; Kho và bộ phận khác → 403. Phiếu đã
      hủy toàn bộ (.64) không cho xác nhận (hàng không còn hiệu lực). */
   if (p === '/api/kho/slips/pos-confirm' && method === 'POST') {
-    const b = await readBody(req);
-    const code = String(b.code || '').trim();
-    const action = String(b.action || '').trim();
-    if (!code) return send(res, 400, { error: 'Thiếu mã phiếu cần xác nhận.' });
-    if (!['confirm', 'unconfirm'].includes(action)) return send(res, 400, { error: 'Hành động không hợp lệ (chỉ confirm / unconfirm).' });
-    if (!isAdmin(user) && !(user.dept === 'ketoan' && canAct(user, 'kho-pos-confirm'))) {
-      return send(res, 403, { error: 'Chỉ Kế toán và Admin mới xác nhận nhập POS được.' });
-    }
-    /* .65: chốt đọc Sheet Kho trước khi tra phiếu (như void) — trạng
-       thái xác nhận phải tính trên dữ liệu mới nhất. */
-    { const gErr = await khoWriteGuardError(); if (gErr) return send(res, 400, { error: gErr }); }
-    const slip = state.khoSlips.find(s => s.code === code);
-    if (!slip) return send(res, 404, { error: 'Không tìm thấy phiếu ' + code + '.' });
-    if (slip.type !== 'in') return send(res, 400, { error: 'Chỉ phiếu NHẬP mới xác nhận nhập POS được.' });
-    if (slip.voidAll) return send(res, 400, { error: 'Phiếu này đã HỦY toàn bộ — không còn hiệu lực để xác nhận nhập POS.' });
-    const cur = state.khoPosConfirms.get(code);
-    const confirmed = !!(cur && cur.confirmed);
-    if (action === 'confirm' && confirmed) return send(res, 400, { error: `Phiếu ${code} đã được ${cur.by || 'Kế toán'} xác nhận nhập POS lúc ${cur.at || ''} rồi.` });
-    if (action === 'unconfirm' && !confirmed) return send(res, 400, { error: `Phiếu ${code} chưa được xác nhận nhập POS nên không bỏ xác nhận được.` });
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    const at = nowFull();
-    try {
-      await ensureKhoPosConfirmTab();
-      await insertRowsTop(connIds().kho, KHO_POS_CONFIRM_TAB, [[code, action === 'confirm' ? 'Xác nhận' : 'Bỏ xác nhận', user.name, at]], true);
-      await loadKho();
-      stampSheetCache('kho'); // .81: vừa đọc lại sau ghi → đóng dấu đệm Kho
-    } catch (e) { return send(res, 400, { error: e.message }); }
-    audit(req, user, action === 'confirm' ? 'Kế toán xác nhận nhập POS' : 'Bỏ xác nhận nhập POS', `Phiếu nhập ${code} · kho ${slip.warehouse || ''} · ${slip.creatorName || ''} tạo ${slip.createdAt || ''}`);
-    return send(res, 200, { ok: true, code, confirmed: action === 'confirm' });
+    return khoHandlers.khoApiKhoSlipsPosConfirmPostHandler({ KHO_POS_CONFIRM_TAB, audit, canAct, connIds, ensureKhoPosConfirmTab, insertRowsTop, isAdmin, khoWriteGuardError, loadKho, nowFull, readBody, requireWritable, send, stampSheetCache, state }, { req, res, url, user, method, path: p });
   }
   /* .17: TRẠNG THÁI ĐỒNG BỘ POS — mọi tài khoản đã đăng nhập xem
      được độ mới dữ liệu (badge màn vận hành); tuyệt đối không lộ key.
      Chạy tay/cấu hình chỉ Admin hoặc Thao tác settings-connections. */
   if (p === '/api/pos-sync/status' && method === 'GET') {
-    return send(res, 200, posSyncPublicStatus());
+    return khoHandlers.khoApiPosSyncStatusGetHandler({ posSyncPublicStatus, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/pos-sync/run' && method === 'POST') {
-    if (!isAdmin(user) && !canAct(user, 'settings-connections')) return send(res, 403, { error: 'Chỉ Admin mới chạy đồng bộ POS thủ công được.' });
-    const b = await readBody(req);
-    const source = String(b.source || b.which || '');
-    if (!['stock', 'orders', 'full', 'all'].includes(source)) return send(res, 400, { error: 'Nguồn đồng bộ không hợp lệ (stock / orders / full / all).' });
-    const dateKey = String(b.date || '').trim();
-    if (dateKey && source !== 'orders') return send(res, 400, { error: 'Ngày lấy bù chỉ áp dụng cho nguồn đơn & số liệu ship.' });
-    if (dateKey) {
-      const dd = new Date(dateKey + 'T12:00:00Z');
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || isNaN(dd) || dd.toISOString().slice(0, 10) !== dateKey) return send(res, 400, { error: 'Ngày không hợp lệ — kiểm tra lại ngày đã chọn.' });
-      if (dateKey > todayKey()) return send(res, 400, { error: 'Không lấy được ngày ở tương lai — hãy chọn hôm nay hoặc một ngày đã qua.' });
-    }
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    try {
-      const r = source === 'all'
-        ? await runPosSyncAll({ source: 'tay', by: user.name })
-        : await runPosSyncSource(source, { source: 'tay', by: user.name, dateKey });
-      return send(res, 200, { ok: true, source, ...r, status: posSyncPublicStatus() });
-    } catch (e) {
-      return send(res, e.code === 'NO_KEY' ? 422 : 400, { error: e.message, status: posSyncPublicStatus() });
-    }
+    return khoHandlers.khoApiPosSyncRunPostHandler({ canAct, isAdmin, posSyncPublicStatus, readBody, requireWritable, runPosSyncAll, runPosSyncSource, send, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/pos-sync/config' && method === 'POST') {
-    if (!isAdmin(user) && !canAct(user, 'settings-connections')) return send(res, 403, { error: 'Chỉ Admin mới đổi cấu hình đồng bộ POS được.' });
-    const b = await readBody(req);
-    if (typeof b.autoEnabled !== 'boolean') return send(res, 400, { error: 'Thiếu trạng thái bật/tắt tự động.' });
-    const cfg = posSyncCfg();
-    cfg.autoEnabled = b.autoEnabled;
-    await posSyncSaveCfg(cfg);
-    audit(req, user, 'Đồng bộ POS — tự động', cfg.autoEnabled ? 'bật (tồn kho 4 giờ · đơn/ship 30 phút · chốt 7 ngày 21:45)' : 'tắt');
-    return send(res, 200, { ok: true, autoEnabled: cfg.autoEnabled, status: posSyncPublicStatus(cfg) });
+    return khoHandlers.khoApiPosSyncConfigPostHandler({ audit, canAct, isAdmin, posSyncCfg, posSyncPublicStatus, posSyncSaveCfg, readBody, send }, { req, res, url, user, method, path: p });
   }
   /* .69: ĐỒNG BỘ DỮ LIỆU POS — trạng thái cho panel ở Tổng quan kho.
      Trả hasKey + shopId + cấu hình giờ + last-run của 2 chức năng;
      TUYỆT ĐỐI không trả apiKey. */
   if (p === '/api/kho/pos-sync' && method === 'GET') {
-    if (!needFeature(req, res, 'kho-pos-sync')) return;
-    const cfg = posSyncCfg();
-    const pub = f => ({ time: f.time, enabled: f.enabled, lastRun: f.lastRun });
-    /* .71: kèm snapshot (mốc thời gian) + danh sách sản phẩm chờ Kế
-       toán mở trên POS để panel vẽ khối "Sản phẩm chờ mở trên POS". */
-    return send(res, 200, { hasKey: !!cfg.apiKey, shopId: cfg.shopId, stock: pub(cfg.stock), orders: pub(cfg.orders), snapshotAt: cfg.snapshot ? cfg.snapshot.at : '', pendingOpen: cfg.pendingOpen || [], posCatalog: khoPosCatalog(), khoLoadStats: state.khoLoadStats || null, catalogSource: 'Neon Kho', ...posSyncPublicStatus(cfg) });
+    return khoHandlers.khoApiKhoPosSyncGetHandler({ khoPosCatalog, needFeature, posSyncCfg, posSyncPublicStatus, send, state }, { req, res, url, user, method, path: p });
   }
   /* .70 (June chốt 03/12 15:34): kết nối POS đồng bộ nằm ở CÀI ĐẶT →
      BẢO MẬT — endpoint này cổng bằng Thao tác 'settings-security'
@@ -29992,23 +25727,7 @@ async function adminRevFlows(tk) {
      sai → 400. Key chỉ lưu CAI_DAT 'pos_sync'; NHAT_KY ghi shopId
      nhưng TUYỆT ĐỐI không ghi giá trị key. */
   if (p === '/api/kho/pos-sync/key' && method === 'POST') {
-    const u = needAct(req, res, 'settings-security'); if (!u) return;
-    const b = await readBody(req);
-    const apiKey = String(b.apiKey || '').trim();
-    const hasShop = b.shopId !== undefined && String(b.shopId).trim() !== '';
-    if (!apiKey && !hasShop) return send(res, 400, { error: 'Chưa nhập API key hoặc ID cửa hàng để lưu.' });
-    let shopId = null;
-    if (hasShop) {
-      const s = String(b.shopId).trim();
-      if (!/^\d+$/.test(s) || !(Number(s) > 0)) return send(res, 400, { error: 'ID cửa hàng không hợp lệ — phải là dãy số (ví dụ 20000801).' });
-      shopId = Number(s);
-    }
-    const cfg = posSyncCfg();
-    if (apiKey) cfg.apiKey = apiKey;
-    if (shopId !== null) cfg.shopId = shopId;
-    await posSyncSaveCfg(cfg);
-    audit(req, u, 'Cập nhật kết nối POS đồng bộ (Cài đặt → Bảo mật)', `Shop ${cfg.shopId}${apiKey ? ' · đã cập nhật API key' : ' · giữ nguyên API key'}`);
-    return send(res, 200, { ok: true, hasKey: !!cfg.apiKey, shopId: cfg.shopId });
+    return khoHandlers.khoApiKhoPosSyncKeyPostHandler({ audit, needAct, posSyncCfg, posSyncSaveCfg, readBody, send }, { req, res, url, user, method, path: p });
   }
   /* .17: endpoint cấu hình cũ tương thích — giờ riêng từng nguồn đã
      bỏ, mọi thay đổi quy về công tắc tự động tổng. */
@@ -30023,71 +25742,16 @@ async function adminRevFlows(tk) {
      chuyển — tính trên BẢNG CHÍNH (ship nhà + chưa khớp + chưa gắn
      tên), panel đối tác ngoài tách riêng không gộp vào thẻ. */
   if (p === '/api/ship-stats' && method === 'GET') {
-    if (!needFeature(req, res, 'ship-stats')) return;
-    const range = shipStatsRange(url);
-    if (!range) return send(res, 400, { error: 'Khoảng ngày không hợp lệ (cần từ ngày ≤ đến ngày, dạng YYYY-MM-DD).' });
-    const cfg = posSyncCfg();
-    const sync = { hasKey: !!cfg.apiKey, shopId: cfg.shopId, lastRun: cfg.orders.lastRun || cfg.shipstats.lastRun, autoEnabled: cfg.autoEnabled !== false, status: posSyncPublicStatus(cfg) };
-    const zero = { success: 0, cancel: 0, ret: 0, partial: 0, failed: 0, total: 0, failRate: 0, cod: 0, prepaid: 0, shipFee: 0, partnerFee: 0, chenh: 0 };
-    const { buckets, partners } = await shipStatsClassified(range.from, range.to); /* .24: đệm phân loại dùng chung */
-    const pub = b => { const s = shipStatsSummarize(b); return { key: b.key, type: b.type, name: b.name, ...s }; };
-    const pubRows = buckets.map(pub);
-    const total = { ...zero };
-    for (const r of pubRows) for (const k of ['success', 'cancel', 'ret', 'partial', 'failed', 'total', 'cod', 'prepaid', 'shipFee', 'partnerFee', 'chenh']) total[k] += r[k] || 0;
-    total.failRate = total.total ? total.failed / total.total : 0;
-    return send(res, 200, {
-      ok: true, dbReady: true, from: range.from, to: range.to,
-      cards: { success: total.success, failed: total.failed, cod: total.cod, prepaid: total.prepaid, partnerFee: total.partnerFee },
-      rows: pubRows, total, partners: partners.map(pub), sync
-    });
+    return ketoanHandlers.ketoanApiShipStatsGetHandler({ needFeature, posSyncCfg, posSyncPublicStatus, send, shipStatsClassified, shipStatsRange, shipStatsSummarize }, { req, res, url, user, method, path: p });
   }
   /* Drill-down: danh sách đơn cấu thành 1 ô số của bảng/panel.
      bucket = key dòng (staff:<id> / unmatched / unnamed / partner:<tên>);
      kind = success / cancel / return / partial / failed / all. */
   if (p === '/api/ship-stats/orders' && method === 'GET') {
-    if (!needFeature(req, res, 'ship-stats')) return;
-    const range = shipStatsRange(url);
-    if (!range) return send(res, 400, { error: 'Khoảng ngày không hợp lệ (cần từ ngày ≤ đến ngày, dạng YYYY-MM-DD).' });
-    const bucketKey = String(url.searchParams.get('bucket') || '');
-    const kindQ = String(url.searchParams.get('kind') || 'all');
-    if (!['success', 'cancel', 'return', 'partial', 'failed', 'all'].includes(kindQ)) return send(res, 400, { error: 'Loại đơn không hợp lệ.' });
-    const { buckets, partners } = await shipStatsClassified(range.from, range.to); /* .24: dùng chung đệm với /api/ship-stats */
-    const bucket = [...buckets, ...partners].find(b => b.key === bucketKey);
-    if (!bucket) return send(res, 404, { error: 'Không tìm thấy dòng số liệu này trong khoảng ngày đã chọn.' });
-    const want = kindQ === 'return' ? 'ret' : kindQ;
-    const items = bucket.orders
-      .filter(x => want === 'all' || (want === 'failed' ? x.kind !== 'success' : x.kind === want))
-      .map(x => x.row)
-      .sort((a, b) => String(b.status_at).localeCompare(String(a.status_at)) || String(b.pos_order_id).localeCompare(String(a.pos_order_id)));
-    const total = items.length;
-    const orders = items.slice(0, 1000).map(r => ({
-      id: String(r.pos_order_id), shopId: Number(r.shop_id) || 0,
-      status: Number(r.status), statusLabel: POS_STATUS_LABELS[Number(r.status)] || String(r.status),
-      statusAt: String(r.status_at || ''), statDate: String(r.stat_date || ''), createdDate: String(r.created_date || ''), sourceName: String(r.source_name || ''),
-      cod: Number(r.cod) || 0, prepaid: Number(r.prepaid) || 0,
-      shipFee: Number(r.shipping_fee) || 0, partnerFee: Number(r.partner_fee) || 0,
-      shipName: String(r.ship_name || '').trim() || String(r.claimed_ship_name || '').trim(),
-      partnerName: String(r.partner_name || '')
-    }));
-    return send(res, 200, { ok: true, dbReady: true, bucket: { key: bucket.key, type: bucket.type, name: bucket.name }, kind: kindQ, orders, total, truncated: total > orders.length });
+    return ketoanHandlers.ketoanApiShipStatsOrdersGetHandler({ POS_STATUS_LABELS, needFeature, send, shipStatsClassified, shipStatsRange }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/event' && method === 'POST') {
-    if (!needUser(req, res)) return;
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    const b = await readBody(req);
-    const type = String(b.type || '').trim();
-    if (!['check-explain','check-approve','process-record','process-close','schedule'].includes(type)) return send(res, 400, { error: 'Loại sự kiện Kho không hợp lệ.' });
-    if ((type === 'check-approve' || type === 'process-close') && !isAdmin(user) && user.dept !== 'kho') return send(res, 403, { error: 'Chỉ Kho / Admin mới duyệt được.' });
-    const qty = b.qty == null || b.qty === '' ? null : Number(b.qty);
-    if (qty != null && (!Number.isFinite(qty) || qty < 0)) return send(res, 400, { error: 'Số lượng không hợp lệ.' });
-    if (type === 'process-record' && b.kind === 'discard' && qty > 0 && (!String(b.reason || '').trim() || !String(b.photoFileId || '').trim())) return send(res, 400, { error: 'Hàng hủy bắt buộc ảnh + lý do.' });
-    const ev = { id: 'ke' + Date.now().toString(36), type, kind: String(b.kind || ''), ref: String(b.ref || ''),
-      title: String(b.title || '').slice(0, 200), date: /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? String(b.date) : todayKey(),
-      qty, unit: String(b.unit || ''), note: String(b.note || b.reason || '').trim().slice(0, 1000),
-      photoFileId: String(b.photoFileId || ''), by: user.name, at: nowText() };
-    await appendKhoEvent(ev);
-    audit(req, user, 'Kho — ' + type, `${ev.ref} ${ev.title} ${ev.qty != null ? ev.qty + ' ' + ev.unit : ''} ${ev.note}`.trim());
-    return send(res, 200, { ok: true, event: ev, events: khoEvents() });
+    return khoHandlers.khoApiKhoEventPostHandler({ appendKhoEvent, audit, isAdmin, khoEvents, needUser, nowText, readBody, requireWritable, send, todayKey }, { req, res, url, user, method, path: p });
   }
       if (p === '/api/kho/calendar' && method === 'GET') {
     if (!needFeature(req, res, 'kho-calendar')) return;
@@ -30123,13 +25787,7 @@ async function adminRevFlows(tk) {
     return send(res, 200, { arrivals, events: khoEvents(), days, month, proposalDays }, { etag: true });
   }
   if (p === '/api/kho/arrivals/confirm' && method === 'POST') {
-    if (!needAct(req, res, 'kho-calendar')) return;
-    const b = await readBody(req);
-    const conf = khoArrivals();
-    conf[String(b.code || '')] = { confirmed: true, by: user.name, at: nowText() };
-    await saveKhoArrivals(conf);
-    audit(req, user, 'Xác nhận hàng về', `Phiếu nhập ${String(b.code || '')}`);
-    return send(res, 200, { ok: true });
+    return khoHandlers.khoApiKhoArrivalsConfirmPostHandler({ audit, khoArrivals, needAct, nowText, readBody, saveKhoArrivals, send }, { req, res, url, user, method, path: p });
   }
 
   /* ---- v3.10: YÊU CẦU CÂN HÀNG (June chốt 12/12/2026) ----
@@ -30138,773 +25796,82 @@ async function adminRevFlows(tk) {
      các thao tác vận hành chốt cứng theo bộ phận (Admin chỉ cài đặt/
      số liệu/gỡ-hoàn). Tên + giờ thao tác khóa theo tài khoản. */
   if (p === '/api/weigh' && method === 'GET') {
-    if (!needFeature(req, res, 'weigh')) return;
-    if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, requests: [], cfg: weighCfg(), speaker: weighSpeakerStatus(0) });
-    const range = weighRangeMs(url.searchParams.get('from'), url.searchParams.get('to'));
-    /* v2.201226.3: poll gửi rev đã có; revision chưa đổi thì trả
-       vài chục byte thay vì toàn bộ phiếu (giảm truyền Neon). */
-    const clientRev = Number(url.searchParams.get('rev'));
-    if (Number.isFinite(clientRev) && clientRev === weighRevision && clientRev > 0)
-      return send(res, 200, { ok: true, dbReady: true, unchanged: true, weighRev: weighRevision });
-    /* v99: cache dùng chung 3,5s + single-flight theo revision.
-       Nhiều Sale/Kho/Admin poll cùng lúc chỉ một lượt Neon; mọi ghi
-       cân qua weighTouch xóa cache ngay nên loa không chậm. */
-    const cacheKey = range ? range.fromMs+'-'+range.toMs : '7d';
-    let shared;
-    if (weighListCache.data && weighListCache.rev===weighRevision
-        && weighListCache.key===cacheKey && Date.now()-weighListCache.at<3500) {
-      shared = weighListCache.data;
-    } else if (weighListFlight && weighListFlight.key===cacheKey
-        && weighListFlight.rev===weighRevision) {
-      shared = await weighListFlight.promise;
-    } else {
-      const rev=weighRevision;
-      const promise=(async()=>{
-        await Promise.all([weighSweep(), refreshKho(false).catch(e => console.error('Nạp Kho kèm danh sách cân lỗi — vẫn trả phiếu cân từ Neon Kho:', e.message))]);
-        const [requests, counts, alertRows] = await Promise.all([
-          weighListRows(range), weighRangeCounts().catch(() => null),
-          weighUnackedAlert().catch(() => null)]);
-        const data={requests,counts,alertRows};
-        if(rev===weighRevision) weighListCache={at:Date.now(),rev,key:cacheKey,data};
-        return data;
-      })();
-      weighListFlight={key:cacheKey,rev,promise};
-      try{ shared=await promise; }
-      finally{ if(weighListFlight&&weighListFlight.promise===promise)weighListFlight=null; }
-    }
-    const {requests,counts,alertRows}=shared;
-    const unacked = alertRows ? alertRows.length : requests.filter(r => r.unacked).length;
-    /* v22 delta phiếu cân theo id phiếu: rev đổi không còn trả
-       toàn danh sách 7 ngày cho mọi máy poll. Client gửi kèm rev
-       hiện tại + weighSince=<token>; token khớp snapshot RAM thì
-       trả delta upsert/remove requests + counts/cfg/speaker đầy
-       đủ. unchanged giữ nguyên ở trên; lần đầu/token lệch →
-       đầy đủ như cũ. Bảng cân giữ nguyên Neon Kho. */
-    const weighSince = String(url.searchParams.get('weighSince') || '');
-    const weighToken = vtDeltaRemember('weigh', cacheKey, { requests }, r => r.id);
-    const weighDelta = weighSince
-      ? vtDeltaCompute('weigh', cacheKey, weighSince, { requests }, r => r.id) : null;
-    const weighBase = {
-      ok: true, dbReady: true, cfg: weighCfg(), counts, weighRev: weighRevision, weighSince: weighToken,
-      range: range ? { fromMs: range.fromMs, toMs: range.toMs } : null,
-      speaker: weighSpeakerStatus(unacked), unackedCount: unacked,
-      me: { id: user.id, name: user.name, dept: user.dept, admin: isAdmin(user) }
-    };
-    if (weighDelta) return send(res, 200, { ...weighBase, delta: true, deltaRequests: weighDelta.requests }, { etag: true });
-    return send(res, 200, { ...weighBase, requests }, { etag: true });
+    return khoHandlers.khoApiWeighGetHandler({ dbConfigured, isAdmin, needFeature, refreshKho, send, vtDeltaCompute, vtDeltaRemember, weighCfg, weighListRows, weighRangeCounts, weighRangeMs, weighRevision, weighSpeakerStatus, weighSweep, weighUnackedAlert }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh' && method === 'POST') {
-    if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale mới tạo phiếu yêu cầu cân.' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    const b = await readBody(req);
-    const linesIn = (Array.isArray(b.lines) ? b.lines : []).slice(0, 20)
-      .map(l => ({
-        name: dispProdName(l && l.name), code: String((l && l.code) || '').trim(),
-        sampleCode: String((l && l.sampleCode) || '').trim(),
-        warehouse: String((l && l.warehouse) || '').trim(), catalogUnit: String((l && (l.catalogUnit || l.unit)) || '').trim(),
-        saleNote: weighCleanNote(l && (l.saleNote != null ? l.saleNote : (l.note != null ? l.note : l.sale_note)))
-      })).filter(l => l.name);
-    if (!linesIn.length) return send(res, 400, { error: 'Chọn ít nhất 1 sản phẩm cần cân.' });
-    const badNote = linesIn.find(l => l.saleNote.length > WEIGH_NOTE_MAX);
-    if (badNote) return send(res, 400, { error: `Note cho Kho của ${badNote.name} tối đa ${WEIGH_NOTE_MAX} ký tự nhé.` });
-    /* v3.15: sản phẩm Sale chọn lấy từ kho làm nguồn duy nhất — máy
-       chủ đối chiếu danh mục kho thật (đã nhập/chế biến), ngoài kho
-       là chặn, tên/mã/kho/đơn vị danh mục lấy theo sổ kho. */
-    await refreshKho(false);
-    const catalog = computeLedger().filter(e => e.fromInbound || e.processIn > 0);
-    for (const l of linesIn) {
-      const hit = catalog.find(e => normProdName(e.name) === normProdName(l.name)
-        && (!l.warehouse || e.warehouse === l.warehouse) && (!l.code || String(e.code || '') === l.code))
-        || catalog.find(e => normProdName(e.name) === normProdName(l.name) && (!l.warehouse || e.warehouse === l.warehouse));
-      if (!hit) {
-        /* Tim phieu can gom ca danh muc POS da keo mot lan ve Neon
-           (pos_stock_snapshot) ke ca chua nhap so Kho — tao phieu
-           phai chap nhan dung nguon do, khong bat Sale chon duoc
-           roi bao khong co trong kho. Van doi chieu snapshot that,
-           khong nhan ten tu do. */
-        const snap = (state.posSyncStockItems || []).find(i =>
-          normProdName(productLabel(i, null)) === normProdName(l.name)
-          && (!l.code || [i.sku, i.sampleCode].includes(l.code))
-          && (!l.sampleCode || [i.sku, i.sampleCode].includes(l.sampleCode)))
-          || (state.posSyncStockItems || []).find(i =>
-            normProdName(productLabel(i, null)) === normProdName(l.name));
-        if (!snap) return send(res, 400, { error: `Sản phẩm "${l.name}" không có trong danh mục Neon Kho — chỉ chọn sản phẩm từ gợi ý nhé.` });
-        l.name = productLabel(snap, null); l.code = String(snap.sampleCode || snap.sku || '');
-        l.warehouse = l.warehouse || snap.warehouse || KHO_DEFAULT_WAREHOUSE;
-        l.catalogUnit = snap.unit || l.catalogUnit || '';
-        l.sampleCode = snap.sampleCode || weighSampleCandidate(l.sampleCode, l.name, l.code);
-        continue;
-      }
-      l.name = hit.name; l.code = String(hit.code || ''); l.warehouse = hit.warehouse || ''; l.catalogUnit = hit.unit || '';
-      /* v3.73: chốt mã mẫu từ danh mục POS lúc tạo phiếu (lưu bền);
-         mã Sale chọn chỉ nhận khi khớp danh mục thật. */
-      l.sampleCode = weighSampleCodeOf({ product_code: l.code, product_name: l.name, warehouse: l.warehouse })
-        || weighSampleCandidate(l.sampleCode, l.name, l.code);
-    }
-    await dbEnsureWeighSchema();
-    let code = slipCode('CAN');
-    const taken = (await dbQuery('SELECT id FROM weigh_requests WHERE code=$1', [code])).rows.length;
-    if (taken) { let n = 2; while ((await dbQuery('SELECT id FROM weigh_requests WHERE code=$1', [code + '-' + n])).rows.length) n++; code = code + '-' + n; }
-    const now = Date.now();
-    const ins = await dbQuery(
-      `INSERT INTO weigh_requests (code, sale_id, sale_name, pos_order_id, note, created_at_text, created_ms)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [code, user.id, user.name, String(b.posOrderId || '').trim(), String(b.note || '').trim().slice(0, 300), nowText(), now]);
-    const reqId = Number(ins.rows[0].id);
-    for (let i = 0; i < linesIn.length; i++) {
-      const l = linesIn[i];
-      await dbQuery(
-        `INSERT INTO weigh_lines (request_id, line_no, product_name, product_code, sample_code, warehouse, unit, catalog_unit, requested_qty, sale_note, status, created_ms)
-         VALUES ($1,$2,$3,$4,$5,$6,'Kg',$7,NULL,$8,'waiting',$9)`,
-        [reqId, i + 1, l.name, l.code, l.sampleCode || '', l.warehouse, l.catalogUnit, l.saleNote, now]);
-    }
-    const lineSummary = linesIn.map(l => `${l.name}${l.sampleCode ? ' [Mã mẫu ' + l.sampleCode + ']' : ''}${l.saleNote ? ' (Note: ' + l.saleNote + ')' : ''}`).join(', ');
-    await weighEvent(code, 0, 'Sale tạo phiếu', user, `${linesIn.length} dòng: ${lineSummary}${b.posOrderId ? ' · Đơn POS ' + String(b.posOrderId).trim() : ''}`);
-    audit(req, user, 'Cân hàng — tạo phiếu', `${code} · ${lineSummary}`);
-    await weighNotify(weighStaffNames('kho'), `Cân hàng: phiếu mới ${code} của ${user.name} — ${lineSummary}. Kho xác nhận nhận việc trên app giúp nhé.`);
-    return send(res, 200, { ok: true, id: reqId, code });
+    return khoHandlers.khoApiWeighPostHandler({ KHO_DEFAULT_WAREHOUSE, WEIGH_NOTE_MAX, audit, computeLedger, dbConfigured, dbEnsureWeighSchema, dbQuery, dispProdName, needAct, normProdName, nowText, productLabel, readBody, refreshKho, send, slipCode, state, weighCleanNote, weighEvent, weighNotify, weighSampleCandidate, weighSampleCodeOf, weighStaffNames }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/heartbeat' && method === 'POST') {
-    if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'kho') return send(res, 403, { error: 'Chỉ thiết bị Kho mới gửi tín hiệu loa.' });
-    const sp = await weighSpeakerBeat(user);
-    return send(res, 200, { ok: true, lastSeenMs: sp.lastSeenMs });
+    return khoHandlers.khoApiWeighHeartbeatPostHandler({ needAct, send, weighSpeakerBeat }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/ack' && method === 'POST') {
-    if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới xác nhận nhận việc cân.' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    const b = await readBody(req);
-    await dbEnsureWeighSchema();
-    const ids = (Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Boolean);
-    const targets = ids.length
-      ? (await dbQuery(`SELECT * FROM weigh_requests r WHERE r.id IN (${ids.map((_, i) => '$' + (i + 1)).join(',')}) AND r.ack_by='' AND r.deleted_ms=0 AND r.cancelled_ms=0 AND EXISTS (SELECT 1 FROM weigh_lines l WHERE l.request_id=r.id AND l.status='waiting')`, ids)).rows
-      : (await dbQuery(`SELECT r.id, r.code, r.sale_id, r.sale_name, r.pos_order_id, r.note, r.ack_by, r.ack_at_text, r.ack_ms, r.created_at_text, r.created_ms, r.cancelled_ms, r.cancelled_by, r.cancelled_at_text, r.cancel_reason FROM weigh_requests r
-           WHERE r.ack_by='' AND r.deleted_ms=0 AND r.cancelled_ms=0
-             AND r.id IN (SELECT request_id FROM weigh_lines WHERE status='waiting') ORDER BY r.id`)).rows;
-    const ackedCodes = [];
-    for (const r of targets) {
-      const ackUpd = await dbQuery('UPDATE weigh_requests SET ack_by=$2, ack_by_id=$3, ack_at_text=$4, ack_ms=$5 WHERE id=$1 AND ack_by=\'\' RETURNING id',
-        [r.id, user.name, user.id, nowText(), Date.now()]);
-      if (!ackUpd.rows.length) continue; /* Kho khac vua nhan, khong bao trung */
-      ackedCodes.push(String(r.code));
-      const ackLines = (await dbQuery('SELECT product_name, requested_qty, sale_note FROM weigh_lines WHERE request_id=$1 ORDER BY line_no, id', [r.id])).rows;
-      const ackSummary = ackLines.map(x => `${x.product_name} (${weighRequestedText(x)})`).join(', ');
-      await weighEvent(r.code, 0, 'Kho xác nhận nhận việc', user, ackSummary);
-      await weighNotify([r.sale_name], `Cân hàng: Kho (${user.name}) đã nhận phiếu ${r.code} và sẽ cân ngay — ${ackSummary}.`);
-    }
-    audit(req, user, 'Cân hàng — Kho nhận việc', ackedCodes.join(', ') || '(không có phiếu chờ)');
-    return send(res, 200, { ok: true, acked: ackedCodes });
+    return khoHandlers.khoApiWeighAckPostHandler({ audit, dbConfigured, dbEnsureWeighSchema, dbQuery, isAdmin, needAct, nowText, readBody, send, weighEvent, weighNotify, weighRequestedText }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/photo' && method === 'POST') {
-    if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'kho') return send(res, 403, { error: 'Chỉ Kho mới tải ảnh cân.' });
-    const b = await readBody(req);
-    const m = String(b.dataUrl || '').match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
-    if (!m) return send(res, 400, { error: 'Ảnh không đúng định dạng (cần ảnh dạng data URL base64).' });
-    const mime = m[1].toLowerCase();
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) return send(res, 400, { error: 'Chỉ nhận ảnh JPEG, PNG hoặc WebP.' });
-    const buf = Buffer.from(m[2], 'base64');
-    if (!buf.length) return send(res, 400, { error: 'Ảnh rỗng.' });
-    if (buf.length > 2.5 * 1024 * 1024) return send(res, 400, { error: 'Ảnh quá lớn (tối đa 2,5MB). Hãy chụp lại hoặc để app nén nhỏ hơn.' });
-    const np = nowParts();
-    const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
-    const name = `CAN-HANG_${np.year}${np.month}${np.day}-${np.hour}${np.minute}${np.second}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
-    try {
-      const folderId = await ensurePhotoFolderId('weigh');
-      const up = await uploadToDrive({ name, mimeType: mime, buffer: buf, folderId });
-      if (!up.id || !up.webViewLink) throw new Error('Drive không trả về thông tin file.');
-      audit(req, user, 'Cân hàng — tải ảnh cân', name);
-      return send(res, 200, { ok: true, fileId: up.id, webViewLink: up.webViewLink, folderKind: 'weigh', folderId, folderName: PHOTO_FOLDER_DEFS.weigh.name });
-    } catch (e) { return send(res, 400, { error: 'Tải ảnh lên Google Drive thất bại: ' + e.message }); }
+    return khoHandlers.khoApiWeighPhotoPostHandler({ PHOTO_FOLDER_DEFS, audit, crypto, ensurePhotoFolderId, needAct, nowParts, readBody, send, uploadToDrive }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/photo-file' && method === 'GET') {
-    /* Ảnh cân qua máy chủ app (cùng nguồn) để Sale phóng to + copy
-       dán gửi khách — fileId phải thuộc 1 dòng cân thật. */
-    if (!needFeature(req, res, 'weigh')) return;
-    const fileId = String(url.searchParams.get('fileId') || '').trim();
-    if (!fileId || !dbConfigured()) return send(res, 404, { error: 'Không tìm thấy ảnh cân.' });
-    await dbEnsureWeighSchema();
-    const hit = (await dbQuery('SELECT id FROM weigh_lines WHERE photo_file_id=$1 OR backup_photo_file_id=$1 LIMIT 1', [fileId])).rows[0];
-    if (!hit) return send(res, 404, { error: 'Không tìm thấy ảnh cân.' });
-    try { return await sendDrivePhoto(req, res, fileId, 'ảnh cân'); }
-    catch (e) { return send(res, 400, { error: 'Không tải được ảnh cân từ Drive: ' + e.message }); }
+    return khoHandlers.khoApiWeighPhotoFileGetHandler({ dbConfigured, dbEnsureWeighSchema, dbQuery, needFeature, send, sendDrivePhoto }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/read-scale/test' && method === 'POST') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới kiểm tra kết nối đọc số.' });
-    const out = await weighGeminiTest();
-    audit(req, user, 'Cân hàng — kiểm tra đọc số', out.ok ? ('tốt · ' + out.model) : (out.reason || 'lỗi'));
-    return send(res, 200, out);
+    return khoHandlers.khoApiWeighReadScaleTestPostHandler({ audit, isAdmin, send, weighGeminiTest }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/read-scale' && method === 'POST') {
-    if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho/Admin mới dùng đọc số cân tự động.' });
-    const b = await readBody(req);
-    const t0 = Date.now();
-    const out = await weighReadScale(Array.isArray(b.dataUrls) && b.dataUrls.length ? b.dataUrls : b.dataUrl, { live: !!b.live });
-    out.durationMs = Date.now() - t0;
-    const ctx = b.ctx && typeof b.ctx === 'object' ? b.ctx : {};
-    const ctxText = [ctx.code, ctx.prod].filter(Boolean).join(' · ');
-    audit(req, user, 'Cân hàng — quét số cân' + (b.live ? ' (camera trực tiếp)' : ''), (ctxText ? ctxText + ' · ' : '') + (out.ok
-      ? `đọc ${out.qtyKg} kg · conf ${out.confidence} · ${out.model || ''} · ${out.images || 1} ảnh · ${out.durationMs}ms`
-      : `không đọc được · ${out.reason || 'lỗi'} · ${out.model || ''} · ${out.durationMs}ms`));
-    return send(res, 200, out);
+    return khoHandlers.khoApiWeighReadScalePostHandler({ audit, isAdmin, needAct, readBody, send, weighReadScale }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/scan-count' && method === 'GET') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới xem số lượt quét.' });
-    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
-    const get = t => parts.find(x => x.type === t).value;
-    let resetDate = `${get('year')}-${get('month')}-${get('day')}`;
-    if (Number(get('hour')) < 15) {
-      const d = new Date(resetDate + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 1);
-      resetDate = d.toISOString().slice(0, 10);
-    }
-    const resetKey = resetDate + ' 15:00:00';
-    const used = await loadAuditRows({ countOnly: true, actionLike: ['%quét số cân%'], fromKey: resetKey });
-    return send(res, 200, { ok: true, used, limit: 500, resetAt: resetKey });
+    return khoHandlers.khoApiWeighScanCountGetHandler({ isAdmin, loadAuditRows, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/scan-log' && method === 'GET') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới xuất nhật ký quét cân.' });
-    const rows = await loadAuditRows({ actionLike: ['%quét số cân%', '%kiểm tra đọc số%'], limit: 1000 });
-    let lines = [];
-    try {
-      await dbEnsureWeighSchema();
-      lines = (await dbQuery(`SELECT r.code, l.line_no, l.product_name, l.qty, l.machine_qty, l.machine_conf, l.machine_source, l.weighed_by, l.weighed_at_text, l.photo_file_id, l.photo_url, l.status
-        FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id
-        WHERE l.machine_qty IS NOT NULL ORDER BY l.weighed_ms DESC LIMIT 500`)).rows;
-    } catch {}
-    return send(res, 200, { ok: true, scans: rows, lines });
+    return khoHandlers.khoApiWeighScanLogGetHandler({ dbEnsureWeighSchema, dbQuery, isAdmin, loadAuditRows, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/line/weigh' && method === 'POST') {
-    if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới cân hàng.' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    const b = await readBody(req);
-    let qty = Number(String(b.qty == null ? '' : b.qty).replace(',', '.'));
-    const machineQtyRaw = (b.machineQty == null || b.machineQty === '') ? null
-      : Number(String(b.machineQty).replace(',', '.'));
-    /* v86: client cũ biến kg thập phân 1.555 thành 1555 khi đọc
-       form. Số máy quét hợp lệ là chuẩn, tự chữa đúng trường hợp
-       qty gấp đúng 1000 lần số máy quét, không nới giới hạn khác. */
-    if (Number.isFinite(qty) && Number.isFinite(machineQtyRaw)
-        && machineQtyRaw > 0 && machineQtyRaw <= 30
-        && Math.abs(qty / 1000 - machineQtyRaw) <= 0.0005)
-      qty = machineQtyRaw;
-    if (!Number.isFinite(qty) || qty <= 0 || qty > 500) return send(res, 400, { error: 'Số lượng cân (kg) chưa đúng — kiểm tra lại số trên cân.' });
-    const photoFileId = String(b.photoFileId || '').trim();
-    const photoUrl = String(b.photoUrl || '').trim();
-    const photoPending = !!b.photoPending && !photoFileId;
-    if (!photoPending && (!photoFileId || !/^https:\/\/(drive|docs)\.google\.com\//.test(photoUrl))) return send(res, 400, { error: 'Cần chụp ảnh cân rõ sản phẩm và số cân trước khi bấm Đã cân.' });
-    await dbEnsureWeighSchema();
-    const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_name, r.ack_by, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
-    if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
-    if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
-    if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
-    if (l.status !== 'waiting') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — không cân lại tại đây.` });
-    const cfg = weighCfg();
-    const now = Date.now();
-    const machineQty = machineQtyRaw;
-    const machineConf = (b.machineConf == null || b.machineConf === '') ? null : Number(b.machineConf);
-    const machineSource = ['opencv', 'gemini'].includes(String(b.machineSource || '')) ? String(b.machineSource) : '';
-    /* v77 June chốt không nhập tay: chỉ lưu đúng số máy quét. */
-    if (!Number.isFinite(machineQty) || !machineSource || !(machineConf >= 0.5) || Math.abs(qty - machineQty) > 0.0005)
-      return send(res, 400, { error: 'Chưa quét được số cân — chụp thẳng màn hình cân gần hơn rồi chụp lại, không nhập tay.' });
-    const weighUpd = await dbQuery(
-      `UPDATE weigh_lines SET status='weighed', weighed_by=$2, weighed_by_id=$3, weighed_at_text=$4, weighed_ms=$5,
-         qty=$6, machine_qty=$7, machine_conf=$8, machine_source=$12, photo_file_id=$9, photo_url=$10, hold_until_ms=$11, remind_sent=false
-       WHERE id=$1 AND status='waiting' RETURNING id`,
-      [l.id, user.name, user.id, nowText(), now, round3(qty),
-       Number.isFinite(machineQty) ? round3(machineQty) : null,
-       Number.isFinite(machineConf) ? machineConf : null,
-       photoFileId, photoUrl, 0, machineSource]); /* hold_until=0: không hết hạn tự nhả */
-    if (!weighUpd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
-    if (!l.ack_by) {
-      await dbQuery('UPDATE weigh_requests SET ack_by=$2, ack_by_id=$3, ack_at_text=$4, ack_ms=$5 WHERE id=$1 AND ack_by=\'\'',
-        [l.request_id, user.name, user.id, nowText(), now]);
-      await weighEvent(l.req_code, 0, 'Kho xác nhận nhận việc', user, `${l.product_name} (${weighRequestedText(l)})`);
-    }
-    await weighEvent(l.req_code, l.id, 'Kho đã cân', user,
-      `${l.product_name} · ${weighActualDiffText(l, qty)}${Number.isFinite(machineQty) ? ` · máy đọc ${round3(machineQty)} kg (${machineSource || 'máy'})` : ''}`);
-    audit(req, user, 'Cân hàng — đã cân', `${l.req_code} · ${l.product_name} · ${weighActualDiffText(l, qty)}`);
-    await weighNotify([l.sale_name], `Cân hàng: ${l.product_name} đã cân — ${weighActualDiffText(l, qty)} (phiếu ${l.req_code}, Kho ${user.name}). Hàng đang giữ chờ bạn bấm Mua hàng/Hủy mua. ${photoPending ? 'Ảnh đang lưu.' : 'Ảnh đã lưu.'}`);
-    return send(res, 200, { ok: true, photoPending, holdUntilMs: 0, holdMinutes: 0, heldQty: round3(qty) });
+    return khoHandlers.khoApiWeighLineWeighPostHandler({ WEIGH_STATUS_LABEL, audit, dbConfigured, dbEnsureWeighSchema, dbQuery, https, isAdmin, needAct, nowText, readBody, round3, send, weighActualDiffText, weighCfg, weighEvent, weighNotify, weighRequestedText }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/line/photo' && method === 'POST') {
-    if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới gắn ảnh cân.' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    const b = await readBody(req);
-    const photoFileId = String(b.photoFileId || '').trim();
-    const photoUrl = String(b.photoUrl || '').trim();
-    if (!photoFileId || !/^https:\/\/(drive|docs)\.google\.com\//.test(photoUrl))
-      return send(res, 400, { error: 'Ảnh cân chưa lưu xong trên Drive.' });
-    await dbEnsureWeighSchema();
-    const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_name FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
-    if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
-    if (!['weighed','confirmed','ordered'].includes(l.status))
-      return send(res, 400, { error: 'Dòng cân chưa lưu số kg.' });
-    if (String(l.photo_file_id || '') === photoFileId)
-      return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl, duplicate: true });
-    await dbQuery('UPDATE weigh_lines SET photo_file_id=$2, photo_url=$3 WHERE id=$1',
-      [l.id, photoFileId, photoUrl]);
-    await weighEvent(l.req_code, l.id, 'Ảnh cân đã lưu Drive', user, l.product_name);
-    await weighNotify([l.sale_name], `Cân hàng: ảnh ${l.product_name} phiếu ${l.req_code} đã lưu.`);
-    return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl });
+    return khoHandlers.khoApiWeighLinePhotoPostHandler({ dbConfigured, dbEnsureWeighSchema, dbQuery, https, isAdmin, needAct, readBody, send, weighEvent, weighNotify }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/line/backup-photo' && method === 'POST') {
-    /* v2.221226.55 June: Chụp ảnh dự phòng, điền mã cân bằng tay —
-       lưu Drive gắn đúng phiếu/dòng, KHÔNG quét kg, KHÔNG Gemini,
-       KHÔNG đổi kg/trạng thái dòng (vẫn chờ cân). Kho/Admin mọi
-       phiếu; Sale chỉ phiếu của mình. */
-    if (!needAct(req, res, 'weigh')) return;
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    const b = await readBody(req);
-    const photoFileId = String(b.photoFileId || '').trim();
-    const photoUrl = String(b.photoUrl || '').trim();
-    /* v55: mã cân do người chụp điền tay, máy chủ không tự sinh. */
-    const manualCode = String(b.manualCode || b.backupCode || '').trim().replace(/\s+/g, ' ').slice(0, 64);
-    if (!manualCode || !/[\p{L}\p{N}]/u.test(manualCode))
-      return send(res, 400, { error: 'Chưa điền mã cân bằng tay.' });
-    if (!photoFileId || !/^https:\/\/(drive|docs)\.google\.com\//.test(photoUrl))
-      return send(res, 400, { error: 'Ảnh dự phòng chưa lưu xong trên Drive.' });
-    await dbEnsureWeighSchema();
-    const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_id, r.sale_name, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
-    if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
-    if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
-    if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
-    const isOwnerSale = user.dept === 'sale'
-      && (String(l.sale_id || '') ? String(l.sale_id) === String(user.id) : l.sale_name === user.name);
-    if (!(user.dept === 'kho' || isAdmin(user) || isOwnerSale))
-      return send(res, 403, { error: 'Chỉ Kho hoặc Sale chủ phiếu mới chụp ảnh dự phòng.' });
-    if (['cancelled'].includes(l.status))
-      return send(res, 400, { error: 'Dòng cân này đã hủy — không gắn ảnh dự phòng.' });
-    if (String(l.backup_photo_file_id || '') === photoFileId)
-      return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl, duplicate: true, backupPhotoCode: l.backup_photo_code || manualCode, backupPhotoBy: l.backup_photo_by || '', backupPhotoAt: l.backup_photo_at_text || '' });
-    const atText = nowText();
-    await dbQuery('UPDATE weigh_lines SET backup_photo_file_id=$2, backup_photo_url=$3, backup_photo_by=$4, backup_photo_at_text=$5, backup_photo_ms=$6, backup_photo_code=$7 WHERE id=$1',
-      [l.id, photoFileId, photoUrl, user.name, atText, Date.now(), manualCode]);
-    await weighEvent(l.req_code, l.id, 'Ảnh dự phòng phiếu cân', user, `${l.product_name} · mã cân ${manualCode}`);
-    audit(req, user, 'Cân hàng — ảnh dự phòng', `${l.req_code} · ${l.product_name} · mã cân ${manualCode} · không quét kg`);
-    return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl, backupPhotoCode: manualCode, backupPhotoBy: user.name, backupPhotoAt: atText, status: l.status, qty: l.qty == null ? null : Number(l.qty) });
+    return khoHandlers.khoApiWeighLineBackupPhotoPostHandler({ audit, dbConfigured, dbEnsureWeighSchema, dbQuery, https, isAdmin, needAct, nowText, readBody, send, weighEvent }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/line/backup-code/delete' && method === 'POST') {
-    /* v2.221226.65: Kho/Admin xóa riêng mã cân điền tay trên
-       phiếu cân. Chỉ làm rỗng backup_photo_code; không xóa phiếu,
-       dòng, ảnh dự phòng, kg hay trạng thái. Bắt xác nhận ở giao
-       diện + lý do; lịch sử weigh_events/audit giữ mã đã xóa,
-       phiếu, người xóa, thời gian và lý do. */
-    if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'kho' && !isAdmin(user))
-      return send(res, 403, { error: 'Chỉ Kho hoặc Admin mới xóa được mã cân.' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    const b = await readBody(req);
-    const reason = String(b.reason || '').trim().replace(/\s+/g, ' ').slice(0, 300);
-    if (!reason) return send(res, 400, { error: 'Nhập lý do xóa mã cân.' });
-    const expectedCode = String(b.code || b.backupPhotoCode || '').trim().replace(/\s+/g, ' ').slice(0, 64);
-    await dbEnsureWeighSchema();
-    const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
-    if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
-    if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
-    if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
-    const deletedCode = String(l.backup_photo_code || '').trim().replace(/\s+/g, ' ');
-    if (!deletedCode) return send(res, 200, { ok: true, lineId: l.id, ticketCode: l.req_code, deletedCode: expectedCode, alreadyDeleted: true, backupPhotoCode: '', weighRev: weighRevision });
-    if (expectedCode && expectedCode !== deletedCode)
-      return send(res, 409, { error: 'Mã cân vừa thay đổi — tải lại phiếu rồi thử lại.', code: 'WEIGH_CODE_CHANGED' });
-    const upd = await dbQuery(
-      "UPDATE weigh_lines SET backup_photo_code='' WHERE id=$1 AND backup_photo_code=$2 RETURNING id",
-      [l.id, l.backup_photo_code]);
-    if (!upd.rows.length)
-      return send(res, 409, { error: 'Mã cân vừa thay đổi — tải lại phiếu rồi thử lại.', code: 'WEIGH_CODE_CHANGED' });
-    const atText = nowText();
-    await weighEvent(l.req_code, l.id, 'Xóa mã cân', user,
-      `${l.product_name} · mã cân đã xóa ${deletedCode} · lý do: ${reason}`);
-    audit(req, user, 'Cân hàng — xóa mã cân',
-      `${l.req_code} · ${l.product_name} · mã cân đã xóa ${deletedCode} · ${atText} · lý do: ${reason}`);
-    return send(res, 200, { ok: true, lineId: l.id, ticketCode: l.req_code,
-      deletedCode, deletedBy: user.name, deletedAt: atText, reason,
-      backupPhotoCode: '', weighRev: weighRevision, status: l.status,
-      qty: l.qty == null ? null : Number(l.qty) });
+    return khoHandlers.khoApiWeighLineBackupCodeDeletePostHandler({ audit, dbConfigured, dbEnsureWeighSchema, dbQuery, isAdmin, needAct, nowText, readBody, send, weighEvent, weighRevision }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/line/out' && method === 'POST') {
-    if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới báo hết hàng.' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    const b = await readBody(req);
-    await dbEnsureWeighSchema();
-    const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_name, r.ack_by, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
-    if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
-    if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
-    if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
-    if (l.status !== 'waiting') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status}.` });
-    const outUpd = await dbQuery("UPDATE weigh_lines SET status='out', weighed_by=$2, weighed_by_id=$3, weighed_at_text=$4, weighed_ms=$5 WHERE id=$1 AND status='waiting' RETURNING id",
-      [l.id, user.name, user.id, nowText(), Date.now()]);
-    if (!outUpd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
-    if (!l.ack_by) {
-      await dbQuery('UPDATE weigh_requests SET ack_by=$2, ack_by_id=$3, ack_at_text=$4, ack_ms=$5 WHERE id=$1 AND ack_by=\'\'',
-        [l.request_id, user.name, user.id, nowText(), Date.now()]);
-      await weighEvent(l.req_code, 0, 'Kho xác nhận nhận việc', user, `${l.product_name} (${weighRequestedText(l)})`);
-    }
-    await weighEvent(l.req_code, l.id, 'Kho báo hết hàng', user, `${l.product_name} · ${weighRequestedText(l)}`);
-    audit(req, user, 'Cân hàng — hết hàng', `${l.req_code} · ${l.product_name}`);
-    await weighNotify([l.sale_name], `Cân hàng: ${l.product_name} đã HẾT HÀNG — ${weighRequestedText(l)} (phiếu ${l.req_code}, Kho ${user.name} báo). Sale báo khách giúp nhé.`);
-    return send(res, 200, { ok: true });
+    return khoHandlers.khoApiWeighLineOutPostHandler({ WEIGH_STATUS_LABEL, audit, dbConfigured, dbEnsureWeighSchema, dbQuery, isAdmin, needAct, nowText, readBody, send, weighEvent, weighNotify, weighRequestedText }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/line/restock' && method === 'POST') {
-    /* v2.201226.3: Kho báo đã có hàng lại: out -> waiting, loa lại. */
-    if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới báo đã có hàng.' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    const b = await readBody(req);
-    await dbEnsureWeighSchema();
-    const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_name, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
-    if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
-    if (Number(l.deleted_ms) || Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa/hủy.' });
-    if (l.status !== 'out') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — chỉ báo có hàng được dòng Hết hàng.` });
-    const upd = await dbQuery("UPDATE weigh_lines SET status='waiting', weighed_by='', weighed_by_id='', weighed_at_text='', weighed_ms=0 WHERE id=$1 AND status='out' RETURNING id", [l.id]);
-    if (!upd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
-    await dbQuery("UPDATE weigh_requests SET ack_by='', ack_by_id='', ack_at_text='', ack_ms=0 WHERE id=$1", [l.request_id]);
-    weighAlertInvalidate();
-    await weighEvent(l.req_code, l.id, 'Kho báo đã có hàng', user, `${l.product_name} · ${weighRequestedText(l)}`);
-    audit(req, user, 'Cân hàng — đã có hàng lại', `${l.req_code} · ${l.product_name}`);
-    await weighNotify([l.sale_name], `Cân hàng: ${l.product_name} ĐÃ CÓ HÀNG lại (phiếu ${l.req_code}) — Kho sẽ cân ngay.`);
-    return send(res, 200, { ok: true });
+    return khoHandlers.khoApiWeighLineRestockPostHandler({ WEIGH_STATUS_LABEL, audit, dbConfigured, dbEnsureWeighSchema, dbQuery, isAdmin, needAct, readBody, send, weighAlertInvalidate, weighEvent, weighNotify, weighRequestedText }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/pos' && method === 'POST') {
-    if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale mới gắn mã đơn POS vào phiếu cân.' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    const b = await readBody(req);
-    await dbEnsureWeighSchema();
-    const r = (await dbQuery('SELECT * FROM weigh_requests WHERE id=$1', [Number(b.requestId) || 0])).rows[0];
-    if (!r) return send(res, 404, { error: 'Không tìm thấy phiếu cân.' });
-    if (Number(r.deleted_ms) && p !== '/api/weigh/delete') return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
-    if (Number(r.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
-    if (String(r.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale tạo phiếu mới thao tác được trên phiếu của mình.' });
-    const posId = String(b.posOrderId || '').trim();
-    if (!posId) return send(res, 400, { error: 'Nhập mã đơn POS.' });
-    const ordered = (await dbQuery("SELECT id FROM weigh_lines WHERE request_id=$1 AND status='ordered' LIMIT 1", [r.id])).rows[0];
-    if (ordered && String(r.pos_order_id) && String(r.pos_order_id) !== posId) {
-      return send(res, 400, { error: 'Phiếu đã có dòng trừ kho theo mã POS cũ — không đổi mã được nữa, báo Kho/Admin nếu nhầm.' });
-    }
-    await dbQuery('UPDATE weigh_requests SET pos_order_id=$2 WHERE id=$1', [r.id, posId]);
-    await weighEvent(r.code, 0, 'Sale gắn mã POS', user, `Đơn POS ${posId}`);
-    return send(res, 200, { ok: true, posOrderId: posId });
+    return khoHandlers.khoApiWeighPosPostHandler({ dbConfigured, dbEnsureWeighSchema, dbQuery, needAct, readBody, send, weighEvent }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/line/confirm' && method === 'POST') {
-    if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale chủ phiếu mới bấm Mua hàng được. Kho không bấm thay Sale.' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    await weighSweep();
-    const b = await readBody(req);
-    await dbEnsureWeighSchema();
-    const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_id, r.sale_name, r.pos_order_id, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
-    if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
-    if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
-    if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
-    if (String(l.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale chủ phiếu mới bấm Mua hàng được trên phiếu của mình. Kho không bấm thay Sale.' });
-    /* Chống trùng: đã Mua rồi thì trả lại phiếu xuất cũ, không trừ lần hai. */
-    if (l.status === 'ordered' && l.deduct_slip_code) {
-      return send(res, 200, { ok: true, duplicate: true, deductSlipCode: String(l.deduct_slip_code), status: 'ordered' });
-    }
-    if (l.status !== 'weighed') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — chỉ bấm Mua hàng được dòng Đã cân.` });
-    /* 22/12: KHÔNG bắt mã đơn POS khi Mua; có gửi kèm thì gắn để đối soát. */
-    const posOrderId = String(b.posOrderId || l.pos_order_id || '').trim();
-    if (posOrderId && posOrderId !== String(l.pos_order_id || '').trim()) {
-      await dbQuery('UPDATE weigh_requests SET pos_order_id = $2 WHERE id = $1', [l.request_id, posOrderId]);
-      l.pos_order_id = posOrderId;
-    }
-    const guard = await khoWriteGuardError();
-    if (guard) return send(res, 400, { error: guard });
-    let slip = slipCode('XH');
-    if (slipCodeTaken(slip)) slip = slipCodeNextFree(slip);
-    const note = `Phiếu cân ${l.req_code} · Dòng ${l.id}${l.pos_order_id ? ' · Đơn POS ' + l.pos_order_id : ''} · ${weighActualDiffText(l)}`;
-    const photoCell = l.photo_file_id && /^https:\/\/(drive|docs)\.google\.com\//.test(String(l.photo_url || ''))
-      ? `${l.photo_file_id}|${l.photo_url}` : '';
-    /* Chốt dòng TRƯỚC khi tạo phiếu xuất: hai lượt bấm cùng lúc chỉ
-       một lượt qua được, không trừ kho hai lần; tạo phiếu lỗi thì
-       trả dòng về Đã cân. */
-    const upd = await dbQuery(
-      `UPDATE weigh_lines SET status='ordered', confirmed_by=$2, confirmed_at_text=$3, deduct_slip_code=$4
-        WHERE id=$1 AND status='weighed' RETURNING id`,
-      [l.id, user.name, nowText(), slip]);
-    if (!upd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
-    try {
-      await appendKhoRows(KHO_TABS.out, [[
-        slip, l.warehouse || '', 'Bán hàng (yêu cầu cân)', '', nowFull(),
-        l.product_name, l.product_code || '', Number(l.qty) || 0, 'Kg',
-        note, user.name, '', '', '', photoCell
-      ]]);
-    } catch (e) {
-      await dbQuery("UPDATE weigh_lines SET status='weighed', confirmed_by='', confirmed_at_text='', deduct_slip_code='' WHERE id=$1", [l.id]);
-      return send(res, 400, { error: 'Tạo phiếu xuất trừ kho thất bại: ' + e.message });
-    }
-    await weighEvent(l.req_code, l.id, 'Sale xác nhận lấy — trừ kho', user, `${note} · phiếu xuất ${slip} · trừ kho theo cân thực tế ${Number(l.qty) || 0} Kg`);
-    audit(req, user, 'Cân hàng — xác nhận lấy, trừ kho', `${l.req_code} · ${note} · phiếu xuất ${slip}`);
-    await loadKho();
-    await weighLoadDeductedMirror();
-    await weighNotify(weighStaffNames('kho'), `Cân hàng: ${user.name} đã bấm Mua hàng ${l.product_name} — ${weighActualDiffText(l)} (phiếu ${l.req_code}${l.pos_order_id ? ', đơn POS ' + l.pos_order_id : ''}) — lấy đúng túi đã cân khi đóng gói nhé.`);
-    return send(res, 200, { ok: true, deductSlipCode: slip, status: 'ordered', weighCode: l.req_code, posOrderId: String(l.pos_order_id || '') });
+    return khoHandlers.khoApiWeighLineConfirmPostHandler({ KHO_TABS, WEIGH_STATUS_LABEL, appendKhoRows, audit, dbConfigured, dbEnsureWeighSchema, dbQuery, https, khoWriteGuardError, loadKho, needAct, nowFull, nowText, readBody, send, slipCode, slipCodeNextFree, slipCodeTaken, weighActualDiffText, weighEvent, weighLoadDeductedMirror, weighNotify, weighStaffNames, weighSweep }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/line/cancel' && method === 'POST') {
-    /* v122: Sale chủ phiếu hủy dòng cân khi khách không lấy — chờ cân,
-       đã cân (giải phóng giỏ) hoặc đã xác nhận lấy/đã trừ kho (hoàn kho
-       đúng một lần qua weighReturnLine). Hủy mềm giữ vết, báo Kho,
-       audit; bấm lại dòng đã hủy trả ok không hoàn/báo trùng. */
-    if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale chủ phiếu mới bấm Hủy mua được. Kho không bấm thay Sale.' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    const b = await readBody(req);
-    const reason = String(b.reason || '').trim() || 'Khách không lấy';
-    await dbEnsureWeighSchema();
-    const lineId = Number(b.lineId) || 0;
-    if (weighSaleCancelLocks.has(lineId)) return send(res, 409, { error: 'Dòng cân đang được hủy — chờ lượt này xong rồi tải lại.' });
-    weighSaleCancelLocks.add(lineId);
-    try {
-      const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_id, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [lineId])).rows[0];
-      if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
-      if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
-      if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
-      if (String(l.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale tạo phiếu mới hủy được phiếu của mình.' });
-      if (l.status === 'cancelled') return send(res, 200, { ok: true, alreadyCancelled: true, returnSlipCode: String(l.return_slip_code || '') });
-      if (!WEIGH_OPEN.includes(l.status) && l.status !== 'ordered' && l.status !== 'out') {
-        return send(res, 400, { error: `Dòng này đã kết thúc (${WEIGH_STATUS_LABEL[l.status] || l.status}) — không hủy được nữa.` });
-      }
-      let returnSlipCode = '';
-      if (l.status === 'ordered') {
-        const guard = await khoWriteGuardError();
-        if (guard) return send(res, 400, { error: guard });
-        returnSlipCode = await weighReturnLine(l, user, `Sale hủy dòng — ${reason}`, {
-          notifySale: false, eventAction: 'Sale hủy dòng — hoàn kho'
-        });
-      } else {
-        const upd = await dbQuery(
-          `UPDATE weigh_lines SET status='cancelled', cancel_reason=$2, cancelled_by=$3,
-             cancelled_at_text=$4, hold_until_ms=0, remind_sent=false
-            WHERE id=$1 AND status IN ('waiting','weighed','out') RETURNING id`,
-          [l.id, reason, user.name, nowText()]);
-        if (!upd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
-        weighAlertInvalidate(); /* dừng loa chờ cân ngay nếu hủy dòng đang chờ */
-        await weighEvent(l.req_code, l.id, 'Sale hủy dòng', user, `${l.product_name} · ${weighActualDiffText(l)} · ${reason}`);
-      }
-      audit(req, user, 'Cân hàng — Sale hủy dòng', `${l.req_code} · ${l.product_name} · ${weighActualDiffText(l)} · ${reason}${returnSlipCode ? ' · phiếu hoàn ' + returnSlipCode : ''}`);
-      await weighNotify(weighStaffNames('kho'),
-        `Cân hàng: ${user.name} đã hủy dòng ${l.product_name} (${weighActualDiffText(l)}) của phiếu ${l.req_code}. Lý do: ${reason}.`
-        + (returnSlipCode ? ` Đã hoàn kho bằng phiếu ${returnSlipCode}, Kho trả hàng về tủ giúp nhé.`
-          : l.status === 'weighed' ? ' Kho trả hàng từ giỏ riêng về tủ giúp nhé.' : ''));
-      return send(res, 200, { ok: true, returnSlipCode, status: 'cancelled', heldReleased: l.status === 'weighed' ? (Number(l.qty) || 0) : 0 });
-    } catch (e) {
-      return send(res, 400, { error: 'Chưa hủy được dòng cân: ' + e.message });
-    } finally {
-      weighSaleCancelLocks.delete(lineId);
-    }
+    return khoHandlers.khoApiWeighLineCancelPostHandler({ WEIGH_OPEN, WEIGH_STATUS_LABEL, audit, dbConfigured, dbEnsureWeighSchema, dbQuery, khoWriteGuardError, needAct, nowText, readBody, send, weighActualDiffText, weighAlertInvalidate, weighEvent, weighNotify, weighReturnLine, weighSaleCancelLocks, weighStaffNames }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/line/reweigh' && method === 'POST') {
-    if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale mới yêu cầu cân lại.' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    await weighSweep();
-    const b = await readBody(req);
-    await dbEnsureWeighSchema();
-    const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_id, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
-    if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
-    if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
-    if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
-    if (String(l.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale tạo phiếu mới yêu cầu cân lại trên phiếu của mình.' });
-    if (l.status === 'ordered') return send(res, 400, { error: 'Dòng đã xác nhận lấy và trừ kho — chưa gọi lại cân được. Báo Kho/Admin gỡ/hoàn kho trước nhé.' });
-    if (l.status !== 'weighed' && l.status !== 'out') return send(res, 400, { error: 'Chỉ gọi lại cân được dòng Đã cân/Hết hàng chưa xác nhận lấy.' });
-    if ((Number(l.reweigh_count) || 0) >= 2) return send(res, 400, { error: 'Dòng này đã gọi lại cân đủ 2 lần — không gọi lại thêm được, tạo phiếu mới nếu vẫn cần cân.' });
-    const hasNoteEdit = Object.prototype.hasOwnProperty.call(b, 'saleNote') || Object.prototype.hasOwnProperty.call(b, 'note');
-    const nextSaleNote = hasNoteEdit ? weighCleanNote(b.saleNote != null ? b.saleNote : b.note) : weighNoteOf(l);
-    if (nextSaleNote.length > WEIGH_NOTE_MAX) {
-      return send(res, 400, { error: `Note cho Kho tối đa ${WEIGH_NOTE_MAX} ký tự nhé.` });
-    }
-    const hist = Array.isArray(l.history) ? l.history : [];
-    hist.push({
-      saleNote: weighNoteOf(l),
-      nextSaleNote,
-      requestedQty: l.requested_qty == null ? null : Number(l.requested_qty),
-      diffQty: l.requested_qty == null || l.qty == null ? null : round3(Number(l.qty) - Number(l.requested_qty)),
-      qty: l.qty == null ? null : Number(l.qty), machineQty: l.machine_qty == null ? null : Number(l.machine_qty),
-      photoFileId: String(l.photo_file_id || ''), photoUrl: String(l.photo_url || ''),
-      weighedBy: String(l.weighed_by || ''), weighedAt: String(l.weighed_at_text || ''),
-      reweighBy: user.name, reweighAt: nowText(), reason: String(b.reason || 'Ảnh mờ/không rõ số cân').trim()
-    });
-    const reweighUpd = await dbQuery(
-      `UPDATE weigh_lines SET status='waiting', sale_note=$3, qty=NULL, machine_qty=NULL, machine_conf=NULL, machine_source='',
-         photo_file_id='', photo_url='', hold_until_ms=0, remind_sent=false, reweigh_count=reweigh_count+1, history=$2::jsonb
-       WHERE id=$1 AND status IN ('weighed','out') RETURNING id`, [l.id, JSON.stringify(hist), nextSaleNote]);
-    if (!reweighUpd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
-    await dbQuery("UPDATE weigh_requests SET ack_by='', ack_by_id='', ack_at_text='', ack_ms=0 WHERE id=$1", [l.request_id]);
-    const nextLine = { ...l, sale_note: nextSaleNote };
-    await weighEvent(l.req_code, l.id, 'Sale yêu cầu cân lại', user,
-      `${l.product_name} · bản cũ ${weighActualDiffText(l)} giữ vết trong nhật ký · ${weighRequestedText(nextLine)}`);
-    await weighNotify(weighStaffNames('kho'), `Cân hàng: ${user.name} yêu cầu cân lại ${l.product_name} của phiếu ${l.req_code} — ${weighRequestedText(nextLine)} (ảnh/số chưa rõ). Kho cân lại và chụp rõ màn hình cân giúp nhé.`);
-    return send(res, 200, { ok: true });
+    return khoHandlers.khoApiWeighLineReweighPostHandler({ WEIGH_NOTE_MAX, dbConfigured, dbEnsureWeighSchema, dbQuery, needAct, nowText, readBody, round3, send, weighActualDiffText, weighCleanNote, weighEvent, weighNoteOf, weighNotify, weighRequestedText, weighStaffNames, weighSweep }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/line/ordered' && method === 'POST') {
-    /* Sale chu phieu ghi Da dat hang khi Kho bao het: luu ben Neon
-       status backordered (tab Da dat hang, khong nut thao tac),
-       khac ordered = da xac nhan lay + tru kho. Truoc day nut nay
-       chi doi state/snapshot nen poll Neon ghi de ve Het hang. */
-    if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale mới ghi đã đặt hàng.' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    const b = await readBody(req);
-    await dbEnsureWeighSchema();
-    const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_id, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
-    if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
-    if (Number(l.deleted_ms) || Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa/hủy.' });
-    if (String(l.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale tạo phiếu mới ghi đã đặt hàng trên phiếu của mình.' });
-    if (l.status === 'backordered') return send(res, 200, { ok: true, alreadyOrdered: true });
-    if (l.status !== 'out') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — chỉ ghi đã đặt hàng được dòng Hết hàng.` });
-    const ordUpd = await dbQuery("UPDATE weigh_lines SET status='backordered' WHERE id=$1 AND status='out' RETURNING id", [l.id]);
-    if (!ordUpd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
-    await weighEvent(l.req_code, l.id, 'Sale đã đặt hàng', user, `${l.product_name} · ${weighRequestedText(l)}`);
-    audit(req, user, 'Cân hàng — Sale đã đặt hàng', `${l.req_code} · ${l.product_name}`);
-    await weighNotify(weighStaffNames('kho'), `Cân hàng: ${user.name} đã đặt hàng ${l.product_name} của phiếu ${l.req_code} — hàng về Kho báo lại giúp nhé.`);
-    return send(res, 200, { ok: true });
+    return khoHandlers.khoApiWeighLineOrderedPostHandler({ WEIGH_STATUS_LABEL, audit, dbConfigured, dbEnsureWeighSchema, dbQuery, needAct, readBody, send, weighEvent, weighNotify, weighRequestedText, weighStaffNames }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/line/return' && method === 'POST') {
-    if (!needAct(req, res, 'weigh')) return;
-    if (!(user.dept === 'kho' || isAdmin(user))) return send(res, 403, { error: 'Chỉ Kho/Admin mới gỡ/hoàn kho dòng cân đã trừ.' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    const b = await readBody(req);
-    const reason = String(b.reason || '').trim();
-    if (!reason) return send(res, 400, { error: 'Nhập lý do gỡ/hoàn kho.' });
-    await dbEnsureWeighSchema();
-    const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
-    if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
-    if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
-    if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
-    if (l.status !== 'ordered') return send(res, 400, { error: 'Chỉ gỡ/hoàn được dòng đã xác nhận lấy và đã trừ kho.' });
-    const guard = await khoWriteGuardError();
-    if (guard) return send(res, 400, { error: guard });
-    const code = await weighReturnLine(l, user, `Gỡ/hoàn kho: ${reason}`);
-    audit(req, user, 'Cân hàng — gỡ/hoàn kho', `${l.req_code} · ${l.product_name} · ${reason} · phiếu hoàn ${code}`);
-    return send(res, 200, { ok: true, returnSlipCode: code });
+    return khoHandlers.khoApiWeighLineReturnPostHandler({ audit, dbConfigured, dbEnsureWeighSchema, dbQuery, isAdmin, khoWriteGuardError, needAct, readBody, send, weighReturnLine }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/cancel' && method === 'POST') {
-    /* v3.63: Admin tự hủy toàn phiếu cân đang hoạt động. Khác Xóa
-       phiếu (ẩn phiếu): hủy giữ phiếu trong danh sách ở trạng thái
-       Hủy, dừng loa, giải phóng giỏ, hoàn kho dòng đã trừ đúng một
-       lần và báo Sale chủ phiếu + Kho. */
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới hủy được phiếu cân.' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    const b = await readBody(req);
-    const reason = String(b.reason || '').trim();
-    if (!reason) return send(res, 400, { error: 'Nhập lý do hủy phiếu cân.' });
-    await dbEnsureWeighSchema();
-    const requestId = Number(b.requestId) || 0;
-    if (weighAdminCancelLocks.has(requestId)) return send(res, 409, { error: 'Phiếu cân đang được hủy — chờ lượt này xong rồi tải lại.' });
-    weighAdminCancelLocks.add(requestId);
-    try {
-      const r = (await dbQuery('SELECT * FROM weigh_requests WHERE id=$1', [requestId])).rows[0];
-      if (!r) return send(res, 404, { error: 'Không tìm thấy phiếu cân.' });
-      if (Number(r.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
-      if (Number(r.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy trước đó.' });
-      const lines = (await dbQuery('SELECT * FROM weigh_lines WHERE request_id=$1 ORDER BY line_no, id', [r.id])).rows;
-      const openLines = lines.filter(l => WEIGH_OPEN.includes(l.status));
-      if (!openLines.length) return send(res, 400, { error: 'Phiếu cân đã đóng hoặc đã hủy — không hủy lại được.' });
-      const orderedLines = lines.filter(l => l.status === 'ordered');
-      if (orderedLines.length) {
-        const guard = await khoWriteGuardError();
-        if (guard) return send(res, 400, { error: guard });
-      }
-      const returnedSlips = [];
-      for (const l of orderedLines) {
-        const code = await weighReturnLine(l, user, `Admin hủy phiếu cân: ${reason}`, {
-          notifySale: false, eventAction: 'Admin hủy phiếu — hoàn kho'
-        });
-        if (code && !returnedSlips.includes(code)) returnedSlips.push(code);
-      }
-      const cancelReason = `Admin hủy phiếu: ${reason}`;
-      const cancelled = await dbQuery(
-        `UPDATE weigh_lines SET status='cancelled', cancel_reason=$2, cancelled_by=$3,
-           cancelled_at_text=$4, hold_until_ms=0, remind_sent=false
-          WHERE request_id=$1 AND status IN ('waiting','weighed') RETURNING id`,
-        [r.id, cancelReason, user.name, nowText()]);
-      const marked = await dbQuery(
-        `UPDATE weigh_requests SET cancelled_by=$2, cancelled_by_id=$3, cancelled_at_text=$4,
-           cancelled_ms=$5, cancel_reason=$6
-          WHERE id=$1 AND cancelled_ms=0 AND deleted_ms=0 RETURNING id`,
-        [r.id, user.name, user.id, nowText(), Date.now(), reason]);
-      if (!marked.rows.length) return send(res, 409, { error: 'Phiếu cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
-      weighAlertInvalidate(); /* dừng loa chờ cân ngay, không chờ poll kế tiếp */
-      const summary = lines.map(x => `${x.product_name} (${weighActualDiffText(x)})`).join(', ');
-      const returnText = returnedSlips.length ? ` Đã hoàn kho bằng phiếu ${returnedSlips.join(', ')}.` : '';
-      await weighEvent(r.code, 0, 'Admin hủy phiếu cân', user,
-        `${reason} · hủy ${cancelled.rows.length} dòng đang hoạt động · ${summary}${returnText}`);
-      audit(req, user, 'Cân hàng — Admin hủy phiếu', `${r.code} · ${reason} · ${summary}${returnText}`);
-      await weighNotify([r.sale_name, ...weighStaffNames('kho')],
-        `Cân hàng: phiếu ${r.code} đã bị Admin (${user.name}) hủy — ${summary}. Lý do: ${reason}.${returnText} Kho trả hàng trong giỏ riêng về tủ giúp nhé.`);
-      return send(res, 200, { ok: true, cancelledLines: cancelled.rows.length, returnedSlips });
-    } catch (e) {
-      return send(res, 400, { error: 'Chưa hủy được phiếu cân: ' + e.message });
-    } finally {
-      weighAdminCancelLocks.delete(requestId);
-    }
+    return khoHandlers.khoApiWeighCancelPostHandler({ WEIGH_OPEN, audit, dbConfigured, dbEnsureWeighSchema, dbQuery, isAdmin, khoWriteGuardError, nowText, readBody, send, weighActualDiffText, weighAdminCancelLocks, weighAlertInvalidate, weighEvent, weighNotify, weighReturnLine, weighStaffNames }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/delete' && method === 'POST') {
-    /* v3.15: chỉ Admin xóa phiếu cân, xóa mềm giữ vết. */
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới xóa được phiếu cân.' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    const b = await readBody(req);
-    const reason = String(b.reason || '').trim();
-    if (!reason) return send(res, 400, { error: 'Nhập lý do xóa phiếu cân.' });
-    await dbEnsureWeighSchema();
-    const r = (await dbQuery('SELECT * FROM weigh_requests WHERE id=$1', [Number(b.requestId) || 0])).rows[0];
-    if (!r) return send(res, 404, { error: 'Không tìm thấy phiếu cân.' });
-    if (Number(r.deleted_ms) && p !== '/api/weigh/delete') return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
-    if (Number(r.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị xóa trước đó.' });
-    const ordered = (await dbQuery("SELECT id FROM weigh_lines WHERE request_id=$1 AND status='ordered' LIMIT 1", [r.id])).rows[0];
-    if (ordered) return send(res, 400, { error: 'Phiếu đã có dòng xác nhận lấy và trừ kho — gỡ/hoàn kho trước rồi mới xóa được.' });
-    await dbQuery('UPDATE weigh_requests SET deleted_by=$2, deleted_by_id=$3, deleted_at_text=$4, deleted_ms=$5, delete_reason=$6 WHERE id=$1 AND deleted_ms=0',
-      [r.id, user.name, user.id, nowText(), Date.now(), reason]);
-    const delLines = (await dbQuery('SELECT product_name, requested_qty, sale_note, qty FROM weigh_lines WHERE request_id=$1 ORDER BY line_no, id', [r.id])).rows;
-    const delSummary = delLines.map(x => `${x.product_name} (${weighActualDiffText(x)})`).join(', ');
-    await weighEvent(r.code, 0, 'Admin xóa phiếu cân', user, `${reason} · ${delSummary}`);
-    audit(req, user, 'Cân hàng — Admin xóa phiếu', `${r.code} · ${reason} · ${delSummary}`);
-    await weighNotify([r.sale_name, ...weighStaffNames('kho')], `Cân hàng: phiếu ${r.code} đã bị Admin (${user.name}) xóa — ${delSummary}. Lý do: ${reason}.`);
-    return send(res, 200, { ok: true });
+    return khoHandlers.khoApiWeighDeletePostHandler({ audit, dbConfigured, dbEnsureWeighSchema, dbQuery, isAdmin, nowText, readBody, send, weighActualDiffText, weighEvent, weighNotify, weighStaffNames }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/config' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    const cur = weighCfg();
-    const pick = (v, d, lo, hi, label) => {
-      if (v == null || v === '') return d;
-      const n = Number(String(v).replace(',', '.'));
-      if (!Number.isFinite(n) || n < lo || n > hi) throw new Error(`${label} phải từ ${lo} đến ${hi}.`);
-      return n;
-    };
-    try {
-      const cfg = {
-        holdMinutes: 0, /* 22/12: không giữ tạm tự nhả */
-        remindSec: pick(b.remindSec, cur.remindSec, 3, 600, 'Nhịp nhắc loa (giây)'),
-        speakerAlertMin: pick(b.speakerAlertMin, cur.speakerAlertMin, 0.01, 240, 'Ngưỡng cảnh báo loa mất kết nối (phút)')
-      };
-      await setSettingJson('weigh_cfg', cfg); weighTouch();
-      /* v3.57: đổi cài đặt không hủy oan hàng đang giữ. Sang 0 thì
-         quét hết hạn tự bỏ qua; sang số dương thì dòng đang giữ
-         được ít nhất một cửa sổ mới tính từ lúc đổi (dòng cân lúc
-         không giới hạn có hold_until=0 cũng vậy), hạn xa hơn giữ nguyên. */
-      if (dbConfigured() && cfg.holdMinutes > 0) {
-        await dbEnsureWeighSchema();
-        const freshUntil = Date.now() + cfg.holdMinutes * 60000;
-        await dbQuery(
-          `UPDATE weigh_lines SET hold_until_ms = GREATEST(hold_until_ms, $1), remind_sent = false
-            WHERE status = 'weighed' AND hold_until_ms < $1`, [freshUntil]);
-      }
-      audit(req, user, 'Cân hàng — cài đặt', `Giữ giỏ ${weighHoldText(cfg)} · nhắc loa ${cfg.remindSec} giây · cảnh báo loa ${cfg.speakerAlertMin} phút`);
-      return send(res, 200, { ok: true, cfg });
-    } catch (e) { return send(res, 400, { error: e.message }); }
+    return khoHandlers.khoApiWeighConfigPostHandler({ audit, dbConfigured, dbEnsureWeighSchema, dbQuery, needAdmin, readBody, send, setSettingJson, weighCfg, weighHoldText, weighTouch }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/stats' && method === 'GET') {
-    if (!needAdmin(req, res)) return;
-    if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false });
-    await weighSweep();
-    return send(res, 200, { ok: true, dbReady: true, cfg: weighCfg(), ...(await weighStats()) });
+    return khoHandlers.khoApiWeighStatsGetHandler({ dbConfigured, needAdmin, send, weighCfg, weighStats, weighSweep }, { req, res, url, user, method, path: p });
   }
 
   /* ---- .06: ĐỀ XUẤT NHẬP HÀNG (tab Lịch Kho — June chốt 04/12) ----
@@ -30914,77 +25881,13 @@ async function adminRevFlows(tk) {
      phiếu như hiện tại). Mọi POST ở đây tự qua cổng khoá ghi module
      Kho ở đầu router như mọi /api/kho/*. */
   if (p === '/api/kho/proposals' && method === 'GET') {
-    if (!canKhoApproveU(user) && !needFeature(req, res, 'kho-proposals')) return;
-    if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, proposals: [], pending: 0 });
-    await dbEnsureKhoProposalsSchema();
-    const rows = (await dbQuery('SELECT * FROM kho_proposals ORDER BY id DESC LIMIT 300')).rows;
-    const proposals = rows.map(khoProposalPub);
-    return send(res, 200, { ok: true, dbReady: true, proposals, pending: proposals.filter(x => x.status === 'pending').length }, { etag: true });
+    return khoHandlers.khoApiKhoProposalsGetHandler({ canKhoApproveU, dbConfigured, dbEnsureKhoProposalsSchema, dbQuery, khoProposalPub, needFeature, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/proposals' && method === 'POST') {
-    if (!needAct(req, res, 'kho-proposals')) return;
-    /* Đặc tả Mục 8: đề xuất do nhân viên Kho tạo — Admin chỉ XEM +
-       DUYỆT (đúng luật nhất quán: Admin không tạo phiếu Kho, monitor-only
-       với báo cáo/lịch Sale). */
-    if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin chỉ duyệt đề xuất, không tạo đề xuất.' });
-    if (!dbConfigured()) return send(res, 503, { error: 'Chưa cấu hình PostgreSQL — chưa lưu được đề xuất nhập hàng.' });
-    const b = await readBody(req);
-    const productName = String(b.productName || '').trim();
-    const qty = Number(b.qty);
-    const expectedDate = String(b.expectedDate || '').trim();
-    if (!productName) return send(res, 400, { error: 'Chưa chọn sản phẩm cho đề xuất.' });
-    if (!(qty > 0)) return send(res, 400, { error: 'Số lượng đề xuất phải lớn hơn 0.' });
-    const dm = expectedDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    const dObj = dm ? new Date(Date.UTC(+dm[1], +dm[2] - 1, +dm[3])) : null;
-    if (!dObj || dObj.getUTCFullYear() !== +dm[1] || dObj.getUTCMonth() !== +dm[2] - 1 || dObj.getUTCDate() !== +dm[3])
-      return send(res, 400, { error: 'Ngày về dự kiến không hợp lệ.' });
-    await dbEnsureKhoProposalsSchema();
-    const ins = await dbQuery(`INSERT INTO kho_proposals (product_code, sample_code, product_name, sku, qty, unit, expected_date, supplier, note, status, created_by, created_by_id, created_at_text)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10, $11, $12) RETURNING *`,
-      [String(b.productCode || ''), String(b.sampleCode || ''), productName, String(b.sku || ''), qty,
-       String(b.unit || '').trim(), expectedDate, String(b.supplier || '').trim(), String(b.note || '').trim(),
-       user.name, user.id, nowText()]);
-    khoSummaryCacheClear();
-    const prop = khoProposalPub(ins.rows[0]);
-    audit(req, user, 'Đề xuất nhập hàng — tạo mới', `${prop.productName} · SL ${prop.qty} ${prop.unit} · về dự kiến ${prop.expectedDate.split('-').reverse().join('/')}`);
-    return send(res, 200, { ok: true, proposal: prop });
+    return khoHandlers.khoApiKhoProposalsPostHandler({ audit, dbConfigured, dbEnsureKhoProposalsSchema, dbQuery, isAdmin, khoProposalPub, khoSummaryCacheClear, needAct, nowText, readBody, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/proposals/decide' && method === 'POST') {
-    /* 22/12: duyệt đề xuất nhập chỉ Giám đốc/Kế toán/Admin; duyệt
-       KHÔNG sinh phiếu nhập, chỉ lưu trữ trạng thái + người duyệt.
-       Từ chối bắt buộc lý do. */
-    if (!needUser(req, res)) return;
-    if (!canKhoApproveU(user)) return send(res, 403, { error: 'Chỉ Giám đốc/Kế toán/Admin mới duyệt đề xuất nhập được.' });
-    if (!dbConfigured()) return send(res, 503, { error: 'Chưa cấu hình PostgreSQL — chưa xử lý được đề xuất nhập hàng.' });
-    const b = await readBody(req);
-    const id = Number(b.id);
-    const decision = String(b.decision || (b.approve === true ? 'approved' : b.approve === false ? 'rejected' : ''));
-    const note = String(b.note || b.reason || '').trim();
-    if (!id) return send(res, 400, { error: 'Thiếu mã đề xuất.' });
-    if (decision !== 'approved' && decision !== 'rejected') return send(res, 400, { error: 'Quyết định không hợp lệ (chỉ duyệt hoặc từ chối).' });
-    if (decision === 'rejected' && !note) return send(res, 400, { error: 'Từ chối đề xuất bắt buộc nhập lý do.' });
-    await dbEnsureKhoProposalsSchema();
-    const cur = (await dbQuery('SELECT * FROM kho_proposals WHERE id = $1', [id])).rows[0];
-    if (!cur) return send(res, 404, { error: 'Không tìm thấy đề xuất này.' });
-    if (String(cur.status) !== 'pending') return send(res, 409, { error: 'Đề xuất này đã được xử lý rồi.' });
-    const upd = await dbQuery("UPDATE kho_proposals SET status = $1, decided_by = $2, decided_at_text = $3, decision_note = $4 WHERE id = $5 AND status = 'pending' RETURNING *",
-      [decision, user.name, nowText(), note, id]);
-    if (!upd.rows.length) return send(res, 409, { error: 'Đề xuất này đã được xử lý rồi.' });
-    khoSummaryCacheClear();
-    const prop = khoProposalPub(upd.rows[0]);
-    audit(req, user, decision === 'approved' ? 'Đề xuất nhập hàng — DUYỆT' : 'Đề xuất nhập hàng — TỪ CHỐI',
-      `${prop.productName} · SL ${prop.qty} ${prop.unit} · về dự kiến ${prop.expectedDate.split('-').reverse().join('/')} · người đề xuất ${prop.createdBy}${decision === 'rejected' ? ' · lý do: ' + note : ''}`);
-    /* Thông báo trong app cho người đề xuất qua cơ chế THONG_BAO /
-       bảng notifications hiện có (insertNotifications là điểm rẽ
-       nguồn duy nhất); gửi lỗi KHÔNG lật ngược quyết định đã ghi. */
-    try {
-      const content = decision === 'approved'
-        ? `Đề xuất nhập hàng của bạn đã được DUYỆT: ${prop.productName} · SL ${prop.qty} ${prop.unit} · về dự kiến ${prop.expectedDate.split('-').reverse().join('/')}. Người duyệt: ${user.name}.`
-        : `Đề xuất nhập hàng của bạn bị TỪ CHỐI: ${prop.productName} · SL ${prop.qty} ${prop.unit} · về dự kiến ${prop.expectedDate.split('-').reverse().join('/')}. Lý do: ${note}. Người xử lý: ${user.name}.`;
-      await insertNotifications([[nowVi(), user.name, prop.createdBy, content, '']]);
-      await loadMessages();
-    } catch (e) { console.error('Gửi thông báo duyệt/từ chối đề xuất không thành:', e.message); }
-    return send(res, 200, { ok: true, proposal: prop, archived: true, slipCreated: false });
+    return khoHandlers.khoApiKhoProposalsDecidePostHandler({ audit, canKhoApproveU, dbConfigured, dbEnsureKhoProposalsSchema, dbQuery, insertNotifications, khoProposalPub, khoSummaryCacheClear, loadMessages, needUser, nowText, nowVi, readBody, send }, { req, res, url, user, method, path: p });
   }
 
   /* ---- Báo danh vào ca / ra ca (June chốt v1.291126.30) ----
@@ -31007,295 +25910,38 @@ async function adminRevFlows(tk) {
      kho Sale hiện có (sale_schedule + att_modes) nên lịch Sale cũ và
      lịch các bộ phận mới nằm chung một nguồn, không nhân đôi. ---- */
   if (p === '/api/work-schedule' && method === 'GET') {
-    if (!canDo(user, 'work-schedule') && !canDo(user, 'sale-schedule'))
-      return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem lịch làm việc.' });
-    const qDept = String(url.searchParams.get('dept') || '').trim();
-    const dept = qDept || defaultWorkDeptU(user);
-    if (dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept))
-      return send(res, 400, { error: 'Bộ phận không hợp lệ.' });
-    if (!canViewWorkDeptU(user, dept))
-      return send(res, 403, { error: 'Chỉ xem được lịch của bộ phận mình. Admin/Giám đốc mới xem được tất cả bộ phận.' });
-    const cfg = attCfg();
-    const staff = workStaffList(dept);
-    const names = new Set(staff.map(x => x.name));
-    const deptOfName = new Map(staff.map(x => [x.name, x.dept]));
-    const inScope = (name, rowDept) => names.has(name)
-      && (!rowDept || dept === 'all' || rowDept === dept || deptOfName.get(name) === dept);
-    const schedule = saleScheduleList().filter(r => !r.deletedAt && inScope(r.name, r.dept));
-    const modesMap = new Map();
-    for (const r of attModes()) {
-      if (!attModeActive(r) || (r.status !== 'approved' && r.status !== 'pending')) continue;
-      if (!names.has(r.name)) continue;
-      const k = r.name + '|' + r.date;
-      const cur = modesMap.get(k);
-      if (!cur || r.status === 'approved')
-        modesMap.set(k, { name: r.name, date: r.date, mode: r.mode, prevMode: r.prevMode || '', status: r.status });
-    }
-    return send(res, 200, {
-      dept, deptLabel: workDeptLabel(dept),
-      depts: WORK_SCHEDULE_DEPTS.filter(d => canViewWorkDeptU(user, d))
-        .map(d => ({ key: d, label: workDeptLabel(d), canSupervise: canSuperviseWorkDeptU(user, d) })),
-      canSeeAll: canSeeAllWorkU(user),
-      canSupervise: dept === 'all' ? canSeeAllWorkU(user) : canSuperviseWorkDeptU(user, dept),
-      me: { name: user.name, dept: workDeptOfU(user), boPhan: user.boPhan || '' },
-      staff: staff.map(x => {
-        const sh = attStaffShift(cfg, x.name);
-        return { name: x.name, dept: x.dept, boPhan: x.boPhan || '', role: x.role || '',
-          workHours: sh.label, segments: sh.segments,
-          defaultMode: sh.defaultMode, defaultModeLabel: sh.defaultModeLabel };
-      }),
-      schedule, modes: [...modesMap.values()],
-      staffShifts: staff.map(x => attStaffShift(cfg, x.name)),
-      scheduleWindow: scheduleWindowState()
-    });
+    return hcnsHandlers.hcnsApiWorkScheduleGetHandler({ WORK_SCHEDULE_DEPTS, attCfg, attModeActive, attModes, attStaffShift, canDo, canSeeAllWorkU, canSuperviseWorkDeptU, canViewWorkDeptU, defaultWorkDeptU, saleScheduleList, scheduleWindowState, send, workDeptLabel, workDeptOfU, workStaffList }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/work-schedule' && method === 'POST') {
-    if (!canAct(user, 'work-schedule') && !canAct(user, 'sale-schedule'))
-      return send(res, 403, { error: 'Tài khoản của bạn chỉ được xem lịch làm việc, chưa được cấp quyền đăng ký.' });
-    const b = await readBody(req);
-    const date = String(b.date || '');
-    const code = String(b.code || '').trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return send(res, 400, { error: 'Ngày đăng ký không hợp lệ.' });
-    if (!['', 'P', 'Đ', 'S', 'C'].includes(code)) return send(res, 400, { error: 'Mã ca không hợp lệ (để trống = ca chuẩn, hoặc P/Đ/S/C).' });
-    if (b.mode != null && !['office', 'online', 'parttime', 'partner', 'off'].includes(b.mode))
-      return send(res, 400, { error: 'Hình thức không hợp lệ (Online / Offline / Parttime / Partner / OFF).' });
-    const forName = String(b.forName || '').trim();
-    let target = user;
-    if (forName && forName !== user.name) {
-      target = state.staff.find(x => x.active && x.name === forName);
-      if (!target || isAdmin(target)) return send(res, 400, { error: 'Không tìm thấy nhân viên để đăng ký hộ.' });
-      if (!canSuperviseWorkDeptU(user, target.dept))
-        return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới đăng ký hộ được.' });
-    } else if (isAdmin(user)) {
-      return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát lịch, không đăng ký cho chính mình.' });
-    }
-    const byManager = target.id !== user.id;
-    if (scheduleDayLocked(date) && !(canSeeAllWorkU(user) && byManager))
-      return send(res, 403, { error: scheduleLockError(date) });
-    if (date > attScheduleMaxDate())
-      return send(res, 403, { error: 'Chỉ đăng ký được tới hết tháng sau (' + attFmtD(attScheduleMaxDate()) + ').' });
-    let modeReg = null;
-    if (b.mode) {
-      const lockErr = attDayLocked(target.name, date);
-      if (lockErr && !byManager) return send(res, 403, { error: lockErr });
-      const ml = attModes();
-      const over = attOnlineOverLimit(target.name, date, b.mode, ml);
-      const bypassLimit = byManager || canSuperviseWorkDeptU(user, target.dept);
-      modeReg = attUpsertMode(ml, { id: attUid('m'), name: target.name, date, mode: b.mode,
-        status: over && !bypassLimit ? 'pending' : 'approved', source: byManager ? 'manager' : 'weekly',
-        reason: '', by: user.name, at: nowFull(),
-        decidedBy: byManager ? user.name : '', decidedAt: byManager ? nowFull() : '',
-        requiresAdmin: over && !bypassLimit });
-      await attSaveList('att_modes', ml);
-    }
-    const cur = saleScheduleList();
-    const kept = cur.filter(row => {
-      if (row.deletedAt || row.name !== target.name) return true;
-      const m = String(row.shift || '').trim().match(/^(\d{4}-\d{2}-\d{2}):/);
-      return !(m && m[1] === date);
-    });
-    const row = { id: 's' + Date.now() + Math.random().toString(36).slice(2, 6),
-      name: target.name, dept: target.dept, boPhan: target.boPhan || '',
-      week: date, shift: `${date}: ${code || 'Xoá'}`, note: String(b.note || ''),
-      at: nowText(), by: user.name };
-    await saveSaleScheduleList([...kept, row]);
-    audit(req, user, byManager ? 'Lịch làm việc — Đăng ký hộ' : 'Lịch làm việc — Đăng ký',
-      `${target.name} (${workDeptLabel(target.dept)}) · ${date} · ${code || 'Ca chuẩn'}${b.mode ? ' · ' + attModeLabel(b.mode) : ''}`);
-    if (byManager) await attNotify([target.name], user.name,
-      `Lịch làm việc ngày ${attFmtD(date)} của bạn đã được đăng ký: ${code ? code + ' · ' : 'ca chuẩn · '}${b.mode ? attModeLabel(b.mode) : ''} (bởi ${user.name}).`);
-    else if (b.mode) await attNotifyGroupedSchedule(target.name, date.slice(0, 7));
-    return send(res, 200, { ok: true, row, modeReg });
+    return hcnsHandlers.hcnsApiWorkSchedulePostHandler({ attDayLocked, attFmtD, attModeLabel, attModes, attNotify, attNotifyGroupedSchedule, attOnlineOverLimit, attSaveList, attScheduleMaxDate, attUid, attUpsertMode, audit, canAct, canSeeAllWorkU, canSuperviseWorkDeptU, isAdmin, nowFull, nowText, readBody, saleScheduleList, saveSaleScheduleList, scheduleDayLocked, scheduleLockError, send, state, workDeptLabel }, { req, res, url, user, method, path: p });
   }
   /* ---- .80: API chấm công có bằng chứng / thiết bị / thái độ 4 mục ---- */
   if (p === '/api/att/mine' && method === 'GET') {
-    if (LEGACY_BACKGROUND) await attSweep(false); /* v85 một nhà nền */
-    const cfg = attCfg();
-    const tk = todayKey();
-    const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : tk.slice(0, 7);
-    return send(res, 200, {
-      today: tk, applyFrom: cfg.applyFrom, companyReady: attCompanyReady(cfg),
-      modeToday: attModeOf(user.name, tk),
-      modes: attModes().filter(r => r.name === user.name && String(r.date).startsWith(month) && attModeActive(r)),
-      flags: attFlags().filter(f => f.name === user.name).slice(-60).reverse().map(f => attIsManager(user) ? f : attFlagPubForStaff(f)),
-      makeups: attMakeups().filter(m => m.name === user.name).slice(-30).reverse(),
-      evidence: attEvidence().filter(e => e.name === user.name && String(e.date).startsWith(month) && !e.deletedAt).map(e => attIsManager(user) ? e : attEvidencePubForStaff(e)),
-      attitude: isSaleWorkerU(user) ? (attIsManager(user) ? attAttitudeOf(user.name, month) : attAttitudePubForStaff(attAttitudeOf(user.name, month))) : null,
-      onlineDays: attOnlineDaysInMonth(user.name, month), onlineLimit: cfg.onlineLimit,
-      myShift: attStaffShift(cfg, user.name), /* .98: Sale thấy ca chuẩn của mình */
-      locStatus: attLocStatusFor(user) /* v3.23: Sale thấy rõ app ghi vị trí trong ca online + yêu cầu xác nhận */
-    });
+    return hcnsHandlers.hcnsApiAttMineGetHandler({ LEGACY_BACKGROUND, attAttitudeOf, attAttitudePubForStaff, attCfg, attCompanyReady, attEvidence, attEvidencePubForStaff, attFlagPubForStaff, attFlags, attIsManager, attLocStatusFor, attMakeups, attModeActive, attModeOf, attModes, attOnlineDaysInMonth, attStaffShift, attSweep, isSaleWorkerU, send, todayKey }, { req, res, url, user, method, path: p });
   }
   /* .98: ca chuẩn từng Sale — quản lí xem cả đội, Sale thường chỉ
      thấy ca của mình; chỉ Admin sửa, lưu áp dụng ngay + nhật ký. */
   if (p === '/api/att/staff-shifts' && method === 'GET') {
-    const cfg = attCfg();
-    const qDept = String(url.searchParams.get('dept') || '').trim();
-    const dept = qDept || defaultWorkDeptU(user);
-    if ((dept === 'all' || WORK_SCHEDULE_DEPTS.includes(dept)) && canSuperviseWorkDeptU(user, dept)) {
-      return send(res, 200, { canEdit: isAdminLikeU(user), dept,
-        rows: workStaffList(dept).map(x => ({ ...attStaffShift(cfg, x.name), dept: x.dept, boPhan: x.boPhan || '', role: x.role || '' })) });
-    }
-    if (qDept) return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới xem ca chuẩn cả đội được.' });
-    return send(res, 200, { canEdit: false, rows: [attStaffShift(cfg, user.name)] });
+    return hcnsHandlers.hcnsApiAttStaffShiftsGetHandler({ WORK_SCHEDULE_DEPTS, attCfg, attStaffShift, canSuperviseWorkDeptU, defaultWorkDeptU, isAdminLikeU, send, workStaffList }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/staff-shifts' && method === 'POST') {
-    if (!isAdminLikeU(user)) return send(res, 403, { error: 'Chỉ Admin mới sửa ca chuẩn từng nhân viên được.' });
-    const b = await readBody(req);
-    const name = String(b.name || '').trim();
-    const target = state.staff.find(x => x.active && x.name === name);
-    if (!target) return send(res, 400, { error: 'Không tìm thấy nhân viên.' });
-    /* v2.201226.11 (June 20/12/2026): hình thức chung công ty
-       Online / Offline / Parttime / Partner. Parttime đăng ký giờ
-       từng ngày, Partner không lịch/chấm công nên không bắt giờ. */
-    if (b.defaultMode != null && !['office', 'online', 'parttime', 'partner'].includes(b.defaultMode))
-      return send(res, 400, { error: 'Hình thức mặc định không hợp lệ: Online / Offline / Parttime / Partner.' });
-    const cfg = attCfg();
-    const effMode = b.defaultMode || attDefaultMode(name, cfg);
-    const segs = attNormSegments(b.segments);
-    if (!segs && !['parttime', 'partner'].includes(effMode))
-      return send(res, 400, { error: 'Ca chuẩn không hợp lệ: một hoặc hai đoạn, giờ vào phải trước giờ ra, đoạn hai bắt đầu sau khi đoạn một kết thúc.' });
-    const before = attStaffShift(cfg, name);
-    if (segs) cfg.staffShifts[name] = segs;
-    if (b.defaultMode != null) cfg.staffDefaultModes[name] = b.defaultMode;
-    await attSaveCfg(cfg);
-    const after = attStaffShift(cfg, name);
-    const change = `Ca chuẩn ${name}: ${before.label} → ${after.label} · hình thức mặc định ${before.defaultModeLabel} → ${after.defaultModeLabel}`;
-    const log = attList('att_cfg_log');
-    log.push({ at: nowFull(), by: user.name, change });
-    await attSaveList('att_cfg_log', log.slice(-200));
-    audit(req, user, 'Chấm công — sửa ca chuẩn + hình thức mặc định', change);
-    await attNotify([name], user.name, `Ca làm việc chuẩn của bạn đã được cập nhật: ${after.label}. Hình thức mặc định: ${after.defaultModeLabel}. Đăng ký hình thức theo ngày vẫn thắng mặc định; ngày chưa đăng ký riêng app dùng hình thức mặc định này.`);
-    return send(res, 200, { ok: true, row: { ...after, dept: target.dept, boPhan: target.boPhan || '', role: target.role || '' } });
+    return hcnsHandlers.hcnsApiAttStaffShiftsPostHandler({ attCfg, attDefaultMode, attList, attNormSegments, attNotify, attSaveCfg, attSaveList, attStaffShift, audit, isAdminLikeU, nowFull, readBody, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/mode' && method === 'POST') {
-    const b = await readBody(req);
-    const date = String(b.date || '');
-    const mode = attParseMode(b.mode);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return send(res, 400, { error: 'Ngày không hợp lệ.' });
-    /* .89: ngày đã qua khóa hẳn (không hồi tố); đăng ký mở tới hết
-       tháng sau, xa hơn không nhận để tránh lũ đăng ký nhiều tháng. */
-    if (date > attScheduleMaxDate()) return send(res, 403, { error: 'Chỉ đăng ký được tới hết tháng sau (' + attFmtD(attScheduleMaxDate()) + ').' });
-    const forName = String(b.forName || '').trim();
-    let target = user;
-    if (forName && forName !== user.name) {
-      target = state.staff.find(x => x.active && x.name === forName);
-      if (!target) return send(res, 400, { error: 'Không tìm thấy nhân viên.' });
-      if (!canSuperviseWorkDeptU(user, target.dept))
-        return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới đăng ký hình thức hộ được.' });
-    }
-    if (isAdmin(user) && target.id === user.id) return send(res, 403, { error: 'Tài khoản Admin không đăng ký hình thức cho chính mình.' });
-    if (scheduleDayLocked(date) && !(canSeeAllWorkU(user) && target.id !== user.id)) return send(res, 403, { error: scheduleLockError(date) });
-    const lockErr = attDayLocked(target.name, date);
-    if (lockErr) return send(res, 403, { error: lockErr });
-    const source = String(b.source || 'change');
-    const byManager = target.id !== user.id && canSuperviseWorkDeptU(user, target.dept);
-    const list = attModes();
-    if (attAutoRecordRestModes(list)) await attSaveList('att_modes', list);
-    const overLimit = attOnlineOverLimit(target.name, date, mode, list);
-    const restNeedsLeave = mode === 'off' && !byManager && restSecondDayInWeek(target.name, date);
-    /* .89 (June chốt 12/12/2026): đăng ký thường (weekly/open) hiệu
-       lực NGAY, không chờ duyệt từng ngày; chỉ Online vượt ngưỡng
-       tháng mới chờ Admin. Xin ĐỔI hình thức (change) giữ quy tắc
-       cũ: lí do + chờ duyệt. Quản lí đăng ký hộ hiệu lực ngay. */
-    const isChange = source === 'change' && !byManager;
-    const reg = {
-      id: attUid('m'), name: target.name, date, mode,
-      status: byManager ? 'approved' : (isChange || overLimit || restNeedsLeave ? 'pending' : 'approved'),
-      source, reason: String(b.reason || ''),
-      by: user.name, at: nowFull(), decidedBy: byManager ? user.name : '', decidedAt: byManager ? nowFull() : '',
-      requiresAdmin: overLimit && !byManager, restNeedsLeave
-    };
-    if ((isChange || restNeedsLeave) && !reg.reason) return send(res, 400, { error: restNeedsLeave ? 'Nghỉ ngày thứ 2 trong tuần cần viết đơn xin phép kèm lý do. Nghỉ 1 ngày/tuần tự ghi nhận, không cần duyệt.' : 'Xin đổi hình thức phải ghi lí do.' });
-    const saved = attUpsertMode(list, reg);
-    await attSaveList('att_modes', list);
-    audit(req, user, 'Chấm công — đăng ký hình thức', `${target.name} · ${date} · ${attModeLabel(mode)} · ${saved.status}${saved.requiresAdmin ? ' · vượt ngưỡng online, chờ Admin' : ''}`);
-    if ((isChange || restNeedsLeave) && saved.status === 'pending') {
-      await attNotify(saved.requiresAdmin ? attAdminNames() : attManagerNamesForDept(target.dept), user.name,
-        `Đăng ký hình thức chờ duyệt: ${target.name} xin làm ${attModeLabel(mode)} ngày ${attFmtD(date)}${saved.reason ? ' — ' + saved.reason : ''}${saved.requiresAdmin ? ' (đã vượt ngưỡng ngày online trong tháng, cần Admin duyệt)' : ''}.`);
-    } else if (byManager) {
-      await attNotify([target.name], user.name, `Hình thức làm việc ngày ${attFmtD(date)} của bạn đã được đăng ký: ${attModeLabel(mode)} (bởi ${user.name}).`);
-    } else {
-      /* Đăng ký thường: MỘT thông báo gộp của tháng cho quản lí. */
-      await attNotifyGroupedSchedule(target.name, date.slice(0, 7));
-    }
-    return send(res, 200, { ok: true, reg: saved });
+    return hcnsHandlers.hcnsApiAttModePostHandler({ attAdminNames, attAutoRecordRestModes, attDayLocked, attFmtD, attManagerNamesForDept, attModeLabel, attModes, attNotify, attNotifyGroupedSchedule, attOnlineOverLimit, attParseMode, attSaveList, attScheduleMaxDate, attUid, attUpsertMode, audit, canSeeAllWorkU, canSuperviseWorkDeptU, isAdmin, nowFull, readBody, restSecondDayInWeek, scheduleDayLocked, scheduleLockError, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/mode/decide' && method === 'POST') {
-    const b = await readBody(req);
-    const list = attModes();
-    if (attAutoRecordRestModes(list)) await attSaveList('att_modes', list);
-    const reg = list.find(r => r.id === b.id);
-    if (!reg) return send(res, 404, { error: 'Không tìm thấy đăng ký hình thức.' });
-    if (reg.autoRecorded && reg.status === 'approved')
-      return send(res, 200, { ok: true, reg, autoRecorded: true });
-    const regTarget = state.staff.find(x => x.active && x.name === reg.name);
-    if (!canSuperviseWorkDeptU(user, regTarget ? regTarget.dept : 'sale'))
-      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới duyệt hình thức được.' });
-    if (reg.status !== 'pending') return send(res, 400, { error: 'Đăng ký này đã được xử lí.' });
-    if (reg.requiresAdmin && !isAdmin(user)) return send(res, 403, { error: 'Đăng ký này vượt ngưỡng ngày online trong tháng — chỉ Admin duyệt được.' });
-    if (reg.name === user.name && !isAdmin(user)) return send(res, 403, { error: 'Không tự duyệt đăng ký của chính mình.' });
-    const decision = b.decision === 'approved' ? 'approved' : 'rejected';
-    if (decision === 'rejected' && !String(b.reason || '').trim()) return send(res, 400, { error: 'Từ chối phải ghi lí do.' });
-    reg.status = decision; reg.decidedBy = user.name; reg.decidedAt = nowFull(); reg.decideReason = String(b.reason || '');
-    /* .89: duyệt bản mới thì các bản đang hiệu lực khác cùng
-       (người, ngày) thành 'superseded' — một ngày một hình thức. */
-    if (decision === 'approved') for (const r of list) if (r !== reg && r.name === reg.name && r.date === reg.date && attModeActive(r)) { r.status = 'superseded'; r.supersededAt = nowFull(); }
-    await attSaveList('att_modes', list);
-    audit(req, user, 'Chấm công — duyệt hình thức', `${reg.name} · ${reg.date} · ${reg.mode} · ${decision}`);
-    await attNotify([reg.name], user.name,
-      decision === 'approved'
-        ? `Đăng ký hình thức ${attModeLabel(reg.mode)} ngày ${attFmtD(reg.date)} của bạn đã được DUYỆT bởi ${user.name}.`
-        : `Đăng ký hình thức ${attModeLabel(reg.mode)} ngày ${attFmtD(reg.date)} của bạn bị TỪ CHỐI bởi ${user.name}. Lí do: ${reg.decideReason}. Hình thức hiệu lực giữ nguyên mặc định Tại công ty.`);
-    return send(res, 200, { ok: true, reg });
+    return hcnsHandlers.hcnsApiAttModeDecidePostHandler({ attAutoRecordRestModes, attFmtD, attModeActive, attModeLabel, attModes, attNotify, attSaveList, audit, canSuperviseWorkDeptU, isAdmin, nowFull, readBody, send, state }, { req, res, url, user, method, path: p });
   }
   /* ---- .89: công cụ dọn dữ liệu lịch Sale (June chốt 12/12/2026) ----
      June tự chọn đúng dữ liệu test của cô ấy để xóa; app không tự
      xóa dữ liệu thật. Xóa MỀM giữ vết (deletedAt/deletedBy + nhật
      ký), danh sách lọc theo người / khoảng ngày / người tạo. */
   if (p === '/api/sale/schedule-cleanup' && method === 'GET') {
-    if (!attIsManager(user)) return send(res, 403, { error: 'Chỉ Giám sát / Admin mới dùng công cụ dọn dữ liệu lịch được.' });
-    const qName = String(url.searchParams.get('name') || '').trim();
-    const qFrom = String(url.searchParams.get('from') || '');
-    const qTo = String(url.searchParams.get('to') || '');
-    const qBy = String(url.searchParams.get('by') || '').trim().toLowerCase();
-    const inRange = d => (!qFrom || d >= qFrom) && (!qTo || d <= qTo);
-    const shifts = [];
-    for (const row of saleScheduleList()) {
-      if (row.deletedAt) continue;
-      const m = String(row.shift || '').trim().match(/^(\d{4}-\d{2}-\d{2}):\s*(.+)$/);
-      const date = m ? m[1] : '';
-      if (qName && row.name !== qName) continue;
-      if (date && !inRange(date)) continue;
-      if (qBy && !String(row.by || '').toLowerCase().includes(qBy)) continue;
-      shifts.push({ id: String(row.id || ''), name: row.name || '', date, code: m ? m[2] : String(row.shift || ''), note: row.note || '', by: row.by || '', at: row.at || '' });
-    }
-    const modes = attModes()
-      .filter(r => attModeActive(r) || r.status === 'pending')
-      .filter(r => (!qName || r.name === qName) && inRange(String(r.date)) && (!qBy || String(r.by || '').toLowerCase().includes(qBy)))
-      .map(r => ({ id: r.id, name: r.name, date: r.date, mode: r.mode, status: r.status, source: r.source || '', by: r.by || '', at: r.at || '', requiresAdmin: !!r.requiresAdmin }));
-    shifts.sort((a, b) => (a.date + a.name).localeCompare(b.date + b.name));
-    modes.sort((a, b) => (a.date + a.name).localeCompare(b.date + b.name));
-    return send(res, 200, { shifts, modes, maxDate: attScheduleMaxDate(), today: todayKey() });
+    return saleHandlers.saleApiSaleScheduleCleanupGetHandler({ attIsManager, attModeActive, attModes, attScheduleMaxDate, saleScheduleList, send, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/schedule-cleanup/delete' && method === 'POST') {
-    if (!attIsManager(user)) return send(res, 403, { error: 'Chỉ Giám sát / Admin mới xóa dữ liệu lịch được.' });
-    const b = await readBody(req);
-    const shiftIds = new Set((Array.isArray(b.shiftIds) ? b.shiftIds : []).map(String));
-    const modeIds = new Set((Array.isArray(b.modeIds) ? b.modeIds : []).map(String));
-    if (!shiftIds.size && !modeIds.size) return send(res, 400, { error: 'Chưa chọn dòng nào để xóa.' });
-    let delShifts = 0, delModes = 0;
-    if (shiftIds.size) {
-      const list = saleScheduleList();
-      for (const row of list) if (shiftIds.has(String(row.id || '')) && !row.deletedAt) { row.deletedAt = nowFull(); row.deletedBy = user.name; delShifts++; }
-      if (delShifts) await saveSaleScheduleList(list);
-    }
-    if (modeIds.size) {
-      const list = attModes();
-      for (const r of list) if (modeIds.has(String(r.id)) && r.status !== 'deleted') { r.status = 'deleted'; r.deletedAt = nowFull(); r.deletedBy = user.name; delModes++; }
-      if (delModes) await attSaveList('att_modes', list);
-    }
-    audit(req, user, 'Sale — Dọn dữ liệu lịch (xóa mềm)', `Xóa ${delShifts} đăng ký ca + ${delModes} đăng ký hình thức${b.reason ? ' · lí do: ' + String(b.reason).slice(0, 200) : ''}`);
-    return send(res, 200, { ok: true, delShifts, delModes });
+    return saleHandlers.saleApiSaleScheduleCleanupDeletePostHandler({ attIsManager, attModes, attSaveList, audit, nowFull, readBody, saleScheduleList, saveSaleScheduleList, send }, { req, res, url, user, method, path: p });
   }
   /* Dọn hàng chờ duyệt hình thức một lần (.89): trùng (người, ngày)
      giữ bản mới nhất; qua ngày hết hiệu lực; quá xa (sau cuối tháng
@@ -31303,143 +25949,24 @@ async function adminRevFlows(tk) {
      hiệu lực ngay theo luật mở đăng ký. Vượt ngưỡng giữ chờ Admin.
      Có xác nhận phía giao diện + nhật ký tại đây. */
   if (p === '/api/att/mode/cleanup-pending' && method === 'POST') {
-    if (!attIsManager(user)) return send(res, 403, { error: 'Chỉ Giám sát / Admin mới dọn hàng chờ duyệt được.' });
-    const list = attModes();
-    const tk = todayKey(), maxDate = attScheduleMaxDate();
-    const stats = { expired: 0, cancelledFar: 0, superseded: 0, approved: 0, keptPending: 0 };
-    const affected = new Map(); const bump = (n, k) => { const o = affected.get(n) || { approved: 0, cancelledFar: 0 }; o[k]++; affected.set(n, o); };
-    stats.expired = attExpirePendingModes(list);
-    const pend = list.filter(r => r.status === 'pending');
-    const byKey = new Map();
-    for (const r of pend) { const k = r.name + '|' + r.date; if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(r); }
-    for (const rows of byKey.values()) {
-      rows.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
-      const keep = rows[rows.length - 1];
-      for (const r of rows) if (r !== keep) { r.status = 'superseded'; r.supersededAt = nowFull(); stats.superseded++; }
-      if (String(keep.date) > maxDate) { keep.status = 'cancelled'; keep.decideReason = 'Dọn hàng chờ .89: đăng ký quá xa (sau ' + attFmtD(maxDate) + ')'; keep.decidedBy = user.name; keep.decidedAt = nowFull(); stats.cancelledFar++; bump(keep.name, 'cancelledFar'); continue; }
-      if (keep.requiresAdmin || attOnlineOverLimit(keep.name, keep.date, keep.mode, list)) { keep.requiresAdmin = true; stats.keptPending++; continue; }
-      keep.status = 'approved'; keep.decidedBy = user.name; keep.decidedAt = nowFull();
-      for (const r of list) if (r !== keep && r.name === keep.name && r.date === keep.date && attModeActive(r) && r.status === 'approved') { r.status = 'superseded'; r.supersededAt = nowFull(); }
-      stats.approved++; bump(keep.name, 'approved');
-    }
-    await attSaveList('att_modes', list);
-    audit(req, user, 'Chấm công — Dọn hàng chờ duyệt hình thức', `Hết hiệu lực qua ngày ${stats.expired} · hủy quá xa ${stats.cancelledFar} · gộp trùng ${stats.superseded} · duyệt hiệu lực ngay ${stats.approved} · giữ chờ Admin ${stats.keptPending}`);
-    for (const [name, o] of affected) {
-      await attNotify([name], user.name, `Đăng ký hình thức của bạn đã được dọn theo luật đăng ký mở: ${o.approved} ngày hiệu lực ngay, ${o.cancelledFar} ngày quá xa đã hủy. Kiểm tra lại lịch của bạn trong app.`);
-    }
-    return send(res, 200, { ok: true, stats, pendingLeft: list.filter(r => r.status === 'pending' && String(r.date) >= tk).length });
+    return hcnsHandlers.hcnsApiAttModeCleanupPendingPostHandler({ attExpirePendingModes, attFmtD, attIsManager, attModeActive, attModes, attNotify, attOnlineOverLimit, attSaveList, attScheduleMaxDate, audit, nowFull, send, todayKey }, { req, res, url, user, method, path: p });
   }
 
   /* .95: Admin sửa hình thức từng người từng ngày trên bảng giám sát. */
   if (p === '/api/att/admin/mode' && method === 'POST') {
-    if (!isAdminLikeU(user)) return send(res, 403, { error: 'Chỉ Admin mới sửa hình thức làm việc của nhân viên được.' });
-    const b = await readBody(req);
-    const date = String(b.date || '');
-    const mode = ['office', 'online', 'parttime', 'partner', 'off'].includes(b.mode) ? b.mode : '';
-    const target = state.staff.find(x => x.active && x.name === String(b.name || '').trim());
-    if (!target) return send(res, 400, { error: 'Không tìm thấy nhân viên.' });
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !mode) return send(res, 400, { error: 'Ngày hoặc hình thức không hợp lệ.' });
-    const oldMode = attModeOf(target.name, date).mode;
-    const list = attModes();
-    const reg = attUpsertMode(list, { id: attUid('m'), name: target.name, date, mode, status: 'approved', source: 'admin-edit', by: user.name, at: nowFull(), reason: String(b.reason || '').trim() });
-    await attSaveList('att_modes', list);
-    const recalc = await attRecalcDay(target.name, date, user.name, `Admin sửa hình thức ngày ${attFmtD(date)} từ ${attModeLabel(oldMode)} thành ${attModeLabel(mode)} — cờ liên quan tính lại.`);
-    audit(req, user, 'Chấm công — Admin sửa hình thức', `${target.name} · ${date} · ${oldMode} → ${mode} · hủy ${recalc.cancelledFlags} cờ, sinh ${recalc.createdFlags} cờ${b.reason ? ' · ' + String(b.reason).trim() : ''}`);
-    await attNotify([target.name], user.name, `Hình thức làm việc ngày ${attFmtD(date)} của bạn đã được Admin sửa thành ${attModeLabel(mode)}. Chấm công và cờ liên quan đã tính lại theo hình thức mới.`);
-    return send(res, 200, { ok: true, mode: attModeOf(target.name, date), oldMode, recalc });
+    return hcnsHandlers.hcnsApiAttAdminModePostHandler({ attFmtD, attModeLabel, attModeOf, attModes, attNotify, attRecalcDay, attSaveList, attUid, attUpsertMode, audit, isAdminLikeU, nowFull, readBody, send, state }, { req, res, url, user, method, path: p });
   }
   /* v2.201226.1 (June 20/12/2026): Admin bấm bút sửa giờ vào/ra
      nhân sự. Bắt xác nhận + lý do, giữ vết cũ/mới trong bản ghi,
      ghi nhật ký thao tác, báo nhân viên, tính lại cờ/giờ làm.
      Admin-like gồm June Quản trị + vai trò Admin. */
   if (p === '/api/att/admin/edit-punch' && method === 'POST') {
-    if (!isAdminLikeU(user)) return send(res, 403, { error: 'Chỉ Admin mới sửa lượt chấm công được.' });
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    const b = await readBody(req);
-    const date = String(b.date || '').trim();
-    const reason = String(b.reason || '').trim();
-    const target = state.staff.find(x => x.active && x.name === String(b.name || '').trim());
-    if (!target) return send(res, 400, { error: 'Không tìm thấy nhân viên.' });
-    if (['admin', 'giamdoc', 'ship'].includes(target.dept)) return send(res, 400, { error: 'Tài khoản này không chấm công vào/ra ca.' });
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date + 'T00:00:00Z'))) return send(res, 400, { error: 'Ngày chấm công không hợp lệ.' });
-    if (date > todayKey()) return send(res, 400, { error: 'Không sửa chấm công của ngày tương lai.' });
-    if (b.confirm !== true) return send(res, 400, { error: 'Cần xác nhận trước khi lưu sửa chấm công.' });
-    if (reason.length < 3) return send(res, 400, { error: 'Cần nhập lý do sửa chấm công để ghi nhật ký.' });
-    const normHm = v => {
-      const m = String(v == null ? '' : v).trim().match(/^(\d{1,2}):(\d{2})$/);
-      if (!m) return null;
-      const h = Number(m[1]), min = Number(m[2]);
-      return h <= 23 && min <= 59 ? String(h).padStart(2, '0') + ':' + m[2] : null;
-    };
-    const nextIn = normHm(b.in), nextOut = normHm(b.out);
-    if (nextIn === null || nextOut === null) return send(res, 400, { error: 'Giờ vào/ra cần đúng dạng HH:MM.' });
-    if (!nextIn && nextOut) return send(res, 400, { error: 'Có giờ ra ca thì cần có giờ vào ca.' });
-    if (nextIn && nextOut && hmToMin(nextOut) <= hmToMin(nextIn)) return send(res, 400, { error: 'Giờ ra ca cần sau giờ vào ca.' });
-    if (date === todayKey()) {
-      const pNow = nowParts();
-      const nowMin = Number(pNow.hour) * 60 + Number(pNow.minute);
-      if ((nextIn && hmToMin(nextIn) > nowMin) || (nextOut && hmToMin(nextOut) > nowMin))
-        return send(res, 400, { error: 'Không ghi giờ chấm công ở tương lai trong hôm nay.' });
-    }
-    const all = attendanceList();
-    const rec = all.find(r => r.name === target.name && r.date === date);
-    if (!rec) return send(res, 404, { error: 'Không có bản ghi chấm công của ' + target.name + ' ngày ' + attFmtD(date) + '.' });
-    const oldIn = rec.in || '', oldOut = rec.out || '';
-    if (oldIn && !nextIn) return send(res, 400, { error: 'Muốn bỏ giờ vào ca thì dùng Xóa lượt vào để ghi vết xóa.' });
-    if (oldOut && !nextOut) return send(res, 400, { error: 'Muốn bỏ giờ ra ca thì dùng Xóa lượt ra để ghi vết xóa.' });
-    if (oldIn === nextIn && oldOut === nextOut) return send(res, 400, { error: 'Giờ vào/ra chưa thay đổi.' });
-    rec.editedPunches = Array.isArray(rec.editedPunches) ? rec.editedPunches : [];
-    rec.editedPunches.push({ oldIn, oldOut, newIn: nextIn, newOut: nextOut, editedBy: user.name, editedAt: nowFull(), reason });
-    rec.in = nextIn; rec.out = nextOut;
-    if (oldIn !== nextIn) rec.inAt = nextIn ? date + ' ' + nextIn + ':00' : '';
-    if (oldOut !== nextOut) rec.outAt = nextOut ? date + ' ' + nextOut + ':00' : '';
-    if (nextIn && nextOut) delete rec.emergencyMissingIn;
-    await attendanceSave(all);
-    const evs = attEvidence();
-    let evChanged = false;
-    for (const e of evs) {
-      if (e.name !== target.name || e.date !== date || e.deletedAt) continue;
-      if (e.action === 'in' && oldIn !== nextIn) { e.hm = nextIn; e.adminEditedAt = nowFull(); e.adminEditedBy = user.name; evChanged = true; }
-      if (e.action === 'out' && oldOut !== nextOut) { e.hm = nextOut; e.adminEditedAt = nowFull(); e.adminEditedBy = user.name; evChanged = true; }
-    }
-    if (evChanged) await attSaveList('att_evidence', evs);
-    const recalc = await attRecalcDay(target.name, date, user.name, `Admin sửa chấm công ngày ${attFmtD(date)}: vào ${oldIn || '—'} → ${nextIn || '—'}, ra ${oldOut || '—'} → ${nextOut || '—'} — cờ liên quan tính lại.`);
-    audit(req, user, 'Chấm công — Admin sửa lượt chấm', `${target.name} · ${date} · vào ${oldIn || '—'} → ${nextIn || '—'} · ra ${oldOut || '—'} → ${nextOut || '—'} · lý do: ${reason} · hủy ${recalc.cancelledFlags} cờ`);
-    await attNotify([target.name], user.name, `Chấm công ngày ${attFmtD(date)} của bạn đã được Admin sửa: vào ${nextIn || '—'}, ra ${nextOut || '—'}. Lý do: ${reason}. Giờ làm và cờ liên quan đã tính lại.`);
-    return send(res, 200, { ok: true, record: { name: target.name, dept: target.dept, date, in: rec.in, out: rec.out }, recalc });
+    return hcnsHandlers.hcnsApiAttAdminEditPunchPostHandler({ attEvidence, attFmtD, attNotify, attRecalcDay, attSaveList, attendanceList, attendanceSave, audit, hmToMin, isAdminLikeU, nowFull, nowParts, readBody, requireWritable, send, state, todayKey }, { req, res, url, user, method, path: p });
   }
   /* .95 + v2.201226.1: Admin xóa từng lượt chấm vào/ra riêng lẻ,
      bắt xác nhận + lý do, giữ vết đã xóa và ghi nhật ký. */
   if (p === '/api/att/admin/delete-punch' && method === 'POST') {
-    if (!isAdminLikeU(user)) return send(res, 403, { error: 'Chỉ Admin mới xóa lượt chấm công được.' });
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    const b = await readBody(req);
-    const date = String(b.date || '').trim();
-    const reason = String(b.reason || '').trim();
-    const action = b.action === 'in' || b.action === 'out' ? b.action : '';
-    const target = state.staff.find(x => x.active && x.name === String(b.name || '').trim());
-    if (!target) return send(res, 400, { error: 'Không tìm thấy nhân viên.' });
-    if (['admin', 'giamdoc', 'ship'].includes(target.dept)) return send(res, 400, { error: 'Tài khoản này không chấm công vào/ra ca.' });
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date + 'T00:00:00Z')) || date > todayKey() || !action) return send(res, 400, { error: 'Ngày hoặc lượt chấm không hợp lệ.' });
-    if (b.confirm !== true) return send(res, 400, { error: 'Cần xác nhận trước khi xóa lượt chấm công.' });
-    if (reason.length < 3) return send(res, 400, { error: 'Cần nhập lý do xóa lượt chấm công để ghi nhật ký.' });
-    const all = attendanceList();
-    const rec = all.find(r => r.name === target.name && r.date === date);
-    const hm = rec ? (action === 'in' ? rec.in : rec.out) : '';
-    if (!rec || !hm) return send(res, 404, { error: 'Không có lượt chấm ' + (action === 'in' ? 'vào' : 'ra') + ' của ' + target.name + ' ngày ' + attFmtD(date) + '.' });
-    if (action === 'in' && rec.out) return send(res, 400, { error: 'Đang có giờ ra ca ' + rec.out + ' — xóa lượt ra trước, hoặc sửa giờ vào bằng bút.' });
-    rec.deletedPunches = Array.isArray(rec.deletedPunches) ? rec.deletedPunches : [];
-    rec.deletedPunches.push({ action, hm, at: action === 'in' ? (rec.inAt || '') : (rec.outAt || ''), deletedBy: user.name, deletedAt: nowFull(), reason });
-    if (action === 'in') { rec.in = ''; rec.inAt = ''; } else { rec.out = ''; rec.outAt = ''; }
-    await attendanceSave(all);
-    const evs = attEvidence();
-    let evChanged = false;
-    for (const e of evs) if (e.name === target.name && e.date === date && e.action === action && !e.deletedAt) { e.deletedAt = nowFull(); e.deletedBy = user.name; evChanged = true; }
-    if (evChanged) await attSaveList('att_evidence', evs);
-    const recalc = await attRecalcDay(target.name, date, user.name, `Admin xóa lượt chấm ${action === 'in' ? 'vào' : 'ra'} lúc ${hm} ngày ${attFmtD(date)} — cờ liên quan tính lại.`);
-    audit(req, user, 'Chấm công — Admin xóa lượt chấm', `${target.name} · ${date} · chấm ${action === 'in' ? 'vào' : 'ra'} ${hm} · lý do: ${reason} · hủy ${recalc.cancelledFlags} cờ`);
-    await attNotify([target.name], user.name, `Lượt chấm ${action === 'in' ? 'vào' : 'ra'} lúc ${hm} ngày ${attFmtD(date)} của bạn đã được Admin xóa. Lý do: ${reason}. Giờ làm và cờ liên quan đã tính lại.`);
-    return send(res, 200, { ok: true, deleted: { name: target.name, dept: target.dept, date, action, hm }, record: { name: target.name, dept: target.dept, date, in: rec.in || '', out: rec.out || '' }, recalc });
+    return hcnsHandlers.hcnsApiAttAdminDeletePunchPostHandler({ attEvidence, attFmtD, attNotify, attRecalcDay, attSaveList, attendanceList, attendanceSave, audit, isAdminLikeU, nowFull, readBody, requireWritable, send, state, todayKey }, { req, res, url, user, method, path: p });
   }
   /* v2.201226.39 (June 21/12/2026): bảng chấm công hôm nay của
      quản lí giữ cả người ĐÃ RA CA tới hết ngày, không biến mất khi
@@ -31447,848 +25974,77 @@ async function adminRevFlows(tk) {
      vị trí/thiết bị và cờ lỗi/gian lận hôm nay để quản lí đối chiếu.
      Endpoint giữ tên working-now để client cũ không vỡ. */
   if (p === '/api/att/working-now' && method === 'GET') {
-    const qDept = String(url.searchParams.get('dept') || '').trim();
-    const dept = qDept || defaultWorkDeptU(user);
-    if ((dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept))
-        || !(isAdminLikeU(user) || user.dept === 'hcns' || canSuperviseWorkDeptU(user, dept)))
-      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, HCNS, Admin hoặc Giám đốc mới xem bảng chấm công hôm nay được.' });
-    const tk = todayKey();
-    const pNow = nowParts();
-    const nowMin = Number(pNow.hour) * 60 + Number(pNow.minute);
-    const staffByName = new Map(workStaffList(dept).map(s => [s.name, s]));
-    const hmOf = v => {
-      const m = String(v || '').match(/(\d{1,2}):(\d{2})/);
-      return m ? `${m[1].padStart(2, '0')}:${m[2]}` : '';
-    };
-    const evByName = new Map();
-    for (const e of attEvidence()) {
-      if (!e || e.date !== tk || e.deletedAt || !staffByName.has(e.name)) continue;
-      if (!evByName.has(e.name)) evByName.set(e.name, []);
-      evByName.get(e.name).push(e);
-    }
-    const flagsByName = new Map();
-    for (const f of attFlags()) {
-      if (!f || f.date !== tk || f.status === 'cancelled' || !staffByName.has(f.name)) continue;
-      if (!flagsByName.has(f.name)) flagsByName.set(f.name, []);
-      flagsByName.get(f.name).push(f);
-    }
-    const scheduleRegs = parseScheduleRegs(saleScheduleList());
-    const cfg = attCfg();
-    const seen = new Set();
-    const rows = attendanceList()
-      .filter(r => r && parseDateKey(r.date) === tk && (hmOf(r.in) || hmOf(r.out))
-        && staffByName.has(r.name) && !seen.has(r.name) && seen.add(r.name))
-      .map(r => {
-        const s = staffByName.get(r.name);
-        const inHm = hmOf(r.in), outHm = hmOf(r.out);
-        const modeInfo = attModeOf(r.name, tk);
-        const reg = scheduleRegs.get(r.name + '|' + tk) || '';
-        const shift = modeInfo.mode === 'off' ? null : attShiftFor(cfg, r.name, reg);
-        const status = inHm && outHm ? 'completed' : inHm ? 'working' : 'missing_in';
-        const rawMin = inHm && outHm ? Math.max(0, hmToMin(outHm) - hmToMin(inHm)) : 0;
-        const workMin = rawMin ? Math.max(0, rawMin - attPenaltyMin(r.name, tk, rawMin)) : 0;
-        const elapsedMin = inHm ? Math.max(0, (outHm ? hmToMin(outHm) : nowMin) - hmToMin(inHm)) : 0;
-        const evs = (evByName.get(r.name) || []).slice()
-          .sort((a, b) => String(a.hm || '').localeCompare(String(b.hm || '')));
-        const flags = (flagsByName.get(r.name) || []).slice()
-          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-        const loc = attLocSummary(r.name, tk);
-        const locLines = evs.map(e => {
-          const action = e.action === 'in' ? 'Vào' : e.action === 'out' ? 'Ra' : 'Chấm';
-          const bits = [e.detail || ''];
-          if (e.deviceLabel) bits.push('Thiết bị: ' + e.deviceLabel);
-          else if (e.deviceStatus) bits.push('Thiết bị: ' + e.deviceStatus);
-          return `${action} ${e.hm || '—'}: ${bits.filter(Boolean).join(' · ')}`;
-        });
-        if (loc && loc.points) {
-          const bits = [`${loc.points} điểm vị trí trong ca`];
-          if (loc.lastHm) bits.push('điểm cuối ' + loc.lastHm);
-          if (loc.maxDriftM != null) bits.push('lệch xa nhất ' + (loc.maxDriftM >= 1000 ? (loc.maxDriftM / 1000).toFixed(1) + ' km' : loc.maxDriftM + 'm'));
-          if (loc.checksTotal) bits.push(`kiểm tra vị trí ${loc.checksDone}/${loc.checksTotal}` + (loc.checksMissed ? `, lỡ ${loc.checksMissed}` : '') + (loc.checksDue ? `, đang chờ ${loc.checksDue}` : ''));
-          if (loc.gpsOffSince) bits.push('mất tín hiệu từ ' + loc.gpsOffSince);
-          if (loc.ipChanged) bits.push('đổi mạng trong ca');
-          locLines.push(bits.join(' · '));
-        }
-        const errLines = [];
-        if (!inHm && outHm) errLines.push('Có giờ ra nhưng thiếu giờ vào ca.');
-        for (const e of evs) if (e.verdict === 'fail')
-          errLines.push(`Bằng chứng ${e.action === 'in' ? 'vào' : e.action === 'out' ? 'ra' : 'chấm'} ${e.hm || ''} không đạt: ${e.detail || ''}`.trim());
-        for (const f of flags) {
-          const st = f.status === 'open' ? 'Chờ xử lí' : f.status === 'approved' ? 'Đã duyệt' : f.status || '';
-          errLines.push(`${f.label || f.type || 'Cờ chấm công'}${st ? ' (' + st + ')' : ''}: ${f.evidence || ''}`.trim());
-        }
-        for (const d of (Array.isArray(r.deletedPunches) ? r.deletedPunches : []))
-          errLines.push(`Admin đã xóa lượt ${d.action === 'in' ? 'vào' : 'ra'} ${d.hm || ''}${d.reason ? ': ' + d.reason : ''}`);
-        return {
-          name: r.name, boPhan: s.boPhan || '', dept: s.dept || '', role: s.role || '',
-          mode: modeInfo.mode, reg,
-          shiftLabel: modeInfo.mode === 'off' ? 'OFF' : reg === 'P' ? 'Nghỉ phép' : reg === 'Đ' ? 'Nghỉ đột xuất' : (shift ? shift.label : ''),
-          in: inHm, out: outHm, status, elapsedMin, workMin,
-          location: locLines.join('\n'), locLines,
-          error: errLines.join('\n'), errLines,
-          openFlags: flags.filter(f => f.status === 'open').length,
-          evidence: evs.map(e => ({ action: e.action, hm: e.hm || '', verdict: e.verdict || '', detail: e.detail || '', deviceLabel: e.deviceLabel || '', deviceStatus: e.deviceStatus || '' })),
-          flags: flags.map(f => ({ type: f.type || '', label: f.label || '', status: f.status || '', evidence: f.evidence || '' })),
-          locSummary: loc
-        };
-      })
-      .sort((a, b) => {
-        const rank = x => x.status === 'working' ? 0 : x.status === 'completed' ? 1 : 2;
-        return rank(a) - rank(b)
-          || (a.status === 'completed'
-            ? String(b.out).localeCompare(String(a.out))
-            : String(a.in || a.out).localeCompare(String(b.in || b.out)))
-          || a.name.localeCompare(b.name, 'vi');
-      });
-    return send(res, 200, {
-      date: tk, at: `${pNow.hour}:${pNow.minute}`, rows,
-      counts: {
-        total: rows.length,
-        working: rows.filter(r => r.status === 'working').length,
-        completed: rows.filter(r => r.status === 'completed').length,
-        missingIn: rows.filter(r => r.status === 'missing_in').length,
-        openFlags: rows.reduce((n, r) => n + (r.openFlags || 0), 0)
-      }
-    });
+    return hcnsHandlers.hcnsApiAttWorkingNowGetHandler({ WORK_SCHEDULE_DEPTS, attCfg, attEvidence, attFlags, attLocSummary, attModeOf, attPenaltyMin, attShiftFor, attendanceList, canSuperviseWorkDeptU, defaultWorkDeptU, hmToMin, isAdminLikeU, nowParts, parseDateKey, parseScheduleRegs, saleScheduleList, send, todayKey, workStaffList }, { req, res, url, user, method, path: p });
   }
   /* v3.23: ghi vị trí trong ca online + xác nhận kiểm tra ngẫu nhiên. */
   if (p === '/api/att/loc-status' && method === 'GET') {
-    await attLocSweepChecks().catch(() => {});
-    return send(res, 200, attLocStatusFor(user));
+    return hcnsHandlers.hcnsApiAttLocStatusGetHandler({ attLocStatusFor, attLocSweepChecks, send }, { req, res, url, user, method, path: p });
   }
   /* v3.25: Admin/Giám sát bấm Hỏi vị trí ngay cạnh Sale online đang
      trong ca — Sale nhận thông báo + nút Xác nhận vị trí một chạm
      ngay (poll thời gian thực 3 giây), quá hạn thành cờ như kiểm tra
      ngẫu nhiên. Không hỏi được thì báo rõ đúng lí do từng trường hợp. */
   if (p === '/api/att/loc-check-now' && method === 'POST') {
-    const b = await readBody(req);
-    const name = String(b.name || '').trim();
-    const tk = todayKey();
-    const target = state.staff.find(x => x.active && x.name === name);
-    if (!target || isAdmin(target)) return send(res, 400, { error: 'Không tìm thấy nhân viên ' + (name || '(trống)') + ' để hỏi vị trí.' });
-    if (!canSuperviseWorkDeptU(user, target.dept))
-      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới hỏi vị trí được.' });
-    const sess = attLocSession(name, tk);
-    if (!sess.active) {
-      const why = sess.mode === 'off' ? name + ' đang OFF hôm nay — không hỏi vị trí được.'
-        : sess.mode !== 'online' ? name + ' đang làm tại công ty hôm nay — chỉ hỏi vị trí nhân viên online đang trong ca.'
-        : (sess.rec && sess.rec.in && sess.rec.out) ? name + ' đã chấm ra ca — không hỏi vị trí được nữa.'
-        : name + ' chưa chấm vào ca online — chưa hỏi vị trí được.';
-      return send(res, 400, { error: why });
-    }
-    const cfg = attLocCfg();
-    const list = attLocChecks();
-    /* Đang có yêu cầu chờ phản hồi thì nhắc lại đúng yêu cầu đó, không
-       tạo thêm để Sale bấm một lần là xong, không sinh cờ lỡ oan. */
-    let chk = list.find(x => x.name === name && x.date === tk && x.status === 'due') || null;
-    const alreadyWaiting = !!chk;
-    if (!chk) {
-      const pp = nowParts();
-      chk = { id: attUid('lc'), name, date: tk, manual: true, askedBy: user.name,
-        askedHm: `${pp.hour}:${pp.minute}`, status: 'due', dueMs: Date.now(),
-        createdAt: nowFull(), notifiedAt: nowFull(), doneAt: '', doneHm: '', doneDriftM: null, missedAt: '' };
-      list.push(chk);
-      await attSaveList('att_loc_checks', list.slice(-2000));
-    }
-    await attNotify([name], user.name, `Quản trị hỏi vị trí ngay: bấm Xác nhận vị trí trong app trong ${cfg.checkTimeoutMin} phút.`);
-    audit(req, user, 'Chấm công — hỏi vị trí ngay', name + (alreadyWaiting ? ' (nhắc lại yêu cầu đang chờ)' : ''));
-    return send(res, 200, { ok: true, alreadyWaiting, check: { id: chk.id, status: chk.status, askedHm: chk.askedHm || '', askedBy: chk.askedBy || user.name, timeoutMin: cfg.checkTimeoutMin } });
+    return hcnsHandlers.hcnsApiAttLocCheckNowPostHandler({ attLocCfg, attLocChecks, attLocSession, attNotify, attSaveList, attUid, audit, canSuperviseWorkDeptU, isAdmin, nowFull, nowParts, readBody, send, state, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/loc-ping' && method === 'POST') {
-    if (!isSaleWorkerU(user)) return send(res, 403, { error: 'Chỉ Sale trong ca online mới ghi vị trí được.' });
-    const b = await readBody(req);
-    const tk = todayKey();
-    const sess = attLocSession(user.name, tk);
-    if (!sess.active) return send(res, 409, { error: 'Không trong ca online đã chấm vào — app không ghi vị trí.' });
-    const cfg = attLocCfg();
-    const geo = (b && b.geo) || {};
-    const lat = Number(geo.lat), lng = Number(geo.lng);
-    const hasGeo = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
-    const geoStatus = hasGeo ? 'granted' : (['denied', 'unavailable', 'unsupported', 'timeout'].includes(geo.status) ? geo.status : 'unavailable');
-    const ip = trustedClientIp(req);
-    const deviceId = String((b && b.deviceId) || '');
-    const deviceGate = await enforceDevicePolicy(user, deviceId, req.headers['user-agent'] || '', trustedClientIp(req));
-    if (!deviceGate.ok) return send(res, 403, { error: deviceGate.error, code: deviceGate.code || 'DEVICE_BLOCKED', deviceKind: deviceGate.kind });
-    const dev = attDeviceStatus(user, deviceId);
-    const base = sess.baseEv && sess.baseEv.lat != null ? sess.baseEv : null;
-    const driftM = hasGeo && base ? attHaversineM(lat, lng, base.lat, base.lng) : null;
-    const pp = nowParts();
-    const pt = {
-      id: attUid('lp'), name: user.name, date: tk, at: nowFull(), ms: Date.now(),
-      hm: `${pp.hour}:${pp.minute}`, lat: hasGeo ? lat : null, lng: hasGeo ? lng : null,
-      acc: Number(geo.acc) || null, geoStatus, driftM, ip,
-      deviceId, deviceStatus: dev.status, deviceLabel: dev.label,
-      kind: b.kind === 'check' ? 'check' : 'auto'
-    };
-    let pts = attLocPoints();
-    pts.push(pt);
-    pts = pts.filter(x => String(x.date) >= addDaysKey(tk, -60)).slice(-20000);
-    await attSaveList('att_loc_points', pts);
-    /* Xác nhận kiểm tra ngẫu nhiên (một chạm). */
-    let checkDone = false;
-    if (b.checkId) {
-      const list = attLocChecks();
-      const chk = list.find(x => x.id === b.checkId && x.name === user.name && x.date === tk && x.status === 'due');
-      if (chk) { chk.status = 'done'; chk.doneAt = nowFull(); chk.doneHm = pt.hm; chk.doneDriftM = driftM; chk.doneGeoStatus = geoStatus; checkDone = true; await attSaveList('att_loc_checks', list); }
-    }
-    /* Cờ bằng chứng — chờ duyệt, không phạt tự động. */
-    if (driftM != null && driftM > cfg.driftM) {
-      await attCreateFlag({ type: 'loc_drift', name: user.name, date: tk, mode: 'online',
-        evidence: `Vị trí lúc ${pt.hm} lệch ${driftM >= 1000 ? (driftM / 1000).toFixed(1) + ' km' : driftM + 'm'} so với điểm chấm vào ${base.hm || ''} (ngưỡng ${cfg.driftM}m).`,
-        uniq: 'loc_drift|' + user.name + '|' + tk });
-    }
-    if (!hasGeo) {
-      await attCreateFlag({ type: 'loc_off', name: user.name, date: tk, mode: 'online',
-        evidence: `Không lấy được vị trí lúc ${pt.hm} trong ca online (${geoStatus === 'denied' ? 'bị từ chối quyền vị trí' : geoStatus}).`,
-        uniq: 'loc_off|' + user.name + '|' + tk });
-    }
-    if (sess.baseEv && sess.baseEv.ip && ip && ip !== sess.baseEv.ip) {
-      await attCreateFlag({ type: 'net_change', name: user.name, date: tk, mode: 'online',
-        evidence: `Địa chỉ mạng lúc chấm vào ${sess.baseEv.ip}, lúc ${pt.hm} đổi thành ${ip} trong ca online.`,
-        uniq: 'net_change|' + user.name + '|' + tk });
-    }
-    /* v158: thiết bị thứ hai đã bị chặn ở cổng thiết bị, không sinh
-       cờ chờ duyệt/thiết bị chưa duyệt nữa. */
-    if (hasGeo) {
-      const others = pts.filter(x => x.name !== user.name && x.date === tk && x.lat != null
-        && Math.abs((x.ms || 0) - pt.ms) <= attCfg().sameLocMin * 60000
-        && attHaversineM(lat, lng, x.lat, x.lng) <= attCfg().sameLocM);
-      for (const o of others) {
-        const pair = [user.name, o.name].sort().join('+');
-        for (const nm of [user.name, o.name]) {
-          await attCreateFlag({ type: 'same_location', name: nm, date: tk, mode: 'online',
-            evidence: `${user.name} và ${o.name} cùng một vị trí trong ca online lúc ${pt.hm} (trong ${attCfg().sameLocM}m, sát thời gian), nghi chấm hộ/làm hộ.`,
-            uniq: 'same_location|' + pair + '|' + tk + '|' + nm });
-        }
-      }
-    }
-    return send(res, 200, { ok: true, checkDone, locStatus: attLocStatusFor(user) });
+    return hcnsHandlers.hcnsApiAttLocPingPostHandler({ addDaysKey, attCfg, attCreateFlag, attDeviceStatus, attHaversineM, attLocCfg, attLocChecks, attLocPoints, attLocSession, attLocStatusFor, attSaveList, attUid, enforceDevicePolicy, isSaleWorkerU, nowFull, nowParts, readBody, send, todayKey, trustedClientIp }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/board' && method === 'GET') {
-    const qDept = String(url.searchParams.get('dept') || '').trim();
-    const dept = qDept || defaultWorkDeptU(user);
-    if (dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept))
-      return send(res, 400, { error: 'Bộ phận không hợp lệ.' });
-    if (!canSuperviseWorkDeptU(user, dept))
-      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới xem bảng giám sát chấm công được.' });
-    const boardStaff = workStaffList(dept);
-    const boardNames = new Set(boardStaff.map(x => x.name));
-    await ensureDevicePolicyMigration(true);
-    if (LEGACY_BACKGROUND) await attSweep(false); /* v85 một nhà nền */
-    await attLocSweepChecks(true).catch(() => {}); /* v3.25: quá hạn hỏi vị trí thành cờ ngay khi Admin mở bảng */
-    const cfg = attCfg();
-    const tk = todayKey();
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('date') || '') ? url.searchParams.get('date') : tk;
-    const month = date.slice(0, 7);
-    const attMap = new Map(attendanceList().map(r => [r.name + '|' + r.date, r]));
-    const evs = attEvidence().filter(e => e.date === date && !e.deletedAt);
-    /* v3.09: cờ đọc MỘT lần rồi gom theo người (trước đây mỗi dòng Sale
-       lại phân tích JSON toàn bộ att_flags). */
-    const allFlags = attFlags();
-    const openFlagCount = new Map(), openFlagOtherCount = new Map();
-    for (const f of allFlags) if (f.status === 'open') {
-      const m = f.date === date ? openFlagCount : openFlagOtherCount;
-      m.set(f.name, (m.get(f.name) || 0) + 1);
-    }
-    const evByName = new Map();
-    for (const e of evs) { if (!evByName.has(e.name)) evByName.set(e.name, []); evByName.get(e.name).push(e); }
-    const scheduleRegs = parseScheduleRegs(saleScheduleList());
-    const flagsByNameDate = new Map();
-    for (const f of allFlags) {
-      if (f.date !== date) continue;
-      if (!flagsByNameDate.has(f.name)) flagsByNameDate.set(f.name, []);
-      flagsByNameDate.get(f.name).push({
-        id: f.id, name: f.name || '', date: f.date || '', type: f.type || '', label: f.label || '', status: f.status || '', evidence: f.evidence || '',
-        errorCode: f.errorCode || '', fine: Number(f.fine) || 0, points: Number(f.points) || 0,
-        deductFullDay: !!f.deductFullDay, deductMin: Number(f.deductMin) || 0,
-        createdAt: f.createdAt || '', explainByMs: f.explainByMs || 0,
-        explainText: f.explainText || '', explainAt: f.explainAt || '', decidedBy: f.decidedBy || '',
-        decidedAt: f.decidedAt || '', decideReason: f.decideReason || '', seenAt: f.seenAt || ''
-      });
-    }
-    /* v3.48 (June 14/12/2026): mọi Sale đều có hình thức mặc định
-       (chưa Admin chỉnh thì Tại công ty), nên mặc định là đăng ký nền
-       và người đó hiện trên Giám sát cả ngày chưa đăng ký riêng.
-       Đăng ký ngày/OFF vẫn thắng mặc định; người đã chấm/bằng chứng/cờ
-       vẫn luôn hiện như v3.47. */
-    const visibleNames = new Set(boardStaff.map(s => s.name));
-    for (const [k] of scheduleRegs) { const [nm, dt] = k.split('|'); if (dt === date) visibleNames.add(nm); }
-    for (const r of attModes()) {
-      if (!r || r.date !== date || !attModeActive(r)) continue;
-      if (r.status === 'approved' || (r.status === 'pending' && date >= tk)) visibleNames.add(r.name);
-    }
-    for (const r of attMap.values()) if (r && r.date === date && (r.in || r.out)) visibleNames.add(r.name);
-    for (const e of evs) if (e && e.name) visibleNames.add(e.name);
-    for (const nm of flagsByNameDate.keys()) visibleNames.add(nm);
-    const rows = boardStaff.filter(s => visibleNames.has(s.name)).map(s => { /* phạm vi bộ phận theo quyền giám sát; mặc định là đăng ký nền, đã chấm luôn hiện */
-      const rec = attMap.get(s.name + '|' + date) || null;
-      const myEv = evByName.get(s.name) || [];
-      const mode = attModeOf(s.name, date);
-      const reg = scheduleRegs.get(s.name + '|' + date) || '';
-      const shift = mode.mode === 'off' ? null : attShiftFor(cfg, s.name, reg);
-      const inHm = rec ? rec.in || '' : '', outHm = rec ? rec.out || '' : '';
-      const rawMin = inHm && outHm ? Math.max(0, hmToMin(outHm) - hmToMin(inHm)) : 0;
-      const workMin = rawMin ? Math.max(0, rawMin - attPenaltyMin(s.name, date, rawMin)) : 0;
-      const myFlags = flagsByNameDate.get(s.name) || [];
-      const openDateFlags = myFlags.filter(f => f.status === 'open').length;
-      const evidenceFail = myEv.some(e => e.verdict === 'fail');
-      const historyStatus = (openDateFlags || evidenceFail || (inHm && !outHm && date < tk) || (!inHm && mode.mode !== 'off' && reg !== 'P' && reg !== 'Đ' && date <= tk)) ? 'pending' : 'confirmed';
-      return {
-        name: s.name, dept: s.dept, boPhan: s.boPhan || '', staffCode: s.row ? String(s.row).padStart(4, '0') : '', mode, reg,
-        shiftLabel: mode.mode === 'off' ? 'OFF' : reg === 'P' ? 'Nghỉ phép' : reg === 'Đ' ? 'Nghỉ đột xuất' : (shift ? shift.label : '—'),
-        in: inHm, out: outHm, workMin,
-        evidence: myEv.map(e => ({ id: e.id, action: e.action, hm: e.hm || '', verdict: e.verdict, detail: e.detail })),
-        flags: myFlags, historyStatus,
-        openFlags: openFlagCount.get(s.name) || 0, openFlagsOther: openFlagOtherCount.get(s.name) || 0,
-        loc: attLocSummary(s.name, date), /* v3.23: lệch xa/tắt GPS/điểm cuối/kiểm tra ngẫu nhiên */
-        onlineDays: attOnlineDaysInMonth(s.name, month)
-      };
-    });
-    /* .89: chờ duyệt qua ngày tự hết hiệu lực, rời hàng chờ. */
-    { const ml = attModes(); const ch = attExpirePendingModes(ml) + attAutoRecordRestModes(ml); if (ch) await attSaveList('att_modes', ml); }
-    await attLocSweepChecks(); /* v3.23: kiểm tra vị trí ngẫu nhiên + mất tín hiệu */
-    return send(res, 200, {
-      date, dept, deptLabel: workDeptLabel(dept),
-      depts: WORK_SCHEDULE_DEPTS.filter(d => canSuperviseWorkDeptU(user, d))
-        .map(d => ({ key: d, label: workDeptLabel(d) })),
-      canSeeAll: canSeeAllWorkU(user),
-      applyFrom: cfg.applyFrom, companyReady: attCompanyReady(cfg), canAdminEdit: isAdmin(user),
-      company: { lat: cfg.company.lat, lng: cfg.company.lng, radiusM: cfg.company.radiusM, ips: cfg.company.ips, candidates: cfg.company.candidates.filter(c => c.status === 'temp'), capturedAt: cfg.company.capturedAt, capturedBy: cfg.company.capturedBy },
-      rows,
-      pendingModes: attModes().filter(r => r.status === 'pending' && String(r.date) >= tk && boardNames.has(r.name)).sort((a, b) => String(a.date).localeCompare(String(b.date))),
-      openFlags: allFlags.filter(f => f.status === 'open' && boardNames.has(f.name)).reverse(),
-      pendingMakeups: attMakeups().filter(m => m.status === 'pending' && boardNames.has(m.name)),
-      pendingDevices: [],
-      blockedDevices: (deviceExtras().blocked || []).filter(d => { const st = state.staff.find(x => x.id === d.staffId); return st && boardNames.has(st.name) && !deviceExemptDept(st); })
-    });
+    return hcnsHandlers.hcnsApiAttBoardGetHandler({ LEGACY_BACKGROUND, WORK_SCHEDULE_DEPTS, attAutoRecordRestModes, attCfg, attCompanyReady, attEvidence, attExpirePendingModes, attFlags, attLocSummary, attLocSweepChecks, attMakeups, attModeActive, attModeOf, attModes, attOnlineDaysInMonth, attPenaltyMin, attSaveList, attShiftFor, attSweep, attendanceList, canSeeAllWorkU, canSuperviseWorkDeptU, defaultWorkDeptU, deviceExemptDept, deviceExtras, ensureDevicePolicyMigration, hmToMin, isAdmin, parseScheduleRegs, saleScheduleList, send, state, todayKey, workDeptLabel, workStaffList }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/report' && method === 'GET') {
-    const qDept = String(url.searchParams.get('dept') || '').trim();
-    const dept = qDept || defaultWorkDeptU(user);
-    if ((dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept)) || !canSuperviseWorkDeptU(user, dept))
-      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới xuất báo cáo chấm công được.' });
-    const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : todayKey().slice(0, 7);
-    const totals = saleWorkTotals(month);
-    const rows = workStaffList(dept).map(s => {
-      const t = totals.get(s.name) || { workDays: 0, actualMin: 0 };
-      const flags = attFlags().filter(f => f.name === s.name && String(f.date).startsWith(month));
-      const approved = flags.filter(f => f.status === 'approved');
-      const fines = saleErrorsAll().filter(e => e.name === s.name && String(e.date || '').startsWith(month)).reduce((a, e) => a + (Number(e.fine) || 0), 0);
-      const otApproved = saleOtList().filter(o => o.name === s.name && o.status === 'approved' && String(o.date).startsWith(month)).reduce((a, o) => a + (Number(o.hours) || 0), 0);
-      const modes = attModes().filter(r => r.name === s.name && r.status === 'approved' && String(r.date).startsWith(month));
-      return {
-        name: s.name, dept: s.dept, boPhan: s.boPhan || '', workDays: t.workDays, hours: Math.round(t.actualMin / 6) / 10,
-        onlineDays: new Set(modes.filter(r => r.mode === 'online').map(r => r.date)).size,
-        officeDays: new Set(modes.filter(r => r.mode === 'office').map(r => r.date)).size,
-        offDays: new Set(modes.filter(r => r.mode === 'off').map(r => r.date)).size,
-        flagsOpen: flags.filter(f => f.status === 'open').length, flagsApproved: approved.length,
-        fines, otApproved, attitude: attAttitudeOf(s.name, month).total
-      };
-    });
-    if (url.searchParams.get('format') === 'csv') {
-      const head = 'Nhân viên,Ngày công,Giờ tính công,Ngày online,Ngày tại công ty,Ngày OFF,Cờ đang mở,Cờ đã duyệt,Tổng phạt (đ),OT đã duyệt (giờ),Điểm thái độ';
-      const body = [head, ...rows.map(r => [r.name, r.workDays, r.hours, r.onlineDays, r.officeDays, r.offDays, r.flagsOpen, r.flagsApproved, r.fines, r.otApproved, r.attitude].join(','))].join('\n');
-      res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="cham-cong-${month}.csv"` });
-      return res.end('﻿' + body);
-    }
-    return send(res, 200, { month, dept, deptLabel: workDeptLabel(dept), rows });
+    return hcnsHandlers.hcnsApiAttReportGetHandler({ WORK_SCHEDULE_DEPTS, attAttitudeOf, attFlags, attModes, canSuperviseWorkDeptU, defaultWorkDeptU, saleErrorsAll, saleOtList, saleWorkTotals, send, todayKey, workDeptLabel, workStaffList }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/flag/explain' && method === 'POST') {
-    const b = await readBody(req);
-    const list = attFlags();
-    const f = list.find(x => x.id === b.id);
-    if (!f) return send(res, 404, { error: 'Không tìm thấy cờ.' });
-    if (f.name !== user.name) return send(res, 403, { error: 'Chỉ giải trình cờ của chính mình.' });
-    if (f.status !== 'open') return send(res, 400, { error: 'Cờ này đã được duyệt, không giải trình thêm được.' });
-    if (!String(b.text || '').trim()) return send(res, 400, { error: 'Chưa nhập nội dung giải trình.' });
-    f.explainText = String(b.text).trim(); f.explainAt = nowFull();
-    await attSaveList('att_flags', list);
-    audit(req, user, 'Chấm công — giải trình cờ', `${f.label} · ${f.date}`);
-    await attNotify(attManagerNames(), user.name, `${user.name} đã giải trình cờ "${f.label}" ngày ${attFmtD(f.date)}: ${f.explainText}`);
-    return send(res, 200, { ok: true, flag: attIsManager(user) ? f : attFlagPubForStaff(f) });
+    return hcnsHandlers.hcnsApiAttFlagExplainPostHandler({ attFlagPubForStaff, attFlags, attFmtD, attIsManager, attManagerNames, attNotify, attSaveList, audit, nowFull, readBody, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/flag/seen' && method === 'POST') {
-    const b = await readBody(req);
-    const list = attFlags();
-    const f = list.find(x => x.id === b.id);
-    if (!f) return send(res, 404, { error: 'Không tìm thấy cờ.' });
-    if (f.name !== user.name) return send(res, 403, { error: 'Chỉ xác nhận cờ của chính mình.' });
-    if (!f.seenAt) { f.seenAt = nowFull(); await attSaveList('att_flags', list); }
-    return send(res, 200, { ok: true, flag: attIsManager(user) ? f : attFlagPubForStaff(f) });
+    return hcnsHandlers.hcnsApiAttFlagSeenPostHandler({ attFlagPubForStaff, attFlags, attIsManager, attSaveList, nowFull, readBody, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/flag/decide' && method === 'POST') {
-    const b = await readBody(req);
-    const list = attFlags();
-    const f = list.find(x => x.id === b.id);
-    if (!f) return send(res, 404, { error: 'Không tìm thấy cờ.' });
-    const flagTarget = state.staff.find(x => x.active && x.name === f.name);
-    if (!canSuperviseWorkDeptU(user, flagTarget ? flagTarget.dept : 'sale'))
-      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới duyệt cờ được.' });
-    if (f.name === user.name) return send(res, 403, { error: 'Không tự duyệt cờ của chính mình.' });
-    if (!String(b.reason || '').trim()) return send(res, 400, { error: 'Duyệt cờ bắt buộc ghi lí do.' });
-    const decision = ['keep', 'reduce', 'cancel'].includes(b.decision) ? b.decision : '';
-    if (!decision) return send(res, 400, { error: 'Quyết định không hợp lệ (keep / reduce / cancel).' });
-    const wasApproved = f.status === 'approved';
-    f.decision = decision; f.decidedBy = user.name; f.decidedAt = nowFull(); f.decidedMs = Date.now(); f.decideReason = String(b.reason).trim(); f.seenAt = '';
-    if (decision === 'cancel') {
-      f.status = 'cancelled'; f.finalFine = 0; f.finalPoints = 0;
-      if (f.errorId) {
-        const errs = saleErrorsAll().filter(e => String(e.id) !== String(f.errorId));
-        try { await saveSaleErrorsAll(errs, { allowShrink: 1, allowEmpty: errs.length === 0, allowDropKeys: [String(f.errorId)] }); } catch (e) { console.error('Hủy dòng lỗi của cờ lỗi:', e.message); }
-        f.errorId = '';
-      }
-    } else {
-      f.status = 'approved';
-      f.finalFine = decision === 'reduce' && b.fine != null ? Math.max(0, Number(b.fine) || 0) : (Number(f.fine) || 0);
-      f.finalPoints = decision === 'reduce' && b.points != null ? Math.max(0, Number(b.points) || 0) : (Number(f.points) || 0);
-      if (decision === 'reduce' && b.deductFullDay != null) f.deductFullDay = !!b.deductFullDay;
-      if (!f.errorId && (f.finalFine > 0 || f.errorCode)) {
-        const target = state.staff.find(x => x.active && x.name === f.name);
-        const rec = {
-          id: 'e' + Date.now(), date: f.date, name: f.name, dept: target ? target.boPhan : 'Sale',
-          code: f.errorCode, reason: `Cờ chấm công đã duyệt: ${f.label}. Bằng chứng: ${f.evidence} Hồ sơ cờ: ${f.id}. Lí do duyệt: ${f.decideReason}`,
-          checker: user.name, fine: f.finalFine, at: nowText(), paid: false, flagId: f.id
-        };
-        await saveSaleErrorsAll([...saleErrorsAll(), rec]);
-        f.errorId = rec.id;
-        await attNotify([f.name], user.name, `Bạn bị ghi lỗi ${rec.code} (${attFlagLabelForStaff(f)}) ngày ${attFmtD(f.date)}. Tiền phạt: ${attMoney(rec.fine)}. Người kiểm: ${user.name}.`);
-      }
-    }
-    await attSaveList('att_flags', list);
-    audit(req, user, 'Chấm công — duyệt cờ', `${f.name} · ${f.label} · ${f.date} · ${decision} · ${f.decideReason}`);
-    await attNotify([f.name], user.name,
-      decision === 'cancel'
-        ? `Việc chấm công ngày ${attFmtD(f.date)} của bạn đã được HỦY xử lí bởi ${user.name}. Lí do: ${f.decideReason}. Không phạt, giờ công giữ nguyên${wasApproved ? ', khoản phạt/điểm đã ghi sẽ được hoàn' : ''}. Vào màn Lịch làm việc → Cờ của tôi để xác nhận đã xem.`
-        : `Việc chấm công ngày ${attFmtD(f.date)} của bạn đã được duyệt ${decision === 'reduce' ? 'GIẢM MỨC' : 'GIỮ NGUYÊN PHẠT'} bởi ${user.name}. Phạt cuối cùng: ${[f.deductFullDay ? 'không tính giờ ngày đó' : '', f.finalFine ? attMoney(f.finalFine) : '', f.finalPoints ? `trừ ${f.finalPoints} điểm thái độ mục 1` : ''].filter(Boolean).join(', ') || 'chỉ cảnh báo'}. Lí do duyệt: ${f.decideReason}. Vào màn Lịch làm việc → Cờ của tôi để xác nhận đã xem.`);
-    await attReconcileDeductions(f.name, f.date.slice(0, 7));
-    return send(res, 200, { ok: true, flag: f });
+    return hcnsHandlers.hcnsApiAttFlagDecidePostHandler({ attFlagLabelForStaff, attFlags, attFmtD, attMoney, attNotify, attReconcileDeductions, attSaveList, audit, canSuperviseWorkDeptU, nowFull, nowText, readBody, saleErrorsAll, saveSaleErrorsAll, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/makeup' && method === 'POST') {
-    /* v3.141226.51 (June chốt bỏ Xin chấm bù): không nhận yêu cầu mới
-       nữa, kể cả gọi thẳng API. Dữ liệu/hàng chờ cũ giữ nguyên để
-       Admin/Giám sát đối soát và duyệt/từ chối qua /decide như cũ. */
-    return send(res, 403, { error: 'Tính năng xin chấm bù đã bỏ. Liên hệ quản lí nếu cần đối soát giờ công.' });
+    return hcnsHandlers.hcnsApiAttMakeupPostHandler({ send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/makeup/decide' && method === 'POST') {
-    const b = await readBody(req);
-    const list = attMakeups();
-    const m = list.find(x => x.id === b.id);
-    if (!m) return send(res, 404, { error: 'Không tìm thấy xin chấm bù.' });
-    const makeupTarget = state.staff.find(x => x.active && x.name === m.name);
-    if (!canSuperviseWorkDeptU(user, makeupTarget ? makeupTarget.dept : 'sale'))
-      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới duyệt chấm bù được.' });
-    if (m.status !== 'pending') return send(res, 400, { error: 'Xin chấm bù này đã được xử lí.' });
-    if (m.name === user.name) return send(res, 403, { error: 'Không tự duyệt chấm bù của chính mình.' });
-    const decision = b.decision === 'approved' ? 'approved' : 'rejected';
-    m.status = decision; m.decidedBy = user.name; m.decidedAt = nowFull(); m.decideReason = String(b.reason || '');
-    await attSaveList('att_makeups', list);
-    if (decision === 'approved') {
-      const all = attendanceList();
-      let rec = all.find(r => r.name === m.name && r.date === m.date);
-      const target = state.staff.find(x => x.active && x.name === m.name);
-      if (!rec) { rec = { id: 'a' + Date.now(), name: m.name, boPhan: target ? target.boPhan : 'Sale', dept: target ? target.dept : 'sale', date: m.date, in: '', out: '', inAt: '', outAt: '' }; all.push(rec); }
-      if (m.in && !rec.in) { rec.in = m.in; rec.inAt = m.date + ' ' + m.in + ':00'; }
-      if (m.out && !rec.out) { rec.out = m.out; rec.outAt = m.date + ' ' + m.out + ':00'; }
-      rec.makeup = true;
-      await attendanceSave(all);
-      const evs = attEvidence();
-      evs.push({ id: attUid('ev'), name: m.name, date: m.date, action: 'makeup', at: nowFull(), mode: attModeOf(m.name, m.date).mode, verdict: 'makeup', detail: `Chấm bù đã duyệt bởi ${user.name} (vào ${m.in || '—'}, ra ${m.out || '—'}). Không có bằng chứng vị trí/mạng/thiết bị tại thời điểm thật. Lí do: ${m.reason}` });
-      await attSaveList('att_evidence', evs);
-      /* Cờ quên chấm của ngày đó được hủy theo chấm bù đã duyệt */
-      const flags = attFlags();
-      let flagChanged = false;
-      for (const f of flags) {
-        if (f.name === m.name && f.date === m.date && f.type === 'missing_punch' && f.status === 'open') {
-          f.status = 'cancelled'; f.decision = 'cancel'; f.decidedBy = user.name; f.decidedAt = nowFull(); f.decideReason = 'Đã chấm bù được duyệt'; flagChanged = true;
-        }
-      }
-      if (flagChanged) await attSaveList('att_flags', flags);
-    }
-    audit(req, user, 'Chấm công — duyệt chấm bù', `${m.name} · ${m.date} · ${decision}`);
-    await attNotify([m.name], user.name,
-      decision === 'approved'
-        ? `Xin chấm bù ngày ${attFmtD(m.date)} của bạn đã được DUYỆT bởi ${user.name}. Giờ công ngày đó được ghi nhận theo giờ đã khai.`
-        : `Xin chấm bù ngày ${attFmtD(m.date)} của bạn bị TỪ CHỐI bởi ${user.name}.${m.decideReason ? ' Lí do: ' + m.decideReason : ''} Ngày đó giữ luật thiếu nhấn = 0 giờ.`);
-    return send(res, 200, { ok: true, makeup: m });
+    return hcnsHandlers.hcnsApiAttMakeupDecidePostHandler({ attEvidence, attFlags, attFmtD, attMakeups, attModeOf, attNotify, attSaveList, attUid, attendanceList, attendanceSave, audit, canSuperviseWorkDeptU, nowFull, readBody, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/attitude' && method === 'GET') {
-    const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : todayKey().slice(0, 7);
-    if (LEGACY_BACKGROUND) await attSweep(false); /* v85 một nhà nền */
-    const sales = state.staff.filter(s => s.active && s.dept === 'sale');
-    const rows = attIsManager(user) ? sales.map(s => attAttitudeOf(s.name, month)) : [attAttitudePubForStaff(attAttitudeOf(user.name, month))];
-    const old = {};
-    for (const a of saleAttitudeList()) if (a.month === month) old[a.name] = a;
-    return send(res, 200, { month, applyFrom: attCfg().applyFrom, rows, oldScores: old, canScore: attIsManager(user) });
+    return hcnsHandlers.hcnsApiAttAttitudeGetHandler({ LEGACY_BACKGROUND, attAttitudeOf, attAttitudePubForStaff, attCfg, attIsManager, attSweep, saleAttitudeList, send, state, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/attitude' && method === 'POST') {
-    if (!attIsManager(user)) return send(res, 403, { error: 'Chỉ Admin / Giám sát mới chấm thái độ được.' });
-    const b = await readBody(req);
-    const target = state.staff.find(x => x.active && x.name === String(b.name || '').trim());
-    if (!target) return send(res, 400, { error: 'Chưa chọn nhân viên hợp lệ.' });
-    const month = /^\d{4}-\d{2}$/.test(String(b.month || '')) ? String(b.month) : todayKey().slice(0, 7);
-    const all = attitude4All();
-    const key = target.name + '|' + month;
-    const rec = all[key] || {};
-    if (rec.locked && b.action !== 'unlock') return send(res, 400, { error: 'Điểm thái độ tháng này đã chốt khóa.' });
-    if (b.action === 'unlock') {
-      if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới mở khóa điểm thái độ được.' });
-      rec.locked = false; rec.lockedBy = ''; rec.lockedAt = '';
-      all[key] = rec; await saveAttitude4All(all);
-      audit(req, user, 'Thái độ — mở khóa tháng', `${target.name} · ${month} · ${String(b.reason || '')}`);
-      return send(res, 200, { ok: true, attitude: attAttitudeOf(target.name, month) });
-    }
-    if (b.action === 'manual-deduct') {
-      const item = b.item === 2 ? 2 : 1;
-      const points = Math.abs(Number(b.points) || 0);
-      if (!points || !String(b.reason || '').trim()) return send(res, 400, { error: 'Khoản trừ ghi nhận tay phải có điểm trừ và bằng chứng/lí do.' });
-      const ledger = attDeductions();
-      ledger.push({ id: attUid('d'), key: 'manual|' + attUid(''), name: target.name, month, item, points, date: /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? String(b.date) : todayKey(), reason: String(b.reason).trim(), source: 'manual', manual: true, void: false, at: nowFull(), voidAt: '' });
-      await attSaveList('att_deductions', ledger);
-      const att = attAttitudeOf(target.name, month);
-      await attNotify([target.name], user.name, `Điểm thái độ mục ${item} bị trừ ${points} điểm do quản lí ghi nhận: ${String(b.reason).trim()}. Điểm mục ${item} hiện tại: ${item === 1 ? att.m1 : att.m2}/5 · Tổng hiện tại: ${att.total}/20.`);
-      audit(req, user, 'Thái độ — trừ điểm ghi nhận tay', `${target.name} · ${month} · mục ${item} · -${points} · ${String(b.reason).trim()}`);
-      return send(res, 200, { ok: true, attitude: att });
-    }
-    if (b.action === 'adjust') {
-      if (!String(b.reason || '').trim()) return send(res, 400, { error: 'Điều chỉnh ngoại lệ điểm tự động bắt buộc ghi lí do.' });
-      if (b.adj1 != null) rec.adj1 = Number(b.adj1) || 0;
-      if (b.adj2 != null) rec.adj2 = Number(b.adj2) || 0;
-      rec.adjReason = String(b.reason).trim(); rec.by = user.name; rec.at = nowFull();
-      all[key] = rec; await saveAttitude4All(all);
-      audit(req, user, 'Thái độ — điều chỉnh ngoại lệ', `${target.name} · ${month} · adj1 ${rec.adj1 || 0} adj2 ${rec.adj2 || 0} · ${rec.adjReason}`);
-      return send(res, 200, { ok: true, attitude: attAttitudeOf(target.name, month) });
-    }
-    /* Chấm tay mục 3–4 (+ chốt khóa khi action=lock) */
-    const score = v => v == null || v === '' ? null : Math.max(0, Math.min(5, Math.round((Number(v) || 0) * 2) / 2));
-    const m3 = score(b.m3), m4 = score(b.m4);
-    if (m3 != null) rec.m3 = m3;
-    if (m4 != null) rec.m4 = m4;
-    if (b.note3 != null) rec.note3 = String(b.note3);
-    if (b.note4 != null) rec.note4 = String(b.note4);
-    if (rec.m3 != null && rec.m3 < 3 && !String(rec.note3 || '').trim()) return send(res, 400, { error: 'Mục 3 dưới 3 điểm bắt buộc ghi nhận xét lí do.' });
-    if (rec.m4 != null && rec.m4 < 3 && !String(rec.note4 || '').trim()) return send(res, 400, { error: 'Mục 4 dưới 3 điểm bắt buộc ghi nhận xét lí do.' });
-    rec.by = user.name; rec.at = nowFull();
-    if (b.action === 'lock') {
-      if (rec.m3 == null || rec.m4 == null) return send(res, 400, { error: 'Chưa chấm đủ mục 3–4, chưa chốt khóa được.' });
-      rec.locked = true; rec.lockedBy = user.name; rec.lockedAt = nowFull();
-    }
-    all[key] = rec; await saveAttitude4All(all);
-    const att = attAttitudeOf(target.name, month);
-    audit(req, user, b.action === 'lock' ? 'Thái độ — chốt khóa tháng' : 'Thái độ — chấm mục 3–4', `${target.name} · ${month} · tổng ${att.total}/20`);
-    if (b.action === 'lock') {
-      await attNotify([target.name], user.name,
-        `Điểm thái độ tháng ${month.slice(5)}/${month.slice(0, 4)} của bạn đã CHỐT: Mục 1 Tuân thủ quy trình ${att.m1}/5 · Mục 2 Báo cáo ${att.m2}/5 · Mục 3 Thái độ với khách hàng ${att.m3}/5 · Mục 4 Đồng đội, học hỏi & tích cực ${att.m4}/5 · TỔNG ${att.total}/20.${att.note3 ? ' Nhận xét mục 3: ' + att.note3 : ''}${att.note4 ? ' Nhận xét mục 4: ' + att.note4 : ''} Người chốt: ${user.name}.`);
-    }
-    return send(res, 200, { ok: true, attitude: att });
+    return hcnsHandlers.hcnsApiAttAttitudePostHandler({ attAttitudeOf, attDeductions, attIsManager, attNotify, attSaveList, attUid, attitude4All, audit, isAdmin, nowFull, readBody, saveAttitude4All, send, state, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/devices/register' && method === 'POST') {
-    const b = await readBody(req);
-    const deviceId = String(b.deviceId || '');
-    const gate = await enforceDevicePolicy(user, deviceId, req.headers['user-agent'] || '', trustedClientIp(req));
-    if (!gate.ok) return send(res, 403, { error: gate.error, code: gate.code || 'DEVICE_BLOCKED', status: 'blocked', kind: gate.kind });
-    return send(res, 200, { ok: true, status: gate.status, kind: gate.kind,
-      message: gate.status === 'exempt' ? 'Ship nhà được miễn thiết bị chính.'
-        : gate.status === 'shared' ? 'Máy dùng chung được phép sử dụng.'
-        : gate.status === 'bound' ? `Thiết bị ${deviceKindLabel(gate.kind)} này đã tự gắn làm thiết bị chính.`
-        : `Thiết bị ${deviceKindLabel(gate.kind)} này là thiết bị chính của tài khoản.` });
+    return hcnsHandlers.hcnsApiAttDevicesRegisterPostHandler({ deviceKindLabel, enforceDevicePolicy, readBody, send, trustedClientIp }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/devices' && method === 'GET') {
-    if (!attIsManager(user) && !canDo(user, 'settings-attendance')) return send(res, 403, { error: 'Chỉ Giám sát / Admin mới xem bảng thiết bị.' });
-    await ensureDevicePolicyMigration(true);
-    const book = accountDevices();
-    const ex = deviceExtras();
-    const rows = state.staff.filter(s => s.active).map(s => {
-      const rec = book[s.id] || {};
-      const devices = [];
-      if (!deviceExemptDept(s)) {
-        for (const kind of ['pc', 'mobile']) {
-          const slot = rec[kind];
-          if (slot && slot.deviceId) devices.push({ deviceId: slot.deviceId, kind, status: 'primary', primary: true, firstSeen: slot.firstSeen || '', lastSeen: slot.lastSeen || '', lastIp: slot.lastIp || '', ua: slot.ua || '' });
-        }
-      }
-      return { staffId: s.id, name: s.name, dept: s.boPhan, deptKey: s.dept, deviceExempt: deviceExemptDept(s), devices };
-    });
-    return send(res, 200, { rows, shared: ex.shared, blockedDevices: [], pendingDevices: [], deviceMax: { pc: 1, mobile: 1 }, deviceExemptDepts: ['ship'] });
+    return hcnsHandlers.hcnsApiAttDevicesGetHandler({ accountDevices, attIsManager, canDo, deviceExemptDept, deviceExtras, ensureDevicePolicyMigration, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/devices/decide' && method === 'POST') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới gỡ hoặc đổi thiết bị chính được.' });
-    const b = await readBody(req);
-    const action = String(b.action || '');
-    const deviceId = String(b.deviceId || '');
-    if (!DEVICE_ID_RE.test(deviceId)) return send(res, 400, { error: 'Mã thiết bị không hợp lệ.' });
-    const result = await queueDeviceBook(async () => {
-      await ensureDevicePolicyMigrationInner(true);
-      const ex = deviceExtras();
-      const book = accountDevices();
-      if (action === 'shared') {
-        if (!(ex.shared || []).some(s => s.deviceId === deviceId)) ex.shared.push({ deviceId, label: String(b.label || ''), by: user.name, at: nowFull(), lastSeen: nowVi() });
-        ex.pending = [];
-        ex.blocked = (ex.blocked || []).filter(x => x.deviceId !== deviceId);
-        ex.revoked = (ex.revoked || []).filter(x => x !== deviceId);
-        await saveDeviceExtras(ex);
-        audit(req, user, 'Thiết bị — đăng ký máy dùng chung', `${deviceId} · ${String(b.label || '')}`);
-        return { status: 200, body: { ok: true, action } };
-      }
-      if (action === 'unshared') {
-        ex.shared = (ex.shared || []).filter(s => s.deviceId !== deviceId);
-        await saveDeviceExtras(ex);
-        audit(req, user, 'Thiết bị — gỡ máy dùng chung', deviceId);
-        return { status: 200, body: { ok: true, action } };
-      }
-      const target = state.staff.find(x => x.id === String(b.staffId || ''));
-      if (!target) return { status: 400, body: { error: 'Chưa chọn nhân viên.' } };
-      if (deviceExemptDept(target)) return { status: 400, body: { error: `${target.name} thuộc bộ phận được miễn thiết bị chính.` } };
-      const rec = (book[target.id] && typeof book[target.id] === 'object') ? book[target.id] : {};
-      const blockedRow = (ex.blocked || []).find(x => x.staffId === target.id && x.deviceId === deviceId);
-      const kind = blockedRow && blockedRow.kind ? blockedRow.kind
-        : (rec.pc && rec.pc.deviceId === deviceId ? 'pc'
-          : rec.mobile && rec.mobile.deviceId === deviceId ? 'mobile'
-            : deviceTypeFromUa(b.ua || req.headers['user-agent'] || ''));
-      const label = deviceKindLabel(kind);
-      if (action === 'remove' || action === 'revoke') {
-        const slot = rec[kind];
-        if (!slot || slot.deviceId !== deviceId) return { status: 409, body: { error: `Thiết bị này không còn là thiết bị ${label} chính của ${target.name}. Hãy tải lại danh sách.` } };
-        delete rec[kind];
-        book[target.id] = rec;
-        await saveAccountDevices(book);
-        upsertBlockedDevice(ex, target, deviceId, kind, slot.lastIp || '', slot.ua || '', 'removed');
-        if (!(ex.revoked || []).includes(deviceId)) ex.revoked.push(deviceId);
-        ex.pending = [];
-        await saveDeviceExtras(ex);
-        const killed = await invalidateStaffSessions(target.id);
-        audit(req, user, 'Thiết bị — gỡ thiết bị chính', `${target.name} · ${label} · ${deviceId} · đăng xuất ${killed} phiên`);
-        await attNotify([target.name], user.name, `Admin đã gỡ thiết bị ${label} chính của bạn. Thiết bị ${label} đầu tiên đăng nhập tiếp theo sẽ tự thành thiết bị chính; thiết bị vừa gỡ không tự gắn lại được.`);
-        return { status: 200, body: { ok: true, action: 'remove', kind, sessionsKilled: killed } };
-      }
-      if (action === 'replace' || action === 'approve' || action === 'reject') {
-        return { status: 400, body: { error: 'Đã bỏ duyệt/đổi thiết bị. Hệ thống chỉ ghi nhận thiết bị đang dùng sau khi đăng nhập đúng PIN; Admin chỉ thu hồi khi cần bảo mật.' } };
-      }
-      if (false) {
-        /* approve là tên cũ của giao diện trước v158: nay hiểu là Admin
-           chủ động đổi sang thiết bị đang bị chặn, không còn duyệt. */
-        const otherOwner = devicePrimaryOwner(book, deviceId, target.id);
-        if (otherOwner) {
-          const owner = state.staff.find(x => x.id === otherOwner.staffId);
-          return { status: 409, body: { error: `Thiết bị này đang là thiết bị chính của ${owner ? owner.name : 'tài khoản khác'}. Hãy gỡ thiết bị khỏi tài khoản đó trước, hoặc đăng ký máy dùng chung nếu nhiều người cùng dùng.` } };
-        }
-        if (!blockedRow && !(ex.revoked || []).includes(deviceId)) {
-          return { status: 409, body: { error: `Chưa ghi nhận lượt đăng nhập bị chặn của thiết bị này cho ${target.name}. Hãy để nhân viên đăng nhập một lần trên máy mới để hệ thống ghi nhận, rồi Admin bấm Đổi sang thiết bị này.` } };
-        }
-        const old = rec[kind];
-        if (old && old.deviceId && old.deviceId !== deviceId) {
-          upsertBlockedDevice(ex, target, old.deviceId, kind, old.lastIp || '', old.ua || '', 'replaced');
-          if (!(ex.revoked || []).includes(old.deviceId)) ex.revoked.push(old.deviceId);
-        }
-        rec[kind] = {
-          deviceId, primary: true,
-          firstSeen: blockedRow ? (blockedRow.firstSeen || nowVi()) : nowVi(),
-          lastSeen: blockedRow ? (blockedRow.lastSeen || nowVi()) : nowVi(),
-          lastIp: blockedRow ? (blockedRow.lastIp || '') : '',
-          lastGeo: '', cc: '', ua: blockedRow ? String(blockedRow.ua || '').slice(0, 200) : String(b.ua || '').slice(0, 200),
-          boundBy: 'admin-replace', boundByName: user.name, boundAt: nowFull()
-        };
-        book[target.id] = rec;
-        await saveAccountDevices(book);
-        ex.blocked = (ex.blocked || []).filter(x => !(x.staffId === target.id && x.deviceId === deviceId));
-        ex.revoked = (ex.revoked || []).filter(x => x !== deviceId);
-        ex.pending = [];
-        await saveDeviceExtras(ex);
-        const killed = await invalidateStaffSessions(target.id);
-        audit(req, user, 'Thiết bị — đổi thiết bị chính', `${target.name} · ${label} · ${deviceId} · đăng xuất ${killed} phiên`);
-        await attNotify([target.name], user.name, `Admin đã đổi thiết bị ${label} chính của bạn sang máy mới. Hãy đăng nhập lại trên máy mới; máy cũ đã bị chặn.`);
-        return { status: 200, body: { ok: true, action: 'replace', kind, sessionsKilled: killed } };
-      }
-      return { status: 400, body: { error: 'Thao tác không hợp lệ. Admin chỉ thu hồi thiết bị đang dùng khi cần bảo mật.' } };
-    });
-    return send(res, result.status, result.body);
+    return hcnsHandlers.hcnsApiAttDevicesDecidePostHandler({ DEVICE_ID_RE, accountDevices, attNotify, audit, deviceExemptDept, deviceExtras, deviceKindLabel, devicePrimaryOwner, deviceTypeFromUa, ensureDevicePolicyMigrationInner, invalidateStaffSessions, isAdmin, nowFull, nowVi, queueDeviceBook, readBody, saveAccountDevices, saveDeviceExtras, send, state, upsertBlockedDevice }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/attendance/capture' && method === 'POST') {
-    if (!needAct(req, res, 'settings-attendance')) return;
-    const b = await readBody(req);
-    const cfg = attCfg();
-    const ip = trustedClientIp(req);
-    const ipPublic = isPublicIp(ip);
-    const lat = Number(b.lat), lng = Number(b.lng);
-    const hasGps = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
-    if (hasGps) { cfg.company.lat = lat; cfg.company.lng = lng; }
-    /* .91: chỉ lưu IP CÔNG CỘNG vào chuẩn; địa chỉ nội bộ của chuỗi
-       proxy không bao giờ vào danh sách công nhận nữa. */
-    if (ipPublic && !cfg.company.ips.includes(ip)) cfg.company.ips.push(ip);
-    /* .91: bấm Lấy chuẩn đồng thời lưu ngày áp chính thức + bán kính
-       đang sửa dở trong cùng khối — trước đây hai ô này chỉ lưu khi bấm
-       nút Lưu ở khối khác nên June sửa 12/12 tối 11/12 mà sáng hôm sau
-       hiện lại 14/12. */
-    if (b.applyFrom && /^\d{4}-\d{2}-\d{2}$/.test(b.applyFrom)) cfg.applyFrom = b.applyFrom;
-    if (b.radiusM != null && b.radiusM !== '') cfg.company.radiusM = Math.max(10, Number(b.radiusM) || cfg.company.radiusM);
-    cfg.company.capturedAt = nowFull(); cfg.company.capturedBy = user.name;
-    await attSaveCfg(cfg);
-    const log = attList('att_cfg_log');
-    log.push({ at: nowFull(), by: user.name, change: `Lấy chuẩn công ty một chạm: IP ${ip || '—'}${ipPublic ? '' : ' (không phải IP công cộng — không lưu vào chuẩn)'}${cfg.company.lat != null ? ` · tọa độ ${cfg.company.lat}, ${cfg.company.lng}` : ' · chưa có tọa độ GPS'} · ngày áp chính thức ${cfg.applyFrom}` });
-    await attSaveList('att_cfg_log', log.slice(-200));
-    audit(req, user, 'Chấm công — lấy chuẩn công ty', `IP ${ip} · tọa độ ${cfg.company.lat}, ${cfg.company.lng}`);
-    return send(res, 200, { ok: true, company: cfg.company, ip, ipPublic, ipSource: trustedClientIpInfo(req).source, hasGps, applyFrom: cfg.applyFrom });
+    return hcnsHandlers.hcnsApiSettingsAttendanceCapturePostHandler({ attCfg, attList, attSaveCfg, attSaveList, audit, isPublicIp, needAct, nowFull, readBody, send, trustedClientIp, trustedClientIpInfo }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/attendance/confirm-ip' && method === 'POST') {
-    if (!needAct(req, res, 'settings-attendance')) return;
-    const b = await readBody(req);
-    const ip = String(b.ip || '').trim();
-    if (!isValidIpEntry(ip)) return send(res, 400, { error: 'IP không hợp lệ.' });
-    if (isPrivateIp(ip)) return send(res, 400, { error: 'Đây là địa chỉ nội bộ, không phải IP công cộng của mạng công ty — không đưa vào chuẩn được.' });
-    const cfg = attCfg();
-    if (!cfg.company.ips.includes(ip)) cfg.company.ips.push(ip);
-    for (const c of cfg.company.candidates) if (c.ip === ip) c.status = 'official';
-    await attSaveCfg(cfg);
-    audit(req, user, 'Chấm công — xác nhận IP mạng công ty', ip);
-    return send(res, 200, { ok: true, company: cfg.company });
+    return hcnsHandlers.hcnsApiSettingsAttendanceConfirmIpPostHandler({ attCfg, attSaveCfg, audit, isPrivateIp, isValidIpEntry, needAct, readBody, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/attendance' && method === 'POST') {
-    if (!needAct(req, res, 'settings-attendance')) return;
-    const b = await readBody(req);
-    const before = attCfg();
-    const next = attCfg();
-    const num = (v, dflt) => v == null || v === '' ? dflt : Number(v);
-    if (b.locGateEnabled != null) {
-      if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới bật/tắt cổng vị trí được.' });
-      next.locGateEnabled = b.locGateEnabled === true;
-    }
-    if (b.scheduleLockMode != null) {
-      if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới đổi chế độ khóa lịch Sale được.' });
-      if (!['auto','manual','off'].includes(b.scheduleLockMode)) return send(res, 400, { error: 'Chế độ khóa lịch không hợp lệ.' });
-      next.scheduleLockMode = b.scheduleLockMode;
-    }
-    if (b.applyFrom && /^\d{4}-\d{2}-\d{2}$/.test(b.applyFrom)) next.applyFrom = b.applyFrom;
-    if (b.company && typeof b.company === 'object') {
-      /* v154: tọa độ cửa hàng (chuẩn công ty) cấu hình trong Cài đặt
-         → Vận hành để tính km vị trí nhận/giao của ship. Nhập đủ cặp
-         hợp lệ hoặc để trống cả hai để xóa; một ô lẻ / ngoài phạm vi
-         / 0,0 bị chặn, không lưu tọa độ nửa vời làm sai km. */
-      if ('lat' in b.company || 'lng' in b.company) {
-        const rawLat = b.company.lat, rawLng = b.company.lng;
-        const emptyLat = rawLat == null || String(rawLat).trim() === '';
-        const emptyLng = rawLng == null || String(rawLng).trim() === '';
-        if (emptyLat !== emptyLng)
-          return send(res, 400, { error: 'Nhập đủ cả vĩ độ và kinh độ cửa hàng, hoặc để trống cả hai để xóa tọa độ.' });
-        if (emptyLat) { next.company.lat = null; next.company.lng = null; }
-        else {
-          const la = Number(String(rawLat).trim().replace(',', '.')), ln = Number(String(rawLng).trim().replace(',', '.'));
-          if (!Number.isFinite(la) || !Number.isFinite(ln) || Math.abs(la) > 90 || Math.abs(ln) > 180 || (la === 0 && ln === 0))
-            return send(res, 400, { error: 'Tọa độ cửa hàng không hợp lệ — vĩ độ −90…90, kinh độ −180…180.' });
-          next.company.lat = la; next.company.lng = ln;
-        }
-      }
-      next.company.radiusM = Math.max(10, num(b.company.radiusM, next.company.radiusM));
-      if (Array.isArray(b.company.ips)) {
-        const ips = b.company.ips.map(x => String(x).trim()).filter(Boolean);
-        for (const ip of ips) if (!isValidIpEntry(ip)) return send(res, 400, { error: `IP mạng công ty không hợp lệ: ${ip}` });
-        /* .91: địa chỉ nội bộ tự loại khỏi chuẩn (nhật ký diff bên dưới
-           ghi rõ phần bị loại), IP công cộng nhập tay giữ nguyên. */
-        next.company.ips = ips.filter(ip => !isPrivateIp(ip));
-      }
-    }
-    for (const k of ['graceMin', 'actFirstMin', 'actLastMin', 'actGapMin', 'sameLocM', 'sameLocMin', 'onlineLimit', 'remindMin', 'makeupDays', 'explainHours', 'attitudeLockDay', 'locTrackMin', 'locDriftM', 'locCheckCount', 'locCheckTimeoutMin']) {
-      if (b[k] != null && b[k] !== '') next[k] = Math.max(0, Number(b[k]) || 0);
-    }
-    if (b.reportDeadline != null && b.reportDeadline !== '') { const rd = normTimeSetting(b.reportDeadline); if (!rd) return send(res, 400, { error: 'Hạn nộp báo cáo không hợp lệ: ' + b.reportDeadline + ' — nhập giờ dạng 10:00.' }); next.reportDeadline = rd; }
-    if (b.shiftTimes && typeof b.shiftTimes === 'object') {
-      for (const k of ['std', 'S', 'C']) if (b.shiftTimes[k]) { const ti = normTimeSetting(b.shiftTimes[k].in || next.shiftTimes[k].in), to = normTimeSetting(b.shiftTimes[k].out || next.shiftTimes[k].out); if (!ti || !to) return send(res, 400, { error: 'Giờ ca ' + k + ' không hợp lệ — nhập giờ dạng 08:00.' }); next.shiftTimes[k] = { in: ti, out: to }; }
-    }
-    if (Array.isArray(b.deviceExemptDepts)) {
-      const valid = new Set(DEPTS.map(d => d.key));
-      next.deviceExemptDepts = [...new Set(b.deviceExemptDepts.map(x => String(x)).filter(x => valid.has(x)))];
-    }
-    if (b.deviceMax && typeof b.deviceMax === 'object') {
-      next.deviceMax = { pc: Math.max(1, Number(b.deviceMax.pc) || 1), mobile: Math.max(1, Number(b.deviceMax.mobile) || 1) };
-    }
-    if (b.flags && typeof b.flags === 'object') {
-      for (const k of Object.keys(next.flags)) {
-        const f = b.flags[k]; if (!f) continue;
-        if (f.enabled != null) next.flags[k].enabled = !!f.enabled;
-        if (['warn', 'review', 'nohours'].includes(f.level)) next.flags[k].level = f.level;
-        if (f.fine != null) next.flags[k].fine = Math.max(0, Number(f.fine) || 0);
-        if (f.points != null) next.flags[k].points = Math.max(0, Number(f.points) || 0);
-        if (f.errorCode) next.flags[k].errorCode = String(f.errorCode).slice(0, 12);
-      }
-    }
-    if (b.deductions && typeof b.deductions === 'object') {
-      for (const k of Object.keys(next.deductions)) if (b.deductions[k] != null) next.deductions[k] = Math.max(0, Number(b.deductions[k]) || 0);
-    }
-    await attSaveCfg(next);
-    const diffs = [];
-    const walk = (a, c, path) => {
-      if (a && c && typeof a === 'object' && typeof c === 'object') { for (const k of Object.keys(c)) walk(a[k], c[k], path ? path + '.' + k : k); return; }
-      if (JSON.stringify(a) !== JSON.stringify(c)) diffs.push(`${path}: ${JSON.stringify(a)} → ${JSON.stringify(c)}`);
-    };
-    walk(before, next, '');
-    const log = attList('att_cfg_log');
-    log.push({ at: nowFull(), by: user.name, change: diffs.join(' · ') || '(không đổi giá trị)' });
-    await attSaveList('att_cfg_log', log.slice(-200));
-    audit(req, user, 'Cài đặt chấm công', diffs.join(' · ').slice(0, 500) || 'Lưu (không đổi)');
-    return send(res, 200, { ok: true, attCfg: next, scheduleWindow: scheduleWindowState(), diffs });
+    return hcnsHandlers.hcnsApiSettingsAttendancePostHandler({ DEPTS, attCfg, attList, attSaveCfg, attSaveList, audit, isAdmin, isPrivateIp, isValidIpEntry, needAct, normTimeSetting, nowFull, path, readBody, scheduleWindowState, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/sweep' && method === 'POST') {
-    if (!attIsManager(user)) return send(res, 403, { error: 'Chỉ Giám sát / Admin mới chạy quét chấm công được.' });
-    await attSweep(true);
-    return send(res, 200, { ok: true });
+    return hcnsHandlers.hcnsApiAttSweepPostHandler({ attIsManager, attSweep, send }, { req, res, url, user, method, path: p });
   }
 
   const attendanceAll = () => attendanceList(); /* .92: rẽ nguồn Hệ thống qua lớp truy cập điểm danh duy nhất */
   if (p === '/api/attendance' && method === 'GET') {
-    const tk = todayKey();
-    const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : tk.slice(0, 7);
-    const all = attendanceAll();
-    const today = all.find(r => r.name === user.name && r.date === tk) || null;
-    const mine = all.filter(r => r.name === user.name && String(r.date || '').startsWith(month)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
-    return send(res, 200, { today, mine, month, serverToday: tk, modeToday: attModeOf(user.name, tk), companyReady: attCompanyReady(attCfg()), applyFrom: attCfg().applyFrom, openFlags: attFlags().filter(f => f.name === user.name && f.status === 'open').length });
+    return hcnsHandlers.hcnsApiAttendanceGetHandler({ attCfg, attCompanyReady, attFlags, attModeOf, attendanceAll, send, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/attendance' && method === 'POST') {
-    /* Admin KHÔNG báo danh (June chốt thiết kế Sale 30/11, v1.291126.32):
-       tài khoản Admin chỉ kiểm soát — chặn cứng ở server, phía client cũng
-       ẩn hẳn khối báo danh khỏi Admin. */
-    if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin không báo danh.' });
-    const b = await readBody(req);
-    const action = String(b.action || '');
-    if (action !== 'in' && action !== 'out') return send(res, 400, { error: 'Thao tác báo danh không hợp lệ.' });
-    const deviceGate = await enforceDevicePolicy(user, String(b.deviceId || ''), req.headers['user-agent'] || '', trustedClientIp(req));
-    if (!deviceGate.ok) return send(res, 403, { error: deviceGate.error, code: deviceGate.code || 'DEVICE_BLOCKED', deviceKind: deviceGate.kind });
-    /* v2.201226.34: hàng chờ bền trên máy gửi lại đúng giờ bấm gốc
-       (hôm nay/hôm qua, không ở tương lai quá 5 phút). */
-    const serverTk = todayKey();
-    const p2 = nowParts();
-    let tk = serverTk, hm = `${p2.hour}:${p2.minute}`;
-    const cDate = String(b.clientDate || ''), cHm = String(b.clientHm || '');
-    if (/^\d{4}-\d{2}-\d{2}$/.test(cDate) && /^([01]\d|2[0-3]):[0-5]\d$/.test(cHm)
-        && cDate <= serverTk && cDate >= addDaysKey(serverTk, -1)
-        && !(cDate === serverTk && hmToMin(cHm) > hmToMin(hm) + 5)) {
-      tk = cDate; hm = cHm;
-    }
-    if (attModeOf(user.name, tk).mode === 'partner') return send(res, 403, { error: 'Hình thức Partner không chấm công.' });
-    const all = attendanceAll();
-    let rec = all.find(r => r.name === user.name && r.date === tk);
-    if (action === 'in') {
-      if (rec && rec.in) return send(res, 200, { ok: true, already: true, today: rec, workMinutes: rec.out ? Math.max(0, hmToMin(rec.out) - hmToMin(rec.in)) : null });
-      if (!rec) { rec = { id: 'a' + Date.now(), name: user.name, boPhan: user.boPhan, dept: user.dept, date: tk, in: '', out: '', inAt: '', outAt: '' }; all.push(rec); }
-      rec.in = hm; rec.inAt = nowFull(); if (rec.out) delete rec.emergencyMissingIn;
-      await attendanceSaveOne(rec, all);
-      if (req._kc) req._kc.payload = { attendance: { action, date: tk, hm, in: rec.in, out: rec.out || '', geoStatus: (b.geo && b.geo.status) || '' } };
-      audit(req, user, 'Báo danh — Vào ca', `${tk} · ${hm}`);
-      queuePunchEvidence(req, user, 'in', tk, hm, b, null);
-      return send(res, 200, { ok: true, today: rec, workMinutes: rec.in && rec.out ? Math.max(0, hmToMin(rec.out) - hmToMin(rec.in)) : null });
-    }
-    /* action === 'out': thường phải đã vào ca trước. Khẩn cấp Sheets:
-       giờ vào có thể nằm trên Neon không đọc được → vẫn ghi Ra ca bình
-       thường, đánh dấu thiếu giờ vào để hợp nhất sau, không bịa giờ. */
-    if ((!rec || !rec.in) && !emergencyActive('nhan_vien')) return send(res, 400, { error: 'Chưa vào ca — bấm "Vào ca" trước khi ra ca.' });
-    if (!rec) { rec = { id: 'a' + Date.now(), name: user.name, boPhan: user.boPhan, dept: user.dept, date: tk, in: '', out: '', inAt: '', outAt: '' }; all.push(rec); }
-    if (!rec.in) rec.emergencyMissingIn = true;
-    if (rec.out) return send(res, 200, { ok: true, already: true, today: rec, workMinutes: rec.in ? Math.max(0, hmToMin(rec.out) - hmToMin(rec.in)) : null });
-    rec.out = hm; rec.outAt = nowFull();
-    await attendanceSaveOne(rec, all);
-    if (req._kc) req._kc.payload = { attendance: { action, date: tk, hm, in: rec.in || '', out: rec.out, emergencyMissingIn: !!rec.emergencyMissingIn, geoStatus: (b.geo && b.geo.status) || '' } };
-    audit(req, user, 'Báo danh — Ra ca', `${tk} · ${hm}`);
-    const locStopped = attModeOf(user.name, tk).mode === 'online';
-    queuePunchEvidence(req, user, 'out', tk, hm, b,
-      locStopped ? `Đã dừng định vị vị trí — ca online của bạn đã kết thúc lúc ${hm} ngày ${attFmtD(tk)}. App không còn ghi vị trí của bạn nữa.` : null);
-    return send(res, 200, { ok: true, today: rec, workMinutes: rec.in && rec.out ? Math.max(0, hmToMin(rec.out) - hmToMin(rec.in)) : null, locStopped, locNotice: locStopped ? 'Đã dừng định vị vị trí' : '' });
+    return hcnsHandlers.hcnsApiAttendancePostHandler({ addDaysKey, attFmtD, attModeOf, attendanceAll, attendanceSaveOne, audit, emergencyActive, enforceDevicePolicy, hmToMin, isAdmin, nowFull, nowParts, queuePunchEvidence, readBody, send, todayKey, trustedClientIp }, { req, res, url, user, method, path: p });
   }
   /* Đối chiếu báo danh × đăng ký ca — CHỈ cho Sale (bộ phận có đăng ký
      ca), chỉ Giám sát/Admin xem. Cờ tối thiểu theo chốt của June: "Đúng",
@@ -32297,40 +26053,7 @@ async function adminRevFlows(tk) {
      ca" (có vào, không có ra). Ca không đăng ký = "Ca chuẩn". Ngày tương
      lai trong tháng hiện tại không đưa vào bảng. */
   if (p === '/api/attendance/recon' && method === 'GET') {
-    const qDept = String(url.searchParams.get('dept') || '').trim();
-    const dept = qDept || defaultWorkDeptU(user);
-    if ((dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept)) || !canSuperviseWorkDeptU(user, dept))
-      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới xem được đối chiếu báo danh.' });
-    const tk = todayKey();
-    const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : tk.slice(0, 7);
-    const regs = parseScheduleRegs(saleScheduleList());
-    const attMap = new Map();
-    for (const r of attendanceAll()) attMap.set(r.name + '|' + r.date, r);
-    const saleStaff = workStaffList(dept);
-    const nd = daysInMonthOf(month);
-    const rows = [];
-    const summary = { 'Đúng': 0, 'Nghỉ nhưng có vào ca': 0, 'Chưa báo danh': 0, 'Thiếu ra ca': 0 };
-    for (let d = 1; d <= nd; d++) {
-      const date = `${month}-${String(d).padStart(2, '0')}`;
-      if (date > tk) continue;
-      for (const s of saleStaff) {
-        const reg = regs.get(s.name + '|' + date) || '';
-        const rec = attMap.get(s.name + '|' + date) || null;
-        let flag;
-        if (reg === 'P' || reg === 'Đ') flag = (rec && rec.in) ? 'Nghỉ nhưng có vào ca' : 'Đúng';
-        else if (!rec || !rec.in) flag = 'Chưa báo danh';
-        else if (!rec.out) flag = 'Thiếu ra ca';
-        else flag = 'Đúng';
-        summary[flag] = (summary[flag] || 0) + 1;
-        let hours = '';
-        if (rec && rec.in && rec.out) {
-          const diff = hmToMin(rec.out) - hmToMin(rec.in);
-          if (diff >= 0) hours = `${Math.floor(diff / 60)}g${String(diff % 60).padStart(2, '0')}`;
-        }
-        rows.push({ name: s.name, dept: s.dept, boPhan: s.boPhan || '', date, reg: reg || 'Ca chuẩn', in: rec ? (rec.in || '') : '', out: rec ? (rec.out || '') : '', hours, flag });
-      }
-    }
-    return send(res, 200, { month, dept, deptLabel: workDeptLabel(dept), rows, summary });
+    return hcnsHandlers.hcnsApiAttendanceReconGetHandler({ WORK_SCHEDULE_DEPTS, attendanceAll, canSuperviseWorkDeptU, daysInMonthOf, defaultWorkDeptU, hmToMin, parseScheduleRegs, saleScheduleList, send, todayKey, workDeptLabel, workStaffList }, { req, res, url, user, method, path: p });
   }
 
   /* ---- Sale ---- */
@@ -32413,109 +26136,18 @@ async function adminRevFlows(tk) {
   }
   /* ---- Kế hoạch KPI (.32): xem / dựng / lưu / chốt theo tháng ---- */
   if (p === '/api/sale/kpi-plan' && method === 'GET') {
-    if (!needFeature(req, res, 'sale-kpi')) return;
-    await ensureSaleStore();
-    await maybeRefreshSaleStore(); // .42: như GET /api/sale
-    const mk = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : todayKey().slice(0, 7);
-    const plans = salePlansAll();
-    const plan = plans[mk] || null;
-    const params = plan ? kpiParamsFor(plan, mk) : defaultKpiParams(mk);
-    if (plan) plan.params = params;
-    /* .58: tháng CHƯA lập kế hoạch → Mốc chuẩn KH cũ điền sẵn = mốc của
-       THÁNG TRƯỚC (nếu tháng trước đã nhập); không có thì để trống (null)
-       chờ June tự nhập — app không tự đặt số thay June (chốt 02/12). */
-    if (!plan && params.oldCloseStd == null) {
-      const [py, pm] = mk.split('-').map(Number);
-      const prevMk = pm === 1 ? `${py - 1}-12` : `${py}-${String(pm - 1).padStart(2, '0')}`;
-      const prev = plans[prevMk];
-      if (prev && prev.params && Number(prev.params.oldCloseStd) > 0) params.oldCloseStd = Number(prev.params.oldCloseStd);
-    }
-    return send(res, 200, {
-      month: mk, plan, storage: saleStore.mode || 'cai', saleFileUrl: saleFileUrl(), saleStorageError: attIsManager(user) ? saleStorageError() : null,
-      suggested: { params, rows: buildPlanRows(mk, params) },
-      scores: saleScores(mk)
-    });
+    return saleHandlers.saleApiSaleKpiPlanGetHandler({ attIsManager, buildPlanRows, defaultKpiParams, ensureSaleStore, kpiParamsFor, maybeRefreshSaleStore, needFeature, saleFileUrl, salePlansAll, saleScores, saleStorageError, saleStore, send, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/kpi-plan' && method === 'POST') {
-    if (!isAdmin(user) && !isSaleSupervisorU(user)) return send(res, 403, { error: 'Chỉ Admin / Giám sát mới lập và chốt kế hoạch KPI được.' });
-    await ensureSaleStore();
-    const b = await readBody(req);
-    const mk = String(b.month || '');
-    if (!/^\d{4}-\d{2}$/.test(mk)) return send(res, 400, { error: 'Tháng không hợp lệ (cần dạng YYYY-MM).' });
-    const plans = salePlansAll();
-    const cur = plans[mk] || null;
-    const action = String(b.action || 'save');
-    if (action === 'unlock') {
-      if (!cur || !cur.locked) return send(res, 400, { error: 'Kế hoạch tháng này chưa chốt — không cần mở khoá.' });
-      cur.locked = false; cur.lockedBy = ''; cur.lockedAt = '';
-      plans[mk] = cur;
-      await saveSalePlansAll(plans);
-      audit(req, user, 'Sale — Mở khoá kế hoạch KPI', `Tháng ${mk.slice(5)}/${mk.slice(0, 4)}`);
-      return send(res, 200, { ok: true, plan: cur });
-    }
-    if (cur && cur.locked) return send(res, 400, { error: `Kế hoạch KPI tháng ${mk.slice(5)}/${mk.slice(0, 4)} đã chốt — mở khoá trước khi sửa.` });
-    const params = normalizeKpiParams((b.params && typeof b.params === 'object') ? b.params : (cur ? kpiParamsFor(cur, mk) : defaultKpiParams(mk)), mk);
-    /* .58: chuẩn hoá Mốc chuẩn KH cũ — chỉ nhận số % hợp lệ (0 < x ≤ 100);
-       trống / 0 / không hợp lệ → null (chưa nhập), điểm chốt KH cũ ở Tổng
-       quan Sale sẽ hiện "—" thay vì tính theo mốc bịa. */
-    { const oc = Number(params.oldCloseStd); params.oldCloseStd = (oc > 0 && oc <= 100) ? oc : null; params.oldShareStd = effectiveOldShareStd(params); }
-    const wsum = ['dt', 'ln', 'close', 'gttb', 'old', 'attitude'].reduce((a, k) => a + (Number(params.weights && params.weights[k]) || 0), 0);
-    if (wsum !== 100) return send(res, 400, { error: `Tổng tỷ trọng điểm đang là ${wsum} — phải đúng 100 mới lưu / chốt được.` });
-    if (!(params.capPct > 0 && params.capPct <= 1000)) return send(res, 400, { error: 'Trần đạt mỗi chỉ tiêu phải lớn hơn 0%.' });
-    if (!(params.workingDays > 0 && params.workingDays <= 366)) return send(res, 400, { error: 'Số ngày làm việc trong tháng không hợp lệ.' });
-    if (params.fromDate > params.toDate) return send(res, 400, { error: 'Ngày bắt đầu kỳ KPI phải trước hoặc bằng ngày kết thúc.' });
-    if (params.revenueTiers.some((t, i, a) => !(t.milestone > 0) || (i && t.milestone <= a[i - 1].milestone))) return send(res, 400, { error: 'Ba mốc doanh thu KPI phải tăng dần và lớn hơn 0.' });
-    if (params.grades.some((g, i, a) => i && g.min < a[i - 1].min)) return send(res, 400, { error: 'Ngưỡng xếp loại KPI phải tăng dần.' });
-    let rows = Array.isArray(b.rows) ? b.rows : null;
-    if (!rows) rows = buildPlanRows(mk, params);
-    rows = rows.filter(r => r && r.name).map(r => {
-      const baseRev = Number(r.baseRev) || 0;
-      const row = {
-        name: String(r.name), baseRev,
-        kpiDT: Number(r.kpiDT) || 0, kpiLN: Number(r.kpiLN) || 0, kpiOrders: Number(r.kpiOrders) || 0, manual: !!r.manual
-      };
-      /* .34: 'manual' = Admin đã SỬA TAY DT THÁNG TRƯỚC bằng icon bút ở cột
-         DT tháng trước (KPI DT không còn sửa tay trực tiếp như .33). Với
-         dòng sửa tay, server TỰ TÍNH LẠI KPI DT / LN / đơn từ baseRev +
-         thông số ngay tại đây — bảo đảm bộ số đã tính lại được dùng cho
-         Lưu/Chốt kể cả khi client gửi kèm KPI cũ. baseRev = 0 → coi là
-         người mới: KPI DT = cơ số người mới. Dòng không sửa tay giữ
-         nguyên bộ số client gửi (vốn do buildPlanRows dựng). */
-      if (row.manual || (b.params && typeof b.params === 'object')) {
-        row.kpiDT = !(baseRev > 0) ? (Number(params.newBase) || 0) : Math.round(baseRev * (1 + tierPctFor(baseRev, params.tiers) / 100));
-        row.kpiLN = Math.round(row.kpiDT * (Number(params.lnPct) || 0) / 100);
-        row.kpiOrders = Number(params.gttbStd) > 0 ? Math.round(row.kpiDT / Number(params.gttbStd)) : 0;
-      }
-      return row;
-    });
-    const plan = { month: mk, params, rows, locked: action === 'lock', lockedBy: action === 'lock' ? user.name : '', lockedAt: action === 'lock' ? nowText() : '' };
-    plans[mk] = plan;
-    await saveSalePlansAll(plans);
-    audit(req, user, action === 'lock' ? 'Sale — Chốt kế hoạch KPI' : 'Sale — Lưu kế hoạch KPI', `Tháng ${mk.slice(5)}/${mk.slice(0, 4)} · ${rows.length} người · Tổng KPI ${rows.reduce((a, r) => a + r.kpiDT, 0).toLocaleString('vi-VN')}đ`);
-    return send(res, 200, { ok: true, plan });
+    return saleHandlers.saleApiSaleKpiPlanPostHandler({ audit, buildPlanRows, defaultKpiParams, effectiveOldShareStd, ensureSaleStore, isAdmin, isSaleSupervisorU, kpiParamsFor, normalizeKpiParams, nowText, readBody, salePlansAll, saveSalePlansAll, send, tierPctFor }, { req, res, url, user, method, path: p });
   }
   /* ---- Điểm KPI + xếp hạng (.32): cá nhân + thi đua team theo tháng ---- */
   if (p === '/api/sale/scores' && method === 'GET') {
-    if (!needFeature(req, res, 'sale-kpi')) return;
-    await ensureSaleStore();
-    await maybeRefreshSaleStore(); // .42: như GET /api/sale
-    const mk = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : todayKey().slice(0, 7);
-    return send(res, 200, saleScores(mk));
+    return saleHandlers.saleApiSaleScoresGetHandler({ ensureSaleStore, maybeRefreshSaleStore, needFeature, saleScores, send, todayKey }, { req, res, url, user, method, path: p });
   }
   /* ---- Tổng quan Sale — Admin (.58): 5 khối theo đặc tả 02/12 ---- */
   if (p === '/api/sale/overview' && method === 'GET') {
-    if (!needFeature(req, res, 'sale-overview')) return;
-    await ensureSaleStore();
-    await maybeRefreshSaleStore();
-    const mk = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : todayKey().slice(0, 7);
-    const out = saleOverview(mk);
-    /* .60: khối chỉ số KH cũ cấp team (Admin nhập) CHỈ đính vào payload
-       khi tài khoản có quyền 'sale-oldcust' (mặc định Admin; Giám sát khi
-       được cấp) — tài khoản không có quyền không nhận được bất kỳ số nào
-       của khối này. Tỉ lệ tính từ TỔNG tử/mẫu của tháng. */
-    { const tot = oldCustMonthTotals(mk);
-      out.oldCustAdmin = { ...tot, canAct: isAdmin(user) || isSaleSupervisorU(user) || canAct(user, 'sale-oldcust') }; }
-    return send(res, 200, out);
+    return saleHandlers.saleApiSaleOverviewGetHandler({ canAct, ensureSaleStore, isAdmin, isSaleSupervisorU, maybeRefreshSaleStore, needFeature, oldCustMonthTotals, saleOverview, send, todayKey }, { req, res, url, user, method, path: p });
   }
   /* ---- Tổng giờ làm theo tháng cho màn LỊCH LÀM VIỆC (.62, June chốt
      02/12): giờ làm = RA CA − VÀO CA qua saleWorkTotals() — CÙNG hàm với
@@ -32523,21 +26155,7 @@ async function adminRevFlows(tk) {
      Nhân viên Sale thường chỉ nhận dòng của chính mình; Admin / Giám sát
      nhận cả đội. OT KHÔNG cộng vào đây (giữ tách riêng như luật cũ). */
   if (p === '/api/sale/workhours' && method === 'GET') {
-    if (!needFeature(req, res, 'sale-schedule')) return;
-    const mk = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : todayKey().slice(0, 7);
-    const totals = saleWorkTotals(mk);
-    const mgr = isAdmin(user) || isSaleSupervisorU(user);
-    /* .97: bảng Tổng giờ làm phía quản lí chỉ bộ phận Sale; nhân viên
-       thường vẫn nhận dòng của chính mình kể cả khi được cấp quyền
-       lịch ngoài bộ phận Sale. */
-    let rows = (mgr ? saleDeptStaffList() : saleAttendanceStaffList()).map(s => ({ name: s.name, hours: r1(((totals.get(s.name) || {}).actualMin || 0) / 60) }));
-    if (!mgr) rows = rows.filter(r => r.name === user.name);
-    /* Giám sát ngoài bộ phận Sale xem bảng đội Sale vẫn cần dòng của
-       chính mình cho thẻ Tổng giờ cá nhân — chỉ thêm ở lượt xem của
-       chính cô ấy, phía Admin bảng vẫn thuần bộ phận Sale. */
-    else if (!isAdmin(user) && !rows.some(r => r.name === user.name)) rows.push({ name: user.name, hours: r1(((totals.get(user.name) || {}).actualMin || 0) / 60), self: true });
-    const total = r1(rows.reduce((a, r) => a + (Number(r.hours) || 0), 0));
-    return send(res, 200, { month: mk, rows, total });
+    return saleHandlers.saleApiSaleWorkhoursGetHandler({ isAdmin, isSaleSupervisorU, needFeature, r1, saleAttendanceStaffList, saleDeptStaffList, saleWorkTotals, send, todayKey }, { req, res, url, user, method, path: p });
   }
   /* ---- Chỉ số KH cũ cấp TEAM do Admin điền (.60, June chốt 02/12) ----
      GET: danh sách theo ngày của 1 tháng + tổng kỳ. POST: ghi/cập nhật
@@ -32546,30 +26164,10 @@ async function adminRevFlows(tk) {
      chưa cấp → 403 cả hai. Điểm KPI cá nhân KHÔNG dùng số này (vẫn tính
      từ báo cáo ngày tự báo như .58). */
   if (p === '/api/sale/oldcust' && method === 'GET') {
-    if (!isAdmin(user) && !isSaleSupervisorU(user) && !canDo(user, 'sale-oldcust')) return send(res, 403, { error: 'Chỉ Admin / Giám sát mới xem và điền chỉ số KH cũ cấp team.' });
-    await ensureSaleStore();
-    await maybeRefreshSaleStore();
-    const mk = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : todayKey().slice(0, 7);
-    const entries = saleOldCustAll().filter(x => String(x.date || '').startsWith(mk)).sort((a, b) => String(a.date).localeCompare(String(b.date)));
-    return send(res, 200, { month: mk, entries, totals: oldCustMonthTotals(mk), canAct: isAdmin(user) || isSaleSupervisorU(user) || canAct(user, 'sale-oldcust'), storage: saleStore.mode || 'cai' });
+    return saleHandlers.saleApiSaleOldcustGetHandler({ canAct, canDo, ensureSaleStore, isAdmin, isSaleSupervisorU, maybeRefreshSaleStore, oldCustMonthTotals, saleOldCustAll, saleStore, send, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/oldcust' && method === 'POST') {
-    if (!isAdmin(user) && !isSaleSupervisorU(user) && !canAct(user, 'sale-oldcust')) return send(res, 403, { error: 'Chỉ Admin / Giám sát mới điền chỉ số KH cũ cấp team.' });
-    await ensureSaleStore();
-    const b = await readBody(req);
-    const date = String(b.date || '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return send(res, 400, { error: 'Ngày chưa đúng định dạng (YYYY-MM-DD).' });
-    const numIn = v => { const n = Number(v); return Number.isFinite(n) ? Math.round(n) : NaN; };
-    const returned = numIn(b.returned), closed = numIn(b.closed);
-    if (!(returned >= 0) || !(closed >= 0)) return send(res, 400, { error: 'Hai chỉ số phải là số nguyên từ 0 trở lên.' });
-    if (closed > returned) return send(res, 400, { error: 'KH cũ chốt đơn không thể lớn hơn KH cũ quay lại (chốt đơn là một phần trong số quay lại).' });
-    const rec = { date, returned, closed, by: user.name, at: nowText() };
-    const out = saleOldCustAll().filter(x => x.date !== date);
-    out.push(rec);
-    try { await saveSaleOldCustAll(out); }
-    catch (e) { return send(res, 500, { error: 'Lưu chỉ số KH cũ thất bại: ' + e.message }); }
-    audit(req, user, 'Sale — Chỉ số KH cũ cấp team', `Ngày ${date}: quay lại ${returned} · chốt đơn ${closed}`);
-    return send(res, 200, { ok: true, entry: rec, totals: oldCustMonthTotals(date.slice(0, 7)) });
+    return saleHandlers.saleApiSaleOldcustPostHandler({ audit, canAct, ensureSaleStore, isAdmin, isSaleSupervisorU, nowText, oldCustMonthTotals, readBody, saleOldCustAll, saveSaleOldCustAll, send }, { req, res, url, user, method, path: p });
   }
   /* ---- Đánh giá năng lực (.32): 5 chỉ số / Sale, lọc tuần hoặc tháng ----
      Doanh thu + GTTB: CẢ lọc tháng lẫn lọc tuần đều từ báo cáo ngày trong
@@ -32580,85 +26178,19 @@ async function adminRevFlows(tk) {
      app → responseMinutes = null (giao diện hiện "— / chưa có nguồn dữ
      liệu"), tuyệt đối không bịa số. */
   if (p === '/api/sale/capability' && method === 'GET') {
-    if (!needFeature(req, res, 'sale-capability')) return;
-    await ensureSaleStore();
-    await maybeRefreshSaleStore(); // .42: như GET /api/sale
-    const mode = url.searchParams.get('mode') === 'week' ? 'week' : 'month';
-    const tk = todayKey();
-    let rows, rangeLabel, source;
-    if (mode === 'week') {
-      const [y, m, d] = tk.split('-').map(Number);
-      const dow = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
-      const mon = new Date(Date.UTC(y, m - 1, d - dow)), sun = new Date(Date.UTC(y, m - 1, d - dow + 6));
-      const iso = dt => dt.toISOString().slice(0, 10);
-      const agg = saleReportAgg(null, iso(mon), iso(sun));
-      const weekReturned = saleOldCustAll().filter(x => { const d = String(x.date || ''); return d >= iso(mon) && d <= iso(sun); }).reduce((a, x) => a + (Number(x.returned) || 0), 0);
-      rangeLabel = `Tuần ${iso(mon).slice(8)}/${iso(mon).slice(5, 7)} – ${iso(sun).slice(8)}/${iso(sun).slice(5, 7)}`;
-      source = 'reports';
-      rows = saleStaffList().map(s => {
-        const a = agg[s.name] || { orders: 0, leads: 0, newOrders: 0, revenue: 0, hasNew: false };
-        const oldOrders = a.hasNew ? Math.max(0, a.orders - a.newOrders) : null;
-        return {
-          name: s.name, revenue: a.revenue, orders: a.orders,
-          gttb: a.orders > 0 ? Math.round(a.revenue / a.orders) : null,
-          closeNew: a.hasNew && a.leads > 0 ? r1(a.newOrders / a.leads * 100) : null,
-          closeOld: oldOrders != null && weekReturned > 0 ? r1(oldOrders / weekReturned * 100) : null,
-          responseMinutes: null
-        };
-      });
-    } else {
-      const mk = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : tk.slice(0, 7);
-      const sc = saleScores(mk);
-      rangeLabel = `Tháng ${mk.slice(5)}/${mk.slice(0, 4)}`;
-      source = 'reports'; // .43: saleScores tính từ báo cáo ngày (file KPI ngoài đã gỡ)
-      rows = sc.rows.map(r => ({ name: r.name, revenue: r.actRev, orders: r.actOrders, gttb: r.actOrders > 0 ? r.gttb : null, closeNew: r.closeNew, closeOld: r.closeOld, responseMinutes: null }));
-    }
-    const reviews = await saleCapabilityReviews(tk.slice(0, 7)).catch(() => []);
-    return send(res, 200, { mode, rangeLabel, source, responseStdMinutes: 2, rows, reviews });
+    return saleHandlers.saleApiSaleCapabilityGetHandler({ ensureSaleStore, maybeRefreshSaleStore, needFeature, r1, saleCapabilityReviews, saleOldCustAll, saleReportAgg, saleScores, saleStaffList, send, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/capability/review' && method === 'POST') {
-    if (!isAdmin(user) && !isSaleSupervisorU(user)) return send(res, 403, { error: 'Chỉ Admin / Giám sát mới đánh giá năng lực Sale được.' });
-    await ensureSaleStore();
-    const b = await readBody(req);
-    const target = state.staff.find(x => x.active && x.name === String(b.name || '').trim());
-    if (!target) return send(res, 400, { error: 'Chưa chọn Sale hợp lệ để đánh giá.' });
-    const score = Number(b.score);
-    if (!Number.isFinite(score) || score < 0 || score > 10) return send(res, 400, { error: 'Điểm đánh giá phải từ 0 đến 10.' });
-    const month = /^\d{4}-\d{2}$/.test(String(b.month || '')) ? String(b.month) : todayKey().slice(0, 7);
-    const rec = { name: target.name, month, score, note: String(b.note || '').trim().slice(0, 1000), by: user.name, at: nowText() };
-    await saveSaleCapabilityReview(rec);
-    audit(req, user, 'Sale — Đánh giá năng lực', `${target.name} · Tháng ${month.slice(5)}/${month.slice(0, 4)} · ${score}/10${rec.note ? ' · ' + rec.note : ''}`);
-    try { requireWritable(); await insertNotifications([[nowVi(), user.name, target.name, `Bạn được đánh giá năng lực tháng ${month.slice(5)}/${month.slice(0, 4)}: ${score}/10${rec.note ? ' — ' + rec.note : ''}. Người đánh giá: ${user.name}.`, '']]); await loadMessages(); } catch (e) { console.error('Thông báo đánh giá năng lực lỗi:', e.message); }
-    return send(res, 200, { ok: true, review: rec, reviews: await saleCapabilityReviews(month) });
+    return saleHandlers.saleApiSaleCapabilityReviewPostHandler({ audit, ensureSaleStore, insertNotifications, isAdmin, isSaleSupervisorU, loadMessages, nowText, nowVi, readBody, requireWritable, saleCapabilityReviews, saveSaleCapabilityReview, send, state, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/schedule-lock' && method === 'POST') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới mở/khóa lịch thủ công được.' });
-    const b = await readBody(req);
-    const from = String(b.from || b.date || ''), to = String(b.to || b.date || from), state = String(b.state || '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to || !['open','locked'].includes(state)) return send(res, 400, { error: 'Khoảng ngày/trạng thái khóa lịch không hợp lệ.' });
-    const cfg = attCfg();
-    /* v3.40: Admin mở/khóa thủ công ghi đè được cả chế độ tự động thứ 7. */
-    let count = 0;
-    for (let d = from; d <= to; d = addDaysKey(d, 1)) { cfg.scheduleManualDays[d] = state; count++; if (count > 366) return send(res, 400, { error: 'Chỉ mở/khóa tối đa 366 ngày một lần.' }); }
-    await attSaveCfg(cfg);
-    audit(req, user, state === 'open' ? 'Sale — Mở lịch thủ công' : 'Sale — Khóa lịch thủ công', `${from} → ${to} (${count} ngày)`);
-    return send(res, 200, { ok: true, scheduleWindow: scheduleWindowState() });
+    return saleHandlers.saleApiSaleScheduleLockPostHandler({ addDaysKey, attCfg, attSaveCfg, audit, isAdmin, readBody, scheduleWindowState, send, state }, { req, res, url, user, method, path: p });
   }
   /* ---- Cửa đăng ký lịch theo tuần: nút gạt Auto / gạt tay Mở–Khoá (.33) ----
      Body mới: { mode: 'auto' } hoặc { mode: 'manual', open: true|false }.
      Vẫn nhận body cũ .32 { mode: 'open' | 'closed' } = manual tương ứng. */
   if (p === '/api/sale/schedule-window' && method === 'POST') {
-    if (!isAdmin(user) && !isSaleSupervisorU(user)) return send(res, 403, { error: 'Chỉ Giám sát / Admin mới mở / đóng cửa đăng ký lịch được.' });
-    const b = await readBody(req);
-    const mode = String(b.mode || '');
-    if (mode === 'auto') {
-      return send(res, 400, { error: 'Đã bỏ tự động mở thứ 7. Admin bật/tắt đăng kí lịch trực tiếp.' });
-    } else if (mode === 'manual' || mode === 'open' || mode === 'closed') {
-      const open = true; /* v2.221226.10: bỏ công tắc, luôn mở */
-      await setSettingJson('schedule_window', { mode: 'manual', open, by: user.name, at: nowText() });
-      audit(req, user, open ? 'Sale — Mở cửa đăng ký lịch (gạt tay)' : 'Sale — Khoá cửa đăng ký lịch (gạt tay)', `Ngày ${todayKey()}`);
-    } else return send(res, 400, { error: 'Chế độ không hợp lệ (manual).' });
-    return send(res, 200, { ok: true, scheduleWindow: scheduleWindowState() });
+    return saleHandlers.saleApiSaleScheduleWindowPostHandler({ audit, isAdmin, isSaleSupervisorU, nowText, readBody, scheduleWindowState, send, setSettingJson, todayKey }, { req, res, url, user, method, path: p });
   }
   const salePost = async (feature, key, mutate, precheck, opts) => {
     if (!needAct(req, res, feature)) return;
@@ -32692,95 +26224,13 @@ async function adminRevFlows(tk) {
      kiểm soát dữ liệu nhân viên Sale điền; các endpoint kiểm soát (ghi lỗi,
      chương trình, chấm thái độ, danh mục lỗi) vốn đã needAdmin, giữ nguyên. */
   if (p === '/api/sale/report' && method === 'POST') {
-    if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát số liệu, không điền báo cáo.' });
-    /* Form báo cáo .32 (June chốt): ĐÚNG 5 số nhân viên điền — Tổng đơn đã
-       chốt (orders) · Lead thực nhận (leads) · Đơn đã chốt lead mới
-       (newOrders) · Tin nhắn KH cũ (oldMsgs) · Doanh thu bán hàng (revenue).
-       Đơn KH cũ / tỷ lệ chốt / % KH cũ / GTTB do app TỰ TÍNH ở phía hiển thị
-       + bộ máy điểm, không lưu thêm. KHÔNG có trường Lợi nhuận (Sale không
-       nắm giá vốn — cột này bỏ hẳn cả phía server từ .32). */
-    /* .38: báo cáo ngày KHÔNG còn lưu qua salePost vào CAI_DAT JSON (đó là
-       lý do báo cáo Kim gửi trên live không vào Google Sheet nào — vi phạm
-       quy tắc June chốt "dữ liệu app nhập nằm ở TAB, mỗi bộ phận 1 file").
-       Nay lưu qua saleReportsAll/saveSaleReportsAll vào tab BAO_CAO_NGAY
-       của Sheet DATA SALE VITOT (fallback CAI_DAT khi Sheet chưa dùng
-       được). Ghi Sheet THẤT BẠI → trả 500 rõ ràng + ghi saleStorageError
-       để badge ở màn Báo cáo ngày hiện lỗi — không im lặng báo thành công.
-       Giữ nguyên: cổng quyền needAct('sale-reports'), khoá ngày hôm nay
-       cho Sale thường, hình dạng đáp { ok, sale_reports } như salePost. */
-    if (!needAct(req, res, 'sale-reports')) return;
-    await ensureSaleStore();
-    const b = await readBody(req);
-    /* KHOÁ NGÀY BÁO CÁO (June chốt v1.291126.29): nhân viên Sale thường
-       (không phải Admin, không phải Giám sát) CHỈ gửi được báo cáo cho
-       ngày HÔM NAY — khớp ô ngày bị khoá trên giao diện; gửi ngày khác →
-       400. Giám sát (role chứa "Giám sát") và bộ phận khác giữ nguyên. */
-    /* v3.21 (June 13/12/2026): Sale chọn ngày báo cáo bất kỳ, nộp/sửa
-       báo cáo của mình không giới hạn hôm nay/hôm qua. */
-    const repDate = String(b.date || todayKey());
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(repDate) || isNaN(Date.parse(repDate))) return send(res, 400, { error: 'Ngày báo cáo không hợp lệ.' });
-    const _num = v => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
-    const _orders = _num(b.orders), _leads = _num(b.leads), _new = _num(b.newOrders), _rev = _num(b.revenue);
-    if ([_orders,_leads,_new,_rev].some(n => isNaN(n) || n < 0)) return send(res, 400, { error: 'Số liệu phải là số không âm.' });
-    if (!Number.isInteger(_orders) || !Number.isInteger(_leads) || !Number.isInteger(_new)) return send(res, 400, { error: 'Tổng đơn, lead và đơn lead mới phải là số nguyên.' });
-    if (_new > _orders) return send(res, 400, { error: 'Đơn lead mới không được vượt tổng đơn.' });
-    if (_new > _leads) return send(res, 400, { error: 'Đơn lead mới không được vượt số lead.' });
-    const repName = isSaleSupervisorU(user) ? (String(b.name || '').trim() || user.name) : user.name; /* .93: không quản lí thì chỉ báo cáo cho chính mình, bất kể bộ phận */
-    /* .91: nộp lại cùng người + cùng ngày là SỬA bản cũ (không cộng
-       dồn hai bản), giữ giờ nộp đầu tiên để tính đúng hạn thái độ. */
-    const curReports = saleReportsAll();
-    const existIdx = curReports.findIndex(r => r.name === repName && r.date === repDate);
-    const rec = { id: existIdx >= 0 ? curReports[existIdx].id : 'r' + Date.now(), date: repDate, name: repName, orders: _orders, leads: _leads, newOrders: _new, oldMsgs: null, revenue: _rev, note: existIdx >= 0 ? [curReports[existIdx].note || '', `[${user.name} sửa ${nowText()}: tổng ${Number(curReports[existIdx].orders)||0}→${_orders} · lead ${Number(curReports[existIdx].leads)||0}→${_leads} · mới ${Number(curReports[existIdx].newOrders)||0}→${_new} · DT ${(Number(curReports[existIdx].revenue)||0).toLocaleString('vi-VN')}đ→${_rev.toLocaleString('vi-VN')}đ]`].filter(Boolean).join(' ') : (b.note || ''), at: existIdx >= 0 ? (curReports[existIdx].at || '') : nowText(), updatedAt: existIdx >= 0 ? nowText() : '', updatedBy: existIdx >= 0 ? user.name : '' };
-    const out = existIdx >= 0 ? curReports.map((r, i) => i === existIdx ? rec : r) : [...curReports, rec];
-    try { await saveSaleReportsAll(out); }
-    catch (e) {
-      try { await saveSaleFileError(e.message, 'Ghi tab'); } catch { /* ghi lỗi phụ không chặn đáp lỗi chính */ }
-      return send(res, 500, { error: 'Đã nhận báo cáo nhưng KHÔNG lưu được vào Sheet dữ liệu Sale (tab BAO_CAO_NGAY): ' + e.message });
-    }
-    audit(req, user, existIdx >= 0 ? 'Sale — Sửa báo cáo ngày' : 'Sale — Báo cáo ngày', `${repName} · ngày ${repDate}`);
-    try { await attReconcileDeductions(rec.name, String(rec.date).slice(0, 7)); } catch (e) { console.error('Đối chiếu trừ điểm báo cáo lỗi:', e.message); }
-    return send(res, 200, { ok: true, sale_reports: out, report: rec });
+    return saleHandlers.saleApiSaleReportPostHandler({ attReconcileDeductions, audit, ensureSaleStore, isAdmin, isSaleSupervisorU, needAct, nowText, readBody, saleReportsAll, saveSaleFileError, saveSaleReportsAll, send, todayKey }, { req, res, url, user, method, path: p });
   }
   /* v3.20 (June 13/12/2026): Admin sửa báo cáo ĐÃ NỘP của Sale, ngày tùy
      chỉnh không giới hạn (kể cả đổi ngày); Admin không tạo thay khi chưa
      có báo cáo. Giữ vết audit + note, thông báo Sale, KPI tính sống. */
   if (p === '/api/sale/report-edit' && method === 'POST') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới sửa báo cáo của Sale được.' });
-    await ensureSaleStore();
-    const b = await readBody(req);
-    const cur = saleReportsAll();
-    /* v2.201226.32: client Admin đọc db.sale nên reportId là id số
-       Neon, còn saleStore dùng id băm date|name|at|orders|revenue.
-       Khớp id trước; lệch id thì khớp đúng tên + ngày báo cáo cũ
-       (client gửi name/oldDate) thay vì 404 oan. */
-    let idx = cur.findIndex(r => String(r.id) === String(b.id || ''));
-    if (idx < 0 && b.name && b.oldDate) {
-      for (let i = cur.length - 1; i >= 0; i--) {
-        if (cur[i].name === String(b.name).trim() && cur[i].date === String(b.oldDate)) { idx = i; break; }
-      }
-    }
-    if (idx < 0) return send(res, 404, { error: 'Không tìm thấy báo cáo này — Admin chỉ sửa báo cáo Sale đã nộp, không tạo thay.' });
-    const old = cur[idx];
-    const date = String(b.date || old.date || '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(Date.parse(date))) return send(res, 400, { error: 'Ngày báo cáo không hợp lệ.' });
-    const num = v => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
-    const orders = num(b.orders), leads = num(b.leads), newOrders = num(b.newOrders), revenue = num(b.revenue);
-    if ([orders, leads, newOrders, revenue].some(n => isNaN(n) || n < 0)) return send(res, 400, { error: 'Số liệu phải là số không âm.' });
-    if (!Number.isInteger(orders) || !Number.isInteger(leads) || !Number.isInteger(newOrders)) return send(res, 400, { error: 'Tổng đơn, lead và đơn lead mới phải là số nguyên.' });
-    if (newOrders > orders) return send(res, 400, { error: 'Đơn lead mới không được vượt tổng đơn.' });
-    if (newOrders > leads) return send(res, 400, { error: 'Đơn lead mới không được vượt số lead.' });
-    if (cur.some((r, i) => i !== idx && r.name === old.name && r.date === date)) return send(res, 400, { error: `${old.name} đã có báo cáo ngày ${date.split('-').reverse().join('/')} — không đổi trùng ngày được.` });
-    const fmt = r => `${r.date} · tổng ${Number(r.orders)||0} · lead ${Number(r.leads)||0} · mới ${Number(r.newOrders)||0} · KH cũ ${Math.max(0,(Number(r.orders)||0)-(Number(r.newOrders)||0))} · DT ${(Number(r.revenue)||0).toLocaleString('vi-VN')}đ`;
-    const rec = { ...old, date, orders, leads, newOrders, revenue, updatedAt: nowText(), updatedBy: user.name,
-      note: [old.note || '', `[Admin ${user.name} sửa ${nowText()}: ${fmt(old)} → ${fmt({date,orders,leads,newOrders,revenue})}]`].filter(Boolean).join(' ') };
-    const out = cur.map((r, i) => i === idx ? rec : r);
-    try { await saveSaleReportsAll(out); } catch (e) { return send(res, 500, { error: 'Không lưu được báo cáo đã sửa: ' + e.message }); }
-    audit(req, user, 'Sale — Admin sửa báo cáo ngày', `${old.name}: ${fmt(old)} → ${fmt(rec)}`);
-    let notified = false;
-    try { requireWritable(); await insertNotifications([[nowVi(), user.name, old.name, `Admin đã sửa báo cáo ngày ${date.split('-').reverse().join('/')} của bạn: ${fmt(rec)}. Số cũ: ${fmt(old)}.`, '']]); await loadMessages(); notified = true; }
-    catch (e) { console.error('Thông báo sửa báo cáo lỗi:', e.message); }
-    try { await attReconcileDeductions(old.name, String(date).slice(0, 7)); } catch (e) { console.error('Đối chiếu trừ điểm sửa báo cáo lỗi:', e.message); }
-    return send(res, 200, { ok: true, sale_reports: out, report: rec, notified });
+    return saleHandlers.saleApiSaleReportEditPostHandler({ attReconcileDeductions, audit, ensureSaleStore, insertNotifications, isAdmin, loadMessages, nowText, nowVi, readBody, requireWritable, saleReportsAll, saveSaleReportsAll, send }, { req, res, url, user, method, path: p });
   }
   /* v2.201226.33 (June 20/12/2026): Admin XÓA báo cáo Sale đã nộp
      (vd Phạm Nhật điền thử 100 đơn/50tr). Chỉ Admin, bắt buộc lý do
@@ -32789,38 +26239,7 @@ async function adminRevFlows(tk) {
      KHÔNG mất vết: bản sao đầy đủ + lý do + người xóa + thời điểm
      lưu vào sale_reports_deleted, audit nhật ký, báo cho Sale. */
   if (p === '/api/sale/report-delete' && method === 'POST') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới xóa báo cáo của Sale được.' });
-    await ensureSaleStore();
-    const b = await readBody(req);
-    const reason = String(b.reason || '').trim().slice(0, 500);
-    if (b.confirm !== true) return send(res, 400, { error: 'Chưa xác nhận xóa báo cáo.' });
-    if (reason.length < 3) return send(res, 400, { error: 'Chưa nhập lý do xóa báo cáo.' });
-    const cur = saleReportsAll();
-    let idx = cur.findIndex(r => String(r.id) === String(b.id || ''));
-    if (idx < 0 && b.name && b.oldDate) {
-      for (let i = cur.length - 1; i >= 0; i--) {
-        if (cur[i].name === String(b.name).trim() && cur[i].date === String(b.oldDate)) { idx = i; break; }
-      }
-    }
-    if (idx < 0) return send(res, 404, { error: 'Không tìm thấy báo cáo này (có thể đã bị xóa).' });
-    const old = cur[idx];
-    const fmt = r => `${r.date} · tổng ${Number(r.orders)||0} · lead ${Number(r.leads)||0} · mới ${Number(r.newOrders)||0} · DT ${(Number(r.revenue)||0).toLocaleString('vi-VN')}đ`;
-    /* Ghi vết TRƯỚC khi xóa: vết lỗi thì không xóa, không mất dấu. */
-    try {
-      const tomb = getSettingJson('sale_reports_deleted', []);
-      const list = Array.isArray(tomb) ? tomb : [];
-      list.push({ ...old, deletedAt: nowText(), deletedBy: user.name, deleteReason: reason });
-      await setSettingJson('sale_reports_deleted', list.slice(-500));
-    } catch (e) { return send(res, 500, { error: 'Chưa ghi được vết xóa nên chưa xóa báo cáo: ' + e.message }); }
-    const out = cur.filter((r, i) => i !== idx);
-    try { await saveSaleReportsAll(out, { allowShrink: 1, allowEmpty: out.length === 0, allowDropKeys: [`${old.date || ''}|${old.name || ''}|${old.at || ''}`] }); }
-    catch (e) { return send(res, 500, { error: 'Không xóa được báo cáo: ' + e.message }); }
-    audit(req, user, 'Sale — Admin xóa báo cáo ngày', `${old.name}: ${fmt(old)} · nộp lúc ${old.at || '—'}${old.note ? ' · vết cũ: ' + old.note : ''} · Lý do: ${reason}`);
-    let notified = false;
-    try { requireWritable(); await insertNotifications([[nowVi(), user.name, old.name, `Admin đã xóa báo cáo ngày ${String(old.date).split('-').reverse().join('/')} của bạn (${fmt(old)}). Lý do: ${reason}.`, '']]); await loadMessages(); notified = true; }
-    catch (e) { console.error('Thông báo xóa báo cáo lỗi:', e.message); }
-    try { await attReconcileDeductions(old.name, String(old.date).slice(0, 7)); } catch (e) { console.error('Đối chiếu trừ điểm xóa báo cáo lỗi:', e.message); }
-    return send(res, 200, { ok: true, sale_reports: out, deleted: old, notified });
+    return saleHandlers.saleApiSaleReportDeletePostHandler({ attReconcileDeductions, audit, ensureSaleStore, getSettingJson, insertNotifications, isAdmin, loadMessages, nowText, nowVi, readBody, requireWritable, saleReportsAll, saveSaleReportsAll, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   /* Ghi lỗi (.32): ghi cho nhân viên BẤT KỲ bộ phận nào (danh mục mã lỗi
      dùng chung toàn công ty); người bị ghi lỗi NHẬN THÔNG BÁO trong app qua
@@ -32828,41 +26247,7 @@ async function adminRevFlows(tk) {
      không qua cổng quyền 'msg-send' của endpoint /api/messages. Lưu vào kho
      Sale (tab LOI_PHAT / CAI_DAT sale_errors qua saveSaleErrorsAll). */
   if (p === '/api/sale/error' && method === 'POST') {
-    if (!needAct(req, res, 'sale-errors')) return;
-    await ensureSaleStore();
-    await ensureErrorCatalogSeed();
-    await ensureErrorCatalogDeptFix();
-    const b = await readBody(req);
-    const target = state.staff.find(x => x.active && x.name === String(b.name || '').trim());
-    if (!target) return send(res, 400, { error: 'Chưa chọn nhân viên hợp lệ để ghi lỗi.' });
-    const cat = errorCatalog().find(c => c.code === String(b.code || ''));
-    /* Mức xử lý (.33): mã "Nhắc nhở" → phạt 0 (chỉ nhắc, vẫn thông báo);
-       mã "Phạt tiền" → phạt theo Tiền phạt của mã (hoặc số Admin nhập đè). */
-    const isReminder = !!cat && cat.level === 'Nhắc nhở';
-    const rec = {
-      id: 'e' + Date.now(), date: b.date || todayKey(), name: target.name, dept: target.boPhan,
-      code: String(b.code || ''), reason: String(b.reason || ''), checker: user.name,
-      fine: isReminder ? 0 : (b.fine != null && b.fine !== '' ? (Number(b.fine) || 0) : (cat ? (Number(cat.fine) || 0) : 30000)),
-      at: nowText(), paid: false
-    };
-    /* .38: nối vào danh sách TƯƠI vừa đọc lại từ tab (không nối vào ảnh
-       chụp lúc khởi tạo) để không ghi đè mất bản ghi do tiến trình khác
-       vừa thêm; đọc tươi lỗi thì dùng danh sách hiện có. */
-    let curErrs;
-    try { curErrs = await refreshSaleErrors(); } catch (e) { console.error('Đọc tươi tab LOI_PHAT trước khi ghi lỗi lỗi — dùng danh sách hiện có:', e.message); curErrs = saleErrorsAll(); }
-    const out = [...curErrs, rec];
-    await saveSaleErrorsAll(out);
-    audit(req, user, 'Sale — Ghi lỗi', `${rec.name} · ${rec.code} · ${isReminder ? 'Nhắc nhở (0đ)' : rec.fine.toLocaleString('vi-VN') + 'đ'}`);
-    let notified = false;
-    try {
-      requireWritable();
-      const content = `Bạn bị ghi lỗi ${rec.code}${cat ? ` (${cat.name})` : ''} ngày ${rec.date.split('-').reverse().join('/')}${rec.reason ? ` — ${rec.reason}` : ''}. ${isReminder ? 'Mức xử lý: Nhắc nhở (không phạt tiền)' : `Tiền phạt: ${rec.fine.toLocaleString('vi-VN')}đ`}. Người kiểm: ${user.name}.`;
-      await insertNotifications([[nowVi(), user.name, rec.name, content, '']]); /* .92: rẽ nguồn Hệ thống (pg → bảng notifications; sheet → chèn-đầu tab THONG_BAO như .64) */
-      await loadMessages();
-      notified = true;
-    } catch (e) { console.error('Gửi thông báo ghi lỗi không thành:', e.message); }
-    try { await attReconcileDeductions(rec.name, String(rec.date).slice(0, 7)); } catch (e) { console.error('Đối chiếu trừ điểm lỗi:', e.message); }
-    return send(res, 200, { ok: true, sale_errors: out, notified });
+    return saleHandlers.saleApiSaleErrorPostHandler({ attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureSaleStore, errorCatalog, insertNotifications, loadMessages, needAct, nowText, nowVi, readBody, refreshSaleErrors, requireWritable, saleErrorsAll, saveSaleErrorsAll, send, state, todayKey }, { req, res, url, user, method, path: p });
   }
   /* Sửa / Xoá / trạng thái NỘP PHẠT của 1 bản ghi lỗi (.37, June chốt
      30/11): chỉ Admin + Giám sát Sale (đúng các vai trò đang ghi lỗi ở màn
@@ -32873,116 +26258,10 @@ async function adminRevFlows(tk) {
      (đều tính sống từ saleErrorsAll) tự đúng theo. Sửa mã lỗi: nếu mã mới
      thuộc mức "Nhắc nhở" thì phạt ép về 0 như khi ghi mới. */
   if (p === '/api/sale/error-edit' && method === 'POST') {
-    const u0 = needUser(req, res); if (!u0) return;
-    if (!isAdmin(u0) && !isSaleSupervisorU(u0)) return send(res, 403, { error: 'Chỉ Admin / Giám sát mới sửa, xoá hoặc xác nhận nộp phạt được.' });
-    const user = u0;
-    await ensureSaleStore();
-    await ensureErrorCatalogSeed();
-    await ensureErrorCatalogDeptFix();
-    const b = await readBody(req);
-    /* .38: tìm trên danh sách TƯƠI đọc lại từ tab LOI_PHAT, so sánh ID ép
-       chuỗi CẢ HAI phía; chưa thấy thì khởi tạo lại kho + đọc lại 1 lần
-       nữa rồi mới kết luận 404 — bản ≤ .37 tìm trên ảnh chụp lúc khởi tạo
-       (hoặc bản sao CAI_DAT khi kho Sheet kẹt ở lần boot fail) nên báo
-       "không tìm thấy" oan cho bản ghi vẫn nằm trong Sheet. */
-    let all;
-    try { all = await refreshSaleErrors(); } catch (e) { console.error('Đọc tươi tab LOI_PHAT trước error-edit lỗi — dùng danh sách hiện có:', e.message); all = saleErrorsAll(); }
-    let rec = all.find(e => String(e.id) === String(b.id || ''));
-    if (!rec) {
-      await ensureSaleStore();
-      try { all = await refreshSaleErrors(); } catch { all = saleErrorsAll(); }
-      rec = all.find(e => String(e.id) === String(b.id || ''));
-    }
-    if (!rec) return send(res, 404, { error: 'Không tìm thấy bản ghi lỗi này (có thể đã bị xoá).' });
-    const action = String(b.action || '');
-    if (action === 'delete') {
-      const out = all.filter(e => String(e.id) !== String(rec.id));
-      /* .44: thao tác xoá là đường DUY NHẤT được phép làm tab LOI_PHAT
-         nghèo đi — đúng 1 bản ghi (allowShrink 1 + allowDropKeys chứa
-         đúng ID vừa xoá), và được ghi rỗng khi đó là bản ghi cuối cùng. */
-      await saveSaleErrorsAll(out, { allowShrink: 1, allowEmpty: out.length === 0, allowDropKeys: [String(rec.id)] });
-      audit(req, user, 'Sale — Xoá ghi lỗi', `${rec.name} · ${rec.code} · ngày ${rec.date} · ${(Number(rec.fine) || 0).toLocaleString('vi-VN')}đ`);
-      try { await attReconcileDeductions(rec.name, String(rec.date).slice(0, 7)); } catch (e) { console.error('Hoàn điểm xoá lỗi:', e.message); }
-      return send(res, 200, { ok: true, sale_errors: out });
-    }
-    if (action === 'paid') {
-      rec.paid = !!b.paid;
-      await saveSaleErrorsAll(all);
-      audit(req, user, 'Sale — Trạng thái nộp phạt', `${rec.name} · ${rec.code} · ngày ${rec.date} → ${rec.paid ? 'Đã nộp' : 'Chưa nộp'}`);
-      return send(res, 200, { ok: true, sale_errors: all });
-    }
-    if (action === 'update') {
-      const date = String(b.date || rec.date || '');
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return send(res, 400, { error: 'Ngày không hợp lệ.' });
-      const code = String(b.code || rec.code || '').trim();
-      const cat = errorCatalog().find(c => c.code === code);
-      if (!cat) return send(res, 400, { error: `Mã lỗi "${code}" không có trong danh mục.` });
-      const oldTxt = `${rec.code} · ${(Number(rec.fine) || 0).toLocaleString('vi-VN')}đ · ngày ${rec.date}`;
-      rec.date = date;
-      rec.code = code;
-      rec.reason = String(b.reason != null ? b.reason : (rec.reason || ''));
-      rec.fine = cat.level === 'Nhắc nhở' ? 0 : Math.max(0, Number(b.fine) || 0);
-      await saveSaleErrorsAll(all);
-      audit(req, user, 'Sale — Sửa ghi lỗi', `${rec.name}: ${oldTxt} → ${rec.code} · ${rec.fine.toLocaleString('vi-VN')}đ · ngày ${rec.date}`);
-      return send(res, 200, { ok: true, sale_errors: all });
-    }
-    return send(res, 400, { error: 'Thao tác không hợp lệ (action phải là update / delete / paid).' });
+    return saleHandlers.saleApiSaleErrorEditPostHandler({ attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureSaleStore, errorCatalog, isAdmin, isSaleSupervisorU, needUser, readBody, refreshSaleErrors, saleErrorsAll, saveSaleErrorsAll, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/schedule' && method === 'POST') {
-    const b0 = await readBody(req);
-    /* .89 (June chốt 12/12/2026): đăng ký lịch MỞ tự do tới hết
-       tháng sau, hiệu lực ngay, không chờ cửa thứ 7, không chờ
-       duyệt từng ngày (chỉ Online vượt ngưỡng tháng chờ Admin).
-       Ngày đã qua khóa hẳn phía server; ngày quá xa không nhận.
-       Đăng ký lại cùng ngày sửa bản cũ, không tạo dòng trùng.
-       Đăng ký hộ: quản lý (Admin/Giám sát) đăng ký THAY cho Sale
-       khác qua forName; Sale thường gửi forName → 403. */
-    const md = String(b0.shift || '').match(/^(\d{4}-\d{2}-\d{2}):/);
-    const regDate = md ? md[1] : '';
-    if (regDate && scheduleDayLocked(regDate) && !(isAdmin(user) && String(b0.forName || '').trim())) return send(res, 403, { error: scheduleLockError(regDate) });
-    if (regDate && regDate > attScheduleMaxDate()) return send(res, 403, { error: 'Chỉ đăng ký được tới hết tháng sau (' + attFmtD(attScheduleMaxDate()) + ').' });
-    const forName = String(b0.forName || '').trim();
-    /* Ghi ca theo khóa (người, ngày): bỏ dòng cũ cùng ngày rồi ghi
-       dòng mới — một ngày một đăng ký, kèm người tạo để dọn test. */
-    const upsertShift = (name) => (cur, b) => {
-      const kept = (cur || []).filter(row => {
-        if (row.deletedAt || row.name !== name || !regDate) return true;
-        const m = String(row.shift || '').trim().match(/^(\d{4}-\d{2}-\d{2}):/);
-        return !(m && m[1] === regDate);
-      });
-      return [...kept, { id: 's' + Date.now() + Math.random().toString(36).slice(2, 6), name, week: b.week || '', shift: b.shift || '', note: b.note || '', at: nowText(), by: user.name }];
-    };
-    if (forName) {
-      if (!isAdmin(user) && !isSaleSupervisorU(user)) return send(res, 403, { error: 'Chỉ Giám sát / Admin mới đăng ký hộ cho Sale khác được.' });
-      const target = state.staff.find(x => x.active && isSaleWorkerU(x) && x.name === forName);
-      if (!target) return send(res, 400, { error: `Không tìm thấy nhân viên Sale "${forName}" đang làm việc.` });
-      b0.name = forName;
-      let modeReg = null;
-      if (b0.mode && regDate) {
-        const ml = attModes();
-        modeReg = attUpsertMode(ml, { id: attUid('m'), name: forName, date: regDate, mode: attParseMode(b0.mode), status: 'approved', source: 'manager', reason: '', by: user.name, at: nowFull(), decidedBy: user.name, decidedAt: nowFull(), requiresAdmin: false });
-        await attSaveList('att_modes', ml);
-      }
-      return salePost('sale-schedule', 'sale_schedule', upsertShift(forName), null, { body: b0, auditAction: 'Sale — Đăng ký hộ', extra: { modeReg } });
-    }
-    if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát số liệu, không điền báo cáo.' });
-    let modeReg = null;
-    if (b0.mode && regDate) { /* .93: quyền Thao tác Lịch Sale đã cấp là đăng ký được cho chính mình, bất kể bộ phận (salePost chốt needAct) */
-      const lockErr = attDayLocked(user.name, regDate);
-      if (lockErr) return send(res, 403, { error: lockErr });
-      const mode = attParseMode(b0.mode);
-      const ml = attModes();
-      if (attAutoRecordRestModes(ml)) await attSaveList('att_modes', ml);
-      const over = attOnlineOverLimit(user.name, regDate, mode, ml);
-      const restNeedsLeave = mode === 'off' && restSecondDayInWeek(user.name, regDate);
-      if (restNeedsLeave && !String(b0.reason || '').trim()) return send(res, 400, { error: 'Nghỉ ngày thứ 2 trong tuần cần viết đơn xin phép kèm lý do. Nghỉ 1 ngày/tuần tự ghi nhận, không cần duyệt.' });
-      modeReg = attUpsertMode(ml, { id: attUid('m'), name: user.name, date: regDate, mode, status: (over || restNeedsLeave) && !isSaleSupervisorU(user) ? 'pending' : 'approved', source: 'weekly', reason: String(b0.reason || ''), by: user.name, at: nowFull(), decidedBy: '', decidedAt: '', requiresAdmin: over && !isSaleSupervisorU(user) });
-      await attSaveList('att_modes', ml);
-      /* MỘT thông báo gộp của tháng cho quản lí, không từng ngày. */
-      await attNotifyGroupedSchedule(user.name, regDate.slice(0, 7));
-    }
-    const selfName = user.name; /* .93: đăng ký tự thân luôn ghi tên chính mình, không ghi hộ qua trường name */
-    return salePost('sale-schedule', 'sale_schedule', upsertShift(selfName), null, { body: b0, extra: { modeReg } });
+    return saleHandlers.saleApiSaleSchedulePostHandler({ attAutoRecordRestModes, attDayLocked, attFmtD, attModes, attNotifyGroupedSchedule, attOnlineOverLimit, attParseMode, attSaveList, attScheduleMaxDate, attUid, attUpsertMode, isAdmin, isSaleSupervisorU, isSaleWorkerU, nowFull, nowText, readBody, restSecondDayInWeek, salePost, scheduleDayLocked, scheduleLockError, send, state }, { req, res, url, user, method, path: p });
   }
   /* Đăng ký OT (tăng ca) — June chốt v1.291126.30: OT đăng ký TRƯỚC và
      được DUYỆT mới có hiệu lực. Lưu CAI_DAT 'sale_ot' (cùng kho dữ liệu
@@ -32993,35 +26272,7 @@ async function adminRevFlows(tk) {
      chỉ huỷ được OT đang Chờ duyệt của mình; OT đã duyệt/từ chối thì
      không sửa, không xoá. */
   if (p === '/api/sale/ot' && method === 'POST') {
-    if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát số liệu, không tự đăng ký OT.' });
-    if (!needAct(req, res, 'sale-schedule')) return;
-    const b = await readBody(req);
-    const cur = saleOtList();
-    if (b.cancel) {
-      const t = cur.find(x => x.id === b.id);
-      if (!t) return send(res, 404, { error: 'Không tìm thấy đăng ký OT này.' });
-      if (!isSaleSupervisorU(user) && t.name !== user.name) return send(res, 403, { error: 'Chỉ huỷ được đăng ký OT của chính mình.' });
-      if (t.status !== 'pending') return send(res, 400, { error: 'OT đã được xử lý (duyệt / từ chối) — không huỷ được nữa.' });
-      const out = cur.filter(x => x.id !== b.id);
-      await saveSaleOtList(out);
-      audit(req, user, 'Sale — Huỷ đăng ký OT', `${t.name} · ${t.date} · ${t.hours} giờ`);
-      return send(res, 200, { ok: true, sale_ot: out });
-    }
-    const date = String(b.date || '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return send(res, 400, { error: 'Ngày OT không hợp lệ.' });
-    if (scheduleDayLocked(date)) return send(res, 403, { error: scheduleLockError(date) });
-    const hours = Number(b.hours) || 0;
-    if (!(hours > 0) || hours > 24) return send(res, 400, { error: 'Số giờ OT phải lớn hơn 0 và tối đa 24 giờ.' });
-    const rec = {
-      id: 'ot' + Date.now(),
-      name: isSaleSupervisorU(user) ? (String(b.name || '').trim() || user.name) : user.name,
-      date, hours, reason: String(b.reason || '').trim(), status: 'pending',
-      by: user.name, at: nowText(), decidedBy: '', decidedAt: '', mode: b.mode === 'online' ? 'online' : (b.mode === 'office' ? 'office' : attModeOf(isSaleSupervisorU(user) ? (String(b.name || '').trim() || user.name) : user.name, date).mode)
-    };
-    const out = [...cur, rec];
-    await saveSaleOtList(out);
-    audit(req, user, 'Sale — Đăng ký OT', `${rec.name} · ${rec.date} · ${rec.hours} giờ`);
-    return send(res, 200, { ok: true, sale_ot: out });
+    return saleHandlers.saleApiSaleOtPostHandler({ attModeOf, audit, isAdmin, isSaleSupervisorU, needAct, nowText, readBody, saleOtList, saveSaleOtList, scheduleDayLocked, scheduleLockError, send }, { req, res, url, user, method, path: p });
   }
   /* Duyệt / từ chối OT — Giám sát / Admin như cũ; v2.201226.14: tổng OT
      ĐÃ DUYỆT trong tháng của người đăng ký + giờ của đơn này vượt trần
@@ -33029,42 +26280,10 @@ async function adminRevFlows(tk) {
      duyệt được (mở đường Giám đốc duyệt OT vượt trần; Giám sát vẫn từ
      chối được, Giám đốc không duyệt thường khi chưa vượt trần). */
   if (p === '/api/sale/ot/approve' && method === 'POST') {
-    if (!isAdmin(user) && !isSaleSupervisorU(user) && !isDirector(user)) return send(res, 403, { error: 'Chỉ Giám sát / Admin mới duyệt OT được.' });
-    const b = await readBody(req);
-    const decision = String(b.decision || '');
-    if (decision !== 'approved' && decision !== 'rejected') return send(res, 400, { error: 'Quyết định không hợp lệ (approved / rejected).' });
-    const cur = saleOtList();
-    const t = cur.find(x => x.id === b.id);
-    if (!t) return send(res, 404, { error: 'Không tìm thấy đăng ký OT này.' });
-    if (t.status !== 'pending') return send(res, 400, { error: 'OT này đã được xử lý trước đó.' });
-    const otMonth = String(t.date || '').slice(0, 7);
-    const otApprovedHours = cur
-      .filter(x => x.name === t.name && x.status === 'approved' && String(x.date || '').startsWith(otMonth))
-      .reduce((a, x) => a + (Number(x.hours) || 0), 0);
-    const otTotalAfter = otApprovedHours + (Number(t.hours) || 0);
-    const otCapMonthHours = Number(attCfg().otCapMonthHours) || 0;
-    const otOverCap = otCapMonthHours > 0 && otTotalAfter > otCapMonthHours + 1e-9;
-    if (otOverCap && decision === 'approved' && !isAdmin(user) && !isDirector(user))
-      return send(res, 403, { error: `OT tháng ${otMonth} của ${t.name} sẽ là ${otTotalAfter} giờ, vượt trần ${otCapMonthHours} giờ/tháng — chỉ Giám đốc / Admin duyệt được.`, otApprovedHours, otTotalAfter, otCapMonthHours, overCap: true });
-    if (!otOverCap && !isAdmin(user) && !isSaleSupervisorU(user))
-      return send(res, 403, { error: 'Chỉ Giám sát / Admin mới duyệt OT được.' });
-    const out = cur.map(x => x.id === b.id ? { ...x, status: decision, decidedBy: user.name, decidedAt: nowText() } : x);
-    await saveSaleOtList(out);
-    audit(req, user, decision === 'approved' ? 'Sale — Duyệt OT' : 'Sale — Từ chối OT', `${t.name} · ${t.date} · ${t.hours} giờ${otOverCap ? ` · vượt trần ${otCapMonthHours} giờ/tháng (tổng ${otTotalAfter} giờ)` : ''}`);
-    await attNotify([t.name], user.name, `Đăng ký OT ${t.hours} giờ ngày ${attFmtD(t.date)} (${attModeLabel(t.mode)}) của bạn đã được ${decision === 'approved' ? 'DUYỆT' : 'TỪ CHỐI'} bởi ${user.name}.`);
-    return send(res, 200, { ok: true, sale_ot: out, otApprovedHours, otTotalAfter, otCapMonthHours, overCap: otOverCap });
+    return saleHandlers.saleApiSaleOtApprovePostHandler({ attCfg, attFmtD, attModeLabel, attNotify, audit, isAdmin, isDirector, isSaleSupervisorU, nowText, readBody, saleOtList, saveSaleOtList, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/program' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    const cur = saleProgramsList();
-    let out;
-    if (b.del) out = cur.filter(x => x.id !== b.id);
-    else if (b.id) out = cur.map(x => x.id === b.id ? { ...x, ...b } : x);
-    else out = [...cur, { id: 'p' + Date.now(), name: b.name || '', condition: b.condition || '', from: b.from || '', to: b.to || '', off: false }];
-    await saveSaleProgramsList(out);
-    audit(req, user, 'Sale — Chương trình', b.del ? `Xoá chương trình ${b.id}` : (b.name || `Cập nhật ${b.id || ''}`));
-    return send(res, 200, { ok: true, sale_programs: out });
+    return saleHandlers.saleApiSaleProgramPostHandler({ audit, needAdmin, readBody, saleProgramsList, saveSaleProgramsList, send }, { req, res, url, user, method, path: p });
   }
   /* ---- v3.67: CHƯƠNG TRÌNH SALE (June đính chính 14/12/2026) ----
      Một màn Chương trình Sale duy nhất: dữ liệu v3.66 (sale_promos)
@@ -33072,182 +26291,22 @@ async function adminRevFlows(tk) {
      Mọi Sale xem + lấy ảnh gửi khách; Admin/quản lí Sale thêm, sửa,
      kết thúc, xóa mềm có vết. Thêm mới báo toàn bộ Sale. */
   if (p === '/api/sale/promos' && method === 'GET') {
-    if (!isPromoManagerU(user) && !canDo(user, 'sale-programs'))
-      return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
-    await saleReadPrep();
-    const today = todayKey();
-    const dbReady = await dbEnsureSalePromosSchema();
-    /* v39: đệm promos 60s dùng chung — trước đây mỗi lượt mở/
-       refresh SELECT * LIMIT 500 Neon Sale. Ghi promos qua app
-       xóa đệm ở các endpoint ghi bên dưới. */
-    let rows = [];
-    if (dbReady) {
-      if (salePromosCache39 && Date.now() - salePromosCache39.at < 60000) rows = salePromosCache39.rows;
-      else {
-        rows = (await dbQuery(`SELECT * FROM sale_promos WHERE deleted_at_text = '' ORDER BY id DESC LIMIT 500`)).rows;
-        salePromosCache39 = { at: Date.now(), rows };
-      }
-    }
-    let list = rows.map(r => promoPub(r, today));
-    list = list.concat(saleProgramsList().filter(r => r && !r.deletedAt).map(r => legacyProgramPub(r, today)));
-    const status = String(url.searchParams.get('status') || 'all').trim();
-    if (status === 'active' || status === 'ended') list = list.filter(x => x.status === status);
-    const q = vhLocNormText(String(url.searchParams.get('q') || '').trim());
-    if (q) list = list.filter(x => vhLocNormText(x.productName + ' ' + x.note).includes(q));
-    /* Sắp hết hạn lên trước: đang hoạt động theo ngày kết thúc tăng
-       dần, đã kết thúc xếp sau theo ngày kết thúc giảm dần. */
-    list.sort((a, b) => (a.status === b.status
-      ? (a.status === 'active' ? (a.endsOn < b.endsOn ? -1 : a.endsOn > b.endsOn ? 1 : String(b.id).localeCompare(String(a.id)))
-                               : (a.endsOn > b.endsOn ? -1 : a.endsOn < b.endsOn ? 1 : String(b.id).localeCompare(String(a.id))))
-      : (a.status === 'active' ? -1 : 1)));
-    return send(res, 200, { ok: true, today, canManage: isPromoManagerU(user), promos: list });
+    return mktHandlers.mktApiSalePromosGetHandler({ canDo, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, legacyProgramPub, promoPub, saleProgramsList, salePromosCache39, saleReadPrep, send, todayKey, vhLocNormText, __set_salePromosCache39: v => { salePromosCache39 = v; } }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/promos/photo' && method === 'POST') {
-    if (!needUser(req, res)) return;
-    if (!isPromoManagerU(user)) return send(res, 403, { error: 'Chỉ Admin / quản lí Sale mới tải ảnh chương trình được.' });
-    const b = await readBody(req);
-    const m = String(b.dataUrl || '').match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
-    if (!m) return send(res, 400, { error: 'Ảnh không đúng định dạng (cần ảnh dạng data URL base64).' });
-    const mime = m[1].toLowerCase();
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) return send(res, 400, { error: 'Chỉ nhận ảnh JPEG, PNG hoặc WebP.' });
-    const buf = Buffer.from(m[2], 'base64');
-    if (!buf.length) return send(res, 400, { error: 'Ảnh rỗng.' });
-    if (buf.length > 2.5 * 1024 * 1024) return send(res, 400, { error: 'Ảnh quá lớn (tối đa 2,5MB). Hãy chọn ảnh nhỏ hơn.' });
-    const np = nowParts();
-    const ext = mime === 'image/png' ? 'png' : (mime === 'image/webp' ? 'webp' : 'jpg');
-    const name = `CHUONG-TRINH-SALE_${np.year}${np.month}${np.day}-${np.hour}${np.minute}${np.second}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
-    try {
-      const folderId = await ensurePhotoFolderId('sale-promo');
-      const up = await uploadToDrive({ name, mimeType: mime, buffer: buf, folderId });
-      if (!up.id || !up.webViewLink) throw new Error('Drive không trả về thông tin file.');
-      audit(req, user, 'Sale — Tải ảnh chương trình', name);
-      return send(res, 200, { ok: true, fileId: up.id, webViewLink: up.webViewLink, folderKind: 'sale-promo', folderId, folderName: PHOTO_FOLDER_DEFS['sale-promo'].name });
-    } catch (e) { return send(res, 400, { error: 'Tải ảnh lên Google Drive thất bại: ' + e.message }); }
+    return mktHandlers.mktApiSalePromosPhotoPostHandler({ PHOTO_FOLDER_DEFS, audit, crypto, ensurePhotoFolderId, isPromoManagerU, needUser, nowParts, readBody, send, uploadToDrive }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/promos' && method === 'POST') {
-    if (!needUser(req, res)) return;
-    if (!isPromoManagerU(user)) return send(res, 403, { error: 'Chỉ Admin / quản lí Sale mới thêm chương trình được.' });
-    if (!await dbEnsureSalePromosSchema()) return send(res, 503, { error: 'Chưa cấu hình cơ sở dữ liệu trên server.' });
-    const b = await readBody(req);
-    const v = promoValidate(b);
-    if (v.error) return send(res, 400, { error: v.error });
-    const x = v.value;
-    const ins = (await dbQuery(
-      `INSERT INTO sale_promos (product_name, price_regular, price_promo, photo_file_id, photo_url,
-         starts_on, ends_on, note, ended_at_text, ended_by,
-         created_by, created_by_id, created_at_text, created_ms, updated_by, updated_at_text)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$11,$13) RETURNING *`,
-      [x.productName, x.priceRegular, x.pricePromo, x.photoFileId, x.photoUrl, x.startsOn, x.endsOn, x.note,
-       x.status === 'ended' ? nowText() : '', x.status === 'ended' ? user.name : '',
-       user.name, String(user.id), nowText(), Date.now()])).rows[0];
-    const pub = promoPub(ins, todayKey());
-    audit(req, user, 'Sale — Thêm chương trình', `${x.productName} · ${x.priceRegular.toLocaleString('vi-VN')}đ → ${x.pricePromo.toLocaleString('vi-VN')}đ · ${x.startsOn} → ${x.endsOn} · ${pub.statusLabel}`);
-    const saleNames = pub.status === 'active'
-      ? state.staff.filter(st => st.active && st.dept === 'sale' && st.name !== user.name).map(st => st.name) : [];
-    if (saleNames.length) await attNotify(saleNames, user.name,
-      `Chương trình Sale mới: ${x.productName} giảm còn ${x.pricePromo.toLocaleString('vi-VN')}đ (giá thường ${x.priceRegular.toLocaleString('vi-VN')}đ), áp dụng ${x.startsOn.split('-').reverse().join('/')} – ${x.endsOn.split('-').reverse().join('/')}. Vào Chương trình Sale để lấy ảnh gửi khách.`);
-    return send(res, 200, { ok: true, promo: pub });
+    return mktHandlers.mktApiSalePromosPostHandler({ attNotify, audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, needUser, nowText, promoPub, promoValidate, readBody, send, state, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/promos/update' && method === 'POST') {
-    if (!needUser(req, res)) return;
-    if (!isPromoManagerU(user)) return send(res, 403, { error: 'Chỉ Admin / quản lí Sale mới sửa chương trình được.' });
-    const b = await readBody(req);
-    const v = promoValidate(b);
-    if (v.error) return send(res, 400, { error: v.error });
-    const x = v.value;
-    /* Sửa chương trình CŨ: lưu thành bản ghi đầy đủ trường rồi mới bỏ
-       bản ghi cũ khỏi danh sách cũ — dữ liệu gốc nằm trong bản ghi mới
-       + nhật ký, không mất và không hiện trùng hai nơi. */
-    if (b.source === 'legacy' || String(b.id || '').startsWith('legacy:')) {
-      if (!await dbEnsureSalePromosSchema()) return send(res, 503, { error: 'Chưa cấu hình cơ sở dữ liệu trên server.' });
-      await saleReadPrep();
-      const legacyId = String(b.legacyId || String(b.id || '').slice(7));
-      const curList = saleProgramsList();
-      const cur = curList.find(r => String(r.id) === legacyId && !r.deletedAt);
-      if (!cur) return send(res, 404, { error: 'Không tìm thấy chương trình này.' });
-      const ins = (await dbQuery(
-        `INSERT INTO sale_promos (product_name, price_regular, price_promo, photo_file_id, photo_url,
-           starts_on, ends_on, note, ended_at_text, ended_by,
-           created_by, created_by_id, created_at_text, created_ms, updated_by, updated_at_text)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$11,$13) RETURNING *`,
-        [x.productName, x.priceRegular, x.pricePromo, x.photoFileId, x.photoUrl, x.startsOn, x.endsOn, x.note,
-         x.status === 'ended' ? nowText() : '', x.status === 'ended' ? user.name : '',
-         user.name, String(user.id), nowText(), Date.now()])).rows[0];
-      await saveSaleProgramsList(curList.filter(r => String(r.id) !== legacyId));
-      audit(req, user, 'Sale — Sửa chương trình', `${cur.name || legacyId} (chương trình cũ) → ${x.productName} · ${x.priceRegular.toLocaleString('vi-VN')}đ → ${x.pricePromo.toLocaleString('vi-VN')}đ · ${x.startsOn} → ${x.endsOn}`);
-      return send(res, 200, { ok: true, promo: promoPub(ins, todayKey()) });
-    }
-    if (!await dbEnsureSalePromosSchema()) return send(res, 503, { error: 'Chưa cấu hình cơ sở dữ liệu trên server.' });
-    const id = Number(b.id) || 0;
-    const cur = (await dbQuery(`SELECT * FROM sale_promos WHERE id = $1 AND deleted_at_text = ''`, [id])).rows[0];
-    if (!cur) return send(res, 404, { error: 'Không tìm thấy chương trình này.' });
-    const endedAt = x.status === 'ended' ? (String(cur.ended_at_text || '') || nowText()) : '';
-    const endedBy = x.status === 'ended' ? (String(cur.ended_by || '') || user.name) : '';
-    const upd = (await dbQuery(
-      `UPDATE sale_promos SET product_name = $2, price_regular = $3, price_promo = $4,
-         photo_file_id = $5, photo_url = $6, starts_on = $7, ends_on = $8, note = $9,
-         ended_at_text = $10, ended_by = $11, updated_by = $12, updated_at_text = $13
-       WHERE id = $1 RETURNING *`,
-      [id, x.productName, x.priceRegular, x.pricePromo, x.photoFileId, x.photoUrl, x.startsOn, x.endsOn, x.note,
-       endedAt, endedBy, user.name, nowText()])).rows[0];
-    audit(req, user, 'Sale — Sửa chương trình', `${cur.product_name} → ${x.productName} · ${x.priceRegular.toLocaleString('vi-VN')}đ → ${x.pricePromo.toLocaleString('vi-VN')}đ · ${x.startsOn} → ${x.endsOn} · ${promoPub(upd, todayKey()).statusLabel}`);
-    return send(res, 200, { ok: true, promo: promoPub(upd, todayKey()) });
+    return mktHandlers.mktApiSalePromosUpdatePostHandler({ audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, needUser, nowText, promoPub, promoValidate, readBody, saleProgramsList, saleReadPrep, saveSaleProgramsList, send, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/promos/end' && method === 'POST') {
-    if (!needUser(req, res)) return;
-    if (!isPromoManagerU(user)) return send(res, 403, { error: 'Chỉ Admin / quản lí Sale mới kết thúc chương trình được.' });
-    const b = await readBody(req);
-    if (b.source === 'legacy' || String(b.id || '').startsWith('legacy:')) {
-      await saleReadPrep();
-      const legacyId = String(b.legacyId || String(b.id || '').slice(7));
-      const curList = saleProgramsList();
-      const cur = curList.find(r => String(r.id) === legacyId && !r.deletedAt);
-      if (!cur) return send(res, 404, { error: 'Không tìm thấy chương trình này.' });
-      if (legacyProgramPub(cur, todayKey()).status === 'ended') return send(res, 400, { error: 'Chương trình này đã kết thúc rồi.' });
-      const out = curList.map(r => String(r.id) === legacyId
-        ? { ...r, off: true, endedAt: nowText(), endedBy: user.name, updatedBy: user.name, updatedAt: nowText() } : r);
-      await saveSaleProgramsList(out);
-      audit(req, user, 'Sale — Kết thúc chương trình', `${cur.name || legacyId} · kết thúc trước hạn ${cur.to || ''}`);
-      return send(res, 200, { ok: true, promo: legacyProgramPub(out.find(r => String(r.id) === legacyId), todayKey()) });
-    }
-    if (!await dbEnsureSalePromosSchema()) return send(res, 503, { error: 'Chưa cấu hình cơ sở dữ liệu trên server.' });
-    const id = Number(b.id) || 0;
-    const cur = (await dbQuery(`SELECT * FROM sale_promos WHERE id = $1 AND deleted_at_text = ''`, [id])).rows[0];
-    if (!cur) return send(res, 404, { error: 'Không tìm thấy chương trình này.' });
-    if (promoStatusOf(cur, todayKey()) === 'ended') return send(res, 400, { error: 'Chương trình này đã kết thúc rồi.' });
-    const upd = (await dbQuery(
-      `UPDATE sale_promos SET ended_at_text = $2, ended_by = $3, updated_by = $3, updated_at_text = $2 WHERE id = $1 RETURNING *`,
-      [id, nowText(), user.name])).rows[0];
-    audit(req, user, 'Sale — Kết thúc chương trình', `${cur.product_name} · kết thúc trước hạn ${cur.ends_on}`);
-    return send(res, 200, { ok: true, promo: promoPub(upd, todayKey()) });
+    return mktHandlers.mktApiSalePromosEndPostHandler({ audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, legacyProgramPub, needUser, nowText, promoPub, promoStatusOf, readBody, saleProgramsList, saleReadPrep, saveSaleProgramsList, send, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/promos/delete' && method === 'POST') {
-    if (!needUser(req, res)) return;
-    if (!isPromoManagerU(user)) return send(res, 403, { error: 'Chỉ Admin / quản lí Sale mới xóa chương trình được.' });
-    const b = await readBody(req);
-    let reason = String(b.reason || '').trim().slice(0, 500);
-    if (!reason) return send(res, 400, { error: 'Xóa chương trình phải nhập lý do.' });
-    if (b.source === 'legacy' || String(b.id || '').startsWith('legacy:')) {
-      await saleReadPrep();
-      const legacyId = String(b.legacyId || String(b.id || '').slice(7));
-      const curList = saleProgramsList();
-      const cur = curList.find(r => String(r.id) === legacyId && !r.deletedAt);
-      if (!cur) return send(res, 404, { error: 'Không tìm thấy chương trình này.' });
-      const out = curList.map(r => String(r.id) === legacyId
-        ? { ...r, deletedAt: nowText(), deletedBy: user.name, deleteReason: reason, updatedBy: user.name, updatedAt: nowText() } : r);
-      await saveSaleProgramsList(out);
-      audit(req, user, 'Sale — Xóa chương trình', `${cur.name || legacyId} · Lý do: ${reason}`);
-      return send(res, 200, { ok: true });
-    }
-    if (!await dbEnsureSalePromosSchema()) return send(res, 503, { error: 'Chưa cấu hình cơ sở dữ liệu trên server.' });
-    const id = Number(b.id) || 0;
-    const cur = (await dbQuery(`SELECT * FROM sale_promos WHERE id = $1 AND deleted_at_text = ''`, [id])).rows[0];
-    if (!cur) return send(res, 404, { error: 'Không tìm thấy chương trình này.' });
-    await dbQuery(
-      `UPDATE sale_promos SET deleted_at_text = $2, deleted_by = $3, delete_reason = $4, updated_by = $3, updated_at_text = $2 WHERE id = $1`,
-      [id, nowText(), user.name, reason]);
-    audit(req, user, 'Sale — Xóa chương trình', `${cur.product_name} · Lý do: ${reason}`);
-    return send(res, 200, { ok: true });
+    return mktHandlers.mktApiSalePromosDeletePostHandler({ audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, needUser, nowText, readBody, saleProgramsList, saleReadPrep, saveSaleProgramsList, send }, { req, res, url, user, method, path: p });
   }
   /* Chấm điểm thái độ (June ĐÍNH CHÍNH LẦN 2, v1.291126.30 — GIỮ NGUYÊN
      như cũ): Admin/Giám sát chấm điểm như hiện tại, endpoint needAdmin
@@ -33261,29 +26320,10 @@ async function adminRevFlows(tk) {
      mình ở màn KPI cá nhân. Chấm thái độ KHÔNG gửi thông báo cho nhân viên
      (June chốt thiết kế 30/11 — khác ghi lỗi là có thông báo). */
   if (p === '/api/sale/attitude' && method === 'POST') {
-    if (!isAdmin(user) && !isSaleSupervisorU(user)) return send(res, 403, { error: 'Chỉ Admin / Giám sát mới chấm điểm thái độ được.' });
-    await ensureSaleStore();
-    const b = await readBody(req);
-    const target = state.staff.find(x => x.active && x.name === String(b.name || '').trim());
-    if (!target) return send(res, 400, { error: 'Chưa chọn nhân viên hợp lệ để chấm thái độ.' });
-    const month = /^\d{4}-\d{2}$/.test(String(b.month || '')) ? String(b.month) : todayKey().slice(0, 7);
-    const score = Math.max(0, Math.min(20, Number(b.score) || 0));
-    const list = saleAttitudeList().filter(a => !(a.name === target.name && a.month === month));
-    list.push({ name: target.name, month, score, note: String(b.note || ''), by: user.name, at: nowText() });
-    await saveSaleAttitudeList(list);
-    audit(req, user, 'Sale — Chấm thái độ', `${target.name} · Tháng ${month.slice(5)}/${month.slice(0, 4)} · ${score} điểm`);
-    return send(res, 200, { ok: true, sale_attitude: list });
+    return saleHandlers.saleApiSaleAttitudePostHandler({ audit, ensureSaleStore, isAdmin, isSaleSupervisorU, nowText, readBody, saleAttitudeList, saveSaleAttitudeList, send, state, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/catalog' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    /* .33: chuẩn hoá đủ trường (Tên · Nhóm · Note · Tiền phạt · Mức xử lý);
-       .37 thêm Bộ phận áp dụng (dept) qua normalizeCatalogEntry. */
-    const catalog = (Array.isArray(b.catalog) ? b.catalog : ERROR_CATALOG).map(normalizeCatalogEntry).filter(c => c.code);
-    await saveErrorCatalog(catalog);
-    await setSettingJson('error_catalog_seeded_v33', true);
-    audit(req, user, 'Sale — Danh mục lỗi', `${catalog.length} mã lỗi`);
-    return send(res, 200, { ok: true });
+    return saleHandlers.saleApiSaleCatalogPostHandler({ ERROR_CATALOG, audit, needAdmin, normalizeCatalogEntry, readBody, saveErrorCatalog, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
 
   /* ---- Nhắc việc (.59 — đặc tả dac-ta-v59-nhac-viec-hoat-dong-2026-12-09.md) ----
@@ -33291,445 +26331,60 @@ async function adminRevFlows(tk) {
      Admin. Xong: người được giao / người tạo / Admin. Hủy (mềm):
      người tạo / Admin. Mọi thao tác ghi đều qua audit(). */
   if (p === '/api/reminders' && method === 'GET') {
-    if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, reminders: [] });
-    await dbEnsureRemindersSchema();
-    /* Chưa hủy + liên quan tới tôi (được giao cho tôi hoặc tôi tạo).
-       Sắp xếp: chưa xong trước (due_date tăng dần → quá hạn tự lên đầu,
-       rồi hôm nay, rồi sắp tới), đã xong xuống cuối. */
-    const rows = (await dbQuery(
-      `SELECT * FROM reminders WHERE cancelled_at = '' AND (assignee_id = $1 OR created_by_id = $1)
-       ORDER BY (done_at <> '') ASC, due_date ASC, due_time ASC, id ASC LIMIT 300`, [String(user.id)])).rows;
-    return send(res, 200, { ok: true, dbReady: true, reminders: rows.map(reminderPub) }, { etag: true });
+    return quantriHandlers.quantriApiRemindersGetHandler({ dbConfigured, dbEnsureRemindersSchema, dbQuery, reminderPub, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/reminders' && method === 'POST') {
-    if (!dbConfigured()) return send(res, 503, { error: 'Chưa cấu hình PostgreSQL — chưa lưu được nhắc việc.' });
-    const b = await readBody(req);
-    const title = String(b.title || '').trim();
-    if (!title) return send(res, 400, { error: 'Chưa nhập nội dung nhắc việc.' });
-    const dueDate = String(b.dueDate || '').trim();
-    const dm = dueDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    const dObj = dm ? new Date(Date.UTC(+dm[1], +dm[2] - 1, +dm[3])) : null;
-    if (!dObj || dObj.getUTCFullYear() !== +dm[1] || dObj.getUTCMonth() !== +dm[2] - 1 || dObj.getUTCDate() !== +dm[3])
-      return send(res, 400, { error: 'Ngày hạn không hợp lệ.' });
-    const dueTime = String(b.dueTime || '').trim();
-    if (dueTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(dueTime)) return send(res, 400, { error: 'Giờ hạn không hợp lệ.' });
-    const assigneeId = String(b.assigneeId || '').trim() || String(user.id);
-    if (assigneeId !== String(user.id) && !isAdmin(user))
-      return send(res, 403, { error: 'Chỉ Admin mới được giao nhắc việc cho người khác. Bạn chỉ tạo được nhắc việc cho chính mình.' });
-    await refreshHr(false); // danh sách nhân sự làm mới theo TTL như các endpoint nhân sự khác
-    const target = state.staff.find(s => String(s.id) === assigneeId && s.active);
-    if (!target) return send(res, 400, { error: 'Người được nhắc không tồn tại hoặc đã nghỉ việc.' });
-    await dbEnsureRemindersSchema();
-    const ins = await dbQuery(`INSERT INTO reminders (title, note, due_date, due_time, assignee_id, assignee_name, created_by_id, created_by_name)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-      [title.slice(0, 300), String(b.note || '').trim().slice(0, 500), dueDate, dueTime,
-       String(target.id), target.name, String(user.id), user.name]);
-    const rem = reminderPub(ins.rows[0]);
-    audit(req, user, 'Nhắc việc — tạo mới', `${rem.title} · hạn ${rem.dueDate.split('-').reverse().join('/')}${rem.dueTime ? ' ' + rem.dueTime : ''} · giao cho ${rem.assigneeName}`);
-    return send(res, 200, { ok: true, reminder: rem });
+    return quantriHandlers.quantriApiRemindersPostHandler({ audit, dbConfigured, dbEnsureRemindersSchema, dbQuery, isAdmin, readBody, refreshHr, reminderPub, send, state }, { req, res, url, user, method, path: p });
   }
   const mRemindAct = p.match(/^\/api\/reminders\/(\d+)\/(done|cancel)$/);
   if (mRemindAct && method === 'POST') {
-    if (!dbConfigured()) return send(res, 503, { error: 'Chưa cấu hình PostgreSQL — chưa xử lý được nhắc việc.' });
-    await dbEnsureRemindersSchema();
-    const id = Number(mRemindAct[1]);
-    const row = (await dbQuery('SELECT * FROM reminders WHERE id = $1', [id])).rows[0];
-    if (!row || String(row.cancelled_at || '')) return send(res, 404, { error: 'Không tìm thấy nhắc việc này.' });
-    const isAssignee = String(row.assignee_id) === String(user.id);
-    const isCreator = String(row.created_by_id) === String(user.id);
-    const admin = isAdmin(user);
-    if (mRemindAct[2] === 'done') {
-      if (!isAssignee && !isCreator && !admin) return send(res, 403, { error: 'Chỉ người được giao, người tạo hoặc Admin mới đánh dấu xong nhắc việc này.' });
-      if (String(row.done_at || '')) return send(res, 200, { ok: true, reminder: reminderPub(row) });
-      const upd = await dbQuery('UPDATE reminders SET done_at = $1, done_by_name = $2 WHERE id = $3 RETURNING *', [nowText(), user.name, id]);
-      const rem = reminderPub(upd.rows[0]);
-      audit(req, user, 'Nhắc việc — hoàn thành', `${rem.title} · hạn ${rem.dueDate.split('-').reverse().join('/')} · giao cho ${rem.assigneeName}`);
-      return send(res, 200, { ok: true, reminder: rem });
-    }
-    /* cancel — hủy mềm, giữ dấu vết */
-    if (!isCreator && !admin) return send(res, 403, { error: 'Chỉ người tạo hoặc Admin mới hủy được nhắc việc này.' });
-    const upd = await dbQuery('UPDATE reminders SET cancelled_at = $1 WHERE id = $2 RETURNING *', [nowText(), id]);
-    const rem = reminderPub(upd.rows[0]);
-    audit(req, user, 'Nhắc việc — hủy', `${rem.title} · hạn ${rem.dueDate.split('-').reverse().join('/')} · giao cho ${rem.assigneeName}`);
-    return send(res, 200, { ok: true, reminder: rem });
+    return quantriHandlers.quantriApiRemindersIdActionPostHandler({ audit, dbConfigured, dbEnsureRemindersSchema, dbQuery, isAdmin, mRemindAct, nowText, reminderPub, send }, { req, res, url, user, method, path: p, mRemindAct });
   }
 
   /* ---- Thông báo & tin nhắn nội bộ ---- */
   /* v2.201226.25 Web Push: cấu hình khóa công khai + đăng ký/hủy
      đăng ký thiết bị theo tài khoản đang đăng nhập. */
   if (p === '/api/push/config' && method === 'GET') {
-    const keys = await pushVapidKeys();
-    return send(res, 200, { ok: true, publicKey: keys.publicKey });
+    return quantriHandlers.quantriApiPushConfigGetHandler({ pushVapidKeys, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/push/subscribe' && method === 'POST') {
-    const b = await readBody(req);
-    const sub = (b && b.subscription) || {};
-    const endpoint = String(sub.endpoint || '').trim();
-    const p256dh = String((sub.keys || {}).p256dh || '').trim();
-    const auth = String((sub.keys || {}).auth || '').trim();
-    if (!/^https:\/\//.test(endpoint) || endpoint.length > 1000 || !p256dh || !auth)
-      return send(res, 400, { error: 'Đăng ký thông báo chưa đúng định dạng.' });
-    if (pushPgConfigured()) {
-      try {
-        await pushDbQuery(`INSERT INTO push_subscriptions (staff_id, staff_name, endpoint, p256dh, auth, created_at, last_ok_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$6)
-          ON CONFLICT (endpoint) DO UPDATE SET staff_id=EXCLUDED.staff_id,
-            staff_name=EXCLUDED.staff_name, p256dh=EXCLUDED.p256dh,
-            auth=EXCLUDED.auth, last_ok_at=EXCLUDED.last_ok_at`,
-          [String(user.id || ''), String(user.name || ''), endpoint, p256dh, auth, nowFull()]);
-      } catch (e) {
-        console.error('[push] lưu đăng ký Neon Nhân viên lỗi:', e.message);
-        return send(res, 503, { error: 'Chưa lưu được đăng ký thông báo. Bấm Thử lại sau ít phút.' });
-      }
-    } else {
-      const all = getSettingJson('push_subscriptions', []);
-      const list = (Array.isArray(all) ? all : []).filter(x => x.endpoint !== endpoint);
-      list.push({ staff_id: String(user.id || ''), staff_name: String(user.name || ''),
-        endpoint, p256dh, auth, created_at: nowFull() });
-      await setSettingJson('push_subscriptions', list.slice(-500));
-    }
-    return send(res, 200, { ok: true, subscribed: true });
+    return quantriHandlers.quantriApiPushSubscribePostHandler({ getSettingJson, https, nowFull, pushDbQuery, pushPgConfigured, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/push/unsubscribe' && method === 'POST') {
-    const b = await readBody(req);
-    await pushDeleteEndpoint(String((b && b.endpoint) || ''));
-    return send(res, 200, { ok: true });
+    return quantriHandlers.quantriApiPushUnsubscribePostHandler({ pushDeleteEndpoint, readBody, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/push/test' && method === 'POST') {
-    const subs = await pushSubsForNames([user.name]);
-    if (!subs.length) return send(res, 200, { ok: true, sent: 0, message: 'Thiết bị này chưa bật thông báo.' });
-    await pushNotifyRows([[nowVi(), 'Hệ thống', user.name, 'Thông báo thử VITOT — thoát app vẫn nhận được tin này.', '']]);
-    return send(res, 200, { ok: true, sent: subs.length });
+    return quantriHandlers.quantriApiPushTestPostHandler({ nowVi, pushNotifyRows, pushSubsForNames, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/messages' && method === 'GET') {
-    if (LEGACY_BACKGROUND) await maybeRetentionPurge().catch(() => null); /* v85 retention một đường nền nhà chính */
-    await refreshHr(false); // .81: tin nhắn + nhân sự làm mới theo TTL 25s
-    /* v42: RAM chỉ kéo tin mới (delta) nên cờ đã đọc ghi ở tab/
-       tiến trình khác có thể cũ; đồng bộ một chiều đã đọc từ Neon
-       trước khi trả, không bao giờ hạ đã đọc thành chưa đọc. */
-    if (systemPgActive()) {
-      try {
-        /* v39: đệm cờ đã đọc 30s/người — poll thông báo 30-120s
-           của mọi máy trước đây mỗi lượt 1 query Neon Nhân viên. */
-        const readHit39 = msgReadFlagCache.get(user.name);
-        let readSet;
-        if (readHit39 && Date.now() - readHit39.at < 30000) readSet = readHit39.set;
-        else {
-          const rr = await dbQuery('SELECT id FROM notifications WHERE recipient = $1 AND read = true', [user.name]);
-          readSet = new Set(rr.rows.map(x => Number(x.id)));
-          msgReadFlagCache.set(user.name, { at: Date.now(), set: readSet });
-        }
-        for (const m of state.messages) if (m.to === user.name && readSet.has(Number(m.id || m.row))) m.read = true;
-      } catch (e) { console.error('Đồng bộ cờ đã đọc thông báo lỗi:', e.message); }
-    }
-    /* v151: Thông báo chỉ nhắn tin bộ phận + phạt (June chốt
-       14:05 17/12/2026); đăng nhập xem ở Theo dõi thao tác. */
-    const mine0 = state.messages.filter(m => (m.to === user.name || m.from === user.name) && messageVisible(m))
-      .map(m => ({ ...m, kind: messageKind(m) }));
-    /* .94: thông báo lỗi hệ thống không hiện phía Sale thường — kể cả
-       thông báo cũ đã gửi kèm bằng chứng/IP/GPS cũng lọc khi đọc. */
-    const mine = attIsManager(user) ? mine0 : mine0.map(m => (m.to === user.name && m.from !== user.name) ? { ...m, content: staffSafeText(m.content) } : m);
-    /* v162: màn Thông báo chỉ nhận 200 tin mới nhất; unread/total
-       vẫn đếm đúng toàn bộ. Tin cũ hơn vẫn ở Neon Nhân viên/Sheet
-       cầu tạm, không xóa. */
-    const scope85 = String(url.searchParams.get('scope') || '');
-    const scoped85 = scope85 === 'inbox-today'
-      ? mine.filter(m => { if (m.to !== user.name) return false; const t85 = String(m.time || ''); const d85 = t85.match(/(\d{2})\/(\d{2})\/(\d{4})/); return !d85 || (d85[3] + '-' + d85[2] + '-' + d85[1]) >= todayKey(); })
-      : mine;
-    const total = scoped85.length;
-    const page = scoped85.slice(0, 200); /* v85 inbox-today lọc trước slice */
-    return send(res, 200, { messages: page, total, truncated: total > page.length, unread: mine.filter(m => m.to === user.name && !m.read).length }, { etag: true });
+    return quantriHandlers.quantriApiMessagesGetHandler({ LEGACY_BACKGROUND, attIsManager, dbQuery, maybeRetentionPurge, messageKind, messageVisible, msgReadFlagCache, refreshHr, send, staffSafeText, state, systemPgActive, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/messages' && method === 'POST') {
-    /* Chặn cứng phía máy chủ (v1.291126.26): chỉ Admin hoặc tài khoản được
-       phân quyền 'msg-send' mới gửi được — tài khoản thường chỉ đọc. */
-    if (!canSendMessages(user)) return send(res, 403, { error: 'Tài khoản của bạn chưa được phân quyền gửi thông báo / tin nhắn. Chỉ Admin hoặc tài khoản được Admin phân quyền mới gửi được.' });
-    const b = await readBody(req);
-    const content = String(b.content || '').trim();
-    if (!content) return send(res, 400, { error: 'Chưa nhập nội dung.' });
-    const to = String(b.to || '').trim();
-    let recipients = [];
-    if (to === 'Tất cả') recipients = state.staff.filter(s => s.active && s.name !== user.name).map(s => s.name);
-    else if (departmentNames().includes(to)) recipients = state.staff.filter(s => s.active && s.boPhan === to && s.name !== user.name).map(s => s.name);
-    else if (state.staff.some(s => s.active && s.name === to)) recipients = [to];
-    if (!recipients.length) return send(res, 400, { error: 'Chưa chọn người nhận hợp lệ.' });
-    try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
-    const rows = recipients.map(r => [nowVi(), user.name, r, content, '']);
-    const insertedMsgs = await insertNotifications(rows); /* .92 rẽ nguồn; v3.09 pg tự cập nhật bộ nhớ, Sheet mới nạp lại tab */
-    if (!insertedMsgs) await loadMessages();
-    return send(res, 200, { ok: true, sent: recipients.length });
+    return quantriHandlers.quantriApiMessagesPostHandler({ canSendMessages, departmentNames, insertNotifications, loadMessages, nowVi, readBody, requireWritable, send, state }, { req, res, url, user, method, path: p });
   }
   /* v102: Đã đọc tất cả là cơ chế máy chủ theo tài khoản; read-bulk
      giữ làm alias tương thích (scope schedule-reg cho dọn đăng ký lịch).
      Giao diện chỉ còn nút Đã đọc tất cả, chưa đọc phân biệt bằng màu. */
   if ((p === '/api/messages/read-all' || p === '/api/messages/read-bulk') && method === 'POST') {
-    const b = await readBody(req).catch(() => ({}));
-    const scope = p === '/api/messages/read-all' ? 'all' : String((b && b.scope) || 'all');
-    try {
-      const r = await markMessagesRead(user, scope);
-      if (r.marked) audit(req, user, 'Thông báo — đã đọc tất cả', `${r.marked} thông báo (${scope === 'schedule-reg' ? 'đăng ký lịch' : 'tất cả'}) · còn chưa đọc ${r.unread}`);
-      return send(res, 200, { ok: true, marked: r.marked, unread: r.unread, total: r.total, persisted: r.persisted });
-    } catch (e) {
-      return send(res, e.status || 500, { error: e.message || 'Chưa đánh dấu đã đọc được.' });
-    }
+    return quantriHandlers.quantriApiMessagesReadAllPostHandler({ audit, markMessagesRead, readBody, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/messages/read' && method === 'POST') {
-    const b = await readBody(req);
-    const m = state.messages.find(x => x.row === Number(b.row) && x.to === user.name);
-    if (!m) return send(res, 404, { error: 'Không tìm thấy tin nhắn.' });
-    /* .92 (Module 4): nguồn Hệ thống 'pg' → row của tin chính là id
-       trong bảng notifications; cập nhật đúng dòng đó. Lỗi ghi thì giữ
-       trạng thái trong bộ nhớ như đường Sheet. */
-    if (systemPgActive()) {
-      try {
-        await dbEnsureSystemSchema();
-        const upd = await dbQuery('UPDATE notifications SET read = true WHERE id = $1 AND recipient = $2 RETURNING id', [m.row, user.name]);
-        if (!upd.rows.length) return send(res, 404, { error: 'Không tìm thấy tin nhắn.' });
-      } catch (e) {
-        console.error('Đánh dấu đã đọc trên PostgreSQL lỗi:', e.message);
-        return send(res, 503, { error: 'Chưa đánh dấu đã đọc được, thử lại giúp nhé.' });
-      }
-      m.read = true;
-      return send(res, 200, { ok: true, persisted: true });
-    }
-    m.read = true;
-    try {
-      if (WRITABLE && !DRY_RUN) {
-        /* .65 — CHỐNG LỆCH DÒNG SAU CHÈN-ĐẦU (.64): số dòng của tin trong
-           bộ nhớ có thể đã bị đẩy xuống bởi tin mới chèn lên đầu tab sau
-           lần loadMessages gần nhất → ghi thẳng E{dòng cũ} sẽ đánh dấu
-           "Đã đọc" NHẦM sang tin khác. Nay KIỂM TRA danh tính dòng hiện
-           tại trên Sheet trước khi ghi: khớp (giờ/gửi/nhận/nội dung) thì
-           ghi ngay; lệch → đọc lại cả tab, tìm lại đúng tin theo danh
-           tính rồi mới ghi vào dòng đúng; không tìm thấy thì thôi (giữ
-           trạng thái trong bộ nhớ như cũ). */
-        const hrId = connIds().hr;
-        const sameMsg = (r, x) => String((r || [])[0] || '') === x.time && String((r || [])[1] || '') === x.from && String((r || [])[2] || '') === x.to && String((r || [])[3] || '') === x.content;
-        const cur = await apiValuesGet(hrId, HR_TABS.msg, `A${m.row}:E${m.row}`);
-        if (sameMsg(cur[0], m)) {
-          await apiValuesUpdate(hrId, HR_TABS.msg, `E${m.row}`, [['Đã đọc']], true);
-        } else {
-          await loadMessages();
-          const m2 = state.messages.find(x => x.to === user.name && x.time === m.time && x.from === m.from && x.content === m.content);
-          if (m2) { m2.read = true; await apiValuesUpdate(hrId, HR_TABS.msg, `E${m2.row}`, [['Đã đọc']], true); }
-        }
-      } else if (WRITABLE || DRY_RUN) {
-        await apiValuesUpdate(connIds().hr, HR_TABS.msg, `E${m.row}`, [['Đã đọc']], true);
-      }
-    } catch (e) { /* giữ trạng thái trong bộ nhớ */ }
-    return send(res, 200, { ok: true });
+    return quantriHandlers.quantriApiMessagesReadPostHandler({ DRY_RUN, HR_TABS, WRITABLE, apiValuesGet, apiValuesUpdate, connIds, dbEnsureSystemSchema, dbQuery, loadMessages, readBody, send, state, systemPgActive }, { req, res, url, user, method, path: p });
   }
 
   /* ---- Cài đặt ---- */
   if (p === '/api/settings' && method === 'GET') {
-    const out = { prefs: prefsOf(user), writable: WRITABLE, dryRun: DRY_RUN };
-    /* .60 (June chốt 02/12): phân quyền CHI TIẾT từng phần Cài đặt — mỗi
-       phần chỉ trả dữ liệu cho tài khoản có quyền của ĐÚNG phần đó
-       (settings-*; mặc định chỉ Admin, Admin cấp thêm ở màn Phân quyền).
-       Chưa cấp phần nào: field của phần đó KHÔNG có trong đáp (client ẩn
-       hẳn danh mục) và API ghi của phần đó trả 403 (needAct settings-*).
-       Trước .60 cả khối này gói trong if (isAdmin) — hành vi với Admin
-       giữ nguyên từng field. */
-    const secConn = canDo(user, 'settings-connections');
-    const secDrive = canDo(user, 'settings-drive');
-    const secSec = canDo(user, 'settings-security');
-    const secDom = canDo(user, 'settings-domain');
-    const secGg = canDo(user, 'settings-google');
-    if (secConn || secDrive || secSec || secDom || secGg) {
-      const ids = connIds();
-      const conn = (key, label, id, role, extra) => ({ key, label, id, role, link: `https://docs.google.com/spreadsheets/d/${id}/edit`, ...extra });
-      if (secConn) out.connections = [
-        /* .102: file DATA BASE BACKUP ĐÃ CẮT KHỎI VẬN HÀNH — từ bản
-           này app không còn đọc file này ở bất kỳ luồng nào
-           (loadBackup đã gỡ; nguồn duy nhất = PostgreSQL + POS API +
-           snapshot app tự đồng bộ). Dòng kết nối chỉ còn để Admin biết
-           file vẫn tồn tại ngoài hệ thống làm bản sao lịch sử. */
-        conn('backup', 'DATA BASE BACKUP — ĐÃ CẮT KHỎI VẬN HÀNH (từ bản .102) · file backup ngoài, ngừng cập nhật từ 01/12/2026', ids.backup, 'Không còn đọc', { status: 'Đã cắt khỏi vận hành', lastSync: '', detail: 'App không còn đọc file này ở bất kỳ luồng vận hành nào. Dữ liệu vận hành chỉ lấy từ PostgreSQL + POS API + snapshot POS do app tự đồng bộ; file chỉ còn là bản sao lịch sử ngoài hệ thống.' }),
-        /* .43: 2 kết nối saleKpi / saleReport ĐÃ GỠ theo chốt của June —
-           danh sách kết nối không còn 2 mục đó; DATA SALE VITOT (chèn ở
-           vị trí 3 bên dưới) là kho Sale duy nhất. */
-        conn('kho', 'Kho — QUẢN LÍ KHO HÀNG', ids.kho, 'Ghi + Đọc', { status: state.khoTablesError ? 'Lỗi kết nối' : 'Đã kết nối', lastSync: '', detail: `${state.khoSlips.length} phiếu` }),
-        conn('ops', 'DATA SHIP VITOT — dữ liệu Ship (bảng orders/order_steps + 4 sổ Ship POS trên PostgreSQL)', ids.ops, 'Ghi + Đọc', { status: 'Đã kết nối', lastSync: '', detail: shipPgActive() ? 'Nguồn hiện tại: PostgreSQL' : 'Nguồn hiện tại: Google Sheet (dự phòng)' }),
-        conn('hr', 'Nhân sự & hệ thống', ids.hr, 'Ghi + Đọc', { status: 'Đã kết nối', lastSync: '', detail: `Nhân sự: nguồn ${state.staffSource === 'sheet' ? 'Sheet' : 'mẫu (Sheet trống)'}` })
-      ];
-      /* Sheet dữ liệu Sale do app TỰ TẠO (.34): hiện trong danh sách kết nối
-         kèm link mở — ID không nằm trong DEFAULT_IDS nên ô ID ở mục này chỉ
-         để xem, POST /api/settings/connections bỏ qua (không ghi đè được). */
-      const saleDataId = saleStore.fileId || saleRawSetting('sale_file_id');
-      if (saleDataId && secConn) out.connections.splice(3, 0, conn('saleData', 'Sale — DATA SALE VITOT (app tự tạo: Kế hoạch KPI / Lỗi & phạt / Thái độ / Báo cáo ngày)', saleDataId, 'Ghi + Đọc', { status: saleStore.error ? 'Lỗi kết nối' : 'Đã kết nối', lastSync: '', detail: '5 tab KE_HOACH_KPI / LOI_PHAT / THAI_DO / BAO_CAO_NGAY / KH_CU_TEAM · ' + (saleStore.via === 'oauth' ? (googleConnection() ? 'app đọc/ghi bằng tài khoản Google đã kết nối: ' + googleConnection().email : 'app đọc/ghi bằng OAuth cấu hình sẵn trên server') : 'đã chia sẻ cho junepham.contact@gmail.com (Editor)') }));
-      /* Tên miền riêng (.34): tên miền Admin đã lưu ở CAI_DAT 'custom_domain'
-         (rỗng = chưa cấu hình) — client dựng hướng dẫn DNS từ giá trị này. */
-      if (secDom) out.customDomain = String(state.settings.custom_domain || '').trim();
-      /* Kết nối Google trong app (.40): CHỈ trạng thái công khai — email /
-         thời điểm / người kết nối + địa chỉ callback chuẩn để Admin khai
-         trong Google Cloud Console. Refresh token KHÔNG BAO GIỜ rời
-         server (googleConnectionPublic không chứa token). Kèm file Sheet
-         dữ liệu Sale đang dùng (tên + link + đường transport) cho ô trỏ
-         Sheet trong cùng mục. */
-      if (secGg) {
-        out.googleConnection = googleConnectionPublic();
-        out.googleCallbackUrl = GOOGLE_CALLBACK_CANONICAL;
-        out.googleOAuthConfigured = !!(OAUTH_CLIENT_ID && OAUTH_CLIENT_SECRET);
-        out.saleSheet = saleDataId ? { id: saleDataId, name: saleRawSetting('sale_file_name') || SALE_FILE_TITLE, url: `https://docs.google.com/spreadsheets/d/${saleDataId}/edit`, via: saleStore.via || saleRawSetting('sale_file_via') || '' } : null;
-      }
-      if (secConn || secGg) out.saEmail = creds ? creds.client_email : '';
-      /* .84: khối "Cơ sở dữ liệu PostgreSQL" cho mục Kết nối — chỉ trạng
-         thái an toàn (đã cấu hình chưa / nguồn module Kho / khoá ghi /
-         host có -pooler không / mốc nạp gần nhất / số dòng hủy chưa
-         gương). CHUỖI KẾT NỐI không bao giờ rời server. */
-      if (secConn) {
-        out.dbPg = {
-          configured: dbConfigured(), source: khoSource(), writeLock: khoWriteLocked(),
-          pooler: dbUrlPooler(), lastImport: getSettingJson('db_import_kho', null),
-          voidMirrorPending: null, voidMirrorError: '',
-          /* .89 (Module 0): trạng thái nền settings/phiên/thiết bị —
-             nguồn hiện tại + mốc nạp nền gần nhất + số đếm 3 bảng nền
-             (chỉ SỐ LƯỢNG, không giá trị nào rời server). */
-          sysSource: settingsSource(), sysLastImport: getSettingJson('db_import_settings', null),
-          sysPg: null, sysPgError: '',
-          /* .90 (Module 2): trạng thái Đơn hàng & Ship — nguồn hiện tại
-             + khoá ghi riêng + mốc nạp Ship gần nhất + số đếm 4 bảng
-             (chỉ SỐ LƯỢNG, không dữ liệu đơn nào rời server ở đây). */
-          shipSource: shipSource(), shipWriteLock: shipWriteLocked(),
-          shipLastImport: getSettingJson('db_import_ship', null),
-          shipPg: null, shipPgError: '',
-          /* .91 (Module 3): trạng thái Sale — nguồn hiện tại + khoá ghi
-             riêng + mốc nạp Sale gần nhất + số đếm 9 bảng (chỉ SỐ
-             LƯỢNG, không dữ liệu Sale nào rời server ở đây). */
-          saleSource: saleSource(), saleWriteLock: saleWriteLocked(),
-          saleLastImport: getSettingJson('db_import_sale', null),
-          salePg: null, salePgError: '',
-          /* .95: cờ + danh sách 5 khoá GƯƠNG Sale còn sót trong
-             settings (chỉ TÊN khoá) — client hiện nút "Dọn khoá
-             gương Sale cũ" trong mục Sale khi còn ít nhất 1 khoá. */
-          mirrorKeysPresent: saleMirrorKeysPresent().length > 0,
-          mirrorKeys: saleMirrorKeysPresent(),
-          /* .92 (Module 4): trạng thái Hệ thống — nguồn hiện tại +
-             khoá ghi riêng + mốc nạp Hệ thống gần nhất + số đếm 5
-             bảng (chỉ SỐ LƯỢNG, không dữ liệu nhân sự/PIN nào rời
-             server ở đây). */
-          systemSource: systemSource(), systemWriteLock: systemWriteLocked(),
-          systemLastImport: getSettingJson('db_import_system', null),
-          systemPg: null, systemPgError: '',
-          /* .93: xuất dữ liệu & sao lưu — cấu hình lưu trữ tự động
-             mỗi đêm + lần chạy gần nhất (chỉ trạng thái/tóm tắt,
-             không dữ liệu nào rời server ở đây). */
-          archiveExport: archiveExportCfg(), archiveLastRun: archiveLastRun()
-        };
-        if (dbConfigured()) {
-          try { out.dbPg.voidMirrorPending = await khoVoidMirrorPendingCount(); }
-          catch (e) { out.dbPg.voidMirrorError = e.message; }
-          try { out.dbPg.sysPg = await sysPgCounts(); }
-          catch (e) { out.dbPg.sysPgError = e.message; }
-          try { out.dbPg.shipPg = await shipPgCounts(); }
-          catch (e) { out.dbPg.shipPgError = e.message; }
-          try { out.dbPg.salePg = await salePgCounts(); }
-          catch (e) { out.dbPg.salePgError = e.message; }
-          try { out.dbPg.systemPg = await systemPgCounts(); }
-          catch (e) { out.dbPg.systemPgError = e.message; }
-        }
-      }
-      if (secConn || secSec) {
-        const psc0 = posSyncCfg();
-        out.posSync = { hasKey: !!psc0.apiKey, shopId: psc0.shopId, canEditKey: secSec, status: posSyncPublicStatus(psc0) };
-      }
-      if (secSec && !(isDirector(user) && !isAdmin(user))) {
-        /* v2.201226.14: Giám đốc (không phải Admin thật) không nhận chi
-           tiết bảo mật: blockForeignLogin/deviceRegister/shipDeviceExempt/
-           ipPolicy/myIp + pinThrottle/autoLogout/sessionDays. */
-        out.blockForeignLogin = blockForeignLoginEnabled();
-        out.deviceRegister = devicePolicyEnabled();
-        out.shipDeviceExempt = shipDeviceExemptEnabled();
-        out.pinThrottle = pinThrottleEnabled();
-        out.autoLogout = autoLogoutEnabled();
-        out.autoLogoutMins = autoLogoutMins();
-        out.sessionDays = sessionDaysCfg();
-        /* Giới hạn IP nội bộ theo bộ phận (v1.291126.28): cấu hình hiện tại +
-           IP của chính phiên đang thao tác (để nút "Thêm IP hiện tại
-           của tôi" điền sẵn trong 1 chạm khi đứng tại văn phòng). */
-        out.ipPolicy = ipPolicy();
-        out.myIp = clientIp(req);
-        /* .70: khối "Kết nối POS đồng bộ" trong mục Bảo mật — CHỈ trạng
-           thái công khai (đã lưu key chưa + shopId đang dùng); giá trị
-           key KHÔNG bao giờ rời server (như googleConnectionPublic). */
-        /* out.posSync đã gắn ở trên kèm trạng thái đồng bộ .17. */
-      }
-      /* v1.291126.27: không trả kpiTargets/kpiMonth nữa — mục KPI doanh thu
-         tháng đã gỡ khỏi Cài đặt (client căn cứ field này để hiện danh mục). */
-      /* Ảnh giao hàng → Google Drive (v1.291126.20): thư mục đang áp dụng +
-         thư mục mặc định (để client hiện placeholder/gợi ý đặt lại). */
-      if (secDrive) out.deliveryPhotoFolderId = deliveryPhotoFolderId();
-      if (secDrive) out.deliveryPhotoFolderDefault = DEFAULT_PHOTO_FOLDER;
-      /* Ảnh KHO → thư mục Drive RIÊNG (.56): ID Admin đặt tay (rỗng = chưa
-         đặt) + ID thư mục app đã tự tạo + tên thư mục tự tạo — client hiện
-         đúng 1 trong 3 trạng thái: đang dùng thư mục Admin đặt / đang dùng
-         thư mục app tự tạo / chưa đặt, app sẽ tự tạo khi có ảnh Kho đầu
-         tiên. */
-      if (secDrive) out.khoPhotoFolderId = khoPhotoFolderId();
-      if (secDrive) out.khoPhotoFolderAutoId = khoPhotoAutoFolderId();
-      if (secDrive) out.khoPhotoFolderName = KHO_PHOTO_FOLDER_NAME;
-      if (secDrive) out.photoFolders = photoFoldersPublic(); /* v3.34: mỗi chức năng một thư mục Drive riêng */
-      /* Cách A (v1.291126.21): chế độ xác thực Drive — 'oauth' khi Render đã
-         có đủ 3 biến GOOGLE_OAUTH_* (tải danh nghĩa chủ app), ngược lại
-         'service_account' (dự phòng .20, bị Google chặn trên Drive cá nhân).
-         .60: mục Kết nối Google cũng đọc field này (câu "đang đi bằng…"). */
-      if (secDrive || secGg) out.driveAuthMode = driveAuthMode();
-      /* .67: nguồn token Drive hiệu lực theo cấu hình tĩnh (env →
-         connected → service_account) — client hiện 1 dòng nhỏ cạnh mục
-         Drive để Admin biết ảnh đang (sẽ) tải bằng danh tính nào. */
-      if (secDrive || secGg) out.driveTokenSource = driveTokenSource();
-    if (canDo(user, 'settings-attendance')) {
-      out.attCfg = attCfg();
-      out.scheduleWindow = scheduleWindowState();
-      /* .91: chuẩn cũ còn địa chỉ nội bộ thì dọn + lưu + nhật ký ngay
-         khi mở Cài đặt, June bấm lấy chuẩn lại một lần là nhận IP
-         công cộng thật. */
-      const rawAtt = getSettingJson('att_cfg', {});
-      const rawIps = rawAtt && rawAtt.company && Array.isArray(rawAtt.company.ips) ? rawAtt.company.ips : [];
-      if (rawIps.some(x => isPrivateIp(String(x).trim()))) await attSaveCfg(out.attCfg);
-      out.attCfgLog = attList('att_cfg_log').slice(-30).reverse();
-      const ipInfo = trustedClientIpInfo(req);
-      if (!(isDirector(user) && !isAdmin(user))) {
-        out.myTrustedIp = ipInfo.ip;
-        out.myTrustedIpPublic = isPublicIp(out.myTrustedIp);
-        out.myIpMatchesCompany = attIpIsCompany(out.attCfg, out.myTrustedIp);
-      }
-      /* .92: chẩn đoán nguồn IP chỉ Admin thấy, để June chụp đối chiếu
-         khi IP còn xoay; nhân viên/giám sát không nhận hai trường này. */
-      if (isAdmin(user)) { out.myIpSource = ipInfo.source; out.myIpChain = ipInfo.chain; }
-    }
-    }
-    return send(res, 200, out);
+    return adminHandlers.adminApiSettingsGetHandler({ DEFAULT_PHOTO_FOLDER, DRY_RUN, GOOGLE_CALLBACK_CANONICAL, KHO_PHOTO_FOLDER_NAME, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, SALE_FILE_TITLE, WRITABLE, archiveExportCfg, archiveLastRun, attCfg, attIpIsCompany, attList, attSaveCfg, autoLogoutEnabled, autoLogoutMins, blockForeignLoginEnabled, canDo, clientIp, connIds, creds, dbConfigured, dbUrlPooler, deliveryPhotoFolderId, devicePolicyEnabled, driveAuthMode, driveTokenSource, getSettingJson, googleConnection, googleConnectionPublic, https, ipPolicy, isAdmin, isDirector, isPrivateIp, isPublicIp, khoPhotoAutoFolderId, khoPhotoFolderId, khoSource, khoVoidMirrorPendingCount, khoWriteLocked, photoFoldersPublic, pinThrottleEnabled, posSyncCfg, posSyncPublicStatus, prefsOf, saleMirrorKeysPresent, salePgCounts, saleRawSetting, saleSource, saleStore, saleWriteLocked, scheduleWindowState, send, sessionDaysCfg, settingsSource, shipDeviceExemptEnabled, shipPgActive, shipPgCounts, shipSource, shipWriteLocked, state, sysPgCounts, systemPgCounts, systemSource, systemWriteLocked, trustedClientIpInfo }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/security' && method === 'POST') {
-    if (!needAct(req, res, 'settings-security')) return;
-    const b = await readBody(req);
-    const cur = securitySettings();
-    if ('blockForeignLogin' in b) cur.blockForeignLogin = !!b.blockForeignLogin;
-    if ('blockForeignIp' in b) cur.blockForeignLogin = !!b.blockForeignIp;
-    if ('deviceRegister' in b) cur.deviceRegister = !!b.deviceRegister;
-    if ('shipDeviceExempt' in b) cur.shipDeviceExempt = !!b.shipDeviceExempt;
-    if ('pinThrottle' in b) cur.pinThrottle = !!b.pinThrottle;
-    if ('autoLogout' in b) cur.autoLogout = !!b.autoLogout;
-    if ('autoLogoutMins' in b && Number(b.autoLogoutMins) > 0) cur.autoLogoutMins = Math.min(Number(b.autoLogoutMins), 10080);
-    if ('sessionDays' in b && Number(b.sessionDays) > 0) cur.sessionDays = Math.min(Number(b.sessionDays), 3650);
-    await setSettingJson('security', cur);
-    if (cur.pinThrottle === false) { pinFails.clear(); loginFails.clear(); }
-    audit(req, user, 'Đổi cài đặt bảo mật', `IP nước ngoài ${cur.blockForeignLogin!==false?'bật':'tắt'} · đăng ký thiết bị ${cur.deviceRegister!==false?'bật':'tắt'} · miễn Ship ${cur.shipDeviceExempt!==false?'bật':'tắt'} · khóa PIN ${cur.pinThrottle!==false?'bật':'tắt'} · tự đăng xuất ${cur.autoLogout!==false?autoLogoutMins()+' phút':'tắt'} · phiên ${sessionDaysCfg()} ngày`);
-    return send(res, 200, { ok: true, blockForeignLogin: cur.blockForeignLogin!==false, deviceRegister: cur.deviceRegister!==false, shipDeviceExempt: cur.shipDeviceExempt!==false, pinThrottle: pinThrottleEnabled(), autoLogout: autoLogoutEnabled(), autoLogoutMins: autoLogoutMins(), sessionDays: sessionDaysCfg() });
+    return adminHandlers.adminApiSettingsSecurityPostHandler({ audit, autoLogoutEnabled, autoLogoutMins, loginFails, needAct, pinFails, pinThrottleEnabled, readBody, securitySettings, send, sessionDaysCfg, setSettingJson }, { req, res, url, user, method, path: p });
   }
   /* Tên miền riêng (.34) — chỉ Admin. Tên miền lưu ở CAI_DAT 'custom_domain'
      (chuẩn hoá: bỏ scheme/đường dẫn, chữ thường). App KHÔNG tự gắn tên miền
      vào Render được — Admin vẫn phải thêm đúng tên miền này ở Render
      (service → Settings → Custom Domains); ở đây chỉ lưu + kiểm tra DNS. */
   if (p === '/api/settings/custom-domain' && method === 'POST') {
-    if (!needAct(req, res, 'settings-domain')) return;
-    const b = await readBody(req);
-    const domain = String(b.domain || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/\.$/, '');
-    if (domain && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(domain)) return send(res, 400, { error: 'Tên miền chưa đúng định dạng (ví dụ: app.vitot.vn).' });
-    await setSetting('custom_domain', domain);
-    audit(req, user, 'Cài đặt — Tên miền riêng', domain || '(xoá tên miền)');
-    return send(res, 200, { ok: true, customDomain: domain });
+    return adminHandlers.adminApiSettingsCustomDomainPostHandler({ audit, https, needAct, readBody, send, setSetting }, { req, res, url, user, method, path: p });
   }
   /* Ngắt kết nối Google (.40) — chỉ Admin: thu hồi refresh token ở
      Google (best-effort, lỗi mạng không chặn việc ngắt ở app) rồi xoá
@@ -33737,16 +26392,7 @@ async function adminRevFlows(tk) {
      OAuth / tài khoản dịch vụ như trước; mất quyền vào file Sale thì
      badge Kế hoạch KPI hiện lỗi đọc rõ ràng. */
   if (p === '/api/google/disconnect' && method === 'POST') {
-    if (!needAct(req, res, 'settings-google')) return;
-    const conn = googleConnection();
-    if (conn) {
-      try { await httpRequest(GOOGLE_REVOKE_URL, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'token=' + encodeURIComponent(conn.refreshToken) }); }
-      catch (e) { console.error('Thu hồi token Google (best-effort) lỗi:', e.message); }
-      await setSettingJson('google_connection', null);
-      connTokenCache = { token: '', exp: 0 };
-      audit(req, user, 'Ngắt kết nối Google', `Đã ngắt tài khoản ${conn.email} khỏi app`);
-    }
-    return send(res, 200, { ok: true, googleConnection: googleConnectionPublic() });
+    return adminHandlers.adminApiGoogleDisconnectPostHandler({ GOOGLE_REVOKE_URL, audit, connTokenCache, googleConnection, googleConnectionPublic, httpRequest, needAct, send, setSettingJson, __set_connTokenCache: v => { connTokenCache = v; } }, { req, res, url, user, method, path: p });
   }
   /* ---- Test kết nối Pancake POS API (.48) — ĐÃ GỠ HẲN ở .51 (June
      chốt 01/12): cả 3 endpoint /api/pos-test/* đã xoá, gọi vào rơi
@@ -33763,224 +26409,25 @@ async function adminRevFlows(tk) {
     return adminHandlers.posMetricsHandler({ send, needAdmin, nowFull, posMcpMetricsSnapshot }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/staff/pos-key' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    const target = state.staff.find(s => s.id === String(b.staffId || ''));
-    if (!target) return send(res, 400, { error: 'Không tìm thấy nhân viên.' });
-    let keys = shipPosKeys();
-    if (b.clear === true) {
-      /* Xoá key = xoá CẢ ID cửa hàng của ship đó (.51). v98 ghi dấu
-         clearedAt thay vì xoá hẳn bản ghi để khôi phục tự động từ
-         nguồn cũ không hồi sinh key Admin vừa chủ động xoá. */
-      keys = { ...shipPosKeys(), [target.id]: { clearedAt: nowFull(), by: user.name } };
-      await saveShipPosKeysDurable(keys, [target.id]);
-      audit(req, user, 'Xoá key POS nhân viên', `Admin ${user.name} xoá key POS + ID cửa hàng cho ${target.name} (không ghi giá trị key)`);
-      return send(res, 200, { ok: true, staffId: target.id, ...shipPosPublic(target) });
-    }
-    /* .51: key và ID cửa hàng lưu ĐỘC LẬP — body có trường nào thì cập
-       nhật trường đó: không gửi apiKey (hoặc để trống) = giữ key cũ;
-       không gửi shopId = giữ ID cửa hàng cũ; shopId gửi '' / 0 = xoá ID
-       cửa hàng (về mặc định VITOT FOOD). Chỉ khi ship CHƯA có key nào mà
-       cũng không gửi key mới thì mới báo lỗi thiếu key. */
-    const cur = shipPosEntryOf(target.id);
-    const newKey = String(b.apiKey || '').trim();
-    const apiKey = newKey || cur.apiKey;
-    if (!apiKey) return send(res, 400, { error: 'Hãy nhập API key POS của nhân viên (hoặc chọn Xoá key).' });
-    if (newKey && newKey.length < 10) return send(res, 400, { error: 'API key có vẻ chưa đúng — key Pancake POS dài hơn 10 ký tự.' });
-    let shopId = cur.shopId;
-    if (b.shopId !== undefined && b.shopId !== null) {
-      const raw = String(b.shopId).trim();
-      if (raw === '' || raw === '0') shopId = 0;
-      else {
-        shopId = Number(raw);
-        if (!Number.isInteger(shopId) || shopId <= 0) return send(res, 400, { error: 'ID cửa hàng phải là số nguyên dương (để trống = dùng mặc định VITOT FOOD 20000801).' });
-      }
-    }
-    /* .30: cơ chế marketer của .29 đã gỡ kéo theo trường
-       posUserId/posUserName — endpoint KHÔNG nhận 2 trường đó nữa
-       (client .30 không còn gửi); bản ghi cũ còn sót thì giữ nguyên
-       trong settings nhưng không nơi nào đọc. Tên ship ghi lên POS
-       lấy từ ánh xạ cứng SHIP_POS_DVVC_NAME_SEED theo staff id. */
-    /* v98: trước khi ghi, bù từ nguồn cũ mọi ship khác đang thiếu
-       trong bộ nhớ (RAM cũ/rỗng ghi đè cả map là đường mất key của
-       người khác) rồi lưu MÃ HÓA — không còn apiKey rõ trong settings. */
-    try { await recoverShipPosKeys('trước khi Admin lưu key', true); } catch {}
-    /* v73: luôn ghi trên map mới nhất sau khôi phục; map chụp trước
-       lúc chờ có thể ghi đè key Ship khác vừa cập nhật. */
-    keys = { ...shipPosKeys() };
-    const curFresh = shipPosEntryOf(target.id);
-    const finalKey = newKey || curFresh.apiKey;
-    if (!finalKey) return send(res, 400, { error: 'Hãy nhập API key POS của nhân viên (hoặc chọn Xoá key).' });
-    keys[target.id] = shipPosStoredEntry(finalKey, shopId, user.name, keys[target.id]);
-    await saveShipPosKeysDurable(keys, [target.id]);
-    audit(req, user, 'Cập nhật key POS nhân viên', `Admin ${user.name} ${newKey ? 'nhập/thay' : 'cập nhật'} key POS cho ${target.name} lúc ${nowFull()} — ID cửa hàng: ${shopId ? shopId : POS_SHOP_VITOT + ' (mặc định)'} · lưu mã hóa phía máy chủ (không ghi giá trị key)`);
-    return send(res, 200, { ok: true, staffId: target.id, ...shipPosPublic(target) });
+    return adminHandlers.adminApiStaffPosKeyPostHandler({ POS_SHOP_VITOT, audit, needAdmin, nowFull, readBody, recoverShipPosKeys, saveShipPosKeysDurable, send, shipPosEntryOf, shipPosKeys, shipPosPublic, shipPosStoredEntry, state }, { req, res, url, user, method, path: p });
   }
   /* v98 KIỂM TRA KEY POS (Admin): đọc thử POS bằng đúng key + ID cửa
      hàng của ship đó (key vừa nhập chưa lưu, hoặc key đã lưu) —
      pos_order.list trang 1 trạng thái Chờ chuyển hàng, CHỈ ĐỌC,
      tuyệt đối không ghi trạng thái đơn. Đáp/audit không giá trị key. */
   if (p === '/api/staff/pos-key/check' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    const target = state.staff.find(x => x.id === String(b.staffId || ''));
-    if (!target) return send(res, 400, { error: 'Không tìm thấy nhân viên.' });
-    const typed = String(b.apiKey || '').trim();
-    if (typed && typed.length < 10) return send(res, 200, { ok: false, staffId: target.id, hasKey: !!shipPosKeyOf(target.id), error: 'Key POS có vẻ chưa đúng — key Pancake POS dài hơn 10 ký tự.' });
-    const apiKey = typed || shipPosKeyOf(target.id);
-    if (!apiKey) return send(res, 200, { ok: false, staffId: target.id, hasKey: false, error: 'Chưa cài key POS cho ' + target.name + ' — nhập key rồi bấm Kiểm tra key.' });
-    let shopId = shipPosShopOf(target.id);
-    if (b.shopId !== undefined && b.shopId !== null && String(b.shopId).trim() !== '') {
-      shopId = Number(b.shopId);
-      if (!Number.isInteger(shopId) || shopId <= 0) return send(res, 400, { error: 'ID cửa hàng phải là số nguyên dương.' });
-    }
-    try {
-      /* v183: đọc 20 đơn gần nhất (chỉ đọc) để xác nhận quyền SĐT khách
-         + dấu vết đúng người (marketer/người sửa trạng thái khớp tên
-         hoặc SĐT hồ sơ). POS không trả danh tính chủ key trực tiếp nên
-         không khớp dấu vết = 'chưa xác minh được chủ key', không kết
-         luận sai người. Tuyệt đối không trả SĐT khách/giá trị key. */
-      const listed = await mcpCallTool(apiKey, 'pos_order', { action: 'list', shop_id: shopId, page_size: 10, page_number: 1 });
-      const rows = Array.isArray(listed && listed.data) ? listed.data : [];
-      let phoneFull = 0, phoneMasked = 0, phoneMissing = 0, identityHits = 0;
-      const normName = x => String(x || '').trim().replace(/\s+/g, ' ').toLowerCase();
-      const digits = x => String(x || '').replace(/\D/g, '').replace(/^84(?=\d{9}$)/, '0');
-      const targetPhone = digits(target.phone);
-      for (const o of rows) {
-        const ps = posOrderPhoneInfo(o).phoneStatus;
-        if (ps === 'full') phoneFull++; else if (ps === 'masked') phoneMasked++; else phoneMissing++;
-        const mk = o && o.marketer && typeof o.marketer === 'object' ? o.marketer : {};
-        let hit = normName(mk.name) === normName(target.name) && !!normName(target.name);
-        const hist = Array.isArray(o && o.status_history) ? o.status_history : [];
-        for (const h of hist) {
-          const ed = h && h.editor && typeof h.editor === 'object' ? h.editor : {};
-          if ((normName(h && h.name) === normName(target.name) && normName(target.name)) ||
-              (targetPhone && digits(ed.phone_number) === targetPhone)) hit = true;
-        }
-        if (hit) identityHits++;
-      }
-      const phonePerm = phoneFull > 0 ? 'full' : (phoneMasked > 0 ? 'masked' : 'unknown');
-      const identity = identityHits > 0 ? 'matched' : 'unverified';
-      const phoneMsg = phonePerm === 'full' ? 'có quyền xem SĐT khách đầy đủ (' + phoneFull + '/' + rows.length + ' đơn mẫu)'
-        : phonePerm === 'masked' ? 'POS đang che SĐT khách với key này — cần cấp quyền xem SĐT khách trên Pancake POS'
-        : 'chưa đủ đơn mẫu để kết luận quyền SĐT khách';
-      const idMsg = identity === 'matched' ? 'thấy dấu vết đúng ' + target.name + ' trên ' + identityHits + ' đơn mẫu'
-        : 'chưa thấy dấu vết tên/SĐT của ' + target.name + ' trong đơn mẫu (POS không trả chủ key trực tiếp)';
-      audit(req, user, 'Kiểm tra key POS nhân viên', `Admin ${user.name} kiểm tra key POS của ${target.name} (${target.boPhan || target.dept || ''}) — đọc thử POS thành công, ID cửa hàng ${shopId}, quyền SĐT: ${phonePerm}, dấu vết người: ${identity} (không ghi giá trị key/SĐT khách, không ghi trạng thái đơn)`);
-      return send(res, 200, { ok: true, staffId: target.id, hasKey: true, keyHint: apiKey.slice(-4), shopId, checkedAt: nowFull(),
-        phonePermission: phonePerm, phoneSample: { total: rows.length, full: phoneFull, masked: phoneMasked, missing: phoneMissing },
-        identity, identityHits,
-        message: 'Key POS của ' + target.name + ' đọc được đơn của cửa hàng ' + shopId + ' · ' + phoneMsg + ' · ' + idMsg + '.' });
-    } catch (e) {
-      audit(req, user, 'Kiểm tra key POS nhân viên', `Admin ${user.name} kiểm tra key POS của ${target.name} — đọc thử POS chưa được, ID cửa hàng ${shopId} (không ghi giá trị key)`);
-      return send(res, 200, { ok: false, staffId: target.id, hasKey: true, keyHint: apiKey.slice(-4), shopId, checkedAt: nowFull(), error: shipPosErrMsg(e) });
-    }
+    return adminHandlers.adminApiStaffPosKeyCheckPostHandler({ audit, mcpCallTool, needAdmin, nowFull, posOrderPhoneInfo, readBody, send, shipPosErrMsg, shipPosKeyOf, shipPosShopOf, state }, { req, res, url, user, method, path: p });
   }
   /* v73 KIỂM TRA 5 SHIP (Admin): Sơn/Chiến/Dần/Bảo/Hoàng — có bản
      ghi key, giải mã được phía máy chủ, đọc thử POS chỉ-đọc và quyền
      shop/SĐT. Đáp tuyệt đối không chứa giá trị key hay 4 số cuối. */
   if (p === '/api/staff/pos-key/check-ships' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    await readBody(req).catch(() => ({}));
-    const wanted = ['Lê Tuấn Sơn', 'Đỗ Văn Chiến', 'Nguyễn Bá Dần',
-      'Nguyễn Gia Bảo', 'Nguyễn Xuân Hoàng'];
-    const norm = x => String(x || '').trim().replace(/\s+/g, ' ').toLowerCase();
-    const ships = [];
-    /* v23: mốc hồ 8/9 theo key đọc hồ để so tầm nhìn từng key Ship
-       (đơn partner rỗng key thường hay bị POS giấu). Chỉ đếm số,
-       không trả mã đơn/khách. */
-    let readerPool = null;
-    try {
-      const rk = shipPoolReaderKey();
-      if (rk) {
-        const [c8, c9] = await Promise.all([
-          fetchShipPosOrders(rk, POS_SHOP_VITOT, POS_ST_PACKING, { maxPages: 2 }),
-          fetchShipPosOrders(rk, POS_SHOP_VITOT, POS_ST_WAITING, { maxPages: 2 })]);
-        readerPool = { packing: c8.length, waiting: c9.length,
-          partnerEmpty: c8.concat(c9).filter(c => !String(c.partnerName || '').trim()).length,
-          readerName: shipPoolReaderPub().shipName || '' };
-      }
-    } catch { readerPool = null; }
-    for (const name of wanted) {
-      const target = state.staff.find(x => norm(x.name) === norm(name)
-        && String(x.dept || x.boPhan || '').toLowerCase().includes('ship'))
-        || state.staff.find(x => norm(x.name) === norm(name));
-      if (!target) {
-        ships.push({ name, staffId: null, hasKey: false, decryptOk: false,
-          posOk: false, shopId: null,
-          error: 'Chưa tìm thấy hồ sơ Ship ' + name + ' trong Nhân sự.' });
-        continue;
-      }
-      const raw = shipPosKeys()[target.id];
-      const entry = shipPosEntryNorm(raw);
-      const hasKey = !!(raw && !raw.clearedAt && (raw.apiKeyEnc || raw.apiKey));
-      const decryptOk = !!entry.apiKey;
-      const shopId = entry.shopId || POS_SHOP_VITOT;
-      if (!hasKey || !decryptOk) {
-        ships.push({ name: target.name, staffId: target.id, hasKey,
-          decryptOk, posOk: false, shopId,
-          error: !hasKey ? 'Chưa có Key POS đã lưu cho ' + target.name + '.'
-            : 'Có bản ghi Key POS nhưng máy chủ không giải mã được cho ' + target.name + ' — kiểm tra biến bí mật phía máy chủ.' });
-        continue;
-      }
-      try {
-        const listed = await mcpCallTool(entry.apiKey, 'pos_order',
-          { action: 'list', shop_id: shopId, page_size: 10, page_number: 1 });
-        const rows = Array.isArray(listed && listed.data) ? listed.data : [];
-        let full = 0, masked = 0;
-        for (const o of rows) {
-          const ps = posOrderPhoneInfo(o).phoneStatus;
-          if (ps === 'full') full++; else if (ps === 'masked') masked++;
-        }
-        const phonePermission = full > 0 ? 'full' : (masked > 0 ? 'masked' : 'unknown');
-        /* v23 tầm nhìn hồ 8/9 của chính key Ship này. */
-        let pool = null;
-        try {
-          const [p8, p9] = await Promise.all([
-            fetchShipPosOrders(entry.apiKey, shopId, POS_ST_PACKING, { maxPages: 2 }),
-            fetchShipPosOrders(entry.apiKey, shopId, POS_ST_WAITING, { maxPages: 2 })]);
-          pool = { packing: p8.length, waiting: p9.length,
-            partnerEmpty: p8.concat(p9).filter(c => !String(c.partnerName || '').trim()).length };
-          if (readerPool) {
-            pool.readerPacking = readerPool.packing;
-            pool.readerWaiting = readerPool.waiting;
-            pool.missing = Math.max(0, readerPool.packing - pool.packing)
-              + Math.max(0, readerPool.waiting - pool.waiting);
-            pool.poolOk = pool.missing === 0;
-          }
-        } catch { pool = null; }
-        ships.push({ name: target.name, staffId: target.id, hasKey: true,
-          decryptOk: true, posOk: true, shopId, phonePermission, pool,
-          message: 'Đọc được đơn shop ' + shopId + ' · '
-            + (phonePermission === 'full' ? 'SĐT khách đầy đủ'
-              : phonePermission === 'masked' ? 'POS đang che SĐT khách'
-              : 'chưa đủ đơn mẫu để kết luận quyền SĐT')
-            + (pool ? ' · Hồ 8/9 thấy ' + pool.packing + '/' + pool.waiting + ' đơn'
-              + (pool.missing ? ', thiếu ' + pool.missing + ' so key đọc hồ — cần cấp quyền xem tất cả đơn' : ', đủ so key đọc hồ')
-              : ' · Chưa đo được hồ 8/9') + '.' });
-      } catch (e) {
-        ships.push({ name: target.name, staffId: target.id, hasKey: true,
-          decryptOk: true, posOk: false, shopId,
-          error: shipPosErrMsg(e) });
-      }
-    }
-    audit(req, user, 'Kiểm tra Key POS 5 Ship',
-      'Admin ' + user.name + ' kiểm tra Key POS từng Ship — '
-      + ships.map(x => x.name + ': ' + (x.posOk ? 'đọc POS đạt'
-        : !x.hasKey ? 'chưa có key' : !x.decryptOk ? 'không giải mã được'
-        : 'đọc POS lỗi')).join('; ')
-      + ' (chỉ đọc POS, không ghi giá trị key/4 số cuối/SĐT khách)');
-    return send(res, 200, { ok: true, checkedAt: nowFull(),
-      okCount: ships.filter(x => x.posOk).length, readerPool, ships });
+    return adminHandlers.adminApiStaffPosKeyCheckShipsPostHandler({ POS_SHOP_VITOT, POS_ST_PACKING, POS_ST_WAITING, audit, fetchShipPosOrders, mcpCallTool, needAdmin, nowFull, posOrderPhoneInfo, readBody, send, shipPoolReaderKey, shipPoolReaderPub, shipPosEntryNorm, shipPosErrMsg, shipPosKeys, state }, { req, res, url, user, method, path: p });
   }
   /* v98 KHÔI PHỤC KEY THỦ CÔNG (Admin): cùng cơ chế tự động lúc khởi
      động/mở Nhân sự — bù từ Sheet CAI_DAT cũ + Neon cũ, chỉ chỗ thiếu. */
   if (p === '/api/staff/pos-key/recover' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const r = await recoverShipPosKeys('Admin bấm khôi phục', true);
-    try { await encryptPlainShipPosKeys('sau khôi phục'); } catch {}
-    audit(req, user, 'Khôi phục key POS ship', `Admin ${user.name} khôi phục key POS từ nguồn cũ — đã bù ${r.recovered.length} người${r.recovered.length ? ' (' + r.recovered.map(x => x.name).join(', ') + ')' : ''} · còn thiếu ${r.missing.length} người (không ghi giá trị key)`);
-    return send(res, 200, { ok: true, recovered: r.recovered, missing: r.missing });
+    return adminHandlers.adminApiStaffPosKeyRecoverPostHandler({ audit, encryptPlainShipPosKeys, needAdmin, recoverShipPosKeys, send }, { req, res, url, user, method, path: p });
   }
   /* .90: khoá ghi module Ship cũng áp cho các lệnh ghi của module
      Ship-POS (nhận đơn qua quét/nhận tay, huỷ nhận, sắp tuyến, xác nhận
@@ -33990,15 +26437,8 @@ async function adminRevFlows(tk) {
   if (method === 'POST' && p.startsWith('/api/ship-pos/') && shipWriteLocked()) {
     return send(res, 423, { error: 'Module Ship đang bảo trì ít phút — thử lại sau.', code: 'SHIP_WRITE_LOCKED' });
   }
-  if (p === '/api/ship-pos/my-key' && (method === 'GET' || method === 'POST')) { /* v18: client cũ còn cache gọi POST */
-    /* Trạng thái kết nối POS của CHÍNH tài khoản đang đăng nhập — chỉ để
-       hiển thị chỉ-đọc (màn Tài khoản của ship). Không có chiều ghi. */
-    if (user.dept === 'ship' && !shipPosKeyOf(user.id)) {
-      try { await recoverShipPosKeys('kiểm tra key của Ship', false); } catch {}
-    }
-    const pub = shipPosPublic(user);
-    return send(res, 200, { dept: user.dept, ...pub,
-      readOnly: user.dept === 'ship' && !pub.hasKey });
+  if (p === '/api/ship-pos/my-key' && (method === 'GET' || method === 'POST')) {
+    return adminHandlers.adminApiShipPosMyKeyHandler({ recoverShipPosKeys, send, shipPosKeyOf, shipPosPublic }, { req, res, url, user, method, path: p });
   }
   /* v2.201226.49 June chốt: Ship chưa có Key POS riêng chỉ xem hồ
      bằng key đồng bộ. Mọi ghi đơn của chính Ship bị chặn TRƯỚC claim/
@@ -34032,94 +26472,10 @@ async function adminRevFlows(tk) {
      từ POS bằng key đồng bộ (không có/không đọc được thì key của
      ship); lỗi đọc POS không chặn xác nhận nội bộ, trả refreshed. */
   if (p === '/api/ship-history' && method === 'GET') {
-    if (!needFeature(req, res, 'ship-history')) return;
-    const range = shipHistRange(url);
-    if (!range) return send(res, 400, { error: 'Khoảng ngày không hợp lệ (cần từ ngày ≤ đến ngày, dạng YYYY-MM-DD).' });
-    const statusQ = String(url.searchParams.get('status') || 'all');
-    if (!['all', 'holding', 'pending-vandon', 'vandon-confirmed', 'unclaimed', 'ended', 'pos-received', 'pos-shipped'].includes(statusQ)) {
-      return send(res, 400, { error: 'Trạng thái lọc không hợp lệ.' });
-    }
-    const shipQ = String(url.searchParams.get('ship') || '').trim();
-    const q = stripAcc(url.searchParams.get('q') || '');
-    const pageSizeRaw = Number(url.searchParams.get('pageSize'));
-    const pageSize = Number.isInteger(pageSizeRaw) && pageSizeRaw > 0 ? Math.min(100, pageSizeRaw) : 50;
-    const pageRaw = Number(url.searchParams.get('page'));
-    let page = Number.isInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1;
-    if (!dbConfigured()) {
-      return send(res, 200, { ok: true, dbReady: false, from: range.from, to: range.to, rows: [], total: 0, page: 1, pageSize, totalPages: 1, ships: await shipHistShipsList() });
-    }
-    let rows;
-    try { rows = await shipHistRowsInRange(range.from, range.to); }
-    catch (e) { console.error('[ship-history] đọc lịch sử lỗi:', e.message); return send(res, 500, { error: 'Không đọc được lịch sử giao hàng: ' + e.message }); }
-    /* .26: vị trí thao tác ship CHỈ Admin/Giám đốc thấy — shipHistPub chỉ
-       đính kèm *Geo khi canSeeShipGeo(user); Vận đơn (feature
-       ship-history) nhận payload đã loại toàn bộ trường geo. */
-    let pubs = rows.map(r => shipHistPub(r, canSeeShipGeo(user))); /* v153: chỉ Admin/Giám đốc nhận vị trí/khoảng cách */
-    if (shipQ) pubs = pubs.filter(r => r.shipId === shipQ);
-    if (statusQ !== 'all') pubs = pubs.filter(r => r.status === statusQ);
-    if (q) {
-      const qDigits = q.replace(/\D/g, '');
-      pubs = pubs.filter(r => {
-        const hay = stripAcc(`${r.orderId} ${r.shipName} ${r.shipId} ${r.customer} ${r.phone}`);
-        return hay.includes(q) || (qDigits && String(r.phone || '').replace(/\D/g, '').includes(qDigits));
-      });
-    }
-    const total = pubs.length;
-    const totalPages = Math.max(1, Math.ceil(total / pageSize));
-    if (page > totalPages) page = totalPages;
-    const pageRows = pubs.slice((page - 1) * pageSize, page * pageSize);
-    /* v62: gỡ khối chết copy từ màn Ship đang giữ (date/today/
-       histRows không tồn tại ở endpoint này) — trước đây mỗi lượt
-       lịch sử ném ReferenceError, Giám sát gọi 2 API lịch sử đều
-       hỏng và tốn đường truyền vô ích. */
-    let ships = [];
-    try { ships = await shipHistShipsList(); } catch (e) { console.error('[ship-history] đọc danh sách ship lỗi:', e.message); }
-    return send(res, 200, { ok: true, dbReady: true, from: range.from, to: range.to, rows: pageRows, total, page, pageSize, totalPages, ships });
+    return ketoanHandlers.ketoanApiShipHistoryGetHandler({ canSeeShipGeo, dbConfigured, needFeature, send, shipHistPub, shipHistRange, shipHistRowsInRange, shipHistShipsList, stripAcc }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/ship-history/stats' && method === 'GET') {
-    if (!needFeature(req, res, 'ship-stats')) return;
-    const range = shipStatsRange(url);
-    if (!range) return send(res, 400, { error: 'Khoảng ngày không hợp lệ (cần từ ngày ≤ đến ngày, dạng YYYY-MM-DD).' });
-    const zero = () => ({ received: 0, success: 0, cod: 0, shippingFee: 0, partnerFee: 0, diff: 0, codMissing: 0, feeMissing: 0, pendingVandon: 0 });
-    let rows;
-    try {
-      await shipHistEnsureReady();
-      rows = shipLocal119.history.filter(r =>
-        (r.claimed_date >= range.from && r.claimed_date <= range.to)
-        || (r.ship_confirmed_date >= range.from && r.ship_confirmed_date <= range.to));
-    } catch (e) { console.error('[ship-history] đọc số liệu app lỗi:', e.message); return send(res, 500, { error: 'Không đọc được số liệu từng ship từ app: ' + e.message }); }
-    const byShip = new Map();
-    const bucket = r => {
-      const id = String(r.ship_id || '');
-      if (!byShip.has(id)) byShip.set(id, { shipId: id, shipName: String(r.ship_name || id), ...zero() });
-      const b = byShip.get(id);
-      if (!b.shipName && r.ship_name) b.shipName = String(r.ship_name);
-      return b;
-    };
-    for (const r of rows) {
-      const b = bucket(r);
-      const claimedIn = r.claimed_date && r.claimed_date >= range.from && r.claimed_date <= range.to;
-      const confirmedIn = r.ship_confirmed_date && r.ship_confirmed_date >= range.from && r.ship_confirmed_date <= range.to;
-      if ((claimedIn && !r.unclaimed_at) || (!r.claimed_date && confirmedIn)) b.received++;
-      /* .19: đơn hiện tại thuộc nhóm THẤT BẠI (trạng thái POS 5/6/7/15
-         hoặc đã kết thúc với trạng thái đó) thì KHÔNG cộng thành
-         công/COD/phí — tránh một đơn vừa thành công vừa thất bại. */
-      if (confirmedIn && !shipHistIsFailed(r)) {
-        b.success++;
-        const cod = shipHistEffectiveCod(r), sf = shipHistNum(r.shipping_fee), pf = shipHistNum(r.partner_fee);
-        if (cod === null) b.codMissing++; else b.cod += cod;
-        if (sf !== null) b.shippingFee += sf;
-        if (pf !== null) b.partnerFee += pf;
-        if (sf !== null && pf !== null) b.diff += sf - pf; else b.feeMissing++;
-        if (!r.vandon_confirmed_at) b.pendingVandon++;
-      }
-    }
-    const pubRows = [...byShip.values()]
-      .filter(b => b.received > 0 || b.success > 0)
-      .sort((a, b) => b.success - a.success || b.received - a.received || a.shipName.localeCompare(b.shipName, 'vi'));
-    const total = zero();
-    for (const b of pubRows) for (const k of Object.keys(total)) total[k] += b[k] || 0;
-    return send(res, 200, { ok: true, dbReady: true, from: range.from, to: range.to, rows: pubRows, total });
+    return ketoanHandlers.ketoanApiShipHistoryStatsGetHandler({ needFeature, send, shipHistEffectiveCod, shipHistEnsureReady, shipHistIsFailed, shipHistNum, shipLocal119, shipStatsRange }, { req, res, url, user, method, path: p });
   }
   /* .58: chuẩn hoá tên ĐVVC dùng CHUNG cho bảng tổng .48 và chi
      tiết từng nhóm (/api/ship-home/dvvc/orders bên dưới): trim +
@@ -34146,65 +26502,7 @@ async function adminRevFlows(tk) {
      phân. Cổng: feature 'ship-history' như tab Vận đơn (Admin qua
      quyền toàn cục). Chỉ đọc dữ liệu đã đồng bộ, không gọi POS. */
   if (p === '/api/ship-home/dvvc' && method === 'GET') {
-    if (!needFeature(req, res, 'ship-history')) return;
-    const range = shipStatsRange(url, { defaultToday: true });
-    if (!range) return send(res, 400, { error: 'Khoảng ngày không hợp lệ (cần từ ngày ≤ đến ngày, dạng YYYY-MM-DD).' });
-    /* v163: số liệu cũ/trống created_date làm màn hiện 0 đơn sai —
-       kỳ gồm hôm nay mà đồng bộ đơn quá 15 phút thì đồng bộ ngay
-       (coalesce, tôn trọng backoff) rồi mới đọc Neon Ship. */
-    const posSync184 = posSyncKickOrdersBackground(range.to, 15 * 60000); /* v184: trả Neon ngay, POS nền */
-    let raw;
-    try {
-      const byPartner119 = new Map();
-      for (const r of shipLocal119.stats.values()) {
-        if (!(r.stat_date >= range.from && r.stat_date <= range.to) || r.is_marketplace
-          || ![3,16,5,15,6].includes(Number(r.status))) continue;
-        const k = String(r.partner_name || '');
-        if (!byPartner119.has(k)) byPartner119.set(k, { partner_name: k, c: 0, success: 0, cod: 0, shipping_fee: 0, partner_fee: 0 });
-        const g = byPartner119.get(k); g.c++;
-        if ([3,16].includes(Number(r.status))) {
-          g.success++; g.cod += Number(r.cod) || 0;
-          g.shipping_fee += Number(r.shipping_fee) || 0; g.partner_fee += Number(r.partner_fee) || 0;
-        }
-      }
-      raw = [...byPartner119.values()];
-    } catch (e) { console.error('[ship-home/dvvc] đọc ship_stats_orders lỗi:', e.message); return send(res, 500, { error: 'Không đọc được số liệu đối soát theo ĐVVC: ' + e.message }); }
-    const groups = new Map();
-    let total = 0, unassigned = 0, successTotal = 0, codTotal = 0, feeTotal = 0, shipFeeTotal = 0;
-    for (const r of raw) {
-      const c = Number(r.c) || 0;
-      total += c; successTotal += Number(r.success) || 0;
-      codTotal += Number(r.cod) || 0; feeTotal += Number(r.partner_fee) || 0; shipFeeTotal += Number(r.shipping_fee) || 0;
-      const disp = String(r.partner_name || '').trim().replace(/\s+/g, ' ');
-      const norm = shipHomeDvvcNorm(r.partner_name);
-      if (!norm) { unassigned += c; continue; }
-      if (!groups.has(norm)) groups.set(norm, { count: 0, success: 0, cod: 0, shippingFee: 0, partnerFee: 0, variants: new Map() });
-      const g = groups.get(norm);
-      g.count += c; g.success += Number(r.success) || 0;
-      g.cod += Number(r.cod) || 0; g.shippingFee += Number(r.shipping_fee) || 0; g.partnerFee += Number(r.partner_fee) || 0;
-      g.variants.set(disp, (g.variants.get(disp) || 0) + c);
-    }
-    const pctOf = n => total > 0 ? Math.round(n * 1000 / total) / 10 : 0;
-    const SELF_ORD = { 'ship vitot': 0, 'ship nội thành': 1 };
-    const rows = [...groups.entries()].map(([norm, g]) => {
-      let name;
-      if (norm === 'ship vitot') name = 'SHIP VITOT';
-      else if (norm === 'ship nội thành') name = 'SHIP NỘI THÀNH';
-      else name = [...g.variants.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'vi'))[0][0];
-      return { key: norm, name, count: g.count, success: g.success, cod: g.cod, shippingFee: g.shippingFee, partnerFee: g.partnerFee, diff: g.shippingFee - g.partnerFee, pct: pctOf(g.count), ord: (norm in SELF_ORD) ? SELF_ORD[norm] : 9 };
-    }).sort((a, b) => a.ord - b.ord || b.count - a.count || a.name.localeCompare(b.name, 'vi'));
-    for (const r of rows) delete r.ord;
-    if (unassigned > 0) {
-      const u = raw.filter(r => !shipHomeDvvcNorm(r.partner_name));
-      rows.push({ key: '', name: 'Chưa gán ĐVVC', count: unassigned,
-        success: u.reduce((a, r) => a + (Number(r.success) || 0), 0),
-        cod: u.reduce((a, r) => a + (Number(r.cod) || 0), 0),
-        shippingFee: u.reduce((a, r) => a + (Number(r.shipping_fee) || 0), 0),
-        partnerFee: u.reduce((a, r) => a + (Number(r.partner_fee) || 0), 0),
-        diff: u.reduce((a, r) => a + (Number(r.shipping_fee) || 0) - (Number(r.partner_fee) || 0), 0),
-        pct: pctOf(unassigned), unassigned: true });
-    }
-    return send(res, 200, { ok: true, dbReady: true, from: range.from, to: range.to, basis: 'pos-created-date', total, success: successTotal, cod: codTotal, shippingFee: shipFeeTotal, partnerFee: feeTotal, diff: shipFeeTotal - feeTotal, withPartner: total - unassigned, unassigned, rows, posSync: posSync184 }, { etag: true });
+    return thunganHandlers.thunganApiShipHomeDvvcGetHandler({ needFeature, posSyncKickOrdersBackground, send, shipHomeDvvcNorm, shipLocal119, shipStatsRange }, { req, res, url, user, method, path: p });
   }
   /* ---- .58: CHI TIẾT ĐƠN THEO TỪNG ĐVVC (đặc tả
      dac-ta-v58-chi-tiet-don-theo-dvvc-2026-12-08.md) —
@@ -34220,109 +26518,7 @@ async function adminRevFlows(tk) {
      thiếu thì ship_order_history) — KHÔNG gọi POS. Cổng: feature
      'ship-history' như màn Tổng quan (ship 403). */
   if (p === '/api/ship-home/dvvc/orders' && method === 'GET') {
-    if (!needFeature(req, res, 'ship-history')) return;
-    const range = shipStatsRange(url, { defaultToday: true });
-    if (!range) return send(res, 400, { error: 'Khoảng ngày không hợp lệ (cần từ ngày ≤ đến ngày, dạng YYYY-MM-DD).' });
-    const rawKey = url.searchParams.get('partner');
-    if (rawKey === null) return send(res, 400, { error: 'Thiếu khoá nhóm ĐVVC (tham số partner).' });
-    const want = rawKey === '__none' ? '' : shipHomeDvvcNorm(rawKey);
-    /* v172: chi tiết có Ghi chú nội bộ POS — kỳ gồm hôm nay mà
-       đồng bộ đơn chưa chạy sau khi máy chủ lên bản này (hoặc quá
-       15 phút) thì đồng bộ ngay để internal_note có dữ liệu thật. */
-    const posSync184 = posSyncKickOrdersBackground(range.to, 15 * 60000); /* v184: chi tiết trả ngay, POS nền */
-    let all;
-    try {
-      all = [...shipLocal119.stats.values()].filter(r =>
-        r.stat_date >= range.from && r.stat_date <= range.to && !r.is_marketplace
-        && [3,16,5,15,6].includes(Number(r.status)));
-    } catch (e) { console.error('[ship-home/dvvc/orders] đọc ship_stats_orders lỗi:', e.message); return send(res, 500, { error: 'Không đọc được chi tiết đơn theo ĐVVC: ' + e.message }); }
-    const rows = all
-      .filter(r => shipHomeDvvcNorm(r.partner_name) === want)
-      .sort((a, b) => String(b.stat_date || '').localeCompare(String(a.stat_date || '')) || String(b.status_at || '').localeCompare(String(a.status_at || '')) || String(b.pos_order_id || '').localeCompare(String(a.pos_order_id || '')));
-    /* Ghép khách: pos_received_orders trước, đơn nào chưa có thì
-       tra tiếp ship_order_history (dòng mới nhất của đơn). Lỗi đọc
-       bảng ghép → để trống, client hiện "—", không hỏng chi tiết. */
-    const custById = new Map();
-    const ids = [...new Set(rows.map(r => String(r.pos_order_id)))];
-    if (ids.length) {
-      try {
-        for (let i = 0; i < ids.length; i += 400) {
-          const part = ids.slice(i, i + 400);
-          const ph = part.map((_, j) => '$' + (j + 1)).join(',');
-          const rec = (await dbQuery(`SELECT pos_order_id, customer_name, customer_phone FROM pos_received_orders WHERE pos_order_id IN (${ph})`, part)).rows;
-          for (const r of rec) {
-            const k = String(r.pos_order_id);
-            const info = storedPhoneInfo(r.customer_phone);
-            const prev = custById.get(k);
-            if (!prev) custById.set(k, { name: String(r.customer_name || ''), phone: info.phone, phoneStatus: info.phoneStatus });
-            else { if (!prev.name && r.customer_name) prev.name = String(r.customer_name); if (!prev.phone && info.phone) { prev.phone = info.phone; prev.phoneStatus = 'full'; } else if (prev.phoneStatus !== 'full' && info.phoneStatus === 'masked') prev.phoneStatus = 'masked'; }
-          }
-        }
-        const missingNums = ids.filter(id => !custById.has(id) || !custById.get(id).phone).map(id => Number(id)).filter(n => Number.isFinite(n));
-        {
-          const hist = shipLocal119.history.filter(r => missingNums.includes(Number(r.pos_order_id)))
-            .sort((a,b)=>Number(b.id)-Number(a.id));
-          for (const r of hist) {
-            const k = String(r.pos_order_id);
-            const info = storedPhoneInfo(r.customer_phone);
-            const prev = custById.get(k);
-            if (!prev) custById.set(k, { name: String(r.customer_name || ''), phone: info.phone, phoneStatus: info.phoneStatus });
-            else { if (!prev.name && r.customer_name) prev.name = String(r.customer_name); if (!prev.phone && info.phone) { prev.phone = info.phone; prev.phoneStatus = 'full'; } else if (prev.phoneStatus !== 'full' && info.phoneStatus === 'masked') prev.phoneStatus = 'masked'; }
-          }
-        }
-      } catch (e) { console.error('[ship-home/dvvc/orders] ghép thông tin khách lỗi:', e.message); }
-    }
-    /* v177: Đối soát thiếu SĐT hoặc SĐT đã lưu bị che sao thì đọc
-       chi tiết POS bằng key đồng bộ + key ship của đơn, ưu tiên số
-       đầy đủ; cả hai key đều bị POS che thì phoneStatus='masked'
-       để giao diện báo rõ quyền cần cấp, không bịa số. Trần 30
-       đơn/lượt, lô 5 song song như Vận đơn. */
-    try {
-      const needRows = rows.filter(r => { const c = custById.get(String(r.pos_order_id)); return !c || !c.phone; }).slice(0, 30);
-      const syncKey177 = shipPoolReaderKey(); /* v56 chỉ đọc */
-      /* v184: bù SĐT song song 10 đơn + ngân sách chờ 4 giây —
-         POS chậm thì trả chi tiết ngay với số đã có, không treo màn. */
-      const enrich184 = (async () => {
-      for (let i = 0; i < needRows.length; i += 10) {
-        await Promise.all(needRows.slice(i, i + 10).map(async r => {
-          const shopId177 = Number(r.shop_id) || POS_SHOP_VITOT;
-          const keys177 = [...new Set([syncKey177, r.claimed_ship_id ? shipPosKeyOf(r.claimed_ship_id) : ''].filter(Boolean))];
-          let best177 = null;
-          for (const k177 of keys177) {
-            try { const card177 = await fetchShipPosOrderById(k177, shopId177, Number(r.pos_order_id)); if (card177) { if (!best177) best177 = card177; else mergeShipCardInfo(best177, card177); if (best177.phone) break; } } catch {}
-          }
-          if (!best177) return;
-          const kk = String(r.pos_order_id);
-          const prev177 = custById.get(kk) || { name: '', phone: '', phoneStatus: 'missing' };
-          if (!prev177.name && best177.customer) prev177.name = best177.customer;
-          if (best177.phone) { prev177.phone = best177.phone; prev177.phoneStatus = 'full'; }
-          else if (best177.phoneStatus === 'masked') prev177.phoneStatus = 'masked';
-          custById.set(kk, prev177);
-        }));
-      }
-      })();
-      await Promise.race([enrich184, new Promise(r => setTimeout(r, 4000))]);
-    } catch (e) { console.error('[ship-home/dvvc/orders] bù SĐT POS lỗi:', e.message); }
-    const RESULT_LABELS = { 3: 'Đã nhận', 16: 'Đã thu tiền', 5: 'Hoàn', 15: 'Hoàn 1 phần', 6: 'Hủy' };
-    let totalCod = 0, totalShippingFee = 0, totalPartnerFee = 0;
-    const pub = rows.map(r => {
-      const cod = shipHistNum(r.cod), sf = shipHistNum(r.shipping_fee), pf = shipHistNum(r.partner_fee);
-      if (Number(r.status) === 3 || Number(r.status) === 16) {
-        if (cod !== null) totalCod += cod;
-        if (sf !== null) totalShippingFee += sf;
-        if (pf !== null) totalPartnerFee += pf;
-      }
-      const st = Number(r.status) || 0;
-      const c = custById.get(String(r.pos_order_id));
-      return {
-        orderId: String(r.pos_order_id), status: st,
-        statusLabel: RESULT_LABELS[st] || POS_STATUS_LABELS[st] || '',
-        statDate: String(r.stat_date || ''),
-        cod, shippingFee: sf, partnerFee: pf, diff: (sf !== null && pf !== null) ? sf - pf : null,
-        customer: c ? c.name : '', phone: c ? c.phone : '', phoneStatus: c ? (c.phoneStatus || (c.phone ? 'full' : 'missing')) : 'missing', internalNote: String(r.internal_note || '')
-      };
-    });
-    return send(res, 200, { ok: true, dbReady: true, from: range.from, to: range.to, partner: rawKey, rows: pub, total: pub.length, totalCod, totalShippingFee, totalPartnerFee, totalDiff: totalShippingFee - totalPartnerFee, posSync: posSync184 }, { etag: true });
+    return thunganHandlers.thunganApiShipHomeDvvcOrdersGetHandler({ POS_SHOP_VITOT, POS_STATUS_LABELS, dbQuery, fetchShipPosOrderById, mergeShipCardInfo, needFeature, posSyncKickOrdersBackground, send, shipHistNum, shipHomeDvvcNorm, shipLocal119, shipPoolReaderKey, shipPosKeyOf, shipStatsRange, storedPhoneInfo }, { req, res, url, user, method, path: p });
   }
   /* ---- .33: TAB VẬN ĐƠN DUY NHẤT (đặc tả
      dac-ta-v33-tab-van-don-duy-nhat-2026-12-06.md) ----
@@ -34366,47 +26562,13 @@ async function adminRevFlows(tk) {
     return [...DEFAULT_PROCEDURES.filter(x => !storedIds.has(x.id)), ...stored];
   };
   if (p === '/api/procedures' && method === 'GET') {
-    const list = procedureList();
-    const seeAll = isAdmin(user) || isDirector(user);
-    const items = list.filter(x => x && !x.deleted && (seeAll || x.dept === user.dept || x.dept === 'all'))
-      .map(x => ({ id: x.id, dept: x.dept, deptLabel: x.dept === 'all' ? 'Tất cả bộ phận' : deptByKey(x.dept).boPhan, kind: x.kind, title: x.title, body: x.body, updatedBy: x.updatedBy || '', updatedAt: x.updatedAt || '' }));
-    return send(res, 200, { ok: true, items, depts: [...DEPTS.filter(d => d.key !== 'admin').map(d => ({ key: d.key, label: d.boPhan })), { key: 'all', label: 'Tất cả bộ phận' }] }, { etag: true });
+    return quantriHandlers.quantriApiProceduresGetHandler({ DEPTS, deptByKey, isAdmin, isDirector, procedureList, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/procedures' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    const dept = String(b.dept || '').trim();
-    const kind = b.kind === 'quy-dinh' ? 'quy-dinh' : 'quy-trinh';
-    const title = String(b.title || '').trim().slice(0, 200);
-    const body = String(b.body || '').trim().slice(0, 20000);
-    if (!(dept === 'all' || DEPTS.some(d => d.key === dept && d.key !== 'admin'))) return send(res, 400, { error: 'Bộ phận không hợp lệ.' });
-    if (!title || !body) return send(res, 400, { error: 'Chưa nhập tiêu đề hoặc nội dung.' });
-    const list = procedureList();
-    const at = new Date().toISOString();
-    if (b.id) {
-      const i = list.findIndex(x => String(x.id) === String(b.id) && !x.deleted);
-      if (i < 0) return send(res, 404, { error: 'Không tìm thấy mục này.' });
-      list[i] = { ...list[i], dept, kind, title, body, updatedBy: user.name, updatedAt: at };
-      audit(req, user, 'Sửa quy trình/quy định', `${deptByKey(dept).boPhan} · ${title}`);
-    } else {
-      list.unshift({ id: 'proc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7), dept, kind, title, body, createdBy: user.name, createdAt: at, updatedBy: user.name, updatedAt: at });
-      audit(req, user, 'Thêm quy trình/quy định', `${deptByKey(dept).boPhan} · ${title}`);
-    }
-    await setSettingJson('procedures_docs', list);
-    return send(res, 200, { ok: true });
+    return quantriHandlers.quantriApiProceduresPostHandler({ DEPTS, audit, deptByKey, needAdmin, procedureList, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/procedures/delete' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    const reason = String(b.reason || '').trim();
-    if (!reason) return send(res, 400, { error: 'Chưa nhập lý do xóa.' });
-    const list = procedureList();
-    const i = list.findIndex(x => String(x.id) === String(b.id) && !x.deleted);
-    if (i < 0) return send(res, 404, { error: 'Không tìm thấy mục này.' });
-    list[i] = { ...list[i], deleted: true, deletedBy: user.name, deletedAt: new Date().toISOString(), deleteReason: reason };
-    await setSettingJson('procedures_docs', list);
-    audit(req, user, 'Xóa quy trình/quy định', `${list[i].title} · Lý do: ${reason}`);
-    return send(res, 200, { ok: true });
+    return quantriHandlers.quantriApiProceduresDeletePostHandler({ audit, needAdmin, procedureList, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   /* Lỗi nhân viên gặp (client làm sạch câu chữ) dồn về Admin: thông báo
      hệ thống kèm tên tài khoản + nhật ký. Không chặn thao tác chính. */
@@ -34417,90 +26579,19 @@ async function adminRevFlows(tk) {
      số hạn mức, cảnh báo 70/90% phía client). Khóa luôn che, không trả
      giá trị khóa/PIN. Sửa hạn mức bắt nhập lại PIN + nhật ký. */
   if (p === '/api/settings/connections-status' && method === 'GET') {
-    if (!canDo(user, 'settings-connections') && !isAdmin(user) && !isDirector(user)) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
-    /* Chỉ Admin thấy đầy đủ. Giám đốc (và tài khoản được cấp xem) chỉ
-       tổng quan: trạng thái + ghi chú, không trường cấu hình dạng che,
-       không người/giờ thay đổi, không chi tiết Neon. */
-    if (!isAdmin(user)) {
-      const overview = connGatesStatus().map(g => ({ gate: g.gate, label: g.label, status: g.status, note: g.note, fields: [], updatedAt: '', updatedBy: '', lastTest: g.lastTest ? { ok: !!g.lastTest.ok, at: g.lastTest.at || '' } : null, hasPrevious: false }));
-      return send(res, 200, { ok: true, gates: overview, connections: overview, emergency: emergencyActive(), db4: [], overview: true, auto: { gates: connAutoPublic().gates.map(g => ({ gate: g.gate, ok: g.ok, waiting: g.waiting })) } });
-    }
-    const quota = getSettingJson('conn_quota', {});
-    const q = k => { const x = (quota && quota[k]) || {}; return { used: Number(x.used) || 0, limit: Number(x.limit) || 0, unit: String(x.unit || '') }; };
-    const gates = connGatesStatus();
-    const db4 = DB4_ORDER.map(d => { const a = getSettingJson('db4_auto_' + d, null); return { dept: d, label: DB4_LABEL[d], env: DB4_ENV[d], configured: deptEnvConfigured(d), bridge: deptBridge(d), down: deptDown[d].active, downReason: deptDown[d].reason || '', probe: db4ProbeState[d], envDiag: dbUrlDiag(DB4_URL[d]), auto: a, error: (a && a.status === 'failed' && a.error) || deptDown[d].reason || (db4ProbeState[d].ok === false ? db4ProbeState[d].error : ''), budget: db4BudgetStatus(d) }; });
-    return send(res, 200, { ok: true, gates, connections: gates, emergency: emergencyActive(), db4, autoState: db4AutoState, auto: connAutoPublic() });
+    return adminHandlers.adminApiSettingsConnectionsStatusGetHandler({ DB4_ENV, DB4_LABEL, DB4_ORDER, DB4_URL, canDo, connAutoPublic, connGatesStatus, db4AutoState, db4BudgetStatus, db4ProbeState, dbUrlDiag, deptBridge, deptDown, deptEnvConfigured, emergencyActive, getSettingJson, isAdmin, isDirector, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/connections/test' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req); const gate = String(b.gate || '');
-    if (!CONN_GATES[gate]) return send(res, 400, { error: 'Cổng kết nối không hợp lệ.' });
-    try {
-      const msg = await connTestGate(gate, connCandidateFields(gate, b.fields));
-      await connRecordLastTest(gate, true, msg);
-      audit(req, user, 'Kiểm tra cổng kết nối', `Admin ${user.name} kiểm tra cổng ${CONN_GATES[gate].label} lúc ${nowFull()} — đạt: ${msg} (không ghi giá trị bí mật)`);
-      return send(res, 200, { ok: true, gate, checkedAt: nowFull(), message: msg, connection: connGateStatus(gate) });
-    } catch (e) {
-      await connRecordLastTest(gate, false, String(e.message || e).slice(0, 200));
-      audit(req, user, 'Kiểm tra cổng kết nối', `Admin ${user.name} kiểm tra cổng ${CONN_GATES[gate].label} lúc ${nowFull()} — chưa đạt (không ghi giá trị bí mật)`);
-      return send(res, 200, { ok: false, gate, checkedAt: nowFull(), error: String(e.message || e).slice(0, 300), connection: connGateStatus(gate) });
-    }
+    return adminHandlers.adminApiSettingsConnectionsTestPostHandler({ CONN_GATES, audit, connCandidateFields, connGateStatus, connRecordLastTest, connTestGate, needAdmin, nowFull, readBody, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/connections/save' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req); const gate = String(b.gate || '');
-    if (!CONN_GATES[gate]) return send(res, 400, { error: 'Cổng kết nối không hợp lệ.' });
-    if (!(await pinMatches(user.pin, b.pin))) return send(res, 400, { error: 'PIN Admin chưa đúng — chưa lưu thay đổi.' });
-    const fields = connCandidateFields(gate, b.fields);
-    let msg;
-    try { msg = await connTestGate(gate, fields); }
-    catch (e) {
-      audit(req, user, 'Sửa cấu hình cổng kết nối', `Admin ${user.name} sửa cổng ${CONN_GATES[gate].label} lúc ${nowFull()} — kiểm tra chưa đạt, đã quay lui cấu hình trước (không ghi giá trị bí mật/PIN)`);
-      return send(res, 400, { ok: false, rolledBack: true, error: 'Kiểm tra kết nối chưa đạt nên chưa lưu, đã giữ cấu hình trước: ' + String(e.message || e).slice(0, 240), connection: connGateStatus(gate) });
-    }
-    const store = connManualStore();
-    store.previous = store.previous || {}; store.current = store.current || {};
-    if (store.current[gate]) store.previous[gate] = store.current[gate];
-    store.current[gate] = connStoredRecord(gate, fields, user.name, { ok: true, at: nowFull(), message: msg });
-    await setSettingJson('conn_manual_v1', store);
-    await applyManualConnections();
-    const activated = await connAutoActivate(gate).catch(e => ({ gate, ok: false, error: String(e.message || e).slice(0, 200) }));
-    audit(req, user, 'Sửa cấu hình cổng kết nối', `Admin ${user.name} sửa cổng ${CONN_GATES[gate].label} lúc ${nowFull()} — đã nhập lại PIN, kiểm tra đạt, lưu mã hóa phía máy chủ (không ghi giá trị bí mật/PIN)`);
-    return send(res, 200, { ok: true, gate, message: msg, activated, connection: connGateStatus(gate), connections: connGatesStatus(), auto: connAutoPublic() });
+    return adminHandlers.adminApiSettingsConnectionsSavePostHandler({ CONN_GATES, applyManualConnections, audit, connAutoActivate, connAutoPublic, connCandidateFields, connGateStatus, connGatesStatus, connManualStore, connStoredRecord, connTestGate, needAdmin, nowFull, pinMatches, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/connections/rollback' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req); const gate = String(b.gate || '');
-    if (!CONN_GATES[gate]) return send(res, 400, { error: 'Cổng kết nối không hợp lệ.' });
-    if (!(await pinMatches(user.pin, b.pin))) return send(res, 400, { error: 'PIN Admin chưa đúng — chưa quay lui.' });
-    const prev = connGateRecord(gate, 'previous');
-    if (!prev) return send(res, 400, { error: 'Chưa có cấu hình trước để quay lui.' });
-    const fields = connGateFields(gate, 'previous');
-    let msg;
-    try { msg = await connTestGate(gate, fields); }
-    catch (e) { return send(res, 400, { ok: false, error: 'Cấu hình trước kiểm tra chưa đạt nên chưa quay lui: ' + String(e.message || e).slice(0, 240) }); }
-    const store = connManualStore();
-    store.current = store.current || {}; store.previous = store.previous || {};
-    const cur = store.current[gate];
-    store.current[gate] = { ...prev, updatedAt: nowFull(), updatedBy: user.name, lastTest: { ok: true, at: nowFull(), message: msg } };
-    if (cur) store.previous[gate] = cur; else delete store.previous[gate];
-    await setSettingJson('conn_manual_v1', store);
-    await applyManualConnections();
-    const activated = await connAutoActivate(gate).catch(e => ({ gate, ok: false, error: String(e.message || e).slice(0, 200) }));
-    audit(req, user, 'Quay lui cấu hình cổng kết nối', `Admin ${user.name} quay lui cổng ${CONN_GATES[gate].label} lúc ${nowFull()} — đã nhập lại PIN, kiểm tra đạt (không ghi giá trị bí mật/PIN)`);
-    return send(res, 200, { ok: true, gate, message: msg, connection: connGateStatus(gate), connections: connGatesStatus() });
+    return adminHandlers.adminApiSettingsConnectionsRollbackPostHandler({ CONN_GATES, applyManualConnections, audit, connAutoActivate, connGateFields, connGateRecord, connGateStatus, connGatesStatus, connManualStore, connTestGate, needAdmin, nowFull, pinMatches, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/connections-quota' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const b = await readBody(req);
-    if (!(await pinMatches(user.pin, b.pin))) return send(res, 400, { error: 'PIN chưa đúng — chưa lưu thay đổi.' });
-    const key = String(b.key || '');
-    if (!['neon','pos','sheets','drive','oracle','google','gemini','domain'].includes(key)) return send(res, 400, { error: 'Cổng kết nối không hợp lệ.' });
-    const quota = getSettingJson('conn_quota', {});
-    quota[key] = { used: Math.max(0, Number(b.used) || 0), limit: Math.max(0, Number(b.limit) || 0), unit: String(b.unit || '').slice(0, 20) };
-    await setSettingJson('conn_quota', quota);
-    audit(req, user, 'Sửa hạn mức kết nối', `${key}: ${quota[key].used}/${quota[key].limit} ${quota[key].unit} (đã xác nhận PIN)`);
-    return send(res, 200, { ok: true, quota: quota[key] });
+    return adminHandlers.adminApiSettingsConnectionsQuotaPostHandler({ audit, getSettingJson, needAct, pinMatches, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   /* v61 Vận đơn chọn Ship đẩy hố chờ: danh sách 5 Ship nhà từ
      RAM nhân sự + trạng thái có Key POS dùng được hay chưa (chỉ
@@ -34765,30 +26856,7 @@ async function adminRevFlows(tk) {
      được đóng dấu sẵn cho file do Admin trỏ: việc chia sẻ file của
      người quản lý do chính họ kiểm soát, app không tự đi chia sẻ thêm. */
   if (p === '/api/settings/sale-sheet' && method === 'POST') {
-    if (!needAct(req, res, 'settings-google')) return;
-    const b = await readBody(req);
-    const id = sheetIdFrom(String(b.link || b.id || b.url || ''));
-    if (!id || !/^[a-zA-Z0-9-_]{6,}$/.test(id)) return send(res, 400, { error: 'Link/ID Sheet chưa đúng định dạng — hãy dán link Google Sheet đầy đủ hoặc ID của Sheet.' });
-    const curId = saleStore.fileId || saleRawSetting('sale_file_id');
-    if (id === curId) return send(res, 200, { ok: true, unchanged: true, saleSheet: { id, name: saleRawSetting('sale_file_name') || SALE_FILE_TITLE, url: saleFileUrl(), via: saleStore.via || saleRawSetting('sale_file_via') || '' } });
-    let v;
-    try { v = await validateSaleSheetCandidate(id); }
-    catch (e) { return send(res, 400, { error: e.message }); }
-    await setSetting('sale_file_id', id);
-    await setSetting('sale_file_via', v.via);
-    await setSetting('sale_file_name', v.name || '');
-    await setSettingJson('sale_file_shared', true);
-    await setSettingJson('sale_file_sa_shared', true);
-    saleStore.mode = null; saleStore.fileId = ''; saleStore.via = '';
-    saleStore.plans = null; saleStore.errors = null; saleStore.attitude = null; saleStore.reports = null; saleStore.oldCust = null; saleStore.rowCounts = {}; saleStore.lastRefreshAt = 0;
-    saleInitPromise = null;
-    await initSaleStore({ skipCaiMigration: true });
-    if (saleStore.mode !== 'sheet') {
-      const se = saleStorageError();
-      return send(res, 400, { error: 'Sheet đã qua kiểm tra nhưng khởi tạo kho Sale chưa xong' + (se ? ': ' + se.message : '') + ' — hãy bấm Đồng bộ hoặc tải lại trang; nếu vẫn lỗi, dán lại link Sheet cũ để quay lại.' });
-    }
-    audit(req, user, 'Đổi Sheet dữ liệu Sale', `Chuyển sang Sheet "${v.name || id}" (${id})`);
-    return send(res, 200, { ok: true, saleSheet: { id, name: v.name || '', url: saleFileUrl(), via: saleStore.via } });
+    return adminHandlers.adminApiSettingsSaleSheetPostHandler({ SALE_FILE_TITLE, audit, initSaleStore, needAct, readBody, saleFileUrl, saleInitPromise, saleRawSetting, saleStorageError, saleStore, send, setSetting, setSettingJson, sheetIdFrom, validateSaleSheetCandidate, __set_saleInitPromise: v => { saleInitPromise = v; } }, { req, res, url, user, method, path: p });
   }
   /* Kiểm tra DNS cho tên miền riêng (.34) — chỉ Admin, trạng thái TRUNG
      THỰC từ DNS công cộng tại thời điểm kiểm tra: 'empty' (chưa lưu tên
@@ -34797,40 +26865,14 @@ async function adminRevFlows(tk) {
      đọc được). "ok" CHỈ nghĩa là DNS đúng đích, không đồng nghĩa Render đã
      nhận tên miền (vẫn cần thêm ở Custom Domains của Render). */
   if (p === '/api/settings/domain-check' && method === 'GET') {
-    if (!needFeature(req, res, 'settings-domain')) return;
-    const domain = String(state.settings.custom_domain || '').trim();
-    const checkedAt = nowText();
-    if (!domain) return send(res, 200, { status: 'empty', domain: '', checkedAt });
-    let cnames = [], addrs = [];
-    try { cnames = await dns.resolveCname(domain); } catch (e) { /* ENODATA/ENOTFOUND: không có CNAME — thử tiếp bản ghi A */ }
-    if (!cnames.length) { try { addrs = await dns.resolve4(domain); } catch (e) { /* không có A */ } }
-    const norm = c => String(c || '').replace(/\.$/, '').toLowerCase();
-    if (cnames.some(c => norm(c) === 'onrender.com' || norm(c).endsWith('.onrender.com'))) return send(res, 200, { status: 'ok', domain, cnames, checkedAt });
-    if (cnames.length || addrs.length) return send(res, 200, { status: 'wrong', domain, cnames, addrs, checkedAt });
-    return send(res, 200, { status: 'undeclared', domain, checkedAt });
+    return adminHandlers.adminApiSettingsDomainCheckGetHandler({ dns, needFeature, nowText, send, state }, { req, res, url, user, method, path: p });
   }
   /* Chính sách IP nội bộ theo bộ phận (June chốt v1.291126.28, CAI_DAT
      'ip_policy') — chỉ Admin. Mọi mục IP đều được kiểm tra định dạng ở
      server (IPv4 đơn / CIDR IPv4 / IPv6): 1 mục sai → 400, KHÔNG lưu gì.
      Khoá bộ phận lạ bị bỏ qua; 'admin' không bao giờ nhận giới hạn. */
   if (p === '/api/settings/ip-policy' && method === 'POST') {
-    if (!needAct(req, res, 'settings-security')) return;
-    const b = await readBody(req);
-    const deptsIn = (b && typeof b.depts === 'object' && b.depts) || {};
-    const depts = {};
-    for (const d of DEPTS) { if (d.key !== 'admin' && deptsIn[d.key]) depts[d.key] = true; }
-    const ipsIn = Array.isArray(b && b.ips) ? b.ips : [];
-    const ips = [];
-    for (const raw of ipsIn) {
-      const e = String(raw || '').trim();
-      if (!e) continue;
-      if (!isValidIpEntry(e)) return send(res, 400, { error: `IP không đúng định dạng: "${e}". Nhập IP đơn (ví dụ 14.224.0.1) hoặc dải CIDR (ví dụ 14.224.0.0/24).` });
-      if (!ips.includes(e)) ips.push(e);
-    }
-    await setSettingJson('ip_policy', { depts, ips });
-    const onList = DEPTS.filter(d => depts[d.key]).map(d => d.boPhan);
-    audit(req, user, 'Đổi chính sách IP nội bộ', `Bộ phận giới hạn: ${onList.length ? onList.join(', ') : 'không'} · IP cho phép: ${ips.length ? ips.join(', ') : '(trống)'}`);
-    return send(res, 200, { ok: true, ipPolicy: { depts, ips } });
+    return adminHandlers.adminApiSettingsIpPolicyPostHandler({ DEPTS, audit, ipPolicy, isValidIpEntry, needAct, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   /* Nhãn tuỳ chỉnh cho mục/nhóm điều hướng ở thanh bên (June chốt 29/11,
      v1.291126.17 — khôi phục nút ⋮ sửa tên đã gỡ ở v1.291126.3, cơ chế MỚI:
@@ -34842,30 +26884,7 @@ async function adminRevFlows(tk) {
      có key riêng nên dùng chính tên mặc định làm định danh). Mọi tài khoản
      nhận navLabels qua /api/bootstrap để thấy tên mới; chỉ Admin ghi được. */
   if (p === '/api/settings/nav-labels' && method === 'POST') {
-    const b = await readBody(req);
-    const NAV_ITEM_KEYS = ['procedures', 'dashboard', 'sale-reports', 'sale-kpi', 'sale-overview', 'sale-errors', 'sale-schedule', 'sale-programs', 'sale-attitude', 'sale-home', 'sale-capability', 'kho-dashboard', 'kho-inventory', 'kho-stats-in', 'kho-stats-out', 'kho-stats-check', 'kho-stats-process', 'kho-stats-recon', 'kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing', 'kho-recon', 'kho-calendar', 'kho-history', 'kho-home', 'ship-pos', 'ship-today', 'vandon-overview', 'ship-history', 'ship-holders', 'ship-home', 'orders', 'online', 'profit', 'customers', 'cskh', 'messages', 'settings', 'staff', 'permissions', 'audit'];
-    const NAV_GROUP_KEYS = ['TỔNG QUAN', 'SALE', 'KHO', 'SHIP – VẬN ĐƠN – THU NGÂN', 'CÀI ĐẶT', 'GIAO HÀNG – THU NGÂN', 'QUẢN TRỊ', 'HỆ THỐNG'];
-    const key = String(b.key || '');
-    const isItem = NAV_ITEM_KEYS.includes(key);
-    const isGroup = key.startsWith('g:') && NAV_GROUP_KEYS.includes(key.slice(2));
-    if (!isItem && !isGroup) return send(res, 400, { error: 'Khoá mục/nhóm không hợp lệ.' });
-    const label = String(b.label == null ? '' : b.label).replace(/\s+/g, ' ').trim().slice(0, 60);
-    if (!isAdmin(user)) {
-      /* v80: nhân viên đổi tên mục của riêng mình (prefs cá nhân). */
-      const all = getSettingJson('prefs', {});
-      const mine = { ...(all[user.id] || {}) };
-      const labels = { ...(mine.navLabels || {}) };
-      if (label) labels[key] = label; else delete labels[key];
-      mine.navLabels = labels; all[user.id] = mine;
-      await setSettingJson('prefs', all);
-      audit(req, user, 'Đổi tên điều hướng cá nhân', label ? `${key} → "${label}"` : `${key} → về mặc định`);
-      return send(res, 200, { ok: true, personal: true, navLabels: labels });
-    }
-    const cur = getSettingJson('nav_labels', {});
-    if (label) cur[key] = label; else delete cur[key];
-    await setSettingJson('nav_labels', cur);
-    audit(req, user, 'Đổi tên điều hướng', label ? `${key} → "${label}"` : `${key} → về mặc định`);
-    return send(res, 200, { ok: true, navLabels: cur });
+    return adminHandlers.adminApiSettingsNavLabelsPostHandler({ audit, getSettingJson, isAdmin, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   /* Endpoint /api/settings/kpi-target ĐÃ GỠ ở v1.291126.27 (June chốt bỏ
      phần KPI doanh thu cho Sale ở Cài đặt) — gọi vào đây rơi xuống 404
@@ -34876,18 +26895,7 @@ async function adminRevFlows(tk) {
      (DEFAULT_PHOTO_FOLDER). Chấp nhận dán cả LINK thư mục đầy đủ
      (…/folders/<ID>) lẫn ID trần. Chỉ Admin; sai định dạng → 400. */
   if (p === '/api/settings/drive-folder' && method === 'POST') {
-    if (!needAct(req, res, 'settings-drive')) return;
-    const b = await readBody(req);
-    const raw = String(b.folderId == null ? '' : b.folderId).trim();
-    let id = '';
-    if (raw) {
-      const fm = raw.match(/\/folders\/([a-zA-Z0-9-_]+)/) || raw.match(/\/d\/([a-zA-Z0-9-_]+)/);
-      id = fm ? fm[1] : raw;
-      if (!/^[a-zA-Z0-9-_]{10,}$/.test(id)) return send(res, 400, { error: 'Link/ID thư mục Drive không hợp lệ.' });
-    }
-    await setSettingJson('delivery_photo', { folderId: id });
-    audit(req, user, 'Đổi thư mục ảnh giao hàng', id ? `Thư mục Drive: ${id}` : `Về thư mục mặc định (${DEFAULT_PHOTO_FOLDER})`);
-    return send(res, 200, { ok: true, deliveryPhotoFolderId: deliveryPhotoFolderId(), deliveryPhotoFolderDefault: DEFAULT_PHOTO_FOLDER });
+    return adminHandlers.adminApiSettingsDriveFolderPostHandler({ DEFAULT_PHOTO_FOLDER, audit, deliveryPhotoFolderId, needAct, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   /* Thư mục Drive lưu ẢNH KHO (v1.291126.56): CAI_DAT 'kho_photo_folder_id'
      = ID trần do Admin đặt (cùng cách trích ID từ link như ô thư mục ảnh
@@ -34896,18 +26904,7 @@ async function adminRevFlows(tk) {
      'VITOT - Ảnh kho' ở lần tải ảnh Kho đầu tiên. Chỉ Admin; sai định
      dạng → 400. */
   if (p === '/api/settings/kho-drive-folder' && method === 'POST') {
-    if (!needAct(req, res, 'settings-drive')) return;
-    const b = await readBody(req);
-    const raw = String(b.folderId == null ? '' : b.folderId).trim();
-    let id = '';
-    if (raw) {
-      const fm = raw.match(/\/folders\/([a-zA-Z0-9-_]+)/) || raw.match(/\/d\/([a-zA-Z0-9-_]+)/);
-      id = fm ? fm[1] : raw;
-      if (!/^[a-zA-Z0-9-_]{10,}$/.test(id)) return send(res, 400, { error: 'Link/ID thư mục Drive không hợp lệ.' });
-    }
-    await setSetting('kho_photo_folder_id', id);
-    audit(req, user, 'Đổi thư mục ảnh Kho', id ? `Thư mục Drive: ${id}` : `Bỏ đặt thư mục ảnh Kho (app dùng thư mục tự tạo "${KHO_PHOTO_FOLDER_NAME}")`);
-    return send(res, 200, { ok: true, khoPhotoFolderId: khoPhotoFolderId(), khoPhotoFolderAutoId: khoPhotoAutoFolderId(), khoPhotoFolderName: KHO_PHOTO_FOLDER_NAME });
+    return adminHandlers.adminApiSettingsKhoDriveFolderPostHandler({ KHO_PHOTO_FOLDER_NAME, audit, khoPhotoAutoFolderId, khoPhotoFolderId, needAct, readBody, send, setSetting }, { req, res, url, user, method, path: p });
   }
   /* Kiểm tra kết nối Drive (v1.291126.20): tải thử 1 file text nhỏ vào thư
      mục ảnh đang cấu hình rồi XOÁ NGAY — qua được cả 2 bước mới coi là thông.
@@ -34915,305 +26912,57 @@ async function adminRevFlows(tk) {
      chưa bật trong project / thư mục không tồn tại / tài khoản dịch vụ chưa
      được chia quyền writer trên thư mục. */
   if (p === '/api/settings/drive-test' && method === 'POST') {
-    if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin kiểm tra Google Drive.' });
-    let up = null;
-    try {
-      const st = await driveAppStatus(true);
-      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
-      up = await uploadToDrive({ name: 'TEST-VITOT-DRIVE.png', mimeType: 'image/png', buffer: png, folderId: st.rootFolderId });
-      await trashDriveFile(up.id);
-      audit(req, user, 'Kiểm tra kết nối Drive', `${DRIVE_APP_ROOT_NAME}: tải ảnh TEST + đưa vào thùng rác thành công (nguồn token: ${st.sourceLabel})`);
-      return send(res, 200, { ok: true, folderId: st.rootFolderId, driveSource: st.source, drive: st, test: { uploaded: true, trashed: true, fileId: up.id } });
-    } catch (e) {
-      audit(req, user, 'Kiểm tra kết nối Drive', `LỖI — ${String(e.message).slice(0, 180)}`);
-      return send(res, 400, { ok: false, error: 'Kiểm tra kết nối Drive thất bại: ' + e.message, test: up && up.id ? { uploaded: true, trashed: false, fileId: up.id } : { uploaded: false, trashed: false } });
-    }
+    return adminHandlers.adminApiSettingsDriveTestPostHandler({ DRIVE_APP_ROOT_NAME, audit, driveAppStatus, isAdmin, send, trashDriveFile, uploadToDrive }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/prefs' && method === 'POST') {
-    const b = await readBody(req);
-    const all = getSettingJson('prefs', {});
-    const cur = all[user.id] || {};
-    /* Gộp với lựa chọn đã lưu: mỗi lần gọi chỉ cần gửi trường muốn đổi
-       (theme/lang từ Cài đặt cá nhân, rail từ nút thu gọn thanh bên). */
-    all[user.id] = {
-      theme: ['light', 'dark', 'system'].includes(b.theme) ? b.theme : (cur.theme || 'system'),
-      lang: b.lang === 'en' ? 'en' : (b.lang === 'vi' ? 'vi' : (cur.lang || 'vi')),
-      rail: b.rail !== undefined ? !!b.rail : !!cur.rail,
-      /* .44 (Đ4): công tắc Hiệu ứng chuyển động ở Cài đặt cá nhân —
-         mặc định BẬT (chưa lưu = true), tắt thì client gắn lớp
-         no-motion lên <html> làm mọi chuyển động về tĩnh ngay. */
-      motion: b.motion !== undefined ? !!b.motion : (cur.motion !== undefined ? !!cur.motion : true),
-      navLabels: cur.navLabels || {}
-    };
-    await setSettingJson('prefs', all);
-    return send(res, 200, { ok: true, prefs: all[user.id] });
+    return adminHandlers.adminApiSettingsPrefsPostHandler({ getSettingJson, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/pin' && method === 'POST') {
-    const b = await readBody(req);
-    const tempRec = pinTempRecord(user.id);
-    const sessionHash = tokenHash((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
-    const tempCurrentOk = !!(tempRec && tempRec.status === 'used' && tempRec.sessionHash === sessionHash && (await tempPinRecordMatches(tempRec, b.currentPin)));
-    if (!(await pinMatches(user.pin, b.currentPin)) && !tempCurrentOk) {
-      if (!String(user.pin || '').trim() && !(tempRec && tempRec.status === 'issued'))
-        return send(res, 400, { error: 'PIN tạm đã hết hạn hoặc đã dùng và tài khoản chưa có PIN chính. Liên hệ Admin cấp PIN tạm mới.', code: 'TEMP_PIN_EXPIRED' });
-      return send(res, 400, { error: 'PIN hiện tại không đúng.' });
-    }
-    if (!/^\d{6}$/.test(String(b.newPin || ''))) return send(res, 400, { error: 'PIN mới phải gồm đúng 6 chữ số.' });
-    if (tempRec && (await tempPinRecordMatches(tempRec, b.newPin))) return send(res, 400, { error: 'PIN mới không được trùng PIN tạm.' });
-    if (await pinMatches(user.pin, b.newPin)) return send(res, 400, { error: 'PIN mới không được trùng PIN hiện tại.' });
-    if (isEasyPin6(b.newPin)) return send(res, 400, { error: 'PIN mới quá dễ đoán — hãy chọn dãy số khác (tránh số lặp, dãy tăng/giảm liền).' });
-    if (await pinInUse(b.newPin, user.id)) return send(res, 400, { error: 'PIN này đã có người dùng.' });
-    /* v96: PIN mới chỉ lưu dạng băm scrypt muối riêng; lỗi ghi bền thì
-       khôi phục băm cũ trong bộ nhớ, không để lệch nguồn. */
-    const oldPinHash = user.pin;
-    user.pin = await storePinValue(b.newPin);
-    try { await persistStaffPin(user); }
-    catch (e) { user.pin = oldPinHash; return send(res, 400, { error: e.message }); }
-    /* .40: đặt xong PIN 6 số mới → TẮT cờ bắt buộc đổi PIN (Đ3) để tài
-       khoản dùng app bình thường ngay, không cần đăng nhập lại. */
-    if (isPinMustChange(user)) { try { await setPinMustChange(user.id, false); } catch (e) { console.error('Tắt cờ bắt buộc đổi PIN (.40) lỗi:', e.message); } }
-    if (tempRec) {
-      const temps = pinTempMap(); delete temps[user.id];
-      try { await savePinTempMap(temps); } catch (e) { console.error('Xoá PIN tạm sau khi đổi PIN lỗi:', e.message); }
-    }
-    pinFails.delete(user.id);
-    audit(req, user, 'Đổi PIN đăng nhập', tempCurrentOk ? 'Đã đặt PIN mới sau khi đăng nhập bằng PIN tạm' : 'Tự đổi PIN của tài khoản đang đăng nhập');
-    return send(res, 200, { ok: true });
+    return adminHandlers.adminApiSettingsPinPostHandler({ audit, isEasyPin6, isPinMustChange, persistStaffPin, pinFails, pinInUse, pinMatches, pinTempMap, pinTempRecord, readBody, savePinTempMap, send, setPinMustChange, storePinValue, tempPinRecordMatches, tokenHash }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/connections' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const b = await readBody(req);
-    const cur = getSettingJson('conn_overrides', {});
-    const changed = [];
-    for (const k of Object.keys(DEFAULT_IDS)) { const v = sheetIdFrom(b[k] || ''); if (v) { cur[k] = v; changed.push(k); } }
-    await setSettingJson('conn_overrides', cur);
-    audit(req, user, 'Đổi kết nối Sheet', changed.length ? `Kết nối: ${changed.join(', ')}` : 'Lưu lại kết nối hiện tại');
-    state.loaded = false;
-    try { await ensureCache(); } catch (e) { return send(res, 400, { error: e.message }); }
-    return send(res, 200, { ok: true });
+    return adminHandlers.adminApiSettingsConnectionsPostHandler({ DEFAULT_IDS, audit, ensureCache, getSettingJson, needAct, readBody, send, setSettingJson, sheetIdFrom, state }, { req, res, url, user, method, path: p });
   }
   /* ---- .84: CƠ SỞ DỮ LIỆU POSTGRESQL — module Kho ----
      Cả 5 endpoint cổng bằng Thao tác 'settings-connections' (mặc định
      chỉ Admin). Chuỗi DATABASE_URL chỉ nằm ở biến môi trường server —
      không endpoint nào trả nó ra ngoài. */
   if (p === '/api/settings/db-check' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const r = await dbCheckConnection();
-    if (r.ok) { try { await dbEnsureKhoSchema(); } catch (e) { return send(res, 200, { ...r, schemaError: e.message }); } }
-    audit(req, user, 'Kiểm tra kết nối PostgreSQL', r.configured ? (r.ok ? `Kết nối OK (${r.ms}ms) · host ${r.pooler ? 'có' : 'KHÔNG có'} -pooler` : 'Lỗi: ' + String(r.error || '').slice(0, 140)) : 'Chưa cấu hình DATABASE_URL');
-    return send(res, 200, r);
+    return adminHandlers.adminApiSettingsDbCheckPostHandler({ audit, dbCheckConnection, dbEnsureKhoSchema, needAct, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/db-import-kho' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình biến Neon bộ phận trên Render → Environment — bộ phận giữ cầu tạm Sheets.' });
-    const bImp = await readBody(req);
-    /* .88: KHOÁ NẠP Ở MỨC PHÁ HUỶ khi nguồn đang là 'pg' (chuẩn xác nhận
-       June chốt 03/12 22:20) — nạp lúc này = database bị thay bằng trạng
-       thái Sheet, dữ liệu phát sinh trên database sau lần nạp trước sẽ
-       mất. Bắt buộc: lý do (ghi vào NHAT_KY cùng sự kiện nạp) + Admin
-       nhập lại đúng PIN của CHÍNH tài khoản đang đăng nhập (kiểm phía
-       server bằng pinMatches như /api/settings/pin). Nguồn 'sheet' giữ
-       hành vi cũ — nạp không phá dữ liệu đang làm việc. */
-    let importReason = '';
-    if (khoPgActive()) {
-      importReason = String(bImp.reason || '').trim();
-      if (!importReason) {
-        audit(req, user, 'Nạp dữ liệu Kho vào PostgreSQL', 'Bị chặn: đang ở nguồn PostgreSQL nhưng không nhập lý do nạp lại');
-        return send(res, 400, { error: 'Module Kho đang chạy trên PostgreSQL — nạp lại sẽ ghi đè dữ liệu đang làm việc nên bắt buộc nhập lý do.' });
-      }
-      if (!(await pinMatches(user.pin, bImp.pin))) {
-        audit(req, user, 'Nạp dữ liệu Kho vào PostgreSQL', 'Bị chặn: nhập lại PIN không đúng');
-        return send(res, 400, { error: 'PIN nhập lại không đúng với tài khoản đang đăng nhập — nạp lại đã bị chặn.' });
-      }
-    }
-    try {
-      /* Đang ở chế độ pg mà còn dòng hủy CHƯA GƯƠNG xuống Sheet: thử
-         gương bù trước; vẫn chưa gương được thì CHẶN nạp — nạp lại sẽ
-         xoá-nạp-lại bảng kho_voids từ Sheet và làm mất đúng những dòng
-         hủy chưa có bản sao trên Sheet đó. */
-      if (khoPgActive()) {
-        const m = await mirrorPendingKhoVoids('trước khi nạp');
-        if (m.pending > 0) return send(res, 400, { error: `Còn ${m.pending} dòng hủy phiếu chưa gương được xuống Sheet PHIẾU_HỦY — đã chặn lần nạp này để không mất dữ liệu. Kiểm tra kết nối Sheet rồi bấm "Thử lại gương phiếu hủy" trước.` });
-      }
-      const report = await pgImportKho();
-      await setSettingJson('db_import_kho', { at: nowFull(), by: user.name, ok: report.ok, tables: report.tables, stock: report.stock, headers: report.headers, fieldChecks: report.fieldChecks, notes: report.notes || [] });
-      audit(req, user, 'Nạp dữ liệu Kho vào PostgreSQL', (report.ok ? 'Đối chiếu KHỚP 100% (số dòng + từng trường + tồn theo sản phẩm)' : 'Đối chiếu CÓ LỆCH — xem báo cáo nạp trong Cài đặt') + (importReason ? ` · Lý do: ${importReason}` : ''));
-      return send(res, 200, { ok: true, report });
-    } catch (e) {
-      audit(req, user, 'Nạp dữ liệu Kho vào PostgreSQL', 'Lỗi: ' + String(e.message || '').slice(0, 160));
-      return send(res, 400, { error: e.message });
-    }
+    return adminHandlers.adminApiSettingsDbImportKhoPostHandler({ audit, dbConfigured, khoPgActive, mirrorPendingKhoVoids, needAct, nowFull, pgImportKho, pinMatches, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/db-source' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const b = await readBody(req);
-    const target = String(b.source || '').trim();
-    if (!['sheet', 'pg'].includes(target)) return send(res, 400, { error: 'Nguồn không hợp lệ (chỉ sheet / pg).' });
-    if (target === 'pg') {
-      if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình biến Neon bộ phận — chưa chuyển sang PostgreSQL được, giữ cầu tạm Sheets.' });
-      const chk = await dbCheckConnection();
-      if (!chk.ok) return send(res, 400, { error: 'Kết nối PostgreSQL đang lỗi: ' + String(chk.error || 'không rõ') + ' — chưa chuyển nguồn.' });
-      await dbEnsureKhoSchema();
-      const n = Number((await dbQuery('SELECT (SELECT COUNT(*) FROM kho_slips) + (SELECT COUNT(*) FROM pos_received_orders) + (SELECT COUNT(*) FROM pos_stock_snapshot) AS c')).rows[0].c);
-      if (!(n > 0)) return send(res, 400, { error: 'PostgreSQL chưa có dữ liệu Kho — hãy bấm "Nạp dữ liệu Kho từ Sheet" và đối chiếu khớp trước khi chuyển nguồn.' });
-    }
-    await setSetting('data_source_kho', target);
-    invalidateSheetCache('kho');
-    await loadKho();
-    stampSheetCache('kho');
-    audit(req, user, 'Chuyển nguồn dữ liệu module Kho', target === 'pg' ? 'Sang PostgreSQL (Neon)' : 'Về Google Sheet');
-    return send(res, 200, { ok: true, source: target });
+    return adminHandlers.adminApiSettingsDbSourcePostHandler({ audit, dbCheckConnection, dbConfigured, dbEnsureKhoSchema, dbQuery, invalidateSheetCache, loadKho, needAct, readBody, send, setSetting, stampSheetCache }, { req, res, url, user, method, path: p });
   }
   /* ---- .89: MODULE 0 — nạp nền settings/phiên/thiết bị vào PostgreSQL.
      Cùng cổng 'settings-connections' như các endpoint db-* của Kho.
      Báo cáo nạp + NHAT_KY chỉ chứa số đếm và tên khoá lệch — giá trị
      nhạy cảm không bao giờ rời server. ---- */
   if (p === '/api/settings/db-import-settings' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình biến Neon bộ phận trên Render → Environment — bộ phận giữ cầu tạm Sheets.' });
-    try {
-      const report = await pgImportSettings();
-      const summary = { at: nowFull(), by: user.name, ok: report.ok, keys: report.keys, sessions: report.sessions, devices: report.devices, sensitive: report.sensitive };
-      await setSettingJson('db_import_settings', summary);
-      /* Ghi thẳng bản tóm tắt vào bảng settings của Postgres (bất kể
-         nguồn hiện tại): đây là siêu dữ liệu CỦA lần nạp vào Postgres —
-         nhờ vậy khối Cài đặt vẫn thấy "lần nạp gần nhất" sau khi lật
-         nguồn sang pg, và lần nạp sau đối chiếu khoá này hai phía vẫn
-         khớp (cùng một giá trị ở cả CAI_DAT lẫn bảng). */
-      try { await pgSetSetting('db_import_settings', JSON.stringify(summary)); } catch (e) { console.error('Ghi tóm tắt nạp nền vào PostgreSQL lỗi:', e.message); }
-      audit(req, user, 'Nạp nền cài đặt vào PostgreSQL', report.ok
-        ? `Đối chiếu KHỚP 100% (${report.keys.sheet} khoá cài đặt · ${report.sessions.sheet} phiên · ${report.devices.sheet} thiết bị)`
-        : `Đối chiếu CÓ LỆCH — khoá lệch: ${report.keys.mismatches.slice(0, 8).join(', ') || 'phiên/thiết bị'} (xem báo cáo nạp trong Cài đặt)`);
-      return send(res, 200, { ok: true, report });
-    } catch (e) {
-      audit(req, user, 'Nạp nền cài đặt vào PostgreSQL', 'Lỗi: ' + String(e.message || '').slice(0, 160));
-      return send(res, 400, { error: e.message });
-    }
+    return adminHandlers.adminApiSettingsDbImportSettingsPostHandler({ audit, dbConfigured, needAct, nowFull, pgImportSettings, pgSetSetting, send, sessions, setSettingJson }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/db-source-settings' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const b = await readBody(req);
-    const target = String(b.source || '').trim();
-    if (!['sheet', 'pg'].includes(target)) return send(res, 400, { error: 'Nguồn không hợp lệ (chỉ sheet / pg).' });
-    try {
-      if (target === 'pg') {
-        if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình biến Neon bộ phận — chưa chuyển sang PostgreSQL được, giữ cầu tạm Sheets.' });
-        const chk = await dbCheckConnection();
-        if (!chk.ok) return send(res, 400, { error: 'Kết nối PostgreSQL đang lỗi: ' + String(chk.error || 'không rõ') + ' — chưa chuyển nguồn.' });
-        await dbEnsureSysSchema();
-        const n = Number((await dbQuery('SELECT COUNT(*) AS c FROM settings')).rows[0].c);
-        if (!(n > 0)) return send(res, 400, { error: 'PostgreSQL chưa có dữ liệu nền — hãy bấm "Nạp nền cài đặt từ Sheet" và đối chiếu khớp trước khi chuyển nguồn.' });
-        /* Giữ cuốn sổ thiết bị trong bộ nhớ TRƯỚC khi nạp lại settings
-           từ Postgres (bản trong settings có thể cũ hơn sổ đang sống
-           nếu có đăng nhập sau lần nạp) — lát nữa đồng bộ ngược xuống
-           bảng để không mất lần đăng ký nào. */
-        const bookBefore = accountDevices();
-        state.sysSource = 'pg';
-        await setSetting('data_source_settings', 'pg'); // bộ nhớ + bảng settings (đường pg của setSetting)
-        /* Đồng bộ khoá công tắc sang CAI_DAT cho đường lui (bản app cũ
-           đọc công tắc ở Sheet). Lỗi ghi Sheet ở bước này KHÔNG chặn
-           việc lật nguồn — bản có thẩm quyền là hàng trong Postgres. */
-        try { await setSettingSheet('data_source_settings', 'pg'); }
-        catch (e) { console.error('Đồng bộ khoá data_source_settings sang Sheet lỗi (không chặn lật nguồn):', e.message); }
-        await loadSettingsFromPg();
-        /* Sau khi settings đã là bản Postgres: đồng bộ phiên đang sống
-           + sổ thiết bị hiện tại xuống hai bảng riêng. */
-        await persistSessions();
-        await saveAccountDevices(bookBefore);
-        audit(req, user, 'Chuyển nguồn nền cài đặt/phiên/thiết bị', 'Sang PostgreSQL (Neon)');
-        return send(res, 200, { ok: true, source: 'pg' });
-      }
-      /* Về 'sheet': cập nhật hàng công tắc trong Postgres trước (best
-         effort — Postgres đang lỗi thì lần khởi động sau tự rơi về
-         Sheet theo initSettingsSource), rồi chuyển runtime về Sheet và
-         nạp lại settings từ CAI_DAT làm bản có thẩm quyền. */
-      if (dbConfigured()) { try { await pgSetSetting('data_source_settings', 'sheet'); } catch (e) { console.error('Ghi khoá data_source_settings=sheet vào PostgreSQL lỗi (vẫn tiếp tục về Sheet):', e.message); } }
-      state.sysSource = 'sheet';
-      state.devicesPg = null;
-      /* Nạp lại settings từ CAI_DAT TRƯỚC (bản có thẩm quyền khi về
-         sheet + dựng lại settingsRows trỏ đúng ô Sheet), rồi mới ghi
-         khoá công tắc xuống đúng ô đó. */
-      await loadSettings();
-      await setSetting('data_source_settings', 'sheet'); // bộ nhớ + CAI_DAT (đường sheet của setSetting)
-      await persistSessions(); // ghi sổ phiên đang sống xuống blob CAI_DAT để restart ở nguồn sheet còn phiên
-      audit(req, user, 'Chuyển nguồn nền cài đặt/phiên/thiết bị', 'Về Google Sheet');
-      return send(res, 200, { ok: true, source: 'sheet' });
-    } catch (e) {
-      audit(req, user, 'Chuyển nguồn nền cài đặt/phiên/thiết bị', 'Lỗi: ' + String(e.message || '').slice(0, 160));
-      return send(res, 400, { error: e.message });
-    }
+    return adminHandlers.adminApiSettingsDbSourceSettingsPostHandler({ accountDevices, audit, dbCheckConnection, dbConfigured, dbEnsureSysSchema, dbQuery, loadSettings, loadSettingsFromPg, needAct, persistSessions, pgSetSetting, readBody, saveAccountDevices, send, setSetting, setSettingSheet, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/db-write-lock' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const b = await readBody(req);
-    const locked = !!b.locked;
-    await setSettingJson('kho_write_lock', locked);
-    audit(req, user, locked ? 'Bật khoá ghi module Kho' : 'Tắt khoá ghi module Kho', locked ? 'Mọi thao tác ghi Kho tạm dừng (bảo trì/cắt chuyển)' : 'Module Kho ghi bình thường trở lại');
-    return send(res, 200, { ok: true, writeLock: locked });
+    return adminHandlers.adminApiSettingsDbWriteLockPostHandler({ audit, needAct, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/db-void-mirror-retry' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    if (!khoPgActive()) return send(res, 200, { ok: true, skipped: 'not-pg', mirrored: 0, pending: 0 });
-    const r = await mirrorPendingKhoVoids('Admin bấm thử lại');
-    audit(req, user, 'Thử lại gương phiếu hủy xuống Sheet', r.ok ? `Đã gương xong — còn chờ ${r.pending}` : `Chưa xong — còn chờ ${r.pending}${r.error ? ' · Lỗi: ' + String(r.error).slice(0, 120) : ''}`);
-    return send(res, 200, { ok: true, ...r });
+    return adminHandlers.adminApiSettingsDbVoidMirrorRetryPostHandler({ audit, khoPgActive, mirrorPendingKhoVoids, needAct, send }, { req, res, url, user, method, path: p });
   }
   /* ---- .90: MODULE 2 — nạp/chuyển nguồn/khoá ghi cho ĐƠN HÀNG & SHIP.
      Cùng cổng 'settings-connections' và cùng chuẩn xác nhận phá huỷ
      (.88) như module Kho. ---- */
   if (p === '/api/settings/db-import-ship' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    return send(res, 410, { error: 'Ship lưu trực tiếp trên app, không nạp Neon nữa.', code: 'SHIP_APP_LOCAL' });
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình biến Neon bộ phận trên Render → Environment — bộ phận giữ cầu tạm Sheets.' });
-    const bImp = await readBody(req);
-    let importReason = '';
-    if (shipPgActive()) {
-      importReason = String(bImp.reason || '').trim();
-      if (!importReason) {
-        audit(req, user, 'Nạp dữ liệu Ship vào PostgreSQL', 'Bị chặn: đang ở nguồn PostgreSQL nhưng không nhập lý do nạp lại');
-        return send(res, 400, { error: 'Module Ship đang chạy trên PostgreSQL — nạp lại sẽ ghi đè dữ liệu đang làm việc nên bắt buộc nhập lý do.' });
-      }
-      if (!(await pinMatches(user.pin, bImp.pin))) {
-        audit(req, user, 'Nạp dữ liệu Ship vào PostgreSQL', 'Bị chặn: nhập lại PIN không đúng');
-        return send(res, 400, { error: 'PIN nhập lại không đúng với tài khoản đang đăng nhập — nạp lại đã bị chặn.' });
-      }
-    }
-    try {
-      const report = await pgImportShip();
-      await setSettingJson('db_import_ship', { at: nowFull(), by: user.name, ok: report.ok, tables: report.tables, statuses: report.statuses, stepsByStep: report.stepsByStep, markers: report.markers, claimsDetail: report.claimsDetail, samples: report.samples, headers: report.headers, notes: report.notes || [] });
-      audit(req, user, 'Nạp dữ liệu Ship vào PostgreSQL', (report.ok ? `Đối chiếu KHỚP 100% (${report.tables.orders.pg} đơn · tổng COD ${report.tables.orders.pgCod} · ${report.tables.order_steps.pg} dòng thao tác · ${report.tables.ship_claims.pg} claim · ${report.tables.ship_deliveries.pg} bản ghi giao)` : 'Đối chiếu CÓ LỆCH — xem báo cáo nạp Ship trong Cài đặt') + (importReason ? ` · Lý do: ${importReason}` : ''));
-      return send(res, 200, { ok: true, report });
-    } catch (e) {
-      audit(req, user, 'Nạp dữ liệu Ship vào PostgreSQL', 'Lỗi: ' + String(e.message || '').slice(0, 160));
-      return send(res, 400, { error: e.message });
-    }
+    return adminHandlers.adminApiSettingsDbImportShipPostHandler({ audit, dbConfigured, needAct, nowFull, pgImportShip, pinMatches, readBody, send, setSettingJson, shipPgActive }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/db-source-ship' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    return send(res, 410, { error: 'Ship lưu trực tiếp trên app, không chuyển nguồn Neon nữa.', code: 'SHIP_APP_LOCAL' });
-    const b = await readBody(req);
-    const target = String(b.source || '').trim();
-    if (!['sheet', 'pg'].includes(target)) return send(res, 400, { error: 'Nguồn không hợp lệ (chỉ sheet / pg).' });
-    if (target === 'pg') {
-      if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình biến Neon bộ phận — chưa chuyển sang PostgreSQL được, giữ cầu tạm Sheets.' });
-      const chk = await dbCheckConnection();
-      if (!chk.ok) return send(res, 400, { error: 'Kết nối PostgreSQL đang lỗi: ' + String(chk.error || 'không rõ') + ' — chưa chuyển nguồn.' });
-      await dbEnsureShipSchema();
-      const n = Number((await dbQuery('SELECT (SELECT COUNT(*) FROM orders) + (SELECT COUNT(*) FROM order_steps) + (SELECT COUNT(*) FROM ship_claims) + (SELECT COUNT(*) FROM ship_deliveries) AS c')).rows[0].c);
-      if (!(n > 0)) return send(res, 400, { error: 'PostgreSQL chưa có dữ liệu Ship — hãy bấm "Nạp dữ liệu Ship từ Sheet" và đối chiếu khớp trước khi chuyển nguồn.' });
-    }
-    await setSetting('data_source_ship', target);
-    if (target === 'pg') { try { await loadShipPgMirrors(); } catch (e) { console.error('Nạp gương Ship sau khi lật nguồn lỗi:', e.message); } }
-    audit(req, user, 'Chuyển nguồn dữ liệu module Ship', target === 'pg' ? 'Sang PostgreSQL (Neon)' : 'Về Google Sheet (DATA SHIP + settings)');
-    return send(res, 200, { ok: true, source: target });
+    return adminHandlers.adminApiSettingsDbSourceShipPostHandler({ audit, dbCheckConnection, dbConfigured, dbEnsureShipSchema, dbQuery, loadShipPgMirrors, needAct, readBody, send, setSetting }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/db-write-lock-ship' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const b = await readBody(req);
-    const locked = !!b.locked;
-    await setSettingJson('ship_write_lock', locked);
-    audit(req, user, locked ? 'Bật khoá ghi module Ship' : 'Tắt khoá ghi module Ship', locked ? 'Mọi thao tác ghi của luồng đơn/ship tạm dừng (bảo trì/cắt chuyển)' : 'Module Ship ghi bình thường trở lại');
-    return send(res, 200, { ok: true, writeLock: locked });
+    return adminHandlers.adminApiSettingsDbWriteLockShipPostHandler({ audit, needAct, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   /* .91 (Module 3): NẠP toàn bộ Sale — 5 tab DATA SALE VITOT đọc trực
      tiếp + 4 khoá settings — vào 9 bảng PostgreSQL, đối chiếu chéo với
@@ -35221,65 +26970,18 @@ async function adminRevFlows(tk) {
      tháng. Đang chạy nguồn pg mà nạp lại = mức PHÁ HUỶ (chuẩn .88):
      bắt buộc lý do + nhập lại PIN Admin, chặn cũng ghi nhật ký. */
   if (p === '/api/settings/db-import-sale' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình biến Neon bộ phận trên Render → Environment — bộ phận giữ cầu tạm Sheets.' });
-    const bImp = await readBody(req);
-    let importReason = '';
-    if (salePgActive()) {
-      importReason = String(bImp.reason || '').trim();
-      if (!importReason) {
-        audit(req, user, 'Nạp dữ liệu Sale vào PostgreSQL', 'Bị chặn: đang ở nguồn PostgreSQL nhưng không nhập lý do nạp lại');
-        return send(res, 400, { error: 'Module Sale đang chạy trên PostgreSQL — nạp lại sẽ ghi đè dữ liệu đang làm việc nên bắt buộc nhập lý do.' });
-      }
-      if (!(await pinMatches(user.pin, bImp.pin))) {
-        audit(req, user, 'Nạp dữ liệu Sale vào PostgreSQL', 'Bị chặn: nhập lại PIN không đúng');
-        return send(res, 400, { error: 'PIN nhập lại không đúng với tài khoản đang đăng nhập — nạp lại đã bị chặn.' });
-      }
-    }
-    try {
-      const report = await pgImportSale();
-      await setSettingJson('db_import_sale', { at: nowFull(), by: user.name, ok: report.ok, tables: report.tables, settings: report.settings, mirror: report.mirror, kpiSpotCheck: report.kpiSpotCheck, headers: report.headers, notes: report.notes || [] });
-      const t = report.tables || {};
-      const cnt = k => (t[k] && t[k].pg != null ? t[k].pg : 0);
-      audit(req, user, 'Nạp dữ liệu Sale vào PostgreSQL', (report.ok ? `Đối chiếu KHỚP 100% (${cnt('reports')} báo cáo ngày · ${cnt('errors')} bản ghi lỗi · ${cnt('kpiPlan')} dòng kế hoạch KPI · ${cnt('oldCust')} ngày KH cũ team)` : 'Đối chiếu CÓ LỆCH / có tab bị dừng — xem báo cáo nạp Sale trong Cài đặt') + (importReason ? ` · Lý do: ${importReason}` : ''));
-      return send(res, 200, { ok: true, report });
-    } catch (e) {
-      audit(req, user, 'Nạp dữ liệu Sale vào PostgreSQL', 'Lỗi: ' + String(e.message || '').slice(0, 160));
-      return send(res, 400, { error: e.message });
-    }
+    return adminHandlers.adminApiSettingsDbImportSalePostHandler({ audit, dbConfigured, needAct, nowFull, pgImportSale, pinMatches, readBody, salePgActive, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   /* .91 (Module 3): lật công tắc nguồn Sale giữa Sheet và PostgreSQL.
      Sang pg đòi: đã cấu hình + kết nối OK + schema có + ĐÃ CÓ dữ liệu
      (đếm 9 bảng > 0) — cùng khuôn Kho/Ship. */
   if (p === '/api/settings/db-source-sale' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const b = await readBody(req);
-    const target = String(b.source || '').trim();
-    if (!['sheet', 'pg'].includes(target)) return send(res, 400, { error: 'Nguồn không hợp lệ (chỉ sheet / pg).' });
-    if (target === 'pg') {
-      if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình biến Neon bộ phận — chưa chuyển sang PostgreSQL được, giữ cầu tạm Sheets.' });
-      const chk = await dbCheckConnection();
-      if (!chk.ok) return send(res, 400, { error: 'Kết nối PostgreSQL đang lỗi: ' + String(chk.error || 'không rõ') + ' — chưa chuyển nguồn.' });
-      await dbEnsureSaleSchema();
-      const c = await salePgCounts();
-      const n = Object.values(c).reduce((a, v) => a + (Number(v) || 0), 0);
-      if (!(n > 0)) return send(res, 400, { error: 'PostgreSQL chưa có dữ liệu Sale — hãy bấm "Nạp dữ liệu Sale từ Sheet" và đối chiếu khớp trước khi chuyển nguồn.' });
-    }
-    await setSetting('data_source_sale', target);
-    if (target === 'pg') { try { await loadSaleStoreFromPg(); } catch (e) { console.error('Nạp kho Sale từ PostgreSQL sau khi lật nguồn lỗi:', e.message); } }
-    else { saleStore.mode = null; try { await ensureSaleStore(); } catch (e) { console.error('Khởi tạo lại kho Sale Sheet sau khi lật về sheet lỗi:', e.message); } }
-    audit(req, user, 'Chuyển nguồn dữ liệu module Sale', target === 'pg' ? 'Sang PostgreSQL (Neon)' : 'Về Google Sheet (DATA SALE VITOT + settings)');
-    return send(res, 200, { ok: true, source: target });
+    return adminHandlers.adminApiSettingsDbSourceSalePostHandler({ audit, dbCheckConnection, dbConfigured, dbEnsureSaleSchema, ensureSaleStore, loadSaleStoreFromPg, needAct, readBody, salePgCounts, saleStore, send, setSetting }, { req, res, url, user, method, path: p });
   }
   /* .91 (Module 3): khoá ghi Sale khi cắt chuyển (sale_write_lock) —
      mọi POST /api/sale/* trả 423 trong lúc khoá (guard ở đầu router). */
   if (p === '/api/settings/db-write-lock-sale' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const b = await readBody(req);
-    const locked = !!b.locked;
-    await setSettingJson('sale_write_lock', locked);
-    audit(req, user, locked ? 'Bật khoá ghi module Sale' : 'Tắt khoá ghi module Sale', locked ? 'Mọi thao tác ghi của module Sale tạm dừng (bảo trì/cắt chuyển)' : 'Module Sale ghi bình thường trở lại');
-    return send(res, 200, { ok: true, writeLock: locked });
+    return adminHandlers.adminApiSettingsDbWriteLockSalePostHandler({ audit, needAct, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   /* .95: DỌN KHOÁ GƯƠNG SALE CŨ theo yêu cầu (June xác nhận 04/12 là
      không dùng nữa) — xoá đúng 5 khoá gương khỏi settings qua
@@ -35287,27 +26989,7 @@ async function adminRevFlows(tk) {
      nhập lại PIN của chính mình, chặn cũng ghi nhật ký. Không còn
      khoá nào → 400 rõ ràng. TUYỆT ĐỐI không đụng khoá khác. */
   if (p === '/api/settings/sale-mirror-cleanup' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const b = await readBody(req);
-    const reason = String(b.reason || '').trim();
-    if (!reason) {
-      audit(req, user, 'Dọn khoá gương Sale cũ', 'Bị chặn: không nhập lý do');
-      return send(res, 400, { error: 'Dọn khoá gương là thao tác phá huỷ — bắt buộc nhập lý do.' });
-    }
-    if (!(await pinMatches(user.pin, b.pin))) {
-      audit(req, user, 'Dọn khoá gương Sale cũ', 'Bị chặn: nhập lại PIN không đúng');
-      return send(res, 400, { error: 'PIN nhập lại không đúng với tài khoản đang đăng nhập — dọn khoá gương đã bị chặn.' });
-    }
-    const present = saleMirrorKeysPresent();
-    if (!present.length) return send(res, 400, { error: 'Không còn khoá gương Sale nào trong cài đặt — không có gì để dọn.' });
-    try {
-      for (const k of present) await deleteSetting(k);
-    } catch (e) {
-      audit(req, user, 'Dọn khoá gương Sale cũ', 'Lỗi khi xoá: ' + String(e.message || '').slice(0, 140));
-      return send(res, 400, { error: 'Xoá khoá gương lỗi: ' + e.message });
-    }
-    audit(req, user, 'Dọn khoá gương Sale cũ', `Đã xoá ${present.length} khoá: ${present.join(', ')} · Lý do: ${reason}`);
-    return send(res, 200, { ok: true, removed: present });
+    return adminHandlers.adminApiSettingsSaleMirrorCleanupPostHandler({ audit, deleteSetting, needAct, pinMatches, readBody, saleMirrorKeysPresent, send }, { req, res, url, user, method, path: p });
   }
   /* .92 (Module 4): NẠP toàn bộ Hệ thống — 4 tab HR đọc trực tiếp +
      khoá attendance qua lớp settings — vào 5 bảng PostgreSQL, đối
@@ -35318,83 +27000,20 @@ async function adminRevFlows(tk) {
      (chuẩn .88): bắt buộc lý do + nhập lại PIN Admin, chặn cũng ghi
      nhật ký. Kèm DỌN GƯƠNG SALE khi Sale đã ở pg (đặc tả 3.3). */
   if (p === '/api/settings/db-import-system' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình biến Neon bộ phận trên Render → Environment — bộ phận giữ cầu tạm Sheets.' });
-    const bImp = await readBody(req);
-    let importReason = '';
-    if (systemPgActive()) {
-      importReason = String(bImp.reason || '').trim();
-      if (!importReason) {
-        audit(req, user, 'Nạp dữ liệu Hệ thống vào PostgreSQL', 'Bị chặn: đang ở nguồn PostgreSQL nhưng không nhập lý do nạp lại');
-        return send(res, 400, { error: 'Module Hệ thống đang chạy trên PostgreSQL — nạp lại sẽ ghi đè dữ liệu đang làm việc nên bắt buộc nhập lý do.' });
-      }
-      if (!(await pinMatches(user.pin, bImp.pin))) {
-        audit(req, user, 'Nạp dữ liệu Hệ thống vào PostgreSQL', 'Bị chặn: nhập lại PIN không đúng');
-        return send(res, 400, { error: 'PIN nhập lại không đúng với tài khoản đang đăng nhập — nạp lại đã bị chặn.' });
-      }
-    }
-    try {
-      const report = await pgImportSystem();
-      await setSettingJson('db_import_system', { at: nowFull(), by: user.name, ok: report.ok, staff: report.staff, audit: report.audit, login: report.login, notifications: report.notifications, attendance: report.attendance, mirrorCleanup: report.mirrorCleanup, notes: report.notes || [] });
-      const mc = report.mirrorCleanup || {};
-      audit(req, user, 'Nạp dữ liệu Hệ thống vào PostgreSQL',
-        (report.ok
-          ? `Đối chiếu KHỚP 100% (${report.staff.pg} nhân viên · ${report.audit.pg} dòng nhật ký · ${report.login.pg} dòng đăng nhập · ${report.notifications.pg} thông báo · ${report.attendance.pg} bản ghi điểm danh · tổng giờ làm tháng ${report.attendance.month} toàn team khớp)`
-          : 'Đối chiếu CÓ LỆCH — xem báo cáo nạp Hệ thống trong Cài đặt')
-        + (mc.done ? ` · Đã xoá ${mc.keys.length} khoá gương Sale khỏi settings (${mc.keys.join(', ')})` : '')
-        + (importReason ? ` · Lý do: ${importReason}` : ''));
-      /* Sau nạp: nếu đang ở nguồn pg thì nạp lại nhân sự + thông báo +
-         gương điểm danh từ chính dữ liệu vừa nạp để app dùng ngay. */
-      if (systemPgActive()) {
-        try { await pgLoadStaff(); await loadMessages(); await loadSystemPgMirrors(); }
-        catch (e) { console.error('Nạp lại dữ liệu Hệ thống sau khi nạp (pg) lỗi:', e.message); }
-      }
-      return send(res, 200, { ok: true, report });
-    } catch (e) {
-      audit(req, user, 'Nạp dữ liệu Hệ thống vào PostgreSQL', 'Lỗi: ' + String(e.message || '').slice(0, 160));
-      return send(res, 400, { error: e.message });
-    }
+    return adminHandlers.adminApiSettingsDbImportSystemPostHandler({ audit, dbConfigured, loadMessages, loadSystemPgMirrors, needAct, nowFull, pgImportSystem, pgLoadStaff, pinMatches, readBody, send, setSettingJson, systemPgActive }, { req, res, url, user, method, path: p });
   }
   /* .92 (Module 4): lật công tắc nguồn Hệ thống giữa Sheet và
      PostgreSQL. Sang pg đòi: đã cấu hình + kết nối OK + schema có +
      ĐÃ CÓ dữ liệu nhân sự trong bảng staff — cùng khuôn các module
      trước. Lật xong nạp lại nhân sự/thông báo/điểm danh từ nguồn mới. */
   if (p === '/api/settings/db-source-system' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const b = await readBody(req);
-    const target = String(b.source || '').trim();
-    if (!['sheet', 'pg'].includes(target)) return send(res, 400, { error: 'Nguồn không hợp lệ (chỉ sheet / pg).' });
-    if (target === 'pg') {
-      if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình biến Neon bộ phận — chưa chuyển sang PostgreSQL được, giữ cầu tạm Sheets.' });
-      const chk = await dbCheckConnection();
-      if (!chk.ok) return send(res, 400, { error: 'Kết nối PostgreSQL đang lỗi: ' + String(chk.error || 'không rõ') + ' — chưa chuyển nguồn.' });
-      await dbEnsureSystemSchema();
-      const n = Number((await dbQuery('SELECT COUNT(*) AS c FROM staff')).rows[0].c);
-      if (!(n > 0)) return send(res, 400, { error: 'PostgreSQL chưa có dữ liệu nhân sự — hãy bấm "Nạp dữ liệu Hệ thống từ Sheet" và đối chiếu khớp trước khi chuyển nguồn.' });
-    }
-    await setSetting('data_source_system', target);
-    if (target === 'pg') {
-      try { await pgLoadStaff(); } catch (e) { console.error('Nạp nhân sự từ PostgreSQL sau khi lật nguồn lỗi:', e.message); }
-      try { await loadSystemPgMirrors(); } catch (e) { console.error('Nạp gương điểm danh sau khi lật nguồn Hệ thống lỗi:', e.message); }
-      try { await loadMessages(); } catch (e) { console.error('Nạp thông báo sau khi lật nguồn Hệ thống lỗi:', e.message); }
-    } else {
-      state.attendancePg = null;
-      try { await loadStaff(); } catch (e) { console.error('Nạp lại nhân sự từ Sheet sau khi lật về sheet lỗi:', e.message); }
-      try { await loadMessages(); } catch (e) { console.error('Nạp lại thông báo từ Sheet sau khi lật về sheet lỗi:', e.message); }
-    }
-    audit(req, user, 'Chuyển nguồn dữ liệu module Hệ thống', target === 'pg' ? 'Sang PostgreSQL (Neon)' : 'Về Google Sheet (file HR + settings)');
-    return send(res, 200, { ok: true, source: target });
+    return adminHandlers.adminApiSettingsDbSourceSystemPostHandler({ audit, dbCheckConnection, dbConfigured, dbEnsureSystemSchema, dbQuery, loadMessages, loadStaff, loadSystemPgMirrors, needAct, pgLoadStaff, readBody, send, setSetting, state }, { req, res, url, user, method, path: p });
   }
   /* .92 (Module 4): khoá ghi Hệ thống khi cắt chuyển
      (system_write_lock) — các POST ghi dữ liệu hệ thống trả 423
      trong lúc khoá (guard ở đầu router); đăng nhập vẫn chạy. */
   if (p === '/api/settings/db-write-lock-system' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const b = await readBody(req);
-    const locked = !!b.locked;
-    await setSettingJson('system_write_lock', locked);
-    audit(req, user, locked ? 'Bật khoá ghi module Hệ thống' : 'Tắt khoá ghi module Hệ thống', locked ? 'Mọi thao tác ghi dữ liệu hệ thống tạm dừng (bảo trì/cắt chuyển)' : 'Module Hệ thống ghi bình thường trở lại');
-    return send(res, 200, { ok: true, writeLock: locked });
+    return adminHandlers.adminApiSettingsDbWriteLockSystemPostHandler({ audit, needAct, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   /* ---- .93: XUẤT DỮ LIỆU & SAO LƯU (đặc tả Mục 6 + Mục 8) ----
      Cả 4 endpoint cổng 'settings-connections' như các endpoint db-*.
@@ -35402,272 +27021,37 @@ async function adminRevFlows(tk) {
      lỗi) đều ghi NHAT_KY. File xuất không bao giờ chứa settings /
      phiên / thiết bị / key POS / token / PIN (xem khối EXPORT). */
   if (p === '/api/settings/export-sheet' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const b = await readBody(req);
-    const setKey = String(b.dataset || '').trim();
-    if (!exportSets()[setKey]) return send(res, 400, { error: 'Bộ dữ liệu không hợp lệ (kho / ship / sale / system).' });
-    let range;
-    try { range = parseExportRange(b); } catch (e) { return send(res, 400, { error: e.message }); }
-    const name = `XUAT_${setKey.toUpperCase()}_${range.from}_${range.to}`;
-    try {
-      const tabs = await buildExportTabs(setKey, range);
-      const wb = await createExportWorkbook({ title: name, folderId: '', tabs });
-      const counts = exportCounts(tabs);
-      audit(req, user, 'Xuất Google Sheet', `${exportSets()[setKey].label} · ${range.from} → ${range.to} · ${Object.values(counts).reduce((a, x) => a + x, 0)} dòng · ${wb.link}`);
-      return send(res, 200, { ok: true, fileId: wb.id, link: wb.link, name, counts });
-    } catch (e) {
-      audit(req, user, 'Xuất Google Sheet', `LỖI (${exportSets()[setKey].label} · ${range.from} → ${range.to}): ` + String(e.message || '').slice(0, 160));
-      return send(res, 400, { error: e.message });
-    }
+    return adminHandlers.adminApiSettingsExportSheetPostHandler({ audit, buildExportTabs, createExportWorkbook, exportCounts, exportSets, needAct, parseExportRange, readBody, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/export-csv' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const b = await readBody(req);
-    const setKey = String(b.dataset || '').trim();
-    if (!exportSets()[setKey]) return send(res, 400, { error: 'Bộ dữ liệu không hợp lệ (kho / ship / sale / system).' });
-    let range;
-    try { range = parseExportRange(b); } catch (e) { return send(res, 400, { error: e.message }); }
-    const name = `XUAT_${setKey.toUpperCase()}_${range.from}_${range.to}`;
-    try {
-      const tabs = await buildExportTabs(setKey, range);
-      const counts = exportCounts(tabs);
-      const zip = buildZipBuffer(tabs.map(t => ({ name: t.title + '.csv', buffer: rowsToCsvBuffer(t.rows) })));
-      audit(req, user, 'Tải CSV dữ liệu', `${exportSets()[setKey].label} · ${range.from} → ${range.to} · ${Object.values(counts).reduce((a, x) => a + x, 0)} dòng · gói ${name}.zip (${tabs.length} file CSV)`);
-      res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${name}.zip"`, 'Content-Length': String(zip.length) });
-      return res.end(zip);
-    } catch (e) {
-      audit(req, user, 'Tải CSV dữ liệu', `LỖI (${exportSets()[setKey].label} · ${range.from} → ${range.to}): ` + String(e.message || '').slice(0, 160));
-      return send(res, 400, { error: e.message });
-    }
+    return adminHandlers.adminApiSettingsExportCsvPostHandler({ audit, buildExportTabs, buildZipBuffer, exportCounts, exportSets, needAct, parseExportRange, readBody, rowsToCsvBuffer, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/archive-config' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const b = await readBody(req);
-    const time = normTimeSetting(b.time);
-    if (!time) return send(res, 400, { error: 'Giờ lưu trữ không hợp lệ (cần dạng HH:MM, 00:00–23:59).' });
-    const cfg = { enabled: !!b.enabled, time };
-    await setSettingJson('archive_export', cfg);
-    audit(req, user, 'Cấu hình lưu trữ tự động', cfg.enabled ? `BẬT · mỗi đêm lúc ${cfg.time} (giờ Việt Nam)` : 'Đã TẮT lưu trữ tự động');
-    return send(res, 200, { ok: true, archiveExport: cfg });
+    return adminHandlers.adminApiSettingsArchiveConfigPostHandler({ audit, needAct, normTimeSetting, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/archive-run' && method === 'POST') {
-    if (!needAct(req, res, 'settings-connections')) return;
-    const r = await runArchiveExport('thủ công', user.name);
-    if (!r.ok) return send(res, 400, { error: r.error || 'Lưu trữ thất bại.', archiveLastRun: archiveLastRun() });
-    return send(res, 200, { ok: true, name: r.name, fileId: r.fileId, link: r.link, counts: r.counts, archiveLastRun: archiveLastRun() });
+    return adminHandlers.adminApiSettingsArchiveRunPostHandler({ archiveLastRun, needAct, runArchiveExport, send }, { req, res, url, user, method, path: p });
   }
   
   /* v2.201226.10: hồ sơ cá nhân là cùng dòng staff Neon với Nhân sự.
      Mọi tài khoản chỉ đọc/sửa hồ sơ của chính mình; Admin sửa ở Nhân
      sự hiện ngay tại Cài đặt cá nhân và ngược lại. */
   if (p === '/api/staff/profile' && (method === 'GET' || method === 'POST')) {
-    await refreshHr(false);
-    let me = state.staff.find(s => user.id && String(s.id) === String(user.id))
-      || state.staff.find(s => s.name === user.name && s.dept === user.dept)
-      || state.staff.find(s => s.name === user.name);
-    if (!me) return send(res, 404, { error: 'Chưa thấy hồ sơ nhân sự của tài khoản này.' });
-    const profileOf = s => ({ id:s.id, name:s.name||'', dept:s.dept||'', boPhan:s.boPhan||'',
-      role:s.role||'', phone:String(s.phone||''), dob:String(s.dob||'').slice(0,10),
-      address:String(s.address||''), gmail:String(s.gmail||''),
-      joined:String(s.joined||'').slice(0,10), startDate:String(s.joined||'').slice(0,10) });
-    if (method === 'GET') return send(res, 200, { ok:true, profile:profileOf(me) });
-    const b = await readBody(req);
-    const clean=(v,n)=>String(v==null?'':v).trim().replace(/\s+/g,' ').slice(0,n);
-    /* v2.201226.14: trường KHÔNG gửi (hoặc null) thì giữ nguyên giá trị
-       hiện tại, chỉ ghi trường có mặt; gửi chuỗi rỗng = chủ động xóa
-       trường đó (trừ tên: rỗng thì giữ tên cũ). */
-    const hasField=k=>Object.prototype.hasOwnProperty.call(b,k)&&b[k]!==undefined&&b[k]!==null;
-    const next={name:me.name,phone:String(me.phone||''),dob:String(me.dob||'').slice(0,10),
-      address:String(me.address||''),gmail:String(me.gmail||'')};
-    if(hasField('name')) next.name=clean(b.name,120)||me.name;
-    if(hasField('phone')){
-      const phoneRaw=clean(b.phone,30);
-      const phoneNorm=normalizeStaffPhone(phoneRaw);
-      if(phoneRaw && !phoneNorm.ok) return send(res,400,{error:phoneNorm.error});
-      next.phone=phoneRaw?phoneNorm.phone:'';
-    }
-    if(hasField('dob')){
-      next.dob=clean(b.dob,10);
-      if(next.dob && !/^\d{4}-\d{2}-\d{2}$/.test(next.dob)) return send(res,400,{error:'Ngày sinh chưa đúng.'});
-    }
-    if(hasField('gmail')){
-      next.gmail=clean(b.gmail,120).toLowerCase();
-      if(next.gmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(next.gmail)) return send(res,400,{error:'Gmail chưa đúng dạng.'});
-    }
-    if(hasField('address')) next.address=clean(b.address,240);
-    try{
-      if(systemPgActive()){
-        await dbEnsureSystemSchema();
-        const rows=await dbQuery(`UPDATE staff SET full_name=$1,phone=$2,dob=$3,
-          address=$4,gmail=$5 WHERE legacy_id=$6
-          RETURNING legacy_id,full_name,dept,role,phone,dob,address,gmail,joined`,
-          [next.name,next.phone,next.dob,next.address,next.gmail,me.id]);
-        if(!rows.rows.length) return send(res,404,{error:'Chưa thấy dòng hồ sơ trong Neon để lưu.'});
-        await pgLoadStaff();
-        me=state.staff.find(s=>String(s.id)===String(me.id))||me;
-      }else{
-        Object.assign(me,next);
-      }
-      audit(req,user,'Cập nhật hồ sơ cá nhân',me.name+' · '+me.boPhan);
-      return send(res,200,{ok:true,profile:profileOf(me)});
-    }catch(e){ return send(res,400,{error:e.message}); }
+    return adminHandlers.adminApiStaffProfileHandler({ audit, dbEnsureSystemSchema, dbQuery, normalizeStaffPhone, pgLoadStaff, readBody, refreshHr, send, state, systemPgActive }, { req, res, url, user, method, path: p });
   }
 
   /* v2.201226.14: Admin đăng xuất cưỡng bức một tài khoản theo tên —
      hủy mọi phiên đang mở của người đó (không đánh dấu PIN_RESET). */
   if (p === '/api/staff/force-logout' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req).catch(() => ({}));
-    const name = String((b && b.name) || '').trim();
-    const idIn = String((b && (b.id || b.staffId)) || '').trim();
-    if (!name && !idIn) return send(res, 400, { error: 'Chưa nêu tên nhân viên cần đăng xuất.' });
-    await refreshHr(false);
-    const target = state.staff.find(s => s.active && ((idIn && String(s.id) === idIn) || (name && s.name === name)))
-      || state.staff.find(s => s.active && name && vhLocNormText(s.name) === vhLocNormText(name));
-    if (!target) return send(res, 404, { error: 'Không tìm thấy nhân viên ' + (name || idIn) + '.' });
-    const killed = await killStaffSessions(target.id, false);
-    audit(req, user, 'Đăng xuất cưỡng bức', `${target.name} · hủy ${killed} phiên`);
-    return send(res, 200, { ok: true, name: target.name, killed });
+    return adminHandlers.adminApiStaffForceLogoutPostHandler({ audit, killStaffSessions, needAdmin, readBody, refreshHr, send, state, vhLocNormText }, { req, res, url, user, method, path: p });
   }
 
   /* ---- Nhân sự (Admin) ---- */
   if (p === '/api/staff' && method === 'GET') {
-    const staffReaderAdminRole = user.dept === 'quantri'
-      && /\badmin\b/i.test(vhLocNormText(user.role || ''));
-    if (!(canDo(user, 'settings-staff') || user.dept === 'hcns'
-        || staffReaderAdminRole))
-      return send(res, 403, { error: 'Chỉ HCNS/Admin mới xem danh sách nhân sự.' });
-    await refreshHr(false); // .81: nhân sự làm mới theo TTL 25s
-    if (isAdmin(user) || staffReaderAdminRole) {
-      try { await migratePlainStaffPins({ source: 'admin-mo-nhan-su' }); } catch (e) { console.error('[pin-plain] Migration khi Admin mở Nhân sự lỗi:', e.message); }
-    }
-    /* v98: còn ship thiếu key → thử khôi phục từ nguồn cũ (ghìm 60s,
-       chỉ bù chỗ thiếu) trước khi trả trạng thái Đã cài/Chưa cài. */
-    try { await recoverShipPosKeys('mở danh sách nhân sự', false); } catch (e) { console.error('[ship-pos-key] Khôi phục key khi mở Nhân sự lỗi:', e.message); }
-    /* v96 LUẬT CỨNG: đáp TUYỆT ĐỐI không chứa pin/hash — chỉ pinStatus
-       (Đã đặt/Chưa đặt/PIN tạm chờ/PIN tạm đã dùng/PIN tạm hết hạn) +
-       hạn PIN tạm cho bảng Nhân sự hiển thị trạng thái + nút Cấp PIN
-       tạm. tempPinStatus giữ tương thích bảng THIẾT KẾ .96 đang đọc. */
-    return send(res, 200, { staff: state.staff.map(s => {
-      const st = staffPinStatus(s);
-      const tr = pinTempRecord(s.id);
-      const tempActive = !!(tr && ((tr.status === 'issued' && Number(tr.expiresAt) > Date.now()) || tr.status === 'used'));
-      return { id: s.id, row: s.row, name: s.name, boPhan: s.boPhan, dept: s.dept, role: s.role, pinStatus: st.pinStatus, pinViewable: !!st.pinViewable, pinKind: st.pinKind, tempPinStatus: tempActive ? tr.status : '', tempPinExpiresAt: st.tempPinExpiresAt, phone: String(s.phone || ''), dob: String(s.dob || ''), address: String(s.address || ''), gmail: String(s.gmail || ''), joined: String(s.joined || ''), startDate: String(s.joined || ''), workForm: String(s.workForm || ''), form: String(s.workForm || ''), workTime: String(s.workTime || ''), contractType: String(s.contractType || ''), contractEnd: String(s.contractEnd || ''), doc: String(s.doc || ''), docDue: String(s.docDue || ''), baseSalary: Number(s.baseSalary) || 0, active: s.active, status: String(s.status || (s.active ? 'Đang làm' : 'Nghỉ việc')), deleted: /đã xóa|deleted/i.test(String(s.status || '')), posKey: shipPosPublic(s) };
-    }), source: state.staffSource, departments: departmentNames(),
-      ...((isAdmin(user) || staffReaderAdminRole)
-        ? { pinStorage: pinStorageCounts(), pinPlainMigration: pinPlainMigrationSummary() } : {}) });
+    return adminHandlers.adminApiStaffGetHandler({ canDo, departmentNames, isAdmin, migratePlainStaffPins, pinPlainMigrationSummary, pinStorageCounts, pinTempRecord, recoverShipPosKeys, refreshHr, send, shipPosPublic, staffPinStatus, state, vhLocNormText }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/staff' && method === 'POST') {
-    const staffWriterAdminRole = user.dept === 'quantri'
-      && /\badmin\b/i.test(vhLocNormText(user.role || ''));
-    const staffWriterFull = canAct(user, 'settings-staff')
-      || staffWriterAdminRole;
-    if (!(staffWriterFull || user.dept === 'hcns'))
-      return send(res, 403, { error: 'Chỉ HCNS/Admin mới thêm/sửa nhân sự.' });
-    const b = await readBody(req);
-    const name = String(b.name || '').trim();
-    if (!name) return send(res, 400, { error: 'Chưa nhập họ tên.' });
-    const target = b.id ? state.staff.find(s => s.id === b.id) : null;
-    /* v96: sửa nhân sự KHÔNG gửi pin (thiếu trường hoặc rỗng) = giữ
-       nguyên PIN cũ (kể cả đang chờ PIN tạm); gửi pin mới = kiểm tra
-       rồi băm scrypt; thêm mới bắt buộc PIN 6 số rồi băm. Đáp/audit
-       không bao giờ chứa giá trị PIN. */
-    const pinProvided = String(b.pin == null ? '' : b.pin).trim() !== '';
-    const keepPin = !!(target && !pinProvided);
-    if (!keepPin && !/^\d{6}$/.test(String(b.pin || ''))) return send(res, 400, { error: 'PIN phải gồm đúng 6 chữ số.' });
-    if (!keepPin && isEasyPin6(b.pin)) return send(res, 400, { error: 'PIN quá dễ đoán — hãy chọn dãy số khác (tránh số lặp, dãy tăng/giảm liền).' });
-    /* .32: SĐT hồ sơ — chỉ xử lý khi client GỬI field phone (bản
-       client cũ không gửi thì giữ nguyên số đã lưu, không xoá
-       oan); gửi rỗng = xoá số; sai định dạng → 400. */
-    const hasPhoneField = Object.prototype.hasOwnProperty.call(b, 'phone');
-    const phoneNorm = hasPhoneField ? normalizeStaffPhone(b.phone) : null;
-    if (phoneNorm && !phoneNorm.ok) return send(res, 400, { error: phoneNorm.error });
-    const phone = hasPhoneField ? phoneNorm.phone : String((target && target.phone) || '');
-    /* Gửi lại đúng PIN hiện tại (client cũ điền sẵn) = không đổi PIN,
-       giữ nguyên chuỗi băm + phiên; PIN khác phải không trùng ai
-       (verify băm) rồi mới băm lưu. */
-    const samePin = !!(target && pinProvided && (await pinMatches(target.pin, b.pin)));
-    if (pinProvided && !samePin && (await pinInUse(b.pin, target ? target.id : ''))) return send(res, 400, { error: 'PIN này đã có người dùng.' });
-    const pinChanged = !!(target && pinProvided && !samePin);
-    let storedPin;
-    if (keepPin || samePin) {
-      storedPin = String(target.pin || '');
-      if (storedPin && isPinEncrypted(storedPin)) storedPin = plainPinValue(storedPin) || storedPin; /* v32: PIN mã hóa cũ giải mã chuyển thẳng, không mã hóa/băm lại */
-    } else storedPin = await storePinValue(b.pin);
-    /* .88: Bộ phận phải thuộc danh sách bộ phận động (đã gồm mọi giá trị
-       đang có trong nhân sự nên sửa nhân sự cũ không bao giờ kẹt) — tên
-       ngoài danh sách bị chặn, Admin tạo bộ phận trước ở POST
-       /api/departments. */
-    const boPhan = String(b.boPhan || '').trim();
-    if (!boPhan) return send(res, 400, { error: 'Chưa chọn bộ phận.' });
-    if (!departmentNames().includes(boPhan)) return send(res, 400, { error: `Bộ phận "${boPhan}" chưa có trong danh sách bộ phận — Admin hãy tạo bộ phận này trước (Cài đặt → Nhân sự → Tạo bộ phận).` });
-    if (!staffWriterFull) {
-      const targetDeptKey = target ? target.dept : '';
-      const nextDeptKey = deptOfBoPhan(boPhan).key;
-      if (targetDeptKey === 'admin' || nextDeptKey === 'admin'
-          || isDirector(target || {}) || /giám đốc|giam doc|director|ceo/i
-            .test(String(b.role || '') + ' ' + boPhan))
-        return send(res, 403, { error: 'HCNS không sửa/tạo tài khoản Admin hoặc Giám đốc.' });
-      if (target && pinProvided && !samePin)
-        return send(res, 403, { error: 'HCNS không đổi PIN nhân sự đã có mã đăng nhập.' });
-    }
-    const rowVals = [name, boPhan, String(b.role || ''), storedPin, b.active === false ? 'Nghỉ' : 'Đang làm'];
-    try {
-      /* .92 (Module 4): nguồn Hệ thống 'pg' → nhân sự ghi vào bảng
-         staff trên PostgreSQL: sửa theo legacy_id; thêm mới lấy
-         row_no = max + 1 và legacy_id = 'staff-r<row_no>' (đúng định
-         danh Sheet). Ghi xong nạp lại danh sách từ Postgres. */
-      if (systemPgActive()) {
-        await dbEnsureSystemSchema();
-        if (target) {
-          await dbQuery('UPDATE staff SET full_name = $1, dept = $2, role = $3, pin = $4, status = $5, phone = $6 WHERE legacy_id = $7',
-            [rowVals[0], rowVals[1], rowVals[2], rowVals[3], rowVals[4], phone, target.id]);
-        } else {
-          const mx = await dbQuery('SELECT COALESCE(MAX(row_no), 1) AS m FROM staff');
-          const rowNo = (Number(mx.rows[0].m) || 1) + 1;
-          await dbQuery('INSERT INTO staff (row_no, legacy_id, full_name, dept, role, pin, status, phone) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
-            [rowNo, 'staff-r' + rowNo, rowVals[0], rowVals[1], rowVals[2], rowVals[3], rowVals[4], phone]);
-        }
-        await pgLoadStaff();
-      } else {
-        requireWritable();
-        if (target && target.row) await apiValuesUpdate(connIds().hr, HR_TABS.staff, `A${target.row}`, [rowVals], true);
-        else await apiValuesAppend(connIds().hr, HR_TABS.staff, [rowVals], true);
-        if (WRITABLE) await loadStaff();
-        else { // dry-run / chưa ghi thật: cập nhật bộ nhớ
-          if (target) Object.assign(target, { name, boPhan: rowVals[1], dept: deptOfBoPhan(rowVals[1]).key, role: rowVals[2], pin: rowVals[3], status: rowVals[4], active: b.active !== false });
-          else state.staff.push({ id: 'staff-local-' + Date.now(), row: null, name, boPhan: rowVals[1], dept: deptOfBoPhan(rowVals[1]).key, role: rowVals[2], pin: rowVals[3], phone: '', status: 'Đang làm', active: true });
-        }
-        /* .32: đường Sheet KHÔNG có cột SĐT (tab giữ 5 cột) → sau
-           khi ghi/nạp lại, gán phone vào đúng object nhân sự trong
-           BỘ NHỚ để app dùng ngay trong phiên này (dry-run + Sheet
-           writable đều vậy; production chạy Postgres nên số lưu
-           bền ở cột staff.phone). */
-        const savedStaff = target ? state.staff.find(s => s.id === target.id)
-          : [...state.staff].reverse().find(s => s.name === name && s.boPhan === boPhan);
-        if (savedStaff) savedStaff.phone = phone;
-      }
-      if (pinChanged) {
-        /* Admin đặt PIN mới qua sửa nhân sự: PIN tạm cũ + cờ bắt đổi +
-           mọi phiên của tài khoản mất hiệu lực như cấp PIN tạm. */
-        if (pinTempRecord(target.id)) { const temps = pinTempMap(); delete temps[target.id]; await savePinTempMap(temps); }
-        if (isPinMustChange(target)) await setPinMustChange(target.id, false);
-        await killStaffSessions(target.id, true);
-        pinFails.delete(target.id);
-      }
-      audit(req, user, target ? 'Sửa nhân sự' : 'Thêm nhân sự', `${name} · ${rowVals[1]} · ${rowVals[2]} · ${rowVals[4]}${pinChanged ? ' · đã đổi PIN (không ghi giá trị)' : (!target ? ' · đã đặt PIN (không ghi giá trị)' : '')}`);
-      const savedStaffRow = target
-        ? state.staff.find(s => s.id === target.id)
-        : [...state.staff].reverse().find(s => s.name === name && s.boPhan === boPhan);
-      return send(res, 200, { ok: true, staff: savedStaffRow ? {
-        id: savedStaffRow.id, name: savedStaffRow.name,
-        boPhan: savedStaffRow.boPhan, dept: savedStaffRow.dept,
-        role: savedStaffRow.role, phone: String(savedStaffRow.phone || ''),
-        active: savedStaffRow.active,
-        status: String(savedStaffRow.status || (savedStaffRow.active ? 'Đang làm' : 'Nghỉ việc')),
-        pinStatus: staffPinStatus(savedStaffRow).pinStatus
-      } : null });
-    } catch (e) { return send(res, 400, { error: e.message }); }
+    return adminHandlers.adminApiStaffPostHandler({ HR_TABS, WRITABLE, apiValuesAppend, apiValuesUpdate, audit, canAct, connIds, dbEnsureSystemSchema, dbQuery, departmentNames, deptOfBoPhan, isDirector, isEasyPin6, isPinEncrypted, isPinMustChange, killStaffSessions, loadStaff, normalizeStaffPhone, pgLoadStaff, pinFails, pinInUse, pinMatches, pinTempMap, pinTempRecord, plainPinValue, readBody, requireWritable, savePinTempMap, send, setPinMustChange, staffPinStatus, state, storePinValue, systemPgActive, vhLocNormText }, { req, res, url, user, method, path: p });
   }
 
   /* v47 (June chốt 23/12/2026): nhân viên nghỉ chuyển trạng thái
@@ -35677,168 +27061,27 @@ async function adminRevFlows(tk) {
      chấm công hiện hành (mọi danh sách hiện hành lọc s.active),
      Admin/HCNS vẫn tra cứu hồ sơ. Đường /delete-soft giữ tên cũ. */
   if (p === '/api/staff/delete-soft' && method === 'POST') {
-    const actor = needUser(req, res); if (!actor) return;
-    const actorAdminRole = actor.dept === 'quantri'
-      && /\badmin\b/i.test(vhLocNormText(actor.role || ''));
-    if (!(isAdmin(actor) || actor.dept === 'hcns' || actorAdminRole
-        || canAct(actor, 'settings-staff')))
-      return send(res, 403, { error: 'Chỉ HCNS/Admin mới xóa nhân sự được.' });
-    const b = await readBody(req);
-    if (b.confirm !== true)
-      return send(res, 400, { error: 'Xóa nhân sự cần xác nhận trước.' });
-    await refreshHr('fp');
-    const wantedId = String(b.id || '').trim();
-    const name = String(b.name || '').trim();
-    const boPhan = String(b.boPhan || b.dept || '').trim();
-    let candidates = wantedId
-      ? state.staff.filter(s => s.id === wantedId)
-      : state.staff.filter(s => s.name === name && s.boPhan === boPhan
-          && !/đã xóa|deleted/i.test(String(s.status || '')));
-    if (!wantedId && candidates.length > 1) {
-      const role = String(b.role || '').trim();
-      const phone = String(b.phone || '').trim();
-      const narrowed = candidates.filter(s =>
-        (!role || s.role === role) && (!phone || String(s.phone || '') === phone));
-      if (narrowed.length) candidates = narrowed;
-    }
-    if (candidates.length > 1)
-      return send(res, 409, { error: 'Có ' + candidates.length
-        + ' dòng trùng ' + name + ' · ' + boPhan
-        + ' nhưng chưa xác định đúng mã nguồn. Chưa xóa dòng nào để tránh xóa nhầm.' });
-    const target = candidates[0] || null;
-    if (!target) return send(res, 404, { error: 'Không thấy đúng dòng nhân sự này để xóa.' });
-    if (target.id === actor.id)
-      return send(res, 400, { error: 'Không tự xóa tài khoản đang đăng nhập.' });
-    const reason = String(b.reason || 'Xóa nhân viên').trim().slice(0, 300);
-    try {
-      if (!systemPgActive())
-        return send(res, 503, { error: 'Neon Nhân viên chưa sẵn sàng nên chưa xóa được nhân viên. Thử lại sau ít phút.' });
-      await dbEnsureSystemSchema();
-      /* Xóa liên quan trước, staff sau cùng: lỗi giữa chừng thì hồ sơ
-         còn nguyên để thử lại, không mất người mà phiên còn sống. */
-      const killed = await killStaffSessions(target.id, true);
-      await dbQuery('DELETE FROM sessions WHERE staff_id=$1', [target.id]);
-      const devDel = await dbQuery(
-        'DELETE FROM account_devices WHERE staff_id=$1', [target.id]);
-      if (state.devicesPg && typeof state.devicesPg === 'object')
-        delete state.devicesPg[target.id];
-      const temps = pinTempMap();
-      if (temps[target.id]) { delete temps[target.id]; await savePinTempMap(temps); }
-      await setPinMustChange(target.id, false);
-      const ex = deviceExtras();
-      let exChanged = false;
-      for (const k of ['pending', 'blocked']) {
-        if (Array.isArray(ex[k]) && ex[k].some(x => x && x.staffId === target.id)) {
-          ex[k] = ex[k].filter(x => !(x && x.staffId === target.id)); exChanged = true;
-        }
-      }
-      if (exChanged) await saveDeviceExtras(ex);
-      const del = await dbQuery(
-        `UPDATE staff SET status='Đã nghỉ', pin=''
-         WHERE legacy_id=$1 RETURNING legacy_id`,
-        [target.id]);
-      if (!del.rows.length)
-        return send(res, 404, { error: 'Không còn dòng nhân sự này trong Neon Nhân viên.' });
-      pinFails.delete(target.id);
-      await pgLoadStaff();
-      audit(req, actor, 'Nhân viên Đã nghỉ',
-        `${target.name} · ${target.boPhan} · ${reason} · chuyển Đã nghỉ, giữ hồ sơ/lịch sử công/lương/nhật ký, đã xóa tài khoản/phiên/thiết bị/PIN tạm`);
-      const remainingDuplicates = state.staff.filter(s =>
-        s.id !== target.id && s.name === target.name
-        && s.boPhan === target.boPhan
-        && !/đã xóa|deleted/i.test(String(s.status || ''))).length;
-      return send(res, 200, { ok:true, resigned:true, hardDeleted:false, softDeleted:true, status:'Đã nghỉ',
-        id:target.id, name:target.name, boPhan:target.boPhan,
-        killedSessions:killed,
-        deletedDevices:Number(devDel.rowCount) || 0,
-        remainingDuplicates });
-    } catch (e) { return send(res, 400, { error: e.message }); }
+    return adminHandlers.adminApiStaffDeleteSoftPostHandler({ audit, canAct, dbEnsureSystemSchema, dbQuery, deviceExtras, isAdmin, killStaffSessions, needUser, pgLoadStaff, pinFails, pinTempMap, readBody, refreshHr, saveDeviceExtras, savePinTempMap, send, setPinMustChange, state, systemPgActive, vhLocNormText }, { req, res, url, user, method, path: p });
   }
 
   /* ---- v3.65: HÀNG CHỜ QUÊN PIN + CẤP PIN TẠM — CHỈ ADMIN ---- */
   if (p === '/api/staff/pin-reset-requests' && method === 'GET') {
-    if (!needAdmin(req, res)) return;
-    /* Admin mở Bảo mật: giải mã nốt PIN hai chiều còn sót (idempotent)
-       rồi trả SỐ LƯỢNG theo dạng lưu + tóm tắt trước/sau, không giá trị. */
-    try { await migratePlainStaffPins({ source: 'admin-mo-bao-mat' }); } catch (e) { console.error('[pin-plain] Migration khi Admin mở Bảo mật lỗi:', e.message); }
-    const reqs = pinResetRequests().slice().sort((a, b) => Number(b.requestedAtMs || 0) - Number(a.requestedAtMs || 0));
-    return send(res, 200, { ok: true, requests: reqs.slice(0, 100),
-      pinStorage: pinStorageCounts(), pinPlainMigration: pinPlainMigrationSummary(),
-      pinHealth: await pinHealthReport() });
+    return adminHandlers.adminApiStaffPinResetRequestsGetHandler({ migratePlainStaffPins, needAdmin, pinHealthReport, pinPlainMigrationSummary, pinResetRequests, pinStorageCounts, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/staff/pin-reset-requests/approve' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    const item = pinResetRequests().find(r => r.id === String(b.id || ''));
-    if (!item || item.status !== 'pending') return send(res, 404, { error: 'Yêu cầu không còn chờ duyệt.' });
-    const target = state.staff.find(s => s.id === item.staffId && s.active);
-    if (!target) return send(res, 404, { error: 'Nhân viên không còn hoạt động.' });
-    try {
-      const issued = await issueTempPin(user, target, req, item.id);
-      return send(res, 200, { ok: true, pin: issued.pin, name: target.name, expiresAt: issued.expiresAt });
-    } catch (e) { return send(res, 400, { error: e.message }); }
+    return adminHandlers.adminApiStaffPinResetRequestsApprovePostHandler({ issueTempPin, needAdmin, pinResetRequests, readBody, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/staff/pin-reset-requests/reject' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    const reason = String(b.reason || '').trim();
-    if (!reason) return send(res, 400, { error: 'Hãy nhập lý do từ chối.' });
-    const reqs = pinResetRequests();
-    const item = reqs.find(r => r.id === String(b.id || ''));
-    if (!item || item.status !== 'pending') return send(res, 404, { error: 'Yêu cầu không còn chờ duyệt.' });
-    item.status = 'rejected'; item.decidedBy = user.name; item.decidedAt = nowText(); item.reason = reason.slice(0, 300);
-    await savePinResetRequests(reqs);
-    recordAudit(user.name, 'Từ chối yêu cầu cấp lại PIN', `Đã từ chối yêu cầu của ${item.name} (${item.boPhan}) — lý do: ${item.reason}`, clientIp(req));
-    return send(res, 200, { ok: true });
+    return adminHandlers.adminApiStaffPinResetRequestsRejectPostHandler({ clientIp, needAdmin, nowText, pinResetRequests, readBody, recordAudit, savePinResetRequests, send }, { req, res, url, user, method, path: p });
   }
   /* v105: Admin xem lại PIN nhân viên — chỉ Admin tuyệt đối (Giám đốc/
      nhân viên thường bị needAdmin chặn), audit ai
      xem PIN ai lúc nào không giá trị. PIN băm v96 không xem lại được. */
   if (p === '/api/staff/pin/reveal' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    let target = state.staff.find(s => s.id === String(b.id || ''));
-    if (!target && b.name) {
-      /* v44: dòng giao diện thiếu legacy_id vẫn tra đúng người theo
-         tên+bộ phận; chưa thấy thì nạp lại nhân sự (người vừa tạo
-         trực tiếp Neon) rồi tra lần nữa. */
-      const normName = v => String(v || '').toLowerCase().normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]/g, '');
-      const findByName = () => {
-        const byName = state.staff.filter(s => normName(s.name) === normName(b.name));
-        const byDept = byName.filter(s => !b.dept || s.dept === String(b.dept)
-          || deptOfBoPhan(s.boPhan).key === String(b.dept)
-          || normName(s.boPhan) === normName(b.dept));
-        return byDept.length === 1 ? byDept[0] : (byName.length === 1 ? byName[0] : null);
-      };
-      target = findByName();
-      if (!target) { try { await refreshHr('fp'); } catch {} target = findByName(); }
-    }
-    if (!target) return send(res, 404, { error: 'Không tìm thấy tài khoản đăng nhập của nhân viên này. Lưu lại nhân sự để hệ thống tự cấp mã đăng nhập.' });
-    /* June chốt 17/12/2026: modal PIN nhân viên bỏ ô PIN Admin; vẫn chỉ Admin tuyệt đối + audit, không log giá trị PIN. */
-    const st = staffPinStatus(target);
-    let pin = '', kind = st.pinKind;
-    if (kind === 'temp') pin = tempPlainPinValue(pinTempRecord(target.id));
-    else if (kind === 'main') {
-      pin = plainPinValue(target.pin);
-      if (pin && isPinEncrypted(target.pin)) { target.pin = pin; persistStaffPin(target).catch(() => {}); }
-    }
-    if (!pin) {
-      recordAudit(user.name, 'Xem PIN nhân viên', `PIN của ${target.name} (${target.boPhan}) chưa xem lại được (${st.pinStatus})`, clientIp(req));
-      return send(res, 409, { error: 'PIN cũ dạng băm một chiều không xem lại được. Nhân viên đăng nhập một lần hoặc Admin đặt PIN mới, từ đó lưu thẳng xem lại được.', pinStatus: st.pinStatus, pinViewable: false });
-    }
-    recordAudit(user.name, 'Xem PIN nhân viên', `Đã xem ${kind === 'temp' ? 'PIN tạm' : 'PIN'} của ${target.name} (${target.boPhan})`, clientIp(req));
-    return send(res, 200, { ok: true, pin, kind, pinStatus: st.pinStatus, expiresAt: st.tempPinExpiresAt || 0, hideAfterSeconds: 10 });
+    return adminHandlers.adminApiStaffPinRevealPostHandler({ clientIp, deptOfBoPhan, isPinEncrypted, needAdmin, persistStaffPin, pinTempRecord, plainPinValue, readBody, recordAudit, refreshHr, send, staffPinStatus, state, tempPlainPinValue }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/staff/temp-pin' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    const target = state.staff.find(s => s.id === String(b.id || ''));
-    if (!target) return send(res, 404, { error: 'Không tìm thấy nhân viên.' });
-    try {
-      const issued = await issueTempPin(user, target, req, '');
-      return send(res, 200, { ok: true, pin: issued.pin, name: target.name, expiresAt: issued.expiresAt });
-    } catch (e) { return send(res, 400, { error: e.message }); }
+    return adminHandlers.adminApiStaffTempPinPostHandler({ issueTempPin, needAdmin, readBody, send, state }, { req, res, url, user, method, path: p });
   }
 
   /* ---- ĐẶT LẠI PIN NHÂN VIÊN (.40 Đ4 + v96) — CHỈ ADMIN TUYỆT ĐỐI.
@@ -35848,32 +27091,14 @@ async function adminRevFlows(tk) {
      mới. Audit ghi ai cấp cho ai lúc nào, không giá trị. Admin không
      tự đặt lại chính mình. ---- */
   if (p === '/api/staff/reset-pin' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    const target = state.staff.find(s => s.id === String(b.id || ''));
-    if (!target) return send(res, 404, { error: 'Không tìm thấy nhân viên.' });
-    if (target.id === user.id) return send(res, 400, { error: 'Admin tự đổi mật khẩu của mình ở Cài đặt cá nhân — không dùng nút đặt lại cho chính mình.' });
-    try {
-      const issued = await issueTempPin(user, target, req, '', 'Đặt lại PIN nhân viên (cấp PIN tạm)');
-      return send(res, 200, { ok: true, pin: issued.pin, name: target.name, expiresAt: issued.expiresAt, tempPin: true });
-    } catch (e) { return send(res, 400, { error: e.message }); }
+    return adminHandlers.adminApiStaffResetPinPostHandler({ issueTempPin, needAdmin, readBody, send, state }, { req, res, url, user, method, path: p });
   }
 
   if (p === '/api/staff/pin-bulk-reset' && method === 'GET') {
-    if (!needAdmin(req, res)) return;
-    const done = pinBulkResetDone();
-    return send(res, 200, { ok: true, done: !!done, count: done ? done.count : 0, at: done ? done.at : '', targets: done ? 0 : pinBulkResetTargets(user).length });
+    return adminHandlers.adminApiStaffPinBulkResetGetHandler({ needAdmin, pinBulkResetDone, pinBulkResetTargets, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/staff/pin-bulk-reset' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    if (String(b.confirm || '') !== PIN_BULK_RESET_CONFIRM) return send(res, 400, { error: 'Chưa xác nhận reset PIN loạt.' });
-    /* June chốt 17/12/2026: bỏ nhập lại PIN Admin khi reset PIN nhân viên; vẫn chỉ Admin tuyệt đối + tick xác nhận + audit, không log giá trị PIN. */
-    try {
-      const r = await activatePinBulkReset(user, req);
-      res.setHeader('Cache-Control', 'no-store');
-      return send(res, 200, { ok: true, count: r.table.length, killed: r.killed, table: r.table });
-    } catch (e) { return send(res, e.status || 500, { error: e.message }); }
+    return adminHandlers.adminApiStaffPinBulkResetPostHandler({ PIN_BULK_RESET_CONFIRM, activatePinBulkReset, needAdmin, readBody, send }, { req, res, url, user, method, path: p });
   }
 
   /* ---- Tạo bộ phận mới (.88, June chốt 03/12 23:49) — CHỈ ADMIN.
@@ -35884,16 +27109,7 @@ async function adminRevFlows(tk) {
      để thứ tự + tên tự tạo sống qua mọi lần khởi động lại; departmentNames()
      vẫn hợp nhất thêm mọi Bộ phận đang có trong nhân sự. ---- */
   if (p === '/api/departments' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    const name = String(b.name || '').trim().replace(/\s+/g, ' ');
-    if (!name) return send(res, 400, { error: 'Chưa nhập tên bộ phận.' });
-    if (name.length > 60) return send(res, 400, { error: 'Tên bộ phận quá dài (tối đa 60 ký tự).' });
-    const cur = departmentNames();
-    if (cur.some(x => x.toLowerCase() === name.toLowerCase())) return send(res, 400, { error: `Bộ phận "${name}" đã tồn tại.` });
-    await setSettingJson('departments', [...cur, name]);
-    audit(req, user, 'Tạo bộ phận mới', name);
-    return send(res, 200, { ok: true, departments: departmentNames() });
+    return adminHandlers.adminApiDepartmentsPostHandler({ audit, departmentNames, needAdmin, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
   }
 
   /* ---- Phân quyền — CHỈ ADMIN TUYỆT ĐỐI (.60, June chốt cứng 02/12):
@@ -35902,107 +27118,17 @@ async function adminRevFlows(tk) {
      nên không ai cấp được quyền vào đây cho người khác — tránh leo thang
      quyền. Đây là ngoại lệ cứng duy nhất của đợt phân quyền chi tiết. ---- */
   if (p === '/api/permissions' && method === 'GET') {
-    if (!needAdmin(req, res)) return;
-    /* v162: giao diện mới chỉ cần ngoại lệ quyền để suy mức
-       Quản lí/Nhân viên; danh mục tính năng tĩnh đã ở bootstrap. */
-    if (url.searchParams.get('compact') === '1')
-      return send(res, 200, { exceptions: permExceptions() });
-    return send(res, 200, { features: FEATURES, extraPerms: EXTRA_PERMS, deptFeatures: DEPT_FEATURES, grants: grants(), deptGrants: deptGrants(), deptStandard: deptStandardPerms(), exceptions: permExceptions(), departments: departmentNames(), effective: effectivePerms(), staff: state.staff.filter(s => s.active).map(s => ({ id: s.id, name: s.name, boPhan: s.boPhan, dept: s.dept })) });
+    return adminHandlers.adminApiPermissionsGetHandler({ DEPT_FEATURES, EXTRA_PERMS, FEATURES, departmentNames, deptGrants, deptStandardPerms, effectivePerms, grants, needAdmin, permExceptions, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/permissions' && method === 'POST') {
-    if (!needAdmin(req, res)) return;
-    const b = await readBody(req);
-    const staffId = String(b.staffId || '');
-    const feature = String(b.feature || '');
-    const stPerm = state.staff.find(s => s.id === staffId);
-    /* .93: chuẩn quyền THEO BỘ PHẬN — tick một lần áp cả bộ phận;
-       nhân viên mới tự nhận chuẩn; ngoại lệ cá nhân vẫn thắng chuẩn. */
-    if (b.scope === 'dept') {
-      const boPhan = String(b.boPhan || '').trim();
-      if (!departmentNames().includes(boPhan)) return send(res, 400, { error: 'Bộ phận không hợp lệ.' });
-      if (deptOfBoPhan(boPhan).key === 'admin') return send(res, 400, { error: 'Bộ phận Admin giữ toàn quyền, không chỉnh chuẩn được.' });
-      const dg = deptGrants();
-      if (!dg[boPhan]) dg[boPhan] = {};
-      if (feature === MSG_SEND_KEY) {
-        dg[boPhan][MSG_SEND_KEY] = !!b.view;
-        await setSettingJson('perm_dept_grants', dg);
-        audit(req, user, 'Phân quyền bộ phận', `${boPhan} · Gửi thông báo / tin nhắn · ${b.view ? 'Bật' : 'Tắt'}`);
-        return send(res, 200, { ok: true, grants: grants(), deptGrants: dg, deptStandard: deptStandardPerms(), exceptions: permExceptions(), effective: effectivePerms() });
-      }
-      if (!FEATURES.some(f => f.key === feature)) {
-        if (REMOVED_FEATURE_KEYS.includes(feature)) return send(res, 200, { ok: true, ignored: true, grants: grants(), deptGrants: dg, deptStandard: deptStandardPerms(), exceptions: permExceptions(), effective: effectivePerms() });
-        return send(res, 400, { error: 'Chức năng không hợp lệ.' });
-      }
-      const dkind = b.kind === 'act' ? 'a' : 'v';
-      const don = b.on !== undefined ? !!b.on : !!b.view;
-      const dcur = normalizeGrantRaw(dg[boPhan][feature]);
-      dcur[dkind] = don;
-      dg[boPhan][feature] = dcur;
-      await setSettingJson('perm_dept_grants', dg);
-      audit(req, user, 'Phân quyền bộ phận', `${boPhan} · ${feature} · ${dkind === 'a' ? 'Thao tác' : 'Xem'} · ${don ? 'Bật' : 'Tắt'}`);
-      return send(res, 200, { ok: true, grants: grants(), deptGrants: dg, deptStandard: deptStandardPerms(), exceptions: permExceptions(), effective: effectivePerms() });
-    }
-    /* .93: đưa một nhân viên về chuẩn bộ phận — xóa ngoại lệ cá nhân
-       (toàn bộ, hoặc một tính năng khi gửi kèm feature). */
-    if (b.scope === 'reset-staff') {
-      if (!stPerm) return send(res, 400, { error: 'Không tìm thấy nhân viên.' });
-      const g2 = grants();
-      if (feature) { if (g2[staffId]) delete g2[staffId][feature]; }
-      else delete g2[staffId];
-      await setSettingJson('perm_grants', g2);
-      audit(req, user, 'Phân quyền', `${stPerm.name} · đưa về chuẩn bộ phận ${stPerm.boPhan}${feature ? ' · ' + feature : ''}`);
-      return send(res, 200, { ok: true, grants: g2, deptGrants: deptGrants(), deptStandard: deptStandardPerms(), exceptions: permExceptions(), effective: effectivePerms() });
-    }
-    const g = grants();
-    if (!g[staffId]) g[staffId] = {};
-    /* Quyền riêng 'msg-send' (v1.291126.26): giữ nguyên bật/tắt boolean. */
-    if (feature === MSG_SEND_KEY) {
-      g[staffId][MSG_SEND_KEY] = !!b.view;
-      await setSettingJson('perm_grants', g);
-      audit(req, user, 'Phân quyền', `${stPerm ? stPerm.name : staffId} · Gửi thông báo / tin nhắn · ${b.view ? 'Bật' : 'Tắt'}`);
-      return send(res, 200, { ok: true, grants: g, deptGrants: deptGrants(), deptStandard: deptStandardPerms(), exceptions: permExceptions(), effective: effectivePerms() });
-    }
-    /* Quyền theo chức năng (v1.291126.27): 2 chiều độc lập — kind 'view' ghi
-       vào v, kind 'act' ghi vào a của mục grant dạng object { v, a }; giá trị
-       là ghi đè tường minh (true = cấp, false = thu hồi, kể cả mặc định bộ
-       phận). Thiếu kind → hiểu là 'view' (tương thích lệnh gọi cũ), thiếu
-       on → lấy theo trường view cũ. */
-    /* .54: key đã loại bỏ (REMOVED_FEATURE_KEYS) mà client cũ còn gửi lên
-       → bỏ qua an toàn: trả 200, KHÔNG ghi grant, KHÔNG cấp quyền lạ.
-       Key lạ khác vẫn 400 như cũ. */
-    if (!FEATURES.some(f => f.key === feature)) {
-      if (REMOVED_FEATURE_KEYS.includes(feature)) return send(res, 200, { ok: true, ignored: true, grants: g, deptGrants: deptGrants(), deptStandard: deptStandardPerms(), exceptions: permExceptions(), effective: effectivePerms() });
-      return send(res, 400, { error: 'Chức năng không hợp lệ.' });
-    }
-    const kind = b.kind === 'act' ? 'a' : 'v';
-    const on = b.on !== undefined ? !!b.on : !!b.view;
-    const cur = normalizeGrantRaw(g[staffId][feature]);
-    cur[kind] = on;
-    g[staffId][feature] = cur;
-    await setSettingJson('perm_grants', g);
-    audit(req, user, 'Phân quyền', `${stPerm ? stPerm.name : staffId} · ${feature} · ${kind === 'a' ? 'Thao tác' : 'Xem'} · ${on ? 'Bật' : 'Tắt'}`);
-    return send(res, 200, { ok: true, grants: g, deptGrants: deptGrants(), deptStandard: deptStandardPerms(), exceptions: permExceptions(), effective: effectivePerms() });
+    return adminHandlers.adminApiPermissionsPostHandler({ FEATURES, MSG_SEND_KEY, REMOVED_FEATURE_KEYS, audit, departmentNames, deptGrants, deptOfBoPhan, deptStandardPerms, effectivePerms, grants, needAdmin, normalizeGrantRaw, permExceptions, readBody, send, setSettingJson, state }, { req, res, url, user, method, path: p });
   }
 
   /* ---- Theo dõi thao tác (Admin) — đọc tab NHAT_KY ----
      Endpoint /api/admin/login-history cũ đã gỡ ở v1.291126.5: không màn hình nào
      gọi nó, và màn hình Theo dõi thao tác mới bao quát cả đăng nhập (kèm IP + vị trí). */
   if (p === '/api/audit' && method === 'GET') {
-    if (!needFeature(req, res, 'settings-audit')) return; // chưa cấp quyền Theo dõi thao tác: 403, không trả dữ liệu gì
-    const fromRaw = String(url.searchParams.get('from') || '').trim();
-    const toRaw = String(url.searchParams.get('to') || '').trim();
-    const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
-    let fromKey = fromRaw ? auditTimeKey(fromRaw) : '';
-    if (/^\d{4}-\d{2}-\d{2}$/.test(fromRaw)) fromKey = fromRaw + ' 00:00:00';
-    let toKey = toRaw ? auditTimeKey(toRaw) : '';
-    if (/^\d{4}-\d{2}-\d{2}$/.test(toRaw)) toKey = toRaw + ' 23:59:59'; // chọn ngày → tính hết ngày đó
-    /* v2.221226.5: lọc/đếm/giới hạn 300 ngay SQL, không kéo toàn audit_log. */
-    const auditOpts = { fromKey, toKey, q, limit: 300 };
-    const [rows, total] = await Promise.all([
-      loadAuditRows(auditOpts),
-      loadAuditRows({ ...auditOpts, countOnly: true })
-    ]);
-    return send(res, 200, { rows, total, truncated: total > 300 });
+    return quantriHandlers.quantriApiAuditGetHandler({ auditTimeKey, loadAuditRows, needFeature, send }, { req, res, url, user, method, path: p });
   }
 
   return send(res, 404, { error: 'Không tìm thấy API.' });
