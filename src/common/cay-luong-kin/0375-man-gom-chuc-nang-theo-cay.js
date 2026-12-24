@@ -381,6 +381,16 @@ document.addEventListener("change",function(e){
   state.shipMon.ship=e.target.value;
   renderPreservingScroll();
 });
+/* June 24/12/2026: mục Vận đơn trong Admin là đúng một trang
+   giám sát (5 ô POS + bảng Ship + bảng ĐVVC), không qua hub
+   KPI/việc/bàn giao cũ rồi mới bấm vào màn con. vh-ship là
+   alias đường dẫn cũ của cùng trang. Không đổi handler/logic
+   Ship, Vận đơn hay Thu ngân. */
+["vh-van-don","vh-ship"].forEach(function(id){
+  if(S["admin:"+id]) S["admin:"+id]=Object.assign({},
+    S["admin:"+id],{sub:"",custom:"shipMonitor",
+      adminView:true,hideHead:true});
+});
 /* Hub Admin từng bộ phận: 5 số chính, việc cần làm, bàn giao,
    ngoại lệ của chính bộ phận đó phía trên danh sách chức năng;
    nút mở đúng màn của bộ phận (đóng vai bộ phận đó) */
