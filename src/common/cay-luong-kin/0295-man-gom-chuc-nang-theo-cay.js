@@ -30,12 +30,17 @@ var TREE_HUBS={
   "vh-kho":{title:"Kho",icon:"box",tone:"teal",
     items:[["kho-so","Kho","box"],
       ["de-xuat-nhap","Đề xuất nhập","in"]]},
+  /* Vận đơn + Ship gộp một mục trong Admin (June chốt
+     24/12/2026): tổng quan Ship, đơn Vận đơn gán/tên người
+     gán, chi tiết trạng thái, vị trí Nhận→Giao và Admin hủy
+     giữ đều trong màn van-don-giam-sat. vh-ship chỉ còn là
+     alias đường dẫn cũ, không hiện ở sidebar Admin. */
   "vh-van-don":{title:"Vận đơn",icon:"route",tone:"blue",
-    items:[["van-don-giam-sat","Giám sát đơn","route"],
-      ["doi-soat-dvvc","Đối soát đối tác","truck"]]},
-  "vh-ship":{title:"Ship",icon:"truck",tone:"blue",
-    items:[["van-don-giam-sat","Giám sát ship","route"],
-      ["doi-soat-dvvc","Đối soát COD · Phí ship","wallet"]]},
+    items:[["van-don-giam-sat","Tổng quan Ship · Giám sát đơn","route"],
+      ["doi-soat-dvvc","Đối soát đối tác · COD · Phí ship","wallet"]]},
+  "vh-ship":{title:"Vận đơn",icon:"route",tone:"blue",
+    items:[["van-don-giam-sat","Tổng quan Ship · Giám sát đơn","route"],
+      ["doi-soat-dvvc","Đối soát đối tác · COD · Phí ship","wallet"]]},
   "hcns-nhan-su":{title:"Nhân sự",icon:"users",tone:"purple",
     items:[["nhan-su","Nhân sự","users"],
       ["nhan-vien-dang-lam","Nhân viên đang làm","users"],

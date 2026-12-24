@@ -68,7 +68,7 @@
       "kiem-soat-ngoai-le","phe-duyet"]],
     ["Kinh doanh","chart",[
       "kd-sale","marketing",["san-tmdt","Shopee"]]],
-    ["Vận hành","truck",["vh-kho","vh-van-don","vh-ship"]],
+    ["Vận hành","truck",["vh-kho","vh-van-don"]],
     ["HCNS","users",["hcns-nhan-su","luong-thuong-phat"]],
     ["Tài chính","wallet",["ke-toan","thu-ngan"]],
     ["Giám sát vận hành","chart",[
@@ -80,7 +80,7 @@
     ["Tiện ích chung","file",[
       "lich-lam-viec","cham-cong-ca-nhan","thong-bao",
       "quy-trinh-quy-dinh","de-xuat","don-tu"]]
-  ],DROP_PERSONAL.concat(["cai-dat-tai-khoan",
+  ],DROP_PERSONAL.concat(["vh-ship","cai-dat-tai-khoan",
     "cai-dat-phan-quyen","cai-dat-bao-mat","cai-dat-ket-noi",
     "cai-dat-nghiep-vu","cai-dat-du-lieu","cai-dat-nhat-ky",
     "cai-dat-giao-dien"]));

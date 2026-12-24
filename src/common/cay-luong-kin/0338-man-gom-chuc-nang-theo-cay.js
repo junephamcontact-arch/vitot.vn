@@ -11,8 +11,7 @@ DEPTS.admin.groups=[
     ["kd-sale","Sale","chart"]],"chart"],
   ["Vận hành",[
     ["vh-kho","Kho","box"],
-    ["vh-van-don","Vận đơn","route"],
-    ["vh-ship","Ship","truck"]],"truck"],
+    ["vh-van-don","Vận đơn","route"]],"truck"],
   ["HCNS",[
     ["hcns-nhan-su","Nhân sự","users"],
     ["lich-lam-viec","Lịch làm việc","cal"],
