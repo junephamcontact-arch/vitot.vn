@@ -15161,12 +15161,17 @@ function shipPoolReader() {
   /* v107 June: Vận đơn đã có Key POS riêng — key Vận đơn là reader
      hồ dùng chung trước key Ship, để Vận đơn thấy đủ đơn 8/9/2 để
      gán trực tiếp; snapshot vẫn một đường dùng chung, không kéo
-     riêng theo người xem. */
+     riêng theo người xem. v109: reader Vận đơn mù/lỗi/rỗng thì
+     thẻ hồ fallback hợp key Ship (fetchShipPoolOrdersCachedStale),
+     không phụ thuộc duy nhất Key Vận đơn nữa. */
   const vandons = (state.staff || []).filter(x => x && x.dept === 'vandon' && x.active);
   for (const x of vandons) {
     const apiKey = shipPosKeyOf(x.id);
     if (apiKey) return { shipId: String(x.id), shipName: String(x.name || ''), apiKey, source: 'vandon' };
   }
+  return shipPoolShipReader109();
+}
+function shipPoolShipReader109() {
   const ships = (state.staff || []).filter(x => x && x.dept === 'ship' && x.active);
   const pack = x => {
     if (!x) return null;
@@ -15190,6 +15195,7 @@ function shipPoolReader() {
   return { shipId: '', shipName: '', apiKey: '', source: 'none' };
 }
 function shipPoolReaderKey() { return shipPoolReader().apiKey || ''; }
+function shipPoolShipReaderKey109() { return shipPoolShipReader109().apiKey || ''; }
 function shipPoolReaderPub() { const r = shipPoolReader(); return { shipId: r.shipId, shipName: r.shipName, source: r.source }; }
 /* v79: một Key Ship có thể mù đơn partner rỗng (Sơn/Dần từng thấy
    0/4 hồ 8/9), nên tầm nhìn hồ là HỢP chỉ-đọc của key 5 Ship nhà.
@@ -17588,7 +17594,21 @@ async function fetchShipPoolOrdersCachedStale(apiKey, shopId, status, force, max
      và được đọc bù đúng mã ở pool handler — một đường duy nhất,
      không hai danh sách thẻ chồng nhau. Không key Admin/chung. */
   const keys = [readerKey || apiKey].filter(Boolean);
-  const settled = await Promise.allSettled(keys.map(k => fetchShipPosOrdersCachedStale(k, shopId, st, force, maxPages)));
+  let settled = await Promise.allSettled(keys.map(k => fetchShipPosOrdersCachedStale(k, shopId, st, force, maxPages)));
+  /* v109 GỐC MẤT HỒ SAU v107: reader là Key Vận đơn duy nhất, key
+     này mù đơn partner rỗng/lỗi/chậm là thẻ hồ rỗng dù key Ship
+     thấy đơn. Reader rỗng hoặc lỗi thì fallback hợp thêm key Ship
+     đọc hồ + key người xem trong cùng lượt (đệm theo từng key như
+     cũ, không kéo riêng theo người xem khi reader đã có đơn). */
+  const readerCards109 = settled.reduce((n, r) => n + (r.status === 'fulfilled' ? (r.value.cards || []).length : 0), 0);
+  if (!readerCards109) {
+    const fallbackKeys109 = [...new Set([shipPoolShipReaderKey109(), apiKey].filter(k => k && !keys.includes(k)))];
+    if (fallbackKeys109.length) {
+      const fb109 = await Promise.allSettled(fallbackKeys109.map(k => fetchShipPosOrdersCachedStale(k, shopId, st, force, maxPages)));
+      keys.push(...fallbackKeys109);
+      settled = settled.concat(fb109);
+    }
+  }
   const byId = new Map();
   let stale = false, staleAt = null, firstErr = null, okCount = 0, freshOk = 0;
   /* v2.201226.43: Ship có key riêng mà hồ trống trong khi Ship
@@ -18146,6 +18166,19 @@ async function shipPosStatusSnapshot(force) {
   try { return await job; }
   catch (e) { shipStatusSnapshotCache.promise = null; throw e; }
 }
+/* v109: snapshot hợp key quá trần chờ của handler (8 giây) hoặc
+   lỗi thì giữ snapshot tốt gần nhất (lastGood) thay vì trả null
+   làm hồ trống sau deploy/đệm nguội. Chưa từng có snapshot tốt
+   mới trả null; lượt snapshot đang bay vẫn chạy nền và ghi đệm
+   khi xong cho lượt kế tiếp. */
+async function shipPosStatusSnapshotOrLastGood109(waitMs) {
+  const lastGood109 = shipStatusSnapshotCache.value || null;
+  try {
+    const v109 = await Promise.race([shipPosStatusSnapshot(false),
+      new Promise(r => setTimeout(() => r(null), Math.max(0, Number(waitMs) || 8000)))]);
+    return v109 || lastGood109;
+  } catch { return lastGood109; }
+}
 /* v79 đọc đúng mã còn thiếu trong thẻ hồ bằng hợp key Ship chỉ-đọc.
    Đệm 15 giây + gộp lượt đang bay; chỉ mã snapshot thấy mà thẻ
    reader/viewer thiếu mới phát sinh lượt đọc này. */
@@ -18261,6 +18294,77 @@ async function shipPoolAssemble85(opts) {
   for (const id of [...byId.keys()]) if (!keptAssemble90.has(Number(id))) byId.delete(id);
   return { byId, canceledDeletedIds, outsideIds, snapshotMissingIds, directRecoveredIds,
     backgroundDropped: trimmedAssemble90.dropped };
+}
+
+
+/* v109 DỌN CLAIM MỒ CÔI VẬN ĐƠN GÁN (gốc đơn 252770 biến mất):
+   v107 tạo claim reserve trước, ghi POS bằng Key Vận đơn timeout/
+   không lưu, rollback giữ claim nên đơn ẩn khỏi hồ Vận đơn/Ship
+   khác trong khi POS trống tên Ship; v108 chỉ hoàn claim ở lượt
+   gán mới, claim cũ kẹt không tự hết. Nay mỗi lượt lắp hồ: claim
+   reserve do Vận đơn gán (assignedBy có tên), chưa picked/proof,
+   đã quá 30 giây (không đụng lượt gán đang ghi POS), POS 8/9 và
+   ghi chú nội bộ đọc tươi KHÔNG có dòng Ship nào thì hoàn claim,
+   đơn quay danh sách gán/hồ chung. Ship tự giữ (assignedBy rỗng),
+   claim đã picked/proof, ghi chú chưa biết hoặc POS còn dòng Ship
+   đều không đụng. Ghi sổ unclaimed để reconcile không dựng lại. */
+const SHIP_ORPHAN_CLAIM_MIN_AGE_MS109 = 30000;
+function shipNoteHasShipLine109(card) {
+  if (!card || card.internalNoteKnown === false || typeof card.internalNote !== 'string') return null;
+  return String(card.internalNote || '').split('\n')
+    .some(line => /^Ship\s*:?\s+.+/i.test(line.replace(/\r$/, '').trim())
+      && !shipNoteIsUnclaimedLine(line));
+}
+function shipOrphanVandonClaim109(claim, card, nowMs) {
+  if (!claim || !card) return false;
+  if (shipClaimMethod(claim) !== 'reserve') return false;
+  if (!String(claim.assignedById || '') && !String(claim.assignedByName || '')) return false;
+  if (String(claim.pickedAt || '') || shipClaimHasProof(claim)) return false;
+  const atMs = Date.parse(claim.at || '');
+  if (!Number.isFinite(atMs) || (Number(nowMs) || Date.now()) - atMs < SHIP_ORPHAN_CLAIM_MIN_AGE_MS109) return false;
+  if (![POS_ST_PACKING, POS_ST_WAITING].includes(Number(card.status))) return false;
+  return shipNoteHasShipLine109(card) === false;
+}
+async function shipOrphanVandonClaimCleanup109({ shopId, cards, claims, viewerKey }) {
+  const released109 = [];
+  const cardById109 = new Map((cards || []).filter(c => c && Number(c.id))
+    .map(c => [Number(c.id), c]));
+  for (const claim of Object.values(claims || {})) {
+    if (!claim || Number(claim.shopId) !== Number(shopId)) continue;
+    const orderId = Number(claim.orderId);
+    const card = cardById109.get(orderId);
+    if (!shipOrphanVandonClaim109(claim, card)) continue;
+    /* Đọc tươi đúng mã trước khi hoàn: thẻ đệm cũ ghi chú trống
+       không được xóa claim gán đã verified trên POS. Đọc không
+       được/chưa biết ghi chú thì giữ claim, lượt sau xét lại. */
+    let direct109 = null;
+    const readKeys109 = [...new Set([shipPosKeyOfPerson(claim.shipId, claim.shipName),
+      shipPoolShipReaderKey109(), shipPoolReaderKey(), viewerKey].filter(Boolean))];
+    for (const k109 of readKeys109) {
+      try {
+        direct109 = await Promise.race([
+          fetchShipPosOrderVisible(k109, shopId, orderId),
+          new Promise(r => setTimeout(() => r(null), 2500))]);
+      } catch { direct109 = null; }
+      if (direct109 && direct109.status != null) break;
+    }
+    if (!shipOrphanVandonClaim109(claim, direct109)) continue;
+    const at109 = new Date().toISOString();
+    try {
+      await shipHistRecordUnclaim({ claim,
+        actor: { id: String(claim.assignedById || ''), name: String(claim.assignedByName || '') },
+        at: at109 }).catch(() => null);
+      await shipClaimDeleteOne(shopId, orderId, { claimedAt: claim.at, keepPoolCard: true });
+    } catch (e) {
+      console.error('[ship-pos] v109 hoàn claim mồ côi lỗi, giữ claim:', orderId, e.message);
+      continue;
+    }
+    delete claims[shipPosClaimKey(shopId, orderId)];
+    shipUnclaimRemember(shopId, orderId, claim.shipId);
+    released109.push(orderId);
+    console.log('[ship-pos] v109 đã hoàn claim mồ côi Vận đơn gán, POS không có dòng Ship:', orderId);
+  }
+  return released109;
 }
 
 function fetchShipPosOrdersCached(apiKey, shopId) {
@@ -35713,8 +35817,7 @@ async function adminRevFlows(tk) {
       const [packing, waiting, snapshot] = await Promise.all([
         key ? fetchShipPackingOrdersCachedStale(key, shopId, false).catch(() => ({ cards: [] })) : Promise.resolve({ cards: [] }),
         key ? fetchShipPoolOrdersCachedStale(key, shopId, POS_ST_WAITING, false).catch(() => ({ cards: [] })) : Promise.resolve({ cards: [] }),
-        Promise.race([shipPosStatusSnapshot(false),
-          new Promise(r => setTimeout(() => r(null), 8000))]).catch(() => null)
+        shipPosStatusSnapshotOrLastGood109(8000) /* v109 quá 8s giữ lastGood, không trống hồ */
       ]);
       const claims = await shipClaimsRefresh(false).catch(() => shipPosClaims());
       /* v85 claim một nguồn ship_claims/gương RAM; endpoint hồ
@@ -35739,6 +35842,10 @@ async function adminRevFlows(tk) {
       const latestClaims85 = await shipClaimsRefresh(false).catch(() => claims);
       for (const k of Object.keys(claims)) delete claims[k];
       Object.assign(claims, latestClaims85);
+      /* v109 hoàn claim mồ côi Vận đơn gán (252770) trước classify:
+         đơn quay danh sách gán ngay trong lượt này. */
+      const orphanReleased109 = await shipOrphanVandonClaimCleanup109({
+        shopId, cards: [...byId.values()], claims, viewerKey: key }).catch(() => []);
       const raw = [...byId.values()]
         .filter(o => [POS_ST_PACKING, POS_ST_WAITING].includes(Number(o.status)));
       await enrichShipPoolCards(raw, key, shopId).catch(() => {});
@@ -35794,7 +35901,7 @@ async function adminRevFlows(tk) {
           noteHiddenIds: raw.filter(o => shipInternalNoteHidesCommon(o)).map(o => Number(o.id)),
           outcomeIds: [...outcomeIds],
           canceledDeletedIds: [...canceledDeletedIds],
-          snapshotMissingIds, directRecoveredIds,
+          snapshotMissingIds, directRecoveredIds, orphanReleasedIds: orphanReleased109,
           keyDiag: (snapshot && snapshot.keyDiag) || [],
           coverage: (snapshot && snapshot.coverage) || null,
           background: (snapshot && snapshot.background) || null,
@@ -36884,8 +36991,7 @@ async function adminRevFlows(tk) {
       /* v3.58: claim biết trước từ sổ app — khởi động đọc snapshot +
          ảnh bằng chứng SONG SONG với danh sách POS, không xếp hàng sau. */
       const freshPool = url.searchParams.get('fresh') === '2' ? 2 : (url.searchParams.get('fresh') === '1' ? 1 : 0); /* v18 fresh=1 gộp 6s, fresh=2 tay bấm đi ngay */
-      const snapshotPromise79 = Promise.race([shipPosStatusSnapshot(false),
-        new Promise(r => setTimeout(() => r(null), 8000))]).catch(() => null); /* v80 chờ snapshot hợp key, không mất mã Vận đơn */ /* v79 song song thẻ hồ */
+      const snapshotPromise79 = shipPosStatusSnapshotOrLastGood109(8000); /* v80 chờ snapshot hợp key, không mất mã Vận đơn; v109 quá 8s giữ lastGood */ /* v79 song song thẻ hồ */
       const poolPromise = Promise.allSettled([
         fetchShipPoolOrdersCachedStale(apiKey, shopId, POS_ST_WAITING, freshPool),
         fetchShipPackingOrdersCachedStale(apiKey, shopId, freshPool),
@@ -37050,6 +37156,12 @@ async function adminRevFlows(tk) {
       packingAll = [...assembled85.byId.values()].filter(c => Number(c.status) === POS_ST_PACKING);
       waiting = [...assembled85.byId.values()].filter(c => Number(c.status) === POS_ST_WAITING);
       shippedAll = [...assembled85.byId.values()].filter(c => Number(c.status) === POS_ST_SHIPPED);
+      /* v109 hoàn claim mồ côi Vận đơn gán (252770): đơn quay hồ
+         chung/danh sách gán, rời Đơn của tôi của Ship chưa nhận. */
+      const orphanReleased109 = await shipOrphanVandonClaimCleanup109({
+        shopId, cards: [...packingAll, ...waiting], claims, viewerKey: apiKey }).catch(() => []);
+      if (orphanReleased109.length)
+        myClaims = myClaims.filter(c => !orphanReleased109.includes(Number(c.orderId)));
       /* v71: kết quả cũ chỉ ẩn hồ chung khi chưa có claim hiện hành.
          Claim/hố chờ mới không bị lọc khỏi cả 3 luồng. */
       let poolDoneIds = [];
@@ -37226,8 +37338,7 @@ async function adminRevFlows(tk) {
       }
       if (myClaims.some(c => !poolCardById.has(Number(c.orderId)))) {
         try {
-          const snap69 = await Promise.race([shipPosStatusSnapshot(false),
-            new Promise(r => setTimeout(() => r(null), 2500))]);
+          const snap69 = await shipPosStatusSnapshotOrLastGood109(2500); /* v109 giữ lastGood */
           for (const r of (snap69 && snap69.orders) || [])
             if ([POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED, POS_ST_CANCELED, POS_ST_DELETED].includes(Number(r.status))
                 && !mineStatusById.has(Number(r.id))) {
@@ -37440,6 +37551,7 @@ async function adminRevFlows(tk) {
         canceledDeletedIds: [...canceledDeletedIds79].slice(0, 50),
         snapshotMissingIds: snapshotMissingIds79.slice(0, 50),
         directRecoveredIds: directRecoveredIds79.slice(0, 50),
+        orphanReleasedIds: orphanReleased109.slice(0, 50),
         shippedScanned: shippedAll.length
       };
       /* v81 thẻ hồ chung cũng mang classify như assignable: client
