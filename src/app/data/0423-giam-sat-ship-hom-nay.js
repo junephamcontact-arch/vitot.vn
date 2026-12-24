@@ -309,7 +309,12 @@
       feeText:o.partnerFee==null?"Chưa phát sinh"
         :(typeof fmtMoney==="function"
           ?fmtMoney(num(o.partnerFee)):String(o.partnerFee)),
-      owner:name,assignedBy:o.assigned_by_name||o.assignedBy||"",packedBy:"",
+      owner:name,assignedBy:o.assignedByName||o.assigned_by_name||o.assignedBy||"",packedBy:"",
+      claimMethod:o.claimMethod||"",claimedAt:o.claimedAt||"",pickedAt:o.pickedAt||"",
+      confirmedAt:o.shipConfirmedAt||"",unclaimedAt:o.unclaimedAt||"",endedAt:o.endedAt||"",
+      posStatusName:o.posStatusName||"",statusLabel:o.statusLabel||"",
+      claimGeo:o.claimGeo||null,confirmGeo:o.confirmGeo||null,endGeo:o.endGeo||null,
+      geoDistM:o.geoDistM==null?null:num(o.geoDistM),
       sale:o.saleCreatorName||o.saleName||""};
   }
   var DETAIL_METRIC={total:"today",received:"success",
@@ -330,7 +335,8 @@
       .map(function(o){return{code:String(o.code),
         shopId:Number(o.shopId)||0,holding:true,cust:o.cust||"",
         phone:o.phone||"",addr:o.addr||"",items:o.items||[],
-        note:o.note||"",result:"Đang giữ",cod:num(o.cod),
+        note:o.note||"",result:"Đang giữ",claimedAt:o.claimedAt||"",
+        posStatusName:o.posStatusName||o.status||"",cod:num(o.cod),
         fee:num(o.fee),feeText:o.fee==null?"Chưa phát sinh"
           :(typeof fmtMoney==="function"?fmtMoney(num(o.fee))
             :String(o.fee)),owner:name,assignedBy:o.assigned_by_name||o.assignedBy||"",packedBy:"",
@@ -361,10 +367,11 @@
         var k=String(o.owner||"")+"|"+String(o.code);
         if(seen[k]){
           var old=out[seen[k]-1];
-          ["cust","phone","addr","sale","note"].forEach(function(f){
+          ["cust","phone","addr","sale","note","assignedBy","claimMethod","claimedAt","pickedAt","confirmedAt","unclaimedAt","endedAt","posStatusName","statusLabel","claimGeo","confirmGeo","endGeo"].forEach(function(f){
             if(!old[f]&&o[f])old[f]=o[f];});
           if((!old.cod)&&o.cod)old.cod=o.cod;
           if((!old.fee)&&o.fee){old.fee=o.fee;old.feeText=o.feeText;}
+          if(old.geoDistM==null&&o.geoDistM!=null)old.geoDistM=o.geoDistM;
           return;
         }
         seen[k]=out.length+1;out.push(o);
@@ -490,6 +497,8 @@
         shipMonOrderDetails(n,d.key).orders.forEach(function(o){
           o.owner=o.owner||n;orders.push(o);});
       });
+      function hm(v){if(!v)return"";var d=new Date(v);if(isNaN(d))return"";return d.toLocaleString("vi-VN",{timeZone:"Asia/Bangkok",hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"});}
+      function geoLink(label,g){if(!g||g.lat==null||g.lng==null)return label+': —';return '<a class="map-link" target="_blank" rel="noopener" href="https://www.google.com/maps?q='+encodeURIComponent(g.lat+","+g.lng)+'">'+label+'</a>'+(g.at?' <span class="dt-sub">'+esc(hm(g.at))+'</span>':"");}
       var rows=orders.map(function(o){
         return '<tr data-search="'+esc(o.code+" "+o.cust+" "
           +o.phone+" "+o.addr+" "+o.owner)+'">'
@@ -500,6 +509,11 @@
               +esc(String(o.phone).replace(/[^0-9+]/g,""))+'">'
               +esc(o.phone)+'</a></span>':""),"dt-left dt-wrap")
           +dtCell("Địa chỉ",esc(o.addr||"—"),"dt-left dt-wrap")
+          +dtCell("Người gán",o.assignedBy?esc(o.assignedBy)+'<span class="dt-sub">Vận đơn gán</span>':'Ship tự giữ/quét',"dt-left dt-wrap")
+          +dtCell("Trạng thái",esc(o.posStatusName||o.statusLabel||o.result||"—")
+            +'<span class="dt-sub">'+esc([o.claimedAt?"Nhận "+hm(o.claimedAt):"",o.confirmedAt?"Xác nhận "+hm(o.confirmedAt):"",o.unclaimedAt?"Hủy giữ "+hm(o.unclaimedAt):"",o.endedAt?"Kết thúc "+hm(o.endedAt):""].filter(Boolean).join(" · "))+'</span>',"dt-left dt-wrap")
+          +dtCell("Vị trí",geoLink("Nhận",o.claimGeo)+' → '+geoLink(o.result==="Đã nhận"?"Giao":"Kết quả",o.confirmGeo||o.endGeo)
+            +(o.geoDistM!=null?'<span class="dt-sub">'+esc(o.geoDistM>=1000?(o.geoDistM/1000).toFixed(1)+" km":o.geoDistM+" m")+' đường thẳng</span>':""),"dt-left dt-wrap")
           +dtCell("Kết quả",pill(o.result,resultTone(o.result))
             +((o.holding||o.result==="Đang giữ")
               &&SHIP_NHA.indexOf(o.owner)>=0
@@ -515,8 +529,9 @@
             "dt-num")+'</tr>';
       }).join("");
       var cols=[["Đơn","dt-left"],["Khách","dt-left"],
-        ["Địa chỉ","dt-left"],["Kết quả","dt-center"],
-        ["COD"],["Phí book"]];
+        ["Địa chỉ","dt-left"],["Người gán","dt-left"],
+        ["Trạng thái","dt-left"],["Vị trí","dt-left"],
+        ["Kết quả","dt-center"],["COD"],["Phí book"]];
       return '<div class="panel detail-below" id="shipDetailPanel">'
         +'<div class="panel-head"><span class="chip blue">'
         +ic("route")+'</span><h3>'+esc(d.name)+" — "+esc(label)

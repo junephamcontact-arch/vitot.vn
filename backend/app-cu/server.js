@@ -20030,6 +20030,7 @@ function shipHistPub(r, includeGeo) {
     shipId: String(r.ship_id || ''), shipName: String(r.ship_name || ''),
     customer: String(r.customer_name || ''), ...storedPhoneInfo(r.customer_phone), address: String(r.address || ''), saleCreatorName: String(r.sale_creator_name || ''), saleName: String(r.sale_creator_name || ''), trackingCode: String(r.tracking_code || ''),
     claimedAt: String(r.claimed_at || ''), claimedDate: String(r.claimed_date || ''),
+    assignedById: String(r.assigned_by_id || ''), assignedByName: String(r.assigned_by_name || ''),
     holdFromStatus: (r.hold_from_status === null || r.hold_from_status === undefined) ? null : Number(r.hold_from_status),
     pickedAt: String(r.picked_at || ''), pickedDate: String(r.picked_date || ''),
     holdStage: String(r.picked_at || '') || r.hold_from_status === null || r.hold_from_status === undefined ? 'picked' : 'reserved',
