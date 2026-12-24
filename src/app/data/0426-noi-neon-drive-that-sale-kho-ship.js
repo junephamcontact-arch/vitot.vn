@@ -1046,12 +1046,8 @@
       assigned.forEach(function(id){
         if(state.dispatchSelected)delete state.dispatchSelected[String(id)];
       });
-      if(assigned.length)toast("ok","Đã đẩy "+assigned.length+" đơn vào hố chờ của "
-        +shipName+" — Ship khác không thấy ở hồ chung, Ship chụp ảnh mới nhận đơn");
-      if(assigned.length&&vandonShipsCache
-          &&vandonShipKeyMap()[shipName]===false)
-        toast("warn",shipName+" chưa có Key POS — đơn vẫn nằm hố chờ, "
-          +"Ship chụp ảnh sẽ chưa ghi POS được, liên hệ quản lí nhập lại key");
+      if(assigned.length)toast("ok","Đã gán "+assigned.length+" đơn cho "
+        +shipName+" — tên Ship đã ghi lên POS");
       if(skipped.length&&skipped.every(function(x){return x.code==="SHIP_POS_KEY_REQUIRED"||x.code==="SHIP_POS_KEY_INVALID";}))
         toast("err",(skipped[0]&&skipped[0].reason)||("Chưa gán được cho "+shipName+": chưa có Key POS dùng được, liên hệ quản lí nhập lại key."));
       else if(skipped.length)toast("err","Chưa gán được "+skipped.length+" đơn: "
