@@ -1,7 +1,11 @@
 {
  "checkpoint": "v2.221226.120 (Production/GitHub) + checkpoint-truoc.sha256 đợt này",
  "chucNang": "src/departments/quan-tri-toi-uu/chuc-nang/",
- "chucNangFiles": [],
+ "chucNangFiles": [
+  ".gitkeep",
+  "0142-quan-tri-toi-uu-he-thong.js",
+  "0228-quan-tri-toi-uu-he-thong.js"
+ ],
  "customKeys": [
   "qtBottlenecks",
   "qtConnections",
@@ -18,7 +22,6 @@
  ],
  "deployGate": "June duyệt Phase 2; chưa push/deploy Production",
  "externalDependenciesNotTouched": [
-  "logic quản trị trong src/departments/quan-tri-mkt-shopee/ (thư mục 14)",
   "src/app/data|events|layers dùng chung",
   "API/backend dùng chung backend/app-cu/server.js"
  ],
