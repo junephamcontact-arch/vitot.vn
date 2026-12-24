@@ -1,0 +1,34 @@
+# Render Blueprint — Quản lí vận hành Vitot (standalone v1.291126.11)
+# Cách dùng: đẩy thư mục này lên GitHub → Render → New → Blueprint → chọn repo → Render tự tạo Web Service theo file này.
+# QUAN TRỌNG: chọn Region Singapore (không đổi được sau khi tạo service).
+# Sau khi tạo service: vào Environment và điền GOOGLE_SERVICE_ACCOUNT_JSON (sync: false), rồi chia sẻ các Sheet
+# cho email tài khoản dịch vụ theo HUONG-DAN-TRIEN-KHAI.md.
+services:
+  - type: web
+    name: vitot
+    runtime: node
+    region: singapore
+    plan: free # gói Free sẽ ngủ sau ~15 phút không dùng; muốn chạy 24/7 đổi thành "starter"
+    buildCommand: "npm install" # v1.291126.84: app có dependency pg (PostgreSQL) — Render phải cài trước khi chạy
+    startCommand: "node server.js"
+    envVars:
+      # Chìa khoá tài khoản dịch vụ Google (toàn bộ nội dung file JSON) — BẮT BUỘC để app GHI được vào Sheet
+      # và ĐỌC các Sheet không công khai. Điền trong Render Dashboard → Environment (không commit lên Git).
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON
+        sync: false
+      # Đặt "1" để chạy thử: mọi lệnh ghi xuống Sheet chỉ in ra log của server, không ghi thật.
+      - key: SHEETS_DRY_RUN
+        value: "0"
+      # Các ID Sheet dưới đây đã có mặc định đúng trong code — chỉ điền khi cần trỏ sang file khác.
+      # - key: BACKUP_SHEET_ID
+      #   sync: false
+      # - key: OPS_SHEET_ID
+      #   sync: false
+      # - key: HR_SHEET_ID
+      #   sync: false
+      # - key: SALE_KPI_SHEET_ID
+      #   sync: false
+      # - key: SALE_REPORT_SHEET_ID
+      #   sync: false
+      # - key: KHO_SHEET_ID
+      #   sync: false

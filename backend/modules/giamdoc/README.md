@@ -1,9 +1,9 @@
 # Module Giám đốc (`giamdoc`)
 
-- Thứ tự tách: 1/13 (dependency thấp trước).
-- Trạng thái: **registered**. Chung read-model Admin; không ghi riêng.
+- Thứ tự tách: đợt 13/13 (Backend Roadmap June chốt).
+- Trạng thái: **extracted-domain** (Backend Roadmap đợt 13 Giám đốc). `domain.js`: isAdminLike/isTrueAdmin/isDirectorUser/isDirector/daysInMonthOf/saleOverviewWeeks trích nguyên văn; Giám đốc không tự thành Admin, read-model/handler còn legacy.
 - Khóa dữ liệu: hr.people, hr.attendance, hr.schedule, ops.today.
 - Tiền tố API sở hữu: không có API ghi riêng (read-model dùng chung).
 - Phụ thuộc: modules/admin (chỉ đọc).
 - Quy tắc: không ghi dữ liệu module khác; trao đổi qua API/service dùng chung; giữ nguyên API/database/giao diện/chức năng khi trích handler.
-- Rollback đợt này: khôi phục `server.js` + `backend/app-cu/server.js` từ checkpoint v120 (hash trong `docs/backend-modular-monolith.md`), xóa thư mục module mới nếu cần; không có migration database.
+- Rollback: đợt 13: khôi phục file trong `/tmp/vitot-backend-dot13-checkpoint/`, xóa `backend/modules/giamdoc/domain.js`; chỉ đọc/duyệt theo quyền.

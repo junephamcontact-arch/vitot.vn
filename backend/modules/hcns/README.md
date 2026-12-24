@@ -1,9 +1,9 @@
 # Module HCNS (`hcns`)
 
-- Thứ tự tách: 10/13 (dependency thấp trước).
-- Trạng thái: **extracted-domain**. Đã trích cleanNotificationContent; hồ sơ/lịch/công/lương Neon Nhân viên còn legacy.
+- Thứ tự tách: đợt 02/13 (Backend Roadmap June chốt).
+- Trạng thái: **extracted-domain** (Backend Roadmap đợt 02 HCNS). `domain.js`: cleanNotificationContent + hrmClean/hrmDate/hrmDays/hrmDates/hrmNum/hrmInsuranceMoney/hrmKpiAchievement/hrmKpiScore/hrmTrainingResult/hrmDaysUntil/hrmMaintenanceState trích nguyên văn; auth/PIN/chấm công/lương handler/Neon Nhân viên còn legacy, không đổi cách lưu PIN.
 - Khóa dữ liệu: hr.people, hr.attendance, hr.schedule, hr.leave, hr.contracts, hr.payroll.
 - Tiền tố API sở hữu: /api/hrm, /api/att, /api/attendance.
 - Phụ thuộc: shared/time.
 - Quy tắc: không ghi dữ liệu module khác; trao đổi qua API/service dùng chung; giữ nguyên API/database/giao diện/chức năng khi trích handler.
-- Rollback đợt này: khôi phục `server.js` + `backend/app-cu/server.js` từ checkpoint v120 (hash trong `docs/backend-modular-monolith.md`), xóa thư mục module mới nếu cần; không có migration database.
+- Rollback: đợt 02 HCNS: khôi phục `backend/app-cu/server.js`, `backend/modules/hcns/domain.js|index.js|README.md`, `tools/test-backend-modules.mjs`, `docs/backend-modular-monolith.md` từ `/tmp/vitot-backend-dot02-checkpoint/`; không migration, Neon Nhân viên/PIN không bị chạm.

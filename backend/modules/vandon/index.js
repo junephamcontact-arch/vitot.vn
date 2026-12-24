@@ -18,7 +18,7 @@ const descriptor = Object.freeze({
     "modules/ship",
     "integrations/pos"
   ],
-  "status": "registered"
+  "status": "extracted-domain"
 });
 function register() { return descriptor; }
 module.exports = { descriptor, register };

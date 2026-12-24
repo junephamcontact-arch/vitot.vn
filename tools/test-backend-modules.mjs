@@ -62,4 +62,155 @@ ok('modules/admin domain đợt 01', () => {
   assert.ok(att[2].desc.includes('136.387.306đ')); assert.ok(att[1].desc.includes('4,5 giờ'));
   assert.deepEqual(d.adminAttentionItems({}, null, null), []);
 });
+ok('modules/hcns domain đợt 02', () => {
+  const d = require('../backend/modules/hcns/domain');
+  assert.equal(d.hrmClean('  A   B ', 10), 'A B'); assert.equal(d.hrmDate('2026-12-24x'), '2026-12-24'); assert.equal(d.hrmDate('24/12/2026'), '');
+  assert.equal(d.hrmDays('2026-12-23','2026-12-24'), 2); assert.deepEqual(d.hrmDates('2026-12-23','2026-12-24'), ['2026-12-23','2026-12-24']);
+  assert.equal(d.hrmNum('x'), 0);
+  assert.deepEqual(d.hrmInsuranceMoney(10000000,{configured:true,employeeTotalRate:10.5,employerTotalRate:21.5}), {employeeAmount:1050000,employerAmount:2150000,totalAmount:3200000});
+  assert.deepEqual(d.hrmInsuranceMoney(10000000,{configured:false}), {employeeAmount:null,employerAmount:null,totalAmount:null});
+  assert.equal(d.hrmKpiAchievement({targetValue:100,actualValue:80}), 80);
+  assert.deepEqual(d.hrmKpiScore([{targetValue:100,actualValue:80,weight:1},{targetValue:100,actualValue:100,weight:1}]), {score:90,counted:2,totalItems:2});
+  assert.equal(d.hrmTrainingResult(80,70),'pass'); assert.equal(d.hrmDaysUntil('2026-12-25','2026-12-24'),1);
+  assert.equal(d.hrmMaintenanceState('2026-12-20','2026-12-24'),'overdue');
+});
+ok('modules/quantri domain đợt 03', () => {
+  const d = require('../backend/modules/quantri/domain');
+  const act = d.createQuantriActivity({ activityStartDay:'2026-12-23', activityNow:() => new Date('2026-12-24T03:00:00Z') });
+  assert.deepEqual(act.activityParts(new Date('2026-12-24T03:00:00Z')), {day:'2026-12-24',hour:10,minute:0});
+  assert.equal(act.activityInWindow(new Date('2026-12-24T03:00:00Z')), true);
+  assert.equal(act.activityInWindow(new Date('2026-12-24T16:00:00Z')), false);
+  assert.equal(d.activityClean('a@b',80),'a-b'); assert.equal(d.activityActionOf('POST','/api/attendance'),'attendance-punch');
+  assert.equal(d.activityPercentile([0,10],50),100); assert.equal(d.activityPercentile([],95),0);
+  assert.equal(d.archiveShouldRun({date:'2026-12-24',hm:'22:45'},{enabled:true,time:'22:45'},null),true);
+  assert.equal(d.archiveShouldRun({date:'2026-12-24',hm:'22:45'},{enabled:true,time:'22:45'},{date:'2026-12-24'}),false);
+  assert.equal(d.retentionImportant('Thanh toán COD',''),true); assert.equal(d.RETENTION_DAYS.auditImportant,90);
+});
+ok('modules/sale domain đợt 04', () => {
+  const d = require('../backend/modules/sale/domain');
+  assert.equal(d.saleReportDateNorm('24/12/2026'),'2026-12-24');
+  const r = d.saleReportNorm({date:'2026-12-24',name:' A ',orders:'2',leads:10,newOrders:3,revenue:'1.000.000'});
+  assert.equal(r.name,'A'); assert.equal(r.revenue,1000000);
+  assert.deepEqual(d.saleAggReports([r]).total,{count:1,revenue:1000000,orders:2,leads:10});
+  assert.equal(d.saleAggFor('errors',[{date:'2026-12-01',fine:100,paid:true}]).total.fine,100);
+  assert.equal(d.saleCountFor('kpiPlan',{'2026-12':{rows:[1,2]}}),2);
+  assert.equal(d.saleMirrorEmpty('reports',[]),true);
+  assert.deepEqual(d.saleScheduleParts({shift:'2026-12-24: P'}),{date:'2026-12-24',code:'P'});
+  assert.equal(d.saleKpiSpotCheck({'2026-12':{rows:[{name:'A',baseRev:0,kpiDT:2000000}]}},[r])['2026-12'][0].pctDT,50);
+});
+ok('modules/mkt domain đợt 05', () => {
+  const d = require('../backend/modules/mkt/domain');
+  assert.equal(d.inboxPageId({address:'https://pages.fm/api/public_api/v1/pages/123/conversations'}),'123');
+  assert.throws(() => d.inboxPageId({address:'https://pages.fm/'}), /Page ID/);
+  assert.deepEqual(d.MKT_SHARED_KEY_WRITE.mktLeads,['mkt','quantri','sale']);
+  assert.deepEqual(d.MKT_SHARED_KEY_READ.mktCampaigns,['mkt','quantri','admin','giamdoc']);
+});
+ok('modules/shopee domain đợt 06', () => {
+  const d = require('../backend/modules/shopee/domain');
+  assert.equal(d.validScheduleTime('23:00'),true); assert.equal(d.validScheduleTime('24:00'),false);
+  assert.equal(d.nextShopeeRunAt({enabled:false,time:'23:00'}),null);
+  assert.equal(d.nextShopeeRunAt({enabled:true,time:'23:00'},new Date('2026-12-24T10:00:00Z')),'2026-12-24T16:00:00.000Z');
+  assert.equal(d.isShopeeName('VITOT-Shopee'),true); assert.equal(d.isShopeeName('Vitot Food'),false);
+  assert.equal(d.normScopeId(' 00430292047 '),'430292047');
+  assert.equal(d.selectedScopeSnapshot({selectedScopes:[{id:'001',name:'A'}]}).get('1'),'A');
+  assert.deepEqual(d.SHOPEE_SHARED_KEY_WRITE.spOrders,['shopee','kho']);
+  assert.throws(() => d.shopeeCreds({secret:'{}'}), /Partner ID/);
+});
+ok('modules/kho domain đợt 07', () => {
+  const d = require('../backend/modules/kho/domain');
+  assert.equal(d.khoProposalPub({id:'3',product_code:'CUA',qty:'2.5'}).qty,2.5);
+  assert.equal(d.khoCatalogKeyOf(['A','x','B','C','D','y','E']),'A|B|D|C|E');
+  const h1=d.khoCatalogHashOf(['A','','','','','','','','','','2026-12-24']); const h2=d.khoCatalogHashOf(['A','','','','','','','','','','2026-12-25']);
+  assert.equal(h1,h2); assert.equal(h1.length,64);
+  assert.equal(d.khoThresholdOf(new Map([['khối lượng',5]]),'Kg'),5);
+  assert.deepEqual(d.khoInventoryCounts([{stock:1},{stock:0,outStock:true,stockAlert:true},{stock:1,lowStock:true,stockAlert:true}]),
+    {all:3,available:2,out:1,low:1,lowStock:1,mismatch:0,stockAlerts:2});
+  assert.equal(d.khoSlipQty({lines:[{qty:2},{qty:3,voided:true}]}),2);
+  assert.equal(d.weighRequestedText({sale_note:'ít',requested_qty:1.5}),'Note: ít · Cần cân: 1,5 Kg');
+});
+ok('integrations/pos contract trước Vận đơn/Ship', () => {
+  const c = require('../backend/integrations/pos/contract');
+  assert.deepEqual([...c.POS_POOL_STATUSES],[8,9]); assert.deepEqual([...c.POS_READ_STATUSES],[8,9,2,6,7]);
+  assert.equal(c.posCanConfirmReceived(2),true); assert.equal(c.posCanConfirmReceived(9),false);
+  assert.equal(c.posPartnerFeeWritable('received'),true); assert.equal(c.posPartnerFeeWritable('cancel'),false);
+  assert.equal(c.shipPosCanceledDeleted(6),true); assert.equal(c.shipPosStatusMessage(8),'Chờ đóng hàng.');
+  assert.equal(c.shipPosStatusMessage(2),''); assert.equal(c.posMoneyOrNull(''),null); assert.equal(c.posMoneyOrNull('0'),0);
+});
+ok('modules/thungan domain đợt 08', () => {
+  const d = require('../backend/modules/thungan/domain');
+  assert.deepEqual(d.shipCodDepositPub({deposit_date:'2026-12-24',ship_id:1,amount:'500000',orders:2}),
+    {date:'2026-12-24',shipId:'1',shipName:'',amount:500000,orders:2,at:'',byName:''});
+  const t = d.createThunganDomain({todayKey:()=>'2026-12-24'});
+  assert.equal(t.shipCodAgeDays('2026-12-22'),2);
+  assert.equal(d.shipHistEffectiveCod({pos_status:3,cod:'100'}),100);
+  assert.equal(d.shipHistEffectiveCod({pos_status:6,cod:100}),0);
+  assert.equal(d.shipTodayEffectiveFee({pos_status:7,partner_fee:30}),0);
+  assert.deepEqual(d.THUNGAN_SHARED_KEY_WRITE.tnTien,['thungan','ketoan','ketoan-th']);
+});
+ok('modules/vandon domain đợt 09', () => {
+  const d = require('../backend/modules/vandon/domain');
+  assert.equal(d.vandonOutcomeOf({pos_status:3,ship_confirmed_date:'2026-12-24'}).key,'success');
+  assert.equal(d.vandonOutcomeOf({pos_status:6,ended_date:'2026-12-24'}).key,'cancelled');
+  assert.equal(d.vandonOutcomeOf({unclaimed_at:'x',unclaimed_date:'2026-12-24'}).key,'unclaimed');
+  assert.equal(d.vandonEffectiveFee({pos_status:6,partner_fee:30000}),0);
+  assert.equal(d.vandonEffectiveFee({pos_status:3,partner_fee:'30000'}),30000);
+  assert.equal(d.vandonIsHolding({claimed_at:'x'}),true);
+  assert.equal(d.vandonIsHoldingAt({claimed_date:'2026-12-23'},'2026-12-24'),true);
+  assert.equal(d.vandonRowMatchesQ({pos_order_id:252796,customer_name:'Nguyễn Văn A'},'nguyen van a',''),true);
+  assert.equal(d.vandonZeroBucket('1','Sơn').success,0);
+});
+ok('modules/ship domain đợt 10', () => {
+  const d = require('../backend/modules/ship/domain');
+  assert.equal(d.shipPosClaimKey(20000801,252796),'20000801:252796');
+  assert.equal(d.shipClaimResultReady({},2),true); assert.equal(d.shipClaimResultReady({},9),false);
+  assert.equal(d.shipClaimResultGate({},2),null);
+  assert.equal(d.shipClaimResultGate({},9).code,'POS_NOT_SHIPPED');
+  assert.equal(d.shipClaimResultGate(null,2).code,'CLAIM_REQUIRED');
+  assert.equal(d.shipInternalNoteHidesCommon({internalNote:'chú',internalNoteKnown:true}),true);
+  assert.equal(d.shipInternalNoteHidesCommon({internalNote:'Hủy giữ lúc 14:32',internalNoteKnown:true}),false);
+  assert.equal(d.shipInternalNoteHidesCommon({internalNote:'',internalNoteKnown:true}),false);
+  assert.equal(d.shipNoteAppend('','Ship: Sơn - 090'),'Ship: Sơn - 090');
+  assert.equal(d.shipNoteAppend('Ship: Sơn - 090','Ship: Sơn - 090'),'Ship: Sơn - 090');
+  assert.equal(d.shipNoteReplaceLines('Ship: Cũ\nchú',['Ship: Cũ'],'Ship: Mới'),'Ship: Mới\nchú');
+  assert.equal(d.shipNoteIsUnclaimedLine('Đã hủy giữ'),true);
+});
+ok('modules/ketoan domain đợt 11', () => {
+  const d = require('../backend/modules/ketoan/domain');
+  assert.equal(d.isAccountantU({dept:'ketoanth'}),true); assert.equal(d.isAccountantU({dept:'sale',role:'Sale'}),false);
+  assert.equal(d.hrmPayrollRound(1234567,1000),1235000);
+  const line = d.hrmPayrollCalcLine(
+    {workDays:20,paidLeaveDays:0,baseSalary:10000000,allowances:[],items:[{kind:'bonus',amount:500000}],insuranceBase:5000000},
+    {standardWorkDays:20,attendanceBonusAmount:300000},
+    {configured:true,employeeTotalRate:10.5,employerTotalRate:21.5});
+  assert.equal(line.gross,10800000); assert.equal(line.net,10275000); assert.equal(line.employerCost,11875000);
+  assert.deepEqual(line.warnings,[]);
+  assert.deepEqual(d.KETOAN_SHARED_KEY_WRITE.ktDaily,['ketoan','ketoan-th']);
+});
+ok('modules/ketoan-th domain đợt 12', () => {
+  const d = require('../backend/modules/ketoan-th/domain');
+  const totals = d.hrmPayrollTotals([{gross:100,net:90},{gross:200.005,net:180}]);
+  assert.equal(totals.people,2); assert.equal(totals.gross,300.01); assert.equal(totals.net,270);
+  const rec = d.hrmPayrollReconcile([{staffId:1,name:'A',baseSalary:100,gross:100,net:90,employerCost:110,warnings:[]}],
+    {gross:100,net:90,employerCost:110});
+  assert.equal(rec.ok,true);
+  const k = d.createKetoanthDomain({warehouseEntries:() => [{stock:1.23456},{stock:-5},{stock:2}]});
+  assert.deepEqual(k.warehouseSummary(),{totalQty:3.235,productCount:2});
+  assert.deepEqual(d.profitFeeDiff([
+    {stat_date:'2026-12-01',status:3,shipping_fee:50000,partner_fee:30000},
+    {stat_date:'2026-12-02',status:16,shipping_fee:40000,partner_fee:40000},
+    {stat_date:'2026-11-01',status:3,shipping_fee:99999,partner_fee:1},
+    {stat_date:'2026-12-03',status:3,shipping_fee:null,partner_fee:1}],'2026-12'),
+    {value:20000,orders:2});
+  assert.equal(require('../backend/integrations/pos/contract').POS_ST_PAID,16);
+});
+ok('modules/giamdoc domain đợt 13', () => {
+  const d = require('../backend/modules/giamdoc/domain');
+  assert.equal(d.isDirectorUser({dept:'giamdoc'}),true);
+  assert.equal(d.isDirectorUser({dept:'giamdoc',admin:true}),false);
+  assert.equal(d.isTrueAdmin({dept:'quantri',role:'Admin'}),true);
+  assert.equal(d.isAdminLike({dept:'sale'}),false);
+  assert.equal(d.isDirector({role:'Giám đốc'}),true); assert.equal(d.isDirector({role:'Sale'}),false);
+  assert.equal(d.daysInMonthOf('2026-02'),28);
+  assert.deepEqual(d.saleOverviewWeeks('2026-02')[3],{idx:3,label:'Tuần 4',range:'22–28',days:7,from:'2026-02-22',to:'2026-02-28'});
+});
 console.log(`backend modules harness: ${pass} PASS, 0 FAIL`);

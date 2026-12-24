@@ -1,9 +1,9 @@
 # Module Thu ngân (`thungan`)
 
-- Thứ tự tách: 5/13 (dependency thấp trước).
-- Trạng thái: **registered**. COD/phí phụ thuộc sổ Ship; trích sau Ship.
+- Thứ tự tách: đợt 08/13 (Backend Roadmap June chốt).
+- Trạng thái: **extracted-domain** (Backend Roadmap đợt 08 Thu ngân). `domain.js`: shipCodDepositPub/shipCodAgeDays/shipHistEffectiveCod/shipTodayEffectiveFee trích nguyên văn + quyền khóa tn*/ktCod/ktCashier đúng giá trị cũ; COD 100% phí riêng, chỉ sửa partner_fee, handler còn legacy.
 - Khóa dữ liệu: pos.today, db.ship.
 - Tiền tố API sở hữu: /api/thungan.
 - Phụ thuộc: modules/ship, integrations/pos.
 - Quy tắc: không ghi dữ liệu module khác; trao đổi qua API/service dùng chung; giữ nguyên API/database/giao diện/chức năng khi trích handler.
-- Rollback đợt này: khôi phục `server.js` + `backend/app-cu/server.js` từ checkpoint v120 (hash trong `docs/backend-modular-monolith.md`), xóa thư mục module mới nếu cần; không có migration database.
+- Rollback: đợt 08: khôi phục file trong `/tmp/vitot-backend-dot08-checkpoint/`, xóa `backend/modules/thungan/domain.js`; không sửa dữ liệu POS ngoài partner_fee theo quyền.

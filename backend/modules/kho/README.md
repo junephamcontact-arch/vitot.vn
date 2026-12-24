@@ -1,9 +1,9 @@
 # Module Kho (`kho`)
 
-- Thứ tự tách: 11/13 (dependency thấp trước).
-- Trạng thái: **extracted-domain**. Đã trích định dạng kg/ghi chú cân; phiếu/tồn/Neon Kho còn legacy.
+- Thứ tự tách: đợt 07/13 (Backend Roadmap June chốt).
+- Trạng thái: **extracted-domain** (Backend Roadmap đợt 07 Kho). `domain.js`: kg/cân + khoProposalPub/weighNote*/khoCatalog*/khoThresholdOf/khoInventoryCounts/khoSlipQty/khoGroupRows/khoSlipsSummary trích nguyên văn; phiếu/tồn/Neon Kho/Drive/handler còn legacy, tồn một nguồn asOf/rev giữ nguyên, không mặc định tự thêm.
 - Khóa dữ liệu: db.kho, hr.attendance, hr.schedule.
 - Tiền tố API sở hữu: /api/kho.
 - Phụ thuộc: shared/number.
 - Quy tắc: không ghi dữ liệu module khác; trao đổi qua API/service dùng chung; giữ nguyên API/database/giao diện/chức năng khi trích handler.
-- Rollback đợt này: khôi phục `server.js` + `backend/app-cu/server.js` từ checkpoint v120 (hash trong `docs/backend-modular-monolith.md`), xóa thư mục module mới nếu cần; không có migration database.
+- Rollback: đợt 07: khôi phục file trong `/tmp/vitot-backend-dot07-checkpoint/`; Neon Kho-2 giữ nguyên, không quay Kho cũ.

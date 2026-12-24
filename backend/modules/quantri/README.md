@@ -1,9 +1,9 @@
 # Module Quản trị & Tối ưu (`quantri`)
 
-- Thứ tự tách: 4/13 (dependency thấp trước).
-- Trạng thái: **registered**. Read-model tổng hợp; không sở hữu ghi dữ liệu.
+- Thứ tự tách: đợt 03/13 (Backend Roadmap June chốt).
+- Trạng thái: **extracted-domain** (Backend Roadmap đợt 03 Quản trị & Tối ưu). `domain.js`: activity parts/window/clean/action/percentile + archiveShouldRun/retentionImportant/RETENTION_* trích nguyên văn; ops.today/read-model/handler còn legacy, không tạo nguồn số thứ hai.
 - Khóa dữ liệu: ops.today, hr.people, hr.attendance, hr.schedule.
 - Tiền tố API sở hữu: không có API ghi riêng (read-model dùng chung).
 - Phụ thuộc: modules/hcns (chỉ đọc).
 - Quy tắc: không ghi dữ liệu module khác; trao đổi qua API/service dùng chung; giữ nguyên API/database/giao diện/chức năng khi trích handler.
-- Rollback đợt này: khôi phục `server.js` + `backend/app-cu/server.js` từ checkpoint v120 (hash trong `docs/backend-modular-monolith.md`), xóa thư mục module mới nếu cần; không có migration database.
+- Rollback: đợt 03: khôi phục `server.js`, `backend/app-cu/server.js`, `backend/modules/quantri/index.js|README.md`, `tools/test-backend-modules.mjs`, `docs/backend-modular-monolith.md` từ `/tmp/vitot-backend-dot03-checkpoint/`, xóa `backend/modules/quantri/domain.js`; không migration.

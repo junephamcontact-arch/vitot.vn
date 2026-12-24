@@ -1,6 +1,6 @@
 # Module Admin (`admin`)
 
-- Thứ tự tách: 13/13 (dependency thấp trước).
+- Thứ tự tách: đợt 01/13 (Backend Roadmap June chốt).
 - Trạng thái: **extracted-domain** (Backend Roadmap đợt 01 Admin). `domain.js`: `adminTodayStatusRows`, `adminOnlineCountsFrom`, `adminAttentionItems` trích nguyên văn từ legacy, handler/settings/connections/db4 còn legacy. Toàn quyền/đọc chéo, dependency cao nhất.
 - Khóa dữ liệu: hr.people, hr.attendance, hr.schedule, ops.today.
 - Tiền tố API sở hữu: /api/admin, /api/settings, /api/audit, /api/permissions.

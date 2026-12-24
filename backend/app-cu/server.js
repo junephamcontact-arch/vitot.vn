@@ -153,12 +153,35 @@ function nowFull() { const p = nowParts(); return `${p.year}-${p.month}-${p.day}
 function nowVi() { const p = nowParts(); return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}:${p.second}`; }
 function todayKey() { const p = nowParts(); return `${p.year}-${p.month}-${p.day}`; }
 const { parseDateKey, addDaysKey } = require('../shared/time'); /* Modular Monolith: shared/time */
+const { cleanNotificationContent, hrmClean, hrmDate, hrmDays, hrmDates, hrmNum, hrmInsuranceMoney, hrmKpiAchievement, hrmKpiScore, hrmTrainingResult, hrmDaysUntil, hrmMaintenanceState } = require('../modules/hcns/domain'); /* Backend Roadmap đợt 02 HCNS */
+const { RETENTION_DAYS, RETENTION_IMPORTANT_RE, archiveShouldRun, retentionImportant } = require('../modules/quantri/domain'); /* Backend Roadmap đợt 03 Quản trị & Tối ưu */
+const { promoStatusOf, promoPub, legacyProgramPub, saleReportDateNorm, saleReportNorm, saleReportComparable, saleAggReports, saleAggErrors, saleAggAttitude, saleAggPlans, saleAggOldCust, saleAggFor, saleCountFor, saleMirrorEmpty, saleKpiSpotCheck, saleScheduleParts } = require('../modules/sale/domain'); /* Backend Roadmap đợt 04 Sale */
+const { weighIsKgUnit, WEIGH_NOTE_MAX, weighCleanNote, weighFmtKg, weighSignedKg, normUnitKey, khoProposalPub, weighNoteOf, weighRequestedText, weighActualDiffText, khoCatalogKeyOf, khoCatalogHashOf, khoThresholdOf, khoInventoryCounts, khoSlipQty, khoGroupRows, khoSlipsSummary } = require('../modules/kho/domain'); /* Backend Roadmap đợt 07 Kho */
+const { POS_ST_WAITING, POS_ST_PACKING, POS_ST_RECEIVED, POS_ST_SHIPPED, POS_ST_CANCELED, POS_ST_DELETED, POS_ST_PAID, POS_TERMINAL_STATES, shipPosCanceledDeleted, shipPosStatusMessage, posMoneyOrNull } = require('../integrations/pos/contract'); /* POS contract trước Vận đơn/Ship */
+const { shipCodDepositPub, createThunganDomain, shipHistEffectiveCod, shipTodayEffectiveFee } = require('../modules/thungan/domain'); /* Backend Roadmap đợt 08 Thu ngân */
+const { stripAcc } = require('../shared/text'); /* Backend Roadmap đợt 09 Vận đơn */
+const { vandonOutcomeOf, vandonEffectiveFee, vandonIsHolding, vandonIsHoldingAt, vandonRowMatchesQ, vandonZeroBucket } = require('../modules/vandon/domain'); /* Backend Roadmap đợt 09 Vận đơn */
+const { HRM_PAYROLL_ITEM_KINDS, isAccountantU, hrmPayrollRound, hrmPayrollCalcLine } = require('../modules/ketoan/domain'); /* Backend Roadmap đợt 11 Kế toán nội bộ */
+const { createKetoanthDomain, hrmPayrollTotals, hrmPayrollReconcile, profitFeeDiff } = require('../modules/ketoan-th/domain'); /* Backend Roadmap đợt 12 Kế toán tổng hợp */
+const { isDirector, daysInMonthOf, saleOverviewWeeks } = require('../modules/giamdoc/domain'); /* Backend Roadmap đợt 13 Giám đốc */
+
+const { warehouseSummary } = createKetoanthDomain({ warehouseEntries });
+
+
+
+const { shipCodAgeDays } = createThunganDomain({ todayKey });
+
+
+
+
+
+
 /* v101 (June chốt 23/12/2026): giao diện Ship chỉ lưu Hôm nay/
    Hôm qua (2 ngày lịch Asia/Bangkok). Neon chỉ giữ tạm để đối
    soát: dòng đã đối soát (Vận đơn xác nhận) ra khỏi 2 ngày thì
    tự xóa, không giữ cố định 7 ngày; dòng chưa đối soát/đang giữ/
    hàng chờ POS là NGOẠI LỆ giữ tới khi đối soát xong. */
-const { SHIP_COD_KEEP_DAYS, shipCodWindow, shipCodDateInWindow, shipCodClampRange } = require('../modules/ship/domain').createShipDomain({ todayKey, timezone: TZ }); /* Modular Monolith: modules/ship */
+const { SHIP_COD_KEEP_DAYS, shipCodWindow, shipCodDateInWindow, shipCodClampRange, SHIPNOTE_UNCLAIMED_LINE, shipPosClaimKey, shipClaimPicked, shipClaimStage, shipClaimMethod, shipClaimHasProof, shipClaimProofRequired, shipClaimProofPending, shipClaimResultReady, shipClaimResultGate, shipNoteIsUnclaimedLine, shipInternalNoteHidesCommon, shipNoteUnclaimedLineNow, shipNoteHasLine, shipNoteNormalize, shipNoteHasBlankEdge, shipNoteAppend, shipNoteRemove, shipNoteReplaceLines } = (() => { const d = require('../modules/ship/domain'); return { ...d, ...d.createShipDomain({ todayKey, timezone: TZ }) }; })(); /* Backend Roadmap đợt 10 Ship */
 function slipCode(prefix) {
   const p = nowParts();
   return `${prefix}-${p.day}${p.month}${String(p.year).slice(2)}-${p.hour}${p.minute}${p.second}`;
@@ -1482,18 +1505,6 @@ async function dbEnsureKhoProposalsSchema() {
   khoProposalsSchemaFlight = p;
   try { return await p; } finally { if (khoProposalsSchemaFlight === p) khoProposalsSchemaFlight = null; }
 }
-function khoProposalPub(r) {
-  return {
-    id: Number(r.id),
-    productCode: String(r.product_code || ''), sampleCode: String(r.sample_code || ''),
-    productName: String(r.product_name || ''), sku: String(r.sku || ''),
-    qty: r.qty == null ? null : Number(r.qty), unit: String(r.unit || ''),
-    expectedDate: String(r.expected_date || ''), supplier: String(r.supplier || ''), note: String(r.note || ''),
-    status: String(r.status || 'pending'),
-    createdBy: String(r.created_by || ''), createdAt: String(r.created_at_text || ''),
-    decidedBy: String(r.decided_by || ''), decidedAt: String(r.decided_at_text || ''), decisionNote: String(r.decision_note || '')
-  };
-}
 
 
 /* ---- v3.10: YÊU CẦU CÂN HÀNG (June chốt logic 12/12/2026 — đặc tả
@@ -1926,34 +1937,11 @@ const weighPoolOf = orderId => ((state.weighDeducted || {})[String(orderId)] || 
 /* v3.14: số cân luôn là Kg. unit lưu trên dòng cân = 'Kg' bất kể đơn
    vị danh mục (Gói/Con...) — trước đây lấy unit danh mục nên điền kg
    mà hiện/trừ thành gói. catalog_unit giữ đơn vị danh mục để hiện rõ. */
-const { weighIsKgUnit, WEIGH_NOTE_MAX, weighCleanNote, weighFmtKg, weighSignedKg } = require('../modules/kho/domain'); /* Modular Monolith: modules/kho */
+/* Kho domain: xem require đợt 07 ở đầu file */
 /* v3.141226.52: Sale nhắn Note tự do cho Kho theo từng dòng, không
    bắt buộc số lượng muốn cân ở phiếu mới. requested_qty chỉ còn là
    dữ liệu phiếu cũ v3.51 để đối soát Cần cân/chênh lệch; phiếu mới
    luôn để NULL nên không hiện chênh lệch số lượng. */
-function weighNoteOf(l) {
-  return weighCleanNote(l && (l.sale_note != null ? l.sale_note : (l.saleNote != null ? l.saleNote : l.note)));
-}
-function weighRequestedText(l) {
-  const req = l && l.requested_qty != null ? Number(l.requested_qty) : null;
-  const note = weighNoteOf(l);
-  const parts = [];
-  if (note) parts.push(`Note: ${note}`);
-  if (req != null) parts.push(`Cần cân: ${weighFmtKg(req)} Kg`);
-  return parts.join(' · ') || 'cân theo Kg';
-}
-function weighActualDiffText(l, actualQty) {
-  const req = l && l.requested_qty != null ? Number(l.requested_qty) : null;
-  const actual = actualQty != null ? Number(actualQty) : (l && l.qty != null ? Number(l.qty) : null);
-  if (actual == null || !Number.isFinite(actual)) return weighRequestedText(l);
-  const note = weighNoteOf(l);
-  const parts = [];
-  if (note) parts.push(`Note: ${note}`);
-  if (req != null) parts.push(`Cần cân ${weighFmtKg(req)} Kg`);
-  parts.push(`Cân thực tế ${weighFmtKg(actual)} Kg`);
-  if (req != null) parts.push(`Chênh lệch ${weighSignedKg(round3(actual - req))} Kg`);
-  return parts.join(' · ');
-}
 /* v3.73 (June chốt 16/12/2026): MÃ MẪU sản phẩm để Kho phân biệt
    biến thể khi cân. Mã mẫu = display_id/sku của BIẾN THỂ trong danh
    mục POS đã đồng bộ (state.posSyncStockItems, gồm cả biến thể
@@ -2498,7 +2486,7 @@ function isPromoManagerU(u) {
   if (isAdminLikeU(u) || isSaleSupervisorU(u)) return true;
   return (u.dept === 'sale' || u.dept === 'other') && /quản l[íy]|trưởng nhóm|team lead/i.test((u.role || '') + ' ' + (u.boPhan || ''));
 }
-const { promoStatusOf, promoPub, legacyProgramPub } = require('../modules/sale/domain'); /* Modular Monolith: modules/sale */
+/* Sale domain: xem require đợt 04 ở đầu file */
 /* Kiểm tra dữ liệu chương trình dùng chung thêm/sửa; trả {error}
    hoặc {value} đã chuẩn hoá. Giá KM phải nhỏ hơn giá thường, ngày
    kết thúc không trước ngày bắt đầu. */
@@ -3038,11 +3026,6 @@ function archiveExportCfg() {
   return { enabled: !c || c.enabled !== false, time };
 }
 function archiveLastRun() { return getSettingJson('archive_last_run', null); }
-function archiveShouldRun(parts, cfg, last) {
-  if (!cfg || cfg.enabled === false) return false;
-  if (last && last.date === parts.date) return false;
-  return parts.hm >= cfg.time;
-}
 function archiveFolderIdSetting() { return String(state.settings.archive_folder_id || '').trim(); }
 let archiveFolderFlight = null; // single-flight tạo thư mục lưu trữ (như ensureKhoPhotoFolderId)
 async function ensureArchiveFolderId() {
@@ -3122,12 +3105,7 @@ let archiveTickBusy = false;
      còn tồn đọng thì tick sau dọn tiếp. Ngày không đọc được
      (khóa rỗng) thì GIỮ, không xóa mù, không xóa ngoài hạn.
    - Nhật ký số dòng đã dọn từng loại sau mỗi lượt có xóa. ---- */
-const RETENTION_DAYS = { auditImportant: 90, auditNormal: 30, login: 30 };
 const RETENTION_BATCH = 100, RETENTION_MAX_BATCHES = 5;
-const RETENTION_IMPORTANT_RE = '(xóa|xoá|hủy|huỷ|phê duyệt|duyệt|chốt|thanh toán|cod|tiền|lương|pin|quyền|kết nối|neon|pos|gộp|bảo mật|khoá|khóa|nghỉ việc|kỷ luật|kỉ luật|thất thoát|bồi thường|đối soát|hoàn tiền|trừ kho|xuất kho|nhập kho|đăng xuất cưỡng bức)';
-function retentionImportant(action, detail) {
-  return new RegExp(RETENTION_IMPORTANT_RE, 'i').test(String(action || '') + ' ' + String(detail || ''));
-}
 let retentionFlight = null;
 async function retentionDeleteBatches(sql, params) {
   let total = 0;
@@ -3261,7 +3239,7 @@ async function pgLoadStaff(opts) {
 /* v2.201226.16 June: thông báo nhân viên chỉ báo việc/trạng thái,
    không link Drive/URL hay chi tiết kỹ thuật. Áp tại điểm gửi chung
    và khi đọc tin cũ, không sửa dữ liệu gốc trong database. */
-const { cleanNotificationContent } = require('../modules/hcns/domain'); /* Modular Monolith: modules/hcns */
+/* cleanNotificationContent: xem require HCNS đợt 02 ở đầu file */
 const msgReadFlagCache = new Map(); /* v39 */
 let salePromosCache39 = null; /* v39 đệm promos */
 async function pgReadMessages() {
@@ -4315,21 +4293,6 @@ async function pgInsertTopRows(tab, rows) {
 }
 /* v188: danh mục chuẩn Neon Kho — Admin đồng bộ delta theo catalog_key+hash,
    chỉ ghi mới/đổi, biến mất đánh dấu Không còn trên POS; không đụng tồn/phiếu. */
-function khoCatalogKeyOf(r) {
-  const g = i => String(r && r[i] != null ? r[i] : '').trim();
-  return [g(0), g(2), g(4), g(3), g(6)].join('|');
-}
-function khoCatalogHashOf(r) {
-  /* v2.221226.5: loại synced_at_text (cột 10, mốc giờ đồng bộ đổi
-     mỗi lượt) khỏi hash — trước đây mọi dòng đều 'đổi' mỗi lượt
-     đồng bộ nên upsert lại toàn bộ danh mục. Chỉ đổi thật
-     (tên/mã/giá tồn/trạng thái/ĐVT...) mới ghi. Lượt đồng bộ đầu
-     sau bản này hash cũ không khớp nên ghi lại một lượt, từ lượt
-     sau dòng không đổi được giữ nguyên. */
-  const cells = (r || []).map(c => String(c == null ? '' : c));
-  cells[10] = '';
-  return require('crypto').createHash('sha256').update(JSON.stringify(cells)).digest('hex');
-}
 async function pgUpsertStockDelta(rows, runId) {
   await dbEnsureKhoSchema();
   let lastName = '';
@@ -5621,26 +5584,6 @@ async function pgImportShip() {
 
 /* ---- Tổng hợp đối chiếu theo tháng (dùng cho cả phía tab, phía gương
    và phía PG — cùng một hàm để không lệch định nghĩa) ---- */
-function saleReportDateNorm(v) {
-  const s = String(v || '').trim();
-  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
-  m = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/);
-  if (m) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
-  return s;
-}
-function saleReportNorm(r) {
-  const x = r || {};
-  const num = v => { const n = typeof v === 'number' ? v : numVN(v); return Number.isFinite(n) ? n : 0; };
-  return {
-    date: saleReportDateNorm(x.date), name: String(x.name || '').trim(), dept: String(x.dept || '').trim(),
-    orders: num(x.orders), leads: num(x.leads), newOrders: num(x.newOrders),
-    oldMsgs: num(x.oldMsgs), oldOrders: num(x.oldOrders), revenue: num(x.revenue),
-    at: String(x.at || '').trim(), updatedAt: String(x.updatedAt || '').trim(),
-    updatedBy: String(x.updatedBy || '').trim(), note: String(x.note || '').trim()
-  };
-}
-function saleReportComparable(r) { return saleReportNorm(r); }
 /* Hợp nhất nguồn báo cáo khi chuyển Neon: tab BAO_CAO_NGAY là nguồn vận
    hành cầu tạm, gương CAI_DAT chỉ là bản sao best-effort có thể cũ/thiếu
    KC. Không dừng oan vì gương lệch; giữ mọi dòng tab, bổ sung dòng chỉ
@@ -5668,69 +5611,6 @@ function mergeSaleReports(tabList, mirrorList) {
   return { list: out, tabCount: (tabList || []).length, mirrorCount: (mirrorList || []).length,
     mergedCount: out.length, mirrorOnly, mirrorNewer, staleSkipped };
 }
-function saleAggReports(list) {
-  const months = {}; const total = { count: 0, revenue: 0, orders: 0, leads: 0 };
-  for (const r of list || []) {
-    const mk = String(r.date || '').slice(0, 7) || '(trống)';
-    const m = months[mk] || (months[mk] = { count: 0, revenue: 0, orders: 0, leads: 0 });
-    const rev = Number(r.revenue) || 0, ord = Number(r.orders) || 0, lead = Number(r.leads) || 0;
-    m.count++; m.revenue += rev; m.orders += ord; m.leads += lead;
-    total.count++; total.revenue += rev; total.orders += ord; total.leads += lead;
-  }
-  return { months, total };
-}
-function saleAggErrors(list) {
-  const months = {}; const total = { count: 0, fine: 0, paid: 0, unpaid: 0 };
-  for (const r of list || []) {
-    const mk = String(r.date || '').slice(0, 7) || '(trống)';
-    const m = months[mk] || (months[mk] = { count: 0, fine: 0, paid: 0, unpaid: 0 });
-    const f = Number(r.fine) || 0;
-    m.count++; m.fine += f; if (r.paid) m.paid++; else m.unpaid++;
-    total.count++; total.fine += f; if (r.paid) total.paid++; else total.unpaid++;
-  }
-  return { months, total };
-}
-function saleAggAttitude(list) {
-  const months = {}; const total = { count: 0 };
-  for (const r of list || []) {
-    const mk = String(r.month || '') || '(trống)';
-    const m = months[mk] || (months[mk] = { count: 0 });
-    m.count++; total.count++;
-  }
-  return { months, total };
-}
-function saleAggPlans(plans) {
-  const months = {}; const total = { rows: 0, kpiDT: 0, lockedMonths: 0 };
-  for (const mk of Object.keys(plans || {})) {
-    const p = plans[mk] || {}; const rows = p.rows || [];
-    const kpiDT = rows.reduce((a, r) => a + (Number(r.kpiDT) || 0), 0);
-    months[mk] = { rows: rows.length, kpiDT, locked: p.locked ? 1 : 0, oldCloseStd: (p.params && p.params.oldCloseStd != null) ? Number(p.params.oldCloseStd) : null };
-    total.rows += rows.length; total.kpiDT += kpiDT; total.lockedMonths += p.locked ? 1 : 0;
-  }
-  return { months, total };
-}
-function saleAggOldCust(list) {
-  const months = {}; const total = { days: 0, returned: 0, closed: 0 };
-  for (const r of list || []) {
-    const mk = String(r.date || '').slice(0, 7) || '(trống)';
-    const m = months[mk] || (months[mk] = { days: 0, returned: 0, closed: 0 });
-    const ret = Number(r.returned) || 0, cl = Number(r.closed) || 0;
-    m.days++; m.returned += ret; m.closed += cl;
-    total.days++; total.returned += ret; total.closed += cl;
-  }
-  return { months, total };
-}
-function saleAggFor(key, data) {
-  if (key === 'reports') return saleAggReports(data);
-  if (key === 'errors') return saleAggErrors(data);
-  if (key === 'attitude') return saleAggAttitude(data);
-  if (key === 'kpiPlan') return saleAggPlans(data);
-  return saleAggOldCust(data);
-}
-function saleCountFor(key, data) {
-  if (key === 'kpiPlan') return Object.values(data || {}).reduce((a, p) => a + ((p.rows || []).length), 0);
-  return (data || []).length;
-}
 /* Bản gương CAI_DAT của 5 dataset tab — CHỈ để đối chiếu chéo khi nạp
    (luật đặc tả Module 3): gương là các khoá settings sale_reports /
    sale_errors / sale_attitude / kpi_plans / sale_oldcust_team do các
@@ -5743,10 +5623,6 @@ function saleMirrorData(key) {
   if (key === 'attitude') return caiAttitudeToList(getSettingJson('sale_attitude', {}));
   if (key === 'kpiPlan') return getSettingJson('kpi_plans', {});
   return getSettingJson('sale_oldcust_team', []);
-}
-function saleMirrorEmpty(key, data) {
-  if (key === 'kpiPlan') return !data || !Object.values(data).some(p => (p.rows || []).length);
-  return !Array.isArray(data) || !data.length;
 }
 /* Tìm 1 bản ghi mẫu lệch nhau giữa phía tab và phía gương để báo cáo
    nêu rõ (không kết luận bên nào đúng). */
@@ -5829,23 +5705,8 @@ function saleComparableFor(key, data) {
 /* Kiểm chứng điểm rút gọn từ dữ liệu PG (báo cáo nạp): với mỗi tháng có
    kế hoạch — base, KPI DT và % đạt doanh thu của từng Sale tính thẳng
    từ sale_reports phía PG, cùng công thức làm tròn của saleScores. */
-function saleKpiSpotCheck(plans, reports) {
-  const out = {};
-  for (const mk of Object.keys(plans || {}).sort()) {
-    const p = plans[mk] || {};
-    out[mk] = (p.rows || []).map(row => {
-      const rev = (reports || []).filter(r => r.name === row.name && String(r.date || '').slice(0, 7) === mk).reduce((a, r) => a + (Number(r.revenue) || 0), 0);
-      return { name: row.name, baseRev: Number(row.baseRev) || 0, kpiDT: Number(row.kpiDT) || 0, revenue: rev, pctDT: row.kpiDT > 0 ? Math.round(rev / row.kpiDT * 1000) / 10 : 0 };
-    });
-  }
-  return out;
-}
 
 /* ---- Ghi 9 dataset Sale vào Postgres (thay toàn bộ trong 1 tx) ---- */
-function saleScheduleParts(rec) {
-  const m = String((rec || {}).shift || '').trim().match(/^(\d{4}-\d{2}-\d{2}):\s*(P|Đ|S|C|Xoá|Xóa)$/);
-  return m ? { date: m[1], code: m[2] } : { date: '', code: '' };
-}
 /* v39: INSERT theo lô 100 dòng/query — trước đây sửa 1 báo cáo
    Sale ghi lại toàn bảng từng dòng (hàng trăm query Neon Sale). */
 async function pgBatchInsert(c, table, cols, rows, suffix) {
@@ -7737,11 +7598,6 @@ function isKhoManagerU(u) {
   if (/dong goi/.test(t) && !mgr) return false;
   return mgr;
 }
-function isAccountantU(u) {
-  if (!u) return false;
-  if (['ketoan', 'ketoanth', 'ketoannb'].includes(u.dept)) return true;
-  return /ke toan/.test(vhLocNormText(String(u.role || '') + ' ' + String(u.boPhan || '')));
-}
 function canKhoConfigU(u) { return isAdmin(u) || isDirector(u) || isKhoManagerU(u); }
 function canKhoApproveU(u) { return isAdmin(u) || isDirector(u) || isAccountantU(u); }
 /* v2.221226.5: đệm 60s single-flight cho 3 đọc cấu hình/giữ tạm
@@ -7789,13 +7645,6 @@ async function khoThresholdsDb() {
 /* Giữ tạm sau cân (22/12): dòng ĐÃ CÂN chưa Mua (ordered)/chưa Hủy
    (cancelled) giữ tồn khả dụng, KHÔNG hết hạn tự nhả. Trả Map
    entryKeyOf(kho, mã canon, tên) -> heldQty (kg). */
-function khoThresholdOf(thMap, unit) {
-  const k = normUnitKey(unit);
-  if (thMap.has(k)) return thMap.get(k);
-  if (k === 'kg' && thMap.has('khối lượng')) return thMap.get('khối lượng');
-  if (k === 'khối lượng' && thMap.has('kg')) return thMap.get('kg');
-  return null;
-}
 async function khoHeldQtyMap() {
   if (!deptEnvConfigured('kho')) return new Map();
   try {
@@ -7857,7 +7706,6 @@ async function khoUnitsNeonList(seed) {
   if (units.length) state.khoUnits = units;
   return { rows, units };
 }
-const normUnitKey = u => String(u || '').trim().replace(/\s+/g, ' ').toLowerCase();
 function ensureRequiredKhoUnits(units) {
   const out = [];
   for (const u of [...(Array.isArray(units) ? units : []), ...KHO_REQUIRED_UNITS]) {
@@ -8487,12 +8335,6 @@ function ledgerBalanceOf(warehouse, code, name) {
   return list[0].stock;
 }
 /* Tổng tồn thực tế = tổng các số dư DƯƠNG (âm kho không trừ ngược vào tổng) + số mặt hàng có tồn */
-function warehouseSummary(entries) {
-  const list = entries || warehouseEntries();
-  let totalQty = 0, productCount = 0;
-  for (const e of list) if (e.stock > 0) { totalQty += e.stock; productCount++; }
-  return { totalQty: round3(totalQty), productCount };
-}
 /* v150: chỉ mục POS theo mã mẫu/SKU. Trước đây mỗi mặt hàng kho đều
    quét tuyến tính toàn bộ ~2.026 biến thể POS để tra mã; nay chỉ xét
    vài biến thể cùng mã. Chỉ mục dựng lại khi thế hệ Kho/mốc snapshot
@@ -8652,15 +8494,6 @@ async function khoInventoryRows() {
   }).filter(r => r.fromInbound || r.processIn > 0);
   return { rows, entries, unitThresholds, heldMap };
 }
-function khoInventoryCounts(rows) {
-  return { all: rows.length,
-    available: rows.filter(r => r.stock > 0).length,
-    out: rows.filter(r => r.outStock).length,
-    low: rows.filter(r => r.lowStock).length,
-    lowStock: rows.filter(r => r.lowStock).length,
-    mismatch: rows.filter(r => r.mismatch).length,
-    stockAlerts: rows.filter(r => r.stockAlert).length };
-}
 /* Số tổng Kho một mốc: phiếu cân chờ + tồn + đề xuất chờ duyệt
    đọc trong cùng lượt, asOf chung cho mọi thẻ/màn. */
 let khoSummaryCache = null, khoSummaryFlight = null, khoSummaryGen = 0;
@@ -8712,7 +8545,6 @@ async function khoSummaryCountsFresh() {
    Chỉ tính cho tài khoản Admin ở /api/dashboard, từ ĐÚNG các nguồn các màn
    nghiệp vụ đang dùng (state đã nạp bởi loadKho / loadAll / kho Sale và sổ
    kho computeLedger / đối chiếu posComparison) — KHÔNG đọc thêm Sheet nào. */
-const stripAcc = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
 /* .43: hàm saleSheetDailyRows (đọc tab NHẬP BÁO CÁO của file BÁO CÁO SALE)
    ĐÃ GỠ cùng kết nối file đó — doanh thu dashboard nay chỉ cộng từ báo cáo
    ngày trong DATA SALE VITOT (xem adminDashboardExtras). */
@@ -9445,12 +9277,6 @@ function khoReconDeductionOf(reconSlip) {
    Phí ship KHÔNG liên quan: nộp COD là 100% COD, phí trả riêng. ---- */
 let shipCodDepositSchemaReady = false;
 async function shipCodDepositEnsureSchema() { if (SHIP_APP_LOCAL119) return; }
-function shipCodDepositPub(r) {
-  return { date: String(r.deposit_date || r.date || ''), shipId: String(r.ship_id || r.shipId || ''),
-    shipName: String(r.ship_name || r.shipName || ''), amount: Number(r.amount) || 0,
-    orders: Number(r.orders) || 0, at: String(r.at_text || r.at || ''),
-    byName: String(r.by_name || r.byName || '') };
-}
 async function shipCodDepositsFor(date) {
   if (!shipCodDateInWindow(date)) return [];
   return shipLocal119.deposits.filter(r => r && r.date === date).map(shipCodDepositPub);
@@ -9465,10 +9291,6 @@ async function shipCodDepositsPurgeOld() {
   const before = shipLocal119.deposits.length;
   shipLocal119.deposits = shipLocal119.deposits.filter(r => r && shipCodDateInWindow(r.date));
   return before - shipLocal119.deposits.length;
-}
-function shipCodAgeDays(date, today) {
-  const a = Date.parse(String(date || '') + 'T12:00:00Z'), b = Date.parse(String(today || todayKey()) + 'T12:00:00Z');
-  return Number.isFinite(a) && Number.isFinite(b) ? Math.max(0, Math.round((b - a) / 86400000)) : 0;
 }
 function shipCodExceptionPub(r, today) {
   const claimedDate = String(r.claimed_date || r.claimedDate || isoToBkkDateKey(r.claimed_at || r.at || '') || '');
@@ -9628,64 +9450,6 @@ async function shipCodDepositRecord(user, date, collected) {
    left/loss theo đúng nhánh v2/v1 + mẻ hao hụt trên trung bình +
    gộp theo người thực hiện). Client từ .37 chỉ ĐỊNH DẠNG số server
    trả, không tự cộng lại — số không đổi, chỉ đổi nơi tính. */
-function khoSlipQty(s) { return (s.lines || []).reduce((a, l) => a + (l.voided ? 0 : (Number(l.qty) || 0)), 0); }
-function khoGroupRows(slips, keyFn, qtyFn) {
-  const m = new Map();
-  for (const s of slips) {
-    const k = keyFn(s) || '—';
-    if (!m.has(k)) m.set(k, { key: k, slips: 0, qty: 0 });
-    const g = m.get(k); g.slips++; g.qty += qtyFn(s);
-  }
-  return [...m.values()].sort((a, b) => b.qty - a.qty || String(a.key).localeCompare(String(b.key), 'vi'));
-}
-function khoSlipsSummary(type, slips) {
-  if (type === 'check') {
-    let totalLines = 0, diffLines = 0;
-    const byProd = new Map();
-    for (const s of slips) for (const l of s.lines || []) {
-      totalLines++;
-      const v = Number(l.variance) || 0;
-      if (v !== 0) {
-        diffLines++;
-        const k = l.name || '—';
-        if (!byProd.has(k)) byProd.set(k, { name: k, lines: 0, absVar: 0 });
-        const g = byProd.get(k); g.lines++; g.absVar += Math.abs(v);
-      }
-    }
-    const topDiff = [...byProd.values()].sort((a, b) => b.absVar - a.absVar)[0] || null;
-    return { count: slips.length, totalLines, diffLines, topDiff };
-  }
-  if (type === 'process') {
-    const agg = s => (s.lines || []).reduce((a, l) => {
-      const inp = Number(l.inputQty) || 0, dis = Number(l.discard) || 0;
-      const fin = l.v2 ? (Number(l.finishedQty) || 0) : (Number(l.usable) || 0);
-      const left = Number(l.leftover) || 0;
-      const loss = l.v2 ? (l.loss == null ? 0 : Number(l.loss) || 0) : (inp - (Number(l.usable) || 0) - dis);
-      return { inp: a.inp + inp, use: a.use + fin, dis: a.dis + dis, left: a.left + left, loss: a.loss + loss };
-    }, { inp: 0, use: 0, dis: 0, left: 0, loss: 0 });
-    const per = slips.map(s => { const a = agg(s); return { s, ...a, lossPct: a.inp ? a.loss / a.inp * 100 : null }; });
-    const totals = per.reduce((a, x) => ({ inp: a.inp + x.inp, use: a.use + x.use, dis: a.dis + x.dis, left: a.left + x.left, loss: a.loss + x.loss }), { inp: 0, use: 0, dis: 0, left: 0, loss: 0 });
-    const withPct = per.filter(x => x.lossPct != null);
-    const avgLossPct = withPct.length ? withPct.reduce((a, x) => a + x.lossPct, 0) / withPct.length : null;
-    const warn = withPct.filter(x => avgLossPct != null && x.lossPct > avgLossPct)
-      .map(x => ({ code: x.s.code, creatorName: x.s.creatorName, createdAt: x.s.createdAt, lossPct: x.lossPct }));
-    const byStaffMap = new Map();
-    for (const x of per) {
-      const k = x.s.creatorName || '—';
-      if (!byStaffMap.has(k)) byStaffMap.set(k, { key: k, batches: 0, inp: 0, use: 0, loss: 0 });
-      const g = byStaffMap.get(k); g.batches++; g.inp += x.inp; g.use += x.use; g.loss += x.loss;
-    }
-    const byStaff = [...byStaffMap.values()].sort((a, b) => b.inp - a.inp);
-    return { count: slips.length, totals, avgLossPct, warn, byStaff };
-  }
-  if (type === 'recon') return { count: slips.length, totalLines: slips.reduce((a, s) => a + (s.lines || []).length, 0) };
-  const totalQty = slips.reduce((a, s) => a + khoSlipQty(s), 0);
-  const byDay = khoGroupRows(slips, s => s.dateKey, khoSlipQty).sort((a, b) => String(b.key).localeCompare(String(a.key)));
-  const byStaff = khoGroupRows(slips, s => s.creatorName, khoSlipQty);
-  if (type === 'in') return { count: slips.length, totalQty, byDay, byStaff, bySupplier: khoGroupRows(slips, s => s.supplier, khoSlipQty) };
-  if (type === 'out') return { count: slips.length, totalQty, byDay, byStaff, byCategory: khoGroupRows(slips, s => s.exportType, khoSlipQty) };
-  return { count: slips.length, totalQty };
-}
 
 /* .64: đọc tab PHIẾU_HỦY → Map khoá "Mã phiếu|Số thứ tự dòng". Tab chưa
    có / đọc lỗi → Map rỗng (chưa có dòng nào bị hủy — KHÔNG coi là lỗi
@@ -11231,10 +10995,6 @@ function isAdmin(staff) {
 function vhLocNormText(v) {
   return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 }
-function isDirector(staff) {
-  const t = vhLocNormText(((staff && staff.role) || '') + ' ' + ((staff && staff.boPhan) || ''));
-  return /\bgiam doc\b/.test(t) || /\bdirector\b/.test(t) || /\bceo\b/.test(t);
-}
 function locExempt(staff) { return isAdmin(staff) || isDirector(staff); }
 /* v152 (June chốt 17/12/2026): cổng vị trí chặt — trừ Admin/Giám đốc,
    khi Admin bật cổng thì phải có tọa độ TƯƠI (dấu thời gian trong
@@ -12415,7 +12175,6 @@ function parseScheduleRegs(schedule) {
   }
   return map;
 }
-function daysInMonthOf(ym) { const [y, m] = String(ym || '').split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
 function hmToMin(hm) { const m = String(hm || '').match(/^(\d{1,2}):(\d{2})$/); return m ? Number(m[1]) * 60 + Number(m[2]) : 0; }
 
 /* ================= SALE .32 — KHO TAB RIÊNG + ĐIỂM KPI + CỬA LỊCH TUẦN =================
@@ -14141,14 +13900,6 @@ function saleWorkTotals(mk, attRecords) {
   }
   return out;
 }
-function saleOverviewWeeks(mk) {
-  const nd = daysInMonthOf(mk);
-  const defs = [[1, 7], [8, 14], [15, 21], [22, 28], [29, nd]];
-  return defs.filter(([a, b]) => a <= nd).map(([a, b], i) => ({
-    idx: i, label: `Tuần ${i + 1}`, range: `${a}–${b}`, days: b - a + 1,
-    from: `${mk}-${String(a).padStart(2, '0')}`, to: `${mk}-${String(b).padStart(2, '0')}`
-  }));
-}
 function saleOverview(mk) {
   const plans = salePlansAll();
   const plan = plans[mk] || null;
@@ -14765,17 +14516,10 @@ const POS_MCP_URL = process.env.POS_MCP_URL || 'https://mcp-pos.pancake.biz/mcp'
      không đổi; chỉ "Xác nhận đã nhận" mới ghi POS 9 → 3. */
 const POS_SHOP_VITOT = 20000801;
 const isSixDigitPosOrderId = id => /^\d{6}$/.test(String(id || '').trim()); /* v76 June: Ship chỉ nhận mã POS 6 số */
-const POS_ST_WAITING = 9;   // Chờ chuyển hàng
-const POS_ST_PACKING = 8;   // Đang đóng hàng — v3.53 ship giữ ảo từ tab Đang đóng hàng
-const POS_ST_RECEIVED = 3;  // Đã nhận
-const POS_ST_SHIPPED = 2;   // Đã gửi hàng — KHO bấm trên POS sau khi ship lấy hàng (luồng Vitot thường)
-const POS_ST_CANCELED = 6;  // Đã hủy
-const POS_ST_DELETED = 7;   // Đã xóa
 /* Trạng thái CUỐI: đơn đã claim chạm các trạng thái này (hoặc không còn
    đọc được) thì tự rời mục "Đơn đang giao" + dọn claim (.52, June chốt
    15:33). Status 2 KHÔNG phải trạng thái cuối — đơn đã gửi hàng vẫn nằm
    ở mục đang giao và vẫn xác nhận → 3 được. */
-const POS_TERMINAL_STATES = [POS_ST_RECEIVED, POS_ST_CANCELED, POS_ST_DELETED];
 /* Tên tiếng Việt các trạng thái đơn POS (bảng mã Pancake) — dùng cho
    câu báo khi tra trực tiếp (.83) thấy đơn đang ở trạng thái khác 9;
    mã lạ thì lùi về statusName POS trả, rồi tới chính mã số. */
@@ -15031,9 +14775,6 @@ function shipPoolReadKeys(viewerKey) {
   }
   for (const x of ships) add(shipPosKeyOfPerson(x.id, x.name), x.id, x.name, 'ship');
   return out;
-}
-function shipPosCanceledDeleted(status) {
-  return [POS_ST_CANCELED, POS_ST_DELETED].includes(Number(status));
 }
 /* v98: trả CẢ hasKey lẫn connected — giao diện mới (v97) đọc hasKey,
    giao diện cũ đọc connected; thiếu một trong hai là cả đội ship hiện
@@ -16401,37 +16142,17 @@ async function emergencyPromos() {
   return [...byId.values()];
 }
 
-function shipPosClaimKey(shopId, orderId) { return `${Number(shopId)}:${Number(orderId)}`; }
 /* v3.55: giữ chỗ (8/9, pickedAt rỗng) khác quét nhận hàng.
    Claim cũ không có holdFromStatus: lượt quét Chờ chuyển hàng
    trước v3.55 coi như đã quét; riêng giữ từ Đang đóng hàng
    v3.53/v3.54 nhận diện qua audit/history ở shipClaimLegacyStage. */
-function shipClaimPicked(c) {
-  if (!c) return false;
-  if (String(c.pickedAt || '')) return true;
-  return c.holdFromStatus === null || c.holdFromStatus === undefined;
-}
-function shipClaimStage(c) { return shipClaimPicked(c) ? 'picked' : 'reserved'; }
 /* v3.59: hai đường nhận hàng tách hẳn. Quét trực tiếp đơn chưa giữ
    xác nhận cầm hàng ngay, không cần ảnh. Giữ bằng nút (kể cả giữ từ
    Đang đóng hàng) chỉ mở nút thao tác sau ảnh bằng chứng lưu xong;
    quét mã KHÔNG lách được yêu cầu ảnh. Claim cũ chưa có claimMethod:
    đã picked/không holdFromStatus = đường quét cũ; giữ chỗ chưa picked
    có holdFromStatus = giữ bằng nút. */
-function shipClaimMethod(c) {
-  if (!c) return '';
-  const m = String(c.claimMethod || c.claim_method || '');
-  if (m === 'scan' || m === 'reserve' || m === 'vandon-wait') return m;
-  return shipClaimPicked(c) ? 'scan' : 'reserve';
-}
-function shipClaimHasProof(c) {
-  return !!c && (c.proofPhotoId != null || !!String(c.proofFileId || '') || !!String(c.proofAt || ''));
-}
-function shipClaimProofRequired(c, posStatus) {
-  /* v91 June: bỏ nút/cổng Chụp ảnh ở Đơn của tôi. Xác nhận chỉ
-     theo trạng thái POS: Đã gửi hàng là ấn được. */
-  return false;
-} /* v2.201226.5 June: quét trực tiếp Chờ chuyển hàng mở 4 nút ngay;
+ /* v2.201226.5 June: quét trực tiếp Chờ chuyển hàng mở 4 nút ngay;
      nhấn Giữ đơn phải chụp ảnh mới mở xác nhận POS.
      v2.201226.8 June: có mạng chụp xong mở luôn, KHÔNG chờ lưu
      Drive — proofAt là giờ CHỤP (tín hiệu proof-captured ghi
@@ -16440,39 +16161,6 @@ function shipClaimProofRequired(c, posStatus) {
      lúc chụp/tải ảnh thì client khóa xác nhận và tự gửi lại,
      chỉ mở khi bill-photo gắn Drive/Neon xong; tín hiệu chưa
      tới máy chủ thì proofAt rỗng nên gate dưới vẫn chặn. */
-function shipClaimProofPending(c) {
-  /* v63: ảnh chỉ lưu máy Ship, proofAt (giờ chụp, tín hiệu nhẹ
-     ghi) là mốc đã chụp xong — không còn chờ gắn file Drive. */
-  return !!c && (shipClaimMethod(c) === 'reserve' || shipClaimMethod(c) === 'vandon-wait') && !!String(c.pickedAt || '')
-    && !String(c.proofAt || '') && c.proofPhotoId == null && !String(c.proofFileId || '');
-}
-function shipClaimResultReady(c, posStatus) {
-  /* v2.201226.48 June chốt đảo luật cũ: POS 8/9 chỉ giữ/quét/chụp,
-     tuyệt đối chưa hiện/ghi kết quả. Chỉ POS 2 (Kho đã chuyển
-     Đã gửi hàng) mới mở 4 nút và ghi ví/đối soát. */
-  return !!c && Number(posStatus) === POS_ST_SHIPPED;
-}
-function shipPosStatusMessage(posStatus) {
-  /* v88 June: Đã gửi hàng là đúng, không hiện thông báo trạng
-     thái. Đang đóng hàng báo chờ đóng; Chờ chuyển hàng báo liên
-     hệ Kho chuyển Đã gửi hàng. Hủy/xóa báo đúng việc; trạng thái
-     chưa rõ/khác vẫn cần Kho kiểm tra/chuyển để xác nhận. */
-  if (Number(posStatus) === POS_ST_SHIPPED) return '';
-  if (Number(posStatus) === POS_ST_PACKING) return 'Chờ đóng hàng.';
-  if (Number(posStatus) === POS_ST_WAITING) return 'Liên hệ Kho chuyển trạng thái Đã gửi hàng.';
-  if (Number(posStatus) === POS_ST_CANCELED) return 'Đơn đã hủy trên POS.';
-  if (Number(posStatus) === POS_ST_DELETED) return 'Đơn đã xóa trên POS.';
-  return 'Liên hệ Kho chuyển trạng thái Đã gửi hàng.';
-}
-function shipClaimResultGate(c, posStatus) {
-  if (!c) return { status: 409, error: 'Đơn chưa được bạn nhận — quét trực tiếp ở Chờ chuyển hàng hoặc bấm Giữ đơn trước.', code: 'CLAIM_REQUIRED' };
-  if (Number(posStatus) === POS_ST_SHIPPED) return null;
-  if ([POS_ST_PACKING, POS_ST_WAITING].includes(Number(posStatus)))
-    return { status: 409, error: shipPosStatusMessage(posStatus), code: 'POS_NOT_SHIPPED', posStatus: Number(posStatus) };
-  if (shipPosCanceledDeleted(posStatus))
-    return { status: 409, error: shipPosStatusMessage(posStatus), code: 'POS_CANCELED_DELETED', posStatus: Number(posStatus) };
-  return { status: 409, error: shipPosStatusMessage(posStatus), code: 'POS_WRONG_STATUS', posStatus: Number(posStatus) || null };
-}
 /* v2.201226.26: gate cũ không biết trạng thái POS nên đơn 251666
    đã ĐÃ GỬI HÀNG, client hiện 4 nút mà máy chủ vẫn trả
    PROOF_REQUIRED. Khi gate sắp chặn vì ảnh, kiểm chứng trạng thái
@@ -16879,11 +16567,6 @@ function isoToBkkDateKey(iso) {
 /* .15: số tiền POS có thể THIẾU (null/undefined/'') — giữ null để
    phân biệt với 0 thật khi chụp vào sổ lịch sử; giá trị không phải
    số hữu hạn cũng coi như thiếu. */
-function posMoneyOrNull(v) {
-  if (v === null || v === undefined || v === '') return null;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
-}
 /* v112: POS che SĐT khách dạng 087****661 tùy quyền của key API.
    Số che không gọi được nên coi như THIẾU: chỉ nhận số đầy đủ
    (không dấu sao, đủ chữ số) từ mọi trường khách của đơn; thẻ
@@ -18943,8 +18626,6 @@ function shipShipnoteLineOf(shipId, fallbackName, opts117) {
   }
   return line;
 }
-const SHIPNOTE_UNCLAIMED_LINE = 'Hủy giữ lúc';
-function shipNoteIsUnclaimedLine(l) { return /^(Đã hủy giữ(\s+\d{1,2}:\d{2})?|Hủy giữ lúc\s+\d{1,2}:\d{2})$/.test(String(l || '').replace(/\r$/, '').trim()); }
 /* v68 June chốt 23/12/2026: KHÔNG có ghi chú nội bộ mới hiện hồ
    chung Ship. Mọi ghi chú nội bộ không rỗng đều ẩn khỏi 2 tab chung,
    kể cả ghi chú thường như "chú". Ngoại lệ duy nhất: đã có dòng
@@ -18953,15 +18634,6 @@ function shipNoteIsUnclaimedLine(l) { return /^(Đã hủy giữ(\s+\d{1,2}:\d{2
    dựng từ claim, không qua lọc hồ chung này. Note chưa đọc được
    (thiếu trường note) không ẩn oan. Đơn đã có đối tác giao hàng
    cũng ẩn hồ chung ở endpoint, trừ đúng chủ claim/hố chờ. */
-function shipInternalNoteHidesCommon(card) {
-  if (!card || card.internalNoteKnown === false || typeof card.internalNote !== 'string') return false;
-  const lines = String(card.internalNote || '').split('\n').map(x => x.replace(/\r$/, '').trim()).filter(Boolean);
-  if (!lines.length) return false;
-  const hasShipLine = lines.some(line => /^Ship\s*:?\s+.+/i.test(line) && !shipNoteIsUnclaimedLine(line));
-  if (!hasShipLine && lines.some(shipNoteIsUnclaimedLine)) return false;
-  return true;
-}
-function shipNoteUnclaimedLineNow(at) { const d = at ? new Date(at) : new Date(); const hh = String((d.getUTCHours() + 7) % 24).padStart(2, '0'); const mm = String(d.getUTCMinutes()).padStart(2, '0'); return SHIPNOTE_UNCLAIMED_LINE + ' ' + hh + ':' + mm; }
 /* .32: dòng TÊN-ONLY của ship (dạng dòng .31 đã ghi khi hồ sơ
    chưa có SĐT) — ứng viên "dòng cũ" để thay/xoá khi dòng mong
    muốn hiện tại đã khác. */
@@ -18981,62 +18653,22 @@ function shipShipnoteStoredLineOf(row, shipId) {
 }
 /* Note có chứa ĐÚNG dòng ship này chưa (so từng dòng, bỏ \r cuối
    dòng + khoảng trắng thừa 2 đầu — POS có thể giữ note với \r\n). */
-function shipNoteHasLine(note, line) {
-  if (!line) return false;
-  return String(note || '').split('\n').some(l => l.replace(/\r$/, '').trim() === line);
-}
 /* v66 June ảnh 11:58: ghi chú '\nShip: Đỗ Văn Chiến - ...' — dòng
    trống đầu. Gốc: v65 chỉ cắt trống ở đường hủy giữ; đường GHI giữ
    nối dòng Ship sau note rỗng/trống ('\n', ' ') thành payload
    '\nShip:...', kiểm chứng chỉ hỏi có dòng Ship nên ok và không
    bao giờ tự sửa. Chuẩn hoá MỌI payload ghi/hủy: bỏ dòng trống
    đầu/cuối, giữ nguyên ghi chú khác ở giữa từng ký tự. */
-function shipNoteNormalize(note) {
-  const lines = String(note || '').split('\n');
-  while (lines.length && !lines[0].trim()) lines.shift();
-  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-  return lines.join('\n');
-}
-function shipNoteHasBlankEdge(note) {
-  const lines = String(note || '').split('\n');
-  return !!lines.length && (!lines[0].trim() || !lines[lines.length - 1].trim());
-}
 /* APPEND dòng ship vào cuối note, giữ nguyên phần còn lại từng
    ký tự; đã có dòng rồi thì trả nguyên note (không ghi trùng). */
-function shipNoteAppend(note, line) {
-  const cur = shipNoteNormalize(note);
-  if (shipNoteHasLine(cur, line)) return cur;
-  if (!cur) return line;
-  return cur + '\n' + line;
-}
 /* XOÁ đúng dòng ship khỏi note khi gỡ nhận: bỏ mọi dòng bằng
    đúng dòng ship (thường chỉ 1), phần note còn lại giữ nguyên
    từng ký tự (kể cả \r\n của các dòng khác). */
-function shipNoteRemove(note, line) {
-  const cur = shipNoteNormalize(note);
-  if (!shipNoteHasLine(cur, line)) return cur;
-  return shipNoteNormalize(cur.split('\n').filter(l => l.replace(/\r$/, '').trim() !== line).join('\n'));
-}
 /* .32: THAY các dòng cũ (olds) bằng dòng mới — dòng cũ ĐẦU TIÊN
    gặp được thay tại chỗ bằng dòng mới, mọi dòng cũ còn lại và
    mọi bản trùng của dòng mới ở vị trí khác đều bị bỏ, nên kết
    quả luôn chứa ĐÚNG 1 dòng ship; phần note còn lại giữ nguyên
    từng ký tự. Không gặp dòng cũ nào → nối dòng mới vào cuối. */
-function shipNoteReplaceLines(note, olds, line) {
-  const cur = shipNoteNormalize(note);
-  const oldSet = new Set((olds || []).filter(Boolean));
-  if (!oldSet.size) return shipNoteAppend(cur, line);
-  let replaced = false;
-  const out = [];
-  for (const l of cur.split('\n')) {
-    const t = l.replace(/\r$/, '').trim();
-    if (oldSet.has(t)) { if (!replaced) { out.push(line); replaced = true; } continue; }
-    if (t === line) continue;
-    out.push(l);
-  }
-  if (!replaced) out.push(line);
-  return shipNoteNormalize(out.join('\n'));
-}
 /* Ghi trạng thái ghi chú ship vào dòng lịch sử của lượt — bản sao
    kỷ luật của shipHistSetDvvcResult với cột pos_shipnote_*. */
 async function shipHistSetShipnoteResult({ rowId, shopId, orderId, shipId, shipName, status, error }) {
@@ -20195,21 +19827,12 @@ function shipHistIsFailed(r) {
 /* COD HIỆU DỤNG (.19): đơn Hoàn toàn bộ (5) / Đã hủy (6) / Đã xóa (7)
    → COD = 0 ở mọi màn hình/tổng từ sổ lịch sử. Hoàn một phần (15) giữ
    COD theo POS vì khách còn thanh toán phần hàng giữ lại. */
-function shipHistEffectiveCod(r) {
-  if ([5, POS_ST_CANCELED, POS_ST_DELETED].includes(Number(r.pos_status))) return 0;
-  return shipHistNum(r.cod);
-}
 /* .70: PHÍ BOOK HIỆU LỰC cho phía SHIP (tab "Hôm nay" của ship) —
    cùng luật .34 của tab Vận đơn (vandonEffectiveFee): lượt có kết
    quả HỦY (POS 6) / ĐÃ XÓA (7) tính phí book = 0 (đơn chưa đi thì
    không phát sinh công ship); ĐÃ NHẬN / HOÀN / HOÀN 1 PHẦN giữ
    partner_fee của sổ. Số gốc trong sổ không đổi — đây là tầng
    hiển thị/tổng cho ship tự đối soát tiền công của mình. */
-function shipTodayEffectiveFee(r) {
-  const ps = Number(r.pos_status);
-  if (ps === POS_ST_CANCELED || ps === POS_ST_DELETED) return 0;
-  return shipHistNum(r.partner_fee);
-}
 /* .70: phân loại KẾT QUẢ theo NGÀY ĐÍCH của một lượt giữ đơn cho
    tab "Hôm nay" của ship (đặc tả dac-ta-v70 — đính chính June
    10/12; .71: ngày đích là hôm nay hoặc hôm qua theo ?day=). Đúng
@@ -20429,43 +20052,6 @@ async function shipHistShipsListNow() {
      ĐƯỢC TÍNH PHÍ — xem đặc tả dac-ta-v34.)
    • Đang giữ: dòng đang hoạt động (đã claim, chưa có kết quả,
      chưa gỡ nhận, chưa kết thúc) — KHÔNG phụ thuộc kỳ lọc. ---- */
-function vandonOutcomeOf(r) {
-  /* .57 (June chốt 20:36 08/12/2026 — đặc tả
-     dac-ta-v57-cot-huy-giu-va-chup-trang-thai-cuoi-2026-12-08.md):
-     lượt HỦY GIỮ (Admin/Vận đơn gỡ nhận) có nhóm kết quả riêng
-     'unclaimed', đếm + mở chi tiết theo NGÀY HỦY GIỮ — trước đây
-     trả null nên các lượt này vô hình trong bảng Theo từng ship:
-     Tổng đơn vốn đếm cả lượt sau đó bị hủy giữ (luật .33) mà
-     không cột nào chứa chúng → tổng không bao giờ khớp khi có
-     hủy giữ (ca thật 08/12: 46 tổng = 44 đã nhận + 2 hủy giữ).
-     Các nhóm cũ giữ nguyên thứ tự phân loại + cơ sở ngày. */
-  if (r.unclaimed_at) return { key: 'unclaimed', label: 'HỦY GIỮ', at: String(r.unclaimed_at || ''), date: String(r.unclaimed_date || '') };
-  const ps = (r.pos_status === null || r.pos_status === undefined || r.pos_status === '') ? null : Number(r.pos_status);
-  if (ps === 5) return { key: 'returned', label: 'HOÀN', at: String(r.ended_at || ''), date: String(r.ended_date || '') };
-  if (ps === POS_ST_CANCELED || ps === POS_ST_DELETED) return { key: 'cancelled', label: ps === POS_ST_DELETED ? 'ĐÃ XÓA' : 'HỦY', at: String(r.ended_at || ''), date: String(r.ended_date || '') };
-  if (ps === 15) return { key: 'partial', label: 'HOÀN 1 PHẦN', at: String(r.ended_at || ''), date: String(r.ended_date || '') };
-  /* .75 B8 (June duyệt): đơn xác nhận thẳng trên POS (pos 3/16,
-     không có ship_confirmed_date) đếm vào ĐÃ NHẬN theo ended_date
-     — trước đây date rỗng nên vào Tổng đơn mà không vào cột nào,
-     tổng lệch cộng các cột. COD/phí đi cùng nhánh success trong
-     aggregate nên nhất quán. */
-  if (ps === POS_ST_RECEIVED || ps === 16) return { key: 'success', label: 'ĐÃ NHẬN', at: String(r.ship_confirmed_at || r.ended_at || ''), date: String(r.ship_confirmed_date || r.ended_date || '') };
-  /* .68 (June duyệt 16:18 + mở rộng 16:19 09/12/2026 — đặc tả
-     dac-ta-v68-nhan-da-gui-hang-tren-pos-2026-12-09.md): nhóm
-     'pos-shipped' ĐÃ GỬI HÀNG cho lượt ĐÃ KẾT THÚC (ended_at) mà
-     trạng thái POS cuối là 2 — ĐÃ GỬI HÀNG và không thuộc nhóm
-     nào khác (không xác nhận ship/Vận đơn, không hủy giữ, không
-     thất bại): đơn đã rời kho trên POS nhưng ship chưa xác nhận
-     trong app (ca 249865). Trước .68 các lượt này trả null → vô
-     hình trong bảng Theo từng ship, Tổng đơn không khớp tổng các
-     cột (đúng dạng lệch June cấm ở .57). Đếm theo ended_date như
-     các nhóm kết quả kết thúc khác. COD: aggregate chỉ cộng ở
-     'success' nên KHÔNG cộng (chưa giao xong). Phí book: CỘNG —
-     đơn đã bàn giao ĐVVC, phí đã phát sinh trên POS (xem
-     vandonAggregate + vandonDetailRows mục 'fee'). */
-  if (ps === POS_ST_SHIPPED && r.ended_at && !r.ship_confirmed_at && !r.vandon_confirmed_at) return { key: 'pos-shipped', label: 'ĐÃ GỬI HÀNG', at: String(r.ended_at || ''), date: String(r.ended_date || '') };
-  return null;
-}
 /* .34 (June chốt 20:25 06/12/2026 — đặc tả
    dac-ta-v34-phi-book-don-huy-bang-0-2026-12-06.md): PHÍ BOOK
    HIỆU LỰC ở tab Vận đơn. POS KHÔNG xoá partner_fee khi đơn bị
@@ -20478,14 +20064,6 @@ function vandonOutcomeOf(r) {
    DUY NHẤT cho phí book của tab Vận đơn (tổng vandonAggregate,
    chi tiết, metric 'fee', Xuất Sheet) — đúng khuôn luật COD
    shipHistEffectiveCod của .19; số gốc POS/DB không đổi. */
-function vandonEffectiveFee(r) {
-  const oc = vandonOutcomeOf(r);
-  if (oc && oc.key === 'cancelled') return 0;
-  return shipHistNum(r.partner_fee);
-}
-function vandonIsHolding(r) {
-  return !!r.claimed_at && !r.ship_confirmed_at && !r.unclaimed_at && !r.ended_at;
-}
 /* .69: ảnh chụp ĐANG GIỮ tại CUỐI kỳ đã chọn (tab Vận đơn) — lượt
    giữ được tính là đang giữ ở kỳ kết thúc ngày `to` khi: đã nhận
    không muộn hơn cuối kỳ (claimed_date <= to) và CHƯA có kết quả
@@ -20494,16 +20072,6 @@ function vandonIsHolding(r) {
    trùng khít vandonIsHolding (chưa có sự kiện nào sau hôm nay).
    Chỉ dùng cho đếm + chi tiết 'holding' của tab Vận đơn; các màn
    ảnh chụp hiện tại (Ship đang giữ, hồ đơn) giữ vandonIsHolding. */
-function vandonIsHoldingAt(r, to) {
-  if (!r.claimed_date || r.claimed_date > to) return false;
-  const notYet = d => !d || d > to;
-  return notYet(r.ship_confirmed_date) && notYet(r.ended_date) && notYet(r.unclaimed_date);
-}
-function vandonRowMatchesQ(r, q, qDigits) {
-  if (!q) return true;
-  const hay = stripAcc(`${r.pos_order_id} ${r.tracking_code || ''} ${r.ship_name || ''} ${r.ship_id || ''} ${r.customer_name || ''} ${r.customer_phone || ''}`);
-  return hay.includes(q) || (!!qDigits && String(r.customer_phone || '').replace(/\D/g, '').includes(qDigits));
-}
 /* Tập dòng ứng viên cho tab Vận đơn: mọi dòng có ÍT NHẤT một sự
    kiện (nhận / ship xác nhận / kết thúc) trong kỳ, cộng toàn bộ
    dòng ĐANG HOẠT ĐỘNG (phục vụ cột Đang giữ — không phụ thuộc kỳ).
@@ -20528,13 +20096,6 @@ async function vandonRowsForRange(from, to, opts) {
 }
 async function vandonRowsForRangeNow(from, to, opts) {
   return shipHistRowsInRange(from, to);
-}
-function vandonZeroBucket(shipId, shipName) {
-  return {
-    shipId: String(shipId || ''), shipName: String(shipName || shipId || ''), phone: '',
-    received: 0, success: 0, cancelled: 0, returned: 0, partial: 0, 'pos-shipped': 0, unclaimed: 0, failed: 0, holding: 0,
-    cod: 0, codMissing: 0, partnerFee: 0, feeMissing: 0
-  };
 }
 function vandonAggregate(rowsIn, from, to, shipsList) {
   const rows = shipHistMergeDupRows(rowsIn || []); /* v176: không đếm trùng xác nhận */
@@ -22105,7 +21666,6 @@ const POS_SYNC_STOCK_TAB = 'TỒN_KHO_POS';
 const POS_SYNC_ORDERS_TAB = 'DON_DA_NHAN';
 const POS_SYNC_STOCK_HEADER = ['Mã sản phẩm', 'Tên sản phẩm', 'Mã mẫu', 'Phân loại / Thuộc tính', 'Mã vạch', 'Danh mục', 'Kho thao tác', 'Nhà cung cấp', 'Có thể bán', 'Tổng tồn kho', 'Cập nhật lúc', 'Trạng thái POS', 'Đơn vị']; /* v3.71: thêm 2 cột CUỐI — trạng thái + đơn vị, không xê dịch 11 cột cũ */
 const POS_SYNC_ORDERS_HEADER = ['Ngày nhận hàng', 'Giờ nhận', 'Mã đơn POS', 'Mã vận đơn', 'Khách hàng', 'SĐT khách', 'Shipper / ĐVVC', 'Tổng tiền đơn', 'Phí ship khách trả', 'COD thu hộ', 'Khách CK trước', 'Chi tiết sản phẩm', 'Nguồn đơn'];
-const POS_ST_PAID = 16; // Đã thu tiền
 const POS_SYNC_TICK_MS = Number(process.env.POS_SYNC_TICK_MS) > 0 ? Number(process.env.POS_SYNC_TICK_MS) : 60 * 1000;
 /* Móc giờ cố định cho harness kiểm lịch (production không đặt). */
 function posSyncNowMs() { const n = Number(process.env.POS_SYNC_NOW_MS); return n > 0 ? n : Date.now(); }
@@ -24215,17 +23775,6 @@ function hrmTestScope(u, requested) {
   if (hrmIsTestStaff(u)) return true;
   return requested === true && ['system_admin','hr_admin'].includes(hrmRoleOf(u));
 }
-function hrmClean(v, n) { return String(v == null ? '' : v).trim().replace(/\s+/g,' ').slice(0, n || 300); }
-function hrmDate(v) { const s = String(v || '').slice(0,10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ''; }
-function hrmDays(from, to) {
-  if (!from || !to || to < from) return 0;
-  return Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000) + 1;
-}
-function hrmDates(from, to) {
-  const out = []; let d = from;
-  while (d && d <= to && out.length < 92) { out.push(d); d = addDaysKey(d, 1); }
-  return out;
-}
 async function hrmAudit(req, u, action, objectType, objectId, staffId, before, after, reason, isTest) {
   try {
     await dbQuery(`INSERT INTO hrm_audit (actor,actor_role,action,object_type,object_id,staff_id,before,after,reason,is_test,at_text)
@@ -24462,7 +24011,6 @@ const HRM_ASSET_STATUSES = { in_stock:'Trong kho', assigned:'Đang cấp phát',
 const HRM_INSURANCE_KINDS = { enroll:'Tham gia mới', increase:'Báo tăng',
   decrease:'Báo giảm', suspend:'Tạm dừng đóng', resume:'Đóng lại',
   stop:'Chấm dứt tham gia', adjust_base:'Điều chỉnh mức đóng' };
-function hrmNum(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
 function hrmCanViewPhase2All(u) {
   return hrmCanViewAll(u) || hrmRoleOf(u) === 'accountant';
 }
@@ -24490,13 +24038,6 @@ async function hrmInsuranceConfig() {
   cfg.employerTotalRate = cfg.configured
     ? cfg.employerRate + (cfg.bhytEmployerRate || 0) + (cfg.bhtnEmployerRate || 0) : null;
   return cfg;
-}
-function hrmInsuranceMoney(base, cfg) {
-  if (!cfg || !cfg.configured || !(base > 0))
-    return { employeeAmount:null, employerAmount:null, totalAmount:null };
-  const emp = Math.round(base * cfg.employeeTotalRate / 100);
-  const er = Math.round(base * cfg.employerTotalRate / 100);
-  return { employeeAmount:emp, employerAmount:er, totalAmount:emp + er };
 }
 function hrmDaysLeft(date) {
   if (!date) return null;
@@ -24827,9 +24368,6 @@ const HRM_PAYROLL_STATUSES = { open:'Đang mở', attendance_locked:'HCNS đã c
   calculated:'Kế toán đã tính', reconciled:'Đã đối chiếu',
   pending_approval:'Chờ duyệt lương', approved:'Đã duyệt lương',
   paid:'Đã thanh toán', locked:'Đã khóa kỳ', rejected:'Bị từ chối duyệt' };
-const HRM_PAYROLL_ITEM_KINDS = { bonus:'Thưởng', attendance_bonus:'Thưởng chuyên cần',
-  allowance:'Phụ cấp kỳ', deduction:'Khấu trừ', advance:'Tạm ứng đã chi',
-  penalty:'Phạt/trừ khác', other_income:'Thu nhập khác' };
 const HRM_PAYROLL_FLOW = { 'payroll-attendance-lock':['open'],
   'payroll-calculate':['attendance_locked','calculated','reconciled','rejected'],
   'payroll-reconcile':['calculated'],
@@ -24849,118 +24387,9 @@ function hrmPayrollCanDetail(u, grants) {
   return (grants || []).some(g => g.active !== false
     && String(g.staffId != null ? g.staffId : g.staff_id) === String(u && u.id));
 }
-function hrmPayrollRound(v, step) {
-  const n = Number(v) || 0, s = Number(step) || 1;
-  return s > 1 ? Math.round(n / s) * s : Math.round(n);
-}
 /* Tính một dòng lương từ công đã chốt + cấu trúc lương + khoản
    kỳ + công thức cấu hình. Thiếu cấu hình thì khoản tương ứng
    bằng 0 kèm cảnh báo, không tự điền tỷ lệ/phụ cấp mặc định. */
-function hrmPayrollCalcLine(input, cfg, insCfg) {
-  const c = cfg || {}, warnings = [];
-  const std = Number(c.standardWorkDays) || 0;
-  const paidDays = (Number(input.workDays) || 0) + (Number(input.paidLeaveDays) || 0);
-  const base = Number(input.baseSalary) || 0;
-  if (!base) warnings.push('Chưa có lương cơ bản đã duyệt');
-  if (!std) warnings.push('Chưa cấu hình ngày công chuẩn');
-  const salaryAmount = std > 0 ? base * paidDays / std : 0;
-  const allowances = (Array.isArray(input.allowances) ? input.allowances : [])
-    .map(a => ({ name:hrmClean(a && a.name,80), amount:hrmNum(a && a.amount) }))
-    .filter(a => a.name || a.amount);
-  const allowanceTotal = allowances.reduce((s,a) => s + a.amount, 0);
-  const items = Array.isArray(input.items) ? input.items : [];
-  const sumKind = kinds => items.filter(x => kinds.includes(x.kind))
-    .reduce((s,x) => s + (Number(x.amount) || 0), 0);
-  let attendanceBonus = sumKind(['attendance_bonus']);
-  const cfgBonus = c.attendanceBonusAmount == null ? null : Number(c.attendanceBonusAmount);
-  const minDays = c.attendanceBonusMinDays == null ? null : Number(c.attendanceBonusMinDays);
-  const maxLate = c.attendanceBonusMaxLate == null ? null : Number(c.attendanceBonusMaxLate);
-  if (!attendanceBonus && cfgBonus != null && cfgBonus > 0
-      && (minDays == null || paidDays >= minDays)
-      && (maxLate == null || (Number(input.lateCount) || 0) <= maxLate)
-      && !(Number(input.unpaidDays) > 0 && c.attendanceBonusRequireFull === true))
-    attendanceBonus = cfgBonus;
-  else if (!attendanceBonus && cfgBonus == null)
-    warnings.push('Chưa cấu hình thưởng chuyên cần');
-  const overtimeHours = Number(input.overtimeHours) || 0;
-  const otRate = c.overtimeRate == null ? null : Number(c.overtimeRate);
-  let overtimeAmount = 0;
-  if (overtimeHours > 0) {
-    if (otRate != null && std > 0 && base > 0)
-      overtimeAmount = base / std / (Number(c.standardHoursPerDay) || 8) * otRate * overtimeHours;
-    else warnings.push('Có tăng ca nhưng chưa cấu hình hệ số tăng ca/ngày công chuẩn');
-  }
-  const bonus = sumKind(['bonus','other_income']);
-  const itemAllowance = sumKind(['allowance']);
-  const deductions = items.filter(x => ['deduction','advance','penalty'].includes(x.kind))
-    .map(x => ({ kind:x.kind, label:HRM_PAYROLL_ITEM_KINDS[x.kind] || x.kind,
-      amount:Number(x.amount) || 0, reason:x.reason || '' }));
-  const insBase = Number(input.insuranceBase) || 0;
-  const ins = hrmInsuranceMoney(insBase, insCfg || {});
-  if (insBase > 0 && ins.employeeAmount == null)
-    warnings.push('Chưa cấu hình tỷ lệ BHXH nên chưa trừ BHXH');
-  if (ins.employeeAmount) deductions.push({ kind:'insurance_employee',
-    label:'BHXH người lao động', amount:ins.employeeAmount, reason:'' });
-  const lateRate = c.lateDeductionPerMinute == null ? null : Number(c.lateDeductionPerMinute);
-  const lateMinutes = Number(input.lateMinutes) || 0;
-  if (lateMinutes > 0 && lateRate != null && lateRate > 0)
-    deductions.push({ kind:'late', label:'Trừ đi muộn', amount:lateMinutes * lateRate, reason:'' });
-  const deductionTotal = deductions.reduce((s,x) => s + x.amount, 0);
-  const gross = salaryAmount + allowanceTotal + itemAllowance + bonus
-    + attendanceBonus + overtimeAmount;
-  const net = gross - deductionTotal;
-  const employerInsurance = ins.employerAmount || 0;
-  const step = Number(c.roundingStep) || 1;
-  return { paidDays, salaryAmount:hrmPayrollRound(salaryAmount,step),
-    allowances, allowanceTotal:hrmPayrollRound(allowanceTotal,step),
-    itemAllowance:hrmPayrollRound(itemAllowance,step),
-    bonus:hrmPayrollRound(bonus,step),
-    attendanceBonus:hrmPayrollRound(attendanceBonus,step),
-    overtimeHours, overtimeAmount:hrmPayrollRound(overtimeAmount,step),
-    deductions:deductions.map(d => ({ ...d, amount:hrmPayrollRound(d.amount,step) })),
-    deductionTotal:hrmPayrollRound(deductionTotal,step),
-    insuranceEmployee:ins.employeeAmount, insuranceEmployer:ins.employerAmount,
-    gross:hrmPayrollRound(gross,step), net:hrmPayrollRound(net,step),
-    employerCost:hrmPayrollRound(gross + employerInsurance,step), warnings };
-}
-function hrmPayrollTotals(lines) {
-  const t = { people:lines.length, workDays:0, paidDays:0, gross:0, net:0,
-    deductionTotal:0, bonus:0, attendanceBonus:0, overtimeAmount:0,
-    allowanceTotal:0, employerCost:0, insuranceEmployee:0, insuranceEmployer:0 };
-  for (const l of lines) {
-    t.workDays += Number(l.workDays) || 0; t.paidDays += Number(l.paidDays) || 0;
-    t.gross += Number(l.gross) || 0; t.net += Number(l.net) || 0;
-    t.deductionTotal += Number(l.deductionTotal) || 0;
-    t.bonus += Number(l.bonus) || 0;
-    t.attendanceBonus += Number(l.attendanceBonus) || 0;
-    t.overtimeAmount += Number(l.overtimeAmount) || 0;
-    t.allowanceTotal += Number(l.allowanceTotal) || 0 + (Number(l.itemAllowance) || 0);
-    t.employerCost += Number(l.employerCost) || 0;
-    t.insuranceEmployee += Number(l.insuranceEmployee) || 0;
-    t.insuranceEmployer += Number(l.insuranceEmployer) || 0;
-  }
-  for (const k of Object.keys(t)) if (k !== 'people') t[k] = Math.round(t[k] * 100) / 100;
-  return t;
-}
-function hrmPayrollReconcile(lines, storedTotals) {
-  const totals = hrmPayrollTotals(lines);
-  const errors = [], warnings = [];
-  if (!lines.length) errors.push('Chưa có dòng lương nào');
-  const seen = new Set();
-  for (const l of lines) {
-    if (seen.has(String(l.staffId))) errors.push('Trùng dòng lương: ' + l.name);
-    seen.add(String(l.staffId));
-    if (!(Number(l.baseSalary) > 0)) warnings.push(l.name + ': chưa có lương cơ bản đã duyệt');
-    if (Number(l.net) < 0) warnings.push(l.name + ': thực lĩnh âm ' + l.net);
-    for (const w of (l.warnings || [])) warnings.push(l.name + ': ' + w);
-  }
-  if (storedTotals) {
-    for (const k of ['gross','net','employerCost'])
-      if (Math.abs((Number(storedTotals[k]) || 0) - totals[k]) > 1)
-        errors.push('Tổng ' + k + ' lệch: lưu ' + storedTotals[k] + ', cộng dòng ' + totals[k]);
-  }
-  return { ok:!errors.length, errors, warnings:[...new Set(warnings)].slice(0,100), totals };
-}
 async function hrmPayrollGrants(isTest) {
   return (await dbQuery(`SELECT * FROM hrm_salary_access WHERE is_test=$1 AND active=true`,
     [isTest], 'nhan_vien')).rows.map(r => ({ id:Number(r.id), staffId:String(r.staff_id),
@@ -25202,41 +24631,8 @@ const HRM4_APPROVAL_STATUSES = { pending_approval:'Chờ duyệt', pending:'Ch�
 function hrmCandidateStageOk(from, to) {
   return (HRM4_CANDIDATE_FLOW[from] || []).includes(to);
 }
-function hrmKpiAchievement(item) {
-  const target = Number(item && item.targetValue != null ? item.targetValue : item && item.target_value) || 0;
-  const actual = item && item.actualValue != null ? Number(item.actualValue)
-    : item && item.actual_value != null ? Number(item.actual_value) : null;
-  if (actual == null || !Number.isFinite(actual) || !target) return null;
-  const ratio = (item && item.direction) === 'lower'
-    ? (actual === 0 ? 2 : target / actual) : actual / target;
-  return Math.max(0, Math.min(2, ratio)) * 100;
-}
 /* Điểm KPI = trung bình có trọng số % đạt từng chỉ tiêu; chỉ tiêu
    chưa có kết quả thực tế không tính, không tự điền số. */
-function hrmKpiScore(items) {
-  let wsum = 0, total = 0, counted = 0;
-  for (const it of (items || [])) {
-    const ach = hrmKpiAchievement(it);
-    if (ach == null) continue;
-    const w = Number(it.weight) > 0 ? Number(it.weight) : 1;
-    wsum += w; total += ach * w; counted++;
-  }
-  return { score:wsum ? Math.round(total / wsum * 100) / 100 : null,
-    counted, totalItems:(items || []).length };
-}
-function hrmTrainingResult(score, passScore) {
-  if (score == null || score === '' || passScore == null || passScore === '') return 'pending';
-  return Number(score) >= Number(passScore) ? 'pass' : 'fail';
-}
-function hrmDaysUntil(date, today) {
-  if (!date || !today) return null;
-  return Math.round((Date.parse(date + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86400000);
-}
-function hrmMaintenanceState(nextDate, today) {
-  const d = hrmDaysUntil(nextDate, today);
-  if (d == null) return 'none';
-  return d < 0 ? 'overdue' : d <= 30 ? 'due_soon' : 'ok';
-}
 async function hrmPhase4(u, people, visibleIds, isTest) {
   const role = hrmRoleOf(u);
   const viewAll = hrmCanViewAll(u);
@@ -28697,15 +28093,7 @@ async function adminRevFlows(tk) {
     let feeDiff = null, hadError = false;
     try {
       {
-        const rows = [...shipLocal119.stats.values()].filter(r =>
-          String(r.stat_date || '').startsWith(month)
-          && [POS_ST_RECEIVED, POS_ST_PAID].includes(Number(r.status))
-          && r.shipping_fee != null && r.partner_fee != null);
-        if (rows.length) {
-          let sum = 0;
-          for (const r of rows) sum += (Number(r.shipping_fee) || 0) - (Number(r.partner_fee) || 0);
-          feeDiff = { value: Math.round(sum), orders: rows.length };
-        }
+        feeDiff = profitFeeDiff([...shipLocal119.stats.values()], month);
       }
     } catch (e) { hadError = true; console.error('.46 admin/profit: đọc ship_stats_orders lỗi — feeDiff null:', e.message); }
     return send(res, 200, { month, costDataReady: false, missing: 'Phiếu nhập chưa có đơn giá nhập và chưa nối chi phí quảng cáo', feeDiff, ...(hadError ? { error: true } : {}) });

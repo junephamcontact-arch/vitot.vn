@@ -16,7 +16,7 @@ const descriptor = Object.freeze({
   "dependencies": [
     "modules/admin (chỉ đọc)"
   ],
-  "status": "registered"
+  "status": "extracted-domain"
 });
 function register() { return descriptor; }
 module.exports = { descriptor, register };

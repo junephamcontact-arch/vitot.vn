@@ -28,6 +28,16 @@ const dataMetrics = new AsyncLocalStorage(); // đo lượt gọi/byte theo từ
    VITOT_OPERATING_NOW_MS chỉ để harness kiểm giờ biên. */
 const { vitotOperatingMinutes, vitotInOperatingWindow } = require('./backend/core/operating-window'); /* Modular Monolith: core */
 const backendModules = require('./backend/bootstrap').createBackend(); /* 13 module, một Render server; dispatch legacy giữ nguyên */
+const { MKT_SHARED_KEY_WRITE, MKT_SHARED_KEY_READ, inboxPageId } = require('./backend/modules/mkt/domain'); /* Backend Roadmap đợt 05 MKT Ads */
+const { SHOPEE_TZ, SHOPEE_SHARED_KEY_WRITE, SHOPEE_SHARED_KEY_READ, shopeeCreds, bangkokParts, shiftDateKey, validScheduleTime, nextShopeeRunAt, normScopeId, isShopeeName, selectedScopeSnapshot } = require('./backend/modules/shopee/domain'); /* Backend Roadmap đợt 06 Shopee */
+const { THUNGAN_SHARED_KEY_WRITE, THUNGAN_SHARED_KEY_READ } = require('./backend/modules/thungan/domain'); /* Backend Roadmap đợt 08 Thu ngân */
+const { KETOAN_SHARED_KEY_WRITE, KETOAN_SHARED_KEY_READ } = require('./backend/modules/ketoan/domain'); /* Backend Roadmap đợt 11 Kế toán nội bộ */
+const { isAdminLike, isTrueAdmin, isDirectorUser } = require('./backend/modules/giamdoc/domain'); /* Backend Roadmap đợt 13 Giám đốc */
+
+
+
+
+
 void backendModules;
 
 const neonFeatureCtx = new AsyncLocalStorage();
@@ -665,27 +675,12 @@ function mapUser(user) {
 /* v49: một chuẩn Admin dùng chung — June dept quantri + vai trò
    Admin có cờ admin=false từ backend, trước đây bị cắt ACL/
    connections/ghi nhân sự dù là Admin hệ thống. */
-function isAdminLike(user) {
-  if (!user) return false;
-  return !!user.admin || !!user.director
-    || ['admin','giamdoc'].includes(user.dept)
-    || (user.dept === 'quantri' && /\badmin\b/i.test(String(user.role || '')));
-}
 
 /* v2.201226.14: Admin THẬT cho Cài đặt/Kết nối/lịch/device-policy.
    Chỉ cờ admin, bộ phận admin, hoặc Quản trị + vai trò Admin.
    Giám đốc (cờ director / bộ phận giamdoc) KHÔNG tự thành Admin:
    chỉ xem tổng quan, không sửa hệ thống. Tài khoản vừa có cờ
    admin vừa director thì vẫn là Admin thật theo cờ admin. */
-function isTrueAdmin(user) {
-  if (!user) return false;
-  return !!user.admin || user.dept === 'admin'
-    || (user.dept === 'quantri' && /\badmin\b/i.test(String(user.role || '')));
-}
-function isDirectorUser(user) {
-  return !!user && (!!user.director || user.dept === 'giamdoc')
-    && !isTrueAdmin(user);
-}
 
 /* ===== v2.221226.40 ĐO HOẠT ĐỘNG 06:00–22:00 Asia/Bangkok =====
    June chốt đo từ 23/12/2026: ai (bộ phận/nhân viên) dùng màn nào,
@@ -704,28 +699,15 @@ function isDirectorUser(user) {
      Sale) nên lỗi fail gom vào activity_hourly.error_codes và API
      Admin trả top lỗi. */
 const ACTIVITY_START_DAY = process.env.VITOT_ACTIVITY_START_DAY || '2026-12-23';
-const ACTIVITY_DUR_EDGES = [50, 100, 250, 500, 1000, 2000, 5000, 10000, 30000];
 const activityBuckets = new Map();
 let activityTableReady = false, activityFlushBusy = false;
 function activityNow() {
   const ms = Number(process.env.VITOT_ACTIVITY_NOW_MS) || 0;
   return ms > 0 ? new Date(ms) : new Date();
 }
-function activityParts(date) {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Bangkok',
-    year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit',
-    minute:'2-digit', hour12:false }).formatToParts(date || activityNow());
-  const get = t => parts.find(x => x.type === t).value;
-  return { day:`${get('year')}-${get('month')}-${get('day')}`,
-    hour:Number(get('hour')) % 24, minute:Number(get('minute')) };
-}
-function activityInWindow(date) {
-  const p = activityParts(date);
-  const mins = p.hour * 60 + p.minute;
-  return p.day >= ACTIVITY_START_DAY && mins >= 6 * 60 && mins < 22 * 60;
-}
-const activityClean = (v, max) => String(v || '')
-  .replace(/[^\p{L}\p{N} ._/|-]/gu, '-').trim().slice(0, max || 80);
+const { ACTIVITY_DUR_EDGES, activityClean, createQuantriActivity, activityActionOf, activityPercentile } = require('./backend/modules/quantri/domain'); /* Backend Roadmap đợt 03 Quản trị & Tối ưu */
+const { activityParts, activityInWindow } = createQuantriActivity({ activityStartDay: ACTIVITY_START_DAY, activityNow });
+
 function activityScreenOf(req) {
   const raw = String(req.headers['x-vh-screen'] || '').trim();
   const clean = raw.replace(/[^a-zA-Z0-9/_-]/g, '-').slice(0, 80);
@@ -741,22 +723,6 @@ function activityDeviceOf(req) {
 function activityVersionOf(req) {
   const raw = String(req.headers['x-vh-version'] || '').trim();
   return /^[a-zA-Z0-9._-]{1,30}$/.test(raw) ? raw : (APP_VERSION || 'unknown');
-}
-function activityActionOf(method, pathname) {
-  const p = String(pathname || '').replace(/^\/api\/legacy(?=\/)/, '/api');
-  if (p === '/api/auth/login') return 'login';
-  if (p === '/api/auth/logout') return 'logout';
-  if (p === '/api/auth/change-pin') return 'change-pin';
-  if (p.startsWith('/api/auth/pin-reset')) return 'pin-reset';
-  if (p === '/api/attendance' && method === 'POST') return 'attendance-punch';
-  if (p === '/api/att/mode' && method === 'POST') return 'attendance-mode';
-  if (p.startsWith('/api/att/')) return 'attendance-' +
-    (p.split('/').filter(x => /^[a-z][a-z0-9-]{0,23}$/.test(x)).slice(2, 4)
-      .join('-') || 'view');
-  const segs = p.replace(/^\/api\//, '').split('/')
-    .filter(x => /^[a-z][a-z0-9-]{0,23}$/.test(x)).slice(0, 3);
-  return (String(method || 'GET').toLowerCase() + ' ' +
-    (segs.join('/') || 'api')).slice(0, 80);
 }
 function activityUserOf(req) {
   try {
@@ -921,18 +887,6 @@ const activityFlushTimer = setInterval(() => {
   activityFlush().catch(() => {});
 }, 60000);
 activityFlushTimer.unref();
-function activityPercentile(dur, pct) {
-  const total = (dur || []).reduce((a, n) => a + (Number(n) || 0), 0);
-  if (!total) return 0;
-  const target = Math.max(1, Math.ceil(total * pct / 100));
-  let acc = 0;
-  for (let i = 0; i < dur.length; i++) {
-    acc += Number(dur[i]) || 0;
-    if (acc >= target)
-      return ACTIVITY_DUR_EDGES[Math.min(i, ACTIVITY_DUR_EDGES.length - 1)];
-  }
-  return ACTIVITY_DUR_EDGES[ACTIVITY_DUR_EDGES.length - 1];
-}
 async function handleAdminActivity(req, res, url) {
   const sess = getSession(req);
   if (!sess) return sendJson(req, res, 401,
@@ -1058,18 +1012,18 @@ const SHARED_KEY_WRITE = {
   calRegistered:'*', shiftTimes:'*', saleShiftCodes:'*', workForms:'*',
   donTu:'*', donTuPay:['hcns','giamdoc','quantri'], proposals:'*', reminders:'*',
   activityLog:[], qtImprovements:'*',
-  tnTien:['thungan','ketoan','ketoan-th'],
-  tnDoiSoat:['thungan','ketoan','ketoan-th'],
-  tnPhiQuay:['thungan','ketoan','ketoan-th'],
-  tnCa:['thungan','ketoan','ketoan-th'],
-  ktCod:['thungan','ketoan','ketoan-th'],
-  ktCashier:['thungan','ketoan','ketoan-th'],
-  ktDaily:['ketoan','ketoan-th'], ktShipPay:['ketoan','ketoan-th'],
-  recon:['kho','thungan','ketoan','ketoan-th'],
-  spOrders:['shopee','kho'], spReturns:['shopee','kho'],
-  spBatches:['shopee','kho'], spRecon:['shopee','ketoan','ketoan-th'],
-  mktCampaigns:['mkt','quantri'], mktChannels:['mkt','quantri'],
-  mktDaily:['mkt','quantri'], mktLeads:['mkt','quantri','sale'],
+  tnTien:THUNGAN_SHARED_KEY_WRITE.tnTien,
+  tnDoiSoat:THUNGAN_SHARED_KEY_WRITE.tnDoiSoat,
+  tnPhiQuay:THUNGAN_SHARED_KEY_WRITE.tnPhiQuay,
+  tnCa:THUNGAN_SHARED_KEY_WRITE.tnCa,
+  ktCod:THUNGAN_SHARED_KEY_WRITE.ktCod,
+  ktCashier:THUNGAN_SHARED_KEY_WRITE.ktCashier,
+  ktDaily:KETOAN_SHARED_KEY_WRITE.ktDaily, ktShipPay:KETOAN_SHARED_KEY_WRITE.ktShipPay,
+  recon:KETOAN_SHARED_KEY_WRITE.recon,
+  spOrders:SHOPEE_SHARED_KEY_WRITE.spOrders, spReturns:SHOPEE_SHARED_KEY_WRITE.spReturns,
+  spBatches:SHOPEE_SHARED_KEY_WRITE.spBatches, spRecon:SHOPEE_SHARED_KEY_WRITE.spRecon,
+  mktCampaigns:MKT_SHARED_KEY_WRITE.mktCampaigns, mktChannels:MKT_SHARED_KEY_WRITE.mktChannels,
+  mktDaily:MKT_SHARED_KEY_WRITE.mktDaily, mktLeads:MKT_SHARED_KEY_WRITE.mktLeads,
   qtIssues:['quantri','giamdoc'], qtBottlenecks:['quantri','giamdoc'],
   kpiPlan:['quantri','sale'],
   codPaid:['thungan','ketoan','ketoan-th','vandon','ship'],
@@ -1081,23 +1035,23 @@ const SHARED_KEY_READ = {
   donTu:'*', donTuPay:'*', proposals:'*', reminders:'*',
   qtImprovements:'*',
   activityLog:['admin','giamdoc','quantri','hcns'],
-  tnTien:['thungan','ketoan','ketoan-th','admin','giamdoc','quantri'],
-  tnDoiSoat:['thungan','ketoan','ketoan-th','admin','giamdoc','quantri'],
-  tnPhiQuay:['thungan','ketoan','ketoan-th','admin','giamdoc','quantri'],
-  tnCa:['thungan','ketoan','ketoan-th','admin','giamdoc','quantri'],
-  ktCod:['thungan','ketoan','ketoan-th','admin','giamdoc','quantri'],
-  ktCashier:['thungan','ketoan','ketoan-th','admin','giamdoc','quantri'],
-  ktDaily:['ketoan','ketoan-th','thungan','admin','giamdoc','quantri'],
-  ktShipPay:['ketoan','ketoan-th','admin','giamdoc','quantri'],
-  recon:['kho','sale','thungan','ketoan','ketoan-th','admin','giamdoc','quantri'],
-  spOrders:['shopee','kho','admin','giamdoc','quantri'],
-  spReturns:['shopee','kho','admin','giamdoc','quantri'],
-  spBatches:['shopee','kho','admin','giamdoc','quantri'],
-  spRecon:['shopee','ketoan','ketoan-th','admin','giamdoc','quantri'],
-  mktCampaigns:['mkt','quantri','admin','giamdoc'],
-  mktChannels:['mkt','quantri','admin','giamdoc'],
-  mktDaily:['mkt','quantri','admin','giamdoc'],
-  mktLeads:['mkt','quantri','sale','admin','giamdoc'],
+  tnTien:THUNGAN_SHARED_KEY_READ.tnTien,
+  tnDoiSoat:THUNGAN_SHARED_KEY_READ.tnDoiSoat,
+  tnPhiQuay:THUNGAN_SHARED_KEY_READ.tnPhiQuay,
+  tnCa:THUNGAN_SHARED_KEY_READ.tnCa,
+  ktCod:THUNGAN_SHARED_KEY_READ.ktCod,
+  ktCashier:THUNGAN_SHARED_KEY_READ.ktCashier,
+  ktDaily:KETOAN_SHARED_KEY_READ.ktDaily,
+  ktShipPay:KETOAN_SHARED_KEY_READ.ktShipPay,
+  recon:KETOAN_SHARED_KEY_READ.recon,
+  spOrders:SHOPEE_SHARED_KEY_READ.spOrders,
+  spReturns:SHOPEE_SHARED_KEY_READ.spReturns,
+  spBatches:SHOPEE_SHARED_KEY_READ.spBatches,
+  spRecon:SHOPEE_SHARED_KEY_READ.spRecon,
+  mktCampaigns:MKT_SHARED_KEY_READ.mktCampaigns,
+  mktChannels:MKT_SHARED_KEY_READ.mktChannels,
+  mktDaily:MKT_SHARED_KEY_READ.mktDaily,
+  mktLeads:MKT_SHARED_KEY_READ.mktLeads,
   qtIssues:['quantri','admin','giamdoc','hcns'],
   qtBottlenecks:['quantri','admin','giamdoc','hcns'],
   kpiPlan:['sale','quantri','admin','giamdoc','hcns'],
@@ -3188,14 +3142,6 @@ async function discoverDriveFiles(c) {
   return [{ id: folderId, name: 'Thư mục Drive đã dán', kind: 'file',
     detail: 'Nhập API Key Google để quét file/thư mục con', permission: 'ok' }];
 }
-function shopeeCreds(c) {
-  let o = {};
-  try { o = JSON.parse(c.secret || '{}'); } catch {}
-  if (!o.partnerId || !o.partnerKey || !o.shopId || !o.accessToken) {
-    throw new Error('Shopee cần đủ Partner ID, Partner Key, Shop ID và Access Token.');
-  }
-  return o;
-}
 async function shopeeShopInfo(c) {
   const o = shopeeCreds(c);
   const apiPath = '/api/v2/shop/get_shop_info';
@@ -3218,11 +3164,6 @@ async function shopeeShopInfo(c) {
   const info = payload.response || payload;
   return { id: String(o.shopId), name: info.shop_name || `Shopee shop ${o.shopId}`,
     kind: 'shop', detail: info.region || '', permission: 'ok' };
-}
-function inboxPageId(c) {
-  const m = String(c.address || '').match(/\/pages\/([^/?#]+)/);
-  if (!m) throw new Error('Pancake Inbox cần Page ID của trang.');
-  return decodeURIComponent(m[1]);
 }
 async function testInbox(c) {
   const pageId = inboxPageId(c);
@@ -3541,28 +3482,6 @@ async function testConnection(c, selectedOverride) {
    và mốc ngày tự chạy gần nhất. Ghi lần chạy/kết quả/lỗi vào
    lịch sử lịch + nhật ký kết nối.
    ============================================================ */
-const SHOPEE_TZ = 'Asia/Bangkok';
-function bangkokParts(date) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: SHOPEE_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
-  }).formatToParts(date || new Date());
-  const o = {};
-  for (const x of parts) o[x.type] = x.value;
-  return {
-    dateKey: `${o.year}-${o.month}-${o.day}`,
-    minutes: Number(o.hour) * 60 + Number(o.minute),
-    hour: Number(o.hour), minute: Number(o.minute)
-  };
-}
-function shiftDateKey(dateKey, days) {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const t = new Date(Date.UTC(y, m - 1, d + days));
-  return t.toISOString().slice(0, 10);
-}
-function validScheduleTime(v) {
-  return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || ''));
-}
 function getShopeeSchedule(data) {
   data.settings = data.settings && typeof data.settings === 'object' ? data.settings : {};
   let sch = data.settings.shopeeSchedule;
@@ -3583,36 +3502,9 @@ function getShopeeSchedule(data) {
   if (!Array.isArray(sch.history)) sch.history = [];
   return sch;
 }
-function nextShopeeRunAt(sch, now) {
-  if (!sch.enabled) return null;
-  const at = now || new Date();
-  const parts = bangkokParts(at);
-  const [hh, mm] = sch.time.split(':').map(Number);
-  const schedMinutes = hh * 60 + mm;
-  // Asia/Bangkok cố định UTC+7, không đổi giờ mùa.
-  const dateKey = parts.minutes < schedMinutes ? parts.dateKey : shiftDateKey(parts.dateKey, 1);
-  const [y, mo, d] = dateKey.split('-').map(Number);
-  return new Date(Date.UTC(y, mo - 1, d, hh - 7, mm)).toISOString();
-}
 /* Nhận diện shop Shopee mọi biến thể thật: mã số/chuỗi/có khoảng trắng,
    tên chứa Shopee (kể cả không dấu/gạch), hoặc tên đã tick lưu kèm lựa
    chọn. Mã shop Shopee của Vitot: 430292047. */
-function normScopeId(v) {
-  const x = String(v == null ? '' : v).trim();
-  return /^\d+$/.test(x) ? x.replace(/^0+(?=\d)/, '') : x;
-}
-function isShopeeName(name) {
-  const n = String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase().replace(/[^a-z0-9]+/g, ' ');
-  return /(^| )shopee( |$)/.test(n) || n.includes('shopee');
-}
-function selectedScopeSnapshot(conn) {
-  const snap = new Map();
-  for (const x of conn.selectedScopes || []) {
-    if (x && x.id != null) snap.set(normScopeId(x.id), x.name || '');
-  }
-  return snap;
-}
 function selectedShopeeTargets(data) {
   const targets = [];
   for (const conn of data.connections) {

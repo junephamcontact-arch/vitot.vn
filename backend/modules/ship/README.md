@@ -1,9 +1,9 @@
 # Module Ship (`ship`)
 
-- Thứ tự tách: 12/13 (dependency thấp trước).
-- Trạng thái: **extracted-domain**. Đã trích cửa sổ COD; claim/RAM/POS handler còn legacy, không động luồng v119-v120.
+- Thứ tự tách: đợt 10/13 (Backend Roadmap June chốt).
+- Trạng thái: **extracted-domain** (Backend Roadmap đợt 10 Ship). `domain.js`: cửa sổ COD + claim stage/method/proof/result gate + ghi chú POS/hồ chung trích nguyên văn theo POS contract; claim/RAM/local/POS handler còn legacy, Ship lưu app không Neon, chỉ Đã gửi hàng mới Đã nhận.
 - Khóa dữ liệu: db.ship, pos.today.
 - Tiền tố API sở hữu: /api/ship-pos, /api/ship-history, /api/ship-stats, /api/ship-home, /api/emergency.
 - Phụ thuộc: integrations/pos, shared/time.
 - Quy tắc: không ghi dữ liệu module khác; trao đổi qua API/service dùng chung; giữ nguyên API/database/giao diện/chức năng khi trích handler.
-- Rollback đợt này: khôi phục `server.js` + `backend/app-cu/server.js` từ checkpoint v120 (hash trong `docs/backend-modular-monolith.md`), xóa thư mục module mới nếu cần; không có migration database.
+- Rollback: đợt 10: khôi phục file trong `/tmp/vitot-backend-dot10-checkpoint/`; Neon Ship cũ còn nguyên đọc lại sổ cũ.
