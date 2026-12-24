@@ -19532,11 +19532,21 @@ function shipShipnotePhoneOf(shipId) {
    nếu có). Ship không có tên ánh xạ → '' (cơ chế bỏ qua hoàn
    toàn, như .30). Dòng này là CHÌA NHẬN DIỆN cho chống trùng +
    xoá khi gỡ nhận (xem shipNoteHasLine/shipNoteRemove). */
-function shipShipnoteLineOf(shipId, fallbackName) {
+function shipShipnoteLineOf(shipId, fallbackName, opts117) {
   const name = shipPosDvvcNameOf(shipId) || String(fallbackName || '').trim();
   if (!name) return '';
   const phone = shipShipnotePhoneOf(shipId);
-  return 'Ship: ' + name + (phone ? ' - ' + phone : '');
+  let line = 'Ship: ' + name + (phone ? ' - ' + phone : '');
+  /* v117 đặc tả Ship: ghi thêm phương thức + giờ giữ/quét vào
+     chính dòng Ship trên POS (một dòng, không thêm dòng mới). */
+  const method117 = String((opts117 && opts117.method) || '').trim().toUpperCase();
+  if (method117) {
+    const d117 = new Date((opts117 && opts117.eventAt) || Date.now());
+    const hh117 = String((d117.getUTCHours() + 7) % 24).padStart(2, '0');
+    const mm117 = String(d117.getUTCMinutes()).padStart(2, '0');
+    line += ' · ' + method117 + ' ' + hh117 + ':' + mm117;
+  }
+  return line;
 }
 const SHIPNOTE_UNCLAIMED_LINE = 'Hủy giữ lúc';
 function shipNoteIsUnclaimedLine(l) { return /^(Đã hủy giữ(\s+\d{1,2}:\d{2})?|Hủy giữ lúc\s+\d{1,2}:\d{2})$/.test(String(l || '').replace(/\r$/, '').trim()); }
@@ -19724,10 +19734,10 @@ async function shipNoteWriteBlockedByUnclaim({ shipId, shipName, shopId, orderId
     return 'Đơn đã hủy giữ, không ghi lại thông tin Ship.';
   } catch { return owned ? null : 'Đơn không còn do Ship này giữ.'; }
 }
-async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrder, storedLine, histRow, actorKey, viaKey }) {
+async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrder, storedLine, histRow, actorKey, viaKey, method117, eventAt117 }) {
   const gen0 = shipNoteOrderGenOf(shopId, orderId);
   const abortedByUnclaim = () => gen0 !== shipNoteOrderGenOf(shopId, orderId);
-  const line = shipShipnoteLineOf(shipId, shipName);
+  const line = shipShipnoteLineOf(shipId, shipName, { method: method117, eventAt: eventAt117 });
   if (!line) return { status: 'failed', code: 'SHIPNOTE_LINE_MISSING', error: 'Chưa có tên Ship để ghi ghi chú POS', viaKey: '', verified: false };
   const olds = [...new Set([String(storedLine || ''), shipShipnoteNameOnlyLineOf(shipId)])].filter(x => x && x !== line);
   const writeKeys114 = shipPosWriteKeys114(shipId, shipName, actorKey); const key = writeKeys114[0] || ''; /* v114 key chung ghi truoc */
@@ -19787,7 +19797,7 @@ async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrde
        Ship bấm lại — tuyệt đối không ok giả. Ghi chú đệm/thẻ cũ
        nói đã có dòng cũng phải qua đọc tươi mới tính ok. */
     /* v116: verified = co dung dong Ship cua nguoi giu. */
-    const noteVerified = note => shipNoteHasLine(note, line);
+    const noteVerified = note => shipNoteHasLine(note, line) || String(note || '').split('\n').some(l117 => l117.trim().startsWith(line.split(' · ')[0])); /* v117 da co dong Ship dung nguoi */
     const readFreshNote = async () => {
       /* Đọc cả Key Ship + key đọc hồ: key Ship có thể thấy đơn
          nhưng ghi chú trống/che, lấy bản đã có dòng Ship, không
@@ -20050,6 +20060,173 @@ function shipNoteWriteRetry116(fn, label) {
   };
   run116(0).catch(() => {});
   return { status: 'pending', verified: false, viaKey: 'ship' };
+}
+/* v117 ĐẶC TẢ MODULE SHIP ĐỒNG BỘ POS (June 24/12/2026):
+   hàng đợi đồng bộ BỀN trên Neon Ship cho lệnh ghi POS
+   (giữ/quét ghi thông tin Ship, xác nhận Đã nhận khi POS đã
+   Đã gửi hàng). Idempotency theo khóa lệnh; CHỜ ĐỒNG BỘ hiển
+   thị qua posSyncStatus; thử lại giãn dần, sống qua restart;
+   xung đột (POS hủy/Ship khác) không ghi đè, báo Admin.
+   Không webhook, giữ poll hiện tại; không động module khác. */
+const SHIP_SYNC117_DDL = [
+  `CREATE TABLE IF NOT EXISTS ship_pos_sync_queue (
+     id bigserial PRIMARY KEY,
+     idempotency_key text NOT NULL UNIQUE,
+     shop_id bigint NOT NULL DEFAULT 0, pos_order_id bigint NOT NULL,
+     ship_id text NOT NULL DEFAULT '', ship_name text NOT NULL DEFAULT '',
+     kind text NOT NULL DEFAULT '', method text NOT NULL DEFAULT '',
+     event_at text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'pending',
+     attempts int NOT NULL DEFAULT 0, next_at text NOT NULL DEFAULT '',
+     last_error text NOT NULL DEFAULT '', payload jsonb,
+     created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`,
+  `CREATE INDEX IF NOT EXISTS ship_pos_sync_queue_due_idx ON ship_pos_sync_queue (status, next_at, id)`,
+  `CREATE INDEX IF NOT EXISTS ship_pos_sync_queue_order_idx ON ship_pos_sync_queue (shop_id, pos_order_id)`,
+  /* v117 retention 48 giờ: metadata tối thiểu chống đồng bộ lặp
+     sau khi dữ liệu tạm Ship đã dọn, POS gốc không đụng. */
+  `CREATE TABLE IF NOT EXISTS ship_retention_tombstone (
+     shop_id bigint NOT NULL DEFAULT 0, pos_order_id bigint NOT NULL,
+     expired_at text NOT NULL DEFAULT '', PRIMARY KEY (shop_id, pos_order_id))`
+];
+let shipSync117Ready = false, shipSync117Flight = null;
+async function shipSync117Ensure() {
+  if (!dbConfigured('ship') || emergencyActive('ship')) return false;
+  if (shipSync117Ready) return true;
+  if (shipSync117Flight) return shipSync117Flight;
+  const p = (async () => { for (const sql of SHIP_SYNC117_DDL) await dbQuery(sql, null, 'ship'); shipSync117Ready = true; return true; })();
+  shipSync117Flight = p;
+  try { return await p; } finally { if (shipSync117Flight === p) shipSync117Flight = null; }
+}
+function shipSync117Key(kind, shopId, orderId, shipId, eventAt) {
+  return [kind, Number(shopId) || 0, Number(orderId) || 0, String(shipId || ''), String(eventAt || '')].join(':');
+}
+async function shipSync117Enqueue({ kind, shopId, orderId, shipId, shipName, method, eventAt, payload }) {
+  const at = String(eventAt || new Date().toISOString());
+  const key = shipSync117Key(kind, shopId, orderId, shipId, kind === 'confirm-received' ? '' : at);
+  try {
+    if (!(await shipSync117Ensure())) return null;
+    const r = await dbQuery(
+      `INSERT INTO ship_pos_sync_queue (idempotency_key, shop_id, pos_order_id, ship_id, ship_name, kind, method, event_at, status, next_at, payload)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending','',$9::jsonb)
+       ON CONFLICT (idempotency_key) DO UPDATE SET updated_at = now()
+       RETURNING *`,
+      [key, Number(shopId) || 0, Number(orderId), String(shipId || ''), String(shipName || ''),
+       String(kind || ''), String(method || ''), at, JSON.stringify(payload || {})], 'ship');
+    const row = r.rows[0] || null;
+    if (row && String(row.status) === 'pending') shipSync117ProcessRow(row).catch(() => {});
+    return row;
+  } catch (e) { console.error('[ship-sync117] xếp hàng đợi lỗi:', e.message); return null; }
+}
+async function shipSync117Patch(id, patch) {
+  const cols = Object.keys(patch); if (!cols.length) return;
+  await dbQuery(`UPDATE ship_pos_sync_queue SET ${cols.map((c, i) => c + '=$' + (i + 2)).join(', ')}, updated_at=now() WHERE id=$1`,
+    [Number(id), ...cols.map(c => patch[c])], 'ship');
+}
+const shipSync117InFlight = new Set();
+async function shipSync117ProcessRow(row) {
+  if (!row || shipSync117InFlight.has(Number(row.id))) return null;
+  shipSync117InFlight.add(Number(row.id));
+  try {
+    const shopId = Number(row.shop_id) || POS_SHOP_VITOT, orderId = Number(row.pos_order_id);
+    const payload = (row.payload && typeof row.payload === 'object') ? row.payload : {};
+    let result = null;
+    if (String(row.kind) === 'shipnote') {
+      result = await shipPosWriteShipNote({ shipId: row.ship_id, shipName: row.ship_name, shopId, orderId,
+        method117: String(row.method || ''), eventAt117: String(row.event_at || '') });
+      if (result && result.status === 'ok') {
+        await shipHistSetShipnoteResult({ shopId, orderId, shipId: row.ship_id, shipName: row.ship_name, status: 'ok', error: '' }).catch(() => {});
+      }
+    } else if (String(row.kind) === 'confirm-received') {
+      const apiKey = shipPosKeyForShip113(row.ship_id, row.ship_name);
+      if (!apiKey) result = { status: 'failed', code: 'SHIP_POS_KEY_REQUIRED', error: 'Chưa có Key POS' };
+      else {
+        const wr = await shipPosWriteStatusVerified(apiKey, shopId, orderId, POS_ST_RECEIVED);
+        if (wr && wr.verified) {
+          result = { status: 'ok', verified: true };
+          shipOutcomeRemember(shopId, orderId, row.ship_id);
+          shipReceivedLedgerBackground100({ shopId, orderId, shipId: row.ship_id, shipName: row.ship_name,
+            apiKey, confirmedAt: String(row.event_at || new Date().toISOString()),
+            card: wr.backCard || payload.card || { id: orderId, status: POS_ST_RECEIVED },
+            heldClaim: payload.heldClaim || null, geo: payload.geo || null, photoRef: payload.photoRef || null });
+        } else result = { status: 'failed', code: 'POS_WRITE_UNVERIFIED', error: 'POS chưa xác nhận Đã nhận' };
+      }
+    } else result = { status: 'skipped', error: 'Loại lệnh không hỗ trợ' };
+    const attempts = Number(row.attempts || 0) + 1;
+    if (result && result.status === 'ok') {
+      await shipSync117Patch(row.id, { status: 'done', attempts, last_error: '', next_at: '' });
+      return 'done';
+    }
+    if (result && (result.status === 'skipped' || result.code === 'POS_CANCELED_DELETED')) {
+      await shipSync117Patch(row.id, { status: 'conflict', attempts, last_error: String(result.error || result.code || '').slice(0, 300), next_at: '' });
+      try { recordAudit('Hệ thống', 'Ship đồng bộ POS — xung đột cần Admin xử lí',
+        `Đơn ${orderId} · Ship ${row.ship_name || row.ship_id} · lệnh ${row.kind} · ${String(result.error || result.code || '')} · không ghi đè POS`, ''); } catch {}
+      return 'conflict';
+    }
+    const backoff117 = [5, 15, 30, 60, 120, 300][Math.min(attempts - 1, 5)] * 1000;
+    await shipSync117Patch(row.id, { status: 'pending', attempts,
+      next_at: new Date(Date.now() + backoff117).toISOString(),
+      last_error: String((result && (result.error || result.code)) || 'POS chưa ghi được').slice(0, 300) });
+    return 'pending';
+  } catch (e) {
+    const attempts = Number(row.attempts || 0) + 1;
+    const backoff117 = [5, 15, 30, 60, 120, 300][Math.min(attempts - 1, 5)] * 1000;
+    await shipSync117Patch(row.id, { status: 'pending', attempts,
+      next_at: new Date(Date.now() + backoff117).toISOString(),
+      last_error: shipPosErrMsg(e).slice(0, 300) }).catch(() => {});
+    return 'pending';
+  } finally { shipSync117InFlight.delete(Number(row.id)); }
+}
+let shipSync117Busy = false, shipSync117ReconAt = 0;
+async function shipSync117Tick() {
+  if (shipSync117Busy || db4NightQuiet()) return 0;
+  shipSync117Busy = true;
+  let done = 0;
+  try {
+    if (!(await shipSync117Ensure())) return 0;
+    const rows = (await dbQuery(
+      `SELECT * FROM ship_pos_sync_queue WHERE status='pending' AND (next_at='' OR next_at <= $1)
+        ORDER BY id ASC LIMIT 20`, [new Date().toISOString()], 'ship')).rows;
+    for (const row of rows) { if ((await shipSync117ProcessRow(row)) === 'done') done++; }
+    await shipSync117Reconcile117();
+  } catch (e) { console.error('[ship-sync117] vòng đồng bộ lỗi:', e.message); }
+  finally { shipSync117Busy = false; }
+  return done;
+}
+/* v117 đối soát nền POS–App: chỉ BÁO Admin (audit + thông báo),
+   không tự sửa dữ liệu POS/sổ. Giãn tối thiểu 1 giờ/lượt báo. */
+async function shipSync117Reconcile117() {
+  if (Date.now() - shipSync117ReconAt < 60 * 60 * 1000) return;
+  shipSync117ReconAt = Date.now();
+  try {
+    if (!(await shipSync117Ensure())) return;
+    const issues = [];
+    const pending = (await dbQuery(
+      `SELECT pos_order_id, ship_name, kind, attempts, last_error FROM ship_pos_sync_queue
+        WHERE status IN ('pending','conflict') AND created_at < now() - interval '30 minutes'
+        ORDER BY id ASC LIMIT 20`, null, 'ship')).rows;
+    for (const r of pending) issues.push(`Đơn ${r.pos_order_id} lệnh ${r.kind} của ${r.ship_name || ''} chờ đồng bộ quá 30 phút (${r.attempts} lượt, ${String(r.last_error || '').slice(0, 80)})`);
+    const claims = shipPosClaims();
+    for (const c of Object.values(claims)) {
+      const card = shipBackgroundOrders90.get(Number(c.orderId)) || cachedShipPoolCard(Number(c.shopId) || POS_SHOP_VITOT, Number(c.orderId));
+      if (card && shipPosCanceledDeleted(card.status))
+        issues.push(`Đơn ${c.orderId} POS đã hủy/xóa nhưng app còn claim của ${c.shipName || c.shipId}`);
+    }
+    if (!issues.length) return;
+    const detail = issues.slice(0, 20).join(' · ');
+    try { recordAudit('Hệ thống', 'Ship đối soát POS–App — lệch cần Admin xử lí', detail.slice(0, 1500), ''); } catch {}
+    const admins = (state.staff || []).filter(x => x && x.active && (x.dept === 'admin' || x.role === 'admin')).map(x => x.name).filter(Boolean);
+    if (admins.length) await insertNotifications(admins.map(n => [nowVi(), 'Hệ thống', n,
+      'Đối soát Ship–POS có lệch: ' + detail.slice(0, 500), ''])).catch(() => {});
+  } catch (e) { console.error('[ship-sync117] đối soát nền lỗi:', e.message); }
+}
+async function shipSync117StatusOf(shopId, orderId) {
+  try {
+    if (!(await shipSync117Ensure())) return '';
+    const r = (await dbQuery(
+      `SELECT status FROM ship_pos_sync_queue WHERE shop_id=$1 AND pos_order_id=$2
+        AND status IN ('pending','conflict') ORDER BY id DESC LIMIT 1`,
+      [Number(shopId) || 0, Number(orderId)], 'ship')).rows[0];
+    return r ? 'CHỜ ĐỒNG BỘ' : '';
+  } catch { return ''; }
 }
 async function shipnoteAfterHold(args) {
   return shipPosOrderWriteLock(args.shopId, args.orderId, async () => {
@@ -21435,24 +21612,41 @@ async function shipHistPurgeOldRows() {
   } catch (e) { console.error('[ship-cod] dọn bản ghi giao ngoài 2 ngày lỗi:', e.message); }
   if (!dbConfigured('ship')) return total;
   await shipHistEnsureReady();
+  /* v117 retention 48 GIỜ từ lúc App Ship nhận lần đầu
+     (claimed_at, thiếu thì created_at); chỉ dọn dòng đã đối soát,
+     không còn lệnh CHỜ ĐỒNG BỘ/xung đột, không đang giữ. Metadata
+     tombstone giữ tối thiểu chống đồng bộ lặp, POS gốc không đụng. */
+  await shipSync117Ensure().catch(() => false);
+  const cutoff117 = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
   const rows = (await dbQuery(
-    `SELECT id, claimed_date, ship_confirmed_at, ship_confirmed_date,
-            vandon_confirmed_at, vandon_confirmed_date, unclaimed_at, unclaimed_date,
-            ended_at, ended_date, pos_status, pos_queue_status
-       FROM ship_order_history
-      WHERE COALESCE(pos_queue_status, '') NOT IN ('pending', 'conflict', 'pending-vandon')
-        AND NOT (claimed_at <> '' AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = '')
-        AND claimed_date < $1 AND ship_confirmed_date < $1
-        AND vandon_confirmed_date < $1 AND unclaimed_date < $1
-        AND ended_date < $1`, [win.from], 'ship')).rows;
-  const lastDate = r => [r.ended_date, r.unclaimed_date, r.vandon_confirmed_date, r.ship_confirmed_date, r.claimed_date].map(x => String(x || '')).sort().pop() || '';
-  const ids = rows.filter(r => { const d = lastDate(r); return !!d && d < win.from && shipHistReconciled101(r); })
-    .map(r => Number(r.id)).filter(n => Number.isInteger(n) && n > 0);
+    `SELECT h.id, h.shop_id, h.pos_order_id, h.claimed_at, h.created_at,
+            h.ship_confirmed_at, h.vandon_confirmed_at, h.unclaimed_at,
+            h.ended_at, h.pos_status, h.pos_queue_status
+       FROM ship_order_history h
+      WHERE COALESCE(h.pos_queue_status, '') NOT IN ('pending', 'conflict', 'pending-vandon')
+        AND NOT (h.claimed_at <> '' AND h.ship_confirmed_at = '' AND h.unclaimed_at = '' AND h.ended_at = '')
+        AND COALESCE(NULLIF(h.claimed_at, ''), h.created_at::text) < $1
+        AND NOT EXISTS (SELECT 1 FROM ship_pos_sync_queue q
+          WHERE q.shop_id = h.shop_id AND q.pos_order_id = h.pos_order_id
+            AND q.status IN ('pending', 'conflict'))`, [cutoff117], 'ship')).rows;
+  const doomed117 = rows.filter(r => shipHistReconciled101(r));
+  const ids = doomed117.map(r => Number(r.id)).filter(n => Number.isInteger(n) && n > 0);
+  for (const r of doomed117) {
+    await dbQuery(`INSERT INTO ship_retention_tombstone (shop_id, pos_order_id, expired_at)
+      VALUES ($1,$2,$3) ON CONFLICT (shop_id, pos_order_id) DO UPDATE SET expired_at=EXCLUDED.expired_at`,
+      [Number(r.shop_id) || 0, Number(r.pos_order_id), new Date().toISOString()], 'ship').catch(() => {});
+  }
   for (let i = 0; i < ids.length; i += 200) {
     const chunk = ids.slice(i, i + 200);
     await dbQuery(`DELETE FROM ship_order_history WHERE id IN (${chunk.map((_, j) => '$' + (j + 1)).join(',')})`, chunk, 'ship');
   }
   total += ids.length;
+  try {
+    const qDone117 = await dbQuery(`DELETE FROM ship_pos_sync_queue WHERE status='done' AND updated_at < now() - interval '48 hours'`, null, 'ship');
+    total += Number(qDone117.rowCount || 0);
+    await dbQuery(`DELETE FROM ship_retention_tombstone WHERE expired_at < $1`,
+      [new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()], 'ship');
+  } catch (e) { console.error('[ship-sync117] dọn hàng đợi/tombstone lỗi:', e.message); }
   try { total += await pgTrimShipStats(); } catch (e) { console.error('[ship-cod] dọn đối soát ĐVVC ngoài 2 ngày lỗi:', e.message); }
   if (total) {
     console.log(`[ship-cod] dọn dữ liệu đã đối soát ngoài cửa sổ ${SHIP_HIST_RETENTION_DAYS} ngày (${win.from} → ${win.to}): đã xóa ${total} bản ghi; chưa đối soát/đang giữ/hàng chờ POS giữ ngoại lệ.`);
@@ -23598,7 +23792,7 @@ function shipIdentityFromPos(o, claim) {
   const hit = x => x ? { id: String(x.id || ''), name: String(x.name || '') } : null;
   if (claim && claim.shipId) return { id: String(claim.shipId), name: String(claim.shipName || (ships.find(x => String(x.id) === String(claim.shipId)) || {}).name || '') };
   const note = String((o && o.note) || '');
-  const m = note.match(/Ship:\s*([^\n\r-]+?)(?:\s*-\s*([0-9+().\s]{8,}))?(?:\n|$)/i);
+  const m = note.match(/Ship:\s*([^\n\r-]+?)(?:\s*-\s*([0-9+().\s]{8,}))?(?:\s*·\s*(?:GIỮ|QUÉT)\s*\d{1,2}:\d{2})?(?:\n|$)/i);
   if (m) { const x = byPhone.get(digits(m[2])) || byName.get(norm(m[1])); if (x) return hit(x); }
   const mk = o && o.marketer && typeof o.marketer === 'object' ? o.marketer : null;
   if (mk && byName.has(norm(mk.name))) return hit(byName.get(norm(mk.name)));
@@ -23623,7 +23817,7 @@ function shipNoteOwnerOf(card) {
   const hits = [];
   for (const line of lines) {
     if (shipNoteIsUnclaimedLine(line)) continue;
-    const m = line.match(/^Ship\s*:?\s+(.+?)(?:\s+-\s+([0-9+().\s]{8,}))?$/i);
+    const m = line.match(/^Ship\s*:?\s+(.+?)(?:\s+-\s+([0-9+().\s]{8,}))?(?:\s+·\s+(?:GIỮ|QUÉT)\s+\d{1,2}:\d{2})?$/i);
     if (m) hits.push({ line, name: String(m[1] || '').replace(/\s+/g, ' ').trim(), phone: String(m[2] || '').trim() });
   }
   /* v111 June đặc tả 24/12/2026: ghi chú tên Ship đơn giản đứng
@@ -37841,7 +38035,7 @@ async function adminRevFlows(tk) {
     const posNotePub = (note, card) => ({
       posNoteStatus: note && note.status ? note.status : 'failed',
       posNoteVerified: !!(note && note.verified),
-      posNoteViaKey: note && note.viaKey ? note.viaKey : '',
+      posNoteViaKey: note && note.viaKey ? note.viaKey : '', posSyncStatus: note && note.posSyncStatus ? note.posSyncStatus : '',
       posStatus: Number(card && card.status) || null,
       posStatusMessage: shipPosStatusMessage(card && card.status)
     });
@@ -37953,7 +38147,7 @@ async function adminRevFlows(tk) {
         /* v111 giữ tức thì: sổ Neon và ghi POS chạy SONG SONG,
            không chờ sổ xong mới ghi POS như trước. */
         const histJob111 = shipHistRecordClaim({ shopId, orderId, shipId: user.id, shipName: user.name, at: cur.at, card, geo, holdFromStatus: cur.holdFromStatus, pickedAt, claimMethod: shipClaimMethod(cur), proofPhotoId: cur.proofPhotoId, proofFileId: cur.proofFileId, proofAt: cur.proofAt }).catch(() => null);
-        const posNote = shipNoteWriteRetry116(() => shipClaimPicked(cur) ? shipnoteAfterClaimBg(null, card) : shipnoteAfterHoldBg(null, card), orderId); /* v116 claim xong thanh cong ngay */
+        shipSync117Enqueue({ kind:'shipnote', shopId, orderId, shipId:user.id, shipName:user.name, method: reserveOnly ? 'GIỮ' : 'QUÉT', eventAt: cur.at }); const posNote = { status:'pending', verified:false, viaKey:'ship', posSyncStatus:'CHỜ ĐỒNG BỘ' }; /* v117 hang doi ben */
         histJob111.catch(() => {});
         shipUnclaimForget(shopId, orderId);
         return send(res, 200, { ok: true, already: wasPicked, picked: shipClaimPicked(cur), pickedAt, ...posNotePub(posNote, card), ...shipClaimPubFields(cur, card.status), order: { ...card, claimedAt: cur.at, claimedBy: { id: cur.shipId, name: cur.shipName }, holdFromStatus: cur.holdFromStatus, pickedAt, holdStage: shipClaimStage(cur), flow: 'mine', mine: true, ...shipClaimPubFields(cur, card.status) } });
@@ -37982,7 +38176,7 @@ async function adminRevFlows(tk) {
           let racePickedAt = String(holder.pickedAt || '');
           {
             const raceHistJob111 = shipHistRecordClaim({ shopId, orderId, shipId: user.id, shipName: user.name, at: holder.at, card, geo, holdFromStatus: holder.holdFromStatus, pickedAt: racePickedAt, claimMethod: shipClaimMethod(holder), proofPhotoId: holder.proofPhotoId, proofFileId: holder.proofFileId, proofAt: holder.proofAt }).catch(() => null);
-            var racePosNote = shipNoteWriteRetry116(() => shipClaimPicked(holder) ? shipnoteAfterClaimBg(null, card) : shipnoteAfterHoldBg(null, card), orderId); /* v116 */
+            shipSync117Enqueue({ kind:'shipnote', shopId, orderId, shipId:user.id, shipName:user.name, method: reserveOnly ? 'GIỮ' : 'QUÉT', eventAt: holder.at }); var racePosNote = { status:'pending', verified:false, viaKey:'ship', posSyncStatus:'CHỜ ĐỒNG BỘ' }; /* v117 */
             raceHistJob111.catch(() => {});
             shipUnclaimForget(shopId, orderId);
           }
@@ -37999,7 +38193,7 @@ async function adminRevFlows(tk) {
          chờ ghi POS + đọc kiểm chứng mới báo đã giữ, lỗi hoàn
          claim, thẻ ở lại hồ chung, Ship bấm lại được. */
       const histJob111 = shipHistRecordClaim({ shopId, orderId, shipId: user.id, shipName: user.name, at, card, geo, holdFromStatus: Number(card.status), pickedAt, claimMethod }).catch(() => null);
-      const posNote = shipNoteWriteRetry116(() => !reserveOnly ? shipnoteAfterClaimBg(null, card) : shipnoteAfterHoldBg(null, card), orderId); /* v116 claim xong thanh cong ngay, ghi POS nen */
+      shipSync117Enqueue({ kind:'shipnote', shopId, orderId, shipId:user.id, shipName:user.name, method: reserveOnly ? 'GIỮ' : 'QUÉT', eventAt: at }); const posNote = { status:'pending', verified:false, viaKey:'ship', posSyncStatus:'CHỜ ĐỒNG BỘ' }; /* v117 hang doi ben, claim xong thanh cong ngay */
       histJob111.catch(() => {});
       shipUnclaimForget(shopId, orderId);
       if (!reserveOnly) shipNotifyKhoToShipped({ orderId, shipName: user.name, posStatus: Number(card.status), action: 'quét cầm hàng' }).catch(() => {}); /* v111 báo Kho nền, không chặn đáp giữ */
@@ -38694,8 +38888,17 @@ async function adminRevFlows(tk) {
       if (!held) return send(res, 409, { error: 'Đơn chưa được bạn giữ — giữ đơn trước khi xác nhận.' });
       const wr = await shipPosWriteStatusVerified(apiKey, shopId, orderId, POS_ST_RECEIVED);
       let verified = wr.verified, backCard = wr.backCard;
-      if (!verified)
+      if (!verified) {
+        /* v117: POS chưa xác nhận thì vào hàng đợi bền CHỜ ĐỒNG BỘ,
+           không báo POS đã cập nhật, phí chưa ghi tới khi POS Đã nhận. */
+        const q117 = await shipSync117Enqueue({ kind:'confirm-received', shopId, orderId, shipId:user.id, shipName:user.name,
+          method:'ĐÃ NHẬN', eventAt:new Date().toISOString(),
+          payload:{ card:cur, heldClaim:held || null, geo, photoRef } });
+        if (q117) return send(res, 200, { ok:true, orderId, verified:null, ledgerPending:true,
+          posSyncStatus:'CHỜ ĐỒNG BỘ', message:'CHỜ ĐỒNG BỘ POS',
+          wallet:{ cod:cur.cod ?? null, partnerFee:cur.partnerFee ?? null, countedOnce:true } });
         return send(res, 409, { error: 'Chưa ghi được kết quả, thử lại.', code: 'POS_WRITE_UNVERIFIED', posStatus: POS_ST_SHIPPED });
+      }
       /* POS đã ghi nhận → GIỜ mới: xoá claim (nếu có) + ghi bản ghi
          giao hàng kèm ref ảnh. POS lỗi ở các bước trên thì KHÔNG ghi
          gì cả và claim giữ nguyên (nhánh catch lo audit thất bại). */
@@ -38722,10 +38925,14 @@ async function adminRevFlows(tk) {
           partnerFee: confRow && confRow.partner_fee !== null && confRow.partner_fee !== undefined ? Number(confRow.partner_fee) : (cur.partnerFee ?? null),
           countedOnce: true } });
     } catch (e) {
-      /* v18: lỗi kết nối POS → 502 ngắn, không ghi nhận ngoại tuyến. */
+      /* v117: lỗi kết nối POS khi Đã nhận → hàng đợi bền CHỜ ĐỒNG BỘ. */
       if (isPosConnError(e)) {
         posDownMark();
-        audit(req, user, 'Ship POS — xác nhận thất bại', `Đơn ${orderId}: ${e.message}`);
+        const q117 = await shipSync117Enqueue({ kind:'confirm-received', shopId, orderId, shipId:user.id, shipName:user.name,
+          method:'ĐÃ NHẬN', eventAt:new Date().toISOString(), payload:{ geo, photoRef } }).catch(() => null);
+        audit(req, user, 'Ship POS — xác nhận chờ đồng bộ POS', `Đơn ${orderId}: ${e.message}`);
+        if (q117) return send(res, 200, { ok:true, orderId, verified:null, ledgerPending:true,
+          posSyncStatus:'CHỜ ĐỒNG BỘ', message:'CHỜ ĐỒNG BỘ POS', wallet:{ countedOnce:true } });
         return send(res, 502, { error: shipPosWriteErrMsg(e), code: 'POS_WRITE_FAILED' });
       }
       /* NHAT_KY giữ chi tiết lỗi gốc của Pancake; ship chỉ thấy bản dịch
@@ -41474,6 +41681,8 @@ server.listen(PORT, process.env.HOST || undefined, () => { scheduleDb4Auto('list
 if (LEGACY_BACKGROUND) {
 setTimeout(() => { if (!db4NightQuiet()) posSyncTick(); }, 3000);
 setInterval(() => { if (!db4NightQuiet()) posSyncTick(); }, POS_SYNC_TICK_MS);
+setTimeout(() => { shipSync117Tick().catch(() => {}); }, 5000); /* v117 hang doi dong bo Ship ben */
+setInterval(() => { shipSync117Tick().catch(() => {}); }, 60000);
 /* v155: health 8 cổng tự vận hành — lượt đầu sau khởi động, sau đó
    mỗi CONN_AUTO_TICK_MS; từng cổng tự giãn cách khi lỗi. */
 setTimeout(() => { connAutoTick().catch(e => console.error('[conn-auto] tick đầu lỗi:', e.message)); }, Math.min(CONN_AUTO_TICK_MS, 20000));
