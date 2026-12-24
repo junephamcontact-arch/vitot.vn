@@ -8,7 +8,6 @@
  "deployGate": "June duyệt pilot; Render primary duy nhất",
  "externalDependenciesNotTouched": [
   "renderer/logic HRM src/app/data/0456-0459-hrm-dot-1..4.js + src/app/events/",
-  "một phần renderer trong src/departments/quan-tri-mkt-shopee/ (thư mục 14)",
   "API/backend dùng chung backend/app-cu/server.js (HRM/lương/chấm công)",
   "database Neon Nhân viên + khóa hr.*"
  ],

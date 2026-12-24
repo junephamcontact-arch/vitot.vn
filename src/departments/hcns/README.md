@@ -21,12 +21,11 @@ so v120; chỉ đổi thư mục `screens/` thành `giao-dien/`.
 ## chuc-nang/
 Chưa di chuyển renderer ở pilot này: logic HRM hiện nằm
 `src/app/data/0456–0459-hrm-dot-1..4.js` (dùng chung) và một
-phần renderer trong thư mục 14 `quan-tri-mkt-shopee/` +
-`src/app/events/`. Di chuyển là đợt riêng cần June duyệt vì
-chạm lớp dùng chung/thư mục 14. Ánh xạ ở `module.json`.
+phần renderer trong `src/app/events/`. Di chuyển là đợt riêng
+cần June duyệt vì chạm lớp dùng chung. Ánh xạ ở `module.json`.
 
 ## Ngoài phạm vi pilot — không chạm
-- 12 module còn lại, thư mục 14, lớp `src/app/data|events`.
+- 12 module còn lại, lớp `src/app/data|events`.
 - API/backend dùng chung (`backend/app-cu/server.js` HRM/lương/
   chấm công), database Neon Nhân viên, khóa `hr.*`.
 - Giao diện, route, quyền, custom key, logic chấm công hiện
