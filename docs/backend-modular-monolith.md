@@ -191,3 +191,21 @@ Sale version/payload, Ship lag-sample telemetry, Vận đơn ships/ship-lag
 LEGACY_ENDPOINTS, handler còn legacy. Ship/Vận đơn đóng băng luồng
 claim/assign/confirm. Chi tiết/trạng thái từng module/rollback:
 `docs/architecture/modular-monolith-handler-2026-12-24.md`.
+
+## Ship/Vận đơn handler thật vào module (24/12/2026, June phê duyệt 21:30)
+
+- 29 handler route trích nguyên văn từ legacy `api()` sang
+  `backend/modules/ship/handlers.js` (19 route) và
+  `backend/modules/vandon/handlers.js` (10 route), gồm pool/assign/
+  vandon-confirm và orders/claim/unclaim/confirm/outcome; cộng route
+  đọc/telemetry cũ đủ Ship 20 route, Vận đơn 12 route.
+- Legacy chỉ còn dispatch tại đúng vị trí/thứ tự gate cũ, tiêm
+  dependency; `FROZEN_LEGACY_ROUTES` rỗng, code handler cũ và
+  `vandonAssignRollback108` trong legacy đã xóa (helper nằm trong
+  module Vận đơn). Legacy 40.035 → 37.395 dòng.
+- Giữ nguyên nghiệp vụ/API/database/giao diện/POS contract: hồ chung
+  chỉ đơn không ghi chú nội bộ, chỉ POS Đã gửi hàng mới Đã nhận, chỉ
+  Đã nhận ghi `partner_fee`, Ship lưu app/RAM/local không Neon.
+- Checkpoint/rollback: `/tmp/vitot-ship-vandon-checkpoint/` + SHA256.txt.
+- Kiểm thử: harness 27 PASS (39 route trích), check 541 file/13 bộ
+  phận, build 200 lượt màn. Chưa push/deploy, chưa nghiệm thu máy thật.

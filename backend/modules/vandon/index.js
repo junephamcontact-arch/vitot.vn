@@ -18,7 +18,7 @@ const descriptor = Object.freeze({
     "modules/ship",
     "integrations/pos"
   ],
-  "status": "extracted-handler-partial"
+  "status": "extracted-handler"
 });
 function register() { return descriptor; }
 module.exports = { descriptor, register };

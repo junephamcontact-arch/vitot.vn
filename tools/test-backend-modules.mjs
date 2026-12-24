@@ -224,7 +224,7 @@ await (async () => {
   assert.deepEqual(backend.legacyEndpoints['ketoan-th'], ['/api/admin/profit','/api/dashboard']);
   const extracted = Object.values(backend.handlers).flatMap(h => h.ROUTES.map(r => (r.method || '*') + ' ' + String(r.path)));
   assert.equal(new Set(extracted).size, extracted.length);
-  assert.equal(extracted.length, 10);
+  assert.equal(extracted.length, 39); /* 10 route cũ + 29 handler Ship/Vận đơn thật 24/12/2026 */
   // Admin 410 pre-auth + POS metrics gate
   backend.handlers.admin.dbMigrationClosedHandler({ send }, { res: {} });
   assert.equal(sent.at(-1).status, 410);
@@ -276,9 +276,9 @@ await (async () => {
   assert.equal(await backend.dispatchHandlers(hs, { method: 'GET', path: '/api/kho/summary', req: {}, res: {}, user: {} }), true);
   assert.equal(await backend.dispatchHandlers(hs, { method: 'POST', path: '/api/kho/summary', req: {}, res: {}, user: {} }), false);
   // Đóng băng luồng Ship/Vận đơn: claim/confirm/assign không nằm route trích
-  assert.ok(backend.handlers.ship.FROZEN_LEGACY_ROUTES.includes('/api/ship-pos/claim'));
-  assert.ok(backend.handlers.vandon.FROZEN_LEGACY_ROUTES.includes('/api/vandon/assign'));
-  pass++; console.log('PASS handlers trích 13 module + gateway dispatch + đóng băng Ship/Vận đơn');
+  assert.equal(backend.handlers.ship.FROZEN_LEGACY_ROUTES.length, 0); assert.ok(backend.handlers.ship.ROUTES.some(r=>r.path==='/api/ship-pos/claim')); assert.equal(typeof backend.handlers.ship.shipClaimHandler,'function'); assert.equal(typeof backend.handlers.ship.shipConfirmHandler,'function');
+  assert.equal(backend.handlers.vandon.FROZEN_LEGACY_ROUTES.length, 0); assert.ok(backend.handlers.vandon.ROUTES.some(r=>r.path==='/api/vandon/assign')); assert.equal(typeof backend.handlers.vandon.vandonAssignHandler,'function'); assert.equal(typeof backend.handlers.vandon.vandonPoolHandler,'function');
+  pass++; console.log('PASS handlers trích 13 module + gateway dispatch + Ship/Vận đơn handler thật trong module');
 })();
 
 console.log(`backend modules harness: ${pass} PASS, 0 FAIL`);
