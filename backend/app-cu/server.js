@@ -195,7 +195,7 @@ const { shipCodAgeDays } = createThunganDomain({ todayKey });
    soát: dòng đã đối soát (Vận đơn xác nhận) ra khỏi 2 ngày thì
    tự xóa, không giữ cố định 7 ngày; dòng chưa đối soát/đang giữ/
    hàng chờ POS là NGOẠI LỆ giữ tới khi đối soát xong. */
-const { SHIP_COD_KEEP_DAYS, shipCodWindow, shipCodDateInWindow, shipCodClampRange, SHIPNOTE_UNCLAIMED_LINE, shipPosClaimKey, shipClaimPicked, shipClaimStage, shipClaimMethod, shipClaimHasProof, shipClaimProofRequired, shipClaimProofPending, shipClaimResultReady, shipClaimResultGate, shipNoteIsUnclaimedLine, shipInternalNoteHidesCommon, shipNoteUnclaimedLineNow, shipNoteHasLine, shipNoteNormalize, shipNoteHasBlankEdge, shipNoteAppend, shipNoteRemove, shipNoteReplaceLines } = (() => { const d = require('../modules/ship/domain'); return { ...d, ...d.createShipDomain({ todayKey, timezone: TZ }) }; })(); /* Backend Roadmap đợt 10 Ship */
+const { SHIP_COD_KEEP_DAYS, shipCodWindow, shipCodDateInWindow, shipCodClampRange, SHIPNOTE_UNCLAIMED_LINE, shipPosClaimKey, shipClaimPicked, shipClaimStage, shipClaimMethod, shipClaimHasProof, shipClaimProofRequired, shipClaimProofPending, shipClaimResultReady, shipClaimResultGate, shipNoteDateTime, shipNoteHoldLine, shipNoteUnclaimedLine, shipNoteConfirmedLine, shipNoteIsUnclaimedLine, shipNoteIsConfirmedLine, shipNoteHasHoldLine, shipInternalNoteHidesCommon, shipNoteUnclaimedLineNow, shipNoteHasLine, shipNoteNormalize, shipNoteHasBlankEdge, shipNoteAppend, shipNoteRemove, shipNoteReplaceLines } = (() => { const d = require('../modules/ship/domain'); return { ...d, ...d.createShipDomain({ todayKey, timezone: TZ }) }; })(); /* Backend Roadmap đợt 10 Ship */
 function slipCode(prefix) {
   const p = nowParts();
   return `${prefix}-${p.day}${p.month}${String(p.year).slice(2)}-${p.hour}${p.minute}${p.second}`;
@@ -18628,17 +18628,12 @@ function shipShipnoteLineOf(shipId, fallbackName, opts117) {
   const name = shipPosDvvcNameOf(shipId) || String(fallbackName || '').trim();
   if (!name) return '';
   const phone = shipShipnotePhoneOf(shipId);
-  let line = 'Ship: ' + name + (phone ? ' - ' + phone : '');
-  /* v117 đặc tả Ship: ghi thêm phương thức + giờ giữ/quét vào
-     chính dòng Ship trên POS (một dòng, không thêm dòng mới). */
+  /* Không opts = dòng gốc Tên+SĐT làm chìa nhận diện/lưu sổ.
+     Có method/eventAt = dòng ghi POS thật kèm ngày giờ VN
+     (June chốt 21:55 24/12/2026), một dòng thay tại chỗ. */
   const method117 = String((opts117 && opts117.method) || '').trim().toUpperCase();
-  if (method117) {
-    const d117 = new Date((opts117 && opts117.eventAt) || Date.now());
-    const hh117 = String((d117.getUTCHours() + 7) % 24).padStart(2, '0');
-    const mm117 = String(d117.getUTCMinutes()).padStart(2, '0');
-    line += ' · ' + method117 + ' ' + hh117 + ':' + mm117;
-  }
-  return line;
+  if (method117) return shipNoteHoldLine({ name, phone, method: method117, at: (opts117 && opts117.eventAt) || Date.now() });
+  return 'Ship: ' + name + (phone ? ' - ' + phone : '');
 }
 /* v68 June chốt 23/12/2026: KHÔNG có ghi chú nội bộ mới hiện hồ
    chung Ship. Mọi ghi chú nội bộ không rỗng đều ẩn khỏi 2 tab chung,
@@ -18772,7 +18767,13 @@ async function shipNoteWriteBlockedByUnclaim({ shipId, shipName, shopId, orderId
 async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrder, storedLine, histRow, actorKey, viaKey, method117, eventAt117 }) {
   const gen0 = shipNoteOrderGenOf(shopId, orderId);
   const abortedByUnclaim = () => gen0 !== shipNoteOrderGenOf(shopId, orderId);
-  const line = shipShipnoteLineOf(shipId, shipName, { method: method117, eventAt: eventAt117 });
+  /* Đường retry/ghi bù không truyền method: suy từ sổ lượt giữ
+     để dòng POS luôn có Tên+SĐT+ngày giờ, mốc là lúc giữ gốc. */
+  const methodNote = String(method117 || '').trim().toUpperCase()
+    || (histRow ? (String(histRow.claim_method || '') === 'scan' ? 'QUÉT' : 'GIỮ') : 'GIỮ');
+  const eventNote = eventAt117 || (histRow && histRow.claimed_at) || new Date().toISOString();
+  const line = shipShipnoteLineOf(shipId, shipName, { method: methodNote, eventAt: eventNote });
+  const baseLineNote = shipShipnoteLineOf(shipId, shipName);
   if (!line) return { status: 'failed', code: 'SHIPNOTE_LINE_MISSING', error: 'Chưa có tên Ship để ghi ghi chú POS', viaKey: '', verified: false };
   const olds = [...new Set([String(storedLine || ''), shipShipnoteNameOnlyLineOf(shipId)])].filter(x => x && x !== line);
   const writeKeys114 = shipPosWriteKeys114(shipId, shipName, actorKey); const key = writeKeys114[0] || ''; /* v114 key chung ghi truoc */
@@ -18831,8 +18832,15 @@ async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrde
        rồi đọc lại; vẫn thiếu thì failed để nơi gọi hoàn claim,
        Ship bấm lại — tuyệt đối không ok giả. Ghi chú đệm/thẻ cũ
        nói đã có dòng cũng phải qua đọc tươi mới tính ok. */
-    /* v116: verified = co dung dong Ship cua nguoi giu. */
-    const noteVerified = note => shipNoteHasLine(note, line) || String(note || '').split('\n').some(l117 => l117.trim().startsWith(line.split(' · ')[0])); /* v117 da co dong Ship dung nguoi */
+    /* Verified = đúng dòng giữ/quét đủ ngày giờ của người giữ
+       (giữ mốc gốc nếu đã ghi trước, không ghi lại đổi giờ), hoặc
+       dòng xác nhận đã nhận của chính Ship đó (retry giữ sau xác
+       nhận không ghi đè ngược). Dòng gốc thiếu ngày giờ chưa đạt,
+       phải ghi nâng cấp một lần. */
+    const shipNameNote = baseLineNote.replace(/^Ship:\s*/i, '').split(' - ')[0].trim();
+    const noteVerified = note => shipNoteHasLine(note, line) || shipNoteHasHoldLine(note, baseLineNote)
+      || String(note || '').split('\n').some(l => shipNoteIsConfirmedLine(l)
+        && l.replace(/\r$/, '').trim().startsWith('Ship: ' + shipNameNote + ' - xác nhận đã nhận '));
     const readFreshNote = async () => {
       /* Đọc cả Key Ship + key đọc hồ: key Ship có thể thấy đơn
          nhưng ghi chú trống/che, lấy bản đã có dòng Ship, không
@@ -18900,7 +18908,9 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
   if (!line && !storedLine && !names.length) return { status: '', error: '', via: '', verified: false, untracked: true };
   const targets = [...new Set([String(storedLine || ''), line, shipShipnoteNameOnlyLineOf(shipId),
     ...names.map(n => 'Ship: ' + n)].filter(Boolean))];
+  const unclaimedName = shipPosDvvcNameOf(shipId) || String(shipName || '').trim() || names[0] || '';
   const isTarget = l => { const t = String(l || '').replace(/\r$/, '').trim();
+    if (shipNoteIsUnclaimedLine(t)) return false; /* dòng hủy có tên Ship nhưng không còn là chủ giữ */
     if (targets.includes(t)) return true;
     const m = t.match(/^Ship:\s*(.+?)(?:\s*-\s*\S.*)?$/i);
     if (!m) return false;
@@ -18917,20 +18927,25 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
      không đọc được note (đơn partner rỗng ngoài tầm Key Ship)
      thì ghi đè thẳng 'Đã hủy giữ' như v62 ghi đè trang trống. */
   const hasUnclaimed = note => String(note || '').split('\n').some(shipNoteIsUnclaimedLine);
-  const hasOtherShip = note => String(note || '').split('\n').some(l => /^Ship:\s+.+/.test(String(l||'').trim()) && !isTarget(l));
-  /* v66: cleared chỉ khi tên Ship đã mất hẳn (không còn dòng Ship: nào) và không dòng trống đầu/cuối. */
-  const isClearedNote = note => hasUnclaimed(note) && !hasTarget(note) && !hasOtherShip(note) && !shipNoteHasBlankEdge(note);
+  const hasOtherShip = note => String(note || '').split('\n').some(l => /^Ship:\s+.+/.test(String(l||'').trim()) && !shipNoteIsUnclaimedLine(l) && !isTarget(l));
+  /* Cleared = dòng hủy giữ mẫu mới có tên+ngày giờ (dòng cũ
+     thiếu tên/ngày được ghi nâng cấp một lần), không còn dòng
+     Ship đang giữ/xác nhận của người khác, không trống đầu/cuối. */
+  const hasNewUnclaimed = note => String(note || '').split('\n').some(l =>
+    /^Ship:\s+.+?\s+-\s+hủy giữ\s+\d{2}\/\d{2}\/\d{4}\s+\d{1,2}:\d{2}$/i.test(String(l || '').replace(/\r$/, '').trim())
+    || /^Hủy giữ lúc\s+\d{2}\/\d{2}\/\d{4}\s+\d{1,2}:\d{2}$/i.test(String(l || '').replace(/\r$/, '').trim()));
+  const isClearedNote = note => hasNewUnclaimed(note) && !hasTarget(note) && !hasOtherShip(note) && !shipNoteHasBlankEdge(note);
   let overwriteAnyShipLine = false;
   const overwriteNote = note => {
     let placed = false; const out = [];
     for (const l of String(note || '').split('\n')) {
       if (isTarget(l) || shipNoteIsUnclaimedLine(l) || (overwriteAnyShipLine && /^Ship:\s+.+/.test(String(l || '').trim()))) {
-        if (!placed) { out.push(shipNoteUnclaimedLineNow(unclaimedAt)); placed = true; }
+        if (!placed) { out.push(shipNoteUnclaimedLineNow(unclaimedAt, unclaimedName)); placed = true; }
         continue;
       }
       out.push(l);
     }
-    if (!placed) out.push(shipNoteUnclaimedLineNow(unclaimedAt));
+    if (!placed) out.push(shipNoteUnclaimedLineNow(unclaimedAt, unclaimedName));
     /* v65/v66: bỏ dòng trống đầu/cuối, giữ ghi chú khác ở giữa. */
     return shipNoteNormalize(out.join('\n'));
   };
@@ -18986,6 +19001,86 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
     const perm = /403|permission|quyền|not allowed|unauthor|forbidden/i.test(msg);
     return { status: 'clear_failed', code: perm ? 'SHIP_KEY_NO_EDIT_PERMISSION' : 'SHIP_KEY_WRITE_FAILED', error: perm ? `Tài khoản POS của ${shipName || names[0] || shipId} chưa có quyền sửa đơn ${orderId} nên không ghi đè được 'Đã hủy giữ' vào ghi chú nội bộ: ${msg}. Admin cấp quyền sửa đơn trên POS cho Ship.` : msg, via: 'key Ship', verified: false };
   }
+}
+/* June chốt 21:55 24/12/2026: Đã nhận ghi dòng xác nhận vào
+   ghi chú POS: Ship: Tên - xác nhận đã nhận dd/mm/yyyy HH:mm.
+   Chỉ chạy SAU khi POS đã ghi trạng thái Đã nhận, nền song song
+   như partner_fee: không chặn nút/ví, lỗi thử lại idempotent,
+   đã có dòng xác nhận của chính Ship thì giữ mốc gốc. Thay đúng
+   dòng trạng thái Ship tại chỗ, ghi chú khác giữ nguyên, ghi
+   xong đọc tươi kiểm chứng mới tính ok. */
+async function shipPosWriteConfirmedNote({ shipId, shipName, shopId, orderId, confirmedAt }) {
+  const name = shipPosDvvcNameOf(shipId) || String(shipName || '').trim();
+  const line = shipNoteConfirmedLine(name, confirmedAt || new Date().toISOString());
+  if (!line) return { status: 'failed', code: 'SHIPNOTE_LINE_MISSING', error: 'Chưa có tên Ship để ghi xác nhận POS', verified: false };
+  const writeKeys = shipPosWriteKeys114(shipId, shipName);
+  if (!writeKeys.length) return { status: 'failed', code: 'SHIP_POS_KEY_REQUIRED', error: 'Chưa có Key POS để ghi xác nhận vào ghi chú', verified: false };
+  const isConfirmedMine = note => String(note || '').split('\n').some(l => shipNoteIsConfirmedLine(l)
+    && l.replace(/\r$/, '').trim().startsWith('Ship: ' + name + ' - xác nhận đã nhận '));
+  const readFresh = async () => {
+    const reads = [...new Set([...writeKeys, shipPoolReaderKey()].filter(Boolean))]
+      .map(k => fetchShipPosOrderRaw(k, shopId, orderId).catch(() => null));
+    const settled = await Promise.all(reads);
+    const cands = settled.filter(v => v && Object.prototype.hasOwnProperty.call(v, 'note'));
+    if (!cands.length) return null;
+    return cands.find(v => isConfirmedMine(v.note))
+      || cands.sort((a, b) => String(b.note || '').length - String(a.note || '').length)[0];
+  };
+  const buildNote = curNote => {
+    const lines = String(curNote || '').split('\n').map(l => l.replace(/\r$/, ''));
+    const isState = l => /^Ship:\s+.+/.test(l.trim()) || shipNoteIsUnclaimedLine(l);
+    if (!lines.some(isState)) return shipNoteAppend(curNote, line);
+    let placed = false;
+    return shipNoteNormalize(lines.filter(l => {
+      if (isState(l)) { if (!placed) { placed = true; return true; } return false; }
+      return true;
+    }).map(l => isState(l) ? line : l).join('\n'));
+  };
+  try {
+    let before = await readFresh();
+    if (!before) return { status: 'failed', code: 'SHIP_KEY_CANNOT_READ_ORDER', error: 'Chưa đọc được ghi chú POS, thử lại.', verified: false };
+    if (isConfirmedMine(before.note)) return { status: 'ok', error: '', verified: true };
+    for (const wk of writeKeys) {
+      for (let attempt = 0; attempt < (writeKeys.length > 1 ? 1 : 2); attempt++) {
+        try { await mcpCallTool(wk, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, note: buildNote(before.note) }); }
+        catch (e) { if (wk === writeKeys[writeKeys.length - 1]) throw e; break; }
+        const fresh = await readFresh();
+        if (fresh && isConfirmedMine(fresh.note)) {
+          try { posMcpReadCache.clear(); for (const e of shipPosPoolCache.values()) for (const c of (e.cards || [])) if (Number(c.id) === Number(orderId)) { c.internalNote = fresh.note; c.internalNoteKnown = true; } } catch {}
+          return { status: 'ok', error: '', verified: true };
+        }
+        if (fresh) before = fresh;
+      }
+    }
+    return { status: 'failed', code: 'SHIPNOTE_CONFIRM_NOT_PERSISTED', error: 'POS chưa lưu dòng xác nhận đã nhận vào ghi chú nội bộ, thử lại.', verified: false };
+  } catch (e) {
+    return { status: 'failed', code: 'SHIP_KEY_WRITE_FAILED', error: shipPosErrMsg(e).slice(0, 200), verified: false };
+  }
+}
+const shipConfirmedNoteJobs = new Map();
+function shipConfirmedNoteBackground(args) {
+  const key = `${Number(args.shopId) || 0}:${Number(args.orderId) || 0}`;
+  const old = shipConfirmedNoteJobs.get(key);
+  if (old) { old.args = { ...old.args, ...args }; return old.promise; }
+  const job = { args, attempt: 0, result: null, promise: null };
+  shipConfirmedNoteJobs.set(key, job);
+  job.promise = (async () => {
+    const delays = [0, 5000, 15000, 30000, 60000, 60000, 60000, 60000];
+    while (job.attempt < delays.length) {
+      if (delays[job.attempt]) await new Promise(r => setTimeout(r, delays[job.attempt]));
+      job.attempt++;
+      const a = job.args;
+      job.result = await shipPosWriteConfirmedNote({ shipId: a.shipId, shipName: a.shipName,
+        shopId: a.shopId, orderId: a.orderId, confirmedAt: a.confirmedAt || a.at })
+        .catch(e => ({ status: 'failed', error: shipPosErrMsg(e), verified: false }));
+      if (job.result && job.result.status === 'ok') break;
+    }
+    if (job.result && job.result.status !== 'ok')
+      console.error('[ship-pos] ghi dòng xác nhận đã nhận POS chưa đạt:', args.orderId, job.result.code || job.result.error || '');
+    shipConfirmedNoteJobs.delete(key);
+    return job.result;
+  })();
+  return job.promise;
 }
 /* QUÉT THỬ LẠI GHI CHÚ SHIP trong lượt ĐỒNG BỘ POS nền — bản sao
    kỷ luật của shipDvvcRetryScan (.30) cho kênh note: lượt đang
@@ -19065,7 +19160,8 @@ async function shipnoteWriteForShipLocked({ req, user, shipId, shipName, shopId,
   const desired = shipShipnoteLineOf(shipId, shipName || (user && String(user.id) === String(shipId) ? user.name : ''));
   if (!desired) return { status: '', error: '', viaKey: '', verified: false, untracked: true };
   const storedLine = shipShipnoteStoredLineOf(histRow, shipId);
-  const w = await shipPosWriteShipNote({ shipId, shipName: shipName || (user && String(user.id) === String(shipId) ? user.name : ''), shopId, orderId, rawOrder: card || undefined, storedLine, histRow, actorKey, viaKey });
+  const w = await shipPosWriteShipNote({ shipId, shipName: shipName || (user && String(user.id) === String(shipId) ? user.name : ''), shopId, orderId, rawOrder: card || undefined, storedLine, histRow, actorKey, viaKey,
+    method117: holdOnly ? 'GIỮ' : 'QUÉT', eventAt117: (cur && cur.at) || (histRow && histRow.claimed_at) || new Date().toISOString() });
   if (req && user && w.status === 'ok')
     audit(req, user, 'Ship POS — ghi thông tin ship vào ghi chú nội bộ POS', `Đơn ${orderId} (shop ${shopId}): đã ghi dòng "${desired}" vào ghi chú nội bộ${holdOnly ? ' ngay khi giữ đơn' : ''} bằng ${viaKey === 'vandon' ? 'Key POS Vận đơn' : 'Key POS của Ship'}`);
   return w;
@@ -19633,6 +19729,7 @@ const shipReceivedLedgerJobs100 = new Map();
 function shipReceivedLedgerBackground100(args) {
   const key = `${Number(args.shopId) || 0}:${Number(args.orderId) || 0}`;
   shipPartnerFeeBackground102(args); /* v102 phí song song, không chờ sổ Neon */
+  shipConfirmedNoteBackground(args); /* dòng xác nhận đã nhận song song, không chặn ví */
   const old = shipReceivedLedgerJobs100.get(key);
   if (old) { old.args = { ...old.args, ...args }; return old.promise; }
   const job = { args, attempt: 0, promise: null };
@@ -20959,6 +21056,8 @@ async function shipPosQueueReplayRowLocked(row) {
      chỉ điền khi trống, đã có số thì giữ nguyên; phí khách trả = 0
      thì bỏ qua, Thu ngân điền sau và số tự chảy về tab của ship). */
   if (outcome === POS_ST_RECEIVED) {
+    shipConfirmedNoteBackground({ shipId, shipName: row.ship_name, shopId, orderId,
+      confirmedAt: row.ship_confirmed_at || row.pos_queue_outcome_at || new Date().toISOString() });
     const ff = await shipPosFillPartnerFee({ shipId, shopId, orderId, card: finalCard });
     if (ff && ff.status) {
       await shipHistSetFeeFillResult({ rowId: row.id, shopId, orderId, shipId, status: ff.status, error: ff.error, fee: ff.fee });
@@ -22541,7 +22640,7 @@ function shipIdentityFromPos(o, claim) {
   const hit = x => x ? { id: String(x.id || ''), name: String(x.name || '') } : null;
   if (claim && claim.shipId) return { id: String(claim.shipId), name: String(claim.shipName || (ships.find(x => String(x.id) === String(claim.shipId)) || {}).name || '') };
   const note = String((o && o.note) || '');
-  const m = note.match(/Ship:\s*([^\n\r-]+?)(?:\s*-\s*([0-9+().\s]{8,}))?(?:\s*·\s*(?:GIỮ|QUÉT)\s*\d{1,2}:\d{2})?(?:\n|$)/i);
+  const m = note.match(/Ship:\s*([^\n\r-]+?)(?:\s*-\s*([0-9+().\s]{8,}))?(?:\s*·\s*(?:GIỮ|QUÉT)\s*(?:\d{2}\/\d{2}\/\d{4}\s+)?\d{1,2}:\d{2})?(?:\n|$)/i);
   if (m) { const x = byPhone.get(digits(m[2])) || byName.get(norm(m[1])); if (x) return hit(x); }
   const mk = o && o.marketer && typeof o.marketer === 'object' ? o.marketer : null;
   if (mk && byName.has(norm(mk.name))) return hit(byName.get(norm(mk.name)));
@@ -22565,8 +22664,8 @@ function shipNoteOwnerOf(card) {
   const lines = String(card.internalNote || '').split('\n').map(x => x.replace(/\r$/, '').trim()).filter(Boolean);
   const hits = [];
   for (const line of lines) {
-    if (shipNoteIsUnclaimedLine(line)) continue;
-    const m = line.match(/^Ship\s*:?\s+(.+?)(?:\s+-\s+([0-9+().\s]{8,}))?(?:\s+·\s+(?:GIỮ|QUÉT)\s+\d{1,2}:\d{2})?$/i);
+    if (shipNoteIsUnclaimedLine(line) || shipNoteIsConfirmedLine(line)) continue;
+    const m = line.match(/^Ship\s*:?\s+(.+?)(?:\s+-\s+([0-9+().\s]{8,}))?(?:\s+·\s+(?:GIỮ|QUÉT)\s+(?:\d{2}\/\d{2}\/\d{4}\s+)?\d{1,2}:\d{2})?$/i);
     if (m) hits.push({ line, name: String(m[1] || '').replace(/\s+/g, ' ').trim(), phone: String(m[2] || '').trim() });
   }
   /* v111 June đặc tả 24/12/2026: ghi chú tên Ship đơn giản đứng
@@ -22586,7 +22685,7 @@ function shipNoteOwnerOf(card) {
         people111.push({ id, name, names: [name] });
     }
     for (const line of lines) {
-      if (shipNoteIsUnclaimedLine(line)) continue;
+      if (shipNoteIsUnclaimedLine(line) || shipNoteIsConfirmedLine(line)) continue;
       const ln = shipNameNorm(line.replace(/[.:]+$/, '')).replace(/^(anh|chi|em|ban)\s+/, ''); /* v116 anh hoang */
       if (!ln || ln.split(' ').length > 4) continue;
       const cands = people111.filter(x => x.names.some(n => {
@@ -22730,7 +22829,9 @@ async function shipHistBackfillFromPosOrders(orders, claims, shopId) {
         pos_status: status, pos_status_name: POS_STATUS_LABELS[status] || ''
       };
       const desiredLine = shipShipnoteLineOf(ship.id);
-      const noteHasDesired = !!desiredLine && shipNoteHasLine(String(o.note || ''), desiredLine);
+      const noteHasDesired = !!desiredLine && (shipNoteHasHoldLine(String(o.note || ''), desiredLine)
+        || String(o.note || '').split('\n').some(l => shipNoteIsConfirmedLine(l)
+          && l.replace(/\r$/, '').trim().startsWith('Ship: ' + desiredLine.replace(/^Ship:\s*/i, '').split(' - ')[0].trim() + ' - xác nhận đã nhận ')));
       const noteHasNameOnly = shipNoteHasLine(String(o.note || ''), shipShipnoteNameOnlyLineOf(ship.id));
       const hash = crypto.createHash('sha1').update(JSON.stringify(
         [status, ship.id, ship.name, claimedAt, shippedAt, confirmedAt,
@@ -26825,7 +26926,7 @@ async function adminRevFlows(tk) {
      ghi được thì ghi nhận + hàng chờ ghi bù, không mất ghi nhận.
      Chỉ Admin thật (gồm June Quản trị vai trò Admin) / Vận đơn. */
   if (p === '/api/ship-pos/admin-confirm-sent' && method === 'POST') {
-    return shipHandlers.shipAdminConfirmSentHandler({ POS_SHOP_VITOT, POS_ST_RECEIVED, POS_ST_SHIPPED, audit, cachedShipPoolCard, isAdmin, readBody, send, shipBackgroundOrders90, shipClaimDeleteOne, shipClaimResultGateLive, shipExistingOutcomeAny, shipHistOutcomeKeyOf, shipHistRecordConfirm, shipLocal119, shipOutcomeAcquire, shipOutcomeRemember, shipPartnerFeeBackground102, shipPosClaimKey, shipPosClaims, shipPosKeyOfPerson, shipPosWriteErrMsg, shipPosWriteStatusVerified, shipReconcileUpsert }, { req, res, url, user, method, path: p });
+    return shipHandlers.shipAdminConfirmSentHandler({ POS_SHOP_VITOT, POS_ST_RECEIVED, POS_ST_SHIPPED, audit, cachedShipPoolCard, isAdmin, readBody, send, shipBackgroundOrders90, shipClaimDeleteOne, shipClaimResultGateLive, shipExistingOutcomeAny, shipHistOutcomeKeyOf, shipHistRecordConfirm, shipConfirmedNoteBackground, shipLocal119, shipOutcomeAcquire, shipOutcomeRemember, shipPartnerFeeBackground102, shipPosClaimKey, shipPosClaims, shipPosKeyOfPerson, shipPosWriteErrMsg, shipPosWriteStatusVerified, shipReconcileUpsert }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/ship-pos/confirm' && method === 'POST') {
     return shipHandlers.shipConfirmHandler({ POS_STATUS_LABELS, POS_ST_RECEIVED, POS_ST_SHIPPED, audit, cachedShipPoolCard, fmtClaimTime, https, isAdmin, isPosConnError, posDownClear, posDownMark, readBody, send, shipClaimDeleteOne, shipClaimOwnedBy, shipClaimResultGateLive, shipDeliveriesList, shipExistingOutcomeFast100, shipGeoSanitize, shipHistNum, shipHistOutcomeKeyOf, shipOutcomeAcquire, shipOutcomeRemember, shipOutcomeRemembered, shipPartnerFeeBackground102, shipPosClaimKey, shipPosClaims, shipPosKeyForShip113, shipPosShopOf, shipPosWriteErrMsg, shipPosWriteStatusVerified, shipReceivedLedgerBackground100, shipSync117Enqueue }, { req, res, url, user, method, path: p });

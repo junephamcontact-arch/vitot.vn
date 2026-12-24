@@ -173,6 +173,18 @@ ok('modules/ship domain đợt 10', () => {
   assert.equal(d.shipNoteAppend('Ship: Sơn - 090','Ship: Sơn - 090'),'Ship: Sơn - 090');
   assert.equal(d.shipNoteReplaceLines('Ship: Cũ\nchú',['Ship: Cũ'],'Ship: Mới'),'Ship: Mới\nchú');
   assert.equal(d.shipNoteIsUnclaimedLine('Đã hủy giữ'),true);
+  /* June 21:55 24/12/2026: ghi chú POS Ship đủ ngày giờ VN. */
+  const atNote='2026-12-24T14:55:00.000Z'; /* 21:55 Asia/Bangkok */
+  assert.equal(d.shipNoteHoldLine({name:'Lê Tuấn Sơn',phone:'0901234567',method:'GIỮ',at:atNote}),'Ship: Lê Tuấn Sơn - 0901234567 · GIỮ 24/12/2026 21:55');
+  assert.equal(d.shipNoteHoldLine({name:'Lê Tuấn Sơn',phone:'0901234567',method:'QUÉT',at:'2026-12-24T17:05:00.000Z'}),'Ship: Lê Tuấn Sơn - 0901234567 · QUÉT 25/12/2026 00:05');
+  assert.equal(d.shipNoteUnclaimedLine('Lê Tuấn Sơn',atNote),'Ship: Lê Tuấn Sơn - hủy giữ 24/12/2026 21:55');
+  assert.equal(d.shipNoteConfirmedLine('Lê Tuấn Sơn',atNote),'Ship: Lê Tuấn Sơn - xác nhận đã nhận 24/12/2026 21:55');
+  assert.equal(d.shipNoteIsUnclaimedLine('Ship: Lê Tuấn Sơn - hủy giữ 24/12/2026 21:55'),true);
+  assert.equal(d.shipNoteIsConfirmedLine('Ship: Lê Tuấn Sơn - xác nhận đã nhận 24/12/2026 21:55'),true);
+  assert.equal(d.shipInternalNoteHidesCommon({internalNote:'Ship: Lê Tuấn Sơn - hủy giữ 24/12/2026 21:55',internalNoteKnown:true}),false);
+  assert.equal(d.shipInternalNoteHidesCommon({internalNote:'Ship: Lê Tuấn Sơn - 0901234567 · GIỮ 24/12/2026 21:55',internalNoteKnown:true}),true);
+  assert.equal(d.shipNoteHasHoldLine('chú\nShip: Lê Tuấn Sơn - 0901234567 · GIỮ 24/12/2026 21:55','Ship: Lê Tuấn Sơn - 0901234567'),true);
+  assert.equal(d.shipNoteHasHoldLine('Ship: Lê Tuấn Sơn - 0901234567','Ship: Lê Tuấn Sơn - 0901234567'),false);
 });
 ok('modules/ketoan domain đợt 11', () => {
   const d = require('../backend/modules/ketoan/domain');

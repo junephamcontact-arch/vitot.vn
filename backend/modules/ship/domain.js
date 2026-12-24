@@ -71,7 +71,41 @@ function shipClaimResultGate(c, posStatus) {
     return { status: 409, error: shipPosStatusMessage(posStatus), code: 'POS_CANCELED_DELETED', posStatus: Number(posStatus) };
   return { status: 409, error: shipPosStatusMessage(posStatus), code: 'POS_WRONG_STATUS', posStatus: Number(posStatus) || null };
 }
-function shipNoteIsUnclaimedLine(l) { return /^(Đã hủy giữ(\s+\d{1,2}:\d{2})?|Hủy giữ lúc\s+\d{1,2}:\d{2})$/.test(String(l || '').replace(/\r$/, '').trim()); }
+/* June chốt 21:55 24/12/2026: ghi chú POS Ship có ngày giờ VN.
+   Giữ/quét: Ship: Tên - SĐT · GIỮ|QUÉT dd/mm/yyyy HH:mm
+   Hủy giữ:  Ship: Tên - hủy giữ dd/mm/yyyy HH:mm
+   Đã nhận:  Ship: Tên - xác nhận đã nhận dd/mm/yyyy HH:mm
+   Dòng hủy/xác nhận vẫn là dòng trạng thái Ship (thay tại chỗ)
+   nhưng không phải chủ đang giữ, không ẩn hồ chung sau hủy. */
+function shipNoteDateTime(at) {
+  const base = at ? new Date(at) : new Date();
+  const d = new Date((Number.isFinite(base.getTime()) ? base.getTime() : Date.now()) + 7 * 60 * 60 * 1000);
+  const p2 = n => String(n).padStart(2, '0');
+  return `${p2(d.getUTCDate())}/${p2(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+}
+function shipNoteHoldLine({ name, phone, method, at } = {}) {
+  const n = String(name || '').trim(); if (!n) return '';
+  const m = String(method || 'GIỮ').trim().toUpperCase() || 'GIỮ';
+  return 'Ship: ' + n + (String(phone || '').trim() ? ' - ' + String(phone).trim() : '')
+    + ' · ' + m + ' ' + shipNoteDateTime(at);
+}
+function shipNoteUnclaimedLine(name, at) {
+  const n = String(name || '').trim();
+  return n ? `Ship: ${n} - hủy giữ ${shipNoteDateTime(at)}` : SHIPNOTE_UNCLAIMED_LINE + ' ' + shipNoteDateTime(at);
+}
+function shipNoteConfirmedLine(name, at) {
+  const n = String(name || '').trim(); if (!n) return '';
+  return `Ship: ${n} - xác nhận đã nhận ${shipNoteDateTime(at)}`;
+}
+function shipNoteIsUnclaimedLine(l) { return /^(Đã hủy giữ(\s+(\d{2}\/\d{2}\/\d{4}\s+)?\d{1,2}:\d{2})?|Hủy giữ lúc\s+(\d{2}\/\d{2}\/\d{4}\s+)?\d{1,2}:\d{2}|Ship:\s+.+?\s+-\s+hủy giữ\s+\d{2}\/\d{2}\/\d{4}\s+\d{1,2}:\d{2})$/i.test(String(l || '').replace(/\r$/, '').trim()); }
+function shipNoteIsConfirmedLine(l) { return /^Ship:\s+.+?\s+-\s+xác nhận đã nhận\s+\d{2}\/\d{2}\/\d{4}\s+\d{1,2}:\d{2}$/i.test(String(l || '').replace(/\r$/, '').trim()); }
+function shipNoteHasHoldLine(note, baseLine) {
+  const base = String(baseLine || '').trim(); if (!base) return false;
+  return String(note || '').split('\n').some(l => {
+    const t = l.replace(/\r$/, '').trim();
+    return t.startsWith(base + ' · ') && /·\s+(GIỮ|QUÉT)\s+\d{2}\/\d{2}\/\d{4}\s+\d{1,2}:\d{2}$/i.test(t);
+  });
+}
 function shipInternalNoteHidesCommon(card) {
   if (!card || card.internalNoteKnown === false || typeof card.internalNote !== 'string') return false;
   const lines = String(card.internalNote || '').split('\n').map(x => x.replace(/\r$/, '').trim()).filter(Boolean);
@@ -80,7 +114,7 @@ function shipInternalNoteHidesCommon(card) {
   if (!hasShipLine && lines.some(shipNoteIsUnclaimedLine)) return false;
   return true;
 }
-function shipNoteUnclaimedLineNow(at) { const d = at ? new Date(at) : new Date(); const hh = String((d.getUTCHours() + 7) % 24).padStart(2, '0'); const mm = String(d.getUTCMinutes()).padStart(2, '0'); return SHIPNOTE_UNCLAIMED_LINE + ' ' + hh + ':' + mm; }
+function shipNoteUnclaimedLineNow(at, name) { return shipNoteUnclaimedLine(name, at); }
 function shipNoteHasLine(note, line) {
   if (!line) return false;
   return String(note || '').split('\n').some(l => l.replace(/\r$/, '').trim() === line);
@@ -121,4 +155,4 @@ function shipNoteReplaceLines(note, olds, line) {
   if (!replaced) out.push(line);
   return shipNoteNormalize(out.join('\n'));
 }
-module.exports = { createShipDomain , SHIPNOTE_UNCLAIMED_LINE, shipPosClaimKey, shipClaimPicked, shipClaimStage, shipClaimMethod, shipClaimHasProof, shipClaimProofRequired, shipClaimProofPending, shipClaimResultReady, shipClaimResultGate, shipNoteIsUnclaimedLine, shipInternalNoteHidesCommon, shipNoteUnclaimedLineNow, shipNoteHasLine, shipNoteNormalize, shipNoteHasBlankEdge, shipNoteAppend, shipNoteRemove, shipNoteReplaceLines };
+module.exports = { createShipDomain , SHIPNOTE_UNCLAIMED_LINE, shipPosClaimKey, shipClaimPicked, shipClaimStage, shipClaimMethod, shipClaimHasProof, shipClaimProofRequired, shipClaimProofPending, shipClaimResultReady, shipClaimResultGate, shipNoteDateTime, shipNoteHoldLine, shipNoteUnclaimedLine, shipNoteConfirmedLine, shipNoteIsUnclaimedLine, shipNoteIsConfirmedLine, shipNoteHasHoldLine, shipInternalNoteHidesCommon, shipNoteUnclaimedLineNow, shipNoteHasLine, shipNoteNormalize, shipNoteHasBlankEdge, shipNoteAppend, shipNoteRemove, shipNoteReplaceLines };

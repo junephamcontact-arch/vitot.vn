@@ -2029,7 +2029,7 @@ async function shipReorderHandler(deps, ctx) {
 }
 async function shipAdminConfirmSentHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { POS_SHOP_VITOT, POS_ST_RECEIVED, POS_ST_SHIPPED, audit, cachedShipPoolCard, isAdmin, readBody, send, shipBackgroundOrders90, shipClaimDeleteOne, shipClaimResultGateLive, shipExistingOutcomeAny, shipHistOutcomeKeyOf, shipHistRecordConfirm, shipLocal119, shipOutcomeAcquire, shipOutcomeRemember, shipPartnerFeeBackground102, shipPosClaimKey, shipPosClaims, shipPosKeyOfPerson, shipPosWriteErrMsg, shipPosWriteStatusVerified, shipReconcileUpsert } = deps;
+  const { POS_SHOP_VITOT, POS_ST_RECEIVED, POS_ST_SHIPPED, audit, cachedShipPoolCard, isAdmin, readBody, send, shipBackgroundOrders90, shipClaimDeleteOne, shipClaimResultGateLive, shipExistingOutcomeAny, shipHistOutcomeKeyOf, shipHistRecordConfirm, shipLocal119, shipConfirmedNoteBackground, shipOutcomeAcquire, shipOutcomeRemember, shipPartnerFeeBackground102, shipPosClaimKey, shipPosClaims, shipPosKeyOfPerson, shipPosWriteErrMsg, shipPosWriteStatusVerified, shipReconcileUpsert } = deps;
     if (!isAdmin(user) && user.dept !== 'vandon') return send(res, 403, { error: 'Chỉ Admin/Vận đơn mới xác nhận một loạt đơn Đã gửi hàng.' });
     const b = await readBody(req);
     const ids = [...new Set((Array.isArray(b.orderIds) ? b.orderIds : []).map(x => Number(String(x).replace(/\D/g, ''))).filter(n => /^\d{6}$/.test(String(n))))].slice(0, 100);
@@ -2067,6 +2067,7 @@ async function shipAdminConfirmSentHandler(deps, ctx) {
         /* v102 ghi partner_fee song song ngay, không chờ sổ Neon. */
         shipPartnerFeeBackground102({ shipId, shipName, apiKey:shipApiKey, shopId, orderId, card:wr.backCard || card });
         const at = new Date().toISOString();
+        if (wr.verified) shipConfirmedNoteBackground({ shipId, shipName, shopId, orderId, confirmedAt: at });
         const [row] = await Promise.all([
           shipHistRecordConfirm({ shopId, orderId, shipId, shipName, at, card: wr.backCard || card, heldClaim: held, geo: null }),
           shipClaimDeleteOne(shopId, orderId).catch(() => {})
