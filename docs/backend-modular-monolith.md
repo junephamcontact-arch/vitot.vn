@@ -178,3 +178,16 @@ Không migration database, không đổi API/giao diện. Rollback đợt 1: kh�
 - `backend/modules/giamdoc/domain.js` (mới): `isAdminLike`, `isTrueAdmin`, `isDirectorUser`, `isDirector`, `daysInMonthOf`, `saleOverviewWeeks` trích nguyên văn. Giám đốc chốt vận hành/kinh doanh, Admin chốt hệ thống, Giám đốc không tự thành Admin; read-model/handler còn legacy.
 - Kiểm thử/hồi quy: harness thêm Giám đốc domain đợt 13; `npm run check`/`build` ghi ở báo cáo đợt. Chưa kiểm thử 25 màn Giám đốc dữ liệu thật/PC/Mobile/Tablet — chưa push/deploy.
 - Rollback: khôi phục checkpoint đợt 13, xóa `backend/modules/giamdoc/domain.js`.
+
+## Đợt handler + bỏ thư mục 14 (24/12/2026, local chưa push)
+
+Frontend đúng 13 thư mục bộ phận: 26 file thư mục phụ cũ dời nguyên văn
+về Quản trị/MKT/Shopee `chuc-nang/`, xóa `quan-tri-mkt-shopee`, manifest
+giữ thứ tự nạp, bundle bỏ comment đường dẫn không đổi sha256. Backend
+13 module đều có `handlers.js`; trích wired thật 10 route (Admin 410 +
+pos/metrics, HCNS pin-reset/options, Kho summary, Quản trị client-error,
+Sale version/payload, Ship lag-sample telemetry, Vận đơn ships/ship-lag
+đọc) tại đúng vị trí dispatch cũ; 6 module còn lại khai báo
+LEGACY_ENDPOINTS, handler còn legacy. Ship/Vận đơn đóng băng luồng
+claim/assign/confirm. Chi tiết/trạng thái từng module/rollback:
+`docs/architecture/modular-monolith-handler-2026-12-24.md`.

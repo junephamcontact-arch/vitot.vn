@@ -7,3 +7,4 @@
 - Phụ thuộc: shared/number.
 - Quy tắc: không ghi dữ liệu module khác; trao đổi qua API/service dùng chung; giữ nguyên API/database/giao diện/chức năng khi trích handler.
 - Rollback: đợt 07: khôi phục file trong `/tmp/vitot-backend-dot07-checkpoint/`; Neon Kho-2 giữ nguyên, không quay Kho cũ.
+- Handler: `handlers.js`: trích GET /api/kho/summary (một nguồn asOf/rev); phiếu/tồn/cân còn legacy.

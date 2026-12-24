@@ -7,3 +7,4 @@
 - Phụ thuộc: integrations/pos, shared/time.
 - Quy tắc: không ghi dữ liệu module khác; trao đổi qua API/service dùng chung; giữ nguyên API/database/giao diện/chức năng khi trích handler.
 - Rollback: đợt 10: khôi phục file trong `/tmp/vitot-backend-dot10-checkpoint/`; Neon Ship cũ còn nguyên đọc lại sổ cũ.
+- Handler: `handlers.js`: chỉ trích telemetry POST /api/ship-pos/lag-sample; claim/confirm/outcome đóng băng legacy, luồng giữ nguyên.

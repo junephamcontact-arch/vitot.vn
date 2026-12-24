@@ -1,7 +1,7 @@
 'use strict';
 /* Module Vận đơn — Modular Monolith, một Render server.
-   Strangler: descriptor + quyền sở hữu route/dữ liệu; handler legacy giữ nguyên
-   cho tới đợt trích xuất riêng của module này. Không đổi API/database/giao diện. */
+   Strangler: descriptor + quyền sở hữu route/dữ liệu; handler đã trích một phần ở handlers.js;
+   phần còn lại giữ legacy tại vị trí dispatch cũ. Không đổi API/database/giao diện. */
 const descriptor = Object.freeze({
   "id": "vandon",
   "name": "Vận đơn",
@@ -18,7 +18,7 @@ const descriptor = Object.freeze({
     "modules/ship",
     "integrations/pos"
   ],
-  "status": "extracted-domain"
+  "status": "extracted-handler-partial"
 });
 function register() { return descriptor; }
 module.exports = { descriptor, register };

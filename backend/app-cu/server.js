@@ -164,6 +164,15 @@ const { vandonOutcomeOf, vandonEffectiveFee, vandonIsHolding, vandonIsHoldingAt,
 const { HRM_PAYROLL_ITEM_KINDS, isAccountantU, hrmPayrollRound, hrmPayrollCalcLine } = require('../modules/ketoan/domain'); /* Backend Roadmap đợt 11 Kế toán nội bộ */
 const { createKetoanthDomain, hrmPayrollTotals, hrmPayrollReconcile, profitFeeDiff } = require('../modules/ketoan-th/domain'); /* Backend Roadmap đợt 12 Kế toán tổng hợp */
 const { isDirector, daysInMonthOf, saleOverviewWeeks } = require('../modules/giamdoc/domain'); /* Backend Roadmap đợt 13 Giám đốc */
+/* Modular Monolith handler trích: gọi tại đúng vị trí dispatch cũ trong
+   api(), dependency tiêm từ legacy — không đổi API/quyền/thứ tự route. */
+const adminHandlers = require('../modules/admin/handlers');
+const hcnsHandlers = require('../modules/hcns/handlers');
+const khoHandlers = require('../modules/kho/handlers');
+const quantriHandlers = require('../modules/quantri/handlers');
+const saleHandlers = require('../modules/sale/handlers');
+const shipHandlers = require('../modules/ship/handlers');
+const vandonHandlers = require('../modules/vandon/handlers');
 
 const { warehouseSummary } = createKetoanthDomain({ warehouseEntries });
 
@@ -26656,7 +26665,7 @@ async function api(req, res, url) {
      (db-import/db-source) — chuyển đổi PostgreSQL đã xong từ
      04/12, giữ code nhưng không còn đường gọi; trả 410 rõ ràng. */
   if (/^\/api\/settings\/db-(import|source)(-|$)/.test(p)) {
-    return send(res, 410, { error: 'Chức năng chuyển đổi dữ liệu một lần đã đóng từ bản .75 — hệ thống đã chạy hoàn toàn trên PostgreSQL.' });
+    return adminHandlers.dbMigrationClosedHandler({ send }, { req, res, url, method, path: p });
   }
   /* v2.201226.22: sức khỏe DB hiện tại cho healthz lớp ngoài.
      Chỉ nội bộ (secret + loopback), đặt trước ensureCache để probe
@@ -26685,7 +26694,7 @@ async function api(req, res, url) {
   catch (e) { return send(res, 500, { error: 'Không đọc được dữ liệu: ' + e.message }); }
 
   if (p === '/api/pin-reset/options' && method === 'GET') {
-    return send(res, 200, { ok: true, departments: departmentNames() });
+    return hcnsHandlers.pinResetOptionsHandler({ send, departmentNames }, { req, res, url, method, path: p });
   }
   if (p === '/api/pin-reset/request' && method === 'POST') {
     const ip = clientIp(req);
@@ -28850,9 +28859,7 @@ async function adminRevFlows(tk) {
     } catch (e) { return send(res, 400, { error: 'Chưa lưu được ngưỡng sắp hết: ' + e.message }); }
   }
   if (p === '/api/kho/summary' && method === 'GET') {
-    if (!canKhoApproveU(user) && !needFeature(req, res, 'kho-inventory')) return;
-    await refreshKho(false);
-    return send(res, 200, await khoSummaryCounts(), { etag: true });
+    return khoHandlers.khoSummaryHandler({ send, canKhoApproveU, needFeature, refreshKho, khoSummaryCounts }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/inventory' && method === 'GET') {
     if (!canKhoApproveU(user) && !needFeature(req, res, 'kho-inventory')) return;
@@ -32399,15 +32406,10 @@ async function adminRevFlows(tk) {
     return out;
   };
   if (p === '/api/sale/version' && method === 'GET') {
-    if (!FEATURES.some(f => f.key.startsWith('sale-') && canDo(user, f.key))) return send(res, 403, { error: 'Chưa được cấp quyền Sale.' });
-    await saleReadPrep();
-    const data = buildSalePayload();
-    return send(res, 200, { sig: data.sig });
+    return saleHandlers.saleVersionHandler({ send, FEATURES, canDo, saleReadPrep, buildSalePayload }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale' && method === 'GET') {
-    if (!FEATURES.some(f => f.key.startsWith('sale-') && canDo(user, f.key))) return send(res, 403, { error: 'Chưa được cấp quyền Sale.' });
-    await saleReadPrep();
-    return send(res, 200, buildSalePayload(String(url.searchParams.get('part') || '')));
+    return saleHandlers.salePayloadHandler({ send, FEATURES, canDo, saleReadPrep, buildSalePayload }, { req, res, url, user, method, path: p });
   }
   /* ---- Kế hoạch KPI (.32): xem / dựng / lưu / chốt theo tháng ---- */
   if (p === '/api/sale/kpi-plan' && method === 'GET') {
@@ -33758,8 +33760,7 @@ async function adminRevFlows(tk) {
      ?as=) và bị chặn ở endpoint xác nhận. Trạng thái khoá cứng phía server
      (xem khối helper). */
   if (p === '/api/pos/metrics' && method === 'GET') {
-    if (!needAdmin(req, res)) return;
-    return send(res, 200, { ok:true, at:nowFull(), pos:posMcpMetricsSnapshot() });
+    return adminHandlers.posMetricsHandler({ send, needAdmin, nowFull, posMcpMetricsSnapshot }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/staff/pos-key' && method === 'POST') {
     if (!needAdmin(req, res)) return;
@@ -34410,16 +34411,7 @@ async function adminRevFlows(tk) {
   /* Lỗi nhân viên gặp (client làm sạch câu chữ) dồn về Admin: thông báo
      hệ thống kèm tên tài khoản + nhật ký. Không chặn thao tác chính. */
   if (p === '/api/client-error' && method === 'POST') {
-    const b = await readBody(req);
-    const title = String(b.title || 'Lỗi thao tác').slice(0, 120);
-    const message = String(b.message || '').slice(0, 300);
-    const view = String(b.view || '').slice(0, 60);
-    audit(req, user, 'Lỗi nhân viên báo Admin', `${user.name} (${user.boPhan}) · màn ${view || '—'} · ${title}: ${message}`);
-    try {
-      const admins = state.staff.filter(x => x.active && isAdmin(x));
-      if (admins.length) await insertNotifications(admins.map(a => [nowVi(), user.name, a.name, `[Lỗi nhân viên] ${user.name} (${user.boPhan}) · ${title}: ${message}`, '']));
-    } catch (e) { console.error('[client-error] thông báo Admin lỗi:', e.message); }
-    return send(res, 200, { ok: true });
+    return quantriHandlers.clientErrorHandler({ send, readBody, audit, state, isAdmin, insertNotifications, nowVi }, { req, res, url, user, method, path: p });
   }
   /* 8 cổng kết nối cho Cài đặt Admin: trạng thái + hạn mức (Admin nhập
      số hạn mức, cảnh báo 70/90% phía client). Khóa luôn che, không trả
@@ -34517,10 +34509,7 @@ async function adminRevFlows(tk) {
      không nạp hr.people (bộ phận nào Neon đó) nên SHIP5 bị làm
      trống, dropdown gán không có tên nào để chọn. */
   if (p === '/api/vandon/ships' && method === 'GET') {
-    if (!isAdmin(user) && !canAct(user, 'vandon')) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền điều phối.' });
-    const ships = state.staff.filter(x => x.active && x.dept === 'ship')
-      .map(x => ({ id: x.id, name: x.name, hasPosKey: !!shipPosKeyOfPerson(x.id, x.name) }));
-    return send(res, 200, { ok: true, ships });
+    return vandonHandlers.vandonShipsHandler({ send, isAdmin, canAct, state, shipPosKeyOfPerson }, { req, res, url, user, method, path: p });
   }
   /* Vận đơn điều phối: cùng một nguồn/luật với hồ Ship
      (/api/ship-pos/orders): POS 8/9 mã 6 số, chưa claim, ghi chú
@@ -34837,28 +34826,10 @@ async function adminRevFlows(tk) {
      mã đơn/khách/SĐT), giữ vòng 200 mẫu/hành động trong RAM,
      Admin/Vận đơn xem trung vị + gần nhất ở Giám sát Ship. */
   if (p === '/api/ship-pos/lag-sample' && method === 'POST') {
-    const b = await readBody(req).catch(() => ({}));
-    const action = ['pool','claim','unclaim','confirm','outcome','scan'].includes(String(b.action || '')) ? String(b.action) : '';
-    const ms = Math.round(Number(b.ms));
-    if (!action || !Number.isFinite(ms) || ms < 0 || ms > 120000)
-      return send(res, 400, { error: 'Mẫu đo không hợp lệ.' });
-    shipLagSamples[action] = shipLagSamples[action] || [];
-    shipLagSamples[action].push({ ms, at: Date.now(), ok: b.ok !== false });
-    if (shipLagSamples[action].length > 200) shipLagSamples[action].splice(0, shipLagSamples[action].length - 200);
-    return send(res, 200, { ok: true });
+    return shipHandlers.shipLagSampleHandler({ send, readBody, shipLagSamples }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/vandon/ship-lag' && method === 'GET') {
-    if (!canAct(user, 'vandon') && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Vận đơn/Admin xem đo lag Ship.' });
-    const out = {};
-    for (const [action, list] of Object.entries(shipLagSamples)) {
-      const sorted = list.map(x => x.ms).sort((a, b2) => a - b2);
-      out[action] = { count: list.length,
-        medianMs: sorted.length ? sorted[Math.floor(sorted.length / 2)] : null,
-        lastMs: list.length ? list[list.length - 1].ms : null,
-        lastAt: list.length ? new Date(list[list.length - 1].at).toISOString() : '',
-        failCount: list.filter(x => !x.ok).length };
-    }
-    return send(res, 200, { ok: true, lag: out });
+    return vandonHandlers.vandonShipLagHandler({ send, canAct, isAdmin, shipLagSamples }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/vandon/pos-queue' && method === 'GET') {
     if (!needFeature(req, res, 'ship-history')) return;

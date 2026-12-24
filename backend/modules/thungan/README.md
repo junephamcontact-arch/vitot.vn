@@ -7,3 +7,4 @@
 - Phụ thuộc: modules/ship, integrations/pos.
 - Quy tắc: không ghi dữ liệu module khác; trao đổi qua API/service dùng chung; giữ nguyên API/database/giao diện/chức năng khi trích handler.
 - Rollback: đợt 08: khôi phục file trong `/tmp/vitot-backend-dot08-checkpoint/`, xóa `backend/modules/thungan/domain.js`; không sửa dữ liệu POS ngoài partner_fee theo quyền.
+- Handler: `handlers.js`: handler COD/phí còn legacy dùng chung Ship; LEGACY_ENDPOINTS khai báo chủ.

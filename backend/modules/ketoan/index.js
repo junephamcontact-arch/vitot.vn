@@ -1,7 +1,7 @@
 'use strict';
 /* Module Kế toán nội bộ — Modular Monolith, một Render server.
-   Strangler: descriptor + quyền sở hữu route/dữ liệu; handler legacy giữ nguyên
-   cho tới đợt trích xuất riêng của module này. Không đổi API/database/giao diện. */
+   Strangler: descriptor + quyền sở hữu route/dữ liệu; handler đã trích một phần ở handlers.js;
+   phần còn lại giữ legacy tại vị trí dispatch cũ. Không đổi API/database/giao diện. */
 const descriptor = Object.freeze({
   "id": "ketoan",
   "name": "Kế toán nội bộ",
@@ -19,7 +19,7 @@ const descriptor = Object.freeze({
     "modules/ship",
     "modules/kho"
   ],
-  "status": "extracted-domain"
+  "status": "registered-legacy-handler"
 });
 function register() { return descriptor; }
 module.exports = { descriptor, register };

@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "npm run build && node server.js",
     "build": "node tools/gen-screen-registry.mjs && node tools/build-static.mjs",
-    "check": "node tools/check-source.mjs && node --check server.js && node --check backend/app-cu/server.js && node tools/test-backend-modules.mjs",
+    "check": "node tools/check-source.mjs && node tools/check-architecture.mjs && node --check server.js && node --check backend/app-cu/server.js && node tools/test-backend-modules.mjs",
     "start": "node server.js",
     "prestart": "npm run build",
     "test:backend": "node tools/test-backend-modules.mjs"

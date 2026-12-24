@@ -8535,21 +8535,24 @@ function startLegacyBackend() {
    Đọc/ghi mặc định mở; quyền từng endpoint do backend cũ quyết định
    theo tài khoản đăng nhập, app này không mở thêm quyền nào.
    Khóa khẩn cấp: VITOT_WRITES=0 chặn mọi ghi qua cầu này (423). */
-const LEGACY_DEPT_ENDPOINTS = {
-  admin:['/api/dashboard','/api/staff','/api/settings/connections-status'],
-  giamdoc:['/api/dashboard','/api/staff'],
-  quantri:['/api/dashboard','/api/audit'],
-  hcns:['/api/staff','/api/att/board','/api/att/report'],
-  sale:['/api/sale/overview','/api/sale/schedule','/api/att/mine'],
-  kho:['/api/kho/dashboard','/api/kho/inventory','/api/kho/slips'],
-  vandon:['/api/ship-pos/orders','/api/ship-home/dvvc/orders'],
-  ship:['/api/ship-pos/orders','/api/ship-pos/my-today','/api/ship-pos/my-stats','/api/ship-pos/cod-recon'],
-  thungan:['/api/emergency/cod','/api/ship-pos/cod-recon'],
-  ketoan:['/api/emergency/cod','/api/ship-pos/cod-recon'],
-  'ketoan-th':['/api/admin/profit','/api/dashboard'],
-  mkt:['/api/sale/overview'],
-  shopee:['/api/pos-sync/status','/api/dashboard']
-};
+/* Endpoint legacy từng bộ phận do module sở hữu khai báo ở
+   backend/modules/<id>/handlers.js (LEGACY_ENDPOINTS); giá trị/thứ tự
+   khóa giữ nguyên như bảng cũ. */
+const LEGACY_DEPT_ENDPOINTS = Object.freeze({
+  admin: backendModules.legacyEndpoints.admin,
+  giamdoc: backendModules.legacyEndpoints.giamdoc,
+  quantri: backendModules.legacyEndpoints.quantri,
+  hcns: backendModules.legacyEndpoints.hcns,
+  sale: backendModules.legacyEndpoints.sale,
+  kho: backendModules.legacyEndpoints.kho,
+  vandon: backendModules.legacyEndpoints.vandon,
+  ship: backendModules.legacyEndpoints.ship,
+  thungan: backendModules.legacyEndpoints.thungan,
+  ketoan: backendModules.legacyEndpoints.ketoan,
+  'ketoan-th': backendModules.legacyEndpoints['ketoan-th'],
+  mkt: backendModules.legacyEndpoints.mkt,
+  shopee: backendModules.legacyEndpoints.shopee
+});
 async function handleLegacy(req,res,url){
   const sess=getSession(req);
   if(!sess) return sendJson(req,res,401,{error:'Chưa đăng nhập.',code:'NO_SESSION'});
