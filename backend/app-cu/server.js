@@ -17477,15 +17477,26 @@ async function fetchShipPosOrderVisible(apiKey, shopId, orderId) {
    key đồng bộ, đọc lại kiểm chứng bằng cả hai key, thử đọc lại
    2 lượt cách nhau ngắn (POS cập nhật chậm). Chỉ verified khi
    POS thật sự ở trạng thái đích. */
-async function shipPosWriteStatusVerified(apiKey, shopId, orderId, status) {
-  /* v98 June: Đã nhận chỉ gửi status bằng Key riêng của Ship,
-     đúng một lần gọi POS. partner_fee điền riêng sau khi trạng
-     thái đã ghi; lỗi phí không được làm hỏng lượt Đã nhận. */
-  const written = await mcpCallTool(apiKey, 'pos_order_write',
-    { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status });
-  const data = written && written.data && typeof written.data === 'object' ? written.data : null;
-  return { verified: { status, statusName: POS_STATUS_LABELS[status] || '' },
-    backCard: data && Number(data.id || orderId) === Number(orderId) ? data : null, viaKey: 'ship' };
+async function shipPosWriteStatusVerified(apiKey, shopId, orderId, status, shipId, shipName) {
+  /* v120: key chung có thể đọc/ghi ghi chú nhưng thiếu quyền kho
+     khi đổi trạng thái (Pancake 404 "Không đủ quyền trên kho",
+     ảnh June 15:34 đơn Đã gửi hàng ấn Đã nhận). Thử lần lượt key
+     chung -> key riêng của Ship như đường ghi ghi chú v114; chỉ
+     gửi status, partner_fee vẫn lượt riêng sau. */
+  const keys = [...new Set([apiKey, shipPoolSharedKey112(),
+    shipId ? shipPosKeyOfPerson(shipId, shipName) : ''].filter(Boolean))];
+  let lastErr = null;
+  for (const key of keys) {
+    try {
+      const written = await mcpCallTool(key, 'pos_order_write',
+        { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, status });
+      const data = written && written.data && typeof written.data === 'object' ? written.data : null;
+      return { verified: { status, statusName: POS_STATUS_LABELS[status] || '' },
+        backCard: data && Number(data.id || orderId) === Number(orderId) ? data : null,
+        viaKey: key === shipPoolSharedKey112() ? 'shared' : 'ship' };
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('Chưa ghi được POS, thử lại.');
 }
 function cachedShipPoolCard(shopId, orderId) {
   for (const [ck, hit] of shipPosPoolCache.entries()) {
@@ -18826,10 +18837,13 @@ function shipDvvcKeyCandidates(shipId, shipName, apiKey) {
      chỉ bằng key riêng của Ship, không fallback key Admin/sync.
      v98: nơi gọi đã chốt đúng Key riêng của người/Ship giữ đơn thì
      dùng đúng key đó cho lượt điền phí riêng. */
-  const shipKey = apiKey || shipPosKeyOfPerson(shipId, shipName);
-  return shipKey ? [{ key: shipKey, via: 'ship' }] : [];
+  /* v120: phí cũng thử key chung -> key riêng như status,
+     lỗi quyền kho không làm phí kẹt một key. */
+  const keys = [...new Set([apiKey, shipPoolSharedKey112(),
+    shipPosKeyOfPerson(shipId, shipName)].filter(Boolean))];
+  return keys.map(key => ({ key, via: key === shipPoolSharedKey112() ? 'shared' : 'ship' }));
 }
-function shipDvvcIsPermError(e) { return /403|not enough permission/i.test(String((e && e.message) || e || '')); }
+function shipDvvcIsPermError(e) { return /403|404|not enough permission|không đủ quyền/i.test(String((e && e.message) || e || '')); }
 /* GHI partner.delivery_name = tên ship lên POS. rawOrder (tuỳ chọn)
    là đơn thô nơi gọi đã có sẵn (lượt đồng bộ POS) để khỏi đọc lại:
    - đơn chưa có khối partner → 'pending', KHÔNG gọi ghi;
@@ -19580,7 +19594,7 @@ async function shipSync117ProcessRow(row) {
       const apiKey = shipPosKeyForShip113(row.ship_id, row.ship_name);
       if (!apiKey) result = { status: 'failed', code: 'SHIP_POS_KEY_REQUIRED', error: 'Chưa có Key POS' };
       else {
-        const wr = await shipPosWriteStatusVerified(apiKey, shopId, orderId, POS_ST_RECEIVED);
+        const wr = await shipPosWriteStatusVerified(apiKey, shopId, orderId, POS_ST_RECEIVED, row.ship_id, row.ship_name);
         if (wr && wr.verified) {
           result = { status: 'ok', verified: true };
           shipOutcomeRemember(shopId, orderId, row.ship_id);
@@ -37849,7 +37863,7 @@ async function adminRevFlows(tk) {
         if (gate) { skipped.push({ orderId, reason: gate.error, code: gate.code, posStatus: gate.posStatus }); return; }
         card = (held && held.__posCard72) || cachedShipPoolCard(shopId, orderId) || shipBackgroundOrders90.get(orderId) || { id: orderId, status: POS_ST_SHIPPED };
         const shipApiKey = shipPosKeyOfPerson(shipId, shipName);
-        const wr = await shipPosWriteStatusVerified(shipApiKey, shopId, orderId, POS_ST_RECEIVED);
+        const wr = await shipPosWriteStatusVerified(shipApiKey, shopId, orderId, POS_ST_RECEIVED, shipId, shipName);
         /* v102 ghi partner_fee song song ngay, không chờ sổ Neon. */
         shipPartnerFeeBackground102({ shipId, shipName, apiKey:shipApiKey, shopId, orderId, card:wr.backCard || card });
         const at = new Date().toISOString();
@@ -37984,7 +37998,7 @@ async function adminRevFlows(tk) {
          (Vận đơn thao tác trên POS, ship khác…) rơi xuống nhánh
          lỗi trạng thái như cũ. */
       if (!held) return send(res, 409, { error: 'Đơn chưa được bạn giữ — giữ đơn trước khi xác nhận.' });
-      const wr = await shipPosWriteStatusVerified(apiKey, shopId, orderId, POS_ST_RECEIVED);
+      const wr = await shipPosWriteStatusVerified(apiKey, shopId, orderId, POS_ST_RECEIVED, user.id, user.name);
       let verified = wr.verified, backCard = wr.backCard;
       if (!verified) {
         /* v117: POS chưa xác nhận thì vào hàng đợi bền CHỜ ĐỒNG BỘ,
