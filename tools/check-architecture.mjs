@@ -20,7 +20,19 @@ for (const name of expected) {
     ok(!!g[k], `${name}: governance.${k}`);
   ok(Array.isArray(meta?.dataKeys) && meta.dataKeys.length > 0, `${name}: dataKeys khai báo chủ dữ liệu`);
 }
-// Thư mục 14 không phải module thứ 14: không có module.json, validator không chuẩn hóa nó.
-ok(!fs.existsSync(path.join(deptDir,'quan-tri-mkt-shopee/module.json')), 'quan-tri-mkt-shopee: không đăng ký module 14');
+// Không thư mục 14: đúng 13 thư mục bộ phận frontend, quan-tri-mkt-shopee
+// đã dời về đúng chủ Quản trị/MKT/Shopee (24/12/2026).
+const deptDirs = fs.readdirSync(deptDir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name).sort();
+ok(JSON.stringify(deptDirs) === JSON.stringify([...expected].sort()), 'frontend đúng 13 thư mục bộ phận, không thư mục 14: ' + deptDirs.join(','));
+ok(!fs.existsSync(path.join(deptDir,'quan-tri-mkt-shopee')), 'quan-tri-mkt-shopee: đã xóa, không còn thư mục 14');
+// Backend Modular Monolith: đúng 13 module, mỗi module có handlers.js.
+const backendIds = ['giamdoc','mkt','shopee','quantri','thungan','ketoan','ketoan-th','vandon','sale','hcns','kho','ship','admin'];
+const backendDirs = fs.readdirSync(path.join(root,'backend/modules'), { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name).sort();
+ok(JSON.stringify(backendDirs) === JSON.stringify([...backendIds].sort()), 'backend đúng 13 module: ' + backendDirs.join(','));
+for (const id of backendIds) {
+  ok(fs.existsSync(path.join(root,'backend/modules',id,'handlers.js')), `backend/${id}: handlers.js`);
+  ok(fs.existsSync(path.join(root,'backend/modules',id,'domain.js')), `backend/${id}: domain.js`);
+  ok(fs.existsSync(path.join(root,'backend/modules',id,'index.js')), `backend/${id}: index.js`);
+}
 console.log(fail ? `check-architecture: ${fail} FAIL` : 'check-architecture: đạt 13 module Phase 3-8');
 process.exit(fail ? 1 : 0);

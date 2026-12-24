@@ -213,4 +213,72 @@ ok('modules/giamdoc domain đợt 13', () => {
   assert.equal(d.daysInMonthOf('2026-02'),28);
   assert.deepEqual(d.saleOverviewWeeks('2026-02')[3],{idx:3,label:'Tuần 4',range:'22–28',days:7,from:'2026-02-22',to:'2026-02-28'});
 });
+
+/* Handler trích Modular Monolith: registry 13 module, route không trùng,
+   handler mock giữ nguyên status/body/quyền; Ship/Vận đơn đóng băng luồng. */
+await (async () => {
+  const sent = [];
+  const send = (res, status, body, opts) => { sent.push({ status, body, opts }); return body; };
+  assert.equal(Object.keys(backend.handlers).length, 13);
+  assert.deepEqual(backend.legacyEndpoints.ship, ['/api/ship-pos/orders','/api/ship-pos/my-today','/api/ship-pos/my-stats','/api/ship-pos/cod-recon']);
+  assert.deepEqual(backend.legacyEndpoints['ketoan-th'], ['/api/admin/profit','/api/dashboard']);
+  const extracted = Object.values(backend.handlers).flatMap(h => h.ROUTES.map(r => (r.method || '*') + ' ' + String(r.path)));
+  assert.equal(new Set(extracted).size, extracted.length);
+  assert.equal(extracted.length, 10);
+  // Admin 410 pre-auth + POS metrics gate
+  backend.handlers.admin.dbMigrationClosedHandler({ send }, { res: {} });
+  assert.equal(sent.at(-1).status, 410);
+  backend.handlers.admin.posMetricsHandler({ send, needAdmin: () => false, nowFull: () => 'x', posMcpMetricsSnapshot: () => ({}) }, { req: {}, res: {} });
+  assert.equal(sent.at(-1).status, 410); // needAdmin tự trả 403, handler không gửi thêm
+  // HCNS pin-reset options
+  backend.handlers.hcns.pinResetOptionsHandler({ send, departmentNames: () => ['Sale','Kho'] }, { res: {} });
+  assert.deepEqual(sent.at(-1).body, { ok: true, departments: ['Sale','Kho'] });
+  // Kho summary: quyền + etag giữ nguyên
+  await backend.handlers.kho.khoSummaryHandler(
+    { send, canKhoApproveU: () => true, needFeature: () => false, refreshKho: async () => {}, khoSummaryCounts: async () => ({ asOf: 't', rev: 1 }) },
+    { req: {}, res: {}, user: {} });
+  assert.deepEqual(sent.at(-1), { status: 200, body: { asOf: 't', rev: 1 }, opts: { etag: true } });
+  // Sale gate 403 + payload part
+  const saleDeps = { send, FEATURES: [{ key: 'sale-report' }], canDo: () => false, saleReadPrep: async () => {}, buildSalePayload: part => ({ sig: 's', part: part || '' }) };
+  await backend.handlers.sale.saleVersionHandler(saleDeps, { res: {}, user: {} });
+  assert.equal(sent.at(-1).status, 403);
+  saleDeps.canDo = () => true;
+  await backend.handlers.sale.salePayloadHandler(saleDeps, { res: {}, user: {}, url: new URL('http://x/api/sale?part=reports') });
+  assert.deepEqual(sent.at(-1).body, { sig: 's', part: 'reports' });
+  // Quản trị client-error: audit + thông báo Admin, cắt độ dài
+  let audited = null, notified = null;
+  await backend.handlers.quantri.clientErrorHandler(
+    { send, readBody: async () => ({ title: 'T', message: 'M', view: 'V' }),
+      audit: (req, user, action, detail) => { audited = [action, detail]; },
+      state: { staff: [{ active: true, name: 'Admin A' }] }, isAdmin: () => true,
+      insertNotifications: async rows => { notified = rows; }, nowVi: () => '24/12/2026' },
+    { req: {}, res: {}, user: { name: 'NV', boPhan: 'Sale' } });
+  assert.equal(audited[0], 'Lỗi nhân viên báo Admin');
+  assert.equal(notified[0][2], 'Admin A');
+  assert.deepEqual(sent.at(-1).body, { ok: true });
+  // Vận đơn đọc: ships + lag; Ship telemetry ghi RAM dùng chung
+  const shipLagSamples = {};
+  await backend.handlers.ship.shipLagSampleHandler(
+    { send, readBody: async () => ({ action: 'claim', ms: 120, ok: true }), shipLagSamples },
+    { req: {}, res: {} });
+  assert.equal(shipLagSamples.claim.length, 1);
+  backend.handlers.vandon.vandonShipLagHandler(
+    { send, canAct: () => true, isAdmin: () => false, shipLagSamples }, { res: {}, user: {} });
+  assert.equal(sent.at(-1).body.lag.claim.medianMs, 120);
+  backend.handlers.vandon.vandonShipsHandler(
+    { send, isAdmin: () => false, canAct: () => true,
+      state: { staff: [{ id: '1', name: 'Sơn', active: true, dept: 'ship' }, { id: '2', name: 'Sale', active: true, dept: 'sale' }] },
+      shipPosKeyOfPerson: () => 'key' }, { res: {}, user: {} });
+  assert.deepEqual(sent.at(-1).body.ships, [{ id: '1', name: 'Sơn', hasPosKey: true }]);
+  // Gateway dispatch: khớp/không khớp, không đổi thứ tự legacy
+  const hs = backend.handlers.kho.createHandlers(
+    { send, canKhoApproveU: () => true, needFeature: () => false, refreshKho: async () => {}, khoSummaryCounts: async () => ({}) });
+  assert.equal(await backend.dispatchHandlers(hs, { method: 'GET', path: '/api/kho/summary', req: {}, res: {}, user: {} }), true);
+  assert.equal(await backend.dispatchHandlers(hs, { method: 'POST', path: '/api/kho/summary', req: {}, res: {}, user: {} }), false);
+  // Đóng băng luồng Ship/Vận đơn: claim/confirm/assign không nằm route trích
+  assert.ok(backend.handlers.ship.FROZEN_LEGACY_ROUTES.includes('/api/ship-pos/claim'));
+  assert.ok(backend.handlers.vandon.FROZEN_LEGACY_ROUTES.includes('/api/vandon/assign'));
+  pass++; console.log('PASS handlers trích 13 module + gateway dispatch + đóng băng Ship/Vận đơn');
+})();
+
 console.log(`backend modules harness: ${pass} PASS, 0 FAIL`);
