@@ -15158,17 +15158,11 @@ function shipPosShopOf(staffId) { const id = shipPosEntryOf(staffId).shopId; ret
    Ship vì có thể là key Admin. Không trả giá trị key ra client. */
 const SHIP_POOL_READER_ORDER = ['Lê Tuấn Sơn', 'Đỗ Văn Chiến', 'Nguyễn Bá Dần', 'Nguyễn Gia Bảo', 'Nguyễn Xuân Hoàng'];
 function shipPoolReader() {
-  /* v107 June: Vận đơn đã có Key POS riêng — key Vận đơn là reader
-     hồ dùng chung trước key Ship, để Vận đơn thấy đủ đơn 8/9/2 để
-     gán trực tiếp; snapshot vẫn một đường dùng chung, không kéo
-     riêng theo người xem. v109: reader Vận đơn mù/lỗi/rỗng thì
-     thẻ hồ fallback hợp key Ship (fetchShipPoolOrdersCachedStale),
-     không phụ thuộc duy nhất Key Vận đơn nữa. */
-  const vandons = (state.staff || []).filter(x => x && x.dept === 'vandon' && x.active);
-  for (const x of vandons) {
-    const apiKey = shipPosKeyOf(x.id);
-    if (apiKey) return { shipId: String(x.id), shipName: String(x.name || ''), apiKey, source: 'vandon' };
-  }
+  /* v110 June 24/12/2026: tất cả dùng chung 1 Key POS, phục hồi
+     luồng Ship như v104-v106 và tách riêng Vận đơn/Ship. Reader
+     hồ Ship CHỈ là Ship như trước v107; Vận đơn không còn chen
+     vào reader/snapshot hồ Ship, chỉ dùng key chung ở đường
+     /api/vandon/pool + /api/vandon/assign riêng. */
   return shipPoolShipReader109();
 }
 function shipPoolShipReader109() {
@@ -15213,8 +15207,8 @@ function shipPoolReadKeys(viewerKey) {
   const reader = shipPoolReader();
   add(reader.apiKey, reader.shipId, reader.shipName, 'reader');
   add(viewerKey, '', '', 'viewer');
-  const vandon107 = (state.staff || []).find(v => v && v.dept === 'vandon' && v.active && shipPosKeyOf(v.id));
-  if (vandon107) add(shipPosKeyOf(vandon107.id), vandon107.id, vandon107.name, 'vandon'); /* v107 một Key Vận đơn vào hợp snapshot, không nhân theo số Vận đơn */
+  /* v110: không đưa Vận đơn vào hợp snapshot hồ Ship; key chung
+     đã nằm ở reader/viewer Ship nên không cần đường Vận đơn. */
   const ships = (state.staff || []).filter(x => x && x.dept === 'ship' && x.active);
   for (const name of SHIP_POOL_READER_ORDER) {
     const x = ships.find(v => String(v.name || '') === name);
@@ -35805,7 +35799,7 @@ async function adminRevFlows(tk) {
     if (!needFeature(req, res, 'ship-history')) return;
     const ships = state.staff.filter(x => x.active && x.dept === 'ship').map(x => ({ id: x.id, name: x.name }));
     const shopId = POS_SHOP_VITOT;
-    const key = shipPosKeyOf(user.id) || shipPoolReaderKey(); /* v107 Vận đơn đọc hồ bằng Key POS riêng */
+    const key = shipPosKeyOf(user.id) || shipPoolShipReaderKey109(); /* v110 Vận đơn đọc hồ riêng bằng key POS chung June đã cấu hình */
     if (!key && !shipPoolReadKeys('').length) return send(res, 200, { ok: true, connected: false,
       orders: [], assignable: [],
       counts: { packing: 0, waiting: 0, total: 0, rawPacking: 0, rawWaiting: 0,
@@ -35931,8 +35925,8 @@ async function adminRevFlows(tk) {
      hoàn claim, không hố chờ/chụp ảnh, không key Admin/Ship thay. */
   if (p === '/api/vandon/assign' && method === 'POST') {
     if (!isAdmin(user) && !canAct(user, 'vandon')) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền điều phối.' });
-    const actorKey = shipPosKeyOf(user.id);
-    if (!actorKey) return send(res, 403, { error: 'Tài khoản Vận đơn chưa có Key POS riêng — chưa gán trực tiếp được, liên hệ Admin gắn Key POS cho Vận đơn.', code: 'VANDON_POS_KEY_REQUIRED' });
+    const actorKey = shipPosKeyOf(user.id) || shipPoolShipReaderKey109(); /* v110 key POS chung */
+    if (!actorKey) return send(res, 403, { error: 'Chưa cấu hình Key POS chung — chưa gán trực tiếp được, liên hệ Admin.', code: 'VANDON_POS_KEY_REQUIRED' });
     const b = await readBody(req);
     const byName = b.shipName
       ? state.staff.filter(x => x.active && x.dept === 'ship'
@@ -35947,7 +35941,7 @@ async function adminRevFlows(tk) {
     const assigned = [], newlyAssigned = [], skipped = [], posNotes = [];
     const writeAssignNote = (orderId, card) => shipnoteAfterHold({
       req, user, shipId: ship.id, shipName: ship.name, shopId, orderId,
-      histRow: null, card, actorKey, viaKey: 'vandon' });
+      histRow: null, card, actorKey, viaKey: 'shared' });
     await Promise.all(ids.map(async (orderId, assignIndex) => {
       try {
         let card = shipBackgroundOrders90.get(orderId) || cachedShipPoolCard(shopId, orderId);
@@ -35964,7 +35958,7 @@ async function adminRevFlows(tk) {
           return;
         }
         if (!card) {
-          skipped.push({ orderId, code: 'ORDER_NOT_VISIBLE', reason: 'Chưa đọc được đơn trên POS bằng Key Vận đơn, thử lại sau.' });
+          skipped.push({ orderId, code: 'ORDER_NOT_VISIBLE', reason: 'Chưa đọc được đơn trên POS bằng Key POS chung, thử lại sau.' });
           return;
         }
         if (![POS_ST_PACKING, POS_ST_WAITING].includes(Number(card.status))) {
@@ -36007,7 +36001,7 @@ async function adminRevFlows(tk) {
             posStatus: posNote && posNote.posStatus != null ? Number(posNote.posStatus) : Number(card.status),
             reason: ((posNote && posNote.error) || 'Chưa ghi được tên Ship lên POS — chưa gán, thử lại sau.')
               + (rb.deleteError ? ` Hoàn claim lỗi: ${rb.deleteError}.` : ' Đơn đã quay lại danh sách gán.') });
-          posNotes.push({ orderId, status: (posNote && posNote.status) || 'failed', verified: false, viaKey: 'vandon', posStatus: Number(card.status), posStatusMessage: shipPosStatusMessage(card.status) });
+          posNotes.push({ orderId, status: (posNote && posNote.status) || 'failed', verified: false, viaKey: 'shared', posStatus: Number(card.status), posStatusMessage: shipPosStatusMessage(card.status) });
           return;
         }
         const wasWait = !!(existing && shipClaimMethod(existing) === 'vandon-wait');
@@ -36029,12 +36023,12 @@ async function adminRevFlows(tk) {
         await histJob;
         if (inserted || wasWait) newlyAssigned.push(orderId);
         shipUnclaimForget(shopId, orderId);
-        posNotes.push({ orderId, status: 'ok', verified: true, viaKey: 'vandon', posStatus: Number(card.status), posStatusMessage: shipPosStatusMessage(card.status) });
+        posNotes.push({ orderId, status: 'ok', verified: true, viaKey: 'shared', posStatus: Number(card.status), posStatusMessage: shipPosStatusMessage(card.status) });
         assigned.push(orderId);
       } catch (e) { skipped.push({ orderId, reason: 'Chưa gán trực tiếp được — thử lại' }); }
     }));
     if (assigned.length) {
-      audit(req, user, 'Vận đơn gán trực tiếp Ship', `${user.name} gán ${assigned.length} đơn cho ${ship.name}: ${assigned.join(', ')} — đã ghi dòng Ship lên POS bằng Key Vận đơn và đọc lại kiểm chứng`);
+      audit(req, user, 'Vận đơn gán trực tiếp Ship', `${user.name} gán ${assigned.length} đơn cho ${ship.name}: ${assigned.join(', ')} — đã ghi dòng Ship lên POS bằng Key POS chung và đọc lại kiểm chứng`);
       if (newlyAssigned.length) { try { await insertNotifications([[nowVi(), user.name, ship.name, `${user.name} đã gán ${newlyAssigned.length} đơn cho bạn: ${newlyAssigned.join(', ')}. Vào Đơn của tôi để nhận đơn.`, '']]); } catch {} }
     }
     return send(res, 200, { ok: true, assigned, newlyAssigned, skipped, posNotes, waiting: false, direct: true, assignedBy: user.name, ship: { id: ship.id, name: ship.name } });
@@ -36952,7 +36946,7 @@ async function adminRevFlows(tk) {
        nguồn cũ (throttle/flight trong hàm; đủ cấu hình thì trả ngay
        không chạm nguồn cũ) để hồ gộp được key đồng bộ ngay lượt này. */
     const keyOwner = user;
-    const ownApiKey = viewerShip ? shipPosKeyOfPerson(keyOwner.id, keyOwner.name) : (user.dept === 'vandon' ? shipPosKeyOf(keyOwner.id) : ''); /* v107 Vận đơn dùng Key POS riêng đọc hồ */
+    const ownApiKey = viewerShip ? shipPosKeyOfPerson(keyOwner.id, keyOwner.name) : ''; /* v110 hồ Ship như v104-v106: Vận đơn/Admin đọc qua reader Ship, không chen key Vận đơn */
     let apiKey = ownApiKey || shipPoolReaderKey();
     /* v53: đã có key đọc hồ thì khôi phục cấu hình thiếu chạy nền,
        không chặn lượt hiển thị; chỉ chờ khi chưa có key nào. */
