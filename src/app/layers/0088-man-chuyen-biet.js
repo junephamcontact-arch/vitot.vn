@@ -141,7 +141,7 @@ CUSTOM.shipMonitor=function(sc){
     &&typeof window.vitotShipMonPos97==="function")
     ?window.vitotShipMonPos97(state.shipMon.period):null;
   var dash="—";
-  h+='<div class="sm-stats">'
+  h+='<style>.sm-stats.vd-five{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:10px}.sm-stats.vd-five>.sm-stat{grid-column:auto!important;min-width:0}@media(max-width:760px){.sm-stats.vd-five{grid-template-columns:repeat(2,minmax(0,1fr))!important}.sm-stats.vd-five>.sm-stat:last-child{grid-column:span 2!important}}</style><div class="sm-stats vd-five">'
     +[[pos?pos.total:dash,"Tổng đơn","Đơn POS có kết quả trong kỳ"],
       [pos?pos.success:dash,"Thành công","POS Đã nhận / Đã thu tiền"],
       [pos?pos.failed:dash,"Hủy/Hoàn/Hoàn 1 phần",
@@ -149,7 +149,7 @@ CUSTOM.shipMonitor=function(sc){
           +" · Hoàn 1 phần "+pos.partial):"Đơn POS"],
       [pos?fmtMoney(pos.cod):dash,"COD","Đơn POS thành công"],
       [pos?fmtMoney(pos.fee):dash,"Phí Ship","partner_fee đơn POS thành công"]]
-      .map(function(x){return '<div class="sm-stat"><b>'+x[0]+'</b><span>'+x[1]
+      .map(function(x){return '<div class="sm-stat" style="grid-column:auto;min-width:0"><b>'+x[0]+'</b><span>'+x[1]
         +'</span><div class="dt-sub">'+esc(x[2])+'</div></div>';}).join("")
     +'</div>'
     +'<p class="admin-note">Chỉ tính đơn POS'
