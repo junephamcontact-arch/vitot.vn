@@ -18305,9 +18305,12 @@ async function shipPoolAssemble85(opts) {
 const SHIP_ORPHAN_CLAIM_MIN_AGE_MS109 = 30000;
 function shipNoteHasShipLine109(card) {
   if (!card || card.internalNoteKnown === false || typeof card.internalNote !== 'string') return null;
-  return String(card.internalNote || '').split('\n')
+  if (String(card.internalNote || '').split('\n')
     .some(line => /^Ship\s*:?\s+.+/i.test(line.replace(/\r$/, '').trim())
-      && !shipNoteIsUnclaimedLine(line));
+      && !shipNoteIsUnclaimedLine(line))) return true;
+  /* v111 ghi chú tên đơn giản khớp duy nhất cũng là đã có chủ. */
+  const info111 = shipNoteOwnerOf(card);
+  return !!(info111 && info111.owner);
 }
 function shipOrphanVandonClaim109(claim, card, nowMs) {
   if (!claim || !card) return false;
@@ -19663,7 +19666,11 @@ async function shipNoteWriteBlockedByUnclaim({ shipId, shipName, shopId, orderId
      retry/queue/confirm gọi thẳng hàm ghi, bỏ qua guard v60. */
   const cur = shipPosClaims()[shipPosClaimKey(shopId, orderId)];
   const owned = !!(cur && shipClaimOwnedBy(cur, { id: shipId, name: shipName || shipPosDvvcNameOf(shipId) }));
-  if (!dbConfigured('ship') || emergencyActive('ship')) return owned ? null : 'Đơn không còn do Ship này giữ.';
+  /* v111 giữ tức thì: claim hiện hành đúng Ship này là đủ chốt,
+     không truy vấn Neon chỉ để ghi POS; guard DB chỉ xét lượt
+     retry/confirm khi claim hiện hành không còn của Ship này. */
+  if (owned) return null;
+  if (!dbConfigured('ship') || emergencyActive('ship')) return 'Đơn không còn do Ship này giữ.';
   try {
     await shipHistEnsureReady();
     /* v62 đơn 251898: lọc relevant theo ship_id/tên vẫn lọt alias
@@ -23562,6 +23569,38 @@ function shipNoteOwnerOf(card) {
     if (shipNoteIsUnclaimedLine(line)) continue;
     const m = line.match(/^Ship\s*:?\s+(.+?)(?:\s+-\s+([0-9+().\s]{8,}))?$/i);
     if (m) hits.push({ line, name: String(m[1] || '').replace(/\s+/g, ' ').trim(), phone: String(m[2] || '').trim() });
+  }
+  /* v111 June đặc tả 24/12/2026: ghi chú tên Ship đơn giản đứng
+     riêng một dòng (vd "chiến", "Chien", "Đỗ Văn Chiến") khớp
+     DUY NHẤT một Ship nhà (tên đầy đủ hoặc tên gọi cuối) thì đơn
+     vào Đơn của tôi đúng Ship đó, ẩn hồ chung. Khớp nhiều người
+     hoặc không khớp ai thì không nhận diện, giữ luật ghi chú cũ. */
+  if (!hits.length) {
+    const people111 = [];
+    for (const x of (state.staff || [])) {
+      if (!x || x.dept !== 'ship' || !x.active) continue;
+      people111.push({ id: String(x.id || ''), name: String(x.name || '').trim(),
+        names: shipCanonicalNamesOf(x.id, x.name) });
+    }
+    for (const [id, name] of Object.entries(SHIP_POS_DVVC_NAME_SEED)) {
+      if (!people111.some(x => shipNameNorm(x.name) === shipNameNorm(name)))
+        people111.push({ id, name, names: [name] });
+    }
+    for (const line of lines) {
+      if (shipNoteIsUnclaimedLine(line)) continue;
+      const ln = shipNameNorm(line.replace(/[.:]+$/, ''));
+      if (!ln || ln.split(' ').length > 4) continue;
+      const cands = people111.filter(x => x.names.some(n => {
+        const nn = shipNameNorm(n);
+        return ln === nn || ln === nn.split(' ').pop();
+      }));
+      if (cands.length === 1)
+        return { owned: true, owner: { id: cands[0].id, name: cands[0].name },
+          line, ambiguous: false, simpleName: true };
+      if (cands.length > 1)
+        return { owned: true, owner: null, line, ambiguous: true,
+          noteName: cands.map(x => x.name).join(' / ') };
+    }
   }
   if (!hits.length) {
     /* v19 June 22/12/2026: ghi chú chỉ có một dòng SĐT Việt Nam
@@ -37853,12 +37892,13 @@ async function adminRevFlows(tk) {
           await shipPosClaimsSave(claims);
         }
         let pickedAt = String(cur.pickedAt || '');
-        if (!reserveOnly && !wasPicked && shipClaimPicked(cur)) await shipNotifyKhoToShipped({ orderId, shipName: user.name, posStatus: Number(card.status), action: 'quét cầm hàng' });
-        const histRow = await shipHistRecordClaim({ shopId, orderId, shipId: user.id, shipName: user.name, at: cur.at, card, geo, holdFromStatus: cur.holdFromStatus, pickedAt, claimMethod: shipClaimMethod(cur), proofPhotoId: cur.proofPhotoId, proofFileId: cur.proofFileId, proofAt: cur.proofAt });
+        if (!reserveOnly && !wasPicked && shipClaimPicked(cur)) shipNotifyKhoToShipped({ orderId, shipName: user.name, posStatus: Number(card.status), action: 'quét cầm hàng' }).catch(() => {});
         posDownClear();
-        /* v18: ghi dòng Ship vào ghi chú POS trực tiếp bằng Key
-           Ship riêng; lỗi thì 502, claim cũ giữ nguyên bấm lại. */
-        const posNote = shipClaimPicked(cur) ? await shipnoteAfterClaimBg(histRow, card) : await shipnoteAfterHoldBg(histRow, card);
+        /* v111 giữ tức thì: sổ Neon và ghi POS chạy SONG SONG,
+           không chờ sổ xong mới ghi POS như trước. */
+        const histJob111 = shipHistRecordClaim({ shopId, orderId, shipId: user.id, shipName: user.name, at: cur.at, card, geo, holdFromStatus: cur.holdFromStatus, pickedAt, claimMethod: shipClaimMethod(cur), proofPhotoId: cur.proofPhotoId, proofFileId: cur.proofFileId, proofAt: cur.proofAt }).catch(() => null);
+        const posNote = shipClaimPicked(cur) ? await shipnoteAfterClaimBg(null, card) : await shipnoteAfterHoldBg(null, card);
+        histJob111.catch(() => {});
         if (!posNote || posNote.status !== 'ok') {
           await shipHistRecordUnclaim({ claim: { shopId, orderId, shipId: user.id, shipName: user.name, at: cur.at }, actor: user, at: new Date().toISOString() }).catch(() => {});
           delete claims[key]; await shipClaimDeleteOne(shopId, orderId).catch(() => {}); shipUnclaimRemember(shopId, orderId, user.id);
@@ -37891,8 +37931,9 @@ async function adminRevFlows(tk) {
           }
           let racePickedAt = String(holder.pickedAt || '');
           {
-            const raceHist = await shipHistRecordClaim({ shopId, orderId, shipId: user.id, shipName: user.name, at: holder.at, card, geo, holdFromStatus: holder.holdFromStatus, pickedAt: racePickedAt, claimMethod: shipClaimMethod(holder), proofPhotoId: holder.proofPhotoId, proofFileId: holder.proofFileId, proofAt: holder.proofAt });
-            var racePosNote = shipClaimPicked(holder) ? await shipnoteAfterClaimBg(raceHist, card) : await shipnoteAfterHoldBg(raceHist, card);
+            const raceHistJob111 = shipHistRecordClaim({ shopId, orderId, shipId: user.id, shipName: user.name, at: holder.at, card, geo, holdFromStatus: holder.holdFromStatus, pickedAt: racePickedAt, claimMethod: shipClaimMethod(holder), proofPhotoId: holder.proofPhotoId, proofFileId: holder.proofFileId, proofAt: holder.proofAt }).catch(() => null);
+            var racePosNote = shipClaimPicked(holder) ? await shipnoteAfterClaimBg(null, card) : await shipnoteAfterHoldBg(null, card);
+            raceHistJob111.catch(() => {});
             if (!racePosNote || racePosNote.status !== 'ok') {
               await shipHistRecordUnclaim({ claim: { shopId, orderId, shipId: user.id, shipName: user.name, at: holder.at }, actor: user, at: new Date().toISOString() }).catch(() => {});
               delete claims[key]; await shipClaimDeleteOne(shopId, orderId).catch(() => {}); shipUnclaimRemember(shopId, orderId, user.id);
@@ -37909,13 +37950,13 @@ async function adminRevFlows(tk) {
         });
       }
       posDownClear();
-      /* .15: ghi lượt nhận vào sổ lịch sử bền vững + snapshot thẻ POS. */
-      const histRow = await shipHistRecordClaim({ shopId, orderId, shipId: user.id, shipName: user.name, at, card, geo, holdFromStatus: Number(card.status), pickedAt, claimMethod });
-      /* v18 June bỏ hàng chờ: ghi dòng Ship vào ghi chú POS trực
-         tiếp bằng Key Ship riêng TRƯỚC khi báo đã giữ; lỗi thì
-         hoàn claim mới (ghi hủy giữ vào sổ + xóa claim + tombstone
-         chống hồi sinh), thẻ ở lại hồ chung, Ship bấm lại được. */
-      const posNote = !reserveOnly ? await shipnoteAfterClaimBg(histRow, card) : await shipnoteAfterHoldBg(histRow, card);
+      /* v111 giữ tức thì như v104-v106 June test mượt: claim nguyên
+         tử xong là ghi POS ngay, sổ Neon chạy song song nền; chỉ
+         chờ ghi POS + đọc kiểm chứng mới báo đã giữ, lỗi hoàn
+         claim, thẻ ở lại hồ chung, Ship bấm lại được. */
+      const histJob111 = shipHistRecordClaim({ shopId, orderId, shipId: user.id, shipName: user.name, at, card, geo, holdFromStatus: Number(card.status), pickedAt, claimMethod }).catch(() => null);
+      const posNote = !reserveOnly ? await shipnoteAfterClaimBg(null, card) : await shipnoteAfterHoldBg(null, card);
+      histJob111.catch(() => {});
       if (!posNote || posNote.status !== 'ok') {
         const rollbackAt = new Date().toISOString();
         await shipHistRecordUnclaim({ claim: { shopId, orderId, shipId: user.id, shipName: user.name, at }, actor: user, at: rollbackAt }).catch(() => {});
@@ -37926,7 +37967,7 @@ async function adminRevFlows(tk) {
         return send(res, 502, { error: 'Chưa giữ được, thử lại.', code: (posNote&&posNote.code)||'POS_WRITE_FAILED' });
       }
       shipUnclaimForget(shopId, orderId);
-      if (!reserveOnly) await shipNotifyKhoToShipped({ orderId, shipName: user.name, posStatus: Number(card.status), action: 'quét cầm hàng' });
+      if (!reserveOnly) shipNotifyKhoToShipped({ orderId, shipName: user.name, posStatus: Number(card.status), action: 'quét cầm hàng' }).catch(() => {}); /* v111 báo Kho nền, không chặn đáp giữ */
       audit(req, user, reserveOnly ? 'Ship POS — giữ đơn chờ ảnh bằng chứng' : 'Ship POS — quét trực tiếp nhận hàng', `Đơn ${orderId} (shop ${shopId}): ${user.name} ${reserveOnly ? 'giữ bằng nút từ ' + posStatusLabel(card) + ' — đã ghi thông tin ship vào ghi chú nội bộ POS trực tiếp, chụp ảnh rồi báo Kho chuyển Đã gửi hàng' : 'quét cầm hàng khi POS ' + posStatusLabel(card) + ' — đã ghi ghi chú POS trực tiếp + báo Kho chuyển Đã gửi hàng, chưa mở kết quả/ví tới POS 2'}`);
       return send(res, 200, { ok: true, picked: !reserveOnly, pickedAt, claimMethod, proofRequired: false, resultReady: Number(card.status)===POS_ST_SHIPPED, proofPhotoId: null, proofAt: '', posQueue: '', ...posNotePub(posNote, card), order: { ...card, claimedAt: at, claimedBy: { id: user.id, name: user.name }, holdFromStatus: Number(card.status), pickedAt, holdStage: reserveOnly ? 'reserved' : 'picked', flow: 'mine', mine: true, claimMethod, proofRequired: false, resultReady: Number(card.status)===POS_ST_SHIPPED, /* v103 quét 8/9 vào Đơn của tôi, chỉ POS 2 xác nhận */ proofPhotoId: null, proofAt: '', posQueue: '' } });
     } catch (e) {

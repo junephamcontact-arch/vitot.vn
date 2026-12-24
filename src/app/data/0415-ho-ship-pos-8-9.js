@@ -724,6 +724,23 @@
        nút mở lại cho thử lại. Không hiện thành công lạc quan. */
     if(actionLocks["claim:"+id])return actionLocks["claim:"+id];
     var unlock=lockBtn(el,reserve?"Đang giữ…":"Đang nhận…");
+    /* v111 June: giữ/quét hiện Đơn của tôi NGAY khi bấm như
+       v104-v106, hồ chung mất đơn tức thì; máy chủ ghi POS +
+       kiểm chứng nền, lỗi dứt khoát mới hoàn thẻ về hồ chung. */
+    var optimistic111=null;
+    if(old&&typeof MY_SHIP!=="undefined"&&MY_SHIP){
+      optimistic111={orders:(state.orders||[]).slice(),tab:state.shipTab,screen:state.screen};
+      var oc=Object.assign({},old);
+      oc.ship=MY_SHIP;oc.mine=true;oc.flow="mine";oc.dispatchOnly=false;
+      oc.claimMethod=reserve?"reserve":"scan";oc.picked=!reserve;
+      oc.receive=reserve?"hold":"qr";
+      state.orders=(state.orders||[]).map(function(o){
+        return Number(String(o.code).replace(/\D/g,""))===id?oc:o;});
+      lastGood=state.orders.slice();savePoolCache();syncShipSnap();
+      state.shipTab="mine";state.dept="ship";state.screen="don-cua-toi";
+      if(typeof syncDeptSeg==="function")syncDeptSeg();
+      if(typeof renderScreen==="function")renderScreen();
+    }
     var lagT0=Date.now();
     var job=window.vitotApiFetch("/api/legacy/ship-pos/claim",
       {orderId:id,reserve:!!reserve,fromPacking:!!reserve})
@@ -758,6 +775,13 @@
         }
         return true;
       }).catch(function(e){
+        if(optimistic111){
+          state.orders=optimistic111.orders;lastGood=state.orders.slice();
+          savePoolCache();syncShipSnap();
+          state.shipTab=optimistic111.tab;state.screen=optimistic111.screen;
+          if(typeof syncDeptSeg==="function")syncDeptSeg();
+          if(typeof renderScreen==="function")renderScreen();
+        }
         notifyClaimError(id,e);
         return false;
       }).then(function(ok){
