@@ -19,7 +19,7 @@ const descriptor = Object.freeze({
     "modules/ketoan",
     "modules/shopee"
   ],
-  "status": "registered-legacy-handler"
+  "status": "extracted-handler"
 });
 function register() { return descriptor; }
 module.exports = { descriptor, register };

@@ -7,4 +7,4 @@
 - Phụ thuộc: modules/admin (chỉ đọc).
 - Quy tắc: không ghi dữ liệu module khác; trao đổi qua API/service dùng chung; giữ nguyên API/database/giao diện/chức năng khi trích handler.
 - Rollback: đợt 13: khôi phục file trong `/tmp/vitot-backend-dot13-checkpoint/`, xóa `backend/modules/giamdoc/domain.js`; chỉ đọc/duyệt theo quyền.
-- Handler: `handlers.js`: read-model chỉ đọc, chưa trích handler ghi; LEGACY_ENDPOINTS khai báo chủ.
+- Handler: `handlers.js`: handler thật 2 route trích nguyên văn từ legacy/root 24/12/2026, dependency tiêm, giữ nguyên API/database/giao diện/chức năng; helper dùng chung còn ở legacy/root làm dependency.

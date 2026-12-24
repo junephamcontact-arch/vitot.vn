@@ -7,4 +7,4 @@
 - Phụ thuộc: shared/time.
 - Quy tắc: không ghi dữ liệu module khác; trao đổi qua API/service dùng chung; giữ nguyên API/database/giao diện/chức năng khi trích handler.
 - Rollback: đợt 02 HCNS: khôi phục `backend/app-cu/server.js`, `backend/modules/hcns/domain.js|index.js|README.md`, `tools/test-backend-modules.mjs`, `docs/backend-modular-monolith.md` từ `/tmp/vitot-backend-dot02-checkpoint/`; không migration, Neon Nhân viên/PIN không bị chạm.
-- Handler: `handlers.js`: trích GET /api/pin-reset/options (pre-auth); auth/PIN/chấm công/HRM/lương còn legacy.
+- Handler: `handlers.js`: handler thật 37 route trích nguyên văn từ legacy/root 24/12/2026, dependency tiêm, giữ nguyên API/database/giao diện/chức năng; helper dùng chung còn ở legacy/root làm dependency.
