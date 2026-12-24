@@ -1,5 +1,31 @@
 {
  "checkpoint": "v2.221226.120",
+ "chucNang": "src/departments/shopee/chuc-nang/",
+ "chucNangFiles": [
+  ".gitkeep",
+  "0144-shopee.js",
+  "0160-shopee.js",
+  "0188-shopee.js",
+  "0193-shopee.js",
+  "0194-shopee.js",
+  "0195-shopee.js",
+  "0197-shopee.js",
+  "0199-shopee.js",
+  "0201-shopee.js",
+  "0208-shopee.js",
+  "0230-shopee.js",
+  "0246-shopee.js",
+  "0274-shopee.js",
+  "0279-shopee.js",
+  "0280-shopee.js",
+  "0281-shopee.js",
+  "0283-shopee.js",
+  "0286-shopee.js",
+  "0287-shopee.js",
+  "0290-shopee.js",
+  "0292-shopee.js",
+  "0294-shopee.js"
+ ],
  "dataKeys": [
   "pos.shopee",
   "pos.today",
@@ -7,7 +33,6 @@
  ],
  "deployGate": "Railway VITOT_HOME_ROLE=secondary + June duyệt; kiểm tra 24/12/2026 Railway vẫn unset",
  "externalDependenciesNotTouched": [
-  "renderer 5 custom key trong src/departments/quan-tri-mkt-shopee/ (thư mục 14)",
   "API/backend dùng chung backend/app-cu/server.js (/api/connections/shopee-schedule*)",
   "database/Neon dùng chung"
  ],
