@@ -90,12 +90,7 @@ const SESSION_IDLE_WARN_MS = Math.min(SESSION_IDLE_MS, Math.max(100, Number(proc
 const SOFT_UPDATE_SINCE = 'v2.111226.77';
 /* So sánh phiên bản dạng v<N>.<DDMMYY>.<NN>: trả <0 / 0 / >0. Chuỗi không
    đúng khuôn coi như bản 0 (cũ nhất) để logic mốc chuyển cơ chế an toàn. */
-function appVerCmp(a, b) {
-  const parse = v => { const m = /^v(\d+)\.(\d{2})(\d{2})(\d{2})\.(\d+)$/.exec(String(v || '').trim()); return m ? [Number(m[1]), Number(m[4]), Number(m[3]), Number(m[2]), Number(m[5])] : [0, 0, 0, 0, 0]; };
-  const x = parse(a), y = parse(b);
-  for (let i = 0; i < x.length; i++) { if (x[i] !== y[i]) return x[i] - y[i]; }
-  return 0;
-}
+const { appVerCmp } = require('../shared/version'); /* Modular Monolith: shared/version */
 const DRY_RUN = process.env.SHEETS_DRY_RUN === '1';
 const TOKEN_URL = process.env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token';
 const API_BASE = (process.env.SHEETS_API_BASE || 'https://sheets.googleapis.com').replace(/\/$/, '');
@@ -156,43 +151,13 @@ function nowText() { const p = nowParts(); return `${p.year}-${p.month}-${p.day}
 function nowFull() { const p = nowParts(); return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`; }
 function nowVi() { const p = nowParts(); return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}:${p.second}`; }
 function todayKey() { const p = nowParts(); return `${p.year}-${p.month}-${p.day}`; }
-function parseDateKey(s) {
-  s = String(s || '');
-  let m = s.match(/(\d{4})-(\d{2})-(\d{2})/);
-  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
-  m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-  return '';
-}
-function addDaysKey(key, n) {
-  const d = new Date(key + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-}
+const { parseDateKey, addDaysKey } = require('../shared/time'); /* Modular Monolith: shared/time */
 /* v101 (June chốt 23/12/2026): giao diện Ship chỉ lưu Hôm nay/
    Hôm qua (2 ngày lịch Asia/Bangkok). Neon chỉ giữ tạm để đối
    soát: dòng đã đối soát (Vận đơn xác nhận) ra khỏi 2 ngày thì
    tự xóa, không giữ cố định 7 ngày; dòng chưa đối soát/đang giữ/
    hàng chờ POS là NGOẠI LỆ giữ tới khi đối soát xong. */
-const SHIP_COD_KEEP_DAYS = 2;
-function shipCodWindow(today) {
-  const to = /^\d{4}-\d{2}-\d{2}$/.test(String(today || '')) ? String(today) : todayKey();
-  return { from: addDaysKey(to, -(SHIP_COD_KEEP_DAYS - 1)), to, days: SHIP_COD_KEEP_DAYS, timezone: TZ };
-}
-function shipCodDateInWindow(date, win) {
-  const d = String(date || '').slice(0, 10), w = win || shipCodWindow();
-  return /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= w.from && d <= w.to;
-}
-function shipCodClampRange(from, to) {
-  const win = shipCodWindow();
-  let f = String(from || win.from), t = String(to || win.to);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || !/^\d{4}-\d{2}-\d{2}$/.test(t) || f > t) return null;
-  const requestedFrom = f, requestedTo = t;
-  f = f < win.from ? win.from : (f > win.to ? win.to : f);
-  t = t > win.to ? win.to : (t < win.from ? win.from : t);
-  if (f > t) f = t;
-  return { from: f, to: t, requestedFrom, requestedTo, window: win,
-    clamped: f !== requestedFrom || t !== requestedTo };
-}
+const { SHIP_COD_KEEP_DAYS, shipCodWindow, shipCodDateInWindow, shipCodClampRange } = require('../modules/ship/domain').createShipDomain({ todayKey, timezone: TZ }); /* Modular Monolith: modules/ship */
 function slipCode(prefix) {
   const p = nowParts();
   return `${prefix}-${p.day}${p.month}${String(p.year).slice(2)}-${p.hour}${p.minute}${p.second}`;
@@ -203,14 +168,7 @@ function slipCode(prefix) {
    tìm hậu tố -2, -3… trống gần nhất tính từ mã gốc. */
 function slipCodeTaken(c) { return state.khoSlips.some(s => s.code === c); }
 function slipCodeNextFree(base) { let n = 2; while (slipCodeTaken(base + '-' + n)) n++; return base + '-' + n; }
-function numVN(v) {
-  let s = String(v == null ? '' : v).replace(/\s/g, '');
-  if (s === '') return 0;
-  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
-  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
-  const n = parseFloat(s);
-  return isNaN(n) ? 0 : n;
-}
+const { numVN } = require('../shared/number'); /* Modular Monolith: shared/number */
 
 /* ---------------- HTTP thuần ---------------- */
 /* .65: MỌI request ra ngoài có TIMEOUT (mặc định 30s, chỉnh bằng env
@@ -1967,18 +1925,11 @@ const weighPoolOf = orderId => ((state.weighDeducted || {})[String(orderId)] || 
 /* v3.14: số cân luôn là Kg. unit lưu trên dòng cân = 'Kg' bất kể đơn
    vị danh mục (Gói/Con...) — trước đây lấy unit danh mục nên điền kg
    mà hiện/trừ thành gói. catalog_unit giữ đơn vị danh mục để hiện rõ. */
-const weighIsKgUnit = u => /^(kg|kilogram|kilograms)$/i.test(String(u||'').trim());
+const { weighIsKgUnit, WEIGH_NOTE_MAX, weighCleanNote, weighFmtKg, weighSignedKg } = require('../modules/kho/domain'); /* Modular Monolith: modules/kho */
 /* v3.141226.52: Sale nhắn Note tự do cho Kho theo từng dòng, không
    bắt buộc số lượng muốn cân ở phiếu mới. requested_qty chỉ còn là
    dữ liệu phiếu cũ v3.51 để đối soát Cần cân/chênh lệch; phiếu mới
    luôn để NULL nên không hiện chênh lệch số lượng. */
-const WEIGH_NOTE_MAX = 240;
-function weighCleanNote(v) {
-  return String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
-}
-const weighFmtKg = v => v == null || !Number.isFinite(Number(v)) ? '—'
-  : Number(v).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
-const weighSignedKg = v => (Number(v) > 0 ? '+' : '') + weighFmtKg(v);
 function weighNoteOf(l) {
   return weighCleanNote(l && (l.sale_note != null ? l.sale_note : (l.saleNote != null ? l.saleNote : l.note)));
 }
@@ -2546,47 +2497,7 @@ function isPromoManagerU(u) {
   if (isAdminLikeU(u) || isSaleSupervisorU(u)) return true;
   return (u.dept === 'sale' || u.dept === 'other') && /quản l[íy]|trưởng nhóm|team lead/i.test((u.role || '') + ' ' + (u.boPhan || ''));
 }
-function promoStatusOf(r, today) {
-  if (String(r.ended_at_text || '')) return 'ended';
-  if (String(r.ends_on || '') && String(r.ends_on) < today) return 'ended';
-  return 'active';
-}
-function promoPub(r, today) {
-  const regular = Number(r.price_regular) || 0, promo = Number(r.price_promo) || 0;
-  const status = promoStatusOf(r, today);
-  return {
-    id: Number(r.id), source: 'promo', legacyId: '',
-    productName: String(r.product_name || ''),
-    priceRegular: regular, pricePromo: promo,
-    discountPct: regular > 0 && promo > 0 && promo < regular ? Math.round((1 - promo / regular) * 100) : 0,
-    photoFileId: String(r.photo_file_id || ''), photoUrl: String(r.photo_url || ''),
-    startsOn: String(r.starts_on || ''), endsOn: String(r.ends_on || ''),
-    note: String(r.note || ''),
-    status, statusLabel: status === 'active' ? 'Đang hoạt động' : 'Đã kết thúc',
-    endedEarly: !!String(r.ended_at_text || ''), endedAt: String(r.ended_at_text || ''), endedBy: String(r.ended_by || ''),
-    createdBy: String(r.created_by || ''), createdAt: String(r.created_at_text || ''),
-    updatedBy: String(r.updated_by || ''), updatedAt: String(r.updated_at_text || '')
-  };
-}
-/* Chương trình CŨ (tên/điều kiện/ngày, trước v3.66) hiện chung danh
-   sách Chương trình Sale: tên → Tên sản phẩm, điều kiện → Ghi chú,
-   chưa có giá/ảnh thì để trống (không bịa số), off/quá hạn → Đã kết
-   thúc. Sửa + lưu một chương trình cũ sẽ chuyển nó sang bản ghi đầy
-   đủ trường; kết thúc/xóa mềm ghi ngay trên bản ghi cũ, không mất. */
-function legacyProgramPub(r, today) {
-  const startsOn = String(r.from || ''), endsOn = String(r.to || '');
-  const status = (r.off || (endsOn && endsOn < today)) ? 'ended' : 'active';
-  return {
-    id: 'legacy:' + String(r.id || ''), source: 'legacy', legacyId: String(r.id || ''),
-    productName: String(r.name || ''), priceRegular: 0, pricePromo: 0, discountPct: 0,
-    photoFileId: String(r.photoFileId || ''), photoUrl: String(r.photoUrl || ''),
-    startsOn, endsOn, note: String(r.condition || r.note || ''),
-    status, statusLabel: status === 'active' ? 'Đang hoạt động' : 'Đã kết thúc',
-    endedEarly: !!r.off, endedAt: String(r.endedAt || ''), endedBy: String(r.endedBy || ''),
-    createdBy: String(r.by || ''), createdAt: String(r.at || ''),
-    updatedBy: String(r.updatedBy || ''), updatedAt: String(r.updatedAt || '')
-  };
-}
+const { promoStatusOf, promoPub, legacyProgramPub } = require('../modules/sale/domain'); /* Modular Monolith: modules/sale */
 /* Kiểm tra dữ liệu chương trình dùng chung thêm/sửa; trả {error}
    hoặc {value} đã chuẩn hoá. Giá KM phải nhỏ hơn giá thường, ngày
    kết thúc không trước ngày bắt đầu. */
@@ -3069,8 +2980,7 @@ async function createExportWorkbook({ title, folderId, tabs }) {
   return { id, link: String(cj.webViewLink || '') || `https://docs.google.com/spreadsheets/d/${id}/edit` };
 }
 /* ---- CSV / ZIP (tải về máy — dự phòng khi Google có vấn đề) ---- */
-function csvCell(v) { const s = v == null ? '' : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
-function rowsToCsvBuffer(rows) { return Buffer.from('﻿' + (rows || []).map(r => (r || []).map(csvCell).join(',')).join('\r\n') + '\r\n', 'utf8'); }
+const { csvCell, rowsToCsvBuffer } = require('../shared/csv'); /* Modular Monolith: shared/csv */
 const ZIP_CRC_TABLE = (() => { const t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); t[n] = c; } return t; })();
 function zipCrc32(buf) { let c = 0xFFFFFFFF; for (let i = 0; i < buf.length; i++) c = ZIP_CRC_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
 /* ZIP tối thiểu (deflate qua zlib sẵn có của Node, cờ UTF-8 cho tên
@@ -3350,18 +3260,7 @@ async function pgLoadStaff(opts) {
 /* v2.201226.16 June: thông báo nhân viên chỉ báo việc/trạng thái,
    không link Drive/URL hay chi tiết kỹ thuật. Áp tại điểm gửi chung
    và khi đọc tin cũ, không sửa dữ liệu gốc trong database. */
-function cleanNotificationContent(content) {
-  let t = String(content || '');
-  t = t.replace(/\s*Ảnh:\s*https?:\/\/\S+/gi, '');
-  t = t.replace(/\s*https?:\/\/\S+/gi, '');
-  t = t.replace(/,?\s*mở app xem ảnh nhé/gi, '');
-  t = t.replace(/\s*—\s*mở app xem số kg, ảnh đang lưu nền và xác nhận lấy nhé/gi, ' — ảnh đang lưu');
-  t = t.replace(/\s*—\s*mở app xem ảnh và xác nhận lấy nhé/gi, ' — ảnh đã lưu');
-  t = t.replace(/đã lưu xong/gi, 'đã lưu');
-  t = t.replace(/\s+([.,;:])/g, '$1').replace(/[ \t]{2,}/g, ' ').trim();
-  if (t && !/[.!?…]$/.test(t)) t += '.';
-  return t;
-}
+const { cleanNotificationContent } = require('../modules/hcns/domain'); /* Modular Monolith: modules/hcns */
 const msgReadFlagCache = new Map(); /* v39 */
 let salePromosCache39 = null; /* v39 đệm promos */
 async function pgReadMessages() {
@@ -14879,8 +14778,7 @@ const POS_TERMINAL_STATES = [POS_ST_RECEIVED, POS_ST_CANCELED, POS_ST_DELETED];
 /* Tên tiếng Việt các trạng thái đơn POS (bảng mã Pancake) — dùng cho
    câu báo khi tra trực tiếp (.83) thấy đơn đang ở trạng thái khác 9;
    mã lạ thì lùi về statusName POS trả, rồi tới chính mã số. */
-const POS_STATUS_LABELS = { 0: 'Mới', 1: 'Đã xác nhận', 2: 'Đã gửi hàng', 3: 'Đã nhận', 4: 'Đang hoàn', 5: 'Đã hoàn', 6: 'Đã hủy', 7: 'Đã xóa', 8: 'Đang đóng hàng', 9: 'Chờ chuyển hàng', 11: 'Chờ hàng', 12: 'Chờ in', 13: 'Đã in', 15: 'Hoàn một phần', 16: 'Đã thu tiền', 17: 'Chờ xác nhận', 20: 'Đã đặt hàng' };
-function posStatusLabel(card) { return POS_STATUS_LABELS[Number(card && card.status)] || (card && card.statusName) || String(card && card.status); }
+const { POS_STATUS_LABELS, posStatusLabel } = require('../integrations/pos/status'); /* Modular Monolith: integrations/pos */
 function shipPosKeys() {
   const k = getSettingJson('ship_pos_keys', {});
   return k && typeof k === 'object' && !Array.isArray(k) ? k : {};

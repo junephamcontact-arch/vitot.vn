@@ -1,0 +1,23 @@
+'use strict';
+/* Module Kho — Modular Monolith, một Render server.
+   Strangler: descriptor + quyền sở hữu route/dữ liệu; handler legacy giữ nguyên
+   cho tới đợt trích xuất riêng của module này. Không đổi API/database/giao diện. */
+const descriptor = Object.freeze({
+  "id": "kho",
+  "name": "Kho",
+  "order": 11,
+  "dataKeys": [
+    "db.kho",
+    "hr.attendance",
+    "hr.schedule"
+  ],
+  "routePrefixes": [
+    "/api/kho"
+  ],
+  "dependencies": [
+    "shared/number"
+  ],
+  "status": "extracted-domain"
+});
+function register() { return descriptor; }
+module.exports = { descriptor, register };

@@ -26,19 +26,9 @@ const dataMetrics = new AsyncLocalStorage(); // đo lượt gọi/byte theo từ
    Asia/Bangkok. Ngoài khung, lịch nền không gọi Neon/POS/Shopee
    và không giữ ấm; người dùng chủ động mở/thao tác vẫn vào được.
    VITOT_OPERATING_NOW_MS chỉ để harness kiểm giờ biên. */
-function vitotOperatingMinutes(date) {
-  const base = date || (Number(process.env.VITOT_OPERATING_NOW_MS) > 0
-    ? new Date(Number(process.env.VITOT_OPERATING_NOW_MS)) : new Date());
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone:'Asia/Bangkok',
-    hour:'2-digit', minute:'2-digit', hour12:false }).formatToParts(base);
-  const h = Number(parts.find(x => x.type === 'hour').value);
-  const m = Number(parts.find(x => x.type === 'minute').value);
-  return h * 60 + m;
-}
-function vitotInOperatingWindow(date) {
-  const mins = vitotOperatingMinutes(date);
-  return mins >= 8 * 60 && mins < 21 * 60;
-}
+const { vitotOperatingMinutes, vitotInOperatingWindow } = require('./backend/core/operating-window'); /* Modular Monolith: core */
+const backendModules = require('./backend/bootstrap').createBackend(); /* 13 module, một Render server; dispatch legacy giữ nguyên */
+void backendModules;
 
 const neonFeatureCtx = new AsyncLocalStorage();
 const neonBuckets = new Map();

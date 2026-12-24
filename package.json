@@ -9,9 +9,10 @@
   "scripts": {
     "dev": "npm run build && node server.js",
     "build": "node tools/gen-screen-registry.mjs && node tools/build-static.mjs",
-    "check": "node tools/check-source.mjs && node --check server.js && node --check backend/app-cu/server.js",
+    "check": "node tools/check-source.mjs && node --check server.js && node --check backend/app-cu/server.js && node tools/test-backend-modules.mjs",
     "start": "node server.js",
-    "prestart": "npm run build"
+    "prestart": "npm run build",
+    "test:backend": "node tools/test-backend-modules.mjs"
   },
   "version": "2.221226.120",
   "dependencies": {
