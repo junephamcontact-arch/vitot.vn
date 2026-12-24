@@ -128,7 +128,46 @@
         rows[n]._claimed=Math.max(rows[n]._claimed,held[n]||0);
       });
     }
-    return{rows:finish(rows),
+    /* 24/12/2026 (June): 5 ô + bảng ĐVVC trang Vận đơn Admin
+       chỉ tính đơn POS từ /ship-stats (đơn POS trạng thái cuối
+       theo stat_date: thành công 3/16, hủy 6, hoàn 5, hoàn 1
+       phần 15; COD/phí partner_fee chỉ cộng đơn thành công).
+       Không cộng sổ app/overview vào 5 ô này. ĐVVC = Ship nhà
+       Vitot (gộp bucket ship nhà) + từng đối tác POS, tỉ trọng
+       theo Tổng đơn POS. Một đường POS dùng chung đã có đệm
+       phân loại phía máy chủ, không thêm lượt kéo. */
+    var pos=null;
+    if(stats&&(stats.rows||stats.partners)){
+      var agg=function(list){
+        var a={total:0,success:0,cancel:0,ret:0,partial:0,
+          failed:0,cod:0,fee:0};
+        (list||[]).forEach(function(s){
+          a.success+=num(s.success);a.cancel+=num(s.cancel);
+          a.ret+=num(s.ret);a.partial+=num(s.partial);
+          a.cod+=num(s.cod);
+          if(s.partnerFee!=null)a.fee+=num(s.partnerFee);
+        });
+        a.failed=a.cancel+a.ret+a.partial;
+        a.total=a.success+a.failed;
+        return a;
+      };
+      var house=agg(stats.rows),carriers=[];
+      if(house.total)carriers.push(Object.assign(
+        {name:"Ship nhà Vitot"},house));
+      (stats.partners||[]).forEach(function(s){
+        var a=agg([s]);
+        if(a.total)carriers.push(Object.assign(
+          {name:s.name||"ĐVVC"},a,
+          {fee:s.partnerFee==null?null:a.fee}));
+      });
+      pos=agg([house].concat(stats.partners||[]));
+      carriers.sort(function(a,b){return b.total-a.total;});
+      carriers.forEach(function(c){
+        c.pct=pos.total?c.total/pos.total*100:0;});
+      pos.carriers=carriers;
+      pos.from=stats.from||"";pos.to=stats.to||"";
+    }
+    return{rows:finish(rows),pos:pos,
       history:(history&&history.rows)||[],
       at:Date.now(),period:period};
   }
@@ -202,7 +241,8 @@
         rows:data.rows.map(function(x){
           return[x.name,x.total,x.received,x.holding,x.cod];}),
         at:data.at};
-      if(!prev||JSON.stringify(prev.rows)!==JSON.stringify(data.rows)){
+      if(!prev||JSON.stringify(prev.rows)!==JSON.stringify(data.rows)
+          ||JSON.stringify(prev.pos||null)!==JSON.stringify(data.pos||null)){
         if(typeof renderPreservingScroll==="function")
           renderPreservingScroll();
         else if(typeof render==="function")render();
@@ -675,4 +715,8 @@
   },true);
   window.vitotLoadShipMonitor97=load;
   window.vitotShipMonitorRows97=rowsFor;
+  window.vitotShipMonPos97=function(period){
+    period=period||currentPeriod();load(period);
+    return (cache[period]&&cache[period].pos)||null;
+  };
 })();

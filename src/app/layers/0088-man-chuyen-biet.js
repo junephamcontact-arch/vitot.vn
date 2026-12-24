@@ -132,14 +132,30 @@ CUSTOM.shipMonitor=function(sc){
     +SHIP5.concat(SHIP5.indexOf("Ahamove")>=0?[]:["Ahamove"]).map(function(n){return '<option'+(state.shipMon.ship===n?" selected":"")+'>'+esc(n)+'</option>';}).join("")
     +'</select>'
     +'<button type="button" class="btn gray" data-act="ship-mon-search">'+ic("search")+'Tìm</button></div></div>';
-  h+=snapSummaryHTML();
-  if(sc&&sc.adminView) h+='<p class="admin-note"><b>Snapshot 15/12 20:34</b> là số chốt ở hàng trên. Bảng theo từng ship chưa có trong snapshot nên chỉ để xem bố cục giám sát, không cộng vào COD snapshot.</p>';
   h+=shipMonPoolSearchHTML();
+  /* 24/12/2026 (June): tất cả trong 1 trang Vận đơn Admin,
+     không màn/tab phụ. 5 ô lần lượt Tổng đơn / Thành công /
+     Hủy/Hoàn/Hoàn 1 phần / COD / Phí Ship, chỉ tính đơn POS
+     (nguồn /ship-stats qua vitotShipMonPos97). */
+  var pos=(typeof window!=="undefined"
+    &&typeof window.vitotShipMonPos97==="function")
+    ?window.vitotShipMonPos97(state.shipMon.period):null;
+  var dash="—";
   h+='<div class="sm-stats">'
-    +[[tot.total,"Tổng đơn"],[tot.received,"Đã giao"],[notDone,"Chưa thành công"],
-      [fmtMoney(tot.cod),"COD thu hộ thành công"],[fmtMoney(tot.fee),"Phí book thực tế"]]
-      .map(function(x){return '<div class="sm-stat"><b>'+x[0]+'</b><span>'+x[1]+'</span></div>';}).join("")
-    +'</div>';
+    +[[pos?pos.total:dash,"Tổng đơn","Đơn POS có kết quả trong kỳ"],
+      [pos?pos.success:dash,"Thành công","POS Đã nhận / Đã thu tiền"],
+      [pos?pos.failed:dash,"Hủy/Hoàn/Hoàn 1 phần",
+        pos?("Hủy "+pos.cancel+" · Hoàn "+pos.ret
+          +" · Hoàn 1 phần "+pos.partial):"Đơn POS"],
+      [pos?fmtMoney(pos.cod):dash,"COD","Đơn POS thành công"],
+      [pos?fmtMoney(pos.fee):dash,"Phí Ship","partner_fee đơn POS thành công"]]
+      .map(function(x){return '<div class="sm-stat"><b>'+x[0]+'</b><span>'+x[1]
+        +'</span><div class="dt-sub">'+esc(x[2])+'</div></div>';}).join("")
+    +'</div>'
+    +'<p class="admin-note">Chỉ tính đơn POS'
+    +(pos&&pos.from?' · kỳ POS '+esc(pos.from.split("-").reverse().join("/"))
+      +(pos.to&&pos.to!==pos.from?" → "+esc(pos.to.split("-").reverse().join("/")):""):"")
+    +' · dữ liệu POS giữ Hôm nay/Hôm qua.</p>';
   function numCell(r,c){
     var v=r[c[0]], txt=(c[0]==="cod"||c[0]==="fee")?fmtMoney(v):String(v);
     return '<td data-label="'+esc(c[1])+'"><button type="button" class="sm-num'+(v===0?" zero":"")+'" data-act="ship-mon-detail" data-arg="'
@@ -163,6 +179,41 @@ CUSTOM.shipMonitor=function(sc){
       }).join("")+'</tr>';
   }
   h+='</tbody></table></div>';
+  /* Bảng ĐVVC tỉ trọng cùng trang, chỉ đơn POS: tỉ trọng =
+     Tổng đơn của ĐVVC / Tổng đơn POS trong kỳ. */
+  h+='<div class="sm-card sm-table-wrap"><div class="panel-head" style="margin-bottom:6px"><h3>ĐVVC · tỉ trọng đơn POS</h3></div>';
+  if(!pos){
+    h+='<div class="empty short"><b>Đang nạp số POS…</b></div></div>';
+  }else if(!pos.carriers||!pos.carriers.length){
+    h+='<div class="empty short"><b>Chưa có đơn POS nào trong kỳ</b></div></div>';
+  }else{
+    h+='<table class="sm-table"><thead><tr><th>ĐVVC</th><th>Tổng đơn</th>'
+      +'<th>Thành công</th><th>Hủy/Hoàn/Hoàn 1 phần</th><th>COD</th>'
+      +'<th>Phí Ship</th><th>Tỉ trọng</th></tr></thead><tbody>'
+      +pos.carriers.map(function(c){
+        var pct=(Math.round(c.pct*10)/10).toString().replace(".",",")+"%";
+        return '<tr><td class="ship-name" data-label="">'+esc(c.name)+'</td>'
+          +'<td data-label="Tổng đơn">'+c.total+'</td>'
+          +'<td data-label="Thành công">'+c.success+'</td>'
+          +'<td data-label="Hủy/Hoàn/Hoàn 1 phần">'+c.failed
+          +'<span class="dt-sub">Hủy '+c.cancel+' · Hoàn '+c.ret
+          +' · Hoàn 1 phần '+c.partial+'</span></td>'
+          +'<td data-label="COD">'+esc(fmtMoney(c.cod))+'</td>'
+          +'<td data-label="Phí Ship">'+esc(c.fee==null?"—":fmtMoney(c.fee))+'</td>'
+          +'<td data-label="Tỉ trọng"><b>'+pct+'</b>'
+          +'<span style="display:block;height:6px;border-radius:10px;background:var(--border);margin-top:4px;overflow:hidden">'
+          +'<span style="display:block;height:100%;width:'+Math.min(100,c.pct)
+          +'%;background:#1F6B2E"></span></span></td></tr>';
+      }).join("")
+      +'<tr class="total"><td class="ship-name" data-label="">TỔNG</td>'
+      +'<td data-label="Tổng đơn">'+pos.total+'</td>'
+      +'<td data-label="Thành công">'+pos.success+'</td>'
+      +'<td data-label="Hủy/Hoàn/Hoàn 1 phần">'+pos.failed+'</td>'
+      +'<td data-label="COD">'+esc(fmtMoney(pos.cod))+'</td>'
+      +'<td data-label="Phí Ship">'+esc(fmtMoney(pos.fee))+'</td>'
+      +'<td data-label="Tỉ trọng">100%</td></tr>'
+      +'</tbody></table></div>';
+  }
   return h;
 };
 function openShipMonDetail(name,key,count){
