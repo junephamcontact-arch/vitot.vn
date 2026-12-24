@@ -77,3 +77,13 @@ Không migration database, không đổi API/giao diện. Rollback đợt 1: kh�
 2. Giám đốc/MKT/Shopee/Quản trị/Thu ngân/Kế toán/Kế toán tổng hợp theo thứ tự bảng trên.
 3. Vận đơn đọc → Sale → HCNS → Kho → Ship + Vận đơn ghi → Admin cuối cùng.
 4. Gỡ `backend/app-cu` chỉ khi mọi handler đã có chủ và hồi quy đạt.
+
+## Backend Roadmap đợt 01 Admin (local, chưa push/deploy)
+
+- Checkpoint trước sửa: `/tmp/vitot-admin-dot01-checkpoint/` + `SHA256.txt` — `server.js` `f56929318a315c9771f571c3ec0ac26fe3933a74a8e76051d65d1f468080ea07`, `backend/app-cu/server.js` `7a4e8d6d3e17c306f1a0ab8c8f86112f16db2f19177dc8e10b45e39dd1a89a0d`, `package.json` `368110219dd7f7ceb39c3bd4ee82099bf35002c439e1de6756de1fe173116768`. Check gốc đạt trước sửa.
+- `backend/modules/admin/domain.js` (mới): `adminTodayStatusRows`, `adminOnlineCountsFrom`, `adminAttentionItems` trích nguyên văn logic dashboard Admin; legacy giữ nguyên tên hàm/API, chỉ gọi domain. Descriptor Admin: `registered` → `extracted-domain`. Handler Admin/settings/connections/db4/emergency còn legacy, trích đợt sau.
+- `backend/core/scheduler.js` (mới): `resolveHomeRole` + `schedulerDecision` — Primary scheduler duy nhất: `primary` bật lịch nền/ghi, `secondary` ép tắt kể cả cờ cũ `=1`, chưa đặt vai trò giữ hành vi cờ cũ (không khóa nhầm nhà chính). `server.js` + legacy cùng dùng quyết định này; không đổi env/API/database/giao diện/chức năng, không thư mục/module thứ 14.
+- Monolith: `server.js` 9.167 → 9.164 dòng; `backend/app-cu/server.js` 40.715 → 40.676 dòng.
+- Kiểm thử/hồi quy: harness backend 13 PASS (thêm Primary/secondary/unset + Admin domain today/online/attention gồm format tiền/giờ); `npm run check` đạt 541 file/13 bộ phận; `npm run build` đạt 200 lượt màn, 85 CSS + 456 JS; smoke local `VITOT_HOME_ROLE=secondary` cổng 3221: `/api/version` v2.221226.120, `/healthz` ok, `writesEnabled:false`, lịch nền tắt cả hai lớp, không gọi Neon/POS thật.
+- Chưa kiểm thử: đăng nhập Admin thật, dashboard Admin dữ liệu thật, máy thật PC/Mobile — chưa push/deploy, không động dữ liệu thật.
+- Rollback đợt 01 Admin: khôi phục `server.js`, `backend/app-cu/server.js`, `backend/modules/admin/index.js`, `backend/modules/admin/README.md`, `tools/test-backend-modules.mjs`, tài liệu này từ checkpoint trên; xóa `backend/modules/admin/domain.js` + `backend/core/scheduler.js`. Không migration, dữ liệu Neon/POS không bị chạm.

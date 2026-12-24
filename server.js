@@ -297,20 +297,17 @@ const LEGACY_INTERNAL = !UPSTREAM_EXPLICIT;
    Hostname/custom domain .click không suy vai trò. Thiếu vai trò
    giữ hành vi cũ để deploy trước khi đặt env không khóa nhầm nhà
    chính; secondary ép tắt ghi/nền kể cả cờ cũ còn sót =1. */
-const HOME_ROLE85 = ['primary','secondary'].includes(String(process.env.VITOT_HOME_ROLE || '').trim().toLowerCase())
-  ? String(process.env.VITOT_HOME_ROLE).trim().toLowerCase() : 'unset';
-const HOME_SECONDARY85 = HOME_ROLE85 === 'secondary';
-const HOME_PRIMARY85 = HOME_ROLE85 === 'primary';
-const LEGACY_BACKGROUND = HOME_SECONDARY85 ? false
-  : HOME_PRIMARY85 ? true : process.env.VITOT_LEGACY_BACKGROUND === '1';
+const { schedulerDecision } = require('./backend/core/scheduler'); /* Backend Roadmap đợt 01 Admin: Primary scheduler duy nhất */
+const SCHEDULER85 = schedulerDecision(process.env);
+const HOME_ROLE85 = SCHEDULER85.role;
+const HOME_SECONDARY85 = SCHEDULER85.isSecondary;
+const HOME_PRIMARY85 = SCHEDULER85.isPrimary;
+const LEGACY_BACKGROUND = SCHEDULER85.legacyBackground;
 const SHIPNOTE_BACKGROUND = false; /* v85 bỏ hàng chờ ghi chú nền/cờ hostname */
-const WRITES_ENABLED = HOME_SECONDARY85 ? false
-  : HOME_PRIMARY85 ? true : process.env.VITOT_WRITES !== '0';
-const PARENT_BACKGROUND = HOME_SECONDARY85 ? false
-  : HOME_PRIMARY85 ? true
-  : process.env.VITOT_BACKGROUND === '1' || LEGACY_BACKGROUND;
-const ACTIVITY_ENABLED85 = !HOME_SECONDARY85;
-const METRICS_ENABLED85 = !HOME_SECONDARY85;
+const WRITES_ENABLED = SCHEDULER85.writesEnabled;
+const PARENT_BACKGROUND = SCHEDULER85.parentBackground;
+const ACTIVITY_ENABLED85 = SCHEDULER85.activityEnabled;
+const METRICS_ENABLED85 = SCHEDULER85.metricsEnabled;
 if (HOME_ROLE85 === 'unset') console.log('[home-role] Chưa đặt VITOT_HOME_ROLE=primary|secondary; giữ hành vi cờ cũ, chưa khóa một nhà.');
 const legacyState = { child: null, port: 0, ready: false, restarts: 0, stopping: false, error: '', exitCode: null, probing: false,
   dbError: false, dbSuspectAt: 0, dbHealth: null, dbProbing: false, dbProbeTimer: null };

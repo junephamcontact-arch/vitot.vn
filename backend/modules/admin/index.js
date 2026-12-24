@@ -22,7 +22,7 @@ const descriptor = Object.freeze({
     "core",
     "shared"
   ],
-  "status": "registered"
+  "status": "extracted-domain"
 });
 function register() { return descriptor; }
 module.exports = { descriptor, register };
