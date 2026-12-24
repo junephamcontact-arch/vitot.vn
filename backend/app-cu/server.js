@@ -15157,12 +15157,19 @@ function shipPosShopOf(staffId) { const id = shipPosEntryOf(staffId).shopId; ret
    có key. Key đồng bộ không khớp Ship nào không dùng cho hồ
    Ship vì có thể là key Admin. Không trả giá trị key ra client. */
 const SHIP_POOL_READER_ORDER = ['Lê Tuấn Sơn', 'Đỗ Văn Chiến', 'Nguyễn Bá Dần', 'Nguyễn Gia Bảo', 'Nguyễn Xuân Hoàng'];
+function shipPoolSharedKey112() {
+  try { return String(posSyncCfg().apiKey || '').trim(); } catch { return ''; }
+}
 function shipPoolReader() {
-  /* v110 June 24/12/2026: tất cả dùng chung 1 Key POS, phục hồi
-     luồng Ship như v104-v106 và tách riêng Vận đơn/Ship. Reader
-     hồ Ship CHỈ là Ship như trước v107; Vận đơn không còn chen
-     vào reader/snapshot hồ Ship, chỉ dùng key chung ở đường
-     /api/vandon/pool + /api/vandon/assign riêng. */
+  /* v112 June 24/12/2026: tất cả dùng chung 1 Key POS. Key chung
+     June cấu hình ở đồng bộ POS phải là reader hồ chỉ-đọc: trước
+     đây key này bị loại nếu không khớp key một Ship, hợp key Ship
+     khử trùng còn một key mù đơn partner rỗng nên POS có 20 đơn
+     Chờ chuyển mà app không hiện. Vận đơn vẫn tách luồng gán;
+     ghi POS giữ/gán/xác nhận không đổi. Reader rỗng/lỗi vẫn
+     fallback key Ship + key người xem ở fetchShipPool. */
+  const shared112 = shipPoolSharedKey112();
+  if (shared112) return { shipId: '', shipName: 'Key POS chung', apiKey: shared112, source: 'shared-sync-key' };
   return shipPoolShipReader109();
 }
 function shipPoolShipReader109() {
@@ -15206,6 +15213,7 @@ function shipPoolReadKeys(viewerKey) {
   };
   const reader = shipPoolReader();
   add(reader.apiKey, reader.shipId, reader.shipName, 'reader');
+  add(shipPoolSharedKey112(), '', 'Key POS chung', 'shared'); /* v112 snapshot/probe/direct cùng key chung */
   add(viewerKey, '', '', 'viewer');
   /* v110: không đưa Vận đơn vào hợp snapshot hồ Ship; key chung
      đã nằm ở reader/viewer Ship nên không cần đường Vận đơn. */
@@ -17992,6 +18000,16 @@ async function shipPosTerminalHistory101(rows) {
     throw e;
   }
 }
+function shipPoolProbeAnchor112(byId) {
+  let anchor = 0;
+  const see = id => { const n = Number(id); if (Number.isInteger(n) && n > anchor) anchor = n; };
+  for (const id of (byId ? byId.keys() : [])) see(id);
+  for (const id of shipBackgroundOrders90.keys()) see(id);
+  for (const id of shipPoolProbeCache.keys()) see(id);
+  for (const hit of shipPosPoolCache.values())
+    for (const card of (hit && hit.cards) || []) see(card && card.id);
+  return anchor;
+}
 async function shipPosStatusSnapshot(force) {
   const now = Date.now();
   const cacheTtl = Math.max(4000, Number(shipStatusSnapshotCache.ttlMs) || 5000);
@@ -18089,7 +18107,7 @@ async function shipPosStatusSnapshot(force) {
     /* v84 đọc bù dải mã quanh mã lớn nhất hợp key thấy; mã 8/9
        list mù (252645/252641/252647) lộ qua get trực tiếp key Ship.
        Chỉ quét lại khi anchor đổi hoặc đệm quét quá 60 giây. */
-    const anchor84 = Math.max(0, ...[...byId.keys()].map(Number));
+    const anchor84 = shipPoolProbeAnchor112(byId); /* v112 list mù rỗng vẫn probe từ mã đã biết gần nhất */
     let probe84 = { rows:[], foundIds:shipPoolProbeState.foundIds,
       calls:0, probed:0, cacheHits:0, anchor:anchor84 };
     if (anchor84 && (anchor84 !== shipPoolProbeState.anchor
