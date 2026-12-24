@@ -530,7 +530,7 @@ window.VITOT_SCREENS = {
     "screen": "don-cua-toi",
     "title": "Trang chủ",
     "route": "/ship/don-cua-toi",
-    "file": "src/departments/ship/screens/0072-don-cua-toi.js"
+    "file": "src/departments/ship/giao-dien/0072-don-cua-toi.js"
    },
    {
     "screen": "chuc-nang",
@@ -548,25 +548,25 @@ window.VITOT_SCREENS = {
     "screen": "thong-bao",
     "title": "Thông báo",
     "route": "/ship/thong-bao",
-    "file": "src/departments/ship/screens/0075-thong-bao.js"
+    "file": "src/departments/ship/giao-dien/0075-thong-bao.js"
    },
    {
     "screen": "tai-khoan",
     "title": "Tài khoản",
     "route": "/ship/tai-khoan",
-    "file": "src/departments/ship/screens/0076-tai-khoan.js"
+    "file": "src/departments/ship/giao-dien/0076-tai-khoan.js"
    },
    {
     "screen": "tien-cua-toi",
     "title": "Ví tiền",
     "route": "/ship/tien-cua-toi",
-    "file": "src/departments/ship/screens/0073-tien-cua-toi.js"
+    "file": "src/departments/ship/giao-dien/0073-tien-cua-toi.js"
    },
    {
     "screen": "anh-bill",
     "title": "Ảnh bill",
     "route": "/ship/anh-bill",
-    "file": "src/departments/ship/screens/0074-anh-bill.js"
+    "file": "src/departments/ship/giao-dien/0074-anh-bill.js"
    },
    {
     "screen": "cay-van-hanh",
@@ -584,13 +584,13 @@ window.VITOT_SCREENS = {
     "screen": "loi-cua-toi",
     "title": "Lỗi & phạt của tôi",
     "route": "/ship/loi-cua-toi",
-    "file": "src/departments/ship/screens/0079-loi-cua-toi.js"
+    "file": "src/departments/ship/giao-dien/0079-loi-cua-toi.js"
    },
    {
     "screen": "quy-trinh-quy-dinh",
     "title": "Quy trình & Quy định",
     "route": "/ship/quy-trinh-quy-dinh",
-    "file": "src/departments/ship/screens/0084-quy-trinh-quy-dinh.js"
+    "file": "src/departments/ship/giao-dien/0084-quy-trinh-quy-dinh.js"
    }
   ]
  },

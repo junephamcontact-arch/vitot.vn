@@ -1060,7 +1060,7 @@
     },
     {
       "order": 72,
-      "file": "src/departments/ship/screens/0072-don-cua-toi.js",
+      "file": "src/departments/ship/giao-dien/0072-don-cua-toi.js",
       "kind": "screen",
       "dept": "ship",
       "screen": "don-cua-toi",
@@ -1070,7 +1070,7 @@
     },
     {
       "order": 73,
-      "file": "src/departments/ship/screens/0073-tien-cua-toi.js",
+      "file": "src/departments/ship/giao-dien/0073-tien-cua-toi.js",
       "kind": "screen",
       "dept": "ship",
       "screen": "tien-cua-toi",
@@ -1080,7 +1080,7 @@
     },
     {
       "order": 74,
-      "file": "src/departments/ship/screens/0074-anh-bill.js",
+      "file": "src/departments/ship/giao-dien/0074-anh-bill.js",
       "kind": "screen",
       "dept": "ship",
       "screen": "anh-bill",
@@ -1090,7 +1090,7 @@
     },
     {
       "order": 75,
-      "file": "src/departments/ship/screens/0075-thong-bao.js",
+      "file": "src/departments/ship/giao-dien/0075-thong-bao.js",
       "kind": "screen",
       "dept": "ship",
       "screen": "thong-bao",
@@ -1100,7 +1100,7 @@
     },
     {
       "order": 76,
-      "file": "src/departments/ship/screens/0076-tai-khoan.js",
+      "file": "src/departments/ship/giao-dien/0076-tai-khoan.js",
       "kind": "screen",
       "dept": "ship",
       "screen": "tai-khoan",
@@ -1130,7 +1130,7 @@
     },
     {
       "order": 79,
-      "file": "src/departments/ship/screens/0079-loi-cua-toi.js",
+      "file": "src/departments/ship/giao-dien/0079-loi-cua-toi.js",
       "kind": "screen",
       "dept": "ship",
       "screen": "loi-cua-toi",
@@ -1180,7 +1180,7 @@
     },
     {
       "order": 84,
-      "file": "src/departments/ship/screens/0084-quy-trinh-quy-dinh.js",
+      "file": "src/departments/ship/giao-dien/0084-quy-trinh-quy-dinh.js",
       "kind": "screen",
       "dept": "ship",
       "screen": "quy-trinh-quy-dinh",
@@ -4513,31 +4513,31 @@
     {
       "dept": "ship",
       "screen": "don-cua-toi",
-      "file": "src/departments/ship/screens/0072-don-cua-toi.js",
+      "file": "src/departments/ship/giao-dien/0072-don-cua-toi.js",
       "order": 72
     },
     {
       "dept": "ship",
       "screen": "tien-cua-toi",
-      "file": "src/departments/ship/screens/0073-tien-cua-toi.js",
+      "file": "src/departments/ship/giao-dien/0073-tien-cua-toi.js",
       "order": 73
     },
     {
       "dept": "ship",
       "screen": "anh-bill",
-      "file": "src/departments/ship/screens/0074-anh-bill.js",
+      "file": "src/departments/ship/giao-dien/0074-anh-bill.js",
       "order": 74
     },
     {
       "dept": "ship",
       "screen": "thong-bao",
-      "file": "src/departments/ship/screens/0075-thong-bao.js",
+      "file": "src/departments/ship/giao-dien/0075-thong-bao.js",
       "order": 75
     },
     {
       "dept": "ship",
       "screen": "tai-khoan",
-      "file": "src/departments/ship/screens/0076-tai-khoan.js",
+      "file": "src/departments/ship/giao-dien/0076-tai-khoan.js",
       "order": 76
     },
     {
@@ -4555,7 +4555,7 @@
     {
       "dept": "ship",
       "screen": "loi-cua-toi",
-      "file": "src/departments/ship/screens/0079-loi-cua-toi.js",
+      "file": "src/departments/ship/giao-dien/0079-loi-cua-toi.js",
       "order": 79
     },
     {
@@ -4585,7 +4585,7 @@
     {
       "dept": "ship",
       "screen": "quy-trinh-quy-dinh",
-      "file": "src/departments/ship/screens/0084-quy-trinh-quy-dinh.js",
+      "file": "src/departments/ship/giao-dien/0084-quy-trinh-quy-dinh.js",
       "order": 84
     },
     {

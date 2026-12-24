@@ -98,13 +98,13 @@ Mỗi màn có file định nghĩa riêng trong `src/departments/<bộ-phận>/s
 
 | Màn | File định nghĩa đầu tiên |
 |---|---|
-| `don-cua-toi` | `src/departments/ship/screens/0072-don-cua-toi.js` |
-| `tien-cua-toi` | `src/departments/ship/screens/0073-tien-cua-toi.js` |
-| `anh-bill` | `src/departments/ship/screens/0074-anh-bill.js` |
-| `thong-bao` | `src/departments/ship/screens/0075-thong-bao.js` |
-| `tai-khoan` | `src/departments/ship/screens/0076-tai-khoan.js` |
-| `loi-cua-toi` | `src/departments/ship/screens/0079-loi-cua-toi.js` |
-| `quy-trinh-quy-dinh` | `src/departments/ship/screens/0084-quy-trinh-quy-dinh.js` |
+| `don-cua-toi` | `src/departments/ship/giao-dien/0072-don-cua-toi.js` |
+| `tien-cua-toi` | `src/departments/ship/giao-dien/0073-tien-cua-toi.js` |
+| `anh-bill` | `src/departments/ship/giao-dien/0074-anh-bill.js` |
+| `thong-bao` | `src/departments/ship/giao-dien/0075-thong-bao.js` |
+| `tai-khoan` | `src/departments/ship/giao-dien/0076-tai-khoan.js` |
+| `loi-cua-toi` | `src/departments/ship/giao-dien/0079-loi-cua-toi.js` |
+| `quy-trinh-quy-dinh` | `src/departments/ship/giao-dien/0084-quy-trinh-quy-dinh.js` |
 
 ## quantri (6 màn)
 

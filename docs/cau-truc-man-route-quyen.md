@@ -1,4 +1,4 @@
-# CẤU TRÚC MÀN — ROUTE — QUYỀN (v2.221226.114)
+# CẤU TRÚC MÀN — ROUTE — QUYỀN (v2.221226.115)
 
 Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8f0f7f1bce7bad2d7`) tách từng màn thành file riêng trong `src/departments/<bộ-phận>/screens/`, CSS/JS nạp đúng thứ tự gốc theo `docs/source-manifest.json`. Đăng nhập PIN thật qua `/api/auth/*`; bộ phận lấy từ tài khoản, chỉ thấy màn của bộ phận mình; không thanh chuyển bộ phận demo; không lớp phủ chèn panel — dữ liệu chỉ điền vào phần tử demo sẵn có.
 
@@ -101,17 +101,17 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 
 | Route | Màn | File định nghĩa |
 |---|---|---|
-| `/ship/don-cua-toi` | Trang chủ | `src/departments/ship/screens/0072-don-cua-toi.js` |
+| `/ship/don-cua-toi` | Trang chủ | `src/departments/ship/giao-dien/0072-don-cua-toi.js` |
 | `/ship/chuc-nang` | Chức năng | `(màn sinh lúc chạy từ component demo)` |
 | `/ship/dong-gop-cai-tien` | Đóng góp cải tiến | `(màn sinh lúc chạy từ component demo)` |
-| `/ship/thong-bao` | Thông báo | `src/departments/ship/screens/0075-thong-bao.js` |
-| `/ship/tai-khoan` | Tài khoản | `src/departments/ship/screens/0076-tai-khoan.js` |
-| `/ship/tien-cua-toi` | Ví tiền | `src/departments/ship/screens/0073-tien-cua-toi.js` |
-| `/ship/anh-bill` | Ảnh bill | `src/departments/ship/screens/0074-anh-bill.js` |
+| `/ship/thong-bao` | Thông báo | `src/departments/ship/giao-dien/0075-thong-bao.js` |
+| `/ship/tai-khoan` | Tài khoản | `src/departments/ship/giao-dien/0076-tai-khoan.js` |
+| `/ship/tien-cua-toi` | Ví tiền | `src/departments/ship/giao-dien/0073-tien-cua-toi.js` |
+| `/ship/anh-bill` | Ảnh bill | `src/departments/ship/giao-dien/0074-anh-bill.js` |
 | `/ship/cay-van-hanh` | Cây vận hành Vitot | `(màn sinh lúc chạy từ component demo)` |
 | `/ship/luong-kin-van-hanh` | Luồng kín vận hành | `(màn sinh lúc chạy từ component demo)` |
-| `/ship/loi-cua-toi` | Lỗi & phạt của tôi | `src/departments/ship/screens/0079-loi-cua-toi.js` |
-| `/ship/quy-trinh-quy-dinh` | Quy trình & Quy định | `src/departments/ship/screens/0084-quy-trinh-quy-dinh.js` |
+| `/ship/loi-cua-toi` | Lỗi & phạt của tôi | `src/departments/ship/giao-dien/0079-loi-cua-toi.js` |
+| `/ship/quy-trinh-quy-dinh` | Quy trình & Quy định | `src/departments/ship/giao-dien/0084-quy-trinh-quy-dinh.js` |
 
 ## giamdoc — Giám đốc (25 màn, khóa dữ liệu: hr.people, hr.attendance, hr.schedule, ops.today)
 
