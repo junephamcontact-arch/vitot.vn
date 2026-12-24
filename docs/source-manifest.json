@@ -1760,7 +1760,7 @@
     },
     {
       "order": 142,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0142-quan-tri-toi-uu-he-thong.js",
+      "file": "src/departments/quan-tri-toi-uu/chuc-nang/0142-quan-tri-toi-uu-he-thong.js",
       "kind": "logic",
       "dept": null,
       "screen": null,
@@ -1770,7 +1770,7 @@
     },
     {
       "order": 143,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0143-mkt-ads.js",
+      "file": "src/departments/mkt-ads/chuc-nang/0143-mkt-ads.js",
       "kind": "custom-screen",
       "dept": null,
       "screen": null,
@@ -1780,7 +1780,7 @@
     },
     {
       "order": 144,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0144-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0144-shopee.js",
       "kind": "custom-screen",
       "dept": null,
       "screen": null,
@@ -1940,7 +1940,7 @@
     },
     {
       "order": 160,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0160-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0160-shopee.js",
       "kind": "layer",
       "dept": null,
       "screen": null,
@@ -2220,7 +2220,7 @@
     },
     {
       "order": 188,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0188-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0188-shopee.js",
       "kind": "logic",
       "dept": null,
       "screen": null,
@@ -2270,7 +2270,7 @@
     },
     {
       "order": 193,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0193-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0193-shopee.js",
       "kind": "layer",
       "dept": null,
       "screen": null,
@@ -2280,7 +2280,7 @@
     },
     {
       "order": 194,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0194-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0194-shopee.js",
       "kind": "events",
       "dept": null,
       "screen": null,
@@ -2290,7 +2290,7 @@
     },
     {
       "order": 195,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0195-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0195-shopee.js",
       "kind": "logic",
       "dept": null,
       "screen": null,
@@ -2310,7 +2310,7 @@
     },
     {
       "order": 197,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0197-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0197-shopee.js",
       "kind": "layer",
       "dept": null,
       "screen": null,
@@ -2330,7 +2330,7 @@
     },
     {
       "order": 199,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0199-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0199-shopee.js",
       "kind": "custom-screen",
       "dept": null,
       "screen": null,
@@ -2350,7 +2350,7 @@
     },
     {
       "order": 201,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0201-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0201-shopee.js",
       "kind": "logic",
       "dept": null,
       "screen": null,
@@ -2420,7 +2420,7 @@
     },
     {
       "order": 208,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0208-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0208-shopee.js",
       "kind": "custom-screen",
       "dept": null,
       "screen": null,
@@ -2620,7 +2620,7 @@
     },
     {
       "order": 228,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0228-quan-tri-toi-uu-he-thong.js",
+      "file": "src/departments/quan-tri-toi-uu/chuc-nang/0228-quan-tri-toi-uu-he-thong.js",
       "kind": "logic",
       "dept": null,
       "screen": null,
@@ -2630,7 +2630,7 @@
     },
     {
       "order": 229,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0229-mkt-ads.js",
+      "file": "src/departments/mkt-ads/chuc-nang/0229-mkt-ads.js",
       "kind": "custom-screen",
       "dept": null,
       "screen": null,
@@ -2640,7 +2640,7 @@
     },
     {
       "order": 230,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0230-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0230-shopee.js",
       "kind": "custom-screen",
       "dept": null,
       "screen": null,
@@ -2800,7 +2800,7 @@
     },
     {
       "order": 246,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0246-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0246-shopee.js",
       "kind": "layer",
       "dept": null,
       "screen": null,
@@ -3080,7 +3080,7 @@
     },
     {
       "order": 274,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0274-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0274-shopee.js",
       "kind": "logic",
       "dept": null,
       "screen": null,
@@ -3130,7 +3130,7 @@
     },
     {
       "order": 279,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0279-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0279-shopee.js",
       "kind": "layer",
       "dept": null,
       "screen": null,
@@ -3140,7 +3140,7 @@
     },
     {
       "order": 280,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0280-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0280-shopee.js",
       "kind": "events",
       "dept": null,
       "screen": null,
@@ -3150,7 +3150,7 @@
     },
     {
       "order": 281,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0281-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0281-shopee.js",
       "kind": "logic",
       "dept": null,
       "screen": null,
@@ -3170,7 +3170,7 @@
     },
     {
       "order": 283,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0283-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0283-shopee.js",
       "kind": "layer",
       "dept": null,
       "screen": null,
@@ -3200,7 +3200,7 @@
     },
     {
       "order": 286,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0286-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0286-shopee.js",
       "kind": "logic",
       "dept": null,
       "screen": null,
@@ -3210,7 +3210,7 @@
     },
     {
       "order": 287,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0287-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0287-shopee.js",
       "kind": "events",
       "dept": null,
       "screen": null,
@@ -3240,7 +3240,7 @@
     },
     {
       "order": 290,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0290-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0290-shopee.js",
       "kind": "layer",
       "dept": null,
       "screen": null,
@@ -3260,7 +3260,7 @@
     },
     {
       "order": 292,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0292-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0292-shopee.js",
       "kind": "logic",
       "dept": null,
       "screen": null,
@@ -3280,7 +3280,7 @@
     },
     {
       "order": 294,
-      "file": "src/departments/quan-tri-mkt-shopee/logic/0294-shopee.js",
+      "file": "src/departments/shopee/chuc-nang/0294-shopee.js",
       "kind": "layer",
       "dept": null,
       "screen": null,

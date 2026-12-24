@@ -9,4 +9,4 @@ mẫu Ship + pilot HCNS/Shopee. Checkpoint/rollback:
 - `giao-dien/`: 72 file khai báo màn (từ `screens/`, byte-for-byte, thứ tự nạp giữ nguyên).
 - `chuc-nang/`: 7 file chức năng.
 - `module.json`: route/custom key/dataKeys/phụ thuộc ngoài không chạm.
-- Không chạm: thư mục 14 `quan-tri-mkt-shopee`, API/backend, database/Neon/POS, giao diện/route/quyền/custom key, module khác.
+- Không chạm: API/backend, database/Neon/POS, giao diện/route/quyền/custom key, module khác.
