@@ -19659,12 +19659,20 @@ async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrde
          thì bản ghi chú dài nhất — tránh kết luận thiếu oan. */
       const reads = [...new Set([key, shipPoolReaderKey()].filter(Boolean))]
         .map(k => fetchShipPosOrderRaw(k, shopId, orderId));
-      const settled = reads.length ? await Promise.allSettled(reads) : [];
-      const cands = settled.filter(r => r.status === 'fulfilled' && r.value
-        && Object.prototype.hasOwnProperty.call(r.value, 'note')).map(r => r.value);
+      /* v108: key nào đọc thấy dòng Ship trước thì chốt verified
+         ngay, không chờ key chậm còn lại (gốc chờ 20 giây khi gán);
+         không key nào verified mới chờ đủ để lấy bản dài nhất. */
+      const tracked = reads.map(r => r.then(v => ({ ok: true, v }), () => ({ ok: false, v: null })));
+      const fast = await Promise.any(tracked.map(t => t.then(x => {
+        if (x.ok && x.v && Object.prototype.hasOwnProperty.call(x.v, 'note') && noteVerified(x.v.note)) return x.v;
+        throw new Error('chưa verified');
+      }))).catch(() => null);
+      if (fast) return fast;
+      const settled = await Promise.all(tracked);
+      const cands = settled.filter(x => x.ok && x.v
+        && Object.prototype.hasOwnProperty.call(x.v, 'note')).map(x => x.v);
       if (!cands.length) return null;
-      return cands.find(c => noteVerified(c.note))
-        || cands.sort((a, b) => String(b.note || '').length - String(a.note || '').length)[0];
+      return cands.sort((a, b) => String(b.note || '').length - String(a.note || '').length)[0];
     };
     const okResult = (note, status) => {
       try { posMcpReadCache.clear(); for (const e of shipPosPoolCache.values()) for (const c of (e.cards || [])) if (Number(c.id) === Number(orderId)) { c.internalNote = note; c.internalNoteKnown = true; } } catch {}
@@ -19768,11 +19776,22 @@ async function shipPosClearShipNote({ shipId, shipName, shopId, orderId, storedL
         return { status: 'cleared', error: '', via: 'key Ship', verified: true };
       overwriteAnyShipLine = true;
     }
-    const payloadNote = overwriteNote(curNote);
-    /* v93: một lượt ghi POS duy nhất, không đọc lại/chờ/thử lại. */
-    await mcpCallTool(key, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, note: payloadNote });
-    try { posMcpReadCache.clear(); for (const e of shipPosPoolCache.values()) for (const c of (e.cards||[])) if (Number(c.id)===Number(orderId)) { c.internalNote = payloadNote; c.internalNoteKnown = true; } } catch {}
-    return { status: 'cleared', error: '', via: 'key Ship', verified: true };
+    /* v108: clear phải đọc tươi kiểm chứng thật, bỏ verified mù
+       v93 — POS trả thành công mà không lưu thì clear_failed để
+       nơi gọi biết, không báo đã gỡ giả. Ghi lại đúng một lần từ
+       ghi chú tươi nhất như đường ghi dòng Ship. */
+    let clearNote = curNote;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const payloadNote = overwriteNote(clearNote);
+      await mcpCallTool(key, 'pos_order_write', { action: 'update', shop_id: shopId, order_id: String(orderId), id: orderId, note: payloadNote });
+      const fresh = await readFresh();
+      if (fresh && isClearedNote(fresh.note)) {
+        try { posMcpReadCache.clear(); for (const e of shipPosPoolCache.values()) for (const c of (e.cards||[])) if (Number(c.id)===Number(orderId)) { c.internalNote = fresh.note; c.internalNoteKnown = true; } } catch {}
+        return { status: 'cleared', error: '', via: 'key Ship', verified: true };
+      }
+      if (fresh) clearNote = String(fresh.note || '');
+    }
+    return { status: 'clear_failed', code: 'SHIPNOTE_CLEAR_NOT_PERSISTED', error: 'POS chưa lưu ghi đè Hủy giữ vào ghi chú nội bộ.', via: 'key Ship', verified: false };
   } catch (e) {
     const msg = shipPosErrMsg(e).slice(0, 200);
     const perm = /403|permission|quyền|not allowed|unauthor|forbidden/i.test(msg);
@@ -35783,6 +35802,22 @@ async function adminRevFlows(tk) {
         } }, ships });
     } catch (e) { return send(res, 400, { error: 'Chưa đọc được hồ đơn — thử lại sau.' }); }
   }
+  /* v108 đơn 252770: ghi POS chưa verified thì hoàn claim MỌI
+     nhánh (claim mới, hố chờ cũ, reserve cũ, đua gán cùng Ship) —
+     không giữ claim reserve nữa, chính nó làm đơn biến mất khỏi
+     hồ Vận đơn trong khi POS trống tên Ship. Clear lỗi vẫn hoàn
+     claim; lỗi xóa claim trả về rõ, không nuốt. */
+  async function vandonAssignRollback108({ shopId, orderId, ship, actorKey, at }) {
+    let cleared = null, clearError = '';
+    try { cleared = await shipPosClearShipNote({ shipId: ship.id, shipName: ship.name, shopId, orderId, actorKey }); }
+    catch (e) { clearError = shipPosErrMsg(e).slice(0, 200); }
+    const clearVerified = !!(cleared && cleared.verified);
+    if (clearVerified) shipUnclaimRemember(shopId, orderId, ship.id);
+    let deleteError = '';
+    try { await shipClaimDeleteOne(shopId, orderId, { claimedAt: at }); }
+    catch (e) { deleteError = shipPosErrMsg(e).slice(0, 200); }
+    return { clearVerified, clearError: clearError || (cleared && cleared.error) || '', deleteError, rolledBack: !deleteError };
+  }
   /* v107 June 24/12/2026: Vận đơn đã có Key POS riêng, gán trực
      tiếp: claim nguyên tử reserve -> ghi dòng Ship: tên - SĐT lên
      POS bằng Key Vận đơn -> đọc lại kiểm chứng mới báo gán; lỗi
@@ -35860,20 +35895,11 @@ async function adminRevFlows(tk) {
         }
         const posNote = await writeAssignNote(orderId, card);
         if (!posNote || posNote.status !== 'ok' || !posNote.verified) {
-          if (inserted) {
-            /* POS có thể đã lưu dòng mà đọc lại chưa thấy: ghi đè
-               Hủy giữ bằng Key Vận đơn trước khi hoàn claim, tránh
-               dòng Ship mồ côi ẩn đơn khỏi hồ chung. Clear chưa
-               verified thì giữ claim reserve để gán lại idempotent. */
-            const cleared = await shipPosClearShipNote({ shipId: ship.id, shipName: ship.name, shopId, orderId, actorKey }).catch(() => null);
-            if (cleared && cleared.verified) {
-              shipUnclaimRemember(shopId, orderId, ship.id);
-              await shipClaimDeleteOne(shopId, orderId, { claimedAt: at }).catch(() => {});
-            }
-          }
+          const rb = await vandonAssignRollback108({ shopId, orderId, ship, actorKey, at });
           skipped.push({ orderId, code: (posNote && posNote.code) || 'POS_WRITE_FAILED',
             posStatus: posNote && posNote.posStatus != null ? Number(posNote.posStatus) : Number(card.status),
-            reason: (posNote && posNote.error) || 'Chưa ghi được tên Ship lên POS — chưa gán, thử lại sau.' });
+            reason: ((posNote && posNote.error) || 'Chưa ghi được tên Ship lên POS — chưa gán, thử lại sau.')
+              + (rb.deleteError ? ` Hoàn claim lỗi: ${rb.deleteError}.` : ' Đơn đã quay lại danh sách gán.') });
           posNotes.push({ orderId, status: (posNote && posNote.status) || 'failed', verified: false, viaKey: 'vandon', posStatus: Number(card.status), posStatusMessage: shipPosStatusMessage(card.status) });
           return;
         }
@@ -35888,8 +35914,12 @@ async function adminRevFlows(tk) {
             await shipPosClaimsSave(latest);
           }
         }
-        const histRow = await shipHistRecordClaim({ shopId, orderId, shipId: ship.id, shipName: ship.name, at, card, holdFromStatus: Number(card.status), pickedAt: '', claimMethod: 'reserve', assignedById: user.id, assignedByName: user.name });
-        await shipHistSetShipnoteResult({ rowId: histRow && histRow.id, shopId, orderId, shipId: ship.id, shipName: ship.name, status: 'ok', error: '' }).catch(() => {});
+        /* v108: POS verified là Ship nhận ngay qua claim; sổ đối
+           soát ghi song song, không xếp hàng chặn đáp gán. */
+        const histJob = shipHistRecordClaim({ shopId, orderId, shipId: ship.id, shipName: ship.name, at, card, holdFromStatus: Number(card.status), pickedAt: '', claimMethod: 'reserve', assignedById: user.id, assignedByName: user.name })
+          .then(histRow => shipHistSetShipnoteResult({ rowId: histRow && histRow.id, shopId, orderId, shipId: ship.id, shipName: ship.name, status: 'ok', error: '' }))
+          .catch(e => console.error('[vandon] ghi sổ gán trực tiếp lỗi:', e.message));
+        await histJob;
         if (inserted || wasWait) newlyAssigned.push(orderId);
         shipUnclaimForget(shopId, orderId);
         posNotes.push({ orderId, status: 'ok', verified: true, viaKey: 'vandon', posStatus: Number(card.status), posStatusMessage: shipPosStatusMessage(card.status) });
@@ -41184,7 +41214,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname.startsWith('/api/')) {
     res._wantGzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || '')); res._wantBrotli = /\bbr\b/.test(String(req.headers['accept-encoding'] || '')); /* v3.26: brotli ưu tiên, gzip dự phòng */
     try {
-      if (url.pathname.startsWith('/api/ship-pos/')) await neonFeatureCtx.run('Ship / Vận đơn', () => mcpCtx.run({ timeoutMs: SHIP_MCP_TIMEOUT_MS }, () => api(req, res, url)));
+      if (url.pathname.startsWith('/api/ship-pos/') || url.pathname === '/api/vandon/assign') await neonFeatureCtx.run('Ship / Vận đơn', () => mcpCtx.run({ timeoutMs: SHIP_MCP_TIMEOUT_MS }, () => api(req, res, url))); /* v108 gán Vận đơn cùng trần chờ POS 10 giây như Ship, không chờ 45 giây/lượt */
       else await neonFeatureCtx.run(neonFeatureOfPath(url.pathname), () => api(req, res, url));
     } catch (e) { send(res, 500, { error: 'Lỗi máy chủ: ' + e.message }); }
     return;
