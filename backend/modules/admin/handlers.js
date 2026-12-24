@@ -684,7 +684,8 @@ async function adminApiGoogleConnectGetHandler(deps, ctx) {
 
 async function adminApiGoogleCallbackGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { GOOGLE_USERINFO_URL, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, TOKEN_URL, clientIp, connTokenCache, googleOAuthStates, googleRedirectUri, httpRequest, nowText, recordAudit, redirectTo, setSettingJson } = deps;
+  const { GOOGLE_USERINFO_URL, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, TOKEN_URL, clientIp, googleOAuthStates, googleRedirectUri, httpRequest, nowText, recordAudit, redirectTo, setSettingJson } = deps;
+  let { connTokenCache } = deps;
 
   try {
     const fail = code => redirectTo(res, `/?google=error&code=${code}`);
@@ -1474,7 +1475,8 @@ async function adminApiSettingsCustomDomainPostHandler(deps, ctx) {
 
 async function adminApiGoogleDisconnectPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { GOOGLE_REVOKE_URL, audit, connTokenCache, googleConnection, googleConnectionPublic, httpRequest, needAct, send, setSettingJson } = deps;
+  const { GOOGLE_REVOKE_URL, audit, googleConnection, googleConnectionPublic, httpRequest, needAct, send, setSettingJson } = deps;
+  let { connTokenCache } = deps;
 
   try {
     if (!needAct(req, res, 'settings-google')) return;
@@ -1840,7 +1842,8 @@ async function adminApiSettingsConnectionsQuotaPostHandler(deps, ctx) {
 
 async function adminApiSettingsSaleSheetPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { SALE_FILE_TITLE, audit, initSaleStore, needAct, readBody, saleFileUrl, saleInitPromise, saleRawSetting, saleStorageError, saleStore, send, setSetting, setSettingJson, sheetIdFrom, validateSaleSheetCandidate } = deps;
+  const { SALE_FILE_TITLE, audit, initSaleStore, needAct, readBody, saleFileUrl, saleRawSetting, saleStorageError, saleStore, send, setSetting, setSettingJson, sheetIdFrom, validateSaleSheetCandidate } = deps;
+  let { saleInitPromise } = deps;
 
   try {
     if (!needAct(req, res, 'settings-google')) return;

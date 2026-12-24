@@ -864,7 +864,8 @@ async function khoApiKhoPosCatalogGetHandler(deps, ctx) {
 
 async function khoApiKhoProductsGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { canAct, canDo, computeLedger, entryKeyOf, findPosItem, isAdmin, khoCatalogSearch, khoPosCatalog, needUser, normProdName, posPickerMemo, prodSearchMatch, prodSearchSort, productLabel, refreshKho, resolveProdCodes, round3, send, soldUndeductedByName, state, storeStockByPosKey } = deps;
+  const { canAct, canDo, computeLedger, entryKeyOf, findPosItem, isAdmin, khoCatalogSearch, khoPosCatalog, needUser, normProdName, prodSearchMatch, prodSearchSort, productLabel, refreshKho, resolveProdCodes, round3, send, soldUndeductedByName, state, storeStockByPosKey } = deps;
+  let { posPickerMemo } = deps;
 
   try {
     /* Nguồn chọn sản phẩm phục vụ CẢ màn Tra cứu (kho-inventory) lẫn các form
@@ -1289,7 +1290,8 @@ async function khoApiKhoSlipsGetHandler(deps, ctx) {
 
 async function khoApiKhoSlipsPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { DRY_RUN, KHO_DEFAULT_STAGES, KHO_DEFAULT_WAREHOUSE, KHO_TABS, WRITABLE, addKhoUnit, apiValuesGet, apiValuesUpdate, appendKhoRows, audit, buildCanon, cleanInboundLines, computeLedger, connIds, ensureRequiredKhoUnits, entryKeyOf, findConvStandard, https, isAdmin, khoAvailability, khoHeldQtyMap, khoInSkuHeaderOk, khoInboundInFlight, khoPgActive, khoPosCatalogBlock, khoWriteGuardError, ledgerBalanceOf, loadKho, needAct, normProdName, normUnit, normUnitKey, nowFull, parseSlipPhotos, posSyncCheckInboundSlip, procKeyOf, procWipState, processKhoReconDeduction, readBody, requireWritable, resolveSkuForLine, round3, send, slipCode, slipCodeNextFree, slipPhotoCell, stampSheetCache, state } = deps;
+  const { DRY_RUN, KHO_DEFAULT_STAGES, KHO_DEFAULT_WAREHOUSE, KHO_TABS, WRITABLE, addKhoUnit, apiValuesGet, apiValuesUpdate, appendKhoRows, audit, buildCanon, cleanInboundLines, computeLedger, connIds, ensureRequiredKhoUnits, entryKeyOf, findConvStandard, https, isAdmin, khoAvailability, khoHeldQtyMap, khoInboundInFlight, khoPgActive, khoPosCatalogBlock, khoWriteGuardError, ledgerBalanceOf, loadKho, needAct, normProdName, normUnit, normUnitKey, nowFull, parseSlipPhotos, posSyncCheckInboundSlip, procKeyOf, procWipState, processKhoReconDeduction, readBody, requireWritable, resolveSkuForLine, round3, send, slipCode, slipCodeNextFree, slipPhotoCell, stampSheetCache, state } = deps;
+  let { khoInSkuHeaderOk } = deps;
 
   try {
     const b = await readBody(req);

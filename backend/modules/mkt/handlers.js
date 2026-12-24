@@ -29,7 +29,8 @@ async function mktEmergencyApiSalePromosGetHandler(deps, ctx) {
 
 async function mktApiSalePromosGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { canDo, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, legacyProgramPub, promoPub, saleProgramsList, salePromosCache39, saleReadPrep, send, todayKey, vhLocNormText } = deps;
+  const { canDo, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, legacyProgramPub, promoPub, saleProgramsList, saleReadPrep, send, todayKey, vhLocNormText } = deps;
+  let { salePromosCache39 } = deps;
 
   try {
     if (!isPromoManagerU(user) && !canDo(user, 'sale-programs'))
