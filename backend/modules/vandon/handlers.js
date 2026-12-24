@@ -61,7 +61,7 @@ function makeVandonAssignRollback108(deps) {
   const { shipPosClearShipNote, shipPosErrMsg, shipUnclaimRemember, shipClaimDeleteOne } = deps;
   async function vandonAssignRollback108({ shopId, orderId, ship, actorKey, at }) {
     let cleared = null, clearError = '';
-    try { cleared = await shipPosClearShipNote({ shipId: ship.id, shipName: ship.name, shopId, orderId, actorKey }); }
+    try { cleared = await shipPosClearShipNote({ shipId: ship.id, shipName: ship.name, shopId, orderId, actorKey, vandonCancel: true }); }
     catch (e) { clearError = shipPosErrMsg(e).slice(0, 200); }
     const clearVerified = !!(cleared && cleared.verified);
     if (clearVerified) shipUnclaimRemember(shopId, orderId, ship.id);
@@ -203,7 +203,7 @@ async function vandonAssignHandler(deps, ctx) {
     const assigned = [], newlyAssigned = [], skipped = [], posNotes = [];
     const writeAssignNote = (orderId, card) => shipnoteAfterHold({
       req, user, shipId: ship.id, shipName: ship.name, shopId, orderId,
-      histRow: null, card, actorKey, viaKey: 'shared' });
+      histRow: null, card, actorKey, viaKey: 'shared', noteMethod: 'VANDON_GAN' });
     await Promise.all(ids.map(async (orderId, assignIndex) => {
       try {
         let card = shipBackgroundOrders90.get(orderId) || cachedShipPoolCard(shopId, orderId);

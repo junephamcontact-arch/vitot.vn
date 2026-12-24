@@ -1683,7 +1683,7 @@ async function shipUnclaimHandler(deps, ctx) {
       const clearStored = String(target.posShipnoteLine || target.shipnoteLine || '');
       shipNoteBumpOrderGen(clearShopId, orderId);
       const clearedNote = await shipPosOrderWriteLock(clearShopId, orderId,
-        () => shipPosClearShipNote({ shipId: target.shipId, shipName: target.shipName, shopId: clearShopId, orderId, storedLine: clearStored, knownNote: clearKnownNote, immediate: false, unclaimedAt: unclaimAt, posStatus: posStatusNow }),
+        () => shipPosClearShipNote({ shipId: target.shipId, shipName: target.shipName, shopId: clearShopId, orderId, storedLine: clearStored, knownNote: clearKnownNote, immediate: false, unclaimedAt: unclaimAt, posStatus: posStatusNow, vandonCancel: user.dept !== 'ship' && !isAdmin(user) }),
         { priority: true, kind: 'clear' });
       if (!clearedNote || clearedNote.status !== 'cleared') {
         audit(req, user, 'Ship POS — hủy giữ chưa ghi đè được POS, giữ nguyên claim',
