@@ -1,0 +1,68 @@
+{
+ "checkpoint": "v2.221226.120",
+ "dataKeys": [
+  "pos.shopee",
+  "pos.today",
+  "shopee.shop"
+ ],
+ "deployGate": "Railway VITOT_HOME_ROLE=secondary + June duyệt; kiểm tra 24/12/2026 Railway vẫn unset",
+ "externalDependenciesNotTouched": [
+  "renderer 5 custom key trong src/departments/quan-tri-mkt-shopee/ (thư mục 14)",
+  "API/backend dùng chung backend/app-cu/server.js (/api/connections/shopee-schedule*)",
+  "database/Neon dùng chung"
+ ],
+ "giaoDien": "src/departments/shopee/giao-dien/",
+ "governance": {
+  "phase3ModuleStandard": "giao-dien/ + chuc-nang/ + README.md + module.json; một module một chủ; không thư mục 14",
+  "phase4DatabaseOwnership": "POS Shopee",
+  "phase5ApiCommunication": "/api/pos-sync,/api/settings — qua backend dùng chung hiện hữu, không đổi API",
+  "phase6SecurityScope": "PIN/phiên/quyền bộ phận hiện hữu; chi nhánh/kho theo quyền tài khoản, không mở quyền mới",
+  "phase7ReportingIntegration": "Báo cáo/đối soát chỉ đọc nguồn chủ sở hữu; không ghi chéo module",
+  "phase8Validation": "tools/check-architecture.mjs + npm run check + npm run build",
+  "rollback": "Gỡ trường governance khỏi module.json; không ảnh hưởng runtime"
+ },
+ "module": "shopee",
+ "pilot": "Architecture V1.2.2 / Giai đoạn 0 — chưa deploy Production",
+ "screens": [
+  {
+   "custom": "spHome",
+   "files": [
+    "0155-tong-quan-shopee.js",
+    "0241-tong-quan-shopee.js"
+   ],
+   "route": "shopee:tong-quan-shopee"
+  },
+  {
+   "custom": "spOrders",
+   "files": [
+    "0156-don-shopee.js",
+    "0242-don-shopee.js"
+   ],
+   "route": "shopee:don-shopee"
+  },
+  {
+   "custom": "spBatches",
+   "files": [
+    "0157-ban-giao-kho-san.js",
+    "0243-ban-giao-kho-san.js"
+   ],
+   "route": "shopee:ban-giao-kho-san"
+  },
+  {
+   "custom": "spReturns",
+   "files": [
+    "0158-hoan-huy-san.js",
+    "0244-hoan-huy-san.js"
+   ],
+   "route": "shopee:hoan-huy-san"
+  },
+  {
+   "custom": "spRecon",
+   "files": [
+    "0159-doi-soat-san.js",
+    "0245-doi-soat-san.js"
+   ],
+   "route": "shopee:doi-soat-san"
+  }
+ ]
+}

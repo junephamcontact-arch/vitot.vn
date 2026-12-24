@@ -1,0 +1,56 @@
+{
+ "checkpoint": "v2.221226.120 (Production/GitHub) + checkpoint-truoc.sha256 đợt này",
+ "chucNang": "src/departments/ke-toan-tong-hop/chuc-nang/",
+ "chucNangFiles": [],
+ "customKeys": [],
+ "dataKeys": [
+  "pos.today",
+  "pos.shopee",
+  "db.ship",
+  "db.kho",
+  "db.tables",
+  "sheets.tabs",
+  "drive.files",
+  "hr.attendance",
+  "hr.schedule",
+  "hr.reminders",
+  "hr.errors"
+ ],
+ "deployGate": "June duyệt Phase 2; chưa push/deploy Production",
+ "externalDependenciesNotTouched": [
+  "định nghĩa màn ở src/app/layers/0376-lop-cap-nhat.js (lớp dùng chung)",
+  "màn Kế toán nội bộ dùng lại",
+  "API/backend + Neon/POS dùng chung"
+ ],
+ "folder": "ke-toan-tong-hop",
+ "giaoDien": "src/departments/ke-toan-tong-hop/giao-dien/",
+ "giaoDienFiles": [],
+ "governance": {
+  "phase3ModuleStandard": "giao-dien/ + chuc-nang/ + README.md + module.json; một module một chủ; không thư mục 14",
+  "phase4DatabaseOwnership": "Đọc POS/Shopee/Neon/Sheets/Drive",
+  "phase5ApiCommunication": "/api/pos-sync,/api/db4 — qua backend dùng chung hiện hữu, không đổi API",
+  "phase6SecurityScope": "PIN/phiên/quyền bộ phận hiện hữu; chi nhánh/kho theo quyền tài khoản, không mở quyền mới",
+  "phase7ReportingIntegration": "Báo cáo/đối soát chỉ đọc nguồn chủ sở hữu; không ghi chéo module",
+  "phase8Validation": "tools/check-architecture.mjs + npm run check + npm run build",
+  "rollback": "Gỡ trường governance khỏi module.json; không ảnh hưởng runtime"
+ },
+ "home": "tong-quan-tong-hop",
+ "module": "ketoan-th",
+ "name": "Kế toán tổng hợp",
+ "phase": "Phase 2 cấu trúc module — Architecture V1.2.2/Blueprint/Phase 1; chưa deploy Production",
+ "routes": [
+  "/ketoan-th/tong-quan-tong-hop",
+  "/ketoan-th/chuc-nang",
+  "/ketoan-th/dong-gop-cai-tien",
+  "/ketoan-th/thong-bao",
+  "/ketoan-th/tai-khoan",
+  "/ketoan-th/doi-soat-thu-ngan",
+  "/ketoan-th/tra-phi-ship-nha",
+  "/ketoan-th/tong-quan-kiem-soat",
+  "/ketoan-th/doi-soat-tien-hang-ngay",
+  "/ketoan-th/kiem-soat-nhap-xuat-kho",
+  "/ketoan-th/cay-van-hanh",
+  "/ketoan-th/luong-kin-van-hanh",
+  "/ketoan-th/quy-trinh-quy-dinh"
+ ]
+}

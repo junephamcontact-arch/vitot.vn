@@ -1,0 +1,69 @@
+{
+ "checkpoint": "v2.221226.120 (Production/GitHub) + checkpoint-truoc.sha256 đợt này",
+ "chucNang": "src/departments/quan-tri-toi-uu/chuc-nang/",
+ "chucNangFiles": [],
+ "customKeys": [
+  "qtBottlenecks",
+  "qtConnections",
+  "qtHome",
+  "qtImprovements",
+  "qtIssues",
+  "qtReport"
+ ],
+ "dataKeys": [
+  "ops.today",
+  "hr.people",
+  "hr.attendance",
+  "hr.schedule"
+ ],
+ "deployGate": "June duyệt Phase 2; chưa push/deploy Production",
+ "externalDependenciesNotTouched": [
+  "logic quản trị trong src/departments/quan-tri-mkt-shopee/ (thư mục 14)",
+  "src/app/data|events|layers dùng chung",
+  "API/backend dùng chung backend/app-cu/server.js"
+ ],
+ "folder": "quan-tri-toi-uu",
+ "giaoDien": "src/departments/quan-tri-toi-uu/giao-dien/",
+ "giaoDienFiles": [
+  "0145-tong-quan-he-thong.js",
+  "0146-luong-kin-diem-nghen.js",
+  "0147-van-de-he-thong.js",
+  "0148-app-du-lieu-ket-noi.js",
+  "0149-cai-tien.js",
+  "0231-tong-quan-he-thong.js",
+  "0232-luong-kin-diem-nghen.js",
+  "0233-van-de-he-thong.js",
+  "0234-app-du-lieu-ket-noi.js",
+  "0235-cai-tien.js",
+  "0373-van-de-he-thong.js",
+  "0374-bao-cao-giam-doc.js"
+ ],
+ "governance": {
+  "phase3ModuleStandard": "giao-dien/ + chuc-nang/ + README.md + module.json; một module một chủ; không thư mục 14",
+  "phase4DatabaseOwnership": "Đọc ops.today/hr.*",
+  "phase5ApiCommunication": "/api/dashboard,/api/audit — qua backend dùng chung hiện hữu, không đổi API",
+  "phase6SecurityScope": "PIN/phiên/quyền bộ phận hiện hữu; chi nhánh/kho theo quyền tài khoản, không mở quyền mới",
+  "phase7ReportingIntegration": "Báo cáo/đối soát chỉ đọc nguồn chủ sở hữu; không ghi chéo module",
+  "phase8Validation": "tools/check-architecture.mjs + npm run check + npm run build",
+  "rollback": "Gỡ trường governance khỏi module.json; không ảnh hưởng runtime"
+ },
+ "home": "tong-quan-he-thong",
+ "module": "quantri",
+ "name": "Quản trị & Tối ưu",
+ "phase": "Phase 2 cấu trúc module — Architecture V1.2.2/Blueprint/Phase 1; chưa deploy Production",
+ "routes": [
+  "/quantri/tong-quan-he-thong",
+  "/quantri/chuc-nang",
+  "/quantri/dong-gop-cai-tien",
+  "/quantri/thong-bao",
+  "/quantri/tai-khoan",
+  "/quantri/van-de-he-thong",
+  "/quantri/cai-tien",
+  "/quantri/luong-kin-diem-nghen",
+  "/quantri/bao-cao-giam-doc",
+  "/quantri/app-du-lieu-ket-noi",
+  "/quantri/cay-van-hanh",
+  "/quantri/luong-kin-van-hanh",
+  "/quantri/quy-trinh-quy-dinh"
+ ]
+}

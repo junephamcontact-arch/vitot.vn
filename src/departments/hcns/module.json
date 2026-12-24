@@ -1,0 +1,116 @@
+{
+ "checkpoint": "v2.221226.120",
+ "dataKeys": [
+  "hr.people",
+  "hr.attendance",
+  "hr.schedule"
+ ],
+ "deployGate": "June duyệt pilot; Render primary duy nhất",
+ "externalDependenciesNotTouched": [
+  "renderer/logic HRM src/app/data/0456-0459-hrm-dot-1..4.js + src/app/events/",
+  "một phần renderer trong src/departments/quan-tri-mkt-shopee/ (thư mục 14)",
+  "API/backend dùng chung backend/app-cu/server.js (HRM/lương/chấm công)",
+  "database Neon Nhân viên + khóa hr.*"
+ ],
+ "giaoDien": "src/departments/hcns/giao-dien/",
+ "governance": {
+  "phase3ModuleStandard": "giao-dien/ + chuc-nang/ + README.md + module.json; một module một chủ; không thư mục 14",
+  "phase4DatabaseOwnership": "Neon Nhân viên",
+  "phase5ApiCommunication": "/api/hrm,/api/staff,/api/att,/api/work-schedule — qua backend dùng chung hiện hữu, không đổi API",
+  "phase6SecurityScope": "PIN/phiên/quyền bộ phận hiện hữu; chi nhánh/kho theo quyền tài khoản, không mở quyền mới",
+  "phase7ReportingIntegration": "Báo cáo/đối soát chỉ đọc nguồn chủ sở hữu; không ghi chéo module",
+  "phase8Validation": "tools/check-architecture.mjs + npm run check + npm run build",
+  "rollback": "Gỡ trường governance khỏi module.json; không ảnh hưởng runtime"
+ },
+ "module": "hcns",
+ "pilot": "Architecture V1.2.2 / Giai đoạn 0 — chưa push/deploy Production",
+ "screens": [
+  {
+   "custom": "ktHrHome",
+   "files": [
+    "0166-tong-quan-nhan-su.js",
+    "0252-tong-quan-nhan-su.js"
+   ],
+   "route": "hcns:tong-quan-nhan-su"
+  },
+  {
+   "custom": "ktStaff",
+   "files": [
+    "0167-nhan-su.js",
+    "0253-nhan-su.js",
+    "0361-nhan-su-du-lieu-dong.js"
+   ],
+   "route": "hcns:nhan-su"
+  },
+  {
+   "custom": "ktAttendance",
+   "files": [
+    "0168-cham-cong.js",
+    "0254-cham-cong.js",
+    "0346-cham-cong-dinh-nghia.js"
+   ],
+   "route": "hcns:cham-cong"
+  },
+  {
+   "custom": "ktWeek",
+   "files": [
+    "0169-lich-lam-viec.js",
+    "0255-lich-lam-viec.js"
+   ],
+   "route": "hcns:lich-lam-viec"
+  },
+  {
+   "custom": "ktLeave",
+   "files": [
+    "0170-nghi-phep.js",
+    "0256-nghi-phep.js",
+    "0367-nghi-phep-du-lieu-dong.js"
+   ],
+   "route": "hcns:nghi-phep"
+  },
+  {
+   "custom": "ktContract",
+   "files": [
+    "0171-hop-dong.js",
+    "0257-hop-dong.js",
+    "0364-hop-dong-du-lieu-dong.js"
+   ],
+   "route": "hcns:hop-dong"
+  },
+  {
+   "custom": "ktSalary",
+   "files": [
+    "0172-luong.js",
+    "0258-luong.js",
+    "0347-luong-dinh-nghia.js",
+    "0357-luong-du-lieu-dong.js"
+   ],
+   "route": "hcns:luong"
+  },
+  {
+   "custom": "notifications",
+   "files": [
+    "0176-thong-bao.js",
+    "0262-thong-bao.js"
+   ],
+   "route": "hcns:thong-bao"
+  },
+  {
+   "custom": "rules",
+   "files": [
+    "0177-quy-trinh-quy-dinh.js",
+    "0263-quy-trinh-quy-dinh.js"
+   ],
+   "route": "hcns:quy-trinh-quy-dinh"
+  },
+  {
+   "custom": "account",
+   "files": [
+    "0178-tai-khoan.js",
+    "0264-tai-khoan.js"
+   ],
+   "route": "hcns:tai-khoan"
+  }
+ ],
+ "spec": "dac-ta-hrm-vitot-2026-12-23.md"
+}

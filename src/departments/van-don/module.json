@@ -1,0 +1,76 @@
+{
+ "checkpoint": "v2.221226.120 (Production/GitHub) + checkpoint-truoc.sha256 đợt này",
+ "chucNang": "src/departments/van-don/chuc-nang/",
+ "chucNangFiles": [],
+ "customKeys": [
+  "account",
+  "deptHomeStd",
+  "dispatchOrders",
+  "myDeptErrors",
+  "notifications",
+  "partnerRecon",
+  "rules",
+  "shipMonitor"
+ ],
+ "dataKeys": [
+  "pos.today",
+  "db.ship",
+  "hr.attendance",
+  "hr.schedule",
+  "hr.reminders",
+  "hr.errors"
+ ],
+ "deployGate": "June duyệt Phase 2; chưa push/deploy Production",
+ "externalDependenciesNotTouched": [
+  "đường POS/claim dùng chung với module Ship",
+  "API/backend dùng chung backend/app-cu/server.js",
+  "POS Pancake qua backend dùng chung"
+ ],
+ "folder": "van-don",
+ "giaoDien": "src/departments/van-don/giao-dien/",
+ "giaoDienFiles": [
+  "0008-giam-sat-ship-dinh-nghia.js",
+  "0065-tong-quan-dvvc.js",
+  "0066-giam-sat-ship.js",
+  "0067-dieu-phoi.js",
+  "0068-doi-soat-cod.js",
+  "0069-nhac-viec.js",
+  "0070-thong-bao.js",
+  "0071-tai-khoan.js",
+  "0078-loi-cua-toi.js",
+  "0083-quy-trinh-quy-dinh.js",
+  "0095-tong-quan-dvvc-du-lieu-dong.js",
+  "0096-doi-soat-cod-du-lieu-dong.js",
+  "0097-nhac-viec-du-lieu-dong.js",
+  "0343-tong-quan-dvvc.js",
+  "0344-tong-quan-dvvc-dinh-nghia.js"
+ ],
+ "governance": {
+  "phase3ModuleStandard": "giao-dien/ + chuc-nang/ + README.md + module.json; một module một chủ; không thư mục 14",
+  "phase4DatabaseOwnership": "POS + dữ liệu Ship app",
+  "phase5ApiCommunication": "/api/vandon,/api/ship-pos — qua backend dùng chung hiện hữu, không đổi API",
+  "phase6SecurityScope": "PIN/phiên/quyền bộ phận hiện hữu; chi nhánh/kho theo quyền tài khoản, không mở quyền mới",
+  "phase7ReportingIntegration": "Báo cáo/đối soát chỉ đọc nguồn chủ sở hữu; không ghi chéo module",
+  "phase8Validation": "tools/check-architecture.mjs + npm run check + npm run build",
+  "rollback": "Gỡ trường governance khỏi module.json; không ảnh hưởng runtime"
+ },
+ "home": "tong-quan-dvvc",
+ "module": "vandon",
+ "name": "Vận đơn",
+ "phase": "Phase 2 cấu trúc module — Architecture V1.2.2/Blueprint/Phase 1; chưa deploy Production",
+ "routes": [
+  "/vandon/tong-quan-dvvc",
+  "/vandon/chuc-nang",
+  "/vandon/dong-gop-cai-tien",
+  "/vandon/thong-bao",
+  "/vandon/tai-khoan",
+  "/vandon/dieu-phoi",
+  "/vandon/doi-soat-cod",
+  "/vandon/giam-sat-ship",
+  "/vandon/cay-van-hanh",
+  "/vandon/luong-kin-van-hanh",
+  "/vandon/loi-cua-toi",
+  "/vandon/nhac-viec",
+  "/vandon/quy-trinh-quy-dinh"
+ ]
+}

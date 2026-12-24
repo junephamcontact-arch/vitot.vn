@@ -1,0 +1,72 @@
+{
+ "checkpoint": "v2.221226.120 (Production/GitHub); cấu trúc giao-dien/chuc-nang từ v115, Phase 2 chỉ bổ sung metadata",
+ "chucNang": "src/departments/ship/chuc-nang/",
+ "chucNangFiles": [
+  "0412-key-pos-ship-luu-ben.js",
+  "0415-ho-ship-pos-8-9.js",
+  "0444-camera-quet-don-that.js",
+  "0445-ship-chi-pos2-mo-ket-qua.js",
+  "0446-ship-chua-key-chi-xem.js"
+ ],
+ "customKeys": [
+  "account",
+  "myDeptErrors",
+  "notifications",
+  "rules",
+  "shipBills",
+  "shipMoney",
+  "shipOrders"
+ ],
+ "dataKeys": [
+  "db.ship",
+  "pos.today",
+  "hr.attendance",
+  "hr.schedule",
+  "hr.reminders",
+  "hr.errors"
+ ],
+ "deployGate": "June duyệt Phase 2; chưa push/deploy Production",
+ "externalDependenciesNotTouched": [
+  "đường POS/claim dùng chung với module Vận đơn",
+  "API/backend dùng chung backend/app-cu/server.js",
+  "POS Pancake; Ship lưu app/RAM/local, Neon Ship cũ giữ rollback"
+ ],
+ "folder": "ship",
+ "giaoDien": "src/departments/ship/giao-dien/",
+ "giaoDienFiles": [
+  "0072-don-cua-toi.js",
+  "0073-tien-cua-toi.js",
+  "0074-anh-bill.js",
+  "0075-ship-chua-key-chi-xem.css",
+  "0075-thong-bao.js",
+  "0076-tai-khoan.js",
+  "0079-loi-cua-toi.js",
+  "0084-quy-trinh-quy-dinh.js"
+ ],
+ "governance": {
+  "phase3ModuleStandard": "giao-dien/ + chuc-nang/ + README.md + module.json; một module một chủ; không thư mục 14",
+  "phase4DatabaseOwnership": "App/RAM/local + POS nguồn gốc; Neon Ship cũ chỉ rollback",
+  "phase5ApiCommunication": "/api/ship-pos,/api/ship-history,/api/ship-home,/api/ship-stats — qua backend dùng chung hiện hữu, không đổi API",
+  "phase6SecurityScope": "PIN/phiên/quyền bộ phận hiện hữu; chi nhánh/kho theo quyền tài khoản, không mở quyền mới",
+  "phase7ReportingIntegration": "Báo cáo/đối soát chỉ đọc nguồn chủ sở hữu; không ghi chéo module",
+  "phase8Validation": "tools/check-architecture.mjs + npm run check + npm run build",
+  "rollback": "Gỡ trường governance khỏi module.json; không ảnh hưởng runtime"
+ },
+ "home": "don-cua-toi",
+ "module": "ship",
+ "name": "Ship",
+ "phase": "Phase 2 cấu trúc module — Architecture V1.2.2/Blueprint/Phase 1; chưa deploy Production",
+ "routes": [
+  "/ship/don-cua-toi",
+  "/ship/chuc-nang",
+  "/ship/dong-gop-cai-tien",
+  "/ship/thong-bao",
+  "/ship/tai-khoan",
+  "/ship/tien-cua-toi",
+  "/ship/anh-bill",
+  "/ship/cay-van-hanh",
+  "/ship/luong-kin-van-hanh",
+  "/ship/loi-cua-toi",
+  "/ship/quy-trinh-quy-dinh"
+ ]
+}

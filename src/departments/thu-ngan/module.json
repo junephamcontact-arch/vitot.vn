@@ -1,0 +1,81 @@
+{
+ "checkpoint": "v2.221226.120 (Production/GitHub) + checkpoint-truoc.sha256 đợt này",
+ "chucNang": "src/departments/thu-ngan/chuc-nang/",
+ "chucNangFiles": [],
+ "customKeys": [
+  "account",
+  "notifications",
+  "rules",
+  "tnCa",
+  "tnCod",
+  "tnDoiSoat",
+  "tnHome",
+  "tnPhiQuay",
+  "tnTien"
+ ],
+ "dataKeys": [
+  "pos.today",
+  "db.ship",
+  "sheets.tabs",
+  "hr.attendance",
+  "hr.schedule",
+  "hr.reminders",
+  "hr.errors"
+ ],
+ "deployGate": "June duyệt Phase 2; chưa push/deploy Production",
+ "externalDependenciesNotTouched": [
+  "renderer/logic ở src/app/data|events|common dùng chung",
+  "API/backend dùng chung backend/app-cu/server.js",
+  "POS/Ship RAM qua backend dùng chung"
+ ],
+ "folder": "thu-ngan",
+ "giaoDien": "src/departments/thu-ngan/giao-dien/",
+ "giaoDienFiles": [
+  "0179-tong-quan-thu-tien.js",
+  "0180-cod-ship-nop.js",
+  "0181-tien-mat-chuyen-khoan.js",
+  "0182-doi-soat-cuoi-ngay.js",
+  "0183-phi-ship-quay.js",
+  "0184-bao-cao-ca.js",
+  "0185-thong-bao.js",
+  "0186-quy-trinh-quy-dinh.js",
+  "0187-tai-khoan.js",
+  "0265-tong-quan-thu-tien.js",
+  "0266-cod-ship-nop.js",
+  "0267-tien-mat-chuyen-khoan.js",
+  "0268-doi-soat-cuoi-ngay.js",
+  "0269-phi-ship-quay.js",
+  "0270-bao-cao-ca.js",
+  "0271-thong-bao.js",
+  "0272-quy-trinh-quy-dinh.js",
+  "0273-tai-khoan.js"
+ ],
+ "governance": {
+  "phase3ModuleStandard": "giao-dien/ + chuc-nang/ + README.md + module.json; một module một chủ; không thư mục 14",
+  "phase4DatabaseOwnership": "Đọc POS + dữ liệu Ship app",
+  "phase5ApiCommunication": "/api/pos-sync,/api/ship-pos — qua backend dùng chung hiện hữu, không đổi API",
+  "phase6SecurityScope": "PIN/phiên/quyền bộ phận hiện hữu; chi nhánh/kho theo quyền tài khoản, không mở quyền mới",
+  "phase7ReportingIntegration": "Báo cáo/đối soát chỉ đọc nguồn chủ sở hữu; không ghi chéo module",
+  "phase8Validation": "tools/check-architecture.mjs + npm run check + npm run build",
+  "rollback": "Gỡ trường governance khỏi module.json; không ảnh hưởng runtime"
+ },
+ "home": "tong-quan-thu-tien",
+ "module": "thungan",
+ "name": "Thu ngân",
+ "phase": "Phase 2 cấu trúc module — Architecture V1.2.2/Blueprint/Phase 1; chưa deploy Production",
+ "routes": [
+  "/thungan/tong-quan-thu-tien",
+  "/thungan/chuc-nang",
+  "/thungan/dong-gop-cai-tien",
+  "/thungan/thong-bao",
+  "/thungan/tai-khoan",
+  "/thungan/cod-ship-nop",
+  "/thungan/doi-soat-cuoi-ngay",
+  "/thungan/tien-mat-chuyen-khoan",
+  "/thungan/phi-ship-quay",
+  "/thungan/bao-cao-ca",
+  "/thungan/cay-van-hanh",
+  "/thungan/luong-kin-van-hanh",
+  "/thungan/quy-trinh-quy-dinh"
+ ]
+}

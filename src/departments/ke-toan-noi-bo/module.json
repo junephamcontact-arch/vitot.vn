@@ -1,0 +1,80 @@
+{
+ "checkpoint": "v2.221226.120 (Production/GitHub) + checkpoint-truoc.sha256 đợt này",
+ "chucNang": "src/departments/ke-toan-noi-bo/chuc-nang/",
+ "chucNangFiles": [],
+ "customKeys": [
+  "account",
+  "ktCashier",
+  "ktDaily",
+  "ktHome",
+  "ktKhoControl",
+  "ktShipPay",
+  "notifications",
+  "rules"
+ ],
+ "dataKeys": [
+  "pos.today",
+  "db.ship",
+  "db.kho",
+  "db.tables",
+  "sheets.tabs",
+  "drive.files",
+  "hr.attendance",
+  "hr.schedule",
+  "hr.reminders",
+  "hr.errors"
+ ],
+ "deployGate": "June duyệt Phase 2; chưa push/deploy Production",
+ "externalDependenciesNotTouched": [
+  "renderer/logic ở src/app/data|events|common dùng chung",
+  "API/backend dùng chung backend/app-cu/server.js",
+  "POS/Neon Kho/Ship qua backend dùng chung"
+ ],
+ "folder": "ke-toan-noi-bo",
+ "giaoDien": "src/departments/ke-toan-noi-bo/giao-dien/",
+ "giaoDienFiles": [
+  "0161-tong-quan-kiem-soat.js",
+  "0162-doi-soat-thu-ngan.js",
+  "0163-tra-phi-ship-nha.js",
+  "0164-doi-soat-tien-hang-ngay.js",
+  "0165-kiem-soat-nhap-xuat-kho.js",
+  "0173-thong-bao.js",
+  "0174-quy-trinh-quy-dinh.js",
+  "0175-tai-khoan.js",
+  "0247-tong-quan-kiem-soat.js",
+  "0248-doi-soat-thu-ngan.js",
+  "0249-tra-phi-ship-nha.js",
+  "0250-doi-soat-tien-hang-ngay.js",
+  "0251-kiem-soat-nhap-xuat-kho.js",
+  "0259-thong-bao.js",
+  "0260-quy-trinh-quy-dinh.js",
+  "0261-tai-khoan.js"
+ ],
+ "governance": {
+  "phase3ModuleStandard": "giao-dien/ + chuc-nang/ + README.md + module.json; một module một chủ; không thư mục 14",
+  "phase4DatabaseOwnership": "Đọc POS/Neon Kho/Ship/Sheets/Drive",
+  "phase5ApiCommunication": "/api/pos-sync,/api/db4,/api/drive — qua backend dùng chung hiện hữu, không đổi API",
+  "phase6SecurityScope": "PIN/phiên/quyền bộ phận hiện hữu; chi nhánh/kho theo quyền tài khoản, không mở quyền mới",
+  "phase7ReportingIntegration": "Báo cáo/đối soát chỉ đọc nguồn chủ sở hữu; không ghi chéo module",
+  "phase8Validation": "tools/check-architecture.mjs + npm run check + npm run build",
+  "rollback": "Gỡ trường governance khỏi module.json; không ảnh hưởng runtime"
+ },
+ "home": "tong-quan-kiem-soat",
+ "module": "ketoan",
+ "name": "Kế toán nội bộ",
+ "phase": "Phase 2 cấu trúc module — Architecture V1.2.2/Blueprint/Phase 1; chưa deploy Production",
+ "routes": [
+  "/ketoan/tong-quan-kiem-soat",
+  "/ketoan/chuc-nang",
+  "/ketoan/dong-gop-cai-tien",
+  "/ketoan/thong-bao",
+  "/ketoan/tai-khoan",
+  "/ketoan/doi-soat-thu-ngan",
+  "/ketoan/tra-phi-ship-nha",
+  "/ketoan/doi-soat-tien-hang-ngay",
+  "/ketoan/kiem-soat-nhap-xuat-kho",
+  "/ketoan/cay-van-hanh",
+  "/ketoan/luong-kin-van-hanh",
+  "/ketoan/quy-trinh-quy-dinh"
+ ]
+}
