@@ -778,7 +778,7 @@ async function neonFlushMetrics() {
     }
   } finally { neonFlushBusy = false; }
 }
-setInterval(() => { if (!db4NightQuiet()) neonFlushMetrics().catch(() => {}); }, 60000).unref(); /* v95 gom 60s; v97 ngoài 08:00–21:00 không chạm Neon */
+setInterval(() => { if (!db4NightQuiet()) neonFlushMetrics().catch(() => {}); }, 300000).unref(); /* tối ưu 24/12/2026: gom 300s thay 60s, panel đọc vẫn flush trước qua /api/internal/neon-flush; ngoài khung không chạm Neon */
 function db4Track(dept, rows, ms) { /* giữ tương thích cũ, đo chi tiết ở dbQuery */ }
 function db4BudgetStatus(dept) {
   const today = neonDayKey();

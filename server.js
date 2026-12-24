@@ -92,6 +92,7 @@ async function neonFlushMetrics() {
   const rows = [...neonBuckets.values()]; neonBuckets.clear();
   try {
     for (const dept of Object.keys(NEON_GROUPS)) {
+      if (dept === 'ship') continue; /* v119 Ship không Neon: root cũng không ghi metrics Neon Ship như legacy */
       const mine = rows.filter(r => r.dept === dept);
       const conn = typeof envNeonConn === 'function' ? envNeonConn(dept) : null;
       if (!mine.length) continue;
@@ -134,7 +135,7 @@ async function neonFlushMetrics() {
     }
   } finally { neonFlushBusy = false; }
 }
-setInterval(() => { if (vitotInOperatingWindow()) neonFlushMetrics().catch(() => {}); }, 60000).unref(); /* v95 gom 60s; v97 ngoài 08:00–21:00 không chạm Neon */
+setInterval(() => { if (vitotInOperatingWindow()) neonFlushMetrics().catch(() => {}); }, 300000).unref(); /* tối ưu 24/12/2026: gom 300s thay 60s, panel đọc vẫn flush trước (neonTransferReport), shutdown vẫn flush; ngoài 08:00–21:00 không chạm Neon */
 const neonStorageCache = new Map();
 async function neonStorageReport(conn, dept) {
   const cached = dept && neonStorageCache.get(dept);
@@ -382,13 +383,39 @@ const COMPRESSIBLE = new Set(['.css', '.html', '.js', '.json', '.map', '.svg', '
 
 function sendJson(req, res, status, body, extraHeaders) {
   const payload = Buffer.from(JSON.stringify(body));
-  res.writeHead(status, Object.assign({
+  const headers = Object.assign({
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': payload.length,
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff'
-  }, extraHeaders || {}));
-  res.end(req.method === 'HEAD' ? undefined : payload);
+  }, extraHeaders || {});
+  /* Tối ưu đường truyền 24/12/2026: API legacy đã nén brotli/gzip ở
+     hop nội bộ nhưng root parse JSON rồi gửi lại cho client không nén
+     (mọi /api/data, /api/workflow, /api/settings và JSON proxy legacy).
+     Nay nén tại root như legacy: payload > 1KB + client chấp nhận,
+     brotli chất lượng 4 ưu tiên, gzip mức 6 dự phòng. Nội dung sau
+     giải nén không đổi một byte; không đổi API/logic/dữ liệu. */
+  let out = payload;
+  if (req.method !== 'HEAD' && payload.length > 1024
+      && !headers['Content-Encoding']) {
+    const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    try {
+      if (/\bbr\b/.test(acceptEncoding)) {
+        out = zlib.brotliCompressSync(payload,
+          { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } });
+        headers['Content-Encoding'] = 'br';
+      } else if (/\bgzip\b/.test(acceptEncoding)) {
+        out = zlib.gzipSync(payload, { level: 6 });
+        headers['Content-Encoding'] = 'gzip';
+      }
+      if (out !== payload) {
+        headers['Content-Length'] = out.length;
+        headers.Vary = 'Accept-Encoding';
+      }
+    } catch { out = payload; delete headers['Content-Encoding']; }
+  }
+  res.writeHead(status, headers);
+  res.end(req.method === 'HEAD' ? undefined : out);
 }
 
 function readBody(req, maxBytes) {
@@ -885,7 +912,7 @@ async function activityFlush() {
 }
 const activityFlushTimer = setInterval(() => {
   activityFlush().catch(() => {});
-}, 60000);
+}, 300000); /* tối ưu 24/12/2026: gom 300s thay 60s, bucket RAM gộp vào báo cáo activity, shutdown vẫn flush */
 activityFlushTimer.unref();
 
 
