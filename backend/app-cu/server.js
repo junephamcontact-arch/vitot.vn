@@ -15196,6 +15196,8 @@ function shipPoolShipReader109() {
   return { shipId: '', shipName: '', apiKey: '', source: 'none' };
 }
 function shipPoolReaderKey() { return shipPoolReader().apiKey || ''; }
+/* v113 June: tất cả dùng chung 1 Key POS — Ship thiếu key riêng vẫn giữ/quét/xác nhận bằng key chung; có key riêng thì ưu tiên key riêng. Vận đơn không đổi. */
+function shipPosKeyForShip113(shipId, shipName) { return shipPosKeyOfPerson(shipId, shipName) || shipPoolSharedKey112(); }
 function shipPoolShipReaderKey109() { return shipPoolShipReader109().apiKey || ''; }
 function shipPoolReaderPub() { const r = shipPoolReader(); return { shipId: r.shipId, shipName: r.shipName, source: r.source }; }
 /* v79: một Key Ship có thể mù đơn partner rỗng (Sơn/Dần từng thấy
@@ -16961,8 +16963,8 @@ async function shipNotifyVandonOutcome({ orderId, shipName, label, reason }) {
   await attNotify(names, 'Hệ thống', `Ship ${shipName || ''} báo ${label} đơn ${orderId}${reason ? ' · Lý do: ' + reason : ''}. Vận đơn kiểm tra và xử lí trạng thái trên POS.`).catch(e => console.error('[ship-pos] báo Vận đơn hủy/hoàn lỗi:', e.message));
 }
 async function shipPosAppendNoteLine({ shipId, shipName, shopId, orderId, line }) {
-  const key = shipPosKeyOfPerson(shipId, shipName);
-  if (!key) return { status: 'failed', error: 'Ship chưa có Key POS riêng', viaKey: '', verified: false };
+  const key = shipPosKeyForShip113(shipId, shipName);
+  if (!key) return { status: 'failed', error: 'Ship chưa có Key POS', viaKey: '', verified: false };
   try {
     const cached = cachedShipPoolCard(shopId, orderId);
     let before = cached && cached.internalNoteKnown !== false && typeof cached.internalNote === 'string'
@@ -19718,7 +19720,7 @@ async function shipPosWriteShipNote({ shipId, shipName, shopId, orderId, rawOrde
   const line = shipShipnoteLineOf(shipId, shipName);
   if (!line) return { status: 'failed', code: 'SHIPNOTE_LINE_MISSING', error: 'Chưa có tên Ship để ghi ghi chú POS', viaKey: '', verified: false };
   const olds = [...new Set([String(storedLine || ''), shipShipnoteNameOnlyLineOf(shipId)])].filter(x => x && x !== line);
-  const key = String(actorKey || '') || shipPosKeyOfPerson(shipId, shipName); /* v107 Vận đơn gán ghi bằng Key Vận đơn; mặc định vẫn Key Ship */
+  const key = String(actorKey || '') || shipPosKeyForShip113(shipId, shipName); /* v113 Ship ghi trực tiếp, key chung dự phòng; Vận đơn actorKey không đổi */
   const via = String(viaKey || (actorKey ? 'vandon' : 'ship'));
   if (!key) return { status: 'failed', error: 'Chưa có Key POS riêng để ghi ghi chú nội bộ', viaKey: '', verified: false };
   const blocked = await shipNoteWriteBlockedByUnclaim({ shipId, shipName, shopId, orderId, histRow });
@@ -37722,7 +37724,7 @@ async function adminRevFlows(tk) {
   if (p === '/api/ship-pos/claim' && method === 'POST') {
     if (isAdmin(user)) return send(res, 403, { error: 'Admin chỉ theo dõi, không nhận đơn thay ship.' });
     if (user.dept !== 'ship') return send(res, 403, { error: 'Chỉ tài khoản Giao hàng mới nhận được đơn.' });
-    const ownApiKey = shipPosKeyOf(user.id);
+    const ownApiKey = shipPosKeyForShip113(user.id, user.name); /* v113 key chung dự phòng */
     /* v2.201226.25: thiếu Key POS riêng vẫn giữ/quét được bằng key
        đồng bộ để đọc hồ + ghi nhận claim/sổ; ghi POS dùng key đồng
        bộ/hàng chờ. Trước đây chặn 400 nên Ship không key chỉ nhận
@@ -38563,7 +38565,7 @@ async function adminRevFlows(tk) {
   if (p === '/api/ship-pos/confirm' && method === 'POST') {
     if (isAdmin(user)) return send(res, 403, { error: 'Admin chỉ theo dõi, không xác nhận thay ship.' });
     if (user.dept !== 'ship') return send(res, 403, { error: 'Chỉ tài khoản Giao hàng mới xác nhận được đơn.' });
-    const apiKey = shipPosKeyOfPerson(user.id, user.name);
+    const apiKey = shipPosKeyForShip113(user.id, user.name); /* v113 key chung dự phòng */
     if (!apiKey) return send(res, 403, { error: 'Chưa có Key POS, liên hệ quản lí.', code: 'SHIP_POS_KEY_REQUIRED' }); /* v48 A1 */
     /* v2.201226.25 June: chỉ cần ghi nhận đơn Ship đã xác nhận để
        đối soát COD/phí ship — thiếu Key POS riêng KHÔNG chặn ghi
@@ -38732,7 +38734,7 @@ async function adminRevFlows(tk) {
   if (p === '/api/ship-pos/outcome' && method === 'POST') {
     if (isAdmin(user)) return send(res, 403, { error: 'Admin chỉ theo dõi, không đặt kết quả thay ship.' });
     if (user.dept !== 'ship') return send(res, 403, { error: 'Chỉ tài khoản Giao hàng mới đặt được kết quả đơn.' });
-    const apiKey = shipPosKeyOfPerson(user.id, user.name);
+    const apiKey = shipPosKeyForShip113(user.id, user.name); /* v113 key chung dự phòng */
     if (!apiKey) return send(res, 403, { error: 'Chưa có Key POS, liên hệ quản lí.', code: 'SHIP_POS_KEY_REQUIRED' }); /* v48 A1 */
     const b = await readBody(req);
     const orderId = Number(b.orderId);

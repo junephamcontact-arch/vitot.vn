@@ -728,14 +728,17 @@
        v104-v106, hồ chung mất đơn tức thì; máy chủ ghi POS +
        kiểm chứng nền, lỗi dứt khoát mới hoàn thẻ về hồ chung. */
     var optimistic111=null;
-    if(old&&typeof MY_SHIP!=="undefined"&&MY_SHIP){
+    if(typeof MY_SHIP!=="undefined"&&MY_SHIP){
       optimistic111={orders:(state.orders||[]).slice(),tab:state.shipTab,screen:state.screen};
-      var oc=Object.assign({},old);
+      /* v113 quét mã chưa có thẻ trong hồ vẫn nhảy Đơn của tôi ngay bằng thẻ tối thiểu, máy chủ trả thẻ POS đầy đủ thay thế; lỗi hoàn nguyên. */
+      var oc=Object.assign({},old||{code:String(id),stage:"cho",posStatusCode:9,customer:"",phone:"",address:"",cod:null,items:[],note:""});
       oc.ship=MY_SHIP;oc.mine=true;oc.flow="mine";oc.dispatchOnly=false;
       oc.claimMethod=reserve?"reserve":"scan";oc.picked=!reserve;
       oc.receive=reserve?"hold":"qr";
+      var found111=false;
       state.orders=(state.orders||[]).map(function(o){
-        return Number(String(o.code).replace(/\D/g,""))===id?oc:o;});
+        if(Number(String(o.code).replace(/\D/g,""))===id){found111=true;return oc;}return o;});
+      if(!found111)state.orders.unshift(oc);
       lastGood=state.orders.slice();savePoolCache();syncShipSnap();
       state.shipTab="mine";state.dept="ship";state.screen="don-cua-toi";
       if(typeof syncDeptSeg==="function")syncDeptSeg();
