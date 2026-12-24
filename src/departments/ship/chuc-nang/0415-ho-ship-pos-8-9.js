@@ -746,7 +746,7 @@
     }
     var lagT0=Date.now();
     var job=window.vitotApiFetch("/api/legacy/ship-pos/claim",
-      {orderId:id,reserve:!!reserve,fromPacking:!!reserve})
+      {orderId:id,reserve:!!reserve,fromPacking:!!reserve},{timeout:10000}) /* v118 không chờ 20 giây */
       .then(function(j){
         if(window.vitotShipLag)window.vitotShipLag("claim",Date.now()-lagT0,true);
         loadTombs();delete window.__vtShipUnclaimedIds[String(id)];saveTombs();

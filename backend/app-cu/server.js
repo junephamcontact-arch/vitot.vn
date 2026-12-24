@@ -17787,11 +17787,27 @@ function cachedShipPoolCard(shopId, orderId) {
   }
   return null;
 }
-async function fetchShipReserveCard(apiKey, shopId, orderId) {
+/* v118: thẻ hồ đã có trong RAM dùng ngay cho claim, không chờ POS;
+   mọi lượt chờ phụ ở claim đều có trần ngắn (outcome Neon 600ms,
+   đọc POS 4 giây, insert claim 2,5 giây) để điện thoại không còn
+   timeout 20 giây như đơn 252796 sau v117. */
+function shipReserveCardCached118(shopId, orderId) {
   const bg = shipBackgroundOrders90.get(Number(orderId));
   if (bg && [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED].includes(Number(bg.status))) return { ...bg };
   const cached = cachedShipPoolCard(shopId, orderId);
   if (cached && [POS_ST_PACKING, POS_ST_WAITING, POS_ST_SHIPPED].includes(Number(cached.status))) return { ...cached };
+  return null;
+}
+function shipClaimRace118(promise, ms, fallback) {
+  return Promise.race([
+    Promise.resolve(promise).catch(e => ({ __err118: e })),
+    new Promise(resolve => setTimeout(() => resolve(fallback), ms))
+  ]);
+}
+async function fetchShipReserveCard(apiKey, shopId, orderId) {
+  const cached118 = shipReserveCardCached118(shopId, orderId);
+  if (cached118) return cached118;
+  const cached = cachedShipPoolCard(shopId, orderId);
   const reads = [...new Set([apiKey, shipPoolReaderKey()].filter(Boolean))]
     .map(k => fetchShipPosOrderVisible(k, shopId, orderId));
   const direct = reads.length ? await Promise.any(reads).catch(() => null) : null;
@@ -37975,9 +37991,25 @@ async function adminRevFlows(tk) {
        kể cả POS còn 8/9. */
     const reserveCardPromise93 = fetchShipReserveCard(apiKey, shopId, orderId).catch(e => ({ __err93: e }));
     {
-      const doneRow = await shipOutcomeRowOf(shopId, orderId);
-      if (doneRow) {
-        await shipClaimDeleteOne(shopId, orderId).catch(() => {});
+      /* v118: tombstone RAM thắng ngay; tra sổ Neon chỉ chờ 600ms,
+         Neon chậm thì claim đi tiếp, kết quả tra muộn tự dọn claim. */
+      if (shipOutcomeRemembered(shopId, orderId)) {
+        shipClaimDeleteOne(shopId, orderId).catch(() => {});
+        return send(res, 409, {
+          error: 'Đơn đã được Ship xác nhận kết quả rồi — không nhận lại được.',
+          code: 'ORDER_ALREADY_DONE', status: null, statusName: ''
+        });
+      }
+      const outcomePromise118 = shipOutcomeRowOf(shopId, orderId).catch(() => null);
+      outcomePromise118.then(doneRow => {
+        if (!doneRow) return;
+        shipOutcomeRemember(shopId, orderId, doneRow.ship_id || '');
+        shipClaimDeleteOne(shopId, orderId).catch(() => {});
+      }).catch(() => {});
+      const doneRow = await shipClaimRace118(outcomePromise118, 600, null);
+      if (doneRow && !doneRow.__err118) {
+        shipOutcomeRemember(shopId, orderId, doneRow.ship_id || '');
+        shipClaimDeleteOne(shopId, orderId).catch(() => {});
         return send(res, 409, {
           error: `Đơn đã được Ship ${doneRow.ship_name || ''} xác nhận kết quả rồi — không nhận lại được.`,
           code: 'ORDER_ALREADY_DONE',
@@ -38048,7 +38080,15 @@ async function adminRevFlows(tk) {
            key ship không thấy đơn partner null ở Chờ chuyển hàng thì
            thẻ hồ gộp (đường đã hiện đơn cho ship) vẫn nhận được, không
            kết luận 'Không thấy đơn trên POS'. */
-        direct = await reserveCardPromise93;
+        /* v118: thẻ RAM trả ngay; chưa có thẻ thì đọc POS tối đa
+           4 giây, quá trần báo lỗi nhanh để Ship bấm lại, không
+           chờ tới timeout 20 giây của điện thoại. */
+        direct = shipReserveCardCached118(shopId, orderId)
+          || await shipClaimRace118(reserveCardPromise93, 4000, { __timeout118: true });
+        if (direct && direct.__timeout118) {
+          return send(res, 502, { error: 'Chưa giữ được, thử lại.', code: 'POS_READ_SLOW' });
+        }
+        if (direct && direct.__err118) direct = { __err93: direct.__err118 };
         if (direct && direct.__err93) {
           if (!/not found|không tìm thấy/i.test(direct.__err93.message || '')) throw direct.__err93;
           direct = null;
@@ -38059,7 +38099,7 @@ async function adminRevFlows(tk) {
         if (direct && shipPosCanceledDeleted(direct.status)) {
           const claims0 = shipPosClaims();
           const existing0 = claims0[key];
-          if (existing0) await shipClaimCleanupCanceledDeleted(existing0, direct).catch(() => false);
+          if (existing0) shipClaimCleanupCanceledDeleted(existing0, direct).catch(() => false); /* v118 dọn nền */
           shipPoolCacheEvictOrder(orderId);
           return send(res, 409, { error: shipPosStatusMessage(direct.status),
             code: 'POS_CANCELED_DELETED', posStatus: Number(direct.status),
@@ -38089,12 +38129,12 @@ async function adminRevFlows(tk) {
           const stale = shipPosClaims();
           const staleClaim = stale[key] || null;
           if (staleClaim && direct && Number(direct.status) === POS_ST_SHIPPED) {
-            await shipHistTouchOpenSnapshot({ claim: staleClaim, card: direct });
+            shipHistTouchOpenSnapshot({ claim: staleClaim, card: direct }).catch(() => {}); /* v118 nền */
           } else if (staleClaim && direct && Number(direct.status) === POS_ST_PAID) {
-            const qRowStale = await shipPosQueueRowFor(shopId, orderId, staleClaim.shipId);
-            if (!qRowStale) {
-              delete stale[key]; await shipPosClaimsSave(stale);
-              await shipHistRecordEnded({ claim: staleClaim, card: direct, at: new Date().toISOString() });
+            const qRowStale = await shipClaimRace118(shipPosQueueRowFor(shopId, orderId, staleClaim.shipId), 600, null);
+            if (!qRowStale || qRowStale.__err118) {
+              delete stale[key]; shipPosClaimsSave(stale).catch(() => {});
+              shipHistRecordEnded({ claim: staleClaim, card: direct, at: new Date().toISOString() }).catch(() => {});
             }
           }
           if (direct) {
@@ -38139,7 +38179,8 @@ async function adminRevFlows(tk) {
           cur.claimMethod = 'scan';
           cur.pickedAt = new Date().toISOString();
           claims[key] = cur;
-          await shipPosClaimsSave(claims);
+          if (shipPgActive()) { if (!state.shipClaimsPg) state.shipClaimsPg = {}; state.shipClaimsPg[key] = cur; }
+          shipPosClaimsSave(claims).catch(() => {}); /* v118 lưu nền, claim trả ngay */
         }
         let pickedAt = String(cur.pickedAt || '');
         if (!reserveOnly && !wasPicked && shipClaimPicked(cur)) shipNotifyKhoToShipped({ orderId, shipName: user.name, posStatus: Number(card.status), action: 'quét cầm hàng' }).catch(() => {});
@@ -38162,7 +38203,30 @@ async function adminRevFlows(tk) {
          hai ship quét cùng mã đồng thời chỉ một người thắng. */
       const pickedAt = reserveOnly ? '' : at;
       const claimMethod = reserveOnly ? 'reserve' : 'scan';
-      const insClaim = await shipPosClaimInsertAtomic({ shopId, orderId, shipId: user.id, shipName: user.name, at, seq, holdFromStatus: Number(card.status), pickedAt, claimMethod });
+      /* v118: insert claim nguyên tử chỉ chờ 2,5 giây. Neon chậm
+         thì gương RAM giữ claim ngay (chống trùng trong tiến trình
+         nhà chính), insert tiếp tục nền + thử lại một lần; nếu nền
+         phát hiện Ship khác đã thắng, gương tự sửa theo existing. */
+      const insPromise118 = shipPosClaimInsertAtomic({ shopId, orderId, shipId: user.id, shipName: user.name, at, seq, holdFromStatus: Number(card.status), pickedAt, claimMethod });
+      let insClaim = await shipClaimRace118(insPromise118, 2500, { __timeout118: true });
+      if (insClaim && insClaim.__timeout118) {
+        const rec118 = { shipId: user.id, shipName: user.name, at, shopId: Number(shopId), orderId: Number(orderId), seq, holdFromStatus: Number(card.status), pickedAt, claimMethod, proofPhotoId: null, proofFileId: '', proofAt: '', assignedById: '', assignedByName: '' };
+        if (!state.shipClaimsPg) state.shipClaimsPg = {};
+        const mirror118 = state.shipClaimsPg[key];
+        if (mirror118 && !shipClaimOwnedBy(mirror118, user)) {
+          insClaim = { inserted: false, existing: mirror118 };
+        } else {
+          state.shipClaimsPg[key] = rec118;
+          insPromise118.then(r => {
+            if (r && !r.inserted && r.existing && !shipClaimOwnedBy(r.existing, user))
+              console.error('[ship-claim118] Neon báo Ship khác đã thắng đơn', orderId);
+          }).catch(e => {
+            console.error('[ship-claim118] insert claim nền lỗi, thử lại:', e.message);
+            setTimeout(() => shipPosClaimInsertAtomic({ shopId, orderId, shipId: user.id, shipName: user.name, at, seq, holdFromStatus: Number(card.status), pickedAt, claimMethod }).catch(e2 => console.error('[ship-claim118] thử lại insert claim lỗi:', e2.message)), 5000);
+          });
+          insClaim = { inserted: true, existing: null, pending118: true };
+        }
+      } else if (insClaim && insClaim.__err118) throw insClaim.__err118;
       if (!insClaim.inserted) {
         const holder = insClaim.existing;
         if (holder && shipClaimOwnedBy(holder, user)) {
@@ -38171,7 +38235,8 @@ async function adminRevFlows(tk) {
             holder.claimMethod = 'scan';
             holder.pickedAt = new Date().toISOString();
             claims[key] = holder;
-            await shipPosClaimsSave(claims);
+            if (shipPgActive()) { if (!state.shipClaimsPg) state.shipClaimsPg = {}; state.shipClaimsPg[key] = holder; }
+            shipPosClaimsSave(claims).catch(() => {}); /* v118 lưu nền */
           }
           let racePickedAt = String(holder.pickedAt || '');
           {
