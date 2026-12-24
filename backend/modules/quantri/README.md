@@ -7,4 +7,4 @@
 - Phụ thuộc: modules/hcns (chỉ đọc).
 - Quy tắc: không ghi dữ liệu module khác; trao đổi qua API/service dùng chung; giữ nguyên API/database/giao diện/chức năng khi trích handler.
 - Rollback: đợt 03: khôi phục `server.js`, `backend/app-cu/server.js`, `backend/modules/quantri/index.js|README.md`, `tools/test-backend-modules.mjs`, `docs/backend-modular-monolith.md` từ `/tmp/vitot-backend-dot03-checkpoint/`, xóa `backend/modules/quantri/domain.js`; không migration.
-- Handler: `handlers.js`: trích POST /api/client-error; ops.today/read-model còn legacy.
+- Handler: `handlers.js`: handler thật 16 route trích nguyên văn từ legacy/root 24/12/2026, dependency tiêm, giữ nguyên API/database/giao diện/chức năng; helper dùng chung còn ở legacy/root làm dependency.

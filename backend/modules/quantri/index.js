@@ -16,7 +16,7 @@ const descriptor = Object.freeze({
   "dependencies": [
     "modules/hcns (chỉ đọc)"
   ],
-  "status": "extracted-handler-partial"
+  "status": "extracted-handler"
 });
 function register() { return descriptor; }
 module.exports = { descriptor, register };

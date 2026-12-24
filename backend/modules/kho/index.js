@@ -17,7 +17,7 @@ const descriptor = Object.freeze({
   "dependencies": [
     "shared/number"
   ],
-  "status": "extracted-handler-partial"
+  "status": "extracted-handler"
 });
 function register() { return descriptor; }
 module.exports = { descriptor, register };
