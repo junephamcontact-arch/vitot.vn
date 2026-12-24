@@ -16,15 +16,13 @@ Nội dung file và thứ tự nạp trong `docs/source-manifest.json`
 giữ nguyên byte-for-byte so v120; chỉ đổi thư mục `screens/`
 thành `giao-dien/` theo mẫu Ship.
 
-## chuc-nang/
-Chưa di chuyển renderer 5 custom key ở pilot này: renderer hiện
-nằm trong thư mục phụ `src/departments/quan-tri-mkt-shopee/`
-(thư mục 14, ngoài phạm vi pilot — không chạm). Ánh xạ chủ sở
-hữu ghi ở `module.json`; di chuyển renderer là đợt riêng cần
-June duyệt vì chạm thư mục 14.
+## chuc-nang/ — 22 file renderer/logic Shopee
+Đã dời nguyên văn từ thư mục phụ cũ về đúng chủ Shopee
+(24/12/2026); nội dung + thứ tự nạp manifest giữ nguyên,
+không còn thư mục 14. Danh sách ở `module.json`.
 
 ## Ngoài phạm vi pilot — không chạm
-- 12 module còn lại, thư mục 14 `quan-tri-mkt-shopee`.
+- 12 module còn lại.
 - API/backend dùng chung (`backend/app-cu/server.js`, gồm
   `/api/connections/shopee-schedule*` cập nhật thủ công).
 - Database/Neon, khóa dữ liệu `pos.shopee`/`shopee.shop`.
