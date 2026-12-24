@@ -734,6 +734,7 @@ async function neonFlushMetrics() {
   neonBuckets.clear();
   try {
     for (const dept of DB4_ORDER) {
+      if (dept === 'ship') continue; /* v119 Ship không Neon: không ghi metrics Neon Ship */
       const mine = rows.filter(r => r.dept === dept);
       if (!mine.length || !DB4_URL[dept] || deptDown[dept].active) {
         mine.forEach(r => {
@@ -995,6 +996,10 @@ const db4ProbeState = {}; for (const d of DB4_ORDER) db4ProbeState[d] = { ok: nu
 const db4ProbeFlight = {};
 async function db4ProbeOnce(dept) {
   const t0 = Date.now();
+  if (dept === 'ship') { /* v119: Ship lưu app/RAM, không probe Neon Ship */
+    db4ProbeState[dept] = { ok: true, at: new Date().toISOString(), atMs: Date.now(), error: '', attempts: 1, ms: 0, appLocal119: true };
+    return db4ProbeState[dept];
+  }
   let client = null, timer = null, timedOut = false;
   try {
     const got = dbPool(dept).connect();
@@ -1056,6 +1061,42 @@ function khoWriteLocked() { return getSettingJson('kho_write_lock', false) === t
    ship_routes/order_fees_legacy trên PostgreSQL. ---- */
 function shipSource() { return String(state.settings.data_source_ship || 'sheet').trim() === 'pg' ? 'pg' : 'sheet'; }
 function shipPgActive() { return deptEnvConfigured('ship') && !deptDown.ship.active && deptMigrated('ship') && shipSource() === 'pg'; }
+/* v119 June 24/12/2026: Ship lưu trực tiếp trên app, KHÔNG động
+   Neon Ship trong vận hành. Claim/sổ/ví/hàng đợi đồng bộ/nộp COD
+   nằm RAM máy chủ nhà chính (một tiến trình phân xử claim nguyên
+   tử) + bản local trên máy Ship (ví/ảnh); POS là nguồn gốc để
+   khôi phục claim từ ghi chú/trạng thái sau restart. Bảng Neon
+   Ship cũ giữ nguyên, không đọc/ghi/xóa trong luồng Ship. */
+const SHIP_APP_LOCAL119 = true;
+const shipLocal119 = { history: [], historySeq: 1, sync: new Map(), syncSeq: 1,
+  deposits: [], deliveries: [], billPhotos: [], billSeq: 1, tombstones: new Map(), stats: new Map() };
+function shipHistById119(id) { return shipLocal119.history.find(r => Number(r.id) === Number(id)) || null; }
+function shipHistLatest119(shopId, orderId, shipId) {
+  return shipLocal119.history.filter(r => Number(r.shop_id) === (Number(shopId) || 0)
+    && Number(r.pos_order_id) === Number(orderId) && String(r.ship_id) === String(shipId || ''))
+    .sort((a,b)=>Number(b.id)-Number(a.id))[0] || null;
+}
+function shipLocal119Prune() {
+  const cut = Date.now() - 48 * 60 * 60 * 1000;
+  const pendingOrders = new Set([...shipLocal119.sync.values()]
+    .filter(r => r.status === 'pending' || r.status === 'conflict')
+    .map(r => Number(r.shop_id) + ':' + Number(r.pos_order_id)));
+  shipLocal119.history = shipLocal119.history.filter(r => {
+    const first = Date.parse(String(r.claimed_at || r.created_at || r.ship_confirmed_at || r.ended_at || '')) || Date.now();
+    const active = r.claimed_at && !r.ship_confirmed_at && !r.unclaimed_at && !r.ended_at;
+    if (first >= cut || active || pendingOrders.has(Number(r.shop_id) + ':' + Number(r.pos_order_id))) return true;
+    shipLocal119.tombstones.set(Number(r.shop_id) + ':' + Number(r.pos_order_id), Date.now());
+    return false;
+  });
+  for (const [k, r] of shipLocal119.sync)
+    if (r.status === 'done' && Date.parse(String(r.updated_at || r.created_at || '')) < cut) shipLocal119.sync.delete(k);
+  for (const [k, at] of shipLocal119.tombstones)
+    if (at < Date.now() - 7 * 24 * 60 * 60 * 1000) shipLocal119.tombstones.delete(k);
+  for (const [k, r] of shipLocal119.stats)
+    if (r.stat_date && !shipCodDateInWindow(r.stat_date)) shipLocal119.stats.delete(k);
+  shipLocal119.billPhotos = shipLocal119.billPhotos.filter(r =>
+    Math.max(Number(r.captured_ms) || 0, Number(r.created_ms) || 0) >= Date.now() - 3 * 24 * 60 * 60 * 1000);
+}
 function shipWriteLocked() { return getSettingJson('ship_write_lock', false) === true; }
 
 /* ---- .91: công tắc nguồn dữ liệu + khoá ghi riêng của module Sale,
@@ -1638,62 +1679,9 @@ async function shipBillDeleteRow(row, actorName, reason) {
 }
 let shipBillCleanupFlight = null;
 async function shipBillCleanupExpired(nowMs) {
-  if (shipBillCleanupFlight) return shipBillCleanupFlight;
-  const p = (async () => {
-    /* v23: quá 3 ngày theo mốc chụp (thiếu thì mốc tải lên) xóa
-       file Drive + đánh dấu bản ghi hết hạn. Không đụng ảnh chưa
-       gửi trên máy Ship (IndexedDB, máy chủ không có) và ảnh đơn
-       còn hàng chờ/xung đột đối soát chưa xong. Lịch nền gọi
-       trong khung 08:00-21:00 qua db4NightQuiet. */
-    const cutoff = (Number(nowMs) || Date.now()) - SHIP_BILL_KEEP_DAYS * 86400000;
-    let n = 0, held = 0;
-    try {
-      const list = emergencyBillPhotos();
-      const keep = [];
-      for (const x of list) {
-        const ms = Number(x.capturedMs) || Number(x.createdMs) || 0;
-        if (ms && ms < cutoff) {
-          try { await shipBillDriveDelete(x.fileId); n++; }
-          catch (e) { keep.push(x); console.error('[ship-bill] tự xóa ảnh khẩn cấp quá 3 ngày lỗi:', x.id, e.message); }
-        } else keep.push(x);
-      }
-      if (keep.length !== list.length) await emergencyBillPhotosSave(keep);
-    } catch (e) { console.error('[ship-bill] quét ảnh khẩn cấp lỗi:', e.message); }
-    if (dbConfigured('ship')) {
-      await dbEnsureShipBillSchema();
-      const rows = (await dbQuery(
-        `SELECT * FROM ship_bill_photos
-          WHERE COALESCE(expired_at,'') = '' AND file_id <> ''
-            AND COALESCE(NULLIF(captured_ms,0), created_ms) > 0
-            AND COALESCE(NULLIF(captured_ms,0), created_ms) < $1
-          ORDER BY id LIMIT 200`, [cutoff], 'ship')).rows;
-      for (const row of rows) {
-        try {
-          if (Number(row.pos_order_id) > 0 && dbConfigured()) {
-            await shipHistEnsureReady().catch(() => {});
-            const open = (await dbQuery(
-              `SELECT id FROM ship_order_history
-                WHERE shop_id=$1 AND pos_order_id=$2
-                  AND pos_queue_status IN ('pending','conflict','pending-vandon')
-                LIMIT 1`, [Number(row.shop_id) || 0, Number(row.pos_order_id)])).rows[0];
-            if (open) { held++; continue; }
-          }
-          await shipBillDriveDelete(row.file_id);
-          await dbQuery(`UPDATE ship_bill_photos SET expired_at=$2, file_id='', photo_url='' WHERE id=$1`,
-            [row.id, new Date().toISOString()], 'ship');
-          n++;
-        } catch (e) { console.error('[ship-bill] tự xóa ảnh quá 3 ngày lỗi:', row.id, e.message); }
-      }
-    }
-    if (n || held) {
-      try { recordAudit('Hệ thống', 'Dọn ảnh bill Drive quá 3 ngày',
-        `Đã xóa ${n} ảnh Drive quá ${SHIP_BILL_KEEP_DAYS} ngày, đánh dấu bản ghi hết hạn · giữ ${held} ảnh đơn còn đối soát chưa xong · COD/đối soát vẫn giữ ${SHIP_COD_KEEP_DAYS} ngày`); } catch {}
-    }
-    return n;
-  })();
-  shipBillCleanupFlight = p;
-  try { return await p; } catch (e) { console.error('[ship-bill] quét tự xóa lỗi:', e.message); return 0; }
-  finally { if (shipBillCleanupFlight === p) shipBillCleanupFlight = null; }
+  const before = shipLocal119.billPhotos.length;
+  shipLocal119Prune();
+  return Math.max(0, before - shipLocal119.billPhotos.length);
 }
 const WEIGH_STATUS_LABEL = { waiting: 'Chờ cân', weighed: 'Đã cân', ordered: 'Đã đặt hàng', backordered: 'Đã đặt hàng', out: 'Hết hàng', cancelled: 'Hủy' };
 const WEIGH_OPEN = ['waiting', 'weighed'];
@@ -4091,10 +4079,8 @@ async function sysPgCounts() {
 /* .90: số đếm 4 bảng module Ship cho khối PostgreSQL ở Cài đặt (chỉ số
    lượng — không dữ liệu đơn/claim nào rời server qua payload này). */
 async function shipPgCounts() {
-  await dbEnsureShipSchema();
-  const r = await dbQuery('SELECT (SELECT COUNT(*) FROM orders) AS orders, (SELECT COUNT(*) FROM order_steps) AS steps, (SELECT COUNT(*) FROM ship_claims) AS claims, (SELECT COUNT(*) FROM ship_deliveries) AS deliveries');
-  const row = r.rows[0] || {};
-  return { orders: Number(row.orders) || 0, steps: Number(row.steps) || 0, claims: Number(row.claims) || 0, deliveries: Number(row.deliveries) || 0 };
+  return { orders: shipLocal119.stats.size, steps: 0,
+    claims: Object.keys(shipPosClaims()).length, deliveries: shipLocal119.deliveries.length };
 }
 /* Quyết nguồn nền lúc khởi động (chạy 1 lần trong loadAll, SAU
    loadSettings từ Sheet và TRƯỚC initSessionVersion): hàng
@@ -4908,6 +4894,7 @@ async function pgInsertShipStepRows(rows) {
 /* ---- Gương RAM 4 sổ nhỏ của module Ship (chế độ pg) ---- */
 let shipMirrorsFlight = null;
 async function loadShipPgMirrors() {
+  if (SHIP_APP_LOCAL119) return; /* v119 không nạp gương Neon Ship */
   if (!shipPgActive()) return;
   if (shipMirrorsFlight) return shipMirrorsFlight;
   const p = (async () => {
@@ -5105,25 +5092,22 @@ async function pgReplaceShipDeliveries(list) {
    Chế độ sheet giữ nguyên hành vi cũ (đọc settings mỗi lần — object
    mới mỗi lần nên sửa-không-lưu là vô hiệu như trước). Chế độ pg trả
    BẢN SAO của gương để giữ đúng ngữ nghĩa đó; chỉ hàm *Save mới ghi. */
-function shipFeesMap() {
-  if (shipPgActive()) return state.shipFeesPg || {};
-  return getSettingJson('fees', {});
-}
+function shipFeesMap() { return state.shipFeesPg || {}; }
 function shipRoutesMap() {
-  if (shipPgActive()) return state.shipRoutesPg ? JSON.parse(JSON.stringify(state.shipRoutesPg)) : {};
-  return getSettingJson('routes', {});
+  return state.shipRoutesPg ? JSON.parse(JSON.stringify(state.shipRoutesPg)) : {};
 }
 async function shipRoutesSave(routes) {
-  if (shipPgActive()) { await pgReplaceShipRoutes(routes); state.shipRoutesPg = JSON.parse(JSON.stringify(routes || {})); return; }
-  await setSettingJson('routes', routes);
+  state.shipRoutesPg = JSON.parse(JSON.stringify(routes || {}));
 }
 function shipDeliveriesList() {
+  if (SHIP_APP_LOCAL119) return shipLocal119.deliveries.slice();
   if (shipPgActive()) return state.shipDeliveriesPg ? state.shipDeliveriesPg.slice() : [];
   const dv = getSettingJson('ship_pos_deliveries', []);
   return Array.isArray(dv) ? dv : [];
 }
 async function shipDeliveriesSave(list) {
   const arr = (Array.isArray(list) ? list : []).slice(0, 200);
+  if (SHIP_APP_LOCAL119) { shipLocal119.deliveries = arr.slice(); state.shipDeliveriesPg = arr.slice(); return; }
   if (shipPgActive()) { await pgReplaceShipDeliveries(arr); state.shipDeliveriesPg = arr.slice(); return; }
   await setSettingJson('ship_pos_deliveries', arr);
 }
@@ -9560,15 +9544,7 @@ function khoReconDeductionOf(reconSlip) {
    CAI_DAT) — cùng một khuôn dòng, Vận đơn/Admin đọc qua cùng endpoint.
    Phí ship KHÔNG liên quan: nộp COD là 100% COD, phí trả riêng. ---- */
 let shipCodDepositSchemaReady = false;
-async function shipCodDepositEnsureSchema() {
-  if (shipCodDepositSchemaReady) return;
-  await dbQuery(`CREATE TABLE IF NOT EXISTS ship_cod_deposits (
-    deposit_date text NOT NULL, ship_id text NOT NULL, ship_name text NOT NULL DEFAULT '',
-    amount bigint NOT NULL DEFAULT 0, orders int NOT NULL DEFAULT 0,
-    at_text text NOT NULL DEFAULT '', by_id text NOT NULL DEFAULT '', by_name text NOT NULL DEFAULT '',
-    PRIMARY KEY (deposit_date, ship_id))`, null, 'ship');
-  shipCodDepositSchemaReady = true;
-}
+async function shipCodDepositEnsureSchema() { if (SHIP_APP_LOCAL119) return; }
 function shipCodDepositPub(r) {
   return { date: String(r.deposit_date || r.date || ''), shipId: String(r.ship_id || r.shipId || ''),
     shipName: String(r.ship_name || r.shipName || ''), amount: Number(r.amount) || 0,
@@ -9577,44 +9553,18 @@ function shipCodDepositPub(r) {
 }
 async function shipCodDepositsFor(date) {
   if (!shipCodDateInWindow(date)) return [];
-  if (shipPgActive()) {
-    await shipCodDepositEnsureSchema();
-    const rows = (await dbQuery('SELECT * FROM ship_cod_deposits WHERE deposit_date = $1 ORDER BY ship_name', [date], 'ship')).rows;
-    return rows.map(shipCodDepositPub);
-  }
-  const all = getSettingJson('ship_cod_deposits', []);
-  return (Array.isArray(all) ? all : []).filter(r => r && r.date === date).map(shipCodDepositPub);
+  return shipLocal119.deposits.filter(r => r && r.date === date).map(shipCodDepositPub);
 }
 async function shipCodDepositsRange(from, to) {
   const range = shipCodClampRange(from, to);
   if (!range) return [];
-  if (shipPgActive()) {
-    await shipCodDepositEnsureSchema();
-    const rows = (await dbQuery(
-      'SELECT * FROM ship_cod_deposits WHERE deposit_date >= $1 AND deposit_date <= $2 ORDER BY deposit_date, ship_name',
-      [range.from, range.to], 'ship')).rows;
-    return rows.map(shipCodDepositPub);
-  }
-  const all = getSettingJson('ship_cod_deposits', []);
-  return (Array.isArray(all) ? all : [])
-    .filter(r => r && r.date >= range.from && r.date <= range.to)
-    .map(shipCodDepositPub)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.shipName.localeCompare(b.shipName, 'vi'));
+  return shipLocal119.deposits.filter(r => r && r.date >= range.from && r.date <= range.to)
+    .map(shipCodDepositPub).sort((a,b)=>a.date.localeCompare(b.date)||a.shipName.localeCompare(b.shipName,'vi'));
 }
 async function shipCodDepositsPurgeOld() {
-  const win = shipCodWindow();
-  let n = 0;
-  if (shipPgActive()) {
-    await shipCodDepositEnsureSchema();
-    const r = await dbQuery('DELETE FROM ship_cod_deposits WHERE deposit_date < $1 OR deposit_date > $2', [win.from, win.to], 'ship');
-    n += r.rowCount || 0;
-  }
-  const all = getSettingJson('ship_cod_deposits', []);
-  if (Array.isArray(all)) {
-    const keep = all.filter(r => r && shipCodDateInWindow(r.date, win));
-    if (keep.length !== all.length) { n += all.length - keep.length; await setSettingJson('ship_cod_deposits', keep); }
-  }
-  return n;
+  const before = shipLocal119.deposits.length;
+  shipLocal119.deposits = shipLocal119.deposits.filter(r => r && shipCodDateInWindow(r.date));
+  return before - shipLocal119.deposits.length;
 }
 function shipCodAgeDays(date, today) {
   const a = Date.parse(String(date || '') + 'T12:00:00Z'), b = Date.parse(String(today || todayKey()) + 'T12:00:00Z');
@@ -9643,7 +9593,7 @@ async function shipCodOvernightExceptions(shipId) {
     if (shipId && pub.shipId !== String(shipId)) return;
     seen.add(k); out.push(pub);
   };
-  if (emergencyActive('ship')) {
+  if (false && emergencyActive('ship')) {
     const rows = await emergencyLedgerRows().catch(() => []);
     const closed = new Set(rows.filter(r => ['received','cancel','return','partial','unclaim'].includes(r.action))
       .map(r => r.shopId + ':' + r.orderId + ':' + r.shipId));
@@ -9655,19 +9605,9 @@ async function shipCodOvernightExceptions(shipId) {
     }
     return out.sort((a, b) => a.claimedDate.localeCompare(b.claimedDate) || a.orderId - b.orderId);
   }
-  if (dbConfigured('ship')) {
-    await shipHistEnsureReady();
-    const args = [today]; let shipWhere = '';
-    if (shipId) { args.push(String(shipId)); shipWhere = ' AND ship_id = $2'; }
-    const rows = (await dbQuery(
-      `SELECT id, shop_id, pos_order_id, ship_id, ship_name, customer_name, customer_phone, address, cod, sale_creator_name,
-              claimed_at, claimed_date, picked_at, proof_at
-         FROM ship_order_history
-        WHERE claimed_at <> '' AND claimed_date <> '' AND claimed_date < $1
-          AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = ''${shipWhere}
-        ORDER BY claimed_date, id`, args, 'ship')).rows;
-    rows.forEach(push);
-  }
+  shipLocal119.history.filter(r => r.claimed_at && r.claimed_date && r.claimed_date < today
+    && !r.ship_confirmed_at && !r.unclaimed_at && !r.ended_at
+    && (!shipId || String(r.ship_id) === String(shipId))).forEach(push);
   /* Claim còn trong sổ giữ nhưng dòng lịch sử thiếu/lệch vẫn phải
      cảnh báo; không để đơn qua ngày biến mất khỏi hàng chờ. */
   try {
@@ -9692,7 +9632,7 @@ async function shipCodReconciliation(rangeIn, shipId) {
     return b;
   };
   const rows = [];
-  if (emergencyActive('ship')) {
+  if (false && emergencyActive('ship')) {
     const ledger = (await emergencyLedgerRows().catch(() => []))
       .filter(r => r.action === 'received' && shipCodDateInWindow(isoToBkkDateKey(r.at), range.window)
         && isoToBkkDateKey(r.at) >= range.from && isoToBkkDateKey(r.at) <= range.to
@@ -9705,16 +9645,12 @@ async function shipCodReconciliation(rangeIn, shipId) {
         date, confirmedAt: r.at, customer: '', phone: '', phoneStatus: 'missing', address: '',
         cod: Number(r.cod) || 0, partnerFee: null, resultLabel: 'ĐÃ NHẬN' });
     }
-  } else if (dbConfigured('ship')) {
-    await shipHistEnsureReady();
-    const args = [range.from, range.to]; let shipWhere = '';
-    if (shipId) { args.push(String(shipId)); shipWhere = ' AND ship_id = $3'; }
-    const hist = shipHistMergeDupRows((await dbQuery(
-      `SELECT ${SHIP_HIST_PUB_COLS} FROM ship_order_history
-        WHERE unclaimed_at = ''${shipWhere}
-          AND ((ship_confirmed_date >= $1 AND ship_confirmed_date <= $2)
-            OR (ended_date >= $1 AND ended_date <= $2 AND pos_status IN (3, 16)))
-        ORDER BY id DESC`, args, 'ship')).rows);
+  } else {
+    const hist = shipHistMergeDupRows(shipLocal119.history.filter(r => !r.unclaimed_at
+      && (!shipId || String(r.ship_id) === String(shipId))
+      && ((r.ship_confirmed_date >= range.from && r.ship_confirmed_date <= range.to)
+        || (r.ended_date >= range.from && r.ended_date <= range.to && [3,16].includes(Number(r.pos_status)))))
+      .slice().sort((a,b)=>Number(b.id)-Number(a.id)));
     for (const r of hist) {
       const oc = vandonOutcomeOf(r);
       if (!oc || oc.key !== 'success' || !oc.date || oc.date < range.from || oc.date > range.to) continue;
@@ -9751,7 +9687,7 @@ async function shipCodReconciliation(rangeIn, shipId) {
   const totals = dayRows.reduce((t, d) => ({ orders: t.orders + d.orders, codCollected: t.codCollected + d.codCollected,
     codDeposited: t.codDeposited + d.codDeposited, codRemaining: t.codRemaining + d.codRemaining,
     partnerFee: t.partnerFee + d.partnerFee }), { orders: 0, codCollected: 0, codDeposited: 0, codRemaining: 0, partnerFee: 0 });
-  return { ok: true, dbReady: emergencyActive('ship') || dbConfigured('ship'), from: range.from, to: range.to,
+  return { ok: true, dbReady: true, appLocal119: true, from: range.from, to: range.to,
     requestedFrom: (rangeIn && rangeIn.requestedFrom) || range.requestedFrom,
     requestedTo: (rangeIn && rangeIn.requestedTo) || range.requestedTo,
     clamped: !!((rangeIn && rangeIn.clamped) || range.clamped),
@@ -9763,28 +9699,9 @@ async function shipCodReconciliation(rangeIn, shipId) {
    cùng luật my-today: pg đọc ship_order_history, cầu tạm đọc sổ khẩn
    cấp. Trả null khi chưa có nguồn đọc được (không bịa số 0). */
 async function shipCodCollectedFor(shipId, date) {
-  if (emergencyActive('ship')) {
-    const rows = (await emergencyLedgerRows().catch(() => []))
-      .filter(r => r.shipId === shipId && isoToBkkDateKey(r.at) === date && r.action === 'received');
-    const seen = new Set(); let amount = 0, orders = 0;
-    for (const r of rows) {
-      const k = r.shopId + ':' + r.orderId;
-      if (seen.has(k)) continue; seen.add(k);
-      amount += Number(r.cod) || 0; orders++;
-    }
-    return { amount, orders };
-  }
-  if (!dbConfigured('ship')) return null;
-  await shipHistEnsureReady();
-  const rows = (await dbQuery(
-    `SELECT pos_status, ended_date, ended_at, ship_confirmed_date, ship_confirmed_at, cod
-       FROM ship_order_history
-      WHERE ship_id = $1 AND unclaimed_at = ''
-        AND (ship_confirmed_date = $2
-          OR (ended_date = $2 AND pos_status IN ($3, $4, $5, $6, $7)))`,
-    [String(shipId), date, POS_ST_RECEIVED, POS_ST_PAID, POS_ST_CANCELED, 5, 15], 'ship')).rows;
   let amount = 0, orders = 0;
-  for (const r of rows) {
+  for (const r of shipLocal119.history) {
+    if (String(r.ship_id) !== String(shipId) || r.unclaimed_at) continue;
     const oc = shipTodayOutcomeOf(r, date);
     if (!oc || oc.key !== 'success') continue;
     const cod = shipHistEffectiveCod(r);
@@ -9796,30 +9713,14 @@ async function shipCodCollectedFor(shipId, date) {
 /* Ghi 1 dòng nộp COD, idempotent theo (ngày, ship): đã có dòng thì trả
    dòng cũ kèm already=true, không ghi đè số/giờ lần đầu. */
 async function shipCodDepositRecord(user, date, collected) {
-  const at = nowFull();
-  if (shipPgActive()) {
-    await shipCodDepositEnsureSchema();
-    const ins = await dbQuery(
-      `INSERT INTO ship_cod_deposits (deposit_date, ship_id, ship_name, amount, orders, at_text, by_id, by_name)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (deposit_date, ship_id) DO NOTHING RETURNING *`,
-      [date, String(user.id), user.name, collected.amount, collected.orders, at, String(user.id), user.name], 'ship');
-    if (ins.rows.length) return { deposit: shipCodDepositPub(ins.rows[0]), already: false };
-    const cur = (await dbQuery('SELECT * FROM ship_cod_deposits WHERE deposit_date = $1 AND ship_id = $2',
-      [date, String(user.id)], 'ship')).rows[0];
-    return { deposit: shipCodDepositPub(cur), already: true };
-  }
-  const all = getSettingJson('ship_cod_deposits', []);
-  const list = Array.isArray(all) ? all : [];
-  const cur = list.find(r => r && r.date === date && String(r.shipId) === String(user.id));
+  const cur = shipLocal119.deposits.find(r => r && r.date === date && String(r.shipId) === String(user.id));
   if (cur) return { deposit: shipCodDepositPub(cur), already: true };
   const rec = { date, shipId: String(user.id), shipName: user.name, amount: collected.amount,
-    orders: collected.orders, at, byId: String(user.id), byName: user.name };
-  list.push(rec);
-  await setSettingJson('ship_cod_deposits', list.filter(r => r && shipCodDateInWindow(r.date)).slice(-500));
+    orders: collected.orders, at: nowFull(), byId: String(user.id), byName: user.name };
+  shipLocal119.deposits.push(rec);
+  shipLocal119.deposits = shipLocal119.deposits.filter(r => r && shipCodDateInWindow(r.date)).slice(-500);
   return { deposit: shipCodDepositPub(rec), already: false };
 }
-
 /* .37 (Đ5): TỔNG HỢP phía server cho 5 màn Số liệu kho (Admin) —
    sao ĐÚNG công thức các màn vẫn cộng phía client tới bản .36
    (slipQty loại dòng void; gộp theo ngày/nhân viên/NCC/phân loại;
@@ -10204,7 +10105,7 @@ async function loadAll() {
   /* v85: migration chỉ thêm mới từng dự án đã có biến; thiếu biến
      bộ phận nào giữ cầu tạm Sheets, không chạm Neon cũ. */
   if (deptEnvConfigured('kho')) dbEnsureKhoSchema().catch(e => console.error('PostgreSQL Kho: tạo bảng lúc khởi động lỗi:', e.message));
-  if (deptEnvConfigured('ship')) { dbEnsureShipSchema().catch(e => console.error('PostgreSQL Ship: tạo bảng lúc khởi động lỗi:', e.message)); dbEnsureShipStatsSchema().catch(() => {}); dbEnsureShipHistorySchema().catch(() => {}); dbEnsureShipBillSchema().catch(() => {}); }
+  /* v119 Ship không Neon: không tạo/đọc bảng Neon Ship lúc khởi động. */
   if (deptEnvConfigured('sale')) { dbEnsureSaleSchema().catch(e => console.error('PostgreSQL Sale: tạo bảng lúc khởi động lỗi:', e.message)); dbEnsureSalePromosSchema().catch(() => {}); }
   if (deptEnvConfigured('nhan_vien')) { dbEnsureSystemSchema().catch(e => console.error('PostgreSQL Nhân viên: tạo bảng lúc khởi động lỗi:', e.message)); dbEnsureSysSchema().catch(() => {}); dbEnsureRemindersSchema().catch(() => {}); }
   /* .43 — MIGRATION 1 LẦN (idempotent): dọn 2 khoá saleKpi / saleReport
@@ -15520,10 +15421,7 @@ function shipPosWriteErrMsg(e) {
    trình) ngay trước khi ghi để giảm đua nhau giữa hai ship bấm cùng
    lúc; ghi qua setSettingJson như mọi CAI_DAT khác. */
 function shipPosClaims() {
-  /* .90: nguồn Ship = pg → sổ claim là BẢNG ship_claims (gương RAM);
-     trả BẢN SAO sâu để giữ ngữ nghĩa cũ: sửa object trả về mà không
-     gọi Save thì không có hiệu lực (ở chế độ Sheet, getSettingJson
-     vốn parse mới mỗi lần nên cũng vậy). */
+  if (SHIP_APP_LOCAL119) return state.shipClaimsPg ? JSON.parse(JSON.stringify(state.shipClaimsPg)) : {};
   if (shipPgActive()) return state.shipClaimsPg ? JSON.parse(JSON.stringify(state.shipClaimsPg)) : {};
   const c = getSettingJson('ship_pos_claims', {});
   return c && typeof c === 'object' && !Array.isArray(c) ? c : {};
@@ -15533,6 +15431,7 @@ async function shipPosClaimsSave(claims) {
   /* .90: chế độ pg ghi THẲNG vào bảng ship_claims (thay toàn bộ trong
      1 transaction) — settings KHÔNG còn là nơi ghi claim nữa. */
   shipClaimsGen++;
+  if (SHIP_APP_LOCAL119) { state.shipClaimsPg = JSON.parse(JSON.stringify(claims || {})); shipClaimsFreshAt = Date.now(); return; }
   if (shipPgActive()) { const kept = await pgReplaceShipClaims(claims); state.shipClaimsPg = JSON.parse(JSON.stringify(kept || {})); shipClaimsFreshAt = Date.now(); return; }
   await setSettingJson('ship_pos_claims', claims);
 }
@@ -15625,6 +15524,7 @@ async function shipClaimDeleteOne(shopId, orderId, opts) {
      giữ tại chỗ) để đơn 8/9 quay hồ chung + delta phát ngay cho
      5 Ship, không chờ lượt kéo POS kế tiếp. Kết quả giao vẫn đuổi thẻ. */
   if (!(opts && opts.keepPoolCard)) shipPoolCacheEvictOrder(orderId);
+  if (SHIP_APP_LOCAL119) return;
   if (dbConfigured('ship') && !emergencyActive('ship')) {
     const claimedBefore = opts && opts.claimedAt ? String(opts.claimedAt) : '';
     const deleteClaim92 = async () => {
@@ -15662,7 +15562,7 @@ async function shipClaimCleanupCanceledDeleted(claim, card) {
   const at = new Date().toISOString();
   const endedJob = async () => {
     const row = await shipHistRecordEnded({ claim, card, at });
-    if (dbConfigured('ship') && !emergencyActive('ship') && !row)
+    if (!SHIP_APP_LOCAL119 && dbConfigured('ship') && !emergencyActive('ship') && !row)
       throw new Error('chưa ghi được sổ kết thúc đơn hủy/xóa');
     return row;
   };
@@ -15695,84 +15595,28 @@ const shipOutcomeCache = new Map();
 const shipOutcomeFlights = new Map();
 async function shipOutcomeOrderIds(shopId, orderIds) {
   const ids = [...new Set((orderIds || []).map(Number).filter(x => x > 0))];
-  const remembered = new Set(ids.filter(id => shipOutcomeRemembered(shopId, id)));
-  if (!ids.length || !dbConfigured('ship') || emergencyActive('ship')) return remembered;
-  const shopKey = Number(shopId) || 0;
-  const freshFound = id => {
-    const hit = shipOutcomeCache.get(`${shopKey}:${id}`);
-    if (!hit) return null;
-    const ttl = hit.found ? 60000 : 10000;
-    return Date.now() - hit.at < ttl ? !!hit.found : null;
-  };
-  for (let round = 0; round < 3; round++) {
-    const missing = ids.filter(id => !remembered.has(id) && freshFound(id) === null);
-    if (!missing.length) break;
-    const flightKey = shopKey + ':' + missing.slice().sort((a, b) => a - b).join(',');
-    let flight = shipOutcomeFlights.get(flightKey);
-    if (!flight) {
-      flight = (async () => {
-        try {
-          const res = await Promise.race([(async () => { await shipHistEnsureReady(); return dbQuery(
-            `SELECT DISTINCT pos_order_id FROM ship_order_history h
-              WHERE h.shop_id = $1 AND h.pos_order_id = ANY($2::bigint[])
-                AND (h.ship_confirmed_at <> ''
-                     OR (h.ended_at <> '' AND h.pos_status IN (3, 5, 6, 7, 15, 16)))
-                AND NOT EXISTS (SELECT 1 FROM ship_order_history n
-                  WHERE n.shop_id = h.shop_id AND n.pos_order_id = h.pos_order_id
-                    AND ((n.claimed_at <> '' AND n.unclaimed_at = '' AND n.ship_confirmed_at = '' AND n.ended_at = ''
-                          AND n.claimed_at > GREATEST(h.ship_confirmed_at, h.ended_at))
-                         OR (n.unclaimed_at <> '' AND n.unclaimed_at > GREATEST(h.ship_confirmed_at, h.ended_at))))
-                AND NOT EXISTS (SELECT 1 FROM ship_claims c
-                  WHERE c.shop_id = h.shop_id AND c.pos_order_id = h.pos_order_id
-                    AND c.claimed_at > GREATEST(h.ship_confirmed_at, h.ended_at)) /* v71 claim/hố chờ mới thắng kết quả cũ */`
-              /* v69: kết quả cũ không ẩn đơn POS đã quay lại 8/9 và chưa ai nhận;
-                 chỉ ẩn khi kết quả còn là sự kiện vòng đời mới nhất. */,
-            [shopKey, missing]); })(),
-            new Promise((_, rej) => setTimeout(() => rej(new Error('tra sổ kết quả quá 2 giây')), 2000))]); /* v25 schema/tra sổ chậm không chặn hồ */
-          const found = new Set(res.rows.map(r => Number(r.pos_order_id)));
-          const now = Date.now();
-          for (const id of missing)
-            shipOutcomeCache.set(`${shopKey}:${id}`, { at: now, found: found.has(id) });
-          for (const id of found) shipOutcomeRemember(shopId, id, '');
-          if (shipOutcomeCache.size > 5000) {
-            for (const [k, v] of shipOutcomeCache)
-              if (now - v.at > 3600000) shipOutcomeCache.delete(k);
-          }
-          return found;
-        } catch (e) {
-          console.error('[ship-pos] tra sổ kết quả lỗi, giữ tombstone đã biết:', e.message);
-          return new Set();
-        }
-      })();
-      shipOutcomeFlights.set(flightKey, flight);
-      flight.finally(() => {
-        if (shipOutcomeFlights.get(flightKey) === flight)
-          shipOutcomeFlights.delete(flightKey);
-      });
+  const out = new Set(ids.filter(id => shipOutcomeRemembered(shopId, id)));
+  for (const r of shipLocal119.history) {
+    if (Number(r.shop_id) !== (Number(shopId) || 0) || !ids.includes(Number(r.pos_order_id))) continue;
+    if (r.ship_confirmed_at || (r.ended_at && [3,5,6,7,15,16].includes(Number(r.pos_status)))) {
+      const newerClaim = shipLocal119.history.some(n => Number(n.shop_id) === Number(r.shop_id)
+        && Number(n.pos_order_id) === Number(r.pos_order_id)
+        && ((n.claimed_at && !n.unclaimed_at && !n.ship_confirmed_at && !n.ended_at
+             && String(n.claimed_at) > String(r.ship_confirmed_at || r.ended_at || ''))
+          || (n.unclaimed_at && String(n.unclaimed_at) > String(r.ship_confirmed_at || r.ended_at || ''))));
+      const claim = shipPosClaims()[shipPosClaimKey(shopId, r.pos_order_id)];
+      if (!newerClaim && !(claim && String(claim.at || '') > String(r.ship_confirmed_at || r.ended_at || '')))
+        out.add(Number(r.pos_order_id));
     }
-    const found = await flight.catch(() => new Set());
-    for (const id of found) remembered.add(id);
-    /* Lượt tra lỗi không ghi đệm âm: thoát vòng, giữ tombstone. */
-    if (missing.some(id => freshFound(id) === null)) break;
   }
-  for (const id of ids) if (freshFound(id)) remembered.add(id);
-  return remembered;
+  return out;
 }
 async function shipOutcomeRowOf(shopId, orderId) {
-  if (!dbConfigured('ship') || emergencyActive('ship')) return null;
-  try {
-    await shipHistEnsureReady();
-    const res = await dbQuery(
-      `SELECT * FROM ship_order_history
-        WHERE shop_id = $1 AND pos_order_id = $2
-          AND (ship_confirmed_at <> ''
-               OR (ended_at <> '' AND pos_status IN (3, 5, 6, 7, 15, 16)))
-        ORDER BY id DESC LIMIT 1`,
-      [Number(shopId) || 0, Number(orderId)]);
-    return res.rows[0] || null;
-  } catch { return null; }
+  return shipLocal119.history.filter(r => Number(r.shop_id) === (Number(shopId) || 0)
+    && Number(r.pos_order_id) === Number(orderId)
+    && (r.ship_confirmed_at || (r.ended_at && [3,5,6,7,15,16].includes(Number(r.pos_status)))))
+    .sort((a,b)=>Number(b.id)-Number(a.id))[0] || null;
 }
-
 /* v186: đồng bộ giữ đơn tức thì. Gương RAM claim trước đây chỉ nạp
    lúc khởi động; đơn hiện Đang giữ từ sổ lịch sử (đồng bộ POS ghi
    history) nhưng chưa có dòng ship_claims thì thao tác Hủy giữ/Gán
@@ -15783,120 +15627,9 @@ async function shipOutcomeRowOf(shopId, orderId) {
 let shipClaimsFreshAt = 0, shipClaimsFlight = null;
 let shipClaimsFingerprint = ''; /* v2.221226.40 vân tay bảng claim */
 let shipClaimReconcileAt = 0, shipClaimReconcileFlight = null;
-async function shipClaimsRefresh(force) {
-  if (!shipPgActive()) return shipPosClaims();
-  if (!force && Date.now() - shipClaimsFreshAt < 10000) return shipPosClaims(); /* v41: đọc thường giãn 10s, ghi trong tiến trình cập nhật RAM ngay */
-  if (shipClaimsFlight) return shipClaimsFlight;
-  const gen0 = shipClaimsGen;
-  const job = (async () => {
-    await dbEnsureShipSchema();
-    /* v2.221226.40: vân tay rẻ trước (count + max seq/mã đơn + max
-       xmin để bắt cả sửa tại chỗ picked/proof) — không đổi thì giữ
-       gương RAM, không kéo toàn bộ dòng claim mỗi 2,5 giây. Mutation
-       trong tiến trình vẫn cập nhật RAM tức thì như cũ; vân tay lỗi
-       thì kéo toàn bộ như cũ, không kẹt claim cũ. */
-    let fingerprint = '';
-    try {
-      const fp = await dbQuery(`SELECT count(*)::bigint AS n,
-        COALESCE(max(seq), 0)::bigint AS mx,
-        COALESCE(max(pos_order_id), 0)::bigint AS mo,
-        COALESCE(max(xmin::text::bigint), 0) AS xv FROM ship_claims`);
-      const r0 = fp.rows[0] || {};
-      fingerprint = [r0.n, r0.mx, r0.mo, r0.xv].join(':');
-      if (fingerprint && fingerprint === shipClaimsFingerprint
-          && state.shipClaimsPg) {
-        shipClaimsFreshAt = Date.now();
-        return shipPosClaims();
-      }
-    } catch { fingerprint = ''; }
-    const c = await dbQuery('SELECT shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at, assigned_by_id, assigned_by_name FROM ship_claims');
-    const claims = {};
-    for (const r of c.rows) {
-      const rec = { shipId: r.ship_id || '', shipName: r.ship_name || '', at: r.claimed_at || '', shopId: Number(r.shop_id), orderId: Number(r.pos_order_id), holdFromStatus: (r.hold_from_status == null ? null : Number(r.hold_from_status)), pickedAt: String(r.picked_at || ''), claimMethod: String(r.claim_method || ''), proofPhotoId: r.proof_photo_id == null ? null : Number(r.proof_photo_id), proofFileId: String(r.proof_file_id || ''), proofAt: String(r.proof_at || ''), assignedById: String(r.assigned_by_id || ''), assignedByName: String(r.assigned_by_name || '') };
-      if (r.seq != null) rec.seq = Number(r.seq);
-      claims[`${Number(r.shop_id)}:${Number(r.pos_order_id)}`] = rec;
-    }
-    if (gen0 !== shipClaimsGen) return shipPosClaims(); /* v55 hủy giữ/ghi mới thắng refresh cũ */
-    state.shipClaimsPg = claims; shipClaimsFreshAt = Date.now();
-    if (fingerprint) shipClaimsFingerprint = fingerprint;
-    return shipPosClaims();
-  })();
-  shipClaimsFlight = job;
-  try { return await job; } finally { if (shipClaimsFlight === job) shipClaimsFlight = null; }
-}
-async function shipClaimReconcileActive(orderId) {
-  if (!shipPgActive() || !dbConfigured('ship') || emergencyActive('ship')) return shipPosClaims();
-  /* v53: đối chiếu Neon toàn bộ (DELETE+INSERT+refresh) từng chạy
-     mỗi lượt tải hồ/thao tác, góp phần làm đơn 10 giây mới hiện.
-     Gương RAM được mọi mutation trong tiến trình cập nhật ngay;
-     đối chiếu sửa lệch chỉ chạy nền tối đa 15 giây/lượt. Đơn cụ
-     thể chưa có trong gương vẫn chờ đối chiếu để khôi phục claim
-     lịch sử trước khi kết luận không ai giữ. */
-  const mirror = shipPosClaims();
-  /* v18: không chờ đối chiếu toàn bộ (3 DELETE + INSERT...SELECT
-     + refresh) trên đường bấm Giữ/Hủy/Xác nhận — đơn mới chưa có
-     trong gương từng phải chờ cả vòng này. Gương RAM do mọi ghi
-     trong tiến trình cập nhật ngay; đối chiếu sửa lệch chạy nền
-     tối đa 15 giây/lượt, tranh chấp thật do chèn claim nguyên tử
-     + kiểm tra dòng lịch sử đang giữ ở endpoint claim quyết định. */
-  if (Date.now() - shipClaimReconcileAt > 60000 && !shipClaimReconcileFlight) { /* v20: đối chiếu toàn sổ nặng, giãn 60s/lượt nền */
-    shipClaimReconcileAt = Date.now();
-    shipClaimReconcileFlight = shipClaimReconcileActiveNow(orderId)
-      .catch(() => shipPosClaims())
-      .finally(() => { shipClaimReconcileFlight = null; });
-  }
-  return mirror;
-}
-async function shipClaimReconcileActiveNow(orderId) {
-  try {
-    await shipHistEnsureReady();
-    const params = [];
-    let filter = '';
-    if (Number(orderId) > 0) { params.push(Number(orderId)); filter = ' AND pos_order_id = $1'; }
-    /* v23: xóa claim ma của đơn đã có kết quả trước khi dựng lại. */
-    await dbQuery(`DELETE FROM ship_claims c WHERE EXISTS (
-        SELECT 1 FROM ship_order_history o
-        WHERE o.shop_id = c.shop_id AND o.pos_order_id = c.pos_order_id
-          AND (o.ship_confirmed_at <> ''
-               OR (o.ended_at <> '' AND o.pos_status IN (3, 5, 6, 7, 15, 16)))
-          AND c.claimed_at <= GREATEST(o.ship_confirmed_at, o.ended_at))${Number(orderId) > 0 ? ' AND c.pos_order_id = $1' : ''}`,
-      params.length ? params : null).catch(() => {});
-    await dbQuery(`DELETE FROM ship_claims c WHERE EXISTS (
-        SELECT 1 FROM ship_order_history u
-        WHERE u.shop_id = c.shop_id AND u.pos_order_id = c.pos_order_id
-          AND u.unclaimed_at <> '' AND u.unclaimed_at >= c.claimed_at)${Number(orderId) > 0 ? ' AND c.pos_order_id = $1' : ''}`,
-      params.length ? params : null).catch(() => {}); /* v55 tombstone hủy giữ xóa claim hồi sinh */
-    /* v71: KHÔNG xóa claim chỉ vì thiếu dòng lịch sử active. Claim/
-       hố chờ là phân công đang hiệu lực; ghi sổ nền lỗi/chậm từng làm
-       reconcile xóa claim, đơn có ghi chú/partner biến mất khỏi mọi
-       luồng. Chỉ kết quả mới hơn hoặc hủy giữ mới gỡ claim. */
-    await dbQuery(`INSERT INTO ship_claims (shop_id, pos_order_id, ship_id, ship_name, claimed_at, seq, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at, assigned_by_id, assigned_by_name)
-      SELECT shop_id, pos_order_id, ship_id, ship_name, claimed_at, NULL, hold_from_status, picked_at, claim_method, proof_photo_id, proof_file_id, proof_at, assigned_by_id, assigned_by_name FROM (
-        SELECT DISTINCT ON (shop_id, pos_order_id) * FROM ship_order_history
-        WHERE claimed_at <> '' AND ship_id <> '' AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = ''${filter}
-          AND NOT EXISTS (SELECT 1 FROM ship_order_history o
-            WHERE o.shop_id = ship_order_history.shop_id AND o.pos_order_id = ship_order_history.pos_order_id
-              AND (o.ship_confirmed_at <> ''
-                   OR (o.ended_at <> '' AND o.pos_status IN (3, 5, 6, 7, 15, 16))))
-          AND NOT EXISTS (SELECT 1 FROM ship_order_history u
-            WHERE u.shop_id = ship_order_history.shop_id AND u.pos_order_id = ship_order_history.pos_order_id
-              AND u.unclaimed_at <> ''
-              AND u.unclaimed_at >= ship_order_history.claimed_at) /* v55: hủy giữ thắng mọi dòng active trùng/lệch ship_id, không hồi sinh claim */
-        ORDER BY shop_id, pos_order_id, claimed_at DESC, id DESC
-      ) h
-      ON CONFLICT (shop_id, pos_order_id) DO UPDATE SET ship_id = EXCLUDED.ship_id, ship_name = EXCLUDED.ship_name,
-        claimed_at = EXCLUDED.claimed_at, hold_from_status = COALESCE(EXCLUDED.hold_from_status, ship_claims.hold_from_status),
-        picked_at = CASE WHEN EXCLUDED.picked_at <> '' THEN EXCLUDED.picked_at ELSE ship_claims.picked_at END,
-        claim_method = CASE WHEN EXCLUDED.claim_method <> '' THEN EXCLUDED.claim_method ELSE ship_claims.claim_method END,
-        proof_photo_id = COALESCE(EXCLUDED.proof_photo_id, ship_claims.proof_photo_id),
-        proof_file_id = CASE WHEN EXCLUDED.proof_file_id <> '' THEN EXCLUDED.proof_file_id ELSE ship_claims.proof_file_id END,
-        proof_at = CASE WHEN EXCLUDED.proof_at <> '' THEN EXCLUDED.proof_at ELSE ship_claims.proof_at END,
-        assigned_by_id = CASE WHEN EXCLUDED.assigned_by_id <> '' THEN EXCLUDED.assigned_by_id ELSE ship_claims.assigned_by_id END,
-        assigned_by_name = CASE WHEN EXCLUDED.assigned_by_name <> '' THEN EXCLUDED.assigned_by_name ELSE ship_claims.assigned_by_name END
-      WHERE EXCLUDED.claimed_at > ship_claims.claimed_at AND EXCLUDED.ship_id = ship_claims.ship_id /* v190: không hạ cấp picked/proof, không cướp claim ship khác */`, params.length ? params : null);
-  } catch (e) { console.error('[ship-claims] đối chiếu claim từ sổ đang giữ lỗi:', e.message); }
-  return shipClaimsRefresh(true);
-}
+async function shipClaimsRefresh(force) { return shipPosClaims(); }
+async function shipClaimReconcileActive(orderId) { return shipPosClaims(); }
+async function shipClaimReconcileActiveNow(orderId) { return shipPosClaims(); }
 function shipClaimsRevision() {
   const claims = shipPosClaims();
   const body = Object.keys(claims).sort().map(k => { const c = claims[k] || {}; return [k, c.shipId, c.at, c.pickedAt, c.proofAt, c.claimMethod].join('|'); }).join('\n');
@@ -16044,6 +15777,16 @@ async function db4Reconcile(dept) {
   const kc = await emergencyAllRows().catch(() => []);
   const deptOf = r => DB4_ORDER.includes(r.dept) ? r.dept : ({ sale: 'sale', kho: 'kho', ship: 'ship', vandon: 'ship', thungan: 'ship' }[r.dept] || 'nhan_vien');
   out.kcPending = kc.filter(r => r.syncStatus !== 'merged' && (dept === 'ship' ? (r.orderId !== undefined || deptOf(r) === 'ship') : deptOf(r) === dept)).length;
+  if (dept === 'ship') {
+    out.source = 'app-local'; out.note = 'Ship lưu trực tiếp trên app/RAM + local máy Ship, không động Neon (v119).';
+    out.tables = { ship_claims: Object.keys(shipPosClaims()).length,
+      ship_order_history: shipLocal119.history.length, ship_sync_queue_ram: shipLocal119.sync.size,
+      ship_cod_deposits: shipLocal119.deposits.length, ship_deliveries: shipLocal119.deliveries.length,
+      ship_bill_photos: shipLocal119.billPhotos.length, ship_stats_orders: shipLocal119.stats.size };
+    out.sums.codReceived = shipLocal119.history.filter(r => r.ship_confirmed_at)
+      .reduce((a,r)=>a+(Number(shipHistEffectiveCod(r))||0),0);
+    return out;
+  }
   if (!deptEnvConfigured(dept)) { out.note = 'Chưa có biến — giữ cầu tạm Sheets.'; return out; }
   await db4EnsureSchema(dept);
   for (const t of DB4_TABLES[dept]) {
@@ -16456,6 +16199,7 @@ async function db4MigrateOnce(dept, actorName) {
   } finally { db4MigratingDepts.delete(dept); }
 }
 async function db4MigrateInner(dept, actorName) {
+  if (dept === 'ship') throw new Error('Ship lưu trực tiếp trên app, không migrate Neon nữa.');
   if (!DB4_ORDER.includes(dept)) throw new Error('Bộ phận không hợp lệ.');
   if (!deptEnvConfigured(dept)) throw new Error(DB4_LABEL[dept] + ' chưa có ' + DB4_ENV[dept] + ' trên Render — giữ cầu tạm Sheets.');
   const before = await db4Reconcile(dept);
@@ -16841,9 +16585,8 @@ async function shipClaimKnownPosStatus(shopId, orderId, shipId) {
     const cached = cachedShipPoolCard(shopId, orderId);
     if (cached && cached.status != null) return Number(cached.status);
   } catch {}
-  if (dbConfigured('ship') && !emergencyActive('ship')) {
+  {
     try {
-      await shipHistEnsureReady();
       const row = await shipHistActiveRow(shopId, orderId, shipId);
       if (row && row.pos_status != null) return Number(row.pos_status);
     } catch {}
@@ -16937,30 +16680,17 @@ async function shipWalletAuditAlert(row, posStatus, reason) {
    khớp id dạng chữ, hoặc khớp đúng tên thì nhận là của mình và
    sửa id claim về id hiện tại khi ghi sổ. */
 async function shipWalletAuditScan(shipId) {
-  if (!dbConfigured('ship') || emergencyActive('ship')) return [];
-  try {
-    await shipHistEnsureReady();
-    const win = shipCodWindow();
-    const params = [win.from, win.to]; let whereShip = '';
-    if (shipId) { params.push(String(shipId)); whereShip = ' AND ship_id = $3'; }
-    const rows = (await dbQuery(
-      `SELECT * FROM ship_order_history
-        WHERE pos_queue_status IN ('conflict','pending-vandon')
-          AND pos_queue_outcome_status IN (3,6,5,15)
-          AND ((ship_confirmed_date >= $1 AND ship_confirmed_date <= $2)
-            OR (ended_date >= $1 AND ended_date <= $2))${whereShip}
-        ORDER BY id DESC LIMIT 100`, params, 'ship')).rows;
-    const out = [];
-    for (const r of rows) {
-      const item = { orderId: Number(r.pos_order_id), shipId: String(r.ship_id || ''), shipName: String(r.ship_name || ''),
-        outcomeStatus: Number(r.pos_queue_outcome_status), queueStatus: String(r.pos_queue_status || ''),
-        cod: shipHistEffectiveCod(r), partnerFee: shipHistNum(r.partner_fee),
-        reason: 'Kết quả/ví đã ghi nhưng chưa ghi được POS — cần kiểm tra đơn đã qua Đã gửi hàng (POS 2) chưa' };
-      out.push(item);
-      await shipWalletAuditAlert(r, null, item.reason);
-    }
-    return out;
-  } catch (e) { console.error('[ship-pos] rà ví sai lỗi:', e.message); return []; }
+  const win = shipCodWindow();
+  return shipLocal119.history.filter(r => ['conflict','pending-vandon'].includes(String(r.pos_queue_status || ''))
+    && [3,6,5,15].includes(Number(r.pos_queue_outcome_status))
+    && ((r.ship_confirmed_date >= win.from && r.ship_confirmed_date <= win.to)
+      || (r.ended_date >= win.from && r.ended_date <= win.to))
+    && (!shipId || String(r.ship_id) === String(shipId)))
+    .sort((a,b)=>Number(b.id)-Number(a.id)).slice(0,100)
+    .map(r => ({ orderId: Number(r.pos_order_id), shipId: String(r.ship_id || ''), shipName: String(r.ship_name || ''),
+      outcomeStatus: Number(r.pos_queue_outcome_status), queueStatus: String(r.pos_queue_status || ''),
+      cod: shipHistEffectiveCod(r), partnerFee: shipHistNum(r.partner_fee),
+      reason: 'Kết quả/ví đã ghi nhưng chưa ghi được POS — cần kiểm tra đơn đã qua Đã gửi hàng (POS 2) chưa' }));
 }
 async function shipNotifyVandonOutcome({ orderId, shipName, label, reason }) {
   const names = weighStaffNames('vandon');
@@ -17149,7 +16879,6 @@ async function shipClaimLegacyStage(c, knownRow, hasKnownRow) {
   const legacyKey39 = (Number(c.shopId) || 0) + ':' + Number(c.orderId) + ':' + String(c.shipId || '');
   if (Date.now() - (shipLegacyStageSeen.get(legacyKey39) || 0) < 600000) return c;
   if ((c.holdFromStatus !== null && c.holdFromStatus !== undefined || String(c.pickedAt || '')) && String(c.claimMethod || '')) return c;
-  if (!dbConfigured()) return c;
   try {
     await shipHistEnsureReady();
     const row = hasKnownRow ? knownRow : await shipHistActiveRow(Number(c.shopId) || POS_SHOP_VITOT, Number(c.orderId), c.shipId);
@@ -17163,13 +16892,7 @@ async function shipClaimLegacyStage(c, knownRow, hasKnownRow) {
       return c;
     }
     shipLegacyStageSeen.set(legacyKey39, Date.now());
-    const audits = (await dbQuery(
-      `SELECT detail FROM audit_log WHERE action = 'Ship POS — nhận đơn' AND detail LIKE $1 ORDER BY id DESC LIMIT 20`,
-      [`Đơn ${Number(c.orderId)} (shop ${Number(c.shopId) || POS_SHOP_VITOT}):%`])).rows;
-    const hit = audits.find(a => String(a.detail || '').includes(String(c.shipName || '')));
-    if (hit && /giữ đơn từ Đang đóng hàng/.test(String(hit.detail || ''))) {
-      c.holdFromStatus = POS_ST_PACKING; c.pickedAt = '';
-    } else if (row && Number(row.pos_status) === POS_ST_PACKING && !String(row.pos_shipnote_status || '')) {
+    if (row && Number(row.pos_status) === POS_ST_PACKING && !String(row.pos_shipnote_status || '')) {
       c.holdFromStatus = POS_ST_PACKING; c.pickedAt = '';
     }
   } catch (e) { console.error('[ship-pos] nhận diện claim cũ v3.55 lỗi:', e.message); }
@@ -17187,7 +16910,6 @@ async function shipClaimRepairProof(c, knownRow) {
   if (!c || shipClaimPicked(c) || shipClaimMethod(c) !== 'reserve') return c;
   const repairKey39 = (Number(c.shopId) || 0) + ':' + Number(c.orderId) + ':' + String(c.shipId || '');
   if (Date.now() - (shipRepairProofSeen.get(repairKey39) || 0) < 60000) return c;
-  if (!dbConfigured('ship') || emergencyActive('ship')) return c;
   try {
     await shipHistEnsureReady();
     const shopId = Number(c.shopId) || POS_SHOP_VITOT, orderId = Number(c.orderId);
@@ -17198,11 +16920,9 @@ async function shipClaimRepairProof(c, knownRow) {
     let pickedAt = String((row && row.picked_at) || '');
     if (!proofPhotoId && !proofFileId && !proofAt) {
       shipRepairProofSeen.set(repairKey39, Date.now());
-      await dbEnsureShipBillSchema();
-      const ph = (await dbQuery(
-        `SELECT id,file_id,created_ms FROM ship_bill_photos
-          WHERE shop_id=$1 AND pos_order_id=$2 AND ship_id=$3
-          ORDER BY created_ms DESC, id DESC LIMIT 1`, [shopId, orderId, String(c.shipId)])).rows[0];
+      const ph = shipLocal119.billPhotos.filter(x => Number(x.shop_id) === shopId
+        && Number(x.pos_order_id) === orderId && String(x.ship_id) === String(c.shipId))
+        .sort((a,b)=>(Number(b.created_ms)||0)-(Number(a.created_ms)||0) || Number(b.id)-Number(a.id))[0];
       if (ph) {
         proofPhotoId = Number(ph.id); proofFileId = String(ph.file_id || '');
         proofAt = ph.created_ms ? new Date(Number(ph.created_ms)).toISOString() : new Date().toISOString();
@@ -17686,7 +17406,7 @@ function shipPhoneCacheForget(orderId) {
 }
 async function enrichShipPhonesFromStore(cards, shopId) {
   const need = [...new Map((cards || []).filter(o => o && !o.phone && Number(o.id) > 0).map(o => [Number(o.id), o])).values()].slice(0, 60);
-  if (!need.length || emergencyActive('ship')) return cards;
+  if (!need.length) return cards;
   const shopKey = Number(shopId) || 0;
   const now = Date.now();
   const fetchNeed = [];
@@ -17700,23 +17420,11 @@ async function enrichShipPhonesFromStore(cards, shopId) {
   }
   if (!fetchNeed.length) return cards;
   const ids = fetchNeed.map(o => Number(o.id));
-  const ph = ids.map((_, i) => '$' + (i + 2)).join(', ');
-  const ph1 = ids.map((_, i) => '$' + (i + 1)).join(', ');
-  const sources = [
-    [`SELECT pos_order_id, customer_name, customer_phone FROM ship_order_history WHERE shop_id = $1 AND pos_order_id IN (${ph}) ORDER BY id DESC`, [shopId, ...ids]],
-    [`SELECT pos_order_id, customer_name, customer_phone FROM pos_received_orders WHERE pos_order_id IN (${ph1}) ORDER BY id DESC`, ids],
-    [`SELECT pos_order_id, customer_name, customer_phone FROM orders WHERE pos_order_id IN (${ph1}) ORDER BY id DESC`, ids]
-  ];
   let hadError = false;
-  for (const [sql, params] of sources) {
-    if (fetchNeed.every(o => o.phone)) break;
-    try {
-      const rows = (await dbQuery(sql, params)).rows;
-      for (const r of rows) {
-        const card = fetchNeed.find(o => Number(o.id) === Number(r.pos_order_id));
-        if (card && !card.phone) mergeShipCardInfo(card, { phone: posFullPhone(r.customer_phone), phoneStatus: storedPhoneInfo(r.customer_phone).phoneStatus, customer: String(r.customer_name || '') });
-      }
-    } catch (e) { hadError = true; console.error('[ship-phone] bù SĐT từ sổ lỗi:', e.message); }
+  for (const r of shipLocal119.history.slice().sort((a,b)=>Number(b.id)-Number(a.id))) {
+    if (Number(r.shop_id) !== shopKey || !ids.includes(Number(r.pos_order_id))) continue;
+    const card = fetchNeed.find(o => Number(o.id) === Number(r.pos_order_id));
+    if (card && !card.phone) mergeShipCardInfo(card, { phone: posFullPhone(r.customer_phone), phoneStatus: storedPhoneInfo(r.customer_phone).phoneStatus, customer: String(r.customer_name || '') });
   }
   for (const card of fetchNeed) {
     if (!card.phone && hadError) continue;
@@ -17968,7 +17676,7 @@ async function shipPoolProbeWindow(anchor, knownIds, readKeys) {
 const shipTerminalHistHandled101 = new Map();
 async function shipPosTerminalHistory101(rows) {
   const fresh = (rows || []).filter(r => shipPosCanceledDeleted(r && r.status));
-  if (!fresh.length || !dbConfigured('ship') || emergencyActive('ship')) return 0;
+  if (!fresh.length) return 0;
   const todo = [];
   for (const r of fresh) {
     const key = `${Number(r.id)}:${Number(r.status)}:${String(r.updatedAt || '')}`;
@@ -17981,13 +17689,10 @@ async function shipPosTerminalHistory101(rows) {
     await shipHistEnsureReady();
     const ids = [...new Set(todo.map(r => Number(r.id)).filter(Boolean))];
     const yesterday = addDaysKey(todayKey(), -1);
-    const hist = (await dbQuery(
-      `SELECT * FROM ship_order_history
-        WHERE shop_id = $1 AND pos_order_id IN (${ids.map((_, i) => '$' + (i + 3)).join(', ')})
-          AND unclaimed_at = ''
-          AND ((ship_confirmed_at = '' AND ended_at = '')
-            OR ship_confirmed_date >= $2 OR ended_date >= $2)
-        ORDER BY id DESC`, [POS_SHOP_VITOT, yesterday, ...ids], 'ship')).rows;
+    const hist = shipLocal119.history.filter(r => Number(r.shop_id) === POS_SHOP_VITOT
+      && ids.includes(Number(r.pos_order_id)) && !r.unclaimed_at
+      && ((!r.ship_confirmed_at && !r.ended_at) || r.ship_confirmed_date >= yesterday || r.ended_date >= yesterday))
+      .sort((a,b)=>Number(b.id)-Number(a.id));
     let patched = 0;
     const latestByOrder = new Map();
     for (const row of hist) {
@@ -18603,7 +18308,7 @@ function shipHistSnapshot(card) {
 }
 async function shipHistBestEffort(label, fn) {
   try {
-    if (!dbConfigured('ship') || emergencyActive('ship')) return null;
+    if (!SHIP_APP_LOCAL119 && (!dbConfigured('ship') || emergencyActive('ship'))) return null;
     return await fn();
   } catch (e) {
     console.error(`[ship-history] ${label} lỗi:`, e.message);
@@ -18611,55 +18316,20 @@ async function shipHistBestEffort(label, fn) {
   }
 }
 async function shipHistInsertRow(r, opts) {
-  const res = await dbQuery(
-    `INSERT INTO ship_order_history
-       (shop_id, pos_order_id, ship_id, ship_name,
-        claimed_at, claimed_date, ship_confirmed_at, ship_confirmed_date,
-        vandon_confirmed_at, vandon_confirmed_date, vandon_confirmed_by_id, vandon_confirmed_by_name,
-        unclaimed_at, unclaimed_date, unclaimed_by_id, unclaimed_by_name,
-        ended_at, ended_date, pos_status, pos_status_name,
-        customer_name, customer_phone, address, sale_creator_name, tracking_code, cod, shipping_fee, partner_fee,
-        claim_geo, confirm_geo, end_geo,
-        source, source_key, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29::jsonb,$30::jsonb,$31::jsonb,$32,$33, now())
-     ON CONFLICT (source_key) DO UPDATE SET
-       ship_name = CASE WHEN ship_order_history.ship_name = '' THEN EXCLUDED.ship_name ELSE ship_order_history.ship_name END,
-       claimed_at = CASE WHEN ship_order_history.claimed_at = '' THEN EXCLUDED.claimed_at ELSE ship_order_history.claimed_at END,
-       claimed_date = CASE WHEN ship_order_history.claimed_date = '' THEN EXCLUDED.claimed_date ELSE ship_order_history.claimed_date END,
-       ship_confirmed_at = CASE WHEN ship_order_history.ship_confirmed_at = '' THEN EXCLUDED.ship_confirmed_at ELSE ship_order_history.ship_confirmed_at END,
-       ship_confirmed_date = CASE WHEN ship_order_history.ship_confirmed_date = '' THEN EXCLUDED.ship_confirmed_date ELSE ship_order_history.ship_confirmed_date END,
-       unclaimed_at = CASE WHEN ship_order_history.unclaimed_at = '' THEN EXCLUDED.unclaimed_at ELSE ship_order_history.unclaimed_at END,
-       unclaimed_date = CASE WHEN ship_order_history.unclaimed_date = '' THEN EXCLUDED.unclaimed_date ELSE ship_order_history.unclaimed_date END,
-       unclaimed_by_id = CASE WHEN ship_order_history.unclaimed_by_id = '' THEN EXCLUDED.unclaimed_by_id ELSE ship_order_history.unclaimed_by_id END,
-       unclaimed_by_name = CASE WHEN ship_order_history.unclaimed_by_name = '' THEN EXCLUDED.unclaimed_by_name ELSE ship_order_history.unclaimed_by_name END,
-       ended_at = CASE WHEN ship_order_history.ended_at = '' THEN EXCLUDED.ended_at ELSE ship_order_history.ended_at END,
-       ended_date = CASE WHEN ship_order_history.ended_date = '' THEN EXCLUDED.ended_date ELSE ship_order_history.ended_date END,
-       pos_status = COALESCE(ship_order_history.pos_status, EXCLUDED.pos_status),
-       pos_status_name = CASE WHEN ship_order_history.pos_status_name = '' THEN EXCLUDED.pos_status_name ELSE ship_order_history.pos_status_name END,
-       customer_name = CASE WHEN ship_order_history.customer_name = '' THEN EXCLUDED.customer_name ELSE ship_order_history.customer_name END,
-       customer_phone = CASE WHEN ship_order_history.customer_phone = '' THEN EXCLUDED.customer_phone ELSE ship_order_history.customer_phone END,
-       address = CASE WHEN ship_order_history.address = '' THEN EXCLUDED.address ELSE ship_order_history.address END,
-       sale_creator_name = CASE WHEN ship_order_history.sale_creator_name = '' THEN EXCLUDED.sale_creator_name ELSE ship_order_history.sale_creator_name END,
-       tracking_code = CASE WHEN ship_order_history.tracking_code = '' THEN EXCLUDED.tracking_code ELSE ship_order_history.tracking_code END,
-       cod = COALESCE(ship_order_history.cod, EXCLUDED.cod),
-       shipping_fee = COALESCE(ship_order_history.shipping_fee, EXCLUDED.shipping_fee),
-       partner_fee = COALESCE(ship_order_history.partner_fee, EXCLUDED.partner_fee),
-       claim_geo = COALESCE(ship_order_history.claim_geo, EXCLUDED.claim_geo),
-       confirm_geo = COALESCE(ship_order_history.confirm_geo, EXCLUDED.confirm_geo),
-       end_geo = COALESCE(ship_order_history.end_geo, EXCLUDED.end_geo),
-       updated_at = now()
-     RETURNING ${opts && opts.idOnly ? 'id' : '*'}`,
-    [Number(r.shop_id) || 0, Number(r.pos_order_id), String(r.ship_id || ''), String(r.ship_name || ''),
-     String(r.claimed_at || ''), String(r.claimed_date || ''), String(r.ship_confirmed_at || ''), String(r.ship_confirmed_date || ''),
-     String(r.vandon_confirmed_at || ''), String(r.vandon_confirmed_date || ''), String(r.vandon_confirmed_by_id || ''), String(r.vandon_confirmed_by_name || ''),
-     String(r.unclaimed_at || ''), String(r.unclaimed_date || ''), String(r.unclaimed_by_id || ''), String(r.unclaimed_by_name || ''),
-     String(r.ended_at || ''), String(r.ended_date || ''),
-     (r.pos_status === null || r.pos_status === undefined) ? null : Number(r.pos_status), String(r.pos_status_name || ''),
-     String(r.customer_name || ''), String(r.customer_phone || ''), String(r.address || ''), String(r.sale_creator_name || ''), String(r.tracking_code || ''),
-     shipHistNum(r.cod), shipHistNum(r.shipping_fee), shipHistNum(r.partner_fee),
-     r.claim_geo ? JSON.stringify(r.claim_geo) : null, r.confirm_geo ? JSON.stringify(r.confirm_geo) : null, r.end_geo ? JSON.stringify(r.end_geo) : null,
-     String(r.source || ''), String(r.source_key || '')]);
-  return res.rows[0] || null;
+  shipLocal119Prune();
+  const key = String(r.source_key || '');
+  let row = key ? shipLocal119.history.find(x => String(x.source_key || '') === key) : null;
+  if (!row) {
+    row = { id: shipLocal119.historySeq++, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+    shipLocal119.history.push(row);
+  }
+  for (const [k, v] of Object.entries(r || {})) {
+    if (row[k] === undefined || row[k] === null || row[k] === '') row[k] = v;
+  }
+  row.shop_id = Number(r.shop_id) || 0; row.pos_order_id = Number(r.pos_order_id) || 0;
+  row.ship_id = String(r.ship_id || row.ship_id || ''); row.ship_name = String(row.ship_name || r.ship_name || '');
+  row.updated_at = new Date().toISOString();
+  return opts && opts.idOnly ? { id: row.id } : row;
 }
 const SHIP_HIST_PATCH_COLS = ['ship_name', 'claimed_at', 'claimed_date', 'hold_from_status', 'picked_at', 'picked_date', 'claim_method', 'proof_photo_id', 'proof_file_id', 'proof_at', 'proof_date', 'assigned_by_id', 'assigned_by_name', 'ship_confirmed_at', 'ship_confirmed_date',
   'vandon_confirmed_at', 'vandon_confirmed_date', 'vandon_confirmed_by_id', 'vandon_confirmed_by_name',
@@ -18683,14 +18353,11 @@ const SHIP_HIST_PATCH_COLS = ['ship_name', 'claimed_at', 'claimed_date', 'hold_f
   'pos_queue_conflict_reason', 'pos_queue_conflict_pos_status', 'pos_queue_alert_level',
   'pos_queue_resolved_at', 'pos_queue_resolved_by_name', 'pos_queue_resolve_note', 'cod_collected'];
 async function shipHistPatch(id, patch, opts) {
-  const cols = SHIP_HIST_PATCH_COLS.filter(c => patch[c] !== undefined);
-  if (!cols.length) return null;
-  /* .26: cột geo là jsonb — ép kiểu ::jsonb + JSON.stringify như các
-     cột jsonb khác trong app (settings/kho_arrivals). */
-  const sets = cols.map((c, i) => SHIP_GEO_COLS.includes(c) ? `${c} = $${i + 2}::jsonb` : `${c} = $${i + 2}`).join(', ');
-  const res = await dbQuery(`UPDATE ship_order_history SET ${sets}, updated_at = now() WHERE id = $1 RETURNING ${opts && opts.idOnly ? 'id' : '*'}`,
-    [Number(id), ...cols.map(c => SHIP_GEO_COLS.includes(c) ? (patch[c] === null ? null : JSON.stringify(patch[c])) : patch[c])]);
-  return res.rows[0] || null;
+  const row = shipLocal119.history.find(x => Number(x.id) === Number(id));
+  if (!row) return null;
+  for (const c of SHIP_HIST_PATCH_COLS) if (patch[c] !== undefined) row[c] = patch[c];
+  row.updated_at = new Date().toISOString();
+  return opts && opts.idOnly ? { id: row.id } : row;
 }
 /* Snapshot thẻ POS → patch chỉ gồm giá trị CÓ THẬT (chuỗi không rỗng,
    số không null): thiếu số không bao giờ xoá số đã chụp trước đó. */
@@ -18701,15 +18368,11 @@ function shipHistSnapshotPatch(card) {
   return out;
 }
 async function shipHistActiveRow(shopId, orderId, shipId) {
-  const res = await dbQuery(
-    `SELECT * FROM ship_order_history
-      WHERE shop_id = $1 AND pos_order_id = $2 AND ship_id = $3
-        AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = ''
-      ORDER BY id DESC LIMIT 1`,
-    [Number(shopId) || 0, Number(orderId), String(shipId || '')]);
-  return res.rows[0] || null;
+  return shipLocal119.history.filter(r => Number(r.shop_id) === (Number(shopId) || 0)
+    && Number(r.pos_order_id) === Number(orderId) && String(r.ship_id) === String(shipId || '')
+    && !r.ship_confirmed_at && !r.unclaimed_at && !r.ended_at)
+    .sort((a,b)=>Number(b.id)-Number(a.id))[0] || null;
 }
-
 /* v176 (June chốt 17/12/2026): SHIP CHỈ XÁC NHẬN 1 LẦN. Đơn 251525
    của Nguyễn Xuân Hoàng hiện 2 dòng ĐÃ NHẬN giống hệt trong chi tiết
    Vận đơn — hai dòng ship_order_history cùng shop/đơn/ship/cùng kết
@@ -18783,200 +18446,40 @@ function shipHistMergeDupRows(rows) {
   return rows.filter(r => !drop.has(r));
 }
 async function shipHistDedupeDbRows(rows) {
-  const groups = shipHistDupGroups(rows);
-  let deleted = 0;
+  const groups = shipHistDupGroups(rows || []); let deleted = 0;
   for (const group of groups) {
     const keeper = shipHistDupKeeper(group);
-    const patch = {};
     for (const r of group) {
       if (Number(r.id) === Number(keeper.id)) continue;
-      for (const c of SHIP_HIST_PATCH_COLS) {
-        if ((keeper[c] === null || keeper[c] === undefined || keeper[c] === '') && patch[c] === undefined
-          && r[c] !== null && r[c] !== undefined && r[c] !== '') patch[c] = r[c];
-      }
-    }
-    if (Object.keys(patch).length) await shipHistPatch(keeper.id, patch);
-    const dupIds = group.filter(r => Number(r.id) !== Number(keeper.id)).map(r => Number(r.id));
-    if (dupIds.length) {
-      await dbQuery(`DELETE FROM ship_order_history WHERE id = ANY($1::bigint[])`, [dupIds]);
-      deleted += dupIds.length;
-      try { recordAudit('Hệ thống', 'Xóa dòng xác nhận ship trùng',
-        `Đơn ${keeper.pos_order_id} (shop ${keeper.shop_id}) · ship ${keeper.ship_name || keeper.ship_id}: giữ 1 dòng ĐÃ XÁC NHẬN duy nhất (id ${keeper.id}), đã xóa ${dupIds.length} dòng trùng (id ${dupIds.join(', ')}) — ship chỉ xác nhận 1 lần`, ''); } catch {}
+      for (const c of SHIP_HIST_PATCH_COLS)
+        if ((keeper[c] === null || keeper[c] === undefined || keeper[c] === '')
+          && r[c] !== null && r[c] !== undefined && r[c] !== '') keeper[c] = r[c];
+      const i = shipLocal119.history.findIndex(x => Number(x.id) === Number(r.id));
+      if (i >= 0) { shipLocal119.history.splice(i, 1); deleted++; }
     }
   }
   return deleted;
 }
 let shipHistDedupeReady = false, shipHistDedupeFlight = null;
 async function shipHistDedupeConfirmedOnce() {
-  if (!dbConfigured('ship') || emergencyActive('ship')) return 0;
-  if (shipHistDedupeReady) return 0;
-  if (shipHistDedupeFlight) return shipHistDedupeFlight;
-  const p = (async () => {
-    /* v105: khử trùng chỉ cửa sổ ví 2 ngày (Hôm nay/Hôm qua) thay
-       vì quét toàn bộ lịch sử mỗi lần khởi động; trùng theo đơn
-       ngoài cửa sổ do shipHistDedupeScoped xử lí khi chạm đơn. */
-    const rows = (await dbQuery(
-      `SELECT * FROM ship_order_history
-        WHERE unclaimed_at = '' AND (ship_confirmed_at <> '' OR ended_at <> '')
-          AND (ship_confirmed_date >= $1 OR ended_date >= $1)`,
-      [addDaysKey(todayKey(), -1)])).rows;
-    const deleted = await shipHistDedupeDbRows(rows);
-    shipHistDedupeReady = true;
-    if (deleted) console.log(`[ship-history] v176 đã xóa ${deleted} dòng xác nhận trùng, mỗi đơn/ship giữ 1 dòng kết quả.`);
-    return deleted;
-  })();
-  shipHistDedupeFlight = p;
-  try { return await p; } finally { if (shipHistDedupeFlight === p) shipHistDedupeFlight = null; }
+  return shipHistDedupeDbRows(shipLocal119.history.filter(r => !r.unclaimed_at
+    && (r.ship_confirmed_at || r.ended_at)));
 }
 async function shipHistDedupeScoped(shopId, orderId, shipId) {
-  if (!dbConfigured('ship') || emergencyActive('ship')) return 0;
-  /* v185: khử trùng theo ĐƠN (mọi ship/mọi kết quả). */
-  const rows = (await dbQuery(
-    `SELECT * FROM ship_order_history WHERE shop_id = $1 AND pos_order_id = $2 AND unclaimed_at = ''`,
-    [Number(shopId) || 0, Number(orderId)])).rows;
-  return shipHistDedupeDbRows(rows);
+  return shipHistDedupeDbRows(shipLocal119.history.filter(r =>
+    Number(r.shop_id) === (Number(shopId) || 0) && Number(r.pos_order_id) === Number(orderId) && !r.unclaimed_at));
 }
 async function shipHistExistingOutcomeRow(shopId, orderId, shipId, outcomeKey) {
-  /* v185: một đơn một kết quả — đã có BẤT KỲ dòng kết quả nào của
-     đơn (ship nào, kết quả nào) thì đó là dòng duy nhất. */
-  const rows = (await dbQuery(
-    `SELECT * FROM ship_order_history WHERE shop_id = $1 AND pos_order_id = $2 AND unclaimed_at = '' ORDER BY id ASC`,
-    [Number(shopId) || 0, Number(orderId)])).rows;
-  const hits = rows.filter(r => shipHistOutcomeKeyOf(r));
+  const hits = shipLocal119.history.filter(r => Number(r.shop_id) === (Number(shopId) || 0)
+    && Number(r.pos_order_id) === Number(orderId) && !r.unclaimed_at && shipHistOutcomeKeyOf(r));
   return hits.length ? shipHistDupKeeper(hits) : null;
 }
 
-let shipHistBackfillReady = false, shipHistBackfillFlight = null;
-async function shipHistBackfill() {
-  if (!dbConfigured('ship')) return false;
-  if (shipHistBackfillReady) return true;
-  if (shipHistBackfillFlight) return shipHistBackfillFlight;
-  const p = (async () => {
-    await dbEnsureShipHistorySchema();
-    await dbEnsureShipStatsSchema();
-    /* v105: supplement chỉ cần đơn claim/giao hiện hành trong RAM —
-       hỏi đúng các mã đó, không kéo toàn bảng ship_stats_orders
-       mỗi lần khởi động/deploy. */
-    const bfIds105 = [...new Set([
-      ...Object.values(shipPosClaims()).map(c => Number(c.orderId)),
-      ...shipDeliveriesList().map(d => Number(d.orderId))
-    ].filter(n => n > 0))];
-    const statsRows = bfIds105.length ? (await dbQuery(
-      'SELECT shop_id, pos_order_id, cod, shipping_fee, partner_fee, status FROM ship_stats_orders WHERE pos_order_id::bigint = ANY($1::bigint[])',
-      [bfIds105])).rows : [];
-    const statsByKey = new Map(statsRows.map(r => [`${Number(r.shop_id) || 0}:${Number(r.pos_order_id)}`, r]));
-    const supplement = (shopId, orderId) => {
-      const st = statsByKey.get(`${Number(shopId) || 0}:${Number(orderId)}`);
-      if (!st) return { tracking_code: '', cod: null, shipping_fee: null, partner_fee: null, pos_status: null, pos_status_name: '' };
-      return {
-        tracking_code: '', cod: shipHistNum(st.cod), shipping_fee: shipHistNum(st.shipping_fee), partner_fee: shipHistNum(st.partner_fee),
-        pos_status: (st.status === null || st.status === undefined) ? null : Number(st.status),
-        pos_status_name: POS_STATUS_LABELS[Number(st.status)] || ''
-      };
-    };
-    /* Claim hiện hành → dòng đang giữ (nếu chưa có dòng hoạt động
-       tương đương — vd claim đã ghi lịch sử ở .15 trước khi backfill
-       chạy lần đầu). */
-    for (const c of Object.values(shipPosClaims())) {
-      const shopId = Number(c.shopId) || POS_SHOP_VITOT, orderId = Number(c.orderId);
-      if (!orderId || !c.shipId) continue;
-      if (await shipHistActiveRow(shopId, orderId, c.shipId)) continue;
-      const at = String(c.at || '');
-      /* Claim hiện hành chưa từng chụp snapshot: bổ sung từ
-         ship_stats nếu có, thiếu khách/COD/phí thì đọc thẻ POS bằng
-         key của chính ship (best-effort, lỗi thì giữ phần đã có). */
-      let snap = { customer_name: '', customer_phone: '', address: '', tracking_code: '', ...supplement(shopId, orderId) };
-      const claimKey = shipPosKeyOf(c.shipId);
-      if (claimKey && (!snap.customer_name || snap.cod === null || snap.shipping_fee === null || snap.partner_fee === null)) {
-        try {
-          const card = await fetchShipPosOrderById(claimKey, shopId, orderId);
-          if (card) {
-            const cs = shipHistSnapshot(card);
-            snap = {
-              customer_name: cs.customer_name, customer_phone: cs.customer_phone, address: cs.address, tracking_code: cs.tracking_code || snap.tracking_code || '',
-              cod: cs.cod !== null ? cs.cod : snap.cod,
-              shipping_fee: cs.shipping_fee !== null ? cs.shipping_fee : snap.shipping_fee,
-              partner_fee: cs.partner_fee !== null ? cs.partner_fee : snap.partner_fee,
-              pos_status: cs.pos_status !== null ? cs.pos_status : snap.pos_status,
-              pos_status_name: cs.pos_status_name || snap.pos_status_name
-            };
-          }
-        } catch (e) { console.error('[ship-history] backfill claim đọc POS lỗi:', e.message); }
-      }
-      const bfRow = await shipHistInsertRow({
-        shop_id: shopId, pos_order_id: orderId, ship_id: c.shipId, ship_name: c.shipName || '',
-        claimed_at: at, claimed_date: isoToBkkDateKey(at),
-        ...snap,
-        source: 'backfill-claim', source_key: `backfill-claim:${shopId}:${orderId}:${c.shipId}:${at}`
-      });
-      if (bfRow) await shipHistPatch(bfRow.id, {
-        ...(c.holdFromStatus !== null && c.holdFromStatus !== undefined ? { hold_from_status: Number(c.holdFromStatus) } : {}),
-        ...(String(c.pickedAt || '') ? { picked_at: String(c.pickedAt), picked_date: isoToBkkDateKey(c.pickedAt) } : {}),
-        claim_method: shipClaimMethod(c),
-        ...(c.proofPhotoId != null ? { proof_photo_id: Number(c.proofPhotoId) } : {}),
-        ...(String(c.proofFileId || '') ? { proof_file_id: String(c.proofFileId) } : {}),
-        ...(String(c.proofAt || '') ? { proof_at: String(c.proofAt), proof_date: isoToBkkDateKey(c.proofAt) } : {})
-      }, { idOnly: true });
-    }
-    /* Bản ghi giao còn tồn tại → dòng đã ship xác nhận. Nếu đã có
-       dòng xác nhận đúng mốc giờ (confirm .15 ghi trước, backfill
-       chạy sau) thì chỉ bổ sung số thiếu, không nhân đôi. Nếu còn
-       dòng claim hoạt động nhận TRƯỚC mốc giao của cùng ship/đơn
-       (dữ liệu seed lệch) thì coi là cùng một lượt và cập nhật dòng
-       đó thay vì tạo dòng thứ hai. */
-    for (const d of shipDeliveriesList()) {
-      const shopId = Number(d.shopId) || POS_SHOP_VITOT, orderId = Number(d.orderId);
-      if (!orderId || !d.shipId) continue;
-      const at = String(d.at || '');
-      const sup = supplement(shopId, orderId);
-      /* v176: đã có dòng ĐÃ NHẬN của đúng đơn/ship (dù khác mốc giờ)
-         thì không tạo thêm — ship chỉ xác nhận 1 lần. */
-      const same = await shipHistExistingOutcomeRow(shopId, orderId, d.shipId, 'success');
-      if (same) {
-        const patch = {};
-        if (same.cod === null && sup.cod !== null) patch.cod = sup.cod;
-        if (same.shipping_fee === null && sup.shipping_fee !== null) patch.shipping_fee = sup.shipping_fee;
-        if (same.partner_fee === null && sup.partner_fee !== null) patch.partner_fee = sup.partner_fee;
-        if (same.pos_status === null && sup.pos_status !== null) { patch.pos_status = sup.pos_status; patch.pos_status_name = sup.pos_status_name; }
-        if (Object.keys(patch).length) await shipHistPatch(same.id, patch);
-        continue;
-      }
-      const active = await shipHistActiveRow(shopId, orderId, d.shipId);
-      if (active && String(active.claimed_at || '') <= at) {
-        await shipHistPatch(active.id, {
-          ship_confirmed_at: at, ship_confirmed_date: isoToBkkDateKey(at),
-          ...(active.cod === null && sup.cod !== null ? { cod: sup.cod } : {}),
-          ...(active.shipping_fee === null && sup.shipping_fee !== null ? { shipping_fee: sup.shipping_fee } : {}),
-          ...(active.partner_fee === null && sup.partner_fee !== null ? { partner_fee: sup.partner_fee } : {}),
-          pos_status: sup.pos_status !== null ? sup.pos_status : POS_ST_RECEIVED,
-          pos_status_name: sup.pos_status_name || POS_STATUS_LABELS[POS_ST_RECEIVED]
-        });
-        continue;
-      }
-      await shipHistInsertRow({
-        shop_id: shopId, pos_order_id: orderId, ship_id: d.shipId, ship_name: d.shipName || '',
-        ship_confirmed_at: at, ship_confirmed_date: isoToBkkDateKey(at),
-        cod: sup.cod, shipping_fee: sup.shipping_fee, partner_fee: sup.partner_fee,
-        pos_status: sup.pos_status !== null ? sup.pos_status : POS_ST_RECEIVED,
-        pos_status_name: sup.pos_status_name || POS_STATUS_LABELS[POS_ST_RECEIVED],
-        source: 'backfill-delivery', source_key: `backfill-delivery:${shopId}:${orderId}:${d.shipId}:${at}`
-      });
-    }
-    shipHistBackfillReady = true;
-    return true;
-  })();
-  shipHistBackfillFlight = p;
-  try { return await p; } finally { if (shipHistBackfillFlight === p) shipHistBackfillFlight = null; }
-}
-async function shipHistEnsureReady() {
-  if (!dbConfigured('ship')) return false;
-  await dbEnsureShipHistorySchema();
-  await shipHistBackfill();
-  await shipHistDedupeConfirmedOnce().catch(e => console.error('[ship-history] khử trùng xác nhận lỗi:', e.message));
-  return true;
-}
+let shipHistBackfillReady = true, shipHistBackfillFlight = null;
+async function shipHistBackfill() { return true; }
+async function shipHistEnsureReady() { shipLocal119Prune(); return true; }
 async function shipHistRecordClaim({ shopId, orderId, shipId, shipName, at, card, geo, holdFromStatus, pickedAt, claimMethod, proofPhotoId, proofFileId, proofAt, assignedById, assignedByName }) {
-  if (emergencyActive('ship')) {
+  if (!SHIP_APP_LOCAL119 && emergencyActive('ship')) {
     const action = proofAt ? 'proof' : (pickedAt ? 'scan' : 'hold');
     await emergencyShipRecord({ action, shopId, orderId, shipId, shipName, card, note: claimMethod ? 'Cách nhận: ' + claimMethod : '' })
       .catch(e => console.error('[emergency] ghi claim lỗi:', e.message));
@@ -18990,11 +18493,9 @@ async function shipHistRecordClaim({ shopId, orderId, shipId, shipName, at, card
          giữ lại claimed_at mới hơn phải tạo dòng riêng. Tái dùng
          dòng cũ làm ghi bù hủy giữ vá unclaimed_at lên lượt mới,
          ghi tên POS bị chặn 'đã hủy giữ' và claim bị hoàn. */
-      const un92 = (await dbQuery(
-        `SELECT MAX(unclaimed_at) AS unclaimed_at FROM ship_order_history
-          WHERE shop_id = $1 AND pos_order_id = $2 AND unclaimed_at <> ''`,
-        [Number(shopId) || 0, Number(orderId)])).rows[0];
-      const latestUn92 = String((un92 && un92.unclaimed_at) || '');
+      const latestUn92 = shipLocal119.history.filter(r => Number(r.shop_id) === (Number(shopId) || 0)
+        && Number(r.pos_order_id) === Number(orderId) && r.unclaimed_at)
+        .map(r => String(r.unclaimed_at)).sort().pop() || '';
       if ((latestUn92 && String(active.claimed_at || '') <= latestUn92 && latestUn92 < String(at))
           || shipUnclaimRemembered(shopId, orderId, shipId)) active = null;
     }
@@ -19038,7 +18539,7 @@ async function shipHistRecordClaim({ shopId, orderId, shipId, shipName, at, card
   });
 }
 async function shipHistRecordConfirm({ shopId, orderId, shipId, shipName, at, card, heldClaim, geo }) {
-  if (emergencyActive('ship')) {
+  if (!SHIP_APP_LOCAL119 && emergencyActive('ship')) {
     await emergencyShipRecord({ action: 'received', shopId, orderId, shipId, shipName, card, note: 'Ship xác nhận Đã nhận' })
       .catch(e => console.error('[emergency] ghi received lỗi:', e.message));
     return null;
@@ -19100,11 +18601,9 @@ async function shipHistRecordUnclaim({ claim, actor, at }) {
     };
     /* v42: vá MỌI dòng active trùng của cùng lượt giữ; vá một dòng
        để reconcile dựng claim lại từ dòng còn lại. */
-    const actives = (await dbQuery(`SELECT id FROM ship_order_history
-      WHERE shop_id = $1 AND pos_order_id = $2
-        AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = ''
-        AND ($3 = '' OR claimed_at <= $3)`,
-      [shopId, orderId, String(claim.at || '')])).rows; /* v92 chỉ vá lượt hủy giữ + alias cùng lượt; lượt giữ lại claimed_at mới hơn không bị ghi bù hủy giữ vá mất */
+    const actives = shipLocal119.history.filter(r => Number(r.shop_id) === shopId
+      && Number(r.pos_order_id) === orderId && !r.ship_confirmed_at && !r.unclaimed_at && !r.ended_at
+      && (!claim.at || String(r.claimed_at || '') <= String(claim.at)));
     if (actives.length) {
       let last = null;
       for (const r of actives) last = await shipHistPatch(r.id, patch);
@@ -19207,7 +18706,7 @@ async function shipHistTouchOpenSnapshot({ claim, card }) {
    có dòng nào (đặt kết quả không qua claim) → tạo dòng mới source
    'outcome', claimed_at lấy từ claim đang giữ nếu có. */
 async function shipHistRecordOutcome({ shopId, orderId, shipId, shipName, at, card, targetStatus, heldClaim, reason, geo }) {
-  if (emergencyActive('ship')) {
+  if (!SHIP_APP_LOCAL119 && emergencyActive('ship')) {
     const action = { 6: 'cancel', 5: 'return', 15: 'partial' }[Number(targetStatus)] || 'pos-queue';
     await emergencyShipRecord({ action, shopId, orderId, shipId, shipName, card, note: reason ? 'Lý do: ' + reason : '' })
       .catch(e => console.error('[emergency] ghi outcome lỗi:', e.message));
@@ -19239,13 +18738,9 @@ async function shipHistRecordOutcome({ shopId, orderId, shipId, shipName, at, ca
       await shipHistDedupeScoped(shopId, orderId, shipId).catch(() => {});
       return kept;
     }
-    const res = await dbQuery(
-      `SELECT * FROM ship_order_history
-        WHERE shop_id = $1 AND pos_order_id = $2 AND ship_id = $3
-          AND ended_at = '' AND unclaimed_at = ''
-        ORDER BY id DESC LIMIT 1`,
-      [Number(shopId) || 0, Number(orderId), String(shipId || '')]);
-    const row = res.rows[0];
+    const row = shipLocal119.history.filter(r => Number(r.shop_id) === (Number(shopId) || 0)
+      && Number(r.pos_order_id) === Number(orderId) && String(r.ship_id) === String(shipId || '')
+      && !r.ended_at && !r.unclaimed_at).sort((a,b)=>Number(b.id)-Number(a.id))[0];
     if (row) {
       if (row.end_geo) delete patch.end_geo;
       const kept = await shipHistPatch(row.id, patch);
@@ -19276,51 +18771,23 @@ async function shipHistRecordOutcome({ shopId, orderId, shipId, shipName, at, ca
    BestEffort trả null — confirm còn đường dự phòng qua sổ giao
    hàng trong bộ nhớ ở nơi gọi; outcome giữ hành vi cũ. */
 async function shipHistShipProcessedRow(shopId, orderId, shipId, targetStatus) {
-  return shipHistBestEffort('tra cứu lượt ship đã xử lý (idempotent)', async () => {
-    await shipHistEnsureReady();
-    const res = await dbQuery(
-      `SELECT * FROM ship_order_history
-        WHERE shop_id = $1 AND pos_order_id = $2 AND ship_id = $3 AND pos_status = $4
-          AND (ship_confirmed_at <> '' OR ended_at <> '')
-        ORDER BY id DESC LIMIT 1`,
-      [Number(shopId) || 0, Number(orderId), String(shipId || ''), Number(targetStatus)]);
-    return res.rows[0] || null;
-  });
+  const row = shipLocal119.history.filter(r => Number(r.shop_id) === (Number(shopId) || 0)
+    && Number(r.pos_order_id) === Number(orderId) && String(r.ship_id) === String(shipId || '')
+    && !r.unclaimed_at && (r.ship_confirmed_at || r.ended_at)
+    && (targetStatus == null || Number(r.pos_status) === Number(targetStatus)))
+    .sort((a,b)=>Number(b.id)-Number(a.id))[0] || null;
+  return row;
 }
-/* ---- .30: GHI TÊN SHIP VÀO KHỐI ĐVVC TRÊN POS — June chỉ định
-   17:39–17:41 06/12/2026, đặc tả
-   dac-ta-ghi-ten-ship-dvvc-2026-12-06.md (THAY cơ chế marketer của
-   .29: test live đơn 249434 cho thấy marketer không điền được trên
-   POS thật — June chốt "chỉ có thể điền bên ĐVVC"). Chỗ ghi là
-   partner.delivery_name (Shipper name) trong khối ĐVVC của đơn —
-   khối này chỉ xuất hiện khi Vận đơn đã gắn đối tác cho đơn.
-   Kỷ luật chung: tính năng PHỤ của claim/confirm/gỡ nhận/đồng bộ —
-   mọi lỗi đều được bắt và quy về trạng thái ghi vào sổ lịch sử,
-   TUYỆT ĐỐI không làm hỏng thao tác chính (claim/confirm vẫn thành
-   công khi POS từ chối ghi tên). Kết quả lưu ở ship_order_history:
-   pos_dvvc_status ∈ pending | ok | failed | cleared | clear_failed
-   (+ pos_dvvc_at + pos_dvvc_error rút gọn). Update lên POS CHỈ gửi
-   đúng partner: { delivery_name } — theo tài liệu API, trường
-   không gửi giữ nguyên giá trị, nên partner_id/phí/mã vận đơn và
-   delivery_tel không bị đụng. */
-/* Ghi trạng thái ĐVVC vào dòng lịch sử của lượt (ưu tiên dòng theo
-   rowId nếu nơi gọi biết, rồi dòng đang hoạt động, cuối cùng là
-   dòng mới nhất của đúng shop/đơn/ship). Best-effort như mọi ghi
-   lịch sử khác. */
 async function shipHistSetDvvcResult({ rowId, shopId, orderId, shipId, status, error }) {
   return shipHistBestEffort('ghi trạng thái tên ship ĐVVC', async () => {
     await shipHistEnsureReady();
     let row = null;
     if (rowId) {
-      const res = await dbQuery('SELECT * FROM ship_order_history WHERE id = $1', [Number(rowId)]);
-      row = res.rows[0] || null;
+      row = shipHistById119(rowId);
     }
     if (!row) row = await shipHistActiveRow(shopId, orderId, shipId);
     if (!row) {
-      const res = await dbQuery(
-        `SELECT * FROM ship_order_history WHERE shop_id = $1 AND pos_order_id = $2 AND ship_id = $3 ORDER BY id DESC LIMIT 1`,
-        [Number(shopId) || 0, Number(orderId), String(shipId || '')]);
-      row = res.rows[0] || null;
+      row = shipHistLatest119(shopId, orderId, shipId);
     }
     if (!row) return null;
     return shipHistPatch(row.id, {
@@ -19343,8 +18810,7 @@ async function shipDvvcMarkPending({ rowId, shopId, orderId, shipId }) {
     await shipHistEnsureReady();
     let row = null;
     if (rowId) {
-      const res = await dbQuery('SELECT * FROM ship_order_history WHERE id = $1', [Number(rowId)]);
-      row = res.rows[0] || null;
+      row = shipHistById119(rowId);
     }
     if (!row) row = await shipHistActiveRow(shopId, orderId, shipId);
     if (!row || String(row.pos_dvvc_status || '') !== '') return row;
@@ -19665,15 +19131,11 @@ async function shipHistSetShipnoteResult({ rowId, shopId, orderId, shipId, shipN
     await shipHistEnsureReady();
     let row = null;
     if (rowId) {
-      const res = await dbQuery('SELECT * FROM ship_order_history WHERE id = $1', [Number(rowId)]);
-      row = res.rows[0] || null;
+      row = shipHistById119(rowId);
     }
     if (!row) row = await shipHistActiveRow(shopId, orderId, shipId);
     if (!row) {
-      const res = await dbQuery(
-        `SELECT * FROM ship_order_history WHERE shop_id = $1 AND pos_order_id = $2 AND ship_id = $3 ORDER BY id DESC LIMIT 1`,
-        [Number(shopId) || 0, Number(orderId), String(shipId || '')]);
-      row = res.rows[0] || null;
+      row = shipHistLatest119(shopId, orderId, shipId);
     }
     if (!row) return null;
     const patch = {
@@ -19698,8 +19160,7 @@ async function shipShipnoteMarkPending({ rowId, shopId, orderId, shipId }) {
     await shipHistEnsureReady();
     let row = null;
     if (rowId) {
-      const res = await dbQuery('SELECT * FROM ship_order_history WHERE id = $1', [Number(rowId)]);
-      row = res.rows[0] || null;
+      row = shipHistById119(rowId);
     }
     if (!row) row = await shipHistActiveRow(shopId, orderId, shipId);
     if (!row || String(row.pos_shipnote_status || '') !== '') return row;
@@ -19726,15 +19187,14 @@ async function shipNoteWriteBlockedByUnclaim({ shipId, shipName, shopId, orderId
      không truy vấn Neon chỉ để ghi POS; guard DB chỉ xét lượt
      retry/confirm khi claim hiện hành không còn của Ship này. */
   if (owned) return null;
-  if (!dbConfigured('ship') || emergencyActive('ship')) return 'Đơn không còn do Ship này giữ.';
+  if (!SHIP_APP_LOCAL119 && (!dbConfigured('ship') || emergencyActive('ship'))) return 'Đơn không còn do Ship này giữ.';
   try {
     await shipHistEnsureReady();
     /* v62 đơn 251898: lọc relevant theo ship_id/tên vẫn lọt alias
        (ID seed vs ID nhân sự, tên rút gọn) — xét MỌI dòng của đơn.
        Chỉ lượt giữ/kết quả MỚI HƠN lần hủy giữ gần nhất mới ghi. */
-    const rows = (await dbQuery(
-      `SELECT ship_id, ship_name, claimed_at, unclaimed_at, ended_at, ship_confirmed_at
-         FROM ship_order_history WHERE shop_id = $1 AND pos_order_id = $2`, [Number(shopId)||0, Number(orderId)])).rows;
+    const rows = shipLocal119.history.filter(r => Number(r.shop_id) === (Number(shopId) || 0)
+      && Number(r.pos_order_id) === Number(orderId));
     const latestUnclaim = rows.map(r => String(r.unclaimed_at||'')).filter(Boolean).sort().pop() || '';
     const claimAt = owned ? String(cur.at || '') : '';
     if (owned && claimAt && (!latestUnclaim || claimAt > latestUnclaim)) return null;
@@ -20023,7 +19483,6 @@ async function claims0Cleanup(shopId, orderId) {
   return true;
 }
 async function shipExistingOutcomeAny(shopId, orderId) {
-  if (!dbConfigured('ship') || emergencyActive('ship')) return null;
   try { /* v35 Neon Ship down khong chan xac nhan ghi POS key rieng */
     await shipHistEnsureReady();
     return await shipHistExistingOutcomeRow(shopId, orderId, '', '');
@@ -20077,65 +19536,31 @@ function shipNoteWriteRetry116(fn, label) {
   run116(0).catch(() => {});
   return { status: 'pending', verified: false, viaKey: 'ship' };
 }
-/* v117 ĐẶC TẢ MODULE SHIP ĐỒNG BỘ POS (June 24/12/2026):
-   hàng đợi đồng bộ BỀN trên Neon Ship cho lệnh ghi POS
-   (giữ/quét ghi thông tin Ship, xác nhận Đã nhận khi POS đã
-   Đã gửi hàng). Idempotency theo khóa lệnh; CHỜ ĐỒNG BỘ hiển
-   thị qua posSyncStatus; thử lại giãn dần, sống qua restart;
-   xung đột (POS hủy/Ship khác) không ghi đè, báo Admin.
-   Không webhook, giữ poll hiện tại; không động module khác. */
-const SHIP_SYNC117_DDL = [
-  `CREATE TABLE IF NOT EXISTS ship_pos_sync_queue (
-     id bigserial PRIMARY KEY,
-     idempotency_key text NOT NULL UNIQUE,
-     shop_id bigint NOT NULL DEFAULT 0, pos_order_id bigint NOT NULL,
-     ship_id text NOT NULL DEFAULT '', ship_name text NOT NULL DEFAULT '',
-     kind text NOT NULL DEFAULT '', method text NOT NULL DEFAULT '',
-     event_at text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'pending',
-     attempts int NOT NULL DEFAULT 0, next_at text NOT NULL DEFAULT '',
-     last_error text NOT NULL DEFAULT '', payload jsonb,
-     created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`,
-  `CREATE INDEX IF NOT EXISTS ship_pos_sync_queue_due_idx ON ship_pos_sync_queue (status, next_at, id)`,
-  `CREATE INDEX IF NOT EXISTS ship_pos_sync_queue_order_idx ON ship_pos_sync_queue (shop_id, pos_order_id)`,
-  /* v117 retention 48 giờ: metadata tối thiểu chống đồng bộ lặp
-     sau khi dữ liệu tạm Ship đã dọn, POS gốc không đụng. */
-  `CREATE TABLE IF NOT EXISTS ship_retention_tombstone (
-     shop_id bigint NOT NULL DEFAULT 0, pos_order_id bigint NOT NULL,
-     expired_at text NOT NULL DEFAULT '', PRIMARY KEY (shop_id, pos_order_id))`
-];
-let shipSync117Ready = false, shipSync117Flight = null;
-async function shipSync117Ensure() {
-  if (!dbConfigured('ship') || emergencyActive('ship')) return false;
-  if (shipSync117Ready) return true;
-  if (shipSync117Flight) return shipSync117Flight;
-  const p = (async () => { for (const sql of SHIP_SYNC117_DDL) await dbQuery(sql, null, 'ship'); shipSync117Ready = true; return true; })();
-  shipSync117Flight = p;
-  try { return await p; } finally { if (shipSync117Flight === p) shipSync117Flight = null; }
-}
+/* v119: hàng đợi đồng bộ POS nằm RAM app (thay hàng đợi bền
+   Neon v117 theo June 24/12/2026); POS là nguồn gốc khôi phục. */
+let shipSync117Ready = true, shipSync117Flight = null;
+async function shipSync117Ensure() { shipLocal119Prune(); return true; }
 function shipSync117Key(kind, shopId, orderId, shipId, eventAt) {
   return [kind, Number(shopId) || 0, Number(orderId) || 0, String(shipId || ''), String(eventAt || '')].join(':');
 }
 async function shipSync117Enqueue({ kind, shopId, orderId, shipId, shipName, method, eventAt, payload }) {
   const at = String(eventAt || new Date().toISOString());
   const key = shipSync117Key(kind, shopId, orderId, shipId, kind === 'confirm-received' ? '' : at);
-  try {
-    if (!(await shipSync117Ensure())) return null;
-    const r = await dbQuery(
-      `INSERT INTO ship_pos_sync_queue (idempotency_key, shop_id, pos_order_id, ship_id, ship_name, kind, method, event_at, status, next_at, payload)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending','',$9::jsonb)
-       ON CONFLICT (idempotency_key) DO UPDATE SET updated_at = now()
-       RETURNING *`,
-      [key, Number(shopId) || 0, Number(orderId), String(shipId || ''), String(shipName || ''),
-       String(kind || ''), String(method || ''), at, JSON.stringify(payload || {})], 'ship');
-    const row = r.rows[0] || null;
-    if (row && String(row.status) === 'pending') shipSync117ProcessRow(row).catch(() => {});
-    return row;
-  } catch (e) { console.error('[ship-sync117] xếp hàng đợi lỗi:', e.message); return null; }
+  let row = shipLocal119.sync.get(key);
+  if (!row) {
+    row = { id: shipLocal119.syncSeq++, idempotency_key: key, shop_id: Number(shopId) || 0,
+      pos_order_id: Number(orderId), ship_id: String(shipId || ''), ship_name: String(shipName || ''),
+      kind: String(kind || ''), method: String(method || ''), event_at: at, status: 'pending',
+      attempts: 0, next_at: '', last_error: '', payload: payload || {},
+      created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+    shipLocal119.sync.set(key, row);
+  }
+  if (row.status === 'pending') shipSync117ProcessRow(row).catch(() => {});
+  return row;
 }
 async function shipSync117Patch(id, patch) {
-  const cols = Object.keys(patch); if (!cols.length) return;
-  await dbQuery(`UPDATE ship_pos_sync_queue SET ${cols.map((c, i) => c + '=$' + (i + 2)).join(', ')}, updated_at=now() WHERE id=$1`,
-    [Number(id), ...cols.map(c => patch[c])], 'ship');
+  const row = [...shipLocal119.sync.values()].find(r => Number(r.id) === Number(id));
+  if (row) { Object.assign(row, patch); row.updated_at = new Date().toISOString(); }
 }
 const shipSync117InFlight = new Set();
 async function shipSync117ProcessRow(row) {
@@ -20194,55 +19619,42 @@ async function shipSync117ProcessRow(row) {
 let shipSync117Busy = false, shipSync117ReconAt = 0;
 async function shipSync117Tick() {
   if (shipSync117Busy || db4NightQuiet()) return 0;
-  shipSync117Busy = true;
-  let done = 0;
+  shipSync117Busy = true; let done = 0;
   try {
-    if (!(await shipSync117Ensure())) return 0;
-    const rows = (await dbQuery(
-      `SELECT * FROM ship_pos_sync_queue WHERE status='pending' AND (next_at='' OR next_at <= $1)
-        ORDER BY id ASC LIMIT 20`, [new Date().toISOString()], 'ship')).rows;
-    for (const row of rows) { if ((await shipSync117ProcessRow(row)) === 'done') done++; }
+    shipLocal119Prune();
+    const now = new Date().toISOString();
+    const rows = [...shipLocal119.sync.values()]
+      .filter(r => r.status === 'pending' && (!r.next_at || r.next_at <= now))
+      .sort((a,b)=>Number(a.id)-Number(b.id)).slice(0,20);
+    for (const row of rows) if ((await shipSync117ProcessRow(row)) === 'done') done++;
     await shipSync117Reconcile117();
-  } catch (e) { console.error('[ship-sync117] vòng đồng bộ lỗi:', e.message); }
+  } catch (e) { console.error('[ship-sync119] vòng đồng bộ lỗi:', e.message); }
   finally { shipSync117Busy = false; }
   return done;
 }
-/* v117 đối soát nền POS–App: chỉ BÁO Admin (audit + thông báo),
-   không tự sửa dữ liệu POS/sổ. Giãn tối thiểu 1 giờ/lượt báo. */
 async function shipSync117Reconcile117() {
   if (Date.now() - shipSync117ReconAt < 60 * 60 * 1000) return;
   shipSync117ReconAt = Date.now();
-  try {
-    if (!(await shipSync117Ensure())) return;
-    const issues = [];
-    const pending = (await dbQuery(
-      `SELECT pos_order_id, ship_name, kind, attempts, last_error FROM ship_pos_sync_queue
-        WHERE status IN ('pending','conflict') AND created_at < now() - interval '30 minutes'
-        ORDER BY id ASC LIMIT 20`, null, 'ship')).rows;
-    for (const r of pending) issues.push(`Đơn ${r.pos_order_id} lệnh ${r.kind} của ${r.ship_name || ''} chờ đồng bộ quá 30 phút (${r.attempts} lượt, ${String(r.last_error || '').slice(0, 80)})`);
-    const claims = shipPosClaims();
-    for (const c of Object.values(claims)) {
-      const card = shipBackgroundOrders90.get(Number(c.orderId)) || cachedShipPoolCard(Number(c.shopId) || POS_SHOP_VITOT, Number(c.orderId));
-      if (card && shipPosCanceledDeleted(card.status))
-        issues.push(`Đơn ${c.orderId} POS đã hủy/xóa nhưng app còn claim của ${c.shipName || c.shipId}`);
-    }
-    if (!issues.length) return;
-    const detail = issues.slice(0, 20).join(' · ');
-    try { recordAudit('Hệ thống', 'Ship đối soát POS–App — lệch cần Admin xử lí', detail.slice(0, 1500), ''); } catch {}
-    const admins = (state.staff || []).filter(x => x && x.active && (x.dept === 'admin' || x.role === 'admin')).map(x => x.name).filter(Boolean);
-    if (admins.length) await insertNotifications(admins.map(n => [nowVi(), 'Hệ thống', n,
-      'Đối soát Ship–POS có lệch: ' + detail.slice(0, 500), ''])).catch(() => {});
-  } catch (e) { console.error('[ship-sync117] đối soát nền lỗi:', e.message); }
+  const issues = [];
+  for (const r of shipLocal119.sync.values()) {
+    if (['pending','conflict'].includes(r.status)
+      && Date.parse(String(r.created_at || '')) < Date.now() - 30 * 60 * 1000)
+      issues.push(`Đơn ${r.pos_order_id} lệnh ${r.kind} của ${r.ship_name || ''} chờ đồng bộ quá 30 phút (${r.attempts} lượt, ${String(r.last_error || '').slice(0,80)})`);
+  }
+  for (const c of Object.values(shipPosClaims())) {
+    const card = shipBackgroundOrders90.get(Number(c.orderId)) || cachedShipPoolCard(Number(c.shopId) || POS_SHOP_VITOT, Number(c.orderId));
+    if (card && shipPosCanceledDeleted(card.status))
+      issues.push(`Đơn ${c.orderId} POS đã hủy/xóa nhưng app còn claim của ${c.shipName || c.shipId}`);
+  }
+  if (!issues.length) return;
+  const detail = issues.slice(0,20).join(' · ');
+  try { recordAudit('Hệ thống', 'Ship đối soát POS–App — lệch cần Admin xử lí', detail.slice(0,1500), ''); } catch {}
 }
 async function shipSync117StatusOf(shopId, orderId) {
-  try {
-    if (!(await shipSync117Ensure())) return '';
-    const r = (await dbQuery(
-      `SELECT status FROM ship_pos_sync_queue WHERE shop_id=$1 AND pos_order_id=$2
-        AND status IN ('pending','conflict') ORDER BY id DESC LIMIT 1`,
-      [Number(shopId) || 0, Number(orderId)], 'ship')).rows[0];
-    return r ? 'CHỜ ĐỒNG BỘ' : '';
-  } catch { return ''; }
+  const row = [...shipLocal119.sync.values()].filter(r => Number(r.shop_id) === (Number(shopId) || 0)
+    && Number(r.pos_order_id) === Number(orderId) && ['pending','conflict'].includes(r.status))
+    .sort((a,b)=>Number(b.id)-Number(a.id))[0];
+  return row ? 'CHỜ ĐỒNG BỘ' : '';
 }
 async function shipnoteAfterHold(args) {
   return shipPosOrderWriteLock(args.shopId, args.orderId, async () => {
@@ -20323,14 +19735,11 @@ async function shipShipnoteRetryOrder(orderId) {
   /* v34: đối chiếu nền đích danh cho clear_pending (POS đã ghi, đọc lại chậm) — kiểm chứng/ghi lại ghi chú, không hồi sinh claim. */
   return shipHistBestEffort('thử lại ghi đè Đã hủy giữ đích danh đơn', async () => {
     await shipHistEnsureReady();
-    const rows = (await dbQuery(
-      `SELECT * FROM ship_order_history
-        WHERE pos_order_id = $1 AND unclaimed_at <> ''
-          AND (pos_shipnote_status IN ('clear_pending', 'clear_failed')
-               OR (unclaimed_date = $2 AND pos_shipnote_status IN ('cleared', '', 'ok', 'pending', 'failed')
-                   AND COALESCE(pos_shipnote_error, '') NOT LIKE '%v67-verified%'))
-        ORDER BY unclaimed_at DESC, id DESC LIMIT 5`,
-      [Number(orderId), todayKey()])).rows;
+    const rows = shipLocal119.history.filter(r => Number(r.pos_order_id) === Number(orderId) && r.unclaimed_at
+      && (['clear_pending','clear_failed'].includes(String(r.pos_shipnote_status || ''))
+        || (r.unclaimed_date === todayKey() && ['cleared','','ok','pending','failed'].includes(String(r.pos_shipnote_status || ''))
+          && !String(r.pos_shipnote_error || '').includes('v67-verified'))))
+      .sort((a,b)=>String(b.unclaimed_at).localeCompare(String(a.unclaimed_at)) || Number(b.id)-Number(a.id)).slice(0,5);
     let done = 0;
     for (const r of rows) {
       const shopId0 = Number(r.shop_id) || POS_SHOP_VITOT, orderId0 = Number(r.pos_order_id);
@@ -20340,10 +19749,9 @@ async function shipShipnoteRetryOrder(orderId) {
         continue;
       }
       if (cur0) await shipClaimDeleteOne(shopId0, orderId0).catch(() => {});
-      const newer = (await dbQuery(
-        `SELECT MAX(claimed_at) AS mc FROM ship_order_history WHERE shop_id = $1 AND pos_order_id = $2 AND claimed_at > $3`,
-        [shopId0, orderId0, String(r.unclaimed_at || '')])).rows[0];
-      if (newer && newer.mc) {
+      const newer = shipLocal119.history.some(x => Number(x.shop_id) === shopId0
+        && Number(x.pos_order_id) === orderId0 && String(x.claimed_at || '') > String(r.unclaimed_at || ''));
+      if (newer) {
         await shipHistSetShipnoteResult({ rowId: r.id, shopId: shopId0, orderId: orderId0, shipId: r.ship_id, shipName: r.ship_name, status: 'cleared', error: '[v67-verified] đã giữ lại sau hủy' });
         continue;
       }
@@ -20368,27 +19776,26 @@ async function shipShipnoteRetryScanOnce(rawByOrderId, opts) {
     ])];
     if (!mappedIds.length) return null;
     const claims = shipPosClaims();
-    const idPh = mappedIds.map((_, i) => '$' + (i + 1)).join(', ');
     /* v58: clear_pending/clear_failed ưu tiên tuyệt đối và không
        lọc theo seed/staff active (Ship mới/ID đổi vẫn phải xóa);
        trước đây LIMIT 30 + id ASC làm job hủy giữ mới bị hàng
        pending/ok cũ chặn, nhất là khi lịch nền chung đang tắt. */
-    const rows = (await dbQuery(
-      `SELECT * FROM ship_order_history
-        WHERE (unclaimed_at <> '' AND pos_shipnote_status IN ('clear_pending', 'clear_failed'))
-           OR (unclaimed_at <> '' AND unclaimed_date = $${mappedIds.length + 1}
-               AND pos_shipnote_status IN ('cleared', '', 'ok', 'pending', 'failed')
-               AND COALESCE(pos_shipnote_error, '') NOT LIKE '%v67-verified%')
-           OR (ship_id IN (${idPh})
-          AND unclaimed_at = '' AND ((ended_at = '' AND pos_shipnote_status IN ('pending', 'failed', '', 'ok'))
-            OR (ended_at <> '' AND pos_shipnote_status IN ('pending', 'failed'))))
-        ORDER BY (CASE WHEN pos_order_id = $${mappedIds.length + 2} THEN -1
-                       WHEN pos_shipnote_status IN ('clear_pending','clear_failed') THEN 0
-                       WHEN unclaimed_at <> '' THEN 1
-                       WHEN pos_shipnote_status = 'ok' THEN 2 ELSE 1 END),
-                 CASE WHEN unclaimed_at <> '' THEN COALESCE(NULLIF(unclaimed_at,''), pos_shipnote_at) END DESC,
-                 COALESCE(NULLIF(pos_shipnote_at,''), unclaimed_at, claimed_at) ASC, id ASC LIMIT 30`,
-      [...mappedIds, todayKey(), Number(opts && opts.priorityOrderId) || 0])).rows;
+    const today119 = todayKey();
+    const rows = shipLocal119.history.filter(r => {
+      const st = String(r.pos_shipnote_status || '');
+      return (r.unclaimed_at && ['clear_pending','clear_failed'].includes(st))
+        || (r.unclaimed_at && r.unclaimed_date === today119
+            && ['cleared','','ok','pending','failed'].includes(st)
+            && !String(r.pos_shipnote_error || '').includes('v67-verified'))
+        || (mappedIds.includes(String(r.ship_id)) && !r.unclaimed_at
+            && ((!r.ended_at && ['pending','failed','','ok'].includes(st))
+              || (r.ended_at && ['pending','failed'].includes(st))));
+    }).sort((a,b) => {
+      const rank = r => Number(r.pos_order_id) === (Number(opts && opts.priorityOrderId) || 0) ? -1
+        : ['clear_pending','clear_failed'].includes(String(r.pos_shipnote_status || '')) ? 0
+        : r.unclaimed_at ? 1 : String(r.pos_shipnote_status || '') === 'ok' ? 2 : 1;
+      return rank(a) - rank(b) || Number(a.id) - Number(b.id);
+    }).slice(0,30);
     /* v65: clear/heal MỚI NHẤT trước (đơn vừa hủy giữ không bị
        hàng clear_failed/heal cũ + trần heal 5 chặn); pending ghi
        thường vẫn cũ trước. priorityOrderId = đơn vừa hủy giữ
@@ -20420,10 +19827,9 @@ async function shipShipnoteRetryScanOnce(rawByOrderId, opts) {
         }
         if (cur0) await shipClaimDeleteOne(shopId0, orderId0).catch(() => {});
         if (isHeal) {
-          const newer = (await dbQuery(
-            `SELECT MAX(claimed_at) AS mc FROM ship_order_history WHERE shop_id = $1 AND pos_order_id = $2 AND claimed_at > $3`,
-            [shopId0, orderId0, String(r.unclaimed_at || '')])).rows[0];
-          if (newer && newer.mc) { /* đã giữ lại sau hủy: note thuộc lượt mới */
+          const newer = shipLocal119.history.some(x => Number(x.shop_id) === shopId0
+            && Number(x.pos_order_id) === orderId0 && String(x.claimed_at || '') > String(r.unclaimed_at || ''));
+          if (newer) { /* đã giữ lại sau hủy: note thuộc lượt mới */
             await shipHistSetShipnoteResult({ rowId: r.id, shopId: shopId0, orderId: orderId0, shipId: r.ship_id, shipName: r.ship_name, status: 'cleared', error: '[v67-verified] đã giữ lại sau hủy' });
             continue;
           }
@@ -20504,15 +19910,11 @@ async function shipHistSetFeeFillResult({ rowId, shopId, orderId, shipId, status
     await shipHistEnsureReady();
     let row = null;
     if (rowId) {
-      const res = await dbQuery('SELECT * FROM ship_order_history WHERE id = $1', [Number(rowId)]);
-      row = res.rows[0] || null;
+      row = shipHistById119(rowId);
     }
     if (!row) row = await shipHistActiveRow(shopId, orderId, shipId);
     if (!row) {
-      const res = await dbQuery(
-        `SELECT * FROM ship_order_history WHERE shop_id = $1 AND pos_order_id = $2 AND ship_id = $3 ORDER BY id DESC LIMIT 1`,
-        [Number(shopId) || 0, Number(orderId), String(shipId || '')]);
-      row = res.rows[0] || null;
+      row = shipHistLatest119(shopId, orderId, shipId);
     }
     if (!row) return null;
     const patch = {
@@ -20727,7 +20129,6 @@ function shipReceivedLedgerBackground100(args) {
   return job.promise;
 }
 async function shipExistingOutcomeFast100(shopId, orderId) {
-  if (!dbConfigured('ship') || emergencyActive('ship')) return null;
   try { return await shipHistExistingOutcomeRow(shopId, orderId, '', ''); }
   catch { return null; } /* v100 không ensure/backfill trên đường bấm */
 }
@@ -20763,17 +20164,14 @@ async function shipFeeFillRetryScan(rawByOrderId) {
     await shipHistEnsureReady();
     const today = todayKey();
     const yday = new Date(Date.parse(today + 'T12:00:00Z') - 86400000).toISOString().slice(0, 10);
-    const rows = (await dbQuery(
-      `SELECT * FROM ship_order_history
-        WHERE unclaimed_at = ''
-          AND COALESCE(pos_queue_status, '') NOT IN ('pending', 'conflict')
-          AND pos_status IN ($3, $4)
-          AND (ship_confirmed_date IN ($1, $2) OR ended_date IN ($1, $2))
-          AND (pos_feefill_status IN ('', 'failed')
-            OR (pos_feefill_status = 'skipped' AND COALESCE(partner_fee, 0) = 0)
-            OR (COALESCE(partner_fee, 0) = 0 AND COALESCE(shipping_fee, 0) > 0))
-        ORDER BY id ASC LIMIT 60`,
-      [today, yday, POS_ST_RECEIVED, POS_ST_PAID])).rows;
+    const rows = shipLocal119.history.filter(r => !r.unclaimed_at
+      && !['pending','conflict'].includes(String(r.pos_queue_status || ''))
+      && [POS_ST_RECEIVED, POS_ST_PAID].includes(Number(r.pos_status))
+      && ([today,yday].includes(r.ship_confirmed_date) || [today,yday].includes(r.ended_date))
+      && (['','failed'].includes(String(r.pos_feefill_status || ''))
+        || (r.pos_feefill_status === 'skipped' && !(Number(r.partner_fee) > 0))
+        || (!(Number(r.partner_fee) > 0) && Number(r.shipping_fee) > 0)))
+      .sort((a,b)=>Number(a.id)-Number(b.id)).slice(0,60);
     let done = 0;
     for (const r of rows) {
       const shopId = Number(r.shop_id) || POS_SHOP_VITOT, orderId = Number(r.pos_order_id);
@@ -20812,44 +20210,20 @@ async function shipFeeFillRetryScan(rawByOrderId) {
    đồng bộ. */
 async function shipHistApplyStatsRows(rows) {
   if (!rows || !rows.length) return null;
-  return shipHistBestEffort('cập nhật từ đồng bộ POS', async () => {
-    await shipHistEnsureReady();
-    /* .24 (Việc 2 — tối ưu hiệu năng): gom N lượt UPDATE từng dòng
-       thành BATCH UPDATE ... FROM (VALUES ...) theo lô 200 dòng —
-       ngữ nghĩa giữ nguyên tuyệt đối so với vòng lặp cũ: COALESCE
-       không ghi đè bằng null, pos_status_name chỉ thay khi có nhãn
-       mới, updated_at = now() cho mọi dòng khớp shop/đơn.
-       .41: cột cod KHÔNG còn ghi ở đây — cod chuyển hẳn sang cơ chế
-       làm mới có phạm vi ngày của shipHistRefreshCodFromStats (đơn
-       đang giữ + đơn kết thúc hôm nay; đơn ngày cũ không đụng). */
-    const CHUNK = 200;
-    for (let i = 0; i < rows.length; i += CHUNK) {
-      const part = rows.slice(i, i + CHUNK);
-      const params = [];
-      const tuples = part.map(r => {
-        const b = params.length;
-        params.push(Number(r.shopId) || 0, Number(r.posOrderId), shipHistNum(r.shippingFee), shipHistNum(r.partnerFee),
-          (r.status === null || r.status === undefined) ? null : Number(r.status),
-          POS_STATUS_LABELS[Number(r.status)] || '');
-        return `($${b + 1}::bigint, $${b + 2}::bigint, $${b + 3}::numeric, $${b + 4}::numeric, $${b + 5}::int, $${b + 6}::text)`;
-      });
-      await dbQuery(
-        `UPDATE ship_order_history SET
-           shipping_fee = COALESCE(v.shipping_fee, ship_order_history.shipping_fee), partner_fee = CASE WHEN v.partner_fee IS NULL OR (v.partner_fee = 0 AND COALESCE(ship_order_history.partner_fee, 0) > 0) THEN ship_order_history.partner_fee ELSE v.partner_fee END,
-           pos_status = CASE WHEN ship_order_history.pos_queue_status IN ('pending', 'conflict') THEN ship_order_history.pos_status ELSE COALESCE(v.pos_status, ship_order_history.pos_status) END,
-           pos_status_name = CASE WHEN ship_order_history.pos_queue_status IN ('pending', 'conflict') THEN ship_order_history.pos_status_name WHEN v.pos_status_name <> '' THEN v.pos_status_name ELSE ship_order_history.pos_status_name END,
-           updated_at = now()
-         FROM (VALUES ${tuples.join(', ')}) AS v(shop_id, pos_order_id, shipping_fee, partner_fee, pos_status, pos_status_name)
-         WHERE ship_order_history.shop_id = v.shop_id AND ship_order_history.pos_order_id = v.pos_order_id
-           AND (COALESCE(v.shipping_fee, ship_order_history.shipping_fee) IS DISTINCT FROM ship_order_history.shipping_fee
-             OR (CASE WHEN v.partner_fee IS NULL OR (v.partner_fee = 0 AND COALESCE(ship_order_history.partner_fee, 0) > 0) THEN ship_order_history.partner_fee ELSE v.partner_fee END) IS DISTINCT FROM ship_order_history.partner_fee
-             OR (COALESCE(ship_order_history.pos_queue_status, '') NOT IN ('pending', 'conflict')
-                 AND (COALESCE(v.pos_status, ship_order_history.pos_status) IS DISTINCT FROM ship_order_history.pos_status
-                   OR (CASE WHEN v.pos_status_name <> '' THEN v.pos_status_name ELSE ship_order_history.pos_status_name END) IS DISTINCT FROM ship_order_history.pos_status_name)))`,
-        params);
+  for (const v of rows) {
+    for (const r of shipLocal119.history) {
+      if (Number(r.shop_id) !== (Number(v.shopId) || 0) || Number(r.pos_order_id) !== Number(v.posOrderId)) continue;
+      const sf = shipHistNum(v.shippingFee), pf = shipHistNum(v.partnerFee);
+      if (sf !== null) r.shipping_fee = sf;
+      if (!(pf === null || (pf === 0 && Number(r.partner_fee) > 0))) r.partner_fee = pf;
+      if (!['pending','conflict'].includes(String(r.pos_queue_status || '')) && v.status != null) {
+        r.pos_status = Number(v.status);
+        r.pos_status_name = POS_STATUS_LABELS[Number(v.status)] || r.pos_status_name || '';
+      }
+      r.updated_at = new Date().toISOString();
     }
-    return true;
-  });
+  }
+  return true;
 }
 /* ---- .41 (June chốt 15:47–15:54 07/12/2026 — đặc tả
    dac-ta-v41-cap-nhat-cod-tu-dong-2026-12-07.md): COD TỰ CẬP NHẬT
@@ -20876,51 +20250,21 @@ async function shipHistApplyStatsRows(rows) {
    vandonEffectiveFee (.34) như cũ. ---- */
 async function shipHistRefreshCodFromStats(rows) {
   if (!rows || !rows.length) return null;
-  return shipHistBestEffort('làm mới COD từ đồng bộ POS (.41)', async () => {
-    await shipHistEnsureReady();
-    /* Một đơn xuất hiện nhiều lần trong lượt kéo → lấy cod của
-       dòng SAU CÙNG (mới nhất trong lượt). */
-    const latest = new Map();
-    for (const r of rows) {
-      const cod = shipHistNum(r.cod);
-      if (cod === null) continue;
-      latest.set(`${Number(r.shopId) || 0}:${Number(r.posOrderId)}`, { shopId: Number(r.shopId) || 0, orderId: Number(r.posOrderId), cod });
-    }
-    if (!latest.size) return 0;
-    const list = [...latest.values()];
-    const today = todayKey(), stamp = nowText();
-    const CHUNK = 200;
-    let updated = 0;
-    for (let i = 0; i < list.length; i += CHUNK) {
-      const part = list.slice(i, i + CHUNK);
-      const params = [today, stamp];
-      const tuples = part.map(r => {
-        const b = params.length;
-        params.push(r.shopId, r.orderId, r.cod);
-        return `($${b + 1}::bigint, $${b + 2}::bigint, $${b + 3}::numeric)`;
-      });
-      const res = await dbQuery(
-        `UPDATE ship_order_history SET
-           cod = v.cod,
-           cod_refreshed_at = $2,
-           cod_paid_flag = CASE
-             WHEN v.cod > 0 THEN 0
-             WHEN v.cod = 0 AND COALESCE(ship_order_history.cod, 0) > 0 THEN 1
-             ELSE ship_order_history.cod_paid_flag END,
-           updated_at = now()
-         FROM (VALUES ${tuples.join(', ')}) AS v(shop_id, pos_order_id, cod)
-         WHERE ship_order_history.shop_id = v.shop_id AND ship_order_history.pos_order_id = v.pos_order_id
-           AND ship_order_history.unclaimed_at = ''
-           AND ( (ship_order_history.ship_confirmed_at = '' AND ship_order_history.ended_at = '')
-                 OR ship_order_history.ship_confirmed_date = $1
-                 OR ship_order_history.ended_date = $1 )
-           AND ( ship_order_history.cod IS NULL OR ship_order_history.cod <> v.cod
-                 OR (v.cod > 0 AND ship_order_history.cod_paid_flag = 1) )`,
-        params);
-      updated += res.rowCount || 0;
-    }
-    return updated;
-  });
+  const latest = new Map();
+  for (const r of rows) {
+    const cod = shipHistNum(r.cod); if (cod === null) continue;
+    latest.set((Number(r.shopId) || 0) + ':' + Number(r.posOrderId), cod);
+  }
+  const today = todayKey(); let updated = 0;
+  for (const r of shipLocal119.history) {
+    const cod = latest.get(Number(r.shop_id) + ':' + Number(r.pos_order_id));
+    if (cod === undefined || r.unclaimed_at) continue;
+    if (!((!r.ship_confirmed_at && !r.ended_at) || r.ship_confirmed_date === today || r.ended_date === today)) continue;
+    if (r.cod != null && Number(r.cod) === cod && !(cod > 0 && Number(r.cod_paid_flag) === 1)) continue;
+    r.cod_paid_flag = cod > 0 ? 0 : (cod === 0 && Number(r.cod) > 0 ? 1 : r.cod_paid_flag);
+    r.cod = cod; r.cod_refreshed_at = nowText(); r.updated_at = new Date().toISOString(); updated++;
+  }
+  return updated;
 }
 /* .19 (June chốt 06/12/2026): phân loại THẤT BẠI theo trạng thái POS
    HIỆN TẠI của đơn — pos_status thuộc {5 Hoàn toàn bộ, 6 Đã hủy, 7 Đã
@@ -21120,24 +20464,14 @@ function shipHistRange(url) {
    trạng thái/kết quả/khử trùng, giữ nguyên số liệu hiển thị. */
 const SHIP_HIST_PUB_COLS = 'id, shop_id, pos_order_id, ship_id, ship_name, customer_name, customer_phone, address, sale_creator_name, tracking_code, claimed_at, claimed_date, hold_from_status, picked_at, picked_date, claim_method, proof_photo_id, proof_file_id, proof_at, proof_date, assigned_by_id, assigned_by_name, ship_confirmed_at, ship_confirmed_date, vandon_confirmed_at, vandon_confirmed_date, vandon_confirmed_by_id, vandon_confirmed_by_name, pos_note_recorded_at, pos_note_recorded_date, pos_note_recorded_by_id, pos_note_recorded_by_name, pos_dvvc_status, pos_dvvc_at, pos_dvvc_error, pos_shipnote_status, pos_shipnote_at, pos_shipnote_error, pos_shipnote_line, pos_queue_status, pos_queue_outcome_status, pos_queue_at, pos_queue_done_at, pos_queue_conflict_reason, unclaimed_at, unclaimed_date, unclaimed_by_name, ended_at, ended_date, end_reason, pos_status, pos_status_name, cod, shipping_fee, partner_fee, cod_paid_flag, cod_refreshed_at, pos_feefill_status, pos_feefill_at, pos_feefill_error, source, claim_geo, confirm_geo, end_geo';
 async function shipHistRowsInRange(from, to) {
-  await shipHistEnsureReady();
-  /* v2.201226.8: Giám sát Ship đếm Đang giữ gồm lượt giữ từ
-     trước kỳ (vandonRowsForRange) nhưng chi tiết lấy từ đây chỉ
-     có sự kiện trong kỳ -> số 14 mà chi tiết trống. Kéo thêm
-     mọi dòng đang giữ hoạt động, khớp nguồn đếm. */
-  const rows = (await dbQuery(
-    `SELECT ${SHIP_HIST_PUB_COLS} FROM ship_order_history
-      WHERE (claimed_date >= $1 AND claimed_date <= $2)
-         OR (ship_confirmed_date >= $1 AND ship_confirmed_date <= $2)
-         OR (vandon_confirmed_date >= $1 AND vandon_confirmed_date <= $2)
-         OR (unclaimed_date >= $1 AND unclaimed_date <= $2)
-         OR (ended_date >= $1 AND ended_date <= $2)
-         OR (claimed_at <> '' AND claimed_date <= $2
-             AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = '')`,
-    [from, to])).rows;
-  const latest = r => [r.claimed_at, r.ship_confirmed_at, r.vandon_confirmed_at, r.unclaimed_at, r.ended_at].map(x => String(x || '')).sort().pop() || '';
-  rows.sort((a, b) => latest(b).localeCompare(latest(a)) || Number(b.id) - Number(a.id));
-  return shipHistMergeDupRows(rows); /* v176 */
+  shipLocal119Prune();
+  const inRange = d => d && d >= from && d <= to;
+  const rows = shipLocal119.history.filter(r => inRange(r.claimed_date) || inRange(r.ship_confirmed_date)
+    || inRange(r.vandon_confirmed_date) || inRange(r.unclaimed_date) || inRange(r.ended_date)
+    || (r.claimed_at && r.claimed_date <= to && !r.ship_confirmed_at && !r.unclaimed_at && !r.ended_at));
+  const latest = r => [r.claimed_at, r.ship_confirmed_at, r.vandon_confirmed_at, r.unclaimed_at, r.ended_at].map(x=>String(x||'')).sort().pop() || '';
+  rows.sort((a,b)=>latest(b).localeCompare(latest(a)) || Number(b.id)-Number(a.id));
+  return shipHistMergeDupRows(rows);
 }
 let shipHistShipsCache = { at: 0, list: null, flight: null };
 async function shipHistShipsList() {
@@ -21153,17 +20487,11 @@ async function shipHistShipsList() {
 }
 async function shipHistShipsListNow() {
   const byId = new Map();
-  for (const s of state.staff || []) {
-    if (s.active && s.dept === 'ship') byId.set(s.id, { id: s.id, name: s.name });
-  }
-  if (dbConfigured('ship')) {
-    await shipHistEnsureReady();
-    const rows = (await dbQuery(`SELECT DISTINCT ship_id, ship_name FROM ship_order_history WHERE ship_id <> ''`)).rows;
-    for (const r of rows) if (!byId.has(r.ship_id)) byId.set(r.ship_id, { id: String(r.ship_id), name: String(r.ship_name || r.ship_id) });
-  }
-  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+  for (const s of state.staff || []) if (s.active && s.dept === 'ship') byId.set(s.id, { id: s.id, name: s.name });
+  for (const r of shipLocal119.history) if (r.ship_id && !byId.has(r.ship_id))
+    byId.set(r.ship_id, { id: String(r.ship_id), name: String(r.ship_name || r.ship_id) });
+  return [...byId.values()].sort((a,b)=>a.name.localeCompare(b.name,'vi'));
 }
-
 /* ---- .33 (June chốt 19:45–19:51 06/12/2026 — đặc tả
    dac-ta-v33-tab-van-don-duy-nhat-2026-12-06.md): TAB VẬN ĐƠN DUY
    NHẤT — tổng hợp GIÁM SÁT SHIP từ chính sổ ship_order_history,
@@ -21286,21 +20614,7 @@ async function vandonRowsForRange(from, to, opts) {
   return flight;
 }
 async function vandonRowsForRangeNow(from, to, opts) {
-  await shipHistEnsureReady();
-  /* v184: tổng quan chỉ lấy cột cần cho aggregate/lọc/ẩn test,
-     không SELECT * (geo/ảnh/ghi chú dài) qua Neon mỗi lượt mở. */
-  const cols = opts && opts.overview
-    ? 'id, shop_id, pos_order_id, ship_id, ship_name, claimed_at, claimed_date, picked_at, proof_at, ship_confirmed_at, ship_confirmed_date, ended_at, ended_date, unclaimed_at, unclaimed_date, vandon_confirmed_at, pos_status, cod, shipping_fee, partner_fee, source, claim_method, pos_shipnote_status, pos_shipnote_line, tracking_code, customer_name, customer_phone, address, end_reason'
-    : SHIP_HIST_PUB_COLS; /* v62 chi tiết/xuất cũng chỉ cột payload */
-  return (await dbQuery(
-    `SELECT ${cols} FROM ship_order_history
-      WHERE (claimed_date >= $1 AND claimed_date <= $2)
-         OR (ship_confirmed_date >= $1 AND ship_confirmed_date <= $2)
-         OR (ended_date >= $1 AND ended_date <= $2)
-         OR (unclaimed_date >= $1 AND unclaimed_date <= $2)
-         OR (claimed_at <> '' AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = '')
-         OR (claimed_date <= $2 AND (ended_date = '' OR ended_date > $2) AND (unclaimed_date = '' OR unclaimed_date > $2) AND (ship_confirmed_date = '' OR ship_confirmed_date > $2))`,
-    [from, to])).rows;
+  return shipHistRowsInRange(from, to);
 }
 function vandonZeroBucket(shipId, shipName) {
   return {
@@ -21413,83 +20727,71 @@ function shipTestDeleteAtDate(v,date) {
   return isoToBkkDateKey(t)===date || t.includes(date) || t.includes(shipTestDeleteDateText(date));
 }
 async function shipTestDeleteCollect(q, ship, date) {
-  const exists=async t=>!!(await q('SELECT to_regclass($1) AS r',[t])).rows[0].r;
-  const out={shipId:String(ship.id),shipName:ship.name,date,orderIds:[],counts:{},ids:{},fileIds:[],pendingPosQueue:0};
-  const addOrders=rows=>{ for(const r of rows){ const id=Number(r.pos_order_id); if(id>0&&!out.orderIds.includes(id))out.orderIds.push(id); } };
-  const collect=async(key,table,sql,params,filter)=>{
-    out.ids[key]=[]; out.counts[key]=0;
-    if(!(await exists(table)))return [];
-    let rows=(await q(sql,params)).rows;
-    if(filter)rows=rows.filter(filter);
-    out.ids[key]=rows.map(r=>r.id!=null?String(r.id):`${r.shop_id||0}:${r.pos_order_id}`);
-    out.counts[key]=rows.length; addOrders(rows); return rows;
+  const out = { shipId: String(ship.id), shipName: ship.name, date, orderIds: [], counts: {}, ids: {}, fileIds: [], pendingPosQueue: 0 };
+  const add = (key, rows, idOf) => {
+    out.ids[key] = rows.map(idOf); out.counts[key] = rows.length;
+    for (const r of rows) { const id = Number(r.pos_order_id ?? r.orderId); if (id > 0 && !out.orderIds.includes(id)) out.orderIds.push(id); }
+    return rows;
   };
-  const hist=await collect('history','ship_order_history',
-    'SELECT id,shop_id,pos_order_id,proof_file_id,pos_queue_status FROM ship_order_history WHERE ship_id=$1 AND claimed_date=$2 ORDER BY id',
-    [String(ship.id),date]);
-  out.pendingPosQueue=hist.filter(r=>['pending','conflict'].includes(String(r.pos_queue_status||''))).length;
-  for(const r of hist)if(r.proof_file_id&&!out.fileIds.includes(String(r.proof_file_id)))out.fileIds.push(String(r.proof_file_id));
-  const claims=await collect('claims','ship_claims',
-    'SELECT shop_id,pos_order_id,claimed_at,proof_file_id FROM ship_claims WHERE ship_id=$1 ORDER BY shop_id,pos_order_id',
-    [String(ship.id)],r=>shipTestDeleteAtDate(r.claimed_at,date));
-  for(const r of claims)if(r.proof_file_id&&!out.fileIds.includes(String(r.proof_file_id)))out.fileIds.push(String(r.proof_file_id));
-  const deliveries=await collect('deliveries','ship_deliveries',
-    'SELECT id,shop_id,pos_order_id,delivered_at,photo_file_id FROM ship_deliveries WHERE ship_id=$1 ORDER BY id',
-    [String(ship.id)],r=>shipTestDeleteAtDate(r.delivered_at,date));
-  for(const r of deliveries)if(r.photo_file_id&&!out.fileIds.includes(String(r.photo_file_id)))out.fileIds.push(String(r.photo_file_id));
-  await collect('routes','ship_routes',
-    'SELECT pos_order_id FROM ship_routes WHERE ship_name=$1 ORDER BY position',[ship.name],
-    r=>out.orderIds.includes(Number(r.pos_order_id)));
-  await collect('stats','ship_stats_orders',
-    'SELECT pos_order_id FROM ship_stats_orders WHERE claimed_ship_id=$1 AND stat_date=$2 ORDER BY pos_order_id',
-    [String(ship.id),date]);
-  const start=Date.parse(date+'T00:00:00+07:00'), end=start+86400000;
-  const bills=await collect('billPhotos','ship_bill_photos',
-    'SELECT id,shop_id,pos_order_id,file_id FROM ship_bill_photos WHERE ship_id=$1 AND created_ms>=$2 AND created_ms<$3 ORDER BY id',
-    [String(ship.id),start,end]);
-  for(const r of bills)if(r.file_id&&!out.fileIds.includes(String(r.file_id)))out.fileIds.push(String(r.file_id));
-  await collect('codDeposits','ship_cod_deposits',
-    'SELECT ship_id AS id FROM ship_cod_deposits WHERE ship_id=$1 AND deposit_date=$2',[String(ship.id),date]);
-  await collect('emergencyShip','emergency_ship_ledger',
-    'SELECT id,pos_order_id,at_text FROM emergency_ship_ledger WHERE ship_id=$1 ORDER BY id',[String(ship.id)],
-    r=>shipTestDeleteAtDate(r.at_text,date));
-  await collect('emergency','emergency_ledger',
-    "SELECT id,object_id,at_text,payload FROM emergency_ledger WHERE dept='ship' ORDER BY id",[],
-    r=>shipTestDeleteAtDate(r.at_text,date)&&String((r.payload&&r.payload.shipId)||'')===String(ship.id));
-  await collect('orderSteps','order_steps',
-    'SELECT id,pos_order_id,at_text FROM order_steps WHERE ship_name=$1 ORDER BY id',[ship.name],
-    r=>shipTestDeleteAtDate(r.at_text,date)&&out.orderIds.includes(Number(r.pos_order_id)));
+  const hist = add('history', shipLocal119.history.filter(r =>
+    String(r.ship_id) === String(ship.id) && r.claimed_date === date), r => String(r.id));
+  out.pendingPosQueue = hist.filter(r => ['pending','conflict'].includes(String(r.pos_queue_status || ''))).length;
+  const claims = add('claims', Object.values(shipPosClaims()).filter(c =>
+    String(c.shipId) === String(ship.id) && shipTestDeleteAtDate(c.at, date)),
+    c => (Number(c.shopId) || 0) + ':' + Number(c.orderId));
+  const deliveries = add('deliveries', shipLocal119.deliveries.filter(d =>
+    String(d.shipId) === String(ship.id) && shipTestDeleteAtDate(d.at, date)),
+    d => String(d.id ?? ((Number(d.shopId)||0) + ':' + Number(d.orderId))));
+  add('routes', [], r => String(r.pos_order_id));
+  add('stats', [...shipLocal119.stats.values()].filter(r =>
+    String(r.claimed_ship_id) === String(ship.id) && r.stat_date === date),
+    r => (Number(r.shop_id)||0) + ':' + r.pos_order_id);
+  const start = Date.parse(date + 'T00:00:00+07:00'), end = start + 86400000;
+  const bills = add('billPhotos', shipLocal119.billPhotos.filter(r =>
+    String(r.ship_id) === String(ship.id) && Number(r.created_ms) >= start && Number(r.created_ms) < end),
+    r => String(r.id));
+  add('codDeposits', shipLocal119.deposits.filter(r =>
+    String(r.shipId) === String(ship.id) && r.date === date), r => String(r.shipId));
+  add('emergencyShip', [], r => String(r.id));
+  add('emergency', [], r => String(r.id));
+  add('orderSteps', [], r => String(r.id));
+  for (const r of [...hist, ...claims, ...deliveries, ...bills]) {
+    const f = r.proof_file_id || r.proofFileId || r.photo_file_id || r.file_id;
+    if (f && !out.fileIds.includes(String(f))) out.fileIds.push(String(f));
+  }
   out.orderIds.sort((a,b)=>a-b);
-  out.total=Object.values(out.counts).reduce((a,b)=>a+b,0);
-  out.fingerprint=crypto.createHash('sha256').update(JSON.stringify({shipId:out.shipId,date,ids:out.ids,fileIds:out.fileIds})).digest('hex');
+  out.total = Object.values(out.counts).reduce((a,b)=>a+b,0);
+  out.fingerprint = crypto.createHash('sha256')
+    .update(JSON.stringify({ shipId: out.shipId, date, ids: out.ids, fileIds: out.fileIds })).digest('hex');
   return out;
 }
 function shipTestDeletePublic(x) {
   return {shipId:x.shipId,shipName:x.shipName,date:x.date,orderIds:x.orderIds,counts:x.counts,
     total:x.total,pendingPosQueue:x.pendingPosQueue,photoFiles:x.fileIds.length,fingerprint:x.fingerprint};
 }
-async function shipTestDeleteExecute(ship,date,fingerprint) {
-  await dbEnsureShipSchema(); await dbEnsureShipStatsSchema(); await dbEnsureShipHistorySchema(); await dbEnsureShipBillSchema();
-  try{await shipCodDepositEnsureSchema();}catch{}
-  const plan=await dbTxDept('ship',async client=>{
-    const q=(t,p)=>client.query(t,p);
-    const x=await shipTestDeleteCollect(q,ship,date);
-    if(x.fingerprint!==fingerprint){const e=new Error('Danh sách dữ liệu test đã thay đổi — xem lại danh sách rồi xác nhận lại.');e.status=409;throw e;}
-    const del=async(table,key,sql,params)=>{ if(x.ids[key]&&x.ids[key].length)await q(sql,params); };
-    await del('order_steps','orderSteps','DELETE FROM order_steps WHERE id=ANY($1::bigint[])',[x.ids.orderSteps.map(Number)]);
-    await del('emergency_ledger','emergency','DELETE FROM emergency_ledger WHERE id=ANY($1::text[])',[x.ids.emergency]);
-    await del('emergency_ship_ledger','emergencyShip','DELETE FROM emergency_ship_ledger WHERE id=ANY($1::text[])',[x.ids.emergencyShip]);
-    await del('ship_cod_deposits','codDeposits','DELETE FROM ship_cod_deposits WHERE ship_id=$1 AND deposit_date=$2',[String(ship.id),date]);
-    await del('ship_bill_photos','billPhotos','DELETE FROM ship_bill_photos WHERE id=ANY($1::bigint[])',[x.ids.billPhotos.map(Number)]);
-    /* Thống kê là bản sao POS: xóa dòng test, đồng bộ POS sau sẽ dựng
-       lại từ POS mà không còn gắn ship test vì lịch sử đã xóa. */
-    await del('ship_stats_orders','stats','DELETE FROM ship_stats_orders WHERE pos_order_id=ANY($1::text[]) AND claimed_ship_id=$2 AND stat_date=$3',[x.ids.stats.map(v=>String(v).split(':').pop()),String(ship.id),date]);
-    await del('ship_routes','routes','DELETE FROM ship_routes WHERE ship_name=$1 AND pos_order_id=ANY($2::text[])',[ship.name,x.orderIds.map(String)]);
-    await del('ship_deliveries','deliveries','DELETE FROM ship_deliveries WHERE id=ANY($1::bigint[])',[x.ids.deliveries.map(Number)]);
-    for(const key of x.ids.claims){const [shopId,orderId]=key.split(':').map(Number);await q('DELETE FROM ship_claims WHERE shop_id=$1 AND pos_order_id=$2 AND ship_id=$3',[shopId,orderId,String(ship.id)]);}
-    await del('ship_order_history','history','DELETE FROM ship_order_history WHERE id=ANY($1::bigint[]) AND ship_id=$2 AND claimed_date=$3',[x.ids.history.map(Number),String(ship.id),date]);
-    return x;
-  });
+async function shipTestDeleteExecute(ship, date, fingerprint) {
+  const x = await shipTestDeleteCollect(null, ship, date);
+  if (x.fingerprint !== fingerprint) {
+    const e = new Error('Danh sách dữ liệu test đã thay đổi — xem lại danh sách rồi xác nhận lại.');
+    e.status = 409; throw e;
+  }
+  const histIds = new Set(x.ids.history.map(Number));
+  shipLocal119.history = shipLocal119.history.filter(r => !histIds.has(Number(r.id)));
+  const claims = shipPosClaims();
+  for (const key of x.ids.claims) {
+    const [shopId, orderId] = key.split(':').map(Number);
+    delete claims[shipPosClaimKey(shopId, orderId)];
+  }
+  await shipPosClaimsSave(claims);
+  const delIds = new Set(x.ids.deliveries);
+  shipLocal119.deliveries = shipLocal119.deliveries.filter(d =>
+    !delIds.has(String(d.id ?? ((Number(d.shopId)||0) + ':' + Number(d.orderId)))));
+  for (const key of x.ids.stats) shipLocal119.stats.delete(String(key).split(':').pop());
+  const billIds = new Set(x.ids.billPhotos.map(Number));
+  shipLocal119.billPhotos = shipLocal119.billPhotos.filter(r => !billIds.has(Number(r.id)));
+  shipLocal119.deposits = shipLocal119.deposits.filter(r =>
+    !(String(r.shipId) === String(ship.id) && r.date === date));
+  const plan = x;
   /* Gương RAM + settings cầu tạm: lọc đúng ship/ngày/đơn đích. */
   try{await loadShipPgMirrors();}catch{}
   const hidden=shipTestHiddenList().filter(x=>!(String(x.shipId)===String(ship.id)&&String(x.date)===date));
@@ -21615,69 +20917,19 @@ function shipHistReconciled101(r) {
   return false;
 }
 async function shipHistPurgeOldRows() {
-  const win = shipCodWindow();
-  let total = 0;
-  try { total += await shipCodDepositsPurgeOld(); } catch (e) { console.error('[ship-cod] dọn nộp COD ngoài 2 ngày lỗi:', e.message); }
-  try {
-    const deliveries = shipDeliveriesList();
-    const keepDeliveries = deliveries.filter(d => shipCodDateInWindow(isoToBkkDateKey(d && d.at), win));
-    if (keepDeliveries.length !== deliveries.length) {
-      await shipDeliveriesSave(keepDeliveries);
-      total += deliveries.length - keepDeliveries.length;
-    }
-  } catch (e) { console.error('[ship-cod] dọn bản ghi giao ngoài 2 ngày lỗi:', e.message); }
-  if (!dbConfigured('ship')) return total;
-  await shipHistEnsureReady();
-  /* v117 retention 48 GIỜ từ lúc App Ship nhận lần đầu
-     (claimed_at, thiếu thì created_at); chỉ dọn dòng đã đối soát,
-     không còn lệnh CHỜ ĐỒNG BỘ/xung đột, không đang giữ. Metadata
-     tombstone giữ tối thiểu chống đồng bộ lặp, POS gốc không đụng. */
-  await shipSync117Ensure().catch(() => false);
-  const cutoff117 = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
-  const rows = (await dbQuery(
-    `SELECT h.id, h.shop_id, h.pos_order_id, h.claimed_at, h.created_at,
-            h.ship_confirmed_at, h.vandon_confirmed_at, h.unclaimed_at,
-            h.ended_at, h.pos_status, h.pos_queue_status
-       FROM ship_order_history h
-      WHERE COALESCE(h.pos_queue_status, '') NOT IN ('pending', 'conflict', 'pending-vandon')
-        AND NOT (h.claimed_at <> '' AND h.ship_confirmed_at = '' AND h.unclaimed_at = '' AND h.ended_at = '')
-        AND COALESCE(NULLIF(h.claimed_at, ''), h.created_at::text) < $1
-        AND NOT EXISTS (SELECT 1 FROM ship_pos_sync_queue q
-          WHERE q.shop_id = h.shop_id AND q.pos_order_id = h.pos_order_id
-            AND q.status IN ('pending', 'conflict'))`, [cutoff117], 'ship')).rows;
-  const doomed117 = rows.filter(r => shipHistReconciled101(r));
-  const ids = doomed117.map(r => Number(r.id)).filter(n => Number.isInteger(n) && n > 0);
-  for (const r of doomed117) {
-    await dbQuery(`INSERT INTO ship_retention_tombstone (shop_id, pos_order_id, expired_at)
-      VALUES ($1,$2,$3) ON CONFLICT (shop_id, pos_order_id) DO UPDATE SET expired_at=EXCLUDED.expired_at`,
-      [Number(r.shop_id) || 0, Number(r.pos_order_id), new Date().toISOString()], 'ship').catch(() => {});
-  }
-  for (let i = 0; i < ids.length; i += 200) {
-    const chunk = ids.slice(i, i + 200);
-    await dbQuery(`DELETE FROM ship_order_history WHERE id IN (${chunk.map((_, j) => '$' + (j + 1)).join(',')})`, chunk, 'ship');
-  }
-  total += ids.length;
-  try {
-    const qDone117 = await dbQuery(`DELETE FROM ship_pos_sync_queue WHERE status='done' AND updated_at < now() - interval '48 hours'`, null, 'ship');
-    total += Number(qDone117.rowCount || 0);
-    await dbQuery(`DELETE FROM ship_retention_tombstone WHERE expired_at < $1`,
-      [new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()], 'ship');
-  } catch (e) { console.error('[ship-sync117] dọn hàng đợi/tombstone lỗi:', e.message); }
-  try { total += await pgTrimShipStats(); } catch (e) { console.error('[ship-cod] dọn đối soát ĐVVC ngoài 2 ngày lỗi:', e.message); }
-  if (total) {
-    console.log(`[ship-cod] dọn dữ liệu đã đối soát ngoài cửa sổ ${SHIP_HIST_RETENTION_DAYS} ngày (${win.from} → ${win.to}): đã xóa ${total} bản ghi; chưa đối soát/đang giữ/hàng chờ POS giữ ngoại lệ.`);
-    try { recordAudit('Hệ thống', 'Dọn dữ liệu Ship/COD đã đối soát ngoài 2 ngày', `Đã xóa ${total} bản ghi · giữ giao diện ${win.from} → ${win.to} Asia/Bangkok · chưa đối soát, đơn đang giữ và hàng chờ POS giữ tới khi đối soát xong`); } catch { /* audit lỗi không chặn việc dọn */ }
-  }
-  return total;
+  const before = shipLocal119.history.length + shipLocal119.sync.size + shipLocal119.deposits.length;
+  await shipCodDepositsPurgeOld();
+  const deliveries = shipDeliveriesList();
+  const keep = deliveries.filter(d => shipCodDateInWindow(isoToBkkDateKey(d && d.at), shipCodWindow()));
+  if (keep.length !== deliveries.length) await shipDeliveriesSave(keep);
+  shipLocal119Prune();
+  return Math.max(0, before - (shipLocal119.history.length + shipLocal119.sync.size + shipLocal119.deposits.length));
 }
 async function maybeShipHistPurge() {
-  try {
-    if (!dbConfigured('ship')) return;
-    const today = todayKey();
-    if (shipHistPurgeLastDate === today) return;
-    shipHistPurgeLastDate = today;
-    await shipHistPurgeOldRows();
-  } catch (e) { console.error('[ship-cod] dọn dữ liệu đã đối soát lỗi:', e.message); }
+  const today = todayKey();
+  if (shipHistPurgeLastDate === today) return;
+  shipHistPurgeLastDate = today;
+  await shipHistPurgeOldRows().catch(e => console.error('[ship-local119] dọn 48 giờ lỗi:', e.message));
 }
 
 /* ================= .76: HÀNG ĐỢI GHI NGOẠI TUYẾN CHO SHIP =================
@@ -21719,6 +20971,18 @@ function posDownActive() { return Date.now() < posDownUntilMs; }
 async function shipPosClaimInsertAtomic({ shopId, orderId, shipId, shipName, at, seq, holdFromStatus, pickedAt, claimMethod, proofPhotoId, proofFileId, proofAt, assignedById, assignedByName }) {
   const key = shipPosClaimKey(shopId, orderId);
   const rec = { shipId, shipName, at, shopId: Number(shopId), orderId: Number(orderId), seq, holdFromStatus: holdFromStatus == null ? null : Number(holdFromStatus), pickedAt: String(pickedAt || ''), claimMethod: String(claimMethod || ''), proofPhotoId: proofPhotoId == null ? null : Number(proofPhotoId), proofFileId: String(proofFileId || ''), proofAt: String(proofAt || ''), assignedById: String(assignedById || ''), assignedByName: String(assignedByName || '') };
+  if (SHIP_APP_LOCAL119) {
+    /* Một tiến trình nhà chính: kiểm tra + ghi RAM đồng bộ, không
+       await ở giữa nên hai Ship giữ cùng đơn chỉ một người thắng. */
+    if (!state.shipClaimsPg) state.shipClaimsPg = {};
+    const existing = state.shipClaimsPg[key] || null;
+    if (existing && !shipClaimOwnedBy(existing, { id: shipId, name: shipName }))
+      return { inserted: false, existing: JSON.parse(JSON.stringify(existing)) };
+    if (existing && String(existing.at || '') > String(at || ''))
+      return { inserted: false, existing: JSON.parse(JSON.stringify(existing)) };
+    state.shipClaimsPg[key] = rec; shipClaimsGen++; shipClaimsFreshAt = Date.now();
+    return { inserted: true, existing: null };
+  }
   if (shipPgActive()) {
     const mirror = shipPosClaims()[key];
     if (mirror && !shipClaimOwnedBy(mirror, { id: shipId, name: shipName }))
@@ -21775,33 +21039,19 @@ async function shipPosClaimInsertAtomic({ shopId, orderId, shipId, shipName, at,
 /* v18: bỏ claim/kết quả ngoại tuyến + hàng chờ ghi Ship; dòng pending cũ Vận đơn xử lí tay ở màn hàng chờ. */
 /* Dòng hàng đợi đang chờ/xung đột của đúng shop/đơn/ship (nếu có). */
 async function shipPosQueueRowFor(shopId, orderId, shipId) {
-  if (emergencyActive('ship')) {
-    const rows = await emergencyLedgerRows().catch(() => []);
-    const hit = rows.find(r => r.shopId === (Number(shopId) || 0) && r.orderId === Number(orderId) && r.shipId === String(shipId || '')
-      && r.syncStatus === 'pos-queue' && ['received','cancel','return','partial'].includes(r.action));
-    if (!hit) return null;
-    return { id: 0, pos_queue_status: 'pending', pos_queue_outcome_status: { received: 3, cancel: 6, return: 5, partial: 15 }[hit.action] };
-  }
-  if (!dbConfigured('ship')) return null;
-  try {
-    await shipHistEnsureReady();
-    return (await dbQuery(
-      `SELECT * FROM ship_order_history
-        WHERE shop_id = $1 AND pos_order_id = $2 AND ship_id = $3
-          AND pos_queue_status IN ('pending', 'conflict', 'pending-vandon')
-        ORDER BY id DESC LIMIT 1`,
-      [Number(shopId) || 0, Number(orderId), String(shipId || '')])).rows[0] || null;
-  } catch (e) { console.error('[pos-queue] tra dòng hàng đợi lỗi:', e.message); return null; }
+  return shipLocal119.history.filter(r => Number(r.shop_id) === (Number(shopId) || 0)
+    && Number(r.pos_order_id) === Number(orderId) && String(r.ship_id) === String(shipId || '')
+    && ['pending','conflict','pending-vandon'].includes(String(r.pos_queue_status || '')))
+    .sort((a,b)=>Number(b.id)-Number(a.id))[0] || null;
 }
-
 /* Đóng hàng chờ khi thao tác trực tuyến đã ghi POS xong cho lượt
    đang chờ (vd claim ngoại tuyến, POS hồi, ship bấm ĐÃ NHẬN trực
    tuyến trước khi vòng ghi bù chạy): hàng chờ không còn việc, ghi
    chú/phí đi theo cơ chế nền sẵn có của confirm/outcome. */
 async function shipPosQueueCloseAfterOnline(rowId, actorName) {
-  if (!rowId || !dbConfigured()) return;
+  if (!rowId) return;
   try {
-    const row = (await dbQuery('SELECT * FROM ship_order_history WHERE id = $1', [Number(rowId)])).rows[0];
+    const row = shipHistById119(rowId);
     if (!row || String(row.pos_queue_status || '') !== 'pending') return;
     if (row.pos_queue_outcome_status !== null && row.pos_queue_outcome_status !== undefined) return;
     await shipHistPatch(row.id, { pos_queue_status: 'done', pos_queue_done_at: new Date().toISOString(), pos_queue_last_error: '' });
@@ -21814,13 +21064,12 @@ async function shipPosQueueCloseAfterOnline(rowId, actorName) {
    lượt đó — không ghi gì lên POS cho lượt này nữa (ghi chú ship nếu
    đã ghi ok thì đường gỡ nhận sẵn có tự xoá dòng ship). */
 async function shipPosQueueCancelForUnclaim(claim) {
-  if (!claim || !dbConfigured()) return;
+  if (!claim) return;
   try {
     await shipHistEnsureReady();
-    const rows = (await dbQuery(
-      `SELECT id FROM ship_order_history WHERE shop_id = $1 AND pos_order_id = $2
-         AND pos_queue_status = 'pending' AND pos_queue_outcome_status IS NULL`,
-      [Number(claim.shopId) || POS_SHOP_VITOT, Number(claim.orderId)])).rows;
+    const rows = shipLocal119.history.filter(r => Number(r.shop_id) === (Number(claim.shopId) || POS_SHOP_VITOT)
+      && Number(r.pos_order_id) === Number(claim.orderId)
+      && String(r.pos_queue_status || '') === 'pending' && r.pos_queue_outcome_status == null);
     for (const row of rows)
       await shipHistPatch(row.id, { pos_queue_status: 'cancelled', pos_queue_done_at: new Date().toISOString() });
   } catch (e) { console.error('[pos-queue] huỷ hàng chờ khi gỡ nhận lỗi:', e.message); }
@@ -21865,11 +21114,10 @@ function shipPosQueuePub(r) {
   };
 }
 async function shipPosQueueLists() {
-  if (!dbConfigured()) return { pending: [], conflicts: [] };
-  await shipHistEnsureReady();
-  const rows = (await dbQuery(
-    `SELECT * FROM ship_order_history WHERE pos_queue_status IN ('pending', 'conflict', 'pending-vandon')
-      ORDER BY pos_queue_at ASC, id ASC LIMIT 500`)).rows;
+  const rows = shipLocal119.history.filter(r =>
+    ['pending','conflict','pending-vandon'].includes(String(r.pos_queue_status || '')))
+    .sort((a,b)=>String(a.pos_queue_at || '').localeCompare(String(b.pos_queue_at || '')) || Number(a.id)-Number(b.id))
+    .slice(0,500);
   return {
     pending: rows.filter(r => ['pending','pending-vandon'].includes(String(r.pos_queue_status))).map(shipPosQueuePub),
     conflicts: rows.filter(r => String(r.pos_queue_status) === 'conflict').map(shipPosQueuePub)
@@ -21877,7 +21125,6 @@ async function shipPosQueueLists() {
 }
 async function shipPosQueueSummary() {
   const out = { pending: 0, oldPending: 0, conflicts: 0, oldestAgeMin: 0, oldestOrderId: null, alertLevel: 0, pendingCod: 0 };
-  if (!dbConfigured()) return out;
   try {
     const { pending, conflicts } = await shipPosQueueLists();
     out.pending = pending.length;
@@ -21914,7 +21161,7 @@ async function shipPosQueueResolve(args) {
 }
 async function shipPosQueueResolveLocked({ id, action, note, actor }) {
   await shipHistEnsureReady();
-  const row = (await dbQuery('SELECT * FROM ship_order_history WHERE id = $1', [Number(id)])).rows[0];
+  const row = shipHistById119(id);
   if (!row) { const e = new Error('Không tìm thấy dòng hàng chờ này.'); e.status = 404; throw e; }
   /* v23: pending cũ trước v18 (vòng ghi bù nền đã tắt) xử lí tay
      từng dòng: ghi lại thẳng POS một lượt khi Vận đơn bấm, hoặc
@@ -21926,7 +21173,7 @@ async function shipPosQueueResolveLocked({ id, action, note, actor }) {
       `Đơn ${row.pos_order_id} (shop ${row.shop_id}) · ship ${row.ship_name || row.ship_id} · kết quả: ${POS_QUEUE_OUTCOME_LABELS[Number(row.pos_queue_outcome_status)] || 'Đang giữ'} · ghi bằng Key Ship riêng, một lượt tay, không ghi bù nền`, '');
     try {
       const result = await shipPosQueueReplayRow(row);
-      const fresh = (await dbQuery('SELECT * FROM ship_order_history WHERE id = $1', [Number(id)])).rows[0] || row;
+      const fresh = shipHistById119(id) || row;
       if (String(fresh.pos_queue_status || '') === 'pending') {
         const e = new Error('Chưa ghi được POS, dòng vẫn chờ xử lí tay.');
         e.status = 502; throw e;
@@ -21934,7 +21181,7 @@ async function shipPosQueueResolveLocked({ id, action, note, actor }) {
       await shipHistPatch(row.id, { pos_queue_resolved_at: new Date().toISOString(),
         pos_queue_resolved_by_name: actor ? actor.name : '',
         pos_queue_resolve_note: ('Ghi lại POS tay: ' + result + (note ? ' · ' + note : '')).slice(0, 500) }).catch(() => {});
-      return (await dbQuery('SELECT * FROM ship_order_history WHERE id = $1', [Number(id)])).rows[0] || fresh;
+      return shipHistById119(id) || fresh;
     } catch (e) {
       if (e && e.queueRetry) {
         await shipHistPatch(row.id, { pos_queue_last_error: String(e.message || '').slice(0, 500),
@@ -22310,9 +21557,8 @@ async function shipPosQueueReplayTick() {
    Mỗi dòng chỉ báo một lần cho mỗi mức (pos_queue_alert_level);
    ghi bù xong thì dấu chờ tự mất khỏi mọi màn. */
 async function shipPosQueueAlertCheck() {
-  if (!dbConfigured()) return;
-  const rows = (await dbQuery(
-    `SELECT id, ship_name, pos_order_id, pos_queue_at, claimed_at, pos_queue_alert_level FROM ship_order_history WHERE pos_queue_status = 'pending' ORDER BY pos_queue_at ASC, id ASC LIMIT 500`)).rows;
+  const rows = shipLocal119.history.filter(r => String(r.pos_queue_status || '') === 'pending')
+    .sort((a,b)=>String(a.pos_queue_at || '').localeCompare(String(b.pos_queue_at || '')) || Number(a.id)-Number(b.id)).slice(0,500);
   if (!rows.length) return;
   const nowMs = Date.now();
   const p = bkkPartsOfIso(new Date(nowMs).toISOString());
@@ -23972,7 +23218,7 @@ async function shipNoteOwnerRepair(shopId, cards, claims) {
    như cũ nên không mất ghi bù. */
 const shipHistBackfillHash = new Map();
 async function shipHistBackfillFromPosOrders(orders, claims, shopId) {
-  if (!orders || !orders.length || !dbConfigured('ship') || emergencyActive('ship')) return 0;
+  if (!orders || !orders.length) return 0;
   return shipHistBestEffort('ghi bù lịch sử ship từ POS v171', async () => {
     await shipHistEnsureReady();
     const candidates = [];
@@ -24012,25 +23258,13 @@ async function shipHistBackfillFromPosOrders(orders, claims, shopId) {
     if (!candidates.length) return 0;
     /* SELECT lô theo mã đơn, chỉ cột cần đối chiếu patch. */
     const existingByKey = new Map(), rowsPerOrder = new Map();
-    const candIds = [...new Set(candidates.map(c => c.orderId))];
-    for (let i = 0; i < candIds.length; i += 500) {
-      const part = candIds.slice(i, i + 500);
-      const rows = (await dbQuery(
-        `SELECT id, pos_order_id, ship_id, ship_name, claimed_at,
-           claim_method, ship_confirmed_at, ended_at, picked_at,
-           pos_shipnote_status, pos_shipnote_line, customer_name,
-           customer_phone, address, tracking_code, cod, shipping_fee,
-           partner_fee, pos_status, pos_status_name
-         FROM ship_order_history
-         WHERE shop_id = $1 AND pos_order_id = ANY($2::bigint[])
-           AND unclaimed_at = '' ORDER BY id DESC`,
-        [Number(shopId) || 0, part])).rows;
-      for (const r of rows) {
-        const oid = Number(r.pos_order_id);
-        rowsPerOrder.set(oid, (rowsPerOrder.get(oid) || 0) + 1);
-        const k = `${oid}:${r.ship_id}`;
-        if (!existingByKey.has(k)) existingByKey.set(k, r);
-      }
+    for (const r of shipLocal119.history) {
+      if (Number(r.shop_id) !== (Number(shopId) || 0) || !candIds.includes(Number(r.pos_order_id)) || r.unclaimed_at) continue;
+      const oid = Number(r.pos_order_id);
+      rowsPerOrder.set(oid, (rowsPerOrder.get(oid) || 0) + 1);
+      const k = oid + ':' + r.ship_id;
+      const prev = existingByKey.get(k);
+      if (!prev || Number(r.id) > Number(prev.id)) existingByKey.set(k, r);
     }
     const sameVal = (a, b) => {
       const na = (a === null || a === undefined) ? '' : a;
@@ -24151,88 +23385,44 @@ const shipStatsHashOf = r => crypto.createHash('sha1').update(JSON.stringify(
    r.internalNote === undefined || r.internalNote === null
      ? null : String(r.internalNote)])).digest('hex');
 async function pgUpsertShipStats(rowsIn) {
-  const rows = (rowsIn || []).filter(r => shipCodDateInWindow(r && r.statDate)); /* v191 */
+  const rows = (rowsIn || []).filter(r => shipCodDateInWindow(r && r.statDate));
   if (!rows.length) return 0;
-  const changedRows = rows.filter(r =>
-    shipStatsRowHash.get(String(r.posOrderId)) !== shipStatsHashOf(r));
-  await dbEnsureShipStatsSchema();
-  if (changedRows.length) await dbTxDept('ship', async client => {
-    /* v184: ghi lô 100 dòng/lượt thay vì 1 truy vấn/đơn nối tiếp.
-       Hai lô riêng: dòng có internalNote (đồng bộ POS) ghi đè ghi
-       chú, dòng không mang ghi chú (xác nhận trong app) giữ cũ. */
-    const cols = '(pos_order_id, shop_id, status, status_at, received_at, stat_date, partner_name, ship_key, ship_name, cod, prepaid, shipping_fee, partner_fee, total_price, claimed_ship_id, claimed_ship_name, created_date, source_name, is_marketplace, internal_note, updated_at)';
-    const upd = noteSet => `ON CONFLICT (pos_order_id) DO UPDATE SET
-           shop_id = EXCLUDED.shop_id, status = CASE WHEN ship_stats_orders.status IN (3,6,5,15,16) AND EXCLUDED.status IN (0,1,8,9,2) THEN ship_stats_orders.status ELSE EXCLUDED.status END, status_at = CASE WHEN ship_stats_orders.status IN (3,6,5,15,16) AND EXCLUDED.status IN (0,1,8,9,2) THEN ship_stats_orders.status_at ELSE EXCLUDED.status_at END,
-           received_at = EXCLUDED.received_at, stat_date = EXCLUDED.stat_date,
-           partner_name = CASE WHEN EXCLUDED.partner_name <> '' THEN EXCLUDED.partner_name ELSE ship_stats_orders.partner_name END, ship_key = CASE WHEN EXCLUDED.ship_key <> '' THEN EXCLUDED.ship_key ELSE ship_stats_orders.ship_key END, ship_name = CASE WHEN EXCLUDED.ship_name <> '' THEN EXCLUDED.ship_name ELSE ship_stats_orders.ship_name END,
-           cod = COALESCE(EXCLUDED.cod, ship_stats_orders.cod), prepaid = EXCLUDED.prepaid,
-           shipping_fee = COALESCE(EXCLUDED.shipping_fee, ship_stats_orders.shipping_fee),
-           /* v185: lượt đồng bộ đọc POS trước khi điền phí (partner_fee=0)
-              không được ghi đè phí ĐÃ NHẬN đã điền vào Đối soát. */
-           partner_fee = CASE WHEN EXCLUDED.partner_fee IS NULL THEN ship_stats_orders.partner_fee
-                              WHEN EXCLUDED.partner_fee = 0 AND COALESCE(ship_stats_orders.partner_fee, 0) > 0 THEN ship_stats_orders.partner_fee
-                              ELSE EXCLUDED.partner_fee END,
-           total_price = COALESCE(EXCLUDED.total_price, ship_stats_orders.total_price),
-           claimed_ship_id = CASE WHEN EXCLUDED.claimed_ship_id <> '' THEN EXCLUDED.claimed_ship_id ELSE ship_stats_orders.claimed_ship_id END,
-           claimed_ship_name = CASE WHEN EXCLUDED.claimed_ship_name <> '' THEN EXCLUDED.claimed_ship_name ELSE ship_stats_orders.claimed_ship_name END,
-           created_date = CASE WHEN EXCLUDED.created_date <> '' THEN EXCLUDED.created_date ELSE ship_stats_orders.created_date END,
-           source_name = CASE WHEN EXCLUDED.source_name <> '' THEN EXCLUDED.source_name ELSE ship_stats_orders.source_name END,
-           is_marketplace = EXCLUDED.is_marketplace,
-           internal_note = ${noteSet ? 'EXCLUDED.internal_note' : 'ship_stats_orders.internal_note'},
-           updated_at = now()
-         WHERE ship_stats_orders.shop_id IS DISTINCT FROM EXCLUDED.shop_id
-           OR (CASE WHEN ship_stats_orders.status IN (3,6,5,15,16) AND EXCLUDED.status IN (0,1,8,9,2) THEN ship_stats_orders.status ELSE EXCLUDED.status END) IS DISTINCT FROM ship_stats_orders.status
-           OR (CASE WHEN ship_stats_orders.status IN (3,6,5,15,16) AND EXCLUDED.status IN (0,1,8,9,2) THEN ship_stats_orders.status_at ELSE EXCLUDED.status_at END) IS DISTINCT FROM ship_stats_orders.status_at
-           OR ship_stats_orders.received_at IS DISTINCT FROM EXCLUDED.received_at
-           OR ship_stats_orders.stat_date IS DISTINCT FROM EXCLUDED.stat_date
-           OR (EXCLUDED.partner_name <> '' AND ship_stats_orders.partner_name IS DISTINCT FROM EXCLUDED.partner_name)
-           OR (EXCLUDED.ship_key <> '' AND ship_stats_orders.ship_key IS DISTINCT FROM EXCLUDED.ship_key)
-           OR (EXCLUDED.ship_name <> '' AND ship_stats_orders.ship_name IS DISTINCT FROM EXCLUDED.ship_name)
-           OR (EXCLUDED.cod IS NOT NULL AND ship_stats_orders.cod IS DISTINCT FROM EXCLUDED.cod)
-           OR ship_stats_orders.prepaid IS DISTINCT FROM EXCLUDED.prepaid
-           OR (EXCLUDED.shipping_fee IS NOT NULL AND ship_stats_orders.shipping_fee IS DISTINCT FROM EXCLUDED.shipping_fee)
-           OR (CASE WHEN EXCLUDED.partner_fee IS NULL THEN ship_stats_orders.partner_fee WHEN EXCLUDED.partner_fee = 0 AND COALESCE(ship_stats_orders.partner_fee, 0) > 0 THEN ship_stats_orders.partner_fee ELSE EXCLUDED.partner_fee END) IS DISTINCT FROM ship_stats_orders.partner_fee
-           OR (EXCLUDED.total_price IS NOT NULL AND ship_stats_orders.total_price IS DISTINCT FROM EXCLUDED.total_price)
-           OR (EXCLUDED.claimed_ship_id <> '' AND ship_stats_orders.claimed_ship_id IS DISTINCT FROM EXCLUDED.claimed_ship_id)
-           OR (EXCLUDED.claimed_ship_name <> '' AND ship_stats_orders.claimed_ship_name IS DISTINCT FROM EXCLUDED.claimed_ship_name)
-           OR (EXCLUDED.created_date <> '' AND ship_stats_orders.created_date IS DISTINCT FROM EXCLUDED.created_date)
-           OR (EXCLUDED.source_name <> '' AND ship_stats_orders.source_name IS DISTINCT FROM EXCLUDED.source_name)
-           OR ship_stats_orders.is_marketplace IS DISTINCT FROM EXCLUDED.is_marketplace
-           ${noteSet ? "OR ship_stats_orders.internal_note IS DISTINCT FROM EXCLUDED.internal_note" : ''}`;
-    for (const noteSet of [true, false]) {
-      const part = changedRows.filter(r => (r.internalNote !== undefined && r.internalNote !== null) === noteSet);
-      for (let i = 0; i < part.length; i += 100) {
-        const chunk = part.slice(i, i + 100);
-        const values = chunk.map((_, j) => '(' + Array.from({ length: 20 }, (_, k) => '$' + (j * 20 + k + 1)).join(',') + ', now())').join(',');
-        const params = chunk.flatMap(r => [r.posOrderId, r.shopId, r.status, r.statusAt, r.receivedAt, r.statDate, r.partnerName, r.shipKey, r.shipName,
-          r.cod, r.prepaid, r.shippingFee, r.partnerFee, r.totalPrice, r.claimedShipId, r.claimedShipName, r.createdDate || '', r.sourceName || '', !!r.isMarketplace, String(r.internalNote || '')]);
-        await client.query(`INSERT INTO ship_stats_orders ${cols} VALUES ${values} ${upd(noteSet)}`, params);
-      }
-    }
-  });
-  for (const r of changedRows)
-    shipStatsRowHash.set(String(r.posOrderId), shipStatsHashOf(r));
-  if (shipStatsRowHash.size > 20000) shipStatsRowHash.clear();
-  /* .15: đồng bộ POS cập nhật COD/phí/trạng thái cho sổ lịch sử khớp
-     shop/đơn (best-effort trong helper — lỗi lịch sử không làm hỏng
-     đồng bộ số liệu POS; không ghi đè số đã có bằng null, không tự
-     suy ship/Vận đơn đã xác nhận). */
+  let changed = 0;
+  for (const r of rows) {
+    const key = String(r.posOrderId);
+    const old = shipLocal119.stats.get(key) || {};
+    const terminal = [3,6,5,15,16].includes(Number(old.status)) && [0,1,8,9,2].includes(Number(r.status));
+    const next = { ...old,
+      pos_order_id: key, shop_id: r.shopId,
+      status: terminal ? old.status : r.status, status_at: terminal ? old.status_at : r.statusAt,
+      received_at: r.receivedAt, stat_date: r.statDate,
+      partner_name: r.partnerName || old.partner_name || '', ship_key: r.shipKey || old.ship_key || '',
+      ship_name: r.shipName || old.ship_name || '',
+      cod: r.cod == null ? (old.cod ?? null) : r.cod, prepaid: r.prepaid,
+      shipping_fee: r.shippingFee == null ? (old.shipping_fee ?? null) : r.shippingFee,
+      partner_fee: r.partnerFee == null || (r.partnerFee === 0 && Number(old.partner_fee) > 0)
+        ? (old.partner_fee ?? null) : r.partnerFee,
+      total_price: r.totalPrice == null ? (old.total_price ?? null) : r.totalPrice,
+      claimed_ship_id: r.claimedShipId || old.claimed_ship_id || '',
+      claimed_ship_name: r.claimedShipName || old.claimed_ship_name || '',
+      created_date: r.createdDate || old.created_date || '',
+      source_name: r.sourceName || old.source_name || '',
+      is_marketplace: !!r.isMarketplace,
+      internal_note: r.internalNote == null ? (old.internal_note || '') : String(r.internalNote) };
+    if (JSON.stringify(old) !== JSON.stringify(next)) changed++;
+    shipLocal119.stats.set(key, next);
+  }
+  shipLocal119Prune();
   await shipHistApplyStatsRows(rows);
-  /* .41: cùng lượt — làm mới COD của sổ lịch sử theo cod POS mới
-     nhất (phạm vi: đang giữ + kết thúc hôm nay; gắn cờ đã-thanh-
-     toán khi cod về 0). Chỉ đối chiếu nội bộ trên dữ liệu lượt kéo
-     đã có — không gọi POS thêm. */
   await shipHistRefreshCodFromStats(rows);
-  if (changedRows.length) shipStatsGen++; /* .24+v40: chỉ vô hiệu đệm phân loại khi stats thật đổi */
+  if (changed) shipStatsGen++;
   return rows.length;
 }
 /* v191: mốc cắt đối soát COD/ĐVVC = đầu cửa sổ 2 ngày Bangkok. */
 function shipStatsCutoffKey() { return shipCodWindow().from; }
 async function pgTrimShipStats() {
-  await dbEnsureShipStatsSchema();
-  const win = shipCodWindow();
-  const r = await dbQuery("DELETE FROM ship_stats_orders WHERE stat_date <> '' AND (stat_date < $1 OR stat_date > $2)", [win.from, win.to]);
-  return r.rowCount || 0;
+  const before = shipLocal119.stats.size; shipLocal119Prune();
+  return Math.max(0, before - shipLocal119.stats.size);
 }
 /* --- Tổng hợp số liệu ship (dùng chung cho màn + drill-down) ---
    Phân loại mỗi dòng theo đúng các chốt ⛔ của đặc tả:
@@ -24288,7 +23478,8 @@ async function shipStatsClassified(from, to) {
   if (shipStatsClassifyCache.data && shipStatsClassifyCache.key === key && Date.now() - shipStatsClassifyCache.at < SHIP_STATS_CLASSIFY_TTL_MS) {
     return shipStatsClassifyCache.data;
   }
-  const rows = (await dbQuery('SELECT pos_order_id, shop_id, status, stat_date, partner_name, ship_name, claimed_ship_name, cod, prepaid, shipping_fee, partner_fee FROM ship_stats_orders WHERE stat_date >= $1 AND stat_date <= $2 ORDER BY stat_date, pos_order_id', [from, to])).rows; /* v3.74: chỉ cột phân loại cần */
+  const rows = [...shipLocal119.stats.values()].filter(r => r.stat_date >= from && r.stat_date <= to)
+    .sort((a,b)=>a.stat_date.localeCompare(b.stat_date) || String(a.pos_order_id).localeCompare(String(b.pos_order_id)));
   const data = shipStatsClassify(rows);
   data.rawRows = rows; /* v3.74: dashboard dùng chung lượt nạp này thay vì SELECT riêng */
   shipStatsClassifyCache.key = key; shipStatsClassifyCache.at = Date.now(); shipStatsClassifyCache.data = data;
@@ -24414,8 +23605,6 @@ async function dashboardDeliveryStats(tk, mk, todayOnly) {
   try {
     const cfg = posSyncCfg();
     out.syncedAt = [cfg.orders.lastSuccessAt, cfg.full.lastSuccessAt, cfg.shipstats.lastSuccessAt].filter(Boolean).sort().pop() || '';
-    if (!dbConfigured()) return out;
-    await dbEnsureShipStatsSchema();
     const monthStart = mk + '-01';
     const weekStart = addDaysKey(tk, -6);
     /* v162: Tổng quan compact chỉ số hôm nay — chỉ nạp/phân loại
@@ -24553,11 +23742,9 @@ async function dashboardPoolCount() {
 async function adminTodayStatus(tk, poolCount) {
   const counts = new Map();
   try {
-    if (dbConfigured()) {
-      await dbEnsureShipStatsSchema();
-      const rows = (await dbQuery('SELECT status, COUNT(*)::int AS c FROM ship_stats_orders WHERE stat_date = $1 AND status IN (3, 16, 5, 15, 6) GROUP BY status', [tk])).rows;
-      for (const r of rows) counts.set(Number(r.status), Number(r.c) || 0);
-    }
+    for (const r of shipLocal119.stats.values())
+      if (r.stat_date === tk && [3,16,5,15,6].includes(Number(r.status)))
+        counts.set(Number(r.status), (counts.get(Number(r.status)) || 0) + 1);
   } catch (e) { console.error('.46 todayStatus: đọc ship_stats_orders lỗi — trả đếm 0:', e.message); }
   const order = [9, 3, 16, 15, 5, 6];
   const out = [];
@@ -24606,15 +23793,10 @@ async function dashboardQueueStats(tk) {
   /* v3.74: đệm 20 giây — dashboard mở/poll lặp không quét lại lịch sử. */
   if (dashboardQueueCache.data && dashboardQueueCache.tk === tk && Date.now() - dashboardQueueCache.at < 20000) return dashboardQueueCache.data;
   const out = { queuePos: 0, queueCod: 0, queueCodSum: 0, feePayable: 0 };
-  if (!dbConfigured()) return out;
   try {
-    await dbEnsureShipSchema();
-    await dbEnsureShipHistorySchema();
-    await dbEnsureShipStatsSchema();
-    /* v3.74: lọc ngay trong SQL, chỉ lấy dòng đang chờ Vận đơn. */
-    const hist = (await dbQuery("SELECT pos_status FROM ship_order_history WHERE ship_confirmed_at <> '' AND vandon_confirmed_at = '' AND unclaimed_at = '' AND ended_at = ''")).rows;
+    const hist = shipLocal119.history.filter(r => r.ship_confirmed_at && !r.vandon_confirmed_at && !r.unclaimed_at && !r.ended_at);
     out.queuePos = hist.filter(r => !shipHistIsFailed(r)).length;
-    const stats = (await dbQuery('SELECT status, cod, partner_fee, stat_date FROM ship_stats_orders WHERE status IN ($1, $2)', [POS_ST_RECEIVED, POS_ST_PAID])).rows;
+    const stats = [...shipLocal119.stats.values()].filter(r => [POS_ST_RECEIVED, POS_ST_PAID].includes(Number(r.status)));
     for (const r of stats) {
       const st = Number(r.status);
       if (st === POS_ST_RECEIVED) { out.queueCod++; out.queueCodSum += Number(r.cod) || 0; }
@@ -29263,14 +28445,9 @@ async function adminRevFlows(tk) {
   const out = { today: flows(), days: [], basis: 'ship_stats_orders · đơn tạo trong ngày, trạng thái từ Đã xác nhận, phân luồng theo nguồn đơn POS' };
   for (let i = 6; i >= 0; i--) out.days.push({ date: addDaysKey(tk, -i), rev: 0, orders: 0, flows: flows() });
   try {
-    if (!dbConfigured()) return null;
-    await dbEnsureShipStatsSchema();
     const from = addDaysKey(tk, -6);
-    const rows = (await dbQuery(
-      `SELECT created_date, source_name, is_marketplace, total_price, cod, prepaid
-         FROM ship_stats_orders
-        WHERE created_date >= $1 AND created_date <= $2
-          AND status IN (1,2,3,8,9,15,16)`, [from, tk], 'ship')).rows;
+    const rows = [...shipLocal119.stats.values()].filter(r =>
+      r.created_date >= from && r.created_date <= tk && [1,2,3,8,9,15,16].includes(Number(r.status)));
     const dayMap = new Map(out.days.map(d => [d.date, d]));
     for (const r of rows) {
       const d = dayMap.get(String(r.created_date || '').slice(0, 10));
@@ -29378,11 +28555,11 @@ async function adminRevFlows(tk) {
           }
         }
       } catch (e) { hadError = true; console.error('.46 admin/orders: nguồn A (hồ POS đệm) lỗi — bỏ qua nguồn A:', e.message); }
-      /* Nguồn B — lịch sử ship */
-      if (dbConfigured()) {
+      /* Nguồn B — lịch sử ship RAM v119 */
+      {
         try {
-          await dbEnsureShipHistorySchema();
-          const rows = (await dbQuery('SELECT pos_order_id, claimed_at, ship_confirmed_at, vandon_confirmed_at, ended_at, unclaimed_at, pos_status, pos_status_name, ship_name, customer_name, customer_phone, address, cod FROM ship_order_history WHERE claimed_date = $1 OR ship_confirmed_date = $1 OR ended_date = $1', [tk])).rows; /* v22: chi cot dung (shipHistIsFailed doc pos_status) */
+          const rows = shipLocal119.history.filter(r =>
+            r.claimed_date === tk || r.ship_confirmed_date === tk || r.ended_date === tk);
           for (const r of rows) {
             const id = String(r.pos_order_id);
             if (!id) continue;
@@ -29412,8 +28589,8 @@ async function adminRevFlows(tk) {
         } catch (e) { hadError = true; console.error('.46 admin/orders: nguồn B (ship_order_history) lỗi — bỏ qua nguồn B:', e.message); }
         /* Nguồn C — số liệu ship đã đồng bộ, chỉ đơn chưa có ở A/B */
         try {
-          await dbEnsureShipStatsSchema();
-          const rows = (await dbQuery('SELECT pos_order_id, status_at, received_at, partner_name, ship_name, claimed_ship_name, cod, prepaid FROM ship_stats_orders WHERE stat_date = $1 AND status IN ($2, $3)', [tk, POS_ST_RECEIVED, POS_ST_PAID])).rows; /* v3.74: chỉ cột cần */
+          const rows = [...shipLocal119.stats.values()].filter(r =>
+            r.stat_date === tk && [POS_ST_RECEIVED, POS_ST_PAID].includes(Number(r.status)));
           for (const r of rows) {
             const id = String(r.pos_order_id);
             if (!id || byId.has(id)) continue;
@@ -29646,9 +28823,11 @@ async function adminRevFlows(tk) {
     if (!/^\d{4}-\d{2}$/.test(month)) month = tk.slice(0, 7);
     let feeDiff = null, hadError = false;
     try {
-      if (dbConfigured()) {
-        await dbEnsureShipStatsSchema();
-        const rows = (await dbQuery('SELECT shipping_fee, partner_fee FROM ship_stats_orders WHERE stat_date LIKE $1 AND status IN ($2, $3) AND shipping_fee IS NOT NULL AND partner_fee IS NOT NULL', [month + '%', POS_ST_RECEIVED, POS_ST_PAID])).rows;
+      {
+        const rows = [...shipLocal119.stats.values()].filter(r =>
+          String(r.stat_date || '').startsWith(month)
+          && [POS_ST_RECEIVED, POS_ST_PAID].includes(Number(r.status))
+          && r.shipping_fee != null && r.partner_fee != null);
         if (rows.length) {
           let sum = 0;
           for (const r of rows) sum += (Number(r.shipping_fee) || 0) - (Number(r.partner_fee) || 0);
@@ -30216,12 +29395,9 @@ async function adminRevFlows(tk) {
       const rec = shipDeliveriesList().find(d => String(d.photoFileId || '') === fileId);
       if (!found) found = !!rec;
       if (!found) {
-        try {
-          await shipBillPhotosEnsure();
-          const r = await dbQuery('SELECT id, ship_id FROM ship_bill_photos WHERE file_id = $1 LIMIT 1', [fileId], 'ship');
-          found = r.rows.length > 0;
-          if (r.rows[0] && String(r.rows[0].ship_id || '') === String(user.id)) allowed = true;
-        } catch (e) {}
+        const hit119 = shipLocal119.billPhotos.find(r => r.file_id === fileId);
+        found = !!hit119;
+        if (hit119 && String(hit119.ship_id || '') === String(user.id)) allowed = true;
       }
       allowed = allowed || ['ship','vandon','thungan','ketoan','ketoan-th'].includes(user.dept)
         || canDo(user, 'ship-history') || canDo(user, 'vandon') || (rec && reshipClaimOwnedBy(c, user));
@@ -31585,8 +30761,6 @@ async function adminRevFlows(tk) {
     const cfg = posSyncCfg();
     const sync = { hasKey: !!cfg.apiKey, shopId: cfg.shopId, lastRun: cfg.orders.lastRun || cfg.shipstats.lastRun, autoEnabled: cfg.autoEnabled !== false, status: posSyncPublicStatus(cfg) };
     const zero = { success: 0, cancel: 0, ret: 0, partial: 0, failed: 0, total: 0, failRate: 0, cod: 0, prepaid: 0, shipFee: 0, partnerFee: 0, chenh: 0 };
-    if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, from: range.from, to: range.to, cards: { success: 0, failed: 0, cod: 0, prepaid: 0, partnerFee: 0 }, rows: [], total: zero, partners: [], sync });
-    await dbEnsureShipStatsSchema();
     const { buckets, partners } = await shipStatsClassified(range.from, range.to); /* .24: đệm phân loại dùng chung */
     const pub = b => { const s = shipStatsSummarize(b); return { key: b.key, type: b.type, name: b.name, ...s }; };
     const pubRows = buckets.map(pub);
@@ -31609,8 +30783,6 @@ async function adminRevFlows(tk) {
     const bucketKey = String(url.searchParams.get('bucket') || '');
     const kindQ = String(url.searchParams.get('kind') || 'all');
     if (!['success', 'cancel', 'return', 'partial', 'failed', 'all'].includes(kindQ)) return send(res, 400, { error: 'Loại đơn không hợp lệ.' });
-    if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, orders: [], total: 0, truncated: false });
-    await dbEnsureShipStatsSchema();
     const { buckets, partners } = await shipStatsClassified(range.from, range.to); /* .24: dùng chung đệm với /api/ship-stats */
     const bucket = [...buckets, ...partners].find(b => b.key === bucketKey);
     if (!bucket) return send(res, 404, { error: 'Không tìm thấy dòng số liệu này trong khoảng ngày đã chọn.' });
@@ -35647,15 +34819,12 @@ async function adminRevFlows(tk) {
     const range = shipStatsRange(url);
     if (!range) return send(res, 400, { error: 'Khoảng ngày không hợp lệ (cần từ ngày ≤ đến ngày, dạng YYYY-MM-DD).' });
     const zero = () => ({ received: 0, success: 0, cod: 0, shippingFee: 0, partnerFee: 0, diff: 0, codMissing: 0, feeMissing: 0, pendingVandon: 0 });
-    if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, from: range.from, to: range.to, rows: [], total: zero() });
     let rows;
     try {
       await shipHistEnsureReady();
-      rows = (await dbQuery(
-        `SELECT ship_id, ship_name, claimed_date, ship_confirmed_date, unclaimed_at, vandon_confirmed_at, pos_status, cod, shipping_fee, partner_fee FROM ship_order_history
-          WHERE (claimed_date >= $1 AND claimed_date <= $2)
-             OR (ship_confirmed_date >= $1 AND ship_confirmed_date <= $2)`,
-        [range.from, range.to])).rows; /* v62 chỉ cột tổng hợp */
+      rows = shipLocal119.history.filter(r =>
+        (r.claimed_date >= range.from && r.claimed_date <= range.to)
+        || (r.ship_confirmed_date >= range.from && r.ship_confirmed_date <= range.to));
     } catch (e) { console.error('[ship-history] đọc số liệu app lỗi:', e.message); return send(res, 500, { error: 'Không đọc được số liệu từng ship từ app: ' + e.message }); }
     const byShip = new Map();
     const bucket = r => {
@@ -35718,27 +34887,25 @@ async function adminRevFlows(tk) {
     if (!needFeature(req, res, 'ship-history')) return;
     const range = shipStatsRange(url, { defaultToday: true });
     if (!range) return send(res, 400, { error: 'Khoảng ngày không hợp lệ (cần từ ngày ≤ đến ngày, dạng YYYY-MM-DD).' });
-    if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, from: range.from, to: range.to, basis: 'pos-created-date', total: 0, success: 0, cod: 0, partnerFee: 0, withPartner: 0, unassigned: 0, rows: [] });
     /* v163: số liệu cũ/trống created_date làm màn hiện 0 đơn sai —
        kỳ gồm hôm nay mà đồng bộ đơn quá 15 phút thì đồng bộ ngay
        (coalesce, tôn trọng backoff) rồi mới đọc Neon Ship. */
     const posSync184 = posSyncKickOrdersBackground(range.to, 15 * 60000); /* v184: trả Neon ngay, POS nền */
     let raw;
     try {
-      await dbEnsureShipStatsSchema();
-      /* v159: June chốt POS trong ngày — lọc NGÀY TẠO đơn POS
-         (created_date, Asia/Bangkok), loại đơn sàn, chỉ kết quả giao.
-         Trước đây client không truyền ngày nên mặc định đầu tháng→nay
-         và stat_date là ngày kết quả, cho ra 368 đơn. */
-      raw = (await dbQuery(`SELECT partner_name, COUNT(*)::int AS c,
-          COUNT(*) FILTER (WHERE status IN (3,16))::int AS success,
-          COALESCE(SUM(cod) FILTER (WHERE status IN (3,16)),0) AS cod,
-          COALESCE(SUM(shipping_fee) FILTER (WHERE status IN (3,16)),0) AS shipping_fee,
-          COALESCE(SUM(partner_fee) FILTER (WHERE status IN (3,16)),0) AS partner_fee
-        FROM ship_stats_orders
-        WHERE stat_date >= $1 AND stat_date <= $2 AND is_marketplace = false
-          AND status IN (3,16,5,15,6)
-        GROUP BY partner_name`, [range.from, range.to])).rows;
+      const byPartner119 = new Map();
+      for (const r of shipLocal119.stats.values()) {
+        if (!(r.stat_date >= range.from && r.stat_date <= range.to) || r.is_marketplace
+          || ![3,16,5,15,6].includes(Number(r.status))) continue;
+        const k = String(r.partner_name || '');
+        if (!byPartner119.has(k)) byPartner119.set(k, { partner_name: k, c: 0, success: 0, cod: 0, shipping_fee: 0, partner_fee: 0 });
+        const g = byPartner119.get(k); g.c++;
+        if ([3,16].includes(Number(r.status))) {
+          g.success++; g.cod += Number(r.cod) || 0;
+          g.shipping_fee += Number(r.shipping_fee) || 0; g.partner_fee += Number(r.partner_fee) || 0;
+        }
+      }
+      raw = [...byPartner119.values()];
     } catch (e) { console.error('[ship-home/dvvc] đọc ship_stats_orders lỗi:', e.message); return send(res, 500, { error: 'Không đọc được số liệu đối soát theo ĐVVC: ' + e.message }); }
     const groups = new Map();
     let total = 0, unassigned = 0, successTotal = 0, codTotal = 0, feeTotal = 0, shipFeeTotal = 0;
@@ -35797,15 +34964,15 @@ async function adminRevFlows(tk) {
     const rawKey = url.searchParams.get('partner');
     if (rawKey === null) return send(res, 400, { error: 'Thiếu khoá nhóm ĐVVC (tham số partner).' });
     const want = rawKey === '__none' ? '' : shipHomeDvvcNorm(rawKey);
-    if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, from: range.from, to: range.to, partner: rawKey, rows: [], total: 0, totalCod: 0, totalShippingFee: 0, totalPartnerFee: 0 });
     /* v172: chi tiết có Ghi chú nội bộ POS — kỳ gồm hôm nay mà
        đồng bộ đơn chưa chạy sau khi máy chủ lên bản này (hoặc quá
        15 phút) thì đồng bộ ngay để internal_note có dữ liệu thật. */
     const posSync184 = posSyncKickOrdersBackground(range.to, 15 * 60000); /* v184: chi tiết trả ngay, POS nền */
     let all;
     try {
-      await dbEnsureShipStatsSchema();
-      all = (await dbQuery('SELECT pos_order_id, shop_id, claimed_ship_id, status, status_at, stat_date, created_date, source_name, partner_name, cod, shipping_fee, partner_fee, internal_note FROM ship_stats_orders WHERE stat_date >= $1 AND stat_date <= $2 AND is_marketplace = false AND status IN (3,16,5,15,6)', [range.from, range.to])).rows;
+      all = [...shipLocal119.stats.values()].filter(r =>
+        r.stat_date >= range.from && r.stat_date <= range.to && !r.is_marketplace
+        && [3,16,5,15,6].includes(Number(r.status)));
     } catch (e) { console.error('[ship-home/dvvc/orders] đọc ship_stats_orders lỗi:', e.message); return send(res, 500, { error: 'Không đọc được chi tiết đơn theo ĐVVC: ' + e.message }); }
     const rows = all
       .filter(r => shipHomeDvvcNorm(r.partner_name) === want)
@@ -35829,12 +34996,10 @@ async function adminRevFlows(tk) {
             else { if (!prev.name && r.customer_name) prev.name = String(r.customer_name); if (!prev.phone && info.phone) { prev.phone = info.phone; prev.phoneStatus = 'full'; } else if (prev.phoneStatus !== 'full' && info.phoneStatus === 'masked') prev.phoneStatus = 'masked'; }
           }
         }
-        if (ids.some(id => !custById.has(id) || !custById.get(id).phone)) await dbEnsureShipHistorySchema();
         const missingNums = ids.filter(id => !custById.has(id) || !custById.get(id).phone).map(id => Number(id)).filter(n => Number.isFinite(n));
-        for (let i = 0; i < missingNums.length; i += 400) {
-          const part = missingNums.slice(i, i + 400);
-          const ph = part.map((_, j) => '$' + (j + 1)).join(',');
-          const hist = (await dbQuery(`SELECT pos_order_id, customer_name, customer_phone FROM ship_order_history WHERE pos_order_id IN (${ph}) ORDER BY id DESC`, part)).rows;
+        {
+          const hist = shipLocal119.history.filter(r => missingNums.includes(Number(r.pos_order_id)))
+            .sort((a,b)=>Number(b.id)-Number(a.id));
           for (const r of hist) {
             const k = String(r.pos_order_id);
             const info = storedPhoneInfo(r.customer_phone);
@@ -36347,7 +35512,6 @@ async function adminRevFlows(tk) {
     if (date !== todayKey()) return send(res, 400, { error: 'Chỉ xóa dữ liệu test của hôm nay.' });
     if (!shipPgActive()) return send(res, 503, { error: 'Ship chưa chạy Neon riêng — chưa xóa cứng để tránh lệch cầu tạm.' });
     try {
-      await dbEnsureShipSchema(); await dbEnsureShipStatsSchema(); await dbEnsureShipHistorySchema(); await dbEnsureShipBillSchema();
       try{await shipCodDepositEnsureSchema();}catch{}
       const plan = await dbTxDept('ship', client => shipTestDeleteCollect((t,p)=>client.query(t,p), ship, date));
       return send(res, 200, { ok: true, preview: shipTestDeletePublic(plan) });
@@ -36567,13 +35731,12 @@ async function adminRevFlows(tk) {
     const rawIds = Array.isArray(b.ids) ? b.ids : (b.id !== undefined ? [b.id] : []);
     const ids = [...new Set(rawIds.map(Number).filter(n => Number.isInteger(n) && n > 0))];
     if (!ids.length) return send(res, 400, { error: 'Hãy chọn ít nhất một đơn để xác nhận.' });
-    if (!dbConfigured('ship')) return send(res, 503, { error: 'Chưa cấu hình PostgreSQL — lịch sử giao hàng cần database để lưu trữ.' });
     try { await shipHistEnsureReady(); }
     catch (e) { console.error('[ship-history] chuẩn bị sổ lịch sử lỗi:', e.message); return send(res, 500, { error: 'Không mở được sổ lịch sử giao hàng: ' + e.message }); }
     const results = [];
     let confirmed = 0, already = 0, skipped = 0, refreshedCount = 0;
     await Promise.all(ids.map(async id => {
-      const row = (await dbQuery('SELECT * FROM ship_order_history WHERE id = $1', [id])).rows[0];
+      const row = shipHistById119(id);
       if (!row) { skipped++; results.push({ id, ok: false, error: 'Không tìm thấy dòng lịch sử này.' }); return; }
       if (!row.ship_confirmed_at) { skipped++; results.push({ id, orderId: Number(row.pos_order_id), ok: false, error: 'Ship chưa xác nhận giao thành công — chưa xác nhận Vận đơn được.' }); return; }
       if (row.vandon_confirmed_at) {
@@ -36638,43 +35801,14 @@ async function adminRevFlows(tk) {
       today = dayParam === 'yesterday' ? addDaysKey(todayKey(), -1) : todayKey();
     }
     const exceptions = await shipCodOvernightExceptions(user.id).catch(() => []);
-    if (emergencyActive('ship')) {
-      const rows = (await emergencyLedgerRows().catch(() => []))
-        .filter(r => shipClaimOwnedBy(r, user) && isoToBkkDateKey(r.at) === today
-          && ['received', 'cancel', 'return', 'partial'].includes(r.action)); /* v101 đủ kết quả Hôm nay/Hôm qua */
-      const seen = new Set(); const out = []; let totalCod = 0;
-      for (const r of rows) {
-        const k = r.shopId + ':' + r.orderId;
-        if (seen.has(k)) continue; seen.add(k);
-        const success = r.action === 'received';
-        if (success) totalCod += Number(r.cod) || 0;
-        const resultKey = success ? 'success' : r.action === 'cancel' ? 'cancelled' : r.action === 'return' ? 'returned' : 'partial';
-        out.push({ orderId: r.orderId, shopId: r.shopId, customer: '', phone: '', address: '', saleCreatorName: '', saleName: '', claimedAt: '',
-          resultKey, resultLabel: EMERGENCY_LABELS[r.action] || r.action, resultAt: r.at,
-          endReason: r.note || '', cod: success || r.action === 'partial' ? r.cod : 0, codPaid: false, partnerFee: success ? null : 0,
-          posQueueStatus: r.syncStatus === 'pos-queue' ? 'pending' : '' });
-      }
-      return send(res, 200, { ok: true, dbReady: true, emergency: true, date: today, day: dayParam, window: codWin, timezone: TZ,
-        successOnly: false, total: out.length, totalCod, totalPartnerFee: 0,
-        pendingCount: out.filter(x => x.posQueueStatus === 'pending').length, conflictCount: 0,
-        exceptions, exceptionCount: exceptions.length, rows: out });
-    }
-    if (!dbConfigured('ship')) {
-      return send(res, 200, { ok: true, dbReady: false, date: today, day: dayParam, window: codWin, timezone: TZ,
-        successOnly: false, total: 0, totalCod: 0, totalPartnerFee: 0, exceptions, exceptionCount: exceptions.length, rows: [] });
-    }
     try {
       await shipHistEnsureReady();
-      const rows = (await dbQuery(
-        `SELECT id, pos_order_id, shop_id, customer_name, customer_phone, address, sale_creator_name, claimed_at,
-                pos_status, ended_date, ended_at, ship_confirmed_date, ship_confirmed_at,
-                end_reason, cod, cod_paid_flag, partner_fee, shipping_fee, pos_queue_status
-           FROM ship_order_history
-          WHERE ship_id = $1 AND unclaimed_at = ''
-            AND (ship_confirmed_date = $2
-              OR (ended_date = $2 AND pos_status IN ($3, $4, $5, $6, $7, $8)))
-          ORDER BY id DESC`,
-        [String(user.id), today, POS_ST_RECEIVED, POS_ST_PAID, POS_ST_CANCELED, POS_ST_DELETED, 5, 15], 'ship')).rows; /* v101 đủ Đã nhận/Hủy/Hoàn/Hoàn 1 phần */
+      const rows = shipLocal119.history.filter(r => String(r.ship_id) === String(user.id) && !r.unclaimed_at
+        && (r.ship_confirmed_date === today
+          || (r.ended_date === today && [POS_ST_RECEIVED, POS_ST_PAID, POS_ST_CANCELED, POS_ST_DELETED, 5, 15].includes(Number(r.pos_status))))
+        /* v101 POS hủy sau Đã nhận: dòng ngày nhận gốc vẫn hiện Hủy */ 
+        || (r.ship_confirmed_date === today && [POS_ST_CANCELED, POS_ST_DELETED, 5, 15].includes(Number(r.pos_status))))
+        .sort((a,b)=>Number(b.id)-Number(a.id));
       const out = [];
       let totalCod = 0, totalPartnerFee = 0, pendingCount = 0, conflictCount = 0;
       for (const r of rows) {
@@ -36846,7 +35980,7 @@ async function adminRevFlows(tk) {
        thái POS đã lưu: POS đọc lại được thì phân loại theo trạng
        thái hiện tại như thường; không đọc lại được thì trạng thái
        đã lưu là căn cứ (không tính failedUnknown). */
-    if (dbConfigured('ship')) {
+    {
       try {
         const hrows = await shipHistRowsInRange(date, date);
         for (const r of hrows) {
@@ -36904,42 +36038,15 @@ async function adminRevFlows(tk) {
     if (!date || !shipHistValidDate(date)) return send(res, 400, { error: 'Ngày không hợp lệ.' });
     const shipFilter = String(url.searchParams.get('ship') || '').trim();
 
-    let dbReady = false, note = '';
-    let histRows = null;
-    if (dbConfigured('ship') && !emergencyActive('ship')) {
-      try {
-        await shipHistEnsureReady();
-        /* .24 (Việc 2 — tối ưu hiệu năng): SQL chỉ lấy đúng tập dòng
-           LIÊN QUAN ngày chọn thay vì mọi dòng claimed_date <= date:
-           (i) sự kiện trong ngày (nhận đi hôm đó / ship xác nhận hôm
-           đó); (ii) nhận trước ngày và tại CUỐI ngày đó chưa xác
-           nhận/hủy nhận/kết thúc (đang giao cuối ngày); (iii) nhận
-           tới ngày đó, đang ở trạng thái POS thất bại và chưa hủy
-           nhận, kết thúc không muộn hơn ngày đó. Tập này ≡ tập mà
-           các hàm isReceivedAt/isSuccessAt/isHoldingAt/isFailedAt
-           phía dưới xét — kết quả phân loại không đổi. */
-        histRows = (await dbQuery(
-          `SELECT * FROM ship_order_history
-            WHERE ship_confirmed_date = $1
-               OR claimed_date = $1
-               OR (claimed_date <> '' AND claimed_date < $1
-                   AND (ship_confirmed_date = '' OR ship_confirmed_date > $1)
-                   AND (unclaimed_date = '' OR unclaimed_date > $1)
-                   AND (ended_date = '' OR ended_date > $1))
-               OR (claimed_date <> '' AND claimed_date <= $1
-                   AND pos_status IN (5, 6, 7, 15)
-                   AND unclaimed_at = ''
-                   AND (ended_date = '' OR ended_date <= $1))`,
-          [date])).rows;
-        dbReady = true;
-      } catch (e) {
-        console.error('[ship-holders] đọc sổ lịch sử lỗi, fallback claim/bản ghi giao:', e.message);
-        note = 'Chưa đọc được sổ lịch sử giao hàng — đang hiện theo claim hiện hành và bản ghi giao gần đây.';
-        histRows = null;
-      }
-    } else {
-      note = 'Chưa cấu hình PostgreSQL — đang hiện theo claim hiện hành và bản ghi giao gần đây.';
-    }
+    let dbReady = true, note = '';
+    let histRows = shipLocal119.history.filter(r =>
+      r.ship_confirmed_date === date || r.claimed_date === date
+      || (r.claimed_date && r.claimed_date < date
+        && (!r.ship_confirmed_date || r.ship_confirmed_date > date)
+        && (!r.unclaimed_date || r.unclaimed_date > date)
+        && (!r.ended_date || r.ended_date > date))
+      || (r.claimed_date && r.claimed_date <= date && [5,6,7,15].includes(Number(r.pos_status))
+        && !r.unclaimed_at && (!r.ended_date || r.ended_date <= date)));
     if (!histRows) {
       histRows = [];
       for (const c of Object.values(shipPosClaims())) {
@@ -36997,9 +36104,8 @@ async function adminRevFlows(tk) {
       }
       if (missingPairs.length) {
         try {
-          const conds = missingPairs.map((_, i) => `(shop_id = $${i * 3 + 1} AND pos_order_id = $${i * 3 + 2} AND ship_id = $${i * 3 + 3})`).join(' OR ');
-          const params = missingPairs.flatMap(x => [x.shopId, x.orderId, x.shipId]);
-          const extra = (await dbQuery(`SELECT * FROM ship_order_history WHERE ${conds}`, params)).rows;
+          const extra = shipLocal119.history.filter(r => missingPairs.some(x =>
+            Number(r.shop_id) === x.shopId && Number(r.pos_order_id) === x.orderId && String(r.ship_id) === x.shipId));
           histRows.push(...extra);
         } catch (e) { console.error('[ship-holders] tra dòng gốc cho claim đối chiếu lỗi:', e.message); }
       }
@@ -37193,13 +36299,12 @@ async function adminRevFlows(tk) {
     const ids = [...new Set(rawIds.map(Number).filter(n => Number.isInteger(n) && n > 0))];
     if (!ids.length) return send(res, 400, { error: 'Hãy chọn ít nhất một đơn để đánh dấu đã ghi POS.' });
     const recorded = b.recorded !== false;
-    if (!dbConfigured('ship')) return send(res, 503, { error: 'Chưa cấu hình PostgreSQL — đánh dấu đã ghi POS cần database để lưu trữ.' });
     try { await shipHistEnsureReady(); }
     catch (e) { console.error('[ship-pos] chuẩn bị sổ lịch sử lỗi:', e.message); return send(res, 500, { error: 'Không mở được sổ lịch sử giao hàng: ' + e.message }); }
     const results = [];
     let marked = 0, unmarked = 0, already = 0, skipped = 0;
     for (const id of ids) {
-      const row = (await dbQuery('SELECT * FROM ship_order_history WHERE id = $1', [id])).rows[0];
+      const row = shipHistById119(id);
       if (!row) { skipped++; results.push({ id, ok: false, error: 'Không tìm thấy dòng lịch sử này.' }); continue; }
       if (!row.ship_id || (!row.claimed_at && !row.ship_confirmed_at)) { skipped++; results.push({ id, orderId: Number(row.pos_order_id), ok: false, error: 'Đơn chưa có ship nhận — chưa đánh dấu ghi POS được.' }); continue; }
       if (row.unclaimed_at) { skipped++; results.push({ id, orderId: Number(row.pos_order_id), ok: false, error: 'Đơn đã hủy nhận — không đánh dấu ghi POS.' }); continue; }
@@ -37336,22 +36441,12 @@ async function adminRevFlows(tk) {
       const claimOwnerByOrder = new Map(myClaims.map(c => [Number(c.orderId), String(c.shipId || '')]));
       const snapPromise = shipMineAuxCached('snap:' + shopId + ':' + claimShipIds.slice().sort().join(',') + ':' + myClaimIds.slice().sort((a,b)=>a-b).join(','), async () => {
         const map = new Map(); let failed = false;
-        if (dbConfigured('ship') && !emergencyActive('ship') && myClaimIds.length) {
+        if (myClaimIds.length) {
           try {
-            await shipHistEnsureReady();
-            const shipPh = claimShipIds.map((_, i) => '$' + (i + 2)).join(', ');
-            const ph = myClaimIds.map((_, i) => '$' + (i + 2 + claimShipIds.length)).join(', ');
-            const srows = (await dbQuery(
-              `SELECT pos_order_id, ship_id, customer_name, customer_phone, address, sale_creator_name, claimed_date, cod, shipping_fee,
-                      partner_fee, tracking_code, pos_status, pos_status_name, pos_queue_status,
-                      cod_refreshed_at, cod_paid_flag, updated_at, hold_from_status, picked_at,
-                      claim_method, proof_photo_id, proof_file_id, proof_at, pos_shipnote_status,
-                      claim_geo, confirm_geo, end_geo, claimed_at, ship_confirmed_at, ended_at
-                 FROM ship_order_history
-                WHERE shop_id = $1 AND ship_id IN (${shipPh}) AND pos_order_id IN (${ph})
-                  AND ship_confirmed_at = '' AND unclaimed_at = '' AND ended_at = ''
-                ORDER BY id DESC`,
-              [shopId, ...claimShipIds, ...myClaimIds])).rows;
+            const srows = shipLocal119.history.filter(r => Number(r.shop_id) === shopId
+              && claimShipIds.includes(String(r.ship_id)) && myClaimIds.includes(Number(r.pos_order_id))
+              && !r.ship_confirmed_at && !r.unclaimed_at && !r.ended_at)
+              .sort((a,b)=>Number(b.id)-Number(a.id));
             for (const sr of srows) {
               if (claimOwnerByOrder.get(Number(sr.pos_order_id)) !== String(sr.ship_id || '')) continue;
               if (!map.has(Number(sr.pos_order_id))) map.set(Number(sr.pos_order_id), sr);
@@ -37362,16 +36457,12 @@ async function adminRevFlows(tk) {
       });
       const evidencePromise = shipMineAuxCached('ev:' + shopId + ':' + claimShipIds.slice().sort().join(',') + ':' + myClaimIds.slice().sort((a,b)=>a-b).join(','), async () => {
         const map = new Map();
-        if (dbConfigured('ship') && !emergencyActive('ship') && myClaimIds.length) {
+        if (myClaimIds.length) {
           try {
-            await dbEnsureShipBillSchema();
-            const shipPh = claimShipIds.map((_, i) => '$' + (i + 2)).join(', ');
-            const ph = myClaimIds.map((_, i) => '$' + (i + 2 + claimShipIds.length)).join(', ');
-            const rows = (await dbQuery(
-              `SELECT id,pos_order_id,ship_id,file_id,created_ms,created_at_text,captured_ms FROM ship_bill_photos
-                WHERE shop_id = $1 AND ship_id IN (${shipPh}) AND pos_order_id IN (${ph})
-                ORDER BY COALESCE(NULLIF(captured_ms,0),created_ms) DESC, id DESC LIMIT 500`,
-              [shopId, ...claimShipIds, ...myClaimIds])).rows;
+            const rows = shipLocal119.billPhotos.filter(r => Number(r.shop_id) === shopId
+              && claimShipIds.includes(String(r.ship_id)) && myClaimIds.includes(Number(r.pos_order_id)))
+              .sort((a,b)=>(Number(b.captured_ms)||Number(b.created_ms)||0)-(Number(a.captured_ms)||Number(a.created_ms)||0) || Number(b.id)-Number(a.id))
+              .slice(0,500);
             for (const r of rows) {
               const oid = Number(r.pos_order_id);
               if (claimOwnerByOrder.get(oid) !== String(r.ship_id || '')) continue;
@@ -38555,14 +37646,9 @@ async function adminRevFlows(tk) {
     /* v23 khóa trùng theo id ảnh máy Ship (IndexedDB): lượt gửi lại
        sau timeout trả bản đã lưu, không tải Drive lần hai. */
     const clientPhotoId = String(b.clientPhotoId || '').trim().slice(0, 80);
-    if (clientPhotoId && dbConfigured('ship') && !emergencyActive('ship')) {
-      await dbEnsureShipBillSchema();
-      const dup = (await dbQuery('SELECT id,shop_id,pos_order_id,file_id,photo_url,created_ms,captured_ms FROM ship_bill_photos WHERE ship_id=$1 AND client_photo_id=$2 LIMIT 1', [String(user.id), clientPhotoId], 'ship')).rows[0];
+    if (clientPhotoId) {
+      const dup = shipLocal119.billPhotos.find(x => String(x.ship_id) === String(user.id) && x.client_photo_id === clientPhotoId);
       if (dup) return send(res, 200, { ok: true, already: true, id: Number(dup.id), orderId: Number(dup.pos_order_id), fileId: dup.file_id, url: dup.photo_url, createdMs: Number(dup.created_ms) || 0, capturedMs: Number(dup.captured_ms) || 0, proofConfirmed: false, proofPending: false });
-    }
-    if (clientPhotoId && emergencyActive('ship')) {
-      const dup0 = emergencyBillPhotos().find(x => x.clientPhotoId === clientPhotoId && String(x.shipId) === String(user.id));
-      if (dup0) return send(res, 200, { ok: true, already: true, id: Number(dup0.id), orderId: Number(dup0.orderId), fileId: dup0.fileId, url: dup0.url, createdMs: Number(dup0.createdMs) || 0, capturedMs: Number(dup0.capturedMs) || 0, proofConfirmed: false, proofPending: false });
     }
     /* v3.59 + v2.201226.8: ảnh từ thẻ Đơn của tôi (proof:true) là
        ảnh cầm hàng cho đơn giữ bằng nút. Chụp xong nút đã mở ngay
@@ -38581,21 +37667,11 @@ async function adminRevFlows(tk) {
     /* v2.201226.8: ảnh tải nền có thể về sau khi Ship đã xác nhận
        (claim đã xóa) — dòng sổ giữ-bằng-nút đã chụp, chưa gắn ảnh
        là căn cứ nhận ảnh gắn sau, không làm mất ảnh. */
-    let proofPendingRow = null;
-    if (orderId && dbConfigured('ship') && !emergencyActive('ship')) {
-      try {
-        await shipHistEnsureReady();
-        proofPendingRow = (await dbQuery(
-          `SELECT * FROM ship_order_history
-            WHERE shop_id = $1 AND pos_order_id = $2 AND ship_id = $3
-              AND claim_method = 'reserve' AND proof_photo_id IS NULL
-              AND COALESCE(proof_file_id, '') = ''
-              AND (COALESCE(proof_at, '') <> '' OR COALESCE(picked_at, '') <> '')
-              AND unclaimed_at = ''
-            ORDER BY id DESC LIMIT 1`,
-          [shopId, orderId, String(user.id)])).rows[0] || null;
-      } catch (e) { console.error('[ship-pos] tra dòng chờ gắn ảnh lỗi:', e.message); }
-    }
+    let proofPendingRow = orderId ? shipLocal119.history.filter(r => Number(r.shop_id) === shopId
+      && Number(r.pos_order_id) === orderId && String(r.ship_id) === String(user.id)
+      && r.claim_method === 'reserve' && r.proof_photo_id == null && !r.proof_file_id
+      && (r.proof_at || r.picked_at) && !r.unclaimed_at)
+      .sort((a,b)=>Number(b.id)-Number(a.id))[0] || null : null;
     let proofCard = null, proofOffline = false;
     if (proofRequested && waitingHeld) {
       /* Ảnh tải tới trước tín hiệu proof-captured: ảnh đã chụp
@@ -38644,27 +37720,11 @@ async function adminRevFlows(tk) {
       const up = await uploadToDrive({ name, mimeType: mime, buffer: buf, folderId });
       if (!up.id || !up.webViewLink) throw new Error('Drive không trả về thông tin file.');
       const createdMs = Date.now();
-      let ins;
-      if (emergencyActive('ship')) {
-        ins = { id: createdMs };
-        const list = emergencyBillPhotos();
-        list.unshift({ id: createdMs, shopId, orderId, shipId: user.id, shipName: user.name, fileId: up.id, url: up.webViewLink, createdMs, capturedMs, clientPhotoId, at: nowText() });
-        list.sort((a, b2) => (Number(b2.capturedMs) || Number(b2.createdMs) || 0) - (Number(a.capturedMs) || Number(a.createdMs) || 0));
-        await emergencyBillPhotosSave(list);
-        await emergencyShipRecord({ action: reserveHeld ? 'proof' : 'bill', shopId, orderId, user, card: proofCard, note: 'Ảnh: ' + up.webViewLink }).catch(() => {});
-      } else {
-        await dbEnsureShipBillSchema();
-        try {
-          ins = (await dbQuery(`INSERT INTO ship_bill_photos (shop_id,pos_order_id,ship_id,ship_name,file_id,photo_url,created_ms,created_at_text,captured_ms,client_photo_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-            [shopId, orderId, user.id, user.name, up.id, up.webViewLink, createdMs, nowText(), capturedMs, clientPhotoId])).rows[0];
-        } catch (eIns) {
-          if (clientPhotoId && String(eIns.code || '') === '23505') {
-            const dup = (await dbQuery('SELECT id,pos_order_id,file_id,photo_url,created_ms,captured_ms FROM ship_bill_photos WHERE ship_id=$1 AND client_photo_id=$2 LIMIT 1', [String(user.id), clientPhotoId], 'ship')).rows[0];
-            if (dup) return send(res, 200, { ok: true, already: true, id: Number(dup.id), orderId: Number(dup.pos_order_id), fileId: dup.file_id, url: dup.photo_url, createdMs: Number(dup.created_ms) || 0, capturedMs: Number(dup.captured_ms) || 0, proofConfirmed: false, proofPending: false });
-          }
-          throw eIns;
-        }
-      }
+      const ins = { id: shipLocal119.billSeq++ };
+      shipLocal119.billPhotos.unshift({ id: ins.id, shop_id: shopId, pos_order_id: orderId,
+        ship_id: String(user.id), ship_name: user.name, file_id: up.id, photo_url: up.webViewLink,
+        created_ms: createdMs, created_at_text: nowText(), captured_ms: capturedMs, client_photo_id: clientPhotoId });
+      shipLocal119Prune();
       let proofConfirmed = false, pickedAt = held ? String(held.pickedAt || '') : String((proofPendingRow && proofPendingRow.picked_at) || '');
       const needsProofAttach = (reserveHeld || !!proofPendingRow)
         && !(held && (held.proofPhotoId != null || String(held.proofFileId || '')));
@@ -38701,60 +37761,34 @@ async function adminRevFlows(tk) {
   }
   if (p === '/api/ship-pos/bill-photos' && method === 'GET') {
     if (!isAdmin(user) && user.dept !== 'ship') return send(res, 403, { error: 'Bạn không có quyền xem ảnh bill.' });
-    if (emergencyActive('ship')) {
-      const oid = Number(url.searchParams.get('orderId')) || 0;
-      const photos = emergencyBillPhotos().filter(x => shipCodDateInWindow(isoToBkkDateKey(new Date(Number(x.createdMs) || 0).toISOString()) || parseDateKey(x.at || ''))
-        && (isAdmin(user) || shipClaimOwnedBy(x, user)) && (!oid || Number(x.orderId) === oid))
-        .sort((a, b2) => (Number(b2.capturedMs) || Number(b2.createdMs) || 0) - (Number(a.capturedMs) || Number(a.createdMs) || 0) || Number(b2.id) - Number(a.id))
-        .map(x => ({ id: Number(x.id), orderId: Number(x.orderId), shipId: x.shipId, shipName: x.shipName, fileId: x.fileId, url: x.url, createdMs: Number(x.createdMs) || 0, capturedMs: Number(x.capturedMs) || Number(x.createdMs) || 0, at: x.at, canDelete: isAdmin(user) }));
-      return send(res, 200, { photos, emergency: true, window: shipCodWindow(), timezone: TZ });
-    }
-    if (!dbConfigured('ship')) return send(res, 200, { photos: [] });
     const orderId = Number(url.searchParams.get('orderId')) || 0;
-    await dbEnsureShipBillSchema();
-    const where = [], args = [];
-    if (!isAdmin(user)) { args.push(user.id); where.push(`ship_id=$${args.length}`); }
-    if (orderId > 0) { args.push(orderId); where.push(`pos_order_id=$${args.length}`); }
-    const rows = (await dbQuery(`SELECT id,shop_id,pos_order_id,ship_id,ship_name,file_id,photo_url,created_ms,created_at_text,captured_ms,expired_at FROM ship_bill_photos${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY COALESCE(NULLIF(captured_ms,0),created_ms) DESC, id DESC LIMIT 500`, args, 'ship')).rows
-      .filter(r => !String(r.expired_at || '') && (Number(r.captured_ms) || Number(r.created_ms) || 0) >= Date.now() - SHIP_BILL_KEEP_DAYS * 86400000);
+    shipLocal119Prune();
+    const rows = shipLocal119.billPhotos.filter(r =>
+      (isAdmin(user) || String(r.ship_id) === String(user.id))
+      && (!orderId || Number(r.pos_order_id) === orderId)
+      && (Number(r.captured_ms) || Number(r.created_ms) || 0) >= Date.now() - SHIP_BILL_KEEP_DAYS * 86400000)
+      .sort((a,b)=>(Number(b.captured_ms)||Number(b.created_ms)||0)-(Number(a.captured_ms)||Number(a.created_ms)||0) || Number(b.id)-Number(a.id))
+      .slice(0,500);
     return send(res, 200, { photos: rows.map(r => ({ id:Number(r.id), orderId:Number(r.pos_order_id), shipId:r.ship_id, shipName:r.ship_name, fileId:r.file_id, url:r.photo_url, createdMs:Number(r.created_ms) || 0, capturedMs:Number(r.captured_ms) || Number(r.created_ms) || 0, at:r.created_at_text, canDelete:isAdmin(user) })),
       window: shipCodWindow(), timezone: TZ }, { etag: true });
   }
   /* v3.31: chỉ Admin xóa ảnh bill; ship/Vận đơn gọi thẳng bị 403. */
   if (p === '/api/ship-pos/bill-photo-delete' && method === 'POST') {
     if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới xóa được ảnh bill đã chụp.' });
-    if (emergencyActive('ship')) {
-      const b0 = await readBody(req); const id0 = Number(b0.id);
-      const list = emergencyBillPhotos(); const hit = list.find(x => Number(x.id) === id0);
-      if (!hit) return send(res, 404, { error: 'Ảnh bill không còn tồn tại.' });
-      await emergencyBillPhotosSave(list.filter(x => Number(x.id) !== id0));
-      return send(res, 200, { ok: true, id: id0, orderId: Number(hit.orderId) });
-    }
-    if (!dbConfigured('ship')) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
-    const b = await readBody(req);
-    const id = Number(b.id);
+    const b = await readBody(req); const id = Number(b.id);
     if (!Number.isInteger(id) || id <= 0) return send(res, 400, { error: 'Ảnh bill không hợp lệ.' });
-    await dbEnsureShipBillSchema();
-    const row = (await dbQuery('SELECT * FROM ship_bill_photos WHERE id=$1 LIMIT 1', [id])).rows[0];
-    if (!row) return send(res, 404, { error: 'Ảnh bill không còn tồn tại.' });
-    try {
-      await shipBillDeleteRow(row, user.name, 'Admin xóa tay');
-      return send(res, 200, { ok: true, id, orderId: Number(row.pos_order_id) });
-    } catch (e) { return send(res, 400, { error: 'Xóa ảnh bill thất bại: ' + e.message }); }
+    const i = shipLocal119.billPhotos.findIndex(r => Number(r.id) === id);
+    if (i < 0) return send(res, 404, { error: 'Ảnh bill không còn tồn tại.' });
+    const row = shipLocal119.billPhotos[i];
+    shipLocal119.billPhotos.splice(i, 1); /* chỉ gỡ metadata RAM, không xóa Drive/Neon cũ */
+    return send(res, 200, { ok: true, id, orderId: Number(row.pos_order_id) });
   }
   if (p === '/api/ship-pos/bill-photo-file' && method === 'GET') {
     const fileId = String(url.searchParams.get('fileId') || '').trim();
-    if (emergencyActive('ship')) {
-      const hit0 = emergencyBillPhotos().find(x => x.fileId === fileId);
-      if (!hit0) return send(res, 404, { error: 'Không tìm thấy ảnh bill.' });
-      if (!(isAdmin(user) || shipClaimOwnedBy(hit0, user) || canAct(user, 'vandon'))) return send(res, 403, { error: 'Bạn không có quyền xem ảnh bill này.' });
-      try { return await sendDrivePhoto(req, res, fileId, 'ảnh bill'); } catch (e) { return send(res, 400, { error: 'Không tải được ảnh bill từ Drive: ' + e.message }); }
-    }
-    if (!fileId || !dbConfigured('ship')) return send(res, 404, { error: 'Không tìm thấy ảnh bill.' });
-    await dbEnsureShipBillSchema();
-    const hit = (await dbQuery('SELECT * FROM ship_bill_photos WHERE file_id=$1 LIMIT 1', [fileId])).rows[0];
+    const hit = shipLocal119.billPhotos.find(r => r.file_id === fileId);
     if (!hit) return send(res, 404, { error: 'Không tìm thấy ảnh bill.' });
-    if (!(isAdmin(user) || hit.ship_id === user.id || canAct(user, 'vandon'))) return send(res, 403, { error: 'Bạn không có quyền xem ảnh bill này.' });
+    if (!(isAdmin(user) || String(hit.ship_id) === String(user.id) || canAct(user, 'vandon')))
+      return send(res, 403, { error: 'Bạn không có quyền xem ảnh bill này.' });
     try { return await sendDrivePhoto(req, res, fileId, 'ảnh bill'); }
     catch (e) { return send(res, 400, { error: 'Không tải được ảnh bill từ Drive: ' + e.message }); }
   }
@@ -38803,12 +37837,11 @@ async function adminRevFlows(tk) {
         const held = claims[shipPosClaimKey(shopId, orderId)] || null;
         let shipId = held ? String(held.shipId || '') : '', shipName = held ? String(held.shipName || '') : '';
         let card = null; /* v28: ghi sổ ngay, không đọc POS từng đơn */
-        if (!shipId && dbConfigured('ship') && !emergencyActive('ship')) {
-          try {
-            await shipHistEnsureReady();
-            const row = (await dbQuery(`SELECT * FROM ship_order_history WHERE shop_id=$1 AND pos_order_id=$2 AND ship_confirmed_at='' AND unclaimed_at='' AND ended_at='' ORDER BY id DESC LIMIT 1`, [shopId, orderId])).rows[0];
-            if (row) { shipId = String(row.ship_id || ''); shipName = String(row.ship_name || ''); }
-          } catch {}
+        if (!shipId) {
+          const row = shipLocal119.history.filter(r => Number(r.shop_id) === shopId
+            && Number(r.pos_order_id) === orderId && !r.ship_confirmed_at && !r.unclaimed_at && !r.ended_at)
+            .sort((a,b)=>Number(b.id)-Number(a.id))[0];
+          if (row) { shipId = String(row.ship_id || ''); shipName = String(row.ship_name || ''); }
         }
         if (!shipId) { skipped.push({ orderId, reason: 'chưa có Ship giữ đơn' }); return; }
         if (!shipPosKeyOfPerson(shipId, shipName)) { skipped.push({ orderId, reason: 'Chưa có Key POS, liên hệ quản lí.', code: 'SHIP_POS_KEY_REQUIRED' }); return; }
@@ -39538,6 +38571,7 @@ async function adminRevFlows(tk) {
      (.88) như module Kho. ---- */
   if (p === '/api/settings/db-import-ship' && method === 'POST') {
     if (!needAct(req, res, 'settings-connections')) return;
+    return send(res, 410, { error: 'Ship lưu trực tiếp trên app, không nạp Neon nữa.', code: 'SHIP_APP_LOCAL' });
     if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình biến Neon bộ phận trên Render → Environment — bộ phận giữ cầu tạm Sheets.' });
     const bImp = await readBody(req);
     let importReason = '';
@@ -39564,6 +38598,7 @@ async function adminRevFlows(tk) {
   }
   if (p === '/api/settings/db-source-ship' && method === 'POST') {
     if (!needAct(req, res, 'settings-connections')) return;
+    return send(res, 410, { error: 'Ship lưu trực tiếp trên app, không chuyển nguồn Neon nữa.', code: 'SHIP_APP_LOCAL' });
     const b = await readBody(req);
     const target = String(b.source || '').trim();
     if (!['sheet', 'pg'].includes(target)) return send(res, 400, { error: 'Nguồn không hợp lệ (chỉ sheet / pg).' });

@@ -219,7 +219,9 @@
     var map=outcomeLocalLoad101(),changed=false,today=todayIso(),yday=yesterdayIso101();
     Object.keys(map).forEach(function(code){
       var rec=map[code];
-      if(!rec||(rec.day!==today&&rec.day!==yday)){delete map[code];changed=true;return;}
+      if(!rec||(!rec.pending&&rec.at&&Date.now()-Number(rec.at)>48*60*60*1000)){
+        delete map[code];changed=true;return;}
+      if(rec.day!==today&&rec.day!==yday)return;
       var hit=(state.orders||[]).filter(function(o){return String(o.code)===String(code);})[0];
       if(hit&&hit.stage==="done"&&hit.result===rec.result
         &&Number(hit.codCollected||0)===Number(rec.codCollected||0)
@@ -849,7 +851,7 @@
   }
   window.vitotOpenShipProofPhoto=openShipProofPhoto;
 
-  /* ---------- SHIP: Ví tiền đọc Neon Ship, Ảnh bill trên máy ---------- */
+  /* ---------- SHIP v119: Ví trên máy + RAM app, Ảnh bill trên máy; không Neon ---------- */
   var walletAt=0,billAt=0,walletFlight106=false,walletForceAt106=0,walletTimer106=null;
   function walletTime101(iso){
     var t=Date.parse(iso||"");if(!isFinite(t))return "";
@@ -914,10 +916,13 @@
       var localList=[];
       Object.keys(map).forEach(function(code){
         var rec=map[code];
-        if(!rec||(rec.day!==today&&rec.day!==yday)){delete map[code];changed=true;return;}
+        /* v119 giữ bản local đủ 48 giờ (pending giữ tới khi gửi xong),
+           máy chủ RAM restart vẫn còn ví trên máy Ship. */
+        if(!rec||(!rec.pending&&rec.at&&Date.now()-Number(rec.at)>48*60*60*1000)){
+          delete map[code];changed=true;return;}
+        if(rec.day!==today&&rec.day!==yday)return;
         var srv=serverDone[code];
-        if(srv&&!rec.pending){delete map[code];changed=true;return;}
-        if(srv&&rec.pending&&srv.result===rec.result){delete map[code];changed=true;return;}
+        if(srv&&rec.pending&&srv.result===rec.result){rec.pending=false;changed=true;}
         localList.push(outcomeOrder101(rec));
         if(rec.pending&&rec.path&&rec.body&&!shipResultLocks[code]){
           var o=outcomeOrder101(rec);

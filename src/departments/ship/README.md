@@ -22,6 +22,9 @@ mỗi màn/chức năng một file riêng. Thứ tự nạp giữ nguyên như v
 - `0445-ship-chi-pos2-mo-ket-qua.js` — chỉ POS 2 mở kết quả.
 - `0446-ship-chua-key-chi-xem.js` — chưa key chỉ xem.
 
-Máy chủ Ship vẫn nằm trong `backend/app-cu/server.js` dùng chung
-(claim/POS/Neon Ship) — chưa tách ở đợt này để không động luồng
-Vận đơn và hành vi v114.
+Máy chủ Ship vẫn nằm trong `backend/app-cu/server.js` dùng chung.
+Từ v119 (June 24/12/2026): claim/sổ/ví/hàng đợi đồng bộ/nộp COD
+lưu trực tiếp trên app (RAM máy chủ nhà chính) + local trên máy
+Ship (ví 48 giờ, ảnh 3 ngày), POS là nguồn gốc khôi phục claim
+từ ghi chú/trạng thái; không đọc/ghi Neon Ship trong vận hành,
+bảng Neon cũ giữ nguyên để rollback.

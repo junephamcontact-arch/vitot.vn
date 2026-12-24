@@ -4,6 +4,12 @@
    thiếu trường không được làm mất thông tin đơn. */
 (function(){
   "use strict";
+  /* v119: xin trình duyệt giữ bền dữ liệu trên máy Ship (ví/ảnh/
+     tombstone) khỏi bị dọn khi máy đầy bộ nhớ; không Neon. */
+  try{
+    if(navigator.storage&&navigator.storage.persist)
+      navigator.storage.persist().catch(function(){});
+  }catch(e){}
   var busy=false,pendingFresh=false,sig="",timer=null,lastGood=null,inFlight=null,autoReleaseSeen={},lastDiagToast=0,retryDelay=5000,lastLoadAttemptAt=0,pollMs=5000; /* v27 nhịp thích ứng máy chủ báo */
   /* v18: khóa thao tác theo đơn (bấm 5 lần = 1 POST), hoãn vẽ
      lại hồ khi ngón đang chạm để thẻ/nút không bị thay giữa
