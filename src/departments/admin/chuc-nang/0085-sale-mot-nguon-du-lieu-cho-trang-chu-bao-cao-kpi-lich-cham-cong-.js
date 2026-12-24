@@ -832,7 +832,7 @@ document.addEventListener("focusin",function(e){
    nhạy khi muốn kéo xuống tìm. Chỉ chọn ở pointerup nếu ngón tay
    gần như đứng yên; kéo quá 10px hoặc trình duyệt hủy cử chỉ để
    cuộn menu thì không chọn. Click bàn phím/chương trình vẫn chọn. */
-var comboPointer=null,comboPointerSelectedAt=0;
+var comboPointer=null,comboPointerSelectedAt=0,comboOutsidePointerAt=0;
 function comboSelectOption(option){
   if(!option)return false;
   var combo=option.closest("[data-prod-combo]");
@@ -854,7 +854,7 @@ document.addEventListener("pointerdown",function(e){
     return;
   }
   var combo2=e.target.closest("[data-prod-combo]");
-  if(!combo2) comboCloseAll(null);
+  if(!combo2){ comboOutsidePointerAt=Date.now(); comboCloseAll(null); }
 },true);
 document.addEventListener("pointermove",function(e){
   if(!comboPointer||e.pointerId!==comboPointer.id)return;
@@ -993,6 +993,15 @@ document.addEventListener("focusout",function(e){
   if(e.relatedTarget&&combo.contains(e.relatedTarget)) return;
   setTimeout(function(){
     if(combo.contains(document.activeElement)) return;
+    /* 25/12/2026 (June): tắt/ẩn bàn phím mobile chỉ blur, không
+       phải bấm ngoài — giữ nguyên danh sách kết quả để chọn tiếp.
+       Chỉ đóng khi vừa có pointerdown ngoài combo rõ ràng (đường
+       đó đã đóng menu) hoặc chọn/xóa từ khóa. */
+    if(Date.now()-comboOutsidePointerAt>700){
+      if(typeof window.vtPositionProductCombos==="function")
+        window.vtPositionProductCombos();
+      return;
+    }
     var exact=comboExactOption(combo);
     if(exact&&input.getAttribute("data-selected")!==exact.value)
       comboSelect(combo,exact,false);

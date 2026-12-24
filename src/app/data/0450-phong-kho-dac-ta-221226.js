@@ -486,8 +486,7 @@
           /* Rỗng cũng vẽ menu: hiện rõ không thấy/danh mục trống,
              không im lặng để người dùng tưởng chưa tải. */
           if(typeof comboRenderMenu==="function"
-              &&document.contains(combo)
-              &&document.activeElement===input)
+              &&document.contains(combo))
             comboRenderMenu(combo,false);
         }).catch(function(){
           combo.setAttribute("data-options",
@@ -495,8 +494,7 @@
           combo.setAttribute("data-empty-text",
             "Chưa tìm được sản phẩm, đã báo Admin. Thử lại sau ít phút.");
           if(typeof comboRenderMenu==="function"
-              &&document.contains(combo)
-              &&document.activeElement===input)
+              &&document.contains(combo))
             comboRenderMenu(combo,false);
         });
     },250);
