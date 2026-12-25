@@ -212,8 +212,8 @@
 .vt451-note{background:#FFFBEB;border:1px solid #FDE68A;color:#78350F;
   border-radius:12px;padding:9px 12px}
 .vt451-note b{color:#78350F}
-.weigh-tline-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.weigh-tline-acts .btn{min-height:38px;height:38px;border-radius:10px;width:100%}
+.weigh-tline-acts{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
+.weigh-tline-acts .btn{min-width:0;min-height:30px;height:30px;border-radius:10px;width:100%;padding:0 6px;font-size:12px;white-space:nowrap}
 /* --- Tồn: 5 tab + thẻ, lệch app/POS/chênh 3 ô --- */
 .vt451-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .vt452-inv-card{background:#fff;border:1px solid #E5EAE7;border-radius:16px;
