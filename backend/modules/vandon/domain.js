@@ -25,7 +25,7 @@ function vandonOutcomeOf(r) {
      — trước đây date rỗng nên vào Tổng đơn mà không vào cột nào,
      tổng lệch cộng các cột. COD/phí đi cùng nhánh success trong
      aggregate nên nhất quán. */
-  if (ps === POS_ST_RECEIVED || ps === 16) return { key: 'success', label: 'ĐÃ NHẬN', at: String(r.ship_confirmed_at || r.ended_at || ''), date: String(r.ship_confirmed_date || r.ended_date || '') };
+  if (r.ship_confirmed_at || ps === POS_ST_RECEIVED || ps === 16) return { key: 'success', label: 'ĐÃ NHẬN', at: String(r.ship_confirmed_at || r.ended_at || ''), date: String(r.ship_confirmed_date || r.ended_date || '') };
   /* .68 (June duyệt 16:18 + mở rộng 16:19 09/12/2026 — đặc tả
      dac-ta-v68-nhan-da-gui-hang-tren-pos-2026-12-09.md): nhóm
      'pos-shipped' ĐÃ GỬI HÀNG cho lượt ĐÃ KẾT THÚC (ended_at) mà
