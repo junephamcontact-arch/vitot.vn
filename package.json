@@ -14,7 +14,7 @@
     "prestart": "npm run build",
     "test:backend": "node tools/test-backend-modules.mjs"
   },
-  "version": "3.251226.62",
+  "version": "3.251226.63",
   "dependencies": {
     "pg": "^8.13.1"
   }
