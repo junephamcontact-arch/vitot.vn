@@ -1952,7 +1952,7 @@ async function khoApiKhoArrivalsConfirmPostHandler(deps, ctx) {
 
 async function khoApiWeighGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { dbConfigured, isAdmin, needFeature, refreshKho, send, vtDeltaCompute, vtDeltaRemember, weighCfg, weighListRows, weighRangeCounts, weighRangeMs, curRev(), weighSpeakerStatus, weighSweep, weighUnackedAlert } = deps;
+  const { dbConfigured, isAdmin, needFeature, refreshKho, send, vtDeltaCompute, vtDeltaRemember, weighCfg, weighListRows, weighRangeCounts, weighRangeMs, getWeighRevision, weighListState, weighSpeakerStatus, weighSweep, weighUnackedAlert } = deps;
 
     if (!['sale','kho','admin','giamdoc','quantri','tester'].includes(user.dept) && !needFeature(req, res, 'weigh')) return;
     if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, requests: [], cfg: weighCfg(), speaker: weighSpeakerStatus(0) });
@@ -1965,7 +1965,7 @@ async function khoApiWeighGetHandler(deps, ctx) {
     /* v99: cache dùng chung 3,5s + single-flight theo revision.
        Nhiều Sale/Kho/Admin poll cùng lúc chỉ một lượt Neon; mọi ghi
        cân qua weighTouch xóa cache ngay nên loa không chậm. */
-    const listState=deps.weighListState||{cache:{at:0,rev:-1,key:"",data:null},flight:null}; const curRev=deps.getWeighRevision||(()=>0); const cacheKey = range ? range.fromMs+'-'+range.toMs : '7d';
+    const listState=weighListState||{cache:{at:0,rev:-1,key:"",data:null},flight:null}; const curRev=getWeighRevision||(()=>0); const cacheKey = range ? range.fromMs+'-'+range.toMs : '7d';
     let shared;
     if (listState.cache.data && listState.cache.rev===curRev()
         && listState.cache.key===cacheKey && Date.now()-listState.cache.at<3500) {
