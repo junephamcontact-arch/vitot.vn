@@ -551,7 +551,7 @@
        bay mang dữ liệu trước xóa không được nuốt lượt tải lại,
        xếp hàng chạy ngay sau để mã đã xóa không hiện lại. */
     if(weighBusy){if(force)weighAgain=true;return Promise.resolve();}
-    if(["sale","kho","admin","giamdoc","quantri"]
+    if(state.screen!=="phieu-can"&&["sale","kho","admin","giamdoc","quantri"]
         .indexOf(state.dept)<0)return Promise.resolve();
     weighBusy=true;
     if(force){weighRev=0;weighSinceToken="";lastRequests=null;}
