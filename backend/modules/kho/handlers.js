@@ -1952,7 +1952,7 @@ async function khoApiKhoArrivalsConfirmPostHandler(deps, ctx) {
 
 async function khoApiWeighGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { dbConfigured, isAdmin, needFeature, refreshKho, send, vtDeltaCompute, vtDeltaRemember, weighCfg, weighListRows, weighRangeCounts, weighRangeMs, weighRevision, weighSpeakerStatus, weighSweep, weighUnackedAlert } = deps;
+  const { dbConfigured, isAdmin, needFeature, refreshKho, send, vtDeltaCompute, vtDeltaRemember, weighCfg, weighListRows, weighRangeCounts, weighRangeMs, curRev(), weighSpeakerStatus, weighSweep, weighUnackedAlert } = deps;
 
     if (!['sale','kho','admin','giamdoc','quantri','tester'].includes(user.dept) && !needFeature(req, res, 'weigh')) return;
     if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, requests: [], cfg: weighCfg(), speaker: weighSpeakerStatus(0) });
@@ -1960,33 +1960,33 @@ async function khoApiWeighGetHandler(deps, ctx) {
     /* v2.201226.3: poll gửi rev đã có; revision chưa đổi thì trả
        vài chục byte thay vì toàn bộ phiếu (giảm truyền Neon). */
     const clientRev = Number(url.searchParams.get('rev'));
-    if (Number.isFinite(clientRev) && clientRev === weighRevision && clientRev > 0)
-      return send(res, 200, { ok: true, dbReady: true, unchanged: true, weighRev: weighRevision });
+    if (Number.isFinite(clientRev) && clientRev === curRev() && clientRev > 0)
+      return send(res, 200, { ok: true, dbReady: true, unchanged: true, weighRev: curRev() });
     /* v99: cache dùng chung 3,5s + single-flight theo revision.
        Nhiều Sale/Kho/Admin poll cùng lúc chỉ một lượt Neon; mọi ghi
        cân qua weighTouch xóa cache ngay nên loa không chậm. */
-    const cacheKey = range ? range.fromMs+'-'+range.toMs : '7d';
+    const listState=deps.weighListState||{cache:{at:0,rev:-1,key:"",data:null},flight:null}; const curRev=deps.getWeighRevision||(()=>0); const cacheKey = range ? range.fromMs+'-'+range.toMs : '7d';
     let shared;
-    if (weighListCache.data && weighListCache.rev===weighRevision
-        && weighListCache.key===cacheKey && Date.now()-weighListCache.at<3500) {
-      shared = weighListCache.data;
-    } else if (weighListFlight && weighListFlight.key===cacheKey
-        && weighListFlight.rev===weighRevision) {
-      shared = await weighListFlight.promise;
+    if (listState.cache.data && listState.cache.rev===curRev()
+        && listState.cache.key===cacheKey && Date.now()-listState.cache.at<3500) {
+      shared = listState.cache.data;
+    } else if (listState.flight && listState.flight.key===cacheKey
+        && listState.flight.rev===curRev()) {
+      shared = await listState.flight.promise;
     } else {
-      const rev=weighRevision;
+      const rev=curRev();
       const promise=(async()=>{
         await Promise.all([weighSweep(), refreshKho(false).catch(e => console.error('Nạp Kho kèm danh sách cân lỗi — vẫn trả phiếu cân từ Neon Kho:', e.message))]);
         const [requests, counts, alertRows] = await Promise.all([
           weighListRows(range), weighRangeCounts().catch(() => null),
           weighUnackedAlert().catch(() => null)]);
         const data={requests,counts,alertRows};
-        if(rev===weighRevision) weighListCache={at:Date.now(),rev,key:cacheKey,data};
+        if(rev===curRev()) listState.cache={at:Date.now(),rev,key:cacheKey,data};
         return data;
       })();
-      weighListFlight={key:cacheKey,rev,promise};
+      listState.flight={key:cacheKey,rev,promise};
       try{ shared=await promise; }
-      finally{ if(weighListFlight&&weighListFlight.promise===promise)weighListFlight=null; }
+      finally{ if(listState.flight&&listState.flight.promise===promise)listState.flight=null; }
     }
     const {requests,counts,alertRows}=shared;
     const unacked = alertRows ? alertRows.length : requests.filter(r => r.unacked).length;
@@ -2001,7 +2001,7 @@ async function khoApiWeighGetHandler(deps, ctx) {
     const weighDelta = weighSince
       ? vtDeltaCompute('weigh', cacheKey, weighSince, { requests }, r => r.id) : null;
     const weighBase = {
-      ok: true, dbReady: true, cfg: weighCfg(), counts, weighRev: weighRevision, weighSince: weighToken,
+      ok: true, dbReady: true, cfg: weighCfg(), counts, weighRev: curRev(), weighSince: weighToken,
       range: range ? { fromMs: range.fromMs, toMs: range.toMs } : null,
       speaker: weighSpeakerStatus(unacked), unackedCount: unacked,
       me: { id: user.id, name: user.name, dept: user.dept, admin: isAdmin(user) }
@@ -2355,7 +2355,7 @@ async function khoApiWeighLineBackupPhotoPostHandler(deps, ctx) {
 
 async function khoApiWeighLineBackupCodeDeletePostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { audit, dbConfigured, dbEnsureWeighSchema, dbQuery, isAdmin, needAct, nowText, readBody, send, weighEvent, weighRevision } = deps;
+  const { audit, dbConfigured, dbEnsureWeighSchema, dbQuery, isAdmin, needAct, nowText, readBody, send, weighEvent, curRev() } = deps;
 
     /* v2.221226.65: Kho/Admin xóa riêng mã cân điền tay trên
        phiếu cân. Chỉ làm rỗng backup_photo_code; không xóa phiếu,
@@ -2376,7 +2376,7 @@ async function khoApiWeighLineBackupCodeDeletePostHandler(deps, ctx) {
     if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
     if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
     const deletedCode = String(l.backup_photo_code || '').trim().replace(/\s+/g, ' ');
-    if (!deletedCode) return send(res, 200, { ok: true, lineId: l.id, ticketCode: l.req_code, deletedCode: expectedCode, alreadyDeleted: true, backupPhotoCode: '', weighRev: weighRevision });
+    if (!deletedCode) return send(res, 200, { ok: true, lineId: l.id, ticketCode: l.req_code, deletedCode: expectedCode, alreadyDeleted: true, backupPhotoCode: '', weighRev: curRev() });
     if (expectedCode && expectedCode !== deletedCode)
       return send(res, 409, { error: 'Mã cân vừa thay đổi — tải lại phiếu rồi thử lại.', code: 'WEIGH_CODE_CHANGED' });
     const upd = await dbQuery(
@@ -2391,7 +2391,7 @@ async function khoApiWeighLineBackupCodeDeletePostHandler(deps, ctx) {
       `${l.req_code} · ${l.product_name} · mã cân đã xóa ${deletedCode} · ${atText} · lý do: ${reason}`);
     return send(res, 200, { ok: true, lineId: l.id, ticketCode: l.req_code,
       deletedCode, deletedBy: user.name, deletedAt: atText, reason,
-      backupPhotoCode: '', weighRev: weighRevision, status: l.status,
+      backupPhotoCode: '', weighRev: curRev(), status: l.status,
       qty: l.qty == null ? null : Number(l.qty) });
   }
 

@@ -1753,9 +1753,9 @@ async function weighSpeakerBeat(user) {
    đi qua weighNotify nên vô hiệu đệm ngay tại đó, đơn mới lộ ra ở lượt
    poll kế tiếp (tối đa ~3 giây) không cần tải lại trang. */
 let weighAlertCache = { at: 0, rows: [], gen: -1 }, weighAlertFlight = null, weighAlertFlightGen = -1, weighAlertGen = 0;
-let weighRevision = 0; let weighListCache={at:0,rev:-1,key:'',data:null},weighListFlight=null; /* v143: dấu thay đổi RAM để mọi máy Sale/Kho biết tải lại đúng danh sách cân, không poll nặng */
+let weighRevision = 0; let weighListState={cache:{at:0,rev:-1,key:'',data:null},flight:null}; /* v143: dấu thay đổi RAM để mọi máy Sale/Kho biết tải lại đúng danh sách cân, không poll nặng */
 function weighAlertInvalidate() { weighAlertCache.at = 0; weighAlertGen++; } /* v3.17: thế hệ đệm chống lượt truy vấn cũ ghi đè số mới */
-function weighTouch() { weighRevision++; weighAlertInvalidate(); weighListCache.at=0; if (typeof khoHeldCacheClear === 'function') khoHeldCacheClear(); if (typeof khoSummaryCacheClear === 'function') khoSummaryCacheClear(); }
+function weighTouch() { weighRevision++; weighAlertInvalidate(); weighListState.cache.at=0; if (typeof khoHeldCacheClear === 'function') khoHeldCacheClear(); if (typeof khoSummaryCacheClear === 'function') khoSummaryCacheClear(); }
 /* v2.221226.22 DELTA HỒ SHIP + PHIẾU CÂN: máy chủ giữ snapshot
    hash từng thẻ trong RAM theo viewer+shop (hồ Ship) / theo khóa
    khoảng ngày (phiếu cân), hết hạn 10 phút, tối đa vài snapshot
@@ -25941,7 +25941,7 @@ async function adminRevFlows(tk) {
      các thao tác vận hành chốt cứng theo bộ phận (Admin chỉ cài đặt/
      số liệu/gỡ-hoàn). Tên + giờ thao tác khóa theo tài khoản. */
   if ((p === '/api/weigh' || p === '/api/sale-weigh-new') && method === 'GET') {
-    return khoHandlers.khoApiWeighGetHandler({ dbConfigured, isAdmin, needFeature, refreshKho, send, vtDeltaCompute, vtDeltaRemember, weighCfg, weighListRows, weighRangeCounts, weighRangeMs, weighRevision, weighSpeakerStatus, weighSweep, weighUnackedAlert }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiWeighGetHandler({ dbConfigured, isAdmin, needFeature, refreshKho, send, vtDeltaCompute, vtDeltaRemember, weighCfg, weighListRows, weighRangeCounts, weighRangeMs, getWeighRevision:()=>weighRevision, weighListState, weighSpeakerStatus, weighSweep, weighUnackedAlert }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh' && method === 'POST') {
     return khoHandlers.khoApiWeighPostHandler({ KHO_DEFAULT_WAREHOUSE, WEIGH_NOTE_MAX, audit, computeLedger, dbConfigured, dbEnsureWeighSchema, dbQuery, dispProdName, needAct, normProdName, nowText, productLabel, readBody, refreshKho, send, slipCode, state, weighCleanNote, weighEvent, weighNotify, weighSampleCandidate, weighSampleCodeOf, weighStaffNames }, { req, res, url, user, method, path: p });
