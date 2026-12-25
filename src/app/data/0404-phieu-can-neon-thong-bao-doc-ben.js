@@ -607,7 +607,7 @@
          state.weighTickets này, luôn gán lại mỗi lượt tải. */
       state.weighTickets=tickets;
       try{localStorage.setItem(weighCacheKey(),JSON.stringify({at:Date.now(),tickets:tickets}));}catch(e){}
-      if(sig!==weighSig){
+      if(sig!==weighSig||force){
         weighSig=sig;
         state.saleTickets=tickets.map(function(t){
           return {id:t.id,prod:t.prod,status:t.status,khoBy:t.khoBy,
