@@ -22,10 +22,10 @@
    var name=r.staff_name||r.name||""; if(!name)return;
    var p=by[name]=by[name]||{name:name,rev:0,orders:0,lead:0,newOrders:0,days:{},weeks:[0,0,0,0,0]};
    var rev=n(r.revenue), ord=n(r.orders_closed), d=Number(String(r.report_date).slice(8,10))||1, w=Math.min(4,Math.floor((d-1)/7));
-   p.rev+=rev;p.orders+=ord;p.lead+=n(r.leads_received);p.newOrders+=n(r.new_lead_orders);p.days[r.report_date]=1;p.weeks[w]+=rev;
+   p.rev+=rev;p.orders+=ord;p.lead+=n(r.leads_received);p.newOrders+=n(r.new_lead_orders);p.days[r.report_date]=1;p.weeks[w]+=rev;if(p.wm){p.wm[w].rev+=rev;p.wm[w].orders+=ord;p.wm[w].lead+=n(r.leads_received);p.wm[w].newOrders+=n(r.new_lead_orders)}
    tot.rev+=rev;tot.orders+=ord;tot.lead+=n(r.leads_received);tot.newOrders+=n(r.new_lead_orders);weeks[w]+=rev;weekOrders[w]+=ord;
   });
-  (state.salePeople||[]).forEach(function(p){if(p.name&&!by[p.name])by[p.name]={name:p.name,rev:0,orders:0,lead:0,newOrders:0,days:{},weeks:[0,0,0,0,0]}});
+  (state.salePeople||[]).forEach(function(p){if(p.name&&!by[p.name])by[p.name]={name:p.name,rev:0,orders:0,lead:0,newOrders:0,days:{},weeks:[0,0,0,0,0],wm:[0,1,2,3,4].map(function(){return{rev:0,orders:0,lead:0,newOrders:0}})}});
   var list=Object.keys(by).map(function(k){return by[k]}).sort(function(a,b){return b.rev-a.rev});
   var latest=reps.map(function(r){return String(r.report_date).slice(0,10)}).sort().pop()||"chưa có báo cáo";
   var boxes=[["Doanh thu bán hàng",money(tot.rev)],["Đơn chốt",tot.orders+" đơn"],["Tỷ lệ chốt",pct(tot.newOrders,tot.lead)],["GTTB",tot.orders?money(tot.rev/tot.orders):"—"],["Tiến độ thời gian",pct(elapsed,days)]];
@@ -46,13 +46,9 @@
    +(dayKeys.length?dayKeys.map(function(d){var v=byDay[d],hh=Math.max(4,Math.round(v/maxDay*140));return '<div style="flex:1 0 54px;text-align:center;display:flex;flex-direction:column;justify-content:flex-end;height:170px"><div style="font-size:11px;white-space:nowrap">'+money(v)+'</div><div title="'+d+' '+money(v)+'" style="height:'+hh+'px;background:#1F6B2E;border-radius:6px 6px 0 0;margin:6px auto 4px;max-width:44px"></div><div style="font-size:11px">'+d.slice(8,10)+'/'+d.slice(5,7)+'</div></div>'}).join(""):'<p>Chưa có dữ liệu trong kỳ</p>')
    +'</div></div>';
   h+='<div class="panel" style="margin:16px 0"><div class="panel-head"><span class="chip green">'+ic("chart")+'</span><h3>So sánh theo tuần</h3></div><div class="as-wrap"><table class="as-table"><thead><tr><th>Hạng</th><th>Sale</th><th>Tuần 1 (01-07)</th><th>Tuần 2 (08-14)</th><th>Tuần 3 (15-21)</th><th>Tuần 4 (22-28)</th><th>Tuần 5 (29-hết)</th><th>Tổng doanh thu</th></tr></thead><tbody>';
-  h+=list.map(function(p,i){return '<tr><td>'+(i+1)+'</td><td><b>'+esc(p.name)+'</b></td>'+p.weeks.map(function(w){return '<td>'+money(w)+'</td>'}).join("")+'<td><b>'+money(p.rev)+'</b></td></tr>'}).join("");
+  h+=list.map(function(p,i){var det='<details><summary style="cursor:pointer"><b>'+esc(p.name)+'</b></summary><div style="white-space:normal;min-width:260px;padding:8px 0">'+(p.wm||[]).map(function(x,w){return '<div>Tuần '+(w+1)+': Tỉ lệ chốt '+pct(x.newOrders,x.lead)+' · GTTB '+(x.orders?money(x.rev/x.orders):'—')+' · Tổng đơn chốt '+x.orders+' · Lead mới '+x.lead+' · Đơn mới '+x.newOrders+' · Doanh thu '+money(x.rev)+'</div>'}).join('')+'</div></details>';return '<tr><td>'+(i+1)+'</td><td>'+det+'</td>'+p.weeks.map(function(w){return '<td>'+money(w)+'</td>'}).join('')+'<td><b>'+money(p.rev)+'</b></td></tr>'}).join('');
   h+='</tbody><tfoot><tr><td></td><td><b>TOÀN BỘ PHẬN</b></td>'+weeks.map(function(w){return '<td><b>'+money(w)+'</b></td>'}).join("")+'<td><b>'+money(tot.rev)+'</b></td></tr></tfoot></table></div><p class="report-note">Nguồn: Sale tự điền trên app/Neon Sale, từng Sale độc lập, không lấy dữ liệu POS.</p></div>';
-  var wm=[0,1,2,3,4].map(function(w){var x={rev:0,orders:0,lead:0,newOrders:0};reps.forEach(function(r){var d=Number(String(r.report_date).slice(8,10))||1;if(Math.min(4,Math.floor((d-1)/7))===w){x.rev+=n(r.revenue);x.orders+=n(r.orders_closed);x.lead+=n(r.leads_received);x.newOrders+=n(r.new_lead_orders)}});return x});
-  h+='<details class="panel" style="margin:16px 0;padding:14px"><summary style="cursor:pointer;font-weight:700">So sánh theo tuần — ấn để xem chi tiết</summary><div class="as-wrap" style="margin-top:12px"><table class="as-table" style="min-width:760px"><thead><tr><th>Tuần</th><th>Tỉ lệ chốt</th><th>GTTB</th><th>Tổng đơn chốt</th><th>Lead mới</th><th>Đơn mới</th><th>Doanh thu</th></tr></thead><tbody>'
-   +wm.map(function(x,w){return '<tr><td>Tuần '+(w+1)+'</td><td>'+pct(x.newOrders,x.lead)+'</td><td>'+(x.orders?money(x.rev/x.orders):"—")+'</td><td>'+x.orders+'</td><td>'+x.lead+'</td><td>'+x.newOrders+'</td><td>'+money(x.rev)+'</td></tr>'}).join("")
-   +'</tbody></table></div></details>';
-  h+='<div class="panel" style="margin:16px 0"><div class="panel-head"><span class="chip green">'+ic("chart")+'</span><h3>Chức năng Sale</h3></div><div class="row-actions">'
+    h+='<div class="panel" style="margin:16px 0"><div class="panel-head"><span class="chip green">'+ic("chart")+'</span><h3>Chức năng Sale</h3></div><div class="row-actions">'
    +actBtn(["Kế hoạch KPI","go","ke-hoach-kpi","tinted","target"])
    +actBtn(["Báo cáo Sale","go","bao-cao-sale","tinted","file"])
    +actBtn(["Chương trình Sale","go","chuong-trinh-sale","tinted","img"])
