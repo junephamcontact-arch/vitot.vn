@@ -2076,7 +2076,7 @@
     var d=state.dept;
     var hrMine=["hr.attendance","hr.schedule"]; /* v85 thông báo một đường /messages */
     var own={
-      sale:["db.sale"].concat(hrMine),
+      sale:["db.sale","db.kho"].concat(hrMine),
       kho:["db.kho"].concat(hrMine),
       ship:["db.ship"].concat(hrMine),
       vandon:["db.ship"].concat(hrMine),

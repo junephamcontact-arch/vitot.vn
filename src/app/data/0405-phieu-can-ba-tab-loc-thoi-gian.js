@@ -9,7 +9,7 @@
 (function(){
   "use strict";
   var F=window.__vtWeighFilter||(window.__vtWeighFilter={
-    tab:"cho",range:"7d",q:"",from:"",to:""});
+    tab:"da-dat",range:"today",q:"",from:"",to:""});
   var TABS=[["cho","Chờ cân"],["da-dat","Đã đặt hàng"],
     ["da-can","Đã cân"],["huy","Hủy"]];
   var RANGES=[["today","Hôm nay"],["yesterday","Hôm qua"],
