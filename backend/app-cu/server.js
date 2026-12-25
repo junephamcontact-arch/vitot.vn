@@ -16863,7 +16863,7 @@ function fetchShipPosOrdersCachedStale(apiKey, shopId, status, force, maxPages) 
     if (prev) return Promise.resolve({ cards: prev.cards, stale: true, staleAt: prev.at });
     return Promise.reject(hit.lastError || new Error('POS chưa phản hồi, đang giãn nhịp thử lại.'));
   }
-  const incremental = !!(prev && force !== 2 && prev.fullAt && Date.now() - prev.fullAt < 5 * 60 * 1000);
+  const incremental = !!(prev && force !== 2 && prev.fullAt && Date.now() - prev.fullAt < 5 * 60 * 1000 && !prev.cards.some(c => !c.phone)); /* June 25/12: thiếu SĐT thì kéo đầy đủ để nhận quyền SĐT mới cấp, không delta theo updated_at */
   /* v68: cửa sổ incremental tính từ lần đối chiếu ĐẦY ĐỦ gần nhất,
      không từ lượt cache cuối. Đơn không ghi chú (252579/252578)
      cập nhật trước lượt cache cuối nhưng chưa từng vào cache từng
