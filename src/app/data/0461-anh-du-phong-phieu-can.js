@@ -384,3 +384,16 @@
     normalizeCode:normalizeCode,validCode:validCode,
     fileCode:fileCode,drawCode:drawCode,stampFile:stampFile,deleteCode:deleteCode};
 })();
+
+/* 25/12/2026 June: tách riêng tab Admin Kho / Vận đơn.
+   Khẳng định lại route ở lớp cuối: Kho chỉ adminKho5,
+   Vận đơn chỉ shipMonitor, không lẫn nội dung hai tab. */
+(function(){
+  if(!window.S)return;
+  ["admin:vh-kho","giamdoc:vh-kho"].forEach(function(k){
+    if(S[k])S[k]=Object.assign({},S[k],{custom:"adminKho5",hideHead:true});
+  });
+  ["admin:vh-van-don","admin:vh-ship","giamdoc:vh-van-don","giamdoc:vh-ship"].forEach(function(k){
+    if(S[k])S[k]=Object.assign({},S[k],{custom:"shipMonitor",adminView:true,hideHead:true});
+  });
+})();

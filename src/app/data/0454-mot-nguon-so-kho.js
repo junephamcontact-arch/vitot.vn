@@ -164,9 +164,38 @@
      Bỏ Việc cần làm ngay/Bàn giao/khối phụ. Số thật một nguồn
      summary Neon Kho: phiếu hôm nay + cân chờ + đề xuất chờ. */
 
+  var kho5Period="today", kho5Range=null, kho5From="", kho5To="";
+  function kho5Dates(){
+    var now=new Date(), fmt=function(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
+    var today=fmt(now);
+    if(kho5Period==="yesterday"){var y=new Date(now);y.setDate(y.getDate()-1);return[fmt(y),fmt(y)];}
+    if(kho5Period==="7d"){var a=new Date(now);a.setDate(a.getDate()-6);return[fmt(a),today];}
+    if(kho5Period==="month")return[today.slice(0,8)+"01",today];
+    if(kho5Period==="custom"&&kho5From&&kho5To)return[kho5From,kho5To];
+    return[today,today];
+  }
+  function kho5Fetch(){
+    var r=kho5Dates();
+    if(!window.vitotApiFetch)return;
+    window.vitotApiFetch("/api/legacy/kho/summary?from="+r[0]+"&to="+r[1])
+      .then(function(d){kho5Range=d;applySummary(d);
+        if(typeof renderPreservingScroll==="function")renderPreservingScroll();})
+      .catch(function(){});
+  }
+  document.addEventListener("click",function(e){
+    var b=e.target.closest&&e.target.closest("[data-kho5-period]");
+    if(!b)return; kho5Period=b.getAttribute("data-kho5-period");
+    if(kho5Period!=="custom")kho5Fetch();
+    else if(typeof renderPreservingScroll==="function")renderPreservingScroll();
+  });
+  document.addEventListener("change",function(e){
+    if(e.target.id==="kho5From")kho5From=e.target.value;
+    if(e.target.id==="kho5To")kho5To=e.target.value;
+    if(kho5Period==="custom"&&kho5From&&kho5To)kho5Fetch();
+  });
   function adminKho5Table(st,c){
-    var rows=[["Chế biến",st.process,"phiếu hôm nay"],
-      ["Xuất",st.out,"phiếu hôm nay"],["Nhập",st.in,"phiếu hôm nay"],
+    var rows=[["Chế biến",st.process,"phiếu trong kỳ"],
+      ["Xuất",st.out,"phiếu trong kỳ"],["Nhập",st.in,"phiếu trong kỳ"],
       ["Đề xuất nhập",c.proposalsPending,"đề xuất chờ duyệt"]];
     var total=rows.reduce(function(t,r){return t+r[1];},0);
     function pct(n){return total?Math.round(n*1000/total)/10:0;}
@@ -196,14 +225,21 @@
   if(window.CUSTOM){
     CUSTOM.adminKho5=function(){
       var c=counts(), st=c.slipsToday||{in:0,out:0,process:0};
+      var periods=[["today","Hôm nay"],["yesterday","Hôm qua"],["7d","7 ngày"],["month","Tháng này"],["custom","Tùy chọn"]];
+      var filter='<div class="sm-card"><div class="sm-top"><div><h2>Kho</h2></div></div>'
+        +'<div class="sm-periods" role="group" aria-label="Kỳ Kho">'
+        +periods.map(function(x){return '<button type="button" data-kho5-period="'+x[0]+'" aria-pressed="'+(kho5Period===x[0])+'">'+x[1]+'</button>';}).join("")
+        +'</div>'
+        +(kho5Period==="custom"?'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><input type="date" id="kho5From" value="'+esc(kho5From)+'"><input type="date" id="kho5To" value="'+esc(kho5To)+'"></div>':"")
+        +'</div>';
       var cards=[
-        ["out","Xuất",st.out,"phiếu hôm nay","kho-so"],
-        ["in","Nhập",st.in,"phiếu hôm nay","kho-so"],
-        ["refresh","Chế biến",st.process,"phiếu hôm nay","kho-so"],
+        ["out","Xuất",st.out,"phiếu trong kỳ","kho-so"],
+        ["in","Nhập",st.in,"phiếu trong kỳ","kho-so"],
+        ["refresh","Chế biến",st.process,"phiếu trong kỳ","kho-so"],
         ["scale","Phiếu cân",c.weighWaiting,"phiếu chờ cân","kho-so"],
         ["flag","Đề xuất nhập",c.proposalsPending,"đề xuất chờ duyệt","de-xuat-nhap"]
       ];
-      return '<style>.vt-kho5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}'
+      return filter+'<style>.vt-kho5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}'
         +'@media(max-width:760px){.vt-kho5{grid-template-columns:repeat(2,minmax(0,1fr))}.vt-kho5>*:last-child{grid-column:span 2}}</style>'
         +'<div class="kpi-grid admin-kpis vt-kho5">'
         +cards.map(function(m){

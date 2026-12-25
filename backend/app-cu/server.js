@@ -8512,22 +8512,23 @@ async function khoInventoryRows() {
    đọc trong cùng lượt, asOf chung cho mọi thẻ/màn. */
 let khoSummaryCache = null, khoSummaryFlight = null, khoSummaryGen = 0;
 function khoSummaryCacheClear() { khoSummaryGen++; khoSummaryCache = null; }
-async function khoSummaryCounts() {
+async function khoSummaryCounts(range) {
   /* v41: đệm 5s + single-flight dùng chung mọi màn/máy; ghi thật
      (cân qua weighTouch, ngưỡng, đề xuất) vô hiệu ngay nên số
      sau thao tác vẫn tươi tức thì, lượt đọc lặp không chạm Neon. */
-  if (khoSummaryCache && Date.now() - khoSummaryCache.at < 5000)
+  const ranged=range&&range.from&&range.to&&(range.from!==todayKey()||range.to!==todayKey());
+  if (!ranged&&khoSummaryCache && Date.now() - khoSummaryCache.at < 5000)
     return khoSummaryCache.data;
   if (khoSummaryFlight) return khoSummaryFlight;
   const gen = khoSummaryGen;
-  const job = khoSummaryCountsFresh().then(data => {
-    if (khoSummaryGen === gen) khoSummaryCache = { at: Date.now(), data };
+  const job = khoSummaryCountsFresh(range).then(data => {
+    if (!ranged&&khoSummaryGen === gen) khoSummaryCache = { at: Date.now(), data };
     return data;
   }).finally(() => { if (khoSummaryFlight === job) khoSummaryFlight = null; });
   khoSummaryFlight = job;
   return job;
 }
-async function khoSummaryCountsFresh() {
+async function khoSummaryCountsFresh(range) {
   const asOf = new Date().toISOString();
   const inv = await khoInventoryRows();
   const counts = khoInventoryCounts(inv.rows);
@@ -8547,12 +8548,12 @@ async function khoSummaryCountsFresh() {
        Xuất/Nhập/Chế biến hôm nay trong cùng lượt summary, một
        truy vấn GROUP BY theo index type+date, không tải phiếu. */
     const sr = await dbQuery(
-      "SELECT type, COUNT(*) AS c FROM kho_slips WHERE date_key = $1 AND type IN ('in','out','process') GROUP BY type",
-      [todayKey()], 'kho');
+      "SELECT type, COUNT(*) AS c FROM kho_slips WHERE date_key >= $1 AND date_key <= $2 AND type IN ('in','out','process') GROUP BY type",
+      [(range&&range.from)||todayKey(),(range&&range.to)||todayKey()], 'kho');
     sr.rows.forEach(r => { slipsToday[r.type] = Number(r.c) || 0; });
   }
   const heldQty = round3([...inv.heldMap.values()].reduce((a, x) => a + x, 0));
-  const out = { asOf, weighWaiting, proposalsPending, slipsToday, heldQty,
+  const out = { asOf, weighWaiting, proposalsPending, slipsToday, range:{from:(range&&range.from)||todayKey(),to:(range&&range.to)||todayKey()}, heldQty,
     total: counts.all, available: counts.available, outStock: counts.out,
     lowStock: counts.lowStock, mismatch: counts.mismatch,
     stockAlerts: counts.stockAlerts,
