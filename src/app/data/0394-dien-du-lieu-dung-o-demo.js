@@ -1272,7 +1272,7 @@
           tr.setAttribute("data-cat",cat);
         }
       });
-      if(table.closest("[data-paged]"))return;
+      if(table.closest("[data-paged]")||table.hasAttribute("data-no-paged"))return;
       var box=table.parentElement;
       if(box&&box.querySelectorAll("table").length===1
          &&box.children.length<=2){
