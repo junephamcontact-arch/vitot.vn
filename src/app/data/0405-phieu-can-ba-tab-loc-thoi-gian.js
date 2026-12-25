@@ -96,18 +96,6 @@
     return "da-can";
   }
   function matches(t){
-    /* Phiếu chờ cân mọi ngày luôn hiện, lọc thời gian không
-       được giấu phiếu đang chờ Kho xử lí. */
-    if(ticketTab(t)==="cho"){
-      var q0=norm(F.q);
-      if(!q0)return true;
-      var hay0=norm(t.id+" "+(t.sale||"")+" "+(t.prod||"")+" "
-        +(t.lines||[]).map(function(l){
-          return l.prod+" "+(l.code||"")+" "+(l.sampleCode||"")
-            +" "+(l.order||"");}).join(" "));
-      return q0.split(" ").every(function(w){
-        return hay0.indexOf(w)>=0;});
-    }
     var b=rangeBounds(),k=ticketKey(t);
     if(k){
       if(b[0]&&k<b[0])return false;
