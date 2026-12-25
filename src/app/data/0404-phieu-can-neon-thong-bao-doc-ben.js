@@ -554,6 +554,7 @@
     if(["sale","kho","admin","giamdoc","quantri"]
         .indexOf(state.dept)<0)return Promise.resolve();
     weighBusy=true;
+    if(force){weighRev=0;weighSinceToken="";lastRequests=null;}
     var wqs=[];
     if(weighRev)wqs.push("rev="+weighRev);
     if(weighSinceToken&&lastRequests)
