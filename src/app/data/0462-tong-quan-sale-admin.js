@@ -20,7 +20,7 @@
   var by={}, tot={rev:0,orders:0,lead:0,newOrders:0}, weeks=[0,0,0,0,0], weekOrders=[0,0,0,0,0];
   reps.forEach(function(r){
    var name=r.staff_name||r.name||""; if(!name)return;
-   var p=by[name]=by[name]||{name:name,rev:0,orders:0,lead:0,newOrders:0,days:{},weeks:[0,0,0,0,0]};
+   var p=by[name]=by[name]||{name:name,rev:0,orders:0,lead:0,newOrders:0,days:{},weeks:[0,0,0,0,0],wm:[0,1,2,3,4].map(function(){return{rev:0,orders:0,lead:0,newOrders:0}})};
    var rev=n(r.revenue), ord=n(r.orders_closed), d=Number(String(r.report_date).slice(8,10))||1, w=Math.min(4,Math.floor((d-1)/7));
    p.rev+=rev;p.orders+=ord;p.lead+=n(r.leads_received);p.newOrders+=n(r.new_lead_orders);p.days[r.report_date]=1;p.weeks[w]+=rev;if(p.wm){p.wm[w].rev+=rev;p.wm[w].orders+=ord;p.wm[w].lead+=n(r.leads_received);p.wm[w].newOrders+=n(r.new_lead_orders)}
    tot.rev+=rev;tot.orders+=ord;tot.lead+=n(r.leads_received);tot.newOrders+=n(r.new_lead_orders);weeks[w]+=rev;weekOrders[w]+=ord;
