@@ -8531,7 +8531,7 @@ async function khoSummaryCountsFresh() {
   const asOf = new Date().toISOString();
   const inv = await khoInventoryRows();
   const counts = khoInventoryCounts(inv.rows);
-  let weighWaiting = 0, proposalsPending = 0;
+  let weighWaiting = 0, proposalsPending = 0; const slipsToday = { in:0, out:0, process:0 };
   if (deptEnvConfigured('kho')) {
     await dbEnsureWeighSchema();
     await dbEnsureKhoProposalsSchema();
@@ -8543,15 +8543,22 @@ async function khoSummaryCountsFresh() {
     const pr = await dbQuery(
       "SELECT COUNT(*) AS c FROM kho_proposals WHERE status = 'pending'", [], 'kho');
     proposalsPending = Number(pr.rows[0].c) || 0;
+    /* 25/12/2026 June: màn Kho Admin chỉ 5 chỉ số — đếm phiếu
+       Xuất/Nhập/Chế biến hôm nay trong cùng lượt summary, một
+       truy vấn GROUP BY theo index type+date, không tải phiếu. */
+    const sr = await dbQuery(
+      "SELECT type, COUNT(*) AS c FROM kho_slips WHERE date_key = $1 AND type IN ('in','out','process') GROUP BY type",
+      [todayKey()], 'kho');
+    sr.rows.forEach(r => { slipsToday[r.type] = Number(r.c) || 0; });
   }
   const heldQty = round3([...inv.heldMap.values()].reduce((a, x) => a + x, 0));
-  const out = { asOf, weighWaiting, proposalsPending, heldQty,
+  const out = { asOf, weighWaiting, proposalsPending, slipsToday, heldQty,
     total: counts.all, available: counts.available, outStock: counts.out,
     lowStock: counts.lowStock, mismatch: counts.mismatch,
     stockAlerts: counts.stockAlerts,
     posUpdatedAt: khoPosCatalog().updatedAt, error: state.khoTablesError || '' };
   out.rev = [out.weighWaiting, out.stockAlerts, out.lowStock, out.outStock,
-    out.mismatch, out.proposalsPending, out.total].join('-');
+    out.mismatch, out.proposalsPending, out.total, slipsToday.in, slipsToday.out, slipsToday.process].join('-');
   return out;
 }
 

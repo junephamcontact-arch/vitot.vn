@@ -37,7 +37,7 @@
     });
     return {asOf:"",rev:"fallback",weighWaiting:weigh,
       stockAlerts:alert,lowStock:low,outStock:out,mismatch:mis,
-      proposalsPending:prop,total:inv.length,
+      proposalsPending:prop,slipsToday:{in:0,out:0,process:0},total:inv.length,
       available:inv.filter(function(r){return num(r.qty!=null?r.qty:r.stock)>0;}).length};
   }
   function counts(){ return summary||fallback(); }
@@ -46,7 +46,7 @@
     summary={asOf:String(d.asOf||""),rev:String(d.rev||""),
       weighWaiting:num(d.weighWaiting),stockAlerts:num(d.stockAlerts),
       lowStock:num(d.lowStock),outStock:num(d.outStock),
-      mismatch:num(d.mismatch),proposalsPending:num(d.proposalsPending),
+      mismatch:num(d.mismatch),proposalsPending:num(d.proposalsPending),slipsToday:{in:num(d.slipsToday&&d.slipsToday.in),out:num(d.slipsToday&&d.slipsToday.out),process:num(d.slipsToday&&d.slipsToday.process)},
       total:num(d.total),available:num(d.available),heldQty:num(d.heldQty)};
     loadedAt=Date.now();
     return summary;
@@ -158,4 +158,34 @@
     setTimeout(function(){ if(relevant())refresh(false); },0);
   },true);
   setTimeout(function(){ if(relevant())refresh(false); },800);
+
+  /* 25/12/2026 June: màn Kho của Admin chỉ xem 5 chỉ số
+     Xuất · Nhập · Chế biến · Phiếu cân · Đề xuất nhập.
+     Bỏ Việc cần làm ngay/Bàn giao/khối phụ. Số thật một nguồn
+     summary Neon Kho: phiếu hôm nay + cân chờ + đề xuất chờ. */
+  if(window.CUSTOM){
+    CUSTOM.adminKho5=function(){
+      var c=counts(), st=c.slipsToday||{in:0,out:0,process:0};
+      var cards=[
+        ["out","Xuất",st.out,"phiếu hôm nay","kho-so"],
+        ["in","Nhập",st.in,"phiếu hôm nay","kho-so"],
+        ["refresh","Chế biến",st.process,"phiếu hôm nay","kho-so"],
+        ["scale","Phiếu cân",c.weighWaiting,"phiếu chờ cân","kho-so"],
+        ["flag","Đề xuất nhập",c.proposalsPending,"đề xuất chờ duyệt","de-xuat-nhap"]
+      ];
+      return '<style>.vt-kho5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}'
+        +'@media(max-width:760px){.vt-kho5{grid-template-columns:repeat(2,minmax(0,1fr))}.vt-kho5>*:last-child{grid-column:span 2}}</style>'
+        +'<div class="kpi-grid admin-kpis vt-kho5">'
+        +cards.map(function(m){
+          return '<button type="button" class="kpi" data-go="'+m[4]+'" style="text-align:left;cursor:pointer;font:inherit">'
+            +'<span class="lbl">'+ic(m[0],"sm")+esc(m[1])+'</span><span class="num">'+m[2]+'</span>'
+            +'<div class="sub"><span>'+esc(m[3])+'</span></div></button>';
+        }).join("")+'</div>';
+    };
+    if(window.S){
+      ["admin:vh-kho","giamdoc:vh-kho"].forEach(function(k){
+        if(S[k]) S[k]=Object.assign({},S[k],{custom:"adminKho5",hideHead:true});
+      });
+    }
+  }
 })();
