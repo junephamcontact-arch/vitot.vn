@@ -16990,6 +16990,13 @@ async function enrichShipPoolCards(cards, apiKey, shopId) {
   /* v25: hồ chỉ đọc danh sách POS 8/9/2; bù SĐT từ sổ app,
      không đọc lẻ từng đơn (tránh chạm trạng thái ngoài phạm vi). */
   await enrichShipPhonesFromStore(cards, shopId);
+  const needPos=(cards||[]).filter(o=>o&&!o.phone&&Number(o.id)>0).slice(0,10);
+  await Promise.allSettled(needPos.map(async card=>{
+    const payload=await mcpCallTool(apiKey,'pos_order',{action:'get',shop_id:shopId,order_id:String(card.id)},{fresh:true});
+    const row=payload&&(payload.data||payload.order||payload);
+    const info=posOrderPhoneInfo(row||{});
+    if(info.phone) mergeShipCardInfo(card,{phone:info.phone,phoneStatus:'full',customer:String((row&&row.bill_full_name)||'')});
+  }));
   return cards;
 }
 /* v182: bù SĐT ĐẦY ĐỦ từ sổ đã lưu trong app cho thẻ Ship còn
