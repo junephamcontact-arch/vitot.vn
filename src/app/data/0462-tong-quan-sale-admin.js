@@ -34,7 +34,7 @@
  };
  if(typeof SCREENS!=="undefined"){
   ["admin","giamdoc"].forEach(function(dept){
-   SCREENS[dept+":tong-quan-sale"]={sub:"KPI team/cá nhân, doanh thu, đơn chốt, tỷ lệ chốt, GTTB, tiến độ và so sánh theo tuần",src:"real",custom:"adminSaleOverview",hideHead:true};
+   ["tong-quan-sale","kd-sale","bo-phan-sale"].forEach(function(sc){SCREENS[dept+":"+sc]={sub:"KPI team/cá nhân, doanh thu, đơn chốt, tỷ lệ chốt, GTTB, tiến độ và so sánh theo tuần",src:"real",custom:"adminSaleOverview",hideHead:true};});
   });
  }
 })();
