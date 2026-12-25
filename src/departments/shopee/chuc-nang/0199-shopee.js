@@ -94,7 +94,7 @@ function weighLineHTML(prod,note){
     +'<input class="weigh-note" type="text" value="'+esc(note||"")+'"'
     +' placeholder="Ví dụ: cân đúng con lớn"></div></div>';
 }
-CUSTOM.saleWeigh=function(){
+CUSTOM.saleWeigh=function(){if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon(true);
   var h='<div class="panel"><div class="panel-head"><span class="chip green">'+ic("scale")+'</span><h3>Tạo phiếu cân mới</h3></div>'
     +'<div id="weighLines">'
     +weighLineHTML("Cua thịt Y8","Cân đúng con lớn")

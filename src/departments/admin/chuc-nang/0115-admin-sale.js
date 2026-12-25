@@ -85,7 +85,7 @@ function weighLineHTML(prod,note){
     +invProducts().map(function(p){return '<option'+(p===prod?" selected":"")+'>'+esc(p)+'</option>';}).join("")
     +'</select></div><div class="field"><label>Ghi chú cho Kho</label><input type="text" value="'+esc(note||"")+'" placeholder="Ví dụ: cân đúng con lớn"></div></div>';
 }
-CUSTOM.saleWeigh=function(){
+CUSTOM.saleWeigh=function(){if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon(true);
   var h='<div class="panel"><div class="panel-head"><span class="chip green">'+ic("scale")+'</span><h3>Tạo phiếu cân mới</h3></div>'
     +'<div id="weighLines">'
     +weighLineHTML("Cua thịt Y8","Cân đúng con lớn")

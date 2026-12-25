@@ -988,7 +988,7 @@ function weighLegendHTML(){
     +pill("Đã đặt hàng","blue")+pill("Đã xác nhận lấy","grey")
     +pill("Đã hủy lấy","grey")+'</div>';
 }
-CUSTOM.saleWeigh=function(){
+CUSTOM.saleWeigh=function(){if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon(true);
   var h='<div class="panel"><div class="panel-head"><span class="chip green">'
     +ic("scale")+'</span><h3>Tạo phiếu cân mới</h3></div>'
     +'<div id="weighLines">'
