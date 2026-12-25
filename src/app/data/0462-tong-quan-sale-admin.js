@@ -32,9 +32,9 @@
   h+='</tbody><tfoot><tr><td></td><td><b>TOÀN BỘ PHẬN</b></td>'+weeks.map(function(w){return '<td><b>'+money(w)+'</b></td>'}).join("")+'<td><b>'+money(tot.rev)+'</b></td></tr></tfoot></table></div><p class="report-note">Nguồn: Sale tự điền trên app/Neon Sale, từng Sale độc lập, không lấy dữ liệu POS, kỳ tháng '+mk+', dữ liệu mới nhất '+esc(latest)+'. Tỷ lệ chốt = Đơn lead mới ÷ Lead; GTTB = Doanh thu ÷ Tổng đơn.</p></div>';
   return h;
  };
- if(typeof SCREENS!=="undefined"){
+ if(window.S){
   ["admin","giamdoc"].forEach(function(dept){
-   ["tong-quan-sale","kd-sale","bo-phan-sale"].forEach(function(sc){SCREENS[dept+":"+sc]={sub:"KPI team/cá nhân, doanh thu, đơn chốt, tỷ lệ chốt, GTTB, tiến độ và so sánh theo tuần",src:"real",custom:"adminSaleOverview",hideHead:true};});
+   ["tong-quan-sale","kd-sale","bo-phan-sale"].forEach(function(sc){S[dept+":"+sc]=Object.assign({},S[dept+":"+sc]||{},{sub:"KPI team/cá nhân, doanh thu, đơn chốt, tỷ lệ chốt, GTTB, tiến độ và so sánh theo tuần",src:"real",custom:"adminSaleOverview",hideHead:true});});
   });
  }
 })();
