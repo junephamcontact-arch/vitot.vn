@@ -25940,7 +25940,7 @@ async function adminRevFlows(tk) {
      Vận đơn chỉ Xem (DEPT_VIEW_ONLY_FEATURES), Admin toàn cục nhưng
      các thao tác vận hành chốt cứng theo bộ phận (Admin chỉ cài đặt/
      số liệu/gỡ-hoàn). Tên + giờ thao tác khóa theo tài khoản. */
-  if ((p === '/api/weigh' || p === '/api/sale-weigh-new') && method === 'GET') {
+  if (p === '/api/weigh' && method === 'GET') {
     return khoHandlers.khoApiWeighGetHandler({ dbConfigured, isAdmin, needFeature, refreshKho, send, vtDeltaCompute, vtDeltaRemember, weighCfg, weighListRows, weighRangeCounts, weighRangeMs, getWeighRevision:()=>weighRevision, weighListState, weighSpeakerStatus, weighSweep, weighUnackedAlert }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh' && method === 'POST') {
