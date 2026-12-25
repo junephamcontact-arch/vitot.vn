@@ -37,6 +37,12 @@
   h+='<div class="panel"><div class="panel-head"><span class="chip green">'+ic("chart")+'</span><h3>So sánh doanh thu theo tuần</h3></div><div class="as-wrap"><table class="as-table"><thead><tr><th>Hạng</th><th>Sale</th><th>Tuần 1 (01-07)</th><th>Tuần 2 (08-14)</th><th>Tuần 3 (15-21)</th><th>Tuần 4 (22-28)</th><th>Tuần 5 (29-hết)</th><th>Tổng doanh thu</th></tr></thead><tbody>';
   h+=list.map(function(p,i){return '<tr><td>'+(i+1)+'</td><td><b>'+esc(p.name)+'</b></td>'+p.weeks.map(function(w){return '<td>'+money(w)+'</td>'}).join("")+'<td><b>'+money(p.rev)+'</b></td></tr>'}).join("");
   h+='</tbody><tfoot><tr><td></td><td><b>TOÀN BỘ PHẬN</b></td>'+weeks.map(function(w){return '<td><b>'+money(w)+'</b></td>'}).join("")+'<td><b>'+money(tot.rev)+'</b></td></tr></tfoot></table></div><p class="report-note">Nguồn: Sale tự điền trên app/Neon Sale, từng Sale độc lập, không lấy dữ liệu POS, kỳ '+label+' '+from+' → '+to+', dữ liệu mới nhất '+esc(latest)+'. Tỷ lệ chốt = Đơn lead mới ÷ Lead; GTTB = Doanh thu ÷ Tổng đơn.</p></div>';
+  h+='<div class="panel"><div class="panel-head"><span class="chip green">'+ic("chart")+'</span><h3>Chức năng Sale</h3></div><div class="row-actions">'
+   +actBtn(["Kế hoạch KPI","go","ke-hoach-kpi","tinted","target"])
+   +actBtn(["Báo cáo Sale","go","bao-cao-sale","tinted","file"])
+   +actBtn(["Chương trình Sale","go","chuong-trinh-sale","tinted","img"])
+   +actBtn(["Đánh giá năng lực","go","danh-gia","tinted","star"])
+   +'</div></div>';
   return h;
  };
  document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("[data-sale-period]");if(!b)return;period=b.getAttribute("data-sale-period");renderScreen({preserve:true})},true);
