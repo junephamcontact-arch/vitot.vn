@@ -1976,7 +1976,7 @@ async function khoApiWeighGetHandler(deps, ctx) {
     } else {
       const rev=curRev();
       const promise=(async()=>{
-        await Promise.all([weighSweep(), refreshKho(false).catch(e => console.error('Nạp Kho kèm danh sách cân lỗi — vẫn trả phiếu cân từ Neon Kho:', e.message))]);
+        refreshKho(false).catch(()=>{}); await Promise.all([weighSweep(), Promise.resolve().catch(e => console.error('Nạp Kho kèm danh sách cân lỗi — vẫn trả phiếu cân từ Neon Kho:', e.message))]);
         const [requests, counts, alertRows] = await Promise.all([
           weighListRows(range), weighRangeCounts().catch(() => null),
           weighUnackedAlert().catch(() => null)]);
