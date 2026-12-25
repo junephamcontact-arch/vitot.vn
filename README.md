@@ -1,4 +1,4 @@
-# VITOT FOOD — App nội bộ v3.251226.31
+# VITOT FOOD — App nội bộ v3.251226.32
 
 App vận hành nội bộ Vitot Food, nhà chính duy nhất trên Render:
 `https://vitot.onrender.click` (`VITOT_HOME_ROLE=primary`).
@@ -10,9 +10,9 @@ App vận hành nội bộ Vitot Food, nhà chính duy nhất trên Render:
 > Giai đoạn 0 chỉ khảo sát, lập manifest/checkpoint và pilot tách module
 > ở local; **chưa deploy pilot lên Production**.
 
-## Hiện trạng thật (v3.251226.31)
+## Hiện trạng thật (v3.251226.32)
 
-- Bản đang chạy Production: **v3.251226.31** trên Render primary.
+- Bản đang chạy Production: **v3.251226.32** trên Render primary.
   Pilot Shopee/HCNS ở local **chưa push, chưa deploy**; checkpoint
   rollback của pilot là chính bản v120 này.
 - **Chỉ Render primary.** Railway đã bỏ khỏi kiến trúc/vận hành theo
@@ -114,7 +114,7 @@ npm run check   # kiểm tra nguồn, registry 13 bộ phận, cú pháp server/
 npm start       # node server.js (PORT mặc định 3000)
 ```
 
-Kiểm tra sức khỏe: `GET /healthz` trả `version: v3.251226.31`,
+Kiểm tra sức khỏe: `GET /healthz` trả `version: v3.251226.32`,
 `homeRole: primary`, `writesEnabled`, `legacyReady`, `legacyBackground`;
 `GET /api/version` trả bản đang chạy. Render build
 `npm ci && npm run build`. Tên biến môi trường xem `.env.example`
