@@ -543,7 +543,9 @@
       .map(function(id){return byId[id];});
   }
   window.vitotWeighMergeDelta=mergeWeighDelta;
+  function weighCacheKey(){var u=me();return "vt-weigh-today-"+String(u.id||u.name||"")+"-"+new Date().toISOString().slice(0,10);}
   function loadWeigh(force){
+    try{var cached=JSON.parse(localStorage.getItem(weighCacheKey())||"null");if(cached&&Array.isArray(cached.tickets)&&!state.weighTickets.length)state.weighTickets=cached.tickets;}catch(e){}
     if(!authed())return Promise.resolve();
     /* v66: xóa mã cân xong gọi loadWeigh(true); lượt poll cũ đang
        bay mang dữ liệu trước xóa không được nuốt lượt tải lại,
@@ -603,6 +605,7 @@
       /* Nguồn duy nhất Neon Kho: banner và tab/danh sách cùng
          state.weighTickets này, luôn gán lại mỗi lượt tải. */
       state.weighTickets=tickets;
+      try{localStorage.setItem(weighCacheKey(),JSON.stringify({at:Date.now(),tickets:tickets}));}catch(e){}
       if(sig!==weighSig){
         weighSig=sig;
         state.saleTickets=tickets.map(function(t){
