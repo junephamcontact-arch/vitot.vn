@@ -11,7 +11,7 @@ function promoPub(r, today) {
   const status = promoStatusOf(r, today);
   return {
     id: Number(r.id), source: 'promo', legacyId: '',
-    productName: String(r.product_name || ''),
+    programName: String(r.program_name || ''), productName: String(r.product_name || ''),
     priceRegular: regular, pricePromo: promo,
     discountPct: regular > 0 && promo > 0 && promo < regular ? Math.round((1 - promo / regular) * 100) : 0,
     photoFileId: String(r.photo_file_id || ''), photoUrl: String(r.photo_url || ''),
@@ -33,7 +33,7 @@ function legacyProgramPub(r, today) {
   const status = (r.off || (endsOn && endsOn < today)) ? 'ended' : 'active';
   return {
     id: 'legacy:' + String(r.id || ''), source: 'legacy', legacyId: String(r.id || ''),
-    productName: String(r.name || ''), priceRegular: 0, pricePromo: 0, discountPct: 0,
+    programName: String(r.name || ''), productName: '', priceRegular: 0, pricePromo: 0, discountPct: 0,
     photoFileId: String(r.photoFileId || ''), photoUrl: String(r.photoUrl || ''),
     startsOn, endsOn, note: String(r.condition || r.note || ''),
     status, statusLabel: status === 'active' ? 'Đang hoạt động' : 'Đã kết thúc',

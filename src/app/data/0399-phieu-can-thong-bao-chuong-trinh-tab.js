@@ -76,7 +76,7 @@
     return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")
       +"-"+String(d.getDate()).padStart(2,"0");
   }
-  function promoFormHTML(){
+  function promoFormHTML(){if(window.vitotLoadPromoCatalog)window.vitotLoadPromoCatalog();
     var f=formDefaults("promo",promoArg,FORMS.promo);
     var fields=f.fields.map(function(fd){
       var c=fd.slice();
@@ -173,7 +173,7 @@
       var f=formDefaults("promo",promoArg,FORMS.promo);
       var v=readForm(f.fields);
       if(!v){
-        toast("err","Chưa đủ thông tin, kiểm tra lại các ô báo đỏ");
+        toast("err","Chưa lưu được: kiểm tra Tên chương trình, chọn Tên sản phẩm từ gợi ý, giá và ngày");
         return;
       }
       var price=Number(v.price),sale=Number(v.sale);

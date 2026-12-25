@@ -222,7 +222,7 @@ var FORMS={
   "review":{t:"Đánh giá năng lực",fields:[["who","Sale","select",SALE9],["score","Điểm (0–10)","number","","",1],["note","Nhận xét","textarea","","",1]],
     done:function(v){return "Đã lưu đánh giá "+v.score+"/10 cho "+v.who;}},
   "promo":{t:"Chương trình Sale",sub:"Đủ 8 trường: tên sản phẩm, giá thường, giá khuyến mại, hình ảnh, ngày bắt đầu, ngày kết thúc, trạng thái, ghi chú",
-    fields:[["name","Tên sản phẩm","product","","Gõ tên không dấu hoặc mã mẫu, ví dụ CUA-Y8",1],["price","Giá thường (đ)","number","","",1],["sale","Giá KM (đ)","number","","",1],
+    fields:[["programName","Tên chương trình","text","","Ví dụ: Ưu đãi cuối tuần",1],["name","Tên sản phẩm","product","","Gõ tên không dấu hoặc mã mẫu, ví dụ CUA-Y8",1],["price","Giá thường (đ)","number","","",1],["sale","Giá KM (đ)","number","","",1],
             ["img","Hình ảnh","select",["Ảnh cua thịt","Ảnh bào ngư","Ảnh tôm sú"]],["from","Ngày bắt đầu","date","2026-12-15","",1],
             ["to","Ngày kết thúc","date","2026-12-17","",1],["status","Trạng thái","select",["Đang chạy","Sắp chạy","Đã kết thúc"]],["note","Ghi chú","textarea","",""]],
     done:function(v){return "Đã lưu chương trình “"+v.name+"”";}},

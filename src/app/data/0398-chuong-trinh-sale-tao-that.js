@@ -25,7 +25,7 @@
     var status=r.status==="ended"?"Đã kết thúc"
       :(r.startsOn&&r.startsOn>todayIso()?"Sắp chạy":"Đang chạy");
     return {id:r.id,source:r.source||"promo",legacyId:r.legacyId||"",
-      name:r.productName||"",price:Number(r.priceRegular)||0,
+      name:r.programName||r.productName||"",programName:r.programName||"",productName:r.productName||"",price:Number(r.priceRegular)||0,
       salePrice:Number(r.pricePromo)||0,
       img:r.photoUrl?"Ảnh chương trình":"Chưa có ảnh",
       photoUrl:r.photoUrl||"",photoFileId:r.photoFileId||"",
@@ -55,6 +55,7 @@
     });
   }
   window.vitotLoadPromos=loadPromos;
+  window.vitotLoadPromoCatalog=function(){if(state.inventory&&state.inventory.length)return;if(!window.vitotApiFetch)return;window.vitotApiFetch("/api/legacy/kho/products?src=pos&q=&limit=200").then(function(j){var items=(j&&j.items)||[];if(items.length){state.inventory=items.map(function(x){return{prod:x.name||x.productName||"",code:x.sampleCode||x.code||"",unit:x.unit||"",warehouse:x.warehouse||"",real:x.stock||0,min:0}});if(onPromoScreen())renderScreen({preserve:true})}}).catch(function(){})};
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(function(){
     if(onPromoScreen())loadPromos(true);
   });
@@ -86,6 +87,7 @@
   if(origFormDefaults){
     formDefaults=function(name,arg,f){
       var out=origFormDefaults(name,arg,f);
+      if(name==="promo"&&state.promos[Number(arg)]){out.fields=out.fields.map(function(fd){if(fd[0]==="programName"){var c=fd.slice();c[3]=state.promos[Number(arg)].programName||state.promos[Number(arg)].name||"";return c}if(fd[0]==="name"){var c2=fd.slice();c2[3]=state.promos[Number(arg)].productName||"";return c2}return fd})}
       if(name==="promo"&&arg!==""&&arg!=null&&state.promos[Number(arg)]){
         var p=state.promos[Number(arg)];
         out.fields=out.fields.map(function(fd){
@@ -192,7 +194,7 @@
     }
     var editing=(arg!==""&&arg!=null&&state.promos[Number(arg)])
       ?state.promos[Number(arg)]:null;
-    var body={productName:String(v.name||"").trim(),
+    var body={programName:String(v.programName||"").trim(),productName:String(v.name||"").trim(),
       priceRegular:price,pricePromo:sale,
       photoFileId:v.__photoFileId||(editing?editing.photoFileId||"":""),
       photoUrl:String(v.img||"").trim(),

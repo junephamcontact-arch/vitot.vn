@@ -104,11 +104,11 @@ async function mktApiSalePromosPostHandler(deps, ctx) {
     if (v.error) return send(res, 400, { error: v.error });
     const x = v.value;
     const ins = (await dbQuery(
-      `INSERT INTO sale_promos (product_name, price_regular, price_promo, photo_file_id, photo_url,
+      `INSERT INTO sale_promos (program_name, product_name, price_regular, price_promo, photo_file_id, photo_url,
          starts_on, ends_on, note, ended_at_text, ended_by,
          created_by, created_by_id, created_at_text, created_ms, updated_by, updated_at_text)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$11,$13) RETURNING *`,
-      [x.productName, x.priceRegular, x.pricePromo, x.photoFileId, x.photoUrl, x.startsOn, x.endsOn, x.note,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$12,$14) RETURNING *`,
+      [x.programName, x.productName, x.priceRegular, x.pricePromo, x.photoFileId, x.photoUrl, x.startsOn, x.endsOn, x.note,
        x.status === 'ended' ? nowText() : '', x.status === 'ended' ? user.name : '',
        user.name, String(user.id), nowText(), Date.now()])).rows[0];
     const pub = promoPub(ins, todayKey());
@@ -141,11 +141,11 @@ async function mktApiSalePromosUpdatePostHandler(deps, ctx) {
       const cur = curList.find(r => String(r.id) === legacyId && !r.deletedAt);
       if (!cur) return send(res, 404, { error: 'Không tìm thấy chương trình này.' });
       const ins = (await dbQuery(
-        `INSERT INTO sale_promos (product_name, price_regular, price_promo, photo_file_id, photo_url,
+        `INSERT INTO sale_promos (program_name, product_name, price_regular, price_promo, photo_file_id, photo_url,
            starts_on, ends_on, note, ended_at_text, ended_by,
            created_by, created_by_id, created_at_text, created_ms, updated_by, updated_at_text)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$11,$13) RETURNING *`,
-        [x.productName, x.priceRegular, x.pricePromo, x.photoFileId, x.photoUrl, x.startsOn, x.endsOn, x.note,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$12,$14) RETURNING *`,
+        [x.programName, x.productName, x.priceRegular, x.pricePromo, x.photoFileId, x.photoUrl, x.startsOn, x.endsOn, x.note,
          x.status === 'ended' ? nowText() : '', x.status === 'ended' ? user.name : '',
          user.name, String(user.id), nowText(), Date.now()])).rows[0];
       await saveSaleProgramsList(curList.filter(r => String(r.id) !== legacyId));
@@ -159,11 +159,11 @@ async function mktApiSalePromosUpdatePostHandler(deps, ctx) {
     const endedAt = x.status === 'ended' ? (String(cur.ended_at_text || '') || nowText()) : '';
     const endedBy = x.status === 'ended' ? (String(cur.ended_by || '') || user.name) : '';
     const upd = (await dbQuery(
-      `UPDATE sale_promos SET product_name = $2, price_regular = $3, price_promo = $4,
-         photo_file_id = $5, photo_url = $6, starts_on = $7, ends_on = $8, note = $9,
-         ended_at_text = $10, ended_by = $11, updated_by = $12, updated_at_text = $13
+      `UPDATE sale_promos SET program_name = $2, product_name = $3, price_regular = $4, price_promo = $5,
+         photo_file_id = $6, photo_url = $7, starts_on = $8, ends_on = $9, note = $10,
+         ended_at_text = $11, ended_by = $12, updated_by = $13, updated_at_text = $14
        WHERE id = $1 RETURNING *`,
-      [id, x.productName, x.priceRegular, x.pricePromo, x.photoFileId, x.photoUrl, x.startsOn, x.endsOn, x.note,
+      [id, x.programName, x.productName, x.priceRegular, x.pricePromo, x.photoFileId, x.photoUrl, x.startsOn, x.endsOn, x.note,
        endedAt, endedBy, user.name, nowText()])).rows[0];
     audit(req, user, 'Sale — Sửa chương trình', `${cur.product_name} → ${x.productName} · ${x.priceRegular.toLocaleString('vi-VN')}đ → ${x.pricePromo.toLocaleString('vi-VN')}đ · ${x.startsOn} → ${x.endsOn} · ${promoPub(upd, todayKey()).statusLabel}`);
     return send(res, 200, { ok: true, promo: promoPub(upd, todayKey()) });

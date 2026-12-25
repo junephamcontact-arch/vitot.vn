@@ -2480,6 +2480,7 @@ const SALE_PROMOS_PG_DDL = [
      created_at_text text NOT NULL DEFAULT '', created_ms bigint NOT NULL DEFAULT 0,
      updated_by text NOT NULL DEFAULT '', updated_at_text text NOT NULL DEFAULT '',
      created_at timestamptz NOT NULL DEFAULT now())`,
+  `ALTER TABLE sale_promos ADD COLUMN IF NOT EXISTS program_name text NOT NULL DEFAULT ''`,
   `CREATE INDEX IF NOT EXISTS sale_promos_ends_idx ON sale_promos (deleted_at_text, ends_on, id)`
 ];
 let salePromosSchemaReady = false, salePromosSchemaFlight = null;
@@ -2505,6 +2506,8 @@ function isPromoManagerU(u) {
    hoặc {value} đã chuẩn hoá. Giá KM phải nhỏ hơn giá thường, ngày
    kết thúc không trước ngày bắt đầu. */
 function promoValidate(b) {
+  const programName = String((b && b.programName) || '').trim().slice(0, 200);
+  if (!programName) return { error: 'Chưa nhập tên chương trình.' };
   const productName = String((b && b.productName) || '').trim().slice(0, 200);
   if (!productName) return { error: 'Chưa nhập tên sản phẩm.' };
   const priceRegular = Math.round(Number(b.priceRegular) || 0);
@@ -2523,7 +2526,7 @@ function promoValidate(b) {
   const photoFileId = String(b.photoFileId || '').trim();
   const photoUrl = String(b.photoUrl || '').trim().slice(0, 500);
   if (photoFileId && !/^[\w-]{4,200}$/.test(photoFileId)) return { error: 'Ảnh chương trình không hợp lệ.' };
-  return { value: { productName, priceRegular, pricePromo, startsOn, endsOn, status,
+  return { value: { programName, productName, priceRegular, pricePromo, startsOn, endsOn, status,
     note: String(b.note || '').trim().slice(0, 1000), photoFileId, photoUrl: /^https?:\/\//i.test(photoUrl) ? photoUrl : '' } };
 }
 
@@ -25299,7 +25302,7 @@ async function api(req, res, url) {
       if (v.error) return send(res, 400, { error: v.error });
       const x = v.value;
       const id = p.endsWith('update') && b.id ? String(b.id) : 'kc-' + Date.now().toString(36);
-      const promo = { id, source: 'promo', legacyId: '', productName: x.productName,
+      const promo = { id, source: 'promo', legacyId: '', programName: x.programName, productName: x.productName,
         priceRegular: x.priceRegular, pricePromo: x.pricePromo,
         discountPct: x.priceRegular > 0 ? Math.round((1 - x.pricePromo / x.priceRegular) * 100) : 0,
         photoFileId: x.photoFileId, photoUrl: x.photoUrl, startsOn: x.startsOn, endsOn: x.endsOn, note: x.note,
