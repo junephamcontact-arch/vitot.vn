@@ -117,6 +117,7 @@ async function mktApiSalePromosPostHandler(deps, ctx) {
       ? state.staff.filter(st => st.active && st.dept === 'sale' && st.name !== user.name).map(st => st.name) : [];
     if (saleNames.length) await attNotify(saleNames, user.name,
       `Chương trình Sale mới: ${x.productName} giảm còn ${x.pricePromo.toLocaleString('vi-VN')}đ (giá thường ${x.priceRegular.toLocaleString('vi-VN')}đ), áp dụng ${x.startsOn.split('-').reverse().join('/')} – ${x.endsOn.split('-').reverse().join('/')}. Vào Chương trình Sale để lấy ảnh gửi khách.`);
+    if(deps.__set_salePromosCache39)deps.__set_salePromosCache39(null);
     return send(res, 200, { ok: true, promo: pub });
   }
 

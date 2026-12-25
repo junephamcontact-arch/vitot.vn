@@ -228,7 +228,8 @@
       return "stop";
     }
     sendPromo(null)
-    .then(function(){
+    .then(function(j){
+      if(j&&j.promo){state.promos=[mapPromo(j.promo)].concat((state.promos||[]).filter(function(x){return String(x.id)!==String(j.promo.id)}));loadedAt=Date.now();}
       closeModal();
       toast("ok",(editing?"Đã sửa":"Đã tạo")+" chương trình “"
         +body.productName+"”, Sale xem được ngay");

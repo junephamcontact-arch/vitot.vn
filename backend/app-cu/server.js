@@ -26442,7 +26442,7 @@ async function adminRevFlows(tk) {
     return mktHandlers.mktApiSalePromosPhotoPostHandler({ PHOTO_FOLDER_DEFS, audit, crypto, ensurePhotoFolderId, isPromoManagerU, needUser, nowParts, readBody, send, uploadToDrive }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/promos' && method === 'POST') {
-    return mktHandlers.mktApiSalePromosPostHandler({ attNotify, audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, needUser, nowText, promoPub, promoValidate, readBody, send, state, todayKey }, { req, res, url, user, method, path: p });
+    return mktHandlers.mktApiSalePromosPostHandler({ attNotify, audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, needUser, nowText, promoPub, promoValidate, readBody, send, state, todayKey, __set_salePromosCache39: v => { salePromosCache39 = v; } }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/promos/update' && method === 'POST') {
     return mktHandlers.mktApiSalePromosUpdatePostHandler({ audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, needUser, nowText, promoPub, promoValidate, readBody, saleProgramsList, saleReadPrep, saveSaleProgramsList, send, todayKey }, { req, res, url, user, method, path: p });
