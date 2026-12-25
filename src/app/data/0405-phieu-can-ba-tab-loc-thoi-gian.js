@@ -240,7 +240,7 @@
   };
 
   CUSTOM.saleWeigh=function(){
-    if(window.vitotApiFetch&&!window.__vtSaleWeighDirect&&Date.now()-(window.__vtSaleWeighAt||0)>30000){window.__vtSaleWeighDirect=true;window.__vtSaleWeighAt=Date.now();window.vitotApiFetch("/api/legacy/weigh").then(function(j){var req=(j&&j.requests)||[];state.weighTickets=req.map(function(r){return {id:r.code,code:r.code,requestId:r.id,sale:r.saleName,saleId:r.saleId,createdAt:r.createdAt,createdMs:r.createdMs,lines:(r.lines||[]).map(function(l){return {lineId:l.id,name:l.productName||l.name,code:l.productCode||l.code,status:l.status,rawStatus:l.status,st:l.status==="waiting"?"cho":l.status,qty:l.qty};})};});renderScreen();}).catch(function(){}).finally(function(){window.__vtSaleWeighDirect=false;});}
+    if(window.vitotApiFetch&&!window.__vtSaleWeighDirect&&Date.now()-(window.__vtSaleWeighAt||0)>30000){window.__vtSaleWeighDirect=true;window.__vtSaleWeighAt=Date.now();window.vitotApiFetch("/api/legacy/sale/weigh").then(function(j){var req=(j&&j.requests)||[];state.weighTickets=req.map(function(r){return {id:r.code,code:r.code,requestId:r.id,sale:r.saleName,saleId:r.saleId,createdAt:r.createdAt,createdMs:r.createdMs,lines:(r.lines||[]).map(function(l){return {lineId:l.id,name:l.productName||l.name,code:l.productCode||l.code,status:l.status,rawStatus:l.status,st:l.status==="waiting"?"cho":l.status,qty:l.qty};})};});renderScreen();}).catch(function(){}).finally(function(){window.__vtSaleWeighDirect=false;});}
     var h='<div class="panel"><div class="panel-head">'
       +'<span class="chip green">'+ic("scale")+'</span>'
       +'<h3>Tạo phiếu cân mới</h3></div>'
