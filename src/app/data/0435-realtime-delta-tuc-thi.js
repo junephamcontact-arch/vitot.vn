@@ -152,7 +152,7 @@
     if(scope==="people")
       return /nhan-su|luong|hop-dong|nghi-phep|cham-cong|lich|nhan-vien|theo-doi|ca-chuan|danh-gia|loi-phat/.test(sc);
     if(scope==="sale")
-      return /bao-cao-sale|tong-quan-sale|lich-sale|ke-hoach-kpi|bo-phan-sale|chuong-trinh/.test(sc)
+      return /kd-sale|bao-cao-sale|tong-quan-sale|lich-sale|ke-hoach-kpi|bo-phan-sale|chuong-trinh/.test(sc)
         ||(d==="sale"&&sc==="trang-chu");
     return true;
   }

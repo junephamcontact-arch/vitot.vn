@@ -6,7 +6,7 @@
  function n(v){return Number(v)||0}
  function pct(a,b){return b>0?(a/b*100).toLocaleString("vi-VN",{maximumFractionDigits:1})+"%":"—"}
  function money(v){return fmtMoney(Math.round(n(v)))}
- CUSTOM.adminSaleOverview=function(){
+ CUSTOM.adminSaleOverview=function(){if(!(state.saleReportsRaw&&state.saleReportsRaw.length)&&window.vitotReloadData&&!window.__saleOverviewLoading){window.__saleOverviewLoading=true;window.vitotReloadData("sale").then(function(){window.__saleOverviewLoading=false;renderScreen({preserve:true})}).catch(function(){window.__saleOverviewLoading=false})}
   var now=new Date(), mk=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
   var days=new Date(now.getFullYear(),now.getMonth()+1,0).getDate(), elapsed=now.getDate();
   var today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
