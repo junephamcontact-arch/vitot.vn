@@ -152,6 +152,8 @@
         return a;
       };
       var house=agg(stats.rows),carriers=[];
+      var holdingTotal=Object.keys(rows).reduce(function(a,n){return a+num(rows[n].holding);},0);
+      house.total+=holdingTotal;house.holding=holdingTotal;
       if(house.total)carriers.push(Object.assign(
         {name:"Ship nhà Vitot"},house));
       (stats.partners||[]).forEach(function(s){
@@ -161,6 +163,7 @@
           {fee:s.partnerFee==null?null:a.fee}));
       });
       pos=agg([house].concat(stats.partners||[]));
+      pos.total+=holdingTotal;pos.holding=holdingTotal;
       carriers.sort(function(a,b){return b.total-a.total;});
       carriers.forEach(function(c){
         c.pct=pos.total?c.total/pos.total*100:0;});
