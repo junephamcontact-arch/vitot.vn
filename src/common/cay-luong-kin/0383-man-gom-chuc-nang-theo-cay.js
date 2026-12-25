@@ -459,7 +459,6 @@ var CFG={
  "admin:doanh-thu-3-luong":["Doanh thu theo ngày","Cột theo ngày trong kỳ đang chọn · tiền đầy đủ ở bảng chi tiết","table","col",/doanh thu$/i],
  "admin:kiem-soat-ngoai-le":["Ngoại lệ theo hạng mục","Số việc ngoại lệ đang mở","table","hbar",null],
  "admin:phe-duyet":["Phê duyệt theo trạng thái","Tỉ trọng việc chờ và đã xử lí","status","donut",null],
- "admin:kd-sale":["Doanh thu Sale theo % tổng","Tỉ trọng doanh thu từng Sale trong tổng đội · mẫu số: tổng doanh thu các Sale đã nộp","sale-share","hbar",null],
  "admin:bao-cao-sale":["Doanh thu Sale theo % tổng","Tỉ trọng doanh thu từng Sale trong tổng đội · mẫu số: tổng doanh thu các Sale đã nộp","sale-share","hbar",null],
  "admin:vh-kho":["Khối lượng việc Kho","Phiếu, mặt hàng và đơn đang chờ","kpi-count","hbar",null],
  "admin:vh-ship":["Khối lượng giao hàng","Đơn và COD theo trạng thái","kpi","hbar",null],
@@ -552,7 +551,6 @@ var SKIP_KEYS={ "vandon:tong-quan-dvvc":1,
    đồ doanh thu + tỉ trọng 4 luồng vẽ riêng (vt-home-viz). */
 var BUSINESS_CHART_KEYS={
   "admin:doanh-thu-3-luong":1,
-  "admin:kd-sale":1,
   "admin:bao-cao-sale":1
 };
 var BUSINESS_CHART_SCOPED_DEPTS={
