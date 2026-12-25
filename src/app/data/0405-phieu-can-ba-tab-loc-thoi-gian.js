@@ -240,7 +240,7 @@
   };
 
   CUSTOM.saleWeigh=function(){
-    if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon(true);
+    if(window.vitotLoadWeighNeon&&!window.__vtWeighNeonLoaded&&Date.now()-(window.__vtWeighLoadAt||0)>4000){window.__vtWeighLoadAt=Date.now();window.vitotLoadWeighNeon(true);}
     var h='<div class="panel"><div class="panel-head">'
       +'<span class="chip green">'+ic("scale")+'</span>'
       +'<h3>Tạo phiếu cân mới</h3></div>'
