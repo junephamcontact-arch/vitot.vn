@@ -163,6 +163,36 @@
      Xuất · Nhập · Chế biến · Phiếu cân · Đề xuất nhập.
      Bỏ Việc cần làm ngay/Bàn giao/khối phụ. Số thật một nguồn
      summary Neon Kho: phiếu hôm nay + cân chờ + đề xuất chờ. */
+
+  function adminKho5Table(st,c){
+    var rows=[["Chế biến",st.process,"phiếu hôm nay"],
+      ["Xuất",st.out,"phiếu hôm nay"],["Nhập",st.in,"phiếu hôm nay"],
+      ["Đề xuất nhập",c.proposalsPending,"đề xuất chờ duyệt"]];
+    var total=rows.reduce(function(t,r){return t+r[1];},0);
+    function pct(n){return total?Math.round(n*1000/total)/10:0;}
+    var body=rows.map(function(r){
+      var pc=pct(r[1]);
+      return '<tr><td style="white-space:nowrap"><b>'+esc(r[0])+'</b></td>'
+        +'<td style="white-space:nowrap;text-align:right">'+r[1]+'</td>'
+        +'<td style="white-space:nowrap;text-align:right">'+String(pc).replace(".",",")+'%</td>'
+        +'<td style="min-width:180px"><div style="height:10px;border-radius:999px;background:var(--line,#e5eae6);overflow:hidden">'
+        +'<div style="height:100%;width:'+pc+'%;background:#1F6B2E;border-radius:999px"></div></div></td>'
+        +'<td style="white-space:nowrap">'+esc(r[2])+'</td></tr>';
+    }).join("");
+    return '<div class="panel" style="margin-top:12px"><div class="panel-head">'
+      +'<span class="chip teal">'+ic("chart")+'</span><h3>Tỉ lệ chế biến · xuất nhập · đề xuất</h3></div>'
+      +'<div style="overflow-x:auto"><table style="width:100%;min-width:720px;border-collapse:collapse">'
+      +'<thead><tr><th style="text-align:left;white-space:nowrap">Chỉ số</th>'
+      +'<th style="text-align:right;white-space:nowrap">Số phiếu</th>'
+      +'<th style="text-align:right;white-space:nowrap">Tỉ lệ</th>'
+      +'<th style="text-align:left;white-space:nowrap">Trực quan</th>'
+      +'<th style="text-align:left;white-space:nowrap">Ghi chú</th></tr></thead>'
+      +'<tbody>'+body+'</tbody>'
+      +'<tfoot><tr><td><b>Tổng 4 chỉ số</b></td><td style="text-align:right"><b>'+total+'</b></td>'
+      +'<td style="text-align:right"><b>'+(total?"100%":"0%")+'</b></td><td></td>'
+      +'<td style="white-space:nowrap">Tỉ lệ trên tổng 4 chỉ số</td></tr></tfoot>'
+      +'</table></div></div>';
+  }
   if(window.CUSTOM){
     CUSTOM.adminKho5=function(){
       var c=counts(), st=c.slipsToday||{in:0,out:0,process:0};
@@ -180,7 +210,8 @@
           return '<button type="button" class="kpi" data-go="'+m[4]+'" style="text-align:left;cursor:pointer;font:inherit">'
             +'<span class="lbl">'+ic(m[0],"sm")+esc(m[1])+'</span><span class="num">'+m[2]+'</span>'
             +'<div class="sub"><span>'+esc(m[3])+'</span></div></button>';
-        }).join("")+'</div>';
+        }).join("")+'</div>'
+        +adminKho5Table(st,c);
     };
     if(window.S){
       ["admin:vh-kho","giamdoc:vh-kho"].forEach(function(k){
