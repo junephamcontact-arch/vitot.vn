@@ -640,7 +640,7 @@
        khác đè lên số vừa sửa cục bộ (vd báo cáo Sale vừa lưu). */
     if(!sel||sel["db.sale"]){
     /* Sale Neon: báo cáo thật -> salePeople/myReports, chương trình -> promos. */
-    var reports=dbTable("db.sale","sale_reports");
+    var reports=dbTable("db.sale","sale_reports"); state.saleReportsRaw=reports;
     if(reports.length){
       var dates=reports.map(function(r){return String(r.report_date||"").slice(0,10);})
         .filter(Boolean).sort();
