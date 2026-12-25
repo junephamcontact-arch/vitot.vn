@@ -2355,7 +2355,7 @@ async function khoApiWeighLineBackupPhotoPostHandler(deps, ctx) {
 
 async function khoApiWeighLineBackupCodeDeletePostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { audit, dbConfigured, dbEnsureWeighSchema, dbQuery, isAdmin, needAct, nowText, readBody, send, weighEvent, curRev() } = deps;
+  const { audit, dbConfigured, dbEnsureWeighSchema, dbQuery, isAdmin, needAct, nowText, readBody, send, weighEvent, weighRevision } = deps;
 
     /* v2.221226.65: Kho/Admin xóa riêng mã cân điền tay trên
        phiếu cân. Chỉ làm rỗng backup_photo_code; không xóa phiếu,
