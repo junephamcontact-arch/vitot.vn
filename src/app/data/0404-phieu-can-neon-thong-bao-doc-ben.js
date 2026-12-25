@@ -5,7 +5,7 @@
    (2) Đọc tất cả chỉ đổi state demo/snapshot, tải lại nguồn cũ
        ghi đè -> chưa đọc sống lại.
    Lớp này dùng đúng API backend cũ đã có:
-   - Cân: /api/legacy/weigh (Neon Kho weigh_requests/weigh_lines),
+   - Cân: /api/weigh (Neon Kho weigh_requests/weigh_lines),
      ack, line/weigh; Kho/Sale tải lại 4 giây khi đang mở app.
    - Thông báo: /api/legacy/messages + read/read-all (Neon Nhân
      viên notifications theo đúng tài khoản), badge theo đáp máy chủ.
@@ -434,11 +434,11 @@
           st:lineSt(l.status),rawStatus:l.status,
           kg:l.qty==null?"":String(l.qty).replace(".",","),
           khoBy:l.weighedBy||"",weighedAt:l.weighedAt||"",weighedMs:l.weighedMs||0,
-          photo:l.photoFileId?"/api/legacy/weigh/photo-file?size=full&fileId="
+          photo:l.photoFileId?"/api/weigh/photo-file?size=full&fileId="
             +encodeURIComponent(l.photoFileId):"",
           photoFileId:l.photoFileId||"",photoUrl:l.photoUrl||"",
           backupPhoto:l.backupPhotoFileId
-            ?"/api/legacy/weigh/photo-file?size=full&fileId="
+            ?"/api/weigh/photo-file?size=full&fileId="
             +encodeURIComponent(l.backupPhotoFileId):"",
           backupPhotoFileId:l.backupPhotoFileId||"",
           backupPhotoUrl:l.backupPhotoUrl||"",
@@ -559,11 +559,11 @@
     if(weighRev)wqs.push("rev="+weighRev);
     if(weighSinceToken&&lastRequests)
       wqs.push("weighSince="+encodeURIComponent(weighSinceToken));
-    var jobs=[window.vitotApiFetch("/api/legacy/weigh"
+    var jobs=[window.vitotApiFetch("/api/weigh"
       +(wqs.length?"?"+wqs.join("&"):""))];
     if(state.dept==="kho"&&Date.now()-lastHeartbeatAt>60000){
       lastHeartbeatAt=Date.now();
-      jobs.push(window.vitotApiFetch("/api/legacy/weigh/heartbeat",{})
+      jobs.push(window.vitotApiFetch("/api/weigh/heartbeat",{})
         .catch(function(){return null;}));
     }
     return Promise.all(jobs).then(function(res){
@@ -645,7 +645,7 @@
     if(btn){btn.disabled=true;
       var lb=btn.querySelector(".btn-label");
       if(lb)lb.textContent="Đang gửi Kho…";}
-    window.vitotApiFetch("/api/legacy/weigh",{lines:lines})
+    window.vitotApiFetch("/api/weigh",{lines:lines})
       .then(function(j){
         toast("ok","Đã gửi phiếu cân "+(j.code||"")
           +" vào Kho · Kho nghe loa báo chờ cân");
@@ -738,7 +738,7 @@
         var machine=window.__vtWeighMachine
           &&Date.now()-window.__vtWeighMachine.at<600000
           ?window.__vtWeighMachine:null;
-        window.vitotApiFetch("/api/legacy/weigh/line/weigh",
+        window.vitotApiFetch("/api/weigh/line/weigh",
           {lineId:line.lineId,qty:kg,photoFileId:fileId,
            machineQty:machine?machine.qty:null,
            machineConf:machine?machine.conf:null,
@@ -757,7 +757,7 @@
                   +"bấm Thử lại ở thẻ ảnh để gắn vào phiếu "+t.id);});
             if(photoPending&&photoJob&&window.vitotPhotoJobDone){
               window.vitotPhotoJobDone(photoJob,function(up){
-                window.vitotApiFetch("/api/legacy/weigh/line/photo",
+                window.vitotApiFetch("/api/weigh/line/photo",
                   {lineId:line.lineId,photoFileId:up.fileId,
                    photoUrl:up.photoUrl,code:t.id})
                 .then(function(){toast("ok","Đã gắn ảnh cân vào phiếu "+t.id);
