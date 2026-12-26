@@ -205,10 +205,10 @@
     if(tab==="da-dat"||tab==="huy")acts="";
     else if(pend.length)
       acts=pend.map(function(l){var i=t.lines.indexOf(l);
-        return '<div style="flex:1 1 100%;font-weight:700">'+esc(l.prod)+'</div>'
+        return '<div style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center"><b style="flex:1 1 100%">'+esc(l.prod)+'</b>'
         +actBtn(["Cân ngay","form:weigh-do",t.id+"|"+i,"primary","camera"],true)
         +actBtn(["Chụp ảnh dự phòng","weigh-backup-photo",t.id+"|"+i,"tinted","camera"],true)
-        +actBtn(["Báo hết hàng","weigh-out",t.id+"|"+i,"danger-tinted","alert"],true);
+        +actBtn(["Báo hết hàng","weigh-out",t.id+"|"+i,"danger-tinted","alert"],true)+"</div>";
       }).join("");
     else if(het.length)
       acts=actBtn(["Đã có hàng","weigh-restock",t.id+"|"+t.lines.indexOf(het[0]),
@@ -221,7 +221,7 @@
     var card=weighTicketCardHTML(t,false);
     if(acts)card=card.replace(/<\/article>$/,
       '<div class="weigh-ticket-lines" style="padding-top:0">'
-      +'<div class="weigh-tline-acts" style="margin-top:0">'+acts
+      +'<div class="weigh-tline-acts" style="margin-top:0;flex-wrap:wrap">'+acts
       +'</div></div></article>');
     return card;
   }
