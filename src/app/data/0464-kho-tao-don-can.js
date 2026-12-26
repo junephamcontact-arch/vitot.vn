@@ -1,12 +1,44 @@
 "use strict";
 (function(){if(window.__vt464)return;window.__vt464=true;var draft=null,busy=false;
 function isKho(){var u=window.VITOT_AUTH_USER||{};return u.dept==="kho"&&document.body.classList.contains("authed");}
-function renameKhoEntry(){try{if(typeof DEPTS!=="undefined"&&DEPTS.kho){(DEPTS.kho.tabs||[]).forEach(function(x){if(x[0]==="phieu-can")x[1]="Tạo đơn";});(DEPTS.kho.groups||[]).forEach(function(g){(g[1]||[]).forEach(function(x){if(x[0]==="phieu-can")x[1]="Tạo đơn";});});}if(typeof S!=="undefined"&&S["kho:phieu-can"])S["kho:phieu-can"].sub="Tạo đơn cân tại quầy · phiếu chờ cân ở dưới";}catch(e){}}
-renameKhoEntry();
-function relabelKhoButtons(){if(!isKho())return;document.querySelectorAll('[data-act="kho450-open"][data-arg="phieu-can"] .btn-label,[data-act="kho450-open"][data-arg="phieu-can"] .vt452-home-label').forEach(function(el){if(el.textContent.trim()==="Phiếu cân")el.textContent="Tạo đơn";});}
-var relabelTimer=0;new MutationObserver(function(){clearTimeout(relabelTimer);relabelTimer=setTimeout(relabelKhoButtons,30);}).observe(document.documentElement,{childList:true,subtree:true});setTimeout(relabelKhoButtons,300);
-if(typeof CUSTOM!=="undefined"&&typeof CUSTOM.khoWeigh==="function"){var orig=CUSTOM.khoWeigh;CUSTOM.khoWeigh=function(){var h=isKho()?'<div class="panel"><div class="row-actions"><button type="button" class="btn primary sm" data-vt464-open>'+ic("plus","sm")+'<span class="btn-label">Tạo đơn</span></button></div></div>':"";return h+orig.apply(this,arguments);};}
-document.addEventListener("click",function(e){if(!e.target.closest)return;var b=e.target.closest("[data-vt464-open]");if(b){e.preventDefault();e.stopPropagation();openCreate();return;}if(!isKho())return;var entry=e.target.closest('[data-act="kho450-open"][data-arg="phieu-can"],#sideNav [data-go="phieu-can"],#tabbar [data-go="phieu-can"],.drawer [data-go="phieu-can"]');if(!entry)return;e.preventDefault();e.stopPropagation();if(typeof go==="function")go("phieu-can");setTimeout(openCreate,90);},true);
+/* Tạo đơn là chức năng RIÊNG của Kho (June chốt 26/12/2026):
+   không đổi tên, không chặn, không chèn nút vào Phiếu cân. */
+try{
+  if(typeof def==="function")def("kho:tao-don",{sub:"Cân hàng tại quầy · tạo đơn chờ thu ngân trên POS",src:"demo",custom:"khoCounterOrder"});
+  if(typeof TITLES!=="undefined")TITLES["kho:tao-don"]="Tạo đơn";
+  if(typeof CUSTOM!=="undefined")CUSTOM.khoCounterOrder=function(){
+    if(!isKho())return '<div class="panel"><div class="empty"><b>Chỉ Kho tạo đơn được</b></div></div>';
+    return '<div class="panel"><div class="panel-head"><h3>Tạo đơn cân tại quầy</h3></div>'
+      +'<p>Chọn sản phẩm, chụp ảnh cân lấy số kg, đơn chờ thu ngân sẽ được tạo trên POS.</p>'
+      +'<div class="row-actions"><button type="button" class="btn primary sm" data-vt464-open>'
+      +ic("plus","sm")+'<span class="btn-label">Tạo đơn</span></button></div></div>';
+  };
+  if(typeof DEPTS!=="undefined"&&DEPTS.kho&&(DEPTS.kho.groups||[])[0]){
+    var items=DEPTS.kho.groups[0][1]||[];
+    if(!items.some(function(x){return x[0]==="tao-don";}))
+      items.push(["tao-don","Tạo đơn","plus"]);
+  }
+}catch(e){}
+function addHeaderButton(){
+  if(!isKho())return;
+  document.querySelectorAll("[data-vt452-head],[data-vt452-mbar]").forEach(function(head){
+    if(head.querySelector("[data-vt464-open]"))return;
+    var b=document.createElement("button");
+    b.type="button";b.className="btn primary vt464-head-new";
+    b.setAttribute("data-vt464-open","1");
+    b.innerHTML=ic("plus","sm")+'<span class="btn-label">Tạo đơn</span>';
+    head.appendChild(b);
+  });
+}
+var headTimer=0;
+new MutationObserver(function(){clearTimeout(headTimer);headTimer=setTimeout(addHeaderButton,40);})
+  .observe(document.documentElement,{childList:true,subtree:true});
+setTimeout(addHeaderButton,300);
+document.addEventListener("click",function(e){
+  if(!e.target.closest)return;
+  var b=e.target.closest("[data-vt464-open]");
+  if(b){e.preventDefault();e.stopPropagation();openCreate();}
+},true);
 function openCreate(){if(!isKho()){toast("err","Chỉ Kho tạo đơn được");return;}draft={file:null,job:null,changeAt:0,id:"kho-"+Date.now()+"-"+Math.random().toString(36).slice(2,8)};
 var body='<div class="field"><label>Sản phẩm</label>'+productComboHTML({id:"vt464Prod",className:"weigh-prod",ariaLabel:"Sản phẩm tạo đơn",placeholder:"Gõ tên hoặc mã mẫu"})+'</div><div class="photo-box" id="photoBox" style="margin-bottom:10px"><div id="photoInner">'+ic("camera")+'<div>Chưa có ảnh cân</div><div class="proof-actions"><button type="button" class="btn tinted sm" id="photoCapture">'+ic("camera")+'Chụp ảnh cân</button></div></div></div><input type="file" id="photoCaptureInput" accept="image/*" capture="environment" hidden>'+fieldHTML(["kg","Số kg máy quét","number","","Chụp ảnh cân để quét số kg",1]);
 openModal("Tạo đơn · Cân hàng","Chọn sản phẩm, chụp cân, rồi Tạo đơn",body,"Tạo đơn",save);}
