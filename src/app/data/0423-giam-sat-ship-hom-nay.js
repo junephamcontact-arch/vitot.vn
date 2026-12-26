@@ -241,6 +241,8 @@
         var seenP={};(stats.partners||[]).forEach(function(x){seenP[x.name]=x;});
         (noteStats.partners||[]).forEach(function(x){if(!seenP[x.name])stats.partners.push(x);});}
       var data=build(overview,stats,{rows:histRows},period);
+      if(noteStats&&noteStats.rows){var hm={};noteStats.rows.forEach(function(x){hm[x.name]=Number(x.holding)||0;});
+        data.rows.forEach(function(r){if(hm[r.name]!=null){r.holding=hm[r.name];r.total=r.received+r.cancel+r.ret+r.partial+r.sent+r.holding;}});}
       data._src=[overview,stats];
       if(force)Object.keys(detailCache).forEach(function(k){
         if(k.indexOf(period+"|")===0)delete detailCache[k];});

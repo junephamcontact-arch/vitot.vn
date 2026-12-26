@@ -25904,7 +25904,7 @@ async function adminRevFlows(tk) {
       const kind=[3,16].includes(Number(o.status))?'success':Number(o.status)===6?'cancel':Number(o.status)===5?'ret':Number(o.status)===15?'partial':'';
       if(m&&noteDate>=from&&noteDate<=to){
         const name=m[1].trim();ships[name]=ships[name]||{name,success:0,cancel:0,ret:0,partial:0,cod:0,partnerFee:0};
-        if(kind){ships[name][kind]++;if(kind==='success'){ships[name].cod+=Number(o.cod)||0;ships[name].partnerFee+=Number(o.partner_fee)||0;}}
+        if([8,9,2].includes(Number(o.status)))ships[name].holding++;else if(kind){ships[name][kind]++;if(kind==='success'){ships[name].cod+=Number(o.cod)||0;ships[name].partnerFee+=Number(o.partner_fee)||0;}}
         rows.push({orderId:o.id,shipName:name,status:o.status,resultKey:kind==='success'?'success':kind==='cancel'?'cancelled':kind,cod:Number(o.cod)||0,partnerFee:Number(o.partner_fee)||0,noteDate,customer:String(o.bill_full_name||'')});
       }
       if(partner&&kind&&!m){
