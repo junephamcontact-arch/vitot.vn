@@ -617,7 +617,7 @@ const DB4_LABEL = { ship: 'Ship–Vận đơn', kho: 'Kho', sale: 'Sale', nhan_v
 const DB4_URL = {}; for (const d of DB4_ORDER) DB4_URL[d] = cleanDbUrl(process.env[DB4_ENV[d]]);
 const DB4_TABLES = {
   ship: ['orders','order_steps','ship_claims','ship_deliveries','ship_routes','order_fees_legacy','ship_stats_orders','ship_order_history','ship_bill_photos','emergency_ship_ledger','ship_cod_deposits'],
-  kho: ['kho_slips','kho_slip_lines','kho_voids','kho_pos_confirms','pos_received_orders','pos_stock_snapshot','kho_deducted_orders','kho_deduct_review','kho_catalog','kho_standards','kho_arrivals','kho_events','kho_proposals','weigh_requests','weigh_lines','weigh_events','kho_warehouses','kho_unit_thresholds'],
+  kho: ['kho_slips','kho_slip_lines','kho_voids','kho_pos_confirms','pos_received_orders','pos_stock_snapshot','kho_deducted_orders','kho_deduct_review','kho_catalog','kho_standards','kho_arrivals','kho_events','kho_proposals','weigh_requests','weigh_lines','weigh_events','kho_counter_orders','kho_warehouses','kho_unit_thresholds'],
   sale: ['sale_reports','sale_errors','sale_attitude','sale_kpi_plans','sale_oldcust_team','sale_schedule','sale_ot','sale_programs','sale_promos','sale_capability_reviews'],
   nhan_vien: ['staff','audit_log','login_log','notifications','attendance','settings','sessions','account_devices','reminders','error_catalog','emergency_ledger','push_subscriptions','hrm_config','hrm_shifts','hrm_schedule','hrm_schedule_locks','hrm_requests','hrm_request_events','hrm_leave_ledger','hrm_attendance_adjustments','hrm_announcements','hrm_announcement_reads','hrm_audit','hrm_contracts','hrm_offboarding','hrm_assets','hrm_asset_events','hrm_insurance','hrm_insurance_events','hrm_export_logs','hrm_salary_access','hrm_salary_profiles','hrm_payroll_config_history','hrm_payroll_periods','hrm_payroll_attendance','hrm_payroll_items','hrm_payroll_lines','hrm_payslip_queries','hrm_payroll_events']
 };
@@ -25914,6 +25914,42 @@ async function adminRevFlows(tk) {
     }
     const data={ok:true,from,to,rows:Object.values(ships),partners:Object.values(partners),orders:rows};
     global.__vtNoteStatsCache[ck]={at:Date.now(),data};return send(res,200,data);
+  }
+
+  if (p === '/api/kho/counter-orders' && method === 'POST') {
+    if (user.dept !== 'kho') return send(res,403,{error:'Chỉ Kho tạo đơn được'});
+    const b=await readBody(req).catch(()=>({}));
+    const clientId=String(b.clientRequestId||'').slice(0,80), kg=Math.round(Number(b.qty)*1000)/1000;
+    const code=String(b.sampleCode||b.code||b.barcode||'').trim(), name=String(b.name||'').trim();
+    if(!clientId||!(kg>0)||(!code&&!name)||!b.photoFileId) return send(res,400,{error:'Thiếu sản phẩm, kg hoặc ảnh cân'});
+    await dbQuery(`CREATE TABLE IF NOT EXISTS kho_counter_orders (client_id text PRIMARY KEY, status text NOT NULL DEFAULT 'creating', pos_order_id text NOT NULL DEFAULT '', product_name text NOT NULL DEFAULT '', sample_code text NOT NULL DEFAULT '', qty numeric NOT NULL DEFAULT 0, price numeric NOT NULL DEFAULT 0, photo_file_id text NOT NULL DEFAULT '', photo_url text NOT NULL DEFAULT '', created_by text NOT NULL DEFAULT '', error text NOT NULL DEFAULT '', created_ms bigint NOT NULL DEFAULT 0, updated_ms bigint NOT NULL DEFAULT 0)` ,[],'kho');
+    const ins=await dbQuery(`INSERT INTO kho_counter_orders(client_id,product_name,sample_code,qty,photo_file_id,photo_url,created_by,created_ms,updated_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8) ON CONFLICT(client_id) DO NOTHING RETURNING *`,[clientId,name,code,kg,String(b.photoFileId),String(b.photoUrl||''),user.name||'',Date.now()],'kho');
+    if(!ins.rows.length){
+      const old=(await dbQuery('SELECT * FROM kho_counter_orders WHERE client_id=$1',[clientId],'kho')).rows[0];
+      if(old&&old.status==='created') return send(res,200,{ok:true,duplicate:true,posOrderId:old.pos_order_id,qty:Number(old.qty),price:Number(old.price),productName:old.product_name});
+      if(old&&old.status==='creating'&&Date.now()-Number(old.updated_ms)<120000) return send(res,202,{ok:true,creating:true});
+      if(old) await dbQuery("UPDATE kho_counter_orders SET status='creating',error='',updated_ms=$2 WHERE client_id=$1",[clientId,Date.now()],'kho');
+    }
+    try{
+      const cfg=posSyncCfg(); if(!cfg.apiKey) throw new Error('Chưa cấu hình POS');
+      const found=await mcpCallTool(cfg.apiKey,'pos_product',{action:'list_products_variations',shop_id:cfg.shopId,page_size:20,page_number:1,search:code||name});
+      const vars=(found.data||[]).filter(v=>v&&v.id&&v.is_locked!==true&&v.is_hidden!==true);
+      const v=vars.find(x=>String(x.barcode||'')===code||String(x.display_id||'')===code||String(x.sku||'')===code)||vars.find(x=>String((x.product&&x.product.name)||'').toLowerCase()===name.toLowerCase())||vars[0];
+      if(!v) throw new Error('Không tìm thấy sản phẩm trên POS');
+      const price=Number(v.retail_price)||0, pname=String((v.product&&v.product.name)||name);
+      const marker='KHOQUAY-'+clientId;
+      const created=await mcpCallTool(cfg.apiKey,'pos_order_write',{action:'create',shop_id:cfg.shopId,status:0,received_at_shop:true,bill_full_name:'Khách tại quầy',note:marker+' · Kho tạo đơn · '+kg+'kg · ảnh '+String(b.photoFileId),items:[{variation_id:v.id,quantity:kg,variation_info:{retail_price:price}}]});
+      const oid=String((created.data&&(created.data.id||created.data.system_id))||created.id||'');
+      if(!oid) throw new Error('POS không trả mã đơn');
+      const back=await mcpCallTool(cfg.apiKey,'pos_order',{action:'get',shop_id:cfg.shopId,order_id:oid},{fresh:true});
+      const o=back.data||back, it=(o.items||[])[0]||{}, rq=Number(it.quantity)||0;
+      if(Math.abs(rq-kg)>0.001) throw new Error('POS đọc lại sai kg: '+rq);
+      await dbQuery("UPDATE kho_counter_orders SET status='created',pos_order_id=$2,product_name=$3,price=$4,updated_ms=$5 WHERE client_id=$1",[clientId,oid,pname,price,Date.now()],'kho');
+      return send(res,200,{ok:true,posOrderId:oid,status:o.status,qty:rq,price,total:Number(o.total_price)||Math.round(price*kg),productName:pname});
+    }catch(e){
+      await dbQuery("UPDATE kho_counter_orders SET status='failed',error=$2,updated_ms=$3 WHERE client_id=$1",[clientId,String(e.message||e).slice(0,300),Date.now()],'kho').catch(()=>{});
+      return send(res,502,{error:String(e.message||e),preserved:true});
+    }
   }
   if (p === '/api/ship-stats' && method === 'GET') {
     return ketoanHandlers.ketoanApiShipStatsGetHandler({ needFeature, posSyncCfg, posSyncPublicStatus, send, shipStatsClassified, shipStatsRange, shipStatsSummarize }, { req, res, url, user, method, path: p });
