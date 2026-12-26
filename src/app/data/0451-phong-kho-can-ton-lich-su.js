@@ -201,7 +201,7 @@
       if(l.st==="da-can"||l.st==="cho-xac-nhan"){
         acts.push('<button type="button" class="btn primary sm"'
           +' data-vt451-buy="'+escHtml(t.id)+"|"+i+'">'
-          +ic("check","sm")+'<span class="btn-label">Đã mua</span>'
+          +ic("check","sm")+'<span class="btn-label">Xác nhận mua</span>'
           +'</button>');
         acts.push('<button type="button"'
           +' class="btn danger-tinted sm"'
