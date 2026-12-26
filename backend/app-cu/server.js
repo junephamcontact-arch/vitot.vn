@@ -25988,7 +25988,22 @@ async function adminRevFlows(tk) {
       const posQuantity=Math.round(kg*exchangeValue);
       if(exchangeValue===1&&Math.abs(kg-posQuantity)>0.001) throw new Error('Sản phẩm này POS bán theo đơn vị nguyên, không nhận '+String(kg).replace('.',',')+'kg; chọn sản phẩm bán theo kg');
       if(!oid){
+        /* Nguồn đơn Bán tại quầy: received_at_shop=true là trường
+           Online/Bán tại quầy trên POS; đồng thời gắn order_sources
+           của nguồn quầy thật (đơn quầy Vitot: Store 01) để POS
+           không hỏi/chọn lại nguồn. Lấy động theo shop, không hard-code. */
+        let counterSourceId='';
+        try{
+          const srcRes=await fetch('https://pos.pages.fm/api/v1/shops/'+encodeURIComponent(cfg.shopId)+'/order_source?api_key='+encodeURIComponent(cfg.apiKey));
+          const srcJson=await srcRes.json().catch(()=>({}));
+          const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+          const srcs=(Array.isArray(srcJson.data)?srcJson.data:[]).filter(s=>s&&s.id!=null&&s.is_removed!==true);
+          const pick=names=>srcs.find(s=>names.includes(norm(s.name)||norm(s.alias_name)));
+          const src=pick(['ban tai quay'])||pick(['store 01','store01'])||srcs.find(s=>/tai quay/.test(norm(s.name)))||pick(['store']);
+          if(src) counterSourceId=String(src.id);
+        }catch{}
         const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:true,bill_full_name:custName||'Khách tại quầy',note:marker+' · Kho tạo đơn · '+kg+'kg'+(b.photoFileId?' · ảnh '+String(b.photoFileId):''),items:[{variation_id:v.id,quantity:posQuantity,variation_info:{retail_price:price}}]};
+        if(counterSourceId) orderPayload.order_sources=counterSourceId;
         if(custPhone) orderPayload.bill_phone_number=custPhone;
         let whIds=[];
         try{
@@ -26024,8 +26039,9 @@ async function adminRevFlows(tk) {
       const back=await mcpCallTool(cfg.apiKey,'pos_order',{action:'get',shop_id:cfg.shopId,order_id:oid},{fresh:true});
       const o=back.data||back, it=(o.items||[])[0]||{}, rq=(Number(it.quantity)||0)/exchangeValue;
       if(Math.abs(rq-kg)>0.001) throw new Error('POS đọc lại sai kg: '+rq);
+      if(o.received_at_shop===false) throw new Error('POS đọc lại chưa phải Bán tại quầy');
       await dbQuery("UPDATE kho_counter_orders SET status='created',pos_order_id=$2,product_name=$3,price=$4,updated_ms=$5 WHERE client_id=$1",[clientId,oid,pname,price,Date.now()],'kho');
-      return send(res,200,{ok:true,posOrderId:oid,status:o.status,qty:rq,price,total:Number(o.total_price)||Math.round(price*posQuantity),productName:pname});
+      return send(res,200,{ok:true,posOrderId:oid,status:o.status,qty:rq,price,total:Number(o.total_price)||Math.round(price*posQuantity),productName:pname,receivedAtShop:o.received_at_shop===true,orderSources:String(o.order_sources||''),orderSourcesName:String(o.order_sources_name||'')});
     }catch(e){
       await dbQuery("UPDATE kho_counter_orders SET status='failed',error=$2,updated_ms=$3 WHERE client_id=$1",[clientId,String(e.message||e).slice(0,300),Date.now()],'kho').catch(()=>{});
       return send(res,502,{error:String(e.message||e),preserved:true});
