@@ -25936,43 +25936,78 @@ async function adminRevFlows(tk) {
     }
     try{
       const cfg=posSyncCfg(); if(!cfg.apiKey) throw new Error('Chưa cấu hình POS');
+      const marker='KHOQUAY-'+clientId;
+      const posOrderIdOf=x=>{
+        const seen=new Set(),stack=[x];
+        while(stack.length){
+          const o=stack.pop();
+          if(!o||typeof o!=='object'||seen.has(o)) continue;
+          seen.add(o);
+          if(Array.isArray(o)){stack.push(...o);continue;}
+          const id=o.id||o.order_id||o.orderId;
+          if(id&&(o.shop_id||o.system_id||o.items||o.note||o.bill_full_name)) return String(id);
+          for(const k of ['data','order','result','orders']) if(o[k]&&typeof o[k]==='object') stack.push(o[k]);
+        }
+        return '';
+      };
+      const recoverByMarker=async(tries=1)=>{
+        for(let i=0;i<tries;i++){
+          if(i) await new Promise(r=>setTimeout(r,700*i));
+          try{
+            const q=new URLSearchParams({api_key:cfg.apiKey,search:marker,page_size:'20',page_number:'1'});
+            const r=await fetch('https://pos.pages.fm/api/v1/shops/'+encodeURIComponent(cfg.shopId)+'/orders?'+q);
+            const j=await r.json().catch(()=>({}));
+            const rows=Array.isArray(j.data)?j.data:(Array.isArray(j.orders)?j.orders:[]);
+            const hit=rows.find(o=>String(o&&o.note||'').includes(marker));
+            if(hit&&hit.id) return String(hit.id);
+          }catch{}
+        }
+        return '';
+      };
+      let oid='';
+      /* Retry cùng form/clientRequestId: tìm marker trước khi POST để
+         đơn đã tạo ở lượt trước (POS không trả mã/mạng chập) được
+         nhận lại, tuyệt đối không tạo trùng. */
+      if(!ins.rows.length) oid=await recoverByMarker(2);
       const found=await mcpCallTool(cfg.apiKey,'pos_product',{action:'list_products_variations',shop_id:cfg.shopId,page_size:20,page_number:1,search:code||name});
       const vars=(found.data||[]).filter(v=>v&&v.id&&v.is_locked!==true&&v.is_hidden!==true);
       const v=vars.find(x=>String(x.barcode||'')===code||String(x.display_id||'')===code||String(x.sku||'')===code)||vars.find(x=>String((x.product&&x.product.name)||'').toLowerCase()===name.toLowerCase())||vars[0];
       if(!v) throw new Error('Không tìm thấy sản phẩm trên POS');
       const price=Number(v.retail_price)||0, pname=String((v.product&&v.product.name)||name);
-      const marker='KHOQUAY-'+clientId;
-      const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:true,bill_full_name:custName||'Khách tại quầy',note:marker+' · Kho tạo đơn · '+kg+'kg'+(b.photoFileId?' · ảnh '+String(b.photoFileId):''),items:[{variation_id:v.id,quantity:kg,variation_info:{retail_price:price}}]};
-      if(custPhone) orderPayload.bill_phone_number=custPhone;
-      /* v48: thiếu warehouse_id thì POS tự chọn kho mặc định của key
-         đồng bộ và báo "Không đủ quyền trên kho" dù key tạo được đơn
-         ở kho quầy. Lấy danh sách kho bằng chính key đó, chỉ chọn kho
-         allow_create_order, ưu tiên kho chính 263 Hoàng Văn Thái;
-         lỗi quyền kho rõ ràng mới thử kho còn lại được phép (đơn chưa
-         được tạo nên không trùng, marker/clientId vẫn giữ nguyên). */
-      let whIds=[];
-      try{
-        const whRes=await fetch('https://pos.pages.fm/api/v1/shops/'+encodeURIComponent(cfg.shopId)+'/warehouses?api_key='+encodeURIComponent(cfg.apiKey));
-        const whJson=await whRes.json().catch(()=>({}));
-        const whs=(Array.isArray(whJson.data)?whJson.data:[]).filter(w=>w&&w.id&&w.allow_create_order===true);
-        whs.sort((a,b2)=>((/263/.test(String(b2.name||''))&&!/ngất/i.test(String(b2.name||'')))?1:0)-((/263/.test(String(a.name||''))&&!/ngất/i.test(String(a.name||'')))?1:0));
-        whIds=whs.map(w=>String(w.id));
-      }catch{}
-      if(!whIds.length) whIds=[''];
-      let created=null,posRes=null,lastPosErr='';
-      for(const whId of whIds){
-        if(whId) orderPayload.warehouse_id=whId; else delete orderPayload.warehouse_id;
-        /* MCP pos_order_write ép quantity int; Open API trực tiếp nhận kg lẻ. */
-        posRes=await fetch('https://pos.pages.fm/api/v1/shops/'+encodeURIComponent(cfg.shopId)+'/orders?api_key='+encodeURIComponent(cfg.apiKey),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(orderPayload)});
-        created=await posRes.json().catch(()=>({}));
-        if(posRes.ok&&created.success!==false) break;
-        lastPosErr=String(created.message||created.error||posRes.status);
-        if(!/không đủ quyền trên kho/i.test(lastPosErr)) break;
-        created=null;
+      if(!oid){
+        const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:true,bill_full_name:custName||'Khách tại quầy',note:marker+' · Kho tạo đơn · '+kg+'kg'+(b.photoFileId?' · ảnh '+String(b.photoFileId):''),items:[{variation_id:v.id,quantity:kg,variation_info:{retail_price:price}}]};
+        if(custPhone) orderPayload.bill_phone_number=custPhone;
+        let whIds=[];
+        try{
+          const whRes=await fetch('https://pos.pages.fm/api/v1/shops/'+encodeURIComponent(cfg.shopId)+'/warehouses?api_key='+encodeURIComponent(cfg.apiKey));
+          const whJson=await whRes.json().catch(()=>({}));
+          const whs=(Array.isArray(whJson.data)?whJson.data:[]).filter(w=>w&&w.id&&w.allow_create_order===true);
+          whs.sort((a,b2)=>((/263/.test(String(b2.name||''))&&!/ngất/i.test(String(b2.name||'')))?1:0)-((/263/.test(String(a.name||''))&&!/ngất/i.test(String(a.name||'')))?1:0));
+          whIds=whs.map(w=>String(w.id));
+        }catch{}
+        if(!whIds.length) whIds=[''];
+        let lastPosErr='';
+        for(const whId of whIds){
+          if(whId) orderPayload.warehouse_id=whId; else delete orderPayload.warehouse_id;
+          let posRes=null,created=null;
+          try{
+            posRes=await fetch('https://pos.pages.fm/api/v1/shops/'+encodeURIComponent(cfg.shopId)+'/orders?api_key='+encodeURIComponent(cfg.apiKey),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(orderPayload)});
+            created=await posRes.json().catch(()=>({}));
+          }catch(e){
+            oid=await recoverByMarker(3);
+            if(oid) break;
+            throw new Error('POS tạo đơn lỗi: '+(e.message||e));
+          }
+          if(posRes.ok&&created.success!==false){
+            oid=posOrderIdOf(created)||await recoverByMarker(3);
+            if(!oid) throw new Error('POS đã nhận đơn nhưng chưa đọc lại được mã; bấm Tạo đơn lại để app tìm marker, không tạo trùng');
+            break;
+          }
+          lastPosErr=String(created.message||created.error||(created.data&&created.data.message)||posRes.status);
+          if(!/không đủ quyền trên kho/i.test(lastPosErr)) break;
+        }
+        if(!oid) throw new Error('POS tạo đơn lỗi: '+lastPosErr.slice(0,250));
       }
-      if(!created) throw new Error('POS tạo đơn lỗi: '+lastPosErr.slice(0,250));
-      const oid=String((created.data&&(created.data.id||created.data.system_id))||created.id||'');
-      if(!oid) throw new Error('POS không trả mã đơn');
       const back=await mcpCallTool(cfg.apiKey,'pos_order',{action:'get',shop_id:cfg.shopId,order_id:oid},{fresh:true});
       const o=back.data||back, it=(o.items||[])[0]||{}, rq=Number(it.quantity)||0;
       if(Math.abs(rq-kg)>0.001) throw new Error('POS đọc lại sai kg: '+rq);
