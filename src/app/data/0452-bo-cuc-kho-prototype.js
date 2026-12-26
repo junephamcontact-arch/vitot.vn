@@ -49,11 +49,9 @@
   }
   function weighWaiting(){
     /* v31: chuông/nút phiếu cân cùng summary với thẻ trên. */
-    if(window.vitotKhoSummaryCounts)
-      return window.vitotKhoSummaryCounts().weighWaiting;
     try{
       return (state.weighTickets||[]).filter(function(t){
-        return (t.lines||[]).some(function(l){
+        return String(t.createdAt||"").slice(0,10)===new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"})&&(t.lines||[]).some(function(l){
           return l.st==="cho";});
       }).length;
     }catch(e){ return 0; }
