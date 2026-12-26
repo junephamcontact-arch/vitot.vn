@@ -15,6 +15,7 @@
    không qua app) bằng max từng chỉ số để không đếm trùng;
    đúng 5 ship nhà + 1 dòng Ahamove gộp. */
 (function(){
+  ["thungan","ketoan","ketoan-th"].forEach(function(d){try{if(typeof DEPTS!=="undefined"&&DEPTS[d]&&DEPTS[d].tabs&&!DEPTS[d].tabs.some(function(t){return t[0]==="van-don-giam-sat";}))DEPTS[d].tabs.push(["van-don-giam-sat","Giám sát ship","route"]);}catch(e){}});
   var SHIP_NHA=["Lê Tuấn Sơn","Đỗ Văn Chiến","Nguyễn Bá Dần",
     "Nguyễn Gia Bảo","Nguyễn Xuân Hoàng"];
   var NAMES=SHIP_NHA.concat(["Ahamove"]);
