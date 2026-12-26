@@ -201,7 +201,7 @@
       if(l.st==="da-can"||l.st==="cho-xac-nhan"){
         acts.push('<button type="button" class="btn primary sm"'
           +' data-vt451-buy="'+escHtml(t.id)+"|"+i+'">'
-          +ic("check","sm")+'<span class="btn-label">Đã đặt hàng</span>'
+          +ic("check","sm")+'<span class="btn-label">Đã mua</span>'
           +'</button>');
         acts.push('<button type="button"'
           +' class="btn danger-tinted sm"'
@@ -216,7 +216,7 @@
         acts.push(actBtn(["Hủy cân","weigh-cancel-take",
           t.id+"|"+i,"danger-tinted","x"],true));
       }else if(l.st==="het"){
-        acts.push(actBtn(["Đã đặt hàng","weigh-ordered",
+        acts.push(actBtn(["Đã mua","weigh-ordered",
           t.id+"|"+i,"primary","in"],true));
         acts.push(actBtn(["Hủy lấy","weigh-cancel-take",
           t.id+"|"+i,"danger-tinted","x"],true));
