@@ -12,7 +12,7 @@
  ["hcns","admin","giamdoc"].forEach(function(dept){
   items.forEach(function(it){if(window.S)S[dept+":"+it[0]]={title:it[1],sub:it[3],src:"real",custom:"hcnsEmployeeItem",hideHead:false};if(window.TITLES)TITLES[dept+":"+it[0]]=it[1];});
   var d=window.DEPTS&&DEPTS[dept];if(!d||!d.groups)return;
-  d.groups.forEach(function(x){x[1]=x[1].filter(function(y){return ["nghi-phep","hop-dong","luong"].indexOf(y[0])<0&&!items.some(function(it){return it[0]===y[0];});});});var g=d.groups.filter(function(x){return x[0]==="HCNS";})[0];
+  d.groups.forEach(function(x){x[1]=x[1].filter(function(y){return ["nghi-phep","hop-dong","luong"].indexOf(y[0])<0&&!items.some(function(it){return it[0]===y[0];});});});var g=d.groups.filter(function(x){return x[0]===(dept==="hcns"?"Trang chủ":"HCNS");})[0];
   if(!g){g=["HCNS",[],"users"];d.groups.push(g);}
   items.forEach(function(it){if(!g[1].some(function(x){return x[0]===it[0];}))g[1].push([it[0],it[1],it[2]]);});
  });
