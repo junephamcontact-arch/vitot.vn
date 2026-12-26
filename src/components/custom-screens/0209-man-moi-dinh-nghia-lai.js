@@ -1,6 +1,6 @@
 "use strict";
 CUSTOM.adminKho=function(){
-  var wait=state.weighTickets.filter(function(t){return pendingWeighLines(t).length;}).length;
+  var wait=state.weighTickets.filter(function(t){return String(t.createdAt||"").slice(0,10)===new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"})&&pendingWeighLines(t).length;}).length;
   var suggWait=state.khoSuggests.filter(function(g){return g.status==="Chờ duyệt";});
   var alerts=invAlerts();
   var h='<div class="kpi-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">'
