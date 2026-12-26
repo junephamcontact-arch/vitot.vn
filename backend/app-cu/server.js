@@ -8542,7 +8542,7 @@ async function khoSummaryCountsFresh(range) {
     const wr = await dbQuery(
       `SELECT COUNT(DISTINCT r.id) AS c FROM weigh_requests r
         JOIN weigh_lines l ON l.request_id = r.id
-       WHERE r.deleted_ms = 0 AND r.cancelled_ms = 0 AND l.status = 'waiting'`, [], 'kho');
+       WHERE r.deleted_ms = 0 AND r.cancelled_ms = 0 AND l.status = 'waiting' AND (l.qty IS NULL OR l.qty <= 0) AND l.photo_file_id IS NULL AND l.backup_photo_file_id IS NULL AND r.created_at >= $1::date AND r.created_at < ($1::date + INTERVAL '1 day')`, [todayKey()], 'kho');
     weighWaiting = Number(wr.rows[0].c) || 0;
     const pr = await dbQuery(
       "SELECT COUNT(*) AS c FROM kho_proposals WHERE status = 'pending'", [], 'kho');
