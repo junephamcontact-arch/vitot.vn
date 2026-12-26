@@ -25921,9 +25921,13 @@ async function adminRevFlows(tk) {
     const b=await readBody(req).catch(()=>({}));
     const clientId=String(b.clientRequestId||'').slice(0,80), kg=Math.round(Number(b.qty)*1000)/1000;
     const code=String(b.sampleCode||b.code||b.barcode||'').trim(), name=String(b.name||'').trim();
-    if(!clientId||!(kg>0)||(!code&&!name)||!b.photoFileId) return send(res,400,{error:'Thiếu sản phẩm, kg hoặc ảnh cân'});
-    await dbQuery(`CREATE TABLE IF NOT EXISTS kho_counter_orders (client_id text PRIMARY KEY, status text NOT NULL DEFAULT 'creating', pos_order_id text NOT NULL DEFAULT '', product_name text NOT NULL DEFAULT '', sample_code text NOT NULL DEFAULT '', qty numeric NOT NULL DEFAULT 0, price numeric NOT NULL DEFAULT 0, photo_file_id text NOT NULL DEFAULT '', photo_url text NOT NULL DEFAULT '', created_by text NOT NULL DEFAULT '', error text NOT NULL DEFAULT '', created_ms bigint NOT NULL DEFAULT 0, updated_ms bigint NOT NULL DEFAULT 0)` ,[],'kho');
-    const ins=await dbQuery(`INSERT INTO kho_counter_orders(client_id,product_name,sample_code,qty,photo_file_id,photo_url,created_by,created_ms,updated_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8) ON CONFLICT(client_id) DO NOTHING RETURNING *`,[clientId,name,code,kg,String(b.photoFileId),String(b.photoUrl||''),user.name||'',Date.now()],'kho');
+    const custName=String(b.customerName||'').trim().slice(0,120),custPhone=String(b.customerPhone||'').trim().slice(0,20);
+    if(custPhone&&!/^[0-9+ ]{9,15}$/.test(custPhone)) return send(res,400,{error:'SĐT chưa đúng'});
+    if(!clientId||!(kg>0)||(!code&&!name)) return send(res,400,{error:'Thiếu sản phẩm hoặc kg'});
+    await dbQuery(`CREATE TABLE IF NOT EXISTS kho_counter_orders (client_id text PRIMARY KEY, status text NOT NULL DEFAULT 'creating', pos_order_id text NOT NULL DEFAULT '', product_name text NOT NULL DEFAULT '', sample_code text NOT NULL DEFAULT '', qty numeric NOT NULL DEFAULT 0, price numeric NOT NULL DEFAULT 0, photo_file_id text NOT NULL DEFAULT '', photo_url text NOT NULL DEFAULT '', customer_name text NOT NULL DEFAULT '', customer_phone text NOT NULL DEFAULT '', created_by text NOT NULL DEFAULT '', error text NOT NULL DEFAULT '', created_ms bigint NOT NULL DEFAULT 0, updated_ms bigint NOT NULL DEFAULT 0)` ,[],'kho');
+    await dbQuery(`ALTER TABLE kho_counter_orders ADD COLUMN IF NOT EXISTS customer_name text NOT NULL DEFAULT ''` ,[],'kho');
+    await dbQuery(`ALTER TABLE kho_counter_orders ADD COLUMN IF NOT EXISTS customer_phone text NOT NULL DEFAULT ''` ,[],'kho');
+    const ins=await dbQuery(`INSERT INTO kho_counter_orders(client_id,product_name,sample_code,qty,photo_file_id,photo_url,customer_name,customer_phone,created_by,created_ms,updated_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10) ON CONFLICT(client_id) DO NOTHING RETURNING *`,[clientId,name,code,kg,String(b.photoFileId||''),String(b.photoUrl||''),custName,custPhone,user.name||'',Date.now()],'kho');
     if(!ins.rows.length){
       const old=(await dbQuery('SELECT * FROM kho_counter_orders WHERE client_id=$1',[clientId],'kho')).rows[0];
       if(old&&old.status==='created') return send(res,200,{ok:true,duplicate:true,posOrderId:old.pos_order_id,qty:Number(old.qty),price:Number(old.price),productName:old.product_name});
@@ -25938,7 +25942,9 @@ async function adminRevFlows(tk) {
       if(!v) throw new Error('Không tìm thấy sản phẩm trên POS');
       const price=Number(v.retail_price)||0, pname=String((v.product&&v.product.name)||name);
       const marker='KHOQUAY-'+clientId;
-      const created=await mcpCallTool(cfg.apiKey,'pos_order_write',{action:'create',shop_id:cfg.shopId,status:0,received_at_shop:true,bill_full_name:'Khách tại quầy',note:marker+' · Kho tạo đơn · '+kg+'kg · ảnh '+String(b.photoFileId),items:[{variation_id:v.id,quantity:kg,variation_info:{retail_price:price}}]});
+      const orderPayload={action:'create',shop_id:cfg.shopId,status:0,received_at_shop:true,bill_full_name:custName||'Khách tại quầy',note:marker+' · Kho tạo đơn · '+kg+'kg'+(b.photoFileId?' · ảnh '+String(b.photoFileId):''),items:[{variation_id:v.id,quantity:kg,variation_info:{retail_price:price}}]};
+      if(custPhone) orderPayload.bill_phone_number=custPhone;
+      const created=await mcpCallTool(cfg.apiKey,'pos_order_write',orderPayload);
       const oid=String((created.data&&(created.data.id||created.data.system_id))||created.id||'');
       if(!oid) throw new Error('POS không trả mã đơn');
       const back=await mcpCallTool(cfg.apiKey,'pos_order',{action:'get',shop_id:cfg.shopId,order_id:oid},{fresh:true});
