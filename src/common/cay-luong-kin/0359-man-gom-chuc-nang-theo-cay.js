@@ -1832,7 +1832,7 @@ function hrOpenEditStaff(arg){
     hrDeptLabel(p.dept)+" · "+p.role
     +" · sửa xong hiện ngay ở các màn liên quan",
     fields.map(fieldHTML).join(""),
-    "Lưu nhân sự",function(){
+    "Cập nhật",function(){
       var v=readForm(fields)||{};
       /* Không bắt buộc trường nào: thiếu SĐT/ngày sinh/địa chỉ/
          Gmail/ngày vào làm/lý do vẫn lưu; tên/vai trò để trống
