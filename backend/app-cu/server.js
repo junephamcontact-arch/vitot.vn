@@ -25954,11 +25954,17 @@ async function adminRevFlows(tk) {
     await dbQuery(`ALTER TABLE kho_counter_orders ADD COLUMN IF NOT EXISTS order_type text NOT NULL DEFAULT ''` ,[],'kho');
     await dbQuery(`ALTER TABLE kho_counter_orders ADD COLUMN IF NOT EXISTS order_source_id text NOT NULL DEFAULT ''` ,[],'kho');
     await dbQuery(`ALTER TABLE kho_counter_orders ADD COLUMN IF NOT EXISTS warehouse_id text NOT NULL DEFAULT ''` ,[],'kho');
-    const ins=await dbQuery(`INSERT INTO kho_counter_orders(client_id,product_name,sample_code,qty,photo_file_id,photo_url,customer_name,customer_phone,created_by,created_ms,updated_ms,order_type,order_source_id,warehouse_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11,$12,$13) ON CONFLICT(client_id) DO NOTHING RETURNING *`,[clientId,name,code,kg,String(b.photoFileId||''),String(b.photoUrl||''),custName,custPhone,user.name||'',Date.now(),receivedAtShop?'counter':'online',selectedSourceId,selectedWarehouseId],'kho');
+    await dbQuery(`ALTER TABLE kho_counter_orders ADD COLUMN IF NOT EXISTS order_note text NOT NULL DEFAULT ''` ,[],'kho');
+    const creatorName=String(user.name||'').trim()||'Tài khoản Kho';
+    const createdParts=nowParts();
+    const createdText=createdParts.day+'/'+createdParts.month+'/'+createdParts.year+' '+createdParts.hour+':'+createdParts.minute;
+    let orderNote=creatorName+' Kho '+createdText;
+    const ins=await dbQuery(`INSERT INTO kho_counter_orders(client_id,product_name,sample_code,qty,photo_file_id,photo_url,customer_name,customer_phone,created_by,created_ms,updated_ms,order_type,order_source_id,warehouse_id,order_note) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11,$12,$13,$14) ON CONFLICT(client_id) DO NOTHING RETURNING *`,[clientId,name,code,kg,String(b.photoFileId||''),String(b.photoUrl||''),custName,custPhone,user.name||'',Date.now(),receivedAtShop?'counter':'online',selectedSourceId,selectedWarehouseId,orderNote],'kho');
     if(!ins.rows.length){
       const old=(await dbQuery('SELECT * FROM kho_counter_orders WHERE client_id=$1',[clientId],'kho')).rows[0];
       if(old&&old.status==='created') return send(res,200,{ok:true,duplicate:true,posOrderId:old.pos_order_id,qty:Number(old.qty),price:Number(old.price),productName:old.product_name});
       if(old&&old.status==='creating'&&Date.now()-Number(old.updated_ms)<120000) return send(res,202,{ok:true,creating:true});
+      if(old&&old.order_note) orderNote=String(old.order_note);
       if(old) await dbQuery("UPDATE kho_counter_orders SET status='creating',error='',updated_ms=$2 WHERE client_id=$1",[clientId,Date.now()],'kho');
     }
     try{
@@ -25982,25 +25988,43 @@ async function adminRevFlows(tk) {
         }
         return '';
       };
+      let oid='',recoverProduct=null;
+      /* Mã chống trùng nằm ở custom_id (trường hệ thống POS), không
+         nằm trong ghi chú nội bộ. Ghi chú chỉ còn Tên Kho Ngày giờ
+         theo June chốt. Fallback tìm đúng ghi chú + khách + sản phẩm
+         + số lượng nếu POS không trả custom_id khi tìm kiếm. */
       const recoverByMarker=async(tries=1)=>{
+        const searchPos=async(term)=>{
+          const q=new URLSearchParams({api_key:cfg.apiKey,search:term,page_size:'20',page_number:'1'});
+          const r=await fetch('https://pos.pages.fm/api/v1/shops/'+encodeURIComponent(cfg.shopId)+'/orders?'+q);
+          const j=await r.json().catch(()=>({}));
+          return Array.isArray(j.data)?j.data:(Array.isArray(j.orders)?j.orders:[]);
+        };
         for(let i=0;i<tries;i++){
           if(i) await new Promise(r=>setTimeout(r,700*i));
           try{
-            const q=new URLSearchParams({api_key:cfg.apiKey,search:marker,page_size:'20',page_number:'1'});
-            const r=await fetch('https://pos.pages.fm/api/v1/shops/'+encodeURIComponent(cfg.shopId)+'/orders?'+q);
-            const j=await r.json().catch(()=>({}));
-            const rows=Array.isArray(j.data)?j.data:(Array.isArray(j.orders)?j.orders:[]);
-            const hit=rows.find(o=>String(o&&o.note||'').includes(marker));
+            let rows=await searchPos(marker);
+            let hit=rows.find(o=>String(o&&o.custom_id||'')===marker||String(o&&o.note||'').includes(marker));
+            if(!hit){
+              rows=await searchPos(orderNote);
+              const hits=rows.filter(o=>{
+                if(String(o&&o.note||'').trim()!==orderNote) return false;
+                if(custPhone&&String(o.bill_phone_number||'').replace(/\D/g,'')!==custPhone.replace(/\D/g,'')) return false;
+                if(!custPhone&&String(o.bill_full_name||'')!==(custName||'Khách tại quầy')) return false;
+                if(o.received_at_shop!==receivedAtShop) return false;
+                if(recoverProduct){
+                  const it=(o.items||[]).find(x=>String(x.variation_id||(x.variation_info&&x.variation_info.id)||'')===String(recoverProduct.id));
+                  if(!it||Number(it.quantity)!==recoverProduct.quantity) return false;
+                }
+                return true;
+              });
+              if(hits.length===1) hit=hits[0];
+            }
             if(hit&&hit.id) return String(hit.id);
           }catch{}
         }
         return '';
       };
-      let oid='';
-      /* Retry cùng form/clientRequestId: tìm marker trước khi POST để
-         đơn đã tạo ở lượt trước (POS không trả mã/mạng chập) được
-         nhận lại, tuyệt đối không tạo trùng. */
-      if(!ins.rows.length) oid=await recoverByMarker(2);
       const found=await mcpCallTool(cfg.apiKey,'pos_product',{action:'list_products_variations',shop_id:cfg.shopId,page_size:20,page_number:1,search:code||name});
       const vars=(found.data||[]).filter(v=>v&&v.id&&v.is_locked!==true&&v.is_hidden!==true);
       const v=vars.find(x=>String(x.barcode||'')===code||String(x.display_id||'')===code||String(x.sku||'')===code)||vars.find(x=>String((x.product&&x.product.name)||'').toLowerCase()===name.toLowerCase())||vars[0];
@@ -26014,6 +26038,10 @@ async function adminRevFlows(tk) {
       const exchangeValue=measureGroupId===19652?1000:1;
       const posQuantity=Math.round(kg*exchangeValue);
       if(exchangeValue===1&&Math.abs(kg-posQuantity)>0.001) throw new Error('Sản phẩm này POS bán theo đơn vị nguyên, không nhận '+String(kg).replace('.',',')+'kg; chọn sản phẩm bán theo kg');
+      recoverProduct={id:v.id,quantity:posQuantity};
+      /* Retry cùng form/clientRequestId: tìm custom_id trước khi POST
+         để đơn đã tạo ở lượt trước được nhận lại, không tạo trùng. */
+      if(!ins.rows.length) oid=await recoverByMarker(2);
       if(!oid){
         /* Nguồn đơn Bán tại quầy: received_at_shop=true là trường
            Online/Bán tại quầy trên POS; đồng thời gắn order_sources
@@ -26029,14 +26057,7 @@ async function adminRevFlows(tk) {
           const src=pick(['ban tai quay'])||pick(['store 01','store01'])||srcs.find(s=>/tai quay/.test(norm(s.name)))||pick(['store']);
           if(src) counterSourceId=String(src.id);
         }catch{}
-        const creatorName=String(user.name||'').trim()||'Tài khoản Kho';
-        const creatorRoleRaw=String(user.role||'').trim();
-        const creatorRole=creatorRoleRaw?(/kho/i.test(creatorRoleRaw)?creatorRoleRaw:creatorRoleRaw+' (Kho)'):(deptByKey(user.dept).label||'Kho');
-        const createdParts=nowParts();
-        const createdText=createdParts.day+'/'+createdParts.month+'/'+createdParts.year+' '+createdParts.hour+':'+createdParts.minute;
-        const kgText=String(kg).replace('.',',');
-        const orderNote=marker+' · Người tạo: '+creatorName+' · Vai trò: '+creatorRole+' · Đã tạo: '+createdText+' · '+kgText+'kg'+(b.photoFileId?' · ảnh '+String(b.photoFileId):'');
-        const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:receivedAtShop,bill_full_name:custName||'Khách tại quầy',note:orderNote,items:[{variation_id:v.id,quantity:posQuantity,variation_info:{retail_price:price}}]};
+        const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:receivedAtShop,bill_full_name:custName||'Khách tại quầy',note:orderNote,custom_id:marker,items:[{variation_id:v.id,quantity:posQuantity,variation_info:{retail_price:price}}]};
         if(counterSourceId) orderPayload.order_sources=counterSourceId;
         if(custPhone) orderPayload.bill_phone_number=custPhone;
         let whIds=selectedWarehouseId?[selectedWarehouseId]:[];
@@ -26062,7 +26083,7 @@ async function adminRevFlows(tk) {
           }
           if(posRes.ok&&created.success!==false){
             oid=posOrderIdOf(created)||await recoverByMarker(3);
-            if(!oid) throw new Error('POS đã nhận đơn nhưng chưa đọc lại được mã; bấm Tạo đơn lại để app tìm marker, không tạo trùng');
+            if(!oid) throw new Error('POS đã nhận đơn nhưng chưa đọc lại được mã; bấm Tạo đơn lại để app tìm mã chống trùng, không tạo trùng');
             break;
           }
           lastPosErr=String(created.message||created.error||(created.data&&created.data.message)||posRes.status);
