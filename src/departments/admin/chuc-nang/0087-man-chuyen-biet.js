@@ -65,7 +65,7 @@ var ADMIN_FUNC_DESC = {
 function adminDeptBlocks(){
   var loi = state.adminNotifs.filter(function(n){return n.unread;});
   var st = orderStats();
-  var weighWait = state.weighTickets.filter(function(x){return x.lines.some(function(l){return l.st==="cho";});}).length;
+  var weighWait = state.weighTickets.filter(function(x){return String(x.createdAt||"").slice(0,10)===new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"})&&x.lines.some(function(l){return l.st==="cho";});}).length;
   var suggWait = state.khoSuggests.filter(function(g){return g.status==="Chờ duyệt";});
   var reported = state.salePeople.filter(function(x){return x.today.reported;}).length;
   var teamToday = saleTeamToday();

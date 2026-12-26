@@ -412,7 +412,7 @@ function renderNav(){
           ||(state.dept==="thungan"&&it[0]==="cod-ship-nop"))
         ? state.ktCod.filter(function(x){return x.must>x.paid;}).length
       : (state.dept==="kho"&&it[0]==="phieu-can")
-        ? state.weighTickets.filter(function(x){return x.lines.some(function(l){return l.st==="cho";});}).length
+        ? state.weighTickets.filter(function(x){return String(x.createdAt||"").slice(0,10)===new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"})&&x.lines.some(function(l){return l.st==="cho";});}).length
         : it[3];
   }
   function navItem(it,cls){
