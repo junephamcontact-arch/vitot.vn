@@ -124,7 +124,7 @@
         if(name)held[name]=(held[name]||0)+1;
       });
       NAMES.forEach(function(n){
-        if(period==="today"){rows[n].holding=held[n]||0;rows[n]._claimed=rows[n].received+rows[n].cancel+rows[n].ret+rows[n].partial+rows[n].sent+rows[n].holding;}
+        if(period==="today"){rows[n].holding=(held[n]||rows[n].holding||0);rows[n]._claimed=rows[n].received+rows[n].cancel+rows[n].ret+rows[n].partial+rows[n].sent+rows[n].holding;}
         else{rows[n].holding=Math.max(rows[n].holding,held[n]||0);rows[n]._claimed=Math.max(rows[n]._claimed,held[n]||0);}
       });
     }
