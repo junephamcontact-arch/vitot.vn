@@ -25893,7 +25893,7 @@ async function adminRevFlows(tk) {
     const ck=from+'|'+to,hit=global.__vtNoteStatsCache[ck];
     if(hit&&Date.now()-hit.at<300000)return send(res,200,hit.data);
     const cfg=posSyncCfg(); if(!cfg.apiKey)return send(res,503,{error:'Chưa cấu hình POS'});
-    const dates=[];let d=from;while(d<=to&&dates.length<31){dates.push(d);d=addDaysKey(d,1);}
+    const dates=[];let d=from;const scanTo=addDaysKey(to,3);while(d<=scanTo&&dates.length<34){dates.push(d);d=addDaysKey(d,1);}
     const byId=new Map();
     for(const dk of dates){for(const o of await fetchPosCombinedDay(cfg.apiKey,cfg.shopId,dk))byId.set(String(o.id),o);}
     const ships={},partners={},rows=[];
