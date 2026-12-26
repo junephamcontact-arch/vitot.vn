@@ -219,7 +219,7 @@
      kiểm tra trên máy Admin cũng phải nghe). Sale/Ship không
      nghe loa Kho. */
   function speakerEligible(){
-    return state.dept==="kho"||me().dept==="kho";
+    return (state.dept==="kho"||me().dept==="kho")&&state.screen==="phieu-can"&&(!window.__vtWeighFilter||window.__vtWeighFilter.tab==="cho");
   }
   function syncWakeLock(){
     try{
