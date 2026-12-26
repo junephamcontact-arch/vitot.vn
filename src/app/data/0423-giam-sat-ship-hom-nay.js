@@ -124,8 +124,8 @@
         if(name)held[name]=(held[name]||0)+1;
       });
       NAMES.forEach(function(n){
-        rows[n].holding=Math.max(rows[n].holding,held[n]||0);
-        rows[n]._claimed=Math.max(rows[n]._claimed,held[n]||0);
+        if(period==="today"){rows[n].holding=held[n]||0;rows[n]._claimed=rows[n].received+rows[n].cancel+rows[n].ret+rows[n].partial+rows[n].sent+rows[n].holding;}
+        else{rows[n].holding=Math.max(rows[n].holding,held[n]||0);rows[n]._claimed=Math.max(rows[n]._claimed,held[n]||0);}
       });
     }
     /* 24/12/2026 (June): 5 ô + bảng ĐVVC trang Vận đơn Admin
