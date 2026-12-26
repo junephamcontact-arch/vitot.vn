@@ -203,6 +203,8 @@
         .catch(function(){return null;}),
       window.vitotApiFetch("/api/legacy/ship-stats"+q)
         .catch(function(){return null;}),
+      window.vitotApiFetch("/api/legacy/ship-pos-note-stats"+q)
+        .catch(function(){return null;}),
       needHist?window.vitotApiFetch("/api/legacy/ship-history"+q
         +"&pageSize=100&page=1")
         .catch(function(){return null;}):Promise.resolve(null),
@@ -215,32 +217,37 @@
       var prev=cache[period];
       /* v2.201226.27: một nguồn lỗi không dựng lại bảng toàn 0.
          Giữ đúng nguồn cũ của kỳ này, chỉ thay nguồn vừa về. */
-      if(prev&&!all[0]&&!all[1]&&!all[2]&&!all[3])return prev;
+      if(prev&&!all[0]&&!all[1]&&!all[2]&&!all[3]&&!all[4])return prev;
       var prevSrc=(prev&&prev._src)||[];
       var overview=all[0]||prevSrc[0]||null;
       var stats=all[1]||prevSrc[1]||null;
-      var histRows=((all[2]&&all[2].rows)||[]).slice();
+      var noteStats=all[2];var histRows=((all[3]&&all[3].rows)||[]).slice();
       var seenHist={};
       histRows.forEach(function(o){
         seenHist[String(o.id||o.orderId+"|"+o.shipName)]=1;});
-      ((all[3]&&all[3].rows)||[]).forEach(function(o){
+      ((all[4]&&all[4].rows)||[]).forEach(function(o){
         var k=String(o.id||o.orderId+"|"+o.shipName);
         if(!seenHist[k]){seenHist[k]=1;histRows.push(o);}
       });
-      if((!all[2]||!all[3])&&prev&&Array.isArray(prev.history)){
+      if((!all[3]||!all[4])&&prev&&Array.isArray(prev.history)){
         prev.history.forEach(function(o){
           var k=String(o.id||o.orderId+"|"+o.shipName);
           if(!seenHist[k]){seenHist[k]=1;histRows.push(o);}
         });
       }
+      if(noteStats&&(noteStats.rows||noteStats.partners)){stats=stats||{rows:[],partners:[]};
+        var seenS={};(stats.rows||[]).forEach(function(x){seenS[x.name]=x;});
+        (noteStats.rows||[]).forEach(function(x){var y=seenS[x.name];if(!y){stats.rows.push(x);}else{["success","cancel","ret","partial","cod","partnerFee"].forEach(function(k){y[k]=Math.max(Number(y[k])||0,Number(x[k])||0);});}});
+        var seenP={};(stats.partners||[]).forEach(function(x){seenP[x.name]=x;});
+        (noteStats.partners||[]).forEach(function(x){if(!seenP[x.name])stats.partners.push(x);});}
       var data=build(overview,stats,{rows:histRows},period);
       data._src=[overview,stats];
       if(force)Object.keys(detailCache).forEach(function(k){
         if(k.indexOf(period+"|")===0)delete detailCache[k];});
-      if(all[2])histAt[period]=Date.now();
+      if(all[3])histAt[period]=Date.now();
       cache[period]=data;
       window.__vtShipMonDiag={period:period,from:r.from,to:r.to,
-        overview:!!all[0],stats:!!all[1],history:!!all[2],
+        overview:!!all[0],stats:!!all[1],history:!!all[3],
         rows:data.rows.map(function(x){
           return[x.name,x.total,x.received,x.holding,x.cod];}),
         at:data.at};
