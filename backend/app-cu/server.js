@@ -25916,18 +25916,45 @@ async function adminRevFlows(tk) {
     global.__vtNoteStatsCache[ck]={at:Date.now(),data};return send(res,200,data);
   }
 
+  if (p === '/api/kho/counter-order-options' && method === 'GET') {
+    if (user.dept !== 'kho') return send(res,403,{error:'Chỉ Kho tạo đơn được'});
+    const syncCfg=posSyncCfg();
+    const staffKey=(shipPosEntryOf(user.id).apiKey||'').trim();
+    const adminStaff=(state.staff||[]).find(x=>x.active&&isAdmin(x)&&shipPosEntryOf(x.id).apiKey);
+    const adminKey=adminStaff?(shipPosEntryOf(adminStaff.id).apiKey||'').trim():'';
+    const cfg={...syncCfg,apiKey:staffKey||adminKey||syncCfg.apiKey};
+    const norm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+    let sources=[],warehouses=[];
+    if(cfg.apiKey){
+      const getJson=async(path)=>{try{const r=await fetch('https://pos.pages.fm/api/v1/shops/'+encodeURIComponent(cfg.shopId)+path+'?api_key='+encodeURIComponent(cfg.apiKey));return await r.json().catch(()=>({}));}catch{return{};}};
+      const [srcJson,whJson]=await Promise.all([getJson('/order_source'),getJson('/warehouses')]);
+      sources=(Array.isArray(srcJson.data)?srcJson.data:[]).filter(x=>x&&x.id!=null&&x.is_removed!==true).map(x=>({id:String(x.id),name:String(x.name||x.alias_name||x.id)}));
+      warehouses=(Array.isArray(whJson.data)?whJson.data:[]).filter(x=>x&&x.id&&x.allow_create_order===true).map(x=>({id:String(x.id),name:String(x.name||x.id)}));
+    }
+    if(!sources.length)sources=[{id:'',name:'Store 01'}];
+    if(!warehouses.length)warehouses=[{id:'',name:'Hà Nội - 263 Hoàng Văn Thái'}];
+    const defSource=sources.find(x=>['store 01','store01'].includes(norm(x.name)))||sources.find(x=>norm(x.name)==='ban tai quay')||sources[0];
+    const defWarehouse=warehouses.find(x=>/263/.test(x.name)&&!/ngất/i.test(x.name))||warehouses[0];
+    return send(res,200,{ok:true,orderTypes:[{id:'counter',name:'Bán tại quầy',receivedAtShop:true},{id:'online',name:'Online',receivedAtShop:false}],sources,warehouses,defaults:{orderType:'counter',sourceId:defSource.id,warehouseId:defWarehouse.id}});
+  }
+
   if (p === '/api/kho/counter-orders' && method === 'POST') {
     if (user.dept !== 'kho') return send(res,403,{error:'Chỉ Kho tạo đơn được'});
     const b=await readBody(req).catch(()=>({}));
     const clientId=String(b.clientRequestId||'').slice(0,80), kg=Math.round(Number(b.qty)*1000)/1000;
     const code=String(b.sampleCode||b.code||b.barcode||'').trim(), name=String(b.name||'').trim();
     const custName=String(b.customerName||'').trim().slice(0,120),custPhone=String(b.customerPhone||'').trim().slice(0,20);
+    const receivedAtShop=b.receivedAtShop===false||b.orderType==='online'?false:true;
+    const selectedSourceId=String(b.orderSourceId||'').trim().slice(0,40),selectedWarehouseId=String(b.warehouseId||'').trim().slice(0,40);
     if(custPhone&&!/^[0-9+ ]{9,15}$/.test(custPhone)) return send(res,400,{error:'SĐT chưa đúng'});
     if(!clientId||!(kg>0)||(!code&&!name)) return send(res,400,{error:'Thiếu sản phẩm hoặc kg'});
     await dbQuery(`CREATE TABLE IF NOT EXISTS kho_counter_orders (client_id text PRIMARY KEY, status text NOT NULL DEFAULT 'creating', pos_order_id text NOT NULL DEFAULT '', product_name text NOT NULL DEFAULT '', sample_code text NOT NULL DEFAULT '', qty numeric NOT NULL DEFAULT 0, price numeric NOT NULL DEFAULT 0, photo_file_id text NOT NULL DEFAULT '', photo_url text NOT NULL DEFAULT '', customer_name text NOT NULL DEFAULT '', customer_phone text NOT NULL DEFAULT '', created_by text NOT NULL DEFAULT '', error text NOT NULL DEFAULT '', created_ms bigint NOT NULL DEFAULT 0, updated_ms bigint NOT NULL DEFAULT 0)` ,[],'kho');
     await dbQuery(`ALTER TABLE kho_counter_orders ADD COLUMN IF NOT EXISTS customer_name text NOT NULL DEFAULT ''` ,[],'kho');
     await dbQuery(`ALTER TABLE kho_counter_orders ADD COLUMN IF NOT EXISTS customer_phone text NOT NULL DEFAULT ''` ,[],'kho');
-    const ins=await dbQuery(`INSERT INTO kho_counter_orders(client_id,product_name,sample_code,qty,photo_file_id,photo_url,customer_name,customer_phone,created_by,created_ms,updated_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10) ON CONFLICT(client_id) DO NOTHING RETURNING *`,[clientId,name,code,kg,String(b.photoFileId||''),String(b.photoUrl||''),custName,custPhone,user.name||'',Date.now()],'kho');
+    await dbQuery(`ALTER TABLE kho_counter_orders ADD COLUMN IF NOT EXISTS order_type text NOT NULL DEFAULT ''` ,[],'kho');
+    await dbQuery(`ALTER TABLE kho_counter_orders ADD COLUMN IF NOT EXISTS order_source_id text NOT NULL DEFAULT ''` ,[],'kho');
+    await dbQuery(`ALTER TABLE kho_counter_orders ADD COLUMN IF NOT EXISTS warehouse_id text NOT NULL DEFAULT ''` ,[],'kho');
+    const ins=await dbQuery(`INSERT INTO kho_counter_orders(client_id,product_name,sample_code,qty,photo_file_id,photo_url,customer_name,customer_phone,created_by,created_ms,updated_ms,order_type,order_source_id,warehouse_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11,$12,$13) ON CONFLICT(client_id) DO NOTHING RETURNING *`,[clientId,name,code,kg,String(b.photoFileId||''),String(b.photoUrl||''),custName,custPhone,user.name||'',Date.now(),receivedAtShop?'counter':'online',selectedSourceId,selectedWarehouseId],'kho');
     if(!ins.rows.length){
       const old=(await dbQuery('SELECT * FROM kho_counter_orders WHERE client_id=$1',[clientId],'kho')).rows[0];
       if(old&&old.status==='created') return send(res,200,{ok:true,duplicate:true,posOrderId:old.pos_order_id,qty:Number(old.qty),price:Number(old.price),productName:old.product_name});
@@ -25992,8 +26019,8 @@ async function adminRevFlows(tk) {
            Online/Bán tại quầy trên POS; đồng thời gắn order_sources
            của nguồn quầy thật (đơn quầy Vitot: Store 01) để POS
            không hỏi/chọn lại nguồn. Lấy động theo shop, không hard-code. */
-        let counterSourceId='';
-        try{
+        let counterSourceId=selectedSourceId;
+        if(!counterSourceId)try{
           const srcRes=await fetch('https://pos.pages.fm/api/v1/shops/'+encodeURIComponent(cfg.shopId)+'/order_source?api_key='+encodeURIComponent(cfg.apiKey));
           const srcJson=await srcRes.json().catch(()=>({}));
           const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
@@ -26002,11 +26029,11 @@ async function adminRevFlows(tk) {
           const src=pick(['ban tai quay'])||pick(['store 01','store01'])||srcs.find(s=>/tai quay/.test(norm(s.name)))||pick(['store']);
           if(src) counterSourceId=String(src.id);
         }catch{}
-        const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:true,bill_full_name:custName||'Khách tại quầy',note:marker+' · Kho tạo đơn · '+kg+'kg'+(b.photoFileId?' · ảnh '+String(b.photoFileId):''),items:[{variation_id:v.id,quantity:posQuantity,variation_info:{retail_price:price}}]};
+        const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:receivedAtShop,bill_full_name:custName||'Khách tại quầy',note:marker+' · Kho tạo đơn · '+kg+'kg'+(b.photoFileId?' · ảnh '+String(b.photoFileId):''),items:[{variation_id:v.id,quantity:posQuantity,variation_info:{retail_price:price}}]};
         if(counterSourceId) orderPayload.order_sources=counterSourceId;
         if(custPhone) orderPayload.bill_phone_number=custPhone;
-        let whIds=[];
-        try{
+        let whIds=selectedWarehouseId?[selectedWarehouseId]:[];
+        if(!whIds.length)try{
           const whRes=await fetch('https://pos.pages.fm/api/v1/shops/'+encodeURIComponent(cfg.shopId)+'/warehouses?api_key='+encodeURIComponent(cfg.apiKey));
           const whJson=await whRes.json().catch(()=>({}));
           const whs=(Array.isArray(whJson.data)?whJson.data:[]).filter(w=>w&&w.id&&w.allow_create_order===true);
@@ -26039,9 +26066,9 @@ async function adminRevFlows(tk) {
       const back=await mcpCallTool(cfg.apiKey,'pos_order',{action:'get',shop_id:cfg.shopId,order_id:oid},{fresh:true});
       const o=back.data||back, it=(o.items||[])[0]||{}, rq=(Number(it.quantity)||0)/exchangeValue;
       if(Math.abs(rq-kg)>0.001) throw new Error('POS đọc lại sai kg: '+rq);
-      if(o.received_at_shop===false) throw new Error('POS đọc lại chưa phải Bán tại quầy');
+      if(o.received_at_shop!==receivedAtShop) throw new Error('POS đọc lại sai loại đơn: '+(o.received_at_shop?'Bán tại quầy':'Online'));
       await dbQuery("UPDATE kho_counter_orders SET status='created',pos_order_id=$2,product_name=$3,price=$4,updated_ms=$5 WHERE client_id=$1",[clientId,oid,pname,price,Date.now()],'kho');
-      return send(res,200,{ok:true,posOrderId:oid,status:o.status,qty:rq,price,total:Number(o.total_price)||Math.round(price*posQuantity),productName:pname,receivedAtShop:o.received_at_shop===true,orderSources:String(o.order_sources||''),orderSourcesName:String(o.order_sources_name||'')});
+      return send(res,200,{ok:true,posOrderId:oid,status:o.status,qty:rq,price,total:Number(o.total_price)||Math.round(price*posQuantity),productName:pname,receivedAtShop:o.received_at_shop===true,orderSources:String(o.order_sources||''),orderSourcesName:String(o.order_sources_name||''),warehouseId:String(o.warehouse_id||selectedWarehouseId||'')});
     }catch(e){
       await dbQuery("UPDATE kho_counter_orders SET status='failed',error=$2,updated_ms=$3 WHERE client_id=$1",[clientId,String(e.message||e).slice(0,300),Date.now()],'kho').catch(()=>{});
       return send(res,502,{error:String(e.message||e),preserved:true});
