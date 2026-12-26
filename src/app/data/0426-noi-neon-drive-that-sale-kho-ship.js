@@ -885,9 +885,15 @@
     if(wantBill)billAt=now;
     if(wantWallet){walletFlight106=true;Promise.all([
       api("/api/legacy/ship-pos/my-today?day=today").catch(function(){return null;}),
-      api("/api/legacy/ship-pos/my-today?day=yesterday").catch(function(){return null;})
+      api("/api/legacy/ship-pos/my-today?day=yesterday").catch(function(){return null;}),
+      api("/api/legacy/ship-pos-note-stats?from="+yesterdayIso101()+"&to="+yesterdayIso101()).catch(function(){return null;})
     ]).then(function(parts){
       var serverDone={},serverList=[];
+      if(parts[2]&&Array.isArray(parts[2].orders)){
+        parts[1]=parts[1]||{rows:[]};var seenY={};(parts[1].rows||[]).forEach(function(r){seenY[String(r.orderId)]=1;});
+        parts[2].orders.filter(function(r){return r.shipName===(u.name||"");}).forEach(function(r){
+          if(!seenY[String(r.orderId)])parts[1].rows.push({orderId:r.orderId,customer:r.customer,cod:r.cod,partnerFee:r.partnerFee,resultKey:r.resultKey,resultAt:r.noteDate});});
+      }
       [["today",parts[0]],["yesterday",parts[1]]].forEach(function(pair){
         var day=pair[0],j=pair[1];
         if(!j||!Array.isArray(j.rows))return;
