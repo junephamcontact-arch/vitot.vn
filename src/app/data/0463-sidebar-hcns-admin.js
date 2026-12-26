@@ -1,0 +1,19 @@
+"use strict";
+(function(){
+ var items=[["ho-so-cua-toi","Hồ sơ của tôi","user","Thông tin cá nhân, bộ phận, chức danh, ngày vào làm; đề xuất sửa SĐT, địa chỉ, tài khoản ngân hàng; bổ sung giấy tờ còn thiếu. HCNS/Admin duyệt yêu cầu sửa/bổ sung."],
+ ["don-tu","Đơn từ","file","Nghỉ phép, nghỉ ốm, việc riêng, không lương, đổi ca, tăng ca, đi muộn, về sớm, giải trình chấm công, xin nghỉ việc. Quản lý/HCNS duyệt, cập nhật lịch/bảng công/lương."],
+ ["so-du-phep","Số dư phép","cal","Ngày phép còn lại, đã nghỉ, đơn đang chờ. HCNS/Admin quản lý phép toàn công ty."],
+ ["hop-dong-giay-to","Hợp đồng & giấy tờ","file","Hợp đồng, ngày hết hạn, giấy tờ còn thiếu; tải bổ sung. HCNS/Admin theo dõi thiếu hồ sơ, hợp đồng/thử việc sắp hết."],
+ ["luong-phuc-loi","Lương & phúc lợi","wallet","Phiếu lương, thưởng/KPI, chuyên cần, BHXH; xác nhận nhận lương/gửi thắc mắc. Nhân viên chỉ xem lương của mình."],
+ ["tai-san-dong-phuc","Tài sản & đồng phục","box","Đồng phục, thiết bị, chìa khóa, tài khoản công việc đang giữ; xác nhận đã nhận. Nghỉ việc tạo checklist thu hồi."],
+ ["dao-tao-danh-gia","Đào tạo, đánh giá, khen thưởng/kỷ luật","star","Lịch đào tạo, đánh giá/KPI, khen thưởng/nhắc nhở của nhân viên. HCNS/Admin theo dõi đào tạo, thử việc, tái phạm."],
+ ["thong-bao-quy-dinh","Thông báo & quy định","bell","Thông báo, Nội quy/quy trình, xác nhận đã đọc. HCNS/Admin biết ai đã/chưa xác nhận."]];
+ CUSTOM.hcnsEmployeeItem=function(sc){var it=items.filter(function(x){return x[0]===sc;})[0]||items[0];return '<div class="panel"><div class="panel-head"><h3>'+esc(it[1])+'</h3></div><p>'+esc(it[3])+'</p></div>';};
+ ["hcns","admin","giamdoc"].forEach(function(dept){
+  items.forEach(function(it){if(window.S)S[dept+":"+it[0]]={sub:it[3],src:"real",custom:"hcnsEmployeeItem",hideHead:false};if(window.TITLES)TITLES[dept+":"+it[0]]=it[1];});
+  var d=window.DEPTS&&DEPTS[dept];if(!d||!d.groups)return;
+  var g=d.groups.filter(function(x){return x[0]==="HCNS"||x[0]==="Nhân sự & Hệ thống"||x[0]==="Trang chủ";})[0];
+  if(!g){g=["HCNS",[],"users"];d.groups.push(g);}
+  items.forEach(function(it){if(!g[1].some(function(x){return x[0]===it[0];}))g[1].push([it[0],it[1],it[2]]);});
+ });
+})();
