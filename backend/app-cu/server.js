@@ -25935,7 +25935,12 @@ async function adminRevFlows(tk) {
       if(old) await dbQuery("UPDATE kho_counter_orders SET status='creating',error='',updated_ms=$2 WHERE client_id=$1",[clientId,Date.now()],'kho');
     }
     try{
-      const cfg=posSyncCfg(); if(!cfg.apiKey) throw new Error('Chưa cấu hình POS');
+      const syncCfg=posSyncCfg();
+      const staffKey=(shipPosEntryOf(user.id).apiKey||'').trim();
+      const adminStaff=(state.staff||[]).find(x=>x.active&&isAdmin(x)&&shipPosEntryOf(x.id).apiKey);
+      const adminKey=adminStaff?(shipPosEntryOf(adminStaff.id).apiKey||'').trim():'';
+      const cfg={...syncCfg,apiKey:staffKey||adminKey||syncCfg.apiKey};
+      if(!cfg.apiKey) throw new Error('Chưa cấu hình POS');
       const marker='KHOQUAY-'+clientId;
       const posOrderIdOf=x=>{
         const seen=new Set(),stack=[x];
