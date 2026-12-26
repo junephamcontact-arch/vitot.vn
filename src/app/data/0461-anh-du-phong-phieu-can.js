@@ -157,7 +157,7 @@
       +'background:rgba(13,26,16,.92);border-top:4px solid #35d461;'
       +'border-radius:10px;padding:10px 12px;text-align:center;'
       +'font-size:20px;font-weight:800;overflow-wrap:anywhere">'
-      +'MÃ CÂN: '+esc(ctx.manualCode)+'</div></div>'
+      +'<label style="display:block;text-align:left;font-size:14px">Mã cân (điền ngay tại màn chụp)</label><input data-vt461-code type="text" maxlength="64" placeholder="Nhập mã cân" style="box-sizing:border-box;width:100%;height:52px;margin-top:6px;padding:0 14px;border-radius:10px;border:0;font-size:20px;font-weight:800;text-align:center"></div></div>'
       +'<div style="padding:14px 16px calc(14px + env(safe-area-inset-bottom));text-align:center">'
       +'<div style="font-size:15px;font-weight:700">Ảnh dự phòng · '
       +esc(ctx.l.prod)+' · phiếu '+esc(ctx.t.id)+'</div>'
@@ -178,6 +178,9 @@
       .addEventListener("click",stopCam);
     el.querySelector("[data-vt461-shot]")
       .addEventListener("click",function(){
+        var codeInput=el.querySelector("[data-vt461-code]");
+        ctx.manualCode=normalizeCode(codeInput&&codeInput.value);
+        if(!validCode(ctx.manualCode)){status.textContent="Điền mã cân ngay tại màn chụp trước khi chụp.";if(codeInput)codeInput.focus();return;}
         if(!video.videoWidth){status.textContent="Camera chưa sẵn sàng, chờ một chút…";return;}
         var c=document.createElement("canvas");
         var scale=Math.min(1,1600/Math.max(video.videoWidth,video.videoHeight));
@@ -376,7 +379,7 @@
     if(!ctx.t||!ctx.l||!ctx.l.lineId){
       toast("err","Chưa thấy dòng cân này, tải lại rồi thử lại");return;}
     if(busy[ctx.t.id+"|"+ctx.l.lineId])return;
-    openCode(ctx);
+    ctx.manualCode="";openCam(ctx);
   },true);
   document.addEventListener("visibilitychange",function(){
     if(document.hidden)stopCam();});
