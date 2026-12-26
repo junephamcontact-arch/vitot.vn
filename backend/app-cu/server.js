@@ -25974,7 +25974,6 @@ async function adminRevFlows(tk) {
       const adminKey=adminStaff?(shipPosEntryOf(adminStaff.id).apiKey||'').trim():'';
       const cfg={...syncCfg,apiKey:staffKey||adminKey||syncCfg.apiKey};
       if(!cfg.apiKey) throw new Error('Chưa cấu hình POS');
-      const marker='KHOQUAY-'+clientId;
       const posOrderIdOf=x=>{
         const seen=new Set(),stack=[x];
         while(stack.length){
@@ -25989,10 +25988,11 @@ async function adminRevFlows(tk) {
         return '';
       };
       let oid='',recoverProduct=null;
-      /* Mã chống trùng nằm ở custom_id (trường hệ thống POS), không
-         nằm trong ghi chú nội bộ. Ghi chú chỉ còn Tên Kho Ngày giờ
-         theo June chốt. Fallback tìm đúng ghi chú + khách + sản phẩm
-         + số lượng nếu POS không trả custom_id khi tìm kiếm. */
+      /* Không gửi custom_id: POS dùng trường này làm mã đơn hiển thị,
+         sẽ thay mã số tiến dần của POS bằng KHOQUAY-... Chống trùng
+         bằng bản ghi client_id ở Neon Kho + tìm lại đơn khớp chặt
+         ghi chú Tên Kho Ngày giờ, khách, loại/nguồn/kho, sản phẩm
+         và số lượng; chỉ nhận khi có đúng một đơn khớp. */
       const recoverByMarker=async(tries=1)=>{
         const searchPos=async(term)=>{
           const q=new URLSearchParams({api_key:cfg.apiKey,search:term,page_size:'20',page_number:'1'});
@@ -26003,15 +26003,16 @@ async function adminRevFlows(tk) {
         for(let i=0;i<tries;i++){
           if(i) await new Promise(r=>setTimeout(r,700*i));
           try{
-            let rows=await searchPos(marker);
-            let hit=rows.find(o=>String(o&&o.custom_id||'')===marker||String(o&&o.note||'').includes(marker));
-            if(!hit){
-              rows=await searchPos(orderNote);
+            let hit=null;
+            {
+              const rows=await searchPos(orderNote);
               const hits=rows.filter(o=>{
                 if(String(o&&o.note||'').trim()!==orderNote) return false;
                 if(custPhone&&String(o.bill_phone_number||'').replace(/\D/g,'')!==custPhone.replace(/\D/g,'')) return false;
-                if(!custPhone&&String(o.bill_full_name||'')!==(custName||'Khách tại quầy')) return false;
+                if(String(o.bill_full_name||'')!==(custName||'Khách tại quầy')) return false;
                 if(o.received_at_shop!==receivedAtShop) return false;
+                if(selectedSourceId&&String(o.order_sources||'')!==selectedSourceId) return false;
+                if(selectedWarehouseId&&String(o.warehouse_id||'')!==selectedWarehouseId) return false;
                 if(recoverProduct){
                   const it=(o.items||[]).find(x=>String(x.variation_id||(x.variation_info&&x.variation_info.id)||'')===String(recoverProduct.id));
                   if(!it||Number(it.quantity)!==recoverProduct.quantity) return false;
@@ -26039,8 +26040,8 @@ async function adminRevFlows(tk) {
       const posQuantity=Math.round(kg*exchangeValue);
       if(exchangeValue===1&&Math.abs(kg-posQuantity)>0.001) throw new Error('Sản phẩm này POS bán theo đơn vị nguyên, không nhận '+String(kg).replace('.',',')+'kg; chọn sản phẩm bán theo kg');
       recoverProduct={id:v.id,quantity:posQuantity};
-      /* Retry cùng form/clientRequestId: tìm custom_id trước khi POST
-         để đơn đã tạo ở lượt trước được nhận lại, không tạo trùng. */
+      /* Retry cùng form/clientRequestId: tìm đơn khớp chặt trước khi
+         POST để đơn đã tạo ở lượt trước được nhận lại, không tạo trùng. */
       if(!ins.rows.length) oid=await recoverByMarker(2);
       if(!oid){
         /* Nguồn đơn Bán tại quầy: received_at_shop=true là trường
@@ -26057,7 +26058,7 @@ async function adminRevFlows(tk) {
           const src=pick(['ban tai quay'])||pick(['store 01','store01'])||srcs.find(s=>/tai quay/.test(norm(s.name)))||pick(['store']);
           if(src) counterSourceId=String(src.id);
         }catch{}
-        const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:receivedAtShop,bill_full_name:custName||'Khách tại quầy',note:orderNote,custom_id:marker,items:[{variation_id:v.id,quantity:posQuantity,variation_info:{retail_price:price}}]};
+        const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:receivedAtShop,bill_full_name:custName||'Khách tại quầy',note:orderNote,items:[{variation_id:v.id,quantity:posQuantity,variation_info:{retail_price:price}}]};
         if(counterSourceId) orderPayload.order_sources=counterSourceId;
         if(custPhone) orderPayload.bill_phone_number=custPhone;
         let whIds=selectedWarehouseId?[selectedWarehouseId]:[];
@@ -26083,7 +26084,7 @@ async function adminRevFlows(tk) {
           }
           if(posRes.ok&&created.success!==false){
             oid=posOrderIdOf(created)||await recoverByMarker(3);
-            if(!oid) throw new Error('POS đã nhận đơn nhưng chưa đọc lại được mã; bấm Tạo đơn lại để app tìm mã chống trùng, không tạo trùng');
+            if(!oid) throw new Error('POS đã nhận đơn nhưng chưa đọc lại được mã; bấm Tạo đơn lại trên cùng form để app tìm lại đơn khớp, không tạo trùng');
             break;
           }
           lastPosErr=String(created.message||created.error||(created.data&&created.data.message)||posRes.status);
