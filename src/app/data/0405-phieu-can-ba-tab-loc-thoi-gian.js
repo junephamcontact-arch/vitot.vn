@@ -10,7 +10,7 @@
   "use strict";
   var F=window.__vtWeighFilter||(window.__vtWeighFilter={
     tab:"cho",range:"today",q:"",from:"",to:""});
-  var TABS=[["cho","Chờ cân"],["da-dat","Đã đặt hàng"],
+  var TABS=[["cho","Chờ cân"],["cho-xac-nhan","Chờ xác nhận"],["da-dat","Đã đặt hàng"],
     ["da-can","Đã cân"],["huy","Hủy"]];
   var RANGES=[["today","Hôm nay"],["yesterday","Hôm qua"],
     ["7d","7 ngày"],["month","Tháng này"],["custom","Tùy chọn"]];
@@ -73,6 +73,7 @@
   function lineTab(l){
     var raw=String(l.rawStatus||l.st||"").toLowerCase();
     if(/cancel|huy/.test(raw))return "huy";
+    if(raw==="cho-xac-nhan"||l.st==="cho-xac-nhan")return "cho-xac-nhan";
     if(/waiting|pending|^cho$|chờ/.test(raw))return "cho";
     if(/out|het|hết/.test(raw))return "cho";
     if(/ordered|da-dat|đã đặt/.test(raw))return "da-dat";
@@ -92,6 +93,7 @@
     var tabs=lines.map(lineTab);
     if(tabs.every(function(x){return x==="huy";}))return "huy";
     if(tabs.some(function(x){return x==="cho";}))return "cho";
+    if(tabs.some(function(x){return x==="cho-xac-nhan";}))return "cho-xac-nhan";
     if(tabs.some(function(x){return x==="da-dat";}))return "da-dat";
     return "da-can";
   }
@@ -117,7 +119,7 @@
     return (state.weighTickets||[]).filter(matches);
   }
   function counts(list){
-    var c={"cho":0,"da-dat":0,"da-can":0,"huy":0};
+    var c={"cho":0,"cho-xac-nhan":0,"da-dat":0,"da-can":0,"huy":0};
     list.forEach(function(t){c[ticketTab(t)]++;});
     return c;
   }

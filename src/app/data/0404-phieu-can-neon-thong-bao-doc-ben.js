@@ -429,7 +429,7 @@
         return {lineId:l.id,prod:l.productName||"",
           code:l.productCode||"",sampleCode:l.sampleCode||"",
           warehouse:l.warehouse||"",note:l.saleNote||"",
-          st:lineSt(l.status),rawStatus:l.status,
+          st:(Number(l.qty)>0&&(l.photoFileId||l.photoUrl||l.backupPhotoFileId||l.backupPhotoUrl)&&!/ordered|da-dat|confirmed|da-lay|cancel|huy|out|het/i.test(String(l.status||"")))?"cho-xac-nhan":lineSt(l.status),rawStatus:l.status,
           kg:l.qty==null?"":String(l.qty).replace(".",","),
           khoBy:l.weighedBy||"",weighedAt:l.weighedAt||"",weighedMs:l.weighedMs||0,
           photo:l.photoFileId?"/api/legacy/weigh/photo-file?size=full&fileId="
