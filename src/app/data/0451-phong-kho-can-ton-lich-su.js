@@ -196,6 +196,12 @@
      Hết hàng giữ đường Đã đặt hàng/Gọi lại cân sẵn có. */
   if(typeof weighLineActsHTML==="function"){
     weighLineActsHTML=function(t,l,i,mine){
+      if(!mine&&me().dept==="kho"&&l.st==="cho"){
+        return '<div class="weigh-tline-acts" style="flex-wrap:wrap">'
+        +actBtn(["Cân ngay","form:weigh-do",t.id+"|"+i,"primary","camera"],true)
+        +actBtn(["Chụp ảnh dự phòng","weigh-backup-photo",t.id+"|"+i,"tinted","camera"],true)
+        +actBtn(["Báo hết hàng","weigh-out",t.id+"|"+i,"danger-tinted","alert"],true)+'</div>';
+      }
       if(!mine) return "";
       var acts=[];
       if(l.st==="da-can"||l.st==="cho-xac-nhan"){
