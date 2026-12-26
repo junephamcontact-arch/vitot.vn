@@ -475,7 +475,7 @@
     /* v96: không còn Nhận cân. Còn dòng waiting là còn nhắc,
        bất kể ack cũ; cân xong/báo hết/hủy thì dòng rời waiting. */
     var waiting=tickets.filter(function(t){
-      return t.lines.some(function(l){return l.st==="cho";});});
+      return String(t.createdAt||"").slice(0,10)===new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"})&&t.lines.some(function(l){return l.st==="cho";});});
     var wasPending=pendingWeigh.length;
     pendingWeigh=speakerEligible()?waiting:[];
     paintWeighBanner();syncWakeLock();speakerDiag();
