@@ -198,6 +198,7 @@
        history cũ trong cache để bảng không nhảy. */
     var needHist=!!force||!cache[period]
       ||Date.now()-(histAt[period]||0)>5*60*1000;
+    if(window.vitotLoadShipPool89)window.vitotLoadShipPool89(false);
     busy[period]=Promise.all([
       window.vitotApiFetch("/api/legacy/vandon/overview"+q)
         .catch(function(){return null;}),
