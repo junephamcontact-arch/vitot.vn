@@ -26029,7 +26029,14 @@ async function adminRevFlows(tk) {
           const src=pick(['ban tai quay'])||pick(['store 01','store01'])||srcs.find(s=>/tai quay/.test(norm(s.name)))||pick(['store']);
           if(src) counterSourceId=String(src.id);
         }catch{}
-        const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:receivedAtShop,bill_full_name:custName||'Khách tại quầy',note:marker+' · Kho tạo đơn · '+kg+'kg'+(b.photoFileId?' · ảnh '+String(b.photoFileId):''),items:[{variation_id:v.id,quantity:posQuantity,variation_info:{retail_price:price}}]};
+        const creatorName=String(user.name||'').trim()||'Tài khoản Kho';
+        const creatorRoleRaw=String(user.role||'').trim();
+        const creatorRole=creatorRoleRaw?(/kho/i.test(creatorRoleRaw)?creatorRoleRaw:creatorRoleRaw+' (Kho)'):(deptByKey(user.dept).label||'Kho');
+        const createdParts=nowParts();
+        const createdText=createdParts.day+'/'+createdParts.month+'/'+createdParts.year+' '+createdParts.hour+':'+createdParts.minute;
+        const kgText=String(kg).replace('.',',');
+        const orderNote=marker+' · Người tạo: '+creatorName+' · Vai trò: '+creatorRole+' · Đã tạo: '+createdText+' · '+kgText+'kg'+(b.photoFileId?' · ảnh '+String(b.photoFileId):'');
+        const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:receivedAtShop,bill_full_name:custName||'Khách tại quầy',note:orderNote,items:[{variation_id:v.id,quantity:posQuantity,variation_info:{retail_price:price}}]};
         if(counterSourceId) orderPayload.order_sources=counterSourceId;
         if(custPhone) orderPayload.bill_phone_number=custPhone;
         let whIds=selectedWarehouseId?[selectedWarehouseId]:[];
