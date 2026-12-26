@@ -54,7 +54,8 @@
 .vt-weigh-banner-main b{display:block;font-size:16px}.vt-weigh-banner-main span{display:block;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
 .vt-weigh-banner-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}.vt-weigh-banner-acts .btn{min-height:32px}
 .vt-weigh-audio-note{font-size:12.5px;font-weight:700;margin-top:7px}
-.vt-weigh-count{display:none}
+.vt-weigh-banner .vt-weigh-count{display:none}
+.vt-weigh-tab .vt-weigh-count{display:inline-flex;position:static;flex:none}
 @media(max-width:767px){
 /* June chốt 22/12/2026: Mobile không banner che trên màn,
    chỉ chuông tròn góc phải dưới có số phiếu chờ cân. */
@@ -62,7 +63,9 @@
 .vt-weigh-banner-main{display:flex;align-items:center;justify-content:center;position:relative}
 .vt-weigh-banner-main .ic{width:26px;height:26px}
 .vt-weigh-banner-main>div{display:none}
-.vt-weigh-count{display:flex;position:absolute;top:-14px;right:-16px;min-width:22px;height:22px;padding:0 5px;border-radius:999px;background:#fff;color:#B3261E;border:2px solid #7F1D1D;font-size:12px;font-weight:800;align-items:center;justify-content:center;box-sizing:border-box}
+.vt-weigh-banner .vt-weigh-count{display:flex;position:absolute;top:-14px;right:-16px;min-width:22px;height:22px;padding:0 5px;border-radius:999px;background:#fff;color:#B3261E;border:2px solid #7F1D1D;font-size:12px;font-weight:800;align-items:center;justify-content:center;box-sizing:border-box}
+.vt-weigh-tab{gap:5px;padding-inline:8px;white-space:nowrap}
+.vt-weigh-tab .vt-weigh-count{min-width:20px;height:20px;padding:0 5px}
 }
 
 /* v96: thẻ cân mobile chuyên nghiệp, không bẻ chữ/bóp pill. */
