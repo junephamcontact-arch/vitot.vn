@@ -480,14 +480,14 @@
   if(pushWasAuthed)pushLastAccountKey=pushAccountKey();
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(function(){
     pushWasAuthed=true;pushLastAccountKey=pushAccountKey();
-    scheduleInitPush(700);
+    scheduleInitPush(3000);
   });
   if(typeof MutationObserver!=="undefined"){
     new MutationObserver(function(){
       var authed=document.body.classList.contains("authed");
       if(authed&&!pushWasAuthed){
         pushWasAuthed=true;pushLastAccountKey=pushAccountKey();
-        scheduleInitPush(700);
+        scheduleInitPush(3000);
       }else if(!authed&&pushWasAuthed){
         pushWasAuthed=false;
         if(pushInitTimer){clearTimeout(pushInitTimer);pushInitTimer=null;}

@@ -256,7 +256,6 @@
     return saleLoadFlight;
   };
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(loadStandard);
-  setTimeout(loadStandard,1500);
 
   /* Ghi kép đăng ký lịch vào nguồn chấm công thật. */
   if(window.vitotSaveScheduleEntries
