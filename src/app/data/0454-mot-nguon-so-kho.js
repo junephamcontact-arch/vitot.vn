@@ -29,7 +29,7 @@
     });
     var weigh=0;
     ((window.state&&state.weighTickets)||[]).forEach(function(t){
-      if((t.lines||[]).some(function(l){return l.st==="cho";}))weigh++;
+      if(String(t.createdAt||"").slice(0,10)===new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"})&&(t.lines||[]).some(function(l){return l.st==="cho";}))weigh++;
     });
     var prop=0;
     ((window.state&&state.khoSuggests)||[]).forEach(function(g){

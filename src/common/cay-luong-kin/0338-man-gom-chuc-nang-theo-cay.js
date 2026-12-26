@@ -398,7 +398,7 @@ handleAct=function(kind,arg,label,el){
    ============================================================ */
 function deptWaitWeigh(){
   return (state.weighTickets||[]).filter(function(x){
-    return x.lines.some(function(l){return l.st==="cho";});
+    return String(x.createdAt||"").slice(0,10)===new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"})&&x.lines.some(function(l){return l.st==="cho";});
   }).length;
 }
 function deptWaitSuggest(){

@@ -162,7 +162,7 @@ function exceptionList(){
     value:SNAP.codDeliveredUnpaidN+" đơn · "
       +fmtMoney(SNAP.codDeliveredUnpaid),tone:"red"});
   var weighWait=(state.weighTickets||[]).filter(function(x){
-    return x.lines.some(function(l){return l.st==="cho";});
+    return String(x.createdAt||"").slice(0,10)===new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"})&&x.lines.some(function(l){return l.st==="cho";});
   }).length;
   if(weighWait) out.push({id:"phieu-can",
     title:"Phiếu cân chờ Kho",dept:"kho",screen:"vh-kho",

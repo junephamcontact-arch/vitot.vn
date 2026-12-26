@@ -197,7 +197,7 @@
     }
     loadInventoryCounts(false);
     var weigh=(state.weighTickets||[]).filter(function(t){
-      return (t.lines||[]).some(function(l){
+      return String(t.createdAt||"").slice(0,10)===new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"})&&(t.lines||[]).some(function(l){
         return l.st==="cho";});
     }).length;
     var low=invCache.low,mismatch=invCache.mismatch;
