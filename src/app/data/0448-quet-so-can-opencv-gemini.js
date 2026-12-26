@@ -643,9 +643,10 @@
     openForm=function(name,arg){
       if(name!=="weigh-do"||!arg)return origOpenForm(name,arg);
       var t=((typeof state!=="undefined"&&state.weighTickets)||[])
-        .filter(function(x){return x.id===arg;})[0];
-      var idx=t?(t.lines||[]).findIndex(function(l){
-        return l.st==="cho"&&l.lineId;}):-1;
+        .filter(function(x){return x.id===String(arg).split("|")[0];})[0];
+      var want=Number(String(arg).split("|")[1]);
+      var idx=t&&t.lines[want]&&t.lines[want].st==="cho"?want:(t?(t.lines||[]).findIndex(function(l){
+        return l.st==="cho"&&l.lineId;}):-1);
       if(!t||!t.requestId||idx<0)return origOpenForm(name,arg);
       var line=t.lines[idx];
       window.__vtWeighCtx={code:t.id,lineId:line.lineId,prod:line.prod};
@@ -655,7 +656,7 @@
         if(window.vitotDriveUpload)
           window.vitotDriveUpload(file,"weigh",t.id);
         var url="";try{url=URL.createObjectURL(file);}catch(e){}
-        formSaveHook("weigh-do",arg,
+        formSaveHook("weigh-do",t.id,
           {kg:String(hit.qty),line:"Dòng "+(idx+1)+" · "+line.prod},
           {done:true,url:url,fileId:"",photoUrl:""});
       },line.prod);

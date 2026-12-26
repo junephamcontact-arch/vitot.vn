@@ -204,15 +204,12 @@
     var acts="";
     if(tab==="da-dat"||tab==="huy")acts="";
     else if(pend.length)
-      acts=actBtn(["Cân + chụp ảnh","form:weigh-do",t.id,
-          "primary","camera"],true)
-        +actBtn(["Chụp ảnh dự phòng","weigh-backup-photo",
-          t.id+"|"+t.lines.indexOf(pend[0]),"tinted","camera"],true)
-        +(pend[0].backupPhotoFileId
-          ?actBtn(["Xem ảnh dự phòng","weigh-photo",t.id,
-            "gray","img"],true):"")
-        +actBtn(["Báo hết hàng","weigh-out",t.id+"|"+t.lines.indexOf(pend[0]),
-          "danger-tinted","alert"],true);
+      acts=pend.map(function(l){var i=t.lines.indexOf(l);
+        return '<div style="flex:1 1 100%;font-weight:700">'+esc(l.prod)+'</div>'
+        +actBtn(["Cân ngay","form:weigh-do",t.id+"|"+i,"primary","camera"],true)
+        +actBtn(["Chụp ảnh dự phòng","weigh-backup-photo",t.id+"|"+i,"tinted","camera"],true)
+        +actBtn(["Báo hết hàng","weigh-out",t.id+"|"+i,"danger-tinted","alert"],true);
+      }).join("");
     else if(het.length)
       acts=actBtn(["Đã có hàng","weigh-restock",t.id+"|"+t.lines.indexOf(het[0]),
           "primary","check"],true)
