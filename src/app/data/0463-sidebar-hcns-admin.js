@@ -9,7 +9,7 @@
  ["dao-tao-danh-gia","Đào tạo, đánh giá, khen thưởng/kỷ luật","star","Lịch đào tạo, đánh giá/KPI, khen thưởng/nhắc nhở của nhân viên. HCNS/Admin theo dõi đào tạo, thử việc, tái phạm."],
  ["thong-bao-quy-dinh","Thông báo & quy định","bell","Thông báo, Nội quy/quy trình, xác nhận đã đọc. HCNS/Admin biết ai đã/chưa xác nhận."]];
  CUSTOM.hcnsEmployeeItem=function(sc){var key=typeof sc==="string"?sc:(state.screen||"");var it=items.filter(function(x){return x[0]===key;})[0]||items[0];return '<div class="panel"><div class="panel-head"><h3>'+esc(it[1])+'</h3></div><p>'+esc(it[3])+'</p></div>';};
- ["hcns"].forEach(function(dept){
+ ["admin","giamdoc"].forEach(function(dept){
   items.forEach(function(it){if(window.S)S[dept+":"+it[0]]={title:it[1],sub:it[3],src:"real",custom:"hcnsEmployeeItem",hideHead:false};if(window.TITLES)TITLES[dept+":"+it[0]]=it[1];});
   var d=window.DEPTS&&DEPTS[dept];if(!d||!d.groups)return;
   d.groups.forEach(function(x){x[1]=x[1].filter(function(y){return ["nghi-phep","hop-dong","luong"].indexOf(y[0])<0&&!items.some(function(it){return it[0]===y[0];});});});var g=d.groups.filter(function(x){return x[0]==="HCNS";})[0];
