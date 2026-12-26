@@ -25979,8 +25979,16 @@ async function adminRevFlows(tk) {
       const v=vars.find(x=>String(x.barcode||'')===code||String(x.display_id||'')===code||String(x.sku||'')===code)||vars.find(x=>String((x.product&&x.product.name)||'').toLowerCase()===name.toLowerCase())||vars[0];
       if(!v) throw new Error('Không tìm thấy sản phẩm trên POS');
       const price=Number(v.retail_price)||0, pname=String((v.product&&v.product.name)||name);
+      /* POS quantity là số nguyên theo đơn vị gốc: sản phẩm kg
+         (measure_group_id 19652, exchange_value 1000) lưu gram,
+         ví dụ đơn thật 1kg có quantity=1000. Sản phẩm theo Con/Hộp
+         không nhận kg lẻ. */
+      const measureGroupId=Number((v.product&&v.product.measure_group_id)||v.measure_group_id)||0;
+      const exchangeValue=measureGroupId===19652?1000:1;
+      const posQuantity=Math.round(kg*exchangeValue);
+      if(exchangeValue===1&&Math.abs(kg-posQuantity)>0.001) throw new Error('Sản phẩm này POS bán theo đơn vị nguyên, không nhận '+String(kg).replace('.',',')+'kg; chọn sản phẩm bán theo kg');
       if(!oid){
-        const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:true,bill_full_name:custName||'Khách tại quầy',note:marker+' · Kho tạo đơn · '+kg+'kg'+(b.photoFileId?' · ảnh '+String(b.photoFileId):''),items:[{variation_id:v.id,quantity:kg,variation_info:{retail_price:price}}]};
+        const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:true,bill_full_name:custName||'Khách tại quầy',note:marker+' · Kho tạo đơn · '+kg+'kg'+(b.photoFileId?' · ảnh '+String(b.photoFileId):''),items:[{variation_id:v.id,quantity:posQuantity,variation_info:{retail_price:price}}]};
         if(custPhone) orderPayload.bill_phone_number=custPhone;
         let whIds=[];
         try{
@@ -26014,10 +26022,10 @@ async function adminRevFlows(tk) {
         if(!oid) throw new Error('POS tạo đơn lỗi: '+lastPosErr.slice(0,250));
       }
       const back=await mcpCallTool(cfg.apiKey,'pos_order',{action:'get',shop_id:cfg.shopId,order_id:oid},{fresh:true});
-      const o=back.data||back, it=(o.items||[])[0]||{}, rq=Number(it.quantity)||0;
+      const o=back.data||back, it=(o.items||[])[0]||{}, rq=(Number(it.quantity)||0)/exchangeValue;
       if(Math.abs(rq-kg)>0.001) throw new Error('POS đọc lại sai kg: '+rq);
       await dbQuery("UPDATE kho_counter_orders SET status='created',pos_order_id=$2,product_name=$3,price=$4,updated_ms=$5 WHERE client_id=$1",[clientId,oid,pname,price,Date.now()],'kho');
-      return send(res,200,{ok:true,posOrderId:oid,status:o.status,qty:rq,price,total:Number(o.total_price)||Math.round(price*kg),productName:pname});
+      return send(res,200,{ok:true,posOrderId:oid,status:o.status,qty:rq,price,total:Number(o.total_price)||Math.round(price*posQuantity),productName:pname});
     }catch(e){
       await dbQuery("UPDATE kho_counter_orders SET status='failed',error=$2,updated_ms=$3 WHERE client_id=$1",[clientId,String(e.message||e).slice(0,300),Date.now()],'kho').catch(()=>{});
       return send(res,502,{error:String(e.message||e),preserved:true});
