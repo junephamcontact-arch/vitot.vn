@@ -930,7 +930,7 @@ function weighSortForSale(list){
 function weighLineActsHTML(t,l,i,mine){
   if(!mine) return "";
   var acts=[];
-  if(l.st==="da-can"){
+  if(l.st==="da-can"||l.st==="cho-xac-nhan"){
     acts.push(["Xác nhận lấy","form:weigh-take",t.id+"|"+i,"primary","check"]);
     acts.push(["Hủy lấy","weigh-cancel-take",t.id+"|"+i,"danger-tinted","x"]);
     acts.push(["Xem ảnh cân","weigh-photo",t.id,"tinted","img"]);
