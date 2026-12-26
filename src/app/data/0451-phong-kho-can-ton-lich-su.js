@@ -5,7 +5,7 @@
    thẻ cân weighTicketCardHTML/weighLineActsHTML, CUSTOM/DYNAMIC
    tra-cuu-ton + lich-su + de-xuat-nhap, DOM Cài đặt Kho.
    June bỏ mặc định Mục 9: KHÔNG ngưỡng sắp hết 5, KHÔNG giữ tạm
-   15 phút/đếm ngược, KHÔNG bắt mã đơn POS khi Mua hàng.
+   15 phút/đếm ngược, KHÔNG bắt mã đơn POS khi Đã đặt hàng.
    Loa nhắc chờ cân 5 giây giữ nguyên lớp 0404, không đụng.
    CONTRACT API (khớp code hiện có; điểm chưa chắc ghi rõ):
    - Cân: POST /api/legacy/weigh/line/confirm {lineId} (0426),
@@ -192,32 +192,28 @@
     return !!u.name&&t.sale===u.name;
   }
   /* Nút từng dòng: sau cân chỉ Sale chủ phiếu (mine) thấy
-     Mua hàng/Hủy mua; Kho (mine=false) không thấy, không bấm thay.
+     Đã đặt hàng/Hủy; Kho (mine=false) không thấy, không bấm thay.
      Hết hàng giữ đường Đã đặt hàng/Gọi lại cân sẵn có. */
   if(typeof weighLineActsHTML==="function"){
     weighLineActsHTML=function(t,l,i,mine){
       if(!mine) return "";
       var acts=[];
-      if(l.st==="da-can"){
+      if(l.st==="da-can"||l.st==="cho-xac-nhan"){
         acts.push('<button type="button" class="btn primary sm"'
           +' data-vt451-buy="'+escHtml(t.id)+"|"+i+'">'
-          +ic("check","sm")+'<span class="btn-label">Mua hàng</span>'
+          +ic("check","sm")+'<span class="btn-label">Đã đặt hàng</span>'
           +'</button>');
         acts.push('<button type="button"'
           +' class="btn danger-tinted sm"'
           +' data-vt451-cancel-buy="'+escHtml(t.id)+"|"+i+'">'
-          +ic("x","sm")+'<span class="btn-label">Hủy mua</span>'
+          +ic("x","sm")+'<span class="btn-label">Hủy</span>'
           +'</button>');
         acts.push(actBtn(["Xem ảnh cân","weigh-photo",t.id,
           "tinted","img"],true));
         if(l.recall<2) acts.push(actBtn(["Gọi lại cân",
           "weigh-recall",t.id+"|"+i,"gray","refresh"],true));
       }else if(l.st==="cho"){
-        acts.push(actBtn(["Chụp ảnh dự phòng","weigh-backup-photo",
-          t.id+"|"+i,"tinted","camera"],true));
-        if(l.backupPhotoFileId) acts.push(actBtn(
-          ["Xem ảnh dự phòng","weigh-photo",t.id,"gray","img"],true));
-        acts.push(actBtn(["Hủy lấy","weigh-cancel-take",
+        acts.push(actBtn(["Hủy cân","weigh-cancel-take",
           t.id+"|"+i,"danger-tinted","x"],true));
       }else if(l.st==="het"){
         acts.push(actBtn(["Đã đặt hàng","weigh-ordered",
@@ -339,7 +335,7 @@
   }
   function buyLine(t,l,btn){
     if(!isOwnerSale(t)){
-      toast("err","Chỉ Sale chủ phiếu mới bấm Mua hàng được");
+      toast("err","Chỉ Sale chủ phiếu mới bấm Đã đặt hàng được");
       return;
     }
     if(!l||!l.lineId){
@@ -370,19 +366,19 @@
   }
   function cancelBuy(t,l){
     if(!isOwnerSale(t)){
-      toast("err","Chỉ Sale chủ phiếu mới bấm Hủy mua được");
+      toast("err","Chỉ Sale chủ phiếu mới bấm Hủy được");
       return;
     }
     if(!l||!l.lineId){
       toast("err","Phiếu chưa có mã dòng cân — tải lại rồi thử lại");
       reloadWeigh();return;
     }
-    openModal("Hủy mua · "+l.prod+" · phiếu "+t.id,
+    openModal("Hủy · "+l.prod+" · phiếu "+t.id,
       "Đã cân "+l.kg+" kg · hủy xong thẻ chìm xuống tab Hủy, "
       +"số lượng giữ tạm được nhả lại, Kho nhận thông báo ngay.",
       fieldHTML(["reason","Lý do hủy mua","textarea","",
         "Ví dụ: khách đổi món, không lấy dòng này nữa",1]),
-      "Hủy mua",function(){
+      "Hủy",function(){
         var v=readForm([["reason","Lý do","textarea","","",1]]);
         if(!v){toast("err","Chưa nhập lý do hủy mua");return;}
         var key=t.id+"|"+l.lineId;
@@ -426,7 +422,7 @@
       return;
     }
     /* Đường cũ "Xác nhận lấy" mở form bắt mã POS: chặn, đi
-       thẳng Mua hàng không hỏi mã POS. */
+       thẳng Đã đặt hàng không hỏi mã POS. */
     var take=e.target.closest
       &&e.target.closest('[data-act="form:weigh-take"]');
     if(take){
