@@ -26,8 +26,9 @@ function addHeaderButton(){
   document.querySelectorAll('.vt452-home-grid .func-btn[data-act="kho450-open"][data-arg="phieu-can"] .vt452-home-label')
     .forEach(function(lb){if(lb.textContent!=="Phiếu cân")lb.textContent="Phiếu cân";});
   document.querySelectorAll("[data-vt452-head],[data-vt452-mbar]").forEach(function(head){
-    var wl=head.querySelector(".vt452-head-weigh .btn-label");
-    if(wl&&wl.textContent!=="Phiếu cân")wl.textContent="Phiếu cân";
+    /* June 26/12/2026: header Kho chỉ để một nút Tạo đơn;
+       bỏ nút Phiếu cân + Tạo phiếu nhập ở header, giữ chức năng nơi khác. */
+    head.querySelectorAll(".vt452-head-weigh,.vt452-head-new").forEach(function(x){x.remove();});
     var dup=head.querySelectorAll("[data-vt464-open]");
     dup.forEach(function(x,i){if(i>0)x.remove();});
     if(dup.length)return;
