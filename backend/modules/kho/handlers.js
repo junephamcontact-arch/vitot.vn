@@ -2491,7 +2491,10 @@ async function khoApiWeighLineConfirmPostHandler(deps, ctx) {
     if (l.status === 'ordered' && l.deduct_slip_code) {
       return send(res, 200, { ok: true, duplicate: true, deductSlipCode: String(l.deduct_slip_code), status: 'ordered' });
     }
-    if (l.status !== 'weighed') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — chỉ bấm Mua hàng được dòng Đã cân.` });
+    const backupKg = Number((String(l.backup_photo_code || '').match(/\d+(?:[.,]\d+)?/) || ['0'])[0].replace(',', '.')) || 0;
+    const backupReady = l.status === 'waiting' && backupKg > 0 && (l.backup_photo_file_id || l.backup_photo_url);
+    if (backupReady && !(Number(l.qty) > 0)) l.qty = backupKg;
+    if (l.status !== 'weighed' && !backupReady) return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — chỉ xác nhận được dòng Chờ xác nhận.` });
     /* 22/12: KHÔNG bắt mã đơn POS khi Mua; có gửi kèm thì gắn để đối soát. */
     const posOrderId = String(b.posOrderId || l.pos_order_id || '').trim();
     if (posOrderId && posOrderId !== String(l.pos_order_id || '').trim()) {
@@ -2509,9 +2512,9 @@ async function khoApiWeighLineConfirmPostHandler(deps, ctx) {
        một lượt qua được, không trừ kho hai lần; tạo phiếu lỗi thì
        trả dòng về Đã cân. */
     const upd = await dbQuery(
-      `UPDATE weigh_lines SET status='ordered', confirmed_by=$2, confirmed_at_text=$3, deduct_slip_code=$4
-        WHERE id=$1 AND status='weighed' RETURNING id`,
-      [l.id, user.name, nowText(), slip]);
+      `UPDATE weigh_lines SET status='ordered', qty=$5, confirmed_by=$2, confirmed_at_text=$3, deduct_slip_code=$4
+        WHERE id=$1 AND status IN ('weighed','waiting') RETURNING id`,
+      [l.id, user.name, nowText(), slip, Number(l.qty) || 0]);
     if (!upd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
     try {
       await appendKhoRows(KHO_TABS.out, [[

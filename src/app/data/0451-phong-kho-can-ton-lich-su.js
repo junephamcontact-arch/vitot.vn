@@ -353,7 +353,7 @@
           +(j&&j.deductSlipCode
             ?" · phiếu xuất "+j.deductSlipCode:""));
         if(window.__vtWeighFilter)
-          window.__vtWeighFilter.tab="da-can";
+          window.__vtWeighFilter.tab="da-dat";
         reloadWeigh();rerender();
       })
       .catch(function(e){
