@@ -25942,9 +25942,12 @@ async function adminRevFlows(tk) {
       if(!v) throw new Error('Không tìm thấy sản phẩm trên POS');
       const price=Number(v.retail_price)||0, pname=String((v.product&&v.product.name)||name);
       const marker='KHOQUAY-'+clientId;
-      const orderPayload={action:'create',shop_id:cfg.shopId,status:0,received_at_shop:true,bill_full_name:custName||'Khách tại quầy',note:marker+' · Kho tạo đơn · '+kg+'kg'+(b.photoFileId?' · ảnh '+String(b.photoFileId):''),items:[{variation_id:v.id,quantity:kg,variation_info:{retail_price:price}}]};
+      const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:true,bill_full_name:custName||'Khách tại quầy',note:marker+' · Kho tạo đơn · '+kg+'kg'+(b.photoFileId?' · ảnh '+String(b.photoFileId):''),items:[{variation_id:v.id,quantity:kg,variation_info:{retail_price:price}}]};
       if(custPhone) orderPayload.bill_phone_number=custPhone;
-      const created=await mcpCallTool(cfg.apiKey,'pos_order_write',orderPayload);
+      /* MCP pos_order_write ép quantity int; Open API trực tiếp nhận kg lẻ. */
+      const posRes=await fetch('https://pos.pages.fm/api/v1/shops/'+encodeURIComponent(cfg.shopId)+'/orders?api_key='+encodeURIComponent(cfg.apiKey),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(orderPayload)});
+      const created=await posRes.json().catch(()=>({}));
+      if(!posRes.ok||created.success===false) throw new Error('POS tạo đơn lỗi: '+String(created.message||created.error||posRes.status).slice(0,250));
       const oid=String((created.data&&(created.data.id||created.data.system_id))||created.id||'');
       if(!oid) throw new Error('POS không trả mã đơn');
       const back=await mcpCallTool(cfg.apiKey,'pos_order',{action:'get',shop_id:cfg.shopId,order_id:oid},{fresh:true});
