@@ -16,6 +16,6 @@
   if(!g){g=["HCNS",[],"users"];d.groups.push(g);}
   items.forEach(function(it){if(!g[1].some(function(x){return x[0]===it[0];}))g[1].push([it[0],it[1],it[2]]);});
  });
- var origKtStaff=CUSTOM.ktStaff;
+ var origKtStaff=CUSTOM.staffList||CUSTOM.ktStaff;
  if(typeof origKtStaff==="function")CUSTOM.ktStaff=function(sc){state.ktOpen=state.ktOpen||{};var hrm=(window.__vtHrmData&&window.__vtHrmData.people)||[];if(window.__vtHrmLoad)window.__vtHrmLoad(false);state.ktRoster=(state.ktRoster||state.people||[]).map(function(p){var h=hrm.filter(function(x){return String(x.id)===String(p.id)||x.name===p.name;})[0]||{};["phone","dob","address","gmail","joined","startDate","contractEnd","contractType","doc"].forEach(function(k){if(!p[k]&&h[k])p[k]=h[k];});p.dept=p.dept||p.boPhan||"hcns";p.role=p.role||p.chucDanh||"Nhân viên";p.doc=p.doc||"Đủ hồ sơ";p.contractEnd=p.contractEnd||"—";p.contractType=p.contractType||"—";return p;});try{return origKtStaff.apply(this,arguments);}catch(e){var rows=(state.ktRoster||state.people||[]).map(function(p){return '<div class="row"><div class="r-main"><b>'+esc(p.name||"")+'</b><span>'+esc((p.dept||p.boPhan||"")+" · "+(p.role||""))+'</span></div></div>';}).join("");return '<div class="panel"><div class="panel-head"><h3>Nhân sự</h3></div><div class="rows">'+(rows||'<div class="empty"><b>Chưa có nhân sự</b></div>')+'</div></div>';}};
 })();
