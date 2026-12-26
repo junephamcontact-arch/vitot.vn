@@ -614,6 +614,7 @@
   /* v23 panel đo lag Ship trong màn Giám sát sẵn có. */
   var lagLastAt=0;
   function mountLag(){
+    var u=window.VITOT_AUTH_USER||{};if(u.dept==="vandon")return;
     if(["giam-sat-ship","van-don-giam-sat"].indexOf(state.screen)<0)return;
     if(Date.now()-lagLastAt<5*60*1000)return; /* v40 lag giãn 5 phút */
     var host=document.getElementById("content")||document.querySelector("main");
