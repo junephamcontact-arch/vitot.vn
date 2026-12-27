@@ -886,14 +886,28 @@
     if(wantWallet){walletFlight106=true;Promise.all([
       api("/api/legacy/ship-pos/my-today?day=today").catch(function(){return null;}),
       api("/api/legacy/ship-pos/my-today?day=yesterday").catch(function(){return null;}),
-      api("/api/legacy/ship-pos-note-stats?from="+yesterdayIso101()+"&to="+yesterdayIso101()).catch(function(){return null;})
+      api("/api/legacy/ship-pos-note-stats?from="+yesterdayIso101()+"&to="+yesterdayIso101()).catch(function(){return null;}),
+      api("/api/legacy/ship-pos-note-stats?from="+todayIso()+"&to="+todayIso()).catch(function(){return null;})
     ]).then(function(parts){
       var serverDone={},serverList=[];
-      if(parts[2]&&Array.isArray(parts[2].orders)){
-        parts[1]=parts[1]||{rows:[]};var seenY={};(parts[1].rows||[]).forEach(function(r){seenY[String(r.orderId)]=1;});
-        parts[2].orders.filter(function(r){return r.shipName===(u.name||"");}).forEach(function(r){
-          if(!seenY[String(r.orderId)])parts[1].rows.push({orderId:r.orderId,customer:r.customer,cod:r.cod,partnerFee:r.partnerFee,resultKey:r.resultKey,resultAt:r.noteDate});});
-      }
+      /* Ví Ship = cùng nguồn ghi chú POS như bảng từng Ship Admin:
+         Hôm nay + Hôm qua, chỉ đơn cuối của chính Ship, chi tiết
+         khách/địa chỉ/SĐT/sản phẩm/COD/phí/giờ để đối soát thu ngân.
+         Backend đã lọc riêng theo tài khoản Ship. */
+      [[0,parts[3]],[1,parts[2]]].forEach(function(pair){
+        var idx=pair[0],note=pair[1];
+        if(!note||!Array.isArray(note.orders))return;
+        parts[idx]=parts[idx]||{rows:[]};
+        var byCode={};(parts[idx].rows||[]).forEach(function(r){byCode[String(r.orderId)]=r;});
+        note.orders.filter(function(r){return r.shipName===(u.name||"")&&r.resultKey;}).forEach(function(r){
+          var row={orderId:r.orderId,customer:r.customer,phone:r.phone||"",address:r.address||"",
+            items:r.items||[],totalPrice:r.totalPrice,cod:r.cod,partnerFee:r.partnerFee,
+            shippingFee:r.shippingFee,resultKey:r.resultKey,resultAt:r.resultAt||r.noteDate,
+            statusLabel:r.statusLabel||"",partnerName:r.partnerName||"",sourceName:r.sourceName||""};
+          if(byCode[String(r.orderId)])Object.assign(byCode[String(r.orderId)],row);
+          else{parts[idx].rows.push(row);byCode[String(r.orderId)]=row;}
+        });
+      });
       [["today",parts[0]],["yesterday",parts[1]]].forEach(function(pair){
         var day=pair[0],j=pair[1];
         if(!j||!Array.isArray(j.rows))return;
@@ -903,7 +917,8 @@
             :r.resultKey==="returned"?"Hoàn"
             :r.resultKey==="partial"?"Hoàn 1 phần":(r.resultLabel||"Đã nhận");
           var o={code:String(r.orderId),cust:r.customer||"",phone:r.phone||"",
-            addr:r.address||"",note:"",items:[],total:r.cod,cod:r.cod,
+            addr:r.address||"",note:"",items:r.items||[],total:r.totalPrice!=null?r.totalPrice:r.cod,cod:r.cod,
+            statusLabel:r.statusLabel||"",partnerName:r.partnerName||"",sourceName:r.sourceName||"",
             codCollected:result==="Hủy"||result==="Hoàn"?0:(r.cod==null?0:Number(r.cod)),
             fee:(r.partnerFee==null||Number(r.partnerFee)===0)&&result==="Đã nhận"&&r.shippingFee!=null
               ?Number(r.shippingFee):r.partnerFee,
@@ -941,7 +956,7 @@
       var keep=(state.orders||[]).filter(function(o){
         return o.stage!=="done"&&!doneCodes[String(o.code)];});
       var seen={},done=[];
-      localList.concat(serverList).forEach(function(o){
+      serverList.concat(localList).forEach(function(o){
         if(seen[o.code])return;seen[o.code]=true;done.push(o);
       });
       state.orders=keep.concat(done);

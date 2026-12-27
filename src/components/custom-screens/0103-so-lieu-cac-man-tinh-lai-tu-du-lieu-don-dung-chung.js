@@ -1326,7 +1326,13 @@ function moneyRows(today){
             ["Đơn đã nhận / hủy / hoàn",nNhan+" / "+nHuy+" / "+nHoan,"Kết quả giao "+dayLbl]];
   var list='<div class="cod-head"><h4>Đơn đã giao '+dayLbl+' ('+orders.length+' đơn)</h4></div>'
     +'<div class="cod-list">'+orders.map(function(o){
-      var detail=o.code+"|Khách:"+o.cust+" · "+o.phone+"|Địa chỉ:"+o.addr
+      var itemsText=(o.items||[]).map(function(it){return it.name+" x"+it.qty;}).join(", ");
+      var detail=o.code+"|Khách:"+o.cust+(o.phone?" · "+o.phone:"")+"|Địa chỉ:"+o.addr
+        +(itemsText?"|Sản phẩm:"+itemsText:"")
+        +"|Tổng tiền đơn:"+fmtMoney(o.total||0)
+        +(o.statusLabel?"|Trạng thái POS:"+o.statusLabel:"")
+        +(o.partnerName?"|Đơn vị giao:"+o.partnerName:"")
+        +(o.sourceName?"|Nguồn đơn:"+o.sourceName:"")
         +"|Ship:"+MY_SHIP+(o.assignedBy?"|Người gán:"+o.assignedBy:"|Hình thức nhận:Tự giữ / quét QR")
         +(o.packedBy?"|Đóng gói:"+o.packedBy:"")+(o.sale?"|Sale tạo đơn:"+o.sale:"")
         +"|Giờ giao:"+(o.time||"")+" "+dayLbl+"|Kết quả:"+o.result
@@ -1335,7 +1341,8 @@ function moneyRows(today){
       return '<button type="button" class="cod-row" data-act="detail" data-arg="'+esc(detail)
         +'" data-label="Chi tiết đơn '+esc(o.code)+'" aria-label="Xem chi tiết đơn '+esc(o.code)+', '+esc(o.cust)+', '+esc(o.result)+'">'
         +'<span class="cod-main"><b>'+esc(o.code)+' '+pill(o.result,COD_TONE[o.result])+'</b>'
-        +'<span>'+esc(o.cust)+' · '+esc(o.time||"")+'</span></span>'
+        +'<span>'+esc(o.cust)+(o.phone?' · '+esc(o.phone):'')+' · '+esc(o.time||"")+'</span>'
+        +(o.addr?'<span>'+esc(o.addr)+'</span>':'')+'</span>'
         +'<span class="cod-amt"><b'+((o.codCollected||0)===0?' class="zero"':"")+'>'+fmtMoney(o.codCollected||0)+'</b>'
         +'<span>Phí ship '+fmtMoney(o.feeCollected||0)+'</span></span>'
         +'<span class="cod-chev">'+ic("chev","sm")+'</span></button>';

@@ -25959,7 +25959,9 @@ async function adminRevFlows(tk) {
     const from=String(url.searchParams.get('from')||todayKey()),to=String(url.searchParams.get('to')||from);
     global.__vtNoteStatsCache=global.__vtNoteStatsCache||{};
     const ck=from+'|'+to,hit=global.__vtNoteStatsCache[ck];
-    if(hit&&Date.now()-hit.at<300000)return send(res,200,hit.data);
+    const ownOnly=user.dept==='ship'&&!isAdmin(user)&&!isDirector(user);
+    const scoped=data=>ownOnly?{...data,rows:(data.rows||[]).filter(x=>String(x.name||'').trim()===String(user.name||'').trim()),partners:[],orders:(data.orders||[]).filter(x=>String(x.shipName||'').trim()===String(user.name||'').trim())}:data;
+    if(hit&&Date.now()-hit.at<300000)return send(res,200,scoped(hit.data));
     const cfg=posSyncCfg(); if(!cfg.apiKey)return send(res,503,{error:'Chưa cấu hình POS'});
     const dates=[];let d=from;const scanTo=addDaysKey(to,3);while(d<=scanTo&&dates.length<34){dates.push(d);d=addDaysKey(d,1);}
     const byId=new Map();
@@ -25967,13 +25969,16 @@ async function adminRevFlows(tk) {
     const ships={},partners={},rows=[];
     for(const o of byId.values()){
       const note=String(o.note||''),partner=o.partner&&o.partner.partner_name?String(o.partner.partner_name).trim():'';
-      const m=note.match(/Ship:\s*([^-\n]+)-[^\n]*(?:xác nhận đã nhận|đã giữ)\s+(\d{2})\/(\d{2})\/(\d{4})/);
+      const m=note.match(/Ship:\s*([^-\n]+)-[^\n]*(?:xác nhận đã nhận|đã giữ)\s+(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}:\d{2}))?/);
       const noteDate=m?m[4]+'-'+m[3]+'-'+m[2]:'';
       const kind=[3,16].includes(Number(o.status))?'success':Number(o.status)===6?'cancel':Number(o.status)===5?'ret':Number(o.status)===15?'partial':'';
       if(m&&noteDate>=from&&noteDate<=to){
-        const name=m[1].trim();ships[name]=ships[name]||{name,success:0,cancel:0,ret:0,partial:0,cod:0,partnerFee:0};
+        const name=m[1].trim();ships[name]=ships[name]||{name,success:0,cancel:0,ret:0,partial:0,holding:0,cod:0,partnerFee:0};
         if([8,9,2].includes(Number(o.status)))ships[name].holding++;else if(kind){ships[name][kind]++;if(kind==='success'){ships[name].cod+=Number(o.cod)||0;ships[name].partnerFee+=Number(o.partner_fee)||0;}}
-        rows.push({orderId:o.id,shipName:name,status:o.status,resultKey:kind==='success'?'success':kind==='cancel'?'cancelled':kind,cod:Number(o.cod)||0,partnerFee:Number(o.partner_fee)||0,noteDate,customer:String(o.bill_full_name||'')});
+        const sa=(o.shipping_address&&typeof o.shipping_address==='object')?o.shipping_address:{};
+        const address=String(sa.full_address||sa.new_full_address||'').trim()||[sa.address,sa.commune_name,sa.district_name,sa.province_name].map(x=>String(x||'').trim()).filter(Boolean).join(', ');
+        const items=(Array.isArray(o.items)?o.items:[]).map(it=>({name:String((it.variation_info&&it.variation_info.name)||it.name||'Sản phẩm'),qty:Number(it.quantity)||0}));
+        rows.push({orderId:o.id,shipName:name,status:o.status,statusLabel:POS_STATUS_LABELS[Number(o.status)]||String(o.status_name||''),resultKey:kind==='success'?'success':kind==='cancel'?'cancelled':kind==='ret'?'returned':kind,cod:Number(o.cod)||0,partnerFee:Number(o.partner_fee)||0,shippingFee:Number(o.shipping_fee)||0,totalPrice:Number(o.total_price)||0,noteDate,resultAt:noteDate+(m[5]?'T'+m[5]+':00+07:00':'T00:00:00+07:00'),updatedAt:String(o.updated_at||''),insertedAt:String(o.inserted_at||''),customer:String(o.bill_full_name||sa.full_name||''),phone:posOrderPhone(o),address,items,partnerName:partner,sourceName:String(o.order_sources_name||'')});
       }
       if(partner&&kind&&!m){
         partners[partner]=partners[partner]||{name:partner,success:0,cancel:0,ret:0,partial:0,cod:0,partnerFee:0};
@@ -25981,7 +25986,7 @@ async function adminRevFlows(tk) {
       }
     }
     const data={ok:true,from,to,rows:Object.values(ships),partners:Object.values(partners),orders:rows};
-    global.__vtNoteStatsCache[ck]={at:Date.now(),data};return send(res,200,data);
+    global.__vtNoteStatsCache[ck]={at:Date.now(),data};return send(res,200,scoped(data));
   }
 
   if (p === '/api/kho/counter-order-options' && method === 'GET') {
