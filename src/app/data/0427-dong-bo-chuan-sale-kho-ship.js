@@ -39,21 +39,31 @@
     state.calModes=state.calModes||{};
     state.saleShiftCodes=state.saleShiftCodes||{};
     state.wsCalRegistered=state.wsCalRegistered||{};
+    /* 27/12/2026 Quỳnh: sale_schedule + att_modes là nguồn chuẩn
+       chấm công; lịch tuần phải ghi đè snapshot/workflow theo
+       đúng thứ tự dòng, Xoá/trống = mặc định. Trước đây guard
+       ==null để mã trống workflow thắng P thật ở chấm công. */
+    window.__vtSaleScheduleAuthKeys=
+      window.__vtSaleScheduleAuthKeys||{};
     (j.modes||[]).forEach(function(m){
       if(!m.name||!m.date)return;
       var key={online:"online",office:"cty",parttime:"parttime",
         partner:"partner",off:"off"}[m.mode]||"cty";
-      if(state.wsCalModes["sale|"+m.name+"|"+m.date]==null)
+      var approved=m.status==="approved";
+      if(approved||state.wsCalModes["sale|"+m.name+"|"+m.date]==null)
         state.wsCalModes["sale|"+m.name+"|"+m.date]=key;
-      if(state.calModes[m.name+"|"+m.date]==null)
+      if(approved||state.calModes[m.name+"|"+m.date]==null)
         state.calModes[m.name+"|"+m.date]=key;
+      if(approved)window.__vtSaleScheduleAuthKeys[m.name+"|"+m.date]=1;
       state.wsCalRegistered["sale|"+m.name]=true;
     });
     (j.schedule||[]).forEach(function(r){
       var m=String(r.shift||"").match(/^(\d{4}-\d{2}-\d{2}):?(.*)$/);
-      if(!r.name||!m)return;
-      if(m[2]&&state.saleShiftCodes[r.name+"|"+m[1]]==null)
-        state.saleShiftCodes[r.name+"|"+m[1]]=m[2].trim();
+      if(!r.name||!m||r.deletedAt)return;
+      var code=String(m[2]||"").trim();
+      state.saleShiftCodes[r.name+"|"+m[1]]=
+        ["P","Đ","S","C"].indexOf(code)>=0?code:"";
+      window.__vtSaleScheduleAuthKeys[r.name+"|"+m[1]]=1;
       state.wsCalRegistered["sale|"+r.name]=true;
     });
     if(Array.isArray(j.ot)&&j.ot.length){
@@ -285,11 +295,22 @@
             });
         }
         if(e.dept==="sale"){
-          var shift=e.date+":"+(e.code||"");
+          var shift=e.date+": "+(e.code||"Xoá");
           var sb={shift:shift,mode:mode};
           if(!mine)sb.forName=e.name;
           window.vitotApiFetch("/api/legacy/sale/schedule",sb)
-            .catch(function(){});
+            .then(function(){
+              clearTimeout(window.__vtSaleSchedReloadT);
+              window.__vtSaleSchedReloadT=setTimeout(function(){
+                if(window.vitotReloadSaleStandard)
+                  window.vitotReloadSaleStandard();
+              },350);
+            })
+            .catch(function(err){
+              if(typeof toast==="function")toast("err",
+                "Lịch hiện trên app nhưng chưa đồng bộ chấm công "
+                +e.name+" "+e.date+": "+((err&&err.message)||err));
+            });
         }
       });
     };

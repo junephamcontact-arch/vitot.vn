@@ -896,11 +896,18 @@
           :/part/i.test(r.form||r.mode||"")?"parttime"
           :/nghi|off/i.test(r.form||r.mode||"")?"off":"cty";
         var key=deptKey(r.dept)+"|"+r.name+"|"+r.date;
-        state.wsCalModes[key]=modeKey;
+        /* Nguồn chuẩn sale_schedule/att_modes đã nạp (0427) thì
+           workflow hiển thị không ghi đè lại mã ca/hình thức. */
+        var auth=(window.__vtSaleScheduleAuthKeys||{})
+          [r.name+"|"+r.date];
+        if(!auth){
+          state.wsCalModes[key]=modeKey;
+          state.calModes[r.name+"|"+r.date]=modeKey;
+          if(r.code!==undefined)
+            state.saleShiftCodes[r.name+"|"+r.date]=r.code||"";
+        }
         state.wsCalRegistered[key]=true;
-        state.calModes[r.name+"|"+r.date]=modeKey;
         state.calRegistered[r.name+"|"+r.date]=true;
-        if(r.code!==undefined)state.saleShiftCodes[r.name+"|"+r.date]=r.code||"";
         if(r.hours&&!(!r.code&&modeKey!=="parttime"))
           state.shiftTimes[r.name+"|"+r.date]=r.hours;
         else if(modeKey==="off"||(!r.code&&modeKey!=="parttime"))
