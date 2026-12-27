@@ -1,5 +1,6 @@
 "use strict";
 function regMonthPanel(){
+  return ""; /* June 27/12/2026: bỏ lịch tháng mọi màn, chỉ lịch tuần. */
   var me=wsMe(), y=state.wsCalYear, m=state.wsCalMonth;
   var first=new Date(y,m,1), offset=wsDow(first);
   var days=new Date(y,m+1,0).getDate();
