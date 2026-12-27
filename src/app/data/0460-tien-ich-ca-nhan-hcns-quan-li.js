@@ -114,29 +114,42 @@
       body+='<p class="report-note">'+esc(attHist.error)+'</p>';
     else if(attHist.data){
       var d=attHist.data, rows=(d.rows||[]).map(function(r){
+        var acts=[["Sửa chấm công ngày "+attHistDate(r.date),
+            "att-hist-edit",r.date,"tinted","edit","icon"],
+          ["Xóa chấm công ngày "+attHistDate(r.date),
+            "att-hist-delete",r.date,"danger-tinted","trash","icon"]];
         return '<tr data-search="'+esc(r.date+" "+r.status+" "
           +(r.error||""))+'">'
-          +dtNameCell("Ngày",attHistDate(r.date),r.status)
+          +dtCell("Ngày","<b>"+esc(attHistDate(r.date))+"</b>",
+            "dt-left vt-hist-date")
           +dtCell("Hình thức",pill(attHistMode(r.mode),
-            attHistMode(r.mode)==="Online"?"blue":"green"),"dt-center")
+            attHistMode(r.mode)==="Online"?"blue":"green"),
+            "dt-center vt-hist-mode")
           +dtCell("Vào",esc(r.in||"—"),"dt-center")
           +dtCell("Ra",esc(r.out||"—"),"dt-center")
-          +dtCell("Giờ làm",esc(attHistDur(r.workMin)),"dt-center")
+          +dtCell("Giờ làm",esc(attHistDur(r.workMin)),
+            "dt-center vt-hist-dur")
           +dtCell("Trạng thái",pill(r.status,
             r.status==="Đã ra ca"?"blue":r.status==="Đang làm"
               ?"green":"amber"),"dt-center")
-          +dtCell("Lỗi",r.error?pill("Có lỗi","amber")
-            :pill("Không lỗi","green"),"dt-center")
-          +'</tr>'
-          +(r.error?'<tr><td colspan="7"><p class="report-note">'
-            +esc(r.error).replace(/\n/g,"<br>")+'</p></td></tr>':"");
+          +dtCell("Lỗi",(r.error?pill("Có lỗi","amber")
+            :pill("Không lỗi","green"))
+            +(r.error?'<span class="vt-hist-err">'
+              +esc(r.error).replace(/\n/g,"<br>")+'</span>':""),
+            "dt-center vt-hist-error")
+          +dtActsCell(acts)
+          +'</tr>';
       }).join("");
-      body+=dtPagedWrap(dtTable("Lịch sử chấm công "+d.employee.name,
-        [["Ngày","dt-left"],["Hình thức","dt-center"],
+      body+='<div data-vt-att-history="1">'
+        +dtPagedWrap(dtTable("Lịch sử chấm công "+d.employee.name,
+        [["Ngày","dt-left"],["Hình thức","dt-center vt-hist-mode"],
          ["Vào","dt-center"],["Ra","dt-center"],
-         ["Giờ làm","dt-center"],["Trạng thái","dt-center"],
-         ["Lỗi","dt-center"]],rows),
-        "Tháng này chưa có lượt chấm công");
+         ["Giờ làm","dt-center vt-hist-dur"],
+         ["Trạng thái","dt-center"],
+         ["Lỗi","dt-center"],["Thao tác","dt-center"]],rows)
+        .replace('class="dt-table"',
+          'class="dt-table vt-att-history-table"'),
+        "Tháng này chưa có lượt chấm công")+'</div>';
     }else
       body+='<p class="report-note">Chọn nhân viên và tháng, '
         +'bấm Tra lịch sử để xem vào/ra, giờ làm và lỗi từng ngày.</p>';
@@ -146,6 +159,139 @@
       :pill("Chỉ Admin","blue");
     return dtPanel("history","green",
       "Lịch sử chấm công từng nhân viên",extra,body);
+  }
+  var attHistPending=null;
+  function attHistRow(date){
+    return attHist.data&&(attHist.data.rows||[]).filter(function(r){
+      return r.date===date; })[0]||null;
+  }
+  function attHistReload(){
+    var d=attHist.data;
+    if(!d||!d.employee)return;
+    attHist={key:d.employee.dept+"|"+d.employee.name+"|"+d.month,
+      loading:true,error:"",data:d};
+    window.vitotApiFetch("/api/legacy/att/admin/history?name="
+      +encodeURIComponent(d.employee.name)+"&dept="
+      +encodeURIComponent(d.employee.dept)+"&month="
+      +encodeURIComponent(d.month)).then(function(j){
+        attHist={key:attHist.key,loading:false,error:"",data:j};
+      }).catch(function(e){
+        attHist.loading=false;
+        attHist.error=(e&&e.message)||"Chưa tải lại được lịch sử";
+      }).then(function(){
+        if(window.vitotReloadWorkingAttendance)
+          window.vitotReloadWorkingAttendance();
+        if(typeof renderPreservingScroll==="function")
+          renderPreservingScroll();
+      });
+  }
+  function attHistConfirm(){
+    var x=attHistPending; if(!x)return;
+    var isEdit=x.type==="edit";
+    var body='<div class="d-row"><span>Nhân viên</span><b>'
+      +esc(x.name)+'</b></div>'
+      +'<div class="d-row"><span>Ngày</span><b>'
+      +esc(attHistDate(x.date))+'</b></div>'
+      +'<div class="d-row"><span>Giờ hiện tại</span><b>vào '
+      +esc(x.oldIn||"—")+" · ra "+esc(x.oldOut||"—")+'</b></div>'
+      +(isEdit?'<div class="d-row"><span>Giờ sau sửa</span><b>vào '
+        +esc(x.in||"—")+" · ra "+esc(x.out||"—")+'</b></div>'
+        :'<div class="d-row"><span>Lượt sẽ xóa</span><b>'
+          +(x.action==="in"?"Vào ca":"Ra ca")+" "+esc(x.hm)
+          +'</b></div>')
+      +'<div class="d-row"><span>Lý do</span><b>'
+      +esc(x.reason)+'</b></div>'
+      +'<p class="report-note">Xác nhận là lưu ngay, ghi nhật ký '
+      +'người sửa, giờ cũ/mới, lý do và báo cho nhân viên.</p>';
+    openModal(isEdit?"Xác nhận sửa chấm công":"Xác nhận xóa lượt chấm",
+      x.name+" · "+attHistDate(x.date),body,
+      isEdit?"Xác nhận lưu":"Xác nhận xóa",function(){
+        var ok=document.getElementById("modalOk");
+        if(ok&&ok.disabled)return;
+        if(ok){ok.disabled=true;ok.textContent="Đang lưu…";}
+        var job=isEdit
+          ?window.vitotApiFetch("/api/legacy/att/admin/edit-punch",{
+              name:x.name,date:x.date,in:x.in,out:x.out,
+              reason:x.reason,confirm:true})
+          :window.vitotApiFetch("/api/legacy/att/admin/delete-punch",{
+              name:x.name,date:x.date,action:x.action,
+              reason:x.reason,confirm:true});
+        job.then(function(){
+          attHistPending=null; closeModal();
+          toast("ok",(isEdit?"Đã sửa chấm công ":"Đã xóa lượt chấm ")
+            +x.name+" ngày "+attHistDate(x.date)+" · đã ghi nhật ký");
+          attHistReload();
+        }).catch(function(e){
+          if(ok){ok.disabled=false;
+            ok.textContent=isEdit?"Xác nhận lưu":"Xác nhận xóa";}
+          toast("err","Chưa lưu được: "+((e&&e.message)||e));
+        });
+      });
+  }
+  function openAttHistEdit(date){
+    if(!isAdminAccount())return;
+    var r=attHistRow(date), d=attHist.data;
+    if(!r||!d)return;
+    var fields=[["in","Giờ vào ca","time",r.in||"",""],
+      ["out","Giờ ra ca","time",r.out||"",""],
+      ["reason","Lý do sửa (cần nhập, ghi nhật ký)","textarea","",
+        "Ví dụ: nhân viên quên nhấn ra ca, quản lí xác nhận…",1]];
+    openModal("Sửa chấm công · "+d.employee.name,
+      attHistDate(date)+" · "+r.status,
+      fields.map(fieldHTML).join(""),
+      "Tiếp tục xác nhận",function(){
+        var v=readForm(fields); if(!v)return;
+        v.in=(v.in||"").trim(); v.out=(v.out||"").trim();
+        v.reason=(v.reason||"").trim();
+        if(r.in&&!v.in){toast("err",
+          "Muốn bỏ giờ vào thì dùng nút Xóa");return;}
+        if(r.out&&!v.out){toast("err",
+          "Muốn bỏ giờ ra thì dùng nút Xóa");return;}
+        if(!v.in&&v.out){toast("err",
+          "Có giờ ra thì cần giờ vào");return;}
+        if(v.in&&v.out&&v.out<=v.in){toast("err",
+          "Giờ ra cần sau giờ vào");return;}
+        if(v.in===(r.in||"")&&v.out===(r.out||"")){
+          toast("err","Giờ vào/ra chưa thay đổi");return;}
+        attHistPending={type:"edit",name:d.employee.name,
+          date:date,oldIn:r.in||"",oldOut:r.out||"",
+          in:v.in,out:v.out,reason:v.reason};
+        attHistConfirm();
+      });
+  }
+  function openAttHistDelete(date,action){
+    if(!isAdminAccount())return;
+    var r=attHistRow(date), d=attHist.data;
+    if(!r||!d)return;
+    if(!action){
+      var acts='<div class="row-actions" style="margin-top:10px">'
+        +actBtn(["Xóa lượt vào","att-hist-delete-in",date,
+          "danger-tinted","trash","text",r.in?"":"disabled"],true)
+        +actBtn(["Xóa lượt ra","att-hist-delete-out",date,
+          "danger-tinted","trash","text",r.out?"":"disabled"],true)
+        +'</div><p class="report-note">Chỉ xóa đúng lượt chọn. '
+        +'Cần lý do và xác nhận lần cuối, nhật ký giữ vết xóa.</p>';
+      openModal("Xóa chấm công · "+d.employee.name,
+        attHistDate(date)+" · vào "+(r.in||"—")+" · ra "
+          +(r.out||"—"),acts,"Đóng",function(){closeModal();});
+      return;
+    }
+    var hm=action==="in"?r.in:r.out;
+    if(!hm){toast("err","Không có lượt chấm này");return;}
+    if(action==="in"&&r.out){toast("err",
+      "Đang có giờ ra "+r.out+" · xóa lượt ra trước");return;}
+    var fields=[["reason","Lý do xóa (cần nhập, ghi nhật ký)",
+      "textarea","","Ví dụ: chấm nhầm, quản lí xác nhận…",1]];
+    openModal("Xóa lượt "+(action==="in"?"vào":"ra")
+        +" · "+d.employee.name,
+      attHistDate(date)+" · "+hm,fields.map(fieldHTML).join(""),
+      "Tiếp tục xác nhận",function(){
+        var v=readForm(fields); if(!v)return;
+        attHistPending={type:"delete",name:d.employee.name,
+          date:date,action:action,hm:hm,oldIn:r.in||"",
+          oldOut:r.out||"",reason:(v.reason||"").trim()};
+        attHistConfirm();
+      });
   }
   function loadAdminAttHistory(){
     if(!isAdminAccount())return;
@@ -182,6 +328,12 @@
       if(kind==="att-admin-history-load"){
         loadAdminAttHistory(); return;
       }
+      if(kind==="att-hist-edit"){ openAttHistEdit(arg); return; }
+      if(kind==="att-hist-delete"){ openAttHistDelete(arg); return; }
+      if(kind==="att-hist-delete-in"){
+        openAttHistDelete(arg,"in"); return; }
+      if(kind==="att-hist-delete-out"){
+        openAttHistDelete(arg,"out"); return; }
       return origAttHistHandleAct(kind,arg,label,el);
     };
     window.handleAct=handleAct;

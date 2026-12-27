@@ -100,3 +100,62 @@
 [data-vt-working-att] .vt-attendance-table .kt-detail{margin:0}
 [data-vt-working-att] .vt-attendance-table .kt-detail .d-row b{
   white-space:pre-line;overflow-wrap:anywhere;text-align:right}
+
+/* June 27/12/2026: lịch sử chấm công một đường kẻ duy nhất mỗi
+   dòng, giãn thoáng, lỗi nằm cùng ô, Admin sửa/xóa từng ngày. */
+[data-vt-att-history] table.vt-att-history-table,
+.shell.mobile [data-vt-att-history] table.vt-att-history-table.dt-table{
+  display:table!important;width:100%!important;table-layout:fixed;
+  border-collapse:collapse;font-size:13.5px}
+[data-vt-att-history] .vt-att-history-table thead{
+  display:table-header-group!important}
+[data-vt-att-history] .vt-att-history-table tbody{
+  display:table-row-group!important}
+[data-vt-att-history] .vt-att-history-table tr{
+  display:table-row!important;padding:0!important;margin:0!important;
+  border:0!important;border-radius:0!important;background:transparent}
+[data-vt-att-history] .vt-att-history-table tbody tr{
+  border-bottom:1px solid var(--border)!important}
+[data-vt-att-history] .vt-att-history-table tbody tr:last-child{
+  border-bottom:0!important}
+[data-vt-att-history] .vt-att-history-table tbody tr:nth-child(even){
+  background:color-mix(in srgb,var(--surface-2) 55%,transparent)}
+[data-vt-att-history] .vt-att-history-table th,
+[data-vt-att-history] .vt-att-history-table td,
+.shell.mobile [data-vt-att-history] .vt-att-history-table td{
+  display:table-cell!important;width:auto;padding:11px 10px!important;
+  border:0!important;vertical-align:middle;white-space:nowrap}
+[data-vt-att-history] .vt-att-history-table thead th{
+  background:var(--surface-2);color:var(--muted);font-size:12px}
+[data-vt-att-history] .vt-att-history-table td::before{
+  content:none!important}
+[data-vt-att-history] .vt-att-history-table th:nth-child(1){width:14%}
+[data-vt-att-history] .vt-att-history-table th:nth-child(2){width:11%}
+[data-vt-att-history] .vt-att-history-table th:nth-child(3),
+[data-vt-att-history] .vt-att-history-table th:nth-child(4){width:9%}
+[data-vt-att-history] .vt-att-history-table th:nth-child(5){width:13%}
+[data-vt-att-history] .vt-att-history-table th:nth-child(6){width:14%}
+[data-vt-att-history] .vt-att-history-table th:nth-child(7){width:17%}
+[data-vt-att-history] .vt-att-history-table th:nth-child(8){width:13%}
+[data-vt-att-history] .vt-hist-err{
+  display:block;margin-top:4px;color:var(--muted);font-size:11.5px;
+  font-weight:500;line-height:1.35;white-space:normal}
+[data-vt-att-history] .vt-att-history-table .dt-actions .row-actions{
+  justify-content:center;flex-wrap:nowrap;gap:6px}
+[data-vt-att-history] .vt-att-history-table .dt-actions .btn{
+  width:30px;height:30px;min-height:30px;padding:0;border-radius:10px}
+@media (max-width:767px){
+  [data-vt-att-history] .vt-hist-mode,
+  [data-vt-att-history] .vt-hist-dur{display:none!important}
+  [data-vt-att-history] table.vt-att-history-table{font-size:12.5px}
+  [data-vt-att-history] .vt-att-history-table th,
+  [data-vt-att-history] .vt-att-history-table td{
+    padding:9px 4px!important}
+  [data-vt-att-history] .vt-att-history-table th:nth-child(1){width:23%}
+  [data-vt-att-history] .vt-att-history-table th:nth-child(3),
+  [data-vt-att-history] .vt-att-history-table th:nth-child(4){width:12%}
+  [data-vt-att-history] .vt-att-history-table th:nth-child(6){width:22%}
+  [data-vt-att-history] .vt-att-history-table th:nth-child(7){width:16%}
+  [data-vt-att-history] .vt-att-history-table th:nth-child(8){width:15%}
+  [data-vt-att-history] .vt-hist-err{display:none}
+}
