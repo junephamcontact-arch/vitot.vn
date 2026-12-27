@@ -1,8 +1,9 @@
 "use strict";
-/* v4.271226.95 (June 27/12/2026): bảng Nhân sự đúng cột Mã nhân
+/* v4.271226.96 (June 27/12/2026): bảng Nhân sự đúng cột Mã nhân
    viên/Họ và tên/Ngày sinh/Địa chỉ/Bộ phận/Ngày vào làm; thao tác
-   PIN/Key POS/Sửa/Xóa/Nhắc. Bấm nhân viên hoặc Sửa mở centered
-   modal chi tiết đầy đủ; Cập nhật thông tin mới mở form sửa cũ,
+   PIN/Key POS/Sửa/Xóa/Nhắc. Bấm nhân viên mở centered modal chi
+   tiết đầy đủ; nút Sửa mở thẳng form sửa, không qua xem thông tin.
+   Cập nhật thông tin trong modal cũng mở form sửa cũ,
    Xem hợp đồng/Xóa nhân sự dùng đúng luồng và phân quyền hiện có.
    PIN/Key chỉ hiện trạng thái trong modal, không hiện giá trị. */
 (function(){
@@ -107,11 +108,8 @@
     });
   }
   window.vitotOpenStaffDetail=openDetail;
-  handleAct=function(kind,arg,label,el){
-    if(kind==="hr-staff-edit"){openDetail(arg);return;}
-    return prevHandleAct(kind,arg,label,el);
-  };
-  window.handleAct=handleAct;
+  /* Không chặn hr-staff-edit: nút Sửa đi thẳng form sửa cũ
+     (hrOpenEditStaff), chỉ bấm dòng nhân viên mới mở chi tiết. */
   function rowArg(e){
     if(!e.target||!e.target.closest)return "";
     if(e.target.closest("button,a,input,select,textarea,label"))
