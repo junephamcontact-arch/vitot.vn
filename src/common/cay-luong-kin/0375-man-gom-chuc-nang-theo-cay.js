@@ -641,9 +641,9 @@ CUSTOM.ktLeave=function(sc){
       el.removeAttribute("data-rename-label");
     });
     $("dsNavDept").textContent=DEPTS[state.dept].name+" · "+DEPTS[state.dept].user;
-    $("dsNavAvatar").textContent=$("sideAvatar").textContent;
-    $("dsNavUser").textContent=$("sideUser").textContent;
-    $("dsNavRole").textContent=$("sideRole").textContent;
+    $("dsNavAvatar").textContent=$("headAvatar").textContent;
+    $("dsNavUser").textContent=$("headUser").textContent;
+    $("dsNavRole").textContent=$("headRole").textContent;
     $("dsNavAcct").setAttribute("data-go",DEPTS[state.dept].acct);
     if(body) body.scrollTop=bodyScroll;
   }
