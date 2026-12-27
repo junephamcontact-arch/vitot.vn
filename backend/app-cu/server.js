@@ -16986,17 +16986,39 @@ function fetchShipPackingOrdersCachedStale(apiKey, shopId, force) {
 /* v109+v111: list POS có thể thiếu địa chỉ/khách/SĐT/ghi chú in — thẻ thiếu
    thông tin thao tác thì đọc chi tiết bằng key đồng bộ/key ship bù vào,
    tối đa 30 thẻ/lượt, lỗi từng đơn không làm mất hồ. */
+const shipPhoneDetailCache73 = new Map();
 async function enrichShipPoolCards(cards, apiKey, shopId) {
-  /* v25: hồ chỉ đọc danh sách POS 8/9/2; bù SĐT từ sổ app,
-     không đọc lẻ từng đơn (tránh chạm trạng thái ngoài phạm vi). */
   await enrichShipPhonesFromStore(cards, shopId);
-  const needPos=(cards||[]).filter(o=>o&&!o.phone&&Number(o.id)>0).slice(0,10);
-  await Promise.allSettled(needPos.map(async card=>{
-    const payload=await mcpCallTool(apiKey,'pos_order',{action:'get',shop_id:shopId,order_id:String(card.id)},{fresh:true});
-    const row=payload&&(payload.data||payload.order||payload);
-    const info=posOrderPhoneInfo(row||{});
-    if(info.phone) mergeShipCardInfo(card,{phone:info.phone,phoneStatus:'full',customer:String((row&&row.bill_full_name)||'')});
-  }));
+  const needPos=[...new Map((cards||[]).filter(o=>o&&!o.phone&&Number(o.id)>0).map(o=>[Number(o.id),o])).values()].slice(0,20);
+  const keys73=[...new Set([shipPoolSharedKey112(),shipPoolReaderKey(),apiKey,shipPoolShipReaderKey109()].filter(Boolean))];
+  for(let i=0;i<needPos.length;i+=5){
+    await Promise.allSettled(needPos.slice(i,i+5).map(async card=>{
+      const ck73=String(shopId)+':'+Number(card.id);
+      const hit73=shipPhoneDetailCache73.get(ck73);
+      const ttl73=hit73&&hit73.phone?6*3600000:15*60000;
+      if(hit73&&Date.now()-hit73.at<ttl73){
+        if(hit73.phone) mergeShipCardInfo(card,{phone:hit73.phone,phoneStatus:'full',customer:hit73.customer||''});
+        else if(hit73.phoneStatus) card.phoneStatus=hit73.phoneStatus;
+        return;
+      }
+      let found73=null, masked73=card.phoneStatus==='masked', hadError73=false;
+      for(const key73 of keys73){
+        try{
+          const payload=await mcpCallTool(key73,'pos_order',{action:'get',shop_id:shopId,order_id:String(card.id)},{fresh:true});
+          const row=payload&&(payload.data||payload.order||payload);
+          const info=posOrderPhoneInfo(row||{});
+          if(info.phone){found73={phone:info.phone,customer:String((row&&row.bill_full_name)||'')};break;}
+          if(info.phoneStatus==='masked') masked73=true;
+        }catch(e){hadError73=true;}
+      }
+      if(found73) mergeShipCardInfo(card,{phone:found73.phone,phoneStatus:'full',customer:found73.customer});
+      else if(masked73) card.phoneStatus='masked';
+      if(found73||!hadError73) shipPhoneDetailCache73.set(ck73,{at:Date.now(),phone:found73?found73.phone:'',phoneStatus:found73?'full':(masked73?'masked':'missing'),customer:found73?found73.customer:''});
+    }));
+  }
+  if(shipPhoneDetailCache73.size>5000){
+    for(const [k,v] of shipPhoneDetailCache73) if(Date.now()-v.at>6*3600000) shipPhoneDetailCache73.delete(k);
+  }
   return cards;
 }
 /* v182: bù SĐT ĐẦY ĐỦ từ sổ đã lưu trong app cho thẻ Ship còn

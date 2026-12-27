@@ -1050,7 +1050,7 @@ function shipCard(o,idx,total){
     +(mine&&!terminal79?'<button type="button" class="ship-unhold ship-unhold-x" data-act="ship-unhold" data-arg="'+esc(o.code)+'" aria-label="Hủy giữ đơn '+esc(o.code)+'">'+ic("x")+'</button>':"")
     +'</div>'
     +'<div class="ship-cust">'+ic("user","xs")+'<b>'+esc(o.cust)+'</b>'
-    +'<a class="ship-call" href="tel:'+esc(o.phone.replace(/[^0-9+]/g,""))+'" aria-label="Gọi khách '+esc(o.cust)+' '+esc(o.phone)+'" title="Bấm để gọi khách">'+ic("call")+'<span>'+esc(o.phone)+'</span></a></div>'
+    +(o.phone?'<a class="ship-call" href="tel:'+esc(o.phone.replace(/[^0-9+]/g,""))+'" aria-label="Gọi khách '+esc(o.cust)+' '+esc(o.phone)+'" title="Bấm để gọi khách">'+ic("call")+'<span>'+esc(o.phone)+'</span></a>':'<span class="ship-call" aria-label="Chưa có số điện thoại khách">'+ic("call")+'<span>Chưa có SĐT</span></span>')+'</div>'
     +'<div class="ship-addr">'+ic("pin","xs")+'<span class="addr-text">'+esc(o.addr)+'</span></div>'
     +shipItemsHTML(o)
     +shipNoteHTML(o)
