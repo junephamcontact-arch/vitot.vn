@@ -26,6 +26,166 @@
     return (typeof isAdminLike==="function"&&isAdminLike())
       ||state.dept==="hcns";
   }
+  function attTeamScoped(){
+    if(typeof attTeamPanel!=="function")return "";
+    var h=attTeamPanel();
+    if(isAdminAccount())
+      return h.replace("Chấm công đội "+(typeof WS_DEPT_LBL!=="undefined"
+        ?WS_DEPT_LBL[state.dept]:"")+" hôm nay",
+        "Chấm công toàn bộ nhân viên hôm nay");
+    return h.replace("Chấm công toàn bộ nhân viên hôm nay",
+      "Chấm công bộ phận của tôi hôm nay");
+  }
+  /* June 27/12/2026: Admin tra lịch sử chấm công từng nhân viên
+     theo tháng; backend /att/admin/history chỉ Admin, 1 người +
+     1 tháng mỗi lượt. */
+  var attHist={key:"",loading:false,error:"",data:null};
+  function attHistMonth(){
+    try{
+      return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",
+        year:"numeric",month:"2-digit"}).format(new Date()).slice(0,7);
+    }catch(e){
+      var d=new Date();
+      return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");
+    }
+  }
+  function attHistPeople(){
+    var seen={},out=[];
+    (state.ktRoster||[]).forEach(function(p){
+      if(!p||!p.name||p.active===false)return;
+      if(["admin","giamdoc","ship"].indexOf(p.dept)>=0)return;
+      var k=p.dept+"|"+p.name;
+      if(seen[k])return; seen[k]=1; out.push(p);
+    });
+    return out.sort(function(a,b){
+      return String(a.dept).localeCompare(String(b.dept))
+        ||String(a.name).localeCompare(String(b.name),"vi");
+    });
+  }
+  function attHistDur(min){
+    min=Math.max(0,Math.round(Number(min)||0));
+    if(!min)return "0 phút";
+    var h=Math.floor(min/60),m=min%60;
+    return h?(h+" giờ"+(m?" "+m+" phút":"")):(m+" phút");
+  }
+  function attHistDate(iso){
+    var p=String(iso||"").split("-");
+    return p.length===3?p[2]+"/"+p[1]+"/"+p[0]:iso;
+  }
+  function attHistMode(v){
+    return v==="office"?"Offline":v==="online"?"Online"
+      :v==="off"?"Nghỉ":v||"Offline";
+  }
+  function adminAttHistoryPanel(){
+    if(!isAdminAccount())return "";
+    var people=attHistPeople();
+    var cur=attHist.data&&attHist.data.employee
+      ?attHist.data.employee.dept+"|"+attHist.data.employee.name:"";
+    var month=attHist.data&&attHist.data.month
+      ?attHist.data.month:attHistMonth();
+    var opts='<option value="">Chọn nhân viên…</option>'
+      +people.map(function(p){
+        var k=p.dept+"|"+p.name;
+        var lbl=(typeof WS_DEPT_LBL!=="undefined"&&WS_DEPT_LBL[p.dept])
+          ||p.boPhan||p.dept;
+        return '<option value="'+esc(k)+'"'
+          +(k===cur?' selected':'')+'>'+esc(p.name+" · "+lbl)
+          +'</option>';
+      }).join("");
+    var form='<div class="filter-row" style="display:flex;'
+      +'flex-wrap:wrap;gap:10px;align-items:end">'
+      +'<label style="flex:1 1 240px;min-width:0">Nhân viên'
+      +'<select id="vtAdminAttHistWho" style="width:100%;'
+      +'min-height:40px;border:1px solid var(--line,#d8e2d8);'
+      +'border-radius:10px;padding:8px 10px;background:#fff;'
+      +'color:inherit">'+opts+'</select></label>'
+      +'<label style="flex:0 1 180px;min-width:150px">Tháng'
+      +'<input id="vtAdminAttHistMonth" type="month" value="'
+      +esc(month)+'" style="width:100%;min-height:40px;'
+      +'border:1px solid var(--line,#d8e2d8);border-radius:10px;'
+      +'padding:8px 10px;background:#fff;color:inherit"></label>'
+      +actBtn(["Tra lịch sử","att-admin-history-load","",
+        "primary","history"],true)
+      +'</div>';
+    var body=form;
+    if(attHist.loading)
+      body+='<p class="report-note">Đang tải lịch sử chấm công…</p>';
+    else if(attHist.error)
+      body+='<p class="report-note">'+esc(attHist.error)+'</p>';
+    else if(attHist.data){
+      var d=attHist.data, rows=(d.rows||[]).map(function(r){
+        return '<tr data-search="'+esc(r.date+" "+r.status+" "
+          +(r.error||""))+'">'
+          +dtNameCell("Ngày",attHistDate(r.date),r.status)
+          +dtCell("Hình thức",pill(attHistMode(r.mode),
+            attHistMode(r.mode)==="Online"?"blue":"green"),"dt-center")
+          +dtCell("Vào",esc(r.in||"—"),"dt-center")
+          +dtCell("Ra",esc(r.out||"—"),"dt-center")
+          +dtCell("Giờ làm",esc(attHistDur(r.workMin)),"dt-center")
+          +dtCell("Trạng thái",pill(r.status,
+            r.status==="Đã ra ca"?"blue":r.status==="Đang làm"
+              ?"green":"amber"),"dt-center")
+          +dtCell("Lỗi",r.error?pill("Có lỗi","amber")
+            :pill("Không lỗi","green"),"dt-center")
+          +'</tr>'
+          +(r.error?'<tr><td colspan="7"><p class="report-note">'
+            +esc(r.error).replace(/\n/g,"<br>")+'</p></td></tr>':"");
+      }).join("");
+      body+=dtPagedWrap(dtTable("Lịch sử chấm công "+d.employee.name,
+        [["Ngày","dt-left"],["Hình thức","dt-center"],
+         ["Vào","dt-center"],["Ra","dt-center"],
+         ["Giờ làm","dt-center"],["Trạng thái","dt-center"],
+         ["Lỗi","dt-center"]],rows),
+        "Tháng này chưa có lượt chấm công");
+    }else
+      body+='<p class="report-note">Chọn nhân viên và tháng, '
+        +'bấm Tra lịch sử để xem vào/ra, giờ làm và lỗi từng ngày.</p>';
+    var extra=attHist.data&&attHist.data.totals
+      ?pill(attHist.data.totals.days+" ngày · "
+        +attHistDur(attHist.data.totals.workMin),"green")
+      :pill("Chỉ Admin","blue");
+    return dtPanel("history","green",
+      "Lịch sử chấm công từng nhân viên",extra,body);
+  }
+  function loadAdminAttHistory(){
+    if(!isAdminAccount())return;
+    var who=document.getElementById("vtAdminAttHistWho");
+    var mon=document.getElementById("vtAdminAttHistMonth");
+    var val=who?who.value:"";
+    if(!val){ toast("err","Hãy chọn nhân viên để tra lịch sử"); return; }
+    var parts=val.split("|"), dept=parts.shift(), name=parts.join("|");
+    var month=(mon&&mon.value)||attHistMonth();
+    var key=dept+"|"+name+"|"+month;
+    if(attHist.loading&&attHist.key===key)return;
+    attHist={key:key,loading:true,error:"",data:attHist.data};
+    if(typeof renderPreservingScroll==="function")
+      renderPreservingScroll();
+    window.vitotApiFetch("/api/legacy/att/admin/history?name="
+      +encodeURIComponent(name)+"&dept="+encodeURIComponent(dept)
+      +"&month="+encodeURIComponent(month))
+      .then(function(j){
+        attHist={key:key,loading:false,error:"",data:j};
+      }).catch(function(e){
+        attHist={key:key,loading:false,
+          error:(e&&e.message)||"Chưa tải được lịch sử chấm công",
+          data:null};
+      }).then(function(){
+        if(typeof renderPreservingScroll==="function")
+          renderPreservingScroll();
+        else if(typeof renderScreen==="function")
+          renderScreen({preserve:true});
+      });
+  }
+  if(typeof handleAct==="function"){
+    var origAttHistHandleAct=handleAct;
+    handleAct=function(kind,arg,label,el){
+      if(kind==="att-admin-history-load"){
+        loadAdminAttHistory(); return;
+      }
+      return origAttHistHandleAct(kind,arg,label,el);
+    };
+    window.handleAct=handleAct;
+  }
   function goBtn(label,screen,icon){
     return actBtn([label,"go",screen,"primary",icon||"clock"],
       true);
@@ -41,12 +201,15 @@
 
   /* ---------- Tiện ích chung: chấm công cá nhân ---------- */
   function personalAtt(){
-    if(isAdminAccount())
-      return mgmtNote("Chấm công toàn bộ nhân viên",
-        "Tài khoản Admin không chấm công cá nhân. Bảng chấm "
-        +"công hôm nay, OT chờ duyệt và đổi lịch chờ duyệt "
-        +"nằm ở nhóm HCNS trong giao diện Admin.",
-        "giam-sat-cham-cong","Mở chấm công toàn bộ");
+    if(isAdminAccount()){
+      /* June 27/12/2026: Admin mở Chấm công thấy thẳng bảng toàn
+         công ty + tra lịch sử từng nhân viên, không nút trung gian. */
+      var ah=attTeamScoped()+adminAttHistoryPanel();
+      if(typeof otApprovePanel==="function")ah+=otApprovePanel();
+      if(typeof schedPendingPanel==="function")
+        ah+=schedPendingPanel();
+      return ah;
+    }
     var h="";
     if(typeof attOwnPanel==="function")h+=attOwnPanel();
     if(typeof attHistoryPanel==="function")h+=attHistoryPanel();
@@ -78,12 +241,21 @@
   /* ---------- Quản lí toàn bộ: HCNS/Admin ---------- */
   function managementAtt(){
     if(!canManageAll())
-      return mgmtNote("Chấm công toàn bộ nhân viên",
-        "Bảng chấm công toàn bộ chỉ HCNS và Admin xem. "
+      return mgmtNote("Chấm công bộ phận của tôi",
+        "Chấm công toàn công ty chỉ Admin xem. "
         +"Chấm công của bạn nằm ở Tiện ích chung.",
         "cham-cong-ca-nhan","Mở chấm công của tôi");
-    var h="";
-    if(typeof attTeamPanel==="function")h+=attTeamPanel();
+    if(!isAdminAccount()&&state.dept!=="hcns"){
+      /* Giám đốc: chấm công của mình, không toàn công ty. */
+      var gh="";
+      if(typeof attOwnPanel==="function")gh+=attOwnPanel();
+      if(typeof attHistoryPanel==="function")gh+=attHistoryPanel();
+      return gh||mgmtNote("Chấm công của tôi",
+        "Chấm công toàn công ty chỉ Admin xem.",
+        "cham-cong-ca-nhan","Mở chấm công của tôi");
+    }
+    var h=attTeamScoped();
+    if(isAdminAccount())h+=adminAttHistoryPanel();
     if(typeof otApprovePanel==="function")h+=otApprovePanel();
     if(typeof schedPendingPanel==="function")
       h+=schedPendingPanel();
@@ -92,7 +264,7 @@
        mất nút Giải trình của HCNS/Admin. */
     if(window.__vtHrmPanels&&window.__vtHrmPanels.attendance)
       h+=window.__vtHrmPanels.attendance();
-    return h||mgmtNote("Chấm công toàn bộ nhân viên",
+    return h||mgmtNote("Chấm công hôm nay",
       "Hôm nay chưa có lượt chấm công nào.",
       "cham-cong-ca-nhan","Mở chấm công của tôi");
   }

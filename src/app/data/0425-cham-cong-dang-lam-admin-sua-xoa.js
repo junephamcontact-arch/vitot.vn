@@ -38,8 +38,16 @@
     var p=String(iso||todayIso()).split("-");
     return p.length===3?p[2]+"/"+p[1]+"/"+p[0]:iso;
   }
+  function isTrueAdminAtt(){
+    var u=authUser();
+    return u.admin===true||u.dept==="admin"||state.dept==="admin"
+      ||(u.dept==="quantri"&&/\badmin\b/i.test(String(u.role||""))
+        &&!u.director);
+  }
   function scopeDept(){
-    return canAdmin()||state.dept==="hcns"?"all":state.dept;
+    /* June 27/12/2026: toàn công ty chỉ Admin; HCNS/Giám đốc/
+       quản lí chỉ đúng bộ phận mình. */
+    return isTrueAdminAtt()?"all":state.dept;
   }
   function cacheKey(){
     return scopeDept()+"|"+(authUser().name||state.dept||"");

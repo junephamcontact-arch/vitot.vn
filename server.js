@@ -6427,7 +6427,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (url.pathname === '/api/data' && req.method === 'GET') {
-    neonFeatureCtx.run('Tải dữ liệu màn', () => backendModules.handlers.admin.handleData({ DATA_CACHE_MS, HR_DATA_KEYS, HR_READ_DEPTS, bangkokParts, collectDatasets, connLoad, dataForceAt, getSession, hrDatasetSummary, hrNormKey, isAdminLike, mergeHrWorkflow, mergeLegacyStaff, opsToday, resolveSessionUser, sendJson, wfState, wfSummary }, req, res, url)).catch(err => {
+    neonFeatureCtx.run('Tải dữ liệu màn', () => backendModules.handlers.admin.handleData({ DATA_CACHE_MS, HR_DATA_KEYS, HR_READ_DEPTS, bangkokParts, collectDatasets, connLoad, dataForceAt, getSession, hrDatasetSummary, hrNormKey, isAdminLike, isTrueAdmin, mergeHrWorkflow, mergeLegacyStaff, opsToday, resolveSessionUser, sendJson, wfState, wfSummary }, req, res, url)).catch(err => {
       console.error('[data]', err && err.message);
       if (!res.headersSent) sendJson(req, res, 500, { error: 'Chưa thực hiện được, đã báo Admin.' });
     });

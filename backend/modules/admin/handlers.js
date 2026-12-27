@@ -3742,7 +3742,7 @@ async function handleSystemSettings(deps, req,res,url) {
 /* Handler root handleData chuyển vào module admin 24/12/2026, giữ nguyên
    nghiệp vụ/API/quyền, dependency tiêm từ root server. */
 async function handleData(deps, req, res, url) {
-  const { DATA_CACHE_MS, HR_DATA_KEYS, HR_READ_DEPTS, bangkokParts, collectDatasets, connLoad, dataForceAt, getSession, hrDatasetSummary, hrNormKey, isAdminLike, mergeHrWorkflow, mergeLegacyStaff, opsToday, resolveSessionUser, sendJson, wfState, wfSummary } = deps;
+  const { DATA_CACHE_MS, HR_DATA_KEYS, HR_READ_DEPTS, bangkokParts, collectDatasets, connLoad, dataForceAt, getSession, hrDatasetSummary, hrNormKey, isAdminLike, isTrueAdmin, mergeHrWorkflow, mergeLegacyStaff, opsToday, resolveSessionUser, sendJson, wfState, wfSummary } = deps;
 
   const sess = getSession(req);
   if (!sess) return sendJson(req, res, 401, { error:'Chưa đăng nhập.', code:'NO_SESSION' });
@@ -3838,6 +3838,21 @@ async function handleData(deps, req, res, url) {
   /* Bộ phận thường chỉ thấy dòng chung của chính bộ phận mình.
      June 27/12/2026: lịch chung cũng chỉ đúng bộ phận mình;
      Admin/HCNS/Giám đốc (hrAllowed) mới thấy toàn công ty. */
+  /* June 27/12/2026: hr.attendance toàn công ty chỉ Admin.
+     HCNS/Giám đốc vẫn xem lịch toàn công ty theo chốt trước,
+     nhưng chấm công chỉ đúng bộ phận/cá nhân như non-admin. */
+  if (!isTrueAdmin(user) && datasets['hr.attendance']
+      && Array.isArray(datasets['hr.attendance'].rows)) {
+    const attMine = new Set([user.dept, user.deptLabel, user.boPhan, user.name, user.id]
+      .map(x => hrNormKey(x)).filter(Boolean));
+    const ds = datasets['hr.attendance'];
+    ds.rows = ds.rows.filter(r => {
+      const tags = [r.dept, r.group, r.name, r.staffId]
+        .map(x => hrNormKey(x)).filter(Boolean);
+      return tags.some(t => attMine.has(t));
+    });
+    hrDatasetSummary('hr.attendance', ds);
+  }
   if (!hrAllowed) {
     const mine = new Set([user.dept, user.deptLabel, user.boPhan, user.name, user.id]
       .map(x => hrNormKey(x)).filter(Boolean));

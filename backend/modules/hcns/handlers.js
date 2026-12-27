@@ -39,7 +39,8 @@ Object.freeze({ id: 'hcns.pin-reset-options', method: 'GET', path: '/api/pin-res
   Object.freeze({ id: 'hcns.hcnsApiAttSweepPostHandler', method: 'POST', path: '/api/att/sweep', phase: 'post-auth' }),
   Object.freeze({ id: 'hcns.hcnsApiAttendanceGetHandler', method: 'GET', path: '/api/attendance', phase: 'post-auth' }),
   Object.freeze({ id: 'hcns.hcnsApiAttendancePostHandler', method: 'POST', path: '/api/attendance', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttendanceReconGetHandler', method: 'GET', path: '/api/attendance/recon', phase: 'post-auth' })
+  Object.freeze({ id: 'hcns.hcnsApiAttendanceReconGetHandler', method: 'GET', path: '/api/attendance/recon', phase: 'post-auth' }),
+  Object.freeze({ id: 'hcns.hcnsApiAttAdminHistoryGetHandler', method: 'GET', path: '/api/att/admin/history', phase: 'post-auth' })
 ]);
 function pinResetOptionsHandler(deps, ctx) {
   return deps.send(ctx.res, 200, { ok: true, departments: deps.departmentNames() });
@@ -502,13 +503,20 @@ async function hcnsApiAttAdminDeletePunchPostHandler(deps, ctx) {
 
 async function hcnsApiAttWorkingNowGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { WORK_SCHEDULE_DEPTS, attCfg, attEvidence, attFlags, attLocSummary, attModeOf, attPenaltyMin, attShiftFor, attendanceList, canSuperviseWorkDeptU, defaultWorkDeptU, hmToMin, isAdminLikeU, nowParts, parseDateKey, parseScheduleRegs, saleScheduleList, send, todayKey, workStaffList } = deps;
+  const { WORK_SCHEDULE_DEPTS, attCfg, attEvidence, attFlags, attLocSummary, attModeOf, attPenaltyMin, attShiftFor, attendanceList, canSuperviseWorkDeptU, defaultWorkDeptU, hmToMin, isAdmin, isAdminLikeU, nowParts, parseDateKey, parseScheduleRegs, saleScheduleList, send, todayKey, workDeptOfU, workStaffList } = deps;
 
     const qDept = String(url.searchParams.get('dept') || '').trim();
-    const dept = qDept || defaultWorkDeptU(user);
-    if ((dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept))
-        || !(isAdminLikeU(user) || user.dept === 'hcns' || canSuperviseWorkDeptU(user, dept)))
-      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, HCNS, Admin hoặc Giám đốc mới xem bảng chấm công hôm nay được.' });
+    const dept = qDept || (isAdmin(user) ? 'all' : workDeptOfU(user));
+    /* June 27/12/2026: chấm công toàn công ty (dept=all) chỉ Admin.
+       Non-admin chỉ giám sát đúng bộ phận mình như cũ, không lấy
+       từng bộ phận để ghép thành toàn công ty. */
+    const canDept = isAdmin(user)
+      || (dept !== 'all' && dept === workDeptOfU(user)
+        && canSuperviseWorkDeptU(user, dept));
+    if ((dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept)) || !canDept)
+      return send(res, 403, { error: dept === 'all'
+        ? 'Chấm công toàn công ty chỉ Admin xem được.'
+        : 'Chỉ quản lí/giám sát đúng bộ phận mình mới xem bảng chấm công hôm nay được.' });
     const tk = todayKey();
     const pNow = nowParts();
     const nowMin = Number(pNow.hour) * 60 + Number(pNow.minute);
@@ -605,6 +613,86 @@ async function hcnsApiAttWorkingNowGetHandler(deps, ctx) {
         completed: rows.filter(r => r.status === 'completed').length,
         missingIn: rows.filter(r => r.status === 'missing_in').length,
         openFlags: rows.reduce((n, r) => n + (r.openFlags || 0), 0)
+      }
+    });
+  }
+
+
+async function hcnsApiAttAdminHistoryGetHandler(deps, ctx) {
+  const { req, res, url, user, method, path: p } = ctx;
+  const { attEvidence, attFlags, attModeOf, attPenaltyMin, attendanceList, hmToMin, isAdmin, parseDateKey, send, state, todayKey } = deps;
+    /* June 27/12/2026: lịch sử chấm công từng nhân viên toàn công
+       ty chỉ Admin tra được. Một nhân viên + một tháng mỗi lượt,
+       tối đa 31 dòng, không kéo toàn bộ lịch sử. */
+    if (!isAdmin(user))
+      return send(res, 403, { error: 'Lịch sử chấm công toàn công ty chỉ Admin xem được.' });
+    const name = String(url.searchParams.get('name') || '').trim();
+    const qDept = String(url.searchParams.get('dept') || '').trim();
+    const tk = todayKey();
+    const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(url.searchParams.get('month') || '')
+      ? url.searchParams.get('month') : tk.slice(0, 7);
+    if (!name) return send(res, 400, { error: 'Hãy chọn nhân viên để tra lịch sử chấm công.' });
+    const target = (state.staff || []).find(s => s.name === name
+      && (!qDept || s.dept === qDept));
+    if (!target) return send(res, 404, { error: 'Không tìm thấy nhân viên này.' });
+    if (['admin', 'giamdoc', 'ship'].includes(target.dept))
+      return send(res, 400, { error: 'Tài khoản này không chấm công vào/ra ca.' });
+    const hmOf = v => {
+      const m = String(v || '').match(/(\d{1,2}):(\d{2})/);
+      return m ? `${m[1].padStart(2, '0')}:${m[2]}` : '';
+    };
+    const flagsByDate = new Map();
+    for (const f of attFlags()) {
+      if (!f || f.name !== name || f.status === 'cancelled'
+          || !String(f.date || '').startsWith(month)) continue;
+      if (!flagsByDate.has(f.date)) flagsByDate.set(f.date, []);
+      flagsByDate.get(f.date).push(f);
+    }
+    const evByDate = new Map();
+    for (const e of attEvidence()) {
+      if (!e || e.name !== name || e.deletedAt
+          || !String(e.date || '').startsWith(month)) continue;
+      if (!evByDate.has(e.date)) evByDate.set(e.date, []);
+      evByDate.get(e.date).push(e);
+    }
+    const rows = attendanceList()
+      .filter(r => r && r.name === name && parseDateKey(r.date)
+        && String(parseDateKey(r.date)).startsWith(month))
+      .map(r => {
+        const date = parseDateKey(r.date);
+        const inHm = hmOf(r.in), outHm = hmOf(r.out);
+        const rawMin = inHm && outHm ? Math.max(0, hmToMin(outHm) - hmToMin(inHm)) : 0;
+        const workMin = rawMin ? Math.max(0, rawMin - attPenaltyMin(name, date, rawMin)) : 0;
+        const modeInfo = attModeOf(name, date);
+        const flags = flagsByDate.get(date) || [];
+        const evs = (evByDate.get(date) || []).slice()
+          .sort((a, b) => String(a.hm || '').localeCompare(String(b.hm || '')));
+        const errLines = [];
+        if (!inHm && outHm) errLines.push('Có giờ ra nhưng thiếu giờ vào ca.');
+        if (inHm && !outHm && date < tk) errLines.push('Thiếu giờ ra ca.');
+        for (const e of evs) if (e.verdict === 'fail')
+          errLines.push(`Bằng chứng ${e.action === 'in' ? 'vào' : e.action === 'out' ? 'ra' : 'chấm'} ${e.hm || ''} không đạt: ${e.detail || ''}`.trim());
+        for (const f of flags)
+          errLines.push(`${f.label || f.type || 'Cờ chấm công'}${f.status === 'open' ? ' (Chờ xử lí)' : f.status === 'approved' ? ' (Đã duyệt)' : ''}: ${f.evidence || ''}`.trim());
+        for (const d of (Array.isArray(r.deletedPunches) ? r.deletedPunches : []))
+          errLines.push(`Admin đã xóa lượt ${d.action === 'in' ? 'vào' : 'ra'} ${d.hm || ''}${d.reason ? ': ' + d.reason : ''}`);
+        return {
+          date, mode: modeInfo.mode, in: inHm, out: outHm, workMin,
+          status: inHm && outHm ? 'Đã ra ca' : inHm ? (date === tk ? 'Đang làm' : 'Thiếu giờ ra') : outHm ? 'Thiếu giờ vào' : 'Chưa vào ca',
+          error: errLines.join('\n'), errLines,
+          evidence: evs.map(e => ({ action: e.action, hm: e.hm || '', verdict: e.verdict || '', detail: e.detail || '', deviceLabel: e.deviceLabel || '', deviceStatus: e.deviceStatus || '' }))
+        };
+      })
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+      .slice(0, 31);
+    return send(res, 200, {
+      employee: { name: target.name, dept: target.dept, boPhan: target.boPhan || '', role: target.role || '' },
+      month, rows,
+      totals: {
+        days: rows.filter(r => r.in || r.out).length,
+        completed: rows.filter(r => r.in && r.out).length,
+        workMin: rows.reduce((n, r) => n + (r.workMin || 0), 0),
+        errorDays: rows.filter(r => r.error).length
       }
     });
   }
@@ -731,14 +819,14 @@ async function hcnsApiAttLocPingPostHandler(deps, ctx) {
 
 async function hcnsApiAttBoardGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { LEGACY_BACKGROUND, WORK_SCHEDULE_DEPTS, attAutoRecordRestModes, attCfg, attCompanyReady, attEvidence, attExpirePendingModes, attFlags, attLocSummary, attLocSweepChecks, attMakeups, attModeActive, attModeOf, attModes, attOnlineDaysInMonth, attPenaltyMin, attSaveList, attShiftFor, attSweep, attendanceList, canSeeAllWorkU, canSuperviseWorkDeptU, defaultWorkDeptU, deviceExemptDept, deviceExtras, ensureDevicePolicyMigration, hmToMin, isAdmin, parseScheduleRegs, saleScheduleList, send, state, todayKey, workDeptLabel, workStaffList } = deps;
+  const { LEGACY_BACKGROUND, WORK_SCHEDULE_DEPTS, attAutoRecordRestModes, attCfg, attCompanyReady, attEvidence, attExpirePendingModes, attFlags, attLocSummary, attLocSweepChecks, attMakeups, attModeActive, attModeOf, attModes, attOnlineDaysInMonth, attPenaltyMin, attSaveList, attShiftFor, attSweep, attendanceList, canSeeAllWorkU, canSuperviseWorkDeptU, defaultWorkDeptU, deviceExemptDept, deviceExtras, ensureDevicePolicyMigration, hmToMin, isAdmin, parseScheduleRegs, saleScheduleList, send, state, todayKey, workDeptLabel, workDeptOfU, workStaffList } = deps;
 
     const qDept = String(url.searchParams.get('dept') || '').trim();
-    const dept = qDept || defaultWorkDeptU(user);
+    const dept = qDept || (isAdmin(user) ? 'all' : workDeptOfU(user));
     if (dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept))
       return send(res, 400, { error: 'Bộ phận không hợp lệ.' });
-    if (!canSuperviseWorkDeptU(user, dept))
-      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới xem bảng giám sát chấm công được.' });
+    if (!(isAdmin(user) || (dept !== 'all' && dept === workDeptOfU(user) && canSuperviseWorkDeptU(user, dept))))
+      return send(res, 403, { error: dept === 'all' ? 'Chấm công toàn công ty chỉ Admin xem được.' : 'Chỉ quản lí/giám sát đúng bộ phận mình mới xem bảng giám sát chấm công được.' });
     const boardStaff = workStaffList(dept);
     const boardNames = new Set(boardStaff.map(x => x.name));
     await ensureDevicePolicyMigration(true);
@@ -833,12 +921,13 @@ async function hcnsApiAttBoardGetHandler(deps, ctx) {
 
 async function hcnsApiAttReportGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { WORK_SCHEDULE_DEPTS, attAttitudeOf, attFlags, attModes, canSuperviseWorkDeptU, defaultWorkDeptU, saleErrorsAll, saleOtList, saleWorkTotals, send, todayKey, workDeptLabel, workStaffList } = deps;
+  const { WORK_SCHEDULE_DEPTS, attAttitudeOf, attFlags, attModes, canSuperviseWorkDeptU, defaultWorkDeptU, isAdmin, saleErrorsAll, saleOtList, saleWorkTotals, send, todayKey, workDeptLabel, workDeptOfU, workStaffList } = deps;
 
     const qDept = String(url.searchParams.get('dept') || '').trim();
-    const dept = qDept || defaultWorkDeptU(user);
-    if ((dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept)) || !canSuperviseWorkDeptU(user, dept))
-      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới xuất báo cáo chấm công được.' });
+    const dept = qDept || (isAdmin(user) ? 'all' : workDeptOfU(user));
+    if ((dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept))
+        || !(isAdmin(user) || (dept !== 'all' && dept === workDeptOfU(user) && canSuperviseWorkDeptU(user, dept))))
+      return send(res, 403, { error: dept === 'all' ? 'Chấm công toàn công ty chỉ Admin xem được.' : 'Chỉ quản lí/giám sát đúng bộ phận mình mới xuất báo cáo chấm công được.' });
     const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : todayKey().slice(0, 7);
     const totals = saleWorkTotals(month);
     const rows = workStaffList(dept).map(s => {
@@ -1427,12 +1516,13 @@ async function hcnsApiAttendancePostHandler(deps, ctx) {
 
 async function hcnsApiAttendanceReconGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { WORK_SCHEDULE_DEPTS, attendanceAll, canSuperviseWorkDeptU, daysInMonthOf, defaultWorkDeptU, hmToMin, parseScheduleRegs, saleScheduleList, send, todayKey, workDeptLabel, workStaffList } = deps;
+  const { WORK_SCHEDULE_DEPTS, attendanceAll, canSuperviseWorkDeptU, daysInMonthOf, defaultWorkDeptU, hmToMin, isAdmin, parseScheduleRegs, saleScheduleList, send, todayKey, workDeptLabel, workDeptOfU, workStaffList } = deps;
 
     const qDept = String(url.searchParams.get('dept') || '').trim();
-    const dept = qDept || defaultWorkDeptU(user);
-    if ((dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept)) || !canSuperviseWorkDeptU(user, dept))
-      return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới xem được đối chiếu báo danh.' });
+    const dept = qDept || (isAdmin(user) ? 'all' : workDeptOfU(user));
+    if ((dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept))
+        || !(isAdmin(user) || (dept !== 'all' && dept === workDeptOfU(user) && canSuperviseWorkDeptU(user, dept))))
+      return send(res, 403, { error: dept === 'all' ? 'Chấm công toàn công ty chỉ Admin xem được.' : 'Chỉ quản lí/giám sát đúng bộ phận mình mới xem được đối chiếu báo danh.' });
     const tk = todayKey();
     const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : tk.slice(0, 7);
     const regs = parseScheduleRegs(saleScheduleList());
@@ -3243,7 +3333,8 @@ function createHandlers(deps = {}) {
     Object.freeze({ ...ROUTES[33], handle: ctx => hcnsApiAttSweepPostHandler(deps, ctx) }),
     Object.freeze({ ...ROUTES[34], handle: ctx => hcnsApiAttendanceGetHandler(deps, ctx) }),
     Object.freeze({ ...ROUTES[35], handle: ctx => hcnsApiAttendancePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[36], handle: ctx => hcnsApiAttendanceReconGetHandler(deps, ctx) })
+    Object.freeze({ ...ROUTES[36], handle: ctx => hcnsApiAttendanceReconGetHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[37], handle: ctx => hcnsApiAttAdminHistoryGetHandler(deps, ctx) })
   ]);
 }
-module.exports = { LEGACY_ENDPOINTS, ROUTES, createHandlers, pinResetOptionsHandler, hcnsApiPinResetRequestPostHandler, hcnsApiHrmHandler, hcnsApiWorkScheduleGetHandler, hcnsApiWorkSchedulePostHandler, hcnsApiAttMineGetHandler, hcnsApiAttStaffShiftsGetHandler, hcnsApiAttStaffShiftsPostHandler, hcnsApiAttModePostHandler, hcnsApiAttModeDecidePostHandler, hcnsApiAttModeCleanupPendingPostHandler, hcnsApiAttAdminModePostHandler, hcnsApiAttAdminEditPunchPostHandler, hcnsApiAttAdminDeletePunchPostHandler, hcnsApiAttWorkingNowGetHandler, hcnsApiAttLocStatusGetHandler, hcnsApiAttLocCheckNowPostHandler, hcnsApiAttLocPingPostHandler, hcnsApiAttBoardGetHandler, hcnsApiAttReportGetHandler, hcnsApiAttFlagExplainPostHandler, hcnsApiAttFlagSeenPostHandler, hcnsApiAttFlagDecidePostHandler, hcnsApiAttMakeupPostHandler, hcnsApiAttMakeupDecidePostHandler, hcnsApiAttAttitudeGetHandler, hcnsApiAttAttitudePostHandler, hcnsApiAttDevicesRegisterPostHandler, hcnsApiAttDevicesGetHandler, hcnsApiAttDevicesDecidePostHandler, hcnsApiSettingsAttendanceCapturePostHandler, hcnsApiSettingsAttendanceConfirmIpPostHandler, hcnsApiSettingsAttendancePostHandler, hcnsApiAttSweepPostHandler, hcnsApiAttendanceGetHandler, hcnsApiAttendancePostHandler, hcnsApiAttendanceReconGetHandler , hrmHandle, hrmHandleInner106 , handleSchedulePolicy };
+module.exports = { LEGACY_ENDPOINTS, ROUTES, createHandlers, pinResetOptionsHandler, hcnsApiPinResetRequestPostHandler, hcnsApiHrmHandler, hcnsApiWorkScheduleGetHandler, hcnsApiWorkSchedulePostHandler, hcnsApiAttMineGetHandler, hcnsApiAttStaffShiftsGetHandler, hcnsApiAttStaffShiftsPostHandler, hcnsApiAttModePostHandler, hcnsApiAttModeDecidePostHandler, hcnsApiAttModeCleanupPendingPostHandler, hcnsApiAttAdminModePostHandler, hcnsApiAttAdminEditPunchPostHandler, hcnsApiAttAdminDeletePunchPostHandler, hcnsApiAttWorkingNowGetHandler, hcnsApiAttLocStatusGetHandler, hcnsApiAttLocCheckNowPostHandler, hcnsApiAttLocPingPostHandler, hcnsApiAttBoardGetHandler, hcnsApiAttReportGetHandler, hcnsApiAttFlagExplainPostHandler, hcnsApiAttFlagSeenPostHandler, hcnsApiAttFlagDecidePostHandler, hcnsApiAttMakeupPostHandler, hcnsApiAttMakeupDecidePostHandler, hcnsApiAttAttitudeGetHandler, hcnsApiAttAttitudePostHandler, hcnsApiAttDevicesRegisterPostHandler, hcnsApiAttDevicesGetHandler, hcnsApiAttDevicesDecidePostHandler, hcnsApiSettingsAttendanceCapturePostHandler, hcnsApiSettingsAttendanceConfirmIpPostHandler, hcnsApiSettingsAttendancePostHandler, hcnsApiAttSweepPostHandler, hcnsApiAttendanceGetHandler, hcnsApiAttendancePostHandler, hcnsApiAttendanceReconGetHandler, hcnsApiAttAdminHistoryGetHandler , hrmHandle, hrmHandleInner106 , handleSchedulePolicy };

@@ -26605,9 +26605,12 @@ async function adminRevFlows(tk) {
      vị trí/thiết bị và cờ lỗi/gian lận hôm nay để quản lí đối chiếu.
      Endpoint giữ tên working-now để client cũ không vỡ. */
   if (p === '/api/att/working-now' && method === 'GET') {
-    return hcnsHandlers.hcnsApiAttWorkingNowGetHandler({ WORK_SCHEDULE_DEPTS, attCfg, attEvidence, attFlags, attLocSummary, attModeOf, attPenaltyMin, attShiftFor, attendanceList, canSuperviseWorkDeptU, defaultWorkDeptU, hmToMin, isAdminLikeU, nowParts, parseDateKey, parseScheduleRegs, saleScheduleList, send, todayKey, workStaffList }, { req, res, url, user, method, path: p });
+    return hcnsHandlers.hcnsApiAttWorkingNowGetHandler({ WORK_SCHEDULE_DEPTS, attCfg, attEvidence, attFlags, attLocSummary, attModeOf, attPenaltyMin, attShiftFor, attendanceList, canSuperviseWorkDeptU, defaultWorkDeptU, hmToMin, isAdmin, isAdminLikeU, nowParts, parseDateKey, parseScheduleRegs, saleScheduleList, send, todayKey, workDeptOfU, workStaffList }, { req, res, url, user, method, path: p });
   }
   /* v3.23: ghi vị trí trong ca online + xác nhận kiểm tra ngẫu nhiên. */
+  if (p === '/api/att/admin/history' && method === 'GET') {
+    return hcnsHandlers.hcnsApiAttAdminHistoryGetHandler({ attEvidence, attFlags, attModeOf, attPenaltyMin, attendanceList, hmToMin, isAdmin, parseDateKey, send, state, todayKey }, { req, res, url, user, method, path: p });
+  }
   if (p === '/api/att/loc-status' && method === 'GET') {
     return hcnsHandlers.hcnsApiAttLocStatusGetHandler({ attLocStatusFor, attLocSweepChecks, send }, { req, res, url, user, method, path: p });
   }
@@ -26622,10 +26625,10 @@ async function adminRevFlows(tk) {
     return hcnsHandlers.hcnsApiAttLocPingPostHandler({ addDaysKey, attCfg, attCreateFlag, attDeviceStatus, attHaversineM, attLocCfg, attLocChecks, attLocPoints, attLocSession, attLocStatusFor, attSaveList, attUid, enforceDevicePolicy, isSaleWorkerU, nowFull, nowParts, readBody, send, todayKey, trustedClientIp }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/board' && method === 'GET') {
-    return hcnsHandlers.hcnsApiAttBoardGetHandler({ LEGACY_BACKGROUND, WORK_SCHEDULE_DEPTS, attAutoRecordRestModes, attCfg, attCompanyReady, attEvidence, attExpirePendingModes, attFlags, attLocSummary, attLocSweepChecks, attMakeups, attModeActive, attModeOf, attModes, attOnlineDaysInMonth, attPenaltyMin, attSaveList, attShiftFor, attSweep, attendanceList, canSeeAllWorkU, canSuperviseWorkDeptU, defaultWorkDeptU, deviceExemptDept, deviceExtras, ensureDevicePolicyMigration, hmToMin, isAdmin, parseScheduleRegs, saleScheduleList, send, state, todayKey, workDeptLabel, workStaffList }, { req, res, url, user, method, path: p });
+    return hcnsHandlers.hcnsApiAttBoardGetHandler({ LEGACY_BACKGROUND, WORK_SCHEDULE_DEPTS, attAutoRecordRestModes, attCfg, attCompanyReady, attEvidence, attExpirePendingModes, attFlags, attLocSummary, attLocSweepChecks, attMakeups, attModeActive, attModeOf, attModes, attOnlineDaysInMonth, attPenaltyMin, attSaveList, attShiftFor, attSweep, attendanceList, canSeeAllWorkU, canSuperviseWorkDeptU, defaultWorkDeptU, deviceExemptDept, deviceExtras, ensureDevicePolicyMigration, hmToMin, isAdmin, parseScheduleRegs, saleScheduleList, send, state, todayKey, workDeptLabel, workDeptOfU, workStaffList }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/report' && method === 'GET') {
-    return hcnsHandlers.hcnsApiAttReportGetHandler({ WORK_SCHEDULE_DEPTS, attAttitudeOf, attFlags, attModes, canSuperviseWorkDeptU, defaultWorkDeptU, saleErrorsAll, saleOtList, saleWorkTotals, send, todayKey, workDeptLabel, workStaffList }, { req, res, url, user, method, path: p });
+    return hcnsHandlers.hcnsApiAttReportGetHandler({ WORK_SCHEDULE_DEPTS, attAttitudeOf, attFlags, attModes, canSuperviseWorkDeptU, defaultWorkDeptU, isAdmin, saleErrorsAll, saleOtList, saleWorkTotals, send, todayKey, workDeptLabel, workDeptOfU, workStaffList }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/att/flag/explain' && method === 'POST') {
     return hcnsHandlers.hcnsApiAttFlagExplainPostHandler({ attFlagPubForStaff, attFlags, attFmtD, attIsManager, attManagerNames, attNotify, attSaveList, audit, nowFull, readBody, send }, { req, res, url, user, method, path: p });
@@ -26684,7 +26687,7 @@ async function adminRevFlows(tk) {
      ca" (có vào, không có ra). Ca không đăng ký = "Ca chuẩn". Ngày tương
      lai trong tháng hiện tại không đưa vào bảng. */
   if (p === '/api/attendance/recon' && method === 'GET') {
-    return hcnsHandlers.hcnsApiAttendanceReconGetHandler({ WORK_SCHEDULE_DEPTS, attendanceAll, canSuperviseWorkDeptU, daysInMonthOf, defaultWorkDeptU, hmToMin, parseScheduleRegs, saleScheduleList, send, todayKey, workDeptLabel, workStaffList }, { req, res, url, user, method, path: p });
+    return hcnsHandlers.hcnsApiAttendanceReconGetHandler({ WORK_SCHEDULE_DEPTS, attendanceAll, canSuperviseWorkDeptU, daysInMonthOf, defaultWorkDeptU, hmToMin, isAdmin, parseScheduleRegs, saleScheduleList, send, todayKey, workDeptLabel, workDeptOfU, workStaffList }, { req, res, url, user, method, path: p });
   }
 
   /* ---- Sale ---- */
