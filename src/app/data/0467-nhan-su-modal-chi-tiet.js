@@ -1,5 +1,5 @@
 "use strict";
-/* v4.271226.93 (June 27/12/2026): bảng Nhân sự đúng cột Mã nhân
+/* v4.271226.95 (June 27/12/2026): bảng Nhân sự đúng cột Mã nhân
    viên/Họ và tên/Ngày sinh/Địa chỉ/Bộ phận/Ngày vào làm; thao tác
    PIN/Key POS/Sửa/Xóa/Nhắc. Bấm nhân viên hoặc Sửa mở centered
    modal chi tiết đầy đủ; Cập nhật thông tin mới mở form sửa cũ,
@@ -65,8 +65,11 @@
     var id=typeof hrId==="function"?hrId(p):(p.dept+"|"+p.name);
     var body='<div class="vt-staff-detail">'
       +rowsOf(p).map(function(r){
-        return '<div class="d-row"><span>'+esc(r[0])
-          +'</span><b>'+esc(r[1]==null?"—":r[1])+'</b></div>';
+        var wide=/^(Địa chỉ|Hồ sơ|Người sửa gần nhất)$/.test(r[0])
+          ||String(r[1]==null?"":r[1]).length>72;
+        return '<div class="d-row'+(wide?" is-wide":"")+'"><span>'
+          +esc(r[0])+'</span><b>'+esc(r[1]==null?"—":r[1])
+          +'</b></div>';
       }).join("")+'</div>'
       +'<div class="row-actions vt-staff-detail-actions">'
       +(canEdit()

@@ -1773,6 +1773,16 @@ function hrOpenEditStaff(arg){
     ["baseSalary","Lương cơ bản (đ/tháng)","number",
       String(wcBaseSalary(p)||""),
       "Bảng lương tự lấy · kỳ chưa chốt cập nhật ngay"],
+    ["contractType","Loại hợp đồng","select",
+      HR_CONTRACT_TYPES,
+      HR_CONTRACT_TYPES.indexOf(p.contractType)>=0
+        ?p.contractType:"Chưa có hợp đồng"],
+    ["contractEnd","Ngày hết hạn hợp đồng","date",
+      hrIsoOf(p.contractEnd)||"",""],
+    ["docOther","Mục hồ sơ thiếu khác (nếu có)","text",
+      p.docExtra||"","Ví dụ: bản sao bằng cấp"],
+    ["docDue","Hạn bổ sung hồ sơ (nếu thiếu)","date",
+      hrIsoOf(p.docDue)||"",""],
     ["note","Lý do sửa (ghi vết)","textarea","",
       "Ví dụ: chuyển bộ phận theo quyết định…"]
   ];
@@ -1781,7 +1791,9 @@ function hrOpenEditStaff(arg){
     +" · chỉ bắt buộc Họ và tên, SĐT, Địa chỉ"
     +" · sửa xong hiện ngay ở các màn liên quan",
     '<div class="vt-staff-form-grid">'
-      +fields.map(fieldHTML).join("")+'</div>',
+      +fields.slice(0,-1).map(fieldHTML).join("")
+      +hrDocChecksHTML(p)
+      +fields.slice(-1).map(fieldHTML).join("")+'</div>',
     "Cập nhật",function(){
       var v=readForm(fields);
       if(!v){ toast("err",
@@ -1803,6 +1815,8 @@ function hrOpenEditStaff(arg){
       var oldStatus=hrEmploymentStatus(p);
       var oldForm=wcWorkForm(p), oldTime=wcWorkTime(p);
       var oldBase=wcBaseSalary(p);
+      var oldContract=[p.contractType||"",p.contractEnd||"",
+        p.doc||"",p.docDue||""].join("|");
       var oldProfile=[p.phone,p.dob,p.address,p.gmail,
         p.joined].join("|");
       if(state.ktRoster.some(function(x){
@@ -1830,6 +1844,21 @@ function hrOpenEditStaff(arg){
         ?"Nghỉ việc":"Đang làm";
       p.workTime=(v.workTime||"").trim();
       p.baseSalary=newBase;
+      /* Bổ sung mọi trường đang hiện ở chi tiết ngay trong form
+         sửa; hợp đồng/hồ sơ/hạn bổ sung đều không bắt buộc. */
+      var dc=hrDocRead();
+      var docExtra=(v.docOther||"").trim()
+        .replace(/^Thiếu\s+/i,"");
+      var docMissing=dc.missing.map(hrDocLow)
+        .concat(docExtra?[docExtra]:[]);
+      p.contractType=v.contractType||"Chưa có hợp đồng";
+      p.contractEnd=v.contractEnd?hrFromIso(v.contractEnd):"—";
+      p.docItems=dc.items;
+      p.docExtra=docExtra;
+      p.doc=docMissing.length
+        ?"Thiếu "+docMissing.join(", "):"Đủ hồ sơ";
+      p.docDue=docMissing.length&&v.docDue
+        ?hrFromIso(v.docDue):"";
       state.workForms=state.workForms||{};
       state.workForms[newName]=v.workForm;
       /* Bảng/chi tiết/menu liên quan dùng nhiều danh sách gương:
@@ -1920,6 +1949,11 @@ function hrOpenEditStaff(arg){
       if(wcWorkTime(p)!==oldTime)
         changes.push("thời gian làm việc "+oldTime+" → "
           +wcWorkTime(p));
+      if([p.contractType||"",p.contractEnd||"",p.doc||"",
+          p.docDue||""].join("|")!==oldContract)
+        changes.push("hợp đồng/hồ sơ "+p.contractType
+          +" · hết hạn "+p.contractEnd+" · "+p.doc
+          +(p.docDue?" · hạn bổ sung "+p.docDue:""));
       if(newBase!==oldBase)
         changes.push("lương cơ bản "+fmtMoney(oldBase)
           +" → "+fmtMoney(newBase)

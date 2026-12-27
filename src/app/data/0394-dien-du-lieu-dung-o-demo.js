@@ -1732,6 +1732,8 @@
         var isEdit=/Sửa nhân sự/.test(String(label||kind||""));
         /* v64: tên/vai trò để trống khi sửa = giữ nguyên cũ,
            vẫn gửi staff-upsert để các trường khác lưu được. */
+        var currentPerson=(state.ktRoster||[]).filter(function(x){
+          return x.name===(f.name||f.__origName); })[0]||{};
         if(f.name||f.__origName)body={action:"staff-upsert",
           employeeCode:f.employeeCode||"",
           name:f.name||f.__origName,
@@ -1745,8 +1747,11 @@
           gmail:f.gmail||"",joined:f.joined||"",
           employmentStatus:f.employmentStatus||"",
           workForm:f.workForm||"",workTime:f.workTime||"",
-          contractType:f.contractType||"",contractEnd:f.contractEnd||"",
-          docDue:f.docDue||"",base:f.base||f.baseSalary||"",
+          contractType:f.contractType||currentPerson.contractType||"",
+          contractEnd:f.contractEnd||currentPerson.contractEnd||"",
+          doc:currentPerson.doc||f.doc||"",
+          docDue:f.docDue||currentPerson.docDue||"",
+          base:f.base||f.baseSalary||"",
           baseSalary:f.baseSalary||f.base||""};
       }
       /* Kết quả Ship + gán Vận đơn đã chạy đường thật POS/Neon
