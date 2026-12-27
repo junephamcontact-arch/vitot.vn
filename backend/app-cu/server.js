@@ -25980,6 +25980,24 @@ async function adminRevFlows(tk) {
         const items=(Array.isArray(o.items)?o.items:[]).map(it=>({name:String((it.variation_info&&it.variation_info.name)||it.name||'Sản phẩm'),qty:Number(it.quantity)||0}));
         rows.push({orderId:o.id,shipName:name,status:o.status,statusLabel:POS_STATUS_LABELS[Number(o.status)]||String(o.status_name||''),resultKey:kind==='success'?'success':kind==='cancel'?'cancelled':kind==='ret'?'returned':kind,cod:Number(o.cod)||0,partnerFee:Number(o.partner_fee)||0,shippingFee:Number(o.shipping_fee)||0,totalPrice:Number(o.total_price)||0,noteDate,resultAt:noteDate+(m[5]?'T'+m[5]+':00+07:00':'T00:00:00+07:00'),updatedAt:String(o.updated_at||''),insertedAt:String(o.inserted_at||''),customer:String(o.bill_full_name||sa.full_name||''),phone:posOrderPhone(o),address,items,partnerName:partner,sourceName:String(o.order_sources_name||'')});
       }
+      /* 27/12/2026 (June): chi tiết từng trạng thái Admin cần cả
+         đơn ghi chú quét/hủy giữ/vận đơn gán/hủy. Chỉ thêm dòng
+         chi tiết orders, KHÔNG cộng vào ships counters nên tổng
+         bảng từng Ship giữ nguyên tuyệt đối. */
+      if(!m){
+        const alt=note.match(/Ship:\s*([^\-\n]+)-[^\n]*(hủy giữ|đã quét)\s+(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}:\d{2}))?/)
+          ||note.match(/^\s*([^\-\n]+)-[^\n]*(vận đơn gán|vận đơn hủy)\s+(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}:\d{2}))?/);
+        if(alt){
+          const altDate=alt[5]+'-'+alt[4]+'-'+alt[3];
+          if(altDate>=from&&altDate<=to){
+            const sa=(o.shipping_address&&typeof o.shipping_address==='object')?o.shipping_address:{};
+            const address=String(sa.full_address||sa.new_full_address||'').trim()||[sa.address,sa.commune_name,sa.district_name,sa.province_name].map(x=>String(x||'').trim()).filter(Boolean).join(', ');
+            const items=(Array.isArray(o.items)?o.items:[]).map(it=>({name:String((it.variation_info&&it.variation_info.name)||it.name||'Sản phẩm'),qty:Number(it.quantity)||0}));
+            const rk=/hủy/.test(alt[2])?'cancelHold':'holding';
+            rows.push({orderId:o.id,shipName:alt[1].trim(),status:o.status,statusLabel:POS_STATUS_LABELS[Number(o.status)]||String(o.status_name||''),resultKey:rk,cod:Number(o.cod)||0,partnerFee:Number(o.partner_fee)||0,shippingFee:Number(o.shipping_fee)||0,totalPrice:Number(o.total_price)||0,noteDate:altDate,resultAt:altDate+(alt[6]?'T'+alt[6]+':00+07:00':'T00:00:00+07:00'),updatedAt:String(o.updated_at||''),insertedAt:String(o.inserted_at||''),customer:String(o.bill_full_name||sa.full_name||''),phone:posOrderPhone(o),address,items,partnerName:partner,sourceName:String(o.order_sources_name||''),assignedBy:/vận đơn gán/.test(alt[2])?'Vận đơn':''});
+          }
+        }
+      }
       if(partner&&kind&&!m){
         partners[partner]=partners[partner]||{name:partner,success:0,cancel:0,ret:0,partial:0,cod:0,partnerFee:0};
         partners[partner][kind]++;if(kind==='success'){partners[partner].cod+=Number(o.cod)||0;partners[partner].partnerFee+=Number(o.partner_fee)||0;}

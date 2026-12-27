@@ -238,6 +238,7 @@
       var data=build(overview,stats,{rows:histRows},period);
       if(noteStats&&noteStats.rows){var hm={};noteStats.rows.forEach(function(x){hm[x.name]=Number(x.holding)||0;});
         data.rows.forEach(function(r){if(hm[r.name]){r.holding=Math.max(r.holding,hm[r.name]);r.total=r.received+r.cancel+r.ret+r.partial+r.sent+r.holding;}});}
+      data.noteOrders=(noteStats&&Array.isArray(noteStats.orders))?noteStats.orders:((prev&&prev.noteOrders)||[]);
       data._src=[overview,stats];
       if(force)Object.keys(detailCache).forEach(function(k){
         if(k.indexOf(period+"|")===0)delete detailCache[k];});
@@ -371,23 +372,71 @@
   var STATS_KIND={total:"all",received:"success",cod:"success",
     fee:"all",cancel:"cancel",ret:"return",partial:"partial"};
   function poolDetails(name,key,period){
-    if(key!=="holding"&&key!=="total")return[];
+    if(key!=="holding"&&key!=="total"&&key!=="sent")return[];
     return (typeof state!=="undefined"?(state.orders||[]):[])
       .filter(function(o){
         if(!o||canon(o.ship)!==name
           ||["dong","cho","sent"].indexOf(o.stage)<0)return false;
+        if(key==="sent"&&o.stage!=="sent")return false;
         var r=rangeOf(period||currentPeriod()),cd=bkkDateOf(o.claimedAt);
         return !!cd&&cd>=r.from&&cd<=r.to;
       })
       .map(function(o){return{code:String(o.code),
         shopId:Number(o.shopId)||0,holding:true,cust:o.cust||"",
         phone:o.phone||"",addr:o.addr||"",items:o.items||[],
-        note:o.note||"",result:"Đang giữ",claimedAt:o.claimedAt||"",
+        note:o.note||"",result:key==="sent"?"Đã gửi hàng":"Đang giữ",claimedAt:o.claimedAt||"",
         posStatusName:o.posStatusName||o.status||"",cod:num(o.cod),
         fee:num(o.fee),feeText:o.fee==null?"Chưa phát sinh"
           :(typeof fmtMoney==="function"?fmtMoney(num(o.fee))
             :String(o.fee)),owner:name,assignedBy:o.assigned_by_name||o.assignedBy||"",packedBy:"",
         sale:o.sale||""};});
+  }
+  /* 27/12/2026 (June): tổng từng Ship lấy từ ghi chú POS
+     (noteStats.rows) nhưng chi tiết trước đây bỏ noteStats.orders
+     nên Sơn tổng 16 mà panel 0 đơn. Nay chi tiết mọi ô dùng
+     đúng các đơn ghi chú POS đó: mã/khách/SĐT/địa chỉ/COD/phí/giờ. */
+  function noteDetails(name,key,period){
+    var list=((cache[period]&&cache[period].noteOrders)||[])
+      .filter(function(o){return canon(o.shipName)===name;});
+    var st=function(o){return Number(o.status);};
+    if(key==="total")list=list.filter(function(o){
+      return o.resultKey!=="cancelHold";});
+    if(key==="received"||key==="cod"||key==="fee")
+      list=list.filter(function(o){return st(o)===3||st(o)===16;});
+    else if(key==="cancel")list=list.filter(function(o){return st(o)===6;});
+    else if(key==="ret")list=list.filter(function(o){return st(o)===5;});
+    else if(key==="partial")list=list.filter(function(o){return st(o)===15;});
+    else if(key==="sent")list=list.filter(function(o){return st(o)===2;});
+    else if(key==="holding")list=list.filter(function(o){
+      return [8,9,2].indexOf(st(o))>=0&&o.resultKey!=="cancelHold";});
+    else if(key==="cancelHold")list=list.filter(function(o){
+      return o.resultKey==="cancelHold";});
+    var labels={received:"Đã nhận",cancel:"Hủy",ret:"Hoàn",
+      partial:"Hoàn 1 phần",sent:"Đã gửi hàng",
+      cancelHold:"Hủy giữ",holding:"Đang giữ",cod:"Đã nhận",
+      fee:"Đã nhận"};
+    return list.map(function(o){
+      var result=labels[key]||o.statusLabel||"";
+      if(key==="total"){
+        result=st(o)===3||st(o)===16?"Đã nhận":st(o)===6?"Hủy"
+          :st(o)===5?"Hoàn":st(o)===15?"Hoàn 1 phần"
+          :o.resultKey==="cancelHold"?"Hủy giữ"
+          :st(o)===2?"Đã gửi hàng":"Đang giữ";
+      }
+      return{code:String(o.orderId),shopId:0,
+        holding:[8,9,2].indexOf(st(o))>=0&&o.resultKey!=="cancelHold",
+        cust:o.customer||"",phone:o.phone||"",addr:o.address||"",
+        items:o.items||[],note:"",result:result,
+        cod:num(o.cod),fee:num(o.partnerFee),
+        feeText:typeof fmtMoney==="function"
+          ?fmtMoney(num(o.partnerFee)):String(o.partnerFee||0),
+        owner:name,assignedBy:o.assignedBy||"",packedBy:"",
+        claimMethod:"",claimedAt:o.resultAt||"",
+        confirmedAt:(st(o)===3||st(o)===16)?(o.resultAt||""):"",
+        unclaimedAt:o.resultKey==="cancelHold"?(o.resultAt||""):"",
+        endedAt:"",posStatusName:o.statusLabel||"",
+        statusLabel:o.statusLabel||"",sale:""};
+    });
   }
   function fallbackDetails(name,key,period){
     var hist=((cache[period]&&cache[period].history)||[])
@@ -404,8 +453,9 @@
     else if(key==="cod")list=hist.filter(function(o){
       return outcomeOf(o)==="received";});
     else list=hist.filter(function(o){return outcomeOf(o)===key;});
-    return mergeDetails(list.map(function(o){
-      return detailOf(o,name);}),poolDetails(name,key,period));
+    return mergeDetails(noteDetails(name,key,period),
+      list.map(function(o){return detailOf(o,name);}),
+      poolDetails(name,key,period));
   }
   function mergeDetails(){
     var seen={},out=[];
@@ -491,8 +541,9 @@
         fetchStatsDetails(period,name,key)
       ]);
     }).then(function(all){
-      var orders=mergeDetails(all[0],all[1],
-        poolDetails(name,key,period),fallbackDetails(name,key,period));
+      var orders=mergeDetails(noteDetails(name,key,period),
+        all[0],all[1],poolDetails(name,key,period),
+        fallbackDetails(name,key,period));
       /* fee: chỉ đơn cấu thành phí; stats all gồm cả hủy phí 0,
          loại hủy/hủy giữ khỏi chi tiết phí như backend. */
       if(key==="fee")orders=orders.filter(function(o){
