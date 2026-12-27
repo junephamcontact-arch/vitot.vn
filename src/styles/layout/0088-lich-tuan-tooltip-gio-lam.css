@@ -14,3 +14,22 @@
 @media (max-width:767px){
   .ws-schedule .ws-week-table .wk-status{font-size:12px}
 }
+
+/* June 27/12/2026: panel lịch tuần mở tối đa theo viewport để đỡ cuộn.
+   Chỉ nới khung hiển thị; tooltip/sửa/auto giữ nguyên. */
+#content:has(.ws-schedule){max-width:none!important;width:100%;padding:10px 12px}
+.ws-schedule{width:100%;max-width:none;gap:6px}
+.ws-schedule>.panel{width:100%;max-width:none;padding:10px}
+.ws-schedule .panel-head{margin-bottom:6px}
+.ws-schedule .cal-legend,.ws-schedule .shift-legend{margin-bottom:4px!important}
+.ws-schedule .ws-week-scroll{width:100%;max-width:none;
+  max-height:calc(100dvh - 218px);min-height:min(540px,calc(100dvh - 218px))}
+.ws-schedule table.ws-week-table{width:100%}
+.ws-schedule .ws-week-table tbody tr{height:48px}
+@media (max-width:767px){
+  #content:has(.ws-schedule){padding:6px}
+  .ws-schedule>.panel{padding:8px}
+  .ws-schedule .ws-week-scroll{max-height:calc(100dvh - 205px);
+    min-height:min(520px,calc(100dvh - 205px))}
+  .ws-schedule .ws-week-table tbody tr{height:46px}
+}
