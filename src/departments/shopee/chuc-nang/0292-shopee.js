@@ -145,13 +145,22 @@ function wsPeople(){
   });
   return out;
 }
-/* June chốt 11:21 18/12/2026: lịch nhân viên không thấy hàng
-   Giám đốc và Admin; chỉ Admin/Giám đốc xem toàn bộ. */
+/* June chốt 27/12/2026: mỗi bộ phận chỉ xem lịch chung của
+   bộ phận mình; Admin/HCNS/Giám đốc xem toàn công ty. */
+function wsCanSeeAllSchedule(){
+  var u=window.VITOT_AUTH_USER||{};
+  return isAdminLike()||state.dept==="hcns"||u.dept==="hcns"
+    ||u.admin===true||u.director===true;
+}
+function wsOwnDept(){
+  var u=window.VITOT_AUTH_USER||{};
+  return u.dept||state.dept;
+}
 function wsVisiblePeople(){
   var all=wsPeople();
-  if(isAdminLike()) return all;
-  return all.filter(function(p){
-    return p.dept!=="giamdoc"&&p.dept!=="admin"; });
+  if(wsCanSeeAllSchedule()) return all;
+  var own=wsOwnDept();
+  return all.filter(function(p){ return p.dept===own; });
 }
 function wsKey(p){ return p.dept+"|"+p.name; }
 function wsMe(){
@@ -366,18 +375,16 @@ function wsWeekPanel(){
   var dates=[0,1,2,3,4,5,6].map(function(i){
     return wsAddDays(monday,i); });
   var dow=["T2","T3","T4","T5","T6","T7","CN"];
-  var dept=state.wsDept||"all";
-  if(!isAdminLike()&&(dept==="giamdoc"||dept==="admin"))
-    dept="all";
+  var canAll=wsCanSeeAllSchedule();
+  var dept=canAll?(state.wsDept||"all"):wsOwnDept();
+  if(!canAll)state.wsDept=dept;
   var list=wsVisiblePeople().filter(function(p){
     return dept==="all"||p.dept===dept; });
-  var chipOrder=isAdminLike()?COMMON_ORDER
-    :COMMON_ORDER.filter(function(k){
-        return k!=="giamdoc"&&k!=="admin"; });
+  var chipOrder=canAll?COMMON_ORDER:[dept];
   var chips='<div class="filter-row" role="group" '
     +'aria-label="Lọc lịch theo bộ phận">'
-    +[["all","Tất cả"]].concat(chipOrder.map(function(k){
-        return [k,WS_DEPT_LBL[k]]; }))
+    +(canAll?[["all","Tất cả"]]:[]).concat(chipOrder.map(function(k){
+        return [k,WS_DEPT_LBL[k]||k]; }))
       .map(function(f){
         return '<button type="button" class="fchip" '
           +'data-act="ws-dept" data-arg="'+f[0]

@@ -12145,11 +12145,11 @@ const saleDeptStaffList = () => state.staff.filter(s => s.active && s.dept === '
    Quyền: nhân viên xem lịch chung + đăng ký/chấm cho chính mình trong
    ĐÚNG bộ phận mình; quản lí/giám sát bộ phận giám sát + đăng ký hộ
    đúng bộ phận mình (Giám sát Sale giữ nguyên phạm vi Sale, kể cả khi
-   hồ sơ thuộc bộ phận tùy chỉnh 'other'); Admin/Giám đốc xem tất cả. */
+   hồ sơ thuộc bộ phận tùy chỉnh 'other'); Admin/HCNS/Giám đốc xem tất cả (June 27/12/2026). */
 const WORK_SCHEDULE_DEPTS = ['sale', 'kho', 'vandon', 'ship', 'thungan', 'ketoan', 'hcns', 'quantri', 'ketoanth', 'ketoannb', 'ketoan-th', 'ketoan-nb', 'mkt', 'shopee', 'other']; /* v196; v2.221226.52 thêm mã bộ phận biến thể/tùy chỉnh để bảng chấm công toàn bộ của Admin/HCNS không lọc mất người */
 const workDeptLabel = k => k === 'all' ? 'Tất cả bộ phận' : (deptByKey(k).boPhan || k);
 const isDeptManagerU = u => !!(u && /giám sát|quản l[íy]|trưởng (nhóm|bộ phận|ca)|team lead/i.test((u.role || '') + ' ' + (u.boPhan || '')));
-const canSeeAllWorkU = u => !!(u && (isAdmin(u) || isDirector(u) || (u.dept === 'quantri' && /\badmin\b/i.test(String(u.role || '')))));
+const canSeeAllWorkU = u => !!(u && (isAdmin(u) || isDirector(u) || u.dept === 'hcns' || (u.dept === 'quantri' && /\badmin\b/i.test(String(u.role || '')))));
 function workDeptOfU(u) {
   if (!u) return '';
   if (WORK_SCHEDULE_DEPTS.includes(u.dept)) return u.dept;

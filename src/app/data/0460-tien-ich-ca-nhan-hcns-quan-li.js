@@ -56,18 +56,13 @@
   CUSTOM.commonAtt=personalAtt;
   CUSTOM.myAttendance=personalAtt;
 
-  /* ---------- Tiện ích chung: lịch của mình ---------- */
+  /* ---------- Tiện ích chung: lịch chung theo quyền ----------
+     June 27/12/2026: bộ phận thường thấy lịch chung đúng bộ
+     phận mình; Admin/HCNS/Giám đốc thấy toàn công ty và lọc
+     theo từng bộ phận. Đăng kí lịch cá nhân ở trên giữ nguyên. */
   function weekOwnPanel(){
-    if(typeof wsWeekPanel!=="function"
-        ||typeof wsVisiblePeople!=="function"
-        ||typeof wsMe!=="function")return "";
-    var orig=wsVisiblePeople, me=wsMe();
-    wsVisiblePeople=function(){
-      return orig().filter(function(p){
-        return p.name===me.name&&p.dept===me.dept; });
-    };
-    try{ return wsWeekPanel(); }
-    finally{ wsVisiblePeople=orig; }
+    if(typeof wsWeekPanel!=="function")return "";
+    return wsWeekPanel();
   }
   function personalSchedule(){
     var h="";
@@ -112,7 +107,7 @@
   function managementSchedule(){
     if(!canManageAll())
       return mgmtNote("Lịch toàn bộ nhân viên",
-        "Lịch toàn bộ chỉ HCNS và Admin xem. Lịch của bạn "
+        "Lịch toàn bộ chỉ Admin, HCNS và Giám đốc xem. Lịch của bạn "
         +"nằm ở Tiện ích chung.",
         "lich-lam-viec","Mở lịch của tôi");
     var h="";

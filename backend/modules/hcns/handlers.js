@@ -91,7 +91,7 @@ async function hcnsApiWorkScheduleGetHandler(deps, ctx) {
     if (dept !== 'all' && !WORK_SCHEDULE_DEPTS.includes(dept))
       return send(res, 400, { error: 'Bộ phận không hợp lệ.' });
     if (!canViewWorkDeptU(user, dept))
-      return send(res, 403, { error: 'Chỉ xem được lịch của bộ phận mình. Admin/Giám đốc mới xem được tất cả bộ phận.' });
+      return send(res, 403, { error: 'Chỉ xem được lịch của bộ phận mình. Admin/HCNS/Giám đốc mới xem được tất cả bộ phận.' });
     const cfg = attCfg();
     const staff = workStaffList(dept);
     const names = new Set(staff.map(x => x.name));
@@ -217,12 +217,18 @@ async function hcnsApiAttStaffShiftsGetHandler(deps, ctx) {
     const cfg = attCfg();
     const qDept = String(url.searchParams.get('dept') || '').trim();
     const dept = qDept || defaultWorkDeptU(user);
-    if ((dept === 'all' || WORK_SCHEDULE_DEPTS.includes(dept)) && canSuperviseWorkDeptU(user, dept)) {
+    /* June 27/12/2026: ca chuẩn phục vụ lịch chung đúng bộ phận
+       mình; Admin/HCNS/Giám đốc xem toàn công ty. Sửa ca chuẩn
+       vẫn chỉ Admin (canEdit/POST giữ nguyên). */
+    const ownDept = defaultWorkDeptU(user);
+    if ((dept === 'all' || WORK_SCHEDULE_DEPTS.includes(dept))
+        && (canSuperviseWorkDeptU(user, dept) || dept === ownDept)) {
       return send(res, 200, { canEdit: isAdminLikeU(user), dept,
         rows: workStaffList(dept).map(x => ({ ...attStaffShift(cfg, x.name), dept: x.dept, boPhan: x.boPhan || '', role: x.role || '' })) });
     }
-    if (qDept) return send(res, 403, { error: 'Chỉ quản lí/giám sát đúng bộ phận, Admin hoặc Giám đốc mới xem ca chuẩn cả đội được.' });
-    return send(res, 200, { canEdit: false, rows: [attStaffShift(cfg, user.name)] });
+    if (qDept) return send(res, 403, { error: 'Chỉ xem được ca chuẩn của bộ phận mình. Admin/HCNS/Giám đốc mới xem được tất cả bộ phận.' });
+    return send(res, 200, { canEdit: false, dept: ownDept,
+      rows: workStaffList(ownDept).map(x => ({ ...attStaffShift(cfg, x.name), dept: x.dept, boPhan: x.boPhan || '', role: x.role || '' })) });
   }
 
 async function hcnsApiAttStaffShiftsPostHandler(deps, ctx) {

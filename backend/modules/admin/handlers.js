@@ -3835,13 +3835,31 @@ async function handleData(deps, req, res, url) {
     hrDatasetSummary('hr.people', ds);
   }
   if (wanted.some(k => k.startsWith('hr.'))) mergeHrWorkflow(data, datasets, wanted);
-  /* Bộ phận thường chỉ thấy dòng chung của chính bộ phận mình. */
+  /* Bộ phận thường chỉ thấy dòng chung của chính bộ phận mình.
+     June 27/12/2026: lịch chung cũng chỉ đúng bộ phận mình;
+     Admin/HCNS/Giám đốc (hrAllowed) mới thấy toàn công ty. */
   if (!hrAllowed) {
     const mine = new Set([user.dept, user.deptLabel, user.boPhan, user.name, user.id]
       .map(x => hrNormKey(x)).filter(Boolean));
+    const deptTags = new Set([user.dept, user.deptLabel, user.boPhan]
+      .map(x => hrNormKey(x)).filter(Boolean));
+    const peopleRows = (datasets['hr.people'] && datasets['hr.people'].rows) || [];
+    const deptByName = new Map(peopleRows.map(r => [hrNormKey(r.name),
+      hrNormKey(r.dept || r.boPhan)]));
+    const inOwnDept = r => {
+      const tags = [r.dept, r.boPhan, r.group].map(x => hrNormKey(x)).filter(Boolean);
+      if (tags.length) return tags.some(t => deptTags.has(t));
+      const byName = deptByName.get(hrNormKey(r.name));
+      return !!byName && deptTags.has(byName);
+    };
+    const sched = datasets['hr.schedule'];
+    if (sched && Array.isArray(sched.rows)) {
+      sched.rows = sched.rows.filter(inOwnDept);
+      if (Array.isArray(sched.defaultModes))
+        sched.defaultModes = sched.defaultModes.filter(inOwnDept);
+      hrDatasetSummary('hr.schedule', sched);
+    }
     for (const k of HR_COMMON_KEYS) {
-      /* Lịch đăng kí hiện chung mọi bộ phận; chấm công/thông báo
-         vẫn chỉ chính mình/bộ phận mình. */
       if (k === 'hr.schedule') continue;
       const ds = datasets[k]; if (!ds || !Array.isArray(ds.rows)) continue;
       ds.rows = ds.rows.filter(r => {
