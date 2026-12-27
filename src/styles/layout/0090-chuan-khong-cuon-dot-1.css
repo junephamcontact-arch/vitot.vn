@@ -1,10 +1,15 @@
-/* June 27/12/2026: bỏ chuẩn không cuộn đợt 1 (bảng nhân sự bị cắt).
-   Khôi phục cuộn như cũ toàn app, chỉ ẩn thanh cuộn hiển thị. */
-html,body{height:auto!important;overflow-x:clip!important;overflow-y:auto!important}
-.stage,.shell,.main{height:auto!important;min-height:0}
-.main{overflow:visible!important}
-#content{flex:none!important;min-height:0;overflow:visible!important;display:block!important}
-#content .screen,#content .page,#content .view{flex:none!important;min-height:0;overflow:visible!important}
+/* June 27/12/2026: khung app tràn đủ màn hình, nội dung cuộn trong #content.
+   Chuột/chạm/phím đều cuộn được; chỉ ẩn thanh cuộn hiển thị. */
+html,body{height:100dvh!important;max-height:100dvh!important;overflow:hidden!important}
+.stage{height:100dvh!important;min-height:0!important;padding:0!important;display:flex!important}
+.shell{flex:1 1 auto!important;height:100%!important;min-height:0!important;max-height:100dvh!important;overflow:hidden!important}
+.main{flex:1 1 auto!important;min-height:0!important;overflow:hidden!important}
+#content{flex:1 1 auto!important;min-height:0!important;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-width:none!important;-ms-overflow-style:none!important}
+#content:focus{outline:none}
+.sidebar{min-height:0!important}
+.sidebar .nav{min-height:0!important;overflow-y:auto!important}
+body.cfg-on .stage{padding:16px!important}
+body.cfg-on .shell{height:calc(100dvh - 32px)!important;max-height:calc(100dvh - 32px)!important}
 .vt-fit-scroll{overflow:visible!important}
 .vt-pager,.vt-sec-tabs,.vt-form-steps{display:none!important}
 .vt-sec-hidden{display:revert!important}
