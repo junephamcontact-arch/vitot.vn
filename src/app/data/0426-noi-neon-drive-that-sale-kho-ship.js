@@ -884,10 +884,12 @@
     if(wantWallet)walletAt=now;
     if(wantBill)billAt=now;
     if(wantWallet){walletFlight106=true;Promise.all([
-      api("/api/legacy/ship-pos/my-today?day=today").catch(function(){return null;}),
-      api("/api/legacy/ship-pos/my-today?day=yesterday").catch(function(){return null;}),
-      api("/api/legacy/ship-pos-note-stats?from="+yesterdayIso101()+"&to="+yesterdayIso101()).catch(function(){return null;}),
-      api("/api/legacy/ship-pos-note-stats?from="+todayIso()+"&to="+todayIso()).catch(function(){return null;})
+      /* GET phải truyền body=null: api() mặc định {} sẽ thành POST,
+         endpoint GET trả lỗi và Ví Hôm qua trống (v64). */
+      api("/api/legacy/ship-pos/my-today?day=today",null).catch(function(){return null;}),
+      api("/api/legacy/ship-pos/my-today?day=yesterday",null).catch(function(){return null;}),
+      api("/api/legacy/ship-pos-note-stats?from="+yesterdayIso101()+"&to="+yesterdayIso101(),null).catch(function(){return null;}),
+      api("/api/legacy/ship-pos-note-stats?from="+todayIso()+"&to="+todayIso(),null).catch(function(){return null;})
     ]).then(function(parts){
       var serverDone={},serverList=[];
       /* Ví Ship = cùng nguồn ghi chú POS như bảng từng Ship Admin:
@@ -899,7 +901,7 @@
         if(!note||!Array.isArray(note.orders))return;
         parts[idx]=parts[idx]||{rows:[]};
         var byCode={};(parts[idx].rows||[]).forEach(function(r){byCode[String(r.orderId)]=r;});
-        note.orders.filter(function(r){return r.shipName===(u.name||"")&&r.resultKey;}).forEach(function(r){
+        note.orders.filter(function(r){return r.resultKey;}) /* backend đã lọc riêng Ship; không lọc lại tên tuyệt đối */.forEach(function(r){
           var row={orderId:r.orderId,customer:r.customer,phone:r.phone||"",address:r.address||"",
             items:r.items||[],totalPrice:r.totalPrice,cod:r.cod,partnerFee:r.partnerFee,
             shippingFee:r.shippingFee,resultKey:r.resultKey,resultAt:r.resultAt||r.noteDate,

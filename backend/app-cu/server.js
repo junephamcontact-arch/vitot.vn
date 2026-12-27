@@ -25960,7 +25960,7 @@ async function adminRevFlows(tk) {
     global.__vtNoteStatsCache=global.__vtNoteStatsCache||{};
     const ck=from+'|'+to,hit=global.__vtNoteStatsCache[ck];
     const ownOnly=user.dept==='ship'&&!isAdmin(user)&&!isDirector(user);
-    const scoped=data=>ownOnly?{...data,rows:(data.rows||[]).filter(x=>String(x.name||'').trim()===String(user.name||'').trim()),partners:[],orders:(data.orders||[]).filter(x=>String(x.shipName||'').trim()===String(user.name||'').trim())}:data;
+    const normShipName=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();const ownName=normShipName(user.name);const scoped=data=>ownOnly?{...data,rows:(data.rows||[]).filter(x=>normShipName(x.name)===ownName),partners:[],orders:(data.orders||[]).filter(x=>normShipName(x.shipName)===ownName)}:data;
     if(hit&&Date.now()-hit.at<300000)return send(res,200,scoped(hit.data));
     const cfg=posSyncCfg(); if(!cfg.apiKey)return send(res,503,{error:'Chưa cấu hình POS'});
     const dates=[];let d=from;const scanTo=addDaysKey(to,3);while(d<=scanTo&&dates.length<34){dates.push(d);d=addDaysKey(d,1);}
