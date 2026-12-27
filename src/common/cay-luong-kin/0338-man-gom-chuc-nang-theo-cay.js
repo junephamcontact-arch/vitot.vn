@@ -262,7 +262,8 @@ handleAct=function(kind,arg,label,el){
       ["detail","Nội dung","textarea","",
         "Nội dung đề xuất",1]];
     openModal("Tạo đề xuất","",
-      fields.map(fieldHTML).join(""),"Gửi đề xuất",
+      '<div class="vt-staff-form-grid vt-proposal-form-grid">'
+      +fields.map(fieldHTML).join("")+'</div>',"Gửi đề xuất",
       function(){
         var v=readForm(fields);
         if(!v) return;

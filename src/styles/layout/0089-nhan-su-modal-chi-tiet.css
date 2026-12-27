@@ -89,3 +89,15 @@ body.mobile-mode .modal:has(.vt-staff-form-grid),
   .shell.mobile .modal:has(.vt-staff-form-grid){
     width:calc(100vw - 20px);max-height:calc(100dvh - 20px)}
 }
+
+/* June 27/12/2026: phiếu Tạo đề xuất dùng chuẩn form HCNS rộng;
+   PC tối đa 1180px/2 cột, Nội dung trải đủ chiều rộng, mobile 1 cột. */
+@media (min-width:900px){
+  .vt-proposal-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .vt-proposal-form-grid .field[data-field="detail"]{grid-column:1/-1}
+}
+@media (min-width:1280px){
+  .vt-proposal-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.vt-proposal-form-grid .field[data-field="detail"] textarea{
+  width:100%;min-height:180px;box-sizing:border-box;resize:vertical}
