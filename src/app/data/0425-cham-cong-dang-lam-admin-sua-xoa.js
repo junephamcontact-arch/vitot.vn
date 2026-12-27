@@ -6,7 +6,9 @@
    nào hôm nay thì không nằm trong bảng này.
    Admin có icon bút từng dòng để sửa giờ vào/ra hoặc xóa từng
    lượt; mọi sửa/xóa bắt lý do + xác nhận lần cuối, gọi backend
-   thật, backend ghi nhật ký + báo nhân viên + tính lại cờ. */
+   thật, backend ghi nhật ký + báo nhân viên + tính lại cờ.
+   June 27/12/2026: bấm nhân viên/Sale mở centered modal chi
+   tiết PC/Mobile, không mở panel inline dưới bảng. */
 (function(){
   var cache={key:"",at:0,rows:null,date:"",loading:false,errorAt:0};
   var pending=null;
@@ -231,7 +233,7 @@
     var workingCount=list.filter(function(x){return x.a.cat==="dang-lam";}).length;
     var completedCount=list.filter(function(x){return x.a.cat==="hoan-thanh";}).length;
     var rows=list.map(function(x){
-      var p=x.p,a=x.a,open=state.wsOpen===personKey(p);
+      var p=x.p,a=x.a;
       var wc=null;
       try{
         if(typeof wcCalc==="function"&&typeof WS_TODAY!=="undefined")
@@ -242,9 +244,8 @@
       var acts=admin?[["Sửa chấm công của "+p.name,
         "att-admin-edit",personKey(p),"tinted","edit","icon"]]:[];
       return '<tr data-cat="dang-lam" data-ws-att="'
-        +esc(personKey(p))+'" tabindex="0" aria-expanded="'
-        +(open?'true':'false')+'" title="Bấm xem vị trí và lỗi chi tiết"'
-        +(open?' class="kt-open"':"")
+        +esc(personKey(p))+'" tabindex="0" aria-haspopup="dialog"'
+        +' title="Bấm xem vị trí và lỗi chi tiết"'
         +' data-search="'+esc(p.name+" "+deptLabelOf(p)+" "
           +(p.role||"")+" "+a.mode+" "+a.st+" "+errText)+'">'
         +dtNameCell("Nhân viên",p.name,
@@ -287,31 +288,76 @@
         listSearchHTML("Tìm theo tên tài khoản…")
         +dtPagedWrap(table,"Hôm nay chưa có lượt chấm công"))
       +'</div>';
-    var cur=list.filter(function(x){
-      return personKey(x.p)===state.wsOpen;
-    })[0];
-    if(cur){
-      var p=cur.p,a=cur.a;
-      h+=ktDetailPanel(p.name+" · "+deptLabelOf(p),a.st,[
-        ["Tên tài khoản",p.name],
-        ["Bộ phận",deptLabelOf(p)],
-        ["Chức vụ",p.role||"—"],
-        ["Hình thức hôm nay",a.mode],
-        ["Ca đăng kí",a.shiftLabel||"—"],
-        ["Vào ca",a.in||"—"],
-        ["Ra ca",a.out||"Chưa ra ca"],
-        ["Giờ làm",a.out?durationLabel(a.workMin!=null?a.workMin:a.elapsedMin)
-          :"Đang làm · "+durationLabel(a.elapsedMin)],
-        ["Trạng thái",a.st],
-        ["Vị trí",(a.locLines&&a.locLines.length
-          ?a.locLines.join("\n"):a.loc)||"—"],
-        ["Lỗi / cờ gian lận",a.err||a.flag||"Không có"]]);
-      if(admin)h+='<div class="row-actions" style="margin-top:10px">'
-        +actBtn(["Sửa chấm công của "+p.name,"att-admin-edit",
-          personKey(p),"primary","edit"],true)+'</div>';
-    }
     return h;
   }
+  function detailRows(p,a){
+    return [
+      ["Tên tài khoản",p.name],
+      ["Bộ phận",deptLabelOf(p)],
+      ["Chức vụ",p.role||"—"],
+      ["Hình thức hôm nay",a.mode],
+      ["Ca đăng kí",a.shiftLabel||"—"],
+      ["Vào ca",a.in||"—"],
+      ["Ra ca",a.out||"Chưa ra ca"],
+      ["Giờ làm",a.out?durationLabel(a.workMin!=null?a.workMin:a.elapsedMin)
+        :"Đang làm · "+durationLabel(a.elapsedMin)],
+      ["Trạng thái",a.st],
+      ["Vị trí",(a.locLines&&a.locLines.length
+        ?a.locLines.join("\n"):a.loc)||"—"],
+      ["Lỗi / cờ gian lận",a.err||a.flag||"Không có"]];
+  }
+  function clearDetailModalClass(){
+    var modal=document.querySelector(".modal");
+    if(modal)modal.classList.remove("vt-attendance-detail-modal");
+  }
+  function openDetail(key){
+    var cur=workingRows().filter(function(x){
+      return personKey(x.p)===key;
+    })[0];
+    if(!cur){
+      var found=findPerson(key);
+      if(found)cur={p:found,a:attendanceOf(found)};
+    }
+    if(!cur){ toast("err","Không tìm thấy nhân viên này"); return; }
+    var p=cur.p,a=cur.a;
+    var body='<div class="vt-attendance-detail">'
+      +detailRows(p,a).map(function(r){
+        var wide=/^(Vị trí|Lỗi \/ cờ gian lận)$/.test(r[0])
+          ||String(r[1]==null?"":r[1]).length>72;
+        return '<div class="d-row'+(wide?" is-wide":"")+'"><span>'
+          +esc(r[0])+'</span><b>'
+          +esc(r[1]==null?"—":r[1]).replace(/\n/g,"<br>")
+          +'</b></div>';
+      }).join("")+'</div>'
+      +(canAdmin()?'<div class="row-actions vt-attendance-detail-actions">'
+        +actBtn(["Sửa chấm công của "+p.name,"att-admin-edit",
+          personKey(p),"primary","edit"],true)+'</div>':"");
+    if(window.vitotModal&&window.vitotModal.detail)
+      window.vitotModal.detail(p.name+" · "+deptLabelOf(p),a.st,body);
+    else openModal(p.name+" · "+deptLabelOf(p),a.st,body,"",null);
+    var modal=document.querySelector(".modal");
+    if(modal)modal.classList.add("vt-attendance-detail-modal","wide");
+  }
+  window.vitotOpenAttendanceDetail=openDetail;
+  function detailRowOf(e){
+    if(!e.target||!e.target.closest)return null;
+    if(e.target.closest("button,a,input,select,textarea,label"))
+      return null;
+    return e.target.closest("[data-vt-working-att] tr[data-ws-att]");
+  }
+  document.addEventListener("click",function(e){
+    var tr=detailRowOf(e);if(!tr)return;
+    e.preventDefault();e.stopPropagation();
+    openDetail(tr.getAttribute("data-ws-att"));
+  },true);
+  document.addEventListener("keydown",function(e){
+    if(e.key!=="Enter"&&e.key!==" ")return;
+    var tr=e.target&&e.target.closest
+      ?e.target.closest("[data-vt-working-att] tr[data-ws-att]"):null;
+    if(!tr||e.target!==tr)return;
+    e.preventDefault();e.stopPropagation();
+    openDetail(tr.getAttribute("data-ws-att"));
+  },true);
 
   if(typeof wsAttPanel==="function"){
     wsAttPanel=function(){ return panelHTML("Chấm công hôm nay"); };
@@ -375,6 +421,7 @@
     return !v||/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
   }
   function openEdit(arg,preset){
+    clearDetailModalClass();
     if(!canAdmin()){
       toast("err","Chỉ Admin mới sửa/xóa lượt chấm công được");
       return;
@@ -434,6 +481,7 @@
       });
   }
   function openDelete(arg,action,reasonPreset){
+    clearDetailModalClass();
     if(!canAdmin()){
       toast("err","Chỉ Admin mới sửa/xóa lượt chấm công được");
       return;
@@ -476,6 +524,7 @@
       });
   }
   function openConfirm(){
+    clearDetailModalClass();
     if(!pending)return;
     var p=pending.person;
     var isEdit=pending.type==="edit";
