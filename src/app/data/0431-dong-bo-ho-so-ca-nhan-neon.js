@@ -126,8 +126,10 @@
     var body={name:val("profileName"),phone:val("profilePhone"),
       dob:val("profileDob"),gmail:val("profileGmail").toLowerCase(),
       address:val("profileAddress")};
-    if(body.name.length<2){toast("err","Nhập họ và tên");return;}
-    if(body.phone&&!/^(0|\+84)[35789]\d{8}$/
+    if(body.name.length<2||!body.phone||!body.address){
+      toast("err","Chưa đủ Họ và tên, SĐT và Địa chỉ bắt buộc");
+      return;}
+    if(!/^(0|\+84)[35789]\d{8}$/
         .test(body.phone.replace(/[\s.()-]/g,""))){
       toast("err","SĐT Việt Nam chưa đúng");return;}
     if(body.gmail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.gmail)){

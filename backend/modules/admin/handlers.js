@@ -2624,6 +2624,15 @@ async function adminApiStaffProfileHandler(deps, ctx) {
       if(next.gmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(next.gmail)) return send(res,400,{error:'Gmail chưa đúng dạng.'});
     }
     if(hasField('address')) next.address=clean(b.address,240);
+    /* v4.271226.94: chỉ Họ và tên, SĐT, Địa chỉ bắt buộc. */
+    const missingProfile=[
+      ['Họ và tên',next.name],['SĐT',next.phone],
+      ['Địa chỉ',next.address]
+    ].filter(([,value])=>!String(value||'').trim())
+      .map(([label])=>label);
+    if(missingProfile.length)
+      return send(res,400,{error:'Chưa đủ thông tin bắt buộc: '
+        +missingProfile.join(', ')+'.'});
     try{
       if(systemPgActive()){
         await dbEnsureSystemSchema();
@@ -2702,7 +2711,7 @@ async function adminApiStaffPostHandler(deps, ctx) {
       return send(res, 403, { error: 'Chỉ HCNS/Admin mới thêm/sửa nhân sự.' });
     const b = await readBody(req);
     const name = String(b.name || '').trim();
-    if (!name) return send(res, 400, { error: 'Chưa nhập họ tên.' });
+    if (!name) return send(res, 400, { error: 'Chưa nhập Họ và tên bắt buộc.' });
     const target = b.id ? state.staff.find(s => s.id === b.id) : null;
     /* v96: sửa nhân sự KHÔNG gửi pin (thiếu trường hoặc rỗng) = giữ
        nguyên PIN cũ (kể cả đang chờ PIN tạm); gửi pin mới = kiểm tra
@@ -2719,6 +2728,18 @@ async function adminApiStaffPostHandler(deps, ctx) {
     const phoneNorm = hasPhoneField ? normalizeStaffPhone(b.phone) : null;
     if (phoneNorm && !phoneNorm.ok) return send(res, 400, { error: phoneNorm.error });
     const phone = hasPhoneField ? phoneNorm.phone : String((target && target.phone) || '');
+    const hasAddressField = Object.prototype.hasOwnProperty.call(b, 'address');
+    const address = hasAddressField
+      ? String(b.address || '').trim().replace(/\s+/g, ' ').slice(0, 240)
+      : String((target && target.address) || '');
+    /* v4.271226.94: chỉ Họ và tên, SĐT, Địa chỉ bắt buộc khi
+       thêm/sửa nhân sự; trường còn lại bổ sung sau. */
+    const missingStaff=[['SĐT',phone],['Địa chỉ',address]]
+      .filter(([,value])=>!String(value||'').trim())
+      .map(([label])=>label);
+    if (missingStaff.length)
+      return send(res, 400, { error: 'Chưa đủ thông tin bắt buộc: '
+        + missingStaff.join(', ') + '.' });
     /* Gửi lại đúng PIN hiện tại (client cũ điền sẵn) = không đổi PIN,
        giữ nguyên chuỗi băm + phiên; PIN khác phải không trùng ai
        (verify băm) rồi mới băm lưu. */
@@ -2756,13 +2777,13 @@ async function adminApiStaffPostHandler(deps, ctx) {
       if (systemPgActive()) {
         await dbEnsureSystemSchema();
         if (target) {
-          await dbQuery('UPDATE staff SET full_name = $1, dept = $2, role = $3, pin = $4, status = $5, phone = $6 WHERE legacy_id = $7',
-            [rowVals[0], rowVals[1], rowVals[2], rowVals[3], rowVals[4], phone, target.id]);
+          await dbQuery('UPDATE staff SET full_name = $1, dept = $2, role = $3, pin = $4, status = $5, phone = $6, address = $7 WHERE legacy_id = $8',
+            [rowVals[0], rowVals[1], rowVals[2], rowVals[3], rowVals[4], phone, address, target.id]);
         } else {
           const mx = await dbQuery('SELECT COALESCE(MAX(row_no), 1) AS m FROM staff');
           const rowNo = (Number(mx.rows[0].m) || 1) + 1;
-          await dbQuery('INSERT INTO staff (row_no, legacy_id, full_name, dept, role, pin, status, phone) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
-            [rowNo, 'staff-r' + rowNo, rowVals[0], rowVals[1], rowVals[2], rowVals[3], rowVals[4], phone]);
+          await dbQuery('INSERT INTO staff (row_no, legacy_id, full_name, dept, role, pin, status, phone, address) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+            [rowNo, 'staff-r' + rowNo, rowVals[0], rowVals[1], rowVals[2], rowVals[3], rowVals[4], phone, address]);
         }
         await pgLoadStaff();
       } else {
@@ -2771,8 +2792,8 @@ async function adminApiStaffPostHandler(deps, ctx) {
         else await apiValuesAppend(connIds().hr, HR_TABS.staff, [rowVals], true);
         if (WRITABLE) await loadStaff();
         else { // dry-run / chưa ghi thật: cập nhật bộ nhớ
-          if (target) Object.assign(target, { name, boPhan: rowVals[1], dept: deptOfBoPhan(rowVals[1]).key, role: rowVals[2], pin: rowVals[3], status: rowVals[4], active: b.active !== false });
-          else state.staff.push({ id: 'staff-local-' + Date.now(), row: null, name, boPhan: rowVals[1], dept: deptOfBoPhan(rowVals[1]).key, role: rowVals[2], pin: rowVals[3], phone: '', status: 'Đang làm', active: true });
+          if (target) Object.assign(target, { name, boPhan: rowVals[1], dept: deptOfBoPhan(rowVals[1]).key, role: rowVals[2], pin: rowVals[3], status: rowVals[4], phone, address, active: b.active !== false });
+          else state.staff.push({ id: 'staff-local-' + Date.now(), row: null, name, boPhan: rowVals[1], dept: deptOfBoPhan(rowVals[1]).key, role: rowVals[2], pin: rowVals[3], phone, address, status: 'Đang làm', active: true });
         }
         /* .32: đường Sheet KHÔNG có cột SĐT (tab giữ 5 cột) → sau
            khi ghi/nạp lại, gán phone vào đúng object nhân sự trong
@@ -2781,7 +2802,7 @@ async function adminApiStaffPostHandler(deps, ctx) {
            bền ở cột staff.phone). */
         const savedStaff = target ? state.staff.find(s => s.id === target.id)
           : [...state.staff].reverse().find(s => s.name === name && s.boPhan === boPhan);
-        if (savedStaff) savedStaff.phone = phone;
+        if (savedStaff) { savedStaff.phone = phone; savedStaff.address = address; }
       }
       if (pinChanged) {
         /* Admin đặt PIN mới qua sửa nhân sự: PIN tạm cũ + cờ bắt đổi +
@@ -2799,6 +2820,7 @@ async function adminApiStaffPostHandler(deps, ctx) {
         id: savedStaffRow.id, name: savedStaffRow.name,
         boPhan: savedStaffRow.boPhan, dept: savedStaffRow.dept,
         role: savedStaffRow.role, phone: String(savedStaffRow.phone || ''),
+        address: String(savedStaffRow.address || address || ''),
         active: savedStaffRow.active,
         status: String(savedStaffRow.status || (savedStaffRow.active ? 'Đang làm' : 'Nghỉ việc')),
         pinStatus: staffPinStatus(savedStaffRow).pinStatus

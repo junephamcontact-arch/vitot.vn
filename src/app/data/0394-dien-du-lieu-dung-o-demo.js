@@ -1740,7 +1740,7 @@
           origName:f.__origName||(isEdit?src.origName||"":""),
           origDept:isEdit?(src.origDept||f.__origDept||""):"",
           origRole:isEdit?(src.origRole||f.__origRole||""):"",
-          dept:f.dept||"",role:f.role||f.__origRole||"",
+          dept:f.dept||"",role:f.role||"",
           phone:f.phone||"",dob:f.dob||"",address:f.address||"",
           gmail:f.gmail||"",joined:f.joined||"",
           employmentStatus:f.employmentStatus||"",

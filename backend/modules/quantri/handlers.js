@@ -801,8 +801,21 @@ async function handleWorkflow(deps, req,res,url) {
           put('pinStatus',hrStatusText(body.pinStatus,'Đã đặt','Chưa đặt'));
         if(hrBodyHas(body,['keyStatus']))
           put('keyStatus',hrStatusText(body.keyStatus,'Đã cài','Chưa cài'));
-        if(!fields.name&&!rec.name)bad(400,'Thiếu tên nhân sự.');
+        if(!fields.name&&!rec.name)bad(400,'Thiếu Họ và tên nhân sự.');
         const recWrite={...rec,...fields,staffId:rec.id,deleted:false};
+        /* v4.271226.94 (June 27/12/2026): chỉ Họ và tên, SĐT,
+           Địa chỉ bắt buộc; mọi trường còn lại để trống vẫn lưu,
+           bổ sung sau. Kiểm tra giá trị cuối cùng sau khi gộp bản
+           ghi cũ nên cập nhật từng phần không bị chặn oan. */
+        const missingRequired=[
+          ['Họ và tên',recWrite.name],
+          ['SĐT',recWrite.phone],
+          ['Địa chỉ',recWrite.address]
+        ].filter(([,value])=>!String(value||'').trim())
+          .map(([label])=>label);
+        if(missingRequired.length)
+          bad(400,'Chưa đủ thông tin bắt buộc: '
+            +missingRequired.join(', ')+'.');
         /* v44 tạo lần đầu tự có mã đăng nhập: ưu tiên backend cũ tạo/
            cấp PIN để kiểm trùng cả PIN băm scrypt + mã hóa hai chiều
            + nạp state đăng nhập ngay. Backend không nhận (quyền/bộ
@@ -852,7 +865,8 @@ async function handleWorkflow(deps, req,res,url) {
             const cand=pinMissing?generateStaffPin(null):'';
             const payload={id:found.id,name:recWrite.name,
               boPhan:deptLabel,role:recWrite.role||'',
-              active,phone:recWrite.phone||''};
+              active,phone:recWrite.phone||'',
+              address:recWrite.address||''};
             if(cand)payload.pin=cand;
             const up=await upstream(req,'POST','/api/staff',payload,
               sess.rec.token);
@@ -878,7 +892,8 @@ async function handleWorkflow(deps, req,res,url) {
             const up=await upstream(req,'POST','/api/staff',
               {name:recWrite.name,boPhan:deptLabel,
                role:recWrite.role||'',pin:cand,active,
-               phone:recWrite.phone||''},sess.rec.token);
+               phone:recWrite.phone||'',
+               address:recWrite.address||''},sess.rec.token);
             if(up.status>=200&&up.status<300){
               backendSaved=(up.json&&up.json.staff)||null;
               if(!backendSaved||!backendSaved.id){

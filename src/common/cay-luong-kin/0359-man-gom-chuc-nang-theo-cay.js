@@ -1598,15 +1598,15 @@ function hrOpenAddStaff(){
   var fields=[
     ["employeeCode","Mã nhân viên","text","",
       "Ví dụ: NV001 · để trống hệ thống tự cấp"],
-    ["name","Tên tài khoản nhân sự","text","",
+    ["name","Họ và tên *","text","",
       "Ví dụ: Nguyễn Văn A",1],
     ["dept","Bộ phận","select",
       depts.map(function(d){ return d.label; })],
-    ["role","Chức vụ","text","","Ví dụ: Nhân viên Sale",1],
-    ["phone","SĐT","tel","","Ví dụ: 0912 345 678"],
+    ["role","Chức vụ","text","","Ví dụ: Nhân viên Sale"],
+    ["phone","SĐT *","tel","","Ví dụ: 0912 345 678",1],
     ["dob","Ngày sinh","date","",""],
-    ["address","Địa chỉ","text","",
-      "Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành"],
+    ["address","Địa chỉ *","text","",
+      "Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành",1],
     ["gmail","Gmail làm việc","email","",
       "Ví dụ: ten@gmail.com"],
     ["joined","Ngày vào làm","date","",""],
@@ -1627,7 +1627,8 @@ function hrOpenAddStaff(){
       "","Ví dụ: 1.000.000"]
   ];
   openModal("Thêm nhân sự",
-    "Nhân sự mới hiện ngay ở Nhân sự, Hợp đồng & hồ sơ "
+    "Chỉ bắt buộc Họ và tên, SĐT, Địa chỉ; các trường còn lại "
+    +"có thể bổ sung sau. Nhân sự mới hiện ngay ở Nhân sự, Hợp đồng & hồ sơ "
     +"và Lương. Đối tác (như Ship) không lịch làm việc, "
     +"không chấm công; dòng lương của đối tác tính theo "
     +"chuyến/phí, không tính giờ chấm công",
@@ -1637,16 +1638,18 @@ function hrOpenAddStaff(){
       +fields.slice(15).map(fieldHTML).join("")+'</div>', 
     "Thêm nhân sự",function(){
       var v=readForm(fields);
+      if(!v){ toast("err",
+          "Chưa đủ Họ và tên, SĐT và Địa chỉ bắt buộc");
+        return; }
       var dc=hrDocRead();
       v.docItems=dc.items; v.docMissing=dc.missing;
       v.doc=dc.missing.length
         ?"Thiếu "+dc.missing.map(hrDocLow).join(", ")
         :"Đủ hồ sơ";
-      if(!v){ toast("err","Chưa đủ tên tài khoản và chức vụ");
-        return; }
       var profileErr=hrValidateProfileFields(v);
       if(profileErr){ toast("err",profileErr); return; }
-      var wtErr=wcValidateWorkTime(v.workForm,v.workTime);
+      var wtErr=String(v.workTime||"").trim()
+        ?wcValidateWorkTime(v.workForm,v.workTime):"";
       if(wtErr){ toast("err",wtErr); return; }
       var name=v.name.trim(), role=v.role.trim();
       var dept=(depts.filter(function(d){
@@ -1666,17 +1669,12 @@ function hrOpenAddStaff(){
       var needEnd=v.contractType==="Xác định thời hạn"
         ||v.contractType==="Thử việc"
         ||v.contractType==="Cộng tác viên / Parttime";
-      if(needEnd&&!v.contractEnd){
-        toast("err","Chưa chọn ngày hết hạn hợp đồng");
-        return;
-      }
-      if(v.doc!=="Đủ hồ sơ"&&!v.docDue){
-        toast("err","Hồ sơ còn thiếu · chưa chọn hạn bổ sung");
-        return;
-      }
+      /* v4.271226.94 (June 27/12/2026): ngoài Họ tên/SĐT/Địa chỉ,
+         mọi trường đều không bắt buộc — ngày hết hạn hợp đồng và
+         hạn bổ sung hồ sơ để trống vẫn lưu, bổ sung sau. */
       var p=ktPerson(name,dept,role,"Chưa đặt","Chưa cài",
         "Offline","","Mới thêm, chưa vào ca",
-        needEnd?hrFromIso(v.contractEnd):"—",v.doc);
+        needEnd&&v.contractEnd?hrFromIso(v.contractEnd):"—",v.doc);
       p.employeeCode=employeeCode;
       p.phone=(v.phone||"").trim();
       p.dob=v.dob||"";
@@ -1690,7 +1688,8 @@ function hrOpenAddStaff(){
       state.workForms=state.workForms||{};
       state.workForms[name]=v.workForm;
       p.docItems=v.docItems; p.docExtra="";
-      p.docDue=v.doc!=="Đủ hồ sơ"?hrFromIso(v.docDue):"";
+      p.docDue=v.doc!=="Đủ hồ sơ"&&v.docDue
+        ?hrFromIso(v.docDue):"";
       if(v.docMissing.length){
         p.remindedTitle="Nhắc bổ sung hồ sơ: "+name;
         p.remindedDay="15/12/2026";
@@ -1699,7 +1698,7 @@ function hrOpenAddStaff(){
         pushNotif(dept,"he-thong",p.remindedTitle,
           "Còn thiếu: "
           +v.docMissing.map(hrDocLow).join(", ")
-          +" · hạn bổ sung "+p.docDue
+          +(p.docDue?" · hạn bổ sung "+p.docDue:"")
           +" · "+hrActor().label+" nhắc");
       }
       p.hrHist=[];
@@ -1744,21 +1743,22 @@ function hrOpenEditStaff(arg){
     sourceId:p.sourceId||p.legacyId||p.id||"",
     origName:p.name,origDept:p.dept,origRole:p.role};
   var depts=hrDeptOptions();
-  /* v64 (June): trường đã có dữ liệu hiện sẵn để cập nhật,
-     tất cả trường mở, không trường nào bắt buộc khi sửa. */
+  /* v4.271226.94 (June 27/12/2026): chỉ Họ và tên, SĐT, Địa chỉ
+     bắt buộc khi thêm/sửa; mọi trường còn lại để trống vẫn lưu,
+     bổ sung sau. */
   var fields=[
     ["employeeCode","Mã nhân viên","text",
       p.employeeCode||"","Ví dụ: NV001"],
-    ["name","Tên tài khoản nhân sự","text",p.name,""],
+    ["name","Họ và tên *","text",p.name,"",1],
     ["dept","Bộ phận","select",
       depts.map(function(d){ return d.label; }),
       hrDeptLabel(p.dept)],
     ["role","Chức vụ","text",p.role||"",""],
-    ["phone","SĐT","tel",p.phone||"",
-      "Ví dụ: 0912 345 678"],
+    ["phone","SĐT *","tel",p.phone||"",
+      "Ví dụ: 0912 345 678",1],
     ["dob","Ngày sinh","date",hrIsoOf(p.dob)||"",""],
-    ["address","Địa chỉ","text",p.address||"",
-      "Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành"],
+    ["address","Địa chỉ *","text",p.address||"",
+      "Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành",1],
     ["gmail","Gmail làm việc","email",p.gmail||"",
       "Ví dụ: ten@gmail.com"],
     ["joined","Ngày vào làm","date",
@@ -1777,19 +1777,24 @@ function hrOpenEditStaff(arg){
       "Ví dụ: chuyển bộ phận theo quyết định…"]
   ];
   openModal("Sửa nhân sự · "+p.name,
-    hrDeptLabel(p.dept)+" · "+p.role
+    hrDeptLabel(p.dept)+" · "+(p.role||"Chưa điền chức vụ")
+    +" · chỉ bắt buộc Họ và tên, SĐT, Địa chỉ"
     +" · sửa xong hiện ngay ở các màn liên quan",
     '<div class="vt-staff-form-grid">'
       +fields.map(fieldHTML).join("")+'</div>',
     "Cập nhật",function(){
-      var v=readForm(fields)||{};
-      /* Không bắt buộc trường nào: thiếu SĐT/ngày sinh/địa chỉ/
-         Gmail/ngày vào làm/lý do vẫn lưu; mã nhân viên/tên/chức vụ
-         để trống thì giữ nguyên giá trị cũ, không xóa danh tính. */
+      var v=readForm(fields);
+      if(!v){ toast("err",
+          "Chưa đủ Họ và tên, SĐT và Địa chỉ bắt buộc");
+        return; }
+      var profileErr=hrValidateProfileFields(v);
+      if(profileErr){ toast("err",profileErr); return; }
+      /* Ngoài 3 trường bắt buộc, trường còn lại để trống vẫn lưu;
+         mã nhân viên để trống giữ mã cũ, không xóa danh tính. */
       var newBase=Number(String(v.baseSalary||"")
         .replace(/\D/g,""))||0;
-      var newName=(v.name||"").trim()||p.name;
-      var role=(v.role||"").trim()||p.role||"";
+      var newName=(v.name||"").trim();
+      var role=(v.role||"").trim();
       var dept=(depts.filter(function(d){
         return d.label===v.dept; })[0]||depts[0]).k;
       var oldName=p.name, oldDept=p.dept, oldRole=p.role;

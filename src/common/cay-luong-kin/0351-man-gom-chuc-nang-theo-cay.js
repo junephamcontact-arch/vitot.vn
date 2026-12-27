@@ -1213,14 +1213,14 @@ function profilePanelHTML(){
     +'<h3>Thông tin cá nhân</h3>'
     +pill(DEPTS[state.dept].name,"grey")+'</div>'
     +'<div class="profile-grid">'
-    +profileField("profileName","Họ và tên","text",pr.name,
+    +profileField("profileName","Họ và tên *","text",pr.name,
       "Ví dụ: Nguyễn Văn A")
-    +profileField("profilePhone","Số điện thoại","tel",
+    +profileField("profilePhone","SĐT *","tel",
       pr.phone,"Ví dụ: 0912 345 678")
     +profileField("profileDob","Ngày sinh","date",pr.dob,"")
     +profileField("profileGmail","Gmail làm việc","email",
       pr.gmail,"Ví dụ: ten@gmail.com")
-    +profileField("profileAddress","Địa chỉ","text",
+    +profileField("profileAddress","Địa chỉ *","text",
       pr.address,"Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành",true)
     +'</div><div class="profile-actions">'
     +'<button type="button" class="btn primary sm" '
@@ -1364,9 +1364,9 @@ document.addEventListener("click",function(e){
         :"SĐT Việt Nam chưa đúng, ví dụ 0912 345 678"))
     ok=false;
   var dobErr="";
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(dob))
-    dobErr="Chọn ngày sinh";
-  else{
+  if(dob&&!/^\d{4}-\d{2}-\d{2}$/.test(dob))
+    dobErr="Ngày sinh chưa đúng";
+  else if(dob){
     var x=dob.split("-").map(Number);
     var dt=new Date(x[0],x[1]-1,x[2]);
     var today=(typeof WS_TODAY!=="undefined")
@@ -1379,7 +1379,7 @@ document.addEventListener("click",function(e){
   }
   if(!profileSetErr("profileDob",dobErr)) ok=false;
   if(!profileSetErr("profileGmail",
-      /^[a-z0-9][a-z0-9._%+-]*@gmail\.com$/.test(gmail)?""
+      !gmail||/^[a-z0-9][a-z0-9._%+-]*@gmail\.com$/.test(gmail)?""
         :"Gmail làm việc nhập dạng ten@gmail.com"))
     ok=false;
   if(!profileSetErr("profileAddress",
