@@ -25297,7 +25297,7 @@ async function api(req, res, url) {
   if (p === '/api/internal/neon-flush' && method === 'POST') {
     return adminHandlers.adminApiInternalNeonFlushPostHandler({ neonBuckets, neonFlushMetrics, send }, { req, res, url, method, path: p });
   }
-  /* v56: phiên thật cho màn Nhân viên đang làm (Admin-HCNS).
+  /* v56: phiên thật cho màn Nhân sự online (Admin-HCNS).
      Trước đây màn chỉ dựa heartbeat RAM lớp ngoài (TTL 75 giây,
      tab ẩn/mobile đóng băng timer là mất dấu) nên nhân viên đang
      đăng nhập, phiên Neon Nhân viên còn hạn vẫn không hiện.
@@ -25307,7 +25307,7 @@ async function api(req, res, url) {
      nội bộ + loopback; không token/PIN. Đọc Map sessions đã nạp
      từ Neon Nhân viên, không truy vấn Neon mỗi lượt xem. */
   if (p === '/api/internal/presence-sessions' && method === 'POST') {
-    return adminHandlers.adminApiInternalPresenceSessionsPostHandler({ publicUser, send, sessionIdleMs, sessionRec, sessions, state }, { req, res, url, method, path: p });
+    return adminHandlers.adminApiInternalPresenceSessionsPostHandler({ accountDevices, publicUser, send, sessionIdleMs, sessionRec, sessions, state }, { req, res, url, method, path: p });
   }
   if (p === '/api/internal/device-policy' && method === 'POST') {
     return adminHandlers.adminApiInternalDevicePolicyPostHandler({ readBody, securitySettings, send, setSettingJson }, { req, res, url, method, path: p });

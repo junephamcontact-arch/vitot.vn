@@ -124,7 +124,7 @@ window.VITOT_SCREENS = {
    },
    {
     "screen": "nhan-vien-dang-lam",
-    "title": "Nhân viên đang làm",
+    "title": "Nhân sự online",
     "route": "/admin/nhan-vien-dang-lam",
     "file": "src/departments/admin/giao-dien/0023-nhan-vien-dang-lam.js"
    },
@@ -715,7 +715,7 @@ window.VITOT_SCREENS = {
    },
    {
     "screen": "nhan-vien-dang-lam",
-    "title": "Nhân viên đang làm",
+    "title": "Nhân sự online",
     "route": "/giamdoc/nhan-vien-dang-lam",
     "file": "src/departments/admin/giao-dien/0023-nhan-vien-dang-lam.js"
    },

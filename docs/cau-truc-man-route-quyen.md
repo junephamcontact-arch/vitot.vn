@@ -1,4 +1,4 @@
-# CẤU TRÚC MÀN — ROUTE — QUYỀN (v4.271226.96)
+# CẤU TRÚC MÀN — ROUTE — QUYỀN (v4.271226.97)
 
 Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8f0f7f1bce7bad2d7`) tách từng màn thành file riêng trong `src/departments/<bộ-phận>/screens/`, CSS/JS nạp đúng thứ tự gốc theo `docs/source-manifest.json`. Đăng nhập PIN thật qua `/api/auth/*`; bộ phận lấy từ tài khoản, chỉ thấy màn của bộ phận mình; không thanh chuyển bộ phận demo; không lớp phủ chèn panel — dữ liệu chỉ điền vào phần tử demo sẵn có.
 
@@ -24,7 +24,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/admin/kho-so` | Kho (phiếu & số) | `src/departments/admin/giao-dien/0033-kho-so.js` |
 | `/admin/de-xuat-nhap` | Đề xuất nhập | `src/departments/admin/giao-dien/0034-de-xuat-nhap.js` |
 | `/admin/doi-soat-dvvc` | Đối soát đối tác | `src/departments/admin/giao-dien/0035-doi-soat-dvvc.js` |
-| `/admin/nhan-vien-dang-lam` | Nhân viên đang làm | `src/departments/admin/giao-dien/0023-nhan-vien-dang-lam.js` |
+| `/admin/nhan-vien-dang-lam` | Nhân sự online | `src/departments/admin/giao-dien/0023-nhan-vien-dang-lam.js` |
 | `/admin/nhac-viec` | Nhắc việc | `src/departments/admin/giao-dien/0214-nhac-viec.js` |
 | `/admin/nhan-su` | Nhân sự | `src/departments/admin/giao-dien/0037-nhan-su.js` |
 | `/admin/theo-doi` | Theo dõi thao tác | `src/departments/admin/giao-dien/0038-theo-doi.js` |
@@ -135,7 +135,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/giamdoc/kho-so` | Kho (phiếu & số) | `src/departments/admin/giao-dien/0033-kho-so.js` |
 | `/giamdoc/de-xuat-nhap` | Đề xuất nhập | `src/departments/admin/giao-dien/0034-de-xuat-nhap.js` |
 | `/giamdoc/doi-soat-dvvc` | Đối soát đối tác | `src/departments/admin/giao-dien/0035-doi-soat-dvvc.js` |
-| `/giamdoc/nhan-vien-dang-lam` | Nhân viên đang làm | `src/departments/admin/giao-dien/0023-nhan-vien-dang-lam.js` |
+| `/giamdoc/nhan-vien-dang-lam` | Nhân sự online | `src/departments/admin/giao-dien/0023-nhan-vien-dang-lam.js` |
 | `/giamdoc/nhac-viec` | Nhắc việc | `src/departments/admin/giao-dien/0214-nhac-viec.js` |
 | `/giamdoc/nhan-su` | Nhân sự | `src/departments/admin/giao-dien/0037-nhan-su.js` |
 | `/giamdoc/theo-doi` | Theo dõi thao tác | `src/departments/admin/giao-dien/0038-theo-doi.js` |

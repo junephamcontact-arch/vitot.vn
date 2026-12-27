@@ -1,5 +1,5 @@
 "use strict";
-/* v87/v89 (June 20/12/2026): Nhân viên đang làm không trắng.
+/* v87/v89 (June 20/12/2026): Nhân sự online không trắng.
    Online thật theo heartbeat phiên đăng nhập. June đã tìm thấy
    chức năng chấm công ở nơi khác nên HCNS không thêm menu trùng. */
 (function(){
@@ -37,6 +37,21 @@
     return typeof window.vitotRealtimeConnected==="function"
       &&window.vitotRealtimeConnected("online");
   }
+  function deviceLabel(){
+    var ua=String(navigator.userAgent||"");
+    var mobile=/Mobi|Android|iPhone|iPad|iPod|Tablet/i.test(ua);
+    var os=/iPhone|iPad|iPod/i.test(ua)?"iPhone/iPad"
+      :/Android/i.test(ua)?"Android"
+      :/Windows/i.test(ua)?"Windows"
+      :/Macintosh|Mac OS/i.test(ua)?"Mac"
+      :/Linux/i.test(ua)?"Linux":"";
+    var browser=/Edg\//i.test(ua)?"Edge"
+      :/OPR\/|Opera/i.test(ua)?"Opera"
+      :/Firefox\//i.test(ua)?"Firefox"
+      :/CriOS|Chrome\//i.test(ua)?"Chrome"
+      :/Safari\//i.test(ua)?"Safari":"";
+    return [(mobile?"Điện thoại":"PC"),os,browser].filter(Boolean).join(" · ");
+  }
   function heartbeat(force){
     if(!authUser()||beatBusy)return;
     /* v40: tab ẩn dừng heartbeat (Admin thấy lastSeen cũ dần,
@@ -51,7 +66,7 @@
     if(!force&&now-lastBeat<(realtimeOn()?30000:18000))return;
     lastBeat=now; beatBusy=true;
     apiJson("/api/auth/presence",{method:"POST",body:{
-      dept:state.dept,screen:state.screen,doing:screenTitle()
+      dept:state.dept,screen:state.screen,doing:screenTitle(),device:deviceLabel()
     }}).catch(function(){}).then(function(){beatBusy=false;});
   }
   function ago(ts){
@@ -81,7 +96,7 @@
     apiJson("/api/auth/presence").then(function(j){
       if(!j||!Array.isArray(j.users))throw new Error("Chưa tải được trạng thái online");
       var prevOnlineSig=JSON.stringify((state.onlineUsers||[]).map(
-        function(u){return [u.name,u.dept,u.doing,u.sessions,
+        function(u){return [u.name,u.dept,u.doing,u.device,u.sessions,
           Math.floor((u.lastSeenAt||0)/30000)];}));
       state.onlineUsers=j.users.map(function(u){
         return {
@@ -92,14 +107,14 @@
           last:ago(u.lastSeenAt),
           lastSeenAt:u.lastSeenAt,
           sessions:u.sessions||1,
-          device:(u.sessions||1)>1?(u.sessions+" phiên"):"1 phiên"
+          device:u.device||"Chưa rõ thiết bị"
         };
       });
       presenceState.status="ok"; presenceState.error="";
       presenceState.at=Date.now();
       presenceState.changed=prevOnlineSig!==JSON.stringify(
         state.onlineUsers.map(function(u){
-          return [u.name,u.dept,u.doing,u.sessions,
+          return [u.name,u.dept,u.doing,u.device,u.sessions,
             Math.floor((u.lastSeenAt||0)/30000)];}));
     }).catch(function(e){
       presenceState.status="error"; presenceState.changed=true;
@@ -113,7 +128,7 @@
     });
   }
 
-  /* Menu Admin/Giám đốc: HCNS chỉ thêm Nhân viên đang làm.
+  /* Menu Admin/Giám đốc: HCNS chỉ thêm Nhân sự online.
      Chấm công đã có lối vào riêng, không tạo menu trùng. */
   try{
     var hcns=(DEPTS.admin.groups||[]).filter(function(g){
@@ -126,7 +141,7 @@
         hcns[1].splice(i<0?hcns[1].length:i+1,0,item);
       };
       addAfter("hcns-nhan-su",
-        ["nhan-vien-dang-lam","Nhân viên đang làm","users"]);
+        ["nhan-vien-dang-lam","Nhân sự online","users"]);
       DEPTS.giamdoc.groups=DEPTS.admin.groups;
     }
     if(typeof TREE_SCREEN_GROUP!=="undefined"){
@@ -149,7 +164,8 @@
     var items=users.map(function(o){
       return {
         t:o.name,
-        s:(o.dept||"")+" · "+(o.doing||"Đang dùng app")
+        s:(o.dept||"")+" · Thiết bị: "+(o.device||"Chưa rõ thiết bị")
+          +" · "+(o.doing||"Đang dùng app")
           +" · hoạt động "+(o.last||"vừa xong")
           +((o.sessions||1)>1?" · "+o.sessions+" phiên":""),
         badge:["Đang online","green"],

@@ -142,13 +142,38 @@ async function adminApiInternalNeonFlushPostHandler(deps, ctx) {
 
 async function adminApiInternalPresenceSessionsPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { publicUser, send, sessionIdleMs, sessionRec, sessions, state } = deps;
+  const { accountDevices, publicUser, send, sessionIdleMs, sessionRec, sessions, state } = deps;
 
     const secret = String(process.env.VITOT_INTERNAL_SYNC_SECRET || '');
     const given = String(req.headers['x-vitot-internal'] || '');
     const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
     if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
     const now = Date.now();
+    const deviceBook = typeof accountDevices === 'function' ? accountDevices() : {};
+    const deviceOf = staffId => {
+      const rec = deviceBook && deviceBook[staffId];
+      if (!rec || typeof rec !== 'object') return '';
+      let best = null;
+      for (const kind of ['pc', 'mobile']) {
+        const slot = rec[kind];
+        if (!slot || !slot.deviceId) continue;
+        const seen = String(slot.lastSeen || '');
+        if (!best || seen > best.seen) best = { kind, slot, seen };
+      }
+      if (!best) return '';
+      const ua = String(best.slot.ua || '');
+      const os = /iPhone|iPad|iPod/i.test(ua) ? 'iPhone/iPad'
+        : /Android/i.test(ua) ? 'Android'
+        : /Windows/i.test(ua) ? 'Windows'
+        : /Macintosh|Mac OS/i.test(ua) ? 'Mac'
+        : /Linux/i.test(ua) ? 'Linux' : '';
+      const browser = /Edg\//i.test(ua) ? 'Edge'
+        : /OPR\/|Opera/i.test(ua) ? 'Opera'
+        : /Firefox\//i.test(ua) ? 'Firefox'
+        : /CriOS|Chrome\//i.test(ua) ? 'Chrome'
+        : /Safari\//i.test(ua) ? 'Safari' : '';
+      return [best.kind === 'mobile' ? 'Điện thoại' : 'PC', os, browser].filter(Boolean).join(' · ');
+    };
     const windowMs = sessionIdleMs() || 30 * 60 * 1000;
     const byStaff = new Map();
     for (const v of sessions.values()) {
@@ -163,7 +188,8 @@ async function adminApiInternalPresenceSessionsPostHandler(deps, ctx) {
           user: publicUser(staff),
           lastActivityAt: rec.lastActivityAt,
           firstSeenAt: old ? Math.min(old.firstSeenAt, rec.createdAt) : rec.createdAt,
-          sessions: (old ? old.sessions : 0) + 1
+          sessions: (old ? old.sessions : 0) + 1,
+          device: deviceOf(staff.id)
         });
       } else {
         old.sessions += 1;
@@ -3315,7 +3341,7 @@ async function handleAuth(deps, req, res, url) {
       { 'Set-Cookie': sessionCookie(req, '', 0) });
     if (!isAdminLike(user) && user.dept !== 'hcns')
       return sendJson(req, res, 403, { error: 'Chỉ Admin/HCNS xem được nhân viên đang online.' });
-    touchPresence(sess, user, { dept: user.dept, screen: 'nhan-vien-dang-lam', doing: 'Nhân viên đang làm' });
+    touchPresence(sess, user, { dept: user.dept, screen: 'nhan-vien-dang-lam', doing: 'Nhân sự online' });
     const users = mergePresenceUsers(onlinePresenceUsers(),
       await backendPresenceUsers(req));
     return sendJson(req, res, 200, {
@@ -3547,7 +3573,7 @@ async function handleAuth(deps, req, res, url) {
       { 'Set-Cookie': sessionCookie(req, '', 0) });
     if (!isAdminLike(user) && user.dept !== 'hcns')
       return sendJson(req, res, 403, { error: 'Chỉ Admin/HCNS xem được nhân viên đang online.' });
-    touchPresence(sess, user, { dept: user.dept, screen: 'nhan-vien-dang-lam', doing: 'Nhân viên đang làm' });
+    touchPresence(sess, user, { dept: user.dept, screen: 'nhan-vien-dang-lam', doing: 'Nhân sự online' });
     const users = mergePresenceUsers(onlinePresenceUsers(),
       await backendPresenceUsers(req));
     return sendJson(req, res, 200, {

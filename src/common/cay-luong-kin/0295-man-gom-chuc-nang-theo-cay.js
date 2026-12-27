@@ -43,7 +43,7 @@ var TREE_HUBS={
       ["doi-soat-dvvc","Đối soát đối tác · COD · Phí ship","wallet"]]},
   "hcns-nhan-su":{title:"Nhân sự",icon:"users",tone:"purple",
     items:[["nhan-su","Nhân sự","users"],
-      ["nhan-vien-dang-lam","Nhân viên đang làm","users"],
+      ["nhan-vien-dang-lam","Nhân sự online","users"],
       ["nghi-phep","Nghỉ phép","flag"],
       ["hop-dong","Hợp đồng & hồ sơ","file"]]},
   "hcns-cham-cong":{title:"Chấm công",icon:"clock",

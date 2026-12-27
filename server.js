@@ -1265,6 +1265,7 @@ function touchPresence(sess, user, info) {
     dept: clean((info && info.dept) || (old && old.dept) || user.dept, 40) || user.dept,
     screen: clean((info && info.screen) || (old && old.screen), 80),
     doing: clean((info && info.doing) || (old && old.doing), 120),
+    device: clean((info && info.device) || (old && old.device), 80),
     firstSeenAt: old ? old.firstSeenAt : now,
     lastSeenAt: now,
     validatedAt: old && old.user && old.user.name === user.name ? old.validatedAt : now
@@ -1314,6 +1315,7 @@ async function backendPresenceUsers(req) {
             || user.deptLabel || user.boPhan || user.dept,
           role: user.role || '',
           screen: '', doing: 'Đang dùng app',
+          device: String(row.device || '').slice(0, 80),
           firstSeenAt: Number(row.firstSeenAt) || Number(row.lastActivityAt) || Date.now(),
           lastSeenAt: Number(row.lastActivityAt) || Date.now(),
           sessions: Math.max(1, Number(row.sessions) || 1),
@@ -1340,6 +1342,7 @@ function mergePresenceUsers(heartbeatUsers, sessionUsers) {
       deptLabel: u.deptLabel || old.deptLabel,
       screen: u.screen || old.screen,
       doing: u.doing || old.doing,
+      device: u.device || old.device || '', 
       firstSeenAt: Math.min(old.firstSeenAt || u.firstSeenAt, u.firstSeenAt || old.firstSeenAt),
       lastSeenAt: Math.max(old.lastSeenAt || 0, u.lastSeenAt || 0),
       sessions: Math.max(old.sessions || 1, u.sessions || 1),
@@ -1367,6 +1370,7 @@ function onlinePresenceUsers() {
         role: u.role || '',
         screen: rec.screen || '',
         doing: rec.doing || '',
+        device: rec.device || '', 
         firstSeenAt: old ? Math.min(old.firstSeenAt, rec.firstSeenAt) : rec.firstSeenAt,
         lastSeenAt: rec.lastSeenAt,
         sessions: (old ? old.sessions : 0) + 1

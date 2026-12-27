@@ -84,7 +84,7 @@ var DEPTS = {
       ["Sale",[["tong-quan-sale","Tổng quan Sale","chart"],["ke-hoach-kpi","Kế hoạch KPI","target"],["bao-cao-sale","Báo cáo Sale","file"],["lich-sale","Lịch Sale","cal"],["giam-sat-cham-cong","Giám sát chấm công","clock"],["ca-chuan","Hình thức mặc định","cal"],["loi-phat","Lỗi & phạt","alert"],["danh-gia","Đánh giá năng lực","star"],["chuong-trinh-sale","Chương trình Sale","img"]],"chart"],
       ["Kho",[["kho-so","Kho (phiếu & số)","box"],["de-xuat-nhap","Đề xuất nhập","in"]],"box"],
       ["Giao hàng",[["doi-soat-dvvc","Đối soát đối tác","truck"],["van-don-giam-sat","Giám sát đơn","route"]],"truck"],
-      ["Nhân sự & Hệ thống",[["nhan-vien-dang-lam","Nhân viên đang làm","users"],["nhac-viec","Nhắc việc","flag"],["nhan-su","Nhân sự","users"],["theo-doi","Theo dõi thao tác","history"],["thong-bao","Thông báo","bell"],["cai-dat","Cài đặt","settings"]],"users"],
+      ["Nhân sự & Hệ thống",[["nhan-vien-dang-lam","Nhân sự online","users"],["nhac-viec","Nhắc việc","flag"],["nhan-su","Nhân sự","users"],["theo-doi","Theo dõi thao tác","history"],["thong-bao","Thông báo","bell"],["cai-dat","Cài đặt","settings"]],"users"],
       ["Chung",[["cay-van-hanh","Cây vận hành Vitot","tree"],["luong-kin-van-hanh","Luồng kín vận hành","route"],["quy-trinh-quy-dinh","Quy trình & Quy định","file"]],"file"]
     ]},
   sale:{name:"Sale", user:"Vũ Thùy Linh", role:"Sale", initial:"L", home:"trang-chu", bell:"thong-bao", acct:"tai-khoan",
