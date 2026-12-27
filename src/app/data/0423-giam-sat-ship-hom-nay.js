@@ -133,42 +133,35 @@
        chỉ tính đơn POS từ /ship-stats (đơn POS trạng thái cuối
        theo stat_date: thành công 3/16, hủy 6, hoàn 5, hoàn 1
        phần 15; COD/phí partner_fee chỉ cộng đơn thành công).
-       Không cộng sổ app/overview vào 5 ô này. ĐVVC = Ship nhà
-       Vitot (gộp bucket ship nhà) + từng đối tác POS, tỉ trọng
+       Không cộng sổ app/overview vào 5 ô này. ĐVVC = đúng partner_name POS nguyên văn, tỉ trọng
        theo Tổng đơn POS. Một đường POS dùng chung đã có đệm
        phân loại phía máy chủ, không thêm lượt kéo. */
     var pos=null;
-    if(stats&&(stats.rows||stats.partners)){
-      var agg=function(list){
-        var a={total:0,success:0,cancel:0,ret:0,partial:0,
-          failed:0,cod:0,fee:0};
-        (list||[]).forEach(function(s){
-          a.success+=num(s.success);a.cancel+=num(s.cancel);
-          a.ret+=num(s.ret);a.partial+=num(s.partial);
-          a.cod+=num(s.cod);
-          if(s.partnerFee!=null)a.fee+=num(s.partnerFee);
-        });
+    if(stats&&Array.isArray(stats.posPartners)){
+      /* 27/12/2026 (June chốt): ĐVVC + 5 ô dùng đúng
+         partner_name POS nguyên văn từ stats.posPartners,
+         cùng một tập đơn POS trạng thái cuối. Không bucket
+         tự đặt, không cộng đang giữ, không merge ghi chú. */
+      var carriers=stats.posPartners.map(function(x){
+        var a={name:x.name||"",success:num(x.success),
+          cancel:num(x.cancel),ret:num(x.ret),
+          partial:num(x.partial),cod:num(x.cod),
+          fee:x.partnerFee==null?0:num(x.partnerFee)};
         a.failed=a.cancel+a.ret+a.partial;
         a.total=a.success+a.failed;
         return a;
-      };
-      var house=agg(stats.rows),carriers=[];
-      var holdingTotal=Object.keys(rows).reduce(function(a,n){return a+num(rows[n].holding);},0);
-      house.total+=holdingTotal;house.holding=holdingTotal;
-      if(house.total)carriers.push(Object.assign(
-        {name:"Ship nhà Vitot"},house));
-      (stats.partners||[]).forEach(function(s){
-        var a=agg([s]);
-        if(a.total)carriers.push(Object.assign(
-          {name:s.name||"ĐVVC"},a,
-          {fee:s.partnerFee==null?null:a.fee}));
+      }).filter(function(c){return c.total>0;});
+      pos={total:0,success:0,cancel:0,ret:0,partial:0,
+        failed:0,cod:0,fee:0,holding:0,carriers:carriers};
+      carriers.forEach(function(c){
+        pos.total+=c.total;pos.success+=c.success;
+        pos.cancel+=c.cancel;pos.ret+=c.ret;
+        pos.partial+=c.partial;pos.failed+=c.failed;
+        pos.cod+=c.cod;pos.fee+=c.fee;
       });
-      pos=agg([house].concat(stats.partners||[]));
-      pos.total+=holdingTotal;pos.holding=holdingTotal;
       carriers.sort(function(a,b){return b.total-a.total;});
       carriers.forEach(function(c){
         c.pct=pos.total?c.total/pos.total*100:0;});
-      pos.carriers=carriers;
       pos.from=stats.from||"";pos.to=stats.to||"";
     }
     return{rows:finish(rows),pos:pos,
@@ -240,8 +233,8 @@
       if(noteStats&&(noteStats.rows||noteStats.partners)){stats=stats||{rows:[],partners:[]};
         var seenS={};(stats.rows||[]).forEach(function(x){seenS[x.name]=x;});
         (noteStats.rows||[]).forEach(function(x){var y=seenS[x.name];if(!y){stats.rows.push(x);}else{["success","cancel","ret","partial","cod","partnerFee"].forEach(function(k){y[k]=Math.max(Number(y[k])||0,Number(x[k])||0);});}});
-        var seenP={};(stats.partners||[]).forEach(function(x){seenP[x.name]=x;});
-        (noteStats.partners||[]).forEach(function(x){if(!seenP[x.name])stats.partners.push(x);});}
+        /* ĐVVC không merge partners từ ghi chú: tránh trùng
+           SHIP VITOT/SHIP NỘI THÀNH, chỉ posPartners POS. */}
       var data=build(overview,stats,{rows:histRows},period);
       if(noteStats&&noteStats.rows){var hm={};noteStats.rows.forEach(function(x){hm[x.name]=Number(x.holding)||0;});
         data.rows.forEach(function(r){if(hm[r.name]){r.holding=Math.max(r.holding,hm[r.name]);r.total=r.received+r.cancel+r.ret+r.partial+r.sent+r.holding;}});}

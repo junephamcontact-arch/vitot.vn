@@ -22992,7 +22992,7 @@ function shipStatsRowFromPos(o, claims, shopId) {
     posOrderId: String(o.id === null || o.id === undefined ? '' : o.id),
     shopId: Number(shopId) || POS_SHOP_VITOT,
     status, statusAt, receivedAt, statDate, createdDate: createdAt.slice(0, 10), sourceName, isMarketplace,
-    partnerName: partner ? String(partner.partner_name || '').trim() : (shipIdentity ? 'SHIP VITOT' : ''),
+    partnerName: partner ? String(partner.partner_name || '').trim() : '', /* 27/12/2026 June: đúng partner_name POS, không tự gán SHIP VITOT */
     shipKey: mk && mk.id !== null && mk.id !== undefined ? String(mk.id) : '',
     shipName: shipIdentity ? shipIdentity.name : (mk ? String(mk.name || '').trim().replace(/\s+/g, ' ') : ''),
     cod, prepaid,
@@ -23028,7 +23028,7 @@ async function pgUpsertShipStats(rowsIn) {
       pos_order_id: key, shop_id: r.shopId,
       status: terminal ? old.status : r.status, status_at: terminal ? old.status_at : r.statusAt,
       received_at: r.receivedAt, stat_date: r.statDate,
-      partner_name: r.partnerName || old.partner_name || '', ship_key: r.shipKey || old.ship_key || '',
+      partner_name: r.partnerName || '', /* đúng POS hiện tại, không giữ nhãn cũ/tự đặt */ ship_key: r.shipKey || old.ship_key || '',
       ship_name: r.shipName || old.ship_name || '',
       cod: r.cod == null ? (old.cod ?? null) : r.cod, prepaid: r.prepaid,
       shipping_fee: r.shippingFee == null ? (old.shipping_fee ?? null) : r.shippingFee,
@@ -23156,7 +23156,21 @@ function shipStatsClassify(rows) {
   staffRows.sort((a, b) => b.orders.length - a.orders.length || a.name.localeCompare(b.name, 'vi'));
   const rest = [...buckets.values()].filter(b => b.type !== 'staff');
   const partnerRows = [...partners.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
-  return { buckets: [...staffRows, ...rest], partners: partnerRows };
+  /* 27/12/2026 (June chốt): bảng ĐVVC + 5 ô Admin Vận đơn lấy
+     ĐÚNG partner_name POS nguyên văn (kể cả trống), gom từ cùng
+     tập đơn POS trạng thái cuối trong kỳ. Không bucket tự đặt
+     "Ship nhà Vitot", không merge thêm partners từ ghi chú. */
+  const posPartnerMap = new Map();
+  for (const r of rows) {
+    const kind = shipStatsKindOf(r.status);
+    if (!kind) continue;
+    const name = String(r.partner_name || '').trim();
+    if (!posPartnerMap.has(name)) posPartnerMap.set(name, { key: 'pos-partner:' + name, type: 'pos-partner', name, orders: [] });
+    posPartnerMap.get(name).orders.push({ row: r, kind });
+  }
+  const posPartners = [...posPartnerMap.values()]
+    .sort((a, b) => b.orders.length - a.orders.length || a.name.localeCompare(b.name, 'vi'));
+  return { buckets: [...staffRows, ...rest], partners: partnerRows, posPartners };
 }
 /* Cộng dồn 1 bucket: tiền (COD / CK / phí thu khách / phí vận chuyển)
    CHỈ cộng trên đơn THÀNH CÔNG (Mục 2). Đối tác ngoài: tổng phí vận

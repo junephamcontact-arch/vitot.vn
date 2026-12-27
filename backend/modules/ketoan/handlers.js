@@ -21,7 +21,7 @@ async function ketoanApiShipStatsGetHandler(deps, ctx) {
     const cfg = posSyncCfg();
     const sync = { hasKey: !!cfg.apiKey, shopId: cfg.shopId, lastRun: cfg.orders.lastRun || cfg.shipstats.lastRun, autoEnabled: cfg.autoEnabled !== false, status: posSyncPublicStatus(cfg) };
     const zero = { success: 0, cancel: 0, ret: 0, partial: 0, failed: 0, total: 0, failRate: 0, cod: 0, prepaid: 0, shipFee: 0, partnerFee: 0, chenh: 0 };
-    const { buckets, partners } = await shipStatsClassified(range.from, range.to); /* .24: đệm phân loại dùng chung */
+    const { buckets, partners, posPartners } = await shipStatsClassified(range.from, range.to); /* .24: đệm phân loại dùng chung */
     const pub = b => { const s = shipStatsSummarize(b); return { key: b.key, type: b.type, name: b.name, ...s }; };
     const pubRows = buckets.map(pub);
     const total = { ...zero };
@@ -30,7 +30,7 @@ async function ketoanApiShipStatsGetHandler(deps, ctx) {
     return send(res, 200, {
       ok: true, dbReady: true, from: range.from, to: range.to,
       cards: { success: total.success, failed: total.failed, cod: total.cod, prepaid: total.prepaid, partnerFee: total.partnerFee },
-      rows: pubRows, total, partners: partners.map(pub), sync
+      rows: pubRows, total, partners: partners.map(pub), posPartners: (posPartners || []).map(b => ({ ...pub(b), partnerFee: shipStatsSummarize(b).partnerFee || 0 })), sync
     });
   }
 

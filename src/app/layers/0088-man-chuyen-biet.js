@@ -192,7 +192,7 @@ CUSTOM.shipMonitor=function(sc){
       +'<th>Phí Ship</th><th>Tỉ trọng</th></tr></thead><tbody>'
       +pos.carriers.map(function(c){
         var pct=(Math.round(c.pct*10)/10).toString().replace(".",",")+"%";
-        return '<tr><td class="ship-name" data-label="">'+esc(c.name)+'</td>'
+        return '<tr><td class="ship-name" data-label="">'+esc(c.name||"—")+'</td>'
           +'<td data-label="Tổng đơn">'+c.total+'</td>'
           +'<td data-label="Thành công">'+c.success+'</td>'
           +'<td data-label="Hủy/Hoàn/Hoàn 1 phần">'+c.failed
