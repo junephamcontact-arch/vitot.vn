@@ -22,14 +22,22 @@
 .ws-schedule>.panel{width:100%;max-width:100%;padding:16px}
 .ws-schedule .panel-head{margin-bottom:8px}
 .ws-schedule .cal-legend,.ws-schedule .shift-legend{margin-bottom:6px!important}
+/* Hộp cuộn bảng phải nằm trọn trong viewport: trừ đủ header + tiêu đề
+   + banner auto + hàng lọc + đầu panel (~372px), nếu không đáy hộp
+   vượt màn hình và dòng cuối/tổng bị cắt, không kéo xuống xem được.
+   overscroll auto để cuộn hết bảng thì chuỗi tiếp ra #content. */
 .ws-schedule .ws-week-scroll{width:100%;max-width:100%;
-  max-height:calc(100dvh - 252px);min-height:min(520px,calc(100dvh - 252px))}
+  max-height:calc(100dvh - 372px);min-height:min(380px,calc(100dvh - 372px));
+  overflow:auto;overscroll-behavior:auto;
+  -webkit-overflow-scrolling:touch;touch-action:pan-x pan-y}
 .ws-schedule table.ws-week-table{width:100%}
 .ws-schedule .ws-week-table tbody tr{height:48px}
 @media (max-width:767px){
   .ws-schedule>.panel{padding:12px}
-  .ws-schedule .ws-week-scroll{max-height:calc(100dvh - 238px);
-    min-height:min(500px,calc(100dvh - 238px))}
+  /* Mobile bảng tuần là thẻ từng người: không hộp cuộn riêng,
+     cuộn thẳng theo #content xuống hết dòng tổng. */
+  .ws-schedule.vt-schedule-v37 .ws-week-scroll{
+    overflow:visible;max-height:none;min-height:0}
   .ws-schedule .ws-week-table tbody tr{height:46px}
 }
 
