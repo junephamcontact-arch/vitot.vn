@@ -440,6 +440,8 @@ function wsWeekPanel(){
     +'<div class="cal-legend" style="margin-bottom:8px">'
     +pill(list.length+" người","grey")+'</div>'
     +saleShiftLegendHTML()
+    +'<div class="cal-legend" style="margin-bottom:8px">'
+    +pill("Ô trống: mặc định đi làm","grey")+'</div>'
     +'<table class="week-table ws-week-table" aria-label="'
     +'Lịch làm việc mọi bộ phận tuần '+wsFmt(dates[0])
     +' đến '+wsFmt(dates[6])+'"><thead><tr>'
@@ -481,14 +483,16 @@ function wsWeekPanel(){
             :exc?code+" "+SALE_SHIFT[code]
             +(time?" · "+time:"")
             :off?"Nghỉ":time?"Theo mặc định · "+time:"Chưa chọn giờ";
-          /* June 27/12/2026: ô lịch tuần chỉ hiện trạng thái cho
-             gọn; giờ làm nằm trong tooltip khi rê chuột/chạm/
-             focus (lớp 0466), không in cố định vào từng ô. */
+          /* June 27/12/2026: ô mặc định đi làm để trống cho
+             gọn, chỉ hiện nghỉ/ca đăng kí đặc biệt (P/Đ/S/C,
+             Parttime, Nghỉ). Giờ làm vẫn nằm trong tooltip khi
+             rê chuột/chạm/focus (lớp 0466), kể cả ô trống. */
           var leave=off||code==="P"||code==="Đ"||code==="NGHI";
+          var isDefault=!pt&&!exc&&!off;
           var status=pt?"Parttime"
             :exc?(SALE_SHIFT[code]||code)
             :off?"Nghỉ"
-            :time?"Đang làm":"Chưa chọn giờ";
+            :"Mặc định đi làm";
           var tip=p.name+" · "+dow[i]+" "+wsFmt(d)+" · "+status
             +(leave?" · Không có giờ làm"
               :time?" · Giờ làm: "+time:" · Chưa chọn giờ");
@@ -497,7 +501,8 @@ function wsWeekPanel(){
             +(isToday?" today":"")+'" tabindex="0"'
             +' data-wk-tip="'+esc(tip)+'" aria-label="'
             +esc(p.name+" "+dow[i]+" "+wsFmt(d)+": "+lbl)+'">'
-            +'<span class="wk-status">'+esc(status)+'</span>'
+            +(isDefault?""
+              :'<span class="wk-status">'+esc(status)+'</span>')
             +'</td>';
         }).join("")+'</tr>';
   });

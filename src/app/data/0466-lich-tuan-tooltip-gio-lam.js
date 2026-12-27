@@ -1,6 +1,7 @@
 "use strict";
-/* v4.271226.90 (June 27/12/2026): bảng lịch tuần bỏ giờ cố định
-   trong từng ô (rối mắt), ô chỉ còn trạng thái. Rê chuột (PC),
+/* v4.271226.91 (June 27/12/2026): bảng lịch tuần bỏ giờ cố định
+   trong từng ô (rối mắt); ô mặc định đi làm để trống, chỉ hiện
+   nghỉ/ca đăng kí đặc biệt. Rê chuột (PC),
    focus bàn phím hoặc chạm (mobile) vào ô mới hiện tooltip giờ
    làm. Tooltip neo fixed theo khung nhìn nên không bị vùng cuộn
    của bảng cắt mất ở hàng đầu/cột mép. Admin bấm ô vẫn mở sửa
