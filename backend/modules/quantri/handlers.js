@@ -120,23 +120,25 @@ async function quantriApiPushConfigGetHandler(deps, ctx) {
 
 async function quantriApiPushSubscribePostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { getSettingJson, https, nowFull, pushDbQuery, pushPgConfigured, readBody, send, setSettingJson } = deps;
+  const { getSettingJson, https, nowFull, pushDbQuery, pushPgConfigured, readBody, send, setSettingJson, tokenHash } = deps;
 
     const b = await readBody(req);
     const sub = (b && b.subscription) || {};
     const endpoint = String(sub.endpoint || '').trim();
     const p256dh = String((sub.keys || {}).p256dh || '').trim();
     const auth = String((sub.keys || {}).auth || '').trim();
+    const sessionHash = tokenHash ? tokenHash((req.headers.authorization || '').replace(/^Bearer\s+/i, '')) : '';
     if (!/^https:\/\//.test(endpoint) || endpoint.length > 1000 || !p256dh || !auth)
       return send(res, 400, { error: 'Đăng ký thông báo chưa đúng định dạng.' });
     if (pushPgConfigured()) {
       try {
-        await pushDbQuery(`INSERT INTO push_subscriptions (staff_id, staff_name, endpoint, p256dh, auth, created_at, last_ok_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$6)
+        await pushDbQuery(`INSERT INTO push_subscriptions (staff_id, staff_name, endpoint, p256dh, auth, created_at, last_ok_at, session_hash)
+          VALUES ($1,$2,$3,$4,$5,$6,$6,$7)
           ON CONFLICT (endpoint) DO UPDATE SET staff_id=EXCLUDED.staff_id,
             staff_name=EXCLUDED.staff_name, p256dh=EXCLUDED.p256dh,
-            auth=EXCLUDED.auth, last_ok_at=EXCLUDED.last_ok_at`,
-          [String(user.id || ''), String(user.name || ''), endpoint, p256dh, auth, nowFull()]);
+            auth=EXCLUDED.auth, last_ok_at=EXCLUDED.last_ok_at,
+            session_hash=EXCLUDED.session_hash`,
+          [String(user.id || ''), String(user.name || ''), endpoint, p256dh, auth, nowFull(), sessionHash]);
       } catch (e) {
         console.error('[push] lưu đăng ký Neon Nhân viên lỗi:', e.message);
         return send(res, 503, { error: 'Chưa lưu được đăng ký thông báo. Bấm Thử lại sau ít phút.' });
@@ -145,7 +147,7 @@ async function quantriApiPushSubscribePostHandler(deps, ctx) {
       const all = getSettingJson('push_subscriptions', []);
       const list = (Array.isArray(all) ? all : []).filter(x => x.endpoint !== endpoint);
       list.push({ staff_id: String(user.id || ''), staff_name: String(user.name || ''),
-        endpoint, p256dh, auth, created_at: nowFull() });
+        endpoint, p256dh, auth, created_at: nowFull(), session_hash: sessionHash });
       await setSettingJson('push_subscriptions', list.slice(-500));
     }
     return send(res, 200, { ok: true, subscribed: true });
@@ -156,7 +158,7 @@ async function quantriApiPushUnsubscribePostHandler(deps, ctx) {
   const { pushDeleteEndpoint, readBody, send } = deps;
 
     const b = await readBody(req);
-    await pushDeleteEndpoint(String((b && b.endpoint) || ''));
+    await pushDeleteEndpoint(String((b && b.endpoint) || ''), user);
     return send(res, 200, { ok: true });
   }
 

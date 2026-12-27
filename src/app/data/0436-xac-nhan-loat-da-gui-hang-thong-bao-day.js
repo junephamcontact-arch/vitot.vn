@@ -111,6 +111,7 @@
   var swReg=null,pushSubscribePromise=null,pushPrompt=null;
   var pushPromptTimer=null,pushInitTimer=null,pushWasAuthed=false;
   var pushLastAccountKey="",pushLaterMemory={};
+  var pushDisabledForLogout=false,pushDisablePromise=null;
 
   function pushAccountKey(){
     var u=window.VITOT_AUTH_USER||{};
@@ -238,6 +239,8 @@
       }).catch(function(e){throw pushMapError(e,"service-worker");});
   }
   function subscribePush(){
+    if(pushDisabledForLogout)return Promise.reject(pushError(
+      "Đã đăng xuất nên thông báo trên máy này đang tắt.","logged-out"));
     if(pushSubscribePromise)return pushSubscribePromise;
     var block=pushBlockReason();
     if(block)return Promise.reject(pushError(block.message,block.code));
@@ -280,7 +283,16 @@
       if(!sub||!sub.endpoint)throw pushError(
         "Trình duyệt chưa tạo được đăng ký thông báo. Kiểm tra mạng rồi bấm Thử lại.","subscription-empty");
       return api("/api/legacy/push/subscribe",{subscription:sub.toJSON()})
-        .catch(function(e){throw pushMapError(e,"server");});
+        .catch(function(e){throw pushMapError(e,"server");})
+        .then(function(res){
+          if(!pushDisabledForLogout)return res;
+          return api("/api/legacy/push/unsubscribe",{endpoint:sub.endpoint})
+            .catch(function(){}).then(function(){
+              return sub.unsubscribe().catch(function(){});
+            }).then(function(){
+              throw pushError("Đã đăng xuất nên thông báo trên máy này đang tắt.","logged-out");
+            });
+        });
     }).then(function(res){
       if(!res||res.ok===false)throw pushError(
         "Máy chủ chưa xác nhận đã lưu đăng ký thông báo. Bấm Thử lại sau ít phút.","server-empty");
@@ -433,7 +445,7 @@
   }
   function initPush(){
     removeLegacyPushButton();
-    if(!document.body.classList.contains("authed")||pushPrompt)return;
+    if(pushDisabledForLogout||!document.body.classList.contains("authed")||pushPrompt)return;
     pushLastAccountKey=pushAccountKey();
     var block=pushBlockReason();
     if(block){
@@ -470,6 +482,55 @@
       okLabel:Notification.permission==="denied"?"Thử lại":"Bật"
     });
   }
+  function clearDeviceNotifications(){
+    var box=document.getElementById("toasts");
+    if(box)box.innerHTML="";
+    if(!("serviceWorker" in navigator)||!navigator.serviceWorker.getRegistration)
+      return Promise.resolve();
+    return navigator.serviceWorker.getRegistration("/").then(function(reg){
+      if(!reg||!reg.getNotifications)return null;
+      return reg.getNotifications().then(function(list){
+        (list||[]).forEach(function(n){try{n.close();}catch(e){}});
+      });
+    }).catch(function(){});
+  }
+  /* June 27/12/2026: đăng xuất là máy này không nhận thêm bất kỳ
+     thông báo nào. Hủy đăng ký ở máy chủ TRƯỚC khi phiên bị xóa,
+     rồi hủy subscription của trình duyệt và đóng thông báo đang hiện.
+     Đăng nhập lại: initPush tự đăng ký lại nếu quyền đã được cấp;
+     chưa cấp quyền thì hiện hộp hỏi Bật như cũ. */
+  function disablePushOnLogout(){
+    pushDisabledForLogout=true;
+    if(pushInitTimer){clearTimeout(pushInitTimer);pushInitTimer=null;}
+    if(pushPromptTimer){clearTimeout(pushPromptTimer);pushPromptTimer=null;}
+    closePushPrompt(false);
+    removeLegacyPushButton();
+    if(pushDisablePromise)return pushDisablePromise;
+    var pending=pushSubscribePromise
+      ?pushSubscribePromise.catch(function(){}):Promise.resolve();
+    pushDisablePromise=pending.then(function(){
+      if(!("serviceWorker" in navigator)||!navigator.serviceWorker.getRegistration)
+        return clearDeviceNotifications();
+      return navigator.serviceWorker.getRegistration("/").then(function(reg){
+        if(!reg||!reg.pushManager)return clearDeviceNotifications();
+        swReg=reg;
+        return reg.pushManager.getSubscription().then(function(sub){
+          if(!sub)return clearDeviceNotifications();
+          var endpoint=sub.endpoint;
+          return api("/api/legacy/push/unsubscribe",{endpoint:endpoint})
+            .catch(function(){})
+            .then(function(){return sub.unsubscribe().catch(function(){});})
+            .then(clearDeviceNotifications);
+        });
+      }).catch(function(){return clearDeviceNotifications();});
+    }).then(function(){
+      pushDisablePromise=null;return true;
+    },function(){
+      pushDisablePromise=null;return false;
+    });
+    return pushDisablePromise;
+  }
+  window.vitotDisablePushOnLogout=disablePushOnLogout;
   function scheduleInitPush(delay){
     if(pushInitTimer)clearTimeout(pushInitTimer);
     pushInitTimer=setTimeout(function(){
@@ -480,6 +541,7 @@
   if(pushWasAuthed)pushLastAccountKey=pushAccountKey();
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(function(){
     pushWasAuthed=true;pushLastAccountKey=pushAccountKey();
+    pushDisabledForLogout=false;
     scheduleInitPush(3000);
   });
   if(typeof MutationObserver!=="undefined"){
@@ -487,17 +549,21 @@
       var authed=document.body.classList.contains("authed");
       if(authed&&!pushWasAuthed){
         pushWasAuthed=true;pushLastAccountKey=pushAccountKey();
+        pushDisabledForLogout=false;
         scheduleInitPush(3000);
       }else if(!authed&&pushWasAuthed){
         pushWasAuthed=false;
-        if(pushInitTimer){clearTimeout(pushInitTimer);pushInitTimer=null;}
-        closePushPrompt(false);
+        /* Hết phiên/bị đăng xuất nơi khác cũng tắt push trên máy;
+           đăng xuất chủ động đã hủy ở máy chủ trước khi tới đây. */
+        disablePushOnLogout();
         if(pushLastAccountKey)pushClearLater(pushLastAccountKey);
         pushLastAccountKey="";
       }
     }).observe(document.body,{attributes:true,attributeFilter:["class"]});
   }
   window.vitotEnablePush=function(){
+    if(!document.body.classList.contains("authed"))return Promise.resolve(false);
+    pushDisabledForLogout=false;
     removeLegacyPushButton();
     pushClearLater();
     if(pushPrompt){

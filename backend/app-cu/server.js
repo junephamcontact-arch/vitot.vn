@@ -3371,12 +3371,13 @@ async function dbEnsurePushSchema(force) {
       id bigserial PRIMARY KEY, staff_id text NOT NULL DEFAULT '',
       staff_name text NOT NULL DEFAULT '', endpoint text NOT NULL UNIQUE,
       p256dh text NOT NULL DEFAULT '', auth text NOT NULL DEFAULT '',
-      created_at text NOT NULL DEFAULT '', last_ok_at text NOT NULL DEFAULT '')`,
+      created_at text NOT NULL DEFAULT '', last_ok_at text NOT NULL DEFAULT '',
+      session_hash text NOT NULL DEFAULT '')`,
       null, 'nhan_vien');
     await dbQuery(`CREATE INDEX IF NOT EXISTS push_subscriptions_staff_idx
       ON push_subscriptions (staff_name)`, null, 'nhan_vien');
     /* Bảng cũ thiếu cột (nếu từng tạo dở) cũng tự bổ sung. */
-    for (const col of ['staff_id', 'staff_name', 'endpoint', 'p256dh', 'auth', 'created_at', 'last_ok_at'])
+    for (const col of ['staff_id', 'staff_name', 'endpoint', 'p256dh', 'auth', 'created_at', 'last_ok_at', 'session_hash'])
       await dbQuery(`ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS ${col} text NOT NULL DEFAULT ''`,
         null, 'nhan_vien');
     pushPgSchemaReady = true;
@@ -3399,6 +3400,32 @@ async function pushDbQuery(text, params) {
     return dbQuery(text, params, 'nhan_vien');
   }
 }
+/* June 27/12/2026: push gắn với PHIÊN đăng nhập của đúng máy.
+   Đăng xuất xóa phiên + đăng ký nên máy không nhận thêm thông báo;
+   đóng app nhưng chưa đăng xuất vẫn nhận như cũ. Đăng ký cũ chưa có
+   session_hash chỉ gửi khi tài khoản còn một phiên chưa hết hạn. */
+function pushSessionActive(sub) {
+  try {
+    const hash = String((sub && sub.session_hash) || '');
+    let staffId = String((sub && sub.staff_id) || '');
+    if (!staffId && sub && sub.staff_name) {
+      const staff = (state.staff || []).find(x => x.name === sub.staff_name);
+      staffId = staff ? String(staff.id || '') : '';
+    }
+    if (hash) {
+      const rec = sessionRec(sessions.get(hash));
+      return !!rec && rec.expiresAt > Date.now()
+        && (!staffId || String(rec.staffId) === staffId);
+    }
+    if (!staffId) return false;
+    for (const v of sessions.values()) {
+      const rec = sessionRec(v);
+      if (rec && String(rec.staffId) === staffId && rec.expiresAt > Date.now())
+        return true;
+    }
+    return false;
+  } catch { return true; }
+}
 async function pushSubsForNames(names) {
   const list = [...new Set((names || []).map(x => String(x || '').trim()).filter(Boolean))];
   if (!list.length) return [];
@@ -3407,7 +3434,7 @@ async function pushSubsForNames(names) {
     try {
       const ph = list.map((_, i) => '$' + (i + 1)).join(',');
       const rows = (await pushDbQuery(
-        `SELECT staff_name, endpoint, p256dh, auth FROM push_subscriptions WHERE staff_name IN (${ph})`,
+        `SELECT staff_id, staff_name, endpoint, p256dh, auth, session_hash FROM push_subscriptions WHERE staff_name IN (${ph})`,
         list)).rows;
       for (const r of rows) if (r.endpoint) byEndpoint.set(r.endpoint, r);
     } catch (e) { console.error('[push] đọc đăng ký Neon Nhân viên lỗi:', e.message); }
@@ -3418,18 +3445,42 @@ async function pushSubsForNames(names) {
   for (const x of (Array.isArray(all) ? all : []))
     if (x.endpoint && list.includes(String(x.staff_name || '')) && !byEndpoint.has(x.endpoint))
       byEndpoint.set(x.endpoint, x);
-  return [...byEndpoint.values()];
+  return [...byEndpoint.values()].filter(pushSessionActive);
 }
-async function pushDeleteEndpoint(endpoint) {
+async function pushDeleteEndpoint(endpoint, owner) {
   if (!endpoint) return;
+  const ownerId = owner ? String(owner.id || '') : '';
+  const ownerName = owner ? String(owner.name || '') : '';
+  const owned = x => !owner
+    || (ownerId && String(x.staff_id || '') === ownerId)
+    || (ownerName && String(x.staff_name || '') === ownerName);
   if (pushPgConfigured()) {
-    try { await pushDbQuery('DELETE FROM push_subscriptions WHERE endpoint = $1', [endpoint]); }
-    catch (e) { console.error('[push] xóa đăng ký Neon Nhân viên lỗi:', e.message); }
+    try {
+      if (owner) await pushDbQuery(
+        'DELETE FROM push_subscriptions WHERE endpoint = $1 AND (staff_id = $2 OR staff_name = $3)',
+        [endpoint, ownerId, ownerName]);
+      else await pushDbQuery('DELETE FROM push_subscriptions WHERE endpoint = $1', [endpoint]);
+    } catch (e) { console.error('[push] xóa đăng ký Neon Nhân viên lỗi:', e.message); }
   }
   try {
     const all = getSettingJson('push_subscriptions', []);
-    if (Array.isArray(all) && all.some(x => x.endpoint === endpoint))
-      await setSettingJson('push_subscriptions', all.filter(x => x.endpoint !== endpoint));
+    if (Array.isArray(all) && all.some(x => x.endpoint === endpoint && owned(x)))
+      await setSettingJson('push_subscriptions',
+        all.filter(x => !(x.endpoint === endpoint && owned(x))));
+  } catch {}
+}
+async function pushDeleteSession(sessionHash) {
+  const hash = String(sessionHash || '');
+  if (!hash) return;
+  if (pushPgConfigured()) {
+    try { await pushDbQuery('DELETE FROM push_subscriptions WHERE session_hash = $1', [hash]); }
+    catch (e) { console.error('[push] xóa đăng ký theo phiên lỗi:', e.message); }
+  }
+  try {
+    const all = getSettingJson('push_subscriptions', []);
+    if (Array.isArray(all) && all.some(x => String(x.session_hash || '') === hash))
+      await setSettingJson('push_subscriptions',
+        all.filter(x => String(x.session_hash || '') !== hash));
   } catch {}
 }
 async function pushSendOne(keys, sub, payload) {
@@ -25302,7 +25353,7 @@ async function api(req, res, url) {
     if (!rec || !rec.locVerifiedAt) return send(res, 403, { error: 'Bật vị trí để vào app.', code: 'LOC_REQUIRED' });
   }
   if (p === '/api/logout' && method === 'POST') {
-    return adminHandlers.adminApiLogoutPostHandler({ persistSessions, send, sessions, tokenHash }, { req, res, url, user, method, path: p });
+    return adminHandlers.adminApiLogoutPostHandler({ persistSessions, pushDeleteSession, send, sessions, tokenHash }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/session/activity' && method === 'POST') {
     return adminHandlers.adminApiSessionActivityPostHandler({ SESSION_IDLE_MS, fmtDur, persistSessionActivity, send, sessionIdleInfo, sessionIdleMs, sessionRec, sessions, tokenHash }, { req, res, url, user, method, path: p });
@@ -26902,7 +26953,7 @@ async function adminRevFlows(tk) {
     return quantriHandlers.quantriApiPushConfigGetHandler({ pushVapidKeys, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/push/subscribe' && method === 'POST') {
-    return quantriHandlers.quantriApiPushSubscribePostHandler({ getSettingJson, https, nowFull, pushDbQuery, pushPgConfigured, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
+    return quantriHandlers.quantriApiPushSubscribePostHandler({ getSettingJson, https, nowFull, pushDbQuery, pushPgConfigured, readBody, send, setSettingJson, tokenHash }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/push/unsubscribe' && method === 'POST') {
     return quantriHandlers.quantriApiPushUnsubscribePostHandler({ pushDeleteEndpoint, readBody, send }, { req, res, url, user, method, path: p });

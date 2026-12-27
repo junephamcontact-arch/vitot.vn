@@ -764,8 +764,18 @@ async function adminApiLocGateVerifyPostHandler(deps, ctx) {
 
 async function adminApiLogoutPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { persistSessions, send, sessions, tokenHash } = deps;
- sessions.delete(tokenHash((req.headers.authorization || '').replace(/^Bearer\s+/i, ''))); try { await persistSessions(); } catch { /* lỗi ghi sổ phiên không chặn đăng xuất */ } return send(res, 200, { ok: true }); }
+  const { persistSessions, pushDeleteSession, send, sessions, tokenHash } = deps;
+  const sessionHash = tokenHash((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+  sessions.delete(sessionHash);
+  /* June 27/12/2026: đăng xuất xóa đăng ký push của đúng phiên/máy,
+     máy không nhận thêm thông báo. Lỗi xóa push không chặn đăng xuất;
+     pushNotifyRows cũng chỉ gửi cho phiên còn sống. */
+  if (pushDeleteSession) {
+    try { await pushDeleteSession(sessionHash); } catch { /* không chặn đăng xuất */ }
+  }
+  try { await persistSessions(); } catch { /* lỗi ghi sổ phiên không chặn đăng xuất */ }
+  return send(res, 200, { ok: true });
+}
 
 async function adminApiSessionActivityPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
@@ -3258,7 +3268,9 @@ async function handleAuth(deps, req, res, url) {
   if (p === '/api/auth/logout' && req.method === 'POST') {
     presenceSessions.delete(presenceKey(sess));
     sessions.delete(sess.sid);
-    upstream(req, 'POST', '/api/logout', {}, sess.rec.token).catch(() => {});
+    /* Chờ backend xóa phiên + đăng ký push của máy trước khi trả
+       đăng xuất xong; lỗi mạng không giữ người dùng ở màn cũ. */
+    try { await upstream(req, 'POST', '/api/logout', {}, sess.rec.token); } catch {}
     return sendJson(req, res, 200, { ok: true },
       { 'Set-Cookie': sessionCookie(req, '', 0) });
   }
@@ -3488,7 +3500,9 @@ async function handleAuth(deps, req, res, url) {
   if (p === '/api/auth/logout' && req.method === 'POST') {
     presenceSessions.delete(presenceKey(sess));
     sessions.delete(sess.sid);
-    upstream(req, 'POST', '/api/logout', {}, sess.rec.token).catch(() => {});
+    /* Chờ backend xóa phiên + đăng ký push của máy trước khi trả
+       đăng xuất xong; lỗi mạng không giữ người dùng ở màn cũ. */
+    try { await upstream(req, 'POST', '/api/logout', {}, sess.rec.token); } catch {}
     return sendJson(req, res, 200, { ok: true },
       { 'Set-Cookie': sessionCookie(req, '', 0) });
   }

@@ -479,12 +479,26 @@
   }
 
   function doLogout(){
-    var request=api("/api/auth/logout",{method:"POST",body:{}})
-      .catch(function(){});
-    /* Về trang chủ đăng nhập ngay, không giữ route bộ phận cũ
-       trong lúc chờ máy chủ xác nhận đăng xuất. */
-    openLogin("");
-    return request;
+    /* June 27/12/2026: đăng xuất là máy này không nhận thêm thông
+       báo. Hủy đăng ký push ở máy chủ + trình duyệt TRƯỚC khi xóa
+       phiên (tối đa 5 giây để không kẹt màn hình), xóa toast đang
+       hiện, rồi mới đăng xuất và về trang chủ đăng nhập. Đăng nhập
+       lại sẽ tự đăng ký thông báo lại theo quyền đã cấp. */
+    var box=document.getElementById("toasts");
+    if(box)box.innerHTML="";
+    var disable=window.vitotDisablePushOnLogout
+      ?window.vitotDisablePushOnLogout():Promise.resolve(true);
+    var capped=Promise.race([
+      Promise.resolve(disable).catch(function(){}),
+      new Promise(function(resolve){setTimeout(resolve,5000);})
+    ]);
+    return capped.then(function(){
+      return api("/api/auth/logout",{method:"POST",body:{}})
+        .catch(function(){});
+    }).then(function(){
+      openLogin("");
+      return true;
+    });
   }
   window.vitotLogout=doLogout;
 
