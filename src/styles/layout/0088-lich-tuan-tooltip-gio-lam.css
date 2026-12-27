@@ -33,3 +33,9 @@
     min-height:min(520px,calc(100dvh - 205px))}
   .ws-schedule .ws-week-table tbody tr{height:46px}
 }
+
+/* June 27/12/2026: kẻ dọc mờ ngăn các ngày lịch tuần, dễ phân biệt. */
+.ws-schedule .ws-week-table thead th:not(.wk-name),
+.ws-schedule .ws-week-table tbody td:not(.wk-name),
+.ws-schedule .ws-week-table tfoot td:not(.wk-name){
+  border-left:1px solid color-mix(in srgb,var(--border) 52%,transparent)}
