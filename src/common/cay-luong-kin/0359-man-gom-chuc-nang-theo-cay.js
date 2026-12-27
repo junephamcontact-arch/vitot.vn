@@ -829,7 +829,7 @@ function hrStaffHTML(admin){
     return hrEmploymentStatus(p)==="Đang làm"; }).length;
   var nghiViec=state.ktRoster.length-dangLam;
   return h+dtPanel("users","green",
-    admin?"Nhân sự mọi bộ phận":"Nhân sự",
+    admin?"Hồ sơ nhân sự mọi bộ phận":"Hồ sơ nhân sự",
     pill(state.ktRoster.length+" người","grey")
       +pill(dangLam+" đang làm","green")
       +(nghiViec?pill(nghiViec+" nghỉ việc","grey"):"")
