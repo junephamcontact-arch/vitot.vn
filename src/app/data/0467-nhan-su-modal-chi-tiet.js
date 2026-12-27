@@ -1,5 +1,5 @@
 "use strict";
-/* v4.271226.92 (June 27/12/2026): bảng Nhân sự đúng cột Mã nhân
+/* v4.271226.93 (June 27/12/2026): bảng Nhân sự đúng cột Mã nhân
    viên/Họ và tên/Ngày sinh/Địa chỉ/Bộ phận/Ngày vào làm; thao tác
    PIN/Key POS/Sửa/Xóa/Nhắc. Bấm nhân viên hoặc Sửa mở centered
    modal chi tiết đầy đủ; Cập nhật thông tin mới mở form sửa cũ,
@@ -32,7 +32,7 @@
       ["Địa chỉ",typeof hrInfoTxt==="function"?hrInfoTxt(p.address):(p.address||"Chưa điền")],
       ["Gmail",typeof hrInfoTxt==="function"?hrInfoTxt(p.gmail):(p.gmail||"Chưa điền")],
       ["Bộ phận",typeof hrDeptLabel==="function"?hrDeptLabel(p.dept):p.dept],
-      ["Vai trò",p.role||"—"],
+      ["Chức vụ",p.role||"—"],
       ["Ngày vào làm",typeof hrDateTxt==="function"?hrDateTxt(p.joined):(p.joined||"Chưa điền")],
       ["Trạng thái",typeof hrEmploymentStatus==="function"?hrEmploymentStatus(p):(p.employmentStatus||p.status||"Đang làm")],
       ["Hình thức làm việc",typeof wcWorkForm==="function"?wcWorkForm(p):(p.mode||"—")],

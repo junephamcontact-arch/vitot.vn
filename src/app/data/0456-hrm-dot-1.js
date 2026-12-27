@@ -225,7 +225,7 @@
     var bal=data.balances.filter(function(b){return String(b.staffId)===String(p.id);})[0];
     return '<section class="hrm48"><div class="panel"><div class="panel-head"><h3>Cổng nhân viên</h3>'
       +pill48(p.employeeCode||"Chưa có mã","grey")+'</div><div class="hrm48-grid">'
-      +[["Họ tên",p.name||"—"],["Bộ phận",p.boPhan||"—"],["Vai trò",p.role||"—"],
+      +[["Họ tên",p.name||"—"],["Bộ phận",p.boPhan||"—"],["Chức vụ",p.role||"—"],
         ["Phép còn khả dụng",bal?bal.available:"Chưa cấp"],["Đơn của tôi",mine.length],
         ["Lịch sắp tới",mySchedule.length]]
         .map(function(x){return '<div class="card"><span class="hrm48-muted">'+esc48(x[0])+'</span><h3>'+esc48(x[1])+'</h3></div>';}).join("")

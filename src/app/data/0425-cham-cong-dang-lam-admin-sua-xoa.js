@@ -295,7 +295,7 @@
       h+=ktDetailPanel(p.name+" · "+deptLabelOf(p),a.st,[
         ["Tên tài khoản",p.name],
         ["Bộ phận",deptLabelOf(p)],
-        ["Vai trò",p.role||"—"],
+        ["Chức vụ",p.role||"—"],
         ["Hình thức hôm nay",a.mode],
         ["Ca đăng kí",a.shiftLabel||"—"],
         ["Vào ca",a.in||"—"],

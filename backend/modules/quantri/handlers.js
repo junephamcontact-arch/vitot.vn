@@ -769,6 +769,8 @@ async function handleWorkflow(deps, req,res,url) {
         if(hrBodyHas(body,['name']))put('name',hrCleanText(body.name,120));
         if(hrBodyHas(body,['dept']))put('dept',canonicalDeptKey(hrCleanText(body.dept,60)));
         if(hrBodyHas(body,['role']))put('role',hrCleanText(body.role,80));
+        if(hrBodyHas(body,['employeeCode']))
+          put('employeeCode',hrCleanText(body.employeeCode,40));
         if(hrBodyHas(body,['status','employmentStatus']))
           put('status',hrCleanText(hrBodyPick(body,['status','employmentStatus']),60));
         if(hrBodyHas(body,['phone']))put('phone',hrCleanText(body.phone,30));
@@ -835,6 +837,11 @@ async function handleWorkflow(deps, req,res,url) {
             +(body.origName||recWrite.name)+' · '+origDeptLabel
             +' nhưng chưa có mã nguồn để sửa đúng dòng. Chưa sửa dòng nào.');
         const found=candidates[0]||null;
+        if(recWrite.employeeCode&&list.some(x=>
+            String(x.id||'')!==String(found&&found.id||'')
+            &&String(x.employeeCode||'').toLowerCase()
+              ===String(recWrite.employeeCode).toLowerCase()))
+          bad(409,'Mã nhân viên '+recWrite.employeeCode+' đã có người dùng.');
         const active=!staffStatusIsInactive(recWrite.status||'');
         if(found&&found.id){
           recWrite.legacyId=found.id; recWrite.sourceId=found.id;
@@ -899,6 +906,7 @@ async function handleWorkflow(deps, req,res,url) {
            đích danh thay vì toast thành công giả. */
         const neon=await neonStaffWrite('upsert',recWrite,
           {...body,__storedPin:backendPin&&backendPin.storedPin||''});
+        if(neon&&neon.employeeCode)recWrite.employeeCode=neon.employeeCode;
         const linkedId=(backendSaved&&backendSaved.id)
           ||(neon&&neon.legacyId)||(backendPin&&backendPin.legacyId)||'';
         if(linkedId){recWrite.legacyId=linkedId;recWrite.sourceId=linkedId;

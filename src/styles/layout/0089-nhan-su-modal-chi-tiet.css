@@ -28,3 +28,38 @@ tr[data-kt-row^="nhan-su|"]{cursor:pointer}
   .vt-staff-detail .d-row{grid-template-columns:minmax(96px,.68fr) minmax(0,1.55fr);
     gap:10px;padding:9px 0}
 }
+
+/* June 27/12/2026: form Thêm/Sửa nhân sự trên PC mở rộng hết
+   chiều ngang dùng được, chia cột dễ thao tác; mobile 1 cột. */
+.scrim:has(>.modal .vt-staff-form-grid){
+  place-items:center!important;align-items:center!important;
+  justify-content:center!important;padding:16px!important}
+.modal:has(.vt-staff-form-grid),
+body.mobile-mode .modal:has(.vt-staff-form-grid),
+.shell.mobile .modal:has(.vt-staff-form-grid){
+  width:min(1180px,calc(100vw - 32px));max-width:100%;
+  max-height:calc(100dvh - 32px);margin:auto;border-radius:20px}
+.modal:has(.vt-staff-form-grid) #modalBody{overflow-y:auto}
+.vt-staff-form-grid{display:grid;grid-template-columns:1fr;gap:4px 18px}
+.vt-staff-form-grid .field{min-width:0;margin:0 0 10px}
+.vt-staff-form-grid input,.vt-staff-form-grid select,
+.vt-staff-form-grid textarea{width:100%;box-sizing:border-box}
+@media (min-width:900px){
+  .vt-staff-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .vt-staff-form-grid .field[data-field="address"],
+  .vt-staff-form-grid .field[data-field="workTime"],
+  .vt-staff-form-grid .field[data-field="note"],
+  .vt-staff-form-grid .field:has(.doc-checks){grid-column:1/-1}
+  .modal.vt-staff-detail-modal{width:min(980px,100%)}
+}
+@media (min-width:1280px){
+  .vt-staff-form-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .vt-staff-form-grid .field[data-field="address"]{grid-column:span 2}
+}
+@media (max-width:899px){
+  .scrim:has(>.modal .vt-staff-form-grid){padding:10px!important}
+  .modal:has(.vt-staff-form-grid),
+  body.mobile-mode .modal:has(.vt-staff-form-grid),
+  .shell.mobile .modal:has(.vt-staff-form-grid){
+    width:calc(100vw - 20px);max-height:calc(100dvh - 20px)}
+}

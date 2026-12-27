@@ -1733,6 +1733,7 @@
         /* v64: tên/vai trò để trống khi sửa = giữ nguyên cũ,
            vẫn gửi staff-upsert để các trường khác lưu được. */
         if(f.name||f.__origName)body={action:"staff-upsert",
+          employeeCode:f.employeeCode||"",
           name:f.name||f.__origName,
           id:isEdit?(src.sourceId||""):"",
           sourceId:isEdit?(src.sourceId||""):"",
@@ -1773,6 +1774,8 @@
             person.legacyId=sid;person.name=rec.name||body.name;
             person.dept=deptKey(rec.dept||body.dept);
             person.role=rec.role||body.role;
+            person.employeeCode=rec.employeeCode
+              ||body.employeeCode||person.employeeCode||"";
             if(state.ktOpen)state.ktOpen["nhan-su"]=person.dept+"|"+person.name;
           }
           state.staffList=(state.staffList||[]).filter(function(x){

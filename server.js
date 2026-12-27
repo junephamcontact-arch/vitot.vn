@@ -2528,7 +2528,8 @@ async function neonStaffWrite(action, rec, body) {
   /* v64 (June): hồ sơ phụ lưu bền cùng dòng staff, tải lại form
      Sửa nhân sự hiện sẵn dữ liệu đã nhập, không trống. */
   for (const col of ['dob','address','gmail','joined','work_form',
-      'work_time','contract_type','contract_end','doc','doc_due'])
+      'work_time','contract_type','contract_end','doc','doc_due',
+      'employee_code'])
     await neonQuery(c, `ALTER TABLE staff ADD COLUMN IF NOT EXISTS ${col} text NOT NULL DEFAULT ''`);
   await neonQuery(c, "ALTER TABLE staff ADD COLUMN IF NOT EXISTS base_salary numeric NOT NULL DEFAULT 0");
   const name = String(rec.name || body.name || '').trim();
@@ -2614,6 +2615,7 @@ async function neonStaffWrite(action, rec, body) {
     contract_end:String(rec.contractEnd || body.contractEnd || '').slice(0,20),
     doc:String(rec.doc || body.doc || '').slice(0,240),
     doc_due:String(rec.docDue || body.docDue || '').slice(0,20),
+    employee_code:String(rec.employeeCode || body.employeeCode || '').trim().slice(0,40),
     base_salary:Number(rec.baseSalary != null ? rec.baseSalary : body.baseSalary) || 0 };
   const wantedId = staffSourceIdOf(rec) || staffSourceIdOf(body);
   /* Tìm dòng nguồn trước để biết tạo mới hay sửa và PIN đã có chưa.
@@ -2658,24 +2660,28 @@ async function neonStaffWrite(action, rec, body) {
   if (cur) {
     const profVals=[prof.dob,prof.address,prof.gmail,prof.joined,
       prof.work_form,prof.work_time,prof.contract_type,
-      prof.contract_end,prof.doc,prof.doc_due,prof.base_salary];
+      prof.contract_end,prof.doc,prof.doc_due,prof.base_salary,
+      prof.employee_code];
     const rows = storedPin
       ? await neonQuery(c,
         `UPDATE staff SET full_name=$1, dept=$2, role=$3, status=$4, phone=$5, pin=$6,
            dob=$7, address=$8, gmail=$9, joined=$10, work_form=$11,
            work_time=$12, contract_type=$13, contract_end=$14,
-           doc=$15, doc_due=$16, base_salary=$17
-         WHERE legacy_id=$18 RETURNING legacy_id, row_no`,
+           doc=$15, doc_due=$16, base_salary=$17,
+           employee_code=CASE WHEN $18='' THEN employee_code ELSE $18 END
+         WHERE legacy_id=$19 RETURNING legacy_id, row_no, employee_code`,
         [name, dept, role, status, phone, storedPin, ...profVals, cur.legacy_id])
       : await neonQuery(c,
         `UPDATE staff SET full_name=$1, dept=$2, role=$3, status=$4, phone=$5,
            dob=$6, address=$7, gmail=$8, joined=$9, work_form=$10,
            work_time=$11, contract_type=$12, contract_end=$13,
-           doc=$14, doc_due=$15, base_salary=$16
-         WHERE legacy_id=$17 RETURNING legacy_id, row_no`,
+           doc=$14, doc_due=$15, base_salary=$16,
+           employee_code=CASE WHEN $17='' THEN employee_code ELSE $17 END
+         WHERE legacy_id=$18 RETURNING legacy_id, row_no, employee_code`,
         [name, dept, role, status, phone, ...profVals, cur.legacy_id]);
     const legacyId = rows[0].legacy_id;
     return { source: 'neon-nhanvien', created: false, legacyId,
+      employeeCode: rows[0].employee_code || prof.employee_code,
       sourceId: legacyId, rowNo: Number(rows[0].row_no) || null,
       pinStatus: 'Đã đặt', pinAutoIssued };
   }
@@ -2685,14 +2691,15 @@ async function neonStaffWrite(action, rec, body) {
   const rows = await neonQuery(c,
     `INSERT INTO staff (row_no, legacy_id, full_name, dept, role, pin, status, phone,
        dob, address, gmail, joined, work_form, work_time,
-       contract_type, contract_end, doc, doc_due, base_salary)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
-     RETURNING legacy_id, row_no`,
+       contract_type, contract_end, doc, doc_due, base_salary, employee_code)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+     RETURNING legacy_id, row_no, employee_code`,
     [rowNo, legacyId, name, dept, role, storedPin, status, phone,
      prof.dob, prof.address, prof.gmail, prof.joined, prof.work_form,
      prof.work_time, prof.contract_type, prof.contract_end, prof.doc,
-     prof.doc_due, prof.base_salary]);
+     prof.doc_due, prof.base_salary, prof.employee_code]);
   return { source: 'neon-nhanvien', created: true,
+    employeeCode: rows[0].employee_code || prof.employee_code,
     legacyId: rows[0].legacy_id, sourceId: rows[0].legacy_id,
     rowNo: Number(rows[0].row_no) || rowNo,
     pinStatus: 'Đã đặt', pinAutoIssued: true };

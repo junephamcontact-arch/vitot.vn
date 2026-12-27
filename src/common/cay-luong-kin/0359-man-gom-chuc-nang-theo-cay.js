@@ -1565,7 +1565,7 @@ function hrRenamePerson(p,newName){
     return x.name===old; }).length;
   if(same>1){
     toast("err","Tên “"+old+"” đang dùng cho "+same
-      +" tài khoản · giữ nguyên tên, chỉ sửa bộ phận/vai trò");
+      +" tài khoản · giữ nguyên tên, chỉ sửa bộ phận/chức vụ");
     return false;
   }
   function walk(o,seen){
@@ -1596,11 +1596,13 @@ function hrOpenAddStaff(){
   state.__staffEditSource=null;
   var depts=hrDeptOptions();
   var fields=[
+    ["employeeCode","Mã nhân viên","text","",
+      "Ví dụ: NV001 · để trống hệ thống tự cấp"],
     ["name","Tên tài khoản nhân sự","text","",
       "Ví dụ: Nguyễn Văn A",1],
     ["dept","Bộ phận","select",
       depts.map(function(d){ return d.label; })],
-    ["role","Vai trò","text","","Ví dụ: Sale",1],
+    ["role","Chức vụ","text","","Ví dụ: Nhân viên Sale",1],
     ["phone","SĐT","tel","","Ví dụ: 0912 345 678"],
     ["dob","Ngày sinh","date","",""],
     ["address","Địa chỉ","text","",
@@ -1629,9 +1631,10 @@ function hrOpenAddStaff(){
     +"và Lương. Đối tác (như Ship) không lịch làm việc, "
     +"không chấm công; dòng lương của đối tác tính theo "
     +"chuyến/phí, không tính giờ chấm công",
-    fields.slice(0,13).map(fieldHTML).join("")
+    '<div class="vt-staff-form-grid">'
+      +fields.slice(0,15).map(fieldHTML).join("")
       +hrDocChecksHTML(null)
-      +fields.slice(13).map(fieldHTML).join(""),
+      +fields.slice(15).map(fieldHTML).join("")+'</div>', 
     "Thêm nhân sự",function(){
       var v=readForm(fields);
       var dc=hrDocRead();
@@ -1639,7 +1642,7 @@ function hrOpenAddStaff(){
       v.doc=dc.missing.length
         ?"Thiếu "+dc.missing.map(hrDocLow).join(", ")
         :"Đủ hồ sơ";
-      if(!v){ toast("err","Chưa đủ tên tài khoản và vai trò");
+      if(!v){ toast("err","Chưa đủ tên tài khoản và chức vụ");
         return; }
       var profileErr=hrValidateProfileFields(v);
       if(profileErr){ toast("err",profileErr); return; }
@@ -1648,6 +1651,13 @@ function hrOpenAddStaff(){
       var name=v.name.trim(), role=v.role.trim();
       var dept=(depts.filter(function(d){
         return d.label===v.dept; })[0]||depts[0]).k;
+      var employeeCode=(v.employeeCode||"").trim();
+      if(employeeCode&&state.ktRoster.some(function(p){
+          return String(p.employeeCode||"").toLowerCase()
+            ===employeeCode.toLowerCase(); })){
+        toast("err","Mã nhân viên "+employeeCode
+          +" đã có người dùng"); return;
+      }
       if(state.ktRoster.some(function(p){
           return p.name===name&&p.dept===dept; })){
         toast("err",name+" đã có trong bộ phận "
@@ -1667,6 +1677,7 @@ function hrOpenAddStaff(){
       var p=ktPerson(name,dept,role,"Chưa đặt","Chưa cài",
         "Offline","","Mới thêm, chưa vào ca",
         needEnd?hrFromIso(v.contractEnd):"—",v.doc);
+      p.employeeCode=employeeCode;
       p.phone=(v.phone||"").trim();
       p.dob=v.dob||"";
       p.address=(v.address||"").trim();
@@ -1736,11 +1747,13 @@ function hrOpenEditStaff(arg){
   /* v64 (June): trường đã có dữ liệu hiện sẵn để cập nhật,
      tất cả trường mở, không trường nào bắt buộc khi sửa. */
   var fields=[
+    ["employeeCode","Mã nhân viên","text",
+      p.employeeCode||"","Ví dụ: NV001"],
     ["name","Tên tài khoản nhân sự","text",p.name,""],
     ["dept","Bộ phận","select",
       depts.map(function(d){ return d.label; }),
       hrDeptLabel(p.dept)],
-    ["role","Vai trò","text",p.role||"",""],
+    ["role","Chức vụ","text",p.role||"",""],
     ["phone","SĐT","tel",p.phone||"",
       "Ví dụ: 0912 345 678"],
     ["dob","Ngày sinh","date",hrIsoOf(p.dob)||"",""],
@@ -1766,12 +1779,13 @@ function hrOpenEditStaff(arg){
   openModal("Sửa nhân sự · "+p.name,
     hrDeptLabel(p.dept)+" · "+p.role
     +" · sửa xong hiện ngay ở các màn liên quan",
-    fields.map(fieldHTML).join(""),
+    '<div class="vt-staff-form-grid">'
+      +fields.map(fieldHTML).join("")+'</div>',
     "Cập nhật",function(){
       var v=readForm(fields)||{};
       /* Không bắt buộc trường nào: thiếu SĐT/ngày sinh/địa chỉ/
-         Gmail/ngày vào làm/lý do vẫn lưu; tên/vai trò để trống
-         thì giữ nguyên giá trị cũ, không xóa danh tính. */
+         Gmail/ngày vào làm/lý do vẫn lưu; mã nhân viên/tên/chức vụ
+         để trống thì giữ nguyên giá trị cũ, không xóa danh tính. */
       var newBase=Number(String(v.baseSalary||"")
         .replace(/\D/g,""))||0;
       var newName=(v.name||"").trim()||p.name;
@@ -1779,6 +1793,8 @@ function hrOpenEditStaff(arg){
       var dept=(depts.filter(function(d){
         return d.label===v.dept; })[0]||depts[0]).k;
       var oldName=p.name, oldDept=p.dept, oldRole=p.role;
+      var oldCode=p.employeeCode||"";
+      var employeeCode=(v.employeeCode||"").trim()||oldCode;
       var oldStatus=hrEmploymentStatus(p);
       var oldForm=wcWorkForm(p), oldTime=wcWorkTime(p);
       var oldBase=wcBaseSalary(p);
@@ -1790,8 +1806,15 @@ function hrOpenEditStaff(arg){
         toast("err",newName+" đã có trong bộ phận "
           +hrDeptLabel(dept)); return;
       }
+      if(employeeCode&&state.ktRoster.some(function(x){
+          return x!==p&&String(x.employeeCode||"").toLowerCase()
+            ===employeeCode.toLowerCase(); })){
+        toast("err","Mã nhân viên "+employeeCode
+          +" đã có người dùng"); return;
+      }
       if(newName!==oldName&&!hrRenamePerson(p,newName))
         return;
+      p.employeeCode=employeeCode;
       p.dept=dept; p.role=role;
       p.phone=(v.phone||"").trim();
       p.dob=v.dob||"";
@@ -1808,7 +1831,8 @@ function hrOpenEditStaff(arg){
          cập nhật tất cả ngay, không chờ tải lại mới đổi bộ phận. */
       state.staffList=(state.staffList||[]).filter(function(x){
         return x.name!==oldName; });
-      state.staffList.push({name:newName,role:role,dept:dept});
+      state.staffList.push({name:newName,role:role,dept:dept,
+        employeeCode:employeeCode});
       function syncDeptNames(list,deptKey){
         if(!Array.isArray(list))return;
         var i=list.indexOf(oldName);
@@ -1874,8 +1898,11 @@ function hrOpenEditStaff(arg){
       if(dept!==oldDept)
         changes.push("bộ phận "+hrDeptLabel(oldDept)
           +" → "+hrDeptLabel(dept));
+      if(employeeCode!==oldCode)
+        changes.push("mã nhân viên "+(oldCode||"chưa có")
+          +" → "+employeeCode);
       if(role!==oldRole)
-        changes.push("vai trò "+oldRole+" → "+role);
+        changes.push("chức vụ "+oldRole+" → "+role);
       if([p.phone,p.dob,p.address,p.gmail,p.joined]
           .join("|")!==oldProfile)
         changes.push("thông tin cá nhân");
