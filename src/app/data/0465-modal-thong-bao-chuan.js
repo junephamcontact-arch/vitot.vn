@@ -52,6 +52,29 @@
     }
     var iconEl=head.querySelector(".vt-modal-icon");
     if(iconEl)iconEl.innerHTML=typeof ic==="function"?ic(iconName(type),"sm"):"";
+    /* Chuẩn header modal: bóng đèn hướng dẫn nằm ngay cạnh
+       tiêu đề/tên, không bị bỏ lại ở hàng cũ phía trái/dưới.
+       Nội dung hướng dẫn mở gọn ngay dưới dòng phụ. */
+    var heading=head.querySelector(".vt-modal-heading");
+    if(heading){
+      var titleLine=heading.querySelector(".vt-modal-title-line");
+      if(!titleLine){
+        titleLine=document.createElement("div");
+        titleLine.className="vt-modal-title-line";
+        heading.insertBefore(titleLine,heading.firstChild);
+      }
+      titleLine.appendChild(title);
+      Array.prototype.forEach.call(
+        modal.querySelectorAll(".modal-info-bulb"),
+        function(btn){titleLine.appendChild(btn);});
+      heading.appendChild(sub);
+      Array.prototype.forEach.call(
+        modal.querySelectorAll(".modal-info-box"),
+        function(box){heading.appendChild(box);});
+      Array.prototype.forEach.call(
+        modal.querySelectorAll(".modal-title-row"),
+        function(row){if(!row.children.length)row.remove();});
+    }
     if(foot){
       Array.prototype.forEach.call(foot.querySelectorAll(".btn"),function(btn){
         btn.style.borderRadius="10px";

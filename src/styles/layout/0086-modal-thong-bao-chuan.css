@@ -14,6 +14,16 @@
 .modal[data-vt-modal-type="confirm"] .vt-modal-icon{background:#FFF4D6;color:#8A5A00}
 .modal[data-vt-modal-type="info"] .vt-modal-icon{background:#E8F0FE;color:#2456A6}
 .modal .vt-modal-heading{flex:1;min-width:0}
+.modal .vt-modal-title-line{display:flex;align-items:center;gap:7px;min-width:0}
+.modal .vt-modal-title-line h3{flex:0 1 auto;min-width:0}
+.modal .vt-modal-title-line .modal-info-bulb{flex:none;width:28px;height:28px;
+  margin:0;border-radius:9px}
+.modal .vt-modal-title-line .modal-info-bulb svg{width:16px;height:16px}
+.modal .vt-modal-heading .modal-info-box{margin:8px 0 0;padding:9px 11px;
+  border-radius:10px;font-size:13.5px;line-height:1.5}
+@media (max-width:767px){
+  .modal .vt-modal-title-line .modal-info-bulb{width:30px;height:30px}
+}
 .modal h3{margin:1px 0 3px;font-size:17px;line-height:1.35;overflow-wrap:anywhere}
 .modal .m-sub{margin:0;color:var(--muted);font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}
 .modal .m-sub:empty{display:none}
@@ -105,8 +115,8 @@ body.mobile-mode.vt-modal-open #toasts.toasts{
 }
 
 .modal .vt-modal-ic{display:none!important}
-.modal .modal-title-row{display:flex;align-items:flex-start;gap:8px;min-width:0}
-.modal .modal-title-row h3{flex:1;min-width:0}
+.modal .modal-title-row{display:flex;align-items:center;gap:7px;min-width:0}
+.modal .modal-title-row h3{flex:0 1 auto;min-width:0}
 
 /* Chi tiết đơn Ship/Admin: centered modal trên mọi thiết bị,
    không bottom-sheet và không thẻ chìm trong trang. */
