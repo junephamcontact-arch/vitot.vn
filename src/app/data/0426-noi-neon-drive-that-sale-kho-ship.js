@@ -30,9 +30,9 @@
   function api(path,body,opts){
     if(!window.vitotApiFetch)return Promise.reject(new Error("Chưa đăng nhập"));
     var m=String(path||"").match(/\/ship-pos\/(confirm|outcome)$/);
-    if(!m)return window.vitotApiFetch(path,body||{},opts||{});
+    if(!m)return window.vitotApiFetch(path,body===null?null:(body||{}),opts||{});
     var t0=Date.now();
-    return window.vitotApiFetch(path,body||{},opts||{}).then(function(j){
+    return window.vitotApiFetch(path,body===null?null:(body||{}),opts||{}).then(function(j){
       window.vitotShipLag(m[1]==="confirm"?"confirm":"outcome",Date.now()-t0,true);
       return j;
     },function(e){
@@ -888,8 +888,8 @@
          endpoint GET trả lỗi và Ví Hôm qua trống (v64). */
       api("/api/legacy/ship-pos/my-today?day=today",null).catch(function(){return null;}),
       api("/api/legacy/ship-pos/my-today?day=yesterday",null).catch(function(){return null;}),
-      api("/api/legacy/ship-pos-note-stats?from="+yesterdayIso101()+"&to="+yesterdayIso101(),null).catch(function(){return null;}),
-      api("/api/legacy/ship-pos-note-stats?from="+todayIso()+"&to="+todayIso(),null).catch(function(){return null;})
+      api("/api/legacy/ship-pos-note-stats?from="+yesterdayIso101()+"&to="+yesterdayIso101(),null,{timeout:60000}).catch(function(){return null;}),
+      api("/api/legacy/ship-pos-note-stats?from="+todayIso()+"&to="+todayIso(),null,{timeout:60000}).catch(function(){return null;})
     ]).then(function(parts){
       var serverDone={},serverList=[];
       /* Ví Ship = cùng nguồn ghi chú POS như bảng từng Ship Admin:
