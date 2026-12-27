@@ -219,7 +219,7 @@
     var map=outcomeLocalLoad101(),changed=false,today=todayIso(),yday=yesterdayIso101();
     Object.keys(map).forEach(function(code){
       var rec=map[code];
-      if(!rec||(!rec.pending&&rec.at&&Date.now()-Number(rec.at)>48*60*60*1000)){
+      if(!rec||(!rec.pending&&rec.at&&Date.now()-Number(rec.at)>72*60*60*1000)){
         delete map[code];changed=true;return;}
       if(rec.day!==today&&rec.day!==yday)return;
       var hit=(state.orders||[]).filter(function(o){return String(o.code)===String(code);})[0];
@@ -853,6 +853,70 @@
 
   /* ---------- SHIP v119: Ví trên máy + RAM app, Ảnh bill trên máy; không Neon ---------- */
   var walletAt=0,billAt=0,walletFlight106=false,walletForceAt106=0,walletTimer106=null;
+  /* v75 June: dữ liệu POS Ví Ship lưu ngay trên máy Ship 3 ngày
+     lịch để đối soát, hiện cache trước; Hôm nay tươi 5 phút,
+     Hôm qua tươi 30 phút mới gọi lại POS nền. Làm mới tay/hành
+     động kết quả vẫn force. Cache riêng từng tài khoản Ship,
+     đăng nhập tài khoản khác xóa cache Ship cũ trên máy. */
+  var VT_WALLET_CACHE_PREFIX="vt-ship-pos-wallet-cache-v75|";
+  var VT_WALLET_TODAY_TTL=5*60*1000,VT_WALLET_YDAY_TTL=30*60*1000;
+  function walletIsoAddDays(iso,delta){
+    var d=new Date(iso+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+delta);
+    return d.toISOString().slice(0,10);
+  }
+  function walletCacheKey(){
+    var u=window.VITOT_AUTH_USER||{};
+    return VT_WALLET_CACHE_PREFIX+String(u.id||u.name||"");
+  }
+  function walletCacheLoad(){
+    var key=walletCacheKey(),today=todayIso(),oldest=walletIsoAddDays(today,-2);
+    try{
+      for(var i=localStorage.length-1;i>=0;i--){
+        var k=localStorage.key(i);
+        if(k&&k.indexOf(VT_WALLET_CACHE_PREFIX)===0&&k!==key)localStorage.removeItem(k);
+      }
+      var j=JSON.parse(localStorage.getItem(key)||"null");
+      if(!j||typeof j!=="object"||!j.days||typeof j.days!=="object")j={days:{}};
+      var changed=false;
+      Object.keys(j.days).forEach(function(day){
+        if(day<oldest||day>today){delete j.days[day];changed=true;}
+      });
+      if(changed)localStorage.setItem(key,JSON.stringify(j));
+      return j;
+    }catch(e){return {days:{}};}
+  }
+  function walletCacheSave(cache){
+    try{localStorage.setItem(walletCacheKey(),JSON.stringify(cache||{days:{}}));}catch(e){}
+  }
+  function walletCacheRestore(){
+    var u=window.VITOT_AUTH_USER||{};if(u.dept!=="ship")return false;
+    var cache=walletCacheLoad(),today=todayIso(),yday=yesterdayIso101(),changed=false;
+    var pending75=outcomeLocalLoad101();
+    [today,yday].forEach(function(iso){
+      var entry=cache.days[iso];if(!entry||!Array.isArray(entry.rows))return;
+      entry.rows.forEach(function(row){
+        if(!row||!row.code)return;
+        if(pending75[String(row.code)]&&pending75[String(row.code)].pending)return;
+        var o=Object.assign({},row,{ship:u.name||row.ship||"",
+          day:iso===today?"today":"yesterday",stage:"done",history:row.history||[],
+          localPosCache75:true});
+        var hit=(state.orders||[]).filter(function(x){return String(x.code)===String(o.code);})[0];
+        if(hit&&hit.stage==="done"&&hit.result===o.result
+          &&Number(hit.codCollected||0)===Number(o.codCollected||0)
+          &&Number(hit.feeCollected||0)===Number(o.feeCollected||0)
+          &&String(hit.cust||"")===String(o.cust||""))return;
+        state.orders=(state.orders||[]).filter(function(x){return String(x.code)!==String(o.code);});
+        state.orders.push(o);changed=true;
+      });
+    });
+    return changed;
+  }
+  function walletCacheFresh(iso){
+    var entry=walletCacheLoad().days[iso];
+    if(!entry||!entry.fetchedAt)return false;
+    var ttl=iso===todayIso()?VT_WALLET_TODAY_TTL:VT_WALLET_YDAY_TTL;
+    return Date.now()-Number(entry.fetchedAt)<ttl;
+  }
   function walletTime101(iso){
     var t=Date.parse(iso||"");if(!isFinite(t))return "";
     try{return new Intl.DateTimeFormat("vi-VN",{timeZone:"Asia/Bangkok",
@@ -862,7 +926,8 @@
   function loadShipWalletBills(force,which){
     var u=window.VITOT_AUTH_USER||{};
     if(u.dept!=="ship"||!window.vitotApiFetch)return;
-    outcomeRestore101(); /* v101 ví hiện ngay Hôm nay/Hôm qua trên máy */
+    outcomeRestore101(); /* kết quả đang chờ gửi trên máy thắng cache cũ */
+    walletCacheRestore(); /* v75 hiện POS cache trên máy trước, không chờ gọi mạng */
     var onWallet=state.screen==="tien-cua-toi";
     var onBill=state.screen==="anh-bill";
     if(!force&&!onWallet&&!onBill)return;
@@ -878,18 +943,26 @@
       wantWallet=false;
     }
     if(wantWallet&&force)walletForceAt106=now;
-    if(wantWallet&&!force&&now-walletAt<120000)wantWallet=false;
     if(wantBill&&!force&&now-billAt<120000)wantBill=false;
-    if(!wantWallet&&!wantBill)return;
+    /* v75 chỉ gọi ngày cache đã cũ; force/làm mới tay gọi cả hai.
+       Interval 120 giây vì vậy đa số lượt không chạm mạng POS. */
+    var fetchToday=wantWallet&&(force||!walletCacheFresh(todayIso()));
+    var fetchYday=wantWallet&&(force||!walletCacheFresh(yesterdayIso101()));
+    if(wantWallet&&!fetchToday&&!fetchYday)wantWallet=false;
+    if(!wantWallet&&!wantBill){
+      if(state.screen==="tien-cua-toi")render();
+      return;
+    }
     if(wantWallet)walletAt=now;
     if(wantBill)billAt=now;
     if(wantWallet){walletFlight106=true;Promise.all([
       /* GET phải truyền body=null: api() mặc định {} sẽ thành POST,
-         endpoint GET trả lỗi và Ví Hôm qua trống (v64). */
-      api("/api/legacy/ship-pos/my-today?day=today",null).catch(function(){return null;}),
-      api("/api/legacy/ship-pos/my-today?day=yesterday",null).catch(function(){return null;}),
-      api("/api/legacy/ship-pos-note-stats?from="+yesterdayIso101()+"&to="+yesterdayIso101(),null,{timeout:60000}).catch(function(){return null;}),
-      api("/api/legacy/ship-pos-note-stats?from="+todayIso()+"&to="+todayIso(),null,{timeout:60000}).catch(function(){return null;})
+         endpoint GET trả lỗi và Ví Hôm qua trống (v64). Ngày còn
+         tươi trả null tại máy, không gọi endpoint. */
+      fetchToday?api("/api/legacy/ship-pos/my-today?day=today",null).catch(function(){return null;}):Promise.resolve(null),
+      fetchYday?api("/api/legacy/ship-pos/my-today?day=yesterday",null).catch(function(){return null;}):Promise.resolve(null),
+      fetchYday?api("/api/legacy/ship-pos-note-stats?from="+yesterdayIso101()+"&to="+yesterdayIso101(),null,{timeout:60000}).catch(function(){return null;}):Promise.resolve(null),
+      fetchToday?api("/api/legacy/ship-pos-note-stats?from="+todayIso()+"&to="+todayIso(),null,{timeout:60000}).catch(function(){return null;}):Promise.resolve(null)
     ]).then(function(parts){
       var serverDone={},serverList=[];
       /* Ví Ship = cùng nguồn ghi chú POS như bảng từng Ship Admin:
@@ -935,13 +1008,35 @@
           serverDone[o.code]=o;serverList.push(o);
         });
       });
+      /* v75 ghi cache ngày vừa gọi thành công; ngày không gọi giữ
+         nguyên cache và đưa vào serverList để tổng/chi tiết hiện
+         từ máy. Lỗi cả hai endpoint không ghi đè cache tốt. */
+      var cache75=walletCacheLoad(),cacheChanged75=false;
+      [[todayIso(),fetchToday,parts[0],parts[3]],[yesterdayIso101(),fetchYday,parts[1],parts[2]]]
+      .forEach(function(cfg){
+        var iso=cfg[0],fetched=cfg[1],mine=cfg[2],note=cfg[3];
+        if(fetched&&(mine&&Array.isArray(mine.rows)||note&&Array.isArray(note.orders))){
+          cache75.days[iso]={fetchedAt:Date.now(),rows:serverList.filter(function(o){
+            return (iso===todayIso()?o.day==="today":o.day==="yesterday");
+          }).map(function(o){var copy=Object.assign({},o);delete copy.history;return copy;})};
+          cacheChanged75=true;
+        }else if(!fetched&&cache75.days[iso]&&Array.isArray(cache75.days[iso].rows)){
+          cache75.days[iso].rows.forEach(function(row){
+            if(serverList.some(function(o){return String(o.code)===String(row.code);}))return;
+            var o=Object.assign({},row,{ship:u.name||row.ship||"",
+              day:iso===todayIso()?"today":"yesterday",stage:"done",history:[],localPosCache75:true});
+            serverList.push(o);serverDone[o.code]=o;
+          });
+        }
+      });
+      if(cacheChanged75)walletCacheSave(cache75);
       var map=outcomeLocalLoad101(),today=todayIso(),yday=yesterdayIso101(),changed=false;
       var localList=[];
       Object.keys(map).forEach(function(code){
         var rec=map[code];
-        /* v119 giữ bản local đủ 48 giờ (pending giữ tới khi gửi xong),
+        /* v75 giữ bản local đủ 72 giờ (pending giữ tới khi gửi xong),
            máy chủ RAM restart vẫn còn ví trên máy Ship. */
-        if(!rec||(!rec.pending&&rec.at&&Date.now()-Number(rec.at)>48*60*60*1000)){
+        if(!rec||(!rec.pending&&rec.at&&Date.now()-Number(rec.at)>72*60*60*1000)){
           delete map[code];changed=true;return;}
         if(rec.day!==today&&rec.day!==yday)return;
         var srv=serverDone[code];
@@ -967,6 +1062,7 @@
     if(wantBill)loadLocalShipPhotos();
   }
   window.vitotLoadShipWalletBills101=loadShipWalletBills;
+  window.vitotRefreshShipWalletCache75=function(){loadShipWalletBills(true,"wallet");};
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(loadShipWalletBills);
   setInterval(function(){if(document.hidden)return;/* v100 màn Ví đang mở thì đối soát cả ngoài 21:00, throttle 120s trong load */loadShipWalletBills();},120000);
   document.addEventListener("click",function(e){
