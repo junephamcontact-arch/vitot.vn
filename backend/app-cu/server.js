@@ -23176,6 +23176,60 @@ function shipStatsClassify(rows) {
    CHỈ cộng trên đơn THÀNH CÔNG (Mục 2). Đối tác ngoài: tổng phí vận
    chuyển = 0 nghĩa là POS không có số (quyết toán ngoài) → null để
    client hiện "—" (⛔ f), chênh phí theo đó cũng null. */
+/* 27/12/2026 (June): ĐVVC + 5 ô Admin Vận đơn phải lấy đúng
+   partner_name POS của kỳ đang chọn. Trước đây posPartners chỉ
+   đọc RAM shipLocal119.stats; sau deploy/restart RAM trống và
+   kỳ Hôm qua không kích đồng bộ nền (kick chỉ khi rangeTo >=
+   hôm nay) nên 5 ô/ĐVVC hiện 0 dù bảng từng Ship (đọc thẳng
+   POS qua ghi chú) có dữ liệu. Nay đọc thẳng POS đúng kỳ,
+   quét bù +3 ngày như ghi chú để bắt đơn cập nhật muộn nhưng
+   stat_date thuộc kỳ, đệm 5 phút/kỳ + gộp lượt đang chạy.
+   Chỉ đọc POS, không ghi dữ liệu, không đụng bảng từng Ship. */
+const shipPosPartnersDirectCache = new Map();
+async function shipPosPartnersDirect(from, to) {
+  const ck = from + '|' + to;
+  const hit = shipPosPartnersDirectCache.get(ck);
+  if (hit && hit.data && Date.now() - hit.at < 300000) return hit.data;
+  if (hit && hit.promise) return hit.promise;
+  const promise = (async () => {
+    const cfg = posSyncCfg();
+    if (!cfg.apiKey) return null;
+    const dates = [];
+    let d = from;
+    const scanTo = addDaysKey(to, 3);
+    while (d <= scanTo && dates.length < 34) { dates.push(d); d = addDaysKey(d, 1); }
+    const byId = new Map();
+    for (const dk of dates) {
+      for (const o of await fetchPosCombinedDay(cfg.apiKey, cfg.shopId, dk)) {
+        if (o && o.id != null) byId.set(String(o.id), o);
+      }
+    }
+    const claims = shipPosClaims();
+    const rows = [...byId.values()].map(o => {
+      const r = shipStatsRowFromPos(o, claims, cfg.shopId);
+      return {
+        pos_order_id: r.posOrderId, shop_id: r.shopId, status: r.status,
+        status_at: r.statusAt, received_at: r.receivedAt, stat_date: r.statDate,
+        partner_name: r.partnerName || '', ship_name: r.shipName || '',
+        claimed_ship_name: r.claimedShipName || '', cod: r.cod,
+        prepaid: r.prepaid, shipping_fee: r.shippingFee,
+        partner_fee: r.partnerFee, total_price: r.totalPrice,
+        created_date: r.createdDate || '', source_name: r.sourceName || '',
+        is_marketplace: !!r.isMarketplace, internal_note: r.internalNote || ''
+      };
+    }).filter(r => r.stat_date >= from && r.stat_date <= to && shipStatsKindOf(r.status));
+    return shipStatsClassify(rows).posPartners;
+  })();
+  shipPosPartnersDirectCache.set(ck, { at: Date.now(), promise });
+  try {
+    const data = await promise;
+    shipPosPartnersDirectCache.set(ck, { at: Date.now(), data });
+    return data;
+  } catch (e) {
+    shipPosPartnersDirectCache.delete(ck);
+    throw e;
+  }
+}
 function shipStatsSummarize(b) {
   const s = { success: 0, cancel: 0, ret: 0, partial: 0, cod: 0, prepaid: 0, shipFee: 0, partnerFee: 0 };
   for (const { row, kind } of b.orders) {
@@ -26197,7 +26251,7 @@ async function adminRevFlows(tk) {
     }
   }
   if (p === '/api/ship-stats' && method === 'GET') {
-    return ketoanHandlers.ketoanApiShipStatsGetHandler({ needFeature, posSyncCfg, posSyncPublicStatus, send, shipStatsClassified, shipStatsRange, shipStatsSummarize }, { req, res, url, user, method, path: p });
+    return ketoanHandlers.ketoanApiShipStatsGetHandler({ needFeature, posSyncCfg, posSyncPublicStatus, send, shipStatsClassified, shipStatsRange, shipStatsSummarize, shipPosPartnersDirect }, { req, res, url, user, method, path: p });
   }
   /* Drill-down: danh sách đơn cấu thành 1 ô số của bảng/panel.
      bucket = key dòng (staff:<id> / unmatched / unnamed / partner:<tên>);

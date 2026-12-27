@@ -13,7 +13,7 @@ const ROUTES = Object.freeze([
    dependency tiêm từ legacy, không đổi database/giao diện. */
 async function ketoanApiShipStatsGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { needFeature, posSyncCfg, posSyncPublicStatus, send, shipStatsClassified, shipStatsRange, shipStatsSummarize } = deps;
+  const { needFeature, posSyncCfg, posSyncPublicStatus, send, shipStatsClassified, shipStatsRange, shipStatsSummarize, shipPosPartnersDirect } = deps;
 
     if (!needFeature(req, res, 'ship-stats')) return;
     const range = shipStatsRange(url);
@@ -21,7 +21,18 @@ async function ketoanApiShipStatsGetHandler(deps, ctx) {
     const cfg = posSyncCfg();
     const sync = { hasKey: !!cfg.apiKey, shopId: cfg.shopId, lastRun: cfg.orders.lastRun || cfg.shipstats.lastRun, autoEnabled: cfg.autoEnabled !== false, status: posSyncPublicStatus(cfg) };
     const zero = { success: 0, cancel: 0, ret: 0, partial: 0, failed: 0, total: 0, failRate: 0, cod: 0, prepaid: 0, shipFee: 0, partnerFee: 0, chenh: 0 };
-    const { buckets, partners, posPartners } = await shipStatsClassified(range.from, range.to); /* .24: đệm phân loại dùng chung */
+    const classified = await shipStatsClassified(range.from, range.to); /* .24: đệm phân loại dùng chung */
+    const { buckets, partners } = classified;
+    /* ĐVVC/5 ô: đọc thẳng POS đúng kỳ (đệm 5 phút phía helper);
+       POS lỗi/trống mới fallback RAM đồng bộ. Bảng từng Ship
+       (rows/partners) giữ nguyên nguồn cũ, không đụng. */
+    let posPartners = classified.posPartners;
+    if (typeof shipPosPartnersDirect === 'function') {
+      try {
+        const direct = await shipPosPartnersDirect(range.from, range.to);
+        if (Array.isArray(direct) && direct.some(b => (b.orders || []).length)) posPartners = direct;
+      } catch (e) { console.error('[ship-stats] đọc thẳng POS cho ĐVVC lỗi:', e.message); }
+    }
     const pub = b => { const s = shipStatsSummarize(b); return { key: b.key, type: b.type, name: b.name, ...s }; };
     const pubRows = buckets.map(pub);
     const total = { ...zero };
