@@ -1,32 +1,13 @@
-/* June 27/12/2026 batch1: chuẩn không cuộn trang core screens. */
-html,body{height:100dvh;overflow:hidden!important}
-.stage,.shell,.main{height:100dvh;min-height:0}
-.main{display:flex;flex-direction:column;overflow:hidden}
-#content{flex:1 1 auto;min-height:0;overflow:hidden!important;display:flex;flex-direction:column}
-#content>*{min-height:0}
-#content .screen,#content .page,#content .view{flex:1 1 auto;min-height:0;overflow:hidden}
-.vt-fit-scroll{overflow:hidden!important}
-.vt-pager{display:flex;align-items:center;justify-content:center;gap:10px;padding:6px 0 2px;flex:none}
-.vt-pager button{width:34px;height:34px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--primary,#1F6B2E);font-size:18px;line-height:1;display:grid;place-items:center;cursor:pointer}
-.vt-pager button:disabled{opacity:.35;cursor:default}
-.vt-pager span{font-size:13px;font-weight:600;color:var(--muted);min-width:64px;text-align:center}
-.vt-sec-tabs{display:flex;gap:6px;overflow-x:auto;flex:none;padding:4px 0 8px;scrollbar-width:none}
-.vt-sec-tabs button{flex:none;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:999px;padding:7px 13px;font-size:13px;font-weight:600;cursor:pointer}
-.vt-sec-tabs button.on{background:var(--primary,#1F6B2E);color:#fff;border-color:var(--primary,#1F6B2E)}
-.vt-sec-hidden{display:none!important}
-.vt-form-steps{display:flex;gap:6px;flex:none;padding:2px 0 10px;overflow-x:auto;scrollbar-width:none}
-.vt-form-steps button{flex:1 0 auto;border:1px solid var(--border);background:var(--surface-2,#f2f7f2);border-radius:10px;padding:8px 10px;font-size:13px;font-weight:600;cursor:pointer}
-.vt-form-steps button.on{background:var(--primary,#1F6B2E);color:#fff}
-.info-bulb-btn,.guide-btn{flex:none}
-@media(max-width:767px){
- #content{padding:10px 10px calc(var(--vt-tabbar-h,72px) + 8px)}
- #content table th:nth-child(n+6):not(:last-child),#content table td:nth-child(n+6):not(:last-child){display:none}
- #content .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
-@media(max-width:430px){
- #content table th:nth-child(n+5):not(:last-child),#content table td:nth-child(n+5):not(:last-child){display:none}
- #content h1,#content h2{font-size:20px}
-}
-@media(min-width:768px) and (max-width:1024px){
- #content table th:nth-child(n+8):not(:last-child),#content table td:nth-child(n+8):not(:last-child){display:none}
-}
+/* June 27/12/2026: bỏ chuẩn không cuộn đợt 1 (bảng nhân sự bị cắt).
+   Khôi phục cuộn như cũ toàn app, chỉ ẩn thanh cuộn hiển thị. */
+html,body{height:auto!important;overflow-x:clip!important;overflow-y:auto!important}
+.stage,.shell,.main{height:auto!important;min-height:0}
+.main{overflow:visible!important}
+#content{flex:none!important;min-height:0;overflow:visible!important;display:block!important}
+#content .screen,#content .page,#content .view{flex:none!important;min-height:0;overflow:visible!important}
+.vt-fit-scroll{overflow:visible!important}
+.vt-pager,.vt-sec-tabs,.vt-form-steps{display:none!important}
+.vt-sec-hidden{display:revert!important}
+#content table th,#content table td{display:revert!important}
+*{scrollbar-width:none!important;-ms-overflow-style:none!important}
+*::-webkit-scrollbar{width:0!important;height:0!important;display:none!important}
