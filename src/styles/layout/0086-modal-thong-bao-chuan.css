@@ -108,9 +108,16 @@ body.mobile-mode.vt-modal-open .toasts{
 .modal .modal-title-row{display:flex;align-items:flex-start;gap:8px;min-width:0}
 .modal .modal-title-row h3{flex:1;min-width:0}
 
-/* Chi tiết đơn Ship/Admin: modal nổi hẳn, không thẻ chìm trong trang. */
-.scrim{align-items:center;justify-content:center}
-.modal.vt-order-detail-modal{width:min(620px,100%);max-height:calc(100dvh - 32px)}
+/* Chi tiết đơn Ship/Admin: centered modal trên mọi thiết bị,
+   không bottom-sheet và không thẻ chìm trong trang. */
+.scrim:has(>.modal.vt-order-detail-modal){
+  place-items:center!important;align-items:center!important;
+  justify-content:center!important;padding:16px!important}
+.modal.vt-order-detail-modal,
+body.mobile-mode .modal.vt-order-detail-modal,
+.shell.mobile .modal.vt-order-detail-modal{
+  width:min(620px,100%);max-width:100%;max-height:calc(100dvh - 32px);
+  margin:auto;border-radius:18px}
 .modal.vt-order-detail-modal #modalBody{overflow-y:auto}
 .vt-order-detail{border:1px solid var(--border);border-radius:14px;
   background:var(--surface-2);padding:4px 16px}
@@ -125,9 +132,11 @@ tr[data-vt-ship-order]{cursor:pointer}
 tr[data-vt-ship-order]:hover{background:var(--surface-2)}
 tr[data-vt-ship-order]:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
 @media (max-width:767px){
-  .scrim{align-items:flex-end}
-  .modal.vt-order-detail-modal{width:100%;max-height:92dvh;
-    border-radius:20px 20px 0 0}
+  .scrim:has(>.modal.vt-order-detail-modal){padding:12px!important}
+  .modal.vt-order-detail-modal,
+  body.mobile-mode .modal.vt-order-detail-modal,
+  .shell.mobile .modal.vt-order-detail-modal{
+    width:100%;max-height:calc(100dvh - 24px);border-radius:18px}
   .vt-order-detail{padding:2px 14px}
   .vt-order-detail .d-row{grid-template-columns:minmax(96px,.68fr) minmax(0,1.55fr);
     gap:12px;padding:10px 0}
