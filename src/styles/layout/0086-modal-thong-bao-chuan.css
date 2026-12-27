@@ -1,0 +1,89 @@
+/* Modal/thông báo dùng chung Vitot: một chuẩn cho thành công, lỗi,
+   thông tin, xác nhận, biểu mẫu, chi tiết, toast và đang xử lí. */
+.scrim{z-index:10030;padding:16px;box-sizing:border-box}
+.modal{width:min(540px,100%);max-height:calc(100dvh - 32px);box-sizing:border-box;
+  border:1px solid var(--border);border-radius:18px;padding:0;overflow:hidden;
+  box-shadow:0 24px 64px rgba(8,30,16,.24)}
+.modal.wide,.modal.report-wide{width:min(760px,100%)}
+.modal .vt-modal-head{display:flex;align-items:flex-start;gap:12px;
+  padding:18px 20px 0;min-width:0}
+.modal .vt-modal-icon{flex:none;width:42px;height:42px;border-radius:50%;
+  display:grid;place-items:center;background:var(--primary-soft);color:var(--primary)}
+.modal .vt-modal-icon svg{width:21px;height:21px}
+.modal[data-vt-modal-type="error"] .vt-modal-icon{background:var(--danger-bg);color:var(--danger)}
+.modal[data-vt-modal-type="confirm"] .vt-modal-icon{background:#FFF4D6;color:#8A5A00}
+.modal[data-vt-modal-type="info"] .vt-modal-icon{background:#E8F0FE;color:#2456A6}
+.modal .vt-modal-heading{flex:1;min-width:0}
+.modal h3{margin:1px 0 3px;font-size:17px;line-height:1.35;overflow-wrap:anywhere}
+.modal .m-sub{margin:0;color:var(--muted);font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}
+.modal .m-sub:empty{display:none}
+.modal .vt-modal-close{flex:none;width:38px;height:38px;border-radius:10px;
+  display:grid;place-items:center;color:var(--muted);background:transparent}
+.modal .vt-modal-close:hover{background:var(--surface-2);color:var(--text)}
+.modal .vt-modal-close svg{width:18px;height:18px}
+#modalBody{padding:16px 20px 4px;overflow-y:auto;overscroll-behavior:contain;
+  min-width:0;overflow-wrap:anywhere}
+#modalBody:empty{padding-top:4px}
+#modalBody img,#modalBody table{max-width:100%}
+.modal-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;
+  padding:14px 20px calc(16px + env(safe-area-inset-bottom,0px));margin:0}
+.modal-foot .btn,.vt-loading-actions .btn{border-radius:10px;min-height:40px;
+  max-width:100%;white-space:normal;text-align:center}
+.modal-foot .btn.danger{background:var(--danger);color:#fff}
+.toasts{z-index:10040;width:min(400px,calc(100vw - 24px))}
+.toast{border-radius:14px;align-items:center;overflow-wrap:anywhere}
+.toast.warn{border-left-color:#D99A00}
+.toast.warn .t-ic{background:#FFF4D6;color:#8A5A00}
+.toast.info{border-left-color:#2456A6}
+.toast.info .t-ic{background:#E8F0FE;color:#2456A6}
+.toast .t-x{border-radius:10px;flex:none}
+
+/* Đang xử lí: vòng tròn % thật + thanh tiến trình + bước hiện tại. */
+.vt-loading{position:fixed;inset:0;z-index:10050;display:grid;place-items:center;
+  box-sizing:border-box;padding:16px;background:rgba(8,20,12,.52);
+  opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s var(--ease),visibility .2s}
+.vt-loading.on{opacity:1;visibility:visible;pointer-events:auto}
+.vt-loading-card{width:min(420px,100%);max-height:calc(100dvh - 32px);overflow-y:auto;
+  box-sizing:border-box;background:var(--surface);color:var(--text);border-radius:20px;
+  padding:26px 24px 22px;text-align:center;box-shadow:0 24px 64px rgba(8,30,16,.28)}
+.vt-loading-ring{position:relative;width:132px;height:132px;margin:0 auto}
+.vt-loading-ring svg{width:132px;height:132px;transform:rotate(-90deg)}
+.vt-loading-track,.vt-loading-progress{fill:none;stroke-width:10;stroke-linecap:round}
+.vt-loading-track{stroke:var(--primary-soft)}
+.vt-loading-progress{stroke:var(--primary);transition:stroke-dashoffset .35s var(--ease)}
+.vt-loading.indeterminate .vt-loading-progress{stroke-dasharray:72 290!important;
+  animation:vtLoadingSpin 1s linear infinite;transform-origin:center}
+@keyframes vtLoadingSpin{to{transform:rotate(360deg)}}
+.vt-loading-pct{position:absolute;inset:0;display:grid;place-items:center;
+  font-size:30px;font-weight:700;color:var(--primary);font-variant-numeric:tabular-nums}
+.vt-loading.error .vt-loading-progress{stroke:var(--danger)}
+.vt-loading.error .vt-loading-pct{color:var(--danger);font-size:34px}
+.vt-loading-title{margin:18px 0 5px;font-size:18px;line-height:1.35;overflow-wrap:anywhere}
+.vt-loading-step{margin:0;color:var(--muted);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.vt-loading-bar{height:8px;margin-top:18px;border-radius:999px;background:var(--primary-soft);overflow:hidden}
+.vt-loading-fill{height:100%;width:0;border-radius:999px;background:var(--primary);
+  transition:width .35s var(--ease)}
+.vt-loading.error .vt-loading-fill{background:var(--danger)}
+.vt-loading-count{margin-top:8px;color:var(--muted);font-size:12.5px}
+.vt-loading-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:18px}
+.vt-loading-actions:empty{display:none}
+@media (max-width:767px){
+  .scrim{padding:0;align-items:flex-end}
+  .modal,.modal.wide,.modal.report-wide{width:100%;max-height:calc(100dvh - env(safe-area-inset-top,0px));
+    border-radius:18px 18px 0 0}
+  .modal .vt-modal-head{padding:16px 16px 0}
+  #modalBody{padding:14px 16px 4px}
+  .modal-foot{padding:12px 16px calc(14px + env(safe-area-inset-bottom,0px))}
+  .modal-foot .btn{flex:1 1 130px;min-height:44px}
+  .vt-loading{padding:14px}
+  .vt-loading-card{padding:24px 18px 20px;border-radius:18px}
+  .vt-loading-actions .btn{flex:1 1 130px;min-height:44px}
+}
+@media (prefers-reduced-motion:reduce){
+  .vt-loading,.vt-loading-progress,.vt-loading-fill{transition:none}
+  .vt-loading.indeterminate .vt-loading-progress{animation:none}
+}
+
+.modal .vt-modal-ic{display:none!important}
+.modal .modal-title-row{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.modal .modal-title-row h3{flex:1;min-width:0}

@@ -248,7 +248,7 @@
       ["Kết nối hệ thống","Tải dữ liệu vận hành","Chuẩn bị không gian làm việc"],
       "","Màn hình tự đóng khi tải xong · Bấm X hoặc Esc để đóng");
     paint(0);
-    animateTo(88,reduced?500:2400);
+    paint(0);
     later(function(){
       if(!bootDone&&mode==="boot")
         statusEl.textContent="Đang tải dữ liệu vận hành…";
@@ -613,8 +613,7 @@
   var taskRetry=null, taskSteps=[];
   function paintTask(idx){
     var total=Math.max(1,taskSteps.length);
-    var cap=Math.round((idx+1)/total*88);
-    animateTo(cap,reduced?200:900);
+    paint(Math.round(idx/total*100));
     var start=idx===0?0:idx-1;
     steps.forEach(function(li,i){
       /* 3 dòng bước của demo: bước trước / hiện tại / kế tiếp */
@@ -688,7 +687,7 @@
 
   /* Cho lớp khác gọi khi cần hiện loading (không đổi logic cũ). */
   window.vitotLoading={
-    show:function(status){userClosed=false;show("boot",status||"Đang tải…",null,"","Màn hình tự đóng khi xong · Bấm X hoặc Esc để đóng");animateTo(88,1600);},
+    show:function(status){userClosed=false;show("boot",status||"Đang tải…",null,"","Màn hình tự đóng khi xong · Bấm X hoặc Esc để đóng");paint(0);},
     error:function(status){userClosed=false;showError(status);scheduleRetry(5000);},
     done:function(status){finish(status);},
     checkUpdate:function(){checkHealth(true);},
