@@ -127,10 +127,10 @@
     el.querySelector("#vtLoadingFill").style.width=pct+"%";
     el.querySelector("#vtLoadingBar").setAttribute("aria-valuenow",String(pct));
     el.querySelector("#vtLoadingCount").textContent=s.done
-      ?"Đã xong · 100%"
+      ?"Đã xong"
       :(s.indeterminate
-        ?("Đang chờ kết quả thật · đã chờ "+elapsedSec+" giây · "+pct+"% thời gian chờ dự kiến")
-        :("Bước "+Math.min(total,s.current+1)+"/"+total+" · "+pct+"% · đã chờ "+elapsedSec+" giây"));
+        ?("Đã chờ "+elapsedSec+" giây")
+        :("Bước "+Math.min(total,s.current+1)+"/"+total+" · đã chờ "+elapsedSec+" giây"));
   }
   function closeLoading(){
     if(loadingState&&loadingState.timer)clearTimeout(loadingState.timer);

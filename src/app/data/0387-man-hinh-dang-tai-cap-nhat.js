@@ -126,8 +126,8 @@
       ?taskSteps.length:(stepLabels.length||3));
     var active=currentStepIndex();
     if(countEl)countEl.textContent=pct>=100
-      ?"Đã xong · 100%"
-      :("Bước "+Math.min(total,active+1)+"/"+total+" · "+shown+"%");
+      ?"Đã xong"
+      :("Bước "+Math.min(total,active+1)+"/"+total);
     return active;
   }
   /* Tiến trình chạy nhanh đầu, chậm dần, dừng ở trần cho tới
@@ -153,8 +153,11 @@
       ?"Chưa kết nối được":"Đang mở Vitot Food";
     statusEl.textContent=status;
     setSteps(labels);
-    if(btnLabel){btn.textContent=btnLabel;btn.hidden=false;}
-    else btn.hidden=true;
+    /* Retry chỉ hiện ở trạng thái lỗi/timeout thật, không hiện
+       trong lúc đang kết nối/chạy %. */
+    if(btnLabel&&(nextMode==="error"||nextMode==="task-error")){
+      btn.textContent=btnLabel;btn.hidden=false;
+    }else btn.hidden=true;
     paint(pct);
   }
   function close(){
@@ -568,8 +571,10 @@
       }
     }).catch(function(){
       /* Kiểm version lỗi/deploy đang restart: im lặng thử lại
-         thưa, không overlay/toast trên màn đang dùng. */
+         thưa, không overlay/toast trên màn đang dùng. Đang ở màn
+         lỗi kết nối thì lúc này mới hiện lại nút Thử kết nối lại. */
       failCount++;
+      if(mode==="error")btn.hidden=false;
       scheduleRetry(5*60*1000);
     });
   }
@@ -596,6 +601,7 @@
     }
     if(mode==="error"){
       try{sessionStorage.removeItem("vt-update-target");}catch(e){}
+      btn.hidden=true; /* đang thử lại: ẩn nút tới khi lỗi thật */
       statusEl.textContent="Đang kết nối lại…";
       checkHealth(true);
       /* Vẫn lỗi sau khi thử: tải lại trang để lấy bản mới nhất. */
