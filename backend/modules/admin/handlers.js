@@ -3822,10 +3822,28 @@ async function handleData(deps, req, res, url) {
     await mergeLegacyStaff(req, sess, datasets);
   /* v2.201226.37: nhân viên thường cần roster tối thiểu để lịch
      tuần không trống; cắt mọi trường cá nhân/lương/PIN/key. */
+  if (wanted.some(k => k.startsWith('hr.'))) mergeHrWorkflow(data, datasets, wanted);
   if (wanted.includes('hr.people') && !hrAllowed
-      && user.dept !== 'quantri' && datasets['hr.people']) {
+      && datasets['hr.people']) {
     const ds = datasets['hr.people'];
-    ds.rows = (ds.rows || []).map(r => ({
+    /* v89 June 27/12/2026: bộ phận thường nhận roster tối thiểu
+       đúng bộ phận mình để lịch tuần hiện đủ nhân viên đã đăng kí;
+       Admin/HCNS/Giám đốc (hrAllowed) giữ toàn công ty. */
+    const deptAlias89 = v => {
+      const k = hrNormKey(v);
+      return ({sale:'sale',kho:'kho',ship:'ship',vandon:'vandon',
+        thungan:'thungan',hcns:'hcns',admin:'admin',giamdoc:'giamdoc',
+        quantri:'quantri',quantriopt:'quantri',ketoan:'ketoan',
+        ketoanths:'ketoan-th',ketoantonghop:'ketoan-th',
+        ketoanthis:'ketoan-th',ketoannb:'ketoan-nb',
+        ketoannoibo:'ketoan-nb',mkt:'mkt',mktads:'mkt',
+        shopee:'shopee'})[k] || k;
+    };
+    const ownDept89 = deptAlias89(user.dept);
+    ds.rows = (ds.rows || [])
+      .filter(r => deptAlias89(r.dept || r.boPhan) === ownDept89
+        || hrNormKey(r.name) === hrNormKey(user.name))
+      .map(r => ({
       id:r.id || '', sourceId:r.sourceId || '', legacyId:r.legacyId || '',
       name:r.name || '', dept:r.dept || r.boPhan || '',
       role:r.role || '', status:r.status || '',
@@ -3834,7 +3852,6 @@ async function handleData(deps, req, res, url) {
     delete ds.legacyStaffError;
     hrDatasetSummary('hr.people', ds);
   }
-  if (wanted.some(k => k.startsWith('hr.'))) mergeHrWorkflow(data, datasets, wanted);
   /* Bộ phận thường chỉ thấy dòng chung của chính bộ phận mình.
      June 27/12/2026: lịch chung cũng chỉ đúng bộ phận mình;
      Admin/HCNS/Giám đốc (hrAllowed) mới thấy toàn công ty. */
@@ -3856,16 +3873,24 @@ async function handleData(deps, req, res, url) {
   if (!hrAllowed) {
     const mine = new Set([user.dept, user.deptLabel, user.boPhan, user.name, user.id]
       .map(x => hrNormKey(x)).filter(Boolean));
-    const deptTags = new Set([user.dept, user.deptLabel, user.boPhan]
-      .map(x => hrNormKey(x)).filter(Boolean));
+    const deptAlias = v => {
+      const k = hrNormKey(v);
+      return ({sale:'sale',kho:'kho',ship:'ship',vandon:'vandon',
+        thungan:'thungan',hcns:'hcns',admin:'admin',giamdoc:'giamdoc',
+        quantri:'quantri',ketoan:'ketoan',ketoantonghop:'ketoan-th',
+        ketoannoibo:'ketoan-nb',mkt:'mkt',mktads:'mkt',
+        shopee:'shopee'})[k] || k;
+    };
+    const ownDept = deptAlias(user.dept);
     const peopleRows = (datasets['hr.people'] && datasets['hr.people'].rows) || [];
     const deptByName = new Map(peopleRows.map(r => [hrNormKey(r.name),
-      hrNormKey(r.dept || r.boPhan)]));
+      deptAlias(r.dept || r.boPhan)]));
     const inOwnDept = r => {
-      const tags = [r.dept, r.boPhan, r.group].map(x => hrNormKey(x)).filter(Boolean);
-      if (tags.length) return tags.some(t => deptTags.has(t));
+      const tags = [r.dept, r.boPhan, r.group].map(deptAlias).filter(Boolean);
+      if (tags.length) return tags.some(t => t === ownDept);
       const byName = deptByName.get(hrNormKey(r.name));
-      return !!byName && deptTags.has(byName);
+      return byName === ownDept
+        || hrNormKey(r.name) === hrNormKey(user.name);
     };
     const sched = datasets['hr.schedule'];
     if (sched && Array.isArray(sched.rows)) {

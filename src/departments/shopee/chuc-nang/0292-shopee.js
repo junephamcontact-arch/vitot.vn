@@ -128,20 +128,47 @@ function wsMonday(d){
   return wsAddDays(d,-wsDow(d));
 }
 function wsPeople(){
-  var out=[];
+  var out=[], seen={};
+  function add(p){
+    if(!p||!p.name||!p.dept)return;
+    var k=p.dept+"|"+p.name;
+    if(seen[k])return;
+    seen[k]=1; out.push(p);
+  }
   COMMON_ORDER.forEach(function(dk){
-    if(dk==="giamdoc"){
-      out.push({name:DEPTS.giamdoc.user,dept:"giamdoc",
-        role:"Giám đốc",mode:"Offline",in:"08:00",flag:""});
-      return;
-    }
-    if(dk==="hcns"){
-      out.push({name:DEPTS.hcns.user,dept:"hcns",role:"HCNS",
+    if(dk==="giamdoc"||dk==="hcns"){
+      var real=(state.ktRoster||[]).filter(function(p){
+        return p.dept===dk; });
+      if(real.length){ real.forEach(add); return; }
+      add({name:DEPTS[dk].user,dept:dk,
+        role:dk==="giamdoc"?"Giám đốc":"HCNS",
         mode:"Offline",in:"08:00",flag:""});
       return;
     }
     (state.ktRoster||[]).filter(function(p){
-      return p.dept===dk; }).forEach(function(p){ out.push(p); });
+      return p.dept===dk; }).forEach(add);
+    /* v89: roster chưa về/rỗng không làm lịch tuần 0 người.
+       Bù từ danh sách nhân sự tối thiểu, Sale và tên đã đăng kí
+       lịch đúng bộ phận; dữ liệu thật hr.people vẫn là nguồn chính. */
+    if(!out.some(function(p){return p.dept===dk;})){
+      (state.staffList||[]).filter(function(p){
+        return p.dept===dk; }).forEach(function(p){
+          add({name:p.name,dept:dk,role:p.role||WS_DEPT_LBL[dk],
+            mode:p.mode||p.form||"",form:p.form||"",flag:""}); });
+      if(dk==="sale")(state.salePeople||[]).forEach(function(p){
+        add({name:p.name,dept:"sale",role:"Sale",
+          mode:p.mode||"",form:p.mode||"",flag:""}); });
+      Object.keys(state.wsCalModes||{}).forEach(function(k){
+        var x=k.split("|");
+        if(x.length>=3&&x[0]===dk)
+          add({name:x[1],dept:dk,role:WS_DEPT_LBL[dk]||dk,
+            mode:"",form:"",flag:""});
+      });
+      var u=window.VITOT_AUTH_USER||{};
+      if((u.dept||state.dept)===dk&&u.name)
+        add({name:u.name,dept:dk,role:DEPTS[dk].role,
+          mode:"",form:"",flag:""});
+    }
   });
   return out;
 }

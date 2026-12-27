@@ -2074,7 +2074,7 @@
      delta scope đó mới nạp, không nạp cả 4 Neon lúc vào. */
   function keysForDept(){
     var d=state.dept;
-    var hrMine=["hr.attendance","hr.schedule"]; /* v85 thông báo một đường /messages */
+    var hrMine=["hr.people","hr.attendance","hr.schedule"]; /* v89: roster tối thiểu đúng bộ phận để lịch tuần hiện đủ nhân viên; máy chủ cắt trường nhạy cảm + bộ phận khác. */
     var own={
       sale:["db.sale"].concat(hrMine),
       kho:["db.kho"].concat(hrMine),
@@ -2452,7 +2452,7 @@
   var RELOAD_SCOPES={
     people:{keys:["hr.people","hr.attendance","hr.leave","hr.payroll","hr.schedule"]},
     attendance:{keys:["hr.attendance"]},
-    schedule:{keys:["hr.schedule"]},
+    schedule:{keys:["hr.people","hr.schedule"]},
     notifications:{keys:["hr.reminders"]},
     sale:{keys:["db.sale"]},
     kho:{keys:["db.kho"]},

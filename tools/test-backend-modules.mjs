@@ -307,4 +307,57 @@ await (async () => {
   pass++; console.log('PASS handlers trích 13 module + gateway dispatch + Ship/Vận đơn handler thật trong module');
 })();
 
+
+/* v89: Sale lịch tuần nhận roster + lịch đăng kí đủ bộ phận mình,
+   không nhận bộ phận khác/trường nhạy cảm; HCNS giữ toàn công ty. */
+await (async () => {
+  const norm = v => String(v || '').toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]/g, '');
+  async function run(user) {
+    let out = null;
+    const datasets = {
+      'hr.people': { rows: [
+        { name:'Sale A', dept:'Sale', role:'Sale', phone:'x', baseSalary:1 },
+        { name:'Sale B', dept:'sale', role:'Sale', phone:'y' },
+        { name:'Kho A', dept:'Kho', role:'Kho', phone:'z' }] },
+      'hr.schedule': { rows: [
+        { name:'Sale A', dept:'Sale', date:'2026-12-28', form:'Online' },
+        { name:'Sale B', dept:'', date:'2026-12-28', form:'Offline' },
+        { name:'Kho A', dept:'Kho', date:'2026-12-28', form:'Offline' }],
+        defaultModes: [
+          { name:'Sale A', dept:'Sale', mode:'Online' },
+          { name:'Kho A', dept:'Kho', mode:'Offline' }] },
+      'hr.attendance': { rows: [] }
+    };
+    await backend.handlers.admin.handleData({
+      DATA_CACHE_MS: 1, HR_DATA_KEYS: ['hr.people','hr.attendance','hr.schedule'],
+      HR_READ_DEPTS: ['hcns','admin','giamdoc'],
+      bangkokParts: () => ({ dateKey:'2026-12-27', hour:14, minute:48 }),
+      collectDatasets: async () => ({ datasets, sources:[{ok:true}], metrics:{} }),
+      connLoad: () => ({}), dataForceAt: new Map(),
+      getSession: () => ({ rec:{ user } }),
+      hrDatasetSummary: (k, ds) => { ds.total = (ds.rows || []).length; return ds; },
+      hrNormKey: norm, isAdminLike: u => !!(u.admin || u.director),
+      isTrueAdmin: u => !!u.admin,
+      mergeHrWorkflow: (data, ds) => {
+        ds['hr.people'].rows.push({ name:'Kho Workflow', dept:'Kho', phone:'w' });
+      },
+      mergeLegacyStaff: async () => {}, opsToday: () => ({}),
+      resolveSessionUser: async () => user,
+      sendJson: (req, res, status, body) => { out = { status, body }; return body; },
+      wfState: () => ({}), wfSummary: () => ({})
+    }, {}, {}, new URL('http://x/api/data?keys=hr.people,hr.schedule,hr.attendance'));
+    return out;
+  }
+  const sale = await run({ name:'Sale A', dept:'sale', deptLabel:'Sale' });
+  assert.deepEqual(sale.body.datasets['hr.people'].rows.map(r => r.name), ['Sale A','Sale B']);
+  assert.ok(sale.body.datasets['hr.people'].rows.every(r => !('phone' in r) && !('baseSalary' in r)));
+  assert.deepEqual(sale.body.datasets['hr.schedule'].rows.map(r => r.name), ['Sale A','Sale B']);
+  assert.deepEqual(sale.body.datasets['hr.schedule'].defaultModes.map(r => r.name), ['Sale A']);
+  const hcns = await run({ name:'HCNS A', dept:'hcns', deptLabel:'HCNS' });
+  assert.equal(hcns.body.datasets['hr.people'].rows.length, 4);
+  assert.equal(hcns.body.datasets['hr.schedule'].rows.length, 3);
+  pass++; console.log('PASS lịch tuần Sale đủ bộ phận mình, HCNS toàn công ty');
+})();
+
 console.log(`backend modules harness: ${pass} PASS, 0 FAIL`);

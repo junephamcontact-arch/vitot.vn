@@ -5065,16 +5065,18 @@ function wfPublic(w,user,data){
       ||!o.ship||o.ship===user.name).slice(0,200):[];
   const weighOut=(overview||['sale','kho'].includes(user.dept))
     ?w.weigh.slice(0,100):[];
-  /* v2.201226.37: Lịch làm việc Chung hiện lịch tuần mọi bộ phận
-     (trừ Giám đốc/Admin do client ẩn theo quyền). Trước đây chỉ
-     trả lịch của chính mình/bộ phận quản lí nên bảng tuần của
-     nhân viên thường trống hoặc suy ca mẫu. Chỉ trả trường lịch,
-     không kèm dữ liệu cá nhân/chấm công. */
+  /* v89 June 27/12/2026: lịch tuần bộ phận thường chỉ đúng bộ
+     phận mình (đủ nhân viên trong bộ phận); Admin/HCNS/Giám đốc
+     toàn công ty. Chỉ trả trường lịch, không dữ liệu cá nhân. */
   const today85=bangkokParts().dateKey;
   const schedFrom85=(()=>{const d=new Date(today85.slice(0,7)+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()-1);return d.toISOString().slice(0,10);})();
   const schedTo85=(()=>{const d=new Date(today85.slice(0,7)+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+2);return d.toISOString().slice(0,10);})();
   const attFrom85=(()=>{const d=new Date(today85+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-62);return d.toISOString().slice(0,10);})();
-  const scheduleOut=w.schedule.filter(x=>!x.deleted&&(!x.date||(String(x.date)>=schedFrom85&&String(x.date)<schedTo85))).slice(0,1000)
+  const scheduleAll89=overview||user.dept==='hcns';
+  const scheduleOut=w.schedule.filter(x=>!x.deleted
+    &&(scheduleAll89||canonicalDeptKey(x.dept)===canonicalDeptKey(user.dept)
+      ||x.name===user.name)
+    &&(!x.date||(String(x.date)>=schedFrom85&&String(x.date)<schedTo85))).slice(0,1000)
     .map(x=>({id:x.id||'',staffId:x.staffId||'',name:x.name||'',
       dept:x.dept||'',date:x.date||'',modeKey:x.modeKey||'',
       form:x.form||x.mode||'',mode:x.mode||x.form||'',
