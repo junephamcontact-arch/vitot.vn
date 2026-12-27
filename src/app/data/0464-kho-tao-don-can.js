@@ -20,24 +20,11 @@ try{
   }
 }catch(e){}
 function addHeaderButton(){
-  if(!isKho())return;
-  /* June 26/12/2026: thẻ/nút phiếu chờ cân giữ tên Phiếu cân như cũ;
-     header chỉ đúng một nút Tạo đơn riêng. */
-  document.querySelectorAll('.vt452-home-grid .func-btn[data-act="kho450-open"][data-arg="phieu-can"] .vt452-home-label')
-    .forEach(function(lb){if(lb.textContent!=="Phiếu cân")lb.textContent="Phiếu cân";});
-  document.querySelectorAll("[data-vt452-head],[data-vt452-mbar]").forEach(function(head){
-    /* June 26/12/2026: header Kho chỉ để một nút Tạo đơn;
-       bỏ nút Phiếu cân + Tạo phiếu nhập ở header, giữ chức năng nơi khác. */
-    head.querySelectorAll(".vt452-head-weigh,.vt452-head-new").forEach(function(x){x.remove();});
-    var dup=head.querySelectorAll("[data-vt464-open]");
-    dup.forEach(function(x,i){if(i>0)x.remove();});
-    if(dup.length)return;
-    var b=document.createElement("button");
-    b.type="button";b.className="btn primary vt464-head-new";
-    b.setAttribute("data-vt464-open","1");
-    b.innerHTML=ic("plus","sm")+'<span class="btn-label">Tạo đơn</span>';
-    head.appendChild(b);
-  });
+  /* June 27/12/2026: không còn nút Tạo đơn trên đầu Kho.
+     Dọn khối header cố định cũ nếu DOM còn giữ; bottom nav
+     Tạo đơn mở thẳng form ở handler click bên dưới. */
+  document.querySelectorAll("[data-vt452-head],[data-vt452-mbar]")
+    .forEach(function(head){head.remove();});
 }
 var headTimer=0;
 new MutationObserver(function(){clearTimeout(headTimer);headTimer=setTimeout(addHeaderButton,40);})
@@ -45,7 +32,8 @@ new MutationObserver(function(){clearTimeout(headTimer);headTimer=setTimeout(add
 setTimeout(addHeaderButton,300);
 document.addEventListener("click",function(e){
   if(!e.target.closest)return;
-  var b=e.target.closest("[data-vt464-open]");
+  var b=e.target.closest("[data-vt464-open]")
+    ||(isKho()?e.target.closest('#tabbar [data-go="tao-don"]'):null);
   if(b){e.preventDefault();e.stopPropagation();openCreate();}
 },true);
 function unlockKg(){var el=document.getElementById("f_kg");var t=(document.getElementById("modalTitle")||{}).textContent||"";if(!el||!/Tạo đơn/.test(t))return;el.readOnly=false;el.removeAttribute("readonly");el.type="text";el.setAttribute("inputmode","decimal");el.setAttribute("pattern","[0-9]*[,.]?[0-9]*");el.setAttribute("autocomplete","off");el.placeholder="Ví dụ 1,5";el.title="Điền số kg, ví dụ 1,5";}

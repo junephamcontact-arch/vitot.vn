@@ -23,12 +23,10 @@
     return typeof ic==="function"?ic(name,"sm"):"";
   }
   function isKhoView(){
-    try{
-      return typeof state!=="undefined"&&state.dept==="kho"
-        &&state.screen==="trang-chu"
-        &&KHO_SCREENS.indexOf(state.screen)>=0
-        &&document.body.classList.contains("authed");
-    }catch(e){ return false; }
+    /* June 27/12/2026: bỏ hẳn khối cố định ngày/kho/+Tạo đơn
+       trên đầu Trang chủ Kho; Tạo đơn nằm ở bottom nav và mở
+       thẳng form. decorate() chỉ còn dọn header cũ nếu còn. */
+    return false;
   }
   function todayText(){
     try{
