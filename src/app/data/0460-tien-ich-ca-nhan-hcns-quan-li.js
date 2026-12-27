@@ -132,10 +132,14 @@
           +dtCell("Trạng thái",pill(r.status,
             r.status==="Đã ra ca"?"blue":r.status==="Đang làm"
               ?"green":"amber"),"dt-center")
-          +dtCell("Lỗi",(r.error?pill("Có lỗi","amber")
-            :pill("Không lỗi","green"))
-            +(r.error?'<span class="vt-hist-err">'
-              +esc(r.error).replace(/\n/g,"<br>")+'</span>':""),
+          +dtCell("Lỗi",'<button type="button" class="btn '
+            +(r.error?"danger-tinted":"tinted")
+            +' sm vt-hist-error-btn" data-act="att-hist-error"'
+            +' data-arg="'+esc(r.date)+'" data-label="'
+            +(r.error?"Có lỗi":"Không lỗi")+'" aria-label="Xem chi tiết '
+            +(r.error?"lỗi":"không lỗi")+' chấm công ngày '
+            +esc(attHistDate(r.date))+'">'
+            +(r.error?"Có lỗi":"Không lỗi")+'</button>',
             "dt-center vt-hist-error")
           +dtActsCell(acts)
           +'</tr>';
@@ -164,6 +168,30 @@
   function attHistRow(date){
     return attHist.data&&(attHist.data.rows||[]).filter(function(r){
       return r.date===date; })[0]||null;
+  }
+  function openAttHistError(date){
+    if(!isAdminAccount())return;
+    var r=attHistRow(date), d=attHist.data;
+    if(!r||!d)return;
+    var lines=Array.isArray(r.errLines)&&r.errLines.length
+      ?r.errLines:String(r.error||"").split(/\n+/)
+        .map(function(x){return x.trim();})
+        .filter(function(x){return !!x;});
+    var body=lines.length
+      ?'<ol class="vt-att-error-list">'
+        +lines.map(function(line){
+          return '<li>'+esc(line)+'</li>'; }).join("")
+        +'</ol>'
+      :'<p class="vt-att-error-empty">Ngày này không có lỗi chấm công.</p>';
+    if(window.vitotModal&&window.vitotModal.detail)
+      window.vitotModal.detail("Chi tiết lỗi chấm công",
+        d.employee.name+" · "+attHistDate(date)+" · "+r.status,body);
+    else
+      openModal("Chi tiết lỗi chấm công",
+        d.employee.name+" · "+attHistDate(date)+" · "+r.status,
+        body,"",null);
+    var modal=document.querySelector(".modal");
+    if(modal)modal.classList.add("vt-order-detail-modal");
   }
   function attHistReload(){
     var d=attHist.data;
@@ -328,6 +356,7 @@
       if(kind==="att-admin-history-load"){
         loadAdminAttHistory(); return;
       }
+      if(kind==="att-hist-error"){ openAttHistError(arg); return; }
       if(kind==="att-hist-edit"){ openAttHistEdit(arg); return; }
       if(kind==="att-hist-delete"){ openAttHistDelete(arg); return; }
       if(kind==="att-hist-delete-in"){

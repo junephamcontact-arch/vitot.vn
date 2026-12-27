@@ -102,7 +102,8 @@
   white-space:pre-line;overflow-wrap:anywhere;text-align:right}
 
 /* June 27/12/2026: lịch sử chấm công một đường kẻ duy nhất mỗi
-   dòng, giãn thoáng, lỗi nằm cùng ô, Admin sửa/xóa từng ngày. */
+   dòng, giãn thoáng, ô Lỗi chỉ nút Có lỗi/Không lỗi mở centered
+   modal danh sách chi tiết, Admin sửa/xóa từng ngày. */
 [data-vt-att-history] table.vt-att-history-table,
 .shell.mobile [data-vt-att-history] table.vt-att-history-table.dt-table{
   display:table!important;width:100%!important;table-layout:fixed;
@@ -137,9 +138,15 @@
 [data-vt-att-history] .vt-att-history-table th:nth-child(6){width:14%}
 [data-vt-att-history] .vt-att-history-table th:nth-child(7){width:17%}
 [data-vt-att-history] .vt-att-history-table th:nth-child(8){width:13%}
-[data-vt-att-history] .vt-hist-err{
-  display:block;margin-top:4px;color:var(--muted);font-size:11.5px;
-  font-weight:500;line-height:1.35;white-space:normal}
+[data-vt-att-history] .vt-hist-error-btn{
+  min-width:82px;min-height:32px;padding:5px 10px;border-radius:999px;
+  justify-content:center;white-space:nowrap}
+.vt-att-error-list{
+  margin:0;padding:2px 0 2px 22px;display:grid;gap:10px;
+  line-height:1.55;overflow-wrap:anywhere}
+.vt-att-error-list li{padding-left:2px}
+.vt-att-error-list li::marker{color:var(--danger);font-weight:700}
+.vt-att-error-empty{margin:4px 0;line-height:1.55}
 [data-vt-att-history] .vt-att-history-table .dt-actions .row-actions{
   justify-content:center;flex-wrap:nowrap;gap:6px}
 [data-vt-att-history] .vt-att-history-table .dt-actions .btn{
@@ -157,5 +164,6 @@
   [data-vt-att-history] .vt-att-history-table th:nth-child(6){width:22%}
   [data-vt-att-history] .vt-att-history-table th:nth-child(7){width:16%}
   [data-vt-att-history] .vt-att-history-table th:nth-child(8){width:15%}
-  [data-vt-att-history] .vt-hist-err{display:none}
+  [data-vt-att-history] .vt-hist-error-btn{
+    min-width:0;width:100%;padding:5px 4px;font-size:11.5px}
 }
