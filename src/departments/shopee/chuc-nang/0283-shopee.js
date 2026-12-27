@@ -309,8 +309,10 @@ function acctMenuHTML(){
     +'<button type="button" class="acct-menu-item" role="menuitem" data-acct-act="pin">'
     +ic("key")+'Đổi PIN'+ic("chev","acct-item-chev")+'</button>'
     +'<div class="acct-menu-sep" aria-hidden="true"></div>'
-    +'<button type="button" class="acct-menu-item logout" role="menuitem" data-acct-act="logout">'
-    +ic("logout")+'Đăng xuất</button>';
+    +'<button type="button" class="acct-menu-item logout" role="menuitem" data-acct-act="logout" aria-label="Đăng xuất khỏi app trên máy này">'
+    +'<span class="acct-logout-ic" aria-hidden="true">'+ic("logout")+'</span>'
+    +'<span class="acct-logout-text"><b>Đăng xuất</b><small>Thoát khỏi app trên máy này</small></span>'
+    +ic("chev","acct-item-chev")+'</button>';
 }
 function positionAcctMenu(chip){
   var r=chip.getBoundingClientRect();

@@ -225,8 +225,16 @@ button.acct[aria-expanded="true"]{background:rgba(255,255,255,.14)}
 .acct-menu-item .acct-item-chev{margin-left:auto;width:15px;height:15px;color:var(--faint)}
 .acct-menu-item:hover,.acct-menu-item:focus-visible{background:var(--primary-soft);outline:none}
 .acct-menu-sep{border-top:1px solid var(--border);margin:6px 4px}
-.acct-menu-item.logout{color:var(--danger);background:var(--danger-bg)}
-.acct-menu-item.logout svg.ic{color:var(--danger)}
-.acct-menu-item.logout:hover,.acct-menu-item.logout:focus-visible{background:color-mix(in srgb,var(--danger) 14%,var(--surface))}
+.acct-menu-item.logout{min-height:52px;margin-top:2px;padding:8px 10px;gap:11px;color:var(--danger);background:color-mix(in srgb,var(--danger-bg) 58%,var(--surface));border:1px solid color-mix(in srgb,var(--danger) 24%,var(--surface));border-radius:10px;box-shadow:inset 0 1px 0 rgba(255,255,255,.65);transition:background .16s var(--ease),border-color .16s var(--ease),transform .16s var(--ease)}
+.acct-menu-item.logout .acct-logout-ic{width:32px;height:32px;flex:none;display:grid;place-items:center;border-radius:9px;background:var(--danger-bg);border:1px solid color-mix(in srgb,var(--danger) 18%,var(--surface))}
+.acct-menu-item.logout .acct-logout-ic svg.ic{width:18px;height:18px;color:var(--danger)}
+.acct-menu-item.logout .acct-logout-text{min-width:0;display:grid;gap:1px;line-height:1.25}
+.acct-menu-item.logout .acct-logout-text b{font-size:14px;font-weight:750;color:var(--danger)}
+.acct-menu-item.logout .acct-logout-text small{font-size:11.5px;font-weight:500;color:color-mix(in srgb,var(--danger) 72%,var(--muted));white-space:nowrap}
+.acct-menu-item.logout .acct-item-chev{color:color-mix(in srgb,var(--danger) 55%,var(--faint))}
+.acct-menu-item.logout:hover,.acct-menu-item.logout:focus-visible{background:var(--danger-bg);border-color:color-mix(in srgb,var(--danger) 38%,var(--surface));outline:none}
+.acct-menu-item.logout:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--danger) 18%,transparent)}
+.acct-menu-item.logout:active{transform:scale(.99)}
+@media (prefers-reduced-motion:reduce){.acct-menu-item.logout{transition:none}.acct-menu-item.logout:active{transform:none}}
 @media (max-width:760px){.acct-menu-item{min-height:44px}}
 
