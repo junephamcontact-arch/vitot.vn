@@ -441,10 +441,9 @@ async function adminApiInternalSchedulePolicyPostHandler(deps, ctx) {
     const loop = /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(req.socket.remoteAddress || ''));
     if (!secret || given !== secret || !loop) return send(res, 403, { error: 'Không có quyền đồng bộ nội bộ.' });
     const b = await readBody(req).catch(() => ({}));
-    /* v2.221226.10: luôn mở, đồng bộ khóa cũ cũng thành mở. */
-    b.open = true;
+    const auto=b.auto===true; let weekday=Number(b.weekday); if(!Number.isInteger(weekday)||weekday<1||weekday>7)weekday=6;
     let persisted = true;
-    try { await setSettingJson('schedule_window', { mode: 'manual', open: true, by: String(b.by || 'Admin'), at: nowText() }); }
+    try { await setSettingJson('schedule_window', { mode: auto?'auto':'manual', auto, weekday, open: b.open!==false, by: String(b.by || 'Admin'), at: nowText() }); }
     catch (e) { persisted = false; console.error('[schedule-policy] Ghi bền schedule_window lỗi:', e.message); }
     return send(res, 200, { ok: true, persisted, scheduleWindow: scheduleWindowState() });
   }

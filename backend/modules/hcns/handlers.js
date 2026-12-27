@@ -3262,20 +3262,23 @@ async function handleSchedulePolicy(deps, req,res) {
   let data; try{data=connLoad();}catch{return sendJson(req,res,500,{error:"Kho cấu hình chưa mở được."});}
   if(req.method==="GET")return sendJson(req,res,200,{ok:true,schedulePolicy:schedulePolicy(data)});
   if(req.method!=="POST")return sendJson(req,res,405,{error:"Method not allowed"});
-  if(!isTrueAdmin(user))
-    return sendJson(req,res,403,{error:"Chỉ Admin bật/tắt đăng kí lịch."});
+  if(!isTrueAdmin(user)&&!["hcns","giamdoc"].includes(user.dept))
+    return sendJson(req,res,403,{error:"Chỉ Admin, HCNS hoặc Giám đốc cấu hình đăng kí lịch."});
   if(req.headers["x-vitot-request"]!=="1")
     return sendJson(req,res,403,{error:"Yêu cầu chưa đúng nguồn app."});
   let body; try{body=await readBody(req);}catch(e){return sendJson(req,res,400,{error:e.message});}
-  /* v2.221226.10: không còn công tắc — client cũ gửi khóa cũng
-     chỉ ghi nhận mở, không khóa được lịch nữa. */
-  body.open=true;
+  const auto=body.auto===true;
+  let weekday=Number(body.weekday);
+  if(!Number.isInteger(weekday)||weekday<1||weekday>7)
+    return sendJson(req,res,400,{error:"Chọn một thứ trong tuần để tự mở đăng kí lịch."});
   const settings=systemSettings(data), w=wfState(data);
-  settings.business.scheduleRegistrationOpen=true;
+  settings.business.scheduleAutoEnabled=auto;
+  settings.business.scheduleAutoWeekday=weekday;
+  settings.business.scheduleRegistrationOpen=!auto;
   settings.business.scheduleRegistrationUpdatedAt=new Date().toISOString();
   settings.business.scheduleRegistrationUpdatedBy=user.name;
-  wfLog(w,user,"schedule-policy",body.open?"Mở đăng kí lịch":"Khóa đăng kí lịch","Admin bật/tắt trực tiếp");
-  connAudit(user,body.open?"Mở đăng kí lịch":"Khóa đăng kí lịch",null,"Admin bật/tắt trực tiếp");
+  const policy=schedulePolicy(data); body.open=policy.open; wfLog(w,user,"schedule-policy",auto?"Auto mở đăng kí lịch thứ "+weekday:"Tắt auto đăng kí lịch","Admin/HCNS/Giám đốc cấu hình");
+  connAudit(user,auto?"Auto mở đăng kí lịch thứ "+weekday:"Tắt auto đăng kí lịch",null,"Admin/HCNS/Giám đốc cấu hình");
   try{await connSaveAndWait();}
   catch(e){return sendJson(req,res,503,{ok:false,error:"Chưa ghi bền được khóa/mở lịch vào Neon: "+e.message});}
   req.__rt={kind:'schedule',dept:user.dept,open:body.open,force:true};
@@ -3287,7 +3290,7 @@ async function handleSchedulePolicy(deps, req,res) {
   try{
     if(LEGACY_INTERNAL){
       const up=await upstream(req,'POST','/api/internal/schedule-policy',
-        {open:body.open,by:user.name},null,
+        {open:body.open,auto,weekday,by:user.name},null,
         {'X-Vitot-Internal':INTERNAL_SYNC_SECRET});
       if(up.status<200||up.status>=300)
         console.error('[schedule-policy sync] HTTP',up.status);

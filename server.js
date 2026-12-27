@@ -5491,7 +5491,7 @@ const SYSTEM_SETTINGS_DEFAULTS = {
     weighHoldMins:0,weighSpeaker:true,geminiKg:true,locGate:false,
     gpsPrimary:true,onlineCheckin:true,locPingMins:5,randomCheck:3,
     randomTimeoutMins:10,locRadiusM:500,instantUpdate:true,
-    wifiRequire:false,wifiName:"VITOT-FOOD",wifiIp:"",otCapMonthHours:40,companyLat:"",companyLng:"",scheduleRegistrationOpen:true},
+    wifiRequire:false,wifiName:"VITOT-FOOD",wifiIp:"",otCapMonthHours:40,companyLat:"",companyLng:"",scheduleRegistrationOpen:true,scheduleAutoEnabled:false,scheduleAutoWeekday:6},
   data:{nightlyBackup:true,backupTime:"22:45",sheetMirror:true,drivePhotos:true},
   organization:{departments:[],staffAdditions:[]},
   permissions:{levels:{}}
@@ -5630,12 +5630,16 @@ async function syncSettingsPolicy(req,settings){
 }
 
 function schedulePolicy(data){
-  /* v2.221226.10 (June chốt 22/12/2026): bỏ công tắc bật/tắt
-     đăng kí lịch, mặc định luôn mở. Giá trị khóa cũ đã lưu
-     (scheduleRegistrationOpen=false) không còn hiệu lực, nhân
-     viên đăng kí được ngay không cần Admin mở lại. */
+  /* June 27/12/2026: Admin/HCNS/Giám đốc chọn auto theo một
+     thứ trong tuần; đúng thứ đó (Asia/Bangkok) mới mở đăng kí.
+     Tắt auto = đăng kí tự do. */
   const settings=systemSettings(data);
-  return {open:true,
+  const auto=settings.business.scheduleAutoEnabled===true;
+  let weekday=Number(settings.business.scheduleAutoWeekday);
+  if(!Number.isInteger(weekday)||weekday<1||weekday>7)weekday=6;
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const todayWeekday=((new Date(today+'T12:00:00Z').getUTCDay()+6)%7)+1;
+  return {open:!auto||todayWeekday===weekday,auto,weekday,todayWeekday,today,
     updatedAt:settings.business.scheduleRegistrationUpdatedAt||'',
     updatedBy:settings.business.scheduleRegistrationUpdatedBy||''};
 }
@@ -6095,7 +6099,7 @@ async function handleLegacy(req,res,url){
     const SCHED_WRITE=['/api/sale/schedule','/api/work-schedule',
       '/api/att/mode','/api/sale/ot'];
     if(req.method==='POST'&&SCHED_WRITE.includes(targetPath)
-        &&!isAdminLike(user)){
+        &&!isAdminLike(user)&&user.dept!=='hcns'){
       let data=null; try{data=connLoad();}catch{}
       if(data&&!schedulePolicy(data).open){
         const forName=String((body&&body.forName)||'').trim();

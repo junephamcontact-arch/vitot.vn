@@ -6,8 +6,15 @@
   var pending=null;
   var DOW=["T2","T3","T4","T5","T6","T7","CN"];
   function adminLike(){
-    return typeof isAdminLike==="function"
-      ?isAdminLike():state.dept==="admin";
+    return state.dept==="hcns"||(typeof isAdminLike==="function"
+      ?isAdminLike():state.dept==="admin");
+  }
+  function ownRow(cell){
+    var row=cell&&cell.closest("tr");
+    return !!(row&&row.classList.contains("me"));
+  }
+  function canEditCell(cell){
+    return adminLike()||(ownRow(cell)&&state.schedOpen!==false);
   }
   function noHours(mode){
     return mode==="Off"||mode==="Nghỉ"
@@ -90,7 +97,7 @@
            native để tránh tooltip đôi. */
         cell.setAttribute("tabindex","0");
         cell.removeAttribute("title");
-        if(adminLike()){
+        if(canEditCell(cell)){
           cell.setAttribute("role","button");
           cell.style.cursor="pointer";
         }else{
@@ -100,7 +107,17 @@
       });
   }
   function openCell(cell){
-    if(!adminLike()||!cell)return;
+    if(!cell)return;
+    if(!adminLike()){
+      if(!ownRow(cell))return;
+      if(state.schedOpen===false){
+        toast("err","Đăng kí lịch chưa mở theo ngày auto đã cấu hình");return;
+      }
+      var idx0=cell.cellIndex-1;
+      if(idx0<0||idx0>6)return;
+      if(typeof wsOpenCalDay==="function")wsOpenCalDay(iso(dateOf(cell,idx0)));
+      return;
+    }
     var row=cell.closest("tr");
     var nameEl=row&&row.querySelector(".wk-name b");
     var name=nameEl?nameEl.textContent
@@ -159,7 +176,7 @@
     var cell=e.target.closest(
       ".week-table tbody td.wk-cell,"
       +".ws-week-table tbody td.wk-cell");
-    if(!cell||!adminLike())return;
+    if(!cell||!canEditCell(cell))return;
     e.preventDefault();e.stopPropagation();
     e.stopImmediatePropagation();
     openCell(cell);
@@ -169,7 +186,7 @@
     var cell=e.target.closest&&e.target.closest(
       ".week-table tbody td.wk-cell,"
       +".ws-week-table tbody td.wk-cell");
-    if(!cell||!adminLike())return;
+    if(!cell||!canEditCell(cell))return;
     e.preventDefault();e.stopPropagation();
     openCell(cell);
   },true);

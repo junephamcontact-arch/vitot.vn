@@ -49,7 +49,7 @@
     entries=(entries||[]).filter(Boolean);
     if(!entries.length)return;
     if(state.schedOpen===false
-        &&!(typeof isAdminLike==="function"&&isAdminLike()))
+        &&!((typeof isAdminLike==="function"&&isAdminLike())||state.dept==="hcns"))
       return; /* khóa: handler gốc đã báo, server chặn nữa */
     var seq=++saveSeq;
     if(window.vitotPersistSnapshot)

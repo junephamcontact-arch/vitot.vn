@@ -14213,18 +14213,18 @@ function saleOverview(mk) {
    .32 dạng { mode: 'open'|'closed', day } vẫn đọc được: còn hiệu lực
    trong ngày đặt lệnh thì hiểu là manual tương ứng, qua ngày thì về auto. */
 function scheduleWindowState() {
-  /* v2.221226.10 (June chốt 22/12/2026): bỏ công tắc bật/tắt
-     đăng kí lịch, mặc định luôn mở. schedule_window khóa cũ
-     đã lưu không còn hiệu lực. */
   const tk = todayKey();
-  const open = true;
+  const cfg = getSettingJson('schedule_window', {}) || {};
+  const auto = cfg.auto === true || cfg.mode === 'auto';
+  let weekday = Number(cfg.weekday);
+  if (!Number.isInteger(weekday) || weekday < 1 || weekday > 7) weekday = 6;
+  const todayWeekday = ((new Date(tk + 'T12:00:00Z').getUTCDay() + 6) % 7) + 1;
+  const open = !auto || todayWeekday === weekday;
   const [y, m] = tk.split('-').map(Number);
   const maxDate = new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10);
-  return {
-    open, openRegistration: open, maxDate,
-    mode: 'manual', manualOpen: open, today: tk, todayOpen: open,
-    manual: open ? 'open' : 'closed'
-  };
+  return { open, openRegistration: open, maxDate, mode: auto ? 'auto' : 'manual',
+    auto, weekday, todayWeekday, manualOpen: open, today: tk, todayOpen: open,
+    manual: open ? 'open' : 'closed' };
 }
 function scheduleDayLocked(date) {
   if (date < todayKey()) return true;
@@ -14232,7 +14232,7 @@ function scheduleDayLocked(date) {
 }
 function scheduleLockError(date) {
   if (date < todayKey()) return 'Ngày đã qua luôn khóa — không đăng ký/sửa lịch được nữa.';
-  return 'Đăng kí lịch đang khóa, liên hệ quản lí.';
+  const w=scheduleWindowState(); return w.auto?'Đăng kí lịch chỉ mở vào '+['','Thứ 2','Thứ 3','Thứ 4','Thứ 5','Thứ 6','Thứ 7','Chủ nhật'][w.weekday]+'.':'Đăng kí lịch đang khóa, liên hệ quản lí.';
 }
 /* Phân quyền XEM / THAO TÁC theo từng người (June chốt 30/11, v1.291126.27):
    mỗi chức năng có 2 chiều độc lập — Xem (đọc dữ liệu / mở màn) và Thao tác

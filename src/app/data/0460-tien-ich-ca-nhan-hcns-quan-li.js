@@ -411,7 +411,7 @@
   function personalSchedule(){
     var h="";
     if(typeof schedBannerHTML==="function")h+=schedBannerHTML();
-    if(typeof regMonthPanel==="function")h+=regMonthPanel();
+    /* June 27/12/2026: bỏ lịch tháng, chỉ lịch tuần sửa trực tiếp. */
     h+=weekOwnPanel();
     return '<div class="ws-schedule vt-schedule-v37">'+h+'</div>';
   }
@@ -464,6 +464,7 @@
         +"nằm ở Tiện ích chung.",
         "lich-lam-viec","Mở lịch của tôi");
     var h="";
+    if(typeof schedBannerHTML==="function")h+=schedBannerHTML();
     if(typeof wsWeekPanel==="function"){
       var week=wsWeekPanel()
         .replace('<table class="week-table ws-week-table"',

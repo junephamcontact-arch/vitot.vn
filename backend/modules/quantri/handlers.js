@@ -503,7 +503,7 @@ async function handleWorkflow(deps, req,res,url) {
        Neon xác nhận mới đáp thành công. Nhân viên chỉ ghi cho
        chính mình; Admin-like sửa hộ mọi nhân sự. Khóa lịch:
        nhân viên thường bị chặn ở server (chốt cuối). */
-    if(!isAdminLike(user)&&!schedulePolicy(data).open)return fail(403,'Đăng kí lịch đang khóa, liên hệ quản lí.');
+    const schedPriv=isAdminLike(user)||user.dept==='hcns'; if(!schedPriv&&!schedulePolicy(data).open)return fail(403,'Đăng kí lịch chưa mở theo ngày auto đã cấu hình.');
     const rawEntries=Array.isArray(body.entries)&&body.entries.length
       ?body.entries.slice(0,62):[body];
     const entries=[];
@@ -524,13 +524,12 @@ async function handleWorkflow(deps, req,res,url) {
          if(date>lim)return fail(400,'Chỉ đăng ký lịch tới hết tháng sau.');}
       if(code&&!['S','C','P','Đ','OFF','NGHI'].includes(code.toUpperCase()))
         return fail(400,'Mã ca đăng kí không hợp lệ.');
-      const name=isAdminLike(user)
-        ?String(b.name||user.name).trim().slice(0,80):user.name;
+      const name=schedPriv?String(b.name||user.name).trim().slice(0,80):user.name;
       if(!name)return fail(400,'Thiếu tên nhân viên đăng kí lịch.');
-      if(!isAdminLike(user)&&b.name&&String(b.name).trim()!==user.name)
+      if(!schedPriv&&b.name&&String(b.name).trim()!==user.name)
         return fail(403,'Nhân viên chỉ đăng kí lịch cho chính mình.');
       entries.push({name,
-        dept:isAdminLike(user)?String(b.dept||user.dept).slice(0,30):user.dept,
+        dept:schedPriv?String(b.dept||user.dept).slice(0,30):user.dept,
         date,shift,code,modeKey,
         form:String(b.form||'Tại công ty').slice(0,40),
         mode:String(b.mode||b.form||'').slice(0,40),
@@ -539,7 +538,7 @@ async function handleWorkflow(deps, req,res,url) {
     /* June 20/12/2026: mỗi người nghỉ 1 ngày/tuần (Thứ 2–Chủ nhật)
        không cần đơn; từ ngày nghỉ thứ 2 phải có đơn xin phép đang
        chờ duyệt/đã duyệt bao phủ đúng ngày. Admin sửa hộ được. */
-    if(!isAdminLike(user)){
+    if(!schedPriv){
       const isRest=e=>e.modeKey==='off'||['P','Đ','OFF','NGHI'].includes(String(e.code||'').toUpperCase())
         ||/^(off|nghỉ|nghi)/i.test(String(e.shift||''));
       const mondayOf=iso=>{const d=new Date(iso+'T12:00:00Z');
@@ -1475,7 +1474,7 @@ async function handleWorkflow(deps, req,res,url) {
     const acceptedKeys=[],rejectedKeys=[];
     const permLevels=(systemSettings(data).permissions||{}).levels||{};
     const isDeptMgr=permLevels[user.name]==='Quản lí bộ phận';
-    const scheduleLocked=!isAdminLike(user)&&!schedulePolicy(data).open;
+    const scheduleLocked=!isAdminLike(user)&&user.dept!=='hcns'&&!schedulePolicy(data).open;
     const SCHED_KEYS=['calModes','wsCalModes','calRegistered',
       'scheduleWeek','workForms','shiftTimes','saleShiftCodes',
       'otList','schedPending'];
