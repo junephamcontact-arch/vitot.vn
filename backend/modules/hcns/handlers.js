@@ -130,9 +130,12 @@ async function hcnsApiWorkScheduleGetHandler(deps, ctx) {
 
 async function hcnsApiWorkSchedulePostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { attDayLocked, attFmtD, attModeLabel, attModes, attNotify, attNotifyGroupedSchedule, attOnlineOverLimit, attSaveList, attScheduleMaxDate, attUid, attUpsertMode, audit, canAct, canSeeAllWorkU, canSuperviseWorkDeptU, isAdmin, nowFull, nowText, readBody, saleScheduleList, saveSaleScheduleList, scheduleDayLocked, scheduleLockError, send, state, workDeptLabel } = deps;
+  const { attDayLocked, attFmtD, attModeLabel, attModes, attNotify, attNotifyGroupedSchedule, attOnlineOverLimit, attSaveList, attScheduleMaxDate, attUid, attUpsertMode, audit, canAct, canSeeAllWorkU, canSuperviseWorkDeptU, isAdmin, nowFull, nowText, readBody, restSecondDayInWeek, saleScheduleList, saveSaleScheduleList, scheduleDayLocked, scheduleLockError, send, state, workDeptLabel } = deps;
 
-    if (!canAct(user, 'work-schedule') && !canAct(user, 'sale-schedule'))
+    /* Admin/HCNS/Giám đốc sửa ca mọi bộ phận. Giám đốc không nằm
+       trong DEPT_FEATURES nên canAct một mình sẽ chặn nhầm. */
+    const privileged = canSeeAllWorkU(user);
+    if (!privileged && !canAct(user, 'work-schedule') && !canAct(user, 'sale-schedule'))
       return send(res, 403, { error: 'Tài khoản của bạn chỉ được xem lịch làm việc, chưa được cấp quyền đăng ký.' });
     const b = await readBody(req);
     const date = String(b.date || '');
@@ -152,22 +155,34 @@ async function hcnsApiWorkSchedulePostHandler(deps, ctx) {
       return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát lịch, không đăng ký cho chính mình.' });
     }
     const byManager = target.id !== user.id;
-    if (scheduleDayLocked(date) && !(canSeeAllWorkU(user) && byManager))
+    /* Auto khóa chỉ khóa nhân viên thường; Admin/HCNS/Giám đốc
+       sửa hộ và sửa ca của chính mình vẫn được. */
+    if (scheduleDayLocked(date) && !privileged
+        && !(canSuperviseWorkDeptU(user, target.dept) && byManager))
       return send(res, 403, { error: scheduleLockError(date) });
     if (date > attScheduleMaxDate())
       return send(res, 403, { error: 'Chỉ đăng ký được tới hết tháng sau (' + attFmtD(attScheduleMaxDate()) + ').' });
     let modeReg = null;
     if (b.mode) {
       const lockErr = attDayLocked(target.name, date);
-      if (lockErr && !byManager) return send(res, 403, { error: lockErr });
+      /* Quản lí chỉnh ca cho người đã chấm vào phải đồng bộ ngay;
+         nhân viên tự sửa sau khi đã chấm/có cờ vẫn bị chặn. */
+      if (lockErr && !byManager && !privileged)
+        return send(res, 403, { error: lockErr });
       const ml = attModes();
       const over = attOnlineOverLimit(target.name, date, b.mode, ml);
-      const bypassLimit = byManager || canSuperviseWorkDeptU(user, target.dept);
+      const bypassLimit = byManager || privileged
+        || canSuperviseWorkDeptU(user, target.dept);
+      const restNeedsLeave = b.mode === 'off' && !byManager
+        && !privileged && typeof restSecondDayInWeek === 'function'
+        && restSecondDayInWeek(target.name, date);
+      if (restNeedsLeave && !String(b.reason || '').trim())
+        return send(res, 400, { error: 'Nghỉ ngày thứ 2 trong tuần cần viết đơn xin phép kèm lý do. Nghỉ 1 ngày/tuần tự ghi nhận, không cần duyệt.' });
       modeReg = attUpsertMode(ml, { id: attUid('m'), name: target.name, date, mode: b.mode,
-        status: over && !bypassLimit ? 'pending' : 'approved', source: byManager ? 'manager' : 'weekly',
-        reason: '', by: user.name, at: nowFull(),
+        status: (over && !bypassLimit) || restNeedsLeave ? 'pending' : 'approved', source: byManager ? 'manager' : 'weekly',
+        reason: String(b.reason || ''), by: user.name, at: nowFull(),
         decidedBy: byManager ? user.name : '', decidedAt: byManager ? nowFull() : '',
-        requiresAdmin: over && !bypassLimit });
+        requiresAdmin: over && !bypassLimit, restNeedsLeave });
       await attSaveList('att_modes', ml);
     }
     const cur = saleScheduleList();

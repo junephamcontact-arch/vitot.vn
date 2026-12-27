@@ -79,13 +79,24 @@
     });
   }
   window.vitotSaveScheduleEntries=saveEntries;
+  /* 27/12/2026 GỐC LỖI không sửa được ca: các đường trong file
+     này gọi saveEntries nội bộ nên bypass wrapper 0427 ghi
+     nguồn chuẩn chấm công — Admin sửa chỉ ghi workflow, lịch
+     tuần bị nguồn chuẩn ghi đè lại, chấm công không đổi.
+     Mọi đường lưu phải đi qua window.vitotSaveScheduleEntries
+     (0427 bọc: canonical trước, workflow sau). */
+  function saveViaCanonical(entries,label){
+    var fn=window.vitotSaveScheduleEntries;
+    if(typeof fn==="function"&&fn!==saveEntries)fn(entries,label);
+    else saveEntries(entries,label);
+  }
   function saveSelf(iso,label){
     var who=me();
     /* Handler gốc chạy trước (đăng kí ở capture document,
        lớp này nạp sau nên listener chạy sau) — state đã đổi.
        setTimeout 0 để chắc modal/handler phụ xong hẳn. */
     setTimeout(function(){
-      saveEntries([entryFor(who.name,who.dept,iso)],label);
+      saveViaCanonical([entryFor(who.name,who.dept,iso)],label);
     },0);
   }
   document.addEventListener("click",function(e){
@@ -136,7 +147,7 @@
             return entryFor(who.name,who.dept,k.slice(-10));
           });
         setTimeout(function(){
-          saveEntries(entries,"Đăng kí lịch tháng");
+          saveViaCanonical(entries,"Đăng kí lịch tháng");
         },0);
       }else if(kind==="common-att-tomorrow"){
         var t=new Date();t.setDate(t.getDate()+1);
@@ -173,7 +184,7 @@
               return p.name===arg;})[0]
             ||{name:arg,dept:"sale"};
           setTimeout(function(){
-            saveEntries([entryFor(arg,person.dept||"sale",iso)],
+            saveViaCanonical([entryFor(arg,person.dept||"sale",iso)],
               "Sửa đăng ký lịch của "+arg);
           },0);
         }

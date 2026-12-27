@@ -324,10 +324,10 @@
     window.hrAttendanceHTML=hrAttendanceHTML;
   }
   window.vitotWorkingAttendancePanel=panelHTML;
-  window.vitotReloadWorkingAttendance=function(){
-    /* v40 delta non-force: TTL 15s trong loadWorking; sửa tay
-       vẫn force qua refreshAfterSave. */
-    return loadWorking(false);
+  window.vitotReloadWorkingAttendance=function(force){
+    /* Delta thường giữ TTL 15s; sửa ca truyền force=true để
+       bảng chấm công đổi ngay, không chờ hết TTL. */
+    return loadWorking(force===true);
   };
 
   function applyLocal(p,nextIn,nextOut){

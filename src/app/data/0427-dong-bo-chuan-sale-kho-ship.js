@@ -267,55 +267,59 @@
   };
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(loadStandard);
 
-  /* Ghi kép đăng ký lịch vào nguồn chấm công thật. */
+  /* 27/12/2026: một đường lưu chuẩn duy nhất cho mọi bộ phận.
+     POST work-schedule ghi sale_schedule + att_modes cùng lúc;
+     thành công mới lưu workflow/snapshot hiển thị, rồi force
+     nạp lại lịch chuẩn + bảng chấm công (bỏ TTL 15 giây).
+     Trước đây Sale đi sale/schedule (HCNS/Giám đốc bị chặn),
+     bộ phận khác chỉ ghi att/mode (thiếu mã ca, đã chấm vào
+     thì bị attDayLocked chặn) nên lịch/chấm công lệch nhau. */
   if(window.vitotSaveScheduleEntries
       &&!window.__vtScheduleDualWrapped){
     window.__vtScheduleDualWrapped=true;
     var origSave=window.vitotSaveScheduleEntries;
+    function refreshAfterSchedule(){
+      var jobs=[];
+      if(window.vitotReloadSaleStandard)
+        jobs.push(window.vitotReloadSaleStandard());
+      if(window.vitotReloadWorkingAttendance)
+        jobs.push(window.vitotReloadWorkingAttendance(true));
+      return Promise.all(jobs).then(function(){
+        if(typeof renderPreservingScroll==="function"
+            &&!document.querySelector(".modal.open,#modal.open"))
+          renderPreservingScroll();
+      });
+    }
     window.vitotSaveScheduleEntries=function(entries,label){
-      origSave(entries,label);
-      (entries||[]).filter(Boolean).forEach(function(e){
-        /* Giu dung hinh thuc chung: Parttime/Partner truoc day bi
-           ep thanh office o duong ghi cham cong. */
+      var list=(entries||[]).filter(Boolean);
+      if(!list.length){origSave(entries,label);return;}
+      var jobs=list.map(function(e){
         var mode={online:"online",off:"off",parttime:"parttime",
           partner:"partner"}[e.modeKey]||"office";
-        var mine=me().name===e.name;
-        /* Sale: sale/schedule phia may chu da ghi att_modes cung
-           luc; goi them att/mode la ghi trung mot o hai lan (dang
-           ki ca thang = hang chuc luot ghi thua). Chi bo phan khac
-           moi ghi att/mode rieng. */
-        if(e.dept!=="sale"){
-          var body={date:e.date,mode:mode,source:"weekly"};
-          if(!mine)body.forName=e.name;
-          window.vitotApiFetch("/api/legacy/att/mode",body)
-            .catch(function(err){
-              if(typeof toast==="function")toast("err",
-                "Lịch hiện trên app nhưng chưa đồng bộ chấm công "
-                +e.name+" "+e.date+": "+((err&&err.message)||err));
-            });
+        var body={date:e.date,code:e.code||"",mode:mode};
+        if(me().name!==e.name)body.forName=e.name;
+        return window.vitotApiFetch(
+          "/api/legacy/work-schedule",body)
+          .then(function(){return {e:e,ok:true};})
+          .catch(function(err){return {e:e,ok:false,err:err};});
+      });
+      Promise.all(jobs).then(function(results){
+        var failed=results.filter(function(r){return !r.ok;});
+        if(!failed.length){
+          origSave(entries,label);
+          return refreshAfterSchedule();
         }
-        if(e.dept==="sale"){
-          var shift=e.date+": "+(e.code||"Xoá");
-          var sb={shift:shift,mode:mode};
-          if(!mine)sb.forName=e.name;
-          window.vitotApiFetch("/api/legacy/sale/schedule",sb)
-            .then(function(){
-              clearTimeout(window.__vtSaleSchedReloadT);
-              window.__vtSaleSchedReloadT=setTimeout(function(){
-                if(window.vitotReloadSaleStandard)
-                  window.vitotReloadSaleStandard();
-              },350);
-            })
-            .catch(function(err){
-              if(typeof toast==="function")toast("err",
-                "Lịch hiện trên app nhưng chưa đồng bộ chấm công "
-                +e.name+" "+e.date+": "+((err&&err.message)||err));
-            });
-        }
+        failed.forEach(function(r){
+          if(typeof toast==="function")toast("err",
+            "Chưa sửa được ca "+r.e.name+" "+r.e.date+": "
+            +((r.err&&r.err.message)||r.err));
+        });
+        /* Nguồn chuẩn không nhận thì nạp lại để ô lịch trở về
+           đúng dữ liệu thật, không hiện ca chưa lưu bền. */
+        return refreshAfterSchedule();
       });
     };
   }
-
   /* Chấm công chung mọi bộ phận vào Neon thật. */
   if(typeof window.handleAct==="function"
       &&!window.__vtCommonAttWrapped){

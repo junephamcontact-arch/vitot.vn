@@ -16,7 +16,7 @@
   if(typeof FORMS!=="undefined"&&FORMS["schedule-edit"]){
     FORMS["schedule-edit"].t="Sửa đăng ký lịch";
     FORMS["schedule-edit"].sub=
-      "Chỉ Admin sửa tại bảng lịch · hình thức tách khỏi ca";
+      "Admin/HCNS/Giám đốc sửa tại bảng lịch · hình thức tách khỏi ca";
     FORMS["schedule-edit"].done=function(v){
       return "Đã đổi đăng ký "+v.day+" · "+v.form+" · "+v.shift
         +(noHours(v.form,v.shift)||!String(v.hours||"").trim()

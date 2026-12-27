@@ -4,8 +4,11 @@
    Admin sửa; nhân viên đăng kí trực tiếp trên lịch. */
 (function(){
   function adminLike(){
-    return typeof isAdminLike==="function"
-      ?isAdminLike():state.dept==="admin";
+    /* 27/12/2026: Admin/HCNS/Giám đốc cùng sửa ca tại bảng;
+       trước đây HCNS qua được click 0419 nhưng bị chặn ở form. */
+    return state.dept==="hcns"
+      ||(typeof isAdminLike==="function"
+        ?isAdminLike():state.dept==="admin");
   }
   function noHours(mode){
     return mode==="Off"||mode==="Nghỉ"||mode==="Nghỉ phép"

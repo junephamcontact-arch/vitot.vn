@@ -130,7 +130,7 @@
     var labels=DOW.map(function(d,i){
       return d+" "+fmt(addDays(monday,i));});
     pending={name:name,person:personOf(row,name),
-      date:date,iso:iso(date),idx:idx,labels:labels,
+      date:date,iso:iso(date),idx:idx,monday:monday,labels:labels,
       mode:modeOf(personOf(row,name),date),
       shift:shiftOf(personOf(row,name),date)};
     if(typeof WEEK_DAYS!=="undefined")WEEK_DAYS=labels.slice();
@@ -196,8 +196,16 @@
       if(name!=="schedule-edit"||!pending||arg!==pending.name)
         return origHook(name,arg,v,photoState);
       if(!adminLike()){
-        toast("err","Chỉ Admin sửa lịch tại bảng");
+        toast("err","Chỉ Admin/HCNS/Giám đốc sửa lịch tại bảng");
         return "stop";
+      }
+      /* Đổi Ngày ngay trong form phải đổi luôn ngày áp state;
+         trước đây state ghi ngày ô cũ, lưu bền ghi ngày mới. */
+      var dayIdx=pending.labels.indexOf(v&&v.day);
+      if(dayIdx>=0&&dayIdx!==pending.idx){
+        pending.idx=dayIdx;
+        pending.date=addDays(pending.monday,dayIdx);
+        pending.iso=iso(pending.date);
       }
       var out=window.vitotApplyScheduleEdit
         ?window.vitotApplyScheduleEdit(pending.person,arg,pending.iso,pending.idx,v)

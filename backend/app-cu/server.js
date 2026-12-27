@@ -26544,7 +26544,7 @@ async function adminRevFlows(tk) {
     return hcnsHandlers.hcnsApiWorkScheduleGetHandler({ WORK_SCHEDULE_DEPTS, attCfg, attModeActive, attModes, attStaffShift, canDo, canSeeAllWorkU, canSuperviseWorkDeptU, canViewWorkDeptU, defaultWorkDeptU, saleScheduleList, scheduleWindowState, send, workDeptLabel, workDeptOfU, workStaffList }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/work-schedule' && method === 'POST') {
-    return hcnsHandlers.hcnsApiWorkSchedulePostHandler({ attDayLocked, attFmtD, attModeLabel, attModes, attNotify, attNotifyGroupedSchedule, attOnlineOverLimit, attSaveList, attScheduleMaxDate, attUid, attUpsertMode, audit, canAct, canSeeAllWorkU, canSuperviseWorkDeptU, isAdmin, nowFull, nowText, readBody, saleScheduleList, saveSaleScheduleList, scheduleDayLocked, scheduleLockError, send, state, workDeptLabel }, { req, res, url, user, method, path: p });
+    return hcnsHandlers.hcnsApiWorkSchedulePostHandler({ attDayLocked, attFmtD, attModeLabel, attModes, attNotify, attNotifyGroupedSchedule, attOnlineOverLimit, attSaveList, attScheduleMaxDate, attUid, attUpsertMode, audit, canAct, canSeeAllWorkU, canSuperviseWorkDeptU, isAdmin, nowFull, nowText, readBody, restSecondDayInWeek, saleScheduleList, saveSaleScheduleList, scheduleDayLocked, scheduleLockError, send, state, workDeptLabel }, { req, res, url, user, method, path: p });
   }
   /* ---- .80: API chấm công có bằng chứng / thiết bị / thái độ 4 mục ---- */
   if (p === '/api/att/mine' && method === 'GET') {
