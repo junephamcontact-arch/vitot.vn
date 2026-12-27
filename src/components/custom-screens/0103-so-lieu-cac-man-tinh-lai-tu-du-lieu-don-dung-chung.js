@@ -1325,7 +1325,7 @@ function moneyRows(today){
             [today?"Phí ship được trả riêng":"Phí ship đã nhận",fmtMoney(feeTotal),"Trả riêng, không trừ vào COD"],
             ["Đơn đã nhận / hủy / hoàn",nNhan+" / "+nHuy+" / "+nHoan,"Kết quả giao "+dayLbl]];
   var list='<div class="cod-head"><h4>Đơn đã giao '+dayLbl+' ('+orders.length+' đơn)</h4></div>'
-    +'<div class="cod-list">'+orders.map(function(o){
+    +'<div class="cod-list wallet-order-list" data-wallet-orders="'+orders.length+'">'+orders.map(function(o){
       var itemsText=(o.items||[]).map(function(it){return it.name+" x"+it.qty;}).join(", ");
       var detail=o.code+"|Khách:"+o.cust+(o.phone?" · "+o.phone:"")+"|Địa chỉ:"+o.addr
         +(itemsText?"|Sản phẩm:"+itemsText:"")
@@ -1338,14 +1338,14 @@ function moneyRows(today){
         +"|Giờ giao:"+(o.time||"")+" "+dayLbl+"|Kết quả:"+o.result
         +"|COD đã thu:"+fmtMoney(o.codCollected||0)+"|Phí ship:"+fmtMoney(o.feeCollected||0)
         +(o.reason?"|Ghi chú:"+o.reason:"");
-      return '<button type="button" class="cod-row" data-act="detail" data-arg="'+esc(detail)
+      return '<div role="button" tabindex="0" class="cod-row wallet-order-row" data-wallet-order="'+esc(o.code)+'" data-act="detail" data-arg="'+esc(detail)
         +'" data-label="Chi tiết đơn '+esc(o.code)+'" aria-label="Xem chi tiết đơn '+esc(o.code)+', '+esc(o.cust)+', '+esc(o.result)+'">'
         +'<span class="cod-main"><b>'+esc(o.code)+' '+pill(o.result,COD_TONE[o.result])+'</b>'
         +'<span>'+esc(o.cust)+(o.phone?' · '+esc(o.phone):'')+' · '+esc(o.time||"")+'</span>'
-        +(o.addr?'<span>'+esc(o.addr)+'</span>':'')+'</span>'
+        +(o.addr?'<span>'+esc(o.addr)+'</span>':'')+'<span>'+esc(o.result)+(o.statusLabel?' · '+esc(o.statusLabel):'')+(o.time?' · '+esc(o.time):'')+'</span></span>'
         +'<span class="cod-amt"><b'+((o.codCollected||0)===0?' class="zero"':"")+'>'+fmtMoney(o.codCollected||0)+'</b>'
         +'<span>Phí ship '+fmtMoney(o.feeCollected||0)+'</span></span>'
-        +'<span class="cod-chev">'+ic("chev","sm")+'</span></button>';
+        +'<span class="cod-chev">'+ic("chev","sm")+'</span></div>';
     }).join("")+'</div>'
     +'<div class="cod-total"><b>Tổng COD đã thu · '+orders.length+' đơn</b>'
     +'<span class="cod-amt"><b>'+fmtMoney(codTotal)+'</b>'
