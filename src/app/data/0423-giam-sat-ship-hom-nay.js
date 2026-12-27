@@ -431,7 +431,9 @@
         feeText:typeof fmtMoney==="function"
           ?fmtMoney(num(o.partnerFee)):String(o.partnerFee||0),
         owner:name,assignedBy:o.assignedBy||"",packedBy:"",
-        claimMethod:"",claimedAt:o.resultAt||"",
+        total:num(o.totalPrice),partnerName:o.partnerName||"",
+        sourceName:o.sourceName||"",
+        claimMethod:o.receiveMethod||"",claimedAt:o.resultAt||"",
         confirmedAt:(st(o)===3||st(o)===16)?(o.resultAt||""):"",
         unclaimedAt:o.resultKey==="cancelHold"?(o.resultAt||""):"",
         endedAt:"",posStatusName:o.statusLabel||"",
@@ -464,8 +466,9 @@
         var k=String(o.owner||"")+"|"+String(o.code);
         if(seen[k]){
           var old=out[seen[k]-1];
-          ["cust","phone","addr","sale","note","assignedBy","claimMethod","claimedAt","pickedAt","confirmedAt","unclaimedAt","endedAt","posStatusName","statusLabel","claimGeo","confirmGeo","endGeo"].forEach(function(f){
+          ["cust","phone","addr","sale","note","assignedBy","claimMethod","claimedAt","pickedAt","confirmedAt","unclaimedAt","endedAt","posStatusName","statusLabel","partnerName","sourceName","claimGeo","confirmGeo","endGeo"].forEach(function(f){
             if(!old[f]&&o[f])old[f]=o[f];});
+          if((!old.total)&&o.total)old.total=o.total;
           if((!old.cod)&&o.cod)old.cod=o.cod;
           if((!old.fee)&&o.fee){old.fee=o.fee;old.feeText=o.feeText;}
           if(old.geoDistM==null&&o.geoDistM!=null)old.geoDistM=o.geoDistM;
@@ -597,8 +600,10 @@
       });
       function hm(v){if(!v)return"";var d=new Date(v);if(isNaN(d))return"";return d.toLocaleString("vi-VN",{timeZone:"Asia/Bangkok",hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"});}
       function geoLink(label,g){if(!g||g.lat==null||g.lng==null)return label+': —';return '<a class="map-link" target="_blank" rel="noopener" href="https://www.google.com/maps?q='+encodeURIComponent(g.lat+","+g.lng)+'">'+label+'</a>'+(g.at?' <span class="dt-sub">'+esc(hm(g.at))+'</span>':"");}
-      var rows=orders.map(function(o){
-        return '<tr data-search="'+esc(o.code+" "+o.cust+" "
+      window.__vtShipDetailOrders=orders;
+      var rows=orders.map(function(o,idx){
+        return '<tr tabindex="0" role="button" data-vt-ship-order="'+idx
+          +'" aria-label="Xem chi tiết đơn '+esc(o.code)+'" data-search="'+esc(o.code+" "+o.cust+" "
           +o.phone+" "+o.addr+" "+o.owner)+'">'
           +dtCell("Đơn",'<b>'+esc(o.code)+'</b>'
             +'<span class="dt-sub">'+esc(o.owner)+'</span>',"dt-left")
@@ -644,6 +649,46 @@
         +'</div>';
     };
     window.shipDetailPanelHTML=shipDetailPanelHTML;
+  }
+  function openShipOrderModal(o){
+    if(!o||typeof openDetail!=="function")return;
+    function hm(v){if(!v)return"";var d=new Date(v);if(isNaN(d))return String(v);return d.toLocaleString("vi-VN",{timeZone:"Asia/Bangkok",hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit",year:"numeric"});}
+    var items=(o.items||[]).map(function(it){
+      return (it.name||"Sản phẩm")+" x"+(it.qty==null?"":it.qty);}).join(", ");
+    var when=o.confirmedAt||o.endedAt||o.unclaimedAt||o.claimedAt||"";
+    var receive=o.assignedBy?("Vận đơn gán · "+o.assignedBy)
+      :(o.claimMethod||"Tự giữ / quét QR");
+    openDetail(o.code
+      +"|Khách:"+(o.cust||"—")+(o.phone?" · "+o.phone:"")
+      +"|Địa chỉ:"+(o.addr||"—")
+      +(items?"|Sản phẩm:"+items:"")
+      +(o.total?"|Tổng tiền đơn:"+fmtMoney(o.total):"")
+      +"|Trạng thái POS:"+(o.posStatusName||o.statusLabel||o.result||"—")
+      +"|Đơn vị giao:"+(o.partnerName||"SHIP VITOT")
+      +(o.sourceName?"|Nguồn đơn:"+o.sourceName:"")
+      +"|Ship:"+(o.owner||"—")
+      +"|Hình thức nhận:"+receive
+      +(when?"|Giờ giao:"+hm(when):"")
+      +"|Kết quả:"+(o.result||"—")
+      +"|COD đã thu:"+fmtMoney(o.cod||0)
+      +"|Phí ship:"+(o.feeText||fmtMoney(o.fee||0)));
+  }
+  if(!window.__vtShipOrderModalBound){
+    window.__vtShipOrderModalBound=true;
+    document.addEventListener("click",function(e){
+      var row=e.target.closest?e.target.closest("[data-vt-ship-order]"):null;
+      if(!row||e.target.closest("button,a"))return;
+      var orders=window.__vtShipDetailOrders||[];
+      openShipOrderModal(orders[Number(row.getAttribute("data-vt-ship-order"))]);
+    });
+    document.addEventListener("keydown",function(e){
+      if(e.key!=="Enter"&&e.key!==" ")return;
+      var row=e.target.closest?e.target.closest("[data-vt-ship-order]"):null;
+      if(!row)return;
+      e.preventDefault();
+      var orders=window.__vtShipDetailOrders||[];
+      openShipOrderModal(orders[Number(row.getAttribute("data-vt-ship-order"))]);
+    });
   }
   /* Mở màn giám sát là nạp số thật; đang mở thì làm tươi
      20 giây/lần, đổi kỳ nạp đúng kỳ đó. */

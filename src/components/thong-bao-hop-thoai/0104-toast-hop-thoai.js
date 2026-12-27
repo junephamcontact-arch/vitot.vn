@@ -54,6 +54,7 @@ function openModal(title,sub,bodyHTML,okLabel,onOk){
   if(modalEl){
     modalEl.classList.remove("wide");
     modalEl.classList.remove("report-wide");
+    modalEl.classList.remove("vt-order-detail-modal");
     modalEl.scrollTop=0;
     modalEl.setAttribute("tabindex","-1");
     modalEl.setAttribute("role","dialog");

@@ -107,3 +107,28 @@ body.mobile-mode.vt-modal-open .toasts{
 .modal .vt-modal-ic{display:none!important}
 .modal .modal-title-row{display:flex;align-items:flex-start;gap:8px;min-width:0}
 .modal .modal-title-row h3{flex:1;min-width:0}
+
+/* Chi tiết đơn Ship/Admin: modal nổi hẳn, không thẻ chìm trong trang. */
+.scrim{align-items:center;justify-content:center}
+.modal.vt-order-detail-modal{width:min(620px,100%);max-height:calc(100dvh - 32px)}
+.modal.vt-order-detail-modal #modalBody{overflow-y:auto}
+.vt-order-detail{border:1px solid var(--border);border-radius:14px;
+  background:var(--surface-2);padding:4px 16px}
+.vt-order-detail .d-row{display:grid;grid-template-columns:minmax(112px,.72fr) minmax(0,1.6fr);
+  gap:16px;align-items:start;padding:11px 0;border-top:1px solid var(--border)}
+.vt-order-detail .d-row:first-child{border-top:0}
+.vt-order-detail .d-row span{color:var(--muted);line-height:1.45}
+.vt-order-detail .d-row b{text-align:right;line-height:1.45;overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums}
+.vt-order-detail .d-row.is-strong b{color:var(--primary);font-size:15px}
+tr[data-vt-ship-order]{cursor:pointer}
+tr[data-vt-ship-order]:hover{background:var(--surface-2)}
+tr[data-vt-ship-order]:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
+@media (max-width:767px){
+  .scrim{align-items:flex-end}
+  .modal.vt-order-detail-modal{width:100%;max-height:92dvh;
+    border-radius:20px 20px 0 0}
+  .vt-order-detail{padding:2px 14px}
+  .vt-order-detail .d-row{grid-template-columns:minmax(96px,.68fr) minmax(0,1.55fr);
+    gap:12px;padding:10px 0}
+}

@@ -1,9 +1,23 @@
 "use strict";
 function openDetail(arg){
   var parts=String(arg).split("|"), title=parts[0], rows=parts.slice(1);
-  openModal(title,"Chi tiết",rows.map(function(r){
-    var i=r.indexOf(":"); return '<div class="d-row"><span>'+esc(i>0?r.slice(0,i):r)+'</span><b>'+esc(i>0?r.slice(i+1):"")+'</b></div>';
-  }).join(""),"",null);
+  var isOrder=/^\d{3,}$/.test(String(title).trim())
+    &&rows.some(function(r){return /^Khách:/.test(r);});
+  var body='<div class="'+(isOrder?"vt-order-detail":"")+'">'
+    +rows.map(function(r){
+      var i=r.indexOf(":");
+      var label=i>0?r.slice(0,i):r, value=i>0?r.slice(i+1):"";
+      var strong=/^(Tổng tiền đơn|COD đã thu|COD|Phí ship|Phí book|Kết quả)$/.test(label);
+      return '<div class="d-row'+(strong?" is-strong":"")+'"><span>'
+        +esc(label)+'</span><b>'+esc(value)+'</b></div>';
+    }).join("")+'</div>';
+  if(isOrder&&window.vitotModal&&window.vitotModal.detail)
+    window.vitotModal.detail(title,"Chi tiết đơn hàng",body);
+  else openModal(title,isOrder?"Chi tiết đơn hàng":"Chi tiết",body,"",null);
+  if(isOrder){
+    var modal=document.querySelector(".modal");
+    if(modal)modal.classList.add("vt-order-detail-modal");
+  }
 }
 
 /* ================= Thao tác ================= */
