@@ -481,19 +481,23 @@ function wsWeekPanel(){
             :exc?code+" "+SALE_SHIFT[code]
             +(time?" · "+time:"")
             :off?"Nghỉ":time?"Theo mặc định · "+time:"Chưa chọn giờ";
+          /* June 27/12/2026: ô lịch tuần chỉ hiện trạng thái cho
+             gọn; giờ làm nằm trong tooltip khi rê chuột/chạm/
+             focus (lớp 0466), không in cố định vào từng ô. */
+          var leave=off||code==="P"||code==="Đ"||code==="NGHI";
+          var status=pt?"Parttime"
+            :exc?(SALE_SHIFT[code]||code)
+            :off?"Nghỉ"
+            :time?"Đang làm":"Chưa chọn giờ";
+          var tip=p.name+" · "+dow[i]+" "+wsFmt(d)+" · "+status
+            +(leave?" · Không có giờ làm"
+              :time?" · Giờ làm: "+time:" · Chưa chọn giờ");
           return '<td class="wk-cell '
             +(pt?"wk-pt":exc?"wk-exc":off?"wk-off":"wk-std")
-            +(isToday?" today":"")+'" aria-label="'
+            +(isToday?" today":"")+'" tabindex="0"'
+            +' data-wk-tip="'+esc(tip)+'" aria-label="'
             +esc(p.name+" "+dow[i]+" "+wsFmt(d)+": "+lbl)+'">'
-            +(pt?'<span class="wk-time">Parttime</span>'
-              +'<span class="wk-time">'+(time||"Chưa chọn giờ")+'</span>'
-              :exc?'<span class="wk-code shift-code '
-              +saleShiftCls(code)+'">'+code+'</span>'
-              +(time?'<span class="wk-time">'+time+'</span>'
-                :'<span class="wk-time">'+SALE_SHIFT[code]
-                  +'</span>')
-              :off?'<span class="wk-time">Nghỉ</span>'
-              :'<span class="wk-time">'+(time||"Chưa chọn giờ")+'</span>')
+            +'<span class="wk-status">'+esc(status)+'</span>'
             +'</td>';
         }).join("")+'</tr>';
   });

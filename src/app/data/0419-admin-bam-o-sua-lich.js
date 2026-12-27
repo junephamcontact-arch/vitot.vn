@@ -85,16 +85,17 @@
       ".week-table tbody td.wk-cell,"
       +".ws-week-table tbody td.wk-cell")
       .forEach(function(cell){
+        /* Mọi người focus/chạm ô để xem tooltip giờ làm (0466);
+           chỉ Admin có role button + bấm sửa. Không dùng title
+           native để tránh tooltip đôi. */
+        cell.setAttribute("tabindex","0");
+        cell.removeAttribute("title");
         if(adminLike()){
-          cell.setAttribute("tabindex","0");
           cell.setAttribute("role","button");
           cell.style.cursor="pointer";
-          cell.title="Bấm để sửa ô này";
         }else{
-          cell.removeAttribute("tabindex");
           cell.removeAttribute("role");
           cell.style.cursor="";
-          cell.removeAttribute("title");
         }
       });
   }
