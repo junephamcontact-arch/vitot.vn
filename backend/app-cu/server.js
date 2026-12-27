@@ -17038,7 +17038,7 @@ function fetchShipPackingOrdersCachedStale(apiKey, shopId, force) {
    thông tin thao tác thì đọc chi tiết bằng key đồng bộ/key ship bù vào,
    tối đa 30 thẻ/lượt, lỗi từng đơn không làm mất hồ. */
 const shipPhoneDetailCache73 = new Map();
-async function enrichShipPoolCards(cards, apiKey, shopId) {
+async function enrichShipPoolCards(cards, apiKey, shopId, opts85) {
   await enrichShipPhonesFromStore(cards, shopId);
   const needPos=[...new Map((cards||[]).filter(o=>o&&!o.phone&&Number(o.id)>0).map(o=>[Number(o.id),o])).values()].slice(0,20);
   const keys73=[...new Set([shipPoolSharedKey112(),shipPoolReaderKey(),apiKey,shipPoolShipReaderKey109()].filter(Boolean))];
@@ -17053,7 +17053,17 @@ async function enrichShipPoolCards(cards, apiKey, shopId) {
         return;
       }
       let found73=null, masked73=card.phoneStatus==='masked', hadError73=false;
-      for(const key73 of keys73){
+      /* v85 Đơn của tôi: thử các key POS song song để SĐT về trong
+         cùng lượt hồ; hồ chờ giữ tuần tự như cũ, tránh dồn POS. */
+      if(opts85&&opts85.parallelKeys85){
+        const settled85=await Promise.allSettled(keys73.map(key73=>mcpCallTool(key73,'pos_order',{action:'get',shop_id:shopId,order_id:String(card.id)},{fresh:true})));
+        for(const r85 of settled85){
+          if(r85.status!=='fulfilled'){hadError73=true;continue;}
+          const payload=r85.value, row=payload&&(payload.data||payload.order||payload), info=posOrderPhoneInfo(row||{});
+          if(info.phone&&!found73) found73={phone:info.phone,customer:String((row&&row.bill_full_name)||'')};
+          if(info.phoneStatus==='masked') masked73=true;
+        }
+      } else for(const key73 of keys73){
         try{
           const payload=await mcpCallTool(key73,'pos_order',{action:'get',shop_id:shopId,order_id:String(card.id)},{fresh:true});
           const row=payload&&(payload.data||payload.order||payload);

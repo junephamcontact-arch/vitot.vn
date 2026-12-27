@@ -1087,6 +1087,12 @@ async function shipOrdersHandler(deps, ctx) {
         const sr0 = snapByOrder.get(Number(o.id));
         if (sr0) mergeShipCardInfo(o, { phone: posFullPhone(sr0.customer_phone), customer: String(sr0.customer_name || ''), address: String(sr0.address || ''), saleCreatorName: String(sr0.sale_creator_name || '') });
       }
+      /* v85 June 27/12: Đơn của tôi thiếu SĐT phải bù trước hồ chờ
+         và chờ đủ lâu cho chi tiết POS trả số (trước đây race 1 giây
+         chung cả hồ nên thẻ mine trả về vẫn Chưa có SĐT). Chỉ chờ
+         thêm khi mine thật sự thiếu số; có cache thì về ngay. */
+      if (mine.some(o => o && !o.phone))
+        await Promise.race([enrichShipPoolCards(mine, apiKey, shopId, { parallelKeys85: true }).catch(e => console.error('[ship-pos] bù SĐT Đơn của tôi lỗi, vẫn hiện hồ:', e.message)), new Promise(r => setTimeout(r, 4000))]);
       await Promise.race([enrichShipPoolCards([...mine, ...packingAll, ...waiting], apiKey, shopId).catch(e => console.error('[ship-pos] bù thông tin thẻ lỗi, vẫn hiện hồ:', e.message)), new Promise(r => setTimeout(r, 1000))]); /* v56 enrich phụ không chặn hồ quá 1 giây */
       /* v70 chốt claim ở thời điểm gửi payload: claim/unclaim có thể
          xảy ra trong lúc đọc POS/enrich. Hồ 8/9 chỉ còn đơn chưa ai
