@@ -1041,11 +1041,14 @@
   }
   function loadHistory(force){
     var b=histBounds(),key=b[0]+"|"+b[1];
-    if(HIST.loading) return Promise.resolve(HIST.rows||[]);
+    if(HIST.loading){
+      if(HIST.loadingKey!==key) HIST.reloadAfter=true;
+      return Promise.resolve([]);
+    }
     if(HIST.rows&&HIST.key===key&&!force)
       return Promise.resolve(HIST.rows);
     if(!authed()) return Promise.resolve([]);
-    HIST.loading=true;HIST.error="";HIST.truncated=false;
+    HIST.loading=true;HIST.loadingKey=key;HIST.error="";HIST.truncated=false;
     var slips=[],page=1;
     function nextSlips(){
       var qs="?page="+page+"&size=100"
@@ -1101,10 +1104,14 @@
           ||String(c.code).localeCompare(String(a.code));
       });
       HIST.rows=rows;HIST.key=key;HIST.loading=false;
+      if(HIST.reloadAfter){HIST.reloadAfter=false;
+        HIST.rows=null;return loadHistory(true);}
       if(state.screen==="lich-su") rerender();
       return rows;
     }).catch(function(e){
       HIST.loading=false;HIST.key=key;
+      if(HIST.reloadAfter){HIST.reloadAfter=false;
+        HIST.rows=null;return loadHistory(true);}
       HIST.error=(e&&e.message)||"Chưa tải được lịch sử phiếu";
       if(state.screen==="lich-su") rerender();
       return [];
@@ -1137,7 +1144,7 @@
     if((!HIST.rows||HIST.key!==key||HIST.dirty)&&!HIST.loading
         &&!(HIST.error&&HIST.key===key&&!HIST.dirty)&&authed())
       loadHistory(!!HIST.dirty).then(function(){HIST.dirty=false;});
-    var rows=HIST.rows||[];
+    var rows=(HIST.key===key&&HIST.rows)?HIST.rows:[];
     var counts={in:0,out:0,process:0,weigh:0,check:0};
     rows.forEach(function(x){
       if(counts[x.kind]!=null) counts[x.kind]++;
@@ -1186,10 +1193,10 @@
     if(HIST.truncated)
       h+='<p class="report-note">Kỳ này nhiều phiếu, đang hiện'
         +' 2.000 phiếu đầu; thu hẹp khoảng ngày để xem đủ.</p>';
-    if(HIST.loading&&!HIST.rows)
+    if(HIST.loading||HIST.key!==key)
       return h+'<div class="empty"><b>Đang tải lịch sử phiếu…'
         +'</b></div>';
-    if(HIST.error&&!HIST.rows)
+    if(HIST.error&&!rows.length)
       return h+'<div class="empty"><b>Chưa tải được lịch sử'
         +' phiếu</b><p>'+escHtml(HIST.error)+'</p></div>';
     var q=norm(HIST.q);
@@ -1538,6 +1545,27 @@
       });
   }
 
+  function paintHistSelection(){
+    document.querySelectorAll("[data-vt451-hist-range]")
+      .forEach(function(b){
+        var on=b.getAttribute("data-vt451-hist-range")===HIST.range;
+        b.classList.toggle("on",on);
+        b.setAttribute("aria-pressed",String(on));
+      });
+    document.querySelectorAll("[data-vt451-hist-type]")
+      .forEach(function(b){
+        var on=b.getAttribute("data-vt451-hist-type")===HIST.type;
+        b.classList.toggle("on",on);
+        b.setAttribute("aria-selected",String(on));
+      });
+    /* Thanh lọc cũ 0409 (khác trạng thái) không được sống
+       cạnh thanh 0451 — nguồn hai nút kỳ cùng sáng. */
+    document.querySelectorAll("[data-vt-history-range]")
+      .forEach(function(b){
+        var bar=b.closest(".vt-history-filter");
+        if(bar) bar.remove();
+      });
+  }
   /* ================= SỰ KIỆN CHUNG ================= */
   document.addEventListener("click",function(e){
     var el=e.target.closest&&e.target.closest(
@@ -1561,10 +1589,11 @@
       decideProposal(p[1],p[0]);
     }else if(el.hasAttribute("data-vt451-hist-range")){
       HIST.range=el.getAttribute("data-vt451-hist-range");
-      HIST.rows=null;loadHistory(true);rerender();
+      HIST.rows=null;paintHistSelection();
+      loadHistory(true);rerender();paintHistSelection();
     }else if(el.hasAttribute("data-vt451-hist-type")){
       HIST.type=el.getAttribute("data-vt451-hist-type");
-      rerender();
+      paintHistSelection();rerender();paintHistSelection();
     }else if(el.hasAttribute("data-vt451-hist-detail")){
       var x=(HIST.rows||[])[Number(
         el.getAttribute("data-vt451-hist-detail"))];
@@ -1608,14 +1637,18 @@
     if(!el||!el.hasAttribute) return;
     if(el.hasAttribute("data-vt451-hist-from")){
       HIST.from=el.value;HIST.range="custom";
-      HIST.rows=null;loadHistory(true);rerender();
+      HIST.rows=null;paintHistSelection();
+      loadHistory(true);rerender();paintHistSelection();
     }else if(el.hasAttribute("data-vt451-hist-to")){
       HIST.to=el.value;HIST.range="custom";
-      HIST.rows=null;loadHistory(true);rerender();
+      HIST.rows=null;paintHistSelection();
+      loadHistory(true);rerender();paintHistSelection();
     }
   });
   var decoTimer=0;
   function decorate(){
+    if(document.querySelector("[data-vt451-hist-range]"))
+      paintHistSelection();
     decorateWeigh();
     decorateSettings();
   }

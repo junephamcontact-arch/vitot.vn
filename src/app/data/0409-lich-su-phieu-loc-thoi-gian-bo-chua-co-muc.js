@@ -248,6 +248,16 @@
     if(!isHistoryScreen())return;
     var content=document.getElementById("content");
     if(!content)return;
+    /* Màn lịch sử 0451 có thanh lọc riêng (một trạng thái):
+       không chèn thanh 0409 thứ hai gây hai kỳ cùng sáng. */
+    if(content.querySelector("[data-vt451-hist-range]")){
+      content.querySelectorAll("[data-vt-history-range]")
+        .forEach(function(b){
+          var bar=b.closest(".vt-history-filter");
+          if(bar)bar.remove();
+        });
+      return;
+    }
     var box=historyBox(content);
     if(!box)return;
     var search=content.querySelector("[data-list-search]");
