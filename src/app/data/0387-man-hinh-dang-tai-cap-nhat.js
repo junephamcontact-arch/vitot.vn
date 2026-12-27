@@ -1,11 +1,10 @@
 "use strict";
 /* ============================================================
-   MÀN HÌNH ĐANG TẢI — cập nhật bản mới / lỗi / kết nối lại
-   (v1.191226.5) Thiết kế nguyên từ demo
-   giao-dien-admin-vitot-xem-truoc (19/12/2026): nền mint,
-   logo Vitot, cua Cà Mau và tôm hùm Alaska nền dưới, thẻ trắng, thanh tiến trình
-   + % + 3 bước. Chỉ là lớp phủ trạng thái: không đổi chức
-   năng, dữ liệu, đăng nhập hay phân quyền.
+   LOADING DÙNG CHUNG — mở app / lỗi / kết nối lại.
+   Cùng modal vòng tròn % + thanh tiến trình + bước hiện tại
+   với 0465; không còn thẻ thương hiệu/danh sách bước cũ.
+   Chỉ là lớp phủ trạng thái: không đổi chức năng, dữ liệu,
+   đăng nhập hay phân quyền.
 
    - Mở app: hiện tới khi màn đăng nhập / app sẵn sàng.
    - Có bản mới (June chốt 21/12/2026): cập nhật im lặng tuyệt
@@ -25,18 +24,18 @@
   var barEl=document.getElementById("vtLoadBar");
   var fillEl=document.getElementById("vtLoadFill");
   var pctEl=document.getElementById("vtLoadPct");
-  var metaEl=document.getElementById("vtLoadMeta");
+  var titleEl=document.getElementById("vtLoadTitle");
+  var ringEl=document.getElementById("vtLoadRing");
+  var countEl=document.getElementById("vtLoadCount");
   var btn=document.getElementById("vtLoadSkip");
   var closeBtn=document.getElementById("vtLoadClose");
-  var hintEl=document.getElementById("vtLoadHint");
-  var steps=Array.prototype.slice.call(
-    document.querySelectorAll("#vtLoadSteps li"));
+  var stepLabels=[];
   var THRESHOLDS=[38,72,100];
   var reduced=window.matchMedia
     &&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var CURRENT=window.VITOT_APP_VERSION||"";
   var mode="boot";           /* boot | update | error */
-  var pct=0, rafId=0, timers=[], lastStep=-1;
+  var pct=0, rafId=0, timers=[], finishTimer=0, bootStartedAt=Date.now();
   var bootDone=false, updating=false, failCount=0, lastHealthAt=0;
   var healthTimer=0, retryTimer=0;
   var updateFrom="", updateTo="";
@@ -103,28 +102,32 @@
     if(rafId)cancelAnimationFrame(rafId);rafId=0;
   }
   function setSteps(labels){
-    steps.forEach(function(li,i){
-      var label=li.querySelector(".vt-load-step-label");
-      if(label&&labels[i])label.textContent=labels[i];
-    });
+    if(labels&&labels.length)stepLabels=labels.slice();
+  }
+  function currentStepIndex(){
+    if(mode==="task"||mode==="task-error")
+      return Math.max(0,Math.min(taskSteps.length-1,taskCurrent||0));
+    var active=0;
+    while(active<THRESHOLDS.length-1&&pct>=THRESHOLDS[active])active++;
+    return active;
   }
   function paint(p){
     pct=Math.max(0,Math.min(100,p));
     var shown=Math.round(pct);
     fillEl.style.width=pct+"%";
-    pctEl.textContent=shown+"%";
+    pctEl.textContent=(mode==="error"||mode==="task-error")?"!":shown+"%";
     barEl.setAttribute("aria-valuenow",String(shown));
-    var active=0;
-    while(active<THRESHOLDS.length-1&&pct>=THRESHOLDS[active])active++;
-    if(mode==="task"||mode==="task-error")return active;
-    steps.forEach(function(li,i){
-      var state=pct>=THRESHOLDS[i]?"done":(i===active?"active":"wait");
-      if(li.getAttribute("data-state")!==state){
-        li.setAttribute("data-state",state);
-        li.querySelector(".vt-load-step-state").textContent=
-          state==="done"?"Xong":(state==="active"?"Đang tải…":"Chờ");
-      }
-    });
+    if(ringEl){
+      var circumference=2*Math.PI*56;
+      ringEl.style.strokeDasharray=String(circumference);
+      ringEl.style.strokeDashoffset=String(circumference*(1-pct/100));
+    }
+    var total=Math.max(1,(mode==="task"||mode==="task-error")
+      ?taskSteps.length:(stepLabels.length||3));
+    var active=currentStepIndex();
+    if(countEl)countEl.textContent=pct>=100
+      ?"Đã xong · 100%"
+      :("Bước "+Math.min(total,active+1)+"/"+total+" · "+shown+"%");
     return active;
   }
   /* Tiến trình chạy nhanh đầu, chậm dần, dừng ở trần cho tới
@@ -140,26 +143,26 @@
     }
     rafId=requestAnimationFrame(frame);
   }
-  function show(nextMode,status,stepLabels,btnLabel,hint){
+  function show(nextMode,status,labels,btnLabel){
     mode=nextMode;
     box.classList.remove("done");
     box.classList.toggle("error",nextMode==="error");
     box.classList.add("on");
     document.body.classList.add("vt-load-open");
+    if(titleEl)titleEl.textContent=nextMode==="error"
+      ?"Chưa kết nối được":"Đang mở Vitot Food";
     statusEl.textContent=status;
-    if(stepLabels)setSteps(stepLabels);
-    if(metaEl)metaEl.textContent=(updateFrom&&updateTo)
-      ?("Cập nhật "+updateFrom+" → "+updateTo)
-      :("App nội bộ"+(CURRENT?" · "+CURRENT:""));
+    setSteps(labels);
     if(btnLabel){btn.textContent=btnLabel;btn.hidden=false;}
     else btn.hidden=true;
-    if(hintEl)hintEl.textContent=hint||"Màn hình tự đóng khi xong · Bấm X hoặc Esc để đóng";
+    paint(pct);
   }
   function close(){
     clearTimers();
-    box.classList.remove("on");
+    if(finishTimer)clearTimeout(finishTimer);
+    finishTimer=0;
+    box.classList.remove("on","done","error");
     document.body.classList.remove("vt-load-open");
-    later(function(){box.classList.remove("done","error");},reduced?0:400);
   }
   function dismissOverlay(){
     if(!box.classList.contains("on"))return;
@@ -172,17 +175,21 @@
     taskRetry=null;
     activeTaskId=0;
     taskSeq++;
-    steps.forEach(function(li){li.style.display="";});
     close();
   }
   function finish(status){
     clearTimers();
+    mode="done";
+    if(titleEl)titleEl.textContent="Đã sẵn sàng";
     paint(100);
-    statusEl.textContent=status||"Sẵn sàng";
+    statusEl.textContent=status||"Đã sẵn sàng";
     box.classList.remove("error");
     box.classList.add("done");
     btn.hidden=true;
-    later(close,reduced?120:420);
+    /* Timer riêng, không bị clearTimers của tác vụ khác xóa:
+       100% chỉ hiện thoáng qua rồi tự đóng, không treo. */
+    if(finishTimer)clearTimeout(finishTimer);
+    finishTimer=setTimeout(close,reduced?80:220);
   }
 
   /* ---------- Mở app ---------- */
@@ -227,9 +234,9 @@
         }catch(e){}
         return;
       }
-      statusEl.textContent="Đang chuẩn bị không gian làm việc…";
-      animateTo(100,reduced?150:450);
-      later(function(){finish("Sẵn sàng");},reduced?180:520);
+      statusEl.textContent="Chuẩn bị không gian làm việc…";
+      animateTo(99,reduced?80:260);
+      later(function(){finish("Đã sẵn sàng");},reduced?100:300);
       return;
     }
     if(Date.now()-startedAt>20000){
@@ -244,14 +251,14 @@
     box.classList.remove("on");
     document.body.classList.remove("vt-load-open");
   }else{
-    show("boot","Đang kết nối hệ thống…",
-      ["Kết nối hệ thống","Tải dữ liệu vận hành","Chuẩn bị không gian làm việc"],
-      "","Màn hình tự đóng khi tải xong · Bấm X hoặc Esc để đóng");
+    bootStartedAt=Date.now();
+    show("boot","Kết nối hệ thống…",
+      ["Kết nối hệ thống","Tải dữ liệu vận hành","Chuẩn bị không gian làm việc"],"");
     paint(0);
-    paint(0);
+    animateTo(88,reduced?600:9000);
     later(function(){
       if(!bootDone&&mode==="boot")
-        statusEl.textContent="Đang tải dữ liệu vận hành…";
+        statusEl.textContent="Tải dữ liệu vận hành…";
     },reduced?250:1100);
   }
   bootWait(Date.now());
@@ -531,7 +538,7 @@
     if(userClosed||updating||mode==="task"||mode==="task-error")return;
     show("error",status||"Mất kết nối. Đang kết nối lại…",
       ["Kết nối hệ thống","Kết nối lại máy chủ","Chuẩn bị không gian làm việc"],
-      "Thử kết nối lại","App tự kết nối lại khi có mạng · Bấm X hoặc Esc để đóng");
+      "Thử kết nối lại");
     paint(Math.max(Math.min(pct,64),24));
     animateTo(64,reduced?300:1400);
   }
@@ -610,52 +617,38 @@
      Mọi luồng kết nối/quét/lấy/cập nhật: hiện màn chờ Vitot với
      bước hiện tại từng nguồn, lỗi rõ + nút Thử lại, xong đóng và
      ở lại đúng màn đang thao tác (không tải lại trang). */
-  var taskRetry=null, taskSteps=[];
+  var taskRetry=null, taskSteps=[], taskCurrent=0;
   function paintTask(idx){
+    taskCurrent=Math.max(0,Math.min(taskSteps.length-1,idx||0));
     var total=Math.max(1,taskSteps.length);
-    paint(Math.round(idx/total*100));
-    var start=idx===0?0:idx-1;
-    steps.forEach(function(li,i){
-      /* 3 dòng bước của demo: bước trước / hiện tại / kế tiếp */
-      var abs=start+i;
-      var label=taskSteps[abs];
-      li.style.display=label?"":"none";
-      if(!label)return;
-      li.querySelector(".vt-load-step-label").textContent=label;
-      var state=abs<idx?"done":(abs===idx?"active":"wait");
-      li.setAttribute("data-state",state);
-      li.querySelector(".vt-load-step-state").textContent=
-        state==="done"?"Xong":(state==="active"?"Đang xử lí…":"Chờ");
-    });
+    statusEl.textContent=taskSteps[taskCurrent]||statusEl.textContent;
+    paint(Math.min(99,Math.round(taskCurrent/total*100)));
   }
-  function taskShow(title,stepLabels){
+  function taskShow(title,labels){
     userClosed=false;
     var taskId=++taskSeq;
     activeTaskId=taskId;
-    taskSteps=(stepLabels&&stepLabels.length)?stepLabels.slice():[title||"Đang tải dữ liệu…"];
+    taskSteps=(labels&&labels.length)?labels.slice():[title||"Đang tải dữ liệu…"];
+    taskCurrent=0;
     taskRetry=null;
     mode="task";
     box.classList.remove("done","error");
     box.classList.add("on");
     document.body.classList.add("vt-load-open");
-    statusEl.textContent=title||taskSteps[0];
-    if(metaEl)metaEl.textContent="App nội bộ"+(CURRENT?" · "+CURRENT:"");
+    if(titleEl)titleEl.textContent=title||"Đang xử lí";
     btn.hidden=true;
-    if(hintEl)hintEl.textContent="Đang lấy dữ liệu · tự đóng khi xong · Bấm X hoặc Esc để đóng";
-    paint(Math.min(pct,8));
+    paint(0);
     paintTask(0);
     return {
       step:function(idx,label){
         if(taskId!==activeTaskId)return;
         if(label)taskSteps[idx]=label;
-        statusEl.textContent=taskSteps[idx]||statusEl.textContent;
         paintTask(idx);
       },
       done:function(msg){
         if(taskId!==activeTaskId)return;
         activeTaskId=0;
         taskRetry=null;
-        steps.forEach(function(li){li.style.display="";});
         finish(msg||"Đã cập nhật dữ liệu");
       },
       error:function(msg,retryFn){
@@ -664,22 +657,16 @@
         taskRetry=typeof retryFn==="function"?retryFn:null;
         box.classList.add("error");
         box.classList.remove("done");
+        if(titleEl)titleEl.textContent="Chưa xử lí được";
         statusEl.textContent=msg||"Chưa lấy được dữ liệu.";
-        if(hintEl)hintEl.textContent=taskRetry
-          ?"Bấm Thử lại để chạy lại đúng thao tác này · Bấm X hoặc Esc để đóng"
-          :"Bấm X hoặc Esc để đóng";
         btn.textContent="Thử lại";
         btn.hidden=!taskRetry;
-        steps.forEach(function(li){
-          if(li.getAttribute("data-state")==="active")
-            li.querySelector(".vt-load-step-state").textContent="Lỗi";
-        });
+        paint(pct);
       },
       close:function(){
         if(taskId!==activeTaskId)return;
         activeTaskId=0;
         taskRetry=null;
-        steps.forEach(function(li){li.style.display="";});
         close();
       }
     };
@@ -687,7 +674,7 @@
 
   /* Cho lớp khác gọi khi cần hiện loading (không đổi logic cũ). */
   window.vitotLoading={
-    show:function(status){userClosed=false;show("boot",status||"Đang tải…",null,"","Màn hình tự đóng khi xong · Bấm X hoặc Esc để đóng");paint(0);},
+    show:function(status){userClosed=false;show("boot",status||"Đang tải…",null,"");paint(0);},
     error:function(status){userClosed=false;showError(status);scheduleRetry(5000);},
     done:function(status){finish(status);},
     checkUpdate:function(){checkHealth(true);},

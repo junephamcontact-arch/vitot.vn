@@ -62,7 +62,7 @@ for(const needle of ['discoverNeonTables','discoverSheetTabs','discoverDriveFile
   if(!fs.readFileSync(path.join(root,'server.js'),'utf8').includes(needle)){console.error('API nền tảng riêng thiếu',needle);errors++;}
 }
 // Màn hình đang tải: overlay trong index + lớp điều khiển cập nhật/kết nối lại.
-for(const id of ['vtLoad','vtLoadStatus','vtLoadBar','vtLoadFill','vtLoadPct','vtLoadSteps','vtLoadSkip','vtLoadClose']){
+for(const id of ['vtLoad','vtLoadTitle','vtLoadStatus','vtLoadBar','vtLoadFill','vtLoadPct','vtLoadRing','vtLoadCount','vtLoadSkip','vtLoadClose']){
   if(!indexHtml.includes(`id="${id}"`)){console.error('index thiếu màn hình đang tải',id);errors++;}
 }
 const loadJs=fs.readFileSync(path.join(root,'src/app/data/0387-man-hinh-dang-tai-cap-nhat.js'),'utf8');
