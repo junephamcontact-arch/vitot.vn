@@ -1,0 +1,30 @@
+/* June 27/12/2026: chi tiết nhân viên centered modal PC/Mobile. */
+.scrim:has(>.modal.vt-staff-detail-modal){
+  place-items:center!important;align-items:center!important;
+  justify-content:center!important;padding:12px!important}
+.modal.vt-staff-detail-modal,
+body.mobile-mode .modal.vt-staff-detail-modal,
+.shell.mobile .modal.vt-staff-detail-modal{
+  width:min(680px,100%);max-width:100%;
+  max-height:calc(100dvh - 24px);margin:auto;border-radius:20px}
+.modal.vt-staff-detail-modal #modalBody{overflow-y:auto}
+.vt-staff-detail{border:1px solid var(--border);border-radius:14px;
+  background:var(--surface-2);padding:4px 14px;width:100%;
+  box-sizing:border-box}
+.vt-staff-detail .d-row{display:grid;
+  grid-template-columns:minmax(118px,.72fr) minmax(0,1.6fr);
+  gap:14px;align-items:start;padding:10px 0;
+  border-top:1px solid var(--border)}
+.vt-staff-detail .d-row:first-child{border-top:0}
+.vt-staff-detail .d-row span{color:var(--muted);line-height:1.45}
+.vt-staff-detail .d-row b{text-align:right;line-height:1.45;
+  overflow-wrap:anywhere}
+.vt-staff-detail-actions{display:flex;flex-wrap:wrap;gap:8px;
+  margin-top:12px}
+.vt-staff-detail-actions .btn{flex:1 1 150px;min-height:42px}
+tr[data-kt-row^="nhan-su|"]{cursor:pointer}
+@media (max-width:767px){
+  .vt-staff-detail{padding:2px 12px}
+  .vt-staff-detail .d-row{grid-template-columns:minmax(96px,.68fr) minmax(0,1.55fr);
+    gap:10px;padding:9px 0}
+}

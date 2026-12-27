@@ -751,26 +751,23 @@ function hrStaffHTML(admin){
     var isOpen=open===id, acts=[];
     if(showSystem){
       acts.push(["PIN","pin-view",id,"tinted","eye"]);
-      acts.push([(p.key==="Đã cài"?"Sửa key":"Nhập key"),
-        "key-pos",id,"gray","key"]);
+      acts.push(["Key POS","key-pos",id,"gray","key"]);
     }
     if(hrCanEdit())
       acts.push(["Sửa","hr-staff-edit",id,"tinted","edit"]);
     if(hrCanDeleteStaff())
       acts.push(["Xóa","hr-staff-delete",hrStaffDeleteArg(p),
         "danger-tinted","trash","text"]);
-    if(hrProfileMissing(p).length)
-      acts.push(["Nhắc","hr-remind","profile|"+id,
-        "gray","bell"]);
-    acts.push(hrDetailBtn("nhan-su",id,isOpen));
+    acts.push(["Nhắc","hr-remind","profile|"+id,
+      "gray","bell"]);
     var sub=p.role+(p.editedBy
       ?" · Sửa bởi "+p.editedBy:"");
-    var search=p.name+" "+hrDeptLabel(p.dept)+" "+p.role
+    var search=(p.employeeCode||"")+" "+p.name+" "+hrDeptLabel(p.dept)+" "+p.role
       +" "+status+" "+wcWorkForm(p)+" "+wcWorkTime(p)
       +" "+wcBaseTxt(p)+" "+(p.phone||"")+" "+hrDateTxt(p.dob)
       +" "+(p.address||"")+" "+(p.gmail||"")
       +" "+hrDateTxt(p.joined)+" "+p.contractEnd+" "+p.doc
-      +(showSystem?" "+p.pin+" "+p.key:"");
+      +"";
     var phone=p.phone
       ?'<a class="map-link" href="tel:'
         +esc(String(p.phone).replace(/[^0-9+]/g,""))+'">'
@@ -784,79 +781,19 @@ function hrStaffHTML(admin){
       +'" data-kt-row="nhan-su|'+esc(id)+'"'
       +(isOpen?' class="kt-open"':"")
       +' data-search="'+esc(search)+'">'
-      +dtNameCell("Nhân viên",p.name,sub)
-      +dtCell("SĐT",phone,"dt-left dt-wrap staff-contact")
+      +dtCell("Mã nhân viên",
+        esc(p.employeeCode||"Chưa có mã"),"dt-center")
+      +dtNameCell("Họ và tên",p.name,sub)
       +dtCell("Ngày sinh",esc(hrDateTxt(p.dob)),"dt-center")
       +dtCell("Địa chỉ",esc(hrInfoTxt(p.address)),
         "dt-left dt-wrap staff-contact")
-      +dtCell("Gmail",gmail,"dt-left dt-wrap staff-contact")
-      +dtCell("Bộ phận / Vai trò",
-        pill(hrDeptLabel(p.dept),hrTone(p.dept))
-        +'<span class="staff-role">'+esc(p.role)+'</span>',
-        "dt-left")
+      +dtCell("Bộ phận",
+        pill(hrDeptLabel(p.dept),hrTone(p.dept)),"dt-left")
       +dtCell("Ngày vào làm",esc(hrDateTxt(p.joined)),
         "dt-center")
-      +dtCell("Trạng thái",pill(status,
-        status==="Đang làm"?"green":"grey"),"dt-center")
       +dtActsCell(acts)+'</tr>';
   }).join("");
-  var cur=hrPerson(open);
-  var detail="";
-  if(cur){
-    hrInit(cur);
-    var dacts=[];
-    if(hrCanEdit()){
-      dacts.push(["Sửa nhân sự","hr-staff-edit",hrId(cur),
-        "primary","edit"]);
-      dacts.push(["Sửa hợp đồng","hr-contract-edit",
-        hrId(cur),"tinted","file"]);
-      dacts.push(["Cập nhật hồ sơ","hr-doc-edit",
-        hrId(cur),"tinted","check"]);
-      if(hrCanDeleteStaff())
-        dacts.push(["Xóa nhân sự","hr-staff-delete",
-          hrStaffDeleteArg(cur),"danger-tinted","trash","text"]);
-    }
-    if(hrProfileMissing(cur).length)
-      dacts.push(["Nhắc điền thông tin","hr-remind",
-        "profile|"+hrId(cur),"tinted","bell"]);
-    dacts.push(["Xem hợp đồng","hr-go",
-      "hop-dong|"+hrId(cur),"gray","file"]);
-    var drows=[
-      ["Họ tên",cur.name],
-      ["SĐT",hrInfoTxt(cur.phone)],
-      ["Ngày sinh",hrDateTxt(cur.dob)],
-      ["Địa chỉ",hrInfoTxt(cur.address)],
-      ["Gmail",hrInfoTxt(cur.gmail)],
-      ["Bộ phận",hrDeptLabel(cur.dept)],
-      ["Vai trò",cur.role],
-      ["Ngày vào làm",hrDateTxt(cur.joined)],
-      ["Trạng thái",hrEmploymentStatus(cur)],
-      ["Hình thức làm việc",wcWorkForm(cur)],
-      ["Thời gian làm việc",wcWorkTime(cur)],
-      ["Lương cơ bản",wcBaseTxt(cur)
-        +(state.ktPayroll&&state.ktPayroll.locked
-          ?" · lương kỳ 12/2026 đã chốt, áp từ kỳ sau"
-          :" · bảng lương tự lấy")]];
-    if(showSystem){
-      drows.push(["PIN đăng nhập",cur.pin]);
-      drows.push(["Key POS",
-        typeof v187KeyTxt==="function"
-          ?v187KeyTxt(cur):cur.key]);
-    }
-    drows=drows.concat([
-      ["Loại hợp đồng",cur.contractType],
-      ["Hợp đồng hết hạn",
-        cur.contractEnd&&cur.contractEnd!=="—"
-          ?cur.contractEnd+" · "+hrRemainTxt(cur):"—"],
-      ["Hồ sơ",cur.doc
-        +(cur.docDue?" · hạn bổ sung "+cur.docDue:"")],
-      ["Người sửa gần nhất",cur.editedBy
-        ?cur.editedBy+" · "+(cur.editedAt||"")
-        :"Chưa sửa trong kỳ này"]]
-      .concat(hrHistRows(cur)));
-    detail=hrDetailPanel(cur.name,
-      hrDeptLabel(cur.dept)+" · "+cur.role,drows,dacts);
-  }
+  var detail=""; /* June 27/12/2026: chi tiết mở centered modal (0467), không inline. */
   var filters=[["all","Tất cả"]].concat(
     hrDeptKeys().filter(function(k){
       return state.ktRoster.some(function(p){
@@ -869,20 +806,18 @@ function hrStaffHTML(admin){
         +'data-filter="'+esc(f[0])+'" aria-pressed="'
         +(preset===f[0])+'">'+esc(f[1])+'</button>';
     }).join("")+'</div>';
-  var cols=[["Nhân viên","dt-left"],["SĐT","dt-left"],
-    ["Ngày sinh","dt-center"],["Địa chỉ","dt-left"],
-    ["Gmail","dt-left"],["Bộ phận / Vai trò","dt-left"],
-    ["Ngày vào làm","dt-center"],["Trạng thái","dt-center"]];
+  var cols=[["Mã nhân viên","dt-center"],
+    ["Họ và tên","dt-left"],["Ngày sinh","dt-center"],
+    ["Địa chỉ","dt-left"],["Bộ phận","dt-left"],
+    ["Ngày vào làm","dt-center"]];
   cols.push(["Thao tác"]);
   var foot='<tr>'+dtTotalName("người",state.ktRoster.length,
       "Cộng các dòng đang hiện sau lọc/tìm")
-    +dtCell("SĐT","—","dt-left")
+    +dtCell("Họ và tên","—","dt-left")
     +dtCell("Ngày sinh","—","dt-center")
     +dtCell("Địa chỉ","—","dt-left")
-    +dtCell("Gmail","—","dt-left")
-    +dtCell("Bộ phận / Vai trò","—","dt-left")
+    +dtCell("Bộ phận","—","dt-left")
     +dtCell("Ngày vào làm","—","dt-center")
-    +dtCell("Trạng thái","—","dt-center")
     +dtCell("Thao tác","","dt-actions")+'</tr>';
   var wrap=dtPagedWrap(dtTable("Bảng nhân sự",cols,rows,foot),
     "Bộ phận này chưa có nhân sự nào");

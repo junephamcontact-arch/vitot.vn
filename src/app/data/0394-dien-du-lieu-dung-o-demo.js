@@ -1892,7 +1892,8 @@
       +'<div class="pin-row">'
       +'<button type="button" class="btn tinted sm" id="pinEye">'+ic("eye","sm")+'<span class="btn-label">Hiện PIN</span></button>'
       +'<button type="button" class="btn gray sm" id="pinCopy">'+ic("copy","sm")+'<span class="btn-label">Copy</span></button>'
-      +'</div><p class="report-note" id="pinNote">Bấm mắt để xem ngay, không nhập lại PIN Admin. Lượt xem được ghi nhật ký, không ghi giá trị PIN.</p>',"",null);
+      +'<button type="button" class="btn danger-tinted sm" id="pinReset">'+ic("refresh","sm")+'<span class="btn-label">Reset</span></button>'
+      +'</div><p class="report-note" id="pinNote">Bấm mắt để xem ngay, không nhập lại PIN Admin. Lượt xem được ghi nhật ký, không ghi giá trị PIN. Reset cấp PIN tạm dùng một lần, hết hạn 30 phút; PIN cũ và mọi phiên mất hiệu lực.</p>',"",null);
     function setShown(v){
       shown=v; var el=$("pinBig"),btn=$("pinEye");
       if(el){el.textContent=v?val:"••••••";el.setAttribute("aria-label",v?"PIN đang hiện":"PIN đang che");}
@@ -1920,6 +1921,49 @@
       if(shown){val="";setShown(false);return;}
       reveal().then(function(){setShown(true);})
         .catch(function(e){var n=$("pinNote");if(n)n.textContent=e.message;toast("err",e.message);});
+    });
+    $("pinReset").addEventListener("click",function(){
+      if(busy)return;
+      var sourceId=/^staff-[a-z0-9-]+$/i.test(String(person.sourceId||person.legacyId||person.id||""))
+        ?String(person.sourceId||person.legacyId||person.id):"";
+      if(!sourceId){toast("err","Chưa xác định đúng nhân viên để Reset PIN");return;}
+      openModal("Reset PIN · "+person.name,
+        deptLabel(person.dept)+" · "+person.role,
+        '<p class="report-note">Reset sẽ cấp <b>PIN tạm dùng một lần, hết hạn 30 phút</b>. '
+        +'PIN cũ và mọi phiên đăng nhập của nhân viên mất hiệu lực ngay; đăng nhập bằng PIN tạm xong phải đặt PIN mới.</p>',
+        "Reset PIN",function(){
+          if(busy)return;busy=true;
+          fetch("/api/legacy/staff/reset-pin",{method:"POST",credentials:"same-origin",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({id:sourceId})})
+          .then(function(r){return r.json().catch(function(){return{};}).then(function(j){
+            if(r.status===401&&typeof window.vitotSessionExpired==="function")
+              window.vitotSessionExpired(j.error);
+            if(!r.ok||!j.pin)throw new Error(j.error||"Chưa Reset được PIN");
+            val=String(j.pin);shown=false;
+            openModal("PIN tạm của "+person.name,
+              "Dùng một lần, hết hạn 30 phút · không gửi PIN qua Facebook",
+              '<div class="pin-big" id="pinBig">••••••</div>'
+              +'<div class="pin-row">'
+              +'<button type="button" class="btn tinted sm" id="pinEye">'+ic("eye","sm")+'<span class="btn-label">Hiện PIN</span></button>'
+              +'<button type="button" class="btn gray sm" id="pinCopy">'+ic("copy","sm")+'<span class="btn-label">Copy</span></button>'
+              +'</div><p class="report-note">PIN cũ và mọi phiên đã mất hiệu lực. PIN tự ẩn sau 10 giây khi hiện.</p>',"",null);
+            $("pinEye").addEventListener("click",function(){
+              if(shown){val="";setShown(false);return;}
+              setShown(true);
+            });
+            $("pinCopy").addEventListener("click",function(){
+              if(!val){toast("err","PIN đã tự ẩn, Reset lại nếu cần cấp mới");return;}
+              if(!navigator.clipboard||!navigator.clipboard.writeText){toast("err","Chưa sao chép được trên máy này");return;}
+              navigator.clipboard.writeText(val).then(function(){
+                toast("ok","Đã sao chép PIN tạm của "+person.name);
+              }).catch(function(){toast("err","Chưa sao chép được PIN");});
+            });
+            toast("ok","Đã Reset PIN cho "+person.name+" · PIN tạm hết hạn 30 phút");
+          });})
+          .catch(function(e){toast("err",e.message||"Chưa Reset được PIN");})
+          .finally(function(){busy=false;});
+        });
     });
     $("pinCopy").addEventListener("click",function(){
       reveal().then(function(v){
