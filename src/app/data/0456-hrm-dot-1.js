@@ -249,7 +249,7 @@
   wrap("ktLeave",leavePanel);
   wrap("notifications",function(){return data?'<section class="hrm48">'+announcementPanel(data.canManage)+'</section>':loadingPanel();});
   wrap("rules",function(){return data?'<section class="hrm48">'+announcementPanel(data.canManage)+'</section>':loadingPanel();});
-  wrap("account",personalPanel);
+  /* Cài đặt cá nhân chỉ giữ Thông tin cá nhân + Bảo mật/Đổi PIN (June 27/12/2026). */
   document.addEventListener("submit",function(e){
     var form=e.target.closest&&e.target.closest("[data-hrm-form]");
     if(!form)return;

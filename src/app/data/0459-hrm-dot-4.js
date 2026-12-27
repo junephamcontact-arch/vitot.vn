@@ -388,7 +388,6 @@
   }
   wrap("ktHrHome",function(){return dashboardPanel()+recruitPanel()+trainingPanel();});
   wrap("ktStaff",staffPanel);
-  wrap("account",myPanel);
   document.addEventListener("submit",function(e){
     var form=e.target.closest&&e.target.closest("[data-hrm51-form]");
     if(!form)return;

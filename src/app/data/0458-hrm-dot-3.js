@@ -295,7 +295,6 @@
     CUSTOM[name]=function(sc){if(window.__vtHrmLoad)window.__vtHrmLoad(false);return orig.apply(this,arguments)+extra();};
   }
   wrap("ktSalary",salaryPanel);
-  wrap("account",myPayslipPanel);
   document.addEventListener("submit",function(e){
     var form=e.target.closest&&e.target.closest("[data-hrm50-form]");
     if(!form)return;

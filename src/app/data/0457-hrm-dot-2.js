@@ -255,7 +255,6 @@
   wrap("ktContract",contractPanel);
   wrap("ktStaff",staffExtra);
   wrap("ktSalary",function(){var d=D();return d?'<section class="hrm48">'+insurancePanel()+reportPanel()+'</section>':"";});
-  wrap("account",personalExtra);
   document.addEventListener("submit",function(e){
     var form=e.target.closest&&e.target.closest("[data-hrm49-form]");
     if(!form)return;
