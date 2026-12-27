@@ -71,9 +71,7 @@ body.mobile-mode.vt-modal-open .toasts{
 .vt-loading-track,.vt-loading-progress{fill:none;stroke-width:10;stroke-linecap:round}
 .vt-loading-track{stroke:var(--primary-soft)}
 .vt-loading-progress{stroke:var(--primary);transition:stroke-dashoffset .35s var(--ease)}
-.vt-loading.indeterminate .vt-loading-progress{stroke-dasharray:72 290!important;
-  animation:vtLoadingSpin 1s linear infinite;transform-origin:center}
-@keyframes vtLoadingSpin{to{transform:rotate(360deg)}}
+.vt-loading.indeterminate .vt-loading-progress{transform-origin:center}
 .vt-loading-pct{position:absolute;inset:0;display:grid;place-items:center;
   font-size:30px;font-weight:700;color:var(--primary);font-variant-numeric:tabular-nums}
 .vt-loading.error .vt-loading-progress{stroke:var(--danger)}
@@ -101,7 +99,6 @@ body.mobile-mode.vt-modal-open .toasts{
 }
 @media (prefers-reduced-motion:reduce){
   .vt-loading,.vt-loading-progress,.vt-loading-fill{transition:none}
-  .vt-loading.indeterminate .vt-loading-progress{animation:none}
 }
 
 .modal .vt-modal-ic{display:none!important}

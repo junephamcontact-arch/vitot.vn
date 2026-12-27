@@ -105,8 +105,16 @@
     if(!loadingState)return;
     var el=ensureLoading(),s=loadingState;
     var total=Math.max(1,s.steps.length);
+    var elapsedMs=Math.max(0,Date.now()-(s.startedAt||Date.now()));
+    var elapsedSec=Math.floor(elapsedMs/1000);
     var pct=s.done?100:Math.max(0,Math.min(99,Math.round(s.completed/total*100)));
     if(s.percent!=null&&!s.done)pct=Math.max(0,Math.min(99,Math.round(s.percent)));
+    else if(s.indeterminate&&!s.done){
+      /* Tác vụ không trả tiến độ thật: % là phần thời gian chờ dự kiến
+         đã trôi qua, trần 99; chỉ 100 khi kết quả thật hoàn tất. */
+      var budget=Math.max(1000,s.timeoutMs||30000);
+      pct=Math.max(1,Math.min(99,Math.floor(elapsedMs/budget*99)));
+    }
     var circumference=2*Math.PI*56;
     var ring=el.querySelector(".vt-loading-progress");
     ring.style.strokeDasharray=String(circumference);
@@ -118,11 +126,15 @@
     el.querySelector("#vtLoadingStep").textContent=s.error?s.error:(s.steps[s.current]||s.step||"Đang xử lí…");
     el.querySelector("#vtLoadingFill").style.width=pct+"%";
     el.querySelector("#vtLoadingBar").setAttribute("aria-valuenow",String(pct));
-    el.querySelector("#vtLoadingCount").textContent=s.indeterminate&&!s.done
-      ?"Đang chờ kết quả thật":("Bước "+Math.min(total,s.current+1)+"/"+total+" · "+pct+"%");
+    el.querySelector("#vtLoadingCount").textContent=s.done
+      ?"Đã xong · 100%"
+      :(s.indeterminate
+        ?("Đang chờ kết quả thật · đã chờ "+elapsedSec+" giây · "+pct+"% thời gian chờ dự kiến")
+        :("Bước "+Math.min(total,s.current+1)+"/"+total+" · "+pct+"% · đã chờ "+elapsedSec+" giây"));
   }
   function closeLoading(){
     if(loadingState&&loadingState.timer)clearTimeout(loadingState.timer);
+    if(loadingState&&loadingState.ticker)clearInterval(loadingState.ticker);
     loadingState=null;
     if(loadingEl)loadingEl.classList.remove("on","error","indeterminate");
   }
@@ -132,10 +144,14 @@
     var steps=Array.isArray(options.steps)&&options.steps.length?options.steps.slice():[];
     loadingState={title:options.title||"Đang xử lí",steps:steps,current:0,completed:0,
       step:options.step||steps[0]||"Đang xử lí…",percent:null,done:false,error:"",
-      indeterminate:!steps.length,timer:0,retry:options.retry||null,timeoutMs:options.timeoutMs||30000};
+      indeterminate:!steps.length,timer:0,ticker:0,startedAt:Date.now(),
+      retry:options.retry||null,timeoutMs:options.timeoutMs||30000};
     var el=ensureLoading();
     el.querySelector("#vtLoadingActions").innerHTML="";
     el.classList.add("on");paintLoading();
+    loadingState.ticker=setInterval(function(){
+      if(loadingState&&!loadingState.done&&!loadingState.error)paintLoading();
+    },250);
     if(loadingState.timeoutMs>0){
       loadingState.timer=setTimeout(function(){
         failLoading("Chưa nhận được kết quả. Kiểm tra kết nối rồi thử lại.");
@@ -146,6 +162,7 @@
   function failLoading(message){
     if(!loadingState)return;
     if(loadingState.timer)clearTimeout(loadingState.timer);
+    if(loadingState.ticker)clearInterval(loadingState.ticker);
     loadingState.error=cleanMessage(message);
     loadingState.title="Chưa xử lí được";
     paintLoading();
@@ -185,6 +202,7 @@
       done:function(message){
         if(!loadingState)return;
         if(loadingState.timer)clearTimeout(loadingState.timer);
+        if(loadingState.ticker)clearInterval(loadingState.ticker);
         loadingState.done=true;loadingState.completed=loadingState.steps.length;
         loadingState.step=message||"Đã xong";paintLoading();
         setTimeout(closeLoading,450);
@@ -194,6 +212,8 @@
     };
   }
   function runLoading(options,task){
+    options=options||{};
+    if(!options.retry)options.retry=function(){return runLoading(options,task);};
     var handle=showLoading(options);
     var timedOut=false;
     var timeoutMs=(options&&options.timeoutMs)||30000;
