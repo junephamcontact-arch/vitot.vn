@@ -18,4 +18,26 @@
  });
  var origKtStaff=CUSTOM.staffList||CUSTOM.ktStaff;
  if(typeof origKtStaff==="function")CUSTOM.ktStaff=function(sc){state.ktOpen=state.ktOpen||{};var hrm=(window.__vtHrmData&&window.__vtHrmData.people)||[];if(window.__vtHrmLoad)window.__vtHrmLoad(false);state.ktRoster=(state.ktRoster||state.people||[]).map(function(p){var h=hrm.filter(function(x){return String(x.id)===String(p.id)||x.name===p.name;})[0]||{};["phone","dob","address","gmail","joined","startDate","contractEnd","contractType","doc"].forEach(function(k){if(!p[k]&&h[k])p[k]=h[k];});p.dept=p.dept||p.boPhan||"hcns";p.role=p.role||p.chucDanh||"Nhân viên";p.doc=p.doc||"Đủ hồ sơ";p.contractEnd=p.contractEnd||"—";p.contractType=p.contractType||"—";return p;});try{return origKtStaff.apply(this,arguments);}catch(e){var rows=(state.ktRoster||state.people||[]).map(function(p){return '<div class="row"><div class="r-main"><b>'+esc(p.name||"")+'</b><span>'+esc((p.dept||p.boPhan||"")+" · "+(p.role||""))+'</span></div></div>';}).join("");return '<div class="panel"><div class="panel-head"><h3>Nhân sự</h3></div><div class="rows">'+(rows||'<div class="empty"><b>Chưa có nhân sự</b></div>')+'</div></div>';}};
+ /* June 27/12/2026: Nhân sự hiện bảng toàn bộ trực tiếp,
+    bỏ menu trung gian; đề mục chính đã ở sidebar. */
+ ["admin","giamdoc"].forEach(function(dept){
+  var d=window.DEPTS&&DEPTS[dept];
+  if(d&&d.groups)d.groups.forEach(function(g){
+   g[1].forEach(function(it){
+    if(it[0]==="hcns-nhan-su")it[0]="nhan-su";});});
+  if(window.S){
+   var direct=S[dept+":nhan-su"]||S["admin:nhan-su"];
+   if(direct)S[dept+":hcns-nhan-su"]=Object.assign({},direct);
+  }
+  if(window.TITLES)TITLES[dept+":hcns-nhan-su"]="Nhân sự";
+ });
+ if(typeof go==="function"){
+  var origGoStaff=go;
+  go=function(screen){
+   if(screen==="hcns-nhan-su"||screen==="bo-phan-nhan-su")
+    screen="nhan-su";
+   return origGoStaff(screen);
+  };
+  window.go=go;
+ }
 })();
