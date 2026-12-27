@@ -32,9 +32,9 @@
 .modal-foot .btn.danger{background:var(--danger);color:#fff}
 /* Toast: PC/Tablet góc trên bên phải dưới header; Mobile trên cùng
    dưới header, full-width trừ 12px hai bên. Không dùng góc dưới. */
-.toasts,body.mobile-mode .toasts,body.cfg-on .toasts,
-body.cfg-on.mobile-mode .toasts,body.vt-modal-open .toasts,
-body.mobile-mode.vt-modal-open .toasts{
+#toasts.toasts,body.mobile-mode #toasts.toasts,body.cfg-on #toasts.toasts,
+body.cfg-on.mobile-mode #toasts.toasts,body.vt-modal-open #toasts.toasts,
+body.mobile-mode.vt-modal-open #toasts.toasts{
   position:fixed!important;z-index:10040;
   top:calc(72px + env(safe-area-inset-top,0px))!important;
   right:20px!important;bottom:auto!important;left:auto!important;
@@ -44,14 +44,14 @@ body.mobile-mode.vt-modal-open .toasts{
   align-items:stretch!important;justify-content:flex-start!important;
   overflow-y:auto!important}
 @media (max-width:767px){
-  .toasts,body.mobile-mode .toasts,body.cfg-on .toasts,
+  #toasts.toasts,body.mobile-mode #toasts.toasts,body.cfg-on #toasts.toasts,
   body.cfg-on.mobile-mode .toasts,body.vt-modal-open .toasts,
   body.mobile-mode.vt-modal-open .toasts{
     top:calc(64px + env(safe-area-inset-top,0px))!important;
     right:12px!important;left:12px!important;width:auto!important;
     max-height:calc(100dvh - 76px - env(safe-area-inset-top,0px))!important}
 }
-.toast{border-radius:14px;align-items:center;overflow-wrap:anywhere}
+#toasts .toast{width:100%;margin-left:auto;margin-right:0;border-radius:14px;align-items:center;overflow-wrap:anywhere}
 .toast.warn{border-left-color:#D99A00}
 .toast.warn .t-ic{background:#FFF4D6;color:#8A5A00}
 .toast.info{border-left-color:#2456A6}

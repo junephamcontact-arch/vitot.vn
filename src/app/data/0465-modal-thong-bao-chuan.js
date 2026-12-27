@@ -74,10 +74,46 @@
   };
   window.closeModal=closeModal;
   if(rawToast){
+    var lastToast={key:"",at:0};
+    function loginVisible(){
+      var o=document.getElementById("loginOverlay");
+      return !!((o&&o.classList.contains("on"))
+        ||!document.body.classList.contains("authed"));
+    }
+    function clearToasts(){
+      var box=document.getElementById("toasts");
+      if(box)box.innerHTML="";
+      lastToast={key:"",at:0};
+    }
+    /* Toast của phiên/thao tác trước không được sống sang màn
+       đăng nhập: xóa ngay khi overlay đăng nhập mở hoặc body
+       mất trạng thái authed (đăng xuất/hết phiên). */
+    if(window.MutationObserver){
+      var authObserver=new MutationObserver(function(){
+        if(loginVisible())clearToasts();
+      });
+      authObserver.observe(document.body,
+        {attributes:true,attributeFilter:["class"]});
+      var loginOverlay=document.getElementById("loginOverlay");
+      if(loginOverlay)authObserver.observe(loginOverlay,
+        {attributes:true,attributeFilter:["class"]});
+    }
     toast=function(kind,msg){
       var k=kind==="success"?"ok":kind==="error"?"err":kind;
       if(["ok","err","warn","info"].indexOf(k)<0){msg=kind+" "+(msg||"");k="info";}
-      return rawToast(k,cleanMessage(msg));
+      var text=cleanMessage(msg);
+      /* Chưa đăng nhập: lỗi đăng nhập hiện inline trong form,
+         mọi toast nền/thành công cũ đều bị chặn. */
+      if(loginVisible())return null;
+      /* Loại phải khớp nội dung: câu phủ định không hiện xanh. */
+      if(k==="ok"&&/^(chưa|không|lỗi|thất bại|bị chặn|hết hạn|quá hạn)\b/i.test(text))k="err";
+      if(k==="info"&&/^(chưa|không|lỗi|thất bại)\b/i.test(text))k="err";
+      /* Chống lặp cùng loại+nội dung trong 8 giây, kể cả khi
+         toast trước đã tự tắt hoặc bị đóng tay. */
+      var key=k+"|"+text,now=Date.now();
+      if(lastToast.key===key&&now-lastToast.at<8000)return null;
+      lastToast={key:key,at:now};
+      return rawToast(k,text);
     };
     window.toast=toast;
   }

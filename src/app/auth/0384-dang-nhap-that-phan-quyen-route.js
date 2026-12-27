@@ -467,8 +467,9 @@
     routeReady=true;
     try{history.replaceState({vt:1,dept:authDept,screen:state.screen},"",routePath());}catch(e){}
     lastHistoryKey=authDept+":"+state.screen;
-    if(typeof toast==="function")
-      toast("ok",authUser.name+" đã đăng nhập · "+DEPTS[authDept].name);
+    /* Không toast "đã đăng nhập": vào đúng màn bộ phận là bằng
+       chứng đủ; khôi phục phiên/mở lại app không phải lần đăng
+       nhập mới, tránh báo sai trạng thái. */
     /* v2.201226.43: đăng nhập hiện dữ liệu đệm/màn cũ ngay,
        nạp nền không cưỡng bức. Trước đây vitotReloadData() xếp
        thêm một lượt force toàn bộ sau lượt đầu, tự gây nghẽn. */
