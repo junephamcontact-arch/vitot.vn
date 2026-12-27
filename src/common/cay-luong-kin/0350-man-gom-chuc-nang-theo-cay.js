@@ -315,6 +315,14 @@ handleAct=function(kind,arg,label,el){
     renderPreservingScroll();
     return;
   }
+  /* June 27/12: chi tiết đơn Ví Ship mở centered modal,
+     không xổ inline dưới dòng như các chi tiết xem khác. */
+  if(kind==="detail"&&el&&el.closest
+      &&el.closest("[data-wallet-order]")){
+    inlineCloseDetail();
+    inlineOrigHandleAct(kind,arg,label,el);
+    return;
+  }
   if(INLINE_DETAIL_KINDS[kind]){
     var anchor=inlineAnchorOf(el);
     var occ=anchor?inlineOccurrence(kind,arg,anchor):0;
