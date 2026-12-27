@@ -1,0 +1,101 @@
+/* Chuẩn đăng nhập Vitot 27/12/2026 — chỉ diện mạo đăng nhập.
+   PC: thẻ căn giữa chia thương hiệu mint / form trắng.
+   Mobile: thương hiệu trên, form dưới. Giữ PIN/Quên PIN/phiên. */
+.overlay.login-overlay{background:#EEF5EF}
+.login-shell{width:min(1120px,100%);min-height:min(680px,calc(var(--vt-vvh) - 28px));
+  grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:0;padding:0;
+  border-radius:32px;background:#FFFFFF;border-color:#DCEBDD;
+  box-shadow:0 24px 64px rgba(18,87,47,.16)}
+.login-shell::before,.login-shell::after,.login-leaf{display:none}
+.login-brand{align-self:stretch;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;overflow:hidden;
+  padding:48px 44px;text-align:center;
+  background:radial-gradient(520px 360px at 88% 0%,rgba(126,204,146,.42),rgba(126,204,146,0) 62%),
+    radial-gradient(520px 420px at 0% 108%,rgba(23,107,58,.20),rgba(23,107,58,0) 62%),
+    linear-gradient(158deg,#F4FBF3 0%,#E3F3E5 52%,#D2EBD6 100%)}
+.login-brand>*:not(.login-seafood){position:relative;z-index:1}
+.login-brand-logo-box{display:grid;place-items:center;width:142px;height:142px;
+  padding:16px;border-radius:28px;background:#FFFFFF;
+  box-shadow:0 16px 36px rgba(18,87,47,.16)}
+.login-brand-logo{height:104px;max-width:100%;object-fit:contain;margin:0}
+.login-brand-name{margin-top:22px;font-size:42px;font-weight:700;color:#0F4D29}
+.login-slogan{margin-top:10px;font-family:"Be Vietnam Pro",Inter,system-ui,sans-serif;
+  font-size:18px;font-weight:600;color:#244734}
+.login-slogan-line{margin-top:18px;background:#176B3A}
+.login-values{margin-top:28px;width:100%;max-width:500px}
+.login-values li{font-size:14px;font-weight:600;color:#17231B}
+.login-value-ic{background:#FFFFFF;color:#176B3A;
+  box-shadow:0 8px 20px rgba(18,87,47,.12)}
+.login-seafood{position:absolute;z-index:0;pointer-events:none;object-fit:contain;
+  -webkit-mask-image:none;mask-image:none}
+.login-crab{left:-34px;bottom:-28px;width:min(330px,52%);height:auto;opacity:.34;
+  transform:rotate(-4deg)}
+.login-lobster{right:-42px;top:-46px;width:min(250px,40%);height:auto;opacity:.30;
+  transform:rotate(10deg)}
+.login-card{align-self:stretch;justify-self:stretch;width:auto;max-height:none;
+  display:flex;flex-direction:column;justify-content:center;overflow-y:auto;
+  padding:48px 52px;border:0;border-radius:0;background:#FFFFFF;box-shadow:none}
+.login-card h2{text-align:left;font-size:32px;font-weight:700;color:#17231B}
+.login-card .ov-sub{margin:8px 0 28px;text-align:left;font-size:15px;color:#526158}
+.login-card .secret-wrap{display:flex}
+.login-card #loginPin{flex:1 1 auto;min-width:0}
+.login-card .eye-btn{flex:none}
+.login-card .login-submit{border-radius:999px}
+@media (min-width:768px) and (max-width:1023px){
+  .login-shell{width:min(920px,100%)}
+  .login-brand{padding:38px 30px}
+  .login-brand-logo-box{width:118px;height:118px}
+  .login-brand-logo{height:86px}
+  .login-brand-name{font-size:33px}
+  .login-slogan{font-size:16px}
+  .login-values li{font-size:12.5px;padding:0 6px}
+  .login-card{padding:38px 34px}
+}
+@media (max-height:720px) and (min-width:768px){
+  .login-shell{min-height:0}
+  .login-brand,.login-card{padding-top:32px;padding-bottom:32px}
+  .login-brand-logo-box{width:104px;height:104px}
+  .login-brand-logo{height:76px}
+  .login-brand-name{margin-top:14px;font-size:32px}
+  .login-values{margin-top:18px}
+}
+@media (max-width:767px){
+  .login-shell{display:flex;flex-direction:column;width:100%;max-width:520px;
+    min-height:0;max-height:100%;overflow-y:auto;border-radius:26px}
+  .login-brand{flex:none;padding:24px 20px 20px}
+  .login-brand-logo-box{width:92px;height:92px;padding:11px;border-radius:22px}
+  .login-brand-logo{height:68px}
+  .login-brand-name{margin-top:12px;font-size:27px;color:#0B3D21}
+  .login-slogan{margin-top:6px;font-size:14.5px;color:#173D27}
+  .login-slogan-line{margin-top:11px}
+  .login-values{margin-top:16px;max-width:420px}
+  .login-values li{font-size:11.5px;padding:0 5px;gap:7px;color:#102419}
+  .login-value-ic{width:42px;height:42px}
+  .login-crab{left:-28px;bottom:-24px;width:190px;opacity:.20}
+  .login-lobster{right:-34px;top:-34px;width:150px;opacity:.18}
+  .login-card{flex:none;width:100%;margin:0;padding:24px 20px 26px;
+    border-radius:0;overflow:visible}
+  .login-card h2{font-size:25px}
+  .login-card .ov-sub{margin-bottom:20px;font-size:14px;color:#3E4F45}
+  .login-card #loginPin,.login-card .eye-btn{height:54px}
+  .login-card .login-submit{height:54px;min-height:54px}
+}
+body.mobile-mode .login-shell{display:flex;flex-direction:column;width:100%;
+  max-width:430px;min-height:0;max-height:100%;overflow-y:auto;border-radius:26px}
+body.mobile-mode .login-brand{flex:none;padding:24px 20px 20px}
+body.mobile-mode .login-brand-logo-box{width:92px;height:92px;padding:11px;border-radius:22px}
+body.mobile-mode .login-brand-logo{height:68px}
+body.mobile-mode .login-brand-name{margin-top:12px;font-size:27px;color:#0B3D21}
+body.mobile-mode .login-slogan{margin-top:6px;font-size:14.5px;color:#173D27}
+body.mobile-mode .login-slogan-line{margin-top:11px}
+body.mobile-mode .login-values{margin-top:16px;max-width:420px}
+body.mobile-mode .login-values li{font-size:11.5px;padding:0 5px;gap:7px;color:#102419}
+body.mobile-mode .login-value-ic{width:42px;height:42px}
+body.mobile-mode .login-crab{left:-28px;bottom:-24px;width:190px;opacity:.20}
+body.mobile-mode .login-lobster{right:-34px;top:-34px;width:150px;opacity:.18}
+body.mobile-mode .login-card{flex:none;width:100%;margin:0;padding:24px 20px 26px;
+  border-radius:0;overflow:visible}
+body.mobile-mode .login-card h2{font-size:25px}
+body.mobile-mode .login-card .ov-sub{margin-bottom:20px;font-size:14px;color:#3E4F45}
+body.mobile-mode .login-card #loginPin,body.mobile-mode .login-card .eye-btn{height:54px}
+body.mobile-mode .login-card .login-submit{height:54px;min-height:54px}

@@ -107,25 +107,24 @@
     +'<div class="login-shell">'
     +'<svg class="login-leaf login-leaf-1" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19C5 10 11 4 20 4c0 9-6 15-15 15Z"/><path d="M5 19C8 14 12 10 17 7"/></svg><svg class="login-leaf login-leaf-2" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19C5 10 11 4 20 4c0 9-6 15-15 15Z"/><path d="M5 19C8 14 12 10 17 7"/></svg><svg class="login-leaf login-leaf-3" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19C5 10 11 4 20 4c0 9-6 15-15 15Z"/><path d="M5 19C8 14 12 10 17 7"/></svg>'
     +'<section class="login-brand" aria-label="Vitot Food">'
-    +'<img class="login-brand-logo" src="/assets/brand/logo-vitot.png" alt="Logo Vitot">'
+    +'<span class="login-brand-logo-box"><img class="login-brand-logo" src="/assets/brand/logo-vitot.png" alt="Logo Vitot"></span>'
     +'<div class="login-brand-name">VITOT FOOD</div>'
     +'<p class="login-slogan">Cùng nhau kiến tạo giá trị bền vững</p>'
-    +'<p class="login-version">'+esc(window.VITOT_APP_VERSION||"v1.191226.2")+'</p>'
-    +'<span class="login-slogan-line" aria-hidden="true"></span>'
+        +'<span class="login-slogan-line" aria-hidden="true"></span>'
     +'<ul class="login-values">'
     +'<li><span class="login-value-ic">'+ic("shield")+'</span><span>An toàn<br>minh bạch</span></li>'
     +'<li><span class="login-value-ic">'+ic("zap")+'</span><span>Hiệu quả<br>vượt trội</span></li>'
     +'<li><span class="login-value-ic">'+ic("handshake")+'</span><span>Phát triển<br>bền vững</span></li>'
-    +'</ul></section>'
-    +'<div class="overlay-card login-card"><img class="ov-logo" src="/assets/brand/logo-vitot.png" alt="Logo Vitot">'
-    +'<h2 id="loginTitle">VITOT FOOD</h2><p class="ov-sub">Món ngon nổi tiếng</p>'
+    +'</ul><img class="login-seafood login-crab" src="/assets/images/login-cua-ca-mau.png" alt="" aria-hidden="true"><img class="login-seafood login-lobster" src="/assets/images/login-tom-hum-alaska.png" alt="" aria-hidden="true"></section>'
+    +'<div class="overlay-card login-card">'
+    +'<h2 id="loginTitle">Đăng nhập</h2><p class="ov-sub">Nhập PIN để vào app nội bộ.</p>'
     +'<div class="ov-err" id="loginErr" role="alert"></div><div class="ov-ok" id="loginOk"></div>'
     +'<div id="loginMain">'
     +'<div class="field"><div class="login-pin-head"><label for="loginPin">PIN</label>'
     +'<button type="button" class="login-forgot" id="loginForgot">Quên PIN?</button></div>'
-    +'<div class="secret-wrap"><input id="loginPin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="Nhập PIN">'
+    +'<div class="secret-wrap"><input id="loginPin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="Nhập PIN 6 số">'
     +'<button type="button" class="eye-btn" id="loginEye" aria-label="Hiện hoặc che PIN" aria-pressed="false">'+ic("eye","sm")+'</button></div></div>'
-    +'<p class="login-hint">Nhập PIN rồi bấm Đăng nhập.</p>'
+    +'<p class="login-hint">Nhập đủ 6 số rồi bấm Đăng nhập.</p>'
     +'<div class="login-status" id="loginStatus" role="status" aria-live="polite"></div>'
     +'<button type="button" class="btn primary login-submit" id="loginSubmit" disabled>'+ic("login","sm")+'<span class="btn-label">Đăng nhập</span></button>'
     +'</div>'
@@ -148,7 +147,6 @@
     +'<button type="button" class="btn primary" id="loginChangeSend"><span class="btn-label">Đặt PIN mới</span></button>'
     +'</div>'
     +'</div>'
-    +'<img class="login-seafood" src="/assets/images/hero-hai-san.webp" alt="" aria-hidden="true">'
     +'</div></div>'
     +'<div class="overlay" id="locOverlay" role="dialog" aria-modal="true" aria-labelledby="locTitle">'
     +'<div class="overlay-card"><img class="ov-logo" src="/assets/brand/favicon.png" alt="Logo Vitot">'
@@ -218,7 +216,7 @@
   }
   function syncLoginSubmit(){
     var btn=$("loginSubmit"); if(!btn)return;
-    btn.disabled=authBusy||!/^\d{4,6}$/.test(($("loginPin").value||"").trim());
+    btn.disabled=authBusy||!/^\d{6}$/.test(($("loginPin").value||"").trim());
   }
   function setLoginBusy(on,msg){
     authBusy=on;
@@ -282,7 +280,7 @@
     if(authBusy||window.__vitotLoginInFlight)return;
     window.__vitotLoginInFlight=true;
     var pin=($("loginPin").value||"").trim();
-    if(!/^\d{4,6}$/.test(pin))return;
+    if(!/^\d{6}$/.test(pin))return;
     loginMsg("","");
     setLoginBusy(true,"Đang kiểm tra PIN…");
     api("/api/auth/login",{method:"POST",body:{pin:pin,deviceId:deviceId()},timeoutMs:30000})
