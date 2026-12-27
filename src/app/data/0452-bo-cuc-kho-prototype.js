@@ -25,6 +25,7 @@
   function isKhoView(){
     try{
       return typeof state!=="undefined"&&state.dept==="kho"
+        &&state.screen==="trang-chu"
         &&KHO_SCREENS.indexOf(state.screen)>=0
         &&document.body.classList.contains("authed");
     }catch(e){ return false; }

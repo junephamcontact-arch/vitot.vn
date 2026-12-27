@@ -150,7 +150,15 @@
       +"#shell .vt452-home-grid{"
       +"grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}"
       +"#shell.mobile .vt452-home-grid{"
-      +"grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}";
+      +"grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}"
+      +".vt466-detail-list{display:grid;gap:10px;width:100%}"
+      +".vt466-detail-row{border:1px solid var(--border);"
+      +"border-radius:14px;padding:12px;background:var(--surface-2)}"
+      +".vt466-detail-row>div{display:flex;align-items:center;"
+      +"justify-content:space-between;gap:10px;flex-wrap:wrap}"
+      +".vt466-detail-row p{margin:8px 0 4px;line-height:1.45}"
+      +".vt466-detail-row small{display:block;color:var(--muted);"
+      +"line-height:1.45;overflow-wrap:anywhere}";
     document.head.appendChild(st);
   }
 
@@ -158,7 +166,7 @@
   if(typeof DEPTS!=="undefined"&&DEPTS.kho){
     DEPTS.kho.tabs=[["trang-chu","Trang chủ","grid"],
       ["nhap-hang","Nhập hàng","in"],
-      ["xuat-hang","Xuất hàng","out"],
+      ["tao-don","Tạo đơn","plus"],
       ["phieu-can","Cân đồ","scale"],
       ["chuc-nang","Chức năng","list"]];
     DEPTS.kho.fab=false;
@@ -353,22 +361,159 @@
           +"</small>":"")
       +"</button>";
   }
+  function todayKey466(){
+    return new Date().toLocaleDateString("en-CA",
+      {timeZone:"Asia/Bangkok"});
+  }
+  function dateKey466(v){
+    if(v==null||v==="") return "";
+    if(typeof v==="number"||/^\d{12,}$/.test(String(v))){
+      var d=new Date(Number(v));
+      return isNaN(d)?"":d.toLocaleDateString("en-CA",
+        {timeZone:"Asia/Bangkok"});
+    }
+    var t=String(v).trim();
+    var m=t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if(m) return m[1]+"-"+m[2]+"-"+m[3];
+    m=t.match(/(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/);
+    if(m) return m[3]+"-"+String(m[2]).padStart(2,"0")
+      +"-"+String(m[1]).padStart(2,"0");
+    m=t.match(/(\d{4})(\d{2})(\d{2})/);
+    if(m) return m[1]+"-"+m[2]+"-"+m[3];
+    return "";
+  }
+  function isToday466(x){
+    var key=dateKey466(x&&(x.createdAt||x.time||x.date
+      ||x.createdMs||x.created_ms||x.code||x.id));
+    return key===todayKey466();
+  }
+  function todayRows466(rows){
+    return (rows||[]).filter(isToday466);
+  }
+  function weighStatus466(t){
+    var sts=(t.lines||[]).map(function(l){return l.st||l.status;});
+    if(sts.length&&sts.every(function(x){
+      return x==="cancelled"||x==="huy";})) return "Hủy";
+    if(sts.some(function(x){return x==="cho"||x==="waiting";}))
+      return "Chờ cân";
+    if(sts.some(function(x){return x==="ordered";}))
+      return "Đã mua";
+    if(sts.some(function(x){return x==="out";}))
+      return "Hết hàng";
+    return "Chờ xác nhận";
+  }
+  function homeSlipRows466(kind){
+    if(kind==="nhap") return todayRows466(state.stockIn);
+    if(kind==="xuat") return todayRows466(state.stockOut);
+    if(kind==="che-bien")
+      return todayRows466(processCache.slips||[]);
+    if(kind==="phieu-can")
+      return todayRows466(state.weighTickets);
+    if(kind==="tao-don"){
+      return (window.vitotKhoCounterOrdersToday
+        ?window.vitotKhoCounterOrdersToday():[])||[];
+    }
+    return [];
+  }
+  function refreshHomeDetailData466(){
+    if(!authed()) return;
+    var jobs=[];
+    if(typeof loadSlips==="function"
+        &&(!processCache.slips
+          ||Date.now()-processCache.at>=20000))
+      jobs.push(loadSlips("che-bien",processCache));
+    if(window.vitotKhoCounterOrdersRefresh)
+      jobs.push(window.vitotKhoCounterOrdersRefresh(false));
+    if(jobs.length) Promise.all(jobs).then(function(){
+      if(state.dept==="kho"&&state.screen==="trang-chu"
+          &&!modalOpen()) rerender();
+    }).catch(function(){});
+  }
   function khoHomeHTML(){
     var c=homeCounts();
+    refreshHomeDetailData466();
+    var nhap=homeSlipRows466("nhap").length;
+    var xuat=homeSlipRows466("xuat").length;
+    var cheBien=homeSlipRows466("che-bien").length;
+    var phieuCan=homeSlipRows466("phieu-can").length;
+    var taoDon=homeSlipRows466("tao-don").length;
     return '<div class="panel vt452-home"><div class="vt452-home-grid">'
-      +homeItem("kho450-form","nhap","in","Nhập hàng",null,
-        "Tạo phiếu nhập")
-      +homeItem("kho450-form","xuat","out","Xuất hàng",null,
-        "Tạo phiếu xuất")
-      +homeItem("kho450-form","che-bien","refresh","Chế biến",
-        null,"Tạo phiếu chế biến")
-      +homeItem("kho450-open","phieu-can","scale","Phiếu cân",
-        fmt(c.weigh),"phiếu chờ cân","amber")
+      +homeItem("kho466-detail","nhap","in","Nhập hàng",
+        fmt(nhap),"phiếu nhập hôm nay")
+      +homeItem("kho466-detail","xuat","out","Xuất hàng",
+        fmt(xuat),"phiếu xuất hôm nay")
+      +homeItem("kho466-detail","che-bien","refresh","Chế biến",
+        fmt(cheBien),"phiếu chế biến hôm nay")
+      +homeItem("kho466-detail","phieu-can","scale","Phiếu cân",
+        fmt(phieuCan),"phiếu cân hôm nay · "
+          +fmt(c.weigh)+" chờ cân","amber")
+      +homeItem("kho466-detail","tao-don","plus","Tạo đơn",
+        fmt(taoDon),"phiếu tạo đơn hôm nay")
       +homeItem("kho450-open","sap-het","box","Sắp hết hàng",
         fmt(c.low),"sản phẩm sắp hết","amber")
       +homeItem("kho450-open","lech-ton","alert","Lệch tồn",
         fmt(c.mismatch),"sản phẩm lệch tồn","red")
       +"</div></div>";
+  }
+  function detailLineText466(lines){
+    return (lines||[]).map(function(l){
+      var name=l.finishedName||l.name||l.prod
+        ||l.productName||"Sản phẩm";
+      var qty=l.finishedQty!=null?l.finishedQty
+        :(l.qty!=null?l.qty:(l.inputQty!=null?l.inputQty:""));
+      var unit=l.finishedUnit||l.unit||l.inputUnit||"";
+      return name+(qty!==""?" · "+fmt(qty)
+        +(unit?" "+unit:""):"");
+    }).join("; ");
+  }
+  function openHomeDetail466(kind){
+    var labels={nhap:"Phiếu nhập hôm nay",
+      xuat:"Phiếu xuất hôm nay",
+      "che-bien":"Phiếu chế biến hôm nay",
+      "phieu-can":"Phiếu cân hôm nay",
+      "tao-don":"Phiếu tạo đơn hôm nay"};
+    var rows=homeSlipRows466(kind);
+    var body;
+    if(!rows.length){
+      body='<div class="empty">Hôm nay chưa có '
+        +escHtml((labels[kind]||"phiếu").toLowerCase())
+        +'.</div>';
+    }else{
+      body='<div class="vt466-detail-list">'+rows.map(function(x){
+        var code=x.posOrderId||x.code||x.id||"—";
+        var title=kind==="tao-don"
+          ?("Đơn POS "+code)
+          :(code);
+        var status=kind==="phieu-can"?weighStatus466(x)
+          :(x.status||x.stage||(kind==="tao-don"
+            ?"Đã tạo đơn":"Đã ghi"));
+        var lines=kind==="tao-don"
+          ?[{name:x.productName||x.name,qty:x.qty,
+              unit:x.unit||"kg"}]
+          :(x.lines||[]);
+        var meta=[
+          x.createdAt||x.time||x.date||"",
+          x.creatorName||x.by||x.saleName||x.createdBy||"",
+          x.warehouse||x.warehouseName||"",
+          kind==="tao-don"?(x.customerName||""):"",
+          kind==="tao-don"?(x.customerPhone||""):"",
+          x.note||""
+        ].filter(Boolean).join(" · ");
+        return '<div class="vt466-detail-row"><div>'
+          +'<b>'+escHtml(title)+'</b>'
+          +'<span class="pill green">'+escHtml(status)
+          +'</span></div>'
+          +(detailLineText466(lines)
+            ?'<p>'+escHtml(detailLineText466(lines))+'</p>':"")
+          +(meta?'<small>'+escHtml(meta)+'</small>':"")
+          +'</div>';
+      }).join("")+'</div>';
+    }
+    openModal(labels[kind]||"Chi tiết phiếu",
+      rows.length+" phiếu · ấn X hoặc Đóng để quay lại",
+      body,"Đóng",function(){closeModal();});
+    var modal=document.querySelector(".modal");
+    if(modal) modal.classList.add("wide","vt466-detail-modal");
   }
   if(typeof CUSTOM!=="undefined"){
     var origDeptHomeStd=CUSTOM.deptHomeStd;
@@ -1794,6 +1939,9 @@
     var wrappedHandleAct=function(act,arg,label,el){
       if(act==="kho450-form"){
         openSlipForm(arg); return;
+      }
+      if(act==="kho466-detail"){
+        openHomeDetail466(arg); return;
       }
       if(act==="kho450-open"){
         openHomeTarget(arg); return;

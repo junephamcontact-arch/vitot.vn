@@ -26102,6 +26102,22 @@ async function adminRevFlows(tk) {
     return send(res,200,{ok:true,orderTypes:[{id:'counter',name:'Bán tại quầy',receivedAtShop:true},{id:'online',name:'Online',receivedAtShop:false}],sources,warehouses,defaults:{orderType:'counter',sourceId:defSource.id,warehouseId:defWarehouse.id}});
   }
 
+  if (p === '/api/kho/counter-orders' && method === 'GET') {
+    if (user.dept !== 'kho') return send(res,403,{error:'Chỉ Kho xem phiếu tạo đơn được'});
+    const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+    const g={}; parts.forEach(x=>g[x.type]=x.value);
+    const startMs=Date.UTC(Number(g.year),Number(g.month)-1,Number(g.day))-7*60*60*1000;
+    const endMs=startMs+24*60*60*1000;
+    try{
+      const q=await dbQuery(`SELECT pos_order_id,product_name,sample_code,qty,unit,price,total_price,customer_name,customer_phone,created_by,creator_role,order_type,source_name,warehouse_name,photo_url,history_drive_url,created_ms,status FROM kho_counter_orders WHERE created_ms>=$1 AND created_ms<$2 AND status='created' ORDER BY created_ms DESC LIMIT 200`,[startMs,endMs],'kho');
+      const rows=(q.rows||[]).map(r=>({posOrderId:String(r.pos_order_id||''),productName:r.product_name||'',sampleCode:r.sample_code||'',qty:Number(r.qty)||0,unit:r.unit||'kg',price:Number(r.price)||0,totalPrice:Number(r.total_price)||0,customerName:r.customer_name||'',customerPhone:r.customer_phone||'',createdBy:r.created_by||'',creatorRole:r.creator_role||'',orderType:r.order_type||'',sourceName:r.source_name||'',warehouseName:r.warehouse_name||'',photoUrl:r.photo_url||'',historyDriveUrl:r.history_drive_url||'',createdMs:Number(r.created_ms)||0,createdAt:r.created_ms?new Date(Number(r.created_ms)).toISOString():'',status:'Đã tạo đơn'}));
+      return send(res,200,{ok:true,rows});
+    }catch(e){
+      if(/kho_counter_orders|does not exist|relation/i.test(String(e&&e.message||e))) return send(res,200,{ok:true,rows:[]});
+      throw e;
+    }
+  }
+
   if (p === '/api/kho/counter-orders' && method === 'POST') {
     if (user.dept !== 'kho') return send(res,403,{error:'Chỉ Kho tạo đơn được'});
     const b=await readBody(req).catch(()=>({}));
