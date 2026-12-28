@@ -926,6 +926,8 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
       const out = cand.map(({ e, codes, pos, posStatus }) => {
         const base = { key: 'wh:' + entryKeyOf(e.warehouse, e.code, e.name), warehouse: e.warehouse, code: e.code, name: e.name, label: e.name, variant: (pos && pos.variant) || '', attribute: (pos && pos.variant) || '', unit: e.unit || (pos && pos.unit) || '', sku: codes.sku, sampleCode: codes.sampleCode, fromProcess: !e.fromInbound && e.processIn > 0,
           posActive: pos ? pos.posActive !== false : null, posStatus,
+          barcode: pos ? (pos.barcode || '') : '',
+          stock: blind ? null : (pos && pos.stock != null ? Number(pos.stock) : null),
           posStock: blind ? null : (pos ? Number(pos.stock) || 0 : null),
           price: pos && pos.price ? Number(pos.price) || 0 : 0,
           imageUrl: pos ? (pos.imageUrl || pos.image || '') : '',
@@ -938,7 +940,7 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
       });
       return send(res, 200, { items: out, filterMeta }, { etag: true });
     }
-    const hideNums = blind || !isAdmin(user);
+    const hideNums = blind; /* Kho/Sale chương trình được xem tồn picker; chỉ blind mới che số. */
     /* 1.291126.100: nguồn picker POS = state.posSyncStockItems
        (tab TỒN_KHO_POS / bảng pos_stock_snapshot — đồng bộ tồn kho MỚI
        NHẤT do chính app ghi, nạp ở loadKho). .102: đây là nguồn DUY
@@ -988,8 +990,9 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
         if (!prodSearchMatch(e.name + ' ' + e.code + ' ' + codes.sku + ' ' + codes.sampleCode + ' ' + e.warehouse, q)) continue;
         seen.add(key);
         outItems.push({ key: 'wh:' + entryKeyOf(e.warehouse, e.code, e.name), sku: codes.sku, name: e.name, label: e.name, variant: '', attribute: '',
-          sampleCode: codes.sampleCode, warehouse: e.warehouse, unit: e.unit || 'Kg',
+          sampleCode: codes.sampleCode, barcode: pos.barcode || '', warehouse: e.warehouse, unit: e.unit || 'Kg',
           posActive: true, posStatus: pos.posStatus || 'Hoạt động', storeStock: blind ? undefined : e.stock,
+          stock: blind ? null : (pos.stock != null ? Number(pos.stock) : e.stock),
           attribute: pos.variant || '', price: pos.price ? Number(pos.price) || 0 : 0,
           imageUrl: pos.imageUrl || pos.image || '',
           incoming: pos.incoming != null ? Number(pos.incoming) : null,

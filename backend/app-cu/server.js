@@ -8139,10 +8139,13 @@ function prodSearchMatch(hay, q) {
 function prodSearchScore(item, q) {
   const nq = normSearchText(q); if (!nq) return 0;
   const sample = normSearchText(item && item.sampleCode), sku = normSearchText(item && item.sku);
+  const barcode = normSearchText(item && item.barcode);
   const code = normSearchText(item && item.code), name = normSearchText((item && (item.label || item.name)) || '');
   let score = 0;
   if (sample && sample === nq) score += 1000;
   if (sku && sku === nq) score += 950;
+  if (barcode && barcode === nq) score += 975;
+  else if (barcode && barcode.startsWith(nq)) score += 500;
   if (code && code === nq) score += 900;
   if (name === nq) score += 850;
   else if (name.startsWith(nq)) score += 700;

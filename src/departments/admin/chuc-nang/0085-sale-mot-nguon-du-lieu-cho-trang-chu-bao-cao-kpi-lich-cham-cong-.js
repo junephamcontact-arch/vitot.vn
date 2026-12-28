@@ -444,11 +444,13 @@ function productCatalog(){
     var c=byName[x.prod]||[];
     var sample=String(x.sampleCode||"").trim();
     return {value:x.prod,label:x.prod,code:sample,unit:x.unit,warehouse:x.warehouse||"",
-      sku:x.sku||x.productCode||"",sampleCode:sample,attribute:x.attribute||x.variant||x.variantAttrs||"",stock:x.real,min:x.min,price:x.price||x.retailPrice||c[3]||0,
+      sku:x.sku||x.productCode||"",sampleCode:sample,barcode:x.barcode||"",attribute:x.attribute||x.variant||x.variantAttrs||"",
+      stock:x.real!=null?x.real:(x.stock!=null?x.stock:(x.remain!=null?x.remain:(x.storeStock!=null?x.storeStock:(x.actualStock!=null?x.actualStock:(x.balance!=null?x.balance:(x.posStock!=null?x.posStock:x.qty)))))),
+      min:x.min,price:x.price||x.retailPrice||c[3]||0,
       imageUrl:x.imageUrl||x.image||x.photoUrl||"",incoming:x.incoming!=null?x.incoming:(x.sapVe!=null?x.sapVe:null),
       sellable:x.sellable!=null?x.sellable:(x.availableQty!=null?x.availableQty:null),weight:x.weight||x.kl||"",
       posActive:x.posActive,active:x.active,posStatus:x.posStatus||x.status||"",
-      search:x.prod+" "+(x.sku||x.productCode||"")+" "+sample+" "+x.unit+" "+(x.attribute||x.variant||x.variantAttrs||"")};
+      search:x.prod+" "+(x.sku||x.productCode||"")+" "+sample+" "+(x.barcode||"")+" "+x.unit+" "+(x.attribute||x.variant||x.variantAttrs||"")};
   });
   /* KHO_CATALOG tĩnh không có cờ hoạt động POS nên không đưa vào picker;
      chỉ dùng bổ giá cho dòng inventory đã đủ điều kiện. */
@@ -474,10 +476,22 @@ function productFromCampaign(v){
       ||raw.indexOf(p.label+":")===0;
   })[0]||null;
 }
+function prodStockValue(p){
+  if(!p) return null;
+  var vals=[p.stock,p.remain,p.storeStock,p.actualStock,p.balance,
+    p.posStock,p.qty];
+  for(var i=0;i<vals.length;i++){
+    if(vals[i]==null||vals[i]==="") continue;
+    var n=Number(vals[i]);
+    if(isFinite(n)) return n;
+  }
+  return null;
+}
 function prodStockClass(p){
-  if(!p||p.stock==null) return "";
-  if(Number(p.stock)<=0) return "is-out";
-  if(p.min!=null&&Number(p.stock)<=Number(p.min)) return "is-low";
+  var stock=prodStockValue(p);
+  if(stock==null) return "is-unknown";
+  if(stock<=0) return "is-out";
+  if(p.min!=null&&stock<=Number(p.min)) return "is-low";
   return "";
 }
 function prodAttribute(p){
@@ -494,10 +508,13 @@ function prodMoney(v){
   return n==null?"":n.toLocaleString("vi-VN")+" đ";
 }
 function prodStockHTML(p){
-  if(!p||p.stock==null||!isFinite(Number(p.stock))) return "";
-  var out=Number(p.stock)<=0;
+  var stock=prodStockValue(p);
+  if(stock==null)
+    return '<span class="prod-stock is-unknown">Tồn: <b>—'
+      +(p&&p.unit?" "+esc(p.unit):"")+'</b> · Chưa có tồn</span>';
+  var out=stock<=0;
   return '<span class="prod-stock'+(out?" is-out":(prodStockClass(p)==="is-low"?" is-low":""))+'">Tồn: <b>'
-    +fmtQty(p.stock)+(p.unit?" "+esc(p.unit):"")+"</b>"
+    +fmtQty(stock)+(p.unit?" "+esc(p.unit):"")+"</b>"
     +(out?" · Hết hàng":"")+"</span>";
 }
 function prodOptionMetaHTML(p){
@@ -541,12 +558,15 @@ function prodCardHTML(p){
   h+="</span>";
   var incoming=prodNumOrNull(p.incoming!=null?p.incoming:p.sapVe);
   var sellable=prodNumOrNull(p.sellable!=null?p.sellable:p.availableQty);
-  var stock=prodNumOrNull(p.stock);
+  var stock=prodStockValue(p);
   var price=prodNumOrNull(p.price);
   var left=[],right=[];
   if(incoming!=null) left.push('<span>Sắp về: <b>'+fmtQty(incoming)+"</b></span>");
   if(sellable!=null) left.push('<span>Có thể bán: <b>'+fmtQty(sellable)+"</b></span>");
-  if(stock!=null){
+  if(stock==null){
+    right.push('<span class="prod-card-stock is-unknown">Tồn: <b>—'
+      +(p.unit?" "+esc(p.unit):"")+'</b> · Chưa có tồn</span>');
+  }else{
     var out=stock<=0;
     right.push('<span class="prod-card-stock'+(out?" is-out":(prodStockClass(p)==="is-low"?" is-low":""))+'">Tồn: <b>'
       +fmtQty(stock)+(p.unit?" "+esc(p.unit):"")+"</b>"
@@ -554,8 +574,8 @@ function prodCardHTML(p){
   }
   if(price!=null&&price>0)
     right.push('<span>Giá bán: <b>'+prodMoney(price)+"</b></span>");
-  if(left.length||right.length)
-    h+='<span class="prod-card-stats"><span class="prod-card-stats-left">'
+  /* June 28/12/2026: mọi thẻ luôn có hàng Tồn, kể cả chưa có số. */
+  h+='<span class="prod-card-stats"><span class="prod-card-stats-left">'
       +left.join("")+'</span><span class="prod-card-stats-right">'
       +right.join("")+"</span></span>";
   h+="</span>";
@@ -590,10 +610,10 @@ function comboNormOption(o){
     label:String(o.label!=null?o.label:(o.value||"")),
     code:String(o.sampleCode||"").trim(),unit:o.unit||"",warehouse:o.warehouse||"",
     sku:o.sku||o.productCode||"",
-    sampleCode:String(o.sampleCode||"").trim(),
+    sampleCode:String(o.sampleCode||"").trim(),barcode:o.barcode||"",
     posActive:o.posActive,active:o.active,posStatus:o.posStatus||o.status||"",
     attribute:o.attribute||o.variant||o.variantAttrs||"",
-    stock:o.stock!=null?o.stock:null,
+    stock:prodStockValue(o),
     min:o.min!=null?o.min:null,price:o.price||o.retailPrice||0,
     imageUrl:o.imageUrl||o.image||o.photoUrl||"",
     incoming:o.incoming!=null?o.incoming:(o.sapVe!=null?o.sapVe:null),
@@ -603,6 +623,7 @@ function comboNormOption(o){
     search:(o.search||((o.label||o.value||"")+" "+(o.code||"")
       +" "+(o.unit||"")+" "+(o.meta||"")))
       +" "+(o.sku||o.productCode||"")+" "+(o.sampleCode||"")
+      +" "+(o.barcode||"")
       +" "+(o.attribute||o.variant||o.variantAttrs||"")};
 }
 function productComboHTML(opts){
@@ -727,7 +748,15 @@ function comboSetActive(combo,idx){
     o.setAttribute("aria-selected",i===idx?"true":"false");
   });
   input.setAttribute("aria-activedescendant",opts[idx].id);
-  opts[idx].scrollIntoView({block:"nearest"});
+  /* Chỉ cuộn trong dropdown; scrollIntoView từng kéo cả modal và
+     làm thẻ đầu bị cắt khi kết quả tìm trả về. */
+  if(idx===0) menu.scrollTop=0;
+  else{
+    var top=opts[idx].offsetTop,bottom=top+opts[idx].offsetHeight;
+    if(top<menu.scrollTop) menu.scrollTop=top;
+    else if(bottom>menu.scrollTop+menu.clientHeight)
+      menu.scrollTop=bottom-menu.clientHeight;
+  }
 }
 function comboRenderMenu(combo,showAll){
   if(!combo||document.body.classList.contains("cfg-text-on")) return;
@@ -743,18 +772,19 @@ function comboRenderMenu(combo,showAll){
   var tokens=q?q.split(" "):[];
   var shown=options.map(function(o,i){
     var hay=prodNorm(o.search+" "+o.label+" "+o.value+" "+o.code
-      +" "+o.sku+" "+o.sampleCode+" "+o.unit+" "+o.meta);
+      +" "+o.sku+" "+o.sampleCode+" "+(o.barcode||"")+" "+o.unit+" "+o.meta);
     if(tokens.some(function(t){return hay.indexOf(t)<0;}))
       return null;
     var score=5;
     if(q&&(prodNorm(o.code)===q||prodNorm(o.sku)===q
-        ||prodNorm(o.sampleCode)===q)) score=0;
+        ||prodNorm(o.sampleCode)===q||prodNorm(o.barcode)===q)) score=0;
     else if(q&&(prodNorm(o.label)===q||prodNorm(o.value)===q))
       score=1;
     else if(q&&prodNorm(o.label).indexOf(q)===0) score=2;
     else if(q&&(prodNorm(o.code).indexOf(q)===0
         ||prodNorm(o.sku).indexOf(q)===0
-        ||prodNorm(o.sampleCode).indexOf(q)===0)) score=3;
+        ||prodNorm(o.sampleCode).indexOf(q)===0
+        ||prodNorm(o.barcode).indexOf(q)===0)) score=3;
     else if(q&&tokens.every(function(t){
       return hay.split(" ").some(function(w){
         return w.indexOf(t)===0;
@@ -929,7 +959,8 @@ function comboExactOption(combo){
   var options=comboOptions(combo);
   var exact=options.filter(function(o){
     return prodNorm(o.value)===q||prodNorm(o.label)===q
-      ||prodNorm(o.code)===q;
+      ||prodNorm(o.code)===q||prodNorm(o.sku)===q
+      ||prodNorm(o.sampleCode)===q||prodNorm(o.barcode)===q;
   })[0]||null;
   if(!exact&&combo.hasAttribute("data-allow-campaign"))
     exact=productFromCampaign(input.value);
@@ -1141,7 +1172,10 @@ document.addEventListener("input",function(e){
   var exact=comboExactOption(combo);
   if(exact&&(prodNorm(input.value)===prodNorm(exact.label)
       ||prodNorm(input.value)===prodNorm(exact.value)
-      ||prodNorm(input.value)===prodNorm(exact.code))){
+      ||prodNorm(input.value)===prodNorm(exact.code)
+      ||prodNorm(input.value)===prodNorm(exact.sku)
+      ||prodNorm(input.value)===prodNorm(exact.sampleCode)
+      ||prodNorm(input.value)===prodNorm(exact.barcode))){
     input.setAttribute("data-selected",exact.value);
     input.setAttribute("data-code",exact.code||"");
     input.setAttribute("data-unit",exact.unit||"");

@@ -120,7 +120,7 @@
                   weight:r.weight||r.kl||"",
                   warehouse:r.warehouse||"",
                   code:String(r.sampleCode||"").trim(),
-                  sku:r.sku||"",sampleCode:String(r.sampleCode||"").trim(),
+                  sku:r.sku||"",barcode:r.barcode||"",sampleCode:String(r.sampleCode||"").trim(),
                   posActive:r.posActive,posStatus:r.posStatus||"",
                   history:[]};});
   }

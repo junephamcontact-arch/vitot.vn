@@ -29,6 +29,7 @@
       if(!row.unit)row.unit=i.unit||"Kg";
       if(!row.code)row.code=code;
       if(i.sku)row.sku=i.sku;
+      if(i.barcode)row.barcode=i.barcode;
       row.sampleCode=String(i.sampleCode||"").trim();row.code=row.sampleCode;
       row.posActive=i.posActive;row.posStatus=i.posStatus||"";
       if(i.variant||i.attribute)row.attribute=i.variant||i.attribute;
@@ -38,9 +39,12 @@
       if(i.sellable!=null)row.sellable=i.sellable;
       if(i.weight)row.weight=i.weight;
       if(!row.warehouse)row.warehouse=i.warehouse||"";
-      if(i.actualStock!=null){row.real=i.actualStock;row.qty=i.actualStock;}
+      var stock=i.stock!=null?i.stock:(i.remain!=null?i.remain:
+        (i.storeStock!=null?i.storeStock:(i.actualStock!=null?i.actualStock:
+        (i.balance!=null?i.balance:i.posStock))));
+      if(stock!=null){row.real=stock;row.qty=stock;row.stock=stock;}
       if(i.balance!=null)row.book=i.balance;
-      if(row.real==null){row.real=0;row.qty=0;}
+      /* Thiếu tồn thật giữ null để thẻ hiện Tồn: —, không bịa 0. */
       if(!by[key]){by[key]=row;
         if(state.inventory.indexOf(row)<0)state.inventory.push(row);}
     });
@@ -48,7 +52,7 @@
   function search(q,input){
     if(!authed())return;
     var ck=String(q||"").trim().toLowerCase();
-    if(cache[ck]&&Date.now()-cache[ck]<300000){ /* v106 cache tìm sản phẩm 5 phút */
+    if(cache[ck]&&Date.now()-cache[ck]<60000){ /* v106 cache tìm sản phẩm 60 giây */
       if(input&&document.contains(input)
           &&typeof comboRenderMenu==="function"){
         var c0=input.closest("[data-prod-combo]");

@@ -296,6 +296,7 @@
       }).catch(function(){
         return api("/api/legacy/kho/units-config")
           .then(function(j){
+          if(mySeq!==prodSearchSeq||!document.contains(combo)) return;
             if(j&&Array.isArray(j.units)&&j.units.length){
               catCache.units=j.units.slice();
               state.khoSettings=state.khoSettings||{};
@@ -551,7 +552,8 @@
       ?"⚠ "+status+" — vẫn nhập được":"";
     var hasStock=stock!=null&&isFinite(Number(stock));
     return {value:name+"|"+(code||""),label:name,
-      code:String(code||"").trim(),sku:sku||"",sampleCode:String(code||"").trim(),attribute:attribute||"",unit:unit||"",
+      code:String(code||"").trim(),sku:sku||"",sampleCode:String(code||"").trim(),
+      barcode:(extra&&extra.barcode)||"",attribute:attribute||"",unit:unit||"",
       posActive:posActive,posStatus:status||"",
       stock:hasStock?Number(stock):null,meta:warn,
       price:(extra&&extra.price)||0,
@@ -559,7 +561,8 @@
       incoming:extra&&extra.incoming!=null?extra.incoming:null,
       sellable:extra&&extra.sellable!=null?extra.sellable:null,
       weight:(extra&&extra.weight)||"",
-      search:name+" "+(sku||"")+" "+(code||"")+" "+(attribute||"")};
+      search:name+" "+(sku||"")+" "+(code||"")+" "
+        +((extra&&extra.barcode)||"")+" "+(attribute||"")};
   }
   function inventoryProductOptions(){
     var seen={},out=[];
@@ -568,8 +571,8 @@
       var key=norm(name)+"|"+norm(code)+"|"+norm(x.sku||"");
       if(!name||seen[key]) return;
       seen[key]=true;
-      out.push(productOption(name,code,x.unit||"",x.posStatus||"",x.real!=null?x.real:(x.actualStock!=null?x.actualStock:(x.book!=null?x.book:(x.stock!=null?x.stock:x.qty))),x.sku||x.productCode||"",x.attribute||x.variant||x.variantAttrs||"",x.posActive,
-        {price:x.price||x.retailPrice||0,imageUrl:x.imageUrl||x.image||"",
+      out.push(productOption(name,code,x.unit||"",x.posStatus||"",x.real!=null?x.real:(x.stock!=null?x.stock:(x.remain!=null?x.remain:(x.storeStock!=null?x.storeStock:(x.actualStock!=null?x.actualStock:(x.book!=null?x.book:(x.posStock!=null?x.posStock:x.qty)))))),x.sku||x.productCode||"",x.attribute||x.variant||x.variantAttrs||"",x.posActive,
+        {barcode:x.barcode||"",price:x.price||x.retailPrice||0,imageUrl:x.imageUrl||x.image||"",
          incoming:x.incoming!=null?x.incoming:x.sapVe,
          sellable:x.sellable!=null?x.sellable:x.availableQty,weight:x.weight||x.kl||""}));
     });
@@ -591,7 +594,7 @@
       +'" value="'+escHtml(opts.value)+'" placeholder="'
       +escHtml(opts.placeholder)+'"></div>';
   }
-  var prodSearchTimer=null;
+  var prodSearchTimer=null,prodSearchSeq=0;
   function searchProducts(combo){
     var input=combo.querySelector("input");
     if(!input||!authed()) return;
@@ -604,6 +607,7 @@
       ||combo.getAttribute("data-vt450-src")||"warehouse";
     var q=input.value.trim();
     clearTimeout(prodSearchTimer);
+    var mySeq=++prodSearchSeq;
     prodSearchTimer=setTimeout(function(){
       /* v2.221226.12: bỏ blind=1 — blind che tồn kho nên dữ liệu
          kho đã có không hiện trong form. Kèm kho đang chọn để
@@ -623,11 +627,13 @@
               String(p.sampleCode||"").trim(),p.unit||p.storeUnit||"",
               p.posStatus||(p.posActive===false
                 ?"Không hoạt động":""),
-              p.storeStock!=null?p.storeStock
+              p.stock!=null?p.stock
+                :(p.remain!=null?p.remain
+                :(p.storeStock!=null?p.storeStock
                 :(p.actualStock!=null?p.actualStock
-                :(p.balance!=null?p.balance:p.stock)),
+                :(p.balance!=null?p.balance:p.posStock)))),
               p.sku||p.productCode||"",p.attribute||p.variant||p.variantAttrs||"",p.posActive,
-              {price:p.price||p.retailPrice||0,imageUrl:p.imageUrl||p.image||"",
+              {barcode:p.barcode||"",price:p.price||p.retailPrice||0,imageUrl:p.imageUrl||p.image||"",
                incoming:p.incoming!=null?p.incoming:p.sapVe,
                sellable:p.sellable!=null?p.sellable:p.availableQty,weight:p.weight||p.kl||""});
           }).filter(function(o){ return o.label; });
@@ -642,6 +648,7 @@
               &&document.contains(combo))
             comboRenderMenu(combo,false);
         }).catch(function(){
+          if(mySeq!==prodSearchSeq||!document.contains(combo)) return;
           combo.setAttribute("data-options",
             encodeURIComponent("[]"));
           combo.setAttribute("data-empty-text",
@@ -650,7 +657,7 @@
               &&document.contains(combo))
             comboRenderMenu(combo,false);
         });
-    },250);
+    },180);
   }
   function readCombo(combo){
     if(!combo) return {name:"",code:"",unit:""};
@@ -1826,6 +1833,12 @@
       if(row) row.remove();
       return;
     }
+  });
+  document.addEventListener("focusin",function(e){
+    var t=e.target;
+    if(!t||!t.closest) return;
+    var combo=t.closest(".prod-combo");
+    if(combo&&combo.closest(".vt450-combo")) searchProducts(combo);
   });
   document.addEventListener("input",function(e){
     var t=e.target;

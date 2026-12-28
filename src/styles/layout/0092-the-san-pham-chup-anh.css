@@ -1,4 +1,4 @@
-/* v5.281226.41: thẻ sản phẩm như POS Sản phẩm/Combo — ảnh trái,
+/* v5.281226.43: thẻ sản phẩm như POS Sản phẩm/Combo — ảnh trái,
    tên/thuộc tính, chip Mã SP xanh + Mã mẫu hồng, hàng số dưới;
    nút chụp chỉ dưới thẻ đã chọn. */
 .prod-combo{width:100%;min-width:0;box-sizing:border-box}
@@ -26,6 +26,7 @@
 .prod-card-stats b{color:var(--ink,#17301d);font-weight:800}
 .prod-card-stock.is-low,.prod-card-stock.is-low b{color:#7a5200}
 .prod-card-stock.is-out,.prod-card-stock.is-out b{color:#b42318}
+.prod-card-stock.is-unknown,.prod-card-stock.is-unknown b,.prod-stock.is-unknown{color:#7a5200}
 .prod-selected-card{display:grid;grid-template-columns:64px minmax(0,1fr);column-gap:14px;row-gap:6px;align-items:start;width:100%;box-sizing:border-box;margin-top:8px;padding:12px 14px;border:1px solid #c7e0cd;border-radius:14px;background:#f7fbf7;text-align:left}
 .prod-selected-warn{grid-column:1/-1;font-size:12px;color:#7a5200}
 .prod-selected-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:2px}
