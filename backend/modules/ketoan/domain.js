@@ -15,9 +15,7 @@ const KETOAN_SHARED_KEY_READ = Object.freeze({
   ktShipPay:['ketoan','ketoan-th','admin','giamdoc','quantri'],
   recon:['kho','sale','thungan','ketoan','ketoan-th','admin','giamdoc','quantri']
 });
-function vhLocNormText(v) {
-  return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
-}
+const { vhLocNormText } = require('../../shared/text');
 function isAccountantU(u) {
   if (!u) return false;
   if (['ketoan', 'ketoanth', 'ketoannb'].includes(u.dept)) return true;

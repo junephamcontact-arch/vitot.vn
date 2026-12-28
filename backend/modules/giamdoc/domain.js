@@ -2,9 +2,7 @@
 /* Module Giám đốc — domain thuần đợt 13 (Backend Roadmap).
    Giám đốc chốt vận hành/kinh doanh, Admin chốt hệ thống; Giám đốc
    không tự thành Admin. Read-model/handler còn legacy. */
-function vhLocNormText(v) {
-  return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
-}
+const { vhLocNormText } = require('../../shared/text');
 function isAdminLike(user) {
   if (!user) return false;
   return !!user.admin || !!user.director
