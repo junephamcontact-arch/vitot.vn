@@ -508,6 +508,7 @@ function funcGrid(){
    subtree giống hệt, khớp dòng/thẻ theo khóa ổn định khi có,
    giữ giá trị ô đang nhập và trạng thái mở/đóng tại chỗ. */
 window.__vtMorphDiag={runs:0,kept:0,changed:0,added:0,removed:0};
+var vtMorphFreshScreen=false;
 function vtMorphKey(node){
   if(!node||node.nodeType!==1)return "";
   var k=node.id||node.getAttribute("data-key")
@@ -542,7 +543,7 @@ function vtMorphAttrs(oldNode,newNode){
   var isNavBtn=oldNode.hasAttribute("data-go")
     ||oldNode.hasAttribute("data-ship-tab")
     ||oldNode.hasAttribute("data-nav-toggle");
-  var keepCls=["closed","open","acc","active","selected","on"]
+  var keepCls=vtMorphFreshScreen?[]:["closed","open","acc","active","selected","on"]
     .filter(function(c){return oldNode.classList.contains(c)
       &&!newNode.classList.contains(c)
       &&!(isNavBtn&&(c==="active"||c==="open"));});
@@ -551,12 +552,12 @@ function vtMorphAttrs(oldNode,newNode){
   var isField=["INPUT","TEXTAREA","SELECT"]
     .indexOf(oldNode.tagName)>=0;
   Array.prototype.slice.call(oldNode.attributes).forEach(function(a){
-    if(isField&&(a.name==="value"||a.name==="checked"
+    if(!vtMorphFreshScreen&&isField&&(a.name==="value"||a.name==="checked"
         ||a.name==="selected"))return;
     if(!newNode.hasAttribute(a.name))oldNode.removeAttribute(a.name);
   });
   Array.prototype.slice.call(newNode.attributes).forEach(function(a){
-    if(isField&&(a.name==="value"||a.name==="checked"
+    if(!vtMorphFreshScreen&&isField&&(a.name==="value"||a.name==="checked"
         ||a.name==="selected"))return;
     if(oldNode.getAttribute(a.name)!==a.value)
       oldNode.setAttribute(a.name,a.value);
@@ -603,7 +604,14 @@ function vtMorphNode(oldNode,newNode){
   }
   var tag=oldNode.tagName;
   if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT"){
-    /* Không ghi đè giá trị người dùng đang có trên màn khi vẽ nền. */
+    /* Vẽ nền cùng màn: không ghi đè giá trị đang nhập.
+       Chuyển màn: đồng bộ giá trị màn mới, không sót form cũ. */
+    if(vtMorphFreshScreen){
+      if(tag==="SELECT")oldNode.selectedIndex=newNode.selectedIndex;
+      else if(oldNode.type==="checkbox"||oldNode.type==="radio")
+        oldNode.checked=!!newNode.checked;
+      else if(oldNode.value!==newNode.value)oldNode.value=newNode.value;
+    }
     diag.changed++;return oldNode;
   }
   if(!oldNode.childNodes.length&&!newNode.childNodes.length){
@@ -613,7 +621,7 @@ function vtMorphNode(oldNode,newNode){
   diag.changed++;
   return oldNode;
 }
-function vtMorphChildren(oldParent,newParent){
+function vtMorphChildren(oldParent,newParent,dropPreserved){
   var diag=window.__vtMorphDiag;
   var oldKids=Array.prototype.slice.call(oldParent.childNodes);
   var keyed={},used=new Set();
@@ -622,16 +630,16 @@ function vtMorphChildren(oldParent,newParent){
     if(k&&!keyed[k])keyed[k]=n;
   });
   var cursor=oldParent.firstChild;
-  while(cursor&&vtMorphPreserved(cursor))cursor=cursor.nextSibling;
+  while(cursor&&!dropPreserved&&vtMorphPreserved(cursor))cursor=cursor.nextSibling;
   Array.prototype.slice.call(newParent.childNodes).forEach(function(newNode){
     var k=vtMorphKey(newNode);
     var match=k&&keyed[k]&&!used.has(keyed[k])
-      &&!vtMorphPreserved(keyed[k])?keyed[k]:null;
+      &&!(!dropPreserved&&vtMorphPreserved(keyed[k]))?keyed[k]:null;
     if(!match){
       /* Khớp theo vị trí khi cùng loại/thẻ: dòng bảng/thẻ không
          khóa vẫn giữ DOM, chỉ chữ bên trong đổi. */
       var cand=cursor;
-      while(cand&&(used.has(cand)||vtMorphPreserved(cand)
+      while(cand&&(used.has(cand)||(!dropPreserved&&vtMorphPreserved(cand))
           ||cand.nodeType!==newNode.nodeType
           ||(cand.nodeType===1&&cand.tagName!==newNode.tagName)
           ||vtMorphKey(cand)))
@@ -648,26 +656,33 @@ function vtMorphChildren(oldParent,newParent){
       used.add(fresh);diag.added++;
       cursor=fresh.nextSibling;
     }
-    while(cursor&&vtMorphPreserved(cursor))
+    while(cursor&&!dropPreserved&&vtMorphPreserved(cursor))
       cursor=cursor.nextSibling;
   });
   oldKids.forEach(function(n){
     if(!used.has(n)&&n.parentNode===oldParent){
       /* Nút lớp phụ chèn sau vẽ (breadcrumb/panel tại chỗ) giữ
          nguyên, tránh gỡ rồi chèn lại gây ẩn hiện. */
-      if(vtMorphPreserved(n)){diag.kept++;return;}
+      if(!dropPreserved&&vtMorphPreserved(n)){diag.kept++;return;}
       oldParent.removeChild(n);diag.removed++;
     }
   });
 }
 function vtMorphContent(html,preserve){
   var diag=window.__vtMorphDiag;diag.runs++;
-  if(!preserve||!content.childNodes.length){
+  if(!content.childNodes.length){
     content.innerHTML=html;return;
   }
+  /* v28 chống nháy toàn app: chuyển màn/tab cũng morph tối
+     thiểu thay vì innerHTML toàn bộ. Khung .screen/page-head/
+     panel giống nhau giữ nguyên nút DOM, ảnh nền không vẽ lại,
+     chỉ phần chữ/số/dòng đổi mới thay. Panel lớp phụ của màn
+     cũ bị dọn khi không preserve để không sót sang màn mới. */
   var tpl=document.createElement("template");
   tpl.innerHTML=html;
-  vtMorphChildren(content,tpl.content);
+  vtMorphFreshScreen=!preserve;
+  try{vtMorphChildren(content,tpl.content,!preserve);}
+  finally{vtMorphFreshScreen=false;}
 }
 window.__vtMorphContent=vtMorphContent;
 
@@ -835,7 +850,7 @@ function renderScreen(opts){
   if(sc.hero||sc.quick) h+='<div class="only-mobile">'+funcGrid()+'</div>';
   h+='</div>';
   window.__vtRenderDiag.called++;
-  if(!shipDirect&&((preserve&&sameScreen&&h===lastRawH&&lastRawKey===key
+  if(((preserve&&sameScreen&&h===lastRawH&&lastRawKey===key
         &&!window.__vtForceNextRender)
       ||(domRestored&&cachedRaw!=null&&h===cachedRaw))
       &&content.innerHTML.length>0){

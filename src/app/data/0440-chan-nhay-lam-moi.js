@@ -132,7 +132,7 @@
         if(pendingTimer){clearTimeout(pendingTimer);
           pendingTimer=null;}
         pendingOpts=null; diag.shipDirect++;
-        return execute(opts,true);
+        return execute(opts,!!opts.force);
       }
       var userDriven=Date.now()-lastGestureAt<GESTURE_MS;
       /* Chuyển màn / vẽ mới rõ ràng / thao tác người dùng:
@@ -146,7 +146,7 @@
         if(pendingTimer){clearTimeout(pendingTimer);
           pendingTimer=null;}
         pendingOpts=null;
-        return execute(opts,opts.preserve===false||!!opts.force||key!==lastKey);
+        return execute(opts,!!opts.force);
       }
       /* v58: lượt vẽ do người dùng bấm tab/điều hướng (opts.user)
          vẽ ngay kể cả vừa cuộn; chỉ vẽ nền mới hoãn/gộp. */

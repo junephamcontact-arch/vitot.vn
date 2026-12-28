@@ -1,0 +1,23 @@
+/* v5.281226.28 — chặn nháy toàn app.
+   Lúc thay DOM (html.vt-rendering) tắt transition/animation của
+   nội dung/sidebar/tabbar: nút active, thẻ, panel hiện đúng trạng
+   thái cuối ngay khung hình đầu, không nhấp nháy hai nhịp.
+   Modal/toast/loading giữ hiệu ứng riêng. */
+html.vt-rendering #content *,
+html.vt-rendering #content *::before,
+html.vt-rendering #content *::after,
+html.vt-rendering .sidebar *,
+html.vt-rendering .tabbar *,
+html.vt-rendering .ds-nav-drawer *{
+  transition:none!important;
+  animation:none!important;
+}
+/* Rãnh cuộn ổn định: nội dung dài/ngắn không xô ngang màn. */
+#content{scrollbar-gutter:stable}
+html{scrollbar-gutter:stable}
+/* Ảnh trong nội dung không chặn sơn khung đầu. */
+#content img{decoding:async}
+@media (prefers-reduced-motion:reduce){
+  #content *,#content *::before,#content *::after,
+  .sidebar *,.tabbar *{transition:none!important;animation:none!important}
+}
