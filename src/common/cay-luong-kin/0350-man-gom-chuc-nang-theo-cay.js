@@ -81,6 +81,13 @@ function inlineCloseDetail(){
 }
 function inlineRestoreDetail(){
   var d=state.inlineDetail;
+  /* June 28/12: phiếu nhập/xuất chỉ mở centered modal;
+     trạng thái inline cũ không được khôi phục sau render. */
+  if(d&&d.kind==="stock-detail"){
+    state.inlineDetail=null;
+    inlineRemoveDom();
+    return;
+  }
   if(!d||d.dept!==state.dept||d.screen!==state.screen)
     return;
   if(content.querySelector(".inline-detail")) return;
@@ -272,7 +279,7 @@ openModal=function(title,sub,bodyHTML,okLabel,onOk){
   }
   inlineOrigOpenModal(title,sub,bodyHTML,okLabel,onOk);
 };
-var INLINE_DETAIL_KINDS={"detail":1,"stock-detail":1,
+var INLINE_DETAIL_KINDS={"detail":1,
   "inv-detail":1,"dispatch-detail":1,"bill-view":1,
   "photo-view":1,"weigh-photo":1};
 /* Một lần bấm có thể tới qua hai bộ điều phối click của
@@ -313,6 +320,14 @@ handleAct=function(kind,arg,label,el){
   if(kind==="ship-mon-close"){
     state.shipMonDetail=null;
     renderPreservingScroll();
+    return;
+  }
+  /* June 28/12: chi tiết phiếu nhập/xuất mở centered modal.
+     Lớp inline cũ từng bắt openModal trước lớp 0477 nên modal
+     không bao giờ hiện; đi thẳng handler gốc và dọn panel cũ. */
+  if(kind==="stock-detail"){
+    inlineCloseDetail();
+    inlineOrigHandleAct(kind,arg,label,el);
     return;
   }
   /* June 27/12: chi tiết đơn Ví Ship mở centered modal,

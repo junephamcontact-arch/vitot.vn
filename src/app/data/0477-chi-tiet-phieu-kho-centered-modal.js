@@ -1,11 +1,14 @@
 "use strict";
-/* v5.281226.44 June 28/12/2026: ấn phiếu Kho xem chi tiết bằng
+/* v5.281226.45 June 28/12/2026: ấn phiếu Kho xem chi tiết bằng
    centered modal PC/Mobile, không mở inline dưới danh sách.
+   Lớp 0350 đã thôi bắt stock-detail thành inline; lớp này dọn
+   panel cũ còn sót, giữ vị trí cuộn danh sách khi đóng modal.
    Áp dụng phiếu nhập/xuất/kiểm/chế biến/cân/đề xuất dùng chung
    openModal. Dòng sản phẩm thành thẻ riêng, chữ không chồng. */
 (function(){
   if(window.__vtSlipDetailModal)return;
   window.__vtSlipDetailModal=true;
+  var slipScroll=null;
 
   var css=[
     ".scrim:has(>.modal.vt-slip-detail-modal){place-items:center!important;",
@@ -189,6 +192,26 @@
     var bodyEl=document.getElementById("modalBody");
     if(!modal||!bodyEl)return;
     var code=slipCode(title,sub);
+    /* Không để panel inline của chính phiếu này còn trong DOM
+       phía sau modal, kể cả khi vừa cập nhật bản mới. */
+    document.querySelectorAll(
+      "#content .inline-detail,#content .inline-detail-row")
+      .forEach(function(panel){
+        if(!code||String(panel.textContent||"")
+            .toUpperCase().indexOf(code)>=0)
+          panel.remove();
+      });
+    document.querySelectorAll("#content .inline-open")
+      .forEach(function(el){
+        if(!code||String(el.textContent||"")
+            .toUpperCase().indexOf(code)>=0){
+          el.classList.remove("inline-open");
+          el.setAttribute("aria-expanded","false");
+        }
+      });
+    if(typeof state!=="undefined"&&state.inlineDetail
+        &&state.inlineDetail.kind==="stock-detail")
+      state.inlineDetail=null;
     var found=findSlip(code);
     var parsed=parseBody(bodyEl);
     parsed.lines=enrichLines(parsed.lines,found);
@@ -197,15 +220,10 @@
     modal.classList.add("wide","vt-slip-detail-modal");
     modal.dataset.vtModalType="detail";
     var foot=document.getElementById("modalFoot");
-    if(foot&&!foot.querySelector("[data-vt-slip-close]")){
-      var close=document.createElement("button");
-      close.type="button";close.className="btn gray";
-      close.setAttribute("data-vt-slip-close","1");
-      close.textContent="Đóng";
-      close.addEventListener("click",function(){
-        if(typeof closeModal==="function")closeModal();
-      });
-      foot.appendChild(close);
+    if(foot){
+      /* Modal chung đã có nút Đóng; không thêm nút trùng. */
+      var close=foot.querySelector("#modalCancel");
+      if(close)close.textContent="Đóng";
       /* Phiếu nhập/xuất chưa hủy: giữ đường xóa kèm lý do
          hiện hữu ngay trong modal chi tiết. */
       if(found&&(found.kind==="in"||found.kind==="out")
@@ -220,7 +238,8 @@
             handleAct("slip-cancel",found.kind+"|"+found.slip.id,
               "Xóa phiếu",del);
         });
-        foot.insertBefore(del,close);
+        if(close)foot.insertBefore(del,close);
+        else foot.appendChild(del);
       }
     }
     bodyEl.scrollTop=0;
@@ -229,13 +248,42 @@
   if(typeof openModal==="function"){
     var rawOpenModal=openModal;
     openModal=function(title,sub,bodyHTML,okLabel,onOk){
+      var slip=isSlipDetail(String(title||""),String(sub||""),
+        String(bodyHTML||""));
+      if(slip){
+        var contentEl=document.getElementById("content");
+        slipScroll={
+          content:contentEl?contentEl.scrollTop||0:0,
+          window:window.scrollY||0
+        };
+      }
       var out=rawOpenModal.apply(this,arguments);
-      if(isSlipDetail(String(title||""),String(sub||""),
-          String(bodyHTML||"")))
+      if(slip)
         decorateSlipModal(String(title||""),String(sub||""));
       return out;
     };
     window.openModal=openModal;
+  }
+  if(typeof closeModal==="function"){
+    var rawCloseModal=closeModal;
+    closeModal=function(){
+      var modal=document.querySelector(".modal");
+      var wasSlip=!!(modal&&modal.classList
+        .contains("vt-slip-detail-modal"));
+      var out=rawCloseModal.apply(this,arguments);
+      if(wasSlip){
+        modal.classList.remove("vt-slip-detail-modal","wide");
+        if(slipScroll){
+          var contentEl=document.getElementById("content");
+          if(contentEl)contentEl.scrollTop=slipScroll.content;
+          if(window.scrollTo)
+            window.scrollTo(0,slipScroll.window);
+          slipScroll=null;
+        }
+      }
+      return out;
+    };
+    window.closeModal=closeModal;
   }
 
   /* Ấn cả thẻ phiếu mở chi tiết, không bắt buộc đúng nút Chi tiết.
