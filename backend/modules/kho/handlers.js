@@ -888,6 +888,15 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
     const blind = url.searchParams.get('blind') === '1' || (!canDo(user, 'kho-inventory') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !canDo(user, 'sale-programs'));
     const wh = String(url.searchParams.get('warehouse') || '');
     const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
+    /* June 28/12/2026: picker chỉ sản phẩm đang hoạt động + mã mẫu thật.
+       Không suy mã mẫu từ SKU/Mã SP; chưa có trên POS cũng loại. */
+    const eligibleProduct = x => !!String((x && x.sampleCode) || '').trim() && x && x.posActive === true;
+    const productFilterMeta = rows => ({
+      total: rows.length,
+      eligible: rows.filter(eligibleProduct).length,
+      excludedInactive: rows.filter(x => !(x && x.posActive === true)).length,
+      excludedMissingSample: rows.filter(x => !String((x && x.sampleCode) || '').trim()).length
+    });
     if (src === 'warehouse') {
       const showStock = !blind || (canDo(user, 'weigh') && url.searchParams.get('stock') === '1');
       const undMap = showStock ? soldUndeductedByName() : null;
@@ -904,8 +913,10 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
         const codes = resolveProdCodes(e.code, e.name, e.warehouse);
         const pos = findPosItem(codes.sampleCode || codes.sku || e.code, e.name, e.warehouse);
         return { e, codes, pos, name: e.name, code: e.code, sku: codes.sku, sampleCode: codes.sampleCode,
-          warehouse: e.warehouse, posStatus: pos ? (pos.posStatus || (pos.posActive === false ? 'Không hoạt động' : 'Hoạt động')) : 'Chưa có trên POS' };
+          warehouse: e.warehouse, posActive: pos ? pos.posActive === true : null, posStatus: pos ? (pos.posStatus || (pos.posActive === false ? 'Không hoạt động' : 'Hoạt động')) : 'Chưa có trên POS' };
       });
+      const filterMeta = productFilterMeta(cand);
+      cand = cand.filter(eligibleProduct);
       if (q) cand = prodSearchSort(cand.filter(x => prodSearchMatch(x.name + ' ' + x.code + ' ' + x.sku + ' ' + x.sampleCode + ' ' + x.warehouse + ' ' + x.posStatus, q)), q);
       const limit = Math.min(20, Math.max(1, parseInt(url.searchParams.get('limit') || '20') || 20));
       cand = cand.slice(0, limit);
@@ -917,7 +928,7 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
         const und = undMap.get(normProdName(e.name)) || 0;
         return { ...base, balance: e.stock, actualStock: round3(e.stock - und) };
       });
-      return send(res, 200, { items: out }, { etag: true });
+      return send(res, 200, { items: out, filterMeta }, { etag: true });
     }
     const hideNums = blind || !isAdmin(user);
     /* 1.291126.100: nguồn picker POS = state.posSyncStockItems
@@ -947,8 +958,10 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
           storeStock: blind ? undefined : (st ? st.stock : null), storeUnit: st ? (st.unit || '') : '' };
         return hideNums ? base : { ...base, stock: i.stock, sellable: i.sellable };
       });
+      items = items.filter(eligibleProduct);
       posPickerMemo = { key: posMemoKey, items };
     }
+    const filterMeta = productFilterMeta(srcItems);
     const limit = Math.min(20, Math.max(1, parseInt(url.searchParams.get('limit') || '20') || 20));
     let outItems = khoCatalogSearch(items, q, limit);
     if (q && outItems.length < limit) {
@@ -956,16 +969,18 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
       for (const e of computeLedger().filter(x => x.fromInbound || x.processIn > 0)) {
         if (outItems.length >= limit) break;
         const codes = resolveProdCodes(e.code, e.name, e.warehouse);
+        const pos = findPosItem(codes.sampleCode || codes.sku || e.code, e.name, e.warehouse);
+        if (!eligibleProduct({ sampleCode: codes.sampleCode, posActive: pos ? pos.posActive === true : null })) continue;
         const key = (codes.sampleCode || codes.sku || '') + '|' + normProdName(e.name);
         if (seen.has(key)) continue;
         if (!prodSearchMatch(e.name + ' ' + e.code + ' ' + codes.sku + ' ' + codes.sampleCode + ' ' + e.warehouse, q)) continue;
         seen.add(key);
         outItems.push({ key: 'wh:' + entryKeyOf(e.warehouse, e.code, e.name), sku: codes.sku, name: e.name, label: e.name, variant: '', attribute: '',
           sampleCode: codes.sampleCode, warehouse: e.warehouse, unit: e.unit || 'Kg',
-          posActive: null, posStatus: 'Chưa có trên POS', storeStock: blind ? undefined : e.stock });
+          posActive: true, posStatus: pos.posStatus || 'Hoạt động', storeStock: blind ? undefined : e.stock });
       }
     }
-    return send(res, 200, { items: outItems.slice(0, 20), posUpdatedAt: khoPosCatalog().updatedAt, posNote: items.length ? '' : 'Danh mục Neon Kho đang trống — Admin đồng bộ sản phẩm POS trong Cài đặt → Kết nối, rồi mở lại form.' });
+    return send(res, 200, { items: outItems.slice(0, 20), filterMeta, posUpdatedAt: khoPosCatalog().updatedAt, posNote: items.length ? '' : 'Chưa có sản phẩm đang hoạt động có mã mẫu trong danh mục Neon Kho — Admin đồng bộ sản phẩm POS trong Cài đặt → Kết nối, rồi mở lại form.' });
   
   } finally { if (deps.__set_posPickerMemo) deps.__set_posPickerMemo(posPickerMemo); }
 }

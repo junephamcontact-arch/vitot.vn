@@ -55,7 +55,7 @@
     });
   }
   window.vitotLoadPromos=loadPromos;
-  window.vitotLoadPromoCatalog=function(){if(state.inventory&&state.inventory.length)return;if(!window.vitotApiFetch)return;window.vitotApiFetch("/api/legacy/kho/products?src=pos&q=&limit=200").then(function(j){var items=(j&&j.items)||[];if(items.length){state.inventory=items.map(function(x){return{prod:x.name||x.productName||"",code:x.sampleCode||x.code||"",unit:x.unit||"",warehouse:x.warehouse||"",real:x.stock||0,min:0}});if(onPromoScreen())renderScreen({preserve:true})}}).catch(function(){})};
+  window.vitotLoadPromoCatalog=function(){if(state.inventory&&state.inventory.length)return;if(!window.vitotApiFetch)return;window.vitotApiFetch("/api/legacy/kho/products?src=pos&q=&limit=200").then(function(j){var items=(j&&j.items)||[];if(items.length){state.inventory=items.map(function(x){return{prod:x.name||x.productName||"",code:String(x.sampleCode||"").trim(),sampleCode:String(x.sampleCode||"").trim(),sku:x.sku||"",attribute:x.attribute||x.variant||"",posActive:x.posActive,posStatus:x.posStatus||"",unit:x.unit||"",warehouse:x.warehouse||"",real:x.stock||0,min:0}});if(onPromoScreen())renderScreen({preserve:true})}}).catch(function(){})};
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(function(){
     if(onPromoScreen())loadPromos(true);
   });

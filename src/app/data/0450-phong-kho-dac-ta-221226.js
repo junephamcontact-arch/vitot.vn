@@ -544,25 +544,26 @@
   }
 
   /* ---------- sản phẩm: chỉ Tên + Mã mẫu ---------- */
-  function productOption(name,code,unit,status,stock,sku,attribute){
+  function productOption(name,code,unit,status,stock,sku,attribute,posActive){
     /* Dropdown chỉ hiện tên + Mã SP + Mã mẫu + Tồn ĐVT một lần;
        cảnh báo trạng thái POS chỉ nằm dưới ô sau khi chọn. */
     var warn=status&&status!=="Hoạt động"
       ?"⚠ "+status+" — vẫn nhập được":"";
     var hasStock=stock!=null&&isFinite(Number(stock));
     return {value:name+"|"+(code||""),label:name,
-      code:code||"",sku:sku||"",sampleCode:code||"",attribute:attribute||"",unit:unit||"",
+      code:String(code||"").trim(),sku:sku||"",sampleCode:String(code||"").trim(),attribute:attribute||"",unit:unit||"",
+      posActive:posActive,posStatus:status||"",
       stock:hasStock?Number(stock):null,meta:warn,
       search:name+" "+(sku||"")+" "+(code||"")+" "+(attribute||"")};
   }
   function inventoryProductOptions(){
     var seen={},out=[];
     (state.inventory||[]).forEach(function(x){
-      var name=x.prod||x.name||"",code=x.sampleCode||x.code||"";
+      var name=x.prod||x.name||"",code=String(x.sampleCode||"").trim();
       var key=norm(name)+"|"+norm(code)+"|"+norm(x.sku||"");
       if(!name||seen[key]) return;
       seen[key]=true;
-      out.push(productOption(name,code,x.unit||"",x.posStatus||"",x.real!=null?x.real:(x.actualStock!=null?x.actualStock:(x.book!=null?x.book:(x.stock!=null?x.stock:x.qty))),x.sku||x.productCode||"",x.attribute||x.variant||x.variantAttrs||""));
+      out.push(productOption(name,code,x.unit||"",x.posStatus||"",x.real!=null?x.real:(x.actualStock!=null?x.actualStock:(x.book!=null?x.book:(x.stock!=null?x.stock:x.qty))),x.sku||x.productCode||"",x.attribute||x.variant||x.variantAttrs||"",x.posActive));
     });
     return out;
   }
@@ -611,13 +612,13 @@
           var rows=(j&&(j.items||j.products))||[];
           var opts=rows.map(function(p){
             return productOption(p.label||p.name||"",
-              p.sampleCode||p.code||"",p.unit||p.storeUnit||"",
+              String(p.sampleCode||"").trim(),p.unit||p.storeUnit||"",
               p.posStatus||(p.posActive===false
                 ?"Không hoạt động":""),
               p.storeStock!=null?p.storeStock
                 :(p.actualStock!=null?p.actualStock
                 :(p.balance!=null?p.balance:p.stock)),
-              p.sku||p.productCode||"",p.attribute||p.variant||p.variantAttrs||"");
+              p.sku||p.productCode||"",p.attribute||p.variant||p.variantAttrs||"",p.posActive);
           }).filter(function(o){ return o.label; });
           combo.setAttribute("data-options",
             encodeURIComponent(JSON.stringify(opts)));

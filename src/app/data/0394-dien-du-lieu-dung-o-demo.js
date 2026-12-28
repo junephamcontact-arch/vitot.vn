@@ -720,9 +720,10 @@
     if(stock.length&&!window.__vtKhoInventoryApiLoaded)state.inventory=stock.map(function(r){
       var qty=num(r.stock_qty!=null?r.stock_qty:r.sellable_qty);
       return {prod:r.product_name||r.variant_code||r.product_code||"",
-        code:r.sample_code||r.variant_code||r.product_code||"",
+        code:String(r.sample_code||r.variant_code||"").trim(),
         sku:r.sku||r.product_code||"",
-        sampleCode:r.sample_code||r.variant_code||"",attribute:r.variant_attrs||r.variant||"",
+        sampleCode:String(r.sample_code||r.variant_code||"").trim(),attribute:r.variant_attrs||r.variant||"",
+        posActive:!/không/i.test(String(r.pos_status||"")),posStatus:r.pos_status||"Hoạt động",
         unit:r.unit||"",qty:qty,book:qty,real:qty,diff:0,min:0,checkedBy:"",
         checkTime:r.synced_at_text||"",history:[]};})
       .filter(function(x){return x.prod;});

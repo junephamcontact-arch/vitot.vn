@@ -26132,18 +26132,22 @@ async function adminRevFlows(tk) {
         unitByGroup[String(g.id)] = { unit: String((def && def.name) || g.name || '').trim(), exchangeValue: Number(def && def.exchange_value) || 1 };
       }
       const items = []; let page = 1, totalPages = 1;
+      let excludedInactive = 0, excludedMissingSample = 0, seenVariations = 0;
       while (page <= totalPages) {
         const d = await mcpCallTool(apiKey, 'pos_product', { action: 'list_products_variations', shop_id: shopId, page_size: 100, page_number: page, product_status: 'not_locked' }, { fresh: true });
         totalPages = Number(d.total_pages) || 1;
         for (const v of (d.data || [])) {
-          if (!v || v.is_locked === true || v.is_hidden === true || v.is_removed === true) continue;
-          const prod = (v.product && typeof v.product === 'object') ? v.product : {};
+          seenVariations++;
+          const prod0 = (v && v.product && typeof v.product === 'object') ? v.product : {};
+          if (!v || v.is_locked === true || v.is_hidden === true || v.is_removed === true || prod0.is_hidden === true || prod0.is_removed === true || prod0.is_locked === true) { excludedInactive++; continue; }
+          if (!String(v.display_id || '').trim()) { excludedMissingSample++; continue; }
+          const prod = prod0;
           const groupId = String(prod.measure_group_id || v.measure_group_id || '');
           const unitInfo = unitByGroup[groupId] || { unit: '', exchangeValue: 1 };
           const variant = (Array.isArray(v.fields) ? v.fields : []).map(f => String((f && (f.value || f.keyValue || f.name)) || '')).filter(Boolean).join(', ');
           const item = {
             variationId: String(v.id || ''), productCode: String(prod.display_id || ''),
-            sampleCode: String(v.display_id || v.sku || ''), sku: String(v.sku || ''), barcode: String(v.barcode || ''),
+            sampleCode: String(v.display_id || '').trim(), sku: String(v.sku || ''), barcode: String(v.barcode || ''), posActive: true, posStatus: 'Hoạt động',
             name: String(prod.name || v.name || ''), variant,
             price: Number(v.retail_price) || 0, remain: Number(v.remain_quantity) || 0,
             unit: unitInfo.unit, exchangeValue: unitInfo.exchangeValue, measureGroupId: groupId
@@ -26156,6 +26160,7 @@ async function adminRevFlows(tk) {
       }
       const after = posMcpMetricsSnapshot();
       cache.at = Date.now(); cache.shopId = shopId; cache.items = items;
+      cache.filterMeta = { total: seenVariations, eligible: items.length, excludedInactive, excludedMissingSample };
       cache.calls = after.toolCalls - before.toolCalls;
       cache.bytes = after.bytesReceived - before.bytesReceived;
       cache.ms = Date.now() - t0;
@@ -26175,7 +26180,7 @@ async function adminRevFlows(tk) {
       }
       const out = rows.slice(0, 50).map(({ _n, _codes, ...x }) => x);
       return send(res, 200, { ok: true, pilot: 'tester-kho-read-only', shopId, hasKey: true,
-        total: cache.items.length, hits: rows.length, rows: out,
+        total: cache.items.length, hits: rows.length, rows: out, filterMeta: cache.filterMeta || { total: cache.items.length, eligible: cache.items.length, excludedInactive: 0, excludedMissingSample: 0 },
         cacheAgeSec: Math.round((Date.now() - cache.at) / 1000), searchMs: Date.now() - tSearch,
         sync: { calls: cache.calls, bytesReceived: cache.bytes, ms: cache.ms } });
     } catch (e) {
@@ -26385,7 +26390,7 @@ async function adminRevFlows(tk) {
         return '';
       };
       const found=await mcpCallTool(cfg.apiKey,'pos_product',{action:'list_products_variations',shop_id:cfg.shopId,page_size:20,page_number:1,search:code||name});
-      const vars=(found.data||[]).filter(v=>v&&v.id&&v.is_locked!==true&&v.is_hidden!==true);
+      const vars=(found.data||[]).filter(v=>v&&v.id&&String(v.display_id||'').trim()&&v.is_locked!==true&&v.is_hidden!==true&&v.is_removed!==true&&!(v.product&&(v.product.is_locked===true||v.product.is_hidden===true||v.product.is_removed===true)));
       const v=vars.find(x=>String(x.barcode||'')===code||String(x.display_id||'')===code||String(x.sku||'')===code)||vars.find(x=>String((x.product&&x.product.name)||'').toLowerCase()===name.toLowerCase())||vars[0];
       if(!v) throw new Error('Không tìm thấy sản phẩm trên POS');
       const price=Number(v.retail_price)||0, pname=String((v.product&&v.product.name)||name);

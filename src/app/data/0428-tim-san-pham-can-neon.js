@@ -20,7 +20,7 @@
         +String(x.code||"").toLowerCase()]=x;});
     (items||[]).forEach(function(i){
       var name=i.label||i.name||"";if(!name)return;
-      var code=i.sampleCode||i.sku||i.code||"";
+      var code=String(i.sampleCode||"").trim();
       var key=name.toLowerCase()+"|"+String(code).toLowerCase();
       var row=by[key]||state.inventory.filter(function(x){
           return String(x.prod||"").toLowerCase()===name.toLowerCase();})[0]
@@ -29,7 +29,8 @@
       if(!row.unit)row.unit=i.unit||"Kg";
       if(!row.code)row.code=code;
       if(i.sku)row.sku=i.sku;
-      if(i.sampleCode)row.sampleCode=i.sampleCode;
+      row.sampleCode=String(i.sampleCode||"").trim();row.code=row.sampleCode;
+      row.posActive=i.posActive;row.posStatus=i.posStatus||"";
       if(i.variant||i.attribute)row.attribute=i.variant||i.attribute;
       if(!row.warehouse)row.warehouse=i.warehouse||"";
       if(i.actualStock!=null){row.real=i.actualStock;row.qty=i.actualStock;}
