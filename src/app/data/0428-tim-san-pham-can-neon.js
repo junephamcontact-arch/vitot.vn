@@ -30,6 +30,7 @@
       if(!row.code)row.code=code;
       if(i.sku)row.sku=i.sku;
       if(i.sampleCode)row.sampleCode=i.sampleCode;
+      if(i.variant||i.attribute)row.attribute=i.variant||i.attribute;
       if(!row.warehouse)row.warehouse=i.warehouse||"";
       if(i.actualStock!=null){row.real=i.actualStock;row.qty=i.actualStock;}
       if(i.balance!=null)row.book=i.balance;

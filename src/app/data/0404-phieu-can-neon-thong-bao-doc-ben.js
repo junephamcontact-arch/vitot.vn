@@ -635,6 +635,8 @@
           ||prodEl.getAttribute("data-sample")||"",
         warehouse:prodEl.getAttribute("data-warehouse")||"",
         catalogUnit:prodEl.getAttribute("data-unit")||"",
+        photoFileId:prodEl.getAttribute("data-photo-file")||"",
+        photoUrl:prodEl.getAttribute("data-photo-url")||"",
         saleNote:noteEl?noteEl.value.trim():""});
     });
     if(!lines.length){

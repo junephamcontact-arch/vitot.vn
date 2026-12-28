@@ -910,7 +910,7 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
       const limit = Math.min(20, Math.max(1, parseInt(url.searchParams.get('limit') || '20') || 20));
       cand = cand.slice(0, limit);
       const out = cand.map(({ e, codes, pos, posStatus }) => {
-        const base = { key: 'wh:' + entryKeyOf(e.warehouse, e.code, e.name), warehouse: e.warehouse, code: e.code, name: e.name, label: e.name, unit: e.unit || (pos && pos.unit) || '', sku: codes.sku, sampleCode: codes.sampleCode, fromProcess: !e.fromInbound && e.processIn > 0,
+        const base = { key: 'wh:' + entryKeyOf(e.warehouse, e.code, e.name), warehouse: e.warehouse, code: e.code, name: e.name, label: e.name, variant: (pos && pos.variant) || '', attribute: (pos && pos.variant) || '', unit: e.unit || (pos && pos.unit) || '', sku: codes.sku, sampleCode: codes.sampleCode, fromProcess: !e.fromInbound && e.processIn > 0,
           posActive: pos ? pos.posActive !== false : null, posStatus,
           posStock: blind ? null : (pos ? Number(pos.stock) || 0 : null) };
         if (!showStock) return base;
@@ -960,7 +960,7 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
         if (seen.has(key)) continue;
         if (!prodSearchMatch(e.name + ' ' + e.code + ' ' + codes.sku + ' ' + codes.sampleCode + ' ' + e.warehouse, q)) continue;
         seen.add(key);
-        outItems.push({ key: 'wh:' + entryKeyOf(e.warehouse, e.code, e.name), sku: codes.sku, name: e.name, label: e.name,
+        outItems.push({ key: 'wh:' + entryKeyOf(e.warehouse, e.code, e.name), sku: codes.sku, name: e.name, label: e.name, variant: '', attribute: '',
           sampleCode: codes.sampleCode, warehouse: e.warehouse, unit: e.unit || 'Kg',
           posActive: null, posStatus: 'Chưa có trên POS', storeStock: blind ? undefined : e.stock });
       }
@@ -2024,7 +2024,8 @@ async function khoApiWeighPostHandler(deps, ctx) {
         name: dispProdName(l && l.name), code: String((l && l.code) || '').trim(),
         sampleCode: String((l && l.sampleCode) || '').trim(),
         warehouse: String((l && l.warehouse) || '').trim(), catalogUnit: String((l && (l.catalogUnit || l.unit)) || '').trim(),
-        saleNote: weighCleanNote(l && (l.saleNote != null ? l.saleNote : (l.note != null ? l.note : l.sale_note)))
+        saleNote: weighCleanNote(l && (l.saleNote != null ? l.saleNote : (l.note != null ? l.note : l.sale_note))),
+        photoFileId: String((l && l.photoFileId) || '').trim(), photoUrl: String((l && l.photoUrl) || '').trim()
       })).filter(l => l.name);
     if (!linesIn.length) return send(res, 400, { error: 'Chọn ít nhất 1 sản phẩm cần cân.' });
     const badNote = linesIn.find(l => l.saleNote.length > WEIGH_NOTE_MAX);
@@ -2076,9 +2077,14 @@ async function khoApiWeighPostHandler(deps, ctx) {
     for (let i = 0; i < linesIn.length; i++) {
       const l = linesIn[i];
       await dbQuery(
-        `INSERT INTO weigh_lines (request_id, line_no, product_name, product_code, sample_code, warehouse, unit, catalog_unit, requested_qty, sale_note, status, created_ms)
-         VALUES ($1,$2,$3,$4,$5,$6,'Kg',$7,NULL,$8,'waiting',$9)`,
-        [reqId, i + 1, l.name, l.code, l.sampleCode || '', l.warehouse, l.catalogUnit, l.saleNote, now]);
+        `INSERT INTO weigh_lines (request_id, line_no, product_name, product_code, sample_code, warehouse, unit, catalog_unit, requested_qty, sale_note, status, created_ms, backup_photo_file_id, backup_photo_url, backup_photo_by, backup_photo_at_text, backup_photo_ms)
+         VALUES ($1,$2,$3,$4,$5,$6,'Kg',$7,NULL,$8,'waiting',$9,$10,$11,$12,$13,$14)`,
+        [reqId, i + 1, l.name, l.code, l.sampleCode || '', l.warehouse, l.catalogUnit, l.saleNote, now,
+          /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? l.photoFileId : '',
+          /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? l.photoUrl : '',
+          /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? user.name : '',
+          /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? nowText() : '',
+          /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? now : 0]);
     }
     const lineSummary = linesIn.map(l => `${l.name}${l.sampleCode ? ' [Mã mẫu ' + l.sampleCode + ']' : ''}${l.saleNote ? ' (Note: ' + l.saleNote + ')' : ''}`).join(', ');
     await weighEvent(code, 0, 'Sale tạo phiếu', user, `${linesIn.length} dòng: ${lineSummary}${b.posOrderId ? ' · Đơn POS ' + String(b.posOrderId).trim() : ''}`);

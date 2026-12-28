@@ -722,7 +722,7 @@
       return {prod:r.product_name||r.variant_code||r.product_code||"",
         code:r.sample_code||r.variant_code||r.product_code||"",
         sku:r.sku||r.product_code||"",
-        sampleCode:r.sample_code||r.variant_code||"",
+        sampleCode:r.sample_code||r.variant_code||"",attribute:r.variant_attrs||r.variant||"",
         unit:r.unit||"",qty:qty,book:qty,real:qty,diff:0,min:0,checkedBy:"",
         checkTime:r.synced_at_text||"",history:[]};})
       .filter(function(x){return x.prod;});
