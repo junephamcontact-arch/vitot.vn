@@ -516,14 +516,25 @@ function prodCardHTML(p){
   if(stock) h+=stock;
   return h;
 }
-function prodMetaHTML(p){
+function prodMetaHTML(p,comboId,photoUrl){
   if(!p) return "Gõ tên không dấu hoặc mã mẫu, bấm gợi ý để chọn luôn";
-  var parts=[];
-  var meta=prodOptionMetaHTML(p);
-  if(meta) parts.push(meta);
-  if(p.meta&&prodNorm(p.meta).indexOf("ton ")!==0)
-    parts.push(esc(p.meta));
-  return parts.join(" · ");
+  var warn=(p.meta&&prodNorm(p.meta).indexOf("ton ")!==0)
+    ?'<span class="prod-selected-warn">'+esc(p.meta)+"</span>":"";
+  var done=photoUrl
+    ?'<span class="prod-photo-done">Đã chụp ảnh</span>'
+      +'<a class="prod-photo-view" href="'+esc(photoUrl)
+      +'" target="_blank" rel="noopener">Xem ảnh</a>'
+      +'<button type="button" class="prod-photo-clear"'
+      +' data-prod-photo-clear>Xóa ảnh</button>':"";
+  return '<span class="prod-selected-card">'
+    +prodCardHTML(p)+warn
+    +'<span class="prod-selected-actions">'
+    +'<button type="button" class="prod-selected-camera"'
+    +' data-prod-selected-camera'
+    +(comboId?' data-prod-combo-id="'+esc(comboId)+'"':"")
+    +' aria-label="Chụp ảnh '+esc(p.label)+'">'
+    +ic("camera","sm")+'<span>Chụp ảnh</span></button>'
+    +done+"</span></span>";
 }
 function comboNormOption(o){
   if(o==null) return null;
@@ -605,7 +616,7 @@ function productComboHTML(opts){
     +'<div class="prod-menu" id="'+esc(menuId)+'" role="listbox"'
     +' aria-label="Gợi ý sản phẩm" hidden></div></div>'
     +(opts.noMeta?"":'<div class="prod-meta" data-prod-meta>'
-      +prodMetaHTML(selected)+"</div>");
+      +prodMetaHTML(selected,id)+"</div>");
 }
 function comboOptions(combo){
   var raw=combo.getAttribute("data-options");
@@ -699,10 +710,7 @@ function comboRenderMenu(combo,showAll){
         +' data-prod-option="'+esc(o.value)+'" aria-selected="false">'
         +'<button type="button" class="prod-option-pick" data-prod-pick'
         +' aria-label="Chọn '+esc(o.label)+'">'
-        +'<span class="prod-option-main">'+prodCardHTML(o)+"</span></button>"
-        +'<button type="button" class="prod-option-camera" data-prod-camera'
-        +' aria-label="Chụp ảnh '+esc(o.label)+'">'
-        +ic("camera","sm")+'<span>Chụp ảnh</span></button></div>';
+        +'<span class="prod-option-main">'+prodCardHTML(o)+'</span></button></div>';
     }).join("");
   }
   menu.hidden=false;
@@ -718,7 +726,9 @@ function comboRenderMenu(combo,showAll){
 function comboUpdateMeta(combo,opt){
   var wrap=combo.parentElement;
   var meta=wrap?wrap.querySelector("[data-prod-meta]"):null;
-  if(meta) meta.innerHTML=prodMetaHTML(opt);
+  var input=comboInput(combo);
+  if(meta) meta.innerHTML=prodMetaHTML(opt,input?input.id:"",
+    input?input.getAttribute("data-photo-url"):"");
 }
 function comboNextField(combo){
   var modal=combo.closest(".modal");
@@ -796,6 +806,10 @@ function comboSelect(combo,opt,focusNext){
     if(suffix) nextValue=opt.label+suffix;
     combo.setAttribute("data-campaign-suffix",suffix);
   }
+  if(input.getAttribute("data-selected")!==opt.value){
+    input.removeAttribute("data-photo-file");
+    input.removeAttribute("data-photo-url");
+  }
   input.value=nextValue;
   input.setAttribute("data-selected",opt.value);
   input.setAttribute("data-code",opt.code||"");
@@ -825,9 +839,11 @@ function comboClear(combo,focus){
   if(!input) return;
   input.value="";
   input.setAttribute("data-selected","");
-  input.setAttribute("data-code","");
+  input.setAttribute("data-code","");input.setAttribute("data-sku","");
   input.setAttribute("data-unit","");
   input.setAttribute("data-price","");input.setAttribute("data-warehouse","");input.setAttribute("data-sample-code","");
+  input.removeAttribute("data-photo-file");
+  input.removeAttribute("data-photo-url");
   var clear=combo.querySelector("[data-prod-clear]");
   if(clear) clear.hidden=true;
   comboUpdateMeta(combo,null);
@@ -882,25 +898,31 @@ document.addEventListener("focusin",function(e){
    gần như đứng yên; kéo quá 10px hoặc trình duyệt hủy cử chỉ để
    cuộn menu thì không chọn. Click bàn phím/chương trình vẫn chọn. */
 var comboPointer=null,comboPointerSelectedAt=0,comboOutsidePointerAt=0;
-function comboCamera(option){
-  if(!option) return false;
-  var combo=option.closest("[data-prod-combo]");
+function comboCamera(combo){
   if(!combo) return false;
-  var value=option.getAttribute("data-prod-option");
+  var input=comboInput(combo);
+  if(!input) return false;
+  var value=input.getAttribute("data-selected")||"";
   var opt=comboOptions(combo).filter(function(o){
     return o.value===value;
-  })[0];
+  })[0]||comboExactOption(combo);
   if(!opt) return false;
-  comboSelect(combo,opt,false);
-  var input=comboInput(combo);
-  var scope=combo.closest(".modal")||combo.closest("form")
-    ||combo.closest(".weigh-line,.kho-line,.vt450-card")
+  var lineScope=combo.closest(".weigh-line,.kho-line,.vt450-card");
+  var scope=lineScope||combo.closest(".modal")||combo.closest("form")
     ||document;
   var existing=scope.querySelector
     ?scope.querySelector('input[data-vt450-photo][capture],'
       +'#photoCaptureInput,#promoPhotoInput,'
       +'input[type="file"][accept*="image"][capture]')
     :null;
+  if(!existing&&lineScope){
+    var outer=combo.closest(".modal")||combo.closest("form");
+    if(outer&&outer!==lineScope)
+      existing=outer.querySelector(
+        'input[data-vt450-photo][capture],'
+        +'#photoCaptureInput,#promoPhotoInput,'
+        +'input[type="file"][accept*="image"][capture]');
+  }
   if(existing&&!existing.hasAttribute("data-prod-camera-input")){
     try{ existing.click(); return true; }
     catch(e){}
@@ -927,10 +949,6 @@ function comboCamera(option){
         input.setAttribute("data-photo-url",up.photoUrl||"");
       }
       comboUpdateMeta(combo,opt);
-      var meta=combo.parentElement
-        ?combo.parentElement.querySelector("[data-prod-meta]"):null;
-      if(meta) meta.innerHTML+=(meta.innerHTML?" · ":"")
-        +'<span class="prod-photo-done">Đã chụp ảnh</span>';
       if(typeof toast==="function")
         toast("ok","Đã chụp ảnh "+opt.label);
     }).catch(function(){
@@ -961,7 +979,7 @@ function comboSelectOption(option){
 }
 document.addEventListener("pointerdown",function(e){
   if(!e.target.closest) return;
-  if(e.target.closest("[data-prod-camera]")) return;
+  if(e.target.closest("[data-prod-selected-camera],[data-prod-photo-clear],.prod-photo-view")) return;
   var option=e.target.closest("[data-prod-option]");
   if(option){
     comboPointer={id:e.pointerId,option:option,
@@ -996,10 +1014,27 @@ document.addEventListener("pointercancel",function(e){
 document.addEventListener("click",function(e){
   if(!e.target.closest
       ||document.body.classList.contains("cfg-text-on")) return;
-  var camera=e.target.closest("[data-prod-camera]");
+  var camera=e.target.closest("[data-prod-selected-camera]");
   if(camera){
     e.preventDefault();e.stopPropagation();
-    comboCamera(camera.closest("[data-prod-option]"));
+    var camId=camera.getAttribute("data-prod-combo-id");
+    var camInput=camId?document.getElementById(camId):null;
+    comboCamera(camInput?camInput.closest("[data-prod-combo]"):null);
+    return;
+  }
+  var photoClear=e.target.closest("[data-prod-photo-clear]");
+  if(photoClear){
+    e.preventDefault();e.stopPropagation();
+    var metaBox=photoClear.closest("[data-prod-meta]");
+    var clearBtn=metaBox?metaBox.querySelector("[data-prod-selected-camera]"):null;
+    var clearId=clearBtn?clearBtn.getAttribute("data-prod-combo-id"):"";
+    var clearInput=clearId?document.getElementById(clearId):null;
+    var clearCombo=clearInput?clearInput.closest("[data-prod-combo]"):null;
+    if(clearInput){
+      clearInput.removeAttribute("data-photo-file");
+      clearInput.removeAttribute("data-photo-url");
+    }
+    if(clearCombo) comboUpdateMeta(clearCombo,comboExactOption(clearCombo));
     return;
   }
   var option=e.target.closest("[data-prod-option]");
@@ -1050,9 +1085,11 @@ document.addEventListener("input",function(e){
     comboUpdateMeta(combo,exact);
   }else{
     input.setAttribute("data-selected","");
-    input.setAttribute("data-code","");
+    input.setAttribute("data-code","");input.setAttribute("data-sku","");
     input.setAttribute("data-unit","");
     input.setAttribute("data-price","");input.setAttribute("data-warehouse","");input.setAttribute("data-sample-code","");
+    input.removeAttribute("data-photo-file");
+    input.removeAttribute("data-photo-url");
     comboUpdateMeta(combo,null);
   }
   var clear=combo.querySelector("[data-prod-clear]");

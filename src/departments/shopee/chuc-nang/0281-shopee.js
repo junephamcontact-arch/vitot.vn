@@ -183,7 +183,7 @@ function khoLineHTML(line){
   return '<tr class="kho-line">'
     +'<td data-label="Sản phẩm">'
     +productComboHTML({value:line.prod||"",className:"kl-prod",
-      ariaLabel:"Sản phẩm",noMeta:true,
+      ariaLabel:"Sản phẩm",
       placeholder:"Gõ tên không dấu hoặc mã mẫu"})
     +'</td>'
     +'<td data-label="Số lượng"><input class="kl-qty" type="number" min="0" step="any" value="'+esc(line.qty!=null?line.qty:"")+'" aria-label="Số lượng"></td>'
