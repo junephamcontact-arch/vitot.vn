@@ -31,7 +31,12 @@ Object.freeze({ id: 'sale.version', method: 'GET', path: '/api/sale/version', ph
   Object.freeze({ id: 'sale.saleApiSaleCatalogPostHandler', method: 'POST', path: '/api/sale/catalog', phase: 'post-auth' })
 ]);
 function saleGate(deps, ctx) {
+  const u=ctx.user;
+  if(u&&((deps.isAdmin&&deps.isAdmin(u))||(deps.isDirector&&deps.isDirector(u))||u.dept==='hcns'))return true;
   return deps.FEATURES.some(f => f.key.startsWith('sale-') && deps.canDo(ctx.user, f.key));
+}
+function penaltyManager(deps,u){
+  return !!(u&&((deps.isAdmin&&deps.isAdmin(u))||(deps.isDirector&&deps.isDirector(u))||u.dept==='hcns'||(deps.isSaleSupervisorU&&deps.isSaleSupervisorU(u))));
 }
 async function saleVersionHandler(deps, ctx) {
   if (!saleGate(deps, ctx)) return deps.send(ctx.res, 403, { error: 'Chưa được cấp quyền Sale.' });
@@ -504,9 +509,10 @@ async function saleApiSaleReportDeletePostHandler(deps, ctx) {
 
 async function saleApiSaleErrorPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureSaleStore, errorCatalog, insertNotifications, loadMessages, needAct, nowText, nowVi, readBody, refreshSaleErrors, requireWritable, saleErrorsAll, saveSaleErrorsAll, send, state, todayKey } = deps;
+  const { attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureSaleStore, errorCatalog, insertNotifications, isAdmin, isDirector, isSaleSupervisorU, loadMessages, needUser, nowText, nowVi, readBody, refreshSaleErrors, requireWritable, saleErrorsAll, saveSaleErrorsAll, send, state, todayKey } = deps;
 
-    if (!needAct(req, res, 'sale-errors')) return;
+    const u0=needUser(req,res); if(!u0)return;
+    if(!penaltyManager(deps,u0))return send(res,403,{error:'Chỉ Admin / HCNS / Giám đốc / Giám sát mới ghi lỗi được.'});
     await ensureSaleStore();
     await ensureErrorCatalogSeed();
     await ensureErrorCatalogDeptFix();
@@ -514,6 +520,8 @@ async function saleApiSaleErrorPostHandler(deps, ctx) {
     const target = state.staff.find(x => x.active && x.name === String(b.name || '').trim());
     if (!target) return send(res, 400, { error: 'Chưa chọn nhân viên hợp lệ để ghi lỗi.' });
     const cat = errorCatalog().find(c => c.code === String(b.code || ''));
+    if(!cat)return send(res,400,{error:'Mã lỗi không có trong danh mục.'});
+    if(b.date&&!/^\d{4}-\d{2}-\d{2}$/.test(String(b.date)))return send(res,400,{error:'Ngày không hợp lệ.'});
     /* Mức xử lý (.33): mã "Nhắc nhở" → phạt 0 (chỉ nhắc, vẫn thông báo);
        mã "Phạt tiền" → phạt theo Tiền phạt của mã (hoặc số Admin nhập đè). */
     const isReminder = !!cat && cat.level === 'Nhắc nhở';
@@ -545,10 +553,10 @@ async function saleApiSaleErrorPostHandler(deps, ctx) {
 
 async function saleApiSaleErrorEditPostHandler(deps, ctx) {
   const { req, res, url, method, path: p } = ctx;
-  const { attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureSaleStore, errorCatalog, isAdmin, isSaleSupervisorU, needUser, readBody, refreshSaleErrors, saleErrorsAll, saveSaleErrorsAll, send } = deps;
+  const { attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureSaleStore, errorCatalog, isAdmin, isDirector, isSaleSupervisorU, needUser, readBody, refreshSaleErrors, saleErrorsAll, saveSaleErrorsAll, send, state } = deps;
 
     const u0 = needUser(req, res); if (!u0) return;
-    if (!isAdmin(u0) && !isSaleSupervisorU(u0)) return send(res, 403, { error: 'Chỉ Admin / Giám sát mới sửa, xoá hoặc xác nhận nộp phạt được.' });
+    if (!penaltyManager(deps,u0)) return send(res, 403, { error: 'Chỉ Admin / HCNS / Giám đốc / Giám sát mới sửa, xoá hoặc xác nhận nộp phạt được.' });
     const user = u0;
     await ensureSaleStore();
     await ensureErrorCatalogSeed();
@@ -592,10 +600,16 @@ async function saleApiSaleErrorEditPostHandler(deps, ctx) {
       const cat = errorCatalog().find(c => c.code === code);
       if (!cat) return send(res, 400, { error: `Mã lỗi "${code}" không có trong danh mục.` });
       const oldTxt = `${rec.code} · ${(Number(rec.fine) || 0).toLocaleString('vi-VN')}đ · ngày ${rec.date}`;
+      if(b.name!=null&&String(b.name).trim()&&String(b.name).trim()!==rec.name){
+        const target=(state&&state.staff||[]).find(x=>x.active&&x.name===String(b.name).trim());
+        if(!target)return send(res,400,{error:'Chưa chọn nhân viên hợp lệ.'});
+        rec.name=target.name; rec.dept=target.boPhan;
+      }
       rec.date = date;
       rec.code = code;
       rec.reason = String(b.reason != null ? b.reason : (rec.reason || ''));
-      rec.fine = cat.level === 'Nhắc nhở' ? 0 : Math.max(0, Number(b.fine) || 0);
+      rec.fine = cat.level === 'Nhắc nhở'&&b.fine==null ? 0 : Math.max(0, Number(b.fine != null ? b.fine : rec.fine) || 0);
+      if(b.paid!=null)rec.paid=!!b.paid;
       await saveSaleErrorsAll(all);
       audit(req, user, 'Sale — Sửa ghi lỗi', `${rec.name}: ${oldTxt} → ${rec.code} · ${rec.fine.toLocaleString('vi-VN')}đ · ngày ${rec.date}`);
       return send(res, 200, { ok: true, sale_errors: all });

@@ -26718,7 +26718,7 @@ async function adminRevFlows(tk) {
          nào để trả; dashboard cũng không đọc 2 file đó nữa. */
       saleError: attIsManager(user) ? state.saleError : '',
       catalog: errorCatalog(),
-      errors: attIsManager(user) ? saleErrorsAll() : saleErrorsAll().map(e => ({ ...e, reason: staffSafeText(e.reason) })), schedule: saleScheduleList().filter(r => !r.deletedAt && saleDeptStaffList().some(x => x.name === r.name) && (!r.dept || r.dept === 'sale')),
+      errors: (attIsManager(user)||isDirector(user)||user.dept==='hcns') ? saleErrorsAll() : saleErrorsAll().map(e => ({ ...e, reason: staffSafeText(e.reason) })), schedule: saleScheduleList().filter(r => !r.deletedAt && saleDeptStaffList().some(x => x.name === r.name) && (!r.dept || r.dept === 'sale')),
       /* .89: hình thức từng ngày (bản đang hiệu lực mới nhất mỗi
          người/ngày) để lịch hiện rõ Online/Tại công ty trên ô ngày. */
       modes: (() => { const mm = new Map(); const saleNames = new Set(saleDeptStaffList().map(x => x.name)); for (const r of attModes()) { if (!saleNames.has(r.name)) continue; if (!attModeActive(r) || (r.status !== 'approved' && r.status !== 'pending')) continue; const k = r.name + '|' + r.date; const cur = mm.get(k); if (!cur || r.status === 'approved') mm.set(k, { name: r.name, date: r.date, mode: r.mode, prevMode: r.prevMode || '', status: r.status }); } return [...mm.values()]; })(),
@@ -26763,10 +26763,10 @@ async function adminRevFlows(tk) {
     return out;
   };
   if (p === '/api/sale/version' && method === 'GET') {
-    return saleHandlers.saleVersionHandler({ send, FEATURES, canDo, saleReadPrep, buildSalePayload }, { req, res, url, user, method, path: p });
+    return saleHandlers.saleVersionHandler({ send, FEATURES, canDo, isAdmin, isDirector, saleReadPrep, buildSalePayload }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale' && method === 'GET') {
-    return saleHandlers.salePayloadHandler({ send, FEATURES, canDo, saleReadPrep, buildSalePayload }, { req, res, url, user, method, path: p });
+    return saleHandlers.salePayloadHandler({ send, FEATURES, canDo, isAdmin, isDirector, saleReadPrep, buildSalePayload }, { req, res, url, user, method, path: p });
   }
   /* ---- Kế hoạch KPI (.32): xem / dựng / lưu / chốt theo tháng ---- */
   if (p === '/api/sale/kpi-plan' && method === 'GET') {
@@ -26881,7 +26881,7 @@ async function adminRevFlows(tk) {
      không qua cổng quyền 'msg-send' của endpoint /api/messages. Lưu vào kho
      Sale (tab LOI_PHAT / CAI_DAT sale_errors qua saveSaleErrorsAll). */
   if (p === '/api/sale/error' && method === 'POST') {
-    return saleHandlers.saleApiSaleErrorPostHandler({ attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureSaleStore, errorCatalog, insertNotifications, loadMessages, needAct, nowText, nowVi, readBody, refreshSaleErrors, requireWritable, saleErrorsAll, saveSaleErrorsAll, send, state, todayKey }, { req, res, url, user, method, path: p });
+    return saleHandlers.saleApiSaleErrorPostHandler({ attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureSaleStore, errorCatalog, insertNotifications, isAdmin, isDirector, isSaleSupervisorU, loadMessages, needUser, nowText, nowVi, readBody, refreshSaleErrors, requireWritable, saleErrorsAll, saveSaleErrorsAll, send, state, todayKey }, { req, res, url, user, method, path: p });
   }
   /* Sửa / Xoá / trạng thái NỘP PHẠT của 1 bản ghi lỗi (.37, June chốt
      30/11): chỉ Admin + Giám sát Sale (đúng các vai trò đang ghi lỗi ở màn
@@ -26892,7 +26892,7 @@ async function adminRevFlows(tk) {
      (đều tính sống từ saleErrorsAll) tự đúng theo. Sửa mã lỗi: nếu mã mới
      thuộc mức "Nhắc nhở" thì phạt ép về 0 như khi ghi mới. */
   if (p === '/api/sale/error-edit' && method === 'POST') {
-    return saleHandlers.saleApiSaleErrorEditPostHandler({ attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureSaleStore, errorCatalog, isAdmin, isSaleSupervisorU, needUser, readBody, refreshSaleErrors, saleErrorsAll, saveSaleErrorsAll, send }, { req, res, url, user, method, path: p });
+    return saleHandlers.saleApiSaleErrorEditPostHandler({ attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureSaleStore, errorCatalog, isAdmin, isDirector, isSaleSupervisorU, needUser, readBody, refreshSaleErrors, saleErrorsAll, saveSaleErrorsAll, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/schedule' && method === 'POST') {
     return saleHandlers.saleApiSaleSchedulePostHandler({ attAutoRecordRestModes, attDayLocked, attFmtD, attModes, attNotifyGroupedSchedule, attOnlineOverLimit, attParseMode, attSaveList, attScheduleMaxDate, attUid, attUpsertMode, isAdmin, isSaleSupervisorU, isSaleWorkerU, nowFull, nowText, readBody, restSecondDayInWeek, salePost, scheduleDayLocked, scheduleLockError, send, state }, { req, res, url, user, method, path: p });
