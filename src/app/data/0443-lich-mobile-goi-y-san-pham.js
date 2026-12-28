@@ -278,11 +278,22 @@
     var vh=vv?vv.height:window.innerHeight;
     var offX=vv?vv.offsetLeft:0,offY=vv?vv.offsetTop:0;
     var rect=input.getBoundingClientRect();
+    var comboRect=combo.getBoundingClientRect();
     var margin=12;
-    var width=Math.min(430,vw-margin*2);
-    if(vw>767)width=Math.min(430,Math.max(360,rect.width));
+    /* v39: dropdown rộng hết ô tìm/form PC + Mobile, không khóa
+       430px làm thẻ hẹp nửa modal. Ô trong bảng hẹp thì mở rộng
+       theo modal/dòng chứa, trần 760px để vẫn chuyên nghiệp. */
+    var anchor=combo.closest(".modal,form,.kho-line,.weigh-line,.panel");
+    var anchorRect=anchor?anchor.getBoundingClientRect():null;
+    var formWidth=anchorRect
+      ?Math.max(0,anchorRect.width-(vw<=767?20:32)):0;
+    var width=Math.max(comboRect.width,rect.width,
+      Math.min(formWidth,760));
+    width=Math.min(width,vw-margin*2);
+    var preferredLeft=width>comboRect.width+2&&anchorRect
+      ?anchorRect.left+(vw<=767?10:16):comboRect.left;
     var left=Math.max(margin,
-      Math.min(rect.left,vw-width-margin))+offX;
+      Math.min(preferredLeft,vw-width-margin))+offX;
     var below=vh-(rect.bottom-offY)-margin-6;
     var above=(rect.top-offY)-margin-6;
     menu.style.position="fixed";
