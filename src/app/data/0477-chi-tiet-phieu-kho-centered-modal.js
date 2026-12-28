@@ -51,7 +51,7 @@
     "border-radius:14px;background:var(--surface-2,#f4f8f4)}",
     ".vt-slip-note{margin-top:10px;padding:10px 12px;border-radius:12px;",
     "background:var(--surface-2,#f4f8f4);line-height:1.5;overflow-wrap:anywhere}",
-    ".stock-card,.vt452-hist-card{cursor:pointer}",
+    ".stock-card,.vt452-hist-card,.vt452-slip-card{cursor:pointer}",
     "@media(max-width:767px){",
     ".scrim:has(>.modal.vt-slip-detail-modal){padding:10px!important}",
     "#scrim .modal.vt-slip-detail-modal{max-height:calc(100dvh - 20px)!important}",
@@ -290,11 +290,14 @@
      Nút hành động riêng (Xóa, Mở chế biến...) giữ nguyên. */
   document.addEventListener("click",function(e){
     var card=e.target.closest
-      &&e.target.closest(".stock-card,.vt452-hist-card");
+      &&e.target.closest(
+        ".stock-card,.vt452-hist-card,.vt452-slip-card");
     if(!card)return;
     if(e.target.closest("button,a,input,select,textarea,label"))return;
     var detail=card.querySelector(
-      '[data-act="stock-detail"],[data-vt451-hist-detail]');
+      '[data-act="stock-detail"],[data-vt451-hist-detail],'
+      +'[data-act="kho450-check-detail"],'
+      +'[data-act="kho450-process-detail"]');
     if(detail)detail.click();
   });
 })();

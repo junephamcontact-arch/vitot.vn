@@ -13,31 +13,84 @@
 
   /* Thẻ phiếu: tiêu đề gọn, kho nhập/xuất luôn hiện, tìm vẫn khớp
      từng sản phẩm trong dòng phiếu. */
+  function slipNum(v){
+    var n=Number(String(v==null?"":v).replace(/\s/g,"")
+      .replace(",","."));
+    return isFinite(n)?n:0;
+  }
+  function slipFmt(v){
+    return typeof fmtQty==="function"?fmtQty(v)
+      :(Math.round(slipNum(v)*100)/100).toString().replace(".",",");
+  }
+  function slipSummary(s){
+    var lines=(s&&s.lines)||[],byUnit={},order=[],kg=0,hasKg=false;
+    lines.forEach(function(l){
+      var unit=String(l.unit||"").trim(),qty=slipNum(l.qty);
+      if(qty){
+        var key=unit||"ĐVT";
+        if(byUnit[key]==null){byUnit[key]=0;order.push(key);}
+        byUnit[key]+=qty;
+      }
+      var lineKg=slipNum(l.kg);
+      if(lineKg>0&&!/^kg$/i.test(unit)){
+        kg+=Math.max(0,lineKg-slipNum(l.bi));hasKg=true;
+      }
+    });
+    var totals=order.slice(0,3).map(function(unit){
+      return slipFmt(byUnit[unit])+" "+unit;
+    });
+    if(hasKg&&kg>0)totals.push(slipFmt(kg)+" kg sau bì");
+    return totals.join(" · ");
+  }
+  function slipMainProduct(s){
+    var lines=(s&&s.lines)||[],first=lines[0]||{};
+    var name=first.prod||first.name||first.finishedName
+      ||String((s&&s.prod)||"").split(",")[0].trim()
+      ||"Chưa có sản phẩm";
+    return {name:name,more:Math.max(0,lines.length-1),
+      count:lines.length||1};
+  }
   if(typeof stockCardHTML==="function"){
     stockCardHTML=function(kind,s){
-      var title=slipTitle(kind,s);
-      var sub=(kind==="in"?"Kho nhập: ":"Kho xuất: ")+whOf(s)
-        +(s.why?" · "+s.why:"")+" · "+s.time;
+      var type=kind==="in"?"Phiếu nhập":"Phiếu xuất";
+      var main=slipMainProduct(s),summary=slipSummary(s);
       var acts=[["Chi tiết","stock-detail",kind+"|"+s.id,"gray","eye"]];
       if(kind==="out"&&s.why==="Sang chế biến"&&s.status==="Còn tồn")
         acts.unshift(["Mở chế biến","go","kho:che-bien","tinted","refresh"]);
       var hasPhoto=s.hasPhoto!=null?s.hasPhoto:!!s.photoLabel;
-      var search=[s.id,title,s.prod,s.by,s.why||"",s.status,s.time,whOf(s)]
-        .concat((s.lines||[]).map(function(l){return l.prod;}))
-        .join(" ");
-      return '<div class="card item-card stock-card" data-search="'
-        +esc(search)+'"><div class="stock-main">'
+      var search=[s.id,type,s.prod,s.by,s.why||"",s.status,s.time,whOf(s)]
+        .concat((s.lines||[]).map(function(l){
+          return [l.prod,l.name,l.code,l.sampleCode].join(" ");
+        })).join(" ");
+      var meta=[
+        ["Kho",whOf(s)],
+        [kind==="in"?"Người nhập":"Người xuất",s.by||"—"],
+        ["Thời gian",s.time||"—"]
+      ];
+      if(s.why)meta.push([kind==="in"?"Nguồn":"Mục đích",s.why]);
+      return '<article class="card item-card stock-card vt-slip-list-card"'
+        +' data-search="'+esc(search)+'">'
+        +'<div class="vt-slip-card-head"><div class="vt-slip-card-id">'
+        +'<span>'+esc(type)+'</span><b>'+esc(s.id)+'</b></div>'
+        +pill(s.cancelled?"Đã hủy":s.status,s.cancelled?"red":s.tone)
+        +'</div><div class="vt-slip-card-main">'
         +(hasPhoto&&typeof stockPhotoHTML==="function"
           ?stockPhotoHTML(kind,s):"")
-        +'<div class="stock-info"><h4>'+esc(title)+' '
-        +pill(s.cancelled?"Đã hủy":s.status,s.cancelled?"red":s.tone)
-        +'</h4><div class="stock-sub">'+esc(sub)+'</div>'
-        +actorLineHTML([(kind==="in"?"Người nhập: ":"Người xuất: ")
-          +"<b>"+esc(s.by)+"</b>",
-          hasPhoto?"Có ảnh kèm phiếu":"Không ảnh (tùy chọn)"])
-        +'</div></div><div class="row-actions">'
+        +'<div class="vt-slip-card-product"><h4>'+esc(main.name)
+        +(main.more?' <span>+'+main.more+' sản phẩm</span>':"")
+        +'</h4><div class="vt-slip-card-summary">'
+        +'<span>'+main.count+' dòng</span>'
+        +(summary?'<b>'+esc(summary)+'</b>':"")
+        +(hasPhoto?'<span>Có ảnh</span>':"")
+        +'</div></div></div>'
+        +'<dl class="vt-slip-card-meta">'
+        +meta.map(function(x){
+          return '<div><dt>'+esc(x[0])+'</dt><dd>'+esc(x[1])
+            +'</dd></div>';
+        }).join("")+'</dl>'
+        +'<div class="row-actions vt-slip-card-actions">'
         +acts.map(function(a){return actBtn(a,true);}).join("")
-        +'</div></div>';
+        +'</div></article>';
     };
   }
   if(typeof openStockDetail==="function"){

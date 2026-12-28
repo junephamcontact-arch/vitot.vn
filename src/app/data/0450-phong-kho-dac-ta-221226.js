@@ -1506,6 +1506,49 @@
   function slipTime(s){
     return s.createdAt||s.time||s.date||"";
   }
+  function slipCardSummary(s,kind){
+    var lines=s.lines||[],byUnit={},order=[],kg=0,hasKg=false;
+    lines.forEach(function(l){
+      var qty=kind==="check"
+        ?num(l.counted!=null?l.counted:l.qty)
+        :num(l.finishedQty!=null?l.finishedQty:l.qty);
+      var unit=String((kind==="process"
+        ?(l.finishedUnit||l.unit):l.unit)||"").trim();
+      if(qty){
+        var key=unit||"ĐVT";
+        if(byUnit[key]==null){byUnit[key]=0;order.push(key);}
+        byUnit[key]+=qty;
+      }
+      var lineKg=num(l.kg);
+      if(lineKg>0&&!/^kg$/i.test(unit)){
+        kg+=Math.max(0,lineKg-num(l.bi||l.tare));hasKg=true;
+      }
+    });
+    var totals=order.slice(0,3).map(function(unit){
+      return fmt(byUnit[unit])+" "+unit;
+    });
+    if(hasKg&&kg>0)totals.push(fmt(kg)+" kg sau bì");
+    return totals.join(" · ");
+  }
+  function slipCardPhoto(s){
+    var photos=Array.isArray(s.photos)?s.photos:[];
+    var first=photos[0]||s.photo||null;
+    var url=typeof first==="string"?first
+      :(first&&(first.url||first.webViewLink||first.photoUrl))||"";
+    if(url)return '<div class="vt-slip-card-photo"><img src="'
+      +escHtml(url)+'" alt="Ảnh phiếu '+escHtml(s.code||"")
+      +'" loading="lazy"></div>';
+    return photos.length||s.hasPhoto||s.photoLabel
+      ?'<div class="vt-slip-card-photo is-empty" aria-label="Có ảnh">'
+        +icon("camera","sm")+'<span>Có ảnh</span></div>':"";
+  }
+  function slipCardMeta(rows){
+    return '<dl class="vt-slip-card-meta">'
+      +rows.filter(function(x){return x[1];}).map(function(x){
+        return '<div><dt>'+escHtml(x[0])+'</dt><dd>'
+          +escHtml(x[1])+'</dd></div>';
+      }).join("")+'</dl>';
+  }
   function checkItemHTML(s){
     var lines=s.lines||[];
     var first=lines[0]||{};
@@ -1524,17 +1567,26 @@
         +' data-act="kho450-check-reject" data-arg="'
         +escHtml(s.code)+'">Từ chối</button>';
     }
-    return '<div class="vt452-slip-card">'
-      +'<div class="vt452-slip-head"><b>'+escHtml(s.code)+" · "
-      +escHtml(name)+escHtml(more)+"</b>"
-      +'<span class="pill amber">'
-      +escHtml(checkStatusLabel(s))+"</span></div>"
-      +'<div class="vt452-slip-meta">'
-      +escHtml([s.warehouse,s.supplier,
-        s.creatorName||s.by,slipTime(s)]
-        .filter(Boolean).join(" · "))
-      +"</div>"
-      +'<div class="row-actions">'+actions+"</div></div>";
+    var summary=slipCardSummary(s,"check");
+    return '<article class="vt452-slip-card vt-slip-list-card"'
+      +' data-search="'+escHtml([s.code,name,s.warehouse,
+        s.creatorName||s.by,slipTime(s)].join(" "))+'">'
+      +'<div class="vt-slip-card-head"><div class="vt-slip-card-id">'
+      +'<span>Phiếu kiểm</span><b>'+escHtml(s.code)+'</b></div>'
+      +'<span class="pill '+(status==="pending"?"amber"
+        :status==="approved"?"green":"red")+'">'
+      +escHtml(checkStatusLabel(s))+'</span></div>'
+      +'<div class="vt-slip-card-main">'+slipCardPhoto(s)
+      +'<div class="vt-slip-card-product"><h4>'+escHtml(name||"Chưa có sản phẩm")
+      +(more?' <span>'+escHtml(more.trim())+'</span>':"")+'</h4>'
+      +'<div class="vt-slip-card-summary"><span>'+lines.length
+      +' dòng</span>'+(summary?'<b>'+escHtml(summary)+'</b>':"")
+      +'</div></div></div>'
+      +slipCardMeta([["Kho",s.warehouse],
+        ["Người tạo",s.creatorName||s.by],
+        ["Thời gian",slipTime(s)],["Nguồn",s.supplier]])
+      +'<div class="row-actions vt-slip-card-actions">'+actions
+      +'</div></article>';
   }
   function maybeLoadCheckList(){
     if(!authed()) return;
@@ -1586,18 +1638,30 @@
     var name=first.finishedName||first.name||first.prod||"";
     var more=lines.length>1
       ?" +"+(lines.length-1)+" sản phẩm":"";
-    return '<div class="vt452-slip-card">'
-      +'<div class="vt452-slip-head"><b>'+escHtml(s.code)+" · "
-      +escHtml(name)+escHtml(more)+"</b>"
-      +'<span class="pill green">Đã chế biến</span></div>'
-      +'<div class="vt452-slip-meta">'
-      +escHtml([s.warehouse,s.creatorName||s.by,slipTime(s)]
-        .filter(Boolean).join(" · "))
-      +"</div>"
-      +'<div class="row-actions">'
+    var summary=slipCardSummary(s,"process");
+    var status=s.cancelled||s.voidAll?"Đã hủy"
+      :(s.status||s.stage||"Đã chế biến");
+    return '<article class="vt452-slip-card vt-slip-list-card"'
+      +' data-search="'+escHtml([s.code,name,s.warehouse,
+        s.creatorName||s.by,slipTime(s)].join(" "))+'">'
+      +'<div class="vt-slip-card-head"><div class="vt-slip-card-id">'
+      +'<span>Phiếu chế biến</span><b>'+escHtml(s.code)+'</b></div>'
+      +'<span class="pill '+(s.cancelled||s.voidAll?"red":"green")
+      +'">'+escHtml(status)+'</span></div>'
+      +'<div class="vt-slip-card-main">'+slipCardPhoto(s)
+      +'<div class="vt-slip-card-product"><h4>'
+      +escHtml(name||"Chưa có sản phẩm")
+      +(more?' <span>'+escHtml(more.trim())+'</span>':"")+'</h4>'
+      +'<div class="vt-slip-card-summary"><span>'+lines.length
+      +' dòng</span>'+(summary?'<b>'+escHtml(summary)+'</b>':"")
+      +'</div></div></div>'
+      +slipCardMeta([["Kho",s.warehouse],
+        ["Người tạo",s.creatorName||s.by],
+        ["Thời gian",slipTime(s)]])
+      +'<div class="row-actions vt-slip-card-actions">'
       +'<button class="btn gray" type="button"'
       +' data-act="kho450-process-detail" data-arg="'
-      +escHtml(s.code)+'">Chi tiết</button></div></div>';
+      +escHtml(s.code)+'">Chi tiết</button></div></article>';
   }
   function processListHTML(){
     if(authed()&&(!processCache.slips

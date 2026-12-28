@@ -14,40 +14,34 @@ CUSTOM.adminKho=function(){
       badge:[t.status,t.status==="Đã cân xong"?"green":(t.status==="Đang cân"?"blue":"amber")],cat:"can",
       acts:[t.status==="Đã cân xong"
               ?["Xem ảnh cân","weigh-photo",t.id,"tinted","img"]
-              :["Chi tiết","detail","Phiếu cân "+t.id+"|Sản phẩm:"+t.prod+"|Sale tạo phiếu:"+t.sale+"|Tạo lúc:"+(t.created||"")+"|Trạng thái:"+t.status,"gray","eye"],
-            ["Xóa phiếu cân "+t.id+" · "+t.prod,"kho-del","can|"+t.id,"danger-tinted","trash"]]});
+              :["Chi tiết","detail","Phiếu cân "+t.id+"|Sản phẩm:"+t.prod+"|Sale tạo phiếu:"+t.sale+"|Tạo lúc:"+(t.created||"")+"|Trạng thái:"+t.status,"gray","eye"]]});
   });
   state.stockIn.forEach(function(x){
     items.push({t:x.id+" · Phiếu nhập "+x.prod.charAt(0).toLowerCase()+x.prod.slice(1),
       s:x.by+" tạo · "+x.time+" · "+x.qty+" "+x.unit+" · có ảnh chụp",
       badge:[x.status,x.tone],cat:"nhap",
-      acts:[["Chi tiết","stock-detail","in|"+x.id,"gray","eye"],
-            ["Xóa phiếu nhập "+x.id+" · "+x.prod,"kho-del","nhap|"+x.id,"danger-tinted","trash"]]});
+      acts:[["Chi tiết","stock-detail","in|"+x.id,"gray","eye"]]});
   });
   state.stockOut.forEach(function(x){
     items.push({t:x.id+" · Phiếu xuất "+x.prod.charAt(0).toLowerCase()+x.prod.slice(1),
       s:x.by+" tạo · "+x.time+" · "+x.qty+" "+x.unit+(x.why?" · "+x.why:"")+" · có ảnh chụp",
       badge:[x.status,x.tone],cat:"xuat",
-      acts:[["Chi tiết","stock-detail","out|"+x.id,"gray","eye"],
-            ["Xóa phiếu xuất "+x.id+" · "+x.prod,"kho-del","xuat|"+x.id,"danger-tinted","trash"]]});
+      acts:[["Chi tiết","stock-detail","out|"+x.id,"gray","eye"]]});
   });
   state.khoChecks.forEach(function(c){
     items.push({t:c.id+" · Kiểm "+c.prod.charAt(0).toLowerCase()+c.prod.slice(1),
       s:c.s,amt:c.amt,badge:c.badge,cat:"kiem",
-      acts:[["Chi tiết","detail","Phiếu kiểm "+c.prod+"|Người kiểm:"+c.by+"|Kết quả:"+c.badge[0],"gray","eye"],
-            ["Xóa phiếu kiểm "+c.id+" · "+c.prod,"kho-del","kiem|"+c.id,"danger-tinted","trash"]]});
+      acts:[["Chi tiết","detail","Phiếu kiểm "+c.prod+"|Người kiểm:"+c.by+"|Kết quả:"+c.badge[0],"gray","eye"]]});
   });
   state.khoProcess.forEach(function(c){
     items.push({t:c.id+" · "+c.title,s:c.s,badge:c.badge,cat:"che-bien",
-      acts:[["Chi tiết","detail","Phiếu chế biến "+c.id+"|Nội dung:"+c.title+"|Người chế biến:"+c.by+"|Trạng thái:"+c.badge[0],"gray","eye"],
-            ["Xóa phiếu chế biến "+c.id+" · "+c.title,"kho-del","che-bien|"+c.id,"danger-tinted","trash"]]});
+      acts:[["Chi tiết","detail","Phiếu chế biến "+c.id+"|Nội dung:"+c.title+"|Người chế biến:"+c.by+"|Trạng thái:"+c.badge[0],"gray","eye"]]});
   });
   state.khoSuggests.forEach(function(g){
     items.push({t:g.id+" · Đề xuất nhập "+g.prod,
       s:g.by+" (Kho) đề xuất · "+g.qty+(g.note?" · "+g.note:""),
       badge:[g.status,"amber"],cat:"de-xuat",
-      acts:[["Duyệt","go","admin:de-xuat-nhap","tinted","check"],
-            ["Xóa đề xuất nhập "+g.id+" · "+g.prodLabel,"kho-del","de-xuat|"+g.id,"danger-tinted","trash"]]});
+      acts:[["Duyệt","go","admin:de-xuat-nhap","tinted","check"]]});
   });
   items.push({t:"Hàng chờ dòng không khớp",s:"Đoàn Thị Phương Mai quét đối soát · dòng không khớp chờ June (Admin) xử lí, chưa trừ kho",amt:"2 dòng",badge:["Chờ Admin","red"],cat:"doi-soat",
     acts:[["Xử lí","form:mismatch","primary","check"],["Chi tiết","detail","Dòng không khớp|Người quét đối soát:Đoàn Thị Phương Mai|Dòng 1:Chưa khớp tên sản phẩm|Dòng 2:Chưa khớp đơn vị tính|Trạng thái:Chưa trừ kho, chờ June (Admin)","gray","eye"]]});

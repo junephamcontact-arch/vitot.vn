@@ -889,13 +889,13 @@
         acts=actBtn(["Tạo phiếu nhập","form:stock-in",
           "suggest|DX-"+g.id,"primary","in"],true);
       }
-      return '<div class="card item-card"><div class="stock-main">'
+      return '<article class="card item-card vt-slip-list-card"><div class="vt-slip-card-head"><div class="vt-slip-card-id"><span>Đề xuất nhập</span><b>DX-'+"+g.id+"+'</b></div>'+pill(status[0],status[1])+'</div><div class="stock-main">'
         +'<div class="stock-info"><h4>'
         +escHtml(g.productName)
         +((g.sampleCode||g.productCode)
           ?' <span class="vt451-code">'
             +escHtml(g.sampleCode||g.productCode)+'</span>':"")
-        +' '+pill(status[0],status[1])+'</h4>'
+        +'</h4>'
         +'<div class="stock-sub">Số lượng <b>'+fmt(g.qty)+' '
         +escHtml(g.unit||"")+'</b> · '+escHtml(g.createdBy||"")
         +' đề xuất · '+escHtml(g.createdAt||"")
@@ -908,8 +908,8 @@
           +(g.status==="approved"?" đã duyệt":" đã từ chối")
           +(g.decisionNote?": "+escHtml(g.decisionNote):""):"")
         +'</div></div></div>'
-        +(acts?'<div class="row-actions">'+acts+'</div>':"")
-        +'</div>';
+        +(acts?'<div class="row-actions vt-slip-card-actions">'+acts+'</div>':"")
+        +'</article>';
     }).join("")+'</div></div>';
     return h;
   }
@@ -1123,21 +1123,77 @@
     }
     return loadHistory(true);
   };
+  function histCardSummary(x){
+    var byUnit={},order=[],kg=0,hasKg=false;
+    (x.lines||[]).forEach(function(l){
+      var qty=num(l.qty),unit=String(l.unit||"").trim();
+      if(qty){
+        var key=unit||"ĐVT";
+        if(byUnit[key]==null){byUnit[key]=0;order.push(key);}
+        byUnit[key]+=qty;
+      }
+      var lineKg=num(l.kg);
+      if(lineKg>0&&!/^kg$/i.test(unit)){
+        kg+=Math.max(0,lineKg-num(l.bi||l.tare));hasKg=true;
+      }
+    });
+    var totals=order.slice(0,3).map(function(unit){
+      return fmt(byUnit[unit])+" "+unit;
+    });
+    if(hasKg&&kg>0)totals.push(fmt(kg)+" kg sau bì");
+    return totals.join(" · ");
+  }
+  function histCardPhoto(x){
+    var first=(x.photos||[])[0];
+    if(!first)return "";
+    var src=first.fileId
+      ?"/api/legacy/"+(first.weigh
+        ?"weigh/photo-file?size=view&fileId="
+        :"photo-file?kind=kho&size=view&fileId=")
+        +encodeURIComponent(first.fileId)
+      :(first.url||"");
+    if(src)return '<div class="vt-slip-card-photo"><img src="'
+      +escHtml(src)+'" alt="Ảnh phiếu '+escHtml(x.code)
+      +'" loading="lazy"></div>';
+    return '<div class="vt-slip-card-photo is-empty"'
+      +' aria-label="Có ảnh">'+ic("camera","sm")
+      +'<span>Có ảnh</span></div>';
+  }
   function histCard(x,idx){
-    return '<div class="vt452-hist-card" data-cat="'
-      +escHtml(x.kind)+'">'
-      +'<div class="vt452-hist-head"><b>'+escHtml(x.code)
-      +"</b>"+pill(x.status[0],x.status[1])+"</div>"
-      +'<div class="vt452-hist-meta">'+escHtml(TYPE_LABEL[x.kind]
-        ||x.kind)+' · '+escHtml(x.time||"—")+' · '
-      +escHtml(x.by||"—")+' tạo · '+x.lines.length+' dòng'
-      +(x.photos.length?" · có ảnh":"")
-      +"</div>"
-      +'<div class="row-actions">'
+    var lines=x.lines||[],first=lines[0]||{};
+    var name=first.name||first.prod||first.finishedName
+      ||"Chưa có sản phẩm";
+    var more=lines.length>1
+      ?" +"+(lines.length-1)+" sản phẩm":"";
+    var summary=histCardSummary(x);
+    var meta=[["Kho",x.warehouse],["Người tạo",x.by],
+      ["Thời gian",x.time],["Nguồn",x.extra]]
+      .filter(function(r){return r[1];});
+    return '<article class="vt452-hist-card vt-slip-list-card"'
+      +' data-cat="'+escHtml(x.kind)+'" data-search="'
+      +escHtml([x.code,name,x.by,x.warehouse,x.time].join(" "))
+      +'"><div class="vt-slip-card-head">'
+      +'<div class="vt-slip-card-id"><span>'
+      +escHtml(TYPE_LABEL[x.kind]||x.kind)+'</span><b>'
+      +escHtml(x.code)+'</b></div>'
+      +pill(x.status[0],x.status[1])+'</div>'
+      +'<div class="vt-slip-card-main">'+histCardPhoto(x)
+      +'<div class="vt-slip-card-product"><h4>'+escHtml(name)
+      +(more?' <span>'+escHtml(more.trim())+'</span>':"")+'</h4>'
+      +'<div class="vt-slip-card-summary"><span>'+lines.length
+      +' dòng</span>'+(summary?'<b>'+escHtml(summary)+'</b>':"")
+      +(x.photos.length?'<span>Có ảnh</span>':"")
+      +'</div></div></div>'
+      +'<dl class="vt-slip-card-meta">'
+      +meta.map(function(r){
+        return '<div><dt>'+escHtml(r[0])+'</dt><dd>'
+          +escHtml(r[1])+'</dd></div>';
+      }).join("")+'</dl>'
+      +'<div class="row-actions vt-slip-card-actions">'
       +'<button type="button" class="btn gray sm"'
       +' data-vt451-hist-detail="'+idx+'">'+ic("eye","sm")
       +'<span class="btn-label">Chi tiết</span></button>'
-      +'</div></div>';
+      +'</div></article>';
   }
   function historyHTML(){
     var b=histBounds(),key=b[0]+"|"+b[1];

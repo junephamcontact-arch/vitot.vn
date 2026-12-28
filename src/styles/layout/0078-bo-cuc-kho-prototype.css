@@ -285,3 +285,48 @@
   padding:8px 0;border-bottom:1px solid #E5EAE7}
 .vt452-set-card .vt451-thr:last-child{border-bottom:0}
 @media(max-width:900px){.vt452-set-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* v5.281226.46 June: thẻ danh sách phiếu Kho đồng bộ nhập/xuất/
+   chế biến/kiểm/lịch sử/đề xuất; xóa chỉ trong modal chi tiết. */
+.vt-slip-list-card{display:flex;flex-direction:column;gap:12px;min-width:0;
+  padding:16px;border:1px solid #E5EAE7;border-radius:16px;background:#fff;
+  box-shadow:0 2px 8px rgba(15,23,20,.03)}
+.vt-slip-list-card:hover{border-color:#9fd3ae}
+.vt-slip-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.vt-slip-card-id{display:grid;gap:2px;min-width:0}
+.vt-slip-card-id span{color:#64746E;font-size:11.5px;font-weight:750;
+  letter-spacing:.04em;text-transform:uppercase}
+.vt-slip-card-id b{color:#141F1B;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.vt-slip-card-head .pill{flex:none;white-space:nowrap}
+.vt-slip-card-main{display:flex;align-items:flex-start;gap:12px;min-width:0}
+.vt-slip-card-main .stock-photo,.vt-slip-card-photo{flex:none;width:72px;height:72px;
+  border-radius:12px;overflow:hidden;border:1px solid #E5EAE7;background:#F2F7F2}
+.vt-slip-card-photo img{display:block;width:100%;height:100%;object-fit:cover}
+.vt-slip-card-photo.is-empty{display:grid;place-items:center;gap:2px;color:#64746E;
+  font-size:11px;font-weight:700;text-align:center}
+.vt-slip-card-product{flex:1 1 auto;min-width:0}
+.vt-slip-card-product h4{margin:0;color:#141F1B;font-size:15.5px;line-height:1.4;
+  overflow-wrap:anywhere}
+.vt-slip-card-product h4 span{color:#1F6B2E;font-size:12.5px;font-weight:750;white-space:nowrap}
+.vt-slip-card-summary{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.vt-slip-card-summary span,.vt-slip-card-summary b{display:inline-flex;align-items:center;
+  min-height:26px;padding:3px 9px;border-radius:999px;background:#F2F7F2;
+  color:#43564D;font-size:12.5px;line-height:1.35}
+.vt-slip-card-summary b{background:#E6F4EA;color:#1F6B2E;font-variant-numeric:tabular-nums}
+.vt-slip-card-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;
+  margin:0;padding-top:12px;border-top:1px solid #E5EAE7}
+.vt-slip-card-meta div{min-width:0}
+.vt-slip-card-meta dt{color:#64746E;font-size:11.5px;font-weight:700;line-height:1.35}
+.vt-slip-card-meta dd{margin:2px 0 0;color:#26352E;font-size:13px;font-weight:650;
+  line-height:1.45;overflow-wrap:anywhere}
+.vt-slip-card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:2px}
+.vt-slip-card-actions .btn{min-height:36px;height:36px;border-radius:10px}
+.stock-card.vt-slip-list-card .row-actions{display:flex;grid-auto-flow:row}
+@media(max-width:760px){
+  .vt-slip-list-card{padding:14px;gap:11px}
+  .vt-slip-card-main .stock-photo,.vt-slip-card-photo{width:60px;height:60px}
+  .vt-slip-card-meta{grid-template-columns:minmax(0,1fr);gap:7px}
+  .vt-slip-card-meta div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:10px}
+  .vt-slip-card-meta dd{margin:0;text-align:right}
+  .vt-slip-card-actions .btn{flex:1 1 auto}
+}
