@@ -755,8 +755,9 @@
           photoFileId:firstPhoto.photo_file_id||"",photoUrl:firstPhoto.photo_url||"",
           lines:ls.map(function(l){return {lineId:l.id,prod:l.product_name||"",code:l.product_code||"",sampleCode:l.sample_code||"",warehouse:l.warehouse||"",note:l.sale_note||"",
             st:/cancel|huy/i.test(l.status||"")?"huy-lay"
+              :String(l.status||"").toLowerCase()==="backordered"?"da-dat-hang"
               :/out|het/i.test(l.status||"")?"het"
-              :/ordered|da-dat/i.test(l.status||"")?"da-dat"
+              :/^(ordered|da-dat)$/i.test(l.status||"")?"da-dat"
               :/confirmed|da-lay/i.test(l.status||"")?"da-lay"
               :/weighed|da-can|done/i.test(l.status||"")?"da-can":"cho",
             rawStatus:l.status||"",

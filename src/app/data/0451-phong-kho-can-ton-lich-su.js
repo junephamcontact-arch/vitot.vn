@@ -222,7 +222,7 @@
         acts.push(actBtn(["Hủy cân","weigh-cancel-take",
           t.id+"|"+i,"danger-tinted","x"],true));
       }else if(l.st==="het"){
-        acts.push(actBtn(["Đã mua","weigh-ordered",
+        acts.push(actBtn(["Đã đặt hàng","weigh-ordered",
           t.id+"|"+i,"primary","in"],true));
         acts.push(actBtn(["Hủy lấy","weigh-cancel-take",
           t.id+"|"+i,"danger-tinted","x"],true));
@@ -248,7 +248,7 @@
           +c[4],+c[5]).getTime();
       }
       var hasHet=(t.lines||[]).some(function(l){
-        return l.st==="het";});
+        return l.st==="het"||l.st==="da-dat-hang";});
       var headPill=hasHet?pill("Hết hàng","red")
         :pill(t.status,typeof weighTicketTone==="function"
           ?weighTicketTone(t):"grey");
@@ -1026,7 +1026,7 @@
       :sts.some(function(x){return x==="out";})
       ?["Hết hàng","red"]
       :sts.some(function(x){return x==="ordered";})
-      ?["Đã mua","green"]:["Đã cân","green"];
+      ?["Đã mua","green"]:sts.some(function(x){return x==="backordered";})?["Đã đặt hàng","blue"]:["Đã cân","green"];
     return {kind:"weigh",code:r.code||String(r.id||""),
       by:r.saleName||"",time:r.createdAt||"",
       dateKey:r.createdMs?bkkKey(Number(r.createdMs))

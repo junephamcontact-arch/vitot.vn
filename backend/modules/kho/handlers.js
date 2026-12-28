@@ -2478,8 +2478,8 @@ async function khoApiWeighLineRestockPostHandler(deps, ctx) {
     const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_name, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
     if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
     if (Number(l.deleted_ms) || Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa/hủy.' });
-    if (l.status !== 'out') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — chỉ báo có hàng được dòng Hết hàng.` });
-    const upd = await dbQuery("UPDATE weigh_lines SET status='waiting', weighed_by='', weighed_by_id='', weighed_at_text='', weighed_ms=0 WHERE id=$1 AND status='out' RETURNING id", [l.id]);
+    if (l.status !== 'out' && l.status !== 'backordered') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — chỉ báo có hàng được dòng Hết hàng/Đã đặt hàng.` });
+    const upd = await dbQuery("UPDATE weigh_lines SET status='waiting', weighed_by='', weighed_by_id='', weighed_at_text='', weighed_ms=0 WHERE id=$1 AND status IN ('out','backordered') RETURNING id", [l.id]);
     if (!upd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
     await dbQuery("UPDATE weigh_requests SET ack_by='', ack_by_id='', ack_at_text='', ack_ms=0 WHERE id=$1", [l.request_id]);
     weighAlertInvalidate();
@@ -2600,7 +2600,7 @@ async function khoApiWeighLineCancelPostHandler(deps, ctx) {
       if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
       if (String(l.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale tạo phiếu mới hủy được phiếu của mình.' });
       if (l.status === 'cancelled') return send(res, 200, { ok: true, alreadyCancelled: true, returnSlipCode: String(l.return_slip_code || '') });
-      if (!WEIGH_OPEN.includes(l.status) && l.status !== 'ordered' && l.status !== 'out') {
+      if (!WEIGH_OPEN.includes(l.status) && l.status !== 'ordered' && l.status !== 'out' && l.status !== 'backordered') {
         return send(res, 400, { error: `Dòng này đã kết thúc (${WEIGH_STATUS_LABEL[l.status] || l.status}) — không hủy được nữa.` });
       }
       let returnSlipCode = '';
@@ -2614,7 +2614,7 @@ async function khoApiWeighLineCancelPostHandler(deps, ctx) {
         const upd = await dbQuery(
           `UPDATE weigh_lines SET status='cancelled', cancel_reason=$2, cancelled_by=$3,
              cancelled_at_text=$4, hold_until_ms=0, remind_sent=false
-            WHERE id=$1 AND status IN ('waiting','weighed','out') RETURNING id`,
+            WHERE id=$1 AND status IN ('waiting','weighed','out','backordered') RETURNING id`,
           [l.id, reason, user.name, nowText()]);
         if (!upd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
         weighAlertInvalidate(); /* dừng loa chờ cân ngay nếu hủy dòng đang chờ */

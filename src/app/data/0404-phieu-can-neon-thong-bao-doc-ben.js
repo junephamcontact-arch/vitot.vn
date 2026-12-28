@@ -417,8 +417,9 @@
   function lineSt(s){
     var raw=String(s||"").toLowerCase();
     if(/cancel|huy/.test(raw))return "huy-lay";
+    if(raw==="backordered")return "da-dat-hang";
     if(/out|het/.test(raw))return "het";
-    if(/ordered|da-dat/.test(raw))return "da-dat";
+    if(raw==="ordered"||raw==="da-dat")return "da-dat";
     if(/weighed|da-can|done/.test(raw))return "da-can";
     if(/confirmed|da-lay|taken/.test(raw))return "da-lay";
     return "cho";

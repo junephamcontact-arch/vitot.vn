@@ -159,7 +159,14 @@
     if(khoLoadFlight)return khoLoadFlight;
     khoLoadFlight=Promise.all([
       loadInventoryRaw(true).catch(function(){}),
-      window.vitotApiFetch("/api/legacy/kho/slips?page=1&size=100")
+      loadKhoSlipsOnly()
+    ]).then(function(){khoLoadFlight=null;});
+    return khoLoadFlight;
+  }
+  var khoSlipsFlight=null;
+  function loadKhoSlipsOnly(){
+    if(khoSlipsFlight)return khoSlipsFlight;
+    khoSlipsFlight=window.vitotApiFetch("/api/legacy/kho/slips?page=1&size=100")
         .then(function(j){
           var slips=j&&(Array.isArray(j.slips)?j.slips
             :Array.isArray(j.rows)?j.rows
@@ -201,9 +208,16 @@
           state.stockIn=mapped.filter(function(x){return x._type==="in";});
           state.stockOut=mapped.filter(function(x){return x._type==="out";});
         }).catch(function(){})
-    ]).then(function(){khoLoadFlight=null;});
-    return khoLoadFlight;
+      .then(function(){khoSlipsFlight=null;});
+    return khoSlipsFlight;
   }
+  window.vitotReloadKhoSlips=function(){
+    if(["kho","admin","giamdoc","quantri"].indexOf(state.dept)<0
+        &&me().dept!=="kho")return Promise.resolve();
+    return loadKhoSlipsOnly().then(function(){
+      if(typeof renderPreservingScroll==="function"
+          &&!document.querySelector(".modal.open,#modal.open"))
+        renderPreservingScroll();});};
   window.vitotReloadKhoStandard=function(){
     if(["kho","admin","giamdoc","quantri"].indexOf(state.dept)<0
         &&me().dept!=="kho")return Promise.resolve();

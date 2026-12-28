@@ -75,8 +75,11 @@
     if(/cancel|huy/.test(raw))return "huy";
     if(raw==="cho-xac-nhan"||l.st==="cho-xac-nhan")return "cho-xac-nhan";
     if(/waiting|pending|^cho$|chờ/.test(raw))return "cho";
+    /* backordered = hết hàng, Sale đặt chờ hàng về: chưa mua,
+       chưa trừ kho, vẫn thuộc Chờ cân (không vào Đã mua). */
+    if(raw==="backordered"||raw==="da-dat-hang")return "cho";
     if(/out|het|hết/.test(raw))return "cho";
-    if(/ordered|da-dat|đã đặt/.test(raw))return "da-dat";
+    if(raw==="ordered"||raw==="da-dat")return "da-dat";
     if(/weighed|da-can|da-lay|done|confirmed|đã cân|đã lấy/.test(raw))
       return "da-can";
     return l.st==="cho"?"cho":"da-can";

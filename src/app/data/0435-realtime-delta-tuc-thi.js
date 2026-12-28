@@ -189,6 +189,12 @@
       if(typeof window.vitotLoadWeighNeon==="function")
         wjobs.push(Promise.resolve(window.vitotLoadWeighNeon()));
       wjobs.push(khoSummaryJob());
+      /* Xác nhận mua tạo phiếu xuất XH: màn Kho đang mở phải
+         nạp lại phiếu để thẻ Xuất hàng không đứng số cũ. */
+      if(["trang-chu","xuat-hang","nhap-hang","lich-su-phieu"]
+          .indexOf(String(state.screen||""))>=0
+          &&typeof window.vitotReloadKhoSlips==="function")
+        wjobs.push(Promise.resolve(window.vitotReloadKhoSlips()));
       return Promise.all(wjobs);
     }
     else if(scope==="notifs"){
