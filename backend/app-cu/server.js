@@ -24274,13 +24274,17 @@ async function hrmApplyApproved(req, u, row) {
   }
   return applied;
 }
-function hrmAnomalies(u, people, isTest) {
+function hrmAnomalies(u, people, isTest, explained) {
+  const explainedKeys = explained || new Set();
+  const isExplained = (id, staffId, date, label) => explainedKeys.has(String(id))
+    || explainedKeys.has(String(staffId) + '|' + date + '|' + label);
   if (isTest) return [];
   const names = new Set(people.map(x => x.name));
   const byName = new Map(people.map(x => [x.name,x]));
   const out = [];
   for (const f of attFlags().slice(-300).reverse()) {
     if (!names.has(f.name) || ['approved','rejected','explained','closed'].includes(String(f.status || ''))) continue;
+    if (isExplained('flag:' + f.id, byName.get(f.name).id, f.date || '', attFlagLabelForStaff(f))) continue;
     const p = byName.get(f.name);
     out.push({ id:'flag:' + f.id, staffId:p.id, employeeCode:p.employeeCode, name:f.name, dept:p.dept,
       date:f.date || '', type:f.type || 'flag', label:attFlagLabelForStaff(f), status:f.status || 'open',
@@ -24293,9 +24297,9 @@ function hrmAnomalies(u, people, isTest) {
     const mode = attModeOf(p.name, tk), code = regs.get(p.name + '|' + tk) || '';
     if (mode === 'off' || mode === 'partner' || ['P','Đ'].includes(code)) continue;
     const r = att.get(p.name);
-    if (!r || !r.in) out.push({ id:'missing:' + p.id + ':' + tk, staffId:p.id, employeeCode:p.employeeCode,
+    if ((!r || !r.in) && !isExplained('missing:' + p.id + ':' + tk, p.id, tk, 'Chưa chấm vào hôm nay')) out.push({ id:'missing:' + p.id + ':' + tk, staffId:p.id, employeeCode:p.employeeCode,
       name:p.name, dept:p.dept, date:tk, type:'missing_punch', label:'Chưa chấm vào hôm nay', status:'open', detail:'', explainText:'' });
-    else if (!r.out && nowParts().hour >= '18') out.push({ id:'missing-out:' + p.id + ':' + tk, staffId:p.id,
+    else if (r && r.in && !r.out && nowParts().hour >= '18' && !isExplained('missing-out:' + p.id + ':' + tk, p.id, tk, 'Chưa chấm ra')) out.push({ id:'missing-out:' + p.id + ':' + tk, staffId:p.id,
       employeeCode:p.employeeCode, name:p.name, dept:p.dept, date:tk, type:'missing_punch',
       label:'Chưa chấm ra', status:'open', detail:'Vào ' + r.in, explainText:'' });
   }
@@ -25207,7 +25211,16 @@ async function hrmBootstrap(u, requestedTest) {
     [isTest], 'nhan_vien')).rows.map(r => ({ id:Number(r.id), actor:r.actor, actorRole:r.actor_role,
       action:r.action, objectType:r.object_type, objectId:r.object_id, staffId:r.staff_id,
       before:r.before || {}, after:r.after || {}, reason:r.reason, at:r.at_text })) : [];
-  const anomalies = hrmAnomalies(u, people, isTest)
+  /* June 28/12/2026: đã giải trình (đơn explain chưa bị từ chối/hủy)
+     thì rời danh sách chờ ngay, lịch sử giữ ở hrm_requests. */
+  const explainedKeys = new Set();
+  for (const r of reqRows) {
+    if (r.type !== 'explain' || ['rejected','cancelled'].includes(String(r.status || ''))) continue;
+    const pl = r.payload || {};
+    if (pl.anomalyId) explainedKeys.add(String(pl.anomalyId));
+    if (pl.anomaly) explainedKeys.add(String(r.staff_id) + '|' + r.from_date + '|' + pl.anomaly);
+  }
+  const anomalies = hrmAnomalies(u, people, isTest, explainedKeys)
     .filter(x => hrmCanViewAll(u) || visibleIds.has(String(x.staffId)));
   const active = people.filter(x => x.active);
   const todayAtt = new Map(attendanceList().filter(r => r.date === todayKey()).map(r => [r.name,r]));
