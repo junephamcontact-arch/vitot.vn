@@ -2503,8 +2503,11 @@ async function khoApiWeighPosPostHandler(deps, ctx) {
     if (Number(r.deleted_ms) && p !== '/api/weigh/delete') return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
     if (Number(r.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
     if (String(r.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale tạo phiếu mới thao tác được trên phiếu của mình.' });
-    const posId = String(b.posOrderId || '').trim();
-    if (!posId) return send(res, 400, { error: 'Nhập mã đơn POS.' });
+    const posId = String(b.posOrderId || '').trim().toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9._-]{3,31}$/.test(posId)) return send(res, 400, { error: 'Nhập mã đơn POS hợp lệ (4–32 ký tự chữ/số) rồi mới xuất kho.' });
+    const dupPos = (await dbQuery(`SELECT r.code FROM weigh_requests r JOIN weigh_lines l ON l.request_id=r.id
+      WHERE r.pos_order_id=$1 AND r.id<>$2 AND l.status='ordered' AND r.deleted_ms=0 AND r.cancelled_ms=0 LIMIT 1`, [posId, r.id])).rows[0];
+    if (dupPos) return send(res, 409, { error: `Mã đơn POS ${posId} đã xuất kho ở phiếu cân ${dupPos.code} — kiểm tra lại, không xuất trùng.` });
     const ordered = (await dbQuery("SELECT id FROM weigh_lines WHERE request_id=$1 AND status='ordered' LIMIT 1", [r.id])).rows[0];
     if (ordered && String(r.pos_order_id) && String(r.pos_order_id) !== posId) {
       return send(res, 400, { error: 'Phiếu đã có dòng trừ kho theo mã POS cũ — không đổi mã được nữa, báo Kho/Admin nếu nhầm.' });
@@ -2529,17 +2532,37 @@ async function khoApiWeighLineConfirmPostHandler(deps, ctx) {
     if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
     if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
     if (String(l.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale chủ phiếu mới bấm Mua hàng được trên phiếu của mình. Kho không bấm thay Sale.' });
-    /* Chống trùng: đã Mua rồi thì trả lại phiếu xuất cũ, không trừ lần hai. */
+    /* June chốt 28/12/2026: Sale xác nhận mua phải ghi mã đơn POS
+       mới cho xuất/trừ kho. Đã đặt hàng (backordered) chưa mua thật
+       nên không qua đường này. */
+    const posOrderId = String(b.posOrderId || l.pos_order_id || '').trim().toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9._-]{3,31}$/.test(posOrderId)) {
+      return send(res, 400, { error: 'Nhập mã đơn POS hợp lệ (4–32 ký tự chữ/số) rồi mới xuất kho.' });
+    }
+    /* Chống trùng: đã Mua rồi thì trả lại phiếu xuất cũ, không trừ lần hai;
+       gửi mã khác mã đã xuất thì chặn rõ. */
     if (l.status === 'ordered' && l.deduct_slip_code) {
-      return send(res, 200, { ok: true, duplicate: true, deductSlipCode: String(l.deduct_slip_code), status: 'ordered' });
+      if (String(l.pos_order_id || '').trim().toUpperCase() !== posOrderId) {
+        return send(res, 409, { error: `Dòng này đã xuất kho theo mã đơn POS ${l.pos_order_id || '—'} (phiếu ${l.deduct_slip_code}) — không đổi mã/xuất trùng.` });
+      }
+      return send(res, 200, { ok: true, duplicate: true, deductSlipCode: String(l.deduct_slip_code), status: 'ordered', weighCode: l.req_code, posOrderId });
     }
     const backupKg = Number((String(l.backup_photo_code || '').match(/\d+(?:[.,]\d+)?/) || ['0'])[0].replace(',', '.')) || 0;
     const backupReady = l.status === 'waiting' && backupKg > 0 && (l.backup_photo_file_id || l.backup_photo_url);
     if (backupReady && !(Number(l.qty) > 0)) l.qty = backupKg;
     if (l.status !== 'weighed' && !backupReady) return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — chỉ xác nhận được dòng Chờ xác nhận.` });
-    /* 22/12: KHÔNG bắt mã đơn POS khi Mua; có gửi kèm thì gắn để đối soát. */
-    const posOrderId = String(b.posOrderId || l.pos_order_id || '').trim();
-    if (posOrderId && posOrderId !== String(l.pos_order_id || '').trim()) {
+    /* Mã đơn đã dùng xuất ở phiếu cân khác: chặn xuất trùng.
+       Nhiều dòng cùng một phiếu cân dùng chung một mã đơn được. */
+    const dupPos = (await dbQuery(`SELECT r.code FROM weigh_requests r JOIN weigh_lines wl ON wl.request_id=r.id
+      WHERE r.pos_order_id=$1 AND r.id<>$2 AND wl.status='ordered'
+        AND r.deleted_ms=0 AND r.cancelled_ms=0 LIMIT 1`, [posOrderId, l.request_id])).rows[0];
+    if (dupPos) return send(res, 409, { error: `Mã đơn POS ${posOrderId} đã xuất kho ở phiếu cân ${dupPos.code} — kiểm tra lại, không xuất trùng.` });
+    const orderedSameReq = (await dbQuery("SELECT id FROM weigh_lines WHERE request_id=$1 AND status='ordered' LIMIT 1", [l.request_id])).rows[0];
+    if (orderedSameReq && String(l.pos_order_id || '').trim().toUpperCase() !== posOrderId) {
+      return send(res, 409, { error: `Phiếu cân ${l.req_code} đã xuất kho theo mã đơn POS ${l.pos_order_id || '—'} — không đổi mã giữa chừng.` });
+    }
+    const previousPosOrderId = String(l.pos_order_id || '');
+    if (posOrderId !== previousPosOrderId.trim().toUpperCase()) {
       await dbQuery('UPDATE weigh_requests SET pos_order_id = $2 WHERE id = $1', [l.request_id, posOrderId]);
       l.pos_order_id = posOrderId;
     }
@@ -2547,7 +2570,7 @@ async function khoApiWeighLineConfirmPostHandler(deps, ctx) {
     if (guard) return send(res, 400, { error: guard });
     let slip = slipCode('XH');
     if (slipCodeTaken(slip)) slip = slipCodeNextFree(slip);
-    const note = `Phiếu cân ${l.req_code} · Dòng ${l.id}${l.pos_order_id ? ' · Đơn POS ' + l.pos_order_id : ''} · ${weighActualDiffText(l)}`;
+    const note = `Phiếu cân ${l.req_code} · Dòng ${l.id} · Mã đơn POS ${posOrderId} · ${weighActualDiffText(l)}`;
     const photoCell = l.photo_file_id && /^https:\/\/(drive|docs)\.google\.com\//.test(String(l.photo_url || ''))
       ? `${l.photo_file_id}|${l.photo_url}` : '';
     /* Chốt dòng TRƯỚC khi tạo phiếu xuất: hai lượt bấm cùng lúc chỉ
@@ -2566,14 +2589,17 @@ async function khoApiWeighLineConfirmPostHandler(deps, ctx) {
       ]]);
     } catch (e) {
       await dbQuery("UPDATE weigh_lines SET status='weighed', confirmed_by='', confirmed_at_text='', deduct_slip_code='' WHERE id=$1", [l.id]);
+      if (!orderedSameReq && posOrderId !== previousPosOrderId.trim().toUpperCase()) {
+        await dbQuery('UPDATE weigh_requests SET pos_order_id=$2 WHERE id=$1', [l.request_id, previousPosOrderId]);
+      }
       return send(res, 400, { error: 'Tạo phiếu xuất trừ kho thất bại: ' + e.message });
     }
     await weighEvent(l.req_code, l.id, 'Sale xác nhận lấy — trừ kho', user, `${note} · phiếu xuất ${slip} · trừ kho theo cân thực tế ${Number(l.qty) || 0} Kg`);
     audit(req, user, 'Cân hàng — xác nhận lấy, trừ kho', `${l.req_code} · ${note} · phiếu xuất ${slip}`);
     await loadKho();
     await weighLoadDeductedMirror();
-    await weighNotify(weighStaffNames('kho'), `Cân hàng: ${user.name} đã bấm Mua hàng ${l.product_name} — ${weighActualDiffText(l)} (phiếu ${l.req_code}${l.pos_order_id ? ', đơn POS ' + l.pos_order_id : ''}) — lấy đúng túi đã cân khi đóng gói nhé.`);
-    return send(res, 200, { ok: true, deductSlipCode: slip, status: 'ordered', weighCode: l.req_code, posOrderId: String(l.pos_order_id || '') });
+    await weighNotify(weighStaffNames('kho'), `Cân hàng: ${user.name} đã bấm Mua hàng ${l.product_name} — ${weighActualDiffText(l)} (phiếu ${l.req_code}, mã đơn POS ${posOrderId}, phiếu xuất ${slip}) — lấy đúng túi đã cân khi đóng gói nhé.`);
+    return send(res, 200, { ok: true, deductSlipCode: slip, status: 'ordered', weighCode: l.req_code, posOrderId });
   }
 
 async function khoApiWeighLineCancelPostHandler(deps, ctx) {

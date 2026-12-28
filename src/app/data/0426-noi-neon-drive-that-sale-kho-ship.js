@@ -1511,19 +1511,18 @@
           var reqId=t&&(t.dbId||t.requestId);
           if(!lineId){toast("err","Chưa có mã dòng cân thật — tải lại phiếu cân");
             return "stop";}
-          var confirm=function(){
-            api("/api/legacy/weigh/line/confirm",{lineId:Number(lineId)})
-            .then(function(j){
-              toast("ok","Đã xác nhận lấy + trừ kho"
-                +(j&&j.deductSlipCode?" · phiếu xuất "+j.deductSlipCode:""));
-              if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();reloadAll("kho");
-            }).catch(function(e){err(e,"Chưa xác nhận lấy được");});
-          };
-          if(reqId&&v.order){
-            api("/api/legacy/weigh/pos",{requestId:Number(reqId),
-              posOrderId:String(v.order).replace(/\D/g,"")})
-            .then(confirm).catch(function(e){err(e,"Chưa gắn được mã POS");});
-          }else confirm();
+          var posOrderId=String(v.order||"").trim().toUpperCase();
+          if(!/^[A-Z0-9][A-Z0-9._-]{3,31}$/.test(posOrderId)){
+            toast("err","Nhập mã đơn POS hợp lệ rồi mới xuất kho");
+            return "stop";
+          }
+          api("/api/legacy/weigh/line/confirm",
+            {lineId:Number(lineId),posOrderId:posOrderId})
+          .then(function(j){
+            toast("ok","Đã xác nhận lấy + trừ kho · mã đơn "+posOrderId
+              +(j&&j.deductSlipCode?" · phiếu xuất "+j.deductSlipCode:""));
+            if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();reloadAll("kho");
+          }).catch(function(e){err(e,"Chưa xác nhận lấy được");});
           return "act";
         }
         if(name==="suggest"){

@@ -25457,8 +25457,10 @@ async function api(req, res, url) {
       }
       if (p === '/api/weigh/line/confirm') {
         if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale chủ phiếu mới bấm Mua hàng được.' });
+        const posOrderId = String(b.posOrderId || '').trim().toUpperCase();
+        if (!/^[A-Z0-9][A-Z0-9._-]{3,31}$/.test(posOrderId)) return send(res, 400, { error: 'Nhập mã đơn POS hợp lệ (4–32 ký tự chữ/số) rồi mới xuất kho.' });
         const rec = await emergencyRecord({ dept: 'sale', action: 'weigh-confirm', user, objectId: code,
-          payload: { code, lineId: String(b.lineId || ''), posOrderId: String(b.posOrderId || ''), clientOpId: b.clientOpId || '' } });
+          payload: { code, lineId: String(b.lineId || ''), posOrderId, clientOpId: b.clientOpId || '' } });
         return send(res, 200, { ok: true, emergency: true, kc: rec.id, code });
       }
       if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới hủy/xóa phiếu cân lúc chạy tạm.' });

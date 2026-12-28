@@ -5,13 +5,14 @@
    thẻ cân weighTicketCardHTML/weighLineActsHTML, CUSTOM/DYNAMIC
    tra-cuu-ton + lich-su + de-xuat-nhap, DOM Cài đặt Kho.
    June bỏ mặc định Mục 9: KHÔNG ngưỡng sắp hết 5, KHÔNG giữ tạm
-   15 phút/đếm ngược, KHÔNG bắt mã đơn POS khi Đã đặt hàng.
+   15 phút/đếm ngược. 28/12/2026 June chốt lại: Sale Xác nhận mua
+   phải ghi mã đơn POS mới cho xuất/trừ kho; Đã đặt hàng chờ hàng
+   chưa áp dụng.
    Loa nhắc chờ cân 5 giây giữ nguyên lớp 0404, không đụng.
    CONTRACT API (khớp code hiện có; điểm chưa chắc ghi rõ):
-   - Cân: POST /api/legacy/weigh/line/confirm {lineId} (0426),
+   - Cân: POST /api/legacy/weigh/line/confirm
+     {lineId,posOrderId} bắt mã đơn POS (0426/0451),
      POST /api/legacy/weigh/line/cancel {lineId,reason,code} (0410).
-     Backend hiện tại còn bắt mã POS ở confirm (POS_REQUIRED) —
-     June đã bỏ, backend đợt này phải gỡ; UI không hỏi mã POS nữa.
    - Tồn: GET /api/legacy/kho/inventory?compact=1&size=100&page=N
      rows{name,code,sampleCode,sku,unit,warehouse,stock,
      actualStock,posStock,diff}; heldQty/availableQty chỉ hiện
@@ -261,6 +262,8 @@
         var meta=[];
         if(l.khoBy) meta.push("Người cân: "+l.khoBy);
         if(l.takenBy) meta.push("Mua bởi "+l.takenBy);
+        var posOrderId=t.order||t.posOrderId||l.order||l.posOrderId||"";
+        if(posOrderId) meta.push("Mã đơn POS: "+posOrderId);
         if(l.cancelReason) meta.push("Lý do hủy: "+l.cancelReason
           +(l.cancelledBy?" · "+l.cancelledBy:""));
         if(l.recall) meta.push("Gọi lại cân "+l.recall+"/2 lần");
@@ -350,24 +353,42 @@
     }
     var key=t.id+"|"+l.lineId;
     if(buyBusy[key]) return;
-    buyBusy[key]=1;
-    if(btn) btn.disabled=true;
-    /* Không hỏi mã đơn POS (June bỏ mặc định Mục 9). */
-    api("/api/legacy/weigh/line/confirm",{lineId:Number(l.lineId)})
-      .then(function(j){
-        toast("ok","Đã mua "+l.prod+" "+l.kg+" kg"
-          +(j&&j.deductSlipCode
-            ?" · phiếu xuất "+j.deductSlipCode:""));
-        if(window.__vtWeighFilter)
-          window.__vtWeighFilter.tab="da-dat";
-        reloadWeigh();rerender();
-      })
-      .catch(function(e){
-        toast("err",(e&&e.message)||"Chưa mua được, báo Admin");
-      })
-      .then(function(){
-        delete buyBusy[key];
-        if(btn&&btn.isConnected) btn.disabled=false;
+    var currentOrder=String(t.order||t.posOrderId||l.order
+      ||l.posOrderId||"").trim();
+    openModal("Xác nhận mua · "+l.prod,
+      "Phiếu "+t.id+" · "+l.kg+" kg · ghi mã đơn POS rồi mới xuất kho",
+      fieldHTML(["posOrderId","Mã đơn POS","text",currentOrder,
+        "Ví dụ: 253391",1]),
+      "Xác nhận mua & xuất kho",function(){
+        var v=readForm([["posOrderId","Mã đơn POS","text","","",1]]);
+        var posOrderId=String(v&&v.posOrderId||"").trim().toUpperCase();
+        if(!/^[A-Z0-9][A-Z0-9._-]{3,31}$/.test(posOrderId)){
+          toast("err","Nhập mã đơn POS hợp lệ (4–32 ký tự chữ/số) rồi mới xuất kho");
+          return;
+        }
+        if(buyBusy[key]) return;
+        buyBusy[key]=1;
+        if(btn) btn.disabled=true;
+        api("/api/legacy/weigh/line/confirm",
+          {lineId:Number(l.lineId),posOrderId:posOrderId})
+          .then(function(j){
+            t.order=posOrderId;t.posOrderId=posOrderId;
+            closeModal();
+            toast("ok","Đã mua "+l.prod+" "+l.kg+" kg · mã đơn "
+              +posOrderId+(j&&j.deductSlipCode
+                ?" · phiếu xuất "+j.deductSlipCode:""));
+            if(window.__vtWeighFilter)
+              window.__vtWeighFilter.tab="da-dat";
+            reloadWeigh();rerender();
+          })
+          .catch(function(e){
+            /* Giữ modal + mã vừa nhập để Sale sửa, chưa xuất kho. */
+            toast("err",(e&&e.message)||"Chưa mua được, báo Admin");
+          })
+          .then(function(){
+            delete buyBusy[key];
+            if(btn&&btn.isConnected) btn.disabled=false;
+          });
       });
   }
   function cancelBuy(t,l){
@@ -427,8 +448,7 @@
       if(buy) buyLine(t,l,el); else cancelBuy(t,l);
       return;
     }
-    /* Đường cũ "Xác nhận lấy" mở form bắt mã POS: chặn, đi
-       thẳng Đã đặt hàng không hỏi mã POS. */
+    /* Đường cũ "Xác nhận lấy": đi qua modal bắt mã đơn POS. */
     var take=e.target.closest
       &&e.target.closest('[data-act="form:weigh-take"]');
     if(take){
