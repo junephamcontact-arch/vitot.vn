@@ -7,8 +7,8 @@
   if(window.__vt50Hrm)return; window.__vt50Hrm=true;
   function D(){return window.__vtHrmData||null;}
   function P(){var d=D();return d&&d.payroll?d.payroll:null;}
-  function esc(v){return typeof esc==="function"?esc(v):String(v==null?"":v).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
-  function pill(t,tone){return typeof pill==="function"?pill(t,tone):'<span class="pill '+(tone||"grey")+'">'+esc(t)+'</span>';}
+  function esc(v){return window.esc&&window.esc!==esc?window.esc(v):String(v==null?"":v).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+  function pill(t,tone){return window.pill&&window.pill!==pill?window.pill(t,tone):'<span class="pill '+(tone||"grey")+'">'+esc(t)+'</span>';}
   function today(){return new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"});}
   function monthStart(){return today().slice(0,8)+"01";}
   function money(v){return v==null?"—":Number(v||0).toLocaleString("vi-VN")+"đ";}

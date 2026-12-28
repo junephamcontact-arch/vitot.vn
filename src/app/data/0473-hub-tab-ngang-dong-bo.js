@@ -83,6 +83,7 @@
           going="";
         },0);
       }
+      if(sc.hub==="hcns-nhan-su")return "";
       return tabBar(hub.items,first,sc.hub);
     };
   }
@@ -124,12 +125,60 @@
       panel.replaceWith(wrap.firstChild);
     });
   }
+  /* June 28/12/2026: màn đã là tab chính sidebar (Hồ sơ nhân
+     sự, Nhân sự online, Tổng quan hệ thống...) không hiện thêm
+     thanh tab hub trùng chính nó. Hub Nhân sự bỏ hẳn tab bar;
+     3 tab Lương·Thưởng·Phạt giữ nguyên. */
+  function isSidebarMain(screen){
+    if(screen==="nhan-su")return true;
+    try{
+      var d=(typeof DEPTS!=="undefined")?DEPTS[state.dept]:null;
+      return !!d&&(d.groups||[]).some(function(g){
+        return (g[1]||[]).some(function(it){return it[0]===screen;});
+      });
+    }catch(err){return false;}
+  }
+  function skipTabs(screen,found){
+    if(!found)return true;
+    if(found.id==="hcns-nhan-su")return true;
+    if(found.id!=="luong-thuong-phat"&&isSidebarMain(screen))
+      return true;
+    return false;
+  }
+  /* Dọn breadcrumb/tab bar sót của màn cũ sau morph: chỉ một
+     breadcrumb trong page-head, không .crumb trùng, tab bar
+     đúng hub hiện tại. */
+  function cleanupStale(){
+    var content=document.getElementById("content");
+    if(!content||typeof state==="undefined")return;
+    var crumbs=content.querySelectorAll(".breadcrumb");
+    if(crumbs.length>1){
+      var keep=null;
+      crumbs.forEach(function(bc){
+        if(!keep&&bc.closest(".page-head"))keep=bc;
+      });
+      keep=keep||crumbs[0];
+      crumbs.forEach(function(bc){if(bc!==keep)bc.remove();});
+    }
+    if(content.querySelector(".breadcrumb"))
+      content.querySelectorAll(".crumb").forEach(function(c){
+        c.remove();
+      });
+    if(state.dept!=="admin"&&state.dept!=="giamdoc")return;
+    var found=hubOf(state.screen);
+    content.querySelectorAll(".vt473-bar").forEach(function(bar){
+      var hubId=bar.getAttribute("data-vt473-hub");
+      if(hubId==="admin-dept")return;
+      if(!found||skipTabs(state.screen,found)||hubId!==found.id)
+        bar.remove();
+    });
+  }
   /* Màn con của hub: chèn tab bar active sau page-head. */
   function injectChildTabs(){
     if(typeof state==="undefined")return;
     if(state.dept!=="admin"&&state.dept!=="giamdoc")return;
     var found=hubOf(state.screen);
-    if(!found)return;
+    if(!found||skipTabs(state.screen,found))return;
     var content=document.getElementById("content");
     if(!content||content.querySelector('[data-vt473-hub="'+found.id+'"]'))return;
     var head=content.querySelector(".page-head");
@@ -143,7 +192,8 @@
     }
   }
   function afterRender(){
-    try{transformFuncPanels();injectChildTabs();}catch(err){}
+    try{cleanupStale();transformFuncPanels();injectChildTabs();
+      cleanupStale();}catch(err){}
   }
   if(typeof renderScreen==="function"){
     var orig=renderScreen;
