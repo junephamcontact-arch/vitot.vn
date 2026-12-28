@@ -543,10 +543,16 @@ function vtMorphAttrs(oldNode,newNode){
   var isNavBtn=oldNode.hasAttribute("data-go")
     ||oldNode.hasAttribute("data-ship-tab")
     ||oldNode.hasAttribute("data-nav-toggle");
+  /* v5.281226.51: lọc kỳ chế biến là single-select; morph
+     không giữ "on" ở nút cũ khi HTML mới đã chuyển sang nút
+     còn lại, tránh Hôm nay + 7 ngày cùng sáng. */
+  var isProcRangeBtn=oldNode.hasAttribute("data-vt478-range");
   var keepCls=vtMorphFreshScreen?[]:["closed","open","acc","active","selected","on"]
     .filter(function(c){return oldNode.classList.contains(c)
       &&!newNode.classList.contains(c)
-      &&!(isNavBtn&&(c==="active"||c==="open"));});
+      &&!(isNavBtn&&(c==="active"||c==="open"))
+      &&!(isProcRangeBtn
+        &&(c==="active"||c==="selected"||c==="on"));});
   /* v43: o nhap giu value/checked dang co (loc/nhap) khi
      morph quay lai tab, khong ghi de bang HTML nguon rong. */
   var isField=["INPUT","TEXTAREA","SELECT"]

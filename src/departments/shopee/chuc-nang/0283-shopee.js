@@ -267,6 +267,8 @@ acctMenuEl.setAttribute("aria-label","Menu tài khoản");
 acctMenuEl.hidden=true;
 document.body.appendChild(acctMenuEl);
 var acctAnchor=null;
+var acctOpenedAt=0;
+var acctOpenedKey="";
 function acctChips(){
   return [$("headAcct"),$("mAcct"),$("sideAcct")].filter(Boolean);
 }
@@ -287,6 +289,8 @@ function syncAcctChips(){
 function closeAcctMenu(refocus){
   var anchor=acctAnchor;
   acctAnchor=null;
+  acctOpenedAt=0;
+  acctOpenedKey="";
   acctMenuEl.hidden=true;
   acctMenuEl.classList.remove("open");
   syncAcctChips();
@@ -331,6 +335,8 @@ function positionAcctMenu(chip){
 }
 function openAcctMenu(chip){
   acctAnchor=chip;
+  acctOpenedAt=Date.now();
+  acctOpenedKey=String(state.dept||"")+":"+String(state.screen||"");
   acctMenuEl.innerHTML=acctMenuHTML();
   acctMenuEl.hidden=false;
   positionAcctMenu(chip);
@@ -409,20 +415,24 @@ document.addEventListener("keydown",function(e){
     next.focus({preventScroll:true});
   }
 });
-window.addEventListener("scroll",function(e){
-  if(acctMenuOpen()&&!(e.target&&acctMenuEl.contains(e.target)))
-    closeAcctMenu(false);
-},{capture:true,passive:true});
+/* v5.281226.51: header/menu đều cố định theo viewport nên
+   cuộn nội dung không làm menu lệch; không tự đóng khi cuộn
+   hoặc khi focus/click mobile phát sinh scroll, tránh June
+   chưa kịp bấm Đăng xuất menu đã biến mất. Resize thì neo
+   lại đúng chip thay vì đóng. */
 window.addEventListener("resize",function(){
-  if(acctMenuOpen()) closeAcctMenu(false);
+  if(acctMenuOpen()&&acctAnchor) positionAcctMenu(acctAnchor);
 });
-/* Đổi bộ phận / chuyển màn / đổi PC–Mobile đều vẽ lại: đóng menu
-   và đồng bộ tên, chữ cái đầu, nhãn của cả ba chip theo bộ phận. */
+/* Chỉ đổi bộ phận/chuyển màn mới đóng menu. Render nền cùng
+   màn (delta phiếu cân/chỉ số) giữ menu để bấm Đăng xuất;
+   đồng bộ tên, chữ cái đầu, nhãn của cả ba chip theo bộ phận. */
 var acctOrigRenderNav=renderNav;
 renderNav=function(){ acctOrigRenderNav(); syncAcctChips(); };
 var acctOrigRenderScreen=renderScreen;
 renderScreen=function(opts){
-  if(acctMenuOpen()) closeAcctMenu(false);
+  var key=String(state.dept||"")+":"+String(state.screen||"");
+  if(acctMenuOpen()&&acctOpenedKey&&key!==acctOpenedKey)
+    closeAcctMenu(false);
   return acctOrigRenderScreen(opts);
 };
 syncAcctChips();

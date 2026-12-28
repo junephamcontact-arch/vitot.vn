@@ -23,6 +23,7 @@
     ".vt478-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}",
     ".vt478-seg{display:inline-flex;background:var(--surface-2,#eef4ee);border:1px solid var(--border);border-radius:999px;padding:3px}",
     ".vt478-seg button{border:0;background:transparent;padding:6px 14px;border-radius:999px;font:inherit;font-weight:650;color:var(--muted);cursor:pointer}",
+    ".vt478-seg button:not(.on){background:transparent;color:var(--muted)}",
     ".vt478-seg button.on{background:#1F6B2E;color:#fff}",
     ".vt478-detail-btn{border:1px solid #9fd3ae;background:#e6f4ea;color:#14532d;border-radius:10px;padding:8px 14px;font:inherit;font-weight:700;cursor:pointer}",
     ".vt478-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:14px}",
@@ -231,9 +232,11 @@
       +'<p>'+esc(period)+' · thành phẩm, hủy, dư và hao hụt từ phiếu chế biến thật</p></div>'
       +'<div class="vt478-tools"><div class="vt478-seg" role="tablist">'
       +'<button type="button" data-vt478-range="today" class="'
-      +(range==="today"?"on":"")+'">Hôm nay</button>'
+      +(range==="today"?"on":"")+'" aria-pressed="'
+      +(range==="today"?"true":"false")+'">Hôm nay</button>'
       +'<button type="button" data-vt478-range="7d" class="'
-      +(range==="7d"?"on":"")+'">7 ngày</button></div>'
+      +(range==="7d"?"on":"")+'" aria-pressed="'
+      +(range==="7d"?"true":"false")+'">7 ngày</button></div>'
       +'<button type="button" class="vt478-detail-btn" data-vt478-detail="1">Xem chi tiết</button>'
       +'</div></div>';
     if(!cache.slips)
@@ -421,7 +424,17 @@
     var r=e.target.closest&&e.target.closest("[data-vt478-range]");
     if(r){
       range=r.getAttribute("data-vt478-range")==="7d"?"7d":"today";
-      if(typeof renderPreservingScroll==="function")
+      /* Single-select ngay trên DOM trước lượt vẽ: chỉ nút vừa
+         bấm sáng, nút còn lại tắt cả class lẫn aria-pressed. */
+      document.querySelectorAll("[data-vt478-range]")
+        .forEach(function(btn){
+          var on=btn.getAttribute("data-vt478-range")===range;
+          btn.classList.toggle("on",on);
+          btn.setAttribute("aria-pressed",on?"true":"false");
+        });
+      if(typeof renderScreen==="function")
+        renderScreen({preserve:true,user:true});
+      else if(typeof renderPreservingScroll==="function")
         renderPreservingScroll();
       return;
     }
