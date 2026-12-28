@@ -115,7 +115,7 @@
     +'<li><span class="login-value-ic">'+ic("shield")+'</span><span>An toàn<br>minh bạch</span></li>'
     +'<li><span class="login-value-ic">'+ic("zap")+'</span><span>Hiệu quả<br>vượt trội</span></li>'
     +'<li><span class="login-value-ic">'+ic("handshake")+'</span><span>Phát triển<br>bền vững</span></li>'
-    +'</ul><img class="login-seafood login-crab" src="/assets/images/login-cua-ca-mau.png" alt="" aria-hidden="true"><img class="login-seafood login-lobster" src="/assets/images/login-tom-hum-alaska.png" alt="" aria-hidden="true"></section>'
+    +'</ul><img class="login-seafood login-crab" src="/assets/images/login-cua-ca-mau.webp" alt="" aria-hidden="true"><img class="login-seafood login-lobster" src="/assets/images/login-tom-hum-alaska.webp" alt="" aria-hidden="true"></section>'
     +'<div class="overlay-card login-card">'
     +'<h2 id="loginTitle">Đăng nhập</h2><p class="ov-sub">Nhập PIN để vào app nội bộ.</p>'
     +'<div class="ov-err" id="loginErr" role="alert"></div><div class="ov-ok" id="loginOk"></div>'

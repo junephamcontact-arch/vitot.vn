@@ -5788,6 +5788,10 @@ function cacheControl(filePath, reqUrl) {
        immutable 1 năm an toàn; bản mới đổi hash là URL mới. */
     if (/[?&]v=[a-f0-9]{8,}/i.test(String(reqUrl || '')))
       return 'public, max-age=31536000, immutable';
+    /* v5.281226.52: ảnh/brand/vendor ít đổi cache 30 ngày,
+       tránh tải lại hero/ảnh đăng nhập/ZXing mỗi ngày. */
+    if (/[/\\]assets[/\\](images|brand|vendor)[/\\]/.test(filePath))
+      return 'public, max-age=2592000, stale-while-revalidate=604800';
     return 'public, max-age=86400, stale-while-revalidate=604800';
   }
   return 'public, max-age=3600';
@@ -5799,13 +5803,16 @@ function compressedStatic(filePath, etag, encoding) {
   const key = filePath + '|' + etag + '|' + encoding;
   let hit = compressedStaticCache.get(key);
   if (hit) return hit;
-  hit = fs.promises.readFile(filePath).then(buf => new Promise((resolve, reject) => {
+  /* Ưu tiên file nén sẵn lúc build (.br/.gz); thiếu mới nén runtime. */
+  const preFile = filePath + (encoding === 'br' ? '.br' : '.gz');
+  hit = fs.promises.readFile(preFile).catch(() =>
+    fs.promises.readFile(filePath).then(buf => new Promise((resolve, reject) => {
     const done = (err, out) => err ? reject(err) : resolve(out);
     if (encoding === 'br')
       zlib.brotliCompress(buf, { params: {
-        [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } }, done);
-    else zlib.gzip(buf, { level: 6 }, done);
-  })).catch(err => { compressedStaticCache.delete(key); throw err; });
+         [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }, done);
+    else zlib.gzip(buf, { level: 9 }, done);
+  }))).catch(err => { compressedStaticCache.delete(key); throw err; });
   compressedStaticCache.set(key, hit);
   while (compressedStaticCache.size > 24)
     compressedStaticCache.delete(compressedStaticCache.keys().next().value);
@@ -5835,7 +5842,8 @@ function serveFile(req, res, filePath, stat) {
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'X-Frame-Options': 'SAMEORIGIN'
   };
-  if (req.headers['if-none-match'] === etag) {
+  const inm = String(req.headers['if-none-match'] || '');
+  if (inm === '*' || inm.split(',').some(v => v.trim().replace(/^W\//, '') === etag.replace(/^W\//, ''))) {
     res.writeHead(304, headers);
     res.end();
     return;

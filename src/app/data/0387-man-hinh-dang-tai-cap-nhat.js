@@ -10,9 +10,11 @@
    - Có bản mới (June chốt 21/12/2026): cập nhật im lặng tuyệt
      đối với MỌI người dùng kể cả Admin. Không overlay, banner,
      toast, loading hay reload giữa thao tác/camera/form/ghi dữ
-     liệu. Asset bản mới tải nền; chỉ kích hoạt khi người dùng
-     tự chuyển màn, tab ẩn đủ lâu, đăng nhập lại hoặc mở app
-     lần sau, giữ route/cuộn/nháp/focus.
+     liệu. v5.281226.52 tối ưu bandwidth: KHÔNG tải nền
+     JS/CSS bản mới trên mọi máy; chỉ ghi nhớ có bản mới và
+     kích hoạt khi người dùng tự chuyển màn, tab ẩn đủ lâu,
+     đăng nhập lại hoặc mở app lần sau, giữ route/cuộn/nháp/focus.
+     Asset mới chỉ tải một lần tại điểm chuyển tự nhiên đó.
    - Mất kết nối / máy chủ lỗi khi đang dùng: hiện
      "Đang kết nối lại…", tự kiểm tra lại; nối được thì
      tự đóng, có bản mới thì cập nhật như trên.
@@ -420,46 +422,23 @@
     return "";
   }
   function prefetchAssets(version){
-    if(pendingPrefetched||instantUpdateOff())return Promise.resolve(false);
-    /* Tải index bản mới nền để lấy URL asset có hash, rồi tải
-       JS/CSS vào HTTP cache. Không chạm DOM màn đang dùng. */
-    return fetch("/?vt-prefetch="+encodeURIComponent(version),
-      {credentials:"same-origin",cache:"no-store"})
-      .then(function(r){return r.ok?r.text():"";})
-      .then(function(html){
-        var urls=[],seen={};
-        String(html||"").replace(/(?:src|href)="([^"]+)"/g,function(m,u){
-          if(/\/assets\/[^"]+\.(?:js|css)(?:\?|$)/.test(u)&&!seen[u]){
-            seen[u]=1;urls.push(u);
-          }
-          return m;
-        });
-        return Promise.all(urls.map(function(u){
-          return fetch(u,{credentials:"same-origin",cache:"force-cache"})
-            .then(function(r){return r.arrayBuffer();}).catch(function(){});
-        })).then(function(){return urls.length;});
-      })
-      .then(function(n){
-        if(pendingVersion===version){
-          pendingPrefetched=true;updateDiag.prefetched++;
-        }
-        if(navigator.serviceWorker&&navigator.serviceWorker.getRegistration){
-          navigator.serviceWorker.getRegistration().then(function(reg){
-            if(reg&&reg.update)reg.update().catch(function(){});
-          }).catch(function(){});
-        }
-        return true;
-      }).catch(function(){return false;});
+    /* v5.281226.52: cố ý KHÔNG tải nền index/JS/CSS bản mới.
+       Trước đây mỗi máy đang mở app tự tải khoảng 884KB Brotli
+       cho mỗi deploy, nhân 20-30 máy làm hết bandwidth Render.
+       Chỉ đánh dấu sẵn sàng kích hoạt; trình duyệt tải asset
+       mới một lần khi chuyển màn/đăng nhập/mở lại. */
+    if(pendingVersion===version)pendingPrefetched=true;
+    return Promise.resolve(false);
   }
   function queueUpdate(serverVersion){
     if(!serverVersion||serverVersion===CURRENT||activating)return;
     if(pendingVersion!==serverVersion){
-      pendingVersion=serverVersion;pendingPrefetched=false;
+      pendingVersion=serverVersion;pendingPrefetched=true;
       updateDiag.queued++;
       try{localStorage.setItem("vt-pending-update",serverVersion);}catch(e){}
     }
-    /* Không UI nào ở đây: không overlay/banner/toast/loading. */
-    prefetchAssets(serverVersion);
+    /* Không UI nào ở đây: không overlay/banner/toast/loading.
+       Không tải nền asset để tiết kiệm bandwidth. */
   }
   function activatePending(reason,destinationPath){
     if(!pendingVersion||pendingVersion===CURRENT||activating)return false;
@@ -469,9 +448,6 @@
     if(tried===pendingVersion)return false; /* tránh vòng reload */
     var busy=busyReason(reason==="navigation");
     if(busy){updateDiag.blocked++;updateDiag.lastReason=busy;return false;}
-    if(!pendingPrefetched&&reason!=="login"){
-      prefetchAssets(pendingVersion);return false;
-    }
     activating=true;updating=true;
     updateFrom=CURRENT;updateTo=pendingVersion;
     var snap=snapshotWork();
@@ -512,7 +488,6 @@
     var parts=location.pathname.split("/").filter(Boolean);
     if(!screen||!parts[0]||parts[1]===screen)return;
     if(busyReason(true)){updateDiag.blocked++;return;}
-    if(!pendingPrefetched){prefetchAssets(pendingVersion);return;}
     e.preventDefault();e.stopPropagation();
     activatePending("navigation","/"+parts[0]+"/"+screen);
   },true);
@@ -582,7 +557,7 @@
     if(healthTimer)clearInterval(healthTimer);
     healthTimer=setInterval(function(){checkHealth(false);},15*60*1000);
   }
-  if(pendingVersion)prefetchAssets(pendingVersion);
+  /* Có bản mới từ phiên trước: không tải nền, chờ điểm chuyển. */
   armHealthPoll();
   later(function(){checkHealth(true);},45000);
   document.addEventListener("visibilitychange",function(){
