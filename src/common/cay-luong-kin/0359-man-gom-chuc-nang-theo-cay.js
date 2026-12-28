@@ -744,8 +744,16 @@ CUSTOM.ktHrHome=function(){
 function hrStaffHTML(admin){
   var showSystem=!!admin&&(state.dept==="admin"||!!(window.VITOT_AUTH_USER&&window.VITOT_AUTH_USER.admin));
   var open=state.ktOpen["nhan-su"]||"";
-  var preset=state.hrStaffPreset||"all";
-  var rows=state.ktRoster.map(function(p){
+  /* 28/12/2026: lọc bộ phận là trạng thái nguồn duy nhất của
+     màn này. Trước đây chip chỉ đổi DOM (data-filter/ẩn dòng),
+     vẽ lại nền là bảng về "all" trong khi chip vẫn sáng Sale. */
+  var preset=state.hrStaffPreset||state.hrStaffFilter||"all";
+  if(preset!=="all"&&!state.ktRoster.some(function(p){
+    return p.dept===preset; })) preset="all";
+  state.hrStaffFilter=preset;
+  var staffShown=state.ktRoster.filter(function(p){
+    return preset==="all"||p.dept===preset; });
+  var rows=staffShown.map(function(p){
     hrInit(p);
     var status=hrEmploymentStatus(p), id=hrId(p);
     var isOpen=open===id, acts=[];
@@ -803,6 +811,7 @@ function hrStaffHTML(admin){
     +'aria-label="Lọc nhân sự theo bộ phận">'
     +filters.map(function(f){
       return '<button type="button" class="fchip" '
+        +'data-hr-staff-filter="'+esc(f[0])+'" '
         +'data-filter="'+esc(f[0])+'" aria-pressed="'
         +(preset===f[0])+'">'+esc(f[1])+'</button>';
     }).join("")+'</div>';
@@ -811,7 +820,7 @@ function hrStaffHTML(admin){
     ["Địa chỉ","dt-left"],["Bộ phận","dt-left"],
     ["Ngày vào làm","dt-center"]];
   cols.push(["Thao tác"]);
-  var foot='<tr>'+dtTotalName("người",state.ktRoster.length,
+  var foot='<tr>'+dtTotalName("người",staffShown.length,
       "Cộng các dòng đang hiện sau lọc/tìm")
     +dtCell("Họ và tên","—","dt-left")
     +dtCell("Ngày sinh","—","dt-center")
@@ -825,12 +834,12 @@ function hrStaffHTML(admin){
     wrap=wrap.replace('data-filter="all"',
       'data-filter="'+esc(preset)+'"');
   state.hrStaffPreset="";
-  var dangLam=state.ktRoster.filter(function(p){
+  var dangLam=staffShown.filter(function(p){
     return hrEmploymentStatus(p)==="Đang làm"; }).length;
-  var nghiViec=state.ktRoster.length-dangLam;
+  var nghiViec=staffShown.length-dangLam;
   return h+dtPanel("users","green",
     admin?"Hồ sơ nhân sự mọi bộ phận":"Hồ sơ nhân sự",
-    pill(state.ktRoster.length+" người","grey")
+    pill(staffShown.length+" người","grey")
       +pill(dangLam+" đang làm","green")
       +(nghiViec?pill(nghiViec+" nghỉ việc","grey"):"")
       +(hrCanEdit()?pill("HCNS/Admin thêm · sửa · xóa","blue")
@@ -841,6 +850,21 @@ function hrStaffHTML(admin){
 }
 CUSTOM.ktStaff=function(){ return hrStaffHTML(false); };
 CUSTOM.staffList=function(){ return hrStaffHTML(true); };
+if(!window.__vtHrStaffFilterBound){
+  window.__vtHrStaffFilterBound=true;
+  document.addEventListener("click",function(e){
+    var chip=e.target&&e.target.closest
+      ?e.target.closest("[data-hr-staff-filter]"):null;
+    if(!chip) return;
+    var val=chip.getAttribute("data-hr-staff-filter")||"all";
+    if(state.hrStaffFilter===val) return;
+    state.hrStaffFilter=val;
+    if(typeof renderPreservingScroll==="function")
+      renderPreservingScroll();
+    else if(typeof renderScreen==="function")
+      renderScreen({preserve:true});
+  });
+}
 
 /* ---------- Hợp đồng & hồ sơ: sửa / gia hạn / hồ sơ / nhắc ---------- */
 function hrContractHTML(){
