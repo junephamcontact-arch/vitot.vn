@@ -22,7 +22,7 @@
   +'<label>Tổng đơn<input type="number" name="orders" min="0" step="1" value="'+n(cur.orders_closed)+'" required '+inp+'></label>'
   +'<label>Lead<input type="number" name="leads" min="0" step="1" value="'+n(cur.leads_received)+'" required '+inp+'></label>'
   +'<label>Đơn lead mới<input type="number" name="newOrders" min="0" step="1" value="'+n(cur.new_lead_orders)+'" required '+inp+'></label>'
-  +'<label>Doanh thu (đ)<input type="number" name="revenue" min="0" step="1000" value="'+n(cur.revenue)+'" required '+inp+'></label>'
+  +'<label>Doanh thu (đ)<input type="number" name="revenue" min="0" step="1" inputmode="numeric" value="'+n(cur.revenue)+'" required '+inp+'></label>'
   +'<div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn gray" data-sale-edit-close>Hủy</button>'
   +'<button type="submit" class="btn primary"'+(editSaving?' disabled aria-busy="true"':'')+'>'+(editSaving?'Đang lưu…':'Lưu sửa báo cáo')+'</button></div></form></section></div>'}
  CUSTOM.adminSaleOverview=function(){if(!(state.saleReportsRaw&&state.saleReportsRaw.length)&&window.vitotReloadData&&!window.__saleOverviewLoading){window.__saleOverviewLoading=true;window.vitotReloadData("sale").then(function(){window.__saleOverviewLoading=false;renderScreen({preserve:true})}).catch(function(){window.__saleOverviewLoading=false})}
@@ -96,7 +96,7 @@
   if(!cur){toast("err","Không tìm thấy báo cáo này trong kỳ đang lọc");return}
   var body={id:cur.id||cur.report_id||"",name:editName,oldDate:oldDate,date:v("date"),orders:Number(v("orders")),leads:Number(v("leads")),newOrders:Number(v("newOrders")),revenue:Number(v("revenue"))};
   if(!body.date||[body.orders,body.leads,body.newOrders,body.revenue].some(function(x){return !Number.isFinite(x)||x<0})){toast("err","Số liệu phải là số không âm");return}
-  if(!Number.isInteger(body.orders)||!Number.isInteger(body.leads)||!Number.isInteger(body.newOrders)){toast("err","Tổng đơn, lead và đơn lead mới phải là số nguyên");return}
+  if(!Number.isInteger(body.orders)||!Number.isInteger(body.leads)||!Number.isInteger(body.newOrders)||!Number.isInteger(body.revenue)){toast("err","Tổng đơn, lead, đơn lead mới và doanh thu phải là số nguyên");return}
   if(body.newOrders>body.orders){toast("err","Đơn lead mới không được vượt tổng đơn");return}
   if(body.newOrders>body.leads){toast("err","Đơn lead mới không được vượt số lead");return}
   editSaving=true;renderScreen({preserve:true});

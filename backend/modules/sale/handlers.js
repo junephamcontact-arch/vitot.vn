@@ -452,7 +452,7 @@ async function saleApiSaleReportEditPostHandler(deps, ctx) {
     const num = v => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
     const orders = num(b.orders), leads = num(b.leads), newOrders = num(b.newOrders), revenue = num(b.revenue);
     if ([orders, leads, newOrders, revenue].some(n => isNaN(n) || n < 0)) return send(res, 400, { error: 'Số liệu phải là số không âm.' });
-    if (!Number.isInteger(orders) || !Number.isInteger(leads) || !Number.isInteger(newOrders)) return send(res, 400, { error: 'Tổng đơn, lead và đơn lead mới phải là số nguyên.' });
+    if (!Number.isInteger(orders) || !Number.isInteger(leads) || !Number.isInteger(newOrders) || !Number.isInteger(revenue)) return send(res, 400, { error: 'Tổng đơn, lead, đơn lead mới và doanh thu phải là số nguyên.' });
     if (newOrders > orders) return send(res, 400, { error: 'Đơn lead mới không được vượt tổng đơn.' });
     if (newOrders > leads) return send(res, 400, { error: 'Đơn lead mới không được vượt số lead.' });
     if (cur.some((r, i) => i !== idx && r.name === old.name && r.date === date)) return send(res, 400, { error: `${old.name} đã có báo cáo ngày ${date.split('-').reverse().join('/')} — không đổi trùng ngày được.` });
