@@ -725,6 +725,9 @@
         sampleCode:String(r.sample_code||r.variant_code||"").trim(),attribute:r.variant_attrs||r.variant||"",
         posActive:!/không/i.test(String(r.pos_status||"")),posStatus:r.pos_status||"Hoạt động",
         unit:r.unit||"",qty:qty,book:qty,real:qty,diff:0,min:0,checkedBy:"",
+        sellable:r.sellable_qty!=null?num(r.sellable_qty):null,
+        price:r.price||r.retail_price||0,imageUrl:r.image_url||r.image||"",
+        incoming:r.incoming_qty!=null?num(r.incoming_qty):null,weight:r.weight||"",
         checkTime:r.synced_at_text||"",history:[]};})
       .filter(function(x){return x.prod;});
     var proposals=dbTable("db.kho","kho_proposals");

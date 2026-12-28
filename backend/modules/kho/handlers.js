@@ -785,6 +785,9 @@ async function khoApiKhoInventoryGetHandler(deps, ctx) {
           actualStock: r.actualStock, heldQty: r.heldQty, availableQty: r.availableQty,
           threshold: r.threshold, lowStock: r.lowStock, outStock: r.outStock, mismatch: r.mismatch, stockAlert: r.stockAlert,
           posStock: r.posStock, diff: r.diff,
+          attribute: r.attribute || '', sellable: r.sellable != null ? r.sellable : r.availableQty,
+          price: r.price || 0, imageUrl: r.imageUrl || '',
+          incoming: r.incoming != null ? r.incoming : null, weight: r.weight || '',
           sku: r.sku, sampleCode: r.sampleCode, posActive: r.posActive, posStatus: r.posStatus
         })),
         counts, thresholds: unitThresholds,
@@ -923,10 +926,15 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
       const out = cand.map(({ e, codes, pos, posStatus }) => {
         const base = { key: 'wh:' + entryKeyOf(e.warehouse, e.code, e.name), warehouse: e.warehouse, code: e.code, name: e.name, label: e.name, variant: (pos && pos.variant) || '', attribute: (pos && pos.variant) || '', unit: e.unit || (pos && pos.unit) || '', sku: codes.sku, sampleCode: codes.sampleCode, fromProcess: !e.fromInbound && e.processIn > 0,
           posActive: pos ? pos.posActive !== false : null, posStatus,
-          posStock: blind ? null : (pos ? Number(pos.stock) || 0 : null) };
+          posStock: blind ? null : (pos ? Number(pos.stock) || 0 : null),
+          price: pos && pos.price ? Number(pos.price) || 0 : 0,
+          imageUrl: pos ? (pos.imageUrl || pos.image || '') : '',
+          incoming: pos && pos.incoming != null ? Number(pos.incoming) : null,
+          weight: pos ? (pos.weight || '') : '' };
         if (!showStock) return base;
         const und = undMap.get(normProdName(e.name)) || 0;
-        return { ...base, balance: e.stock, actualStock: round3(e.stock - und) };
+        return { ...base, balance: e.stock, actualStock: round3(e.stock - und),
+          sellable: pos && pos.sellable != null ? Number(pos.sellable) : null };
       });
       return send(res, 200, { items: out, filterMeta }, { etag: true });
     }
@@ -955,7 +963,11 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
              hàng mới chưa có tồn cửa hàng vẫn chọn nhập được. */
           posActive: i.posActive !== false, posStatus: i.posStatus || (i.posActive === false ? 'Không hoạt động' : 'Hoạt động'),
           unit: (st && st.unit) || i.unit || 'Kg',
-          storeStock: blind ? undefined : (st ? st.stock : null), storeUnit: st ? (st.unit || '') : '' };
+          storeStock: blind ? undefined : (st ? st.stock : null), storeUnit: st ? (st.unit || '') : '',
+          attribute: i.variant || '', price: i.price ? Number(i.price) || 0 : 0,
+          imageUrl: i.imageUrl || i.image || '',
+          incoming: i.incoming != null ? Number(i.incoming) : null,
+          weight: i.weight || '' };
         return hideNums ? base : { ...base, stock: i.stock, sellable: i.sellable };
       });
       items = items.filter(eligibleProduct);
@@ -977,7 +989,12 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
         seen.add(key);
         outItems.push({ key: 'wh:' + entryKeyOf(e.warehouse, e.code, e.name), sku: codes.sku, name: e.name, label: e.name, variant: '', attribute: '',
           sampleCode: codes.sampleCode, warehouse: e.warehouse, unit: e.unit || 'Kg',
-          posActive: true, posStatus: pos.posStatus || 'Hoạt động', storeStock: blind ? undefined : e.stock });
+          posActive: true, posStatus: pos.posStatus || 'Hoạt động', storeStock: blind ? undefined : e.stock,
+          attribute: pos.variant || '', price: pos.price ? Number(pos.price) || 0 : 0,
+          imageUrl: pos.imageUrl || pos.image || '',
+          incoming: pos.incoming != null ? Number(pos.incoming) : null,
+          weight: pos.weight || '',
+          sellable: blind ? null : (pos.sellable != null ? Number(pos.sellable) : null) });
       }
     }
     return send(res, 200, { items: outItems.slice(0, 20), filterMeta, posUpdatedAt: khoPosCatalog().updatedAt, posNote: items.length ? '' : 'Chưa có sản phẩm đang hoạt động có mã mẫu trong danh mục Neon Kho — Admin đồng bộ sản phẩm POS trong Cài đặt → Kết nối, rồi mở lại form.' });

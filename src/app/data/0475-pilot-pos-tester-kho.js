@@ -35,9 +35,23 @@
       window.vitotApiFetch("/api/legacy/kho/pos-pilot/catalog?q="+encodeURIComponent(q)+(refresh?"&refresh=1":""))
       .then(function(j){
         if(meta)meta.textContent="Danh mục "+j.total+" biến thể · khớp "+j.hits+" · đệm "+j.cacheAgeSec+" giây · tìm "+j.searchMs+"ms · đồng bộ "+j.sync.calls+" lượt POS / "+(j.sync.bytesReceived/1000000).toFixed(2)+"MB / "+(j.sync.ms/1000).toFixed(1)+" giây";
-        if(rows)rows.innerHTML=j.rows.length?'<table style="width:100%;min-width:760px;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:8px">Sản phẩm</th><th style="text-align:left;padding:8px">Mã mẫu</th><th style="text-align:left;padding:8px">Mã vạch</th><th style="text-align:right;padding:8px">Giá</th><th style="text-align:right;padding:8px">Tồn POS</th><th style="text-align:left;padding:8px">ĐVT</th></tr></thead><tbody>'
-          +j.rows.map(function(x){return '<tr style="border-top:1px solid #e3eee6"><td style="padding:8px"><b>'+esc(x.name)+'</b>'+(x.variant?' · '+esc(x.variant):'')+'</td><td style="padding:8px">'+esc(x.sampleCode)+'</td><td style="padding:8px">'+esc(x.barcode)+'</td><td style="padding:8px;text-align:right">'+money(x.price)+'</td><td style="padding:8px;text-align:right">'+esc(x.remain)+'</td><td style="padding:8px">'+esc(x.unit||"—")+'</td></tr>';}).join("")
-          +'</tbody></table>':'<div class="empty">Không thấy sản phẩm khớp.</div>';
+        if(rows)rows.innerHTML=j.rows.length?'<div style="display:grid;gap:8px">'
+          +j.rows.map(function(x){
+            var stock=Number(x.remain)||0;
+            return '<article style="display:grid;grid-template-columns:64px minmax(0,1fr);column-gap:14px;padding:12px 14px;border:1px solid #dfe9e1;border-radius:14px;background:#fff">'
+              +'<span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;width:64px;height:64px;border:1px solid #e1e9e3;border-radius:10px;background:#f7f9f7;color:#9db3a4;font-size:26px">▦</span>'
+              +'<span style="min-width:0"><b style="display:block;font-size:15.5px;line-height:1.3">'+esc(x.name)+'</b>'
+              +(x.variant?'<span style="display:block;margin-top:3px;color:#52665a;font-size:12.5px">'+esc(x.variant)+'</span>':"")
+              +'<span style="display:flex;flex-wrap:wrap;gap:6px;margin-top:7px">'
+              +(x.productCode?'<span title="Mã SP" style="border:1px solid #18a957;color:#087f3f;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:800">'+esc(x.productCode)+'</span>':"")
+              +'<span title="Mã mẫu" style="border:1px solid #ec407a;color:#d81b60;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:800">'+esc(x.sampleCode)+'</span></span>'
+              +'<span style="display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:18px;margin-top:10px;padding-top:9px;border-top:1px dashed #dfe9e1;font-size:12.5px;color:#52665a">'
+              +'<span>'+(x.barcode?'Mã vạch: <b style="color:#17301d">'+esc(x.barcode)+'</b>':"")+'</span>'
+              +'<span style="text-align:right;display:flex;flex-direction:column;gap:2px">'
+              +'<span style="'+(stock<=0?'color:#b42318;':"")+'">Tồn: <b>'+esc(x.remain)+(x.unit?" "+esc(x.unit):"")+'</b>'+(stock<=0?" · Hết hàng":"")+'</span>'
+              +(Number(x.price)>0?'<span>Giá bán: <b style="color:#17301d">'+money(x.price)+'</b></span>':"")
+              +'</span></span></span></article>';
+          }).join("")+'</div>':'<div class="empty">Không thấy sản phẩm khớp.</div>';
       }).catch(function(e){
         if(meta)meta.textContent=(e&&e.message)||"Chưa đọc được POS pilot.";
         if(rows)rows.innerHTML="";

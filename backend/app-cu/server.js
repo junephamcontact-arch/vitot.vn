@@ -8533,6 +8533,12 @@ async function khoInventoryRows() {
     let r = byKey.get(k);
     if (!r) { r = { warehouse: i.warehouse || '', code: c, name: dispProdName(label), unit: i.unit || '', stock: 0, totalIn: 0, totalOut: 0, processIn: 0, fromInbound: false, posStock: 0, sku: '', sampleCode: '', category: i.category || '', posActive: i.posActive !== false, posStatus: i.posStatus || (i.posActive === false ? 'Không hoạt động' : 'Hoạt động') }; byKey.set(k, r); }
     r.posStock = round3(r.posStock + (Number(i.stock) || 0));
+    if (i.variant && !r.attribute) r.attribute = i.variant;
+    if (i.sellable != null) r.sellable = round3((r.sellable || 0) + (Number(i.sellable) || 0));
+    if (i.price && !r.price) r.price = Number(i.price) || 0;
+    if ((i.imageUrl || i.image) && !r.imageUrl) r.imageUrl = i.imageUrl || i.image;
+    if (i.incoming != null) r.incoming = round3((r.incoming || 0) + (Number(i.incoming) || 0));
+    if (i.weight && !r.weight) r.weight = i.weight;
     if (i.sku && !r.sku) r.sku = i.sku;
     if (i.sampleCode && !r.sampleCode) r.sampleCode = i.sampleCode;
   }

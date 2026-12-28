@@ -32,6 +32,11 @@
       row.sampleCode=String(i.sampleCode||"").trim();row.code=row.sampleCode;
       row.posActive=i.posActive;row.posStatus=i.posStatus||"";
       if(i.variant||i.attribute)row.attribute=i.variant||i.attribute;
+      if(i.price)row.price=i.price;
+      if(i.imageUrl||i.image)row.imageUrl=i.imageUrl||i.image;
+      if(i.incoming!=null)row.incoming=i.incoming;
+      if(i.sellable!=null)row.sellable=i.sellable;
+      if(i.weight)row.weight=i.weight;
       if(!row.warehouse)row.warehouse=i.warehouse||"";
       if(i.actualStock!=null){row.real=i.actualStock;row.qty=i.actualStock;}
       if(i.balance!=null)row.book=i.balance;

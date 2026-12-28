@@ -544,7 +544,7 @@
   }
 
   /* ---------- sản phẩm: chỉ Tên + Mã mẫu ---------- */
-  function productOption(name,code,unit,status,stock,sku,attribute,posActive){
+  function productOption(name,code,unit,status,stock,sku,attribute,posActive,extra){
     /* Dropdown chỉ hiện tên + Mã SP + Mã mẫu + Tồn ĐVT một lần;
        cảnh báo trạng thái POS chỉ nằm dưới ô sau khi chọn. */
     var warn=status&&status!=="Hoạt động"
@@ -554,6 +554,11 @@
       code:String(code||"").trim(),sku:sku||"",sampleCode:String(code||"").trim(),attribute:attribute||"",unit:unit||"",
       posActive:posActive,posStatus:status||"",
       stock:hasStock?Number(stock):null,meta:warn,
+      price:(extra&&extra.price)||0,
+      imageUrl:(extra&&extra.imageUrl)||"",
+      incoming:extra&&extra.incoming!=null?extra.incoming:null,
+      sellable:extra&&extra.sellable!=null?extra.sellable:null,
+      weight:(extra&&extra.weight)||"",
       search:name+" "+(sku||"")+" "+(code||"")+" "+(attribute||"")};
   }
   function inventoryProductOptions(){
@@ -563,7 +568,10 @@
       var key=norm(name)+"|"+norm(code)+"|"+norm(x.sku||"");
       if(!name||seen[key]) return;
       seen[key]=true;
-      out.push(productOption(name,code,x.unit||"",x.posStatus||"",x.real!=null?x.real:(x.actualStock!=null?x.actualStock:(x.book!=null?x.book:(x.stock!=null?x.stock:x.qty))),x.sku||x.productCode||"",x.attribute||x.variant||x.variantAttrs||"",x.posActive));
+      out.push(productOption(name,code,x.unit||"",x.posStatus||"",x.real!=null?x.real:(x.actualStock!=null?x.actualStock:(x.book!=null?x.book:(x.stock!=null?x.stock:x.qty))),x.sku||x.productCode||"",x.attribute||x.variant||x.variantAttrs||"",x.posActive,
+        {price:x.price||x.retailPrice||0,imageUrl:x.imageUrl||x.image||"",
+         incoming:x.incoming!=null?x.incoming:x.sapVe,
+         sellable:x.sellable!=null?x.sellable:x.availableQty,weight:x.weight||x.kl||""}));
     });
     return out;
   }
@@ -618,7 +626,10 @@
               p.storeStock!=null?p.storeStock
                 :(p.actualStock!=null?p.actualStock
                 :(p.balance!=null?p.balance:p.stock)),
-              p.sku||p.productCode||"",p.attribute||p.variant||p.variantAttrs||"",p.posActive);
+              p.sku||p.productCode||"",p.attribute||p.variant||p.variantAttrs||"",p.posActive,
+              {price:p.price||p.retailPrice||0,imageUrl:p.imageUrl||p.image||"",
+               incoming:p.incoming!=null?p.incoming:p.sapVe,
+               sellable:p.sellable!=null?p.sellable:p.availableQty,weight:p.weight||p.kl||""});
           }).filter(function(o){ return o.label; });
           combo.setAttribute("data-options",
             encodeURIComponent(JSON.stringify(opts)));
@@ -705,98 +716,26 @@
       .forEach(updateCheckSystemStock);
   }
 
-  /* ---------- ảnh: giữ máy, chỉ upload khi Lưu ---------- */
+  /* June 28/12/2026: bỏ hẳn chụp ảnh chung; chỉ ảnh từng dòng. */
   var currentForm=null;
-  function photoBoxHTML(kind){
-    return '<div class="field"><label>Chụp ảnh</label>'
-      +'<div class="vt450-photo-box" data-kind="'
-      +escHtml(kind)+'">'
-      +'<div class="vt450-photo-preview"></div>'
-      +'<div class="row-actions">'
-      +'<label class="btn gray" style="cursor:pointer">'
-      +icon("camera","ic-sm")+" Chụp ảnh"
-      +'<input type="file" accept="image/*" capture="environment"'
-      +' data-vt450-photo hidden></label>'
-      +'<label class="btn gray" style="cursor:pointer">'
-      +icon("image","ic-sm")+" Tải ảnh lên"
-      +'<input type="file" accept="image/*"'
-      +' data-vt450-photo hidden></label>'
-      +'<button class="btn gray vt450-photo-clear"'
-      +' type="button" data-vt450-act="photo-clear" hidden>'
-      +"Xóa ảnh</button>"
-      +"</span></div></div>";
-  }
-  function setPhotoPreview(file){
-    var box=document.querySelector(".vt450-photo-box");
-    if(!box) return;
-    var preview=box.querySelector(".vt450-photo-preview");
-    var clear=box.querySelector(".vt450-photo-clear");
-    if(currentForm&&currentForm.photoUrl){
-      URL.revokeObjectURL(currentForm.photoUrl);
-      currentForm.photoUrl=null;
-    }
-    if(!file){
-      if(preview) preview.innerHTML="";
-      if(clear) clear.hidden=true;
-      return;
-    }
-    var url=URL.createObjectURL(file);
-    if(currentForm) currentForm.photoUrl=url;
-    if(preview) preview.innerHTML='<img class="vt450-photo-img"'
-      +' alt="Ảnh chứng từ" src="'+url+'">';
-    if(clear) clear.hidden=false;
-  }
-  /* Capture ở window chạy trước listener tự upload Drive của
-     0400 (capture ở document): chặn tại đây để ảnh chưa Lưu
-     không lên Drive. */
-  window.addEventListener("change",function(e){
-    var input=e.target;
-    if(!input||!input.matches
-        ||!input.matches("input[data-vt450-photo]")) return;
-    e.stopPropagation();
-    e.stopImmediatePropagation();
-    var file=input.files&&input.files[0];
-    input.value="";
-    if(!file) return;
-    if(currentForm) currentForm.photoFile=file;
-    setPhotoPreview(file);
-  },true);
-  function fileToDataUrl(file){
-    var prepare=(typeof window.vitotCompressPhoto==="function")
-      ?window.vitotCompressPhoto(file)
-      :Promise.resolve(file);
-    return Promise.resolve(prepare).then(function(blob){
-      return new Promise(function(resolve,reject){
-        var reader=new FileReader();
-        reader.onload=function(){ resolve(reader.result); };
-        reader.onerror=function(){
-          reject(new Error("Chưa đọc được ảnh đã chọn."));
-        };
-        reader.readAsDataURL(blob||file);
+  function linePhotosHTML(){
+    /* June 28/12/2026: bỏ chụp ảnh chung; ảnh nút dưới thẻ đã chọn
+       (data-photo-file/url trên ô sản phẩm) gom vào photos của phiếu. */
+    var seen={},out=[];
+    document.querySelectorAll("[data-prod-input][data-photo-file]")
+      .forEach(function(input){
+        var fileId=input.getAttribute("data-photo-file")||"";
+        var url=input.getAttribute("data-photo-url")||"";
+        if(!fileId||seen[fileId]) return;
+        seen[fileId]=true;
+        out.push({fileId:fileId,url:url,webViewLink:url,kind:"line"});
       });
-    });
+    return out;
   }
   function uploadPhotoIfAny(kind){
-    if(!currentForm||!currentForm.photoFile)
-      return Promise.resolve([]);
-    return fileToDataUrl(currentForm.photoFile)
-      .then(function(dataUrl){
-        return api("/api/legacy/kho/photo",
-          {kind:kind,dataUrl:dataUrl});
-      }).then(function(j){
-        if(!j||!j.fileId)
-          throw new Error("Chưa tải được ảnh lên Drive. "
-            +"Phiếu chưa được lưu.");
-        return [{fileId:j.fileId,
-          url:j.webViewLink||j.url||"",
-          webViewLink:j.webViewLink||j.url||"",kind:kind}];
-      });
+    return Promise.resolve(linePhotosHTML());
   }
-  function cleanupFormPhoto(){
-    if(currentForm&&currentForm.photoUrl)
-      URL.revokeObjectURL(currentForm.photoUrl);
-    currentForm=null;
-  }
+  function cleanupFormPhoto(){ currentForm=null; }
   function openFormModal(title,sub,body,saveLabel,onSave){
     var modal=openModal(title,sub,body,saveLabel,function(){
       return onSave();
@@ -1026,7 +965,7 @@
         code:pre.code||pre.sampleCode||"",
         qty:pre.qty!=null?pre.qty:"",unit:pre.unit||""}];
     cleanupFormPhoto();
-    currentForm={kind:kind,photoFile:null,photoUrl:null,
+    currentForm={kind:kind,
       saving:false};
     var w=warehouseNames();
     var whSel=pre.warehouse||w.def;
@@ -1071,9 +1010,8 @@
       +'<div class="vt452-total-bar">'
       +'<div class="vt450-total" id="vt450SlipTotal"></div></div>'
       +"</div>"
-      +'<div class="vt452-form-sec"><h4>Ghi chú &amp; ảnh</h4>'
+      +'<div class="vt452-form-sec"><h4>Ghi chú</h4>'
       +'<div class="vt452-note-grid">'
-      +photoBoxHTML(kind)
       +'<div class="field"><label>Ghi chú</label>'
       +'<textarea id="vt450Note" rows="2">'
       +escHtml(pre.note||"")+"</textarea></div>"
@@ -1342,7 +1280,7 @@
   function openProcessForm(arg){
     var wanted=(typeof arg==="string")?arg:"";
     cleanupFormPhoto();
-    currentForm={kind:"che-bien",photoFile:null,photoUrl:null,
+    currentForm={kind:"che-bien",
       saving:false,slips:[]};
     var body='<div class="vt452-form-sec"><h4>Thông tin chung</h4>'
       +'<div class="vt452-info-grid">'
@@ -1360,9 +1298,8 @@
       +'<div class="vt452-form-sec"><h4>Danh sách nguyên liệu'
       +' chế biến</h4>'
       +'<div id="vt450ProcessLines"></div></div>'
-      +'<div class="vt452-form-sec"><h4>Ghi chú &amp; ảnh</h4>'
+      +'<div class="vt452-form-sec"><h4>Ghi chú</h4>'
       +'<div class="vt452-note-grid">'
-      +photoBoxHTML("che-bien")
       +'<div class="field"><label>Ghi chú</label>'
       +'<textarea id="vt450Note" rows="2"></textarea></div>'
       +"</div></div>";
@@ -1473,8 +1410,8 @@
         return;
       }
     }
-    if(anyDiscard&&!currentForm.photoFile){
-      toastErr("Có hàng hủy, bắt buộc chụp ảnh bằng chứng.");
+    if(anyDiscard&&!linePhotosHTML().length){
+      toastErr("Có hàng hủy, bắt buộc chụp ảnh bằng chứng ở nút Chụp ảnh dưới thẻ sản phẩm đã chọn.");
       return;
     }
     var whEl=document.getElementById("vt450Warehouse");
@@ -1844,11 +1781,6 @@
       ?e.target.closest("[data-vt450-act]"):null;
     if(!btn) return;
     var act=btn.getAttribute("data-vt450-act");
-    if(act==="photo-clear"){
-      if(currentForm) currentForm.photoFile=null;
-      setPhotoPreview(null);
-      return;
-    }
     if(act==="slip-line-add"&&currentForm){
       var box=document.getElementById("vt450SlipLines");
       if(!box) return;
