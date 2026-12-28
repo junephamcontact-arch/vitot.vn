@@ -193,7 +193,7 @@ async function hcnsApiWorkSchedulePostHandler(deps, ctx) {
     });
     const row = { id: 's' + Date.now() + Math.random().toString(36).slice(2, 6),
       name: target.name, dept: target.dept, boPhan: target.boPhan || '',
-      week: date, shift: `${date}: ${code || 'Xoá'}`, note: String(b.note || ''),
+      week: date, shift: `${date}: ${code || 'Xoá'}`, hours: /^\d{2}:\d{2}–\d{2}:\d{2}$/.test(String(b.hours || '')) ? String(b.hours) : '', note: String(b.note || ''),
       at: nowText(), by: user.name };
     await saveSaleScheduleList([...kept, row]);
     audit(req, user, byManager ? 'Lịch làm việc — Đăng ký hộ' : 'Lịch làm việc — Đăng ký',

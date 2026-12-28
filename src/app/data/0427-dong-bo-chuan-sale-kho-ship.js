@@ -63,6 +63,12 @@
       var code=String(m[2]||"").trim();
       state.saleShiftCodes[r.name+"|"+m[1]]=
         ["P","Đ","S","C"].indexOf(code)>=0?code:"";
+      /* 28/12: giờ ca nằm cùng nguồn chuẩn sale_schedule;
+         Admin sửa/Sale đăng kí đều ghi đè, rỗng = xóa giờ cũ. */
+      state.shiftTimes=state.shiftTimes||{};
+      if(r.hours)state.shiftTimes[r.name+"|"+m[1]]=r.hours;
+      else if(Object.prototype.hasOwnProperty.call(r,"hours"))
+        delete state.shiftTimes[r.name+"|"+m[1]];
       window.__vtSaleScheduleAuthKeys[r.name+"|"+m[1]]=1;
       state.wsCalRegistered["sale|"+r.name]=true;
     });
@@ -296,7 +302,7 @@
       var jobs=list.map(function(e){
         var mode={online:"online",off:"off",parttime:"parttime",
           partner:"partner"}[e.modeKey]||"office";
-        var body={date:e.date,code:e.code||"",mode:mode};
+        var body={date:e.date,code:e.code||"",mode:mode,hours:e.hours||""};
         if(me().name!==e.name)body.forName=e.name;
         return window.vitotApiFetch(
           "/api/legacy/work-schedule",body)

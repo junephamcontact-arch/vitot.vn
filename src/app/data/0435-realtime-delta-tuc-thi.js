@@ -99,8 +99,14 @@
      nên chỉ chạy khi đang mở màn giám sát. */
   function relevant(scope){
     var d=dept(),sc=screen();
-    if(scope==="notifs"||scope==="schedule"
-      ||scope==="runtime")return true;
+    if(scope==="notifs"||scope==="runtime")return true;
+    /* 28/12: delta lịch tới mọi bộ phận (Admin<->Sale), nhưng
+       chỉ màn lịch/chấm công hoặc vai trò quản lí/Sale mới kéo
+       dữ liệu; bộ phận khác ở màn khác không tốn đường truyền,
+       vào màn lịch sẽ nạp tươi. */ 
+    if(scope==="schedule")
+      return ["sale","admin","giamdoc","hcns","quantri"].indexOf(d)>=0
+        ||/lich|cham-cong/.test(sc);
     if(scope==="weigh")
       return ["sale","kho","admin","giamdoc","quantri"]
         .indexOf(d)>=0;

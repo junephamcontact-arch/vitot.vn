@@ -1013,7 +1013,7 @@ function rtCleanAction(v) {
 function rtAudience(client, depts, adminOnly) {
   if (adminOnly) return client.trueAdmin;
   if (client.adminLike) return true;
-  return depts === '*' || (Array.isArray(depts) && depts.includes(client.dept));
+  return depts === '*' || (Array.isArray(depts) && (depts.includes('*') || depts.includes(client.dept))); /* 28/12: withOwn('*') thành ['*',dept], phải khớp '*' */
 }
 function rtFlush(key) {
   const p = rtPending.get(key); if (!p) return;
@@ -1081,7 +1081,7 @@ function rtScopeOf(info) {
     const table = [
       [/^order-/, 'orders', ['sale','kho','vandon','ship','thungan','ketoan','ketoan-th','shopee']],
       [/^weigh-/, 'weigh', ['sale','kho']],
-      [/^schedule-/, 'schedule', ['hcns']],
+      [/^schedule-/, 'schedule', '*'], /* 28/12: Admin sửa lịch Sale phải tới Sale, Sale đăng kí phải tới Admin/HCNS/Giám đốc; tín hiệu nhỏ, client tự tải theo quyền. */
       [/^attendance/, 'attendance', ['hcns']],
       [/^staff-/, 'hr-staff', ['hcns']],
       [/^contract-/, 'hr-contract', ['hcns']],
@@ -1139,9 +1139,9 @@ function rtScopeOf(info) {
         ? ['kho-config',['kho','sale','vandon']]
         : ['kho',['kho','sale','vandon']],
       weigh:['weigh',['kho','sale']],
-      sale:seg[1] === 'schedule' ? ['schedule',['hcns']] : ['sale',['sale','mkt']],
-      'work-schedule':['schedule',['hcns']],
-      att:seg[1] === 'mode' ? ['schedule',['hcns']] : ['attendance',['hcns']],
+      sale:seg[1] === 'schedule' ? ['schedule','*'] : ['sale',['sale','mkt']],
+      'work-schedule':['schedule','*'],
+      att:seg[1] === 'mode' ? ['schedule','*'] : ['attendance',['hcns']],
       staff:['hr-staff',['hcns']],
       emergency:['cod',['thungan','ketoan','ketoan-th','ship','vandon']],
       'pos-sync':['shopee',['shopee','sale']],
