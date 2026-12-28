@@ -38,7 +38,10 @@
       +"background:#eef4ee;color:#1F6B2E}"
       +".vt471-tab.on .vt471-count{background:rgba(255,255,255,.22);color:#fff}"
       +".vt471-create{flex:0 0 auto;border-radius:10px}"
-      +".vt471-form-panel{padding:14px}"
+      +".vt471-modal-back{position:fixed;inset:0;background:rgba(10,30,16,.45);z-index:1200;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box}"
+      +".vt471-modal{background:var(--surface,#fff);border-radius:20px;width:min(760px,100%);max-height:92dvh;overflow:auto;padding:16px;box-sizing:border-box;box-shadow:0 18px 50px rgba(0,0,0,.25)}"
+      +".vt471-modal-x{border:0;background:#fdecec;color:#c00000;width:32px;height:32px;border-radius:10px;font-size:18px;cursor:pointer}"
+      +".vt471-modal-actions{display:flex;gap:8px;justify-content:flex-end;grid-column:1/-1}"
       +".vt471-form-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}"
       +".vt471-form-head h3{margin:0;font-size:15px}"
       +".vt471-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:end}"
@@ -146,8 +149,8 @@
     var d=data();if(!d||!d.me||!createOpen)return "";
     var today=new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"});
     var typeMap={phep:"leave_paid",purchase:"purchase",ot:"overtime",resign:"resign",explain:"explain"};
-    return '<section class="panel vt471-form-panel"><div class="vt471-form-head"><h3>Tạo đơn của tôi</h3>'
-      +'<button type="button" class="btn gray sm" data-vt471-create-close>Đóng</button></div>'
+    return '<div class="vt471-modal-back" data-vt471-back><section class="vt471-modal" role="dialog" aria-modal="true" aria-label="Tạo đơn của tôi"><div class="vt471-form-head"><h3>Tạo đơn của tôi</h3>'
+      +'<button type="button" class="vt471-modal-x" data-vt471-create-close aria-label="Đóng">×</button></div>'
       +'<form class="vt471-form" data-vt471-form>'
       +'<label>Loại đơn<select name="type">'
       +TABS.map(function(t){return '<option value="'+typeMap[t[0]]+'"'+(t[0]===tab?" selected":"")+'>'+e(t[1])+'</option>';}).join("")
@@ -156,7 +159,8 @@
       +'<label>Đến ngày<input type="date" name="to" value="'+today+'"></label>'
       +'<label>Số giờ OT<input type="number" name="hours" min="0" step="0.5"></label>'
       +'<label class="vt471-reason">Lý do<textarea name="reason" required></textarea></label>'
-      +'<button type="submit" class="btn primary">Gửi đơn</button></form></section>';
+      +'<div class="vt471-modal-actions"><button type="button" class="btn gray" data-vt471-create-close>Hủy</button>'
+      +'<button type="submit" class="btn primary">Gửi đơn</button></div></form></section></div>';
   }
   CUSTOM.vtDonTu5=function(){
     if(window.__vtHrmLoad)window.__vtHrmLoad(false);
@@ -172,7 +176,7 @@
           +(d?'<span class="vt471-count">'+n+'</span>':"")+'</button>';
       }).join("")+'</div>'
       +(d&&d.me?'<button type="button" class="btn primary vt471-create" data-vt471-create aria-expanded="'+createOpen+'">'
-        +(createOpen?"Đóng form":"+ Tạo đơn của tôi")+'</button>':"")
+        +"+ Tạo đơn của tôi"+'</button>':"")
       +'</div>';
     if(!d)return '<div class="vt471">'+bar+'<section class="panel vt471-list"><div class="vt471-empty">Đang tải đơn từ…</div></section></div>';
     var cur=TABS.filter(function(t){return t[0]===tab;})[0]||TABS[0];
@@ -200,6 +204,13 @@
       if(typeof renderPreservingScroll==="function")renderPreservingScroll();return;}
     if(ev.target.closest&&ev.target.closest("[data-vt471-create-close]")){
       ev.preventDefault();createOpen=false;
+      if(typeof renderPreservingScroll==="function")renderPreservingScroll();return;}
+    if(ev.target.hasAttribute&&ev.target.hasAttribute("data-vt471-back")){
+      createOpen=false;
+      if(typeof renderPreservingScroll==="function")renderPreservingScroll();}
+  },true);
+  document.addEventListener("keydown",function(ev){
+    if(ev.key==="Escape"&&createOpen){createOpen=false;
       if(typeof renderPreservingScroll==="function")renderPreservingScroll();}
   },true);
   document.addEventListener("submit",function(ev){
