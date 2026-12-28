@@ -350,7 +350,10 @@ function openForm(name,arg){
     closeModal();
     if(hookRes!=="act"&&["pin","profile","weigh-do","stock-in","stock-out"].indexOf(name)<0)
       pushActivity(DEPTS[state.dept].user,f.done(v),"");
-    toast("ok",f.done(v)); renderScreen();
+    /* schedule-edit: toast do đường lưu chuẩn bắn sau khi máy
+       chủ xác nhận (0427), không toast lạc quan tại form. */
+    if(name!=="schedule-edit")toast("ok",f.done(v));
+    renderScreen();
   });
   if(name==="report-edit"){
     var rm=document.querySelector(".modal"); if(rm) rm.classList.add("report-wide");

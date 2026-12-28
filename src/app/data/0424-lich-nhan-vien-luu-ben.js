@@ -169,12 +169,34 @@
       if(name==="schedule-edit"&&out!=="stop"){
         var m=String(v&&v.day||"").match(/(\d{1,2})\/(\d{1,2})/);
         if(m){
+          /* 28/12/2026: tuần chéo năm (28/12–03/01) không lấy
+             năm của thứ Hai cho ngày tháng 1 — trước đây lưu
+             2026-01-03 thay vì 2027-01-03 nên reload về cũ.
+             Suy ngày thật từ thứ Hai của tuần đang xem + vị trí
+             dd/mm khớp trong 7 ngày. */
           var input=document.getElementById("wsWeekDate");
-          var year=input&&/^\d{4}-/.test(input.value)
-            ?Number(input.value.slice(0,4))
-            :new Date().getFullYear();
-          var iso=year+"-"+String(m[2]).padStart(2,"0")
-            +"-"+String(m[1]).padStart(2,"0");
+          var iso="";
+          if(input&&/^\d{4}-\d{2}-\d{2}$/.test(input.value)){
+            var bp=input.value.split("-").map(Number);
+            for(var di=0;di<7;di++){
+              var dd=new Date(bp[0],bp[1]-1,bp[2]+di);
+              if(dd.getDate()===Number(m[1])
+                  &&dd.getMonth()+1===Number(m[2])){
+                iso=dd.getFullYear()+"-"
+                  +String(dd.getMonth()+1).padStart(2,"0")+"-"
+                  +String(dd.getDate()).padStart(2,"0");
+                break;
+              }
+            }
+          }
+          if(!iso){
+            var nowY=new Date().getFullYear();
+            var cand=new Date(nowY,Number(m[2])-1,Number(m[1]));
+            if(cand<new Date(nowY,0,1))cand.setFullYear(nowY+1);
+            iso=cand.getFullYear()+"-"
+              +String(cand.getMonth()+1).padStart(2,"0")+"-"
+              +String(cand.getDate()).padStart(2,"0");
+          }
           var people=[];
           try{people=typeof wsPeople==="function"?wsPeople():[];}
           catch(e){}

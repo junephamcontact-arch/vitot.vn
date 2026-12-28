@@ -80,7 +80,21 @@
   function isoOfDay(day){
     var m=String(day||"").match(/(\d{1,2})\/(\d{1,2})/);
     if(!m)return "";
-    return "2026-"+String(m[2]).padStart(2,"0")
+    /* Tuần chéo năm: suy từ thứ Hai đang xem, không ghim năm. */
+    var input=document.getElementById("wsWeekDate");
+    if(input&&/^\d{4}-\d{2}-\d{2}$/.test(input.value)){
+      var bp=input.value.split("-").map(Number);
+      for(var di=0;di<7;di++){
+        var dd=new Date(bp[0],bp[1]-1,bp[2]+di);
+        if(dd.getDate()===Number(m[1])
+            &&dd.getMonth()+1===Number(m[2]))
+          return dd.getFullYear()+"-"
+            +String(dd.getMonth()+1).padStart(2,"0")+"-"
+            +String(dd.getDate()).padStart(2,"0");
+      }
+    }
+    var y=new Date().getFullYear();
+    return y+"-"+String(m[2]).padStart(2,"0")
       +"-"+String(m[1]).padStart(2,"0");
   }
   /* v95 dọn trùng: một hàm áp đăng ký lịch duy nhất.

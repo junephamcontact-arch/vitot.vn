@@ -313,6 +313,14 @@
         var failed=results.filter(function(r){return !r.ok;});
         if(!failed.length){
           origSave(entries,label);
+          /* Toast chỉ sau khi máy chủ xác nhận nguồn chuẩn;
+             trước đây đường này không toast thành công và
+             toast form bị gate giữ/bỏ khi API lỗi. */
+          if(typeof toast==="function")toast("ok",
+            "Đã lưu lịch "+list.map(function(e){
+              var p=String(e.date).split("-");
+              return e.name+" "+p[2]+"/"+p[1]+"/"+p[0];
+            }).join(", "));
           return refreshAfterSchedule();
         }
         failed.forEach(function(r){
