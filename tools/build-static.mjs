@@ -71,6 +71,14 @@ const stripJsComments=s=>{
   };
   while(i<s.length){
     const c=s[i],n=s[i+1];
+    /* Bỏ indent đầu dòng + dòng trống ngoài chuỗi/template:
+       giữ đúng một newline để không đổi ASI. */
+    if(c==='\n'){
+      o+='\n';i++;
+      while(i<s.length&&/[ \t\r\n]/.test(s[i]))i++;
+      continue;
+    }
+    if((c===' '||c==='\t')&&(o===''||o.endsWith('\n'))){i++;continue;}
     if(c==='"'||c==="'"||c==='`'){copyQuoted(c);continue;}
     if(c==='/'&&n==='*'){
       const e=s.indexOf('*/',i+2),seg=s.slice(i,e<0?s.length:e+2);

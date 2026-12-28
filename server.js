@@ -3379,48 +3379,6 @@ async function runShopeeUpdate(trigger, actor) {
   try { return await work; }
   finally { if (shopeeRunPromise === work) shopeeRunPromise = null; }
 }
-async function checkShopeeSchedule() {
-  return; /* v97: June hủy kéo Shopee tự động; chỉ run-now thủ công */
-  if (shopeeRunPromise) return;
-  let data;
-  try { data = connLoad(); } catch { return; }
-  const sch = getShopeeSchedule(data);
-  // Tiến trình cũ bị dừng giữa lượt chạy: ghi nhận gián đoạn, cho chạy lại.
-  if (sch.running) {
-    const interrupted = {
-      id: sch.running.id || crypto.randomUUID(), trigger: sch.running.trigger || 'auto',
-      scheduledTime: sch.time, timezone: SHOPEE_TZ,
-      startedAt: sch.running.startedAt || null, finishedAt: new Date().toISOString(),
-      ok: false, status: 'error', connections: [],
-      message: 'Lượt cập nhật Shopee bị gián đoạn khi máy chủ khởi động lại.'
-    };
-    sch.running = null;
-    sch.lastRun = interrupted;
-    sch.history = [interrupted, ...sch.history].slice(0, 30);
-    connAudit(null, 'Cập nhật Shopee gián đoạn', null, interrupted.message);
-    connSave();
-  }
-  if (!sch.enabled) return;
-  const parts = bangkokParts();
-  const [hh, mm] = sch.time.split(':').map(Number);
-  const schedMinutes = hh * 60 + mm;
-  const yesterday = shiftDateKey(parts.dateKey, -1);
-  const dueToday = parts.minutes >= schedMinutes && sch.lastAutoDateKey !== parts.dateKey;
-  // Máy chủ ngủ qua giờ hẹn hôm qua: thức dậy hôm nay thì chạy bù một lượt,
-  // tối nay vẫn chạy đúng giờ hẹn. Lịch mới tạo hôm nay không chạy bù.
-  const missedYesterday = parts.minutes < schedMinutes
-    && sch.sinceDateKey < parts.dateKey
-    && sch.lastAutoDateKey !== yesterday
-    && sch.lastAutoDateKey !== parts.dateKey;
-  if (dueToday || missedYesterday) {
-    await runShopeeUpdate('auto', null).catch(err => {
-      if (!err || err.code !== 'SHOPEE_RUNNING') {
-        console.error('[shopee-schedule]', err && err.message);
-      }
-    });
-  }
-}
-
 /* ============================================================
    LỚP DỮ LIỆU TRUNG TÂM (v1.191226.9)
    Mỗi cổng kết nối đăng ký provider theo loại nguồn; mỗi màn
@@ -5890,14 +5848,6 @@ function legacyReady() {
 function legacyErrorNow() {
   if (legacyState.error) return legacyState.error;
   return legacyState.dbError ? 'BACKEND_DATABASE_ERROR' : '';
-}
-function bkkMinutesNow() {
-  try {
-    const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok',
-      hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
-    return Number(p.find(x => x.type === 'hour').value) * 60
-      + Number(p.find(x => x.type === 'minute').value);
-  } catch { return 12 * 60; }
 }
 function probeLegacyDb(force) {
   if (!LEGACY_INTERNAL || !legacyState.port || !legacyState.ready
