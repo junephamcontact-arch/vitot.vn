@@ -182,8 +182,7 @@
       return [{label:"Tài khoản",cls:"bc-root"},
         {label:"Cài đặt cá nhân",cls:"bc-cur"}];
     if(state.dept==="kho"&&screen==="tao-don")
-      return [{label:bcGroupLabel("Vận hành"),cls:"bc-root"},
-        {label:"Tạo đơn",cls:"bc-cur"}];
+      return [{label:"Tạo đơn",cls:"bc-cur"}];
     if(screen==="chuc-nang")
       return [{label:"Chức năng",cls:"bc-cur"}];
 
