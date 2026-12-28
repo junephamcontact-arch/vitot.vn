@@ -101,7 +101,7 @@
   function loadKho(){
     if(khoRows!==null||khoLoading||!window.vitotApiFetch)return;
     khoLoading=true;
-    window.vitotApiFetch("/api/legacy/kho/proposals",null,{timeout:30000}).then(function(j){
+    window.vitotApiFetch("/api/legacy/kho/proposals?limit=60",null,{timeout:30000}).then(function(j){
       khoRows=(j&&j.proposals)||[];khoLoading=false;
       if(typeof renderPreservingScroll==="function")renderPreservingScroll();
     }).catch(function(){khoRows=[];khoLoading=false;});

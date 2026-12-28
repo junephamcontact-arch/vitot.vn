@@ -47,7 +47,7 @@ async function saleVersionHandler(deps, ctx) {
 async function salePayloadHandler(deps, ctx) {
   if (!saleGate(deps, ctx)) return deps.send(ctx.res, 403, { error: 'Chưa được cấp quyền Sale.' });
   await deps.saleReadPrep();
-  return deps.send(ctx.res, 200, deps.buildSalePayload(String(ctx.url.searchParams.get('part') || '')));
+  return deps.send(ctx.res, 200, deps.buildSalePayload(String(ctx.url.searchParams.get('part') || ''),String(ctx.url.searchParams.get('month') || '')));
 }
 /* Handler thật trích nguyên văn từ legacy api() 24/12/2026 (đợt tách
    toàn bộ handler 11 module): giữ nguyên nghiệp vụ/API/thứ tự gate,
@@ -548,7 +548,7 @@ async function saleApiSaleErrorPostHandler(deps, ctx) {
       notified = true;
     } catch (e) { console.error('Gửi thông báo ghi lỗi không thành:', e.message); }
     try { await attReconcileDeductions(rec.name, String(rec.date).slice(0, 7)); } catch (e) { console.error('Đối chiếu trừ điểm lỗi:', e.message); }
-    return send(res, 200, { ok: true, sale_errors: out, notified });
+    return send(res, 200, { ok: true, record: rec, notified });
   }
 
 async function saleApiSaleErrorEditPostHandler(deps, ctx) {
@@ -585,13 +585,13 @@ async function saleApiSaleErrorEditPostHandler(deps, ctx) {
       await saveSaleErrorsAll(out, { allowShrink: 1, allowEmpty: out.length === 0, allowDropKeys: [String(rec.id)] });
       audit(req, user, 'Sale — Xoá ghi lỗi', `${rec.name} · ${rec.code} · ngày ${rec.date} · ${(Number(rec.fine) || 0).toLocaleString('vi-VN')}đ`);
       try { await attReconcileDeductions(rec.name, String(rec.date).slice(0, 7)); } catch (e) { console.error('Hoàn điểm xoá lỗi:', e.message); }
-      return send(res, 200, { ok: true, sale_errors: out });
+      return send(res, 200, { ok: true, deletedId: String(rec.id) });
     }
     if (action === 'paid') {
       rec.paid = !!b.paid;
       await saveSaleErrorsAll(all);
       audit(req, user, 'Sale — Trạng thái nộp phạt', `${rec.name} · ${rec.code} · ngày ${rec.date} → ${rec.paid ? 'Đã nộp' : 'Chưa nộp'}`);
-      return send(res, 200, { ok: true, sale_errors: all });
+      return send(res, 200, { ok: true, record: rec });
     }
     if (action === 'update') {
       const date = String(b.date || rec.date || '');
@@ -612,7 +612,7 @@ async function saleApiSaleErrorEditPostHandler(deps, ctx) {
       if(b.paid!=null)rec.paid=!!b.paid;
       await saveSaleErrorsAll(all);
       audit(req, user, 'Sale — Sửa ghi lỗi', `${rec.name}: ${oldTxt} → ${rec.code} · ${rec.fine.toLocaleString('vi-VN')}đ · ngày ${rec.date}`);
-      return send(res, 200, { ok: true, sale_errors: all });
+      return send(res, 200, { ok: true, record: rec });
     }
     return send(res, 400, { error: 'Thao tác không hợp lệ (action phải là update / delete / paid).' });
   }

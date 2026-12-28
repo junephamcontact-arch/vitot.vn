@@ -816,7 +816,7 @@
       return Promise.resolve(PROP.rows||[]);
     if(!authed()) return Promise.resolve([]);
     PROP.loading=true;PROP.error="";
-    return api("/api/legacy/kho/proposals")
+    return api("/api/legacy/kho/proposals?limit=100")
       .then(function(j){
         PROP.rows=(j&&j.proposals)||[];
         state.khoSuggests=PROP.rows.map(function(g){

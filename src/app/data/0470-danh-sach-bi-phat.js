@@ -9,7 +9,7 @@
   if(window.__vtPenaltyList281226)return;
   window.__vtPenaltyList281226=true;
   var records=null,loading=false,loadedAt=0,loadErr="";
-  var monthFilter="",query="";
+  var monthFilter="",query="",cache={};
   function todayIso(){
     try{return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",
       year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
@@ -55,12 +55,23 @@
       }
     });
   }
-  function setRecords(list){records=norm(list);loadedAt=Date.now();loadErr="";syncLocal();}
+  function setRecords(list){records=norm(list);loadedAt=Date.now();loadErr="";syncLocal();
+    cache[monthFilter||"all"]={at:loadedAt,rows:records};}
+  function mergeRecord(j){
+    if(j&&j.deletedId){records=(records||[]).filter(function(r){return r.id!==String(j.deletedId);});}
+    else if(j&&j.record){var n=norm([j.record])[0];
+      records=(records||[]).filter(function(r){return r.id!==n.id;});
+      if(!monthFilter||n.date.slice(0,7)===monthFilter)records.push(n);
+      records=norm(records);}
+    else if(j&&j.sale_errors){setRecords(j.sale_errors);return;}
+    loadedAt=Date.now();cache[monthFilter||"all"]={at:loadedAt,rows:records};syncLocal();}
   function load(force){
     if(loading||!window.vitotApiFetch)return;
-    if(!force&&records&&Date.now()-loadedAt<30000)return;
+    if(!monthFilter)monthFilter=todayIso().slice(0,7);
+    var hit=cache[monthFilter];
+    if(!force&&hit&&Date.now()-hit.at<300000){records=hit.rows;loadedAt=hit.at;syncLocal();return;}
     loading=true;
-    window.vitotApiFetch("/api/legacy/sale?part=errors").then(function(j){
+    window.vitotApiFetch("/api/legacy/sale?part=errors&month="+encodeURIComponent(monthFilter)).then(function(j){
       loading=false;setRecords(j&&j.errors);
       if(typeof renderScreen==="function")renderScreen({preserve:true});
     }).catch(function(e){
@@ -75,7 +86,9 @@
       if(m&&!seen[m]){seen[m]=1;out.push(m);}
     });
     var cur=todayIso().slice(0,7);
-    if(!seen[cur])out.push(cur);
+    for(var i=0;i<12;i++){var d=new Date(cur+"-15T00:00:00Z");
+      d.setUTCMonth(d.getUTCMonth()-i);var m=d.toISOString().slice(0,7);
+      if(!seen[m]){seen[m]=1;out.push(m);}}
     return out.sort().reverse();
   }
   function filtered(){
@@ -249,11 +262,11 @@
             Object.assign({id:rec.id,action:"update"},payload))
           :window.vitotApiFetch("/api/legacy/sale/error",payload);
         req.then(function(j){
-          setRecords(j&&j.sale_errors);
+          mergeRecord(j);
           if(rec&&payload.paid!==rec.paid){
             return window.vitotApiFetch("/api/legacy/sale/error-edit",
               {id:rec.id,action:"paid",paid:payload.paid})
-              .then(function(j2){setRecords(j2&&j2.sale_errors);});
+              .then(function(j2){mergeRecord(j2);});
           }
         }).then(function(){
           closeModal();
@@ -294,7 +307,7 @@
       var rp=findRec(pay.getAttribute("data-penalty-pay"));if(!rp)return;
       window.vitotApiFetch("/api/legacy/sale/error-edit",
         {id:rp.id,action:"paid",paid:true}).then(function(j){
-          setRecords(j&&j.sale_errors);
+          mergeRecord(j);
           toast("ok","Đã ghi nhận "+rp.name+" nộp phạt "+fmtMoney(rp.fine));
           renderScreen({preserve:true});
         }).catch(function(err){
@@ -307,7 +320,7 @@
         "","Xóa bản ghi",function(){
           window.vitotApiFetch("/api/legacy/sale/error-edit",
             {id:rd.id,action:"delete"}).then(function(j){
-              setRecords(j&&j.sale_errors);closeModal();
+              mergeRecord(j);closeModal();
               toast("ok","Đã xóa bản ghi phạt "+rd.code+" của "+rd.name);
               renderScreen({preserve:true});
             }).catch(function(err){
@@ -321,8 +334,15 @@
   },true);
   document.addEventListener("change",function(e){
     if(e.target.matches&&e.target.matches("[data-penalty-month]")){
-      monthFilter=e.target.value;
-      renderScreen({preserve:true});
+      monthFilter=e.target.value||"all";
+      if(monthFilter==="all"){var hit=cache.all;
+        if(hit&&Date.now()-hit.at<300000){records=hit.rows;renderScreen({preserve:true});return;}
+        loading=true;
+        window.vitotApiFetch("/api/legacy/sale?part=errors&month=all").then(function(j){
+          loading=false;monthFilter="";setRecords(j&&j.errors);monthFilter="";
+          cache.all={at:Date.now(),rows:records};renderScreen({preserve:true});});
+        return;}
+      load(false);renderScreen({preserve:true});
     }
   },true);
   document.addEventListener("input",function(e){

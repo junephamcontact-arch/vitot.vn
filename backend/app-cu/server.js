@@ -26718,7 +26718,7 @@ async function adminRevFlows(tk) {
     await ensureErrorCatalogSeed();
     await ensureErrorCatalogDeptFix();
   };
-  const buildSalePayload = (part) => {
+  const buildSalePayload = (part, monthParam) => {
     /* Thái độ: 'attitude' giữ dạng map theo tên cho THÁNG HIỆN TẠI (tương
        thích các màn cũ), 'attitudeAll' là toàn bộ danh sách theo tháng. */
     const attList = saleAttitudeList();
@@ -26750,7 +26750,7 @@ async function adminRevFlows(tk) {
       'reports-month': ['reports', 'reportWindow', 'staffShifts', 'saleStorage', 'saleStorageError', 'saleError'],
       'reports-full': ['reports', 'reportWindow', 'staffShifts', 'saleStorage', 'saleStorageError', 'saleError'],
       schedule: ['schedule', 'modes', 'staffShifts', 'scheduleWindow'],
-      errors: ['errors', 'catalog', 'attitude', 'attitudeAll', 'staffShifts'],
+      errors: ['errors', 'errorsMonth', 'catalog', 'attitude', 'attitudeAll', 'staffShifts'],
       ot: ['ot', 'scheduleWindow'], /* v85 bỏ staffShifts trùng */
       kpi: ['reports', 'attitude', 'attitudeAll', 'staffShifts', 'reportWindow']
     };
@@ -26760,6 +26760,11 @@ async function adminRevFlows(tk) {
         data.reports = data.reports.filter(r => String(r.date || '').slice(0, 7) === curMk);
       if (part === 'errors' || part === 'kpi')
         data.attitudeAll = data.attitudeAll.filter(a => a.month === curMk);
+      if (part === 'errors') { /* v5.281226.27: chỉ tháng chọn, tối đa 200 (all: 500 mới nhất) */
+        const em = /^\d{4}-\d{2}$/.test(monthParam || '') ? monthParam : (monthParam === 'all' ? 'all' : curMk);
+        data.errors = data.errors.filter(e => em === 'all' || String(e.date || '').slice(0, 7) === em).slice(em === 'all' ? -500 : -200);
+        data.errorsMonth = em;
+      }
       if (part === 'schedule' || part === 'ot') { /* v85 cửa sổ hẹp */
         const d85 = new Date(curMk + '-01T00:00:00Z');
         const from85 = new Date(d85); from85.setUTCMonth(from85.getUTCMonth() - 1);

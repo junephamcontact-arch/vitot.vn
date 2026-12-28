@@ -1,4 +1,5 @@
 'use strict';
+const khoProposalsCache=new Map(); /* v5.281226.27: đệm 60s, CRUD xóa đệm */
 /* Handler Kho trích từ legacy api() phase post-auth: tổng số tồn một nguồn
    asOf/rev. Phiếu/tồn chi tiết/cân/Neon Kho/Drive còn legacy. */
 const LEGACY_ENDPOINTS = Object.freeze(['/api/kho/dashboard', '/api/kho/inventory', '/api/kho/slips']);
@@ -2833,9 +2834,20 @@ async function khoApiKhoProposalsGetHandler(deps, ctx) {
     if (!canKhoApproveU(user) && !needFeature(req, res, 'kho-proposals')) return;
     if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, proposals: [], pending: 0 });
     await dbEnsureKhoProposalsSchema();
-    const rows = (await dbQuery('SELECT * FROM kho_proposals ORDER BY id DESC LIMIT 300')).rows;
-    const proposals = rows.map(khoProposalPub);
-    return send(res, 200, { ok: true, dbReady: true, proposals, pending: proposals.filter(x => x.status === 'pending').length }, { etag: true });
+    const limit=Math.min(100,Math.max(1,Number(url.searchParams.get('limit'))||100));
+    const month=/^\d{4}-\d{2}$/.test(url.searchParams.get('month')||'')?url.searchParams.get('month'):'';
+    const status=['pending','approved','rejected'].includes(url.searchParams.get('status'))?url.searchParams.get('status'):'';
+    const cacheKey=limit+'|'+month+'|'+status, hit=khoProposalsCache.get(cacheKey);
+    if(hit&&Date.now()-hit.at<60000)return send(res,200,hit.body,{etag:true});
+    const where=[],args=[];
+    if(month){args.push(month+'-%');where.push('expected_date LIKE $'+args.length);}
+    if(status){args.push(status);where.push('status=$'+args.length);}
+    args.push(limit);
+    const rows=(await dbQuery('SELECT id,product_code,sample_code,product_name,sku,qty,unit,expected_date,supplier,note,status,created_by,created_by_id,created_at_text,decided_by,decided_at_text,decision_note FROM kho_proposals'+(where.length?' WHERE '+where.join(' AND '):'')+' ORDER BY id DESC LIMIT $'+args.length,args)).rows;
+    const pending=Number(((await dbQuery("SELECT COUNT(*) AS c FROM kho_proposals WHERE status='pending'")).rows[0]||{}).c||0);
+    const body={ok:true,dbReady:true,proposals:rows.map(khoProposalPub),pending,limit,month:month||null};
+    khoProposalsCache.set(cacheKey,{at:Date.now(),body});
+    return send(res,200,body,{etag:true});
   }
 
 async function khoApiKhoProposalsPostHandler(deps, ctx) {
@@ -2864,7 +2876,7 @@ async function khoApiKhoProposalsPostHandler(deps, ctx) {
       [String(b.productCode || ''), String(b.sampleCode || ''), productName, String(b.sku || ''), qty,
        String(b.unit || '').trim(), expectedDate, String(b.supplier || '').trim(), String(b.note || '').trim(),
        user.name, user.id, nowText()]);
-    khoSummaryCacheClear();
+    khoSummaryCacheClear(); khoProposalsCache.clear();
     const prop = khoProposalPub(ins.rows[0]);
     audit(req, user, 'Đề xuất nhập hàng — tạo mới', `${prop.productName} · SL ${prop.qty} ${prop.unit} · về dự kiến ${prop.expectedDate.split('-').reverse().join('/')}`);
     return send(res, 200, { ok: true, proposal: prop });
@@ -2894,7 +2906,7 @@ async function khoApiKhoProposalsDecidePostHandler(deps, ctx) {
     const upd = await dbQuery("UPDATE kho_proposals SET status = $1, decided_by = $2, decided_at_text = $3, decision_note = $4 WHERE id = $5 AND status = 'pending' RETURNING *",
       [decision, user.name, nowText(), note, id]);
     if (!upd.rows.length) return send(res, 409, { error: 'Đề xuất này đã được xử lý rồi.' });
-    khoSummaryCacheClear();
+    khoSummaryCacheClear(); khoProposalsCache.clear(); khoProposalsCache.clear();
     const prop = khoProposalPub(upd.rows[0]);
     audit(req, user, decision === 'approved' ? 'Đề xuất nhập hàng — DUYỆT' : 'Đề xuất nhập hàng — TỪ CHỐI',
       `${prop.productName} · SL ${prop.qty} ${prop.unit} · về dự kiến ${prop.expectedDate.split('-').reverse().join('/')} · người đề xuất ${prop.createdBy}${decision === 'rejected' ? ' · lý do: ' + note : ''}`);
