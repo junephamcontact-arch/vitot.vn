@@ -28,6 +28,8 @@
       row.prod=name;
       if(!row.unit)row.unit=i.unit||"Kg";
       if(!row.code)row.code=code;
+      if(i.sku)row.sku=i.sku;
+      if(i.sampleCode)row.sampleCode=i.sampleCode;
       if(!row.warehouse)row.warehouse=i.warehouse||"";
       if(i.actualStock!=null){row.real=i.actualStock;row.qty=i.actualStock;}
       if(i.balance!=null)row.book=i.balance;

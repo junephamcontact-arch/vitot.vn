@@ -113,7 +113,9 @@
                   stockAlert:r.stockAlert===true,
                   posStock:r.posStock,checkedBy:"",checkTime:"",
                   warehouse:r.warehouse||"",
-                  code:r.sampleCode||r.code||r.sku||"",history:[]};});
+                  code:r.sampleCode||r.code||r.sku||"",
+                  sku:r.sku||"",sampleCode:r.sampleCode||r.code||"",
+                  history:[]};});
   }
   function loadInventoryRaw(force){
     if(invFlight)return invFlight;

@@ -544,30 +544,25 @@
   }
 
   /* ---------- sản phẩm: chỉ Tên + Mã mẫu ---------- */
-  function productOption(name,code,unit,status,stock){
-    /* v2.221226.6: hàng Không hoạt động/Không còn trên POS vẫn
-       chọn nhập được, hiện cảnh báo ngay trong gợi ý.
-       v2.221226.12: hiện tồn kho hiện tại + ĐVT từ Neon Kho đã
-       đồng bộ ngay trong gợi ý và dưới ô chọn. */
+  function productOption(name,code,unit,status,stock,sku){
+    /* Dropdown chỉ hiện tên + Mã SP + Mã mẫu + Tồn ĐVT một lần;
+       cảnh báo trạng thái POS chỉ nằm dưới ô sau khi chọn. */
     var warn=status&&status!=="Hoạt động"
       ?"⚠ "+status+" — vẫn nhập được":"";
     var hasStock=stock!=null&&isFinite(Number(stock));
-    var stockTxt=hasStock
-      ?"Tồn "+fmt(Number(stock))+(unit?" "+unit:""):"";
-    var meta=[stockTxt,warn].filter(Boolean).join(" · ");
     return {value:name+"|"+(code||""),label:name,
-      code:code||"",sampleCode:code||"",unit:unit||"",
-      stock:hasStock?Number(stock):null,meta:meta||" ",
-      search:name+" "+(code||"")};
+      code:code||"",sku:sku||"",sampleCode:code||"",unit:unit||"",
+      stock:hasStock?Number(stock):null,meta:warn,
+      search:name+" "+(sku||"")+" "+(code||"")};
   }
   function inventoryProductOptions(){
     var seen={},out=[];
     (state.inventory||[]).forEach(function(x){
-      var name=x.prod||x.name||"",code=x.code||x.sampleCode||"";
-      var key=norm(name)+"|"+norm(code);
+      var name=x.prod||x.name||"",code=x.sampleCode||x.code||"";
+      var key=norm(name)+"|"+norm(code)+"|"+norm(x.sku||"");
       if(!name||seen[key]) return;
       seen[key]=true;
-      out.push(productOption(name,code,x.unit||"",x.posStatus||"",x.real!=null?x.real:(x.actualStock!=null?x.actualStock:(x.book!=null?x.book:(x.stock!=null?x.stock:x.qty)))));
+      out.push(productOption(name,code,x.unit||"",x.posStatus||"",x.real!=null?x.real:(x.actualStock!=null?x.actualStock:(x.book!=null?x.book:(x.stock!=null?x.stock:x.qty))),x.sku||x.productCode||""));
     });
     return out;
   }
@@ -621,7 +616,8 @@
                 ?"Không hoạt động":""),
               p.storeStock!=null?p.storeStock
                 :(p.actualStock!=null?p.actualStock
-                :(p.balance!=null?p.balance:p.stock)));
+                :(p.balance!=null?p.balance:p.stock)),
+              p.sku||p.productCode||"");
           }).filter(function(o){ return o.label; });
           combo.setAttribute("data-options",
             encodeURIComponent(JSON.stringify(opts)));
