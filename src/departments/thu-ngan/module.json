@@ -45,10 +45,7 @@
   "0267-tien-mat-chuyen-khoan.js",
   "0268-doi-soat-cuoi-ngay.js",
   "0269-phi-ship-quay.js",
-  "0270-bao-cao-ca.js",
-  "0271-thong-bao.js",
-  "0272-quy-trinh-quy-dinh.js",
-  "0273-tai-khoan.js"
+  "0270-bao-cao-ca.js"
  ],
  "governance": {
   "phase3ModuleStandard": "giao-dien/ + chuc-nang/ + README.md + module.json; một module một chủ; không thư mục 14",

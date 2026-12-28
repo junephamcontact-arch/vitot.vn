@@ -11,13 +11,8 @@
   "0195-shopee.js",
   "0197-shopee.js",
   "0199-shopee.js",
-  "0201-shopee.js",
-  "0208-shopee.js",
-  "0230-shopee.js",
-  "0246-shopee.js",
   "0274-shopee.js",
   "0279-shopee.js",
-  "0280-shopee.js",
   "0281-shopee.js",
   "0283-shopee.js",
   "0286-shopee.js",
@@ -52,8 +47,7 @@
   {
    "custom": "spHome",
    "files": [
-    "0155-tong-quan-shopee.js",
-    "0241-tong-quan-shopee.js"
+    "0155-tong-quan-shopee.js"
    ],
    "route": "shopee:tong-quan-shopee"
   },
@@ -68,8 +62,7 @@
   {
    "custom": "spBatches",
    "files": [
-    "0157-ban-giao-kho-san.js",
-    "0243-ban-giao-kho-san.js"
+    "0157-ban-giao-kho-san.js"
    ],
    "route": "shopee:ban-giao-kho-san"
   },
@@ -84,8 +77,7 @@
   {
    "custom": "spRecon",
    "files": [
-    "0159-doi-soat-san.js",
-    "0245-doi-soat-san.js"
+    "0159-doi-soat-san.js"
    ],
    "route": "shopee:doi-soat-san"
   }

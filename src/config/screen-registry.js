@@ -66,7 +66,7 @@ window.VITOT_SCREENS = {
     "screen": "bao-cao-sale",
     "title": "Báo cáo Sale",
     "route": "/admin/bao-cao-sale",
-    "file": "src/departments/admin/giao-dien/0215-bao-cao-sale.js"
+    "file": "src/departments/admin/giao-dien/0131-bao-cao-sale.js"
    },
    {
     "screen": "lich-sale",
@@ -132,7 +132,7 @@ window.VITOT_SCREENS = {
     "screen": "nhac-viec",
     "title": "Nhắc việc",
     "route": "/admin/nhac-viec",
-    "file": "src/departments/admin/giao-dien/0214-nhac-viec.js"
+    "file": "src/departments/admin/giao-dien/0130-nhac-viec.js"
    },
    {
     "screen": "nhan-su",
@@ -232,13 +232,13 @@ window.VITOT_SCREENS = {
     "screen": "kpi-cua-toi",
     "title": "KPI của tôi",
     "route": "/sale/kpi-cua-toi",
-    "file": "src/departments/sale/giao-dien/0211-kpi-cua-toi.js"
+    "file": "src/departments/sale/giao-dien/0127-kpi-cua-toi.js"
    },
    {
     "screen": "loi-cua-toi",
     "title": "Lỗi & phạt của tôi",
     "route": "/sale/loi-cua-toi",
-    "file": "src/departments/sale/giao-dien/0210-loi-cua-toi.js"
+    "file": "src/departments/sale/giao-dien/0126-loi-cua-toi.js"
    },
    {
     "screen": "chuong-trinh",
@@ -274,7 +274,7 @@ window.VITOT_SCREENS = {
     "screen": "nhac-viec",
     "title": "Nhắc việc của tôi",
     "route": "/sale/nhac-viec",
-    "file": "src/departments/sale/giao-dien/0212-nhac-viec.js"
+    "file": "src/departments/sale/giao-dien/0128-nhac-viec.js"
    },
    {
     "screen": "quy-trinh-quy-dinh",
@@ -368,7 +368,7 @@ window.VITOT_SCREENS = {
     "screen": "tra-cuu-ton",
     "title": "Tra cứu tồn",
     "route": "/kho/tra-cuu-ton",
-    "file": "src/departments/kho/giao-dien/0216-tra-cuu-ton.js"
+    "file": "src/departments/kho/giao-dien/0132-tra-cuu-ton.js"
    },
    {
     "screen": "de-xuat-nhap",
@@ -380,7 +380,7 @@ window.VITOT_SCREENS = {
     "screen": "lich-su",
     "title": "Lịch sử phiếu",
     "route": "/kho/lich-su",
-    "file": "src/departments/kho/giao-dien/0217-lich-su.js"
+    "file": "src/departments/kho/giao-dien/0133-lich-su.js"
    },
    {
     "screen": "cay-van-hanh",
@@ -410,7 +410,7 @@ window.VITOT_SCREENS = {
     "screen": "nhac-viec",
     "title": "Nhắc việc của tôi",
     "route": "/kho/nhac-viec",
-    "file": "src/departments/kho/giao-dien/0213-nhac-viec.js"
+    "file": "src/departments/kho/giao-dien/0129-nhac-viec.js"
    },
    {
     "screen": "quy-trinh-quy-dinh",
@@ -657,7 +657,7 @@ window.VITOT_SCREENS = {
     "screen": "bao-cao-sale",
     "title": "Báo cáo Sale",
     "route": "/giamdoc/bao-cao-sale",
-    "file": "src/departments/admin/giao-dien/0215-bao-cao-sale.js"
+    "file": "src/departments/admin/giao-dien/0131-bao-cao-sale.js"
    },
    {
     "screen": "lich-sale",
@@ -723,7 +723,7 @@ window.VITOT_SCREENS = {
     "screen": "nhac-viec",
     "title": "Nhắc việc",
     "route": "/giamdoc/nhac-viec",
-    "file": "src/departments/admin/giao-dien/0214-nhac-viec.js"
+    "file": "src/departments/admin/giao-dien/0130-nhac-viec.js"
    },
    {
     "screen": "nhan-su",
@@ -778,7 +778,7 @@ window.VITOT_SCREENS = {
     "screen": "tong-quan-kiem-soat",
     "title": "Trang chủ",
     "route": "/ketoan/tong-quan-kiem-soat",
-    "file": "src/departments/ke-toan-noi-bo/giao-dien/0247-tong-quan-kiem-soat.js"
+    "file": "src/departments/ke-toan-noi-bo/giao-dien/0161-tong-quan-kiem-soat.js"
    },
    {
     "screen": "chuc-nang",
@@ -796,13 +796,13 @@ window.VITOT_SCREENS = {
     "screen": "thong-bao",
     "title": "Thông báo",
     "route": "/ketoan/thong-bao",
-    "file": "src/departments/ke-toan-noi-bo/giao-dien/0259-thong-bao.js"
+    "file": "src/departments/ke-toan-noi-bo/giao-dien/0173-thong-bao.js"
    },
    {
     "screen": "tai-khoan",
     "title": "Tài khoản",
     "route": "/ketoan/tai-khoan",
-    "file": "src/departments/ke-toan-noi-bo/giao-dien/0261-tai-khoan.js"
+    "file": "src/departments/ke-toan-noi-bo/giao-dien/0175-tai-khoan.js"
    },
    {
     "screen": "doi-soat-thu-ngan",
@@ -820,13 +820,13 @@ window.VITOT_SCREENS = {
     "screen": "doi-soat-tien-hang-ngay",
     "title": "Đối soát tiền ngày",
     "route": "/ketoan/doi-soat-tien-hang-ngay",
-    "file": "src/departments/ke-toan-noi-bo/giao-dien/0250-doi-soat-tien-hang-ngay.js"
+    "file": "src/departments/ke-toan-noi-bo/giao-dien/0164-doi-soat-tien-hang-ngay.js"
    },
    {
     "screen": "kiem-soat-nhap-xuat-kho",
     "title": "Kiểm soát kho",
     "route": "/ketoan/kiem-soat-nhap-xuat-kho",
-    "file": "src/departments/ke-toan-noi-bo/giao-dien/0251-kiem-soat-nhap-xuat-kho.js"
+    "file": "src/departments/ke-toan-noi-bo/giao-dien/0165-kiem-soat-nhap-xuat-kho.js"
    },
    {
     "screen": "cay-van-hanh",
@@ -844,7 +844,7 @@ window.VITOT_SCREENS = {
     "screen": "quy-trinh-quy-dinh",
     "title": "Quy trình & Quy định",
     "route": "/ketoan/quy-trinh-quy-dinh",
-    "file": "src/departments/ke-toan-noi-bo/giao-dien/0260-quy-trinh-quy-dinh.js"
+    "file": "src/departments/ke-toan-noi-bo/giao-dien/0174-quy-trinh-quy-dinh.js"
    }
   ]
  },
@@ -870,7 +870,7 @@ window.VITOT_SCREENS = {
     "screen": "tong-quan-nhan-su",
     "title": "Trang chủ",
     "route": "/hcns/tong-quan-nhan-su",
-    "file": "src/departments/hcns/giao-dien/0252-tong-quan-nhan-su.js"
+    "file": "src/departments/hcns/giao-dien/0166-tong-quan-nhan-su.js"
    },
    {
     "screen": "chuc-nang",
@@ -888,49 +888,49 @@ window.VITOT_SCREENS = {
     "screen": "thong-bao",
     "title": "Thông báo",
     "route": "/hcns/thong-bao",
-    "file": "src/departments/hcns/giao-dien/0262-thong-bao.js"
+    "file": "src/departments/hcns/giao-dien/0176-thong-bao.js"
    },
    {
     "screen": "tai-khoan",
     "title": "Tài khoản",
     "route": "/hcns/tai-khoan",
-    "file": "src/departments/hcns/giao-dien/0264-tai-khoan.js"
+    "file": "src/departments/hcns/giao-dien/0178-tai-khoan.js"
    },
    {
     "screen": "cham-cong",
     "title": "Chấm công",
     "route": "/hcns/cham-cong",
-    "file": "src/departments/hcns/giao-dien/0254-cham-cong.js"
+    "file": "src/departments/hcns/giao-dien/0168-cham-cong.js"
    },
    {
     "screen": "nghi-phep",
     "title": "Nghỉ phép",
     "route": "/hcns/nghi-phep",
-    "file": "src/departments/hcns/giao-dien/0256-nghi-phep.js"
+    "file": "src/departments/hcns/giao-dien/0170-nghi-phep.js"
    },
    {
     "screen": "nhan-su",
     "title": "Nhân sự",
     "route": "/hcns/nhan-su",
-    "file": "src/departments/hcns/giao-dien/0253-nhan-su.js"
+    "file": "src/departments/hcns/giao-dien/0167-nhan-su.js"
    },
    {
     "screen": "lich-lam-viec",
     "title": "Lịch làm việc",
     "route": "/hcns/lich-lam-viec",
-    "file": "src/departments/hcns/giao-dien/0255-lich-lam-viec.js"
+    "file": "src/departments/hcns/giao-dien/0169-lich-lam-viec.js"
    },
    {
     "screen": "hop-dong",
     "title": "Hợp đồng & hồ sơ",
     "route": "/hcns/hop-dong",
-    "file": "src/departments/hcns/giao-dien/0257-hop-dong.js"
+    "file": "src/departments/hcns/giao-dien/0171-hop-dong.js"
    },
    {
     "screen": "luong",
     "title": "Lương thưởng/phạt",
     "route": "/hcns/luong",
-    "file": "src/departments/hcns/giao-dien/0258-luong.js"
+    "file": "src/departments/hcns/giao-dien/0172-luong.js"
    },
    {
     "screen": "cay-van-hanh",
@@ -948,7 +948,7 @@ window.VITOT_SCREENS = {
     "screen": "quy-trinh-quy-dinh",
     "title": "Quy trình & Quy định",
     "route": "/hcns/quy-trinh-quy-dinh",
-    "file": "src/departments/hcns/giao-dien/0263-quy-trinh-quy-dinh.js"
+    "file": "src/departments/hcns/giao-dien/0177-quy-trinh-quy-dinh.js"
    }
   ]
  },
@@ -988,13 +988,13 @@ window.VITOT_SCREENS = {
     "screen": "thong-bao",
     "title": "Thông báo",
     "route": "/thungan/thong-bao",
-    "file": "src/departments/thu-ngan/giao-dien/0271-thong-bao.js"
+    "file": "src/departments/thu-ngan/giao-dien/0185-thong-bao.js"
    },
    {
     "screen": "tai-khoan",
     "title": "Tài khoản",
     "route": "/thungan/tai-khoan",
-    "file": "src/departments/thu-ngan/giao-dien/0273-tai-khoan.js"
+    "file": "src/departments/thu-ngan/giao-dien/0187-tai-khoan.js"
    },
    {
     "screen": "cod-ship-nop",
@@ -1042,7 +1042,7 @@ window.VITOT_SCREENS = {
     "screen": "quy-trinh-quy-dinh",
     "title": "Quy trình & Quy định",
     "route": "/thungan/quy-trinh-quy-dinh",
-    "file": "src/departments/thu-ngan/giao-dien/0272-quy-trinh-quy-dinh.js"
+    "file": "src/departments/thu-ngan/giao-dien/0186-quy-trinh-quy-dinh.js"
    }
   ]
  },
@@ -1061,7 +1061,7 @@ window.VITOT_SCREENS = {
     "screen": "tong-quan-he-thong",
     "title": "Trang chủ",
     "route": "/quantri/tong-quan-he-thong",
-    "file": "src/departments/quan-tri-toi-uu/giao-dien/0231-tong-quan-he-thong.js"
+    "file": "src/departments/quan-tri-toi-uu/giao-dien/0145-tong-quan-he-thong.js"
    },
    {
     "screen": "chuc-nang",
@@ -1097,13 +1097,13 @@ window.VITOT_SCREENS = {
     "screen": "cai-tien",
     "title": "Cải tiến",
     "route": "/quantri/cai-tien",
-    "file": "src/departments/quan-tri-toi-uu/giao-dien/0235-cai-tien.js"
+    "file": "src/departments/quan-tri-toi-uu/giao-dien/0149-cai-tien.js"
    },
    {
     "screen": "luong-kin-diem-nghen",
     "title": "Luồng kín",
     "route": "/quantri/luong-kin-diem-nghen",
-    "file": "src/departments/quan-tri-toi-uu/giao-dien/0232-luong-kin-diem-nghen.js"
+    "file": "src/departments/quan-tri-toi-uu/giao-dien/0146-luong-kin-diem-nghen.js"
    },
    {
     "screen": "bao-cao-giam-doc",
@@ -1115,7 +1115,7 @@ window.VITOT_SCREENS = {
     "screen": "app-du-lieu-ket-noi",
     "title": "App & kết nối",
     "route": "/quantri/app-du-lieu-ket-noi",
-    "file": "src/departments/quan-tri-toi-uu/giao-dien/0234-app-du-lieu-ket-noi.js"
+    "file": "src/departments/quan-tri-toi-uu/giao-dien/0148-app-du-lieu-ket-noi.js"
    },
    {
     "screen": "cay-van-hanh",
@@ -1155,7 +1155,7 @@ window.VITOT_SCREENS = {
     "screen": "tong-quan-ads",
     "title": "Trang chủ",
     "route": "/mkt/tong-quan-ads",
-    "file": "src/departments/mkt-ads/giao-dien/0236-tong-quan-ads.js"
+    "file": "src/departments/mkt-ads/giao-dien/0150-tong-quan-ads.js"
    },
    {
     "screen": "chuc-nang",
@@ -1197,13 +1197,13 @@ window.VITOT_SCREENS = {
     "screen": "chi-phi-quang-cao",
     "title": "Chi phí quảng cáo",
     "route": "/mkt/chi-phi-quang-cao",
-    "file": "src/departments/mkt-ads/giao-dien/0239-chi-phi-quang-cao.js"
+    "file": "src/departments/mkt-ads/giao-dien/0153-chi-phi-quang-cao.js"
    },
    {
     "screen": "bao-cao-ads",
     "title": "Báo cáo hiệu quả",
     "route": "/mkt/bao-cao-ads",
-    "file": "src/departments/mkt-ads/giao-dien/0240-bao-cao-ads.js"
+    "file": "src/departments/mkt-ads/giao-dien/0154-bao-cao-ads.js"
    },
    {
     "screen": "cay-van-hanh",
@@ -1244,7 +1244,7 @@ window.VITOT_SCREENS = {
     "screen": "tong-quan-shopee",
     "title": "Trang chủ",
     "route": "/shopee/tong-quan-shopee",
-    "file": "src/departments/shopee/giao-dien/0241-tong-quan-shopee.js"
+    "file": "src/departments/shopee/giao-dien/0155-tong-quan-shopee.js"
    },
    {
     "screen": "chuc-nang",
@@ -1280,13 +1280,13 @@ window.VITOT_SCREENS = {
     "screen": "doi-soat-san",
     "title": "Đối soát",
     "route": "/shopee/doi-soat-san",
-    "file": "src/departments/shopee/giao-dien/0245-doi-soat-san.js"
+    "file": "src/departments/shopee/giao-dien/0159-doi-soat-san.js"
    },
    {
     "screen": "ban-giao-kho-san",
     "title": "Bàn giao đối tác",
     "route": "/shopee/ban-giao-kho-san",
-    "file": "src/departments/shopee/giao-dien/0243-ban-giao-kho-san.js"
+    "file": "src/departments/shopee/giao-dien/0157-ban-giao-kho-san.js"
    },
    {
     "screen": "hoan-huy-san",
@@ -1354,13 +1354,13 @@ window.VITOT_SCREENS = {
     "screen": "thong-bao",
     "title": "Thông báo",
     "route": "/ketoan-th/thong-bao",
-    "file": "src/departments/ke-toan-noi-bo/giao-dien/0259-thong-bao.js"
+    "file": "src/departments/ke-toan-noi-bo/giao-dien/0173-thong-bao.js"
    },
    {
     "screen": "tai-khoan",
     "title": "Tài khoản",
     "route": "/ketoan-th/tai-khoan",
-    "file": "src/departments/ke-toan-noi-bo/giao-dien/0261-tai-khoan.js"
+    "file": "src/departments/ke-toan-noi-bo/giao-dien/0175-tai-khoan.js"
    },
    {
     "screen": "doi-soat-thu-ngan",
@@ -1378,19 +1378,19 @@ window.VITOT_SCREENS = {
     "screen": "tong-quan-kiem-soat",
     "title": "Tổng quan kiểm soát",
     "route": "/ketoan-th/tong-quan-kiem-soat",
-    "file": "src/departments/ke-toan-noi-bo/giao-dien/0247-tong-quan-kiem-soat.js"
+    "file": "src/departments/ke-toan-noi-bo/giao-dien/0161-tong-quan-kiem-soat.js"
    },
    {
     "screen": "doi-soat-tien-hang-ngay",
     "title": "Đối soát tiền ngày",
     "route": "/ketoan-th/doi-soat-tien-hang-ngay",
-    "file": "src/departments/ke-toan-noi-bo/giao-dien/0250-doi-soat-tien-hang-ngay.js"
+    "file": "src/departments/ke-toan-noi-bo/giao-dien/0164-doi-soat-tien-hang-ngay.js"
    },
    {
     "screen": "kiem-soat-nhap-xuat-kho",
     "title": "Kiểm soát kho",
     "route": "/ketoan-th/kiem-soat-nhap-xuat-kho",
-    "file": "src/departments/ke-toan-noi-bo/giao-dien/0251-kiem-soat-nhap-xuat-kho.js"
+    "file": "src/departments/ke-toan-noi-bo/giao-dien/0165-kiem-soat-nhap-xuat-kho.js"
    },
    {
     "screen": "cay-van-hanh",
@@ -1408,7 +1408,7 @@ window.VITOT_SCREENS = {
     "screen": "quy-trinh-quy-dinh",
     "title": "Quy trình & Quy định",
     "route": "/ketoan-th/quy-trinh-quy-dinh",
-    "file": "src/departments/ke-toan-noi-bo/giao-dien/0260-quy-trinh-quy-dinh.js"
+    "file": "src/departments/ke-toan-noi-bo/giao-dien/0174-quy-trinh-quy-dinh.js"
    }
   ]
  }

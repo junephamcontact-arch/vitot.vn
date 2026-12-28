@@ -3,8 +3,7 @@
  "chucNang": "src/departments/quan-tri-toi-uu/chuc-nang/",
  "chucNangFiles": [
   ".gitkeep",
-  "0142-quan-tri-toi-uu-he-thong.js",
-  "0228-quan-tri-toi-uu-he-thong.js"
+  "0142-quan-tri-toi-uu-he-thong.js"
  ],
  "customKeys": [
   "qtBottlenecks",
@@ -33,11 +32,6 @@
   "0147-van-de-he-thong.js",
   "0148-app-du-lieu-ket-noi.js",
   "0149-cai-tien.js",
-  "0231-tong-quan-he-thong.js",
-  "0232-luong-kin-diem-nghen.js",
-  "0233-van-de-he-thong.js",
-  "0234-app-du-lieu-ket-noi.js",
-  "0235-cai-tien.js",
   "0373-van-de-he-thong.js",
   "0374-bao-cao-giam-doc.js"
  ],

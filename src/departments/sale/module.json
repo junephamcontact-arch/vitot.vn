@@ -6,8 +6,7 @@
   "0137-thao-tac-sale-kho.js",
   "0139-thao-tac-sale-kho.js",
   "0220-bieu-mau-sale-kho.js",
-  "0221-thao-tac-sale-kho.js",
-  "0223-thao-tac-sale-kho.js"
+  "0221-thao-tac-sale-kho.js"
  ],
  "customKeys": [
   "account",
@@ -59,10 +58,6 @@
   "0127-kpi-cua-toi.js",
   "0128-nhac-viec.js",
   "0134-loi-cua-toi-dinh-nghia.js",
-  "0210-loi-cua-toi.js",
-  "0211-kpi-cua-toi.js",
-  "0212-nhac-viec.js",
-  "0218-loi-cua-toi-dinh-nghia.js",
   "0339-trang-chu.js",
   "0340-trang-chu-dinh-nghia.js"
  ],

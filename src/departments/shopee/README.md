@@ -6,11 +6,11 @@ Checkpoint rollback: v2.221226.120 (commit GitHub hiện hành) +
 `workspace/tai-cau-truc-vitot/pilot-shopee/checkpoint-v120.sha256`.
 
 ## giao-dien/ — 10 file khai báo màn, mỗi màn một file
-- `0155/0241-tong-quan-shopee.js` — Tổng quan, custom `spHome`.
+- `0155/0155-tong-quan-shopee.js` — Tổng quan, custom `spHome`.
 - `0156/0242-don-shopee.js` — Đơn sàn, custom `spOrders`.
-- `0157/0243-ban-giao-kho-san.js` — Bàn giao, custom `spBatches`.
+- `0157/0157-ban-giao-kho-san.js` — Bàn giao, custom `spBatches`.
 - `0158/0244-hoan-huy-san.js` — Hoàn/hủy, custom `spReturns`.
-- `0159/0245-doi-soat-san.js` — Đối soát, custom `spRecon`.
+- `0159/0159-doi-soat-san.js` — Đối soát, custom `spRecon`.
 
 Nội dung file và thứ tự nạp trong `docs/source-manifest.json`
 giữ nguyên byte-for-byte so v120; chỉ đổi thư mục `screens/`

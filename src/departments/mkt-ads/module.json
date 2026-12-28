@@ -3,8 +3,7 @@
  "chucNang": "src/departments/mkt-ads/chuc-nang/",
  "chucNangFiles": [
   ".gitkeep",
-  "0143-mkt-ads.js",
-  "0229-mkt-ads.js"
+  "0143-mkt-ads.js"
  ],
  "customKeys": [
   "mktCampaigns",
@@ -35,11 +34,8 @@
   "0152-lead-ban-giao.js",
   "0153-chi-phi-quang-cao.js",
   "0154-bao-cao-ads.js",
-  "0236-tong-quan-ads.js",
   "0237-chien-dich.js",
-  "0238-lead-ban-giao.js",
-  "0239-chi-phi-quang-cao.js",
-  "0240-bao-cao-ads.js"
+  "0238-lead-ban-giao.js"
  ],
  "governance": {
   "phase3ModuleStandard": "giao-dien/ + chuc-nang/ + README.md + module.json; một module một chủ; không thư mục 14",

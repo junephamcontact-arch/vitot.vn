@@ -11,11 +11,11 @@ Mỗi màn có file định nghĩa riêng trong `src/departments/<bộ-phận>/s
 | `bo-phan-kho` | `src/departments/admin/giao-dien/0019-bo-phan-kho.js` |
 | `bo-phan-giao-hang` | `src/departments/admin/giao-dien/0020-bo-phan-giao-hang.js` |
 | `bo-phan-nhan-su` | `src/departments/admin/giao-dien/0021-bo-phan-nhan-su.js` |
-| `nhac-viec` | `src/departments/admin/giao-dien/0214-nhac-viec.js` |
+| `nhac-viec` | `src/departments/admin/giao-dien/0130-nhac-viec.js` |
 | `nhan-vien-dang-lam` | `src/departments/admin/giao-dien/0023-nhan-vien-dang-lam.js` |
 | `tong-quan-sale` | `src/departments/admin/giao-dien/0024-tong-quan-sale.js` |
 | `ke-hoach-kpi` | `src/departments/admin/giao-dien/0025-ke-hoach-kpi.js` |
-| `bao-cao-sale` | `src/departments/admin/giao-dien/0215-bao-cao-sale.js` |
+| `bao-cao-sale` | `src/departments/admin/giao-dien/0131-bao-cao-sale.js` |
 | `lich-sale` | `src/departments/admin/giao-dien/0027-lich-sale.js` |
 | `giam-sat-cham-cong` | `src/departments/admin/giao-dien/0028-giam-sat-cham-cong.js` |
 | `ca-chuan` | `src/departments/admin/giao-dien/0029-ca-chuan.js` |
@@ -31,7 +31,7 @@ Mỗi màn có file định nghĩa riêng trong `src/departments/<bộ-phận>/s
 | `thong-bao` | `src/departments/admin/giao-dien/0039-thong-bao.js` |
 | `cai-dat` | `src/departments/admin/giao-dien/0040-cai-dat.js` |
 | `quy-trinh-quy-dinh` | `src/departments/admin/giao-dien/0080-quy-trinh-quy-dinh.js` |
-| `du-lieu-ket-noi` | `src/departments/admin/giao-dien/0276-du-lieu-ket-noi.js` |
+| `du-lieu-ket-noi` | `src/departments/admin/giao-dien/0190-du-lieu-ket-noi.js` |
 | `doanh-thu-3-luong` | `src/departments/admin/giao-dien/0291-doanh-thu-3-luong.js` |
 | `doanh-thu-3-luong-tong` | `src/departments/admin/giao-dien/0296-doanh-thu-3-luong-tong.js` |
 | `kiem-soat-ngoai-le` | `src/departments/admin/giao-dien/0302-kiem-soat-ngoai-le.js` |
@@ -49,15 +49,15 @@ Mỗi màn có file định nghĩa riêng trong `src/departments/<bộ-phận>/s
 | `bao-cao-ngay` | `src/departments/sale/giao-dien/0042-bao-cao-ngay.js` |
 | `lich-lam` | `src/departments/sale/giao-dien/0043-lich-lam.js` |
 | `cham-cong` | `src/departments/sale/giao-dien/0044-cham-cong.js` |
-| `kpi-cua-toi` | `src/departments/sale/giao-dien/0211-kpi-cua-toi.js` |
+| `kpi-cua-toi` | `src/departments/sale/giao-dien/0127-kpi-cua-toi.js` |
 | `chuong-trinh` | `src/departments/sale/giao-dien/0046-chuong-trinh.js` |
 | `phieu-can` | `src/departments/sale/giao-dien/0047-phieu-can.js` |
 | `ot` | `src/departments/sale/giao-dien/0048-ot.js` |
-| `nhac-viec` | `src/departments/sale/giao-dien/0212-nhac-viec.js` |
+| `nhac-viec` | `src/departments/sale/giao-dien/0128-nhac-viec.js` |
 | `thong-bao` | `src/departments/sale/giao-dien/0050-thong-bao.js` |
 | `tai-khoan` | `src/departments/sale/giao-dien/0051-tai-khoan.js` |
 | `quy-trinh-quy-dinh` | `src/departments/sale/giao-dien/0081-quy-trinh-quy-dinh.js` |
-| `loi-cua-toi` | `src/departments/sale/giao-dien/0210-loi-cua-toi.js` |
+| `loi-cua-toi` | `src/departments/sale/giao-dien/0126-loi-cua-toi.js` |
 
 ## kho (16 màn)
 
@@ -70,15 +70,15 @@ Mỗi màn có file định nghĩa riêng trong `src/departments/<bộ-phận>/s
 | `kiem-kho` | `src/departments/kho/giao-dien/0056-kiem-kho.js` |
 | `che-bien` | `src/departments/kho/giao-dien/0057-che-bien.js` |
 | `doi-soat` | `src/departments/kho/giao-dien/0058-doi-soat.js` |
-| `tra-cuu-ton` | `src/departments/kho/giao-dien/0216-tra-cuu-ton.js` |
+| `tra-cuu-ton` | `src/departments/kho/giao-dien/0132-tra-cuu-ton.js` |
 | `lich-kho` | `src/departments/kho/giao-dien/0060-lich-kho.js` |
 | `de-xuat-nhap` | `src/departments/kho/giao-dien/0061-de-xuat-nhap.js` |
-| `lich-su` | `src/departments/kho/giao-dien/0217-lich-su.js` |
+| `lich-su` | `src/departments/kho/giao-dien/0133-lich-su.js` |
 | `thong-bao` | `src/departments/kho/giao-dien/0063-thong-bao.js` |
 | `tai-khoan` | `src/departments/kho/giao-dien/0064-tai-khoan.js` |
 | `loi-cua-toi` | `src/departments/kho/giao-dien/0077-loi-cua-toi.js` |
 | `quy-trinh-quy-dinh` | `src/departments/kho/giao-dien/0082-quy-trinh-quy-dinh.js` |
-| `nhac-viec` | `src/departments/kho/giao-dien/0213-nhac-viec.js` |
+| `nhac-viec` | `src/departments/kho/giao-dien/0129-nhac-viec.js` |
 
 ## vandon (9 màn)
 
@@ -110,60 +110,60 @@ Mỗi màn có file định nghĩa riêng trong `src/departments/<bộ-phận>/s
 
 | Màn | File định nghĩa đầu tiên |
 |---|---|
-| `tong-quan-he-thong` | `src/departments/quan-tri-toi-uu/giao-dien/0231-tong-quan-he-thong.js` |
-| `luong-kin-diem-nghen` | `src/departments/quan-tri-toi-uu/giao-dien/0232-luong-kin-diem-nghen.js` |
+| `tong-quan-he-thong` | `src/departments/quan-tri-toi-uu/giao-dien/0145-tong-quan-he-thong.js` |
+| `luong-kin-diem-nghen` | `src/departments/quan-tri-toi-uu/giao-dien/0146-luong-kin-diem-nghen.js` |
 | `van-de-he-thong` | `src/departments/quan-tri-toi-uu/giao-dien/0373-van-de-he-thong.js` |
-| `app-du-lieu-ket-noi` | `src/departments/quan-tri-toi-uu/giao-dien/0234-app-du-lieu-ket-noi.js` |
-| `cai-tien` | `src/departments/quan-tri-toi-uu/giao-dien/0235-cai-tien.js` |
+| `app-du-lieu-ket-noi` | `src/departments/quan-tri-toi-uu/giao-dien/0148-app-du-lieu-ket-noi.js` |
+| `cai-tien` | `src/departments/quan-tri-toi-uu/giao-dien/0149-cai-tien.js` |
 | `bao-cao-giam-doc` | `src/departments/quan-tri-toi-uu/giao-dien/0374-bao-cao-giam-doc.js` |
 
 ## mkt (5 màn)
 
 | Màn | File định nghĩa đầu tiên |
 |---|---|
-| `tong-quan-ads` | `src/departments/mkt-ads/giao-dien/0236-tong-quan-ads.js` |
+| `tong-quan-ads` | `src/departments/mkt-ads/giao-dien/0150-tong-quan-ads.js` |
 | `chien-dich` | `src/departments/mkt-ads/giao-dien/0237-chien-dich.js` |
 | `lead-ban-giao` | `src/departments/mkt-ads/giao-dien/0238-lead-ban-giao.js` |
-| `chi-phi-quang-cao` | `src/departments/mkt-ads/giao-dien/0239-chi-phi-quang-cao.js` |
-| `bao-cao-ads` | `src/departments/mkt-ads/giao-dien/0240-bao-cao-ads.js` |
+| `chi-phi-quang-cao` | `src/departments/mkt-ads/giao-dien/0153-chi-phi-quang-cao.js` |
+| `bao-cao-ads` | `src/departments/mkt-ads/giao-dien/0154-bao-cao-ads.js` |
 
 ## shopee (5 màn)
 
 | Màn | File định nghĩa đầu tiên |
 |---|---|
-| `tong-quan-shopee` | `src/departments/shopee/giao-dien/0241-tong-quan-shopee.js` |
+| `tong-quan-shopee` | `src/departments/shopee/giao-dien/0155-tong-quan-shopee.js` |
 | `don-shopee` | `src/departments/shopee/giao-dien/0242-don-shopee.js` |
-| `ban-giao-kho-san` | `src/departments/shopee/giao-dien/0243-ban-giao-kho-san.js` |
+| `ban-giao-kho-san` | `src/departments/shopee/giao-dien/0157-ban-giao-kho-san.js` |
 | `hoan-huy-san` | `src/departments/shopee/giao-dien/0244-hoan-huy-san.js` |
-| `doi-soat-san` | `src/departments/shopee/giao-dien/0245-doi-soat-san.js` |
+| `doi-soat-san` | `src/departments/shopee/giao-dien/0159-doi-soat-san.js` |
 
 ## ketoan (8 màn)
 
 | Màn | File định nghĩa đầu tiên |
 |---|---|
-| `tong-quan-kiem-soat` | `src/departments/ke-toan-noi-bo/giao-dien/0247-tong-quan-kiem-soat.js` |
+| `tong-quan-kiem-soat` | `src/departments/ke-toan-noi-bo/giao-dien/0161-tong-quan-kiem-soat.js` |
 | `doi-soat-thu-ngan` | `src/departments/ke-toan-noi-bo/giao-dien/0248-doi-soat-thu-ngan.js` |
 | `tra-phi-ship-nha` | `src/departments/ke-toan-noi-bo/giao-dien/0249-tra-phi-ship-nha.js` |
-| `doi-soat-tien-hang-ngay` | `src/departments/ke-toan-noi-bo/giao-dien/0250-doi-soat-tien-hang-ngay.js` |
-| `kiem-soat-nhap-xuat-kho` | `src/departments/ke-toan-noi-bo/giao-dien/0251-kiem-soat-nhap-xuat-kho.js` |
-| `thong-bao` | `src/departments/ke-toan-noi-bo/giao-dien/0259-thong-bao.js` |
-| `quy-trinh-quy-dinh` | `src/departments/ke-toan-noi-bo/giao-dien/0260-quy-trinh-quy-dinh.js` |
-| `tai-khoan` | `src/departments/ke-toan-noi-bo/giao-dien/0261-tai-khoan.js` |
+| `doi-soat-tien-hang-ngay` | `src/departments/ke-toan-noi-bo/giao-dien/0164-doi-soat-tien-hang-ngay.js` |
+| `kiem-soat-nhap-xuat-kho` | `src/departments/ke-toan-noi-bo/giao-dien/0165-kiem-soat-nhap-xuat-kho.js` |
+| `thong-bao` | `src/departments/ke-toan-noi-bo/giao-dien/0173-thong-bao.js` |
+| `quy-trinh-quy-dinh` | `src/departments/ke-toan-noi-bo/giao-dien/0174-quy-trinh-quy-dinh.js` |
+| `tai-khoan` | `src/departments/ke-toan-noi-bo/giao-dien/0175-tai-khoan.js` |
 
 ## hcns (10 màn)
 
 | Màn | File định nghĩa đầu tiên |
 |---|---|
-| `tong-quan-nhan-su` | `src/departments/hcns/giao-dien/0252-tong-quan-nhan-su.js` |
-| `nhan-su` | `src/departments/hcns/giao-dien/0253-nhan-su.js` |
-| `cham-cong` | `src/departments/hcns/giao-dien/0254-cham-cong.js` |
-| `lich-lam-viec` | `src/departments/hcns/giao-dien/0255-lich-lam-viec.js` |
-| `nghi-phep` | `src/departments/hcns/giao-dien/0256-nghi-phep.js` |
-| `hop-dong` | `src/departments/hcns/giao-dien/0257-hop-dong.js` |
-| `luong` | `src/departments/hcns/giao-dien/0258-luong.js` |
-| `thong-bao` | `src/departments/hcns/giao-dien/0262-thong-bao.js` |
-| `quy-trinh-quy-dinh` | `src/departments/hcns/giao-dien/0263-quy-trinh-quy-dinh.js` |
-| `tai-khoan` | `src/departments/hcns/giao-dien/0264-tai-khoan.js` |
+| `tong-quan-nhan-su` | `src/departments/hcns/giao-dien/0166-tong-quan-nhan-su.js` |
+| `nhan-su` | `src/departments/hcns/giao-dien/0167-nhan-su.js` |
+| `cham-cong` | `src/departments/hcns/giao-dien/0168-cham-cong.js` |
+| `lich-lam-viec` | `src/departments/hcns/giao-dien/0169-lich-lam-viec.js` |
+| `nghi-phep` | `src/departments/hcns/giao-dien/0170-nghi-phep.js` |
+| `hop-dong` | `src/departments/hcns/giao-dien/0171-hop-dong.js` |
+| `luong` | `src/departments/hcns/giao-dien/0172-luong.js` |
+| `thong-bao` | `src/departments/hcns/giao-dien/0176-thong-bao.js` |
+| `quy-trinh-quy-dinh` | `src/departments/hcns/giao-dien/0177-quy-trinh-quy-dinh.js` |
+| `tai-khoan` | `src/departments/hcns/giao-dien/0178-tai-khoan.js` |
 
 ## thungan (9 màn)
 
@@ -175,9 +175,9 @@ Mỗi màn có file định nghĩa riêng trong `src/departments/<bộ-phận>/s
 | `doi-soat-cuoi-ngay` | `src/departments/thu-ngan/giao-dien/0268-doi-soat-cuoi-ngay.js` |
 | `phi-ship-quay` | `src/departments/thu-ngan/giao-dien/0269-phi-ship-quay.js` |
 | `bao-cao-ca` | `src/departments/thu-ngan/giao-dien/0270-bao-cao-ca.js` |
-| `thong-bao` | `src/departments/thu-ngan/giao-dien/0271-thong-bao.js` |
-| `quy-trinh-quy-dinh` | `src/departments/thu-ngan/giao-dien/0272-quy-trinh-quy-dinh.js` |
-| `tai-khoan` | `src/departments/thu-ngan/giao-dien/0273-tai-khoan.js` |
+| `thong-bao` | `src/departments/thu-ngan/giao-dien/0185-thong-bao.js` |
+| `quy-trinh-quy-dinh` | `src/departments/thu-ngan/giao-dien/0186-quy-trinh-quy-dinh.js` |
+| `tai-khoan` | `src/departments/thu-ngan/giao-dien/0187-tai-khoan.js` |
 
 ## Màn sinh lúc chạy
 

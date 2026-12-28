@@ -2319,16 +2319,6 @@
       "bytes": 18228
     },
     {
-      "order": 198,
-      "file": "src/departments/kho/giao-dien/0198-trang-chu-du-lieu-dong.js",
-      "kind": "screen-dynamic",
-      "dept": "kho",
-      "screen": "trang-chu",
-      "section": null,
-      "originalStartLine": 14699,
-      "bytes": 2752
-    },
-    {
       "order": 199,
       "file": "src/departments/shopee/chuc-nang/0199-shopee.js",
       "kind": "custom-screen",
@@ -2337,206 +2327,6 @@
       "section": "SHOPEE",
       "originalStartLine": 14724,
       "bytes": 15648
-    },
-    {
-      "order": 200,
-      "file": "src/departments/kho/giao-dien/0200-kiem-kho-du-lieu-dong.js",
-      "kind": "screen-dynamic",
-      "dept": "kho",
-      "screen": "kiem-kho",
-      "section": null,
-      "originalStartLine": 14940,
-      "bytes": 1324
-    },
-    {
-      "order": 201,
-      "file": "src/departments/shopee/chuc-nang/0201-shopee.js",
-      "kind": "logic",
-      "dept": null,
-      "screen": null,
-      "section": "SHOPEE",
-      "originalStartLine": 14955,
-      "bytes": 91
-    },
-    {
-      "order": 202,
-      "file": "src/departments/kho/giao-dien/0202-che-bien-du-lieu-dong.js",
-      "kind": "screen-dynamic",
-      "dept": "kho",
-      "screen": "che-bien",
-      "section": null,
-      "originalStartLine": 14956,
-      "bytes": 1464
-    },
-    {
-      "order": 203,
-      "file": "src/departments/kho/giao-dien/0203-de-xuat-nhap-du-lieu-dong.js",
-      "kind": "screen-dynamic",
-      "dept": "kho",
-      "screen": "de-xuat-nhap",
-      "section": null,
-      "originalStartLine": 14974,
-      "bytes": 1092
-    },
-    {
-      "order": 204,
-      "file": "src/departments/admin/giao-dien/0204-de-xuat-nhap-du-lieu-dong.js",
-      "kind": "screen-dynamic",
-      "dept": "admin",
-      "screen": "de-xuat-nhap",
-      "section": null,
-      "originalStartLine": 14985,
-      "bytes": 998
-    },
-    {
-      "order": 205,
-      "file": "src/departments/kho/giao-dien/0205-tra-cuu-ton-du-lieu-dong.js",
-      "kind": "screen-dynamic",
-      "dept": "kho",
-      "screen": "tra-cuu-ton",
-      "section": null,
-      "originalStartLine": 15001,
-      "bytes": 976
-    },
-    {
-      "order": 206,
-      "file": "src/departments/kho/giao-dien/0206-lich-kho-du-lieu-dong.js",
-      "kind": "screen-dynamic",
-      "dept": "kho",
-      "screen": "lich-kho",
-      "section": null,
-      "originalStartLine": 15016,
-      "bytes": 875
-    },
-    {
-      "order": 207,
-      "file": "src/departments/kho/giao-dien/0207-lich-su-du-lieu-dong.js",
-      "kind": "screen-dynamic",
-      "dept": "kho",
-      "screen": "lich-su",
-      "section": null,
-      "originalStartLine": 15029,
-      "bytes": 2843
-    },
-    {
-      "order": 208,
-      "file": "src/departments/shopee/chuc-nang/0208-shopee.js",
-      "kind": "custom-screen",
-      "dept": null,
-      "screen": null,
-      "section": "SHOPEE",
-      "originalStartLine": 15069,
-      "bytes": 2034
-    },
-    {
-      "order": 209,
-      "file": "src/components/custom-screens/0209-man-moi-dinh-nghia-lai.js",
-      "kind": "custom-screen",
-      "dept": null,
-      "screen": null,
-      "section": "Màn mới / định nghĩa lại",
-      "originalStartLine": 15097,
-      "bytes": 8852
-    },
-    {
-      "order": 210,
-      "file": "src/departments/sale/giao-dien/0210-loi-cua-toi.js",
-      "kind": "screen",
-      "dept": "sale",
-      "screen": "loi-cua-toi",
-      "section": null,
-      "originalStartLine": 15192,
-      "bytes": 126
-    },
-    {
-      "order": 211,
-      "file": "src/departments/sale/giao-dien/0211-kpi-cua-toi.js",
-      "kind": "screen",
-      "dept": "sale",
-      "screen": "kpi-cua-toi",
-      "section": null,
-      "originalStartLine": 15193,
-      "bytes": 144
-    },
-    {
-      "order": 212,
-      "file": "src/departments/sale/giao-dien/0212-nhac-viec.js",
-      "kind": "screen",
-      "dept": "sale",
-      "screen": "nhac-viec",
-      "section": null,
-      "originalStartLine": 15194,
-      "bytes": 282
-    },
-    {
-      "order": 213,
-      "file": "src/departments/kho/giao-dien/0213-nhac-viec.js",
-      "kind": "screen",
-      "dept": "kho",
-      "screen": "nhac-viec",
-      "section": null,
-      "originalStartLine": 15197,
-      "bytes": 281
-    },
-    {
-      "order": 214,
-      "file": "src/departments/admin/giao-dien/0214-nhac-viec.js",
-      "kind": "screen",
-      "dept": "admin",
-      "screen": "nhac-viec",
-      "section": null,
-      "originalStartLine": 15200,
-      "bytes": 271
-    },
-    {
-      "order": 215,
-      "file": "src/departments/admin/giao-dien/0215-bao-cao-sale.js",
-      "kind": "screen",
-      "dept": "admin",
-      "screen": "bao-cao-sale",
-      "section": null,
-      "originalStartLine": 15204,
-      "bytes": 181
-    },
-    {
-      "order": 216,
-      "file": "src/departments/kho/giao-dien/0216-tra-cuu-ton.js",
-      "kind": "screen",
-      "dept": "kho",
-      "screen": "tra-cuu-ton",
-      "section": null,
-      "originalStartLine": 15205,
-      "bytes": 300
-    },
-    {
-      "order": 217,
-      "file": "src/departments/kho/giao-dien/0217-lich-su.js",
-      "kind": "screen",
-      "dept": "kho",
-      "screen": "lich-su",
-      "section": null,
-      "originalStartLine": 15207,
-      "bytes": 346
-    },
-    {
-      "order": 218,
-      "file": "src/departments/sale/giao-dien/0218-loi-cua-toi-dinh-nghia.js",
-      "kind": "screen-definition",
-      "dept": "sale",
-      "screen": "loi-cua-toi",
-      "section": null,
-      "originalStartLine": 15209,
-      "bytes": 56
-    },
-    {
-      "order": 219,
-      "file": "src/departments/kho/giao-dien/0219-nhac-viec-dinh-nghia.js",
-      "kind": "screen-definition",
-      "dept": "kho",
-      "screen": "nhac-viec",
-      "section": null,
-      "originalStartLine": 15210,
-      "bytes": 576
     },
     {
       "order": 220,
@@ -2567,16 +2357,6 @@
       "section": null,
       "originalStartLine": 16329,
       "bytes": 794
-    },
-    {
-      "order": 223,
-      "file": "src/departments/sale/chuc-nang/0223-thao-tac-sale-kho.js",
-      "kind": "logic",
-      "dept": null,
-      "screen": null,
-      "section": "Thao tác Sale / Kho",
-      "originalStartLine": 16346,
-      "bytes": 2628
     },
     {
       "order": 224,
@@ -2619,96 +2399,6 @@
       "bytes": 62262
     },
     {
-      "order": 228,
-      "file": "src/departments/quan-tri-toi-uu/chuc-nang/0228-quan-tri-toi-uu-he-thong.js",
-      "kind": "logic",
-      "dept": null,
-      "screen": null,
-      "section": "QUẢN TRỊ & TỐI ƯU HỆ THỐNG",
-      "originalStartLine": 19448,
-      "bytes": 17833
-    },
-    {
-      "order": 229,
-      "file": "src/departments/mkt-ads/chuc-nang/0229-mkt-ads.js",
-      "kind": "custom-screen",
-      "dept": null,
-      "screen": null,
-      "section": "MKT ADS",
-      "originalStartLine": 19634,
-      "bytes": 14856
-    },
-    {
-      "order": 230,
-      "file": "src/departments/shopee/chuc-nang/0230-shopee.js",
-      "kind": "custom-screen",
-      "dept": null,
-      "screen": null,
-      "section": "SHOPEE",
-      "originalStartLine": 19876,
-      "bytes": 18753
-    },
-    {
-      "order": 231,
-      "file": "src/departments/quan-tri-toi-uu/giao-dien/0231-tong-quan-he-thong.js",
-      "kind": "screen",
-      "dept": "quantri",
-      "screen": "tong-quan-he-thong",
-      "section": null,
-      "originalStartLine": 20151,
-      "bytes": 212
-    },
-    {
-      "order": 232,
-      "file": "src/departments/quan-tri-toi-uu/giao-dien/0232-luong-kin-diem-nghen.js",
-      "kind": "screen",
-      "dept": "quantri",
-      "screen": "luong-kin-diem-nghen",
-      "section": null,
-      "originalStartLine": 20152,
-      "bytes": 176
-    },
-    {
-      "order": 233,
-      "file": "src/departments/quan-tri-toi-uu/giao-dien/0233-van-de-he-thong.js",
-      "kind": "screen",
-      "dept": "quantri",
-      "screen": "van-de-he-thong",
-      "section": null,
-      "originalStartLine": 20153,
-      "bytes": 173
-    },
-    {
-      "order": 234,
-      "file": "src/departments/quan-tri-toi-uu/giao-dien/0234-app-du-lieu-ket-noi.js",
-      "kind": "screen",
-      "dept": "quantri",
-      "screen": "app-du-lieu-ket-noi",
-      "section": null,
-      "originalStartLine": 20154,
-      "bytes": 165
-    },
-    {
-      "order": 235,
-      "file": "src/departments/quan-tri-toi-uu/giao-dien/0235-cai-tien.js",
-      "kind": "screen",
-      "dept": "quantri",
-      "screen": "cai-tien",
-      "section": null,
-      "originalStartLine": 20155,
-      "bytes": 138
-    },
-    {
-      "order": 236,
-      "file": "src/departments/mkt-ads/giao-dien/0236-tong-quan-ads.js",
-      "kind": "screen",
-      "dept": "mkt",
-      "screen": "tong-quan-ads",
-      "section": null,
-      "originalStartLine": 20156,
-      "bytes": 170
-    },
-    {
       "order": 237,
       "file": "src/departments/mkt-ads/giao-dien/0237-chien-dich.js",
       "kind": "screen",
@@ -2729,36 +2419,6 @@
       "bytes": 154
     },
     {
-      "order": 239,
-      "file": "src/departments/mkt-ads/giao-dien/0239-chi-phi-quang-cao.js",
-      "kind": "screen",
-      "dept": "mkt",
-      "screen": "chi-phi-quang-cao",
-      "section": null,
-      "originalStartLine": 20159,
-      "bytes": 143
-    },
-    {
-      "order": 240,
-      "file": "src/departments/mkt-ads/giao-dien/0240-bao-cao-ads.js",
-      "kind": "screen",
-      "dept": "mkt",
-      "screen": "bao-cao-ads",
-      "section": null,
-      "originalStartLine": 20160,
-      "bytes": 153
-    },
-    {
-      "order": 241,
-      "file": "src/departments/shopee/giao-dien/0241-tong-quan-shopee.js",
-      "kind": "screen",
-      "dept": "shopee",
-      "screen": "tong-quan-shopee",
-      "section": null,
-      "originalStartLine": 20161,
-      "bytes": 171
-    },
-    {
       "order": 242,
       "file": "src/departments/shopee/giao-dien/0242-don-shopee.js",
       "kind": "screen",
@@ -2769,16 +2429,6 @@
       "bytes": 159
     },
     {
-      "order": 243,
-      "file": "src/departments/shopee/giao-dien/0243-ban-giao-kho-san.js",
-      "kind": "screen",
-      "dept": "shopee",
-      "screen": "ban-giao-kho-san",
-      "section": null,
-      "originalStartLine": 20163,
-      "bytes": 142
-    },
-    {
       "order": 244,
       "file": "src/departments/shopee/giao-dien/0244-hoan-huy-san.js",
       "kind": "screen",
@@ -2787,36 +2437,6 @@
       "section": null,
       "originalStartLine": 20164,
       "bytes": 145
-    },
-    {
-      "order": 245,
-      "file": "src/departments/shopee/giao-dien/0245-doi-soat-san.js",
-      "kind": "screen",
-      "dept": "shopee",
-      "screen": "doi-soat-san",
-      "section": null,
-      "originalStartLine": 20165,
-      "bytes": 159
-    },
-    {
-      "order": 246,
-      "file": "src/departments/shopee/chuc-nang/0246-shopee.js",
-      "kind": "layer",
-      "dept": null,
-      "screen": null,
-      "section": "SHOPEE",
-      "originalStartLine": 20166,
-      "bytes": 34468
-    },
-    {
-      "order": 247,
-      "file": "src/departments/ke-toan-noi-bo/giao-dien/0247-tong-quan-kiem-soat.js",
-      "kind": "screen",
-      "dept": "ketoan",
-      "screen": "tong-quan-kiem-soat",
-      "section": null,
-      "originalStartLine": 20522,
-      "bytes": 187
     },
     {
       "order": 248,
@@ -2837,156 +2457,6 @@
       "section": null,
       "originalStartLine": 20525,
       "bytes": 166
-    },
-    {
-      "order": 250,
-      "file": "src/departments/ke-toan-noi-bo/giao-dien/0250-doi-soat-tien-hang-ngay.js",
-      "kind": "screen",
-      "dept": "ketoan",
-      "screen": "doi-soat-tien-hang-ngay",
-      "section": null,
-      "originalStartLine": 20526,
-      "bytes": 219
-    },
-    {
-      "order": 251,
-      "file": "src/departments/ke-toan-noi-bo/giao-dien/0251-kiem-soat-nhap-xuat-kho.js",
-      "kind": "screen",
-      "dept": "ketoan",
-      "screen": "kiem-soat-nhap-xuat-kho",
-      "section": null,
-      "originalStartLine": 20528,
-      "bytes": 163
-    },
-    {
-      "order": 252,
-      "file": "src/departments/hcns/giao-dien/0252-tong-quan-nhan-su.js",
-      "kind": "screen",
-      "dept": "hcns",
-      "screen": "tong-quan-nhan-su",
-      "section": null,
-      "originalStartLine": 20529,
-      "bytes": 148
-    },
-    {
-      "order": 253,
-      "file": "src/departments/hcns/giao-dien/0253-nhan-su.js",
-      "kind": "screen",
-      "dept": "hcns",
-      "screen": "nhan-su",
-      "section": null,
-      "originalStartLine": 20530,
-      "bytes": 218
-    },
-    {
-      "order": 254,
-      "file": "src/departments/hcns/giao-dien/0254-cham-cong.js",
-      "kind": "screen",
-      "dept": "hcns",
-      "screen": "cham-cong",
-      "section": null,
-      "originalStartLine": 20532,
-      "bytes": 175
-    },
-    {
-      "order": 255,
-      "file": "src/departments/hcns/giao-dien/0255-lich-lam-viec.js",
-      "kind": "screen",
-      "dept": "hcns",
-      "screen": "lich-lam-viec",
-      "section": null,
-      "originalStartLine": 20533,
-      "bytes": 134
-    },
-    {
-      "order": 256,
-      "file": "src/departments/hcns/giao-dien/0256-nghi-phep.js",
-      "kind": "screen",
-      "dept": "hcns",
-      "screen": "nghi-phep",
-      "section": null,
-      "originalStartLine": 20534,
-      "bytes": 125
-    },
-    {
-      "order": 257,
-      "file": "src/departments/hcns/giao-dien/0257-hop-dong.js",
-      "kind": "screen",
-      "dept": "hcns",
-      "screen": "hop-dong",
-      "section": null,
-      "originalStartLine": 20535,
-      "bytes": 125
-    },
-    {
-      "order": 258,
-      "file": "src/departments/hcns/giao-dien/0258-luong.js",
-      "kind": "screen",
-      "dept": "hcns",
-      "screen": "luong",
-      "section": null,
-      "originalStartLine": 20536,
-      "bytes": 233
-    },
-    {
-      "order": 259,
-      "file": "src/departments/ke-toan-noi-bo/giao-dien/0259-thong-bao.js",
-      "kind": "screen",
-      "dept": "ketoan",
-      "screen": "thong-bao",
-      "section": null,
-      "originalStartLine": 20538,
-      "bytes": 100
-    },
-    {
-      "order": 260,
-      "file": "src/departments/ke-toan-noi-bo/giao-dien/0260-quy-trinh-quy-dinh.js",
-      "kind": "screen",
-      "dept": "ketoan",
-      "screen": "quy-trinh-quy-dinh",
-      "section": null,
-      "originalStartLine": 20539,
-      "bytes": 136
-    },
-    {
-      "order": 261,
-      "file": "src/departments/ke-toan-noi-bo/giao-dien/0261-tai-khoan.js",
-      "kind": "screen",
-      "dept": "ketoan",
-      "screen": "tai-khoan",
-      "section": null,
-      "originalStartLine": 20540,
-      "bytes": 100
-    },
-    {
-      "order": 262,
-      "file": "src/departments/hcns/giao-dien/0262-thong-bao.js",
-      "kind": "screen",
-      "dept": "hcns",
-      "screen": "thong-bao",
-      "section": null,
-      "originalStartLine": 20541,
-      "bytes": 92
-    },
-    {
-      "order": 263,
-      "file": "src/departments/hcns/giao-dien/0263-quy-trinh-quy-dinh.js",
-      "kind": "screen",
-      "dept": "hcns",
-      "screen": "quy-trinh-quy-dinh",
-      "section": null,
-      "originalStartLine": 20542,
-      "bytes": 128
-    },
-    {
-      "order": 264,
-      "file": "src/departments/hcns/giao-dien/0264-tai-khoan.js",
-      "kind": "screen",
-      "dept": "hcns",
-      "screen": "tai-khoan",
-      "section": null,
-      "originalStartLine": 20543,
-      "bytes": 98
     },
     {
       "order": 265,
@@ -3049,36 +2519,6 @@
       "bytes": 217
     },
     {
-      "order": 271,
-      "file": "src/departments/thu-ngan/giao-dien/0271-thong-bao.js",
-      "kind": "screen",
-      "dept": "thungan",
-      "screen": "thong-bao",
-      "section": null,
-      "originalStartLine": 20552,
-      "bytes": 100
-    },
-    {
-      "order": 272,
-      "file": "src/departments/thu-ngan/giao-dien/0272-quy-trinh-quy-dinh.js",
-      "kind": "screen",
-      "dept": "thungan",
-      "screen": "quy-trinh-quy-dinh",
-      "section": null,
-      "originalStartLine": 20553,
-      "bytes": 136
-    },
-    {
-      "order": 273,
-      "file": "src/departments/thu-ngan/giao-dien/0273-tai-khoan.js",
-      "kind": "screen",
-      "dept": "thungan",
-      "screen": "tai-khoan",
-      "section": null,
-      "originalStartLine": 20554,
-      "bytes": 148
-    },
-    {
       "order": 274,
       "file": "src/departments/shopee/chuc-nang/0274-shopee.js",
       "kind": "logic",
@@ -3087,46 +2527,6 @@
       "section": "SHOPEE",
       "originalStartLine": 20557,
       "bytes": 36786
-    },
-    {
-      "order": 275,
-      "file": "src/app/layers/0275-lop-cap-nhat.js",
-      "kind": "layer",
-      "dept": null,
-      "screen": null,
-      "section": null,
-      "originalStartLine": 21243,
-      "bytes": 260
-    },
-    {
-      "order": 276,
-      "file": "src/departments/admin/giao-dien/0276-du-lieu-ket-noi.js",
-      "kind": "screen",
-      "dept": "admin",
-      "screen": "du-lieu-ket-noi",
-      "section": null,
-      "originalStartLine": 21248,
-      "bytes": 182
-    },
-    {
-      "order": 277,
-      "file": "src/departments/admin/giao-dien/0277-du-lieu-ket-noi-dinh-nghia.js",
-      "kind": "screen-definition",
-      "dept": "admin",
-      "screen": "du-lieu-ket-noi",
-      "section": null,
-      "originalStartLine": 21249,
-      "bytes": 60
-    },
-    {
-      "order": 278,
-      "file": "src/departments/giam-doc/giao-dien/0278-du-lieu-ket-noi-dinh-nghia.js",
-      "kind": "screen-definition",
-      "dept": "giamdoc",
-      "screen": "du-lieu-ket-noi",
-      "section": null,
-      "originalStartLine": 21250,
-      "bytes": 62
     },
     {
       "order": 279,
@@ -3139,16 +2539,6 @@
       "bytes": 35196
     },
     {
-      "order": 280,
-      "file": "src/departments/shopee/chuc-nang/0280-shopee.js",
-      "kind": "events",
-      "dept": null,
-      "screen": null,
-      "section": "SHOPEE",
-      "originalStartLine": 21813,
-      "bytes": 182022
-    },
-    {
       "order": 281,
       "file": "src/departments/shopee/chuc-nang/0281-shopee.js",
       "kind": "logic",
@@ -3157,16 +2547,6 @@
       "section": "SHOPEE",
       "originalStartLine": 21974,
       "bytes": 27528
-    },
-    {
-      "order": 282,
-      "file": "src/app/layers/0282-lop-cap-nhat.js",
-      "kind": "layer",
-      "dept": null,
-      "screen": null,
-      "section": null,
-      "originalStartLine": 22419,
-      "bytes": 562
     },
     {
       "order": 283,
@@ -3327,16 +2707,6 @@
       "section": null,
       "originalStartLine": 27524,
       "bytes": 64
-    },
-    {
-      "order": 299,
-      "file": "src/departments/admin/giao-dien/0299-doanh-thu-3-luong-dinh-nghia.js",
-      "kind": "screen-definition",
-      "dept": "admin",
-      "screen": "doanh-thu-3-luong",
-      "section": null,
-      "originalStartLine": 27525,
-      "bytes": 57
     },
     {
       "order": 300,
@@ -3559,16 +2929,6 @@
       "bytes": 48
     },
     {
-      "order": 322,
-      "file": "src/departments/giam-doc/giao-dien/0322-van-don-giam-sat-dinh-nghia.js",
-      "kind": "screen-definition",
-      "dept": "giamdoc",
-      "screen": "van-don-giam-sat",
-      "section": null,
-      "originalStartLine": 27779,
-      "bytes": 50
-    },
-    {
       "order": 323,
       "file": "src/departments/admin/giao-dien/0323-nhan-su-dinh-nghia.js",
       "kind": "screen-definition",
@@ -3597,16 +2957,6 @@
       "section": null,
       "originalStartLine": 27782,
       "bytes": 52
-    },
-    {
-      "order": 326,
-      "file": "src/departments/giam-doc/giao-dien/0326-lich-lam-viec-dinh-nghia.js",
-      "kind": "screen-definition",
-      "dept": "giamdoc",
-      "screen": "lich-lam-viec",
-      "section": null,
-      "originalStartLine": 27783,
-      "bytes": 54
     },
     {
       "order": 327,
@@ -4897,86 +4247,86 @@
     {
       "dept": "sale",
       "screen": "loi-cua-toi",
-      "file": "src/departments/sale/giao-dien/0210-loi-cua-toi.js",
-      "order": 210
+      "file": "src/departments/sale/giao-dien/0126-loi-cua-toi.js",
+      "order": 126
     },
     {
       "dept": "sale",
       "screen": "kpi-cua-toi",
-      "file": "src/departments/sale/giao-dien/0211-kpi-cua-toi.js",
-      "order": 211
+      "file": "src/departments/sale/giao-dien/0127-kpi-cua-toi.js",
+      "order": 127
     },
     {
       "dept": "sale",
       "screen": "nhac-viec",
-      "file": "src/departments/sale/giao-dien/0212-nhac-viec.js",
-      "order": 212
+      "file": "src/departments/sale/giao-dien/0128-nhac-viec.js",
+      "order": 128
     },
     {
       "dept": "kho",
       "screen": "nhac-viec",
-      "file": "src/departments/kho/giao-dien/0213-nhac-viec.js",
-      "order": 213
+      "file": "src/departments/kho/giao-dien/0129-nhac-viec.js",
+      "order": 129
     },
     {
       "dept": "admin",
       "screen": "nhac-viec",
-      "file": "src/departments/admin/giao-dien/0214-nhac-viec.js",
-      "order": 214
+      "file": "src/departments/admin/giao-dien/0130-nhac-viec.js",
+      "order": 130
     },
     {
       "dept": "admin",
       "screen": "bao-cao-sale",
-      "file": "src/departments/admin/giao-dien/0215-bao-cao-sale.js",
-      "order": 215
+      "file": "src/departments/admin/giao-dien/0131-bao-cao-sale.js",
+      "order": 131
     },
     {
       "dept": "kho",
       "screen": "tra-cuu-ton",
-      "file": "src/departments/kho/giao-dien/0216-tra-cuu-ton.js",
-      "order": 216
+      "file": "src/departments/kho/giao-dien/0132-tra-cuu-ton.js",
+      "order": 132
     },
     {
       "dept": "kho",
       "screen": "lich-su",
-      "file": "src/departments/kho/giao-dien/0217-lich-su.js",
-      "order": 217
+      "file": "src/departments/kho/giao-dien/0133-lich-su.js",
+      "order": 133
     },
     {
       "dept": "quantri",
       "screen": "tong-quan-he-thong",
-      "file": "src/departments/quan-tri-toi-uu/giao-dien/0231-tong-quan-he-thong.js",
-      "order": 231
+      "file": "src/departments/quan-tri-toi-uu/giao-dien/0145-tong-quan-he-thong.js",
+      "order": 145
     },
     {
       "dept": "quantri",
       "screen": "luong-kin-diem-nghen",
-      "file": "src/departments/quan-tri-toi-uu/giao-dien/0232-luong-kin-diem-nghen.js",
-      "order": 232
+      "file": "src/departments/quan-tri-toi-uu/giao-dien/0146-luong-kin-diem-nghen.js",
+      "order": 146
     },
     {
       "dept": "quantri",
       "screen": "van-de-he-thong",
-      "file": "src/departments/quan-tri-toi-uu/giao-dien/0233-van-de-he-thong.js",
-      "order": 233
+      "file": "src/departments/quan-tri-toi-uu/giao-dien/0147-van-de-he-thong.js",
+      "order": 147
     },
     {
       "dept": "quantri",
       "screen": "app-du-lieu-ket-noi",
-      "file": "src/departments/quan-tri-toi-uu/giao-dien/0234-app-du-lieu-ket-noi.js",
-      "order": 234
+      "file": "src/departments/quan-tri-toi-uu/giao-dien/0148-app-du-lieu-ket-noi.js",
+      "order": 148
     },
     {
       "dept": "quantri",
       "screen": "cai-tien",
-      "file": "src/departments/quan-tri-toi-uu/giao-dien/0235-cai-tien.js",
-      "order": 235
+      "file": "src/departments/quan-tri-toi-uu/giao-dien/0149-cai-tien.js",
+      "order": 149
     },
     {
       "dept": "mkt",
       "screen": "tong-quan-ads",
-      "file": "src/departments/mkt-ads/giao-dien/0236-tong-quan-ads.js",
-      "order": 236
+      "file": "src/departments/mkt-ads/giao-dien/0150-tong-quan-ads.js",
+      "order": 150
     },
     {
       "dept": "mkt",
@@ -4993,20 +4343,20 @@
     {
       "dept": "mkt",
       "screen": "chi-phi-quang-cao",
-      "file": "src/departments/mkt-ads/giao-dien/0239-chi-phi-quang-cao.js",
-      "order": 239
+      "file": "src/departments/mkt-ads/giao-dien/0153-chi-phi-quang-cao.js",
+      "order": 153
     },
     {
       "dept": "mkt",
       "screen": "bao-cao-ads",
-      "file": "src/departments/mkt-ads/giao-dien/0240-bao-cao-ads.js",
-      "order": 240
+      "file": "src/departments/mkt-ads/giao-dien/0154-bao-cao-ads.js",
+      "order": 154
     },
     {
       "dept": "shopee",
       "screen": "tong-quan-shopee",
-      "file": "src/departments/shopee/giao-dien/0241-tong-quan-shopee.js",
-      "order": 241
+      "file": "src/departments/shopee/giao-dien/0155-tong-quan-shopee.js",
+      "order": 155
     },
     {
       "dept": "shopee",
@@ -5017,8 +4367,8 @@
     {
       "dept": "shopee",
       "screen": "ban-giao-kho-san",
-      "file": "src/departments/shopee/giao-dien/0243-ban-giao-kho-san.js",
-      "order": 243
+      "file": "src/departments/shopee/giao-dien/0157-ban-giao-kho-san.js",
+      "order": 157
     },
     {
       "dept": "shopee",
@@ -5029,14 +4379,14 @@
     {
       "dept": "shopee",
       "screen": "doi-soat-san",
-      "file": "src/departments/shopee/giao-dien/0245-doi-soat-san.js",
-      "order": 245
+      "file": "src/departments/shopee/giao-dien/0159-doi-soat-san.js",
+      "order": 159
     },
     {
       "dept": "ketoan",
       "screen": "tong-quan-kiem-soat",
-      "file": "src/departments/ke-toan-noi-bo/giao-dien/0247-tong-quan-kiem-soat.js",
-      "order": 247
+      "file": "src/departments/ke-toan-noi-bo/giao-dien/0161-tong-quan-kiem-soat.js",
+      "order": 161
     },
     {
       "dept": "ketoan",
@@ -5053,92 +4403,92 @@
     {
       "dept": "ketoan",
       "screen": "doi-soat-tien-hang-ngay",
-      "file": "src/departments/ke-toan-noi-bo/giao-dien/0250-doi-soat-tien-hang-ngay.js",
-      "order": 250
+      "file": "src/departments/ke-toan-noi-bo/giao-dien/0164-doi-soat-tien-hang-ngay.js",
+      "order": 164
     },
     {
       "dept": "ketoan",
       "screen": "kiem-soat-nhap-xuat-kho",
-      "file": "src/departments/ke-toan-noi-bo/giao-dien/0251-kiem-soat-nhap-xuat-kho.js",
-      "order": 251
+      "file": "src/departments/ke-toan-noi-bo/giao-dien/0165-kiem-soat-nhap-xuat-kho.js",
+      "order": 165
     },
     {
       "dept": "hcns",
       "screen": "tong-quan-nhan-su",
-      "file": "src/departments/hcns/giao-dien/0252-tong-quan-nhan-su.js",
-      "order": 252
+      "file": "src/departments/hcns/giao-dien/0166-tong-quan-nhan-su.js",
+      "order": 166
     },
     {
       "dept": "hcns",
       "screen": "nhan-su",
-      "file": "src/departments/hcns/giao-dien/0253-nhan-su.js",
-      "order": 253
+      "file": "src/departments/hcns/giao-dien/0167-nhan-su.js",
+      "order": 167
     },
     {
       "dept": "hcns",
       "screen": "cham-cong",
-      "file": "src/departments/hcns/giao-dien/0254-cham-cong.js",
-      "order": 254
+      "file": "src/departments/hcns/giao-dien/0168-cham-cong.js",
+      "order": 168
     },
     {
       "dept": "hcns",
       "screen": "lich-lam-viec",
-      "file": "src/departments/hcns/giao-dien/0255-lich-lam-viec.js",
-      "order": 255
+      "file": "src/departments/hcns/giao-dien/0169-lich-lam-viec.js",
+      "order": 169
     },
     {
       "dept": "hcns",
       "screen": "nghi-phep",
-      "file": "src/departments/hcns/giao-dien/0256-nghi-phep.js",
-      "order": 256
+      "file": "src/departments/hcns/giao-dien/0170-nghi-phep.js",
+      "order": 170
     },
     {
       "dept": "hcns",
       "screen": "hop-dong",
-      "file": "src/departments/hcns/giao-dien/0257-hop-dong.js",
-      "order": 257
+      "file": "src/departments/hcns/giao-dien/0171-hop-dong.js",
+      "order": 171
     },
     {
       "dept": "hcns",
       "screen": "luong",
-      "file": "src/departments/hcns/giao-dien/0258-luong.js",
-      "order": 258
+      "file": "src/departments/hcns/giao-dien/0172-luong.js",
+      "order": 172
     },
     {
       "dept": "ketoan",
       "screen": "thong-bao",
-      "file": "src/departments/ke-toan-noi-bo/giao-dien/0259-thong-bao.js",
-      "order": 259
+      "file": "src/departments/ke-toan-noi-bo/giao-dien/0173-thong-bao.js",
+      "order": 173
     },
     {
       "dept": "ketoan",
       "screen": "quy-trinh-quy-dinh",
-      "file": "src/departments/ke-toan-noi-bo/giao-dien/0260-quy-trinh-quy-dinh.js",
-      "order": 260
+      "file": "src/departments/ke-toan-noi-bo/giao-dien/0174-quy-trinh-quy-dinh.js",
+      "order": 174
     },
     {
       "dept": "ketoan",
       "screen": "tai-khoan",
-      "file": "src/departments/ke-toan-noi-bo/giao-dien/0261-tai-khoan.js",
-      "order": 261
+      "file": "src/departments/ke-toan-noi-bo/giao-dien/0175-tai-khoan.js",
+      "order": 175
     },
     {
       "dept": "hcns",
       "screen": "thong-bao",
-      "file": "src/departments/hcns/giao-dien/0262-thong-bao.js",
-      "order": 262
+      "file": "src/departments/hcns/giao-dien/0176-thong-bao.js",
+      "order": 176
     },
     {
       "dept": "hcns",
       "screen": "quy-trinh-quy-dinh",
-      "file": "src/departments/hcns/giao-dien/0263-quy-trinh-quy-dinh.js",
-      "order": 263
+      "file": "src/departments/hcns/giao-dien/0177-quy-trinh-quy-dinh.js",
+      "order": 177
     },
     {
       "dept": "hcns",
       "screen": "tai-khoan",
-      "file": "src/departments/hcns/giao-dien/0264-tai-khoan.js",
-      "order": 264
+      "file": "src/departments/hcns/giao-dien/0178-tai-khoan.js",
+      "order": 178
     },
     {
       "dept": "thungan",
@@ -5179,26 +4529,26 @@
     {
       "dept": "thungan",
       "screen": "thong-bao",
-      "file": "src/departments/thu-ngan/giao-dien/0271-thong-bao.js",
-      "order": 271
+      "file": "src/departments/thu-ngan/giao-dien/0185-thong-bao.js",
+      "order": 185
     },
     {
       "dept": "thungan",
       "screen": "quy-trinh-quy-dinh",
-      "file": "src/departments/thu-ngan/giao-dien/0272-quy-trinh-quy-dinh.js",
-      "order": 272
+      "file": "src/departments/thu-ngan/giao-dien/0186-quy-trinh-quy-dinh.js",
+      "order": 186
     },
     {
       "dept": "thungan",
       "screen": "tai-khoan",
-      "file": "src/departments/thu-ngan/giao-dien/0273-tai-khoan.js",
-      "order": 273
+      "file": "src/departments/thu-ngan/giao-dien/0187-tai-khoan.js",
+      "order": 187
     },
     {
       "dept": "admin",
       "screen": "du-lieu-ket-noi",
-      "file": "src/departments/admin/giao-dien/0276-du-lieu-ket-noi.js",
-      "order": 276
+      "file": "src/departments/admin/giao-dien/0190-du-lieu-ket-noi.js",
+      "order": 190
     },
     {
       "dept": "admin",

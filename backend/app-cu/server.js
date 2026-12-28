@@ -92,6 +92,7 @@ const SOFT_UPDATE_SINCE = 'v2.111226.77';
 /* So sánh phiên bản dạng v<N>.<DDMMYY>.<NN>: trả <0 / 0 / >0. Chuỗi không
    đúng khuôn coi như bản 0 (cũ nhất) để logic mốc chuyển cơ chế an toàn. */
 const { appVerCmp } = require('../shared/version'); /* Modular Monolith: shared/version */
+const { neonDayKey, neonBytes } = require('../shared/metrics');
 const DRY_RUN = process.env.SHEETS_DRY_RUN === '1';
 const TOKEN_URL = process.env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token';
 const API_BASE = (process.env.SHEETS_API_BASE || 'https://sheets.googleapis.com').replace(/\/$/, '');
@@ -686,10 +687,6 @@ async function persistEmergencySnapshot() {
 const DB4_BUDGET = { mbPerDay: 100, cuHrsPerMonth: 70, alarmPct: 70 };
 const neonFeatureCtx = new AsyncLocalStorage();
 const neonBuckets = new Map();
-function neonDayKey(ms) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok',
-    year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms || Date.now()));
-}
 function neonFeatureOfPath(pathname) {
   const p = String(pathname || '');
   if (/weigh/.test(p)) return 'Phiếu cân';
@@ -702,10 +699,6 @@ function neonFeatureOfPath(pathname) {
   if (/drive|photo|bill/.test(p)) return 'Ảnh / Drive';
   if (/settings|connection/.test(p)) return 'Cài đặt / Kết nối';
   return p ? 'Chức năng khác' : 'Nền / đồng bộ';
-}
-function neonBytes(v) {
-  try { return Buffer.byteLength(typeof v === 'string' ? v : JSON.stringify(v == null ? '' : v)); }
-  catch { return 0; }
 }
 function neonTrack(dept, sent, received, ms, error) {
   try {
@@ -779,7 +772,6 @@ async function neonFlushMetrics() {
   } finally { neonFlushBusy = false; }
 }
 setInterval(() => { if (!db4NightQuiet()) neonFlushMetrics().catch(() => {}); }, 300000).unref(); /* tối ưu 24/12/2026: gom 300s thay 60s, panel đọc vẫn flush trước qua /api/internal/neon-flush; ngoài khung không chạm Neon */
-function db4Track(dept, rows, ms) { /* giữ tương thích cũ, đo chi tiết ở dbQuery */ }
 function db4BudgetStatus(dept) {
   const today = neonDayKey();
   let bytes = 0, queries = 0;
@@ -10059,13 +10051,6 @@ function recordLoginLog(staff, result) {
    tuyệt đối không bịa vị trí hay IP. */
 const GEO_API_BASE = (process.env.GEO_API_BASE || 'http://ip-api.com').replace(/\/$/, '');
 const geoCache = new Map(); // ip -> vị trí ('' = đã tra nhưng không có kết quả)
-function isPrivateIp(ip) {
-  if (!ip) return true;
-  if (ip === '127.0.0.1' || ip === '::1') return true;
-  if (/^10\./.test(ip) || /^192\.168\./.test(ip) || /^169\.254\./.test(ip)) return true;
-  const m = ip.match(/^172\.(\d+)\./);
-  return !!(m && Number(m[1]) >= 16 && Number(m[1]) <= 31);
-}
 async function lookupLocation(ip) {
   if (isPrivateIp(ip)) return 'Nội bộ';
   if (geoCache.has(ip)) return geoCache.get(ip);

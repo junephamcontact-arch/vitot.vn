@@ -27,8 +27,7 @@
   {
    "custom": "ktHrHome",
    "files": [
-    "0166-tong-quan-nhan-su.js",
-    "0252-tong-quan-nhan-su.js"
+    "0166-tong-quan-nhan-su.js"
    ],
    "route": "hcns:tong-quan-nhan-su"
   },
@@ -36,7 +35,6 @@
    "custom": "ktStaff",
    "files": [
     "0167-nhan-su.js",
-    "0253-nhan-su.js",
     "0361-nhan-su-du-lieu-dong.js"
    ],
    "route": "hcns:nhan-su"
@@ -45,7 +43,6 @@
    "custom": "ktAttendance",
    "files": [
     "0168-cham-cong.js",
-    "0254-cham-cong.js",
     "0346-cham-cong-dinh-nghia.js"
    ],
    "route": "hcns:cham-cong"
@@ -53,8 +50,7 @@
   {
    "custom": "ktWeek",
    "files": [
-    "0169-lich-lam-viec.js",
-    "0255-lich-lam-viec.js"
+    "0169-lich-lam-viec.js"
    ],
    "route": "hcns:lich-lam-viec"
   },
@@ -62,7 +58,6 @@
    "custom": "ktLeave",
    "files": [
     "0170-nghi-phep.js",
-    "0256-nghi-phep.js",
     "0367-nghi-phep-du-lieu-dong.js"
    ],
    "route": "hcns:nghi-phep"
@@ -71,7 +66,6 @@
    "custom": "ktContract",
    "files": [
     "0171-hop-dong.js",
-    "0257-hop-dong.js",
     "0364-hop-dong-du-lieu-dong.js"
    ],
    "route": "hcns:hop-dong"
@@ -80,7 +74,6 @@
    "custom": "ktSalary",
    "files": [
     "0172-luong.js",
-    "0258-luong.js",
     "0347-luong-dinh-nghia.js",
     "0357-luong-du-lieu-dong.js"
    ],
@@ -89,24 +82,21 @@
   {
    "custom": "notifications",
    "files": [
-    "0176-thong-bao.js",
-    "0262-thong-bao.js"
+    "0176-thong-bao.js"
    ],
    "route": "hcns:thong-bao"
   },
   {
    "custom": "rules",
    "files": [
-    "0177-quy-trinh-quy-dinh.js",
-    "0263-quy-trinh-quy-dinh.js"
+    "0177-quy-trinh-quy-dinh.js"
    ],
    "route": "hcns:quy-trinh-quy-dinh"
   },
   {
    "custom": "account",
    "files": [
-    "0178-tai-khoan.js",
-    "0264-tai-khoan.js"
+    "0178-tai-khoan.js"
    ],
    "route": "hcns:tai-khoan"
   }

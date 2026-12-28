@@ -33,6 +33,7 @@ const { SHOPEE_TZ, SHOPEE_SHARED_KEY_WRITE, SHOPEE_SHARED_KEY_READ, shopeeCreds,
 const { THUNGAN_SHARED_KEY_WRITE, THUNGAN_SHARED_KEY_READ } = require('./backend/modules/thungan/domain'); /* Backend Roadmap đợt 08 Thu ngân */
 const { KETOAN_SHARED_KEY_WRITE, KETOAN_SHARED_KEY_READ } = require('./backend/modules/ketoan/domain'); /* Backend Roadmap đợt 11 Kế toán nội bộ */
 const { isAdminLike, isTrueAdmin, isDirectorUser } = require('./backend/modules/giamdoc/domain'); /* Backend Roadmap đợt 13 Giám đốc */
+const { neonDayKey, neonBytes } = require('./backend/shared/metrics');
 
 
 
@@ -43,14 +44,6 @@ void backendModules;
 const neonFeatureCtx = new AsyncLocalStorage();
 const neonBuckets = new Map();
 const NEON_GROUPS = { sale:'Sale', kho:'Kho', ship:'Ship', nhanvien:'Nhân viên' };
-function neonDayKey(ms) {
-  return new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Bangkok',
-    year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date(ms || Date.now()));
-}
-function neonBytes(v) {
-  try { return Buffer.byteLength(typeof v === 'string' ? v : JSON.stringify(v == null ? '' : v)); }
-  catch { return 0; }
-}
 function neonGroupKey(c) {
   const id = String(c && c.id || '');
   if (id.startsWith('env-')) return id.slice(4);
@@ -6054,21 +6047,7 @@ function startLegacyBackend() {
 /* Endpoint legacy từng bộ phận do module sở hữu khai báo ở
    backend/modules/<id>/handlers.js (LEGACY_ENDPOINTS); giá trị/thứ tự
    khóa giữ nguyên như bảng cũ. */
-const LEGACY_DEPT_ENDPOINTS = Object.freeze({
-  admin: backendModules.legacyEndpoints.admin,
-  giamdoc: backendModules.legacyEndpoints.giamdoc,
-  quantri: backendModules.legacyEndpoints.quantri,
-  hcns: backendModules.legacyEndpoints.hcns,
-  sale: backendModules.legacyEndpoints.sale,
-  kho: backendModules.legacyEndpoints.kho,
-  vandon: backendModules.legacyEndpoints.vandon,
-  ship: backendModules.legacyEndpoints.ship,
-  thungan: backendModules.legacyEndpoints.thungan,
-  ketoan: backendModules.legacyEndpoints.ketoan,
-  'ketoan-th': backendModules.legacyEndpoints['ketoan-th'],
-  mkt: backendModules.legacyEndpoints.mkt,
-  shopee: backendModules.legacyEndpoints.shopee
-});
+const LEGACY_DEPT_ENDPOINTS = backendModules.legacyEndpoints;
 async function handleLegacy(req,res,url){
   const sess=getSession(req);
   if(!sess) return sendJson(req,res,401,{error:'Chưa đăng nhập.',code:'NO_SESSION'});
