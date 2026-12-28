@@ -26104,6 +26104,85 @@ async function adminRevFlows(tk) {
     global.__vtNoteStatsCache[ck]={at:Date.now(),data};return send(res,200,scoped(data));
   }
 
+  /* Pilot Kho-POS 28/12/2026 — June chốt CHỈ tài khoản Tester Kho.
+     Feature flag theo đúng tên tài khoản + bộ phận Kho/Tester; mọi
+     tài khoản khác (kể cả Admin/Kho/Sale) nhận 403 và giữ luồng cũ.
+     Key lấy riêng từ Hồ sơ nhân sự của Tester Kho phía máy chủ,
+     KHÔNG fallback key Admin/chung, không trả/log key. Chỉ đọc
+     pos_product; đệm RAM 30 phút, tìm local không dấu/mã/barcode. */
+  if (p === '/api/kho/pos-pilot/catalog' && method === 'GET') {
+    const normPilot = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
+    const isTesterKho = normPilot(user.name) === 'tester kho' && ['kho', 'tester'].includes(String(user.dept || ''));
+    if (!isTesterKho) return send(res, 403, { error: 'Pilot POS chỉ mở cho tài khoản Tester Kho', code: 'POS_PILOT_TESTER_KHO_ONLY' });
+    const entry = shipPosEntryOf(user.id);
+    const apiKey = String(entry.apiKey || '').trim();
+    if (!apiKey) return send(res, 409, { error: 'Tester Kho chưa có Key POS trong Hồ sơ nhân sự', code: 'POS_PILOT_KEY_REQUIRED', hasKey: false });
+    const shopId = Number(entry.shopId) || POS_SHOP_VITOT;
+    const q = normPilot(url.searchParams.get('q') || '');
+    const force = url.searchParams.get('refresh') === '1';
+    global.__vtKhoPosPilot = global.__vtKhoPosPilot || { at: 0, shopId: 0, items: [], calls: 0, bytes: 0, ms: 0, promise: null };
+    const cache = global.__vtKhoPosPilot;
+    const loadPilot = async () => {
+      const t0 = Date.now(); const before = posMcpMetricsSnapshot();
+      const measure = await mcpCallTool(apiKey, 'pos_product', { action: 'list_product_measurements_get_measure', shop_id: shopId }, { cacheMs: 24 * 60 * 60 * 1000 });
+      const unitByGroup = {};
+      for (const g of (measure.data || [])) {
+        const nodes = Array.isArray(g.nodes) ? g.nodes : [];
+        const def = nodes.find(n => n && n.is_default && n.is_removed !== true) || nodes.find(n => n && n.is_removed !== true);
+        unitByGroup[String(g.id)] = { unit: String((def && def.name) || g.name || '').trim(), exchangeValue: Number(def && def.exchange_value) || 1 };
+      }
+      const items = []; let page = 1, totalPages = 1;
+      while (page <= totalPages) {
+        const d = await mcpCallTool(apiKey, 'pos_product', { action: 'list_products_variations', shop_id: shopId, page_size: 100, page_number: page, product_status: 'not_locked' }, { fresh: true });
+        totalPages = Number(d.total_pages) || 1;
+        for (const v of (d.data || [])) {
+          if (!v || v.is_locked === true || v.is_hidden === true || v.is_removed === true) continue;
+          const prod = (v.product && typeof v.product === 'object') ? v.product : {};
+          const groupId = String(prod.measure_group_id || v.measure_group_id || '');
+          const unitInfo = unitByGroup[groupId] || { unit: '', exchangeValue: 1 };
+          const variant = (Array.isArray(v.fields) ? v.fields : []).map(f => String((f && (f.value || f.keyValue || f.name)) || '')).filter(Boolean).join(', ');
+          const item = {
+            variationId: String(v.id || ''), productCode: String(prod.display_id || ''),
+            sampleCode: String(v.display_id || v.sku || ''), sku: String(v.sku || ''), barcode: String(v.barcode || ''),
+            name: String(prod.name || v.name || ''), variant,
+            price: Number(v.retail_price) || 0, remain: Number(v.remain_quantity) || 0,
+            unit: unitInfo.unit, exchangeValue: unitInfo.exchangeValue, measureGroupId: groupId
+          };
+          item._n = normPilot(item.name + ' ' + item.variant);
+          item._codes = [item.sampleCode, item.sku, item.barcode, item.productCode].map(normPilot).filter(Boolean);
+          items.push(item);
+        }
+        page++;
+      }
+      const after = posMcpMetricsSnapshot();
+      cache.at = Date.now(); cache.shopId = shopId; cache.items = items;
+      cache.calls = after.toolCalls - before.toolCalls;
+      cache.bytes = after.bytesReceived - before.bytesReceived;
+      cache.ms = Date.now() - t0;
+      return cache;
+    };
+    try {
+      const stale = !cache.items.length || cache.shopId !== shopId || Date.now() - cache.at > 30 * 60 * 1000;
+      if (force || stale) {
+        if (!cache.promise) cache.promise = loadPilot().finally(() => { cache.promise = null; });
+        await cache.promise;
+      }
+      const tSearch = Date.now();
+      let rows = cache.items;
+      if (q) {
+        const exact = rows.filter(x => x._codes.includes(q));
+        rows = exact.length ? exact : rows.filter(x => q.split(' ').every(t => x._n.includes(t)));
+      }
+      const out = rows.slice(0, 50).map(({ _n, _codes, ...x }) => x);
+      return send(res, 200, { ok: true, pilot: 'tester-kho-read-only', shopId, hasKey: true,
+        total: cache.items.length, hits: rows.length, rows: out,
+        cacheAgeSec: Math.round((Date.now() - cache.at) / 1000), searchMs: Date.now() - tSearch,
+        sync: { calls: cache.calls, bytesReceived: cache.bytes, ms: cache.ms } });
+    } catch (e) {
+      return send(res, 502, { error: 'Pilot POS chưa đọc được danh mục: ' + String(e.message || e).slice(0, 200), code: 'POS_PILOT_READ_FAILED', hasKey: true });
+    }
+  }
+
   if (p === '/api/kho/counter-order-options' && method === 'GET') {
     if (user.dept !== 'kho') return send(res,403,{error:'Chỉ Kho tạo đơn được'});
     const syncCfg=posSyncCfg();
