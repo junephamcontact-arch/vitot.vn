@@ -23638,7 +23638,8 @@ const HRM_REQUEST_TYPES = {
   leave_paid:'Nghỉ phép', leave_unpaid:'Nghỉ không lương', sick:'Nghỉ ốm',
   maternity:'Thai sản', personal:'Việc riêng', comp:'Nghỉ bù',
   shift_swap:'Đổi ca', overtime:'Tăng ca', late_early:'Đi muộn/về sớm',
-  explain:'Giải trình chấm công', profile_change:'Đề xuất sửa hồ sơ'
+  explain:'Giải trình chấm công', purchase:'Đề xuất mua hàng',
+  resign:'Đơn xin nghỉ việc', profile_change:'Đề xuất sửa hồ sơ'
 };
 const HRM_LEAVE_TYPES = ['leave_paid','leave_unpaid','sick','maternity','personal','comp'];
 let hrmSchemaReady = false, hrmSchemaPromise = null;

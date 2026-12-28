@@ -5,8 +5,7 @@
  ["hop-dong-giay-to","Hợp đồng & giấy tờ","file","Hợp đồng, ngày hết hạn, giấy tờ còn thiếu; tải bổ sung. HCNS/Admin theo dõi thiếu hồ sơ, hợp đồng/thử việc sắp hết."],
  ["luong-phuc-loi","Lương & phúc lợi","wallet","Phiếu lương, thưởng/KPI, chuyên cần, BHXH; xác nhận nhận lương/gửi thắc mắc. Nhân viên chỉ xem lương của mình."],
  ["tai-san-dong-phuc","Tài sản & đồng phục","box","Đồng phục, thiết bị, chìa khóa, tài khoản công việc đang giữ; xác nhận đã nhận. Nghỉ việc tạo checklist thu hồi."],
- ["dao-tao-danh-gia","Đào tạo, đánh giá, khen thưởng/kỷ luật","star","Lịch đào tạo, đánh giá/KPI, khen thưởng/nhắc nhở của nhân viên. HCNS/Admin theo dõi đào tạo, thử việc, tái phạm."],
- ["thong-bao-quy-dinh","Thông báo & quy định","bell","Thông báo, Nội quy/quy trình, xác nhận đã đọc. HCNS/Admin biết ai đã/chưa xác nhận."]];
+ ["dao-tao-danh-gia","Đào tạo, đánh giá, khen thưởng/kỷ luật","star","Lịch đào tạo, đánh giá/KPI, khen thưởng/nhắc nhở của nhân viên. HCNS/Admin theo dõi đào tạo, thử việc, tái phạm."]];
  CUSTOM.hcnsEmployeeItem=function(sc){var key=typeof sc==="string"?sc:(state.screen||"");var it=items.filter(function(x){return x[0]===key;})[0]||items[0];return '<div class="panel"><div class="panel-head"><h3>'+esc(it[1])+'</h3></div><p>'+esc(it[3])+'</p></div>';};
  ["hcns","admin","giamdoc"].forEach(function(dept){
   items.forEach(function(it){if(window.S)S[dept+":"+it[0]]={title:it[1],sub:it[3],src:"real",custom:"hcnsEmployeeItem",hideHead:false};if(window.TITLES)TITLES[dept+":"+it[0]]=it[1];});
