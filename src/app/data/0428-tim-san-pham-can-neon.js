@@ -1,13 +1,11 @@
 "use strict";
 /* v2.201226.3 (June 20/12/2026): Sale không tìm được sản phẩm cân.
    Gốc: ô tìm chỉ đọc state.inventory (Sale không nạp) + 8 sản phẩm
-   demo. Luồng cũ: sản phẩm POS kéo một lần về Neon
-   (pos_stock_snapshot + sổ Kho), sau đó tìm trên Neon, không gọi
-   POS nữa. v2.201226.8 (Sale Tâm tìm Tôm hùm bông không ra):
+   demo. 29/12/2026: tìm sản phẩm chỉ qua đệm POS nền máy chủ,
+   không đọc danh mục Neon và không gọi POS theo lượt gõ. v2.201226.8 (Sale Tâm tìm Tôm hùm bông không ra):
    src=warehouse chỉ có hàng ĐÃ nhập sổ Kho, sản phẩm có trong
-   danh mục Neon snapshot nhưng chưa nhập sổ thì mất. Nay tìm
-   song song cả hai nguồn Neon: sổ Kho (kèm tồn cân) + danh mục
-   snapshot (src=pos, blind che tồn), gộp trùng theo tên+mã. */
+   danh mục Neon snapshot nhưng chưa nhập sổ thì mất. Nay một nguồn đệm POS (src=pos), gộp vào state.inventory
+   để thẻ cân hiển thị tồn/ĐVT. */
 (function(){
   var timer=null,seq=0,preloaded=false,cache={};
   function authed(){return document.body.classList.contains("authed")

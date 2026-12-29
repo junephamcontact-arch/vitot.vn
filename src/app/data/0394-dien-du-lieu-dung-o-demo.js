@@ -716,20 +716,6 @@
       state.stockIn=mapped.filter(function(x){return x._type==="in";});
       state.stockOut=mapped.filter(function(x){return x._type==="out";});
     }
-    var stock=dbTable("db.kho","pos_stock_snapshot");
-    if(stock.length&&!window.__vtKhoInventoryApiLoaded)state.inventory=stock.map(function(r){
-      var qty=num(r.stock_qty!=null?r.stock_qty:r.sellable_qty);
-      return {prod:r.product_name||r.variant_code||r.product_code||"",
-        code:String(r.sample_code||r.variant_code||"").trim(),
-        sku:r.sku||r.product_code||"",
-        sampleCode:String(r.sample_code||r.variant_code||"").trim(),attribute:r.variant_attrs||r.variant||"",
-        posActive:!/không/i.test(String(r.pos_status||"")),posStatus:r.pos_status||"Hoạt động",
-        unit:r.unit||"",qty:qty,book:qty,real:qty,diff:0,min:0,checkedBy:"",
-        sellable:r.sellable_qty!=null?num(r.sellable_qty):null,
-        price:r.price||r.retail_price||0,imageUrl:r.image_url||r.image||"",
-        incoming:r.incoming_qty!=null?num(r.incoming_qty):null,weight:r.weight||"",
-        checkTime:r.synced_at_text||"",history:[]};})
-      .filter(function(x){return x.prod;});
     var proposals=dbTable("db.kho","kho_proposals");
     if(proposals.length)state.khoSuggests=proposals.map(function(r){
       var d=r.data&&typeof r.data==="object"?r.data:r;

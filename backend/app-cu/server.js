@@ -619,7 +619,7 @@ const DB4_LABEL = { ship: 'Ship–Vận đơn', kho: 'Kho', sale: 'Sale', nhan_v
 const DB4_URL = {}; for (const d of DB4_ORDER) DB4_URL[d] = cleanDbUrl(process.env[DB4_ENV[d]]);
 const DB4_TABLES = {
   ship: ['orders','order_steps','ship_claims','ship_deliveries','ship_routes','order_fees_legacy','ship_stats_orders','ship_order_history','ship_bill_photos','emergency_ship_ledger','ship_cod_deposits'],
-  kho: ['kho_slips','kho_slip_lines','kho_voids','kho_pos_confirms','pos_received_orders','pos_stock_snapshot','kho_deducted_orders','kho_deduct_review','kho_catalog','kho_standards','kho_arrivals','kho_events','kho_proposals','weigh_requests','weigh_lines','weigh_events','kho_counter_orders','kho_warehouses','kho_unit_thresholds'],
+  kho: ['kho_slips','kho_slip_lines','kho_voids','kho_pos_confirms','pos_received_orders','kho_deducted_orders','kho_deduct_review','kho_catalog','kho_standards','kho_arrivals','kho_events','kho_proposals','weigh_requests','weigh_lines','weigh_events','kho_counter_orders','kho_warehouses','kho_unit_thresholds'],
   sale: ['sale_reports','sale_errors','sale_attitude','sale_kpi_plans','sale_oldcust_team','sale_schedule','sale_ot','sale_programs','sale_promos','sale_capability_reviews'],
   nhan_vien: ['staff','audit_log','login_log','notifications','attendance','settings','sessions','account_devices','reminders','error_catalog','emergency_ledger','push_subscriptions','hrm_config','hrm_shifts','hrm_schedule','hrm_schedule_locks','hrm_requests','hrm_request_events','hrm_leave_ledger','hrm_attendance_adjustments','hrm_announcements','hrm_announcement_reads','hrm_audit','hrm_contracts','hrm_offboarding','hrm_assets','hrm_asset_events','hrm_insurance','hrm_insurance_events','hrm_export_logs','hrm_salary_access','hrm_salary_profiles','hrm_payroll_config_history','hrm_payroll_periods','hrm_payroll_attendance','hrm_payroll_items','hrm_payroll_lines','hrm_payslip_queries','hrm_payroll_events']
 };
@@ -4248,10 +4248,6 @@ async function pgTabRows(tab, opts) {
       return row;
     })];
   }
-  if (tab === POS_SYNC_STOCK_TAB) {
-    const rs = await dbQuery('SELECT product_code, product_name, variant_code, variant_attrs, barcode, category, warehouse_name, supplier, sellable_qty, stock_qty, synced_at_text, pos_status, unit FROM pos_stock_snapshot ORDER BY id');
-    return [POS_SYNC_STOCK_HEADER.slice(), ...rs.rows.map(r => [r.product_code||'',r.product_name||'',r.variant_code||'',r.variant_attrs||'',r.barcode||'',r.category||'',r.warehouse_name||'',r.supplier||'',r.sellable_qty==null?'':String(r.sellable_qty),r.stock_qty==null?'':String(r.stock_qty),r.synced_at_text||'',r.pos_status||'',r.unit||''])];
-  }
   throw new Error(`Chế độ PostgreSQL không có tab ${tab} của file Kho.`);
 }
 /* Cắt dòng/cột theo range A1 (chỉ các dạng app đang dùng: A1, A1:M1,
@@ -4354,81 +4350,7 @@ async function pgInsertTopRows(tab, rows) {
   }
   throw new Error(`Chế độ PostgreSQL chưa hỗ trợ ghi tab ${tab} của file Kho.`);
 }
-/* v188: danh mục chuẩn Neon Kho — Admin đồng bộ delta theo catalog_key+hash,
-   chỉ ghi mới/đổi, biến mất đánh dấu Không còn trên POS; không đụng tồn/phiếu. */
-async function pgUpsertStockDelta(rows, runId) {
-  await dbEnsureKhoSchema();
-  let lastName = '';
-  const normRows = [];
-  const seen = new Set();
-  for (const raw of rows || []) {
-    const r = (raw || []).slice();
-    if (String(r[1] || '').trim()) lastName = String(r[1]).trim(); else if (lastName) r[1] = lastName;
-    const key = khoCatalogKeyOf(r);
-    if (!key.replace(/\|/g, '') || seen.has(key)) continue;
-    seen.add(key);
-    normRows.push({ r, key, hash: khoCatalogHashOf(r) });
-  }
-  const stats = { inserted: 0, updated: 0, unchanged: 0, missing: 0, total: normRows.length };
-  await dbTxDept('kho', async client => {
-    const ex = (await client.query("SELECT id, catalog_key, row_hash, pos_status FROM pos_stock_snapshot")).rows;
-    const byKey = new Map();
-    for (const x of ex) {
-      const k = String(x.catalog_key || '');
-      if (k && !byKey.has(k)) byKey.set(k, x);
-    }
-    const changed = [];
-    for (const x of normRows) {
-      const old = byKey.get(x.key);
-      if (!old) { changed.push(x); stats.inserted++; }
-      else if (String(old.row_hash || '') !== x.hash) { changed.push(x); stats.updated++; }
-      else stats.unchanged++;
-    }
-    for (let i = 0; i < changed.length; i += 200) {
-      const chunk = changed.slice(i, i + 200);
-      const vals = [], params = [];
-      chunk.forEach((x, j) => {
-        const r = x.r, g = n => String(r[n] == null ? '' : r[n]);
-        const base = j * 18;
-        vals.push(`(${Array.from({length:18},(_,k)=>'$'+(base+k+1)).join(',')})`);
-        params.push(runId, g(0), g(1), g(2), g(3), g(4), g(5), g(6), g(7),
-          numVN(r[8]), numVN(r[9]), g(10), JSON.stringify(r.map(c => c == null ? '' : c)),
-          x.key, normSearchText(g(1) + ' ' + g(2) + ' ' + g(0)), g(11), g(12), x.hash);
-      });
-      await client.query(
-        `INSERT INTO pos_stock_snapshot
-           (run_id, product_code, product_name, variant_code, variant_attrs, barcode, category, warehouse_name, supplier,
-            sellable_qty, stock_qty, synced_at_text, cells, catalog_key, name_norm, pos_status, unit, row_hash)
-         VALUES ${vals.join(',')}
-         ON CONFLICT (catalog_key) WHERE catalog_key <> '' DO UPDATE SET
-           run_id=EXCLUDED.run_id, product_code=EXCLUDED.product_code, product_name=EXCLUDED.product_name,
-           variant_code=EXCLUDED.variant_code, variant_attrs=EXCLUDED.variant_attrs, barcode=EXCLUDED.barcode,
-           category=EXCLUDED.category, warehouse_name=EXCLUDED.warehouse_name, supplier=EXCLUDED.supplier,
-           sellable_qty=EXCLUDED.sellable_qty, stock_qty=EXCLUDED.stock_qty, synced_at_text=EXCLUDED.synced_at_text,
-           cells=EXCLUDED.cells, name_norm=EXCLUDED.name_norm, pos_status=EXCLUDED.pos_status,
-           unit=EXCLUDED.unit, row_hash=EXCLUDED.row_hash`, params);
-    }
-    const missingKeys = [...byKey.keys()].filter(k => !seen.has(k));
-    if (missingKeys.length) {
-      const mr = await client.query(
-        "UPDATE pos_stock_snapshot SET pos_status='Không còn trên POS' WHERE catalog_key = ANY($1::text[]) AND pos_status <> 'Không còn trên POS'",
-        [missingKeys]);
-      stats.missing = mr.rowCount || 0;
-    }
-    /* Dòng cũ chưa có catalog_key (trước v188): nếu delta đã chèn bản mới
-       cùng mã mẫu/mã SP thì xóa bản cũ trống khóa để không trùng tìm kiếm. */
-    if (normRows.length) await client.query("DELETE FROM pos_stock_snapshot WHERE catalog_key = ''");
-  }).catch(async e => {
-    if (!/unique|ON CONFLICT/i.test(String(e.message || ''))) throw e;
-    /* Chưa có unique index catalog_key: tạo sau khi khử trùng rồi thử lại 1 lần. */
-    await dbQuery(`DELETE FROM pos_stock_snapshot a USING pos_stock_snapshot b
-                    WHERE a.catalog_key <> '' AND a.catalog_key = b.catalog_key AND a.id < b.id`);
-    await dbQuery("CREATE UNIQUE INDEX IF NOT EXISTS pos_stock_snapshot_catalog_key_uidx ON pos_stock_snapshot (catalog_key) WHERE catalog_key <> ''");
-    return pgUpsertStockDelta(rows, runId);
-  });
-  khoCatalogIndexCache = { key: '', at: 0, items: null, query: new Map() };
-  return stats;
-}
+/* pgInsertStockRow chỉ còn cho migration lịch sử một lần; vận hành không ghi danh mục POS vào Neon. */
 async function pgInsertStockRow(exec, r, runId) {
   const g = i => String(r && r[i] != null ? r[i] : '');
   await exec.query(
@@ -4440,13 +4362,6 @@ async function pgInsertStockRow(exec, r, runId) {
 }
 async function pgRouteValuesUpdate(tab, a1, values) {
   await dbEnsureKhoSchema();
-  if (tab === POS_SYNC_STOCK_TAB) {
-    /* Đồng bộ tồn POS ghi ĐÈ toàn bộ tab (values[0] là header; các dòng
-       đệm rỗng ở đuôi bị lọc theo cột mã sản phẩm trống). */
-    const runId = 'sync-' + Date.now();
-    const rows = (values || []).slice(1).filter(r => r && (String(r[0] == null ? '' : r[0]).trim() !== '' || String(r[1] == null ? '' : r[1]).trim() !== ''));
-    return pgUpsertStockDelta(rows, runId);
-  }
   if (tab === KHO_CAT_TAB) {
     const rows = (values || []).slice(1).filter(r => r && String(r[1] == null ? '' : r[1]).trim() !== '');
     await dbTxDept('kho', async client => {
@@ -5197,7 +5112,7 @@ async function pgImportKho() {
   const sheetSellableSum = stockNormRows.reduce((n, r) => n + (numVN(r[8]) || 0), 0);
   const cnt = async (client, sql, params) => Number((await client.query(sql, params)).rows[0].c);
   await dbTxDept('kho', async client => {
-    for (const t of ['kho_slip_lines', 'kho_slips', 'kho_voids', 'kho_pos_confirms', 'pos_received_orders', 'pos_stock_snapshot', 'kho_deducted_orders', 'kho_deduct_review', 'kho_catalog', 'kho_standards', 'kho_arrivals', 'kho_events']) {
+    for (const t of ['kho_slip_lines', 'kho_slips', 'kho_voids', 'kho_pos_confirms', 'pos_received_orders', 'kho_deducted_orders', 'kho_deduct_review', 'kho_catalog', 'kho_standards', 'kho_arrivals', 'kho_events']) {
       await client.query(`DELETE FROM ${t}`);
     }
     /* Phiếu: chèn NGƯỢC thứ tự parse (cũ → mới) để seq tăng dần theo độ
@@ -7106,7 +7021,7 @@ const state = {
   staffSource: '',      // 'sheet' | 'seed'
   hrReady: false,
   settings: {}, settingsRows: {},
-  posSyncStockItems: [], posStockUpdatedAt: '', // .79: item POS từ tab TỒN_KHO_POS / bảng pos_stock_snapshot (dữ liệu đồng bộ tồn kho MỚI NHẤT do chính app ghi, nạp ở loadKho) — .102: nguồn POS DUY NHẤT cho mọi tra cứu/đối chiếu; rỗng = chưa đồng bộ được, KHÔNG còn lùi về backup.items. posStockUpdatedAt (.102): mốc 'Cập nhật lúc' lấy từ CHÍNH snapshot tồn kho (buildPosItems) cho các hiển thị posUpdatedAt.
+  posSyncStockItems: [], posStockUpdatedAt: '', // gương đệm danh mục POS nền máy chủ cho đối chiếu/tra cứu; không đọc pos_stock_snapshot Neon.
   messages: [],         // {row, time, from, to, content, read}
   audit: [],            // {time, account, action, detail, ip, location} — bản trong bộ nhớ (nguồn đọc khi dry-run / chưa ghi được Sheet)
   khoSlips: [], khoTablesError: '', khoHeaderWarn: '',
@@ -7363,34 +7278,6 @@ function parsePool(rows) {
     sheetShip: o['Shipper nhận'] || '', sheetStatus: o['Trạng thái giao'] || '', sheetTime: o['Thời gian nhận/giao'] || ''
   })).filter(x => x.code);
 }
-function buildPosItems(rows) { // cùng bố cục tab TỒN_KHO_POS của app kho
-  const objs = rowsToObjects(rows);
-  const items = [];
-  let lastName = '', lastWarehouse = '', posUpdatedAt = '';
-  for (const o of objs) {
-    const sku = o['Mã sản phẩm'] || '';
-    const name = o['Tên sản phẩm'] || '';
-    const variant = o['Phân loại / Thuộc tính'] || o['Phân loại'] || '';
-    const sample = o['Mã mẫu'] || '';
-    if (!sku && !name && !variant && !sample) continue;
-    const effName = name || (variant ? lastName : (sample || lastName));
-    const warehouse = o['Kho thao tác'] || lastWarehouse;
-    if (name) lastName = name;
-    if (o['Kho thao tác']) lastWarehouse = o['Kho thao tác'];
-    if (o['Cập nhật lúc']) posUpdatedAt = o['Cập nhật lúc'];
-    items.push({
-      key: `${sku}|${variant}|${warehouse}|${items.length}`, sku, name: effName, variant, sampleCode: sample,
-      barcode: o['Mã vạch'] || '', category: o['Danh mục'] || '', warehouse, supplier: o['Nhà cung cấp'] || '',
-      sellable: numVN(o['Có thể bán']), stock: numVN(o['Tổng tồn kho']),
-      /* v3.71: trạng thái POS từng biến thể; snapshot cũ chưa có cột → coi Hoạt động (bản cũ chỉ kéo hàng hoạt động). */
-      posActive: !/không/i.test(String(o['Trạng thái POS'] || '')),
-      posStatus: /không/i.test(String(o['Trạng thái POS'] || '')) ? 'Không hoạt động' : 'Hoạt động',
-      unit: String(o['Đơn vị'] || '').trim()
-    });
-  }
-  return { items, posUpdatedAt };
-}
-
 /* ---- Bản chụp đơn bền (tab DON_HANG trong Sheet Vận đơn – Ship – Thu ngân) ---- */
 /* ---- Nhật ký thao tác giao hàng (Sheet Vận đơn – Ship – Thu ngân) ---- */
 /* Ô "Thời gian" trong Sheet có thể đọc lại thành SỐ SERIAL của Sheets (vd
@@ -7908,10 +7795,7 @@ function parseProcLine(r) {
    BACKUP đã cắt khỏi vận hành). Sổ kho và tồn sổ KHÔNG đi qua hàm
    này — chỉ kết quả tra cứu danh tính POS đổi nguồn. */
 function posItemsPreferred() {
-  /* v3.71: đối chiếu tồn/danh tính chỉ tính biến thể ĐANG HOẠT ĐỘNG;
-     biến thể không hoạt động vẫn nằm trong state.posSyncStockItems để
-     picker nhập kho + danh mục POS hiện kèm trạng thái. Sổ kho cửa
-     hàng không đi qua đây nên không bị đồng bộ POS ghi đè. */
+  posCatalogEnsureLoaded();
   return (state.posSyncStockItems || []).filter(i => i.posActive !== false);
 }
 /* Tra Mã sản phẩm (POS) cho 1 dòng phiếu theo đúng cách GET /api/kho/slips
@@ -9594,12 +9478,12 @@ async function ensureKhoPosConfirmTab() {
   khoPosConfirmTabReady = true;
 }
 
-const KHO_PG_TABLES = ['kho_slips', 'kho_slip_lines', 'kho_voids', 'kho_pos_confirms', 'kho_catalog', 'kho_standards', 'pos_received_orders', 'pos_stock_snapshot', 'kho_deducted_orders', 'kho_deduct_review', 'kho_arrivals', 'kho_events', 'weigh_requests', 'weigh_lines', 'weigh_events'];
+const KHO_PG_TABLES = ['kho_slips', 'kho_slip_lines', 'kho_voids', 'kho_pos_confirms', 'kho_catalog', 'kho_standards', 'pos_received_orders', 'kho_deducted_orders', 'kho_deduct_review', 'kho_arrivals', 'kho_events', 'weigh_requests', 'weigh_lines', 'weigh_events'];
 /* v188: nạp theo NHÓM đổi — ghi phiếu chỉ nạp phiếu, đồng bộ danh mục chỉ
    nạp danh mục, đơn/cân/sổ phụ riêng; đo byte ước tính từng nhóm. */
 const KHO_LOAD_GROUPS = {
   slips: ['kho_slips', 'kho_slip_lines', 'kho_voids', 'kho_pos_confirms'],
-  catalog: ['kho_catalog', 'kho_standards', 'pos_stock_snapshot'],
+  catalog: ['kho_catalog', 'kho_standards'],
   orders: ['pos_received_orders', 'kho_deducted_orders', 'kho_deduct_review'],
   extras: ['kho_arrivals', 'kho_events'],
   weigh: ['weigh_requests', 'weigh_lines', 'weigh_events'] /* v189: ack/hủy/xóa chỉ đổi weigh_requests — thiếu bảng này vân tay không đổi, nạp nhóm bỏ qua phiếu mới */
@@ -9607,7 +9491,7 @@ const KHO_LOAD_GROUPS = {
 let khoGroupFp = {}, khoRawCache = null;
 function khoGroupOfTab(tab) {
   if (Object.values(KHO_TABS).includes(tab) || tab === KHO_VOID_TAB || tab === KHO_POS_CONFIRM_TAB) return 'slips';
-  if (tab === POS_SYNC_STOCK_TAB || tab === KHO_CAT_TAB || tab === KHO_STD_TAB) return 'catalog';
+  if (tab === KHO_CAT_TAB || tab === KHO_STD_TAB) return 'catalog';
   if (tab === POS_SYNC_ORDERS_TAB) return 'orders';
   return 'slips';
 }
@@ -9643,7 +9527,7 @@ async function loadKho() {
      trí trong mảng kết quả bằng một kết quả trống) — nguồn đơn pg chỉ
      còn pos_received_orders, lỗi thì báo đúng nguồn đó (xem nhánh xử
      lý bên dưới). */
-  const khoTabList = [...tabNames, null, POS_SYNC_ORDERS_TAB, POS_SYNC_STOCK_TAB, KHO_CAT_TAB, KHO_STD_TAB, KHO_VOID_TAB, KHO_POS_CONFIRM_TAB];
+  const khoTabList = [...tabNames, null, POS_SYNC_ORDERS_TAB, KHO_CAT_TAB, KHO_STD_TAB, KHO_VOID_TAB, KHO_POS_CONFIRM_TAB];
   const groupStats = {};
   const rs = await Promise.all(khoTabList.map((t, i) => {
     if (!t) return khoPgActive() ? Promise.resolve({ rows: [], mode: 'pg-skip', error: '' }) : readTabSafe(id, 'ĐƠN_POS_ẨN');
@@ -9775,23 +9659,9 @@ async function loadKho() {
     state.khoPosError = 'Chưa đọc được tab DON_DA_NHAN (' + (posNew.error || 'không rõ') + ') — đang dùng nguồn dự phòng ĐƠN_POS_ẨN.'
       + (pos.error ? ' Nguồn dự phòng cũng lỗi: ' + pos.error : '');
   }
-  /* .79: phía "Tồn kho POS chính" của Đối chiếu (posComparison) lấy từ
-     tab TỒN_KHO_POS — dữ liệu đồng bộ tồn kho MỚI NHẤT do chính app
-     ghi (.69), KHÔNG còn lấy từ tab KHO_POS của file DATA BASE BACKUP
-     (script backup ngoài đã ngừng cập nhật từ 1/12 — June báo 03/12
-     18:43: panel vẫn hiện tồn POS cũ, vd Muồm Muỗm −22 trong khi đồng
-     bộ hôm nay ghi 15). Parse bằng ĐÚNG buildPosItems như tab KHO_POS
-     (cùng bố cục 11 cột, tra theo TÊN cột) nên hình dạng item y hệt
-     phía backup. Đọc LỖI → giữ bản TỐT GẦN NHẤT trong bộ nhớ (khuôn
-     .65); tab trống/chưa từng đồng bộ → mảng rỗng và (từ .102) phía
-     POS của đối chiếu/tra cứu để RỖNG đúng bản chất — không còn lùi
-     về backup.items. Snapshot pos_sync CHỈ
-     chứa {code, name} cấp sản phẩm (không có tồn/mã mẫu) nên KHÔNG
-     dùng làm nguồn đối chiếu — tab này mới là dữ liệu tồn theo biến
-     thể của lần đồng bộ. */
-  const stockTabR = rs[tabNames.length + 2];
-  if (stockTabR.mode !== 'error') { const builtStock = buildPosItems(stockTabR.rows); state.posSyncStockItems = builtStock.items; state.posStockUpdatedAt = builtStock.posUpdatedAt || ''; }
-  else console.error('Đọc TỒN_KHO_POS lỗi — giữ nguyên dữ liệu đối chiếu POS tốt gần nhất trong bộ nhớ:', stockTabR.error || '');
+  /* 29/12/2026: phía POS đối chiếu lấy đệm danh mục POS nền máy chủ,
+     không đọc pos_stock_snapshot Neon trong loadKho nữa. */
+  posCatalogMirrorState();
   /* .84: chế độ pg — nạp thêm các SỔ PHỤ của Kho từ PostgreSQL (đã trừ
      kho / hàng chờ duyệt / xác nhận hàng về / sự kiện lịch) vào đệm cho
      các getter đồng bộ; lỗi phía này chỉ log + giữ đệm tốt gần nhất,
@@ -21937,12 +21807,6 @@ function posSyncCfg() {
       lastFullDate: String(f.lastFullDate || '')
     };
   };
-  const prod = x => (x && typeof x === 'object' && !Array.isArray(x))
-    ? { code: String(x.code || ''), name: String(x.name || ''),
-        active: x.active !== false, onPos: x.onPos !== false,
-        unit: String(x.unit || ''), variantCount: Number(x.variantCount) || 0,
-        activeVariantCount: Number(x.activeVariantCount) || 0,
-        lastSeenAt: String(x.lastSeenAt || '') } : null;
   const stock = fn(o.stock), orders = fn(o.orders), shipstats = fn(o.shipstats);
   let manualPos = {}; try { manualPos = connGateFields('pos'); } catch {}
   const full = fn(o.full || o.shipstats);
@@ -21952,9 +21816,6 @@ function posSyncCfg() {
     shopId: Number(manualPos.shopId) || Number(o.shopId) || POS_SHOP_VITOT,
     autoEnabled: typeof o.autoEnabled === 'boolean' ? o.autoEnabled : true,
     stock, orders, shipstats, full,
-    snapshot: (o.snapshot && typeof o.snapshot === 'object' && !Array.isArray(o.snapshot) && Array.isArray(o.snapshot.items))
-      ? { at: String(o.snapshot.at || ''), items: o.snapshot.items.map(prod).filter(Boolean) }
-      : null,
     pendingOpen: Array.isArray(o.pendingOpen)
       ? o.pendingOpen.map(x => (x && typeof x === 'object' && !Array.isArray(x))
         ? { code: String(x.code || ''), name: String(x.name || ''), firstSeenAt: String(x.firstSeenAt || ''), slipCode: String(x.slipCode || '') } : null).filter(Boolean)
@@ -21966,7 +21827,7 @@ async function posSyncSaveCfg(cfg) {
     apiKey: cfg.apiKey || '', shopId: cfg.shopId || POS_SHOP_VITOT,
     autoEnabled: cfg.autoEnabled !== false,
     stock: cfg.stock, orders: cfg.orders, shipstats: cfg.shipstats, full: cfg.full,
-    snapshot: cfg.snapshot || null, pendingOpen: cfg.pendingOpen || []
+    pendingOpen: cfg.pendingOpen || []
   });
 }
 /* Mốc trạng thái giữ dạng 'YYYY-MM-DD HH:mm:ss' giờ Asia/Bangkok như
@@ -22055,7 +21916,7 @@ function posSyncPublicStatus(cfgIn) {
       orders: posSyncPublicSource('orders', cfg.orders, cfg, nowMs),
       full: posSyncPublicSource('full', cfg.full, cfg, nowMs)
     },
-    snapshotAt: cfg.snapshot ? cfg.snapshot.at : '', pendingOpen: cfg.pendingOpen || [], posCatalog: khoPosCatalog()
+    snapshotAt: posCatalogPublicStatus().updatedAt || '', pendingOpen: cfg.pendingOpen || [], posCatalog: khoPosCatalog()
   };
 }
 /* .78: số đếm + mốc "cập nhật" của catalog POS trên các bề mặt phía
@@ -22069,20 +21930,11 @@ function posSyncPublicStatus(cfgIn) {
    cũng rỗng) và updatedAt để trống, KHÔNG còn lùi về state.backup
    (tab KHO_POS của file backup ngoài đã cắt khỏi vận hành). */
 function khoPosCatalog() {
-  const snap = posSyncCfg().snapshot;
-  if (snap && snap.items.length) {
-    const m = String(snap.at || '').match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
-    const onPos = snap.items.filter(x => x.onPos !== false);
-    return { count: onPos.length,
-      activeCount: onPos.filter(x => x.active !== false).length,
-      inactiveCount: onPos.filter(x => x.active === false).length,
-      missingCount: snap.items.filter(x => x.onPos === false).length,
-      updatedAt: m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}:${m[6]}` : String(snap.at || '') };
-  }
-  const items = state.posSyncStockItems || [];
-  return { count: items.length, activeCount: items.filter(i => i.posActive !== false).length,
-    inactiveCount: items.filter(i => i.posActive === false).length, missingCount: 0,
-    updatedAt: state.posStockUpdatedAt || '' };
+  const st = posCatalogPublicStatus();
+  const fm = st.filterMeta || {};
+  return { count: st.total || 0, activeCount: st.total || 0,
+    inactiveCount: Number(fm.excludedInactive) || 0, missingCount: 0,
+    updatedAt: st.updatedAt ? st.updatedAt.replace(/^(\d{4})-(\d{2})-(\d{2}) /, '$3/$2/$1 ') : '' };
 }
 /* Đích ghi của cả 2 chức năng: FILE KHO (connIds().kho) — tab
    TỒN_KHO_POS + DON_DA_NHAN nằm chung file với mọi dữ liệu Kho. */
@@ -22097,7 +21949,7 @@ async function ensurePosSyncTabs() {
   const id = connIds().kho;
   if (posSyncTabsReadyFor === id) return;
   const titles = await apiSheetTitles(id);
-  for (const [tab, header] of [[POS_SYNC_STOCK_TAB, POS_SYNC_STOCK_HEADER], [POS_SYNC_ORDERS_TAB, POS_SYNC_ORDERS_HEADER]]) {
+  for (const [tab, header] of [[POS_SYNC_ORDERS_TAB, POS_SYNC_ORDERS_HEADER]]) {
     const lastCol = String.fromCharCode(64 + header.length);
     if (!titles.includes(tab)) {
       await apiAddSheet(id, tab);
@@ -22128,114 +21980,11 @@ function bkkPartsOfIso(iso) {
   return p;
 }
 
-/* --- Chức năng 1: tồn kho --- */
-/* .71: biến thể ĐANG HOẠT ĐỘNG trên POS — thám dữ liệu thật của MCP
-   list_products_variations (03/12): biến thể đang bán thật trong đơn
-   hôm nay có is_locked ∈ {false, null}, KHÔNG bao giờ true;
-   is_hidden/is_removed = true là đã ẩn/đã xoá. Thiếu field (null)
-   coi như đang hoạt động. Cấp sản phẩm API không có field trạng
-   thái dùng được (is_published luôn null) → lọc ở cấp biến thể;
-   sản phẩm tắt mọi biến thể thì không còn dòng nào + vắng mặt khỏi
-   snapshot. */
-function posVariationActive(v) {
-  if (!v || typeof v !== 'object') return false;
-  if (v.is_locked === true || v.is_hidden === true || v.is_removed === true) return false;
-  const prod = (v.product && typeof v.product === 'object') ? v.product : {};
-  if (prod.is_hidden === true || prod.is_removed === true) return false;
-  return true;
-}
-/* Ánh xạ mỗi BIẾN THỂ → 1 dòng đúng 11 cột của tab TỒN_KHO_POS hiện
-   hữu (kiểm chứng từ ảnh chụp tab thật 03/12 15:24): Mã sản phẩm ←
-   display_id của SẢN PHẨM; Tên sản phẩm ← product.name; Mã mẫu ←
-   display_id/sku của BIẾN THỂ (vd 1635, 0101); Phân loại / Thuộc tính
-   ← các giá trị fields[] của biến thể nối ', ' (vd "200Gr", "Set Cua
-   Thịt 250K" — tab thật chỉ ghi giá trị, không ghi tên thuộc tính);
-   Mã vạch ← barcode của biến thể; Danh mục ← danh mục sản phẩm (API
-   không có → trống); Kho thao tác ← tên kho của biến thể (không có →
-   trống); Nhà cung cấp ← API có mới ghi; Có thể bán ← số bán được
-   (available) nếu API phân biệt, không thì = Tổng tồn kho như tab
-   hiện tại; Tổng tồn kho ← remain_quantity; Cập nhật lúc ← thời điểm
-   chạy "HH:MM:SS DD/MM/YYYY" (1 mốc chung cho cả lần chạy).
-   .71: CHỈ ánh xạ biến thể ĐANG HOẠT ĐỘNG (posVariationActive) —
-   trả { rows, total (mọi biến thể POS trả về), products (snapshot
-   gọn: sản phẩm đang hoạt động, dedupe theo sản phẩm) }.
-   .76 (June chốt 03/12 17:40): RÚT GỌN cột Tên sản phẩm khi GHI
-   SHEET — các dòng biến thể LIỀN KỀ của cùng 1 sản phẩm chỉ ghi tên
-   ở dòng đầu, các dòng sau để trống tên. Nhận diện "cùng sản phẩm"
-   theo product_id của biến thể (dự phòng: product.id rồi mới tới
-   display_id sản phẩm) — TUYỆT ĐỐI không so theo tên, để 2 sản
-   phẩm khác nhau trùng tên vẫn ghi tên đầy đủ ở dòng đầu của mỗi
-   sản phẩm. Chỉ áp cho mảng rows ghi Sheet; snapshot (products)
-   vẫn giữ tên đầy đủ cho mọi sản phẩm. */
-async function fetchPosStockRows(apiKey, shopId) {
-  /* v3.71 (June chốt 15/12): kéo TOÀN BỘ sản phẩm/biến thể POS, gồm cả
-     không hoạt động, phân trang tới hết; mỗi dòng ghi Trạng thái POS +
-     Đơn vị. Đồng bộ chỉ cập nhật danh mục/trạng thái POS — tuyệt đối
-     không ghi đè tồn kho cửa hàng/phiếu/sổ kho. */
-  const p = nowParts();
-  const stamp = `${p.hour}:${p.minute}:${p.second} ${p.day}/${p.month}/${p.year}`;
-  const rows = [];
-  const prodMap = new Map();
-  let prevRowProdKey = '';
-  let total = 0, activeVariations = 0, inactiveVariations = 0;
-  let page = 1, totalPages = 1;
-  do {
-    const payload = await mcpCallTool(apiKey, 'pos_product', { action: 'list_products_variations', shop_id: shopId, page_size: 100, page_number: page });
-    const data = Array.isArray(payload.data) ? payload.data : [];
-    totalPages = Number(payload.total_pages) || 1;
-    for (const v of data) {
-      total++;
-      const active = posVariationActive(v);
-      if (active) activeVariations++; else inactiveVariations++;
-      const prod = (v && v.product && typeof v.product === 'object') ? v.product : {};
-      const pCode = String(prod.display_id !== undefined && prod.display_id !== null ? prod.display_id : '');
-      const pName = String(prod.name || '');
-      const unit = String(v.unit_name || v.unit || prod.unit_name || prod.unit || '').trim();
-      const pk = pCode ? 'c:' + pCode : 'n:' + normProdName(pName);
-      if (pCode || pName) {
-        let rec = prodMap.get(pk);
-        if (!rec) { rec = { code: pCode, name: pName, active: false, onPos: true, unit, variantCount: 0, activeVariantCount: 0, lastSeenAt: '' }; prodMap.set(pk, rec); }
-        rec.variantCount++;
-        if (active) { rec.active = true; rec.activeVariantCount++; }
-        if (!rec.unit && unit) rec.unit = unit;
-      }
-      const attr = (Array.isArray(v.fields) ? v.fields : []).map(f => {
-        if (!f) return '';
-        return String(f.value || f.keyValue || f.name || '');
-      }).filter(Boolean).join(', ');
-      const wh = v.warehouse_name
-        || (v.warehouse && v.warehouse.name)
-        || (Array.isArray(v.warehouses) ? v.warehouses.map(w => String((w && (w.warehouse_name || w.name)) || '')).filter(Boolean).join(', ') : '');
-      const remain = Number(v.remain_quantity) || 0;
-      const availRaw = (v.available_quantity !== undefined && v.available_quantity !== null) ? v.available_quantity
-        : (v.sellable_quantity !== undefined && v.sellable_quantity !== null) ? v.sellable_quantity
-        : (v.available !== undefined && v.available !== null) ? v.available : null;
-      const pidRaw = (v.product_id !== undefined && v.product_id !== null && v.product_id !== '') ? v.product_id
-        : (prod.id !== undefined && prod.id !== null && prod.id !== '') ? prod.id : '';
-      const rowProdKey = pidRaw !== '' ? 'pid:' + String(pidRaw) : (pCode ? 'c:' + pCode : '');
-      const rowName = (rowProdKey && rowProdKey === prevRowProdKey) ? '' : pName;
-      if (rowProdKey) prevRowProdKey = rowProdKey;
-      rows.push([
-        pCode, rowName, String(v.display_id || v.sku || ''), attr, String(v.barcode || ''),
-        String(prod.category_name || (prod.category && prod.category.name) || v.category_name || ''),
-        String(wh || ''),
-        String(v.supplier_name || prod.supplier_name || (v.supplier && v.supplier.name) || ''),
-        availRaw === null ? remain : (Number(availRaw) || 0), remain, stamp,
-        active ? 'Hoạt động' : 'Không hoạt động', unit
-      ]);
-    }
-    page++;
-  } while (page <= totalPages);
-  const products = [...prodMap.values()];
-  return { rows, total, products, activeVariations, inactiveVariations,
-    activeProducts: products.filter(x => x.active).length,
-    inactiveProducts: products.filter(x => !x.active).length };
-}
 /* ===== ĐỆM DANH MỤC POS NỀN KHO/SALE (29/12/2026) =====
    June chốt chuyển tìm sản phẩm khỏi Neon: POS là nguồn danh mục,
    máy chủ giữ đệm RAM + file đĩa, đồng bộ đầu ngày/4 giờ/thủ công.
    Tìm kiếm chỉ quét đệm local, 0 gọi POS và 0 đọc Neon theo lượt gõ.
-   POS lỗi giữ nguyên đệm cũ; chưa có đệm mới dùng snapshot RAM cũ. */
+   POS lỗi giữ nguyên đệm cũ; POS lỗi giữ đệm đĩa/RAM cũ. */
 const POS_CATALOG_CACHE_FILE = process.env.POS_CATALOG_CACHE_FILE
   || path.join(__dirname, '..', '..', 'data', 'pos-catalog-cache.json');
 const POS_CATALOG_TTL_MS = Math.max(15 * 60 * 1000, Number(process.env.POS_CATALOG_TTL_MS) || 4 * 60 * 60 * 1000);
@@ -22253,6 +22002,7 @@ function posCatalogLoadDisk() {
       posCatalogCache.filterMeta = raw.filterMeta || null;
       posCatalogCache.sync = raw.sync || null;
       posCatalogCache.source = 'disk';
+      posCatalogMirrorState();
     }
   } catch { /* chưa có đệm đĩa */ }
 }
@@ -22265,36 +22015,13 @@ function posCatalogSaveDisk() {
     fs.renameSync(tmp, POS_CATALOG_CACHE_FILE);
   } catch (e) { console.error('[pos-catalog] lưu đệm đĩa lỗi, giữ RAM:', e.message); }
 }
-function posCatalogFallbackItems() {
-  return (state.posSyncStockItems || [])
-    .filter(i => i && i.posActive === true && String(i.sampleCode || '').trim())
-    .map(i => {
-      const item = { key: i.key || ('pos:' + i.sampleCode), variationId: '', productId: '',
-        sku: i.sku || '', productCode: i.sku || '', sampleCode: String(i.sampleCode || '').trim(),
-        barcode: i.barcode || '', name: i.name || '', variant: i.variant || '', attribute: i.variant || '',
-        label: productLabel(i, null), category: i.category || '', warehouse: i.warehouse || '',
-        supplier: i.supplier || '', unit: i.unit || '', exchangeValue: 1, measureGroupId: '',
-        price: Number(i.price) || 0, stock: i.stock != null ? Number(i.stock) : null,
-        remain: i.stock != null ? Number(i.stock) : null,
-        sellable: i.sellable != null ? Number(i.sellable) : null,
-        incoming: i.incoming != null ? Number(i.incoming) : null,
-        weight: i.weight || '', imageUrl: i.imageUrl || i.image || '', posActive: true, posStatus: 'Hoạt động' };
-      item._n = normProdName(item.name + ' ' + item.variant);
-      item._codes = [item.sampleCode, item.sku, item.barcode].map(x => normProdName(x)).filter(Boolean);
-      return item;
-    });
+function posCatalogMirrorState() {
+  state.posSyncStockItems = posCatalogCache.items || [];
+  state.posStockUpdatedAt = posCatalogCache.at ? posSyncFmtMs(posCatalogCache.at) : '';
 }
-function posCatalogEnsureFallback() {
+function posCatalogEnsureLoaded() {
   posCatalogLoadDisk();
-  if (!posCatalogCache.items.length) {
-    const fallback = posCatalogFallbackItems();
-    if (fallback.length) {
-      posCatalogCache.items = fallback;
-      posCatalogCache.at = posCatalogCache.at || Date.now();
-      posCatalogCache.source = 'snapshot-ram';
-      posCatalogCache.filterMeta = { total: fallback.length, eligible: fallback.length, excludedInactive: 0, excludedMissingSample: 0 };
-    }
-  }
+  posCatalogMirrorState();
   return posCatalogCache;
 }
 function posCatalogAdminKeyCfg() {
@@ -22350,7 +22077,7 @@ async function posCatalogSyncNow(reason) {
       bytesReceived: after.bytesReceived - before.bytesReceived,
       bytesSent: after.bytesSent - before.bytesSent,
       slimBytes: posCatalogSlimBytes(items), ms: Date.now() - t0 };
-    posCatalogSaveDisk();
+    posCatalogSaveDisk(); posCatalogMirrorState();
     return posCatalogPublicStatus();
   })().catch(e => {
     posCatalogCache.error = String(e.message || e).slice(0, 250);
@@ -22359,7 +22086,7 @@ async function posCatalogSyncNow(reason) {
   return posCatalogCache.promise;
 }
 function posCatalogPublicStatus() {
-  posCatalogEnsureFallback();
+  posCatalogEnsureLoaded();
   return { ok: true, source: posCatalogCache.source || '', shopId: posCatalogCache.shopId || posCatalogAdminKeyCfg().shopId, hasAdminKey: posCatalogAdminKeyCfg().hasAdminKey, keySource: 'admin-system',
     total: posCatalogCache.items.length, filterMeta: posCatalogCache.filterMeta,
     updatedAt: posCatalogCache.at ? posSyncFmtMs(posCatalogCache.at) : '',
@@ -22370,7 +22097,7 @@ function posCatalogPublicStatus() {
 function posCatalogKickBackground(reason) {
   try {
     if (!LEGACY_BACKGROUND || db4NightQuiet()) return posCatalogPublicStatus();
-    posCatalogEnsureFallback();
+    posCatalogEnsureLoaded();
     const cfg = posCatalogAdminKeyCfg();
     const stale = !posCatalogCache.items.length || posCatalogCache.source !== 'pos'
       || Date.now() - posCatalogCache.at >= POS_CATALOG_TTL_MS
@@ -22387,51 +22114,19 @@ function posCatalogSearchLocal(query, limit) {
   const rows = searchPosCatalog(posCatalogCache.items, query, limit);
   return { rows, status: posCatalogPublicStatus() };
 }
-/* Dịch lỗi khoá bảo vệ của tab TỒN_KHO_POS thành câu rõ ràng — kết quả
-   chạy + NHAT_KY (runPosSync ghi 'Lỗi: ' + message) phải nói đúng
-   nguyên nhân thay vì lỗi Google chung chung. */
-function posSyncStockWriteError(e) {
-  if (e && /protect/i.test(String(e.message || ''))) {
-    return new Error('Không ghi được do tab TỒN_KHO_POS đang bị khóa bảo vệ — mở khóa tab (hoặc cấp quyền sửa cho tài khoản app) rồi chạy lại.');
-  }
-  return e;
-}
-async function writePosStockTab(rows) {
-  const id = connIds().kho;
-  const body = [POS_SYNC_STOCK_HEADER, ...rows];
-  /* v188: Neon Kho là danh mục chuẩn duy nhất; nhân viên Kho chỉ đọc Neon.
-     Admin đồng bộ delta vào Neon, không ghi đè Sheet toàn bộ mỗi lượt.
-     Sheet chỉ là cầu tạm khi Kho chưa ở Neon. */
-  if (khoPgActive()) {
-    const delta = await apiValuesUpdate(id, POS_SYNC_STOCK_TAB, 'A1', body, true);
-    return { neon: true, sheet: false, sheetError: '', delta: delta || null };
-  }
-  try {
-    await ensurePosSyncTabs();
-    let prevCount = 0;
-    try { prevCount = (await apiValuesGet(id, POS_SYNC_STOCK_TAB, 'A1:A10000')).length; } catch { prevCount = 0; }
-    const sheetBody = body.map(r => r.slice());
-    while (sheetBody.length < prevCount) sheetBody.push(POS_SYNC_STOCK_HEADER.map(() => ''));
-    await apiValuesUpdate(id, POS_SYNC_STOCK_TAB, 'A1', sheetBody, true);
-    return { neon: false, sheet: true, sheetError: '' };
-  } catch (e) { throw posSyncStockWriteError(e); }
-}
-
 /* --- .71: đối chiếu sản phẩm kho với POS + báo Kế toán mở ---
    Khớp 1 sản phẩm với snapshot POS: (a) có Mã SP (cột M của dòng
    phiếu nhập) → khớp display_id trong snapshot; (b) KHÔNG có mã →
    khớp tên chuẩn hoá (normProdName). Không khớp cả hai = "chưa có
    trên POS". */
-function posSyncOnPos(snapshot, code, name) {
-  if (!snapshot || !Array.isArray(snapshot.items) || !snapshot.items.length) return false;
+function posSyncOnPos(code, name) {
+  posCatalogEnsureLoaded();
+  const live = posCatalogCache.items || [];
+  if (!live.length) return false;
   const c = String(code || '').trim();
-  /* v3.71: "đã mở trên POS" = còn trên POS VÀ đang hoạt động; sản phẩm
-     không hoạt động/biến mất vẫn ở danh sách chờ để Kế toán bật lại. */
-  const live = snapshot.items.filter(x => x.onPos !== false && x.active !== false);
-  if (c) return live.some(x => String(x.code || '').trim() === c);
+  if (c) return live.some(x => String(x.sku || '').trim() === c || String(x.sampleCode || '').trim() === c);
   const n = normProdName(name || '');
-  if (!n) return false;
-  return live.some(x => normProdName(x.name || '') === n);
+  return !!n && live.some(x => normProdName(x.name || '') === n);
 }
 function posSyncPendingKey(x) {
   const c = String((x && x.code) || '').trim();
@@ -22494,9 +22189,9 @@ function posSyncInboundCatalog() {
    nhập — sản phẩm chưa có trên POS mà chưa chờ → thêm + báo Kế
    toán. Sửa trực tiếp cfg.pendingOpen (hàm gọi tự lưu cfg sau). */
 async function posSyncReconcilePending(cfg) {
-  if (!cfg.snapshot) return { added: 0 };
-  cfg.pendingOpen = (cfg.pendingOpen || []).filter(x => !posSyncOnPos(cfg.snapshot, x.code, x.name));
-  const missing = posSyncInboundCatalog().filter(prod => !posSyncOnPos(cfg.snapshot, prod.code, prod.name));
+  posCatalogEnsureLoaded(); if (!posCatalogCache.items.length) return { added: 0 };
+  cfg.pendingOpen = (cfg.pendingOpen || []).filter(x => !posSyncOnPos(x.code, x.name));
+  const missing = posSyncInboundCatalog().filter(prod => !posSyncOnPos(prod.code, prod.name));
   const added = posSyncAddPending(cfg, missing);
   if (added.length) await posSyncNotifyPending(added);
   return { added: added.length };
@@ -22509,13 +22204,13 @@ async function posSyncCheckInboundSlip(slip) {
   try {
     if (!slip || slip.type !== 'in' || slip.voidAll) return;
     const cfg = posSyncCfg();
-    if (!cfg.snapshot || !(cfg.snapshot.items || []).length) return;
+    posCatalogEnsureLoaded(); if (!posCatalogCache.items.length) return;
     const missing = [];
     for (const l of slip.lines || []) {
       if (l.voided) continue;
       const code = String(l.sku || '').trim(), name = String(l.name || '').trim();
       if (!code && !name) continue;
-      if (!posSyncOnPos(cfg.snapshot, code, name)) missing.push({ code, name, slipCode: slip.code || '' });
+      if (!posSyncOnPos(code, name)) missing.push({ code, name, slipCode: slip.code || '' });
     }
     if (!missing.length) return;
     const added = posSyncAddPending(cfg, missing);
@@ -22696,31 +22391,19 @@ async function posSyncExecuteSource(key, opts) {
     }
     let result;
     if (key === 'stock') {
-      const fetched = await fetchPosStockRows(cfg.apiKey, cfg.shopId);
-      const stockWrite = await writePosStockTab(fetched.rows);
-      /* v3.71: sản phẩm biến mất khỏi POS KHÔNG bị xóa khỏi danh mục app
-         và không đụng dữ liệu kho cửa hàng — giữ lại đánh dấu
-         onPos=false (Không còn trên POS) cho Admin kiểm tra. */
-      const prevItems = (cfg.snapshot && cfg.snapshot.items) || [];
-      const keyOf = x => String(x.code || '').trim() ? 'c:' + String(x.code).trim() : 'n:' + normProdName(x.name || '');
-      const prevOnPos = new Map(prevItems.filter(x => x.onPos !== false).map(x => [keyOf(x), x]));
-      const fetchedKeys = new Set(fetched.products.map(keyOf));
-      const newProducts = fetched.products.filter(x => !prevOnPos.has(keyOf(x))).length;
-      const missing = prevItems.filter(x => !fetchedKeys.has(keyOf(x)))
-        .map(x => ({ ...x, onPos: false, lastSeenAt: x.lastSeenAt || (cfg.snapshot && cfg.snapshot.at) || '' }));
-      cfg.snapshot = { at: startedAt, items: [...fetched.products, ...missing] };
+      const status = await posCatalogSyncNow(source === 'auto' ? 'pos-sync-auto' : 'pos-sync-manual');
       const pend = await posSyncReconcilePending(cfg).catch(e => { console.error('Đối chiếu SP chờ mở trên POS lỗi:', e.message); return { added: 0 }; });
       result = {
-        rows: fetched.rows.length, total: fetched.total, records: fetched.rows.length,
-        activeProducts: fetched.activeProducts, inactiveProducts: fetched.inactiveProducts,
-        newProducts, missingProducts: missing.length,
-        sheetCatalog: !!(stockWrite && stockWrite.sheet), neonCatalog: !!(stockWrite && stockWrite.neon), catalogDelta: (stockWrite && stockWrite.delta) || null,
-        sheetCatalogError: (stockWrite && stockWrite.sheetError) || '',
-        text: `${fetched.products.length} sản phẩm POS (${fetched.activeProducts} hoạt động · ${fetched.inactiveProducts} không hoạt động · ${newProducts} mới${missing.length ? ` · ${missing.length} không còn trên POS` : ''}) · danh mục chuẩn Neon Kho ${stockWrite && stockWrite.neon ? 'đã đồng bộ delta' + (stockWrite.delta ? ` (mới ${stockWrite.delta.inserted || 0} · đổi ${stockWrite.delta.updated || 0} · giữ ${stockWrite.delta.unchanged || 0} · mất ${stockWrite.delta.missing || 0})` : '') : 'CHƯA cập nhật'}`
+        rows: status.total, total: (status.filterMeta && status.filterMeta.total) || status.total,
+        records: status.total, activeProducts: status.total,
+        inactiveProducts: (status.filterMeta && status.filterMeta.excludedInactive) || 0,
+        newProducts: 0, missingProducts: 0, sheetCatalog: false, neonCatalog: false,
+        catalogDelta: status.sync || null, sheetCatalogError: '',
+        text: `${status.total} biến thể POS đang hoạt động có mã mẫu · đệm nền máy chủ đã đồng bộ, không ghi danh mục vào Neon`
       };
       recordAudit(by || 'Hệ thống', auditAction, `${result.text} · ${source === 'auto' ? 'tự động' : 'chạy tay'}${pend.added ? ` · báo Kế toán mở thêm ${pend.added} SP chưa có trên POS` : ''}`, '');
       const fresh = posSyncCfg();
-      fresh.snapshot = cfg.snapshot; fresh.pendingOpen = cfg.pendingOpen;
+      fresh.pendingOpen = cfg.pendingOpen;
       await posSyncSaveCfg(fresh);
     } else {
       const windowDays = dateKey ? 1 : (key === 'full' ? 7 : 2);

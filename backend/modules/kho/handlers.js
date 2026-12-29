@@ -847,17 +847,12 @@ async function khoApiKhoPosCatalogGetHandler(deps, ctx) {
         || store.get((i.sku || '') + '\u0002' + normProdName(i.name || ''));
       if (st) { g.storeStock = round3((g.storeStock || 0) + st.stock); if (!g.storeUnit) g.storeUnit = st.unit || ''; }
     }
-    const snap = posSyncCfg().snapshot;
-    for (const x of (snap && snap.items) || []) {
-      if (x.onPos !== false) continue;
-      const k = x.code ? 'c:' + x.code : 'n:' + normProdName(x.name);
-      if (!groups.has(k)) groups.set(k, { code: x.code || '', name: x.name || '', unit: x.unit || '', active: false, onPos: false, variants: [], storeStock: null, storeUnit: '', lastSeenAt: x.lastSeenAt || '' });
-    }
     let rows = [...groups.values()].map(g => ({ ...g,
       posStatus: !g.onPos ? 'Không còn trên POS' : g.active ? 'Hoạt động' : 'Không hoạt động',
       unit: g.storeUnit || g.unit || 'Kg' }));
-    const counts = { all: rows.length, active: rows.filter(r => r.onPos && r.active).length,
-      inactive: rows.filter(r => r.onPos && !r.active).length, missing: rows.filter(r => !r.onPos).length };
+    const catCounts = khoPosCatalog();
+    const counts = { all: rows.length + (catCounts.inactiveCount || 0), active: rows.filter(r => r.onPos && r.active).length,
+      inactive: catCounts.inactiveCount || 0, missing: 0 };
     if (status === 'active') rows = rows.filter(r => r.onPos && r.active);
     else if (status === 'inactive') rows = rows.filter(r => r.onPos && !r.active);
     else if (status === 'missing') rows = rows.filter(r => !r.onPos);
@@ -1904,7 +1899,7 @@ async function khoApiKhoPosSyncGetHandler(deps, ctx) {
     const pub = f => ({ time: f.time, enabled: f.enabled, lastRun: f.lastRun });
     /* .71: kèm snapshot (mốc thời gian) + danh sách sản phẩm chờ Kế
        toán mở trên POS để panel vẽ khối "Sản phẩm chờ mở trên POS". */
-    return send(res, 200, { hasKey: !!cfg.apiKey, shopId: cfg.shopId, stock: pub(cfg.stock), orders: pub(cfg.orders), snapshotAt: cfg.snapshot ? cfg.snapshot.at : '', pendingOpen: cfg.pendingOpen || [], posCatalog: khoPosCatalog(), khoLoadStats: state.khoLoadStats || null, catalogSource: 'Neon Kho', ...posSyncPublicStatus(cfg) });
+    return send(res, 200, { hasKey: !!cfg.apiKey, shopId: cfg.shopId, stock: pub(cfg.stock), orders: pub(cfg.orders), snapshotAt: khoPosCatalog().updatedAt || '', pendingOpen: cfg.pendingOpen || [], posCatalog: khoPosCatalog(), khoLoadStats: state.khoLoadStats || null, catalogSource: 'Đệm POS nền máy chủ', ...posSyncPublicStatus(cfg) });
   }
 
 async function khoApiKhoPosSyncKeyPostHandler(deps, ctx) {
