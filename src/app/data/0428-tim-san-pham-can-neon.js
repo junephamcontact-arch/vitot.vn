@@ -61,21 +61,17 @@
     var my=++seq;
     var enc=encodeURIComponent(q||"");
     Promise.all([
-      window.vitotApiFetch("/api/legacy/kho/products?src=warehouse"
-        +"&blind=1&stock=1&limit=20&q="+enc)
-        .catch(function(){return null;}),
       window.vitotApiFetch("/api/legacy/kho/products?src=pos"
-        +"&blind=1&limit=20&q="+enc)
+        +"&stock=1&limit=20&q="+enc)
         .catch(function(){return null;})
     ]).then(function(all){
-      if(all[0]||all[1])cache[ck]=Date.now();
+      if(all[0])cache[ck]=Date.now();
       if(my!==seq)return;
       window.__vtWeighProdDiag={q:q||"",
         warehouse:all[0]&&all[0].items?all[0].items.length:null,
-        catalog:all[1]&&all[1].items?all[1].items.length:null,
+        catalog:all[0]&&all[0].items?all[0].items.length:null,
         at:Date.now()};
       merge(all[0]&&all[0].items);
-      merge(all[1]&&all[1].items);
       if(input&&document.contains(input)
           &&typeof comboRenderMenu==="function"){
         var combo=input.closest("[data-prod-combo]");

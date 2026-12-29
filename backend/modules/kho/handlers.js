@@ -868,141 +868,60 @@ async function khoApiKhoPosCatalogGetHandler(deps, ctx) {
   }
 
 async function khoApiKhoProductsGetHandler(deps, ctx) {
-  const { req, res, url, user, method, path: p } = ctx;
-  const { canAct, canDo, computeLedger, entryKeyOf, findPosItem, isAdmin, khoCatalogSearch, khoPosCatalog, needUser, normProdName, prodSearchMatch, prodSearchSort, productLabel, refreshKho, resolveProdCodes, round3, send, soldUndeductedByName, state, storeStockByPosKey } = deps;
-  let { posPickerMemo } = deps;
-
+  const { req, res, url, user } = ctx;
+  const { canAct, canDo, computeLedger, entryKeyOf, needUser, normProdName, posCatalogSearchLocal, round3, send, soldUndeductedByName } = deps;
   try {
-    /* Nguồn chọn sản phẩm phục vụ CẢ màn Tra cứu (kho-inventory) lẫn các form
-       phiếu: người chỉ có quyền THAO TÁC 1 loại phiếu (không có kho-inventory)
-       vẫn phải tra được sản phẩm để lập phiếu (v1.291126.27). */
     if (!needUser(req, res)) return;
-    /* v2.201226.8: Sale/Kho luôn tra được danh mục cho phiếu cân
-       kể cả quyền tùy chỉnh thiếu 'weigh' (ca Sale Tâm tìm Tôm
-       hùm bông không ra) — chỉ danh mục, blind vẫn che tồn. */
     if (!['sale', 'kho'].includes(user.dept) && !canDo(user, 'kho-inventory') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !canDo(user, 'weigh') && !canDo(user, 'sale-programs')) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
-    /* v188: thao tác Kho chỉ Neon/RAM danh mục chuẩn, không POS, không nạp lại toàn Kho khi tìm.
-       v2.221226.6: luôn qua refreshKho(false) như mọi màn Kho (đệm
-       TTL 25s) — bản cũ bỏ qua khi RAM đã có hàng nên đồng bộ POS
-       xong danh mục trong RAM vẫn cũ vô hạn tới khi màn khác nạp. */
-    await refreshKho(false);
+    /* 29/12/2026 June chốt: tìm sản phẩm chỉ quét đệm POS nền ở máy
+       chủ, không refreshKho/Neon và không gọi POS theo lượt gõ. */
     const src = String(url.searchParams.get('src') || 'pos');
-    /* v3.10: Sale chọn sản phẩm cân chỉ thấy danh mục, không thấy số tồn. */
     const blind = url.searchParams.get('blind') === '1' || (!canDo(user, 'kho-inventory') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !canDo(user, 'sale-programs'));
     const wh = String(url.searchParams.get('warehouse') || '');
-    const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
-    /* June 28/12/2026: picker chỉ sản phẩm đang hoạt động + mã mẫu thật.
-       Không suy mã mẫu từ SKU/Mã SP; chưa có trên POS cũng loại. */
-    const eligibleProduct = x => !!String((x && x.sampleCode) || '').trim() && x && x.posActive === true;
-    const productFilterMeta = rows => ({
-      total: rows.length,
-      eligible: rows.filter(eligibleProduct).length,
-      excludedInactive: rows.filter(x => !(x && x.posActive === true)).length,
-      excludedMissingSample: rows.filter(x => !String((x && x.sampleCode) || '').trim()).length
-    });
-    if (src === 'warehouse') {
-      const showStock = !blind || (canDo(user, 'weigh') && url.searchParams.get('stock') === '1');
-      const undMap = showStock ? soldUndeductedByName() : null;
-      /* .47: picker kho gồm cả BÁN THÀNH PHẨM (chỉ xuất hiện qua phiếu chế
-         biến, processIn > 0, chưa từng có phiếu Nhập) — thành phẩm của phiếu
-         công đoạn trước phải chọn lại được làm đầu vào của phiếu sau. Sổ đối
-         soát / "bán hôm nay" vẫn dùng warehouseEntries() như cũ. */
-      let items = computeLedger().filter(e => e.fromInbound || e.processIn > 0);
-      if (wh) items = items.filter(e => e.warehouse === wh);
-      items.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
-      /* v150: lọc/xếp hạng/cắt limit trước khi dựng payload; tra POS
-         qua chỉ mục mã, không quét toàn bộ danh mục cho từng mặt hàng. */
-      let cand = items.map(e => {
-        const codes = resolveProdCodes(e.code, e.name, e.warehouse);
-        const pos = findPosItem(codes.sampleCode || codes.sku || e.code, e.name, e.warehouse);
-        return { e, codes, pos, name: e.name, code: e.code, sku: codes.sku, sampleCode: codes.sampleCode,
-          warehouse: e.warehouse, posActive: pos ? pos.posActive === true : null, posStatus: pos ? (pos.posStatus || (pos.posActive === false ? 'Không hoạt động' : 'Hoạt động')) : 'Chưa có trên POS' };
-      });
-      const filterMeta = productFilterMeta(cand);
-      cand = cand.filter(eligibleProduct);
-      if (q) cand = prodSearchSort(cand.filter(x => prodSearchMatch(x.name + ' ' + x.code + ' ' + x.sku + ' ' + x.sampleCode + ' ' + x.warehouse + ' ' + x.posStatus, q)), q);
-      const limit = Math.min(20, Math.max(1, parseInt(url.searchParams.get('limit') || '20') || 20));
-      cand = cand.slice(0, limit);
-      const out = cand.map(({ e, codes, pos, posStatus }) => {
-        const base = { key: 'wh:' + entryKeyOf(e.warehouse, e.code, e.name), warehouse: e.warehouse, code: e.code, name: e.name, label: e.name, variant: (pos && pos.variant) || '', attribute: (pos && pos.variant) || '', unit: e.unit || (pos && pos.unit) || '', sku: codes.sku, sampleCode: codes.sampleCode, fromProcess: !e.fromInbound && e.processIn > 0,
-          posActive: pos ? pos.posActive !== false : null, posStatus,
-          barcode: pos ? (pos.barcode || '') : '',
-          stock: blind ? null : (pos && pos.stock != null ? Number(pos.stock) : null),
-          posStock: blind ? null : (pos ? Number(pos.stock) || 0 : null),
-          price: pos && pos.price ? Number(pos.price) || 0 : 0,
-          imageUrl: pos ? (pos.imageUrl || pos.image || '') : '',
-          incoming: pos && pos.incoming != null ? Number(pos.incoming) : null,
-          weight: pos ? (pos.weight || '') : '' };
-        if (!showStock) return base;
-        const und = undMap.get(normProdName(e.name)) || 0;
-        return { ...base, balance: e.stock, actualStock: round3(e.stock - und),
-          sellable: pos && pos.sellable != null ? Number(pos.sellable) : null };
-      });
-      return send(res, 200, { items: out, filterMeta }, { etag: true });
-    }
-    const hideNums = blind; /* Kho/Sale chương trình được xem tồn picker; chỉ blind mới che số. */
-    /* 1.291126.100: nguồn picker POS = state.posSyncStockItems
-       (tab TỒN_KHO_POS / bảng pos_stock_snapshot — đồng bộ tồn kho MỚI
-       NHẤT do chính app ghi, nạp ở loadKho). .102: đây là nguồn DUY
-       NHẤT — snapshot rỗng thì danh mục RỖNG kèm posNote nói rõ lý do
-       (chưa đồng bộ được tồn POS), KHÔNG còn lùi về state.backup.items
-       của file DATA BASE BACKUP đã cắt. posUpdatedAt theo
-       khoPosCatalog() (mốc snapshot đồng bộ mới). */
-    const srcItems = state.posSyncStockItems || [];
-    /* .37 (Đ9): memoize mảng items đã map theo (khoGen + mốc snapshot
-       posStockUpdatedAt + chế độ mù số): mốc không đổi → trả bản đệm,
-       không map lại toàn bộ snapshot mỗi lần mở form phiếu. */
-    const posMemoKey = (state.khoGen || 0) + '|' + (state.posStockUpdatedAt || '') + '|' + (hideNums ? 'blind' : 'full') + '|' + (blind ? 'b1' : 'b0');
-    let items;
-    if (posPickerMemo.key === posMemoKey && posPickerMemo.items) items = posPickerMemo.items;
-    else {
-      const store = blind ? null : storeStockByPosKey();
-      items = srcItems.map(i => {
-        const st = store ? (store.get((i.sampleCode || i.sku || '') + '\u0002' + normProdName(productLabel(i, null)))
-          || store.get((i.sku || '') + '\u0002' + normProdName(i.name || ''))) : null;
-        const base = { key: i.key, sku: i.sku, name: i.name, variant: i.variant, label: productLabel(i, null), sampleCode: i.sampleCode, barcode: i.barcode, category: i.category, warehouse: i.warehouse, supplier: i.supplier,
-          /* v3.71: trạng thái POS + đơn vị + tồn cửa hàng cho ô tìm nhập kho;
-             hàng mới chưa có tồn cửa hàng vẫn chọn nhập được. */
-          posActive: i.posActive !== false, posStatus: i.posStatus || (i.posActive === false ? 'Không hoạt động' : 'Hoạt động'),
-          unit: (st && st.unit) || i.unit || 'Kg',
-          storeStock: blind ? undefined : (st ? st.stock : null), storeUnit: st ? (st.unit || '') : '',
-          attribute: i.variant || '', price: i.price ? Number(i.price) || 0 : 0,
-          imageUrl: i.imageUrl || i.image || '',
-          incoming: i.incoming != null ? Number(i.incoming) : null,
-          weight: i.weight || '' };
-        return hideNums ? base : { ...base, stock: i.stock, sellable: i.sellable };
-      });
-      items = items.filter(eligibleProduct);
-      posPickerMemo = { key: posMemoKey, items };
-    }
-    const filterMeta = productFilterMeta(srcItems);
-    const limit = Math.min(20, Math.max(1, parseInt(url.searchParams.get('limit') || '20') || 20));
-    let outItems = khoCatalogSearch(items, q, limit);
-    if (q && outItems.length < limit) {
-      const seen = new Set(outItems.map(i => (i.sampleCode || i.sku || '') + '|' + normProdName(i.label || i.name || '')));
+    const q = String(url.searchParams.get('q') || '').trim();
+    const limit = Math.min(200, Math.max(1, parseInt(url.searchParams.get('limit') || '20') || 20));
+    const found = posCatalogSearchLocal(q, Math.min(200, Math.max(limit, 50)));
+    const status = found.status || {};
+    const ledgerByCode = new Map(), ledgerByName = new Map();
+    try {
       for (const e of computeLedger().filter(x => x.fromInbound || x.processIn > 0)) {
-        if (outItems.length >= limit) break;
-        const codes = resolveProdCodes(e.code, e.name, e.warehouse);
-        const pos = findPosItem(codes.sampleCode || codes.sku || e.code, e.name, e.warehouse);
-        if (!eligibleProduct({ sampleCode: codes.sampleCode, posActive: pos ? pos.posActive === true : null })) continue;
-        const key = (codes.sampleCode || codes.sku || '') + '|' + normProdName(e.name);
-        if (seen.has(key)) continue;
-        if (!prodSearchMatch(e.name + ' ' + e.code + ' ' + codes.sku + ' ' + codes.sampleCode + ' ' + e.warehouse, q)) continue;
-        seen.add(key);
-        outItems.push({ key: 'wh:' + entryKeyOf(e.warehouse, e.code, e.name), sku: codes.sku, name: e.name, label: e.name, variant: '', attribute: '',
-          sampleCode: codes.sampleCode, barcode: pos.barcode || '', warehouse: e.warehouse, unit: e.unit || 'Kg',
-          posActive: true, posStatus: pos.posStatus || 'Hoạt động', storeStock: blind ? undefined : e.stock,
-          stock: blind ? null : (pos.stock != null ? Number(pos.stock) : e.stock),
-          attribute: pos.variant || '', price: pos.price ? Number(pos.price) || 0 : 0,
-          imageUrl: pos.imageUrl || pos.image || '',
-          incoming: pos.incoming != null ? Number(pos.incoming) : null,
-          weight: pos.weight || '',
-          sellable: blind ? null : (pos.sellable != null ? Number(pos.sellable) : null) });
+        if (wh && e.warehouse !== wh) continue;
+        const code = String(e.code || '').trim();
+        if (code && !ledgerByCode.has(code)) ledgerByCode.set(code, e);
+        const nameKey = normProdName(e.name || '');
+        if (nameKey && !ledgerByName.has(nameKey)) ledgerByName.set(nameKey, e);
       }
-    }
-    return send(res, 200, { items: outItems.slice(0, 20), filterMeta, posUpdatedAt: khoPosCatalog().updatedAt, posNote: items.length ? '' : 'Chưa có sản phẩm đang hoạt động có mã mẫu trong danh mục Neon Kho — Admin đồng bộ sản phẩm POS trong Cài đặt → Kết nối, rồi mở lại form.' });
-  
-  } finally { if (deps.__set_posPickerMemo) deps.__set_posPickerMemo(posPickerMemo); }
+    } catch { /* đệm POS vẫn phục vụ khi sổ RAM chưa nạp */ }
+    const showStock = !blind || (canDo(user, 'weigh') && url.searchParams.get('stock') === '1');
+    const undMap = showStock ? soldUndeductedByName() : null;
+    let rows = (found.rows || []).map(i => {
+      const e = ledgerByCode.get(String(i.sampleCode || '').trim())
+        || ledgerByCode.get(String(i.sku || '').trim())
+        || ledgerByName.get(normProdName(i.name || ''));
+      const base = { ...i, key: src === 'warehouse' && e ? 'wh:' + entryKeyOf(e.warehouse, e.code, e.name) : i.key,
+        warehouse: (e && e.warehouse) || i.warehouse || '', unit: (e && e.unit) || i.unit || '',
+        storeStock: blind ? undefined : (e ? e.stock : null),
+        stock: blind ? null : (i.stock != null ? Number(i.stock) : (e ? e.stock : null)),
+        remain: blind ? null : (i.remain != null ? Number(i.remain) : (i.stock != null ? Number(i.stock) : null)),
+        sellable: blind ? null : (i.sellable != null ? Number(i.sellable) : null),
+        fromProcess: !!(e && !e.fromInbound && e.processIn > 0) };
+      if (!showStock || !e) return base;
+      const und = undMap.get(normProdName(e.name)) || 0;
+      return { ...base, balance: e.stock, actualStock: round3(e.stock - und) };
+    });
+    if (src === 'warehouse') rows.sort((a, b) => (b.storeStock != null) - (a.storeStock != null));
+    rows = rows.slice(0, limit);
+    const filterMeta = status.filterMeta || { total: status.total || rows.length, eligible: status.total || rows.length, excludedInactive: 0, excludedMissingSample: 0 };
+    return send(res, 200, { items: rows, filterMeta, posUpdatedAt: status.updatedAt || '',
+      posCatalog: { source: status.source || '', total: status.total || 0, cacheAgeSec: status.cacheAgeSec,
+        hasAdminKey: !!status.hasAdminKey, keySource: status.keySource || 'admin-system', syncing: !!status.syncing,
+        error: status.error || '' },
+      posNote: rows.length ? '' : (status.hasAdminKey
+        ? 'Chưa thấy sản phẩm khớp trong đệm POS nền — thử mã mẫu/Mã SP/barcode hoặc Admin đồng bộ lại danh mục POS.'
+        : 'Admin chưa gắn Key POS hệ thống trong Hồ sơ nhân sự Admin — June gắn key có quyền sản phẩm/tồn/giá rồi đồng bộ lại.') }, { etag: true });
+  } catch (e) {
+    return send(res, 500, { error: 'Chưa tìm được sản phẩm, đã báo Admin. Thử lại sau ít phút.' });
+  }
 }
 
 async function khoApiKhoStockCardGetHandler(deps, ctx) {

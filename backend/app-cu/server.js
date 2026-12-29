@@ -93,6 +93,7 @@ const SOFT_UPDATE_SINCE = 'v2.111226.77';
    đúng khuôn coi như bản 0 (cũ nhất) để logic mốc chuyển cơ chế an toàn. */
 const { appVerCmp } = require('../shared/version'); /* Modular Monolith: shared/version */
 const { neonDayKey, neonBytes } = require('../shared/metrics');
+const { mapPosVariation, publicPosItem, searchPosCatalog, slimBytes: posCatalogSlimBytes } = require('../shared/pos-catalog-cache');
 const DRY_RUN = process.env.SHEETS_DRY_RUN === '1';
 const TOKEN_URL = process.env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token';
 const API_BASE = (process.env.SHEETS_API_BASE || 'https://sheets.googleapis.com').replace(/\/$/, '');
@@ -22230,6 +22231,162 @@ async function fetchPosStockRows(apiKey, shopId) {
     activeProducts: products.filter(x => x.active).length,
     inactiveProducts: products.filter(x => !x.active).length };
 }
+/* ===== ĐỆM DANH MỤC POS NỀN KHO/SALE (29/12/2026) =====
+   June chốt chuyển tìm sản phẩm khỏi Neon: POS là nguồn danh mục,
+   máy chủ giữ đệm RAM + file đĩa, đồng bộ đầu ngày/4 giờ/thủ công.
+   Tìm kiếm chỉ quét đệm local, 0 gọi POS và 0 đọc Neon theo lượt gõ.
+   POS lỗi giữ nguyên đệm cũ; chưa có đệm mới dùng snapshot RAM cũ. */
+const POS_CATALOG_CACHE_FILE = process.env.POS_CATALOG_CACHE_FILE
+  || path.join(__dirname, '..', '..', 'data', 'pos-catalog-cache.json');
+const POS_CATALOG_TTL_MS = Math.max(15 * 60 * 1000, Number(process.env.POS_CATALOG_TTL_MS) || 4 * 60 * 60 * 1000);
+const posCatalogCache = { at: 0, shopId: 0, items: [], filterMeta: null, sync: null, error: '', source: '', promise: null, loadedDisk: false };
+function posCatalogDayKey(ms) { return posSyncFmtMs(ms || Date.now()).slice(0, 10); }
+function posCatalogLoadDisk() {
+  if (posCatalogCache.loadedDisk) return;
+  posCatalogCache.loadedDisk = true;
+  try {
+    const raw = JSON.parse(fs.readFileSync(POS_CATALOG_CACHE_FILE, 'utf8'));
+    if (raw && Array.isArray(raw.items) && raw.items.length) {
+      posCatalogCache.at = Number(raw.at) || 0;
+      posCatalogCache.shopId = Number(raw.shopId) || 0;
+      posCatalogCache.items = raw.items;
+      posCatalogCache.filterMeta = raw.filterMeta || null;
+      posCatalogCache.sync = raw.sync || null;
+      posCatalogCache.source = 'disk';
+    }
+  } catch { /* chưa có đệm đĩa */ }
+}
+function posCatalogSaveDisk() {
+  try {
+    fs.mkdirSync(path.dirname(POS_CATALOG_CACHE_FILE), { recursive: true });
+    const tmp = POS_CATALOG_CACHE_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify({ at: posCatalogCache.at, shopId: posCatalogCache.shopId,
+      items: posCatalogCache.items, filterMeta: posCatalogCache.filterMeta, sync: posCatalogCache.sync }));
+    fs.renameSync(tmp, POS_CATALOG_CACHE_FILE);
+  } catch (e) { console.error('[pos-catalog] lưu đệm đĩa lỗi, giữ RAM:', e.message); }
+}
+function posCatalogFallbackItems() {
+  return (state.posSyncStockItems || [])
+    .filter(i => i && i.posActive === true && String(i.sampleCode || '').trim())
+    .map(i => {
+      const item = { key: i.key || ('pos:' + i.sampleCode), variationId: '', productId: '',
+        sku: i.sku || '', productCode: i.sku || '', sampleCode: String(i.sampleCode || '').trim(),
+        barcode: i.barcode || '', name: i.name || '', variant: i.variant || '', attribute: i.variant || '',
+        label: productLabel(i, null), category: i.category || '', warehouse: i.warehouse || '',
+        supplier: i.supplier || '', unit: i.unit || '', exchangeValue: 1, measureGroupId: '',
+        price: Number(i.price) || 0, stock: i.stock != null ? Number(i.stock) : null,
+        remain: i.stock != null ? Number(i.stock) : null,
+        sellable: i.sellable != null ? Number(i.sellable) : null,
+        incoming: i.incoming != null ? Number(i.incoming) : null,
+        weight: i.weight || '', imageUrl: i.imageUrl || i.image || '', posActive: true, posStatus: 'Hoạt động' };
+      item._n = normProdName(item.name + ' ' + item.variant);
+      item._codes = [item.sampleCode, item.sku, item.barcode].map(x => normProdName(x)).filter(Boolean);
+      return item;
+    });
+}
+function posCatalogEnsureFallback() {
+  posCatalogLoadDisk();
+  if (!posCatalogCache.items.length) {
+    const fallback = posCatalogFallbackItems();
+    if (fallback.length) {
+      posCatalogCache.items = fallback;
+      posCatalogCache.at = posCatalogCache.at || Date.now();
+      posCatalogCache.source = 'snapshot-ram';
+      posCatalogCache.filterMeta = { total: fallback.length, eligible: fallback.length, excludedInactive: 0, excludedMissingSample: 0 };
+    }
+  }
+  return posCatalogCache;
+}
+function posCatalogAdminKeyCfg() {
+  const adminStaff = (state.staff || []).find(x => x && x.active && isAdmin(x) && shipPosEntryOf(x.id).apiKey);
+  const entry = adminStaff ? shipPosEntryOf(adminStaff.id) : { apiKey: '', shopId: 0 };
+  return { apiKey: String(entry.apiKey || '').trim(), shopId: Number(entry.shopId) || POS_SHOP_VITOT,
+    hasAdminKey: !!String(entry.apiKey || '').trim(), keySource: 'admin-system' };
+}
+async function posCatalogSyncNow(reason) {
+  if (posCatalogCache.promise) return posCatalogCache.promise;
+  const cfg = posCatalogAdminKeyCfg();
+  if (!cfg.apiKey) throw new Error('Admin chưa gắn Key POS hệ thống trong Hồ sơ nhân sự Admin — June gắn key có quyền sản phẩm/tồn/giá rồi đồng bộ lại.');
+  posCatalogCache.promise = (async () => {
+    const t0 = Date.now(); const before = posMcpMetricsSnapshot();
+    const measure = await mcpCallTool(cfg.apiKey, 'pos_product',
+      { action: 'list_product_measurements_get_measure', shop_id: cfg.shopId },
+      { cacheMs: 24 * 60 * 60 * 1000 });
+    const unitByGroup = {};
+    for (const g of (measure.data || [])) {
+      const nodes = Array.isArray(g.nodes) ? g.nodes : [];
+      const def = nodes.find(n => n && n.is_default && n.is_removed !== true)
+        || nodes.find(n => n && n.is_removed !== true);
+      unitByGroup[String(g.id)] = { unit: String((def && def.name) || g.name || '').trim(),
+        exchangeValue: Number(def && def.exchange_value) || 1 };
+    }
+    const items = []; let page = 1, totalPages = 1;
+    let seenVariations = 0, excludedInactive = 0, excludedMissingSample = 0;
+    while (page <= totalPages) {
+      const d = await mcpCallTool(cfg.apiKey, 'pos_product',
+        { action: 'list_products_variations', shop_id: cfg.shopId, page_size: 100,
+          page_number: page, product_status: 'not_locked' }, { fresh: true });
+      totalPages = Number(d.total_pages) || 1;
+      for (const variation of (d.data || [])) {
+        seenVariations++;
+        const item = mapPosVariation(variation, unitByGroup);
+        if (!item) {
+          if (variation && String(variation.display_id || '').trim()) excludedInactive++;
+          else excludedMissingSample++;
+          continue;
+        }
+        items.push(item);
+      }
+      page++;
+    }
+    if (!items.length) throw new Error('POS không trả biến thể đang hoạt động có mã mẫu.');
+    const after = posMcpMetricsSnapshot();
+    posCatalogCache.at = Date.now(); posCatalogCache.shopId = cfg.shopId;
+    posCatalogCache.items = items; posCatalogCache.error = ''; posCatalogCache.source = 'pos';
+    posCatalogCache.filterMeta = { total: seenVariations, eligible: items.length, excludedInactive, excludedMissingSample };
+    posCatalogCache.sync = { reason: reason || 'manual', at: posSyncFmtMs(posCatalogCache.at),
+      calls: after.toolCalls - before.toolCalls,
+      httpRequests: after.httpRequests - before.httpRequests,
+      bytesReceived: after.bytesReceived - before.bytesReceived,
+      bytesSent: after.bytesSent - before.bytesSent,
+      slimBytes: posCatalogSlimBytes(items), ms: Date.now() - t0 };
+    posCatalogSaveDisk();
+    return posCatalogPublicStatus();
+  })().catch(e => {
+    posCatalogCache.error = String(e.message || e).slice(0, 250);
+    throw e;
+  }).finally(() => { posCatalogCache.promise = null; });
+  return posCatalogCache.promise;
+}
+function posCatalogPublicStatus() {
+  posCatalogEnsureFallback();
+  return { ok: true, source: posCatalogCache.source || '', shopId: posCatalogCache.shopId || posCatalogAdminKeyCfg().shopId, hasAdminKey: posCatalogAdminKeyCfg().hasAdminKey, keySource: 'admin-system',
+    total: posCatalogCache.items.length, filterMeta: posCatalogCache.filterMeta,
+    updatedAt: posCatalogCache.at ? posSyncFmtMs(posCatalogCache.at) : '',
+    cacheAgeSec: posCatalogCache.at ? Math.round((Date.now() - posCatalogCache.at) / 1000) : null,
+    ttlSec: Math.round(POS_CATALOG_TTL_MS / 1000), sync: posCatalogCache.sync,
+    error: posCatalogCache.error || '', syncing: !!posCatalogCache.promise };
+}
+function posCatalogKickBackground(reason) {
+  try {
+    if (!LEGACY_BACKGROUND || db4NightQuiet()) return posCatalogPublicStatus();
+    posCatalogEnsureFallback();
+    const cfg = posCatalogAdminKeyCfg();
+    const stale = !posCatalogCache.items.length || posCatalogCache.source !== 'pos'
+      || Date.now() - posCatalogCache.at >= POS_CATALOG_TTL_MS
+      || posCatalogDayKey(posCatalogCache.at) !== posCatalogDayKey(Date.now());
+    if (cfg.apiKey && stale && !posCatalogCache.promise) {
+      posCatalogSyncNow(reason || 'background')
+        .catch(e => console.error('[pos-catalog] đồng bộ nền lỗi, giữ đệm cũ:', e.message));
+    }
+  } catch (e) { console.error('[pos-catalog] kiểm tra đệm lỗi:', e.message); }
+  return posCatalogPublicStatus();
+}
+function posCatalogSearchLocal(query, limit) {
+  posCatalogKickBackground('search-stale');
+  const rows = searchPosCatalog(posCatalogCache.items, query, limit);
+  return { rows, status: posCatalogPublicStatus() };
+}
 /* Dịch lỗi khoá bảo vệ của tab TỒN_KHO_POS thành câu rõ ràng — kết quả
    chạy + NHAT_KY (runPosSync ghi 'Lỗi: ' + message) phải nói đúng
    nguyên nhân thay vì lỗi Google chung chung. */
@@ -23612,6 +23769,7 @@ async function posSyncTick() {
        giờ vận hành, khi còn đơn chờ ghi POS (đơn chờ qua đêm được
        ghi bù ngay khi POS thông lại, không chờ giờ vận hành). */
     /* v18: bỏ hàng chờ ghi Ship, tick không ghi bù nền. */
+    posCatalogKickBackground('tick');
     const due = posSyncDueSources(posSyncCfg(), posSyncNowMs());
     for (const key of due) {
       await runPosSyncSource(key, { source: 'auto', by: '' })
@@ -25935,7 +26093,15 @@ async function adminRevFlows(tk) {
      (picker Xuất / Kiểm / Chế biến — chỉ mã đã từng nhập). blind=1 hoặc KHÔNG phải Admin:
      tuyệt đối không kèm số tồn/bán POS và (bản mù) cả số sổ kho. */
   if (p === '/api/kho/products' && method === 'GET') {
-    return khoHandlers.khoApiKhoProductsGetHandler({ canAct, canDo, computeLedger, entryKeyOf, findPosItem, isAdmin, khoCatalogSearch, khoPosCatalog, needUser, normProdName, posPickerMemo, prodSearchMatch, prodSearchSort, productLabel, refreshKho, resolveProdCodes, round3, send, soldUndeductedByName, state, storeStockByPosKey, __set_posPickerMemo: v => { posPickerMemo = v; } }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoProductsGetHandler({ canAct, canDo, computeLedger, entryKeyOf, needUser, normProdName, posCatalogSearchLocal, round3, send, soldUndeductedByName }, { req, res, url, user, method, path: p });
+  }
+  if (p === '/api/kho/pos-catalog-cache/status' && method === 'GET') {
+    return send(res, 200, posCatalogKickBackground('status'));
+  }
+  if (p === '/api/kho/pos-catalog-cache/refresh' && method === 'POST') {
+    if (!isAdmin(user) && !canAct(user, 'settings-connections')) return send(res, 403, { error: 'Chỉ Admin đồng bộ danh mục POS được.' });
+    try { return send(res, 200, await posCatalogSyncNow('manual')); }
+    catch (e) { return send(res, 502, { error: String(e.message || e).slice(0, 300), ...posCatalogPublicStatus() }); }
   }
   /* Thẻ kho: chuỗi biến động của 1 sản phẩm (phát lại sổ kho) + tồn POS đối chiếu */
   if (p === '/api/kho/stock-card' && method === 'GET') {
@@ -26103,87 +26269,36 @@ async function adminRevFlows(tk) {
     global.__vtNoteStatsCache[ck]={at:Date.now(),data};return send(res,200,scoped(data));
   }
 
-  /* Pilot Kho-POS 28/12/2026 — June chốt CHỈ tài khoản Tester Kho.
-     Feature flag theo đúng tên tài khoản + bộ phận Kho/Tester; mọi
-     tài khoản khác (kể cả Admin/Kho/Sale) nhận 403 và giữ luồng cũ.
-     Key lấy riêng từ Hồ sơ nhân sự của Tester Kho phía máy chủ,
-     KHÔNG fallback key Admin/chung, không trả/log key. Chỉ đọc
-     pos_product; đệm RAM 30 phút, tìm local không dấu/mã/barcode. */
+  /* Đệm danh mục POS dùng chung Kho/Sale (29/12/2026): Key POS của
+     Admin là key hệ thống phía máy chủ, nhân viên không cài key riêng
+     để tìm sản phẩm và không thấy/log key. Endpoint pilot cũ giữ tương
+     thích nhưng đọc đệm nền; chỉ Admin được ép đồng bộ thủ công. */
   if (p === '/api/kho/pos-pilot/catalog' && method === 'GET') {
-    const normPilot = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
-    const isTesterKho = normPilot(user.name) === 'tester kho' && ['kho', 'tester'].includes(String(user.dept || ''));
-    if (!isTesterKho) return send(res, 403, { error: 'Pilot POS chỉ mở cho tài khoản Tester Kho', code: 'POS_PILOT_TESTER_KHO_ONLY' });
-    const entry = shipPosEntryOf(user.id);
-    const apiKey = String(entry.apiKey || '').trim();
-    if (!apiKey) return send(res, 409, { error: 'Tester Kho chưa có Key POS trong Hồ sơ nhân sự', code: 'POS_PILOT_KEY_REQUIRED', hasKey: false });
-    const shopId = Number(entry.shopId) || POS_SHOP_VITOT;
-    const q = normPilot(url.searchParams.get('q') || '');
+    if (!['kho', 'sale', 'tester'].includes(String(user.dept || '')) && !isAdmin(user)) {
+      return send(res, 403, { error: 'Chỉ Kho/Sale/Admin xem danh mục POS được.', code: 'POS_CATALOG_FORBIDDEN' });
+    }
+    const q = String(url.searchParams.get('q') || '');
     const force = url.searchParams.get('refresh') === '1';
-    global.__vtKhoPosPilot = global.__vtKhoPosPilot || { at: 0, shopId: 0, items: [], calls: 0, bytes: 0, ms: 0, promise: null };
-    const cache = global.__vtKhoPosPilot;
-    const loadPilot = async () => {
-      const t0 = Date.now(); const before = posMcpMetricsSnapshot();
-      const measure = await mcpCallTool(apiKey, 'pos_product', { action: 'list_product_measurements_get_measure', shop_id: shopId }, { cacheMs: 24 * 60 * 60 * 1000 });
-      const unitByGroup = {};
-      for (const g of (measure.data || [])) {
-        const nodes = Array.isArray(g.nodes) ? g.nodes : [];
-        const def = nodes.find(n => n && n.is_default && n.is_removed !== true) || nodes.find(n => n && n.is_removed !== true);
-        unitByGroup[String(g.id)] = { unit: String((def && def.name) || g.name || '').trim(), exchangeValue: Number(def && def.exchange_value) || 1 };
-      }
-      const items = []; let page = 1, totalPages = 1;
-      let excludedInactive = 0, excludedMissingSample = 0, seenVariations = 0;
-      while (page <= totalPages) {
-        const d = await mcpCallTool(apiKey, 'pos_product', { action: 'list_products_variations', shop_id: shopId, page_size: 100, page_number: page, product_status: 'not_locked' }, { fresh: true });
-        totalPages = Number(d.total_pages) || 1;
-        for (const v of (d.data || [])) {
-          seenVariations++;
-          const prod0 = (v && v.product && typeof v.product === 'object') ? v.product : {};
-          if (!v || v.is_locked === true || v.is_hidden === true || v.is_removed === true || prod0.is_hidden === true || prod0.is_removed === true || prod0.is_locked === true) { excludedInactive++; continue; }
-          if (!String(v.display_id || '').trim()) { excludedMissingSample++; continue; }
-          const prod = prod0;
-          const groupId = String(prod.measure_group_id || v.measure_group_id || '');
-          const unitInfo = unitByGroup[groupId] || { unit: '', exchangeValue: 1 };
-          const variant = (Array.isArray(v.fields) ? v.fields : []).map(f => String((f && (f.value || f.keyValue || f.name)) || '')).filter(Boolean).join(', ');
-          const item = {
-            variationId: String(v.id || ''), productCode: String(prod.display_id || ''),
-            sampleCode: String(v.display_id || '').trim(), sku: String(v.sku || ''), barcode: String(v.barcode || ''), posActive: true, posStatus: 'Hoạt động',
-            name: String(prod.name || v.name || ''), variant,
-            price: Number(v.retail_price) || 0, remain: Number(v.remain_quantity) || 0,
-            unit: unitInfo.unit, exchangeValue: unitInfo.exchangeValue, measureGroupId: groupId
-          };
-          item._n = normPilot(item.name + ' ' + item.variant);
-          item._codes = [item.sampleCode, item.sku, item.barcode, item.productCode].map(normPilot).filter(Boolean);
-          items.push(item);
-        }
-        page++;
-      }
-      const after = posMcpMetricsSnapshot();
-      cache.at = Date.now(); cache.shopId = shopId; cache.items = items;
-      cache.filterMeta = { total: seenVariations, eligible: items.length, excludedInactive, excludedMissingSample };
-      cache.calls = after.toolCalls - before.toolCalls;
-      cache.bytes = after.bytesReceived - before.bytesReceived;
-      cache.ms = Date.now() - t0;
-      return cache;
-    };
     try {
-      const stale = !cache.items.length || cache.shopId !== shopId || Date.now() - cache.at > 30 * 60 * 1000;
-      if (force || stale) {
-        if (!cache.promise) cache.promise = loadPilot().finally(() => { cache.promise = null; });
-        await cache.promise;
+      if (force) {
+        if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin đồng bộ danh mục POS được.', code: 'POS_CATALOG_ADMIN_ONLY' });
+        await posCatalogSyncNow('manual');
       }
       const tSearch = Date.now();
-      let rows = cache.items;
-      if (q) {
-        const exact = rows.filter(x => x._codes.includes(q));
-        rows = exact.length ? exact : rows.filter(x => q.split(' ').every(t => x._n.includes(t)));
-      }
-      const out = rows.slice(0, 50).map(({ _n, _codes, ...x }) => x);
-      return send(res, 200, { ok: true, pilot: 'tester-kho-read-only', shopId, hasKey: true,
-        total: cache.items.length, hits: rows.length, rows: out, filterMeta: cache.filterMeta || { total: cache.items.length, eligible: cache.items.length, excludedInactive: 0, excludedMissingSample: 0 },
-        cacheAgeSec: Math.round((Date.now() - cache.at) / 1000), searchMs: Date.now() - tSearch,
-        sync: { calls: cache.calls, bytesReceived: cache.bytes, ms: cache.ms } });
+      const found = posCatalogSearchLocal(q, 50);
+      const status = found.status || {};
+      return send(res, 200, { ok: true, pilot: 'pos-catalog-cache-admin-key', shopId: status.shopId,
+        hasKey: !!status.hasAdminKey, hasAdminKey: !!status.hasAdminKey, keySource: 'admin-system',
+        total: status.total || 0, hits: found.rows.length,
+        rows: found.rows.map(publicPosItem), filterMeta: status.filterMeta,
+        cacheAgeSec: status.cacheAgeSec, searchMs: Date.now() - tSearch,
+        sync: status.sync || { calls: 0, bytesReceived: 0, ms: 0 }, error: status.error || '' });
     } catch (e) {
-      return send(res, 502, { error: 'Pilot POS chưa đọc được danh mục: ' + String(e.message || e).slice(0, 200), code: 'POS_PILOT_READ_FAILED', hasKey: true });
+      const status = posCatalogPublicStatus();
+      return send(res, 502, { error: String(e.message || e).slice(0, 300),
+        code: status.hasAdminKey ? 'POS_CATALOG_SYNC_FAILED' : 'POS_CATALOG_ADMIN_KEY_REQUIRED',
+        hasKey: !!status.hasAdminKey, hasAdminKey: !!status.hasAdminKey, keySource: 'admin-system',
+        total: status.total || 0, rows: [], sync: status.sync || null });
     }
   }
 
