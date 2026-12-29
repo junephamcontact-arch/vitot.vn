@@ -58,7 +58,9 @@
       if(kind==="out"&&s.why==="Sang chế biến"&&s.status==="Còn tồn")
         acts.unshift(["Mở chế biến","go","kho:che-bien","tinted","refresh"]);
       var hasPhoto=s.hasPhoto!=null?s.hasPhoto:!!s.photoLabel;
-      var search=[s.id,type,s.prod,s.by,s.why||"",s.status,s.time,whOf(s)]
+      var search=[s.id,type,s.prod,s.by,s.why||"",s.status,s.time,whOf(s),
+        s.posConfirm&&s.posConfirm.posSlipId,
+        s.posConfirm&&s.posConfirm.by,s.posConfirm&&s.posConfirm.at]
         .concat((s.lines||[]).map(function(l){
           return [l.prod,l.name,l.code,l.sampleCode].join(" ");
         })).join(" ");
@@ -68,6 +70,18 @@
         ["Thời gian",s.time||"—"]
       ];
       if(s.why)meta.push([kind==="in"?"Nguồn":"Mục đích",s.why]);
+      if(kind==="in"){
+        var pc=s.posConfirm||{};
+        if(pc.confirmed&&pc.posSlipId){
+          meta.push(["ID phiếu POS",pc.posSlipId]);
+          meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);
+          meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);
+        }else if(pc.returned||pc.status==="returned_to_warehouse"){
+          meta.push(["Lý do trả sửa",pc.reason||"—"]);
+          meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);
+          meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);
+        }else meta.push(["POS","Chưa đẩy POS"]);
+      }
       return '<article class="card item-card stock-card vt-slip-list-card"'
         +' data-search="'+esc(search)+'">'
         +'<div class="vt-slip-card-head"><div class="vt-slip-card-id">'
@@ -130,12 +144,33 @@
         +esc(s.time)+'</b></div>'
         +'<div class="d-row"><span>Trạng thái</span><b>'
         +esc(s.cancelled?"Đã hủy":s.status)+'</b></div>'
+        +(kind==="in"?(function(){
+          var pc=s.posConfirm||{};
+          if(pc.confirmed&&pc.posSlipId)
+            return '<div class="d-row"><span>ID phiếu POS</span><b>'
+              +esc(pc.posSlipId)+'</b></div>'
+              +'<div class="d-row"><span>Người xác nhận Kế toán</span><b>'
+              +esc(pc.by||"Chưa ghi nhận")+'</b></div>'
+              +'<div class="d-row"><span>Thời gian xác nhận</span><b>'
+              +esc(pc.at||"Chưa ghi nhận")+'</b></div>';
+          if(pc.returned||pc.status==="returned_to_warehouse")
+            return '<div class="d-row"><span>Lý do trả sửa</span><b>'
+              +esc(pc.reason||"—")+'</b></div>'
+              +'<div class="d-row"><span>Người xác nhận Kế toán</span><b>'
+              +esc(pc.by||"Chưa ghi nhận")+'</b></div>'
+              +'<div class="d-row"><span>Thời gian xác nhận</span><b>'
+              +esc(pc.at||"Chưa ghi nhận")+'</b></div>';
+          return '<div class="d-row"><span>POS</span><b>Chưa đẩy POS</b></div>';
+        })():"")
         +(s.cancelled?'<div class="d-row"><span>Hủy phiếu</span><b>'
           +esc(s.cancelled)+'</b></div>':"")
         +'<div class="d-row"><span>Ảnh chụp</span><b>'
         +(hasPhoto?"Đã có ảnh kèm phiếu":"Không ảnh (tùy chọn)")
-        +'</b></div><div class="d-row"><span>Xóa phiếu</span>'
-        +'<b>Chỉ Admin xóa kèm lý do</b></div>';
+        +'</b></div>'
+        +(kind==="in"&&s.posConfirm&&s.posConfirm.confirmed
+          &&s.posConfirm.posSlipId?""
+          :'<div class="d-row"><span>Xóa phiếu</span>'
+            +'<b>Chỉ Admin xóa kèm lý do</b></div>');
       openModal(slipTitle(kind,s),
         (kind==="in"?"Nhập hàng":"Xuất hàng")+" · "+s.by
         +" tạo phiếu · "+s.time,rows,"",null);

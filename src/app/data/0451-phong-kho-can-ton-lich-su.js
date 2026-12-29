@@ -1203,12 +1203,12 @@
     if(x.kind==="in"){
       if(pc.confirmed&&pc.posSlipId){
         meta.push(["ID phiếu POS",pc.posSlipId]);
-        meta.push(["Kế toán xác nhận",
-          [pc.by,pc.at].filter(Boolean).join(" · ")]);
+        meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);
+        meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);
       }else if(pc.returned||pc.status==="returned_to_warehouse"){
         meta.push(["Lý do trả sửa",pc.reason||"—"]);
-        meta.push(["Kế toán trả",
-          [pc.by,pc.at].filter(Boolean).join(" · ")]);
+        meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);
+        meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);
       }else meta.push(["POS","Chưa đẩy POS"]);
     }
     return '<article class="vt452-hist-card vt-slip-list-card"'
@@ -1443,15 +1443,17 @@
           if(pc.confirmed&&pc.posSlipId)
             return '<div class="d-row"><span>ID phiếu POS</span><b>'
               +escHtml(pc.posSlipId)+'</b></div>'
-              +'<div class="d-row"><span>Kế toán xác nhận</span><b>'
-              +escHtml([pc.by,pc.at].filter(Boolean).join(" · ")||"—")
-              +'</b></div>';
+              +'<div class="d-row"><span>Người xác nhận Kế toán</span><b>'
+              +escHtml(pc.by||"Chưa ghi nhận")+'</b></div>'
+              +'<div class="d-row"><span>Thời gian xác nhận</span><b>'
+              +escHtml(pc.at||"Chưa ghi nhận")+'</b></div>';
           if(pc.returned||pc.status==="returned_to_warehouse")
             return '<div class="d-row"><span>Lý do trả sửa</span><b>'
               +escHtml(pc.reason||"—")+'</b></div>'
-              +'<div class="d-row"><span>Kế toán trả</span><b>'
-              +escHtml([pc.by,pc.at].filter(Boolean).join(" · ")||"—")
-              +'</b></div>';
+              +'<div class="d-row"><span>Người xác nhận Kế toán</span><b>'
+              +escHtml(pc.by||"Chưa ghi nhận")+'</b></div>'
+              +'<div class="d-row"><span>Thời gian xác nhận</span><b>'
+              +escHtml(pc.at||"Chưa ghi nhận")+'</b></div>';
           return '<div class="d-row"><span>POS</span><b>Chưa đẩy POS</b></div>';
         })():"")
       +(x.note?'<div class="vt451-note"><b>Ghi chú:</b> '

@@ -214,12 +214,34 @@
       state.inlineDetail=null;
     var found=findSlip(code);
     var parsed=parseBody(bodyEl);
+    if(found&&found.kind==="in"&&found.slip.posConfirm
+        &&found.slip.posConfirm.confirmed
+        &&found.slip.posConfirm.posSlipId){
+      var pc=found.slip.posConfirm;
+      parsed.meta=parsed.meta.filter(function(x){
+        return ["Xóa phiếu","ID phiếu POS","Kế toán xác nhận",
+          "Người xác nhận Kế toán","Thời gian xác nhận"]
+          .indexOf(x.label)<0;
+      });
+      parsed.meta.push({label:"ID phiếu POS",value:String(pc.posSlipId)});
+      parsed.meta.push({label:"Người xác nhận Kế toán",
+        value:pc.by||"Chưa ghi nhận"});
+      parsed.meta.push({label:"Thời gian xác nhận",
+        value:pc.at||"Chưa ghi nhận"});
+    }
     parsed.lines=enrichLines(parsed.lines,found);
     if(parsed.lines.length||parsed.meta.length)
       bodyEl.innerHTML=renderDetail(parsed);
     modal.classList.add("wide","vt-slip-detail-modal");
     modal.dataset.vtModalType="detail";
     var foot=document.getElementById("modalFoot");
+    if(foot&&found&&found.kind==="in"&&found.slip.posConfirm
+        &&found.slip.posConfirm.confirmed
+        &&found.slip.posConfirm.posSlipId){
+      foot.querySelectorAll("[data-vt-slip-delete]").forEach(function(el){
+        el.remove();
+      });
+    }
     if(foot){
       /* Modal chung đã có nút Đóng; không thêm nút trùng. */
       var close=foot.querySelector("#modalCancel");

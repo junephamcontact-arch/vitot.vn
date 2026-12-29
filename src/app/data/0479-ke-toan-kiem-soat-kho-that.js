@@ -115,8 +115,8 @@
     var lines=s.lines||[],first=lines[0]||{},st=statusOf(s),pc=s.posConfirm||{};
     var meta=[["Kho",s.warehouse],["Người tạo",s.creatorName||s.by],["Thời gian",s.createdAt||s.time],["Nguồn",s.supplier||s.exportType||s.recipient]];
     if(s.type==="in"){
-      if(pc.confirmed&&pc.posSlipId){meta.push(["ID phiếu POS",pc.posSlipId]);meta.push(["Kế toán xác nhận",[pc.by,pc.at].filter(Boolean).join(" · ")]);}
-      else if(pc.returned||pc.status==="returned_to_warehouse"){meta.push(["Lý do trả sửa",pc.reason||"—"]);meta.push(["Kế toán trả",[pc.by,pc.at].filter(Boolean).join(" · ")]);}
+      if(pc.confirmed&&pc.posSlipId){meta.push(["ID phiếu POS",pc.posSlipId]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}
+      else if(pc.returned||pc.status==="returned_to_warehouse"){meta.push(["Lý do trả sửa",pc.reason||"—"]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}
       else meta.push(["POS","Chưa đẩy POS"]);
     }
     return '<article class="vt452-slip-card vt-slip-list-card"><div class="vt-slip-card-head"><div class="vt-slip-card-id"><span>'
@@ -152,8 +152,8 @@
       ["Người tạo",s.creatorName||s.by],["Thời gian",s.createdAt||s.time],
       ["Nguồn",s.supplier||s.exportType||s.recipient]];
     if(s.type==="in"){
-      if(pc.confirmed&&pc.posSlipId){meta.push(["ID phiếu POS",pc.posSlipId]);meta.push(["Kế toán xác nhận",[pc.by,pc.at].filter(Boolean).join(" · ")]);}
-      else if(pc.returned||pc.status==="returned_to_warehouse"){meta.push(["Lý do trả sửa",pc.reason||"—"]);meta.push(["Kế toán trả",[pc.by,pc.at].filter(Boolean).join(" · ")]);}
+      if(pc.confirmed&&pc.posSlipId){meta.push(["ID phiếu POS",pc.posSlipId]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}
+      else if(pc.returned||pc.status==="returned_to_warehouse"){meta.push(["Lý do trả sửa",pc.reason||"—"]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}
       else meta.push(["POS","Chưa đẩy POS"]);
     }
     if(s.note)meta.push(["Ghi chú",s.note]);
