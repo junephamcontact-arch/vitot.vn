@@ -503,10 +503,6 @@ function prodNumOrNull(v){
   if(v==null||v==="") return null;
   var n=Number(v); return isFinite(n)?n:null;
 }
-function prodMoney(v){
-  var n=prodNumOrNull(v);
-  return n==null?"":n.toLocaleString("vi-VN")+" đ";
-}
 function prodStockHTML(p){
   var stock=prodStockValue(p);
   if(stock==null)
@@ -532,7 +528,7 @@ function prodOptionMetaHTML(p){
 }
 /* June 28/12/2026: thẻ như POS Sản phẩm/Combo — ảnh trái, tên +
    thuộc tính/KL, chip Mã SP xanh + Mã mẫu hồng, hàng số dưới.
-   Chỉ hiện Sắp về/Có thể bán/Tồn/Giá bán khi dữ liệu thật có. */
+   Chỉ hiện Sắp về/Có thể bán/Tồn khi dữ liệu thật có; không hiện Giá bán (June 29/12/2026). */
 function prodCardHTML(p){
   var sku=String(p.sku||p.productCode||"").trim();
   var sample=String(p.sampleCode||p.code||"").trim();
@@ -559,7 +555,6 @@ function prodCardHTML(p){
   var incoming=prodNumOrNull(p.incoming!=null?p.incoming:p.sapVe);
   var sellable=prodNumOrNull(p.sellable!=null?p.sellable:p.availableQty);
   var stock=prodStockValue(p);
-  var price=prodNumOrNull(p.price);
   var left=[],right=[];
   if(incoming!=null) left.push('<span>Sắp về: <b>'+fmtQty(incoming)+"</b></span>");
   if(sellable!=null) left.push('<span>Có thể bán: <b>'+fmtQty(sellable)+"</b></span>");
@@ -572,8 +567,6 @@ function prodCardHTML(p){
       +fmtQty(stock)+(p.unit?" "+esc(p.unit):"")+"</b>"
       +(out?" · Hết hàng":"")+"</span>");
   }
-  if(price!=null&&price>0)
-    right.push('<span>Giá bán: <b>'+prodMoney(price)+"</b></span>");
   /* June 28/12/2026: mọi thẻ luôn có hàng Tồn, kể cả chưa có số. */
   h+='<span class="prod-card-stats"><span class="prod-card-stats-left">'
       +left.join("")+'</span><span class="prod-card-stats-right">'

@@ -26014,8 +26014,8 @@ async function adminRevFlows(tk) {
     const startMs=Date.UTC(Number(g.year),Number(g.month)-1,Number(g.day))-7*60*60*1000;
     const endMs=startMs+24*60*60*1000;
     try{
-      const q=await dbQuery(`SELECT pos_order_id,product_name,sample_code,qty,unit,price,total_price,customer_name,customer_phone,created_by,creator_role,order_type,source_name,warehouse_name,photo_url,history_drive_url,created_ms,status FROM kho_counter_orders WHERE created_ms>=$1 AND created_ms<$2 AND status='created' ORDER BY created_ms DESC LIMIT 200`,[startMs,endMs],'kho');
-      const rows=(q.rows||[]).map(r=>({posOrderId:String(r.pos_order_id||''),productName:r.product_name||'',sampleCode:r.sample_code||'',qty:Number(r.qty)||0,unit:r.unit||'kg',price:Number(r.price)||0,totalPrice:Number(r.total_price)||0,customerName:r.customer_name||'',customerPhone:r.customer_phone||'',createdBy:r.created_by||'',creatorRole:r.creator_role||'',orderType:r.order_type||'',sourceName:r.source_name||'',warehouseName:r.warehouse_name||'',photoUrl:r.photo_url||'',historyDriveUrl:r.history_drive_url||'',createdMs:Number(r.created_ms)||0,createdAt:r.created_ms?new Date(Number(r.created_ms)).toISOString():'',status:'Đã tạo đơn'}));
+      const q=await dbQuery(`SELECT pos_order_id,product_name,sample_code,qty,unit,customer_name,customer_phone,created_by,creator_role,order_type,source_name,warehouse_name,photo_url,history_drive_url,created_ms,status FROM kho_counter_orders WHERE created_ms>=$1 AND created_ms<$2 AND status='created' ORDER BY created_ms DESC LIMIT 200`,[startMs,endMs],'kho');
+      const rows=(q.rows||[]).map(r=>({posOrderId:String(r.pos_order_id||''),productName:r.product_name||'',sampleCode:r.sample_code||'',qty:Number(r.qty)||0,unit:r.unit||'kg',customerName:r.customer_name||'',customerPhone:r.customer_phone||'',createdBy:r.created_by||'',creatorRole:r.creator_role||'',orderType:r.order_type||'',sourceName:r.source_name||'',warehouseName:r.warehouse_name||'',photoUrl:r.photo_url||'',historyDriveUrl:r.history_drive_url||'',createdMs:Number(r.created_ms)||0,createdAt:r.created_ms?new Date(Number(r.created_ms)).toISOString():'',status:'Đã tạo đơn'}));
       return send(res,200,{ok:true,rows});
     }catch(e){
       if(/kho_counter_orders|does not exist|relation/i.test(String(e&&e.message||e))) return send(res,200,{ok:true,rows:[]});
@@ -26075,9 +26075,6 @@ async function adminRevFlows(tk) {
         }
         if(!fileId){
           const qty=Number(row.qty)||0,unit=String(row.unit||'kg').trim()||'kg';
-          const unitPrice=unit.toLowerCase()==='kg'?(Number(row.price)||0)*1000:(Number(row.price)||0);
-          const total=Number(row.total_price)||Math.round(unitPrice*qty);
-          const money=n=>Math.round(Number(n)||0).toLocaleString('vi-VN')+'đ';
           const createdMs=Number(row.created_ms)||Date.now();
           const createdText=String(row.order_note||'').replace(/^.*\sKho\s+/,'').trim()||new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Bangkok',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(createdMs)).replace(',','');
           const roleRaw=String(row.creator_role||'').trim();
@@ -26090,8 +26087,6 @@ async function adminRevFlows(tk) {
             'Ngày giờ tạo: '+createdText,
             'Sản phẩm: '+String(row.product_name||''),
             'Số lượng: '+String(qty).replace('.',',')+' '+unit,
-            'Đơn giá: '+money(unitPrice)+'/'+unit,
-            'Thành tiền: '+money(total),
             'Khách hàng: '+String(row.customer_name||'Khách tại quầy'),
           ];
           if(row.customer_phone) lines.push('SĐT: '+String(row.customer_phone));
@@ -26121,7 +26116,7 @@ async function adminRevFlows(tk) {
       const old=(await dbQuery('SELECT * FROM kho_counter_orders WHERE client_id=$1',[clientId],'kho')).rows[0];
       if(old&&old.status==='created'){
         const hist=await saveCounterHistory(old);
-        return send(res,200,{ok:true,duplicate:true,posOrderId:old.pos_order_id,qty:Number(old.qty),price:Number(old.price),total:Number(old.total_price)||0,productName:old.product_name,...hist});
+        return send(res,200,{ok:true,duplicate:true,posOrderId:old.pos_order_id,qty:Number(old.qty),productName:old.product_name,...hist});
       }
       if(old&&old.status==='creating'&&Date.now()-Number(old.updated_ms)<120000) return send(res,202,{ok:true,creating:true});
       if(old&&old.order_note) orderNote=String(old.order_note);
@@ -26218,7 +26213,7 @@ async function adminRevFlows(tk) {
           const src=pick(['ban tai quay'])||pick(['store 01','store01'])||srcs.find(s=>/tai quay/.test(norm(s.name)))||pick(['store']);
           if(src) counterSourceId=String(src.id);
         }catch{}
-        const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:receivedAtShop,bill_full_name:custName||'Khách tại quầy',note:orderNote,items:[{variation_id:v.id,quantity:posQuantity,variation_info:{retail_price:price}}]};
+        const orderPayload={shop_id:cfg.shopId,status:0,received_at_shop:receivedAtShop,bill_full_name:custName||'Khách tại quầy',note:orderNote,items:[{variation_id:v.id,quantity:posQuantity}]};
         if(counterSourceId) orderPayload.order_sources=counterSourceId;
         if(custPhone) orderPayload.bill_phone_number=custPhone;
         let whIds=selectedWarehouseId?[selectedWarehouseId]:[];
@@ -26261,7 +26256,7 @@ async function adminRevFlows(tk) {
       await dbQuery("UPDATE kho_counter_orders SET status='created',pos_order_id=$2,product_name=$3,price=$4,total_price=$5,unit=CASE WHEN $6<>'' THEN $6 ELSE unit END,source_name=CASE WHEN $7<>'' THEN $7 ELSE source_name END,warehouse_name=CASE WHEN $8<>'' THEN $8 ELSE warehouse_name END,updated_ms=$9 WHERE client_id=$1",[clientId,oid,pname,price,totalPrice,unitName,String(o.order_sources_name||selectedSourceName||''),String(o.warehouse_name||selectedWarehouseName||''),Date.now()],'kho');
       const savedRow=(await dbQuery('SELECT * FROM kho_counter_orders WHERE client_id=$1',[clientId],'kho')).rows[0]||{client_id:clientId,pos_order_id:oid,product_name:pname,qty:rq,price,total_price:totalPrice,unit:unitName,customer_name:custName,customer_phone:custPhone,created_by:creatorName,creator_role:creatorRole,order_type:receivedAtShop?'counter':'online',source_name:String(o.order_sources_name||selectedSourceName||''),warehouse_name:String(o.warehouse_name||selectedWarehouseName||''),photo_file_id:String(b.photoFileId||''),photo_url:String(b.photoUrl||''),order_note:orderNote,created_ms:Date.now()};
       const hist=await saveCounterHistory(savedRow);
-      return send(res,200,{ok:true,posOrderId:oid,status:o.status,qty:rq,price,total:totalPrice,productName:pname,receivedAtShop:o.received_at_shop===true,orderSources:String(o.order_sources||''),orderSourcesName:String(o.order_sources_name||selectedSourceName||''),warehouseId:String(o.warehouse_id||selectedWarehouseId||''),warehouseName:String(o.warehouse_name||selectedWarehouseName||''),...hist});
+      return send(res,200,{ok:true,posOrderId:oid,status:o.status,qty:rq,productName:pname,receivedAtShop:o.received_at_shop===true,orderSources:String(o.order_sources||''),orderSourcesName:String(o.order_sources_name||selectedSourceName||''),warehouseId:String(o.warehouse_id||selectedWarehouseId||''),warehouseName:String(o.warehouse_name||selectedWarehouseName||''),...hist});
     }catch(e){
       await dbQuery("UPDATE kho_counter_orders SET status='failed',error=$2,updated_ms=$3 WHERE client_id=$1",[clientId,String(e.message||e).slice(0,300),Date.now()],'kho').catch(()=>{});
       return send(res,502,{error:String(e.message||e),preserved:true});

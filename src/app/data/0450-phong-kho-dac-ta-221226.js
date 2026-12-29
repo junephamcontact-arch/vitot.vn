@@ -684,10 +684,7 @@
       ?[["Mã đơn POS",x.posOrderId],["Người tạo",x.createdBy],
         ["Giờ",timeText466(x)],["Kho",x.warehouseName],
         ["Khách",x.customerName],["SĐT",x.customerPhone],
-        ["Loại đơn",x.orderType],["Nguồn",x.sourceName],
-        ["Giá",x.price?qtyText466(x.price)+"đ":""],
-        ["Thành tiền",x.totalPrice
-          ?qtyText466(x.totalPrice)+"đ":""]]
+        ["Loại đơn",x.orderType],["Nguồn",x.sourceName]]
       :[["Phiếu cân",x.code||x.id],["Mã đơn POS",parts.pos],
         ["Sale",x.sale||x.saleName],["Giờ",timeText466(x)],
         ["Trạng thái",weighStatus466(x)]];

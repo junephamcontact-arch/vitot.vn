@@ -1,12 +1,11 @@
 "use strict";
-/* Pilot POS 28/12/2026: chỉ Tester Kho, chỉ đọc danh mục/tồn/giá/ĐVT.
+/* Pilot POS 28/12/2026: chỉ Tester Kho, chỉ đọc danh mục/tồn/ĐVT.
    Tài khoản khác không thấy panel; máy chủ cũng chặn 403. */
 (function(){
   if(window.__vt475)return; window.__vt475=true;
   function norm(x){return String(x||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/đ/g,"d").replace(/[^a-z0-9]+/g," ").trim();}
   function isTester(){var u=window.VITOT_AUTH_USER||{};return document.body.classList.contains("authed")&&norm(u.name)==="tester kho"&&["kho","tester"].includes(String(u.dept||""));}
   function esc(x){return String(x==null?"":x).replace(/[&<>\"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
-  function money(x){return (Number(x)||0).toLocaleString("vi-VN")+"đ";}
   var timer=0,lastScreen="";
   function mount(){
     var old=document.getElementById("vt475Pilot");
@@ -19,7 +18,7 @@
     panel.id="vt475Pilot"; panel.className="panel";
     panel.style.cssText="margin:0 0 14px;border:1px solid #b9d8c2";
     panel.innerHTML='<div class="panel-head"><h3>Pilot POS · Tester Kho</h3><span class="pill ok">Chỉ đọc</span></div>'
-      +'<p style="margin:0 0 10px;color:#52665a">Tìm danh mục, tồn, giá, đơn vị trực tiếp từ POS bằng key gắn riêng tài khoản này. Không ghi POS.</p>'
+      +'<p style="margin:0 0 10px;color:#52665a">Tìm danh mục, tồn, đơn vị trực tiếp từ POS bằng key gắn riêng tài khoản này. Không ghi POS.</p>'
       +'<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="vt475Q" type="search" placeholder="Tên không dấu, mã mẫu hoặc mã vạch" style="flex:1 1 260px;min-height:42px;border:1px solid var(--line,#d8e2d8);border-radius:10px;padding:8px 12px">'
       +'<button type="button" class="btn primary sm" id="vt475Search">Tìm POS</button>'
       +'<button type="button" class="btn tinted sm" id="vt475Refresh">Đồng bộ lại</button></div>'
@@ -49,7 +48,6 @@
               +'<span>'+(x.barcode?'Mã vạch: <b style="color:#17301d">'+esc(x.barcode)+'</b>':"")+'</span>'
               +'<span style="text-align:right;display:flex;flex-direction:column;gap:2px">'
               +'<span style="'+(stock<=0?'color:#b42318;':"")+'">Tồn: <b>'+esc(x.remain)+(x.unit?" "+esc(x.unit):"")+'</b>'+(stock<=0?" · Hết hàng":"")+'</span>'
-              +(Number(x.price)>0?'<span>Giá bán: <b style="color:#17301d">'+money(x.price)+'</b></span>':"")
               +'</span></span></span></article>';
           }).join("")+'</div>':'<div class="empty">Không thấy sản phẩm khớp.</div>';
       }).catch(function(e){
