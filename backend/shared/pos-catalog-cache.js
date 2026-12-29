@@ -78,6 +78,70 @@ function mapPosVariation(variation, unitByGroup) {
   item._codes = [item.sampleCode, item.sku, item.productCode, item.barcode].map(normPosSearch).filter(Boolean);
   return item;
 }
+function posItemIdentity(item) {
+  if (!item) return '';
+  const variationId = firstText(item.variationId, item.variation_id, item.id);
+  if (variationId) return 'pos:' + variationId;
+  const sampleCode = firstText(item.sampleCode, item.display_id);
+  return sampleCode ? 'sample:' + normPosSearch(sampleCode) : '';
+}
+function dedupePosCatalogItems(items) {
+  const byIdentity = new Map();
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item) continue;
+    const identity = posItemIdentity(item)
+      || ('name:' + normPosSearch(item.label || item.name) + '|' + normPosSearch(item.unit));
+    /* Cùng variation bị POS trả lặp qua các trang: bản sau là bản mới
+       nhất của cùng lần đồng bộ, thay thế chứ không cộng tồn hai lần. */
+    byIdentity.set(identity, item);
+  }
+  return [...byIdentity.values()];
+}
+const posIdentityIndexCache = new WeakMap();
+function posIdentityIndex(items) {
+  const rows = dedupePosCatalogItems(items);
+  const source = Array.isArray(items) ? items : rows;
+  const hit = posIdentityIndexCache.get(source);
+  if (hit && hit.length === source.length) return hit;
+  const byCode = new Map();
+  for (const item of rows) {
+    for (const code of [item.sampleCode, item.sku, item.productCode, item.barcode]) {
+      const key = normPosSearch(code);
+      if (!key) continue;
+      if (!byCode.has(key)) byCode.set(key, []);
+      const list = byCode.get(key);
+      if (!list.includes(item)) list.push(item);
+    }
+  }
+  const index = { rows, byCode, length: source.length };
+  posIdentityIndexCache.set(source, index);
+  return index;
+}
+function canonicalPosItem(items, code, name, warehouse, unit) {
+  const index = posIdentityIndex(items);
+  const candidates = index.byCode.get(normPosSearch(code)) || [];
+  if (!candidates.length) return null;
+  if (candidates.length === 1) return candidates[0];
+  const wantedName = normPosSearch(name);
+  const wantedWarehouse = normPosSearch(warehouse);
+  const wantedUnit = normPosSearch(unit);
+  const scored = candidates.map(item => {
+    const label = normPosSearch(item.label || ((item.name || '') + (item.variant ? ' (' + item.variant + ')' : '')));
+    const base = normPosSearch(item.name);
+    const variant = normPosSearch(item.variant || item.attribute);
+    let score = 0;
+    if (wantedName && label === wantedName) score += 100;
+    if (wantedName && base === wantedName) score += 80;
+    if (wantedName && variant && wantedName.includes(variant)) score += 60;
+    if (wantedName && base && wantedName.startsWith(base)) score += 30;
+    if (wantedWarehouse && normPosSearch(item.warehouse).includes(wantedWarehouse)) score += 10;
+    if (wantedUnit && normPosSearch(item.unit) === wantedUnit) score += 10;
+    return { item, score };
+  }).sort((a, b) => b.score - a.score);
+  /* Mã mẫu trùng nhiều variation mà tên phiếu không phân biệt được:
+     không đoán/gộp sai; chỉ nhận khi một variation thắng rõ ràng. */
+  return scored[0].score > 0 && scored[0].score > scored[1].score ? scored[0].item : null;
+}
 function publicPosItem(item) {
   if (!item) return item;
   const { _n, _codes, ...rest } = item;
@@ -86,7 +150,7 @@ function publicPosItem(item) {
 function searchPosCatalog(items, query, limit) {
   const q = normPosSearch(query);
   const max = Math.max(1, Math.min(200, Number(limit) || 20));
-  const rows = Array.isArray(items) ? items : [];
+  const rows = dedupePosCatalogItems(items);
   if (!q) return rows.slice(0, max);
   const exact = rows.filter(item => (item._codes || []).includes(q));
   if (exact.length) return exact.slice(0, max);
@@ -110,4 +174,4 @@ function searchPosCatalog(items, query, limit) {
 function slimBytes(items) {
   return Buffer.byteLength(JSON.stringify((items || []).map(publicPosItem)));
 }
-module.exports = { normPosSearch, posVariationIsActive, mapPosVariation, publicPosItem, searchPosCatalog, slimBytes };
+module.exports = { normPosSearch, posVariationIsActive, mapPosVariation, posItemIdentity, dedupePosCatalogItems, canonicalPosItem, publicPosItem, searchPosCatalog, slimBytes };

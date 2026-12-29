@@ -93,7 +93,7 @@ const SOFT_UPDATE_SINCE = 'v2.111226.77';
    đúng khuôn coi như bản 0 (cũ nhất) để logic mốc chuyển cơ chế an toàn. */
 const { appVerCmp } = require('../shared/version'); /* Modular Monolith: shared/version */
 const { neonDayKey, neonBytes } = require('../shared/metrics');
-const { mapPosVariation, publicPosItem, searchPosCatalog, slimBytes: posCatalogSlimBytes } = require('../shared/pos-catalog-cache');
+const { mapPosVariation, publicPosItem, searchPosCatalog, slimBytes: posCatalogSlimBytes, dedupePosCatalogItems, canonicalPosItem, posItemIdentity } = require('../shared/pos-catalog-cache');
 const DRY_RUN = process.env.SHEETS_DRY_RUN === '1';
 const TOKEN_URL = process.env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token';
 const API_BASE = (process.env.SHEETS_API_BASE || 'https://sheets.googleapis.com').replace(/\/$/, '');
@@ -7794,24 +7794,26 @@ function parseProcLine(r) {
    còn lùi về state.backup.items (tab KHO_POS của file DATA BASE
    BACKUP đã cắt khỏi vận hành). Sổ kho và tồn sổ KHÔNG đi qua hàm
    này — chỉ kết quả tra cứu danh tính POS đổi nguồn. */
+let posItemsPreferredCache = { source: null, at: '', items: [] };
 function posItemsPreferred() {
   posCatalogEnsureLoaded();
-  return (state.posSyncStockItems || []).filter(i => i.posActive !== false);
+  const source = state.posSyncStockItems || [];
+  const at = state.posStockUpdatedAt || '';
+  if (posItemsPreferredCache.source !== source || posItemsPreferredCache.at !== at) {
+    posItemsPreferredCache = { source, at,
+      items: dedupePosCatalogItems(source.filter(i => i.posActive !== false)) };
+  }
+  return posItemsPreferredCache.items;
+}
+function canonicalPosForLine(code, name, warehouse, unit) {
+  return canonicalPosItem(posItemsPreferred(), code, name, warehouse, unit);
 }
 /* Tra Mã sản phẩm (POS) cho 1 dòng phiếu theo đúng cách GET /api/kho/slips
    vẫn tra hiển thị: khớp (mã mẫu đã canon + tên chuẩn hoá) với danh mục
    POS — duy nhất mới trả, mơ hồ/không có → ''. */
 function resolveSkuForLine(sampleCode, name) {
-  const canon = buildCanon();
-  const cc = canon.get(sampleCode || '') || sampleCode || '';
-  const want = cc + '\u0002' + normProdName(name || '');
-  const set = new Set();
-  for (const i of posItemsPreferred()) { /* .101: ưu tiên snapshot tươi */
-    if (!i.sku) continue;
-    const c = canon.get(i.sampleCode || i.sku) || i.sampleCode || i.sku || '';
-    if (c + '\u0002' + normProdName(productLabel(i, null)) === want) set.add(i.sku);
-  }
-  return set.size === 1 ? [...set][0] : '';
+  const item = canonicalPosForLine(sampleCode, name);
+  return item ? (item.sku || '') : '';
 }
 /* Một ô ảnh chứa 1 hoặc nhiều ảnh nối nhau bằng dấu phẩy, mỗi ảnh dạng
    "fileId|link" (cùng khuôn cột Ảnh hủy của phiếu chế biến). */
@@ -8070,7 +8072,8 @@ function storeStockByPosKey() {
   const map = new Map();
   for (const e of computeLedger()) {
     if (!e.fromInbound && !(e.processIn > 0)) continue;
-    const k = (e.code || '') + '\u0002' + normProdName(e.name || '');
+    const k = e.variationId ? 'pos:' + e.variationId
+      : (e.code || '') + '\u0002' + normProdName(e.name || '');
     const cur = map.get(k);
     if (cur) cur.stock = round3(cur.stock + e.stock);
     else map.set(k, { stock: e.stock, unit: e.unit || '' });
@@ -8093,7 +8096,12 @@ function buildCanon() {
   }
   return canon;
 }
-function entryKeyOf(warehouse, code, name) { return (warehouse || '') + '\u0001' + (code || '') + '\u0002' + normProdName(name); }
+function entryKeyOf(warehouse, code, name) {
+  const item = canonicalPosForLine(code, name, warehouse);
+  const identity = item ? posItemIdentity(item)
+    : (code || '') + '\u0002' + normProdName(name);
+  return (warehouse || '') + '\u0001' + identity;
+}
 function slipTimeKey(s) {
   const raw = String(s.createdAt || '');
   let m = raw.match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
@@ -8162,21 +8170,35 @@ function computeLedgerReplay() {
   const eventsByKey = new Map();
   const pushEvent = (k, ev) => { let a = eventsByKey.get(k); if (!a) { a = []; eventsByKey.set(k, a); } a.push(ev); };
   const entry = (wh, code, name, unit) => {
-    const c = canonCode(String(code || '').trim());
-    const pk = c + '\u0002' + normProdName(name);
-    const k = (wh || '') + '\u0001' + pk;
+    const rawCode = String(code || '').trim();
+    const item = canonicalPosForLine(rawCode, name, wh, unit);
+    const c = item ? (item.sampleCode || canonCode(rawCode)) : canonCode(rawCode);
+    const canonicalName = item ? dispProdName(productLabel(item, null)) : dispProdName(name);
+    const identity = item ? posItemIdentity(item) : c + '\u0002' + normProdName(name);
+    const k = (wh || '') + '\u0001' + identity;
     let e = map.get(k);
     if (!e) {
       e = {
-        warehouse: wh || '', code: c, name: dispProdName(name), unit: unit || '', stock: 0,
+        warehouse: wh || '', code: c, name: canonicalName,
+        unit: (item && item.unit) || unit || '', stock: 0,
+        variationId: item ? (item.variationId || '') : '',
+        sku: item ? (item.sku || '') : '', sampleCode: item ? (item.sampleCode || c) : c,
         totalIn: 0, totalOut: 0, processIn: 0, pendingPosIn: 0,
         fromInbound: false, // true khi sản phẩm từng xuất hiện trong 1 phiếu Nhập — "sản phẩm của kho"
         lastInAt: '', lastInKey: '', lastMoveAt: '', lastMoveKey: ''
       };
       map.set(k, e);
     }
-    if (name) e.name = dispProdName(name);
-    if (unit) e.unit = unit;
+    /* Tên/ĐVT chuẩn POS thắng tên cũ trên phiếu: cùng variation chỉ
+       một dòng sổ/thẻ, phiếu chưa đẩy POS cộng vào đúng dòng này. */
+    if (item) {
+      e.name = canonicalName; e.code = c; e.sampleCode = item.sampleCode || c;
+      e.sku = item.sku || e.sku || ''; e.variationId = item.variationId || e.variationId || '';
+      if (item.unit) e.unit = item.unit;
+    } else {
+      if (name) e.name = dispProdName(name);
+      if (unit) e.unit = unit;
+    }
     return e;
   };
   // state.khoSlips đang xếp mới→cũ (theo thời gian tạo, .64); đảo thành cũ→mới rồi sort ổn định theo thời gian tạo
@@ -8209,8 +8231,10 @@ function computeLedgerReplay() {
     }
     else if (s.type === 'check') for (const l of s.lines || []) {
       if (l.voided) continue; /* .64: dòng kiểm đã HỦY không vào sổ kiểm kê */
-      const c = canonCode(String(l.sampleCode || '').trim());
-      const k = entryKeyOf(wh, c, l.name);
+      const posItem = canonicalPosForLine(l.sampleCode, l.name, wh, l.unit);
+      const c = posItem ? (posItem.sampleCode || canonCode(String(l.sampleCode || '').trim()))
+        : canonCode(String(l.sampleCode || '').trim());
+      const k = entryKeyOf(wh, c, posItem ? productLabel(posItem, null) : l.name);
       const e0 = map.get(k);
       const replayBook = e0 ? e0.stock : 0;
       const book = (s.manual && l.refPresent) ? (Number(l.systemStock) || 0) : replayBook;
@@ -8232,7 +8256,7 @@ function computeLedgerReplay() {
       }
       checkLines.push({
         slipCode: s.code, at: s.createdAt || '', timeKey: tk, dateKey: s.dateKey || '', user: s.creatorName || '',
-        warehouse: wh, code: c, name: dispProdName(l.name), unit: l.unit || (e0 && e0.unit) || '',
+        warehouse: wh, code: c, name: posItem ? dispProdName(productLabel(posItem, null)) : dispProdName(l.name), unit: (posItem && posItem.unit) || l.unit || (e0 && e0.unit) || '', variationId: posItem ? (posItem.variationId || '') : '',
         counted, book, varBook: round3(counted - book), manual: !!s.manual,
         checkStatus: String(s.checkStatus || ''), delta
       });
@@ -8279,11 +8303,9 @@ function computeLedgerReplay() {
 function warehouseEntries() { return computeLedger().filter(e => e.fromInbound); }
 /* Tồn sổ hiện tại của 1 sản phẩm tại 1 kho (dùng làm "tồn hệ thống" trên phiếu kiểm mới) */
 function ledgerBalanceOf(warehouse, code, name) {
-  const c = buildCanon().get(code) || code || '';
-  const list = computeLedger().filter(x => x.warehouse === (warehouse || '') && x.code === c);
-  if (!list.length) return 0;
-  if (name) { const m = list.find(x => normProdName(x.name) === normProdName(name)); if (m) return m.stock; }
-  return list[0].stock;
+  const key = entryKeyOf(warehouse || '', code || '', name || '');
+  const hit = computeLedger().find(x => entryKeyOf(x.warehouse, x.code, x.name) === key);
+  return hit ? hit.stock : 0;
 }
 /* Tổng tồn thực tế = tổng các số dư DƯƠNG (âm kho không trừ ngược vào tổng) + số mặt hàng có tồn */
 /* v150: chỉ mục POS theo mã mẫu/SKU. Trước đây mỗi mặt hàng kho đều
@@ -8308,13 +8330,7 @@ function posItemIndex() {
 }
 /* Tra sản phẩm POS khớp 1 định danh sổ kho (mã chuẩn hoá + TÊN, ưu tiên kèm kho) */
 function findPosItem(code, name, warehouse) {
-  const items = posItemIndex().get(code) || [];
-  const sameName = i => normProdName(productLabel(i, null)) === normProdName(name);
-  return items.find(i => sameName(i) && i.warehouse === warehouse)
-    || items.find(sameName)
-    || items.find(i => i.warehouse === warehouse)
-    || items[0]
-    || null;
+  return canonicalPosForLine(code, name, warehouse);
 }
 /* Mã hiển thị: Mã SP + Mã mẫu tra từ POS; không tra được thì Mã SP để trống (client hiện "—"), không bịa mã */
 function resolveProdCodes(code, name, warehouse) {
@@ -8351,9 +8367,9 @@ function posComparisonCalc(entries, q) {
     const c = canon.get(i.sampleCode || i.sku) || i.sampleCode || i.sku || '';
     if (!c) continue;
     const label = productLabel(i, null);
-    const k = c + '\u0002' + normProdName(label);
+    const k = posItemIdentity(i) || c + '\u0002' + normProdName(label);
     let g = posGroups.get(k);
-    if (!g) { g = { code: c, name: dispProdName(label), posStock: 0, warehouses: [], skus: new Set(), samples: new Set() }; posGroups.set(k, g); }
+    if (!g) { g = { code: c, name: dispProdName(label), variationId: i.variationId || '', posStock: 0, warehouses: [], skus: new Set(), samples: new Set() }; posGroups.set(k, g); }
     g.posStock = round3(g.posStock + (Number(i.stock) || 0));
     if (i.warehouse && !g.warehouses.includes(i.warehouse)) g.warehouses.push(i.warehouse);
     if (i.sku) g.skus.add(i.sku);
@@ -8362,9 +8378,11 @@ function posComparisonCalc(entries, q) {
   const singleOf = set => set.size === 1 ? [...set][0] : '';
   const storeGroups = new Map();
   for (const e of entries) {
-    const k = e.code + '\u0002' + normProdName(e.name);
+    const item = e.variationId ? null : canonicalPosForLine(e.code, e.name, e.warehouse, e.unit);
+    const k = e.variationId ? 'pos:' + e.variationId
+      : item ? posItemIdentity(item) : e.code + '\u0002' + normProdName(e.name);
     let g = storeGroups.get(k);
-    if (!g) { g = { code: e.code, name: e.name, unit: e.unit || '', storeStock: 0, warehouses: [] }; storeGroups.set(k, g); }
+    if (!g) { g = { code: e.code, name: e.name, variationId: e.variationId || (item && item.variationId) || '', unit: e.unit || '', storeStock: 0, warehouses: [] }; storeGroups.set(k, g); }
     g.storeStock = round3(g.storeStock + (Number(e.stock) || 0));
     if (e.warehouse && !g.warehouses.includes(e.warehouse)) g.warehouses.push(e.warehouse);
     if (!g.unit && e.unit) g.unit = e.unit;
@@ -8376,11 +8394,11 @@ function posComparisonCalc(entries, q) {
     if (p) matchedPos.add(k);
     const pos = p ? p.posStock : 0;
     const codes = p ? { sku: singleOf(p.skus), sampleCode: singleOf(p.samples) } : resolveProdCodes(g.code, g.name, '');
-    rows.push({ code: g.code, name: g.name, warehouse: g.warehouses.join(', '), unit: g.unit, storeStock: g.storeStock, posStock: pos, diff: round3(pos - g.storeStock), sku: codes.sku, sampleCode: codes.sampleCode });
+    rows.push({ code: g.code, name: p ? p.name : g.name, variationId: g.variationId || (p && p.variationId) || '', warehouse: g.warehouses.join(', '), unit: g.unit, storeStock: g.storeStock, posStock: pos, diff: round3(pos - g.storeStock), sku: codes.sku, sampleCode: codes.sampleCode });
   }
   for (const [k, g] of posGroups) {
     if (matchedPos.has(k)) continue;
-    rows.push({ code: g.code, name: g.name, warehouse: g.warehouses.join(', '), unit: '', storeStock: 0, posStock: g.posStock, diff: round3(g.posStock - 0), sku: singleOf(g.skus), sampleCode: singleOf(g.samples) });
+    rows.push({ code: g.code, name: g.name, variationId: g.variationId || '', warehouse: g.warehouses.join(', '), unit: '', storeStock: 0, posStock: g.posStock, diff: round3(g.posStock - 0), sku: singleOf(g.skus), sampleCode: singleOf(g.samples) });
   }
   rows.sort((a, b) => (Math.abs(b.diff) - Math.abs(a.diff)) || a.name.localeCompare(b.name, 'vi'));
   const totalRows = rows.length;
@@ -8408,32 +8426,46 @@ async function khoInventoryRows() {
   const thMap = new Map(unitThresholds.map(x => [normUnitKey(x.unit), x.threshold]));
   const heldMap = await khoHeldQtyMap();
   const byKey = new Map();
+  const posByIdentity = new Map();
   for (const i of posItemsPreferred()) {
-    const label = productLabel(i, null);
-    const c = canon.get(i.sampleCode || i.sku) || i.sampleCode || i.sku || '';
-    if (!c && !label) continue;
-    const k = (i.warehouse || '') + '\u0001' + c + '\u0002' + normProdName(label);
-    let r = byKey.get(k);
-    if (!r) { r = { warehouse: i.warehouse || '', code: c, name: dispProdName(label), unit: i.unit || '', stock: 0, totalIn: 0, totalOut: 0, processIn: 0, fromInbound: false, posStock: 0, sku: '', sampleCode: '', category: i.category || '', posActive: i.posActive !== false, posStatus: i.posStatus || (i.posActive === false ? 'Không hoạt động' : 'Hoạt động') }; byKey.set(k, r); }
-    r.posStock = round3(r.posStock + (Number(i.stock) || 0));
-    if (i.variant && !r.attribute) r.attribute = i.variant;
-    if (i.sellable != null) r.sellable = round3((r.sellable || 0) + (Number(i.sellable) || 0));
-    if (i.price && !r.price) r.price = Number(i.price) || 0;
-    if ((i.imageUrl || i.image) && !r.imageUrl) r.imageUrl = i.imageUrl || i.image;
-    if (i.incoming != null) r.incoming = round3((r.incoming || 0) + (Number(i.incoming) || 0));
-    if (i.weight && !r.weight) r.weight = i.weight;
-    if (i.sku && !r.sku) r.sku = i.sku;
-    if (i.sampleCode && !r.sampleCode) r.sampleCode = i.sampleCode;
+    const identity = posItemIdentity(i);
+    if (identity && !posByIdentity.has(identity)) posByIdentity.set(identity, i);
   }
+  const posStockClaimed = new Set();
   for (const e of entries) {
-    const k = e.warehouse + '\u0001' + e.code + '\u0002' + normProdName(e.name);
+    const item = e.variationId ? posByIdentity.get('pos:' + e.variationId)
+      : canonicalPosForLine(e.code, e.name, e.warehouse, e.unit);
+    const identity = item ? posItemIdentity(item)
+      : e.code + '\u0002' + normProdName(e.name);
+    const k = (e.warehouse || '') + '\u0001' + identity;
     let r = byKey.get(k);
-    if (!r) { r = { warehouse: e.warehouse, code: e.code, name: e.name, unit: '', stock: 0, totalIn: 0, totalOut: 0, processIn: 0, fromInbound: false, posStock: null, sku: '', sampleCode: '', category: '', posActive: null, posStatus: 'Chưa có trên POS' }; byKey.set(k, r); }
-    r.stock = e.stock; r.totalIn = e.totalIn; r.totalOut = e.totalOut; r.processIn = e.processIn; r.pendingPosIn = e.pendingPosIn || 0; r.fromInbound = e.fromInbound;
-    r.name = e.name; if (e.unit) r.unit = e.unit;
-    const codes = resolveProdCodes(e.code, e.name, e.warehouse);
-    if (!r.sku) r.sku = codes.sku;
-    if (!r.sampleCode) r.sampleCode = codes.sampleCode;
+    if (!r) {
+      const label = item ? productLabel(item, null) : e.name;
+      const claimPosStock = item && !posStockClaimed.has(identity);
+      if (item) posStockClaimed.add(identity);
+      r = { warehouse: e.warehouse, code: item ? (item.sampleCode || e.code) : e.code,
+        name: dispProdName(label), unit: (item && item.unit) || e.unit || '',
+        stock: 0, totalIn: 0, totalOut: 0, processIn: 0, pendingPosIn: 0, fromInbound: false,
+        posStock: item ? (claimPosStock ? round3(Number(item.stock) || 0) : null) : null,
+        variationId: item ? (item.variationId || '') : (e.variationId || ''),
+        sku: item ? (item.sku || '') : (e.sku || ''),
+        sampleCode: item ? (item.sampleCode || e.code) : (e.sampleCode || e.code),
+        category: item ? (item.category || '') : '',
+        attribute: item ? (item.variant || item.attribute || '') : '',
+        sellable: item && claimPosStock && item.sellable != null ? round3(Number(item.sellable) || 0) : null,
+        incoming: item && claimPosStock && item.incoming != null ? round3(Number(item.incoming) || 0) : null,
+        imageUrl: item ? (item.imageUrl || item.image || '') : '',
+        weight: item ? (item.weight || '') : '',
+        posActive: item ? item.posActive !== false : null,
+        posStatus: item ? (item.posStatus || 'Hoạt động') : 'Chưa có trên POS' };
+      byKey.set(k, r);
+    }
+    r.stock = round3(r.stock + e.stock);
+    r.totalIn = round3(r.totalIn + e.totalIn);
+    r.totalOut = round3(r.totalOut + e.totalOut);
+    r.processIn = round3(r.processIn + e.processIn);
+    r.pendingPosIn = round3((r.pendingPosIn || 0) + (e.pendingPosIn || 0));
+    r.fromInbound = r.fromInbound || e.fromInbound;
   }
   const rows = [...byKey.values()].map(r => {
     const und = undMap.get(normProdName(r.name)) || 0;
@@ -8607,7 +8639,7 @@ function posStockByProdKey() {
   for (const i of posItemsPreferred()) { /* .101: ưu tiên snapshot tươi */
     const c = canon.get(i.sampleCode || i.sku) || i.sampleCode || i.sku || '';
     if (!c) continue;
-    const k = c + '\u0002' + normProdName(productLabel(i, null));
+    const k = posItemIdentity(i) || c + '\u0002' + normProdName(productLabel(i, null));
     let g = map.get(k);
     if (!g) { g = { stock: 0, sellable: 0 }; map.set(k, g); }
     g.stock = round3(g.stock + (Number(i.stock) || 0));
@@ -21998,7 +22030,7 @@ function posCatalogLoadDisk() {
     if (raw && Array.isArray(raw.items) && raw.items.length) {
       posCatalogCache.at = Number(raw.at) || 0;
       posCatalogCache.shopId = Number(raw.shopId) || 0;
-      posCatalogCache.items = raw.items;
+      posCatalogCache.items = dedupePosCatalogItems(raw.items);
       posCatalogCache.filterMeta = raw.filterMeta || null;
       posCatalogCache.sync = raw.sync || null;
       posCatalogCache.source = 'disk';
@@ -22066,17 +22098,18 @@ async function posCatalogSyncNow(reason) {
       }
       page++;
     }
-    if (!items.length) throw new Error('POS không trả biến thể đang hoạt động có mã mẫu.');
+    const dedupedItems = dedupePosCatalogItems(items);
+    if (!dedupedItems.length) throw new Error('POS không trả biến thể đang hoạt động có mã mẫu.');
     const after = posMcpMetricsSnapshot();
     posCatalogCache.at = Date.now(); posCatalogCache.shopId = cfg.shopId;
-    posCatalogCache.items = items; posCatalogCache.error = ''; posCatalogCache.source = 'pos';
-    posCatalogCache.filterMeta = { total: seenVariations, eligible: items.length, excludedInactive, excludedMissingSample };
+    posCatalogCache.items = dedupedItems; posCatalogCache.error = ''; posCatalogCache.source = 'pos';
+    posCatalogCache.filterMeta = { total: seenVariations, eligible: dedupedItems.length, excludedInactive, excludedMissingSample, duplicateVariations: items.length - dedupedItems.length };
     posCatalogCache.sync = { reason: reason || 'manual', at: posSyncFmtMs(posCatalogCache.at),
       calls: after.toolCalls - before.toolCalls,
       httpRequests: after.httpRequests - before.httpRequests,
       bytesReceived: after.bytesReceived - before.bytesReceived,
       bytesSent: after.bytesSent - before.bytesSent,
-      slimBytes: posCatalogSlimBytes(items), ms: Date.now() - t0 };
+      slimBytes: posCatalogSlimBytes(dedupedItems), ms: Date.now() - t0 };
     posCatalogSaveDisk(); posCatalogMirrorState();
     return posCatalogPublicStatus();
   })().catch(e => {

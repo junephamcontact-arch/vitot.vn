@@ -128,6 +128,28 @@ ok('modules/kho domain đợt 07', () => {
   assert.equal(d.khoSlipQty({lines:[{qty:2},{qty:3,voided:true}]}),2);
   assert.equal(d.weighRequestedText({sale_note:'ít',requested_qty:1.5}),'Note: ít · Cần cân: 1,5 Kg');
 });
+ok('đệm POS một variation một thẻ tồn Kho', () => {
+  const c = require('../backend/shared/pos-catalog-cache');
+  const pos400 = { variationId:'v400', sampleCode:'1027-LOAI 400G', sku:'1027', name:'Ba Rọi Mắm Tỏi', variant:'Loại 400g', label:'Ba Rọi Mắm Tỏi (Loại 400g)', unit:'Gói', stock:14 };
+  const pos250 = { variationId:'v250', sampleCode:'1027-LOAI 250G', sku:'1027', name:'Ba Rọi Mắm Tỏi', variant:'Loại 250g', label:'Ba Rọi Mắm Tỏi (Loại 250g)', unit:'Gói', stock:20 };
+  const catalog = [pos400, { ...pos400 }, pos250];
+  assert.equal(c.dedupePosCatalogItems(catalog).length, 2);
+  const slips = [
+    { code:'1027-LOAI 400G', name:'Ba Rọi Mắm Tỏi', qty:24, pendingPosIn:24 },
+    { code:'1027-LOAI 400G', name:'Ba Rọi Mắm Tỏi (Loại 400g)', qty:12, pendingPosIn:12 },
+    { code:'1027-LOAI 250G', name:'Ba Rọi Mắm Tỏi (Loại 250g)', qty:20, pendingPosIn:20 }
+  ];
+  const cards = new Map();
+  for (const line of slips) {
+    const item = c.canonicalPosItem(catalog, line.code, line.name, '', 'Gói');
+    const key = c.posItemIdentity(item);
+    const card = cards.get(key) || { name:item.label, stock:0, pendingPosIn:0, posStock:item.stock };
+    card.stock += line.qty; card.pendingPosIn += line.pendingPosIn; cards.set(key, card);
+  }
+  assert.equal(cards.size, 2);
+  assert.deepEqual(cards.get('pos:v400'), { name:'Ba Rọi Mắm Tỏi (Loại 400g)', stock:36, pendingPosIn:36, posStock:14 });
+  assert.deepEqual(cards.get('pos:v250'), { name:'Ba Rọi Mắm Tỏi (Loại 250g)', stock:20, pendingPosIn:20, posStock:20 });
+});
 ok('integrations/pos contract trước Vận đơn/Ship', () => {
   const c = require('../backend/integrations/pos/contract');
   assert.deepEqual([...c.POS_POOL_STATUSES],[8,9]); assert.deepEqual([...c.POS_READ_STATUSES],[8,9,2,6,7]);

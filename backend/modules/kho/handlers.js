@@ -788,7 +788,7 @@ async function khoApiKhoInventoryGetHandler(deps, ctx) {
           attribute: r.attribute || '', sellable: r.sellable != null ? r.sellable : r.availableQty,
           price: r.price || 0, imageUrl: r.imageUrl || '',
           incoming: r.incoming != null ? r.incoming : null, weight: r.weight || '',
-          sku: r.sku, sampleCode: r.sampleCode, posActive: r.posActive, posStatus: r.posStatus
+          variationId: r.variationId || '', sku: r.sku, sampleCode: r.sampleCode, posActive: r.posActive, posStatus: r.posStatus
         })),
         counts, thresholds: unitThresholds,
         posUpdatedAt: khoPosCatalog().updatedAt, error: state.khoTablesError
@@ -843,7 +843,8 @@ async function khoApiKhoPosCatalogGetHandler(deps, ctx) {
       if (i.posActive !== false) g.active = true;
       if (!g.unit && i.unit) g.unit = i.unit;
       if (i.sampleCode && !g.variants.includes(i.sampleCode)) g.variants.push(i.sampleCode);
-      const st = store.get((i.sampleCode || i.sku || '') + '\u0002' + normProdName(productLabel(i, null)))
+      const st = store.get(i.variationId ? 'pos:' + i.variationId : '')
+        || store.get((i.sampleCode || i.sku || '') + '\u0002' + normProdName(productLabel(i, null)))
         || store.get((i.sku || '') + '\u0002' + normProdName(i.name || ''));
       if (st) { g.storeStock = round3((g.storeStock || 0) + st.stock); if (!g.storeUnit) g.storeUnit = st.unit || ''; }
     }
@@ -877,10 +878,19 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
     const limit = Math.min(200, Math.max(1, parseInt(url.searchParams.get('limit') || '20') || 20));
     const found = posCatalogSearchLocal(q, Math.min(200, Math.max(limit, 50)));
     const status = found.status || {};
-    const ledgerByCode = new Map(), ledgerByName = new Map();
+    const ledgerByVariation = new Map(), ledgerByCode = new Map(), ledgerByName = new Map();
     try {
       for (const e of computeLedger().filter(x => x.fromInbound || x.processIn > 0)) {
         if (wh && e.warehouse !== wh) continue;
+        const variationId = String(e.variationId || '').trim();
+        if (variationId) {
+          const cur = ledgerByVariation.get(variationId);
+          if (cur) {
+            cur.stock = round3(cur.stock + e.stock);
+            cur.processIn = round3((cur.processIn || 0) + (e.processIn || 0));
+            cur.fromInbound = cur.fromInbound || e.fromInbound;
+          } else ledgerByVariation.set(variationId, { ...e });
+        }
         const code = String(e.code || '').trim();
         if (code && !ledgerByCode.has(code)) ledgerByCode.set(code, e);
         const nameKey = normProdName(e.name || '');
@@ -890,9 +900,10 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
     const showStock = !blind || (canDo(user, 'weigh') && url.searchParams.get('stock') === '1');
     const undMap = showStock ? soldUndeductedByName() : null;
     let rows = (found.rows || []).map(i => {
-      const e = ledgerByCode.get(String(i.sampleCode || '').trim())
+      const e = ledgerByVariation.get(String(i.variationId || '').trim())
+        || ledgerByCode.get(String(i.sampleCode || '').trim())
         || ledgerByCode.get(String(i.sku || '').trim())
-        || ledgerByName.get(normProdName(i.name || ''));
+        || ledgerByName.get(normProdName(i.label || i.name || ''));
       const base = { ...i, key: src === 'warehouse' && e ? 'wh:' + entryKeyOf(e.warehouse, e.code, e.name) : i.key,
         warehouse: (e && e.warehouse) || i.warehouse || '', unit: (e && e.unit) || i.unit || '',
         storeStock: blind ? undefined : (e ? e.stock : null),
@@ -932,17 +943,18 @@ async function khoApiKhoStockCardGetHandler(deps, ctx) {
     const entries = computeLedger();
     const canon = buildCanon();
     const canonCode = canon.get(code) || code || '';
-    const e = entries.find(x => x.warehouse === wh && x.code === canonCode && normProdName(x.name) === normProdName(name))
-      || entries.find(x => x.code === canonCode && normProdName(x.name) === normProdName(name))
+    const wantedKey = entryKeyOf(wh, canonCode, name);
+    const e = entries.find(x => x.warehouse === wh && entryKeyOf(x.warehouse, x.code, x.name) === wantedKey)
+      || entries.find(x => entryKeyOf(x.warehouse, x.code, x.name) === entryKeyOf(x.warehouse, canonCode, name))
       || entries.find(x => x.code === canonCode);
     const key = e ? entryKeyOf(e.warehouse, e.code, e.name) : entryKeyOf(wh, canonCode, name);
     const events = (ledgerExtra.eventsByKey.get(key) || []).slice()
       .sort((a, b) => b.timeKey.localeCompare(a.timeKey) || b.code.localeCompare(a.code))
       .map(ev => ({ at: ev.at, type: ev.type, code: ev.code, by: ev.by, delta: ev.delta, balanceAfter: ev.balanceAfter, counted: ev.counted, book: ev.book }));
-    const pos = posStockByProdKey().get((e ? e.code : canonCode) + '\u0002' + normProdName(e ? e.name : name));
+    const pos = posStockByProdKey().get(e && e.variationId ? 'pos:' + e.variationId : (e ? e.code : canonCode) + '\u0002' + normProdName(e ? e.name : name));
     const codes = resolveProdCodes(e ? e.code : canonCode, e ? e.name : name, e ? e.warehouse : wh);
     const entry = e
-      ? { warehouse: e.warehouse, code: e.code, name: e.name, unit: e.unit, sku: codes.sku, sampleCode: codes.sampleCode, stock: e.stock, totalIn: e.totalIn, totalOut: e.totalOut, processIn: e.processIn, posStock: pos ? pos.stock : 0 }
+      ? { warehouse: e.warehouse, code: e.code, name: e.name, unit: e.unit, variationId: e.variationId || '', sku: codes.sku, sampleCode: codes.sampleCode, stock: e.stock, totalIn: e.totalIn, totalOut: e.totalOut, processIn: e.processIn, pendingPosIn: e.pendingPosIn || 0, posStock: pos ? pos.stock : 0 }
       : { warehouse: wh, code: canonCode, name: dispProdName(name), unit: '', sku: codes.sku, sampleCode: codes.sampleCode, stock: 0, totalIn: 0, totalOut: 0, processIn: 0, posStock: pos ? pos.stock : 0 };
     return send(res, 200, { entry, events });
   }
