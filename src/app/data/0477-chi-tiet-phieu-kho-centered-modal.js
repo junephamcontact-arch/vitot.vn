@@ -228,6 +228,9 @@
          hiện hữu ngay trong modal chi tiết. */
       if(found&&(found.kind==="in"||found.kind==="out")
           &&!found.slip.cancelled
+          &&!(found.kind==="in"&&found.slip.posConfirm
+            &&found.slip.posConfirm.confirmed
+            &&found.slip.posConfirm.posSlipId)
           &&!foot.querySelector("[data-vt-slip-delete]")){
         var del=document.createElement("button");
         del.type="button";del.className="btn danger";

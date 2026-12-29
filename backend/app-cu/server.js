@@ -1157,7 +1157,9 @@ const KHO_PG_DDL = [
   `CREATE INDEX IF NOT EXISTS kho_voids_mirror_idx ON kho_voids (sheet_mirrored_at)`,
   `CREATE TABLE IF NOT EXISTS kho_pos_confirms (
      id bigserial PRIMARY KEY, seq bigint NOT NULL DEFAULT 0,
-     slip_code text NOT NULL, action text NOT NULL, actor text NOT NULL DEFAULT '', at_text text NOT NULL DEFAULT '')`,
+     slip_code text NOT NULL, action text NOT NULL, actor text NOT NULL DEFAULT '', at_text text NOT NULL DEFAULT '', pos_slip_id text NOT NULL DEFAULT '', reason text NOT NULL DEFAULT '')`,
+  `ALTER TABLE kho_pos_confirms ADD COLUMN IF NOT EXISTS pos_slip_id text NOT NULL DEFAULT ''`,
+  `ALTER TABLE kho_pos_confirms ADD COLUMN IF NOT EXISTS reason text NOT NULL DEFAULT ''`,
   `CREATE INDEX IF NOT EXISTS kho_pos_confirms_code_idx ON kho_pos_confirms (slip_code, id)`,
   `CREATE TABLE IF NOT EXISTS pos_received_orders (
      id bigserial PRIMARY KEY, seq bigint NOT NULL DEFAULT 0,
@@ -4219,8 +4221,8 @@ async function pgTabRows(tab, opts) {
     })];
   }
   if (tab === KHO_POS_CONFIRM_TAB) {
-    const rs = await dbQuery('SELECT slip_code, action, actor, at_text FROM kho_pos_confirms ORDER BY seq DESC, id DESC');
-    return [KHO_POS_CONFIRM_HEADER.slice(), ...rs.rows.map(r => [r.slip_code, r.action, r.actor, r.at_text])];
+    const rs = await dbQuery('SELECT slip_code, action, actor, at_text, pos_slip_id, reason FROM kho_pos_confirms ORDER BY seq DESC, id DESC');
+    return [KHO_POS_CONFIRM_HEADER.slice(), ...rs.rows.map(r => [r.slip_code, r.action, r.actor, r.at_text, r.pos_slip_id || '', r.reason || ''])];
   }
   if (tab === KHO_CAT_TAB) {
     const rs = await dbQuery('SELECT kind, name, sort_order FROM kho_catalog ORDER BY kind, sort_order, id');
@@ -4336,9 +4338,9 @@ async function pgInsertTopRows(tab, rows) {
   if (tab === KHO_POS_CONFIRM_TAB) {
     for (const r of rows || []) {
       await dbQuery(
-        `INSERT INTO kho_pos_confirms (seq, slip_code, action, actor, at_text)
-         VALUES ((SELECT COALESCE(MAX(seq), 0) + 1 FROM kho_pos_confirms), $1, $2, $3, $4)`,
-        [String((r && r[0]) || '').trim(), String((r && r[1]) || '').trim(), String((r && r[2]) || ''), String((r && r[3]) || '')]);
+        `INSERT INTO kho_pos_confirms (seq, slip_code, action, actor, at_text, pos_slip_id, reason)
+         VALUES ((SELECT COALESCE(MAX(seq), 0) + 1 FROM kho_pos_confirms), $1, $2, $3, $4, $5, $6)`,
+        [String((r && r[0]) || '').trim(), String((r && r[1]) || '').trim(), String((r && r[2]) || ''), String((r && r[3]) || ''), String((r && r[4]) || '').trim(), String((r && r[5]) || '')]);
     }
     return;
   }
@@ -5240,8 +5242,8 @@ async function pgImportKho() {
     const confRows = (norm[KHO_POS_CONFIRM_TAB] || []).slice(1).filter(r => String((r && r[0]) || '').trim());
     for (let i = confRows.length - 1; i >= 0; i--) {
       const r = confRows[i];
-      await client.query('INSERT INTO kho_pos_confirms (seq, slip_code, action, actor, at_text) VALUES ($1, $2, $3, $4, $5)',
-        [confRows.length - i, String(r[0]).trim(), String(r[1] || '').trim(), String(r[2] || ''), String(r[3] || '')]);
+      await client.query('INSERT INTO kho_pos_confirms (seq, slip_code, action, actor, at_text, pos_slip_id, reason) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        [confRows.length - i, String(r[0]).trim(), String(r[1] || '').trim(), String(r[2] || ''), String(r[3] || ''), String(r[4] || '').trim(), String(r[5] || '')]);
     }
     /* Đơn POS đã nhận: dedupe theo Mã đơn — dòng TRÊN thắng như luật
        .73; seq giữ đúng vị trí tab. */
@@ -7634,8 +7636,8 @@ const KHO_VOID_HEADER = ['Mã phiếu', 'Số thứ tự dòng', 'Sản phẩm',
    đọc tab — tab luôn mới nhất ở trên). Xác nhận KHÔNG xoá lịch sử:
    bỏ xác nhận cũng là 1 dòng mới, lịch sử phiếu tra lại được đầy đủ. */
 const KHO_POS_CONFIRM_TAB = 'XAC_NHAN_POS';
-const KHO_POS_CONFIRM_HEADER = ['Mã phiếu', 'Hành động', 'Người thực hiện', 'Thời gian'];
-const POS_CONFIRM_ACTIONS = ['Xác nhận', 'Bỏ xác nhận'];
+const KHO_POS_CONFIRM_HEADER = ['Mã phiếu', 'Hành động', 'Người thực hiện', 'Thời gian', 'ID phiếu POS', 'Lý do'];
+const POS_CONFIRM_ACTIONS = ['Xác nhận', 'Bỏ xác nhận', 'Trả Kho sửa'];
 const KHO_STD_TAB = 'ĐỊNH_MỨC_QUY_ĐỔI';
 const KHO_STD_HEADER = ['Mã NL', 'Tên NL', 'ĐVT vào', 'Mã TP', 'Tên TP', 'ĐVT ra', 'Định mức (TP / 1 ĐVT vào)', 'Người cập nhật', 'Thời gian'];
 /* Phiếu nhập nhiều dòng: bộ ĐVT chuẩn luôn phải có trong form nhập
@@ -8282,7 +8284,7 @@ function computeLedgerReplay() {
     if (!e) {
       e = {
         warehouse: wh || '', code: c, name: dispProdName(name), unit: unit || '', stock: 0,
-        totalIn: 0, totalOut: 0, processIn: 0,
+        totalIn: 0, totalOut: 0, processIn: 0, pendingPosIn: 0,
         fromInbound: false, // true khi sản phẩm từng xuất hiện trong 1 phiếu Nhập — "sản phẩm của kho"
         lastInAt: '', lastInKey: '', lastMoveAt: '', lastMoveKey: ''
       };
@@ -8305,6 +8307,7 @@ function computeLedgerReplay() {
       const e = entry(wh, l.sampleCode, l.name, l.unit);
       e.stock = round3(e.stock + qty);
       e.totalIn = round3(e.totalIn + qty);
+      if (!(s.posConfirm && s.posConfirm.confirmed && s.posConfirm.posSlipId)) e.pendingPosIn = round3((e.pendingPosIn || 0) + qty);
       e.fromInbound = true;
       touchMove(e);
       if (s.createdAt && tk >= (e.lastInKey || '')) { e.lastInKey = tk; e.lastInAt = s.createdAt; }
@@ -8541,7 +8544,7 @@ async function khoInventoryRows() {
     const k = e.warehouse + '\u0001' + e.code + '\u0002' + normProdName(e.name);
     let r = byKey.get(k);
     if (!r) { r = { warehouse: e.warehouse, code: e.code, name: e.name, unit: '', stock: 0, totalIn: 0, totalOut: 0, processIn: 0, fromInbound: false, posStock: null, sku: '', sampleCode: '', category: '', posActive: null, posStatus: 'Chưa có trên POS' }; byKey.set(k, r); }
-    r.stock = e.stock; r.totalIn = e.totalIn; r.totalOut = e.totalOut; r.processIn = e.processIn; r.fromInbound = e.fromInbound;
+    r.stock = e.stock; r.totalIn = e.totalIn; r.totalOut = e.totalOut; r.processIn = e.processIn; r.pendingPosIn = e.pendingPosIn || 0; r.fromInbound = e.fromInbound;
     r.name = e.name; if (e.unit) r.unit = e.unit;
     const codes = resolveProdCodes(e.code, e.name, e.warehouse);
     if (!r.sku) r.sku = codes.sku;
@@ -9569,7 +9572,7 @@ function parseKhoPosConfirms(rows) {
     const code = String(r[0] || '').trim();
     const action = String(r[1] || '').trim();
     if (!code || !POS_CONFIRM_ACTIONS.includes(action)) return;
-    if (!map.has(code)) map.set(code, { action, by: String(r[2] || ''), at: String(r[3] || ''), confirmed: action === 'Xác nhận' });
+    if (!map.has(code)) { const posSlipId = String(r[4] || '').trim(); const returned = action === 'Trả Kho sửa'; const confirmed = action === 'Xác nhận' && !!posSlipId; map.set(code, { action, by: String(r[2] || ''), at: String(r[3] || ''), posSlipId, reason: String(r[5] || ''), confirmed, returned, status: confirmed ? 'pos_pushed' : returned ? 'returned_to_warehouse' : 'pending_accounting' }); }
   });
   return map;
 }
@@ -9709,7 +9712,7 @@ async function loadKho() {
   for (const s of state.khoSlips) {
     if (s.type !== 'in') { s.posConfirm = null; continue; }
     const pc = state.khoPosConfirms.get(s.code);
-    s.posConfirm = pc ? { confirmed: pc.confirmed, by: pc.by, at: pc.at } : null;
+    s.posConfirm = pc ? { confirmed: pc.confirmed, by: pc.by, at: pc.at, posSlipId: pc.posSlipId || '', reason: pc.reason || '', returned: !!pc.returned, status: pc.status || (pc.confirmed ? 'pos_pushed' : 'pending_accounting') } : { confirmed: false, by: '', at: '', posSlipId: '', reason: '', returned: false, status: 'pending_accounting' };
   }
   /* Danh mục Kho + định mức quy đổi (.47): tab chưa có / đọc lỗi → dùng
      danh sách mặc định trong bộ nhớ (KHÔNG coi là lỗi Sheet Kho — 2 tab này

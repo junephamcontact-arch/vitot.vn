@@ -782,7 +782,7 @@ async function khoApiKhoInventoryGetHandler(deps, ctx) {
         rows: pageRows.map(r => ({
           warehouse: r.warehouse, code: r.code, name: r.name, unit: r.unit,
           stock: r.stock, qty: r.qty, appQty: r.appQty, posQty: r.posQty,
-          actualStock: r.actualStock, heldQty: r.heldQty, availableQty: r.availableQty,
+          actualStock: r.actualStock, heldQty: r.heldQty, availableQty: r.availableQty, pendingPosIn: r.pendingPosIn || 0,
           threshold: r.threshold, lowStock: r.lowStock, outStock: r.outStock, mismatch: r.mismatch, stockAlert: r.stockAlert,
           posStock: r.posStock, diff: r.diff,
           attribute: r.attribute || '', sellable: r.sellable != null ? r.sellable : r.availableQty,
@@ -1787,6 +1787,7 @@ async function khoApiKhoSlipsVoidPostHandler(deps, ctx) {
     const slip = state.khoSlips.find(s => s.code === code);
     if (!slip) return send(res, 404, { error: 'Không tìm thấy phiếu ' + code + '.' });
     if (!['in', 'out', 'check', 'process'].includes(slip.type)) return send(res, 400, { error: 'Phiếu đối soát không hủy theo dòng được — hãy xử lý ở màn Đối soát.' });
+    if (slip.type === 'in' && slip.posConfirm && slip.posConfirm.confirmed && slip.posConfirm.posSlipId) return send(res, 409, { error: `Phiếu ${code} đã đẩy POS với ID phiếu ${slip.posConfirm.posSlipId} — đã khóa, không hủy trực tiếp được.` });
     const feat = { in: 'kho-inbound', out: 'kho-outbound', check: 'kho-stocktake', process: 'kho-processing' }[slip.type];
     /* v2.201226.79 June: có chức năng xóa phiếu nhập/xuất, bắt buộc
        lý do ở trên. Xóa mềm giữ vết/audit, không xóa cứng. Kho có
@@ -1841,32 +1842,39 @@ async function khoApiKhoSlipsPosConfirmPostHandler(deps, ctx) {
     const b = await readBody(req);
     const code = String(b.code || '').trim();
     const action = String(b.action || '').trim();
+    const posSlipId = String(b.posSlipId || b.pos_slip_id || '').trim();
+    const reason = String(b.reason || '').trim().slice(0, 1000);
     if (!code) return send(res, 400, { error: 'Thiếu mã phiếu cần xác nhận.' });
-    if (!['confirm', 'unconfirm'].includes(action)) return send(res, 400, { error: 'Hành động không hợp lệ (chỉ confirm / unconfirm).' });
+    if (!['confirm', 'return'].includes(action)) return send(res, 400, { error: 'Hành động không hợp lệ (chỉ confirm / return).' });
     if (!isAdmin(user) && !(user.dept === 'ketoan' && canAct(user, 'kho-pos-confirm'))) {
       return send(res, 403, { error: 'Chỉ Kế toán và Admin mới xác nhận nhập POS được.' });
     }
-    /* .65: chốt đọc Sheet Kho trước khi tra phiếu (như void) — trạng
-       thái xác nhận phải tính trên dữ liệu mới nhất. */
+    if (action === 'confirm' && !posSlipId) return send(res, 400, { error: 'Kế toán phải điền ID phiếu POS mới được coi là hoàn thành.' });
+    if (action === 'confirm' && !/^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/.test(posSlipId)) return send(res, 400, { error: 'ID phiếu POS không hợp lệ — kiểm tra lại ID trên POS.' });
+    if (action === 'return' && !reason) return send(res, 400, { error: 'Trả Kho sửa phải nhập lý do.' });
     { const gErr = await khoWriteGuardError(); if (gErr) return send(res, 400, { error: gErr }); }
     const slip = state.khoSlips.find(s => s.code === code);
     if (!slip) return send(res, 404, { error: 'Không tìm thấy phiếu ' + code + '.' });
     if (slip.type !== 'in') return send(res, 400, { error: 'Chỉ phiếu NHẬP mới xác nhận nhập POS được.' });
     if (slip.voidAll) return send(res, 400, { error: 'Phiếu này đã HỦY toàn bộ — không còn hiệu lực để xác nhận nhập POS.' });
     const cur = state.khoPosConfirms.get(code);
-    const confirmed = !!(cur && cur.confirmed);
-    if (action === 'confirm' && confirmed) return send(res, 400, { error: `Phiếu ${code} đã được ${cur.by || 'Kế toán'} xác nhận nhập POS lúc ${cur.at || ''} rồi.` });
-    if (action === 'unconfirm' && !confirmed) return send(res, 400, { error: `Phiếu ${code} chưa được xác nhận nhập POS nên không bỏ xác nhận được.` });
+    const confirmed = !!(cur && cur.confirmed && cur.posSlipId);
+    if (confirmed) return send(res, 409, { error: `Phiếu ${code} đã đẩy POS với ID phiếu ${cur.posSlipId} bởi ${cur.by || 'Kế toán'} lúc ${cur.at || ''} — đã khóa.` });
+    if (action === 'confirm') {
+      const dup = [...state.khoPosConfirms.entries()].find(([otherCode, pc]) => otherCode !== code && pc && pc.confirmed && String(pc.posSlipId || '').trim().toLowerCase() === posSlipId.toLowerCase());
+      if (dup) return send(res, 409, { error: `ID phiếu POS ${posSlipId} đã dùng cho phiếu nhập ${dup[0]} — không xác nhận trùng được.` });
+    }
     try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
     const at = nowFull();
+    const actionLabel = action === 'confirm' ? 'Xác nhận' : 'Trả Kho sửa';
     try {
       await ensureKhoPosConfirmTab();
-      await insertRowsTop(connIds().kho, KHO_POS_CONFIRM_TAB, [[code, action === 'confirm' ? 'Xác nhận' : 'Bỏ xác nhận', user.name, at]], true);
+      await insertRowsTop(connIds().kho, KHO_POS_CONFIRM_TAB, [[code, actionLabel, user.name, at, action === 'confirm' ? posSlipId : '', action === 'return' ? reason : '']], true);
       await loadKho();
-      stampSheetCache('kho'); // .81: vừa đọc lại sau ghi → đóng dấu đệm Kho
+      stampSheetCache('kho');
     } catch (e) { return send(res, 400, { error: e.message }); }
-    audit(req, user, action === 'confirm' ? 'Kế toán xác nhận nhập POS' : 'Bỏ xác nhận nhập POS', `Phiếu nhập ${code} · kho ${slip.warehouse || ''} · ${slip.creatorName || ''} tạo ${slip.createdAt || ''}`);
-    return send(res, 200, { ok: true, code, confirmed: action === 'confirm' });
+    audit(req, user, action === 'confirm' ? 'Kế toán xác nhận đẩy POS' : 'Kế toán trả Kho sửa phiếu nhập', `Phiếu nhập ${code}${action === 'confirm' ? ' · ID phiếu POS ' + posSlipId : ' · Lý do: ' + reason} · kho ${slip.warehouse || ''} · ${slip.creatorName || ''} tạo ${slip.createdAt || ''}`);
+    return send(res, 200, { ok: true, code, confirmed: action === 'confirm', status: action === 'confirm' ? 'pos_pushed' : 'returned_to_warehouse', posSlipId: action === 'confirm' ? posSlipId : '', reason: action === 'return' ? reason : '', by: user.name, at });
   }
 
 async function khoApiPosSyncStatusGetHandler(deps, ctx) {

@@ -645,6 +645,8 @@
     if(q.held!=null&&q.held>0)
       sub.push("Giữ tạm "+fmt(q.held)+" "+(r.unit||"")
         +" · tồn app "+fmt(q.stock)+" "+(r.unit||""));
+    if(num(r.pendingPosIn)>0)
+      sub.push("Chưa đẩy POS "+fmt(r.pendingPosIn)+" "+(r.unit||""));
     var diffHTML="";
     if(tabs.indexOf("lech")>=0){
       var diffAppPos=Math.round((q.stock-num(r.posStock))*100)/100;
@@ -1005,6 +1007,13 @@
   }
   function slipStatus(s){
     if(s.voidAll||s.cancelled) return ["Đã hủy","red"];
+    if(s.type==="in"){
+      var pc=s.posConfirm||{};
+      if(pc.confirmed&&pc.posSlipId) return ["Đã đẩy POS","green"];
+      if(pc.returned||pc.status==="returned_to_warehouse")
+        return ["Kho cần sửa","red"];
+      return ["Chờ Kế toán xác nhận","amber"];
+    }
     var raw=String(s.stage||s.status||"");
     if(raw) return [raw,/chờ/i.test(raw)?"amber":"green"];
     return [{in:"Đã nhập",out:"Đã xuất",check:"Đã kiểm",
@@ -1029,6 +1038,7 @@
       dateKey:s.dateKey||dateKeyOfText(s.createdAt||s.time||""),
       lines:lines,status:slipStatus(s),photos:photos,
       warehouse:s.warehouse||"",note:s.note||"",
+      posConfirm:s.posConfirm||null,
       extra:s.exportType||s.supplier||s.recipient||"",raw:s};
   }
   function mapWeighHist(r){
@@ -1186,9 +1196,21 @@
     var more=lines.length>1
       ?" +"+(lines.length-1)+" sản phẩm":"";
     var summary=histCardSummary(x);
+    var pc=x.posConfirm||{};
     var meta=[["Kho",x.warehouse],["Người tạo",x.by],
       ["Thời gian",x.time],["Nguồn",x.extra]]
       .filter(function(r){return r[1];});
+    if(x.kind==="in"){
+      if(pc.confirmed&&pc.posSlipId){
+        meta.push(["ID phiếu POS",pc.posSlipId]);
+        meta.push(["Kế toán xác nhận",
+          [pc.by,pc.at].filter(Boolean).join(" · ")]);
+      }else if(pc.returned||pc.status==="returned_to_warehouse"){
+        meta.push(["Lý do trả sửa",pc.reason||"—"]);
+        meta.push(["Kế toán trả",
+          [pc.by,pc.at].filter(Boolean).join(" · ")]);
+      }else meta.push(["POS","Chưa đẩy POS"]);
+    }
     return '<article class="vt452-hist-card vt-slip-list-card"'
       +' data-cat="'+escHtml(x.kind)+'" data-search="'
       +escHtml([x.code,name,x.by,x.warehouse,x.time].join(" "))
@@ -1213,6 +1235,14 @@
       +'<button type="button" class="btn gray sm"'
       +' data-vt451-hist-detail="'+idx+'">'+ic("eye","sm")
       +'<span class="btn-label">Chi tiết</span></button>'
+      +(x.kind==="in"&&canPosConfirm()
+        &&!(pc.confirmed&&pc.posSlipId)
+        ?'<button type="button" class="btn primary sm"'
+          +' data-vt451-pos-confirm="'+idx+'">'
+          +'<span class="btn-label">Điền ID phiếu POS</span></button>'
+          +'<button type="button" class="btn danger sm"'
+          +' data-vt451-pos-return="'+idx+'">'
+          +'<span class="btn-label">Trả Kho sửa</span></button>':"")
       +'</div></article>';
   }
   function historyHTML(){
@@ -1308,6 +1338,48 @@
       };
     });
   }
+  function canPosConfirm(){
+    var u=window.VITOT_AUTH_USER||{};
+    var dept=String(u.dept||state.dept||"");
+    return u.admin===true||dept==="admin"
+      ||dept==="ketoan"||dept.indexOf("ketoan-")===0
+      ||state.dept==="admin"||state.dept==="ketoan";
+  }
+  function posConfirmAction(x,action){
+    if(!x||x.kind!=="in") return;
+    var isConfirm=action==="confirm";
+    openModal(isConfirm?"Kế toán xác nhận đẩy POS":"Trả Kho sửa",
+      "Phiếu nhập "+x.code,
+      fieldHTML([isConfirm
+        ?["posSlipId","ID phiếu POS","text","","",1]
+        :["reason","Lý do trả Kho sửa","textarea","","",1]]),
+      isConfirm?"Xác nhận hoàn thành":"Trả Kho sửa",function(){
+        var v=readForm([isConfirm
+          ?["posSlipId","ID phiếu POS","text","","",1]
+          :["reason","Lý do trả Kho sửa","textarea","","",1]]);
+        if(!v){
+          toast("err",isConfirm
+            ?"Kế toán phải điền ID phiếu POS"
+            :"Chưa nhập lý do trả Kho sửa");
+          return;
+        }
+        var payload={code:x.code,action:action};
+        if(isConfirm) payload.posSlipId=String(v.posSlipId||"").trim();
+        else payload.reason=String(v.reason||"").trim();
+        api("/api/legacy/kho/slips/pos-confirm",payload)
+          .then(function(j){
+            closeModal();
+            toast("ok",isConfirm
+              ?"Đã đẩy POS · ID phiếu "+(j.posSlipId||payload.posSlipId)
+              :"Đã trả Kho sửa phiếu "+x.code);
+            HIST.rows=null;HIST.dirty=true;
+            loadHistory(true).then(function(){rerender();});
+          }).catch(function(e){
+            toast("err",(e&&e.message)
+              ||"Chưa xác nhận được, đã báo Admin");
+          });
+      });
+  }
   function histDetail(x){
     var rows="";
     x.photos.forEach(function(ph){
@@ -1364,6 +1436,22 @@
         +escHtml(x.warehouse)+'</b></div>':"")
       +(x.extra?'<div class="d-row"><span>Thông tin</span><b>'
         +escHtml(x.extra)+'</b></div>':"")
+      +(x.kind==="in"?(function(){
+          var pc=x.posConfirm||{};
+          if(pc.confirmed&&pc.posSlipId)
+            return '<div class="d-row"><span>ID phiếu POS</span><b>'
+              +escHtml(pc.posSlipId)+'</b></div>'
+              +'<div class="d-row"><span>Kế toán xác nhận</span><b>'
+              +escHtml([pc.by,pc.at].filter(Boolean).join(" · ")||"—")
+              +'</b></div>';
+          if(pc.returned||pc.status==="returned_to_warehouse")
+            return '<div class="d-row"><span>Lý do trả sửa</span><b>'
+              +escHtml(pc.reason||"—")+'</b></div>'
+              +'<div class="d-row"><span>Kế toán trả</span><b>'
+              +escHtml([pc.by,pc.at].filter(Boolean).join(" · ")||"—")
+              +'</b></div>';
+          return '<div class="d-row"><span>POS</span><b>Chưa đẩy POS</b></div>';
+        })():"")
       +(x.note?'<div class="vt451-note"><b>Ghi chú:</b> '
         +escHtml(x.note)+'</div>':"");
     openModal(x.code,(TYPE_LABEL[x.kind]||x.kind)+" · "
@@ -1648,7 +1736,8 @@
       "[data-vt451-inv-tab],[data-vt451-inv-reload],"
       +"[data-vt451-propose],[data-vt451-prop-decide],"
       +"[data-vt451-hist-range],[data-vt451-hist-type],"
-      +"[data-vt451-hist-detail],[data-vt451-add-unit],"
+      +"[data-vt451-hist-detail],[data-vt451-pos-confirm],"
+      +"[data-vt451-pos-return],[data-vt451-add-unit],"
       +"[data-vt451-add-warehouse],[data-vt451-thr-save]");
     if(!el) return;
     if(el.hasAttribute("data-vt451-inv-tab")){
@@ -1674,6 +1763,14 @@
       var x=(HIST.rows||[])[Number(
         el.getAttribute("data-vt451-hist-detail"))];
       if(x) histDetail(x);
+    }else if(el.hasAttribute("data-vt451-pos-confirm")){
+      var pcx=(HIST.rows||[])[Number(
+        el.getAttribute("data-vt451-pos-confirm"))];
+      if(pcx) posConfirmAction(pcx,"confirm");
+    }else if(el.hasAttribute("data-vt451-pos-return")){
+      var prx=(HIST.rows||[])[Number(
+        el.getAttribute("data-vt451-pos-return"))];
+      if(prx) posConfirmAction(prx,"return");
     }else if(el.hasAttribute("data-vt451-add-unit")){
       addUnit(el);
     }else if(el.hasAttribute("data-vt451-add-warehouse")){

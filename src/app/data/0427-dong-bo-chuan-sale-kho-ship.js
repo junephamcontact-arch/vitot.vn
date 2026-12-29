@@ -196,8 +196,16 @@
               why:r.exportType||r.recipient||r.supplier||"",
               by:r.creatorName||r.creator_name||"",
               time:r.createdAt||r.created_text||"",
-              status:r.voidAll?"Đã hủy":(r.stage||"Đã ghi"),
-              tone:r.voidAll?"red":"green",note:r.note||"",
+              status:r.voidAll?"Đã hủy":(r.type==="in"
+                ?((r.posConfirm&&r.posConfirm.confirmed&&r.posConfirm.posSlipId)
+                  ?"Đã đẩy POS · ID "+r.posConfirm.posSlipId
+                  :((r.posConfirm&&(r.posConfirm.returned||r.posConfirm.status==="returned_to_warehouse"))
+                    ?"Kho cần sửa":"Chờ Kế toán xác nhận"))
+                :(r.stage||"Đã ghi")),
+              tone:r.voidAll?"red":(r.type==="in"
+                ?((r.posConfirm&&r.posConfirm.confirmed&&r.posConfirm.posSlipId)
+                  ?"green":((r.posConfirm&&(r.posConfirm.returned||r.posConfirm.status==="returned_to_warehouse"))?"red":"amber"))
+                :"green"),note:r.note||"",posConfirm:r.posConfirm||null,
               cancelled:r.voidAll?"Đã hủy toàn bộ":"",
               photos:photos,hasPhoto:photos.length>0,
               photo:ph0.fileId?"/api/legacy/photo-file?kind=kho&fileId="
