@@ -1,4 +1,4 @@
-/* v62/v68: PHIẾU CÂN 4 TAB + LỌC THỜI GIAN + TÌM KIẾM (June 20/12/2026).
+/* v62/v68: PHIẾU CÂN 4 TAB + LỌC THỜI GIAN, KHÔNG TÌM KIẾM (June 20/12/2026).
    Áp dụng Kho (khoWeigh), Sale (saleWeigh) và Admin khi mở hai màn
    này. Tab: Chờ cân / Đã đặt hàng / Đã cân / Hủy, số phiếu hiện ngay trên tab.
    Biểu đồ cột so sánh tỉ lệ đặt hàng từng Sale theo kỳ lọc.
@@ -101,6 +101,7 @@
     return "da-can";
   }
   function matches(t){
+    F.q=""; /* June 29/12: bỏ tìm kiếm phiếu cân, không lọc ẩn. */
     var b=rangeBounds(),k=ticketKey(t);
     if(k){
       if(b[0]&&k<b[0])return false;
@@ -135,7 +136,8 @@
   /* Biểu đồ theo đúng kỳ + từ khóa đang lọc (không theo tab):
      tỉ lệ = phiếu có dòng Đã đặt hàng / tổng phiếu của Sale. */
   function periodList(){
-    var b=rangeBounds(),q=norm(F.q);
+    F.q="";
+    var b=rangeBounds(),q="";
     return (state.weighTickets||[]).filter(function(t){
       var k=ticketKey(t);
       if(k){
@@ -172,10 +174,6 @@
           +'<span class="vt-weigh-count">'+c[x[0]]+'</span></button>';
       }).join("")+'</div>'
       +'<div class="vt-weigh-tools">'
-      +'<label class="vt-weigh-search">'+ic("search","sm")
-      +'<input type="search" data-vt-weigh-q value="'+esc(F.q)+'" '
-      +'placeholder="Tìm mã phiếu, sản phẩm, Sale" '
-      +'aria-label="Tìm phiếu cân"></label>'
       +'<div class="vt-weigh-ranges" aria-label="Lọc thời gian">'
       +RANGES.map(function(x){
         return '<button type="button" class="vt-weigh-range'
@@ -194,7 +192,7 @@
     var label=(TABS.filter(function(x){return x[0]===F.tab;})[0]
       ||[])[1]||"";
     return '<div class="empty"><b>Không có phiếu '+esc(label)
-      +' nào</b><p>Đổi tab, khoảng thời gian hoặc từ khóa tìm kiếm '
+      +' nào</b><p>Đổi tab hoặc khoảng thời gian '
       +'để xem phiếu khác.</p></div>';
   }
   function khoCard(t){
@@ -272,20 +270,10 @@
   };
 
   /* ---------- Sự kiện lọc: giữ cuộn, giữ con trỏ ô tìm ---------- */
-  var focusQ=false,caret=0;
   function rerender(){
-    var active=document.activeElement;
-    focusQ=!!(active&&active.hasAttribute
-      &&active.hasAttribute("data-vt-weigh-q"));
-    caret=focusQ?(active.selectionStart||0):0;
     if(typeof renderPreservingScroll==="function")
       renderPreservingScroll();
     else if(typeof renderScreen==="function")renderScreen();
-    if(focusQ){
-      var q=document.querySelector("[data-vt-weigh-q]");
-      if(q){q.focus();
-        try{q.setSelectionRange(caret,caret);}catch(e){}}
-    }
   }
   if(!window.__vtWeighFilterBound){
     window.__vtWeighFilterBound=true;
@@ -297,15 +285,6 @@
         &&e.target.closest("[data-vt-weigh-range]");
       if(rg){F.range=rg.getAttribute("data-vt-weigh-range");
         rerender();}
-    });
-    var qTimer=null;
-    document.addEventListener("input",function(e){
-      var q=e.target;
-      if(q&&q.hasAttribute&&q.hasAttribute("data-vt-weigh-q")){
-        F.q=q.value;
-        clearTimeout(qTimer);
-        qTimer=setTimeout(rerender,250);
-      }
     });
     document.addEventListener("change",function(e){
       var el=e.target;

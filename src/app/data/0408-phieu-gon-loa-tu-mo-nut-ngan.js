@@ -287,6 +287,13 @@
   function ensureSlipSearch(){
     var c=document.getElementById("content");
     if(!c||typeof state==="undefined")return;
+    if(/phieu-can/.test(state.screen||"")){
+      /* June 29/12: màn phiếu cân không ô tìm kiếm; ô tự chèn
+         sau render làm nội dung nhảy/nháy mỗi phiếu mới. */
+      c.querySelectorAll(".vt-slip-search").forEach(function(el){
+        el.remove();});
+      return;
+    }
     if(!SLIP_SCREENS.test(state.screen||""))return;
     if(c.querySelector("[data-list-search],[data-vt-slip-search]"))return;
     var items=c.querySelectorAll(
