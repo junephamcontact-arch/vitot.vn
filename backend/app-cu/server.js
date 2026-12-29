@@ -8420,80 +8420,45 @@ function posComparisonCalc(entries, q) {
      mỗi dòng một lần. Thẻ con dùng đúng thành phần của hợp này.
    Inventory/dashboard/summary cùng gọi hàm này, cùng mốc asOf. */
 async function khoInventoryRows() {
-  const canon = buildCanon();
-  const entries = computeLedger();
-  const undMap = soldUndeductedByName();
+  /* June 29/12/2026 chốt: tồn chỉ đồng bộ từ POS, không nguồn nào
+     khác. Phiếu Neon là chứng từ/trạng thái ID POS, tuyệt đối không
+     cộng thành Tồn app/Chưa đẩy POS/chênh lệch. Mỗi dòng là một
+     variation tại một kho POS: actual_remain_quantity = Tồn POS,
+     remain_quantity = Có thể bán POS. */
   let unitThresholds = [];
   try { unitThresholds = await khoThresholdsDb(); } catch (e) { console.error('Đọc ngưỡng sắp hết lỗi:', e.message); }
   const thMap = new Map(unitThresholds.map(x => [normUnitKey(x.unit), x.threshold]));
-  const heldMap = await khoHeldQtyMap();
-  const byKey = new Map();
-  const posByIdentity = new Map();
-  for (const i of posItemsPreferred()) {
-    const identity = posItemIdentity(i);
-    if (identity && !posByIdentity.has(identity)) posByIdentity.set(identity, i);
-  }
-  const posStockClaimed = new Set();
-  for (const e of entries) {
-    /* Tồn POS theo đúng kho của dòng sổ: actual_remain_quantity là
-       Tồn kho, remain_quantity là Có thể bán; pendingPosIn là số
-       phiếu app chưa đẩy, giữ riêng và không cộng vào hai số POS. */
-    const item = e.variationId ? posByIdentity.get('pos:' + e.variationId)
-      : canonicalPosForLine(e.code, e.name, e.warehouse, e.unit);
-    const identity = item ? posItemIdentity(item)
-      : e.code + '\u0002' + normProdName(e.name);
-    const k = (e.warehouse || '') + '\u0001' + identity;
-    let r = byKey.get(k);
-    if (!r) {
-      const label = item ? productLabel(item, null) : e.name;
-      const warehousePos = item ? posWarehouseStock(item, e.warehouse) : null;
-      const claimKey = identity + '\u0001' + (warehousePos ? (warehousePos.warehouseId || warehousePos.warehouse || e.warehouse || '') : '');
-      const claimPosStock = item && !posStockClaimed.has(claimKey);
-      if (item) posStockClaimed.add(claimKey);
-      const posStock = warehousePos ? warehousePos.stock
-        : (item && !(item.warehouseStocks || []).length ? item.stock : null);
-      const posSellable = warehousePos ? warehousePos.sellable
-        : (item && !(item.warehouseStocks || []).length ? item.sellable : null);
-      r = { warehouse: e.warehouse, code: item ? (item.sampleCode || e.code) : e.code,
-        name: dispProdName(label), unit: (item && item.unit) || e.unit || '',
-        stock: 0, totalIn: 0, totalOut: 0, processIn: 0, pendingPosIn: 0, fromInbound: false,
-        posStock: item && claimPosStock && posStock != null ? round3(Number(posStock) || 0) : null,
-        posSellable: item && claimPosStock && posSellable != null ? round3(Number(posSellable) || 0) : null,
-        variationId: item ? (item.variationId || '') : (e.variationId || ''),
-        sku: item ? (item.sku || '') : (e.sku || ''),
-        sampleCode: item ? (item.sampleCode || e.code) : (e.sampleCode || e.code),
-        category: item ? (item.category || '') : '',
-        attribute: '',
-        sellable: item && claimPosStock && posSellable != null ? round3(Number(posSellable) || 0) : null,
-        incoming: item && claimPosStock && item.incoming != null ? round3(Number(item.incoming) || 0) : null,
-        imageUrl: item ? (item.imageUrl || item.image || '') : '',
-        weight: item ? (item.weight || '') : '',
-        posActive: item ? item.posActive !== false : null,
-        posStatus: item ? (item.posStatus || 'Hoạt động') : 'Chưa có trên POS' };
-      byKey.set(k, r);
+  const rows = [];
+  for (const item of posItemsPreferred()) {
+    const warehouseStocks = Array.isArray(item.warehouseStocks) && item.warehouseStocks.length
+      ? item.warehouseStocks
+      : [{ warehouse: item.warehouse || '', warehouseId: '', stock: item.posStock != null ? item.posStock : item.stock,
+          sellable: item.posSellable != null ? item.posSellable : item.sellable }];
+    for (const w of warehouseStocks) {
+      const posStock = w.stock == null ? null : round3(Number(w.stock) || 0);
+      const posSellable = w.sellable == null ? null : round3(Number(w.sellable) || 0);
+      const threshold = khoThresholdOf(thMap, item.unit || '');
+      const outStock = posStock != null && posStock <= 0;
+      const lowStock = threshold != null && posStock != null && posStock > 0 && posStock <= threshold;
+      rows.push({
+        warehouse: w.warehouse || item.warehouse || '', warehouseId: w.warehouseId || '',
+        code: item.sampleCode || '', name: dispProdName(productLabel(item, null)),
+        unit: item.unit || '', stock: posStock, qty: posStock, posQty: posStock,
+        posStock, posSellable, sellable: posSellable,
+        totalIn: 0, totalOut: 0, processIn: 0, pendingPosIn: 0, fromInbound: true,
+        variationId: item.variationId || '', sku: item.sku || '',
+        sampleCode: item.sampleCode || '', barcode: item.barcode || '',
+        category: item.category || '', attribute: '',
+        incoming: item.incoming != null ? round3(Number(item.incoming) || 0) : null,
+        imageUrl: item.imageUrl || item.image || '', weight: item.weight || '',
+        posActive: item.posActive !== false, posStatus: item.posStatus || 'Hoạt động',
+        soldTodayUndeducted: 0, actualStock: posStock, heldQty: 0,
+        availableQty: posSellable, threshold, outStock, lowStock,
+        mismatch: false, stockAlert: outStock || lowStock, diff: null
+      });
     }
-    r.stock = round3(r.stock + e.stock);
-    r.totalIn = round3(r.totalIn + e.totalIn);
-    r.totalOut = round3(r.totalOut + e.totalOut);
-    r.processIn = round3(r.processIn + e.processIn);
-    r.pendingPosIn = round3((r.pendingPosIn || 0) + (e.pendingPosIn || 0));
-    r.fromInbound = r.fromInbound || e.fromInbound;
   }
-  const rows = [...byKey.values()].map(r => {
-    const und = undMap.get(normProdName(r.name)) || 0;
-    const heldQty = heldMap.get(entryKeyOf(r.warehouse, r.code, r.name)) || 0;
-    const threshold = khoThresholdOf(thMap, r.unit);
-    const appQty = r.stock, posQty = r.posStock;
-    const outStock = appQty <= 0;
-    const lowStock = threshold != null && appQty > 0 && appQty <= threshold;
-    const mismatch = posQty != null && round3(posQty - appQty) !== 0;
-    return { ...r, qty: appQty, appQty, posQty, soldTodayUndeducted: und,
-      actualStock: round3(r.stock - und), heldQty, availableQty: round3(r.stock - heldQty),
-      threshold, outStock, lowStock, mismatch,
-      stockAlert: outStock || lowStock || mismatch,
-      diff: posQty == null ? null : round3(posQty - appQty) };
-  }).filter(r => r.fromInbound || r.processIn > 0);
-  return { rows, entries, unitThresholds, heldMap };
+  return { rows, entries: [], unitThresholds, heldMap: new Map() };
 }
 /* Số tổng Kho một mốc: phiếu cân chờ + tồn + đề xuất chờ duyệt
    đọc trong cùng lượt, asOf chung cho mọi thẻ/màn. */
@@ -8539,7 +8504,7 @@ async function khoSummaryCountsFresh(range) {
       [(range&&range.from)||todayKey(),(range&&range.to)||todayKey()], 'kho');
     sr.rows.forEach(r => { slipsToday[r.type] = Number(r.c) || 0; });
   }
-  const heldQty = round3([...inv.heldMap.values()].reduce((a, x) => a + x, 0));
+  const heldQty = 0;
   const out = { asOf, weighWaiting, proposalsPending, slipsToday, range:{from:(range&&range.from)||todayKey(),to:(range&&range.to)||todayKey()}, heldQty,
     total: counts.all, available: counts.available, outStock: counts.out,
     lowStock: counts.lowStock, mismatch: counts.mismatch,

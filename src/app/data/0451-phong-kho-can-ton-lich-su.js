@@ -510,7 +510,7 @@
   var INV={tab:"all",q:"",rows:null,loading:false,error:"",
     thresholds:null,thrLoading:false,thrError:""};
   var INV_TABS=[["all","Tất cả"],["con","Còn hàng"],
-    ["sap-het","Sắp hết"],["het","Hết hàng"],["lech","Lệch tồn"]];
+    ["sap-het","Sắp hết"],["het","Hết hàng"]];
   function normThresholds(j){
     var out={};
     if(!j) return out;
@@ -616,22 +616,16 @@
     });
   };
   function invQty(r){
-    var stock=num(r.stock);
-    var held=r.heldQty!=null?num(r.heldQty)
-      :(r.held!=null?num(r.held)
-      :(r.holdQty!=null?num(r.holdQty):null));
-    var avail=r.availableQty!=null?num(r.availableQty)
-      :(held!=null?Math.round((stock-held)*1000)/1000:stock);
-    return {stock:stock,held:held,avail:avail};
+    /* June 29/12/2026: chỉ tồn POS. */
+    var stock=r.posStock!=null?num(r.posStock):num(r.stock);
+    var sellable=r.posSellable!=null?num(r.posSellable)
+      :(r.sellable!=null?num(r.sellable):null);
+    return {stock:stock,sellable:sellable};
   }
   function invTabsOf(r){
-    /* v31: tab sổ Kho dùng ĐÚNG cờ máy chủ của summary — còn/hết
-       theo tồn app, sắp hết theo ngưỡng ĐVT trên tồn app (không
-       theo khả dụng sau giữ tạm), lệch theo cờ mismatch. */
     var q=invQty(r),tabs=["all"];
     if(q.stock>0) tabs.push("con"); else tabs.push("het");
     if(r.lowStock===true) tabs.push("sap-het");
-    if(r.mismatch===true) tabs.push("lech");
     return tabs;
   }
   function invCard(r,idx){
@@ -641,42 +635,27 @@
       return x[0]===INV.tab;})[0]||[])[1]||"Tất cả";
     var badge=tabs.indexOf("het")>=0?["Hết hàng","red"]
       :tabs.indexOf("sap-het")>=0?["Sắp hết","amber"]
-      :tabs.indexOf("lech")>=0?["Lệch tồn","amber"]
       :["Còn hàng","green"];
     var sub=[];
     if(r.warehouse) sub.push(r.warehouse);
     sub.push(tabLabel);
-    if(q.held!=null&&q.held>0)
-      sub.push("Giữ tạm "+fmt(q.held)+" "+(r.unit||"")
-        +" · tồn app "+fmt(q.stock)+" "+(r.unit||""));
-    if(num(r.pendingPosIn)>0)
-      sub.push("Chưa đẩy POS "+fmt(r.pendingPosIn)+" "+(r.unit||""));
-    var diffHTML="";
-    if(tabs.indexOf("lech")>=0){
-      var diffAppPos=Math.round((q.stock-num(r.posStock))*100)/100;
-      diffHTML='<div class="vt452-diff">'
-        +"<div><span>Tồn app</span><b>"+fmt(q.stock)+" "
-        +escHtml(r.unit||"")+"</b></div>"
-        +"<div><span>Tồn POS</span><b>"+fmt(r.posStock)+" "
-        +escHtml(r.unit||"")+"</b></div>"
-        +"<div><span>Có thể bán POS</span><b>"
-        +(r.posSellable!=null?fmt(r.posSellable):(r.sellable!=null?fmt(r.sellable):"—"))+" "
-        +escHtml(r.unit||"")+"</b></div>"
-        +'<div><span>Chênh lệch</span><b class="diff-val">'
-        +(diffAppPos>0?"+":"")+fmt(diffAppPos)+" "
-        +escHtml(r.unit||"")+"</b></div></div>";
-    }
+    var posHTML='<div class="vt452-diff">'
+      +"<div><span>Tồn POS</span><b>"+fmt(q.stock)+" "
+      +escHtml(r.unit||"")+"</b></div>"
+      +"<div><span>Có thể bán POS</span><b>"
+      +(q.sellable!=null?fmt(q.sellable):"—")+" "
+      +escHtml(r.unit||"")+"</b></div></div>";
     return '<div class="vt452-inv-card" data-search="'
       +escHtml(r.name+" "+code+" "+(r.sku||""))+'">'
       +'<div class="vt452-inv-head"><h4>'+escHtml(r.name)
       +(code?' <span class="vt451-code">'+escHtml(code)
         +'</span>':"")+"</h4>"+pill(badge[0],badge[1])+"</div>"
       +'<div class="vt452-inv-qty'
-      +(tabs.indexOf("het")>=0?" out":"")+'">'+fmt(q.avail)
+      +(tabs.indexOf("het")>=0?" out":"")+'">'+fmt(q.stock)
       +" <small>"+escHtml(r.unit||"")+"</small></div>"
       +'<div class="vt452-inv-sub">'
       +escHtml(sub.join(" · "))+"</div>"
-      +diffHTML
+      +posHTML
       +'<div class="row-actions">'
       +'<button type="button" class="btn tinted sm"'
       +' data-vt451-propose="'+idx+'">'+ic("in","sm")
@@ -688,7 +667,7 @@
         &&!(INV.error&&!INV.rows))
       loadInventory(false);
     var rows=INV.rows||[];
-    var counts={all:0,con:0,"sap-het":0,het:0,lech:0};
+    var counts={all:0,con:0,"sap-het":0,het:0};
     rows.forEach(function(r){
       invTabsOf(r).forEach(function(t){counts[t]++;});
     });
@@ -697,8 +676,7 @@
     if(window.vitotKhoSummaryCounts){
       var sc=window.vitotKhoSummaryCounts();
       if(sc&&sc.asOf){ counts.all=sc.total; counts.con=sc.available;
-        counts["sap-het"]=sc.lowStock; counts.het=sc.outStock;
-        counts.lech=sc.mismatch; }
+        counts["sap-het"]=sc.lowStock; counts.het=sc.outStock; }
     }
     var q=norm(INV.q);
     var shown=rows.map(function(r,i){return {r:r,i:i};})
@@ -756,8 +734,7 @@
       DYNAMIC[k]=function(){
         return {custom:"vt451Inventory",items:null,
           search:null,filters:null,
-          sub:"Tồn app Kho · sắp hết theo ngưỡng ĐVT đã đặt"
-            +" · lệch tồn so kho POS Pancake"};
+          sub:"Tồn POS · sắp hết theo ngưỡng ĐVT đã đặt"};
       };
     });
   }

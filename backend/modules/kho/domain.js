@@ -69,7 +69,7 @@ function khoThresholdOf(thMap, unit) {
 }
 function khoInventoryCounts(rows) {
   return { all: rows.length,
-    available: rows.filter(r => r.stock > 0).length,
+    available: rows.filter(r => Number(r.posStock != null ? r.posStock : r.stock) > 0).length,
     out: rows.filter(r => r.outStock).length,
     low: rows.filter(r => r.lowStock).length,
     lowStock: rows.filter(r => r.lowStock).length,

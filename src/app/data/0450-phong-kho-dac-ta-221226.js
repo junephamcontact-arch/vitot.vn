@@ -255,7 +255,7 @@
         window.vitotKhoSummaryRefresh(false);
       var c=window.vitotKhoSummaryCounts();
       return {weigh:c.weighWaiting,low:c.lowStock,
-        mismatch:c.mismatch,alerts:c.stockAlerts};
+        outStock:c.outStock,alerts:c.stockAlerts};
     }
     loadInventoryCounts(false);
     var weigh=(state.weighTickets||[]).filter(function(t){
@@ -277,7 +277,7 @@
         return x.diff!=null&&Number(x.diff)!==0;
       }).length;
     }
-    return {weigh:weigh,low:low,mismatch:mismatch};
+    return {weigh:weigh,low:low,outStock:0};
   }
 
   var whCache={list:null,def:"",at:0,loading:null};
@@ -506,8 +506,8 @@
         fmt(taoDon),"phiếu tạo đơn hôm nay")
       +homeItem("kho450-open","sap-het","box","Sắp hết hàng",
         fmt(c.low),"sản phẩm sắp hết","amber")
-      +homeItem("kho450-open","lech-ton","alert","Lệch tồn",
-        fmt(c.mismatch),"sản phẩm lệch tồn","red")
+      +homeItem("kho450-open","het-hang","alert","Hết hàng",
+        fmt(c.outStock),"sản phẩm hết hàng POS","red")
       +"</div></div>";
   }
   function qtyText466(v){
@@ -741,12 +741,12 @@
       go("phieu-can");
       return;
     }
-    if(target==="sap-het"||target==="lech-ton"){
+    if(target==="sap-het"||target==="het-hang"){
       go("tra-cuu-ton");
       setTimeout(function(){
         var chip=document.querySelector(
           '.fchip[data-filter="'
-          +(target==="sap-het"?"sap-het":"lech")+'"]');
+          +(target==="sap-het"?"sap-het":"het")+'"]');
         if(chip) chip.click();
       },60);
       return;

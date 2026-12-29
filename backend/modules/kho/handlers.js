@@ -764,7 +764,7 @@ async function khoApiKhoInventoryGetHandler(deps, ctx) {
     const warehouses = [...new Set([...rows.map(r => r.warehouse), ...state.khoSlips.map(s => s.warehouse)].filter(Boolean))];
     const inWh = wh ? rows.filter(r => r.warehouse === wh) : rows;
     const counts = khoInventoryCounts(inWh);
-    const summary = warehouseSummary(entries.filter(e => (e.fromInbound || e.processIn > 0) && (!wh || e.warehouse === wh)));
+    const summary = { totalQty: inWh.reduce((a, r) => a + (Number(r.posStock) || 0), 0), productCount: inWh.length };
     let filtered = inWh;
     if (filter === 'available') filtered = filtered.filter(r => r.stock > 0);
     if (filter === 'out') filtered = filtered.filter(r => r.stock <= 0);
@@ -781,10 +781,10 @@ async function khoApiKhoInventoryGetHandler(deps, ctx) {
         total: filtered.length, page, size,
         rows: pageRows.map(r => ({
           warehouse: r.warehouse, code: r.code, name: r.name, unit: r.unit,
-          stock: r.stock, qty: r.qty, appQty: r.appQty, posQty: r.posQty,
-          actualStock: r.actualStock, heldQty: r.heldQty, availableQty: r.availableQty, pendingPosIn: r.pendingPosIn || 0,
-          threshold: r.threshold, lowStock: r.lowStock, outStock: r.outStock, mismatch: r.mismatch, stockAlert: r.stockAlert,
-          posStock: r.posStock, posSellable: r.posSellable != null ? r.posSellable : r.sellable, diff: r.diff,
+          stock: r.posStock, qty: r.posStock, posQty: r.posStock,
+          actualStock: r.posStock, availableQty: r.posSellable,
+          threshold: r.threshold, lowStock: r.lowStock, outStock: r.outStock, stockAlert: r.stockAlert,
+          posStock: r.posStock, posSellable: r.posSellable != null ? r.posSellable : r.sellable,
           attribute: '', sellable: r.sellable != null ? r.sellable : null,
           price: r.price || 0, imageUrl: r.imageUrl || '',
           incoming: r.incoming != null ? r.incoming : null, weight: r.weight || '',
@@ -865,64 +865,31 @@ async function khoApiKhoPosCatalogGetHandler(deps, ctx) {
 
 async function khoApiKhoProductsGetHandler(deps, ctx) {
   const { req, res, url, user } = ctx;
-  const { canAct, canDo, computeLedger, entryKeyOf, needUser, normProdName, posCatalogSearchLocal, round3, send, soldUndeductedByName } = deps;
+  const { canAct, canDo, needUser, posCatalogSearchLocal, send } = deps;
   try {
     if (!needUser(req, res)) return;
     if (!['sale', 'kho'].includes(user.dept) && !canDo(user, 'kho-inventory') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !canDo(user, 'weigh') && !canDo(user, 'sale-programs')) return send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền xem mục này.' });
-    /* 29/12/2026 June chốt: tìm sản phẩm chỉ quét đệm POS nền ở máy
-       chủ, không refreshKho/Neon và không gọi POS theo lượt gõ. */
-    const src = String(url.searchParams.get('src') || 'pos');
+    /* June 29/12/2026 chốt: sản phẩm/tồn chỉ từ đệm POS nền.
+       Không đọc sổ phiếu Neon để cộng Tồn app/Chưa đẩy POS. */
     const blind = url.searchParams.get('blind') === '1' || (!canDo(user, 'kho-inventory') && !['kho-inbound', 'kho-outbound', 'kho-stocktake', 'kho-processing'].some(f => canAct(user, f)) && !canDo(user, 'sale-programs'));
-    const wh = String(url.searchParams.get('warehouse') || '');
+    const wh = String(url.searchParams.get('warehouse') || '').trim();
     const q = String(url.searchParams.get('q') || '').trim();
     const limit = Math.min(200, Math.max(1, parseInt(url.searchParams.get('limit') || '20') || 20));
     const found = posCatalogSearchLocal(q, Math.min(200, Math.max(limit, 50)));
     const status = found.status || {};
-    const ledgerByVariation = new Map(), ledgerBySample = new Map();
-    try {
-      for (const e of computeLedger().filter(x => x.fromInbound || x.processIn > 0)) {
-        if (wh && e.warehouse !== wh) continue;
-        const variationId = String(e.variationId || '').trim();
-        const sampleCode = String(e.sampleCode || e.code || '').trim();
-        const addLedger = (map, key) => {
-          if (!key) return;
-          const cur = map.get(key);
-          if (cur) {
-            cur.stock = round3(cur.stock + e.stock);
-            cur.pendingPosIn = round3((cur.pendingPosIn || 0) + (e.pendingPosIn || 0));
-            cur.processIn = round3((cur.processIn || 0) + (e.processIn || 0));
-            cur.fromInbound = cur.fromInbound || e.fromInbound;
-          } else map.set(key, { ...e });
-        };
-        addLedger(ledgerByVariation, variationId);
-        /* Chỉ mã mẫu đầy đủ mới là cầu nối phiếu cũ; Mã SP/tên chung
-           của nhiều variation không được lấy tồn/chưa đẩy của biến
-           thể khác. */
-        addLedger(ledgerBySample, sampleCode);
-      }
-    } catch { /* đệm POS vẫn phục vụ khi sổ RAM chưa nạp */ }
-    const showStock = !blind || (canDo(user, 'weigh') && url.searchParams.get('stock') === '1');
-    const undMap = showStock ? soldUndeductedByName() : null;
+    const normWh = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
     let rows = (found.rows || []).map(i => {
-      const e = ledgerByVariation.get(String(i.variationId || '').trim())
-        || ledgerBySample.get(String(i.sampleCode || '').trim());
-      const base = { ...i, name: i.name || '', label: i.name || '', attribute: '',
-        key: src === 'warehouse' && e ? 'wh:' + entryKeyOf(e.warehouse, e.code, e.name) : i.key,
-        warehouse: (e && e.warehouse) || i.warehouse || '', unit: i.unit || (e && e.unit) || '',
-        storeStock: blind ? undefined : (e ? e.stock : null),
-        pendingPosIn: blind ? null : (e ? (e.pendingPosIn || 0) : 0),
-        stock: blind ? null : (i.stock != null ? Number(i.stock) : null),
-        posStock: blind ? null : (i.posStock != null ? Number(i.posStock) : (i.stock != null ? Number(i.stock) : null)),
-        remain: blind ? null : (i.sellable != null ? Number(i.sellable) : (i.remain != null ? Number(i.remain) : null)),
-        sellable: blind ? null : (i.sellable != null ? Number(i.sellable) : null),
-        posSellable: blind ? null : (i.posSellable != null ? Number(i.posSellable) : (i.sellable != null ? Number(i.sellable) : null)),
-        fromProcess: !!(e && !e.fromInbound && e.processIn > 0) };
-      if (!showStock || !e) return base;
-      const und = undMap.get(normProdName(e.name)) || 0;
-      return { ...base, balance: e.stock, actualStock: round3(e.stock - und) };
-    });
-    if (src === 'warehouse') rows.sort((a, b) => (b.storeStock != null) - (a.storeStock != null));
-    rows = rows.slice(0, limit);
+      const stocks = Array.isArray(i.warehouseStocks) ? i.warehouseStocks : [];
+      const w = wh ? stocks.find(x => normWh(x && x.warehouse) === normWh(wh)) : null;
+      const posStock = blind ? null : (w ? (w.stock == null ? null : Number(w.stock))
+        : (i.posStock != null ? Number(i.posStock) : (i.stock != null ? Number(i.stock) : null)));
+      const posSellable = blind ? null : (w ? (w.sellable == null ? null : Number(w.sellable))
+        : (i.posSellable != null ? Number(i.posSellable) : (i.sellable != null ? Number(i.sellable) : null)));
+      return { ...i, name: i.name || '', label: i.name || '', attribute: '',
+        warehouse: wh || i.warehouse || '', unit: i.unit || '',
+        stock: posStock, posStock, remain: posSellable,
+        sellable: posSellable, posSellable };
+    }).slice(0, limit);
     const filterMeta = status.filterMeta || { total: status.total || rows.length, eligible: status.total || rows.length, excludedInactive: 0, excludedMissingSample: 0 };
     return send(res, 200, { items: rows, filterMeta, posUpdatedAt: status.updatedAt || '',
       posCatalog: { source: status.source || '', total: status.total || 0, cacheAgeSec: status.cacheAgeSec,

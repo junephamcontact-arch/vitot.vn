@@ -105,13 +105,12 @@
     window.__vtKhoInventoryApiLoaded=true;
     state.inventory=all.map(function(r){
                 return {prod:r.name||"",unit:r.unit||"",
-                  qty:r.stock,book:r.stock,
-                  real:r.actualStock!=null?r.actualStock:r.stock,
-                  diff:r.diff,min:r.threshold||0,threshold:r.threshold,
+                  qty:r.posStock,book:r.posStock,real:r.posStock,
+                  diff:null,min:r.threshold||0,threshold:r.threshold,
                   outStock:r.outStock===true,lowStock:r.lowStock===true,
-                  mismatch:r.mismatch===true,
+                  mismatch:false,
                   stockAlert:r.stockAlert===true,
-                  posStock:r.posStock,stock:r.posStock,posSellable:r.posSellable!=null?r.posSellable:r.sellable,pendingPosIn:r.pendingPosIn||0,checkedBy:"",checkTime:"",
+                  posStock:r.posStock,stock:r.posStock,posSellable:r.posSellable!=null?r.posSellable:r.sellable,checkedBy:"",checkTime:"",
                   attribute:"",
                   sellable:r.sellable!=null?r.sellable:r.posSellable,
                   price:r.price||r.retailPrice||0,

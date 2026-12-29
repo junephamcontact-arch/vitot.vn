@@ -37,3 +37,8 @@
 - Đồng bộ thêm tên kho POS theo `warehouse_id`; tồn POS của dòng Kho lấy đúng kho tương ứng, không lấy tổng kho khác.
 - Thẻ sản phẩm: Có thể bán = `remain_quantity`, Tồn = `actual_remain_quantity`; Chưa đẩy POS hiện riêng khi lớn hơn 0.
 - Kiểm soát kho Kế toán và thẻ tồn Kho hiện riêng Tồn thực tế Kho, Chưa đẩy POS, Tồn POS, Có thể bán POS.
+
+
+## Chỉ tồn POS (v5.291226.68)
+
+June chốt 29/12/2026: tồn Kho/Sale/Kiểm soát Kế toán chỉ đồng bộ từ POS, không nguồn nào khác. Thẻ chỉ hiện Tồn POS (`actual_remain_quantity`) và Có thể bán POS (`remain_quantity`) theo kho; bỏ Tồn app, số Chưa đẩy POS, Chênh lệch/Lệch tồn suy từ sổ phiếu. Phiếu nhập và ID POS Kế toán xác nhận vẫn là chứng từ/trạng thái đối soát, không cộng thành tồn. Ba Rọi Mắm Tỏi `1027-LOAI 250G`: Tồn POS 25/Có thể bán 24; `1027-LOAI 400G`: 15/14.

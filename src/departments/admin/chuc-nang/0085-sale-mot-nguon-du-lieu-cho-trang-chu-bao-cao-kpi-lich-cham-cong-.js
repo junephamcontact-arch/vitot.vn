@@ -445,7 +445,7 @@ function productCatalog(){
     var sample=String(x.sampleCode||"").trim();
     return {value:x.prod,label:x.prod,code:sample,unit:x.unit,warehouse:x.warehouse||"",
       sku:x.sku||x.productCode||"",sampleCode:sample,barcode:x.barcode||"",attribute:"",
-      stock:x.posStock!=null?x.posStock:(x.stock!=null?x.stock:x.qty),posStock:x.posStock!=null?x.posStock:x.stock,posSellable:x.posSellable!=null?x.posSellable:x.sellable,pendingPosIn:x.pendingPosIn||0,
+      stock:x.posStock!=null?x.posStock:(x.stock!=null?x.stock:x.qty),posStock:x.posStock!=null?x.posStock:x.stock,posSellable:x.posSellable!=null?x.posSellable:x.sellable,
       min:x.min,price:x.price||x.retailPrice||c[3]||0,
       imageUrl:x.imageUrl||x.image||x.photoUrl||"",incoming:x.incoming!=null?x.incoming:(x.sapVe!=null?x.sapVe:null),
       sellable:x.sellable!=null?x.sellable:(x.posSellable!=null?x.posSellable:null),weight:x.weight||x.kl||"",
@@ -478,8 +478,7 @@ function productFromCampaign(v){
 }
 function prodStockValue(p){
   if(!p) return null;
-  var vals=[p.stock,p.remain,p.storeStock,p.actualStock,p.balance,
-    p.posStock,p.qty];
+  var vals=[p.posStock,p.stock];
   for(var i=0;i<vals.length;i++){
     if(vals[i]==null||vals[i]==="") continue;
     var n=Number(vals[i]);
@@ -558,8 +557,6 @@ function prodCardHTML(p){
   var left=[],right=[];
   if(incoming!=null) left.push('<span>Sắp về: <b>'+fmtQty(incoming)+"</b></span>");
   if(sellable!=null) left.push('<span>Có thể bán: <b>'+fmtQty(sellable)+"</b></span>");
-  var pendingPos=prodNumOrNull(p.pendingPosIn);
-  if(pendingPos!=null&&pendingPos>0) left.push('<span>Chưa đẩy POS: <b>'+fmtQty(pendingPos)+"</b></span>");
   if(stock==null){
     right.push('<span class="prod-card-stock is-unknown">Tồn: <b>—'
       +(p.unit?" "+esc(p.unit):"")+'</b> · Chưa có tồn</span>');
@@ -612,7 +609,7 @@ function comboNormOption(o){
     min:o.min!=null?o.min:null,price:o.price||o.retailPrice||0,
     imageUrl:o.imageUrl||o.image||o.photoUrl||"",
     incoming:o.incoming!=null?o.incoming:(o.sapVe!=null?o.sapVe:null),
-    sellable:o.sellable!=null?o.sellable:(o.posSellable!=null?o.posSellable:null),posStock:o.posStock!=null?o.posStock:o.stock,posSellable:o.posSellable!=null?o.posSellable:o.sellable,pendingPosIn:o.pendingPosIn||0,
+    sellable:o.sellable!=null?o.sellable:(o.posSellable!=null?o.posSellable:null),posStock:o.posStock!=null?o.posStock:o.stock,posSellable:o.posSellable!=null?o.posSellable:o.sellable,
     weight:o.weight||o.kl||"",
     meta:o.meta||"",
     search:(o.search||((o.label||o.value||"")+" "+(o.code||"")

@@ -247,13 +247,11 @@
   function opt(v,label,cur){return '<option value="'+v+'"'+(cur===v?" selected":"")+'>'+label+'</option>';}
   CUSTOM.ktKhoControl=function(){
     if(authed()&&(!cache.slips||Date.now()-cache.at>=20000)&&!cache.loading)load(false,true);
-    var head='<div class="panel vt479-panel"><div class="panel-head vt479-head"><span class="chip green">'+ic("box")+'</span><div class="vt479-title"><h3>Kiểm soát kho</h3><span>'+todayLabel()+' · Một nguồn Neon Kho</span></div><button type="button" class="btn gray sm" data-vt479-reload>Làm mới</button></div>';
+    var head='<div class="panel vt479-panel"><div class="panel-head vt479-head"><span class="chip green">'+ic("box")+'</span><div class="vt479-title"><h3>Kiểm soát kho</h3><span>'+todayLabel()+' · Phiếu Neon · Tồn POS</span></div><button type="button" class="btn gray sm" data-vt479-reload>Làm mới</button></div>';
     if(!cache.slips)return head+'<div class="empty">Đang tải phiếu và tồn Kho…</div></div>';
     if(cache.error&&!cache.slips.length)return head+'<div class="empty"><b>Chưa tải được dữ liệu Kho</b><p>'+escHtml(cache.error)+'</p></div></div>';
     var meta=cache.meta||{pendingPos:0,checkPending:0,today:{in:0,out:0,process:0},warehouses:[]};
     var inv=cache.inv||[];
-    var mismatch=inv.filter(function(r){return r.mismatch===true;}).length;
-    var pendingPosQty=inv.filter(function(r){return num(r.pendingPosIn)>0;}).length;
     var kpis=[
       [meta.pendingPos,"Chờ xác nhận POS","pending","amber"],
       [meta.checkPending,"Phiếu kiểm chờ duyệt","check","blue"],
@@ -262,7 +260,7 @@
       [meta.today.process,"Chế biến hôm nay","process","teal"]];
     var h=head+'<div class="vt479-kpis" aria-label="Số chính kiểm soát kho">'
       +kpis.map(function(x){return '<button type="button" class="vt479-kpi '+x[3]+'" data-vt479-kpi="'+x[2]+'"><b>'+x[0]+'</b><span>'+x[1]+'</span></button>';}).join("")
-      +'</div><div class="vt479-stockline"><span><b>'+inv.length+'</b> mặt hàng tồn Kho</span><span>Lệch tồn POS <b>'+mismatch+'</b></span><span>Chưa đẩy POS <b>'+pendingPosQty+'</b> mặt hàng</span></div></div>';
+      +'</div><div class="vt479-stockline"><span><b>'+inv.length+'</b> mặt hàng tồn POS</span></div></div>';
     var shown=cache.slips||[];
     h+='<div class="panel vt479-panel"><div class="panel-head vt479-list-head"><div class="vt479-title"><h3>Danh sách phiếu Kho</h3><span>Hiển thị '+shown.length+' / '+cache.total+' phiếu phù hợp</span></div><span class="vt479-count">'+cache.total+'</span></div>'
       +'<div class="vt479-filters">'
@@ -292,21 +290,19 @@
     }).slice(0,200);
     h+='<div class="panel vt479-panel"><div class="panel-head"><span class="chip green">'+ic("chart")+'</span><h3>Tồn kho theo mặt hàng · '
       +todayLabel()+'</h3>'+pill(inv.length+" mặt hàng","grey")+'</div>'
-      +(invShown.length?'<div class="dt-wrap"><table class="dt-table"><thead><tr><th>Mặt hàng</th><th>Tồn thực tế Kho</th><th>Chưa đẩy POS</th><th>Tồn POS</th><th>Có thể bán POS</th><th>Chênh lệch</th><th>Trạng thái</th></tr></thead><tbody>'
+      +(invShown.length?'<div class="dt-wrap"><table class="dt-table"><thead><tr><th>Mặt hàng</th><th>Tồn POS</th><th>Có thể bán POS</th><th>Trạng thái</th></tr></thead><tbody>'
         +invShown.map(function(r){
-          var diff=r.diff!=null?num(r.diff):Math.round((num(r.stock)-num(r.posStock))*1000)/1000;
-          var st=r.mismatch?["Lệch tồn","amber"]:(num(r.stock)<=0?["Hết hàng","red"]:["Khớp","green"]);
+          var posStock=r.posStock!=null?r.posStock:r.stock;
+          var posSellable=r.posSellable!=null?r.posSellable:r.sellable;
+          var st=num(posStock)<=0?["Hết hàng","red"]:(r.lowStock?["Sắp hết","amber"]:["Còn hàng","green"]);
           return '<tr><td data-label="Mặt hàng"><b>'+escHtml(r.name)+'</b>'
             +((r.sampleCode||r.code)?'<span class="dt-sub">Mã mẫu '+escHtml(r.sampleCode||r.code)+'</span>':"")
             +(r.warehouse?'<span class="dt-sub">'+escHtml(r.warehouse)+'</span>':"")+'</td>'
-            +'<td data-label="Tồn thực tế Kho">'+fmt(r.stock)+' '+escHtml(r.unit||"")+'</td>'
-            +'<td data-label="Chưa đẩy POS">'+(num(r.pendingPosIn)>0?fmt(r.pendingPosIn)+" "+escHtml(r.unit||""):"—")+'</td>'
-            +'<td data-label="Tồn POS">'+(r.posStock==null?"—":fmt(r.posStock)+" "+escHtml(r.unit||""))+'</td>'
-            +'<td data-label="Có thể bán POS">'+((r.posSellable!=null?r.posSellable:r.sellable)==null?"—":fmt(r.posSellable!=null?r.posSellable:r.sellable)+" "+escHtml(r.unit||""))+'</td>'
-            +'<td data-label="Chênh lệch">'+(diff?fmt(diff)+" "+escHtml(r.unit||""):"—")+'</td>'
+            +'<td data-label="Tồn POS">'+(posStock==null?"—":fmt(posStock)+" "+escHtml(r.unit||""))+'</td>'
+            +'<td data-label="Có thể bán POS">'+(posSellable==null?"—":fmt(posSellable)+" "+escHtml(r.unit||""))+'</td>'
             +'<td data-label="Trạng thái">'+pill(st[0],st[1])+'</td></tr>';
         }).join("")+'</tbody></table></div>'
-        :'<div class="empty">Chưa có dữ liệu tồn Kho phù hợp.</div>')+'</div>';
+        :'<div class="empty">Chưa có dữ liệu tồn POS phù hợp.</div>')+'</div>';
     return h;
   };
 })();

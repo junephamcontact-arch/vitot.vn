@@ -24,8 +24,7 @@
     inv.forEach(function(r){
       var o=r.outStock===true||num(r.qty!=null?r.qty:r.stock)<=0;
       var l=r.lowStock===true;
-      var m=r.mismatch===true||(r.diff!=null&&num(r.diff)!==0);
-      if(o)out++; if(l)low++; if(m)mis++; if(o||l||m)alert++;
+      if(o)out++; if(l)low++; if(o||l)alert++;
     });
     var weigh=0;
     ((window.state&&state.weighTickets)||[]).forEach(function(t){
@@ -96,7 +95,7 @@
     return [
       ["scale","Phiếu cân chờ",c.weighWaiting+" <small>phiếu</small>","warn"],
       ["box","Cảnh báo tồn",c.stockAlerts+" <small>mặt hàng</small>","warn"],
-      ["alert","Lệch tồn",c.mismatch+" <small>mặt hàng</small>","warn"],
+      ["alert","Hết hàng",c.outStock+" <small>mặt hàng</small>","warn"],
       ["in","Đề xuất nhập chờ",
         c.proposalsPending+" <small>đề xuất</small>","warn"],
       ["check","Đã xác nhận chờ Kho",
@@ -111,7 +110,7 @@
       ["Duyệt đề xuất nhập",c.proposalsPending+" đề xuất","de-xuat-nhap"]
     ];};
     DEPT_HOME.kho.ngoai=function(){ var c=counts(); return [
-      ["Lệch tồn so POS",c.mismatch+" mặt hàng","ton-kho"]
+      ["Hết hàng POS",c.outStock+" mặt hàng","ton-kho"]
     ];};
   }
   /* Danh sách cảnh báo tồn: cùng cờ định nghĩa với summary. */
@@ -119,11 +118,11 @@
     window.invAlerts=function(){
       return ((window.state&&state.inventory)||[])
         .filter(function(r){ return r.stockAlert===true
-          ||r.outStock===true||r.lowStock===true||r.mismatch===true; })
+          ||r.outStock===true||r.lowStock===true; })
         .map(function(r){
-          var kind=r.outStock?"out":(r.lowStock?"low":"mismatch");
+          var kind=r.outStock?"out":"low";
           return Object.assign({},r,{kind:kind,
-            label:kind==="out"?"Hết hàng":kind==="low"?"Sắp hết":"Lệch tồn"});
+            label:kind==="out"?"Hết hàng":"Sắp hết"});
         });
     };
   }
@@ -138,11 +137,10 @@
           b.metrics=[
             ["Phiếu cân chờ",c.weighWaiting+" phiếu"],
             ["Cảnh báo tồn",c.stockAlerts+" mặt hàng"],
-            ["Lệch tồn",c.mismatch+" mặt hàng"],
+            ["Hết hàng",c.outStock+" mặt hàng"],
             ["Đề xuất chờ duyệt",c.proposalsPending+" đề xuất"]
           ];
-          b.note="Hết "+c.outStock+" · Sắp hết "+c.lowStock
-            +" · Lệch "+c.mismatch+" mặt hàng";
+          b.note="Hết "+c.outStock+" · Sắp hết "+c.lowStock+" mặt hàng";
           b.status=c.stockAlerts>0?"warn":"ok";
           b.statusText=c.stockAlerts>0
             ?c.stockAlerts+" cảnh báo tồn":"Tồn ổn";

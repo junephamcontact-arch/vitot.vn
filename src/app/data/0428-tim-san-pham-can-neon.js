@@ -36,7 +36,6 @@
       if(i.incoming!=null)row.incoming=i.incoming;
       if(i.sellable!=null)row.sellable=i.sellable;
       if(i.posSellable!=null)row.posSellable=i.posSellable;
-      row.pendingPosIn=i.pendingPosIn||0;
       if(i.weight)row.weight=i.weight;
       if(!row.warehouse)row.warehouse=i.warehouse||"";
       var stock=i.posStock!=null?i.posStock:i.stock;

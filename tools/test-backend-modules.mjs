@@ -152,22 +152,20 @@ ok('đệm POS một variation một thẻ tồn Kho', () => {
   assert.equal(c.posWarehouseStock(pos400, 'Kho khác'), null);
   const catalog = [pos400, { ...pos400 }, pos250];
   assert.equal(c.dedupePosCatalogItems(catalog).length, 2);
-  const slips = [
-    { code:'1027-LOAI 400G', name:'Ba Rọi Mắm Tỏi', qty:24, pendingPosIn:24 },
-    { code:'1027-LOAI 400G', name:'Ba Rọi Mắm Tỏi (Loại 400g)', qty:12, pendingPosIn:12 },
-    { code:'1027-LOAI 250G', name:'Ba Rọi Mắm Tỏi (Loại 250g)', qty:20, pendingPosIn:20 }
-  ];
-  const cards = new Map();
-  for (const line of slips) {
-    const item = c.canonicalPosItem(catalog, line.code, line.name, warehouseNameById.whHN, 'Gói');
-    const key = c.posItemIdentity(item);
-    const card = cards.get(key) || { name:item.label, sampleCode:item.sampleCode,
-      stock:0, pendingPosIn:0, posStock:item.stock, posSellable:item.sellable };
-    card.stock += line.qty; card.pendingPosIn += line.pendingPosIn; cards.set(key, card);
-  }
-  assert.equal(cards.size, 2);
-  assert.deepEqual(cards.get('pos:v400'), { name:'Ba Rọi Mắm Tỏi', sampleCode:'1027-LOAI 400G', stock:36, pendingPosIn:36, posStock:15, posSellable:14 });
-  assert.deepEqual(cards.get('pos:v250'), { name:'Ba Rọi Mắm Tỏi', sampleCode:'1027-LOAI 250G', stock:20, pendingPosIn:20, posStock:25, posSellable:24 });
+  const fs = require('fs');
+  const inventorySource = fs.readFileSync('backend/app-cu/server.js', 'utf8');
+  const rowsFn = inventorySource.slice(inventorySource.indexOf('async function khoInventoryRows()'),
+    inventorySource.indexOf('/* Số tổng Kho một mốc:'));
+  assert.equal(rowsFn.includes('computeLedger()'), false);
+  assert.equal(rowsFn.includes('pendingPosIn: 0'), true);
+  assert.equal(rowsFn.includes('mismatch: false'), true);
+  const cardSource = fs.readFileSync('src/app/data/0451-phong-kho-can-ton-lich-su.js', 'utf8');
+  assert.equal(cardSource.includes('Tồn app'), false);
+  assert.equal(cardSource.includes('Chưa đẩy POS "+fmt(r.pendingPosIn)'), false);
+  const acctSource = fs.readFileSync('src/app/data/0479-ke-toan-kiem-soat-kho-that.js', 'utf8');
+  assert.equal(acctSource.includes('<th>Tồn thực tế Kho</th>'), false);
+  assert.equal(acctSource.includes('<th>Chưa đẩy POS</th>'), false);
+  assert.equal(acctSource.includes('<th>Chênh lệch</th>'), false);
 });
 ok('integrations/pos contract trước Vận đơn/Ship', () => {
   const c = require('../backend/integrations/pos/contract');
