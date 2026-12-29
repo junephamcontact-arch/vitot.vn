@@ -9,7 +9,8 @@
   if(window.__vt479KtKho) return;
   window.__vt479KtKho=true;
   var cache={at:0,loading:null,slips:null,total:0,meta:null,inv:null,error:""};
-  var ui={status:"pending",type:"all",period:"all",from:"",to:"",q:"",warehouse:"",shown:20};
+  var ui={status:"pending",type:"in",period:"today",from:"",to:"",q:"",warehouse:"",shown:20};
+  var loadSeq=0,pendingReload=null;
   function me(){return window.VITOT_AUTH_USER||{};}
   function authed(){return document.body.classList.contains("authed")&&typeof window.vitotApiFetch==="function";}
   function api(p,b){return window.vitotApiFetch(p,b);}
@@ -67,13 +68,20 @@
   }
   function load(force,keepShown){
     if(!authed())return Promise.resolve();
-    if(cache.loading)return cache.loading;
+    if(cache.loading){
+      if(force){pendingReload={keepShown:!!keepShown};loadSeq++;}
+      return cache.loading;
+    }
     if(cache.slips&&!force&&Date.now()-cache.at<20000)return Promise.resolve();
+    var seq=++loadSeq;
     cache.loading=Promise.all([loadList(keepShown),loadInv()]).then(function(r){
+      if(seq!==loadSeq)return; /* lượt cũ: bộ lọc đã đổi, không ghi đè */
       cache.slips=r[0].rows;cache.total=r[0].total;cache.meta=r[0].meta;cache.inv=r[1]||[];
       cache.at=Date.now();cache.error="";
-    }).catch(function(e){cache.error=(e&&e.message)||"Chưa tải được dữ liệu Kho";})
-    .then(function(){cache.loading=null;if(onScreen()&&!document.querySelector(".modal.open,#modal.open,.scrim.on"))rerender();});
+    }).catch(function(e){if(seq===loadSeq)cache.error=(e&&e.message)||"Chưa tải được dữ liệu Kho";})
+    .then(function(){cache.loading=null;
+      if(pendingReload){var pr=pendingReload;pendingReload=null;return load(true,pr.keepShown);}
+      if(onScreen()&&!document.querySelector(".modal.open,#modal.open,.scrim.on"))rerender();});
     return cache.loading;
   }
   function reloadKeeping(){cache.at=0;return load(true,true);}
@@ -160,9 +168,12 @@
     var field=confirm?["posSlipId","ID phiếu POS","text","","",1]:["reason","Lý do trả Kho sửa","textarea","","",1];
     openModal(confirm?"Kế toán xác nhận đẩy POS":"Trả Kho sửa","Phiếu nhập "+code,
       fieldHTML([field]),confirm?"Xác nhận hoàn thành":"Trả Kho sửa",function(){
-        var v=readForm([field]);if(!v){toast("err",confirm?"Kế toán phải điền ID phiếu POS":"Chưa nhập lý do trả Kho sửa");return;}
+        var els=document.querySelectorAll('.modal [data-field="'+field[0]+'"] input,.modal [data-field="'+field[0]+'"] textarea');
+        var el=els.length?els[els.length-1]:document.getElementById("f_"+field[0]);
+        var val=el?String(el.value||"").trim():"";
+        if(!val){toast("err",confirm?"Kế toán phải điền ID phiếu POS":"Chưa nhập lý do trả Kho sửa");return;}
         var payload={code:code,action:action};
-        if(confirm)payload.posSlipId=String(v.posSlipId||"").trim();else payload.reason=String(v.reason||"").trim();
+        if(confirm)payload.posSlipId=val;else payload.reason=val;
         api("/api/legacy/kho/slips/pos-confirm",payload).then(function(j){
           closeModal();toast("ok",confirm?"Đã đẩy POS · ID phiếu "+(j.posSlipId||payload.posSlipId):"Đã trả Kho sửa phiếu "+code);
           cache.at=0;return load(true,true);
@@ -183,9 +194,19 @@
       closeModal();send(String(v.reason||"").trim());
     });
   }
+  function readFiltersFromDom(){
+    document.querySelectorAll("[data-vt479-filter]").forEach(function(el){
+      ui[el.getAttribute("data-vt479-filter")]=el.value||"";});
+    var q=document.querySelector("[data-vt479-q]");if(q)ui.q=q.value||"";
+  }
+  document.addEventListener("keydown",function(e){
+    if(!onScreen()||e.key!=="Enter")return;
+    if(e.target&&e.target.hasAttribute&&e.target.hasAttribute("data-vt479-q")){
+      e.preventDefault();clearTimeout(qTimer);readFiltersFromDom();resetAndLoad();}
+  });
   function resetAndLoad(){ui.shown=20;cache.at=0;load(true,false);}
   document.addEventListener("click",function(e){
-    var el=e.target.closest?e.target.closest("[data-vt479-detail],[data-vt479-confirm],[data-vt479-return],[data-vt479-check-ok],[data-vt479-check-no],[data-vt479-reload],[data-vt479-more],[data-vt479-kpi],[data-vt479-clear]"):null;
+    var el=e.target.closest?e.target.closest("[data-vt479-detail],[data-vt479-confirm],[data-vt479-return],[data-vt479-check-ok],[data-vt479-check-no],[data-vt479-reload],[data-vt479-more],[data-vt479-kpi],[data-vt479-search]"):null;
     if(!el||!onScreen())return;
     if(el.hasAttribute("data-vt479-detail"))detail(el.getAttribute("data-vt479-detail"));
     else if(el.hasAttribute("data-vt479-confirm"))posAction(el.getAttribute("data-vt479-confirm"),"confirm");
@@ -194,11 +215,11 @@
     else if(el.hasAttribute("data-vt479-check-no"))checkAction(el.getAttribute("data-vt479-check-no"),false);
     else if(el.hasAttribute("data-vt479-reload"))reloadKeeping();
     else if(el.hasAttribute("data-vt479-more")){ui.shown+=20;reloadKeeping();}
-    else if(el.hasAttribute("data-vt479-clear")){ui={status:"pending",type:"all",period:"all",from:"",to:"",q:"",warehouse:"",shown:20};resetAndLoad();}
+    else if(el.hasAttribute("data-vt479-search")){readFiltersFromDom();resetAndLoad();}
     else if(el.hasAttribute("data-vt479-kpi")){
       var k=el.getAttribute("data-vt479-kpi");
-      if(k==="pending"){ui.status="pending";ui.type="in";ui.period="all";}
-      else if(k==="check"){ui.status="pending";ui.type="check";ui.period="all";}
+      if(k==="pending"){ui.status="pending";ui.type="in";ui.period="today";}
+      else if(k==="check"){ui.status="pending";ui.type="check";ui.period="today";}
       else {ui.status="all";ui.type=k;ui.period="today";}
       resetAndLoad();
     }
@@ -252,13 +273,13 @@
       +opt("all","Tất cả loại",ui.type)+opt("in","Nhập",ui.type)+opt("out","Xuất",ui.type)
       +opt("process","Chế biến",ui.type)+opt("check","Kiểm",ui.type)+'</select></label>'
       +'<label><span>Kỳ</span><select data-vt479-filter="period">'
-      +opt("all","Tất cả kỳ",ui.period)+opt("today","Hôm nay",ui.period)+opt("yesterday","Hôm qua",ui.period)
+      +opt("today","Hôm nay",ui.period)+opt("all","Tất cả kỳ",ui.period)+opt("yesterday","Hôm qua",ui.period)
       +opt("7d","7 ngày",ui.period)+opt("month","Tháng này",ui.period)+opt("custom","Tùy chọn",ui.period)+'</select></label>'
       +'<label><span>Kho</span><select data-vt479-filter="warehouse">'+opt("","Tất cả kho",ui.warehouse)
       +(meta.warehouses||[]).map(function(w){return opt(escHtml(w),escHtml(w),ui.warehouse);}).join("")+'</select></label>'
       +'<label class="vt479-search"><span>Tìm kiếm</span><input type="search" data-vt479-q value="'+escHtml(ui.q)+'" placeholder="Mã phiếu, sản phẩm, người tạo, ID POS…"></label>'
       +(ui.period==="custom"?'<label><span>Từ ngày</span><input type="date" data-vt479-filter="from" value="'+escHtml(ui.from)+'"></label><label><span>Đến ngày</span><input type="date" data-vt479-filter="to" value="'+escHtml(ui.to)+'"></label>':"")
-      +'<button type="button" class="btn gray sm vt479-clear" data-vt479-clear>Đặt lại lọc</button></div>'
+      +'<button type="button" class="btn primary sm vt479-clear" data-vt479-search>Tìm kiếm</button></div>'
       +(shown.length?'<div class="vt452-slip-list">'+shown.map(function(s){return card(s,actionsFor(s));}).join("")+'</div>'
         :'<div class="empty">Không có phiếu phù hợp bộ lọc.</div>')
       +(shown.length<cache.total?'<div class="vt479-more"><button type="button" class="btn primary sm" data-vt479-more>Tải thêm 20 phiếu</button><span>Còn '+(cache.total-shown.length)+' phiếu</span></div>':"")

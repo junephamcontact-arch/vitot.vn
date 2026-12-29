@@ -1354,9 +1354,11 @@
         ?["posSlipId","ID phiếu POS","text","","",1]
         :["reason","Lý do trả Kho sửa","textarea","","",1]]),
       isConfirm?"Xác nhận hoàn thành":"Trả Kho sửa",function(){
-        var v=readForm([isConfirm
-          ?["posSlipId","ID phiếu POS","text","","",1]
-          :["reason","Lý do trả Kho sửa","textarea","","",1]]);
+        var fname=isConfirm?"posSlipId":"reason";
+        var els=document.querySelectorAll('.modal [data-field="'+fname+'"] input,.modal [data-field="'+fname+'"] textarea');
+        var el=els.length?els[els.length-1]:document.getElementById("f_"+fname);
+        var val=el?String(el.value||"").trim():"";
+        var v=val?{}:null; if(v)v[fname]=val;
         if(!v){
           toast("err",isConfirm
             ?"Kế toán phải điền ID phiếu POS"

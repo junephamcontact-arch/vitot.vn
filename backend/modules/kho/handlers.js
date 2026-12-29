@@ -1226,10 +1226,20 @@ async function khoApiKhoSlipsGetHandler(deps, ctx) {
     if (!canKhoApproveU(user) && !needFeatureAny(req, res, feats[type] || ['kho-history'])) return;
     await refreshKho(false); // .81: đệm Kho TTL 25s
     const from = String(url.searchParams.get('from') || ''), to = String(url.searchParams.get('to') || '');
+    /* v59: dateKey thiếu thì suy từ createdAt (yyyy-mm-dd hoặc dd/mm/yyyy)
+       để lọc Kỳ Hôm nay không lọt phiếu cũ/thiếu date_key. */
+    const slipDateKey = (x) => {
+      if (x.dateKey) return x.dateKey;
+      const t = String(x.createdAt || x.time || '');
+      let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[1] + '-' + m[2] + '-' + m[3];
+      m = t.match(/(\d{2})\/(\d{2})\/(\d{4})/); if (m) return m[3] + '-' + m[2] + '-' + m[1];
+      m = String(x.code || '').match(/-(\d{2})(\d{2})(\d{2})-/);
+      return m ? '20' + m[3] + '-' + m[2] + '-' + m[1] : '';
+    };
     /* 22/12: tổng theo loại TRONG KỲ from/to (không theo bộ lọc type),
        đếm trên sổ đã nạp đệm + 1 truy vấn COUNT phiếu cân — không kéo
        toàn bộ phiếu cân/phiếu kho từ Neon khi lọc kỳ. */
-    const inPeriod = state.khoSlips.filter(s => (!from || (s.dateKey || '') >= from) && (!to || (s.dateKey || '') <= to));
+    const inPeriod = state.khoSlips.filter(s => (!from || slipDateKey(s) >= from) && (!to || slipDateKey(s) <= to));
     let weighTotal = 0;
     if (deptEnvConfigured('kho')) {
       try {
@@ -1255,8 +1265,8 @@ async function khoApiKhoSlipsGetHandler(deps, ctx) {
     let slips = state.khoSlips;
     if (type && type !== 'weigh') slips = slips.filter(s => s.type === type);
     if (type === 'weigh') slips = [];
-    if (from) slips = slips.filter(s => (s.dateKey || '') >= from);
-    if (to) slips = slips.filter(s => (s.dateKey || '') <= to);
+    if (from) slips = slips.filter(s => slipDateKey(s) >= from);
+    if (to) slips = slips.filter(s => slipDateKey(s) <= to);
     /* .37 (Đ5): chip "Chưa xác nhận POS" của Lịch sử phiếu chuyển
        thành bộ lọc PHÍA SERVER (posUnconfirmed=1) — cùng điều kiện
        client vẫn lọc tới .36, nay lọc trên toàn tập trước phân trang
@@ -1358,9 +1368,9 @@ async function khoApiKhoSlipsGetHandler(deps, ctx) {
       pendingPos: state.khoSlips.filter(s => s.type === 'in' && !s.voidAll && !s.cancelled && !(s.posConfirm && s.posConfirm.confirmed && s.posConfirm.posSlipId) && !(s.posConfirm && (s.posConfirm.returned || s.posConfirm.status === 'returned_to_warehouse'))).length,
       checkPending: state.khoSlips.filter(s => s.type === 'check' && !s.voidAll && !s.cancelled && !['approved','rejected'].includes(String(s.checkStatus || s.approvalStatus || '').toLowerCase())).length,
       today: {
-        in: state.khoSlips.filter(s => s.dateKey === acctToday && s.type === 'in').length,
-        out: state.khoSlips.filter(s => s.dateKey === acctToday && s.type === 'out').length,
-        process: state.khoSlips.filter(s => s.dateKey === acctToday && s.type === 'process').length
+        in: state.khoSlips.filter(s => slipDateKey(s) === acctToday && s.type === 'in').length,
+        out: state.khoSlips.filter(s => slipDateKey(s) === acctToday && s.type === 'out').length,
+        process: state.khoSlips.filter(s => slipDateKey(s) === acctToday && s.type === 'process').length
       },
       warehouses: [...new Set(state.khoSlips.map(s => String(s.warehouse || '').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'vi'))
     };
@@ -1892,7 +1902,7 @@ async function khoApiKhoSlipsPosConfirmPostHandler(deps, ctx) {
       return send(res, 403, { error: 'Chỉ Kế toán và Admin mới xác nhận nhập POS được.' });
     }
     if (action === 'confirm' && !posSlipId) return send(res, 400, { error: 'Kế toán phải điền ID phiếu POS mới được coi là hoàn thành.' });
-    if (action === 'confirm' && !/^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/.test(posSlipId)) return send(res, 400, { error: 'ID phiếu POS không hợp lệ — kiểm tra lại ID trên POS.' });
+    if (action === 'confirm' && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(posSlipId)) return send(res, 400, { error: 'ID phiếu POS không hợp lệ — kiểm tra lại ID trên POS.' });
     if (action === 'return' && !reason) return send(res, 400, { error: 'Trả Kho sửa phải nhập lý do.' });
     { const gErr = await khoWriteGuardError(); if (gErr) return send(res, 400, { error: gErr }); }
     const slip = state.khoSlips.find(s => s.code === code);
