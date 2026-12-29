@@ -80,8 +80,8 @@
     return !!me().director||state.dept==="giamdoc";
   }
   function isAccountant(){
-    return ["ketoan","ketoan-th","ke-toan"].indexOf(me().dept)>=0
-      ||["ketoan","ketoan-th","ke-toan"].indexOf(state.dept)>=0;
+    return ["ketoan","ketoan-th","ketoanth","ketoannb","ketoan-nb","ke-toan"].indexOf(me().dept)>=0
+      ||["ketoan","ketoan-th","ketoanth","ketoannb","ketoan-nb","ke-toan"].indexOf(state.dept)>=0;
   }
   function isKhoManager(){
     var u=me();
@@ -1342,8 +1342,8 @@
     var u=window.VITOT_AUTH_USER||{};
     var dept=String(u.dept||state.dept||"");
     return u.admin===true||dept==="admin"
-      ||dept==="ketoan"||dept.indexOf("ketoan-")===0
-      ||state.dept==="admin"||state.dept==="ketoan";
+      ||["ketoan","ketoanth","ketoannb","ketoan-th","ketoan-nb"].indexOf(dept)>=0
+      ||state.dept==="admin"||["ketoan","ketoanth","ketoannb"].indexOf(state.dept)>=0;
   }
   function posConfirmAction(x,action){
     if(!x||x.kind!=="in") return;

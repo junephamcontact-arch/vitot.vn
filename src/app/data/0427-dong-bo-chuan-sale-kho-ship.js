@@ -87,7 +87,7 @@
      màn mới nạp một lượt. Summary nhẹ (0454) vẫn cập nhật số thẻ. */
   var KHO_DATA_SCREENS=["trang-chu","tra-cuu-ton","ton-kho","kho-so",
     "lich-su","nhap-hang","xuat-hang","kiem-kho","che-bien","doi-soat",
-    "de-xuat-nhap","can-hang","phieu-can"];
+    "de-xuat-nhap","can-hang","phieu-can","kiem-soat-nhap-xuat-kho"];
   function khoDataScreen(){
     var sc=String(state.screen||"");
     if(KHO_DATA_SCREENS.indexOf(sc)<0)return false;
@@ -220,15 +220,15 @@
     return khoSlipsFlight;
   }
   window.vitotReloadKhoSlips=function(){
-    if(["kho","admin","giamdoc","quantri"].indexOf(state.dept)<0
-        &&me().dept!=="kho")return Promise.resolve();
+    if(["kho","admin","giamdoc","quantri","ketoan","ketoanth","ketoannb","ketoan-th","ketoan-nb"].indexOf(state.dept)<0
+        &&["kho","ketoan","ketoanth","ketoannb"].indexOf(me().dept)<0)return Promise.resolve();
     return loadKhoSlipsOnly().then(function(){
       if(typeof renderPreservingScroll==="function"
           &&!document.querySelector(".modal.open,#modal.open"))
         renderPreservingScroll();});};
   window.vitotReloadKhoStandard=function(){
-    if(["kho","admin","giamdoc","quantri"].indexOf(state.dept)<0
-        &&me().dept!=="kho")return Promise.resolve();
+    if(["kho","admin","giamdoc","quantri","ketoan","ketoanth","ketoannb","ketoan-th","ketoan-nb"].indexOf(state.dept)<0
+        &&["kho","ketoan","ketoanth","ketoannb"].indexOf(me().dept)<0)return Promise.resolve();
     return loadKhoStandard().then(function(){
       if(typeof renderPreservingScroll==="function"
           &&!document.querySelector(".modal.open,#modal.open"))
@@ -266,8 +266,8 @@
         .then(function(j){if(j)applySchedule({ot:j.ot,
           staffShifts:j.staffShifts});}).catch(function(){}));
     }
-    if(["kho","admin","giamdoc","quantri"].indexOf(state.dept)>=0
-        ||u.dept==="kho")jobs.push(loadKhoStandard());
+    if(["kho","admin","giamdoc","quantri","ketoan","ketoanth","ketoannb","ketoan-th","ketoan-nb"].indexOf(state.dept)>=0
+        ||["kho","ketoan","ketoanth","ketoannb"].indexOf(u.dept)>=0)jobs.push(loadKhoStandard());
     Promise.all(jobs).then(function(){
       if(typeof renderPreservingScroll==="function"
           &&!document.querySelector(".modal.open,#modal.open"))

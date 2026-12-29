@@ -83,9 +83,9 @@
   function isApprover(){
     var u=me();
     return !!u.admin||!!u.director
-      ||["admin","giamdoc","ketoan","ketoan-th"]
+      ||["admin","giamdoc","ketoan","ketoan-th","ketoanth","ketoannb","ketoan-nb"]
         .indexOf(u.dept)>=0
-      ||["admin","giamdoc","ketoan","ketoan-th"]
+      ||["admin","giamdoc","ketoan","ketoan-th","ketoanth","ketoannb","ketoan-nb"]
         .indexOf(state.dept)>=0;
   }
   function toastErr(msg){

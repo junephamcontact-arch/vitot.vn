@@ -6901,7 +6901,7 @@ const DEPT_FEATURES = {
      mới bấm chạy đồng bộ — Kế toán chỉ XEM panel + danh sách chờ. */
   ketoan: ['kho-dashboard', 'kho-history', 'kho-pos-confirm', 'kho-pos-sync', 'work-schedule'],
   hcns: ['work-schedule'], quantri: ['work-schedule'],
-  ketoanth: ['work-schedule'], ketoannb: ['work-schedule'],
+  ketoanth: ['kho-dashboard', 'kho-history', 'kho-pos-confirm', 'kho-pos-sync', 'work-schedule'], ketoannb: ['kho-dashboard', 'kho-history', 'kho-pos-confirm', 'kho-pos-sync', 'work-schedule'],
   mkt: ['work-schedule'], shopee: ['work-schedule']
 };
 /* v3.10: mặc định CHỈ XEM theo bộ phận (không Thao tác) — Thu ngân/

@@ -1846,7 +1846,7 @@ async function khoApiKhoSlipsPosConfirmPostHandler(deps, ctx) {
     const reason = String(b.reason || '').trim().slice(0, 1000);
     if (!code) return send(res, 400, { error: 'Thiếu mã phiếu cần xác nhận.' });
     if (!['confirm', 'return'].includes(action)) return send(res, 400, { error: 'Hành động không hợp lệ (chỉ confirm / return).' });
-    if (!isAdmin(user) && !(user.dept === 'ketoan' && canAct(user, 'kho-pos-confirm'))) {
+    if (!isAdmin(user) && !(['ketoan','ketoanth','ketoannb'].includes(user.dept) && canAct(user, 'kho-pos-confirm'))) {
       return send(res, 403, { error: 'Chỉ Kế toán và Admin mới xác nhận nhập POS được.' });
     }
     if (action === 'confirm' && !posSlipId) return send(res, 400, { error: 'Kế toán phải điền ID phiếu POS mới được coi là hoàn thành.' });
