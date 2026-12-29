@@ -167,8 +167,8 @@
     var confirm=action==="confirm";
     var field=confirm?["posSlipId","ID phiếu POS","text","","",1]:["reason","Lý do trả Kho sửa","textarea","","",1];
     openModal(confirm?"Kế toán xác nhận đẩy POS":"Trả Kho sửa","Phiếu nhập "+code,
-      fieldHTML([field]),confirm?"Xác nhận hoàn thành":"Trả Kho sửa",function(){
-        var els=document.querySelectorAll('.modal [data-field="'+field[0]+'"] input,.modal [data-field="'+field[0]+'"] textarea');
+      fieldHTML(field),confirm?"Xác nhận hoàn thành":"Trả Kho sửa",function(){
+        var els=document.querySelectorAll('#scrim.on #modalBody [data-field="'+field[0]+'"] input,#scrim.on #modalBody [data-field="'+field[0]+'"] textarea');
         var el=els.length?els[els.length-1]:document.getElementById("f_"+field[0]);
         var val=el?String(el.value||"").trim():"";
         if(!val){toast("err",confirm?"Kế toán phải điền ID phiếu POS":"Chưa nhập lý do trả Kho sửa");return;}
@@ -188,7 +188,7 @@
       .catch(function(e){toast("err",(e&&e.message)||"Chưa duyệt được phiếu kiểm");});
     }
     if(approve){openConfirm("Duyệt phiếu kiểm","Duyệt phiếu kiểm "+code+"? Tồn sẽ điều chỉnh theo số đếm thực tế.",function(){send("");});return;}
-    openModal("Từ chối phiếu kiểm "+code,"",fieldHTML([["reason","Lý do từ chối","textarea","","",1]]),"Từ chối",function(){
+    openModal("Từ chối phiếu kiểm "+code,"",fieldHTML(["reason","Lý do từ chối","textarea","","",1]),"Từ chối",function(){
       var v=readForm([["reason","Lý do từ chối","textarea","","",1]]);
       if(!v){toast("err","Từ chối phiếu kiểm bắt buộc ghi lý do");return;}
       closeModal();send(String(v.reason||"").trim());
