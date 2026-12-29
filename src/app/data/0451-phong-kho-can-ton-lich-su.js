@@ -659,6 +659,9 @@
         +escHtml(r.unit||"")+"</b></div>"
         +"<div><span>Tồn POS</span><b>"+fmt(r.posStock)+" "
         +escHtml(r.unit||"")+"</b></div>"
+        +"<div><span>Có thể bán POS</span><b>"
+        +(r.posSellable!=null?fmt(r.posSellable):(r.sellable!=null?fmt(r.sellable):"—"))+" "
+        +escHtml(r.unit||"")+"</b></div>"
         +'<div><span>Chênh lệch</span><b class="diff-val">'
         +(diffAppPos>0?"+":"")+fmt(diffAppPos)+" "
         +escHtml(r.unit||"")+"</b></div></div>";

@@ -26,6 +26,14 @@
 
 - POS là nguồn danh tính duy nhất: khóa chuẩn là `variation_id`; mã mẫu chỉ là cầu tra cứu khi phiếu cũ chưa lưu variation.
 - Đồng bộ POS dedupe theo `variation_id`, bản lặp qua trang không cộng tồn lần hai.
-- Phiếu Neon cũ ghi tên gốc và phiếu mới ghi tên chuẩn POS kèm thuộc tính vẫn gộp vào cùng dòng sổ/thẻ nếu cùng variation.
-- Phiếu nhập chưa đẩy POS cộng `pendingPosIn` vào đúng thẻ variation, không tạo thẻ thứ hai.
-- Ca chuẩn: Ba Rọi Mắm Tỏi 1027-LOAI 400G 24 + 12 Gói gộp một thẻ 36 Gói, chưa đẩy POS 36, tồn POS 14; loại 250g là variation riêng.
+- Phiếu Neon cũ ghi tên gốc hoặc tên kèm thuộc tính vẫn gộp vào cùng dòng sổ/thẻ nếu cùng variation; tên hiển thị chỉ là tên sản phẩm POS, phân biệt bằng mã mẫu.
+- Phiếu nhập chưa đẩy POS ghi `pendingPosIn` riêng trên đúng thẻ variation, không tạo thẻ thứ hai và không cộng vào Tồn POS/Có thể bán POS.
+- Trường POS chuẩn: `actual_remain_quantity` theo kho là **Tồn kho POS**, `remain_quantity` là **Có thể bán POS**.
+- Ca chuẩn 29/12/2026: Ba Rọi Mắm Tỏi mã mẫu 1027-LOAI 400G có Tồn POS 15 Gói, Có thể bán 14 Gói, chưa đẩy POS 36 Gói riêng; mã mẫu 1027-LOAI 250G có Tồn POS 25 Gói, Có thể bán 24 Gói, chưa đẩy POS 20 Gói riêng.
+
+## Tên + mã mẫu, đúng trường tồn POS (v5.291226.67)
+
+- June sửa: không ghép thuộc tính Loại vào tên; thẻ hiện tên POS + chip mã mẫu.
+- Đồng bộ thêm tên kho POS theo `warehouse_id`; tồn POS của dòng Kho lấy đúng kho tương ứng, không lấy tổng kho khác.
+- Thẻ sản phẩm: Có thể bán = `remain_quantity`, Tồn = `actual_remain_quantity`; Chưa đẩy POS hiện riêng khi lớn hơn 0.
+- Kiểm soát kho Kế toán và thẻ tồn Kho hiện riêng Tồn thực tế Kho, Chưa đẩy POS, Tồn POS, Có thể bán POS.

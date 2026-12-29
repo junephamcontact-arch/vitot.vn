@@ -444,11 +444,11 @@ function productCatalog(){
     var c=byName[x.prod]||[];
     var sample=String(x.sampleCode||"").trim();
     return {value:x.prod,label:x.prod,code:sample,unit:x.unit,warehouse:x.warehouse||"",
-      sku:x.sku||x.productCode||"",sampleCode:sample,barcode:x.barcode||"",attribute:x.attribute||x.variant||x.variantAttrs||"",
-      stock:x.real!=null?x.real:(x.stock!=null?x.stock:(x.remain!=null?x.remain:(x.storeStock!=null?x.storeStock:(x.actualStock!=null?x.actualStock:(x.balance!=null?x.balance:(x.posStock!=null?x.posStock:x.qty)))))),
+      sku:x.sku||x.productCode||"",sampleCode:sample,barcode:x.barcode||"",attribute:"",
+      stock:x.posStock!=null?x.posStock:(x.stock!=null?x.stock:x.qty),posStock:x.posStock!=null?x.posStock:x.stock,posSellable:x.posSellable!=null?x.posSellable:x.sellable,pendingPosIn:x.pendingPosIn||0,
       min:x.min,price:x.price||x.retailPrice||c[3]||0,
       imageUrl:x.imageUrl||x.image||x.photoUrl||"",incoming:x.incoming!=null?x.incoming:(x.sapVe!=null?x.sapVe:null),
-      sellable:x.sellable!=null?x.sellable:(x.availableQty!=null?x.availableQty:null),weight:x.weight||x.kl||"",
+      sellable:x.sellable!=null?x.sellable:(x.posSellable!=null?x.posSellable:null),weight:x.weight||x.kl||"",
       posActive:x.posActive,active:x.active,posStatus:x.posStatus||x.status||"",
       search:x.prod+" "+(x.sku||x.productCode||"")+" "+sample+" "+(x.barcode||"")+" "+x.unit+" "+(x.attribute||x.variant||x.variantAttrs||"")};
   });
@@ -495,7 +495,7 @@ function prodStockClass(p){
   return "";
 }
 function prodAttribute(p){
-  var attr=String((p&&(p.attribute||p.variant||p.variantAttrs))||"").trim();
+  var attr=String((p&&p.attribute)||"").trim();
   if(!attr||prodNorm(attr)===prodNorm(p&&p.label)) return "";
   return attr;
 }
@@ -553,11 +553,13 @@ function prodCardHTML(p){
   }
   h+="</span>";
   var incoming=prodNumOrNull(p.incoming!=null?p.incoming:p.sapVe);
-  var sellable=prodNumOrNull(p.sellable!=null?p.sellable:p.availableQty);
+  var sellable=prodNumOrNull(p.sellable!=null?p.sellable:p.posSellable);
   var stock=prodStockValue(p);
   var left=[],right=[];
   if(incoming!=null) left.push('<span>Sắp về: <b>'+fmtQty(incoming)+"</b></span>");
   if(sellable!=null) left.push('<span>Có thể bán: <b>'+fmtQty(sellable)+"</b></span>");
+  var pendingPos=prodNumOrNull(p.pendingPosIn);
+  if(pendingPos!=null&&pendingPos>0) left.push('<span>Chưa đẩy POS: <b>'+fmtQty(pendingPos)+"</b></span>");
   if(stock==null){
     right.push('<span class="prod-card-stock is-unknown">Tồn: <b>—'
       +(p.unit?" "+esc(p.unit):"")+'</b> · Chưa có tồn</span>');
@@ -605,12 +607,12 @@ function comboNormOption(o){
     sku:o.sku||o.productCode||"",
     sampleCode:String(o.sampleCode||"").trim(),barcode:o.barcode||"",
     posActive:o.posActive,active:o.active,posStatus:o.posStatus||o.status||"",
-    attribute:o.attribute||o.variant||o.variantAttrs||"",
+    attribute:"",
     stock:prodStockValue(o),
     min:o.min!=null?o.min:null,price:o.price||o.retailPrice||0,
     imageUrl:o.imageUrl||o.image||o.photoUrl||"",
     incoming:o.incoming!=null?o.incoming:(o.sapVe!=null?o.sapVe:null),
-    sellable:o.sellable!=null?o.sellable:(o.availableQty!=null?o.availableQty:null),
+    sellable:o.sellable!=null?o.sellable:(o.posSellable!=null?o.posSellable:null),posStock:o.posStock!=null?o.posStock:o.stock,posSellable:o.posSellable!=null?o.posSellable:o.sellable,pendingPosIn:o.pendingPosIn||0,
     weight:o.weight||o.kl||"",
     meta:o.meta||"",
     search:(o.search||((o.label||o.value||"")+" "+(o.code||"")

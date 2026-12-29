@@ -93,7 +93,7 @@ const SOFT_UPDATE_SINCE = 'v2.111226.77';
    đúng khuôn coi như bản 0 (cũ nhất) để logic mốc chuyển cơ chế an toàn. */
 const { appVerCmp } = require('../shared/version'); /* Modular Monolith: shared/version */
 const { neonDayKey, neonBytes } = require('../shared/metrics');
-const { mapPosVariation, publicPosItem, searchPosCatalog, slimBytes: posCatalogSlimBytes, dedupePosCatalogItems, canonicalPosItem, posItemIdentity } = require('../shared/pos-catalog-cache');
+const { mapPosVariation, normalizePosCatalogItem, posWarehouseStock, publicPosItem, searchPosCatalog, slimBytes: posCatalogSlimBytes, dedupePosCatalogItems, canonicalPosItem, posItemIdentity } = require('../shared/pos-catalog-cache');
 const DRY_RUN = process.env.SHEETS_DRY_RUN === '1';
 const TOKEN_URL = process.env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token';
 const API_BASE = (process.env.SHEETS_API_BASE || 'https://sheets.googleapis.com').replace(/\/$/, '');
@@ -8082,9 +8082,9 @@ function storeStockByPosKey() {
 }
 function dispProdName(s) { return String(s || '').trim().replace(/\s+/g, ' '); }
 function productLabel(l, item) {
-  const name = (l && l.name) || (item ? item.name : '');
-  const variant = (l && l.variant) || (item ? item.variant : '');
-  return variant ? `${name} (${variant})` : name;
+  /* June 29/12/2026: tên hiển thị là tên sản phẩm POS + mã mẫu ở
+     chip/cột riêng. Thuộc tính biến thể không ghép vào tên. */
+  return (item && item.name) || (l && l.name) || '';
 }
 function buildCanon() {
   const canon = new Map();
@@ -8369,8 +8369,9 @@ function posComparisonCalc(entries, q) {
     const label = productLabel(i, null);
     const k = posItemIdentity(i) || c + '\u0002' + normProdName(label);
     let g = posGroups.get(k);
-    if (!g) { g = { code: c, name: dispProdName(label), variationId: i.variationId || '', posStock: 0, warehouses: [], skus: new Set(), samples: new Set() }; posGroups.set(k, g); }
+    if (!g) { g = { code: c, name: dispProdName(label), variationId: i.variationId || '', unit: i.unit || '', posStock: 0, posSellable: 0, warehouses: [], skus: new Set(), samples: new Set() }; posGroups.set(k, g); }
     g.posStock = round3(g.posStock + (Number(i.stock) || 0));
+    g.posSellable = round3(g.posSellable + (Number(i.sellable) || 0));
     if (i.warehouse && !g.warehouses.includes(i.warehouse)) g.warehouses.push(i.warehouse);
     if (i.sku) g.skus.add(i.sku);
     if (i.sampleCode) g.samples.add(i.sampleCode);
@@ -8382,8 +8383,9 @@ function posComparisonCalc(entries, q) {
     const k = e.variationId ? 'pos:' + e.variationId
       : item ? posItemIdentity(item) : e.code + '\u0002' + normProdName(e.name);
     let g = storeGroups.get(k);
-    if (!g) { g = { code: e.code, name: e.name, variationId: e.variationId || (item && item.variationId) || '', unit: e.unit || '', storeStock: 0, warehouses: [] }; storeGroups.set(k, g); }
+    if (!g) { g = { code: e.code, name: e.name, variationId: e.variationId || (item && item.variationId) || '', unit: e.unit || '', storeStock: 0, pendingPosIn: 0, warehouses: [] }; storeGroups.set(k, g); }
     g.storeStock = round3(g.storeStock + (Number(e.stock) || 0));
+    g.pendingPosIn = round3(g.pendingPosIn + (Number(e.pendingPosIn) || 0));
     if (e.warehouse && !g.warehouses.includes(e.warehouse)) g.warehouses.push(e.warehouse);
     if (!g.unit && e.unit) g.unit = e.unit;
   }
@@ -8394,11 +8396,11 @@ function posComparisonCalc(entries, q) {
     if (p) matchedPos.add(k);
     const pos = p ? p.posStock : 0;
     const codes = p ? { sku: singleOf(p.skus), sampleCode: singleOf(p.samples) } : resolveProdCodes(g.code, g.name, '');
-    rows.push({ code: g.code, name: p ? p.name : g.name, variationId: g.variationId || (p && p.variationId) || '', warehouse: g.warehouses.join(', '), unit: g.unit, storeStock: g.storeStock, posStock: pos, diff: round3(pos - g.storeStock), sku: codes.sku, sampleCode: codes.sampleCode });
+    rows.push({ code: g.code, name: p ? p.name : g.name, variationId: g.variationId || (p && p.variationId) || '', warehouse: g.warehouses.join(', '), unit: g.unit || (p && p.unit) || '', storeStock: g.storeStock, pendingPosIn: g.pendingPosIn || 0, posStock: pos, posSellable: p ? p.posSellable : null, sellable: p ? p.posSellable : null, diff: round3(pos - g.storeStock), sku: codes.sku, sampleCode: codes.sampleCode });
   }
   for (const [k, g] of posGroups) {
     if (matchedPos.has(k)) continue;
-    rows.push({ code: g.code, name: g.name, variationId: g.variationId || '', warehouse: g.warehouses.join(', '), unit: '', storeStock: 0, posStock: g.posStock, diff: round3(g.posStock - 0), sku: singleOf(g.skus), sampleCode: singleOf(g.samples) });
+    rows.push({ code: g.code, name: g.name, variationId: g.variationId || '', warehouse: g.warehouses.join(', '), unit: g.unit || '', storeStock: 0, pendingPosIn: 0, posStock: g.posStock, posSellable: g.posSellable, sellable: g.posSellable, diff: round3(g.posStock - 0), sku: singleOf(g.skus), sampleCode: singleOf(g.samples) });
   }
   rows.sort((a, b) => (Math.abs(b.diff) - Math.abs(a.diff)) || a.name.localeCompare(b.name, 'vi'));
   const totalRows = rows.length;
@@ -8433,6 +8435,9 @@ async function khoInventoryRows() {
   }
   const posStockClaimed = new Set();
   for (const e of entries) {
+    /* Tồn POS theo đúng kho của dòng sổ: actual_remain_quantity là
+       Tồn kho, remain_quantity là Có thể bán; pendingPosIn là số
+       phiếu app chưa đẩy, giữ riêng và không cộng vào hai số POS. */
     const item = e.variationId ? posByIdentity.get('pos:' + e.variationId)
       : canonicalPosForLine(e.code, e.name, e.warehouse, e.unit);
     const identity = item ? posItemIdentity(item)
@@ -8441,18 +8446,25 @@ async function khoInventoryRows() {
     let r = byKey.get(k);
     if (!r) {
       const label = item ? productLabel(item, null) : e.name;
-      const claimPosStock = item && !posStockClaimed.has(identity);
-      if (item) posStockClaimed.add(identity);
+      const warehousePos = item ? posWarehouseStock(item, e.warehouse) : null;
+      const claimKey = identity + '\u0001' + (warehousePos ? (warehousePos.warehouseId || warehousePos.warehouse || e.warehouse || '') : '');
+      const claimPosStock = item && !posStockClaimed.has(claimKey);
+      if (item) posStockClaimed.add(claimKey);
+      const posStock = warehousePos ? warehousePos.stock
+        : (item && !(item.warehouseStocks || []).length ? item.stock : null);
+      const posSellable = warehousePos ? warehousePos.sellable
+        : (item && !(item.warehouseStocks || []).length ? item.sellable : null);
       r = { warehouse: e.warehouse, code: item ? (item.sampleCode || e.code) : e.code,
         name: dispProdName(label), unit: (item && item.unit) || e.unit || '',
         stock: 0, totalIn: 0, totalOut: 0, processIn: 0, pendingPosIn: 0, fromInbound: false,
-        posStock: item ? (claimPosStock ? round3(Number(item.stock) || 0) : null) : null,
+        posStock: item && claimPosStock && posStock != null ? round3(Number(posStock) || 0) : null,
+        posSellable: item && claimPosStock && posSellable != null ? round3(Number(posSellable) || 0) : null,
         variationId: item ? (item.variationId || '') : (e.variationId || ''),
         sku: item ? (item.sku || '') : (e.sku || ''),
         sampleCode: item ? (item.sampleCode || e.code) : (e.sampleCode || e.code),
         category: item ? (item.category || '') : '',
-        attribute: item ? (item.variant || item.attribute || '') : '',
-        sellable: item && claimPosStock && item.sellable != null ? round3(Number(item.sellable) || 0) : null,
+        attribute: '',
+        sellable: item && claimPosStock && posSellable != null ? round3(Number(posSellable) || 0) : null,
         incoming: item && claimPosStock && item.incoming != null ? round3(Number(item.incoming) || 0) : null,
         imageUrl: item ? (item.imageUrl || item.image || '') : '',
         weight: item ? (item.weight || '') : '',
@@ -22079,6 +22091,16 @@ async function posCatalogSyncNow(reason) {
       unitByGroup[String(g.id)] = { unit: String((def && def.name) || g.name || '').trim(),
         exchangeValue: Number(def && def.exchange_value) || 1 };
     }
+    const warehouseNameById = {};
+    try {
+      const warehouses = await mcpCallTool(cfg.apiKey, 'pos_warehouse',
+        { action: 'list', shop_id: cfg.shopId }, { cacheMs: 24 * 60 * 60 * 1000 });
+      for (const w of (warehouses.data || [])) {
+        if (w && w.id && w.name) warehouseNameById[String(w.id)] = String(w.name).trim();
+      }
+    } catch (e) {
+      console.error('[pos-catalog] đọc tên kho POS lỗi, vẫn đồng bộ sản phẩm:', e.message);
+    }
     const items = []; let page = 1, totalPages = 1;
     let seenVariations = 0, excludedInactive = 0, excludedMissingSample = 0;
     while (page <= totalPages) {
@@ -22088,7 +22110,7 @@ async function posCatalogSyncNow(reason) {
       totalPages = Number(d.total_pages) || 1;
       for (const variation of (d.data || [])) {
         seenVariations++;
-        const item = mapPosVariation(variation, unitByGroup);
+        const item = mapPosVariation(variation, unitByGroup, warehouseNameById);
         if (!item) {
           if (variation && String(variation.display_id || '').trim()) excludedInactive++;
           else excludedMissingSample++;

@@ -781,10 +781,10 @@
       var key=norm(name)+"|"+norm(code)+"|"+norm(x.sku||"");
       if(!name||seen[key]) return;
       seen[key]=true;
-      out.push(productOption(name,code,x.unit||"",x.posStatus||"",x.real!=null?x.real:(x.stock!=null?x.stock:(x.remain!=null?x.remain:(x.storeStock!=null?x.storeStock:(x.actualStock!=null?x.actualStock:(x.book!=null?x.book:(x.posStock!=null?x.posStock:x.qty)))))),x.sku||x.productCode||"",x.attribute||x.variant||x.variantAttrs||"",x.posActive,
+      out.push(productOption(name,code,x.unit||"",x.posStatus||"",x.posStock!=null?x.posStock:(x.stock!=null?x.stock:x.qty),x.sku||x.productCode||"","",x.posActive,
         {barcode:x.barcode||"",price:x.price||x.retailPrice||0,imageUrl:x.imageUrl||x.image||"",
          incoming:x.incoming!=null?x.incoming:x.sapVe,
-         sellable:x.sellable!=null?x.sellable:x.availableQty,weight:x.weight||x.kl||""}));
+         sellable:x.sellable!=null?x.sellable:x.posSellable,weight:x.weight||x.kl||""}));
     });
     return out;
   }
@@ -837,15 +837,11 @@
               String(p.sampleCode||"").trim(),p.unit||p.storeUnit||"",
               p.posStatus||(p.posActive===false
                 ?"Không hoạt động":""),
-              p.stock!=null?p.stock
-                :(p.remain!=null?p.remain
-                :(p.storeStock!=null?p.storeStock
-                :(p.actualStock!=null?p.actualStock
-                :(p.balance!=null?p.balance:p.posStock)))),
-              p.sku||p.productCode||"",p.attribute||p.variant||p.variantAttrs||"",p.posActive,
+              p.posStock!=null?p.posStock:p.stock,
+              p.sku||p.productCode||"","",p.posActive,
               {barcode:p.barcode||"",price:p.price||p.retailPrice||0,imageUrl:p.imageUrl||p.image||"",
                incoming:p.incoming!=null?p.incoming:p.sapVe,
-               sellable:p.sellable!=null?p.sellable:p.availableQty,weight:p.weight||p.kl||""});
+               sellable:p.sellable!=null?p.sellable:p.posSellable,weight:p.weight||p.kl||""});
           }).filter(function(o){ return o.label; });
           combo.setAttribute("data-options",
             encodeURIComponent(JSON.stringify(opts)));

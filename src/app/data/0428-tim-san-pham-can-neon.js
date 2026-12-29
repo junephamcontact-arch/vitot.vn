@@ -30,17 +30,17 @@
       if(i.barcode)row.barcode=i.barcode;
       row.sampleCode=String(i.sampleCode||"").trim();row.code=row.sampleCode;
       row.posActive=i.posActive;row.posStatus=i.posStatus||"";
-      if(i.variant||i.attribute)row.attribute=i.variant||i.attribute;
+      row.attribute="";
       if(i.price)row.price=i.price;
       if(i.imageUrl||i.image)row.imageUrl=i.imageUrl||i.image;
       if(i.incoming!=null)row.incoming=i.incoming;
       if(i.sellable!=null)row.sellable=i.sellable;
+      if(i.posSellable!=null)row.posSellable=i.posSellable;
+      row.pendingPosIn=i.pendingPosIn||0;
       if(i.weight)row.weight=i.weight;
       if(!row.warehouse)row.warehouse=i.warehouse||"";
-      var stock=i.stock!=null?i.stock:(i.remain!=null?i.remain:
-        (i.storeStock!=null?i.storeStock:(i.actualStock!=null?i.actualStock:
-        (i.balance!=null?i.balance:i.posStock))));
-      if(stock!=null){row.real=stock;row.qty=stock;row.stock=stock;}
+      var stock=i.posStock!=null?i.posStock:i.stock;
+      if(stock!=null){row.real=stock;row.qty=stock;row.stock=stock;row.posStock=stock;}
       if(i.balance!=null)row.book=i.balance;
       /* Thiếu tồn thật giữ null để thẻ hiện Tồn: —, không bịa 0. */
       if(!by[key]){by[key]=row;

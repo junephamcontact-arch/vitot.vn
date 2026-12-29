@@ -292,7 +292,7 @@
     }).slice(0,200);
     h+='<div class="panel vt479-panel"><div class="panel-head"><span class="chip green">'+ic("chart")+'</span><h3>Tồn kho theo mặt hàng · '
       +todayLabel()+'</h3>'+pill(inv.length+" mặt hàng","grey")+'</div>'
-      +(invShown.length?'<div class="dt-wrap"><table class="dt-table"><thead><tr><th>Mặt hàng</th><th>Tồn thực tế Kho</th><th>Chưa đẩy POS</th><th>Tồn POS</th><th>Chênh lệch</th><th>Trạng thái</th></tr></thead><tbody>'
+      +(invShown.length?'<div class="dt-wrap"><table class="dt-table"><thead><tr><th>Mặt hàng</th><th>Tồn thực tế Kho</th><th>Chưa đẩy POS</th><th>Tồn POS</th><th>Có thể bán POS</th><th>Chênh lệch</th><th>Trạng thái</th></tr></thead><tbody>'
         +invShown.map(function(r){
           var diff=r.diff!=null?num(r.diff):Math.round((num(r.stock)-num(r.posStock))*1000)/1000;
           var st=r.mismatch?["Lệch tồn","amber"]:(num(r.stock)<=0?["Hết hàng","red"]:["Khớp","green"]);
@@ -302,6 +302,7 @@
             +'<td data-label="Tồn thực tế Kho">'+fmt(r.stock)+' '+escHtml(r.unit||"")+'</td>'
             +'<td data-label="Chưa đẩy POS">'+(num(r.pendingPosIn)>0?fmt(r.pendingPosIn)+" "+escHtml(r.unit||""):"—")+'</td>'
             +'<td data-label="Tồn POS">'+(r.posStock==null?"—":fmt(r.posStock)+" "+escHtml(r.unit||""))+'</td>'
+            +'<td data-label="Có thể bán POS">'+((r.posSellable!=null?r.posSellable:r.sellable)==null?"—":fmt(r.posSellable!=null?r.posSellable:r.sellable)+" "+escHtml(r.unit||""))+'</td>'
             +'<td data-label="Chênh lệch">'+(diff?fmt(diff)+" "+escHtml(r.unit||""):"—")+'</td>'
             +'<td data-label="Trạng thái">'+pill(st[0],st[1])+'</td></tr>';
         }).join("")+'</tbody></table></div>'

@@ -784,8 +784,8 @@ async function khoApiKhoInventoryGetHandler(deps, ctx) {
           stock: r.stock, qty: r.qty, appQty: r.appQty, posQty: r.posQty,
           actualStock: r.actualStock, heldQty: r.heldQty, availableQty: r.availableQty, pendingPosIn: r.pendingPosIn || 0,
           threshold: r.threshold, lowStock: r.lowStock, outStock: r.outStock, mismatch: r.mismatch, stockAlert: r.stockAlert,
-          posStock: r.posStock, diff: r.diff,
-          attribute: r.attribute || '', sellable: r.sellable != null ? r.sellable : r.availableQty,
+          posStock: r.posStock, posSellable: r.posSellable != null ? r.posSellable : r.sellable, diff: r.diff,
+          attribute: '', sellable: r.sellable != null ? r.sellable : null,
           price: r.price || 0, imageUrl: r.imageUrl || '',
           incoming: r.incoming != null ? r.incoming : null, weight: r.weight || '',
           variationId: r.variationId || '', sku: r.sku, sampleCode: r.sampleCode, posActive: r.posActive, posStatus: r.posStatus
@@ -878,38 +878,44 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
     const limit = Math.min(200, Math.max(1, parseInt(url.searchParams.get('limit') || '20') || 20));
     const found = posCatalogSearchLocal(q, Math.min(200, Math.max(limit, 50)));
     const status = found.status || {};
-    const ledgerByVariation = new Map(), ledgerByCode = new Map(), ledgerByName = new Map();
+    const ledgerByVariation = new Map(), ledgerBySample = new Map();
     try {
       for (const e of computeLedger().filter(x => x.fromInbound || x.processIn > 0)) {
         if (wh && e.warehouse !== wh) continue;
         const variationId = String(e.variationId || '').trim();
-        if (variationId) {
-          const cur = ledgerByVariation.get(variationId);
+        const sampleCode = String(e.sampleCode || e.code || '').trim();
+        const addLedger = (map, key) => {
+          if (!key) return;
+          const cur = map.get(key);
           if (cur) {
             cur.stock = round3(cur.stock + e.stock);
+            cur.pendingPosIn = round3((cur.pendingPosIn || 0) + (e.pendingPosIn || 0));
             cur.processIn = round3((cur.processIn || 0) + (e.processIn || 0));
             cur.fromInbound = cur.fromInbound || e.fromInbound;
-          } else ledgerByVariation.set(variationId, { ...e });
-        }
-        const code = String(e.code || '').trim();
-        if (code && !ledgerByCode.has(code)) ledgerByCode.set(code, e);
-        const nameKey = normProdName(e.name || '');
-        if (nameKey && !ledgerByName.has(nameKey)) ledgerByName.set(nameKey, e);
+          } else map.set(key, { ...e });
+        };
+        addLedger(ledgerByVariation, variationId);
+        /* Chỉ mã mẫu đầy đủ mới là cầu nối phiếu cũ; Mã SP/tên chung
+           của nhiều variation không được lấy tồn/chưa đẩy của biến
+           thể khác. */
+        addLedger(ledgerBySample, sampleCode);
       }
     } catch { /* đệm POS vẫn phục vụ khi sổ RAM chưa nạp */ }
     const showStock = !blind || (canDo(user, 'weigh') && url.searchParams.get('stock') === '1');
     const undMap = showStock ? soldUndeductedByName() : null;
     let rows = (found.rows || []).map(i => {
       const e = ledgerByVariation.get(String(i.variationId || '').trim())
-        || ledgerByCode.get(String(i.sampleCode || '').trim())
-        || ledgerByCode.get(String(i.sku || '').trim())
-        || ledgerByName.get(normProdName(i.label || i.name || ''));
-      const base = { ...i, key: src === 'warehouse' && e ? 'wh:' + entryKeyOf(e.warehouse, e.code, e.name) : i.key,
-        warehouse: (e && e.warehouse) || i.warehouse || '', unit: (e && e.unit) || i.unit || '',
+        || ledgerBySample.get(String(i.sampleCode || '').trim());
+      const base = { ...i, name: i.name || '', label: i.name || '', attribute: '',
+        key: src === 'warehouse' && e ? 'wh:' + entryKeyOf(e.warehouse, e.code, e.name) : i.key,
+        warehouse: (e && e.warehouse) || i.warehouse || '', unit: i.unit || (e && e.unit) || '',
         storeStock: blind ? undefined : (e ? e.stock : null),
-        stock: blind ? null : (i.stock != null ? Number(i.stock) : (e ? e.stock : null)),
-        remain: blind ? null : (i.remain != null ? Number(i.remain) : (i.stock != null ? Number(i.stock) : null)),
+        pendingPosIn: blind ? null : (e ? (e.pendingPosIn || 0) : 0),
+        stock: blind ? null : (i.stock != null ? Number(i.stock) : null),
+        posStock: blind ? null : (i.posStock != null ? Number(i.posStock) : (i.stock != null ? Number(i.stock) : null)),
+        remain: blind ? null : (i.sellable != null ? Number(i.sellable) : (i.remain != null ? Number(i.remain) : null)),
         sellable: blind ? null : (i.sellable != null ? Number(i.sellable) : null),
+        posSellable: blind ? null : (i.posSellable != null ? Number(i.posSellable) : (i.sellable != null ? Number(i.sellable) : null)),
         fromProcess: !!(e && !e.fromInbound && e.processIn > 0) };
       if (!showStock || !e) return base;
       const und = undMap.get(normProdName(e.name)) || 0;
@@ -954,8 +960,8 @@ async function khoApiKhoStockCardGetHandler(deps, ctx) {
     const pos = posStockByProdKey().get(e && e.variationId ? 'pos:' + e.variationId : (e ? e.code : canonCode) + '\u0002' + normProdName(e ? e.name : name));
     const codes = resolveProdCodes(e ? e.code : canonCode, e ? e.name : name, e ? e.warehouse : wh);
     const entry = e
-      ? { warehouse: e.warehouse, code: e.code, name: e.name, unit: e.unit, variationId: e.variationId || '', sku: codes.sku, sampleCode: codes.sampleCode, stock: e.stock, totalIn: e.totalIn, totalOut: e.totalOut, processIn: e.processIn, pendingPosIn: e.pendingPosIn || 0, posStock: pos ? pos.stock : 0 }
-      : { warehouse: wh, code: canonCode, name: dispProdName(name), unit: '', sku: codes.sku, sampleCode: codes.sampleCode, stock: 0, totalIn: 0, totalOut: 0, processIn: 0, posStock: pos ? pos.stock : 0 };
+      ? { warehouse: e.warehouse, code: e.code, name: e.name, unit: e.unit, variationId: e.variationId || '', sku: codes.sku, sampleCode: codes.sampleCode, stock: e.stock, totalIn: e.totalIn, totalOut: e.totalOut, processIn: e.processIn, pendingPosIn: e.pendingPosIn || 0, posStock: pos ? pos.stock : 0, posSellable: pos ? pos.sellable : null, sellable: pos ? pos.sellable : null }
+      : { warehouse: wh, code: canonCode, name: dispProdName(name), unit: '', sku: codes.sku, sampleCode: codes.sampleCode, stock: 0, totalIn: 0, totalOut: 0, processIn: 0, pendingPosIn: 0, posStock: pos ? pos.stock : 0, posSellable: pos ? pos.sellable : null, sellable: pos ? pos.sellable : null };
     return send(res, 200, { entry, events });
   }
 

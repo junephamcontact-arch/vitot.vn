@@ -25,7 +25,7 @@ function posVariationIsActive(variation) {
   return variation.is_locked !== true && variation.is_hidden !== true && variation.is_removed !== true
     && product.is_locked !== true && product.is_hidden !== true && product.is_removed !== true;
 }
-function mapPosVariation(variation, unitByGroup) {
+function mapPosVariation(variation, unitByGroup, warehouseNameById) {
   if (!posVariationIsActive(variation)) return null;
   const product = variation.product && typeof variation.product === 'object' ? variation.product : {};
   const sampleCode = firstText(variation.display_id);
@@ -35,17 +35,41 @@ function mapPosVariation(variation, unitByGroup) {
   const variant = (Array.isArray(variation.fields) ? variation.fields : [])
     .map(field => firstText(field && field.value, field && field.keyValue, field && field.name))
     .filter(Boolean).join(', ');
-  const warehouses = Array.isArray(variation.warehouses)
-    ? variation.warehouses.map(w => firstText(w && w.warehouse_name, w && w.name)).filter(Boolean).join(', ')
-    : '';
+  const warehouseRows = Array.isArray(variation.variations_warehouses)
+    ? variation.variations_warehouses
+    : (Array.isArray(variation.warehouses) ? variation.warehouses : []);
+  const warehouseStocks = warehouseRows.map(w => {
+    const warehouseId = firstText(w && w.warehouse_id, w && w.id);
+    return {
+      warehouseId,
+      warehouse: firstText(w && w.warehouse_name, w && w.name,
+        warehouseNameById && warehouseNameById[warehouseId]),
+      /* POS: actual_remain_quantity = Tồn kho; remain_quantity =
+         Có thể bán. Hai trường khác nhau, tuyệt đối không thay thế
+         hoặc cộng lẫn nhau. */
+      stock: firstNumber(w && w.actual_remain_quantity),
+      sellable: firstNumber(w && w.remain_quantity),
+      returning: firstNumber(w && w.returning_quantity),
+      pending: firstNumber(w && w.pending_quantity),
+      waiting: firstNumber(w && w.waiting_quantity)
+    };
+  });
+  const warehouses = warehouseStocks.map(w => w.warehouse).filter(Boolean).join(', ');
   const imageUrl = firstText(
     variation.image_url, variation.image, variation.thumbnail_url,
     product.image_url, product.image, product.thumbnail_url,
     Array.isArray(product.images) && product.images[0] && (product.images[0].url || product.images[0].image_url),
     Array.isArray(variation.images) && variation.images[0] && (variation.images[0].url || variation.images[0].image_url)
   );
-  const stock = firstNumber(variation.remain_quantity, variation.stock, variation.quantity);
-  const sellable = firstNumber(variation.available_quantity, variation.sellable_quantity, variation.available, stock);
+  const warehouseStockValues = warehouseStocks.map(w => w.stock).filter(v => v != null);
+  const warehouseSellableValues = warehouseStocks.map(w => w.sellable).filter(v => v != null);
+  const sellable = firstNumber(variation.available_quantity, variation.sellable_quantity,
+    variation.remain_quantity,
+    warehouseSellableValues.length ? warehouseSellableValues.reduce((a, b) => a + b, 0) : null,
+    variation.available);
+  const stock = firstNumber(
+    warehouseStockValues.length ? warehouseStockValues.reduce((a, b) => a + b, 0) : null,
+    variation.actual_remain_quantity, variation.stock, variation.quantity, sellable);
   const item = {
     key: 'pos:' + firstText(variation.id, sampleCode),
     variationId: firstText(variation.id),
@@ -56,8 +80,11 @@ function mapPosVariation(variation, unitByGroup) {
     barcode: firstText(variation.barcode),
     name: firstText(product.name, variation.name),
     variant,
-    attribute: variant,
-    label: firstText(product.name, variation.name) + (variant ? ' (' + variant + ')' : ''),
+    /* June 29/12/2026: hiển thị tên POS + mã mẫu; thuộc tính biến
+       thể chỉ giữ nội bộ để tìm/khớp phiếu cũ, không ghép vào tên
+       và không hiện thành một loại tên thứ hai trên thẻ. */
+    attribute: '',
+    label: firstText(product.name, variation.name),
     category: firstText(product.category_name, product.category && product.category.name, variation.category_name),
     warehouse: firstText(variation.warehouse_name, variation.warehouse && variation.warehouse.name, warehouses),
     supplier: firstText(variation.supplier_name, product.supplier_name, variation.supplier && variation.supplier.name),
@@ -66,8 +93,11 @@ function mapPosVariation(variation, unitByGroup) {
     measureGroupId: groupId,
     price: firstNumber(variation.retail_price, variation.price, product.retail_price, product.price) || 0,
     stock,
-    remain: stock,
+    posStock: stock,
+    remain: sellable,
     sellable,
+    posSellable: sellable,
+    warehouseStocks,
     incoming: firstNumber(variation.incoming_quantity, variation.incoming, variation.on_the_way_quantity),
     weight: firstText(variation.weight, product.weight),
     imageUrl,
@@ -85,10 +115,33 @@ function posItemIdentity(item) {
   const sampleCode = firstText(item.sampleCode, item.display_id);
   return sampleCode ? 'sample:' + normPosSearch(sampleCode) : '';
 }
+function normalizePosCatalogItem(item) {
+  if (!item || typeof item !== 'object') return item;
+  const name = firstText(item.name, item.label);
+  const warehouseStocks = Array.isArray(item.warehouseStocks) ? item.warehouseStocks : [];
+  const stock = firstNumber(item.posStock, item.stock);
+  const sellable = firstNumber(item.posSellable, item.sellable, item.remain);
+  return { ...item, name, label: name, attribute: '', stock, posStock: stock,
+    remain: sellable, sellable, posSellable: sellable, warehouseStocks };
+}
+function posWarehouseStock(item, warehouse) {
+  const rows = item && Array.isArray(item.warehouseStocks) ? item.warehouseStocks : [];
+  if (!rows.length) return null;
+  const wanted = normPosSearch(warehouse);
+  if (!wanted) return null;
+  const exact = rows.find(row => normPosSearch(row && row.warehouse) === wanted);
+  if (exact) return exact;
+  /* Đệm cũ chưa có tên kho POS: một dòng duy nhất thì đó là dòng
+     của variation; nhiều dòng mà không khớp tên thì không đoán,
+     tránh lấy tồn kho này cộng/hiển thị cho kho khác. */
+  if (rows.length === 1 && !firstText(rows[0] && rows[0].warehouse)) return rows[0];
+  return null;
+}
 function dedupePosCatalogItems(items) {
   const byIdentity = new Map();
-  for (const item of Array.isArray(items) ? items : []) {
-    if (!item) continue;
+  for (const rawItem of Array.isArray(items) ? items : []) {
+    if (!rawItem) continue;
+    const item = normalizePosCatalogItem(rawItem);
     const identity = posItemIdentity(item)
       || ('name:' + normPosSearch(item.label || item.name) + '|' + normPosSearch(item.unit));
     /* Cùng variation bị POS trả lặp qua các trang: bản sau là bản mới
@@ -126,7 +179,7 @@ function canonicalPosItem(items, code, name, warehouse, unit) {
   const wantedWarehouse = normPosSearch(warehouse);
   const wantedUnit = normPosSearch(unit);
   const scored = candidates.map(item => {
-    const label = normPosSearch(item.label || ((item.name || '') + (item.variant ? ' (' + item.variant + ')' : '')));
+    const label = normPosSearch(item.name || item.label);
     const base = normPosSearch(item.name);
     const variant = normPosSearch(item.variant || item.attribute);
     let score = 0;
@@ -174,4 +227,4 @@ function searchPosCatalog(items, query, limit) {
 function slimBytes(items) {
   return Buffer.byteLength(JSON.stringify((items || []).map(publicPosItem)));
 }
-module.exports = { normPosSearch, posVariationIsActive, mapPosVariation, posItemIdentity, dedupePosCatalogItems, canonicalPosItem, publicPosItem, searchPosCatalog, slimBytes };
+module.exports = { normPosSearch, posVariationIsActive, mapPosVariation, normalizePosCatalogItem, posWarehouseStock, posItemIdentity, dedupePosCatalogItems, canonicalPosItem, publicPosItem, searchPosCatalog, slimBytes };
