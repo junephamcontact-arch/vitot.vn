@@ -229,6 +229,14 @@
       parsed.meta.push({label:"Thời gian xác nhận",
         value:pc.at||"Chưa ghi nhận"});
     }
+    if(found&&found.kind==="out"){
+      parsed.meta=parsed.meta.filter(function(x){
+        return ["Mục đích","Thông tin"].indexOf(x.label)<0;
+      });
+      parsed.meta.push({label:"Mục đích",
+        value:found.slip.why||found.slip.exportType
+          ||"Chưa ghi mục đích"});
+    }
     parsed.lines=enrichLines(parsed.lines,found);
     if(parsed.lines.length||parsed.meta.length)
       bodyEl.innerHTML=renderDetail(parsed);

@@ -69,7 +69,8 @@
         [kind==="in"?"Người nhập":"Người xuất",s.by||"—"],
         ["Thời gian",s.time||"—"]
       ];
-      if(s.why)meta.push([kind==="in"?"Nguồn":"Mục đích",s.why]);
+      if(kind==="out")meta.push(["Mục đích",s.why||"Chưa ghi mục đích"]);
+      else if(s.why)meta.push(["Nguồn",s.why]);
       if(kind==="in"){
         var pc=s.posConfirm||{};
         if(pc.confirmed&&pc.posSlipId){
@@ -144,6 +145,9 @@
         +esc(s.time)+'</b></div>'
         +'<div class="d-row"><span>Trạng thái</span><b>'
         +esc(s.cancelled?"Đã hủy":s.status)+'</b></div>'
+        +(kind==="out"
+          ?'<div class="d-row"><span>Mục đích</span><b>'
+            +esc(s.why||"Chưa ghi mục đích")+'</b></div>':"")
         +(kind==="in"?(function(){
           var pc=s.posConfirm||{};
           if(pc.confirmed&&pc.posSlipId)

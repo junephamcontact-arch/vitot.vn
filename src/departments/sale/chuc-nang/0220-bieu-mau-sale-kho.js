@@ -52,7 +52,7 @@ FORMS["stock-in"]={t:"Tạo phiếu nhập hàng",sub:"Ảnh nhập hàng chụp
 FORMS["stock-out"]={t:"Tạo phiếu xuất hàng",sub:"Ảnh xuất hàng chụp trực tiếp hoặc tải lên, tùy chọn · không có ảnh vẫn lưu được phiếu · xuất vượt tồn chưa lưu được",
   fields:[["prod","Sản phẩm","product","Cua thịt Y8","Gõ tên không dấu hoặc mã mẫu, ví dụ CUA-Y8",1],["qty","Số lượng","number","","",1],
           ["unit","Đơn vị tính","unit",["Khối lượng","Hộp","Con","Gói","Khay","Set 10 con","Chai","Bao","kg","thùng"]],
-          ["why","Lý do xuất","select",["Theo nhu cầu hôm nay","Sang chế biến","Hủy hỏng","Khác"]],
+          ["why","Mục đích xuất *","select",["","Sang chế biến","Xuất bán","Hủy hàng hỏng","Chuyển kho"]],
           ["note","Ghi chú","textarea","",""]],
   photo:true,photoOptional:true,photoText:"ảnh xuất hàng",done:function(v){return "Đã tạo phiếu xuất "+v.prod+" · "+v.qty+" "+v.unit;}};
 FORMS["stock-check"]={t:"Tạo phiếu kiểm kho",sub:"Lệch so tồn sổ cần giải trình",

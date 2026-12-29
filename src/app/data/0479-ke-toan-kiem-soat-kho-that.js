@@ -113,7 +113,7 @@
     return order.slice(0,3).map(function(u){return fmt(by[u])+" "+u;}).join(" · ");}
   function card(s,actions){
     var lines=s.lines||[],first=lines[0]||{},st=statusOf(s),pc=s.posConfirm||{};
-    var meta=[["Kho",s.warehouse],["Người tạo",s.creatorName||s.by],["Thời gian",s.createdAt||s.time],["Nguồn",s.supplier||s.exportType||s.recipient]];
+    var meta=[["Kho",s.warehouse],["Người tạo",s.creatorName||s.by],["Thời gian",s.createdAt||s.time],s.type==="out"?["Mục đích",s.exportType||"Chưa ghi mục đích"]:["Nguồn",s.supplier||s.recipient]];
     if(s.type==="in"){
       if(pc.confirmed&&pc.posSlipId){meta.push(["ID phiếu POS",pc.posSlipId]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}
       else if(pc.returned||pc.status==="returned_to_warehouse"){meta.push(["Lý do trả sửa",pc.reason||"—"]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}
@@ -150,7 +150,7 @@
     }).join("");
     var meta=[["Loại phiếu",typeLabel(s.type)],["Trạng thái",st[0]],["Kho",s.warehouse],
       ["Người tạo",s.creatorName||s.by],["Thời gian",s.createdAt||s.time],
-      ["Nguồn",s.supplier||s.exportType||s.recipient]];
+      s.type==="out"?["Mục đích",s.exportType||"Chưa ghi mục đích"]:["Nguồn",s.supplier||s.recipient]];
     if(s.type==="in"){
       if(pc.confirmed&&pc.posSlipId){meta.push(["ID phiếu POS",pc.posSlipId]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}
       else if(pc.returned||pc.status==="returned_to_warehouse"){meta.push(["Lý do trả sửa",pc.reason||"—"]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}

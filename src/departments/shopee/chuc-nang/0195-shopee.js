@@ -256,7 +256,7 @@ function openKhoMulti(kind,arg){
     +'</tr></thead><tbody id="khoLinesBody">'+seedLines.map(khoLineHTML).join("")+'</tbody></table>'
     +'<div class="row-actions" style="margin-top:10px">'
     +'<button type="button" class="btn gray sm" id="khoAddLine">'+ic("plus","sm")+'<span class="btn-label">Thêm dòng</span></button></div>'
-    +(!isIn?fieldHTML(["why","Lý do xuất","select",["Theo nhu cầu hôm nay","Sang chế biến","Khác"]]):"")
+    +(!isIn?fieldHTML(["why","Mục đích xuất *","select",["","Sang chế biến","Xuất bán","Hủy hàng hỏng","Chuyển kho"]]):"")
     +'<div class="field"><label>Ảnh '+(isIn?"nhập":"xuất")+' hàng (tùy chọn)</label>'
     +'<div class="photo-box" id="khoPhotoBox"><div id="khoPhotoInner">'+ic("camera")
     +'<div>Chưa có ảnh · chụp trực tiếp hoặc tải ảnh lên, không có ảnh vẫn lưu được phiếu</div>'
@@ -298,7 +298,7 @@ function openKhoMulti(kind,arg){
       var whyEl=$("f_why");
       var slip={id:id,prod:lines[0].prod+(lines.length>1?" +"+(lines.length-1)+" sản phẩm":""),
         qty:String(lines[0].kg>0?lines[0].kg:lines[0].qty),unit:lines[0].unit,
-        why:isIn?"":(whyEl?whyEl.value:"Theo nhu cầu hôm nay"),
+        why:isIn?"":(whyEl?whyEl.value:""),
         warehouse:(($("khoWarehouse")||{}).value||"Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân"),
         by:MY_KHO,time:nowTime()+" hôm nay",status:isIn?"Đã nhập":"Đã xuất",tone:"green",
         photo:khoPhoto.url,photoLabel:hasPhoto?("Ảnh "+(isIn?"nhập":"xuất")+" hàng "+lines[0].prod):"",

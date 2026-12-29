@@ -252,7 +252,7 @@ var FORMS={
     fields:[["prod","Sản phẩm","select",["Cua thịt Y8","Bào ngư sống","Tôm sú","Mực ống"]],["qty","Số lượng","number","","",1],["unit","Đơn vị tính","unit",["Khối lượng","Hộp","Con","Gói","Khay","Set 10 con","Chai","Bao","kg","thùng"]]],
     photo:true,photoOptional:true,photoText:"ảnh nhập hàng",done:function(v){return "Đã tạo phiếu nhập "+v.prod+" · "+v.qty+" "+v.unit;}},
   "stock-out":{t:"Tạo phiếu xuất hàng",sub:"Ảnh xuất hàng chụp trực tiếp hoặc tải lên, tùy chọn · không có ảnh vẫn lưu được phiếu",
-    fields:[["prod","Sản phẩm","select",["Cua thịt Y8","Bào ngư sống","Tôm sú","Mực ống"]],["qty","Số lượng","number","","",1],["unit","Đơn vị tính","unit",["Khối lượng","Hộp","Con","Gói","Khay","Set 10 con","Chai","Bao","kg","thùng"]],["why","Lý do xuất","select",["Theo nhu cầu hôm nay","Sang chế biến","Khác"]]],
+    fields:[["prod","Sản phẩm","select",["Cua thịt Y8","Bào ngư sống","Tôm sú","Mực ống"]],["qty","Số lượng","number","","",1],["unit","Đơn vị tính","unit",["Khối lượng","Hộp","Con","Gói","Khay","Set 10 con","Chai","Bao","kg","thùng"]],["why","Mục đích xuất *","select",["","Sang chế biến","Xuất bán","Hủy hàng hỏng","Chuyển kho"]]],
     photo:true,photoOptional:true,photoText:"ảnh xuất hàng",done:function(v){return "Đã tạo phiếu xuất "+v.prod+" · "+v.qty+" "+v.unit;}},
   "stock-check":{t:"Tạo phiếu kiểm kho",fields:[["prod","Sản phẩm","select",["Cua thịt Y8","Bào ngư sống","Tôm sú","Mực ống"]],["real","Tồn thực tế đếm được","number","","",1]],
     done:function(v){return "Đã ghi kiểm kho "+v.prod+": thực tế "+v.real;}},

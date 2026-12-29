@@ -1056,8 +1056,8 @@
       save:"Lưu phiếu kiểm",total:"Số sản phẩm đang kiểm",
       qtyLabel:"Số lượng đếm thực tế",src:"warehouse"}
   };
-  var EXPORT_PURPOSES=["Theo nhu cầu hôm nay","Sang chế biến",
-    "Hủy hỏng","Khác"];
+  var EXPORT_PURPOSES=["Sang chế biến","Xuất bán",
+    "Hủy hàng hỏng","Chuyển kho"];
   function slipLineHTML(kind,idx,line){
     line=line||{};
     var cfg=SLIP_CFG[kind];
@@ -1201,10 +1201,13 @@
           +"</option>";}).join("")
       +"</select></div>";
     if(kind==="xuat"){
-      var purpose=pre.exportType||pre.purpose
-        ||EXPORT_PURPOSES[0];
-      head+='<div class="field"><label>Mục đích xuất</label>'
-        +'<select id="vt450Purpose">'
+      var purpose=EXPORT_PURPOSES.indexOf(
+        pre.exportType||pre.purpose)>=0
+        ?(pre.exportType||pre.purpose):"";
+      head+='<div class="field"><label>Mục đích xuất *</label>'
+        +'<select id="vt450Purpose" required>'
+        +'<option value=""'+(purpose?"":" selected")
+        +'>Chọn mục đích xuất</option>'
         +EXPORT_PURPOSES.map(function(p){
           return '<option value="'+escHtml(p)+'"'
             +(p===purpose?" selected":"")+">"+escHtml(p)
@@ -1282,6 +1285,13 @@
       }
     }
     if(kind==="xuat"){
+      var purposeCheck=document.getElementById("vt450Purpose");
+      if(!purposeCheck||EXPORT_PURPOSES.indexOf(
+          purposeCheck.value)<0){
+        toastErr("Phiếu xuất bắt buộc chọn mục đích xuất.");
+        if(purposeCheck)purposeCheck.focus();
+        return;
+      }
       var over=checkExportStock(lines,warehouse);
       if(over){ toastErr(over); return; }
     }

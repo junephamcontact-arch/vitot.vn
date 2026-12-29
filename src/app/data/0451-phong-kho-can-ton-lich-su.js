@@ -1026,7 +1026,7 @@
       lines:lines,status:slipStatus(s),photos:photos,
       warehouse:s.warehouse||"",note:s.note||"",
       posConfirm:s.posConfirm||null,
-      extra:s.exportType||s.supplier||s.recipient||"",raw:s};
+      extra:s.type==="out"?(s.exportType||""):(s.supplier||s.recipient||""),raw:s};
   }
   function mapWeighHist(r){
     var lines=(r.lines||[]).map(function(l){
@@ -1201,7 +1201,9 @@
     var summary=histCardSummary(x);
     var pc=x.posConfirm||{};
     var meta=[["Kho",x.warehouse],["Người tạo",x.by],
-      ["Thời gian",x.time],["Nguồn",x.extra]]
+      ["Thời gian",x.time],
+      x.kind==="out"?["Mục đích",x.extra||"Chưa ghi mục đích"]
+        :["Nguồn",x.extra]]
       .filter(function(r){return r[1];});
     if(x.kind==="in"){
       if(pc.confirmed&&pc.posSlipId){
@@ -1216,7 +1218,7 @@
     }
     return '<article class="vt452-hist-card vt-slip-list-card"'
       +' data-cat="'+escHtml(x.kind)+'" data-search="'
-      +escHtml([x.code,name,x.by,x.warehouse,x.time].join(" "))
+      +escHtml([x.code,name,x.by,x.warehouse,x.time,x.extra].join(" "))
       +'"><div class="vt-slip-card-head">'
       +'<div class="vt-slip-card-id"><span>'
       +escHtml(TYPE_LABEL[x.kind]||x.kind)+'</span><b>'
@@ -1439,8 +1441,11 @@
       +escHtml(x.status[0])+'</b></div>'
       +(x.warehouse?'<div class="d-row"><span>Kho</span><b>'
         +escHtml(x.warehouse)+'</b></div>':"")
-      +(x.extra?'<div class="d-row"><span>Thông tin</span><b>'
-        +escHtml(x.extra)+'</b></div>':"")
+      +(x.kind==="out"
+        ?'<div class="d-row"><span>Mục đích</span><b>'
+          +escHtml(x.extra||"Chưa ghi mục đích")+'</b></div>'
+        :(x.extra?'<div class="d-row"><span>Thông tin</span><b>'
+          +escHtml(x.extra)+'</b></div>':""))
       +(x.kind==="in"?(function(){
           var pc=x.posConfirm||{};
           if(pc.confirmed&&pc.posSlipId)

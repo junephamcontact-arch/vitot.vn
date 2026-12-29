@@ -1558,13 +1558,18 @@
               toast("err","Ảnh chưa lưu được · bấm Thử lại rồi lưu lại");});
             return "stop";
           }
+          if(!isIn&&["Sang chế biến","Xuất bán","Hủy hàng hỏng",
+              "Chuyển kho"].indexOf(String(v.why||"").trim())<0){
+            toast("err","Phiếu xuất bắt buộc chọn mục đích xuất");
+            return "stop";
+          }
           var photos=(photoState&&photoState.fileId)
             ?[{fileId:photoState.fileId,url:photoState.photoUrl||photoState.url}]:[];
           api("/api/legacy/kho/slips",{type:isIn?"in":"out",
             warehouse:state.khoDefaultWarehouse||"Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân",
             supplier:isIn?(v.supplier||"Chưa ghi nhà cung cấp"):"",
             expectedDate:isIn?(v.expect||""):"",
-            exportType:isIn?"":(v.why||"Theo nhu cầu hôm nay"),
+            exportType:isIn?"":String(v.why||"").trim(),
             recipient:isIn?"":(v.recipient||""),
             note:v.note||"",photos:photos,
             clientRequestId:"vt"+Date.now()+Math.floor(Math.random()*1e6),
@@ -1623,6 +1628,14 @@
       var bad=lines.filter(function(l){
         return (l.qty<=0&&l.kg<=0)||(l.kg>0&&l.bi>l.kg);})[0];
       if(bad){toast("err","Dòng "+bad.prod+" chưa đúng số lượng/kg/bì");return;}
+      var purposeEl=document.getElementById("f_why");
+      if(!isIn&&["Sang chế biến","Xuất bán","Hủy hàng hỏng",
+          "Chuyển kho"].indexOf(
+            String((purposeEl||{}).value||"").trim())<0){
+        toast("err","Phiếu xuất bắt buộc chọn mục đích xuất");
+        if(purposeEl)purposeEl.focus();
+        return;
+      }
       var supplierEl=document.getElementById("khoSupplier");
       if(isIn&&supplierEl&&!supplierEl.value.trim()){
         toast("err","Phiếu nhập phải có nhà cung cấp");supplierEl.focus();return;
@@ -1656,8 +1669,8 @@
         warehouse:(document.getElementById("khoWarehouse")||{}).value
           ||"Hà Nội - 263 Hoàng Văn Thái, Thanh Xuân",
         supplier:isIn&&supplierEl?supplierEl.value.trim():"",
-        exportType:isIn?"":((document.getElementById("f_why")||{}).value
-          ||"Theo nhu cầu hôm nay"),
+        exportType:isIn?"":String(
+          (document.getElementById("f_why")||{}).value||"").trim(),
         recipient:"",photos:photos,
         clientRequestId:"vt"+Date.now()+Math.floor(Math.random()*1e6),
         lines:lines.map(function(l){

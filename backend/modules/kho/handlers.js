@@ -1276,6 +1276,8 @@ async function khoApiKhoSlipsGetHandler(deps, ctx) {
     return send(res, 200, { slips: out, total, page, size: sizeOut, totalPages, totals, acctMeta }, { etag: true });
   }
 
+const KHO_EXPORT_PURPOSES = Object.freeze(['Sang chế biến', 'Xuất bán', 'Hủy hàng hỏng', 'Chuyển kho']);
+
 async function khoApiKhoSlipsPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
   const { DRY_RUN, KHO_DEFAULT_STAGES, KHO_DEFAULT_WAREHOUSE, KHO_TABS, WRITABLE, addKhoUnit, apiValuesGet, apiValuesUpdate, appendKhoRows, audit, buildCanon, cleanInboundLines, computeLedger, connIds, ensureRequiredKhoUnits, entryKeyOf, findConvStandard, https, isAdmin, khoAvailability, khoHeldQtyMap, khoInboundInFlight, khoPgActive, khoPosCatalogBlock, khoWriteGuardError, ledgerBalanceOf, loadKho, needAct, normProdName, normUnit, normUnitKey, nowFull, parseSlipPhotos, posSyncCheckInboundSlip, procKeyOf, procWipState, processKhoReconDeduction, readBody, requireWritable, resolveSkuForLine, round3, send, slipCode, slipCodeNextFree, slipPhotoCell, stampSheetCache, state } = deps;
@@ -1367,6 +1369,13 @@ async function khoApiKhoSlipsPostHandler(deps, ctx) {
         rows.push([code, wh, String(b.supplier || '').trim(), dt, expectedDate, l.name, l.sampleCode, l.qty, l.unit, user.name, l.note || '', photoCell, resolveSkuForLine(l.sampleCode, l.name) || l.sku, grossKg || '', tareKg || '', l.unitPrice || '', l.total || '', ext]);
       }
     } else if (type === 'out') {
+      /* June 29/12/2026: mục đích xuất bắt buộc, chỉ danh mục cố định,
+         không Khác/tự nhập để quản lí/Kế toán đối soát thống nhất. */
+      const exportPurpose = String(b.exportType || b.purpose || '').trim();
+      if (!KHO_EXPORT_PURPOSES.includes(exportPurpose)) {
+        return send(res, 400, { error: 'Phiếu xuất bắt buộc chọn mục đích trong danh mục: ' + KHO_EXPORT_PURPOSES.join(', ') + '.' });
+      }
+      b.exportType = exportPurpose;
       /* CHẶN CỨNG VƯỢT TỒN cho phiếu Xuất (v1.291126.47 — đặc tả mục 3.6):
          cùng cơ chế với phiếu Chế biến — tổng SL xuất của từng sản phẩm
          (gộp dòng trùng) không vượt TỒN THỰC TẾ tại kho đã chọn. Phiếu xuất
