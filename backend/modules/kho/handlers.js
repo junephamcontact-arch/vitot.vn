@@ -1262,6 +1262,37 @@ async function khoApiKhoSlipsGetHandler(deps, ctx) {
        client vẫn lọc tới .36, nay lọc trên toàn tập trước phân trang
        nên số trang/tổng không lệch khi bật chip. */
     if (url.searchParams.get('posUnconfirmed') === '1') slips = slips.filter(s => s.type === 'in' && !s.voidAll && !(s.posConfirm && s.posConfirm.confirmed));
+    /* v5.291226.58 Kế toán lọc phiếu phía server: trạng thái POS/kiểm,
+       kho và tìm mã/sản phẩm/người tạo/ID POS trước phân trang 20. */
+    const acctStatus = String(url.searchParams.get('acctStatus') || '');
+    if (['pending','confirmed','returned'].includes(acctStatus)) {
+      slips = slips.filter(s => {
+        if (s.voidAll || s.cancelled) return false;
+        if (s.type === 'in') {
+          const pc = s.posConfirm || {};
+          if (acctStatus === 'confirmed') return !!(pc.confirmed && pc.posSlipId);
+          if (acctStatus === 'returned') return !!(pc.returned || pc.status === 'returned_to_warehouse');
+          return !(pc.confirmed && pc.posSlipId) && !(pc.returned || pc.status === 'returned_to_warehouse');
+        }
+        if (s.type === 'check') {
+          const v = String(s.checkStatus || s.approvalStatus || '').toLowerCase();
+          if (acctStatus === 'confirmed') return v === 'approved';
+          if (acctStatus === 'returned') return v === 'rejected';
+          return v !== 'approved' && v !== 'rejected';
+        }
+        return false;
+      });
+    }
+    const acctWarehouse = String(url.searchParams.get('warehouse') || '').trim();
+    if (acctWarehouse) slips = slips.filter(s => String(s.warehouse || '') === acctWarehouse);
+    const acctQ = String(url.searchParams.get('q') || '').trim().toLowerCase();
+    if (acctQ) slips = slips.filter(s => {
+      const pc = s.posConfirm || {};
+      const hay = [s.code, s.creatorName, s.by, s.warehouse, pc.posSlipId,
+        ...(s.lines || []).flatMap(l => [l.name, l.prod, l.finishedName, l.productName, l.sampleCode, l.code, l.sku])]
+        .filter(Boolean).join(' ').toLowerCase();
+      return hay.includes(acctQ);
+    });
     const total = slips.length;
     /* .37 (Đ5): ?summary=1 — chỉ Admin (5 màn Số liệu): trả các tổng
        đã gộp theo đúng công thức client .36 (khoSlipsSummary), client
@@ -1322,7 +1353,18 @@ async function khoApiKhoSlipsGetHandler(deps, ctx) {
       }
       return c;
     });
-    return send(res, 200, { slips: out, total, page, size: sizeOut, totalPages, totals }, { etag: true });
+    const acctToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const acctMeta = {
+      pendingPos: state.khoSlips.filter(s => s.type === 'in' && !s.voidAll && !s.cancelled && !(s.posConfirm && s.posConfirm.confirmed && s.posConfirm.posSlipId) && !(s.posConfirm && (s.posConfirm.returned || s.posConfirm.status === 'returned_to_warehouse'))).length,
+      checkPending: state.khoSlips.filter(s => s.type === 'check' && !s.voidAll && !s.cancelled && !['approved','rejected'].includes(String(s.checkStatus || s.approvalStatus || '').toLowerCase())).length,
+      today: {
+        in: state.khoSlips.filter(s => s.dateKey === acctToday && s.type === 'in').length,
+        out: state.khoSlips.filter(s => s.dateKey === acctToday && s.type === 'out').length,
+        process: state.khoSlips.filter(s => s.dateKey === acctToday && s.type === 'process').length
+      },
+      warehouses: [...new Set(state.khoSlips.map(s => String(s.warehouse || '').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'vi'))
+    };
+    return send(res, 200, { slips: out, total, page, size: sizeOut, totalPages, totals, acctMeta }, { etag: true });
   }
 
 async function khoApiKhoSlipsPostHandler(deps, ctx) {

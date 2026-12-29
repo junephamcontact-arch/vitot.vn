@@ -8,8 +8,8 @@
 (function(){
   if(window.__vt479KtKho) return;
   window.__vt479KtKho=true;
-  var cache={at:0,loading:null,slips:null,pending:null,checks:null,inv:null,error:""};
-  var ui={tab:"all",q:""};
+  var cache={at:0,loading:null,slips:null,total:0,meta:null,inv:null,error:""};
+  var ui={status:"pending",type:"all",period:"all",from:"",to:"",q:"",warehouse:"",shown:20};
   function me(){return window.VITOT_AUTH_USER||{};}
   function authed(){return document.body.classList.contains("authed")&&typeof window.vitotApiFetch==="function";}
   function api(p,b){return window.vitotApiFetch(p,b);}
@@ -31,27 +31,57 @@
       return rows;});}
     return next();
   }
-  function load(force){
+  function shiftKey(days){var p=todayKey().split("-").map(Number);
+    var d=new Date(Date.UTC(p[0],p[1]-1,p[2]+days));
+    return d.toISOString().slice(0,10);}
+  function periodRange(){
+    var t=todayKey();
+    if(ui.period==="today")return [t,t];
+    if(ui.period==="yesterday"){var y=shiftKey(-1);return [y,y];}
+    if(ui.period==="7d")return [shiftKey(-6),t];
+    if(ui.period==="month")return [t.slice(0,8)+"01",t];
+    if(ui.period==="custom")return [ui.from||"",ui.to||""];
+    return ["",""];
+  }
+  function listUrl(page,size){
+    var r=periodRange(),q=[];
+    if(ui.type!=="all")q.push("type="+encodeURIComponent(ui.type));
+    if(ui.status!=="all")q.push("acctStatus="+encodeURIComponent(ui.status));
+    if(r[0])q.push("from="+encodeURIComponent(r[0]));
+    if(r[1])q.push("to="+encodeURIComponent(r[1]));
+    if(ui.q.trim())q.push("q="+encodeURIComponent(ui.q.trim()));
+    if(ui.warehouse)q.push("warehouse="+encodeURIComponent(ui.warehouse));
+    q.push("page="+page,"size="+size);
+    return "/api/legacy/kho/slips?"+q.join("&");
+  }
+  function loadList(keepShown){
+    var want=keepShown?Math.max(20,ui.shown):20,pages=Math.ceil(want/20),rows=[],meta=null,total=0;
+    function next(page){
+      return api(listUrl(page,20)).then(function(j){
+        rows=rows.concat(slipsOf(j));meta=j.acctMeta||meta;total=Number(j.total)||0;
+        if(page<pages&&rows.length<total)return next(page+1);
+        return {rows:rows,meta:meta,total:total};
+      });
+    }
+    return next(1);
+  }
+  function load(force,keepShown){
     if(!authed())return Promise.resolve();
     if(cache.loading)return cache.loading;
     if(cache.slips&&!force&&Date.now()-cache.at<20000)return Promise.resolve();
-    cache.loading=Promise.all([
-      api("/api/legacy/kho/slips?page=1&size=100"),
-      api("/api/legacy/kho/slips?type=in&posUnconfirmed=1&page=1&size=100"),
-      api("/api/legacy/kho/slips?type=check&page=1&size=100"),
-      loadInv()
-    ]).then(function(r){
-      cache.slips=slipsOf(r[0]);cache.pending=slipsOf(r[1]);cache.checks=slipsOf(r[2]);cache.inv=r[3]||[];
+    cache.loading=Promise.all([loadList(keepShown),loadInv()]).then(function(r){
+      cache.slips=r[0].rows;cache.total=r[0].total;cache.meta=r[0].meta;cache.inv=r[1]||[];
       cache.at=Date.now();cache.error="";
     }).catch(function(e){cache.error=(e&&e.message)||"Chưa tải được dữ liệu Kho";})
     .then(function(){cache.loading=null;if(onScreen()&&!document.querySelector(".modal.open,#modal.open,.scrim.on"))rerender();});
     return cache.loading;
   }
+  function reloadKeeping(){cache.at=0;return load(true,true);}
   var origReload=window.vitotReloadKhoStandard;
   window.vitotReloadKhoStandard=function(){
     var jobs=[];
     if(typeof origReload==="function")jobs.push(Promise.resolve(origReload()));
-    if(onScreen()){cache.at=0;jobs.push(load(true));}
+    if(onScreen()){cache.at=0;jobs.push(load(true,true));}
     else cache.at=0;
     return Promise.all(jobs);
   };
@@ -92,7 +122,7 @@
       +escHtml(s.code)+'">Chi tiết</button>'+(actions||"")+'</div></article>';
   }
   function findSlip(code){
-    return (cache.pending||[]).concat(cache.checks||[],cache.slips||[]).filter(function(s){return s.code===code;})[0];
+    return (cache.slips||[]).filter(function(s){return s.code===code;})[0];
   }
   function detail(code){
     var s=findSlip(code);if(!s){toast("err","Chưa tải được phiếu "+code);return;}
@@ -135,7 +165,7 @@
         if(confirm)payload.posSlipId=String(v.posSlipId||"").trim();else payload.reason=String(v.reason||"").trim();
         api("/api/legacy/kho/slips/pos-confirm",payload).then(function(j){
           closeModal();toast("ok",confirm?"Đã đẩy POS · ID phiếu "+(j.posSlipId||payload.posSlipId):"Đã trả Kho sửa phiếu "+code);
-          cache.at=0;return load(true);
+          cache.at=0;return load(true,true);
         }).catch(function(e){toast("err",(e&&e.message)||"Chưa xác nhận được, đã báo Admin");});
       });
   }
@@ -143,7 +173,7 @@
     function send(reason){
       api("/api/legacy/kho/slips/kiem-approve",{code:code,id:code,approve:approve,
         action:approve?"approve":"reject",decision:approve?"approved":"rejected",reason:reason||""})
-      .then(function(){toast("ok",approve?"Đã duyệt phiếu kiểm "+code:"Đã từ chối phiếu kiểm "+code);cache.at=0;return load(true);})
+      .then(function(){toast("ok",approve?"Đã duyệt phiếu kiểm "+code:"Đã từ chối phiếu kiểm "+code);cache.at=0;return load(true,true);})
       .catch(function(e){toast("err",(e&&e.message)||"Chưa duyệt được phiếu kiểm");});
     }
     if(approve){openConfirm("Duyệt phiếu kiểm","Duyệt phiếu kiểm "+code+"? Tồn sẽ điều chỉnh theo số đếm thực tế.",function(){send("");});return;}
@@ -153,75 +183,93 @@
       closeModal();send(String(v.reason||"").trim());
     });
   }
+  function resetAndLoad(){ui.shown=20;cache.at=0;load(true,false);}
   document.addEventListener("click",function(e){
-    var el=e.target.closest?e.target.closest("[data-vt479-detail],[data-vt479-confirm],[data-vt479-return],[data-vt479-check-ok],[data-vt479-check-no],[data-vt479-tab],[data-vt479-reload]"):null;
-    if(!el)return;
+    var el=e.target.closest?e.target.closest("[data-vt479-detail],[data-vt479-confirm],[data-vt479-return],[data-vt479-check-ok],[data-vt479-check-no],[data-vt479-reload],[data-vt479-more],[data-vt479-kpi],[data-vt479-clear]"):null;
+    if(!el||!onScreen())return;
     if(el.hasAttribute("data-vt479-detail"))detail(el.getAttribute("data-vt479-detail"));
     else if(el.hasAttribute("data-vt479-confirm"))posAction(el.getAttribute("data-vt479-confirm"),"confirm");
     else if(el.hasAttribute("data-vt479-return"))posAction(el.getAttribute("data-vt479-return"),"return");
     else if(el.hasAttribute("data-vt479-check-ok"))checkAction(el.getAttribute("data-vt479-check-ok"),true);
     else if(el.hasAttribute("data-vt479-check-no"))checkAction(el.getAttribute("data-vt479-check-no"),false);
-    else if(el.hasAttribute("data-vt479-tab")){ui.tab=el.getAttribute("data-vt479-tab");rerender();}
-    else if(el.hasAttribute("data-vt479-reload")){cache.at=0;load(true);}
+    else if(el.hasAttribute("data-vt479-reload"))reloadKeeping();
+    else if(el.hasAttribute("data-vt479-more")){ui.shown+=20;reloadKeeping();}
+    else if(el.hasAttribute("data-vt479-clear")){ui={status:"pending",type:"all",period:"all",from:"",to:"",q:"",warehouse:"",shown:20};resetAndLoad();}
+    else if(el.hasAttribute("data-vt479-kpi")){
+      var k=el.getAttribute("data-vt479-kpi");
+      if(k==="pending"){ui.status="pending";ui.type="in";ui.period="all";}
+      else if(k==="check"){ui.status="pending";ui.type="check";ui.period="all";}
+      else {ui.status="all";ui.type=k;ui.period="today";}
+      resetAndLoad();
+    }
   });
   document.addEventListener("change",function(e){
-    if(e.target&&e.target.hasAttribute&&e.target.hasAttribute("data-vt479-q")){ui.q=e.target.value||"";rerender();}
+    if(!onScreen()||!e.target||!e.target.hasAttribute)return;
+    var a=e.target.getAttribute("data-vt479-filter");if(!a)return;
+    ui[a]=e.target.value||"";resetAndLoad();
   });
+  var qTimer=null;
+  document.addEventListener("input",function(e){
+    if(!onScreen()||!e.target||!e.target.hasAttribute||!e.target.hasAttribute("data-vt479-q"))return;
+    ui.q=e.target.value||"";clearTimeout(qTimer);
+    qTimer=setTimeout(function(){ui.shown=20;cache.at=0;load(true,false);},350);
+  });
+  function actionsFor(s){
+    if(s.type==="in"&&statusOf(s)[0]==="Chờ Kế toán xác nhận"&&canConfirm())
+      return '<button type="button" class="btn primary sm" data-vt479-confirm="'+escHtml(s.code)+'">Điền ID phiếu POS</button>'
+        +'<button type="button" class="btn danger sm" data-vt479-return="'+escHtml(s.code)+'">Trả Kho sửa</button>';
+    if(s.type==="check"&&statusOf(s)[0]==="Chờ duyệt kiểm"&&canApproveCheck())
+      return '<button type="button" class="btn primary sm" data-vt479-check-ok="'+escHtml(s.code)+'">Duyệt kiểm</button>'
+        +'<button type="button" class="btn gray sm" data-vt479-check-no="'+escHtml(s.code)+'">Từ chối</button>';
+    return "";
+  }
+  function opt(v,label,cur){return '<option value="'+v+'"'+(cur===v?" selected":"")+'>'+label+'</option>';}
   CUSTOM.ktKhoControl=function(){
-    if(authed()&&(!cache.slips||Date.now()-cache.at>=20000)&&!cache.loading)load(false);
-    var head='<div class="panel"><div class="panel-head"><span class="chip green">'+ic("box")+'</span><h3>Kiểm soát kho · '
-      +todayLabel()+'</h3><button type="button" class="btn gray sm" data-vt479-reload>Làm mới</button></div>';
+    if(authed()&&(!cache.slips||Date.now()-cache.at>=20000)&&!cache.loading)load(false,true);
+    var head='<div class="panel vt479-panel"><div class="panel-head vt479-head"><span class="chip green">'+ic("box")+'</span><div class="vt479-title"><h3>Kiểm soát kho</h3><span>'+todayLabel()+' · Một nguồn Neon Kho</span></div><button type="button" class="btn gray sm" data-vt479-reload>Làm mới</button></div>';
     if(!cache.slips)return head+'<div class="empty">Đang tải phiếu và tồn Kho…</div></div>';
     if(cache.error&&!cache.slips.length)return head+'<div class="empty"><b>Chưa tải được dữ liệu Kho</b><p>'+escHtml(cache.error)+'</p></div></div>';
-    var tk=todayKey();
-    var today=(cache.slips||[]).filter(function(s){return s.dateKey===tk;});
-    var counts={in:0,out:0,process:0,check:0};
-    today.forEach(function(s){if(counts[s.type]!=null)counts[s.type]++;});
-    var pending=(cache.pending||[]).filter(function(s){var pc=s.posConfirm||{};
-      return !s.voidAll&&!(pc.confirmed&&pc.posSlipId)&&!(pc.returned||pc.status==="returned_to_warehouse");});
-    var checkPending=(cache.checks||[]).filter(function(s){return statusOf(s)[0]==="Chờ duyệt kiểm"&&!s.voidAll;});
+    var meta=cache.meta||{pendingPos:0,checkPending:0,today:{in:0,out:0,process:0},warehouses:[]};
     var inv=cache.inv||[];
     var mismatch=inv.filter(function(r){return r.mismatch===true;}).length;
     var pendingPosQty=inv.filter(function(r){return num(r.pendingPosIn)>0;}).length;
-    var h=head+'<div class="vt452-hist-sum">'
-      +[[pending.length,"Chờ Kế toán xác nhận POS"],[checkPending.length,"Phiếu kiểm chờ duyệt"],
-        [counts.in,"Nhập hôm nay"],[counts.out,"Xuất hôm nay"],[counts.process,"Chế biến hôm nay"],
-        [inv.length,"Mặt hàng tồn Kho"]].map(function(x){
-          return '<div class="vt452-sum-cell"><b>'+x[0]+'</b><span>'+x[1]+'</span></div>';}).join("")
-      +'</div><p class="report-note">Một nguồn Neon Kho · lệch tồn POS '+mismatch
-      +' mặt hàng · chưa đẩy POS '+pendingPosQty+' mặt hàng</p></div>';
-    h+='<div class="panel"><div class="panel-head"><h3>Phiếu nhập chờ Kế toán xác nhận POS</h3>'
-      +(pending.length?'<span class="vt452-queue-count">'+pending.length+'</span>':"")+'</div>'
-      +(pending.length?'<div class="vt452-slip-list">'+pending.map(function(s){
-          return card(s,canConfirm()?'<button type="button" class="btn primary sm" data-vt479-confirm="'+escHtml(s.code)+'">Điền ID phiếu POS</button>'
-            +'<button type="button" class="btn danger sm" data-vt479-return="'+escHtml(s.code)+'">Trả Kho sửa</button>':"");
-        }).join("")+'</div>':'<div class="empty">Không có phiếu nhập chờ Kế toán xác nhận.</div>')+'</div>';
-    h+='<div class="panel"><div class="panel-head"><h3>Phiếu kiểm chờ duyệt</h3>'
-      +(checkPending.length?'<span class="vt452-queue-count">'+checkPending.length+'</span>':"")+'</div>'
-      +(checkPending.length?'<div class="vt452-slip-list">'+checkPending.map(function(s){
-          return card(s,canApproveCheck()?'<button type="button" class="btn primary sm" data-vt479-check-ok="'+escHtml(s.code)+'">Duyệt kiểm</button>'
-            +'<button type="button" class="btn gray sm" data-vt479-check-no="'+escHtml(s.code)+'">Từ chối</button>':"");
-        }).join("")+'</div>':'<div class="empty">Không có phiếu kiểm chờ duyệt.</div>')+'</div>';
-    var tabs=[["all","Tất cả"],["in","Nhập"],["out","Xuất"],["process","Chế biến"],["check","Kiểm"]];
+    var kpis=[
+      [meta.pendingPos,"Chờ xác nhận POS","pending","amber"],
+      [meta.checkPending,"Phiếu kiểm chờ duyệt","check","blue"],
+      [meta.today.in,"Nhập hôm nay","in","green"],
+      [meta.today.out,"Xuất hôm nay","out","violet"],
+      [meta.today.process,"Chế biến hôm nay","process","teal"]];
+    var h=head+'<div class="vt479-kpis" aria-label="Số chính kiểm soát kho">'
+      +kpis.map(function(x){return '<button type="button" class="vt479-kpi '+x[3]+'" data-vt479-kpi="'+x[2]+'"><b>'+x[0]+'</b><span>'+x[1]+'</span></button>';}).join("")
+      +'</div><div class="vt479-stockline"><span><b>'+inv.length+'</b> mặt hàng tồn Kho</span><span>Lệch tồn POS <b>'+mismatch+'</b></span><span>Chưa đẩy POS <b>'+pendingPosQty+'</b> mặt hàng</span></div></div>';
+    var shown=cache.slips||[];
+    h+='<div class="panel vt479-panel"><div class="panel-head vt479-list-head"><div class="vt479-title"><h3>Danh sách phiếu Kho</h3><span>Hiển thị '+shown.length+' / '+cache.total+' phiếu phù hợp</span></div><span class="vt479-count">'+cache.total+'</span></div>'
+      +'<div class="vt479-filters">'
+      +'<label><span>Trạng thái</span><select data-vt479-filter="status">'
+      +opt("pending","Chờ xác nhận",ui.status)+opt("confirmed","Đã đẩy POS / Đã duyệt",ui.status)
+      +opt("returned","Kho cần sửa / Từ chối",ui.status)+opt("all","Tất cả trạng thái",ui.status)+'</select></label>'
+      +'<label><span>Loại phiếu</span><select data-vt479-filter="type">'
+      +opt("all","Tất cả loại",ui.type)+opt("in","Nhập",ui.type)+opt("out","Xuất",ui.type)
+      +opt("process","Chế biến",ui.type)+opt("check","Kiểm",ui.type)+'</select></label>'
+      +'<label><span>Kỳ</span><select data-vt479-filter="period">'
+      +opt("all","Tất cả kỳ",ui.period)+opt("today","Hôm nay",ui.period)+opt("yesterday","Hôm qua",ui.period)
+      +opt("7d","7 ngày",ui.period)+opt("month","Tháng này",ui.period)+opt("custom","Tùy chọn",ui.period)+'</select></label>'
+      +'<label><span>Kho</span><select data-vt479-filter="warehouse">'+opt("","Tất cả kho",ui.warehouse)
+      +(meta.warehouses||[]).map(function(w){return opt(escHtml(w),escHtml(w),ui.warehouse);}).join("")+'</select></label>'
+      +'<label class="vt479-search"><span>Tìm kiếm</span><input type="search" data-vt479-q value="'+escHtml(ui.q)+'" placeholder="Mã phiếu, sản phẩm, người tạo, ID POS…"></label>'
+      +(ui.period==="custom"?'<label><span>Từ ngày</span><input type="date" data-vt479-filter="from" value="'+escHtml(ui.from)+'"></label><label><span>Đến ngày</span><input type="date" data-vt479-filter="to" value="'+escHtml(ui.to)+'"></label>':"")
+      +'<button type="button" class="btn gray sm vt479-clear" data-vt479-clear>Đặt lại lọc</button></div>'
+      +(shown.length?'<div class="vt452-slip-list">'+shown.map(function(s){return card(s,actionsFor(s));}).join("")+'</div>'
+        :'<div class="empty">Không có phiếu phù hợp bộ lọc.</div>')
+      +(shown.length<cache.total?'<div class="vt479-more"><button type="button" class="btn primary sm" data-vt479-more>Tải thêm 20 phiếu</button><span>Còn '+(cache.total-shown.length)+' phiếu</span></div>':"")
+      +'</div>';
     var q=ui.q.toLowerCase();
-    var shown=(cache.slips||[]).filter(function(s){
-      if(ui.tab!=="all"&&s.type!==ui.tab)return false;
-      if(!q)return true;
-      return (s.code+" "+(s.creatorName||"")+" "+(s.lines||[]).map(lineName).join(" ")).toLowerCase().indexOf(q)>=0;
-    }).slice(0,100);
-    h+='<div class="panel"><div class="panel-head"><h3>Phiếu Kho gần nhất</h3></div>'
-      +'<div class="vt-weigh-filter"><div class="vt-weigh-tabs" role="tablist">'
-      +tabs.map(function(t){return '<button type="button" role="tab" aria-selected="'+(ui.tab===t[0])
-        +'" class="vt-weigh-tab'+(ui.tab===t[0]?" on":"")+'" data-vt479-tab="'+t[0]+'">'+t[1]+'</button>';}).join("")
-      +'</div><div class="vt-weigh-tools"><label class="vt-weigh-search">'+ic("search","sm")
-      +'<input type="search" data-vt479-q value="'+escHtml(ui.q)+'" placeholder="Tìm mã phiếu, người tạo, sản phẩm…" aria-label="Tìm phiếu Kho"></label></div></div>'
-      +(shown.length?'<div class="vt452-slip-list">'+shown.map(function(s){return card(s,"");}).join("")+'</div>'
-        :'<div class="empty">Không có phiếu phù hợp.</div>')+'</div>';
     var invShown=inv.filter(function(r){
+      if(ui.warehouse&&r.warehouse!==ui.warehouse)return false;
       if(!q)return true;
       return (r.name+" "+(r.sampleCode||r.code||"")+" "+(r.warehouse||"")).toLowerCase().indexOf(q)>=0;
     }).slice(0,200);
-    h+='<div class="panel"><div class="panel-head"><span class="chip green">'+ic("chart")+'</span><h3>Tồn kho theo mặt hàng · '
+    h+='<div class="panel vt479-panel"><div class="panel-head"><span class="chip green">'+ic("chart")+'</span><h3>Tồn kho theo mặt hàng · '
       +todayLabel()+'</h3>'+pill(inv.length+" mặt hàng","grey")+'</div>'
       +(invShown.length?'<div class="dt-wrap"><table class="dt-table"><thead><tr><th>Mặt hàng</th><th>Tồn thực tế Kho</th><th>Chưa đẩy POS</th><th>Tồn POS</th><th>Chênh lệch</th><th>Trạng thái</th></tr></thead><tbody>'
         +invShown.map(function(r){
@@ -236,7 +284,7 @@
             +'<td data-label="Chênh lệch">'+(diff?fmt(diff)+" "+escHtml(r.unit||""):"—")+'</td>'
             +'<td data-label="Trạng thái">'+pill(st[0],st[1])+'</td></tr>';
         }).join("")+'</tbody></table></div>'
-        :'<div class="empty">Chưa có dữ liệu tồn Kho.</div>')+'</div>';
+        :'<div class="empty">Chưa có dữ liệu tồn Kho phù hợp.</div>')+'</div>';
     return h;
   };
 })();
