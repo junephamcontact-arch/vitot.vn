@@ -447,14 +447,23 @@
   }
   function weighStatus466(t){
     var sts=(t.lines||[]).map(function(l){return l.st||l.status;});
+    var bought=sts.filter(function(x){
+      return x==="ordered"||x==="da-dat";}).length;
+    var progress=bought>0
+      ?"Đã mua "+bought+"/"+sts.length
+        +(bought<sts.length
+          ?" · còn "+(sts.length-bought)+" dòng":""):"";
     if(sts.length&&sts.every(function(x){
-      return x==="cancelled"||x==="huy";})) return "Hủy";
-    if(sts.some(function(x){return x==="cho"||x==="waiting";}))
-      return "Chờ cân";
-    if(sts.some(function(x){return x==="ordered";}))
-      return "Đã mua";
-    if(sts.some(function(x){return x==="out";}))
-      return "Hết hàng";
+      return x==="cancelled"||x==="huy"||x==="huy-lay";}))
+      return "Hủy";
+    if(sts.some(function(x){
+      return x==="cho"||x==="waiting"||x==="het"||x==="out"
+        ||x==="da-dat-hang"||x==="backordered";}))
+      return bought>0?"Chờ cân · "+progress:"Chờ cân";
+    if(sts.some(function(x){
+      return x==="da-can"||x==="cho-xac-nhan"||x==="weighed";}))
+      return bought>0?"Chờ xác nhận · "+progress:"Chờ xác nhận";
+    if(bought>0) return progress;
     return "Chờ xác nhận";
   }
   function homeSlipRows466(kind){

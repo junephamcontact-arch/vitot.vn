@@ -909,12 +909,26 @@ weighLineStatus=function(l){
 updateWeighStatus=function(t){
   var sts=t.lines.map(function(l){return l.st;});
   var active=sts.filter(function(s){return s!=="huy-lay";});
+  /* June 29/12/2026: nhãn tiến độ mua x/y — khách lấy 1 phần
+     hiện "Đã mua 1/3 · còn 2 dòng"; còn dòng chờ vẫn ưu tiên
+     Chờ cân/Chờ xác nhận kèm tiến độ mua. */
+  var bought=sts.filter(function(s){return s==="da-dat";}).length;
+  var total=sts.length;
+  var progress=bought>0
+    ?"Đã mua "+bought+"/"+total
+      +(bought<total?" · còn "+(total-bought)+" dòng":""):"";
+  var openCho=active.some(function(s){
+    return s==="cho"||s==="het"||s==="da-dat-hang";});
+  var openConfirm=active.some(function(s){
+    return s==="da-can"||s==="cho-xac-nhan";});
   if(!active.length) t.status="Hủy";
-  else if(active.every(function(s){return s==="da-can"||s==="da-lay";})) t.status="Đã cân xong";
-  else if(active.indexOf("cho")>=0) t.status="Chờ cân";
-  else if(active.indexOf("het")>=0) t.status="Hết hàng";
-  else if(active.indexOf("da-dat-hang")>=0) t.status="Đã đặt hàng";
-  else if(active.indexOf("da-dat")>=0) t.status="Đã mua";
+  else if(openCho)
+    t.status=bought>0?"Chờ cân · "+progress
+      :active.indexOf("cho")>=0?"Chờ cân"
+      :active.indexOf("het")>=0?"Hết hàng":"Đã đặt hàng";
+  else if(openConfirm)
+    t.status=bought>0?"Chờ xác nhận · "+progress:"Đã cân xong";
+  else if(bought>0) t.status=progress;
   else t.status="Đã cân xong";
   t.prod=!t.lines.length?"":t.lines.length===1?t.lines[0].prod:t.lines[0].prod+" +"+(t.lines.length-1)+" sản phẩm";
   var weighed=t.lines.filter(function(l){return l.kg&&l.st!=="huy-lay";});
@@ -925,8 +939,10 @@ updateWeighStatus=function(t){
   return t;
 };
 function weighTicketTone(t){
-  return t.status==="Đã cân xong"?"green":t.status==="Hết hàng"?"red"
-    :t.status==="Đã đặt hàng"?"blue":t.status==="Đã mua"?"green":(t.status==="Hủy"||t.status==="Đã hủy lấy")?"grey":"amber";
+  var s=String(t.status||"");
+  return s==="Đã cân xong"||s.indexOf("Đã mua")===0?"green"
+    :s==="Hết hàng"?"red":s==="Đã đặt hàng"?"blue"
+    :(s==="Hủy"||s==="Đã hủy lấy")?"grey":"amber";
 }
 function weighTicketClass(t){
   var sts=t.lines.map(function(l){return l.st;});
@@ -934,7 +950,8 @@ function weighTicketClass(t){
   if(sts.every(function(s){return s==="da-lay"||s==="huy-lay";})) return "st-da-lay";
   if(t.status==="Đã cân xong") return "st-da-can";
   if(t.status==="Hết hàng") return "st-het";
-  if(t.status==="Đã đặt hàng"||t.status==="Đã mua") return "st-da-dat";
+  if(t.status==="Đã đặt hàng"
+    ||String(t.status||"").indexOf("Đã mua")===0) return "st-da-dat";
   if(t.status==="Hủy"||t.status==="Đã hủy lấy") return "st-huy-lay";
   return "st-cho";
 }

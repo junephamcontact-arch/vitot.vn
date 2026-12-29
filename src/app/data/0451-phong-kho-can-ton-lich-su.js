@@ -203,6 +203,15 @@
         +actBtn(["Chụp ảnh dự phòng","weigh-backup-photo",t.id+"|"+i,"tinted","camera"],true)
         +actBtn(["Báo hết hàng","weigh-out",t.id+"|"+i,"danger-tinted","alert"],true)+'</div>';
       }
+      /* June 29/12/2026: dòng Đã đặt hàng (backordered) hủy được
+         bởi Sale chủ phiếu hoặc Admin, bắt buộc lý do, không xuất kho. */
+      if(l.st==="da-dat-hang"&&(mine||isAdmin())){
+        return '<div class="weigh-tline-acts">'
+          +'<button type="button" class="btn danger-tinted sm"'
+          +' data-vt451-cancel-buy="'+escHtml(t.id)+"|"+i+'">'
+          +ic("x","sm")+'<span class="btn-label">Hủy đặt hàng</span>'
+          +'</button></div>';
+      }
       if(!mine) return "";
       var acts=[];
       if(l.st==="da-can"||l.st==="cho-xac-nhan"){
@@ -250,7 +259,9 @@
       }
       var hasHet=(t.lines||[]).some(function(l){
         return l.st==="het"||l.st==="da-dat-hang";});
-      var headPill=hasHet?pill("Hết hàng","red")
+      var hasBought=(t.lines||[]).some(function(l){
+        return l.st==="da-dat";});
+      var headPill=hasHet&&!hasBought?pill("Hết hàng","red")
         :pill(t.status,typeof weighTicketTone==="function"
           ?weighTicketTone(t):"grey");
       var lines=(t.lines||[]).map(function(l,i){
@@ -396,22 +407,27 @@
       });
   }
   function cancelBuy(t,l){
-    if(!isOwnerSale(t)){
-      toast("err","Chỉ Sale chủ phiếu mới bấm Hủy được");
+    if(!isOwnerSale(t)&&!isAdmin()){
+      toast("err","Chỉ Sale chủ phiếu hoặc Admin mới bấm Hủy được");
       return;
     }
     if(!l||!l.lineId){
       toast("err","Phiếu chưa có mã dòng cân — tải lại rồi thử lại");
       reloadWeigh();return;
     }
-    openModal("Hủy · "+l.prod+" · phiếu "+t.id,
-      "Đã cân "+l.kg+" kg · hủy xong thẻ chìm xuống tab Hủy, "
-      +"số lượng giữ tạm được nhả lại, Kho nhận thông báo ngay.",
+    openModal((l.st==="da-dat-hang"?"Hủy đặt hàng · ":"Hủy · ")
+      +l.prod+" · phiếu "+t.id,
+      l.st==="da-dat-hang"
+        ?"Dòng đang chờ hàng về · hủy xong không xuất kho, "
+          +"Kho thấy trạng thái Hủy và lý do ngay."
+        :"Đã cân "+l.kg+" kg · hủy xong thẻ chìm xuống tab Hủy, "
+          +"số lượng giữ tạm được nhả lại, Kho nhận thông báo ngay.",
       fieldHTML(["reason","Lý do hủy mua","textarea","",
         "Ví dụ: khách đổi món, không lấy dòng này nữa",1]),
       "Hủy",function(){
         var v=readForm([["reason","Lý do","textarea","","",1]]);
-        if(!v){toast("err","Chưa nhập lý do hủy mua");return;}
+        if(!v||!String(v.reason||"").trim()){
+          toast("err","Chưa nhập lý do hủy");return;}
         var key=t.id+"|"+l.lineId;
         if(buyBusy[key]) return;
         buyBusy[key]=1;
@@ -423,7 +439,9 @@
             if(typeof updateWeighStatus==="function")
               updateWeighStatus(t);
             if(window.__vtWeighFilter)
-              window.__vtWeighFilter.tab="huy";
+              window.__vtWeighFilter.tab=
+                window.vitotWeighTicketTab
+                  ?window.vitotWeighTicketTab(t):"huy";
             closeModal();
             toast("ok","Đã hủy mua "+l.prod+" phiếu "+t.id);
             reloadWeigh();rerender();
@@ -1033,14 +1051,30 @@
         photoFileId:l.photoFileId||"",photoUrl:l.photoUrl||""};
     });
     var sts=lines.map(function(l){return l.status;});
-    var status=sts.every(function(x){return x==="cancelled";})
+    var boughtHist=sts.filter(function(x){
+      return x==="ordered";}).length;
+    var progressHist=boughtHist>0
+      ?"Đã mua "+boughtHist+"/"+sts.length
+        +(boughtHist<sts.length
+          ?" · còn "+(sts.length-boughtHist)+" dòng":""):"";
+    var openChoHist=sts.some(function(x){
+      return x==="waiting"||x==="out"||x==="backordered";});
+    var openConfirmHist=sts.some(function(x){
+      return x==="weighed";});
+    var status=sts.length&&sts.every(function(x){
+        return x==="cancelled";})
       ?["Hủy","grey"]
-      :sts.some(function(x){return x==="waiting";})
-      ?["Chờ cân","amber"]
-      :sts.some(function(x){return x==="out";})
-      ?["Hết hàng","red"]
-      :sts.some(function(x){return x==="ordered";})
-      ?["Đã mua","green"]:sts.some(function(x){return x==="backordered";})?["Đã đặt hàng","blue"]:["Đã cân","green"];
+      :openChoHist
+      ?[boughtHist>0?"Chờ cân · "+progressHist
+        :sts.some(function(x){return x==="waiting";})?"Chờ cân"
+        :sts.some(function(x){return x==="out";})?"Hết hàng"
+        :"Đã đặt hàng",
+        boughtHist>0?"amber"
+        :sts.some(function(x){return x==="out";})?"red":"blue"]
+      :openConfirmHist
+      ?[boughtHist>0?"Chờ xác nhận · "+progressHist:"Đã cân",
+        boughtHist>0?"amber":"green"]
+      :boughtHist>0?[progressHist,"green"]:["Đã cân","green"];
     return {kind:"weigh",code:r.code||String(r.id||""),
       by:r.saleName||"",time:r.createdAt||"",
       dateKey:r.createdMs?bkkKey(Number(r.createdMs))
