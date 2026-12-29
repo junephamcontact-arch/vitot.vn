@@ -260,7 +260,11 @@
         var done=l.st==="da-can"||l.st==="da-lay"
           ||(l.st==="da-dat"&&l.kg);
         var meta=[];
-        if(l.khoBy) meta.push("Người cân: "+l.khoBy);
+        var weighedMs=parseMs(l.weighedAt,l.weighedMs);
+        if(l.khoBy||done){
+          var weighedText=weighedMs?fmtDT(weighedMs).replace(/^(\d{2})\/(\d{2})\/\d{4} (\d{2}:\d{2})$/,"$3 $1/$2"):"Chưa ghi nhận";
+          meta.push("Người cân: "+(l.khoBy||"Chưa ghi nhận")+" · "+weighedText);
+        }
         if(l.takenBy) meta.push("Mua bởi "+l.takenBy);
         var posOrderId=t.order||t.posOrderId||l.order||l.posOrderId||"";
         if(posOrderId) meta.push("Mã đơn POS: "+posOrderId);
