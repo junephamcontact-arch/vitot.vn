@@ -261,12 +261,12 @@
     if(lastFocus&&lastFocus.focus)lastFocus.focus({preventScroll:true});
   }
   window.vitotClosePhotoViewer=closeViewer;
-  function openViewer(items,title,sub){
+  function openViewer(items,title,sub,startIndex){
     items=(items||[]).filter(function(x){return x&&(x.fileId||x.src||x.url||x.photoUrl);});
     lastFocus=document.activeElement;
     document.querySelectorAll('.toast').forEach(function(t){t.remove();});
     closeViewer();
-    viewerState={items:items,index:0,title:title||"Xem ảnh",sub:sub||""};
+    viewerState={items:items,index:Math.max(0,Math.min(items.length-1,Number(startIndex)||0)),title:title||"Xem ảnh",sub:sub||""};
     var wrap=document.createElement("div");
     wrap.id="vtPhotoViewer";wrap.className="vt-photo-viewer";
     wrap.setAttribute("role","dialog");wrap.setAttribute("aria-modal","true");
@@ -346,13 +346,13 @@
 
   function weighItems(t){
     var items=[];
-    (t&&t.lines||[]).forEach(function(l){
+    (t&&t.lines||[]).forEach(function(l,lineIndex){
       if(l.photoFileId||l.photo||l.photoUrl)
-        items.push({kind:"weigh",fileId:l.photoFileId||"",
+        items.push({kind:"weigh",lineIndex:lineIndex,photoType:"photo",fileId:l.photoFileId||"",
           src:l.photo||"",photoUrl:l.photoUrl||"",
           label:(l.prod||"")+(l.kg?" · "+l.kg+" kg":"")});
       if(l.backupPhotoFileId||l.backupPhoto||l.backupPhotoUrl)
-        items.push({kind:"weigh",fileId:l.backupPhotoFileId||"",
+        items.push({kind:"weigh",lineIndex:lineIndex,photoType:"backup",fileId:l.backupPhotoFileId||"",
           src:l.backupPhoto||"",photoUrl:l.backupPhotoUrl||"",
           label:(l.prod||"")+" · ảnh dự phòng"
             +(l.backupPhotoCode?" · mã cân "+l.backupPhotoCode:"")
@@ -364,11 +364,24 @@
     return items;
   }
   function openWeigh(arg){
-    var t=(state.weighTickets||[]).filter(function(x){return x.id===arg;})[0];
-    var title="Ảnh cân phiếu "+arg;
+    var parts=String(arg||"").split("|"),ticketId=parts[0]||"";
+    var lineIndex=parts.length>1?Number(parts[1]):-1;
+    var photoType=parts[2]||"";
+    var t=(state.weighTickets||[]).filter(function(x){
+      return String(x.id)===ticketId;})[0];
+    var title="Ảnh cân phiếu "+ticketId;
     var sub=t?((t.khoBy||"Kho")+" cân · Sale "+(t.sale||"")
       +(t.created?" · "+t.created:"")+(t.kg?" · "+t.kg+" kg":"")):"";
-    openViewer(weighItems(t),title,sub);
+    var items=weighItems(t),start=0;
+    if(lineIndex>=0){
+      var exact=items.findIndex(function(x){
+        return x.lineIndex===lineIndex
+          &&(!photoType||x.photoType===photoType);});
+      if(exact<0)exact=items.findIndex(function(x){
+        return x.lineIndex===lineIndex;});
+      if(exact>=0)start=exact;
+    }
+    openViewer(items,title,sub,start);
   }
   function openBill(arg){
     var bill=(state.shipProofBills||[]).filter(function(b){return b[3]===arg;})[0];

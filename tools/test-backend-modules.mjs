@@ -162,6 +162,11 @@ ok('đệm POS một variation một thẻ tồn Kho', () => {
   const cardSource = fs.readFileSync('src/app/data/0451-phong-kho-can-ton-lich-su.js', 'utf8');
   assert.equal(cardSource.includes('Tồn app'), false);
   assert.equal(cardSource.includes('Chưa đẩy POS "+fmt(r.pendingPosIn)'), false);
+  const viewerSource = fs.readFileSync('src/app/data/0400-drive-anh-app-xem-anh-gon.js', 'utf8');
+  assert.equal(viewerSource.includes('lineIndex:lineIndex,photoType:"backup"'), true);
+  assert.equal(viewerSource.includes('openViewer(items,title,sub,start)'), true);
+  assert.equal(cardSource.includes('t.id+"|"+i+"|backup"'), true);
+  assert.equal(cardSource.includes('t.id+"|"+i+"|photo"'), true);
   const acctSource = fs.readFileSync('src/app/data/0479-ke-toan-kiem-soat-kho-that.js', 'utf8');
   assert.equal(acctSource.includes('<th>Tồn thực tế Kho</th>'), false);
   assert.equal(acctSource.includes('<th>Chưa đẩy POS</th>'), false);

@@ -215,7 +215,7 @@
           +' data-vt451-cancel-buy="'+escHtml(t.id)+"|"+i+'">'
           +ic("x","sm")+'<span class="btn-label">Hủy</span>'
           +'</button>');
-        acts.push(actBtn(["Xem ảnh cân","weigh-photo",t.id,
+        acts.push(actBtn(["Xem ảnh cân","weigh-photo",t.id+"|"+i+"|"+(l.photo||l.photoUrl||l.photoFileId?"photo":"backup"),
           "tinted","img"],true));
         if(l.recall<2) acts.push(actBtn(["Gọi lại cân",
           "weigh-recall",t.id+"|"+i,"gray","refresh"],true));
@@ -303,7 +303,7 @@
             +escHtml(l.note)+'</div>':"")
           +(photo?'<div style="margin-top:6px">'
             +'<button type="button" data-act="weigh-photo"'
-            +' data-arg="'+escHtml(t.id)+'"'
+            +' data-arg="'+escHtml(t.id+"|"+i+"|photo")+'"'
             +' aria-label="Xem ảnh cân '+escHtml(l.prod)+'"'
             +' style="padding:0;border:0;background:none;'
             +'cursor:pointer"><img class="vt451-photo" src="'
@@ -312,7 +312,7 @@
           +(backupPhoto&&backupPhoto!==photo
             ?'<div style="margin-top:6px">'
             +'<button type="button" data-act="weigh-photo"'
-            +' data-arg="'+escHtml(t.id)+'"'
+            +' data-arg="'+escHtml(t.id+"|"+i+"|backup")+'"'
             +' aria-label="Xem ảnh dự phòng '+escHtml(l.prod)+'"'
             +' style="padding:0;border:0;background:none;'
             +'cursor:pointer"><img class="vt451-photo" src="'
