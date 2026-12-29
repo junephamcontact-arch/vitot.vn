@@ -1,0 +1,128 @@
+/* 29/12/2026 June: responsive toàn diện Admin.
+   Gốc lỗi ảnh Vận đơn mobile: lớp 0090 đặt
+   #content table th,td{display:revert!important} nên thẻ bảng
+   mobile (td flex nhãn-giá trị) bị trả về ô bảng, cột bóp chồng/cắt.
+   Lớp này chỉ khoanh .admin-screen + modal, không đổi logic/dữ liệu. */
+
+/* ---- Mọi bề rộng: không tràn ngang, bảng cuộn có kiểm soát ---- */
+.admin-screen{min-width:0;max-width:100%}
+.admin-screen .panel,.admin-screen .sm-card,.admin-screen .card{min-width:0;max-width:100%}
+.admin-screen .sm-table-wrap,.admin-screen .table-wrap,.admin-screen .dt-wrap{
+  overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
+.admin-screen .sm-table th,.admin-screen .dt-table th{
+  white-space:normal;line-height:1.3;overflow-wrap:break-word}
+.admin-screen .dt-num,.admin-screen .dt-rev,.admin-screen .dt-code,
+.admin-screen .dt-time,.admin-screen .pill{white-space:nowrap}
+.admin-screen .panel-head{flex-wrap:wrap;gap:6px 10px;min-width:0}
+.admin-screen .panel-head h3{min-width:0;overflow-wrap:break-word}
+.admin-screen .filter-row,.admin-screen .toolbar,.admin-screen .vt479-filters{
+  flex-wrap:wrap;min-width:0}
+.admin-screen .filter-row>* ,.admin-screen .vt479-filters>*{min-width:0;max-width:100%}
+.admin-screen input,.admin-screen select,.admin-screen textarea{max-width:100%;min-width:0}
+.admin-screen img{max-width:100%}
+
+/* ---- Tablet 761-1023: bảng Ship nhiều cột thành thẻ, còn lại gọn ---- */
+@media (max-width:1023px){
+  .admin-screen .kpi-grid,.admin-screen .admin-kpis{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  .admin-screen .dt-table th,.admin-screen .dt-table td{padding:7px 8px;font-size:13px}
+}
+@media (max-width:900px){
+  /* Bảng Theo từng ship (10 cột) + ĐVVC (7 cột): thẻ nhãn-giá trị */
+  #content .admin-screen table.sm-table,
+  #content .admin-screen .sm-table tbody,
+  #content .admin-screen .sm-table tr{display:block!important;width:100%!important}
+  #content .admin-screen .sm-table thead{display:none!important}
+  #content .admin-screen .sm-table tr{
+    border:1px solid var(--border);border-radius:12px;
+    padding:8px 10px;margin-bottom:8px;background:var(--surface)}
+  #content .admin-screen .sm-table tr.total{background:var(--surface-2)}
+  #content .admin-screen .sm-table td{
+    display:grid!important;grid-template-columns:minmax(0,1fr) auto;
+    align-items:center;column-gap:14px;width:100%!important;
+    border-top:1px solid var(--border);padding:6px 0!important;
+    white-space:normal;text-align:right;min-width:0!important}
+  #content .admin-screen .sm-table td::before{
+    content:attr(data-label);font-size:12.5px;font-weight:600;
+    color:var(--muted);text-align:left;overflow-wrap:break-word}
+  #content .admin-screen .sm-table td:first-child{
+    display:block!important;border-top:0;font-size:15px;
+    font-weight:700;text-align:left;padding:2px 0 7px!important}
+  #content .admin-screen .sm-table td.ship-name::before{content:""}
+  #content .admin-screen .sm-table td .dt-sub{
+    grid-column:1/-1;text-align:right;overflow-wrap:break-word}
+  #content .admin-screen .sm-table td .sm-num{
+    min-height:40px;min-width:44px;padding:6px 8px;white-space:nowrap}
+  .admin-screen .sm-stats.vd-five{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  .admin-screen .sm-stats.vd-five>.sm-stat:last-child{grid-column:auto!important}
+}
+
+/* ---- Mobile <=760: mọi bảng Admin thành thẻ, KPI 2 cột ---- */
+@media (max-width:760px){
+  .admin-screen .kpi-grid,.admin-screen .admin-kpis,
+  .admin-screen .vt479-kpis,.admin-screen .dept-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px}
+  .admin-screen .sm-stats.vd-five{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .admin-screen .sm-stats.vd-five>.sm-stat:last-child{grid-column:span 2!important}
+  .admin-screen .sm-stat{padding:10px}
+  .admin-screen .sm-stat b{font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .admin-screen .sm-stat span{overflow-wrap:break-word}
+  .admin-screen .cards,.admin-screen .bento{grid-template-columns:minmax(0,1fr)!important}
+  .admin-screen .form-grid{grid-template-columns:minmax(0,1fr)!important}
+  .admin-screen .filter-row>*,.admin-screen .vt479-filters>*{flex:1 1 140px}
+  .admin-screen .btn,.admin-screen .fchip,.admin-screen .seg button{min-height:40px}
+  .admin-screen .row-actions{flex-wrap:wrap;gap:6px}
+  .admin-screen .row-actions .btn{flex:1 1 auto;white-space:normal}
+  /* Bảng dữ liệu Sale/Kho/HCNS/Cài đặt */
+  #content .admin-screen table.dt-table,
+  #content .admin-screen .dt-table tbody,
+  #content .admin-screen .dt-table tfoot,
+  #content .admin-screen .dt-table tr{display:block!important;width:100%!important}
+  #content .admin-screen .dt-table thead{display:none!important}
+  #content .admin-screen .dt-table tr{
+    border:1px solid var(--border);border-radius:12px;
+    padding:8px 10px;margin-bottom:8px;background:var(--surface)}
+  #content .admin-screen .dt-table tfoot tr{background:var(--primary-soft)}
+  #content .admin-screen .dt-table td{
+    display:grid!important;grid-template-columns:minmax(0,1fr) auto;
+    align-items:center;column-gap:14px;width:100%!important;
+    border-top:1px solid var(--border);padding:6px 0!important;
+    white-space:normal;text-align:right;min-width:0!important;max-width:none!important}
+  #content .admin-screen .dt-table td::before{
+    content:attr(data-label);font-size:12.5px;font-weight:600;
+    color:var(--muted);text-align:left;overflow-wrap:break-word}
+  #content .admin-screen .dt-table td:first-child{
+    display:block!important;border-top:0;text-align:left;padding:2px 0 7px!important}
+  #content .admin-screen .dt-table td:first-child::before{content:""}
+  #content .admin-screen .dt-table td.dt-name b,
+  #content .admin-screen .dt-table td.dt-name span{display:block;text-align:left;overflow-wrap:break-word}
+  #content .admin-screen .dt-table td .dt-sub{grid-column:1/-1;text-align:right}
+  #content .admin-screen .dt-table td.dt-name .dt-sub{text-align:left}
+  #content .admin-screen .dt-table td.dt-actions{display:block!important}
+  #content .admin-screen .dt-table td.dt-actions::before{content:""}
+  /* Lịch tuần giữ bảng 7 ngày, cuộn ngang trong khung */
+  .admin-screen .week-scroll,.admin-screen .ws-week-wrap{overflow-x:auto;max-width:100%}
+  .admin-screen table.week-table{min-width:640px}
+  /* Modal Admin */
+  .scrim .modal{width:min(760px,calc(100vw - 20px))!important;max-width:calc(100vw - 20px);
+    max-height:92dvh;overflow-y:auto;overflow-x:hidden}
+  .scrim .modal .form-grid{grid-template-columns:minmax(0,1fr)!important}
+  .scrim .modal-foot{flex-wrap:wrap}
+  .scrim .modal-foot .btn{flex:1 1 130px;min-height:44px}
+  .scrim .partner-summary{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .scrim .modal table.dt-table,.scrim .modal .dt-table tbody,
+  .scrim .modal .dt-table tr{display:block!important;width:100%!important}
+  .scrim .modal .dt-table thead{display:none!important}
+  .scrim .modal .dt-table td{display:grid!important;grid-template-columns:minmax(0,1fr) auto;
+    column-gap:14px;width:100%!important;border-top:1px solid var(--border);
+    padding:6px 0!important;text-align:right;white-space:normal}
+  .scrim .modal .dt-table td::before{content:attr(data-label);font-size:12.5px;
+    font-weight:600;color:var(--muted);text-align:left}
+  .scrim .modal .dt-table td:first-child{display:block!important;border-top:0;text-align:left}
+  .scrim .modal .dt-table td:first-child::before{content:""}
+}
+@media (max-width:400px){
+  .admin-screen .sm-stat b{font-size:17px}
+  .admin-screen .sm-periods button{flex:1 1 auto;min-height:38px}
+  .admin-screen .sm-search .grow{flex:1 1 100%}
+  .admin-screen .sm-search select,.admin-screen .sm-search .btn{flex:1 1 auto;min-height:40px}
+}
