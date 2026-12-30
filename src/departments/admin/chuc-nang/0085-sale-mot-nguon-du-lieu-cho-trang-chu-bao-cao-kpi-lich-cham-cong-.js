@@ -444,7 +444,7 @@ function productCatalog(){
     var c=byName[x.prod]||[];
     var sample=String(x.sampleCode||"").trim();
     return {value:x.prod,label:x.prod,code:sample,unit:x.unit,warehouse:x.warehouse||"",
-      sku:x.sku||x.productCode||"",sampleCode:sample,barcode:x.barcode||"",attribute:"",
+      sku:x.sku||x.productCode||"",sampleCode:sample,barcode:x.barcode||"",attribute:x.attribute||x.variant||x.variantAttrs||"",variant:x.variant||"",
       stock:x.posStock!=null?x.posStock:(x.stock!=null?x.stock:x.qty),posStock:x.posStock!=null?x.posStock:x.stock,posSellable:x.posSellable!=null?x.posSellable:x.sellable,
       min:x.min,price:x.price||x.retailPrice||c[3]||0,
       imageUrl:x.imageUrl||x.image||x.photoUrl||"",incoming:x.incoming!=null?x.incoming:(x.sapVe!=null?x.sapVe:null),
@@ -494,7 +494,7 @@ function prodStockClass(p){
   return "";
 }
 function prodAttribute(p){
-  var attr=String((p&&p.attribute)||"").trim();
+  var attr=String((p&&(p.attribute||p.variant||p.variantAttrs))||"").trim();
   if(!attr||prodNorm(attr)===prodNorm(p&&p.label)) return "";
   return attr;
 }
@@ -533,14 +533,16 @@ function prodCardHTML(p){
   var sample=String(p.sampleCode||p.code||"").trim();
   var attr=prodAttribute(p);
   var weight=String(p.weight||p.kl||"").trim();
-  var sub=[attr,weight?("KL: "+weight):""].filter(Boolean).join(" | ");
+  var sub=weight?("KL: "+weight):"";
   var img=String(p.imageUrl||p.image||p.photoUrl||"").trim();
   var safeImg=/^https:\/\//i.test(img)?img:"";
   var h='<span class="prod-card-media" aria-hidden="true">'
     +(safeImg?'<img src="'+esc(safeImg)+'" alt="" loading="lazy">'
       :ic("box","prod-card-media-icon"))+"</span>";
   h+='<span class="prod-card-body"><span class="prod-card-main">'
-    +'<b class="prod-name">'+esc(p.label)+"</b>";
+    +'<span class="prod-card-title"><b class="prod-name">'+esc(p.label)+"</b>"
+    +(attr?'<span class="prod-card-attribute" title="Thuộc tính">'
+      +esc(attr)+"</span>":"")+"</span>";
   if(sub) h+='<span class="prod-card-sub">'+esc(sub)+"</span>";
   if(sku||sample){
     h+='<span class="prod-code-row">';
@@ -604,7 +606,7 @@ function comboNormOption(o){
     sku:o.sku||o.productCode||"",
     sampleCode:String(o.sampleCode||"").trim(),barcode:o.barcode||"",
     posActive:o.posActive,active:o.active,posStatus:o.posStatus||o.status||"",
-    attribute:"",
+    attribute:o.attribute||o.variant||o.variantAttrs||"",variant:o.variant||"",
     stock:prodStockValue(o),
     min:o.min!=null?o.min:null,price:o.price||o.retailPrice||0,
     imageUrl:o.imageUrl||o.image||o.photoUrl||"",

@@ -30,7 +30,7 @@
       if(i.barcode)row.barcode=i.barcode;
       row.sampleCode=String(i.sampleCode||"").trim();row.code=row.sampleCode;
       row.posActive=i.posActive;row.posStatus=i.posStatus||"";
-      row.attribute="";
+      row.attribute=i.attribute||i.variant||"";row.variant=i.variant||"";
       if(i.price)row.price=i.price;
       if(i.imageUrl||i.image)row.imageUrl=i.imageUrl||i.image;
       if(i.incoming!=null)row.incoming=i.incoming;

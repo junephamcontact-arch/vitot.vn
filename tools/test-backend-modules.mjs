@@ -142,11 +142,17 @@ ok('đệm POS một variation một thẻ tồn Kho', () => {
   const pos250 = c.mapPosVariation(raw('v250','1027-LOAI 250G','Loại 250g',24,25), { 87:{ unit:'Gói' } }, warehouseNameById);
   assert.equal(pos400.name, 'Ba Rọi Mắm Tỏi');
   assert.equal(pos400.label, 'Ba Rọi Mắm Tỏi');
-  assert.equal(pos400.attribute, '');
+  assert.equal(pos400.attribute, 'Loại 400g');
   assert.equal(pos400.sampleCode, '1027-LOAI 400G');
   assert.equal(pos400.stock, 15); assert.equal(pos400.posStock, 15);
   assert.equal(pos400.sellable, 14); assert.equal(pos400.posSellable, 14);
   assert.equal(pos250.stock, 25); assert.equal(pos250.sellable, 24);
+  const posSize = c.mapPosVariation({ id:'vSize', display_id:'10165-6', barcode:'1021-2',
+    fields:[{ name:'Size', value:'5-6', keyValue:'5-6' }],
+    product:{ display_id:'1016', name:'Cua Cốm Rệu', measure_group_id:19652 },
+    variations_warehouses:[] }, {}, warehouseNameById);
+  assert.equal(posSize.attribute, 'Size: 5-6');
+  assert.equal(c.normalizePosCatalogItem({ name:'Cua Cốm Rệu', variant:'5-6' }).attribute, '5-6');
   assert.deepEqual(c.posWarehouseStock(pos400, warehouseNameById.whHN),
     { warehouseId:'whHN', warehouse:warehouseNameById.whHN, stock:15, sellable:14, returning:1, pending:null, waiting:null });
   assert.equal(c.posWarehouseStock(pos400, 'Kho khác'), null);

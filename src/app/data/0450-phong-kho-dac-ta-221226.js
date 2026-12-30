@@ -790,7 +790,7 @@
       var key=norm(name)+"|"+norm(code)+"|"+norm(x.sku||"");
       if(!name||seen[key]) return;
       seen[key]=true;
-      out.push(productOption(name,code,x.unit||"",x.posStatus||"",x.posStock!=null?x.posStock:(x.stock!=null?x.stock:x.qty),x.sku||x.productCode||"","",x.posActive,
+      out.push(productOption(name,code,x.unit||"",x.posStatus||"",x.posStock!=null?x.posStock:(x.stock!=null?x.stock:x.qty),x.sku||x.productCode||"",x.attribute||x.variant||"",x.posActive,
         {barcode:x.barcode||"",price:x.price||x.retailPrice||0,imageUrl:x.imageUrl||x.image||"",
          incoming:x.incoming!=null?x.incoming:x.sapVe,
          sellable:x.sellable!=null?x.sellable:x.posSellable,weight:x.weight||x.kl||""}));
@@ -849,7 +849,7 @@
               p.posStatus||(p.posActive===false
                 ?"Không hoạt động":""),
               p.posStock!=null?p.posStock:p.stock,
-              p.sku||p.productCode||"","",p.posActive,
+              p.sku||p.productCode||"",p.attribute||p.variant||"",p.posActive,
               {barcode:p.barcode||"",price:p.price||p.retailPrice||0,imageUrl:p.imageUrl||p.image||"",
                incoming:p.incoming!=null?p.incoming:p.sapVe,
                sellable:p.sellable!=null?p.sellable:p.posSellable,weight:p.weight||p.kl||""});

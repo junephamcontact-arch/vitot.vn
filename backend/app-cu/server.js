@@ -8448,7 +8448,7 @@ async function khoInventoryRows() {
         totalIn: 0, totalOut: 0, processIn: 0, pendingPosIn: 0, fromInbound: true,
         variationId: item.variationId || '', sku: item.sku || '',
         sampleCode: item.sampleCode || '', barcode: item.barcode || '',
-        category: item.category || '', attribute: '',
+        category: item.category || '', attribute: item.attribute || item.variant || '',
         incoming: item.incoming != null ? round3(Number(item.incoming) || 0) : null,
         imageUrl: item.imageUrl || item.image || '', weight: item.weight || '',
         posActive: item.posActive !== false, posStatus: item.posStatus || 'Hoạt động',

@@ -111,7 +111,7 @@
                   mismatch:false,
                   stockAlert:r.stockAlert===true,
                   posStock:r.posStock,stock:r.posStock,posSellable:r.posSellable!=null?r.posSellable:r.sellable,checkedBy:"",checkTime:"",
-                  attribute:"",
+                  attribute:r.attribute||r.variant||"",variant:r.variant||"",
                   sellable:r.sellable!=null?r.sellable:r.posSellable,
                   price:r.price||r.retailPrice||0,
                   imageUrl:r.imageUrl||r.image||"",

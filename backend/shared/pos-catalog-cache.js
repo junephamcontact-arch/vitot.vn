@@ -19,6 +19,21 @@ function firstNumber(...values) {
   }
   return null;
 }
+function posAttributeText(fields) {
+  const parts = [];
+  for (const field of Array.isArray(fields) ? fields : []) {
+    if (!field || typeof field !== 'object') continue;
+    const name = firstText(field.name, field.key, field.label);
+    const value = firstText(field.value, field.keyValue);
+    if (!name && !value) continue;
+    if (!name || !value) { parts.push(value || name); continue; }
+    const normName = normPosSearch(name);
+    const normValue = normPosSearch(value);
+    parts.push(normValue === normName || normValue.startsWith(normName + ' ')
+      ? value : name + ': ' + value);
+  }
+  return [...new Set(parts)].join(' · ');
+}
 function posVariationIsActive(variation) {
   if (!variation || typeof variation !== 'object') return false;
   const product = variation.product && typeof variation.product === 'object' ? variation.product : {};
@@ -35,6 +50,7 @@ function mapPosVariation(variation, unitByGroup, warehouseNameById) {
   const variant = (Array.isArray(variation.fields) ? variation.fields : [])
     .map(field => firstText(field && field.value, field && field.keyValue, field && field.name))
     .filter(Boolean).join(', ');
+  const attribute = posAttributeText(variation.fields);
   const warehouseRows = Array.isArray(variation.variations_warehouses)
     ? variation.variations_warehouses
     : (Array.isArray(variation.warehouses) ? variation.warehouses : []);
@@ -80,10 +96,9 @@ function mapPosVariation(variation, unitByGroup, warehouseNameById) {
     barcode: firstText(variation.barcode),
     name: firstText(product.name, variation.name),
     variant,
-    /* June 29/12/2026: hiển thị tên POS + mã mẫu; thuộc tính biến
-       thể chỉ giữ nội bộ để tìm/khớp phiếu cũ, không ghép vào tên
-       và không hiện thành một loại tên thứ hai trên thẻ. */
-    attribute: '',
+    /* June 30/12/2026: thuộc tính POS hiện riêng góc phải cùng
+       dòng tên thẻ (ví dụ Size: 5-6), không ghép vào tên POS. */
+    attribute,
     label: firstText(product.name, variation.name),
     category: firstText(product.category_name, product.category && product.category.name, variation.category_name),
     warehouse: firstText(variation.warehouse_name, variation.warehouse && variation.warehouse.name, warehouses),
@@ -104,7 +119,7 @@ function mapPosVariation(variation, unitByGroup, warehouseNameById) {
     posActive: true,
     posStatus: 'Hoạt động'
   };
-  item._n = normPosSearch(item.name + ' ' + item.variant + ' ' + item.category);
+  item._n = normPosSearch(item.name + ' ' + item.variant + ' ' + item.attribute + ' ' + item.category);
   item._codes = [item.sampleCode, item.sku, item.productCode, item.barcode].map(normPosSearch).filter(Boolean);
   return item;
 }
@@ -121,7 +136,8 @@ function normalizePosCatalogItem(item) {
   const warehouseStocks = Array.isArray(item.warehouseStocks) ? item.warehouseStocks : [];
   const stock = firstNumber(item.posStock, item.stock);
   const sellable = firstNumber(item.posSellable, item.sellable, item.remain);
-  return { ...item, name, label: name, attribute: '', stock, posStock: stock,
+  return { ...item, name, label: name,
+    attribute: firstText(item.attribute, item.variant), stock, posStock: stock,
     remain: sellable, sellable, posSellable: sellable, warehouseStocks };
 }
 function posWarehouseStock(item, warehouse) {
@@ -210,7 +226,7 @@ function searchPosCatalog(items, query, limit) {
   const tokens = q.split(' ').filter(Boolean);
   return rows
     .map(item => {
-      const hay = item._n || normPosSearch((item.name || '') + ' ' + (item.variant || ''));
+      const hay = item._n || normPosSearch((item.name || '') + ' ' + (item.variant || '') + ' ' + (item.attribute || ''));
       const codes = (item._codes || []).join(' ');
       if (!tokens.every(token => hay.includes(token) || codes.includes(token))) return null;
       let score = 0;
@@ -227,4 +243,4 @@ function searchPosCatalog(items, query, limit) {
 function slimBytes(items) {
   return Buffer.byteLength(JSON.stringify((items || []).map(publicPosItem)));
 }
-module.exports = { normPosSearch, posVariationIsActive, mapPosVariation, normalizePosCatalogItem, posWarehouseStock, posItemIdentity, dedupePosCatalogItems, canonicalPosItem, publicPosItem, searchPosCatalog, slimBytes };
+module.exports = { normPosSearch, posAttributeText, posVariationIsActive, mapPosVariation, normalizePosCatalogItem, posWarehouseStock, posItemIdentity, dedupePosCatalogItems, canonicalPosItem, publicPosItem, searchPosCatalog, slimBytes };

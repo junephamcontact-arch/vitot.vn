@@ -785,7 +785,7 @@ async function khoApiKhoInventoryGetHandler(deps, ctx) {
           actualStock: r.posStock, availableQty: r.posSellable,
           threshold: r.threshold, lowStock: r.lowStock, outStock: r.outStock, stockAlert: r.stockAlert,
           posStock: r.posStock, posSellable: r.posSellable != null ? r.posSellable : r.sellable,
-          attribute: '', sellable: r.sellable != null ? r.sellable : null,
+          attribute: r.attribute || r.variant || '', sellable: r.sellable != null ? r.sellable : null,
           price: r.price || 0, imageUrl: r.imageUrl || '',
           incoming: r.incoming != null ? r.incoming : null, weight: r.weight || '',
           variationId: r.variationId || '', sku: r.sku, sampleCode: r.sampleCode, posActive: r.posActive, posStatus: r.posStatus
@@ -885,7 +885,7 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
         : (i.posStock != null ? Number(i.posStock) : (i.stock != null ? Number(i.stock) : null)));
       const posSellable = blind ? null : (w ? (w.sellable == null ? null : Number(w.sellable))
         : (i.posSellable != null ? Number(i.posSellable) : (i.sellable != null ? Number(i.sellable) : null)));
-      return { ...i, name: i.name || '', label: i.name || '', attribute: '',
+      return { ...i, name: i.name || '', label: i.name || '', attribute: i.attribute || i.variant || '',
         warehouse: wh || i.warehouse || '', unit: i.unit || '',
         stock: posStock, posStock, remain: posSellable,
         sellable: posSellable, posSellable };
