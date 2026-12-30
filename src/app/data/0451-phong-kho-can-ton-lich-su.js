@@ -996,6 +996,7 @@
     if(s.voidAll||s.cancelled) return ["Đã hủy","red"];
     if(["in","out","process"].indexOf(s.type)>=0){
       var pc=s.posConfirm||{};
+      if(pc.status==="not_required") return ["POS tự trừ tồn","green"];
       if(pc.confirmed&&pc.posSlipId) return ["Đã đẩy POS","green"];
       if(pc.returned||pc.status==="returned_to_warehouse")
         return ["Kho cần sửa","red"];
@@ -1214,6 +1215,8 @@
         meta.push(["Lý do trả sửa",pc.reason||"—"]);
         meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);
         meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);
+      }else if(pc.status==="not_required"){
+        meta.push(["POS","Tự trừ tồn theo đơn"]);
       }else meta.push(["POS","Chưa đẩy POS"]);
     }
     return '<article class="vt452-hist-card vt-slip-list-card"'
@@ -1241,6 +1244,7 @@
       +' data-vt451-hist-detail="'+idx+'">'+ic("eye","sm")
       +'<span class="btn-label">Chi tiết</span></button>'
       +(["in","out","process"].indexOf(x.kind)>=0&&canPosConfirm()
+        &&pc.status!=="not_required"
         &&!(pc.confirmed&&pc.posSlipId)
         ?'<button type="button" class="btn primary sm"'
           +' data-vt451-pos-confirm="'+idx+'">'
@@ -1462,7 +1466,7 @@
               +escHtml(pc.by||"Chưa ghi nhận")+'</b></div>'
               +'<div class="d-row"><span>Thời gian xác nhận</span><b>'
               +escHtml(pc.at||"Chưa ghi nhận")+'</b></div>';
-          return '<div class="d-row"><span>POS</span><b>Chưa đẩy POS</b></div>';
+          return '<div class="d-row"><span>POS</span><b>'+(pc.status==="not_required"?"Tự trừ tồn theo đơn":"Chưa đẩy POS")+'</b></div>';
         })():"")
       +(x.note?'<div class="vt451-note"><b>Ghi chú:</b> '
         +escHtml(x.note)+'</div>':"");

@@ -435,4 +435,23 @@ ok('phiếu chế biến chỉ lấy xuất Sang chế biến còn lượng dùn
   assert.deepEqual(purposes.filter(x => x === 'Sang chế biến'), ['Sang chế biến']);
 });
 
+ok('Kế toán trùng ID POS và xuất cân không chờ xác nhận', () => {
+  const fs = require('fs');
+  const kho = fs.readFileSync('backend/modules/kho/handlers.js', 'utf8');
+  const legacy = fs.readFileSync('backend/app-cu/server.js', 'utf8');
+  assert.equal(kho.includes('không xác nhận trùng được'), false);
+  assert.equal(kho.includes('cho phép Kế toán xác nhận trùng ID phiếu POS'), true);
+  assert.equal(kho.includes('function isWeighSaleOutSlip'), true);
+  assert.equal(kho.includes('pendingPos: state.khoSlips.filter(s => needsPosConfirm(s)'), true);
+  assert.equal(kho.includes("posUnconfirmed') === '1') slips = slips.filter(s => needsPosConfirm(s)"), true);
+  assert.equal(legacy.includes("status: 'not_required'"), true);
+  const isWeigh = s => s.type === 'out' && (s.exportType === 'Bán hàng (yêu cầu cân)' || /^Phiếu cân\s+CAN-/.test(s.note || ''));
+  const slips = [
+    { type:'in' }, { type:'out', exportType:'Xuất bán' }, { type:'process' },
+    { type:'out', exportType:'Bán hàng (yêu cầu cân)' },
+    { type:'out', exportType:'', note:'Phiếu cân CAN-301226-1 · Dòng 2 · Mã đơn POS 123' }
+  ];
+  assert.deepEqual(slips.filter(s => ['in','out','process'].includes(s.type) && !isWeigh(s)).length, 3);
+});
+
 console.log(`backend modules harness: ${pass} PASS, 0 FAIL`);

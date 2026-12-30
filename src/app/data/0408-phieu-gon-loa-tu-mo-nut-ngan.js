@@ -81,6 +81,8 @@
           meta.push(["Lý do trả sửa",pc.reason||"—"]);
           meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);
           meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);
+        }else if(pc.status==="not_required"){
+          meta.push(["POS","Tự trừ tồn theo đơn"]);
         }else meta.push(["POS","Chưa đẩy POS"]);
       }
       return '<article class="card item-card stock-card vt-slip-list-card"'
@@ -164,7 +166,7 @@
               +esc(pc.by||"Chưa ghi nhận")+'</b></div>'
               +'<div class="d-row"><span>Thời gian xác nhận</span><b>'
               +esc(pc.at||"Chưa ghi nhận")+'</b></div>';
-          return '<div class="d-row"><span>POS</span><b>Chưa đẩy POS</b></div>';
+          return '<div class="d-row"><span>POS</span><b>'+(pc.status==="not_required"?"Tự trừ tồn theo đơn":"Chưa đẩy POS")+'</b></div>';
         })():"")
         +(s.cancelled?'<div class="d-row"><span>Hủy phiếu</span><b>'
           +esc(s.cancelled)+'</b></div>':"")

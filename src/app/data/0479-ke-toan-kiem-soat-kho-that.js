@@ -97,6 +97,7 @@
   function statusOf(s){
     if(s.voidAll||s.cancelled)return ["Đã hủy","red"];
     if(["in","out","process"].indexOf(s.type)>=0){var pc=s.posConfirm||{};
+      if(pc.status==="not_required")return ["POS tự trừ tồn","green"];
       if(pc.confirmed&&pc.posSlipId)return ["Đã đẩy POS","green"];
       if(pc.returned||pc.status==="returned_to_warehouse")return ["Kho cần sửa","red"];
       return ["Chờ Kế toán xác nhận","amber"];}
@@ -117,6 +118,7 @@
     if(["in","out","process"].indexOf(s.type)>=0){
       if(pc.confirmed&&pc.posSlipId){meta.push(["ID phiếu POS",pc.posSlipId]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}
       else if(pc.returned||pc.status==="returned_to_warehouse"){meta.push(["Lý do trả sửa",pc.reason||"—"]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}
+      else if(pc.status==="not_required")meta.push(["POS","Tự trừ tồn theo đơn"]);
       else meta.push(["POS","Chưa đẩy POS"]);
     }
     return '<article class="vt452-slip-card vt-slip-list-card"><div class="vt-slip-card-head"><div class="vt-slip-card-id"><span>'
@@ -154,6 +156,7 @@
     if(["in","out","process"].indexOf(s.type)>=0){
       if(pc.confirmed&&pc.posSlipId){meta.push(["ID phiếu POS",pc.posSlipId]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}
       else if(pc.returned||pc.status==="returned_to_warehouse"){meta.push(["Lý do trả sửa",pc.reason||"—"]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}
+      else if(pc.status==="not_required")meta.push(["POS","Tự trừ tồn theo đơn"]);
       else meta.push(["POS","Chưa đẩy POS"]);
     }
     if(s.note)meta.push(["Ghi chú",s.note]);

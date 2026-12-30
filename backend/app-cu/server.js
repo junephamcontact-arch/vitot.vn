@@ -9606,7 +9606,10 @@ async function loadKho() {
   for (const s of state.khoSlips) {
     if (!['in','out','process'].includes(s.type)) { s.posConfirm = null; continue; }
     const pc = state.khoPosConfirms.get(s.code);
-    s.posConfirm = pc ? { confirmed: pc.confirmed, by: pc.by, at: pc.at, posSlipId: pc.posSlipId || '', reason: pc.reason || '', returned: !!pc.returned, status: pc.status || (pc.confirmed ? 'pos_pushed' : 'pending_accounting') } : { confirmed: false, by: '', at: '', posSlipId: '', reason: '', returned: false, status: 'pending_accounting' };
+    const weighSaleOut = s.type === 'out' && (String(s.exportType || '').trim() === 'Bán hàng (yêu cầu cân)' || /^Phiếu cân\s+CAN-[A-Z0-9-]+\s+·\s+Dòng\s+\d+\s+·\s+Mã đơn POS\s+/i.test(String(s.note || '')));
+    s.posConfirm = weighSaleOut
+      ? { confirmed: false, by: '', at: '', posSlipId: '', reason: '', returned: false, required: false, status: 'not_required' }
+      : pc ? { confirmed: pc.confirmed, by: pc.by, at: pc.at, posSlipId: pc.posSlipId || '', reason: pc.reason || '', returned: !!pc.returned, required: true, status: pc.status || (pc.confirmed ? 'pos_pushed' : 'pending_accounting') } : { confirmed: false, by: '', at: '', posSlipId: '', reason: '', returned: false, required: true, status: 'pending_accounting' };
   }
   /* Danh mục Kho + định mức quy đổi (.47): tab chưa có / đọc lỗi → dùng
      danh sách mặc định trong bộ nhớ (KHÔNG coi là lỗi Sheet Kho — 2 tab này

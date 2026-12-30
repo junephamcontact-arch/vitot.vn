@@ -79,6 +79,9 @@ Object.freeze({ id: 'kho.summary', method: 'GET', path: '/api/kho/summary', phas
   Object.freeze({ id: 'kho.khoApiKhoProposalsPostHandler', method: 'POST', path: '/api/kho/proposals', phase: 'post-auth' }),
   Object.freeze({ id: 'kho.khoApiKhoProposalsDecidePostHandler', method: 'POST', path: '/api/kho/proposals/decide', phase: 'post-auth' })
 ]);
+/* June 30/12/2026: xuất Sale từ phiếu cân đã gắn đơn POS, POS tự trừ tồn — không qua Kế toán xác nhận. */
+function isWeighSaleOutSlip(s){return !!s&&s.type==='out'&&(String(s.exportType||'').trim()==='Bán hàng (yêu cầu cân)'||/^Phiếu cân\s+CAN-[A-Z0-9-]+\s+·\s+Dòng\s+\d+\s+·\s+Mã đơn POS\s+/i.test(String(s.note||'')));}
+function needsPosConfirm(s){return !!s&&['in','out','process'].includes(s.type)&&!isWeighSaleOutSlip(s);}
 async function khoSummaryHandler(deps, ctx) {
   if (!deps.canKhoApproveU(ctx.user) && !deps.needFeature(ctx.req, ctx.res, 'kho-inventory')) return undefined;
   await deps.refreshKho(false);
@@ -1093,7 +1096,7 @@ async function khoApiKhoDashboardGetHandler(deps, ctx) {
     /* .68: phiếu nhập CHƯA xác nhận nhập POS — TOÀN THỜI GIAN (không
        theo khoảng from/to của các số khác) + riêng hôm nay; phiếu đã
        hủy toàn bộ không đếm (không còn gì để xác nhận). */
-    const posUnc = state.khoSlips.filter(s => ['in','out','process'].includes(s.type) && !s.voidAll && !s.cancelled && !(s.posConfirm && s.posConfirm.confirmed && s.posConfirm.posSlipId) && !(s.posConfirm && (s.posConfirm.returned || s.posConfirm.status === 'returned_to_warehouse')));
+    const posUnc = state.khoSlips.filter(s => needsPosConfirm(s) && !s.voidAll && !s.cancelled && !(s.posConfirm && s.posConfirm.confirmed && s.posConfirm.posSlipId) && !(s.posConfirm && (s.posConfirm.returned || s.posConfirm.status === 'returned_to_warehouse')));
     return send(res, 200, {
       posUnconfirmed: { total: posUnc.length, today: posUnc.filter(s => s.dateKey === todayKey()).length },
       counts: { in: slips.filter(s => s.type === 'in').length, out: slips.filter(s => s.type === 'out').length, check: slips.filter(s => s.type === 'check').length, process: slips.filter(s => s.type === 'process').length, recon: slips.filter(s => s.type === 'recon').length },
@@ -1172,14 +1175,14 @@ async function khoApiKhoSlipsGetHandler(deps, ctx) {
        thành bộ lọc PHÍA SERVER (posUnconfirmed=1) — cùng điều kiện
        client vẫn lọc tới .36, nay lọc trên toàn tập trước phân trang
        nên số trang/tổng không lệch khi bật chip. */
-    if (url.searchParams.get('posUnconfirmed') === '1') slips = slips.filter(s => ['in','out','process'].includes(s.type) && !s.voidAll && !s.cancelled && !(s.posConfirm && s.posConfirm.confirmed && s.posConfirm.posSlipId) && !(s.posConfirm && (s.posConfirm.returned || s.posConfirm.status === 'returned_to_warehouse')));
+    if (url.searchParams.get('posUnconfirmed') === '1') slips = slips.filter(s => needsPosConfirm(s) && !s.voidAll && !s.cancelled && !(s.posConfirm && s.posConfirm.confirmed && s.posConfirm.posSlipId) && !(s.posConfirm && (s.posConfirm.returned || s.posConfirm.status === 'returned_to_warehouse')));
     /* v5.291226.58 Kế toán lọc phiếu phía server: trạng thái POS/kiểm,
        kho và tìm mã/sản phẩm/người tạo/ID POS trước phân trang 20. */
     const acctStatus = String(url.searchParams.get('acctStatus') || '');
     if (['pending','confirmed','returned'].includes(acctStatus)) {
       slips = slips.filter(s => {
         if (s.voidAll || s.cancelled) return false;
-        if (['in','out','process'].includes(s.type)) {
+        if (needsPosConfirm(s)) {
           const pc = s.posConfirm || {};
           if (acctStatus === 'confirmed') return !!(pc.confirmed && pc.posSlipId);
           if (acctStatus === 'returned') return !!(pc.returned || pc.status === 'returned_to_warehouse');
@@ -1266,7 +1269,7 @@ async function khoApiKhoSlipsGetHandler(deps, ctx) {
     });
     const acctToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     const acctMeta = {
-      pendingPos: state.khoSlips.filter(s => ['in','out','process'].includes(s.type) && !s.voidAll && !s.cancelled && !(s.posConfirm && s.posConfirm.confirmed && s.posConfirm.posSlipId) && !(s.posConfirm && (s.posConfirm.returned || s.posConfirm.status === 'returned_to_warehouse'))).length,
+      pendingPos: state.khoSlips.filter(s => needsPosConfirm(s) && !s.voidAll && !s.cancelled && !(s.posConfirm && s.posConfirm.confirmed && s.posConfirm.posSlipId) && !(s.posConfirm && (s.posConfirm.returned || s.posConfirm.status === 'returned_to_warehouse'))).length,
       checkPending: state.khoSlips.filter(s => s.type === 'check' && !s.voidAll && !s.cancelled && !['approved','rejected'].includes(String(s.checkStatus || s.approvalStatus || '').toLowerCase())).length,
       today: {
         in: state.khoSlips.filter(s => slipDateKey(s) === acctToday && s.type === 'in').length,
@@ -1818,14 +1821,12 @@ async function khoApiKhoSlipsPosConfirmPostHandler(deps, ctx) {
     const slip = state.khoSlips.find(s => s.code === code);
     if (!slip) return send(res, 404, { error: 'Không tìm thấy phiếu ' + code + '.' });
     if (!['in','out','process'].includes(slip.type)) return send(res, 400, { error: 'Chỉ phiếu Nhập/Xuất/Chế biến mới xác nhận POS được.' });
+    if (isWeighSaleOutSlip(slip)) return send(res, 400, { error: 'Phiếu xuất Sale từ phiếu cân không cần Kế toán xác nhận — POS đã tự trừ tồn theo đơn.' });
     if (slip.voidAll) return send(res, 400, { error: 'Phiếu này đã HỦY toàn bộ — không còn hiệu lực để xác nhận POS.' });
     const cur = state.khoPosConfirms.get(code);
     const confirmed = !!(cur && cur.confirmed && cur.posSlipId);
     if (confirmed) return send(res, 409, { error: `Phiếu ${code} đã đẩy POS với ID phiếu ${cur.posSlipId} bởi ${cur.by || 'Kế toán'} lúc ${cur.at || ''} — đã khóa.` });
-    if (action === 'confirm') {
-      const dup = [...state.khoPosConfirms.entries()].find(([otherCode, pc]) => otherCode !== code && pc && pc.confirmed && String(pc.posSlipId || '').trim().toLowerCase() === posSlipId.toLowerCase());
-      if (dup) return send(res, 409, { error: `ID phiếu POS ${posSlipId} đã dùng cho phiếu ${dup[0]} — không xác nhận trùng được.` });
-    }
+    /* June 30/12/2026: một phiếu POS có thể gồm nhiều sản phẩm/phiếu app — cho phép Kế toán xác nhận trùng ID phiếu POS. */
     try { requireWritable(); } catch (e) { return send(res, 403, { error: e.message }); }
     const at = nowFull();
     const actionLabel = action === 'confirm' ? 'Xác nhận' : 'Trả Kho sửa';
