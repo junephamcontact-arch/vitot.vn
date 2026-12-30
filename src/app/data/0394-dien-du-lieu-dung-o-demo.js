@@ -920,7 +920,7 @@
     "tnPhiQuay","tnCa","ktCod","ktCashier","ktDaily","ktShipPay","recon",
     "spOrders","spReturns","spRecon","spBatches","mktCampaigns","mktLeads",
     "mktChannels","mktDaily","qtIssues","qtImprovements","qtBottlenecks",
-    "kpiPlan","codPaid","shipSeq"];
+    "kpiPlan","codPaid"];
   /* v2.201226.35: baseline + version từng khóa shared/private để
      persist chỉ patch khóa đã đổi kèm baseVersion; máy chủ từ
      chối khóa cũ/không phải chủ, xóa rỗng thắng bản cũ. */
@@ -942,7 +942,7 @@
     qtIssues:["quantri","giamdoc"],qtBottlenecks:["quantri","giamdoc"],
     kpiPlan:["quantri","sale"],
     codPaid:["thungan","ketoan","ketoan-th","vandon","ship"],
-    shipSeq:["ship","vandon"],activityLog:[],
+    activityLog:[],
     donTuPay:["hcns","giamdoc","quantri"]};
   function sharedCanWriteClient(k){
     var u=window.VITOT_AUTH_USER||{};
@@ -970,7 +970,7 @@
           "salePeople","myReports","attendanceToday","attendancePrev","otList",
           "deptNotifs","promos","shipProofBills","notifUnread","staffList",
           "saleTickets","stockIn","stockOut","khoChecks","khoProcess","adminNotifs","myAttendanceHistory","ktOpen","dispatchSelected",
-          "khoSuggests","inventory"].indexOf(k)>=0)return;
+          "khoSuggests","inventory","shipSeq"].indexOf(k)>=0)return;
         if(rec.collection==="shared-state"&&SHARED_KEYS.indexOf(k)<0)return;
         if(rec.collection!=="shared-state"&&!own&&SHARED_KEYS.indexOf(k)<0)return;
         var cur=state[k],next=saved[k];
@@ -1324,7 +1324,7 @@
     "spReturns","spRecon","spBatches","mktCampaigns","mktLeads",
     "mktChannels","mktDaily","qtIssues","qtImprovements","qtBottlenecks",
     "kpiPlan","settings","khoSettings","departments","navLabels",
-    "codPaid","shipSeq","attendanceIn","checkedOut","tnLog",
+    "codPaid","attendanceIn","checkedOut","tnLog",
     "tnClosed","commonAttIn","commonAttOut"];
   var SCHED_MAP_KEYS={calModes:1,wsCalModes:1,calRegistered:1,
     wsCalRegistered:1,shiftTimes:1,saleShiftCodes:1,workForms:1};

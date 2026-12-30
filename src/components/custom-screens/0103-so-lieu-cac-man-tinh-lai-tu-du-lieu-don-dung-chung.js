@@ -1142,7 +1142,28 @@ function refreshShipList(list){
 function commitShipOrder(list){
   var pool=list.getAttribute("data-ship-list");
   var codes=shipListCards(list).map(function(c){return c.getAttribute("data-ship-code");});
-  if(pool==="mine"){ state.shipSeq=codes; return; }
+  if(pool==="mine"){
+    state.shipSeq=codes;
+    /* v81 June 30/12: thứ tự chuyến lưu theo từng Ship ở máy chủ
+       (claim.seq qua /ship-pos/reorder). Trước đây chỉ ghi
+       state.shipSeq dùng chung mọi Ship trong snapshot, lượt đồng
+       bộ sau ghi đè nên đổi chỗ một lúc lại về như cũ. */
+    window.__vtShipOrderPending={codes:codes.slice(),
+      until:Date.now()+20000};
+    if(window.vitotApiFetch){
+      var ids=codes.map(function(c){
+        return Number(String(c).replace(/\D/g,""));})
+        .filter(function(n){return n>0;});
+      window.vitotApiFetch("/api/legacy/ship-pos/reorder",
+        {orderIds:ids},{timeout:10000}).catch(function(){
+          if(typeof toast==="function")
+            toast("err","Chưa lưu được thứ tự, đã báo Admin");
+          if(typeof reportToAdmin==="function")
+            reportToAdmin("Ship sắp xếp đơn chưa lưu được thứ tự");
+        });
+    }
+    return;
+  }
   var ordered=codes.map(findOrder).filter(function(o){return !!o;});
   var k=0;
   state.orders=state.orders.map(function(o){

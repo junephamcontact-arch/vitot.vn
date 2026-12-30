@@ -520,6 +520,15 @@
         c.hiddenReason=o.hiddenReason||"";c.flow=o.flow||"";
         c.internalNote=o.internalNote||"";c.partnerName=o.partnerName||"";
         return c;});
+    /* v81: Đơn của tôi theo thứ tự chuyến máy chủ trả (claim.seq
+       của đúng Ship). Lượt tải cũ đang bay trước khi lưu thứ tự
+       không được trả thẻ về chỗ cũ. */
+    if(viewerKind()==="ship"){
+      var pend81=window.__vtShipOrderPending;
+      if(!(pend81&&pend81.until>Date.now()
+          &&Array.isArray(pend81.codes)&&pend81.codes.length))
+        state.shipSeq=mine.map(function(o){return o.code;});
+    }
     var seen={},fresh=[];
     /* v80 một mã một thẻ, classify máy chủ ở dispatch thắng thẻ hồ
        trùng: không mất assignable/dispatchOnly làm Vận đơn chưa gán
