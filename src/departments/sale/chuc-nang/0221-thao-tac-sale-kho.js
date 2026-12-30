@@ -220,7 +220,7 @@ function formSaveHook(name,arg,v,photoState){
   }
   if(name==="process"){
     var slipId=String(v.slip).split(" ")[0];
-    var slip2=state.stockOut.filter(function(x){return x.id===slipId;})[0];
+    var slip2=state.stockOut.filter(function(x){return x.id===slipId&&(x.exportType||x.purpose||x.why)==="Sang chế biến"&&!x.cancelled;})[0];
     if(!slip2){ toast("err","Chưa có phiếu xuất sang chế biến còn tồn, tạo phiếu xuất sang chế biến trước"); return "stop"; }
     var usedKg=state.khoProcess.filter(function(b){return b.slipId===slipId;}).reduce(function(s,b){return s+b.inKg;},0);
     var remainSlip=Number(String(slip2.qty).replace(",","."))-usedKg;

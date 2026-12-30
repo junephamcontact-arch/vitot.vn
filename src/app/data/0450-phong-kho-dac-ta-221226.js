@@ -1344,8 +1344,12 @@
       return Promise.resolve(wipCache.slips);
     wipCache.loading=api("/api/legacy/kho/proc-control")
       .then(function(j){
-        var slips=((j&&j.wip)||[]).map(function(s){
-          return {code:s.code,warehouse:s.warehouse||"",
+        var slips=((j&&j.exportType==="Sang chế biến"&&j.wip)||[])
+          .filter(function(s){
+            return s&&(s.exportType||s.purpose)==="Sang chế biến";
+          }).map(function(s){
+          return {code:s.code,exportType:s.exportType||s.purpose,
+            warehouse:s.warehouse||"",
             createdAt:s.createdAt||"",creatorName:s.creatorName||"",
             lines:(s.lines||[]).filter(function(l){
               return Number(l.remaining)>0;
@@ -1365,9 +1369,11 @@
         /* Dự phòng dữ liệu đã nạp: phiếu xuất Sang chế biến
            chưa hủy trong state.stockOut. */
         var slips=(state.stockOut||[]).filter(function(s){
-          return s.why==="Sang chế biến"&&!s.voided;
+          return (s.exportType||s.purpose||s.why)==="Sang chế biến"
+            &&!s.voided&&!s.cancelled;
         }).map(function(s){
-          return {code:s.code,warehouse:s.warehouse||"",
+          return {code:s.code,exportType:"Sang chế biến",
+            warehouse:s.warehouse||"",
             createdAt:s.time||"",creatorName:s.by||"",
             lines:(s.lines||[]).map(function(l){
               return {name:l.prod||l.name||"",

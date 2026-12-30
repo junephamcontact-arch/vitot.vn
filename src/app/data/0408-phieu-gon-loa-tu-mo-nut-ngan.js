@@ -55,7 +55,7 @@
       var type=kind==="in"?"Phiếu nhập":"Phiếu xuất";
       var main=slipMainProduct(s),summary=slipSummary(s);
       var acts=[["Chi tiết","stock-detail",kind+"|"+s.id,"gray","eye"]];
-      if(kind==="out"&&s.why==="Sang chế biến"&&s.status==="Còn tồn")
+      if(kind==="out"&&(s.exportType||s.purpose||s.why)==="Sang chế biến"&&!s.cancelled)
         acts.unshift(["Mở chế biến","go","kho:che-bien","tinted","refresh"]);
       var hasPhoto=s.hasPhoto!=null?s.hasPhoto:!!s.photoLabel;
       var search=[s.id,type,s.prod,s.by,s.why||"",s.status,s.time,whOf(s),

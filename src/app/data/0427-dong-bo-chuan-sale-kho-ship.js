@@ -192,7 +192,10 @@
                   unit:l.unit||"",
                   kg:l.kg||(/^(kg|khối lượng)$/i.test(l.unit||"")?l.qty:""),
                   bi:l.bi||l.tare||0};}),
-              why:r.exportType||r.recipient||r.supplier||"",
+              exportType:r.type==="out"?(r.exportType||r.purpose||""):"",
+              purpose:r.type==="out"?(r.exportType||r.purpose||""):"",
+              why:r.type==="out"?(r.exportType||r.purpose||"")
+                :(r.supplier||r.recipient||""),
               by:r.creatorName||r.creator_name||"",
               time:r.createdAt||r.created_text||"",
               status:r.voidAll?"Đã hủy":((r.type==="in"||r.type==="out")

@@ -25633,7 +25633,8 @@ async function adminRevFlows(tk) {
       }
       const remainingTotal = round3(lines.reduce((a, x) => a + Math.max(0, x.remaining), 0));
       slips.push({
-        code: s.code, warehouse: s.warehouse || '', createdAt: s.createdAt || '', dateKey: s.dateKey || '',
+        code: s.code, exportType: PROC_EXPORT_TYPE, purpose: PROC_EXPORT_TYPE,
+        warehouse: s.warehouse || '', createdAt: s.createdAt || '', dateKey: s.dateKey || '',
         creatorName: s.creatorName || '', recipient: s.recipient || '', lines, batches,
         remainingTotal, closed: lines.every(x => x.remaining <= 1e-9),
         ageDays: ageDays(s.dateKey), warn: remainingTotal > 1e-9 && ageDays(s.dateKey) > ctrl.wipWarnDays

@@ -706,7 +706,10 @@
           warehouse:r.warehouse||first.warehouse||"",
           lines:ls.map(function(l){return {prod:l.product_name||"",code:l.product_code||"",
             qty:l.qty,unit:l.unit||"",kg:l.kg||"",bi:l.tare_kg||l.bi||0};}),
-          why:r.export_type||r.recipient||r.supplier||"",by:r.creator_name||"",
+          exportType:r.type==="out"?(r.export_type||r.purpose||""):"",
+          purpose:r.type==="out"?(r.export_type||r.purpose||""):"",
+          why:r.type==="out"?(r.export_type||r.purpose||"")
+            :(r.supplier||r.recipient||""),by:r.creator_name||"",
           time:r.created_text||dmy(r.date_key),status:r.stage||"Đã ghi",
           tone:/huy|hủy/i.test(r.stage||"")?"red":"green",
           photo:driveViewUrl("kho",ph0.fileId),photoFileId:ph0.fileId||"",

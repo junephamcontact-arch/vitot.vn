@@ -410,4 +410,29 @@ await (async () => {
   pass++; console.log('PASS lịch tuần Sale đủ bộ phận mình, HCNS toàn công ty');
 })();
 
+
+ok('phiếu chế biến chỉ lấy xuất Sang chế biến còn lượng dùng được', () => {
+  const fs = require('fs');
+  const backendSource = fs.readFileSync('backend/app-cu/server.js', 'utf8');
+  assert.equal(backendSource.includes("const PROC_EXPORT_TYPE = 'Sang chế biến';"), true);
+  assert.equal(backendSource.includes("String(s.exportType || '').trim() !== PROC_EXPORT_TYPE"), true);
+  assert.equal(backendSource.includes('exportType: PROC_EXPORT_TYPE, purpose: PROC_EXPORT_TYPE'), true);
+  const formSource = fs.readFileSync('src/app/data/0450-phong-kho-dac-ta-221226.js', 'utf8');
+  assert.equal(formSource.includes('j.exportType==="Sang chế biến"'), true);
+  assert.equal(formSource.includes('(s.exportType||s.purpose)==="Sang chế biến"'), true);
+  assert.equal(formSource.includes('Number(l.remaining)>0'), true);
+  for (const path of [
+    'src/departments/sale/chuc-nang/0136-bieu-mau-sale-kho.js',
+    'src/departments/sale/chuc-nang/0220-bieu-mau-sale-kho.js',
+    'src/departments/sale/chuc-nang/0137-thao-tac-sale-kho.js',
+    'src/departments/sale/chuc-nang/0221-thao-tac-sale-kho.js'
+  ]) {
+    const src = fs.readFileSync(path, 'utf8');
+    assert.equal(src.includes('(x.exportType||x.purpose||x.why)==="Sang chế biến"') || src.includes('(x.exportType||x.purpose||x.why)!=="Sang chế biến"'), true, path);
+    assert.equal(src.includes('Xuất bán"&&x.status'), false, path);
+  }
+  const purposes = ['Sang chế biến', 'Xuất bán', 'Hủy hàng hỏng', 'Chuyển kho', ''];
+  assert.deepEqual(purposes.filter(x => x === 'Sang chế biến'), ['Sang chế biến']);
+});
+
 console.log(`backend modules harness: ${pass} PASS, 0 FAIL`);

@@ -203,7 +203,7 @@ function formDefaults(name,arg,f){
     return cloneForm(f,fields2);
   }
   if(name==="process"){
-    var slips=state.stockOut.filter(function(x){return x.why==="Sang chế biến"&&x.status==="Còn tồn"&&!x.cancelled;});
+    var slips=state.stockOut.filter(function(x){if((x.exportType||x.purpose||x.why)!=="Sang chế biến"||x.cancelled)return false;var used0=state.khoProcess.filter(function(b){return b.slipId===x.id;}).reduce(function(s,b){return s+b.inKg;},0);return Number(String(x.qty).replace(",","."))-used0>0.001;});
     var opts2=slips.map(function(x){
       var used=state.khoProcess.filter(function(b){return b.slipId===x.id;}).reduce(function(s,b){return s+b.inKg;},0);
       return x.id+" · "+x.prod+" còn "+fmtKg(Number(String(x.qty).replace(",","."))-used)+" kg";
