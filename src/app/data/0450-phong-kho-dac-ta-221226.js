@@ -828,6 +828,8 @@
     clearTimeout(prodSearchTimer);
     var mySeq=++prodSearchSeq;
     prodSearchTimer=setTimeout(function(){
+      var attempt=0;
+      var runSearch=function(){
       /* v2.221226.12: bỏ blind=1 — blind che tồn kho nên dữ liệu
          kho đã có không hiện trong form. Kèm kho đang chọn để
          tồn đúng kho nhập. Backend vẫn tự che theo quyền. */
@@ -859,6 +861,9 @@
           else combo.removeAttribute("data-empty-text");
           /* Rỗng cũng vẽ menu: hiện rõ không thấy/danh mục trống,
              không im lặng để người dùng tưởng chưa tải. */
+          if(!rows.length&&j&&j.posCatalog&&j.posCatalog.syncing&&attempt<2){
+            attempt++;setTimeout(runSearch,3000);return;
+          }
           if(typeof comboRenderMenu==="function"
               &&document.contains(combo))
             comboRenderMenu(combo,false);
@@ -872,6 +877,8 @@
               &&document.contains(combo))
             comboRenderMenu(combo,false);
         });
+      };
+      runSearch();
     },180);
   }
   function readCombo(combo){

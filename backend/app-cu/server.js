@@ -22114,9 +22114,13 @@ function posCatalogPublicStatus() {
     ttlSec: Math.round(POS_CATALOG_TTL_MS / 1000), sync: posCatalogCache.sync,
     error: posCatalogCache.error || '', syncing: !!posCatalogCache.promise };
 }
-function posCatalogKickBackground(reason) {
+function posCatalogKickBackground(reason, activeSearch) {
   try {
-    if (!LEGACY_BACKGROUND || db4NightQuiet()) return posCatalogPublicStatus();
+    /* 30/12/2026: Kho tìm chủ động 07:59, đệm rỗng sau restart đêm
+       nhưng cổng ngoài khung chặn đồng bộ đầu ngày nên trả rỗng.
+       Thao tác chủ động được đọc POS một lượt dùng chung; nền tự
+       động vẫn giữ khung 08:00-21:00. */
+    if (!LEGACY_BACKGROUND || (db4NightQuiet() && !activeSearch)) return posCatalogPublicStatus();
     posCatalogEnsureLoaded();
     const cfg = posCatalogAdminKeyCfg();
     const stale = !posCatalogCache.items.length || posCatalogCache.source !== 'pos'
@@ -22129,8 +22133,17 @@ function posCatalogKickBackground(reason) {
   } catch (e) { console.error('[pos-catalog] kiểm tra đệm lỗi:', e.message); }
   return posCatalogPublicStatus();
 }
-function posCatalogSearchLocal(query, limit) {
-  posCatalogKickBackground('search-stale');
+async function posCatalogSearchLocal(query, limit) {
+  posCatalogKickBackground('search-stale', true);
+  /* Đệm rỗng là lỗi chặn vận hành: chờ lượt đồng bộ dùng chung tối
+     đa 25 giây thay vì trả rỗng ngay. Đệm cũ còn dữ liệu thì trả
+     ngay và đồng bộ nền, không làm chậm lượt gõ. */
+  if (!posCatalogCache.items.length && posCatalogCache.promise) {
+    await Promise.race([
+      posCatalogCache.promise.catch(() => null),
+      new Promise(resolve => setTimeout(resolve, 25000))
+    ]);
+  }
   const rows = searchPosCatalog(posCatalogCache.items, query, limit);
   return { rows, status: posCatalogPublicStatus() };
 }
@@ -25988,7 +26001,7 @@ async function adminRevFlows(tk) {
         await posCatalogSyncNow('manual');
       }
       const tSearch = Date.now();
-      const found = posCatalogSearchLocal(q, 50);
+      const found = await posCatalogSearchLocal(q, 50);
       const status = found.status || {};
       return send(res, 200, { ok: true, pilot: 'pos-catalog-cache-admin-key', shopId: status.shopId,
         hasKey: !!status.hasAdminKey, hasAdminKey: !!status.hasAdminKey, keySource: 'admin-system',

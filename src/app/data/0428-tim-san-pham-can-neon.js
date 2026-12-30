@@ -62,7 +62,10 @@
         +"&stock=1&limit=20&q="+enc)
         .catch(function(){return null;})
     ]).then(function(all){
-      if(all[0])cache[ck]=Date.now();
+      if(all[0]&&!(all[0].posCatalog&&all[0].posCatalog.syncing&&!(all[0].items||[]).length))cache[ck]=Date.now();
+      if(all[0]&&all[0].posCatalog&&all[0].posCatalog.syncing&&!(all[0].items||[]).length){
+        setTimeout(function(){search(q,input);},3000);return;
+      }
       if(my!==seq)return;
       window.__vtWeighProdDiag={q:q||"",
         warehouse:all[0]&&all[0].items?all[0].items.length:null,

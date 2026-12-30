@@ -875,7 +875,7 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
     const wh = String(url.searchParams.get('warehouse') || '').trim();
     const q = String(url.searchParams.get('q') || '').trim();
     const limit = Math.min(200, Math.max(1, parseInt(url.searchParams.get('limit') || '20') || 20));
-    const found = posCatalogSearchLocal(q, Math.min(200, Math.max(limit, 50)));
+    const found = await posCatalogSearchLocal(q, Math.min(200, Math.max(limit, 50)));
     const status = found.status || {};
     const normWh = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
     let rows = (found.rows || []).map(i => {
@@ -895,9 +895,11 @@ async function khoApiKhoProductsGetHandler(deps, ctx) {
       posCatalog: { source: status.source || '', total: status.total || 0, cacheAgeSec: status.cacheAgeSec,
         hasAdminKey: !!status.hasAdminKey, keySource: status.keySource || 'admin-system', syncing: !!status.syncing,
         error: status.error || '' },
-      posNote: rows.length ? '' : (status.hasAdminKey
-        ? 'Chưa thấy sản phẩm khớp trong đệm POS nền — thử mã mẫu/Mã SP/barcode hoặc Admin đồng bộ lại danh mục POS.'
-        : 'Admin chưa gắn Key POS hệ thống trong Hồ sơ nhân sự Admin — June gắn key có quyền sản phẩm/tồn/giá rồi đồng bộ lại.') }, { etag: true });
+      posNote: rows.length ? '' : (status.syncing
+        ? 'Đang đồng bộ danh mục POS đầu ngày, thử lại sau ít giây.'
+        : (status.hasAdminKey
+          ? 'Chưa thấy sản phẩm khớp trong đệm POS nền — thử mã mẫu/Mã SP/barcode hoặc Admin đồng bộ lại danh mục POS.'
+          : 'Admin chưa gắn Key POS hệ thống trong Hồ sơ nhân sự Admin — June gắn key có quyền sản phẩm/tồn/giá rồi đồng bộ lại.')) }, { etag: true });
   } catch (e) {
     return send(res, 500, { error: 'Chưa tìm được sản phẩm, đã báo Admin. Thử lại sau ít phút.' });
   }
