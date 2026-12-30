@@ -116,8 +116,12 @@
     var t=now();
     Object.keys(obj).forEach(function(k){
       var x=obj[k];
+      var html=String(x&&x.html||"");
+      var screenRoots=(html.match(/class="screen(?:\s|")/g)||[]).length;
+      var shipHtml=/Theo từng ship|ĐVVC · tỉ trọng đơn POS/.test(html);
       if(!x||!x.html||t-Number(x.at||0)>TTL
-          ||shipNoKeep(x.dept||"",x.screen||""))delete obj[k];
+          ||shipNoKeep(x.dept||"",x.screen||"")
+          ||screenRoots>1||shipHtml)delete obj[k];
     });
     var keys=Object.keys(obj).sort(function(a,b){
       return Number(obj[b].at||0)-Number(obj[a].at||0);
@@ -216,6 +220,11 @@
     if(!key||typeof state==="undefined")return false;
     var html=sanitizedHtml();
     if(!meaningful(html)||html.length>MAX_ONE)return false;
+    /* Không chụp DOM đã nhiễm/trùng màn (vd Kho chứa Vận đơn)
+       vào ảnh khôi phục của màn hiện tại. */
+    if((html.match(/class="screen(?:\s|")/g)||[]).length>1
+        ||/Theo từng ship|ĐVVC · tỉ trọng đơn POS/.test(html))
+      return false;
     var path=pathKey();
     var slot=storeKey(key,state.dept||u.dept||"",state.screen||"");
     var sig=slot+"|"+html.length+"|"

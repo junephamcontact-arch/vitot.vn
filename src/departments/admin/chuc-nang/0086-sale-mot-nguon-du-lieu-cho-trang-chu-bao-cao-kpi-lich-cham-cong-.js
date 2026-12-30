@@ -725,9 +725,17 @@ function vtDropScreenDom(key){
   vtScreenDomOrder=vtScreenDomOrder.filter(function(k){
     return k!==key;});
 }
+function vtClearContentDom(){
+  while(content.firstChild)content.removeChild(content.firstChild);
+}
 function vtStashScreenDom(key){
   if(vtIsShipNoDomKey(key)){
     vtDropScreenDom(key);
+    /* 30/12/2026: màn Ship/Vận đơn không đệm DOM, nhưng khi rời
+       màn vẫn phải dọn DOM cũ. Trước đây chỉ bỏ đệm rồi giữ
+       nguyên nội dung Vận đơn; màn Kho lấy từ đệm bị gắn thêm
+       phía sau nên Kho/Vận đơn trùng và Vận đơn lặp hai lần. */
+    vtClearContentDom();
     window.__vtScreenDomDiag.shipBypassed++;
     return;
   }
@@ -758,6 +766,9 @@ function vtTakeScreenDom(key){
   delete vtScreenDomCache[key];
   vtScreenDomOrder=vtScreenDomOrder.filter(function(k){
     return k!==key;});
+  /* Một màn đích chỉ có một gốc .screen: không gắn đệm lên
+     DOM sót của màn trước. */
+  vtClearContentDom();
   content.appendChild(entry.frag);
   window.__vtScreenDomDiag.restored++;
   return entry;
