@@ -6823,7 +6823,7 @@ const DEPT_FEATURES = {
 /* v3.10: mặc định CHỈ XEM theo bộ phận (không Thao tác) — Thu ngân/
    Vận đơn xem ảnh + số lượng cân để đối chiếu tiền/book ship, mọi
    endpoint ghi của cân hàng chốt cứng theo bộ phận Sale/Kho/Admin. */
-const DEPT_VIEW_ONLY_FEATURES = { vandon: ['weigh', 'cod-recon'], thungan: ['weigh', 'cod-recon'], ketoan: ['cod-recon'], ketoanth: ['cod-recon'], ketoannb: ['cod-recon'] }; /* v191, v196 thêm Kế toán tổng hợp/nội bộ xem COD */
+const DEPT_VIEW_ONLY_FEATURES = { vandon: ['weigh', 'cod-recon'], thungan: ['weigh', 'cod-recon'], ketoan: ['cod-recon', 'ship-stats'], ketoanth: ['cod-recon', 'ship-stats'], ketoannb: ['cod-recon', 'ship-stats'] }; /* v191, v196 thêm Kế toán tổng hợp/nội bộ xem COD */
 const DEPT_LANDING = {
   admin: 'dashboard', sale: 'sale-overview', kho: 'kho-dashboard', vandon: 'ship-home',
   ship: 'ship-pos', thungan: 'ship-home', ketoan: 'messages', hcns: 'messages', quantri: 'messages', ketoanth: 'messages', ketoannb: 'messages', mkt: 'messages', shopee: 'messages'
