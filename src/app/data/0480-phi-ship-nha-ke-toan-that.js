@@ -1,10 +1,11 @@
 "use strict";
-/* v5.301226.87 (June 30/12/2026): Phí ship nhà Kế toán đồng bộ
+/* v5.301226.88 (June 30/12/2026): Phí ship nhà Kế toán đồng bộ
    cùng nguồn Vận đơn Theo từng ship: /ship-stats +
    /ship-pos-note-stats, lấy max từng trường như màn Vận đơn.
    Lọc Hôm nay/Hôm qua/7 ngày/Tháng này/Tùy chọn; KPI, bảng và
    chi tiết đơn cùng kỳ. Thanh toán nhập số tiền thực tế, lưu
-   người/giờ/lịch sử theo đúng kỳ trong ktShipPay. */
+   người/giờ/lịch sử theo đúng kỳ trong ktShipPay.
+   Ngày giờ trả chỉ ghi khi Kế toán xác nhận thanh toán; bỏ thanh lọc trạng thái. */
 (function(){
   var SHIP_NHA=["Lê Tuấn Sơn","Đỗ Văn Chiến","Nguyễn Bá Dần",
     "Nguyễn Gia Bảo","Nguyễn Xuân Hoàng"];
@@ -122,7 +123,7 @@
         cod:num(x.cod),fee:fee,paid:paid,
         paidAt:entry.paidAt,paidBy:entry.paidBy,
         lastPaidAmount:entry.lastPaidAmount,payments:entry.payments,
-        paymentsByPeriod:book,payDay:dmy(addDays(r.to,1)),
+        paymentsByPeriod:book,payDay:entry.paidAt||"",
         st:done?"Đã thanh toán":paid>0?"Đã thanh toán một phần"
           :"Chờ thanh toán",
         tone:done?"green":"amber"};
@@ -179,7 +180,7 @@
         if(!S[d+":tra-phi-ship-nha"])
           S[d+":tra-phi-ship-nha"]={src:"that",custom:"ktShipPay"};
         S[d+":tra-phi-ship-nha"].sub=
-          "Phí theo đơn đã giao của từng ship nhà · trả ngày hôm sau, không trừ vào COD";
+          "Phí theo đơn đã giao của từng ship nhà · ghi ngày giờ khi Kế toán thanh toán, không trừ vào COD";
         S[d+":tra-phi-ship-nha"].src="that";
         S[d+":tra-phi-ship-nha"].custom="ktShipPay";
         S[d+":tra-phi-ship-nha"].headActs=[];
@@ -438,9 +439,6 @@
           :'<div class="kpi"><span class="lbl">'+escH(k[1])
             +'</span><span class="num">'+k[2]+'</span></div>';
       }).join("")+"</div>";
-    if(typeof ktFilters==="function")
-      h+=ktFilters([["all","Tất cả"],["cho-tra","Chờ thanh toán"],
-        ["da-tra","Đã thanh toán"]]);
     var body=rows.map(function(x){
       var con=Math.max(0,num(x.fee)-num(x.paid));
       var done=num(x.fee)>0&&con===0;
@@ -482,7 +480,7 @@
         +(con?'<span class="kt-num-neg">'+escH(money(con))+"</span>":"—")
         +"</td>"
         +(typeof dtCell==="function"
-          ?dtCell("Ngày trả",escH(x.payDay||dmy(addDays(r.to,1))),"dt-center")
+          ?dtCell("Ngày giờ trả",escH(num(x.paid)>0?(x.paidAt||x.payDay||"—"):"—"),"dt-center")
             +dtCell("Trạng thái",
               typeof pill==="function"?pill(x.st,x.tone):escH(x.st),
               "dt-center")
@@ -509,7 +507,7 @@
       +'<td class="dt-num" data-label="Còn phải trả" data-total="con" data-total-format="money">'
       +escH(money(remain))+"</td>"
       +(typeof dtCell==="function"
-        ?dtCell("Ngày trả","—","dt-center")
+        ?dtCell("Ngày giờ trả","—","dt-center")
           +dtCell("Trạng thái","—","dt-center")
           +dtCell("Thao tác","","dt-actions")
         :"<td>—</td><td>—</td><td></td>")
@@ -518,7 +516,7 @@
       ?dtTable("Bảng trả phí ship theo từng ship nhà",
         [["Ship","dt-left"],["Tổng đơn"],["Đơn đã giao"],["COD"],
          ["Phí cần trả"],["Đã thanh toán"],["Còn phải trả"],
-         ["Ngày trả","dt-center"],["Trạng thái","dt-center"],["Thao tác"]],
+         ["Ngày giờ trả","dt-center"],["Trạng thái","dt-center"],["Thao tác"]],
         body,foot)
       :"<table><tbody>"+body+"</tbody><tfoot>"+foot+"</tfoot></table>";
     var panelBody=(typeof listSearchHTML==="function"
@@ -528,8 +526,7 @@
     var title="Phí ship nhà · "+periodLabel(r);
     h+=typeof dtPanel==="function"
       ?dtPanel("truck","green",title,
-        typeof pill==="function"
-          ?pill("Ngày trả "+dmy(addDays(r.to,1)),"amber"):"",
+"" ,
         panelBody)
       :'<div class="panel"><h3>'+escH(title)+"</h3>"+panelBody+"</div>";
     return h;
