@@ -2475,12 +2475,9 @@ async function khoApiWeighPosPostHandler(deps, ctx) {
     if (String(r.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale tạo phiếu mới thao tác được trên phiếu của mình.' });
     const posId = String(b.posOrderId || '').trim().toUpperCase();
     if (!/^[A-Z0-9][A-Z0-9._-]{3,31}$/.test(posId)) return send(res, 400, { error: 'Nhập mã đơn POS hợp lệ (4–32 ký tự chữ/số) rồi mới xuất kho.' });
-    /* June 29/12/2026: nhiều dòng CÙNG một phiếu cân dùng chung
-       một mã đơn POS được; chỉ chặn khi mã đã xuất ở phiếu cân
-       KHÁC (khác id và khác mã phiếu CAN). */
-    const dupPos = (await dbQuery(`SELECT r.code FROM weigh_requests r JOIN weigh_lines l ON l.request_id=r.id
-      WHERE r.pos_order_id=$1 AND r.id<>$2 AND r.code<>$3 AND l.status='ordered' AND r.deleted_ms=0 AND r.cancelled_ms=0 LIMIT 1`, [posId, r.id, r.code])).rows[0];
-    if (dupPos) return send(res, 409, { error: `Mã đơn POS ${posId} đã xuất kho ở phiếu cân ${dupPos.code} — kiểm tra lại, không xuất trùng.` });
+    /* June 30/12/2026: khách có thể lấy thêm đồ nên cùng mã đơn
+       POS được dùng ở phiếu cân khác; không chặn trùng giữa các
+       phiếu. Chống xuất trùng vẫn giữ ở từng dòng đã ordered. */
     const ordered = (await dbQuery("SELECT id FROM weigh_lines WHERE request_id=$1 AND status='ordered' LIMIT 1", [r.id])).rows[0];
     if (ordered && String(r.pos_order_id) && String(r.pos_order_id) !== posId) {
       return send(res, 400, { error: 'Phiếu đã có dòng trừ kho theo mã POS cũ — không đổi mã được nữa, báo Kho/Admin nếu nhầm.' });
@@ -2524,13 +2521,10 @@ async function khoApiWeighLineConfirmPostHandler(deps, ctx) {
     const backupReady = l.status === 'waiting' && backupKg > 0 && (l.backup_photo_file_id || l.backup_photo_url);
     if (backupReady && !(Number(l.qty) > 0)) l.qty = backupKg;
     if (l.status !== 'weighed' && !backupReady) return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — chỉ xác nhận được dòng Chờ xác nhận.` });
-    /* Mã đơn đã dùng xuất ở phiếu cân khác: chặn xuất trùng 409.
-       Nhiều dòng cùng một phiếu cân (cùng request_id hoặc cùng
-       mã phiếu CAN) dùng chung một mã đơn được, mỗi dòng một XH. */
-    const dupPos = (await dbQuery(`SELECT r.code FROM weigh_requests r JOIN weigh_lines wl ON wl.request_id=r.id
-      WHERE r.pos_order_id=$1 AND r.id<>$2 AND r.code<>$3 AND wl.status='ordered'
-        AND r.deleted_ms=0 AND r.cancelled_ms=0 LIMIT 1`, [posOrderId, l.request_id, l.req_code])).rows[0];
-    if (dupPos) return send(res, 409, { error: `Mã đơn POS ${posOrderId} đã xuất kho ở phiếu cân ${dupPos.code} — kiểm tra lại, không xuất trùng.` });
+    /* June 30/12/2026: cùng mã đơn POS được dùng ở phiếu cân khác
+       khi khách lấy thêm đồ. Mỗi dòng vẫn chỉ xuất một lần nhờ
+       chốt trạng thái ordered/deduct_slip_code ở trên và UPDATE
+       nguyên tử bên dưới. */
     const orderedSameReq = (await dbQuery(`SELECT wl.id, r.pos_order_id FROM weigh_lines wl JOIN weigh_requests r ON r.id=wl.request_id
       WHERE (wl.request_id=$1 OR r.code=$2) AND wl.status='ordered' LIMIT 1`, [l.request_id, l.req_code])).rows[0];
     const sameReqPosId = String((orderedSameReq && orderedSameReq.pos_order_id) || l.pos_order_id || '').trim().toUpperCase();
