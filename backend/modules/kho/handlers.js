@@ -1199,6 +1199,10 @@ async function khoApiKhoSlipsGetHandler(deps, ctx) {
     }
     const acctWarehouse = String(url.searchParams.get('warehouse') || '').trim();
     if (acctWarehouse) slips = slips.filter(s => String(s.warehouse || '') === acctWarehouse);
+    const acctPurpose = String(url.searchParams.get('purpose') || '').trim();
+    if (['Sang chế biến','Xuất bán','Hủy hàng hỏng','Chuyển kho','Bán hàng (yêu cầu cân)'].includes(acctPurpose)) {
+      slips = slips.filter(s => s.type === 'out' && (acctPurpose === 'Bán hàng (yêu cầu cân)' ? isWeighSaleOutSlip(s) : String(s.exportType || '').trim() === acctPurpose));
+    }
     const acctQ = String(url.searchParams.get('q') || '').trim().toLowerCase();
     if (acctQ) slips = slips.filter(s => {
       const pc = s.posConfirm || {};

@@ -454,4 +454,16 @@ ok('Kế toán trùng ID POS và xuất cân không chờ xác nhận', () => {
   assert.deepEqual(slips.filter(s => ['in','out','process'].includes(s.type) && !isWeigh(s)).length, 3);
 });
 
+ok('Danh sách phiếu Kho tìm theo mục đích thay ô tìm kiếm', () => {
+  const fs = require('fs');
+  const ui = fs.readFileSync('src/app/data/0479-ke-toan-kiem-soat-kho-that.js', 'utf8');
+  const kho = fs.readFileSync('backend/modules/kho/handlers.js', 'utf8');
+  assert.equal(ui.includes('<span>Tìm theo mục đích</span>'), true);
+  assert.equal(ui.includes('data-vt479-filter="purpose"'), true);
+  assert.equal(ui.includes('data-vt479-q'), false);
+  for (const purpose of ['Tất cả mục đích','Sang chế biến','Xuất bán','Hủy hàng hỏng','Chuyển kho','Bán hàng yêu cầu cân']) assert.equal(ui.includes(purpose), true, purpose);
+  assert.equal(kho.includes("url.searchParams.get('purpose')"), true);
+  assert.equal(kho.includes('isWeighSaleOutSlip(s)'), true);
+});
+
 console.log(`backend modules harness: ${pass} PASS, 0 FAIL`);

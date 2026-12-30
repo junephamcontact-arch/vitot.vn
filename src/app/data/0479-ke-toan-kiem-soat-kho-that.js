@@ -9,7 +9,7 @@
   if(window.__vt479KtKho) return;
   window.__vt479KtKho=true;
   var cache={at:0,loading:null,slips:null,total:0,meta:null,inv:null,error:""};
-  var ui={status:"pending",type:"in",period:"today",from:"",to:"",q:"",warehouse:"",shown:20};
+  var ui={status:"pending",type:"in",period:"today",from:"",to:"",purpose:"",warehouse:"",shown:20};
   var loadSeq=0,pendingReload=null;
   function me(){return window.VITOT_AUTH_USER||{};}
   function authed(){return document.body.classList.contains("authed")&&typeof window.vitotApiFetch==="function";}
@@ -50,7 +50,7 @@
     if(ui.status!=="all")q.push("acctStatus="+encodeURIComponent(ui.status));
     if(r[0])q.push("from="+encodeURIComponent(r[0]));
     if(r[1])q.push("to="+encodeURIComponent(r[1]));
-    if(ui.q.trim())q.push("q="+encodeURIComponent(ui.q.trim()));
+    if(ui.purpose)q.push("purpose="+encodeURIComponent(ui.purpose));
     if(ui.warehouse)q.push("warehouse="+encodeURIComponent(ui.warehouse));
     q.push("page="+page,"size="+size);
     return "/api/legacy/kho/slips?"+q.join("&");
@@ -200,13 +200,7 @@
   function readFiltersFromDom(){
     document.querySelectorAll("[data-vt479-filter]").forEach(function(el){
       ui[el.getAttribute("data-vt479-filter")]=el.value||"";});
-    var q=document.querySelector("[data-vt479-q]");if(q)ui.q=q.value||"";
   }
-  document.addEventListener("keydown",function(e){
-    if(!onScreen()||e.key!=="Enter")return;
-    if(e.target&&e.target.hasAttribute&&e.target.hasAttribute("data-vt479-q")){
-      e.preventDefault();clearTimeout(qTimer);readFiltersFromDom();resetAndLoad();}
-  });
   function resetAndLoad(){ui.shown=20;cache.at=0;load(true,false);}
   document.addEventListener("click",function(e){
     var el=e.target.closest?e.target.closest("[data-vt479-detail],[data-vt479-confirm],[data-vt479-return],[data-vt479-check-ok],[data-vt479-check-no],[data-vt479-reload],[data-vt479-more],[data-vt479-kpi],[data-vt479-search]"):null;
@@ -221,7 +215,7 @@
     else if(el.hasAttribute("data-vt479-search")){readFiltersFromDom();resetAndLoad();}
     else if(el.hasAttribute("data-vt479-kpi")){
       var k=el.getAttribute("data-vt479-kpi");
-      if(k==="pending"){ui.status="pending";ui.type="all";ui.period="all";ui.q="";ui.warehouse="";}
+      if(k==="pending"){ui.status="pending";ui.type="all";ui.period="all";ui.purpose="";ui.warehouse="";}
       else if(k==="check"){ui.status="pending";ui.type="check";ui.period="today";}
       else {ui.status="all";ui.type=k;ui.period="today";}
       resetAndLoad();
@@ -231,12 +225,6 @@
     if(!onScreen()||!e.target||!e.target.hasAttribute)return;
     var a=e.target.getAttribute("data-vt479-filter");if(!a)return;
     ui[a]=e.target.value||"";resetAndLoad();
-  });
-  var qTimer=null;
-  document.addEventListener("input",function(e){
-    if(!onScreen()||!e.target||!e.target.hasAttribute||!e.target.hasAttribute("data-vt479-q"))return;
-    ui.q=e.target.value||"";clearTimeout(qTimer);
-    qTimer=setTimeout(function(){ui.shown=20;cache.at=0;load(true,false);},350);
   });
   function actionsFor(s){
     if(["in","out","process"].indexOf(s.type)>=0&&statusOf(s)[0]==="Chờ Kế toán xác nhận"&&canConfirm())
@@ -278,18 +266,18 @@
       +opt("7d","7 ngày",ui.period)+opt("month","Tháng này",ui.period)+opt("custom","Tùy chọn",ui.period)+'</select></label>'
       +'<label><span>Kho</span><select data-vt479-filter="warehouse">'+opt("","Tất cả kho",ui.warehouse)
       +(meta.warehouses||[]).map(function(w){return opt(escHtml(w),escHtml(w),ui.warehouse);}).join("")+'</select></label>'
-      +'<label class="vt479-search"><span>Tìm kiếm</span><input type="search" data-vt479-q value="'+escHtml(ui.q)+'" placeholder="Mã phiếu, sản phẩm, người tạo, ID POS…"></label>'
+      +'<label class="vt479-search"><span>Tìm theo mục đích</span><select data-vt479-filter="purpose">'
+      +opt("","Tất cả mục đích",ui.purpose)+opt("Sang chế biến","Sang chế biến",ui.purpose)
+      +opt("Xuất bán","Xuất bán",ui.purpose)+opt("Hủy hàng hỏng","Hủy hàng hỏng",ui.purpose)
+      +opt("Chuyển kho","Chuyển kho",ui.purpose)+opt("Bán hàng (yêu cầu cân)","Bán hàng yêu cầu cân",ui.purpose)+'</select></label>'
       +(ui.period==="custom"?'<label><span>Từ ngày</span><input type="date" data-vt479-filter="from" value="'+escHtml(ui.from)+'"></label><label><span>Đến ngày</span><input type="date" data-vt479-filter="to" value="'+escHtml(ui.to)+'"></label>':"")
       +'<button type="button" class="btn primary sm vt479-clear" data-vt479-search>Tìm kiếm</button></div>'
       +(shown.length?'<div class="vt452-slip-list">'+shown.map(function(s){return card(s,actionsFor(s));}).join("")+'</div>'
         :'<div class="empty">Không có phiếu phù hợp bộ lọc.</div>')
       +(shown.length<cache.total?'<div class="vt479-more"><button type="button" class="btn primary sm" data-vt479-more>Tải thêm 20 phiếu</button><span>Còn '+(cache.total-shown.length)+' phiếu</span></div>':"")
       +'</div>';
-    var q=ui.q.toLowerCase();
     var invShown=inv.filter(function(r){
-      if(ui.warehouse&&r.warehouse!==ui.warehouse)return false;
-      if(!q)return true;
-      return (r.name+" "+(r.sampleCode||r.code||"")+" "+(r.warehouse||"")).toLowerCase().indexOf(q)>=0;
+      return !ui.warehouse||r.warehouse===ui.warehouse;
     }).slice(0,200);
     h+='<div class="panel vt479-panel"><div class="panel-head"><span class="chip green">'+ic("chart")+'</span><h3>Tồn kho theo mặt hàng · '
       +todayLabel()+'</h3>'+pill(inv.length+" mặt hàng","grey")+'</div>'
