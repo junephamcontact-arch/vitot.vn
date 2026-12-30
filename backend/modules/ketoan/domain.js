@@ -7,12 +7,12 @@ const HRM_PAYROLL_ITEM_KINDS = { bonus:'Thưởng', attendance_bonus:'Thưởng 
   allowance:'Phụ cấp kỳ', deduction:'Khấu trừ', advance:'Tạm ứng đã chi',
   penalty:'Phạt/trừ khác', other_income:'Thu nhập khác' };
 const KETOAN_SHARED_KEY_WRITE = Object.freeze({
-  ktDaily:['ketoan','ketoan-th'], ktShipPay:['ketoan','ketoan-th'],
+  ktDaily:['ketoan','ketoan-th'], ktShipPay:['ketoan','ketoan-th','ketoan-nb','ketoanth','ketoannb'],
   recon:['kho','thungan','ketoan','ketoan-th']
 });
 const KETOAN_SHARED_KEY_READ = Object.freeze({
   ktDaily:['ketoan','ketoan-th','thungan','admin','giamdoc','quantri'],
-  ktShipPay:['ketoan','ketoan-th','admin','giamdoc','quantri'],
+  ktShipPay:['ketoan','ketoan-th','ketoan-nb','ketoanth','ketoannb','admin','giamdoc','quantri'],
   recon:['kho','sale','thungan','ketoan','ketoan-th','admin','giamdoc','quantri']
 });
 const { vhLocNormText } = require('../../shared/text');

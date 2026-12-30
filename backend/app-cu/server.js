@@ -25937,7 +25937,7 @@ async function adminRevFlows(tk) {
      chuyển — tính trên BẢNG CHÍNH (ship nhà + chưa khớp + chưa gắn
      tên), panel đối tác ngoài tách riêng không gộp vào thẻ. */
   if (p === '/api/ship-pos-note-stats' && method === 'GET') {
-    if (!isAdmin(user) && !isDirector(user) && user.dept !== 'ship' && user.dept !== 'vandon' && user.dept !== 'thungan' && user.dept !== 'ketoan' && user.dept !== 'ketoan-th') return send(res,403,{error:'Không có quyền'});
+    if (!isAdmin(user) && !isDirector(user) && user.dept !== 'ship' && user.dept !== 'vandon' && user.dept !== 'thungan' && user.dept !== 'ketoan' && user.dept !== 'ketoan-th' && user.dept !== 'ketoanth' && user.dept !== 'ketoannb' && user.dept !== 'ketoan-nb') return send(res,403,{error:'Không có quyền'});
     const from=String(url.searchParams.get('from')||todayKey()),to=String(url.searchParams.get('to')||from);
     global.__vtNoteStatsCache=global.__vtNoteStatsCache||{};
     const ck=from+'|'+to,hit=global.__vtNoteStatsCache[ck];

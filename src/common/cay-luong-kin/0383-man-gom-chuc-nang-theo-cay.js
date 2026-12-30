@@ -484,7 +484,6 @@ var CFG={
  "ship:tien-cua-toi":["Ví tiền của tôi","COD đã thu, chưa thu và phí","rows","hbar",null],
  "ketoan:tong-quan-kiem-soat":["Kiểm soát nội bộ","Số tiền và chênh lệch cần xử lí","kpi","hbar",null],
  "ketoan:doi-soat-thu-ngan":["Đối soát thu ngân","Chênh lệch theo khoản","table","hbar",/chênh|thiếu|còn/i],
- "ketoan:tra-phi-ship-nha":["Phí ship nhà theo ship","Phí cần trả từng ship","table","hbar",/phí cần trả|còn cần/i],
  "ketoan:doi-soat-tien-hang-ngay":["Số tiền đối soát theo khoản","Tiền đối soát trong ngày","table","hbar",null],
  "ketoan:kiem-soat-nhap-xuat-kho":["Tồn kho theo mặt hàng","Tồn sổ sách, chênh lệch xem ở bảng chi tiết","table","hbar",/tồn sổ/i],
  "hcns:tong-quan-nhan-su":["Nhân sự và việc cần xử lí","Chỉ số nhân sự hiện tại","kpi-count","hbar",null],
@@ -528,7 +527,6 @@ var CFG={
  "ship:loi-cua-toi":["Lỗi và phạt của tôi","Số lỗi theo nhóm","status","donut",null],
  "ketoan-th:kiem-soat-nhap-xuat-kho":["Tồn kho theo mặt hàng","Tồn sổ sách, chênh lệch xem ở bảng chi tiết","table","hbar",/tồn sổ/i],
  "ketoan-th:tong-quan-kiem-soat":["Kiểm soát nội bộ","Số tiền và chênh lệch cần xử lí","kpi","hbar",null],
- "ketoan-th:tra-phi-ship-nha":["Phí ship nhà theo ship","Phí cần trả từng ship","table","hbar",/phí cần trả|còn cần/i]
 };
 /* Màn vận hành/thao tác thuần: không chèn biểu đồ làm loãng việc */
 var SKIP={ "cai-dat":1,"quy-trinh-quy-dinh":1,"thong-bao":1,
@@ -542,7 +540,11 @@ var SKIP={ "cai-dat":1,"quy-trinh-quy-dinh":1,"thong-bao":1,
    Vận đơn (cả màn Vận đơn và Admin/Giám đốc Vận đơn), không
    để đường dự phòng tự vẽ lại từ KPI/bảng. */
 var SKIP_KEYS={ "vandon:tong-quan-dvvc":1,
-  "admin:vh-van-don":1 };
+  "admin:vh-van-don":1,
+  /* v86 June 30/12/2026: Phí ship nhà bỏ biểu đồ, thay KPI. */
+  "ketoan:tra-phi-ship-nha":1,
+  "ketoan-th:tra-phi-ship-nha":1,
+  "ketoan-nb:tra-phi-ship-nha":1 };
 /* v2.221226.53 (June 23/12/2026): Admin/HCNS/Kho/Ship/Sale/Cài đặt
    chỉ giữ biểu đồ chỉ số kinh doanh (doanh thu/xu hướng/tỉ trọng
    tương tự). Bỏ biểu đồ nhân sự/trạng thái/khối lượng việc/đo kỹ

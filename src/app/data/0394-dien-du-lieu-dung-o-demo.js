@@ -933,7 +933,7 @@
     tnCa:["thungan","ketoan","ketoan-th"],
     ktCod:["thungan","ketoan","ketoan-th"],
     ktCashier:["thungan","ketoan","ketoan-th"],
-    ktDaily:["ketoan","ketoan-th"],ktShipPay:["ketoan","ketoan-th"],
+    ktDaily:["ketoan","ketoan-th"],ktShipPay:["ketoan","ketoan-th","ketoan-nb","ketoanth","ketoannb"],
     recon:["kho","thungan","ketoan","ketoan-th"],
     spOrders:["shopee","kho"],spReturns:["shopee","kho"],
     spBatches:["shopee","kho"],spRecon:["shopee","ketoan","ketoan-th"],
