@@ -994,7 +994,7 @@
   }
   function slipStatus(s){
     if(s.voidAll||s.cancelled) return ["Đã hủy","red"];
-    if(s.type==="in"){
+    if(["in","out","process"].indexOf(s.type)>=0){
       var pc=s.posConfirm||{};
       if(pc.confirmed&&pc.posSlipId) return ["Đã đẩy POS","green"];
       if(pc.returned||pc.status==="returned_to_warehouse")
@@ -1205,7 +1205,7 @@
       x.kind==="out"?["Mục đích",x.extra||"Chưa ghi mục đích"]
         :["Nguồn",x.extra]]
       .filter(function(r){return r[1];});
-    if(x.kind==="in"){
+    if(["in","out","process"].indexOf(x.kind)>=0){
       if(pc.confirmed&&pc.posSlipId){
         meta.push(["ID phiếu POS",pc.posSlipId]);
         meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);
@@ -1240,7 +1240,7 @@
       +'<button type="button" class="btn gray sm"'
       +' data-vt451-hist-detail="'+idx+'">'+ic("eye","sm")
       +'<span class="btn-label">Chi tiết</span></button>'
-      +(x.kind==="in"&&canPosConfirm()
+      +(["in","out","process"].indexOf(x.kind)>=0&&canPosConfirm()
         &&!(pc.confirmed&&pc.posSlipId)
         ?'<button type="button" class="btn primary sm"'
           +' data-vt451-pos-confirm="'+idx+'">'
@@ -1351,10 +1351,10 @@
       ||state.dept==="admin"||["ketoan","ketoanth","ketoannb"].indexOf(state.dept)>=0;
   }
   function posConfirmAction(x,action){
-    if(!x||x.kind!=="in") return;
+    if(!x||["in","out","process"].indexOf(x.kind)<0) return;
     var isConfirm=action==="confirm";
     openModal(isConfirm?"Kế toán xác nhận đẩy POS":"Trả Kho sửa",
-      "Phiếu nhập "+x.code,
+      (TYPE_LABEL[x.kind]||"Phiếu kho")+" "+x.code,
       fieldHTML(isConfirm
         ?["posSlipId","ID phiếu POS","text","","",1]
         :["reason","Lý do trả Kho sửa","textarea","","",1]),
@@ -1446,7 +1446,7 @@
           +escHtml(x.extra||"Chưa ghi mục đích")+'</b></div>'
         :(x.extra?'<div class="d-row"><span>Thông tin</span><b>'
           +escHtml(x.extra)+'</b></div>':""))
-      +(x.kind==="in"?(function(){
+      +(["in","out","process"].indexOf(x.kind)>=0?(function(){
           var pc=x.posConfirm||{};
           if(pc.confirmed&&pc.posSlipId)
             return '<div class="d-row"><span>ID phiếu POS</span><b>'

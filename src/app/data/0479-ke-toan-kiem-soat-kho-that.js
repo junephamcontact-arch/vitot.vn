@@ -96,7 +96,7 @@
   function typeLabel(t){return {in:"Phiếu nhập",out:"Phiếu xuất",process:"Phiếu chế biến",check:"Phiếu kiểm",recon:"Phiếu đối soát"}[t]||"Phiếu kho";}
   function statusOf(s){
     if(s.voidAll||s.cancelled)return ["Đã hủy","red"];
-    if(s.type==="in"){var pc=s.posConfirm||{};
+    if(["in","out","process"].indexOf(s.type)>=0){var pc=s.posConfirm||{};
       if(pc.confirmed&&pc.posSlipId)return ["Đã đẩy POS","green"];
       if(pc.returned||pc.status==="returned_to_warehouse")return ["Kho cần sửa","red"];
       return ["Chờ Kế toán xác nhận","amber"];}
@@ -114,7 +114,7 @@
   function card(s,actions){
     var lines=s.lines||[],first=lines[0]||{},st=statusOf(s),pc=s.posConfirm||{};
     var meta=[["Kho",s.warehouse],["Người tạo",s.creatorName||s.by],["Thời gian",s.createdAt||s.time],s.type==="out"?["Mục đích",s.exportType||"Chưa ghi mục đích"]:["Nguồn",s.supplier||s.recipient]];
-    if(s.type==="in"){
+    if(["in","out","process"].indexOf(s.type)>=0){
       if(pc.confirmed&&pc.posSlipId){meta.push(["ID phiếu POS",pc.posSlipId]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}
       else if(pc.returned||pc.status==="returned_to_warehouse"){meta.push(["Lý do trả sửa",pc.reason||"—"]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}
       else meta.push(["POS","Chưa đẩy POS"]);
@@ -151,7 +151,7 @@
     var meta=[["Loại phiếu",typeLabel(s.type)],["Trạng thái",st[0]],["Kho",s.warehouse],
       ["Người tạo",s.creatorName||s.by],["Thời gian",s.createdAt||s.time],
       s.type==="out"?["Mục đích",s.exportType||"Chưa ghi mục đích"]:["Nguồn",s.supplier||s.recipient]];
-    if(s.type==="in"){
+    if(["in","out","process"].indexOf(s.type)>=0){
       if(pc.confirmed&&pc.posSlipId){meta.push(["ID phiếu POS",pc.posSlipId]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}
       else if(pc.returned||pc.status==="returned_to_warehouse"){meta.push(["Lý do trả sửa",pc.reason||"—"]);meta.push(["Người xác nhận Kế toán",pc.by||"Chưa ghi nhận"]);meta.push(["Thời gian xác nhận",pc.at||"Chưa ghi nhận"]);}
       else meta.push(["POS","Chưa đẩy POS"]);
@@ -166,7 +166,7 @@
     var s=findSlip(code);if(!s)return;
     var confirm=action==="confirm";
     var field=confirm?["posSlipId","ID phiếu POS","text","","",1]:["reason","Lý do trả Kho sửa","textarea","","",1];
-    openModal(confirm?"Kế toán xác nhận đẩy POS":"Trả Kho sửa","Phiếu nhập "+code,
+    openModal(confirm?"Kế toán xác nhận đẩy POS":"Trả Kho sửa",typeLabel(s.type)+" "+code,
       fieldHTML(field),confirm?"Xác nhận hoàn thành":"Trả Kho sửa",function(){
         var els=document.querySelectorAll('#scrim.on #modalBody [data-field="'+field[0]+'"] input,#scrim.on #modalBody [data-field="'+field[0]+'"] textarea');
         var el=els.length?els[els.length-1]:document.getElementById("f_"+field[0]);
@@ -218,7 +218,7 @@
     else if(el.hasAttribute("data-vt479-search")){readFiltersFromDom();resetAndLoad();}
     else if(el.hasAttribute("data-vt479-kpi")){
       var k=el.getAttribute("data-vt479-kpi");
-      if(k==="pending"){ui.status="pending";ui.type="in";ui.period="today";}
+      if(k==="pending"){ui.status="pending";ui.type="all";ui.period="all";ui.q="";ui.warehouse="";}
       else if(k==="check"){ui.status="pending";ui.type="check";ui.period="today";}
       else {ui.status="all";ui.type=k;ui.period="today";}
       resetAndLoad();
@@ -236,7 +236,7 @@
     qTimer=setTimeout(function(){ui.shown=20;cache.at=0;load(true,false);},350);
   });
   function actionsFor(s){
-    if(s.type==="in"&&statusOf(s)[0]==="Chờ Kế toán xác nhận"&&canConfirm())
+    if(["in","out","process"].indexOf(s.type)>=0&&statusOf(s)[0]==="Chờ Kế toán xác nhận"&&canConfirm())
       return '<button type="button" class="btn primary sm" data-vt479-confirm="'+escHtml(s.code)+'">Điền ID phiếu POS</button>'
         +'<button type="button" class="btn danger sm" data-vt479-return="'+escHtml(s.code)+'">Trả Kho sửa</button>';
     if(s.type==="check"&&statusOf(s)[0]==="Chờ duyệt kiểm"&&canApproveCheck())

@@ -214,7 +214,7 @@
       state.inlineDetail=null;
     var found=findSlip(code);
     var parsed=parseBody(bodyEl);
-    if(found&&found.kind==="in"&&found.slip.posConfirm
+    if(found&&["in","out","process"].indexOf(found.kind)>=0&&found.slip.posConfirm
         &&found.slip.posConfirm.confirmed
         &&found.slip.posConfirm.posSlipId){
       var pc=found.slip.posConfirm;
@@ -243,7 +243,7 @@
     modal.classList.add("wide","vt-slip-detail-modal");
     modal.dataset.vtModalType="detail";
     var foot=document.getElementById("modalFoot");
-    if(foot&&found&&found.kind==="in"&&found.slip.posConfirm
+    if(foot&&found&&["in","out","process"].indexOf(found.kind)>=0&&found.slip.posConfirm
         &&found.slip.posConfirm.confirmed
         &&found.slip.posConfirm.posSlipId){
       foot.querySelectorAll("[data-vt-slip-delete]").forEach(function(el){
@@ -258,7 +258,7 @@
          hiện hữu ngay trong modal chi tiết. */
       if(found&&(found.kind==="in"||found.kind==="out")
           &&!found.slip.cancelled
-          &&!(found.kind==="in"&&found.slip.posConfirm
+          &&!(found.slip.posConfirm
             &&found.slip.posConfirm.confirmed
             &&found.slip.posConfirm.posSlipId)
           &&!foot.querySelector("[data-vt-slip-delete]")){

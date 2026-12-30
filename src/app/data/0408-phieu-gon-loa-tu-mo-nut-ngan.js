@@ -71,7 +71,7 @@
       ];
       if(kind==="out")meta.push(["Mục đích",s.why||"Chưa ghi mục đích"]);
       else if(s.why)meta.push(["Nguồn",s.why]);
-      if(kind==="in"){
+      if(kind==="in"||kind==="out"){
         var pc=s.posConfirm||{};
         if(pc.confirmed&&pc.posSlipId){
           meta.push(["ID phiếu POS",pc.posSlipId]);
@@ -148,7 +148,7 @@
         +(kind==="out"
           ?'<div class="d-row"><span>Mục đích</span><b>'
             +esc(s.why||"Chưa ghi mục đích")+'</b></div>':"")
-        +(kind==="in"?(function(){
+        +((kind==="in"||kind==="out")?(function(){
           var pc=s.posConfirm||{};
           if(pc.confirmed&&pc.posSlipId)
             return '<div class="d-row"><span>ID phiếu POS</span><b>'
@@ -171,7 +171,7 @@
         +'<div class="d-row"><span>Ảnh chụp</span><b>'
         +(hasPhoto?"Đã có ảnh kèm phiếu":"Không ảnh (tùy chọn)")
         +'</b></div>'
-        +(kind==="in"&&s.posConfirm&&s.posConfirm.confirmed
+        +(s.posConfirm&&s.posConfirm.confirmed
           &&s.posConfirm.posSlipId?""
           :'<div class="d-row"><span>Xóa phiếu</span>'
             +'<b>Chỉ Admin xóa kèm lý do</b></div>');

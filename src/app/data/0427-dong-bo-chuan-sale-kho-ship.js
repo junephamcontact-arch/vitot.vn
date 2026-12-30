@@ -195,13 +195,13 @@
               why:r.exportType||r.recipient||r.supplier||"",
               by:r.creatorName||r.creator_name||"",
               time:r.createdAt||r.created_text||"",
-              status:r.voidAll?"Đã hủy":(r.type==="in"
+              status:r.voidAll?"Đã hủy":((r.type==="in"||r.type==="out")
                 ?((r.posConfirm&&r.posConfirm.confirmed&&r.posConfirm.posSlipId)
                   ?"Đã đẩy POS · ID "+r.posConfirm.posSlipId
                   :((r.posConfirm&&(r.posConfirm.returned||r.posConfirm.status==="returned_to_warehouse"))
                     ?"Kho cần sửa":"Chờ Kế toán xác nhận"))
                 :(r.stage||"Đã ghi")),
-              tone:r.voidAll?"red":(r.type==="in"
+              tone:r.voidAll?"red":((r.type==="in"||r.type==="out")
                 ?((r.posConfirm&&r.posConfirm.confirmed&&r.posConfirm.posSlipId)
                   ?"green":((r.posConfirm&&(r.posConfirm.returned||r.posConfirm.status==="returned_to_warehouse"))?"red":"amber"))
                 :"green"),note:r.note||"",posConfirm:r.posConfirm||null,

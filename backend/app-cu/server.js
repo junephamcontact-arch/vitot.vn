@@ -6753,7 +6753,7 @@ const FEATURES = [
      Kho chỉ XEM trạng thái qua các màn phiếu sẵn có, không có Thao tác
      mặc định. Endpoint /api/kho/slips/pos-confirm chốt cứng Admin +
      Kế toán có quyền Thao tác key này. */
-  { key: 'kho-pos-confirm', label: 'Kho — kế toán xác nhận nhập POS', group: 'KHO' },
+  { key: 'kho-pos-confirm', label: 'Kho — kế toán xác nhận Nhập/Xuất/Chế biến POS', group: 'KHO' },
   /* .69: badge độ mới POS ở Tổng quan kho — Kho xem trạng thái/cảnh báo
      sản phẩm chờ mở; chạy tay/cấu hình chỉ Admin/settings-connections. */
   { key: 'kho-pos-sync', label: 'Kho — đồng bộ dữ liệu POS', group: 'KHO' },
@@ -9604,7 +9604,7 @@ async function loadKho() {
   if (pcR.mode !== 'error') state.khoPosConfirms = parseKhoPosConfirms(pcR.rows);
   else console.error('Đọc XAC_NHAN_POS lỗi — giữ nguyên trạng thái xác nhận tốt gần nhất trong bộ nhớ:', pcR.error || '');
   for (const s of state.khoSlips) {
-    if (s.type !== 'in') { s.posConfirm = null; continue; }
+    if (!['in','out','process'].includes(s.type)) { s.posConfirm = null; continue; }
     const pc = state.khoPosConfirms.get(s.code);
     s.posConfirm = pc ? { confirmed: pc.confirmed, by: pc.by, at: pc.at, posSlipId: pc.posSlipId || '', reason: pc.reason || '', returned: !!pc.returned, status: pc.status || (pc.confirmed ? 'pos_pushed' : 'pending_accounting') } : { confirmed: false, by: '', at: '', posSlipId: '', reason: '', returned: false, status: 'pending_accounting' };
   }
