@@ -1,0 +1,53 @@
+/* v6.311226.7 (June 31/12/2026): tiêu đề màn chính trên topbar PC.
+   Bỏ nút thu gọn sidebar; Mobile giữ menu drawer + tiêu đề cũ. */
+.pc-header .side-toggle{display:none!important}
+.pc-screen-title{
+  min-width:0;
+  max-width:min(56vw,760px);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  color:var(--brand-deep,#14532d);
+  font-size:20px;
+  line-height:1.2;
+  font-weight:800;
+  letter-spacing:0;
+}
+.pc-screen-title[hidden]{display:none!important}
+
+@media (min-width:768px){
+  .shell:not(.mobile) .pc-header{
+    min-height:56px;
+  }
+  /* Chữ h1 đã lên topbar nên ẩn phần lặp trong nội dung.
+     Nút hướng dẫn/làm mới nằm trong h1 vẫn hiện và bấm được. */
+  .shell:not(.mobile) #content .page-head h1.vt-title-in-topbar{
+    margin:0;
+    font-size:0;
+    line-height:0;
+  }
+  .shell:not(.mobile) #content .page-head h1.vt-title-in-topbar
+    :is(.guide-btn,.refresh-btn){
+    font-size:14px;
+    line-height:1;
+    vertical-align:middle;
+  }
+  .shell:not(.mobile) #content .page-head:has(
+    h1.vt-title-in-topbar){
+    margin-bottom:12px;
+  }
+  .shell:not(.mobile) #content .page-head .breadcrumb{
+    margin-bottom:0;
+  }
+}
+
+@media (min-width:768px) and (max-width:1023px){
+  .pc-screen-title{
+    max-width:44vw;
+    font-size:18px;
+  }
+}
+
+@media (max-width:767px){
+  .pc-screen-title{display:none!important}
+}
