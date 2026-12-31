@@ -466,4 +466,23 @@ ok('Danh sách phiếu Kho tìm theo mục đích thay ô tìm kiếm', () => {
   assert.equal(kho.includes('isWeighSaleOutSlip(s)'), true);
 });
 
+ok('Chương trình Sale phản hồi tức thì, ảnh thật, không tải lại toàn bộ', () => {
+  const fs = require('fs');
+  const ui = fs.readFileSync('src/app/data/0398-chuong-trinh-sale-tao-that.js', 'utf8');
+  const table = fs.readFileSync('src/departments/admin/chuc-nang/0087-man-chuyen-biet.js', 'utf8');
+  const mkt = fs.readFileSync('backend/modules/mkt/handlers.js', 'utf8');
+  const legacy = fs.readFileSync('backend/app-cu/server.js', 'utf8');
+  assert.equal((ui.match(/loadPromos\(true\)/g) || []).length, 1);
+  assert.equal(ui.includes('promoBusy[key]'), true);
+  assert.equal(ui.includes('state.promos.splice(idx,1)'), true);
+  assert.equal(ui.includes('upsertPromo(j.promo,editing)'), true);
+  assert.equal(ui.includes('Đang lưu…'), true);
+  assert.equal(table.includes('promoThumbHTML(p)'), true);
+  assert.equal(table.includes('&size=thumb'), true);
+  assert.equal(table.includes('loading="lazy"'), true);
+  assert.equal((mkt.match(/clearCache\(\);/g) || []).length >= 6, true);
+  assert.equal(mkt.includes('await attNotify'), false);
+  assert.equal((legacy.match(/__set_salePromosCache39/g) || []).length >= 5, true);
+});
+
 console.log(`backend modules harness: ${pass} PASS, 0 FAIL`);

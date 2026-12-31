@@ -437,6 +437,28 @@ CUSTOM.penalty = function(){
     +'</div></div><div class="insight"><h3>'+ic("alert")+'Thang xử lí</h3><ul><li>Nhắc nhở trước, tái phạm mới phạt tiền theo quy định.</li><li>Sale chỉ thấy lỗi và điểm của chính mình.</li></ul></div></div></div>';
   return h;
 };
+function promoThumbHTML(p){
+  var src="";
+  if(p.photoFileId)src="/api/legacy/photo-file?kind=sale-promo&fileId="
+    +encodeURIComponent(p.photoFileId)+"&size=thumb";
+  else if(p.photoUrl){
+    var m=String(p.photoUrl).match(/\/d\/([\w-]{4,200})/)
+      ||String(p.photoUrl).match(/[?&]id=([\w-]{4,200})/);
+    src=(m&&/drive\.google\.com|docs\.google\.com/.test(p.photoUrl))
+      ?"/api/legacy/photo-file?kind=sale-promo&fileId="
+        +encodeURIComponent(m[1])+"&size=thumb"
+      :String(p.photoUrl);
+  }
+  var fallback='<span>VITOT FOOD</span><b>'+esc(fmtMoney(p.salePrice))
+    +' <s>'+esc(fmtMoney(p.price))+'</s></b>';
+  if(!src)return '<div class="promo-thumb" role="img" aria-label="'
+    +esc("Chưa có ảnh · "+p.name)+'">'+fallback+'</div>';
+  return '<div class="promo-thumb has-img"><img src="'+esc(src)
+    +'" alt="'+esc("Ảnh chương trình "+p.name)
+    +'" loading="lazy" decoding="async" '
+    +'onerror="this.parentNode.classList.remove(\'has-img\');this.remove()">'
+    +fallback+'</div>';
+}
 function promoTable(manage){
   var rows=state.promos.map(function(p,i){
     var discount=p.price?Math.round((1-p.salePrice/p.price)*100):0;
@@ -452,9 +474,7 @@ function promoTable(manage){
       +'" data-discount="'+discount+'">'
       +dtNameCell("Chương trình",p.name,
         p.by+" đăng"+(p.note?" · "+p.note:"")+" · "+p.img)
-      +dtCell("Ảnh",'<div class="promo-thumb" role="img" aria-label="'
-        +esc(p.img+" · "+p.name)+'"><span>VITOT FOOD</span><b>'
-        +esc(fmtMoney(p.salePrice))+' <s>'+esc(fmtMoney(p.price))+'</s></b></div>',"dt-left")
+      +dtCell("Ảnh",promoThumbHTML(p),"dt-left")
       +dtCell("Giá thường",'<s>'+esc(fmtMoney(p.price))+'</s>',"dt-num")
       +dtCell("Giá KM",esc(fmtMoney(p.salePrice)),"dt-rev")
       +dtCell("Giảm",discount+"%","dt-num")

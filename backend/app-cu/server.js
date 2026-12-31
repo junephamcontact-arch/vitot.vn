@@ -26886,13 +26886,13 @@ async function adminRevFlows(tk) {
     return mktHandlers.mktApiSalePromosPostHandler({ attNotify, audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, needUser, nowText, promoPub, promoValidate, readBody, send, state, todayKey, __set_salePromosCache39: v => { salePromosCache39 = v; } }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/promos/update' && method === 'POST') {
-    return mktHandlers.mktApiSalePromosUpdatePostHandler({ audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, needUser, nowText, promoPub, promoValidate, readBody, saleProgramsList, saleReadPrep, saveSaleProgramsList, send, todayKey }, { req, res, url, user, method, path: p });
+    return mktHandlers.mktApiSalePromosUpdatePostHandler({ __set_salePromosCache39: v => { salePromosCache39 = v; }, audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, needUser, nowText, promoPub, promoValidate, readBody, saleProgramsList, saleReadPrep, saveSaleProgramsList, send, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/promos/end' && method === 'POST') {
-    return mktHandlers.mktApiSalePromosEndPostHandler({ audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, legacyProgramPub, needUser, nowText, promoPub, promoStatusOf, readBody, saleProgramsList, saleReadPrep, saveSaleProgramsList, send, todayKey }, { req, res, url, user, method, path: p });
+    return mktHandlers.mktApiSalePromosEndPostHandler({ __set_salePromosCache39: v => { salePromosCache39 = v; }, audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, legacyProgramPub, needUser, nowText, promoPub, promoStatusOf, readBody, saleProgramsList, saleReadPrep, saveSaleProgramsList, send, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/promos/delete' && method === 'POST') {
-    return mktHandlers.mktApiSalePromosDeletePostHandler({ audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, needUser, nowText, readBody, saleProgramsList, saleReadPrep, saveSaleProgramsList, send }, { req, res, url, user, method, path: p });
+    return mktHandlers.mktApiSalePromosDeletePostHandler({ __set_salePromosCache39: v => { salePromosCache39 = v; }, audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, needUser, nowText, readBody, saleProgramsList, saleReadPrep, saveSaleProgramsList, send }, { req, res, url, user, method, path: p });
   }
   /* Chấm điểm thái độ (June ĐÍNH CHÍNH LẦN 2, v1.291126.30 — GIỮ NGUYÊN
      như cũ): Admin/Giám sát chấm điểm như hiện tại, endpoint needAdmin

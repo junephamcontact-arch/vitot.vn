@@ -133,7 +133,7 @@ table.dt-table{width:100%;border-collapse:collapse;font-size:13.5px}
 .dt-table tr.dt-top .dt-rank-no{background:var(--primary);color:#fff}
 html[data-theme="dark"] .dt-table tr.dt-top .dt-rank-no{color:#0c120d}
 .dt-table tfoot .dt-sub{font-weight:600}
-.promo-thumb{width:96px;min-height:56px;border-radius:10px;background:linear-gradient(135deg,var(--primary),#2e8b47 55%,#57a773);color:#fff;padding:7px 9px;display:flex;flex-direction:column;justify-content:flex-end;gap:1px;text-align:left}
+.promo-thumb{position:relative;overflow:hidden;width:96px;height:64px;min-height:56px;border-radius:10px;background:linear-gradient(135deg,var(--primary),#2e8b47 55%,#57a773);color:#fff;padding:7px 9px;display:flex;flex-direction:column;justify-content:flex-end;gap:1px;text-align:left}
 .promo-thumb span{font-size:9.5px;font-weight:700;letter-spacing:.05em;opacity:.92}
 .promo-thumb b{font-size:13px;line-height:1.2;font-variant-numeric:tabular-nums}
 .promo-thumb s{opacity:.75;font-weight:500}
@@ -141,3 +141,7 @@ html[data-theme="dark"] .dt-table tr.dt-top .dt-rank-no{color:#0c120d}
 .week-table tfoot td.wk-name{text-align:left;font-size:12.5px}
 .shell.mobile .week-table tfoot td{font-size:9.5px}
 @media (max-width:760px){.week-table tfoot td{font-size:9.5px}}
+
+.promo-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.promo-thumb.has-img span,.promo-thumb.has-img b{display:none}
+@media(max-width:760px){.promo-thumb{width:112px;height:72px}}

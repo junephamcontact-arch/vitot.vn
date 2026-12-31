@@ -6,7 +6,7 @@
    sao chép, chia sẻ nội dung thật. Snapshot promos cũ không
    còn là nguồn sự thật khi API đọc được. */
 (function(){
-  var canManage=null,loading=false,loadedAt=0,loadErr="";
+  var canManage=null,loading=false,loadedAt=0,loadErr="",promoBusy={},promoSaving=false;
   function user(){return window.VITOT_AUTH_USER||{};}
   function guessManage(){
     if(canManage!==null)return canManage;
@@ -55,6 +55,26 @@
     });
   }
   window.vitotLoadPromos=loadPromos;
+  function promoKey(p){return String(p&&p.source||"promo")+":"+String(p&&p.id);}
+  function renderPromos(){loadedAt=Date.now();if(onPromoScreen())renderScreen({preserve:true});}
+  function upsertPromo(raw,editing){
+    if(!raw)return;
+    var next=mapPromo(raw),list=state.promos||[],idx=-1;
+    for(var i=0;i<list.length;i++){
+      if(String(list[i].id)===String(next.id)
+        ||(editing&&(String(list[i].id)===String(editing.id)
+          ||(editing.legacyId&&String(list[i].legacyId)===String(editing.legacyId))))){idx=i;break;}
+    }
+    if(idx>=0)list.splice(idx,1,next);else list.unshift(next);
+    state.promos=list;
+  }
+  function setBtnBusy(el,text){
+    if(!el)return function(){};
+    var old=el.innerHTML;el.disabled=true;el.setAttribute("aria-busy","true");
+    el.textContent=text;
+    return function(){if(el.isConnected){el.disabled=false;el.removeAttribute("aria-busy");el.innerHTML=old;}};
+  }
+  function saveBtn(){return document.querySelector('[data-act="promo-tab-save"]');}
   /* June 31/12/2026: bỏ tìm sản phẩm/catalog 200 dòng khỏi form chương trình cho nhẹ. */
   window.vitotLoadPromoCatalog=function(){};
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(function(){
@@ -148,13 +168,23 @@
     if(kind==="promo-end"||kind==="promo-del"){
       var promo=state.promos[Number(arg)];
       if(!promo||promo.id==null)return origHandleAct(kind,arg,label,el);
+      var key=promoKey(promo);
+      if(promoBusy[key])return;
       if(kind==="promo-end"){
+        promoBusy[key]=1;
+        var restoreBtn=setBtnBusy(el,"Đang kết thúc…");
+        var prevStatus=promo.status;
+        promo.status="Đã kết thúc";renderPromos();
         window.vitotApiFetch("/api/legacy/sale/promos/end",
           {id:promo.id,source:promo.source,legacyId:promo.legacyId})
-        .then(function(){
+        .then(function(j){
+          delete promoBusy[key];restoreBtn();
+          if(j&&j.promo)upsertPromo(j.promo,promo);
+          renderPromos();
           toast("ok","Đã kết thúc chương trình "+promo.name);
-          loadPromos(true);
         }).catch(function(err){
+          delete promoBusy[key];restoreBtn();
+          promo.status=prevStatus;renderPromos();
           toast("err",(err&&err.message)
             ||"Chưa kết thúc được, đã báo Admin");});
         return;
@@ -163,19 +193,29 @@
         "Xóa mềm, vẫn giữ vết để đối soát. Nhập lý do xóa.",
         fieldHTML(["reason","Lý do xóa","textarea","","Nhập lý do cụ thể",1]),
         "Xóa chương trình",function(){
+          if(promoBusy[key])return;
           var v=readForm([["reason","Lý do","textarea","","",1]]);
           if(!v||!v.reason.trim()){
             toast("err","Xóa chương trình phải nhập lý do");return;}
+          promoBusy[key]=1;
+          var okBtn=document.getElementById("modalOk");
+          setBtnBusy(okBtn,"Đang xóa…");
+          var idx=(state.promos||[]).indexOf(promo);
+          if(idx>=0)state.promos.splice(idx,1);
+          closeModal();renderPromos();
           window.vitotApiFetch("/api/legacy/sale/promos/delete",
             {id:promo.id,source:promo.source,legacyId:promo.legacyId,
              reason:v.reason.trim()})
           .then(function(){
-            closeModal();
+            delete promoBusy[key];
             toast("ok","Đã xóa chương trình "+promo.name);
-            loadPromos(true);
           }).catch(function(err){
+            delete promoBusy[key];
+            if(idx>=0&&!(state.promos||[]).some(function(x){return promoKey(x)===key;}))
+              state.promos.splice(Math.min(idx,state.promos.length),0,promo);
+            renderPromos();
             toast("err",(err&&err.message)
-              ||"Chưa xóa được, đã báo Admin");});
+              ||"Chưa xóa được, đã khôi phục dòng chương trình");});
         });
       return;
     }
@@ -184,6 +224,7 @@
   var origHook=formSaveHook;
   formSaveHook=function(name,arg,v,photoState){
     if(name!=="promo")return origHook(name,arg,v,photoState);
+    if(promoSaving)return "stop";
     var price=Number(v.price),sale=Number(v.sale);
     if(!(price>0)||!(sale>0)||sale>=price){
       toast("err",!(price>0)?"Chưa nhập Giá thường":!(sale>0)?"Chưa nhập Giá KM":"Giá KM phải nhỏ hơn giá thường");
@@ -193,6 +234,9 @@
       toast("err","Ngày kết thúc không được trước ngày bắt đầu");
       return "stop";
     }
+    promoSaving=true;
+    var restoreSave=setBtnBusy(saveBtn(),"Đang lưu…");
+    var finishSave=function(){promoSaving=false;restoreSave();};
     var editing=(arg!==""&&arg!=null&&state.promos[Number(arg)])
       ?state.promos[Number(arg)]:null;
     var body={programName:String(v.programName||"").trim(),productName:String(v.name||"").trim()||String(v.programName||"").trim(),
@@ -216,27 +260,30 @@
       body);
     };
     if(promoJob&&!promoJob.result){
-      closeModal();
       toast("info","Đang lưu chương trình");
-      promoJob.promise.then(sendPromo).then(function(){
+      promoJob.promise.then(sendPromo).then(function(j){
+        if(j&&j.promo)upsertPromo(j.promo,editing);
+        finishSave();closeModal();renderPromos();
         toast("ok","Đã lưu chương trình");
-        loadPromos(true);
       }).catch(function(err){
+        finishSave();
         toast("err","Ảnh chưa lưu được, chương trình chưa gửi · "
           +((err&&err.message)||"bấm Thử lại ở thẻ ảnh"));
         if(window.vitotPhotoJobDone)window.vitotPhotoJobDone(promoJob,
-          function(up){sendPromo(up).then(function(){loadPromos(true);});});
+          function(up){sendPromo(up).then(function(j){
+            if(j&&j.promo)upsertPromo(j.promo,editing);renderPromos();
+          });});
       });
       return "stop";
     }
     sendPromo(null)
     .then(function(j){
-      if(j&&j.promo){state.promos=[mapPromo(j.promo)].concat((state.promos||[]).filter(function(x){return String(x.id)!==String(j.promo.id)}));loadedAt=Date.now();}
-      closeModal();
+      if(j&&j.promo)upsertPromo(j.promo,editing);
+      finishSave();closeModal();renderPromos();
       toast("ok",(editing?"Đã sửa":"Đã tạo")+" chương trình “"
         +body.programName+"”, Sale xem được ngay");
-      loadPromos(true);
     }).catch(function(err){
+      finishSave();
       toast("err",(err&&err.message)
         ||"Chưa lưu được chương trình, đã báo Admin");
     });

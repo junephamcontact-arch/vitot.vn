@@ -115,8 +115,9 @@ async function mktApiSalePromosPostHandler(deps, ctx) {
     audit(req, user, 'Sale — Thêm chương trình', `${x.productName} · ${x.priceRegular.toLocaleString('vi-VN')}đ → ${x.pricePromo.toLocaleString('vi-VN')}đ · ${x.startsOn} → ${x.endsOn} · ${pub.statusLabel}`);
     const saleNames = pub.status === 'active'
       ? state.staff.filter(st => st.active && st.dept === 'sale' && st.name !== user.name).map(st => st.name) : [];
-    if (saleNames.length) await attNotify(saleNames, user.name,
-      `Chương trình Sale mới: ${x.productName} giảm còn ${x.pricePromo.toLocaleString('vi-VN')}đ (giá thường ${x.priceRegular.toLocaleString('vi-VN')}đ), áp dụng ${x.startsOn.split('-').reverse().join('/')} – ${x.endsOn.split('-').reverse().join('/')}. Vào Chương trình Sale để lấy ảnh gửi khách.`);
+    /* Thông báo Sale chạy nền, không chặn phản hồi lưu chương trình. */
+    if (saleNames.length) attNotify(saleNames, user.name,
+      `Chương trình Sale mới: ${x.productName} giảm còn ${x.pricePromo.toLocaleString('vi-VN')}đ (giá thường ${x.priceRegular.toLocaleString('vi-VN')}đ), áp dụng ${x.startsOn.split('-').reverse().join('/')} – ${x.endsOn.split('-').reverse().join('/')}. Vào Chương trình Sale để lấy ảnh gửi khách.`).catch(() => {});
     if(deps.__set_salePromosCache39)deps.__set_salePromosCache39(null);
     return send(res, 200, { ok: true, promo: pub });
   }
@@ -124,6 +125,7 @@ async function mktApiSalePromosPostHandler(deps, ctx) {
 async function mktApiSalePromosUpdatePostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
   const { audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, needUser, nowText, promoPub, promoValidate, readBody, saleProgramsList, saleReadPrep, saveSaleProgramsList, send, todayKey } = deps;
+    const clearCache = () => { if (deps.__set_salePromosCache39) deps.__set_salePromosCache39(null); };
 
     if (!needUser(req, res)) return;
     if (!isPromoManagerU(user)) return send(res, 403, { error: 'Chỉ Admin / quản lí Sale mới sửa chương trình được.' });
@@ -150,29 +152,32 @@ async function mktApiSalePromosUpdatePostHandler(deps, ctx) {
          x.status === 'ended' ? nowText() : '', x.status === 'ended' ? user.name : '',
          user.name, String(user.id), nowText(), Date.now()])).rows[0];
       await saveSaleProgramsList(curList.filter(r => String(r.id) !== legacyId));
+      clearCache();
       audit(req, user, 'Sale — Sửa chương trình', `${cur.name || legacyId} (chương trình cũ) → ${x.productName} · ${x.priceRegular.toLocaleString('vi-VN')}đ → ${x.pricePromo.toLocaleString('vi-VN')}đ · ${x.startsOn} → ${x.endsOn}`);
       return send(res, 200, { ok: true, promo: promoPub(ins, todayKey()) });
     }
     if (!await dbEnsureSalePromosSchema()) return send(res, 503, { error: 'Chưa cấu hình cơ sở dữ liệu trên server.' });
     const id = Number(b.id) || 0;
-    const cur = (await dbQuery(`SELECT * FROM sale_promos WHERE id = $1 AND deleted_at_text = ''`, [id])).rows[0];
-    if (!cur) return send(res, 404, { error: 'Không tìm thấy chương trình này.' });
-    const endedAt = x.status === 'ended' ? (String(cur.ended_at_text || '') || nowText()) : '';
-    const endedBy = x.status === 'ended' ? (String(cur.ended_by || '') || user.name) : '';
+    const now = nowText();
     const upd = (await dbQuery(
       `UPDATE sale_promos SET program_name = $2, product_name = $3, price_regular = $4, price_promo = $5,
          photo_file_id = $6, photo_url = $7, starts_on = $8, ends_on = $9, note = $10,
-         ended_at_text = $11, ended_by = $12, updated_by = $13, updated_at_text = $14
-       WHERE id = $1 RETURNING *`,
+         ended_at_text = CASE WHEN $15 = 'ended' THEN CASE WHEN ended_at_text = '' THEN $14 ELSE ended_at_text END ELSE '' END,
+         ended_by = CASE WHEN $15 = 'ended' THEN CASE WHEN ended_by = '' THEN $13 ELSE ended_by END ELSE '' END,
+         updated_by = $13, updated_at_text = $14
+       WHERE id = $1 AND deleted_at_text = '' RETURNING *`,
       [id, x.programName, x.productName, x.priceRegular, x.pricePromo, x.photoFileId, x.photoUrl, x.startsOn, x.endsOn, x.note,
-       endedAt, endedBy, user.name, nowText()])).rows[0];
-    audit(req, user, 'Sale — Sửa chương trình', `${cur.product_name} → ${x.productName} · ${x.priceRegular.toLocaleString('vi-VN')}đ → ${x.pricePromo.toLocaleString('vi-VN')}đ · ${x.startsOn} → ${x.endsOn} · ${promoPub(upd, todayKey()).statusLabel}`);
+       '', '', user.name, now, x.status])).rows[0];
+    if (!upd) return send(res, 404, { error: 'Không tìm thấy chương trình này.' });
+    clearCache();
+    audit(req, user, 'Sale — Sửa chương trình', `${x.productName} · ${x.priceRegular.toLocaleString('vi-VN')}đ → ${x.pricePromo.toLocaleString('vi-VN')}đ · ${x.startsOn} → ${x.endsOn} · ${promoPub(upd, todayKey()).statusLabel}`);
     return send(res, 200, { ok: true, promo: promoPub(upd, todayKey()) });
   }
 
 async function mktApiSalePromosEndPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
   const { audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, legacyProgramPub, needUser, nowText, promoPub, promoStatusOf, readBody, saleProgramsList, saleReadPrep, saveSaleProgramsList, send, todayKey } = deps;
+    const clearCache = () => { if (deps.__set_salePromosCache39) deps.__set_salePromosCache39(null); };
 
     if (!needUser(req, res)) return;
     if (!isPromoManagerU(user)) return send(res, 403, { error: 'Chỉ Admin / quản lí Sale mới kết thúc chương trình được.' });
@@ -187,24 +192,26 @@ async function mktApiSalePromosEndPostHandler(deps, ctx) {
       const out = curList.map(r => String(r.id) === legacyId
         ? { ...r, off: true, endedAt: nowText(), endedBy: user.name, updatedBy: user.name, updatedAt: nowText() } : r);
       await saveSaleProgramsList(out);
+      clearCache();
       audit(req, user, 'Sale — Kết thúc chương trình', `${cur.name || legacyId} · kết thúc trước hạn ${cur.to || ''}`);
       return send(res, 200, { ok: true, promo: legacyProgramPub(out.find(r => String(r.id) === legacyId), todayKey()) });
     }
     if (!await dbEnsureSalePromosSchema()) return send(res, 503, { error: 'Chưa cấu hình cơ sở dữ liệu trên server.' });
     const id = Number(b.id) || 0;
-    const cur = (await dbQuery(`SELECT * FROM sale_promos WHERE id = $1 AND deleted_at_text = ''`, [id])).rows[0];
-    if (!cur) return send(res, 404, { error: 'Không tìm thấy chương trình này.' });
-    if (promoStatusOf(cur, todayKey()) === 'ended') return send(res, 400, { error: 'Chương trình này đã kết thúc rồi.' });
     const upd = (await dbQuery(
-      `UPDATE sale_promos SET ended_at_text = $2, ended_by = $3, updated_by = $3, updated_at_text = $2 WHERE id = $1 RETURNING *`,
-      [id, nowText(), user.name])).rows[0];
-    audit(req, user, 'Sale — Kết thúc chương trình', `${cur.product_name} · kết thúc trước hạn ${cur.ends_on}`);
+      `UPDATE sale_promos SET ended_at_text = $2, ended_by = $3, updated_by = $3, updated_at_text = $2
+       WHERE id = $1 AND deleted_at_text = '' AND ended_at_text = '' AND ends_on >= $4 RETURNING *`,
+      [id, nowText(), user.name, todayKey()])).rows[0];
+    if (!upd) return send(res, 400, { error: 'Chương trình này đã kết thúc hoặc không còn tồn tại.' });
+    clearCache();
+    audit(req, user, 'Sale — Kết thúc chương trình', `${upd.product_name} · kết thúc trước hạn ${upd.ends_on}`);
     return send(res, 200, { ok: true, promo: promoPub(upd, todayKey()) });
   }
 
 async function mktApiSalePromosDeletePostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
   const { audit, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, needUser, nowText, readBody, saleProgramsList, saleReadPrep, saveSaleProgramsList, send } = deps;
+    const clearCache = () => { if (deps.__set_salePromosCache39) deps.__set_salePromosCache39(null); };
 
     if (!needUser(req, res)) return;
     if (!isPromoManagerU(user)) return send(res, 403, { error: 'Chỉ Admin / quản lí Sale mới xóa chương trình được.' });
@@ -220,17 +227,19 @@ async function mktApiSalePromosDeletePostHandler(deps, ctx) {
       const out = curList.map(r => String(r.id) === legacyId
         ? { ...r, deletedAt: nowText(), deletedBy: user.name, deleteReason: reason, updatedBy: user.name, updatedAt: nowText() } : r);
       await saveSaleProgramsList(out);
+      clearCache();
       audit(req, user, 'Sale — Xóa chương trình', `${cur.name || legacyId} · Lý do: ${reason}`);
       return send(res, 200, { ok: true });
     }
     if (!await dbEnsureSalePromosSchema()) return send(res, 503, { error: 'Chưa cấu hình cơ sở dữ liệu trên server.' });
     const id = Number(b.id) || 0;
-    const cur = (await dbQuery(`SELECT * FROM sale_promos WHERE id = $1 AND deleted_at_text = ''`, [id])).rows[0];
-    if (!cur) return send(res, 404, { error: 'Không tìm thấy chương trình này.' });
-    await dbQuery(
-      `UPDATE sale_promos SET deleted_at_text = $2, deleted_by = $3, delete_reason = $4, updated_by = $3, updated_at_text = $2 WHERE id = $1`,
-      [id, nowText(), user.name, reason]);
-    audit(req, user, 'Sale — Xóa chương trình', `${cur.product_name} · Lý do: ${reason}`);
+    const del = (await dbQuery(
+      `UPDATE sale_promos SET deleted_at_text = $2, deleted_by = $3, delete_reason = $4, updated_by = $3, updated_at_text = $2
+       WHERE id = $1 AND deleted_at_text = '' RETURNING product_name`,
+      [id, nowText(), user.name, reason])).rows[0];
+    if (!del) return send(res, 404, { error: 'Không tìm thấy chương trình này.' });
+    clearCache();
+    audit(req, user, 'Sale — Xóa chương trình', `${del.product_name} · Lý do: ${reason}`);
     return send(res, 200, { ok: true });
   }
 
