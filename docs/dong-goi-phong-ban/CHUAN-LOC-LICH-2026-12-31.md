@@ -1,10 +1,10 @@
-# ĐÓNG GÓI — CHUẨN LỌC LỊCH TOÀN APP (v6.311226.20)
+# ĐÓNG GÓI — CHUẨN LỌC LỊCH TOÀN APP (v6.311226.21)
 
 > June chốt 31/12/2026 (ảnh mẫu): thiết kế lọc lịch này là chuẩn dùng lại toàn app. Ghi nhớ lâu dài ở `AGENTS.md` mục "Chuẩn lọc lịch Vitot".
 
 ## Mẫu chuẩn
 - Nút kỳ hiện tại (icon lịch + nhãn kỳ, ví dụ "Hôm nay", "Tháng này", "01/12/2026 → 31/12/2026").
-- Không nút "So sánh với / Trước đó" (June chốt lại 18:41 31/12/2026). PC bộ lọc lịch luôn nằm cạnh phải hàng lọc mọi màn; màn có tab lọc (Phiếu cân Chờ cân/Chờ xác nhận/Đã mua/Hủy...) thì tab trái, lọc lịch phải cùng hàng; Mobile xuống hàng gọn không tràn.
+- Không nút "So sánh với / Trước đó" (June chốt lại 18:41 31/12/2026). PC bộ lọc lịch LUÔN cạnh phải cố định mọi màn (June chốt lại 18:57 31/12/2026); màn có tab lọc (Phiếu cân, Lịch sử phiếu Tất cả/Nhập/Xuất/Chế biến/Cân/Kiểm/Đề xuất...) thì tab trái, lọc lịch phải CÙNG HÀNG dù hàng tab nằm trước hay sau nhóm chip ngày; màn không tab thì nút ở cuối phải hàng lọc; không hàng riêng, không trùng; Mobile xuống hàng gọn không tràn.
 - Bấm nút mở lịch: cột preset trái — Hôm nay / Hôm qua / 7 ngày qua / 30 ngày qua / 90 ngày qua / Tháng trước / Đầu tuần đến nay / Đầu tháng đến nay.
 - Ô từ ngày → đến ngày (dd/mm/yyyy) + nút xóa chọn; lịch 2 tháng cạnh nhau PC (Th MM YYYY, T2–CN, hôm nay viền xanh, khoảng chọn xanh nhạt, hai đầu xanh Vitot), nút ‹‹ ›› chuyển tháng.
 - Chân lịch: "Mặc định ▾" (về kỳ mặc định của màn) bên trái; "Đóng" / "Áp dụng" bên phải.
@@ -29,3 +29,4 @@
 - Phiếu cân/lịch sử phiếu/Kiểm soát kho: chỉ nút kỳ cạnh phải PC, lọc như cũ.
 
 - v6.311226.20: khóa duy nhất theo màn + nhóm lọc, tự dọn nút Hôm nay trùng cũ; delta/render/chuyển tab chỉ giữ một nút lịch cạnh phải cùng hàng tab.
+- v6.311226.21: tìm hàng tab cả hai phía (Lịch sử phiếu tab nằm sau chip ngày), nút cũ sai hàng tự dời về hàng tab cạnh phải, hàng lọc gốc trống thu gọn, màn không tab nút cuối phải hàng lọc; harness DOM 6 màn (Lịch sử/Phiếu cân/Admin Kho/Tổng quan Sale/Kiểm soát kho/Marketing) delta 5 lượt + render lại chỉ một nút đúng hàng.

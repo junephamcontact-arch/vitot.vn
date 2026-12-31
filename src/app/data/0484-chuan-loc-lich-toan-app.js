@@ -1,13 +1,17 @@
 "use strict";
-/* v6.311226.20 (June 31/12/2026): chuẩn lọc lịch toàn app.
+/* v6.311226.21 (June 31/12/2026): chuẩn lọc lịch toàn app.
    Một component chung bọc các nhóm chip/select kỳ sẵn có:
-   nút kỳ hiện tại (không so sánh kỳ trước, PC luôn cạnh phải),
-   lịch 2 tháng PC / 1 tháng Mobile, preset chuẩn,
-   ô từ ngày → đến ngày, Mặc định, Đóng/Áp dụng. Logic lọc
-   từng màn giữ nguyên: Áp dụng bấm đúng chip/select/ô ngày gốc.
+   nút kỳ hiện tại (không so sánh kỳ trước), lịch 2 tháng PC /
+   1 tháng Mobile, preset chuẩn, ô từ ngày → đến ngày,
+   Mặc định, Đóng/Áp dụng. Logic lọc từng màn giữ nguyên:
+   Áp dụng bấm đúng chip/select/ô ngày gốc.
    Không đụng Ship/Vận đơn/Thu ngân đã khóa.
    v20 sửa gốc lặp nút: khóa duy nhất theo màn+nhóm lọc,
-   dọn nút trùng cũ, delta/render không sinh thêm nút. */
+   dọn nút trùng cũ, delta/render không sinh thêm nút.
+   v21 (June 18:57): lọc ngày LUÔN cạnh phải cố định, cùng
+   hàng tab (tab trái — lịch phải) dù hàng tab nằm trước hay
+   sau nhóm chip ngày (Lịch sử phiếu); màn không tab thì nút
+   ở cuối phải hàng lọc; không hàng riêng, không trùng. */
 (function(){
   if(window.__vtDateFilter) return;
   window.__vtDateFilter=true;
@@ -142,24 +146,70 @@
       +'<span>'+label+'</span></button>';
     return h+"</span>";
   }
-  /* June 31/12: màn có tab lọc thì tab trái, lịch phải cùng hàng. */
+  /* June 31/12: màn có tab lọc thì tab trái, lịch phải cùng
+     hàng — hàng tab có thể nằm TRƯỚC (Phiếu cân) hoặc SAU
+     (Lịch sử phiếu) nhóm chip ngày, nên tìm cả hai phía,
+     gần nhất trước, trong cùng khối lọc. */
+  function tabRowOf(el){
+    if(!el||!el.getAttribute) return null;
+    if(el.getAttribute("role")==="tablist") return el;
+    if(!el.querySelector) return null;
+    var t=el.querySelector('[role="tablist"]');
+    /* chỉ nhận tablist là con trực tiếp của khối anh em
+       (vt-weigh-filter) để không kéo nút sang panel khác */
+    return t&&t.parentElement===el?t:null;
+  }
   function findTabRow(anchorEl){
     var node=anchorEl;
-    for(var i=0;i<4&&node;i++){
+    for(var i=0;i<5&&node;i++){
       var prev=node.previousElementSibling;
-      while(prev){
-        if(prev.getAttribute&&prev.getAttribute("role")==="tablist")
-          return prev;
-        var t=prev.querySelector
-          &&prev.querySelector('[role="tablist"]');
-        if(t) return t;
-        prev=prev.previousElementSibling;
+      var next=node.nextElementSibling;
+      for(var d=0;d<3&&(prev||next);d++){
+        var hit=tabRowOf(prev)||tabRowOf(next);
+        if(hit) return hit;
+        prev=prev&&prev.previousElementSibling;
+        next=next&&next.nextElementSibling;
       }
+      if(node.id==="content") break;
       node=node.parentElement;
     }
     return null;
   }
-  function mount(group,anchorEl){
+  /* Hàng lọc gốc chỉ còn chip/ô ngày đã ẩn thì thu gọn hẳn,
+     không để hàng trống riêng phía trên tab. */
+  function collapseEmpty(anchorEl){
+    var node=anchorEl&&anchorEl.parentElement;
+    for(var i=0;i<3&&node&&node.id!=="content";i++){
+      if(node.querySelector(".vt-df-wrap")) break;
+      var visible=false;
+      Array.prototype.forEach.call(node.children,function(c){
+        if(c.classList.contains("vt-df-hidden")
+          ||c.hasAttribute("hidden")) return;
+        if((c.textContent||"").trim()
+          ||c.querySelector("input,select,button,img"))
+          visible=true;
+      });
+      if(visible) break;
+      node.classList.add("vt-df-hidden");
+      node=node.parentElement;
+    }
+  }
+  function placeWrap(wrap,anchorEl,hostEl){
+    var tabRow=findTabRow(anchorEl);
+    if(tabRow){
+      tabRow.classList.add("vt-df-tabrow");
+      if(wrap.parentElement!==tabRow
+        ||tabRow.lastElementChild!==wrap)
+        tabRow.appendChild(wrap);
+    }else if(hostEl){
+      hostEl.classList.add("vt-df-host");
+      if(wrap.parentElement!==hostEl
+        ||hostEl.lastElementChild!==wrap)
+        hostEl.appendChild(wrap);
+    }
+    collapseEmpty(anchorEl);
+  }
+  function mount(group,anchorEl,hostEl){
     document.querySelectorAll(
       '[data-vt-df="'+group.id+'"],'
       +'[data-vt-df-key="'+group.key+'"]')
@@ -167,13 +217,9 @@
     var tmp=document.createElement("div");
     tmp.innerHTML=triggerHTML(group);
     var wrap=tmp.firstChild;
-    var tabRow=findTabRow(anchorEl);
-    if(tabRow){
-      tabRow.classList.add("vt-df-tabrow");
-      tabRow.appendChild(wrap);
-    }else{
-      anchorEl.parentNode.insertBefore(wrap,anchorEl);
-    }
+    wrap.setAttribute("data-vt-df-key",group.key);
+    placeWrap(wrap,anchorEl,
+      hostEl||(anchorEl&&anchorEl.parentElement));
     group.triggerEl=wrap;
   }
   function register(group){
@@ -213,7 +259,7 @@
       ||(parent&&parent.querySelector(".vt-df-wrap"))
       ||null;
   }
-  function updateExisting(wrap,fields){
+  function updateExisting(wrap,fields,anchorEl,hostEl){
     if(!wrap) return;
     var group=registry[wrap.getAttribute("data-vt-df")];
     if(group){
@@ -221,6 +267,9 @@
       if(group.key) wrap.setAttribute(
         "data-vt-df-key",group.key);
     }
+    /* delta/render lại: nút cũ sai hàng thì dời về đúng
+       hàng tab cạnh phải, không sinh nút mới. */
+    if(anchorEl) placeWrap(wrap,anchorEl,hostEl);
     refreshWrap(wrap,fields.label);
   }
   function refreshWrap(wrap,label){
@@ -283,7 +332,8 @@
               ||g.parent.parentElement,
             value:chipValue(g.attr,act),
             label:(act.textContent||"").trim(),
-            values:values,triggerEl:existed});
+            values:values,triggerEl:existed},
+            g.chips[0],g.parent);
           return;
         }
         var group=register({
@@ -327,7 +377,7 @@
           value:sel.value,
           label:sel.options[sel.selectedIndex]
             ?sel.options[sel.selectedIndex].text:"",
-          values:vals,triggerEl:existedSel});
+          values:vals,triggerEl:existedSel},label,holder);
         return;
       }
       var group=register({
@@ -355,7 +405,20 @@
     var to=document.getElementById("mkt483To");
     if(!from||!to) return;
     var bar=from.closest(".mkt483-bar");
-    if(!bar||bar.querySelector(".vt-df-wrap")) return;
+    if(!bar) return;
+    var existedMkt=bar.querySelector(".vt-df-wrap");
+    if(existedMkt){
+      [from,to].forEach(function(inp){
+        var lb=inp.closest("label");
+        (lb||inp).classList.add("vt-df-hidden");
+      });
+      updateExisting(existedMkt,{
+        type:"pair",attr:"mkt483",scopeEl:bar,
+        value:"custom",label:rangeLabel(from.value,to.value),
+        values:["custom"],triggerEl:existedMkt},
+        bar.firstChild,bar);
+      return;
+    }
     var group=register({
       type:"pair",attr:"mkt483",scopeEl:bar,
       value:"custom",label:rangeLabel(from.value,to.value),
@@ -365,7 +428,7 @@
       var lb=inp.closest("label");
       (lb||inp).classList.add("vt-df-hidden");
     });
-    mount(group,bar.firstChild);
+    mount(group,bar.firstChild,bar);
   }
   function enhance(){
     try{cleanupDuplicates();

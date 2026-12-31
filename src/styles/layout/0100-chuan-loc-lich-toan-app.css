@@ -1,6 +1,8 @@
-/* v6.311226.18 (June 31/12/2026): chuẩn lọc lịch toàn app —
-   nút kỳ cạnh phải PC, không so sánh kỳ trước, lịch 2 tháng, preset trái,
-   ô từ → đến ngày, Mặc định/Đóng/Áp dụng. Mobile 1 tháng. */
+/* v6.311226.21 (June 31/12/2026): chuẩn lọc lịch toàn app —
+   nút kỳ LUÔN cạnh phải cố định, cùng hàng tab (tab trái —
+   lịch phải), không so sánh kỳ trước, lịch 2 tháng, preset
+   trái, ô từ → đến ngày, Mặc định/Đóng/Áp dụng. Mobile
+   1 tháng, nút tự xuống hàng gọn không tràn. */
 .vt-df-hidden{display:none!important}
 .vt-df-wrap{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
 .vt-df-btn{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 12px;border:1px solid var(--border,#d7e0d8);border-radius:10px;background:#fff;color:var(--text,#17301d);font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
@@ -35,10 +37,19 @@
 .vt-df-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid #e6eee7}
 .vt-df-default{border:0;background:transparent;font:inherit;font-size:13px;font-weight:600;cursor:pointer;color:#17301d;padding:6px 4px}
 .vt-df-foot-btns{display:inline-flex;gap:8px}
-@media(min-width:761px){.vt-df-wrap{display:flex;justify-content:flex-end;margin-left:auto}.vt-df-tabrow{display:flex;align-items:center;flex-wrap:wrap;gap:8px}}
+.vt-df-tabrow{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.vt-df-tabrow .vt-df-wrap{margin-left:auto;flex:none}
+.vt-df-host .vt-df-wrap{margin-left:auto;justify-self:end;align-self:end}
+@media(min-width:761px){
+  .vt-df-wrap{display:flex;justify-content:flex-end;margin-left:auto}
+  /* hàng lọc không tab: trải hết bề rộng, nút lịch cuối phải */
+  .vt-df-host{display:flex;align-items:center;flex-wrap:wrap;gap:8px;width:100%;flex:1 1 auto}
+  .vt479-filters.vt-df-host{display:grid}
+}
 @media(max-width:760px){
-  .vt-df-tabrow{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-  .vt-df-tabrow .vt-df-wrap{margin-left:auto}
+  .vt-df-host{display:flex;align-items:center;flex-wrap:wrap;gap:8px;flex:1 1 auto}
+  .vt479-filters.vt-df-host{display:grid}
+  .vt-df-host .vt-df-wrap{margin-left:auto}
   .vt-df-btn{height:40px}
   .vt-df-pop{left:8px!important;right:8px;width:auto}
   .vt-df-presets{min-width:118px;padding:8px 6px}
