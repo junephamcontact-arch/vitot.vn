@@ -9,7 +9,8 @@ const ROUTES = Object.freeze([
   Object.freeze({ id: 'mkt.mktApiSalePromosPostHandler', method: 'POST', path: '/api/sale/promos', phase: 'post-auth' }),
   Object.freeze({ id: 'mkt.mktApiSalePromosUpdatePostHandler', method: 'POST', path: '/api/sale/promos/update', phase: 'post-auth' }),
   Object.freeze({ id: 'mkt.mktApiSalePromosEndPostHandler', method: 'POST', path: '/api/sale/promos/end', phase: 'post-auth' }),
-  Object.freeze({ id: 'mkt.mktApiSalePromosDeletePostHandler', method: 'POST', path: '/api/sale/promos/delete', phase: 'post-auth' })
+  Object.freeze({ id: 'mkt.mktApiSalePromosDeletePostHandler', method: 'POST', path: '/api/sale/promos/delete', phase: 'post-auth' }),
+  Object.freeze({ id: 'mkt.mktAdsReportsHandler', method: 'POST', path: '/api/mkt/ads-reports', phase: 'post-auth' })
 ]);
 /* Handler thật trích nguyên văn từ legacy api() 24/12/2026 (đợt tách
    toàn bộ handler 11 module): giữ nguyên nghiệp vụ/API/thứ tự gate,
@@ -243,6 +244,97 @@ async function mktApiSalePromosDeletePostHandler(deps, ctx) {
     return send(res, 200, { ok: true });
   }
 
+/* Báo cáo Marketing Ads hằng ngày (June 31/12/2026): số do Marketing
+   điền, app chỉ tính CP/tổng/so sánh; không gọi Meta, không bật/tắt Ads.
+   Lưu Neon Sale (Kinh doanh) vì MKT chưa có Neon riêng. */
+const ADS_GROUPS = Object.freeze({
+  'cua-ca-mau-content-pheu':'CONTENT PHỄU',
+  'cua-ca-mau-content-live':'CONTENT LIVE',
+  'cua-ca-mau-content-ban-hang':'CONTENT BÁN HÀNG',
+  'cua-long':'CUA LÔNG'
+});
+let adsSchemaReady=false, adsSchemaFlight=null;
+async function ensureAdsSchema(dbQuery){
+  if(adsSchemaReady)return true;
+  if(adsSchemaFlight)return adsSchemaFlight;
+  adsSchemaFlight=(async()=>{
+    await dbQuery(`CREATE TABLE IF NOT EXISTS marketing_ads_daily_reports (
+      id bigserial PRIMARY KEY, report_date date NOT NULL, group_key text NOT NULL,
+      ib integer NOT NULL DEFAULT 0, dat integer NOT NULL DEFAULT 0, mua integer NOT NULL DEFAULT 0,
+      spend bigint NOT NULL DEFAULT 0, revenue bigint NOT NULL DEFAULT 0, profit bigint NOT NULL DEFAULT 0,
+      created_by text NOT NULL DEFAULT '', updated_by text NOT NULL DEFAULT '',
+      created_at_text text NOT NULL DEFAULT '', updated_at_text text NOT NULL DEFAULT '',
+      deleted_at_text text NOT NULL DEFAULT '', deleted_by text NOT NULL DEFAULT '', delete_reason text NOT NULL DEFAULT '')`,null,'sale');
+    await dbQuery(`CREATE UNIQUE INDEX IF NOT EXISTS marketing_ads_daily_unique_idx
+      ON marketing_ads_daily_reports (report_date, group_key) WHERE deleted_at_text=''`,null,'sale');
+    await dbQuery(`CREATE INDEX IF NOT EXISTS marketing_ads_daily_date_idx
+      ON marketing_ads_daily_reports (report_date DESC, group_key)`,null,'sale');
+    adsSchemaReady=true; return true;
+  })();
+  try{return await adsSchemaFlight;}finally{adsSchemaFlight=null;}
+}
+function adsDateOk(d){return /^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+'T12:00:00Z'));}
+function adsNum(v,min,max){const n=Math.round(Number(String(v==null?'':v).replace(/[.\s]/g,'')));return Number.isFinite(n)&&n>=min&&n<=max?n:null;}
+async function mktAdsReportsHandler(deps,ctx){
+  const {req,res,user}=ctx;
+  const {audit,dbQuery,isAdmin,isDirector,nowText,readBody,send}=deps;
+  const canView=isAdmin(user)||isDirector(user)||user.dept==='mkt';
+  const canManage=isAdmin(user)||user.dept==='mkt';
+  if(!canView)return send(res,403,{error:'Tài khoản của bạn chưa được cấp quyền xem Marketing Ads.'});
+  const b=await readBody(req); const action=String(b.action||'list');
+  try{
+    await ensureAdsSchema(dbQuery);
+    if(action==='list'){
+      const to=adsDateOk(String(b.to||''))?String(b.to):new Date().toISOString().slice(0,10);
+      let from=adsDateOk(String(b.from||''))?String(b.from):to;
+      if(from>to)return send(res,400,{error:'Ngày bắt đầu không được sau ngày kết thúc.'});
+      if((Date.parse(to)-Date.parse(from))/86400000>400)return send(res,400,{error:'Chỉ tải tối đa 400 ngày mỗi lượt.'});
+      const rows=(await dbQuery(`SELECT id, report_date::text AS report_date, group_key, ib, dat, mua,
+        spend, revenue, profit, created_by, updated_by, updated_at_text
+        FROM marketing_ads_daily_reports
+        WHERE deleted_at_text='' AND report_date>=$1::date AND report_date<=$2::date
+        ORDER BY report_date DESC, group_key`,[from,to],'sale')).rows;
+      return send(res,200,{ok:true,canManage,rows:rows.map(r=>({...r,id:Number(r.id),ib:Number(r.ib),dat:Number(r.dat),mua:Number(r.mua),spend:Number(r.spend),revenue:Number(r.revenue),profit:Number(r.profit)}))});
+    }
+    if(!canManage)return send(res,403,{error:'Chỉ Marketing Ads hoặc Admin mới sửa báo cáo được.'});
+    if(action==='save'){
+      const date=String(b.reportDate||''), group=String(b.groupKey||'');
+      if(!adsDateOk(date))return send(res,400,{error:'Ngày báo cáo chưa hợp lệ.'});
+      if(!ADS_GROUPS[group])return send(res,400,{error:'Nhóm quảng cáo chưa hợp lệ.'});
+      const vals={ib:adsNum(b.ib,0,100000000),dat:adsNum(b.dat,0,100000000),mua:adsNum(b.mua,0,100000000),
+        spend:adsNum(b.spend,0,1000000000000),revenue:adsNum(b.revenue,0,1000000000000),profit:adsNum(b.profit,-1000000000000,1000000000000)};
+      if(Object.values(vals).some(v=>v===null))return send(res,400,{error:'Số liệu phải là số nguyên hợp lệ; lợi nhuận được phép âm.'});
+      const now=nowText();
+      const row=(await dbQuery(`INSERT INTO marketing_ads_daily_reports
+        (report_date,group_key,ib,dat,mua,spend,revenue,profit,created_by,updated_by,created_at_text,updated_at_text)
+        VALUES($1::date,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$10)
+        ON CONFLICT(report_date,group_key) WHERE deleted_at_text=''
+        DO UPDATE SET ib=EXCLUDED.ib,dat=EXCLUDED.dat,mua=EXCLUDED.mua,spend=EXCLUDED.spend,
+          revenue=EXCLUDED.revenue,profit=EXCLUDED.profit,updated_by=EXCLUDED.updated_by,updated_at_text=EXCLUDED.updated_at_text
+        RETURNING id,report_date::text AS report_date,group_key,ib,dat,mua,spend,revenue,profit,created_by,updated_by,updated_at_text`,
+        [date,group,vals.ib,vals.dat,vals.mua,vals.spend,vals.revenue,vals.profit,user.name,now],'sale')).rows[0];
+      audit(req,user,'Marketing Ads — Lưu báo cáo hằng ngày',`${date} · ${ADS_GROUPS[group]} · IB ${vals.ib} · Đặt ${vals.dat} · Mua ${vals.mua} · Chi ${vals.spend}`);
+      return send(res,200,{ok:true,row:{...row,id:Number(row.id),ib:Number(row.ib),dat:Number(row.dat),mua:Number(row.mua),spend:Number(row.spend),revenue:Number(row.revenue),profit:Number(row.profit)}});
+    }
+    if(action==='delete'){
+      const id=Number(b.id)||0, reason=String(b.reason||'').trim().slice(0,500);
+      if(!id)return send(res,400,{error:'Chưa chọn dòng báo cáo cần xóa.'});
+      if(b.confirm!==true||!reason)return send(res,400,{error:'Xóa báo cáo phải xác nhận và nhập lý do.'});
+      const row=(await dbQuery(`UPDATE marketing_ads_daily_reports
+        SET deleted_at_text=$2,deleted_by=$3,delete_reason=$4,updated_by=$3,updated_at_text=$2
+        WHERE id=$1 AND deleted_at_text='' RETURNING report_date::text AS report_date,group_key`,
+        [id,nowText(),user.name,reason],'sale')).rows[0];
+      if(!row)return send(res,404,{error:'Không tìm thấy dòng báo cáo này.'});
+      audit(req,user,'Marketing Ads — Xóa báo cáo hằng ngày',`${row.report_date} · ${ADS_GROUPS[row.group_key]||row.group_key} · Lý do: ${reason}`);
+      return send(res,200,{ok:true});
+    }
+    return send(res,400,{error:'Thao tác báo cáo Marketing Ads chưa hợp lệ.'});
+  }catch(e){
+    console.error('Marketing Ads reports lỗi:',e.message);
+    return send(res,503,{error:'Chưa lưu/tải được báo cáo Marketing Ads. Thử lại sau.'});
+  }
+}
+
 function createHandlers(deps = {}) {
   return Object.freeze([
     Object.freeze({ ...ROUTES[0], handle: ctx => mktEmergencyApiSalePromosGetHandler(deps, ctx) }),
@@ -251,7 +343,8 @@ function createHandlers(deps = {}) {
     Object.freeze({ ...ROUTES[3], handle: ctx => mktApiSalePromosPostHandler(deps, ctx) }),
     Object.freeze({ ...ROUTES[4], handle: ctx => mktApiSalePromosUpdatePostHandler(deps, ctx) }),
     Object.freeze({ ...ROUTES[5], handle: ctx => mktApiSalePromosEndPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[6], handle: ctx => mktApiSalePromosDeletePostHandler(deps, ctx) })
+    Object.freeze({ ...ROUTES[6], handle: ctx => mktApiSalePromosDeletePostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[7], handle: ctx => mktAdsReportsHandler(deps, ctx) })
   ]);
 }
-module.exports = { LEGACY_ENDPOINTS, ROUTES, createHandlers, mktEmergencyApiSalePromosGetHandler, mktApiSalePromosGetHandler, mktApiSalePromosPhotoPostHandler, mktApiSalePromosPostHandler, mktApiSalePromosUpdatePostHandler, mktApiSalePromosEndPostHandler, mktApiSalePromosDeletePostHandler };
+module.exports = { LEGACY_ENDPOINTS, ROUTES, createHandlers, mktEmergencyApiSalePromosGetHandler, mktApiSalePromosGetHandler, mktApiSalePromosPhotoPostHandler, mktApiSalePromosPostHandler, mktApiSalePromosUpdatePostHandler, mktApiSalePromosEndPostHandler, mktApiSalePromosDeletePostHandler, mktAdsReportsHandler };

@@ -296,11 +296,25 @@ await (async () => {
   assert.deepEqual(backend.legacyEndpoints['ketoan-th'], ['/api/admin/profit','/api/dashboard']);
   const extracted = Object.values(backend.handlers).flatMap(h => h.ROUTES.map(r => r.id + ' ' + (r.method || '*') + ' ' + String(r.path)));
   assert.equal(new Set(extracted).size, extracted.length);
-  assert.equal(extracted.length, 297); /* 39 route tới Ship/Vận đơn + 255 handler legacy 11 module + 2 Shopee schedule root 24/12/2026 */
+  assert.equal(extracted.length, 298); /* 39 route tới Ship/Vận đơn + 255 handler legacy 11 module + 2 Shopee schedule root 24/12/2026 */
   assert.deepEqual(Object.fromEntries(Object.entries(backend.handlers).map(([k,h])=>[k,h.ROUTES.length])),
-    { giamdoc:2, mkt:7, shopee:2, quantri:16, thungan:4, ketoan:4, 'ketoan-th':1, vandon:12, sale:26, hcns:38, kho:74, ship:20, admin:91 });
+    { giamdoc:2, mkt:8, shopee:2, quantri:16, thungan:4, ketoan:4, 'ketoan-th':1, vandon:12, sale:26, hcns:38, kho:74, ship:20, admin:91 });
   for (const m of ['admin','hcns','quantri','sale','mkt','shopee','kho','thungan','ketoan','ketoan-th','giamdoc'])
     assert.ok(backend.handlers[m].ROUTES.length > 0, m + ' có handler thật');
+  // Marketing Ads daily report: save/list/delete with fake Neon Sale
+  {
+    const calls=[]; let body={action:'save',reportDate:'2026-12-24',groupKey:'cua-long',ib:38,dat:10,mua:8,spend:896794,revenue:3484500,profit:455550};
+    const deps={audit:()=>{},isAdmin:u=>u.dept==='admin',isDirector:()=>false,nowText:()=>'31/12/2026 18:21',readBody:async()=>body,send,
+      dbQuery:async(sql,params,dept)=>{calls.push({sql,dept});assert.equal(dept,'sale');
+        if(sql.includes('INSERT INTO marketing_ads'))return{rows:[{id:9,report_date:params[0],group_key:params[1],ib:params[2],dat:params[3],mua:params[4],spend:params[5],revenue:params[6],profit:params[7]}]};
+        if(sql.includes('UPDATE marketing_ads'))return{rows:[{report_date:'2026-12-24',group_key:'cua-long'}]};
+        return{rows:[]};}};
+    await backend.handlers.mkt.mktAdsReportsHandler(deps,{req:{},res:{},user:{name:'MKT',dept:'mkt'}});
+    assert.equal(sent.at(-1).status,200);assert.equal(sent.at(-1).body.row.spend,896794);
+    body={action:'delete',id:9,reason:'Nhập nhầm',confirm:true};
+    await backend.handlers.mkt.mktAdsReportsHandler(deps,{req:{},res:{},user:{name:'MKT',dept:'mkt'}});
+    assert.equal(sent.at(-1).status,200);
+  }
   // Admin 410 pre-auth + POS metrics gate
   backend.handlers.admin.dbMigrationClosedHandler({ send }, { res: {} });
   assert.equal(sent.at(-1).status, 410);

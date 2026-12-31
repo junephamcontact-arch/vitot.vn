@@ -621,7 +621,7 @@ const DB4_URL = {}; for (const d of DB4_ORDER) DB4_URL[d] = cleanDbUrl(process.e
 const DB4_TABLES = {
   ship: ['orders','order_steps','ship_claims','ship_deliveries','ship_routes','order_fees_legacy','ship_stats_orders','ship_order_history','ship_bill_photos','emergency_ship_ledger','ship_cod_deposits'],
   kho: ['kho_slips','kho_slip_lines','kho_voids','kho_pos_confirms','pos_received_orders','kho_deducted_orders','kho_deduct_review','kho_catalog','kho_standards','kho_arrivals','kho_events','kho_proposals','weigh_requests','weigh_lines','weigh_events','kho_counter_orders','kho_warehouses','kho_unit_thresholds'],
-  sale: ['sale_reports','sale_errors','sale_attitude','sale_kpi_plans','sale_oldcust_team','sale_schedule','sale_ot','sale_programs','sale_promos','sale_capability_reviews'],
+  sale: ['sale_reports','sale_errors','sale_attitude','sale_kpi_plans','sale_oldcust_team','sale_schedule','sale_ot','sale_programs','sale_promos','sale_capability_reviews','marketing_ads_daily_reports'],
   nhan_vien: ['staff','audit_log','login_log','notifications','attendance','settings','sessions','account_devices','reminders','error_catalog','emergency_ledger','push_subscriptions','hrm_config','hrm_shifts','hrm_schedule','hrm_schedule_locks','hrm_requests','hrm_request_events','hrm_leave_ledger','hrm_attendance_adjustments','hrm_announcements','hrm_announcement_reads','hrm_audit','hrm_contracts','hrm_offboarding','hrm_assets','hrm_asset_events','hrm_insurance','hrm_insurance_events','hrm_export_logs','hrm_salary_access','hrm_salary_profiles','hrm_payroll_config_history','hrm_payroll_periods','hrm_payroll_attendance','hrm_payroll_items','hrm_payroll_lines','hrm_payslip_queries','hrm_payroll_events']
 };
 const DB4_TABLE_DEPT = {}; for (const d of DB4_ORDER) for (const t of DB4_TABLES[d]) DB4_TABLE_DEPT[t] = d;
@@ -27075,6 +27075,9 @@ async function adminRevFlows(tk) {
      + chương trình cũ (sale_programs) hiện chung một danh sách.
      Mọi Sale xem + lấy ảnh gửi khách; Admin/quản lí Sale thêm, sửa,
      kết thúc, xóa mềm có vết. Thêm mới báo toàn bộ Sale. */
+  if (p === '/api/mkt/ads-reports' && method === 'POST') {
+    return mktHandlers.mktAdsReportsHandler({ audit, dbQuery, isAdmin, isDirector, nowText, readBody, send }, { req, res, url, user, method, path: p });
+  }
   if (p === '/api/sale/promos' && method === 'GET') {
     return mktHandlers.mktApiSalePromosGetHandler({ canDo, dbEnsureSalePromosSchema, dbQuery, isPromoManagerU, legacyProgramPub, promoPub, saleProgramsList, salePromosCache39, saleReadPrep, send, todayKey, vhLocNormText, __set_salePromosCache39: v => { salePromosCache39 = v; } }, { req, res, url, user, method, path: p });
   }
