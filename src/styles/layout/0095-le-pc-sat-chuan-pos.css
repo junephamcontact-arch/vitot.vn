@@ -1,0 +1,12 @@
+/* June chốt 31/12/2026: lề PC sát chuẩn POS Pancake.
+   Nội dung dùng hết bề rộng sau sidebar, chỉ chừa lề 16px hai bên;
+   bỏ max-width căn giữa gây khoảng trống lớn ở màn 1440/1920.
+   Chỉ áp dụng PC không phải shell.mobile; Mobile giữ nguyên chuẩn cũ. */
+@media (min-width:1024px){
+  .shell:not(.mobile) .pc-header{padding-left:16px;padding-right:16px}
+  .shell:not(.mobile) .content{
+    width:100%;max-width:none;margin:0;
+    padding:16px 16px 24px;
+  }
+  .shell:not(.mobile) .content>*{max-width:none}
+}
