@@ -103,6 +103,7 @@
           name:u.name||"Nhân viên",
           dept:u.deptLabel||u.dept||"",
           deptKey:u.dept||"",
+          role:u.role||"",
           doing:u.doing||u.screen||"Đang dùng app",
           last:ago(u.lastSeenAt),
           lastSeenAt:u.lastSeenAt,
