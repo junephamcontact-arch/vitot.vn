@@ -5,7 +5,10 @@
    PC. v6.311226.14: bỏ breadcrumb toàn app PC/Mobile; nút hướng
    dẫn/làm mới của màn lên cạnh tiêu đề topbar PC để không chiếm
    dòng riêng. Mobile giữ nút menu drawer + tiêu đề/nút hướng dẫn
-   trong nội dung, không đổi chức năng/logic/phân quyền. */
+   trong nội dung, không đổi chức năng/logic/phân quyền.
+   v6.311226.19: rà toàn app, tiêu đề lặp ngoài .page-head
+   (.sm-top h2 Vận đơn/Kho, panel đầu màn) cũng ẩn trên PC;
+   nút hướng dẫn lên topbar, Xuất Excel giữ cạnh phải nội dung. */
 (function(){
   if(window.__vtTopbarTitle) return;
   window.__vtTopbarTitle=true;
@@ -63,11 +66,11 @@
     return title;
   }
   function syncTopbarActions(head,titleEl,h1,sig){
-    var pageHead=h1?h1.closest(".page-head"):null;
+    var pageHead=h1?h1.closest(
+      ".page-head,.sm-top,.panel-head"):null;
     var current=pageHead?Array.prototype.slice.call(
       pageHead.querySelectorAll(
-        "h1 .guide-btn,h1 .refresh-btn,"
-        +".info-title-wrap>.guide-btn")):[];
+        ".guide-btn,.refresh-btn")):[];
     var inTopbar=Array.prototype.slice.call(
       head.querySelectorAll(".vt-topbar-action"));
     if(window.innerWidth<768){
@@ -112,8 +115,14 @@
     document.querySelectorAll(
       "#content .breadcrumb,#content .page-head .crumb")
       .forEach(function(bc){ bc.remove(); });
-    var h1=document.querySelector("#content .page-head h1");
-    var titleText=cleanText(h1)||fallbackTitle(bcTitle);
+    var candidates=Array.prototype.slice.call(
+      document.querySelectorAll(
+        "#content .page-head h1,#content .sm-top h2,"
+        +"#content .screen>.panel:first-child .panel-head h3"));
+    var h1=candidates[0]||null;
+    var titleText=(h1&&h1.matches(".page-head h1")
+      ?cleanText(h1):fallbackTitle(bcTitle))
+      ||cleanText(h1);
     var dept="",screen="";
     try{
       dept=String((typeof state!=="undefined"&&state.dept)||"");
@@ -127,9 +136,13 @@
       titleEl.title=titleText;
       titleEl.hidden=!titleText;
     }
-    if(h1&&titleText&&cleanText(h1)===titleText)
-      h1.classList.add("vt-title-in-topbar");
-    syncTopbarActions(head,titleEl,h1,sig);
+    var duplicate=null;
+    candidates.forEach(function(el){
+      if(!duplicate&&titleText&&cleanText(el)===titleText)
+        duplicate=el;
+      el.classList.toggle("vt-title-in-topbar",el===duplicate);
+    });
+    syncTopbarActions(head,titleEl,duplicate||h1,sig);
   }
   function schedule(){
     if(scheduled) return;

@@ -1,7 +1,8 @@
 /* v6.311226.7 (June 31/12/2026): tiêu đề màn chính trên topbar PC.
    Bỏ nút thu gọn sidebar; Mobile giữ menu drawer + tiêu đề cũ.
    v6.311226.14: bỏ breadcrumb toàn app PC/Mobile; nút hướng dẫn/
-   làm mới lên cạnh tiêu đề topbar PC, không chiếm dòng riêng. */
+   làm mới lên cạnh tiêu đề topbar PC, không chiếm dòng riêng.
+   v6.311226.19: ẩn mọi tiêu đề lặp PC, kể cả .sm-top/panel đầu. */
 .pc-header .side-toggle{display:none!important}
 #content .breadcrumb,
 #content .page-head .crumb{display:none!important}
@@ -29,12 +30,14 @@
   }
   /* Chữ h1 đã lên topbar nên ẩn phần lặp trong nội dung.
      Nút hướng dẫn/làm mới nằm trong h1 vẫn hiện và bấm được. */
-  .shell:not(.mobile) #content .page-head h1.vt-title-in-topbar{
+  .shell:not(.mobile) #content :is(
+    .page-head h1,.sm-top h2,.panel-head h3).vt-title-in-topbar{
     margin:0;
     font-size:0;
     line-height:0;
   }
-  .shell:not(.mobile) #content .page-head h1.vt-title-in-topbar
+  .shell:not(.mobile) #content :is(
+    .page-head h1,.sm-top h2,.panel-head h3).vt-title-in-topbar
     :is(.guide-btn,.refresh-btn){
     font-size:14px;
     line-height:1;
@@ -66,4 +69,20 @@
 
 @media (max-width:767px){
   .pc-screen-title{display:none!important}
+}
+
+@media (min-width:768px){
+  /* Đầu thẻ chỉ còn tiêu đề lặp: bỏ hàng trống; còn Xuất Excel
+     hoặc thao tác khác thì giữ hàng, thao tác vẫn cạnh phải. */
+  .shell:not(.mobile) #content .sm-top:has(
+    >div:only-child>h2.vt-title-in-topbar:only-child),
+  .shell:not(.mobile) #content .sm-top:has(
+    >div:only-child>.info-title-wrap:only-child>
+    h2.vt-title-in-topbar:only-child){
+    display:none;
+  }
+  .shell:not(.mobile) #content .sm-top:has(
+    h2.vt-title-in-topbar){
+    justify-content:flex-end;
+  }
 }
