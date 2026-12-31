@@ -585,7 +585,7 @@ function prodMetaHTML(p,comboId,photoUrl,noPhoto){
       +'" target="_blank" rel="noopener">Xem ảnh</a>'
       +'<button type="button" class="prod-photo-clear"'
       +' data-prod-photo-clear>Xóa ảnh</button>':"";
-  /* v6.311226.12 (June 31/12/2026): Sale tạo phiếu cân không
+  /* v6.311226.13 (June 31/12/2026): Sale tạo phiếu cân không
      cần nút Chụp ảnh trên thẻ sản phẩm; Kho vẫn giữ ở form của Kho. */
   if(noPhoto) return '<span class="prod-selected-card">'
     +prodCardHTML(p)+warn+"</span>";

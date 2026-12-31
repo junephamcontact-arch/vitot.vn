@@ -102,6 +102,9 @@
   }
   function matches(t){
     F.q=""; /* June 29/12: bỏ tìm kiếm phiếu cân, không lọc ẩn. */
+    /* Phiếu còn mở ngoài kỳ backend vẫn gửi kèm để xử lí/loa:
+       frontend không được lọc mất theo ngày. */
+    if(["cho","cho-xac-nhan"].indexOf(ticketTab(t))>=0)return true;
     var b=rangeBounds(),k=ticketKey(t);
     if(k){
       if(b[0]&&k<b[0])return false;

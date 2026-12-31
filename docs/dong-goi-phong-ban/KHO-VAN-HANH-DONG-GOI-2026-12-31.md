@@ -1,6 +1,6 @@
 # ĐÓNG GÓI VẬN HÀNH KHO VITOT — 31/12/2026
 
-> Mốc: **v6.311226.12**. Gói này là chuẩn vận hành Kho sau rà soát nhập/xuất/chế biến/kiểm/phiếu cân/Tạo đơn/Kế toán ID POS/đệm POS. Sửa luồng trong gói phải June duyệt riêng; xong cập nhật gói + version mốc tại mục lục.
+> Mốc: **v6.311226.13**. Gói này là chuẩn vận hành Kho sau rà soát nhập/xuất/chế biến/kiểm/phiếu cân/Tạo đơn/Kế toán ID POS/đệm POS. Sửa luồng trong gói phải June duyệt riêng; xong cập nhật gói + version mốc tại mục lục.
 
 ## 3 nguyên tắc June chốt 31/12/2026
 
@@ -44,7 +44,7 @@
 ## Đường truyền đã tối ưu
 
 - Phiếu cân không kéo 7 ngày mặc định; xác nhận mua/tạo phiếu Kho cập nhật tăng dần RAM.
-- v6.311226.12: trả nguyên liệu chế biến, duyệt kiểm, hủy phiếu, Kế toán xác nhận/trả sửa ID POS cũng vá đúng phiếu trong RAM (`khoRamPatch`/`khoSlipIncremental`), không `loadKho()` nạp lại toàn bộ sổ; patch lỗi mới nạp lại làm lưới an toàn.
+- v6.311226.13: trả nguyên liệu chế biến, duyệt kiểm, hủy phiếu, Kế toán xác nhận/trả sửa ID POS cũng vá đúng phiếu trong RAM (`khoRamPatch`/`khoSlipIncremental`), không `loadKho()` nạp lại toàn bộ sổ; patch lỗi mới nạp lại làm lưới an toàn.
 - `loadKho` tối đa 4 tab song song, chừa client pool cho probe/ghi; pool idle 240 giây. Vân tay theo nhóm, nhóm không đổi không nạp lại.
 - Mục tiêu bucket Phiếu cân 10–25MB/ngày ở cùng sản lượng; số thật đọc panel Neon sau vài giờ vận hành, không kết luận chỉ bằng harness.
 

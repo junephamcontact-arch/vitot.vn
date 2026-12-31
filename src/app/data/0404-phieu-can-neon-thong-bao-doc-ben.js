@@ -611,6 +611,16 @@
         firstWeigh=false;return;
       }
       if(!Array.isArray(j.requests))return;
+      /* Gương/API trả rỗng nhưng đếm hôm nay có phiếu: bỏ rev/token
+         tải lại đầy đủ một lượt, không giữ tab 0. */
+      if(!j.requests.length&&j.counts&&Number(j.counts.today)>0
+          &&!window.__vtWeighEmptyRetry){
+        window.__vtWeighEmptyRetry=true;
+        weighRev=0;weighSinceToken="";lastRequests=null;
+        setTimeout(function(){loadWeigh(true);},50);
+        return;
+      }
+      if(j.requests.length)window.__vtWeighEmptyRetry=false;
       var tickets=mapWeigh(j.requests);
       var sig=JSON.stringify(tickets.map(function(t){
         return [t.id,t.ackBy,t.lines.map(function(l){

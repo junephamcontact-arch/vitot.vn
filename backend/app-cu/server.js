@@ -1762,7 +1762,7 @@ async function weighSpeakerBeat(user) {
    đi qua weighNotify nên vô hiệu đệm ngay tại đó, đơn mới lộ ra ở lượt
    poll kế tiếp (tối đa ~3 giây) không cần tải lại trang. */
 let weighAlertCache = { at: 0, rows: [], gen: -1 }, weighAlertFlight = null, weighAlertFlightGen = -1, weighAlertGen = 0;
-let weighRevision = 0;
+let weighRevision = Math.floor(Date.now() / 1000) % 1000000000; /* rev theo lượt khởi động: deploy/restart không trùng rev client cũ gây unchanged giữ danh sách rỗng */
 /* v6.311226.3 (June 31/12/2026): gương RAM phiếu cân theo kỳ.
    Mặc định hôm nay + phiếu còn mở, không kéo 7 ngày. Thay đổi qua
    app ghi mã phiếu bẩn; lượt đọc sau chỉ nạp lại đúng phiếu bẩn.
@@ -2257,7 +2257,7 @@ async function weighListShared(range) {
       fp = await pgTablesFingerprint(['weigh_requests', 'weigh_lines']);
       fpChanged = !!(mirror && fp && mirror.fp && fp !== mirror.fp);
     }
-    if (mirror && !fpChanged) {
+    if (mirror && !fpChanged && !(mirror.requests.length === 0 && mirror.counts && mirror.counts.today > 0)) {
       if (mirror.rev === rev) { if (fp) { mirror.fp = fp; mirror.fpAt = Date.now(); } return { ...mirror, range: rg }; }
       const dirty = [...weighDirtyCodes];
       if (dirty.length) {

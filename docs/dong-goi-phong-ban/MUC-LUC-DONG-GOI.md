@@ -1,13 +1,13 @@
 # MỤC LỤC ĐÓNG GÓI LUỒNG VẬN HÀNH VITOT
 
-> Mốc: v6.311226.12 (31/12/2026). Mỗi gói một file, không trùng nội dung: mục đích, luồng chuẩn June nghiệm thu, giao diện PC/Mobile, quyền, dữ liệu nguồn, file/endpoint, cấm động, checklist, phần chờ nghiệm thu. Sửa luồng trong gói phải June duyệt riêng; xong cập nhật gói + version mốc tại đây.
+> Mốc: v6.311226.13 (31/12/2026). Mỗi gói một file, không trùng nội dung: mục đích, luồng chuẩn June nghiệm thu, giao diện PC/Mobile, quyền, dữ liệu nguồn, file/endpoint, cấm động, checklist, phần chờ nghiệm thu. Sửa luồng trong gói phải June duyệt riêng; xong cập nhật gói + version mốc tại đây.
 
 | Gói | File | Trạng thái |
 |---|---|---|
 | Ship | [SHIP.md](SHIP.md) | Khóa cứng 24/12/2026 |
 | Vận đơn | [VAN-DON.md](VAN-DON.md) | Khóa cứng cùng Ship |
 | Thu ngân | [THU-NGAN.md](THU-NGAN.md) | Khóa cứng cùng Ship |
-| Kho vận hành đóng gói | [KHO-VAN-HANH-DONG-GOI-2026-12-31.md](KHO-VAN-HANH-DONG-GOI-2026-12-31.md) | Đóng gói v6.311226.12, chờ nghiệm thu máy thật + panel Neon |
+| Kho vận hành đóng gói | [KHO-VAN-HANH-DONG-GOI-2026-12-31.md](KHO-VAN-HANH-DONG-GOI-2026-12-31.md) | Đóng gói v6.311226.13, chờ nghiệm thu máy thật + panel Neon |
 | Kho — Phiếu cân | [KHO-PHIEU-CAN.md](KHO-PHIEU-CAN.md) | Đóng gói 28/12/2026 |
 | Kho nhập — Kế toán xác nhận ID POS | [KHO-NHAP-KE-TOAN-ID-POS.md](KHO-NHAP-KE-TOAN-ID-POS.md) | June chốt chuẩn 29/12/2026 |
 | Kiểm soát kho Kế toán/Kế toán nội bộ | [KIEM-SOAT-KHO-KE-TOAN.md](KIEM-SOAT-KHO-KE-TOAN.md) | Live v57–v59, chờ nghiệm thu máy thật |

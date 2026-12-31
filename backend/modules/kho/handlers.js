@@ -1996,8 +1996,8 @@ async function khoApiWeighGetHandler(deps, ctx) {
       speaker: weighSpeakerStatus(unacked), unackedCount: unacked,
       me: { id: user.id, name: user.name, dept: user.dept, admin: isAdmin(user) }
     };
-    if (weighDelta) return send(res, 200, { ...weighBase, delta: true, deltaRequests: weighDelta.requests }, { etag: true });
-    return send(res, 200, { ...weighBase, requests }, { etag: true });
+    if (weighDelta) return send(res, 200, { ...weighBase, delta: true, deltaRequests: weighDelta.requests }); /* không ETag: 304 rỗng từng làm client giữ tab 0 */
+    return send(res, 200, { ...weighBase, requests });
   }
 
 async function khoApiWeighPostHandler(deps, ctx) {
