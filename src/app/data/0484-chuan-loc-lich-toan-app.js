@@ -1,11 +1,13 @@
 "use strict";
-/* v6.311226.18 (June 31/12/2026): chuẩn lọc lịch toàn app.
+/* v6.311226.20 (June 31/12/2026): chuẩn lọc lịch toàn app.
    Một component chung bọc các nhóm chip/select kỳ sẵn có:
    nút kỳ hiện tại (không so sánh kỳ trước, PC luôn cạnh phải),
    lịch 2 tháng PC / 1 tháng Mobile, preset chuẩn,
    ô từ ngày → đến ngày, Mặc định, Đóng/Áp dụng. Logic lọc
    từng màn giữ nguyên: Áp dụng bấm đúng chip/select/ô ngày gốc.
-   Không đụng Ship/Vận đơn/Thu ngân đã khóa. */
+   Không đụng Ship/Vận đơn/Thu ngân đã khóa.
+   v20 sửa gốc lặp nút: khóa duy nhất theo màn+nhóm lọc,
+   dọn nút trùng cũ, delta/render không sinh thêm nút. */
 (function(){
   if(window.__vtDateFilter) return;
   window.__vtDateFilter=true;
@@ -81,7 +83,7 @@
   /* ---------- nhận diện nhóm lọc gốc ---------- */
   var VALUES={today:1,yesterday:1,"7d":1,days7:1,week:1,
     month:1,custom:1,all:1};
-  var registry={},seq=0,defaults={};
+  var registry={},groupByKey={},seq=0,defaults={};
   function screenKey(){
     try{return (state.dept||"")+":"+(state.screen||"");}
     catch(e){return "";}
@@ -158,9 +160,10 @@
     return null;
   }
   function mount(group,anchorEl){
-    var old=document.querySelector(
-      '[data-vt-df="'+group.id+'"]');
-    if(old) old.remove();
+    document.querySelectorAll(
+      '[data-vt-df="'+group.id+'"],'
+      +'[data-vt-df-key="'+group.key+'"]')
+      .forEach(function(old){old.remove();});
     var tmp=document.createElement("div");
     tmp.innerHTML=triggerHTML(group);
     var wrap=tmp.firstChild;
@@ -174,12 +177,56 @@
     group.triggerEl=wrap;
   }
   function register(group){
-    var key=screenKey()+"|"+group.attr;
+    var key=screenKey()+"|"+group.attr+"|"
+      +(group.values||[]).join(",");
     if(!(key in defaults)) defaults[key]=group.value;
+    group.key=key;
     group.defaultValue=defaults[key];
+    var old=groupByKey[key];
+    if(old){
+      group.id=old.id;
+      Object.assign(old,group);
+      registry[old.id]=old;
+      return old;
+    }
     group.id="df"+(++seq);
     registry[group.id]=group;
+    groupByKey[key]=group;
     return group;
+  }
+  function cleanupDuplicates(){
+    var seen={};
+    document.querySelectorAll("#content .vt-df-wrap")
+      .forEach(function(wrap){
+        var host=wrap.closest('[role="tablist"]')
+          ||wrap.parentElement;
+        var key=wrap.getAttribute("data-vt-df-key")
+          ||((host?host.className:"")+"|"
+            +(wrap.textContent||"").trim());
+        if(seen[key]) wrap.remove();
+        else seen[key]=wrap;
+      });
+  }
+  function existingWrap(anchorEl,parent){
+    var tabRow=findTabRow(anchorEl);
+    return (tabRow&&tabRow.querySelector(".vt-df-wrap"))
+      ||(parent&&parent.querySelector(".vt-df-wrap"))
+      ||null;
+  }
+  function updateExisting(wrap,fields){
+    if(!wrap) return;
+    var group=registry[wrap.getAttribute("data-vt-df")];
+    if(group){
+      Object.assign(group,fields);
+      if(group.key) wrap.setAttribute(
+        "data-vt-df-key",group.key);
+    }
+    refreshWrap(wrap,fields.label);
+  }
+  function refreshWrap(wrap,label){
+    if(!wrap) return;
+    var span=wrap.querySelector(".vt-df-btn span:last-child");
+    if(span&&label) span.textContent=label;
   }
   function enhanceChips(){
     var content=document.getElementById("content");
@@ -224,8 +271,21 @@
         var values=g.chips.map(function(c){
           return chipValue(g.attr,c);});
         if(values.indexOf("today")<0) return;
-        if(g.parent.querySelector(".vt-df-wrap")) return;
         var act=activeValue(g.chips);
+        var existed=existingWrap(g.chips[0],g.parent);
+        if(existed){
+          g.chips.forEach(function(c){
+            c.classList.add("vt-df-hidden");});
+          updateExisting(existed,{
+            type:"chips",attr:g.attr,parent:g.parent,
+            scopeEl:g.parent.closest(
+              ".panel,.sm-card,.screen,section")
+              ||g.parent.parentElement,
+            value:chipValue(g.attr,act),
+            label:(act.textContent||"").trim(),
+            values:values,triggerEl:existed});
+          return;
+        }
         var group=register({
           type:"chips",attr:g.attr,parent:g.parent,
           scopeEl:g.parent.closest(".panel,.sm-card,.screen,section")
@@ -257,8 +317,19 @@
         return;
       var label=sel.closest("label")||sel;
       var holder=label.parentElement;
-      if(!holder||holder.querySelector(
-        ':scope > .vt-df-wrap')) return;
+      if(!holder) return;
+      var existedSel=existingWrap(label,holder);
+      if(existedSel){
+        label.classList.add("vt-df-hidden");
+        updateExisting(existedSel,{
+          type:"select",selectEl:sel,
+          scopeEl:sel.closest(".panel,.screen,section")||holder,
+          value:sel.value,
+          label:sel.options[sel.selectedIndex]
+            ?sel.options[sel.selectedIndex].text:"",
+          values:vals,triggerEl:existedSel});
+        return;
+      }
       var group=register({
         type:"select",attr:"select:"+(sel.getAttribute(
           "data-vt479-filter")||sel.id||"period"),
@@ -297,7 +368,9 @@
     mount(group,bar.firstChild);
   }
   function enhance(){
-    try{enhanceChips();enhanceSelects();enhanceMarketing();}
+    try{cleanupDuplicates();
+      enhanceChips();enhanceSelects();enhanceMarketing();
+      cleanupDuplicates();}
     catch(e){}
   }
   var scheduled=false;

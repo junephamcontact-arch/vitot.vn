@@ -1,4 +1,4 @@
-# ĐÓNG GÓI — CHUẨN TIÊU ĐỀ TOPBAR (v6.311226.19)
+# ĐÓNG GÓI — CHUẨN TIÊU ĐỀ TOPBAR (v6.311226.20)
 
 - PC/Tablet: tiêu đề màn chính chỉ hiện một lần trên topbar cố định.
 - Tiêu đề lặp trong nội dung bị ẩn ở mọi mẫu đầu màn: `.page-head h1`, `.sm-top h2` (Vận đơn/Kho), panel đầu màn.

@@ -1,4 +1,4 @@
-# ĐÓNG GÓI — CHUẨN LỌC LỊCH TOÀN APP (v6.311226.18)
+# ĐÓNG GÓI — CHUẨN LỌC LỊCH TOÀN APP (v6.311226.20)
 
 > June chốt 31/12/2026 (ảnh mẫu): thiết kế lọc lịch này là chuẩn dùng lại toàn app. Ghi nhớ lâu dài ở `AGENTS.md` mục "Chuẩn lọc lịch Vitot".
 
@@ -27,3 +27,5 @@
 - PC: Tổng quan Sale/Admin Kho/Phí ship nhà/Marketing Ads mở lịch 2 tháng, chọn preset + khoảng tay, Áp dụng đúng kỳ, lọc lịch nằm cạnh phải, không nút So sánh/Trước đó.
 - Mobile 390: lịch 1 tháng không tràn, preset bấm được, Đóng/Áp dụng đủ chạm.
 - Phiếu cân/lịch sử phiếu/Kiểm soát kho: chỉ nút kỳ cạnh phải PC, lọc như cũ.
+
+- v6.311226.20: khóa duy nhất theo màn + nhóm lọc, tự dọn nút Hôm nay trùng cũ; delta/render/chuyển tab chỉ giữ một nút lịch cạnh phải cùng hàng tab.
