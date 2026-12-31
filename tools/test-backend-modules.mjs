@@ -491,4 +491,35 @@ ok('Chương trình Sale phản hồi tức thì, ảnh thật, không tải l�
   assert.equal((legacy.match(/__set_salePromosCache39/g) || []).length >= 5, true);
 });
 
+ok('Gương RAM phiếu cân hôm nay + còn mở, gộp phiếu bẩn', () => {
+  const m = require('../backend/modules/kho/weigh-mirror');
+  const range = { fromMs: 1000, toMs: 1999 };
+  const cur = [
+    { id: 1, code: 'CAN-1', createdMs: 1500, lines: [{ status: 'waiting' }] },
+    { id: 2, code: 'CAN-2', createdMs: 500, lines: [{ status: 'ordered' }] },
+    { id: 3, code: 'CAN-3', createdMs: 400, lines: [{ status: 'weighed' }] }
+  ];
+  const fresh = [
+    { id: 1, code: 'CAN-1', createdMs: 1500, lines: [{ status: 'weighed' }] },
+    { id: 4, code: 'CAN-4', createdMs: 1600, lines: [{ status: 'waiting' }] },
+    { id: 5, code: 'CAN-5', createdMs: 300, lines: [{ status: 'cancelled' }] }
+  ];
+  const merged = m.weighMirrorMerge(cur, fresh, ['CAN-1', 'CAN-4', 'CAN-5'], range);
+  assert.deepEqual(merged.map(r => r.code), ['CAN-4', 'CAN-1', 'CAN-3']);
+  assert.equal(merged[1].lines[0].status, 'weighed');
+  assert.deepEqual(m.weighMirrorAlert(merged), [{ id: 4, code: 'CAN-4' }]);
+  const fs = require('fs');
+  const legacy = fs.readFileSync('backend/app-cu/server.js', 'utf8');
+  const kho = fs.readFileSync('backend/modules/kho/handlers.js', 'utf8');
+  const ui = fs.readFileSync('src/app/data/0404-phieu-can-neon-thong-bao-doc-ben.js', 'utf8');
+  assert.equal(legacy.includes('weighRangeMs(todayKey(), todayKey())'), true);
+  assert.equal(legacy.includes('Date.now() - 7 * 86400000'), false);
+  assert.equal(legacy.includes("pgTablesFingerprint(['weigh_requests', 'weigh_lines'])"), true);
+  assert.equal(legacy.includes('Phiếu cân · Xác nhận mua'), true);
+  assert.equal(legacy.includes('Phiếu cân · Danh sách'), true);
+  assert.equal(kho.includes('await loadKho();\n    await weighLoadDeductedMirror();'), false);
+  assert.equal(kho.includes('khoSlipIncremental(KHO_TABS.out'), true);
+  assert.equal(ui.includes('bounds=[today,today]'), true);
+});
+
 console.log(`backend modules harness: ${pass} PASS, 0 FAIL`);

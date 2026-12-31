@@ -284,15 +284,21 @@
       var rg=e.target.closest
         &&e.target.closest("[data-vt-weigh-range]");
       if(rg){F.range=rg.getAttribute("data-vt-weigh-range");
-        rerender();}
+        rerender();
+        /* v6.311226.3: lịch sử chỉ tải khi chọn kỳ. */
+        if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();}
     });
     document.addEventListener("change",function(e){
       var el=e.target;
       if(!el||!el.hasAttribute)return;
       if(el.hasAttribute("data-vt-weigh-from")){
-        F.from=el.value;rerender();}
+        F.from=el.value;rerender();
+        if(F.from&&F.to&&window.vitotLoadWeighNeon)
+          window.vitotLoadWeighNeon();}
       else if(el.hasAttribute("data-vt-weigh-to")){
-        F.to=el.value;rerender();}
+        F.to=el.value;rerender();
+        if(F.from&&F.to&&window.vitotLoadWeighNeon)
+          window.vitotLoadWeighNeon();}
     });
   }
   window.vitotWeighTicketTab=ticketTab;

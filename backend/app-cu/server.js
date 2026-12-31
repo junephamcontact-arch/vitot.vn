@@ -158,6 +158,7 @@ const { parseDateKey, addDaysKey } = require('../shared/time'); /* Modular Monol
 const { cleanNotificationContent, hrmClean, hrmDate, hrmDays, hrmDates, hrmNum, hrmInsuranceMoney, hrmKpiAchievement, hrmKpiScore, hrmTrainingResult, hrmDaysUntil, hrmMaintenanceState } = require('../modules/hcns/domain'); /* Backend Roadmap đợt 02 HCNS */
 const { RETENTION_DAYS, RETENTION_IMPORTANT_RE, archiveShouldRun, retentionImportant } = require('../modules/quantri/domain'); /* Backend Roadmap đợt 03 Quản trị & Tối ưu */
 const { promoStatusOf, promoPub, legacyProgramPub, saleReportDateNorm, saleReportNorm, saleReportComparable, saleAggReports, saleAggErrors, saleAggAttitude, saleAggPlans, saleAggOldCust, saleAggFor, saleCountFor, saleMirrorEmpty, saleKpiSpotCheck, saleScheduleParts } = require('../modules/sale/domain'); /* Backend Roadmap đợt 04 Sale */
+const { weighMirrorMerge, weighMirrorAlert } = require('../modules/kho/weigh-mirror'); /* v6.311226.3 gương RAM phiếu cân */
 const { weighIsKgUnit, WEIGH_NOTE_MAX, weighCleanNote, weighFmtKg, weighSignedKg, normUnitKey, khoProposalPub, weighNoteOf, weighRequestedText, weighActualDiffText, khoCatalogKeyOf, khoCatalogHashOf, khoThresholdOf, khoInventoryCounts, khoSlipQty, khoGroupRows, khoSlipsSummary } = require('../modules/kho/domain'); /* Backend Roadmap đợt 07 Kho */
 const { POS_ST_WAITING, POS_ST_PACKING, POS_ST_RECEIVED, POS_ST_SHIPPED, POS_ST_CANCELED, POS_ST_DELETED, POS_ST_PAID, POS_TERMINAL_STATES, shipPosCanceledDeleted, shipPosStatusMessage, posMoneyOrNull } = require('../integrations/pos/contract'); /* POS contract trước Vận đơn/Ship */
 const { shipCodDepositPub, createThunganDomain, shipHistEffectiveCod, shipTodayEffectiveFee } = require('../modules/thungan/domain'); /* Backend Roadmap đợt 08 Thu ngân */
@@ -688,9 +689,14 @@ async function persistEmergencySnapshot() {
 const DB4_BUDGET = { mbPerDay: 100, cuHrsPerMonth: 70, alarmPct: 70 };
 const neonFeatureCtx = new AsyncLocalStorage();
 const neonBuckets = new Map();
-function neonFeatureOfPath(pathname) {
+function neonFeatureOfPath(pathname, method) {
   const p = String(pathname || '');
-  if (/weigh/.test(p)) return 'Phiếu cân';
+  /* v6.311226.3: tách bucket Phiếu cân để nghiệm thu đúng phần
+     tiết kiệm: danh sách / xác nhận mua / thống kê / thao tác. */
+  if (/weigh\/line\/confirm/.test(p)) return 'Phiếu cân · Xác nhận mua';
+  if (/weigh\/stats/.test(p)) return 'Phiếu cân · Thống kê';
+  if (/weigh$/.test(p) && String(method || 'GET').toUpperCase() === 'GET') return 'Phiếu cân · Danh sách';
+  if (/weigh/.test(p)) return 'Phiếu cân · Thao tác';
   if (/kho|stock|process/.test(p)) return 'Kho';
   if (/sale|promo/.test(p)) return 'Sale';
   if (/ship|vandon|order|pos/.test(p)) return 'Ship / Vận đơn';
@@ -1753,9 +1759,21 @@ async function weighSpeakerBeat(user) {
    đi qua weighNotify nên vô hiệu đệm ngay tại đó, đơn mới lộ ra ở lượt
    poll kế tiếp (tối đa ~3 giây) không cần tải lại trang. */
 let weighAlertCache = { at: 0, rows: [], gen: -1 }, weighAlertFlight = null, weighAlertFlightGen = -1, weighAlertGen = 0;
-let weighRevision = 0; let weighListState={cache:{at:0,rev:-1,key:'',data:null},flight:null}; /* v143: dấu thay đổi RAM để mọi máy Sale/Kho biết tải lại đúng danh sách cân, không poll nặng */
-function weighAlertInvalidate() { weighAlertCache.at = 0; weighAlertGen++; } /* v3.17: thế hệ đệm chống lượt truy vấn cũ ghi đè số mới */
-function weighTouch() { weighRevision++; weighAlertInvalidate(); weighListState.cache.at=0; if (typeof khoHeldCacheClear === 'function') khoHeldCacheClear(); if (typeof khoSummaryCacheClear === 'function') khoSummaryCacheClear(); }
+let weighRevision = 0;
+/* v6.311226.3 (June 31/12/2026): gương RAM phiếu cân theo kỳ.
+   Mặc định hôm nay + phiếu còn mở, không kéo 7 ngày. Thay đổi qua
+   app ghi mã phiếu bẩn; lượt đọc sau chỉ nạp lại đúng phiếu bẩn.
+   Vân tay weigh_requests/weigh_lines mỗi 5 phút chống lệch. */
+const weighDirtyCodes = new Set();
+const weighMirrors = new Map(); /* key -> {range,requests,counts,alertRows,rev,fp,fpAt} */
+const weighMirrorFlights = new Map();
+function weighAlertInvalidate() { weighAlertCache.at = 0; weighAlertGen++; }
+function weighTouch(code) {
+  weighRevision++; weighAlertInvalidate();
+  if (code) weighDirtyCodes.add(String(code));
+  if (typeof khoHeldCacheClear === 'function') khoHeldCacheClear();
+  if (typeof khoSummaryCacheClear === 'function') khoSummaryCacheClear();
+}
 /* v2.221226.22 DELTA HỒ SHIP + PHIẾU CÂN: máy chủ giữ snapshot
    hash từng thẻ trong RAM theo viewer+shop (hồ Ship) / theo khóa
    khoảng ngày (phiếu cân), hết hạn 10 phút, tối đa vài snapshot
@@ -1875,7 +1893,7 @@ function weighSpeakerStatus(unackedWaiting) {
   };
 }
 async function weighEvent(reqCode, lineId, action, actor, detail) {
-  weighTouch(); /* v143: tạo/nhận/cân/hết/xác nhận/hủy/cân lại đều đổi revision */
+  weighTouch(reqCode); /* v6.311226.3: ghi mã phiếu bẩn cho gương RAM */
   try {
     const atMs = Date.now();
     const ins = await dbQuery('INSERT INTO weigh_events (request_code, line_id, action, actor, actor_id, at_text, at_ms, detail) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
@@ -1928,6 +1946,60 @@ async function weighLoadDeductedMirror() {
     });
   }
   state.weighDeducted = map;
+}
+/* v6.311226.3 (B): xác nhận mua/hoàn kho cập nhật tăng dần RAM,
+   không loadKho() nạp lại toàn bộ sổ phiếu + gương đã trừ.
+   Phiếu vừa ghi Neon được dựng đúng khuôn buildKhoSlips, chèn vào
+   state.khoSlips + khoRawCache; vân tay nhóm slips/weigh nhận mốc
+   mới (adopt) vì RAM đã khớp phần ghi qua app này. Đường ghi Kho
+   khác vẫn tự loadKho() cập nhật mốc như cũ. */
+const khoGroupAdopt = new Set();
+function khoSlipIncremental(tab, row, opts) {
+  const o = opts || {};
+  try {
+    const tables = {}; tables[tab] = [[], row];
+    const slip = buildKhoSlips(tables)[0];
+    if (!slip) return false;
+    slip.voidedCount = 0; slip.voidAll = false;
+    (slip.lines || []).forEach(l => { delete l.voided; });
+    slip.posConfirm = o.posConfirm || null;
+    if (!Array.isArray(state.khoSlips)) state.khoSlips = [];
+    if (!state.khoSlips.some(x => x.code === slip.code && x.type === slip.type)) {
+      state.khoSlips.unshift(slip);
+    }
+    if (Array.isArray(khoRawCache)) {
+      const idx = Object.values(KHO_TABS).indexOf(tab);
+      const raw = idx >= 0 ? khoRawCache[idx] : null;
+      if (raw && Array.isArray(raw.rows) && !raw.rows.some(r => String(r[0] || '') === slip.code)) {
+        raw.rows.splice(1, 0, row);
+      }
+    }
+    state.khoGen = (state.khoGen || 0) + 1;
+    state.syncAt.kho = Date.now();
+    khoGroupAdopt.add('slips'); khoGroupAdopt.add('weigh');
+    stampSheetCache('kho');
+    return true;
+  } catch (e) {
+    console.error('Cập nhật tăng dần phiếu Kho lỗi, nạp lại sổ:', e.message);
+    return false;
+  }
+}
+function weighDeductedIncremental(entry, remove) {
+  if (!entry || !entry.posOrderId) return;
+  if (!state.weighDeducted || typeof state.weighDeducted !== 'object') state.weighDeducted = {};
+  const oid = String(entry.posOrderId);
+  const list = state.weighDeducted[oid] || [];
+  if (remove) {
+    state.weighDeducted[oid] = list.filter(w => Number(w.lineId) !== Number(entry.lineId));
+    if (!state.weighDeducted[oid].length) delete state.weighDeducted[oid];
+  } else if (!list.some(w => Number(w.lineId) === Number(entry.lineId))) {
+    list.push({
+      name: String(entry.name || ''), code: String(entry.code || ''),
+      qty: Number(entry.qty) || 0, slipCode: String(entry.slipCode || ''),
+      requestCode: String(entry.requestCode || ''), lineId: Number(entry.lineId)
+    });
+    state.weighDeducted[oid] = list;
+  }
 }
 /* Trừ phần đã cân khỏi số lượng 1 dòng đơn POS đã khớp sản phẩm kho:
    pool là bản sao dùng-một-lần theo đơn (nhiều dòng POS cùng sản
@@ -2079,28 +2151,17 @@ async function weighRangeCounts() {
   weighCountsCache = { at: Date.now(), rev: weighRevision, day: t, data };
   return data;
 }
-async function weighListRows(range) {
-  await dbEnsureWeighSchema();
-  const hasRange = !!(range && Number.isFinite(range.fromMs) && Number.isFinite(range.toMs));
-  const reqs = hasRange
-    ? (await dbQuery(
-      `SELECT r.id, r.code, r.sale_id, r.sale_name, r.pos_order_id, r.note, r.ack_by, r.ack_at_text, r.ack_ms, r.created_at_text, r.created_ms, r.cancelled_ms, r.cancelled_by, r.cancelled_at_text, r.cancel_reason FROM weigh_requests r
-        WHERE r.deleted_ms=0 AND ((r.created_ms >= $1 AND r.created_ms <= $2)
-          OR r.id IN (SELECT request_id FROM weigh_lines WHERE status IN ('waiting','weighed')))
-        ORDER BY r.created_ms DESC, r.id DESC LIMIT 200`, [range.fromMs, range.toMs])).rows
-    : (await dbQuery(
-      `SELECT r.id, r.code, r.sale_id, r.sale_name, r.pos_order_id, r.note, r.ack_by, r.ack_at_text, r.ack_ms, r.created_at_text, r.created_ms, r.cancelled_ms, r.cancelled_by, r.cancelled_at_text, r.cancel_reason FROM weigh_requests r
-        WHERE r.deleted_ms=0 AND (r.created_ms >= $1
-          OR r.id IN (SELECT request_id FROM weigh_lines WHERE status IN ('waiting','weighed')))
-        ORDER BY r.created_ms DESC, r.id DESC LIMIT 200`, [Date.now() - 7 * 86400000])).rows;
-  if (!reqs.length) return [];
-  const ids = reqs.map(r => Number(r.id));
-  /* v189: không chọn cột note (weigh_lines không có cột này) — v188 chọn cột-cần kèm note làm GET danh sách cân lỗi 500, màn Kho trống dù loa vẫn đếm. */
+const WEIGH_REQ_COLS = 'r.id, r.code, r.sale_id, r.sale_name, r.pos_order_id, r.note, r.ack_by, r.ack_at_text, r.ack_ms, r.created_at_text, r.created_ms, r.cancelled_ms, r.cancelled_by, r.cancelled_at_text, r.cancel_reason, r.deleted_ms';
+const WEIGH_LINE_COLS = 'id, request_id, line_no, product_name, product_code, sample_code, warehouse, unit, catalog_unit, status, weighed_by, weighed_at_text, weighed_ms, sale_note, requested_qty, qty, machine_qty, machine_conf, photo_file_id, photo_url, backup_photo_file_id, backup_photo_url, backup_photo_by, backup_photo_at_text, backup_photo_code, hold_until_ms, confirmed_by, confirmed_at_text, deduct_slip_code, return_slip_code, cancel_reason, cancelled_by, cancelled_at_text, returned_by, returned_at_text, reweigh_count';
+async function weighMapRequests(reqs) {
+  const live = (reqs || []).filter(r => !Number(r.deleted_ms));
+  if (!live.length) return [];
+  const ids = live.map(r => Number(r.id));
   const lines = (await dbQuery(
-    `SELECT id, request_id, line_no, product_name, product_code, sample_code, warehouse, unit, catalog_unit, status, weighed_by, weighed_at_text, weighed_ms, sale_note, requested_qty, qty, machine_qty, machine_conf, photo_file_id, photo_url, backup_photo_file_id, backup_photo_url, backup_photo_by, backup_photo_at_text, backup_photo_code, hold_until_ms, confirmed_by, confirmed_at_text, deduct_slip_code, return_slip_code, cancel_reason, cancelled_by, cancelled_at_text, returned_by, returned_at_text, reweigh_count FROM weigh_lines WHERE request_id IN (${ids.map((_, i) => '$' + (i + 1)).join(',')}) ORDER BY request_id, line_no, id LIMIT 1000`, ids)).rows;
+    `SELECT ${WEIGH_LINE_COLS} FROM weigh_lines WHERE request_id IN (${ids.map((_, i) => '$' + (i + 1)).join(',')}) ORDER BY request_id, line_no, id LIMIT 1000`, ids)).rows;
   const byReq = new Map();
   for (const l of lines) { const k = Number(l.request_id); if (!byReq.has(k)) byReq.set(k, []); byReq.get(k).push(l); }
-  return reqs.map(r => {
+  return live.map(r => {
     const ls = (byReq.get(Number(r.id)) || []).map(weighLinePub);
     const open = ls.filter(l => WEIGH_OPEN.includes(l.status));
     return {
@@ -2112,9 +2173,84 @@ async function weighListRows(range) {
       adminCancelledMs: Number(r.cancelled_ms) || 0, adminCancelReason: String(r.cancel_reason || ''),
       lines: ls, closed: Number(r.cancelled_ms) > 0 || (ls.length > 0 && open.length === 0),
       waitingCount: ls.filter(l => l.status === 'waiting').length,
-      unacked: ls.some(l => l.status === 'waiting') /* v96: bỏ Nhận cân, còn waiting là còn nhắc loa */
+      unacked: ls.some(l => l.status === 'waiting')
     };
   });
+}
+async function weighListRows(range) {
+  await dbEnsureWeighSchema();
+  /* v6.311226.3: không truyền kỳ = hôm nay + phiếu còn mở (June
+     chốt phục vụ trong ngày, không kéo danh sách 7 ngày). Kỳ lịch
+     sử chỉ nạp khi người dùng chọn Hôm qua/7 ngày/Tháng/Tùy chọn. */
+  const rg = (range && Number.isFinite(range.fromMs) && Number.isFinite(range.toMs))
+    ? range : weighRangeMs(todayKey(), todayKey());
+  const reqs = (await dbQuery(
+    `SELECT ${WEIGH_REQ_COLS} FROM weigh_requests r
+      WHERE r.deleted_ms=0 AND ((r.created_ms >= $1 AND r.created_ms <= $2)
+        OR r.id IN (SELECT request_id FROM weigh_lines WHERE status IN ('waiting','weighed')))
+      ORDER BY r.created_ms DESC, r.id DESC LIMIT 200`, [rg.fromMs, rg.toMs])).rows;
+  return weighMapRequests(reqs);
+}
+async function weighListRowsByCodes(codes) {
+  const list = [...new Set((codes || []).map(String).filter(Boolean))].slice(0, 200);
+  if (!list.length) return [];
+  await dbEnsureWeighSchema();
+  const reqs = (await dbQuery(
+    `SELECT ${WEIGH_REQ_COLS} FROM weigh_requests r WHERE r.code = ANY($1::text[])`, [list])).rows;
+  return weighMapRequests(reqs);
+}
+/* Gương RAM dùng chung mọi máy: rev không đổi trả gương; rev đổi
+   chỉ nạp phiếu bẩn; vân tay 5 phút lệch (ghi ngoài app/lệch RAM)
+   thì nạp lại đúng kỳ đang xem. Loa suy từ gương, không truy vấn. */
+async function weighListShared(range) {
+  const rg = (range && Number.isFinite(range.fromMs) && Number.isFinite(range.toMs))
+    ? range : weighRangeMs(todayKey(), todayKey());
+  const key = rg.fromMs + '-' + rg.toMs;
+  if (weighMirrorFlights.has(key)) return weighMirrorFlights.get(key);
+  const run = (async () => {
+    await weighSweep();
+    const mirror = weighMirrors.get(key);
+    const rev = weighRevision;
+    const fpDue = !mirror || !mirror.fpAt || Date.now() - mirror.fpAt >= 5 * 60 * 1000;
+    let fp = mirror ? mirror.fp : null, fpChanged = false;
+    if (fpDue && khoPgActive()) {
+      fp = await pgTablesFingerprint(['weigh_requests', 'weigh_lines']);
+      fpChanged = !!(mirror && fp && mirror.fp && fp !== mirror.fp);
+    }
+    if (mirror && !fpChanged) {
+      if (mirror.rev === rev) { if (fp) { mirror.fp = fp; mirror.fpAt = Date.now(); } return { ...mirror, range: rg }; }
+      const dirty = [...weighDirtyCodes];
+      if (dirty.length) {
+        const fresh = await weighListRowsByCodes(dirty);
+        const counts = await weighRangeCounts().catch(() => mirror.counts);
+        mirror.requests = weighMirrorMerge(mirror.requests, fresh, dirty, rg);
+        mirror.counts = counts;
+        mirror.alertRows = weighMirrorAlert(mirror.requests);
+        mirror.rev = rev;
+        if (fp) { mirror.fp = fp; mirror.fpAt = Date.now(); }
+        if (weighRevision === rev) for (const c of dirty) weighDirtyCodes.delete(c);
+        return { ...mirror, range: rg };
+      }
+      /* Rev đổi không kèm mã bẩn (cấu hình loa): dữ liệu phiếu
+         không đổi, chỉ cập nhật mốc rev. */
+      mirror.rev = rev;
+      if (fp) { mirror.fp = fp; mirror.fpAt = Date.now(); }
+      return { ...mirror, range: rg };
+    }
+    const [requests, counts] = await Promise.all([
+      weighListRows(rg), weighRangeCounts().catch(() => null)]);
+    const data = {
+      range: rg, requests, counts, alertRows: weighMirrorAlert(requests),
+      rev, fp: fp || null, fpAt: fp ? Date.now() : 0
+    };
+    weighMirrors.set(key, data);
+    while (weighMirrors.size > 8) weighMirrors.delete(weighMirrors.keys().next().value);
+    if (weighRevision === rev) weighDirtyCodes.clear();
+    return data;
+  })();
+  weighMirrorFlights.set(key, run);
+  try { return await run; }
+  finally { if (weighMirrorFlights.get(key) === run) weighMirrorFlights.delete(key); }
 }
 /* Quét ngoại lệ: đơn POS đã hủy mà dòng đã trừ qua cân → hoàn kho
    tự động kèm vết. Dòng Đã cân KHÔNG tự hết hạn/nhả giữ (22/12). */
@@ -2196,8 +2332,15 @@ async function weighReturnLine(l, actor, reason, opts) {
     throw e;
   }
   await weighEvent(reqRow.code, l.id, o.eventAction || 'Hoàn kho', actor, `${reason} · phiếu hoàn ${code}`);
-  await loadKho();
-  await weighLoadDeductedMirror();
+  /* v6.311226.3: hoàn kho chèn phiếu nhập tăng dần + gỡ gương đã
+     trừ đúng dòng, không nạp lại toàn bộ sổ Kho. */
+  const incOk = khoSlipIncremental(KHO_TABS.in, [
+    code, l.warehouse || '', 'Hoàn kho (cân hàng)', nowFull(), '',
+    l.product_name, l.product_code || '', Number(l.qty) || 0, 'Kg',
+    actor ? actor.name : 'Hệ thống', note, photoCell, ''
+  ]);
+  weighDeductedIncremental({ posOrderId: reqRow.pos_order_id, lineId: l.id }, true);
+  if (!incOk) { await loadKho(); await weighLoadDeductedMirror(); }
   if (o.notifySale !== false) {
     await weighNotify([reqRow.sale_name], `Cân hàng: dòng ${l.product_name} (${weighActualDiffText(l)}) của phiếu ${reqRow.code} đã được hoàn kho (phiếu ${code}). Lý do: ${reason}.`);
   }
@@ -9541,7 +9684,10 @@ async function loadKho() {
       changedGroups = new Set();
       for (const [g, tables] of Object.entries(KHO_LOAD_GROUPS)) {
         pendingGroupFp[g] = tables.map(t => parts[KHO_PG_TABLES.indexOf(t)] || '').join('|');
-        if (khoGroupFp[g] !== pendingGroupFp[g]) changedGroups.add(g);
+        /* v6.311226.3: nhóm vừa cập nhật tăng dần qua app nhận mốc
+           vân tay mới, không nạp lại toàn bộ nhóm. */
+        if (khoGroupAdopt.has(g)) khoGroupAdopt.delete(g);
+        else if (khoGroupFp[g] !== pendingGroupFp[g]) changedGroups.add(g);
       }
       if (!changedGroups.size) { state.syncAt.kho = Date.now(); return; }
     }
@@ -26387,7 +26533,7 @@ async function adminRevFlows(tk) {
      các thao tác vận hành chốt cứng theo bộ phận (Admin chỉ cài đặt/
      số liệu/gỡ-hoàn). Tên + giờ thao tác khóa theo tài khoản. */
   if (p === '/api/weigh' && method === 'GET') {
-    return khoHandlers.khoApiWeighGetHandler({ dbConfigured, isAdmin, needFeature, refreshKho, send, vtDeltaCompute, vtDeltaRemember, weighCfg, weighListRows, weighRangeCounts, weighRangeMs, getWeighRevision:()=>weighRevision, weighListState, weighSpeakerStatus, weighSweep, weighUnackedAlert }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiWeighGetHandler({ dbConfigured, isAdmin, needFeature, refreshKho, send, vtDeltaCompute, vtDeltaRemember, weighCfg, weighListShared, weighRangeMs, getWeighRevision:()=>weighRevision, weighSpeakerStatus }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh' && method === 'POST') {
     return khoHandlers.khoApiWeighPostHandler({ KHO_DEFAULT_WAREHOUSE, WEIGH_NOTE_MAX, audit, computeLedger, dbConfigured, dbEnsureWeighSchema, dbQuery, dispProdName, needAct, normProdName, nowText, productLabel, readBody, refreshKho, send, slipCode, state, weighCleanNote, weighEvent, weighNotify, weighSampleCandidate, weighSampleCodeOf, weighStaffNames }, { req, res, url, user, method, path: p });
@@ -26438,7 +26584,7 @@ async function adminRevFlows(tk) {
     return khoHandlers.khoApiWeighPosPostHandler({ dbConfigured, dbEnsureWeighSchema, dbQuery, needAct, readBody, send, weighEvent }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/line/confirm' && method === 'POST') {
-    return khoHandlers.khoApiWeighLineConfirmPostHandler({ KHO_TABS, WEIGH_STATUS_LABEL, appendKhoRows, audit, dbConfigured, dbEnsureWeighSchema, dbQuery, https, khoWriteGuardError, loadKho, needAct, nowFull, nowText, readBody, send, slipCode, slipCodeNextFree, slipCodeTaken, weighActualDiffText, weighEvent, weighLoadDeductedMirror, weighNotify, weighStaffNames, weighSweep }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiWeighLineConfirmPostHandler({ KHO_TABS, WEIGH_STATUS_LABEL, appendKhoRows, audit, dbConfigured, dbEnsureWeighSchema, dbQuery, https, khoWriteGuardError, khoSlipIncremental, weighDeductedIncremental, needAct, nowFull, nowText, readBody, send, slipCode, slipCodeNextFree, slipCodeTaken, weighActualDiffText, weighEvent, weighNotify, weighStaffNames, weighSweep }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/line/cancel' && method === 'POST') {
     return khoHandlers.khoApiWeighLineCancelPostHandler({ WEIGH_OPEN, WEIGH_STATUS_LABEL, audit, dbConfigured, dbEnsureWeighSchema, dbQuery, khoWriteGuardError, needAct, nowText, readBody, send, weighActualDiffText, weighAlertInvalidate, weighEvent, weighNotify, weighReturnLine, weighSaleCancelLocks, weighStaffNames }, { req, res, url, user, method, path: p });
@@ -29021,7 +29167,7 @@ const server = http.createServer(async (req, res) => {
     res._wantGzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || '')); res._wantBrotli = /\bbr\b/.test(String(req.headers['accept-encoding'] || '')); /* v3.26: brotli ưu tiên, gzip dự phòng */
     try {
       if (url.pathname.startsWith('/api/ship-pos/') || url.pathname === '/api/vandon/assign') await neonFeatureCtx.run('Ship / Vận đơn', () => mcpCtx.run({ timeoutMs: SHIP_MCP_TIMEOUT_MS }, () => api(req, res, url))); /* v108 gán Vận đơn cùng trần chờ POS 10 giây như Ship, không chờ 45 giây/lượt */
-      else await neonFeatureCtx.run(neonFeatureOfPath(url.pathname), () => api(req, res, url));
+      else await neonFeatureCtx.run(neonFeatureOfPath(url.pathname, req.method), () => api(req, res, url));
     } catch (e) { send(res, 500, { error: 'Lỗi máy chủ: ' + e.message }); }
     return;
   }

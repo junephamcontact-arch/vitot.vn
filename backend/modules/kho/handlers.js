@@ -1965,57 +1965,28 @@ async function khoApiKhoArrivalsConfirmPostHandler(deps, ctx) {
 
 async function khoApiWeighGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { dbConfigured, isAdmin, needFeature, refreshKho, send, vtDeltaCompute, vtDeltaRemember, weighCfg, weighListRows, weighRangeCounts, weighRangeMs, getWeighRevision, weighListState, weighSpeakerStatus, weighSweep, weighUnackedAlert } = deps;
+  const { dbConfigured, isAdmin, needFeature, send, vtDeltaCompute, vtDeltaRemember, weighCfg, weighListShared, weighRangeMs, getWeighRevision, weighSpeakerStatus } = deps;
 
     if (!['sale','kho','admin','giamdoc','quantri','tester'].includes(user.dept) && !needFeature(req, res, 'weigh')) return;
     if (!dbConfigured()) return send(res, 200, { ok: true, dbReady: false, requests: [], cfg: weighCfg(), speaker: weighSpeakerStatus(0) });
     const curRev=getWeighRevision||(()=>0); const range = weighRangeMs(url.searchParams.get('from'), url.searchParams.get('to'));
-    /* v2.201226.3: poll gửi rev đã có; revision chưa đổi thì trả
-       vài chục byte thay vì toàn bộ phiếu (giảm truyền Neon). */
     const clientRev = Number(url.searchParams.get('rev'));
     if (Number.isFinite(clientRev) && clientRev === curRev() && clientRev > 0)
       return send(res, 200, { ok: true, dbReady: true, unchanged: true, weighRev: curRev() });
-    /* v99: cache dùng chung 3,5s + single-flight theo revision.
-       Nhiều Sale/Kho/Admin poll cùng lúc chỉ một lượt Neon; mọi ghi
-       cân qua weighTouch xóa cache ngay nên loa không chậm. */
-    const listState=weighListState||{cache:{at:0,rev:-1,key:"",data:null},flight:null}; const cacheKey = range ? range.fromMs+'-'+range.toMs : '7d';
-    let shared;
-    if (listState.cache.data && listState.cache.rev===curRev()
-        && listState.cache.key===cacheKey && Date.now()-listState.cache.at<3500) {
-      shared = listState.cache.data;
-    } else if (listState.flight && listState.flight.key===cacheKey
-        && listState.flight.rev===curRev()) {
-      shared = await listState.flight.promise;
-    } else {
-      const rev=curRev();
-      const promise=(async()=>{
-        await weighSweep();
-        const [requests, counts, alertRows] = await Promise.all([
-          weighListRows(range), weighRangeCounts().catch(() => null),
-          weighUnackedAlert().catch(() => null)]);
-        const data={requests,counts,alertRows};
-        if(rev===curRev()) listState.cache={at:Date.now(),rev,key:cacheKey,data};
-        return data;
-      })();
-      listState.flight={key:cacheKey,rev,promise};
-      try{ shared=await promise; }
-      finally{ if(listState.flight&&listState.flight.promise===promise)listState.flight=null; }
-    }
+    /* v6.311226.3: gương RAM máy chủ — mặc định hôm nay + phiếu
+       còn mở; lịch sử chỉ khi client gửi kỳ. Rev đổi chỉ nạp lại
+       phiếu bẩn, vân tay 5 phút chống lệch (weighListShared). */
+    const shared = await weighListShared(range);
     const {requests,counts,alertRows}=shared;
+    const cacheKey = shared.range.fromMs+'-'+shared.range.toMs;
     const unacked = alertRows ? alertRows.length : requests.filter(r => r.unacked).length;
-    /* v22 delta phiếu cân theo id phiếu: rev đổi không còn trả
-       toàn danh sách 7 ngày cho mọi máy poll. Client gửi kèm rev
-       hiện tại + weighSince=<token>; token khớp snapshot RAM thì
-       trả delta upsert/remove requests + counts/cfg/speaker đầy
-       đủ. unchanged giữ nguyên ở trên; lần đầu/token lệch →
-       đầy đủ như cũ. Bảng cân giữ nguyên Neon Kho. */
     const weighSince = String(url.searchParams.get('weighSince') || '');
     const weighToken = vtDeltaRemember('weigh', cacheKey, { requests }, r => r.id);
     const weighDelta = weighSince
       ? vtDeltaCompute('weigh', cacheKey, weighSince, { requests }, r => r.id) : null;
     const weighBase = {
       ok: true, dbReady: true, cfg: weighCfg(), counts, weighRev: curRev(), weighSince: weighToken,
-      range: range ? { fromMs: range.fromMs, toMs: range.toMs } : null,
+      range: { fromMs: shared.range.fromMs, toMs: shared.range.toMs },
       speaker: weighSpeakerStatus(unacked), unackedCount: unacked,
       me: { id: user.id, name: user.name, dept: user.dept, admin: isAdmin(user) }
     };
@@ -2496,7 +2467,7 @@ async function khoApiWeighPosPostHandler(deps, ctx) {
 
 async function khoApiWeighLineConfirmPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { KHO_TABS, WEIGH_STATUS_LABEL, appendKhoRows, audit, dbConfigured, dbEnsureWeighSchema, dbQuery, https, khoWriteGuardError, loadKho, needAct, nowFull, nowText, readBody, send, slipCode, slipCodeNextFree, slipCodeTaken, weighActualDiffText, weighEvent, weighLoadDeductedMirror, weighNotify, weighStaffNames, weighSweep } = deps;
+  const { KHO_TABS, WEIGH_STATUS_LABEL, appendKhoRows, audit, dbConfigured, dbEnsureWeighSchema, dbQuery, https, khoWriteGuardError, khoSlipIncremental, weighDeductedIncremental, needAct, nowFull, nowText, readBody, send, slipCode, slipCodeNextFree, slipCodeTaken, weighActualDiffText, weighEvent, weighNotify, weighStaffNames, weighSweep } = deps;
 
     if (!needAct(req, res, 'weigh')) return;
     if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale chủ phiếu mới bấm Mua hàng được. Kho không bấm thay Sale.' });
@@ -2573,8 +2544,21 @@ async function khoApiWeighLineConfirmPostHandler(deps, ctx) {
     }
     await weighEvent(l.req_code, l.id, 'Sale xác nhận lấy — trừ kho', user, `${note} · phiếu xuất ${slip} · trừ kho theo cân thực tế ${Number(l.qty) || 0} Kg`);
     audit(req, user, 'Cân hàng — xác nhận lấy, trừ kho', `${l.req_code} · ${note} · phiếu xuất ${slip}`);
-    await loadKho();
-    await weighLoadDeductedMirror();
+    /* v6.311226.3 (B): chèn phiếu xuất + gương đã trừ tăng dần,
+       không loadKho() nạp lại toàn bộ sổ phiếu Kho. */
+    if (typeof khoSlipIncremental === 'function') {
+      khoSlipIncremental(KHO_TABS.out, [
+        slip, l.warehouse || '', 'Bán hàng (yêu cầu cân)', '', nowFull(),
+        l.product_name, l.product_code || '', Number(l.qty) || 0, 'Kg',
+        note, user.name, '', '', '', photoCell
+      ], { posConfirm: { confirmed: false, by: '', at: '', posSlipId: '', reason: '', returned: false, required: false, status: 'not_required' } });
+    }
+    if (typeof weighDeductedIncremental === 'function') {
+      weighDeductedIncremental({
+        posOrderId, lineId: l.id, name: l.product_name, code: l.product_code || '',
+        qty: Number(l.qty) || 0, slipCode: slip, requestCode: l.req_code
+      }, false);
+    }
     await weighNotify(weighStaffNames('kho'), `Cân hàng: ${user.name} đã bấm Mua hàng ${l.product_name} — ${weighActualDiffText(l)} (phiếu ${l.req_code}, mã đơn POS ${posOrderId}, phiếu xuất ${slip}) — lấy đúng túi đã cân khi đóng gói nhé.`);
     return send(res, 200, { ok: true, deductSlipCode: slip, status: 'ordered', weighCode: l.req_code, posOrderId });
   }

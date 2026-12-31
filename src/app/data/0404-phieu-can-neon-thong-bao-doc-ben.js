@@ -15,7 +15,7 @@
   var weighSig="",notifSig="",weighBusy=false,notifBusy=false,remindMs=5000,lastNotifAt=0,
     submitBusy=false,ackBusy={},prevLines={},seenUnacked={},
     lastSpeakAt=0,firstWeigh=true,firstNotif=true,audioReady=false,pendingWeigh=[],
-    weighRev=0,weighSinceToken="",lastRequests=null,
+    weighRev=0,weighSinceToken="",lastRequests=null,lastWeighRangeKey="",
     lastHeartbeatAt=0,notifLoadSeq=0,notifAgain=false,weighAgain=false,
     speechQueue=[],speechBusy=false,speechUnlocked=false,lastTickets=[],
     lastQueuedAt=0,wakeLock=null,lastSpeechError="";
@@ -553,8 +553,26 @@
     if(state.screen!=="phieu-can"&&["sale","kho","admin","giamdoc","quantri"]
         .indexOf(state.dept)<0)return Promise.resolve();
     weighBusy=true;
+    /* v6.311226.3: mặc định hôm nay + phiếu còn mở; chỉ khi June/
+       nhân viên chọn kỳ lịch sử mới gửi from/to tải kỳ đó. Đổi kỳ
+       thì bỏ rev/token delta của kỳ cũ. */
+    var F=window.__vtWeighFilter||{range:"today",from:"",to:""};
+    var today=todayKeyBkk(),shift=function(k,days){
+      var q=k.split("-"),d=new Date(Date.UTC(+q[0],+q[1]-1,+q[2]));
+      d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);};
+    var bounds=[today,today];
+    if(F.range==="yesterday"){var y=shift(today,-1);bounds=[y,y];}
+    else if(F.range==="7d")bounds=[shift(today,-6),today];
+    else if(F.range==="month")bounds=[today.slice(0,8)+"01",today];
+    else if(F.range==="custom"&&F.from&&F.to)
+      bounds=F.from<=F.to?[F.from,F.to]:[F.to,F.from];
+    var rangeKey=bounds[0]+"|"+bounds[1];
+    if(rangeKey!==lastWeighRangeKey){
+      lastWeighRangeKey=rangeKey;weighRev=0;weighSinceToken="";
+      lastRequests=null;weighSig="";
+    }
     if(force){weighRev=0;weighSinceToken="";lastRequests=null;}
-    var wqs=[];
+    var wqs=["from="+bounds[0],"to="+bounds[1]];
     if(weighRev)wqs.push("rev="+weighRev);
     if(weighSinceToken&&lastRequests)
       wqs.push("weighSince="+encodeURIComponent(weighSinceToken));
