@@ -1143,7 +1143,7 @@ async function khoApiKhoSlipsGetHandler(deps, ctx) {
     /* 22/12: tổng theo loại TRONG KỲ from/to (không theo bộ lọc type),
        đếm trên sổ đã nạp đệm + 1 truy vấn COUNT phiếu cân — không kéo
        toàn bộ phiếu cân/phiếu kho từ Neon khi lọc kỳ. */
-    const inPeriod = state.khoSlips.filter(s => (!from || slipDateKey(s) >= from) && (!to || slipDateKey(s) <= to));
+    const inPeriod = state.khoSlips.filter(s => !s.voidAll && !s.cancelled && (!from || slipDateKey(s) >= from) && (!to || slipDateKey(s) <= to));
     let weighTotal = 0;
     if (deptEnvConfigured('kho')) {
       try {
@@ -1169,6 +1169,7 @@ async function khoApiKhoSlipsGetHandler(deps, ctx) {
     let slips = state.khoSlips;
     if (type && type !== 'weigh') slips = slips.filter(s => s.type === type);
     if (type === 'weigh') slips = [];
+    if (url.searchParams.get('excludeVoid') === '1') slips = slips.filter(s => !s.voidAll && !s.cancelled);
     if (from) slips = slips.filter(s => slipDateKey(s) >= from);
     if (to) slips = slips.filter(s => slipDateKey(s) <= to);
     /* .37 (Đ5): chip "Chưa xác nhận POS" của Lịch sử phiếu chuyển

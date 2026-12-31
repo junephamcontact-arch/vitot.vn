@@ -8484,7 +8484,8 @@ async function khoSummaryCountsFresh(range) {
   const asOf = new Date().toISOString();
   const inv = await khoInventoryRows();
   const counts = khoInventoryCounts(inv.rows);
-  let weighWaiting = 0, proposalsPending = 0; const slipsToday = { in:0, out:0, process:0 };
+  let weighWaiting = 0, weighTotal = 0, proposalsPending = 0; const slipsToday = { in:0, out:0, process:0 };
+  const rangeFrom=(range&&range.from)||todayKey(), rangeTo=(range&&range.to)||todayKey();
   if (deptEnvConfigured('kho')) {
     await dbEnsureWeighSchema();
     await dbEnsureKhoProposalsSchema();
@@ -8493,24 +8494,44 @@ async function khoSummaryCountsFresh(range) {
         JOIN weigh_lines l ON l.request_id = r.id
        WHERE r.deleted_ms = 0 AND r.cancelled_ms = 0 AND l.status = 'waiting' AND (l.qty IS NULL OR l.qty <= 0) AND l.photo_file_id IS NULL AND l.backup_photo_file_id IS NULL AND r.code LIKE $1`, ['CAN-'+todayKey().slice(8,10)+todayKey().slice(5,7)+todayKey().slice(2,4)+'-%'], 'kho');
     weighWaiting = Number(wr.rows[0].c) || 0;
+    /* 31/12/2026 June: thẻ Phiếu cân Admin là TỔNG phiếu tạo trong
+       kỳ (như totals.can của danh sách Kho), không phải chỉ phiếu
+       còn chờ cân hôm nay. weighWaiting giữ riêng cho loa/việc chờ. */
+    const wt = await dbQuery(
+      `SELECT COUNT(*) AS c FROM weigh_requests WHERE deleted_ms = 0
+         AND created_ms >= $1 AND created_ms < $2`,
+      [Date.parse(rangeFrom+'T00:00:00+07:00'), Date.parse(rangeTo+'T00:00:00+07:00')+86400000], 'kho');
+    weighTotal = Number(wt.rows[0].c) || 0;
     const pr = await dbQuery(
       "SELECT COUNT(*) AS c FROM kho_proposals WHERE status = 'pending'", [], 'kho');
     proposalsPending = Number(pr.rows[0].c) || 0;
     /* 25/12/2026 June: màn Kho Admin chỉ 5 chỉ số — đếm phiếu
        Xuất/Nhập/Chế biến hôm nay trong cùng lượt summary, một
        truy vấn GROUP BY theo index type+date, không tải phiếu. */
-    const sr = await dbQuery(
-      "SELECT type, COUNT(*) AS c FROM kho_slips WHERE date_key >= $1 AND date_key <= $2 AND type IN ('in','out','process') GROUP BY type",
-      [(range&&range.from)||todayKey(),(range&&range.to)||todayKey()], 'kho');
-    sr.rows.forEach(r => { slipsToday[r.type] = Number(r.c) || 0; });
+    /* Cùng tập phiếu danh sách Kho/Kế toán đang đọc (state.khoSlips
+       nạp từ Neon Kho): suy ngày khi date_key thiếu và loại phiếu
+       hủy toàn bộ. Đếm SQL date_key thô từng lệch danh sách thật. */
+    const slipDateKey = x => {
+      if (x.dateKey) return x.dateKey;
+      const t=String(x.createdAt||x.time||'');
+      let m=t.match(/^(\d{4})-(\d{2})-(\d{2})/); if(m)return m[1]+'-'+m[2]+'-'+m[3];
+      m=t.match(/(\d{2})\/(\d{2})\/(\d{4})/); if(m)return m[3]+'-'+m[2]+'-'+m[1];
+      m=String(x.code||'').match(/-(\d{2})(\d{2})(\d{2})-/);
+      return m?'20'+m[3]+'-'+m[2]+'-'+m[1]:'';
+    };
+    (state.khoSlips||[]).forEach(x=>{
+      if(!['in','out','process'].includes(x.type)||x.voidAll||x.cancelled)return;
+      const dk=slipDateKey(x);
+      if(dk>=rangeFrom&&dk<=rangeTo)slipsToday[x.type]++;
+    });
   }
   const heldQty = 0;
-  const out = { asOf, weighWaiting, proposalsPending, slipsToday, range:{from:(range&&range.from)||todayKey(),to:(range&&range.to)||todayKey()}, heldQty,
+  const out = { asOf, weighWaiting, weighTotal, proposalsPending, slipsToday, range:{from:rangeFrom,to:rangeTo}, heldQty,
     total: counts.all, available: counts.available, outStock: counts.out,
     lowStock: counts.lowStock, mismatch: counts.mismatch,
     stockAlerts: counts.stockAlerts,
     posUpdatedAt: khoPosCatalog().updatedAt, error: state.khoTablesError || '' };
-  out.rev = [out.weighWaiting, out.stockAlerts, out.lowStock, out.outStock,
+  out.rev = [rangeFrom,rangeTo,out.weighWaiting,out.weighTotal, out.stockAlerts, out.lowStock, out.outStock,
     out.mismatch, out.proposalsPending, out.total, slipsToday.in, slipsToday.out, slipsToday.process].join('-');
   return out;
 }
