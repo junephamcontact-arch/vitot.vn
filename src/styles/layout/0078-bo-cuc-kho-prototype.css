@@ -1,6 +1,6 @@
 /* v2.221226.4 — Bố cục Kho theo prototype June gửi (22/12/2026).
    Chỉ trình bày: thẻ trắng bo 16 viền nhạt #E5EAE7, xanh #1F6B2E,
-   PC sidebar trắng + header ngày/ca, lưới trang chủ 3 cột PC / 2 cột
+   header ngày/ca, lưới trang chủ 3 cột PC / 2 cột
    Mobile, form phiếu thẻ thông tin chung 2 cột + danh sách dòng,
    cân/tồn/lịch sử/cài đặt thẻ. Không đổi chức năng/dữ liệu/quyền.
    Khối ĐVT giữ nền trắng có viền theo chốt v2.221226.3. */
@@ -15,39 +15,10 @@
   --vt452-red:#DC2626;--vt452-red-soft:#FEF2F2;
   background:var(--vt452-bg);
 }
-/* --- PC sidebar trắng + header (prototype) --- */
-#shell[data-view-dept="kho"]:not(.mobile) .sidebar{
-  background:#fff!important;color:var(--text);
-  border-right:1px solid var(--vt452-border);box-shadow:none}
-#shell[data-view-dept="kho"]:not(.mobile) .sidebar::after{display:none}
-#shell[data-view-dept="kho"]:not(.mobile) .sidebar .brand{
-  border-bottom:1px solid var(--vt452-border)}
-#shell[data-view-dept="kho"]:not(.mobile) .sidebar .brand b{color:var(--text)}
-#shell[data-view-dept="kho"]:not(.mobile) .sidebar .brand span{color:var(--muted)}
-#shell[data-view-dept="kho"]:not(.mobile) .sidebar .brand-mark{
-  background:#ECF5EE;color:var(--vt452-green);border:1px solid #C6E0CC}
-#shell[data-view-dept="kho"]:not(.mobile) .nav-item,
-#shell[data-view-dept="kho"]:not(.mobile) .nav-group-btn{
-  color:var(--muted);border-radius:10px;font-size:13px;font-weight:600}
-#shell[data-view-dept="kho"]:not(.mobile) .nav-item:hover,
-#shell[data-view-dept="kho"]:not(.mobile) .nav-group-btn:hover{
-  background:var(--vt452-bg);color:var(--text)}
-#shell[data-view-dept="kho"]:not(.mobile) .nav-item.active,
-#shell[data-view-dept="kho"]:not(.mobile) .nav-group-btn.current{
-  background:#ECF5EE;color:var(--vt452-green)}
-#shell[data-view-dept="kho"]:not(.mobile) .nav-group-btn .nav-chev{color:var(--muted)}
-#shell[data-view-dept="kho"]:not(.mobile) .nav-item svg.ic,
-#shell[data-view-dept="kho"]:not(.mobile) .nav-group-btn svg.ic{
-  background:#ECF5EE;color:var(--vt452-green);border-radius:10px}
-#shell[data-view-dept="kho"]:not(.mobile) .nav-item.active svg.ic,
-#shell[data-view-dept="kho"]:not(.mobile) .nav-group-btn.current svg.ic{
-  background:#fff;color:var(--vt452-green)}
-#shell[data-view-dept="kho"]:not(.mobile) .nav-group-btn .nav-chev svg.ic{
-  background:transparent;color:var(--muted)}
-#shell[data-view-dept="kho"]:not(.mobile) .sidebar .acct{
-  border-top:1px solid var(--vt452-border);background:#fff}
-#shell[data-view-dept="kho"]:not(.mobile) .sidebar .acct b{color:var(--text)}
-#shell[data-view-dept="kho"]:not(.mobile) .sidebar .acct span{color:var(--muted)}
+/* v6.311226.8 (June 31/12/2026): bỏ sidebar trắng riêng Kho của
+   prototype 22/12 — sidebar/drawer mọi vai trò dùng chung xanh
+   Vitot đậm (lớp 0038/0040), chữ/icon/mục chọn sáng dễ đọc.
+   Phần thẻ/form Kho bên dưới giữ nguyên. */
 #shell[data-view-dept="kho"] .pc-header,#shell[data-view-dept="kho"] .m-header{
   background:#fff;border-bottom:1px solid var(--vt452-border)}
 .vt452-head{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 auto}
