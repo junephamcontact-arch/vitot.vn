@@ -1,0 +1,123 @@
+/* v6.311226.9 (June 31/12/2026): kích thước cố định cho thanh trên.
+   PC mọi màn cao đúng 64px; tiêu đề, chuông và tài khoản không đổi
+   kích thước khi chuyển màn. Nội dung nằm dưới topbar trong luồng
+   bình thường nên không bị che. Mobile cố định gọn 56px, không tràn. */
+@media (min-width:768px){
+  .shell:not(.mobile) .pc-header{
+    box-sizing:border-box;
+    flex:0 0 64px;
+    width:100%;
+    height:64px;
+    min-height:64px;
+    max-height:64px;
+    padding:0 16px;
+    gap:12px;
+    flex-wrap:nowrap;
+    overflow:visible;
+  }
+  .shell:not(.mobile) .pc-screen-title{
+    flex:0 1 auto;
+    height:24px;
+    line-height:24px;
+    font-size:20px;
+  }
+  .shell:not(.mobile) .pc-header .bell-btn{
+    box-sizing:border-box;
+    flex:0 0 42px;
+    width:42px;
+    height:42px;
+    min-width:42px;
+    min-height:42px;
+    max-width:42px;
+    max-height:42px;
+    padding:0;
+  }
+  .shell:not(.mobile) .pc-header .head-acct{
+    box-sizing:border-box;
+    flex:0 0 auto;
+    height:46px;
+    min-height:46px;
+    max-height:46px;
+    padding:5px 13px 5px 5px;
+    gap:10px;
+    flex-wrap:nowrap;
+    white-space:nowrap;
+  }
+  .shell:not(.mobile) .pc-header .head-acct .avatar{
+    flex:0 0 34px;
+    width:34px;
+    height:34px;
+  }
+  .shell:not(.mobile) .pc-header .head-acct b{
+    height:18px;
+    line-height:18px;
+    font-size:14px;
+    white-space:nowrap;
+  }
+  .shell:not(.mobile) .pc-header .head-acct span span{
+    height:16px;
+    line-height:16px;
+    font-size:12px;
+    white-space:nowrap;
+  }
+}
+
+@media (min-width:768px) and (max-width:1023px){
+  .shell:not(.mobile) .pc-header{
+    flex-basis:60px;
+    height:60px;
+    min-height:60px;
+    max-height:60px;
+    padding:0 14px;
+  }
+  .shell:not(.mobile) .pc-screen-title{
+    height:22px;
+    line-height:22px;
+    font-size:18px;
+  }
+}
+
+@media (max-width:767px){
+  .shell.mobile .m-header{
+    box-sizing:border-box;
+    flex:0 0 56px;
+    width:100%;
+    height:56px;
+    min-height:56px;
+    max-height:56px;
+    padding:0 12px;
+    gap:9px;
+    flex-wrap:nowrap;
+    overflow:visible;
+  }
+  .shell.mobile .m-header .brand-mark{
+    flex:0 0 34px;
+    width:34px;
+    height:34px;
+  }
+  .shell.mobile .m-header .bell-btn{
+    box-sizing:border-box;
+    flex:0 0 40px;
+    width:40px;
+    height:40px;
+    min-width:40px;
+    min-height:40px;
+    max-width:40px;
+    max-height:40px;
+    padding:0;
+  }
+  .shell.mobile .m-header .m-acct{
+    box-sizing:border-box;
+    flex:0 0 auto;
+    height:40px;
+    min-height:40px;
+    max-height:40px;
+    padding:3px 8px 3px 3px;
+    flex-wrap:nowrap;
+  }
+  .shell.mobile .m-header .m-acct .avatar{
+    flex:0 0 32px;
+    width:32px;
+    height:32px;
+  }
+}
