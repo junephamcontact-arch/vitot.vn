@@ -190,7 +190,7 @@ async function khoApiKhoProcControlApproveFlagPostHandler(deps, ctx) {
 
 async function khoApiKhoProcReturnPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { KHO_TABS, appendKhoRows, audit, isAdmin, khoWriteGuardError, loadKho, needAct, nowFull, procCtrl, procKeyOf, procWipState, readBody, requireWritable, resolveSkuForLine, round3, saveProcCtrl, send, slipCode, slipCodeNextFree, slipCodeTaken, stampSheetCache } = deps;
+  const { KHO_TABS, appendKhoRows, audit, isAdmin, khoSlipIncremental, khoWriteGuardError, loadKho, needAct, nowFull, procCtrl, procKeyOf, procWipState, readBody, requireWritable, resolveSkuForLine, round3, saveProcCtrl, send, slipCode, slipCodeNextFree, slipCodeTaken, stampSheetCache } = deps;
 
     if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát số liệu — trả hàng dở dang là việc của nhân viên kho.' });
     if (!needAct(req, res, 'kho-inbound')) return;
@@ -220,7 +220,8 @@ async function khoApiKhoProcReturnPostHandler(deps, ctx) {
       const ctrl = procCtrl();
       ctrl.returns.push({ inCode: code, srcOut, lines: retLines, by: user.name, at: nowFull() });
       await saveProcCtrl(ctrl);
-      await loadKho(); stampSheetCache('kho');
+      if (!(typeof khoSlipIncremental === 'function' && khoSlipIncremental(KHO_TABS.in, rows))) await loadKho();
+      stampSheetCache('kho');
       audit(req, user, 'Trả nguyên liệu dở dang về kho', `Phiếu nhập ${code} · gốc phiếu xuất ${srcOut} · ${retLines.map(x => x.name + ' ' + x.qty + ' ' + x.unit).join(', ')}`);
       return send(res, 200, { ok: true, code, srcOut });
     } catch (e) { return send(res, 400, { error: e.message }); }
@@ -1691,7 +1692,7 @@ async function khoApiKhoSlipsPostHandler(deps, ctx) {
 
 async function khoApiKhoSlipsKiemApprovePostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { KHO_TABS, apiValuesUpdate, audit, canKhoApproveU, connIds, dbEnsureKhoSchema, dbQuery, insertNotifications, khoPgActive, khoWriteGuardError, loadKho, loadMessages, needUser, nowFull, nowVi, readBody, refreshKho, requireWritable, send, stampSheetCache, state } = deps;
+  const { KHO_TABS, apiValuesUpdate, audit, canKhoApproveU, connIds, dbEnsureKhoSchema, dbQuery, insertNotifications, khoPgActive, khoRamPatch, khoWriteGuardError, loadKho, loadMessages, needUser, nowFull, nowVi, readBody, refreshKho, requireWritable, send, stampSheetCache, state } = deps;
 
     if (!needUser(req, res)) return;
     if (!canKhoApproveU(user)) return send(res, 403, { error: 'Chỉ Kế toán/Giám đốc/Admin mới duyệt phiếu kiểm kho được.' });
@@ -1733,7 +1734,8 @@ async function khoApiKhoSlipsKiemApprovePostHandler(deps, ctx) {
         }
       }
     } catch (e) { return send(res, 400, { error: 'Chưa lưu được quyết định duyệt kiểm: ' + e.message }); }
-    await loadKho(); stampSheetCache('kho');
+    if (!(typeof khoRamPatch === 'function' && khoRamPatch('check', { code, status, by: user.name, at, reason: reject ? reason : '' }))) await loadKho();
+    stampSheetCache('kho');
     audit(req, user, approve ? 'Duyệt phiếu kiểm kho — điều chỉnh tồn' : 'Từ chối phiếu kiểm kho',
       `Phiếu ${code} · kho ${slip.warehouse || ''} · ${(slip.lines || []).map(l => l.name + ' chênh ' + (l.variance > 0 ? '+' : '') + l.variance + (l.unit ? ' ' + l.unit : '')).join(', ')}${reject ? ' · lý do: ' + reason : ''}`);
     try {
@@ -1749,7 +1751,7 @@ async function khoApiKhoSlipsKiemApprovePostHandler(deps, ctx) {
 
 async function khoApiKhoSlipsVoidPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { KHO_VOID_TAB, audit, canAct, connIds, ensureKhoVoidTab, insertRowsTop, isAdmin, khoPgActive, khoWriteGuardError, loadKho, mirrorPendingKhoVoids, nowFull, readBody, requireWritable, send, stampSheetCache, state } = deps;
+  const { KHO_VOID_TAB, audit, canAct, connIds, ensureKhoVoidTab, insertRowsTop, isAdmin, khoPgActive, khoRamPatch, khoWriteGuardError, loadKho, mirrorPendingKhoVoids, nowFull, readBody, requireWritable, send, stampSheetCache, state } = deps;
 
     const b = await readBody(req);
     const code = String(b.code || '').trim();
@@ -1795,7 +1797,7 @@ async function khoApiKhoSlipsVoidPostHandler(deps, ctx) {
     try {
       await ensureKhoVoidTab();
       await insertRowsTop(connIds().kho, KHO_VOID_TAB, rows, true);
-      await loadKho();
+      if (!(typeof khoRamPatch === 'function' && khoRamPatch('void', { code, lines: todo, reason, by: user.name, at }))) await loadKho();
       stampSheetCache('kho'); // .81: vừa đọc lại sau ghi → đóng dấu đệm Kho
     } catch (e) { return send(res, 400, { error: e.message }); }
     /* .84 bổ sung: chế độ pg → GƯƠNG bản đầy đủ của phiếu hủy xuống
@@ -1812,7 +1814,7 @@ async function khoApiKhoSlipsVoidPostHandler(deps, ctx) {
 
 async function khoApiKhoSlipsPosConfirmPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { KHO_POS_CONFIRM_TAB, audit, canAct, connIds, ensureKhoPosConfirmTab, insertRowsTop, isAdmin, khoWriteGuardError, loadKho, nowFull, readBody, requireWritable, send, stampSheetCache, state } = deps;
+  const { KHO_POS_CONFIRM_TAB, audit, canAct, connIds, ensureKhoPosConfirmTab, insertRowsTop, isAdmin, khoRamPatch, khoWriteGuardError, loadKho, nowFull, readBody, requireWritable, send, stampSheetCache, state } = deps;
 
     const b = await readBody(req);
     const code = String(b.code || '').trim();
@@ -1843,7 +1845,7 @@ async function khoApiKhoSlipsPosConfirmPostHandler(deps, ctx) {
     try {
       await ensureKhoPosConfirmTab();
       await insertRowsTop(connIds().kho, KHO_POS_CONFIRM_TAB, [[code, actionLabel, user.name, at, action === 'confirm' ? posSlipId : '', action === 'return' ? reason : '']], true);
-      await loadKho();
+      if (!(typeof khoRamPatch === 'function' && khoRamPatch('posConfirm', { code, action, actionLabel, by: user.name, at, posSlipId: action === 'confirm' ? posSlipId : '', reason: action === 'return' ? reason : '' }))) await loadKho();
       stampSheetCache('kho');
     } catch (e) { return send(res, 400, { error: e.message }); }
     audit(req, user, action === 'confirm' ? 'Kế toán xác nhận đẩy POS' : 'Kế toán trả Kho sửa phiếu Kho', `Phiếu ${{in:'nhập',out:'xuất',process:'chế biến'}[slip.type]} ${code}${action === 'confirm' ? ' · ID phiếu POS ' + posSlipId : ' · Lý do: ' + reason} · kho ${slip.warehouse || ''} · ${slip.creatorName || ''} tạo ${slip.createdAt || ''}`);

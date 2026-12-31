@@ -527,6 +527,11 @@ ok('Gương RAM phiếu cân hôm nay + còn mở, gộp phiếu bẩn', () => {
   assert.equal(kho.includes('ON CONFLICT (sale_id, client_op_id)'), true);
   assert.equal(kho.includes('khoSlipIncremental(KHO_TABS[type], rows)'), true);
   assert.equal(ui.includes('clientOpId:submitOpId'), true);
+  assert.equal(legacy.includes('function khoRamPatch(kind, d)'), true);
+  assert.equal(kho.includes("khoRamPatch('posConfirm'"), true);
+  assert.equal(kho.includes("khoRamPatch('void'"), true);
+  assert.equal(kho.includes("khoRamPatch('check'"), true);
+  assert.equal(kho.includes('khoSlipIncremental(KHO_TABS.in, rows)'), true);
 
 });
 

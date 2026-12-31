@@ -1992,6 +1992,38 @@ function khoSlipIncremental(tab, row, opts) {
     return false;
   }
 }
+function khoRamPatch(kind, d) {
+  /* 31/12/2026 lean Kho: ghi Neon/Sheet xong chỉ vá đúng phiếu trong
+     gương RAM + nhận mốc vân tay nhóm slips, không loadKho() nạp lại
+     toàn bộ sổ. Patch lỗi trả false để handler nạp lại như cũ. */
+  try {
+    const slip = (state.khoSlips || []).find(x => x.code === d.code);
+    if (!slip) return false;
+    if (kind === 'posConfirm') {
+      const pc = { action: d.actionLabel, by: d.by, at: d.at, posSlipId: d.posSlipId || '', reason: d.reason || '', confirmed: d.action === 'confirm', returned: d.action === 'return', status: d.action === 'confirm' ? 'pos_pushed' : 'returned_to_warehouse' };
+      if (!(state.khoPosConfirms instanceof Map)) state.khoPosConfirms = new Map();
+      state.khoPosConfirms.set(d.code, pc);
+      slip.posConfirm = { confirmed: pc.confirmed, by: pc.by, at: pc.at, posSlipId: pc.posSlipId, reason: pc.reason, returned: pc.returned, required: true, status: pc.status };
+    } else if (kind === 'void') {
+      if (!(state.khoVoids instanceof Map)) state.khoVoids = new Map();
+      for (const n of d.lines || []) {
+        const v = { product: String((slip.lines[n - 1] || {}).name || ''), reason: d.reason, by: d.by, at: d.at };
+        state.khoVoids.set(d.code + '|' + n, v);
+        if (slip.lines[n - 1]) slip.lines[n - 1].voided = v;
+      }
+      slip.voidedCount = (slip.lines || []).filter(l => l.voided).length;
+      slip.voidAll = slip.voidedCount > 0 && slip.voidedCount === (slip.lines || []).length;
+    } else if (kind === 'check') {
+      slip.checkStatus = d.status; slip.approvalStatus = d.status;
+      slip.decidedBy = d.by; slip.decidedAt = d.at; slip.rejectReason = d.reason || '';
+    } else return false;
+    khoGroupAdopt.add('slips');
+    state.khoGen = (state.khoGen || 0) + 1;
+    state.syncAt.kho = Date.now();
+    stampSheetCache('kho');
+    return true;
+  } catch (e) { console.error('Vá RAM phiếu Kho lỗi, nạp lại sổ:', e.message); return false; }
+}
 function weighDeductedIncremental(entry, remove) {
   if (!entry || !entry.posOrderId) return;
   if (!state.weighDeducted || typeof state.weighDeducted !== 'object') state.weighDeducted = {};
@@ -25882,7 +25914,7 @@ async function adminRevFlows(tk) {
   /* Trả nguyên liệu dở dang về kho chính: sinh phiếu NHẬP gắn phiếu xuất
      gốc (supplier ghi rõ) + ghi liên kết vào proc_control.returns. */
   if (p === '/api/kho/proc-return' && method === 'POST') {
-    return khoHandlers.khoApiKhoProcReturnPostHandler({ KHO_TABS, appendKhoRows, audit, isAdmin, khoWriteGuardError, loadKho, needAct, nowFull, procCtrl, procKeyOf, procWipState, readBody, requireWritable, resolveSkuForLine, round3, saveProcCtrl, send, slipCode, slipCodeNextFree, slipCodeTaken, stampSheetCache }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoProcReturnPostHandler({ KHO_TABS, appendKhoRows, audit, isAdmin, khoSlipIncremental, khoWriteGuardError, loadKho, needAct, nowFull, procCtrl, procKeyOf, procWipState, readBody, requireWritable, resolveSkuForLine, round3, saveProcCtrl, send, slipCode, slipCodeNextFree, slipCodeTaken, stampSheetCache }, { req, res, url, user, method, path: p });
   }
   /* Phiếu điều chỉnh tồn dở dang (phiếu xuất đã tiêu hao không sửa trực
      tiếp): Kho tạo yêu cầu, quản lí Kho/Admin duyệt mới áp vào cân bằng. */
@@ -26066,10 +26098,10 @@ async function adminRevFlows(tk) {
      điều chỉnh tồn (phát lại sổ cộng chênh lệch đã lưu theo dòng);
      từ chối bắt buộc lý do, tồn không đổi. */
   if (p === '/api/kho/slips/kiem-approve' && method === 'POST') {
-    return khoHandlers.khoApiKhoSlipsKiemApprovePostHandler({ KHO_TABS, apiValuesUpdate, audit, canKhoApproveU, connIds, dbEnsureKhoSchema, dbQuery, insertNotifications, khoPgActive, khoWriteGuardError, loadKho, loadMessages, needUser, nowFull, nowVi, readBody, refreshKho, requireWritable, send, stampSheetCache, state }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoSlipsKiemApprovePostHandler({ KHO_TABS, apiValuesUpdate, audit, canKhoApproveU, connIds, dbEnsureKhoSchema, dbQuery, insertNotifications, khoPgActive, khoRamPatch, khoWriteGuardError, loadKho, loadMessages, needUser, nowFull, nowVi, readBody, refreshKho, requireWritable, send, stampSheetCache, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/slips/void' && method === 'POST') {
-    return khoHandlers.khoApiKhoSlipsVoidPostHandler({ KHO_VOID_TAB, audit, canAct, connIds, ensureKhoVoidTab, insertRowsTop, isAdmin, khoPgActive, khoWriteGuardError, loadKho, mirrorPendingKhoVoids, nowFull, readBody, requireWritable, send, stampSheetCache, state }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoSlipsVoidPostHandler({ KHO_VOID_TAB, audit, canAct, connIds, ensureKhoVoidTab, insertRowsTop, isAdmin, khoPgActive, khoRamPatch, khoWriteGuardError, loadKho, mirrorPendingKhoVoids, nowFull, readBody, requireWritable, send, stampSheetCache, state }, { req, res, url, user, method, path: p });
   }
   /* .68 (June chốt 03/12 11:32): KẾ TOÁN XÁC NHẬN PHIẾU NHẬP ĐÃ NHẬP
      KHO TRÊN POS. Body: { code, action: 'confirm' | 'unconfirm' }.
@@ -26081,7 +26113,7 @@ async function adminRevFlows(tk) {
      không áp luật monitor-only; Kho và bộ phận khác → 403. Phiếu đã
      hủy toàn bộ (.64) không cho xác nhận (hàng không còn hiệu lực). */
   if (p === '/api/kho/slips/pos-confirm' && method === 'POST') {
-    return khoHandlers.khoApiKhoSlipsPosConfirmPostHandler({ KHO_POS_CONFIRM_TAB, audit, canAct, connIds, ensureKhoPosConfirmTab, insertRowsTop, isAdmin, khoWriteGuardError, loadKho, nowFull, readBody, requireWritable, send, stampSheetCache, state }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoSlipsPosConfirmPostHandler({ KHO_POS_CONFIRM_TAB, audit, canAct, connIds, ensureKhoPosConfirmTab, insertRowsTop, isAdmin, khoRamPatch, khoWriteGuardError, loadKho, nowFull, readBody, requireWritable, send, stampSheetCache, state }, { req, res, url, user, method, path: p });
   }
   /* .17: TRẠNG THÁI ĐỒNG BỘ POS — mọi tài khoản đã đăng nhập xem
      được độ mới dữ liệu (badge màn vận hành); tuyệt đối không lộ key.

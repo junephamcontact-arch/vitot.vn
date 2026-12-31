@@ -1,12 +1,13 @@
 # MỤC LỤC ĐÓNG GÓI LUỒNG VẬN HÀNH VITOT
 
-> Mốc: v6.311226.4 (31/12/2026). Mỗi gói một file, không trùng nội dung: mục đích, luồng chuẩn June nghiệm thu, giao diện PC/Mobile, quyền, dữ liệu nguồn, file/endpoint, cấm động, checklist, phần chờ nghiệm thu. Sửa luồng trong gói phải June duyệt riêng; xong cập nhật gói + version mốc tại đây.
+> Mốc: v6.311226.12 (31/12/2026). Mỗi gói một file, không trùng nội dung: mục đích, luồng chuẩn June nghiệm thu, giao diện PC/Mobile, quyền, dữ liệu nguồn, file/endpoint, cấm động, checklist, phần chờ nghiệm thu. Sửa luồng trong gói phải June duyệt riêng; xong cập nhật gói + version mốc tại đây.
 
 | Gói | File | Trạng thái |
 |---|---|---|
 | Ship | [SHIP.md](SHIP.md) | Khóa cứng 24/12/2026 |
 | Vận đơn | [VAN-DON.md](VAN-DON.md) | Khóa cứng cùng Ship |
 | Thu ngân | [THU-NGAN.md](THU-NGAN.md) | Khóa cứng cùng Ship |
+| Kho vận hành đóng gói | [KHO-VAN-HANH-DONG-GOI-2026-12-31.md](KHO-VAN-HANH-DONG-GOI-2026-12-31.md) | Đóng gói v6.311226.12, chờ nghiệm thu máy thật + panel Neon |
 | Kho — Phiếu cân | [KHO-PHIEU-CAN.md](KHO-PHIEU-CAN.md) | Đóng gói 28/12/2026 |
 | Kho nhập — Kế toán xác nhận ID POS | [KHO-NHAP-KE-TOAN-ID-POS.md](KHO-NHAP-KE-TOAN-ID-POS.md) | June chốt chuẩn 29/12/2026 |
 | Kiểm soát kho Kế toán/Kế toán nội bộ | [KIEM-SOAT-KHO-KE-TOAN.md](KIEM-SOAT-KHO-KE-TOAN.md) | Live v57–v59, chờ nghiệm thu máy thật |
@@ -23,3 +24,8 @@
 - Cập nhật bản mới im lặng, áp dụng khi chuyển màn/đăng nhập lại; mỗi deploy tăng version.
 - Đường truyền: delta/đệm, không polling dày; yêu cầu tốn truyền báo June trước kèm MB/ngày.
 - Không PIN/Key/secret trong tài liệu/chat/Drive/GitHub.
+
+## 3 nguyên tắc June chốt 31/12/2026
+1. Hệ thống vận hành độc lập, không AI can thiệp; chỉ mở sẵn cổng chờ kết nối nền tảng được cấu hình.
+2. Luồng vận hành tốt thì lean code gọn gàng, sau đó đóng gói; một chức năng một chỗ, một nguồn dữ liệu.
+3. Tối ưu đường truyền/token, hiệu suất tối đa; delta/gương RAM/đệm dùng chung, không polling dày/nạp toàn bảng.
