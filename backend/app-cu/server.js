@@ -8462,22 +8462,22 @@ async function khoInventoryRows() {
 }
 /* Số tổng Kho một mốc: phiếu cân chờ + tồn + đề xuất chờ duyệt
    đọc trong cùng lượt, asOf chung cho mọi thẻ/màn. */
-let khoSummaryCache = null, khoSummaryFlight = null, khoSummaryGen = 0;
-function khoSummaryCacheClear() { khoSummaryGen++; khoSummaryCache = null; }
+let khoSummaryCache = new Map(), khoSummaryFlight = new Map(), khoSummaryGen = 0;
+function khoSummaryCacheClear() { khoSummaryGen++; khoSummaryCache.clear(); }
 async function khoSummaryCounts(range) {
-  /* v41: đệm 5s + single-flight dùng chung mọi màn/máy; ghi thật
-     (cân qua weighTouch, ngưỡng, đề xuất) vô hiệu ngay nên số
-     sau thao tác vẫn tươi tức thì, lượt đọc lặp không chạm Neon. */
-  const ranged=range&&range.from&&range.to&&(range.from!==todayKey()||range.to!==todayKey());
-  if (!ranged&&khoSummaryCache && Date.now() - khoSummaryCache.at < 5000)
-    return khoSummaryCache.data;
-  if (khoSummaryFlight) return khoSummaryFlight;
+  /* Đệm 5s + single-flight THEO KỲ: lượt Hôm qua/7 ngày không
+     được trả cho Hôm nay (gốc KPI Admin Kho lệch chi tiết
+     31/12/2026). Ghi thật vô hiệu đệm ngay. */
+  const from=(range&&range.from)||todayKey(), to=(range&&range.to)||todayKey();
+  const key=from+'|'+to, hit=khoSummaryCache.get(key);
+  if (hit && Date.now() - hit.at < 5000) return hit.data;
+  if (khoSummaryFlight.has(key)) return khoSummaryFlight.get(key);
   const gen = khoSummaryGen;
-  const job = khoSummaryCountsFresh(range).then(data => {
-    if (!ranged&&khoSummaryGen === gen) khoSummaryCache = { at: Date.now(), data };
+  const job = khoSummaryCountsFresh({from,to}).then(data => {
+    if (khoSummaryGen === gen) khoSummaryCache.set(key, { at: Date.now(), data });
     return data;
-  }).finally(() => { if (khoSummaryFlight === job) khoSummaryFlight = null; });
-  khoSummaryFlight = job;
+  }).finally(() => { if (khoSummaryFlight.get(key) === job) khoSummaryFlight.delete(key); });
+  khoSummaryFlight.set(key, job);
   return job;
 }
 async function khoSummaryCountsFresh(range) {

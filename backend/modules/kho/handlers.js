@@ -86,7 +86,8 @@ async function khoSummaryHandler(deps, ctx) {
   if (!deps.canKhoApproveU(ctx.user) && !deps.needFeature(ctx.req, ctx.res, 'kho-inventory')) return undefined;
   await deps.refreshKho(false);
   const q=(ctx.url&&ctx.url.searchParams)||new URLSearchParams(), ok=/^\d{4}-\d{2}-\d{2}$/; const from=q.get('from')||'',to=q.get('to')||'';
-  return deps.send(ctx.res, 200, await deps.khoSummaryCounts(ok.test(from)&&ok.test(to)?{from,to}:null), { etag: true });
+  /* Không ETag: đáp 304 rỗng từng làm client ghi KPI thành 0. */
+  return deps.send(ctx.res, 200, await deps.khoSummaryCounts(ok.test(from)&&ok.test(to)?{from,to}:null));
 }
 /* Handler thật trích nguyên văn từ legacy api() 24/12/2026 (đợt tách
    toàn bộ handler 11 module): giữ nguyên nghiệp vụ/API/thứ tự gate,

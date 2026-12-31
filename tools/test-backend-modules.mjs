@@ -309,11 +309,11 @@ await (async () => {
   // HCNS pin-reset options
   backend.handlers.hcns.pinResetOptionsHandler({ send, departmentNames: () => ['Sale','Kho'] }, { res: {} });
   assert.deepEqual(sent.at(-1).body, { ok: true, departments: ['Sale','Kho'] });
-  // Kho summary: quyền + etag giữ nguyên
+  // Kho summary: quyền, không ETag (304 rỗng làm KPI thành 0)
   await backend.handlers.kho.khoSummaryHandler(
     { send, canKhoApproveU: () => true, needFeature: () => false, refreshKho: async () => {}, khoSummaryCounts: async () => ({ asOf: 't', rev: 1 }) },
     { req: {}, res: {}, user: {} });
-  assert.deepEqual(sent.at(-1), { status: 200, body: { asOf: 't', rev: 1 }, opts: { etag: true } });
+  assert.deepEqual(sent.at(-1), { status: 200, body: { asOf: 't', rev: 1 }, opts: undefined });
   // Sale gate 403 + payload part
   const saleDeps = { send, FEATURES: [{ key: 'sale-report' }], canDo: () => false, saleReadPrep: async () => {}, buildSalePayload: part => ({ sig: 's', part: part || '' }) };
   await backend.handlers.sale.saleVersionHandler(saleDeps, { res: {}, user: {} });
