@@ -1,10 +1,10 @@
-# ĐÓNG GÓI — CHUẨN LỌC LỊCH TOÀN APP (v6.311226.17)
+# ĐÓNG GÓI — CHUẨN LỌC LỊCH TOÀN APP (v6.311226.18)
 
 > June chốt 31/12/2026 (ảnh mẫu): thiết kế lọc lịch này là chuẩn dùng lại toàn app. Ghi nhớ lâu dài ở `AGENTS.md` mục "Chuẩn lọc lịch Vitot".
 
 ## Mẫu chuẩn
 - Nút kỳ hiện tại (icon lịch + nhãn kỳ, ví dụ "Hôm nay", "Tháng này", "01/12/2026 → 31/12/2026").
-- "So sánh với" + nút kỳ trước cùng độ dài ("Trước đó 1 ngày", "Trước đó 7 ngày"...) — chỉ hiện ở màn báo cáo/tổng quan có ý nghĩa so sánh: Tổng quan Sale, Admin Kho (5 chỉ số), Phí ship nhà Kế toán, đo truyền Neon, Báo cáo Marketing Ads. Màn vận hành (phiếu cân, lịch sử phiếu, kiểm soát kho) không hiện so sánh.
+- Không nút "So sánh với / Trước đó" (June chốt lại 18:41 31/12/2026). PC bộ lọc lịch luôn nằm cạnh phải hàng lọc mọi màn; màn có tab lọc (Phiếu cân Chờ cân/Chờ xác nhận/Đã mua/Hủy...) thì tab trái, lọc lịch phải cùng hàng; Mobile xuống hàng gọn không tràn.
 - Bấm nút mở lịch: cột preset trái — Hôm nay / Hôm qua / 7 ngày qua / 30 ngày qua / 90 ngày qua / Tháng trước / Đầu tuần đến nay / Đầu tháng đến nay.
 - Ô từ ngày → đến ngày (dd/mm/yyyy) + nút xóa chọn; lịch 2 tháng cạnh nhau PC (Th MM YYYY, T2–CN, hôm nay viền xanh, khoảng chọn xanh nhạt, hai đầu xanh Vitot), nút ‹‹ ›› chuyển tháng.
 - Chân lịch: "Mặc định ▾" (về kỳ mặc định của màn) bên trái; "Đóng" / "Áp dụng" bên phải.
@@ -19,11 +19,11 @@
 - Không thêm truy vấn/polling/đường truyền: chỉ giao diện, dữ liệu tải theo logic cũ của từng màn.
 
 ## Kiểm chứng
-- Logic preset 31/12/2026: 7 ngày qua 25–31/12, 30 ngày qua 02–31/12, 90 ngày qua 03/10–31/12, Tháng trước 01–30/11, Đầu tuần 28–31/12, Đầu tháng 01–31/12; kỳ trước của 25–31/12 là 18–24/12 (7 ngày).
-- DOM giả lập: nhóm chip Tổng quan Sale hiện "Tháng này + So sánh với Trước đó 31 ngày", lịch 2 tháng/8 preset, Áp dụng 30 ngày qua bấm chip Tùy chọn; select Kiểm soát kho Áp dụng 7 ngày qua đổi select `7d`; Marketing Ads Áp dụng Hôm qua điền 30/12/2026 vào cặp ngày gốc.
+- Logic preset 31/12/2026: 7 ngày qua 25–31/12, 30 ngày qua 02–31/12, 90 ngày qua 03/10–31/12, Tháng trước 01–30/11, Đầu tuần 28–31/12, Đầu tháng 01–31/12.
+- DOM giả lập: nhóm chip Tổng quan Sale hiện nút "Tháng này" cạnh phải PC, không nút so sánh, lịch 2 tháng/8 preset, Áp dụng 30 ngày qua bấm chip Tùy chọn; select Kiểm soát kho Áp dụng 7 ngày qua đổi select `7d`; Marketing Ads Áp dụng Hôm qua điền 30/12/2026 vào cặp ngày gốc.
 - `npm run build` + `npm run check` đạt, backend harness 34 PASS.
 
 ## Chờ nghiệm thu máy thật
-- PC: Tổng quan Sale/Admin Kho/Phí ship nhà/Marketing Ads mở lịch 2 tháng, chọn preset + khoảng tay, Áp dụng đúng kỳ, nút So sánh hiện kỳ trước.
+- PC: Tổng quan Sale/Admin Kho/Phí ship nhà/Marketing Ads mở lịch 2 tháng, chọn preset + khoảng tay, Áp dụng đúng kỳ, lọc lịch nằm cạnh phải, không nút So sánh/Trước đó.
 - Mobile 390: lịch 1 tháng không tràn, preset bấm được, Đóng/Áp dụng đủ chạm.
-- Phiếu cân/lịch sử phiếu/Kiểm soát kho: chỉ nút kỳ, không nút so sánh, lọc như cũ.
+- Phiếu cân/lịch sử phiếu/Kiểm soát kho: chỉ nút kỳ cạnh phải PC, lọc như cũ.

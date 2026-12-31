@@ -1,8 +1,8 @@
 "use strict";
-/* v6.311226.17 (June 31/12/2026): chuẩn lọc lịch toàn app.
+/* v6.311226.18 (June 31/12/2026): chuẩn lọc lịch toàn app.
    Một component chung bọc các nhóm chip/select kỳ sẵn có:
-   nút kỳ hiện tại + "So sánh với" kỳ trước (chỉ màn báo cáo/
-   tổng quan), lịch 2 tháng PC / 1 tháng Mobile, preset chuẩn,
+   nút kỳ hiện tại (không so sánh kỳ trước, PC luôn cạnh phải),
+   lịch 2 tháng PC / 1 tháng Mobile, preset chuẩn,
    ô từ ngày → đến ngày, Mặc định, Đóng/Áp dụng. Logic lọc
    từng màn giữ nguyên: Áp dụng bấm đúng chip/select/ô ngày gốc.
    Không đụng Ship/Vận đơn/Thu ngân đã khóa. */
@@ -75,20 +75,12 @@
     ["90d","90 ngày qua"],["lastMonth","Tháng trước"],
     ["weekToDate","Đầu tuần đến nay"],
     ["monthToDate","Đầu tháng đến nay"]];
-  function prevRange(from,to){
-    var a=parseKey(from),b=parseKey(to);
-    if(!a||!b) return null;
-    var len=Math.round((b-a)/86400000)+1;
-    return {from:shift(from,-len),to:shift(from,-1),len:len};
-  }
   window.VitotDateFilter={presets:PRESETS,presetRange:presetRange,
-    prevRange:prevRange,rangeLabel:rangeLabel,todayKey:todayKey};
+    rangeLabel:rangeLabel,todayKey:todayKey};
 
   /* ---------- nhận diện nhóm lọc gốc ---------- */
   var VALUES={today:1,yesterday:1,"7d":1,days7:1,week:1,
     month:1,custom:1,all:1};
-  var COMPARE_ATTRS={"data-sale-period":1,"data-kho5-period":1,
-    "data-kt-ship-period":1,"data-vt-neon-period":1};
   var registry={},seq=0,defaults={};
   function screenKey(){
     try{return (state.dept||"")+":"+(state.screen||"");}
@@ -146,16 +138,24 @@
       +group.id+'" aria-haspopup="dialog">'
       +'<span class="vt-df-ico" aria-hidden="true">📅</span>'
       +'<span>'+label+'</span></button>';
-    if(group.compare&&r){
-      var p=prevRange(r[0],r[1]);
-      h+='<span class="vt-df-vs">So sánh với</span>'
-        +'<button type="button" class="vt-df-btn vt-df-btn-soft" '
-        +'data-vt-df-open="'+group.id+'" title="Kỳ trước: '
-        +rangeLabel(p.from,p.to)+'">'
-        +'<span class="vt-df-ico" aria-hidden="true">📅</span>'
-        +'<span>Trước đó '+p.len+' ngày</span></button>';
-    }
     return h+"</span>";
+  }
+  /* June 31/12: màn có tab lọc thì tab trái, lịch phải cùng hàng. */
+  function findTabRow(anchorEl){
+    var node=anchorEl;
+    for(var i=0;i<4&&node;i++){
+      var prev=node.previousElementSibling;
+      while(prev){
+        if(prev.getAttribute&&prev.getAttribute("role")==="tablist")
+          return prev;
+        var t=prev.querySelector
+          &&prev.querySelector('[role="tablist"]');
+        if(t) return t;
+        prev=prev.previousElementSibling;
+      }
+      node=node.parentElement;
+    }
+    return null;
   }
   function mount(group,anchorEl){
     var old=document.querySelector(
@@ -164,7 +164,13 @@
     var tmp=document.createElement("div");
     tmp.innerHTML=triggerHTML(group);
     var wrap=tmp.firstChild;
-    anchorEl.parentNode.insertBefore(wrap,anchorEl);
+    var tabRow=findTabRow(anchorEl);
+    if(tabRow){
+      tabRow.classList.add("vt-df-tabrow");
+      tabRow.appendChild(wrap);
+    }else{
+      anchorEl.parentNode.insertBefore(wrap,anchorEl);
+    }
     group.triggerEl=wrap;
   }
   function register(group){
@@ -226,8 +232,7 @@
             ||g.parent.parentElement,
           value:chipValue(g.attr,act),
           label:(act.textContent||"").trim(),
-          values:values,
-          compare:!!COMPARE_ATTRS[g.attr]
+          values:values
         });
         g.chips.forEach(function(c){
           c.classList.add("vt-df-hidden");});
@@ -262,7 +267,7 @@
         value:sel.value,
         label:sel.options[sel.selectedIndex]
           ?sel.options[sel.selectedIndex].text:"Hôm nay",
-        values:vals,compare:false
+        values:vals
       });
       label.classList.add("vt-df-hidden");
       var di=findDateInputs(group.scopeEl);
@@ -283,7 +288,7 @@
     var group=register({
       type:"pair",attr:"mkt483",scopeEl:bar,
       value:"custom",label:rangeLabel(from.value,to.value),
-      values:["custom"],compare:true
+      values:["custom"]
     });
     [from,to].forEach(function(inp){
       var lb=inp.closest("label");
