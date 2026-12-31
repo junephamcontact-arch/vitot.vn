@@ -44,7 +44,22 @@
     var span=Number(first.getAttribute&&first.getAttribute("colspan"))||1;
     return span>1||/(^|\s)(detail|empty|expand)/.test(tr.className||"");
   }
+  function removeInjected(table){
+    table.querySelectorAll("th.vt-stt-th,td.vt-stt").forEach(
+      function(cell){cell.remove()});
+  }
+  function hasRankColumn(headRow){
+    return Array.prototype.some.call(headRow.children,function(th){
+      var txt=(th.textContent||"").trim().toLowerCase()
+        .replace(/\s+/g," ");
+      return txt==="hạng"||txt.indexOf("hạng /")===0
+        ||txt.indexOf("hạng/")===0||txt==="xếp hạng"
+        ||txt==="top"||txt.indexOf("top ")===0;
+    });
+  }
   function ensureTable(table){
+    if(table&&table.hasAttribute("data-no-stt")){
+      removeInjected(table);table.dataset.vtSttSkip="1";return false;}
     if(!table||table.dataset.vtSttSkip)return false;
     if(table.classList.contains("week-table")){
       table.dataset.vtSttSkip="1";return false;}
@@ -56,7 +71,8 @@
     var firstTh=headRow.children[0];
     if(firstTh.classList.contains("vt-stt-th"))return true;
     var firstTxt=(firstTh.textContent||"").trim().toLowerCase();
-    if(firstTxt==="stt"||firstTxt==="#"||firstTxt.indexOf("hạng")===0){
+    if(firstTxt==="stt"||firstTxt==="#"||hasRankColumn(headRow)){
+      removeInjected(table);
       table.dataset.vtSttSkip="1";return false;}
     var th=document.createElement("th");
     th.scope="col";th.className="vt-stt-th";th.textContent="STT";
@@ -186,6 +202,9 @@
         box.dataset.vtSttPaged="1";
         matching.forEach(function(c,i){
           if(c.tagName==="TR"){
+            var rowTable=c.closest&&c.closest("table");
+            if(rowTable&&(rowTable.hasAttribute("data-no-stt")
+              ||rowTable.dataset.vtSttSkip))return;
             ensureRow(c);
             var cell=c.querySelector(":scope > td.vt-stt");
             if(cell)cell.textContent=String(i+1);
