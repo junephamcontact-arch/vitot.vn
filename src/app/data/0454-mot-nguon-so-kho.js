@@ -61,6 +61,10 @@
       ||/can|kho/.test(sc);
   }
   function refresh(force){
+    /* 31/12 June chốt A: delta cân/Kho làm tươi KPI Admin Kho
+       ngay (gộp 5 giây ở kho5DeltaRefresh), không chờ summary
+       chung bị TTL/gap 15 giây của Admin. */
+    if(force&&typeof kho5DeltaRefresh==="function")kho5DeltaRefresh();
     if(flight)return flight;
     /* v40: force (delta) không bypass TTL 15s ngoài màn Kho/cân;
        đang Kho/cân giữ tươi ngay cho chuông/thẻ. Chưa có summary
@@ -75,6 +79,15 @@
       .then(function(d){
         var before=summary&&summary.rev;
         var s=applySummary(d);
+        /* Summary chung hôm nay ghi ngược vào kho5Range để thẻ
+           Admin Kho không đứng số cũ khi delta đã về. */
+        if(typeof kho5Dates==="function"&&d&&d.range){
+          var kr=kho5Dates();
+          if(d.range.from===kr[0]&&d.range.to===kr[1]
+              &&d.weighTotal!=null&&d.slipsToday){
+            kho5Range=d;kho5Key=kr[0]+"|"+kr[1];kho5At=Date.now();
+          }
+        }
         if(relevant()&&s.rev!==before
           &&typeof renderPreservingScroll==="function")
           renderPreservingScroll();
@@ -163,6 +176,8 @@
      summary Neon Kho: phiếu hôm nay + cân chờ + đề xuất chờ. */
 
   var kho5Period="today", kho5Range=null, kho5From="", kho5To="", kho5Key="", kho5At=0;
+  var kho5Flight=null, kho5FlightKey="", kho5DeltaAt=0,
+    kho5DeltaTimer=null, kho5DeltaPending=false;
   function kho5Dates(){
     var now=new Date(), fmt=function(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
     var today=fmt(now);
@@ -173,12 +188,21 @@
     return[today,today];
   }
   var kho5Retry=0;
+  function adminKho5Open(){
+    var d=window.state&&state.dept, sc=String((window.state&&state.screen)||""),
+      r=String((window.state&&state.route)||"");
+    return (d==="admin"||d==="giamdoc"||d==="giam-doc"||d==="quantri")
+      &&(sc==="vh-kho"||/vh-kho/.test(r)
+        ||!!document.querySelector("[data-kho5-detail]"));
+  }
   function kho5Fetch(force){
     var r=kho5Dates(), key=r[0]+"|"+r[1];
-    if(!window.vitotApiFetch)return;
-    if(!force&&kho5Key===key&&Date.now()-kho5At<15000)return;
-    kho5Key=key;kho5At=Date.now();
-    window.vitotApiFetch("/api/legacy/kho/summary?from="+r[0]+"&to="+r[1],null,{noDedupe:true})
+    if(!window.vitotApiFetch)return Promise.resolve(null);
+    if(kho5Flight&&kho5FlightKey===key)return kho5Flight;
+    if(!force&&kho5Key===key&&Date.now()-kho5At<15000)
+      return Promise.resolve(kho5Range);
+    kho5Key=key;kho5At=Date.now();kho5FlightKey=key;
+    kho5Flight=window.vitotApiFetch("/api/legacy/kho/summary?from="+r[0]+"&to="+r[1],null,{noDedupe:true})
       .then(function(d){
         if(kho5Key!==key)return;
         /* 31/12 June: đáp rỗng/304 hoặc sai kỳ không được ghi đè
@@ -193,8 +217,37 @@
         if(kho5Period==="today")applySummary(d);
         if(typeof renderPreservingScroll==="function")renderPreservingScroll();})
       .catch(function(){kho5At=0;
-        if(kho5Retry<3){kho5Retry++;setTimeout(function(){kho5Fetch(true);},900);}});
+        if(kho5Retry<3){kho5Retry++;setTimeout(function(){kho5Fetch(true);},900);}})
+      .then(function(d){if(kho5FlightKey===key){kho5Flight=null;kho5FlightKey="";}return d;});
+    return kho5Flight;
   }
+  /* Phương án A (June chốt 31/12): delta phiếu cân/phiếu Kho/
+     đề xuất tự làm tươi KPI Admin Kho, gộp tối đa 1 lượt/5 giây
+     (lượt dồn chạy trailing đúng mốc 5 giây), chỉ khi màn Admin
+     Kho đang mở và tab đang hiện. Dự phòng 60 giây cùng điều
+     kiện — không polling toàn app. */
+  function kho5DeltaRefresh(){
+    if(!adminKho5Open())return;
+    if(document.hidden){kho5DeltaPending=true;return;}
+    var wait=5000-(Date.now()-kho5DeltaAt);
+    if(wait>0){
+      kho5DeltaPending=true;
+      if(!kho5DeltaTimer)kho5DeltaTimer=setTimeout(function(){
+        kho5DeltaTimer=null;
+        if(kho5DeltaPending){kho5DeltaPending=false;kho5DeltaRefresh();}
+      },wait);
+      return;
+    }
+    kho5DeltaPending=false;kho5DeltaAt=Date.now();
+    kho5Fetch(true);
+  }
+  window.vitotAdminKho5DeltaRefresh=kho5DeltaRefresh;
+  document.addEventListener("visibilitychange",function(){
+    if(!document.hidden&&kho5DeltaPending)kho5DeltaRefresh();
+  });
+  setInterval(function(){
+    if(!document.hidden&&adminKho5Open())kho5Fetch(true);
+  },60000);
   function kho5Counts(){
     var r=kho5Dates();
     if(kho5Range&&kho5Range.range&&kho5Range.range.from===r[0]&&kho5Range.range.to===r[1])

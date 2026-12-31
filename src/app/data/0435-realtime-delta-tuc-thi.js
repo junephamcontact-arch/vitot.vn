@@ -343,6 +343,13 @@
     if(scope==="all"){
       SCOPES.forEach(function(x){queue(x,fromDirty);});return;}
     if(!scope)return;
+    /* 31/12 June chốt A: delta cân/Kho/đề xuất báo ngay cho KPI
+       Admin Kho (tự gộp 5 giây, chỉ khi màn đó mở/tab hiện),
+       không chờ gap 15 giây của hook nặng phía dưới. Chỉ gọi
+       summary nhẹ, không kéo dataset Kho/cân. */
+    if((scope==="weigh"||scope==="kho"||scope==="workflow")
+        &&typeof window.vitotAdminKho5DeltaRefresh==="function")
+      window.vitotAdminKho5DeltaRefresh();
     if(SCREEN_LOCKED[scope]&&authed()&&!onScopeScreen(scope)){
       dirty[scope]=true;diag.dirty=Object.keys(dirty);return;
     }
