@@ -29,7 +29,7 @@
       +' data-label="Xóa dòng sản phẩm"'
       +' aria-label="Xóa dòng sản phẩm" title="Xóa dòng">'
       +ic("trash","sm")+'</button></div>'
-      +productComboHTML({value:prod||"",className:"weigh-prod",
+      +productComboHTML({value:prod||"",className:"weigh-prod",noPhoto:true,
         ariaLabel:"Sản phẩm phiếu cân",
         placeholder:"Gõ tên không dấu hoặc mã mẫu, ví dụ CUA-Y8"})
       +'<span class="err-msg">Gõ tìm rồi chọn sản phẩm từ gợi ý</span></div>'

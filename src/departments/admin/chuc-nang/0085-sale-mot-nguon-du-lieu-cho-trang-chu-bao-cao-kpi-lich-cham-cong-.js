@@ -575,7 +575,7 @@ function prodCardHTML(p){
   h+="</span>";
   return h;
 }
-function prodMetaHTML(p,comboId,photoUrl){
+function prodMetaHTML(p,comboId,photoUrl,noPhoto){
   if(!p) return "Gõ tên không dấu hoặc mã mẫu, bấm gợi ý để chọn luôn";
   var warn=(p.meta&&prodNorm(p.meta).indexOf("ton ")!==0)
     ?'<span class="prod-selected-warn">'+esc(p.meta)+"</span>":"";
@@ -585,6 +585,10 @@ function prodMetaHTML(p,comboId,photoUrl){
       +'" target="_blank" rel="noopener">Xem ảnh</a>'
       +'<button type="button" class="prod-photo-clear"'
       +' data-prod-photo-clear>Xóa ảnh</button>':"";
+  /* v6.311226.11 (June 31/12/2026): Sale tạo phiếu cân không
+     cần nút Chụp ảnh trên thẻ sản phẩm; Kho vẫn giữ ở form của Kho. */
+  if(noPhoto) return '<span class="prod-selected-card">'
+    +prodCardHTML(p)+warn+"</span>";
   return '<span class="prod-selected-card">'
     +prodCardHTML(p)+warn
     +'<span class="prod-selected-actions">'
@@ -668,6 +672,7 @@ function productComboHTML(opts){
   }
   return '<div class="prod-combo" data-prod-combo'
     +(opts.allowCampaign?' data-allow-campaign="1"':"")
+    +(opts.noPhoto?' data-no-photo="1"':"")
     +(opts.emptyText?' data-empty-text="'+esc(opts.emptyText)+'"':"")
     +(campaignSuffix?' data-campaign-suffix="'+esc(campaignSuffix)+'"':"")
     +(encoded?' data-options="'+esc(encoded)+'"':"")+'>'
@@ -696,7 +701,7 @@ function productComboHTML(opts){
     +'<div class="prod-menu" id="'+esc(menuId)+'" role="listbox"'
     +' aria-label="Gợi ý sản phẩm" hidden></div></div>'
     +(opts.noMeta?"":'<div class="prod-meta" data-prod-meta>'
-      +prodMetaHTML(selected,id)+"</div>");
+      +prodMetaHTML(selected,id,"",opts.noPhoto)+"</div>");
 }
 function comboOptions(combo){
   var raw=combo.getAttribute("data-options");
@@ -819,7 +824,8 @@ function comboUpdateMeta(combo,opt){
   var meta=wrap?wrap.querySelector("[data-prod-meta]"):null;
   var input=comboInput(combo);
   if(meta) meta.innerHTML=prodMetaHTML(opt,input?input.id:"",
-    input?input.getAttribute("data-photo-url"):"");
+    input?input.getAttribute("data-photo-url"):"",
+    combo.getAttribute("data-no-photo")==="1");
 }
 function comboNextField(combo){
   var modal=combo.closest(".modal");
