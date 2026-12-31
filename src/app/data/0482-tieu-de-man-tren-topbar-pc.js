@@ -2,9 +2,10 @@
 /* v6.311226.7 (June 31/12/2026): bỏ nút thu gọn sidebar trên
    PC/Tablet, đưa tiêu đề tab/màn chính lên topbar tại vị trí đó.
    Tiêu đề trong nội dung được đánh dấu để CSS ẩn chữ lặp trên
-   PC; breadcrumb, nút hướng dẫn/làm mới và thao tác của màn giữ
-   nguyên. Mobile giữ nút menu drawer + tiêu đề trong nội dung,
-   không đổi chức năng/logic/phân quyền. */
+   PC. v6.311226.14: bỏ breadcrumb toàn app PC/Mobile; nút hướng
+   dẫn/làm mới của màn lên cạnh tiêu đề topbar PC để không chiếm
+   dòng riêng. Mobile giữ nút menu drawer + tiêu đề/nút hướng dẫn
+   trong nội dung, không đổi chức năng/logic/phân quyền. */
 (function(){
   if(window.__vtTopbarTitle) return;
   window.__vtTopbarTitle=true;
@@ -21,7 +22,7 @@
     return String(clone.textContent||"")
       .replace(/\s+/g," ").trim();
   }
-  function fallbackTitle(){
+  function fallbackTitle(bcTitle){
     var dept="",screen="";
     try{
       dept=String((typeof state!=="undefined"&&state.dept)||"");
@@ -46,9 +47,7 @@
       title=cleanText(label||active);
       if(title) return title;
     }
-    var current=document.querySelector(
-      "#content .breadcrumb .bc-cur");
-    return cleanText(current);
+    return bcTitle||"";
   }
   function ensureTitleEl(head){
     var title=head.querySelector("#pcScreenTitle");
@@ -62,6 +61,36 @@
       head.insertBefore(title,head.firstChild);
     }
     return title;
+  }
+  function syncTopbarActions(head,titleEl,h1,sig){
+    var pageHead=h1?h1.closest(".page-head"):null;
+    var current=pageHead?Array.prototype.slice.call(
+      pageHead.querySelectorAll(
+        "h1 .guide-btn,h1 .refresh-btn,"
+        +".info-title-wrap>.guide-btn")):[];
+    var inTopbar=Array.prototype.slice.call(
+      head.querySelectorAll(".vt-topbar-action"));
+    if(window.innerWidth<768){
+      inTopbar.forEach(function(btn){
+        btn.classList.remove("vt-topbar-action");
+        if(h1)h1.appendChild(btn);else btn.remove();
+      });
+      return;
+    }
+    inTopbar.forEach(function(btn){
+      if(current.indexOf(btn)<0
+        &&(current.length||btn.dataset.vtScreen!==sig))
+        btn.remove();
+      else if(current.indexOf(btn)<0)current.push(btn);
+    });
+    var anchor=titleEl;
+    current.forEach(function(btn){
+      btn.classList.add("vt-topbar-action");
+      btn.dataset.vtScreen=sig;
+      if(btn.parentNode!==head||btn.previousSibling!==anchor)
+        head.insertBefore(btn,anchor.nextSibling);
+      anchor=btn;
+    });
   }
   function sync(){
     scheduled=false;
@@ -78,8 +107,13 @@
     if(window.innerWidth>=1024)
       shell.classList.remove("rail","rail-open");
 
+    var bcTitle=cleanText(document.querySelector(
+      "#content .breadcrumb .bc-cur"));
+    document.querySelectorAll(
+      "#content .breadcrumb,#content .page-head .crumb")
+      .forEach(function(bc){ bc.remove(); });
     var h1=document.querySelector("#content .page-head h1");
-    var titleText=cleanText(h1)||fallbackTitle();
+    var titleText=cleanText(h1)||fallbackTitle(bcTitle);
     var dept="",screen="";
     try{
       dept=String((typeof state!=="undefined"&&state.dept)||"");
@@ -95,6 +129,7 @@
     }
     if(h1&&titleText&&cleanText(h1)===titleText)
       h1.classList.add("vt-title-in-topbar");
+    syncTopbarActions(head,titleEl,h1,sig);
   }
   function schedule(){
     if(scheduled) return;

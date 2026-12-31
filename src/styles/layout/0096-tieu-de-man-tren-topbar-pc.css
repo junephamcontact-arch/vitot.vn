@@ -1,6 +1,14 @@
 /* v6.311226.7 (June 31/12/2026): tiêu đề màn chính trên topbar PC.
-   Bỏ nút thu gọn sidebar; Mobile giữ menu drawer + tiêu đề cũ. */
+   Bỏ nút thu gọn sidebar; Mobile giữ menu drawer + tiêu đề cũ.
+   v6.311226.14: bỏ breadcrumb toàn app PC/Mobile; nút hướng dẫn/
+   làm mới lên cạnh tiêu đề topbar PC, không chiếm dòng riêng. */
 .pc-header .side-toggle{display:none!important}
+#content .breadcrumb,
+#content .page-head .crumb{display:none!important}
+.pc-header .vt-topbar-action{
+  flex:0 0 auto;
+  margin-left:2px;
+}
 .pc-screen-title{
   min-width:0;
   max-width:min(56vw,760px);
@@ -36,8 +44,16 @@
     h1.vt-title-in-topbar){
     margin-bottom:12px;
   }
-  .shell:not(.mobile) #content .page-head .breadcrumb{
-    margin-bottom:0;
+  /* Đầu trang chỉ còn tiêu đề đã lên topbar thì bỏ hẳn khoảng
+     trống; còn thao tác thật của màn thì giữ nguyên hàng đó. */
+  .shell:not(.mobile) #content .page-head:has(
+    >div:only-child>h1.vt-title-in-topbar:only-child),
+  .shell:not(.mobile) #content .page-head:has(
+    >div:only-child>.info-title-wrap:only-child>
+    h1.vt-title-in-topbar:only-child),
+  .shell:not(.mobile) #content .page-head:has(
+    >h1.vt-title-in-topbar:only-child){
+    display:none;
   }
 }
 
