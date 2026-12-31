@@ -1,0 +1,106 @@
+/* v6.311226.15 (June 31/12/2026): chuẩn component nút + toast toàn app.
+   Một kích thước/bố cục chung, chỉ nội dung và màu ý nghĩa thay đổi.
+   Lớp cuối này khóa các lớp cũ từng ép nút 24–44px, bo 999px/16px
+   và toast nhiều vị trí. Không đổi logic/chức năng/phân quyền. */
+:root{
+  --vt-btn-h:36px;--vt-btn-h-sm:32px;--vt-btn-radius:10px;
+  --vt-btn-pad-x:14px;--vt-btn-pad-x-sm:11px;--vt-btn-gap:7px;
+  --vt-btn-font:13.5px;--vt-btn-font-sm:12.5px;--vt-btn-icon:16px;
+  --vt-chip-h:32px;--vt-toast-w:400px;--vt-toast-radius:10px;
+}
+/* Nút chính/phụ/nguy hiểm/tinted/plain/link: cùng khung. */
+.btn,.icon-btn,.reset-btn,.link-btn{
+  box-sizing:border-box!important;display:inline-flex!important;
+  align-items:center!important;justify-content:center!important;
+  gap:var(--vt-btn-gap)!important;min-height:var(--vt-btn-h)!important;
+  height:auto!important;padding:0 var(--vt-btn-pad-x)!important;
+  border-radius:var(--vt-btn-radius)!important;
+  font-size:var(--vt-btn-font)!important;font-weight:600!important;
+  line-height:1.2!important;text-align:center!important;
+  white-space:normal!important;max-width:100%!important;
+  vertical-align:middle!important}
+.btn.sm,.icon-btn.sm,.reset-btn.sm,.link-btn.sm{
+  min-height:var(--vt-btn-h-sm)!important;
+  padding:0 var(--vt-btn-pad-x-sm)!important;
+  font-size:var(--vt-btn-font-sm)!important;gap:6px!important}
+.btn svg.ic,.icon-btn svg.ic,.reset-btn svg.ic,.link-btn svg.ic{
+  width:var(--vt-btn-icon)!important;height:var(--vt-btn-icon)!important;
+  flex:none!important}
+.btn.sm svg.ic,.icon-btn.sm svg.ic{width:15px!important;height:15px!important}
+.btn .btn-label,.icon-btn .btn-label{min-width:0;overflow-wrap:break-word}
+/* Nút chỉ icon: vuông đúng chiều cao nút tương ứng. */
+.btn.icon-only,.icon-btn.icon-only{
+  width:var(--vt-btn-h)!important;min-width:var(--vt-btn-h)!important;
+  padding:0!important;flex:none!important}
+.btn.sm.icon-only,.icon-btn.sm.icon-only{
+  width:var(--vt-btn-h-sm)!important;min-width:var(--vt-btn-h-sm)!important}
+/* Tab/chip lọc/segmented: cùng chiều cao, bo 10px (không pill). */
+.fchip,.seg button,.tab-seg button,.vt-promo-tab,.vt-weigh-tab,
+.vt473-tab,.vt471-tab,.vt-k5-tab,.rev3-seg button{
+  box-sizing:border-box!important;display:inline-flex!important;
+  align-items:center!important;justify-content:center!important;
+  gap:6px!important;min-height:var(--vt-chip-h)!important;height:auto!important;
+  padding:0 12px!important;border-radius:var(--vt-btn-radius)!important;
+  font-size:12.5px!important;font-weight:600!important;line-height:1.2!important;
+  text-align:center!important;max-width:100%!important}
+.seg,.tab-seg,.rev3-seg{border-radius:var(--vt-btn-radius)!important}
+.fchip svg.ic,.seg button svg.ic,.tab-seg button svg.ic,
+.vt-promo-tab svg.ic,.vt-weigh-tab svg.ic{
+  width:15px!important;height:15px!important;flex:none!important}
+/* Badge trạng thái không phải nút: một khung nhỏ cố định. */
+.pill{box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;
+  min-height:22px;padding:0 8px;border-radius:999px;
+  font-size:11.5px;font-weight:600;line-height:1.2;white-space:nowrap}
+/* Toast: luôn góc trên phải dưới topbar; một bố cục icon–chữ–đóng. */
+#toasts.toasts,body.mobile-mode #toasts.toasts,body.cfg-on #toasts.toasts,
+body.cfg-on.mobile-mode #toasts.toasts,body.vt-modal-open #toasts.toasts,
+body.mobile-mode.vt-modal-open #toasts.toasts{
+  position:fixed!important;z-index:10040!important;
+  top:calc(76px + env(safe-area-inset-top,0px))!important;
+  right:16px!important;bottom:auto!important;left:auto!important;
+  transform:none!important;width:min(var(--vt-toast-w),calc(100vw - 32px))!important;
+  height:auto!important;padding:0!important;margin:0!important;
+  display:flex!important;flex-direction:column!important;gap:8px!important;
+  align-items:stretch!important;justify-content:flex-start!important;
+  max-height:calc(100dvh - 92px - env(safe-area-inset-top,0px))!important;
+  overflow-y:auto!important;pointer-events:none!important}
+#toasts .toast{
+  box-sizing:border-box!important;width:100%!important;margin:0!important;
+  display:flex!important;align-items:center!important;gap:10px!important;
+  min-height:52px!important;padding:10px 10px 10px 12px!important;
+  border-radius:var(--vt-toast-radius)!important;border-left-width:4px!important;
+  font-size:13.5px!important;line-height:1.4!important;
+  overflow-wrap:anywhere!important;pointer-events:auto!important}
+#toasts .toast .t-ic{
+  flex:0 0 28px!important;width:28px!important;height:28px!important;
+  border-radius:50%!important;display:grid!important;place-items:center!important}
+#toasts .toast .t-ic svg.ic{width:16px!important;height:16px!important}
+#toasts .toast b{flex:1 1 auto!important;min-width:0!important;
+  font-weight:500!important;overflow-wrap:anywhere!important}
+#toasts .toast .t-x{
+  box-sizing:border-box!important;flex:0 0 32px!important;
+  width:32px!important;min-width:32px!important;height:32px!important;
+  min-height:32px!important;padding:0!important;margin:0!important;
+  border-radius:var(--vt-btn-radius)!important;
+  display:grid!important;place-items:center!important}
+#toasts .toast .t-x svg.ic{width:15px!important;height:15px!important}
+#toasts .toast .btn{min-height:var(--vt-btn-h-sm)!important;
+  padding:0 var(--vt-btn-pad-x-sm)!important}
+/* Mobile: vùng chạm lớn hơn nhưng vẫn một chuẩn, không tràn ngang. */
+@media (max-width:767px){
+  :root{--vt-btn-h:40px;--vt-btn-h-sm:36px;--vt-chip-h:36px}
+  .btn,.icon-btn,.reset-btn,.link-btn{padding-inline:12px!important}
+  .btn.sm,.icon-btn.sm,.reset-btn.sm,.link-btn.sm{padding-inline:10px!important}
+  #toasts.toasts,body.mobile-mode #toasts.toasts,body.cfg-on #toasts.toasts,
+  body.cfg-on.mobile-mode #toasts.toasts,body.vt-modal-open #toasts.toasts,
+  body.mobile-mode.vt-modal-open #toasts.toasts{
+    top:calc(68px + env(safe-area-inset-top,0px))!important;
+    right:12px!important;left:12px!important;width:auto!important;
+    max-height:calc(100dvh - 80px - env(safe-area-inset-top,0px))!important}
+  #toasts .toast{min-height:54px!important;padding:10px!important}
+  #toasts .toast .t-x{flex-basis:36px!important;width:36px!important;
+    min-width:36px!important;height:36px!important;min-height:36px!important}
+}
+@media (prefers-reduced-motion:reduce){
+  #toasts .toast{animation:none!important;transition:none!important}
+}

@@ -1,6 +1,6 @@
 # MỤC LỤC ĐÓNG GÓI LUỒNG VẬN HÀNH VITOT
 
-> Mốc: v6.311226.13 (31/12/2026). Mỗi gói một file, không trùng nội dung: mục đích, luồng chuẩn June nghiệm thu, giao diện PC/Mobile, quyền, dữ liệu nguồn, file/endpoint, cấm động, checklist, phần chờ nghiệm thu. Sửa luồng trong gói phải June duyệt riêng; xong cập nhật gói + version mốc tại đây.
+> Mốc: v6.311226.15 (31/12/2026). Mỗi gói một file, không trùng nội dung: mục đích, luồng chuẩn June nghiệm thu, giao diện PC/Mobile, quyền, dữ liệu nguồn, file/endpoint, cấm động, checklist, phần chờ nghiệm thu. Sửa luồng trong gói phải June duyệt riêng; xong cập nhật gói + version mốc tại đây.
 
 | Gói | File | Trạng thái |
 |---|---|---|
@@ -16,6 +16,7 @@
 | HCNS/lịch/chấm công/Đơn từ | [HCNS-LICH-CHAM-CONG-DON-TU.md](HCNS-LICH-CHAM-CONG-DON-TU.md) | Live v18–v30, chờ nghiệm thu hai phía |
 | Thẻ sản phẩm/modal phiếu | [THE-SAN-PHAM-MODAL-PHIEU.md](THE-SAN-PHAM-MODAL-PHIEU.md) | June khen mẫu 28/12/2026 |
 | Tối ưu dữ liệu trong ngày Kho/Sale/Admin | [TOI-UU-DU-LIEU-TRONG-NGAY-KHO-SALE-ADMIN-2026-12-31.md](TOI-UU-DU-LIEU-TRONG-NGAY-KHO-SALE-ADMIN-2026-12-31.md) | Đóng băng v6.311226.4, chờ panel Neon nghiệm thu |
+| Chuẩn UI nút + toast | [CHUAN-UI-NUT-TOAST-2026-12-31.md](CHUAN-UI-NUT-TOAST-2026-12-31.md) | June chốt 31/12/2026, live v6.311226.15 chờ nghiệm thu PC/Mobile |
 | Audit code thừa | [AUDIT-CODE-THUA-2026-12-28.md](AUDIT-CODE-THUA-2026-12-28.md) | Tham chiếu dọn code |
 
 ## Nguyên tắc chung mọi gói
