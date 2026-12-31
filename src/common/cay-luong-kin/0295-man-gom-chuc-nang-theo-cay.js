@@ -26,7 +26,7 @@ var TREE_HUBS={
       ["ke-hoach-kpi","Kế hoạch KPI","target"],
       ["bao-cao-sale","Báo cáo Sale","file"],
       ["chuong-trinh-sale","Chương trình Sale","img"],
-      ["danh-gia","Đánh giá năng lực","star"]]},
+      ["danh-gia","Đánh giá","star"]]},
   "vh-kho":{title:"Kho",icon:"box",tone:"teal",
     items:[["kho-so","Kho","box"],
       ["de-xuat-nhap","Đề xuất nhập","in"]]},

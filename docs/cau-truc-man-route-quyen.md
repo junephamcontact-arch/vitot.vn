@@ -1,4 +1,4 @@
-# CẤU TRÚC MÀN — ROUTE — QUYỀN (v5.311226.98)
+# CẤU TRÚC MÀN — ROUTE — QUYỀN (v5.311226.99)
 
 Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8f0f7f1bce7bad2d7`) tách từng màn thành file riêng trong `src/departments/<bộ-phận>/screens/`, CSS/JS nạp đúng thứ tự gốc theo `docs/source-manifest.json`. Đăng nhập PIN thật qua `/api/auth/*`; bộ phận lấy từ tài khoản, chỉ thấy màn của bộ phận mình; không thanh chuyển bộ phận demo; không lớp phủ chèn panel — dữ liệu chỉ điền vào phần tử demo sẵn có.
 
@@ -19,7 +19,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/admin/giam-sat-cham-cong` | Giám sát chấm công | `src/departments/admin/giao-dien/0028-giam-sat-cham-cong.js` |
 | `/admin/ca-chuan` | Hình thức mặc định | `src/departments/admin/giao-dien/0029-ca-chuan.js` |
 | `/admin/loi-phat` | Lỗi & phạt | `src/departments/admin/giao-dien/0030-loi-phat.js` |
-| `/admin/danh-gia` | Đánh giá năng lực | `src/departments/admin/giao-dien/0031-danh-gia.js` |
+| `/admin/danh-gia` | Đánh giá | `src/departments/admin/giao-dien/0031-danh-gia.js` |
 | `/admin/chuong-trinh-sale` | Chương trình Sale | `src/departments/admin/giao-dien/0032-chuong-trinh-sale.js` |
 | `/admin/kho-so` | Kho (phiếu & số) | `src/departments/admin/giao-dien/0033-kho-so.js` |
 | `/admin/de-xuat-nhap` | Đề xuất nhập | `src/departments/admin/giao-dien/0034-de-xuat-nhap.js` |
@@ -130,7 +130,7 @@ Demo nguyên văn v24 (SHA-256 `038682b49134c432f30aa2c24eeb77e552262bcc371786e8
 | `/giamdoc/giam-sat-cham-cong` | Giám sát chấm công | `src/departments/admin/giao-dien/0028-giam-sat-cham-cong.js` |
 | `/giamdoc/ca-chuan` | Hình thức mặc định | `src/departments/admin/giao-dien/0029-ca-chuan.js` |
 | `/giamdoc/loi-phat` | Lỗi & phạt | `src/departments/admin/giao-dien/0030-loi-phat.js` |
-| `/giamdoc/danh-gia` | Đánh giá năng lực | `src/departments/admin/giao-dien/0031-danh-gia.js` |
+| `/giamdoc/danh-gia` | Đánh giá | `src/departments/admin/giao-dien/0031-danh-gia.js` |
 | `/giamdoc/chuong-trinh-sale` | Chương trình Sale | `src/departments/admin/giao-dien/0032-chuong-trinh-sale.js` |
 | `/giamdoc/kho-so` | Kho (phiếu & số) | `src/departments/admin/giao-dien/0033-kho-so.js` |
 | `/giamdoc/de-xuat-nhap` | Đề xuất nhập | `src/departments/admin/giao-dien/0034-de-xuat-nhap.js` |

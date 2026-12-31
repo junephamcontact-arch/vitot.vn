@@ -330,7 +330,13 @@ function adminBadge(screen){
 /* Nhãn sidebar: tên đã đổi thắng tên gốc và hiện cho mọi tài khoản
    (Admin lẫn các bộ phận, cả tab mobile và lưới Chức năng) */
 function navLabel(screen,fallback){
-  return (state.navLabels&&state.navLabels[screen])||fallback;
+  var saved=state.navLabels&&state.navLabels[screen];
+  /* Nhãn chuẩn Kinh doanh: không để slug kỹ thuật đã lưu/hiển thị sót. */
+  var standard={"tong-quan-sale":"Tổng quan Sale","ke-hoach-kpi":"Kế hoạch KPI",
+    "bao-cao-sale":"Báo cáo Sale","chuong-trinh-sale":"Chương trình Sale",
+    "danh-gia":"Đánh giá"};
+  if(standard[screen]&&(!saved||saved===screen))return standard[screen];
+  return saved||fallback;
 }
 function navGroupLabel(name){
   return (state.navLabels&&state.navLabels["group:"+name])||name;

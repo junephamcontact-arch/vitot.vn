@@ -94,7 +94,7 @@ window.VITOT_SCREENS = {
    },
    {
     "screen": "danh-gia",
-    "title": "Đánh giá năng lực",
+    "title": "Đánh giá",
     "route": "/admin/danh-gia",
     "file": "src/departments/admin/giao-dien/0031-danh-gia.js"
    },
@@ -685,7 +685,7 @@ window.VITOT_SCREENS = {
    },
    {
     "screen": "danh-gia",
-    "title": "Đánh giá năng lực",
+    "title": "Đánh giá",
     "route": "/giamdoc/danh-gia",
     "file": "src/departments/admin/giao-dien/0031-danh-gia.js"
    },

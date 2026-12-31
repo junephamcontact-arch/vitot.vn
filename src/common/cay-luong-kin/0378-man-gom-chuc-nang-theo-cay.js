@@ -67,8 +67,11 @@
       "doanh-thu-3-luong-tong","doanh-thu-3-luong",
       "kiem-soat-ngoai-le","phe-duyet"]],
     ["Kinh doanh","chart",[
-      "tong-quan-sale","ke-hoach-kpi","bao-cao-sale",
-      "chuong-trinh-sale","danh-gia",
+      ["tong-quan-sale","Tổng quan Sale"],
+      ["ke-hoach-kpi","Kế hoạch KPI"],
+      ["bao-cao-sale","Báo cáo Sale"],
+      ["chuong-trinh-sale","Chương trình Sale"],
+      ["danh-gia","Đánh giá"],
       "marketing",["san-tmdt","Shopee"]]],
     ["Vận hành","truck",["vh-kho","vh-van-don"]],
     ["HCNS","users",["hcns-nhan-su","luong-thuong-phat"]],
@@ -92,6 +95,11 @@
   TITLES["giamdoc:tong-quan"]="Tổng quan";
   TITLES["admin:san-tmdt"]="Shopee";
   TITLES["giamdoc:san-tmdt"]="Shopee";
+  [["tong-quan-sale","Tổng quan Sale"],["ke-hoach-kpi","Kế hoạch KPI"],
+   ["bao-cao-sale","Báo cáo Sale"],["chuong-trinh-sale","Chương trình Sale"],
+   ["danh-gia","Đánh giá"]].forEach(function(x){
+     TITLES["admin:"+x[0]]=x[1]; TITLES["giamdoc:"+x[0]]=x[1];
+   });
   TITLES["admin:luong-kin-diem-nghen"]="Điểm nghẽn";
   TITLES["giamdoc:luong-kin-diem-nghen"]="Điểm nghẽn";
 

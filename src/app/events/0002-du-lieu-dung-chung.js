@@ -81,7 +81,7 @@ var DEPTS = {
   admin:{name:"Admin", user:"June", role:"Admin", initial:"J", home:"tong-quan", bell:"thong-bao", acct:"cai-dat",
     tabs:[["tong-quan","Trang chủ","grid"],["van-don-giam-sat","Vận đơn","route"],["thong-bao","Thông báo","bell"],["chuc-nang","Chức năng","list"]],
     groups:[
-      ["Sale",[["tong-quan-sale","Tổng quan Sale","chart"],["ke-hoach-kpi","Kế hoạch KPI","target"],["bao-cao-sale","Báo cáo Sale","file"],["lich-sale","Lịch Sale","cal"],["giam-sat-cham-cong","Giám sát chấm công","clock"],["ca-chuan","Hình thức mặc định","cal"],["loi-phat","Lỗi & phạt","alert"],["danh-gia","Đánh giá năng lực","star"],["chuong-trinh-sale","Chương trình Sale","img"]],"chart"],
+      ["Sale",[["tong-quan-sale","Tổng quan Sale","chart"],["ke-hoach-kpi","Kế hoạch KPI","target"],["bao-cao-sale","Báo cáo Sale","file"],["lich-sale","Lịch Sale","cal"],["giam-sat-cham-cong","Giám sát chấm công","clock"],["ca-chuan","Hình thức mặc định","cal"],["loi-phat","Lỗi & phạt","alert"],["danh-gia","Đánh giá","star"],["chuong-trinh-sale","Chương trình Sale","img"]],"chart"],
       ["Kho",[["kho-so","Kho (phiếu & số)","box"],["de-xuat-nhap","Đề xuất nhập","in"]],"box"],
       ["Giao hàng",[["doi-soat-dvvc","Đối soát đối tác","truck"],["van-don-giam-sat","Giám sát đơn","route"]],"truck"],
       ["Nhân sự & Hệ thống",[["nhan-vien-dang-lam","Nhân sự online","users"],["nhac-viec","Nhắc việc","flag"],["nhan-su","Nhân sự","users"],["theo-doi","Theo dõi thao tác","history"],["thong-bao","Thông báo","bell"],["cai-dat","Cài đặt","settings"]],"users"],

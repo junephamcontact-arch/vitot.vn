@@ -89,7 +89,7 @@
     h+='<div class="panel" style="margin:16px 0"><div class="panel-head"><span class="chip green">'+ic("chart")+'</span><h3>Chức năng Sale</h3></div><div class="row-actions">'
    +actBtn(["Kế hoạch KPI","go","ke-hoach-kpi","tinted","target"])
    +actBtn(["Chương trình Sale","go","chuong-trinh-sale","tinted","img"])
-   +actBtn(["Đánh giá năng lực","go","danh-gia","tinted","star"])
+   +actBtn(["Đánh giá","go","danh-gia","tinted","star"])
    +'</div></div>';
   return h+editModalHTML()+deleteModalHTML();
  };
