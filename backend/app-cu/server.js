@@ -823,10 +823,15 @@ function dbPool(dept) {
   if (!diag.parseOk) throw new Error(DB4_ENV[dept] + ' không đúng dạng chuỗi kết nối PostgreSQL (kiểm tra dấu nháy/khoảng trắng khi dán trên Render).');
   /* v20: max 6 + chờ kết nối tối đa 8s (trước 4/15s: 4 lượt giữ
      client lâu là probe/truy vấn xếp hàng đúng 15s rồi timeout).
-     Neon pooler chịu tốt pool nhỏ này; idle 30s tránh giữ compute. */
+     Neon pooler chịu tốt pool nhỏ này. 31/12/2026 probe Kho
+     4004ms: idle 30s khiến gần như mọi probe/vân tay (nhịp
+     180–300s) phải mở kết nối TLS mới, gặp compute nguội là
+     vài giây; idle 240s giữ client ấm trong khung vận hành,
+     không thêm truy vấn/truyền (chỉ keepAlive), Neon tự cắt
+     client chết thì pool loại bỏ như cũ. */
   const poolOpts = dept === 'ship' /* v25 Neon Ship chậm không giữ hồ 7-20s */
     ? { connectionString: DB4_URL[dept], max: 6, connectionTimeoutMillis: 3000, idleTimeoutMillis: 30000, keepAlive: true, keepAliveInitialDelayMillis: 10000, query_timeout: 5000, statement_timeout: 5000 }
-    : { connectionString: DB4_URL[dept], max: 6, connectionTimeoutMillis: 8000, idleTimeoutMillis: 30000, keepAlive: true, keepAliveInitialDelayMillis: 10000, query_timeout: 20000, statement_timeout: 20000 };
+    : { connectionString: DB4_URL[dept], max: 6, connectionTimeoutMillis: 8000, idleTimeoutMillis: 240000, keepAlive: true, keepAliveInitialDelayMillis: 10000, query_timeout: 20000, statement_timeout: 20000 };
   try { const host = new URL(DB4_URL[dept]).hostname; if (host.endsWith('.neon.tech') && !/sslmode=disable/i.test(DB4_URL[dept])) poolOpts.ssl = { rejectUnauthorized: true }; } catch {}
   const pool = new pgLibCache.Pool(poolOpts);
   if (pool.on) pool.on('error', e => console.error('PostgreSQL ' + DB4_LABEL[dept] + ' pool lỗi nền:', e.message));
@@ -9558,20 +9563,28 @@ async function loadKho() {
      lý bên dưới). */
   const khoTabList = [...tabNames, null, POS_SYNC_ORDERS_TAB, KHO_CAT_TAB, KHO_STD_TAB, KHO_VOID_TAB, KHO_POS_CONFIRM_TAB];
   const groupStats = {};
-  const rs = await Promise.all(khoTabList.map((t, i) => {
-    if (!t) return khoPgActive() ? Promise.resolve({ rows: [], mode: 'pg-skip', error: '' }) : readTabSafe(id, 'ĐƠN_POS_ẨN');
-    const g = khoGroupOfTab(t);
-    if (changedGroups && !changedGroups.has(g) && khoRawCache && khoRawCache[i]) {
-      groupStats[g] = groupStats[g] || { rows: 0, bytes: 0, cached: true };
-      return Promise.resolve(khoRawCache[i]);
-    }
-    return readTabSafe(id, t).then(r => {
+  /* 31/12/2026: tối đa 4 tab song song (trước 11 lượt cùng lúc
+     trên pool Neon Kho max 6: probe SELECT 1/ghi phiếu xếp hàng
+     sau nạp toàn bảng, probe đo 4004ms). Chừa ít nhất 2 client
+     cho probe + ghi; cùng số truy vấn/byte, chỉ giãn nhịp. */
+  const rs = new Array(khoTabList.length);
+  let khoTabNext = 0;
+  await Promise.all(Array.from({ length: Math.min(4, khoTabList.length) }, async () => {
+    while (khoTabNext < khoTabList.length) {
+      const i = khoTabNext++, t = khoTabList[i];
+      if (!t) { rs[i] = khoPgActive() ? { rows: [], mode: 'pg-skip', error: '' } : await readTabSafe(id, 'ĐƠN_POS_ẨN'); continue; }
+      const g = khoGroupOfTab(t);
+      if (changedGroups && !changedGroups.has(g) && khoRawCache && khoRawCache[i]) {
+        groupStats[g] = groupStats[g] || { rows: 0, bytes: 0, cached: true };
+        rs[i] = khoRawCache[i]; continue;
+      }
+      const r = await readTabSafe(id, t);
       const bytes = Buffer.byteLength(JSON.stringify(r.rows || []));
       const cur = groupStats[g] || { rows: 0, bytes: 0, cached: false };
       cur.rows += (r.rows || []).length; cur.bytes += bytes; cur.cached = false;
       groupStats[g] = cur;
-      return r;
-    });
+      rs[i] = r;
+    }
   }));
   khoRawCache = rs;
   const tables = {};
