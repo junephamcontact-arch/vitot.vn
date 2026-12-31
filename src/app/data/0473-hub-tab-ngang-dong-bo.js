@@ -83,7 +83,7 @@
           going="";
         },0);
       }
-      if(sc.hub==="hcns-nhan-su")return "";
+      if(sc.hub==="hcns-nhan-su"||sc.hub==="kd-sale")return "";
       return tabBar(hub.items,first,sc.hub);
     };
   }
@@ -127,7 +127,7 @@
   }
   /* June 28/12/2026: màn đã là tab chính sidebar (Hồ sơ nhân
      sự, Nhân sự online, Tổng quan hệ thống...) không hiện thêm
-     thanh tab hub trùng chính nó. Hub Nhân sự bỏ hẳn tab bar;
+     thanh tab hub trùng chính nó. Hub Nhân sự và Sale bỏ hẳn tab bar (June 31/12/2026: tab Sale thừa, lối vào ở sidebar Kinh doanh);
      3 tab Lương·Thưởng·Phạt giữ nguyên. */
   function isSidebarMain(screen){
     if(screen==="nhan-su")return true;
@@ -140,7 +140,7 @@
   }
   function skipTabs(screen,found){
     if(!found)return true;
-    if(found.id==="hcns-nhan-su")return true;
+    if(found.id==="hcns-nhan-su"||found.id==="kd-sale")return true;
     if(found.id!=="luong-thuong-phat"&&isSidebarMain(screen))
       return true;
     return false;

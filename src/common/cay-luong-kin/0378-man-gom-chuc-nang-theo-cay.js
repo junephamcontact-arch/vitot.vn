@@ -67,7 +67,9 @@
       "doanh-thu-3-luong-tong","doanh-thu-3-luong",
       "kiem-soat-ngoai-le","phe-duyet"]],
     ["Kinh doanh","chart",[
-      "kd-sale","marketing",["san-tmdt","Shopee"]]],
+      "tong-quan-sale","ke-hoach-kpi","bao-cao-sale",
+      "chuong-trinh-sale","danh-gia",
+      "marketing",["san-tmdt","Shopee"]]],
     ["Vận hành","truck",["vh-kho","vh-van-don"]],
     ["HCNS","users",["hcns-nhan-su","luong-thuong-phat"]],
     ["Tài chính","wallet",["ke-toan","thu-ngan"]],

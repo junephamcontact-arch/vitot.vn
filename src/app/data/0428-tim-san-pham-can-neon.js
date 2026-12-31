@@ -20,8 +20,9 @@
       var name=i.label||i.name||"";if(!name)return;
       var code=String(i.sampleCode||"").trim();
       var key=name.toLowerCase()+"|"+String(code).toLowerCase();
-      var row=by[key]||state.inventory.filter(function(x){
-          return String(x.prod||"").toLowerCase()===name.toLowerCase();})[0]
+      /* 31/12/2026: biến thể cùng tên khác mã mẫu là thẻ riêng
+         như Kho; không gộp theo tên làm mất thuộc tính/tồn/mã mẫu. */
+      var row=by[key]
         ||{prod:name,min:0,checkedBy:"",checkTime:"",history:[]};
       row.prod=name;
       if(!row.unit)row.unit=i.unit||"Kg";
@@ -87,18 +88,25 @@
   }
   /* v106: không preload sản phẩm cân lúc Sale đăng nhập; chạm ô
      tìm sản phẩm (focusin) mới nạp hai nguồn như cũ. */
+  /* Phiếu cân + ô Tên sản phẩm Chương trình Sale (allow-campaign)
+     cùng tìm theo lượt gõ trong đệm POS chung Kho, không chỉ
+     dựa 200 sản phẩm nạp sẵn của chương trình. */
+  function saleProductInput(input){
+    if(!input||!input.classList)return false;
+    if(input.classList.contains("weigh-prod"))return true;
+    var combo=input.closest&&input.closest("[data-prod-combo]");
+    return !!(combo&&combo.hasAttribute("data-allow-campaign"));
+  }
   document.addEventListener("input",function(e){
     var input=e.target;
-    if(!input||!input.classList
-        ||!input.classList.contains("weigh-prod"))return;
+    if(!saleProductInput(input))return;
     clearTimeout(timer);
     var q=input.value||"";
     timer=setTimeout(function(){search(q,input);},250);
   },true);
   document.addEventListener("focusin",function(e){
     var input=e.target;
-    if(input&&input.classList
-        &&input.classList.contains("weigh-prod"))
+    if(saleProductInput(input))
       search(input.value||"",input);
   },true);
   window.vitotSearchWeighProductsNeon=search;

@@ -797,7 +797,8 @@ function comboRenderMenu(combo,showAll){
     menu.innerHTML=shown.map(function(o,i){
       return '<div class="prod-option" role="option"'
         +' id="'+esc(menu.id+"-opt-"+i)+'" tabindex="-1"'
-        +' data-prod-option="'+esc(o.value)+'" aria-selected="false">'
+        +' data-prod-option="'+esc(o.value)+'"'
+        +' data-prod-option-code="'+esc(o.sampleCode||o.code||"")+'" aria-selected="false">'
         +'<button type="button" class="prod-option-pick" data-prod-pick'
         +' aria-label="Chọn '+esc(o.label)+'">'
         +'<span class="prod-option-main">'+prodCardHTML(o)+'</span></button></div>';
@@ -1061,8 +1062,10 @@ function comboSelectOption(option){
   var combo=option.closest("[data-prod-combo]");
   if(!combo)return false;
   var value=option.getAttribute("data-prod-option");
+  var code=option.getAttribute("data-prod-option-code")||"";
   var opt=comboOptions(combo).filter(function(o){
-    return o.value===value;
+    return o.value===value
+      &&(!code||String(o.sampleCode||o.code||"")===code);
   })[0];
   if(!opt)return false;
   comboSelect(combo,opt,true);
@@ -1221,8 +1224,10 @@ document.addEventListener("keydown",function(e){
       var btn=opts[active2]||opts[0];
       if(btn){
         var value=btn.getAttribute("data-prod-option");
+        var code=btn.getAttribute("data-prod-option-code")||"";
         var opt=comboOptions(combo).filter(function(o){
-          return o.value===value;
+          return o.value===value
+            &&(!code||String(o.sampleCode||o.code||"")===code);
         })[0];
         if(opt) comboSelect(combo,opt,true);
       }
