@@ -76,7 +76,7 @@
     return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")
       +"-"+String(d.getDate()).padStart(2,"0");
   }
-  function promoFormHTML(){if(window.vitotLoadPromoCatalog)window.vitotLoadPromoCatalog();
+  function promoFormHTML(){
     var f=formDefaults("promo",promoArg,FORMS.promo);
     var fields=f.fields.map(function(fd){
       var c=fd.slice();
@@ -91,7 +91,7 @@
       +ic("img")+'</span><h3>'
       +(editing?"Sửa chương trình Sale":"Tạo chương trình Sale")
       +'</h3></div>'
-      +'<p class="vt-imp-note">Đủ 8 trường. Lưu xong chuyển về '
+      +'<p class="vt-imp-note">Điền tên chương trình, giá và ngày. Lưu xong chuyển về '
       +'tab Danh sách, chương trình mới hiện ngay trong nội dung; '
       +'sidebar giữ nguyên.</p>'
       +'<div class="vt-promo-form" id="vtPromoForm">'
@@ -173,12 +173,16 @@
       var f=formDefaults("promo",promoArg,FORMS.promo);
       var v=readForm(f.fields);
       if(!v){
-        toast("err","Chưa lưu được: kiểm tra Tên chương trình, chọn Tên sản phẩm từ gợi ý, giá và ngày");
+        var missing=Array.prototype.map.call(
+          document.querySelectorAll(".vt-promo-form .field.invalid label"),
+          function(el){return el.textContent.trim();});
+        toast("err","Chưa lưu được: còn thiếu "
+          +(missing.length?missing.join(", "):"thông tin bắt buộc"));
         return;
       }
       var price=Number(v.price),sale=Number(v.sale);
       if(!(price>0)||!(sale>0)||sale>=price){
-        toast("err","Giá KM phải lớn hơn 0 và nhỏ hơn giá thường");
+        toast("err",!(price>0)?"Chưa nhập Giá thường":!(sale>0)?"Chưa nhập Giá KM":"Giá KM phải nhỏ hơn giá thường");
         return;
       }
       if(!v.from||!v.to||v.to<v.from){

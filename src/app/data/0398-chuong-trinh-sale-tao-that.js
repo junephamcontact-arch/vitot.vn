@@ -1,7 +1,7 @@
 "use strict";
 /* v53: Chương trình Sale tạo thật ngay tại màn đang xem.
    Admin/quản lí Sale bấm Tạo chương trình ở cả màn Admin và
-   màn Sale, form đúng 8 trường, lưu Neon sale_promos qua
+   màn Sale, form gọn không tìm sản phẩm, lưu Neon sale_promos qua
    backend cũ (/api/legacy/sale/promos). Sale xem, tải ảnh,
    sao chép, chia sẻ nội dung thật. Snapshot promos cũ không
    còn là nguồn sự thật khi API đọc được. */
@@ -55,7 +55,8 @@
     });
   }
   window.vitotLoadPromos=loadPromos;
-  window.vitotLoadPromoCatalog=function(){if(state.inventory&&state.inventory.length)return;if(!window.vitotApiFetch)return;window.vitotApiFetch("/api/legacy/kho/products?src=pos&q=&limit=200").then(function(j){var items=(j&&j.items)||[];if(items.length){state.inventory=items.map(function(x){return{prod:x.name||x.productName||"",code:String(x.sampleCode||"").trim(),sampleCode:String(x.sampleCode||"").trim(),sku:x.sku||"",barcode:x.barcode||"",attribute:x.attribute||x.variant||"",variant:x.variant||"",posActive:x.posActive,posStatus:x.posStatus||"",unit:x.unit||"",warehouse:x.warehouse||"",real:x.posStock!=null?x.posStock:x.stock,stock:x.posStock!=null?x.posStock:x.stock,posStock:x.posStock!=null?x.posStock:x.stock,posSellable:x.posSellable!=null?x.posSellable:x.sellable,min:0,price:x.price||0,imageUrl:x.imageUrl||"",incoming:x.incoming!=null?x.incoming:null,sellable:x.sellable!=null?x.sellable:null,weight:x.weight||""}});if(onPromoScreen())renderScreen({preserve:true})}}).catch(function(){})};
+  /* June 31/12/2026: bỏ tìm sản phẩm/catalog 200 dòng khỏi form chương trình cho nhẹ. */
+  window.vitotLoadPromoCatalog=function(){};
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(function(){
     if(onPromoScreen())loadPromos(true);
   });
@@ -74,7 +75,7 @@
     loadPromos(false);
     return createBtn()+promoTable(false);
   };
-  /* Form đúng 8 trường; trường hình ảnh là link ảnh gửi khách
+  /* Form gọn; trường hình ảnh là link ảnh gửi khách
      (để trống vẫn lưu, Sale tải ảnh bìa chương trình). */
   if(typeof FORMS!=="undefined"&&FORMS.promo){
     FORMS.promo.fields=FORMS.promo.fields.map(function(fd){
@@ -185,7 +186,7 @@
     if(name!=="promo")return origHook(name,arg,v,photoState);
     var price=Number(v.price),sale=Number(v.sale);
     if(!(price>0)||!(sale>0)||sale>=price){
-      toast("err","Giá KM phải lớn hơn 0 và nhỏ hơn giá thường");
+      toast("err",!(price>0)?"Chưa nhập Giá thường":!(sale>0)?"Chưa nhập Giá KM":"Giá KM phải nhỏ hơn giá thường");
       return "stop";
     }
     if(!v.from||!v.to||v.to<v.from){
@@ -194,13 +195,14 @@
     }
     var editing=(arg!==""&&arg!=null&&state.promos[Number(arg)])
       ?state.promos[Number(arg)]:null;
-    var body={programName:String(v.programName||"").trim(),productName:String(v.name||"").trim(),
+    var body={programName:String(v.programName||"").trim(),productName:String(v.name||"").trim()||String(v.programName||"").trim(),
       priceRegular:price,pricePromo:sale,
       photoFileId:v.__photoFileId||(editing?editing.photoFileId||"":""),
       photoUrl:String(v.img||"").trim(),
       startsOn:v.from,endsOn:v.to,
       status:v.status==="Đã kết thúc"?"ended":"active",
       note:String(v.note||"").trim()};
+    if(editing&&editing.productName)body.productName=editing.productName;
     if(editing){
       body.id=editing.id;body.source=editing.source;
       body.legacyId=editing.legacyId;
@@ -232,7 +234,7 @@
       if(j&&j.promo){state.promos=[mapPromo(j.promo)].concat((state.promos||[]).filter(function(x){return String(x.id)!==String(j.promo.id)}));loadedAt=Date.now();}
       closeModal();
       toast("ok",(editing?"Đã sửa":"Đã tạo")+" chương trình “"
-        +body.productName+"”, Sale xem được ngay");
+        +body.programName+"”, Sale xem được ngay");
       loadPromos(true);
     }).catch(function(err){
       toast("err",(err&&err.message)

@@ -2503,8 +2503,7 @@ function isPromoManagerU(u) {
 function promoValidate(b) {
   const programName = String((b && b.programName) || '').trim().slice(0, 200);
   if (!programName) return { error: 'Chưa nhập tên chương trình.' };
-  const productName = String((b && b.productName) || '').trim().slice(0, 200);
-  if (!productName) return { error: 'Chưa nhập tên sản phẩm.' };
+  const productName = String((b && b.productName) || '').trim().slice(0, 200) || programName;
   const priceRegular = Math.round(Number(b.priceRegular) || 0);
   const pricePromo = Math.round(Number(b.pricePromo) || 0);
   if (!(priceRegular > 0)) return { error: 'Giá thường phải lớn hơn 0.' };
