@@ -361,7 +361,7 @@ async function khoApiKhoCatalogPostHandler(deps, ctx) {
 
 async function khoApiKhoUnitsConfigGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { KHO_DEFAULT_WAREHOUSE, khoUnitsNeonList, needUser, send } = deps;
+  const { dbTxDept, KHO_DEFAULT_WAREHOUSE, khoUnitsNeonList, needUser, send } = deps;
 
     if (!needUser(req, res)) return;
     try {
@@ -1291,7 +1291,7 @@ const KHO_EXPORT_PURPOSES = Object.freeze(['Sang chế biến', 'Xuất bán', '
 
 async function khoApiKhoSlipsPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { DRY_RUN, KHO_DEFAULT_STAGES, KHO_DEFAULT_WAREHOUSE, KHO_TABS, WRITABLE, addKhoUnit, apiValuesGet, apiValuesUpdate, appendKhoRows, audit, buildCanon, cleanInboundLines, computeLedger, connIds, ensureRequiredKhoUnits, entryKeyOf, findConvStandard, https, isAdmin, khoAvailability, khoHeldQtyMap, khoInboundInFlight, khoPgActive, khoPosCatalogBlock, khoWriteGuardError, ledgerBalanceOf, loadKho, needAct, normProdName, normUnit, normUnitKey, nowFull, parseSlipPhotos, posSyncCheckInboundSlip, procKeyOf, procWipState, processKhoReconDeduction, readBody, requireWritable, resolveSkuForLine, round3, send, slipCode, slipCodeNextFree, slipPhotoCell, stampSheetCache, state } = deps;
+  const { khoSlipIncremental, DRY_RUN, KHO_DEFAULT_STAGES, KHO_DEFAULT_WAREHOUSE, KHO_TABS, WRITABLE, addKhoUnit, apiValuesGet, apiValuesUpdate, appendKhoRows, audit, buildCanon, cleanInboundLines, computeLedger, connIds, ensureRequiredKhoUnits, entryKeyOf, findConvStandard, https, isAdmin, khoAvailability, khoHeldQtyMap, khoInboundInFlight, khoPgActive, khoPosCatalogBlock, khoWriteGuardError, ledgerBalanceOf, loadKho, needAct, normProdName, normUnit, normUnitKey, nowFull, parseSlipPhotos, posSyncCheckInboundSlip, procKeyOf, procWipState, processKhoReconDeduction, readBody, requireWritable, resolveSkuForLine, round3, send, slipCode, slipCodeNextFree, slipPhotoCell, stampSheetCache, state } = deps;
   let { khoInSkuHeaderOk } = deps;
 
   try {
@@ -1653,8 +1653,12 @@ async function khoApiKhoSlipsPostHandler(deps, ctx) {
         } catch (e) { console.error('Ghi tiêu đề cột bổ sung (NHẬP_HÀNG M1:R1) lỗi (bỏ qua):', e.message); }
       }
       await appendKhoRows(KHO_TABS[type], rows);
-      await loadKho();
-      stampSheetCache('kho'); // .81: vừa đọc lại sau ghi → đóng dấu đệm Kho
+      /* v6.311226.4 (June): ghi Neon ngay, gương RAM cập nhật tăng
+         dần đúng phiếu vừa tạo; chỉ nạp lại toàn bộ sổ khi cập nhật
+         tăng dần thất bại (lưới an toàn chống lệch). */
+      const incOk = typeof khoSlipIncremental === 'function' && khoSlipIncremental(KHO_TABS[type], rows);
+      if (!incOk) await loadKho();
+      stampSheetCache('kho');
       audit(req, user, 'Tạo phiếu kho: ' + ({ in: 'Nhập hàng', out: 'Xuất hàng', check: 'Kiểm kho', process: 'Chế biến / Sơ chế', recon: 'Đối soát đơn' }[type] || type), `Mã phiếu ${code} · ${rows.length} dòng · kho ${wh}`);
       /* .71: phiếu NHẬP — kiểm ngay các dòng so với snapshot POS mới
          nhất: sản phẩm chưa có trên POS → danh sách chờ + báo Kế
@@ -2048,27 +2052,44 @@ async function khoApiWeighPostHandler(deps, ctx) {
         || weighSampleCandidate(l.sampleCode, l.name, l.code);
     }
     await dbEnsureWeighSchema();
+    /* v6.311226.4: mã chống trùng bền vững + ghi nguyên tử.
+       Sale bấm lại/gửi lại sau mất mạng nhận đúng phiếu cũ, không
+       tạo phiếu/loa/thông báo trùng. Mốc tạo ghi Neon ngay; gương
+       RAM chỉ hiển thị/delta, không giữ vận hành chỉ trong RAM. */
+    const clientOpId = String(b.clientOpId || '').trim();
+    if (clientOpId && !/^[A-Za-z0-9._-]{8,80}$/.test(clientOpId)) return send(res, 400, { error: 'Mã chống trùng phiếu cân không hợp lệ — tải lại form rồi gửi lại.' });
     let code = slipCode('CAN');
     const taken = (await dbQuery('SELECT id FROM weigh_requests WHERE code=$1', [code])).rows.length;
     if (taken) { let n = 2; while ((await dbQuery('SELECT id FROM weigh_requests WHERE code=$1', [code + '-' + n])).rows.length) n++; code = code + '-' + n; }
     const now = Date.now();
-    const ins = await dbQuery(
-      `INSERT INTO weigh_requests (code, sale_id, sale_name, pos_order_id, note, created_at_text, created_ms)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [code, user.id, user.name, String(b.posOrderId || '').trim(), String(b.note || '').trim().slice(0, 300), nowText(), now]);
-    const reqId = Number(ins.rows[0].id);
-    for (let i = 0; i < linesIn.length; i++) {
-      const l = linesIn[i];
-      await dbQuery(
-        `INSERT INTO weigh_lines (request_id, line_no, product_name, product_code, sample_code, warehouse, unit, catalog_unit, requested_qty, sale_note, status, created_ms, backup_photo_file_id, backup_photo_url, backup_photo_by, backup_photo_at_text, backup_photo_ms)
-         VALUES ($1,$2,$3,$4,$5,$6,'Kg',$7,NULL,$8,'waiting',$9,$10,$11,$12,$13,$14)`,
-        [reqId, i + 1, l.name, l.code, l.sampleCode || '', l.warehouse, l.catalogUnit, l.saleNote, now,
-          /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? l.photoFileId : '',
-          /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? l.photoUrl : '',
-          /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? user.name : '',
-          /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? nowText() : '',
-          /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? now : 0]);
-    }
+    const created = await dbTxDept('kho', async client => {
+      const ins = await client.query(
+        `INSERT INTO weigh_requests (code, sale_id, sale_name, pos_order_id, note, created_at_text, created_ms, client_op_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+         ON CONFLICT (sale_id, client_op_id) WHERE client_op_id <> '' DO NOTHING RETURNING id, code`,
+        [code, user.id, user.name, String(b.posOrderId || '').trim(), String(b.note || '').trim().slice(0, 300), nowText(), now, clientOpId]);
+      if (!ins.rows.length) {
+        const dup = (await client.query('SELECT id, code FROM weigh_requests WHERE sale_id=$1 AND client_op_id=$2', [user.id, clientOpId])).rows[0];
+        return { id: Number(dup.id), code: String(dup.code), duplicate: true };
+      }
+      const reqId = Number(ins.rows[0].id);
+      for (let i = 0; i < linesIn.length; i++) {
+        const l = linesIn[i];
+        await client.query(
+          `INSERT INTO weigh_lines (request_id, line_no, product_name, product_code, sample_code, warehouse, unit, catalog_unit, requested_qty, sale_note, status, created_ms, backup_photo_file_id, backup_photo_url, backup_photo_by, backup_photo_at_text, backup_photo_ms)
+           VALUES ($1,$2,$3,$4,$5,$6,'Kg',$7,NULL,$8,'waiting',$9,$10,$11,$12,$13,$14)`,
+          [reqId, i + 1, l.name, l.code, l.sampleCode || '', l.warehouse, l.catalogUnit, l.saleNote, now,
+            /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? l.photoFileId : '',
+            /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? l.photoUrl : '',
+            /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? user.name : '',
+            /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? nowText() : '',
+            /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? now : 0]);
+      }
+      return { id: reqId, code, duplicate: false };
+    });
+    code = created.code;
+    const reqId = created.id;
+    if (created.duplicate) return send(res, 200, { ok: true, id: reqId, code, duplicate: true });
     const lineSummary = linesIn.map(l => `${l.name}${l.sampleCode ? ' [Mã mẫu ' + l.sampleCode + ']' : ''}${l.saleNote ? ' (Note: ' + l.saleNote + ')' : ''}`).join(', ');
     await weighEvent(code, 0, 'Sale tạo phiếu', user, `${linesIn.length} dòng: ${lineSummary}${b.posOrderId ? ' · Đơn POS ' + String(b.posOrderId).trim() : ''}`);
     audit(req, user, 'Cân hàng — tạo phiếu', `${code} · ${lineSummary}`);

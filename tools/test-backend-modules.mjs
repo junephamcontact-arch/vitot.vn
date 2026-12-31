@@ -520,6 +520,13 @@ ok('Gương RAM phiếu cân hôm nay + còn mở, gộp phiếu bẩn', () => {
   assert.equal(kho.includes('await loadKho();\n    await weighLoadDeductedMirror();'), false);
   assert.equal(kho.includes('khoSlipIncremental(KHO_TABS.out'), true);
   assert.equal(ui.includes('bounds=[today,today]'), true);
+  assert.equal(legacy.includes('client_op_id'), true);
+  assert.equal(legacy.includes('weigh_requests_client_op_uidx'), true);
+  assert.equal(kho.includes("dbTxDept('kho'"), true);
+  assert.equal(kho.includes('ON CONFLICT (sale_id, client_op_id)'), true);
+  assert.equal(kho.includes('khoSlipIncremental(KHO_TABS[type], rows)'), true);
+  assert.equal(ui.includes('clientOpId:submitOpId'), true);
+
 });
 
 console.log(`backend modules harness: ${pass} PASS, 0 FAIL`);

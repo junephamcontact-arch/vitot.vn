@@ -1598,6 +1598,9 @@ const WEIGH_PG_DDL = [
   `ALTER TABLE weigh_requests ADD COLUMN IF NOT EXISTS cancelled_at_text text NOT NULL DEFAULT ''`,
   `ALTER TABLE weigh_requests ADD COLUMN IF NOT EXISTS cancelled_ms bigint NOT NULL DEFAULT 0`,
   `ALTER TABLE weigh_requests ADD COLUMN IF NOT EXISTS cancel_reason text NOT NULL DEFAULT ''`,
+  /* v6.311226.4: mã chống trùng bền vững khi Sale gửi lại/mất mạng. */
+  `ALTER TABLE weigh_requests ADD COLUMN IF NOT EXISTS client_op_id text NOT NULL DEFAULT ''`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS weigh_requests_client_op_uidx ON weigh_requests (sale_id, client_op_id) WHERE client_op_id <> ''`,
   `CREATE INDEX IF NOT EXISTS weigh_lines_req_idx ON weigh_lines (request_id, line_no)`,
   `CREATE INDEX IF NOT EXISTS weigh_lines_status_idx ON weigh_lines (status, id)`,
   `CREATE INDEX IF NOT EXISTS weigh_requests_ack_deleted_idx ON weigh_requests (ack_by, deleted_ms, id)`,
@@ -1957,12 +1960,17 @@ const khoGroupAdopt = new Set();
 function khoSlipIncremental(tab, row, opts) {
   const o = opts || {};
   try {
-    const tables = {}; tables[tab] = [[], row];
+    const rows = Array.isArray(row) && Array.isArray(row[0]) ? row : [row];
+    const tables = {}; tables[tab] = [[], ...rows];
     const slip = buildKhoSlips(tables)[0];
     if (!slip) return false;
     slip.voidedCount = 0; slip.voidAll = false;
     (slip.lines || []).forEach(l => { delete l.voided; });
-    slip.posConfirm = o.posConfirm || null;
+    /* v6.311226.4: phiếu mới vào gương RAM đúng trạng thái Kế toán
+       như loadKho, không nạp lại toàn bộ sổ chỉ để gắn posConfirm. */
+    slip.posConfirm = o.posConfirm || (['in','out','process'].includes(slip.type)
+      ? { confirmed: false, by: '', at: '', posSlipId: '', reason: '', returned: false, required: true, status: 'pending_accounting' }
+      : null);
     if (!Array.isArray(state.khoSlips)) state.khoSlips = [];
     if (!state.khoSlips.some(x => x.code === slip.code && x.type === slip.type)) {
       state.khoSlips.unshift(slip);
@@ -1971,7 +1979,7 @@ function khoSlipIncremental(tab, row, opts) {
       const idx = Object.values(KHO_TABS).indexOf(tab);
       const raw = idx >= 0 ? khoRawCache[idx] : null;
       if (raw && Array.isArray(raw.rows) && !raw.rows.some(r => String(r[0] || '') === slip.code)) {
-        raw.rows.splice(1, 0, row);
+        raw.rows.splice(1, 0, ...rows);
       }
     }
     state.khoGen = (state.khoGen || 0) + 1;
@@ -26043,7 +26051,7 @@ async function adminRevFlows(tk) {
     return khoHandlers.khoApiKhoSlipsGetHandler({ buildCanon, canKhoApproveU, dbEnsureWeighSchema, dbQuery, deptEnvConfigured, isAdmin, khoReconDeductionOf, khoSlipsSummary, needFeatureAny, normProdName, posItemsPreferred, productLabel, refreshKho, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/slips' && method === 'POST') {
-    return khoHandlers.khoApiKhoSlipsPostHandler({ DRY_RUN, KHO_DEFAULT_STAGES, KHO_DEFAULT_WAREHOUSE, KHO_TABS, WRITABLE, addKhoUnit, apiValuesGet, apiValuesUpdate, appendKhoRows, audit, buildCanon, cleanInboundLines, computeLedger, connIds, ensureRequiredKhoUnits, entryKeyOf, findConvStandard, https, isAdmin, khoAvailability, khoHeldQtyMap, khoInSkuHeaderOk, khoInboundInFlight, khoPgActive, khoPosCatalogBlock, khoWriteGuardError, ledgerBalanceOf, loadKho, needAct, normProdName, normUnit, normUnitKey, nowFull, parseSlipPhotos, posSyncCheckInboundSlip, procKeyOf, procWipState, processKhoReconDeduction, readBody, requireWritable, resolveSkuForLine, round3, send, slipCode, slipCodeNextFree, slipPhotoCell, stampSheetCache, state, __set_khoInSkuHeaderOk: v => { khoInSkuHeaderOk = v; } }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoSlipsPostHandler({ khoSlipIncremental, DRY_RUN, KHO_DEFAULT_STAGES, KHO_DEFAULT_WAREHOUSE, KHO_TABS, WRITABLE, addKhoUnit, apiValuesGet, apiValuesUpdate, appendKhoRows, audit, buildCanon, cleanInboundLines, computeLedger, connIds, ensureRequiredKhoUnits, entryKeyOf, findConvStandard, https, isAdmin, khoAvailability, khoHeldQtyMap, khoInSkuHeaderOk, khoInboundInFlight, khoPgActive, khoPosCatalogBlock, khoWriteGuardError, ledgerBalanceOf, loadKho, needAct, normProdName, normUnit, normUnitKey, nowFull, parseSlipPhotos, posSyncCheckInboundSlip, procKeyOf, procWipState, processKhoReconDeduction, readBody, requireWritable, resolveSkuForLine, round3, send, slipCode, slipCodeNextFree, slipPhotoCell, stampSheetCache, state, __set_khoInSkuHeaderOk: v => { khoInSkuHeaderOk = v; } }, { req, res, url, user, method, path: p });
   }
   /* .64 (June chốt 02/12 19:02): HỦY phiếu/dòng Kho thay XOÁ CỨNG.
      Body: { code, lineNo? (bỏ trống = hủy CẢ PHIẾU), reason (BẮT BUỘC) }.
@@ -26536,7 +26544,7 @@ async function adminRevFlows(tk) {
     return khoHandlers.khoApiWeighGetHandler({ dbConfigured, isAdmin, needFeature, refreshKho, send, vtDeltaCompute, vtDeltaRemember, weighCfg, weighListShared, weighRangeMs, getWeighRevision:()=>weighRevision, weighSpeakerStatus }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh' && method === 'POST') {
-    return khoHandlers.khoApiWeighPostHandler({ KHO_DEFAULT_WAREHOUSE, WEIGH_NOTE_MAX, audit, computeLedger, dbConfigured, dbEnsureWeighSchema, dbQuery, dispProdName, needAct, normProdName, nowText, productLabel, readBody, refreshKho, send, slipCode, state, weighCleanNote, weighEvent, weighNotify, weighSampleCandidate, weighSampleCodeOf, weighStaffNames }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiWeighPostHandler({ dbTxDept, KHO_DEFAULT_WAREHOUSE, WEIGH_NOTE_MAX, audit, computeLedger, dbConfigured, dbEnsureWeighSchema, dbQuery, dispProdName, needAct, normProdName, nowText, productLabel, readBody, refreshKho, send, slipCode, state, weighCleanNote, weighEvent, weighNotify, weighSampleCandidate, weighSampleCodeOf, weighStaffNames }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/weigh/heartbeat' && method === 'POST') {
     return khoHandlers.khoApiWeighHeartbeatPostHandler({ needAct, send, weighSpeakerBeat }, { req, res, url, user, method, path: p });

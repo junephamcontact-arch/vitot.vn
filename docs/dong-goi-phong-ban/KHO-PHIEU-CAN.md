@@ -1,4 +1,7 @@
-# ĐÓNG GÓI PHÒNG BAN — KHO / PHIẾU CÂN (v5.281226.52)
+# ĐÓNG GÓI PHÒNG BAN — KHO / PHIẾU CÂN (v6.311226.4)
+
+
+> Mốc đóng gói: v6.311226.4 (31/12/2026). Tài liệu mô tả luồng đã June nghiệm thu/khóa; phần chưa nghiệm thu ghi rõ ở cuối gói. Không tự đổi luồng trong gói khi June chưa duyệt riêng.
 
 ## Luồng khóa cứng
 - Phiếu cân: **Chờ cân / Chờ xác nhận / Đã mua / Hủy**. Dòng `backordered` là Đã đặt hàng nằm ở Chờ cân, không tính Đã mua.
@@ -7,6 +10,9 @@
 - Sale Chờ cân chỉ Hủy cân; Chờ xác nhận Xác nhận mua/Hủy/Xem ảnh/Gọi lại cân. Xác nhận mua bắt buộc mã đơn POS mới xuất/trừ kho, chống xuất trùng.
 - Kho Tạo đơn là chức năng riêng, tuyệt đối không thay/động Phiếu cân. Thẻ sản phẩm full-width, chỉ sản phẩm đang hoạt động + mã mẫu 100%, luôn hiện Tồn ĐVT, chọn xong mới hiện nút Chụp ảnh dưới thẻ.
 - Ấn phiếu mở centered modal; thẻ danh sách nhập/xuất/chế biến không có icon xóa, xóa chỉ trong modal kèm lý do.
+
+
+- Dữ liệu trong ngày: ghi Neon ngay mốc quan trọng, gương RAM/delta hiển thị, mặc định hôm nay + phiếu còn mở, mã chống trùng tạo phiếu, vân tay đối soát 5 phút. Chi tiết và đóng băng: [TOI-UU-DU-LIEU-TRONG-NGAY-KHO-SALE-ADMIN-2026-12-31.md](TOI-UU-DU-LIEU-TRONG-NGAY-KHO-SALE-ADMIN-2026-12-31.md).
 
 ## File chủ
 - `src/app/data/0404-phieu-can-neon-thong-bao-doc-ben.js`

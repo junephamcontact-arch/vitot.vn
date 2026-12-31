@@ -1,0 +1,25 @@
+# MỤC LỤC ĐÓNG GÓI LUỒNG VẬN HÀNH VITOT
+
+> Mốc: v6.311226.4 (31/12/2026). Mỗi gói một file, không trùng nội dung: mục đích, luồng chuẩn June nghiệm thu, giao diện PC/Mobile, quyền, dữ liệu nguồn, file/endpoint, cấm động, checklist, phần chờ nghiệm thu. Sửa luồng trong gói phải June duyệt riêng; xong cập nhật gói + version mốc tại đây.
+
+| Gói | File | Trạng thái |
+|---|---|---|
+| Ship | [SHIP.md](SHIP.md) | Khóa cứng 24/12/2026 |
+| Vận đơn | [VAN-DON.md](VAN-DON.md) | Khóa cứng cùng Ship |
+| Thu ngân | [THU-NGAN.md](THU-NGAN.md) | Khóa cứng cùng Ship |
+| Kho — Phiếu cân | [KHO-PHIEU-CAN.md](KHO-PHIEU-CAN.md) | Đóng gói 28/12/2026 |
+| Kho nhập — Kế toán xác nhận ID POS | [KHO-NHAP-KE-TOAN-ID-POS.md](KHO-NHAP-KE-TOAN-ID-POS.md) | June chốt chuẩn 29/12/2026 |
+| Kiểm soát kho Kế toán/Kế toán nội bộ | [KIEM-SOAT-KHO-KE-TOAN.md](KIEM-SOAT-KHO-KE-TOAN.md) | Live v57–v59, chờ nghiệm thu máy thật |
+| Đệm POS nền Kho/Sale + bỏ giá | [DEM-POS-NEN-KHO-SALE-2026-12-29.md](DEM-POS-NEN-KHO-SALE-2026-12-29.md) | Live v62–v64, chờ nghiệm thu |
+| Admin Sale | [ADMIN-SALE.md](ADMIN-SALE.md) | Live v31–v33, chờ nghiệm thu sửa/xóa test |
+| HCNS/lịch/chấm công/Đơn từ | [HCNS-LICH-CHAM-CONG-DON-TU.md](HCNS-LICH-CHAM-CONG-DON-TU.md) | Live v18–v30, chờ nghiệm thu hai phía |
+| Thẻ sản phẩm/modal phiếu | [THE-SAN-PHAM-MODAL-PHIEU.md](THE-SAN-PHAM-MODAL-PHIEU.md) | June khen mẫu 28/12/2026 |
+| Tối ưu dữ liệu trong ngày Kho/Sale/Admin | [TOI-UU-DU-LIEU-TRONG-NGAY-KHO-SALE-ADMIN-2026-12-31.md](TOI-UU-DU-LIEU-TRONG-NGAY-KHO-SALE-ADMIN-2026-12-31.md) | Đóng băng v6.311226.4, chờ panel Neon nghiệm thu |
+| Audit code thừa | [AUDIT-CODE-THUA-2026-12-28.md](AUDIT-CODE-THUA-2026-12-28.md) | Tham chiếu dọn code |
+
+## Nguyên tắc chung mọi gói
+- Giao diện demo June duyệt là chuẩn diện mạo PC/Mobile; chỉ sửa chức năng/logic/dữ liệu/phân quyền, đổi diện mạo June chốt riêng.
+- Một chức năng một chỗ, một nguồn dữ liệu; quản lí chung màn xem như nhau.
+- Cập nhật bản mới im lặng, áp dụng khi chuyển màn/đăng nhập lại; mỗi deploy tăng version.
+- Đường truyền: delta/đệm, không polling dày; yêu cầu tốn truyền báo June trước kèm MB/ngày.
+- Không PIN/Key/secret trong tài liệu/chat/Drive/GitHub.

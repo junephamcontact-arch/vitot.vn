@@ -13,7 +13,7 @@
 (function(){
   "use strict";
   var weighSig="",notifSig="",weighBusy=false,notifBusy=false,remindMs=5000,lastNotifAt=0,
-    submitBusy=false,ackBusy={},prevLines={},seenUnacked={},
+    submitBusy=false,submitOpId="",submitOpSig="",ackBusy={},prevLines={},seenUnacked={},
     lastSpeakAt=0,firstWeigh=true,firstNotif=true,audioReady=false,pendingWeigh=[],
     weighRev=0,weighSinceToken="",lastRequests=null,lastWeighRangeKey="",
     lastHeartbeatAt=0,notifLoadSeq=0,notifAgain=false,weighAgain=false,
@@ -660,12 +660,21 @@
     });
     if(!lines.length){
       toast("err","Chọn ít nhất 1 sản phẩm cần cân");return;}
+    /* v6.311226.4: giữ mã chống trùng cho cùng nội dung khi gửi
+       lại sau mất mạng; đổi sản phẩm/note mới sinh mã mới. */
+    var opSig=JSON.stringify(lines);
+    if(!submitOpId||submitOpSig!==opSig){
+      submitOpSig=opSig;
+      submitOpId="weigh-"+Date.now().toString(36)+"-"
+        +Math.random().toString(36).slice(2,10);
+    }
     submitBusy=true;
     if(btn){btn.disabled=true;
       var lb=btn.querySelector(".btn-label");
       if(lb)lb.textContent="Đang gửi Kho…";}
-    window.vitotApiFetch("/api/legacy/weigh",{lines:lines})
+    window.vitotApiFetch("/api/legacy/weigh",{lines:lines,clientOpId:submitOpId})
       .then(function(j){
+        submitOpId="";submitOpSig="";
         toast("ok","Đã gửi phiếu cân "+(j.code||"")
           +" vào Kho · Kho nghe loa báo chờ cân");
         weighSig="";weighRev=0;return loadWeigh();
