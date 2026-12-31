@@ -1,0 +1,52 @@
+/* v6.311226.17 (June 31/12/2026): chuẩn lọc lịch toàn app —
+   nút kỳ + So sánh với kỳ trước, lịch 2 tháng PC, preset trái,
+   ô từ → đến ngày, Mặc định/Đóng/Áp dụng. Mobile 1 tháng. */
+.vt-df-hidden{display:none!important}
+.vt-df-wrap{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.vt-df-btn{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 12px;border:1px solid var(--border,#d7e0d8);border-radius:10px;background:#fff;color:var(--text,#17301d);font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.vt-df-btn:hover{border-color:#1F6B2E;color:#1F6B2E}
+.vt-df-btn-soft{background:#f4f8f4}
+.vt-df-ico{font-size:14px;line-height:1}
+.vt-df-vs{font-size:13px;color:var(--muted,#66756a)}
+.vt-df-pop{position:fixed;z-index:1200;display:flex;background:#fff;border:1px solid #dfe7df;border-radius:12px;box-shadow:0 16px 44px rgba(18,52,28,.18);overflow:hidden;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px)}
+.vt-df-presets{display:flex;flex-direction:column;gap:2px;padding:10px 8px;border-right:1px solid #e6eee7;min-width:148px;overflow-y:auto}
+.vt-df-preset{height:34px;padding:0 10px;border:0;border-radius:8px;background:transparent;font:inherit;font-size:13px;text-align:left;cursor:pointer;color:var(--text,#17301d);white-space:nowrap}
+.vt-df-preset:hover:not(:disabled){background:#eef6ef}
+.vt-df-preset.on{background:#e2f1e4;color:#14532d;font-weight:700}
+.vt-df-preset:disabled{opacity:.38;cursor:not-allowed}
+.vt-df-main{padding:12px 14px;overflow-y:auto}
+.vt-df-inputs{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.vt-df-input{width:118px;height:36px;border:1px solid var(--border,#d7e0d8);border-radius:8px;padding:0 10px;font:inherit;font-size:13px;text-align:center}
+.vt-df-arrow{color:var(--muted,#66756a)}
+.vt-df-clear{width:32px;height:32px;border:0;border-radius:8px;background:transparent;font-size:18px;cursor:pointer;color:var(--muted,#66756a)}
+.vt-df-clear:hover{background:#f2f2f2}
+.vt-df-nav{display:flex;justify-content:space-between;margin-bottom:2px}
+.vt-df-nav button{width:36px;height:30px;border:0;border-radius:8px;background:transparent;font-size:16px;cursor:pointer;color:#14532d}
+.vt-df-nav button:hover{background:#eef6ef}
+.vt-df-months{display:flex;gap:22px}
+.vt-df-month{min-width:252px}
+.vt-df-mtitle{text-align:center;font-weight:700;font-size:14px;margin:2px 0 8px;color:#17301d}
+.vt-df-grid{display:grid;grid-template-columns:repeat(7,36px);gap:2px}
+.vt-df-dow{text-align:center;font-size:11px;font-weight:700;color:var(--muted,#66756a);padding:4px 0}
+.vt-df-day{width:36px;height:36px;border:0;border-radius:8px;background:transparent;font:inherit;font-size:13px;cursor:pointer;color:var(--text,#17301d)}
+.vt-df-day:hover{background:#eef6ef}
+.vt-df-empty{cursor:default}
+.vt-df-today{box-shadow:inset 0 0 0 1px #1F6B2E;font-weight:700}
+.vt-df-in{background:#e2f1e4;border-radius:0}
+.vt-df-sel{background:#1F6B2E;color:#fff;font-weight:700}
+.vt-df-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid #e6eee7}
+.vt-df-default{border:0;background:transparent;font:inherit;font-size:13px;font-weight:600;cursor:pointer;color:#17301d;padding:6px 4px}
+.vt-df-foot-btns{display:inline-flex;gap:8px}
+@media(max-width:760px){
+  .vt-df-btn{height:40px}
+  .vt-df-pop{left:8px!important;right:8px;width:auto}
+  .vt-df-presets{min-width:118px;padding:8px 6px}
+  .vt-df-preset{height:38px;font-size:12px;padding:0 7px}
+  .vt-df-main{padding:10px;flex:1;min-width:0}
+  .vt-df-months{gap:0}
+  .vt-df-month{min-width:0}
+  .vt-df-month:last-child{display:none}
+  .vt-df-grid{grid-template-columns:repeat(7,minmax(30px,1fr))}
+  .vt-df-day{width:auto;height:38px}
+  .vt-df-input{width:96px;height:40px}
+}

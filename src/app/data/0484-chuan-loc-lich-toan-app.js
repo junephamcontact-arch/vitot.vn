@@ -1,0 +1,573 @@
+"use strict";
+/* v6.311226.17 (June 31/12/2026): chuẩn lọc lịch toàn app.
+   Một component chung bọc các nhóm chip/select kỳ sẵn có:
+   nút kỳ hiện tại + "So sánh với" kỳ trước (chỉ màn báo cáo/
+   tổng quan), lịch 2 tháng PC / 1 tháng Mobile, preset chuẩn,
+   ô từ ngày → đến ngày, Mặc định, Đóng/Áp dụng. Logic lọc
+   từng màn giữ nguyên: Áp dụng bấm đúng chip/select/ô ngày gốc.
+   Không đụng Ship/Vận đơn/Thu ngân đã khóa. */
+(function(){
+  if(window.__vtDateFilter) return;
+  window.__vtDateFilter=true;
+
+  /* ---------- ngày thuần (Asia/Bangkok) ---------- */
+  function todayKey(){
+    try{
+      return new Intl.DateTimeFormat("en-CA",{
+        timeZone:"Asia/Bangkok",year:"numeric",
+        month:"2-digit",day:"2-digit"}).format(new Date());
+    }catch(e){
+      var d=new Date();
+      return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+    }
+  }
+  function pad(n){return (n<10?"0":"")+n;}
+  function parseKey(k){
+    var p=String(k||"").split("-");
+    if(p.length!==3) return null;
+    var d=new Date(Date.UTC(+p[0],+p[1]-1,+p[2]));
+    return isNaN(d)?null:d;
+  }
+  function keyOf(d){
+    return d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1)
+      +"-"+pad(d.getUTCDate());
+  }
+  function shift(k,n){
+    var d=parseKey(k); if(!d) return k;
+    d.setUTCDate(d.getUTCDate()+n); return keyOf(d);
+  }
+  function dmy(k){
+    var p=String(k||"").split("-");
+    return p.length===3?p[2]+"/"+p[1]+"/"+p[0]:String(k||"");
+  }
+  function parseDmy(s){
+    var m=String(s||"").trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if(!m) return "";
+    var k=m[3]+"-"+pad(+m[2])+"-"+pad(+m[1]);
+    return keyOf(parseKey(k))===k?k:"";
+  }
+  function rangeLabel(from,to){
+    if(!from||!to) return "Tùy chọn";
+    return from===to?dmy(from):dmy(from)+" → "+dmy(to);
+  }
+  function presetRange(key,today){
+    today=today||todayKey();
+    var d=parseKey(today),y=d.getUTCFullYear(),mo=d.getUTCMonth();
+    switch(key){
+      case "today": return [today,today];
+      case "yesterday": return [shift(today,-1),shift(today,-1)];
+      case "7d": return [shift(today,-6),today];
+      case "30d": return [shift(today,-29),today];
+      case "90d": return [shift(today,-89),today];
+      case "lastMonth":
+        return [keyOf(new Date(Date.UTC(y,mo-1,1))),
+                keyOf(new Date(Date.UTC(y,mo,0)))];
+      case "weekToDate": /* tuần bắt đầu thứ Hai */
+        return [shift(today,-((d.getUTCDay()+6)%7)),today];
+      case "monthToDate": case "month":
+        return [keyOf(new Date(Date.UTC(y,mo,1))),today];
+      default: return [today,today];
+    }
+  }
+  var PRESETS=[
+    ["today","Hôm nay"],["yesterday","Hôm qua"],
+    ["7d","7 ngày qua"],["30d","30 ngày qua"],
+    ["90d","90 ngày qua"],["lastMonth","Tháng trước"],
+    ["weekToDate","Đầu tuần đến nay"],
+    ["monthToDate","Đầu tháng đến nay"]];
+  function prevRange(from,to){
+    var a=parseKey(from),b=parseKey(to);
+    if(!a||!b) return null;
+    var len=Math.round((b-a)/86400000)+1;
+    return {from:shift(from,-len),to:shift(from,-1),len:len};
+  }
+  window.VitotDateFilter={presets:PRESETS,presetRange:presetRange,
+    prevRange:prevRange,rangeLabel:rangeLabel,todayKey:todayKey};
+
+  /* ---------- nhận diện nhóm lọc gốc ---------- */
+  var VALUES={today:1,yesterday:1,"7d":1,days7:1,week:1,
+    month:1,custom:1,all:1};
+  var COMPARE_ATTRS={"data-sale-period":1,"data-kho5-period":1,
+    "data-kt-ship-period":1,"data-vt-neon-period":1};
+  var registry={},seq=0,defaults={};
+  function screenKey(){
+    try{return (state.dept||"")+":"+(state.screen||"");}
+    catch(e){return "";}
+  }
+  function activeValue(chips){
+    for(var i=0;i<chips.length;i++){
+      var c=chips[i];
+      if(c.getAttribute("aria-pressed")==="true"
+        ||/\b(on|active|primary)\b/.test(c.className))
+        return c;
+    }
+    return chips[0];
+  }
+  function chipValue(attr,chip){
+    return chip.getAttribute(attr)
+      ||chip.getAttribute("data-arg")||"";
+  }
+  function mapValue(v){
+    return v==="days7"||v==="week"?"7d":v;
+  }
+  function findDateInputs(scope){
+    var root=scope||document.getElementById("content")||document;
+    var inputs=Array.prototype.slice.call(
+      root.querySelectorAll("input[type=date]"))
+      .filter(function(i){return !i.closest(".vt-df-pop");});
+    var from=null,to=null;
+    inputs.forEach(function(i){
+      var tag=(i.id+" "+(i.getAttribute("data-vt479-filter")||"")
+        +" "+(i.getAttribute("name")||"")).toLowerCase();
+      if(!from&&/from|tu|start/.test(tag)) from=i;
+      else if(!to&&/to|den|end/.test(tag)) to=i;
+    });
+    if(!from&&inputs[0]) from=inputs[0];
+    if(!to&&inputs[1]) to=inputs[1];
+    return {from:from,to:to};
+  }
+  function currentRange(group){
+    var v=group.value;
+    if(v==="custom"){
+      var di=findDateInputs(group.scopeEl);
+      if(di.from&&di.from.value&&di.to&&di.to.value)
+        return [di.from.value,di.to.value];
+      return presetRange("today");
+    }
+    if(v==="all") return null;
+    return presetRange(mapValue(v));
+  }
+  function triggerHTML(group){
+    var r=currentRange(group);
+    var label=group.value==="custom"&&r
+      ?rangeLabel(r[0],r[1]):group.label;
+    var h='<span class="vt-df-wrap" data-vt-df="'+group.id+'">'
+      +'<button type="button" class="vt-df-btn" data-vt-df-open="'
+      +group.id+'" aria-haspopup="dialog">'
+      +'<span class="vt-df-ico" aria-hidden="true">📅</span>'
+      +'<span>'+label+'</span></button>';
+    if(group.compare&&r){
+      var p=prevRange(r[0],r[1]);
+      h+='<span class="vt-df-vs">So sánh với</span>'
+        +'<button type="button" class="vt-df-btn vt-df-btn-soft" '
+        +'data-vt-df-open="'+group.id+'" title="Kỳ trước: '
+        +rangeLabel(p.from,p.to)+'">'
+        +'<span class="vt-df-ico" aria-hidden="true">📅</span>'
+        +'<span>Trước đó '+p.len+' ngày</span></button>';
+    }
+    return h+"</span>";
+  }
+  function mount(group,anchorEl){
+    var old=document.querySelector(
+      '[data-vt-df="'+group.id+'"]');
+    if(old) old.remove();
+    var tmp=document.createElement("div");
+    tmp.innerHTML=triggerHTML(group);
+    var wrap=tmp.firstChild;
+    anchorEl.parentNode.insertBefore(wrap,anchorEl);
+    group.triggerEl=wrap;
+  }
+  function register(group){
+    var key=screenKey()+"|"+group.attr;
+    if(!(key in defaults)) defaults[key]=group.value;
+    group.defaultValue=defaults[key];
+    group.id="df"+(++seq);
+    registry[group.id]=group;
+    return group;
+  }
+  function enhanceChips(){
+    var content=document.getElementById("content");
+    if(!content) return;
+    var groups={};
+    content.querySelectorAll("button").forEach(function(btn){
+      if(btn.closest(".vt-df-pop,.vt-df-wrap")) return;
+      for(var i=0;i<btn.attributes.length;i++){
+        var a=btn.attributes[i];
+        if(!/^data-.*(period|range)$/.test(a.name)) continue;
+        if(a.name==="data-ship-period") return; /* Ship khóa */
+        if(!VALUES[a.value]) continue;
+        var parent=btn.parentElement;
+        if(!parent) continue;
+        var gk=a.name+"|"+(parent.className||"");
+        /* nhóm theo cha trực tiếp */
+        var list=groups[gk]||(groups[gk]=[]);
+        var found=null;
+        list.forEach(function(g){
+          if(g.parent===parent) found=g;});
+        if(!found){
+          found={attr:a.name,parent:parent,chips:[]};
+          list.push(found);
+        }
+        found.chips.push(btn);
+      }
+      /* Shopee: data-act=data-period data-arg=... */
+      if(btn.getAttribute("data-act")==="data-period"
+        &&VALUES[btn.getAttribute("data-arg")||""]){
+        var p2=btn.parentElement;
+        var list2=groups["data-act|"]||(groups["data-act|"]=[]);
+        var f2=null;
+        list2.forEach(function(g){if(g.parent===p2)f2=g;});
+        if(!f2){f2={attr:"data-act",parent:p2,chips:[]};
+          list2.push(f2);}
+        f2.chips.push(btn);
+      }
+    });
+    Object.keys(groups).forEach(function(gk){
+      groups[gk].forEach(function(g){
+        if(g.chips.length<3) return;
+        var values=g.chips.map(function(c){
+          return chipValue(g.attr,c);});
+        if(values.indexOf("today")<0) return;
+        if(g.parent.querySelector(".vt-df-wrap")) return;
+        var act=activeValue(g.chips);
+        var group=register({
+          type:"chips",attr:g.attr,parent:g.parent,
+          scopeEl:g.parent.closest(".panel,.sm-card,.screen,section")
+            ||g.parent.parentElement,
+          value:chipValue(g.attr,act),
+          label:(act.textContent||"").trim(),
+          values:values,
+          compare:!!COMPARE_ATTRS[g.attr]
+        });
+        g.chips.forEach(function(c){
+          c.classList.add("vt-df-hidden");});
+        var di=findDateInputs(group.scopeEl);
+        [di.from,di.to].forEach(function(inp){
+          if(inp){
+            inp.classList.add("vt-df-hidden");
+            var lb=inp.closest("label");
+            if(lb) lb.classList.add("vt-df-hidden");
+          }});
+        mount(group,g.chips[0]);
+      });
+    });
+  }
+  function enhanceSelects(){
+    var content=document.getElementById("content");
+    if(!content) return;
+    content.querySelectorAll("select").forEach(function(sel){
+      var vals=Array.prototype.map.call(sel.options,
+        function(o){return o.value;});
+      if(vals.indexOf("today")<0||vals.indexOf("custom")<0)
+        return;
+      var label=sel.closest("label")||sel;
+      var holder=label.parentElement;
+      if(!holder||holder.querySelector(
+        ':scope > .vt-df-wrap')) return;
+      var group=register({
+        type:"select",attr:"select:"+(sel.getAttribute(
+          "data-vt479-filter")||sel.id||"period"),
+        selectEl:sel,
+        scopeEl:sel.closest(".panel,.screen,section")||holder,
+        value:sel.value,
+        label:sel.options[sel.selectedIndex]
+          ?sel.options[sel.selectedIndex].text:"Hôm nay",
+        values:vals,compare:false
+      });
+      label.classList.add("vt-df-hidden");
+      var di=findDateInputs(group.scopeEl);
+      [di.from,di.to].forEach(function(inp){
+        if(inp){
+          var lb=inp.closest("label");
+          (lb||inp).classList.add("vt-df-hidden");
+        }});
+      mount(group,label);
+    });
+  }
+  function enhanceMarketing(){
+    var from=document.getElementById("mkt483From");
+    var to=document.getElementById("mkt483To");
+    if(!from||!to) return;
+    var bar=from.closest(".mkt483-bar");
+    if(!bar||bar.querySelector(".vt-df-wrap")) return;
+    var group=register({
+      type:"pair",attr:"mkt483",scopeEl:bar,
+      value:"custom",label:rangeLabel(from.value,to.value),
+      values:["custom"],compare:true
+    });
+    [from,to].forEach(function(inp){
+      var lb=inp.closest("label");
+      (lb||inp).classList.add("vt-df-hidden");
+    });
+    mount(group,bar.firstChild);
+  }
+  function enhance(){
+    try{enhanceChips();enhanceSelects();enhanceMarketing();}
+    catch(e){}
+  }
+  var scheduled=false;
+  function schedule(){
+    if(scheduled) return;
+    scheduled=true;
+    var run=function(){scheduled=false;enhance();};
+    if(window.requestAnimationFrame)
+      window.requestAnimationFrame(run);
+    else setTimeout(run,0);
+  }
+
+  /* ---------- lịch chọn kỳ ---------- */
+  var pop=null,openGroup=null,selFrom="",selTo="",
+      viewY=0,viewM=0,pickStep=0;
+  function monthHTML(y,m){
+    var first=new Date(Date.UTC(y,m,1));
+    var startOff=(first.getUTCDay()+6)%7;
+    var days=new Date(Date.UTC(y,m+1,0)).getUTCDate();
+    var today=todayKey();
+    var h='<div class="vt-df-month"><div class="vt-df-mtitle">'
+      +"Th "+pad(m+1)+" "+y+'</div><div class="vt-df-grid">'
+      +["T2","T3","T4","T5","T6","T7","CN"].map(function(x){
+        return '<span class="vt-df-dow">'+x+"</span>";}).join("");
+    for(var i=0;i<startOff;i++)
+      h+='<span class="vt-df-day vt-df-empty"></span>';
+    for(var d=1;d<=days;d++){
+      var k=y+"-"+pad(m+1)+"-"+pad(d);
+      var cls="vt-df-day"
+        +(k===today?" vt-df-today":"")
+        +(selFrom&&selTo&&k>selFrom&&k<selTo?" vt-df-in":"")
+        +(k===selFrom||k===selTo?" vt-df-sel":"");
+      h+='<button type="button" class="'+cls
+        +'" data-vt-df-day="'+k+'">'+d+"</button>";
+    }
+    return h+"</div></div>";
+  }
+  function supported(group,presetKey){
+    if(group.type==="pair") return true;
+    if(group.values.indexOf("custom")>=0) return true;
+    var v=presetKey==="7d"
+      ?(group.values.indexOf("7d")>=0?"7d"
+        :group.values.indexOf("days7")>=0?"days7":"week")
+      :presetKey;
+    return group.values.indexOf(v)>=0;
+  }
+  function renderPop(){
+    if(!pop||!openGroup) return;
+    var next=new Date(Date.UTC(viewY,viewM+1,1));
+    pop.innerHTML=
+      '<div class="vt-df-presets">'
+      +PRESETS.map(function(p){
+        var r=presetRange(p[0]);
+        var on=r[0]===selFrom&&r[1]===selTo;
+        var dis=supported(openGroup,p[0])?"":" disabled"
+          +' title="Màn này chưa hỗ trợ kỳ này"';
+        return '<button type="button" class="vt-df-preset'
+          +(on?" on":"")+'" data-vt-df-preset="'+p[0]+'"'
+          +dis+">"+p[1]+"</button>";
+      }).join("")
+      +'</div><div class="vt-df-main">'
+      +'<div class="vt-df-inputs">'
+      +'<input class="vt-df-input" data-vt-df-from '
+      +'value="'+dmy(selFrom)+'" inputmode="numeric" '
+      +'aria-label="Từ ngày">'
+      +'<span class="vt-df-arrow">→</span>'
+      +'<input class="vt-df-input" data-vt-df-to '
+      +'value="'+dmy(selTo)+'" inputmode="numeric" '
+      +'aria-label="Đến ngày">'
+      +'<button type="button" class="vt-df-clear" '
+      +'data-vt-df-clear aria-label="Xóa chọn">×</button></div>'
+      +'<div class="vt-df-nav">'
+      +'<button type="button" data-vt-df-nav="-1" '
+      +'aria-label="Tháng trước">‹‹</button>'
+      +'<button type="button" data-vt-df-nav="1" '
+      +'aria-label="Tháng sau">››</button></div>'
+      +'<div class="vt-df-months">'
+      +monthHTML(viewY,viewM)
+      +monthHTML(next.getUTCFullYear(),next.getUTCMonth())
+      +'</div><div class="vt-df-foot">'
+      +'<button type="button" class="vt-df-default" '
+      +'data-vt-df-default>Mặc định ▾</button>'
+      +'<span class="vt-df-foot-btns">'
+      +'<button type="button" class="btn gray sm" '
+      +'data-vt-df-close>Đóng</button>'
+      +'<button type="button" class="btn primary sm" '
+      +'data-vt-df-apply>Áp dụng</button>'
+      +"</span></div></div>";
+  }
+  function openPop(group,anchor){
+    closePop();
+    openGroup=group;
+    var r=currentRange(group)||presetRange("today");
+    selFrom=r[0];selTo=r[1];pickStep=0;
+    var d=parseKey(selFrom)||parseKey(todayKey());
+    viewY=d.getUTCFullYear();viewM=d.getUTCMonth();
+    pop=document.createElement("div");
+    pop.className="vt-df-pop";
+    pop.setAttribute("role","dialog");
+    pop.setAttribute("aria-label","Chọn kỳ lọc");
+    document.body.appendChild(pop);
+    renderPop();
+    var rect=anchor.getBoundingClientRect();
+    var w=pop.offsetWidth,h=pop.offsetHeight;
+    var left=Math.min(rect.left,
+      window.innerWidth-w-12);
+    var top=rect.bottom+6;
+    if(top+h>window.innerHeight-8)
+      top=Math.max(8,rect.top-h-6);
+    pop.style.left=Math.max(8,left)+"px";
+    pop.style.top=top+"px";
+  }
+  function closePop(){
+    if(pop) pop.remove();
+    pop=null;openGroup=null;
+  }
+  function setInput(inp,value){
+    if(!inp) return;
+    inp.value=value;
+    inp.dispatchEvent(new Event("input",{bubbles:true}));
+    inp.dispatchEvent(new Event("change",{bubbles:true}));
+  }
+  function applyCustom(group,from,to,attempt){
+    attempt=attempt||0;
+    var scope=group.scopeEl&&document.contains(group.scopeEl)
+      ?group.scopeEl:document.getElementById("content");
+    var di=findDateInputs(scope);
+    if(group.type==="pair"){
+      setInput(document.getElementById("mkt483From"),from);
+      setTimeout(function(){
+        setInput(document.getElementById("mkt483To"),to);
+        schedule();
+      },60);
+      return;
+    }
+    if(di.from&&di.to){
+      setInput(di.from,from);
+      setTimeout(function(){
+        var di2=findDateInputs(
+          group.scopeEl&&document.contains(group.scopeEl)
+            ?group.scopeEl:document.getElementById("content"));
+        setInput(di2.to||di.to,to);
+        schedule();
+      },60);
+    }else if(attempt<10){
+      setTimeout(function(){
+        applyCustom(group,from,to,attempt+1);},80);
+    }
+  }
+  function applyGroup(group,presetKey,from,to){
+    if(group.type==="pair"){
+      applyCustom(group,from,to);return;
+    }
+    var direct=null;
+    if(presetKey==="today"||presetKey==="yesterday"
+      ||presetKey==="monthToDate")
+      direct=presetKey==="monthToDate"?"month":presetKey;
+    else if(presetKey==="7d")
+      direct=group.values.indexOf("7d")>=0?"7d"
+        :group.values.indexOf("days7")>=0?"days7":"week";
+    if(direct&&group.values.indexOf(direct)<0) direct=null;
+    if(group.type==="select"){
+      var sel=group.selectEl;
+      if(!sel||!document.contains(sel))
+        sel=document.querySelector(
+          'select[data-vt479-filter="period"]');
+      if(!sel) return;
+      sel.value=direct||"custom";
+      sel.dispatchEvent(new Event("change",{bubbles:true}));
+      if(!direct)
+        setTimeout(function(){
+          applyCustom(group,from,to);},80);
+      return;
+    }
+    var target=direct||"custom";
+    var chip=null;
+    var content=document.getElementById("content");
+    if(content){
+      var sel2=group.attr==="data-act"
+        ?'[data-act="data-period"][data-arg="'+target+'"]'
+        :"["+group.attr+'="'+target+'"]';
+      chip=content.querySelector(sel2);
+    }
+    if(chip) chip.click();
+    if(!direct)
+      setTimeout(function(){
+        applyCustom(group,from,to);},80);
+  }
+  document.addEventListener("click",function(e){
+    var openBtn=e.target.closest
+      &&e.target.closest("[data-vt-df-open]");
+    if(openBtn){
+      var g=registry[openBtn.getAttribute("data-vt-df-open")];
+      if(g){e.preventDefault();openPop(g,openBtn);}
+      return;
+    }
+    if(!pop) return;
+    if(!e.target.closest(".vt-df-pop")){closePop();return;}
+    var preset=e.target.closest("[data-vt-df-preset]");
+    if(preset&&!preset.disabled){
+      var r=presetRange(
+        preset.getAttribute("data-vt-df-preset"));
+      selFrom=r[0];selTo=r[1];pickStep=0;
+      var d=parseKey(selFrom);
+      viewY=d.getUTCFullYear();viewM=d.getUTCMonth();
+      renderPop();return;
+    }
+    var day=e.target.closest("[data-vt-df-day]");
+    if(day){
+      var k=day.getAttribute("data-vt-df-day");
+      if(pickStep===0){selFrom=k;selTo=k;pickStep=1;}
+      else{
+        if(k<selFrom){selTo=selFrom;selFrom=k;}
+        else selTo=k;
+        pickStep=0;
+      }
+      renderPop();return;
+    }
+    var nav=e.target.closest("[data-vt-df-nav]");
+    if(nav){
+      var nd=new Date(Date.UTC(viewY,
+        viewM+ +nav.getAttribute("data-vt-df-nav"),1));
+      viewY=nd.getUTCFullYear();viewM=nd.getUTCMonth();
+      renderPop();return;
+    }
+    if(e.target.closest("[data-vt-df-clear]")){
+      selFrom="";selTo="";pickStep=0;renderPop();return;
+    }
+    if(e.target.closest("[data-vt-df-default]")){
+      var dv=openGroup.defaultValue||"today";
+      var dr=dv==="all"?presetRange("today")
+        :presetRange(mapValue(dv)==="custom"
+          ?"today":mapValue(dv));
+      selFrom=dr[0];selTo=dr[1];
+      var dd=parseKey(selFrom);
+      viewY=dd.getUTCFullYear();viewM=dd.getUTCMonth();
+      renderPop();return;
+    }
+    if(e.target.closest("[data-vt-df-close]")){
+      closePop();return;
+    }
+    if(e.target.closest("[data-vt-df-apply]")){
+      var fromIn=pop.querySelector("[data-vt-df-from]");
+      var toIn=pop.querySelector("[data-vt-df-to]");
+      var f=parseDmy(fromIn.value)||selFrom;
+      var t=parseDmy(toIn.value)||selTo;
+      if(!f||!t) return;
+      if(f>t){var tmp=f;f=t;t=tmp;}
+      var presetKey=null;
+      PRESETS.forEach(function(p){
+        var r2=presetRange(p[0]);
+        if(r2[0]===f&&r2[1]===t) presetKey=p[0];
+      });
+      var group=openGroup;
+      closePop();
+      applyGroup(group,presetKey,f,t);
+      setTimeout(schedule,120);
+      setTimeout(schedule,400);
+    }
+  },true);
+  document.addEventListener("keydown",function(e){
+    if(e.key==="Escape"&&pop) closePop();
+  });
+  window.addEventListener("resize",function(){
+    if(pop) closePop();
+  });
+
+  var content=document.getElementById("content");
+  if(content&&window.MutationObserver){
+    new MutationObserver(schedule).observe(content,{
+      childList:true,subtree:true});
+  }
+  document.addEventListener("click",function(){
+    setTimeout(schedule,0);
+    setTimeout(schedule,150);
+  },true);
+  schedule();
+})();
