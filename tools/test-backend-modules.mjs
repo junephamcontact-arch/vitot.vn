@@ -523,6 +523,7 @@ ok('Gương RAM phiếu cân hôm nay + còn mở, gộp phiếu bẩn', () => {
   assert.equal(legacy.includes('client_op_id'), true);
   assert.equal(legacy.includes('weigh_requests_client_op_uidx'), true);
   assert.equal(kho.includes("dbTxDept('kho'"), true);
+  assert.equal(/khoApiWeighPostHandler\(deps, ctx\) \{[\s\S]*?const \{[^}]*\bdbTxDept\b[^}]*\} = deps;/.test(kho), true);
   assert.equal(kho.includes('ON CONFLICT (sale_id, client_op_id)'), true);
   assert.equal(kho.includes('khoSlipIncremental(KHO_TABS[type], rows)'), true);
   assert.equal(ui.includes('clientOpId:submitOpId'), true);

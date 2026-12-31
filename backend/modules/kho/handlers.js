@@ -2000,7 +2000,7 @@ async function khoApiWeighGetHandler(deps, ctx) {
 
 async function khoApiWeighPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { KHO_DEFAULT_WAREHOUSE, WEIGH_NOTE_MAX, audit, computeLedger, dbConfigured, dbEnsureWeighSchema, dbQuery, dispProdName, needAct, normProdName, nowText, productLabel, readBody, refreshKho, send, slipCode, state, weighCleanNote, weighEvent, weighNotify, weighSampleCandidate, weighSampleCodeOf, weighStaffNames } = deps;
+  const { KHO_DEFAULT_WAREHOUSE, WEIGH_NOTE_MAX, audit, computeLedger, dbConfigured, dbEnsureWeighSchema, dbQuery, dbTxDept, dispProdName, needAct, normProdName, nowText, productLabel, readBody, refreshKho, send, slipCode, state, weighCleanNote, weighEvent, weighNotify, weighSampleCandidate, weighSampleCodeOf, weighStaffNames } = deps;
 
     if (!needAct(req, res, 'weigh')) return;
     if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale mới tạo phiếu yêu cầu cân.' });
