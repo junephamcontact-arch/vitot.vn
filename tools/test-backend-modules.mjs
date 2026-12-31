@@ -480,6 +480,12 @@ ok('Chương trình Sale phản hồi tức thì, ảnh thật, không tải l�
   assert.equal(table.includes('promoThumbHTML(p)'), true);
   assert.equal(table.includes('&size=thumb'), true);
   assert.equal(table.includes('loading="lazy"'), true);
+  assert.equal(table.includes('button type="button" class="promo-thumb has-img promo-thumb-view"'), true);
+  assert.equal(table.includes('data-vt-photo-kind="sale-promo"'), true);
+  assert.equal(table.includes('Bấm để xem ảnh phóng to'), true);
+  const viewer = fs.readFileSync('src/app/data/0400-drive-anh-app-xem-anh-gon.js', 'utf8');
+  assert.equal(viewer.includes('contentTop'), true);
+  assert.equal(viewer.includes('size=view'), true);
   assert.equal((mkt.match(/clearCache\(\);/g) || []).length >= 6, true);
   assert.equal(mkt.includes('await attNotify'), false);
   assert.equal((legacy.match(/__set_salePromosCache39/g) || []).length >= 5, true);

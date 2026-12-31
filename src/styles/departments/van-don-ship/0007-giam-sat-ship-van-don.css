@@ -144,4 +144,8 @@ html[data-theme="dark"] .dt-table tr.dt-top .dt-rank-no{color:#0c120d}
 
 .promo-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .promo-thumb.has-img span,.promo-thumb.has-img b{display:none}
+button.promo-thumb-view{border:0;font:inherit;cursor:zoom-in;-webkit-tap-highlight-color:transparent}
+button.promo-thumb-view:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+button.promo-thumb-view img{transition:transform .16s ease}
+button.promo-thumb-view:hover img{transform:scale(1.03)}
 @media(max-width:760px){.promo-thumb{width:112px;height:72px}}

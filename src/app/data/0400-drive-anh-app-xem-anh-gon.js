@@ -255,9 +255,16 @@
   /* ---------- Khung xem ảnh gọn ---------- */
   function closeViewer(){
     var el=document.getElementById("vtPhotoViewer");
+    var saved=viewerState&&viewerState.scroll;
     if(el)el.remove();
     document.body.classList.remove("vt-photo-open");
     viewerState=null;
+    if(saved){
+      var content=document.getElementById("content");
+      if(content){content.scrollTop=saved.contentTop;
+        content.scrollLeft=saved.contentLeft;}
+      window.scrollTo(saved.x,saved.y);
+    }
     if(lastFocus&&lastFocus.focus)lastFocus.focus({preventScroll:true});
   }
   window.vitotClosePhotoViewer=closeViewer;
@@ -266,7 +273,11 @@
     lastFocus=document.activeElement;
     document.querySelectorAll('.toast').forEach(function(t){t.remove();});
     closeViewer();
-    viewerState={items:items,index:Math.max(0,Math.min(items.length-1,Number(startIndex)||0)),title:title||"Xem ảnh",sub:sub||""};
+    var contentEl=document.getElementById("content");
+    viewerState={items:items,index:Math.max(0,Math.min(items.length-1,Number(startIndex)||0)),title:title||"Xem ảnh",sub:sub||"",
+      scroll:{x:window.scrollX||0,y:window.scrollY||0,
+        contentTop:contentEl?contentEl.scrollTop:0,
+        contentLeft:contentEl?contentEl.scrollLeft:0}};
     var wrap=document.createElement("div");
     wrap.id="vtPhotoViewer";wrap.className="vt-photo-viewer";
     wrap.setAttribute("role","dialog");wrap.setAttribute("aria-modal","true");

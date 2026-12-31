@@ -438,26 +438,36 @@ CUSTOM.penalty = function(){
   return h;
 };
 function promoThumbHTML(p){
-  var src="";
-  if(p.photoFileId)src="/api/legacy/photo-file?kind=sale-promo&fileId="
-    +encodeURIComponent(p.photoFileId)+"&size=thumb";
-  else if(p.photoUrl){
+  var src="",fileId=p.photoFileId||"";
+  if(!fileId&&p.photoUrl){
     var m=String(p.photoUrl).match(/\/d\/([\w-]{4,200})/)
       ||String(p.photoUrl).match(/[?&]id=([\w-]{4,200})/);
-    src=(m&&/drive\.google\.com|docs\.google\.com/.test(p.photoUrl))
-      ?"/api/legacy/photo-file?kind=sale-promo&fileId="
-        +encodeURIComponent(m[1])+"&size=thumb"
-      :String(p.photoUrl);
+    if(m&&/drive\.google\.com|docs\.google\.com/.test(p.photoUrl))
+      fileId=m[1];
   }
+  if(fileId)src="/api/legacy/photo-file?kind=sale-promo&fileId="
+    +encodeURIComponent(fileId)+"&size=thumb";
+  else if(p.photoUrl)src=String(p.photoUrl);
   var fallback='<span>VITOT FOOD</span><b>'+esc(fmtMoney(p.salePrice))
     +' <s>'+esc(fmtMoney(p.price))+'</s></b>';
   if(!src)return '<div class="promo-thumb" role="img" aria-label="'
     +esc("Chưa có ảnh · "+p.name)+'">'+fallback+'</div>';
-  return '<div class="promo-thumb has-img"><img src="'+esc(src)
+  /* Ảnh cột Ảnh là nút thật: bấm/chạm/Enter mở viewer dùng chung
+     ở bản size=view (rõ nét), đóng X/nền/Esc, giữ vị trí danh sách.
+     Nút Tải ảnh/Sao chép/Chia sẻ ở cột Thao tác giữ nguyên. */
+  return '<button type="button" class="promo-thumb has-img promo-thumb-view" '
+    +'data-vt-photo data-vt-photo-kind="sale-promo" '
+    +'data-vt-photo-file="'+esc(fileId)+'" '
+    +'data-vt-photo-src="'+esc(fileId?"":src)+'" '
+    +'data-vt-photo-url="'+esc(p.photoUrl||"")+'" '
+    +'data-vt-photo-title="'+esc("Ảnh chương trình "+p.name)+'" '
+    +'data-vt-photo-sub="'+esc((p.by||"")+" đăng · "+(p.status||""))+'" '
+    +'aria-label="'+esc("Xem ảnh chương trình "+p.name)+'" '
+    +'title="Bấm để xem ảnh phóng to"><img src="'+esc(src)
     +'" alt="'+esc("Ảnh chương trình "+p.name)
     +'" loading="lazy" decoding="async" '
     +'onerror="this.parentNode.classList.remove(\'has-img\');this.remove()">'
-    +fallback+'</div>';
+    +fallback+'</button>';
 }
 function promoTable(manage){
   var rows=state.promos.map(function(p,i){
