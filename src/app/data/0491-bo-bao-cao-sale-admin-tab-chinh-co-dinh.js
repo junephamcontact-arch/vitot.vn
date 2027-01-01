@@ -14,16 +14,13 @@
      trong .main, nên render/chuyển tab/cuộn không đẩy xuống.
    Chỉ giao diện/điều hướng hiển thị, không đổi backend,
    dữ liệu, quyền hay luồng vận hành Ship/Vận đơn/Thu ngân.
-   v6.010127.60 (June 20:23 01/01/2027): Chương trình Sale
-   mất nút, thanh cố định một lúc sau mới hiện. Gốc: thanh
-   được rút khỏi #content vào slot, đệm DOM màn hình chỉ giữ
-   nội dung; quay lại màn mà HTML giống hệt thì lõi bỏ qua
-   vẽ lại nên thanh không được sinh lại, phải chờ dữ liệu về
-   render mới hiện. Sửa gốc: registry khung thanh theo
-   dept:screen, gắn đồng bộ ngay khi chuyển màn/trước render
-   (khung giao diện hiện ngay, dữ liệu thay vào nội dung
-   sau), khôi phục thanh khi lõi bỏ qua vẽ HTML giống hệt;
-   chỉ gỡ khi render tươi thật sự không còn thanh. */
+   v6.010127.67 Đợt 3 App Shell (June duyệt 21:28
+   01/01/2027): bỏ registry DOM/preMount trùng 0495/0496.
+   Khung thanh do App Shell registry gắn đồng bộ trước dữ
+   liệu; lớp này chỉ nhận thanh thật (số lượng/nút/tìm kiếm/
+   lịch) của renderer vào slot cố định và chống trùng cụm
+   phải. Chống nháy 0437/0440/0472 nằm trong, chỉ hoãn/gộp
+   nội dung #content, không hoãn khung App Shell. */
 (function(){
   if(window.__vtMainTabBar491)return;
   window.__vtMainTabBar491=true;
@@ -55,14 +52,6 @@
     go=function(screen){
       if(screen==="bao-cao-sale"&&adminLike())
         screen="tong-quan-sale";
-      /* Khung thanh của màn đích gắn đồng bộ ngay khi bấm,
-         trước khi nội dung/dữ liệu vẽ: không chờ render muộn. */
-      var target=screen;
-      if(adminLike()&&(target==="chuong-trinh"
-          ||target==="sale:chuong-trinh"))
-        target="chuong-trinh-sale";
-      if(typeof state!=="undefined")
-        preMountBar(String(state.dept||"")+":"+String(target||""));
       return origGo(screen);
     };
     window.go=go;
@@ -163,44 +152,10 @@
     }
     return slot;
   }
-  /* Registry khung thanh theo màn: thanh đã rút khỏi
-     #content vào slot nên đệm DOM màn hình không giữ nó;
-     giữ nút DOM thanh theo dept:screen để gắn lại đồng bộ
-     ngay khi quay lại màn, không chờ dữ liệu/render muộn.
-     Handler đều ủy quyền data-act nên nút giữ nguyên chức
-     năng; ô tìm kiếm giữ chữ đang gõ, tab giữ trạng thái. */
-  var barRegistry={},barRegistryOrder=[];
-  var barDiag={preMounts:0,remounts:0,remembered:0};
-  window.__vtFixedTabBarDiag=barDiag;
-  function rememberBar(key,bar){
-    if(!key||!bar)return;
-    Object.keys(barRegistry).forEach(function(k){
-      if(k!==key&&barRegistry[k]===bar)delete barRegistry[k];
-    });
-    barRegistry[key]=bar;
-    barRegistryOrder=barRegistryOrder.filter(function(k){
-      return k!==key;});
-    barRegistryOrder.push(key);
-    while(barRegistryOrder.length>24){
-      delete barRegistry[barRegistryOrder.shift()];
-    }
-    barDiag.remembered=Object.keys(barRegistry).length;
-  }
-  function forgetBar(key){
-    if(!key)return;
-    delete barRegistry[key];
-    barRegistryOrder=barRegistryOrder.filter(function(k){
-      return k!==key;});
-    barDiag.remembered=Object.keys(barRegistry).length;
-  }
-  function clearSlot(purgeRegistry){
+  function clearSlot(){
     var slot=slotEl(false);
-    if(slot)slot.remove();
+    if(slot)slot.replaceChildren();
     document.body.classList.remove("vt-has-fixed-tabbar");
-    if(purgeRegistry){
-      barRegistry={};barRegistryOrder=[];
-      barDiag.remembered=0;
-    }
   }
   function screenKey(){
     return typeof state!=="undefined"
@@ -214,23 +169,7 @@
     }
     var key=keyOverride||screenKey();
     slot.dataset.vtTabKey=key;
-    rememberBar(key,bar);
     document.body.classList.add("vt-has-fixed-tabbar");
-  }
-  /* Gắn khung thanh đã biết của màn đích ngay lập tức, trước
-     render nội dung: thanh là khung giao diện cố định, dữ
-     liệu chỉ thay vào phần nội dung bên dưới sau. */
-  function preMountBar(key){
-    if(!key||!document.body.classList.contains("authed"))return;
-    var dept=key.split(":")[0];
-    if(["ship","vandon","thungan"].indexOf(dept)>=0)return;
-    var cached=barRegistry[key];
-    if(!cached)return;
-    var slot=slotEl(false);
-    var mounted=slot&&slot.querySelector(".vt-fixed-tabbar");
-    if(mounted===cached&&slot.dataset.vtTabKey===key)return;
-    mountBar(cached,key);
-    barDiag.preMounts++;
   }
   function decorate(bar){
     bar.classList.add("vt-fixed-tabbar");
@@ -347,7 +286,7 @@
     var content=document.getElementById("content");
     if(!content)return;
     if(!document.body.classList.contains("authed")){
-      clearSlot(true);return;
+      clearSlot();return;
     }
     if(adminLike()){
       document.querySelectorAll(
@@ -389,48 +328,32 @@
       return af-bf;
     });
     if(!bars.length){
-      /* Delta/lịch chèn muộn khi thanh đã ở slot: vẫn dời
-         ngày/lịch vào cạnh phải thanh cố định. Chỉ lượt render
-         màn mới không có thanh mới gỡ slot cũ. */
+      /* App Shell đã gắn khung registry đồng bộ trước render.
+         Thanh thật chưa sinh (dữ liệu chưa về) thì giữ khung;
+         nút/lịch/tìm kiếm thật chèn muộn được nhận vào ô phải.
+         Màn bar:null đã được 0495 gỡ khung trước render. */
       var slot=slotEl(false);
       var mounted=slot&&slot.querySelector(".vt-fixed-tabbar");
       var key=screenKey();
-      var cachedBar=barRegistry[key];
-      if(mounted&&(!fromRender||slot.dataset.vtTabKey===key)){
+      if(mounted&&slot.dataset.vtTabKey===key){
         moveHeadActions(content,mounted);
         moveDateControls(content,mounted);
-        var lateSearch=topSearch(content);
-        mountSearch(mounted,lateSearch);
+        mountSearch(mounted,topSearch(content));
         dedupeRightCluster(mounted);
-      }else if(cachedBar&&(window.__vtLastRenderSkipped
-          ||!fromRender)){
-        /* Lõi bỏ qua vẽ vì HTML giống hệt (quay lại màn từ
-           đệm DOM): nội dung đã hiện nhưng thanh không được
-           sinh lại. Gắn lại khung thanh từ registry ngay
-           trong cùng lượt render, không chờ dữ liệu về. */
-        mountBar(cachedBar,key);
-        barDiag.remounts++;
-        moveHeadActions(content,cachedBar);
-        moveDateControls(content,cachedBar);
-        mountSearch(cachedBar,topSearch(content));
-        dedupeRightCluster(cachedBar);
       }else if(headActions(content).length||topSearch(content)
         ||content.querySelector(".vt-df-wrap,.mkt483-bar")){
-        /* Màn chỉ có nút chức năng/ngày/tìm kiếm: vẫn một
-           thanh cố định cùng hàng, nội dung đổi bên dưới. */
         var created=makeActionBar();
         moveHeadActions(content,created);
         moveDateControls(content,created);
-        var search=topSearch(content);
-        mountSearch(created,search);
+        mountSearch(created,topSearch(content));
         dedupeRightCluster(created);
         mountBar(created);
-      }else if(fromRender){
-        /* Render tươi thật sự không còn thanh (đổi quyền/
-           màn không tab): gỡ registry để không hồi sinh nút
-           cũ. Lượt bỏ qua vẽ HTML giống hệt đã xử lí ở trên. */
-        if(!window.__vtLastRenderSkipped)forgetBar(key);
+      }else if(fromRender&&slot
+          &&slot.dataset.vtTabKey!==key){
+        /* Thanh còn sót của màn trước, màn đích không khai báo
+           khung: gỡ để không hiện nút sai màn/quyền. */
         clearSlot();
+        slot.dataset.vtTabKey=key;
       }
       return;
     }
@@ -448,16 +371,8 @@
   }
   if(typeof renderScreen==="function"){
     var origRender=renderScreen;
-    var lastRenderKey="";
     renderScreen=function(opts){
-      /* Chuyển màn bằng mọi đường (menu/tab/drawer/state
-         trực tiếp): khung thanh màn đích hiện đồng bộ trước
-         khi nội dung vẽ, kể cả khi render nội dung bị gộp/
-         hoãn ở lớp trong hoặc dữ liệu chưa về. */
-      var key=screenKey();
-      if(key&&key!==lastRenderKey)preMountBar(key);
       var out=origRender(opts);
-      lastRenderKey=screenKey();
       try{normalize(true);}catch(err){}
       return out;
     };
@@ -479,9 +394,16 @@
   }
   var contentEl=document.getElementById("content");
   if(contentEl&&window.MutationObserver){
+    var LATE_SEL=BAR_SEL+",.page-head .row-actions,"
+      +".list-search,.vt-df-wrap,.mkt483-bar";
     new MutationObserver(function(muts){
       for(var i=0;i<muts.length;i++){
-        if(muts[i].addedNodes.length){queue();return;}
+        var nodes=muts[i].addedNodes;
+        for(var j=0;j<nodes.length;j++){
+          var n=nodes[j];
+          if(n.nodeType===1&&(n.matches(LATE_SEL)
+              ||n.querySelector(LATE_SEL))){queue();return;}
+        }
       }
     }).observe(contentEl,{childList:true,subtree:true});
   }

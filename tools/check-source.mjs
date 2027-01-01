@@ -194,7 +194,7 @@ const slip408=fs.readFileSync(path.join(root,'src/app/data/0408-phieu-gon-loa-tu
 if(!slip408.includes('.vt-fixed-tabbar-slot [data-vt-slip-search]')){
   console.error('Lớp 0408 thiếu kiểm slot chống trùng ô tìm');errors++;
 }
-for(const needle of ['function mountSearch','mountSearch(mounted,lateSearch)','mountSearch(bars[0],straySearch)']){
+for(const needle of ['function mountSearch','mountSearch(mounted,topSearch(content))','mountSearch(bars[0],straySearch)']){
   if(!tab491.includes(needle)){console.error('Lớp 0491 chống trùng ô tìm thiếu',needle);errors++;}
 }
 // v6.010127.56: Kho PC/Mobile responsive; Mobile Nhập hàng
@@ -237,11 +237,13 @@ const shape111=fs.readFileSync(path.join(root,'src/styles/layout/0111-shape-bang
 for(const needle of ['.vt494-shape','.vt494-table-wrap','body.vt494-on .scrim.on','align-items:center!important','pointer-events:none!important','top:calc(106px','body.vt-has-fixed-tabbar .vt-skel493-bar']){
   if(!shape111.includes(needle)){console.error('CSS 0111 shape/bảng/toast thiếu',needle);errors++;}
 }
-// v6.010127.60: khung thanh gắn đồng bộ khi chuyển màn từ
-// registry dept:screen; quay lại màn HTML giống hệt (lõi bỏ
-// qua vẽ) không mất nút Chương trình Sale/thanh cố định.
-for(const needle of ['barRegistry','preMountBar','__vtLastRenderSkipped','barDiag.remounts','forgetBar(key)','clearSlot(true)']){
-  if(!tab491.includes(needle)){console.error('Lớp 0491 registry thanh đồng bộ thiếu',needle);errors++;}
+// v6.010127.67 Đợt 3: bỏ registry DOM/preMount trùng App Shell
+// 0495/0496; 0491 chỉ nhận thanh thật vào slot + chống trùng.
+for(const bad of ['barRegistry','preMountBar(','rememberBar','forgetBar']){
+  if(tab491.includes(bad)){console.error('Lớp 0491 còn cơ chế cũ Đợt 3',bad);errors++;}
+}
+for(const needle of ['LATE_SEL','n.matches(LATE_SEL)','slot.dataset.vtTabKey===key']){
+  if(!tab491.includes(needle)){console.error('Lớp 0491 Đợt 3 thiếu',needle);errors++;}
 }
 const shell495=fs.readFileSync(path.join(root,'src/app/data/0495-app-shell-registry-kho-sale.js'),'utf8');
 for(const needle of ['__vtAppShellRegistry','kho:nhap-hang','sale:chuong-trinh-sale','mountShell','LOCKED={ship:1,vandon:1,thungan:1}']){
