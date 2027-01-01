@@ -179,5 +179,14 @@ for(const needle of ['--vt-ctl-h:30px','--vt-btn-h:30px','--vt-chip-h:30px','--v
 for(const bad of ['--vt-btn-h:20px','--vt-chip-h:20px','--vt-search-h:20px','--vt-btn-h:36px','--vt-btn-h:40px','--vt-chip-h:32px','--vt-chip-h:36px','--vt-btn-radius:10px','height:20px!important']){
   if(btn107.includes(bad)){console.error('CSS ô/nút/tab còn chuẩn cũ:',bad);errors++;}
 }
+// v6.010127.54: thanh tab y hệt mẫu KPI — một hàng ngang,
+// tab trái, tìm kiếm/nút/lịch phải; chống tab căn giữa/xếp dọc
+// (.vt-weigh-filter column cũ) ở Tra cứu tồn/Phiếu cân/Kiểm kho.
+for(const needle of ['flex-direction:row!important','justify-content:flex-start!important','.vt-weigh-tools','.vt-weigh-search','width:260px!important','.list-search','width:280px!important']){
+  if(!btn107.includes(needle)){console.error('CSS thanh tab mẫu KPI thiếu',needle);errors++;}
+}
+for(const needle of ['vt-weigh-tools','topSearch','list-search']){
+  if(!tab491.includes(needle)){console.error('Lớp 0491 mẫu KPI thiếu',needle);errors++;}
+}
 if(errors){console.error('check-source: '+errors+' lỗi');process.exit(1);}
 console.log('check-source đạt:',files.length,'file, registry 13 bộ phận, kết nối thật trong Cài đặt demo');

@@ -40,3 +40,4 @@ Thanh tab được nhận diện: `.vt473-bar, .vt471-bar, .vt-weigh-filter, .vt
 5. `npm run build` + `npm run check` đạt trước deploy; mỗi deploy tăng version.
 
 - Cập nhật v6.010127.53 (June 18:19 01/01/2027): mọi màn chức năng chính một thanh tab cố định cùng hàng như mẫu KPI; chip lọc cấp màn (Hồ sơ nhân sự: chip bộ phận) + nút chức năng page-head (Thêm nhân sự/Thêm bộ phận...) + ngày/lịch nằm cùng thanh 30px bo 5px, tab/chip trái cuộn ngang, nút/ngày phải, nội dung thay đổi bên dưới, không lệch dòng PC/Mobile. Ship/Vận đơn/Thu ngân khóa giữ nguyên.
+- Cập nhật v6.010127.54 (June 18:32 01/01/2027): rà toàn app theo mẫu KPI — thanh tab một hàng ngang cố định, tab trái cuộn ngang, tìm kiếm/nút chức năng/lịch phải cùng hàng 30px bo 5px, nội dung gọn bên dưới. Sửa gốc Tra cứu tồn/Phiếu cân tab căn giữa xếp dọc (.vt-weigh-filter column cũ), Kiểm kho tìm kiếm cấp màn lên ô phải thanh cố định. Không đổi vận hành.

@@ -269,3 +269,66 @@ input[type="checkbox"],input[type="radio"]{
     justify-content:flex-end!important;
   }
 }
+
+/* ===== v6.010127.54 (June 18:32): đồng bộ y hệt mẫu KPI =====
+   Gốc lỗi Tra cứu tồn/Phiếu cân: .vt-weigh-filter cũ
+   flex-direction:column + align-items:center làm tab/tìm kiếm
+   xếp dọc căn giữa trong thanh cao. Chuẩn khóa: một hàng ngang,
+   tab trái cuộn ngang, tìm kiếm/nút/lịch phải, cao 30px. */
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar{
+  flex-direction:row!important;flex-wrap:nowrap!important;
+  justify-content:flex-start!important;align-items:center!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-fixed-tabs,
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>[role="tablist"]{
+  flex:1 1 auto!important;min-width:0!important;
+  display:flex!important;flex-direction:row!important;
+  flex-wrap:nowrap!important;justify-content:flex-start!important;
+  align-items:center!important;gap:4px!important;
+  overflow-x:auto!important;scrollbar-width:none!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-tabbar-right,
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-weigh-tools{
+  flex:none!important;margin-left:auto!important;
+  display:flex!important;flex-direction:row!important;
+  flex-wrap:nowrap!important;justify-content:flex-end!important;
+  align-items:center!important;gap:8px!important;
+  max-width:65%!important;overflow-x:auto!important;
+  scrollbar-width:none!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-weigh-search{
+  flex:none!important;width:260px!important;max-width:42vw!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .list-search{
+  flex:none!important;width:280px!important;max-width:42vw!important;
+  margin:0!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .list-search label{
+  width:100%!important;
+}
+/* Tab chọn của mọi loại thanh: nền trắng chữ xanh như mẫu KPI,
+   không còn tab xanh đặc lệch chuẩn (Chương trình Sale...). */
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+  :is(.vt-weigh-tab,.vt-promo-tab,.vt-k5-tab,.vt473-tab,.vt471-tab).on,
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+  :is(.vt-weigh-tab,.vt-promo-tab,.vt-k5-tab,.vt473-tab,.vt471-tab).active,
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+  :is(.vt-weigh-tab,.vt-promo-tab,.vt-k5-tab,.vt473-tab,.vt471-tab)[aria-selected="true"]{
+  background:#fff!important;color:#1F6B2E!important;
+  border-color:#CFE0D2!important;
+  box-shadow:0 1px 2px rgba(23,51,32,.08)!important;
+}
+@media(max-width:767px){
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-tabbar-right,
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-weigh-tools{
+    max-width:68%!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-weigh-search,
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .list-search{
+    width:150px!important;max-width:44vw!important;
+  }
+  /* Mobile tab không giãn đều/căn giữa, cuộn ngang từ trái. */
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-weigh-tab{
+    flex:none!important;justify-content:center!important;
+  }
+}
