@@ -109,14 +109,11 @@ const DEFAULT_IDS = {
      còn khoá saleKpi/saleReport ở đây (kể cả ENV): connIds / POST
      connections lặp theo DEFAULT_IDS nên 2 khoá này biến mất khỏi mọi
      đường; bản ghi conn_overrides cũ trong CAI_DAT được dọn ở loadAll. */
-  kho: '1xx0vdFCCHpUUbMs5cq-fZ2tSqHLMbq-nfz2h7oaUybk'         // QUẢN LÍ KHO HÀNG VITOT
-  /* .69 (June chốt lại 03/12 15:25): 2 chức năng đồng bộ POS ghi CHUNG
-     vào file Kho này (tab TỒN_KHO_POS + DON_DA_NHAN) như mọi module
-     Kho khác — KHÔNG còn file riêng "ĐỒNG BỘ POS VITOT" (đã xoá). */
+  kho: 'neon-kho' // 01/01/2027: mã định tuyến nội bộ Neon Kho, không phải Google Sheet
 };
 const ENV_IDS = {
   backup: process.env.BACKUP_SHEET_ID || '', ops: process.env.OPS_SHEET_ID || '',
-  hr: process.env.HR_SHEET_ID || '', kho: process.env.KHO_SHEET_ID || ''
+  hr: process.env.HR_SHEET_ID || ''
 };
 const OPS_TAB = 'SHIP_NHÀ';
 const OPS_HEADER = ['Thời gian', 'Mã đơn', 'Bước / Trạng thái', 'Người thao tác', 'Ship', 'COD', 'Trạng thái đơn', 'Ghi chú / Lý do'];
@@ -408,7 +405,10 @@ function warnIfTruncated(rows, sheetId, tab) {
 async function apiValuesGet(sheetId, tab, a1) {
   /* .84: đọc đích danh 1 vùng của FILE KHO ở chế độ pg → cắt từ dòng tab
      dựng lại phía Postgres (không chạm Google). */
-  if (sheetId === connIds().kho && khoPgActive()) return pgSliceRows(await pgTabRows(tab), a1);
+  if (sheetId === connIds().kho) {
+    if (!khoPgActive()) throw new Error('Neon Kho chưa cấu hình — Kho không dùng Google Sheet.');
+    return pgSliceRows(await pgTabRows(tab), a1);
+  }
   /* .90: đọc đích danh 1 vùng của FILE DATA SHIP ở chế độ pg → cắt từ
      dòng tab dựng lại phía Postgres. */
   /* v91: chỉ SHIP_NHÀ/DON_HANG dựng từ Neon Ship; tab sổ KC
@@ -446,6 +446,11 @@ async function apiValuesAppend(sheetId, tab, rows, raw) {
     noteSheetWrite(sheetId, tab);
     return { updatedRange: `'${SNAP_TAB}'!A${n}:O${n}`, updatedRows: 1 };
   }
+  if (sheetId === connIds().kho) {
+    if (!khoPgActive()) throw new Error('Neon Kho chưa cấu hình — Kho không dùng Google Sheet.');
+    await pgInsertTopRows(tab, rows); noteSheetWrite(sheetId, tab);
+    return { updatedRange: `'${tab}'!A2`, updatedRows: rows.length };
+  }
   if (!WRITABLE) throw new Error(READONLY_MSG);
   const j = await sheetsApi('POST', `/v4/spreadsheets/${sheetId}/values/${encRange(tab)}:append?valueInputOption=${raw ? 'RAW' : 'USER_ENTERED'}&insertDataOption=INSERT_ROWS`, { values: rows });
   noteSheetWrite(sheetId, tab); // .81: ghi thật thành công → vô hiệu hoá đệm đọc của nguồn tương ứng
@@ -455,8 +460,8 @@ async function apiValuesUpdate(sheetId, tab, a1, values, raw) {
   if (DRY_RUN) { logDryWrite('UPDATE', sheetId, tab, { range: a1, values }); return {}; }
   /* .84: ghi vào FILE KHO ở chế độ pg → định tuyến sang bảng Postgres
      (xem pgRouteValuesUpdate); không cần quyền ghi Google cho đường này. */
-  if (sheetId === connIds().kho && deptEnvConfigured('kho') && deptMigrated('kho') && khoSource() === 'pg') {
-    if (!khoPgActive()) throw new Error('Neon Kho đang chưa kết nối được — chưa ghi phiếu sang Sheet để tránh tách dữ liệu.');
+  if (sheetId === connIds().kho) {
+    if (!khoPgActive()) throw new Error('Neon Kho chưa cấu hình — Kho không dùng Google Sheet.');
     const routed = await pgRouteValuesUpdate(tab, a1, values); noteSheetWrite(sheetId, tab); return routed || {};
   }
   /* .90: cập nhật bản chụp đơn trong file DATA SHIP ở chế độ pg →
@@ -473,6 +478,7 @@ function startRowOf(updates, fallback) {
   return m ? Number(m[1]) : fallback;
 }
 function requireWritable() { if (!WRITABLE && !DRY_RUN) throw new Error(READONLY_MSG); }
+function requireKhoWritable() { if (!khoPgActive() && !DRY_RUN) throw new Error('Neon Kho chưa cấu hình — Kho không dùng Google Sheet.'); }
 /* .64 (June chốt 02/12 19:03): MỌI bản ghi MỚI chèn LÊN ĐẦU tab — dòng 2,
    ngay dưới hàng tiêu đề — thay vì nối xuống cuối: mở Sheet là thấy dữ
    liệu mới nhất ngay. Cơ chế: batchUpdate insertDimension chèn đủ số
@@ -504,9 +510,8 @@ function insertRowsTop(sheetId, tab, rows, raw, opts) {
      NGOẠI LỆ opts.forceSheet: BẢN GƯƠNG PHIẾU HỦY (.84 bổ sung theo chốt
      22:20 03/12) PHẢI ghi thật xuống Sheet kể cả khi module Kho đang ở
      chế độ pg — đó là mục đích tồn tại của bản gương. */
-  if (sheetId === connIds().kho && !(opts && opts.forceSheet)
-      && deptEnvConfigured('kho') && deptMigrated('kho') && khoSource() === 'pg') {
-    if (!khoPgActive()) return Promise.reject(new Error('Neon Kho đang chưa kết nối được — chưa ghi phiếu sang Sheet để tránh tách dữ liệu.'));
+  if (sheetId === connIds().kho) {
+    if (!khoPgActive()) return Promise.reject(new Error('Neon Kho chưa cấu hình — Kho không dùng Google Sheet.'));
     return pgInsertTopRows(tab, rows).then(() => { noteSheetWrite(sheetId, tab); return { updatedRows: rows.length }; });
   }
   /* .90: chèn-đầu vào tab SHIP_NHÀ của file DATA SHIP ở chế độ pg →
@@ -555,23 +560,12 @@ async function appendKhoRows(tab, rows) {
    1 lần; vẫn lỗi → trả về thông điệp lỗi để endpoint TỪ CHỐI ghi thay
    vì ghi trên nền dữ liệu thiếu. Đọc tốt → null (đi tiếp như cũ). */
 async function khoWriteGuardError() {
-  /* 01/01/2027: Neon Kho là nguồn chứng từ, POS là nguồn tồn.
-     Tab Sheet ĐỐI_SOÁT_ĐƠN đã bị xoá từ lâu không được chặn xác
-     nhận mua/xuất kho. Nếu Neon vừa nguội làm app rơi cầu tạm
-     Sheet lúc khởi động, probe lại đúng Neon Kho trước khi ghi;
-     hồi phục thì xoá lỗi Sheet cũ và nạp lại từ Neon. */
-  if (deptEnvConfigured('kho') && deptMigrated('kho') && khoSource() === 'pg') {
-    if (deptDown.kho.active) await db4Probe('kho', 2, true);
-    if (khoPgActive()) {
-      if (state.khoTablesError) { state.khoTablesError = ''; khoRawCache = null; khoGroupFp = {}; await loadKho(); }
-      return state.khoTablesError ? `Đang không đọc được Neon Kho (${String(state.khoTablesError).slice(0, 140)}) — chưa ghi phiếu để tránh lệch dữ liệu. Thử lại sau ít phút.` : null;
-    }
-    return 'Neon Kho đang chưa kết nối được — chưa ghi phiếu sang Sheet để tránh tách dữ liệu. Thử lại sau ít phút hoặc báo Admin.';
-  }
-  if (!state.khoTablesError) return null;
-  await loadKho();
-  if (!state.khoTablesError) { stampSheetCache('kho'); return null; }
-  return `Đang không đọc được Sheet Kho (${String(state.khoTablesError).slice(0, 140)}) — tạm dừng ghi phiếu để tránh tính tồn sai trên dữ liệu thiếu. Kiểm tra kết nối Sheet Kho rồi thử lại.`;
+  /* 01/01/2027 June chốt: Kho chỉ Neon + POS, không Sheet/fallback.
+     Neon nguội thì probe lại; chưa đọc được thì dừng ghi, không tách dữ liệu. */
+  if (!khoPgActive()) return 'Neon Kho chưa cấu hình — chưa ghi phiếu. Báo Admin kiểm tra kết nối Neon Kho.';
+  if (deptDown.kho.active) await db4Probe('kho', 2, true);
+  if (state.khoTablesError) { state.khoTablesError = ''; khoRawCache = null; khoGroupFp = {}; await loadKho(); }
+  return state.khoTablesError ? `Đang không đọc được Neon Kho (${String(state.khoTablesError).slice(0, 140)}) — chưa ghi phiếu để tránh lệch dữ liệu. Thử lại sau ít phút.` : null;
 }
 
 /* ================= .84 — POSTGRESQL CHO MODULE KHO =================
@@ -1068,8 +1062,8 @@ async function dbCheckConnection(dept) {
 }
 /* ---- Công tắc nguồn module Kho + khoá ghi (lưu ở CAI_DAT như mọi
    cấu hình app; chỉ Admin đổi qua các endpoint /api/settings/db-*). ---- */
-function khoSource() { return String(state.settings.data_source_kho || 'sheet').trim() === 'pg' ? 'pg' : 'sheet'; }
-function khoPgActive() { return deptEnvConfigured('kho') && !deptDown.kho.active && deptMigrated('kho') && khoSource() === 'pg'; }
+function khoSource() { return 'pg'; } /* 01/01/2027: Kho Neon-only, không còn công tắc Sheet */
+function khoPgActive() { return deptEnvConfigured('kho'); } /* Neon lỗi vẫn thử Neon, không rơi Sheet */
 function khoWriteLocked() { return getSettingJson('kho_write_lock', false) === true; }
 /* ---- .90 (Module 2 — ĐƠN HÀNG & SHIP): công tắc nguồn + khoá ghi
    riêng của module Ship, cùng khuôn module Kho: data_source_ship lưu ở
@@ -4261,7 +4255,7 @@ async function initSettingsSource() {
 }
 
 /* ---- NẠP NỀN: CAI_DAT → settings/sessions/account_devices (.89) ----
-   Xoá-nạp-lại trong 1 transaction như pgImportKho — chạy lại bao nhiêu
+   Xoá-nạp-lại trong 1 transaction như import cũ — chạy lại bao nhiêu
    lần cũng ra cùng kết quả. Chỉ ĐỌC Sheet, không ghi/sửa gì trên Sheet.
    Đối chiếu: số khoá hai phía + deep-equal TỪNG khoá (JSON đã parse,
    khoá đối tượng sắp xếp theo tên khoá — canonicalJson); phiên so trên
@@ -4292,7 +4286,7 @@ async function pgImportSettings() {
   /* Nguồn nạp LUÔN là Sheet thật: đường trực tiếp (không qua lớp settings
      đang hoạt động — nạp lúc nguồn 'pg' mà đọc Postgres thì thành
      Postgres → Postgres, mất ý nghĩa đối chiếu) + thử lại 1 lần khi đọc
-     lỗi thoáng qua như khuôn .85 của pgImportKho. */
+     lỗi thoáng qua như khuôn .85 của import cũ. */
   const readOnce = async () => { try { return WRITABLE ? await directSheetValuesGet(hrId, HR_TABS.settings) : (await publicCsvRows(hrId, HR_TABS.settings)); } catch { return null; } };
   let rows = await readOnce();
   if (rows === null) { await sleepMs(1500); rows = await readOnce(); }
@@ -4555,16 +4549,6 @@ async function pgInsertTopRows(tab, rows) {
   }
   throw new Error(`Chế độ PostgreSQL chưa hỗ trợ ghi tab ${tab} của file Kho.`);
 }
-/* pgInsertStockRow chỉ còn cho migration lịch sử một lần; vận hành không ghi danh mục POS vào Neon. */
-async function pgInsertStockRow(exec, r, runId) {
-  const g = i => String(r && r[i] != null ? r[i] : '');
-  await exec.query(
-    `INSERT INTO pos_stock_snapshot (run_id, product_code, product_name, variant_code, variant_attrs, barcode, category, warehouse_name, supplier, sellable_qty, stock_qty, synced_at_text, cells, catalog_key, name_norm, pos_status, unit, row_hash)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14, $15, $16, $17, $18)`,
-    [runId, g(0), g(1), g(2), g(3), g(4), g(5), g(6), g(7), numVN(r[8]), numVN(r[9]), g(10),
-     JSON.stringify((r || []).map(c => (c == null ? '' : c))), khoCatalogKeyOf(r),
-     normSearchText(g(1) + ' ' + g(2) + ' ' + g(0)), g(11), g(12), khoCatalogHashOf(r)]);
-}
 async function pgRouteValuesUpdate(tab, a1, values) {
   await dbEnsureKhoSchema();
   if (tab === KHO_CAT_TAB) {
@@ -4615,127 +4599,6 @@ async function directSheetValuesUpdate(sheetId, tab, a1, values, raw) {
   noteSheetWrite(sheetId, tab);
   return r;
 }
-/* ---- GƯƠNG PHIẾU HỦY RA GOOGLE SHEET (.84 bổ sung — June chốt 22:20
-   03/12): khi module Kho chạy nguồn 'pg', mỗi dòng hủy ghi thành công
-   trong Postgres được TỰ ĐỘNG ghi thêm 1 bản ghi ĐẦY ĐỦ xuống tab
-   PHIẾU_HỦY của file Sheet Kho (bản sao độc lập ngoài database để đối
-   chiếu): 6 cột chuẩn (mã phiếu · số dòng · sản phẩm · lý do · người
-   hủy · thời gian) + loại phiếu + JSON TOÀN BỘ dòng của phiếu gốc +
-   JSON thông tin đầu phiếu — dựng lại được phiếu đã hủy chỉ từ Sheet.
-   THỨ TỰ AN TOÀN: Postgres ghi TRƯỚC và là nguồn chính; gương là bước
-   phụ SAU — Sheet lỗi (mạng/quyền) thì thao tác hủy VẪN thành công,
-   dòng hủy nằm ở trạng thái CHƯA GƯƠNG (sheet_mirrored_at rỗng) và cơ
-   chế quét bù (khởi động + tick đồng bộ POS + nút Thử lại ở Cài đặt +
-   trước mỗi lần nạp) thử lại cho tới khi gương xong.
-   CHỐNG TRÙNG 2 LỚP: (1) chỉ quét các dòng sheet_mirrored_at IS NULL;
-   (2) trước khi ghi, đọc tab Sheet thật — mã phiếu + số dòng đã có
-   trên Sheet thì chỉ ĐÁNH DẤU đã gương, không ghi thêm dòng nữa.
-   Nguồn 'sheet' → không chạy cơ chế này (PHIẾU_HỦY vốn đã ở Sheet). ---- */
-async function khoVoidMirrorPayload(code) {
-  const s = (await dbQuery('SELECT * FROM kho_slips WHERE code = $1', [code])).rows[0];
-  if (!s) return null;
-  const lines = (await dbQuery('SELECT line_no, product_name, sample_code, sku, qty, unit, system_stock, counted, data, cells FROM kho_slip_lines WHERE slip_id = $1 ORDER BY line_no', [s.id])).rows.map(l => ({
-    lineNo: Number(l.line_no), productName: l.product_name || '', sampleCode: l.sample_code || '', sku: l.sku || '',
-    qty: l.qty == null ? null : Number(l.qty), unit: l.unit || '',
-    systemStock: l.system_stock == null ? null : Number(l.system_stock), counted: l.counted == null ? null : Number(l.counted),
-    data: l.data || {}, cells: Array.isArray(l.cells) ? l.cells : []
-  }));
-  const head = {
-    code: s.code, type: s.type, warehouse: s.warehouse || '', createdAt: s.created_text || '', dateKey: s.date_key || '',
-    creatorName: s.creator_name || '', supplier: s.supplier || '', expectedDate: s.expected_date || '',
-    exportType: s.export_type || '', recipient: s.recipient || '', note: s.note || '', stage: s.stage || '',
-    prevSlipCode: s.prev_slip_code || '', photos: s.photos || [], manual: !!s.manual
-  };
-  return { version: 1, head, lines };
-}
-let khoVoidMirrorTabReady = false;
-async function ensureKhoVoidMirrorTab() {
-  if (khoVoidMirrorTabReady) return true;
-  if (DRY_RUN || !WRITABLE) return false;
-  const id = connIds().kho;
-  const titles = await apiSheetTitles(id);
-  if (!titles.includes(KHO_VOID_TAB)) {
-    await apiAddSheet(id, KHO_VOID_TAB);
-    await directSheetValuesUpdate(id, KHO_VOID_TAB, 'A1', [KHO_VOID_HEADER], true);
-  } else {
-    const head = await directSheetValuesGet(id, KHO_VOID_TAB, 'A1:J1');
-    const h = head[0] || [];
-    if (!String(h[0] || '').trim() || String(h[6] || '').trim() !== KHO_VOID_HEADER[6]) {
-      await directSheetValuesUpdate(id, KHO_VOID_TAB, 'A1', [KHO_VOID_HEADER], true);
-    }
-  }
-  khoVoidMirrorTabReady = true;
-  return true;
-}
-/* .44 (Đ3): CHỐT Ô GƯƠNG SHEET — Google Sheets từ chối CẢ lượt ghi khi
-   một ô vượt 50.000 ký tự (lỗi thật 08/12/2026 08:29: gương PHIẾU_HỦY
-   chết vì ô JSON dòng phiếu quá dài, 4 dòng hủy kẹt chờ gương). Mọi ô
-   đi qua đường chuẩn bị ghi gương đều qua chốt này: chuỗi dài hơn
-   49.000 ký tự thì cắt còn 49.000 + hậu tố đánh dấu, đồng thời ghi log
-   rõ mã phiếu/dòng bị cắt. CHỈ cắt ở bản gương Sheet — dữ liệu
-   PostgreSQL (mirror_payload đã lưu trước đó) giữ nguyên vẹn. */
-const SHEET_MIRROR_CELL_MAX = 49000;
-const SHEET_MIRROR_CUT_SUFFIX = '…[đã cắt bớt khi gương Sheet]';
-function sheetMirrorCell(value, ctx) {
-  if (typeof value !== 'string' || value.length <= SHEET_MIRROR_CELL_MAX) return value;
-  console.warn(`[gương Sheet] Ô vượt ${SHEET_MIRROR_CELL_MAX} ký tự (${value.length}) — đã cắt bớt khi gương: ${ctx || 'không rõ dòng'}`);
-  return value.slice(0, SHEET_MIRROR_CELL_MAX) + SHEET_MIRROR_CUT_SUFFIX;
-}
-let khoVoidMirrorFlight = null;
-async function mirrorPendingKhoVoids(reason) {
-  return { ok: true, skipped: 'mirror-removed-v188', mirrored: 0, pending: 0 }; /* v188 bỏ gương Sheet, Neon là chuẩn */
-  if (!khoPgActive()) return { ok: true, skipped: 'not-pg', mirrored: 0, pending: 0 };
-  if (khoVoidMirrorFlight) return khoVoidMirrorFlight;
-  const gen = weighAlertGen;
-  const run = (async () => {
-    await dbEnsureKhoSchema();
-    const pend = (await dbQuery('SELECT id, slip_code, line_no, product_name, reason, voided_by, voided_at_text FROM kho_voids WHERE sheet_mirrored_at IS NULL ORDER BY seq, id')).rows;
-    if (!pend.length) return { ok: true, mirrored: 0, pending: 0 };
-    const markFailed = async msg => { for (const v of pend) await dbQuery('UPDATE kho_voids SET sheet_mirror_attempts = sheet_mirror_attempts + 1, sheet_mirror_error = $2 WHERE id = $1', [v.id, String(msg || '').slice(0, 300)]); };
-    try {
-      const ready = await ensureKhoVoidMirrorTab();
-      if (!ready) {
-        await markFailed('Chưa ghi được Sheet (đang DRY_RUN hoặc thiếu quyền ghi) — chờ quét bù.');
-        return { ok: false, mirrored: 0, pending: pend.length, error: 'sheet-not-writable' };
-      }
-      const id = connIds().kho;
-      const sheetRows = await directSheetValuesGet(id, KHO_VOID_TAB);
-      const have = new Set(sheetRows.slice(1).map(r => String(r[0] || '').trim() + '|' + Number(r[1])));
-      const toWrite = [], doneIds = [];
-      for (const v of pend) {
-        if (have.has(v.slip_code + '|' + Number(v.line_no))) { doneIds.push(v.id); continue; }
-        const payload = await khoVoidMirrorPayload(v.slip_code);
-        if (!payload) {
-          await dbQuery('UPDATE kho_voids SET sheet_mirror_attempts = sheet_mirror_attempts + 1, sheet_mirror_error = $2 WHERE id = $1', [v.id, 'Không tìm thấy phiếu gốc trong PostgreSQL để dựng bản gương.']);
-          continue;
-        }
-        await dbQuery('UPDATE kho_voids SET slip_type = $2, mirror_payload = $3::jsonb WHERE id = $1', [v.id, payload.head.type, JSON.stringify(payload)]);
-        /* .44 (Đ3): mọi ô của dòng gương qua chốt sheetMirrorCell
-           (ô JSON dòng/đầu phiếu là nơi có thể vượt 50.000 ký tự). */
-        const mirrorRow = [v.slip_code, Number(v.line_no), v.product_name, v.reason, v.voided_by, v.voided_at_text, payload.head.type, JSON.stringify(payload.lines), JSON.stringify(payload.head), 'PostgreSQL']
-          .map((c, i) => sheetMirrorCell(c, `${v.slip_code} · dòng ${v.line_no} · cột ${i + 1}`));
-        toWrite.push({ id: v.id, row: mirrorRow });
-      }
-      if (toWrite.length) await insertRowsTop(id, KHO_VOID_TAB, toWrite.map(x => x.row), true, { forceSheet: true });
-      const allDone = [...doneIds, ...toWrite.map(x => x.id)];
-      for (const vid of allDone) await dbQuery("UPDATE kho_voids SET sheet_mirrored_at = now(), sheet_mirror_error = '' WHERE id = $1", [vid]);
-      const left = await khoVoidMirrorPendingCount();
-      if (allDone.length) console.log(`[pg] Gương PHIẾU_HỦY (${reason || 'tự động'}): đã gương ${allDone.length} dòng hủy, còn chờ ${left}.`);
-      return { ok: left === 0, mirrored: allDone.length, pending: left };
-    } catch (e) {
-      await markFailed(e.message).catch(() => {});
-      console.error('Gương PHIẾU_HỦY xuống Sheet lỗi (dòng hủy vẫn an toàn trong PostgreSQL, sẽ quét bù):', e.message);
-      return { ok: false, mirrored: 0, pending: pend.length, error: e.message };
-    }
-  })();
-  khoVoidMirrorFlight = run;
-  try { return await run; } finally { if (khoVoidMirrorFlight === run) khoVoidMirrorFlight = null; }
-}
-async function khoVoidMirrorPendingCount() {
-  if (!dbConfigured()) return null;
-  await dbEnsureKhoSchema();
-  return Number((await dbQuery('SELECT COUNT(*) AS c FROM kho_voids WHERE sheet_mirrored_at IS NULL')).rows[0].c);
-}
 /* ---- Sổ phụ Kho ở chế độ pg: nạp đệm + lưu thay thế ---- */
 async function pgLoadKhoExtras() {
   const d = {};
@@ -4754,7 +4617,7 @@ async function saveKhoDeducted(obj) {
      đổi sổ là tăng thế hệ ngay (kể cả đường ghi không đi qua loadKho)
      để số "đã bán chưa trừ kho" không bao giờ cũ hơn sổ. */
   state.khoGen = (state.khoGen || 0) + 1;
-  if (!khoPgActive()) { await setSettingJson('kho_deducted_orders', obj); return; }
+  if (!khoPgActive()) throw new Error('Neon Kho chưa cấu hình — không lưu sổ phụ Kho sang nơi khác.');
   await dbEnsureKhoSchema();
   await dbTxDept('kho', async client => {
     await client.query('DELETE FROM kho_deducted_orders');
@@ -4767,7 +4630,7 @@ async function saveKhoDeducted(obj) {
   state.khoDeductedPg = obj;
 }
 async function saveKhoDeductReview(arr) {
-  if (!khoPgActive()) { await setSettingJson('kho_deduct_review', arr); return; }
+  if (!khoPgActive()) throw new Error('Neon Kho chưa cấu hình — không lưu sổ phụ Kho sang nơi khác.');
   await dbEnsureKhoSchema();
   await dbTxDept('kho', async client => {
     await client.query('DELETE FROM kho_deduct_review');
@@ -4780,10 +4643,10 @@ async function saveKhoDeductReview(arr) {
   });
   state.khoDeductReviewPg = arr;
 }
-function khoArrivals() { if (khoPgActive()) return state.khoArrivalsPg || {}; return getSettingJson('kho_arrivals', {}); }
-function khoEvents() { if (khoPgActive()) return state.khoEventsPg || []; return getSettingJson('kho_events', []); }
+function khoArrivals() { return state.khoArrivalsPg || {}; }
+function khoEvents() { return state.khoEventsPg || []; }
 async function saveKhoArrivals(obj) {
-  if (!khoPgActive()) { await setSettingJson('kho_arrivals', obj); return; }
+  if (!khoPgActive()) throw new Error('Neon Kho chưa cấu hình — không lưu sổ phụ Kho sang nơi khác.');
   await dbEnsureKhoSchema();
   await dbTxDept('kho', async client => {
     await client.query('DELETE FROM kho_arrivals');
@@ -4804,31 +4667,6 @@ function khoLedgerEntriesFor(slips, voidsMap) {
      được dùng ở đây. */
   try { return computeLedgerReplay(); } finally { state.khoSlips = saved; }
 }
-function khoStockDiff(sheetSlips, sheetVoids, pgSlips, pgVoids) {
-  const toMap = entries => { const m = new Map(); for (const e of entries || []) m.set(entryKeyOf(e.warehouse, e.code, e.name), e); return m; };
-  const a = toMap(khoLedgerEntriesFor(sheetSlips, sheetVoids));
-  const b = toMap(khoLedgerEntriesFor(pgSlips, pgVoids));
-  const diffs = [];
-  const keys = new Set([...a.keys(), ...b.keys()]);
-  for (const k of keys) {
-    const x = a.get(k), y = b.get(k);
-    const gx = x ? { stock: x.stock, totalIn: x.totalIn, totalOut: x.totalOut } : null;
-    const gy = y ? { stock: y.stock, totalIn: y.totalIn, totalOut: y.totalOut } : null;
-    const same = gx && gy && Math.abs(gx.stock - gy.stock) < 0.001 && Math.abs(gx.totalIn - gy.totalIn) < 0.001 && Math.abs(gx.totalOut - gy.totalOut) < 0.001;
-    if (!same && diffs.length < 20) diffs.push({ key: k, name: (x || y).name, sheet: gx, pg: gy });
-  }
-  return { match: diffs.length === 0 && a.size === b.size, products: keys.size, diffs };
-}
-/* ---- ÁNH XẠ THEO TÊN CỘT cho lần NẠP (.84 — June nhấn mạnh 22:26
-   03/12: "phải ghi đúng các trường", sau sự cố ghi lệch cột 02/12):
-   đọc HÀNG TIÊU ĐỀ của từng tab, khớp TÊN CỘT → vị trí chuẩn rồi mới
-   chép dữ liệu; TUYỆT ĐỐI không chép theo vị trí cứng (tiền lệ:
-   TỒN_KHO_POS từng hoán vị cột Mã mẫu / Phân loại — hoán vị kiểu đó
-   nạp vẫn đúng nhờ khớp tên). Cột trên tab không khớp được tên trường
-   nào → unknownColumns trong báo cáo (KHÔNG im lặng bỏ qua); cột chuẩn
-   bị thiếu → missingColumns; thiếu CỘT KHOÁ của tab bắt buộc → huỷ
-   lần nạp kèm lý do rõ. ---- */
-function normHeadName(s) { return String(s == null ? '' : s).trim().toLowerCase().replace(/\s+/g, ' '); }
 function normalizeTabByHeader(tab, rows, canonical, aliases) {
   const namedIdx = canonical.map((h, i) => (h ? i : -1)).filter(i => i >= 0);
   if (!rows || !rows.length) return { rows: [], unknownColumns: [], missingColumns: namedIdx.map(i => canonical[i]), matched: 0 };
@@ -5156,376 +4994,6 @@ async function shipDeliveriesSave(list) {
   if (SHIP_APP_LOCAL119) { shipLocal119.deliveries = arr.slice(); state.shipDeliveriesPg = arr.slice(); return; }
   if (shipPgActive()) { await pgReplaceShipDeliveries(arr); state.shipDeliveriesPg = arr.slice(); return; }
   await setSettingJson('ship_pos_deliveries', arr);
-}
-
-/* ---- NẠP DỮ LIỆU KHO: Sheet → PostgreSQL (xoá-nạp-lại trong 1
-   transaction — chạy lại bao nhiêu lần cũng ra cùng kết quả, không
-   nhân đôi). Chỉ ĐỌC Sheet, tuyệt đối không ghi/sửa gì trên Sheet.
-   Trả BÁO CÁO ĐỐI CHIẾU từng bảng + đối chiếu tồn theo sản phẩm. ---- */
-async function pgImportKho() {
-  await dbEnsureKhoSchema();
-  const id = connIds().kho;
-  /* Nguồn nạp LUÔN là Sheet thật: đọc qua đường trực tiếp (không qua
-     apiValuesGet — hàm đó rẽ sang Postgres khi công tắc đang ở 'pg',
-     nạp lúc đó sẽ thành Postgres → Postgres, mất ý nghĩa đối chiếu). */
-  const readSheetTabOnce = async tab => { try { return WRITABLE ? await directSheetValuesGet(id, tab) : (await publicCsvRows(id, tab)); } catch { return null; } };
-  /* .85: lỗi ĐỌC thoáng qua của Google Sheets API đã huỷ oan một lần
-     nạp trên live (22:51 03/12 — tab đọc bình thường ngay trước đó).
-     Mọi lần đọc tab trong quá trình nạp: lỗi lần đầu → dừng 1,5 giây
-     rồi THỬ LẠI 1 lần; vẫn lỗi mới trả null để nơi gọi huỷ nạp như cũ
-     (giữ nguyên tắc đọc lỗi ≠ tab rỗng — không bao giờ coi một lần đọc
-     lỗi là tab có 0 dòng). Áp cho MỌI tab của lần nạp. */
-  const readSheetTab = async tab => {
-    const first = await readSheetTabOnce(tab);
-    if (first !== null) return first;
-    await sleepMs(1500);
-    return readSheetTabOnce(tab);
-  };
-  /* .86: tab ĐỐI_SOÁT_ĐƠN có thể đã bị XOÁ HẲN khỏi file Sheet (kiểm
-     chứng trực tiếp bằng API 23:00 03/12: metadata file Kho chỉ còn 12
-     tab, đọc range báo "Unable to parse range" — biểu hiện y hệt lỗi
-     đọc thoáng qua nên lần nạp .85 vẫn huỷ oan dù tab recon vốn không
-     còn dữ liệu app nào để mất). TRƯỚC khi đọc tab recon: kiểm tra
-     TỒN TẠI bằng metadata spreadsheet (helper apiSheetTitles — cùng
-     đường sheetsApi như mọi lần đọc API khác).
-     - Tab KHÔNG tồn tại → bỏ qua đọc, nạp 0 phiên, ghi chú riêng vào
-       báo cáo (cùng đường với ngoại lệ .85: tab không chứa dữ liệu
-       app) — KHÔNG huỷ nạp, KHÔNG làm report.ok thành false.
-     - Tab CÓ tồn tại → toàn bộ hành vi hiện tại giữ nguyên: đọc lỗi
-       (sau retry .85) → huỷ; thiếu cột khoá + có mã phiên app → huỷ;
-       thiếu cột khoá + không dữ liệu app → 0 phiên + ghi chú .85.
-     - Chính lần gọi metadata LỖI → huỷ nạp như lỗi đọc (không đoán).
-     Chỉ áp trên đường API (WRITABLE — đường nạp production); kênh
-     CSV công khai không có metadata nên giữ nguyên hành vi cũ. Mọi
-     tab required khác KHÔNG đổi: vắng/đọc lỗi vẫn huỷ nạp. */
-  let reconTabAbsent = false;
-  if (WRITABLE) {
-    let khoTitles = null;
-    try { khoTitles = await apiSheetTitles(id); }
-    catch { throw new Error('Không kiểm tra được danh sách tab của Sheet Kho (lỗi đọc metadata) — đã huỷ lần nạp này, chưa ghi gì vào PostgreSQL.'); }
-    reconTabAbsent = !khoTitles.includes(KHO_TABS.recon);
-  }
-  const required = [...Object.values(KHO_TABS), POS_SYNC_ORDERS_TAB, POS_SYNC_STOCK_TAB];
-  const optional = [KHO_VOID_TAB, KHO_POS_CONFIRM_TAB, KHO_CAT_TAB, KHO_STD_TAB];
-  const reads = {};
-  for (const t of required) {
-    if (t === KHO_TABS.recon && reconTabAbsent) { reads[t] = []; continue; }
-    const rows = await readSheetTab(t);
-    if (rows === null) throw new Error(`Không đọc được tab ${t} trên Sheet Kho — đã huỷ lần nạp này, chưa ghi gì vào PostgreSQL.`);
-    reads[t] = rows;
-  }
-  for (const t of optional) reads[t] = (await readSheetTab(t)) || [];
-  /* Ánh xạ theo TÊN CỘT trước mọi bước parse (xem normalizeTabByHeader):
-     từ đây trở xuống chỉ làm việc trên dòng ĐÃ CHUẨN HOÁ theo tên. */
-  /* .87: BÍ DANH TÊN CỘT CŨ — các tab phiếu Kho THẬT vẫn mang tên cột
-     của hệ thống kho trước (đọc trực tiếp từ Sheet live 03/12 23:2x),
-     khác tên chuẩn ở gần như mọi cột: NHẬP_HÀNG 'Kho hàng' / 'Ngày
-     tạo phiếu' / 'Ngày về dự kiến' / 'Số lượng kiểm thực tế' / 'Người
-     kiểm'; XUẤT_HÀNG 'Kho xuất hàng' / 'Phân loại xuất' / 'Nơi nhận /
-     Khách hàng' / 'Thời gian xuất' / 'Số lượng xuất' / 'Ghi chú lý
-     do' / 'Người xuất kho'; KIỂM_KHO 'Kho kiểm hàng' / 'Ngày kiểm' /
-     'Tồn hệ thống (POS)' / 'Thực tế kiểm (Sau điều chỉnh)' / 'Người
-     kiểm'; CHẾ_BIẾN 'Kho thực hiện' / 'Ngày chế biến' / 'Mã nguyên
-     liệu sống' / 'SL Xuất sống (Kg)' / … Bản .84–.86 thiếu các bí danh
-     này → cột số lượng bị chuẩn hoá thành '' → toàn bộ SL nạp vào
-     Postgres = 0 (sự cố live 03/12 23:17). critical = cột mang SỐ
-     LƯỢNG/TIỀN cốt lõi của tab: tab có dữ liệu mà thiếu một cột
-     critical (sau khi đã khớp tên + phục hồi vị trí) thì HUỶ nạp —
-     không bao giờ lặp lại cảnh "nạp thành công với mọi số = 0". */
-  const specs = [
-    { tab: KHO_TABS.in, canonical: KHO_PG_SLIP_HEADERS.in, aliases: { 'Kho': ['Kho hàng'], 'Thời gian tạo': ['Thời gian', 'Ngày tạo phiếu'], 'Ngày dự kiến về': ['Ngày về dự kiến'], 'Tên sản phẩm': ['Sản phẩm'], 'Số lượng': ['Số lượng kiểm thực tế'], 'Người tạo': ['Người kiểm'] }, keyCol: 'Mã phiếu', required: true, critical: ['Tên sản phẩm', 'Số lượng'] },
-    { tab: KHO_TABS.out, canonical: KHO_PG_SLIP_HEADERS.out, aliases: { 'Mã phiếu xuất': ['Mã phiếu'], 'Kho': ['Kho xuất hàng'], 'Loại xuất': ['Phân loại xuất'], 'Người nhận': ['Nơi nhận / Khách hàng'], 'Thời gian': ['Thời gian tạo', 'Thời gian xuất'], 'Tên sản phẩm': ['Sản phẩm'], 'Số lượng': ['Số lượng xuất'], 'Ghi chú': ['Ghi chú lý do'], 'Người tạo': ['Người xuất kho'] }, keyCol: 'Mã phiếu xuất', required: true, critical: ['Tên sản phẩm', 'Số lượng'] },
-    { tab: KHO_TABS.check, canonical: KHO_PG_SLIP_HEADERS.check, aliases: { 'Mã phiếu kiểm': ['Mã phiếu'], 'Kho': ['Kho kiểm hàng'], 'Thời gian': ['Ngày kiểm'], 'Tồn hệ thống': ['Tồn hệ thống (POS)'], 'Số đếm thực tế': ['Thực tế kiểm (Sau điều chỉnh)'], 'Người tạo': ['Người kiểm'] }, keyCol: 'Mã phiếu kiểm', required: true, critical: ['Tồn hệ thống', 'Số đếm thực tế'] },
-    { tab: KHO_TABS.process, canonical: KHO_PG_SLIP_HEADERS.process, aliases: { 'Mã phiếu CB': ['Mã phiếu'], 'Kho': ['Kho thực hiện'], 'Thời gian': ['Ngày chế biến'], 'Mã mẫu': ['Mã nguyên liệu sống'], 'Nguyên liệu': ['Tên nguyên liệu sống'], 'SL vào': ['SL Xuất sống (Kg)'], 'Mã TP': ['Mã thành phẩm POS'], 'Thành phẩm': ['Tên thành phẩm POS'], 'SL thành phẩm': ['SL Thành phẩm (ĐVT POS)'], 'Ghi chú': ['Lý do hủy / Ghi chú'], 'Người tạo': ['Người thực hiện'] }, keyCol: 'Mã phiếu CB', required: true, critical: ['Nguyên liệu', 'SL vào'] },
-    { tab: KHO_TABS.recon, canonical: KHO_PG_SLIP_HEADERS.recon, aliases: { 'Mã phiên đối soát': ['Mã phiếu'] }, keyCol: 'Mã phiên đối soát', required: true },
-    { tab: POS_SYNC_ORDERS_TAB, canonical: POS_SYNC_ORDERS_HEADER, aliases: {}, keyCol: 'Mã đơn POS', required: true, critical: ['Tổng tiền đơn', 'COD thu hộ'] },
-    { tab: POS_SYNC_STOCK_TAB, canonical: POS_SYNC_STOCK_HEADER, aliases: {}, keyCol: 'Mã sản phẩm', required: true, critical: ['Có thể bán', 'Tổng tồn kho'] },
-    { tab: KHO_VOID_TAB, canonical: KHO_VOID_HEADER, aliases: {}, keyCol: 'Mã phiếu', required: false },
-    { tab: KHO_POS_CONFIRM_TAB, canonical: KHO_POS_CONFIRM_HEADER, aliases: {}, keyCol: 'Mã phiếu', required: false },
-    { tab: KHO_CAT_TAB, canonical: KHO_CAT_HEADER, aliases: {}, keyCol: 'Tên', required: false },
-    { tab: KHO_STD_TAB, canonical: KHO_STD_HEADER, aliases: { 'Định mức (TP / 1 ĐVT vào)': ['Định mức'] }, keyCol: 'Tên NL', required: false }
-  ];
-  const report = { tables: {}, stock: null, headers: {}, notes: [] };
-  const norm = {};
-  /* .85: mã phiên đối soát do app sinh — slipCode('DS') →
-     DS-DDMMYY-HHMMSS (có thể kèm hậu tố -N) và mã tay DS-TAY-<số dòng>.
-     Dùng để phân biệt tab ĐỐI_SOÁT_ĐƠN chứa dữ liệu app thật với tab
-     đang bị dùng làm bảng báo cáo khác (kiểm chứng live 03/12: tab thật
-     là bảng đối soát cuối ngày làm tay, app chưa từng chốt phiên nào). */
-  const RECON_SESSION_CODE_RE = /^DS-(?:\d{6}-\d{6}(?:-\d+)?|TAY-\d+)$/;
-  const tabHasAppReconData = rows => (rows || []).some(r => (r || []).some(c => RECON_SESSION_CODE_RE.test(String(c == null ? '' : c).trim())));
-  for (const sp of specs) {
-    const n = normalizeTabByHeader(sp.tab, reads[sp.tab], sp.canonical, sp.aliases);
-    norm[sp.tab] = n.rows;
-    report.headers[sp.tab] = { unknownColumns: n.unknownColumns, missingColumns: n.missingColumns };
-    /* .86: tab ĐỐI_SOÁT_ĐƠN KHÔNG TỒN TẠI trên Sheet (đã kiểm tra bằng
-       metadata ở bước đọc) → nạp 0 phiên + ghi chú riêng, không huỷ. */
-    if (sp.tab === KHO_TABS.recon && reconTabAbsent) {
-      norm[sp.tab] = [sp.canonical.slice()];
-      report.notes.push('ĐỐI_SOÁT_ĐƠN: tab không tồn tại trên Sheet — đã nạp 0 phiên');
-      continue;
-    }
-    if (sp.required && (reads[sp.tab] || []).length && n.missingColumns.includes(sp.keyCol)) {
-      /* .85: NGOẠI LỆ DUY NHẤT cho tab ĐỐI_SOÁT_ĐƠN — thiếu cột khoá
-         NHƯNG toàn tab không có bất kỳ mã phiên đối soát nào của app
-         → tab không chứa dữ liệu app: nạp 0 phiên, ghi chú riêng vào
-         báo cáo, KHÔNG huỷ nạp và KHÔNG làm report.ok thành false.
-         Tab có dữ liệu giống phiên app mà thiếu cột khoá → vẫn huỷ
-         như cũ. Mọi tab khác giữ nguyên luật nghiêm ngặt. */
-      if (sp.tab === KHO_TABS.recon && !tabHasAppReconData(reads[sp.tab])) {
-        norm[sp.tab] = [sp.canonical.slice()];
-        report.notes.push('ĐỐI_SOÁT_ĐƠN: tab hiện không chứa dữ liệu phiên đối soát của app (đang là bảng báo cáo khác) — đã nạp 0 phiên');
-        continue;
-      }
-      throw new Error(`Tab ${sp.tab}: không tìm thấy cột khoá "${sp.keyCol}" trong hàng tiêu đề — app không ánh xạ theo vị trí nên đã huỷ lần nạp này, chưa ghi gì vào PostgreSQL. Kiểm tra hàng tiêu đề của tab rồi nạp lại.`);
-    }
-    /* .87: CỔNG CỘT CỐT LÕI — cột khoá khớp nhưng cột mang SỐ LƯỢNG/
-       TIỀN bị thiếu tên khớp thì các bản .84–.86 vẫn "nạp thành công"
-       với mọi số = 0 (sự cố live 03/12). Nay: tab bắt buộc CÓ dòng dữ
-       liệu mà thiếu bất kỳ cột critical nào → HUỶ nạp, nêu rõ cột —
-       thà dừng còn hơn ghi số 0 vào database. */
-    if (sp.required && (reads[sp.tab] || []).length > 1 && Array.isArray(sp.critical)) {
-      const missCrit = sp.critical.filter(c => n.missingColumns.includes(c));
-      if (missCrit.length) throw new Error(`Tab ${sp.tab}: không tìm thấy cột cốt lõi "${missCrit.join('", "')}" trong hàng tiêu đề — đã huỷ lần nạp này, chưa ghi gì vào PostgreSQL. Tên cột trên tab có thể là tên cũ chưa có trong bảng ánh xạ; kiểm tra hàng tiêu đề của tab rồi nạp lại.`);
-    }
-    if (sp.required && (reads[sp.tab] || []).length && n.matched === 0) {
-      throw new Error(`Tab ${sp.tab}: hàng tiêu đề không khớp tên cột chuẩn nào — đã huỷ lần nạp này, chưa ghi gì vào PostgreSQL.`);
-    }
-  }
-  const tables = {}; for (const t of Object.values(KHO_TABS)) tables[t] = norm[t];
-  const parsed = buildKhoSlips(tables);
-  const sheetVoids = parseKhoVoids(norm[KHO_VOID_TAB]);
-  /* .87: phía "Sheet" của đối chiếu vẫn parse từ dòng ĐÃ CHUẨN HOÁ
-     THEO TÊN (đúng ngữ nghĩa June chốt: hoán vị cột trên Sheet vẫn
-     nạp đúng trường). Khớp RỖNG kiểu .84–.86 (chuẩn hoá rơi cột số
-     lượng → cả hai phía cùng 0 vẫn báo KHỚP) nay bị chặn ở CỔNG CỘT
-     CỐT LÕI phía trên: tab có dữ liệu mà thiếu cột số lượng/tiền thì
-     lần nạp đã bị HUỶ trước khi tới bước đối chiếu này, kèm bí danh
-     tên cột cũ + phục hồi theo vị trí cho cột không tên. */
-  /* Tổng tiền/tồn phía Sheet tính NGOÀI transaction từ dòng đã chuẩn
-     hoá theo tên cột — dùng cho đối chiếu CẤP TRƯỜNG sau khi nạp. */
-  const sheetMoney = { total: 0, ship: 0, cod: 0, prepaid: 0 };
-  { const seenM = new Set();
-    for (const r of (norm[POS_SYNC_ORDERS_TAB] || []).slice(1)) {
-      const c = String((r && r[2]) || '').trim();
-      if (!c || seenM.has(c)) continue;
-      seenM.add(c);
-      sheetMoney.total += numVN(r[7]) || 0; sheetMoney.ship += numVN(r[8]) || 0;
-      sheetMoney.cod += numVN(r[9]) || 0; sheetMoney.prepaid += numVN(r[10]) || 0;
-    } }
-  const stockNormRows = (norm[POS_SYNC_STOCK_TAB] || []).slice(1).filter(r => String((r && r[0]) || '').trim());
-  const sheetSellableSum = stockNormRows.reduce((n, r) => n + (numVN(r[8]) || 0), 0);
-  const cnt = async (client, sql, params) => Number((await client.query(sql, params)).rows[0].c);
-  await dbTxDept('kho', async client => {
-    for (const t of ['kho_slip_lines', 'kho_slips', 'kho_voids', 'kho_pos_confirms', 'pos_received_orders', 'kho_deducted_orders', 'kho_deduct_review', 'kho_catalog', 'kho_standards', 'kho_arrivals', 'kho_events']) {
-      await client.query(`DELETE FROM ${t}`);
-    }
-    /* Phiếu: chèn NGƯỢC thứ tự parse (cũ → mới) để seq tăng dần theo độ
-       cũ; dựng lại ORDER BY seq DESC cho ra đúng thứ tự tab (mới nhất
-       trên cùng). Dòng phiếu lấy nguyên văn từ rowRefs của parser. */
-    let seq = 0;
-    for (const s of parsed.slice().reverse()) {
-      seq++;
-      const ins = await client.query(
-        `INSERT INTO kho_slips (seq, code, type, warehouse, created_text, date_key, creator_name, supplier, expected_date, export_type, recipient, note, stage, prev_slip_code, photos, manual)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16) RETURNING id`,
-        [seq, s.code, s.type, s.warehouse || '', s.createdAt || '', s.dateKey || '', s.creatorName || '', s.supplier || '', s.expectedDate || '', s.exportType || '', s.recipient || '', s.note || '', s.stage || '', s.prevSlip || '', JSON.stringify(s.photos || []), !!s.manual]);
-      const slipId = ins.rows[0].id;
-      const refs = s.rowRefs || [];
-      for (let j = 0; j < refs.length; j++) {
-        const raw = (tables[refs[j].tab] || [])[refs[j].row - 1] || [];
-        const lf = khoPgLineOf(s.type, raw);
-        const data = s.type !== 'recon' && s.lines && s.lines[j] ? s.lines[j] : lf.data;
-        await client.query(
-          `INSERT INTO kho_slip_lines (slip_id, line_no, product_name, sample_code, sku, qty, unit, system_stock, counted, data, cells)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb)`,
-          [slipId, j + 1, lf.name, lf.sampleCode, lf.sku, lf.qty, lf.unit, lf.systemStock, lf.counted, JSON.stringify(data || {}), JSON.stringify((raw || []).map(c => (c == null ? '' : c)))]);
-      }
-    }
-    /* Hủy + xác nhận POS: seq = vị trí từ ĐÁY tab lên để ORDER BY seq
-       DESC trả đúng thứ tự tab gốc (dòng mới nhất nằm trên cùng). */
-    const voidRows = (norm[KHO_VOID_TAB] || []).slice(1).filter(r => String((r && r[0]) || '').trim() && Number(r[1]) >= 1);
-    for (let i = voidRows.length - 1; i >= 0; i--) {
-      const r = voidRows[i];
-      /* Dòng nạp TỪ Sheet = đã có mặt trên Sheet → sheet_mirrored_at đặt
-         ngay (gương đã tồn tại theo định nghĩa). Nếu dòng là BẢN GƯƠNG
-         (có cột Loại phiếu + JSON ở cột 7/8) thì giữ luôn payload đó. */
-      let mType = String(r[6] || '').trim(), mPayload = {};
-      try {
-        const lines = JSON.parse(String(r[7] || ''));
-        const head = JSON.parse(String(r[8] || ''));
-        if (Array.isArray(lines) || (head && typeof head === 'object')) mPayload = { version: 1, head: (head && typeof head === 'object') ? head : {}, lines: Array.isArray(lines) ? lines : [] };
-        if (!mType && head && head.type) mType = String(head.type);
-      } catch { /* dòng hủy thường 6 cột — payload để trống, dựng lại khi cần gương */ }
-      await client.query('INSERT INTO kho_voids (seq, slip_code, line_no, product_name, reason, voided_by, voided_at_text, slip_type, mirror_payload, sheet_mirrored_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, now()) ON CONFLICT (slip_code, line_no) DO NOTHING',
-        [voidRows.length - i, String(r[0]).trim(), Number(r[1]), String(r[2] || ''), String(r[3] || ''), String(r[4] || ''), String(r[5] || ''), mType, JSON.stringify(mPayload)]);
-    }
-    const confRows = (norm[KHO_POS_CONFIRM_TAB] || []).slice(1).filter(r => String((r && r[0]) || '').trim());
-    for (let i = confRows.length - 1; i >= 0; i--) {
-      const r = confRows[i];
-      await client.query('INSERT INTO kho_pos_confirms (seq, slip_code, action, actor, at_text, pos_slip_id, reason) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-        [confRows.length - i, String(r[0]).trim(), String(r[1] || '').trim(), String(r[2] || ''), String(r[3] || ''), String(r[4] || '').trim(), String(r[5] || '')]);
-    }
-    /* Đơn POS đã nhận: dedupe theo Mã đơn — dòng TRÊN thắng như luật
-       .73; seq giữ đúng vị trí tab. */
-    const ordRows = (norm[POS_SYNC_ORDERS_TAB] || []).slice(1).filter(r => String((r && r[2]) || '').trim());
-    const seenOrd = new Set(); let dupOrd = 0, sheetCodSum = 0, sheetTotalSum = 0, sheetShipSum = 0, sheetPrepaidSum = 0;
-    for (let i = 0; i < ordRows.length; i++) {
-      const code = String(ordRows[i][2]).trim();
-      if (seenOrd.has(code)) { dupOrd++; continue; }
-      seenOrd.add(code);
-      sheetCodSum += numVN(ordRows[i][9]) || 0;
-      sheetTotalSum += numVN(ordRows[i][7]) || 0;
-      sheetShipSum += numVN(ordRows[i][8]) || 0;
-      sheetPrepaidSum += numVN(ordRows[i][10]) || 0;
-      await pgInsertReceivedRow(client, ordRows[i], ordRows.length - i);
-    }
-    report.dupOrdersSkipped = dupOrd;
-    /* Tồn POS: nạp toàn bộ dòng có mã sản phẩm. */
-    const stockRows = (norm[POS_SYNC_STOCK_TAB] || []).slice(1).filter(r => String((r && r[0]) || '').trim());
-    for (const r of stockRows) await pgInsertStockRow(client, r, 'import-' + Date.now());
-    /* Danh mục + định mức. */
-    const catRows = (norm[KHO_CAT_TAB] || []).slice(1).filter(r => String((r && r[1]) || '').trim());
-    for (const r of catRows) {
-      await client.query('INSERT INTO kho_catalog (kind, name, sort_order) VALUES ($1, $2, $3) ON CONFLICT (kind, name) DO NOTHING',
-        [String(r[0] || '').trim().toLowerCase(), String(r[1] || '').trim(), numVN(r[2]) || 0]);
-    }
-    const stdRows = (norm[KHO_STD_TAB] || []).slice(1).filter(r => String((r && r[1]) || '').trim() || String((r && r[4]) || '').trim());
-    for (const r of stdRows) {
-      await client.query(
-        `INSERT INTO kho_standards (in_code, in_name, in_unit, out_code, out_name, out_unit, ratio, updated_by, updated_at_text)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [String(r[0] || ''), String(r[1] || ''), String(r[2] || ''), String(r[3] || ''), String(r[4] || ''), String(r[5] || ''), numVN(r[6]) || null, String(r[7] || ''), String(r[8] || '')]);
-    }
-    /* Sổ phụ từ CAI_DAT. */
-    const dedObj = getSettingJson('kho_deducted_orders', {});
-    for (const [oid, v] of Object.entries(dedObj || {})) {
-      const vv = v && typeof v === 'object' ? v : {};
-      await client.query('INSERT INTO kho_deducted_orders (order_id, at_text, session_code, slip_code) VALUES ($1, $2, $3, $4)',
-        [oid, String(vv.at || ''), String(vv.sessionCode || ''), String(vv.slipCode || '')]);
-    }
-    const revArr = getSettingJson('kho_deduct_review', []);
-    for (const x of Array.isArray(revArr) ? revArr : []) {
-      await client.query(
-        `INSERT INTO kho_deduct_review (legacy_id, order_code, line_text, reason, at_text, session_code, by_name, data, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'pending') ON CONFLICT (legacy_id) DO NOTHING`,
-        [String((x && x.id) || '') || null, String((x && x.orderCode) || ''), String((x && x.lineText) || ''), String((x && x.reason) || ''), String((x && x.at) || ''), String((x && x.sessionCode) || ''), String((x && x.by) || ''), JSON.stringify(x || {})]);
-    }
-    const arrObj = getSettingJson('kho_arrivals', {});
-    for (const [k, v] of Object.entries(arrObj || {})) await client.query('INSERT INTO kho_arrivals (key, data) VALUES ($1, $2::jsonb)', [k, JSON.stringify(v || {})]);
-    const evArr = getSettingJson('kho_events', []);
-    let evSeq = 0;
-    for (const ev of (Array.isArray(evArr) ? evArr : [])) { evSeq++; await client.query('INSERT INTO kho_events (seq, data) VALUES ($1, $2::jsonb)', [evSeq, JSON.stringify(ev || {})]); }
-    /* ---- Số đối chiếu từng bảng ---- */
-    const T = report.tables;
-    const pgSlipsByType = {};
-    for (const r of (await client.query('SELECT type, COUNT(*) AS c FROM kho_slips GROUP BY type')).rows) pgSlipsByType[r.type] = Number(r.c);
-    const pgLinesByType = {};
-    for (const r of (await client.query('SELECT s.type AS t, COUNT(*) AS c FROM kho_slip_lines l JOIN kho_slips s ON s.id = l.slip_id GROUP BY s.type')).rows) pgLinesByType[r.t] = Number(r.c);
-    T.kho_slips = { sheet: parsed.length, pg: await cnt(client, 'SELECT COUNT(*) AS c FROM kho_slips'), byType: {} };
-    for (const t of ['in', 'out', 'check', 'process', 'recon']) {
-      T.kho_slips.byType[t] = {
-        sheetSlips: parsed.filter(s => s.type === t).length,
-        sheetLines: parsed.filter(s => s.type === t).reduce((n, s) => n + (s.rowRefs || []).length, 0),
-        pgSlips: pgSlipsByType[t] || 0, pgLines: pgLinesByType[t] || 0
-      };
-    }
-    T.kho_voids = { sheet: voidRows.length, pg: await cnt(client, 'SELECT COUNT(*) AS c FROM kho_voids') };
-    T.kho_pos_confirms = { sheet: confRows.length, pg: await cnt(client, 'SELECT COUNT(*) AS c FROM kho_pos_confirms') };
-    T.pos_received_orders = {
-      sheet: seenOrd.size, pg: await cnt(client, 'SELECT COUNT(*) AS c FROM pos_received_orders'),
-      sheetCod: Math.round(sheetCodSum), pgCod: Math.round(Number((await client.query('SELECT COALESCE(SUM(cod), 0) AS s FROM pos_received_orders')).rows[0].s) || 0)
-    };
-    const sheetStockQty = stockRows.reduce((n, r) => n + (numVN(r[9]) || 0), 0);
-    T.pos_stock_snapshot = {
-      sheet: stockRows.length, pg: await cnt(client, 'SELECT COUNT(*) AS c FROM pos_stock_snapshot'),
-      sheetQty: Math.round(sheetStockQty * 1000) / 1000, pgQty: Math.round((Number((await client.query('SELECT COALESCE(SUM(stock_qty), 0) AS s FROM pos_stock_snapshot')).rows[0].s) || 0) * 1000) / 1000,
-      sheetSellable: Math.round(sheetSellableSum * 1000) / 1000, pgSellable: Math.round((Number((await client.query('SELECT COALESCE(SUM(sellable_qty), 0) AS s FROM pos_stock_snapshot')).rows[0].s) || 0) * 1000) / 1000
-    };
-    T.kho_deducted_orders = { sheet: Object.keys(dedObj || {}).length, pg: await cnt(client, 'SELECT COUNT(*) AS c FROM kho_deducted_orders') };
-    T.kho_deduct_review = { sheet: (Array.isArray(revArr) ? revArr : []).length, pg: await cnt(client, 'SELECT COUNT(*) AS c FROM kho_deduct_review') };
-    T.kho_catalog = { sheet: catRows.length, pg: await cnt(client, 'SELECT COUNT(*) AS c FROM kho_catalog') };
-    T.kho_standards = { sheet: stdRows.length, pg: await cnt(client, 'SELECT COUNT(*) AS c FROM kho_standards') };
-    T.kho_arrivals = { sheet: Object.keys(arrObj || {}).length, pg: await cnt(client, 'SELECT COUNT(*) AS c FROM kho_arrivals') };
-    T.kho_events = { sheet: (Array.isArray(evArr) ? evArr : []).length, pg: await cnt(client, 'SELECT COUNT(*) AS c FROM kho_events') };
-  });
-  /* Đối chiếu TỒN: dựng lại phiếu từ Postgres (qua đúng đường đọc pg)
-     rồi phát lại sổ bằng computeLedger — so từng sản phẩm với phía Sheet. */
-  const pgTables = {};
-  for (const t of Object.values(KHO_TABS)) pgTables[t] = await pgTabRows(t);
-  const pgParsed = buildKhoSlips(pgTables);
-  const pgVoids = parseKhoVoids(await pgTabRows(KHO_VOID_TAB));
-  report.stock = khoStockDiff(parsed, sheetVoids, pgParsed, pgVoids);
-  /* ---- ĐỐI CHIẾU CẤP TRƯỜNG (June 22:26: không chỉ đếm dòng) ----
-     (1) Tổng theo TỪNG CỘT SỐ của từng bảng: số lượng phiếu theo loại,
-     tiền đơn POS (tổng tiền / phí ship / COD / CK trước), tồn POS (có
-     thể bán / tổng tồn). (2) ĐỐI CHIẾU MẪU: phiếu đầu/giữa/cuối + đơn
-     POS đầu/giữa/cuối + dòng tồn đầu/giữa/cuối — so TỪNG TRƯỜNG, lệch
-     trường nào ghi rõ tên trường + mã phiếu/đơn vào samples[].diffs. */
-  const fc = { slips: {}, orders: null, stock: null, samples: [] };
-  for (const t of ['in', 'out', 'check', 'process', 'recon']) {
-    const sumSide = slips => {
-      let q = 0, ss = 0, cc = 0;
-      for (const s of slips || []) {
-        if (s.type !== t) continue;
-        for (const l of s.lines || []) {
-          if (t === 'check') { ss += Number(l.systemStock) || 0; cc += Number(l.counted) || 0; }
-          else if (t === 'process') { q += Number(l.inputQty) || 0; }
-          else if (t !== 'recon') { q += Number(l.qty) || 0; }
-        }
-      }
-      return { qty: Math.round(q * 1000) / 1000, systemStock: Math.round(ss * 1000) / 1000, counted: Math.round(cc * 1000) / 1000 };
-    };
-    const a = sumSide(parsed), b = sumSide(pgParsed);
-    fc.slips[t] = { sheet: a, pg: b, match: a.qty === b.qty && a.systemStock === b.systemStock && a.counted === b.counted };
-  }
-  const pgMoneyRow = (await dbQuery('SELECT COALESCE(SUM(total_amount), 0) AS t, COALESCE(SUM(shipping_fee), 0) AS f, COALESCE(SUM(cod), 0) AS c, COALESCE(SUM(prepaid), 0) AS p FROM pos_received_orders')).rows[0];
-  const pgMoney = { total: Math.round(Number(pgMoneyRow.t) || 0), ship: Math.round(Number(pgMoneyRow.f) || 0), cod: Math.round(Number(pgMoneyRow.c) || 0), prepaid: Math.round(Number(pgMoneyRow.p) || 0) };
-  const sheetMoneyR = { total: Math.round(sheetMoney.total), ship: Math.round(sheetMoney.ship), cod: Math.round(sheetMoney.cod), prepaid: Math.round(sheetMoney.prepaid) };
-  fc.orders = { sheet: sheetMoneyR, pg: pgMoney, match: sheetMoneyR.total === pgMoney.total && sheetMoneyR.ship === pgMoney.ship && sheetMoneyR.cod === pgMoney.cod && sheetMoneyR.prepaid === pgMoney.prepaid };
-  fc.stock = {
-    sheetQty: report.tables.pos_stock_snapshot.sheetQty, pgQty: report.tables.pos_stock_snapshot.pgQty,
-    sheetSellable: report.tables.pos_stock_snapshot.sheetSellable, pgSellable: report.tables.pos_stock_snapshot.pgSellable,
-    match: report.tables.pos_stock_snapshot.sheetQty === report.tables.pos_stock_snapshot.pgQty && report.tables.pos_stock_snapshot.sheetSellable === report.tables.pos_stock_snapshot.pgSellable
-  };
-  const samplePicks = arr => { if (!arr.length) return []; return [...new Set([0, Math.floor(arr.length / 2), arr.length - 1])].map(i => arr[i]); };
-  const headFields = ['type', 'warehouse', 'createdAt', 'dateKey', 'creatorName', 'supplier', 'expectedDate', 'exportType', 'recipient', 'note', 'stage'];
-  const lineSig = l => { const o = {}; for (const k of Object.keys(l || {}).sort()) { if (k === 'voided') continue; o[k] = l[k]; } return JSON.stringify(o); };
-  for (const s of samplePicks(parsed)) {
-    const g = pgParsed.find(x => x.code === s.code);
-    const diffs = [];
-    if (!g) diffs.push({ field: '(phiếu)', sheet: s.code, pg: '(không có trong PostgreSQL)' });
-    else {
-      for (const f of headFields) { const a = String(s[f] == null ? '' : s[f]), b = String(g[f] == null ? '' : g[f]); if (a !== b) diffs.push({ field: f, sheet: a, pg: b }); }
-      const la = s.lines || [], lb = g.lines || [];
-      if (la.length !== lb.length) diffs.push({ field: 'số dòng phiếu', sheet: la.length, pg: lb.length });
-      for (let i = 0; i < Math.min(la.length, lb.length); i++) {
-        if (lineSig(la[i]) !== lineSig(lb[i])) diffs.push({ field: 'dòng ' + (i + 1), sheet: lineSig(la[i]).slice(0, 220), pg: lineSig(lb[i]).slice(0, 220) });
-      }
-    }
-    fc.samples.push({ kind: 'phiếu', code: s.code, type: s.type, match: !diffs.length, diffs });
-  }
-  const cellEq = (a, b) => String(a == null ? '' : a) === String(b == null ? '' : b) || (numVN(a) || 0) === (numVN(b) || 0);
-  const pgOrdRows = await pgTabRows(POS_SYNC_ORDERS_TAB, { days: 0 });
-  for (const r of samplePicks((norm[POS_SYNC_ORDERS_TAB] || []).slice(1).filter(x => String((x && x[2]) || '').trim()))) {
-    const g = pgOrdRows.find(x => String(x[2] || '').trim() === String(r[2]).trim());
-    const diffs = [];
-    if (!g) diffs.push({ field: '(đơn)', sheet: String(r[2]), pg: '(không có trong PostgreSQL)' });
-    else POS_SYNC_ORDERS_HEADER.forEach((h, i) => { if (!cellEq(r[i], g[i])) diffs.push({ field: h, sheet: String(r[i] == null ? '' : r[i]), pg: String(g[i] == null ? '' : g[i]) }); });
-    fc.samples.push({ kind: 'đơn POS', code: String(r[2]), match: !diffs.length, diffs });
-  }
-  const pgStockRows = await pgTabRows(POS_SYNC_STOCK_TAB);
-  for (const r of samplePicks(stockNormRows)) {
-    const g = pgStockRows.find(x => String(x[0] || '').trim() === String(r[0]).trim() && String(x[2] || '').trim() === String(r[2]).trim());
-    const diffs = [];
-    if (!g) diffs.push({ field: '(dòng tồn)', sheet: String(r[0]), pg: '(không có trong PostgreSQL)' });
-    else POS_SYNC_STOCK_HEADER.forEach((h, i) => { if (!cellEq(r[i], g[i])) diffs.push({ field: h, sheet: String(r[i] == null ? '' : r[i]), pg: String(g[i] == null ? '' : g[i]) }); });
-    fc.samples.push({ kind: 'tồn POS', code: String(r[0]), match: !diffs.length, diffs });
-  }
-  report.fieldChecks = fc;
-  report.ok = Object.values(report.tables).every(t => t.sheet === t.pg) && report.stock.match
-    && Object.values(fc.slips).every(x => x.match) && fc.orders.match && fc.stock.match && fc.samples.every(x => x.match);
-  return report;
 }
 
 /* Ánh xạ bước thao tác → trạng thái đơn. Trước .23 hằng này nằm cạnh
@@ -6821,9 +6289,10 @@ async function readTabSafe(sheetId, tab) {
   /* .84: FILE KHO ở chế độ PostgreSQL → đọc từ các bảng pg (dựng lại
      đúng bố cục tab); lỗi pg trả mode 'error' như lỗi Sheet để các chốt
      an toàn đọc (.65: giữ last-good…) xử lý thống nhất. */
-  if (sheetId === connIds().kho && khoPgActive()) {
+  if (sheetId === connIds().kho) {
+    if (!khoPgActive()) return { rows: [], mode: 'error', error: 'Neon Kho chưa cấu hình — Kho không dùng Google Sheet.' };
     try { return { rows: await pgTabRows(tab), mode: 'api' }; }
-    catch (e) { return { rows: [], mode: 'error', error: 'PostgreSQL: ' + e.message }; }
+    catch (e) { return { rows: [], mode: 'error', error: 'Neon Kho: ' + e.message }; }
   }
   /* .90: FILE DATA SHIP ở chế độ PostgreSQL → 2 tab luồng đơn dựng
      lại từ bảng orders/order_steps; lỗi pg là lỗi đọc thật như Kho. */
@@ -7233,7 +6702,7 @@ const state = {
   khoVoids: new Map(), // .64: khoá "Mã phiếu|Số thứ tự dòng" -> {product, reason, by, at} từ tab PHIẾU_HỦY
   khoPosConfirms: new Map(), // .68: Mã phiếu nhập -> {action, by, at} = hành động MỚI NHẤT từ tab XAC_NHAN_POS
   khoUnits: null, khoStages: null, khoStandards: [], khoCatRowCounts: { cat: 0, std: 0 },
-  khoPosOrders: [], khoPosOrderById: new Map(), khoPosExpected: [], khoPosError: '', // .73: đơn POS từ tab DON_DA_NHAN (Sheet Kho, app tự đồng bộ .69) — nguồn đối soát; ĐƠN_POS_ẨN chỉ còn là nguồn dự phòng khi DON_DA_NHAN vắng/đọc lỗi
+  khoPosOrders: [], khoPosOrderById: new Map(), khoPosExpected: [], khoPosError: '', // .73: đơn POS từ tab DON_DA_NHAN (Sheet Kho, app tự đồng bộ .69) — nguồn đối soát; tab đơn cũ chỉ còn là nguồn dự phòng khi DON_DA_NHAN vắng/đọc lỗi
   /* .84: đệm dữ liệu Kho phía PostgreSQL (chỉ dùng khi data_source_kho='pg'):
      sổ đã trừ kho / hàng chờ duyệt / xác nhận hàng về / sự kiện lịch — nạp ở
      loadKho từ các bảng kho_deducted_orders / kho_deduct_review /
@@ -7265,7 +6734,8 @@ function connIds() {
   const o = (state.settings.conn_overrides && typeof state.settings.conn_overrides === 'object') ? state.settings.conn_overrides : {};
   const out = {};
   for (const k of Object.keys(DEFAULT_IDS)) out[k] = ENV_IDS[k] || o[k] || DEFAULT_IDS[k];
-  try { const m = connGateFields('sheets'); if (m.hrId) out.hr = sheetIdFrom(m.hrId) || out.hr; if (m.opsId) out.ops = sheetIdFrom(m.opsId) || out.ops; if (m.khoId) out.kho = sheetIdFrom(m.khoId) || out.kho; } catch {}
+  out.kho = 'neon-kho'; /* bỏ qua conn_overrides.kho cũ */
+  try { const m = connGateFields('sheets'); if (m.hrId) out.hr = sheetIdFrom(m.hrId) || out.hr; if (m.opsId) out.ops = sheetIdFrom(m.opsId) || out.ops; } catch {}
   return out;
 }
 function rowsToObjects(rows) {
@@ -8853,7 +8323,7 @@ function posStockByProdKey() {
 /* ================= ĐƠN POS + BÁN THEO NGÀY NHẬN + TỰ TRỪ KHO (port từ app kho) =================
    .73 (June chốt 03/12 16:34): Nguồn dữ liệu đơn = tab DON_DA_NHAN của Sheet Kho
    (state.khoPosOrders / khoPosOrderById) — app tự đồng bộ từ POS (.69) nên dữ liệu
-   sống theo ngày NHẬN HÀNG. Tab ĐƠN_POS_ẨN (script cũ đã xoá, dữ liệu chết từ
+   sống theo ngày NHẬN HÀNG. Tab tab đơn cũ (script cũ đã xoá, dữ liệu chết từ
    02/12) chỉ còn là NGUỒN DỰ PHÒNG khi DON_DA_NHAN vắng mặt/đọc lỗi (loadKho
    đặt khoPosError ghi rõ). Kho cửa hàng tự kiểm soát số lượng thực tế; POS là
    mốc đối chiếu. */
@@ -8862,85 +8332,9 @@ const POS_GOODS_OUT_EN = new Set(['shipped', 'delivered', 'received_money']);
 const POS_CANCELLED_EN = new Set(['cancelled', 'canceled', 'returned', 'refunded']);
 function posStatusCancelled(st) { const s = String(st || '').toLowerCase(); return s.includes('hủy') || s.includes('huỷ') || POS_CANCELLED_EN.has(s.trim()); }
 function posStatusGoodsOut(st) { const s = String(st || '').trim(); return s.includes('Đã gửi') || s === 'Đã nhận' || s === 'Đã nhận tiền' || POS_GOODS_OUT_EN.has(s.toLowerCase()); }
-/* Danh sách đơn POS kỳ vọng theo ngày (khoá: "ID đơn hàng" + "Cập nhật lúc" theo tên header;
-   dữ liệu thật từng lệch cột nên có quét dự phòng như bản tham chiếu). */
-function parsePosOrders(rows) {
-  if (!rows.length) return [];
-  const headers = rows[0].map(h => String(h || '').trim());
-  const idIdx = headers.indexOf('ID đơn hàng');
-  const updIdx = headers.indexOf('Cập nhật lúc');
-  const out = [];
-  const seen = new Set();
-  for (const r of rows.slice(1)) {
-    const cells = (r || []).map(c => String(c == null ? '' : c).trim());
-    if (!cells.some(Boolean)) continue;
-    let updated = updIdx >= 0 ? (cells[updIdx] || '') : '';
-    if (!parseDateKey(updated)) {
-      updated = '';
-      for (let i = cells.length - 1; i >= 0; i--) {
-        if (/^\d{4}-\d{2}-\d{2}[ T]\d{1,2}:\d{2}/.test(cells[i]) || /^\d{4}-\d{2}-\d{2}$/.test(cells[i])) { updated = cells[i]; break; }
-      }
-    }
-    const dateKey = parseDateKey(updated);
-    if (!dateKey) continue;
-    let orderId = idIdx >= 0 ? (cells[idIdx] || '') : '';
-    if (!orderId || orderId === updated) orderId = cells.find(c => c && c !== updated) || '';
-    if (!orderId) continue;
-    const k = dateKey + '\u0001' + orderId;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push({ dateKey, orderId });
-  }
-  return out;
-}
-/* Chi tiết từng dòng đơn POS từ ĐƠN_POS_ẨN: {orderId, dateKey, updated, source, productsText, status}
-   + byId: mã đơn -> bản ghi MỚI NHẤT. Cùng thuật toán dò cột lệch của bản tham chiếu.
-   .73: parser này chỉ còn chạy cho NGUỒN DỰ PHÒNG (khi DON_DA_NHAN vắng/đọc lỗi). */
-function parsePosOrderDetails(rows) {
-  const out = { rows: [], byId: new Map() };
-  if (!rows.length) return out;
-  const headers = rows[0].map(h => String(h || '').trim());
-  const idIdx = headers.indexOf('ID đơn hàng');
-  const updIdx = headers.indexOf('Cập nhật lúc');
-  const prodIdx = headers.indexOf('Sản phẩm');
-  const stIdx = headers.indexOf('Trạng thái POS mới nhất');
-  const srcIdx = headers.indexOf('Nguồn đơn');
-  const seen = new Set();
-  for (const r of rows.slice(1)) {
-    const cells = (r || []).map(c => String(c == null ? '' : c).trim());
-    if (!cells.some(Boolean)) continue;
-    let updI = (updIdx >= 0 && /^\d{4}-\d{2}-\d{2}/.test(cells[updIdx] || '')) ? updIdx : -1;
-    if (updI < 0) for (let i = cells.length - 1; i >= 0; i--) {
-      if (/^\d{4}-\d{2}-\d{2}[ T]\d{1,2}:\d{2}/.test(cells[i]) || /^\d{4}-\d{2}-\d{2}$/.test(cells[i])) { updI = i; break; }
-    }
-    if (updI < 0) continue;
-    const updated = cells[updI];
-    const dateKey = parseDateKey(updated);
-    if (!dateKey) continue;
-    let orderId = idIdx >= 0 ? (cells[idIdx] || '') : '';
-    if (!orderId || orderId === updated) orderId = cells.find(c => c && c !== updated) || '';
-    if (!orderId) continue;
-    let productsText = '';
-    if (prodIdx >= 0 && /\(x[\d.,]+\)/.test(cells[prodIdx] || '')) productsText = cells[prodIdx];
-    else for (const c of cells) if (/\(x[\d.,]+\)/.test(c) && c.length > productsText.length) productsText = c;
-    let status = '';
-    const stCand = stIdx >= 0 ? (cells[stIdx] || '') : '';
-    if (stCand && stCand !== updated && stCand !== productsText && stCand !== orderId && !/\(x[\d.,]+\)/.test(stCand) && !/^\d{4}-\d{2}-\d{2}/.test(stCand)) status = stCand;
-    if (!status && updI > 0) { const c = cells[updI - 1]; if (c && c !== productsText && c !== orderId && c !== updated) status = c; }
-    const source = (srcIdx >= 0 && cells[srcIdx] && cells[srcIdx] !== productsText && cells[srcIdx] !== orderId) ? cells[srcIdx] : '';
-    const k = dateKey + '\u0001' + orderId;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    const rec = { orderId, dateKey, updated, source, productsText, status };
-    out.rows.push(rec);
-    const prev = out.byId.get(orderId);
-    if (!prev || updated >= prev.updated) out.byId.set(orderId, rec);
-  }
-  return out;
-}
 /* .73: Chi tiết từng dòng đơn POS từ tab DON_DA_NHAN (Sheet Kho, 13 cột —
    app tự đồng bộ từ POS ở .69): {orderId, dateKey, updated, source,
-   productsText, status} + byId. Khác nguồn ĐƠN_POS_ẨN cũ ở 3 điểm:
+   productsText, status} + byId. Khác nguồn tab đơn cũ cũ ở 3 điểm:
    (1) dateKey = NGÀY NHẬN HÀNG (cột A, dd/mm/yyyy) — mốc đối soát hằng
    ngày; (2) tab ghi CHÈN-ĐẦU (mới nhất trên cùng) nên bản ghi ĐẦU TIÊN
    của mỗi mã đơn là bản mới nhất — dedupe theo orderId, dòng trên thắng;
@@ -9000,7 +8394,7 @@ function mkOrderLine(rawName, qty, sku, lineText) {
    - .73 (tab DON_DA_NHAN): các đoạn "[SKU] Tên (xSL)" nối bằng " | "
      (hoặc ", " trước dấu [) — tách theo từng cặp ngoặc, bỏ tiền tố
      [SKU] khỏi tên, GIỮ SKU làm căn cứ khớp dự phòng ở matchInEntries.
-   - Cũ (tab ĐƠN_POS_ẨN): "Tên A (x1), Tên B (x1000)".
+   - Cũ (tab tab đơn cũ): "Tên A (x1), Tên B (x1000)".
    Text có '[' mà tách được ít nhất 1 đoạn ngoặc → dùng kết quả ngoặc;
    còn lại rơi về định dạng cũ như trước. */
 function parseOrderLines(text) {
@@ -9104,8 +8498,8 @@ function matchInEntries(line, entries, ctx) {
    .84: ở chế độ PostgreSQL 2 sổ này nằm ở bảng kho_deducted_orders /
    kho_deduct_review — getter đọc từ ĐỆM state do loadKho nạp; đường ghi
    đi qua saveKhoDeducted / saveKhoDeductReview để rẽ đúng nguồn. */
-function khoDeducted() { if (khoPgActive()) return state.khoDeductedPg || {}; return getSettingJson('kho_deducted_orders', {}); }
-function khoDeductReview() { if (khoPgActive()) return state.khoDeductReviewPg || []; return getSettingJson('kho_deduct_review', []); }
+function khoDeducted() { return state.khoDeductedPg || {}; }
+function khoDeductReview() { return state.khoDeductReviewPg || []; }
 /* "Bán theo ngày": dòng đơn POS của 1 ngày, bỏ đơn hủy. qtyOut = đơn đã ra khỏi kho;
    qtyPending = đơn chưa giao. Dòng không khớp/bất thường chỉ đếm vào unmatchedCount.
    .73: "ngày" ở đây là NGÀY NHẬN HÀNG (dateKey của DON_DA_NHAN). */
@@ -9282,23 +8676,6 @@ function khoAvailability(wh) {
 }
 /* Đảm bảo 2 tab danh mục Kho tồn tại + có header (chỉ tạo khi ghi được và
    không ở chế độ dry-run — dry-run ghi chỉ in log). Theo khuôn ensureHrTabs. */
-let khoCatEnsured = false;
-async function ensureKhoCatalogTabs() {
-  if (khoPgActive()) return; // .84: bảng kho_catalog/kho_standards đã có qua DDL
-  if (khoCatEnsured || DRY_RUN || !WRITABLE) return;
-  const id = connIds().kho;
-  const titles = await apiSheetTitles(id);
-  for (const [tab, header] of [[KHO_CAT_TAB, KHO_CAT_HEADER], [KHO_STD_TAB, KHO_STD_HEADER]]) {
-    if (!titles.includes(tab)) {
-      await apiAddSheet(id, tab);
-      await apiValuesAppend(id, tab, [header], true);
-    } else {
-      const rows = await apiValuesGet(id, tab, 'A1:Z1');
-      if (!rows.length || !String(rows[0][0] || '').trim()) await apiValuesUpdate(id, tab, 'A1', [header], true);
-    }
-  }
-  khoCatEnsured = true;
-}
 /* Ghi lại TOÀN BỘ 1 tab danh mục (header + dòng) từ A1; đệm dòng trống tới
    độ dài cũ đã biết để xoá hẳn các dòng thừa phía dưới (bài học .42: đệm []
    bị Sheets API bỏ qua → dòng ma; phải đệm ''). */
@@ -9334,17 +8711,7 @@ async function addKhoUnit(rawUnit) {
     state.khoUnits = units;
     return { unit: pgHit || unit, units, created: !pgHit };
   }
-  await ensureKhoCatalogTabs();
-  const catR = await readTabSafe(connIds().kho, KHO_CAT_TAB);
-  if (catR.mode === 'error') throw new Error(`Không đọc đối chiếu được danh mục Kho để lưu ĐVT mới (${String(catR.error || 'lỗi đọc').slice(0, 140)}).`);
-  const fresh = parseKhoCatalog(catR.rows, [], true, false);
-  const freshHit = fresh.units.find(u => normUnitKey(u) === normUnitKey(unit));
-  if (freshHit) { state.khoUnits = fresh.units; return { unit: freshHit, units: fresh.units, created: false }; }
-  const dvtCount = (catR.rows || []).slice(1).filter(r => String(r[0] || '').trim().toLowerCase() === 'dvt').length;
-  await apiValuesAppend(connIds().kho, KHO_CAT_TAB, [['dvt', unit, dvtCount + 1]], true);
-  const units = ensureRequiredKhoUnits([...fresh.units, unit]);
-  state.khoUnits = units;
-  return { unit, units, created: true };
+  throw new Error('Neon Kho chưa cấu hình — không lưu ĐVT sang Google Sheet.');
 }
 /* TỰ TRỪ KHO khi CHỐT 1 phiên đối soát — port processReconDeduction của app kho:
    mỗi mã đơn chỉ xử lí 1 lần theo sổ kho_deducted_orders (chốt lại cùng phiên KHÔNG trừ
@@ -9664,24 +9031,7 @@ function parseKhoVoids(rows) {
   });
   return map;
 }
-/* .64: tạo tab PHIẾU_HỦY + header khi ghi lần đầu (mẫu ensureKhoCatalogTabs). */
-let khoVoidTabReady = false;
-let khoInSkuHeaderOk = false; /* .65: đã kiểm tra tiêu đề cột M 'Mã sản phẩm' của NHẬP_HÀNG trong tiến trình này chưa (xem POST /api/kho/slips) */
-async function ensureKhoVoidTab() {
-  if (khoPgActive()) return; // .84: bảng kho_voids đã có qua DDL — không tạo tab Sheet
-  if (khoVoidTabReady || DRY_RUN || !WRITABLE) return;
-  const id = connIds().kho;
-  const titles = await apiSheetTitles(id);
-  if (!titles.includes(KHO_VOID_TAB)) {
-    await apiAddSheet(id, KHO_VOID_TAB);
-    await apiValuesUpdate(id, KHO_VOID_TAB, 'A1', [KHO_VOID_HEADER], true);
-  } else {
-    const head = await apiValuesGet(id, KHO_VOID_TAB, 'A1:F1');
-    if (!head.length || !String((head[0] || [])[0] || '').trim()) await apiValuesUpdate(id, KHO_VOID_TAB, 'A1', [KHO_VOID_HEADER], true);
-  }
-  khoVoidTabReady = true;
-}
-
+/* .64: tạo tab PHIẾU_HỦY + header khi ghi lần đầu (mẫu hàm tạo tab cũ). */
 /* .68: đọc tab XAC_NHAN_POS → Map Mã phiếu -> hành động MỚI NHẤT. Tab
    ghi chèn-đầu (.64) nên dòng của 1 phiếu xuất hiện MỚI NHẤT TRƯỚC —
    dòng đầu tiên gặp của mỗi mã phiếu là trạng thái hiệu lực, các dòng
@@ -9696,23 +9046,7 @@ function parseKhoPosConfirms(rows) {
   });
   return map;
 }
-/* .68: tạo tab XAC_NHAN_POS + header khi ghi lần đầu (mẫu ensureKhoVoidTab). */
-let khoPosConfirmTabReady = false;
-async function ensureKhoPosConfirmTab() {
-  if (khoPgActive()) return; // .84: bảng kho_pos_confirms đã có qua DDL
-  if (khoPosConfirmTabReady || DRY_RUN || !WRITABLE) return;
-  const id = connIds().kho;
-  const titles = await apiSheetTitles(id);
-  if (!titles.includes(KHO_POS_CONFIRM_TAB)) {
-    await apiAddSheet(id, KHO_POS_CONFIRM_TAB);
-    await apiValuesUpdate(id, KHO_POS_CONFIRM_TAB, 'A1', [KHO_POS_CONFIRM_HEADER], true);
-  } else {
-    const head = await apiValuesGet(id, KHO_POS_CONFIRM_TAB, 'A1:D1');
-    if (!head.length || !String((head[0] || [])[0] || '').trim()) await apiValuesUpdate(id, KHO_POS_CONFIRM_TAB, 'A1', [KHO_POS_CONFIRM_HEADER], true);
-  }
-  khoPosConfirmTabReady = true;
-}
-
+/* .68: tạo tab XAC_NHAN_POS + header khi ghi lần đầu (mẫu hàm tạo tab cũ). */
 const KHO_PG_TABLES = ['kho_slips', 'kho_slip_lines', 'kho_voids', 'kho_pos_confirms', 'kho_catalog', 'kho_standards', 'pos_received_orders', 'kho_deducted_orders', 'kho_deduct_review', 'kho_arrivals', 'kho_events', 'weigh_requests', 'weigh_lines', 'weigh_events'];
 /* v188: nạp theo NHÓM đổi — ghi phiếu chỉ nạp phiếu, đồng bộ danh mục chỉ
    nạp danh mục, đơn/cân/sổ phụ riêng; đo byte ước tính từng nhóm. */
@@ -9756,16 +9090,16 @@ async function loadKho() {
      SONG bằng Promise.all thay vì nối tiếp 6 vòng chờ Google như trước
      (đây là chuỗi đọc nối tiếp dài nhất của loadAll/Đồng bộ). Thứ tự
      kết quả giữ nguyên theo thứ tự tab nên bảng phiếu dựng ra y hệt.
-     .73: đọc CẢ DON_DA_NHAN (nguồn chính) lẫn ĐƠN_POS_ẨN (dự phòng)
+     .73: đọc CẢ DON_DA_NHAN (nguồn chính) lẫn tab đơn cũ (dự phòng)
      — 4 tab cuối (danh mục/định mức/hủy/xác nhận POS) tra theo vị trí
      từ CUỐI mảng nên không đổi.
-     .101: ở chế độ PostgreSQL, pgTabRows KHÔNG có tab ĐƠN_POS_ẨN —
+     .101: ở chế độ PostgreSQL, pgTabRows KHÔNG có tab tab đơn cũ —
      trước .101 mỗi lần loadKho vẫn gọi đọc tab này và nhận mode
      'error' lặng lẽ. Nay chế độ pg bỏ hẳn lần đọc đó (giữ nguyên vị
      trí trong mảng kết quả bằng một kết quả trống) — nguồn đơn pg chỉ
      còn pos_received_orders, lỗi thì báo đúng nguồn đó (xem nhánh xử
      lý bên dưới). */
-  const khoTabList = [...tabNames, null, POS_SYNC_ORDERS_TAB, KHO_CAT_TAB, KHO_STD_TAB, KHO_VOID_TAB, KHO_POS_CONFIRM_TAB];
+  const khoTabList = [...tabNames, POS_SYNC_ORDERS_TAB, KHO_CAT_TAB, KHO_STD_TAB, KHO_VOID_TAB, KHO_POS_CONFIRM_TAB];
   const groupStats = {};
   /* 31/12/2026: tối đa 4 tab song song (trước 11 lượt cùng lúc
      trên pool Neon Kho max 6: probe SELECT 1/ghi phiếu xếp hàng
@@ -9776,7 +9110,6 @@ async function loadKho() {
   await Promise.all(Array.from({ length: Math.min(4, khoTabList.length) }, async () => {
     while (khoTabNext < khoTabList.length) {
       const i = khoTabNext++, t = khoTabList[i];
-      if (!t) { rs[i] = khoPgActive() ? { rows: [], mode: 'pg-skip', error: '' } : await readTabSafe(id, 'ĐƠN_POS_ẨN'); continue; }
       const g = khoGroupOfTab(t);
       if (changedGroups && !changedGroups.has(g) && khoRawCache && khoRawCache[i]) {
         groupStats[g] = groupStats[g] || { rows: 0, bytes: 0, cached: true };
@@ -9795,9 +9128,7 @@ async function loadKho() {
   let err = '';
   tabNames.forEach((tab, i) => {
     tables[tab] = rs[i].rows;
-    /* Tab đối soát Sheet đã xoá, không còn là nguồn vận hành:
-       lỗi riêng tab này không được khóa ghi phiếu/xác nhận mua. */
-    if (tab !== KHO_TABS.recon && rs[i].error && !err) err = rs[i].error;
+    if (rs[i].error && !err) err = rs[i].error;
   });
   state.khoSlips = buildKhoSlips(tables);
   state.khoTablesError = err;
@@ -9873,42 +9204,23 @@ async function loadKho() {
      DON_DA_NHAN (Sheet Kho, app tự đồng bộ từ POS ở .69; dateKey =
      NGÀY NHẬN HÀNG). Tab TỒN TẠI (kể cả chỉ có header = 0 đơn) → dùng
      luôn; tab KHÔNG tồn tại / đọc lỗi (readTabSafe mode 'error') →
-     LÙI về ĐƠN_POS_ẨN như trước .73 và khoPosError ghi rõ đang dùng
+     LÙI về tab đơn cũ như trước .73 và khoPosError ghi rõ đang dùng
      nguồn dự phòng để giao diện báo cho người dùng biết.
-     .101: nhánh dự phòng ĐƠN_POS_ẨN CHỈ còn ở chế độ Sheet — chế độ
+     .101: nhánh dự phòng tab đơn cũ CHỈ còn ở chế độ Sheet — chế độ
      pg không đọc tab này nữa và khi nguồn chính (pos_received_orders)
      lỗi thì giữ last-good + báo đúng nguồn (nhánh riêng bên dưới). */
-  const pos = rs[tabNames.length];
-  const posNew = rs[tabNames.length + 1];
+  const posNew = rs[tabNames.length];
   if (posNew.mode !== 'error') {
     const det = parsePosReceivedDetails(posNew.rows);
-    /* .37 (Đ8): chỉ nạp cửa sổ 35 NGÀY gần nhất của đơn POS vào RAM —
-       phục vụ đối soát (thao tác theo ngày gần) + panel chưa-trừ-kho
-       các range ≤ 30 ngày. Phần quá 37 ngày VẪN NGUYÊN trong bảng
-       (retention 90 ngày giữ nguyên, không xoá thêm): range 90 ngày
-       của panel nạp lười riêng qua khoOrdersWideById khi Admin chọn. */
     const cutoff35 = addDaysKey(todayKey(), -34);
     const winRows = det.rows.filter(r => r.dateKey >= cutoff35);
     state.khoPosOrders = winRows;
     state.khoPosOrderById = new Map(winRows.map(r => [r.orderId, r]));
     state.khoPosExpected = winRows.map(r => ({ dateKey: r.dateKey, orderId: r.orderId }));
     state.khoPosError = posNew.error || '';
-  } else if (khoPgActive()) {
-    /* .101: chế độ pg KHÔNG có nguồn dự phòng ĐƠN_POS_ẨN — nguồn đơn
-       thật là bảng pos_received_orders. Lỗi đọc nguồn này thì GIỮ dữ
-       liệu đơn TỐT GẦN NHẤT trong bộ nhớ (khuôn .65) và khoPosError
-       báo ĐÚNG nguồn thật, thay vì như trước .101: ghi đè dữ liệu đơn
-       bằng bản parse rỗng của một tab không tồn tại + báo "đang dùng
-       nguồn dự phòng ĐƠN_POS_ẨN" — che mất lỗi thật. */
-    state.khoPosError = 'Chưa đọc được nguồn đơn POS đã nhận (bảng pos_received_orders trong PostgreSQL: ' + (posNew.error || 'không rõ') + ') — đang giữ dữ liệu đơn tốt gần nhất trong bộ nhớ.';
-    console.error('Đọc pos_received_orders (PostgreSQL) lỗi — giữ nguyên dữ liệu đơn POS tốt gần nhất trong bộ nhớ:', posNew.error || '');
   } else {
-    const det = parsePosOrderDetails(pos.rows);
-    state.khoPosOrders = det.rows;
-    state.khoPosOrderById = det.byId;
-    state.khoPosExpected = parsePosOrders(pos.rows);
-    state.khoPosError = 'Chưa đọc được tab DON_DA_NHAN (' + (posNew.error || 'không rõ') + ') — đang dùng nguồn dự phòng ĐƠN_POS_ẨN.'
-      + (pos.error ? ' Nguồn dự phòng cũng lỗi: ' + pos.error : '');
+    state.khoPosError = 'Chưa đọc được đơn POS đã nhận trên Neon Kho (' + (posNew.error || 'không rõ') + ') — đang giữ dữ liệu đơn tốt gần nhất trong bộ nhớ.';
+    console.error('Đọc pos_received_orders Neon Kho lỗi — giữ dữ liệu đơn POS tốt gần nhất:', posNew.error || '');
   }
   /* 29/12/2026: phía POS đối chiếu lấy đệm danh mục POS nền máy chủ,
      không đọc pos_stock_snapshot Neon trong loadKho nữa. */
@@ -10034,7 +9346,6 @@ async function loadAll() {
   if (systemPgActive()) { try { await loadSystemPgMirrors(); } catch (e) { console.error('Nạp gương điểm danh từ PostgreSQL lúc khởi động lỗi:', e.message); } }
   /* .84 bổ sung: khởi động ở chế độ pg → QUÉT BÙ gương phiếu hủy còn
      pending từ các lần chạy trước (chạy nền, lỗi chỉ log). */
-  if (khoPgActive()) mirrorPendingKhoVoids('khởi động').catch(e => console.error('Quét bù gương phiếu hủy lúc khởi động lỗi:', e.message));
   /* Kho tab riêng của Sale (.32): khởi tạo sau khi đã nạp nhân sự + Sheet
      Sale; lỗi ở đây KHÔNG chặn khởi động (tự rơi về CAI_DAT trong hàm). */
   /* v3.75: khẩn cấp vẫn khởi tạo kho Sale đường Sheet để báo cáo/lịch ghi được. */
@@ -16042,7 +15353,7 @@ async function db4MigrateInner(dept, actorName) {
   let report = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (dept === 'ship') report = await pgImportShip();
-    else if (dept === 'kho') report = await pgImportKho();
+    else if (dept === 'kho') report = { ok: true, dept: 'kho', source: 'pg', note: 'Kho đã Neon-only, không nạp từ Sheet.' };
     else if (dept === 'sale') report = await pgImportSale();
     else { const setRep = await pgImportSettings(); report = await pgImportSystem(); if (setRep && setRep.ok === false) report = { ...report, ok: false, settingsReport: setRep }; }
     if (!report || report.ok !== false) break;
@@ -16113,6 +15424,7 @@ async function db4MigrateInner(dept, actorName) {
 }
 async function db4Rollback(dept) {
   if (!DB4_ORDER.includes(dept)) throw new Error('Bộ phận không hợp lệ.');
+  if (dept === 'kho') throw new Error('Kho đã Neon-only từ 01/01/2027 — không quay lui Google Sheet.');
   if (dept === 'nhan_vien') {
     try { await pgSetSetting('data_source_settings', 'sheet'); } catch {}
     state.sysSource = 'sheet'; state.devicesPg = null;
@@ -21594,7 +20906,7 @@ const CONN_GATES = {
   'neon-ship': { label: 'Neon · Ship–Vận đơn', dept: 'ship', fields: [['connectionString', 'Chuỗi kết nối Neon Ship–Vận đơn', 1]] },
   'neon-nhanvien': { label: 'Neon · Nhân viên', dept: 'nhan_vien', fields: [['connectionString', 'Chuỗi kết nối Neon Nhân viên', 1]] },
   pos: { label: 'POS Pancake', fields: [['apiKey', 'Khóa API POS đồng bộ', 1], ['shopId', 'ID cửa hàng POS', 0]] },
-  sheets: { label: 'Google Sheets', fields: [['hrId', 'ID Sheet Nhân sự & Hệ thống', 0], ['opsId', 'ID Sheet Vận đơn–Ship', 0], ['khoId', 'ID Sheet Kho', 0], ['serviceAccountJson', 'JSON tài khoản dịch vụ Google', 1]] },
+  sheets: { label: 'Google Sheets', fields: [['hrId', 'ID Sheet Nhân sự & Hệ thống', 0], ['opsId', 'ID Sheet Vận đơn–Ship', 0], ['serviceAccountJson', 'JSON tài khoản dịch vụ Google', 1]] },
   drive: { label: 'Google Drive', fields: [['oauthClientId', 'OAuth Client ID', 0], ['oauthClientSecret', 'OAuth Client Secret', 1], ['oauthRefreshToken', 'OAuth Refresh Token', 1], ['folderId', 'ID thư mục Drive kiểm tra (không bắt buộc)', 0]] },
   oracle: { label: 'Oracle Cloud', fields: [['connectionString', 'Chuỗi kết nối Oracle/PostgreSQL (nếu có)', 1], ['host', 'Máy chủ Oracle (https://… nếu có)', 0], ['tenancy', 'Tenancy', 0], ['supportId', 'Mã hỗ trợ Oracle', 0]] }
 };
@@ -22190,29 +21502,9 @@ function khoPosCatalog() {
 /* Đích ghi của cả 2 chức năng: FILE KHO (connIds().kho) — tab
    TỒN_KHO_POS + DON_DA_NHAN nằm chung file với mọi dữ liệu Kho. */
 
-/* Đảm bảo 2 tab đích tồn tại + có header đúng (khuôn ensureKhoPosConfirmTab).
+/* Đảm bảo 2 tab đích tồn tại + có header đúng (khuôn hàm tạo tab cũ).
    File thật đã có sẵn cả 2 tab + header — hàm này là lưới an toàn cho
    harness / khi tab bị xoá nhầm. */
-let posSyncTabsReadyFor = '';
-async function ensurePosSyncTabs() {
-  if (khoPgActive()) return; // .84: 2 bảng đích đồng bộ POS đã có qua DDL
-  if (DRY_RUN || !WRITABLE) return;
-  const id = connIds().kho;
-  if (posSyncTabsReadyFor === id) return;
-  const titles = await apiSheetTitles(id);
-  for (const [tab, header] of [[POS_SYNC_ORDERS_TAB, POS_SYNC_ORDERS_HEADER]]) {
-    const lastCol = String.fromCharCode(64 + header.length);
-    if (!titles.includes(tab)) {
-      await apiAddSheet(id, tab);
-      await apiValuesUpdate(id, tab, 'A1', [header], true);
-    } else {
-      const head = await apiValuesGet(id, tab, `A1:${lastCol}1`);
-      if (!head.length || !String((head[0] || [])[0] || '').trim()) await apiValuesUpdate(id, tab, 'A1', [header], true);
-    }
-  }
-  posSyncTabsReadyFor = id;
-}
-
 /* Mốc unix (giây) đầu ngày của 1 ngày Asia/Bangkok (UTC+7 cố định,
    không giờ mùa) — pos_order.list lọc updated_at theo khoảng này. */
 function bkkDayStartUnix(dateKey) {
@@ -22574,70 +21866,24 @@ function posSyncCutoffKey(runDateKey) {
   return d.toISOString().slice(0, 10);
 }
 async function writePosOrdersTab(rows, runDateKey) {
-  const id = connIds().kho;
-  await ensurePosSyncTabs();
-  /* v2.221226.5 cắt truyền Neon: chế độ pg chỉ hỏi đúng các mã sắp
-     ghi (ANY) để kiểm trùng — trước đây apiValuesGet kéo 35 ngày
-     pos_received_orders mỗi ngày đồng bộ. Đếm added/dup giữ nguyên.
-     Đường Sheet giữ cách đọc tab cũ. */
-  let seen;
-  if (khoPgActive()) {
-    const codes = [...new Set(rows.map(r => String((r && r[2]) || '').trim()).filter(Boolean))];
-    seen = new Set();
-    if (codes.length) {
-      const ex = await dbQuery(
-        'SELECT pos_order_id FROM pos_received_orders WHERE pos_order_id = ANY($1::text[])', [codes], 'kho');
-      for (const x of ex.rows) seen.add(String(x.pos_order_id || '').trim());
-    }
-  } else {
-    let existing = [];
-    try { existing = await apiValuesGet(id, POS_SYNC_ORDERS_TAB, 'A1:C10000'); } catch { existing = []; }
-    seen = new Set(existing.slice(1).map(r => String((r && r[2]) || '').trim()).filter(Boolean));
+  if (!khoPgActive()) throw new Error('Neon Kho chưa cấu hình — không ghi đơn POS sang Google Sheet.');
+  const codes = [...new Set(rows.map(r => String((r && r[2]) || '').trim()).filter(Boolean))];
+  const seen = new Set();
+  if (codes.length) {
+    const ex = await dbQuery('SELECT pos_order_id FROM pos_received_orders WHERE pos_order_id = ANY($1::text[])', [codes], 'kho');
+    for (const x of ex.rows) seen.add(String(x.pos_order_id || '').trim());
   }
-  const fresh = [];
-  let dup = 0;
+  const fresh = []; let dup = 0;
   for (const r of rows) {
     const code = String(r[2] || '').trim();
     if (code && seen.has(code)) { dup++; continue; }
     if (code) seen.add(code);
     fresh.push(r);
   }
-  if (fresh.length) await insertRowsTop(id, POS_SYNC_ORDERS_TAB, fresh, true);
-  /* .84: chế độ pg — cắt cũ bằng DELETE theo date_key trong Postgres
-     (không có deleteDimension của Sheets); kết quả tương đương vì phía
-     đọc gom theo date_key. */
-  if (khoPgActive()) {
-    let trimmedPg = 0, trimWarnPg = '';
-    try { trimmedPg = await pgTrimReceivedOrders(posSyncCutoffKey(runDateKey)); }
-    catch (e) { trimWarnPg = 'Không cắt được dữ liệu cũ hơn 3 tháng: ' + (e.message || 'không rõ'); }
-    return { added: fresh.length, dup, trimmed: trimmedPg, trimWarn: trimWarnPg };
-  }
-  /* Cắt cũ: tab luôn mới-nhất-trên-cùng nên phần quá 3 tháng là MỘT
-     KHỐI LIỀN Ở ĐUÔI — đi từ dưới lên tới dòng đầu tiên còn trong hạn
-     thì dừng, xoá cả khối bằng deleteDimension. Đọc lỗi → KHÔNG xoá,
-     chỉ cảnh báo trong kết quả chạy (trimWarn). */
+  if (fresh.length) await insertRowsTop(connIds().kho, POS_SYNC_ORDERS_TAB, fresh, true);
   let trimmed = 0, trimWarn = '';
-  try {
-    const dates = await apiValuesGet(id, POS_SYNC_ORDERS_TAB, 'A1:A10000');
-    const cutoff = posSyncCutoffKey(runDateKey);
-    let last = dates.length - 1;
-    while (last >= 1) {
-      const dk = parseDateKey(dates[last] && dates[last][0]);
-      if (dk && dk < cutoff) { last--; continue; }
-      break;
-    }
-    const count = (dates.length - 1) - last;
-    if (count > 0) {
-      if (DRY_RUN) { console.log(`[DRY-RUN] DELETE-ROWS sheet=${id} tab=${POS_SYNC_ORDERS_TAB} :: ${count} dòng cũ hơn ${cutoff}`); trimmed = count; }
-      else if (WRITABLE) {
-        const gid = await apiSheetGridId(id, POS_SYNC_ORDERS_TAB);
-        await sheetsApi('POST', `/v4/spreadsheets/${id}:batchUpdate`, {
-          requests: [{ deleteDimension: { range: { sheetId: gid, dimension: 'ROWS', startIndex: last + 1, endIndex: dates.length } } }]
-        });
-        trimmed = count;
-      }
-    }
-  } catch (e) { trimWarn = 'Không cắt được dữ liệu cũ hơn 3 tháng: ' + (e.message || 'không rõ'); }
+  try { trimmed = await pgTrimReceivedOrders(posSyncCutoffKey(runDateKey)); }
+  catch (e) { trimWarn = 'Không cắt được dữ liệu cũ hơn 3 tháng: ' + (e.message || 'không rõ'); }
   return { added: fresh.length, dup, trimmed, trimWarn };
 }
 
@@ -23697,7 +22943,6 @@ function khoDiscardTotals(from, to) {
    Backoff của từng nguồn được tôn trọng; đang có lượt chạy thì tick
    bỏ qua (coalesce) thay vì xếp thêm lượt gọi. */
 let posSyncTickBusy = false;
-let lastVoidMirrorAutoAt = 0;
 function posSyncDueSources(cfg, nowMs) {
   if (!cfg || cfg.autoEnabled === false || !cfg.apiKey || !posSyncOperatingAt(nowMs)) return [];
   const due = [];
@@ -23719,10 +22964,6 @@ async function posSyncTick() {
   posSyncTickBusy = true;
   try {
     await ensureCache();
-    if (khoPgActive() && Date.now() - lastVoidMirrorAutoAt > 55000) {
-      lastVoidMirrorAutoAt = Date.now();
-      mirrorPendingKhoVoids('tick đồng bộ').catch(() => {});
-    }
     /* .76: ghi bù hàng đợi ngoại tuyến chạy MỖI tick, kể cả ngoài
        giờ vận hành, khi còn đơn chờ ghi POS (đơn chờ qua đêm được
        ghi bù ngay khi POS thông lại, không chờ giờ vận hành). */
@@ -25926,20 +25167,20 @@ async function adminRevFlows(tk) {
     return khoHandlers.khoApiKhoProcControlGetHandler({ PROC_EXPORT_TYPE, canAct, isAdmin, needUser, procCanApprove, procCanView, procReport, procWipState, refreshKho, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/proc-control/config' && method === 'POST') {
-    return khoHandlers.khoApiKhoProcControlConfigPostHandler({ audit, needAct, procCtrl, readBody, requireWritable, saveProcCtrl, send }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoProcControlConfigPostHandler({ audit, needAct, procCtrl, readBody, requireKhoWritable, saveProcCtrl, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/proc-control/approve-flag' && method === 'POST') {
-    return khoHandlers.khoApiKhoProcControlApproveFlagPostHandler({ audit, needUser, nowFull, procCanApprove, procCtrl, readBody, requireWritable, saveProcCtrl, send }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoProcControlApproveFlagPostHandler({ audit, needUser, nowFull, procCanApprove, procCtrl, readBody, requireKhoWritable, saveProcCtrl, send }, { req, res, url, user, method, path: p });
   }
   /* Trả nguyên liệu dở dang về kho chính: sinh phiếu NHẬP gắn phiếu xuất
      gốc (supplier ghi rõ) + ghi liên kết vào proc_control.returns. */
   if (p === '/api/kho/proc-return' && method === 'POST') {
-    return khoHandlers.khoApiKhoProcReturnPostHandler({ KHO_TABS, appendKhoRows, audit, isAdmin, khoSlipIncremental, khoWriteGuardError, loadKho, needAct, nowFull, procCtrl, procKeyOf, procWipState, readBody, requireWritable, resolveSkuForLine, round3, saveProcCtrl, send, slipCode, slipCodeNextFree, slipCodeTaken, stampSheetCache }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoProcReturnPostHandler({ KHO_TABS, appendKhoRows, audit, isAdmin, khoSlipIncremental, khoWriteGuardError, loadKho, needAct, nowFull, procCtrl, procKeyOf, procWipState, readBody, requireKhoWritable, resolveSkuForLine, round3, saveProcCtrl, send, slipCode, slipCodeNextFree, slipCodeTaken, stampSheetCache }, { req, res, url, user, method, path: p });
   }
   /* Phiếu điều chỉnh tồn dở dang (phiếu xuất đã tiêu hao không sửa trực
      tiếp): Kho tạo yêu cầu, quản lí Kho/Admin duyệt mới áp vào cân bằng. */
   if (p === '/api/kho/proc-adjust' && method === 'POST') {
-    return khoHandlers.khoApiKhoProcAdjustPostHandler({ audit, isAdmin, needAct, needUser, nowFull, procCanApprove, procCtrl, procKeyOf, procWipState, readBody, requireWritable, saveProcCtrl, send }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoProcAdjustPostHandler({ audit, isAdmin, needAct, needUser, nowFull, procCanApprove, procCtrl, procKeyOf, procWipState, readBody, requireKhoWritable, saveProcCtrl, send }, { req, res, url, user, method, path: p });
   }
   /* Danh mục Kho (ĐVT tùy chỉnh + công đoạn) + định mức quy đổi (.47):
      ĐỌC cho mọi tài khoản có quyền kho (form phiếu cần); GHI chỉ Admin —
@@ -25948,7 +25189,7 @@ async function adminRevFlows(tk) {
     return khoHandlers.khoApiKhoCatalogGetHandler({ KHO_DEFAULT_STAGES, KHO_DEFAULT_UNITS, KHO_DEFAULT_WAREHOUSE, canAct, canDo, isAdmin, khoUnitsNeonList, needUser, refreshKho, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/catalog' && method === 'POST') {
-    return khoHandlers.khoApiKhoCatalogPostHandler({ KHO_CAT_HEADER, KHO_CAT_TAB, KHO_STD_HEADER, KHO_STD_TAB, audit, canAct, connIds, ensureKhoCatalogTabs, ensureRequiredKhoUnits, isAdmin, needAct, nowFull, parseKhoCatalog, readBody, readTabSafe, requireWritable, rewriteKhoCatalogTab, send, state }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoCatalogPostHandler({ KHO_CAT_HEADER, KHO_CAT_TAB, KHO_STD_HEADER, KHO_STD_TAB, audit, canAct, connIds, ensureRequiredKhoUnits, isAdmin, needAct, nowFull, parseKhoCatalog, readBody, readTabSafe, requireKhoWritable, rewriteKhoCatalogTab, send, state }, { req, res, url, user, method, path: p });
   }
   /* v57 ĐVT tính cấu hình vận hành: thêm/sửa/xóa lưu Neon Kho
      (kho_catalog kind=dvt), nhập hàng chọn từ danh sách này. */
@@ -25962,7 +25203,7 @@ async function adminRevFlows(tk) {
      kho có quyền thao tác nhập hàng; Admin chỉ kiểm soát nên không
      dùng đường này (Admin quản danh mục ở Cài đặt Kho như cũ). */
   if (p === '/api/kho/units' && method === 'POST') {
-    return khoHandlers.khoApiKhoUnitsPostHandler({ addKhoUnit, audit, canAct, canKhoConfigU, readBody, requireWritable, send }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoUnitsPostHandler({ addKhoUnit, audit, canAct, canKhoConfigU, readBody, requireKhoWritable, send }, { req, res, url, user, method, path: p });
   }
   /* v55 Drive ảnh app: trạng thái/kiểm tra/test + upload chung.
      OAuth GOOGLE_OAUTH_* backend cũ tự kết nối, không lộ secret,
@@ -26019,7 +25260,7 @@ async function adminRevFlows(tk) {
     return khoHandlers.khoApiKhoWarehousesGetHandler({ KHO_DEFAULT_WAREHOUSE, canAct, canDo, canKhoApproveU, canKhoConfigU, computeLedger, khoWarehousesDb, needUser, refreshKho, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/warehouses' && method === 'POST') {
-    return khoHandlers.khoApiKhoWarehousesPostHandler({ audit, canKhoConfigU, dbEnsureKhoSchema, dbQuery, deptEnvConfigured, khoWarehousesCacheClear, needUser, nowText, readBody, requireWritable, send }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoWarehousesPostHandler({ audit, canKhoConfigU, dbEnsureKhoSchema, dbQuery, deptEnvConfigured, khoWarehousesCacheClear, needUser, nowText, readBody, requireKhoWritable, send }, { req, res, url, user, method, path: p });
   }
   /* Ngưỡng sắp hết theo ĐVT (22/12): chưa đặt = không sắp hết,
      KHÔNG mặc định. threshold null = xóa ngưỡng của ĐVT đó. */
@@ -26027,7 +25268,7 @@ async function adminRevFlows(tk) {
     return khoHandlers.khoApiKhoUnitThresholdsGetHandler({ canDo, canKhoApproveU, canKhoConfigU, khoThresholdsDb, needUser, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/unit-thresholds' && method === 'POST') {
-    return khoHandlers.khoApiKhoUnitThresholdsPostHandler({ audit, canKhoConfigU, dbEnsureKhoSchema, dbQuery, deptEnvConfigured, khoThresholdsCacheClear, khoThresholdsDb, needUser, nowText, readBody, requireWritable, send }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoUnitThresholdsPostHandler({ audit, canKhoConfigU, dbEnsureKhoSchema, dbQuery, deptEnvConfigured, khoThresholdsCacheClear, khoThresholdsDb, needUser, nowText, readBody, requireKhoWritable, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/summary' && method === 'GET') {
     return khoHandlers.khoSummaryHandler({ send, canKhoApproveU, needFeature, refreshKho, khoSummaryCounts }, { req, res, url, user, method, path: p });
@@ -26103,7 +25344,7 @@ async function adminRevFlows(tk) {
     return khoHandlers.khoApiKhoSlipsGetHandler({ buildCanon, canKhoApproveU, dbEnsureWeighSchema, dbQuery, deptEnvConfigured, isAdmin, khoReconDeductionOf, khoSlipsSummary, needFeatureAny, normProdName, posItemsPreferred, productLabel, refreshKho, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/slips' && method === 'POST') {
-    return khoHandlers.khoApiKhoSlipsPostHandler({ khoSlipIncremental, DRY_RUN, KHO_DEFAULT_STAGES, KHO_DEFAULT_WAREHOUSE, KHO_TABS, WRITABLE, addKhoUnit, apiValuesGet, apiValuesUpdate, appendKhoRows, audit, buildCanon, cleanInboundLines, computeLedger, connIds, ensureRequiredKhoUnits, entryKeyOf, findConvStandard, https, isAdmin, khoAvailability, khoHeldQtyMap, khoInSkuHeaderOk, khoInboundInFlight, khoPgActive, khoPosCatalogBlock, khoWriteGuardError, ledgerBalanceOf, loadKho, needAct, normProdName, normUnit, normUnitKey, nowFull, parseSlipPhotos, posSyncCheckInboundSlip, procKeyOf, procWipState, processKhoReconDeduction, readBody, requireWritable, resolveSkuForLine, round3, send, slipCode, slipCodeNextFree, slipPhotoCell, stampSheetCache, state, __set_khoInSkuHeaderOk: v => { khoInSkuHeaderOk = v; } }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoSlipsPostHandler({ khoSlipIncremental, DRY_RUN, KHO_DEFAULT_STAGES, KHO_DEFAULT_WAREHOUSE, KHO_TABS, WRITABLE, addKhoUnit, apiValuesGet, apiValuesUpdate, appendKhoRows, audit, buildCanon, cleanInboundLines, computeLedger, connIds, ensureRequiredKhoUnits, entryKeyOf, findConvStandard, https, isAdmin, khoAvailability, khoHeldQtyMap, khoInSkuHeaderOk, khoInboundInFlight, khoPgActive, khoPosCatalogBlock, khoWriteGuardError, ledgerBalanceOf, loadKho, needAct, normProdName, normUnit, normUnitKey, nowFull, parseSlipPhotos, posSyncCheckInboundSlip, procKeyOf, procWipState, processKhoReconDeduction, readBody, requireKhoWritable, resolveSkuForLine, round3, send, slipCode, slipCodeNextFree, slipPhotoCell, stampSheetCache, state, __set_khoInSkuHeaderOk: v => { khoInSkuHeaderOk = v; } }, { req, res, url, user, method, path: p });
   }
   /* .64 (June chốt 02/12 19:02): HỦY phiếu/dòng Kho thay XOÁ CỨNG.
      Body: { code, lineNo? (bỏ trống = hủy CẢ PHIẾU), reason (BẮT BUỘC) }.
@@ -26118,10 +25359,10 @@ async function adminRevFlows(tk) {
      điều chỉnh tồn (phát lại sổ cộng chênh lệch đã lưu theo dòng);
      từ chối bắt buộc lý do, tồn không đổi. */
   if (p === '/api/kho/slips/kiem-approve' && method === 'POST') {
-    return khoHandlers.khoApiKhoSlipsKiemApprovePostHandler({ KHO_TABS, apiValuesUpdate, audit, canKhoApproveU, connIds, dbEnsureKhoSchema, dbQuery, insertNotifications, khoPgActive, khoRamPatch, khoWriteGuardError, loadKho, loadMessages, needUser, nowFull, nowVi, readBody, refreshKho, requireWritable, send, stampSheetCache, state }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoSlipsKiemApprovePostHandler({ KHO_TABS, apiValuesUpdate, audit, canKhoApproveU, connIds, dbEnsureKhoSchema, dbQuery, insertNotifications, khoPgActive, khoRamPatch, khoWriteGuardError, loadKho, loadMessages, needUser, nowFull, nowVi, readBody, refreshKho, requireKhoWritable, send, stampSheetCache, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/slips/void' && method === 'POST') {
-    return khoHandlers.khoApiKhoSlipsVoidPostHandler({ KHO_VOID_TAB, audit, canAct, connIds, ensureKhoVoidTab, insertRowsTop, isAdmin, khoPgActive, khoRamPatch, khoWriteGuardError, loadKho, mirrorPendingKhoVoids, nowFull, readBody, requireWritable, send, stampSheetCache, state }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoSlipsVoidPostHandler({ KHO_VOID_TAB, audit, canAct, connIds, insertRowsTop, isAdmin, khoPgActive, khoRamPatch, khoWriteGuardError, loadKho, nowFull, readBody, requireKhoWritable, send, stampSheetCache, state }, { req, res, url, user, method, path: p });
   }
   /* .68 (June chốt 03/12 11:32): KẾ TOÁN XÁC NHẬN PHIẾU NHẬP ĐÃ NHẬP
      KHO TRÊN POS. Body: { code, action: 'confirm' | 'unconfirm' }.
@@ -26133,7 +25374,7 @@ async function adminRevFlows(tk) {
      không áp luật monitor-only; Kho và bộ phận khác → 403. Phiếu đã
      hủy toàn bộ (.64) không cho xác nhận (hàng không còn hiệu lực). */
   if (p === '/api/kho/slips/pos-confirm' && method === 'POST') {
-    return khoHandlers.khoApiKhoSlipsPosConfirmPostHandler({ KHO_POS_CONFIRM_TAB, audit, canAct, connIds, ensureKhoPosConfirmTab, insertRowsTop, isAdmin, khoRamPatch, khoWriteGuardError, loadKho, nowFull, readBody, requireWritable, send, stampSheetCache, state }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoSlipsPosConfirmPostHandler({ KHO_POS_CONFIRM_TAB, audit, canAct, connIds, insertRowsTop, isAdmin, khoRamPatch, khoWriteGuardError, loadKho, nowFull, readBody, requireKhoWritable, send, stampSheetCache, state }, { req, res, url, user, method, path: p });
   }
   /* .17: TRẠNG THÁI ĐỒNG BỘ POS — mọi tài khoản đã đăng nhập xem
      được độ mới dữ liệu (badge màn vận hành); tuyệt đối không lộ key.
@@ -26142,7 +25383,7 @@ async function adminRevFlows(tk) {
     return khoHandlers.khoApiPosSyncStatusGetHandler({ posSyncPublicStatus, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/pos-sync/run' && method === 'POST') {
-    return khoHandlers.khoApiPosSyncRunPostHandler({ canAct, isAdmin, posSyncPublicStatus, readBody, requireWritable, runPosSyncAll, runPosSyncSource, send, todayKey }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiPosSyncRunPostHandler({ canAct, isAdmin, posSyncPublicStatus, readBody, requireKhoWritable, runPosSyncAll, runPosSyncSource, send, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/pos-sync/config' && method === 'POST') {
     return khoHandlers.khoApiPosSyncConfigPostHandler({ audit, canAct, isAdmin, posSyncCfg, posSyncPublicStatus, posSyncSaveCfg, readBody, send }, { req, res, url, user, method, path: p });
@@ -26548,7 +25789,7 @@ async function adminRevFlows(tk) {
     return ketoanHandlers.ketoanApiShipStatsOrdersGetHandler({ POS_STATUS_LABELS, needFeature, send, shipStatsClassified, shipStatsRange }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/event' && method === 'POST') {
-    return khoHandlers.khoApiKhoEventPostHandler({ appendKhoEvent, audit, isAdmin, khoEvents, needUser, nowText, readBody, requireWritable, send, todayKey }, { req, res, url, user, method, path: p });
+    return khoHandlers.khoApiKhoEventPostHandler({ appendKhoEvent, audit, isAdmin, khoEvents, needUser, nowText, readBody, requireKhoWritable, send, todayKey }, { req, res, url, user, method, path: p });
   }
       if (p === '/api/kho/calendar' && method === 'GET') {
     if (!needFeature(req, res, 'kho-calendar')) return;
@@ -27182,7 +26423,7 @@ async function adminRevFlows(tk) {
 
   /* ---- Cài đặt ---- */
   if (p === '/api/settings' && method === 'GET') {
-    return adminHandlers.adminApiSettingsGetHandler({ DEFAULT_PHOTO_FOLDER, DRY_RUN, GOOGLE_CALLBACK_CANONICAL, KHO_PHOTO_FOLDER_NAME, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, SALE_FILE_TITLE, WRITABLE, archiveExportCfg, archiveLastRun, attCfg, attIpIsCompany, attList, attSaveCfg, autoLogoutEnabled, autoLogoutMins, blockForeignLoginEnabled, canDo, clientIp, connIds, creds, dbConfigured, dbUrlPooler, deliveryPhotoFolderId, devicePolicyEnabled, driveAuthMode, driveTokenSource, getSettingJson, googleConnection, googleConnectionPublic, https, ipPolicy, isAdmin, isDirector, isPrivateIp, isPublicIp, khoPhotoAutoFolderId, khoPhotoFolderId, khoSource, khoVoidMirrorPendingCount, khoWriteLocked, photoFoldersPublic, pinThrottleEnabled, posSyncCfg, posSyncPublicStatus, prefsOf, saleMirrorKeysPresent, salePgCounts, saleRawSetting, saleSource, saleStore, saleWriteLocked, scheduleWindowState, send, sessionDaysCfg, settingsSource, shipDeviceExemptEnabled, shipPgActive, shipPgCounts, shipSource, shipWriteLocked, state, sysPgCounts, systemPgCounts, systemSource, systemWriteLocked, trustedClientIpInfo }, { req, res, url, user, method, path: p });
+    return adminHandlers.adminApiSettingsGetHandler({ DEFAULT_PHOTO_FOLDER, DRY_RUN, GOOGLE_CALLBACK_CANONICAL, KHO_PHOTO_FOLDER_NAME, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, SALE_FILE_TITLE, WRITABLE, archiveExportCfg, archiveLastRun, attCfg, attIpIsCompany, attList, attSaveCfg, autoLogoutEnabled, autoLogoutMins, blockForeignLoginEnabled, canDo, clientIp, connIds, creds, dbConfigured, dbUrlPooler, deliveryPhotoFolderId, devicePolicyEnabled, driveAuthMode, driveTokenSource, getSettingJson, googleConnection, googleConnectionPublic, https, ipPolicy, isAdmin, isDirector, isPrivateIp, isPublicIp, khoPhotoAutoFolderId, khoPhotoFolderId, khoSource, khoWriteLocked, photoFoldersPublic, pinThrottleEnabled, posSyncCfg, posSyncPublicStatus, prefsOf, saleMirrorKeysPresent, salePgCounts, saleRawSetting, saleSource, saleStore, saleWriteLocked, scheduleWindowState, send, sessionDaysCfg, settingsSource, shipDeviceExemptEnabled, shipPgActive, shipPgCounts, shipSource, shipWriteLocked, state, sysPgCounts, systemPgCounts, systemSource, systemWriteLocked, trustedClientIpInfo }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/settings/security' && method === 'POST') {
     return adminHandlers.adminApiSettingsSecurityPostHandler({ audit, autoLogoutEnabled, autoLogoutMins, loginFails, needAct, pinFails, pinThrottleEnabled, readBody, securitySettings, send, sessionDaysCfg, setSettingJson }, { req, res, url, user, method, path: p });
@@ -27738,12 +26979,6 @@ async function adminRevFlows(tk) {
   if (p === '/api/settings/db-check' && method === 'POST') {
     return adminHandlers.adminApiSettingsDbCheckPostHandler({ audit, dbCheckConnection, dbEnsureKhoSchema, needAct, send }, { req, res, url, user, method, path: p });
   }
-  if (p === '/api/settings/db-import-kho' && method === 'POST') {
-    return adminHandlers.adminApiSettingsDbImportKhoPostHandler({ audit, dbConfigured, khoPgActive, mirrorPendingKhoVoids, needAct, nowFull, pgImportKho, pinMatches, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
-  }
-  if (p === '/api/settings/db-source' && method === 'POST') {
-    return adminHandlers.adminApiSettingsDbSourcePostHandler({ audit, dbCheckConnection, dbConfigured, dbEnsureKhoSchema, dbQuery, invalidateSheetCache, loadKho, needAct, readBody, send, setSetting, stampSheetCache }, { req, res, url, user, method, path: p });
-  }
   /* ---- .89: MODULE 0 — nạp nền settings/phiên/thiết bị vào PostgreSQL.
      Cùng cổng 'settings-connections' như các endpoint db-* của Kho.
      Báo cáo nạp + NHAT_KY chỉ chứa số đếm và tên khoá lệch — giá trị
@@ -27756,9 +26991,6 @@ async function adminRevFlows(tk) {
   }
   if (p === '/api/settings/db-write-lock' && method === 'POST') {
     return adminHandlers.adminApiSettingsDbWriteLockPostHandler({ audit, needAct, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
-  }
-  if (p === '/api/settings/db-void-mirror-retry' && method === 'POST') {
-    return adminHandlers.adminApiSettingsDbVoidMirrorRetryPostHandler({ audit, khoPgActive, mirrorPendingKhoVoids, needAct, send }, { req, res, url, user, method, path: p });
   }
   /* ---- .90: MODULE 2 — nạp/chuyển nguồn/khoá ghi cho ĐƠN HÀNG & SHIP.
      Cùng cổng 'settings-connections' và cùng chuẩn xác nhận phá huỷ

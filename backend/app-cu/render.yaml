@@ -30,5 +30,4 @@ services:
       #   sync: false
       # - key: SALE_REPORT_SHEET_ID
       #   sync: false
-      # - key: KHO_SHEET_ID
       #   sync: false

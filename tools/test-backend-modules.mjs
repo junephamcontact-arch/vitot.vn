@@ -296,9 +296,9 @@ await (async () => {
   assert.deepEqual(backend.legacyEndpoints['ketoan-th'], ['/api/admin/profit','/api/dashboard']);
   const extracted = Object.values(backend.handlers).flatMap(h => h.ROUTES.map(r => r.id + ' ' + (r.method || '*') + ' ' + String(r.path)));
   assert.equal(new Set(extracted).size, extracted.length);
-  assert.equal(extracted.length, 298); /* 39 route tới Ship/Vận đơn + 255 handler legacy 11 module + 2 Shopee schedule root 24/12/2026 */
+  assert.equal(extracted.length, 296); /* 01/01/2027 gỡ import/chuyển nguồn/gương Sheet Kho */
   assert.deepEqual(Object.fromEntries(Object.entries(backend.handlers).map(([k,h])=>[k,h.ROUTES.length])),
-    { giamdoc:2, mkt:8, shopee:2, quantri:16, thungan:4, ketoan:4, 'ketoan-th':1, vandon:12, sale:26, hcns:38, kho:74, ship:20, admin:91 });
+    { giamdoc:2, mkt:8, shopee:2, quantri:16, thungan:4, ketoan:4, 'ketoan-th':1, vandon:12, sale:26, hcns:38, kho:74, ship:20, admin:89 });
   for (const m of ['admin','hcns','quantri','sale','mkt','shopee','kho','thungan','ketoan','ketoan-th','giamdoc'])
     assert.ok(backend.handlers[m].ROUTES.length > 0, m + ' có handler thật');
   // Marketing Ads daily report: save/list/delete with fake Neon Sale
@@ -561,8 +561,12 @@ ok('Cân Admin + ảnh dự phòng không khóa dòng + camera dự phòng quét
   assert.equal(scan.includes('scanFileHit(file)'), true);
   const legacy = fs.readFileSync('backend/app-cu/server.js', 'utf8');
   const khoHandlers = fs.readFileSync('backend/modules/kho/handlers.js', 'utf8');
-  assert.equal(legacy.includes('tab !== KHO_TABS.recon && rs[i].error'), true);
-  assert.equal(legacy.includes('chưa ghi phiếu sang Sheet để tránh tách dữ liệu'), true);
+  for (const dead of ['pgImportKho','mirrorPendingKhoVoids','khoVoidMirror','ensureKhoVoidTab','ensureKhoPosConfirmTab','ensureKhoCatalogTabs','ensurePosSyncTabs','ĐƠN_POS_ẨN','KHO_SHEET_ID','db-import-kho','db-void-mirror-retry']) assert.equal(legacy.includes(dead), false, dead);
+  assert.equal(legacy.includes("kho: 'neon-kho'"), true);
+  assert.equal(legacy.includes("out.kho = 'neon-kho'"), true);
+  assert.equal(legacy.includes('function khoPgActive() { return deptEnvConfigured(\'kho\'); }'), true);
+  assert.equal(legacy.includes('Kho không dùng Google Sheet'), true);
+  assert.equal(khoHandlers.includes('sheetMirrored'), false);
   assert.equal(weigh.includes('backupPhotoCode') && weigh.includes('cho-xac-nhan'), true);
   const confirmSeg=khoHandlers.slice(khoHandlers.indexOf('Kiểm tra nguồn ghi TRƯỚC')); assert.equal(confirmSeg.indexOf('khoWriteGuardError') < confirmSeg.indexOf('UPDATE weigh_requests SET pos_order_id'), true);
   assert.equal(khoHandlers.includes("status IN ('weighed','waiting')"), true);

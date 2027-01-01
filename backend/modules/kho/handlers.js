@@ -282,7 +282,7 @@ async function khoApiKhoCatalogGetHandler(deps, ctx) {
 
 async function khoApiKhoCatalogPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { KHO_CAT_HEADER, KHO_CAT_TAB, KHO_STD_HEADER, KHO_STD_TAB, audit, canAct, connIds, ensureKhoCatalogTabs, ensureRequiredKhoUnits, isAdmin, needAct, nowFull, parseKhoCatalog, readBody, readTabSafe, requireWritable, rewriteKhoCatalogTab, send, state } = deps;
+  const { KHO_CAT_HEADER, KHO_CAT_TAB, KHO_STD_HEADER, KHO_STD_TAB, audit, canAct, connIds, ensureRequiredKhoUnits, isAdmin, needAct, nowFull, parseKhoCatalog, readBody, readTabSafe, requireWritable, rewriteKhoCatalogTab, send, state } = deps;
 
     const b = await readBody(req);
     /* ĐVT tùy chỉnh: nhân viên Kho có quyền nhập hàng được THÊM đơn vị
@@ -310,7 +310,6 @@ async function khoApiKhoCatalogPostHandler(deps, ctx) {
       return out;
     };
     try {
-      await ensureKhoCatalogTabs();
       /* .65 — CHỐT ĐỌC-ĐỐI-CHIẾU trước khi GHI ĐÈ 2 tab danh mục (tương
          đương chốt .44 của rewriteSaleTab): đọc lại THẬT cả 2 tab ngay
          trong thao tác này. Đọc lỗi phía nào → HUỶ TOÀN BỘ lần lưu, vì
@@ -322,7 +321,7 @@ async function khoApiKhoCatalogPostHandler(deps, ctx) {
          thật vừa đọc — không tin bộ nhớ nữa. */
       const [catR65, stdR65] = await Promise.all([readTabSafe(connIds().kho, KHO_CAT_TAB), readTabSafe(connIds().kho, KHO_STD_TAB)]);
       if (catR65.mode === 'error' || stdR65.mode === 'error') {
-        return send(res, 400, { error: `Không đọc đối chiếu được tab danh mục Kho trên Sheet (${(catR65.error || stdR65.error || 'lỗi đọc').slice(0, 140)}) — đã huỷ lần lưu này để tránh ghi đè mất dữ liệu. Bấm Đồng bộ rồi thử lại.` });
+        return send(res, 400, { error: `Không đọc đối chiếu được danh mục Kho trên Neon (${(catR65.error || stdR65.error || 'lỗi đọc').slice(0, 140)}) — đã huỷ lần lưu này để tránh ghi đè mất dữ liệu. Bấm Đồng bộ rồi thử lại.` });
       }
       const freshCat = parseKhoCatalog(catR65.rows, stdR65.rows, true, true);
       const unitsRaw = addUnitsOnly
@@ -1349,7 +1348,7 @@ async function khoApiKhoSlipsPostHandler(deps, ctx) {
          đã có phiếu → trả đúng mã phiếu cũ, không ghi thêm dòng nào. */
       if (inboundReqId) {
         const dup = state.khoSlips.find(s => s.type === 'in' && s.clientRequestId === inboundReqId);
-        if (dup) return send(res, 200, { ok: true, code: dup.code, duplicate: true, source: khoPgActive() ? 'pg' : 'sheet' });
+        if (dup) return send(res, 200, { ok: true, code: dup.code, duplicate: true, source: 'pg' });
         if (khoInboundInFlight.has(inboundReqId)) return send(res, 409, { error: 'Phiếu này đang được tạo — chờ vài giây rồi kiểm tra Lịch sử phiếu, không bấm tạo lại.' });
       }
       const cleaned = cleanInboundLines(linesIn, state.khoUnits || []);
@@ -1630,7 +1629,7 @@ async function khoApiKhoSlipsPostHandler(deps, ctx) {
        cả đường thành công lẫn lỗi phía dưới. */
     if (type === 'in' && inboundReqId) {
       const dup2 = state.khoSlips.find(s => s.type === 'in' && s.clientRequestId === inboundReqId);
-      if (dup2) return send(res, 200, { ok: true, code: dup2.code, duplicate: true, source: khoPgActive() ? 'pg' : 'sheet' });
+      if (dup2) return send(res, 200, { ok: true, code: dup2.code, duplicate: true, source: 'pg' });
       if (khoInboundInFlight.has(inboundReqId)) return send(res, 409, { error: 'Phiếu này đang được tạo — chờ vài giây rồi kiểm tra Lịch sử phiếu, không bấm tạo lại.' });
       khoInboundInFlight.add(inboundReqId);
     }
@@ -1671,7 +1670,7 @@ async function khoApiKhoSlipsPostHandler(deps, ctx) {
       /* .94: kèm nguồn Kho HIỆU LỰC lúc ghi phiếu để client báo câu chữ
          đúng nơi đã lưu (pg → "đã lưu vào cơ sở dữ liệu"; sheet → câu cũ
          "đã ghi xuống Google Sheet") — giống khuôn nhãn động của Sale. */
-      const resp = { ok: true, code, source: khoPgActive() ? 'pg' : 'sheet',
+      const resp = { ok: true, code, source: 'pg',
         status: { in: 'Đã nhập', out: 'Đã xuất', check: 'Chờ duyệt kiểm', process: 'Đã chế biến', recon: 'Đã đối soát' }[type] || '',
         ...(type === 'check' ? { checkStatus: 'pending', approvalStatus: 'pending' } : {}) };
       /* Chốt phiên ĐỐI SOÁT → tự trừ kho cho các đơn đã quét (processKhoReconDeduction).
@@ -1751,7 +1750,7 @@ async function khoApiKhoSlipsKiemApprovePostHandler(deps, ctx) {
 
 async function khoApiKhoSlipsVoidPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { KHO_VOID_TAB, audit, canAct, connIds, ensureKhoVoidTab, insertRowsTop, isAdmin, khoPgActive, khoRamPatch, khoWriteGuardError, loadKho, mirrorPendingKhoVoids, nowFull, readBody, requireWritable, send, stampSheetCache, state } = deps;
+  const { KHO_VOID_TAB, audit, canAct, connIds, insertRowsTop, isAdmin, khoPgActive, khoRamPatch, khoWriteGuardError, loadKho, nowFull, readBody, requireWritable, send, stampSheetCache, state } = deps;
 
     const b = await readBody(req);
     const code = String(b.code || '').trim();
@@ -1795,26 +1794,19 @@ async function khoApiKhoSlipsVoidPostHandler(deps, ctx) {
     const at = nowFull();
     const rows = todo.map(n => [slip.code, n, String((slip.lines[n - 1] || {}).name || ''), reason, user.name, at]);
     try {
-      await ensureKhoVoidTab();
       await insertRowsTop(connIds().kho, KHO_VOID_TAB, rows, true);
       if (!(typeof khoRamPatch === 'function' && khoRamPatch('void', { code, lines: todo, reason, by: user.name, at }))) await loadKho();
       stampSheetCache('kho'); // .81: vừa đọc lại sau ghi → đóng dấu đệm Kho
     } catch (e) { return send(res, 400, { error: e.message }); }
-    /* .84 bổ sung: chế độ pg → GƯƠNG bản đầy đủ của phiếu hủy xuống
-       Sheet PHIẾU_HỦY. Đây là bước PHỤ sau khi Postgres đã ghi xong:
-       Sheet lỗi thì thao tác hủy VẪN thành công — dòng hủy nằm ở trạng
-       thái chưa-gương (sheet_mirrored_at rỗng) chờ quét bù. */
-    let mirror = null;
-    if (khoPgActive()) mirror = await mirrorPendingKhoVoids('sau khi hủy phiếu');
     const typeLabel = { in: 'Nhập hàng', out: 'Xuất hàng', check: 'Kiểm kho', process: 'Chế biến / Sơ chế' }[slip.type];
     const wholeSlip = targets.length === (slip.lines || []).length;
-    audit(req, user, 'Xóa phiếu kho (hủy mềm): ' + typeLabel, `Mã phiếu ${code} · ${wholeSlip ? 'hủy cả phiếu' : 'hủy dòng ' + todo.join(', ')} (${todo.length} dòng) · Lý do: ${reason}${mirror ? (mirror.pending === 0 ? ' · Đã gương xuống Sheet PHIẾU_HỦY' : ` · CHƯA gương được xuống Sheet (còn ${mirror.pending} dòng chờ quét bù)`) : ''}`);
-    return send(res, 200, { ok: true, code, voidedLines: todo, ...(mirror ? { sheetMirrored: mirror.pending === 0, sheetMirrorPending: mirror.pending } : {}) });
+    audit(req, user, 'Xóa phiếu kho (hủy mềm): ' + typeLabel, `Mã phiếu ${code} · ${wholeSlip ? 'hủy cả phiếu' : 'hủy dòng ' + todo.join(', ')} (${todo.length} dòng) · Lý do: ${reason}`);
+    return send(res, 200, { ok: true, code, voidedLines: todo });
   }
 
 async function khoApiKhoSlipsPosConfirmPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { KHO_POS_CONFIRM_TAB, audit, canAct, connIds, ensureKhoPosConfirmTab, insertRowsTop, isAdmin, khoRamPatch, khoWriteGuardError, loadKho, nowFull, readBody, requireWritable, send, stampSheetCache, state } = deps;
+  const { KHO_POS_CONFIRM_TAB, audit, canAct, connIds, insertRowsTop, isAdmin, khoRamPatch, khoWriteGuardError, loadKho, nowFull, readBody, requireWritable, send, stampSheetCache, state } = deps;
 
     const b = await readBody(req);
     const code = String(b.code || '').trim();
@@ -1843,7 +1835,6 @@ async function khoApiKhoSlipsPosConfirmPostHandler(deps, ctx) {
     const at = nowFull();
     const actionLabel = action === 'confirm' ? 'Xác nhận' : 'Trả Kho sửa';
     try {
-      await ensureKhoPosConfirmTab();
       await insertRowsTop(connIds().kho, KHO_POS_CONFIRM_TAB, [[code, actionLabel, user.name, at, action === 'confirm' ? posSlipId : '', action === 'return' ? reason : '']], true);
       if (!(typeof khoRamPatch === 'function' && khoRamPatch('posConfirm', { code, action, actionLabel, by: user.name, at, posSlipId: action === 'confirm' ? posSlipId : '', reason: action === 'return' ? reason : '' }))) await loadKho();
       stampSheetCache('kho');

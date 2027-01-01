@@ -60,14 +60,10 @@ Object.freeze({ id: 'admin.db-migration-closed', method: null, path: /^\/api\/se
   Object.freeze({ id: 'admin.adminApiSettingsPrefsPostHandler', method: 'POST', path: '/api/settings/prefs', phase: 'post-auth' }),
   Object.freeze({ id: 'admin.adminApiSettingsPinPostHandler', method: 'POST', path: '/api/settings/pin', phase: 'post-auth' }),
   Object.freeze({ id: 'admin.adminApiSettingsConnectionsPostHandler', method: 'POST', path: '/api/settings/connections', phase: 'post-auth' }),
-  Object.freeze({ id: 'admin.adminApiSettingsDbCheckPostHandler', method: 'POST', path: '/api/settings/db-check', phase: 'post-auth' }),
-  Object.freeze({ id: 'admin.adminApiSettingsDbImportKhoPostHandler', method: 'POST', path: '/api/settings/db-import-kho', phase: 'post-auth' }),
-  Object.freeze({ id: 'admin.adminApiSettingsDbSourcePostHandler', method: 'POST', path: '/api/settings/db-source', phase: 'post-auth' }),
+  Object.freeze({ id: 'admin.adminApiSettingsDbCheckPostHandler', method: 'POST', path: '/api/settings/db-check', phase: 'post-auth' }),  Object.freeze({ id: 'admin.adminApiSettingsDbSourcePostHandler', method: 'POST', path: '/api/settings/db-source', phase: 'post-auth' }),
   Object.freeze({ id: 'admin.adminApiSettingsDbImportSettingsPostHandler', method: 'POST', path: '/api/settings/db-import-settings', phase: 'post-auth' }),
   Object.freeze({ id: 'admin.adminApiSettingsDbSourceSettingsPostHandler', method: 'POST', path: '/api/settings/db-source-settings', phase: 'post-auth' }),
-  Object.freeze({ id: 'admin.adminApiSettingsDbWriteLockPostHandler', method: 'POST', path: '/api/settings/db-write-lock', phase: 'post-auth' }),
-  Object.freeze({ id: 'admin.adminApiSettingsDbVoidMirrorRetryPostHandler', method: 'POST', path: '/api/settings/db-void-mirror-retry', phase: 'post-auth' }),
-  Object.freeze({ id: 'admin.adminApiSettingsDbImportShipPostHandler', method: 'POST', path: '/api/settings/db-import-ship', phase: 'post-auth' }),
+  Object.freeze({ id: 'admin.adminApiSettingsDbWriteLockPostHandler', method: 'POST', path: '/api/settings/db-write-lock', phase: 'post-auth' }),  Object.freeze({ id: 'admin.adminApiSettingsDbImportShipPostHandler', method: 'POST', path: '/api/settings/db-import-ship', phase: 'post-auth' }),
   Object.freeze({ id: 'admin.adminApiSettingsDbSourceShipPostHandler', method: 'POST', path: '/api/settings/db-source-ship', phase: 'post-auth' }),
   Object.freeze({ id: 'admin.adminApiSettingsDbWriteLockShipPostHandler', method: 'POST', path: '/api/settings/db-write-lock-ship', phase: 'post-auth' }),
   Object.freeze({ id: 'admin.adminApiSettingsDbImportSalePostHandler', method: 'POST', path: '/api/settings/db-import-sale', phase: 'post-auth' }),
@@ -1292,7 +1288,7 @@ async function adminApiAdminCustomersGetHandler(deps, ctx) {
 
 async function adminApiSettingsGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { DEFAULT_PHOTO_FOLDER, DRY_RUN, GOOGLE_CALLBACK_CANONICAL, KHO_PHOTO_FOLDER_NAME, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, SALE_FILE_TITLE, WRITABLE, archiveExportCfg, archiveLastRun, attCfg, attIpIsCompany, attList, attSaveCfg, autoLogoutEnabled, autoLogoutMins, blockForeignLoginEnabled, canDo, clientIp, connIds, creds, dbConfigured, dbUrlPooler, deliveryPhotoFolderId, devicePolicyEnabled, driveAuthMode, driveTokenSource, getSettingJson, googleConnection, googleConnectionPublic, https, ipPolicy, isAdmin, isDirector, isPrivateIp, isPublicIp, khoPhotoAutoFolderId, khoPhotoFolderId, khoSource, khoVoidMirrorPendingCount, khoWriteLocked, photoFoldersPublic, pinThrottleEnabled, posSyncCfg, posSyncPublicStatus, prefsOf, saleMirrorKeysPresent, salePgCounts, saleRawSetting, saleSource, saleStore, saleWriteLocked, scheduleWindowState, send, sessionDaysCfg, settingsSource, shipDeviceExemptEnabled, shipPgActive, shipPgCounts, shipSource, shipWriteLocked, state, sysPgCounts, systemPgCounts, systemSource, systemWriteLocked, trustedClientIpInfo } = deps;
+  const { DEFAULT_PHOTO_FOLDER, DRY_RUN, GOOGLE_CALLBACK_CANONICAL, KHO_PHOTO_FOLDER_NAME, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, SALE_FILE_TITLE, WRITABLE, archiveExportCfg, archiveLastRun, attCfg, attIpIsCompany, attList, attSaveCfg, autoLogoutEnabled, autoLogoutMins, blockForeignLoginEnabled, canDo, clientIp, connIds, creds, dbConfigured, dbUrlPooler, deliveryPhotoFolderId, devicePolicyEnabled, driveAuthMode, driveTokenSource, getSettingJson, googleConnection, googleConnectionPublic, https, ipPolicy, isAdmin, isDirector, isPrivateIp, isPublicIp, khoPhotoAutoFolderId, khoPhotoFolderId, khoSource, khoWriteLocked, photoFoldersPublic, pinThrottleEnabled, posSyncCfg, posSyncPublicStatus, prefsOf, saleMirrorKeysPresent, salePgCounts, saleRawSetting, saleSource, saleStore, saleWriteLocked, scheduleWindowState, send, sessionDaysCfg, settingsSource, shipDeviceExemptEnabled, shipPgActive, shipPgCounts, shipSource, shipWriteLocked, state, sysPgCounts, systemPgCounts, systemSource, systemWriteLocked, trustedClientIpInfo } = deps;
 
     const out = { prefs: prefsOf(user), writable: WRITABLE, dryRun: DRY_RUN };
     /* .60 (June chốt 02/12): phân quyền CHI TIẾT từng phần Cài đặt — mỗi
@@ -1320,7 +1316,7 @@ async function adminApiSettingsGetHandler(deps, ctx) {
         /* .43: 2 kết nối saleKpi / saleReport ĐÃ GỠ theo chốt của June —
            danh sách kết nối không còn 2 mục đó; DATA SALE VITOT (chèn ở
            vị trí 3 bên dưới) là kho Sale duy nhất. */
-        conn('kho', 'Kho — QUẢN LÍ KHO HÀNG', ids.kho, 'Ghi + Đọc', { status: state.khoTablesError ? 'Lỗi kết nối' : 'Đã kết nối', lastSync: '', detail: `${state.khoSlips.length} phiếu` }),
+        { key: 'kho', label: 'Kho — Neon Kho (chứng từ) + POS (sản phẩm/tồn)', id: 'neon-kho', role: 'Ghi + Đọc', link: '', status: state.khoTablesError ? 'Lỗi kết nối' : 'Đã kết nối', lastSync: '', detail: `${state.khoSlips.length} phiếu · không dùng Google Sheet` },
         conn('ops', 'DATA SHIP VITOT — dữ liệu Ship (bảng orders/order_steps + 4 sổ Ship POS trên PostgreSQL)', ids.ops, 'Ghi + Đọc', { status: 'Đã kết nối', lastSync: '', detail: shipPgActive() ? 'Nguồn hiện tại: PostgreSQL' : 'Nguồn hiện tại: Google Sheet (dự phòng)' }),
         conn('hr', 'Nhân sự & hệ thống', ids.hr, 'Ghi + Đọc', { status: 'Đã kết nối', lastSync: '', detail: `Nhân sự: nguồn ${state.staffSource === 'sheet' ? 'Sheet' : 'mẫu (Sheet trống)'}` })
       ];
@@ -1353,7 +1349,6 @@ async function adminApiSettingsGetHandler(deps, ctx) {
         out.dbPg = {
           configured: dbConfigured(), source: khoSource(), writeLock: khoWriteLocked(),
           pooler: dbUrlPooler(), lastImport: getSettingJson('db_import_kho', null),
-          voidMirrorPending: null, voidMirrorError: '',
           /* .89 (Module 0): trạng thái nền settings/phiên/thiết bị —
              nguồn hiện tại + mốc nạp nền gần nhất + số đếm 3 bảng nền
              (chỉ SỐ LƯỢNG, không giá trị nào rời server). */
@@ -1389,8 +1384,6 @@ async function adminApiSettingsGetHandler(deps, ctx) {
           archiveExport: archiveExportCfg(), archiveLastRun: archiveLastRun()
         };
         if (dbConfigured()) {
-          try { out.dbPg.voidMirrorPending = await khoVoidMirrorPendingCount(); }
-          catch (e) { out.dbPg.voidMirrorError = e.message; }
           try { out.dbPg.sysPg = await sysPgCounts(); }
           catch (e) { out.dbPg.sysPgError = e.message; }
           try { out.dbPg.shipPg = await shipPgCounts(); }
@@ -2101,7 +2094,7 @@ async function adminApiSettingsConnectionsPostHandler(deps, ctx) {
     const b = await readBody(req);
     const cur = getSettingJson('conn_overrides', {});
     const changed = [];
-    for (const k of Object.keys(DEFAULT_IDS)) { const v = sheetIdFrom(b[k] || ''); if (v) { cur[k] = v; changed.push(k); } }
+    for (const k of Object.keys(DEFAULT_IDS)) { if (k === 'kho') continue; const v = sheetIdFrom(b[k] || ''); if (v) { cur[k] = v; changed.push(k); } }
     await setSettingJson('conn_overrides', cur);
     audit(req, user, 'Đổi kết nối Sheet', changed.length ? `Kết nối: ${changed.join(', ')}` : 'Lưu lại kết nối hiện tại');
     state.loaded = false;
@@ -2118,75 +2111,6 @@ async function adminApiSettingsDbCheckPostHandler(deps, ctx) {
     if (r.ok) { try { await dbEnsureKhoSchema(); } catch (e) { return send(res, 200, { ...r, schemaError: e.message }); } }
     audit(req, user, 'Kiểm tra kết nối PostgreSQL', r.configured ? (r.ok ? `Kết nối OK (${r.ms}ms) · host ${r.pooler ? 'có' : 'KHÔNG có'} -pooler` : 'Lỗi: ' + String(r.error || '').slice(0, 140)) : 'Chưa cấu hình DATABASE_URL');
     return send(res, 200, r);
-  }
-
-async function adminApiSettingsDbImportKhoPostHandler(deps, ctx) {
-  const { req, res, url, user, method, path: p } = ctx;
-  const { audit, dbConfigured, khoPgActive, mirrorPendingKhoVoids, needAct, nowFull, pgImportKho, pinMatches, readBody, send, setSettingJson } = deps;
-
-    if (!needAct(req, res, 'settings-connections')) return;
-    if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình biến Neon bộ phận trên Render → Environment — bộ phận giữ cầu tạm Sheets.' });
-    const bImp = await readBody(req);
-    /* .88: KHOÁ NẠP Ở MỨC PHÁ HUỶ khi nguồn đang là 'pg' (chuẩn xác nhận
-       June chốt 03/12 22:20) — nạp lúc này = database bị thay bằng trạng
-       thái Sheet, dữ liệu phát sinh trên database sau lần nạp trước sẽ
-       mất. Bắt buộc: lý do (ghi vào NHAT_KY cùng sự kiện nạp) + Admin
-       nhập lại đúng PIN của CHÍNH tài khoản đang đăng nhập (kiểm phía
-       server bằng pinMatches như /api/settings/pin). Nguồn 'sheet' giữ
-       hành vi cũ — nạp không phá dữ liệu đang làm việc. */
-    let importReason = '';
-    if (khoPgActive()) {
-      importReason = String(bImp.reason || '').trim();
-      if (!importReason) {
-        audit(req, user, 'Nạp dữ liệu Kho vào PostgreSQL', 'Bị chặn: đang ở nguồn PostgreSQL nhưng không nhập lý do nạp lại');
-        return send(res, 400, { error: 'Module Kho đang chạy trên PostgreSQL — nạp lại sẽ ghi đè dữ liệu đang làm việc nên bắt buộc nhập lý do.' });
-      }
-      if (!(await pinMatches(user.pin, bImp.pin))) {
-        audit(req, user, 'Nạp dữ liệu Kho vào PostgreSQL', 'Bị chặn: nhập lại PIN không đúng');
-        return send(res, 400, { error: 'PIN nhập lại không đúng với tài khoản đang đăng nhập — nạp lại đã bị chặn.' });
-      }
-    }
-    try {
-      /* Đang ở chế độ pg mà còn dòng hủy CHƯA GƯƠNG xuống Sheet: thử
-         gương bù trước; vẫn chưa gương được thì CHẶN nạp — nạp lại sẽ
-         xoá-nạp-lại bảng kho_voids từ Sheet và làm mất đúng những dòng
-         hủy chưa có bản sao trên Sheet đó. */
-      if (khoPgActive()) {
-        const m = await mirrorPendingKhoVoids('trước khi nạp');
-        if (m.pending > 0) return send(res, 400, { error: `Còn ${m.pending} dòng hủy phiếu chưa gương được xuống Sheet PHIẾU_HỦY — đã chặn lần nạp này để không mất dữ liệu. Kiểm tra kết nối Sheet rồi bấm "Thử lại gương phiếu hủy" trước.` });
-      }
-      const report = await pgImportKho();
-      await setSettingJson('db_import_kho', { at: nowFull(), by: user.name, ok: report.ok, tables: report.tables, stock: report.stock, headers: report.headers, fieldChecks: report.fieldChecks, notes: report.notes || [] });
-      audit(req, user, 'Nạp dữ liệu Kho vào PostgreSQL', (report.ok ? 'Đối chiếu KHỚP 100% (số dòng + từng trường + tồn theo sản phẩm)' : 'Đối chiếu CÓ LỆCH — xem báo cáo nạp trong Cài đặt') + (importReason ? ` · Lý do: ${importReason}` : ''));
-      return send(res, 200, { ok: true, report });
-    } catch (e) {
-      audit(req, user, 'Nạp dữ liệu Kho vào PostgreSQL', 'Lỗi: ' + String(e.message || '').slice(0, 160));
-      return send(res, 400, { error: e.message });
-    }
-  }
-
-async function adminApiSettingsDbSourcePostHandler(deps, ctx) {
-  const { req, res, url, user, method, path: p } = ctx;
-  const { audit, dbCheckConnection, dbConfigured, dbEnsureKhoSchema, dbQuery, invalidateSheetCache, loadKho, needAct, readBody, send, setSetting, stampSheetCache } = deps;
-
-    if (!needAct(req, res, 'settings-connections')) return;
-    const b = await readBody(req);
-    const target = String(b.source || '').trim();
-    if (!['sheet', 'pg'].includes(target)) return send(res, 400, { error: 'Nguồn không hợp lệ (chỉ sheet / pg).' });
-    if (target === 'pg') {
-      if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình biến Neon bộ phận — chưa chuyển sang PostgreSQL được, giữ cầu tạm Sheets.' });
-      const chk = await dbCheckConnection();
-      if (!chk.ok) return send(res, 400, { error: 'Kết nối PostgreSQL đang lỗi: ' + String(chk.error || 'không rõ') + ' — chưa chuyển nguồn.' });
-      await dbEnsureKhoSchema();
-      const n = Number((await dbQuery('SELECT (SELECT COUNT(*) FROM kho_slips) + (SELECT COUNT(*) FROM pos_received_orders) + (SELECT COUNT(*) FROM pos_stock_snapshot) AS c')).rows[0].c);
-      if (!(n > 0)) return send(res, 400, { error: 'PostgreSQL chưa có dữ liệu Kho — hãy bấm "Nạp dữ liệu Kho từ Sheet" và đối chiếu khớp trước khi chuyển nguồn.' });
-    }
-    await setSetting('data_source_kho', target);
-    invalidateSheetCache('kho');
-    await loadKho();
-    stampSheetCache('kho');
-    audit(req, user, 'Chuyển nguồn dữ liệu module Kho', target === 'pg' ? 'Sang PostgreSQL (Neon)' : 'Về Google Sheet');
-    return send(res, 200, { ok: true, source: target });
   }
 
 async function adminApiSettingsDbImportSettingsPostHandler(deps, ctx) {
@@ -2282,17 +2206,6 @@ async function adminApiSettingsDbWriteLockPostHandler(deps, ctx) {
     await setSettingJson('kho_write_lock', locked);
     audit(req, user, locked ? 'Bật khoá ghi module Kho' : 'Tắt khoá ghi module Kho', locked ? 'Mọi thao tác ghi Kho tạm dừng (bảo trì/cắt chuyển)' : 'Module Kho ghi bình thường trở lại');
     return send(res, 200, { ok: true, writeLock: locked });
-  }
-
-async function adminApiSettingsDbVoidMirrorRetryPostHandler(deps, ctx) {
-  const { req, res, url, user, method, path: p } = ctx;
-  const { audit, khoPgActive, mirrorPendingKhoVoids, needAct, send } = deps;
-
-    if (!needAct(req, res, 'settings-connections')) return;
-    if (!khoPgActive()) return send(res, 200, { ok: true, skipped: 'not-pg', mirrored: 0, pending: 0 });
-    const r = await mirrorPendingKhoVoids('Admin bấm thử lại');
-    audit(req, user, 'Thử lại gương phiếu hủy xuống Sheet', r.ok ? `Đã gương xong — còn chờ ${r.pending}` : `Chưa xong — còn chờ ${r.pending}${r.error ? ' · Lỗi: ' + String(r.error).slice(0, 120) : ''}`);
-    return send(res, 200, { ok: true, ...r });
   }
 
 async function adminApiSettingsDbImportShipPostHandler(deps, ctx) {
@@ -4191,42 +4104,39 @@ function createHandlers(deps = {}) {
     Object.freeze({ ...ROUTES[52], handle: ctx => adminApiSettingsPinPostHandler(deps, ctx) }),
     Object.freeze({ ...ROUTES[53], handle: ctx => adminApiSettingsConnectionsPostHandler(deps, ctx) }),
     Object.freeze({ ...ROUTES[54], handle: ctx => adminApiSettingsDbCheckPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[55], handle: ctx => adminApiSettingsDbImportKhoPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[56], handle: ctx => adminApiSettingsDbSourcePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[57], handle: ctx => adminApiSettingsDbImportSettingsPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[58], handle: ctx => adminApiSettingsDbSourceSettingsPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[59], handle: ctx => adminApiSettingsDbWriteLockPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[60], handle: ctx => adminApiSettingsDbVoidMirrorRetryPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[61], handle: ctx => adminApiSettingsDbImportShipPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[62], handle: ctx => adminApiSettingsDbSourceShipPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[63], handle: ctx => adminApiSettingsDbWriteLockShipPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[64], handle: ctx => adminApiSettingsDbImportSalePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[65], handle: ctx => adminApiSettingsDbSourceSalePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[66], handle: ctx => adminApiSettingsDbWriteLockSalePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[67], handle: ctx => adminApiSettingsSaleMirrorCleanupPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[68], handle: ctx => adminApiSettingsDbImportSystemPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[69], handle: ctx => adminApiSettingsDbSourceSystemPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[70], handle: ctx => adminApiSettingsDbWriteLockSystemPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[71], handle: ctx => adminApiSettingsExportSheetPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[72], handle: ctx => adminApiSettingsExportCsvPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[73], handle: ctx => adminApiSettingsArchiveConfigPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[74], handle: ctx => adminApiSettingsArchiveRunPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[75], handle: ctx => adminApiStaffProfileHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[76], handle: ctx => adminApiStaffForceLogoutPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[77], handle: ctx => adminApiStaffGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[78], handle: ctx => adminApiStaffPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[79], handle: ctx => adminApiStaffDeleteSoftPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[80], handle: ctx => adminApiStaffPinResetRequestsGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[81], handle: ctx => adminApiStaffPinResetRequestsApprovePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[82], handle: ctx => adminApiStaffPinResetRequestsRejectPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[83], handle: ctx => adminApiStaffPinRevealPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[84], handle: ctx => adminApiStaffTempPinPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[85], handle: ctx => adminApiStaffResetPinPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[86], handle: ctx => adminApiStaffPinBulkResetGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[87], handle: ctx => adminApiStaffPinBulkResetPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[88], handle: ctx => adminApiDepartmentsPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[89], handle: ctx => adminApiPermissionsGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[90], handle: ctx => adminApiPermissionsPostHandler(deps, ctx) })
+    Object.freeze({ ...ROUTES[55], handle: ctx => adminApiSettingsDbImportSettingsPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[56], handle: ctx => adminApiSettingsDbSourceSettingsPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[57], handle: ctx => adminApiSettingsDbWriteLockPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[58], handle: ctx => adminApiSettingsDbImportShipPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[59], handle: ctx => adminApiSettingsDbSourceShipPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[60], handle: ctx => adminApiSettingsDbWriteLockShipPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[61], handle: ctx => adminApiSettingsDbImportSalePostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[62], handle: ctx => adminApiSettingsDbSourceSalePostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[63], handle: ctx => adminApiSettingsDbWriteLockSalePostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[64], handle: ctx => adminApiSettingsSaleMirrorCleanupPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[65], handle: ctx => adminApiSettingsDbImportSystemPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[66], handle: ctx => adminApiSettingsDbSourceSystemPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[67], handle: ctx => adminApiSettingsDbWriteLockSystemPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[68], handle: ctx => adminApiSettingsExportSheetPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[69], handle: ctx => adminApiSettingsExportCsvPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[70], handle: ctx => adminApiSettingsArchiveConfigPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[71], handle: ctx => adminApiSettingsArchiveRunPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[72], handle: ctx => adminApiStaffProfileHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[73], handle: ctx => adminApiStaffForceLogoutPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[74], handle: ctx => adminApiStaffGetHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[75], handle: ctx => adminApiStaffPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[76], handle: ctx => adminApiStaffDeleteSoftPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[77], handle: ctx => adminApiStaffPinResetRequestsGetHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[78], handle: ctx => adminApiStaffPinResetRequestsApprovePostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[79], handle: ctx => adminApiStaffPinResetRequestsRejectPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[80], handle: ctx => adminApiStaffPinRevealPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[81], handle: ctx => adminApiStaffTempPinPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[82], handle: ctx => adminApiStaffResetPinPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[83], handle: ctx => adminApiStaffPinBulkResetGetHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[84], handle: ctx => adminApiStaffPinBulkResetPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[85], handle: ctx => adminApiDepartmentsPostHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[86], handle: ctx => adminApiPermissionsGetHandler(deps, ctx) }),
+    Object.freeze({ ...ROUTES[87], handle: ctx => adminApiPermissionsPostHandler(deps, ctx) })
   ]);
 }
-module.exports = { LEGACY_ENDPOINTS, ROUTES, createHandlers, dbMigrationClosedHandler, posMetricsHandler, adminApiInternalDbHealthPostHandler, adminApiInternalNeonFlushPostHandler, adminApiInternalPresenceSessionsPostHandler, adminApiInternalDevicePolicyPostHandler, adminApiInternalSettingsPolicyPostHandler, adminApiInternalSchedulePolicyPostHandler, adminApiInternalShipPosStatusSnapshotPostHandler, adminApiLoginPostHandler, adminApiGoogleConnectGetHandler, adminApiGoogleCallbackGetHandler, adminApiLocGateVerifyPostHandler, adminApiLogoutPostHandler, adminApiSessionActivityPostHandler, adminApiMeHandler, adminApiAdminMigrateKhoPostHandler, adminApiDb4StatusGetHandler, adminApiDb4MigratePostHandler, adminApiDb4RollbackPostHandler, adminApiEmergencyStatusGetHandler, adminApiEmergencyMergePostHandler, adminEmergencyApiEmergencyAssignPostHandler, adminEmergencyApiVandonOverviewGetHandler, adminApiBootstrapHandler, adminApiBootstrapVersionGetHandler, adminApiRealtimeGetHandler, adminApiAdminOrdersGetHandler, adminApiAdminOnlineGetHandler, adminApiAdminCustomersGetHandler, adminApiSettingsGetHandler, adminApiSettingsSecurityPostHandler, adminApiSettingsCustomDomainPostHandler, adminApiGoogleDisconnectPostHandler, adminApiStaffPosKeyPostHandler, adminApiStaffPosKeyCheckPostHandler, adminApiStaffPosKeyCheckShipsPostHandler, adminApiStaffPosKeyRecoverPostHandler, adminApiShipPosMyKeyHandler, adminApiSettingsConnectionsStatusGetHandler, adminApiSettingsConnectionsTestPostHandler, adminApiSettingsConnectionsSavePostHandler, adminApiSettingsConnectionsRollbackPostHandler, adminApiSettingsConnectionsQuotaPostHandler, adminApiSettingsSaleSheetPostHandler, adminApiSettingsDomainCheckGetHandler, adminApiSettingsIpPolicyPostHandler, adminApiSettingsNavLabelsPostHandler, adminApiSettingsDriveFolderPostHandler, adminApiSettingsKhoDriveFolderPostHandler, adminApiSettingsDriveTestPostHandler, adminApiSettingsPrefsPostHandler, adminApiSettingsPinPostHandler, adminApiSettingsConnectionsPostHandler, adminApiSettingsDbCheckPostHandler, adminApiSettingsDbImportKhoPostHandler, adminApiSettingsDbSourcePostHandler, adminApiSettingsDbImportSettingsPostHandler, adminApiSettingsDbSourceSettingsPostHandler, adminApiSettingsDbWriteLockPostHandler, adminApiSettingsDbVoidMirrorRetryPostHandler, adminApiSettingsDbImportShipPostHandler, adminApiSettingsDbSourceShipPostHandler, adminApiSettingsDbWriteLockShipPostHandler, adminApiSettingsDbImportSalePostHandler, adminApiSettingsDbSourceSalePostHandler, adminApiSettingsDbWriteLockSalePostHandler, adminApiSettingsSaleMirrorCleanupPostHandler, adminApiSettingsDbImportSystemPostHandler, adminApiSettingsDbSourceSystemPostHandler, adminApiSettingsDbWriteLockSystemPostHandler, adminApiSettingsExportSheetPostHandler, adminApiSettingsExportCsvPostHandler, adminApiSettingsArchiveConfigPostHandler, adminApiSettingsArchiveRunPostHandler, adminApiStaffProfileHandler, adminApiStaffForceLogoutPostHandler, adminApiStaffGetHandler, adminApiStaffPostHandler, adminApiStaffDeleteSoftPostHandler, adminApiStaffPinResetRequestsGetHandler, adminApiStaffPinResetRequestsApprovePostHandler, adminApiStaffPinResetRequestsRejectPostHandler, adminApiStaffPinRevealPostHandler, adminApiStaffTempPinPostHandler, adminApiStaffResetPinPostHandler, adminApiStaffPinBulkResetGetHandler, adminApiStaffPinBulkResetPostHandler, adminApiDepartmentsPostHandler, adminApiPermissionsGetHandler, adminApiPermissionsPostHandler , handleAuth , handleSystemSettings , handleData , handleConnections };
+module.exports = { LEGACY_ENDPOINTS, ROUTES, createHandlers, dbMigrationClosedHandler, posMetricsHandler, adminApiInternalDbHealthPostHandler, adminApiInternalNeonFlushPostHandler, adminApiInternalPresenceSessionsPostHandler, adminApiInternalDevicePolicyPostHandler, adminApiInternalSettingsPolicyPostHandler, adminApiInternalSchedulePolicyPostHandler, adminApiInternalShipPosStatusSnapshotPostHandler, adminApiLoginPostHandler, adminApiGoogleConnectGetHandler, adminApiGoogleCallbackGetHandler, adminApiLocGateVerifyPostHandler, adminApiLogoutPostHandler, adminApiSessionActivityPostHandler, adminApiMeHandler, adminApiAdminMigrateKhoPostHandler, adminApiDb4StatusGetHandler, adminApiDb4MigratePostHandler, adminApiDb4RollbackPostHandler, adminApiEmergencyStatusGetHandler, adminApiEmergencyMergePostHandler, adminEmergencyApiEmergencyAssignPostHandler, adminEmergencyApiVandonOverviewGetHandler, adminApiBootstrapHandler, adminApiBootstrapVersionGetHandler, adminApiRealtimeGetHandler, adminApiAdminOrdersGetHandler, adminApiAdminOnlineGetHandler, adminApiAdminCustomersGetHandler, adminApiSettingsGetHandler, adminApiSettingsSecurityPostHandler, adminApiSettingsCustomDomainPostHandler, adminApiGoogleDisconnectPostHandler, adminApiStaffPosKeyPostHandler, adminApiStaffPosKeyCheckPostHandler, adminApiStaffPosKeyCheckShipsPostHandler, adminApiStaffPosKeyRecoverPostHandler, adminApiShipPosMyKeyHandler, adminApiSettingsConnectionsStatusGetHandler, adminApiSettingsConnectionsTestPostHandler, adminApiSettingsConnectionsSavePostHandler, adminApiSettingsConnectionsRollbackPostHandler, adminApiSettingsConnectionsQuotaPostHandler, adminApiSettingsSaleSheetPostHandler, adminApiSettingsDomainCheckGetHandler, adminApiSettingsIpPolicyPostHandler, adminApiSettingsNavLabelsPostHandler, adminApiSettingsDriveFolderPostHandler, adminApiSettingsKhoDriveFolderPostHandler, adminApiSettingsDriveTestPostHandler, adminApiSettingsPrefsPostHandler, adminApiSettingsPinPostHandler, adminApiSettingsConnectionsPostHandler, adminApiSettingsDbCheckPostHandler, adminApiSettingsDbImportSettingsPostHandler, adminApiSettingsDbSourceSettingsPostHandler, adminApiSettingsDbWriteLockPostHandler, adminApiSettingsDbImportShipPostHandler, adminApiSettingsDbSourceShipPostHandler, adminApiSettingsDbWriteLockShipPostHandler, adminApiSettingsDbImportSalePostHandler, adminApiSettingsDbSourceSalePostHandler, adminApiSettingsDbWriteLockSalePostHandler, adminApiSettingsSaleMirrorCleanupPostHandler, adminApiSettingsDbImportSystemPostHandler, adminApiSettingsDbSourceSystemPostHandler, adminApiSettingsDbWriteLockSystemPostHandler, adminApiSettingsExportSheetPostHandler, adminApiSettingsExportCsvPostHandler, adminApiSettingsArchiveConfigPostHandler, adminApiSettingsArchiveRunPostHandler, adminApiStaffProfileHandler, adminApiStaffForceLogoutPostHandler, adminApiStaffGetHandler, adminApiStaffPostHandler, adminApiStaffDeleteSoftPostHandler, adminApiStaffPinResetRequestsGetHandler, adminApiStaffPinResetRequestsApprovePostHandler, adminApiStaffPinResetRequestsRejectPostHandler, adminApiStaffPinRevealPostHandler, adminApiStaffTempPinPostHandler, adminApiStaffResetPinPostHandler, adminApiStaffPinBulkResetGetHandler, adminApiStaffPinBulkResetPostHandler, adminApiDepartmentsPostHandler, adminApiPermissionsGetHandler, adminApiPermissionsPostHandler , handleAuth , handleSystemSettings , handleData , handleConnections };
