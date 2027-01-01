@@ -2533,12 +2533,14 @@ async function khoApiWeighLineConfirmPostHandler(deps, ctx) {
       return send(res, 409, { error: `Phiếu cân ${l.req_code} đã xuất kho theo mã đơn POS ${sameReqPosId} — không đổi mã giữa chừng.` });
     }
     const previousPosOrderId = String(l.pos_order_id || '');
+    /* Kiểm tra nguồn ghi TRƯỚC khi gắn mã POS: lỗi nguồn không
+       được để lại mã POS trên phiếu chưa xuất kho. */
+    const guard = await khoWriteGuardError();
+    if (guard) return send(res, 400, { error: guard });
     if (posOrderId !== previousPosOrderId.trim().toUpperCase()) {
       await dbQuery('UPDATE weigh_requests SET pos_order_id = $2 WHERE id = $1', [l.request_id, posOrderId]);
       l.pos_order_id = posOrderId;
     }
-    const guard = await khoWriteGuardError();
-    if (guard) return send(res, 400, { error: guard });
     let slip = slipCode('XH');
     if (slipCodeTaken(slip)) slip = slipCodeNextFree(slip);
     const note = `Phiếu cân ${l.req_code} · Dòng ${l.id} · Mã đơn POS ${posOrderId} · ${weighActualDiffText(l)}`;

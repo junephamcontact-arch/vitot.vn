@@ -559,4 +559,11 @@ ok('Cân Admin + ảnh dự phòng không khóa dòng + camera dự phòng quét
   assert.equal(weigh.includes('String(l.status||"").toLowerCase()==="weighed"'), true);
   assert.equal(scan.includes('fallbackCapture(kgInput,onDone)'), true);
   assert.equal(scan.includes('scanFileHit(file)'), true);
+  const legacy = fs.readFileSync('backend/app-cu/server.js', 'utf8');
+  const khoHandlers = fs.readFileSync('backend/modules/kho/handlers.js', 'utf8');
+  assert.equal(legacy.includes('tab !== KHO_TABS.recon && rs[i].error'), true);
+  assert.equal(legacy.includes('chưa ghi phiếu sang Sheet để tránh tách dữ liệu'), true);
+  assert.equal(weigh.includes('backupPhotoCode') && weigh.includes('cho-xac-nhan'), true);
+  const confirmSeg=khoHandlers.slice(khoHandlers.indexOf('Kiểm tra nguồn ghi TRƯỚC')); assert.equal(confirmSeg.indexOf('khoWriteGuardError') < confirmSeg.indexOf('UPDATE weigh_requests SET pos_order_id'), true);
+  assert.equal(khoHandlers.includes("status IN ('weighed','waiting')"), true);
 });

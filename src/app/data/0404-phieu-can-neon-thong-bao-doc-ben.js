@@ -430,7 +430,7 @@
         return {lineId:l.id,prod:l.productName||"",
           code:l.productCode||"",sampleCode:l.sampleCode||"",
           warehouse:l.warehouse||"",note:l.saleNote||"",
-          st:(String(l.status||"").toLowerCase()==="weighed"&&Number(l.qty)>0)?"cho-xac-nhan":lineSt(l.status),rawStatus:l.status,
+          st:((String(l.status||"").toLowerCase()==="weighed"&&Number(l.qty)>0)||(String(l.status||"").toLowerCase()==="waiting"&&Number((String(l.backupPhotoCode||"").match(/\d+(?:[.,]\d+)?/)||["0"])[0].replace(",","."))>0&&(l.backupPhotoFileId||l.backupPhotoUrl)))?"cho-xac-nhan":lineSt(l.status),rawStatus:l.status,
           kg:(Number(l.qty)>0?String(l.qty):((String(l.backupPhotoCode||"").match(/\d+(?:[.,]\d+)?/)||[""])[0])).replace(".",","),
           khoBy:l.weighedBy||"",weighedAt:l.weighedAt||"",weighedMs:l.weighedMs||0,
           photo:l.photoFileId?"/api/legacy/weigh/photo-file?size=full&fileId="

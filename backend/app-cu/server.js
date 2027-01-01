@@ -455,7 +455,10 @@ async function apiValuesUpdate(sheetId, tab, a1, values, raw) {
   if (DRY_RUN) { logDryWrite('UPDATE', sheetId, tab, { range: a1, values }); return {}; }
   /* .84: ghi vào FILE KHO ở chế độ pg → định tuyến sang bảng Postgres
      (xem pgRouteValuesUpdate); không cần quyền ghi Google cho đường này. */
-  if (sheetId === connIds().kho && khoPgActive()) { const routed = await pgRouteValuesUpdate(tab, a1, values); noteSheetWrite(sheetId, tab); return routed || {}; }
+  if (sheetId === connIds().kho && deptEnvConfigured('kho') && deptMigrated('kho') && khoSource() === 'pg') {
+    if (!khoPgActive()) throw new Error('Neon Kho đang chưa kết nối được — chưa ghi phiếu sang Sheet để tránh tách dữ liệu.');
+    const routed = await pgRouteValuesUpdate(tab, a1, values); noteSheetWrite(sheetId, tab); return routed || {};
+  }
   /* .90: cập nhật bản chụp đơn trong file DATA SHIP ở chế độ pg →
      upsert theo mã đơn vào bảng orders (vị trí dòng trên "tab" không
      còn ý nghĩa — mã đơn là khoá). */
@@ -501,7 +504,9 @@ function insertRowsTop(sheetId, tab, rows, raw, opts) {
      NGOẠI LỆ opts.forceSheet: BẢN GƯƠNG PHIẾU HỦY (.84 bổ sung theo chốt
      22:20 03/12) PHẢI ghi thật xuống Sheet kể cả khi module Kho đang ở
      chế độ pg — đó là mục đích tồn tại của bản gương. */
-  if (sheetId === connIds().kho && khoPgActive() && !(opts && opts.forceSheet)) {
+  if (sheetId === connIds().kho && !(opts && opts.forceSheet)
+      && deptEnvConfigured('kho') && deptMigrated('kho') && khoSource() === 'pg') {
+    if (!khoPgActive()) return Promise.reject(new Error('Neon Kho đang chưa kết nối được — chưa ghi phiếu sang Sheet để tránh tách dữ liệu.'));
     return pgInsertTopRows(tab, rows).then(() => { noteSheetWrite(sheetId, tab); return { updatedRows: rows.length }; });
   }
   /* .90: chèn-đầu vào tab SHIP_NHÀ của file DATA SHIP ở chế độ pg →
@@ -550,9 +555,22 @@ async function appendKhoRows(tab, rows) {
    1 lần; vẫn lỗi → trả về thông điệp lỗi để endpoint TỪ CHỐI ghi thay
    vì ghi trên nền dữ liệu thiếu. Đọc tốt → null (đi tiếp như cũ). */
 async function khoWriteGuardError() {
+  /* 01/01/2027: Neon Kho là nguồn chứng từ, POS là nguồn tồn.
+     Tab Sheet ĐỐI_SOÁT_ĐƠN đã bị xoá từ lâu không được chặn xác
+     nhận mua/xuất kho. Nếu Neon vừa nguội làm app rơi cầu tạm
+     Sheet lúc khởi động, probe lại đúng Neon Kho trước khi ghi;
+     hồi phục thì xoá lỗi Sheet cũ và nạp lại từ Neon. */
+  if (deptEnvConfigured('kho') && deptMigrated('kho') && khoSource() === 'pg') {
+    if (deptDown.kho.active) await db4Probe('kho', 2, true);
+    if (khoPgActive()) {
+      if (state.khoTablesError) { state.khoTablesError = ''; khoRawCache = null; khoGroupFp = {}; await loadKho(); }
+      return state.khoTablesError ? `Đang không đọc được Neon Kho (${String(state.khoTablesError).slice(0, 140)}) — chưa ghi phiếu để tránh lệch dữ liệu. Thử lại sau ít phút.` : null;
+    }
+    return 'Neon Kho đang chưa kết nối được — chưa ghi phiếu sang Sheet để tránh tách dữ liệu. Thử lại sau ít phút hoặc báo Admin.';
+  }
   if (!state.khoTablesError) return null;
   await loadKho();
-  if (!state.khoTablesError) { stampSheetCache('kho'); return null; } // .81: đọc lại tốt → đóng dấu đệm (vẫn lỗi thì không đóng dấu, lần ghi sau thử đọc lại tiếp)
+  if (!state.khoTablesError) { stampSheetCache('kho'); return null; }
   return `Đang không đọc được Sheet Kho (${String(state.khoTablesError).slice(0, 140)}) — tạm dừng ghi phiếu để tránh tính tồn sai trên dữ liệu thiếu. Kiểm tra kết nối Sheet Kho rồi thử lại.`;
 }
 
@@ -9729,7 +9747,7 @@ async function loadKho() {
         if (khoGroupAdopt.has(g)) khoGroupAdopt.delete(g);
         else if (khoGroupFp[g] !== pendingGroupFp[g]) changedGroups.add(g);
       }
-      if (!changedGroups.size) { state.syncAt.kho = Date.now(); return; }
+      if (!changedGroups.size) { state.khoTablesError = ''; state.syncAt.kho = Date.now(); return; }
     }
   }
   const id = connIds().kho;
@@ -9777,7 +9795,9 @@ async function loadKho() {
   let err = '';
   tabNames.forEach((tab, i) => {
     tables[tab] = rs[i].rows;
-    if (rs[i].error && !err) err = rs[i].error;
+    /* Tab đối soát Sheet đã xoá, không còn là nguồn vận hành:
+       lỗi riêng tab này không được khóa ghi phiếu/xác nhận mua. */
+    if (tab !== KHO_TABS.recon && rs[i].error && !err) err = rs[i].error;
   });
   state.khoSlips = buildKhoSlips(tables);
   state.khoTablesError = err;
