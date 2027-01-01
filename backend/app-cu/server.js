@@ -1884,7 +1884,10 @@ async function weighUnackedAlert() {
       `SELECT DISTINCT r.id, r.code FROM weigh_requests r
          JOIN weigh_lines l ON l.request_id = r.id
         WHERE r.deleted_ms = 0 AND r.cancelled_ms = 0 AND l.status = 'waiting'
-          AND r.created_ms >= $1 AND r.created_ms < $2 ORDER BY r.id`,
+          AND r.created_ms >= $1 AND r.created_ms < $2
+          AND NOT ((COALESCE(l.backup_photo_file_id,'') <> '' OR COALESCE(l.backup_photo_url,'') <> '')
+            AND COALESCE(NULLIF(REPLACE(SUBSTRING(COALESCE(l.backup_photo_code,'') FROM '[0-9]+(?:[.,][0-9]+)?'), ',', '.'), '')::numeric, 0) > 0)
+          ORDER BY r.id`,
       [weighDayMs(todayKey()), weighDayMs(todayKey()) + 86400000])).rows
       .map(r => ({ id: Number(r.id), code: String(r.code || '') }));
     if (gen === weighAlertGen) weighAlertCache = { at: Date.now(), rows, gen }; /* v3.17: thay đổi giữa lúc truy vấn thì không đệm số cũ */
@@ -2221,7 +2224,9 @@ async function weighMapRequests(reqs) {
       adminCancelledMs: Number(r.cancelled_ms) || 0, adminCancelReason: String(r.cancel_reason || ''),
       lines: ls, closed: Number(r.cancelled_ms) > 0 || (ls.length > 0 && open.length === 0),
       waitingCount: ls.filter(l => l.status === 'waiting').length,
-      unacked: ls.some(l => l.status === 'waiting')
+      unacked: ls.some(l => l.status === 'waiting'
+        && !(Number(String(l.backupPhotoCode || '').match(/\d+(?:[.,]\d+)?/)?.[0]?.replace(',', '.')) > 0
+          && (l.backupPhotoFileId || l.backupPhotoUrl)))
     };
   });
 }
@@ -8220,7 +8225,9 @@ async function khoSummaryCountsFresh(range) {
       `SELECT COUNT(DISTINCT r.id) AS c FROM weigh_requests r
         JOIN weigh_lines l ON l.request_id = r.id
        WHERE r.deleted_ms = 0 AND r.cancelled_ms = 0 AND l.status = 'waiting'
-         AND r.created_ms >= $1 AND r.created_ms < $2`,
+         AND r.created_ms >= $1 AND r.created_ms < $2
+         AND NOT ((COALESCE(l.backup_photo_file_id,'') <> '' OR COALESCE(l.backup_photo_url,'') <> '')
+            AND COALESCE(NULLIF(REPLACE(SUBSTRING(COALESCE(l.backup_photo_code,'') FROM '[0-9]+(?:[.,][0-9]+)?'), ',', '.'), '')::numeric, 0) > 0)`,
       [todayFrom, todayFrom + 86400000], 'kho');
     const periodIncludesToday = rangeFrom <= todayKey() && rangeTo >= todayKey();
     weighWaiting = periodIncludesToday ? (Number(wr.rows[0].c) || 0) : 0;

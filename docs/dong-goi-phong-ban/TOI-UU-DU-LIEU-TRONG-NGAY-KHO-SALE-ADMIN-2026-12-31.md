@@ -7,7 +7,7 @@
 - Neon Kho là nguồn bền vững. Không giữ dữ liệu vận hành chỉ trong RAM 2 giờ.
 - Ghi Neon ngay: tạo phiếu cân, cân xong, hủy, gọi lại cân, hết hàng/đã đặt hàng, gắn mã POS, xác nhận mua/phiếu xuất, hoàn kho, tạo phiếu nhập/xuất/kiểm/chế biến/đối soát.
 - RAM máy chủ chỉ là gương hiển thị dùng chung Kho/Sale/Admin/Giám đốc/Kế toán. Màn hình nhận delta phiếu vừa đổi, không đọc lại toàn bộ danh sách.
-- Cập nhật June 01/01/2027 (v6.010127.25): phiếu cân **chỉ hiển thị hôm nay**; phiếu qua ngày tự hủy dòng chưa hoàn tất, dòng đã mua/xuất giữ nguyên, lịch sử Neon không xóa.
+- Cập nhật June 01/01/2027 (v6.010127.26): phiếu cân **chỉ hiển thị hôm nay**; phiếu qua ngày tự hủy dòng chưa hoàn tất, dòng đã mua/xuất giữ nguyên, lịch sử Neon không xóa.
 - Ảnh cân nằm Google Drive; Neon chỉ giữ mã/link ảnh.
 - Dữ liệu phụ/thống kê không chặn thao tác vận hành; không tăng polling để đo.
 

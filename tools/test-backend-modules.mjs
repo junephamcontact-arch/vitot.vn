@@ -522,6 +522,8 @@ ok('Gương RAM phiếu cân chỉ hôm nay, gộp phiếu bẩn', () => {
   assert.deepEqual(merged.map(r => r.code), ['CAN-4', 'CAN-1']);
   assert.equal(merged[1].lines[0].status, 'weighed');
   assert.deepEqual(m.weighMirrorAlert(merged), [{ id: 4, code: 'CAN-4' }]);
+  assert.equal(m.weighLineWaitingAlert({ status: 'waiting', backupPhotoCode: '1,07', backupPhotoFileId: 'x' }), false);
+  assert.equal(m.weighLineWaitingAlert({ status: 'waiting' }), true);
   const fs = require('fs');
   const legacy = fs.readFileSync('backend/app-cu/server.js', 'utf8');
   const kho = fs.readFileSync('backend/modules/kho/handlers.js', 'utf8');

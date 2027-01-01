@@ -28,11 +28,16 @@ function weighMirrorMerge(current, fresh, dirtyCodes, range) {
       || (Number(b.id) || 0) - (Number(a.id) || 0))
     .slice(0, 200);
 }
+function weighLineWaitingAlert(l) {
+  if (!l || l.status !== 'waiting') return false;
+  const backupKg = Number(String(l.backupPhotoCode || '').match(/\d+(?:[.,]\d+)?/)?.[0]?.replace(',', '.')) || 0;
+  return !(backupKg > 0 && (l.backupPhotoFileId || l.backupPhotoUrl));
+}
 function weighMirrorAlert(requests) {
   return (requests || [])
     .filter(r => r && !Number(r.adminCancelledMs)
-      && (r.lines || []).some(l => l.status === 'waiting'))
+      && (r.lines || []).some(weighLineWaitingAlert))
     .map(r => ({ id: Number(r.id), code: String(r.code || '') }))
     .sort((a, b) => a.id - b.id);
 }
-module.exports = { WEIGH_OPEN, weighRequestOpen, weighRequestInRange, weighMirrorMerge, weighMirrorAlert };
+module.exports = { WEIGH_OPEN, weighRequestOpen, weighRequestInRange, weighMirrorMerge, weighMirrorAlert, weighLineWaitingAlert };
