@@ -1,0 +1,217 @@
+/* v6.010127.52 (June 01/01/2027 18:15): đồng bộ mọi ô điều khiển
+   cao 30px, bo 5px, chữ căn giữa theo chiều dọc, bố cục thẳng hàng.
+   Thay chuẩn 20px v51 (quá thấp, select/nút/tìm kiếm lệch nhau).
+   Thanh tab chính Done (0491/0105) giữ nguyên slot cố định ngoài
+   vùng cuộn dưới topbar, không nhảy; thanh vẫn cao 42px như v51. */
+:root{
+  --vt-ctl-h:30px;
+  --vt-btn-h:30px;--vt-btn-h-sm:30px;--vt-chip-h:30px;
+  --vt-ctl-h-sm:30px;--input-h:30px;
+  --vt-btn-radius:5px;--vt-toast-radius:5px;--r-ctl:5px;
+  --vt-btn-pad-x:10px;--vt-btn-pad-x-sm:10px;--vt-btn-gap:5px;
+  --vt-btn-font:13px;--vt-btn-font-sm:13px;--vt-btn-icon:14px;
+  --vt-search-h:30px;--vt-search-h-sm:30px;
+}
+
+/* ===== Nút / tab / chip / segmented / phân trang / lịch chính =====
+   Một khung 30px, bo 5px, chữ 13px một dòng căn giữa dọc. */
+.btn,.icon-btn,.reset-btn,.link-btn,
+.fchip,.seg button,.tab-seg button,.vt-promo-tab,.vt-weigh-tab,
+.vt473-tab,.vt471-tab,.vt-k5-tab,.rev3-seg button,
+.vt-fixed-tab,.vt-conn-tabs .fchip,.vt-main-tabs .vt473-tab,
+.pager .pg-btn,.guide-btn,.refresh-btn,.partner-range-btn,
+.vt-perm-segment button,.vt-perm-btn,.vt478-detail-btn,
+.vt-unit-chip,.vt-unit-addbtn,.vt-df-btn{
+  box-sizing:border-box!important;
+  height:30px!important;min-height:30px!important;max-height:30px!important;
+  padding:0 10px!important;border-radius:5px!important;
+  font-size:13px!important;font-weight:600!important;line-height:1.2!important;
+  text-align:center!important;white-space:nowrap!important;
+  vertical-align:middle!important;
+}
+.btn,.icon-btn,.reset-btn,.link-btn,
+.fchip,.seg button,.tab-seg button,.vt-promo-tab,.vt-weigh-tab,
+.vt473-tab,.vt471-tab,.vt-k5-tab,.rev3-seg button,
+.vt-fixed-tab,.pager .pg-btn,.partner-range-btn,
+.vt-perm-segment button,.vt-perm-btn,.vt-unit-chip,.vt-unit-addbtn,.vt-df-btn{
+  display:inline-flex!important;align-items:center!important;
+  justify-content:center!important;gap:5px!important;max-width:100%!important;
+}
+.btn .btn-label,.icon-btn .btn-label{
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.btn svg.ic,.icon-btn svg.ic,.reset-btn svg.ic,.link-btn svg.ic,
+.fchip svg.ic,.seg button svg.ic,.tab-seg button svg.ic,
+.vt-promo-tab svg.ic,.vt-weigh-tab svg.ic,.vt-fixed-tab svg.ic,
+.guide-btn svg.ic,.refresh-btn svg.ic,.partner-range-btn svg.ic{
+  width:14px!important;height:14px!important;flex:none!important;
+}
+/* Nút chỉ icon: vuông 30×30, bo 5px. */
+.btn.icon-only,.icon-btn.icon-only,.btn.sm.icon-only,.icon-btn.sm.icon-only,
+.guide-btn,.refresh-btn{
+  width:30px!important;min-width:30px!important;max-width:30px!important;
+  padding:0!important;flex:none!important;
+}
+.pager .pg-btn{min-width:30px!important}
+.seg,.tab-seg,.rev3-seg{border-radius:5px!important}
+.vt-unit-chip button{
+  width:22px!important;height:22px!important;border-radius:5px!important;
+}
+
+/* ===== Ô nhập / chọn / ngày: cùng 30px, bo 5px, chữ 13px =====
+   Ngoại lệ: textarea nhiều dòng, checkbox/radio/range/file/color,
+   PIN đăng nhập khóa chuẩn riêng. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]),
+select{
+  box-sizing:border-box!important;
+  height:30px!important;min-height:30px!important;max-height:30px!important;
+  padding:0 10px!important;border-radius:5px!important;
+  font-size:13px!important;line-height:1.2!important;
+  vertical-align:middle!important;
+}
+select{padding-right:28px!important}
+textarea{
+  box-sizing:border-box!important;border-radius:5px!important;
+  padding:8px 10px!important;font-size:13px!important;line-height:1.4!important;
+}
+input[type="checkbox"],input[type="radio"]{
+  width:16px!important;height:16px!important;min-height:16px!important;
+  padding:0!important;vertical-align:middle!important;
+}
+/* PIN đăng nhập giữ chuẩn khóa 50px, không ép 30px. */
+.login-card #loginPin,.login-card .eye-btn{
+  height:50px!important;min-height:50px!important;max-height:50px!important;
+}
+
+/* ===== Ô tìm kiếm: wrapper và input đứng riêng cùng 30px =====
+   .vt479-search là nhãn lọc mục đích (label), không phải ô tìm kiếm:
+   không ép chiều cao lên nhãn, chỉ select bên trong theo chuẩn 30px. */
+.g-search,.list-search label,.set-search,.vt-set-search,
+.sm-search .grow,.vt-weigh-search{
+  box-sizing:border-box!important;
+  height:30px!important;min-height:30px!important;max-height:30px!important;
+  display:flex!important;align-items:center!important;gap:6px!important;
+  padding-top:0!important;padding-bottom:0!important;
+  border-radius:5px!important;font-size:13px!important;line-height:1.2!important;
+  vertical-align:middle!important;
+}
+.g-search input,.list-search input,.set-search input,
+.vt-set-search input,.sm-search .grow input,.vt-weigh-search input{
+  box-sizing:border-box!important;flex:1 1 auto!important;min-width:0!important;
+  height:28px!important;min-height:0!important;max-height:28px!important;
+  padding-top:0!important;padding-bottom:0!important;
+  border:0!important;background:transparent!important;
+  font-size:13px!important;line-height:1.2!important;
+}
+.vt-set-clear,.set-search-clear{
+  box-sizing:border-box!important;flex:none!important;
+  width:22px!important;height:22px!important;min-height:22px!important;
+  border-radius:5px!important;
+}
+
+/* ===== Nhãn + hàng lọc/form: thẳng hàng, một nhịp chữ ===== */
+.field>label,.field label{
+  display:block;font-size:12px!important;font-weight:700!important;
+  line-height:1.25!important;margin-bottom:5px!important;text-align:left!important;
+}
+.field-label-row{display:flex!important;align-items:center!important;gap:8px!important}
+.field-label-row label{margin-bottom:0!important}
+.filter-row,.toolbar,.filter-bar,.vt-set-tools{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+}
+.filter-row>label,.toolbar>label,.filter-bar>label{
+  display:inline-flex;align-items:center;gap:6px;
+  font-size:12px;font-weight:700;line-height:1.25;
+}
+/* Kiểm soát kho (ảnh June 18:15): nhãn trên, ô dưới, đáy thẳng hàng;
+   select/nút Tìm kiếm cùng 30px, nhãn mục đích căn trái như nhãn khác. */
+.vt479-filters{align-items:end!important;gap:10px!important}
+.vt479-filters label{
+  display:flex!important;flex-direction:column!important;gap:5px!important;
+  min-width:0!important;height:auto!important;max-height:none!important;
+  text-align:left!important;
+}
+.vt479-filters label>span{
+  display:block!important;font-size:12px!important;font-weight:700!important;
+  line-height:15px!important;text-align:left!important;
+}
+.vt479-filters select,.vt479-filters input,.vt479-filters .vt479-clear{
+  width:100%!important;height:30px!important;min-height:30px!important;
+  max-height:30px!important;border-radius:5px!important;
+  font-size:13px!important;line-height:1.2!important;
+}
+.vt479-filters .vt479-clear{align-self:end!important;white-space:nowrap!important}
+
+/* ===== Thanh tab chính Done: giữ nguyên slot/vị trí, cao 42px =====
+   Tab/lịch/nút trong thanh 30px, padding dọc 6px nên tổng thanh
+   không đổi, cuộn/render/chuyển chức năng không nhảy. */
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar{
+  min-height:42px!important;padding:6px 10px!important;
+  border-radius:5px!important;align-items:center!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-fixed-tabs{
+  align-items:center!important;gap:4px!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-fixed-tab,
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-df-btn,
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right .btn,
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right input,
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right select{
+  height:30px!important;min-height:30px!important;max-height:30px!important;
+  padding:0 10px!important;border-radius:5px!important;font-size:13px!important;
+}
+/* Tab cấp hai/Kết nối cùng khung thanh. */
+#content .vt473-bar.vt-main-tabs,.vt-conn-tabs{
+  min-height:42px!important;padding:6px 10px!important;border-radius:5px!important;
+  align-items:center!important;
+}
+
+/* Lịch: nút chính 30/5; ô preset/ngày trong popover giữ vùng chạm,
+   chỉ bo 5px để không làm lịch khó bấm. */
+.vt-df-preset,.vt-df-day,.vt-df-nav button,.vt-df-clear,.vt-df-input{
+  border-radius:5px!important;
+}
+#toasts .toast{border-radius:5px!important}
+#toasts .toast .t-x{
+  width:30px!important;min-width:30px!important;height:30px!important;
+  min-height:30px!important;flex-basis:30px!important;border-radius:5px!important;
+}
+
+/* Mobile: ô/nút/tab vẫn 30px/bo 5px; vùng chạm mở rộng vô hình
+   ±5px dọc (tổng ~40px) không chiếm layout, không tràn ngang.
+   Ô nhập chữ giữ font 16px chống iOS tự zoom khi focus. */
+@media(max-width:767px){
+  :root{
+    --vt-ctl-h:30px;--vt-btn-h:30px;--vt-btn-h-sm:30px;--vt-chip-h:30px;
+    --vt-search-h:30px;--vt-search-h-sm:30px;--input-h:30px;
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]),
+  select,textarea{font-size:16px!important}
+  .g-search input,.list-search input,.set-search input,
+  .vt-set-search input,.sm-search .grow input,.vt-weigh-search input{
+    font-size:16px!important;
+  }
+  .btn,.icon-btn,.reset-btn,.link-btn,
+  .fchip,.seg button,.tab-seg button,.vt-promo-tab,.vt-weigh-tab,
+  .vt473-tab,.vt471-tab,.vt-k5-tab,.rev3-seg button,
+  .vt-fixed-tab,.pager .pg-btn,.guide-btn,.refresh-btn,
+  .partner-range-btn,.vt-perm-segment button,.vt-perm-btn,
+  .vt-unit-addbtn,.vt-df-btn{position:relative!important}
+  .btn::after,.icon-btn::after,.reset-btn::after,.link-btn::after,
+  .fchip::after,.seg button::after,.tab-seg button::after,
+  .vt-promo-tab::after,.vt-weigh-tab::after,.vt473-tab::after,
+  .vt471-tab::after,.vt-k5-tab::after,.rev3-seg button::after,
+  .vt-fixed-tab::after,.pager .pg-btn::after,.guide-btn::after,
+  .refresh-btn::after,.partner-range-btn::after,
+  .vt-perm-segment button::after,.vt-perm-btn::after,
+  .vt-unit-addbtn::after,.vt-df-btn::after{
+    content:"";position:absolute;left:0;right:0;top:-5px;bottom:-5px;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar{
+    min-height:42px!important;padding:6px 10px!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right{
+    margin-left:auto!important;max-width:100%!important;
+  }
+  #content .vt473-bar.vt-main-tabs,.vt-conn-tabs{padding:6px 10px!important}
+}
