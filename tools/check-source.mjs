@@ -268,5 +268,8 @@ if(!sale497.includes('if(x!==periodBar)x.remove()')){console.error('Thiếu gỡ
 for(const needle of ['gap:10px!important','gap:8px!important','.screen>.panel']){
   if(!gap112.includes(needle)){console.error('CSS 0112 nhịp khối thiếu',needle);errors++;}
 }
+// v6.010127.65: bỏ panel Chức năng Sale cuối Tổng quan Sale (đã có thanh cố định 4 tab).
+const saleOverview462=fs.readFileSync(path.join(root,'src/app/data/0462-tong-quan-sale-admin.js'),'utf8');
+if(saleOverview462.includes('Chức năng Sale')){console.error('Còn panel Chức năng Sale cuối Tổng quan Sale');errors++;}
 if(errors){console.error('check-source: '+errors+' lỗi');process.exit(1);}
 console.log('check-source đạt:',files.length,'file, registry 13 bộ phận, kết nối thật trong Cài đặt demo');

@@ -86,11 +86,6 @@
    var det=rows.map(function(row){return '<tr class="sale-week-detail"'+(open?'':' hidden')+'><td></td><td>'+row[0]+'</td>'+(p.wm||[]).map(function(x){return '<td>'+row[1](x)+'</td>'}).join('')+'<td>'+(row[0]==='Doanh thu'?money(p.rev):'')+'</td></tr>'}).join('');
    return main+det}).join('');
   h+='</tbody><tfoot><tr><td></td><td><b>TOÀN BỘ PHẬN</b></td>'+weeks.map(function(w){return '<td><b>'+money(w)+'</b></td>'}).join("")+'<td><b>'+money(tot.rev)+'</b></td></tr></tfoot></table></div><p class="report-note">Nguồn: Sale tự điền trên app/Neon Sale, từng Sale độc lập, không lấy dữ liệu POS.</p></div>';
-    h+='<div class="panel" style="margin:16px 0"><div class="panel-head"><span class="chip green">'+ic("chart")+'</span><h3>Chức năng Sale</h3></div><div class="row-actions">'
-   +actBtn(["Kế hoạch KPI","go","ke-hoach-kpi","tinted","target"])
-   +actBtn(["Chương trình Sale","go","chuong-trinh-sale","tinted","img"])
-   +actBtn(["Đánh giá","go","danh-gia","tinted","star"])
-   +'</div></div>';
   return h+editModalHTML()+deleteModalHTML();
  };
  document.addEventListener("click",function(e){
