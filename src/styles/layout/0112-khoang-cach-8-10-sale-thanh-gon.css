@@ -1,0 +1,73 @@
+/* June duyệt 20:58 01/01/2027 — 9 mục đánh số.
+   Mục 1: topbar -> thanh cố định -> nội dung 8px;
+   panel/KPI/bảng cách nhau 10px PC, 8px Mobile.
+   Mục 3: lịch lọc thật sát lề phải thanh cố định.
+   Không chạm Ship/Vận đơn/Thu ngân khóa. */
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) .main>.vt-fixed-tabbar-slot{
+  padding:8px 16px 0!important;
+}
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) .main>.vt-fixed-tabbar-slot:empty{
+  display:none!important;padding:0!important;min-height:0!important;
+}
+body.vt-has-fixed-tabbar #content{padding-top:8px!important}
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content{
+  padding-top:8px!important;
+}
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .panel,
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .vt494-shape{
+  margin-top:0!important;margin-bottom:10px!important;
+}
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .panel.vt494-shape{
+  padding:12px 14px!important;
+}
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .panel-head{
+  margin:0 0 8px!important;padding:0 0 8px!important;
+  min-height:30px!important;
+}
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .kpi-grid,
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .cards,
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .sm-stats{
+  gap:10px!important;margin-top:0!important;margin-bottom:10px!important;
+}
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .page-head{
+  margin:0 0 8px!important;
+}
+/* Mục 3: lịch sát lề phải nhất, sau mọi nút chức năng. */
+.vt-fixed-tabbar .vt-tabbar-right .vt-df-wrap,
+.vt-fixed-tabbar .vt-tabbar-right .vt-shell-date{
+  order:99!important;margin-left:auto!important;flex:none!important;
+}
+.vt-fixed-tabbar .vt-tabbar-right{
+  margin-left:auto!important;justify-content:flex-end!important;
+}
+/* Mục 4/7: cụm chức năng phải thanh Sale gọn một hàng. */
+.vt-fixed-tabbar .vt-kpi-period-bar497{
+  display:flex!important;align-items:center!important;
+  gap:6px!important;flex-wrap:nowrap!important;
+}
+.vt-fixed-tabbar .vt-shell-right-tab{
+  flex:none!important;white-space:nowrap!important;
+}
+#content .vt-kpi-cal-only497{padding:10px 12px!important}
+@media(max-width:767px){
+  #shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) .main>.vt-fixed-tabbar-slot{
+    padding:8px 12px 0!important;
+  }
+  #shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .panel,
+  #shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .vt494-shape,
+  #shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .kpi-grid,
+  #shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .cards,
+  #shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .sm-stats{
+    margin-bottom:8px!important;gap:8px!important;
+  }
+  #shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .panel.vt494-shape{
+    padding:12px!important;
+  }
+  .vt-fixed-tabbar .vt-kpi-period-bar497{
+    overflow-x:auto!important;scrollbar-width:none!important;
+    max-width:62vw!important;
+  }
+  .vt-fixed-tabbar .vt-kpi-period-bar497::-webkit-scrollbar{
+    display:none!important;
+  }
+}

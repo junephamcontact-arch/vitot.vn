@@ -93,6 +93,16 @@
     bar.appendChild(list);
     var right=document.createElement("div");
     right.className="vt-tabbar-right";
+    (def.rightTabs||[]).forEach(function(t){
+      var b=document.createElement("button");
+      b.type="button";
+      b.className="vt-fixed-tab vt-shell-right-tab"+(t.on?" on":"");
+      if(t.act)b.dataset.act=t.act;
+      if(t.go)b.dataset.go=t.go;
+      if(t.attr)b.setAttribute(t.attr,t.value);
+      b.textContent=t.label;
+      right.appendChild(b);
+    });
     if(def.search){
       var label=document.createElement("label");
       label.className="list-search vt-shell495-search";

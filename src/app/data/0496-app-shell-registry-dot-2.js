@@ -19,7 +19,7 @@
   /* Màn có lọc lịch/ngày cấp màn: khung lịch sát phải hiện
      ngay, nút lịch thật của 0484/Marketing thay vào. */
   var DATE={};
-  ["tong-quan","tong-quan-sale","ke-hoach-kpi","danh-gia",
+  ["tong-quan","tong-quan-sale",
    "lich-sale","lich-lam-viec","giam-sat-cham-cong","kho-so",
    "van-don-giam-sat","doi-soat-dvvc","doanh-thu-3-luong",
    "doanh-thu-3-luong-tong","cham-cong","luong","nghi-phep",
