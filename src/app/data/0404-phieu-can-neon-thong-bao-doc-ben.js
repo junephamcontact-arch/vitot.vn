@@ -220,7 +220,9 @@
      nghe loa Kho. */
   function speakerEligible(){
     if(!authed())return false; /* đăng xuất: loa/banner tắt ngay */
-    return (state.dept==="kho"||me().dept==="kho"||me().admin||["admin","giamdoc","quantri"].indexOf(state.dept)>=0)&&state.screen==="phieu-can"&&(!window.__vtWeighFilter||window.__vtWeighFilter.tab==="cho");
+    if(state.dept==="kho"||me().dept==="kho")return true;
+    return (me().admin||["admin","giamdoc","quantri"].indexOf(state.dept)>=0)
+      &&(state.screen==="phieu-can"||state.screen==="phieu-can-admin");
   }
   function syncWakeLock(){
     try{
@@ -250,7 +252,9 @@
         var t0=pendingWeigh[0];
         if(window.__vtWeighFilter&&t0){
           window.__vtWeighFilter.tab="cho";
-          window.__vtWeighFilter.q=t0.id;}
+          window.__vtWeighFilter.tabKho="cho";
+          window.__vtWeighFilter.tabAdmin="cho";
+          window.__vtWeighFilter.q="";}
         if(typeof go==="function")go("phieu-can");
       });
       old.addEventListener("keydown",function(e){

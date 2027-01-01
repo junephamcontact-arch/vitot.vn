@@ -1,0 +1,11 @@
+/* June 21:44 01/01/2027: Kho dropdown mặc định Chờ cân. */
+.vt499-kho-filter{justify-content:flex-start!important}
+.vt499-kho-select{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.vt499-kho-select>span{font-size:13px;font-weight:700;color:var(--vt-green,#1f6b2e);white-space:nowrap}
+.vt499-kho-select select{height:30px!important;min-height:30px!important;border-radius:5px!important;font-size:13px!important;padding:0 28px 0 10px!important;max-width:min(320px,72vw)}
+.vt499-progress,.vt499-wait,.vt499-het-badge{margin:8px 12px 0;font-size:12px;line-height:1.35}
+.vt499-progress{font-weight:700;color:#40534a}
+.vt499-het,.vt499-het-badge{color:#b42318;font-weight:800}
+.vt499-het-badge{display:inline-block;padding:3px 8px;border-radius:999px;background:#fff1f0}
+.vt499-wait{color:#66756d}.vt499-wait.late{color:#b42318;font-weight:800}
+@media(max-width:767px){.vt499-kho-select{width:100%}.vt499-kho-select select{flex:1;max-width:none}}

@@ -5,7 +5,11 @@
 (function(){
   "use strict";
   var F=window.__vtWeighFilter||(window.__vtWeighFilter={
-    tab:"cho",range:"today",q:"",from:"",to:""});
+    tab:"cho",tabKho:"cho",tabSale:"cho",tabAdmin:"cho",
+    range:"today",q:"",from:"",to:""});
+  if(!F.tabKho)F.tabKho="cho";
+  if(!F.tabSale)F.tabSale=F.tab||"cho";
+  if(!F.tabAdmin)F.tabAdmin=F.tab||"cho";
   var TABS=[["cho","Chờ cân"],["het-hang","Hết hàng"],
     ["cho-xac-nhan","Chờ xác nhận"],["da-dat","Đã mua"],["huy","Hủy"]];
   var RANGES=[["today","Hôm nay"]];
@@ -102,10 +106,67 @@
   function filtered(){
     return (state.weighTickets||[]).filter(matches);
   }
+  function lineTabs(t){
+    var tabs=(t.lines||[]).map(lineTab);
+    return tabs.length?tabs:[ticketTab(t)];
+  }
+  function inTab(t,tab,kho){
+    var tabs=lineTabs(t);
+    if(kho&&tab==="cho")
+      return tabs.indexOf("cho")>=0||tabs.indexOf("het-hang")>=0;
+    if(tab==="cho-xac-nhan")
+      return tabs.indexOf("cho-xac-nhan")>=0||tabs.indexOf("da-can")>=0;
+    return tabs.indexOf(tab)>=0;
+  }
   function counts(list){
     var c={"cho":0,"het-hang":0,"cho-xac-nhan":0,"da-dat":0,"da-can":0,"huy":0};
-    list.forEach(function(t){c[ticketTab(t)]++;});
+    list.forEach(function(t){
+      var seen={};
+      lineTabs(t).forEach(function(x){
+        var k=x==="da-can"?"cho-xac-nhan":x;
+        if(!seen[k]){seen[k]=1;c[k]++;}
+      });
+    });
     return c;
+  }
+  function createdMs(t){
+    if(t.createdMs)return Number(t.createdMs)||0;
+    var ms=Date.parse(t.createdAt||"");
+    return isNaN(ms)?0:ms;
+  }
+  function sortShown(list,tab){
+    return list.slice().sort(function(a,b){
+      if(tab==="cho"){
+        var ah=lineTabs(a).indexOf("cho")<0?1:0;
+        var bh=lineTabs(b).indexOf("cho")<0?1:0;
+        if(ah!==bh)return ah-bh;
+        return createdMs(a)-createdMs(b);
+      }
+      if(tab==="da-dat"||tab==="huy")
+        return createdMs(b)-createdMs(a);
+      return createdMs(a)-createdMs(b);
+    });
+  }
+  function progressHTML(t){
+    var lines=t.lines||[],total=lines.length;
+    if(total<2)return "";
+    var bought=lines.filter(function(l){return lineTab(l)==="da-dat";}).length;
+    var open=lines.filter(function(l){
+      return ["cho","het-hang","cho-xac-nhan","da-can"].indexOf(lineTab(l))>=0;
+    }).length;
+    var het=lines.filter(function(l){return lineTab(l)==="het-hang";}).length;
+    return '<div class="vt499-progress">Đã mua '+bought+'/'+total
+      +' · còn '+open+' dòng'
+      +(het?' · <b class="vt499-het">Hết hàng · chờ có hàng '+het+'</b>':"")
+      +'</div>';
+  }
+  function waitHTML(t){
+    var ms=createdMs(t);
+    if(!ms||!inTab(t,"cho",true))return "";
+    var mins=Math.max(0,Math.floor((Date.now()-ms)/60000));
+    var label=mins<60?mins+" phút":Math.floor(mins/60)+" giờ "+(mins%60)+" phút";
+    return '<div class="vt499-wait'+(mins>=60?" late":"")+'">Chờ '
+      +label+'</div>';
   }
 
   function hasOrderedLine(t){
@@ -137,17 +198,39 @@
       label+=" "+(F.from||"…")+" → "+(F.to||"…");
     return label;
   }
-  function filterHTML(c){
+  function currentTab(kind){
+    if(kind==="kho"){
+      if(["cho","cho-xac-nhan","da-dat"].indexOf(F.tabKho)<0)F.tabKho="cho";
+      F.tab=F.tabKho;return F.tabKho;
+    }
+    if(kind==="sale"){F.tab=F.tabSale||"cho";return F.tab;}
+    F.tab=F.tabAdmin||"cho";return F.tab;
+  }
+  function filterHTML(c,kind){
+    var tab=currentTab(kind);
+    if(kind==="kho"){
+      var opts=[["cho","Chờ cân "+c.cho+(c["het-hang"]?" · Hết "+c["het-hang"]:"")],
+        ["cho-xac-nhan","Chờ xác nhận "+c["cho-xac-nhan"]],
+        ["da-dat","Đã mua "+c["da-dat"]]];
+      return '<div class="vt-weigh-filter vt499-kho-filter">'
+        +'<label class="vt499-kho-select"><span>Phiếu cân Kho</span>'
+        +'<select data-vt-weigh-kho-tab aria-label="Chọn trạng thái phiếu cân Kho">'
+        +opts.map(function(x){
+          return '<option value="'+x[0]+'"'+(tab===x[0]?" selected":"")+'>'
+            +esc(x[1])+'</option>';}).join("")
+        +'</select></label></div>';
+    }
     var h='<div class="vt-weigh-filter">'
       +'<div class="vt-weigh-tabs" role="tablist" '
       +'aria-label="Trạng thái phiếu cân">'
       +TABS.map(function(x){
         return '<button type="button" role="tab" '
-          +'aria-selected="'+(F.tab===x[0])+'" '
-          +'class="vt-weigh-tab'+(F.tab===x[0]?" on":"")+'" '
-          +'data-vt-weigh-tab="'+x[0]+'">'+esc(x[1])
-          +'<span class="vt-weigh-count">'+c[x[0]]+'</span></button>';
-      }).join("")+'</div>'
+          +'aria-selected="'+(tab===x[0])+'" '
+          +'class="vt-weigh-tab'+(tab===x[0]?" on":"")+'" '
+          +'data-vt-weigh-tab="'+x[0]+'" data-vt-weigh-kind="'+kind+'">'
+          +esc(x[1])+'<span class="vt-weigh-count">'+c[x[0]]
+          +'</span></button>';
+      }).join("")+'</div>';
     return h+'</div>';
   }
   function emptyHTML(){
@@ -176,6 +259,10 @@
       acts=actBtn(["Xem ảnh cân","weigh-photo",t.id,
         "tinted","img"],true);
     var card=weighTicketCardHTML(t,false);
+    var extra=progressHTML(t)+waitHTML(t)
+      +(het.length?'<div class="vt499-het-badge">Hết hàng · chờ có hàng</div>':"");
+    if(extra)card=card.replace(/<div class="weigh-ticket-lines">/,
+      extra+'<div class="weigh-ticket-lines">');
     if(acts)card=card.replace(/<\/article>$/,
       '<div class="weigh-ticket-lines" style="padding-top:0">'
       +'<div class="weigh-tline-acts" style="margin-top:0;flex-wrap:wrap">'+acts
@@ -189,10 +276,13 @@
   }
 
   CUSTOM.khoWeigh=function(){
+    var kind=(typeof state!=="undefined"
+      &&(state.dept==="admin"||state.dept==="giamdoc"))?"admin":"kho";
+    var tab=currentTab(kind);
     var list=filtered(),c=counts(list);
-    var shown=weighSortForSale(list.filter(function(t){
-      return ticketTab(t)===F.tab;}));
-    return filterHTML(c)+gridHTML(shown,khoCard);
+    var shown=sortShown(list.filter(function(t){
+      return inTab(t,tab,kind==="kho");}),tab);
+    return filterHTML(c,kind)+gridHTML(shown,khoCard);
   };
 
   CUSTOM.saleWeigh=function(){
@@ -207,26 +297,32 @@
       +actBtn(["Gửi phiếu cân","submit-weigh","","primary","check"],
         true)
       +'</div></div>';
-    var list=filtered(),c=counts(list);
-    var shown=weighSortForSale(list.filter(function(t){
-      return ticketTab(t)===F.tab;}));
+    var tab=currentTab("sale");
+    var list=filtered();
+    var c=counts(list.filter(function(t){return t.sale===MY_SALE;}));
+    var shown=sortShown(list.filter(function(t){
+      return inTab(t,tab,false);}),tab);
     var mine=shown.filter(function(t){return t.sale===MY_SALE;});
     var team=shown.filter(function(t){return t.sale!==MY_SALE;});
     h+='<div class="panel"><div class="panel-head">'
       +'<span class="chip orange">'+ic("list")+'</span>'
-      +'<h3>Phiếu cân</h3></div>'+filterHTML(c);
+      +'<h3>Phiếu cân</h3></div>'+filterHTML(c,"sale");
     if(!shown.length)h+=emptyHTML();
     else{
       if(mine.length)
         h+='<h4 class="vt-weigh-group">Phiếu của tôi ('
           +mine.length+')</h4>'
           +gridHTML(mine,function(t){
-            return weighTicketCardHTML(t,true);});
+            var card=weighTicketCardHTML(t,true),extra=progressHTML(t);
+            return extra?card.replace(/<div class="weigh-ticket-lines">/,
+              extra+'<div class="weigh-ticket-lines">'):card;});
       if(team.length)
         h+='<h4 class="vt-weigh-group">Phiếu Sale khác ('
           +team.length+') · chỉ xem</h4>'
           +gridHTML(team,function(t){
-            return weighTicketCardHTML(t,false);});
+            var card=weighTicketCardHTML(t,false),extra=progressHTML(t);
+            return extra?card.replace(/<div class="weigh-ticket-lines">/,
+              extra+'<div class="weigh-ticket-lines">'):card;});
     }
     return h+'</div>';
   };
@@ -241,9 +337,20 @@
     window.__vtWeighFilterBound=true;
     document.addEventListener("click",function(e){
       var tab=e.target.closest&&e.target.closest("[data-vt-weigh-tab]");
-      if(tab){F.tab=tab.getAttribute("data-vt-weigh-tab");
-        rerender();return;}
+      if(tab){
+        var value=tab.getAttribute("data-vt-weigh-tab");
+        var kind=tab.getAttribute("data-vt-weigh-kind");
+        if(kind==="sale")F.tabSale=value;
+        else if(kind==="admin")F.tabAdmin=value;
+        F.tab=value;rerender();return;
+      }
+    });
+    document.addEventListener("change",function(e){
+      var sel=e.target.closest&&e.target.closest("[data-vt-weigh-kho-tab]");
+      if(!sel)return;
+      F.tabKho=sel.value;F.tab=sel.value;rerender();
     });
   }
   window.vitotWeighTicketTab=ticketTab;
+  window.vitotWeighInTab=inTab;
 })();

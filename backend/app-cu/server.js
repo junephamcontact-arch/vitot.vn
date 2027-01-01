@@ -2403,16 +2403,23 @@ async function weighAutoCancelOverdue() {
     const todayFrom = weighDayMs(day);
     const reason = 'Tự hủy: phiếu cân qua ngày';
     const rows = (await dbQuery(
-      `UPDATE weigh_lines l
+      `WITH old_lines AS (
+         SELECT l.id, l.status AS old_status
+           FROM weigh_lines l
+           JOIN weigh_requests r ON r.id = l.request_id
+          WHERE r.deleted_ms = 0 AND r.cancelled_ms = 0
+            AND l.status IN ('waiting','weighed','out','backordered')
+            AND ((r.created_ms > 0 AND r.created_ms < $1)
+              OR (r.created_ms = 0 AND r.code ~ '^CAN-[0-9]{6}-'
+                  AND r.code NOT LIKE $4))
+       )
+       UPDATE weigh_lines l
           SET status='cancelled', cancel_reason=$2, cancelled_by='Hệ thống',
               cancelled_at_text=$3, hold_until_ms=0, remind_sent=false
-         FROM weigh_requests r
-        WHERE r.id = l.request_id AND r.deleted_ms = 0 AND r.cancelled_ms = 0
-          AND l.status IN ('waiting','weighed','out','backordered')
-          AND ((r.created_ms > 0 AND r.created_ms < $1)
-            OR (r.created_ms = 0 AND r.code ~ '^CAN-[0-9]{6}-'
-                AND r.code NOT LIKE $4))
-        RETURNING l.id, l.request_id, r.code, r.sale_name, l.product_name`,
+         FROM weigh_requests r, old_lines o
+        WHERE r.id = l.request_id AND o.id = l.id
+        RETURNING l.id, l.request_id, r.code, r.sale_name,
+                  l.product_name, o.old_status`,
       [todayFrom, reason, nowText(),
        'CAN-' + day.slice(8, 10) + day.slice(5, 7) + day.slice(2, 4) + '-%'])).rows;
     if (rows.length) {
@@ -2423,8 +2430,14 @@ async function weighAutoCancelOverdue() {
       }
       for (const [code, lines] of byCode) {
         await weighEvent(code, 0, 'Tự hủy phiếu cân qua ngày', null,
-          `${reason} · hủy ${lines.length} dòng chưa hoàn tất: ${lines.map(x => x.product_name).join(', ')} · dòng đã mua/xuất (nếu có) giữ nguyên`);
+          `${reason} · hủy ${lines.length} dòng chưa hoàn tất: ${lines.map(x => `${x.product_name} (${x.old_status})`).join(', ')} · dòng đã mua/xuất (nếu có) giữ nguyên`);
       }
+      const saleNames = [...new Set(rows.map(x => x.sale_name).filter(Boolean))];
+      const adminNames = state.staff.filter(x => x.active
+        && (x.admin || ['admin', 'giamdoc'].includes(x.dept))).map(x => x.name);
+      const codes = [...byCode.keys()].join(', ');
+      await weighNotify([...saleNames, ...adminNames],
+        `Phiếu cân qua ngày đã tự hủy ${rows.length} dòng chưa hoàn tất (${codes}). Dòng đã mua/xuất giữ nguyên.`);
       weighAlertInvalidate();
       if (typeof khoSummaryCacheClear === 'function') khoSummaryCacheClear();
       console.log(`[weigh] tự hủy ${rows.length} dòng phiếu cân qua ngày thuộc ${byCode.size} phiếu.`);

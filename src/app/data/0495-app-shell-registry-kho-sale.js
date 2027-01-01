@@ -14,7 +14,7 @@
       return {label:x[1],attr:attr,value:x[0]};})};
   }
   var WEIGH=tabs([["cho","Chờ cân"],["het-hang","Hết hàng"],
-    ["cho-xac-nhan","Chờ xác nhận"],["da-mua","Đã mua"],
+    ["cho-xac-nhan","Chờ xác nhận"],["da-dat","Đã mua"],
     ["huy","Hủy"]],"data-vt-weigh-tab");
   var PROMO={tabs:[
     {label:"Danh sách chương trình",act:"promo-tab-list"},
@@ -28,7 +28,10 @@
       search:"Tìm phiếu kiểm, sản phẩm, tên tài khoản người kiểm..."},
     "kho:che-bien":{actions:[["Tạo phiếu chế biến","form:process"]],
       search:"Tìm mã phiếu, sản phẩm, người"},
-    "kho:phieu-can":WEIGH,
+    "kho:phieu-can":{select:{label:"Phiếu cân Kho",
+      attr:"data-vt-weigh-kho-tab",value:"cho",
+      options:[["cho","Chờ cân"],["cho-xac-nhan","Chờ xác nhận"],
+        ["da-dat","Đã mua"]]}},
     "kho:tra-cuu-ton":Object.assign(
       tabs([["all","Tất cả"],["con","Còn hàng"],
         ["sap-het","Sắp hết"],["het","Hết hàng"]],
@@ -90,6 +93,22 @@
       b.textContent=t.label;
       list.appendChild(b);
     });
+    if(def.select){
+      var wrap=document.createElement("label");
+      wrap.className="vt499-kho-select";
+      var cap=document.createElement("span");
+      cap.textContent=def.select.label;wrap.appendChild(cap);
+      var sel=document.createElement("select");
+      sel.setAttribute(def.select.attr,"");
+      sel.setAttribute("aria-label","Chọn trạng thái phiếu cân Kho");
+      def.select.options.forEach(function(x){
+        var o=document.createElement("option");
+        o.value=x[0];o.textContent=x[1];
+        if(x[0]===def.select.value)o.selected=true;
+        sel.appendChild(o);
+      });
+      wrap.appendChild(sel);list.appendChild(wrap);
+    }
     bar.appendChild(list);
     var right=document.createElement("div");
     right.className="vt-tabbar-right";
