@@ -659,3 +659,23 @@ ok('Neon Kho kẹt pool tự tái tạo, lỗi cân không hiện 0 giả', () =
   assert.equal(fe.includes('__vtWeighErrAt'), true);
   assert.equal(fe.includes('}).catch(function(){}).then(function(){weighBusy=false;'), false);
 });
+
+ok('Cổng gọi server thống nhất + cổng Neon, backend đóng băng', () => {
+  const fs = require('fs');
+  const fe = fs.readFileSync('src/app/data/0486-cong-goi-server-thong-nhat.js', 'utf8');
+  const build = fs.readFileSync('tools/build-static.mjs', 'utf8');
+  const central = fs.readFileSync('src/app/data/0385-trang-thai-trong-chua-ket-noi.js', 'utf8');
+  assert.equal(build.includes('0486-cong-goi-server-thong-nhat.js'), true);
+  assert.equal(fe.includes('var MAX=4'), true);
+  assert.equal(fe.includes('url.pathname.indexOf("/api/")!==0'), true);
+  assert.equal(fe.includes('inFlightGet[key]'), true);
+  assert.equal(fe.includes('clientOpId'), true);
+  assert.equal(fe.includes('x-vitot-gateway-retry'), true);
+  assert.equal(central.includes('"x-vitot-gateway-retry":"0"'), true);
+  const appCu = fs.readFileSync('backend/app-cu/server.js', 'utf8');
+  assert.equal(appCu.includes('async function dbGateRun(dept, text, fn)'), true);
+  assert.equal(appCu.includes('while (g.active < 4'), true);
+  assert.equal(appCu.includes("e.code = 'DB_GATE_TIMEOUT'"), true);
+  assert.equal(appCu.includes('dbGateRun(dept, text, () => dbQueryUngated(text, params, dept))'), true);
+  assert.equal(fs.existsSync('docs/dong-goi-phong-ban/CONG-GOI-SERVER-BACKEND-DONG-BANG-2027-01-01.md'), true);
+});

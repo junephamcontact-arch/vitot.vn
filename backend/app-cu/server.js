@@ -892,7 +892,74 @@ function sqlIsReadOnly35(text) {
   return /^\s*(select|with|table|values)\b/i.test(q);
 }
 const PG_CONN_ERR = /ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|terminated|timeout expired|server closed|Connection terminated/i;
+/* ============================================================
+   CỔNG NEON THỐNG NHẤT (June chốt 01/01/2027)
+   Mọi dbQuery qua một hàng đợi theo từng Neon: tối đa 4 query
+   đồng thời trên pool 6 client, chừa 2 client cho transaction/
+   probe để không kẹt pool như sự cố phiếu cân 13:48. Ghi ưu
+   tiên trước đọc, đọc nền cuối. Chờ quá hạn thì lỗi rõ ràng
+   TRƯỚC khi chạy SQL (an toàn, chưa ghi gì). SELECT 1 probe đi
+   thẳng client dự trữ. Transaction dbTx giữ client riêng,
+   không qua cổng để tránh deadlock lồng nhau.
+   ============================================================ */
+const dbGateState = {};
+function dbGateFor(dept) {
+  if (!dbGateState[dept]) dbGateState[dept] = { active: 0, queue: [], seq: 0,
+    sent: 0, waited: 0, timedOut: 0, maxQueue: 0 };
+  return dbGateState[dept];
+}
+function dbGateStats() {
+  const out = {};
+  for (const d of DB4_ORDER) { const g = dbGateFor(d);
+    out[d] = { active: g.active, waiting: g.queue.length, sent: g.sent,
+      timedOut: g.timedOut, maxQueue: g.maxQueue }; }
+  return out;
+}
+async function dbGateRun(dept, text, fn) {
+  if (/^\s*select\s+1\b/i.test(String(text || ''))) return fn();
+  const g = dbGateFor(dept);
+  const readOnly = sqlIsReadOnly35(text);
+  const background = /vitot_transfer_metrics|pg_stat|hashtext/i.test(String(text || ''));
+  const pri = background ? 2 : (readOnly ? 1 : 0);
+  const waitMs = pri === 0 ? 12000 : 8000;
+  await new Promise((resolve, reject) => {
+    const job = { pri, seq: ++g.seq, resolve, reject, timer: null };
+    job.timer = setTimeout(() => {
+      const i = g.queue.indexOf(job);
+      if (i >= 0) g.queue.splice(i, 1);
+      g.timedOut++;
+      const pool = db4Pools[dept];
+      console.error('[db-gate] ' + DB4_LABEL[dept] + ' chờ cổng quá ' + waitMs
+        + 'ms, active=' + g.active + ' waiting=' + g.queue.length
+        + (pool ? ' pool total=' + pool.totalCount + ' idle=' + pool.idleCount
+          + ' waiting=' + pool.waitingCount : ''));
+      const e = new Error(DB4_LABEL[dept] + ' đang bận, chưa chạy truy vấn.');
+      e.code = 'DB_GATE_TIMEOUT'; e.retryable = true; reject(e);
+    }, waitMs);
+    g.queue.push(job); g.waited++;
+    g.maxQueue = Math.max(g.maxQueue, g.queue.length);
+    dbGatePump(dept);
+  });
+  g.sent++;
+  try { return await fn(); }
+  finally { g.active--; dbGatePump(dept); }
+}
+function dbGatePump(dept) {
+  const g = dbGateFor(dept);
+  g.queue.sort((a, b) => a.pri - b.pri || a.seq - b.seq);
+  while (g.active < 4 && g.queue.length) {
+    const job = g.queue.shift();
+    clearTimeout(job.timer); g.active++; job.resolve();
+  }
+}
 async function dbQuery(text, params, deptHint) {
+  const tableDept = db4DeptOfSql(text);
+  const dept = (deptHint && DB4_ORDER.includes(deptHint)) ? deptHint : tableDept
+    || DB4_ORDER.find(d => deptEnvConfigured(d));
+  if (!dept) return dbQueryUngated(text, params, deptHint);
+  return dbGateRun(dept, text, () => dbQueryUngated(text, params, dept));
+}
+async function dbQueryUngated(text, params, deptHint) {
   /* v44 June chốt bộ phận nào Neon đó: hint lệch bảng là chặn
      đích danh, không query sang Neon bộ phận khác. Bảng đo
      truyền dùng chung mọi Neon được miễn. */

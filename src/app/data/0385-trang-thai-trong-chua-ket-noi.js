@@ -74,7 +74,7 @@
       return fetch(path,{method:body?"POST":"GET",credentials:"same-origin",
         /* v50: server bắt x-vitot-request cho ghi Cài đặt/kết nối,
            client chưa từng gửi nên lưu Bảo mật explicit luôn 403. */
-        headers:Object.assign({"x-vitot-request":"1"},
+        headers:Object.assign({"x-vitot-request":"1","x-vitot-gateway-retry":"0"},
           window.vitotActivityHeaders(),
           body?{"Content-Type":"application/json"}:{},opts.headers||{}),
         body:body?JSON.stringify(body):undefined,
