@@ -237,5 +237,11 @@ const shape111=fs.readFileSync(path.join(root,'src/styles/layout/0111-shape-bang
 for(const needle of ['.vt494-shape','.vt494-table-wrap','body.vt494-on .scrim.on','align-items:center!important','pointer-events:none!important','top:calc(106px','body.vt-has-fixed-tabbar .vt-skel493-bar']){
   if(!shape111.includes(needle)){console.error('CSS 0111 shape/bảng/toast thiếu',needle);errors++;}
 }
+// v6.010127.60: khung thanh gắn đồng bộ khi chuyển màn từ
+// registry dept:screen; quay lại màn HTML giống hệt (lõi bỏ
+// qua vẽ) không mất nút Chương trình Sale/thanh cố định.
+for(const needle of ['barRegistry','preMountBar','__vtLastRenderSkipped','barDiag.remounts','forgetBar(key)','clearSlot(true)']){
+  if(!tab491.includes(needle)){console.error('Lớp 0491 registry thanh đồng bộ thiếu',needle);errors++;}
+}
 if(errors){console.error('check-source: '+errors+' lỗi');process.exit(1);}
 console.log('check-source đạt:',files.length,'file, registry 13 bộ phận, kết nối thật trong Cài đặt demo');
