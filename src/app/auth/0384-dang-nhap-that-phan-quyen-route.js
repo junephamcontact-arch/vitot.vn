@@ -12,6 +12,14 @@
   var authUser=null, authDept="", authBusy=false, locWatchId=null,
       locOk=false, lastActivityPing=0, routeReady=false,
       forceHomeAfterLogin=false;
+  /* Tên/role demo gốc từng bộ phận: đăng xuất khôi phục đúng các
+     giá trị trung tính này, không để tên người cũ trong DEPTS. */
+  var deptIdentityDefaults={};
+  try{Object.keys(DEPTS||{}).forEach(function(k){
+    var d=DEPTS[k]||{};
+    deptIdentityDefaults[k]={user:d.user||"",role:d.role||"",
+      initial:d.initial||"V"};
+  });}catch(e){}
 
   function deviceId(){
     /* Thiết bị chính dựa vào deviceId ổn định. localStorage bị chặn
@@ -131,7 +139,7 @@
     +'<div class="login-forgot-panel" id="loginForgotPanel" hidden>'
     +'<b>Quên PIN</b><p>Nhập họ tên và bộ phận, Admin sẽ cấp PIN tạm dùng một lần, hết hạn 30 phút. Nhận PIN trực tiếp từ Admin — không gửi PIN qua Facebook.</p>'
     +'<div class="field"><label for="loginForgotName">Họ tên</label>'
-    +'<input id="loginForgotName" type="text" autocomplete="name" placeholder="Họ tên của bạn"></div>'
+    +'<input id="loginForgotName" type="text" autocomplete="off" placeholder="Họ tên của bạn"></div>'
     +'<div class="field"><label for="loginForgotDept">Bộ phận</label>'
     +'<select id="loginForgotDept"><option value="">Chọn bộ phận</option></select></div>'
     +'<button type="button" class="btn primary" id="loginForgotSend"><span class="btn-label">Gửi yêu cầu tới Admin</span></button>'
@@ -242,7 +250,87 @@
      Chỉ gỡ mặt hiển thị + state phiên; cache theo tài khoản (phiếu
      cân/ví/màn giữ) vẫn khóa theo đúng người, người khác không mở
      được. SSE/poll/push tự tắt theo body mất class authed. */
-  function clearAppSurface(){
+  /* June 01/01/2027 máy dùng chung: đăng xuất/hết phiên xóa dấu
+     vết nhận diện người cũ — tiêu đề tab về VITOT FOOD, URL về /,
+     tên/bộ phận/avatar trong shell ẩn, cache hiển thị theo tài
+     khoản (màn giữ, phiếu cân, hồ/ví Ship, khóa Ship, nháp cập
+     nhật, nhắc push) và cookie mã thiết bị cũ. Cookie phiên
+     HttpOnly do máy chủ xóa ở /api/auth/logout (kể cả khi phiên
+     đã hết hạn). Chỉ giữ hàng chờ nghiệp vụ chưa gửi được (chấm
+     công, kết quả Ship đang pending, ảnh bill IndexedDB) để không
+     mất bằng chứng; các hàng chờ này không hiện cho tài khoản
+     khác và tự gửi/xóa khi đúng người đăng nhập lại. */
+  function purgeIdentityTraces(){
+    try{document.title="VITOT FOOD";}catch(e){}
+    try{
+      var shell=document.getElementById("shell");
+      if(shell)shell.removeAttribute("data-view-dept");
+    }catch(e){}
+    [["sideUser","Tài khoản"],["headUser","Tài khoản"],
+     ["dsNavUser","Tài khoản"],["sideRole","Bộ phận"],
+     ["headRole","Bộ phận"],["tbNote","VITOT FOOD"],
+     ["sideAvatar","V"],["headAvatar","V"],["mAvatar","V"]
+    ].forEach(function(x){
+      var el=document.getElementById(x[0]);
+      if(el)el.textContent=x[1];
+    });
+    try{Object.keys(deptIdentityDefaults).forEach(function(k){
+      if(!DEPTS[k])return;
+      DEPTS[k].user=deptIdentityDefaults[k].user;
+      DEPTS[k].role=deptIdentityDefaults[k].role;
+      DEPTS[k].initial=deptIdentityDefaults[k].initial;
+    });}catch(e){}
+    try{
+      if(deptIdentityDefaults.admin)
+        MY_ADMIN=deptIdentityDefaults.admin.user;
+    }catch(e){}
+    var dropPrefixes=[
+      "vt-weigh-today-","vt-ship-pool-v53|",
+      "vt-ship-received-v100|","vt-ship-pos-wallet-cache-v75|",
+      "vt-ship-key-v18|","vtPushLater:"];
+    var dropExact={
+      "vh-device-id":1,"vtDeviceId":1,
+      "vt-keep-screen-v2":1,"vt-keep-screen-v1":1,
+      "vt-update-restore":1,"vt-update-target":1,
+      "vt-update-draft":1};
+    [window.localStorage,window.sessionStorage].forEach(function(store){
+      if(!store)return;
+      try{
+        for(var i=store.length-1;i>=0;i--){
+          var k=store.key(i); if(!k)continue;
+          if(k.indexOf("vt-ship-outcomes-v101|")===0){
+            /* Giữ đúng bản ghi pending chưa ghi POS xong; bản đã
+               hoàn tất là cache ví nhận diện khách/Ship, xóa. */
+            try{
+              var map=JSON.parse(store.getItem(k)||"{}"),keep={};
+              Object.keys(map||{}).forEach(function(code){
+                if(map[code]&&map[code].pending)keep[code]=map[code];
+              });
+              if(Object.keys(keep).length)
+                store.setItem(k,JSON.stringify(keep));
+              else store.removeItem(k);
+            }catch(e2){store.removeItem(k);}
+            continue;
+          }
+          if(dropExact[k]||dropPrefixes.some(function(pre){
+            return k.indexOf(pre)===0;
+          }))store.removeItem(k);
+        }
+      }catch(e){}
+    });
+    try{
+      document.cookie="vh-device-id=; Path=/; Max-Age=0; SameSite=Lax";
+    }catch(e){}
+    try{
+      if(window.caches&&caches.keys)
+        caches.keys().then(function(keys){
+          (keys||[]).forEach(function(k){caches.delete(k);});
+        }).catch(function(){});
+    }catch(e){}
+  }
+  window.vitotPurgeIdentityTraces=purgeIdentityTraces;
+  function clearAppSurface(opts){
+    if(!(opts&&opts.keepSessionCookie))purgeIdentityTraces();
     try{document.body.classList.remove("authed");}catch(e){}
     try{if(window.speechSynthesis)window.speechSynthesis.cancel();}catch(e){}
     ["vtWeighBanner"].forEach(function(id){
@@ -278,8 +366,8 @@
     }catch(e){}
   }
   window.vitotClearAppSurface=clearAppSurface;
-  function clearAuthForLogin(){
-    clearAppSurface();
+  function clearAuthForLogin(opts){
+    clearAppSurface(opts);
     authUser=null; window.VITOT_AUTH_USER=null; authDept="";
     locOk=false; routeReady=false; forceHomeAfterLogin=true;
     lastHistoryKey=null; historyReady=false;
@@ -296,8 +384,16 @@
     hideLoc();
     try{history.replaceState({vt:1,dept:"",screen:""},"","/");}catch(e){}
   }
-  function openLogin(msg){
-    clearAuthForLogin();
+  function openLogin(msg,opts){
+    clearAuthForLogin(opts);
+    /* Hết phiên/tự đăng xuất không qua nút Đăng xuất vẫn phải xóa
+       cookie phiên HttpOnly trên máy: gọi logout một lượt để máy
+       chủ trả Set-Cookie hết hạn (phiên đã mất vẫn xóa). Chỉ bỏ
+       qua khi lỗi mạng lúc khởi động và phiên có thể còn sống. */
+    if(!(opts&&opts.keepSessionCookie)){
+      try{api("/api/auth/logout",{method:"POST",body:{},
+        timeoutMs:10000}).catch(function(){});}catch(e){}
+    }
     ensureAuthOverlays();
     document.body.classList.remove("authed");
     $("loginMain").hidden=false;
@@ -529,8 +625,14 @@
        lại sẽ tự đăng ký thông báo lại theo quyền đã cấp. */
     /* Tắt giao diện/loa/SSE/poll NGAY khi bấm đăng xuất, không chờ
        hủy push/mạng xong mới out (trước đây chờ tối đa 5 giây màn
-       cũ vẫn sống). Cookie phiên còn nguyên tới lượt logout dưới
-       đây nên hủy push phía máy chủ vẫn chạy đúng phiên. */
+       cũ vẫn sống). Cookie phiên HttpOnly còn nguyên tới lượt
+       logout dưới đây nên hủy push phía máy chủ vẫn chạy đúng
+       phiên, rồi máy chủ xóa cookie phiên; cookie mã thiết bị cũ
+       đã bị xóa ngay ở clearAuthForLogin. */
+    try{
+      if(window.__vitotAuthChannel)
+        window.__vitotAuthChannel.postMessage("logout");
+    }catch(e){}
     clearAuthForLogin();
     ensureAuthOverlays();
     $("loginOverlay").classList.add("on");
@@ -549,6 +651,18 @@
     });
   }
   window.vitotLogout=doLogout;
+  /* Máy dùng chung mở nhiều tab: đăng xuất một tab thì các tab
+     còn lại cũng out + xóa tiêu đề/tên người cũ ngay. */
+  try{
+    if(typeof BroadcastChannel!=="undefined"){
+      var authChannel=new BroadcastChannel("vitot-auth");
+      authChannel.onmessage=function(ev){
+        if(ev&&ev.data==="logout"&&authUser)
+          openLogin("Đã đăng xuất trên máy này.");
+      };
+      window.__vitotAuthChannel=authChannel;
+    }
+  }catch(e){}
 
   /* ---------- Chặn chuyển bộ phận tự do ở mọi đường vào ---------- */
   var origSetDept=setDept;
@@ -724,7 +838,7 @@
       if(e.status===401||e.status===403){
         openLogin(e.status===403?e.message:"");
       }else{
-        openLogin("");
+        openLogin("",{keepSessionCookie:true});
         loginMsg("err","Chưa kết nối được máy chủ. Phiên vẫn được giữ — kiểm tra mạng rồi đăng nhập lại.");
       }
     });

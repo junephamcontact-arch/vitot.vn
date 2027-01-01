@@ -594,13 +594,31 @@ ok('Đăng xuất tắt sạch giao diện/loa + thông báo chỉ trong ngày',
   const legacy = fs.readFileSync('backend/app-cu/server.js', 'utf8');
   const quantri = fs.readFileSync('backend/modules/quantri/handlers.js', 'utf8');
   const sw = fs.readFileSync('src/sw.js', 'utf8');
-  assert.equal(auth.includes('function clearAppSurface()'), true);
+  assert.equal(auth.includes('function clearAppSurface(opts)'), true);
   assert.equal(auth.includes('speechSynthesis.cancel()'), true);
-  assert.equal(auth.indexOf('clearAuthForLogin();\n    ensureAuthOverlays();') < auth.indexOf('vitotDisablePushOnLogout'), true);
+  assert.equal(auth.lastIndexOf('clearAuthForLogin();') < auth.indexOf('vitotDisablePushOnLogout'), true);
   assert.equal(weigh.includes('if(!authed())return false; /* đăng xuất: loa/banner tắt ngay */'), true);
   assert.equal(weigh.includes('return k===today;'), true);
   assert.equal(quantri.includes("=== todayKey(); /* June 01/01/2027"), true);
   assert.equal(quantri.includes('unread: scoped85.filter'), true);
   assert.equal(legacy.includes('WHERE read = true AND ${dateKey}'), false);
   assert.equal(sw.includes('closeOldDayNotifications'), true);
+});
+
+ok('Đăng xuất xóa dấu vết nhận diện tab/cookie/cache máy dùng chung', () => {
+  const fs = require('fs');
+  const auth = fs.readFileSync('src/app/auth/0384-dang-nhap-that-phan-quyen-route.js', 'utf8');
+  const admin = fs.readFileSync('backend/modules/admin/handlers.js', 'utf8');
+  assert.equal(auth.includes('function purgeIdentityTraces()'), true);
+  assert.equal(auth.includes('document.title="VITOT FOOD"'), true);
+  assert.equal(auth.includes('shell.removeAttribute("data-view-dept")'), true);
+  assert.equal(auth.includes('"vt-keep-screen-v2":1'), true);
+  assert.equal(auth.includes('"vt-weigh-today-"'), true);
+  assert.equal(auth.includes('"vt-ship-pos-wallet-cache-v75|"'), true);
+  assert.equal(auth.includes('map[code].pending'), true);
+  assert.equal(auth.includes('document.cookie="vh-device-id=; Path=/; Max-Age=0'), true);
+  assert.equal(auth.includes('new BroadcastChannel("vitot-auth")'), true);
+  assert.equal(auth.includes('api("/api/auth/logout"'), true);
+  assert.equal(admin.includes("'vh-device-id=; Path=/; Max-Age=0; SameSite=Lax'"), true);
+  assert.equal(admin.includes("p === '/api/auth/logout' && req.method === 'POST'"), true);
 });

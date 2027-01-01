@@ -3199,7 +3199,19 @@ async function handleAuth(deps, req, res, url) {
   }
 
   const sess = getSession(req);
-  if (!sess) return sendJson(req, res, 401, { error: 'Chưa đăng nhập.', code: 'NO_SESSION' });
+  if (!sess) {
+    /* June 01/01/2027 máy dùng chung: phiên đã hết hạn/mất vẫn
+       xóa cookie phiên + cookie mã thiết bị cũ trên trình duyệt,
+       không để cookie treo nhận diện lần đăng nhập trước. */
+    const clearCookies = [sessionCookie(req, '', 0),
+      'vh-device-id=; Path=/; Max-Age=0; SameSite=Lax'];
+    if (p === '/api/auth/logout' && req.method === 'POST')
+      return sendJson(req, res, 200, { ok: true },
+        { 'Set-Cookie': clearCookies });
+    return sendJson(req, res, 401,
+      { error: 'Chưa đăng nhập.', code: 'NO_SESSION' },
+      { 'Set-Cookie': clearCookies });
+  }
 
   if (p === '/api/auth/me' && req.method === 'GET') {
     try {
@@ -3232,7 +3244,8 @@ async function handleAuth(deps, req, res, url) {
        đăng xuất xong; lỗi mạng không giữ người dùng ở màn cũ. */
     try { await upstream(req, 'POST', '/api/logout', {}, sess.rec.token); } catch {}
     return sendJson(req, res, 200, { ok: true },
-      { 'Set-Cookie': sessionCookie(req, '', 0) });
+      { 'Set-Cookie': [sessionCookie(req, '', 0),
+        'vh-device-id=; Path=/; Max-Age=0; SameSite=Lax'] });
   }
 
 
