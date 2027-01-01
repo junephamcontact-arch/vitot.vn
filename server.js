@@ -6020,8 +6020,10 @@ async function handleLegacy(req,res,url){
      khác (forName khác mình) giữ nguyên; tự đăng kí thì khóa. */
   {
     const targetPath=target.split('?')[0];
+    /* June duyệt 22:25 01/01/2027: OT mở liên tục, tách khỏi khóa
+       đăng ký lịch; OT chờ HCNS duyệt mới tính công/lương. */
     const SCHED_WRITE=['/api/sale/schedule','/api/work-schedule',
-      '/api/att/mode','/api/sale/ot'];
+      '/api/att/mode'];
     if(req.method==='POST'&&SCHED_WRITE.includes(targetPath)
         &&!isAdminLike(user)&&user.dept!=='hcns'){
       let data=null; try{data=connLoad();}catch{}

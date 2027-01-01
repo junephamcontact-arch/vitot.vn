@@ -1,0 +1,37 @@
+/* June duyệt 22:25 01/01/2027: thẻ Quy trình & Quy định
+   shape rõ, PC hai cột/Mobile một cột, modal không vỡ dọc. */
+.vt499-tools{display:grid;gap:8px;margin-bottom:10px}
+.vt499-searchrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.vt499-search{flex:1 1 260px;display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border:1px solid #cfe3d2;border-radius:5px;background:#fff}
+.vt499-search input{flex:1;min-width:0;height:28px;border:0;outline:0;font-size:13px;background:transparent}
+.vt499-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+.vt499-panel{background:#fff;border:1px solid #dcebe0;border-radius:12px;padding:12px;box-shadow:0 1px 3px rgba(31,107,46,.06)}
+.vt499-panel-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid #e4f0e7}
+.vt499-panel-head h3{margin:0;font-size:16px;color:#173d20}
+.vt499-panel-head span{flex:1;color:#64766a;font-size:12px}
+.vt499-card{border:1px solid #e0eee4;border-radius:10px;padding:12px;margin-bottom:10px;background:#fbfefc}
+.vt499-card:last-child{margin-bottom:0}
+.vt499-card-head{display:flex;align-items:flex-start;gap:10px;margin-bottom:10px}
+.vt499-title{flex:1;min-width:0;display:grid;gap:2px}
+.vt499-title b{font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+.vt499-title span{font-size:12px;color:#64766a}
+.vt499-acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.vt499-steps,.vt499-rules{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.vt499-steps{counter-reset:vt499}
+.vt499-steps li,.vt499-rules li{display:flex;gap:10px;align-items:flex-start;line-height:1.55;font-size:14px;text-align:left;overflow-wrap:anywhere}
+.vt499-steps li::before{counter-increment:vt499;content:counter(vt499);flex:0 0 24px;width:24px;height:24px;border-radius:50%;background:#1f6b2e;color:#fff;display:grid;place-items:center;font-size:12px;font-weight:700}
+.vt499-rules li::before{content:"";flex:0 0 8px;width:8px;height:8px;border-radius:50%;background:#e08a00;margin-top:7px}
+.vt499-meta{margin-top:10px;padding-top:8px;border-top:1px dashed #dcebe0;color:#64766a;font-size:12px}
+.vt499-form{display:grid;gap:10px;text-align:left}
+.vt499-form textarea{min-height:180px;line-height:1.55}
+.vt499-delete{display:grid;gap:10px;text-align:left}
+.vt499-delete-title{font-weight:700;font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+.vt499-delete-body{white-space:pre-wrap;line-height:1.6;text-align:left;overflow-wrap:anywhere;background:#f6faf7;border:1px solid #e0eee4;border-radius:8px;padding:12px;max-height:320px;overflow:auto}
+.vt499-delete textarea{min-height:90px}
+@media(max-width:900px){
+ .vt499-grid{grid-template-columns:1fr;gap:8px}
+ .vt499-searchrow{align-items:stretch}
+ .vt499-search{flex-basis:100%}
+ .vt499-card-head{flex-wrap:wrap}
+ .vt499-acts{width:100%;justify-content:flex-start}
+}

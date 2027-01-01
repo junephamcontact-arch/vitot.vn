@@ -661,7 +661,7 @@ async function saleApiSaleSchedulePostHandler(deps, ctx) {
 
 async function saleApiSaleOtPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { attModeOf, audit, isAdmin, isSaleSupervisorU, needAct, nowText, readBody, saleOtList, saveSaleOtList, scheduleDayLocked, scheduleLockError, send } = deps;
+  const { attFmtD, attModeOf, attNotify, audit, isAdmin, isSaleSupervisorU, needAct, nowText, readBody, saleOtList, saveSaleOtList, send, state } = deps;
 
     if (isAdmin(user)) return send(res, 403, { error: 'Tài khoản Admin chỉ kiểm soát số liệu, không tự đăng ký OT.' });
     if (!needAct(req, res, 'sale-schedule')) return;
@@ -670,7 +670,7 @@ async function saleApiSaleOtPostHandler(deps, ctx) {
     if (b.cancel) {
       const t = cur.find(x => x.id === b.id);
       if (!t) return send(res, 404, { error: 'Không tìm thấy đăng ký OT này.' });
-      if (!isSaleSupervisorU(user) && t.name !== user.name) return send(res, 403, { error: 'Chỉ huỷ được đăng ký OT của chính mình.' });
+      if (!isAdmin(user) && user.dept !== 'hcns' && t.name !== user.name) return send(res, 403, { error: 'Chỉ huỷ được đăng ký OT của chính mình.' });
       if (t.status !== 'pending') return send(res, 400, { error: 'OT đã được xử lý (duyệt / từ chối) — không huỷ được nữa.' });
       const out = cur.filter(x => x.id !== b.id);
       await saveSaleOtList(out);
@@ -679,26 +679,40 @@ async function saleApiSaleOtPostHandler(deps, ctx) {
     }
     const date = String(b.date || '');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return send(res, 400, { error: 'Ngày OT không hợp lệ.' });
-    if (scheduleDayLocked(date)) return send(res, 403, { error: scheduleLockError(date) });
+    /* June duyệt 22:25 01/01/2027: OT mở liên tục tách khóa lịch,
+       luôn Chờ HCNS duyệt; ngày đã qua chỉ HCNS/Admin bổ sung kèm lý do. */
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date());
+    const canBackdate = isAdmin(user) || user.dept === 'hcns';
+    const reason = String(b.reason || '').trim();
+    if (date < today && !canBackdate) return send(res, 403, { error: 'OT ngày đã qua chỉ HCNS/Admin tạo bổ sung kèm lý do.' });
+    if (date < today && !reason) return send(res, 400, { error: 'OT bổ sung ngày đã qua bắt buộc nhập lý do.' });
     const hours = Number(b.hours) || 0;
     if (!(hours > 0) || hours > 24) return send(res, 400, { error: 'Số giờ OT phải lớn hơn 0 và tối đa 24 giờ.' });
+    const targetName = (canBackdate || isSaleSupervisorU(user)) ? (String(b.name || '').trim() || user.name) : user.name;
+    const from = /^\d{2}:\d{2}$/.test(String(b.from || '')) ? String(b.from) : '';
+    const to = /^\d{2}:\d{2}$/.test(String(b.to || '')) ? String(b.to) : '';
+    const mins = x => { const a = String(x || '').split(':'); return Number(a[0]) * 60 + Number(a[1] || 0); };
+    const dup = cur.some(x => x.name === targetName && x.date === date && ['pending', 'approved'].includes(x.status)
+      && (from && to && x.from && x.to ? (mins(from) < mins(x.to) && mins(x.from) < mins(to)) : Number(x.hours) === hours));
+    if (dup) return send(res, 409, { error: 'Đã có đăng ký OT trùng ngày/giờ đang chờ duyệt hoặc đã duyệt.' });
     const rec = {
-      id: 'ot' + Date.now(),
-      name: isSaleSupervisorU(user) ? (String(b.name || '').trim() || user.name) : user.name,
-      date, hours, reason: String(b.reason || '').trim(), status: 'pending',
-      by: user.name, at: nowText(), decidedBy: '', decidedAt: '', mode: b.mode === 'online' ? 'online' : (b.mode === 'office' ? 'office' : attModeOf(isSaleSupervisorU(user) ? (String(b.name || '').trim() || user.name) : user.name, date).mode)
+      id: 'ot' + Date.now(), name: targetName, date, hours, from, to, reason,
+      status: 'pending', by: user.name, at: nowText(), decidedBy: '', decidedAt: '', rejectReason: '',
+      mode: b.mode === 'online' ? 'online' : (b.mode === 'office' ? 'office' : attModeOf(targetName, date).mode)
     };
     const out = [...cur, rec];
     await saveSaleOtList(out);
-    audit(req, user, 'Sale — Đăng ký OT', `${rec.name} · ${rec.date} · ${rec.hours} giờ`);
-    return send(res, 200, { ok: true, sale_ot: out });
+    audit(req, user, 'Sale — Đăng ký OT', `${rec.name} · ${rec.date} · ${rec.hours} giờ · Chờ HCNS duyệt`);
+    const hcnsNames = ((state && state.staff) || []).filter(x => x.active && (x.dept === 'hcns' || /hcns|hành chính/i.test(String(x.boPhan || '')))).map(x => x.name);
+    if (hcnsNames.length && attNotify) await attNotify(hcnsNames, user.name, `Có đăng ký OT chờ HCNS duyệt: ${rec.name} · ${rec.hours} giờ ngày ${attFmtD(rec.date)}${reason ? ' · ' + reason : ''}.`).catch(() => {});
+    return send(res, 200, { ok: true, sale_ot: out, status: 'pending', statusLabel: 'Chờ HCNS duyệt' });
   }
 
 async function saleApiSaleOtApprovePostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
   const { attCfg, attFmtD, attModeLabel, attNotify, audit, isAdmin, isDirector, isSaleSupervisorU, nowText, readBody, saleOtList, saveSaleOtList, send } = deps;
 
-    if (!isAdmin(user) && !isSaleSupervisorU(user) && !isDirector(user)) return send(res, 403, { error: 'Chỉ Giám sát / Admin mới duyệt OT được.' });
+    if (!isAdmin(user) && user.dept !== 'hcns' && !isDirector(user)) return send(res, 403, { error: 'HCNS là người duyệt OT chính; Admin duyệt thay khi HCNS vắng.' });
     const b = await readBody(req);
     const decision = String(b.decision || '');
     if (decision !== 'approved' && decision !== 'rejected') return send(res, 400, { error: 'Quyết định không hợp lệ (approved / rejected).' });
@@ -706,6 +720,9 @@ async function saleApiSaleOtApprovePostHandler(deps, ctx) {
     const t = cur.find(x => x.id === b.id);
     if (!t) return send(res, 404, { error: 'Không tìm thấy đăng ký OT này.' });
     if (t.status !== 'pending') return send(res, 400, { error: 'OT này đã được xử lý trước đó.' });
+    if (t.name === user.name) return send(res, 403, { error: 'Không tự duyệt OT của chính mình.' });
+    const rejectReason = String(b.reason || '').trim();
+    if (decision === 'rejected' && !rejectReason) return send(res, 400, { error: 'Từ chối OT bắt buộc nhập lý do.' });
     const otMonth = String(t.date || '').slice(0, 7);
     const otApprovedHours = cur
       .filter(x => x.name === t.name && x.status === 'approved' && String(x.date || '').startsWith(otMonth))
@@ -715,12 +732,12 @@ async function saleApiSaleOtApprovePostHandler(deps, ctx) {
     const otOverCap = otCapMonthHours > 0 && otTotalAfter > otCapMonthHours + 1e-9;
     if (otOverCap && decision === 'approved' && !isAdmin(user) && !isDirector(user))
       return send(res, 403, { error: `OT tháng ${otMonth} của ${t.name} sẽ là ${otTotalAfter} giờ, vượt trần ${otCapMonthHours} giờ/tháng — chỉ Giám đốc / Admin duyệt được.`, otApprovedHours, otTotalAfter, otCapMonthHours, overCap: true });
-    if (!otOverCap && !isAdmin(user) && !isSaleSupervisorU(user))
-      return send(res, 403, { error: 'Chỉ Giám sát / Admin mới duyệt OT được.' });
-    const out = cur.map(x => x.id === b.id ? { ...x, status: decision, decidedBy: user.name, decidedAt: nowText() } : x);
+    if (!otOverCap && !isAdmin(user) && user.dept !== 'hcns')
+      return send(res, 403, { error: 'HCNS là người duyệt OT chính; Admin duyệt thay khi HCNS vắng.' });
+    const out = cur.map(x => x.id === b.id ? { ...x, status: decision, decidedBy: user.name, decidedAt: nowText(), rejectReason: decision === 'rejected' ? rejectReason : '' } : x);
     await saveSaleOtList(out);
     audit(req, user, decision === 'approved' ? 'Sale — Duyệt OT' : 'Sale — Từ chối OT', `${t.name} · ${t.date} · ${t.hours} giờ${otOverCap ? ` · vượt trần ${otCapMonthHours} giờ/tháng (tổng ${otTotalAfter} giờ)` : ''}`);
-    await attNotify([t.name], user.name, `Đăng ký OT ${t.hours} giờ ngày ${attFmtD(t.date)} (${attModeLabel(t.mode)}) của bạn đã được ${decision === 'approved' ? 'DUYỆT' : 'TỪ CHỐI'} bởi ${user.name}.`);
+    await attNotify([t.name], user.name, `Đăng ký OT ${t.hours} giờ ngày ${attFmtD(t.date)} (${attModeLabel(t.mode)}) của bạn đã được ${decision === 'approved' ? 'DUYỆT' : 'TỪ CHỐI'} bởi ${user.name}${decision === 'rejected' ? '. Lý do: ' + rejectReason : ''}.`);
     return send(res, 200, { ok: true, sale_ot: out, otApprovedHours, otTotalAfter, otCapMonthHours, overCap: otOverCap });
   }
 

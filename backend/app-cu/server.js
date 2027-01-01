@@ -26540,7 +26540,7 @@ async function adminRevFlows(tk) {
      chỉ huỷ được OT đang Chờ duyệt của mình; OT đã duyệt/từ chối thì
      không sửa, không xoá. */
   if (p === '/api/sale/ot' && method === 'POST') {
-    return saleHandlers.saleApiSaleOtPostHandler({ attModeOf, audit, isAdmin, isSaleSupervisorU, needAct, nowText, readBody, saleOtList, saveSaleOtList, scheduleDayLocked, scheduleLockError, send }, { req, res, url, user, method, path: p });
+    return saleHandlers.saleApiSaleOtPostHandler({ attFmtD, attModeOf, attNotify, audit, isAdmin, isSaleSupervisorU, needAct, nowText, readBody, saleOtList, saveSaleOtList, send, state }, { req, res, url, user, method, path: p });
   }
   /* Duyệt / từ chối OT — Giám sát / Admin như cũ; v2.201226.14: tổng OT
      ĐÃ DUYỆT trong tháng của người đăng ký + giờ của đơn này vượt trần
@@ -26817,6 +26817,10 @@ async function adminRevFlows(tk) {
      Mọi tài khoản xem bộ phận mình; Admin/Giám đốc xem tất cả; chỉ
      Admin thêm/sửa/xóa (xóa kèm lý do + nhật ký). */
   const DEFAULT_PROCEDURES = [
+    { id: 'default-admin-process', dept: 'admin', kind: 'quy-trinh', title: 'Quy trình Admin trong ca', body: '1. Xem Tổng quan theo bộ phận: 5 số chính và mục Cần chú ý.\n2. Xử lí bất thường trước: đơn Mới tồn lâu, COD chưa thu, tin bộ phận.\n3. Duyệt và sửa có giữ vết; sửa báo cáo Sale báo Sale, KPI tính lại.\n4. Theo dõi người và quyền ở Nhân sự & Hệ thống/Cài đặt.\n5. Chốt cuối ngày: đối soát COD, đơn chờ xử lí, nhắc việc chưa xong.' },
+    { id: 'default-admin-rules', dept: 'admin', kind: 'quy-dinh', title: 'Quy định Admin', body: '• Admin giữ toàn bộ quyền; cấu hình hệ thống chỉ Admin.\n• Thao tác ảnh hưởng số liệu hiện rõ đối tượng và kết quả trước khi xác nhận.\n• Xóa dữ liệu phải có lý do, xóa mềm giữ vết để đối soát.\n• Mọi thao tác hiện tên tài khoản người thực hiện.' },
+    { id: 'default-hcns-process', dept: 'hcns', kind: 'quy-trinh', title: 'Quy trình HCNS trong ca', body: '1. Kiểm tra chấm công, lịch làm và đơn từ chờ duyệt.\n2. Duyệt OT chờ HCNS duyệt; từ chối bắt buộc lý do.\n3. Xử lí nghỉ phép/OT/giải trình đúng hạn, thông báo kết quả cho nhân viên.\n4. Cập nhật Quy trình & Quy định khi luồng vận hành thay đổi.\n5. Cuối ngày rà soát nhân sự chưa vào ca/thiếu chấm công.' },
+    { id: 'default-hcns-rules', dept: 'hcns', kind: 'quy-dinh', title: 'Quy định HCNS', body: '• OT mở đăng ký liên tục, HCNS duyệt mới tính công/lương.\n• Không tự duyệt OT/đơn của chính mình.\n• Từ chối đơn/OT bắt buộc lý do và lưu cho nhân viên xem.\n• Quy trình & Quy định một nguồn trên máy chủ; sửa xong bộ phận liên quan được thông báo.' },
     { id: 'default-sale-process', dept: 'sale', kind: 'quy-trinh', title: 'Quy trình Sale trong ca', body: '1. Vào ca đúng giờ, xem lịch và việc hôm nay.\n2. Trả lời khách nhanh, chốt đơn rõ hàng, giá, phí giao và thời gian nhận.\n3. Đơn Mới xử lí ngay, không để khách chờ không lời giải thích.\n4. Cần cân hàng thì tạo phiếu, ghi chú rõ cho Kho; cân xong kiểm tra rồi xác nhận lấy đúng dòng, gắn mã đơn.\n5. Khách không lấy thì hủy dòng cân ngay để Kho trả hàng.\n6. Cuối ca nộp báo cáo đúng số thật, không ước lượng cho đủ.' },
     { id: 'default-sale-rules', dept: 'sale', kind: 'quy-dinh', title: 'Quy định Sale', body: '• Lịch trống là làm đúng ca chuẩn; nghỉ hoặc đổi ca phải đăng ký P/Đ/S/C đúng hạn.\n• Chấm công đủ vào/ra; thiếu một lần nhấn là không tính giờ công.\n• Báo cáo nộp trước 09:00 sáng hôm sau; số liệu sai phải sửa ngay và chịu trách nhiệm về số đã nộp.\n• Không tự ý hứa giảm giá, miễn phí giao hoặc thời gian giao ngoài chính sách.\n• Không bỏ quên khách, không để đơn Mới tồn mà không báo quản lí.\n• Vi phạm sẽ bị ghi lỗi và xử lí theo quy định hiện hành; tái phạm sẽ bị xem xét nghiêm khắc hơn.' },
     { id: 'default-vandon-process', dept: 'vandon', kind: 'quy-trinh', title: 'Quy trình Vận đơn trong ca', body: '1. Theo dõi đơn Chờ chuyển hàng, ưu tiên đơn chờ lâu và đơn có giờ hẹn.\n2. Gom đơn theo tuyến, kiểm tra địa chỉ, số điện thoại, ghi chú và COD trước khi gán.\n3. Gán ship nhà rõ người, rõ đơn; đổi hoặc hủy gán phải báo ship liên quan.\n4. Theo dõi đơn đang giữ, đơn hủy/hoàn và COD chưa thu trong ngày.\n5. Trước 22:00 đối soát COD từng ship, xử lí chênh lệch ngay, không để sang hôm sau.' },
@@ -26836,10 +26840,10 @@ async function adminRevFlows(tk) {
     return quantriHandlers.quantriApiProceduresGetHandler({ DEPTS, deptByKey, isAdmin, isDirector, procedureList, send }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/procedures' && method === 'POST') {
-    return quantriHandlers.quantriApiProceduresPostHandler({ DEPTS, audit, deptByKey, needAdmin, procedureList, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
+    return quantriHandlers.quantriApiProceduresPostHandler({ DEPTS, attNotify, audit, deptByKey, isAdmin, procedureList, readBody, send, setSettingJson, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/procedures/delete' && method === 'POST') {
-    return quantriHandlers.quantriApiProceduresDeletePostHandler({ audit, needAdmin, procedureList, readBody, send, setSettingJson }, { req, res, url, user, method, path: p });
+    return quantriHandlers.quantriApiProceduresDeletePostHandler({ attNotify, audit, deptByKey, isAdmin, procedureList, readBody, send, setSettingJson, state }, { req, res, url, user, method, path: p });
   }
   /* Lỗi nhân viên gặp (client làm sạch câu chữ) dồn về Admin: thông báo
      hệ thống kèm tên tài khoản + nhật ký. Không chặn thao tác chính. */

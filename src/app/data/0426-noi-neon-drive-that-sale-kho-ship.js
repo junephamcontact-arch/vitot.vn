@@ -1413,13 +1413,23 @@
           if(!oid||String(oid).indexOf("OT-")===0){
             toast("err","OT này chưa có mã Neon — tải lại danh sách OT");return;
           }
-          var call=kind==="ot-cancel"
-            ?api("/api/legacy/sale/ot",{cancel:true,id:oid})
-            :api("/api/legacy/sale/ot/approve",
-              {id:oid,decision:kind==="ot-approve"?"approved":"rejected"});
-          call.then(function(){
-            toast("ok","Đã xử lí OT vào Neon Sale");reloadAll("sale");
-          }).catch(function(e){err(e,"Chưa xử lí được OT");});
+          var decideOt=function(reason){
+            var call=kind==="ot-cancel"
+              ?api("/api/legacy/sale/ot",{cancel:true,id:oid})
+              :api("/api/legacy/sale/ot/approve",
+                {id:oid,decision:kind==="ot-approve"?"approved":"rejected",reason:reason||""});
+            call.then(function(){
+              toast("ok",kind==="ot-approve"?"Đã duyệt OT":kind==="ot-reject"?"Đã từ chối OT":"Đã hủy đăng ký OT");reloadAll("sale");
+            }).catch(function(e){err(e,"Chưa xử lí được OT");});
+          };
+          if(kind==="ot-reject"){
+            openModal("Từ chối OT","Nhập lý do để nhân viên xem được",
+              fieldHTML(["reason","Lý do từ chối","textarea","","",1]),"Từ chối OT",function(){
+                var v=readForm([["reason","Lý do từ chối","textarea","","",1]]);
+                if(!v||!String(v.reason||"").trim()){toast("err","Chưa nhập lý do từ chối OT");return;}
+                closeModal();decideOt(String(v.reason).trim());
+              });
+          }else decideOt("");
           return;
         }
         if(kind==="slip-cancel"){
@@ -1470,9 +1480,9 @@
           var mins=function(s){var p=String(s||"").split(":");return Number(p[0])*60+Number(p[1]||0);};
           var hours=Math.max(0,(mins(to)-mins(from))/60);
           if(!(hours>0)){toast("err","Giờ OT chưa đúng");return "stop";}
-          api("/api/legacy/sale/ot",{date:v.day,hours:hours,reason:v.why||"",
+          api("/api/legacy/sale/ot",{date:v.day,hours:hours,from:from,to:to,reason:v.why||"",
             mode:/online/i.test(v.mode||"")?"online":"office"})
-          .then(function(){toast("ok","Đã đăng ký OT vào Neon Sale");reloadAll("sale");})
+          .then(function(){toast("ok","Đã đăng ký OT · Chờ HCNS duyệt");reloadAll("sale");})
           .catch(function(e){err(e,"Chưa đăng ký được OT");});
           return "act";
         }

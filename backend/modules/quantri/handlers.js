@@ -288,19 +288,21 @@ async function quantriApiMessagesReadPostHandler(deps, ctx) {
 async function quantriApiProceduresGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
   const { DEPTS, deptByKey, isAdmin, isDirector, procedureList, send } = deps;
+    const canEdit = isAdmin(user) || user.dept === 'hcns';
 
     const list = procedureList();
-    const seeAll = isAdmin(user) || isDirector(user);
+    const seeAll = isAdmin(user) || isDirector(user) || user.dept === 'hcns';
     const items = list.filter(x => x && !x.deleted && (seeAll || x.dept === user.dept || x.dept === 'all'))
-      .map(x => ({ id: x.id, dept: x.dept, deptLabel: x.dept === 'all' ? 'Tất cả bộ phận' : deptByKey(x.dept).boPhan, kind: x.kind, title: x.title, body: x.body, updatedBy: x.updatedBy || '', updatedAt: x.updatedAt || '' }));
-    return send(res, 200, { ok: true, items, depts: [...DEPTS.filter(d => d.key !== 'admin').map(d => ({ key: d.key, label: d.boPhan })), { key: 'all', label: 'Tất cả bộ phận' }] }, { etag: true });
+      .map(x => ({ id: x.id, dept: x.dept, deptLabel: x.dept === 'all' ? 'Tất cả bộ phận' : deptByKey(x.dept).boPhan, kind: x.kind, title: x.title, body: x.body, order: Number(x.order) || 0, createdBy: x.createdBy || '', createdAt: x.createdAt || '', updatedBy: x.updatedBy || '', updatedAt: x.updatedAt || '' }))
+      .sort((a, b) => (a.order - b.order) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    return send(res, 200, { ok: true, items, canEdit, depts: [...DEPTS.filter(d => d.key !== 'admin').map(d => ({ key: d.key, label: d.boPhan })), { key: 'all', label: 'Tất cả bộ phận' }] }, { etag: true });
   }
 
 async function quantriApiProceduresPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { DEPTS, audit, deptByKey, needAdmin, procedureList, readBody, send, setSettingJson } = deps;
+  const { DEPTS, attNotify, audit, deptByKey, isAdmin, procedureList, readBody, send, setSettingJson, state } = deps;
 
-    if (!needAdmin(req, res)) return;
+    if (!isAdmin(user) && user.dept !== 'hcns') return send(res, 403, { error: 'Chỉ Admin/HCNS được sửa Quy trình & Quy định.' });
     const b = await readBody(req);
     const dept = String(b.dept || '').trim();
     const kind = b.kind === 'quy-dinh' ? 'quy-dinh' : 'quy-trinh';
@@ -313,21 +315,24 @@ async function quantriApiProceduresPostHandler(deps, ctx) {
     if (b.id) {
       const i = list.findIndex(x => String(x.id) === String(b.id) && !x.deleted);
       if (i < 0) return send(res, 404, { error: 'Không tìm thấy mục này.' });
-      list[i] = { ...list[i], dept, kind, title, body, updatedBy: user.name, updatedAt: at };
+      list[i] = { ...list[i], dept, kind, title, body, order: Number(b.order) || Number(list[i].order) || 0, updatedBy: user.name, updatedAt: at };
       audit(req, user, 'Sửa quy trình/quy định', `${deptByKey(dept).boPhan} · ${title}`);
     } else {
-      list.unshift({ id: 'proc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7), dept, kind, title, body, createdBy: user.name, createdAt: at, updatedBy: user.name, updatedAt: at });
+      list.unshift({ id: 'proc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7), dept, kind, title, body, order: Number(b.order) || 0, createdBy: user.name, createdAt: at, updatedBy: user.name, updatedAt: at });
       audit(req, user, 'Thêm quy trình/quy định', `${deptByKey(dept).boPhan} · ${title}`);
     }
     await setSettingJson('procedures_docs', list);
-    return send(res, 200, { ok: true });
+    const names = ((state && state.staff) || []).filter(x => x.active && x.name !== user.name
+      && (dept === 'all' || x.dept === dept || String(x.boPhan || '').toLowerCase() === deptByKey(dept).boPhan.toLowerCase())).map(x => x.name);
+    if (names.length && attNotify) await attNotify(names, user.name, `Quy trình & Quy định vừa cập nhật: ${title} (${deptByKey(dept).boPhan}). Mở Quy trình & Quy định để xem bản mới.`).catch(() => {});
+    return send(res, 200, { ok: true, updatedAt: at, updatedBy: user.name });
   }
 
 async function quantriApiProceduresDeletePostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { audit, needAdmin, procedureList, readBody, send, setSettingJson } = deps;
+  const { attNotify, audit, deptByKey, isAdmin, procedureList, readBody, send, setSettingJson, state } = deps;
 
-    if (!needAdmin(req, res)) return;
+    if (!isAdmin(user) && user.dept !== 'hcns') return send(res, 403, { error: 'Chỉ Admin/HCNS được xóa Quy trình & Quy định.' });
     const b = await readBody(req);
     const reason = String(b.reason || '').trim();
     if (!reason) return send(res, 400, { error: 'Chưa nhập lý do xóa.' });
@@ -337,6 +342,10 @@ async function quantriApiProceduresDeletePostHandler(deps, ctx) {
     list[i] = { ...list[i], deleted: true, deletedBy: user.name, deletedAt: new Date().toISOString(), deleteReason: reason };
     await setSettingJson('procedures_docs', list);
     audit(req, user, 'Xóa quy trình/quy định', `${list[i].title} · Lý do: ${reason}`);
+    const dept = list[i].dept;
+    const names = ((state && state.staff) || []).filter(x => x.active && x.name !== user.name
+      && (dept === 'all' || x.dept === dept)).map(x => x.name);
+    if (names.length && attNotify) await attNotify(names, user.name, `Quy trình & Quy định vừa gỡ mục: ${list[i].title}. Lý do: ${reason}`).catch(() => {});
     return send(res, 200, { ok: true });
   }
 

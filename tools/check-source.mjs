@@ -345,5 +345,28 @@ for(const needle of ['#vtAttHistPanel','tr.promo-ended']){
   if(!css115.includes(needle)){console.error('CSS 0115 thiếu',needle);errors++;}
 }
 
+// v6.010127.72: June duyệt 22:25 01/01/2027 — OT HCNS duyệt + quy định một nguồn.
+const ot499=fs.readFileSync(path.join(root,'src/app/data/0499-ot-hcns-quy-trinh-quy-dinh.js'),'utf8');
+for(const needle of ['/api/legacy/procedures','vt499-grid','openRuleDelete','Lý do xóa','Cập nhật ']){
+  if(!ot499.includes(needle)){console.error('Lớp 0499 OT/quy định thiếu',needle);errors++;}
+}
+const css116=fs.readFileSync(path.join(root,'src/styles/layout/0116-ot-hcns-quy-trinh-quy-dinh.css'),'utf8');
+for(const needle of ['.vt499-grid','grid-template-columns:1fr 1fr','.vt499-delete-body','white-space:pre-wrap','@media(max-width:900px)']){
+  if(!css116.includes(needle)){console.error('CSS 0116 thiếu',needle);errors++;}
+}
+const rootServer=fs.readFileSync(path.join(root,'server.js'),'utf8');
+if(rootServer.includes("'/api/att/mode','/api/sale/ot'")){console.error('OT còn bị khóa chung đăng ký lịch');errors++;}
+for(const needle of ['Chờ HCNS duyệt','Không tự duyệt OT','Từ chối OT bắt buộc nhập lý do','OT ngày đã qua chỉ HCNS/Admin','Đã có đăng ký OT trùng']){
+  if(!saleHandlers.includes(needle)){console.error('Backend OT HCNS thiếu',needle);errors++;}
+}
+const quantriHandlers=fs.readFileSync(path.join(root,'backend/modules/quantri/handlers.js'),'utf8');
+for(const needle of ['canEdit','Chỉ Admin/HCNS được sửa Quy trình','Chỉ Admin/HCNS được xóa Quy trình','Quy trình & Quy định vừa cập nhật']){
+  if(!quantriHandlers.includes(needle)){console.error('Backend quy định thiếu',needle);errors++;}
+}
+const neon426=fs.readFileSync(path.join(root,'src/app/data/0426-noi-neon-drive-that-sale-kho-ship.js'),'utf8');
+for(const needle of ['Chờ HCNS duyệt','Lý do từ chối','from:from,to:to']){
+  if(!neon426.includes(needle)){console.error('Frontend OT thiếu',needle);errors++;}
+}
+
 if(errors){console.error('check-source: '+errors+' lỗi');process.exit(1);}
 console.log('check-source đạt:',files.length,'file, registry 13 bộ phận, kết nối thật trong Cài đặt demo');
