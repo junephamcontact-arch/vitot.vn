@@ -1,8 +1,10 @@
 "use strict";
 /* DONE — June chốt 01/01/2027 16:57, đóng gói/khóa:
    docs/dong-goi-phong-ban/CHUAN-TAB-CHINH-CO-DINH-2027-01-01.md
-   Không tự sửa; chỉ mở khi June yêu cầu riêng hoặc lỗi
-   hỏng chặn vận hành.
+   June mở lại 18:19 01/01/2027: mọi màn chức năng chính
+   một thanh tab cố định cùng hàng như mẫu KPI, chip lọc
+   cấp màn + nút chức năng (Thêm nhân sự/bộ phận...) nằm
+   cùng thanh, nội dung thay đổi bên dưới.
    v6.010127.50 (June 01/01/2027):
    - Bỏ Báo cáo Sale khỏi Admin/Giám đốc (sidebar, hub, panel,
      deep-link). Sale tự báo cáo + luồng dữ liệu giữ nguyên.
@@ -49,7 +51,8 @@
   }
 
   var BAR_SEL=".vt473-bar,.vt471-bar,.vt-weigh-filter,"
-    +".vt-conn-tabs,.vt-promo-tabs,.vt-k5-tabs";
+    +".vt-conn-tabs,.vt-promo-tabs,.vt-k5-tabs,"
+    +".filter-row";
   function tabListOf(bar){
     if(bar.getAttribute("role")==="tablist")return bar;
     return bar.querySelector('[role="tablist"]');
@@ -81,6 +84,37 @@
       slot.appendChild(w);
     });
     if(!slot.children.length)slot.remove();
+  }
+  /* Nút chức năng ở page-head (headActs: Thêm nhân sự,
+     Thêm bộ phận, Tạo phiếu...) đưa vào ô phải cùng hàng
+     thanh tab cố định, không lệch dòng dưới tiêu đề. */
+  function headActions(content){
+    return Array.prototype.filter.call(
+      content.querySelectorAll(
+        ".page-head .row-actions > .btn,"
+        +".page-head .row-actions > button,"
+        +".page-head .row-actions > a"),
+      function(el){return !el.closest(".modal");});
+  }
+  function moveHeadActions(content,bar){
+    var acts=headActions(content);
+    if(!acts.length)return;
+    var slot=rightSlot(bar);
+    var date=slot.querySelector(".vt-df-wrap");
+    acts.forEach(function(el){
+      el.classList.add("vt-tabbar-action");
+      if(date)slot.insertBefore(el,date);
+      else slot.appendChild(el);
+    });
+  }
+  function makeActionBar(){
+    var bar=document.createElement("div");
+    bar.className="vt-fixed-tabbar vt-action-tabbar";
+    var tabs=document.createElement("div");
+    tabs.className="vt-fixed-tabs";
+    tabs.setAttribute("role","tablist");
+    bar.appendChild(tabs);
+    return bar;
   }
   function slotEl(create){
     var content=document.getElementById("content");
@@ -115,6 +149,20 @@
   function decorate(bar){
     bar.classList.add("vt-fixed-tabbar");
     var list=tabListOf(bar);
+    if(!list&&bar.classList.contains("filter-row")){
+      /* Hàng chip lọc cấp màn (Hồ sơ nhân sự: chip bộ phận)
+         thành vùng tab cuộn ngang bên trái thanh cố định. */
+      list=document.createElement("div");
+      list.className="vt-fixed-tabs";
+      list.setAttribute("role","tablist");
+      Array.prototype.slice.call(bar.childNodes).forEach(
+        function(n){
+          if(!(n.classList
+            &&n.classList.contains("vt-tabbar-right")))
+            list.appendChild(n);
+        });
+      bar.insertBefore(list,bar.firstChild);
+    }
     if(list){
       list.classList.add("vt-fixed-tabs");
       list.querySelectorAll("button").forEach(function(tab){
@@ -155,7 +203,21 @@
     }
     var bars=Array.prototype.filter.call(
       content.querySelectorAll(BAR_SEL),
-      function(bar){return !bar.closest(".modal");});
+      function(bar){
+        if(bar.closest(".modal"))return false;
+        /* Chip lọc trong panel/form là lọc phụ, giữ tại chỗ;
+           chỉ hàng chip cấp màn mới thành thanh chính. */
+        if(bar.classList.contains("filter-row")
+          &&bar.closest(".panel,form,.hrm48-form"))
+          return false;
+        return true;
+      });
+    /* Ưu tiên thanh tab thật; không có thì hàng chip lọc. */
+    bars.sort(function(a,b){
+      var af=a.classList.contains("filter-row")?1:0;
+      var bf=b.classList.contains("filter-row")?1:0;
+      return af-bf;
+    });
     if(!bars.length){
       /* Delta/lịch chèn muộn khi thanh đã ở slot: vẫn dời
          ngày/lịch vào cạnh phải thanh cố định. Chỉ lượt render
@@ -163,12 +225,22 @@
       var slot=slotEl(false);
       var mounted=slot&&slot.querySelector(".vt-fixed-tabbar");
       var key=screenKey();
-      if(mounted&&(!fromRender||slot.dataset.vtTabKey===key))
+      if(mounted&&(!fromRender||slot.dataset.vtTabKey===key)){
+        moveHeadActions(content,mounted);
         moveDateControls(content,mounted);
-      else if(fromRender)clearSlot();
+      }else if(headActions(content).length
+        ||content.querySelector(".vt-df-wrap,.mkt483-bar")){
+        /* Màn chỉ có nút chức năng/ngày: vẫn một thanh cố
+           định cùng hàng, nội dung thay đổi bên dưới. */
+        var created=makeActionBar();
+        moveHeadActions(content,created);
+        moveDateControls(content,created);
+        mountBar(created);
+      }else if(fromRender)clearSlot();
       return;
     }
     bars.forEach(decorate);
+    moveHeadActions(content,bars[0]);
     moveDateControls(content,bars[0]);
     /* Gốc lỗi June báo: sticky trong #content bị render lại/
        scroll-anchor/cha ngắn đẩy xuống khi ấn chức năng.

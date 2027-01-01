@@ -215,3 +215,57 @@ input[type="checkbox"],input[type="radio"]{
   }
   #content .vt473-bar.vt-main-tabs,.vt-conn-tabs{padding:6px 10px!important}
 }
+
+/* ===== v6.010127.53 (June 18:19): một thanh tab cố định cùng hàng =====
+   Mọi màn chức năng chính: tab/chip lọc trái cuộn ngang, nút chức
+   năng + ngày/lịch phải cùng một hàng 30px, nội dung đổi bên dưới.
+   Thanh Done giữ slot ngoài vùng cuộn, không nhảy. */
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar{
+  flex-wrap:nowrap!important;gap:8px!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-fixed-tabs{
+  flex:1 1 auto!important;min-width:0!important;
+  overflow-x:auto!important;scrollbar-width:none!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-fixed-tabs::-webkit-scrollbar{
+  display:none!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right{
+  flex:none!important;margin-left:auto!important;
+  display:flex!important;align-items:center!important;
+  flex-wrap:nowrap!important;gap:8px!important;
+  max-width:65%!important;overflow-x:auto!important;scrollbar-width:none!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right::-webkit-scrollbar{
+  display:none!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-action{
+  flex:none!important;
+}
+/* Chip lọc cấp màn trong thanh chính: cùng diện mạo tab KPI,
+   chọn = nền trắng chữ xanh, chưa chọn trong suốt. */
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .fchip{
+  flex:none!important;border:1px solid transparent!important;
+  background:transparent!important;color:#33513B!important;
+  box-shadow:none!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .fchip:hover{
+  background:rgba(255,255,255,.72)!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .fchip.on,
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .fchip[aria-pressed="true"]{
+  background:#fff!important;color:#1F6B2E!important;
+  border-color:#CFE0D2!important;
+  box-shadow:0 1px 2px rgba(23,51,32,.08)!important;
+}
+/* Nút chức năng đã lên thanh: page-head không để hàng trống lệch dòng. */
+.page-head .row-actions:empty{display:none!important}
+@media(max-width:767px){
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar{
+    flex-wrap:nowrap!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right{
+    flex:none!important;max-width:68%!important;
+    justify-content:flex-end!important;
+  }
+}

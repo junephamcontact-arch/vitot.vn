@@ -157,7 +157,7 @@ for(const needle of ['.vt-push-prompt','.vt-push-modal','.vt-push-error','.vt-pu
 // v6.010127.50: bỏ Báo cáo Sale khỏi Admin/Giám đốc; thanh tab
 // chính cố định, ngày/lọc lịch cạnh phải (June 01/01/2027).
 const tab491=fs.readFileSync(path.join(root,'src/app/data/0491-bo-bao-cao-sale-admin-tab-chinh-co-dinh.js'),'utf8');
-for(const needle of ['bao-cao-sale','tong-quan-sale','vt-fixed-tabbar','vt-fixed-tabbar-slot','mountBar','vt-tabbar-right','mkt483-bar','vt-df-wrap']){
+for(const needle of ['bao-cao-sale','tong-quan-sale','vt-fixed-tabbar','vt-fixed-tabbar-slot','mountBar','vt-tabbar-right','mkt483-bar','vt-df-wrap','moveHeadActions','headActions','vt-action-tabbar','.filter-row']){
   if(!tab491.includes(needle)){console.error('Lớp 0491 thiếu',needle);errors++;}
 }
 const tabCss=fs.readFileSync(path.join(root,'src/styles/layout/0105-tab-chinh-co-dinh-ngay-phai.css'),'utf8');
@@ -173,7 +173,7 @@ for(const needle of ['mkt483Date','mkt483WeekDate','type:"single"','vt-df-attr',
 // chữ căn giữa dọc, nhãn/hàng lọc thẳng hàng, thanh tab Done
 // giữ nguyên slot cố định/cao 42px không nhảy.
 const btn107=fs.readFileSync(path.join(root,'src/styles/layout/0107-chuan-o-nut-tab-30px-bo-5px.css'),'utf8');
-for(const needle of ['--vt-ctl-h:30px','--vt-btn-h:30px','--vt-chip-h:30px','--vt-search-h:30px','--input-h:30px','--vt-btn-radius:5px','height:30px!important','border-radius:5px!important','font-size:13px!important','.vt-fixed-tab','min-height:42px!important','padding:6px 10px!important','.vt479-filters label','top:-5px;bottom:-5px']){
+for(const needle of ['--vt-ctl-h:30px','--vt-btn-h:30px','--vt-chip-h:30px','--vt-search-h:30px','--input-h:30px','--vt-btn-radius:5px','height:30px!important','border-radius:5px!important','font-size:13px!important','.vt-fixed-tab','min-height:42px!important','padding:6px 10px!important','.vt479-filters label','top:-5px;bottom:-5px','vt-tabbar-action','flex-wrap:nowrap!important']){
   if(!btn107.includes(needle)){console.error('CSS ô/nút/tab 30px thiếu',needle);errors++;}
 }
 for(const bad of ['--vt-btn-h:20px','--vt-chip-h:20px','--vt-search-h:20px','--vt-btn-h:36px','--vt-btn-h:40px','--vt-chip-h:32px','--vt-chip-h:36px','--vt-btn-radius:10px','height:20px!important']){

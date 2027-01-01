@@ -38,3 +38,5 @@ Thanh tab được nhận diện: `.vt473-bar, .vt471-bar, .vt-weigh-filter, .vt
 3. Kết nối & đồng bộ, Phiếu cân, Đơn từ: tab trái/ngày phải một hàng, Mobile không tràn.
 4. Màn không tab + Ship/Vận đơn/Thu ngân: không slot thừa, luồng khóa nguyên trạng.
 5. `npm run build` + `npm run check` đạt trước deploy; mỗi deploy tăng version.
+
+- Cập nhật v6.010127.53 (June 18:19 01/01/2027): mọi màn chức năng chính một thanh tab cố định cùng hàng như mẫu KPI; chip lọc cấp màn (Hồ sơ nhân sự: chip bộ phận) + nút chức năng page-head (Thêm nhân sự/Thêm bộ phận...) + ngày/lịch nằm cùng thanh 30px bo 5px, tab/chip trái cuộn ngang, nút/ngày phải, nội dung thay đổi bên dưới, không lệch dòng PC/Mobile. Ship/Vận đơn/Thu ngân khóa giữ nguyên.

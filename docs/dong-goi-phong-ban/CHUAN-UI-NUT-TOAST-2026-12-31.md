@@ -21,3 +21,5 @@
 - CSS nền: `src/styles/layout/0098-chuan-nut-toast-toan-app.css`; CSS khóa cuối 30px/bo 5px: `src/styles/layout/0107-chuan-o-nut-tab-30px-bo-5px.css`.
 - Không thêm lớp CSS nút/toast riêng theo màn; cần đổi chuẩn thì sửa đúng file trên, tăng version, nghiệm thu PC + Mobile.
 - Ba nguyên tắc hệ thống: vận hành độc lập không AI can thiệp, chỉ cổng kết nối cấu hình; luồng tốt thì lean code rồi đóng gói; tối ưu đường truyền/token hiệu suất tối đa.
+
+- Cập nhật v6.010127.53 (June 18:19 01/01/2027): mọi màn chức năng chính một thanh tab cố định cùng hàng như mẫu KPI; chip lọc cấp màn (Hồ sơ nhân sự: chip bộ phận) + nút chức năng page-head (Thêm nhân sự/Thêm bộ phận...) + ngày/lịch nằm cùng thanh 30px bo 5px, tab/chip trái cuộn ngang, nút/ngày phải, nội dung thay đổi bên dưới, không lệch dòng PC/Mobile. Ship/Vận đơn/Thu ngân khóa giữ nguyên.
