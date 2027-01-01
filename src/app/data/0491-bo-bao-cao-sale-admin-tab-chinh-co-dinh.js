@@ -93,6 +93,9 @@
      vào ô phải của thanh tab chính, giữ nguyên id/handler. */
   function moveDateControls(content,bar){
     var slot=rightSlot(bar);
+    if(content.querySelector(".vt-df-wrap,.mkt483-bar"))
+      bar.querySelectorAll(".vt-shell-date").forEach(
+        function(el){el.remove();});
     content.querySelectorAll(".vt-df-wrap").forEach(function(w){
       if(!bar.contains(w))slot.appendChild(w);
     });
@@ -122,6 +125,16 @@
     var acts=headActions(content);
     if(!acts.length)return;
     var slot=rightSlot(bar);
+    /* Nút thật về thay nút khung registry cùng act/nhãn,
+       không nhân đôi nút chức năng trên thanh cố định. */
+    acts.forEach(function(el){
+      bar.querySelectorAll(".vt-shell-action").forEach(
+        function(ph){
+          if((el.dataset.act&&ph.dataset.act===el.dataset.act)
+              ||ph.textContent.trim()===el.textContent.trim())
+            ph.remove();
+        });
+    });
     var date=slot.querySelector(".vt-df-wrap");
     acts.forEach(function(el){
       el.classList.add("vt-tabbar-action");

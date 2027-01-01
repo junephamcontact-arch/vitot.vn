@@ -77,11 +77,15 @@
     list.className="vt-fixed-tabs";
     list.setAttribute("role","tablist");
     (def.tabs||[]).forEach(function(t,i){
+      var on=def.active
+        ?(t.value===def.active||t.go===def.active||t.act===def.active)
+        :i===0;
       var b=document.createElement("button");
-      b.type="button";b.className="vt-fixed-tab"+(i===0?" on":"");
+      b.type="button";b.className="vt-fixed-tab"+(on?" on":"");
       b.setAttribute("role","tab");
-      b.setAttribute("aria-selected",i===0?"true":"false");
+      b.setAttribute("aria-selected",on?"true":"false");
       if(t.act)b.dataset.act=t.act;
+      if(t.go)b.dataset.go=t.go;
       if(t.attr)b.setAttribute(t.attr,t.value);
       b.textContent=t.label;
       list.appendChild(b);
@@ -101,13 +105,23 @@
     (def.actions||[]).forEach(function(a){
       var b=document.createElement("button");
       b.type="button";
-      b.className="btn primary sm vt-tabbar-action";
+      b.className="btn primary sm vt-tabbar-action vt-shell-action";
       if(a[1])b.dataset.act=a[1];
       if(a[2])b.setAttribute(a[2],"");
+      if(a[3])b.dataset.arg=a[3];
+      if(a[4])b.dataset.go=a[4];
       b.innerHTML='<span class="btn-label"></span>';
       b.firstChild.textContent=a[0];
       right.appendChild(b);
     });
+    if(def.date){
+      var date=document.createElement("button");
+      date.type="button";
+      date.className="btn sm vt-shell-date";
+      date.disabled=true;
+      date.textContent=def.date;
+      right.appendChild(date);
+    }
     if(right.children.length)bar.appendChild(right);
     return bar;
   }
