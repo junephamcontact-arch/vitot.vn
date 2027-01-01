@@ -4,7 +4,25 @@
    hiện hành). */
 "use strict";
 self.addEventListener("install",function(e){self.skipWaiting();});
-self.addEventListener("activate",function(e){e.waitUntil(self.clients.claim());});
+function todayBkk(){
+  try{return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",
+    year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
+  catch(e){return "";}
+}
+/* June 01/01/2027: thông báo chỉ trong ngày — đóng thông báo đẩy
+   của ngày trước còn nằm trên máy. */
+function closeOldDayNotifications(){
+  if(!self.registration.getNotifications)return Promise.resolve();
+  var today=todayBkk();
+  return self.registration.getNotifications().then(function(list){
+    (list||[]).forEach(function(n){
+      var d=n.data&&n.data.day;
+      if(d&&today&&d!==today)n.close();
+    });
+  }).catch(function(){});
+}
+self.addEventListener("activate",function(e){
+  e.waitUntil(self.clients.claim().then(closeOldDayNotifications));});
 self.addEventListener("push",function(e){
   var data={title:"VITOT FOOD",body:"Bạn có thông báo mới",url:"/"};
   try{
@@ -20,8 +38,8 @@ self.addEventListener("push",function(e){
     badge:"/assets/brand/favicon.png",
     tag:"vitot-thong-bao",
     renotify:true,
-    data:{url:data.url}
-  }));
+    data:{url:data.url,day:todayBkk()}
+  }).then(closeOldDayNotifications));
 });
 self.addEventListener("notificationclick",function(e){
   e.notification.close();

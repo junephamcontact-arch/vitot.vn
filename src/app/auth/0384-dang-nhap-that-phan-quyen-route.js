@@ -236,7 +236,50 @@
      luôn về trang chủ đăng nhập "/" và xóa route bộ phận cũ.
      Đăng nhập kế tiếp vào đúng trang chủ của bộ phận tài khoản,
      không quay lại màn trước đó (ví dụ /ship/anh-bill). */
+  /* June 01/01/2027: đăng xuất/hết phiên là tắt tất cả — giao diện,
+     thông báo, loa, modal/drawer của người cũ phải out hết ngay,
+     không nằm sau màn đăng nhập và không sống sang người kế tiếp.
+     Chỉ gỡ mặt hiển thị + state phiên; cache theo tài khoản (phiếu
+     cân/ví/màn giữ) vẫn khóa theo đúng người, người khác không mở
+     được. SSE/poll/push tự tắt theo body mất class authed. */
+  function clearAppSurface(){
+    try{document.body.classList.remove("authed");}catch(e){}
+    try{if(window.speechSynthesis)window.speechSynthesis.cancel();}catch(e){}
+    ["vtWeighBanner"].forEach(function(id){
+      var el=document.getElementById(id); if(el)el.remove();});
+    document.querySelectorAll(
+      ".vt-nc-drawer,.acct-menu,.vt-push-prompt,.vt-loading.on")
+      .forEach(function(el){el.classList.remove("on");el.remove();});
+    var toasts=document.getElementById("toasts");
+    if(toasts)toasts.innerHTML="";
+    var scrim=document.getElementById("scrim");
+    if(scrim){scrim.classList.remove("on","open");
+      ["modalTitle","modalSub","modalBody","modalFoot"].forEach(function(id){
+        var el=document.getElementById(id); if(el)el.innerHTML="";});}
+    var cfg=document.getElementById("cfgBar"); if(cfg)cfg.hidden=true;
+    ["content","sideNav","tabbar"].forEach(function(id){
+      var el=document.getElementById(id); if(el)el.innerHTML="";});
+    var hu=document.getElementById("headUser");
+    if(hu)hu.textContent="Tài khoản";
+    var hr=document.getElementById("headRole");
+    if(hr)hr.textContent="Bộ phận";
+    ["headAvatar","mAvatar"].forEach(function(id){
+      var el=document.getElementById(id); if(el)el.textContent="V";});
+    document.querySelectorAll("[data-bell-bdg]").forEach(function(b){
+      b.textContent=""; b.style.display="none";});
+    try{
+      if(typeof state!=="undefined"){
+        state.dept=""; state.screen=""; state.notifUnread=0;
+        state.adminNotifs=[]; state.deptNotifs={};
+        state.weighTickets=[]; state.saleTickets=[];
+        state.orders=[]; state.shipOrders=[];
+      }
+      window.__vtNotifReadIds={};
+    }catch(e){}
+  }
+  window.vitotClearAppSurface=clearAppSurface;
   function clearAuthForLogin(){
+    clearAppSurface();
     authUser=null; window.VITOT_AUTH_USER=null; authDept="";
     locOk=false; routeReady=false; forceHomeAfterLogin=true;
     lastHistoryKey=null; historyReady=false;
@@ -484,8 +527,13 @@
        phiên (tối đa 5 giây để không kẹt màn hình), xóa toast đang
        hiện, rồi mới đăng xuất và về trang chủ đăng nhập. Đăng nhập
        lại sẽ tự đăng ký thông báo lại theo quyền đã cấp. */
-    var box=document.getElementById("toasts");
-    if(box)box.innerHTML="";
+    /* Tắt giao diện/loa/SSE/poll NGAY khi bấm đăng xuất, không chờ
+       hủy push/mạng xong mới out (trước đây chờ tối đa 5 giây màn
+       cũ vẫn sống). Cookie phiên còn nguyên tới lượt logout dưới
+       đây nên hủy push phía máy chủ vẫn chạy đúng phiên. */
+    clearAuthForLogin();
+    ensureAuthOverlays();
+    $("loginOverlay").classList.add("on");
     var disable=window.vitotDisablePushOnLogout
       ?window.vitotDisablePushOnLogout():Promise.resolve(true);
     var capped=Promise.race([

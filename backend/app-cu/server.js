@@ -3359,8 +3359,9 @@ let archiveTickBusy = false;
      quyền/kết nối/Neon/POS/gộp/bảo mật/khóa/kỷ luật/đối soát/
      nhập-xuất-trừ kho) giữ 90 ngày; nhật ký thường + lịch sử
      đăng nhập giữ 30 ngày.
-   - Thông báo ĐÃ ĐỌC xóa khi sang ngày mới (Asia/Bangkok);
-     chưa đọc giữ nguyên. Phiên hết hạn (expires_at < now) xóa;
+   - Thông báo chỉ lưu trong ngày (June chốt 01/01/2027): hết
+     ngày xóa hết dòng notifications, đã đọc hay chưa đọc; chỉ
+     xóa thông báo, không đụng chứng từ/nghiệp vụ liên quan. Phiên hết hạn (expires_at < now) xóa;
      phiên không hạn (legacy) giữ.
    - Dọn nền chỉ khung 08:00–21:00, lô nhỏ tối đa 100 dòng/
      lượt xóa, tối đa 5 lô/bảng/lần tick 5 phút, single-flight;
@@ -3408,7 +3409,7 @@ async function maybeRetentionPurge() {
          RETURNING id`, [cut30]);
       counts.notificationsRead = await retentionDeleteBatches(
         `DELETE FROM notifications WHERE id IN (SELECT id FROM notifications
-           WHERE read = true AND ${dateKey} <> '' AND ${dateKey} < $1
+           WHERE ${dateKey} <> '' AND ${dateKey} < $1
            ORDER BY id ASC LIMIT ${RETENTION_BATCH})
          RETURNING id`, [today]);
       counts.sessionsExpired = await retentionDeleteBatches(
@@ -3421,11 +3422,11 @@ async function maybeRetentionPurge() {
         if (counts.notificationsRead && Array.isArray(state.messages)) {
           state.messages = state.messages.filter(m => {
             const k = auditTimeKey(m.time);
-            return !(m.read && k && k.slice(0, 10) < today);
+            return !(k && k.slice(0, 10) < today);
           });
         }
-        console.log(`[retention] đã dọn audit quan trọng ${counts.auditImportant} · audit thường ${counts.auditNormal} · đăng nhập ${counts.login} · thông báo đã đọc ${counts.notificationsRead} · phiên hết hạn ${counts.sessionsExpired} dòng.`);
-        try { recordAudit('Hệ thống', 'Dọn nhật ký quá hạn lưu trữ', `Audit quan trọng quá ${RETENTION_DAYS.auditImportant} ngày: ${counts.auditImportant} dòng · Audit thường quá ${RETENTION_DAYS.auditNormal} ngày: ${counts.auditNormal} dòng · Đăng nhập quá ${RETENTION_DAYS.login} ngày: ${counts.login} dòng · Thông báo đã đọc trước hôm nay: ${counts.notificationsRead} dòng · Phiên hết hạn: ${counts.sessionsExpired} dòng · dọn lô nhỏ trong khung 08:00–21:00, không xóa ngoài hạn`); } catch { /* audit lỗi không chặn dọn */ }
+        console.log(`[retention] đã dọn audit quan trọng ${counts.auditImportant} · audit thường ${counts.auditNormal} · đăng nhập ${counts.login} · thông báo qua ngày ${counts.notificationsRead} · phiên hết hạn ${counts.sessionsExpired} dòng.`);
+        try { recordAudit('Hệ thống', 'Dọn nhật ký quá hạn lưu trữ', `Audit quan trọng quá ${RETENTION_DAYS.auditImportant} ngày: ${counts.auditImportant} dòng · Audit thường quá ${RETENTION_DAYS.auditNormal} ngày: ${counts.auditNormal} dòng · Đăng nhập quá ${RETENTION_DAYS.login} ngày: ${counts.login} dòng · Thông báo qua ngày (chỉ lưu trong ngày): ${counts.notificationsRead} dòng · Phiên hết hạn: ${counts.sessionsExpired} dòng · dọn lô nhỏ trong khung 08:00–21:00, không xóa ngoài hạn`); } catch { /* audit lỗi không chặn dọn */ }
       }
       return counts;
     } catch (e) { console.error('[retention] dọn nhật ký lỗi:', e.message); return null; }

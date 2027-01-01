@@ -587,3 +587,20 @@ ok('Cân Admin + ảnh dự phòng không khóa dòng + camera dự phòng quét
   const confirmSeg=khoHandlers.slice(khoHandlers.indexOf('Kiểm tra nguồn ghi TRƯỚC')); assert.equal(confirmSeg.indexOf('khoWriteGuardError') < confirmSeg.indexOf('UPDATE weigh_requests SET pos_order_id'), true);
   assert.equal(khoHandlers.includes("status IN ('weighed','waiting')"), true);
 });
+ok('Đăng xuất tắt sạch giao diện/loa + thông báo chỉ trong ngày', () => {
+  const fs = require('fs');
+  const auth = fs.readFileSync('src/app/auth/0384-dang-nhap-that-phan-quyen-route.js', 'utf8');
+  const weigh = fs.readFileSync('src/app/data/0404-phieu-can-neon-thong-bao-doc-ben.js', 'utf8');
+  const legacy = fs.readFileSync('backend/app-cu/server.js', 'utf8');
+  const quantri = fs.readFileSync('backend/modules/quantri/handlers.js', 'utf8');
+  const sw = fs.readFileSync('src/sw.js', 'utf8');
+  assert.equal(auth.includes('function clearAppSurface()'), true);
+  assert.equal(auth.includes('speechSynthesis.cancel()'), true);
+  assert.equal(auth.indexOf('clearAuthForLogin();\n    ensureAuthOverlays();') < auth.indexOf('vitotDisablePushOnLogout'), true);
+  assert.equal(weigh.includes('if(!authed())return false; /* đăng xuất: loa/banner tắt ngay */'), true);
+  assert.equal(weigh.includes('return k===today;'), true);
+  assert.equal(quantri.includes("=== todayKey(); /* June 01/01/2027"), true);
+  assert.equal(quantri.includes('unread: scoped85.filter'), true);
+  assert.equal(legacy.includes('WHERE read = true AND ${dateKey}'), false);
+  assert.equal(sw.includes('closeOldDayNotifications'), true);
+});

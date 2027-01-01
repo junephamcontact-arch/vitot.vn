@@ -219,6 +219,7 @@
      kiểm tra trên máy Admin cũng phải nghe). Sale/Ship không
      nghe loa Kho. */
   function speakerEligible(){
+    if(!authed())return false; /* đăng xuất: loa/banner tắt ngay */
     return (state.dept==="kho"||me().dept==="kho"||me().admin||["admin","giamdoc","quantri"].indexOf(state.dept)>=0)&&state.screen==="phieu-can"&&(!window.__vtWeighFilter||window.__vtWeighFilter.tab==="cho");
   }
   function syncWakeLock(){
@@ -338,7 +339,7 @@
       /* Retention hiển thị: trước hôm nay (Bangkok) không hiện nữa;
          máy chủ xóa dòng notifications tương ứng, không đụng việc/
          chứng từ liên quan. Ngày không đọc được thì giữ, không ẩn mù. */
-      return !k||k>=today;
+      return k===today; /* June 01/01/2027: thông báo chỉ trong ngày */
     });
     var mapped=rows.map(function(m){
       var phat=m.kind==="phat"
@@ -551,12 +552,12 @@
   window.vitotWeighMergeDelta=mergeWeighDelta;
   function weighCacheKey(){var u=me();return "vt-weigh-today-"+String(u.id||u.name||"")+"-"+todayKeyBkk();}
   function loadWeigh(force){
+    if(!authed())return Promise.resolve(); /* đăng xuất không nạp lại cache người cũ */
     try{var cached=JSON.parse(localStorage.getItem(weighCacheKey())||"null");if(cached&&Array.isArray(cached.tickets)&&!state.weighTickets.length)
         state.weighTickets=cached.tickets.filter(function(t){
           return t.createdMs&&new Date(Number(t.createdMs))
             .toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"})
             ===todayKeyBkk();});}catch(e){}
-    if(!authed())return Promise.resolve();
     /* v66: xóa mã cân xong gọi loadWeigh(true); lượt poll cũ đang
        bay mang dữ liệu trước xóa không được nuốt lượt tải lại,
        xếp hàng chạy ngay sau để mã đã xóa không hiện lại. */

@@ -208,11 +208,11 @@ async function quantriApiMessagesGetHandler(deps, ctx) {
        cầu tạm, không xóa. */
     const scope85 = String(url.searchParams.get('scope') || '');
     const scoped85 = scope85 === 'inbox-today'
-      ? mine.filter(m => { if (m.to !== user.name) return false; const t85 = String(m.time || ''); const d85 = t85.match(/(\d{2})\/(\d{2})\/(\d{4})/); return !d85 || (d85[3] + '-' + d85[2] + '-' + d85[1]) >= todayKey(); })
+      ? mine.filter(m => { if (m.to !== user.name) return false; const t85 = String(m.time || ''); const d85 = t85.match(/(\d{2})\/(\d{2})\/(\d{4})/); return !!d85 && (d85[3] + '-' + d85[2] + '-' + d85[1]) === todayKey(); /* June 01/01/2027: thông báo chỉ lưu/hiển thị trong ngày */ })
       : mine;
     const total = scoped85.length;
     const page = scoped85.slice(0, 200); /* v85 inbox-today lọc trước slice */
-    return send(res, 200, { messages: page, total, truncated: total > page.length, unread: mine.filter(m => m.to === user.name && !m.read).length }, { etag: true });
+    return send(res, 200, { messages: page, total, truncated: total > page.length, unread: scoped85.filter(m => m.to === user.name && !m.read).length }, { etag: true });
   }
 
 async function quantriApiMessagesPostHandler(deps, ctx) {
