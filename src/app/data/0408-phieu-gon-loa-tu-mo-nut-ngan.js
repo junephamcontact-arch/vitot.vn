@@ -297,7 +297,11 @@
       return;
     }
     if(!SLIP_SCREENS.test(state.screen||""))return;
-    if(c.querySelector("[data-list-search],[data-vt-slip-search]"))return;
+    /* 0491 dời ô tìm lên thanh cố định ngoài #content: phải
+       kiểm cả slot, không thì mỗi delta lại sinh một ô trùng. */
+    if(document.querySelector(
+      "#content [data-list-search],#content [data-vt-slip-search],"
+      +".vt-fixed-tabbar-slot [data-vt-slip-search]"))return;
     var items=c.querySelectorAll(
       ".card.item-card,.weigh-ticket,.row[data-search],tr[data-search]");
     if(!items.length)return;
@@ -311,7 +315,11 @@
     c.insertBefore(box,c.firstChild);
     box.querySelector("input").addEventListener("input",function(){
       var q=norm(this.value.trim());
-      items.forEach(function(el){
+      /* Delta thay danh sách: luôn lọc trên thẻ hiện tại,
+         không giữ danh sách cũ đã bị render thay thế. */
+      c.querySelectorAll(
+        ".card.item-card,.weigh-ticket,.row[data-search],tr[data-search]"
+      ).forEach(function(el){
         var hay=norm(el.getAttribute("data-search")||el.textContent);
         el.style.display=!q||hay.indexOf(q)>=0?"":"none";
       });

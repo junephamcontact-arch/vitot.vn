@@ -187,11 +187,39 @@
     Array.prototype.slice.call(bar.children).forEach(function(el){
       if(el!==list&&el!==slot)slot.appendChild(el);
     });
+    var searches=slot.querySelectorAll(".list-search");
+    for(var i=0;i<searches.length-1;i++)searches[i].remove();
     if(!slot.children.length)slot.remove();
   }
   /* Màn chỉ có ô tìm kiếm cấp màn (Kiểm kho): tìm kiếm lên
      ô phải thanh cố định, nội dung gọn bên dưới. Tìm kiếm
      trong panel/bảng/form giữ nguyên tại chỗ. */
+  /* Chỉ một ô tìm kiếm cấp màn ở ô phải: render/delta sinh
+     ô mới thì thay ô cũ (giữ chữ đang gõ + focus), không
+     cộng dồn nhiều ô trùng trên thanh cố định. */
+  function mountSearch(bar,search){
+    if(!search)return;
+    var slot=rightSlot(bar);
+    var olds=slot.querySelectorAll(".list-search");
+    var value="",focused=false;
+    olds.forEach(function(old){
+      if(old===search)return;
+      var inp=old.querySelector("input");
+      if(inp){
+        if(inp.value)value=inp.value;
+        if(document.activeElement===inp)focused=true;
+      }
+      old.remove();
+    });
+    slot.appendChild(search);
+    var input=search.querySelector("input");
+    if(input&&value&&!input.value)input.value=value;
+    if(input&&focused&&document.activeElement!==input){
+      input.focus();
+      try{input.setSelectionRange(input.value.length,
+        input.value.length);}catch(err){}
+    }
+  }
   function topSearch(content){
     var found=null;
     content.querySelectorAll(".list-search").forEach(function(el){
@@ -257,7 +285,7 @@
         moveHeadActions(content,mounted);
         moveDateControls(content,mounted);
         var lateSearch=topSearch(content);
-        if(lateSearch)rightSlot(mounted).appendChild(lateSearch);
+        mountSearch(mounted,lateSearch);
       }else if(headActions(content).length||topSearch(content)
         ||content.querySelector(".vt-df-wrap,.mkt483-bar")){
         /* Màn chỉ có nút chức năng/ngày/tìm kiếm: vẫn một
@@ -266,7 +294,7 @@
         moveHeadActions(content,created);
         moveDateControls(content,created);
         var search=topSearch(content);
-        if(search)rightSlot(created).appendChild(search);
+        mountSearch(created,search);
         mountBar(created);
       }else if(fromRender)clearSlot();
       return;
@@ -275,7 +303,7 @@
     moveHeadActions(content,bars[0]);
     moveDateControls(content,bars[0]);
     var straySearch=topSearch(content);
-    if(straySearch)rightSlot(bars[0]).appendChild(straySearch);
+    mountSearch(bars[0],straySearch);
     /* Gốc lỗi June báo: sticky trong #content bị render lại/
        scroll-anchor/cha ngắn đẩy xuống khi ấn chức năng.
        Đưa thanh chính ra slot ngoài vùng cuộn, sát dưới topbar;

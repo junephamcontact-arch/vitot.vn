@@ -188,5 +188,14 @@ for(const needle of ['flex-direction:row!important','justify-content:flex-start!
 for(const needle of ['vt-weigh-tools','topSearch','list-search']){
   if(!tab491.includes(needle)){console.error('Lớp 0491 mẫu KPI thiếu',needle);errors++;}
 }
+// v6.010127.55: chống trùng ô tìm kiếm phiếu — 0408 kiểm cả
+// slot cố định ngoài #content, 0491 thay ô cũ không cộng dồn.
+const slip408=fs.readFileSync(path.join(root,'src/app/data/0408-phieu-gon-loa-tu-mo-nut-ngan.js'),'utf8');
+if(!slip408.includes('.vt-fixed-tabbar-slot [data-vt-slip-search]')){
+  console.error('Lớp 0408 thiếu kiểm slot chống trùng ô tìm');errors++;
+}
+for(const needle of ['function mountSearch','mountSearch(mounted,lateSearch)','mountSearch(bars[0],straySearch)']){
+  if(!tab491.includes(needle)){console.error('Lớp 0491 chống trùng ô tìm thiếu',needle);errors++;}
+}
 if(errors){console.error('check-source: '+errors+' lỗi');process.exit(1);}
 console.log('check-source đạt:',files.length,'file, registry 13 bộ phận, kết nối thật trong Cài đặt demo');
