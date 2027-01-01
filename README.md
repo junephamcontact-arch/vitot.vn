@@ -1,4 +1,4 @@
-# VITOT FOOD — App nội bộ v6.010127.34
+# VITOT FOOD — App nội bộ v6.010127.35
 
 App vận hành nội bộ Vitot Food, nhà chính duy nhất trên Render:
 `https://vitot.onrender.click` (`VITOT_HOME_ROLE=primary`).
@@ -10,9 +10,9 @@ App vận hành nội bộ Vitot Food, nhà chính duy nhất trên Render:
 > Giai đoạn 0 chỉ khảo sát, lập manifest/checkpoint và pilot tách module
 > ở local; **chưa deploy pilot lên Production**.
 
-## Hiện trạng thật (v6.010127.34)
+## Hiện trạng thật (v6.010127.35)
 
-- Bản đang chạy Production: **v6.010127.34** trên Render primary — dọn code an toàn đợt 01/01/2027 (gỡ file trùng chết 0193, seed demo rút gọn, registry runtime rút gọn, registry backend chết 8 module ngoài vùng khóa + hàm chết ngoài Ship/Thu ngân/phiếu cân); bỏ Cây vận hành · Luồng kín khỏi mọi tài khoản nhân viên (Admin/Giám đốc giữ Giám sát vận hành); phiếu cân qua ngày tự hủy dòng chưa hoàn tất, chỉ hiển thị phiếu hôm nay, tab Hết hàng tách khỏi Chờ cân; đăng xuất/hết phiên xóa tiêu đề tab, cookie phiên/thiết bị và cache nhận diện người cũ trên máy dùng chung; dòng đã mua/xuất giữ nguyên, lịch sử Neon không xóa.
+- Bản đang chạy Production: **v6.010127.35** trên Render primary — dọn code an toàn đợt 01/01/2027 (gỡ file trùng chết 0193, seed demo rút gọn, registry runtime rút gọn, registry backend chết 8 module ngoài vùng khóa + hàm chết ngoài Ship/Thu ngân/phiếu cân); bỏ Cây vận hành · Luồng kín khỏi mọi tài khoản nhân viên (Admin/Giám đốc giữ Giám sát vận hành); phiếu cân qua ngày tự hủy dòng chưa hoàn tất, chỉ hiển thị phiếu hôm nay, tab Hết hàng tách khỏi Chờ cân; đăng xuất/hết phiên xóa tiêu đề tab, cookie phiên/thiết bị và cache nhận diện người cũ trên máy dùng chung; dòng đã mua/xuất giữ nguyên, lịch sử Neon không xóa.
 - Phiếu chế biến chỉ lấy phiếu xuất có mục đích **Sang chế biến** còn lượng dùng được; không lấy Xuất bán/Hủy hàng hỏng/Chuyển kho.
   Pilot Shopee/HCNS ở local **chưa push, chưa deploy**; checkpoint
   rollback của pilot là chính bản v120 này.
@@ -115,7 +115,7 @@ npm run check   # kiểm tra nguồn, registry 13 bộ phận, cú pháp server/
 npm start       # node server.js (PORT mặc định 3000)
 ```
 
-Kiểm tra sức khỏe: `GET /healthz` trả `version: v6.010127.34`,
+Kiểm tra sức khỏe: `GET /healthz` trả `version: v6.010127.35`,
 `homeRole: primary`, `writesEnabled`, `legacyReady`, `legacyBackground`;
 `GET /api/version` trả bản đang chạy. Render build
 `npm ci && npm run build`. Tên biến môi trường xem `.env.example`

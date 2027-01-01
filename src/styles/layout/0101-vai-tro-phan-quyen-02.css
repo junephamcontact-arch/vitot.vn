@@ -1,0 +1,77 @@
+/* 02 · Vai trò & phân quyền — chỉ giao diện mục Cài đặt */
+.vt-perm02{display:grid;gap:14px;min-width:0}
+.vt-perm02-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:12px 14px;border:1px solid #cfe3d2;border-radius:12px;
+  background:#f2f7f2;color:#17351f}
+.vt-perm02-banner b{font-size:15px}
+.vt-perm02-banner span{flex:1 1 420px;color:#49604f;font-size:13px}
+.vt-perm02-grid{display:grid;grid-template-columns:238px minmax(0,1fr) 302px;
+  gap:14px;align-items:start;min-width:0}
+.vt-perm-col,.vt-perm-current{min-width:0;border:1px solid #dfe8df;
+  border-radius:14px;background:#fff;padding:14px}
+.vt-perm-col-head{display:flex;align-items:flex-start;justify-content:space-between;
+  gap:10px;margin-bottom:12px}
+.vt-perm-col-head b{font-size:15px;color:#17351f}
+.vt-perm-col-head span{font-size:12px;color:#687a6c;text-align:right}
+.vt-perm-template{display:flex;width:100%;align-items:center;justify-content:space-between;
+  gap:10px;padding:11px 12px;margin:0 0 8px;border:1px solid #dfe8df;
+  border-radius:10px;background:#fff;color:#17351f;text-align:left;cursor:pointer}
+.vt-perm-template:hover{border-color:#9fc7a6;background:#f7fbf7}
+.vt-perm-template.active{border-color:#1f6b2e;background:#edf6ee;
+  box-shadow:inset 3px 0 0 #1f6b2e}
+.vt-perm-template-main{display:grid;gap:2px;min-width:0}
+.vt-perm-template-main b{font-size:14px}
+.vt-perm-template-main span,.vt-perm-template-meta small{font-size:12px;color:#687a6c}
+.vt-perm-template-meta{display:grid;justify-items:end;gap:4px;flex:0 0 auto}
+.vt-perm-note{margin:10px 0 0;padding:10px 11px;border-radius:10px;
+  background:#f6f8f6;color:#49604f;font-size:12.5px;line-height:1.45}
+.vt-perm-table-wrap{overflow-x:auto;border:1px solid #e3ece3;border-radius:12px}
+.vt-perm-table{width:100%;min-width:760px;border-collapse:collapse;font-size:13px}
+.vt-perm-table th,.vt-perm-table td{padding:10px 9px;border-bottom:1px solid #e8f0e8;
+  text-align:center;vertical-align:middle;white-space:nowrap}
+.vt-perm-table thead th{background:#1f6b2e;color:#fff;font-weight:700}
+.vt-perm-table tbody th{text-align:left;color:#17351f;background:#fbfdfb}
+.vt-perm-table tbody tr:last-child th,.vt-perm-table tbody tr:last-child td{border-bottom:0}
+.vt-perm-scope{text-align:left!important;color:#49604f;white-space:normal!important;min-width:150px}
+.vt-perm-mark{display:inline-grid;place-items:center;width:28px;height:28px;
+  border-radius:999px;font-size:15px;font-weight:800}
+.vt-perm-mark.yes{background:#e4f3e6;color:#1f6b2e}
+.vt-perm-mark.part{background:#fff3d6;color:#8a5a00}
+.vt-perm-mark.no{background:#f1f3f1;color:#8a968c}
+.vt-perm-mark.lock{background:#fdecec;color:#a33;font-size:13px}
+.vt-perm-legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:11px;
+  color:#49604f;font-size:12.5px}
+.vt-perm-legend span{display:inline-flex;align-items:center;gap:6px}
+.vt-perm-legend .vt-perm-mark{width:23px;height:23px;font-size:13px}
+.vt-perm-exceptions{display:grid;gap:8px;max-height:300px;overflow:auto}
+.vt-perm-exception{display:grid;gap:2px;padding:10px 11px;border:1px solid #f0dfae;
+  border-radius:10px;background:#fffaf0}
+.vt-perm-exception b{font-size:13.5px;color:#17351f}
+.vt-perm-exception span{font-size:12.5px;color:#687a6c}
+.vt-perm-preview-label{display:grid;gap:7px;margin-top:14px;
+  font-size:13px;font-weight:700;color:#17351f}
+.vt-perm-preview-label select{width:100%;min-height:40px;border:1px solid #cfdccf;
+  border-radius:10px;background:#fff;padding:8px 10px;color:#17351f}
+.vt-perm-preview-card{display:grid;gap:5px;margin-top:10px;padding:12px;
+  border:1px solid #dfe8df;border-radius:12px;background:#fbfdfb}
+.vt-perm-preview-card>b{font-size:15px;color:#17351f}
+.vt-perm-preview-card>span{font-size:12.5px;color:#687a6c}
+.vt-perm-preview-card dl{display:grid;gap:7px;margin:7px 0}
+.vt-perm-preview-card dl div{display:flex;justify-content:space-between;gap:12px}
+.vt-perm-preview-card dt{color:#687a6c;font-size:12.5px}
+.vt-perm-preview-card dd{margin:0;text-align:right;font-weight:700;
+  color:#17351f;font-size:12.5px}
+.vt-perm-current{padding:14px}
+@media (max-width:1280px){
+  .vt-perm02-grid{grid-template-columns:220px minmax(0,1fr)}
+  .vt-perm-side{grid-column:1/-1}
+  .vt-perm-exceptions{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+}
+@media (max-width:760px){
+  .vt-perm02-grid{grid-template-columns:minmax(0,1fr)}
+  .vt-perm-col,.vt-perm-current{padding:12px}
+  .vt-perm-col-head{display:grid}
+  .vt-perm-col-head span{text-align:left}
+  .vt-perm-template{align-items:flex-start}
+  .vt-perm-table{min-width:700px}
+}
