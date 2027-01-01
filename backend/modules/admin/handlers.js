@@ -2917,25 +2917,105 @@ async function adminApiDepartmentsPostHandler(deps, ctx) {
 
 async function adminApiPermissionsGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { DEPT_FEATURES, EXTRA_PERMS, FEATURES, departmentNames, deptGrants, deptStandardPerms, effectivePerms, grants, needAdmin, permExceptions, send, state } = deps;
+  const { DEPT_FEATURES, EXTRA_PERMS, FEATURES, departmentNames, deptGrants, deptStandardPerms, effectivePerms, getSettingJson, grants, needAdmin, permExceptions, send, state } = deps;
 
     if (!needAdmin(req, res)) return;
     /* v162: giao diện mới chỉ cần ngoại lệ quyền để suy mức
        Quản lí/Nhân viên; danh mục tính năng tĩnh đã ở bootstrap. */
     if (url.searchParams.get('compact') === '1')
       return send(res, 200, { exceptions: permExceptions() });
-    return send(res, 200, { features: FEATURES, extraPerms: EXTRA_PERMS, deptFeatures: DEPT_FEATURES, grants: grants(), deptGrants: deptGrants(), deptStandard: deptStandardPerms(), exceptions: permExceptions(), departments: departmentNames(), effective: effectivePerms(), staff: state.staff.filter(s => s.active).map(s => ({ id: s.id, name: s.name, boPhan: s.boPhan, dept: s.dept })) });
+    const history = (getSettingJson ? getSettingJson('perm_history', []) : [])
+      .map(h => ({ id:h.id, at:h.at, by:h.by, label:h.label }));
+    return send(res, 200, { features: FEATURES, extraPerms: EXTRA_PERMS, deptFeatures: DEPT_FEATURES, grants: grants(), deptGrants: deptGrants(), deptStandard: deptStandardPerms(), exceptions: permExceptions(), departments: departmentNames(), effective: effectivePerms(), history,
+      actions:['view','create','edit','delete','approve','export'], scopes:['own','dept','all'],
+      staff: state.staff.filter(s => s.active).map(s => ({ id: s.id, name: s.name, boPhan: s.boPhan, dept: s.dept, role:s.role || '' })) });
   }
 
 async function adminApiPermissionsPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { FEATURES, MSG_SEND_KEY, REMOVED_FEATURE_KEYS, audit, departmentNames, deptGrants, deptOfBoPhan, deptStandardPerms, effectivePerms, grants, needAdmin, normalizeGrantRaw, permExceptions, readBody, send, setSettingJson, state } = deps;
+  const { FEATURES, MSG_SEND_KEY, REMOVED_FEATURE_KEYS, audit, departmentNames, deptGrants, deptOfBoPhan, deptStandardPerms, effectivePerms, getSettingJson, grants, isAdmin, isDirector, needAdmin, normalizeGrantRaw, permExceptions, readBody, send, setSettingJson, state } = deps;
 
     if (!needAdmin(req, res)) return;
     const b = await readBody(req);
     const staffId = String(b.staffId || '');
     const feature = String(b.feature || '');
     const stPerm = state.staff.find(s => s.id === staffId);
+
+    const permPayload = () => ({ ok:true, grants:grants(), deptGrants:deptGrants(),
+      deptStandard:deptStandardPerms(), exceptions:permExceptions(), effective:effectivePerms(),
+      history:(getSettingJson ? getSettingJson('perm_history', []) : [])
+        .map(h => ({ id:h.id, at:h.at, by:h.by, label:h.label })) });
+    const permSnapshot = async (label) => {
+      if (!getSettingJson) return;
+      const history = getSettingJson('perm_history', []);
+      history.unshift({ id:'perm-' + Date.now().toString(36), at:new Date().toISOString(),
+        by:user ? user.name : 'Admin', label:String(label || 'Trước khi đổi phân quyền').slice(0,160),
+        grants:JSON.parse(JSON.stringify(grants())),
+        deptGrants:JSON.parse(JSON.stringify(deptGrants())) });
+      await setSettingJson('perm_history', history.slice(0,5));
+    };
+    /* Ma trận thật 6 hành động + phạm vi: lưu theo lô cho một bộ phận
+       hoặc một người. Mặc định cũ giữ nguyên tới khi Admin bấm lưu;
+       cấu hình hệ thống không cấp ra ngoài Admin; Admin/Giám đốc khóa. */
+    if (b.scope === 'matrix') {
+      const targetType = b.targetType === 'person' ? 'person' : 'dept';
+      const changes = Array.isArray(b.changes) ? b.changes.slice(0, 80) : [];
+      if (!changes.length) return send(res, 400, { error:'Chưa có thay đổi phân quyền nào để lưu.' });
+      let boPhan = String(b.boPhan || '').trim();
+      if (targetType === 'person') {
+        if (!stPerm || !stPerm.active) return send(res, 400, { error:'Không tìm thấy nhân viên đang làm.' });
+        if ((isAdmin && isAdmin(stPerm)) || (isDirector && isDirector(stPerm)))
+          return send(res, 400, { error:'Admin/Giám đốc giữ chuẩn khóa, không chỉnh ma trận tại đây.' });
+        boPhan = stPerm.boPhan;
+      } else {
+        if (!departmentNames().includes(boPhan))
+          return send(res, 400, { error:'Bộ phận không hợp lệ.' });
+        if (deptOfBoPhan(boPhan).key === 'admin' || /giám đốc/i.test(boPhan))
+          return send(res, 400, { error:'Admin/Giám đốc giữ chuẩn khóa, không chỉnh ma trận tại đây.' });
+      }
+      const actionKeys = { view:'v', create:'c', edit:'e', delete:'d', approve:'ap', export:'x' };
+      const clean = [];
+      for (const ch of changes) {
+        const key = String(ch && ch.feature || '');
+        if (!FEATURES.some(f => f.key === key))
+          return send(res, 400, { error:'Chức năng không hợp lệ: ' + key });
+        const acts = ch.actions && typeof ch.actions === 'object' ? ch.actions : {};
+        const entry = {};
+        for (const [action, short] of Object.entries(actionKeys))
+          entry[short] = acts[action] === true;
+        entry.a = ['c','e','d','ap','x'].some(k => entry[k]);
+        entry.scope = ['own','dept','all'].includes(ch.scope) ? ch.scope : 'dept';
+        if (key.startsWith('settings-') && key !== 'settings-khocat'
+            && (entry.v || entry.a))
+          return send(res, 400, { error:'Cấu hình hệ thống chỉ Admin, không cấp chức năng ' + key + ' cho bộ phận/người khác.' });
+        clean.push({ key, entry });
+      }
+      await permSnapshot('Trước khi lưu ma trận ' +
+        (targetType === 'person' ? stPerm.name : boPhan));
+      if (targetType === 'person') {
+        const g = grants(); if (!g[staffId]) g[staffId] = {};
+        for (const ch of clean) g[staffId][ch.key] = ch.entry;
+        await setSettingJson('perm_grants', g);
+      } else {
+        const dg = deptGrants(); if (!dg[boPhan]) dg[boPhan] = {};
+        for (const ch of clean) dg[boPhan][ch.key] = ch.entry;
+        await setSettingJson('perm_dept_grants', dg);
+      }
+      audit(req, user, 'Phân quyền ma trận',
+        (targetType === 'person' ? stPerm.name : boPhan) + ' · ' +
+        clean.map(ch => ch.key).join(', '));
+      return send(res, 200, permPayload());
+    }
+    if (b.scope === 'rollback') {
+      const history = getSettingJson ? getSettingJson('perm_history', []) : [];
+      const hit = b.historyId ? history.find(h => h.id === b.historyId) : history[0];
+      if (!hit) return send(res, 400, { error:'Chưa có bản phân quyền trước để khôi phục.' });
+      await permSnapshot('Trước khi khôi phục phân quyền');
+      await setSettingJson('perm_grants', hit.grants || {});
+      await setSettingJson('perm_dept_grants', hit.deptGrants || {});
+      audit(req, user, 'Khôi phục phân quyền', hit.label || hit.id);
+      return send(res, 200, permPayload());
+    }
     /* .93: chuẩn quyền THEO BỘ PHẬN — tick một lần áp cả bộ phận;
        nhân viên mới tự nhận chuẩn; ngoại lệ cá nhân vẫn thắng chuẩn. */
     if (b.scope === 'dept') {

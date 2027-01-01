@@ -75,3 +75,19 @@
   .vt-perm-template{align-items:flex-start}
   .vt-perm-table{min-width:700px}
 }
+/* Ma trận thật tùy chỉnh được (01/01/2027) */
+.vt-perm-target{display:grid;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid #e3ece3}
+.vt-perm-target>b{font-size:13px;color:#17351f}
+.vt-perm-target select,.vt-perm-table select{width:100%;min-height:36px;border:1px solid #cfdccf;border-radius:10px;background:#fff;padding:6px 8px;color:#17351f}
+.vt-perm-segment{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.vt-perm-segment button,.vt-perm-btn{min-height:36px;border:1px solid #cfdccf;border-radius:10px;background:#fff;color:#17351f;padding:7px 10px;cursor:pointer;font-weight:700}
+.vt-perm-segment button.active{background:#1f6b2e;border-color:#1f6b2e;color:#fff}
+.vt-perm-btn.primary{background:#1f6b2e;border-color:#1f6b2e;color:#fff}
+.vt-perm-btn.danger{color:#a33;border-color:#e3b3b3}
+.vt-perm-btn:disabled{opacity:.45;cursor:not-allowed}
+.vt-perm-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.vt-perm-table input[type="checkbox"]{width:19px;height:19px;accent-color:#1f6b2e;cursor:pointer}
+.vt-perm-table input[type="checkbox"]:disabled{cursor:not-allowed;opacity:.4}
+.vt-perm-table tbody th small{color:#a33;font-weight:700}
+.vt-perm-group th{background:#edf6ee!important;color:#1f6b2e!important;font-size:12px;letter-spacing:.04em}
+.vt-perm-dirty th,.vt-perm-dirty td{background:#fffaf0!important}

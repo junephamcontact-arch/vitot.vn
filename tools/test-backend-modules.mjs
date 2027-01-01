@@ -679,3 +679,23 @@ ok('Cổng gọi server thống nhất + cổng Neon, backend đóng băng', () 
   assert.equal(appCu.includes('dbGateRun(dept, text, () => dbQueryUngated(text, params, dept))'), true);
   assert.equal(fs.existsSync('docs/dong-goi-phong-ban/CONG-GOI-SERVER-BACKEND-DONG-BANG-2027-01-01.md'), true);
 });
+
+ok('Phân quyền ma trận thật tùy chỉnh, cấu hình chỉ Admin, rollback', () => {
+  const fs = require('fs');
+  const appCu = fs.readFileSync('backend/app-cu/server.js', 'utf8');
+  for (const needle of ['PERM_ACTION_KEYS', 'function canAction(staff, feature, action)',
+    'function permActionsOf(staff, feature)', 'function permActionForRequest(req)',
+    'canAction(u, feature, action)'])
+    assert.equal(appCu.includes(needle), true, needle);
+  const admin = fs.readFileSync('backend/modules/admin/handlers.js', 'utf8');
+  for (const needle of ["b.scope === 'matrix'", "b.scope === 'rollback'",
+    "'perm_history'", 'Cấu hình hệ thống chỉ Admin',
+    'Admin/Giám đốc giữ chuẩn khóa', 'Phân quyền ma trận', 'Khôi phục phân quyền'])
+    assert.equal(admin.includes(needle), true, needle);
+  const fe = fs.readFileSync('src/app/data/0487-vai-tro-phan-quyen-02.js', 'utf8');
+  for (const needle of ['/api/legacy/permissions', 'data-vt-perm-action',
+    'data-vt-perm-scope', 'Lưu ma trận', 'Khôi phục bản trước',
+    'Giám sát độc lập', 'Cấu hình hệ thống chỉ Admin'])
+    assert.equal(fe.includes(needle), true, needle);
+  assert.equal(fe.includes('chỉ ánh xạ hiển thị'), false);
+});

@@ -13756,15 +13756,45 @@ function scheduleLockError(date) {
    có trong DEPT_FEATURES = CẢ Xem + Thao tác (giữ nguyên hành vi cũ — nhân
    viên trong bộ phận mình vốn vừa xem vừa thao tác); (5) grant Xem kiểu cũ
    (boolean true) CHỈ cho Xem, không suy ra Thao tác. */
+const PERM_ACTION_KEYS = { view:'v', create:'c', edit:'e', delete:'d', approve:'ap', export:'x' };
+const PERM_SCOPES = ['own','dept','all'];
 function normalizeGrantRaw(raw) {
   if (raw === true) return { v: true };
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     const o = {};
-    if (raw.v !== undefined) o.v = !!raw.v;
-    if (raw.a !== undefined) o.a = !!raw.a;
+    for (const k of ['v','a','c','e','d','ap','x']) if (raw[k] !== undefined) o[k] = !!raw[k];
+    if (PERM_SCOPES.includes(raw.scope)) o.scope = raw.scope;
     return o;
   }
   return {};
+}
+function permScopeOf(staff, feature) {
+  if (!staff) return 'own';
+  if (isAdmin(staff) || isDirector(staff)) return 'all';
+  const ov = grantEntry(staff.id, feature);
+  if (ov.scope) return ov.scope;
+  const dv = deptGrantEntry(staff, feature);
+  return dv.scope || 'dept';
+}
+function canAction(staff, feature, action) {
+  if (!staff) return false;
+  if (action === 'view') return canView(staff, feature);
+  const key = PERM_ACTION_KEYS[action];
+  if (!key) return canAct(staff, feature);
+  if (isAdmin(staff) && ADMIN_HIDDEN_FEATURES.includes(feature)) return false;
+  if (isAdmin(staff)) return true;
+  const ov = grantEntry(staff.id, feature);
+  if (ov[key] !== undefined) return ov[key];
+  const dv = deptGrantEntry(staff, feature);
+  if (dv[key] !== undefined) return dv[key];
+  return canAct(staff, feature);
+}
+function permActionsOf(staff, feature) {
+  const act = canAct(staff, feature);
+  return { view: canView(staff, feature), create: canAction(staff, feature, 'create'),
+    edit: canAction(staff, feature, 'edit'), delete: canAction(staff, feature, 'delete'),
+    approve: canAction(staff, feature, 'approve'), export: canAction(staff, feature, 'export'),
+    act, scope: permScopeOf(staff, feature) };
 }
 function grantEntry(staffId, feature) {
   const g = grants()[staffId];
@@ -13818,7 +13848,7 @@ function effectivePerms() {
   const out = {};
   for (const s of state.staff.filter(x => x.active)) {
     const m = {};
-    for (const f of FEATURES) m[f.key] = { view: canView(s, f.key), act: canAct(s, f.key) };
+    for (const f of FEATURES) { const a = permActionsOf(s, f.key); m[f.key] = { view:a.view, act:a.act, actions:a, scope:a.scope }; }
     out[s.id] = m;
   }
   return out;
@@ -13833,11 +13863,18 @@ function deptStandardPerms() {
     const fake = { id: '', boPhan: name, dept: deptKey };
     const m = {};
     for (const f of FEATURES) {
-      if (deptKey === 'admin') { const on = !ADMIN_HIDDEN_FEATURES.includes(f.key); m[f.key] = { view: on, act: on }; continue; }
+      if (deptKey === 'admin') { const on = !ADMIN_HIDDEN_FEATURES.includes(f.key);
+        const actions = { view:on, create:on, edit:on, delete:on, approve:on, export:on, act:on, scope:'all' };
+        m[f.key] = { view:on, act:on, actions, scope:'all' }; continue; }
       const dv = deptGrantEntry(fake, f.key);
       const hard = (DEPT_FEATURES[deptKey] || []).includes(f.key);
       const hardView = hard || (DEPT_VIEW_ONLY_FEATURES[deptKey] || []).includes(f.key); /* v3.10 */
-      m[f.key] = { view: dv.v !== undefined ? dv.v : hardView, act: dv.a !== undefined ? dv.a : hard };
+      const view = dv.v !== undefined ? dv.v : hardView;
+      const act = dv.a !== undefined ? dv.a : hard;
+      const pick = k => dv[k] !== undefined ? dv[k] : act;
+      const actions = { view, create:pick('c'), edit:pick('e'), delete:pick('d'),
+        approve:pick('ap'), export:pick('x'), act, scope:dv.scope || 'dept' };
+      m[f.key] = { view, act, actions, scope:actions.scope };
     }
     const dg = deptGrants()[name] || {};
     m[MSG_SEND_KEY] = { view: deptKey === 'admin' ? true : !!dg[MSG_SEND_KEY], act: false };
@@ -13855,6 +13892,14 @@ function permExceptions() {
       const st = (std[s.boPhan] || {})[f.key] || { view: false, act: false };
       if (ov.v !== undefined && ov.v !== st.view) diffs.push({ feature: f.key, kind: 'view', on: ov.v, standard: st.view });
       if (ov.a !== undefined && ov.a !== st.act) diffs.push({ feature: f.key, kind: 'act', on: ov.a, standard: st.act });
+      for (const [action,key] of Object.entries(PERM_ACTION_KEYS)) {
+        if (action === 'view') continue;
+        const stdAction = st.actions ? st.actions[action] : st.act;
+        if (ov[key] !== undefined && ov[key] !== stdAction)
+          diffs.push({ feature:f.key, kind:action, on:ov[key], standard:stdAction });
+      }
+      if (ov.scope && ov.scope !== (st.scope || 'dept'))
+        diffs.push({ feature:f.key, kind:'scope', on:ov.scope, standard:st.scope || 'dept' });
     }
     const g = grants()[s.id] || {};
     const stdMsg = ((std[s.boPhan] || {})[MSG_SEND_KEY] || {}).view;
@@ -14009,10 +14054,24 @@ function needFeature(req, res, feature) {
 }
 /* Cổng GHI / THAO TÁC (v1.291126.27): bắt buộc quyền Thao tác của chức năng —
    tài khoản chỉ được cấp Xem sẽ bị 403 ở mọi endpoint tạo/sửa/xác nhận. */
+function permActionForRequest(req) {
+  const path = String((req && req.url) || '').split('?')[0].toLowerCase();
+  const method = String((req && req.method) || 'GET').toUpperCase();
+  if (method === 'DELETE' || /(delete|remove|void|cancel)/.test(path)) return 'delete';
+  if (/(export|\.csv)/.test(path)) return 'export';
+  if (/(approve|decide|accept|pos-confirm|confirm)/.test(path)) return 'approve';
+  if (method === 'PUT' || method === 'PATCH' || /(update|edit|save|settings|config)/.test(path)) return 'edit';
+  return 'create';
+}
 function needAct(req, res, feature) {
   const u = needUser(req, res);
   if (!u) return null;
-  if (!canAct(u, feature)) { send(res, 403, { error: 'Tài khoản của bạn chỉ được xem mục này, chưa được cấp quyền thao tác.' }); return null; }
+  const action = permActionForRequest(req);
+  if (!canAction(u, feature, action)) {
+    const labels = { create:'Tạo', edit:'Sửa', delete:'Xóa', approve:'Duyệt', export:'Xuất' };
+    send(res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền ' + (labels[action] || 'thao tác') + ' mục này.' });
+    return null;
+  }
   return u;
 }
 /* Như needFeature nhưng chấp nhận 1 trong nhiều tính năng — dùng cho các endpoint ĐỌC
@@ -27236,10 +27295,10 @@ async function adminRevFlows(tk) {
      nên không ai cấp được quyền vào đây cho người khác — tránh leo thang
      quyền. Đây là ngoại lệ cứng duy nhất của đợt phân quyền chi tiết. ---- */
   if (p === '/api/permissions' && method === 'GET') {
-    return adminHandlers.adminApiPermissionsGetHandler({ DEPT_FEATURES, EXTRA_PERMS, FEATURES, departmentNames, deptGrants, deptStandardPerms, effectivePerms, grants, needAdmin, permExceptions, send, state }, { req, res, url, user, method, path: p });
+    return adminHandlers.adminApiPermissionsGetHandler({ DEPT_FEATURES, EXTRA_PERMS, FEATURES, departmentNames, deptGrants, deptStandardPerms, effectivePerms, getSettingJson, grants, needAdmin, permExceptions, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/permissions' && method === 'POST') {
-    return adminHandlers.adminApiPermissionsPostHandler({ FEATURES, MSG_SEND_KEY, REMOVED_FEATURE_KEYS, audit, departmentNames, deptGrants, deptOfBoPhan, deptStandardPerms, effectivePerms, grants, needAdmin, normalizeGrantRaw, permExceptions, readBody, send, setSettingJson, state }, { req, res, url, user, method, path: p });
+    return adminHandlers.adminApiPermissionsPostHandler({ FEATURES, MSG_SEND_KEY, REMOVED_FEATURE_KEYS, audit, departmentNames, deptGrants, deptOfBoPhan, deptStandardPerms, effectivePerms, getSettingJson, grants, isAdmin, isDirector, needAdmin, normalizeGrantRaw, permExceptions, readBody, send, setSettingJson, state }, { req, res, url, user, method, path: p });
   }
 
   /* ---- Theo dõi thao tác (Admin) — đọc tab NHAT_KY ----
