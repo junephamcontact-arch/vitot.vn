@@ -284,6 +284,64 @@
       wrap.parentNode.insertBefore(el,wrap.nextSibling);
     return el;
   }
+  function scanFileHit(file){
+    function bitmap(){
+      if(window.createImageBitmap)return createImageBitmap(file,{imageOrientation:"from-image"}).catch(function(){return createImageBitmap(file);});
+      return new Promise(function(resolve,reject){
+        var url=URL.createObjectURL(file),img=new Image();
+        img.onload=function(){URL.revokeObjectURL(url);resolve(img);};
+        img.onerror=function(){URL.revokeObjectURL(url);reject(new Error("bad-image"));};
+        img.src=url;
+      });
+    }
+    return bitmap().then(function(img){
+      var iw=img.naturalWidth||img.width,ih=img.naturalHeight||img.height;
+      function makeCanvas(maxEdge){
+        var scale=Math.min(1,maxEdge/Math.max(iw,ih));
+        var c=document.createElement("canvas");
+        c.width=Math.max(1,Math.round(iw*scale));
+        c.height=Math.max(1,Math.round(ih*scale));
+        c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+        return c;
+      }
+      var cvCanvas=makeCanvas(960),gemCanvas=makeCanvas(1024),cands=[];
+      try{cands=ledCandidates(cvCanvas);}catch(e){}
+      var localHit=null;try{localHit=localRead(cands);}catch(e){}
+      if(localHit){if(img.close)img.close();return localHit;}
+      var dataUrls=cands.map(function(cand){return cropDataUrl(img,iw,ih,cvCanvas,cand);});
+      dataUrls.push(gemCanvas.toDataURL("image/jpeg",0.82));
+      return geminiRead(dataUrls).then(function(hit){if(img.close)img.close();return hit;});
+    }).catch(function(){return null;});
+  }
+  function fallbackCapture(kgInput,onDone){
+    var inp=document.createElement("input");
+    inp.type="file";inp.accept="image/*";inp.setAttribute("capture","environment");
+    inp.style.display="none";document.body.appendChild(inp);
+    inp.addEventListener("change",function(){
+      var file=inp.files&&inp.files[0];inp.remove();
+      if(!file)return;
+      if(typeof toast==="function")toast("info","Đang quét số cân từ ảnh…");
+      scanFileHit(file).then(function(hit){
+        if(!hit){
+          if(typeof toast==="function")toast("err","Chưa quét được số cân. Chụp thẳng màn hình cân gần hơn rồi chụp lại.");
+          return;
+        }
+        if(onDone){onDone(file,hit);return;}
+        if(kgInput){
+          fillKg(hit,kgInput);
+          var input=document.getElementById("photoCaptureInput");
+          if(input&&window.DataTransfer){
+            suppressScan=true;
+            var dt=new DataTransfer();dt.items.add(file);
+            input.files=dt.files;
+            input.dispatchEvent(new Event("change",{bubbles:true}));
+            setTimeout(function(){suppressScan=false;},300);
+          }
+        }
+      });
+    });
+    inp.click();
+  }
   function scan(file,kgInput){
     var seq=++scanSeq;
     lockKg(kgInput);
@@ -413,8 +471,7 @@
     stopLive();
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia
       ||!window.isSecureContext){
-      var inp=document.getElementById("photoCaptureInput");
-      if(inp){inp.value="";inp.click();}
+      fallbackCapture(kgInput,onDone);
       return;
     }
     var el=document.createElement("div");
@@ -429,7 +486,7 @@
       +'<div id="vtLiveStatus" role="status" style="min-height:22px;margin:8px 0 12px;font-size:14px">Đang mở camera…</div>'
       +'<div style="display:flex;gap:10px;justify-content:center">'
       +'<button type="button" id="vtLiveClose" style="height:48px;padding:0 22px;border-radius:10px;border:1px solid #ffffff66;background:transparent;color:#fff;font-size:16px">Đóng</button>'
-      +'<button type="button" id="vtLiveShot" disabled style="display:none;height:48px;padding:0 34px;border-radius:10px;border:0;background:#9db8a2;color:#102014;font-size:17px;font-weight:700">Chụp</button>'
+      +'<button type="button" id="vtLiveShot" style="height:48px;padding:0 34px;border-radius:10px;border:0;background:#9db8a2;color:#102014;font-size:17px;font-weight:700">Chụp ảnh</button>'
       +'</div></div>';
     document.body.appendChild(el);
     var video=el.querySelector("video"),qtyEl=el.querySelector("#vtLiveQty"),
@@ -441,7 +498,28 @@
     liveCam=cam;
     el.querySelector("#vtLiveClose").addEventListener("click",stopLive);
     shot.addEventListener("click",function(){
-      if(!cam.stable.ready||!cam.frameCanvas)return;
+      if(!cam.stable.ready||!cam.frameCanvas){
+        if(!video.videoWidth||cam.busy)return;
+        cam.busy=true;shot.disabled=true;stEl.textContent="Đang quét số cân từ ảnh chụp…";
+        var mc=document.createElement("canvas");
+        mc.width=video.videoWidth;mc.height=video.videoHeight;
+        mc.getContext("2d").drawImage(video,0,0);
+        mc.toBlob(function(blob){
+          if(!blob){cam.busy=false;shot.disabled=false;return;}
+          var file=new File([blob],"anh-can.jpg",{type:"image/jpeg"});
+          scanFileHit(file).then(function(hit){
+            cam.busy=false;shot.disabled=false;
+            if(liveCam!==cam)return;
+            if(!hit){stEl.textContent="Chưa quét được số cân. Đưa gần ô TRỌNG LƯỢNG hơn, tránh lóa rồi Chụp ảnh lại.";return;}
+            cam.frameCanvas=mc;cam.hit=hit;
+            cam.stable={qty:hit.qty,count:2,ready:true};
+            qtyEl.textContent=String(hit.qty).replace(".",",")+" kg";
+            stEl.textContent="Đã có số cân. Đang tự chụp…";
+            shot.click();
+          });
+        },"image/jpeg",0.9);
+        return;
+      }
       shot.disabled=true;stEl.textContent="Đang lưu ảnh cân…";
       cam.frameCanvas.toBlob(function(blob){
         if(!blob){shot.disabled=false;cam.autoShot=false;return;}
@@ -479,8 +557,7 @@
       shot.style.background="#35d461";
       shot.onclick=function(){
         stopLive();
-        var inp=document.getElementById("photoCaptureInput");
-        if(inp){inp.value="";inp.click();}
+        fallbackCapture(kgInput,onDone);
       };
     });
   }

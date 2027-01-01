@@ -197,7 +197,7 @@
      Hết hàng giữ đường Đã đặt hàng/Gọi lại cân sẵn có. */
   if(typeof weighLineActsHTML==="function"){
     weighLineActsHTML=function(t,l,i,mine){
-      if(!mine&&me().dept==="kho"&&l.st==="cho"){
+      if(!mine&&(me().dept==="kho"||isAdmin())&&l.st==="cho"){
         return '<div class="weigh-tline-acts" style="flex-wrap:wrap">'
         +actBtn(["Cân ngay","form:weigh-do",t.id+"|"+i,"primary","camera"],true)
         +actBtn(["Chụp ảnh dự phòng","weigh-backup-photo",t.id+"|"+i,"tinted","camera"],true)

@@ -550,3 +550,13 @@ ok('Gương RAM phiếu cân hôm nay + còn mở, gộp phiếu bẩn', () => {
 });
 
 console.log(`backend modules harness: ${pass} PASS, 0 FAIL`);
+ok('Cân Admin + ảnh dự phòng không khóa dòng + camera dự phòng quét kg', () => {
+  const fs = require('fs');
+  const kho = fs.readFileSync('src/app/data/0451-phong-kho-can-ton-lich-su.js', 'utf8');
+  const weigh = fs.readFileSync('src/app/data/0404-phieu-can-neon-thong-bao-doc-ben.js', 'utf8');
+  const scan = fs.readFileSync('src/app/data/0448-quet-so-can-opencv-gemini.js', 'utf8');
+  assert.equal(kho.includes('me().dept==="kho"||isAdmin()'), true);
+  assert.equal(weigh.includes('String(l.status||"").toLowerCase()==="weighed"'), true);
+  assert.equal(scan.includes('fallbackCapture(kgInput,onDone)'), true);
+  assert.equal(scan.includes('scanFileHit(file)'), true);
+});

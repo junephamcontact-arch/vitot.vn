@@ -219,7 +219,7 @@
      kiểm tra trên máy Admin cũng phải nghe). Sale/Ship không
      nghe loa Kho. */
   function speakerEligible(){
-    return (state.dept==="kho"||me().dept==="kho")&&state.screen==="phieu-can"&&(!window.__vtWeighFilter||window.__vtWeighFilter.tab==="cho");
+    return (state.dept==="kho"||me().dept==="kho"||me().admin||["admin","giamdoc","quantri"].indexOf(state.dept)>=0)&&state.screen==="phieu-can"&&(!window.__vtWeighFilter||window.__vtWeighFilter.tab==="cho");
   }
   function syncWakeLock(){
     try{
@@ -430,7 +430,7 @@
         return {lineId:l.id,prod:l.productName||"",
           code:l.productCode||"",sampleCode:l.sampleCode||"",
           warehouse:l.warehouse||"",note:l.saleNote||"",
-          st:((Number(l.qty)>0||Number((String(l.backupPhotoCode||"").match(/\d+(?:[.,]\d+)?/)||["0"])[0].replace(",","."))>0)&&(l.photoFileId||l.photoUrl||l.backupPhotoFileId||l.backupPhotoUrl)&&!/ordered|da-dat|confirmed|da-lay|cancel|huy|out|het/i.test(String(l.status||"")))?"cho-xac-nhan":lineSt(l.status),rawStatus:l.status,
+          st:(String(l.status||"").toLowerCase()==="weighed"&&Number(l.qty)>0)?"cho-xac-nhan":lineSt(l.status),rawStatus:l.status,
           kg:(Number(l.qty)>0?String(l.qty):((String(l.backupPhotoCode||"").match(/\d+(?:[.,]\d+)?/)||[""])[0])).replace(".",","),
           khoBy:l.weighedBy||"",weighedAt:l.weighedAt||"",weighedMs:l.weighedMs||0,
           photo:l.photoFileId?"/api/legacy/weigh/photo-file?size=full&fileId="
@@ -476,7 +476,7 @@
     /* v96: không còn Nhận cân. Còn dòng waiting là còn nhắc,
        bất kể ack cũ; cân xong/báo hết/hủy thì dòng rời waiting. */
     var waiting=tickets.filter(function(t){
-      return String(t.createdAt||"").slice(0,10)===new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"})&&t.lines.some(function(l){return l.st==="cho";});});
+      return t.lines.some(function(l){return l.st==="cho";});});
     var wasPending=pendingWeigh.length;
     pendingWeigh=speakerEligible()?waiting:[];
     paintWeighBanner();syncWakeLock();speakerDiag();
