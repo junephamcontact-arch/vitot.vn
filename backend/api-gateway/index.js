@@ -8,14 +8,18 @@ function loadModules() {
   if (modules.length !== 13 || new Set(modules.map(m => m.id)).size !== 13) throw new Error('Backend modules must be exactly 13 unique modules');
   return Object.freeze(modules);
 }
+/* Chỉ 5 module khóa/cận khóa còn registry ROUTES/createHandlers;
+   8 module còn lại dispatch trực tiếp, đã gỡ registry chết 01/01/2027. */
+const REGISTRY_MODULES = new Set(['kho','ship','thungan','ketoan','vandon']);
 function loadHandlers() {
   const byModule = {};
   const seen = new Set();
   for (const id of MODULE_IDS) {
     const h = require('../modules/' + id + '/handlers');
-    if (!Array.isArray(h.ROUTES) || typeof h.createHandlers !== 'function' || !Array.isArray(h.LEGACY_ENDPOINTS))
+    if (!Array.isArray(h.LEGACY_ENDPOINTS) ||
+        (REGISTRY_MODULES.has(id) && (!Array.isArray(h.ROUTES) || typeof h.createHandlers !== 'function')))
       throw new Error('Handler contract thiếu ở module ' + id);
-    for (const r of h.ROUTES) {
+    for (const r of h.ROUTES || []) {
       const key = r.id + ' ' + (r.method || '*') + ' ' + String(r.path); /* route emergency trùng method+path route thường, id phân biệt */
       if (seen.has(key)) throw new Error('Route handler trích trùng: ' + key);
       seen.add(key);
@@ -31,25 +35,4 @@ function legacyEndpointsByDept(handlers) {
   for (const id of MODULE_IDS) out[id] = h[id].LEGACY_ENDPOINTS;
   return Object.freeze(out);
 }
-function routeOwner(pathname, modules) {
-  const p = String(pathname || '');
-  let best = null;
-  for (const m of modules || loadModules()) for (const prefix of m.routePrefixes) {
-    if ((p === prefix || p.startsWith(prefix + '/')) && (!best || prefix.length > best.prefix.length)) best = { moduleId: m.id, prefix };
-  }
-  return best ? best.moduleId : 'core';
-}
-/* Dispatch handler đã trích: khớp method (null = mọi method) + path
-   (chuỗi đúng tuyệt đối hoặc RegExp). Không khớp trả false, legacy
-   tiếp tục chuỗi if cũ — không đổi thứ tự route/quyền. */
-async function dispatchHandlers(handlers, ctx) {
-  for (const h of handlers || []) {
-    if (h.method && h.method !== ctx.method) continue;
-    const matched = h.path instanceof RegExp ? h.path.test(ctx.path) : h.path === ctx.path;
-    if (!matched) continue;
-    await h.handle(ctx);
-    return true;
-  }
-  return false;
-}
-module.exports = { MODULE_IDS, loadModules, loadHandlers, legacyEndpointsByDept, routeOwner, dispatchHandlers };
+module.exports = { MODULE_IDS, loadModules, loadHandlers, legacyEndpointsByDept };

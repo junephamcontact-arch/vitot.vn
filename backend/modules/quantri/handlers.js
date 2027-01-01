@@ -2,24 +2,6 @@
 /* Handler Quản trị trích từ legacy api() phase post-auth: nhân viên báo lỗi
    cho Admin (audit + thông báo). ops.today/read-model còn legacy. */
 const LEGACY_ENDPOINTS = Object.freeze(['/api/dashboard', '/api/audit']);
-const ROUTES = Object.freeze([
-Object.freeze({ id: 'quantri.client-error', method: 'POST', path: '/api/client-error', phase: 'post-auth' }),
-  Object.freeze({ id: 'quantri.quantriApiRemindersGetHandler', method: 'GET', path: '/api/reminders', phase: 'post-auth' }),
-  Object.freeze({ id: 'quantri.quantriApiRemindersPostHandler', method: 'POST', path: '/api/reminders', phase: 'post-auth' }),
-  Object.freeze({ id: 'quantri.quantriApiRemindersIdActionPostHandler', method: 'POST', path: '/api/reminders/:id/:action', phase: 'post-auth' }),
-  Object.freeze({ id: 'quantri.quantriApiPushConfigGetHandler', method: 'GET', path: '/api/push/config', phase: 'post-auth' }),
-  Object.freeze({ id: 'quantri.quantriApiPushSubscribePostHandler', method: 'POST', path: '/api/push/subscribe', phase: 'post-auth' }),
-  Object.freeze({ id: 'quantri.quantriApiPushUnsubscribePostHandler', method: 'POST', path: '/api/push/unsubscribe', phase: 'post-auth' }),
-  Object.freeze({ id: 'quantri.quantriApiPushTestPostHandler', method: 'POST', path: '/api/push/test', phase: 'post-auth' }),
-  Object.freeze({ id: 'quantri.quantriApiMessagesGetHandler', method: 'GET', path: '/api/messages', phase: 'post-auth' }),
-  Object.freeze({ id: 'quantri.quantriApiMessagesPostHandler', method: 'POST', path: '/api/messages', phase: 'post-auth' }),
-  Object.freeze({ id: 'quantri.quantriApiMessagesReadAllPostHandler', method: 'POST', path: '/api/messages/read-all', phase: 'post-auth' }),
-  Object.freeze({ id: 'quantri.quantriApiMessagesReadPostHandler', method: 'POST', path: '/api/messages/read', phase: 'post-auth' }),
-  Object.freeze({ id: 'quantri.quantriApiProceduresGetHandler', method: 'GET', path: '/api/procedures', phase: 'post-auth' }),
-  Object.freeze({ id: 'quantri.quantriApiProceduresPostHandler', method: 'POST', path: '/api/procedures', phase: 'post-auth' }),
-  Object.freeze({ id: 'quantri.quantriApiProceduresDeletePostHandler', method: 'POST', path: '/api/procedures/delete', phase: 'post-auth' }),
-  Object.freeze({ id: 'quantri.quantriApiAuditGetHandler', method: 'GET', path: '/api/audit', phase: 'post-auth' })
-]);
 async function clientErrorHandler(deps, ctx) {
   const { req, res, user } = ctx;
   const b = await deps.readBody(req);
@@ -2026,24 +2008,4 @@ async function handleAdminActivity(deps, req, res, url) {
     rows
   });
 }
-function createHandlers(deps = {}) {
-  return Object.freeze([
-    Object.freeze({ ...ROUTES[0], handle: ctx => clientErrorHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[1], handle: ctx => quantriApiRemindersGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[2], handle: ctx => quantriApiRemindersPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[3], handle: ctx => quantriApiRemindersIdActionPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[4], handle: ctx => quantriApiPushConfigGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[5], handle: ctx => quantriApiPushSubscribePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[6], handle: ctx => quantriApiPushUnsubscribePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[7], handle: ctx => quantriApiPushTestPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[8], handle: ctx => quantriApiMessagesGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[9], handle: ctx => quantriApiMessagesPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[10], handle: ctx => quantriApiMessagesReadAllPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[11], handle: ctx => quantriApiMessagesReadPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[12], handle: ctx => quantriApiProceduresGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[13], handle: ctx => quantriApiProceduresPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[14], handle: ctx => quantriApiProceduresDeletePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[15], handle: ctx => quantriApiAuditGetHandler(deps, ctx) })
-  ]);
-}
-module.exports = { LEGACY_ENDPOINTS, ROUTES, createHandlers, clientErrorHandler, quantriApiRemindersGetHandler, quantriApiRemindersPostHandler, quantriApiRemindersIdActionPostHandler, quantriApiPushConfigGetHandler, quantriApiPushSubscribePostHandler, quantriApiPushUnsubscribePostHandler, quantriApiPushTestPostHandler, quantriApiMessagesGetHandler, quantriApiMessagesPostHandler, quantriApiMessagesReadAllPostHandler, quantriApiMessagesReadPostHandler, quantriApiProceduresGetHandler, quantriApiProceduresPostHandler, quantriApiProceduresDeletePostHandler, quantriApiAuditGetHandler , handleWorkflow , handleActions , handleRuntimePolicy , handleAdminActivity };
+module.exports = { LEGACY_ENDPOINTS, clientErrorHandler, quantriApiRemindersGetHandler, quantriApiRemindersPostHandler, quantriApiRemindersIdActionPostHandler, quantriApiPushConfigGetHandler, quantriApiPushSubscribePostHandler, quantriApiPushUnsubscribePostHandler, quantriApiPushTestPostHandler, quantriApiMessagesGetHandler, quantriApiMessagesPostHandler, quantriApiMessagesReadAllPostHandler, quantriApiMessagesReadPostHandler, quantriApiProceduresGetHandler, quantriApiProceduresPostHandler, quantriApiProceduresDeletePostHandler, quantriApiAuditGetHandler , handleWorkflow , handleActions , handleRuntimePolicy , handleAdminActivity };

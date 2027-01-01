@@ -2269,16 +2269,6 @@
       "bytes": 62
     },
     {
-      "order": 193,
-      "file": "src/departments/shopee/chuc-nang/0193-shopee.js",
-      "kind": "layer",
-      "dept": null,
-      "screen": null,
-      "section": "SHOPEE",
-      "originalStartLine": 13240,
-      "bytes": 35068
-    },
-    {
       "order": 194,
       "file": "src/departments/shopee/chuc-nang/0194-shopee.js",
       "kind": "events",

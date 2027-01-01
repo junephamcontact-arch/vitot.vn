@@ -57,7 +57,4 @@ function archiveShouldRun(parts, cfg, last) {
   if (last && last.date === parts.date) return false;
   return parts.hm >= cfg.time;
 }
-function retentionImportant(action, detail) {
-  return new RegExp(RETENTION_IMPORTANT_RE, 'i').test(String(action || '') + ' ' + String(detail || ''));
-}
-module.exports = { ACTIVITY_DUR_EDGES, activityClean, createQuantriActivity, activityActionOf, activityPercentile, RETENTION_DAYS, RETENTION_IMPORTANT_RE, archiveShouldRun, retentionImportant };
+module.exports = { ACTIVITY_DUR_EDGES, activityClean, createQuantriActivity, activityActionOf, activityPercentile, RETENTION_DAYS, RETENTION_IMPORTANT_RE, archiveShouldRun };

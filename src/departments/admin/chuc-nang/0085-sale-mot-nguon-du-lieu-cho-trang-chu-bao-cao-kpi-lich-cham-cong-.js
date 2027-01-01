@@ -30,12 +30,7 @@ var state = {
     {key:"vandon",label:"Vận đơn",tone:"blue"},
     {key:"ship",label:"Ship",tone:"amber"}
   ],
-  staffList:SALE9.map(function(n){return {name:n,role:"Sale",dept:"sale"};})
-    .concat([{name:"Đoàn Thị Phương Mai",role:"Quản lí Kho",dept:"kho"},
-             {name:"Bùi Thúy Hằng",role:"Kho",dept:"kho"},
-             {name:"Đoàn Thị Lành",role:"Kho",dept:"kho"},
-             {name:"Vận đơn trực ca",role:"Điều phối giao hàng",dept:"vandon"}])
-    .concat(SHIP5.map(function(n){return {name:n,role:"Ship nhà",dept:"ship"};})),
+  staffList:[],
   /* Dữ liệu đơn DÙNG CHUNG cho Vận đơn → Ship → Admin:
      một đơn chỉ có một bản ghi, mọi màn tính số từ đây nên không lệch.
      stage: dong (Đang đóng hàng) · cho (Chờ chuyển hàng) ·
@@ -132,7 +127,7 @@ var state = {
   saleTickets:[
     {id:"PC-1042",prod:"Cua thịt Y8",status:"Kho đang cân",khoBy:"Đoàn Thị Phương Mai",lines:[["Cua thịt Y8","Chưa cân"],["Bào ngư sống","Đã cân 1,20 kg"]]}
   ],
-  attendanceIn:true, checkedOut:false,
+  attendanceIn:false, checkedOut:false,
   /* ===== SALE: một nguồn dữ liệu cho Trang chủ, Báo cáo, KPI,
      Lịch, Chấm công, Lỗi & phạt và phía Admin ===== */
   salePeople:[
@@ -190,73 +185,16 @@ var state = {
     weights:{dt:40,ln:15,chot:15,gttb:10,thaido:20}},
   saleWeek:{rev:286000000,orders:1024,lead:3410,newOrders:918},
   saleWeekPrev:{rev:261000000,orders:968,lead:3260,newOrders:852},
-  myReports:{
-    "2026-12-14":{orders:15,lead:52,newOrders:13,rev:11200000,note:"",reported:true,reportTime:"20:45",edited:""},
-    "2026-12-13":{orders:12,lead:44,newOrders:10,rev:8900000,note:"",reported:true,reportTime:"20:30",edited:""}
-  },
-  attendanceToday:{
-    "Vũ Thùy Linh":{mode:"Offline",in:"08:02",out:"",flag:""},
-    "Giang Ngọc Bích":{mode:"Offline",in:"08:05",out:"",flag:""},
-    "Nguyễn Thị Thanh Trúc":{mode:"Online",in:"09:01",out:"",flag:""},
-    "Hoàng Thị Quỳnh":{mode:"Online",in:"09:00",out:"",flag:"Mất tín hiệu vị trí 12 phút lúc 10:20"},
-    "Lê Thị Tâm":{mode:"Online",in:"08:00",out:"",flag:""},
-    "Hà Thị Kim":{mode:"Nghỉ phép",in:"",out:"",flag:""},
-    "Nguyễn Thị Mai Phương":{mode:"Offline",in:"",out:"",flag:"Chưa vào ca, ca bắt đầu 14:00"},
-    "Bùi Ngọc Trúc Linh":{mode:"Online",in:"",out:"",flag:"Chưa vào ca, ca bắt đầu 14:00"},
-    "Mai Thị Viện":{mode:"Offline",in:"13:32",out:"",flag:""}
-  },
-  attendancePrev:{
-    "Vũ Thùy Linh":{mode:"Offline",in:"08:01",out:"17:35",flag:""},
-    "Giang Ngọc Bích":{mode:"Offline",in:"08:04",out:"17:32",flag:""},
-    "Nguyễn Thị Thanh Trúc":{mode:"Online",in:"09:02",out:"19:01",flag:""},
-    "Hoàng Thị Quỳnh":{mode:"Online",in:"09:00",out:"18:58",flag:""},
-    "Lê Thị Tâm":{mode:"Online",in:"08:00",out:"17:30",flag:""},
-    "Hà Thị Kim":{mode:"Offline",in:"08:00",out:"18:30",flag:""},
-    "Nguyễn Thị Mai Phương":{mode:"Offline",in:"14:02",out:"18:01",flag:""},
-    "Bùi Ngọc Trúc Linh":{mode:"Online",in:"14:01",out:"18:02",flag:""},
-    "Mai Thị Viện":{mode:"Offline",in:"13:31",out:"19:02",flag:""}
-  },
-  myAttendanceHistory:[
-    {day:"14/12/2026",mode:"Offline",in:"08:01",out:"17:35",hours:"9 giờ 34 phút",badge:"Đủ giờ"},
-    {day:"13/12/2026",mode:"Online",in:"08:03",out:"17:31",hours:"9 giờ 28 phút",badge:"Đủ giờ"},
-    {day:"12/12/2026",mode:"Offline",in:"08:00",out:"17:30",hours:"9 giờ 30 phút",badge:"Đủ giờ"}
-  ],
-  scheduleWeek:{
-    "Vũ Thùy Linh":["cty","cty","online","cty","cty","online","off"],
-    "Giang Ngọc Bích":["cty","online","cty","cty","online","cty","off"],
-    "Nguyễn Thị Thanh Trúc":["online","online","cty","online","online","online","off"],
-    "Hoàng Thị Quỳnh":["online","cty","online","online","cty","online","off"],
-    "Lê Thị Tâm":["online","online","online","cty","online","cty","off"],
-    "Hà Thị Kim":["off","cty","cty","cty","cty","cty","off"],
-    "Nguyễn Thị Mai Phương":["cty","cty","online","cty","cty","off","off"],
-    "Bùi Ngọc Trúc Linh":["online","online","online","online","online","off","off"],
-    "Mai Thị Viện":["cty","cty","cty","online","cty","cty","off"]
-  },
+  myReports:{},
+  attendanceToday:{},
+  attendancePrev:{},
+  myAttendanceHistory:[],
+  scheduleWeek:{},
   locAsk:{},
-  otList:[
-    {id:"OT-1512-01",who:"Vũ Thùy Linh",day:"2026-12-15",from:"17:30",to:"19:30",mode:"Offline",why:"Chốt đơn khách hẹn tối",status:"Chờ duyệt",by:""},
-    {id:"OT-1412-01",who:"Vũ Thùy Linh",day:"2026-12-14",from:"17:30",to:"19:30",mode:"Offline",why:"Xử lí đơn tồn cuối tuần",status:"Đã duyệt",by:"June (Admin)"},
-    {id:"OT-1612-01",who:"Hoàng Thị Quỳnh",day:"2026-12-16",from:"19:00",to:"21:00",mode:"Online",why:"Trực tư vấn buổi tối",status:"Chờ duyệt",by:""}
-  ],
-  promos:[
-    {name:"Cua thịt Y8 — giá tốt hôm nay",price:890000,salePrice:690000,img:"Ảnh cua thịt",from:"2026-12-15",to:"2026-12-17",status:"Đang chạy",note:"Giảm sâu cho đơn đặt trong ngày",by:"June (Admin)"},
-    {name:"Bào ngư sống tươi mỗi sáng",price:65000,salePrice:52000,img:"Ảnh bào ngư",from:"2026-12-15",to:"2026-12-20",status:"Đang chạy",note:"Số lượng có hạn, đặt trước để giữ hàng",by:"June (Admin)"},
-    {name:"Tôm sú cuối tuần",price:420000,salePrice:350000,img:"Ảnh tôm sú",from:"2026-12-13",to:"2026-12-15",status:"Đang chạy",note:"Chương trình sắp kết thúc",by:"June (Admin)"}
-  ],
-  reminders:[
-    {id:"NV-01",who:"Vũ Thùy Linh",dept:"sale",by:"June (Admin)",title:"Đăng ký lịch tuần tới trước thứ 7",due:"thứ 7 tuần này",done:false,doneBy:""},
-    {id:"NV-02",who:"Vũ Thùy Linh",dept:"sale",by:"June (Admin)",title:"Nộp báo cáo ngày trước 21:00",due:"21:00 hôm nay",done:false,doneBy:""},
-    {id:"NV-03",who:"Đoàn Thị Phương Mai",dept:"kho",by:"June (Admin)",title:"Kiểm tra tồn cua thịt cuối ca",due:"17:00 hôm nay",done:false,doneBy:""},
-    {id:"NV-04",who:"Đoàn Thị Phương Mai",dept:"kho",by:"June (Admin)",title:"Chốt phiên đối soát trừ kho trước 21:30",due:"21:30 hôm nay",done:false,doneBy:""},
-    {id:"NV-05",who:"June",dept:"admin",by:"June (Admin)",title:"Rà soát 17 đơn Mới tồn",due:"hôm nay",done:false,doneBy:""},
-    {id:"NV-06",who:"Vận đơn trực ca",dept:"vandon",by:"June (Admin)",title:"Đối soát COD hôm qua còn thiếu 1 đơn",due:"15:00 hôm nay",done:false,doneBy:""}
-  ],
-  devices:{
-    "Vũ Thùy Linh":[{name:"Điện thoại cá nhân",by:"Vũ Thùy Linh",time:"02/12/2026",status:"Đang dùng"}],
-    "Đoàn Thị Phương Mai":[{name:"Máy tính Kho",by:"Đoàn Thị Phương Mai",time:"01/12/2026",status:"Đang dùng"}],
-    "Hoàng Thị Quỳnh":[{name:"Điện thoại mới",by:"Hoàng Thị Quỳnh",time:"15/12/2026 09:12",status:"Chờ duyệt"}],
-    "Lê Tuấn Sơn":[{name:"Điện thoại ship",by:"Lê Tuấn Sơn",time:"03/12/2026",status:"Đang dùng"}]
-  },
+  otList:[],
+  promos:[],
+  reminders:[],
+  devices:{},
   /* Cài đặt Admin 5 mục: giá trị đã lưu + bản nháp từng mục,
      bấm Lưu của mục nào mới áp mục đó. */
   settings:{
@@ -283,57 +221,9 @@ var state = {
      tài khoản theo bộ phận, POS Pancake, Google Sheets, Google
      Drive, Oracle đang chờ hỗ trợ. Hạn mức Neon cập nhật số thật 08:14 18/12/2026 ở lớp v187. Tuyệt đối không lưu/hiện khóa, mật khẩu
      hay chuỗi kết nối đầy đủ — chỉ dạng che + đã cấu hình. */
-  connections:[
-    {id:"neon-sale",name:"Neon · Sale",type:"Cơ sở dữ liệu Neon",dept:"Sale",
-     note:"Dự án Neon riêng của Sale · một tài khoản Neon chung",status:"run",
-     lastKind:"kiểm tra",last:"21:02 hôm nay",masked:"•••••••• · đã cấu hình",
-     quota:[{label:"Truyền dữ liệu",used:1.85,limit:5,unit:"GB"},
-            {label:"Compute",used:38,limit:100,unit:"CU-hrs"},
-            {label:"Lưu trữ",used:0.32,limit:1,unit:"GB"}]},
-    {id:"neon-kho",name:"Neon · Kho",type:"Cơ sở dữ liệu Neon",dept:"Kho",
-     note:"Dự án Neon riêng của Kho · một tài khoản Neon chung",status:"error",
-     lastKind:"kiểm tra",last:"20:58 hôm nay",masked:"•••••••• · đã cấu hình",
-     quota:[{label:"Truyền dữ liệu",used:2.6,limit:5,unit:"GB"},
-            {label:"Compute",used:54,limit:100,unit:"CU-hrs"},
-            {label:"Lưu trữ",used:0.47,limit:1,unit:"GB"}]},
-    {id:"neon-ship",name:"Neon · Ship–Vận đơn",type:"Cơ sở dữ liệu Neon",dept:"Ship · Vận đơn",
-     note:"Dự án Neon riêng của Ship–Vận đơn · một tài khoản Neon chung",status:"run",
-     lastKind:"kiểm tra",last:"21:04 hôm nay",masked:"•••••••• · đã cấu hình",
-     quota:[{label:"Truyền dữ liệu",used:4.35,limit:5,unit:"GB"},
-            {label:"Compute",used:76,limit:100,unit:"CU-hrs"},
-            {label:"Lưu trữ",used:0.58,limit:1,unit:"GB"}]},
-    {id:"neon-nhanvien",name:"Neon · Nhân viên",type:"Cơ sở dữ liệu Neon",dept:"Nhân viên",
-     note:"Dự án Neon riêng cho nhân sự, chấm công, phân quyền · một tài khoản Neon chung",status:"run",
-     lastKind:"kiểm tra",last:"21:03 hôm nay",masked:"•••••••• · đã cấu hình",
-     quota:[{label:"Truyền dữ liệu",used:4.62,limit:5,unit:"GB"},
-            {label:"Compute",used:88,limit:100,unit:"CU-hrs"},
-            {label:"Lưu trữ",used:0.71,limit:1,unit:"GB"}]},
-    {id:"pos",name:"POS Pancake",type:"POS bán hàng",dept:"Sale · Kho · Vận đơn · Ship",
-     note:"Đơn hàng, tồn kho, danh mục sản phẩm",status:"run",
-     lastKind:"đồng bộ",last:"21:05 hôm nay",masked:"•••••••• · đã cấu hình",quota:null},
-    {id:"sheets",name:"Google Sheets",type:"Bảng tính",dept:"Toàn hệ thống",
-     note:"Danh mục sản phẩm chuẩn · bản chụp báo cáo · nhật ký khẩn cấp",status:"run",
-     lastKind:"ghi",last:"21:00 hôm nay",masked:"•••••••• · đã cấu hình",quota:null},
-    {id:"drive",name:"Google Drive",type:"Lưu trữ đám mây",dept:"Toàn hệ thống",
-     note:"Sao lưu đêm · ảnh bill · ảnh cân",status:"run",
-     lastKind:"lưu",last:"22:45 hôm qua",masked:"•••••••• · đã cấu hình",quota:null},
-    {id:"oracle",name:"Oracle Cloud",type:"Dự phòng đám mây",dept:"Dự phòng tương lai",
-     note:"Đang chờ hỗ trợ 261216-000770 · chưa phải đường chính, app không chạy qua cổng này",status:"wait",
-     lastKind:"kiểm tra",last:"21:10 hôm nay",masked:"Chưa cấu hình · chờ tài khoản Oracle",quota:null}
-  ],
-  pinRequests:[
-    {name:"Hoàng Thị Quỳnh",dept:"Sale",time:"15/12/2026 09:05",status:"Chờ duyệt"}
-  ],
-  onlineUsers:[
-    {name:"June",dept:"Admin",doing:"Đang xem Cài đặt",device:"Máy tính văn phòng",ip:"192.168.1.10",last:"Vừa xong"},
-    {name:"Giám đốc",dept:"Giám đốc",doing:"Đang xem Tổng quan",device:"Máy tính văn phòng",ip:"—",last:"Vừa xong"},
-    {name:"Vũ Thùy Linh",dept:"Sale",doing:"Offline · đang tư vấn khách",device:"Điện thoại cá nhân",ip:"192.168.1.21",last:"1 phút trước"},
-    {name:"Giang Ngọc Bích",dept:"Sale",doing:"Offline · đang tạo phiếu cân",device:"Máy tính Sale",ip:"192.168.1.22",last:"2 phút trước"},
-    {name:"Nguyễn Thị Thanh Trúc",dept:"Sale",doing:"Online · đang tư vấn khách",device:"Điện thoại cá nhân",ip:"113.161.44.8",last:"3 phút trước"},
-    {name:"Đoàn Thị Phương Mai",dept:"Kho",doing:"Đang điều phối cân hàng",device:"Máy tính Kho",ip:"192.168.1.31",last:"Vừa xong"},
-    {name:"Vận đơn trực ca",dept:"Vận đơn",doing:"Đang điều phối ship",device:"Máy tính Vận đơn",ip:"192.168.1.41",last:"1 phút trước"},
-    {name:"Lê Tuấn Sơn",dept:"Ship",doing:"Đang giao hàng",device:"Điện thoại ship",ip:"171.224.90.15",last:"4 phút trước"}
-  ],
+  connections:[],
+  pinRequests:[],
+  onlineUsers:[],
   khoErrors:{
     "Đoàn Thị Phương Mai":[{code:"K04",fine:100000,paid:false,by:"June (Admin)",time:"14/12",note:"Phiếu cân chờ lâu chưa phân công người cân"}],
     "Bùi Thúy Hằng":[{code:"K01",fine:0,paid:true,by:"June (Admin)",time:"09/12",note:"Phiếu nhập thiếu ảnh, đã bổ sung và nhắc nhở"}]

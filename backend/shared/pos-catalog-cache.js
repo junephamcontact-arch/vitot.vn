@@ -140,19 +140,6 @@ function normalizePosCatalogItem(item) {
     attribute: firstText(item.attribute, item.variant), stock, posStock: stock,
     remain: sellable, sellable, posSellable: sellable, warehouseStocks };
 }
-function posWarehouseStock(item, warehouse) {
-  const rows = item && Array.isArray(item.warehouseStocks) ? item.warehouseStocks : [];
-  if (!rows.length) return null;
-  const wanted = normPosSearch(warehouse);
-  if (!wanted) return null;
-  const exact = rows.find(row => normPosSearch(row && row.warehouse) === wanted);
-  if (exact) return exact;
-  /* Đệm cũ chưa có tên kho POS: một dòng duy nhất thì đó là dòng
-     của variation; nhiều dòng mà không khớp tên thì không đoán,
-     tránh lấy tồn kho này cộng/hiển thị cho kho khác. */
-  if (rows.length === 1 && !firstText(rows[0] && rows[0].warehouse)) return rows[0];
-  return null;
-}
 function dedupePosCatalogItems(items) {
   const byIdentity = new Map();
   for (const rawItem of Array.isArray(items) ? items : []) {
@@ -243,4 +230,4 @@ function searchPosCatalog(items, query, limit) {
 function slimBytes(items) {
   return Buffer.byteLength(JSON.stringify((items || []).map(publicPosItem)));
 }
-module.exports = { normPosSearch, posAttributeText, posVariationIsActive, mapPosVariation, normalizePosCatalogItem, posWarehouseStock, posItemIdentity, dedupePosCatalogItems, canonicalPosItem, publicPosItem, searchPosCatalog, slimBytes };
+module.exports = { normPosSearch, posAttributeText, posVariationIsActive, mapPosVariation, normalizePosCatalogItem, posItemIdentity, dedupePosCatalogItems, canonicalPosItem, publicPosItem, searchPosCatalog, slimBytes };

@@ -45,21 +45,6 @@ function weighActualDiffText(l, actualQty) {
   if (req != null) parts.push(`Chênh lệch ${weighSignedKg(round3(actual - req))} Kg`);
   return parts.join(' · ');
 }
-function khoCatalogKeyOf(r) {
-  const g = i => String(r && r[i] != null ? r[i] : '').trim();
-  return [g(0), g(2), g(4), g(3), g(6)].join('|');
-}
-function khoCatalogHashOf(r) {
-  /* v2.221226.5: loại synced_at_text (cột 10, mốc giờ đồng bộ đổi
-     mỗi lượt) khỏi hash — trước đây mọi dòng đều 'đổi' mỗi lượt
-     đồng bộ nên upsert lại toàn bộ danh mục. Chỉ đổi thật
-     (tên/mã/giá tồn/trạng thái/ĐVT...) mới ghi. Lượt đồng bộ đầu
-     sau bản này hash cũ không khớp nên ghi lại một lượt, từ lượt
-     sau dòng không đổi được giữ nguyên. */
-  const cells = (r || []).map(c => String(c == null ? '' : c));
-  cells[10] = '';
-  return require('crypto').createHash('sha256').update(JSON.stringify(cells)).digest('hex');
-}
 function khoThresholdOf(thMap, unit) {
   const k = normUnitKey(unit);
   if (thMap.has(k)) return thMap.get(k);
@@ -134,4 +119,4 @@ function khoSlipsSummary(type, slips) {
   if (type === 'out') return { count: slips.length, totalQty, byDay, byStaff, byCategory: khoGroupRows(slips, s => s.exportType, khoSlipQty) };
   return { count: slips.length, totalQty };
 }
-module.exports = { weighIsKgUnit, WEIGH_NOTE_MAX, weighCleanNote, weighFmtKg, weighSignedKg , normUnitKey, khoProposalPub, weighNoteOf, weighRequestedText, weighActualDiffText, khoCatalogKeyOf, khoCatalogHashOf, khoThresholdOf, khoInventoryCounts, khoSlipQty, khoGroupRows, khoSlipsSummary };
+module.exports = { weighIsKgUnit, WEIGH_NOTE_MAX, weighCleanNote, weighFmtKg, weighSignedKg , normUnitKey, khoProposalPub, weighNoteOf, weighRequestedText, weighActualDiffText, khoThresholdOf, khoInventoryCounts, khoSlipQty, khoGroupRows, khoSlipsSummary };

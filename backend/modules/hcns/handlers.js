@@ -2,46 +2,6 @@
 /* Handler HCNS trích từ legacy api() phase pre-auth: danh sách bộ phận cho
    màn quên PIN. Auth/PIN/chấm công/HRM/lương handler còn legacy. */
 const LEGACY_ENDPOINTS = Object.freeze(['/api/staff', '/api/att/board', '/api/att/report']);
-const ROUTES = Object.freeze([
-Object.freeze({ id: 'hcns.pin-reset-options', method: 'GET', path: '/api/pin-reset/options', phase: 'pre-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiPinResetRequestPostHandler', method: 'POST', path: '/api/pin-reset/request', phase: 'pre-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiHrmHandler', method: null, path: '/api/hrm', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiWorkScheduleGetHandler', method: 'GET', path: '/api/work-schedule', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiWorkSchedulePostHandler', method: 'POST', path: '/api/work-schedule', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttMineGetHandler', method: 'GET', path: '/api/att/mine', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttStaffShiftsGetHandler', method: 'GET', path: '/api/att/staff-shifts', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttStaffShiftsPostHandler', method: 'POST', path: '/api/att/staff-shifts', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttModePostHandler', method: 'POST', path: '/api/att/mode', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttModeDecidePostHandler', method: 'POST', path: '/api/att/mode/decide', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttModeCleanupPendingPostHandler', method: 'POST', path: '/api/att/mode/cleanup-pending', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttAdminModePostHandler', method: 'POST', path: '/api/att/admin/mode', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttAdminEditPunchPostHandler', method: 'POST', path: '/api/att/admin/edit-punch', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttAdminDeletePunchPostHandler', method: 'POST', path: '/api/att/admin/delete-punch', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttWorkingNowGetHandler', method: 'GET', path: '/api/att/working-now', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttLocStatusGetHandler', method: 'GET', path: '/api/att/loc-status', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttLocCheckNowPostHandler', method: 'POST', path: '/api/att/loc-check-now', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttLocPingPostHandler', method: 'POST', path: '/api/att/loc-ping', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttBoardGetHandler', method: 'GET', path: '/api/att/board', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttReportGetHandler', method: 'GET', path: '/api/att/report', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttFlagExplainPostHandler', method: 'POST', path: '/api/att/flag/explain', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttFlagSeenPostHandler', method: 'POST', path: '/api/att/flag/seen', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttFlagDecidePostHandler', method: 'POST', path: '/api/att/flag/decide', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttMakeupPostHandler', method: 'POST', path: '/api/att/makeup', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttMakeupDecidePostHandler', method: 'POST', path: '/api/att/makeup/decide', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttAttitudeGetHandler', method: 'GET', path: '/api/att/attitude', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttAttitudePostHandler', method: 'POST', path: '/api/att/attitude', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttDevicesRegisterPostHandler', method: 'POST', path: '/api/att/devices/register', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttDevicesGetHandler', method: 'GET', path: '/api/att/devices', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttDevicesDecidePostHandler', method: 'POST', path: '/api/att/devices/decide', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiSettingsAttendanceCapturePostHandler', method: 'POST', path: '/api/settings/attendance/capture', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiSettingsAttendanceConfirmIpPostHandler', method: 'POST', path: '/api/settings/attendance/confirm-ip', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiSettingsAttendancePostHandler', method: 'POST', path: '/api/settings/attendance', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttSweepPostHandler', method: 'POST', path: '/api/att/sweep', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttendanceGetHandler', method: 'GET', path: '/api/attendance', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttendancePostHandler', method: 'POST', path: '/api/attendance', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttendanceReconGetHandler', method: 'GET', path: '/api/attendance/recon', phase: 'post-auth' }),
-  Object.freeze({ id: 'hcns.hcnsApiAttAdminHistoryGetHandler', method: 'GET', path: '/api/att/admin/history', phase: 'post-auth' })
-]);
 function pinResetOptionsHandler(deps, ctx) {
   return deps.send(ctx.res, 200, { ok: true, departments: deps.departmentNames() });
 }
@@ -3313,46 +3273,4 @@ async function handleSchedulePolicy(deps, req,res) {
   }catch(e){console.error('[schedule-policy sync]',e&&e.message);}
   return sendJson(req,res,200,{ok:true,schedulePolicy:schedulePolicy(data)});
 }
-function createHandlers(deps = {}) {
-  return Object.freeze([
-    Object.freeze({ ...ROUTES[0], handle: ctx => pinResetOptionsHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[1], handle: ctx => hcnsApiPinResetRequestPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[2], handle: ctx => hcnsApiHrmHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[3], handle: ctx => hcnsApiWorkScheduleGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[4], handle: ctx => hcnsApiWorkSchedulePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[5], handle: ctx => hcnsApiAttMineGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[6], handle: ctx => hcnsApiAttStaffShiftsGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[7], handle: ctx => hcnsApiAttStaffShiftsPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[8], handle: ctx => hcnsApiAttModePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[9], handle: ctx => hcnsApiAttModeDecidePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[10], handle: ctx => hcnsApiAttModeCleanupPendingPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[11], handle: ctx => hcnsApiAttAdminModePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[12], handle: ctx => hcnsApiAttAdminEditPunchPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[13], handle: ctx => hcnsApiAttAdminDeletePunchPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[14], handle: ctx => hcnsApiAttWorkingNowGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[15], handle: ctx => hcnsApiAttLocStatusGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[16], handle: ctx => hcnsApiAttLocCheckNowPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[17], handle: ctx => hcnsApiAttLocPingPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[18], handle: ctx => hcnsApiAttBoardGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[19], handle: ctx => hcnsApiAttReportGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[20], handle: ctx => hcnsApiAttFlagExplainPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[21], handle: ctx => hcnsApiAttFlagSeenPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[22], handle: ctx => hcnsApiAttFlagDecidePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[23], handle: ctx => hcnsApiAttMakeupPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[24], handle: ctx => hcnsApiAttMakeupDecidePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[25], handle: ctx => hcnsApiAttAttitudeGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[26], handle: ctx => hcnsApiAttAttitudePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[27], handle: ctx => hcnsApiAttDevicesRegisterPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[28], handle: ctx => hcnsApiAttDevicesGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[29], handle: ctx => hcnsApiAttDevicesDecidePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[30], handle: ctx => hcnsApiSettingsAttendanceCapturePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[31], handle: ctx => hcnsApiSettingsAttendanceConfirmIpPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[32], handle: ctx => hcnsApiSettingsAttendancePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[33], handle: ctx => hcnsApiAttSweepPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[34], handle: ctx => hcnsApiAttendanceGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[35], handle: ctx => hcnsApiAttendancePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[36], handle: ctx => hcnsApiAttendanceReconGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[37], handle: ctx => hcnsApiAttAdminHistoryGetHandler(deps, ctx) })
-  ]);
-}
-module.exports = { LEGACY_ENDPOINTS, ROUTES, createHandlers, pinResetOptionsHandler, hcnsApiPinResetRequestPostHandler, hcnsApiHrmHandler, hcnsApiWorkScheduleGetHandler, hcnsApiWorkSchedulePostHandler, hcnsApiAttMineGetHandler, hcnsApiAttStaffShiftsGetHandler, hcnsApiAttStaffShiftsPostHandler, hcnsApiAttModePostHandler, hcnsApiAttModeDecidePostHandler, hcnsApiAttModeCleanupPendingPostHandler, hcnsApiAttAdminModePostHandler, hcnsApiAttAdminEditPunchPostHandler, hcnsApiAttAdminDeletePunchPostHandler, hcnsApiAttWorkingNowGetHandler, hcnsApiAttLocStatusGetHandler, hcnsApiAttLocCheckNowPostHandler, hcnsApiAttLocPingPostHandler, hcnsApiAttBoardGetHandler, hcnsApiAttReportGetHandler, hcnsApiAttFlagExplainPostHandler, hcnsApiAttFlagSeenPostHandler, hcnsApiAttFlagDecidePostHandler, hcnsApiAttMakeupPostHandler, hcnsApiAttMakeupDecidePostHandler, hcnsApiAttAttitudeGetHandler, hcnsApiAttAttitudePostHandler, hcnsApiAttDevicesRegisterPostHandler, hcnsApiAttDevicesGetHandler, hcnsApiAttDevicesDecidePostHandler, hcnsApiSettingsAttendanceCapturePostHandler, hcnsApiSettingsAttendanceConfirmIpPostHandler, hcnsApiSettingsAttendancePostHandler, hcnsApiAttSweepPostHandler, hcnsApiAttendanceGetHandler, hcnsApiAttendancePostHandler, hcnsApiAttendanceReconGetHandler, hcnsApiAttAdminHistoryGetHandler , hrmHandle, hrmHandleInner106 , handleSchedulePolicy };
+module.exports = { LEGACY_ENDPOINTS, pinResetOptionsHandler, hcnsApiPinResetRequestPostHandler, hcnsApiHrmHandler, hcnsApiWorkScheduleGetHandler, hcnsApiWorkSchedulePostHandler, hcnsApiAttMineGetHandler, hcnsApiAttStaffShiftsGetHandler, hcnsApiAttStaffShiftsPostHandler, hcnsApiAttModePostHandler, hcnsApiAttModeDecidePostHandler, hcnsApiAttModeCleanupPendingPostHandler, hcnsApiAttAdminModePostHandler, hcnsApiAttAdminEditPunchPostHandler, hcnsApiAttAdminDeletePunchPostHandler, hcnsApiAttWorkingNowGetHandler, hcnsApiAttLocStatusGetHandler, hcnsApiAttLocCheckNowPostHandler, hcnsApiAttLocPingPostHandler, hcnsApiAttBoardGetHandler, hcnsApiAttReportGetHandler, hcnsApiAttFlagExplainPostHandler, hcnsApiAttFlagSeenPostHandler, hcnsApiAttFlagDecidePostHandler, hcnsApiAttMakeupPostHandler, hcnsApiAttMakeupDecidePostHandler, hcnsApiAttAttitudeGetHandler, hcnsApiAttAttitudePostHandler, hcnsApiAttDevicesRegisterPostHandler, hcnsApiAttDevicesGetHandler, hcnsApiAttDevicesDecidePostHandler, hcnsApiSettingsAttendanceCapturePostHandler, hcnsApiSettingsAttendanceConfirmIpPostHandler, hcnsApiSettingsAttendancePostHandler, hcnsApiAttSweepPostHandler, hcnsApiAttendanceGetHandler, hcnsApiAttendancePostHandler, hcnsApiAttendanceReconGetHandler, hcnsApiAttAdminHistoryGetHandler , hrmHandle, hrmHandleInner106 , handleSchedulePolicy };

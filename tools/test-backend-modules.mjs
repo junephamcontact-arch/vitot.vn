@@ -5,15 +5,6 @@ let pass = 0; const ok = (name, fn) => { fn(); pass++; console.log('PASS', name)
 const backend = require('../backend/bootstrap').createBackend();
 ok('đúng 13 module, không module 14', () => { assert.equal(backend.modules.length, 13); assert.equal(new Set(backend.modules.map(m => m.id)).size, 13); });
 ok('thứ tự dependency thấp trước', () => assert.deepEqual(backend.modules.map(m => m.order), [1,2,3,4,5,6,7,8,9,10,11,12,13]));
-ok('route owner ship/kho/sale/hcns/vandon/admin/core', () => {
-  assert.equal(backend.routeOwner('/api/ship-pos/claim'), 'ship');
-  assert.equal(backend.routeOwner('/api/kho/summary'), 'kho');
-  assert.equal(backend.routeOwner('/api/sale/report'), 'sale');
-  assert.equal(backend.routeOwner('/api/hrm'), 'hcns');
-  assert.equal(backend.routeOwner('/api/ship-history/vandon-confirm'), 'vandon');
-  assert.equal(backend.routeOwner('/api/admin/online'), 'admin');
-  assert.equal(backend.routeOwner('/api/version'), 'core');
-});
 const { vitotInOperatingWindow } = require('../backend/core/operating-window');
 ok('khung vận hành 08:00-21:00 Bangkok', () => {
   assert.equal(vitotInOperatingWindow(new Date('2026-12-24T01:00:00Z')), true);
@@ -84,7 +75,7 @@ ok('modules/quantri domain đợt 03', () => {
   assert.equal(d.activityPercentile([0,10],50),100); assert.equal(d.activityPercentile([],95),0);
   assert.equal(d.archiveShouldRun({date:'2026-12-24',hm:'22:45'},{enabled:true,time:'22:45'},null),true);
   assert.equal(d.archiveShouldRun({date:'2026-12-24',hm:'22:45'},{enabled:true,time:'22:45'},{date:'2026-12-24'}),false);
-  assert.equal(d.retentionImportant('Thanh toán COD',''),true); assert.equal(d.RETENTION_DAYS.auditImportant,90);
+  assert.equal(d.RETENTION_DAYS.auditImportant,90);
 });
 ok('modules/sale domain đợt 04', () => {
   const d = require('../backend/modules/sale/domain');
@@ -119,9 +110,6 @@ ok('modules/shopee domain đợt 06', () => {
 ok('modules/kho domain đợt 07', () => {
   const d = require('../backend/modules/kho/domain');
   assert.equal(d.khoProposalPub({id:'3',product_code:'CUA',qty:'2.5'}).qty,2.5);
-  assert.equal(d.khoCatalogKeyOf(['A','x','B','C','D','y','E']),'A|B|D|C|E');
-  const h1=d.khoCatalogHashOf(['A','','','','','','','','','','2026-12-24']); const h2=d.khoCatalogHashOf(['A','','','','','','','','','','2026-12-25']);
-  assert.equal(h1,h2); assert.equal(h1.length,64);
   assert.equal(d.khoThresholdOf(new Map([['khối lượng',5]]),'Kg'),5);
   assert.deepEqual(d.khoInventoryCounts([{stock:1},{stock:0,outStock:true,stockAlert:true},{stock:1,lowStock:true,stockAlert:true}]),
     {all:3,available:2,out:1,low:1,lowStock:1,mismatch:0,stockAlerts:2});
@@ -153,9 +141,6 @@ ok('đệm POS một variation một thẻ tồn Kho', () => {
     variations_warehouses:[] }, {}, warehouseNameById);
   assert.equal(posSize.attribute, 'Size: 5-6');
   assert.equal(c.normalizePosCatalogItem({ name:'Cua Cốm Rệu', variant:'5-6' }).attribute, '5-6');
-  assert.deepEqual(c.posWarehouseStock(pos400, warehouseNameById.whHN),
-    { warehouseId:'whHN', warehouse:warehouseNameById.whHN, stock:15, sellable:14, returning:1, pending:null, waiting:null });
-  assert.equal(c.posWarehouseStock(pos400, 'Kho khác'), null);
   const catalog = [pos400, { ...pos400 }, pos250];
   assert.equal(c.dedupePosCatalogItems(catalog).length, 2);
   const fs = require('fs');
@@ -294,13 +279,13 @@ await (async () => {
   assert.equal(Object.keys(backend.handlers).length, 13);
   assert.deepEqual(backend.legacyEndpoints.ship, ['/api/ship-pos/orders','/api/ship-pos/my-today','/api/ship-pos/my-stats','/api/ship-pos/cod-recon']);
   assert.deepEqual(backend.legacyEndpoints['ketoan-th'], ['/api/admin/profit','/api/dashboard']);
-  const extracted = Object.values(backend.handlers).flatMap(h => h.ROUTES.map(r => r.id + ' ' + (r.method || '*') + ' ' + String(r.path)));
+  const extracted = Object.values(backend.handlers).flatMap(h => (h.ROUTES || []).map(r => r.id + ' ' + (r.method || '*') + ' ' + String(r.path)));
   assert.equal(new Set(extracted).size, extracted.length);
-  assert.equal(extracted.length, 296); /* 01/01/2027 gỡ import/chuyển nguồn/gương Sheet Kho */
-  assert.deepEqual(Object.fromEntries(Object.entries(backend.handlers).map(([k,h])=>[k,h.ROUTES.length])),
-    { giamdoc:2, mkt:8, shopee:2, quantri:16, thungan:4, ketoan:4, 'ketoan-th':1, vandon:12, sale:26, hcns:38, kho:74, ship:20, admin:89 });
-  for (const m of ['admin','hcns','quantri','sale','mkt','shopee','kho','thungan','ketoan','ketoan-th','giamdoc'])
-    assert.ok(backend.handlers[m].ROUTES.length > 0, m + ' có handler thật');
+  assert.equal(extracted.length, 114); /* 01/01/2027 gỡ registry chết 8 module ngoài vùng khóa */
+  assert.deepEqual(Object.fromEntries(Object.entries(backend.handlers).filter(([,h])=>h.ROUTES).map(([k,h])=>[k,h.ROUTES.length])),
+    { thungan:4, ketoan:4, vandon:12, kho:74, ship:20 });
+  for (const m of ['admin','hcns','quantri','sale','mkt','shopee','ketoan-th','giamdoc'])
+    assert.equal(backend.handlers[m].ROUTES, undefined, m + ' đã gỡ registry chết');
   // Marketing Ads daily report: save/list/delete with fake Neon Sale
   {
     const calls=[]; let body={action:'save',reportDate:'2026-12-24',groupKey:'cua-long',ib:38,dat:10,mua:8,spend:896794,revenue:3484500,profit:455550};
@@ -360,15 +345,10 @@ await (async () => {
       state: { staff: [{ id: '1', name: 'Sơn', active: true, dept: 'ship' }, { id: '2', name: 'Sale', active: true, dept: 'sale' }] },
       shipPosKeyOfPerson: () => 'key' }, { res: {}, user: {} });
   assert.deepEqual(sent.at(-1).body.ships, [{ id: '1', name: 'Sơn', hasPosKey: true }]);
-  // Gateway dispatch: khớp/không khớp, không đổi thứ tự legacy
-  const hs = backend.handlers.kho.createHandlers(
-    { send, canKhoApproveU: () => true, needFeature: () => false, refreshKho: async () => {}, khoSummaryCounts: async () => ({}) });
-  assert.equal(await backend.dispatchHandlers(hs, { method: 'GET', path: '/api/kho/summary', req: {}, res: {}, user: {} }), true);
-  assert.equal(await backend.dispatchHandlers(hs, { method: 'POST', path: '/api/kho/summary', req: {}, res: {}, user: {} }), false);
   // Đóng băng luồng Ship/Vận đơn: claim/confirm/assign không nằm route trích
   assert.equal(backend.handlers.ship.FROZEN_LEGACY_ROUTES.length, 0); assert.ok(backend.handlers.ship.ROUTES.some(r=>r.path==='/api/ship-pos/claim')); assert.equal(typeof backend.handlers.ship.shipClaimHandler,'function'); assert.equal(typeof backend.handlers.ship.shipConfirmHandler,'function');
   assert.equal(backend.handlers.vandon.FROZEN_LEGACY_ROUTES.length, 0); assert.ok(backend.handlers.vandon.ROUTES.some(r=>r.path==='/api/vandon/assign')); assert.equal(typeof backend.handlers.vandon.vandonAssignHandler,'function'); assert.equal(typeof backend.handlers.vandon.vandonPoolHandler,'function');
-  pass++; console.log('PASS handlers trích 13 module + gateway dispatch + Ship/Vận đơn handler thật trong module');
+  pass++; console.log('PASS handlers trích 13 module + Ship/Vận đơn handler thật trong module');
 })();
 
 
@@ -641,4 +621,28 @@ ok('Bỏ Cây vận hành khỏi tài khoản nhân viên, Admin/Giám đốc gi
     assert.equal(meta.includes('/cay-van-hanh'), false, mod);
     assert.equal(meta.includes('/luong-kin-van-hanh'), false, mod);
   }
+});
+
+ok('Dọn code an toàn 01/01/2027 không tái phát', () => {
+  const fs = require('fs');
+  assert.equal(fs.existsSync('src/departments/shopee/chuc-nang/0193-shopee.js'), false);
+  assert.equal(fs.readFileSync('docs/source-manifest.json', 'utf8').includes('0193-shopee'), false);
+  const registry = fs.readFileSync('src/config/screen-registry.js', 'utf8');
+  assert.ok(registry.length < 4000, 'registry runtime rút gọn');
+  assert.equal(registry.includes('"screens":[]'), true);
+  const seed = fs.readFileSync('src/departments/admin/chuc-nang/0085-sale-mot-nguon-du-lieu-cho-trang-chu-bao-cao-kpi-lich-cham-cong-.js', 'utf8');
+  for (const key of ['staffList:[]','connections:[]','onlineUsers:[]','reminders:[]','myReports:{}'])
+    assert.equal(seed.includes(key), true, key);
+  for (const m of ['admin','hcns','sale','quantri','mkt','giamdoc','shopee','ketoan-th']) {
+    const h = fs.readFileSync('backend/modules/' + m + '/handlers.js', 'utf8');
+    assert.equal(h.includes('createHandlers'), false, m);
+    assert.equal(/\bROUTES\b/.test(h), false, m);
+  }
+  const gateway = fs.readFileSync('backend/api-gateway/index.js', 'utf8');
+  assert.equal(gateway.includes('REGISTRY_MODULES'), true);
+  assert.equal(gateway.includes('dispatchHandlers'), false);
+  assert.equal(gateway.includes('routeOwner'), false);
+  const appCu = fs.readFileSync('backend/app-cu/server.js', 'utf8');
+  for (const dead of ['khoCatalogSearch','posItemIndex','khoLedgerEntriesFor','deleteDriveFile','msgSheetRowsToState','workingDaysOf'])
+    assert.equal(appCu.includes(dead), false, dead);
 });

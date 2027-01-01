@@ -3,10 +3,6 @@
    (/api/connections/shopee-schedule*), không kéo tự động 23:00;
    quyền khóa sp* ở domain.js. */
 const LEGACY_ENDPOINTS = Object.freeze(['/api/pos-sync/status', '/api/dashboard']);
-const ROUTES = Object.freeze([
-  Object.freeze({ id: 'shopee.shopeeSchedulePostHandler', method: 'POST', path: '/api/connections/shopee-schedule', phase: 'post-auth' }),
-  Object.freeze({ id: 'shopee.shopeeScheduleRunNowPostHandler', method: 'POST', path: '/api/connections/shopee-schedule/run-now', phase: 'post-auth' })
-]);
 /* Handler Shopee thật trích từ handleConnections root 24/12/2026: cập nhật
    thủ công, không kéo tự động; dependency tiêm từ Admin handler. */
 async function shopeeSchedulePostHandler(deps, ctx) {
@@ -45,10 +41,4 @@ async function shopeeScheduleRunNowPostHandler(deps, ctx) {
       await connSaveAndWait();
       return sendJson(req, res, 200, Object.assign(listPayload(), { run }));
     }
-function createHandlers(deps = {}) {
-  return Object.freeze([
-    Object.freeze({ ...ROUTES[0], handle: ctx => shopeeSchedulePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[1], handle: ctx => shopeeScheduleRunNowPostHandler(deps, ctx) })
-  ]);
-}
-module.exports = { LEGACY_ENDPOINTS, ROUTES, createHandlers , shopeeSchedulePostHandler, shopeeScheduleRunNowPostHandler };
+module.exports = { LEGACY_ENDPOINTS , shopeeSchedulePostHandler, shopeeScheduleRunNowPostHandler };

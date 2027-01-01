@@ -93,7 +93,7 @@ const SOFT_UPDATE_SINCE = 'v2.111226.77';
    đúng khuôn coi như bản 0 (cũ nhất) để logic mốc chuyển cơ chế an toàn. */
 const { appVerCmp } = require('../shared/version'); /* Modular Monolith: shared/version */
 const { neonDayKey, neonBytes } = require('../shared/metrics');
-const { mapPosVariation, normalizePosCatalogItem, posWarehouseStock, publicPosItem, searchPosCatalog, slimBytes: posCatalogSlimBytes, dedupePosCatalogItems, canonicalPosItem, posItemIdentity } = require('../shared/pos-catalog-cache');
+const { mapPosVariation, publicPosItem, searchPosCatalog, slimBytes: posCatalogSlimBytes, dedupePosCatalogItems, canonicalPosItem, posItemIdentity } = require('../shared/pos-catalog-cache');
 const DRY_RUN = process.env.SHEETS_DRY_RUN === '1';
 const TOKEN_URL = process.env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token';
 const API_BASE = (process.env.SHEETS_API_BASE || 'https://sheets.googleapis.com').replace(/\/$/, '');
@@ -153,15 +153,15 @@ function nowVi() { const p = nowParts(); return `${p.day}/${p.month}/${p.year} $
 function todayKey() { const p = nowParts(); return `${p.year}-${p.month}-${p.day}`; }
 const { parseDateKey, addDaysKey } = require('../shared/time'); /* Modular Monolith: shared/time */
 const { cleanNotificationContent, hrmClean, hrmDate, hrmDays, hrmDates, hrmNum, hrmInsuranceMoney, hrmKpiAchievement, hrmKpiScore, hrmTrainingResult, hrmDaysUntil, hrmMaintenanceState } = require('../modules/hcns/domain'); /* Backend Roadmap đợt 02 HCNS */
-const { RETENTION_DAYS, RETENTION_IMPORTANT_RE, archiveShouldRun, retentionImportant } = require('../modules/quantri/domain'); /* Backend Roadmap đợt 03 Quản trị & Tối ưu */
-const { promoStatusOf, promoPub, legacyProgramPub, saleReportDateNorm, saleReportNorm, saleReportComparable, saleAggReports, saleAggErrors, saleAggAttitude, saleAggPlans, saleAggOldCust, saleAggFor, saleCountFor, saleMirrorEmpty, saleKpiSpotCheck, saleScheduleParts } = require('../modules/sale/domain'); /* Backend Roadmap đợt 04 Sale */
+const { RETENTION_DAYS, RETENTION_IMPORTANT_RE, archiveShouldRun } = require('../modules/quantri/domain'); /* Backend Roadmap đợt 03 Quản trị & Tối ưu */
+const { promoStatusOf, promoPub, legacyProgramPub, saleReportNorm, saleReportComparable, saleAggReports, saleAggFor, saleCountFor, saleMirrorEmpty, saleKpiSpotCheck, saleScheduleParts } = require('../modules/sale/domain'); /* Backend Roadmap đợt 04 Sale */
 const { weighMirrorMerge, weighMirrorAlert } = require('../modules/kho/weigh-mirror'); /* v6.311226.3 gương RAM phiếu cân */
-const { weighIsKgUnit, WEIGH_NOTE_MAX, weighCleanNote, weighFmtKg, weighSignedKg, normUnitKey, khoProposalPub, weighNoteOf, weighRequestedText, weighActualDiffText, khoCatalogKeyOf, khoCatalogHashOf, khoThresholdOf, khoInventoryCounts, khoSlipQty, khoGroupRows, khoSlipsSummary } = require('../modules/kho/domain'); /* Backend Roadmap đợt 07 Kho */
+const { weighIsKgUnit, WEIGH_NOTE_MAX, weighCleanNote, weighFmtKg, weighSignedKg, normUnitKey, khoProposalPub, weighNoteOf, weighRequestedText, weighActualDiffText, khoThresholdOf, khoInventoryCounts, khoSlipsSummary } = require('../modules/kho/domain'); /* Backend Roadmap đợt 07 Kho */
 const { POS_ST_WAITING, POS_ST_PACKING, POS_ST_RECEIVED, POS_ST_SHIPPED, POS_ST_CANCELED, POS_ST_DELETED, POS_ST_PAID, POS_TERMINAL_STATES, shipPosCanceledDeleted, shipPosStatusMessage, posMoneyOrNull } = require('../integrations/pos/contract'); /* POS contract trước Vận đơn/Ship */
 const { shipCodDepositPub, createThunganDomain, shipHistEffectiveCod, shipTodayEffectiveFee } = require('../modules/thungan/domain'); /* Backend Roadmap đợt 08 Thu ngân */
 const { stripAcc } = require('../shared/text'); /* Backend Roadmap đợt 09 Vận đơn */
 const { vandonOutcomeOf, vandonEffectiveFee, vandonIsHolding, vandonIsHoldingAt, vandonRowMatchesQ, vandonZeroBucket } = require('../modules/vandon/domain'); /* Backend Roadmap đợt 09 Vận đơn */
-const { HRM_PAYROLL_ITEM_KINDS, isAccountantU, hrmPayrollRound, hrmPayrollCalcLine } = require('../modules/ketoan/domain'); /* Backend Roadmap đợt 11 Kế toán nội bộ */
+const { HRM_PAYROLL_ITEM_KINDS, isAccountantU, hrmPayrollCalcLine } = require('../modules/ketoan/domain'); /* Backend Roadmap đợt 11 Kế toán nội bộ */
 const { createKetoanthDomain, hrmPayrollTotals, hrmPayrollReconcile, profitFeeDiff } = require('../modules/ketoan-th/domain'); /* Backend Roadmap đợt 12 Kế toán tổng hợp */
 const { isDirector, daysInMonthOf, saleOverviewWeeks } = require('../modules/giamdoc/domain'); /* Backend Roadmap đợt 13 Giám đốc */
 /* Modular Monolith handler trích: gọi tại đúng vị trí dispatch cũ trong
@@ -3231,7 +3231,7 @@ async function createExportWorkbook({ title, folderId, tabs }) {
   return { id, link: String(cj.webViewLink || '') || `https://docs.google.com/spreadsheets/d/${id}/edit` };
 }
 /* ---- CSV / ZIP (tải về máy — dự phòng khi Google có vấn đề) ---- */
-const { csvCell, rowsToCsvBuffer } = require('../shared/csv'); /* Modular Monolith: shared/csv */
+const { rowsToCsvBuffer } = require('../shared/csv'); /* Modular Monolith: shared/csv */
 const ZIP_CRC_TABLE = (() => { const t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); t[n] = c; } return t; })();
 function zipCrc32(buf) { let c = 0xFFFFFFFF; for (let i = 0; i < buf.length; i++) c = ZIP_CRC_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
 /* ZIP tối thiểu (deflate qua zlib sẵn có của Node, cờ UTF-8 cho tên
@@ -4709,16 +4709,6 @@ async function saveKhoArrivals(obj) {
 /* ---- Đối chiếu tồn cho báo cáo nạp: phát lại sổ kho bằng CHÍNH
    computeLedger của app trên 1 bộ phiếu cho trước (đổi state tạm thời
    rồi khôi phục ngay — computeLedger là hàm đồng bộ thuần). ---- */
-function khoLedgerEntriesFor(slips, voidsMap) {
-  const saved = state.khoSlips;
-  const cloned = (slips || []).map(s => ({ ...s, lines: (s.lines || []).map(l => ({ ...l })) }));
-  for (const s of cloned) (s.lines || []).forEach((l, i) => { const v = voidsMap.get(s.code + '|' + (i + 1)); if (v) l.voided = v; });
-  state.khoSlips = cloned;
-  /* .37: gọi thẳng bản PHÁT LẠI (không qua đệm khoGen) — state đang bị
-     hoán đổi tạm thời nên kết quả đệm của sổ chính tuyệt đối không
-     được dùng ở đây. */
-  try { return computeLedgerReplay(); } finally { state.khoSlips = saved; }
-}
 function normalizeTabByHeader(tab, rows, canonical, aliases) {
   const namedIdx = canonical.map((h, i) => (h ? i : -1)).filter(i => i >= 0);
   if (!rows || !rows.length) return { rows: [], unknownColumns: [], missingColumns: namedIdx.map(i => canonical[i]), matched: 0 };
@@ -6259,15 +6249,6 @@ async function sendDrivePhoto(req, res, fileId, label) {
   res.writeHead(200, headers);
   return res.end(hit.buf);
 }
-async function deleteDriveFile(id) {
-  if (DRY_RUN) { logDryWrite('DRIVE-DELETE', 'drive', '-', { id }); return true; }
-  const token = await driveToken();
-  const r = await httpRequest(`${DRIVE_BASE}/drive/v3/files/${encodeURIComponent(id)}`, {
-    method: 'DELETE', headers: { Authorization: `Bearer ${token}` }
-  });
-  if (r.status < 200 || r.status >= 300) throw driveError(r.status, r.text);
-  return true;
-}
 async function trashDriveFile(id) {
   if (DRY_RUN) { logDryWrite('DRIVE-TRASH', 'drive', '-', { id }); return true; }
   const token = await driveToken();
@@ -7120,15 +7101,6 @@ function messageKind(m) {
 }
 function messageVisible(m) { const k = messageKind(m); return k === 'bo-phan' || k === 'phat'; }
 function msgReadError(status, message) { const e = new Error(message); e.status = status; return e; }
-function msgSheetRowsToState(rows) {
-  const out = [];
-  (rows || []).slice(1).forEach((row, i) => {
-    if (!String(row[3] || '').trim()) return;
-    out.push({ row: i + 2, time: String(row[0] || ''), from: String(row[1] || ''), to: String(row[2] || ''), content: cleanNotificationContent(row[3]), read: /đã đọc|x|1|true/i.test(String(row[4] || '')) });
-  });
-  out.sort((a, b) => { const ka = auditTimeKey(a.time), kb = auditTimeKey(b.time); return ka < kb ? 1 : ka > kb ? -1 : 0; });
-  return out;
-}
 async function markMessagesRead(user, scope) {
   if (!['all', 'schedule-reg'].includes(scope)) throw msgReadError(400, 'Phạm vi đánh dấu đã đọc không hợp lệ.');
   const recipient = String(user && user.name || '');
@@ -7775,28 +7747,6 @@ function prodSearchSort(items, q) {
 }
 /* v188: chỉ mục tìm danh mục Neon trong RAM máy chủ — tên không dấu/mã mẫu/
    mã SP/barcode, đệm kết quả 60s, tối đa 20. Nhân viên Kho không chạm POS. */
-let khoCatalogIndexCache = { key: '', at: 0, items: null, query: new Map() };
-function khoCatalogSearch(items, q, limit) {
-  const lim = Math.min(20, Math.max(1, Number(limit) || 20));
-  const key = (state.khoGen || 0) + '|' + (state.posStockUpdatedAt || '') + '|' + (items || []).length;
-  if (khoCatalogIndexCache.key !== key || !khoCatalogIndexCache.items) {
-    khoCatalogIndexCache = { key, at: Date.now(), query: new Map(),
-      items: (items || []).map(i => ({ i, hay: normSearchText([i.label || i.name, i.variant, i.sampleCode, i.sku, i.barcode, i.category, i.warehouse, i.posStatus].join(' ')) })) };
-  }
-  const nq = normSearchText(q || '');
-  const qk = nq + '|' + lim;
-  const hit = khoCatalogIndexCache.query.get(qk);
-  if (hit && Date.now() - hit.at < 60000) return hit.rows.slice();
-  const toks = nq ? nq.split(' ') : [];
-  const rows = khoCatalogIndexCache.items
-    .filter(x => toks.every(t => x.hay.includes(t)))
-    .map(x => x.i);
-  const sorted = nq ? prodSearchSort(rows, q) : rows;
-  const out = sorted.slice(0, lim);
-  khoCatalogIndexCache.query.set(qk, { at: Date.now(), rows: out });
-  if (khoCatalogIndexCache.query.size > 200) khoCatalogIndexCache.query.clear();
-  return out.slice();
-}
 /* v3.71: tồn kho CỬA HÀNG theo (mã + tên) từ sổ kho — chỉ để HIỂN THỊ
    cạnh sản phẩm POS trong picker/danh mục, không ghi đè sổ kho. */
 function storeStockByPosKey() {
@@ -8043,22 +7993,6 @@ function ledgerBalanceOf(warehouse, code, name) {
    quét tuyến tính toàn bộ ~2.026 biến thể POS để tra mã; nay chỉ xét
    vài biến thể cùng mã. Chỉ mục dựng lại khi thế hệ Kho/mốc snapshot
    đổi, thứ tự ưu tiên khớp giữ nguyên. */
-let posItemIndexMemo = { key: '', byCode: null };
-function posItemIndex() {
-  const key = (state.khoGen || 0) + '|' + (state.posStockUpdatedAt || '') + '|' + (state.posSyncStockItems || []).length;
-  if (posItemIndexMemo.key === key && posItemIndexMemo.byCode) return posItemIndexMemo.byCode;
-  const byCode = new Map();
-  for (const i of posItemsPreferred()) {
-    for (const code of [i.sampleCode, i.sku]) {
-      if (!code) continue;
-      if (!byCode.has(code)) byCode.set(code, []);
-      const list = byCode.get(code);
-      if (!list.includes(i)) list.push(i);
-    }
-  }
-  posItemIndexMemo = { key, byCode };
-  return byCode;
-}
 /* Tra sản phẩm POS khớp 1 định danh sổ kho (mã chuẩn hoá + TÊN, ưu tiên kèm kho) */
 function findPosItem(code, name, warehouse) {
   return canonicalPosForLine(code, name, warehouse);
@@ -13297,12 +13231,6 @@ function buildPlanRows(mk, params) {
     kpiDT, kpiLN: Math.round(kpiDT * (Number(params.lnPct) || 0) / 100),
     kpiOrders: Number(params.gttbStd) > 0 ? Math.round(kpiDT / Number(params.gttbStd)) : 0
   }));
-}
-function workingDaysOf(ym) {
-  const [y, m] = String(ym || '').split('-').map(Number);
-  const nd = daysInMonthOf(ym); let n = 0;
-  for (let d = 1; d <= nd; d++) { const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); if (dow >= 1 && dow <= 6) n++; }
-  return n;
 }
 function elapsedWorkingDays(ym, tk) {
   const [y, m] = String(ym || '').split('-').map(Number);

@@ -10,8 +10,6 @@ function createBackend() {
   const modules = gateway.loadModules();
   const handlers = gateway.loadHandlers();
   return Object.freeze({ core, shared, integrations: { pos }, modules, handlers,
-    legacyEndpoints: gateway.legacyEndpointsByDept(handlers),
-    dispatchHandlers: gateway.dispatchHandlers,
-    routeOwner: pathname => gateway.routeOwner(pathname, modules) });
+    legacyEndpoints: gateway.legacyEndpointsByDept(handlers) });
 }
 module.exports = { createBackend };

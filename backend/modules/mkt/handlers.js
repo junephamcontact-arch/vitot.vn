@@ -2,16 +2,6 @@
 /* MKT Ads: handler Inbox/POS đọc + shared-state mkt* còn legacy/root;
    quyền khóa shared ở domain.js. Chỉ đo/đề xuất, không tự thao tác Ads. */
 const LEGACY_ENDPOINTS = Object.freeze(['/api/sale/overview']);
-const ROUTES = Object.freeze([
-  Object.freeze({ id: 'mkt.mktEmergencyApiSalePromosGetHandler', method: 'GET', path: '/api/sale/promos', phase: 'post-auth' }),
-  Object.freeze({ id: 'mkt.mktApiSalePromosGetHandler', method: 'GET', path: '/api/sale/promos', phase: 'post-auth' }),
-  Object.freeze({ id: 'mkt.mktApiSalePromosPhotoPostHandler', method: 'POST', path: '/api/sale/promos/photo', phase: 'post-auth' }),
-  Object.freeze({ id: 'mkt.mktApiSalePromosPostHandler', method: 'POST', path: '/api/sale/promos', phase: 'post-auth' }),
-  Object.freeze({ id: 'mkt.mktApiSalePromosUpdatePostHandler', method: 'POST', path: '/api/sale/promos/update', phase: 'post-auth' }),
-  Object.freeze({ id: 'mkt.mktApiSalePromosEndPostHandler', method: 'POST', path: '/api/sale/promos/end', phase: 'post-auth' }),
-  Object.freeze({ id: 'mkt.mktApiSalePromosDeletePostHandler', method: 'POST', path: '/api/sale/promos/delete', phase: 'post-auth' }),
-  Object.freeze({ id: 'mkt.mktAdsReportsHandler', method: 'POST', path: '/api/mkt/ads-reports', phase: 'post-auth' })
-]);
 /* Handler thật trích nguyên văn từ legacy api() 24/12/2026 (đợt tách
    toàn bộ handler 11 module): giữ nguyên nghiệp vụ/API/thứ tự gate,
    dependency tiêm từ legacy, không đổi database/giao diện. */
@@ -335,16 +325,4 @@ async function mktAdsReportsHandler(deps,ctx){
   }
 }
 
-function createHandlers(deps = {}) {
-  return Object.freeze([
-    Object.freeze({ ...ROUTES[0], handle: ctx => mktEmergencyApiSalePromosGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[1], handle: ctx => mktApiSalePromosGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[2], handle: ctx => mktApiSalePromosPhotoPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[3], handle: ctx => mktApiSalePromosPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[4], handle: ctx => mktApiSalePromosUpdatePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[5], handle: ctx => mktApiSalePromosEndPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[6], handle: ctx => mktApiSalePromosDeletePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[7], handle: ctx => mktAdsReportsHandler(deps, ctx) })
-  ]);
-}
-module.exports = { LEGACY_ENDPOINTS, ROUTES, createHandlers, mktEmergencyApiSalePromosGetHandler, mktApiSalePromosGetHandler, mktApiSalePromosPhotoPostHandler, mktApiSalePromosPostHandler, mktApiSalePromosUpdatePostHandler, mktApiSalePromosEndPostHandler, mktApiSalePromosDeletePostHandler, mktAdsReportsHandler };
+module.exports = { LEGACY_ENDPOINTS, mktEmergencyApiSalePromosGetHandler, mktApiSalePromosGetHandler, mktApiSalePromosPhotoPostHandler, mktApiSalePromosPostHandler, mktApiSalePromosUpdatePostHandler, mktApiSalePromosEndPostHandler, mktApiSalePromosDeletePostHandler, mktAdsReportsHandler };

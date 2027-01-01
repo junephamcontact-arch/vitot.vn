@@ -71,10 +71,15 @@ for(const [dept,d] of Object.entries(DEPTS)){
       file:fileOf[(dept==='giamdoc'?'admin':dept==='ketoan-th'?'ketoan':dept)+':'+screen]||fileOf[dept+':'+screen]||'(màn sinh lúc chạy từ component demo)'
     }))};
 }
-const out='\"use strict\";\n/* Danh mục màn độc lập sinh tự động từ DEPTS nguyên văn demo.\n'
- +'   Mỗi màn: route /<bộ-phận>/<màn>, file định nghĩa riêng, quyền = bộ phận đăng nhập.\n'
+/* Runtime chỉ đọc home + dataKeys (0394 fallback) và screens rỗng để
+   0485 lọc cây vận hành; metadata màn đầy đủ chỉ còn trong docs sinh
+   bên dưới, không gửi xuống máy nhân viên (dọn code 01/01/2027). */
+const runtimeRegistry={};
+for(const [dept,d] of Object.entries(registry))
+  runtimeRegistry[dept]={home:d.home,dataKeys:d.dataKeys,screens:[]};
+const out='"use strict";\n/* Registry runtime rút gọn sinh tự động từ DEPTS.\n'
  +'   Sinh lại: node tools/gen-screen-registry.mjs */\n'
- +'window.VITOT_SCREENS = '+JSON.stringify(registry,null,1)+';\n';
+ +'window.VITOT_SCREENS = '+JSON.stringify(runtimeRegistry)+';\n';
 fs.writeFileSync(path.join(root,'src/config/screen-registry.js'),out);
 const pkg=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
 let md='# CẤU TRÚC MÀN — ROUTE — QUYỀN (v'+pkg.version+')\n\n'

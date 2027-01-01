@@ -2,34 +2,6 @@
 /* Handler Sale trích từ legacy api() phase post-auth: chữ ký phiên bản +
    payload Sale. Handler ghi/Neon Sale còn legacy; Sale không kết nối POS. */
 const LEGACY_ENDPOINTS = Object.freeze(['/api/sale/overview', '/api/sale/schedule', '/api/att/mine']);
-const ROUTES = Object.freeze([
-Object.freeze({ id: 'sale.version', method: 'GET', path: '/api/sale/version', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.payload', method: 'GET', path: '/api/sale', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleScheduleCleanupGetHandler', method: 'GET', path: '/api/sale/schedule-cleanup', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleScheduleCleanupDeletePostHandler', method: 'POST', path: '/api/sale/schedule-cleanup/delete', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleKpiPlanGetHandler', method: 'GET', path: '/api/sale/kpi-plan', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleKpiPlanPostHandler', method: 'POST', path: '/api/sale/kpi-plan', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleScoresGetHandler', method: 'GET', path: '/api/sale/scores', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleOverviewGetHandler', method: 'GET', path: '/api/sale/overview', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleWorkhoursGetHandler', method: 'GET', path: '/api/sale/workhours', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleOldcustGetHandler', method: 'GET', path: '/api/sale/oldcust', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleOldcustPostHandler', method: 'POST', path: '/api/sale/oldcust', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleCapabilityGetHandler', method: 'GET', path: '/api/sale/capability', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleCapabilityReviewPostHandler', method: 'POST', path: '/api/sale/capability/review', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleScheduleLockPostHandler', method: 'POST', path: '/api/sale/schedule-lock', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleScheduleWindowPostHandler', method: 'POST', path: '/api/sale/schedule-window', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleReportPostHandler', method: 'POST', path: '/api/sale/report', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleReportEditPostHandler', method: 'POST', path: '/api/sale/report-edit', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleReportDeletePostHandler', method: 'POST', path: '/api/sale/report-delete', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleErrorPostHandler', method: 'POST', path: '/api/sale/error', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleErrorEditPostHandler', method: 'POST', path: '/api/sale/error-edit', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleSchedulePostHandler', method: 'POST', path: '/api/sale/schedule', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleOtPostHandler', method: 'POST', path: '/api/sale/ot', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleOtApprovePostHandler', method: 'POST', path: '/api/sale/ot/approve', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleProgramPostHandler', method: 'POST', path: '/api/sale/program', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleAttitudePostHandler', method: 'POST', path: '/api/sale/attitude', phase: 'post-auth' }),
-  Object.freeze({ id: 'sale.saleApiSaleCatalogPostHandler', method: 'POST', path: '/api/sale/catalog', phase: 'post-auth' })
-]);
 function saleGate(deps, ctx) {
   const u=ctx.user;
   if(u&&((deps.isAdmin&&deps.isAdmin(u))||(deps.isDirector&&deps.isDirector(u))||u.dept==='hcns'))return true;
@@ -791,34 +763,4 @@ async function saleApiSaleCatalogPostHandler(deps, ctx) {
     return send(res, 200, { ok: true });
   }
 
-function createHandlers(deps = {}) {
-  return Object.freeze([
-    Object.freeze({ ...ROUTES[0], handle: ctx => saleVersionHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[1], handle: ctx => salePayloadHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[2], handle: ctx => saleApiSaleScheduleCleanupGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[3], handle: ctx => saleApiSaleScheduleCleanupDeletePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[4], handle: ctx => saleApiSaleKpiPlanGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[5], handle: ctx => saleApiSaleKpiPlanPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[6], handle: ctx => saleApiSaleScoresGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[7], handle: ctx => saleApiSaleOverviewGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[8], handle: ctx => saleApiSaleWorkhoursGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[9], handle: ctx => saleApiSaleOldcustGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[10], handle: ctx => saleApiSaleOldcustPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[11], handle: ctx => saleApiSaleCapabilityGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[12], handle: ctx => saleApiSaleCapabilityReviewPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[13], handle: ctx => saleApiSaleScheduleLockPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[14], handle: ctx => saleApiSaleScheduleWindowPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[15], handle: ctx => saleApiSaleReportPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[16], handle: ctx => saleApiSaleReportEditPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[17], handle: ctx => saleApiSaleReportDeletePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[18], handle: ctx => saleApiSaleErrorPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[19], handle: ctx => saleApiSaleErrorEditPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[20], handle: ctx => saleApiSaleSchedulePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[21], handle: ctx => saleApiSaleOtPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[22], handle: ctx => saleApiSaleOtApprovePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[23], handle: ctx => saleApiSaleProgramPostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[24], handle: ctx => saleApiSaleAttitudePostHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[25], handle: ctx => saleApiSaleCatalogPostHandler(deps, ctx) })
-  ]);
-}
-module.exports = { LEGACY_ENDPOINTS, ROUTES, createHandlers, saleVersionHandler, salePayloadHandler, saleApiSaleScheduleCleanupGetHandler, saleApiSaleScheduleCleanupDeletePostHandler, saleApiSaleKpiPlanGetHandler, saleApiSaleKpiPlanPostHandler, saleApiSaleScoresGetHandler, saleApiSaleOverviewGetHandler, saleApiSaleWorkhoursGetHandler, saleApiSaleOldcustGetHandler, saleApiSaleOldcustPostHandler, saleApiSaleCapabilityGetHandler, saleApiSaleCapabilityReviewPostHandler, saleApiSaleScheduleLockPostHandler, saleApiSaleScheduleWindowPostHandler, saleApiSaleReportPostHandler, saleApiSaleReportEditPostHandler, saleApiSaleReportDeletePostHandler, saleApiSaleErrorPostHandler, saleApiSaleErrorEditPostHandler, saleApiSaleSchedulePostHandler, saleApiSaleOtPostHandler, saleApiSaleOtApprovePostHandler, saleApiSaleProgramPostHandler, saleApiSaleAttitudePostHandler, saleApiSaleCatalogPostHandler };
+module.exports = { LEGACY_ENDPOINTS, saleVersionHandler, salePayloadHandler, saleApiSaleScheduleCleanupGetHandler, saleApiSaleScheduleCleanupDeletePostHandler, saleApiSaleKpiPlanGetHandler, saleApiSaleKpiPlanPostHandler, saleApiSaleScoresGetHandler, saleApiSaleOverviewGetHandler, saleApiSaleWorkhoursGetHandler, saleApiSaleOldcustGetHandler, saleApiSaleOldcustPostHandler, saleApiSaleCapabilityGetHandler, saleApiSaleCapabilityReviewPostHandler, saleApiSaleScheduleLockPostHandler, saleApiSaleScheduleWindowPostHandler, saleApiSaleReportPostHandler, saleApiSaleReportEditPostHandler, saleApiSaleReportDeletePostHandler, saleApiSaleErrorPostHandler, saleApiSaleErrorEditPostHandler, saleApiSaleSchedulePostHandler, saleApiSaleOtPostHandler, saleApiSaleOtApprovePostHandler, saleApiSaleProgramPostHandler, saleApiSaleAttitudePostHandler, saleApiSaleCatalogPostHandler };

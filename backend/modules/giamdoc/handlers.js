@@ -3,10 +3,6 @@
    riêng. Chưa trích handler ghi nào; dispatch legacy giữ nguyên, Giám đốc
    không tự thành Admin. */
 const LEGACY_ENDPOINTS = Object.freeze(['/api/dashboard', '/api/staff']);
-const ROUTES = Object.freeze([
-  Object.freeze({ id: 'giamdoc.giamdocEmergencyApiDashboardGetHandler', method: 'GET', path: '/api/dashboard', phase: 'post-auth' }),
-  Object.freeze({ id: 'giamdoc.giamdocApiDashboardGetHandler', method: 'GET', path: '/api/dashboard', phase: 'post-auth' })
-]);
 /* Handler thật trích nguyên văn từ legacy api() 24/12/2026 (đợt tách
    toàn bộ handler 11 module): giữ nguyên nghiệp vụ/API/thứ tự gate,
    dependency tiêm từ legacy, không đổi database/giao diện. */
@@ -87,10 +83,4 @@ async function giamdocApiDashboardGetHandler(deps, ctx) {
     return send(res, 200, dashOut);
   }
 
-function createHandlers(deps = {}) {
-  return Object.freeze([
-    Object.freeze({ ...ROUTES[0], handle: ctx => giamdocEmergencyApiDashboardGetHandler(deps, ctx) }),
-    Object.freeze({ ...ROUTES[1], handle: ctx => giamdocApiDashboardGetHandler(deps, ctx) })
-  ]);
-}
-module.exports = { LEGACY_ENDPOINTS, ROUTES, createHandlers, giamdocEmergencyApiDashboardGetHandler, giamdocApiDashboardGetHandler };
+module.exports = { LEGACY_ENDPOINTS, giamdocEmergencyApiDashboardGetHandler, giamdocApiDashboardGetHandler };
