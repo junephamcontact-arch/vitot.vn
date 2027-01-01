@@ -154,14 +154,14 @@ const pushCss=fs.readFileSync(path.join(root,'src/styles/layout/0072-hop-hoi-bat
 for(const needle of ['.vt-push-prompt','.vt-push-modal','.vt-push-error','.vt-push-foot .btn']){
   if(!pushCss.includes(needle)){console.error('CSS hộp hỏi thông báo v29 thiếu',needle);errors++;}
 }
-// v6.010127.49: bỏ Báo cáo Sale khỏi Admin/Giám đốc; thanh tab
+// v6.010127.50: bỏ Báo cáo Sale khỏi Admin/Giám đốc; thanh tab
 // chính cố định, ngày/lọc lịch cạnh phải (June 01/01/2027).
 const tab491=fs.readFileSync(path.join(root,'src/app/data/0491-bo-bao-cao-sale-admin-tab-chinh-co-dinh.js'),'utf8');
-for(const needle of ['bao-cao-sale','tong-quan-sale','vt-fixed-tabbar','vt-tabbar-right','mkt483-bar','vt-df-wrap']){
+for(const needle of ['bao-cao-sale','tong-quan-sale','vt-fixed-tabbar','vt-fixed-tabbar-slot','mountBar','vt-tabbar-right','mkt483-bar','vt-df-wrap']){
   if(!tab491.includes(needle)){console.error('Lớp 0491 thiếu',needle);errors++;}
 }
 const tabCss=fs.readFileSync(path.join(root,'src/styles/layout/0105-tab-chinh-co-dinh-ngay-phai.css'),'utf8');
-for(const needle of ['position:sticky','top:0','.vt-fixed-tabbar','.vt-tabbar-right','margin-left:auto','order:99']){
+for(const needle of ['.vt-fixed-tabbar-slot','position:sticky','top:0','.vt-fixed-tabbar','.vt-tabbar-right','margin-left:auto','order:99']){
   if(!tabCss.includes(needle)){console.error('CSS tab cố định thiếu',needle);errors++;}
 }
 const df484=fs.readFileSync(path.join(root,'src/app/data/0484-chuan-loc-lich-toan-app.js'),'utf8');

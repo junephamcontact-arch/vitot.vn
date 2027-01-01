@@ -1,9 +1,25 @@
-/* v6.010127.49 (June 01/01/2027): thanh tab chính cố định
+/* v6.010127.50 (June 01/01/2027): thanh tab chính cố định
    theo mẫu Marketing — một thanh xanh nhạt tràn bề rộng,
-   tab trái, ngày/lọc lịch cạnh phải cùng hàng, dính dưới
-   topbar khi cuộn. Nút/tab/ô ngày cùng chuẩn 0098:
+   tab trái, ngày/lọc lịch cạnh phải cùng hàng. Thanh chính
+   nằm ở slot ngoài #content nên cố định thật dưới topbar,
+   render/chuyển tab/cuộn không đẩy xuống. Nút/tab/ô ngày cùng chuẩn 0098:
    PC chip 32px, Mobile 36px, bo 10px. */
-#content .vt-fixed-tabbar{
+/* Slot cố định thật: con trực tiếp của .main, ngay dưới topbar
+   và ngoài #content (vùng cuộn duy nhất). */
+.main>.vt-fixed-tabbar-slot{
+  flex:none;width:100%;box-sizing:border-box;
+  padding:12px 16px 0;position:relative;z-index:45;
+}
+.main>.vt-fixed-tabbar-slot>.vt-fixed-tabbar{
+  position:relative!important;top:auto!important;
+  margin:0!important;
+}
+body.vt-has-fixed-tabbar #content{padding-top:12px!important}
+@media(max-width:767px){
+  .main>.vt-fixed-tabbar-slot{padding:10px 12px 0}
+  body.vt-has-fixed-tabbar #content{padding-top:10px!important}
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar{
   position:sticky!important;top:0;z-index:45;
   display:flex!important;align-items:center;flex-wrap:wrap;
   gap:6px 10px;width:100%;box-sizing:border-box;
@@ -12,14 +28,14 @@
   border:1px solid #DCE7DE!important;border-radius:12px!important;
   box-shadow:0 2px 8px rgba(23,51,32,.06)!important;
 }
-#content .vt-fixed-tabbar .vt-fixed-tabs{
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-fixed-tabs{
   display:flex;align-items:center;gap:4px;flex:1 1 auto;
   min-width:0;overflow-x:auto;scrollbar-width:none;padding:0;
 }
-#content .vt-fixed-tabbar .vt-fixed-tabs::-webkit-scrollbar{
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-fixed-tabs::-webkit-scrollbar{
   display:none;
 }
-#content .vt-fixed-tabbar .vt-fixed-tab{
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-fixed-tab{
   box-sizing:border-box;flex:none;display:inline-flex;
   align-items:center;justify-content:center;gap:6px;
   min-height:var(--vt-chip-h)!important;height:auto;
@@ -29,44 +45,44 @@
   font-size:12.5px!important;font-weight:600!important;
   line-height:1.2;white-space:nowrap;cursor:pointer;
 }
-#content .vt-fixed-tabbar .vt-fixed-tab:hover{
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-fixed-tab:hover{
   background:rgba(255,255,255,.72)!important;
 }
-#content .vt-fixed-tabbar .vt-fixed-tab.on,
-#content .vt-fixed-tabbar .vt-fixed-tab[aria-selected="true"]{
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-fixed-tab.on,
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-fixed-tab[aria-selected="true"]{
   background:#fff!important;color:#1F6B2E!important;
   border-color:#CFE0D2!important;
   box-shadow:0 1px 2px rgba(23,51,32,.08)!important;
 }
 /* Ngày/lọc lịch: ô phải cố định cuối hàng tab. */
-#content .vt-fixed-tabbar .vt-tabbar-right{
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right{
   display:flex;align-items:center;flex-wrap:nowrap;gap:8px;
   margin-left:auto;flex:none;justify-content:flex-end;
 }
-#content .vt-fixed-tabbar .vt-tabbar-right .vt-df-wrap{
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right .vt-df-wrap{
   order:99;margin-left:0!important;
 }
-#content .vt-fixed-tabbar .vt-df-wrap{
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-df-wrap{
   margin-left:0!important;flex:none;
 }
-#content .vt-fixed-tabbar .vt-df-btn{
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-df-btn{
   height:var(--vt-chip-h)!important;
   min-height:var(--vt-chip-h)!important;
   border-radius:var(--vt-btn-radius)!important;
   font-size:12.5px!important;
 }
-#content .vt-fixed-tabbar .vt-tabbar-right label{
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right label{
   display:inline-flex;align-items:center;gap:8px;
   font-size:13px;font-weight:600;color:#33513B;white-space:nowrap;
 }
-#content .vt-fixed-tabbar .vt-tabbar-right input,
-#content .vt-fixed-tabbar .vt-tabbar-right select{
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right input,
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right select{
   box-sizing:border-box;height:var(--vt-chip-h)!important;
   min-height:var(--vt-chip-h)!important;
   border:1px solid #CFE0D2;border-radius:var(--vt-btn-radius)!important;
   padding:0 10px;font:inherit;font-size:13px;background:#fff;
 }
-#content .vt-fixed-tabbar .vt-tabbar-right .btn{
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right .btn{
   min-height:var(--vt-chip-h)!important;
   border-radius:var(--vt-btn-radius)!important;
 }
@@ -77,12 +93,12 @@
   display:flex!important;
 }
 @media(max-width:767px){
-  #content .vt-fixed-tabbar{top:0;padding:4px!important}
-  #content .vt-fixed-tabbar .vt-fixed-tabs{flex-wrap:nowrap}
-  #content .vt-fixed-tabbar .vt-tabbar-right{
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar{top:0;padding:4px!important}
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-fixed-tabs{flex-wrap:nowrap}
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right{
     flex:1 1 100%;flex-wrap:wrap;justify-content:flex-end;
   }
-  #content .vt-fixed-tabbar .vt-tabbar-right label{
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right label{
     flex-wrap:wrap;justify-content:flex-end;
   }
 }

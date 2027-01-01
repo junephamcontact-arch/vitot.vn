@@ -1,9 +1,11 @@
 "use strict";
-/* v6.010127.49 (June 01/01/2027):
+/* v6.010127.50 (June 01/01/2027):
    - Bỏ Báo cáo Sale khỏi Admin/Giám đốc (sidebar, hub, panel,
      deep-link). Sale tự báo cáo + luồng dữ liệu giữ nguyên.
-   - Thanh tab chính cố định (sticky dưới topbar) theo mẫu
+   - Thanh tab chính cố định thật dưới topbar theo mẫu
      Marketing: tab trái, ngày/lọc lịch cạnh phải cùng hàng.
+     Thanh được đưa ra khỏi #content (vùng cuộn) vào slot riêng
+     trong .main, nên render/chuyển tab/cuộn không đẩy xuống.
    Chỉ giao diện/điều hướng hiển thị, không đổi backend,
    dữ liệu, quyền hay luồng vận hành Ship/Vận đơn/Thu ngân. */
 (function(){
@@ -76,9 +78,52 @@
     });
     if(!slot.children.length)slot.remove();
   }
-  function normalize(){
+  function slotEl(create){
+    var content=document.getElementById("content");
+    var main=content&&content.parentElement;
+    if(!main)return null;
+    var slot=main.querySelector(":scope > .vt-fixed-tabbar-slot");
+    if(!slot&&create){
+      slot=document.createElement("div");
+      slot.className="vt-fixed-tabbar-slot";
+      main.insertBefore(slot,content);
+    }
+    return slot;
+  }
+  function clearSlot(){
+    var slot=slotEl(false);
+    if(slot)slot.remove();
+    document.body.classList.remove("vt-has-fixed-tabbar");
+  }
+  function mountBar(bar){
+    var slot=slotEl(true);
+    if(!slot)return;
+    if(slot.firstElementChild!==bar){
+      slot.replaceChildren(bar);
+    }
+    slot.dataset.vtTabKey=(typeof state!=="undefined"
+      ?String(state.dept||"")+":"+String(state.screen||""):"");
+    document.body.classList.add("vt-has-fixed-tabbar");
+  }
+  function decorate(bar){
+    bar.classList.add("vt-fixed-tabbar");
+    var list=tabListOf(bar);
+    if(list){
+      list.classList.add("vt-fixed-tabs");
+      list.querySelectorAll("button").forEach(function(tab){
+        tab.classList.add("vt-fixed-tab");
+        var on=tab.classList.contains("on")
+          ||tab.getAttribute("aria-selected")==="true";
+        tab.setAttribute("aria-selected",on?"true":"false");
+      });
+    }
+  }
+  function normalize(fromRender){
     var content=document.getElementById("content");
     if(!content)return;
+    if(!document.body.classList.contains("authed")){
+      clearSlot();return;
+    }
     if(adminLike()){
       document.querySelectorAll(
         '#sideNav [data-go="bao-cao-sale"],'
@@ -98,30 +143,38 @@
     }
     /* Không chạm luồng khóa Ship/Vận đơn/Thu ngân. */
     if(typeof state!=="undefined"
-      &&["ship","vandon","thungan"].indexOf(state.dept)>=0)
+      &&["ship","vandon","thungan"].indexOf(state.dept)>=0){
+      clearSlot();return;
+    }
+    var bars=Array.prototype.filter.call(
+      content.querySelectorAll(BAR_SEL),
+      function(bar){return !bar.closest(".modal");});
+    if(!bars.length){
+      /* Delta/lịch chèn muộn khi thanh đã ở slot: vẫn dời
+         ngày/lịch vào cạnh phải thanh cố định. Chỉ lượt render
+         màn mới không có thanh mới gỡ slot cũ. */
+      var slot=slotEl(false);
+      var mounted=slot&&slot.querySelector(".vt-fixed-tabbar");
+      var key=(typeof state!=="undefined"
+        ?String(state.dept||"")+":"+String(state.screen||""):"");
+      if(mounted&&(!fromRender||slot.dataset.vtTabKey===key))
+        moveDateControls(content,mounted);
+      else if(fromRender)clearSlot();
       return;
-    var bars=content.querySelectorAll(BAR_SEL);
-    bars.forEach(function(bar,index){
-      if(bar.closest(".modal"))return;
-      bar.classList.add("vt-fixed-tabbar");
-      var list=tabListOf(bar);
-      if(list){
-        list.classList.add("vt-fixed-tabs");
-        list.querySelectorAll("button").forEach(function(tab){
-          tab.classList.add("vt-fixed-tab");
-          var on=tab.classList.contains("on")
-            ||tab.getAttribute("aria-selected")==="true";
-          tab.setAttribute("aria-selected",on?"true":"false");
-        });
-      }
-      if(index===0)moveDateControls(content,bar);
-    });
+    }
+    bars.forEach(decorate);
+    moveDateControls(content,bars[0]);
+    /* Gốc lỗi June báo: sticky trong #content bị render lại/
+       scroll-anchor/cha ngắn đẩy xuống khi ấn chức năng.
+       Đưa thanh chính ra slot ngoài vùng cuộn, sát dưới topbar;
+       các thanh phụ còn lại giữ sticky trong nội dung. */
+    mountBar(bars[0]);
   }
   if(typeof renderScreen==="function"){
     var origRender=renderScreen;
     renderScreen=function(opts){
       var out=origRender(opts);
-      try{normalize();}catch(err){}
+      try{normalize(true);}catch(err){}
       return out;
     };
     window.renderScreen=renderScreen;
@@ -132,10 +185,13 @@
   function queue(){
     if(queued)return;
     queued=true;
-    requestAnimationFrame(function(){
-      queued=false;
-      try{normalize();}catch(err){}
-    });
+    /* Microtask: gắn thanh vào slot trước khung hình sơn kế
+       tiếp, không nháy một nhịp trong vùng cuộn. */
+    (window.queueMicrotask||function(fn){Promise.resolve().then(fn);})
+      (function(){
+        queued=false;
+        try{normalize(false);}catch(err){}
+      });
   }
   var contentEl=document.getElementById("content");
   if(contentEl&&window.MutationObserver){
@@ -145,5 +201,5 @@
       }
     }).observe(contentEl,{childList:true,subtree:true});
   }
-  try{normalize();}catch(err){}
+  try{normalize(true);}catch(err){}
 })();

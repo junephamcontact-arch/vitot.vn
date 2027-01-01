@@ -1,4 +1,4 @@
-# VITOT FOOD — App nội bộ v6.010127.49
+# VITOT FOOD — App nội bộ v6.010127.50
 
 App vận hành nội bộ Vitot Food, nhà chính duy nhất trên Render:
 `https://vitot.onrender.click` (`VITOT_HOME_ROLE=primary`).
@@ -10,9 +10,9 @@ App vận hành nội bộ Vitot Food, nhà chính duy nhất trên Render:
 > Giai đoạn 0 chỉ khảo sát, lập manifest/checkpoint và pilot tách module
 > ở local; **chưa deploy pilot lên Production**.
 
-## Hiện trạng thật (v6.010127.49)
+## Hiện trạng thật (v6.010127.50)
 
-- Bản đang chạy Production: **v6.010127.49** trên Render primary — bỏ Báo cáo Sale khỏi Admin/Giám đốc (Sale tự báo cáo giữ nguyên); thanh tab chính cố định dưới topbar theo mẫu Marketing, ngày/lọc lịch cạnh phải cùng hàng PC/Mobile; Key POS nhân viên thêm/sửa/xóa có xác nhận + nhật ký + kiểm tra key ngay sau lưu, bảng gọn STT/Mã NV/Nhân viên/Bộ phận/Trạng thái/Thao tác dùng mã NV thật; bỏ thanh tab thừa Kết nối/Dữ liệu/Tổng quan hệ thống/Luồng kín/Vấn đề/Cải tiến, lối vào giữ ở Cài đặt + Giám sát vận hành; tab chính segmented gọn/chuyên nghiệp; ô tìm kiếm cao bằng nút toàn app PC/Mobile; Kết nối & đồng bộ 5 nhóm Tổng quan/Neon & đường truyền/POS · Drive · Máy chủ/Key POS nhân viên/Cảnh báo & xử lí, nút chuẩn chung; Nhật ký thao tác bỏ hẳn thanh tìm kiếm và lọc bộ phận, chỉ giữ bảng gọn + phân trang; tiêu đề màn chỉ hiện một lần trên topbar PC/Mobile, không lặp ở đầu nội dung/panel/Cài đặt/băng đánh số; dọn code an toàn đợt 01/01/2027 (gỡ file trùng chết 0193, seed demo rút gọn, registry runtime rút gọn, registry backend chết 8 module ngoài vùng khóa + hàm chết ngoài Ship/Thu ngân/phiếu cân); bỏ Cây vận hành · Luồng kín khỏi mọi tài khoản nhân viên (Admin/Giám đốc giữ Giám sát vận hành); phiếu cân qua ngày tự hủy dòng chưa hoàn tất, chỉ hiển thị phiếu hôm nay, tab Hết hàng tách khỏi Chờ cân; đăng xuất/hết phiên xóa tiêu đề tab, cookie phiên/thiết bị và cache nhận diện người cũ trên máy dùng chung; dòng đã mua/xuất giữ nguyên, lịch sử Neon không xóa.
+- Bản đang chạy Production: **v6.010127.50** trên Render primary — bỏ Báo cáo Sale khỏi Admin/Giám đốc (Sale tự báo cáo giữ nguyên); thanh tab chính cố định thật dưới topbar ngoài vùng cuộn theo mẫu Marketing (render/chuyển tab/cuộn không đẩy xuống), ngày/lọc lịch cạnh phải cùng hàng PC/Mobile; Key POS nhân viên thêm/sửa/xóa có xác nhận + nhật ký + kiểm tra key ngay sau lưu, bảng gọn STT/Mã NV/Nhân viên/Bộ phận/Trạng thái/Thao tác dùng mã NV thật; bỏ thanh tab thừa Kết nối/Dữ liệu/Tổng quan hệ thống/Luồng kín/Vấn đề/Cải tiến, lối vào giữ ở Cài đặt + Giám sát vận hành; tab chính segmented gọn/chuyên nghiệp; ô tìm kiếm cao bằng nút toàn app PC/Mobile; Kết nối & đồng bộ 5 nhóm Tổng quan/Neon & đường truyền/POS · Drive · Máy chủ/Key POS nhân viên/Cảnh báo & xử lí, nút chuẩn chung; Nhật ký thao tác bỏ hẳn thanh tìm kiếm và lọc bộ phận, chỉ giữ bảng gọn + phân trang; tiêu đề màn chỉ hiện một lần trên topbar PC/Mobile, không lặp ở đầu nội dung/panel/Cài đặt/băng đánh số; dọn code an toàn đợt 01/01/2027 (gỡ file trùng chết 0193, seed demo rút gọn, registry runtime rút gọn, registry backend chết 8 module ngoài vùng khóa + hàm chết ngoài Ship/Thu ngân/phiếu cân); bỏ Cây vận hành · Luồng kín khỏi mọi tài khoản nhân viên (Admin/Giám đốc giữ Giám sát vận hành); phiếu cân qua ngày tự hủy dòng chưa hoàn tất, chỉ hiển thị phiếu hôm nay, tab Hết hàng tách khỏi Chờ cân; đăng xuất/hết phiên xóa tiêu đề tab, cookie phiên/thiết bị và cache nhận diện người cũ trên máy dùng chung; dòng đã mua/xuất giữ nguyên, lịch sử Neon không xóa.
 - Phiếu chế biến chỉ lấy phiếu xuất có mục đích **Sang chế biến** còn lượng dùng được; không lấy Xuất bán/Hủy hàng hỏng/Chuyển kho.
   Pilot Shopee/HCNS ở local **chưa push, chưa deploy**; checkpoint
   rollback của pilot là chính bản v120 này.
@@ -115,7 +115,7 @@ npm run check   # kiểm tra nguồn, registry 13 bộ phận, cú pháp server/
 npm start       # node server.js (PORT mặc định 3000)
 ```
 
-Kiểm tra sức khỏe: `GET /healthz` trả `version: v6.010127.49`,
+Kiểm tra sức khỏe: `GET /healthz` trả `version: v6.010127.50`,
 `homeRole: primary`, `writesEnabled`, `legacyReady`, `legacyBackground`;
 `GET /api/version` trả bản đang chạy. Render build
 `npm ci && npm run build`. Tên biến môi trường xem `.env.example`

@@ -118,6 +118,10 @@
     promoTab=tab;promoArg=arg==null?"":String(arg);
     promoSavePending=false;allowPromoRender=true;
     renderScreen({preserve:true});
+    /* Chuyển Danh sách/Tạo chương trình: nội dung về đầu,
+       thanh tab cố định ngoài vùng cuộn không chạy xuống. */
+    var content=document.getElementById("content");
+    if(content)content.scrollTop=0;
   }
   window.vitotPromoTab=function(){return promoTab;};
 
