@@ -25009,19 +25009,20 @@ async function api(req, res, url) {
         return send(res, 200, { ok: true, emergency: true, kc: rec.id, code });
       }
       if (p === '/api/weigh/line/weigh') {
-        if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới cân hàng.' });
-        const qty = Number(b.qty);
-        if (!code || !b.lineId || !(qty > 0)) return send(res, 400, { error: 'Thiếu phiếu/dòng hoặc số kg chưa hợp lệ.' });
+        if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới chụp ảnh cân.' });
+        if (!code || !b.lineId || !b.photoFileId || !b.photoUrl) return send(res, 400, { error: 'Thiếu phiếu/dòng hoặc ảnh cân chưa lưu.' });
         const rec = await emergencyRecord({ dept: 'kho', action: 'weigh-line', user, objectId: code,
-          payload: { code, lineId: String(b.lineId), qty, photoFileId: String(b.photoFileId || ''), photoUrl: String(b.photoUrl || ''), photoPending: !!b.photoPending, clientOpId: b.clientOpId || '' } });
-        return send(res, 200, { ok: true, emergency: true, kc: rec.id, code, lineId: String(b.lineId), qty });
+          payload: { code, lineId: String(b.lineId), photoOnly: true, photoFileId: String(b.photoFileId || ''), photoUrl: String(b.photoUrl || ''), clientOpId: b.clientOpId || '' } });
+        return send(res, 200, { ok: true, emergency: true, kc: rec.id, code, lineId: String(b.lineId), status: 'weighed' });
       }
       if (p === '/api/weigh/line/confirm') {
         if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale chủ phiếu mới bấm Mua hàng được.' });
-        const posOrderId = String(b.posOrderId || '').trim().toUpperCase();
-        if (!/^[A-Z0-9][A-Z0-9._-]{3,31}$/.test(posOrderId)) return send(res, 400, { error: 'Nhập mã đơn POS hợp lệ (4–32 ký tự chữ/số) rồi mới xuất kho.' });
+        const posOrderId = String(b.posOrderId || '').trim();
+        const qty = Number(String(b.qty == null ? b.kg : b.qty).replace(',', '.'));
+        if (!/^\d{6}$/.test(posOrderId) || !(qty > 0) || qty > 500) return send(res, 400, { error: 'Nhập mã đơn POS đúng 6 số và số kg trên ảnh rồi mới xuất kho.' });
+        if (qty > 10 && b.largeKgConfirmed !== true) return send(res, 400, { error: 'Số cân lớn hơn 10 kg — kiểm tra lại, bấm Xác nhận mua lần nữa nếu đúng.', code: 'LARGE_KG_CONFIRM' });
         const rec = await emergencyRecord({ dept: 'sale', action: 'weigh-confirm', user, objectId: code,
-          payload: { code, lineId: String(b.lineId || ''), posOrderId, clientOpId: b.clientOpId || '' } });
+          payload: { code, lineId: String(b.lineId || ''), posOrderId, qty, clientOpId: b.clientOpId || '' } });
         return send(res, 200, { ok: true, emergency: true, kc: rec.id, code });
       }
       if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới hủy/xóa phiếu cân lúc chạy tạm.' });

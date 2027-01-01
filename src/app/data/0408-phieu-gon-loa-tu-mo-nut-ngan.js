@@ -239,7 +239,7 @@
         if(l.hetReason&&l.st==="het")meta.push(l.hetReason);
         if(l.cancelReason)meta.push("Lý do hủy: "+l.cancelReason
           +(l.cancelledBy?" · "+l.cancelledBy:""));
-        if(l.recall)meta.push("Gọi lại cân "+l.recall+"/2 lần");
+        if(l.recall)meta.push("Cân lại "+l.recall+"/2 lần");
         return '<div class="weigh-tline st-'+esc(l.st)+'">'
           +'<div class="weigh-tline-top"><b>'+esc(l.prod)+'</b>'
           +(l.kg?'<span class="weigh-tline-kg">'+esc(l.kg)

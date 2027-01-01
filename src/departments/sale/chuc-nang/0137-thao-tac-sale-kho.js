@@ -674,12 +674,12 @@ function handleActSaleKho(kind,arg,label,el){
     var pend=t.lines.filter(function(l){return l.st==="cho";})[0];
     if(!pend){ toast("err","Phiếu này không còn dòng chờ cân để báo hết hàng"); return true; }
     var body2=fieldHTML(["reason","Lý do hết hàng (cần nhập)","textarea","","Ví dụ: tôm sú đã hết dưới kho",1]);
-    openModal("Báo hết hàng · "+pend.prod,"Sale "+t.sale+" nhận thông báo ngay để đặt hàng hoặc gọi lại cân",body2,"Báo hết hàng",function(){
+    openModal("Báo hết hàng · "+pend.prod,"Sale "+t.sale+" nhận thông báo ngay để đặt hàng hoặc Cân lại",body2,"Báo hết hàng",function(){
       var v=readForm([["reason","Lý do","textarea","","",1]]);
       if(!v){ toast("err","Chưa nhập lý do hết hàng"); return; }
       pend.st="het"; pend.khoBy=MY_KHO; pend.hetReason=v.reason;
       updateWeighStatus(t); closeModal();
-      pushNotif("sale","he-thong",MY_KHO+" báo hết hàng "+pend.prod+" phiếu "+t.id,"Phiếu của "+t.sale+" · lý do: "+v.reason+" · đặt hàng hoặc gọi lại cân");
+      pushNotif("sale","he-thong",MY_KHO+" báo hết hàng "+pend.prod+" phiếu "+t.id,"Phiếu của "+t.sale+" · lý do: "+v.reason+" · đặt hàng hoặc Cân lại");
       pushActivity(MY_KHO,"Báo hết hàng phiếu "+t.id,pend.prod+" · Sale "+t.sale+" tạo phiếu · lý do: "+v.reason);
       toast("ok",MY_KHO+" đã báo hết hàng "+pend.prod+" cho Sale "+t.sale);
       renderScreen();
@@ -699,13 +699,13 @@ function handleActSaleKho(kind,arg,label,el){
     var rp=String(arg).split("|"), t3=weighTicket(rp[0]), l3=t3?t3.lines[Number(rp[1])]:null;
     if(!t3||!l3) return true;
     if(kind==="weigh-recall"){
-      if(l3.st==="da-lay"){ toast("err","Dòng đã xác nhận lấy và trừ kho, cần hoàn kho trước khi gọi lại cân"); return true; }
-      if(l3.recall>=2){ toast("err","Phiếu này đã gọi lại cân đủ 2 lần"); return true; }
+      if(l3.st==="da-lay"){ toast("err","Dòng đã xác nhận lấy và trừ kho, cần hoàn kho trước khi Cân lại"); return true; }
+      if(l3.recall>=2){ toast("err","Phiếu này đã Cân lại đủ 2 lần"); return true; }
       l3.recall++; l3.st="cho"; l3.kg=""; l3.khoBy=""; l3.photo="";
       updateWeighStatus(t3);
-      pushNotif("kho","he-thong",MY_SALE+" gọi lại cân "+l3.prod+" phiếu "+t3.id,"Lần "+l3.recall+"/2 · phiếu quay lại chờ cân, loa Kho báo lại");
-      pushActivity(MY_SALE,"Gọi lại cân phiếu "+t3.id,l3.prod+" · lần "+l3.recall+"/2");
-      toast("ok",MY_SALE+" đã gọi lại cân "+l3.prod+" lần "+l3.recall+"/2");
+      pushNotif("kho","he-thong",MY_SALE+" Cân lại "+l3.prod+" phiếu "+t3.id,"Lần "+l3.recall+"/2 · phiếu quay lại chờ cân, loa Kho báo lại");
+      pushActivity(MY_SALE,"Cân lại phiếu "+t3.id,l3.prod+" · lần "+l3.recall+"/2");
+      toast("ok",MY_SALE+" đã Cân lại "+l3.prod+" lần "+l3.recall+"/2");
     }else{
       l3.st="da-dat"; l3.orderedBy=MY_SALE;
       updateWeighStatus(t3);

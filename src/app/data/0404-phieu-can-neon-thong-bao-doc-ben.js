@@ -442,7 +442,7 @@
         return {lineId:l.id,prod:l.productName||"",
           code:l.productCode||"",sampleCode:l.sampleCode||"",
           warehouse:l.warehouse||"",note:l.saleNote||"",
-          st:((String(l.status||"").toLowerCase()==="weighed"&&Number(l.qty)>0)||(String(l.status||"").toLowerCase()==="waiting"&&Number((String(l.backupPhotoCode||"").match(/\d+(?:[.,]\d+)?/)||["0"])[0].replace(",","."))>0&&(l.backupPhotoFileId||l.backupPhotoUrl)))?"cho-xac-nhan":lineSt(l.status),rawStatus:l.status,
+          st:(String(l.status||"").toLowerCase()==="weighed"||(String(l.status||"").toLowerCase()==="waiting"&&(l.backupPhotoFileId||l.backupPhotoUrl||l.photoFileId||l.photoUrl)))?"cho-xac-nhan":lineSt(l.status),rawStatus:l.status,
           kg:(Number(l.qty)>0?String(l.qty):((String(l.backupPhotoCode||"").match(/\d+(?:[.,]\d+)?/)||[""])[0])).replace(".",","),
           khoBy:l.weighedBy||"",weighedAt:l.weighedAt||"",weighedMs:l.weighedMs||0,
           photo:l.photoFileId?"/api/legacy/weigh/photo-file?size=full&fileId="
@@ -512,10 +512,10 @@
           var hasPhoto=!!(l.photoFileId||l.photoUrl||l.photo);
           if(l.rawStatus==="weighed"&&hasPhoto
               &&!(prev.status==="weighed"&&prev.photo)){
-            toast("ok","Đã cân "+l.prod+" · "+l.kg
-              +" kg · Kho đã gửi ảnh phiếu "+t.id);
-            speak("Đã cân "+l.prod+" "+l.kg
-              +" ki lô gam. Kho đã gửi ảnh phiếu "+t.id);
+            toast("ok","Kho đã chụp ảnh "+l.prod
+              +" · phiếu "+t.id+" · xem ảnh rồi Xác nhận mua điền mã POS + kg");
+            speak("Kho đã chụp ảnh "+l.prod
+              +". Xem ảnh rồi xác nhận mua phiếu "+t.id);
             loadNotifs();
           }else if((prev.status==="waiting"||prev.status==="pending")
               &&l.rawStatus==="out"){
@@ -764,6 +764,8 @@
     var origHook=formSaveHook;
     formSaveHook=function(name,arg,v,photoState){
       if(name==="weigh-do"&&arg){
+        toast("err","Luồng cân mới: Kho chỉ chụp ảnh cân, Sale nhập kg khi Xác nhận mua — tải lại app");
+        return "stop";
         var t=(state.weighTickets||[]).filter(function(x){
           return x.id===arg;})[0];
         if(!t||!t.requestId)return origHook(name,arg,v,photoState);

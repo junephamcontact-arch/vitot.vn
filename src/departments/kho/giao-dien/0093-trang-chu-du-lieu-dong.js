@@ -9,7 +9,7 @@ DYNAMIC["kho:trang-chu"]=function(){
           ["in","Phiếu nhập hôm nay",state.stockIn.length+" <small>phiếu</small>","Đều kèm ảnh chụp","","",""]],
     attention:[["Tôm sú hết hàng","Bùi Thúy Hằng báo tồn thực tế 0 kg · cần đề xuất nhập","de-xuat-nhap","Đề xuất nhập"],
                ["Cua thịt Y8 lệch tồn −0,5 kg","Bùi Thúy Hằng kiểm: tồn sổ 42 kg, thực tế 41,5 kg · chờ giải trình","kiem-kho","Giải trình"],
-               [wait+" phiếu cân đang chờ Kho cân","Phiếu chờ lâu nhất ở đầu · cân xong Sale nghe báo và xác nhận lấy theo dòng","phieu-can","Cân ngay"]],
+               [wait+" phiếu cân đang chờ Kho cân","Phiếu chờ lâu nhất ở đầu · cân xong Sale nghe báo và xác nhận lấy theo dòng","phieu-can","Chụp ảnh cân"]],
     panels:[["box","Tồn kho hôm nay","tra-cuu-ton",[["Cua thịt Y8 không dây","41,5 kg · lệch −0,5 kg"],["Bào ngư sống","140 con · khớp tồn"],["Tôm sú","0 kg · hết hàng"]]],
             ["list","Phiếu Kho","lich-su",[["Nhập hàng",state.stockIn.length+" phiếu · đều có ảnh chụp"],["Xuất hàng",state.stockOut.length+" phiếu · đều có ảnh chụp"],["Kiểm kho",state.khoChecks.length+" phiếu · lệch 1 mặt hàng"],["Chế biến",state.khoProcess.length+" phiếu · Đoàn Thị Lành"]]]]
   };

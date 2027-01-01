@@ -2241,61 +2241,48 @@ async function khoApiWeighScanLogGetHandler(deps, ctx) {
   }
 
 async function khoApiWeighLineWeighPostHandler(deps, ctx) {
-  const { req, res, url, user, method, path: p } = ctx;
-  const { WEIGH_STATUS_LABEL, audit, dbConfigured, dbEnsureWeighSchema, dbQuery, https, isAdmin, needAct, nowText, readBody, round3, send, weighActualDiffText, weighCfg, weighEvent, weighNotify, weighRequestedText } = deps;
-
+  const { req, res, user } = ctx;
+  const { WEIGH_STATUS_LABEL, audit, dbConfigured, dbEnsureWeighSchema, dbQuery, isAdmin, needAct, nowText, readBody, send, weighEvent, weighNotify, weighRequestedText } = deps;
+    /* v6.010127.74 June 22:41 01/01/2027: luồng cân mới — Kho chỉ
+       chụp ảnh cân/Báo hết hàng, KHÔNG quét/nhập kg. Ảnh lưu xong
+       dòng sang Chờ xác nhận (weighed, qty NULL); Sale xem ảnh,
+       bấm Xác nhận mua mới điền mã POS 6 số + số kg. */
     if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới cân hàng.' });
+    if (user.dept !== 'kho' && !isAdmin(user)) return send(res, 403, { error: 'Chỉ Kho mới chụp ảnh cân.' });
     if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
     const b = await readBody(req);
-    let qty = Number(String(b.qty == null ? '' : b.qty).replace(',', '.'));
-    const machineQtyRaw = (b.machineQty == null || b.machineQty === '') ? null
-      : Number(String(b.machineQty).replace(',', '.'));
-    /* v86: client cũ biến kg thập phân 1.555 thành 1555 khi đọc
-       form. Số máy quét hợp lệ là chuẩn, tự chữa đúng trường hợp
-       qty gấp đúng 1000 lần số máy quét, không nới giới hạn khác. */
-    if (Number.isFinite(qty) && Number.isFinite(machineQtyRaw)
-        && machineQtyRaw > 0 && machineQtyRaw <= 30
-        && Math.abs(qty / 1000 - machineQtyRaw) <= 0.0005)
-      qty = machineQtyRaw;
-    if (!Number.isFinite(qty) || qty <= 0 || qty > 500) return send(res, 400, { error: 'Số lượng cân (kg) chưa đúng — kiểm tra lại số trên cân.' });
+    if ((b.qty != null && b.qty !== '') || (b.machineQty != null && b.machineQty !== '') || b.machineSource)
+      return send(res, 400, { error: 'Luồng cân mới: Kho chỉ chụp ảnh, Sale nhập số kg khi xác nhận mua — tải lại app rồi chụp ảnh cân.' });
     const photoFileId = String(b.photoFileId || '').trim();
     const photoUrl = String(b.photoUrl || '').trim();
-    const photoPending = !!b.photoPending && !photoFileId;
-    if (!photoPending && (!photoFileId || !/^https:\/\/(drive|docs)\.google\.com\//.test(photoUrl))) return send(res, 400, { error: 'Cần chụp ảnh cân rõ sản phẩm và số cân trước khi bấm Đã cân.' });
+    if (!photoFileId || !/^https:\/\/(drive|docs)\.google\.com\//.test(photoUrl))
+      return send(res, 400, { error: 'Cần chụp ảnh cân rõ sản phẩm và mặt cân/số kg trước khi lưu.' });
     await dbEnsureWeighSchema();
     const l = (await dbQuery('SELECT l.*, r.code AS req_code, r.sale_name, r.ack_by, r.deleted_ms, r.cancelled_ms FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE l.id=$1', [Number(b.lineId) || 0])).rows[0];
     if (!l) return send(res, 404, { error: 'Không tìm thấy dòng cân.' });
     if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
     if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
-    if (l.status !== 'waiting') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — không cân lại tại đây.` });
-    const cfg = weighCfg();
+    if (l.status === 'weighed' && String(l.photo_file_id || '') === photoFileId)
+      return send(res, 200, { ok: true, duplicate: true, status: 'weighed' });
+    if (l.status !== 'waiting') return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — không chụp lại tại đây.` });
     const now = Date.now();
-    const machineQty = machineQtyRaw;
-    const machineConf = (b.machineConf == null || b.machineConf === '') ? null : Number(b.machineConf);
-    const machineSource = ['opencv', 'gemini'].includes(String(b.machineSource || '')) ? String(b.machineSource) : '';
-    /* v77 June chốt không nhập tay: chỉ lưu đúng số máy quét. */
-    if (!Number.isFinite(machineQty) || !machineSource || !(machineConf >= 0.5) || Math.abs(qty - machineQty) > 0.0005)
-      return send(res, 400, { error: 'Chưa quét được số cân — chụp thẳng màn hình cân gần hơn rồi chụp lại, không nhập tay.' });
-    const weighUpd = await dbQuery(
+    const upd = await dbQuery(
       `UPDATE weigh_lines SET status='weighed', weighed_by=$2, weighed_by_id=$3, weighed_at_text=$4, weighed_ms=$5,
-         qty=$6, machine_qty=$7, machine_conf=$8, machine_source=$12, photo_file_id=$9, photo_url=$10, hold_until_ms=$11, remind_sent=false
+         qty=NULL, machine_qty=NULL, machine_conf=NULL, machine_source='', photo_file_id=$6, photo_url=$7,
+         backup_photo_file_id='', backup_photo_url='', backup_photo_code='', hold_until_ms=0, remind_sent=false
        WHERE id=$1 AND status='waiting' RETURNING id`,
-      [l.id, user.name, user.id, nowText(), now, round3(qty),
-       Number.isFinite(machineQty) ? round3(machineQty) : null,
-       Number.isFinite(machineConf) ? machineConf : null,
-       photoFileId, photoUrl, 0, machineSource]); /* hold_until=0: không hết hạn tự nhả */
-    if (!weighUpd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
+      [l.id, user.name, user.id, nowText(), now, photoFileId, photoUrl]);
+    if (!upd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
     if (!l.ack_by) {
       await dbQuery('UPDATE weigh_requests SET ack_by=$2, ack_by_id=$3, ack_at_text=$4, ack_ms=$5 WHERE id=$1 AND ack_by=\'\'',
         [l.request_id, user.name, user.id, nowText(), now]);
       await weighEvent(l.req_code, 0, 'Kho xác nhận nhận việc', user, `${l.product_name} (${weighRequestedText(l)})`);
     }
-    await weighEvent(l.req_code, l.id, 'Kho đã cân', user,
-      `${l.product_name} · ${weighActualDiffText(l, qty)}${Number.isFinite(machineQty) ? ` · máy đọc ${round3(machineQty)} kg (${machineSource || 'máy'})` : ''}`);
-    audit(req, user, 'Cân hàng — đã cân', `${l.req_code} · ${l.product_name} · ${weighActualDiffText(l, qty)}`);
-    await weighNotify([l.sale_name], `Cân hàng: ${l.product_name} đã cân — ${weighActualDiffText(l, qty)} (phiếu ${l.req_code}, Kho ${user.name}). Hàng đang giữ chờ bạn bấm Mua hàng/Hủy mua. ${photoPending ? 'Ảnh đang lưu.' : 'Ảnh đã lưu.'}`);
-    return send(res, 200, { ok: true, photoPending, holdUntilMs: 0, holdMinutes: 0, heldQty: round3(qty) });
+    await weighEvent(l.req_code, l.id, 'Kho đã chụp ảnh cân', user,
+      `${l.product_name} · chờ Sale xem ảnh, xác nhận mua điền mã POS 6 số + số kg`);
+    audit(req, user, 'Cân hàng — Kho chụp ảnh', `${l.req_code} · ${l.product_name} · chờ Sale xác nhận`);
+    await weighNotify([l.sale_name], `Cân hàng: Kho đã chụp ảnh ${l.product_name} (phiếu ${l.req_code}, Kho ${user.name}). Xem ảnh rồi bấm Xác nhận mua, điền mã đơn POS 6 số và số kg nhé.`);
+    return send(res, 200, { ok: true, status: 'weighed', photoOnly: true });
   }
 
 async function khoApiWeighLinePhotoPostHandler(deps, ctx) {
@@ -2339,8 +2326,8 @@ async function khoApiWeighLineBackupPhotoPostHandler(deps, ctx) {
     const photoUrl = String(b.photoUrl || '').trim();
     /* v55: mã cân do người chụp điền tay, máy chủ không tự sinh. */
     const manualCode = String(b.manualCode || b.backupCode || '').trim().replace(/\s+/g, ' ').slice(0, 64);
-    if (!manualCode || !/[\p{L}\p{N}]/u.test(manualCode))
-      return send(res, 400, { error: 'Chưa điền mã cân bằng tay.' });
+    /* v74: ảnh cân không còn mã cân điền tay; client cũ gửi mã
+       vẫn nhận ảnh nhưng không lấy mã làm kg. */
     if (!photoFileId || !/^https:\/\/(drive|docs)\.google\.com\//.test(photoUrl))
       return send(res, 400, { error: 'Ảnh dự phòng chưa lưu xong trên Drive.' });
     await dbEnsureWeighSchema();
@@ -2357,11 +2344,17 @@ async function khoApiWeighLineBackupPhotoPostHandler(deps, ctx) {
     if (String(l.backup_photo_file_id || '') === photoFileId)
       return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl, duplicate: true, backupPhotoCode: l.backup_photo_code || manualCode, backupPhotoBy: l.backup_photo_by || '', backupPhotoAt: l.backup_photo_at_text || '' });
     const atText = nowText();
-    await dbQuery('UPDATE weigh_lines SET backup_photo_file_id=$2, backup_photo_url=$3, backup_photo_by=$4, backup_photo_at_text=$5, backup_photo_ms=$6, backup_photo_code=$7 WHERE id=$1',
-      [l.id, photoFileId, photoUrl, user.name, atText, Date.now(), manualCode]);
-    await weighEvent(l.req_code, l.id, 'Ảnh dự phòng phiếu cân', user, `${l.product_name} · mã cân ${manualCode}`);
-    audit(req, user, 'Cân hàng — ảnh dự phòng', `${l.req_code} · ${l.product_name} · mã cân ${manualCode} · không quét kg`);
-    return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl, backupPhotoCode: manualCode, backupPhotoBy: user.name, backupPhotoAt: atText, status: l.status, qty: l.qty == null ? null : Number(l.qty) });
+    const nextStatus = l.status === 'waiting' ? 'weighed' : l.status;
+    await dbQuery(`UPDATE weigh_lines SET backup_photo_file_id=$2, backup_photo_url=$3, backup_photo_by=$4, backup_photo_at_text=$5, backup_photo_ms=$6, backup_photo_code=$7,
+        status=$8, weighed_by=CASE WHEN status='waiting' THEN $4 ELSE weighed_by END,
+        weighed_by_id=CASE WHEN status='waiting' THEN $9 ELSE weighed_by_id END,
+        weighed_at_text=CASE WHEN status='waiting' THEN $5 ELSE weighed_at_text END,
+        weighed_ms=CASE WHEN status='waiting' THEN $6 ELSE weighed_ms END,
+        qty=CASE WHEN status='waiting' THEN NULL ELSE qty END WHERE id=$1`,
+      [l.id, photoFileId, photoUrl, user.name, atText, Date.now(), manualCode, nextStatus, user.id]);
+    await weighEvent(l.req_code, l.id, 'Kho đã chụp ảnh cân', user, `${l.product_name} · chờ Sale xem ảnh xác nhận mua`);
+    audit(req, user, 'Cân hàng — Kho chụp ảnh', `${l.req_code} · ${l.product_name} · không quét kg`);
+    return send(res, 200, { ok: true, lineId: l.id, photoFileId, photoUrl, backupPhotoCode: manualCode, backupPhotoBy: user.name, backupPhotoAt: atText, status: nextStatus, qty: nextStatus === 'weighed' && l.status === 'waiting' ? null : (l.qty == null ? null : Number(l.qty)) });
   }
 
 async function khoApiWeighLineBackupCodeDeletePostHandler(deps, ctx) {
@@ -2472,8 +2465,8 @@ async function khoApiWeighPosPostHandler(deps, ctx) {
     if (Number(r.deleted_ms) && p !== '/api/weigh/delete') return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
     if (Number(r.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
     if (String(r.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale tạo phiếu mới thao tác được trên phiếu của mình.' });
-    const posId = String(b.posOrderId || '').trim().toUpperCase();
-    if (!/^[A-Z0-9][A-Z0-9._-]{3,31}$/.test(posId)) return send(res, 400, { error: 'Nhập mã đơn POS hợp lệ (4–32 ký tự chữ/số) rồi mới xuất kho.' });
+    const posId = String(b.posOrderId || '').trim();
+    if (!/^\d{6}$/.test(posId)) return send(res, 400, { error: 'Nhập mã đơn POS đúng 6 số rồi mới xuất kho.' });
     /* June 30/12/2026: khách có thể lấy thêm đồ nên cùng mã đơn
        POS được dùng ở phiếu cân khác; không chặn trùng giữa các
        phiếu. Chống xuất trùng vẫn giữ ở từng dòng đã ordered. */
@@ -2504,21 +2497,30 @@ async function khoApiWeighLineConfirmPostHandler(deps, ctx) {
     /* June chốt 28/12/2026: Sale xác nhận mua phải ghi mã đơn POS
        mới cho xuất/trừ kho. Đã đặt hàng (backordered) chưa mua thật
        nên không qua đường này. */
-    const posOrderId = String(b.posOrderId || l.pos_order_id || '').trim().toUpperCase();
-    if (!/^[A-Z0-9][A-Z0-9._-]{3,31}$/.test(posOrderId)) {
-      return send(res, 400, { error: 'Nhập mã đơn POS hợp lệ (4–32 ký tự chữ/số) rồi mới xuất kho.' });
+    /* v74 June: Sale xem ảnh, bấm Xác nhận mua điền mã POS đúng
+       6 số + số kg mới chuyển Đã mua/xuất kho. */
+    const posOrderId = String(b.posOrderId || '').trim();
+    if (!/^\d{6}$/.test(posOrderId)) {
+      return send(res, 400, { error: 'Nhập mã đơn POS đúng 6 số rồi mới xuất kho.' });
+    }
+    const kgRaw = String(b.qty == null ? (b.kg == null ? '' : b.kg) : b.qty).trim().replace(',', '.');
+    const saleKg = Number(kgRaw);
+    if (!kgRaw || !Number.isFinite(saleKg) || saleKg <= 0 || saleKg > 500 || !/^\d+(\.\d{1,3})?$/.test(kgRaw)) {
+      return send(res, 400, { error: 'Nhập số cân (kg) đúng trên ảnh, tối đa 3 số thập phân, rồi mới xuất kho.' });
+    }
+    if (saleKg > 10 && b.largeKgConfirmed !== true) {
+      return send(res, 400, { error: `Số cân ${saleKg} kg lớn hơn 10 kg — kiểm tra lại ảnh, nếu đúng bấm Xác nhận mua lần nữa.`, code: 'LARGE_KG_CONFIRM' });
     }
     /* Chống trùng: đã Mua rồi thì trả lại phiếu xuất cũ, không trừ lần hai;
        gửi mã khác mã đã xuất thì chặn rõ. */
     if (l.status === 'ordered' && l.deduct_slip_code) {
-      if (String(l.pos_order_id || '').trim().toUpperCase() !== posOrderId) {
-        return send(res, 409, { error: `Dòng này đã xuất kho theo mã đơn POS ${l.pos_order_id || '—'} (phiếu ${l.deduct_slip_code}) — không đổi mã/xuất trùng.` });
+      if (String(l.pos_order_id || '').trim() !== posOrderId || Math.abs((Number(l.qty) || 0) - saleKg) > 0.0005) {
+        return send(res, 409, { error: `Dòng này đã xuất kho theo mã đơn POS ${l.pos_order_id || '—'} · ${Number(l.qty) || 0} kg (phiếu ${l.deduct_slip_code}) — không đổi mã/số kg/xuất trùng.` });
       }
-      return send(res, 200, { ok: true, duplicate: true, deductSlipCode: String(l.deduct_slip_code), status: 'ordered', weighCode: l.req_code, posOrderId });
+      return send(res, 200, { ok: true, duplicate: true, deductSlipCode: String(l.deduct_slip_code), status: 'ordered', weighCode: l.req_code, posOrderId, qty: saleKg });
     }
-    const backupKg = Number((String(l.backup_photo_code || '').match(/\d+(?:[.,]\d+)?/) || ['0'])[0].replace(',', '.')) || 0;
-    const backupReady = l.status === 'waiting' && backupKg > 0 && (l.backup_photo_file_id || l.backup_photo_url);
-    if (backupReady && !(Number(l.qty) > 0)) l.qty = backupKg;
+    const backupReady = l.status === 'waiting' && (l.backup_photo_file_id || l.backup_photo_url || l.photo_file_id || l.photo_url);
+    l.qty = Math.round(saleKg * 1000) / 1000; /* kg chính thức do Sale nhập từ ảnh */
     if (l.status !== 'weighed' && !backupReady) return send(res, 400, { error: `Dòng này đang ở trạng thái ${WEIGH_STATUS_LABEL[l.status] || l.status} — chỉ xác nhận được dòng Chờ xác nhận.` });
     /* June 30/12/2026: cùng mã đơn POS được dùng ở phiếu cân khác
        khi khách lấy thêm đồ. Mỗi dòng vẫn chỉ xuất một lần nhờ
@@ -2543,7 +2545,9 @@ async function khoApiWeighLineConfirmPostHandler(deps, ctx) {
     if (slipCodeTaken(slip)) slip = slipCodeNextFree(slip);
     const note = `Phiếu cân ${l.req_code} · Dòng ${l.id} · Mã đơn POS ${posOrderId} · ${weighActualDiffText(l)}`;
     const photoCell = l.photo_file_id && /^https:\/\/(drive|docs)\.google\.com\//.test(String(l.photo_url || ''))
-      ? `${l.photo_file_id}|${l.photo_url}` : '';
+      ? `${l.photo_file_id}|${l.photo_url}`
+      : (l.backup_photo_file_id && /^https:\/\/(drive|docs)\.google\.com\//.test(String(l.backup_photo_url || ''))
+        ? `${l.backup_photo_file_id}|${l.backup_photo_url}` : '');
     /* Chốt dòng TRƯỚC khi tạo phiếu xuất: hai lượt bấm cùng lúc chỉ
        một lượt qua được, không trừ kho hai lần; tạo phiếu lỗi thì
        trả dòng về Đã cân. */
@@ -2559,13 +2563,13 @@ async function khoApiWeighLineConfirmPostHandler(deps, ctx) {
         note, user.name, '', '', '', photoCell
       ]]);
     } catch (e) {
-      await dbQuery("UPDATE weigh_lines SET status='weighed', confirmed_by='', confirmed_at_text='', deduct_slip_code='' WHERE id=$1", [l.id]);
+      await dbQuery("UPDATE weigh_lines SET status=$2, qty=$3, confirmed_by='', confirmed_at_text='', deduct_slip_code='' WHERE id=$1", [l.id, backupReady ? 'waiting' : 'weighed', backupReady ? null : l.qty]);
       if (!orderedSameReq && posOrderId !== previousPosOrderId.trim().toUpperCase()) {
         await dbQuery('UPDATE weigh_requests SET pos_order_id=$2 WHERE id=$1', [l.request_id, previousPosOrderId]);
       }
       return send(res, 400, { error: 'Tạo phiếu xuất trừ kho thất bại: ' + e.message });
     }
-    await weighEvent(l.req_code, l.id, 'Sale xác nhận lấy — trừ kho', user, `${note} · phiếu xuất ${slip} · trừ kho theo cân thực tế ${Number(l.qty) || 0} Kg`);
+    await weighEvent(l.req_code, l.id, 'Sale xác nhận mua — trừ kho', user, `${note} · phiếu xuất ${slip} · kg do Sale nhập từ ảnh cân ${Number(l.qty) || 0} Kg`);
     audit(req, user, 'Cân hàng — xác nhận lấy, trừ kho', `${l.req_code} · ${note} · phiếu xuất ${slip}`);
     /* v6.311226.3 (B): chèn phiếu xuất + gương đã trừ tăng dần,
        không loadKho() nạp lại toàn bộ sổ phiếu Kho. */
@@ -2583,7 +2587,7 @@ async function khoApiWeighLineConfirmPostHandler(deps, ctx) {
       }, false);
     }
     await weighNotify(weighStaffNames('kho'), `Cân hàng: ${user.name} đã bấm Mua hàng ${l.product_name} — ${weighActualDiffText(l)} (phiếu ${l.req_code}, mã đơn POS ${posOrderId}, phiếu xuất ${slip}) — lấy đúng túi đã cân khi đóng gói nhé.`);
-    return send(res, 200, { ok: true, deductSlipCode: slip, status: 'ordered', weighCode: l.req_code, posOrderId });
+    return send(res, 200, { ok: true, deductSlipCode: slip, status: 'ordered', weighCode: l.req_code, posOrderId, qty: Number(l.qty) || 0 });
   }
 
 async function khoApiWeighLineCancelPostHandler(deps, ctx) {
@@ -2654,7 +2658,7 @@ async function khoApiWeighLineReweighPostHandler(deps, ctx) {
   const { WEIGH_NOTE_MAX, dbConfigured, dbEnsureWeighSchema, dbQuery, needAct, nowText, readBody, round3, send, weighActualDiffText, weighCleanNote, weighEvent, weighNoteOf, weighNotify, weighRequestedText, weighStaffNames, weighSweep } = deps;
 
     if (!needAct(req, res, 'weigh')) return;
-    if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale mới yêu cầu cân lại.' });
+    if (user.dept !== 'sale') return send(res, 403, { error: 'Chỉ Sale mới bấm Cân lại.' });
     if (!dbConfigured()) return send(res, 400, { error: 'Chưa cấu hình cơ sở dữ liệu — báo Admin.' });
     await weighSweep();
     const b = await readBody(req);
@@ -2664,9 +2668,9 @@ async function khoApiWeighLineReweighPostHandler(deps, ctx) {
     if (Number(l.deleted_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin xóa.' });
     if (Number(l.cancelled_ms)) return send(res, 400, { error: 'Phiếu cân này đã bị Admin hủy.' });
     if (String(l.sale_id) !== String(user.id)) return send(res, 403, { error: 'Chỉ Sale tạo phiếu mới yêu cầu cân lại trên phiếu của mình.' });
-    if (l.status === 'ordered') return send(res, 400, { error: 'Dòng đã xác nhận lấy và trừ kho — chưa gọi lại cân được. Báo Kho/Admin gỡ/hoàn kho trước nhé.' });
-    if (l.status !== 'weighed' && l.status !== 'out') return send(res, 400, { error: 'Chỉ gọi lại cân được dòng Đã cân/Hết hàng chưa xác nhận lấy.' });
-    if ((Number(l.reweigh_count) || 0) >= 2) return send(res, 400, { error: 'Dòng này đã gọi lại cân đủ 2 lần — không gọi lại thêm được, tạo phiếu mới nếu vẫn cần cân.' });
+    if (l.status === 'ordered') return send(res, 400, { error: 'Dòng đã xác nhận lấy và trừ kho — chưa Cân lại được. Báo Kho/Admin gỡ/hoàn kho trước nhé.' });
+    if (l.status !== 'weighed' && l.status !== 'out') return send(res, 400, { error: 'Chỉ Cân lại được dòng Chờ xác nhận/Hết hàng chưa xác nhận mua.' });
+    if ((Number(l.reweigh_count) || 0) >= 2) return send(res, 400, { error: 'Dòng này đã Cân lại đủ 2 lần — không Cân lại thêm được, tạo phiếu mới nếu vẫn cần cân.' });
     const hasNoteEdit = Object.prototype.hasOwnProperty.call(b, 'saleNote') || Object.prototype.hasOwnProperty.call(b, 'note');
     const nextSaleNote = hasNoteEdit ? weighCleanNote(b.saleNote != null ? b.saleNote : b.note) : weighNoteOf(l);
     if (nextSaleNote.length > WEIGH_NOTE_MAX) {
@@ -2685,14 +2689,15 @@ async function khoApiWeighLineReweighPostHandler(deps, ctx) {
     });
     const reweighUpd = await dbQuery(
       `UPDATE weigh_lines SET status='waiting', sale_note=$3, qty=NULL, machine_qty=NULL, machine_conf=NULL, machine_source='',
-         photo_file_id='', photo_url='', hold_until_ms=0, remind_sent=false, reweigh_count=reweigh_count+1, history=$2::jsonb
+         photo_file_id='', photo_url='', backup_photo_file_id='', backup_photo_url='', backup_photo_code='',
+         hold_until_ms=0, remind_sent=false, reweigh_count=reweigh_count+1, history=$2::jsonb
        WHERE id=$1 AND status IN ('weighed','out') RETURNING id`, [l.id, JSON.stringify(hist), nextSaleNote]);
     if (!reweighUpd.rows.length) return send(res, 409, { error: 'Dòng cân vừa đổi trạng thái — tải lại danh sách rồi thử lại.' });
     await dbQuery("UPDATE weigh_requests SET ack_by='', ack_by_id='', ack_at_text='', ack_ms=0 WHERE id=$1", [l.request_id]);
     const nextLine = { ...l, sale_note: nextSaleNote };
-    await weighEvent(l.req_code, l.id, 'Sale yêu cầu cân lại', user,
+    await weighEvent(l.req_code, l.id, 'Sale bấm Cân lại', user,
       `${l.product_name} · bản cũ ${weighActualDiffText(l)} giữ vết trong nhật ký · ${weighRequestedText(nextLine)}`);
-    await weighNotify(weighStaffNames('kho'), `Cân hàng: ${user.name} yêu cầu cân lại ${l.product_name} của phiếu ${l.req_code} — ${weighRequestedText(nextLine)} (ảnh/số chưa rõ). Kho cân lại và chụp rõ màn hình cân giúp nhé.`);
+    await weighNotify(weighStaffNames('kho'), `Cân hàng: ${user.name} bấm Cân lại ${l.product_name} của phiếu ${l.req_code} — ${weighRequestedText(nextLine)} (ảnh/số chưa rõ). Kho chụp lại ảnh rõ sản phẩm và mặt cân/số kg giúp nhé.`);
     return send(res, 200, { ok: true });
   }
 

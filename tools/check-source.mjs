@@ -373,5 +373,24 @@ for(const needle of ['Chờ HCNS duyệt','Lý do từ chối','from:from,to:to'
   if(!neon426.includes(needle)){console.error('Frontend OT thiếu',needle);errors++;}
 }
 
+// v6.010127.74: June duyệt 22:45 01/01/2027 — luồng cân mới:
+// Sale order, Kho chụp ảnh/Báo hết hàng bỏ quét kg, ảnh xong Chờ
+// xác nhận, nút Cân lại, Sale Xác nhận mua điền POS 6 số + kg.
+const weigh451=fs.readFileSync(path.join(root,'src/app/data/0451-phong-kho-can-ton-lich-su.js'),'utf8');
+for(const needle of ['"Chụp ảnh cân","weigh-backup-photo"','"Cân lại"','Mã đơn POS (6 số)','Số cân (kg)','largeKgConfirmed:kg>10','vt500KgHint']){
+  if(!weigh451.includes(needle)){console.error('Luồng cân mới 0451 thiếu',needle);errors++;}
+}
+if(weigh451.includes('"Cân ngay"')||weigh451.includes('Gọi lại cân')){console.error('0451 còn nút cân cũ');errors++;}
+const weigh461=fs.readFileSync(path.join(root,'src/app/data/0461-anh-du-phong-phieu-can.js'),'utf8');
+for(const needle of ['photoOnly:true','/api/legacy/weigh/line/weigh','form:weigh-do','Chụp rõ sản phẩm và mặt cân/số kg']){
+  if(!weigh461.includes(needle)){console.error('Camera ảnh cân 0461 thiếu',needle);errors++;}
+}
+const khoHandlers74=fs.readFileSync(path.join(root,'backend/modules/kho/handlers.js'),'utf8');
+for(const needle of ['Kho chỉ chụp ảnh, Sale nhập số kg','qty=NULL, machine_qty=NULL','mã đơn POS đúng 6 số','LARGE_KG_CONFIRM','kg do Sale nhập từ ảnh cân','Sale bấm Cân lại']){
+  if(!khoHandlers74.includes(needle)){console.error('Backend luồng cân mới thiếu',needle);errors++;}
+}
+const weigh404b=fs.readFileSync(path.join(root,'src/app/data/0404-phieu-can-neon-thong-bao-doc-ben.js'),'utf8');
+if(!weigh404b.includes('Kho đã chụp ảnh')){console.error('0404 chưa toast ảnh cân mới');errors++;}
+
 if(errors){console.error('check-source: '+errors+' lỗi');process.exit(1);}
 console.log('check-source đạt:',files.length,'file, registry 13 bộ phận, kết nối thật trong Cài đặt demo');

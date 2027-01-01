@@ -78,7 +78,7 @@ CUSTOM.khoWeigh=function(){
 };
 
 /* Phiếu cân phía Sale: tạo nhiều sản phẩm kèm tồn, xác nhận lấy theo
-   dòng gắn mã đơn, gọi lại cân tối đa 2 lần, xem phiếu của đội */
+   dòng gắn mã đơn, Cân lại tối đa 2 lần, xem phiếu của đội */
 function weighLineHTML(prod,note){
   var x=invFind(prod);
   return '<div class="form-grid weigh-line"><div class="field"><label>Sản phẩm'+(x?' · tồn '+fmtQty(x.real)+' '+x.unit:"")+'</label><select>'
@@ -104,12 +104,12 @@ CUSTOM.saleWeigh=function(){if(window.vitotLoadWeighNeon)window.vitotLoadWeighNe
         if(l.st==="da-can"){
           acts.push(["Xác nhận lấy","form:weigh-take",t.id+"|"+i,"primary","check"]);
           acts.push(["Xem ảnh cân","weigh-photo",t.id,"tinted","img"]);
-          if(l.recall<2) acts.push(["Gọi lại cân","weigh-recall",t.id+"|"+i,"gray","refresh"]);
+          if(l.recall<2) acts.push(["Cân lại","weigh-recall",t.id+"|"+i,"gray","refresh"]);
         }else if(l.st==="het"){
           acts.push(["Đã đặt hàng","weigh-ordered",t.id+"|"+i,"primary","in"]);
-          if(l.recall<2) acts.push(["Gọi lại cân","weigh-recall",t.id+"|"+i,"gray","refresh"]);
+          if(l.recall<2) acts.push(["Cân lại","weigh-recall",t.id+"|"+i,"gray","refresh"]);
         }else if(l.st==="da-dat"){
-          if(l.recall<2) acts.push(["Gọi lại cân","weigh-recall",t.id+"|"+i,"gray","refresh"]);
+          if(l.recall<2) acts.push(["Cân lại","weigh-recall",t.id+"|"+i,"gray","refresh"]);
         }
       }
       out+=rowHTML({t:"Dòng: "+l.prod,s:(l.note?l.note+" · ":"")+(l.kg?l.kg+" kg · ":"")

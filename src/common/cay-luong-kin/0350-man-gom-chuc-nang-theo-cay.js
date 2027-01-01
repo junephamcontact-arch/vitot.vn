@@ -975,13 +975,13 @@ function weighLineActsHTML(t,l,i,mine){
     acts.push(["Xác nhận lấy","form:weigh-take",t.id+"|"+i,"primary","check"]);
     acts.push(["Hủy lấy","weigh-cancel-take",t.id+"|"+i,"danger-tinted","x"]);
     acts.push(["Xem ảnh cân","weigh-photo",t.id,"tinted","img"]);
-    if(l.recall<2) acts.push(["Gọi lại cân","weigh-recall",t.id+"|"+i,"gray","refresh"]);
+    if(l.recall<2) acts.push(["Cân lại","weigh-recall",t.id+"|"+i,"gray","refresh"]);
   }else if(l.st==="cho"){
     acts.push(["Hủy lấy","weigh-cancel-take",t.id+"|"+i,"danger-tinted","x"]);
   }else if(l.st==="het"){
     acts.push(["Đã đặt hàng","weigh-ordered",t.id+"|"+i,"primary","in"]);
     acts.push(["Hủy lấy","weigh-cancel-take",t.id+"|"+i,"danger-tinted","x"]);
-    if(l.recall<2) acts.push(["Gọi lại cân","weigh-recall",t.id+"|"+i,"gray","refresh"]);
+    if(l.recall<2) acts.push(["Cân lại","weigh-recall",t.id+"|"+i,"gray","refresh"]);
   }else if(l.st==="da-dat"||l.st==="da-dat-hang"||l.st==="huy-lay"){
     /* June 20/12/2026: Đã đặt hàng và Hủy không còn nút thao tác. */
     return "";
@@ -1002,7 +1002,7 @@ function weighTicketCardHTML(t,mine){
     if(l.hetReason&&l.st==="het") meta.push(l.hetReason);
     if(l.cancelReason) meta.push("Lý do hủy: "+l.cancelReason
       +(l.cancelledBy?" · "+l.cancelledBy:""));
-    if(l.recall) meta.push("Đã gọi lại cân "+l.recall+"/2 lần");
+    if(l.recall) meta.push("Đã Cân lại "+l.recall+"/2 lần");
     return '<div class="weigh-tline st-'+esc(l.st)+'" data-key="line-'+esc(l.id||l.prod)+'">'
       +'<div class="weigh-tline-top"><b>'+esc(l.prod)+'</b>'
       +(l.kg?'<span class="weigh-tline-kg">'+esc(l.kg)+' <small>kg</small></span>':"")
@@ -1174,7 +1174,7 @@ function workQueue(dept){
       return t.lines.some(function(l){ return l.st==="cho"; }); });
     if(cho.length) add(1,"Phiếu chờ cân: cân + chụp ảnh",
       cho.length+" phiếu · "+cho.map(function(t){ return t.id; })
-        .join(", "),"Cân ngay","phieu-can");
+        .join(", "),"Chụp ảnh cân","phieu-can");
     add(1,"Đơn ĐÃ XÁC NHẬN chờ đóng, in 1 bill duy nhất",
       SNAP.xacNhan+" đơn · "+fmtMoney(SNAP.xacNhanSum),
       "Đóng hàng","trang-chu");

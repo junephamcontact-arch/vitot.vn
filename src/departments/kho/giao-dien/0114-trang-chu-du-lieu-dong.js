@@ -13,7 +13,7 @@ DYNAMIC["kho:trang-chu"]=function(){
     attention:alerts.slice(0,3).map(function(a){
         return [a.x.prod+" "+a.kind.toLowerCase(),a.txt+" · "+a.x.checkedBy+" kiểm gần nhất",
           a.kind==="Lệch tồn"?"kiem-kho":"de-xuat-nhap",a.kind==="Lệch tồn"?"Giải trình":"Đề xuất nhập"];
-      }).concat(wait?[[wait+" phiếu cân đang chờ Kho cân","Phiếu chờ lâu nhất ở đầu · cân xong Sale nghe báo và xác nhận lấy theo dòng","phieu-can","Cân ngay"]]:[])
+      }).concat(wait?[[wait+" phiếu cân đang chờ Kho cân","Phiếu chờ lâu nhất ở đầu · cân xong Sale nghe báo và xác nhận lấy theo dòng","phieu-can","Chụp ảnh cân"]]:[])
       .concat(suggWait?[[suggWait+" đề xuất nhập chờ Admin duyệt","June (Admin) duyệt xong Kho tạo phiếu nhập khi hàng về","de-xuat-nhap","Xem đề xuất"]]:[]),
     panels:[["box","Tồn kho hôm nay","tra-cuu-ton",state.inventory.slice(0,3).map(function(x){
               return [x.prod,fmtQty(x.real)+" "+x.unit+(Math.abs(x.book-x.real)>0.001?" · lệch "+fmtQty(x.real-x.book)+" "+x.unit:x.real<=0?" · hết hàng":" · khớp tồn")];})],

@@ -194,13 +194,12 @@
   }
   /* Nút từng dòng: sau cân chỉ Sale chủ phiếu (mine) thấy
      Đã đặt hàng/Hủy; Kho (mine=false) không thấy, không bấm thay.
-     Hết hàng giữ đường Đã đặt hàng/Gọi lại cân sẵn có. */
+     Hết hàng giữ đường Đã đặt hàng/Cân lại sẵn có. */
   if(typeof weighLineActsHTML==="function"){
     weighLineActsHTML=function(t,l,i,mine){
       if(!mine&&(me().dept==="kho"||isAdmin())&&l.st==="cho"){
         return '<div class="weigh-tline-acts" style="flex-wrap:wrap">'
-        +actBtn(["Cân ngay","form:weigh-do",t.id+"|"+i,"primary","camera"],true)
-        +actBtn(["Chụp ảnh dự phòng","weigh-backup-photo",t.id+"|"+i,"tinted","camera"],true)
+        +actBtn(["Chụp ảnh cân","weigh-backup-photo",t.id+"|"+i,"primary","camera"],true)
         +actBtn(["Báo hết hàng","weigh-out",t.id+"|"+i,"danger-tinted","alert"],true)+'</div>';
       }
       /* June 29/12/2026: dòng Đã đặt hàng (backordered) hủy được
@@ -226,7 +225,7 @@
           +'</button>');
         acts.push(actBtn(["Xem ảnh cân","weigh-photo",t.id+"|"+i+"|"+(l.photo||l.photoUrl||l.photoFileId?"photo":"backup"),
           "tinted","img"],true));
-        if(l.recall<2) acts.push(actBtn(["Gọi lại cân",
+        if(l.recall<2) acts.push(actBtn(["Cân lại",
           "weigh-recall",t.id+"|"+i,"gray","refresh"],true));
       }else if(l.st==="cho"){
         acts.push(actBtn(["Hủy cân","weigh-cancel-take",
@@ -236,7 +235,7 @@
           t.id+"|"+i,"primary","in"],true));
         acts.push(actBtn(["Hủy lấy","weigh-cancel-take",
           t.id+"|"+i,"danger-tinted","x"],true));
-        if(l.recall<2) acts.push(actBtn(["Gọi lại cân",
+        if(l.recall<2) acts.push(actBtn(["Cân lại",
           "weigh-recall",t.id+"|"+i,"gray","refresh"],true));
       }else{
         return ""; /* Đã đặt hàng / Hủy / Đã mua: không nút */
@@ -274,14 +273,14 @@
         var weighedMs=parseMs(l.weighedAt,l.weighedMs);
         if(l.khoBy||done){
           var weighedText=weighedMs?fmtDT(weighedMs).replace(/^(\d{2})\/(\d{2})\/\d{4} (\d{2}:\d{2})$/,"$3 $1/$2"):"Chưa ghi nhận";
-          meta.push("Người cân: "+(l.khoBy||"Chưa ghi nhận")+" · "+weighedText);
+          meta.push((l.st==="da-dat"?"Người cân: ":"Kho chụp: ")+(l.khoBy||"Chưa ghi nhận")+" · "+weighedText);
         }
         if(l.takenBy) meta.push("Mua bởi "+l.takenBy);
         var posOrderId=t.order||t.posOrderId||l.order||l.posOrderId||"";
         if(posOrderId) meta.push("Mã đơn POS: "+posOrderId);
         if(l.cancelReason) meta.push("Lý do hủy: "+l.cancelReason
           +(l.cancelledBy?" · "+l.cancelledBy:""));
-        if(l.recall) meta.push("Gọi lại cân "+l.recall+"/2 lần");
+        if(l.recall) meta.push("Cân lại "+l.recall+"/2 lần");
         var photo=l.photo||l.photoUrl||"";
         var backupPhoto=l.backupPhoto||l.backupPhotoUrl||"";
         return '<div class="weigh-tline st-'+escHtml(l.st)+'">'
@@ -293,7 +292,7 @@
             :(l.st!=="cho"?pill(st[0],st[1]):""))
           +'</div>'
           +(done?'<div class="weigh-tline-meta">'
-            +pill("Đã cân thành công","green")
+            +pill(l.st==="da-dat"?"Đã mua":"Kho đã chụp ảnh · chờ Sale xác nhận","green")
             +(l.kg?" <b>"+escHtml(l.kg)+" kg</b>":"")+'</div>':"")
           +(l.note?'<div class="vt451-note"><b>Ghi chú:</b> '
             +escHtml(l.note)+'</div>':"")
@@ -355,24 +354,46 @@
     if(buyBusy[key]) return;
     var currentOrder=String(t.order||t.posOrderId||l.order
       ||l.posOrderId||"").trim();
+    if(!/^\d{6}$/.test(currentOrder))currentOrder="";
+    var largeSig="";
     openModal("Xác nhận mua · "+l.prod,
-      "Phiếu "+t.id+" · "+l.kg+" kg · ghi mã đơn POS rồi mới xuất kho",
-      fieldHTML(["posOrderId","Mã đơn POS","text",currentOrder,
-        "Ví dụ: 253391",1]),
+      "Phiếu "+t.id+" · xem ảnh cân, điền mã đơn POS đúng 6 số và số kg trên ảnh rồi mới chuyển Đã mua/xuất kho",
+      fieldHTML(["posOrderId","Mã đơn POS (6 số)","text",currentOrder,
+        "Ví dụ: 253391",1])
+      +fieldHTML(["kg","Số cân (kg)","text",l.kg||"",
+        "Ví dụ: 0,485",1])
+      +'<div id="vt500KgHint" class="report-note">Kiểm tra số kg trên ảnh cân trước khi xác nhận.</div>',
       "Xác nhận mua & xuất kho",function(){
-        var v=readForm([["posOrderId","Mã đơn POS","text","","",1]]);
-        var posOrderId=String(v&&v.posOrderId||"").trim().toUpperCase();
-        if(!/^[A-Z0-9][A-Z0-9._-]{3,31}$/.test(posOrderId)){
-          toast("err","Nhập mã đơn POS hợp lệ (4–32 ký tự chữ/số) rồi mới xuất kho");
+        var v=readForm([["posOrderId","Mã đơn POS","text","","",1],
+          ["kg","Số cân (kg)","text","","",1]]);
+        var posOrderId=String(v&&v.posOrderId||"").trim();
+        var kgRaw=String(v&&v.kg||"").trim().replace(",",".");
+        var kg=Number(kgRaw);
+        if(!/^\d{6}$/.test(posOrderId)){
+          toast("err","Nhập mã đơn POS đúng 6 số rồi mới xuất kho");
+          return;
+        }
+        if(!kgRaw||!isFinite(kg)||kg<=0||kg>500
+            ||!/^\d+(\.\d{1,3})?$/.test(kgRaw)){
+          toast("err","Nhập số cân (kg) đúng trên ảnh, tối đa 3 số thập phân");
+          return;
+        }
+        var sig=posOrderId+"|"+kgRaw;
+        if(kg>10&&largeSig!==sig){
+          largeSig=sig;
+          toast("err","Số cân "+String(kg).replace(".",",")
+            +" kg lớn hơn 10 kg — kiểm tra lại ảnh, đúng thì bấm Xác nhận mua lần nữa");
           return;
         }
         if(buyBusy[key]) return;
         buyBusy[key]=1;
         if(btn) btn.disabled=true;
         api("/api/legacy/weigh/line/confirm",
-          {lineId:Number(l.lineId),posOrderId:posOrderId})
+          {lineId:Number(l.lineId),posOrderId:posOrderId,qty:kg,
+           largeKgConfirmed:kg>10})
           .then(function(j){
             t.order=posOrderId;t.posOrderId=posOrderId;
+            l.kg=String(kg).replace(".",",");
             closeModal();
             toast("ok","Đã mua "+l.prod+" "+l.kg+" kg · mã đơn "
               +posOrderId+(j&&j.deductSlipCode
@@ -382,7 +403,6 @@
             reloadWeigh();rerender();
           })
           .catch(function(e){
-            /* Giữ modal + mã vừa nhập để Sale sửa, chưa xuất kho. */
             toast("err",(e&&e.message)||"Chưa mua được, báo Admin");
           })
           .then(function(){
@@ -390,6 +410,27 @@
             if(btn&&btn.isConnected) btn.disabled=false;
           });
       });
+    setTimeout(function(){
+      var kgInp=document.getElementById("f_kg");
+      var hint=document.getElementById("vt500KgHint");
+      function paint(){
+        if(!kgInp||!hint)return;
+        var raw=String(kgInp.value||"").trim().replace(",",".");
+        var n=Number(raw);
+        hint.textContent=isFinite(n)&&n>0
+          ?("Số cân sẽ ghi: "+String(n).replace(".",",")+" kg = "
+            +Math.round(n*1000).toLocaleString("vi-VN")+" g"
+            +(n>10?" · LỚN HƠN 10 KG, kiểm tra lại ảnh":""))
+          :"Kiểm tra số kg trên ảnh cân trước khi xác nhận.";
+        hint.style.color=n>10?"#c00000":"";
+        hint.style.fontWeight=n>10?"800":"";
+      }
+      if(kgInp){kgInp.setAttribute("inputmode","decimal");
+        kgInp.addEventListener("input",paint);paint();}
+      var posInp=document.getElementById("f_posOrderId");
+      if(posInp){posInp.setAttribute("inputmode","numeric");
+        posInp.setAttribute("maxlength","6");}
+    },30);
   }
   function cancelBuy(t,l){
     if(!isOwnerSale(t)&&!isAdmin()){
@@ -405,7 +446,7 @@
       l.st==="da-dat-hang"
         ?"Dòng đang chờ hàng về · hủy xong không xuất kho, "
           +"Kho thấy trạng thái Hủy và lý do ngay."
-        :"Đã cân "+l.kg+" kg · hủy xong thẻ chìm xuống tab Hủy, "
+        :"Kho đã chụp ảnh · hủy xong thẻ chìm xuống tab Hủy, "
           +"số lượng giữ tạm được nhả lại, Kho nhận thông báo ngay.",
       fieldHTML(["reason","Lý do hủy mua","textarea","",
         "Ví dụ: khách đổi món, không lấy dòng này nữa",1]),
@@ -480,7 +521,7 @@
     }
   },true);
   /* Nhãn nút theo đặc tả trên component sẵn có:
-     Sale "Yêu cầu cân" + "Hủy"; Kho "Cân ngay" (quét tự động
+     Sale "Yêu cầu cân" + "Hủy"; Kho "Chụp ảnh cân" (quét tự động
      sẵn có 0448) + "Báo hết hàng" giữ nguyên. */
   function decorateWeigh(){
     document.querySelectorAll('[data-act="submit-weigh"]')
@@ -504,8 +545,8 @@
     document.querySelectorAll('[data-act="form:weigh-do"]')
       .forEach(function(btn){
         var lb=btn.querySelector(".btn-label")||btn;
-        if(/Cân \+ chụp ảnh/.test(lb.textContent))
-          lb.textContent="Cân ngay";
+        if(/Cân/.test(lb.textContent))
+          lb.textContent="Chụp ảnh cân";
       });
   }
 
