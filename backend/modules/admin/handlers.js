@@ -2983,7 +2983,7 @@ async function adminApiPermissionsPostHandler(deps, ctx) {
         const entry = {};
         for (const [action, short] of Object.entries(actionKeys))
           entry[short] = acts[action] === true;
-        entry.a = ['c','e','d','ap','x'].some(k => entry[k]);
+        entry.a = entry.c || entry.e; /* chỉ Tạo/Sửa mở cổng Thao tác chung; Xóa/Duyệt/Xuất riêng không lọt cổng ghi khác */
         entry.scope = ['own','dept','all'].includes(ch.scope) ? ch.scope : 'dept';
         if (key.startsWith('settings-') && key !== 'settings-khocat'
             && (entry.v || entry.a))
