@@ -856,6 +856,20 @@ function dbPool(dept) {
   db4Pools[dept] = pool;
   return pool;
 }
+/* 01/01/2027: pool Neon Kho kẹt client (probe SELECT 1 timeout
+   7s, phiếu cân hiện 0) thì tái tạo pool: bỏ pool cũ khỏi sổ,
+   đóng nền, lượt truy vấn sau mở kết nối mới. Không xóa dữ liệu,
+   chỉ thay kết nối. Giãn tối thiểu 30s/dept tránh vòng lặp. */
+const db4PoolRecycleAt = {};
+function dbPoolRecycle(dept, reason) {
+  if (!dept || !db4Pools[dept]) return false;
+  if (Date.now() - (db4PoolRecycleAt[dept] || 0) < 30000) return false;
+  db4PoolRecycleAt[dept] = Date.now();
+  const old = db4Pools[dept]; delete db4Pools[dept];
+  console.error('[db4] Tái tạo pool ' + DB4_LABEL[dept] + ':', String(reason || '').slice(0, 200));
+  try { const r = old.end && old.end(); if (r && r.catch) r.catch(() => {}); } catch {}
+  return true;
+}
 let shipLockPool = null;
 function dbShipLockPool() {
   if (shipLockPool) return shipLockPool;
@@ -924,10 +938,11 @@ async function dbQuery(text, params, deptHint) {
     if (hardDown && !emergencyMode.probeDepth) activateEmergency(e.message, dept);
     if (!PG_CONN_ERR.test(String((e && e.message) || ''))) throw e;
     if (!sqlIsReadOnly35(text)) throw e;
+    dbPoolRecycle(dept, e.message);
     await new Promise(r => setTimeout(r, 400));
     const t1 = Date.now();
     try {
-      const r = await pool.query(text, params);
+      const r = await dbPool(dept).query(text, params);
       if (sent) neonTrack(dept, sent, neonBytes(r && r.rows), Date.now() - t1, false);
       return r;
     } catch (e2) {
@@ -1025,6 +1040,7 @@ async function db4ProbeOnce(dept) {
     if (deptDown[dept].active && deptMigrated(dept)) deptDown[dept] = { active: false, reason: '', since: '' };
   } catch (e) {
     if (client) { try { client.release(e); } catch {} client = null; }
+    if (/timeout/i.test(String(e.message || e))) dbPoolRecycle(dept, e.message);
     db4ProbeState[dept] = { ok: false, at: new Date().toISOString(), atMs: Date.now(), error: String(e.message || e).slice(0, 300), attempts: 1, ms: Date.now() - t0 };
     console.error('[db4] Kiểm tra SELECT 1 ' + DB4_LABEL[dept] + ' lỗi:', db4ProbeState[dept].error);
   } finally { if (timer) clearTimeout(timer); }

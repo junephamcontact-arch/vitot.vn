@@ -651,7 +651,13 @@
             &&!document.querySelector(".modal.open,#modal.open"))
           renderPreservingScroll();
       }
-    }).catch(function(){}).then(function(){weighBusy=false;
+    }).catch(function(){
+      /* Lỗi tải phiếu cân: giữ phiếu đang hiện, báo rõ thay vì
+         im lặng để tab về 0 tưởng mất dữ liệu. */
+      if(!window.__vtWeighErrAt||Date.now()-window.__vtWeighErrAt>60000){
+        window.__vtWeighErrAt=Date.now();
+        toast("err","Chưa kết nối được dữ liệu cân, báo Admin");}
+    }).then(function(){weighBusy=false;
       if(weighAgain){weighAgain=false;return loadWeigh(true);}});
   }
   function submitWeigh(btn){

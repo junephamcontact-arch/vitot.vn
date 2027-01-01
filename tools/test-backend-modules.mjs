@@ -646,3 +646,16 @@ ok('Dọn code an toàn 01/01/2027 không tái phát', () => {
   for (const dead of ['khoCatalogSearch','posItemIndex','khoLedgerEntriesFor','deleteDriveFile','msgSheetRowsToState','workingDaysOf'])
     assert.equal(appCu.includes(dead), false, dead);
 });
+
+ok('Neon Kho kẹt pool tự tái tạo, lỗi cân không hiện 0 giả', () => {
+  const fs = require('fs');
+  const appCu = fs.readFileSync('backend/app-cu/server.js', 'utf8');
+  assert.equal(appCu.includes('function dbPoolRecycle(dept, reason)'), true);
+  assert.equal(appCu.includes('dbPoolRecycle(dept, e.message)'), true);
+  assert.equal(appCu.includes('await dbPool(dept).query(text, params)'), true);
+  const kho = fs.readFileSync('backend/modules/kho/handlers.js', 'utf8');
+  assert.equal(kho.includes('send(res, 503, { ok: false, dbReady: false'), true);
+  const fe = fs.readFileSync('src/app/data/0404-phieu-can-neon-thong-bao-doc-ben.js', 'utf8');
+  assert.equal(fe.includes('__vtWeighErrAt'), true);
+  assert.equal(fe.includes('}).catch(function(){}).then(function(){weighBusy=false;'), false);
+});

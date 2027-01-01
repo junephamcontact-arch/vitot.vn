@@ -1976,7 +1976,11 @@ async function khoApiWeighGetHandler(deps, ctx) {
     /* v6.311226.3: gương RAM máy chủ — mặc định hôm nay + phiếu
        còn mở; lịch sử chỉ khi client gửi kỳ. Rev đổi chỉ nạp lại
        phiếu bẩn, vân tay 5 phút chống lệch (weighListShared). */
-    const shared = await weighListShared(range);
+    let shared;
+    try { shared = await weighListShared(range); }
+    catch (e) { /* Neon Kho lỗi: báo rõ, không trả danh sách rỗng làm tưởng mất phiếu */
+      return send(res, 503, { ok: false, dbReady: false, error: 'Chưa kết nối được dữ liệu cân, báo Admin' });
+    }
     const {requests,counts,alertRows}=shared;
     const cacheKey = shared.range.fromMs+'-'+shared.range.toMs;
     const unacked = alertRows ? alertRows.length : requests.filter(r => r.unacked).length;
