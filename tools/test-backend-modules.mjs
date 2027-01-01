@@ -747,3 +747,24 @@ ok('Tiêu đề màn chỉ một lần trên topbar PC/Mobile, không lặp tên
   assert.equal(perm.includes('<b>Ma trận quyền thật</b>'), true);
   assert.equal(perm.includes('<b>02 · Vai trò & phân quyền</b>'), false);
 });
+
+ok('Nhật ký thao tác bảng gọn, không lặp tiêu đề', () => {
+  const fs = require('fs');
+  const settings = fs.readFileSync(
+    'src/common/cay-luong-kin/0377-man-gom-chuc-nang-theo-cay.js', 'utf8');
+  const start = settings.indexOf('function vtLogHTML()');
+  const end = settings.indexOf('/* 08 · Giao diện:', start);
+  const log = settings.slice(start, end);
+  for (const needle of ['vt-audit-panel','vt-audit-toolbar','vt-audit-filters',
+    'vt-audit-table','Người thực hiện','Hành động','Bộ phận','Thời gian',
+    'data-per-page="50"','Tìm theo tên tài khoản người thực hiện'])
+    assert.equal(log.includes(needle), true, needle);
+  for (const gone of ['<h3>Nhật ký thao tác</h3>','itemsPanel({search:'])
+    assert.equal(log.includes(gone), false, gone);
+  const css = fs.readFileSync(
+    'src/styles/layout/0102-nhat-ky-thao-tac-gon.css', 'utf8');
+  for (const needle of ['.vt-audit-table thead th{position:sticky',
+    'grid-template-areas:"stt actor dept detail"',
+    '.vt-audit-action small'])
+    assert.equal(css.includes(needle), true, needle);
+});
