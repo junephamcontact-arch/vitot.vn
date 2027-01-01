@@ -11,7 +11,9 @@
      là mẫu áp vào đối tượng đang chọn rồi Admin lưu.
    - Cấu hình hệ thống chỉ Admin; server chặn cấp ra ngoài.
    - Lưu có lịch sử + khôi phục bản trước; nhật ký phía server.
-   - Khối mức quyền Quản lí/Nhân viên cũ giữ nguyên ở dưới.
+   - Khối điều chỉnh mức quyền cũ đã bỏ 01/01/2027 cho gọn;
+     dữ liệu mức Quản lí/Nhân viên hiện có vẫn giữ hiệu lực
+     cho duyệt việc theo bộ phận, ma trận là nơi chỉnh quyền.
    ============================================================ */
 (function(){
   if(window.__vitotPerm02Installed)return;
@@ -273,7 +275,7 @@
       +'. Xem thử không đăng nhập thay người khác.</p>'
       +'</aside>';
   }
-  function panelHTML(originalBody){
+  function panelHTML(){
     ensureSelection();load();
     return '<div class="vt-perm02">'
       +'<div class="vt-perm02-banner set-item" '
@@ -285,12 +287,7 @@
       +pill("Cấu hình chỉ Admin","blue")+'</div>'
       +'<div class="vt-perm02-grid">'
       +templatesHTML()+matrixHTML()+sideHTML()
-      +'</div>'
-      +'<section class="vt-perm-current set-item" '
-      +'data-search="mức quyền từng người quản lí nhân viên về chuẩn lưu phân quyền">'
-      +'<div class="vt-perm-col-head"><b>Điều chỉnh mức quyền hiện tại</b>'
-      +'<span>Quản lí/Nhân viên · đổi xong bấm Lưu phân quyền</span></div>'
-      +originalBody+'</section></div>';
+      +'</div></div>';
   }
   function refresh(){
     if(typeof renderScreen==="function")renderScreen({preserve:true});
@@ -382,7 +379,13 @@
         var panel=doc.querySelector("#set-phan-quyen");
         var body=panel&&panel.querySelector(".set-body");
         if(!panel||!body)return html;
-        body.innerHTML=panelHTML(body.innerHTML);
+        body.innerHTML=panelHTML();
+        /* Bỏ thanh Lưu/Hoàn tác + badge của khối mức quyền cũ:
+           ma trận có nút Lưu/Khôi phục riêng, tránh hai đường lưu. */
+        var foot=panel.querySelector(".set-foot");
+        if(foot)foot.remove();
+        panel.querySelectorAll(".set-head .pill,.set-head [data-set-dirty]")
+          .forEach(function(el){el.remove();});
         var title=panel.querySelector(".set-head h3");
         if(title)title.textContent="Vai trò & phân quyền";
         var sum=panel.querySelector(".set-head .set-sum");

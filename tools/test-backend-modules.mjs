@@ -698,4 +698,13 @@ ok('Phân quyền ma trận thật tùy chỉnh, cấu hình chỉ Admin, rollba
     'Giám sát độc lập', 'Cấu hình hệ thống chỉ Admin'])
     assert.equal(fe.includes(needle), true, needle);
   assert.equal(fe.includes('chỉ ánh xạ hiển thị'), false);
+  /* June 01/01/2027: bỏ khối điều chỉnh mức quyền cũ cho gọn;
+     dữ liệu mức Quản lí/Nhân viên + khôi phục ma trận giữ nguyên. */
+  for (const gone of ['Điều chỉnh mức quyền hiện tại','vt-perm-current',
+    'panelHTML(body.innerHTML)'])
+    assert.equal(fe.includes(gone), false, gone);
+  assert.equal(fe.includes('panel.querySelector(".set-foot")'), true);
+  const rootServer = fs.readFileSync('server.js', 'utf8');
+  assert.equal(rootServer.includes("permissions:{levels:{}}"), true);
+  assert.equal(admin.includes("'perm_history'"), true);
 });

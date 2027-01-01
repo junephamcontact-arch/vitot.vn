@@ -463,63 +463,10 @@ CUSTOM.settings=function(){
     :rowHTML({t:"Không có ai đang online",s:"Tài khoản đăng nhập sẽ hiện tại đây",badge:["Trống","grey"],acts:[]}))
     +'</div>';
 
-  /* 3 · Phân quyền: 4 mức, chuẩn theo bộ phận, ngoại lệ hiện rõ */
-  var permLevelDesc={
-    "Admin toàn quyền":"June · toàn bộ quyền, kể cả quyền mới sau này",
-    "Giám đốc":"Nhìn thấy toàn bộ như Admin · Cài đặt xem tổng quan Kết nối, chỉ xem Vận hành và Cá nhân; không thấy Bảo mật, Phân quyền",
-    "Quản lí bộ phận":"Quản lí việc và người trong bộ phận của mình",
-    "Nhân viên":"Làm việc của mình đúng bộ phận được giao"
-  };
-  bodies["phan-quyen"]=setSub("Bốn mức quyền")
-    +'<div class="rows">'
-    +PERM_LEVELS.map(function(l){
-      return rowHTML({t:l,s:permLevelDesc[l],
-        badge:[permCount[l]+" người",l==="Admin toàn quyền"?"blue":l==="Giám đốc"?"green":"grey"],acts:[]});
-    }).join("")
-    +'</div>'
-    +setSub("Chuẩn theo bộ phận")
-    +'<div class="rows">'
-    +state.departments.map(function(dept){
-      var std=PERM_STD[dept.key];
-      var n=state.staffList.filter(function(p){return p.dept===dept.key;}).length;
-      return rowHTML({t:dept.label,
-        s:"Chuẩn "+std.def.toLowerCase()
-          +(std.mgrs.length?" · quản lí: "+std.mgrs.join(", "):" · chưa chỉ định quản lí")
-          +" · "+n+" người",
-        badge:["Chuẩn","green"],acts:[]});
-    }).join("")
-    +'</div>'
-    +setSub("Khác chuẩn"+(permDiff.length?" ("+permDiff.length+")":""))
-    +'<div class="rows">'
-    +(permDiff.length?permDiff.map(function(p){
-        return rowHTML({t:p.name,
-          s:deptByKey(p.dept).label+" · đang "+permLevelOf(d.permLevels,p)
-            +" · chuẩn "+permStdLevel(p),
-          badge:["Khác chuẩn","amber"],
-          acts:[["Về chuẩn","perm-reset",p.name,"tinted","refresh"]]});
-      }).join("")
-      :rowHTML({t:"Mọi người đúng chuẩn",s:"Không có ngoại lệ phân quyền nào",badge:["Đúng chuẩn","green"],acts:[]}))
-    +'</div>'
-    +setSub("Mức quyền từng người")
-    +setActionRow("June","Admin · mức cao nhất, không đổi được",
-        pill("Admin toàn quyền","blue"))
-    +setActionRow("Giám đốc","Xem toàn bộ như Admin · Cài đặt giới hạn, không đổi tại đây",
-        pill("Giám đốc","green"))
-    +state.staffList.map(function(p){
-      var cur=permLevelOf(d.permLevels,p);
-      var diff=cur!==permStdLevel(p);
-      return '<div class="set-row set-item'+(diff?" set-diff":"")+'"><div><b>'+esc(p.name)
-        +(diff?' '+pill("Khác chuẩn","amber"):"")
-        +'</b><span>'+esc((p.role===deptByKey(p.dept).label?p.role
-            :deptByKey(p.dept).label+" · "+p.role)+" · chuẩn "+permStdLevel(p))+'</span></div>'
-        +'<div class="set-ctl"><select data-perm-level="'+esc(p.name)+'" aria-label="Mức quyền của '+esc(p.name)+'">'
-        +(["Quản lí bộ phận","Nhân viên"].indexOf(cur)>=0?[]:[cur]).map(function(l){
-          return '<option selected disabled>'+esc(l)+'</option>';
-        }).join("")
-        +["Quản lí bộ phận","Nhân viên"].map(function(l){
-          return '<option'+(cur===l?" selected":"")+'>'+esc(l)+'</option>';
-        }).join("")+'</select></div></div>';
-    }).join("");
+  /* 3 · Phân quyền: ma trận thật ở lớp 0487 thay thân panel này.
+     Khối mức quyền cũ đã bỏ 01/01/2027; dữ liệu mức hiện có vẫn
+     giữ hiệu lực, không sinh giao diện cũ rồi ẩn đi nữa. */
+  bodies["phan-quyen"]="";
 
   /* 4 · Vận hành: Cài đặt Kho duy nhất tại đây + cân hàng + chấm công */
   bodies["van-hanh"]=setSub("Cài đặt Kho")

@@ -7,7 +7,7 @@
 .vt-perm02-banner span{flex:1 1 420px;color:#49604f;font-size:13px}
 .vt-perm02-grid{display:grid;grid-template-columns:238px minmax(0,1fr) 302px;
   gap:14px;align-items:start;min-width:0}
-.vt-perm-col,.vt-perm-current{min-width:0;border:1px solid #dfe8df;
+.vt-perm-col{min-width:0;border:1px solid #dfe8df;
   border-radius:14px;background:#fff;padding:14px}
 .vt-perm-col-head{display:flex;align-items:flex-start;justify-content:space-between;
   gap:10px;margin-bottom:12px}
@@ -61,7 +61,6 @@
 .vt-perm-preview-card dt{color:#687a6c;font-size:12.5px}
 .vt-perm-preview-card dd{margin:0;text-align:right;font-weight:700;
   color:#17351f;font-size:12.5px}
-.vt-perm-current{padding:14px}
 @media (max-width:1280px){
   .vt-perm02-grid{grid-template-columns:220px minmax(0,1fr)}
   .vt-perm-side{grid-column:1/-1}
@@ -69,7 +68,7 @@
 }
 @media (max-width:760px){
   .vt-perm02-grid{grid-template-columns:minmax(0,1fr)}
-  .vt-perm-col,.vt-perm-current{padding:12px}
+  .vt-perm-col{padding:12px}
   .vt-perm-col-head{display:grid}
   .vt-perm-col-head span{text-align:left}
   .vt-perm-template{align-items:flex-start}

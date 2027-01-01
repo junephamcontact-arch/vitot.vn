@@ -7,3 +7,4 @@
 - Mỗi lượt lưu ma trận chụp lịch sử trước khi đổi (giữ 5 bản), có Khôi phục bản trước và nhật ký thao tác.
 - Backend chỉ mở đúng phần quyền: grant chi tiết c/e/d/ap/x + scope, canAction và cổng needAct phân loại Tạo/Sửa/Xóa/Duyệt/Xuất. Không đổi luồng Ship/Vận đơn/Thu ngân/Kho/Sale.
 - Kiểm chứng: build/check đạt; harness giả lưu bộ phận, chặn cấu hình, khóa Admin, rollback và audit đạt. Chờ June nghiệm thu máy thật một bộ phận và một người.
+- v6.010127.38: bỏ khối Điều chỉnh mức quyền hiện tại và thanh Lưu phân quyền cũ cho gọn; dữ liệu mức Quản lí/Nhân viên hiện có vẫn giữ hiệu lực cho duyệt việc theo bộ phận, lịch sử khôi phục ma trận giữ nguyên.
