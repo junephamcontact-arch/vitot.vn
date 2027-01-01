@@ -363,6 +363,11 @@ const quantriHandlers=fs.readFileSync(path.join(root,'backend/modules/quantri/ha
 for(const needle of ['canEdit','Chỉ Admin/HCNS được sửa Quy trình','Chỉ Admin/HCNS được xóa Quy trình','Quy trình & Quy định vừa cập nhật']){
   if(!quantriHandlers.includes(needle)){console.error('Backend quy định thiếu',needle);errors++;}
 }
+const ot427=fs.readFileSync(path.join(root,'src/app/data/0427-dong-bo-chuan-sale-kho-ship.js'),'utf8');
+for(const needle of ['who:o.name||o.who','pending:"Chờ duyệt"','approved:"Đã duyệt"','rejected:"Từ chối"','from:o.from','to:o.to','by:o.decidedBy','rejectReason:o.rejectReason','if(Array.isArray(j.ot)){','hcnsManagementScreen','loadOtOnly','sale?part=ot']){
+  if(!ot427.includes(needle)){console.error('Map/nạp OT 0427 thiếu',needle);errors++;}
+}
+if(ot427.includes('Array.isArray(j.ot)&&j.ot.length')){console.error('OT mảng rỗng còn bị bỏ qua');errors++;}
 const neon426=fs.readFileSync(path.join(root,'src/app/data/0426-noi-neon-drive-that-sale-kho-ship.js'),'utf8');
 for(const needle of ['Chờ HCNS duyệt','Lý do từ chối','from:from,to:to']){
   if(!neon426.includes(needle)){console.error('Frontend OT thiếu',needle);errors++;}

@@ -72,12 +72,22 @@
       window.__vtSaleScheduleAuthKeys[r.name+"|"+m[1]]=1;
       state.wsCalRegistered["sale|"+r.name]=true;
     });
-    if(Array.isArray(j.ot)&&j.ot.length){
+    /* 01/01/2027 22:34: backend OT dùng name + pending/approved/
+       rejected, giao diện lịch sử/queue dùng who + Chờ duyệt/Đã duyệt/
+       Từ chối. Map đủ who/from/to/by/rejectReason và áp cả mảng rỗng
+       để phiếu đã đăng ký hiện ngay, dữ liệu cũ không còn sót. */
+    if(Array.isArray(j.ot)){
       state.otList=j.ot.map(function(o){
-        return {id:o.id,dbId:o.id,name:o.name,day:o.date,date:o.date,
-          hours:o.hours,why:o.reason||"",status:o.status,
+        return {id:o.id,dbId:o.id,who:o.name||o.who||"",
+          name:o.name||o.who||"",day:o.date||o.day||"",
+          date:o.date||o.day||"",from:o.from||"",to:o.to||"",
+          hours:o.hours,why:o.reason||o.why||"",
+          status:{pending:"Chờ duyệt",approved:"Đã duyệt",
+            rejected:"Từ chối"}[o.status]||o.status||"Chờ duyệt",
           mode:{online:"Online",office:"Offline",parttime:"Parttime",partner:"Partner"}[o.mode]||"Offline",
-          decidedBy:o.decidedBy||""};});
+          by:o.decidedBy||o.by||"",decidedBy:o.decidedBy||"",
+          decidedAt:o.decidedAt||"",rejectReason:o.rejectReason||"",
+          createdBy:o.by||"",at:o.at||""};});
     }
     applyShifts(j.staffShifts);
   }
@@ -271,6 +281,7 @@
         .then(function(j){if(j)applySchedule({ot:j.ot,
           staffShifts:j.staffShifts});}).catch(function(){}));
     }
+    if(hcnsManagementScreen())jobs.push(loadOtOnly());
     if(["kho","admin","giamdoc","quantri","ketoan","ketoanth","ketoannb","ketoan-th","ketoan-nb"].indexOf(state.dept)>=0
         ||["kho","ketoan","ketoanth","ketoannb"].indexOf(u.dept)>=0)jobs.push(loadKhoStandard());
     Promise.all(jobs).then(function(){
@@ -307,6 +318,38 @@
     });
     return saleLoadFlight;
   };
+  /* HCNS boot không kéo OT chéo Neon Sale. Chỉ khi mở Chấm công
+     quản lí mới nạp đúng sale?part=ot một lượt, không kéo lịch Sale. */
+  var otLoadFlight=null,otLoadedFor="";
+  function hcnsManagementScreen(){
+    return authed()&&(me().dept==="hcns"||state.dept==="hcns")
+      &&["cham-cong","cham-cong-hcns","giam-sat-cham-cong"]
+        .indexOf(String(state.screen||""))>=0;
+  }
+  function loadOtOnly(){
+    if(!authed())return Promise.resolve();
+    if(otLoadFlight)return otLoadFlight;
+    otLoadedFor=String(state.dept||"")+":"+String(state.screen||"");
+    otLoadFlight=window.vitotApiFetch("/api/legacy/sale?part=ot")
+      .then(function(j){if(j)applySchedule({ot:j.ot});})
+      .catch(function(){otLoadedFor="";})
+      .then(function(){
+        otLoadFlight=null;
+        if(hcnsManagementScreen()
+            &&typeof renderPreservingScroll==="function"
+            &&!document.querySelector(".modal.open,#modal.open"))
+          renderPreservingScroll();
+      });
+    return otLoadFlight;
+  }
+  window.vitotLoadOtOnly=loadOtOnly;
+  document.addEventListener("click",function(){
+    setTimeout(function(){
+      if(!hcnsManagementScreen()){otLoadedFor="";return;}
+      var key=String(state.dept||"")+":"+String(state.screen||"");
+      if(key!==otLoadedFor)loadOtOnly();
+    },60);
+  },true);
   if(window.vitotWhenAuthed)window.vitotWhenAuthed(loadStandard);
 
   /* 27/12/2026: một đường lưu chuẩn duy nhất cho mọi bộ phận.
