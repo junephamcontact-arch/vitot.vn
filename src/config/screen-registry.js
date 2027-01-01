@@ -259,18 +259,6 @@ window.VITOT_SCREENS = {
     "file": "src/departments/sale/giao-dien/0048-ot.js"
    },
    {
-    "screen": "cay-van-hanh",
-    "title": "Cây vận hành Vitot",
-    "route": "/sale/cay-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
-    "screen": "luong-kin-van-hanh",
-    "title": "Luồng kín vận hành",
-    "route": "/sale/luong-kin-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
     "screen": "nhac-viec",
     "title": "Nhắc việc của tôi",
     "route": "/sale/nhac-viec",
@@ -383,18 +371,6 @@ window.VITOT_SCREENS = {
     "file": "src/departments/kho/giao-dien/0133-lich-su.js"
    },
    {
-    "screen": "cay-van-hanh",
-    "title": "Cây vận hành Vitot",
-    "route": "/kho/cay-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
-    "screen": "luong-kin-van-hanh",
-    "title": "Luồng kín vận hành",
-    "route": "/kho/luong-kin-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
     "screen": "lich-kho",
     "title": "Lịch kho",
     "route": "/kho/lich-kho",
@@ -482,18 +458,6 @@ window.VITOT_SCREENS = {
     "file": "src/departments/van-don/giao-dien/0066-giam-sat-ship.js"
    },
    {
-    "screen": "cay-van-hanh",
-    "title": "Cây vận hành Vitot",
-    "route": "/vandon/cay-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
-    "screen": "luong-kin-van-hanh",
-    "title": "Luồng kín vận hành",
-    "route": "/vandon/luong-kin-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
     "screen": "loi-cua-toi",
     "title": "Lỗi & phạt của tôi",
     "route": "/vandon/loi-cua-toi",
@@ -567,18 +531,6 @@ window.VITOT_SCREENS = {
     "title": "Ảnh bill",
     "route": "/ship/anh-bill",
     "file": "src/departments/ship/giao-dien/0074-anh-bill.js"
-   },
-   {
-    "screen": "cay-van-hanh",
-    "title": "Cây vận hành Vitot",
-    "route": "/ship/cay-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
-    "screen": "luong-kin-van-hanh",
-    "title": "Luồng kín vận hành",
-    "route": "/ship/luong-kin-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
     "screen": "loi-cua-toi",
@@ -829,18 +781,6 @@ window.VITOT_SCREENS = {
     "file": "src/departments/ke-toan-noi-bo/giao-dien/0165-kiem-soat-nhap-xuat-kho.js"
    },
    {
-    "screen": "cay-van-hanh",
-    "title": "Cây vận hành Vitot",
-    "route": "/ketoan/cay-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
-    "screen": "luong-kin-van-hanh",
-    "title": "Luồng kín vận hành",
-    "route": "/ketoan/luong-kin-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
     "screen": "quy-trinh-quy-dinh",
     "title": "Quy trình & Quy định",
     "route": "/ketoan/quy-trinh-quy-dinh",
@@ -933,18 +873,6 @@ window.VITOT_SCREENS = {
     "file": "src/departments/hcns/giao-dien/0172-luong.js"
    },
    {
-    "screen": "cay-van-hanh",
-    "title": "Cây vận hành Vitot",
-    "route": "/hcns/cay-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
-    "screen": "luong-kin-van-hanh",
-    "title": "Luồng kín vận hành",
-    "route": "/hcns/luong-kin-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
     "screen": "quy-trinh-quy-dinh",
     "title": "Quy trình & Quy định",
     "route": "/hcns/quy-trinh-quy-dinh",
@@ -1027,18 +955,6 @@ window.VITOT_SCREENS = {
     "file": "src/departments/thu-ngan/giao-dien/0270-bao-cao-ca.js"
    },
    {
-    "screen": "cay-van-hanh",
-    "title": "Cây vận hành Vitot",
-    "route": "/thungan/cay-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
-    "screen": "luong-kin-van-hanh",
-    "title": "Luồng kín vận hành",
-    "route": "/thungan/luong-kin-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
     "screen": "quy-trinh-quy-dinh",
     "title": "Quy trình & Quy định",
     "route": "/thungan/quy-trinh-quy-dinh",
@@ -1118,18 +1034,6 @@ window.VITOT_SCREENS = {
     "file": "src/departments/quan-tri-toi-uu/giao-dien/0148-app-du-lieu-ket-noi.js"
    },
    {
-    "screen": "cay-van-hanh",
-    "title": "Cây vận hành Vitot",
-    "route": "/quantri/cay-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
-    "screen": "luong-kin-van-hanh",
-    "title": "Luồng kín vận hành",
-    "route": "/quantri/luong-kin-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
     "screen": "quy-trinh-quy-dinh",
     "title": "Quy trình & Quy định",
     "route": "/quantri/quy-trinh-quy-dinh",
@@ -1204,18 +1108,6 @@ window.VITOT_SCREENS = {
     "title": "Báo cáo hiệu quả",
     "route": "/mkt/bao-cao-ads",
     "file": "src/departments/mkt-ads/giao-dien/0154-bao-cao-ads.js"
-   },
-   {
-    "screen": "cay-van-hanh",
-    "title": "Cây vận hành Vitot",
-    "route": "/mkt/cay-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
-    "screen": "luong-kin-van-hanh",
-    "title": "Luồng kín vận hành",
-    "route": "/mkt/luong-kin-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
     "screen": "quy-trinh-quy-dinh",
@@ -1293,18 +1185,6 @@ window.VITOT_SCREENS = {
     "title": "Hoàn / hủy đơn sàn",
     "route": "/shopee/hoan-huy-san",
     "file": "src/departments/shopee/giao-dien/0244-hoan-huy-san.js"
-   },
-   {
-    "screen": "cay-van-hanh",
-    "title": "Cây vận hành Vitot",
-    "route": "/shopee/cay-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
-    "screen": "luong-kin-van-hanh",
-    "title": "Luồng kín vận hành",
-    "route": "/shopee/luong-kin-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
     "screen": "quy-trinh-quy-dinh",
@@ -1391,18 +1271,6 @@ window.VITOT_SCREENS = {
     "title": "Kiểm soát kho",
     "route": "/ketoan-th/kiem-soat-nhap-xuat-kho",
     "file": "src/departments/ke-toan-noi-bo/giao-dien/0165-kiem-soat-nhap-xuat-kho.js"
-   },
-   {
-    "screen": "cay-van-hanh",
-    "title": "Cây vận hành Vitot",
-    "route": "/ketoan-th/cay-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
-   },
-   {
-    "screen": "luong-kin-van-hanh",
-    "title": "Luồng kín vận hành",
-    "route": "/ketoan-th/luong-kin-van-hanh",
-    "file": "(màn sinh lúc chạy từ component demo)"
    },
    {
     "screen": "quy-trinh-quy-dinh",

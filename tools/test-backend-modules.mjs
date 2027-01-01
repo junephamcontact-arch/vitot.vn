@@ -622,3 +622,23 @@ ok('Đăng xuất xóa dấu vết nhận diện tab/cookie/cache máy dùng chu
   assert.equal(admin.includes("'vh-device-id=; Path=/; Max-Age=0; SameSite=Lax'"), true);
   assert.equal(admin.includes("p === '/api/auth/logout' && req.method === 'POST'"), true);
 });
+
+ok('Bỏ Cây vận hành khỏi tài khoản nhân viên, Admin/Giám đốc giữ', () => {
+  const fs = require('fs');
+  const layer = fs.readFileSync('src/app/data/0485-bo-cay-van-hanh-nhan-vien.js', 'utf8');
+  const build = fs.readFileSync('tools/build-static.mjs', 'utf8');
+  const registryGen = fs.readFileSync('tools/gen-screen-registry.mjs', 'utf8');
+  assert.equal(build.includes('0485-bo-cay-van-hanh-nhan-vien.js'), true);
+  assert.equal(layer.includes('var BLOCKED=["cay-luong-kin","cay-van-hanh","luong-kin-van-hanh"]'), true);
+  assert.equal(layer.includes('dept==="admin"||dept==="giamdoc"'), true);
+  assert.equal(layer.includes('delete S[dept+":"+screen]'), true);
+  assert.equal(layer.includes('if(blocked(screen)&&!leaderAccount())'), true);
+  assert.equal(layer.includes('if(blocked(state.screen)&&!leaderAccount())'), true);
+  assert.equal(layer.includes('luong-kin-diem-nghen'), true); /* chỉ trong comment: Điểm nghẽn giữ */
+  assert.equal(registryGen.includes("dept!=='admin'&&dept!=='giamdoc'"), true);
+  for (const mod of ['sale','kho','van-don','ship','ke-toan-noi-bo','ke-toan-tong-hop','thu-ngan','mkt-ads','quan-tri-toi-uu']) {
+    const meta = fs.readFileSync('src/departments/'+mod+'/module.json', 'utf8');
+    assert.equal(meta.includes('/cay-van-hanh'), false, mod);
+    assert.equal(meta.includes('/luong-kin-van-hanh'), false, mod);
+  }
+});
