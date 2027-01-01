@@ -26,10 +26,10 @@ const dataMetrics = new AsyncLocalStorage(); // đo lượt gọi/byte theo từ
    Asia/Bangkok. Ngoài khung, lịch nền không gọi Neon/POS/Shopee
    và không giữ ấm; người dùng chủ động mở/thao tác vẫn vào được.
    VITOT_OPERATING_NOW_MS chỉ để harness kiểm giờ biên. */
-const { vitotOperatingMinutes, vitotInOperatingWindow } = require('./backend/core/operating-window'); /* Modular Monolith: core */
+const { vitotInOperatingWindow } = require('./backend/core/operating-window'); /* Modular Monolith: core */
 const backendModules = require('./backend/bootstrap').createBackend(); /* 13 module, một Render server; dispatch legacy giữ nguyên */
 const { MKT_SHARED_KEY_WRITE, MKT_SHARED_KEY_READ, inboxPageId } = require('./backend/modules/mkt/domain'); /* Backend Roadmap đợt 05 MKT Ads */
-const { SHOPEE_TZ, SHOPEE_SHARED_KEY_WRITE, SHOPEE_SHARED_KEY_READ, shopeeCreds, bangkokParts, shiftDateKey, validScheduleTime, nextShopeeRunAt, normScopeId, isShopeeName, selectedScopeSnapshot } = require('./backend/modules/shopee/domain'); /* Backend Roadmap đợt 06 Shopee */
+const { SHOPEE_TZ, SHOPEE_SHARED_KEY_WRITE, SHOPEE_SHARED_KEY_READ, shopeeCreds, bangkokParts, validScheduleTime, nextShopeeRunAt, normScopeId, isShopeeName, selectedScopeSnapshot } = require('./backend/modules/shopee/domain'); /* Backend Roadmap đợt 06 Shopee */
 const { THUNGAN_SHARED_KEY_WRITE, THUNGAN_SHARED_KEY_READ } = require('./backend/modules/thungan/domain'); /* Backend Roadmap đợt 08 Thu ngân */
 const { KETOAN_SHARED_KEY_WRITE, KETOAN_SHARED_KEY_READ } = require('./backend/modules/ketoan/domain'); /* Backend Roadmap đợt 11 Kế toán nội bộ */
 const { isAdminLike, isTrueAdmin, isDirectorUser } = require('./backend/modules/giamdoc/domain'); /* Backend Roadmap đợt 13 Giám đốc */
@@ -305,7 +305,6 @@ const { schedulerDecision } = require('./backend/core/scheduler'); /* Backend Ro
 const SCHEDULER85 = schedulerDecision(process.env);
 const HOME_ROLE85 = SCHEDULER85.role;
 const HOME_SECONDARY85 = SCHEDULER85.isSecondary;
-const HOME_PRIMARY85 = SCHEDULER85.isPrimary;
 const LEGACY_BACKGROUND = SCHEDULER85.legacyBackground;
 const SHIPNOTE_BACKGROUND = false; /* v85 bỏ hàng chờ ghi chú nền/cờ hostname */
 const WRITES_ENABLED = SCHEDULER85.writesEnabled;
@@ -3125,17 +3124,6 @@ async function testConnection(c, selectedOverride) {
   }
   const url = new URL(c.address);
   await assertPublicHost(url.hostname);
-  if (false) {
-    const port = Number(url.port || 5432);
-    await new Promise((resolve, reject) => {
-      const sock = net.connect({ host: url.hostname, port, timeout: 8000 });
-      sock.once('connect', () => { sock.destroy(); resolve(); });
-      sock.once('timeout', () => { sock.destroy(); reject(new Error('Máy chủ dữ liệu phản hồi chậm.')); });
-      sock.once('error', () => reject(new Error('Chưa nối được tới máy chủ dữ liệu.')));
-    });
-    return { ok: true, ms: Date.now() - started,
-      message: 'Đọc thử: nối được tới máy chủ dữ liệu (chưa xác thực đăng nhập DB).' };
-  }
   const headers = connAuthHeaders(c, url);
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 9000);
@@ -5115,7 +5103,6 @@ async function wfAuth(req,res){
   if(!user){sendJson(req,res,401,{error:'Phiên đã hết hạn, nhập PIN để đăng nhập lại.',code:'SESSION_EXPIRED'});return null;}
   return user;
 }
-const WF_ADMIN=['admin','giamdoc'];
 function wfCan(user,depts){return isAdminLike(user)||depts.includes(user.dept);}
 /* ---------- HCNS thật v20: gộp Neon (đệm 15p) + workflow/settings ----------
    Gộp SAU collectDatasets trên bản sao rows nên sửa HCNS hiện ngay ở
