@@ -1,5 +1,5 @@
 "use strict";
-/* v6.010127.48 (June 01/01/2027):
+/* v6.010127.49 (June 01/01/2027):
    - Bỏ Báo cáo Sale khỏi Admin/Giám đốc (sidebar, hub, panel,
      deep-link). Sale tự báo cáo + luồng dữ liệu giữ nguyên.
    - Thanh tab chính cố định (sticky dưới topbar) theo mẫu
@@ -68,6 +68,11 @@
     content.querySelectorAll(".mkt483-bar").forEach(function(m){
       while(m.firstChild)slot.appendChild(m.firstChild);
       m.remove();
+    });
+    /* Lịch sát lề phải nhất: mọi vt-df-wrap dồn cuối ô
+       phải, nút Điền báo cáo giữ cạnh lịch phía trái. */
+    slot.querySelectorAll(".vt-df-wrap").forEach(function(w){
+      slot.appendChild(w);
     });
     if(!slot.children.length)slot.remove();
   }

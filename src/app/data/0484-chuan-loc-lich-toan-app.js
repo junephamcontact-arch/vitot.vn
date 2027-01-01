@@ -11,7 +11,11 @@
    v21 (June 18:57): lọc ngày LUÔN cạnh phải cố định, cùng
    hàng tab (tab trái — lịch phải) dù hàng tab nằm trước hay
    sau nhóm chip ngày (Lịch sử phiếu); màn không tab thì nút
-   ở cuối phải hàng lọc; không hàng riêng, không trùng. */
+   ở cuối phải hàng lọc; không hàng riêng, không trùng.
+   v6.010127.49 (June 01/01/2027): ngày đơn Marketing
+   (Ngày báo cáo/Ngày điền/chọn ngày trong tuần) cũng dùng
+   lịch chuẩn này; mọi lịch dồn sát lề phải thanh tab cố
+   định, nút thao tác cạnh lịch ở phía trái lịch. */
 (function(){
   if(window.__vtDateFilter) return;
   window.__vtDateFilter=true;
@@ -125,6 +129,11 @@
     return {from:from,to:to};
   }
   function currentRange(group){
+    if(group.type==="single"){
+      var inp=document.getElementById(group.inputId);
+      var val=(inp&&inp.value)||todayKey();
+      return [val,val];
+    }
     var v=group.value;
     if(v==="custom"){
       var di=findDateInputs(group.scopeEl);
@@ -143,7 +152,7 @@
       +'<button type="button" class="vt-df-btn" data-vt-df-open="'
       +group.id+'" aria-haspopup="dialog">'
       +'<span class="vt-df-ico" aria-hidden="true">📅</span>'
-      +'<span>'+label+'</span></button>';
+      +'<span>'+(group.prefix?group.prefix+" ":"")+label+'</span></button>';
     return h+"</span>";
   }
   /* June 31/12: màn có tab lọc thì tab trái, lịch phải cùng
@@ -195,6 +204,24 @@
     }
   }
   function placeWrap(wrap,anchorEl,hostEl){
+    var fixedBar=anchorEl&&anchorEl.closest
+      ?anchorEl.closest(".vt-fixed-tabbar"):null;
+    if(fixedBar){
+      var slot=fixedBar.querySelector(":scope > .vt-tabbar-right");
+      if(!slot){
+        slot=document.createElement("div");
+        slot.className="vt-tabbar-right";
+        fixedBar.appendChild(slot);
+      }
+      if(wrap.parentElement!==slot)slot.appendChild(wrap);
+      /* Lịch luôn cuối cùng = sát lề phải; nút thao tác
+         (Điền báo cáo) nằm cạnh lịch phía trái. */
+      slot.querySelectorAll(".vt-df-wrap").forEach(function(w){
+        slot.appendChild(w);
+      });
+      collapseEmpty(anchorEl);
+      return;
+    }
     var tabRow=findTabRow(anchorEl);
     if(tabRow){
       tabRow.classList.add("vt-df-tabrow");
@@ -218,6 +245,7 @@
     tmp.innerHTML=triggerHTML(group);
     var wrap=tmp.firstChild;
     wrap.setAttribute("data-vt-df-key",group.key);
+    wrap.setAttribute("data-vt-df-attr",group.attr);
     placeWrap(wrap,anchorEl,
       hostEl||(anchorEl&&anchorEl.parentElement));
     group.triggerEl=wrap;
@@ -275,7 +303,10 @@
   function refreshWrap(wrap,label){
     if(!wrap) return;
     var span=wrap.querySelector(".vt-df-btn span:last-child");
-    if(span&&label) span.textContent=label;
+    if(span&&label){
+      var g=registry[wrap.getAttribute("data-vt-df")];
+      span.textContent=(g&&g.prefix?g.prefix+" ":"")+label;
+    }
   }
   function enhanceChips(){
     var content=document.getElementById("content");
@@ -401,34 +432,45 @@
     });
   }
   function enhanceMarketing(){
-    var from=document.getElementById("mkt483From");
-    var to=document.getElementById("mkt483To");
-    if(!from||!to) return;
-    var bar=from.closest(".mkt483-bar");
-    if(!bar) return;
-    var existedMkt=bar.querySelector(".vt-df-wrap");
-    if(existedMkt){
-      [from,to].forEach(function(inp){
+    var specs=[
+      {attr:"mkt483",type:"pair",prefix:"Kỳ"},
+      {attr:"mkt483Date",type:"single",inputId:"mkt483Date",
+       prefix:"Ngày"},
+      {attr:"mkt483WeekDate",type:"single",
+       inputId:"mkt483WeekDate",prefix:"Ngày trong tuần"}];
+    specs.forEach(function(spec){
+      var from=document.getElementById("mkt483From");
+      var to=document.getElementById("mkt483To");
+      var single=spec.inputId
+        ?document.getElementById(spec.inputId):null;
+      if(spec.type==="pair"&&(!from||!to))return;
+      if(spec.type==="single"&&!single)return;
+      var anchor=spec.type==="pair"?from:single;
+      var host=anchor.closest(
+        ".vt-tabbar-right,.mkt483-bar")
+        ||anchor.parentElement;
+      var label=spec.type==="pair"
+        ?rangeLabel(from.value,to.value):dmy(single.value);
+      var existed=document.querySelector(
+        '#content .vt-df-wrap[data-vt-df-attr="'
+        +spec.attr+'"]');
+      var inputs=spec.type==="pair"?[from,to]:[single];
+      inputs.forEach(function(inp){
         var lb=inp.closest("label");
         (lb||inp).classList.add("vt-df-hidden");
       });
-      updateExisting(existedMkt,{
-        type:"pair",attr:"mkt483",scopeEl:bar,
-        value:"custom",label:rangeLabel(from.value,to.value),
-        values:["custom"],triggerEl:existedMkt},
-        bar.firstChild,bar);
-      return;
-    }
-    var group=register({
-      type:"pair",attr:"mkt483",scopeEl:bar,
-      value:"custom",label:rangeLabel(from.value,to.value),
-      values:["custom"]
+      var fields={type:spec.type,attr:spec.attr,
+        inputId:spec.inputId,prefix:spec.prefix,
+        scopeEl:host,value:"custom",label:label,
+        values:["custom"]};
+      if(existed){
+        fields.triggerEl=existed;
+        updateExisting(existed,fields,anchor,host);
+        return;
+      }
+      var group=register(fields);
+      mount(group,anchor,host);
     });
-    [from,to].forEach(function(inp){
-      var lb=inp.closest("label");
-      (lb||inp).classList.add("vt-df-hidden");
-    });
-    mount(group,bar.firstChild,bar);
   }
   function enhance(){
     try{cleanupDuplicates();
@@ -472,7 +514,7 @@
     return h+"</div></div>";
   }
   function supported(group,presetKey){
-    if(group.type==="pair") return true;
+    if(group.type==="pair"||group.type==="single") return true;
     if(group.values.indexOf("custom")>=0) return true;
     var v=presetKey==="7d"
       ?(group.values.indexOf("7d")>=0?"7d"
@@ -485,7 +527,8 @@
     var next=new Date(Date.UTC(viewY,viewM+1,1));
     pop.innerHTML=
       '<div class="vt-df-presets">'
-      +PRESETS.map(function(p){
+      +(openGroup.type==="single"
+        ?PRESETS.slice(0,2):PRESETS).map(function(p){
         var r=presetRange(p[0]);
         var on=r[0]===selFrom&&r[1]===selTo;
         var dis=supported(openGroup,p[0])?"":" disabled"
@@ -499,10 +542,11 @@
       +'<input class="vt-df-input" data-vt-df-from '
       +'value="'+dmy(selFrom)+'" inputmode="numeric" '
       +'aria-label="Từ ngày">'
-      +'<span class="vt-df-arrow">→</span>'
-      +'<input class="vt-df-input" data-vt-df-to '
-      +'value="'+dmy(selTo)+'" inputmode="numeric" '
-      +'aria-label="Đến ngày">'
+      +(openGroup.type==="single"?""
+        :'<span class="vt-df-arrow">→</span>'
+        +'<input class="vt-df-input" data-vt-df-to '
+        +'value="'+dmy(selTo)+'" inputmode="numeric" '
+        +'aria-label="Đến ngày">')
       +'<button type="button" class="vt-df-clear" '
       +'data-vt-df-clear aria-label="Xóa chọn">×</button></div>'
       +'<div class="vt-df-nav">'
@@ -561,6 +605,11 @@
     var scope=group.scopeEl&&document.contains(group.scopeEl)
       ?group.scopeEl:document.getElementById("content");
     var di=findDateInputs(scope);
+    if(group.type==="single"){
+      setInput(document.getElementById(group.inputId),from);
+      setTimeout(schedule,60);
+      return;
+    }
     if(group.type==="pair"){
       setInput(document.getElementById("mkt483From"),from);
       setTimeout(function(){
@@ -584,7 +633,7 @@
     }
   }
   function applyGroup(group,presetKey,from,to){
-    if(group.type==="pair"){
+    if(group.type==="single"||group.type==="pair"){
       applyCustom(group,from,to);return;
     }
     var direct=null;
@@ -644,7 +693,9 @@
     var day=e.target.closest("[data-vt-df-day]");
     if(day){
       var k=day.getAttribute("data-vt-df-day");
-      if(pickStep===0){selFrom=k;selTo=k;pickStep=1;}
+      if(openGroup.type==="single"){
+        selFrom=k;selTo=k;pickStep=0;
+      }else if(pickStep===0){selFrom=k;selTo=k;pickStep=1;}
       else{
         if(k<selFrom){selTo=selFrom;selFrom=k;}
         else selTo=k;
@@ -679,7 +730,7 @@
       var fromIn=pop.querySelector("[data-vt-df-from]");
       var toIn=pop.querySelector("[data-vt-df-to]");
       var f=parseDmy(fromIn.value)||selFrom;
-      var t=parseDmy(toIn.value)||selTo;
+      var t=toIn?(parseDmy(toIn.value)||selTo):f;
       if(!f||!t) return;
       if(f>t){var tmp=f;f=t;t=tmp;}
       var presetKey=null;

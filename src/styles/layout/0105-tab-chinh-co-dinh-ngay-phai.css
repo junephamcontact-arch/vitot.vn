@@ -1,10 +1,10 @@
-/* v6.010127.48 (June 01/01/2027): thanh tab chính cố định
+/* v6.010127.49 (June 01/01/2027): thanh tab chính cố định
    theo mẫu Marketing — một thanh xanh nhạt tràn bề rộng,
    tab trái, ngày/lọc lịch cạnh phải cùng hàng, dính dưới
    topbar khi cuộn. Nút/tab/ô ngày cùng chuẩn 0098:
    PC chip 32px, Mobile 36px, bo 10px. */
 #content .vt-fixed-tabbar{
-  position:sticky!important;top:8px;z-index:45;
+  position:sticky!important;top:0;z-index:45;
   display:flex!important;align-items:center;flex-wrap:wrap;
   gap:6px 10px;width:100%;box-sizing:border-box;
   padding:5px!important;margin:0 0 12px!important;
@@ -40,8 +40,11 @@
 }
 /* Ngày/lọc lịch: ô phải cố định cuối hàng tab. */
 #content .vt-fixed-tabbar .vt-tabbar-right{
-  display:flex;align-items:center;flex-wrap:wrap;gap:8px;
+  display:flex;align-items:center;flex-wrap:nowrap;gap:8px;
   margin-left:auto;flex:none;justify-content:flex-end;
+}
+#content .vt-fixed-tabbar .vt-tabbar-right .vt-df-wrap{
+  order:99;margin-left:0!important;
 }
 #content .vt-fixed-tabbar .vt-df-wrap{
   margin-left:0!important;flex:none;
@@ -74,10 +77,10 @@
   display:flex!important;
 }
 @media(max-width:767px){
-  #content .vt-fixed-tabbar{top:6px;padding:4px!important}
+  #content .vt-fixed-tabbar{top:0;padding:4px!important}
   #content .vt-fixed-tabbar .vt-fixed-tabs{flex-wrap:nowrap}
   #content .vt-fixed-tabbar .vt-tabbar-right{
-    flex:1 1 100%;justify-content:flex-end;
+    flex:1 1 100%;flex-wrap:wrap;justify-content:flex-end;
   }
   #content .vt-fixed-tabbar .vt-tabbar-right label{
     flex-wrap:wrap;justify-content:flex-end;
