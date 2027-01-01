@@ -385,8 +385,16 @@ async function saleApiSaleReportPostHandler(deps, ctx) {
     const repName = isSaleSupervisorU(user) ? (String(b.name || '').trim() || user.name) : user.name; /* .93: không quản lí thì chỉ báo cáo cho chính mình, bất kể bộ phận */
     /* .91: nộp lại cùng người + cùng ngày là SỬA bản cũ (không cộng
        dồn hai bản), giữ giờ nộp đầu tiên để tính đúng hạn thái độ. */
+    /* June duyệt 22:14 01/01/2027: Sale chỉ điền ngày trong
+       tháng hiện tại, không quá hôm nay, điền rồi khóa —
+       máy chủ chặn nộp trùng/ngoài tháng/tương lai. */
+    const _tk = todayKey();
+    if (repDate.slice(0, 7) !== _tk.slice(0, 7) || repDate > _tk)
+      return send(res, 400, { error: 'Chỉ điền báo cáo các ngày trong tháng hiện tại, không quá hôm nay.' });
     const curReports = saleReportsAll();
     const existIdx = curReports.findIndex(r => r.name === repName && r.date === repDate);
+    if (existIdx >= 0)
+      return send(res, 409, { error: 'Báo cáo ngày này đã nộp và đã khóa. Cần sửa số, liên hệ Admin.' });
     const rec = { id: existIdx >= 0 ? curReports[existIdx].id : 'r' + Date.now(), date: repDate, name: repName, orders: _orders, leads: _leads, newOrders: _new, oldMsgs: null, revenue: _rev, note: existIdx >= 0 ? [curReports[existIdx].note || '', `[${user.name} sửa ${nowText()}: tổng ${Number(curReports[existIdx].orders)||0}→${_orders} · lead ${Number(curReports[existIdx].leads)||0}→${_leads} · mới ${Number(curReports[existIdx].newOrders)||0}→${_new} · DT ${(Number(curReports[existIdx].revenue)||0).toLocaleString('vi-VN')}đ→${_rev.toLocaleString('vi-VN')}đ]`].filter(Boolean).join(' ') : (b.note || ''), at: existIdx >= 0 ? (curReports[existIdx].at || '') : nowText(), updatedAt: existIdx >= 0 ? nowText() : '', updatedBy: existIdx >= 0 ? user.name : '' };
     const out = existIdx >= 0 ? curReports.map((r, i) => i === existIdx ? rec : r) : [...curReports, rec];
     try { await saveSaleReportsAll(out); }
@@ -406,6 +414,8 @@ async function saleApiSaleReportEditPostHandler(deps, ctx) {
     if (!isAdmin(user)) return send(res, 403, { error: 'Chỉ Admin mới sửa báo cáo của Sale được.' });
     await ensureSaleStore();
     const b = await readBody(req);
+    const reason = String(b.reason || '').trim().slice(0, 500);
+    if (reason.length < 3) return send(res, 400, { error: 'Chưa nhập lý do sửa báo cáo.' });
     const cur = saleReportsAll();
     /* v2.201226.32: client Admin đọc db.sale nên reportId là id số
        Neon, còn saleStore dùng id băm date|name|at|orders|revenue.
@@ -430,12 +440,12 @@ async function saleApiSaleReportEditPostHandler(deps, ctx) {
     if (cur.some((r, i) => i !== idx && r.name === old.name && r.date === date)) return send(res, 400, { error: `${old.name} đã có báo cáo ngày ${date.split('-').reverse().join('/')} — không đổi trùng ngày được.` });
     const fmt = r => `${r.date} · tổng ${Number(r.orders)||0} · lead ${Number(r.leads)||0} · mới ${Number(r.newOrders)||0} · KH cũ ${Math.max(0,(Number(r.orders)||0)-(Number(r.newOrders)||0))} · DT ${(Number(r.revenue)||0).toLocaleString('vi-VN')}đ`;
     const rec = { ...old, date, orders, leads, newOrders, revenue, updatedAt: nowText(), updatedBy: user.name,
-      note: [old.note || '', `[Admin ${user.name} sửa ${nowText()}: ${fmt(old)} → ${fmt({date,orders,leads,newOrders,revenue})}]`].filter(Boolean).join(' ') };
+      note: [old.note || '', `[Admin ${user.name} sửa ${nowText()}: ${fmt(old)} → ${fmt({date,orders,leads,newOrders,revenue})} · Lý do: ${reason}]`].filter(Boolean).join(' ') };
     const out = cur.map((r, i) => i === idx ? rec : r);
     try { await saveSaleReportsAll(out); } catch (e) { return send(res, 500, { error: 'Không lưu được báo cáo đã sửa: ' + e.message }); }
-    audit(req, user, 'Sale — Admin sửa báo cáo ngày', `${old.name}: ${fmt(old)} → ${fmt(rec)}`);
+    audit(req, user, 'Sale — Admin sửa báo cáo ngày', `${old.name}: ${fmt(old)} → ${fmt(rec)} · Lý do: ${reason}`);
     let notified = false;
-    try { requireWritable(); await insertNotifications([[nowVi(), user.name, old.name, `Admin đã sửa báo cáo ngày ${date.split('-').reverse().join('/')} của bạn: ${fmt(rec)}. Số cũ: ${fmt(old)}.`, '']]); await loadMessages(); notified = true; }
+    try { requireWritable(); await insertNotifications([[nowVi(), user.name, old.name, `Admin đã sửa báo cáo ngày ${date.split('-').reverse().join('/')} của bạn: ${fmt(rec)}. Số cũ: ${fmt(old)}. Lý do: ${reason}.`, '']]); await loadMessages(); notified = true; }
     catch (e) { console.error('Thông báo sửa báo cáo lỗi:', e.message); }
     try { await attReconcileDeductions(old.name, String(date).slice(0, 7)); } catch (e) { console.error('Đối chiếu trừ điểm sửa báo cáo lỗi:', e.message); }
     return send(res, 200, { ok: true, sale_reports: out, report: rec, notified });

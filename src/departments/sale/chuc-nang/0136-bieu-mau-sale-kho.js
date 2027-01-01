@@ -6,7 +6,8 @@ FORMS["kpi-weights"]={t:"Sửa trọng số điểm KPI",sub:"Tổng trọng s�
 FORMS["report-edit"]={t:"Sửa báo cáo",sub:"Lưu sẽ giữ vết và thông báo cho Sale",
   fields:[["date","Ngày báo cáo","date","2026-12-15","",1],["orders","Tổng đơn","number","","",1],
           ["lead","Lead","number","","",1],["newOrders","Đơn lead mới","number","","",1],
-          ["rev","Doanh thu (đ)","number","","",1]],
+          ["rev","Doanh thu (đ)","number","","",1],
+          ["reason","Lý do sửa (bắt buộc, ghi nhật ký)","textarea","","Ví dụ: Sale điền nhầm số…",1]],
   done:function(){return "Đã sửa báo cáo và giữ vết sửa, KPI tính lại";}};
 FORMS["sale-mode"]={t:"Sửa hình thức mặc định",sub:"Đăng ký theo ngày thắng hình thức mặc định",
   fields:[["mode","Hình thức mặc định","select",["Offline","Online","Parttime"]]],

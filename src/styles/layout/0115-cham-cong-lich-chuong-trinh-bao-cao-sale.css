@@ -1,0 +1,11 @@
+/* June duyệt 22:14 01/01/2027: lịch chấm công góc phải panel,
+   chương trình đã kết thúc mờ dòng. Chuẩn ô/nút 30px bo 5px giữ nguyên. */
+#vtAttHistPanel .panel-head{align-items:center}
+#vtAttHistPanel .vt-att-hist-filter{margin-left:auto;display:inline-flex;align-items:center}
+#vtAttHistPanel .vt-df-wrap{margin-left:auto}
+tr.promo-ended{opacity:.55}
+tr.promo-ended:hover,tr.promo-ended:focus-within{opacity:.85}
+@media(max-width:760px){
+  #vtAttHistPanel .panel-head{flex-wrap:wrap}
+  #vtAttHistPanel .vt-att-hist-filter{margin-left:auto}
+}

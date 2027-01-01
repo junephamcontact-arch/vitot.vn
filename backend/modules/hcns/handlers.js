@@ -672,6 +672,43 @@ async function hcnsApiAttAdminHistoryGetHandler(deps, ctx) {
     });
   }
 
+async function hcnsApiAttMyHistoryGetHandler(deps, ctx) {
+  const { res, url, user } = ctx;
+  const { attModeOf, attPenaltyMin, attendanceList, hmToMin, parseDateKey, send, todayKey } = deps;
+  /* June duyệt 22:14 01/01/2027: nhân viên chỉ xem lịch sử
+     chấm công của chính mình theo kỳ chọn trên lịch chuẩn.
+     Tối đa 92 ngày/lượt, chỉ trả đúng khoảng ngày đã chọn. */
+  const tk = todayKey();
+  const valid = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '') && parseDateKey(v) === v;
+  let from = String(url.searchParams.get('from') || '');
+  let to = String(url.searchParams.get('to') || '');
+  if (!valid(from) || !valid(to)) { from = tk.slice(0, 7) + '-01'; to = tk; }
+  if (from > to) { const t = from; from = to; to = t; }
+  const span = Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 864e5) + 1;
+  if (span > 92) return send(res, 400, { error: 'Chỉ xem lịch sử chấm công tối đa 92 ngày mỗi lần.' });
+  const hmOf = v => { const m = String(v || '').match(/(\d{1,2}):(\d{2})/); return m ? m[1].padStart(2, '0') + ':' + m[2] : ''; };
+  const byDate = new Map();
+  for (const r of attendanceList() || []) {
+    if (!r || r.name !== user.name) continue;
+    const date = parseDateKey(r.date);
+    if (!date || date < from || date > to) continue;
+    byDate.set(date, r);
+  }
+  const rows = [];
+  for (let d = new Date(from + 'T00:00:00Z'); ; d.setUTCDate(d.getUTCDate() + 1)) {
+    const date = d.toISOString().slice(0, 10);
+    const r = byDate.get(date) || {};
+    const inHm = hmOf(r.in), outHm = hmOf(r.out);
+    const rawMin = inHm && outHm ? Math.max(0, hmToMin(outHm) - hmToMin(inHm)) : 0;
+    const workMin = rawMin ? Math.max(0, rawMin - attPenaltyMin(user.name, date, rawMin)) : 0;
+    rows.push({ date, mode: (attModeOf(user.name, date) || {}).mode || '', in: inHm, out: outHm, workMin,
+      status: inHm && outHm ? 'Đã ra ca' : inHm ? (date === tk ? 'Đang làm' : 'Thiếu giờ ra') : outHm ? 'Thiếu giờ vào' : 'Chưa chấm công' });
+    if (date === to) break;
+  }
+  rows.reverse();
+  return send(res, 200, { ok: true, from, to, rows });
+}
+
 async function hcnsApiAttLocStatusGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
   const { attLocStatusFor, attLocSweepChecks, send } = deps;
@@ -3273,4 +3310,4 @@ async function handleSchedulePolicy(deps, req,res) {
   }catch(e){console.error('[schedule-policy sync]',e&&e.message);}
   return sendJson(req,res,200,{ok:true,schedulePolicy:schedulePolicy(data)});
 }
-module.exports = { LEGACY_ENDPOINTS, pinResetOptionsHandler, hcnsApiPinResetRequestPostHandler, hcnsApiHrmHandler, hcnsApiWorkScheduleGetHandler, hcnsApiWorkSchedulePostHandler, hcnsApiAttMineGetHandler, hcnsApiAttStaffShiftsGetHandler, hcnsApiAttStaffShiftsPostHandler, hcnsApiAttModePostHandler, hcnsApiAttModeDecidePostHandler, hcnsApiAttModeCleanupPendingPostHandler, hcnsApiAttAdminModePostHandler, hcnsApiAttAdminEditPunchPostHandler, hcnsApiAttAdminDeletePunchPostHandler, hcnsApiAttWorkingNowGetHandler, hcnsApiAttLocStatusGetHandler, hcnsApiAttLocCheckNowPostHandler, hcnsApiAttLocPingPostHandler, hcnsApiAttBoardGetHandler, hcnsApiAttReportGetHandler, hcnsApiAttFlagExplainPostHandler, hcnsApiAttFlagSeenPostHandler, hcnsApiAttFlagDecidePostHandler, hcnsApiAttMakeupPostHandler, hcnsApiAttMakeupDecidePostHandler, hcnsApiAttAttitudeGetHandler, hcnsApiAttAttitudePostHandler, hcnsApiAttDevicesRegisterPostHandler, hcnsApiAttDevicesGetHandler, hcnsApiAttDevicesDecidePostHandler, hcnsApiSettingsAttendanceCapturePostHandler, hcnsApiSettingsAttendanceConfirmIpPostHandler, hcnsApiSettingsAttendancePostHandler, hcnsApiAttSweepPostHandler, hcnsApiAttendanceGetHandler, hcnsApiAttendancePostHandler, hcnsApiAttendanceReconGetHandler, hcnsApiAttAdminHistoryGetHandler , hrmHandle, hrmHandleInner106 , handleSchedulePolicy };
+module.exports = { LEGACY_ENDPOINTS, pinResetOptionsHandler, hcnsApiPinResetRequestPostHandler, hcnsApiHrmHandler, hcnsApiWorkScheduleGetHandler, hcnsApiWorkSchedulePostHandler, hcnsApiAttMineGetHandler, hcnsApiAttStaffShiftsGetHandler, hcnsApiAttStaffShiftsPostHandler, hcnsApiAttModePostHandler, hcnsApiAttModeDecidePostHandler, hcnsApiAttModeCleanupPendingPostHandler, hcnsApiAttAdminModePostHandler, hcnsApiAttAdminEditPunchPostHandler, hcnsApiAttAdminDeletePunchPostHandler, hcnsApiAttWorkingNowGetHandler, hcnsApiAttLocStatusGetHandler, hcnsApiAttLocCheckNowPostHandler, hcnsApiAttLocPingPostHandler, hcnsApiAttBoardGetHandler, hcnsApiAttReportGetHandler, hcnsApiAttFlagExplainPostHandler, hcnsApiAttFlagSeenPostHandler, hcnsApiAttFlagDecidePostHandler, hcnsApiAttMakeupPostHandler, hcnsApiAttMakeupDecidePostHandler, hcnsApiAttAttitudeGetHandler, hcnsApiAttAttitudePostHandler, hcnsApiAttDevicesRegisterPostHandler, hcnsApiAttDevicesGetHandler, hcnsApiAttDevicesDecidePostHandler, hcnsApiSettingsAttendanceCapturePostHandler, hcnsApiSettingsAttendanceConfirmIpPostHandler, hcnsApiSettingsAttendancePostHandler, hcnsApiAttSweepPostHandler, hcnsApiAttendanceGetHandler, hcnsApiAttendancePostHandler, hcnsApiAttendanceReconGetHandler, hcnsApiAttAdminHistoryGetHandler, hcnsApiAttMyHistoryGetHandler , hrmHandle, hrmHandleInner106 , handleSchedulePolicy };

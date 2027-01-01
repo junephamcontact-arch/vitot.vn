@@ -958,37 +958,119 @@ function regShiftCell(person,date){
   return t?esc(t)+'<span class="dt-sub">Theo mặc định</span>'
     :"Chưa chọn giờ";
 }
-/* Lịch sử chấm công: thêm cột Đăng kí cạnh Vào/Ra ca */
+/* Lịch sử chấm công (June duyệt 22:14 01/01/2027):
+   nút lịch chuẩn góc phải panel, mặc định tháng hiện tại,
+   hiện từng ngày 1→hôm nay; chọn kỳ nào kéo đúng kỳ đó
+   từ máy chủ (chỉ của chính mình), không trùng dòng hôm nay. */
+var vtAttHist={from:"",to:"",rows:null,loading:false,error:"",key:""};
+function vtAttIso(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+function vtAttRange(){
+  if(vtAttHist.from&&vtAttHist.to)return [vtAttHist.from,vtAttHist.to];
+  var t=new Date(WS_TODAY.getFullYear(),WS_TODAY.getMonth(),WS_TODAY.getDate());
+  return [vtAttIso(new Date(t.getFullYear(),t.getMonth(),1)),vtAttIso(t)];
+}
+function vtAttLoad(from,to){
+  var key=from+"|"+to;
+  if(vtAttHist.loading&&vtAttHist.key===key)return;
+  vtAttHist.from=from;vtAttHist.to=to;vtAttHist.key=key;
+  vtAttHist.loading=true;vtAttHist.error="";
+  if(!window.vitotApiFetch){vtAttHist.loading=false;return;}
+  window.vitotApiFetch("/api/legacy/att/my-history?from="+from+"&to="+to)
+    .then(function(j){
+      if(vtAttHist.key!==key)return;
+      vtAttHist.loading=false;
+      vtAttHist.rows=(j&&j.rows)||[];
+      if(document.getElementById("vtAttHistPanel"))
+        renderScreen({preserve:true});
+    }).catch(function(e){
+      if(vtAttHist.key!==key)return;
+      vtAttHist.loading=false;
+      vtAttHist.error=(e&&e.message)||"Chưa đọc được lịch sử chấm công";
+      if(document.getElementById("vtAttHistPanel"))
+        renderScreen({preserve:true});
+    });
+}
+function vtAttPreset(v){
+  var t=new Date(WS_TODAY.getFullYear(),WS_TODAY.getMonth(),WS_TODAY.getDate());
+  function sh(n){var d=new Date(t);d.setDate(d.getDate()+n);return vtAttIso(d);}
+  if(v==="today")return [vtAttIso(t),vtAttIso(t)];
+  if(v==="yesterday")return [sh(-1),sh(-1)];
+  if(v==="7d")return [sh(-6),vtAttIso(t)];
+  if(v==="month")return [vtAttIso(new Date(t.getFullYear(),t.getMonth(),1)),vtAttIso(t)];
+  return null;
+}
+if(!window.__vtAttHistEvents){
+  window.__vtAttHistEvents=true;
+  document.addEventListener("click",function(e){
+    var b=e.target.closest&&e.target.closest("[data-att-history-period]");
+    if(!b)return;
+    var v=b.getAttribute("data-att-history-period");
+    if(v==="custom")return; /* chờ ô từ/đến ngày của lịch chuẩn */
+    var r=vtAttPreset(v);if(!r)return;
+    vtAttHist.rows=null;vtAttLoad(r[0],r[1]);
+    renderScreen({preserve:true});
+  },true);
+  var vtAttCustomTimer=null;
+  document.addEventListener("change",function(e){
+    if(e.target.id!=="vtAttFrom"&&e.target.id!=="vtAttTo")return;
+    clearTimeout(vtAttCustomTimer);
+    vtAttCustomTimer=setTimeout(function(){
+      var f=document.getElementById("vtAttFrom"),
+          t=document.getElementById("vtAttTo");
+      if(!f||!t||!f.value||!t.value)return;
+      var a=f.value,b=t.value;if(a>b){var x=a;a=b;b=x;}
+      vtAttHist.rows=null;vtAttLoad(a,b);
+      renderScreen({preserve:true});
+    },80);
+  },true);
+}
 attHistoryPanel=function(){
-  var me=wsMe(), rows=attHistoryRows();
-  var closed=rows.reduce(function(t,r){
-    var q=r.day.split("/").map(Number);
-    return t+(r.out?wcCalc(me,new Date(q[2],q[1]-1,q[0]),
-      r.in,r.out).paidMin:0); },0);
-  var body=rows.map(function(r){
-    var p=r.day.split("/").map(Number);
-    var date=new Date(p[2],p[1]-1,p[0]);
-    var wc=wcCalc(me,date,r.in,r.out);
-    return '<tr data-search="'+esc(r.day+" "+r.mode+" "
-        +shiftDayLabel(me,date)+" "+r.st)+'">'
-      +dtNameCell("Ngày",r.day,
-        r.day===wsFmtFull(WS_TODAY)?"Hôm nay":"")
-      +dtCell("Hình thức",
-        pill(r.mode,modeTone(wsModeKey(r.mode))),"dt-center")
+  var me=wsMe(),range=vtAttRange(),from=range[0],to=range[1];
+  if(!vtAttHist.rows&&!vtAttHist.loading&&!vtAttHist.error)
+    setTimeout(function(){vtAttLoad(from,to);},0);
+  var byDate={};
+  (vtAttHist.rows||[]).forEach(function(r){byDate[r.date]=r;});
+  /* Chưa có dữ liệu kỳ: hiện khung từng ngày của kỳ, không
+     bịa giờ; hôm nay lấy trạng thái thật đang hiển thị. */
+  var days=[],d=new Date(from+"T00:00:00"),end=new Date(to+"T00:00:00");
+  while(d<=end&&days.length<92){days.push(vtAttIso(d));d.setDate(d.getDate()+1);}
+  days.reverse();
+  var todayIso=vtAttIso(WS_TODAY),aToday=wsAttOf(me);
+  var closed=0;
+  var body=days.map(function(iso){
+    var q=iso.split("-").map(Number);
+    var date=new Date(q[0],q[1]-1,q[2]);
+    var r=byDate[iso]||null;
+    var inT=r?r.in:"",outT=r?r.out:"";
+    if(iso===todayIso&&!r){inT=aToday.in||"";outT=aToday.out||"";}
+    var wc=wcCalc(me,date,inT,outT);
+    if(outT)closed+=wc.paidMin;
+    var modeKey=r&&r.mode?(r.mode==="office"?"cty":r.mode):wsModeOn(me,date);
+    var modeLbl=modeLabel(modeKey);
+    var rest=modeKey==="off"||modeLbl==="Nghỉ";
+    var st,tone;
+    if(rest&&!inT&&!outT){st="Nghỉ";tone="grey";}
+    else if(inT&&outT){st="Đã ra ca";tone="green";}
+    else if(inT){st=iso===todayIso?"Đang làm":"Thiếu giờ ra";tone=iso===todayIso?"blue":"amber";}
+    else if(outT){st="Thiếu giờ vào";tone="amber";}
+    else if(iso>todayIso){st="Chưa tới ngày";tone="grey";}
+    else{st="Chưa chấm công";tone="grey";}
+    var dayLbl=String(q[2]).padStart(2,"0")+"/"+String(q[1]).padStart(2,"0")+"/"+q[0];
+    return '<tr data-search="'+esc(dayLbl+" "+modeLbl+" "+shiftDayLabel(me,date)+" "+st)+'">'
+      +dtNameCell("Ngày",dayLbl,iso===todayIso?"Hôm nay":"")
+      +dtCell("Hình thức",modeLbl?pill(modeLbl,modeTone(wsModeKey(modeLbl))):"—","dt-center")
       +dtCell("Đăng kí",regShiftCell(me,date),"dt-center")
-      +dtCell("Vào ca",esc(r.in||"—"),"dt-center")
-      +dtCell("Ra ca",esc(r.out||"—"),"dt-center")
-      +dtCell("Giờ tính công",r.out
-        ?esc(wcFmt(wc.paidMin))
-          +(attCanSeeExcess()&&wc.excessMin
-            ?'<span class="dt-sub">dư '
-              +esc(wcFmt(wc.excessMin))+' chưa tính</span>':"")
-        :(r.in?"Đang làm":"—"),"dt-center")
-      +dtCell("Trạng thái",pill(r.st,r.tone),"dt-center")
+      +dtCell("Vào ca",esc(inT||"—"),"dt-center")
+      +dtCell("Ra ca",esc(outT||"—"),"dt-center")
+      +dtCell("Giờ tính công",outT?esc(wcFmt(wc.paidMin))
+        +(attCanSeeExcess()&&wc.excessMin
+          ?'<span class="dt-sub">dư '+esc(wcFmt(wc.excessMin))+' chưa tính</span>':"")
+        :(inT?"Đang làm":"—"),"dt-center")
+      +dtCell("Trạng thái",pill(st,tone),"dt-center")
       +'</tr>';
   }).join("");
   var foot='<tr>'
-    +dtTotalName("ngày",rows.length,
+    +dtTotalName("ngày",days.length,
       attCanSeeExcess()
         ?"Tính công theo ca đăng kí · dư chưa duyệt OT không tính"
         :"Tính công theo ca đăng kí")
@@ -996,18 +1078,32 @@ attHistoryPanel=function(){
     +dtCell("Đăng kí","—","dt-center")
     +dtCell("Vào ca","—","dt-center")
     +dtCell("Ra ca","—","dt-center")
-    +dtCell("Giờ tính công",esc(wcFmt(closed)),
-      "dt-center")
+    +dtCell("Giờ tính công",esc(wcFmt(closed)),"dt-center")
     +dtCell("Trạng thái","—","dt-center")+'</tr>';
-  return dtPanel("history","green",
-    "Lịch sử chấm công của tôi",
-    pill(me.name,"grey"),
-    dtTable("Lịch sử chấm công của "+me.name,
+  var active=(from===vtAttPreset("month")[0]&&to===vtAttPreset("month")[1])?"month"
+    :(from===to&&from===todayIso)?"today":"custom";
+  var chips=[["today","Hôm nay"],["yesterday","Hôm qua"],["7d","7 ngày qua"],
+    ["month","Tháng này"],["custom","Tùy chọn"]].map(function(x){
+      return '<button type="button" class="fchip'+(x[0]===active?" on":"")
+        +'" data-att-history-period="'+x[0]+'" aria-pressed="'+(x[0]===active)+'">'+x[1]+"</button>";
+    }).join("");
+  var head='<span class="vt-att-hist-filter">'+chips
+    +'<input type="date" id="vtAttFrom" value="'+from+'" aria-label="Từ ngày">'
+    +'<input type="date" id="vtAttTo" value="'+to+'" aria-label="Đến ngày"></span>';
+  var note=vtAttHist.loading
+    ?'<p class="report-note">Đang đọc lịch sử chấm công…</p>'
+    :(vtAttHist.error?'<p class="report-note" style="color:#c00000">'
+      +esc(vtAttHist.error)+'</p>':"");
+  var panel=dtPanel("history","green",
+    "Lịch sử chấm công của tôi",head,
+    note+dtTable("Lịch sử chấm công của "+me.name,
       [["Ngày","dt-left"],["Hình thức","dt-center"],
        ["Đăng kí","dt-center"],["Vào ca","dt-center"],
        ["Ra ca","dt-center"],["Giờ tính công","dt-center"],
        ["Trạng thái","dt-center"]],
       body,foot));
+  return panel.replace('<div class="panel">',
+    '<div class="panel" id="vtAttHistPanel">');
 };
 /* Thẻ hôm nay: hiện Đăng kí hôm nay, bỏ nút OT trùng
    (nút Đăng ký OT nằm ở Lịch sử OT của tôi) */

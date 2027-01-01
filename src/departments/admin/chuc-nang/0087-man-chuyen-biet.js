@@ -470,17 +470,42 @@ function promoThumbHTML(p){
     +fallback+'</button>';
 }
 function promoTable(manage){
-  var rows=state.promos.map(function(p,i){
+  /* June duyệt 22:14 01/01/2027: Đang chạy lên đầu (mới hơn
+     trước), Sắp chạy tiếp, Đã kết thúc chìm cuối và mờ dòng.
+     Giữ index gốc để Sửa/Kết thúc/Xóa không nhầm chương trình. */
+  var promoToday=(function(){var d=new Date();
+    return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")
+      +"-"+String(d.getDate()).padStart(2,"0");})();
+  function promoEffStatus(p){
+    if(p.status==="Đã kết thúc"||(p.to&&p.to<promoToday))
+      return "Đã kết thúc";
+    if(p.from&&p.from>promoToday)return "Sắp chạy";
+    return "Đang chạy";
+  }
+  var promoOrdered=(state.promos||[]).map(function(p,i){
+    return {p:p,i:i,st:promoEffStatus(p)};
+  }).sort(function(a,b){
+    var rank={"Đang chạy":0,"Sắp chạy":1,"Đã kết thúc":2};
+    if(rank[a.st]!==rank[b.st])return rank[a.st]-rank[b.st];
+    var fa=String(a.p.from||""),fb=String(b.p.from||"");
+    if(fa!==fb)return fb.localeCompare(fa);
+    var ta=String(a.p.to||""),tb=String(b.p.to||"");
+    if(ta!==tb)return tb.localeCompare(ta);
+    return a.i-b.i;
+  });
+  var rows=promoOrdered.map(function(x){
+    var p=x.p,i=x.i,effStatus=x.st;
     var discount=p.price?Math.round((1-p.salePrice/p.price)*100):0;
     var acts=manage
       ?[["Sửa chương trình "+p.name,"form:promo",String(i),"tinted","edit","icon"]]
-        .concat(p.status!=="Đã kết thúc"
+        .concat(effStatus!=="Đã kết thúc"
           ?[["Kết thúc","promo-end",String(i),"gray","flag"]]:[])
         .concat([["Xóa chương trình "+p.name,"promo-del",String(i),"danger-tinted","trash"]])
       :[["Tải ảnh","promo-download",p.name,"primary","download"],
         ["Sao chép","promo-copy",p.name,"tinted","copy"],
         ["Chia sẻ","promo-share",p.name,"gray","share"]];
-    return '<tr data-search="'+esc(p.name+" "+p.by+" "+p.status+" "+p.img)
+    return '<tr'+(effStatus==="Đã kết thúc"?' class="promo-ended"':"")
+      +' data-search="'+esc(p.name+" "+p.by+" "+effStatus+" "+p.img)
       +'" data-discount="'+discount+'">'
       +dtNameCell("Chương trình",p.name,
         p.by+" đăng"+(p.note?" · "+p.note:"")+" · "+p.img)
@@ -491,8 +516,8 @@ function promoTable(manage){
       +dtCell("Thời gian",esc(p.from.split("-").reverse().join("/"))
         +" – "+esc(p.to.split("-").reverse().join("/"))
         ,"dt-time dt-wrap")
-      +dtCell("Trạng thái",pill(p.status,
-        p.status==="Đang chạy"?"green":p.status==="Sắp chạy"?"blue":"grey"),"dt-center")
+      +dtCell("Trạng thái",pill(effStatus,
+        effStatus==="Đang chạy"?"green":effStatus==="Sắp chạy"?"blue":"grey"),"dt-center")
       +dtActsCell(acts)+'</tr>';
   }).join("");
   var table=dtTable("Bảng chương trình Sale",
@@ -509,7 +534,7 @@ function promoTable(manage){
     +'</td>'
      +dtCell("Thời gian","—","dt-time muted")
     +'<td class="dt-center" data-label="Trạng thái"><span class="pill green">'
-    +state.promos.filter(function(p){return p.status==="Đang chạy";}).length
+    +promoOrdered.filter(function(x){return x.st==="Đang chạy";}).length
     +' đang chạy</span></td>'
     +dtCell("Thao tác","","dt-actions")+'</tr>');
   return dtPanel("img","purple","Chương trình Sale",

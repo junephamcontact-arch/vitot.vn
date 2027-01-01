@@ -312,5 +312,38 @@ const combo085=fs.readFileSync(path.join(root,'src/departments/admin/chuc-nang/0
 for(const needle of ['opts.placeholder!=null?opts.placeholder','prod-combo-icon','data-prod-clear','data-prod-toggle','prod-menu']){
   if(!combo085.includes(needle)){console.error('Combo sản phẩm thiếu',needle);errors++;}
 }
+// v6.010127.71: June duyệt 22:14 01/01/2027 — 5 điểm Chấm công lịch
+// tháng hiện tại/thẻ Sale bỏ tồn/Chương trình Sale/Báo cáo Sale khóa.
+const att351=fs.readFileSync(path.join(root,'src/common/cay-luong-kin/0351-man-gom-chuc-nang-theo-cay.js'),'utf8');
+for(const needle of ['data-att-history-period','vtAttFrom','vtAttTo','/api/legacy/att/my-history','["month","Tháng này"]','vtAttHistPanel']){
+  if(!att351.includes(needle)){console.error('Chấm công lịch sử thiếu',needle);errors++;}
+}
+const hcnsHandlers=fs.readFileSync(path.join(root,'backend/modules/hcns/handlers.js'),'utf8');
+for(const needle of ['hcnsApiAttMyHistoryGetHandler','span > 92','r.name !== user.name']){
+  if(!hcnsHandlers.includes(needle)){console.error('Backend lịch sử chấm công thiếu',needle);errors++;}
+}
+if(!backendWeigh.includes("/api/att/my-history")){console.error('Thiếu route lịch sử chấm công của mình');errors++;}
+for(const needle of ['prodHideStatsForSale','hideStats','data-no-photo']){
+  if(!combo085.includes(needle)){console.error('Thẻ Sale bỏ tồn thiếu',needle);errors++;}
+}
+const promo087=fs.readFileSync(path.join(root,'src/departments/admin/chuc-nang/0087-man-chuyen-biet.js'),'utf8');
+for(const needle of ['promoOrdered','promoEffStatus','promo-ended','{"Đang chạy":0,"Sắp chạy":1,"Đã kết thúc":2}']){
+  if(!promo087.includes(needle)){console.error('Sắp xếp chương trình thiếu',needle);errors++;}
+}
+if(!shell495b.includes('"sale:chuong-trinh":{bar:null}')){console.error('Sale còn thanh Tạo chương trình');errors++;}
+const report439=fs.readFileSync(path.join(root,'src/app/data/0439-bao-cao-sale-dien-duoc.js'),'utf8');
+for(const needle of ['inCurrentMonth','monthStart()','đã nộp và đã khóa','Xác nhận nộp báo cáo','filter(inCurrentMonth)','Lý do sửa (bắt buộc']){
+  if(!report439.includes(needle)){console.error('Báo cáo Sale khóa thiếu',needle);errors++;}
+}
+if(report439.includes('acts:[["Sửa báo cáo "')){console.error('Danh sách Báo cáo Sale còn nút sửa');errors++;}
+const saleHandlers=fs.readFileSync(path.join(root,'backend/modules/sale/handlers.js'),'utf8');
+for(const needle of ['Chỉ điền báo cáo các ngày trong tháng hiện tại','đã nộp và đã khóa','Chưa nhập lý do sửa báo cáo','Lý do: ${reason}']){
+  if(!saleHandlers.includes(needle)){console.error('Backend Báo cáo Sale thiếu',needle);errors++;}
+}
+const css115=fs.readFileSync(path.join(root,'src/styles/layout/0115-cham-cong-lich-chuong-trinh-bao-cao-sale.css'),'utf8');
+for(const needle of ['#vtAttHistPanel','tr.promo-ended']){
+  if(!css115.includes(needle)){console.error('CSS 0115 thiếu',needle);errors++;}
+}
+
 if(errors){console.error('check-source: '+errors+' lỗi');process.exit(1);}
 console.log('check-source đạt:',files.length,'file, registry 13 bộ phận, kết nối thật trong Cài đặt demo');

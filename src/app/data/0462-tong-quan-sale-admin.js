@@ -2,7 +2,7 @@
 /* Admin Sale tổng quan như Sheet BÁO CÁO SALE - VITOT (June 25/12/2026).
    Một nguồn: báo cáo Sale thật trên app/Neon Sale (state.saleReportsRaw),
    kỳ tháng hiện tại Asia/Bangkok. Không dùng số Sheet cũ. */
-(function(){ var period="month",customFrom="",customTo="",weekOpen={},editName="",editOldDate="",editSaving=false,delName="",delDate="",delSaving=false,delReason="",lastReps=[];
+(function(){ var period="month",customFrom="",customTo="",weekOpen={},editName="",editOldDate="",editSaving=false,editReason="",delName="",delDate="",delSaving=false,delReason="",lastReps=[];
  function n(v){return Number(v)||0}
  function pct(a,b){return b>0?(a/b*100).toLocaleString("vi-VN",{maximumFractionDigits:1})+"%":"—"}
  function money(v){return fmtMoney(Math.round(n(v)))}
@@ -23,6 +23,7 @@
   +'<label>Lead<input type="number" name="leads" min="0" step="1" value="'+n(cur.leads_received)+'" required '+inp+'></label>'
   +'<label>Đơn lead mới<input type="number" name="newOrders" min="0" step="1" value="'+n(cur.new_lead_orders)+'" required '+inp+'></label>'
   +'<label>Doanh thu (đ)<input type="number" name="revenue" min="0" step="1" inputmode="numeric" value="'+n(cur.revenue)+'" required '+inp+'></label>'
+  +'<label style="grid-column:1/-1">Lý do sửa (bắt buộc, ghi nhật ký)<textarea name="reason" rows="3" required minlength="3" placeholder="Ví dụ: Sale điền nhầm số…" '+inp+'>'+esc(editReason)+'</textarea></label>'
   +'<div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn gray" data-sale-edit-close>Hủy</button>'
   +'<button type="submit" class="btn primary"'+(editSaving?' disabled aria-busy="true"':'')+'>'+(editSaving?'Đang lưu…':'Lưu sửa báo cáo')+'</button></div></form></section></div>'}
 
@@ -99,7 +100,7 @@
   if(e.target.hasAttribute&&e.target.hasAttribute("data-sale-edit-back")){editName="";renderScreen({preserve:true});return}
   var t=e.target.closest&&e.target.closest("[data-sale-week-toggle]");if(t){var name=t.getAttribute("data-sale-week-toggle"),open=!weekOpen[name];weekOpen[name]=open;t.setAttribute("aria-expanded",String(open));var ar=t.querySelector("span");if(ar)ar.textContent=open?"▾":"▸";var r=t.closest("tr").nextElementSibling;while(r&&r.classList.contains("sale-week-detail")){r.hidden=!open;r=r.nextElementSibling}return}var b=e.target.closest&&e.target.closest("[data-sale-period]");if(!b)return;period=b.getAttribute("data-sale-period");renderScreen({preserve:true})},true);
  document.addEventListener("change",function(e){
-  if(e.target.name==="oldDate"&&e.target.closest&&e.target.closest("[data-sale-edit-form]")){editOldDate=e.target.value;renderScreen({preserve:true});return}
+  if(e.target.name==="oldDate"&&e.target.closest&&e.target.closest("[data-sale-edit-form]")){var _ef=e.target.closest("[data-sale-edit-form]").querySelector('[name="reason"]');editReason=_ef?String(_ef.value||""):"";editOldDate=e.target.value;renderScreen({preserve:true});return}
   if(e.target.name==="delOldDate"&&e.target.closest&&e.target.closest("[data-sale-del-form]")){var _rf=e.target.closest("[data-sale-del-form]").querySelector('[name="delReason"]');delReason=_rf?String(_rf.value||""):"";delDate=e.target.value;renderScreen({preserve:true});return}
   if(e.target.id==="saleFrom")customFrom=e.target.value;else if(e.target.id==="saleTo")customTo=e.target.value;else return;if(customFrom&&customTo)renderScreen({preserve:true})},true);
  document.addEventListener("keydown",function(e){if(e.key==="Escape"&&delName&&!delSaving){delName="";renderScreen({preserve:true});return}if(e.key==="Escape"&&editName&&!editSaving){editName="";renderScreen({preserve:true})}},true);
@@ -129,7 +130,9 @@
   function v(nm){var el=f.querySelector('[name="'+nm+'"]');return el?String(el.value||"").trim():""}
   var oldDate=v("oldDate"),cur=repsFor(editName).filter(function(r){return String(r.report_date).slice(0,10)===oldDate})[0];
   if(!cur){toast("err","Không tìm thấy báo cáo này trong kỳ đang lọc");return}
-  var body={id:cur.id||cur.report_id||"",name:editName,oldDate:oldDate,date:v("date"),orders:Number(v("orders")),leads:Number(v("leads")),newOrders:Number(v("newOrders")),revenue:Number(v("revenue"))};
+  var body={id:cur.id||cur.report_id||"",name:editName,oldDate:oldDate,date:v("date"),orders:Number(v("orders")),leads:Number(v("leads")),newOrders:Number(v("newOrders")),revenue:Number(v("revenue")),reason:v("reason")};
+  if(body.reason.length<3){toast("err","Chưa nhập lý do sửa báo cáo");return}
+  editReason=body.reason;
   if(!body.date||[body.orders,body.leads,body.newOrders,body.revenue].some(function(x){return !Number.isFinite(x)||x<0})){toast("err","Số liệu phải là số không âm");return}
   if(!Number.isInteger(body.orders)||!Number.isInteger(body.leads)||!Number.isInteger(body.newOrders)||!Number.isInteger(body.revenue)){toast("err","Tổng đơn, lead, đơn lead mới và doanh thu phải là số nguyên");return}
   if(body.newOrders>body.orders){toast("err","Đơn lead mới không được vượt tổng đơn");return}
@@ -137,7 +140,7 @@
   editSaving=true;renderScreen({preserve:true});
   window.vitotApiFetch("/api/legacy/sale/report-edit",body).then(function(j){
     (state.saleReportsRaw||[]).forEach(function(r){if((r.staff_name||r.name)===body.name&&String(r.report_date).slice(0,10)===body.oldDate){r.report_date=body.date;r.orders_closed=body.orders;r.leads_received=body.leads;r.new_lead_orders=body.newOrders;r.revenue=body.revenue;if(j&&j.report){r.note=j.report.note||r.note;r.updated_at=j.report.updatedAt||r.updated_at}}});
-    editSaving=false;editName="";
+    editSaving=false;editName="";editReason="";
     toast("ok","Đã sửa báo cáo của "+body.name+" ngày "+dmy(body.date)+" (giữ vết)");
     renderScreen({preserve:true});
     if(window.vitotReloadData)window.vitotReloadData("sale").then(function(){renderScreen({preserve:true})}).catch(function(){});

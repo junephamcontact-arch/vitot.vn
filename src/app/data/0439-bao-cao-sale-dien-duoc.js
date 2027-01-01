@@ -83,8 +83,12 @@
     var r=(state.myReports||{})[date];
     return r?Object.assign({},r,{reported:true,reportDate:date}):null;
   }
+  function monthStart(){return todayIso().slice(0,7)+"-01";}
+  function inCurrentMonth(d){
+    return validDate(d)&&d>=monthStart()&&d<=todayIso();
+  }
   function currentDate(){
-    if(!validDate(selectedDate))selectedDate=todayIso();
+    if(!inCurrentMonth(selectedDate))selectedDate=todayIso();
     return selectedDate;
   }
   function captureDraft(){
@@ -125,20 +129,22 @@
         +'<h3>Báo cáo của '+esc(p.name)+'</h3></div>'
         +'<div class="form-grid report-grid">'
         +'<div class="field"><label for="repDate">Ngày báo cáo</label>'
-        +'<input type="date" id="repDate" value="'+date+'"></div>'
+        +'<input type="date" id="repDate" value="'+date
+        +'" min="'+monthStart()+'" max="'+todayIso()+'"></div>'
         +'<div class="field"><label for="repOrders">Tổng đơn</label>'
         +'<input type="number" id="repOrders" min="0" step="1" value="'
-        +esc(r.orders)+'"></div>'
+        +esc(r.orders)+'"'+(saved?" disabled":"")+'></div>'
         +'<div class="field"><label for="repLead">Lead</label>'
         +'<input type="number" id="repLead" min="0" step="1" value="'
-        +esc(r.lead)+'"></div>'
+        +esc(r.lead)+'"'+(saved?" disabled":"")+'></div>'
         +'<div class="field"><label for="repNew">Đơn lead mới</label>'
         +'<input type="number" id="repNew" min="0" step="1" value="'
-        +esc(r.newOrders)+'"></div>'
+        +esc(r.newOrders)+'"'+(saved?" disabled":"")+'></div>'
         +'<div class="field"><label for="repRevenue">Doanh thu (đ)</label>'
         +'<input type="text" inputmode="numeric" data-money="1" '
         +'id="repRevenue" value="'+esc(revValue)
-        +'" placeholder="Ví dụ: 1.000.000"></div>'
+        +'" placeholder="Ví dụ: 1.000.000"'
+        +(saved?" disabled":"")+'></div>'
         +'<div class="field"><label for="repCloseRate">Tỉ lệ chốt (tự tính)</label>'
         +'<input type="text" id="repCloseRate" readonly value="'
         +esc(pct1(r.newOrders,r.lead))+'" aria-describedby="repCalcFormula"></div>'
@@ -150,17 +156,20 @@
         +(saved&&saved.reportTime
           ?'<p class="report-note">Giờ báo cáo lần đầu: '
             +dmy(date)+' '+esc(saved.reportTime)+'</p>':"")
-        +'<div class="row-actions">'
-        +actBtn(["Lưu báo cáo","save-report","","primary","check"])
-        +'</div></div>';
+        +(saved
+          ?'<p class="report-note">Báo cáo ngày này đã nộp và đã khóa, '
+            +'không sửa lại được. Cần sửa số, liên hệ Admin.</p></div>'
+          :'<div class="row-actions">'
+            +actBtn(["Lưu báo cáo","save-report","","primary","check"])
+            +'</div></div>');
 
-      var dates=Object.keys(state.myReports||{}).filter(validDate);
+      var dates=Object.keys(state.myReports||{}).filter(inCurrentMonth);
       if(today.reported&&dates.indexOf(todayIso())<0)
         dates.push(todayIso());
       dates.sort().reverse();
       h+='<div class="panel"><div class="panel-head">'
         +'<span class="chip green">'+ic("history")+'</span>'
-        +'<h3>Báo cáo gần đây '+esc(p.name)+'</h3></div>'
+        +'<h3>Báo cáo tháng này '+esc(p.name)+'</h3></div>'
         +'<div class="rows">';
       if(!dates.length){
         h+=rowHTML({t:dmy(todayIso())+" · hôm nay",
@@ -179,9 +188,7 @@
               +" · đơn lead mới "+(x.newOrders||0)
               +" · "+fmtTr(x.rev||0)+" · chốt "+pct1(x.newOrders,x.lead)+" · GTTB "+moneyAvg(x.rev,x.orders)
               +(x.edited?" · đã sửa":""),
-            badge:["Đã nộp","green"],
-            acts:[["Sửa báo cáo "+dmy(d),"report-load",d,
-              "tinted","edit","icon"]]});
+            badge:["Đã nộp","green"],acts:[]});
         });
       }
       return h+'</div></div>';
@@ -344,8 +351,8 @@
   document.addEventListener("change",function(e){
     if(e.target.id!=="repDate")return;
     captureDraft();
-    if(!validDate(e.target.value)){
-      toast("err","Ngày báo cáo không hợp lệ");
+    if(!inCurrentMonth(e.target.value)){
+      toast("err","Chỉ điền báo cáo các ngày trong tháng hiện tại, không quá hôm nay");
       e.target.value=currentDate();
       return;
     }
@@ -356,6 +363,8 @@
 
   function validate(body){
     if(!validDate(body.date))return "Ngày báo cáo không hợp lệ";
+    if(!inCurrentMonth(body.date))
+      return "Chỉ điền báo cáo các ngày trong tháng hiện tại, không quá hôm nay";
     var vals=[body.orders,body.leads,body.newOrders,body.revenue];
     if(vals.some(function(v){return isNaN(v)||v<0;}))
       return "Số liệu phải là số không âm";
@@ -502,7 +511,7 @@
     window.handleAct=function(kind,arg,label,el){
       if(kind==="report-load"){
         captureDraft();
-        selectedDate=validDate(arg)?arg:todayIso();
+        selectedDate=inCurrentMonth(arg)?arg:todayIso();
         try{reportEditDate=selectedDate;}catch(_){}
         renderScreen({preserve:true});
         return;
@@ -533,7 +542,12 @@
         revenue:num(r.value)};
       var bad=validate(body);
       if(bad){toast("err",bad);return;}
+      if(reportFor(body.date)){
+        toast("err","Báo cáo ngày này đã nộp và đã khóa. Cần sửa số, liên hệ Admin.");
+        renderScreen({preserve:true});return;
+      }
       captureDraft();
+      var submitReport=function(){
       saving=true;
       if(el){el.disabled=true;el.setAttribute("aria-busy","true");}
       window.vitotApiFetch("/api/legacy/sale/report",body)
@@ -541,10 +555,12 @@
           selectedDate=body.date;
           try{reportEditDate=body.date;}catch(_){}
           applySaved(body.name,body,j&&j.report);
+          if(typeof closeModal==="function")closeModal();
           toast("ok","Đã lưu báo cáo ngày "+dmy(body.date));
           renderScreen({preserve:true});
         })
         .catch(function(e){
+          if(typeof closeModal==="function")closeModal();
           toast("err","Chưa lưu được báo cáo: "
             +((e&&e.message)||"kiểm tra lại rồi thử lại"));
         })
@@ -554,6 +570,22 @@
             el.disabled=false;el.removeAttribute("aria-busy");
           }
         });
+      };
+      if(typeof openModal==="function"){
+        openModal("Xác nhận nộp báo cáo",
+          "Nộp xong báo cáo ngày "+dmy(body.date)
+            +" sẽ khóa, không sửa lại được",
+          '<div class="d-row"><span>Ngày báo cáo</span><b>'
+            +esc(dmy(body.date))+'</b></div>'
+            +'<div class="d-row"><span>Tổng đơn</span><b>'+body.orders+'</b></div>'
+            +'<div class="d-row"><span>Lead</span><b>'+body.leads+'</b></div>'
+            +'<div class="d-row"><span>Đơn lead mới</span><b>'+body.newOrders+'</b></div>'
+            +'<div class="d-row"><span>Doanh thu</span><b>'
+            +esc(fmtMoney(body.revenue))+'</b></div>'
+            +'<p class="report-note">Kiểm tra kỹ số liệu. '
+            +'Cần sửa sau khi nộp phải liên hệ Admin.</p>',
+          "Xác nhận nộp",submitReport);
+      }else submitReport();
     };
     try{handleAct=window.handleAct;}catch(_){}
   }
@@ -568,7 +600,11 @@
       var p=(typeof salePerson==="function")?salePerson(arg):null;
       if(!p||!p.today)return out;
       var date=p.today.reportDate||todayIso();
-      out=Object.assign({},out,{fields:(out.fields||f.fields).map(
+      var baseFields=(out.fields||f.fields).slice();
+      if(!baseFields.some(function(fd){return fd[0]==="reason";}))
+        baseFields.push(["reason","Lý do sửa (bắt buộc, ghi nhật ký)",
+          "textarea","","Ví dụ: Sale điền nhầm số…",1]);
+      out=Object.assign({},out,{fields:baseFields.map(
         function(fd){
           var c=fd.slice();
           if(c[0]==="date")c[3]=date;
@@ -595,10 +631,15 @@
         toast("err",arg+" chưa nộp báo cáo — Sale nộp trước, Admin mới sửa được");
         return "stop";
       }
+      var reason=String(v.reason||"").trim();
+      if(reason.length<3){
+        toast("err","Chưa nhập lý do sửa báo cáo");return "stop";
+      }
       var body={id:p.today.reportId||"",name:arg,
         oldDate:p.today.reportDate||todayIso(),date:v.date,
         orders:num(v.orders),leads:num(v.lead),
-        newOrders:num(v.newOrders),revenue:num(v.rev)};
+        newOrders:num(v.newOrders),revenue:num(v.rev),
+        reason:reason};
       var bad=validate(body);
       if(bad){toast("err",bad);return "stop";}
       editing=true;

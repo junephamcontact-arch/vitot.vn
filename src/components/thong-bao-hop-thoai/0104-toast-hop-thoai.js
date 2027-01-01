@@ -210,7 +210,7 @@ var FORMS={
     done:function(v){return DEPTS[state.dept].user+" đã giao việc “"+v.title+"” cho "+v.who;}},
   "kpiplan":{t:"Sửa kế hoạch KPI",fields:[["rev","Mục tiêu tháng (đ)","number","600000000","",1],["orders","Mục tiêu số đơn chốt","number","1800","",1]],
     done:function(v){return "Đã cập nhật kế hoạch KPI: "+fmtMoney(Number(v.rev))+", "+v.orders+" đơn";}},
-  "report-edit":{t:"Sửa báo cáo",fields:[["date","Ngày báo cáo","date","2026-12-15","",1],["orders","Tổng đơn","number","","",1],["lead","Lead","number","","",1],["newOrders","Đơn lead mới","number","","",1],["rev","Doanh thu (đ)","number","","",1]],
+  "report-edit":{t:"Sửa báo cáo",fields:[["date","Ngày báo cáo","date","2026-12-15","",1],["orders","Tổng đơn","number","","",1],["lead","Lead","number","","",1],["newOrders","Đơn lead mới","number","","",1],["rev","Doanh thu (đ)","number","","",1],["reason","Lý do sửa (bắt buộc, ghi nhật ký)","textarea","","Ví dụ: Sale điền nhầm số…",1]],
     done:function(){return "Đã sửa báo cáo và giữ vết sửa, KPI tính lại";}},
   "sale-mode":{t:"Sửa hình thức mặc định",fields:[["mode","Hình thức mặc định","select",["Offline","Online","Parttime"]]],
     done:function(v){return "Đã cập nhật hình thức mặc định: "+v.mode;}},

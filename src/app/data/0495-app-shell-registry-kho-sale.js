@@ -49,8 +49,10 @@
     "kho:doi-soat":{bar:null},
     "kho:trang-chu":{bar:null},
     "sale:phieu-can":WEIGH,
-    "sale:chuong-trinh":PROMO,
-    "sale:chuong-trinh-sale":PROMO,
+    /* June 22:13 01/01/2027: tài khoản Sale bỏ hẳn Tạo
+       chương trình, chỉ danh sách + tìm kiếm trong nội dung. */
+    "sale:chuong-trinh":{bar:null},
+    "sale:chuong-trinh-sale":{bar:null},
     "admin:chuong-trinh-sale":PROMO,
     "giamdoc:chuong-trinh-sale":PROMO,
     "admin:phieu-can-admin":WEIGH,

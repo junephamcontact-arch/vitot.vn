@@ -26234,6 +26234,9 @@ async function adminRevFlows(tk) {
     return hcnsHandlers.hcnsApiAttWorkingNowGetHandler({ WORK_SCHEDULE_DEPTS, attCfg, attEvidence, attFlags, attLocSummary, attModeOf, attPenaltyMin, attShiftFor, attendanceList, canSuperviseWorkDeptU, defaultWorkDeptU, hmToMin, isAdmin, isAdminLikeU, nowParts, parseDateKey, parseScheduleRegs, saleScheduleList, send, todayKey, workDeptOfU, workStaffList }, { req, res, url, user, method, path: p });
   }
   /* v3.23: ghi vị trí trong ca online + xác nhận kiểm tra ngẫu nhiên. */
+  if (p === '/api/att/my-history' && method === 'GET') {
+    return hcnsHandlers.hcnsApiAttMyHistoryGetHandler({ attModeOf, attPenaltyMin, attendanceList, hmToMin, parseDateKey, send, todayKey }, { req, res, url, user, method, path: p });
+  }
   if (p === '/api/att/admin/history' && method === 'GET') {
     return hcnsHandlers.hcnsApiAttAdminHistoryGetHandler({ attEvidence, attFlags, attModeOf, attPenaltyMin, attendanceList, hmToMin, isAdmin, parseDateKey, send, state, todayKey }, { req, res, url, user, method, path: p });
   }

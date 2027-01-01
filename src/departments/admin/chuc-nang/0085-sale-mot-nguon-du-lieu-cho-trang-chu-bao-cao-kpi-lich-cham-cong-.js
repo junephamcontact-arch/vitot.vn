@@ -418,7 +418,7 @@ function prodOptionMetaHTML(p){
 /* June 28/12/2026: thẻ như POS Sản phẩm/Combo — ảnh trái, tên +
    thuộc tính/KL, chip Mã SP xanh + Mã mẫu hồng, hàng số dưới.
    Chỉ hiện Sắp về/Có thể bán/Tồn khi dữ liệu thật có; không hiện Giá bán (June 29/12/2026). */
-function prodCardHTML(p){
+function prodCardHTML(p,hideStats){
   var sku=String(p.sku||p.productCode||"").trim();
   var sample=String(p.sampleCode||p.code||"").trim();
   var attr=prodAttribute(p);
@@ -458,12 +458,20 @@ function prodCardHTML(p){
       +fmtQty(stock)+(p.unit?" "+esc(p.unit):"")+"</b>"
       +(out?" · Hết hàng":"")+"</span>");
   }
-  /* June 28/12/2026: mọi thẻ luôn có hàng Tồn, kể cả chưa có số. */
-  h+='<span class="prod-card-stats"><span class="prod-card-stats-left">'
+  /* June 28/12/2026: mọi thẻ luôn có hàng Tồn, kể cả chưa có số.
+     June 22:13 01/01/2027: riêng Sale tạo phiếu cân bỏ hẳn
+     hàng Sắp về/Có thể bán/Tồn/Hết hàng, chỉ xem tên sản phẩm;
+     Kho nhập/xuất/kiểm/chế biến/Tạo đơn giữ nguyên tồn. */
+  if(!hideStats)
+    h+='<span class="prod-card-stats"><span class="prod-card-stats-left">'
       +left.join("")+'</span><span class="prod-card-stats-right">'
       +right.join("")+"</span></span>";
   h+="</span>";
   return h;
+}
+function prodHideStatsForSale(){
+  var u=window.VITOT_AUTH_USER||{};
+  return u.dept==="sale"||(typeof state!=="undefined"&&state.dept==="sale");
 }
 function prodMetaHTML(p,comboId,photoUrl,noPhoto){
   if(!p) return "Gõ tên không dấu hoặc mã mẫu, bấm gợi ý để chọn luôn";
@@ -478,7 +486,7 @@ function prodMetaHTML(p,comboId,photoUrl,noPhoto){
   /* v6.311226.13 (June 31/12/2026): Sale tạo phiếu cân không
      cần nút Chụp ảnh trên thẻ sản phẩm; Kho vẫn giữ ở form của Kho. */
   if(noPhoto) return '<span class="prod-selected-card">'
-    +prodCardHTML(p)+warn+"</span>";
+    +prodCardHTML(p,prodHideStatsForSale())+warn+"</span>";
   return '<span class="prod-selected-card">'
     +prodCardHTML(p)+warn
     +'<span class="prod-selected-actions">'
@@ -696,7 +704,10 @@ function comboRenderMenu(combo,showAll){
         +' data-prod-option-code="'+esc(o.sampleCode||o.code||"")+'" aria-selected="false">'
         +'<button type="button" class="prod-option-pick" data-prod-pick'
         +' aria-label="Chọn '+esc(o.label)+'">'
-        +'<span class="prod-option-main">'+prodCardHTML(o)+'</span></button></div>';
+        +'<span class="prod-option-main">'
+        +prodCardHTML(o,combo.getAttribute("data-no-photo")==="1"
+          &&prodHideStatsForSale())
+        +'</span></button></div>';
     }).join("");
   }
   menu.hidden=false;
