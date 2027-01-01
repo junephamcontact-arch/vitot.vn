@@ -27,11 +27,11 @@
   var draft={}; /* key: dept:<boPhan>|<feature> / person:<id>|<feature> */
 
   var TEMPLATES=[
-    {id:"admin",name:"Admin",sub:"Toàn quyền hệ thống",state:"Khóa · chỉ Admin",tone:"blue",locked:true},
-    {id:"director",name:"Ban lãnh đạo",sub:"Giám đốc · xem toàn hệ thống",state:"Khóa · cấu hình chỉ Admin",tone:"green",locked:true},
-    {id:"manager",name:"Quản lí bộ phận",sub:"Duyệt · xuất · phạm vi bộ phận",state:"Mẫu áp dụng được",tone:"green"},
-    {id:"staff",name:"Nhân viên",sub:"Việc được giao · đúng bộ phận",state:"Mẫu áp dụng được",tone:"grey"},
-    {id:"supervisor",name:"Giám sát độc lập",sub:"Chỉ xem · báo cáo ngoại lệ",state:"Mẫu áp dụng được",tone:"amber"}
+    {id:"admin",name:"Admin",sub:"Toàn quyền hệ thống",state:"Khóa · Chỉ Admin",tone:"blue",locked:true},
+    {id:"director",name:"Ban lãnh đạo",sub:"Xem toàn hệ thống",state:"Khóa · Cấu hình chỉ Admin",tone:"green",locked:true},
+    {id:"manager",name:"Quản lí bộ phận",sub:"Duyệt, xuất trong bộ phận",state:"Áp dụng được",tone:"green"},
+    {id:"staff",name:"Nhân viên",sub:"Việc được giao trong bộ phận",state:"Áp dụng được",tone:"grey"},
+    {id:"supervisor",name:"Giám sát độc lập",sub:"Chỉ xem, báo cáo ngoại lệ",state:"Áp dụng được",tone:"amber"}
   ];
   var ACTIONS=[["view","Xem"],["create","Tạo"],["edit","Sửa"],
     ["delete","Xóa"],["approve","Duyệt"],["export","Xuất"]];
@@ -132,11 +132,11 @@
         return '<button type="button" class="vt-perm-template'
           +(active?" active":"")+'" data-vt-perm-template="'+t.id+'" '
           +'aria-pressed="'+(active?"true":"false")+'">'
-          +'<span class="vt-perm-template-main"><b>'+esc(t.name)+'</b>'
-          +'<span>'+esc(t.sub)+'</span></span>'
-          +'<span class="vt-perm-template-meta">'
-          +pill(templateCount(t.id)+" người",t.tone)
-          +'<small>'+esc(t.state)+'</small></span></button>';
+          +'<span class="vt-perm-template-top"><b>'+esc(t.name)+'</b>'
+          +pill(templateCount(t.id)+" người",t.tone)+'</span>'
+          +'<span class="vt-perm-template-sub">'+esc(t.sub)+'</span>'
+          +'<span class="vt-perm-template-state'+(t.locked?" locked":"")+'">'
+          +esc(t.state)+'</span></button>';
       }).join("")
       +'<div class="vt-perm-target">'
       +'<b>Áp dụng cho</b>'

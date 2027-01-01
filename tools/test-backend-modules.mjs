@@ -704,6 +704,18 @@ ok('Phân quyền ma trận thật tùy chỉnh, cấu hình chỉ Admin, rollba
     'panelHTML(body.innerHTML)'])
     assert.equal(fe.includes(gone), false, gone);
   assert.equal(fe.includes('panel.querySelector(".set-foot")'), true);
+  /* Thẻ Mẫu quyền gọn: tên+số người một hàng, mô tả/trạng thái toàn rộng. */
+  for (const needle of ['vt-perm-template-top','vt-perm-template-sub',
+    'vt-perm-template-state'])
+    assert.equal(fe.includes(needle), true, needle);
+  for (const gone of ['vt-perm-template-main','vt-perm-template-meta'])
+    assert.equal(fe.includes(gone), false, gone);
+  const permCss = fs.readFileSync(
+    'src/styles/layout/0101-vai-tro-phan-quyen-02.css', 'utf8');
+  for (const needle of ['grid-template-columns:276px',
+    '.vt-perm-template{display:grid','.vt-perm-template-top{display:flex',
+    '.vt-perm-template-state{display:flex'])
+    assert.equal(permCss.includes(needle), true, needle);
   const rootServer = fs.readFileSync('server.js', 'utf8');
   assert.equal(rootServer.includes("permissions:{levels:{}}"), true);
   assert.equal(admin.includes("'perm_history'"), true);

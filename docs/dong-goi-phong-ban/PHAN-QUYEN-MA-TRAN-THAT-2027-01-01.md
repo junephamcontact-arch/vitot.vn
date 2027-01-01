@@ -8,3 +8,4 @@
 - Backend chỉ mở đúng phần quyền: grant chi tiết c/e/d/ap/x + scope, canAction và cổng needAct phân loại Tạo/Sửa/Xóa/Duyệt/Xuất. Không đổi luồng Ship/Vận đơn/Thu ngân/Kho/Sale.
 - Kiểm chứng: build/check đạt; harness giả lưu bộ phận, chặn cấu hình, khóa Admin, rollback và audit đạt. Chờ June nghiệm thu máy thật một bộ phận và một người.
 - v6.010127.38: bỏ khối Điều chỉnh mức quyền hiện tại và thanh Lưu phân quyền cũ cho gọn; dữ liệu mức Quản lí/Nhân viên hiện có vẫn giữ hiệu lực cho duyệt việc theo bộ phận, lịch sử khôi phục ma trận giữ nguyên.
+- v6.010127.39: thiết kế lại thẻ Mẫu quyền mục 02 gọn/chuyên nghiệp PC/Mobile — tên + số người một hàng, mô tả/trạng thái toàn chiều rộng, không vỡ chữ dọc; chỉ giao diện, không đổi quyền/backend/vận hành.

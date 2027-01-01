@@ -5,7 +5,7 @@
   background:#f2f7f2;color:#17351f}
 .vt-perm02-banner b{font-size:15px}
 .vt-perm02-banner span{flex:1 1 420px;color:#49604f;font-size:13px}
-.vt-perm02-grid{display:grid;grid-template-columns:238px minmax(0,1fr) 302px;
+.vt-perm02-grid{display:grid;grid-template-columns:276px minmax(0,1fr) 302px;
   gap:14px;align-items:start;min-width:0}
 .vt-perm-col{min-width:0;border:1px solid #dfe8df;
   border-radius:14px;background:#fff;padding:14px}
@@ -13,16 +13,30 @@
   gap:10px;margin-bottom:12px}
 .vt-perm-col-head b{font-size:15px;color:#17351f}
 .vt-perm-col-head span{font-size:12px;color:#687a6c;text-align:right}
-.vt-perm-template{display:flex;width:100%;align-items:center;justify-content:space-between;
-  gap:10px;padding:11px 12px;margin:0 0 8px;border:1px solid #dfe8df;
-  border-radius:10px;background:#fff;color:#17351f;text-align:left;cursor:pointer}
+/* Thẻ mẫu quyền: tên + số người một hàng, mô tả/trạng thái toàn chiều rộng,
+   không bóp chữ thành cột dọc ở cột trái hẹp (June 01/01/2027). */
+.vt-perm-templates .vt-perm-col-head{display:grid;gap:2px}
+.vt-perm-templates .vt-perm-col-head span{text-align:left}
+.vt-perm-template{display:grid;width:100%;gap:5px;padding:12px 13px;
+  margin:0 0 9px;border:1px solid #dfe8df;border-radius:12px;background:#fff;
+  color:#17351f;text-align:left;cursor:pointer;
+  transition:border-color .15s ease,background .15s ease,box-shadow .15s ease}
 .vt-perm-template:hover{border-color:#9fc7a6;background:#f7fbf7}
 .vt-perm-template.active{border-color:#1f6b2e;background:#edf6ee;
   box-shadow:inset 3px 0 0 #1f6b2e}
-.vt-perm-template-main{display:grid;gap:2px;min-width:0}
-.vt-perm-template-main b{font-size:14px}
-.vt-perm-template-main span,.vt-perm-template-meta small{font-size:12px;color:#687a6c}
-.vt-perm-template-meta{display:grid;justify-items:end;gap:4px;flex:0 0 auto}
+.vt-perm-template-top{display:flex;align-items:center;justify-content:space-between;
+  gap:10px;min-width:0}
+.vt-perm-template-top b{font-size:14.5px;line-height:1.25;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.vt-perm-template-top .pill{flex:0 0 auto;white-space:nowrap}
+.vt-perm-template-sub{font-size:12.5px;line-height:1.4;color:#687a6c;
+  overflow-wrap:break-word}
+.vt-perm-template-state{display:flex;align-items:center;gap:6px;
+  font-size:11.5px;font-weight:700;line-height:1.3;color:#1f6b2e;white-space:nowrap}
+.vt-perm-template-state::before{content:"";width:6px;height:6px;flex:0 0 auto;
+  border-radius:999px;background:#2e9e4f}
+.vt-perm-template-state.locked{color:#7a5a00}
+.vt-perm-template-state.locked::before{background:#d99a16}
 .vt-perm-note{margin:10px 0 0;padding:10px 11px;border-radius:10px;
   background:#f6f8f6;color:#49604f;font-size:12.5px;line-height:1.45}
 .vt-perm-table-wrap{overflow-x:auto;border:1px solid #e3ece3;border-radius:12px}
@@ -62,7 +76,7 @@
 .vt-perm-preview-card dd{margin:0;text-align:right;font-weight:700;
   color:#17351f;font-size:12.5px}
 @media (max-width:1280px){
-  .vt-perm02-grid{grid-template-columns:220px minmax(0,1fr)}
+  .vt-perm02-grid{grid-template-columns:252px minmax(0,1fr)}
   .vt-perm-side{grid-column:1/-1}
   .vt-perm-exceptions{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
 }
@@ -71,7 +85,7 @@
   .vt-perm-col{padding:12px}
   .vt-perm-col-head{display:grid}
   .vt-perm-col-head span{text-align:left}
-  .vt-perm-template{align-items:flex-start}
+  .vt-perm-template{padding:11px 12px}
   .vt-perm-table{min-width:700px}
 }
 /* Ma trận thật tùy chỉnh được (01/01/2027) */
