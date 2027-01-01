@@ -262,5 +262,11 @@ for(const needle of ['padding:8px 16px 0!important','padding-top:8px!important',
   if(!gap112.includes(needle)){console.error('CSS 0112 khoảng cách thiếu',needle);errors++;}
 }
 if(shell496.includes('"ke-hoach-kpi","danh-gia"')){console.error('Còn lịch giả Kế hoạch/Đánh giá');errors++;}
+// v6.010127.64: chống nhân bản cụm chức năng ô phải + gap/margin không cộng chồng.
+if(!tab491.includes('dedupeRightCluster')){console.error('Thiếu chống trùng cụm chức năng ô phải');errors++;}
+if(!sale497.includes('if(x!==periodBar)x.remove()')){console.error('Thiếu gỡ cụm kỳ cũ Kế hoạch KPI');errors++;}
+for(const needle of ['gap:10px!important','gap:8px!important','.screen>.panel']){
+  if(!gap112.includes(needle)){console.error('CSS 0112 nhịp khối thiếu',needle);errors++;}
+}
 if(errors){console.error('check-source: '+errors+' lỗi');process.exit(1);}
 console.log('check-source đạt:',files.length,'file, registry 13 bộ phận, kết nối thật trong Cài đặt demo');

@@ -71,3 +71,29 @@ body.vt-has-fixed-tabbar #content{padding-top:8px!important}
     display:none!important;
   }
 }
+/* June 21:05 01/01/2027: khoảng cách khối vẫn cao do gap
+   khung 12px cộng margin panel/KPI 10px. Một nhịp duy nhất:
+   gap khung 10px PC/8px Mobile, khối con trực tiếp bỏ
+   margin dưới để không cộng chồng thành 22-24px. */
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .screen,
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .vt-main-pro{
+  gap:10px!important;
+}
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .screen>.panel,
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .screen>.vt494-shape,
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .screen>.kpi-grid,
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .screen>.cards,
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .screen>.sm-stats,
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .vt-main-pro>.panel,
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .vt-main-pro>.kpi-grid{
+  margin-top:0!important;margin-bottom:0!important;
+}
+#shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .screen>.page-head{
+  margin:0!important;
+}
+@media(max-width:767px){
+  #shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .screen,
+  #shell:not([data-view-dept="ship"]):not([data-view-dept="vandon"]):not([data-view-dept="thungan"]) #content .vt-main-pro{
+    gap:8px!important;
+  }
+}

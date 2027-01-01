@@ -155,6 +155,12 @@
             }
             right.querySelectorAll(".vt-shell-action")
               .forEach(function(x){x.remove();});
+            /* Cụm kỳ thật mới thay cụm cũ đã dời lên thanh ở
+               lượt render trước: chỉ một cụm Tháng/Quý/chọn
+               kỳ/Tạo kế hoạch, không nhân bản nút. */
+            right.querySelectorAll(".kpi-period-bar")
+              .forEach(function(x){
+                if(x!==periodBar)x.remove();});
             periodBar.classList.add("vt-kpi-period-bar497");
             right.appendChild(periodBar);
             var panel=content.querySelector(".kpi-period-panel");

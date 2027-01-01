@@ -271,6 +271,7 @@
     });
     var searches=slot.querySelectorAll(".list-search");
     for(var i=0;i<searches.length-1;i++)searches[i].remove();
+    dedupeRightCluster(bar);
     if(!slot.children.length)slot.remove();
   }
   /* Màn chỉ có ô tìm kiếm cấp màn (Kiểm kho): tìm kiếm lên
@@ -301,6 +302,37 @@
       try{input.setSelectionRange(input.value.length,
         input.value.length);}catch(err){}
     }
+  }
+  /* Chống nhân bản cụm chức năng ô phải toàn app: mỗi lượt
+     render/delta, nút/cụm thật mới dời lên thanh thay cụm
+     cũ cùng danh tính (act+arg+nhãn hoặc loại cụm), giữ
+     cụm mới nhất, chỉ một cụm chức năng phải. */
+  function dedupeRightCluster(bar){
+    if(!bar)return;
+    [".kpi-period-bar",".vt-df-wrap",".list-search",
+     ".mkt483-bar",".report-date-bar"].forEach(function(sel){
+      var els=bar.querySelectorAll(sel);
+      for(var i=0;i<els.length-1;i++)els[i].remove();
+    });
+    var slot=bar.querySelector(":scope > .vt-tabbar-right");
+    if(!slot)return;
+    var seen={};
+    Array.prototype.slice.call(slot.children).forEach(
+      function(el){
+        var key=null;
+        if(el.matches("button,a")){
+          key="btn:"+(el.dataset.act||"")+"|"
+            +(el.dataset.arg||"")+"|"
+            +el.textContent.trim().replace(/\s+/g," ");
+        }else if(el.classList.contains("vt-shell-action")){
+          key="btn:"+(el.dataset.act||"")+"|"
+            +(el.dataset.arg||"")+"|"
+            +el.textContent.trim().replace(/\s+/g," ");
+        }
+        if(!key)return;
+        if(seen[key])seen[key].remove();
+        seen[key]=el;
+      });
   }
   function topSearch(content){
     var found=null;
@@ -369,6 +401,7 @@
         moveDateControls(content,mounted);
         var lateSearch=topSearch(content);
         mountSearch(mounted,lateSearch);
+        dedupeRightCluster(mounted);
       }else if(cachedBar&&(window.__vtLastRenderSkipped
           ||!fromRender)){
         /* Lõi bỏ qua vẽ vì HTML giống hệt (quay lại màn từ
@@ -380,6 +413,7 @@
         moveHeadActions(content,cachedBar);
         moveDateControls(content,cachedBar);
         mountSearch(cachedBar,topSearch(content));
+        dedupeRightCluster(cachedBar);
       }else if(headActions(content).length||topSearch(content)
         ||content.querySelector(".vt-df-wrap,.mkt483-bar")){
         /* Màn chỉ có nút chức năng/ngày/tìm kiếm: vẫn một
@@ -389,6 +423,7 @@
         moveDateControls(content,created);
         var search=topSearch(content);
         mountSearch(created,search);
+        dedupeRightCluster(created);
         mountBar(created);
       }else if(fromRender){
         /* Render tươi thật sự không còn thanh (đổi quyền/
@@ -404,6 +439,7 @@
     moveDateControls(content,bars[0]);
     var straySearch=topSearch(content);
     mountSearch(bars[0],straySearch);
+    dedupeRightCluster(bars[0]);
     /* Gốc lỗi June báo: sticky trong #content bị render lại/
        scroll-anchor/cha ngắn đẩy xuống khi ấn chức năng.
        Đưa thanh chính ra slot ngoài vùng cuộn, sát dưới topbar;
