@@ -832,6 +832,11 @@ ok('Key POS thêm/sửa/xóa, mã NV thật, kiểm tra sau lưu', () => {
   for (const x of ['Xoá key POS nhân viên','aliasIds','clearedAt'])
     assert.equal(handler.includes(x), true, x);
   assert.equal(js.includes('console.log'), false);
+  const legacy = fs.readFileSync('backend/app-cu/server.js', 'utf8');
+  for (const x of ['ship_pos_keys_backup_v1','mergeShipPosKeyMaps',
+    'Bản sao lưu mã hóa','Neon cũ/các bộ phận',
+    'Chỉ clearedAt tường minh mới xóa key'])
+    assert.equal(legacy.includes(x), true, x);
 });
 
 ok('Bỏ thanh tab thừa, tab chính gọn, tìm kiếm cao bằng nút', () => {

@@ -4398,7 +4398,7 @@ async function initSettingsSource() {
    cột data. BÁO CÁO CHỈ CHỨA: tên khoá + khớp/không + số đếm — giá trị
    của MỌI khoá (nhạy cảm hay không) không bao giờ vào báo cáo, log hay
    NHAT_KY. */
-const SETTINGS_SENSITIVE_KEYS = ['conn_manual_v1', 'ship_pos_keys', 'google_connection', 'sessions', 'version_killed_tokens', 'account_devices'];
+const SETTINGS_SENSITIVE_KEYS = ['conn_manual_v1', 'ship_pos_keys', 'ship_pos_keys_backup_v1', 'google_connection', 'sessions', 'version_killed_tokens', 'account_devices'];
 function canonicalJson(v) {
   if (v === null || typeof v !== 'object') return JSON.stringify(v === undefined ? null : v);
   if (Array.isArray(v)) return '[' + v.map(canonicalJson).join(',') + ']';
@@ -14166,6 +14166,29 @@ function shipPosKeys() {
   const k = getSettingJson('ship_pos_keys', {});
   return k && typeof k === 'object' && !Array.isArray(k) ? k : {};
 }
+const SHIP_POS_KEYS_BACKUP_SETTING = 'ship_pos_keys_backup_v1';
+function shipPosKeysBackup() {
+  const k = getSettingJson(SHIP_POS_KEYS_BACKUP_SETTING, {});
+  return k && typeof k === 'object' && !Array.isArray(k) ? k : {};
+}
+function shipPosKeyMapCount(map) {
+  return Object.values(map || {}).filter(e => shipPosEntryNorm(e).apiKey).length;
+}
+/* Gộp map key không làm mất người: bản đang giải mã được thắng bản
+   trống/không giải mã; clearedAt tường minh thắng để key Admin đã
+   xóa không hồi sinh; hai bản dùng được chọn bản mới hơn theo at. */
+function mergeShipPosKeyMaps(base, incoming) {
+  const out = { ...(base || {}) };
+  for (const [id, entry] of Object.entries(incoming || {})) {
+    const cur = out[id];
+    if (entry && entry.clearedAt) { out[id] = entry; continue; }
+    if (cur && cur.clearedAt) continue;
+    const a = shipPosEntryNorm(cur), b = shipPosEntryNorm(entry);
+    if (b.apiKey && (!a.apiKey || String(b.at || '') >= String(a.at || ''))) out[id] = entry;
+    else if (!cur && entry) out[id] = entry;
+  }
+  return out;
+}
 /* ---- .30: ÁNH XẠ SHIP → TÊN TRÊN POS cho khối ĐVVC (June chỉ
    định 17:39–17:41 06/12/2026 — đặc tả
    dac-ta-ghi-ten-ship-dvvc-2026-12-06.md, THAY cơ chế marketer của
@@ -14454,26 +14477,47 @@ async function saveShipPosKeysDurable(keys, staffIds) {
   if (settingsSource() !== 'pg' && !WRITABLE && !DRY_RUN)
     throw new Error('Máy chủ chưa có quyền ghi bền Key POS — chưa lưu, liên hệ Admin kiểm tra kết nối dữ liệu.');
   const prev = state.settings.ship_pos_keys;
+  const prevBackup = state.settings[SHIP_POS_KEYS_BACKUP_SETTING];
   try {
-    await setSettingJson('ship_pos_keys', keys);
+    /* Chống ghi đè bằng map RAM cũ/thiếu: trước khi ghi, hợp nhất
+       bản chính + bản sao lưu mã hóa đang có trong RAM và (nguồn pg)
+       đọc thẳng Neon. Chỉ clearedAt tường minh mới xóa key; thiếu
+       một người trong map gửi lên không bao giờ làm mất key người đó. */
+    let durable = mergeShipPosKeyMaps(shipPosKeysBackup(), shipPosKeys());
     if (settingsSource() === 'pg') {
-      const rawBack = await pgGetSettingRaw('ship_pos_keys');
-      const back = rawBack ? JSON.parse(rawBack) : null;
-      if (!back || typeof back !== 'object' || Array.isArray(back))
-        throw new Error('Đã ghi Neon nhưng đọc lại Key POS không được, chưa xác nhận lưu bền.');
-      for (const id of ids) {
-        const want = keys[id], got = back[id];
-        if (want && want.clearedAt) {
-          if (!got || !got.clearedAt) throw new Error('Đã ghi Neon nhưng đọc lại trạng thái xóa Key POS không khớp.');
-        } else if (!shipPosEntryNorm(got).apiKey
-            || shipPosEntryNorm(got).apiKey !== shipPosEntryNorm(want).apiKey) {
-          throw new Error('Đã ghi Neon nhưng đọc lại Key POS không khớp, chưa xác nhận lưu bền.');
-        }
+      for (const settingKey of ['ship_pos_keys', SHIP_POS_KEYS_BACKUP_SETTING]) {
+        try {
+          const raw = await pgGetSettingRaw(settingKey);
+          const obj = raw ? JSON.parse(raw) : null;
+          if (obj && typeof obj === 'object' && !Array.isArray(obj)) durable = mergeShipPosKeyMaps(durable, obj);
+        } catch {}
       }
-      state.settings.ship_pos_keys = rawBack;
+    }
+    durable = mergeShipPosKeyMaps(durable, keys);
+    keys = durable;
+    await setSettingJson('ship_pos_keys', keys);
+    await setSettingJson(SHIP_POS_KEYS_BACKUP_SETTING, keys);
+    if (settingsSource() === 'pg') {
+      for (const settingKey of ['ship_pos_keys', SHIP_POS_KEYS_BACKUP_SETTING]) {
+        const rawBack = await pgGetSettingRaw(settingKey);
+        const back = rawBack ? JSON.parse(rawBack) : null;
+        if (!back || typeof back !== 'object' || Array.isArray(back))
+          throw new Error('Đã ghi Neon nhưng đọc lại Key POS không được, chưa xác nhận lưu bền.');
+        for (const id of ids) {
+          const want = keys[id], got = back[id];
+          if (want && want.clearedAt) {
+            if (!got || !got.clearedAt) throw new Error('Đã ghi Neon nhưng đọc lại trạng thái xóa Key POS không khớp.');
+          } else if (!shipPosEntryNorm(got).apiKey
+              || shipPosEntryNorm(got).apiKey !== shipPosEntryNorm(want).apiKey) {
+            throw new Error('Đã ghi Neon nhưng đọc lại Key POS không khớp, chưa xác nhận lưu bền.');
+          }
+        }
+        state.settings[settingKey] = rawBack;
+      }
     }
   } catch (e) {
     state.settings.ship_pos_keys = prev;
+    state.settings[SHIP_POS_KEYS_BACKUP_SETTING] = prevBackup;
     throw e;
   }
 }
@@ -14513,6 +14557,11 @@ function shipPosLegacyEntryFor(legacyMap, staff) {
   if (legacyMap[staff.id]) return legacyMap[staff.id];
   for (const [oldId, name] of Object.entries(SHIP_POS_DVVC_NAME_SEED))
     if (name === staff.name && legacyMap[oldId]) return legacyMap[oldId];
+  const aliasIds = new Set((state.staff || [])
+    .filter(x => String(x.name || '').trim() === String(staff.name || '').trim())
+    .map(x => String(x.id)));
+  try { for (const id of shipPersonIdsOf(staff.id, staff.name).ids) aliasIds.add(id); } catch {}
+  for (const id of aliasIds) if (legacyMap[id]) return legacyMap[id];
   return null;
 }
 /* v3.171226.106: đọc 1 khóa settings từ nguồn CŨ (dùng chung cho
@@ -14534,32 +14583,47 @@ async function legacySettingJsonFromSheet(settingKey) {
 }
 function shipPosKeysFromSheetLegacy() { return legacySettingJsonFromSheet('ship_pos_keys'); }
 async function legacySettingJsonFromOldNeon(settingKey) {
-  if (!DATABASE_URL || DATABASE_URL === DB4_URL.nhan_vien) return null;
-  let pool = null;
-  try {
-    if (!pgLibCache) pgLibCache = process.env.VITOT_PG_LIB ? require(process.env.VITOT_PG_LIB) : require('pg');
-    const opts = { connectionString: DATABASE_URL, max: 1, connectionTimeoutMillis: 8000, query_timeout: 8000, statement_timeout: 8000 };
-    try { const host = new URL(DATABASE_URL).hostname; if (host.endsWith('.neon.tech') && !/sslmode=disable/i.test(DATABASE_URL)) opts.ssl = { rejectUnauthorized: true }; } catch {}
-    pool = new pgLibCache.Pool(opts);
-    const r = await pool.query('SELECT value FROM settings WHERE key = $1', [settingKey]);
-    if (!r.rows.length) return null;
-    const j = JSON.parse(pgSettingRaw(r.rows[0].value) || '{}');
-    return (j && typeof j === 'object' && !Array.isArray(j)) ? j : null;
-  } catch { return null; /* Neon cũ treo hạn mức/lỗi: bỏ qua êm, chỉ còn nguồn Sheet + Admin nhập lại */ }
-  finally { if (pool && pool.end) pool.end().catch(() => {}); }
+  /* Đọc-chỉ mọi chuỗi Neon máy chủ đang có (cũ + 4 bộ phận): key có
+     thể còn ở settings của dự án trước khi tách bộ phận. Hợp nhất
+     không ghi đè bản giải mã được; không log giá trị/chuỗi kết nối. */
+  const urls = [...new Set([DATABASE_URL, DB4_URL.nhan_vien, DB4_URL.ship, DB4_URL.kho, DB4_URL.sale]
+    .map(x => String(x || '').trim()).filter(Boolean))];
+  let merged = null;
+  for (const url of urls) {
+    let pool = null;
+    try {
+      if (!pgLibCache) pgLibCache = process.env.VITOT_PG_LIB ? require(process.env.VITOT_PG_LIB) : require('pg');
+      const opts = { connectionString: url, max: 1, connectionTimeoutMillis: 8000, query_timeout: 8000, statement_timeout: 8000 };
+      try { const host = new URL(url).hostname; if (host.endsWith('.neon.tech') && !/sslmode=disable/i.test(url)) opts.ssl = { rejectUnauthorized: true }; } catch {}
+      pool = new pgLibCache.Pool(opts);
+      const keysToRead = settingKey === 'ship_pos_keys' ? ['ship_pos_keys', SHIP_POS_KEYS_BACKUP_SETTING] : [settingKey];
+      const r = await pool.query('SELECT key, value FROM settings WHERE key = ANY($1::text[])', [keysToRead]);
+      for (const row of r.rows) {
+        const j = JSON.parse(pgSettingRaw(row.value) || '{}');
+        if (j && typeof j === 'object' && !Array.isArray(j))
+          merged = settingKey === 'ship_pos_keys' ? mergeShipPosKeyMaps(merged || {}, j) : { ...(merged || {}), ...j };
+      }
+    } catch { /* dự án không có bảng/treo hạn mức: bỏ qua êm */ }
+    finally { if (pool && pool.end) pool.end().catch(() => {}); }
+  }
+  return merged;
 }
 async function recoverShipPosKeys(reason, force) {
   if (shipPosKeyRecoverFlight) return shipPosKeyRecoverFlight;
-  const ships = (state.staff || []).filter(x => x.dept === 'ship' && x.active);
+  const ships = (state.staff || []).filter(x => x.active && !/đã nghỉ|nghỉ việc|inactive/i.test(String(x.status || '')));
   const missing = ships.filter(x => !shipPosEntryOf(x.id).apiKey);
   if (!missing.length) return { recovered: [], missing: [] };
   if (!force && Date.now() - shipPosKeyRecoverLastAt < 60000)
     return { recovered: [], missing: missing.map(x => x.name), throttled: true };
   shipPosKeyRecoverLastAt = Date.now();
   shipPosKeyRecoverFlight = (async () => {
-    const sources = [['Sheet CAI_DAT cũ', await shipPosKeysFromSheetLegacy()],
-                     ['Neon cũ', await shipPosKeysFromOldNeon()]];
-    const keys = shipPosKeys();
+    const sources = [['Bản sao lưu mã hóa', shipPosKeysBackup()],
+                     ['Sheet CAI_DAT cũ', await shipPosKeysFromSheetLegacy()],
+                     ['Neon cũ/các bộ phận', await shipPosKeysFromOldNeon()]];
+    let keys = mergeShipPosKeyMaps(shipPosKeysBackup(), shipPosKeys());
+    /* Giữ cả bản ghi alias/ID cũ còn giải mã được từ mọi nguồn để
+       ánh xạ theo người không mất key khi ID nhân sự đã đổi. */
+    for (const [, map] of sources) if (map) keys = mergeShipPosKeyMaps(keys, map);
     const recovered = [];
     for (const staff of missing) {
       if (shipPosEntryNorm(keys[staff.id]).apiKey) continue; /* vừa có key trong lúc chờ nguồn cũ */
@@ -14577,6 +14641,11 @@ async function recoverShipPosKeys(reason, force) {
       console.log('[ship-pos-key] Khôi phục tự động ' + recovered.length + ' key POS ship từ nguồn cũ (' + (reason || '') + ').');
       try { recordAudit('Hệ thống', 'Khôi phục key POS ship từ nguồn cũ',
         recovered.map(x => x.name + ' ← ' + x.source).join(' · ') + ' — chỉ bù chỗ thiếu, không ghi giá trị key'); } catch {}
+    }
+    if (!recovered.length && shipPosKeyMapCount(keys) > 0
+        && canonicalJson(keys) !== canonicalJson(shipPosKeysBackup())) {
+      await saveShipPosKeysDurable(keys, Object.keys(keys));
+      console.log('[ship-pos-key] Đã sao lưu bền ' + shipPosKeyMapCount(keys) + ' Key POS đã cài (' + (reason || '') + ').');
     }
     const still = ships.filter(x => !shipPosEntryOf(x.id).apiKey).map(x => x.name);
     return { recovered, missing: still };
