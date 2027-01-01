@@ -1,62 +1,70 @@
-/* v6.311226.7 (June 31/12/2026): tiêu đề màn chính trên topbar PC.
-   Bỏ nút thu gọn sidebar; Mobile giữ menu drawer + tiêu đề cũ.
-   v6.311226.14: bỏ breadcrumb toàn app PC/Mobile; nút hướng dẫn/
-   làm mới lên cạnh tiêu đề topbar PC, không chiếm dòng riêng.
-   v6.311226.19: ẩn mọi tiêu đề lặp PC, kể cả .sm-top/panel đầu. */
+/* Chuẩn tiêu đề Vitot (June chốt 01/01/2027): tên tab/màn chính
+   chỉ hiện một lần trên topbar PC/Mobile. Đầu nội dung, đầu panel,
+   đầu khối Cài đặt và băng chữ đánh số không lặp lại tên màn.
+   Mô tả, trạng thái, tìm kiếm, bộ lọc và thao tác thật vẫn giữ. */
 .pc-header .side-toggle{display:none!important}
 #content .breadcrumb,
 #content .page-head .crumb{display:none!important}
-.pc-header .vt-topbar-action{
+.pc-header .vt-topbar-action,
+.m-header .vt-topbar-action{
   flex:0 0 auto;
   margin-left:2px;
 }
-.pc-screen-title{
+.pc-screen-title,
+.m-screen-title{
   min-width:0;
-  max-width:min(56vw,760px);
   overflow:hidden;
   text-overflow:ellipsis;
   white-space:nowrap;
   color:var(--brand-deep,#14532d);
-  font-size:20px;
   line-height:1.2;
   font-weight:800;
   letter-spacing:0;
 }
-.pc-screen-title[hidden]{display:none!important}
+.pc-screen-title{
+  max-width:min(56vw,760px);
+  font-size:20px;
+}
+.m-screen-title{
+  display:none;
+  flex:1 1 auto;
+  font-size:16px;
+}
+.pc-screen-title[hidden],
+.m-screen-title[hidden]{display:none!important}
+
+/* Chữ tiêu đề đã lên topbar: ẩn mọi bản lặp trong nội dung ở cả
+   PC và Mobile, gồm .set-head của Cài đặt và băng "02 · Tên màn". */
+#content .vt-title-in-topbar,
+#content .vt-duplicate-title-text{
+  display:none!important;
+}
+/* Icon đi kèm tiêu đề lặp cũng bỏ; mô tả/trạng thái/thao tác còn
+   lại trong đầu khối vẫn hiện và dùng được. */
+#content .vt-duplicate-title-head>.chip:first-child,
+#content .vt-duplicate-title-head>.set-head-txt>.chip:first-child{
+  display:none!important;
+}
+/* Đầu khối chỉ còn tiêu đề lặp thì bỏ hẳn hàng trống. */
+#content .vt-duplicate-title-empty{
+  display:none!important;
+}
+#content .page-head.vt-duplicate-title-head:not(
+  .vt-duplicate-title-empty){
+  margin-bottom:12px;
+}
+#content .sm-top.vt-duplicate-title-head:not(
+  .vt-duplicate-title-empty){
+  justify-content:flex-end;
+}
+#content .set-head.vt-duplicate-title-head:not(
+  .vt-duplicate-title-empty){
+  justify-content:flex-start;
+}
 
 @media (min-width:768px){
   .shell:not(.mobile) .pc-header{
     min-height:56px;
-  }
-  /* Chữ h1 đã lên topbar nên ẩn phần lặp trong nội dung.
-     Nút hướng dẫn/làm mới nằm trong h1 vẫn hiện và bấm được. */
-  .shell:not(.mobile) #content :is(
-    .page-head h1,.sm-top h2,.panel-head h3).vt-title-in-topbar{
-    margin:0;
-    font-size:0;
-    line-height:0;
-  }
-  .shell:not(.mobile) #content :is(
-    .page-head h1,.sm-top h2,.panel-head h3).vt-title-in-topbar
-    :is(.guide-btn,.refresh-btn){
-    font-size:14px;
-    line-height:1;
-    vertical-align:middle;
-  }
-  .shell:not(.mobile) #content .page-head:has(
-    h1.vt-title-in-topbar){
-    margin-bottom:12px;
-  }
-  /* Đầu trang chỉ còn tiêu đề đã lên topbar thì bỏ hẳn khoảng
-     trống; còn thao tác thật của màn thì giữ nguyên hàng đó. */
-  .shell:not(.mobile) #content .page-head:has(
-    >div:only-child>h1.vt-title-in-topbar:only-child),
-  .shell:not(.mobile) #content .page-head:has(
-    >div:only-child>.info-title-wrap:only-child>
-    h1.vt-title-in-topbar:only-child),
-  .shell:not(.mobile) #content .page-head:has(
-    >h1.vt-title-in-topbar:only-child){
-    display:none;
   }
 }
 
@@ -67,22 +75,28 @@
   }
 }
 
+/* Mobile: logo + tên màn trên topbar; bỏ chữ thương hiệu/phiên bản
+   cạnh logo để không chèn ép tiêu đề, chuông và tài khoản. */
+.shell.mobile .m-header.vt-has-screen-title .m-brand-txt,
+.shell.mobile .m-header .m-screen-title{
+  display:none;
+}
+.shell.mobile .m-header .m-screen-title:not([hidden]){
+  display:block;
+}
 @media (max-width:767px){
   .pc-screen-title{display:none!important}
-}
-
-@media (min-width:768px){
-  /* Đầu thẻ chỉ còn tiêu đề lặp: bỏ hàng trống; còn Xuất Excel
-     hoặc thao tác khác thì giữ hàng, thao tác vẫn cạnh phải. */
-  .shell:not(.mobile) #content .sm-top:has(
-    >div:only-child>h2.vt-title-in-topbar:only-child),
-  .shell:not(.mobile) #content .sm-top:has(
-    >div:only-child>.info-title-wrap:only-child>
-    h2.vt-title-in-topbar:only-child){
-    display:none;
+  .m-header.vt-has-screen-title .m-brand-txt{
+    display:none!important;
   }
-  .shell:not(.mobile) #content .sm-top:has(
-    h2.vt-title-in-topbar){
-    justify-content:flex-end;
+  .m-header .m-screen-title:not([hidden]){
+    display:block;
+  }
+  .m-header .vt-topbar-action{
+    width:36px;
+    min-width:36px;
+    height:36px;
+    min-height:36px;
+    padding:0;
   }
 }

@@ -1,14 +1,10 @@
 "use strict";
-/* v6.311226.7 (June 31/12/2026): bỏ nút thu gọn sidebar trên
-   PC/Tablet, đưa tiêu đề tab/màn chính lên topbar tại vị trí đó.
-   Tiêu đề trong nội dung được đánh dấu để CSS ẩn chữ lặp trên
-   PC. v6.311226.14: bỏ breadcrumb toàn app PC/Mobile; nút hướng
-   dẫn/làm mới của màn lên cạnh tiêu đề topbar PC để không chiếm
-   dòng riêng. Mobile giữ nút menu drawer + tiêu đề/nút hướng dẫn
-   trong nội dung, không đổi chức năng/logic/phân quyền.
-   v6.311226.19: rà toàn app, tiêu đề lặp ngoài .page-head
-   (.sm-top h2 Vận đơn/Kho, panel đầu màn) cũng ẩn trên PC;
-   nút hướng dẫn lên topbar, Xuất Excel giữ cạnh phải nội dung. */
+/* Chuẩn tiêu đề Vitot (June chốt 01/01/2027): tên tab/màn chính
+   chỉ hiện MỘT lần trên topbar, PC lẫn Mobile. Không lặp lại tên
+   ở đầu nội dung, đầu panel, đầu khối Cài đặt hay băng chữ đánh số
+   kiểu "02 · Tên màn". Nút hướng dẫn/làm mới đi cạnh tiêu đề
+   topbar; tìm kiếm, bộ lọc, Xuất Excel và thao tác thật của màn
+   giữ nguyên. Không đổi chức năng/logic/phân quyền/dữ liệu. */
 (function(){
   if(window.__vtTopbarTitle) return;
   window.__vtTopbarTitle=true;
@@ -24,6 +20,15 @@
       .forEach(function(x){ x.remove(); });
     return String(clone.textContent||"")
       .replace(/\s+/g," ").trim();
+  }
+  function normalizedTitle(text){
+    return String(text||"").replace(/\s+/g," ").trim()
+      .replace(/^\d{1,3}\s*[·.\-–—]\s*/,"")
+      .toLocaleLowerCase("vi-VN");
+  }
+  function isDuplicateTitle(el,titleText){
+    return !!titleText
+      &&normalizedTitle(cleanText(el))===normalizedTitle(titleText);
   }
   function fallbackTitle(bcTitle){
     var dept="",screen="";
@@ -52,7 +57,7 @@
     }
     return bcTitle||"";
   }
-  function ensureTitleEl(head){
+  function ensurePcTitleEl(head){
     var title=head.querySelector("#pcScreenTitle");
     if(!title){
       title=document.createElement("div");
@@ -65,46 +70,98 @@
     }
     return title;
   }
-  function syncTopbarActions(head,titleEl,h1,sig){
-    var pageHead=h1?h1.closest(
-      ".page-head,.sm-top,.panel-head"):null;
-    var current=pageHead?Array.prototype.slice.call(
-      pageHead.querySelectorAll(
-        ".guide-btn,.refresh-btn")):[];
-    var inTopbar=Array.prototype.slice.call(
-      head.querySelectorAll(".vt-topbar-action"));
-    if(window.innerWidth<768){
-      inTopbar.forEach(function(btn){
-        btn.classList.remove("vt-topbar-action");
-        if(h1)h1.appendChild(btn);else btn.remove();
-      });
-      return;
-    }
-    inTopbar.forEach(function(btn){
-      if(current.indexOf(btn)<0
-        &&(current.length||btn.dataset.vtScreen!==sig))
-        btn.remove();
-      else if(current.indexOf(btn)<0)current.push(btn);
+  function ensureMobileTitleEl(head){
+    if(!head) return null;
+    var brandText=null;
+    Array.prototype.forEach.call(head.children,function(el){
+      if(!brandText&&el.tagName==="DIV"
+        &&!el.classList.contains("brand-mark")
+        &&!el.classList.contains("sp")
+        &&el.querySelector("#mVer"))
+        brandText=el;
     });
-    var anchor=titleEl;
+    if(brandText)brandText.classList.add("m-brand-txt");
+    var title=head.querySelector("#mScreenTitle");
+    if(!title){
+      title=document.createElement("div");
+      title.id="mScreenTitle";
+      title.className="m-screen-title";
+      title.setAttribute("aria-live","polite");
+      var spacer=head.querySelector(".sp");
+      if(spacer)head.insertBefore(title,spacer);
+      else head.appendChild(title);
+    }
+    head.classList.add("vt-has-screen-title");
+    return title;
+  }
+  function headContainer(el){
+    return el.closest(
+      ".page-head,.sm-top,.panel-head,.set-head,.hero")
+      ||el.parentElement;
+  }
+  function headHasMeaningfulContent(head,duplicateEl){
+    if(!head) return false;
+    var clone=head.cloneNode(true);
+    clone.querySelectorAll(
+      ".vt-title-in-topbar,.vt-duplicate-title-text,"
+      +".breadcrumb,.crumb,.chip,.guide-btn,.refresh-btn,svg")
+      .forEach(function(x){ x.remove(); });
+    if(String(clone.textContent||"").replace(/\s+/g," ").trim())
+      return true;
+    return !!clone.querySelector(
+      "button,input,select,textarea,a[href]");
+  }
+  function syncTopbarActions(pcHead,mHead,pcTitle,mTitle,
+      duplicateHeads,pageHead,sig,mobile){
+    var heads=[];
+    if(pageHead)heads.push(pageHead);
+    duplicateHeads.forEach(function(head){
+      if(head&&heads.indexOf(head)<0)heads.push(head);
+    });
+    var current=[];
+    heads.forEach(function(head){
+      head.querySelectorAll(".guide-btn,.refresh-btn")
+        .forEach(function(btn){
+          if(current.indexOf(btn)<0)current.push(btn);
+        });
+    });
+    var targetHead=mobile?mHead:pcHead;
+    var targetTitle=mobile?mTitle:pcTitle;
+    [pcHead,mHead].forEach(function(head){
+      if(!head)return;
+      Array.prototype.slice.call(
+        head.querySelectorAll(".vt-topbar-action"))
+        .forEach(function(btn){
+          if(current.indexOf(btn)<0
+            &&(current.length||btn.dataset.vtScreen!==sig
+              ||head!==targetHead))
+            btn.remove();
+          else if(current.indexOf(btn)<0&&head===targetHead)
+            current.push(btn);
+        });
+    });
+    if(!targetHead||!targetTitle)return;
+    var anchor=targetTitle;
     current.forEach(function(btn){
       btn.classList.add("vt-topbar-action");
       btn.dataset.vtScreen=sig;
-      if(btn.parentNode!==head||btn.previousSibling!==anchor)
-        head.insertBefore(btn,anchor.nextSibling);
+      if(btn.parentNode!==targetHead
+        ||btn.previousSibling!==anchor)
+        targetHead.insertBefore(btn,anchor.nextSibling);
       anchor=btn;
     });
   }
   function sync(){
     scheduled=false;
-    var head=document.querySelector(".pc-header");
+    var pcHead=document.querySelector(".pc-header");
+    var mHead=document.querySelector(".m-header");
     var shell=document.getElementById("shell");
-    if(!head||!shell) return;
+    if(!pcHead||!shell) return;
 
     /* June bỏ hẳn phần thu gọn: gỡ nút khỏi DOM, PC luôn hiện
        sidebar đầy đủ. Tablet giữ rail icon điều hướng; Mobile
        dùng drawer riêng nên không mất lối mở menu. */
-    head.querySelectorAll(".side-toggle").forEach(function(btn){
+    pcHead.querySelectorAll(".side-toggle").forEach(function(btn){
       btn.remove();
     });
     if(window.innerWidth>=1024)
@@ -115,34 +172,100 @@
     document.querySelectorAll(
       "#content .breadcrumb,#content .page-head .crumb")
       .forEach(function(bc){ bc.remove(); });
+
+    /* Dọn dấu của lượt vẽ trước khi màn/DOM được tái sử dụng. */
+    document.querySelectorAll(
+      "#content .vt-title-in-topbar,"
+      +"#content .vt-duplicate-title-text,"
+      +"#content .vt-duplicate-title-head,"
+      +"#content .vt-duplicate-title-empty")
+      .forEach(function(el){
+        el.classList.remove(
+          "vt-title-in-topbar","vt-duplicate-title-text",
+          "vt-duplicate-title-head","vt-duplicate-title-empty");
+      });
+
     var candidates=Array.prototype.slice.call(
       document.querySelectorAll(
         "#content .page-head h1,#content .sm-top h2,"
-        +"#content .screen>.panel:first-child .panel-head h3"));
-    var h1=candidates[0]||null;
-    var titleText=(h1&&h1.matches(".page-head h1")
-      ?cleanText(h1):fallbackTitle(bcTitle))
-      ||cleanText(h1);
+        +"#content .panel-head h3,#content .set-head h3,"
+        +"#content .screen>h1,#content .screen>h2,"
+        +"#content .hero h1,#content .hero h2"))
+      .filter(function(el){
+        return !el.closest(
+          '[role="dialog"],.modal,.drawer,.vt471-modal,'
+          +'.notification-overlay');
+      });
+    var pageH1=document.querySelector("#content .page-head h1");
+    var titleText=cleanText(pageH1)
+      ||fallbackTitle(bcTitle)
+      ||cleanText(candidates[0]);
     var dept="",screen="";
     try{
       dept=String((typeof state!=="undefined"&&state.dept)||"");
       screen=String((typeof state!=="undefined"&&state.screen)||"");
     }catch(e){}
     var sig=dept+":"+screen+":"+titleText;
-    var titleEl=ensureTitleEl(head);
+    var pcTitle=ensurePcTitleEl(pcHead);
+    var mTitle=ensureMobileTitleEl(mHead);
     if(sig!==lastSig){
       lastSig=sig;
-      titleEl.textContent=titleText;
-      titleEl.title=titleText;
-      titleEl.hidden=!titleText;
+      [pcTitle,mTitle].forEach(function(titleEl){
+        if(!titleEl)return;
+        titleEl.textContent=titleText;
+        titleEl.title=titleText;
+        titleEl.hidden=!titleText;
+      });
     }
-    var duplicate=null;
+
+    var duplicateHeads=[];
     candidates.forEach(function(el){
-      if(!duplicate&&titleText&&cleanText(el)===titleText)
-        duplicate=el;
-      el.classList.toggle("vt-title-in-topbar",el===duplicate);
+      if(!isDuplicateTitle(el,titleText))return;
+      el.classList.add("vt-title-in-topbar");
+      var head=headContainer(el);
+      if(head){
+        head.classList.add("vt-duplicate-title-head");
+        if(duplicateHeads.indexOf(head)<0)duplicateHeads.push(head);
+      }
     });
-    syncTopbarActions(head,titleEl,duplicate||h1,sig);
+
+    /* Băng chữ/dòng dẫn đầu lặp tên, kể cả dạng đánh số
+       "02 · Tên màn": ẩn riêng chữ lặp, giữ mô tả và nhãn trạng
+       thái/thao tác đi kèm. */
+    Array.prototype.slice.call(document.querySelectorAll(
+      "#content .vt-perm02-banner>b,"
+      +"#content .vt-perm02-banner>strong,"
+      +"#content .admin-note>b,#content .admin-note>strong,"
+      +"#content .page-head b,#content .page-head strong,"
+      +"#content .sm-top b,#content .sm-top strong,"
+      +"#content .panel-head b,#content .panel-head strong,"
+      +"#content .set-head b,#content .set-head strong"))
+      .forEach(function(el){
+        if(el.closest("h1,h2,h3"))return;
+        if(!isDuplicateTitle(el,titleText))return;
+        el.classList.add("vt-duplicate-title-text");
+        var head=headContainer(el);
+        if(head){
+          head.classList.add("vt-duplicate-title-head");
+          if(duplicateHeads.indexOf(head)<0)
+            duplicateHeads.push(head);
+        }
+      });
+
+    duplicateHeads.forEach(function(head){
+      var duplicateEl=head.querySelector(
+        ".vt-title-in-topbar,.vt-duplicate-title-text");
+      head.classList.toggle(
+        "vt-duplicate-title-empty",
+        !headHasMeaningfulContent(head,duplicateEl));
+    });
+
+    var mobile=shell.classList.contains("mobile")
+      ||window.innerWidth<768;
+    syncTopbarActions(
+      pcHead,mHead,pcTitle,mTitle,duplicateHeads,
+      document.querySelector("#content .page-head"),
+      sig,mobile);
   }
   function schedule(){
     if(scheduled) return;

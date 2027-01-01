@@ -280,7 +280,7 @@
     return '<div class="vt-perm02">'
       +'<div class="vt-perm02-banner set-item" '
       +'data-search="vai trò phân quyền chỉ admin cấu hình hệ thống">'
-      +'<b>02 · Vai trò & phân quyền</b>'
+      +'<b>Ma trận quyền thật</b>'
       +'<span>Hoạt động thật: chọn bộ phận hoặc một người, '
       +'tùy chỉnh ma trận rồi Lưu. Mặc định hiện tại giữ nguyên '
       +'tới khi Admin lưu thay đổi.</span>'

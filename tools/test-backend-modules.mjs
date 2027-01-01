@@ -720,3 +720,30 @@ ok('Phân quyền ma trận thật tùy chỉnh, cấu hình chỉ Admin, rollba
   assert.equal(rootServer.includes("permissions:{levels:{}}"), true);
   assert.equal(admin.includes("'perm_history'"), true);
 });
+
+ok('Tiêu đề màn chỉ một lần trên topbar PC/Mobile, không lặp tên', () => {
+  const fs = require('fs');
+  const js = fs.readFileSync(
+    'src/app/data/0482-tieu-de-man-tren-topbar-pc.js', 'utf8');
+  const css = fs.readFileSync(
+    'src/styles/layout/0096-tieu-de-man-tren-topbar-pc.css', 'utf8');
+  for (const needle of ['#content .set-head h3',
+    '#content .panel-head h3', 'vt-duplicate-title-text',
+    'vt-duplicate-title-empty', 'ensureMobileTitleEl',
+    'm-screen-title', 'normalizedTitle'])
+    assert.equal(js.includes(needle), true, needle);
+  for (const needle of ['#content .vt-title-in-topbar',
+    '#content .vt-duplicate-title-empty',
+    '.m-header .m-screen-title:not([hidden])',
+    '.m-header.vt-has-screen-title .m-brand-txt'])
+    assert.equal(css.includes(needle), true, needle);
+  const settings = fs.readFileSync(
+    'src/common/cay-luong-kin/0377-man-gom-chuc-nang-theo-cay.js',
+    'utf8');
+  assert.equal(settings.includes('Tìm trong mục này…'), true);
+  assert.equal(settings.includes('Tìm trong "+g.title'), false);
+  const perm = fs.readFileSync(
+    'src/app/data/0487-vai-tro-phan-quyen-02.js', 'utf8');
+  assert.equal(perm.includes('<b>Ma trận quyền thật</b>'), true);
+  assert.equal(perm.includes('<b>02 · Vai trò & phân quyền</b>'), false);
+});

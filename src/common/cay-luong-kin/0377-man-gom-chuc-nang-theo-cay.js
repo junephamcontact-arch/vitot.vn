@@ -1314,7 +1314,7 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
       +'<button type="button" class="btn gray sm vt-set-back" '
       +'data-go="cai-dat">'+ic("chev","sm")
       +'<span class="btn-label">Tất cả cài đặt</span></button>'
-      +(withSearch?vtSearchBox("Tìm trong "+g.title+"…",
+      +(withSearch?vtSearchBox("Tìm trong mục này…",
           "data-vt-group-search"):"")
       +'</div>'
       +(withSearch?'<div class="vt-set-info" data-vt-group-info '
