@@ -1,0 +1,23 @@
+/* Kết nối & đồng bộ 5 nhóm; nút dùng chuẩn 0098. */
+.vt-conn5 .set-body{padding-top:12px}
+.vt-conn-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.vt-conn-tabs .fchip.on{background:#1F6B2E;color:#fff;border-color:#1F6B2E}
+.vt-conn-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.vt-conn-kpi{background:#fff;border:1px solid #D8E3DA;border-radius:12px;padding:14px;min-width:0}
+.vt-conn-kpi span,.vt-conn-kpi small{display:block;color:#526158;font-size:12.5px;line-height:1.4}
+.vt-conn-kpi b{display:block;color:#17231B;font-size:26px;line-height:1.15;margin:6px 0 4px;font-variant-numeric:tabular-nums}
+.vt-conn-flow{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:14px 0;padding:14px;background:#F2F7F2;border:1px solid #D8E3DA;border-radius:12px}
+.vt-conn-node{background:#fff;border:1px solid #BFD8C4;border-radius:10px;padding:8px 12px;font-weight:600;color:#1F6B2E}
+.vt-conn-arrow{color:#1F6B2E;font-weight:700}
+.vt-conn-note{color:#526158;font-size:13px;line-height:1.5;margin:10px 0}
+.vt-conn-alerts{display:grid;gap:10px}
+.vt-conn-alert{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#fff;border:1px solid #D8E3DA;border-left:4px solid #1F6B2E;border-radius:12px;padding:14px}
+.vt-conn-alert.amber{border-left-color:#D97706}.vt-conn-alert.red{border-left-color:#C00000}
+.vt-conn-alert b,.vt-conn-alert span{display:block}.vt-conn-alert span{color:#526158;font-size:13px;margin-top:3px;line-height:1.45}
+.vt-conn-pane[hidden]{display:none!important}
+.vt-conn-pane .conn-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.vt-conn-pane .conn-card{min-width:0}
+@media(max-width:1100px){.vt-conn-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:767px){.vt-conn-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+.vt-conn-pane .conn-grid{grid-template-columns:1fr}.vt-conn-alert{align-items:flex-start;flex-direction:column}
+.vt-conn-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.vt-conn-tabs .fchip{flex:none}}

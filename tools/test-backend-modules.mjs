@@ -804,3 +804,13 @@ ok('Nhật ký thao tác bảng gọn, không tìm kiếm/lọc, giữ phân tra
     'VitotAuditFilter', 'syncChips', 'addEventListener("input"'])
     assert.equal(controller.includes(gone), false, gone);
 });
+
+ok('Kết nối & đồng bộ 5 nhóm, nút chuẩn chung', () => {
+  const fs = require('fs');
+  const js = fs.readFileSync('src/app/data/0489-ket-noi-dong-bo-5-nhom.js', 'utf8');
+  const css = fs.readFileSync('src/styles/layout/0103-ket-noi-dong-bo-5-nhom.css', 'utf8');
+  for (const x of ['Tổng quan','Neon & đường truyền','POS · Drive · Máy chủ','Key POS nhân viên','Cảnh báo & xử lí','data-vt-conn-tab','btn tinted sm','fchip'])
+    assert.equal(js.includes(x), true, x);
+  assert.equal(css.includes('.vt-conn-kpis'), true);
+  assert.equal(css.includes('@media(max-width:767px)'), true);
+});
