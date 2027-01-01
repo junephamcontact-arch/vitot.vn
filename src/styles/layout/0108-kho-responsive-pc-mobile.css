@@ -1,0 +1,253 @@
+/* v6.010127.56 (June 19:26 01/01/2027): giao diện Kho
+   PC/Mobile chuyên nghiệp, responsive đúng kích thước.
+   Gốc lỗi Mobile Nhập hàng: vùng tab trống vẫn chiếm hàng,
+   cụm phải bị giới hạn 68% + cuộn ngang nên nút Tạo phiếu
+   nhập bị cắt chữ và ô tìm kiếm lệch. Chuẩn khóa: một thanh
+   cố định mẫu KPI, tab trái cuộn ngang, tìm kiếm co giãn,
+   nút chức năng/lịch giữ đủ chữ bên phải, cao 30px bo 5px.
+   Chỉ trình bày Kho; không đổi dữ liệu/quyền/vận hành. */
+
+/* ===== Thanh cố định: nút đủ chữ, tìm kiếm thẳng hàng ===== */
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar{
+  min-width:0!important;max-width:100%!important;
+  overflow:visible!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-fixed-tabs{
+  flex:1 1 auto!important;min-width:0!important;
+  overflow-x:auto!important;overflow-y:hidden!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-fixed-tabs:empty{
+  display:none!important;flex:0 0 0!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-tabbar-right,
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-weigh-tools{
+  flex:0 1 auto!important;min-width:0!important;max-width:none!important;
+  overflow:visible!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+  :is(.vt-tabbar-action,.vt-df-wrap,.vt-df-btn){
+  flex:none!important;width:max-content!important;max-width:none!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-action .btn-label,
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-df-btn .btn-label{
+  overflow:visible!important;text-overflow:clip!important;
+  white-space:nowrap!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+  :is(.list-search,.vt-weigh-search){
+  flex:1 1 220px!important;width:auto!important;min-width:120px!important;
+  max-width:300px!important;margin:0!important;
+}
+:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+  :is(.list-search,.vt-weigh-search) input{
+  min-width:0!important;width:100%!important;
+}
+
+/* ===== Khung Kho: không tràn ngang, nội dung co đúng màn ===== */
+#shell[data-view-dept="kho"] .main,
+#shell[data-view-dept="kho"] #content,
+#shell[data-view-dept="kho"] .screen{
+  min-width:0!important;max-width:100%!important;
+}
+#shell[data-view-dept="kho"] #content{overflow-x:hidden!important}
+#shell[data-view-dept="kho"] :is(.panel,.card,.vt452-form-sec,
+  .vt450-card,.vt452-slip-card,.vt452-inv-card,.vt452-hist-card,
+  .vt-slip-list-card,.weigh-ticket,.vt478-panel,.vt479-panel){
+  min-width:0!important;max-width:100%!important;box-sizing:border-box!important;
+}
+#shell[data-view-dept="kho"] :is(.panel-head,.vt478-head,.vt479-head,
+  .vt452-form-sec>h4,.vt450-card-head){
+  display:flex!important;align-items:center!important;
+  justify-content:space-between!important;gap:10px!important;flex-wrap:wrap!important;
+}
+#shell[data-view-dept="kho"] :is(.row-actions,.vt-slip-card-actions,
+  .weigh-actions,.weigh-form-actions,.proof-actions){
+  display:flex!important;flex-wrap:wrap!important;gap:8px!important;
+  min-width:0!important;max-width:100%!important;
+}
+#shell[data-view-dept="kho"] :is(.row-actions,.vt-slip-card-actions,
+  .weigh-actions,.weigh-form-actions,.proof-actions)>.btn{
+  flex:1 1 auto!important;width:auto!important;max-width:100%!important;
+  min-width:max-content!important;
+}
+#shell[data-view-dept="kho"] .btn .btn-label{
+  overflow:visible!important;text-overflow:clip!important;white-space:nowrap!important;
+}
+#shell[data-view-dept="kho"] :is(.dt-wrap,.table-wrap,.vt471-scroll){
+  max-width:100%!important;overflow-x:auto!important;
+  -webkit-overflow-scrolling:touch;
+}
+#shell[data-view-dept="kho"] :is(.form-grid,.vt452-info-grid,
+  .vt452-note-grid,.vt450-grid,.vt452-set-grid){
+  min-width:0!important;
+}
+#shell[data-view-dept="kho"] :is(.field,.prod-combo,.vt450-combo){
+  min-width:0!important;max-width:100%!important;
+}
+#shell[data-view-dept="kho"] :is(input,select,textarea){
+  max-width:100%!important;box-sizing:border-box!important;
+}
+
+/* Lưới Kho theo bề rộng thật: PC rộng, tablet 2 cột, Mobile 1 cột. */
+#shell[data-view-dept="kho"] .vt451-cards{
+  grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))!important;
+}
+#shell[data-view-dept="kho"] :is(.vt452-slip-list,.vt452-hist-cards,
+  .weigh-ticket-grid){
+  grid-template-columns:repeat(auto-fill,minmax(min(420px,100%),1fr))!important;
+}
+#shell[data-view-dept="kho"] .weigh-tline-acts{
+  display:grid!important;grid-auto-flow:row!important;
+  grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))!important;
+  gap:8px!important;
+}
+#shell[data-view-dept="kho"] .weigh-tline-acts>.btn{
+  width:100%!important;min-width:0!important;max-width:100%!important;
+}
+#shell[data-view-dept="kho"] .vt478-kpis,
+#shell[data-view-dept="kho"] .vt479-kpis{
+  display:grid!important;
+  grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))!important;
+  gap:10px!important;
+}
+#shell[data-view-dept="kho"] .vt479-filters{
+  display:grid!important;
+  grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr))!important;
+  align-items:end!important;gap:10px!important;
+}
+#shell[data-view-dept="kho"] .vt478-tools{
+  display:flex!important;flex-wrap:wrap!important;align-items:center!important;
+  gap:8px!important;min-width:0!important;
+}
+#shell[data-view-dept="kho"] .vt478-search{
+  flex:1 1 240px!important;min-width:min(240px,100%)!important;max-width:100%!important;
+}
+
+/* Thẻ sản phẩm/phiếu: chữ dài xuống dòng, nút không bị bóp. */
+#shell[data-view-dept="kho"] :is(.vt466-card-name,.vt466-card-product,
+  .vt478-prod,.vt478-prod-meta,.vt-slip-card-product h4,
+  .vt452-inv-head h4,.weigh-ticket-title){
+  min-width:0!important;overflow-wrap:anywhere!important;
+}
+#shell[data-view-dept="kho"] :is(.vt466-card-head,.vt478-prod-head,
+  .vt-slip-card-head,.vt452-inv-head){
+  min-width:0!important;gap:10px!important;
+}
+#shell[data-view-dept="kho"] .pill{
+  flex:none!important;white-space:nowrap!important;
+}
+
+/* Modal/form Kho vừa mọi màn, chân modal nút đủ chữ. */
+.modal:has(.kho-lines),.modal:has(.vt450-card),.modal:has(.vt466-full-lines){
+  width:min(920px,calc(100vw - 24px))!important;max-width:calc(100vw - 24px)!important;
+  max-height:calc(100dvh - 24px)!important;box-sizing:border-box!important;
+}
+.modal:has(.kho-lines) .modal-foot,
+.modal:has(.vt450-card) .modal-foot,
+.modal:has(.vt466-full-lines) .modal-foot{
+  display:flex!important;flex-wrap:wrap!important;gap:8px!important;
+}
+.modal:has(.kho-lines) .modal-foot>.btn,
+.modal:has(.vt450-card) .modal-foot>.btn,
+.modal:has(.vt466-full-lines) .modal-foot>.btn{
+  flex:1 1 auto!important;min-width:max-content!important;max-width:100%!important;
+}
+
+@media(max-width:900px){
+  #shell[data-view-dept="kho"] :is(.vt452-info-grid,.vt452-note-grid,
+    .vt450-grid,.form-grid){
+    grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))!important;
+  }
+  #shell[data-view-dept="kho"] .vt452-home-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  }
+}
+
+@media(max-width:767px){
+  /* Một hàng thật: tab cuộn trái, tìm kiếm co giãn giữa,
+     nút chức năng/lịch đủ chữ sát phải; không cuộn cụm phải. */
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar{
+    flex-wrap:nowrap!important;gap:6px!important;padding:6px!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-fixed-tabs{
+    flex:0 1 auto!important;max-width:42%!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-tabbar-right,
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-weigh-tools{
+    flex:1 1 auto!important;width:auto!important;max-width:none!important;
+    justify-content:flex-end!important;gap:6px!important;
+    overflow:visible!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+    :is(.list-search,.vt-weigh-search){
+    flex:1 1 96px!important;width:auto!important;min-width:84px!important;
+    max-width:none!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-action{
+    flex:none!important;padding:0 9px!important;
+  }
+  #shell[data-view-dept="kho"] #content{padding-left:12px!important;padding-right:12px!important}
+  #shell[data-view-dept="kho"] :is(.panel,.card,.vt452-form-sec,
+    .vt450-card,.vt452-slip-card,.vt452-inv-card,.vt452-hist-card,
+    .vt-slip-list-card){padding:14px!important;border-radius:12px!important}
+  #shell[data-view-dept="kho"] :is(.vt452-info-grid,.vt452-note-grid,
+    .vt450-grid,.form-grid,.vt452-set-grid){
+    grid-template-columns:minmax(0,1fr)!important;gap:10px!important;
+  }
+  #shell[data-view-dept="kho"] :is(.vt452-slip-list,.vt452-hist-cards,
+    .weigh-ticket-grid,.vt451-cards){
+    grid-template-columns:minmax(0,1fr)!important;gap:12px!important;
+  }
+  #shell[data-view-dept="kho"] .vt452-home-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;
+  }
+  #shell[data-view-dept="kho"] .vt452-home-grid .func-btn{
+    min-height:112px!important;padding:13px!important;
+  }
+  #shell[data-view-dept="kho"] :is(.row-actions,.vt-slip-card-actions,
+    .weigh-actions,.weigh-form-actions,.proof-actions)>.btn{
+    flex:1 1 140px!important;min-width:min(140px,100%)!important;
+  }
+  #shell[data-view-dept="kho"] .vt452-mbar{
+    display:flex!important;flex-wrap:wrap!important;gap:8px!important;
+    padding:10px!important;border-radius:12px!important;
+  }
+  #shell[data-view-dept="kho"] .vt452-mbar .btn{
+    flex:1 1 140px!important;min-width:min(140px,100%)!important;
+    height:30px!important;min-height:30px!important;max-height:30px!important;
+    border-radius:5px!important;
+  }
+  #shell[data-view-dept="kho"] .vt479-filters{
+    grid-template-columns:minmax(0,1fr)!important;
+  }
+  #shell[data-view-dept="kho"] .kho-lines td{
+    min-width:0!important;
+  }
+  #shell[data-view-dept="kho"] .kho-lines td::before{
+    flex:0 0 82px!important;
+  }
+  #shell[data-view-dept="kho"] .kho-lines :is(input,select,.prod-combo){
+    flex:1 1 auto!important;min-width:0!important;width:100%!important;
+  }
+}
+
+@media(max-width:420px){
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-fixed-tabs{
+    max-width:36%!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+    :is(.list-search,.vt-weigh-search){
+    min-width:72px!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-action{
+    padding:0 8px!important;
+  }
+  #shell[data-view-dept="kho"] .vt452-home-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  }
+  #shell[data-view-dept="kho"] .vt452-check-nums,
+  #shell[data-view-dept="kho"] .vt452-check-figs,
+  #shell[data-view-dept="kho"] .vt452-diff{
+    grid-template-columns:repeat(auto-fit,minmax(min(104px,100%),1fr))!important;
+  }
+}
