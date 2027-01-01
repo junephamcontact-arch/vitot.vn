@@ -89,6 +89,11 @@
         list.querySelectorAll(
           '[data-act="promo-tab-list"],'
           +'[data-act="promo-tab-create"]'));
+      /* Chip kỳ thật Tổng quan Sale (data-sale-period) giữ
+         ở ô phải ẩn để lịch chuẩn 0484 sinh nút lịch sát
+         phải; thay tab trái không được xóa chip kỳ. */
+      var periodChips=Array.prototype.slice.call(
+        list.querySelectorAll("[data-sale-period]"));
       list.replaceChildren();
       SALE_TABS.forEach(function(x){
         var b=document.createElement("button");
@@ -100,6 +105,21 @@
         b.dataset.go=x[0];b.textContent=x[1];
         list.appendChild(b);
       });
+      if(periodChips.length){
+        var pright=bar.querySelector(":scope > .vt-tabbar-right");
+        if(!pright){
+          pright=document.createElement("div");
+          pright.className="vt-tabbar-right";
+          bar.appendChild(pright);
+        }
+        var src=pright.querySelector(".vt-sale-period-src");
+        if(!src){
+          src=document.createElement("span");
+          src.className="vt-sale-period-src";
+          pright.appendChild(src);
+        }
+        periodChips.forEach(function(el){src.appendChild(el);});
+      }
       if(promo.length){
         var right=bar.querySelector(":scope > .vt-tabbar-right");
         if(!right){

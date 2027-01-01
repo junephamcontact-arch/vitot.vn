@@ -270,7 +270,8 @@
   }
   function cleanupDuplicates(){
     var seen={};
-    document.querySelectorAll("#content .vt-df-wrap")
+    document.querySelectorAll(
+      "#content .vt-df-wrap,.vt-fixed-tabbar-slot .vt-df-wrap")
       .forEach(function(wrap){
         var host=wrap.closest('[role="tablist"]')
           ||wrap.parentElement;
@@ -312,7 +313,17 @@
     var content=document.getElementById("content");
     if(!content) return;
     var groups={};
-    content.querySelectorAll("button").forEach(function(btn){
+    /* Chip kỳ có thể đã dời lên thanh cố định (Sale 0497):
+       quét cả slot thanh, không chỉ #content. */
+    var scanRoots=[content];
+    var slotEl=document.querySelector(".vt-fixed-tabbar-slot");
+    if(slotEl)scanRoots.push(slotEl);
+    var scanBtns=[];
+    scanRoots.forEach(function(root){
+      root.querySelectorAll("button").forEach(function(b){
+        if(scanBtns.indexOf(b)<0)scanBtns.push(b);});
+    });
+    scanBtns.forEach(function(btn){
       if(btn.closest(".vt-df-pop,.vt-df-wrap")) return;
       for(var i=0;i<btn.attributes.length;i++){
         var a=btn.attributes[i];

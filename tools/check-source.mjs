@@ -271,5 +271,18 @@ for(const needle of ['gap:10px!important','gap:8px!important','.screen>.panel'])
 // v6.010127.65: bỏ panel Chức năng Sale cuối Tổng quan Sale (đã có thanh cố định 4 tab).
 const saleOverview462=fs.readFileSync(path.join(root,'src/app/data/0462-tong-quan-sale-admin.js'),'utf8');
 if(saleOverview462.includes('Chức năng Sale')){console.error('Còn panel Chức năng Sale cuối Tổng quan Sale');errors++;}
+// v6.010127.66: June chốt dựng 21:16 01/01/2027 — 7 mục
+// Kho khối trắng/số một nguồn, lịch Sale sát phải, Chấm công STT 44px.
+const ks498=fs.readFileSync(path.join(root,'src/app/data/0498-kho-sale-lich-cham-cong-chuan.js'),'utf8');
+for(const needle of ['vt498-empty','syncKhoNumbers','dedupeCalendar','data-kho5-detail','LOCKED={ship:1,vandon:1,thungan:1}']){
+  if(!ks498.includes(needle)){console.error('Lớp 0498 Kho/Sale/Chấm công thiếu',needle);errors++;}
+}
+const ks113=fs.readFileSync(path.join(root,'src/styles/layout/0113-kho-sale-lich-cham-cong-chuan.css'),'utf8');
+for(const needle of ['.vt498-empty','vt-sale-period-src','width:44px!important','vt-attendance-table','table-layout:fixed!important','order:99!important']){
+  if(!ks113.includes(needle)){console.error('CSS 0113 Kho/Sale/Chấm công thiếu',needle);errors++;}
+}
+if(!sale497.includes('vt-sale-period-src')){console.error('Sale còn xóa chip kỳ khi thay tab trái');errors++;}
+const df484slot=fs.readFileSync(path.join(root,'src/app/data/0484-chuan-loc-lich-toan-app.js'),'utf8');
+if(!df484slot.includes('vt-fixed-tabbar-slot')){console.error('Lịch chuẩn chưa quét chip kỳ trên thanh cố định');errors++;}
 if(errors){console.error('check-source: '+errors+' lỗi');process.exit(1);}
 console.log('check-source đạt:',files.length,'file, registry 13 bộ phận, kết nối thật trong Cài đặt demo');
