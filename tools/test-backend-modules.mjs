@@ -814,3 +814,30 @@ ok('Kết nối & đồng bộ 5 nhóm, nút chuẩn chung', () => {
   assert.equal(css.includes('.vt-conn-kpis'), true);
   assert.equal(css.includes('@media(max-width:767px)'), true);
 });
+
+ok('Bỏ thanh tab thừa, tab chính gọn, tìm kiếm cao bằng nút', () => {
+  const fs = require('fs');
+  const js = fs.readFileSync(
+    'src/app/data/0490-bo-thanh-tab-thua-chuan-tab-chinh.js', 'utf8');
+  const css = fs.readFileSync(
+    'src/styles/layout/0104-chuan-tab-chinh-tim-kiem-bang-nut.css', 'utf8');
+  for (const x of ['delete TREE_HUBS["app-ket-noi-links"]',
+    'data-vt473-hub="app-ket-noi-links"','"cai-dat-ket-noi"',
+    '"cai-dat-du-lieu"','"tong-quan-he-thong"',
+    '"luong-kin-diem-nghen"','"van-de-he-thong"','"cai-tien"',
+    'vt-main-tabs','vt-admin-pro','aria-current'])
+    assert.equal(js.includes(x), true, x);
+  for (const x of ['--vt-search-h:var(--vt-btn-h)',
+    '--vt-search-h-sm:var(--vt-btn-h-sm)',
+    'input[type="search"]','input[placeholder^="Tìm"]',
+    '.vt-set-tools .vt-set-search','height:var(--vt-search-h)!important',
+    'height:var(--vt-search-h-sm)!important','.vt-main-tabs',
+    '.vt-conn-tabs','@media(max-width:767px)'])
+    assert.equal(css.includes(x), true, x);
+  const settings = fs.readFileSync(
+    'src/common/cay-luong-kin/0377-man-gom-chuc-nang-theo-cay.js', 'utf8');
+  for (const x of ['"Giám sát vận hành"','"tong-quan-he-thong"',
+    '"luong-kin-diem-nghen"','"van-de-he-thong"','"cai-tien"',
+    'screen:"cai-dat-ket-noi"','screen:"cai-dat-du-lieu"'])
+    assert.equal(settings.includes(x), true, x);
+});

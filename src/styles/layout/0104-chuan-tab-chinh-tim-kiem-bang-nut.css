@@ -1,0 +1,173 @@
+/* v6.010127.45 (June 01/01/2027): tab chính gọn/chuyên nghiệp;
+   ô tìm kiếm cao bằng nút theo chuẩn 0098 toàn app PC/Mobile.
+   PC nút thường 36px, nút nhỏ/chip 32px; Mobile 40/36px. */
+:root{
+  --vt-search-h:var(--vt-btn-h);
+  --vt-search-h-sm:var(--vt-btn-h-sm);
+  --vt-main-border:#DCE7DE;
+  --vt-main-radius:14px;
+}
+
+/* ===== Ô tìm kiếm = chiều cao nút =====
+   Wrapper có icon/nút xóa và input đứng riêng dùng cùng một
+   chiều cao; input bên trong không cộng thêm chiều cao. */
+.g-search,.list-search label,.set-search,.vt-set-search,
+.sm-search .grow,.vt-weigh-search,.vt478-search,.vt479-search,
+input[type="search"],input[placeholder^="Tìm"],
+.prod-combo>input[placeholder^="Tìm"]{
+  box-sizing:border-box!important;
+  height:var(--vt-search-h)!important;
+  min-height:var(--vt-search-h)!important;
+  max-height:var(--vt-search-h)!important;
+  border-radius:var(--vt-btn-radius)!important;
+  vertical-align:middle!important;
+}
+.g-search,.list-search label,.set-search,.vt-set-search,
+.sm-search .grow,.vt-weigh-search,.vt478-search,.vt479-search{
+  display:flex!important;align-items:center!important;
+  padding-top:0!important;padding-bottom:0!important;
+}
+.g-search input,.list-search input,.set-search input,
+.vt-set-search input,.sm-search .grow input,
+.vt-weigh-search input,.vt478-search input,.vt479-search input{
+  box-sizing:border-box!important;
+  height:calc(var(--vt-search-h) - 2px)!important;
+  min-height:0!important;max-height:calc(var(--vt-search-h) - 2px)!important;
+  padding-top:0!important;padding-bottom:0!important;
+  line-height:1.2!important;
+}
+input[type="search"],input[placeholder^="Tìm"]{
+  padding-top:0!important;padding-bottom:0!important;
+  line-height:1.2!important;
+}
+.vt-set-clear,.set-search-clear{
+  box-sizing:border-box!important;flex:none!important;
+  width:calc(var(--vt-search-h) - 8px)!important;
+  height:calc(var(--vt-search-h) - 8px)!important;
+  min-height:calc(var(--vt-search-h) - 8px)!important;
+  border-radius:8px!important;
+}
+/* Hàng công cụ dùng nút nhỏ: tìm kiếm bằng đúng nút nhỏ/chip
+   cùng hàng (Tất cả cài đặt, lọc trạng thái, lịch). */
+.vt-set-tools .vt-set-search,
+.toolbar .list-search label,.toolbar .set-search,
+.toolbar input[type="search"],.toolbar input[placeholder^="Tìm"],
+.filter-bar .list-search label,.filter-bar input[type="search"],
+.filter-bar input[placeholder^="Tìm"]{
+  height:var(--vt-search-h-sm)!important;
+  min-height:var(--vt-search-h-sm)!important;
+  max-height:var(--vt-search-h-sm)!important;
+}
+.vt-set-tools .vt-set-search input,
+.toolbar .list-search input,.toolbar .set-search input,
+.filter-bar .list-search input{
+  height:calc(var(--vt-search-h-sm) - 2px)!important;
+  max-height:calc(var(--vt-search-h-sm) - 2px)!important;
+}
+.vt-set-tools .vt-set-clear{
+  width:calc(var(--vt-search-h-sm) - 8px)!important;
+  height:calc(var(--vt-search-h-sm) - 8px)!important;
+  min-height:calc(var(--vt-search-h-sm) - 8px)!important;
+}
+.sm-search select{
+  box-sizing:border-box!important;
+  height:var(--vt-search-h)!important;
+  min-height:var(--vt-search-h)!important;
+  border-radius:var(--vt-btn-radius)!important;
+  padding-top:0!important;padding-bottom:0!important;
+}
+
+/* ===== Khung tab chính Admin/Giám đốc =====
+   Một cấp điều hướng trong nội dung, panel/bảng/KPI cùng nhịp;
+   tiêu đề màn vẫn chỉ ở topbar theo chuẩn 0482. */
+body.vt-admin-pro #content .vt-main-pro{
+  display:flex;flex-direction:column;gap:12px;min-width:0;
+}
+body.vt-admin-pro #content .vt-main-pro>.panel,
+body.vt-admin-pro #content .vt-main-pro .vt-set-group-body>.panel{
+  border:1px solid var(--vt-main-border);
+  border-radius:var(--vt-main-radius);
+  box-shadow:0 1px 2px rgba(23,51,32,.04);
+}
+body.vt-admin-pro #content .panel-head{
+  min-height:48px;padding:10px 14px;gap:10px;
+}
+body.vt-admin-pro #content .kpi,
+body.vt-admin-pro #content .vt-conn-kpi{
+  border:1px solid var(--vt-main-border);
+  border-radius:var(--vt-main-radius);
+  box-shadow:0 1px 2px rgba(23,51,32,.04);
+}
+body.vt-admin-pro #content table th{
+  font-variant-numeric:tabular-nums;
+}
+body.vt-admin-pro #content table td{
+  font-variant-numeric:tabular-nums;
+}
+
+/* Thanh tab cấp hai còn lại: segmented gọn, không hộp panel lớn. */
+#content .vt473-bar.vt-main-tabs{
+  padding:4px!important;margin:0 0 2px!important;
+  background:#EAF2EB;border:1px solid var(--vt-main-border);
+  border-radius:12px;box-shadow:none;
+}
+#content .vt-main-tabs .vt473-tabs{gap:4px;padding:0}
+#content .vt-main-tabs .vt473-tab{
+  border-color:transparent!important;background:transparent!important;
+  color:#33513B!important;box-shadow:none!important;
+}
+#content .vt-main-tabs .vt473-tab:hover{
+  background:rgba(255,255,255,.72)!important;
+}
+#content .vt-main-tabs .vt473-tab.on{
+  background:#fff!important;color:#1F6B2E!important;
+  border-color:#CFE0D2!important;
+  box-shadow:0 1px 2px rgba(23,51,32,.08)!important;
+}
+#content .vt-main-tabs .vt473-badge{
+  background:#DCEBDE;color:#1F6B2E;
+}
+
+/* Cài đặt: quay lại + tìm kiếm một hàng cân chiều cao. */
+.vt-set-tools{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  margin:0 0 12px;
+}
+.vt-set-tools .vt-set-back{flex:none}
+.vt-set-tools .vt-set-search{flex:1 1 280px;min-width:0}
+
+/* Nhóm trong màn Kết nối: segmented cùng chuẩn tab chính. */
+.vt-conn-tabs{
+  width:fit-content;max-width:100%;gap:4px;padding:4px;
+  background:#EAF2EB;border:1px solid var(--vt-main-border);
+  border-radius:12px;
+}
+.vt-conn-tabs .fchip{
+  border-color:transparent!important;background:transparent!important;
+  color:#33513B!important;box-shadow:none!important;
+}
+.vt-conn-tabs .fchip.on{
+  background:#fff!important;color:#1F6B2E!important;
+  border-color:#CFE0D2!important;
+  box-shadow:0 1px 2px rgba(23,51,32,.08)!important;
+}
+
+@media(max-width:767px){
+  body.vt-admin-pro #content .vt-main-pro{gap:10px}
+  body.vt-admin-pro #content .vt-main-pro>.panel,
+  body.vt-admin-pro #content .vt-main-pro .vt-set-group-body>.panel{
+    border-radius:12px;
+  }
+  body.vt-admin-pro #content .panel-head{
+    min-height:44px;padding:9px 12px;
+  }
+  #content .vt473-bar.vt-main-tabs{padding:4px!important}
+  #content .vt-main-tabs .vt473-tabs{
+    flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;
+  }
+  #content .vt-main-tabs .vt473-tab{flex:none}
+  .vt-set-tools{gap:8px}
+  .vt-set-tools .vt-set-search{flex:1 1 180px}
+  .vt-conn-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .vt-conn-tabs .fchip{flex:none}
+}
