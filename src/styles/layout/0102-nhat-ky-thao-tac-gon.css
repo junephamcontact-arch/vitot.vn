@@ -1,15 +1,7 @@
 /* Nhật ký thao tác gọn (June 01/01/2027): tên màn chỉ ở topbar,
-   một dòng/thao tác, tìm kiếm + lọc bộ phận + phân trang giữ nguyên. */
+   một dòng/thao tác, không tìm kiếm/lọc, chỉ bảng + phân trang. */
 .vt-audit-panel{padding:12px}
-.vt-audit-toolbar{display:flex;align-items:center;gap:10px}
-.vt-audit-toolbar .list-search{flex:1 1 auto;min-width:0;margin:0}
-.vt-audit-toolbar .pill{flex:0 0 auto}
-.vt-audit-filters{display:flex;gap:6px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:none}
-.vt-audit-filters::-webkit-scrollbar{display:none}
-.vt-audit-filters .fchip{flex:0 0 auto}
-.vt-audit-count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;padding:0 6px;margin-left:4px;border-radius:999px;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:800;font-variant-numeric:tabular-nums}
-.vt-audit-filters .fchip[aria-pressed="true"] .vt-audit-count{background:rgba(255,255,255,.22);color:#fff}
-.vt-audit-wrap{overflow:auto;max-height:min(68vh,760px);margin-top:8px;border:1px solid var(--border);border-radius:12px}
+.vt-audit-wrap{overflow:auto;max-height:min(68vh,760px);margin-top:0;border:1px solid var(--border);border-radius:12px}
 .vt-audit-table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed}
 .vt-audit-table thead th{position:sticky;top:0;z-index:2;background:#1F6B2E;color:#fff;text-align:left;padding:9px 10px;font-size:12px;white-space:nowrap}
 .vt-audit-table tbody td{padding:7px 10px;border-top:1px solid var(--border);text-align:left;vertical-align:middle;font-size:13px;line-height:1.35}
@@ -27,7 +19,6 @@
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
 @media(max-width:767px){
   .vt-audit-panel{padding:10px}
-  .vt-audit-toolbar{gap:8px}
   .vt-audit-wrap{max-height:none;overflow:visible;border:0;border-radius:0}
   .vt-audit-table,.vt-audit-table tbody{display:block;width:100%}
   .vt-audit-table thead{display:none}

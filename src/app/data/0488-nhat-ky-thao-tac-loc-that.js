@@ -1,38 +1,9 @@
 "use strict";
-/* Nhật ký thao tác (June 01/01/2027): lọc bộ phận + tìm kiếm +
-   phân trang phải chạy thật và khớp số lượng. Controller riêng
-   chạy ở capture phase để một lần bấm chỉ xử lí một lần, không bị
-   các handler danh sách chung trùng lặp làm nhảy trang/lệch số. */
+/* Nhật ký thao tác (June 01/01/2027): bỏ hẳn thanh tìm kiếm và
+   lọc bộ phận, chỉ giữ bảng + phân trang. Controller riêng chạy
+   ở capture phase để một lần bấm chuyển trang chỉ xử lí một lần,
+   không bị các handler danh sách chung trùng lặp làm nhảy trang. */
 (function(){
-  function norm(v){
-    if(typeof normText==="function") return normText(v||"");
-    return String(v||"").normalize("NFD")
-      .replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d")
-      .replace(/Đ/g,"D").toLowerCase().trim();
-  }
-  function deptKey(v){
-    var t=norm(v);
-    if(!t||t==="all") return "all";
-    if(/ke toan/.test(t)) return "ketoan";
-    if(/thu ngan/.test(t)) return "thungan";
-    if(/van don/.test(t)) return "vandon";
-    if(/quan tri/.test(t)) return "quantri";
-    if(/giam doc/.test(t)) return "giamdoc";
-    if(/hcns|nhan su/.test(t)) return "hcns";
-    if(/mkt|ads|marketing/.test(t)) return "mkt";
-    if(/shopee/.test(t)) return "shopee";
-    if(/ship|giao hang/.test(t)) return "ship";
-    if(/kho/.test(t)) return "kho";
-    if(/sale|ban hang|cskh/.test(t)) return "sale";
-    if(/admin/.test(t)) return "admin";
-    return t.replace(/\s+/g,"-");
-  }
-  function matches(row,filter,q){
-    var f=deptKey(filter||"all");
-    if(f!=="all"&&deptKey(row.cat)!==f) return false;
-    var needle=norm(q||"");
-    return !needle||norm(row.search||"").indexOf(needle)>=0;
-  }
   function pageSlice(total,page,per,pc){
     per=per===50?50:30;
     var pages=Math.max(1,Math.ceil(total/per));
@@ -41,8 +12,7 @@
     var end=pc?Math.min(total,start+per):total;
     return {page:page,pages:pages,per:per,start:start,end:end};
   }
-  window.VitotAuditFilter={deptKey:deptKey,matches:matches,
-    pageSlice:pageSlice};
+  window.VitotAuditPager={pageSlice:pageSlice};
 
   var applying=false, scheduled=false;
   function isPc(){
@@ -91,26 +61,6 @@
     });
     return out;
   }
-  function syncChips(panel,rows,filter){
-    var counts={all:rows.length};
-    rows.forEach(function(r){
-      var k=deptKey(r.getAttribute("data-cat")
-        ||r.getAttribute("data-dept-label")||"");
-      counts[k]=(counts[k]||0)+1;
-    });
-    panel.querySelectorAll("[data-audit-filter]").forEach(function(b){
-      var k=deptKey(b.getAttribute("data-audit-filter"));
-      b.setAttribute("aria-pressed",k===filter?"true":"false");
-      var c=b.querySelector(".vt-audit-count");
-      if(!c){
-        c=document.createElement("span");
-        c.className="vt-audit-count";
-        b.appendChild(document.createTextNode(" "));
-        b.appendChild(c);
-      }
-      c.textContent=String(counts[k]||0);
-    });
-  }
   function apply(panel){
     if(!panel||applying) return;
     var box=panel.querySelector("[data-audit-box]")
@@ -118,47 +68,33 @@
     if(!box) return;
     applying=true;
     try{
+      /* Không còn tìm kiếm/lọc: xóa trạng thái cũ nếu còn sót
+         để bảng luôn hiện đủ thao tác, không bị ẩn dòng. */
+      box.setAttribute("data-filter","all");
+      box.removeAttribute("data-q");
       var rows=rowsOf(box);
-      var filter=deptKey(box.getAttribute("data-filter")||"all");
-      var q=box.getAttribute("data-q")||"";
-      var matching=rows.filter(function(r){
-        return matches({
-          cat:r.getAttribute("data-cat")
-            ||r.getAttribute("data-dept-label")||"",
-          search:r.getAttribute("data-search")||r.textContent||""
-        },filter,q);
-      });
       var pc=isPc();
-      var pg=pageSlice(matching.length,
+      var pg=pageSlice(rows.length,
         box.getAttribute("data-page"),
         Number(box.getAttribute("data-per-page"))||30,pc);
-      box.setAttribute("data-filter",filter);
       box.setAttribute("data-page",String(pg.page));
       box.setAttribute("data-per-page",String(pg.per));
       rows.forEach(function(r){ r.style.display="none"; });
-      matching.slice(pg.start,pg.end).forEach(function(r){
+      rows.slice(pg.start,pg.end).forEach(function(r){
         r.style.display="";
       });
-      matching.forEach(function(r,i){
+      rows.forEach(function(r,i){
         var cell=r.querySelector(":scope > td.vt-stt");
         if(cell) cell.textContent=String(i+1);
       });
       var empty=box.querySelector("[data-empty]");
-      if(empty) empty.hidden=matching.length>0;
-      syncChips(panel,rows,filter);
-      var total=panel.querySelector("[data-audit-total]")
-        ||panel.querySelector(".vt-audit-toolbar .pill");
-      if(total){
-        total.textContent=(filter!=="all"||q)
-          ?matching.length+"/"+rows.length+" thao tác"
-          :rows.length+" thao tác";
-      }
+      if(empty) empty.hidden=rows.length>0;
       var pager=ensurePager(panel,box);
       pager.hidden=!pc||pg.pages<=1;
       var info=pager.querySelector(".pg-info");
-      if(info) info.textContent=matching.length
+      if(info) info.textContent=rows.length
         ?"Hiển thị "+(pg.start+1)+"–"+pg.end+" / "
-          +matching.length+" thao tác":"0 thao tác";
+          +rows.length+" thao tác":"0 thao tác";
       var size=pager.querySelector(".pg-size");
       if(size&&size.childNodes[0])
         size.childNodes[0].textContent="Thẻ/trang ";
@@ -191,7 +127,7 @@
       if(prev) prev.disabled=pg.page<=1;
       if(next) next.disabled=pg.page>=pg.pages;
       panel.dataset.auditSignature=[
-        rows.length,filter,q,pg.page,pg.per,pc?"pc":"mobile",
+        rows.length,pg.page,pg.per,pc?"pc":"mobile",
         rows.length?rows[0].textContent.slice(0,80):"",
         rows.length?rows[rows.length-1].textContent.slice(0,80):""
       ].join("|");
@@ -206,39 +142,19 @@
   }
   document.addEventListener("click",function(e){
     if(!e.target.closest) return;
-    var chip=e.target.closest(".vt-audit-panel [data-audit-filter]");
     var pageBtn=e.target.closest(
       ".vt-audit-panel [data-page-go],"
       +".vt-audit-panel [data-page-prev],"
       +".vt-audit-panel [data-page-next]");
-    var el=chip||pageBtn;
-    if(!el) return;
-    var panel=panelOf(el), box=boxOf(panel);
+    if(!pageBtn||pageBtn.disabled) return;
+    var panel=panelOf(pageBtn), box=boxOf(panel);
     if(!panel||!box) return;
     e.preventDefault(); e.stopPropagation();
-    if(chip){
-      box.setAttribute("data-filter",
-        deptKey(chip.getAttribute("data-audit-filter")));
-      box.setAttribute("data-page","1");
-    }else{
-      if(pageBtn.disabled) return;
-      var page=Number(box.getAttribute("data-page"))||1;
-      if(pageBtn.hasAttribute("data-page-prev")) page--;
-      else if(pageBtn.hasAttribute("data-page-next")) page++;
-      else page=Number(pageBtn.getAttribute("data-page-go"))||1;
-      box.setAttribute("data-page",String(page));
-    }
-    apply(panel);
-  },true);
-  document.addEventListener("input",function(e){
-    if(!e.target.closest) return;
-    var input=e.target.closest(".vt-audit-panel [data-audit-search]");
-    if(!input) return;
-    var panel=panelOf(input), box=boxOf(panel);
-    if(!panel||!box) return;
-    e.stopPropagation();
-    box.setAttribute("data-q",norm(input.value.trim()));
-    box.setAttribute("data-page","1");
+    var page=Number(box.getAttribute("data-page"))||1;
+    if(pageBtn.hasAttribute("data-page-prev")) page--;
+    else if(pageBtn.hasAttribute("data-page-next")) page++;
+    else page=Number(pageBtn.getAttribute("data-page-go"))||1;
+    box.setAttribute("data-page",String(page));
     apply(panel);
   },true);
   document.addEventListener("change",function(e){
@@ -258,8 +174,7 @@
       var box=boxOf(panel);
       if(!box) return;
       var rows=rowsOf(box);
-      var sig=[rows.length,box.getAttribute("data-filter")||"all",
-        box.getAttribute("data-q")||"",
+      var sig=[rows.length,
         box.getAttribute("data-page")||"1",
         box.getAttribute("data-per-page")||"30",
         isPc()?"pc":"mobile",
@@ -287,5 +202,5 @@
   if(document.readyState==="loading")
     document.addEventListener("DOMContentLoaded",boot);
   else boot();
-  window.vitotAuditFilterRefresh=scan;
+  window.vitotAuditPagerRefresh=scan;
 })();

@@ -1531,56 +1531,14 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
      Tên màn đã ở topbar nên không lặp tiêu đề trong nội dung. */
   function vtLogHTML(){
     var logs=state.activityLog||[];
-    function deptKey(v){
-      var t=normText(v||"");
-      if(/ke toan/.test(t)) return "ketoan";
-      if(/thu ngan/.test(t)) return "thungan";
-      if(/van don/.test(t)) return "vandon";
-      if(/quan tri/.test(t)) return "quantri";
-      if(/giam doc/.test(t)) return "giamdoc";
-      if(/hcns|nhan su/.test(t)) return "hcns";
-      if(/mkt|ads|marketing/.test(t)) return "mkt";
-      if(/shopee/.test(t)) return "shopee";
-      if(/ship|giao hang/.test(t)) return "ship";
-      if(/kho/.test(t)) return "kho";
-      if(/sale|ban hang|cskh/.test(t)) return "sale";
-      if(/admin/.test(t)) return "admin";
-      return t.replace(/\s+/g,"-")||"khac";
-    }
-    var labels={admin:"Admin",sale:"Sale",ketoan:"Kế toán",
-      kho:"Kho",ship:"Ship",vandon:"Vận đơn",thungan:"Thu ngân",
-      hcns:"HCNS",giamdoc:"Giám đốc",quantri:"Quản trị & Tối ưu",
-      mkt:"MKT Ads",shopee:"Shopee",khac:"Khác"};
-    var counts={}, order=["admin","sale","ketoan","kho","ship"];
-    logs.forEach(function(a){
-      var k=deptKey(a.dept);
-      counts[k]=(counts[k]||0)+1;
-      if(order.indexOf(k)<0) order.push(k);
-      if(!labels[k]) labels[k]=String(a.dept||"Khác").trim()||"Khác";
-    });
-    var chips='<div class="filter-row vt-audit-filters" role="group" '
-      +'aria-label="Lọc theo bộ phận">'
-      +'<button type="button" class="fchip" data-filter="all" '
-      +'data-audit-filter="all" aria-pressed="true">Tất cả '
-      +'<span class="vt-audit-count">'+logs.length+'</span></button>'
-      +order.map(function(k){
-        return '<button type="button" class="fchip" data-filter="'
-          +esc(k)+'" data-audit-filter="'+esc(k)
-          +'" aria-pressed="false">'+esc(labels[k])+' '
-          +'<span class="vt-audit-count">'+(counts[k]||0)
-          +'</span></button>';
-      }).join("")+'</div>';
     var rows=logs.map(function(a){
       var actor=String(a.actor||"—"), dept=String(a.dept||"—");
       var action=String(a.action||"—"), detail=String(a.detail||"");
       var time=String(a.time||"—");
-      var search=actor+" "+action+" "+dept+" "+time+" "+detail;
       var detailArg="Nhật ký thao tác|Người thực hiện:"+actor
         +" ("+dept+")|Thao tác:"+action
         +(detail?"|Chi tiết:"+detail:"")+"|Lúc:"+time;
-      return '<tr data-cat="'+esc(deptKey(dept))
-        +'" data-dept-label="'+esc(dept)+'" data-search="'
-        +esc(search)+'">'
+      return '<tr>'
         +'<td data-label="Người thực hiện" class="vt-audit-actor"><b>'
         +esc(actor)+'</b></td>'
         +'<td data-label="Hành động" class="vt-audit-action"><span>'
@@ -1595,13 +1553,6 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
         +'</td></tr>';
     }).join("");
     return '<section class="panel vt-audit-panel" data-audit-panel>'
-      +'<div class="vt-audit-toolbar">'
-      +listSearchHTML("Tìm theo tên tài khoản người thực hiện…")
-        .replace('data-list-search',
-          'data-list-search data-audit-search')
-      +'<span class="pill grey" data-audit-total>'
-      +logs.length+' thao tác</span></div>'
-      +chips
       +'<div class="vt-audit-wrap" data-paged data-audit-box '
       +'data-paged-unit="thao tác" '
       +'data-filter="all" data-per-page="30">'
@@ -1614,8 +1565,8 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
       +'<th scope="col"><span class="sr-only">Chi tiết</span></th>'
       +'</tr></thead><tbody>'+rows+'</tbody></table>'
       +'<div class="empty" data-empty hidden><span class="chip grey">'
-      +ic("history")+'</span><b>Không có thao tác phù hợp</b>'
-      +'<p>Thử từ khóa hoặc bộ phận khác.</p></div></div></section>';
+      +ic("history")+'</span><b>Chưa có thao tác nào</b></div>'
+      +'</div></section>';
   }
   /* 08 · Giao diện: sáng/tối, cá nhân, đăng xuất */
   function vtUiHTML(){

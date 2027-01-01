@@ -748,27 +748,31 @@ ok('Tiêu đề màn chỉ một lần trên topbar PC/Mobile, không lặp tên
   assert.equal(perm.includes('<b>02 · Vai trò & phân quyền</b>'), false);
 });
 
-ok('Nhật ký thao tác bảng gọn, không lặp tiêu đề', () => {
+ok('Nhật ký thao tác bảng gọn, không tìm kiếm/lọc, giữ phân trang', () => {
   const fs = require('fs');
   const settings = fs.readFileSync(
     'src/common/cay-luong-kin/0377-man-gom-chuc-nang-theo-cay.js', 'utf8');
   const start = settings.indexOf('function vtLogHTML()');
   const end = settings.indexOf('/* 08 · Giao diện:', start);
   const log = settings.slice(start, end);
-  for (const needle of ['vt-audit-panel','vt-audit-toolbar','vt-audit-filters',
+  for (const needle of ['vt-audit-panel',
     'vt-audit-table','Người thực hiện','Hành động','Bộ phận','Thời gian',
-    'data-per-page="30"','Tìm theo tên tài khoản người thực hiện',
-    'data-audit-filter','data-audit-search','data-audit-total',
-    'data-audit-box','vt-audit-count'])
+    'data-per-page="30"','data-audit-box','data-paged'])
     assert.equal(log.includes(needle), true, needle);
-  for (const gone of ['<h3>Nhật ký thao tác</h3>','itemsPanel({search:'])
+  for (const gone of ['<h3>Nhật ký thao tác</h3>','itemsPanel({search:',
+    'vt-audit-toolbar','vt-audit-filters','data-audit-filter',
+    'data-audit-search','data-audit-total','vt-audit-count',
+    'Tìm theo tên tài khoản người thực hiện','listSearchHTML'])
     assert.equal(log.includes(gone), false, gone);
   const css = fs.readFileSync(
     'src/styles/layout/0102-nhat-ky-thao-tac-gon.css', 'utf8');
   for (const needle of ['.vt-audit-table thead th{position:sticky',
     'grid-template-areas:"stt actor dept detail"',
-    '.vt-audit-action small','.vt-audit-count'])
+    '.vt-audit-action small'])
     assert.equal(css.includes(needle), true, needle);
+  for (const gone of ['.vt-audit-toolbar','.vt-audit-filters',
+    '.vt-audit-count'])
+    assert.equal(css.includes(gone), false, gone);
 
   const vm = require('vm');
   const controller = fs.readFileSync(
@@ -786,22 +790,17 @@ ok('Nhật ký thao tác bảng gọn, không lặp tiêu đề', () => {
   };
   sandbox.window.window = sandbox.window;
   vm.runInNewContext(controller, sandbox);
-  const f = sandbox.window.VitotAuditFilter;
-  assert.equal(f.deptKey('Kế toán tổng hợp'), 'ketoan');
-  assert.equal(f.deptKey('Kế toán nội bộ'), 'ketoan');
-  assert.equal(f.matches(
-    { cat: 'ketoan', search: 'Bùi Thị Linh Chi tiết' },
-    'Kế toán', 'bui thi'), true);
-  assert.equal(f.matches(
-    { cat: 'sale', search: 'Lê Thị Tâm' }, 'Kho', ''), false);
+  const f = sandbox.window.VitotAuditPager;
   assert.deepEqual(
     { ...f.pageSlice(100, 2, 30, true) },
     { page: 2, pages: 4, per: 30, start: 30, end: 60 });
   assert.deepEqual(
     { ...f.pageSlice(23, 9, 30, true) },
     { page: 1, pages: 1, per: 30, start: 0, end: 23 });
-  for (const needle of ['data-audit-filter', 'data-audit-search',
-    'data-page-size', 'matching.length+"/"+rows.length',
+  for (const needle of ['data-page-size', 'data-page-go',
     'e.stopPropagation()'])
     assert.equal(controller.includes(needle), true, needle);
+  for (const gone of ['data-audit-filter', 'data-audit-search',
+    'VitotAuditFilter', 'syncChips', 'addEventListener("input"'])
+    assert.equal(controller.includes(gone), false, gone);
 });
