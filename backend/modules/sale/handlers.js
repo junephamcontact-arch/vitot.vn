@@ -511,7 +511,7 @@ async function saleApiSaleErrorPostHandler(deps, ctx) {
     const isReminder = !!cat && cat.level === 'Nhắc nhở';
     const rec = {
       id: 'e' + Date.now(), date: b.date || todayKey(), name: target.name, dept: target.boPhan,
-      code: String(b.code || ''), errorName: cat.name || '',
+      code: String(b.code || ''), errorName: cat.name || '', errorKind: cat.kind || 'quy-trinh',
       reason: String(b.reason || ''), checker: user.name,
       /* June 22:53: mức phạt lấy thẳng quy định, không nhận
          số phạt giao diện gửi đè. */
@@ -529,7 +529,7 @@ async function saleApiSaleErrorPostHandler(deps, ctx) {
     let notified = false;
     try {
       requireWritable();
-      const content = `Bạn bị ghi lỗi ${rec.code}${cat ? ` (${cat.name})` : ''} ngày ${rec.date.split('-').reverse().join('/')}${rec.reason ? ` — ${rec.reason}` : ''}. ${isReminder ? 'Mức xử lý: Nhắc nhở (không phạt tiền)' : `Tiền phạt: ${rec.fine.toLocaleString('vi-VN')}đ`}. Người kiểm: ${user.name}.`;
+      const content = `Bạn bị ghi lỗi ${rec.errorKind === 'quy-dinh' ? 'quy định' : 'quy trình'} ${rec.code}${cat ? ` (${cat.name})` : ''} ngày ${rec.date.split('-').reverse().join('/')}${rec.reason ? ` — ${rec.reason}` : ''}. ${isReminder ? 'Mức xử lý: Nhắc nhở (không phạt tiền)' : `Tiền phạt: ${rec.fine.toLocaleString('vi-VN')}đ`}. Người kiểm: ${user.name}.`;
       await insertNotifications([[nowVi(), user.name, rec.name, content, '']]); /* .92: rẽ nguồn Hệ thống (pg → bảng notifications; sheet → chèn-đầu tab THONG_BAO như .64) */
       await loadMessages();
       notified = true;
@@ -598,6 +598,7 @@ async function saleApiSaleErrorEditPostHandler(deps, ctx) {
       rec.date = date;
       rec.code = code;
       rec.errorName = cat.name || '';
+      rec.errorKind = cat.kind || 'quy-trinh';
       rec.reason = String(b.reason != null ? b.reason : (rec.reason || ''));
       /* Sửa bản ghi: phạt theo quy định hiện hành của mã,
          không nhận số giao diện gửi đè. */

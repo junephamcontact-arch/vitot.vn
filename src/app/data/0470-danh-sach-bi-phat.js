@@ -30,10 +30,15 @@
       ERROR_CATALOGS={};
       ERR_DEPTS.forEach(function(d){ERROR_CATALOGS[d[0]]=[];});
       catalog.forEach(function(c){
+        var entry=[c.code,c.name,c.group||"",Number(c.fine)||0,
+          c.note||"",c.kind||"quy-trinh",c.dept||""];
+        if(c.dept==="Tất cả"||c.deptKey==="all"){
+          ERR_DEPTS.forEach(function(d){ERROR_CATALOGS[d[0]].push(entry);});
+          return;
+        }
         var k=normDeptKey(c.deptKey||"");
         if(!ERROR_CATALOGS[k])return;
-        ERROR_CATALOGS[k].push([c.code,c.name,c.group||"",
-          Number(c.fine)||0,c.note||""]);
+        ERROR_CATALOGS[k].push(entry);
       });
     }catch(e){}
   }
@@ -80,7 +85,7 @@
       return {id:String(r.id||""),name:r.name||"",dept:r.dept||"",
         deptKey:deptKeyOf(r),code:r.code||"",date:String(r.date||"").slice(0,10),
         reason:r.reason||"",checker:r.checker||"",fine:Number(r.fine)||0,errorName:r.errorName||"",
-        paid:!!r.paid,at:r.at||""};
+        paid:!!r.paid,at:r.at||"",errorKind:r.errorKind||"quy-trinh"};
     }).sort(function(a,b){
       return (b.date+"|"+b.at).localeCompare(a.date+"|"+a.at);
     });
@@ -183,7 +188,9 @@
             (r.checker?r.checker+" ghi":"")+(r.reason?" · "+r.reason:""))
           +dtCell("Bộ phận",pill(errDeptLabel(r.deptKey),tone[r.deptKey]||"grey"),"dt-center")
           +dtCell("Mã lỗi",'<span class="dt-code">'+esc(r.code)+'</span> '
-             +esc(r.errorName||info[1]||""),"dt-left")
+             +esc(r.errorName||info[1]||"")+' <span class="vt500-note">'
+             +(r.errorKind==="quy-dinh"?"Lỗi quy định":"Lỗi quy trình")
+             +'</span>',"dt-left")
           +dtCell("Ngày",esc(dmy(r.date)),"dt-center")
           +dtCell("Mức phạt",r.fine?esc(fmtMoney(r.fine)):"Nhắc nhở","dt-rev")
           +dtCell("Trạng thái",pill(r.fine?(r.paid?"Đã nộp phạt":"Chưa nộp phạt")
@@ -244,6 +251,28 @@
         +esc(v)+'</option>';
     }).join("");
   }
+  function codeOptions(deptKey,selected){
+    function group(kind,label){
+      var rows=errCatalogOf(deptKey).filter(function(e){
+        return (e[5]||"quy-trinh")===kind;});
+      if(!rows.length)return "";
+      return '<optgroup label="'+label+'">'+rows.map(function(e){
+        return '<option value="'+e[0]+'"'+(e[0]===selected?" selected":"")+'>'
+          +esc(e[0]+" · "+e[1]+" · "+(e[3]?"phạt "+fmtMoney(e[3]):"nhắc nhở")
+            +(e[6]==="Tất cả"?" · toàn công ty":""))
+          +'</option>';}).join("")+'</optgroup>';
+    }
+    return group("quy-trinh","Lỗi quy trình")
+      +group("quy-dinh","Lỗi quy định");
+  }
+  function codeSummary(code){
+    var info=errInfo(code);
+    if(!code)return "<b>Chưa có mã lỗi bộ phận này</b><span>Admin/HCNS bổ sung trong Quy trình & Quy định</span>";
+    return "<b>"+esc(code+" · "+(info[1]||""))+"</b><span>"
+      +((info[5]==="quy-dinh")?"Lỗi quy định":"Lỗi quy trình")
+      +(info[6]==="Tất cả"?" · toàn công ty":"")+" · "
+      +(info[3]?"Phạt tiền "+esc(fmtMoney(info[3])):"Nhắc nhở")+"</span>";
+  }
   function formHTML(deptKey,rec,presetCode){
     var people=errPeopleOf(deptKey);
     var codes=errCatalogOf(deptKey).map(function(e){return e[0];});
@@ -259,10 +288,7 @@
       +'<label>Nhân viên<select data-pf="who">'
       +options(people,rec?rec.name:people[0])+'</select></label>'
       +'<label class="vt500-wide">Mã lỗi<select data-pf="code">'
-      +errCatalogOf(deptKey).map(function(e){
-          return '<option value="'+e[0]+'"'+(e[0]===code?" selected":"")+'>'
-            +esc(e[0]+" · "+e[1]+" · "+(e[3]?"phạt "+fmtMoney(e[3]):"nhắc nhở"))
-            +'</option>';}).join("")
+      +codeOptions(deptKey,code)
       +'</select></label>'
       +'<label>Ngày<input type="date" data-pf="date" value="'
       +esc(rec?rec.date:todayIso())+'"></label>'
@@ -272,25 +298,15 @@
       +'</select></label>'
       +'<label class="vt500-wide">Mô tả lỗi<textarea data-pf="note" rows="3">'
       +esc(rec?rec.reason:"")+'</textarea></label>'
-      +'<div class="vt500-summary" data-pf-fine><b>'
-      +esc(code?code+" · "+(info[1]||""):"Chưa có mã lỗi bộ phận này")
-      +'</b><span>'+(code?(info[3]?"Phạt tiền "+esc(fmtMoney(info[3])):"Nhắc nhở")
-        :"Admin/HCNS bổ sung trong Quy trình & Quy định")+'</span></div></div>';
+      +'<div class="vt500-summary" data-pf-fine>'+codeSummary(code)+'</div></div>';
   }
   function refreshForm(modal){
     var dept=modal.querySelector('[data-pf="dept"]').value;
     var who=modal.querySelector('[data-pf="who"]');
     var code=modal.querySelector('[data-pf="code"]');
     who.innerHTML=options(errPeopleOf(dept),errPeopleOf(dept)[0]);
-    code.innerHTML=errCatalogOf(dept).map(function(e){
-      return '<option value="'+e[0]+'">'
-        +esc(e[0]+" · "+e[1]+" · "+(e[3]?"phạt "+fmtMoney(e[3]):"nhắc nhở"))
-        +'</option>';}).join("");
-    var info=errInfo(code.value);
-    modal.querySelector("[data-pf-fine]").innerHTML=code.value
-      ?"<b>"+esc(code.value+" · "+(info[1]||""))+"</b><span>"
-        +(info[3]?"Phạt tiền "+esc(fmtMoney(info[3])):"Nhắc nhở")+"</span>"
-      :"<b>Chưa có mã lỗi bộ phận này</b><span>Admin/HCNS bổ sung trong Quy trình & Quy định</span>";
+    code.innerHTML=codeOptions(dept,"");
+    modal.querySelector("[data-pf-fine]").innerHTML=codeSummary(code.value);
   }
   function openFormNow(rec,presetCode){
     var deptKey=rec?rec.deptKey:(presetCode?errDeptOfCode(presetCode)||"sale"
@@ -335,10 +351,7 @@
         function(){refreshForm(modal);});
       modal.querySelector('[data-pf="code"]').addEventListener("change",
         function(){
-          var info=errInfo(this.value);
-          modal.querySelector("[data-pf-fine]").innerHTML="<b>"
-            +esc(this.value+" · "+(info[1]||""))+"</b><span>"
-            +(info[3]?"Phạt tiền "+esc(fmtMoney(info[3])):"Nhắc nhở")+"</span>";
+          modal.querySelector("[data-pf-fine]").innerHTML=codeSummary(this.value);
         });
     }
   }

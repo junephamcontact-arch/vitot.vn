@@ -427,3 +427,23 @@ const css117=fs.readFileSync(path.join(root,'src/styles/layout/0117-ma-loi-quy-d
 for(const needle of ['.vt500-table','.vt500-penalty-form','grid-template-columns:1fr 1fr','@media(max-width:640px)']){
   if(!css117.includes(needle)){console.error('CSS 0117 thiếu',needle);errors++;}
 }
+
+// v6.010127.76: tách lỗi quy trình/quy định (June chốt 23:06).
+const proc499c=fs.readFileSync(path.join(root,'src/app/data/0499-ot-hcns-quy-trinh-quy-dinh.js'),'utf8');
+for(const needle of ['errorTableHTML("quy-trinh")','errorTableHTML("quy-dinh")','Thêm lỗi ','data-rules-dept="all"','errKind']){
+  if(!proc499c.includes(needle)){console.error('Tách bảng mã lỗi thiếu',needle);errors++;}
+}
+const penalty470b=fs.readFileSync(path.join(root,'src/app/data/0470-danh-sach-bi-phat.js'),'utf8');
+for(const needle of ['<optgroup label=','Lỗi quy trình','Lỗi quy định','toàn công ty','errorKind']){
+  if(!penalty470b.includes(needle)){console.error('Modal ghi lỗi chia nhóm thiếu',needle);errors++;}
+}
+const quantri76=fs.readFileSync(path.join(root,'backend/modules/quantri/handlers.js'),'utf8');
+for(const needle of ['ERROR_DEPT_CODES','quantri: \'QTO\'','all: \'TC\'',"'QD' : 'QT'",'kindLabel']){
+  if(!quantri76.includes(needle)){console.error('Backend mã QT/QD thiếu',needle);errors++;}
+}
+const appCu76=fs.readFileSync(path.join(root,'backend/app-cu/server.js'),'utf8');
+for(const needle of ['function errorKindOf','error_kind text','QD[A-Z]+','QT[A-Z]+','L18']){
+  if(!appCu76.includes(needle)){console.error('Catalog loại lỗi thiếu',needle);errors++;}
+}
+if(!saleHandlers.includes('errorKind: cat.kind')){console.error('Bản ghi phạt chưa lưu loại lỗi');errors++;}
+if(errors){console.error('check-source v76: '+errors+' lỗi');process.exit(1);}

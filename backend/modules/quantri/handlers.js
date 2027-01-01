@@ -308,8 +308,8 @@ async function quantriApiProceduresGetHandler(deps, ctx) {
     const catalog = allCatalog
       .filter(c => seeAll || deptKeyOfLabel(c.dept) === user.dept || c.dept === 'Tất cả')
       .map(c => ({ code: c.code, name: c.name, group: c.group || '', note: c.note || '',
-        fine: Number(c.fine) || 0, level: c.level || (Number(c.fine) ? 'Phạt tiền' : 'Nhắc nhở'),
-        dept: c.dept, deptKey: ({ ketoanth: 'ketoan-th', ketoannb: 'ketoan-nb' })[deptKeyOfLabel(c.dept)] || deptKeyOfLabel(c.dept) }));
+        fine: Number(c.fine) || 0, level: c.level || (Number(c.fine) ? 'Phạt tiền' : 'Nhắc nhở'), kind: c.kind || 'quy-trinh',
+        dept: c.dept, deptKey: c.dept === 'Tất cả' ? 'all' : ({ ketoanth: 'ketoan-th', ketoannb: 'ketoan-nb' })[deptKeyOfLabel(c.dept)] || deptKeyOfLabel(c.dept) }));
     const prefixes = (typeof getSettingJson === 'function'
       && getSettingJson('error_catalog_prefixes', {})) || {};
     const staff = seeAll ? ((state && state.staff) || [])
@@ -375,9 +375,13 @@ async function quantriApiProceduresDeletePostHandler(deps, ctx) {
    máy chủ tự cấp mã kế tiếp theo tiền tố bộ phận, không nhập tay,
    không tái sử dụng mã đã xóa (tombstone giữ vết). Sửa nội dung/
    mức phạt không đổi mã/bộ phận. Xóa = ẩn khỏi lựa chọn mới. */
-const ERROR_PREFIXES = { sale: 'L', kho: 'K', vandon: 'VD', ship: 'SH',
-  thungan: 'TN', ketoan: 'KT', hcns: 'HC', quantri: 'QT',
-  ketoanth: 'KTH', ketoannb: 'KNB', mkt: 'MKT', shopee: 'SP' };
+/* June chốt 23:06 01/01/2027: tách lỗi Quy trình/Quy định.
+   Mã mới QT/QD + ký hiệu bộ phận + '-' + số, ví dụ QDS-01.
+   Quản trị dùng QTO để tránh QTQT; toàn công ty dùng TC. */
+const ERROR_DEPT_CODES = { sale: 'S', kho: 'K', vandon: 'VD', ship: 'SH',
+  thungan: 'TN', ketoan: 'KT', hcns: 'HC', quantri: 'QTO',
+  ketoanth: 'KTH', ketoannb: 'KNB', mkt: 'MKT', shopee: 'SP', all: 'TC' };
+const ERROR_PREFIXES = ERROR_DEPT_CODES;
 let errorCatalogChain = Promise.resolve();
 function withErrorCatalogLock(fn) {
   const run = errorCatalogChain.then(fn, fn);
@@ -395,8 +399,11 @@ async function quantriApiProceduresErrorCodePostHandler(deps, ctx) {
   return withErrorCatalogLock(async () => {
     const deptRaw = String(b.dept || '').trim();
     const dept = ({ 'ketoan-th': 'ketoanth', 'ketoan-nb': 'ketoannb' })[deptRaw] || deptRaw;
-    const deptDef = DEPTS.find(d => d.key === dept && d.key !== 'admin');
+    const deptDef = dept === 'all' ? { key: 'all', boPhan: 'Tất cả' }
+      : DEPTS.find(d => d.key === dept && d.key !== 'admin');
     if (!deptDef) return send(res, 400, { error: 'Bộ phận không hợp lệ.' });
+    const kind = b.kind === 'quy-dinh' ? 'quy-dinh' : 'quy-trinh';
+    const kindLabel = kind === 'quy-dinh' ? 'Quy định' : 'Quy trình';
     const name = String(b.name || '').trim().slice(0, 300);
     const note = String(b.note || '').trim().slice(0, 2000);
     const fine = Math.max(0, Math.round(Number(b.fine) || 0));
@@ -410,47 +417,49 @@ async function quantriApiProceduresErrorCodePostHandler(deps, ctx) {
       if (i < 0) return send(res, 404, { error: 'Không tìm thấy mã lỗi này.' });
       if (catalog[i].dept !== deptDef.boPhan)
         return send(res, 400, { error: 'Không đổi bộ phận của mã lỗi đã cấp.' });
-      entry = normalizeCatalogEntry({ ...catalog[i], name, note, fine,
+      entry = normalizeCatalogEntry({ ...catalog[i], name, note, fine, kind,
         level: fine ? 'Phạt tiền' : 'Nhắc nhở' });
       catalog[i] = entry;
-      audit(req, user, 'Sửa mã lỗi quy định',
+      audit(req, user, 'Sửa mã lỗi ' + (entry.kind === 'quy-dinh' ? 'quy định' : 'quy trình'),
         `${entry.code} · ${deptDef.boPhan} · ${name} · ${fine ? fine.toLocaleString('vi-VN') + 'đ' : 'Nhắc nhở'}`);
     } else {
-      let prefix = ERROR_PREFIXES[dept] || prefixes[dept] || '';
-      if (!prefix) {
-        prefix = String(b.prefix || '').trim().toUpperCase();
-        if (!/^[A-Z]{1,4}$/.test(prefix))
-          return send(res, 400, { error: 'Bộ phận mới cần khai tiền tố mã lỗi 1–4 chữ cái.' });
-        const used = new Set([...Object.values(ERROR_PREFIXES),
+      let deptCode = ERROR_DEPT_CODES[dept] || prefixes[dept] || '';
+      if (!deptCode) {
+        deptCode = String(b.prefix || '').trim().toUpperCase();
+        if (!/^[A-Z]{1,4}$/.test(deptCode))
+          return send(res, 400, { error: 'Bộ phận mới cần khai ký hiệu bộ phận 1–4 chữ cái.' });
+        const used = new Set([...Object.values(ERROR_DEPT_CODES),
           ...Object.values(prefixes)]);
-        if (used.has(prefix))
-          return send(res, 409, { error: 'Tiền tố này đã dùng cho bộ phận khác.' });
-        prefixes[dept] = prefix;
+        if (used.has(deptCode))
+          return send(res, 409, { error: 'Ký hiệu này đã dùng cho bộ phận khác.' });
+        prefixes[dept] = deptCode;
         await setSettingJson('error_catalog_prefixes', prefixes);
       }
+      const prefix = (kind === 'quy-dinh' ? 'QD' : 'QT') + deptCode + '-';
       const taken = new Set([...catalog.map(c => c.code),
         ...tombstones.map(t => String(t && t.code || ''))]);
       let max = 0;
-      const re = new RegExp('^' + prefix + '(\\d+)$');
+      const re = new RegExp('^' + prefix.replace('-', '\\-') + '(\\d+)$');
       taken.forEach(code => {
         const m = String(code).match(re);
         if (m) max = Math.max(max, Number(m[1]) || 0);
       });
       let n = max + 1, code = prefix + String(n).padStart(2, '0');
       while (taken.has(code)) { n++; code = prefix + String(n).padStart(2, '0'); }
-      entry = normalizeCatalogEntry({ code, name, group: 'Lỗi ' + deptDef.boPhan,
+      entry = normalizeCatalogEntry({ code, name, kind,
+        group: 'Lỗi ' + kindLabel.toLowerCase() + ' ' + deptDef.boPhan,
         note, fine, level: fine ? 'Phạt tiền' : 'Nhắc nhở', dept: deptDef.boPhan });
       catalog.push(entry);
-      audit(req, user, 'Thêm mã lỗi quy định',
+      audit(req, user, 'Thêm mã lỗi ' + kindLabel.toLowerCase(),
         `${entry.code} · ${deptDef.boPhan} · ${name} · ${fine ? fine.toLocaleString('vi-VN') + 'đ' : 'Nhắc nhở'}`);
     }
     await saveErrorCatalog(catalog);
     const names = ((state && state.staff) || [])
-      .filter(x => x.active && x.name !== user.name && x.dept === dept)
+      .filter(x => x.active && x.name !== user.name && (dept === 'all' || x.dept === dept))
       .map(x => x.name);
     if (names.length && attNotify)
       await attNotify(names, user.name,
-        `Quy định mã lỗi vừa cập nhật: ${entry.code} · ${entry.name} (${deptDef.boPhan}). Mở Quy trình & Quy định để xem bản mới.`).catch(() => {});
+        `Mã lỗi ${entry.kind === 'quy-dinh' ? 'quy định' : 'quy trình'} vừa cập nhật: ${entry.code} · ${entry.name} (${deptDef.boPhan}). Mở Quy trình & Quy định để xem bản mới.`).catch(() => {});
     return send(res, 200, { ok: true, entry: { ...entry, deptKey: deptRaw } });
   });
 }
@@ -474,14 +483,14 @@ async function quantriApiProceduresErrorCodeDeletePostHandler(deps, ctx) {
     await setSettingJson('error_catalog_tombstones', tombstones);
     catalog.splice(i, 1);
     await saveErrorCatalog(catalog);
-    audit(req, user, 'Xóa mã lỗi quy định',
+    audit(req, user, 'Xóa mã lỗi ' + (entry.kind === 'quy-dinh' ? 'quy định' : 'quy trình'),
       `${entry.code} · ${entry.dept} · ${entry.name} · Lý do: ${reason}`);
     const names = ((state && state.staff) || [])
       .filter(x => x.active && x.name !== user.name
-        && x.boPhan === entry.dept).map(x => x.name);
+        && (entry.dept === 'Tất cả' || x.boPhan === entry.dept)).map(x => x.name);
     if (names.length && attNotify)
       await attNotify(names, user.name,
-        `Quy định mã lỗi vừa gỡ mã ${entry.code} · ${entry.name}. Lý do: ${reason}`).catch(() => {});
+        `Mã lỗi ${entry.kind === 'quy-dinh' ? 'quy định' : 'quy trình'} vừa gỡ mã ${entry.code} · ${entry.name}. Lý do: ${reason}`).catch(() => {});
     return send(res, 200, { ok: true, deletedCode: entry.code });
   });
 }

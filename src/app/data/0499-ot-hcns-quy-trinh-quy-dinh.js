@@ -70,19 +70,21 @@
     var dept=viewAll()?(state.rulesDept||state.dept):state.dept;
     return (dept==="admin"||dept==="giamdoc")?"sale":dept;
   }
-  function catalogFor(){
+  function catalogFor(kind){
     var dept=catalogDept();
     return ((cache&&cache.catalog)||[]).filter(function(c){
-      if(!(c.deptKey===dept||c.dept==="Tất cả"))return false;
+      if((c.kind||"quy-trinh")!==kind)return false;
+      if(dept==="all"?(c.deptKey!=="all"):!(c.deptKey===dept||c.dept==="Tất cả"))return false;
       if(query&&(c.code+" "+c.name+" "+(c.note||""))
         .toLowerCase().indexOf(query.toLowerCase())<0)return false;
       return true;
     });
   }
-  function errorTableHTML(){
+  function errorTableHTML(kind){
     var dept=catalogDept();
-    var deptName=(DEPTS[dept]&&DEPTS[dept].name)||dept;
-    var rows=catalogFor();
+    var deptName=dept==="all"?"Tất cả bộ phận":((DEPTS[dept]&&DEPTS[dept].name)||dept);
+    var kindLabel=kind==="quy-dinh"?"quy định":"quy trình";
+    var rows=catalogFor(kind);
     var body=rows.length?rows.map(function(c,i){
       return '<tr><td class="vt500-stt">'+(i+1)+'</td>'
         +'<td><span class="dt-code">'+esc(c.code)+'</span></td>'
@@ -96,11 +98,11 @@
         +'</tr>';
     }).join("")
       :'<tr><td colspan="'+(canEditLocal()?5:4)+'"><div class="empty"><b>Chưa có mã lỗi '+esc(deptName)+'</b><p>'
-        +(canEditLocal()?"Bấm Thêm mã lỗi, máy chủ tự cấp mã theo tiền tố bộ phận.":"Admin/HCNS chưa bổ sung mã lỗi bộ phận này.")
+        +(canEditLocal()?"Bấm Thêm lỗi "+kindLabel+", máy chủ tự cấp mã "+(kind==="quy-dinh"?"QD":"QT")+" theo bộ phận.":"Admin/HCNS chưa bổ sung mã lỗi "+kindLabel+" bộ phận này.")
         +'</p></div></td></tr>';
     return '<section class="vt499-panel vt500-errors"><div class="vt499-panel-head">'
-      +'<h3>Mã lỗi · '+esc(deptName)+'</h3><span>'+rows.length+' mã · ghi lỗi lấy luôn trong quy định này</span>'
-      +(canEditLocal()?'<button type="button" class="btn primary sm" data-act="error-code-add">'+ic("plus","sm")+'<span class="btn-label">Thêm mã lỗi</span></button>':"")
+      +'<h3>Mã lỗi '+esc(kindLabel)+' · '+esc(deptName)+'</h3><span>'+rows.length+' mã · ghi lỗi lấy luôn tại đây</span>'
+      +(canEditLocal()?'<button type="button" class="btn primary sm" data-act="error-code-add" data-arg="'+kind+'">'+ic("plus","sm")+'<span class="btn-label">Thêm lỗi '+esc(kindLabel)+'</span></button>':"")
       +'</div><div class="vt500-tablewrap"><table class="vt500-table"><thead><tr>'
       +'<th>STT</th><th>Mã lỗi</th><th>Nội dung lỗi</th><th>Phạt tiền</th>'
       +(canEditLocal()?'<th>Thao tác</th>':"")
@@ -120,9 +122,10 @@
         +'</section>';
     }
     var h="";
-    if(kindFilter!=="quy-dinh")h+=panel("Quy trình","Các bước làm việc theo đúng thứ tự trong ca",proc,"quy-trinh");
+    if(kindFilter!=="quy-dinh")h+=panel("Quy trình","Các bước làm việc theo đúng thứ tự trong ca",proc,"quy-trinh")
+      +errorTableHTML("quy-trinh");
     if(kindFilter!=="quy-trinh")h+=panel("Quy định","Quy định khi làm việc trong bộ phận",rules,"quy-dinh")
-      +errorTableHTML();
+      +errorTableHTML("quy-dinh");
     return h;
   }
   CUSTOM.rules=function(){
@@ -131,6 +134,7 @@
     var h='<div class="vt499-tools">';
     if(viewAll()){
       h+='<div class="filter-row vt499-depts" role="group" aria-label="Chọn bộ phận">'
+        +'<button type="button" class="fchip" data-rules-dept="all" aria-pressed="'+(dept==="all")+'">Tất cả bộ phận</button>'
         +Object.keys(DEPTS).filter(function(k){return k!=="giamdoc";}).map(function(k){
           return '<button type="button" class="fchip" data-rules-dept="'+k+'" aria-pressed="'+(dept===k)+'">'+esc(DEPTS[k].name)+'</button>';
         }).join("")+'</div>';
@@ -216,38 +220,43 @@
     return ((cache&&cache.catalog)||[]).filter(function(c){
       return c.code===code;})[0]||null;
   }
-  window.openErrorCodeForm=function(code){
+  window.openErrorCodeForm=function(code,kindArg){
     if(!canEditLocal()){toast("err","Chỉ Admin/HCNS được sửa mã lỗi");return;}
     var editing=code?findCode(code):null;
     if(code&&!editing)return;
     var dept=editing?editing.deptKey:catalogDept();
-    var deptName=(DEPTS[dept]&&DEPTS[dept].name)||dept;
+    var deptName=dept==="all"?"Tất cả bộ phận":((DEPTS[dept]&&DEPTS[dept].name)||dept);
+    var kind=editing?(editing.kind||"quy-trinh"):(kindArg==="quy-dinh"?"quy-dinh":"quy-trinh");
+    var kindLabel=kind==="quy-dinh"?"Quy định":"Quy trình";
     var known={sale:1,kho:1,vandon:1,ship:1,thungan:1,ketoan:1,hcns:1,
-      quantri:1,"ketoan-th":1,"ketoan-nb":1,mkt:1,shopee:1};
+      quantri:1,"ketoan-th":1,"ketoan-nb":1,mkt:1,shopee:1,all:1};
     var needPrefix=!editing&&!known[dept]
       &&!((cache&&cache.prefixes)||{})[dept];
     var body='<div class="vt499-form vt500-form">'
       +(editing?'<div class="vt500-summary"><b>'+esc(editing.code)+'</b><span>'+esc(deptName)+' · mã giữ nguyên, không sửa tay</span></div>'
-        :'<div class="vt500-summary"><b>Mã tự tạo</b><span>'+esc(deptName)+' · máy chủ cấp mã kế tiếp theo tiền tố bộ phận</span></div>')
+        :'<div class="vt500-summary"><b>Mã tự tạo '+(kind==="quy-dinh"?"QD":"QT")+'</b><span>'+esc(deptName)+' · máy chủ cấp số kế tiếp riêng cho lỗi '+esc(kindLabel.toLowerCase())+'</span></div>')
+      +fieldHTML(["errKind","Loại lỗi","select",["Quy trình","Quy định"],kindLabel,"",1])
       +fieldHTML(["errName","Nội dung lỗi","text",editing?editing.name:"","Ví dụ: Không báo quản lí khi đơn kẹt",1])
       +fieldHTML(["errNote","Mô tả chi tiết","textarea","","Mô tả rõ trường hợp bị ghi lỗi (nếu cần)",0])
       +fieldHTML(["errFine","Phạt tiền (đ)","number",editing?String(Number(editing.fine)||0):"0","0 = Nhắc nhở",1])
-      +(needPrefix?fieldHTML(["errPrefix","Tiền tố mã lỗi","text","","1–4 chữ cái, khai một lần rồi khóa",1]):"")
+      +(needPrefix?fieldHTML(["errPrefix","Ký hiệu bộ phận","text","","1–4 chữ cái, khai một lần rồi khóa",1]):"")
       +'</div>';
-    openModal((editing?"Sửa mã lỗi "+editing.code:"Thêm mã lỗi")+" · "+deptName,
-      "Lưu thẳng quy định máy chủ, modal ghi lỗi thấy ngay bản mới.",
-      body,editing?"Lưu thay đổi":"Thêm mã lỗi",function(){
+    openModal((editing?"Sửa mã lỗi "+editing.code:"Thêm lỗi "+kindLabel.toLowerCase())+" · "+deptName,
+      "Lưu thẳng máy chủ, nhân viên bộ phận thấy trong "+kindLabel+" và modal ghi lỗi cập nhật ngay.",
+      body,editing?"Lưu thay đổi":"Thêm lỗi "+kindLabel.toLowerCase(),function(){
+        var kindEl=$("f_errKind");
+        var saveKind=kindEl&&kindEl.value==="Quy định"?"quy-dinh":"quy-trinh";
         var nameEl=$("f_errName"),noteEl=$("f_errNote"),
             fineEl=$("f_errFine"),prefixEl=$("f_errPrefix");
         var name=nameEl?nameEl.value.trim():"";
         if(!name){toast("err","Chưa nhập nội dung lỗi");return;}
         window.vitotApiFetch("/api/legacy/procedures/error-code",{
-          code:editing?editing.code:"",dept:dept,name:name,
+          code:editing?editing.code:"",dept:dept,kind:saveKind,name:name,
           note:noteEl?noteEl.value.trim():"",
           fine:Math.max(0,Number(fineEl&&fineEl.value)||0),
           prefix:prefixEl?prefixEl.value.trim().toUpperCase():""})
           .then(function(j){closeModal();cache=null;load(true);
-            toast("ok","Đã lưu mã lỗi "+((j&&j.entry&&j.entry.code)||"")+" vào quy định");})
+            toast("ok","Đã lưu mã lỗi "+((j&&j.entry&&j.entry.code)||"")+" vào "+(saveKind==="quy-dinh"?"Quy định":"Quy trình"));})
           .catch(function(e){toast("err",(e&&e.message)||"Chưa lưu được mã lỗi");});
       });
     var n=$("f_errNote");if(n&&editing)n.value=editing.note||"";
@@ -281,7 +290,7 @@
       if(kind==="rules-add"){window.openRuleForm(arg);return;}
       if(kind==="rules-edit"){window.openRuleForm(arg);return;}
       if(kind==="rules-del"){window.openRuleDelete(arg);return;}
-      if(kind==="error-code-add"){window.openErrorCodeForm("");return;}
+      if(kind==="error-code-add"){window.openErrorCodeForm("",arg);return;}
       if(kind==="error-code-edit"){window.openErrorCodeForm(arg);return;}
       if(kind==="error-code-del"){window.openErrorCodeDelete(arg);return;}
       return origAct(kind,arg,label,el);

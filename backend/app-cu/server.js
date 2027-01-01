@@ -3080,7 +3080,8 @@ const SYSTEM_PG_DDL = [
   `CREATE TABLE IF NOT EXISTS error_catalog (
      code text PRIMARY KEY, seq integer NOT NULL DEFAULT 0,
      name text NOT NULL DEFAULT '', group_name text NOT NULL DEFAULT '', note text NOT NULL DEFAULT '',
-     fine_amount numeric NOT NULL DEFAULT 0, level text NOT NULL DEFAULT '', dept_scope text NOT NULL DEFAULT '')`
+     fine_amount numeric NOT NULL DEFAULT 0, level text NOT NULL DEFAULT '', dept_scope text NOT NULL DEFAULT '', error_kind text NOT NULL DEFAULT '')`,
+  `ALTER TABLE error_catalog ADD COLUMN IF NOT EXISTS error_kind text NOT NULL DEFAULT ''`
 ];
 let systemPgSchemaReady = false, systemPgSchemaPromise = null;
 async function dbEnsureSystemSchema() {
@@ -4234,8 +4235,8 @@ async function pgImportSystem() {
     notes.push('Chưa dọn gương Sale: ' + mirrorCleanup.skipped);
   }
 
-  const catalogPg = (await dbQuery('SELECT code, name, group_name, note, fine_amount, level, dept_scope FROM error_catalog ORDER BY seq, code', null, 'nhan_vien')).rows
-    .map(x => normalizeCatalogEntry({ code: x.code, name: x.name, group: x.group_name, note: x.note, fine: x.fine_amount, level: x.level, dept: x.dept_scope }));
+  const catalogPg = (await dbQuery('SELECT code, name, group_name, note, fine_amount, level, dept_scope, error_kind FROM error_catalog ORDER BY seq, code', null, 'nhan_vien')).rows
+    .map(x => normalizeCatalogEntry({ code: x.code, name: x.name, group: x.group_name, note: x.note, fine: x.fine_amount, level: x.level, dept: x.dept_scope, kind: x.error_kind }));
   const catalogSort = list => (list || []).map(e => normalizeCatalogEntry(e)).filter(e => e.code).sort((a, b) => a.code < b.code ? -1 : 1);
   const catalogRep = { sheet: catalogSheet.length, pg: catalogPg.length,
     match: canonicalJson(catalogSort(catalogSheet)) === canonicalJson(catalogSort(catalogPg)) };
@@ -5569,9 +5570,9 @@ async function pgWriteErrorCatalog(c, list) {
   for (const e0 of list || []) {
     const e = normalizeCatalogEntry(e0);
     if (!e.code) continue;
-    await c.query(`INSERT INTO error_catalog (code, seq, name, group_name, note, fine_amount, level, dept_scope)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (code) DO NOTHING`,
-      [e.code, seq++, e.name, e.group, e.note, e.fine, e.level, e.dept]);
+    await c.query(`INSERT INTO error_catalog (code, seq, name, group_name, note, fine_amount, level, dept_scope, error_kind)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (code) DO NOTHING`,
+      [e.code, seq++, e.name, e.group, e.note, e.fine, e.level, e.dept, e.kind]);
   }
   return seq;
 }
@@ -5672,9 +5673,9 @@ async function loadSaleStoreFromPg() {
         ? global.__vtCatCache44.rows
         : (await dbEnsureSystemSchema(),
           global.__vtCatCache44 = { at: Date.now(), rows:
-            (await dbQuery('SELECT code, name, group_name, note, fine_amount, level, dept_scope FROM error_catalog ORDER BY seq, code', null, 'nhan_vien')).rows },
+            (await dbQuery('SELECT code, name, group_name, note, fine_amount, level, dept_scope, error_kind FROM error_catalog ORDER BY seq, code', null, 'nhan_vien')).rows },
           global.__vtCatCache44.rows))
-    : errorCatalog().map(e => ({ code: e.code, name: e.name, group_name: e.group, note: e.note, fine_amount: e.fine, level: e.level, dept_scope: e.dept }));
+    : errorCatalog().map(e => ({ code: e.code, name: e.name, group_name: e.group, note: e.note, fine_amount: e.fine, level: e.level, dept_scope: e.dept, error_kind: e.kind }));
   const sch = await dbQuery('SELECT data FROM sale_schedule ORDER BY seq, id');
   const ot = await dbQuery('SELECT data FROM sale_ot ORDER BY seq, id');
   const prg = await dbQuery('SELECT data FROM sale_programs ORDER BY seq, legacy_id');
@@ -5688,7 +5689,7 @@ async function loadSaleStoreFromPg() {
   saleStore.oldCust = parseOldCustRows(ocRows);
   saleStore.rowCounts = { reports: saleStore.reports.length, errors: saleStore.errors.length, attitude: saleStore.attitude.length, oldCust: saleStore.oldCust.length, kpiPlan: Object.values(saleStore.plans).reduce((a, p) => a + (p.rows || []).length, 0) };
   state.salePgLists = {
-    catalog: catRows.map(x => normalizeCatalogEntry({ code: x.code, name: x.name, group: x.group_name, note: x.note, fine: x.fine_amount, level: x.level, dept: x.dept_scope })),
+    catalog: catRows.map(x => normalizeCatalogEntry({ code: x.code, name: x.name, group: x.group_name, note: x.note, fine: x.fine_amount, level: x.level, dept: x.dept_scope, kind: x.error_kind })),
     schedule: sch.rows.map(x => pgJsonData(x.data)),
     ot: ot.rows.map(x => pgJsonData(x.data)),
     programs: prg.rows.map(x => pgJsonData(x.data))
@@ -5921,7 +5922,7 @@ async function pgImportSale() {
   /* Kiểm chứng 4 dataset settings: đếm + so toàn bộ sau khi đọc lại. */
   const cnt = await salePgCounts();
   const catBack = (deptEnvConfigured('nhan_vien') && deptMigrated('nhan_vien'))
-    ? (await dbQuery('SELECT code, name, group_name, note, fine_amount, level, dept_scope FROM error_catalog ORDER BY seq, code', null, 'nhan_vien') /* v22: chi cot dung */).rows.map(x => normalizeCatalogEntry({ code: x.code, name: x.name, group: x.group_name, note: x.note, fine: x.fine_amount, level: x.level, dept: x.dept_scope }))
+    ? (await dbQuery('SELECT code, name, group_name, note, fine_amount, level, dept_scope, error_kind FROM error_catalog ORDER BY seq, code', null, 'nhan_vien') /* v22: chi cot dung */).rows.map(x => normalizeCatalogEntry({ code: x.code, name: x.name, group: x.group_name, note: x.note, fine: x.fine_amount, level: x.level, dept: x.dept_scope, kind: x.error_kind }))
     : errorCatalog();
   const catSorted = (list) => (list || []).map(e => normalizeCatalogEntry(e)).filter(e => e.code).sort((a, b) => a.code < b.code ? -1 : 1);
   const schBack = (await dbQuery('SELECT data FROM sale_schedule ORDER BY seq, id')).rows.map(x => pgJsonData(x.data));
@@ -6721,6 +6722,17 @@ function catDeptOf(c) {
 }
 /* Chuẩn hoá 1 mục danh mục về đủ 7 trường (mục cũ ≤ .32 chỉ có code/name/fine;
    .37 thêm dept — Bộ phận áp dụng). */
+function errorKindOf(c) {
+  const code = String((c && c.code) || '').trim().toUpperCase();
+  if (/^QD[A-Z]+-\d+$/.test(code)) return 'quy-dinh';
+  if (/^QT[A-Z]+-\d+$/.test(code)) return 'quy-trinh';
+  const kind = String((c && (c.kind || c.errorKind || c.error_kind)) || '').trim();
+  if (kind === 'quy-dinh' || kind === 'quy-trinh') return kind;
+  /* Mã cũ giữ nguyên; chỉ xếp loại hiển thị. Các mã báo cáo/chính
+     sách/kỷ luật rõ ràng thuộc Quy định, còn lại là Quy trình. */
+  if (['L12','L15','L18','L19','K06','VD08','SH04','SH08','SH10'].includes(code)) return 'quy-dinh';
+  return 'quy-trinh';
+}
 function normalizeCatalogEntry(c) {
   return {
     code: String((c && c.code) || '').trim(),
@@ -6729,7 +6741,8 @@ function normalizeCatalogEntry(c) {
     note: String((c && c.note) || ''),
     fine: Number(c && c.fine) || 0,
     level: c && c.level === 'Nhắc nhở' ? 'Nhắc nhở' : 'Phạt tiền',
-    dept: catDeptOf(c)
+    dept: catDeptOf(c),
+    kind: errorKindOf(c)
   };
 }
 /* .91: danh mục lỗi ở chế độ pg đọc từ gương RAM state.salePgLists
@@ -26358,7 +26371,8 @@ async function adminRevFlows(tk) {
       errors: (() => { const names = new Map([...errorCatalog(),
         ...(getSettingJson('error_catalog_tombstones', []) || [])]
         .map(c => [String(c.code || ''), String(c.name || '')]));
-      const enrich = e => ({ ...e, errorName: e.errorName || names.get(String(e.code || '')) || '' });
+      const kinds = new Map([...errorCatalog(), ...(getSettingJson('error_catalog_tombstones', []) || [])].map(c => [String(c.code || ''), errorKindOf(c)]));
+      const enrich = e => ({ ...e, errorName: e.errorName || names.get(String(e.code || '')) || '', errorKind: e.errorKind || kinds.get(String(e.code || '')) || errorKindOf(e) });
       return (attIsManager(user)||isDirector(user)||user.dept==='hcns')
         ? saleErrorsAll().map(enrich)
         : saleErrorsAll().map(e => ({ ...enrich(e), reason: staffSafeText(e.reason) })); })(), schedule: saleScheduleList().filter(r => !r.deletedAt && saleDeptStaffList().some(x => x.name === r.name) && (!r.dept || r.dept === 'sale')),
