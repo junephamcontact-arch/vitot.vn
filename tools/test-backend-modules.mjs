@@ -539,6 +539,10 @@ ok('Gương RAM phiếu cân chỉ hôm nay, gộp phiếu bẩn', () => {
   const weighUi = fs.readFileSync('src/app/data/0405-phieu-can-ba-tab-loc-thoi-gian.js', 'utf8');
   assert.equal(weighUi.includes('["yesterday","Hôm qua"]'), false);
   assert.equal(weighUi.includes('data-vt-weigh-range'), false);
+  assert.equal(weighUi.includes('["het-hang","Hết hàng"]'), true);
+  assert.equal(weighUi.includes('raw==="backordered"||raw==="da-dat-hang")return "het-hang"'), true);
+  assert.equal(weighUi.includes('/out|het|hết/.test(raw))return "het-hang"'), true);
+  assert.equal(weighUi.includes('"het-hang":0'), true);
   assert.equal(legacy.includes('async function weighAutoCancelOverdue()'), true);
   assert.equal(legacy.includes("l.status IN ('waiting','weighed','out','backordered')"), true);
   assert.equal(legacy.includes("Tự hủy: phiếu cân qua ngày"), true);

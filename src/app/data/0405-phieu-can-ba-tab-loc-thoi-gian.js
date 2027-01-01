@@ -1,4 +1,4 @@
-/* June 01/01/2027: PHIẾU CÂN 4 TAB, CHỈ HIỂN THỊ HÔM NAY.
+/* June 01/01/2027: PHIẾU CÂN 5 TAB, CHỈ HIỂN THỊ HÔM NAY.
    Phiếu qua ngày tự hủy dòng chưa hoàn tất ở máy chủ; giao diện
    không còn lọc Hôm qua/7 ngày/Tháng/Tùy chọn và không hiện phiếu
    mở cũ. Lịch sử Neon giữ nguyên để đối soát. */
@@ -6,8 +6,8 @@
   "use strict";
   var F=window.__vtWeighFilter||(window.__vtWeighFilter={
     tab:"cho",range:"today",q:"",from:"",to:""});
-  var TABS=[["cho","Chờ cân"],["cho-xac-nhan","Chờ xác nhận"],["da-dat","Đã mua"],
-    ["huy","Hủy"]];
+  var TABS=[["cho","Chờ cân"],["het-hang","Hết hàng"],
+    ["cho-xac-nhan","Chờ xác nhận"],["da-dat","Đã mua"],["huy","Hủy"]];
   var RANGES=[["today","Hôm nay"]];
   F.range="today";F.from="";F.to="";
 
@@ -51,21 +51,19 @@
     var today=bkkKey(Date.now());
     return [today,today];
   }
-  /* Phân loại phiếu vào đúng 1 trong 4 tab:
-     - Hủy: mọi dòng đã hủy lấy.
-     - Chờ cân: còn dòng chờ cân / hết hàng.
-     - Đã đặt hàng: không còn dòng chờ, còn dòng đã đặt hàng.
-     - Đã cân: còn lại (đã cân xong / đã xác nhận lấy, có thể kèm
-       dòng hủy lấy). */
+  /* Phân loại phiếu vào đúng 1 trong 5 tab (June 01/01/2027):
+     Chờ cân chỉ dòng waiting thật; Hết hàng riêng cho out/
+     backordered. Phiếu hỗn hợp ưu tiên việc còn phải làm:
+     Chờ cân > Chờ xác nhận > Hết hàng > Đã mua > Hủy. */
   function lineTab(l){
     var raw=String(l.rawStatus||l.st||"").toLowerCase();
     if(/cancel|huy/.test(raw))return "huy";
     if(raw==="cho-xac-nhan"||l.st==="cho-xac-nhan")return "cho-xac-nhan";
     if(/waiting|pending|^cho$|chờ/.test(raw))return "cho";
     /* backordered = hết hàng, Sale đặt chờ hàng về: chưa mua,
-       chưa trừ kho, vẫn thuộc Chờ cân (không vào Đã mua). */
-    if(raw==="backordered"||raw==="da-dat-hang")return "cho";
-    if(/out|het|hết/.test(raw))return "cho";
+       chưa trừ kho, thuộc Hết hàng (không vào Chờ cân/Đã mua). */
+    if(raw==="backordered"||raw==="da-dat-hang")return "het-hang";
+    if(/out|het|hết/.test(raw))return "het-hang";
     if(raw==="ordered"||raw==="da-dat")return "da-dat";
     if(/weighed|da-can|da-lay|done|confirmed|đã cân|đã lấy/.test(raw))
       return "da-can";
@@ -78,12 +76,14 @@
          không giấu phiếu chờ. */
       return /huy|hủy/i.test(t.status||"")?"huy"
         :/đã đặt|da dat/i.test(t.status||"")?"da-dat"
+        :/hết hàng|het hang/i.test(t.status||"")?"het-hang"
         :/đã cân|da can/i.test(t.status||"")?"da-can":"cho";
     }
     var tabs=lines.map(lineTab);
     if(tabs.every(function(x){return x==="huy";}))return "huy";
     if(tabs.some(function(x){return x==="cho";}))return "cho";
     if(tabs.some(function(x){return x==="cho-xac-nhan";}))return "cho-xac-nhan";
+    if(tabs.some(function(x){return x==="het-hang";}))return "het-hang";
     if(tabs.some(function(x){return x==="da-dat";}))return "da-dat";
     return "da-can";
   }
@@ -103,7 +103,7 @@
     return (state.weighTickets||[]).filter(matches);
   }
   function counts(list){
-    var c={"cho":0,"cho-xac-nhan":0,"da-dat":0,"da-can":0,"huy":0};
+    var c={"cho":0,"het-hang":0,"cho-xac-nhan":0,"da-dat":0,"da-can":0,"huy":0};
     list.forEach(function(t){c[ticketTab(t)]++;});
     return c;
   }
