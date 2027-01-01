@@ -20,6 +20,7 @@
 | Marketing Ads báo cáo hằng ngày | [MARKETING-ADS-BAO-CAO-HANG-NGAY-2026-12-31.md](MARKETING-ADS-BAO-CAO-HANG-NGAY-2026-12-31.md) | Live v6.311226.16, chờ nghiệm thu điền/sửa/xóa/so sánh |
 | Chuẩn lọc lịch toàn app | [CHUAN-LOC-LICH-2026-12-31.md](CHUAN-LOC-LICH-2026-12-31.md) | June chốt 31/12/2026, live v6.311226.21 chờ nghiệm thu PC/Mobile |
 | Chuẩn tiêu đề topbar | [CHUAN-TIEU-DE-TOPBAR-2026-12-31.md](CHUAN-TIEU-DE-TOPBAR-2026-12-31.md) | June chốt 31/12/2026, live v6.311226.20 chờ nghiệm thu PC/Mobile |
+| Chuẩn thanh tab chính cố định | [CHUAN-TAB-CHINH-CO-DINH-2027-01-01.md](CHUAN-TAB-CHINH-CO-DINH-2027-01-01.md) | **Done — June chốt 01/01/2027, live v6.010127.50, đóng gói/khóa** |
 | Audit code thừa | [AUDIT-CODE-THUA-2026-12-28.md](AUDIT-CODE-THUA-2026-12-28.md) | Tham chiếu dọn code |
 
 ## Nguyên tắc chung mọi gói

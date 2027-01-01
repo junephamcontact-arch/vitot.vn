@@ -1,5 +1,9 @@
 "use strict";
-/* v6.010127.50 (June 01/01/2027):
+/* DONE — June chốt 01/01/2027 16:57, đóng gói/khóa:
+   docs/dong-goi-phong-ban/CHUAN-TAB-CHINH-CO-DINH-2027-01-01.md
+   Không tự sửa; chỉ mở khi June yêu cầu riêng hoặc lỗi
+   hỏng chặn vận hành.
+   v6.010127.50 (June 01/01/2027):
    - Bỏ Báo cáo Sale khỏi Admin/Giám đốc (sidebar, hub, panel,
      deep-link). Sale tự báo cáo + luồng dữ liệu giữ nguyên.
    - Thanh tab chính cố định thật dưới topbar theo mẫu
@@ -95,14 +99,17 @@
     if(slot)slot.remove();
     document.body.classList.remove("vt-has-fixed-tabbar");
   }
+  function screenKey(){
+    return typeof state!=="undefined"
+      ?String(state.dept||"")+":"+String(state.screen||""):"";
+  }
   function mountBar(bar){
     var slot=slotEl(true);
     if(!slot)return;
     if(slot.firstElementChild!==bar){
       slot.replaceChildren(bar);
     }
-    slot.dataset.vtTabKey=(typeof state!=="undefined"
-      ?String(state.dept||"")+":"+String(state.screen||""):"");
+    slot.dataset.vtTabKey=screenKey();
     document.body.classList.add("vt-has-fixed-tabbar");
   }
   function decorate(bar){
@@ -155,8 +162,7 @@
          màn mới không có thanh mới gỡ slot cũ. */
       var slot=slotEl(false);
       var mounted=slot&&slot.querySelector(".vt-fixed-tabbar");
-      var key=(typeof state!=="undefined"
-        ?String(state.dept||"")+":"+String(state.screen||""):"");
+      var key=screenKey();
       if(mounted&&(!fromRender||slot.dataset.vtTabKey===key))
         moveDateControls(content,mounted);
       else if(fromRender)clearSlot();

@@ -1,4 +1,7 @@
-/* v6.010127.50 (June 01/01/2027): thanh tab chính cố định
+/* DONE — June chốt 01/01/2027 16:57, đóng gói/khóa:
+   docs/dong-goi-phong-ban/CHUAN-TAB-CHINH-CO-DINH-2027-01-01.md
+   Không tự sửa; chỉ mở khi June yêu cầu riêng hoặc lỗi hỏng.
+   v6.010127.50 (June 01/01/2027): thanh tab chính cố định
    theo mẫu Marketing — một thanh xanh nhạt tràn bề rộng,
    tab trái, ngày/lọc lịch cạnh phải cùng hàng. Thanh chính
    nằm ở slot ngoài #content nên cố định thật dưới topbar,
@@ -59,11 +62,8 @@ body.vt-has-fixed-tabbar #content{padding-top:12px!important}
   display:flex;align-items:center;flex-wrap:nowrap;gap:8px;
   margin-left:auto;flex:none;justify-content:flex-end;
 }
-:is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right .vt-df-wrap{
-  order:99;margin-left:0!important;
-}
 :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-df-wrap{
-  margin-left:0!important;flex:none;
+  order:99;margin-left:0!important;flex:none;
 }
 :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-df-btn{
   height:var(--vt-chip-h)!important;
@@ -86,14 +86,8 @@ body.vt-has-fixed-tabbar #content{padding-top:12px!important}
   min-height:var(--vt-chip-h)!important;
   border-radius:var(--vt-btn-radius)!important;
 }
-/* Phiếu cân/chương trình: bỏ lưới 2 cột cũ, tab cuộn ngang
-   một hàng như tab chính khác. */
-#content .vt-promo-tabs.vt-fixed-tabbar,
-#content .vt-k5-tabs.vt-fixed-tabbar{
-  display:flex!important;
-}
 @media(max-width:767px){
-  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar{top:0;padding:4px!important}
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar{padding:4px!important}
   :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-fixed-tabs{flex-wrap:nowrap}
   :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-tabbar-right{
     flex:1 1 100%;flex-wrap:wrap;justify-content:flex-end;
