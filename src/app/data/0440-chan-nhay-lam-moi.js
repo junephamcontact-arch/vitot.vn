@@ -22,7 +22,7 @@
      ngay ở lõi render (0086 so chuỗi HTML), không thay DOM.
    ============================================================ */
 (function(){
-  var THROTTLE_MS=250, GESTURE_MS=1000;
+  var THROTTLE_MS=50 /* v58 */, GESTURE_MS=1000;
   var lastGestureAt=0, lastRenderAt=0, lastKey="";
   var lastScrollAt=0;
   var pendingOpts=null, pendingTimer=null;
@@ -83,11 +83,11 @@
   function blocked(){
     return modalOpen()||typing()||cameraOpen()
       ||document.hidden
-      ||Date.now()-lastScrollAt<350;
+      ||Date.now()-lastScrollAt<150;
   }
   window.addEventListener("scroll",function(){
     lastScrollAt=Date.now();
-    if(pendingOpts)schedulePending(pendingOpts,400);
+    if(pendingOpts)schedulePending(pendingOpts,120);
   },{passive:true,capture:true});
   document.addEventListener("visibilitychange",function(){
     if(!document.hidden&&pendingOpts)
@@ -107,7 +107,7 @@
     if(pendingTimer){clearTimeout(pendingTimer);pendingTimer=null;}
     if(!pendingOpts)return;
     if(blocked()){
-      pendingTimer=setTimeout(flushPending,400);
+      pendingTimer=setTimeout(flushPending,120);
       return;
     }
     var opts=pendingOpts; pendingOpts=null;
@@ -155,7 +155,7 @@
          dồn dập thì gộp thành một lượt cuối. */
       if(blocked()){
         diag.deferred++;
-        schedulePending(opts,400);
+        schedulePending(opts,120);
         return undefined;
       }
       var wait=THROTTLE_MS-(Date.now()-lastRenderAt);

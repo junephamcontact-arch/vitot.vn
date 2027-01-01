@@ -2276,12 +2276,13 @@
     var earlyChanged=false,renderTimer72=0,renderDone72=false;
     function scheduleRender72(){
       if(renderTimer72)return;
-      renderTimer72=setTimeout(function(){
+      /* v58: dữ liệu về là vẽ khung hình kế tiếp, không chờ 90ms. */
+      renderTimer72=requestAnimationFrame(function(){
         renderTimer72=0;renderDone72=true;
         if(!sameIdentity())return;
         if(typeof renderNav==="function")renderNav();
         renderScreen({preserve:true});
-      },90);
+      });
     }
     var dataPromise=keys.length
       ?window.vitotApiFetch("/api/data?compact=1&keys="+encodeURIComponent(keys.join(","))

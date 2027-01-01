@@ -133,5 +133,5 @@
     timer=setTimeout(decorate,40);
   }).observe(document.documentElement,
     {childList:true,subtree:true});
-  setTimeout(decorate,300);
+  setTimeout(decorate,0) /* v58 nút hiện ngay */;
 })();

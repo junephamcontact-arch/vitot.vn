@@ -194,7 +194,7 @@
     /* Timer riêng, không bị clearTimers của tác vụ khác xóa:
        100% chỉ hiện thoáng qua rồi tự đóng, không treo. */
     if(finishTimer)clearTimeout(finishTimer);
-    finishTimer=setTimeout(close,reduced?80:220);
+    finishTimer=setTimeout(close,0);
   }
 
   /* ---------- Mở app ---------- */
@@ -204,10 +204,14 @@
     if((login&&login.classList.contains("on"))
       ||(loc&&loc.classList.contains("on")))return true;
     if(!document.body.classList.contains("authed"))return false;
-    /* v2.201226.27: đã đăng nhập chưa đủ để bỏ màn chờ. Chỉ mở
-       khi màn cũ đã khôi phục hoặc dữ liệu mới đã áp xong; tránh
-       lộ màn trống/0 trong lúc Neon/POS đang trả về. */
-    return !!window.__vtStaleScreenShown||!!window.__vtDataReadyAt;
+    /* v6.010127.58 (June 19:47): nút/tab/khung màn đã vẽ đồng
+       bộ ngay khi vào app; bỏ màn chờ ngay để dùng được, dữ
+       liệu/cache/skeleton hiện trong nội dung và tự thay khi về.
+       Trước đây chờ dữ liệu chính + 300ms + 220ms mới hiện nút. */
+    var content=document.getElementById("content");
+    return !!window.__vtStaleScreenShown||!!window.__vtDataReadyAt
+      ||!!(content&&content.children.length)
+      ||!!document.querySelector(".vt-fixed-tabbar");
   }
   function bootWait(startedAt){
     if(bootDone)return;
@@ -239,9 +243,7 @@
         }catch(e){}
         return;
       }
-      statusEl.textContent="Chuẩn bị không gian làm việc…";
-      animateTo(99,reduced?80:260);
-      later(function(){finish("Đã sẵn sàng");},reduced?100:300);
+      finish("Đã sẵn sàng");
       return;
     }
     if(Date.now()-startedAt>20000){
@@ -250,7 +252,7 @@
       scheduleRetry(3000);
       return;
     }
-    later(function(){bootWait(startedAt);},120);
+    later(function(){bootWait(startedAt);},30);
   }
   if(silentBoot){
     box.classList.remove("on");

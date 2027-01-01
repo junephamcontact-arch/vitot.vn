@@ -1,0 +1,9 @@
+/* v6.010127.58: skeleton hiện ngay khi màn trống chờ dữ liệu */
+.vt-skeleton493{padding:12px 16px}
+.vt-skel493-bar{height:42px;border-radius:10px;margin-bottom:12px}
+.vt-skel493-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.vt-skel493-card{height:132px;border-radius:12px}
+.vt-skel493-bar,.vt-skel493-card{background:linear-gradient(100deg,#e7f0e8 40%,#f4faf4 50%,#e7f0e8 60%);background-size:200% 100%;animation:vt-skel493 1.1s linear infinite}
+@keyframes vt-skel493{to{background-position:-200% 0}}
+@media(max-width:767px){.vt-skeleton493{padding:10px 12px}.vt-skel493-grid{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.vt-skel493-bar,.vt-skel493-card{animation:none}}

@@ -334,14 +334,14 @@
     if(!stale)return false; releaseStale(userNav); return true;};
   function scheduleReleaseCheck(){
     clearTimeout(releaseTimer);
-    releaseTimer=setTimeout(function(){
+    releaseTimer=setTimeout(function(){ /* v58: kiểm ngay */
       if(!stale)return;
       var waited=now()-staleSince;
       /* Dữ liệu chính đã về là thay ngay; workflow/cài đặt/nguồn
          phụ còn nạp thì áp tiếp phía sau, không giữ màn cũ chờ
          nguồn chậm nhất. Lượt chính lỗi thì giữ màn cũ chờ thử
          lại, không thay bằng trống. */
-      if(dataReadySeen&&window.__vtDataReadyOk&&waited>=250){
+      if(dataReadySeen&&window.__vtDataReadyOk){
         releaseStale(); return;
       }
       /* v58: dữ liệu chính lỗi/chưa về không được giữ ảnh màn cũ
@@ -349,7 +349,7 @@
          bottom nav vẫn phản hồi, không đứng yên như treo app. */
       if(waited>=8000){releaseStale();return;}
       scheduleReleaseCheck();
-    },350);
+    },(dataReadySeen&&window.__vtDataReadyOk)?0:350);
   }
 
   /* Đếm lượt đọc đầu để không thay màn cũ giữa chừng khi hồ

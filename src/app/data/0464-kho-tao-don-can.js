@@ -29,7 +29,7 @@ function addHeaderButton(){
 var headTimer=0;
 new MutationObserver(function(){clearTimeout(headTimer);headTimer=setTimeout(addHeaderButton,40);})
   .observe(document.documentElement,{childList:true,subtree:true});
-setTimeout(addHeaderButton,300);
+setTimeout(addHeaderButton,0) /* v58 */;
 document.addEventListener("click",function(e){
   if(!e.target.closest)return;
   var b=e.target.closest("[data-vt464-open]")
