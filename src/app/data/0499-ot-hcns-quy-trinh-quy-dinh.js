@@ -24,7 +24,7 @@
     if(typeof window.vitotApiFetch!=="function")return;
     loading=true;loadErr="";
     window.vitotApiFetch("/api/legacy/procedures",null,{timeout:30000})
-      .then(function(j){cache=j||{items:[]};loading=false;
+      .then(function(j){cache=j||{items:[]};loading=false;window.vitotErrorCatalog=cache.catalog||[];window.vitotErrorStaff=cache.staff||[];
         if(state.screen==="quy-trinh-quy-dinh")renderPreservingScroll();})
       .catch(function(e){loading=false;loadErr=(e&&e.message)||"Chưa tải được Quy trình & Quy định";
         if(state.screen==="quy-trinh-quy-dinh")renderPreservingScroll();});
@@ -65,6 +65,47 @@
       +'<div class="vt499-meta">'+esc(fmtAt(x.updatedAt))+(x.updatedBy?' · '+esc(x.updatedBy):"")+'</div>'
       +'</article>';
   }
+
+  function catalogDept(){
+    var dept=viewAll()?(state.rulesDept||state.dept):state.dept;
+    return (dept==="admin"||dept==="giamdoc")?"sale":dept;
+  }
+  function catalogFor(){
+    var dept=catalogDept();
+    return ((cache&&cache.catalog)||[]).filter(function(c){
+      if(!(c.deptKey===dept||c.dept==="Tất cả"))return false;
+      if(query&&(c.code+" "+c.name+" "+(c.note||""))
+        .toLowerCase().indexOf(query.toLowerCase())<0)return false;
+      return true;
+    });
+  }
+  function errorTableHTML(){
+    var dept=catalogDept();
+    var deptName=(DEPTS[dept]&&DEPTS[dept].name)||dept;
+    var rows=catalogFor();
+    var body=rows.length?rows.map(function(c,i){
+      return '<tr><td class="vt500-stt">'+(i+1)+'</td>'
+        +'<td><span class="dt-code">'+esc(c.code)+'</span></td>'
+        +'<td><b>'+esc(c.name)+'</b>'
+        +(c.note?'<span class="vt500-note">'+esc(c.note)+'</span>':"")+'</td>'
+        +'<td class="vt500-fine">'+(Number(c.fine)
+          ?esc(fmtMoney(Number(c.fine))):"Nhắc nhở")+'</td>'
+        +(canEditLocal()?'<td class="vt500-acts">'
+          +'<button type="button" class="btn tinted sm" data-act="error-code-edit" data-arg="'+esc(c.code)+'">'+ic("edit","sm")+'<span class="btn-label">Sửa</span></button>'
+          +'<button type="button" class="btn danger-tinted sm" data-act="error-code-del" data-arg="'+esc(c.code)+'">'+ic("trash","sm")+'<span class="btn-label">Xóa</span></button></td>':"")
+        +'</tr>';
+    }).join("")
+      :'<tr><td colspan="'+(canEditLocal()?5:4)+'"><div class="empty"><b>Chưa có mã lỗi '+esc(deptName)+'</b><p>'
+        +(canEditLocal()?"Bấm Thêm mã lỗi, máy chủ tự cấp mã theo tiền tố bộ phận.":"Admin/HCNS chưa bổ sung mã lỗi bộ phận này.")
+        +'</p></div></td></tr>';
+    return '<section class="vt499-panel vt500-errors"><div class="vt499-panel-head">'
+      +'<h3>Mã lỗi · '+esc(deptName)+'</h3><span>'+rows.length+' mã · ghi lỗi lấy luôn trong quy định này</span>'
+      +(canEditLocal()?'<button type="button" class="btn primary sm" data-act="error-code-add">'+ic("plus","sm")+'<span class="btn-label">Thêm mã lỗi</span></button>':"")
+      +'</div><div class="vt500-tablewrap"><table class="vt500-table"><thead><tr>'
+      +'<th>STT</th><th>Mã lỗi</th><th>Nội dung lỗi</th><th>Phạt tiền</th>'
+      +(canEditLocal()?'<th>Thao tác</th>':"")
+      +'</tr></thead><tbody>'+body+'</tbody></table></div></section>';
+  }
   function listHTML(){
     if(loading&&!cache)return '<div class="empty"><b>Đang tải Quy trình & Quy định…</b><p>Dữ liệu lấy từ máy chủ, một nguồn duy nhất.</p></div>';
     if(loadErr&&!cache)return '<div class="empty"><b>Chưa tải được</b><p>'+esc(loadErr)+'</p><button type="button" class="btn primary sm" data-act="rules-reload"><span class="btn-label">Tải lại</span></button></div>';
@@ -80,7 +121,8 @@
     }
     var h="";
     if(kindFilter!=="quy-dinh")h+=panel("Quy trình","Các bước làm việc theo đúng thứ tự trong ca",proc,"quy-trinh");
-    if(kindFilter!=="quy-trinh")h+=panel("Quy định","Quy định khi làm việc trong bộ phận",rules,"quy-dinh");
+    if(kindFilter!=="quy-trinh")h+=panel("Quy định","Quy định khi làm việc trong bộ phận",rules,"quy-dinh")
+      +errorTableHTML();
     return h;
   }
   CUSTOM.rules=function(){
@@ -169,6 +211,66 @@
           .catch(function(e){toast("err",(e&&e.message)||"Chưa xóa được");});
       });
   };
+
+  function findCode(code){
+    return ((cache&&cache.catalog)||[]).filter(function(c){
+      return c.code===code;})[0]||null;
+  }
+  window.openErrorCodeForm=function(code){
+    if(!canEditLocal()){toast("err","Chỉ Admin/HCNS được sửa mã lỗi");return;}
+    var editing=code?findCode(code):null;
+    if(code&&!editing)return;
+    var dept=editing?editing.deptKey:catalogDept();
+    var deptName=(DEPTS[dept]&&DEPTS[dept].name)||dept;
+    var known={sale:1,kho:1,vandon:1,ship:1,thungan:1,ketoan:1,hcns:1,
+      quantri:1,"ketoan-th":1,"ketoan-nb":1,mkt:1,shopee:1};
+    var needPrefix=!editing&&!known[dept]
+      &&!((cache&&cache.prefixes)||{})[dept];
+    var body='<div class="vt499-form vt500-form">'
+      +(editing?'<div class="vt500-summary"><b>'+esc(editing.code)+'</b><span>'+esc(deptName)+' · mã giữ nguyên, không sửa tay</span></div>'
+        :'<div class="vt500-summary"><b>Mã tự tạo</b><span>'+esc(deptName)+' · máy chủ cấp mã kế tiếp theo tiền tố bộ phận</span></div>')
+      +fieldHTML(["errName","Nội dung lỗi","text",editing?editing.name:"","Ví dụ: Không báo quản lí khi đơn kẹt",1])
+      +fieldHTML(["errNote","Mô tả chi tiết","textarea","","Mô tả rõ trường hợp bị ghi lỗi (nếu cần)",0])
+      +fieldHTML(["errFine","Phạt tiền (đ)","number",editing?String(Number(editing.fine)||0):"0","0 = Nhắc nhở",1])
+      +(needPrefix?fieldHTML(["errPrefix","Tiền tố mã lỗi","text","","1–4 chữ cái, khai một lần rồi khóa",1]):"")
+      +'</div>';
+    openModal((editing?"Sửa mã lỗi "+editing.code:"Thêm mã lỗi")+" · "+deptName,
+      "Lưu thẳng quy định máy chủ, modal ghi lỗi thấy ngay bản mới.",
+      body,editing?"Lưu thay đổi":"Thêm mã lỗi",function(){
+        var nameEl=$("f_errName"),noteEl=$("f_errNote"),
+            fineEl=$("f_errFine"),prefixEl=$("f_errPrefix");
+        var name=nameEl?nameEl.value.trim():"";
+        if(!name){toast("err","Chưa nhập nội dung lỗi");return;}
+        window.vitotApiFetch("/api/legacy/procedures/error-code",{
+          code:editing?editing.code:"",dept:dept,name:name,
+          note:noteEl?noteEl.value.trim():"",
+          fine:Math.max(0,Number(fineEl&&fineEl.value)||0),
+          prefix:prefixEl?prefixEl.value.trim().toUpperCase():""})
+          .then(function(j){closeModal();cache=null;load(true);
+            toast("ok","Đã lưu mã lỗi "+((j&&j.entry&&j.entry.code)||"")+" vào quy định");})
+          .catch(function(e){toast("err",(e&&e.message)||"Chưa lưu được mã lỗi");});
+      });
+    var n=$("f_errNote");if(n&&editing)n.value=editing.note||"";
+  };
+  window.openErrorCodeDelete=function(code){
+    if(!canEditLocal()){toast("err","Chỉ Admin/HCNS được xóa mã lỗi");return;}
+    var c=findCode(code);if(!c)return;
+    var body='<div class="vt499-delete"><div class="vt499-delete-title">'
+      +esc(c.code+" · "+c.name)+'</div>'
+      +fieldHTML(["errReason","Lý do xóa","textarea","","Bắt buộc nhập lý do, mã không tái sử dụng",1])+'</div>';
+    openModal("Xóa mã lỗi "+c.code,
+      "Mã rời danh sách chọn mới, lịch sử phạt cũ giữ nguyên.",
+      body,"Xóa mã lỗi",function(){
+        var r=$("f_errReason");
+        var reason=r?r.value.trim():"";
+        if(!reason){toast("err","Chưa nhập lý do xóa");return;}
+        window.vitotApiFetch("/api/legacy/procedures/error-code/delete",
+          {code:c.code,reason:reason})
+          .then(function(){closeModal();cache=null;load(true);
+            toast("ok","Đã xóa mã lỗi "+c.code+", giữ vết đối soát");})
+          .catch(function(e){toast("err",(e&&e.message)||"Chưa xóa được mã lỗi");});
+      });
+  };
   /* Nút Tải lại + arg id cho sửa/xóa đi qua handleAct cũ:
      rules-add arg=kind, rules-edit/del arg=id (0140 truyền nguyên arg). */
   if(typeof handleAct==="function"&&!window.__vt499Act){
@@ -179,6 +281,9 @@
       if(kind==="rules-add"){window.openRuleForm(arg);return;}
       if(kind==="rules-edit"){window.openRuleForm(arg);return;}
       if(kind==="rules-del"){window.openRuleDelete(arg);return;}
+      if(kind==="error-code-add"){window.openErrorCodeForm("");return;}
+      if(kind==="error-code-edit"){window.openErrorCodeForm(arg);return;}
+      if(kind==="error-code-del"){window.openErrorCodeDelete(arg);return;}
       return origAct(kind,arg,label,el);
     };
     window.handleAct=handleAct;

@@ -6749,9 +6749,16 @@ async function saveErrorCatalog(list) {
 function errorCatalog() {
   const stored = storedCatalogRaw();
   const list = Array.isArray(stored) && stored.length ? stored : ERROR_CATALOG;
-  const out = list.map(normalizeCatalogEntry).filter(c => c.code);
+  /* June 22:53 01/01/2027: mã đã xóa trong Quy định ẩn khỏi
+     lựa chọn mới và không bị seed EXTRA nạp lại; tombstone giữ
+     vết + chống tái sử dụng mã. */
+  const tomb = new Set((getSettingJson('error_catalog_tombstones', []) || [])
+    .map(t => String(t && t.code || '')));
+  const out = list.map(normalizeCatalogEntry)
+    .filter(c => c.code && !tomb.has(c.code));
   const have = new Set(out.map(c => c.code));
-  for (const x of ERROR_CATALOG_EXTRA) if (!have.has(x.code)) out.push(normalizeCatalogEntry(x));
+  for (const x of ERROR_CATALOG_EXTRA)
+    if (!have.has(x.code) && !tomb.has(x.code)) out.push(normalizeCatalogEntry(x));
   return out;
 }
 /* NẠP DỮ LIỆU THẬT vào danh mục đã lưu (v1.291126.33, chạy 1 lần — cờ
@@ -26348,7 +26355,13 @@ async function adminRevFlows(tk) {
          nào để trả; dashboard cũng không đọc 2 file đó nữa. */
       saleError: attIsManager(user) ? state.saleError : '',
       catalog: errorCatalog(),
-      errors: (attIsManager(user)||isDirector(user)||user.dept==='hcns') ? saleErrorsAll() : saleErrorsAll().map(e => ({ ...e, reason: staffSafeText(e.reason) })), schedule: saleScheduleList().filter(r => !r.deletedAt && saleDeptStaffList().some(x => x.name === r.name) && (!r.dept || r.dept === 'sale')),
+      errors: (() => { const names = new Map([...errorCatalog(),
+        ...(getSettingJson('error_catalog_tombstones', []) || [])]
+        .map(c => [String(c.code || ''), String(c.name || '')]));
+      const enrich = e => ({ ...e, errorName: e.errorName || names.get(String(e.code || '')) || '' });
+      return (attIsManager(user)||isDirector(user)||user.dept==='hcns')
+        ? saleErrorsAll().map(enrich)
+        : saleErrorsAll().map(e => ({ ...enrich(e), reason: staffSafeText(e.reason) })); })(), schedule: saleScheduleList().filter(r => !r.deletedAt && saleDeptStaffList().some(x => x.name === r.name) && (!r.dept || r.dept === 'sale')),
       /* .89: hình thức từng ngày (bản đang hiệu lực mới nhất mỗi
          người/ngày) để lịch hiện rõ Online/Tại công ty trên ô ngày. */
       modes: (() => { const mm = new Map(); const saleNames = new Set(saleDeptStaffList().map(x => x.name)); for (const r of attModes()) { if (!saleNames.has(r.name)) continue; if (!attModeActive(r) || (r.status !== 'approved' && r.status !== 'pending')) continue; const k = r.name + '|' + r.date; const cur = mm.get(k); if (!cur || r.status === 'approved') mm.set(k, { name: r.name, date: r.date, mode: r.mode, prevMode: r.prevMode || '', status: r.status }); } return [...mm.values()]; })(),
@@ -26838,13 +26851,19 @@ async function adminRevFlows(tk) {
     return [...DEFAULT_PROCEDURES.filter(x => !storedIds.has(x.id)), ...stored];
   };
   if (p === '/api/procedures' && method === 'GET') {
-    return quantriHandlers.quantriApiProceduresGetHandler({ DEPTS, deptByKey, isAdmin, isDirector, procedureList, send }, { req, res, url, user, method, path: p });
+    return quantriHandlers.quantriApiProceduresGetHandler({ DEPTS, deptByKey, errorCatalog, getSettingJson, isAdmin, isDirector, procedureList, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/procedures' && method === 'POST') {
     return quantriHandlers.quantriApiProceduresPostHandler({ DEPTS, attNotify, audit, deptByKey, isAdmin, procedureList, readBody, send, setSettingJson, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/procedures/delete' && method === 'POST') {
     return quantriHandlers.quantriApiProceduresDeletePostHandler({ attNotify, audit, deptByKey, isAdmin, procedureList, readBody, send, setSettingJson, state }, { req, res, url, user, method, path: p });
+  }
+  if (p === '/api/procedures/error-code' && method === 'POST') {
+    return quantriHandlers.quantriApiProceduresErrorCodePostHandler({ DEPTS, attNotify, audit, deptByKey, errorCatalog, getSettingJson, isAdmin, normalizeCatalogEntry, readBody, saveErrorCatalog, send, setSettingJson, state }, { req, res, url, user, method, path: p });
+  }
+  if (p === '/api/procedures/error-code/delete' && method === 'POST') {
+    return quantriHandlers.quantriApiProceduresErrorCodeDeletePostHandler({ attNotify, audit, errorCatalog, getSettingJson, isAdmin, readBody, saveErrorCatalog, send, setSettingJson, state }, { req, res, url, user, method, path: p });
   }
   /* Lỗi nhân viên gặp (client làm sạch câu chữ) dồn về Admin: thông báo
      hệ thống kèm tên tài khoản + nhật ký. Không chặn thao tác chính. */

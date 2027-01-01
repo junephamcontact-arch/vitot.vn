@@ -394,3 +394,36 @@ if(!weigh404b.includes('Kho đã chụp ảnh')){console.error('0404 chưa toast
 
 if(errors){console.error('check-source: '+errors+' lỗi');process.exit(1);}
 console.log('check-source đạt:',files.length,'file, registry 13 bộ phận, kết nối thật trong Cài đặt demo');
+
+// v6.010127.75: June duyệt dựng hết 22:56 01/01/2027.
+const weigh451b=fs.readFileSync(path.join(root,'src/app/data/0451-phong-kho-can-ton-lich-su.js'),'utf8');
+if(weigh451b.includes('acts.push(actBtn(["Xem ảnh cân"')){console.error('Phiếu cân còn nút Xem ảnh cân thừa');errors++;}
+for(const needle of ['l.st!=="cho-xac-nhan"','bỏ thanh trạng thái thô']){
+  if(!weigh451b.includes(needle)){console.error('Thẻ cân còn thông tin thừa',needle);errors++;}
+}
+const att351b=fs.readFileSync(path.join(root,'src/common/cay-luong-kin/0351-man-gom-chuc-nang-theo-cay.js'),'utf8');
+if(!att351b.includes('vt-att-hist-filter vt-df-hidden')){console.error('Panel chấm công còn chip kỳ hiện');errors++;}
+const cal484=fs.readFileSync(path.join(root,'src/app/data/0484-chuan-loc-lich-toan-app.js'),'utf8');
+for(const needle of ['#vtAttHistPanel','data-att-history-period']){
+  if(!cal484.includes(needle)){console.error('Lịch chấm công chưa lên thanh cố định',needle);errors++;}
+}
+const proc499b=fs.readFileSync(path.join(root,'src/app/data/0499-ot-hcns-quy-trinh-quy-dinh.js'),'utf8');
+for(const needle of ['STT</th><th>Mã lỗi</th><th>Nội dung lỗi</th><th>Phạt tiền','error-code-add','openErrorCodeForm','openErrorCodeDelete','Mã tự tạo']){
+  if(!proc499b.includes(needle)){console.error('Bảng mã lỗi quy định thiếu',needle);errors++;}
+}
+const penalty470=fs.readFileSync(path.join(root,'src/app/data/0470-danh-sach-bi-phat.js'),'utf8');
+for(const needle of ['setServerCatalog','vt500-penalty-form','ensureCatalog','errorName']){
+  if(!penalty470.includes(needle)){console.error('Modal phạt catalog máy chủ thiếu',needle);errors++;}
+}
+if(penalty470.includes('fine:info[3]||0')){console.error('Modal phạt còn gửi fine đè');errors++;}
+const quantri75=fs.readFileSync(path.join(root,'backend/modules/quantri/handlers.js'),'utf8');
+for(const needle of ['ERROR_PREFIXES','error_catalog_tombstones','withErrorCatalogLock','quantriApiProceduresErrorCodePostHandler','không tái sử dụng']){
+  if(!quantri75.includes(needle)){console.error('Backend mã lỗi quy định thiếu',needle);errors++;}
+}
+for(const needle of ['không nhận','cat.dept!==target.boPhan','errorName: cat.name']){
+  if(!saleHandlers.includes(needle)){console.error('Backend ghi lỗi một nguồn thiếu',needle);errors++;}
+}
+const css117=fs.readFileSync(path.join(root,'src/styles/layout/0117-ma-loi-quy-dinh-modal-phat.css'),'utf8');
+for(const needle of ['.vt500-table','.vt500-penalty-form','grid-template-columns:1fr 1fr','@media(max-width:640px)']){
+  if(!css117.includes(needle)){console.error('CSS 0117 thiếu',needle);errors++;}
+}

@@ -9,6 +9,53 @@
   if(window.__vtPenaltyList281226)return;
   window.__vtPenaltyList281226=true;
   var records=null,loading=false,loadedAt=0,loadErr="";
+  /* June 22:53 01/01/2027: catalog máy chủ là nguồn chuẩn,
+     bỏ catalog cứng giao diện. ERR_DEPTS/ERROR_CATALOGS được
+     nạp lại từ procedures/errors để mọi màn cùng một nguồn. */
+  var DEPT_LABELS={sale:"Sale",kho:"Kho",vandon:"Vận đơn",ship:"Ship",
+    thungan:"Thu ngân",ketoan:"Kế toán",hcns:"HCNS",quantri:"Quản trị & Tối ưu",
+    "ketoan-th":"Kế toán tổng hợp","ketoan-nb":"Kế toán nội bộ",
+    mkt:"MKT Ads",shopee:"Shopee"};
+  function normDeptKey(k){
+    return {"ketoanth":"ketoan-th","ketoannb":"ketoan-nb",
+      "giao-hang":"ship"}[k]||k;
+  }
+  function setServerCatalog(catalog,staff){
+    if(!Array.isArray(catalog))return;
+    window.vitotErrorCatalog=catalog;
+    if(Array.isArray(staff)&&staff.length)window.vitotErrorStaff=staff;
+    try{
+      ERR_DEPTS=Object.keys(DEPT_LABELS).map(function(k){
+        return [k,DEPT_LABELS[k]];});
+      ERROR_CATALOGS={};
+      ERR_DEPTS.forEach(function(d){ERROR_CATALOGS[d[0]]=[];});
+      catalog.forEach(function(c){
+        var k=normDeptKey(c.deptKey||"");
+        if(!ERROR_CATALOGS[k])return;
+        ERROR_CATALOGS[k].push([c.code,c.name,c.group||"",
+          Number(c.fine)||0,c.note||""]);
+      });
+    }catch(e){}
+  }
+  if(typeof errPeopleOf==="function"&&!window.__vtErrPeople500){
+    window.__vtErrPeople500=true;
+    var origErrPeopleOf=errPeopleOf;
+    errPeopleOf=function(key){
+      var staff=window.vitotErrorStaff||[];
+      var names=staff.filter(function(x){
+        return normDeptKey(x.dept)===key;})
+        .map(function(x){return x.name;});
+      return names.length?names:origErrPeopleOf(key);
+    };
+    window.errPeopleOf=errPeopleOf;
+  }
+  function ensureCatalog(cb){
+    if(window.vitotErrorCatalog&&window.vitotErrorCatalog.length){cb();return;}
+    if(!window.vitotApiFetch){cb();return;}
+    window.vitotApiFetch("/api/legacy/procedures").then(function(j){
+      setServerCatalog(j&&j.catalog,j&&j.staff);cb();
+    }).catch(function(){cb();});
+  }
   var monthFilter="",query="",cache={};
   function todayIso(){
     try{return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",
@@ -20,9 +67,9 @@
   function deptKeyOf(r){
     var d=String(r.dept||"");
     if(d==="Giao hàng"||d==="Ship")return "ship";
-    var k=errDeptKeyFromLabel(d);
-    if(ERR_DEPTS.some(function(x){return x[0]===k&&x[1]===d;}))return k;
-    return errDeptOfCode(r.code)||k||"sale";
+    var byLabel=Object.keys(DEPT_LABELS).filter(function(k){
+      return DEPT_LABELS[k]===d;})[0];
+    return byLabel||errDeptOfCode(r.code)||"sale";
   }
   function dmy(iso){
     var m=String(iso||"").match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -32,7 +79,7 @@
     return (Array.isArray(list)?list:[]).map(function(r){
       return {id:String(r.id||""),name:r.name||"",dept:r.dept||"",
         deptKey:deptKeyOf(r),code:r.code||"",date:String(r.date||"").slice(0,10),
-        reason:r.reason||"",checker:r.checker||"",fine:Number(r.fine)||0,
+        reason:r.reason||"",checker:r.checker||"",fine:Number(r.fine)||0,errorName:r.errorName||"",
         paid:!!r.paid,at:r.at||""};
     }).sort(function(a,b){
       return (b.date+"|"+b.at).localeCompare(a.date+"|"+a.at);
@@ -43,7 +90,7 @@
     (state.salePeople||[]).forEach(function(p){p.errors=[];});
     state.khoErrors={};state.vandonErrors={};state.shipErrors={};
     records.forEach(function(r){
-      var e={id:r.id,code:r.code,fine:r.fine,paid:r.paid,
+      var e={id:r.id,code:r.code,name:r.errorName||"",fine:r.fine,paid:r.paid,
         by:r.checker||"—",time:dmy(r.date),date:r.date,note:r.reason};
       if(r.deptKey==="sale"){
         var p=(state.salePeople||[]).filter(function(x){
@@ -72,7 +119,7 @@
     if(!force&&hit&&Date.now()-hit.at<300000){records=hit.rows;loadedAt=hit.at;syncLocal();return;}
     loading=true;
     window.vitotApiFetch("/api/legacy/sale?part=errors&month="+encodeURIComponent(monthFilter)).then(function(j){
-      loading=false;setRecords(j&&j.errors);
+      loading=false;setServerCatalog(j&&j.catalog,null);setRecords(j&&j.errors);
       if(typeof renderScreen==="function")renderScreen({preserve:true});
     }).catch(function(e){
       loading=false;loadErr=(e&&e.message)||"Chưa tải được danh sách bị phạt";
@@ -136,7 +183,7 @@
             (r.checker?r.checker+" ghi":"")+(r.reason?" · "+r.reason:""))
           +dtCell("Bộ phận",pill(errDeptLabel(r.deptKey),tone[r.deptKey]||"grey"),"dt-center")
           +dtCell("Mã lỗi",'<span class="dt-code">'+esc(r.code)+'</span> '
-            +esc(info[1]||""),"dt-left")
+             +esc(r.errorName||info[1]||""),"dt-left")
           +dtCell("Ngày",esc(dmy(r.date)),"dt-center")
           +dtCell("Mức phạt",r.fine?esc(fmtMoney(r.fine)):"Nhắc nhở","dt-rev")
           +dtCell("Trạng thái",pill(r.fine?(r.paid?"Đã nộp phạt":"Chưa nộp phạt")
@@ -203,7 +250,7 @@
     var code=rec?rec.code:(presetCode&&codes.indexOf(presetCode)>=0
       ?presetCode:codes[0]);
     var info=errInfo(code);
-    return '<div class="form-grid">'
+    return '<div class="form-grid vt500-penalty-form">'
       +'<label>Bộ phận<select data-pf="dept">'
       +ERR_DEPTS.map(function(d){
           return '<option value="'+d[0]+'"'+(d[0]===deptKey?" selected":"")
@@ -211,7 +258,7 @@
       +'</select></label>'
       +'<label>Nhân viên<select data-pf="who">'
       +options(people,rec?rec.name:people[0])+'</select></label>'
-      +'<label>Mã lỗi<select data-pf="code">'
+      +'<label class="vt500-wide">Mã lỗi<select data-pf="code">'
       +errCatalogOf(deptKey).map(function(e){
           return '<option value="'+e[0]+'"'+(e[0]===code?" selected":"")+'>'
             +esc(e[0]+" · "+e[1]+" · "+(e[3]?"phạt "+fmtMoney(e[3]):"nhắc nhở"))
@@ -223,10 +270,12 @@
       +'<option value="0"'+(!rec||!rec.paid?" selected":"")+'>Chưa nộp phạt</option>'
       +'<option value="1"'+(rec&&rec.paid?" selected":"")+'>Đã nộp phạt</option>'
       +'</select></label>'
-      +'<label>Mô tả lỗi<textarea data-pf="note" rows="3">'
+      +'<label class="vt500-wide">Mô tả lỗi<textarea data-pf="note" rows="3">'
       +esc(rec?rec.reason:"")+'</textarea></label>'
-      +'<p data-pf-fine>Mức phạt: <b>'
-      +(info[3]?esc(fmtMoney(info[3])):"Nhắc nhở")+'</b></p></div>';
+      +'<div class="vt500-summary" data-pf-fine><b>'
+      +esc(code?code+" · "+(info[1]||""):"Chưa có mã lỗi bộ phận này")
+      +'</b><span>'+(code?(info[3]?"Phạt tiền "+esc(fmtMoney(info[3])):"Nhắc nhở")
+        :"Admin/HCNS bổ sung trong Quy trình & Quy định")+'</span></div></div>';
   }
   function refreshForm(modal){
     var dept=modal.querySelector('[data-pf="dept"]').value;
@@ -238,10 +287,12 @@
         +esc(e[0]+" · "+e[1]+" · "+(e[3]?"phạt "+fmtMoney(e[3]):"nhắc nhở"))
         +'</option>';}).join("");
     var info=errInfo(code.value);
-    modal.querySelector("[data-pf-fine]").innerHTML="Mức phạt: <b>"
-      +(info[3]?esc(fmtMoney(info[3])):"Nhắc nhở")+"</b>";
+    modal.querySelector("[data-pf-fine]").innerHTML=code.value
+      ?"<b>"+esc(code.value+" · "+(info[1]||""))+"</b><span>"
+        +(info[3]?"Phạt tiền "+esc(fmtMoney(info[3])):"Nhắc nhở")+"</span>"
+      :"<b>Chưa có mã lỗi bộ phận này</b><span>Admin/HCNS bổ sung trong Quy trình & Quy định</span>";
   }
-  function openForm(rec,presetCode){
+  function openFormNow(rec,presetCode){
     var deptKey=rec?rec.deptKey:(presetCode?errDeptOfCode(presetCode)||"sale"
       :(typeof errDeptFilter!=="undefined"&&errDeptFilter!=="all"
         ?errDeptFilter:"sale"));
@@ -253,9 +304,10 @@
         var get=function(k){return modal.querySelector('[data-pf="'+k+'"]').value;};
         var code=get("code"),info=errInfo(code);
         var payload={name:get("who"),code:code,date:get("date"),
-          reason:get("note"),fine:info[3]||0,paid:get("paid")==="1"};
-        if(!payload.name||!payload.date){
-          toast("err","Chưa chọn nhân viên hoặc ngày");return;
+          reason:get("note"),paid:get("paid")==="1"};
+        if(!payload.name||!payload.date||!code){
+          toast("err",!code?"Bộ phận này chưa có mã lỗi trong quy định"
+            :"Chưa chọn nhân viên hoặc ngày");return;
         }
         var req=rec
           ?window.vitotApiFetch("/api/legacy/sale/error-edit",
@@ -284,10 +336,14 @@
       modal.querySelector('[data-pf="code"]').addEventListener("change",
         function(){
           var info=errInfo(this.value);
-          modal.querySelector("[data-pf-fine]").innerHTML="Mức phạt: <b>"
-            +(info[3]?esc(fmtMoney(info[3])):"Nhắc nhở")+"</b>";
+          modal.querySelector("[data-pf-fine]").innerHTML="<b>"
+            +esc(this.value+" · "+(info[1]||""))+"</b><span>"
+            +(info[3]?"Phạt tiền "+esc(fmtMoney(info[3])):"Nhắc nhở")+"</span>";
         });
     }
+  }
+  function openForm(rec,presetCode){
+    ensureCatalog(function(){openFormNow(rec,presetCode);});
   }
   function findRec(id){
     return (records||[]).filter(function(r){return r.id===String(id);})[0];
@@ -339,7 +395,7 @@
         if(hit&&Date.now()-hit.at<300000){records=hit.rows;renderScreen({preserve:true});return;}
         loading=true;
         window.vitotApiFetch("/api/legacy/sale?part=errors&month=all").then(function(j){
-          loading=false;monthFilter="";setRecords(j&&j.errors);monthFilter="";
+          loading=false;monthFilter="";setServerCatalog(j&&j.catalog,null);setRecords(j&&j.errors);monthFilter="";
           cache.all={at:Date.now(),rows:records};renderScreen({preserve:true});});
         return;}
       load(false);renderScreen({preserve:true});

@@ -287,7 +287,7 @@ async function quantriApiMessagesReadPostHandler(deps, ctx) {
 
 async function quantriApiProceduresGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { DEPTS, deptByKey, isAdmin, isDirector, procedureList, send } = deps;
+  const { DEPTS, deptByKey, errorCatalog, getSettingJson, isAdmin, isDirector, procedureList, send, state } = deps;
     const canEdit = isAdmin(user) || user.dept === 'hcns';
 
     const list = procedureList();
@@ -295,7 +295,28 @@ async function quantriApiProceduresGetHandler(deps, ctx) {
     const items = list.filter(x => x && !x.deleted && (seeAll || x.dept === user.dept || x.dept === 'all'))
       .map(x => ({ id: x.id, dept: x.dept, deptLabel: x.dept === 'all' ? 'Tất cả bộ phận' : deptByKey(x.dept).boPhan, kind: x.kind, title: x.title, body: x.body, order: Number(x.order) || 0, createdBy: x.createdBy || '', createdAt: x.createdAt || '', updatedBy: x.updatedBy || '', updatedAt: x.updatedAt || '' }))
       .sort((a, b) => (a.order - b.order) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
-    return send(res, 200, { ok: true, items, canEdit, depts: [...DEPTS.filter(d => d.key !== 'admin').map(d => ({ key: d.key, label: d.boPhan })), { key: 'all', label: 'Tất cả bộ phận' }] }, { etag: true });
+    /* June 22:53 01/01/2027: bảng mã lỗi trong Quy định lấy
+       thẳng catalog máy chủ (một nguồn với ghi phạt). Nhân viên
+       chỉ thấy bộ phận mình; Admin/HCNS/Giám đốc thấy tất cả.
+       Staff (tên+bộ phận) chỉ trả cho người quản lí phạt để
+       modal ghi lỗi chọn đúng người theo bộ phận. */
+    const deptKeyOfLabel = label => {
+      const d = DEPTS.find(x => x.boPhan === label);
+      return d ? d.key : '';
+    };
+    const allCatalog = typeof errorCatalog === 'function' ? errorCatalog() : [];
+    const catalog = allCatalog
+      .filter(c => seeAll || deptKeyOfLabel(c.dept) === user.dept || c.dept === 'Tất cả')
+      .map(c => ({ code: c.code, name: c.name, group: c.group || '', note: c.note || '',
+        fine: Number(c.fine) || 0, level: c.level || (Number(c.fine) ? 'Phạt tiền' : 'Nhắc nhở'),
+        dept: c.dept, deptKey: ({ ketoanth: 'ketoan-th', ketoannb: 'ketoan-nb' })[deptKeyOfLabel(c.dept)] || deptKeyOfLabel(c.dept) }));
+    const prefixes = (typeof getSettingJson === 'function'
+      && getSettingJson('error_catalog_prefixes', {})) || {};
+    const staff = seeAll ? ((state && state.staff) || [])
+      .filter(x => x.active && x.dept !== 'admin')
+      .map(x => ({ name: x.name, dept: x.dept, deptLabel: x.boPhan })) : [];
+    return send(res, 200, { ok: true, items, canEdit, catalog, prefixes, staff,
+      depts: [...DEPTS.filter(d => d.key !== 'admin').map(d => ({ key: d.key, label: d.boPhan })), { key: 'all', label: 'Tất cả bộ phận' }] });
   }
 
 async function quantriApiProceduresPostHandler(deps, ctx) {
@@ -348,6 +369,123 @@ async function quantriApiProceduresDeletePostHandler(deps, ctx) {
     if (names.length && attNotify) await attNotify(names, user.name, `Quy trình & Quy định vừa gỡ mục: ${list[i].title}. Lý do: ${reason}`).catch(() => {});
     return send(res, 200, { ok: true });
   }
+
+/* ===== Mã lỗi trong Quy định (June 22:53 01/01/2027) =====
+   Catalog máy chủ là nguồn chuẩn duy nhất. Admin/HCNS thêm mã:
+   máy chủ tự cấp mã kế tiếp theo tiền tố bộ phận, không nhập tay,
+   không tái sử dụng mã đã xóa (tombstone giữ vết). Sửa nội dung/
+   mức phạt không đổi mã/bộ phận. Xóa = ẩn khỏi lựa chọn mới. */
+const ERROR_PREFIXES = { sale: 'L', kho: 'K', vandon: 'VD', ship: 'SH',
+  thungan: 'TN', ketoan: 'KT', hcns: 'HC', quantri: 'QT',
+  ketoanth: 'KTH', ketoannb: 'KNB', mkt: 'MKT', shopee: 'SP' };
+let errorCatalogChain = Promise.resolve();
+function withErrorCatalogLock(fn) {
+  const run = errorCatalogChain.then(fn, fn);
+  errorCatalogChain = run.then(() => {}, () => {});
+  return run;
+}
+async function quantriApiProceduresErrorCodePostHandler(deps, ctx) {
+  const { req, res, user } = ctx;
+  const { DEPTS, attNotify, audit, deptByKey, errorCatalog, getSettingJson,
+    isAdmin, normalizeCatalogEntry, readBody, saveErrorCatalog, send,
+    setSettingJson, state } = deps;
+  if (!isAdmin(user) && user.dept !== 'hcns')
+    return send(res, 403, { error: 'Chỉ Admin/HCNS được sửa mã lỗi trong Quy định.' });
+  const b = await readBody(req);
+  return withErrorCatalogLock(async () => {
+    const deptRaw = String(b.dept || '').trim();
+    const dept = ({ 'ketoan-th': 'ketoanth', 'ketoan-nb': 'ketoannb' })[deptRaw] || deptRaw;
+    const deptDef = DEPTS.find(d => d.key === dept && d.key !== 'admin');
+    if (!deptDef) return send(res, 400, { error: 'Bộ phận không hợp lệ.' });
+    const name = String(b.name || '').trim().slice(0, 300);
+    const note = String(b.note || '').trim().slice(0, 2000);
+    const fine = Math.max(0, Math.round(Number(b.fine) || 0));
+    if (!name) return send(res, 400, { error: 'Chưa nhập nội dung lỗi.' });
+    const catalog = errorCatalog().map(c => ({ ...c }));
+    const tombstones = getSettingJson('error_catalog_tombstones', []) || [];
+    const prefixes = { ...(getSettingJson('error_catalog_prefixes', {}) || {}) };
+    let entry;
+    if (b.code) {
+      const i = catalog.findIndex(c => c.code === String(b.code).trim());
+      if (i < 0) return send(res, 404, { error: 'Không tìm thấy mã lỗi này.' });
+      if (catalog[i].dept !== deptDef.boPhan)
+        return send(res, 400, { error: 'Không đổi bộ phận của mã lỗi đã cấp.' });
+      entry = normalizeCatalogEntry({ ...catalog[i], name, note, fine,
+        level: fine ? 'Phạt tiền' : 'Nhắc nhở' });
+      catalog[i] = entry;
+      audit(req, user, 'Sửa mã lỗi quy định',
+        `${entry.code} · ${deptDef.boPhan} · ${name} · ${fine ? fine.toLocaleString('vi-VN') + 'đ' : 'Nhắc nhở'}`);
+    } else {
+      let prefix = ERROR_PREFIXES[dept] || prefixes[dept] || '';
+      if (!prefix) {
+        prefix = String(b.prefix || '').trim().toUpperCase();
+        if (!/^[A-Z]{1,4}$/.test(prefix))
+          return send(res, 400, { error: 'Bộ phận mới cần khai tiền tố mã lỗi 1–4 chữ cái.' });
+        const used = new Set([...Object.values(ERROR_PREFIXES),
+          ...Object.values(prefixes)]);
+        if (used.has(prefix))
+          return send(res, 409, { error: 'Tiền tố này đã dùng cho bộ phận khác.' });
+        prefixes[dept] = prefix;
+        await setSettingJson('error_catalog_prefixes', prefixes);
+      }
+      const taken = new Set([...catalog.map(c => c.code),
+        ...tombstones.map(t => String(t && t.code || ''))]);
+      let max = 0;
+      const re = new RegExp('^' + prefix + '(\\d+)$');
+      taken.forEach(code => {
+        const m = String(code).match(re);
+        if (m) max = Math.max(max, Number(m[1]) || 0);
+      });
+      let n = max + 1, code = prefix + String(n).padStart(2, '0');
+      while (taken.has(code)) { n++; code = prefix + String(n).padStart(2, '0'); }
+      entry = normalizeCatalogEntry({ code, name, group: 'Lỗi ' + deptDef.boPhan,
+        note, fine, level: fine ? 'Phạt tiền' : 'Nhắc nhở', dept: deptDef.boPhan });
+      catalog.push(entry);
+      audit(req, user, 'Thêm mã lỗi quy định',
+        `${entry.code} · ${deptDef.boPhan} · ${name} · ${fine ? fine.toLocaleString('vi-VN') + 'đ' : 'Nhắc nhở'}`);
+    }
+    await saveErrorCatalog(catalog);
+    const names = ((state && state.staff) || [])
+      .filter(x => x.active && x.name !== user.name && x.dept === dept)
+      .map(x => x.name);
+    if (names.length && attNotify)
+      await attNotify(names, user.name,
+        `Quy định mã lỗi vừa cập nhật: ${entry.code} · ${entry.name} (${deptDef.boPhan}). Mở Quy trình & Quy định để xem bản mới.`).catch(() => {});
+    return send(res, 200, { ok: true, entry: { ...entry, deptKey: deptRaw } });
+  });
+}
+async function quantriApiProceduresErrorCodeDeletePostHandler(deps, ctx) {
+  const { req, res, user } = ctx;
+  const { attNotify, audit, errorCatalog, getSettingJson, isAdmin,
+    readBody, saveErrorCatalog, send, setSettingJson, state } = deps;
+  if (!isAdmin(user) && user.dept !== 'hcns')
+    return send(res, 403, { error: 'Chỉ Admin/HCNS được xóa mã lỗi trong Quy định.' });
+  const b = await readBody(req);
+  const reason = String(b.reason || '').trim();
+  if (!reason) return send(res, 400, { error: 'Chưa nhập lý do xóa mã lỗi.' });
+  return withErrorCatalogLock(async () => {
+    const catalog = errorCatalog().map(c => ({ ...c }));
+    const i = catalog.findIndex(c => c.code === String(b.code || '').trim());
+    if (i < 0) return send(res, 404, { error: 'Không tìm thấy mã lỗi này.' });
+    const entry = catalog[i];
+    const tombstones = getSettingJson('error_catalog_tombstones', []) || [];
+    tombstones.push({ ...entry, deletedBy: user.name,
+      deletedAt: new Date().toISOString(), deleteReason: reason });
+    await setSettingJson('error_catalog_tombstones', tombstones);
+    catalog.splice(i, 1);
+    await saveErrorCatalog(catalog);
+    audit(req, user, 'Xóa mã lỗi quy định',
+      `${entry.code} · ${entry.dept} · ${entry.name} · Lý do: ${reason}`);
+    const names = ((state && state.staff) || [])
+      .filter(x => x.active && x.name !== user.name
+        && x.boPhan === entry.dept).map(x => x.name);
+    if (names.length && attNotify)
+      await attNotify(names, user.name,
+        `Quy định mã lỗi vừa gỡ mã ${entry.code} · ${entry.name}. Lý do: ${reason}`).catch(() => {});
+    return send(res, 200, { ok: true, deletedCode: entry.code });
+  });
+}
+
 
 async function quantriApiAuditGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
@@ -2017,4 +2155,4 @@ async function handleAdminActivity(deps, req, res, url) {
     rows
   });
 }
-module.exports = { LEGACY_ENDPOINTS, clientErrorHandler, quantriApiRemindersGetHandler, quantriApiRemindersPostHandler, quantriApiRemindersIdActionPostHandler, quantriApiPushConfigGetHandler, quantriApiPushSubscribePostHandler, quantriApiPushUnsubscribePostHandler, quantriApiPushTestPostHandler, quantriApiMessagesGetHandler, quantriApiMessagesPostHandler, quantriApiMessagesReadAllPostHandler, quantriApiMessagesReadPostHandler, quantriApiProceduresGetHandler, quantriApiProceduresPostHandler, quantriApiProceduresDeletePostHandler, quantriApiAuditGetHandler , handleWorkflow , handleActions , handleRuntimePolicy , handleAdminActivity };
+module.exports = { LEGACY_ENDPOINTS, clientErrorHandler, quantriApiRemindersGetHandler, quantriApiRemindersPostHandler, quantriApiRemindersIdActionPostHandler, quantriApiPushConfigGetHandler, quantriApiPushSubscribePostHandler, quantriApiPushUnsubscribePostHandler, quantriApiPushTestPostHandler, quantriApiMessagesGetHandler, quantriApiMessagesPostHandler, quantriApiMessagesReadAllPostHandler, quantriApiMessagesReadPostHandler, quantriApiProceduresGetHandler, quantriApiProceduresPostHandler, quantriApiProceduresDeletePostHandler, quantriApiProceduresErrorCodePostHandler, quantriApiProceduresErrorCodeDeletePostHandler, quantriApiAuditGetHandler , handleWorkflow , handleActions , handleRuntimePolicy , handleAdminActivity };

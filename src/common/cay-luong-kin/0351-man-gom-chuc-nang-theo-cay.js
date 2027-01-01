@@ -1087,7 +1087,10 @@ attHistoryPanel=function(){
       return '<button type="button" class="fchip'+(x[0]===active?" on":"")
         +'" data-att-history-period="'+x[0]+'" aria-pressed="'+(x[0]===active)+'">'+x[1]+"</button>";
     }).join("");
-  var head='<span class="vt-att-hist-filter">'+chips
+  /* June 22:32 01/01/2027: chip kỳ/ô ngày gốc chỉ là nguồn
+     cho lịch chuẩn 0484 dời lên góc phải thanh cố định;
+     panel không hiện bộ lọc thứ hai. */
+  var head='<span class="vt-att-hist-filter vt-df-hidden" aria-hidden="true">'+chips
     +'<input type="date" id="vtAttFrom" value="'+from+'" aria-label="Từ ngày">'
     +'<input type="date" id="vtAttTo" value="'+to+'" aria-label="Đến ngày"></span>';
   var note=vtAttHist.loading

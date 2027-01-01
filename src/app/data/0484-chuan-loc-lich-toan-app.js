@@ -206,6 +206,12 @@
   function placeWrap(wrap,anchorEl,hostEl){
     var fixedBar=anchorEl&&anchorEl.closest
       ?anchorEl.closest(".vt-fixed-tabbar"):null;
+    /* Chấm công: lịch sử của tôi nằm trong panel, lịch chuẩn
+       phải lên góc phải thanh cố định của màn (June 22:32). */
+    if(!fixedBar&&anchorEl&&anchorEl.closest
+      &&anchorEl.closest("#vtAttHistPanel"))
+      fixedBar=document.querySelector(
+        ".vt-fixed-tabbar-slot .vt-fixed-tabbar");
     if(fixedBar){
       var slot=fixedBar.querySelector(":scope > .vt-tabbar-right");
       if(!slot){
@@ -284,8 +290,14 @@
   }
   function existingWrap(anchorEl,parent){
     var tabRow=findTabRow(anchorEl);
+    var slot=document.querySelector(".vt-fixed-tabbar-slot");
     return (tabRow&&tabRow.querySelector(".vt-df-wrap"))
       ||(parent&&parent.querySelector(".vt-df-wrap"))
+      ||(anchorEl&&anchorEl.closest
+        &&anchorEl.closest("#vtAttHistPanel")&&slot
+        ?slot.querySelector(
+          '.vt-df-wrap[data-vt-df-attr="data-att-history-period"]')
+        :null)
       ||null;
   }
   function updateExisting(wrap,fields,anchorEl,hostEl){

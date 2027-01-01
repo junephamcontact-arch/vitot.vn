@@ -223,8 +223,8 @@
           +' data-vt451-cancel-buy="'+escHtml(t.id)+"|"+i+'">'
           +ic("x","sm")+'<span class="btn-label">Hủy</span>'
           +'</button>');
-        acts.push(actBtn(["Xem ảnh cân","weigh-photo",t.id+"|"+i+"|"+(l.photo||l.photoUrl||l.photoFileId?"photo":"backup"),
-          "tinted","img"],true));
+        /* June 22:53 01/01/2027: bỏ nút Xem ảnh cân thừa —
+           bấm chính thumbnail ảnh cân để xem. */
         if(l.recall<2) acts.push(actBtn(["Cân lại",
           "weigh-recall",t.id+"|"+i,"gray","refresh"],true));
       }else if(l.st==="cho"){
@@ -289,11 +289,12 @@
             +'</span>':"")
           +(l.kg?'<span class="weigh-tline-kg">'+escHtml(l.kg)
             +' <small>kg</small></span>'
-            :(l.st!=="cho"?pill(st[0],st[1]):""))
+            :(l.st!=="cho"&&l.st!=="cho-xac-nhan"&&l.st!=="da-can"
+              ?pill(st[0],st[1]):""))
           +'</div>'
-          +(done?'<div class="weigh-tline-meta">'
-            +pill(l.st==="da-dat"?"Đã mua":"Kho đã chụp ảnh · chờ Sale xác nhận","green")
-            +(l.kg?" <b>"+escHtml(l.kg)+" kg</b>":"")+'</div>':"")
+          /* June 22:56 01/01/2027: bỏ thanh trạng thái thô
+             cho-xac-nhan/thông tin thừa; đầu thẻ đã ghi Đã cân
+             xong, dưới ảnh có Kho chụp + giờ. */
           +(l.note?'<div class="vt451-note"><b>Ghi chú:</b> '
             +escHtml(l.note)+'</div>':"")
           +(photo?'<div style="margin-top:6px">'

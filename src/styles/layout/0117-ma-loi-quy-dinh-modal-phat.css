@@ -1,0 +1,25 @@
+/* June 22:53 01/01/2027: bảng mã lỗi trong Quy định +
+   modal ghi phạt thẳng cột, một nguồn catalog máy chủ. */
+.vt500-errors{grid-column:1/-1}
+.vt500-tablewrap{overflow-x:auto}
+.vt500-table{width:100%;border-collapse:collapse;font-size:13px}
+.vt500-table th,.vt500-table td{padding:8px 10px;border-bottom:1px solid #e4f0e7;text-align:left;vertical-align:top}
+.vt500-table th{background:#eef6f0;color:#173d20;white-space:nowrap}
+.vt500-table .vt500-stt{width:44px;text-align:center;color:#64766a}
+.vt500-table .vt500-fine{white-space:nowrap;font-weight:700;text-align:right}
+.vt500-note{display:block;margin-top:2px;color:#64766a;font-size:12px;line-height:1.45}
+.vt500-acts{white-space:nowrap;text-align:right}
+.vt500-acts .btn{margin-left:6px}
+.vt500-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#f2f7f2;border:1px solid #dcebe0;border-radius:5px;padding:8px 10px;font-size:13px}
+.vt500-summary span{color:#64766a}
+.vt500-penalty-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:left}
+.vt500-penalty-form label{display:grid;gap:5px;font-size:12px;font-weight:600;color:#334155}
+.vt500-penalty-form select,.vt500-penalty-form input{width:100%;height:30px;border-radius:5px;font-size:13px}
+.vt500-penalty-form textarea{width:100%;border-radius:5px;font-size:13px;line-height:1.5}
+.vt500-penalty-form .vt500-wide,.vt500-penalty-form .vt500-summary{grid-column:1/-1}
+.vt500-form{display:grid;gap:10px;text-align:left}
+@media(max-width:640px){
+ .vt500-penalty-form{grid-template-columns:1fr}
+ .vt500-table th,.vt500-table td{padding:7px 8px}
+ .vt500-acts .btn{margin:0 0 6px 6px}
+}

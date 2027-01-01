@@ -502,15 +502,20 @@ async function saleApiSaleErrorPostHandler(deps, ctx) {
     const target = state.staff.find(x => x.active && x.name === String(b.name || '').trim());
     if (!target) return send(res, 400, { error: 'Chưa chọn nhân viên hợp lệ để ghi lỗi.' });
     const cat = errorCatalog().find(c => c.code === String(b.code || ''));
-    if(!cat)return send(res,400,{error:'Mã lỗi không có trong danh mục.'});
+    if(!cat)return send(res,400,{error:'Mã lỗi không có trong danh mục quy định.'});
+    if(cat.dept!=='Tất cả'&&cat.dept!==target.boPhan)
+      return send(res,400,{error:'Mã lỗi '+cat.code+' thuộc bộ phận '+cat.dept+', không ghi cho nhân viên '+target.boPhan+'.'});
     if(b.date&&!/^\d{4}-\d{2}-\d{2}$/.test(String(b.date)))return send(res,400,{error:'Ngày không hợp lệ.'});
     /* Mức xử lý (.33): mã "Nhắc nhở" → phạt 0 (chỉ nhắc, vẫn thông báo);
        mã "Phạt tiền" → phạt theo Tiền phạt của mã (hoặc số Admin nhập đè). */
     const isReminder = !!cat && cat.level === 'Nhắc nhở';
     const rec = {
       id: 'e' + Date.now(), date: b.date || todayKey(), name: target.name, dept: target.boPhan,
-      code: String(b.code || ''), reason: String(b.reason || ''), checker: user.name,
-      fine: isReminder ? 0 : (b.fine != null && b.fine !== '' ? (Number(b.fine) || 0) : (cat ? (Number(cat.fine) || 0) : 30000)),
+      code: String(b.code || ''), errorName: cat.name || '',
+      reason: String(b.reason || ''), checker: user.name,
+      /* June 22:53: mức phạt lấy thẳng quy định, không nhận
+         số phạt giao diện gửi đè. */
+      fine: isReminder ? 0 : (Number(cat.fine) || 0),
       at: nowText(), paid: false
     };
     /* .38: nối vào danh sách TƯƠI vừa đọc lại từ tab (không nối vào ảnh
@@ -582,15 +587,21 @@ async function saleApiSaleErrorEditPostHandler(deps, ctx) {
       const cat = errorCatalog().find(c => c.code === code);
       if (!cat) return send(res, 400, { error: `Mã lỗi "${code}" không có trong danh mục.` });
       const oldTxt = `${rec.code} · ${(Number(rec.fine) || 0).toLocaleString('vi-VN')}đ · ngày ${rec.date}`;
+      let target=(state&&state.staff||[]).find(x=>x.active&&x.name===rec.name);
       if(b.name!=null&&String(b.name).trim()&&String(b.name).trim()!==rec.name){
-        const target=(state&&state.staff||[]).find(x=>x.active&&x.name===String(b.name).trim());
+        target=(state&&state.staff||[]).find(x=>x.active&&x.name===String(b.name).trim());
         if(!target)return send(res,400,{error:'Chưa chọn nhân viên hợp lệ.'});
         rec.name=target.name; rec.dept=target.boPhan;
       }
+      if(cat.dept!=='Tất cả'&&target&&cat.dept!==target.boPhan)
+        return send(res,400,{error:'Mã lỗi '+cat.code+' thuộc bộ phận '+cat.dept+', không ghi cho nhân viên '+target.boPhan+'.'});
       rec.date = date;
       rec.code = code;
+      rec.errorName = cat.name || '';
       rec.reason = String(b.reason != null ? b.reason : (rec.reason || ''));
-      rec.fine = cat.level === 'Nhắc nhở'&&b.fine==null ? 0 : Math.max(0, Number(b.fine != null ? b.fine : rec.fine) || 0);
+      /* Sửa bản ghi: phạt theo quy định hiện hành của mã,
+         không nhận số giao diện gửi đè. */
+      rec.fine = cat.level === 'Nhắc nhở' ? 0 : (Number(cat.fine) || 0);
       if(b.paid!=null)rec.paid=!!b.paid;
       await saveSaleErrorsAll(all);
       audit(req, user, 'Sale — Sửa ghi lỗi', `${rec.name}: ${oldTxt} → ${rec.code} · ${rec.fine.toLocaleString('vi-VN')}đ · ngày ${rec.date}`);
