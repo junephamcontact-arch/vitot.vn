@@ -1883,7 +1883,9 @@ async function weighUnackedAlert() {
     const rows = (await dbQuery(
       `SELECT DISTINCT r.id, r.code FROM weigh_requests r
          JOIN weigh_lines l ON l.request_id = r.id
-        WHERE r.deleted_ms = 0 AND r.cancelled_ms = 0 AND l.status = 'waiting' ORDER BY r.id`)).rows
+        WHERE r.deleted_ms = 0 AND r.cancelled_ms = 0 AND l.status = 'waiting'
+          AND r.created_ms >= $1 AND r.created_ms < $2 ORDER BY r.id`,
+      [weighDayMs(todayKey()), weighDayMs(todayKey()) + 86400000])).rows
       .map(r => ({ id: Number(r.id), code: String(r.code || '') }));
     if (gen === weighAlertGen) weighAlertCache = { at: Date.now(), rows, gen }; /* v3.17: thay đổi giữa lúc truy vấn thì không đệm số cũ */
     return rows;
@@ -2186,21 +2188,15 @@ async function weighRangeCounts() {
   const t0 = todayKey();
   if (weighCountsCache.data && weighCountsCache.rev === weighRevision && weighCountsCache.day === t0 && Date.now() - weighCountsCache.at < 30000) return weighCountsCache.data;
   await dbEnsureWeighSchema();
-  const t = t0;
-  const todayFrom = weighDayMs(t), yestFrom = weighDayMs(addDaysKey(t, -1));
-  const sevenFrom = weighDayMs(addDaysKey(t, -6)), monthFrom = weighDayMs(t.slice(0, 8) + '01');
+  const todayFrom = weighDayMs(t0);
   const row = (await dbQuery(
-    `SELECT COUNT(*) FILTER (WHERE created_ms >= $1) AS today,
-            COUNT(*) FILTER (WHERE created_ms >= $2 AND created_ms < $1) AS yesterday,
-            COUNT(*) FILTER (WHERE created_ms >= $3) AS d7,
-            COUNT(*) FILTER (WHERE created_ms >= $4) AS month
-       FROM weigh_requests WHERE deleted_ms = 0`,
-    [todayFrom, yestFrom, sevenFrom, monthFrom])).rows[0] || {};
-  const data = {
-    today: Number(row.today) || 0, yesterday: Number(row.yesterday) || 0,
-    d7: Number(row.d7) || 0, month: Number(row.month) || 0
-  };
-  weighCountsCache = { at: Date.now(), rev: weighRevision, day: t, data };
+    `SELECT COUNT(*) AS today FROM weigh_requests
+      WHERE deleted_ms = 0 AND created_ms >= $1 AND created_ms < $2`,
+    [todayFrom, todayFrom + 86400000])).rows[0] || {};
+  /* June 01/01/2027: phiếu cân chỉ hiển thị hôm nay. Giữ khóa cũ
+     bằng 0 để client cũ không vỡ, không đếm/hiện kỳ lịch sử. */
+  const data = { today: Number(row.today) || 0, yesterday: 0, d7: 0, month: 0 };
+  weighCountsCache = { at: Date.now(), rev: weighRevision, day: t0, data };
   return data;
 }
 const WEIGH_REQ_COLS = 'r.id, r.code, r.sale_id, r.sale_name, r.pos_order_id, r.note, r.ack_by, r.ack_at_text, r.ack_ms, r.created_at_text, r.created_ms, r.cancelled_ms, r.cancelled_by, r.cancelled_at_text, r.cancel_reason, r.deleted_ms';
@@ -2231,15 +2227,13 @@ async function weighMapRequests(reqs) {
 }
 async function weighListRows(range) {
   await dbEnsureWeighSchema();
-  /* v6.311226.3: không truyền kỳ = hôm nay + phiếu còn mở (June
-     chốt phục vụ trong ngày, không kéo danh sách 7 ngày). Kỳ lịch
-     sử chỉ nạp khi người dùng chọn Hôm qua/7 ngày/Tháng/Tùy chọn. */
-  const rg = (range && Number.isFinite(range.fromMs) && Number.isFinite(range.toMs))
-    ? range : weighRangeMs(todayKey(), todayKey());
+  /* June 01/01/2027: chỉ hiển thị phiếu cân tạo hôm nay
+     (Asia/Bangkok), bỏ qua mọi kỳ client cũ gửi lên. Phiếu cũ
+     vẫn giữ trong Neon để đối soát, không xóa lịch sử. */
+  const rg = weighRangeMs(todayKey(), todayKey());
   const reqs = (await dbQuery(
     `SELECT ${WEIGH_REQ_COLS} FROM weigh_requests r
-      WHERE r.deleted_ms=0 AND ((r.created_ms >= $1 AND r.created_ms <= $2)
-        OR r.id IN (SELECT request_id FROM weigh_lines WHERE status IN ('waiting','weighed')))
+      WHERE r.deleted_ms=0 AND r.created_ms >= $1 AND r.created_ms <= $2
       ORDER BY r.created_ms DESC, r.id DESC LIMIT 200`, [rg.fromMs, rg.toMs])).rows;
   return weighMapRequests(reqs);
 }
@@ -2255,8 +2249,7 @@ async function weighListRowsByCodes(codes) {
    chỉ nạp phiếu bẩn; vân tay 5 phút lệch (ghi ngoài app/lệch RAM)
    thì nạp lại đúng kỳ đang xem. Loa suy từ gương, không truy vấn. */
 async function weighListShared(range) {
-  const rg = (range && Number.isFinite(range.fromMs) && Number.isFinite(range.toMs))
-    ? range : weighRangeMs(todayKey(), todayKey());
+  const rg = weighRangeMs(todayKey(), todayKey()); /* chỉ hôm nay, kể cả client cũ gửi kỳ khác */
   const key = rg.fromMs + '-' + rg.toMs;
   if (weighMirrorFlights.has(key)) return weighMirrorFlights.get(key);
   const run = (async () => {
@@ -2304,6 +2297,57 @@ async function weighListShared(range) {
   try { return await run; }
   finally { if (weighMirrorFlights.get(key) === run) weighMirrorFlights.delete(key); }
 }
+/* June 01/01/2027: phiếu cân qua ngày tự hủy dòng CHƯA hoàn tất
+   (chờ cân/chờ xác nhận/hết hàng/đặt chờ). Dòng ordered = đã
+   mua/đã xuất giữ nguyên tuyệt đối, không hoàn kho, không đổi mã
+   POS. Không xóa phiếu/dòng/ảnh/lịch sử; chỉ đổi trạng thái kèm
+   lý do/người Hệ thống/thời gian + sự kiện từng phiếu. Chạy trong
+   weighSweep trước danh sách/loa/thống kê, khóa nguyên tử theo
+   trạng thái nên nhiều lượt/máy không hủy trùng. */
+let weighAutoCancelFlight = null, weighAutoCancelDay = '';
+async function weighAutoCancelOverdue() {
+  if (!dbConfigured()) return 0;
+  const day = todayKey();
+  if (weighAutoCancelDay === day) return 0;
+  if (weighAutoCancelFlight) return weighAutoCancelFlight;
+  const run = (async () => {
+    await dbEnsureWeighSchema();
+    const todayFrom = weighDayMs(day);
+    const reason = 'Tự hủy: phiếu cân qua ngày';
+    const rows = (await dbQuery(
+      `UPDATE weigh_lines l
+          SET status='cancelled', cancel_reason=$2, cancelled_by='Hệ thống',
+              cancelled_at_text=$3, hold_until_ms=0, remind_sent=false
+         FROM weigh_requests r
+        WHERE r.id = l.request_id AND r.deleted_ms = 0 AND r.cancelled_ms = 0
+          AND l.status IN ('waiting','weighed','out','backordered')
+          AND ((r.created_ms > 0 AND r.created_ms < $1)
+            OR (r.created_ms = 0 AND r.code ~ '^CAN-[0-9]{6}-'
+                AND r.code NOT LIKE $4))
+        RETURNING l.id, l.request_id, r.code, r.sale_name, l.product_name`,
+      [todayFrom, reason, nowText(),
+       'CAN-' + day.slice(8, 10) + day.slice(5, 7) + day.slice(2, 4) + '-%'])).rows;
+    if (rows.length) {
+      const byCode = new Map();
+      for (const r of rows) {
+        if (!byCode.has(r.code)) byCode.set(r.code, []);
+        byCode.get(r.code).push(r);
+      }
+      for (const [code, lines] of byCode) {
+        await weighEvent(code, 0, 'Tự hủy phiếu cân qua ngày', null,
+          `${reason} · hủy ${lines.length} dòng chưa hoàn tất: ${lines.map(x => x.product_name).join(', ')} · dòng đã mua/xuất (nếu có) giữ nguyên`);
+      }
+      weighAlertInvalidate();
+      if (typeof khoSummaryCacheClear === 'function') khoSummaryCacheClear();
+      console.log(`[weigh] tự hủy ${rows.length} dòng phiếu cân qua ngày thuộc ${byCode.size} phiếu.`);
+    }
+    weighAutoCancelDay = day;
+    return rows.length;
+  })();
+  weighAutoCancelFlight = run;
+  try { return await run; }
+  finally { if (weighAutoCancelFlight === run) weighAutoCancelFlight = null; }
+}
 /* Quét ngoại lệ: đơn POS đã hủy mà dòng đã trừ qua cân → hoàn kho
    tự động kèm vết. Dòng Đã cân KHÔNG tự hết hạn/nhả giữ (22/12). */
 let weighSweepFlight = null, weighSweepAt = 0;
@@ -2316,7 +2360,8 @@ async function weighSweep() {
   weighSweepAt = Date.now();
   const gen = weighAlertGen;
   const run = (async () => {
-    /* 22/12: không quét hết hạn giữ cân (không tự nhả). */
+    await weighAutoCancelOverdue();
+    /* 22/12: không quét hết hạn giữ cân (không tự nhả hàng trong ngày). */
     /* v2.221226.5 cắt truyền Neon: chỉ khi RAM có mã đơn POS đã hủy
        mới truy vấn, lọc đúng các mã đó (ANY) + cột hẹp weighReturnLine
        cần — trước đây SELECT l.* toàn bộ dòng ordered mọi lịch sử
@@ -2529,8 +2574,9 @@ async function weighReadScale(input, opts) {
 async function weighStats() {
   await dbEnsureWeighSchema();
   /* v3.74: chỉ cột thống kê cần, không SELECT *. */
-  const reqs = (await dbQuery('SELECT id, code, sale_name, pos_order_id, created_ms, ack_ms, ack_by FROM weigh_requests WHERE deleted_ms=0 ORDER BY id DESC LIMIT 2000')).rows;
-  const lines = (await dbQuery('SELECT l.id, l.request_id, l.product_name, l.product_code, l.sample_code, l.warehouse, l.sale_note, l.requested_qty, l.qty, l.unit, l.catalog_unit, l.status, l.weighed_ms, l.machine_qty, l.deduct_slip_code, l.return_slip_code, l.confirmed_by, l.confirmed_at_text FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE r.deleted_ms=0 ORDER BY l.id DESC LIMIT 5000')).rows;
+  const todayFrom = weighDayMs(todayKey());
+  const reqs = (await dbQuery('SELECT id, code, sale_name, pos_order_id, created_ms, ack_ms, ack_by FROM weigh_requests WHERE deleted_ms=0 AND created_ms >= $1 AND created_ms < $2 ORDER BY id DESC LIMIT 2000', [todayFrom, todayFrom + 86400000])).rows;
+  const lines = (await dbQuery('SELECT l.id, l.request_id, l.product_name, l.product_code, l.sample_code, l.warehouse, l.sale_note, l.requested_qty, l.qty, l.unit, l.catalog_unit, l.status, l.weighed_ms, l.machine_qty, l.deduct_slip_code, l.return_slip_code, l.confirmed_by, l.confirmed_at_text, l.cancel_reason FROM weigh_lines l JOIN weigh_requests r ON r.id=l.request_id WHERE r.deleted_ms=0 AND r.created_ms >= $1 AND r.created_ms < $2 ORDER BY l.id DESC LIMIT 5000', [todayFrom, todayFrom + 86400000])).rows;
   const reqById = new Map(reqs.map(r => [Number(r.id), r]));
   const avg = arr => arr.length ? Math.round(arr.reduce((a, x) => a + x, 0) / arr.length) : null;
   const waitWeighSec = [], waitAckSec = [];
@@ -7281,11 +7327,15 @@ async function khoHeldQtyMapFresh() {
   const map = new Map();
   try {
     await dbEnsureWeighSchema();
+    await weighAutoCancelOverdue();
+    const todayFrom = weighDayMs(todayKey());
     const rows = (await dbQuery(
       `SELECT l.warehouse, l.product_code, l.sample_code, l.product_name, COALESCE(SUM(l.qty),0) AS held
          FROM weigh_lines l JOIN weigh_requests r ON r.id = l.request_id
         WHERE l.status = 'weighed' AND r.deleted_ms = 0 AND r.cancelled_ms = 0
-        GROUP BY l.warehouse, l.product_code, l.sample_code, l.product_name`, [], 'kho')).rows;
+          AND r.created_ms >= $1 AND r.created_ms < $2
+        GROUP BY l.warehouse, l.product_code, l.sample_code, l.product_name`,
+      [todayFrom, todayFrom + 86400000], 'kho')).rows;
     const canon = buildCanon();
     for (const r of rows) {
       const raw = String(r.sample_code || r.product_code || '').trim();
@@ -8163,20 +8213,24 @@ async function khoSummaryCountsFresh(range) {
   const rangeFrom=(range&&range.from)||todayKey(), rangeTo=(range&&range.to)||todayKey();
   if (deptEnvConfigured('kho')) {
     await dbEnsureWeighSchema();
+    await weighAutoCancelOverdue();
     await dbEnsureKhoProposalsSchema();
+    const todayFrom = weighDayMs(todayKey());
     const wr = await dbQuery(
       `SELECT COUNT(DISTINCT r.id) AS c FROM weigh_requests r
         JOIN weigh_lines l ON l.request_id = r.id
-       WHERE r.deleted_ms = 0 AND r.cancelled_ms = 0 AND l.status = 'waiting' AND (l.qty IS NULL OR l.qty <= 0) AND l.photo_file_id IS NULL AND l.backup_photo_file_id IS NULL AND r.code LIKE $1`, ['CAN-'+todayKey().slice(8,10)+todayKey().slice(5,7)+todayKey().slice(2,4)+'-%'], 'kho');
-    weighWaiting = Number(wr.rows[0].c) || 0;
-    /* 31/12/2026 June: thẻ Phiếu cân Admin là TỔNG phiếu tạo trong
-       kỳ (như totals.can của danh sách Kho), không phải chỉ phiếu
-       còn chờ cân hôm nay. weighWaiting giữ riêng cho loa/việc chờ. */
+       WHERE r.deleted_ms = 0 AND r.cancelled_ms = 0 AND l.status = 'waiting'
+         AND r.created_ms >= $1 AND r.created_ms < $2`,
+      [todayFrom, todayFrom + 86400000], 'kho');
+    const periodIncludesToday = rangeFrom <= todayKey() && rangeTo >= todayKey();
+    weighWaiting = periodIncludesToday ? (Number(wr.rows[0].c) || 0) : 0;
+    /* June 01/01/2027: thẻ Phiếu cân Admin chỉ hôm nay; kỳ quá khứ
+       không chứa hôm nay thì 0, không kéo phiếu cũ vào KPI. */
     const wt = await dbQuery(
       `SELECT COUNT(*) AS c FROM weigh_requests WHERE deleted_ms = 0
          AND created_ms >= $1 AND created_ms < $2`,
-      [Date.parse(rangeFrom+'T00:00:00+07:00'), Date.parse(rangeTo+'T00:00:00+07:00')+86400000], 'kho');
-    weighTotal = Number(wt.rows[0].c) || 0;
+      [todayFrom, todayFrom + 86400000], 'kho');
+    weighTotal = periodIncludesToday ? (Number(wt.rows[0].c) || 0) : 0;
     const pr = await dbQuery(
       "SELECT COUNT(*) AS c FROM kho_proposals WHERE status = 'pending'", [], 'kho');
     proposalsPending = Number(pr.rows[0].c) || 0;
@@ -15631,7 +15685,9 @@ async function emergencyWeighTickets() {
     t.unacked = !t.ackBy && t.waitingCount > 0;
     t.closed = t.adminCancelledMs > 0 || (t.lines.length > 0 && !t.lines.some(l => ['waiting','weighed'].includes(l.status)));
   }
-  return out.sort((a, b) => b.createdMs - a.createdMs);
+  const todayFrom = weighDayMs(todayKey());
+  return out.filter(t => t.createdMs >= todayFrom && t.createdMs < todayFrom + 86400000)
+    .sort((a, b) => b.createdMs - a.createdMs);
 }
 async function emergencyPromos() {
   const rows = (await emergencyGenericRows().catch(() => []))
@@ -25833,6 +25889,9 @@ async function adminRevFlows(tk) {
      Vận đơn chỉ Xem (DEPT_VIEW_ONLY_FEATURES), Admin toàn cục nhưng
      các thao tác vận hành chốt cứng theo bộ phận (Admin chỉ cài đặt/
      số liệu/gỡ-hoàn). Tên + giờ thao tác khóa theo tài khoản. */
+  if (method === 'POST' && ['/api/weigh/ack','/api/weigh/line/weigh','/api/weigh/line/photo','/api/weigh/line/backup-photo','/api/weigh/line/backup-code/delete','/api/weigh/line/out','/api/weigh/line/restock','/api/weigh/line/confirm','/api/weigh/line/reweigh','/api/weigh/line/ordered'].includes(p)) {
+    await weighAutoCancelOverdue(); /* phiếu qua ngày đã tự hủy trước mọi thao tác tiếp */
+  }
   if (p === '/api/weigh' && method === 'GET') {
     return khoHandlers.khoApiWeighGetHandler({ dbConfigured, isAdmin, needFeature, refreshKho, send, vtDeltaCompute, vtDeltaRemember, weighCfg, weighListShared, weighRangeMs, getWeighRevision:()=>weighRevision, weighSpeakerStatus }, { req, res, url, user, method, path: p });
   }

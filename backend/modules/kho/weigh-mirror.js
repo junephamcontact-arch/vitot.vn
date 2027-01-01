@@ -1,6 +1,7 @@
 'use strict';
-/* v6.311226.3 (June 31/12/2026): gương RAM phiếu cân.
-   Mặc định chỉ hôm nay + phiếu còn mở; lịch sử tải khi chọn kỳ.
+/* v6.010127.25 (June 01/01/2027): gương RAM phiếu cân chỉ hôm nay.
+   Phiếu qua ngày tự hủy dòng chưa hoàn tất ở server, không kèm
+   phiếu mở cũ vào danh sách/loa/KPI.
    Mỗi thay đổi qua app ghi mã phiếu bẩn, lượt đọc sau chỉ nạp lại
    đúng các phiếu đó từ Neon rồi gộp vào gương, không đọc lại
    toàn bộ danh sách. Vân tay 5 phút ở server.js là lưới chống lệch. */
@@ -11,7 +12,7 @@ function weighRequestOpen(r) {
 function weighRequestInRange(r, range) {
   if (!range) return true;
   const ms = Number(r && r.createdMs) || 0;
-  return (ms >= range.fromMs && ms <= range.toMs) || weighRequestOpen(r);
+  return ms >= range.fromMs && ms <= range.toMs;
 }
 function weighMirrorMerge(current, fresh, dirtyCodes, range) {
   const dirty = new Set((dirtyCodes || []).map(String));

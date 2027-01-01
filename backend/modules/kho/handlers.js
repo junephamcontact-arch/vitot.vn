@@ -1149,13 +1149,16 @@ async function khoApiKhoSlipsGetHandler(deps, ctx) {
     if (deptEnvConfigured('kho')) {
       try {
         await dbEnsureWeighSchema();
-        const fromMs = from ? Date.parse(from + 'T00:00:00+07:00') : 0;
-        const toMs = to ? Date.parse(to + 'T00:00:00+07:00') + 86400000 : 0;
+        /* June 01/01/2027: tổng phiếu cân chỉ hôm nay, không theo
+           kỳ lịch sử của phiếu nhập/xuất/chế biến. */
+        const todayFrom = Date.parse(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' }) + 'T00:00:00+07:00');
         const wr = await dbQuery(
           `SELECT COUNT(*) AS c FROM weigh_requests WHERE deleted_ms = 0
-             AND ($1::bigint = 0 OR created_ms >= $1) AND ($2::bigint = 0 OR created_ms < $2)`,
-          [fromMs || 0, toMs || 0], 'kho');
-        weighTotal = Number(wr.rows[0].c) || 0;
+             AND created_ms >= $1 AND created_ms < $2`,
+          [todayFrom, todayFrom + 86400000], 'kho');
+        const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+        weighTotal = (!from || from <= todayKey) && (!to || to >= todayKey)
+          ? (Number(wr.rows[0].c) || 0) : 0;
       } catch (e) { console.error('Đếm phiếu cân theo kỳ lỗi:', e.message); }
     }
     const totals = {

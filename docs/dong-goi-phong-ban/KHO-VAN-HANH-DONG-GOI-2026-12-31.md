@@ -29,7 +29,7 @@
 - Phiếu kiểm chờ Kế toán/Giám đốc/Admin duyệt; duyệt mới điều chỉnh theo chênh lệch, từ chối bắt buộc lý do. Chưa chốt kiểm mù ABC/ngưỡng lệch — không tự triển khai.
 
 ### Phiếu cân
-- Tab **Chờ cân / Chờ xác nhận / Đã mua / Hủy**; loa chỉ Chờ cân; mặc định **hôm nay + phiếu còn mở**, lịch sử chỉ tải khi chọn kỳ.
+- Tab **Chờ cân / Chờ xác nhận / Đã mua / Hủy**; loa chỉ Chờ cân; chỉ hiển thị **hôm nay**; phiếu qua ngày tự hủy dòng chưa hoàn tất (June 01/01/2027).
 - Mỗi dòng khối riêng toàn chiều rộng, nút của dòng ngay dưới dòng đó. Cân thường camera quét kg bắt số đầu tiên tự chụp/lưu; chụp dự phòng mở camera luôn. Thẻ sản phẩm Sale không có nút Chụp ảnh; Kho giữ chụp cân/dự phòng.
 - Sale Chờ cân chỉ Hủy cân; Chờ xác nhận Xác nhận mua/Hủy/Xem ảnh/Gọi lại cân. Xác nhận mua bắt buộc mã đơn POS; cùng mã POS dùng ở phiếu cân khác được, chống xuất hai lần cùng dòng.
 - `backordered` = hết hàng/đặt chờ, chưa mua/chưa xuất, không tính Đã mua.

@@ -425,7 +425,14 @@
     return "cho";
   }
   function mapWeigh(requests){
-    return (requests||[]).map(function(r){
+    var today=todayKeyBkk();
+    return (requests||[]).filter(function(r){
+      var ms=Number(r.createdMs)||0;
+      if(ms)return new Date(ms).toLocaleDateString("en-CA",
+        {timeZone:"Asia/Bangkok"})===today;
+      var m=String(r.code||"").match(/CAN-(\d{2})(\d{2})(\d{2})-/i);
+      return !!m&&("20"+m[3]+"-"+m[2]+"-"+m[1])===today;
+    }).map(function(r){
       var lines=(r.lines||[]).map(function(l){
         return {lineId:l.id,prod:l.productName||"",
           code:l.productCode||"",sampleCode:l.sampleCode||"",
@@ -542,9 +549,13 @@
       .map(function(id){return byId[id];});
   }
   window.vitotWeighMergeDelta=mergeWeighDelta;
-  function weighCacheKey(){var u=me();return "vt-weigh-today-"+String(u.id||u.name||"")+"-"+new Date().toISOString().slice(0,10);}
+  function weighCacheKey(){var u=me();return "vt-weigh-today-"+String(u.id||u.name||"")+"-"+todayKeyBkk();}
   function loadWeigh(force){
-    try{var cached=JSON.parse(localStorage.getItem(weighCacheKey())||"null");if(cached&&Array.isArray(cached.tickets)&&!state.weighTickets.length)state.weighTickets=cached.tickets;}catch(e){}
+    try{var cached=JSON.parse(localStorage.getItem(weighCacheKey())||"null");if(cached&&Array.isArray(cached.tickets)&&!state.weighTickets.length)
+        state.weighTickets=cached.tickets.filter(function(t){
+          return t.createdMs&&new Date(Number(t.createdMs))
+            .toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"})
+            ===todayKeyBkk();});}catch(e){}
     if(!authed())return Promise.resolve();
     /* v66: xóa mã cân xong gọi loadWeigh(true); lượt poll cũ đang
        bay mang dữ liệu trước xóa không được nuốt lượt tải lại,
@@ -553,19 +564,12 @@
     if(state.screen!=="phieu-can"&&["sale","kho","admin","giamdoc","quantri"]
         .indexOf(state.dept)<0)return Promise.resolve();
     weighBusy=true;
-    /* v6.311226.3: mặc định hôm nay + phiếu còn mở; chỉ khi June/
-       nhân viên chọn kỳ lịch sử mới gửi from/to tải kỳ đó. Đổi kỳ
-       thì bỏ rev/token delta của kỳ cũ. */
+    /* June 01/01/2027: chỉ tải/hiển thị phiếu cân hôm nay;
+       phiếu qua ngày chưa hoàn tất máy chủ tự hủy. */
     var F=window.__vtWeighFilter||{range:"today",from:"",to:""};
-    var today=todayKeyBkk(),shift=function(k,days){
-      var q=k.split("-"),d=new Date(Date.UTC(+q[0],+q[1]-1,+q[2]));
-      d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);};
+    F.range="today";F.from="";F.to="";
+    var today=todayKeyBkk();
     var bounds=[today,today];
-    if(F.range==="yesterday"){var y=shift(today,-1);bounds=[y,y];}
-    else if(F.range==="7d")bounds=[shift(today,-6),today];
-    else if(F.range==="month")bounds=[today.slice(0,8)+"01",today];
-    else if(F.range==="custom"&&F.from&&F.to)
-      bounds=F.from<=F.to?[F.from,F.to]:[F.to,F.from];
     var rangeKey=bounds[0]+"|"+bounds[1];
     if(rangeKey!==lastWeighRangeKey){
       lastWeighRangeKey=rangeKey;weighRev=0;weighSinceToken="";

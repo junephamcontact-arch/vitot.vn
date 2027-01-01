@@ -321,9 +321,15 @@
     kho5OpenWide("Chi tiết "+label,period,KHO5_CSS+'<div class="vt-k5-empty">Đang tải phiếu thật…</div>');
     var url,mapRows;
     if(kind==="weigh"){
-      url="/api/legacy/weigh?from="+r[0]+"&to="+r[1];
+      var todayKey=new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Bangkok"});
+      if(r[0]>todayKey||r[1]<todayKey){
+        url="/api/legacy/weigh?from="+todayKey+"&to="+todayKey;
+        mapRows=function(){return {total:0,rows:[]};};
+      }else{
+      period=todayKey.split("-").reverse().join("/")+" · chỉ hôm nay";
+      url="/api/legacy/weigh?from="+todayKey+"&to="+todayKey;
       mapRows=function(j){
-        var fromMs=Date.parse(r[0]+"T00:00:00+07:00"),toMs=Date.parse(r[1]+"T00:00:00+07:00")+86400000;
+        var fromMs=Date.parse(todayKey+"T00:00:00+07:00"),toMs=fromMs+86400000;
         var rows=(j.requests||[]).filter(function(x){return x.createdMs>=fromMs&&x.createdMs<toMs;});
         var known=kho5Counts(), total=Math.max(rows.length,num(known.weighTotal));
         return {total:total,rows:rows.map(function(x){
@@ -331,6 +337,7 @@
           return [x.code,(lines[0]&&(lines[0].productName||lines[0].name)||"—")+(lines.length>1?" +"+(lines.length-1)+" dòng":""),
             sts.join(", ")||"—",x.saleName||"—",kho5Time(x.createdAt||x.createdMs),x.posOrderId?"POS "+x.posOrderId:"—",sts];})};
       };
+      }
     }else if(kind==="proposal"){
       url="/api/legacy/kho/proposals?status=pending&limit=100";
       mapRows=function(j){var rows=j.proposals||[];return {total:num(j.pending)||rows.length,rows:rows.map(function(x){
@@ -430,7 +437,7 @@
   function adminKho5Table(st,c){
     var rows=[["Chế biến",st.process,"phiếu trong kỳ","process"],
       ["Xuất",st.out,"phiếu trong kỳ","out"],["Nhập",st.in,"phiếu trong kỳ","in"],
-      ["Phiếu cân",c.weighTotal,c.loading?"đang đồng bộ dữ liệu":"phiếu trong kỳ · "+c.weighWaiting+" chờ cân","weigh"],
+      ["Phiếu cân",c.weighTotal,c.loading?"đang đồng bộ dữ liệu":"phiếu hôm nay · "+c.weighWaiting+" chờ cân","weigh"],
       ["Đề xuất nhập",c.proposalsPending,"đề xuất chờ duyệt","proposal"]];
     var total=rows.reduce(function(t,r){return t+(r[1]==null?0:r[1]);},0);
     function pct(n){return total&&n!=null?Math.round(n*1000/total)/10:0;}
@@ -471,7 +478,7 @@
         ["out","Xuất",st.out,c.loading?"đang đồng bộ dữ liệu":"phiếu trong kỳ","out"],
         ["in","Nhập",st.in,c.loading?"đang đồng bộ dữ liệu":"phiếu trong kỳ","in"],
         ["refresh","Chế biến",st.process,c.loading?"đang đồng bộ dữ liệu":"phiếu trong kỳ","process"],
-        ["scale","Phiếu cân",c.weighTotal,c.loading?"đang đồng bộ dữ liệu":"phiếu trong kỳ · "+c.weighWaiting+" chờ cân","weigh"],
+        ["scale","Phiếu cân",c.weighTotal,c.loading?"đang đồng bộ dữ liệu":"phiếu hôm nay · "+c.weighWaiting+" chờ cân","weigh"],
         ["flag","Đề xuất nhập",c.proposalsPending,c.loading?"đang đồng bộ dữ liệu":"đề xuất chờ duyệt","proposal"]
       ];
       return filter+'<style>.vt-kho5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}'

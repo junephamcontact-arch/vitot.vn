@@ -12,7 +12,7 @@
 - Ấn phiếu mở centered modal; thẻ danh sách nhập/xuất/chế biến không có icon xóa, xóa chỉ trong modal kèm lý do.
 
 
-- Dữ liệu trong ngày: ghi Neon ngay mốc quan trọng, gương RAM/delta hiển thị, mặc định hôm nay + phiếu còn mở, mã chống trùng tạo phiếu, vân tay đối soát 5 phút. Chi tiết và đóng băng: [TOI-UU-DU-LIEU-TRONG-NGAY-KHO-SALE-ADMIN-2026-12-31.md](TOI-UU-DU-LIEU-TRONG-NGAY-KHO-SALE-ADMIN-2026-12-31.md).
+- Dữ liệu trong ngày: ghi Neon ngay mốc quan trọng, gương RAM/delta hiển thị, chỉ hiển thị hôm nay; phiếu qua ngày tự hủy dòng chưa hoàn tất, dòng đã mua/xuất giữ nguyên, mã chống trùng tạo phiếu, vân tay đối soát 5 phút. Chi tiết và đóng băng: [TOI-UU-DU-LIEU-TRONG-NGAY-KHO-SALE-ADMIN-2026-12-31.md](TOI-UU-DU-LIEU-TRONG-NGAY-KHO-SALE-ADMIN-2026-12-31.md).
 
 ## File chủ
 - `src/app/data/0404-phieu-can-neon-thong-bao-doc-ben.js`

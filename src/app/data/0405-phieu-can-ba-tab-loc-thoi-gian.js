@@ -1,19 +1,15 @@
-/* v62/v68: PHIẾU CÂN 4 TAB + LỌC THỜI GIAN, KHÔNG TÌM KIẾM (June 20/12/2026).
-   Áp dụng Kho (khoWeigh), Sale (saleWeigh) và Admin khi mở hai màn
-   này. Tab: Chờ cân / Đã đặt hàng / Đã cân / Hủy, số phiếu hiện ngay trên tab.
-   Biểu đồ cột so sánh tỉ lệ đặt hàng từng Sale theo kỳ lọc.
-   Lọc thời gian theo ngày tạo (Asia/Bangkok): Hôm nay, Hôm qua,
-   7 ngày, Tháng này, Tùy chọn từ–đến. Tìm theo mã phiếu, sản
-   phẩm, Sale (không dấu). Số trên tab tính theo đúng bộ lọc
-   thời gian + tìm kiếm đang chọn. Không đổi thẻ/nút nghiệp vụ. */
+/* June 01/01/2027: PHIẾU CÂN 4 TAB, CHỈ HIỂN THỊ HÔM NAY.
+   Phiếu qua ngày tự hủy dòng chưa hoàn tất ở máy chủ; giao diện
+   không còn lọc Hôm qua/7 ngày/Tháng/Tùy chọn và không hiện phiếu
+   mở cũ. Lịch sử Neon giữ nguyên để đối soát. */
 (function(){
   "use strict";
   var F=window.__vtWeighFilter||(window.__vtWeighFilter={
     tab:"cho",range:"today",q:"",from:"",to:""});
   var TABS=[["cho","Chờ cân"],["cho-xac-nhan","Chờ xác nhận"],["da-dat","Đã mua"],
     ["huy","Hủy"]];
-  var RANGES=[["today","Hôm nay"],["yesterday","Hôm qua"],
-    ["7d","7 ngày"],["month","Tháng này"],["custom","Tùy chọn"]];
+  var RANGES=[["today","Hôm nay"]];
+  F.range="today";F.from="";F.to="";
 
   function norm(s){
     return String(s||"").toLowerCase()
@@ -53,16 +49,7 @@
   }
   function rangeBounds(){
     var today=bkkKey(Date.now());
-    if(F.range==="today")return [today,today];
-    if(F.range==="yesterday"){
-      var y=shiftKey(today,-1);return [y,y];}
-    if(F.range==="month")return [today.slice(0,8)+"01",today];
-    if(F.range==="custom"){
-      var a=F.from||"",b=F.to||"";
-      if(a&&b&&a>b){var tmp=a;a=b;b=tmp;}
-      return [a,b];
-    }
-    return [shiftKey(today,-6),today]; /* 7 ngày */
+    return [today,today];
   }
   /* Phân loại phiếu vào đúng 1 trong 4 tab:
      - Hủy: mọi dòng đã hủy lấy.
@@ -102,18 +89,8 @@
   }
   function matches(t){
     F.q=""; /* June 29/12: bỏ tìm kiếm phiếu cân, không lọc ẩn. */
-    /* Phiếu còn mở ngoài kỳ backend vẫn gửi kèm để xử lí/loa:
-       frontend không được lọc mất theo ngày. */
-    if(["cho","cho-xac-nhan"].indexOf(ticketTab(t))>=0)return true;
     var b=rangeBounds(),k=ticketKey(t);
-    if(k){
-      if(b[0]&&k<b[0])return false;
-      if(b[1]&&k>b[1])return false;
-    }else if(F.range!=="custom"||F.from||F.to){
-      /* Không đọc được ngày tạo: chỉ hiện khi không lọc ngày cụ thể
-         để không giấu phiếu oan ở Tùy chọn trống. */
-      if(F.range!=="custom")return false;
-    }
+    if(!k||k<b[0]||k>b[1])return false;
     var q=norm(F.q);
     if(!q)return true;
     var hay=norm(t.id+" "+(t.sale||"")+" "+(t.prod||"")+" "
@@ -143,12 +120,7 @@
     var b=rangeBounds(),q="";
     return (state.weighTickets||[]).filter(function(t){
       var k=ticketKey(t);
-      if(k){
-        if(b[0]&&k<b[0])return false;
-        if(b[1]&&k>b[1])return false;
-      }else if(F.range!=="custom"||F.from||F.to){
-        if(F.range!=="custom")return false;
-      }
+      if(!k||k<b[0]||k>b[1])return false;
       if(!q)return true;
       var hay=norm(t.id+" "+(t.sale||"")+" "+(t.prod||"")+" "
         +(t.lines||[]).map(function(l){
@@ -160,7 +132,7 @@
   }
   function rangeLabel(){
     var x=RANGES.filter(function(r){return r[0]===F.range;})[0];
-    var label=x?x[1]:"7 ngày";
+    var label=x?x[1]:"Hôm nay";
     if(F.range==="custom"&&(F.from||F.to))
       label+=" "+(F.from||"…")+" → "+(F.to||"…");
     return label;
@@ -176,27 +148,14 @@
           +'data-vt-weigh-tab="'+x[0]+'">'+esc(x[1])
           +'<span class="vt-weigh-count">'+c[x[0]]+'</span></button>';
       }).join("")+'</div>'
-      +'<div class="vt-weigh-tools">'
-      +'<div class="vt-weigh-ranges" aria-label="Lọc thời gian">'
-      +RANGES.map(function(x){
-        return '<button type="button" class="vt-weigh-range'
-          +(F.range===x[0]?" on":"")+'" data-vt-weigh-range="'
-          +x[0]+'">'+esc(x[1])+'</button>';
-      }).join("")+'</div>';
-    if(F.range==="custom")
-      h+='<div class="vt-weigh-custom">'
-        +'<label>Từ <input type="date" data-vt-weigh-from value="'
-        +esc(F.from)+'"></label>'
-        +'<label>Đến <input type="date" data-vt-weigh-to value="'
-        +esc(F.to)+'"></label></div>';
-    return h+'</div></div>';
+    return h+'</div>';
   }
   function emptyHTML(){
     var label=(TABS.filter(function(x){return x[0]===F.tab;})[0]
       ||[])[1]||"";
     return '<div class="empty"><b>Không có phiếu '+esc(label)
-      +' nào</b><p>Đổi tab hoặc khoảng thời gian '
-      +'để xem phiếu khác.</p></div>';
+      +' nào hôm nay</b><p>Phiếu cân chỉ hiển thị trong ngày; '
+      +'phiếu qua ngày chưa hoàn tất đã tự hủy.</p></div>';
   }
   function khoCard(t){
     updateWeighStatus(t);
@@ -284,24 +243,6 @@
       var tab=e.target.closest&&e.target.closest("[data-vt-weigh-tab]");
       if(tab){F.tab=tab.getAttribute("data-vt-weigh-tab");
         rerender();return;}
-      var rg=e.target.closest
-        &&e.target.closest("[data-vt-weigh-range]");
-      if(rg){F.range=rg.getAttribute("data-vt-weigh-range");
-        rerender();
-        /* v6.311226.3: lịch sử chỉ tải khi chọn kỳ. */
-        if(window.vitotLoadWeighNeon)window.vitotLoadWeighNeon();}
-    });
-    document.addEventListener("change",function(e){
-      var el=e.target;
-      if(!el||!el.hasAttribute)return;
-      if(el.hasAttribute("data-vt-weigh-from")){
-        F.from=el.value;rerender();
-        if(F.from&&F.to&&window.vitotLoadWeighNeon)
-          window.vitotLoadWeighNeon();}
-      else if(el.hasAttribute("data-vt-weigh-to")){
-        F.to=el.value;rerender();
-        if(F.from&&F.to&&window.vitotLoadWeighNeon)
-          window.vitotLoadWeighNeon();}
     });
   }
   window.vitotWeighTicketTab=ticketTab;

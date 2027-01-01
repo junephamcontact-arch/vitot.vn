@@ -1116,7 +1116,10 @@
         .filter(function(x){
           return ["in","out","check","process","recon"]
             .indexOf(x.kind)>=0;});
-      rows=rows.concat(res[1].map(mapWeighHist));
+      var todayHist=bkkKey(Date.now());
+      if((!b[0]||b[0]<=todayHist)&&(!b[1]||b[1]>=todayHist))
+        rows=rows.concat(res[1].map(mapWeighHist).filter(function(x){
+          return x.dateKey===todayHist;}));
       (res[2]||[]).forEach(function(g){
         var k=dateKeyOfText(g.createdAt||"");
         if(b[0]&&k&&k<b[0]) return;

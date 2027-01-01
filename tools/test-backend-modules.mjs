@@ -505,7 +505,7 @@ ok('Chương trình Sale phản hồi tức thì, ảnh thật, không tải l�
   assert.equal((legacy.match(/__set_salePromosCache39/g) || []).length >= 5, true);
 });
 
-ok('Gương RAM phiếu cân hôm nay + còn mở, gộp phiếu bẩn', () => {
+ok('Gương RAM phiếu cân chỉ hôm nay, gộp phiếu bẩn', () => {
   const m = require('../backend/modules/kho/weigh-mirror');
   const range = { fromMs: 1000, toMs: 1999 };
   const cur = [
@@ -519,7 +519,7 @@ ok('Gương RAM phiếu cân hôm nay + còn mở, gộp phiếu bẩn', () => {
     { id: 5, code: 'CAN-5', createdMs: 300, lines: [{ status: 'cancelled' }] }
   ];
   const merged = m.weighMirrorMerge(cur, fresh, ['CAN-1', 'CAN-4', 'CAN-5'], range);
-  assert.deepEqual(merged.map(r => r.code), ['CAN-4', 'CAN-1', 'CAN-3']);
+  assert.deepEqual(merged.map(r => r.code), ['CAN-4', 'CAN-1']);
   assert.equal(merged[1].lines[0].status, 'weighed');
   assert.deepEqual(m.weighMirrorAlert(merged), [{ id: 4, code: 'CAN-4' }]);
   const fs = require('fs');
@@ -534,6 +534,16 @@ ok('Gương RAM phiếu cân hôm nay + còn mở, gộp phiếu bẩn', () => {
   assert.equal(kho.includes('await loadKho();\n    await weighLoadDeductedMirror();'), false);
   assert.equal(kho.includes('khoSlipIncremental(KHO_TABS.out'), true);
   assert.equal(ui.includes('bounds=[today,today]'), true);
+  const weighUi = fs.readFileSync('src/app/data/0405-phieu-can-ba-tab-loc-thoi-gian.js', 'utf8');
+  assert.equal(weighUi.includes('["yesterday","Hôm qua"]'), false);
+  assert.equal(weighUi.includes('data-vt-weigh-range'), false);
+  assert.equal(legacy.includes('async function weighAutoCancelOverdue()'), true);
+  assert.equal(legacy.includes("l.status IN ('waiting','weighed','out','backordered')"), true);
+  assert.equal(legacy.includes("Tự hủy: phiếu cân qua ngày"), true);
+  assert.equal(legacy.includes("OR r.id IN (SELECT request_id FROM weigh_lines WHERE status IN ('waiting','weighed'))"), false);
+  const autoSeg = legacy.slice(legacy.indexOf('async function weighAutoCancelOverdue()'), legacy.indexOf('/* Quét ngoại lệ: đơn POS đã hủy'));
+  assert.equal(autoSeg.includes("'ordered'"), false);
+  assert.equal(autoSeg.includes('DELETE FROM weigh_'), false);
   assert.equal(legacy.includes('client_op_id'), true);
   assert.equal(legacy.includes('weigh_requests_client_op_uidx'), true);
   assert.equal(kho.includes("dbTxDept('kho'"), true);
