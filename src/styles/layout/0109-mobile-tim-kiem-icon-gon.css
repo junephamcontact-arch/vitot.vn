@@ -1,0 +1,121 @@
+/* v6.010127.57 (June 19:35 01/01/2027): Mobile thanh tab
+   thu gọn như app hiện đại — tab cuộn trái, tìm kiếm chỉ
+   icon 30x30 bên phải, bấm mở ô gọn phủ kín thanh; nút
+   chức năng đủ chữ, không cắt/tràn. PC giữ ô tìm kiếm. */
+
+/* Nút icon/đóng chỉ hiện ở Mobile; PC không đổi giao diện. */
+.vt-msearch-btn,.vt-msearch-close{display:none!important}
+
+@media(max-width:767px){
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar{
+    position:relative!important;
+    flex-wrap:nowrap!important;gap:6px!important;
+    padding:6px!important;min-height:42px!important;
+    overflow:visible!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-fixed-tabs,
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>[role="tablist"]{
+    flex:1 1 auto!important;min-width:0!important;max-width:none!important;
+    overflow-x:auto!important;overflow-y:hidden!important;
+    scrollbar-width:none!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-tabbar-right,
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar>.vt-weigh-tools{
+    flex:none!important;width:auto!important;max-width:none!important;
+    margin-left:auto!important;justify-content:flex-end!important;
+    gap:6px!important;overflow:visible!important;
+  }
+  /* Thu gọn: ô tìm kiếm thành đúng một icon 30x30 bo 5px. */
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-msearch{
+    flex:none!important;width:30px!important;min-width:30px!important;
+    max-width:30px!important;height:30px!important;
+    min-height:30px!important;max-height:30px!important;
+    margin:0!important;padding:0!important;overflow:visible!important;
+    background:transparent!important;border:0!important;box-shadow:none!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-msearch>label{
+    width:30px!important;min-width:30px!important;max-width:30px!important;
+    height:30px!important;min-height:30px!important;max-height:30px!important;
+    padding:0!important;gap:0!important;overflow:visible!important;
+    background:transparent!important;border:0!important;box-shadow:none!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+    .vt-msearch:not(.vt-msearch-open) input,
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+    .vt-msearch:not(.vt-msearch-open)>label>svg,
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+    .vt-msearch:not(.vt-msearch-open)>svg{
+    display:none!important;
+  }
+  .vt-fixed-tabbar .vt-msearch-btn{
+    position:relative!important;display:inline-flex!important;
+    align-items:center!important;justify-content:center!important;
+    flex:none!important;width:30px!important;min-width:30px!important;
+    height:30px!important;min-height:30px!important;max-height:30px!important;
+    padding:0!important;border:1px solid #CFE0D2!important;
+    border-radius:5px!important;background:#fff!important;
+    color:#1F6B2E!important;box-shadow:0 1px 2px rgba(23,51,32,.08)!important;
+    cursor:pointer!important;
+  }
+  .vt-fixed-tabbar .vt-msearch-btn svg{
+    width:16px!important;height:16px!important;flex:none!important;
+  }
+  .vt-fixed-tabbar .vt-msearch-dot{
+    display:none;position:absolute;top:3px;right:3px;
+    width:7px;height:7px;border-radius:50%;background:#E4572E;
+    border:1.5px solid #fff;
+  }
+  .vt-fixed-tabbar .vt-msearch-has-value
+    .vt-msearch-btn .vt-msearch-dot{display:block}
+  /* Mở: ô tìm kiếm gọn phủ kín thanh, tab/nút nằm dưới,
+     không đẩy layout/không tràn; X đóng ở phải. */
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+    .vt-msearch.vt-msearch-open{
+    position:absolute!important;inset:6px!important;z-index:30!important;
+    width:auto!important;min-width:0!important;max-width:none!important;
+    height:30px!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+    .vt-msearch.vt-msearch-open>label{
+    width:100%!important;min-width:0!important;max-width:none!important;
+    height:30px!important;padding:0 4px 0 8px!important;gap:6px!important;
+    display:flex!important;align-items:center!important;
+    background:#fff!important;border:1px solid #B9D2BE!important;
+    border-radius:5px!important;
+    box-shadow:0 4px 14px rgba(23,51,32,.14)!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+    .vt-msearch.vt-msearch-open .vt-msearch-btn{
+    width:22px!important;min-width:22px!important;height:22px!important;
+    min-height:22px!important;max-height:22px!important;
+    border:0!important;background:transparent!important;box-shadow:none!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+    .vt-msearch.vt-msearch-open input{
+    display:block!important;flex:1 1 auto!important;min-width:0!important;
+    width:auto!important;height:28px!important;min-height:0!important;
+    max-height:28px!important;padding:0!important;border:0!important;
+    background:transparent!important;font-size:16px!important;
+  }
+  .vt-fixed-tabbar .vt-msearch-open .vt-msearch-close{
+    display:inline-flex!important;align-items:center!important;
+    justify-content:center!important;flex:none!important;
+    width:26px!important;min-width:26px!important;height:26px!important;
+    min-height:26px!important;max-height:26px!important;padding:0!important;
+    border:0!important;border-radius:5px!important;
+    background:#EEF5EF!important;color:#33513B!important;cursor:pointer!important;
+  }
+  .vt-fixed-tabbar .vt-msearch-close svg{
+    width:14px!important;height:14px!important;flex:none!important;
+  }
+  /* Nút chức năng/lịch đủ chữ sát phải, tab nhường chỗ cuộn. */
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar
+    :is(.vt-tabbar-action,.vt-df-btn){
+    flex:none!important;width:max-content!important;max-width:none!important;
+    padding:0 9px!important;white-space:nowrap!important;
+  }
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .vt-fixed-tab,
+  :is(#content,.vt-fixed-tabbar-slot) .vt-fixed-tabbar .fchip{
+    flex:none!important;white-space:nowrap!important;
+  }
+}
