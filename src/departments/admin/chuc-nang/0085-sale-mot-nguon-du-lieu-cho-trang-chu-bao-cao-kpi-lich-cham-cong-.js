@@ -570,8 +570,8 @@ function productComboHTML(opts){
     +'<input id="'+esc(id)+'" type="text" data-prod-input'
     +(opts.className?' class="'+esc(opts.className)+'"':"")
     +' value="'+esc(inputValue)+'"'
-    +' placeholder="'+esc(opts.placeholder
-      ||"Gõ tên hoặc mã mẫu, ví dụ CUA-Y8")+'"'
+    +' placeholder="'+esc(opts.placeholder!=null?opts.placeholder
+      :"Gõ tên hoặc mã mẫu, ví dụ CUA-Y8")+'"'
     +' aria-label="'+esc(opts.ariaLabel||"Sản phẩm")+'"'
     +' role="combobox" aria-autocomplete="list"'
     +' aria-expanded="false" aria-controls="'+esc(menuId)+'"'

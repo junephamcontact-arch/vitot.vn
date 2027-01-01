@@ -31,7 +31,7 @@
       +ic("trash","sm")+'</button></div>'
       +productComboHTML({value:prod||"",className:"weigh-prod",noPhoto:true,
         ariaLabel:"Sản phẩm phiếu cân",
-        placeholder:"Gõ tên không dấu hoặc mã mẫu, ví dụ CUA-Y8"})
+        placeholder:""})
       +'<span class="err-msg">Gõ tìm rồi chọn sản phẩm từ gợi ý</span></div>'
       +'<div class="field vt-weigh-note-field">'
       +'<div class="vt-weigh-label"><label>'

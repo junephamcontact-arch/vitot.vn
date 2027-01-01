@@ -303,5 +303,14 @@ const backendWeigh=fs.readFileSync(path.join(root,'backend/app-cu/server.js'),'u
 for(const needle of ['old_status','Phiếu cân qua ngày đã tự hủy','weighNotify([...saleNames, ...adminNames]']){
   if(!backendWeigh.includes(needle)){console.error('Backend tự hủy cân thiếu',needle);errors++;}
 }
+// v6.010127.70: bỏ placeholder ô sản phẩm phiếu cân Sale (June 22:01 01/01/2027),
+// giữ icon tìm kiếm/nút xóa/nút mở gợi ý, không đổi số tab.
+const weigh399=fs.readFileSync(path.join(root,'src/app/data/0399-phieu-can-thong-bao-chuong-trinh-tab.js'),'utf8');
+if(!weigh399.includes('placeholder:""')){console.error('Ô sản phẩm phiếu cân Sale còn placeholder');errors++;}
+if(weigh399.includes('placeholder:"Gõ tên không dấu hoặc mã mẫu')){console.error('Ô sản phẩm phiếu cân Sale còn chú thích trong ô');errors++;}
+const combo085=fs.readFileSync(path.join(root,'src/departments/admin/chuc-nang/0085-sale-mot-nguon-du-lieu-cho-trang-chu-bao-cao-kpi-lich-cham-cong-.js'),'utf8');
+for(const needle of ['opts.placeholder!=null?opts.placeholder','prod-combo-icon','data-prod-clear','data-prod-toggle','prod-menu']){
+  if(!combo085.includes(needle)){console.error('Combo sản phẩm thiếu',needle);errors++;}
+}
 if(errors){console.error('check-source: '+errors+' lỗi');process.exit(1);}
 console.log('check-source đạt:',files.length,'file, registry 13 bộ phận, kết nối thật trong Cài đặt demo');
