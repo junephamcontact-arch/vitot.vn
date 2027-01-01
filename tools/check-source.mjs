@@ -286,15 +286,19 @@ for(const needle of ['.vt498-empty','vt-sale-period-src','width:44px!important',
 if(!sale497.includes('vt-sale-period-src')){console.error('Sale còn xóa chip kỳ khi thay tab trái');errors++;}
 const df484slot=fs.readFileSync(path.join(root,'src/app/data/0484-chuan-loc-lich-toan-app.js'),'utf8');
 if(!df484slot.includes('vt-fixed-tabbar-slot')){console.error('Lịch chuẩn chưa quét chip kỳ trên thanh cố định');errors++;}
-// v6.010127.68: luồng cân Sale-Kho 10 mục, Kho dropdown mặc định Chờ cân.
+// v6.010127.69: Kho dropdown đủ 5 trạng thái, mặc định Chờ cân.
 const weigh405=fs.readFileSync(path.join(root,'src/app/data/0405-phieu-can-ba-tab-loc-thoi-gian.js'),'utf8');
-for(const needle of ['tabKho:"cho"','data-vt-weigh-kho-tab','Chờ cân ','Hết hàng · chờ có hàng','Đã mua ','sortShown','inTab(t,tab,kind==="kho")']){
+for(const needle of ['tabKho:"cho"','data-vt-weigh-kho-tab','Chờ cân ','Chờ xác nhận ','Đã mua ','Hết hàng ','Hủy ','["cho","cho-xac-nhan","da-dat","het-hang","huy"]','Hết hàng · chờ có hàng','sortShown','inTab(t,tab,kind==="kho")']){
   if(!weigh405.includes(needle)){console.error('Luồng cân 0405 thiếu',needle);errors++;}
 }
+if(weigh405.includes('tabs.indexOf("cho")>=0||tabs.indexOf("het-hang")>=0')){console.error('Kho Chờ cân còn gộp Hết hàng');errors++;}
 const weigh404=fs.readFileSync(path.join(root,'src/app/data/0404-phieu-can-neon-thong-bao-doc-ben.js'),'utf8');
 if(!weigh404.includes('if(state.dept==="kho"||me().dept==="kho")return true;')){console.error('Loa Kho chưa mọi màn');errors++;}
 const shell495b=fs.readFileSync(path.join(root,'src/app/data/0495-app-shell-registry-kho-sale.js'),'utf8');
-if(!shell495b.includes('"kho:phieu-can":{select:')||shell495b.includes('"da-mua","Đã mua"')){console.error('Registry Kho phiếu cân chưa dropdown/da-dat');errors++;}
+for(const needle of ['"kho:phieu-can":{select:','value:"cho"','["cho","Chờ cân"]','["cho-xac-nhan","Chờ xác nhận"]','["da-dat","Đã mua"]','["het-hang","Hết hàng"]','["huy","Hủy"]']){
+  if(!shell495b.includes(needle)){console.error('Registry Kho dropdown thiếu',needle);errors++;}
+}
+if(shell495b.includes('"da-mua","Đã mua"')){console.error('Registry Kho còn da-mua sai');errors++;}
 const backendWeigh=fs.readFileSync(path.join(root,'backend/app-cu/server.js'),'utf8');
 for(const needle of ['old_status','Phiếu cân qua ngày đã tự hủy','weighNotify([...saleNames, ...adminNames]']){
   if(!backendWeigh.includes(needle)){console.error('Backend tự hủy cân thiếu',needle);errors++;}

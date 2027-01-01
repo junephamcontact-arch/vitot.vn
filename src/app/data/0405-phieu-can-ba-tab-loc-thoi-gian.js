@@ -112,8 +112,6 @@
   }
   function inTab(t,tab,kho){
     var tabs=lineTabs(t);
-    if(kho&&tab==="cho")
-      return tabs.indexOf("cho")>=0||tabs.indexOf("het-hang")>=0;
     if(tab==="cho-xac-nhan")
       return tabs.indexOf("cho-xac-nhan")>=0||tabs.indexOf("da-can")>=0;
     return tabs.indexOf(tab)>=0;
@@ -200,7 +198,7 @@
   }
   function currentTab(kind){
     if(kind==="kho"){
-      if(["cho","cho-xac-nhan","da-dat"].indexOf(F.tabKho)<0)F.tabKho="cho";
+      if(["cho","cho-xac-nhan","da-dat","het-hang","huy"].indexOf(F.tabKho)<0)F.tabKho="cho";
       F.tab=F.tabKho;return F.tabKho;
     }
     if(kind==="sale"){F.tab=F.tabSale||"cho";return F.tab;}
@@ -209,9 +207,11 @@
   function filterHTML(c,kind){
     var tab=currentTab(kind);
     if(kind==="kho"){
-      var opts=[["cho","Chờ cân "+c.cho+(c["het-hang"]?" · Hết "+c["het-hang"]:"")],
+      var opts=[["cho","Chờ cân "+c.cho],
         ["cho-xac-nhan","Chờ xác nhận "+c["cho-xac-nhan"]],
-        ["da-dat","Đã mua "+c["da-dat"]]];
+        ["da-dat","Đã mua "+c["da-dat"]],
+        ["het-hang","Hết hàng "+c["het-hang"]],
+        ["huy","Hủy "+c.huy]];
       return '<div class="vt-weigh-filter vt499-kho-filter">'
         +'<label class="vt499-kho-select"><span>Phiếu cân Kho</span>'
         +'<select data-vt-weigh-kho-tab aria-label="Chọn trạng thái phiếu cân Kho">'

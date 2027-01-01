@@ -31,7 +31,7 @@
     "kho:phieu-can":{select:{label:"Phiếu cân Kho",
       attr:"data-vt-weigh-kho-tab",value:"cho",
       options:[["cho","Chờ cân"],["cho-xac-nhan","Chờ xác nhận"],
-        ["da-dat","Đã mua"]]}},
+        ["da-dat","Đã mua"],["het-hang","Hết hàng"],["huy","Hủy"]]}},
     "kho:tra-cuu-ton":Object.assign(
       tabs([["all","Tất cả"],["con","Còn hàng"],
         ["sap-het","Sắp hết"],["het","Hết hàng"]],
