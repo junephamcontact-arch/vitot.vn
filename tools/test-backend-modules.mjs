@@ -815,6 +815,25 @@ ok('Kết nối & đồng bộ 5 nhóm, nút chuẩn chung', () => {
   assert.equal(css.includes('@media(max-width:767px)'), true);
 });
 
+ok('Key POS thêm/sửa/xóa, mã NV thật, kiểm tra sau lưu', () => {
+  const fs = require('fs');
+  const table = fs.readFileSync(
+    'src/common/cay-luong-kin/0377-man-gom-chuc-nang-theo-cay.js', 'utf8');
+  const js = fs.readFileSync(
+    'src/departments/ship/chuc-nang/0412-key-pos-ship-luu-ben.js', 'utf8');
+  const handler = fs.readFileSync('backend/modules/admin/handlers.js', 'utf8');
+  for (const x of ['STT','Mã NV','p.employeeCode||"Chưa có mã"',
+    '"Thêm key"','"Sửa key"','"Xóa key"','key-pos-delete','vt-kp-actions'])
+    assert.equal(table.includes(x), true, x);
+  for (const x of ['deleteRealKeyPos','clear:true',
+    'Đã lưu bền, đang kiểm tra key vừa lưu trên POS',
+    'Đã lưu và kiểm tra đạt Key POS','key-pos-delete'])
+    assert.equal(js.includes(x), true, x);
+  for (const x of ['Xoá key POS nhân viên','aliasIds','clearedAt'])
+    assert.equal(handler.includes(x), true, x);
+  assert.equal(js.includes('console.log'), false);
+});
+
 ok('Bỏ thanh tab thừa, tab chính gọn, tìm kiếm cao bằng nút', () => {
   const fs = require('fs');
   const js = fs.readFileSync(

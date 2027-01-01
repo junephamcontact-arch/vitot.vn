@@ -1434,7 +1434,7 @@ async function adminApiGoogleDisconnectPostHandler(deps, ctx) {
 
 async function adminApiStaffPosKeyPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { POS_SHOP_VITOT, audit, needAdmin, nowFull, readBody, recoverShipPosKeys, saveShipPosKeysDurable, send, shipPosEntryOf, shipPosKeys, shipPosPublic, shipPosStoredEntry, state } = deps;
+  const { POS_SHOP_VITOT, audit, needAdmin, nowFull, readBody, recoverShipPosKeys, saveShipPosKeysDurable, send, shipPersonIdsOf, shipPosEntryOf, shipPosKeys, shipPosPublic, shipPosStoredEntry, state } = deps;
 
     if (!needAdmin(req, res)) return;
     const b = await readBody(req);
@@ -1445,8 +1445,16 @@ async function adminApiStaffPosKeyPostHandler(deps, ctx) {
       /* Xoá key = xoá CẢ ID cửa hàng của ship đó (.51). v98 ghi dấu
          clearedAt thay vì xoá hẳn bản ghi để khôi phục tự động từ
          nguồn cũ không hồi sinh key Admin vừa chủ động xoá. */
-      keys = { ...shipPosKeys(), [target.id]: { clearedAt: nowFull(), by: user.name } };
-      await saveShipPosKeysDurable(keys, [target.id]);
+      /* Xóa mọi alias ID của cùng một người (ID seed cũ/ID nhân sự
+         mới) để key cũ không còn hiện/được dùng qua đường alias. */
+      const aliasIds = [...new Set([
+        ...(shipPersonIdsOf ? shipPersonIdsOf(target.id, target.name).ids : []),
+        ...state.staff.filter(x => String(x.name || '').trim() === String(target.name || '').trim()).map(x => String(x.id))
+      ])];
+      keys = { ...shipPosKeys() };
+      for (const id of [...new Set([target.id, ...aliasIds])])
+        keys[id] = { clearedAt: nowFull(), by: user.name };
+      await saveShipPosKeysDurable(keys, Object.keys(keys).filter(id => keys[id] && keys[id].clearedAt && [target.id, ...aliasIds].includes(id)));
       audit(req, user, 'Xoá key POS nhân viên', `Admin ${user.name} xoá key POS + ID cửa hàng cho ${target.name} (không ghi giá trị key)`);
       return send(res, 200, { ok: true, staffId: target.id, ...shipPosPublic(target) });
     }

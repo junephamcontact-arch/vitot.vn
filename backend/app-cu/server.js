@@ -26595,7 +26595,7 @@ async function adminRevFlows(tk) {
     return adminHandlers.posMetricsHandler({ send, needAdmin, nowFull, posMcpMetricsSnapshot }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/staff/pos-key' && method === 'POST') {
-    return adminHandlers.adminApiStaffPosKeyPostHandler({ POS_SHOP_VITOT, audit, needAdmin, nowFull, readBody, recoverShipPosKeys, saveShipPosKeysDurable, send, shipPosEntryOf, shipPosKeys, shipPosPublic, shipPosStoredEntry, state }, { req, res, url, user, method, path: p });
+    return adminHandlers.adminApiStaffPosKeyPostHandler({ POS_SHOP_VITOT, audit, needAdmin, nowFull, readBody, recoverShipPosKeys, saveShipPosKeysDurable, send, shipPersonIdsOf, shipPosEntryOf, shipPosKeys, shipPosPublic, shipPosStoredEntry, state }, { req, res, url, user, method, path: p });
   }
   /* v98 KIỂM TRA KEY POS (Admin): đọc thử POS bằng đúng key + ID cửa
      hàng của ship đó (key vừa nhập chưa lưu, hoặc key đã lưu) —

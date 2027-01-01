@@ -112,11 +112,21 @@
           throw new Error("Máy chủ chưa xác nhận Key POS đã cài, chưa báo thành công.");
         applySaved(p,j);
         var input=$("f_posKeyReal");if(input)input.value="";
+        note("Đã lưu bền, đang kiểm tra key vừa lưu trên POS…");
+        /* Kiểm tra ngay sau lưu bằng key đã lưu phía máy chủ
+           (không gửi lại giá trị key từ trình duyệt). */
+        return api("/api/legacy/staff/pos-key/check",
+          {staffId:sid,name:p.name,dept:p.dept,role:p.role,apiKey:"",shopId:body.shopId})
+          .then(function(c){return {saved:j,check:c};},
+            function(e){return {saved:j,check:{ok:false,error:e.message}};});
+      }).then(function(r){
         closeModal();
-        toast("ok","Đã lưu bền Key POS cho "+p.name+" · "+keyText(p));
+        if(r.check&&r.check.ok)
+          toast("ok","Đã lưu và kiểm tra đạt Key POS cho "+p.name+" · "+keyText(p));
+        else
+          toast("err","Đã lưu Key POS cho "+p.name+" nhưng kiểm tra chưa đạt: "
+            +((r.check&&(r.check.error||r.check.message))||"POS chưa đọc được"));
         renderScreen({preserve:true});
-        /* Tải lại dữ liệu nhân sự thật ngay để trạng thái sau reload
-           là trạng thái máy chủ, không phải trạng thái local. */
         if(window.vitotReloadData)window.vitotReloadData("people");
       }).catch(function(e){
         setBusy(false);note("Chưa lưu được: "+e.message);
@@ -212,9 +222,52 @@
     {childList:true,subtree:true});
   addCheckButton();
 
+  function deleteRealKeyPos(arg){
+    var p=personOf(arg);
+    if(!p){toast("err","Chưa tìm thấy nhân viên");return;}
+    var me=window.VITOT_AUTH_USER||{};
+    if(!(me.admin||state.dept==="admin"||state.dept==="quantri")){
+      toast("err","Chỉ Admin mới quản lý Key POS");return;
+    }
+    if(p.key!=="Đã cài"){toast("err",p.name+" chưa có Key POS để xóa");return;}
+    var sid=sourceIdOf(p),busy=false;
+    openModal("Xóa Key POS · "+p.name,
+      (p.employeeCode?p.employeeCode+" · ":"")
+        +(typeof hrDeptLabel==="function"?hrDeptLabel(p.dept):p.dept)
+        +" · hiện tại: "+keyText(p),
+      '<p id="keyPosDeleteNote">Xóa Key POS và ID cửa hàng đã lưu của '
+      +esc(p.name)+'. Nhân viên sẽ chuyển về Chưa cài; '
+      +'thao tác được ghi nhật ký, không ghi giá trị key.</p>',
+      "Xóa key",function(){
+        if(busy)return;busy=true;
+        var ok=$("modalOk"),cancel=$("modalCancel");
+        if(ok){ok.disabled=true;ok.textContent="Đang xóa…";}
+        if(cancel)cancel.disabled=true;
+        api("/api/legacy/staff/pos-key",
+          {staffId:sid,name:p.name,dept:p.dept,role:p.role,clear:true})
+          .then(function(j){
+            if(j.hasKey||j.connected)
+              throw new Error("Máy chủ chưa xác nhận đã xóa Key POS.");
+            applySaved(p,j);closeModal();
+            toast("ok","Đã xóa Key POS của "+p.name);
+            renderScreen({preserve:true});
+            if(window.vitotReloadData)window.vitotReloadData("people");
+          }).catch(function(e){
+            busy=false;
+            if(ok){ok.disabled=false;ok.textContent="Xóa key";}
+            if(cancel)cancel.disabled=false;
+            var n=$("keyPosDeleteNote");
+            if(n)n.textContent="Chưa xóa được: "+e.message;
+            toast("err","Chưa xóa được Key POS: "+e.message);
+          });
+      });
+    var okBtn=$("modalOk");if(okBtn)okBtn.classList.add("danger");
+    var cancelBtn=$("modalCancel");if(cancelBtn)cancelBtn.textContent="Hủy";
+  }
   var prevHandleAct=handleAct;
   handleAct=function(kind,arg,label,el){
     if(kind==="key-pos"){openRealKeyPos(arg);return;}
+    if(kind==="key-pos-delete"){deleteRealKeyPos(arg);return;}
     return prevHandleAct(kind,arg,label,el);
   };
   window.handleAct=handleAct;

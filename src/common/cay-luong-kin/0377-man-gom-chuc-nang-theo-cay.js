@@ -1479,29 +1479,37 @@ if(window.innerWidth<=767) setMode(true); else renderScreen();
       +'<div class="vt-keypos-wrap set-item">'
       +'<table class="vt-keypos-table" '
       +'aria-label="Bảng Key POS nhân viên">'
-      +'<colgroup><col class="vt-kp-c-name"><col class="vt-kp-c-dept">'
+      +'<colgroup><col class="vt-kp-c-stt"><col class="vt-kp-c-code">'
+      +'<col class="vt-kp-c-name"><col class="vt-kp-c-dept">'
       +'<col class="vt-kp-c-status"><col class="vt-kp-c-act"></colgroup>'
-      +'<thead><tr><th scope="col">Nhân viên</th>'
+      +'<thead><tr><th scope="col">STT</th><th scope="col">Mã NV</th>'
+      +'<th scope="col">Nhân viên</th>'
       +'<th scope="col">Bộ phận</th>'
       +'<th scope="col">Trạng thái</th>'
       +'<th scope="col">Thao tác</th></tr></thead><tbody>'
-      +roster.map(function(p){
+      +roster.map(function(p,idx){
         var id=typeof hrId==="function"?hrId(p):p.dept+"|"+p.name;
         var txt=typeof v187KeyTxt==="function"
           ?v187KeyTxt(p):p.key;
         var deptLbl=typeof hrDeptLabel==="function"
           ?hrDeptLabel(p.dept):p.dept;
         return '<tr class="set-item" data-search="'
-          +esc(p.name+" "+deptLbl+" "+p.role+" Key POS "+txt)
-          +'"><td data-label="Nhân viên"><b>'+esc(p.name)
+          +esc((p.employeeCode||"")+" "+p.name+" "+deptLbl+" "+p.role+" Key POS "+txt)
+          +'"><td data-label="STT" class="vt-kp-stt">'+(idx+1)+'</td>'
+          +'<td data-label="Mã NV" class="vt-kp-code">'
+          +esc(p.employeeCode||"Chưa có mã")+'</td>'
+          +'<td data-label="Nhân viên"><b>'+esc(p.name)
           +'</b><span>'+esc(p.role)+'</span></td>'
           +'<td data-label="Bộ phận">'+esc(deptLbl)+'</td>'
           +'<td data-label="Trạng thái">'
           +pill(txt,p.key==="Đã cài"?"green":"grey")+'</td>'
-          +'<td data-label="Thao tác">'
-          +actBtn([(p.key==="Đã cài"?"Sửa key":"Nhập key"),
+          +'<td data-label="Thao tác"><div class="vt-kp-actions">'
+          +actBtn([(p.key==="Đã cài"?"Sửa key":"Thêm key"),
             "key-pos",id,"tinted","key"],true)
-          +'</td></tr>';
+          +(p.key==="Đã cài"
+            ?actBtn(["Xóa key","key-pos-delete",id,"danger-tinted","trash"],true)
+            :"")
+          +'</div></td></tr>';
       }).join("")
       +'</tbody></table></div>';
   }
