@@ -15,7 +15,11 @@
    v6.010127.49 (June 01/01/2027): ngày đơn Marketing
    (Ngày báo cáo/Ngày điền/chọn ngày trong tuần) cũng dùng
    lịch chuẩn này; mọi lịch dồn sát lề phải thanh tab cố
-   định, nút thao tác cạnh lịch ở phía trái lịch. */
+   định, nút thao tác cạnh lịch ở phía trái lịch.
+   v6.020127.79 (June duyệt 08:47 02/01/2027): nhận diện nút
+   lịch đã dời lên thanh cố định theo khóa màn+nhóm lọc, giữ
+   nguyên node không xóa/tạo lại gây click không hoàn thành;
+   điền Từ/Đến cùng lúc rồi mới phát sự kiện áp dụng kỳ. */
 (function(){
   if(window.__vtDateFilter) return;
   window.__vtDateFilter=true;
@@ -203,9 +207,25 @@
       node=node.parentElement;
     }
   }
+  function keepDateWrapsLast(slot){
+    var wraps=Array.prototype.slice.call(
+      slot.querySelectorAll(":scope > .vt-df-wrap"));
+    if(!wraps.length) return;
+    var children=Array.prototype.slice.call(slot.children);
+    var suffix=children.slice(children.length-wraps.length);
+    var ordered=suffix.length===wraps.length
+      &&suffix.every(function(el,i){return el===wraps[i];});
+    if(ordered) return;
+    wraps.forEach(function(w){slot.appendChild(w);});
+  }
   function placeWrap(wrap,anchorEl,hostEl){
     var fixedBar=anchorEl&&anchorEl.closest
       ?anchorEl.closest(".vt-fixed-tabbar"):null;
+    /* Nút thật đã được 0491 dời lên thanh cố định: giữ nguyên
+       node tại đó, không kéo về nội dung rồi dời lại. */
+    if(!fixedBar&&wrap.closest
+        &&wrap.closest(".vt-fixed-tabbar-slot"))
+      fixedBar=wrap.closest(".vt-fixed-tabbar");
     /* Chấm công: lịch sử của tôi nằm trong panel, lịch chuẩn
        phải lên góc phải thanh cố định của màn (June 22:32). */
     if(!fixedBar&&anchorEl&&anchorEl.closest
@@ -221,10 +241,9 @@
       }
       if(wrap.parentElement!==slot)slot.appendChild(wrap);
       /* Lịch luôn cuối cùng = sát lề phải; nút thao tác
-         (Điền báo cáo) nằm cạnh lịch phía trái. */
-      slot.querySelectorAll(".vt-df-wrap").forEach(function(w){
-        slot.appendChild(w);
-      });
+         (Điền báo cáo) nằm cạnh lịch phía trái. Đã đúng thứ
+         tự thì không append lại, tránh thay/di chuyển node. */
+      keepDateWrapsLast(slot);
       collapseEmpty(anchorEl);
       return;
     }
@@ -288,11 +307,25 @@
         else seen[key]=wrap;
       });
   }
-  function existingWrap(anchorEl,parent){
+  function existingWrap(anchorEl,parent,attr,values){
     var tabRow=findTabRow(anchorEl);
     var slot=document.querySelector(".vt-fixed-tabbar-slot");
-    return (tabRow&&tabRow.querySelector(".vt-df-wrap"))
+    var key=attr?screenKey()+"|"+attr+"|"
+      +(values||[]).join(","):"";
+    var byKey=null,byAttr=null;
+    document.querySelectorAll(
+      "#content .vt-df-wrap,.vt-fixed-tabbar-slot .vt-df-wrap")
+      .forEach(function(wrap){
+        if(key&&wrap.getAttribute("data-vt-df-key")===key)
+          byKey=wrap;
+        else if(attr&&slot&&slot.contains(wrap)
+            &&wrap.getAttribute("data-vt-df-attr")===attr)
+          byAttr=wrap;
+      });
+    return byKey
+      ||(tabRow&&tabRow.querySelector(".vt-df-wrap"))
       ||(parent&&parent.querySelector(".vt-df-wrap"))
+      ||byAttr
       ||(anchorEl&&anchorEl.closest
         &&anchorEl.closest("#vtAttHistPanel")&&slot
         ?slot.querySelector(
@@ -375,7 +408,7 @@
           return chipValue(g.attr,c);});
         if(values.indexOf("today")<0) return;
         var act=activeValue(g.chips);
-        var existed=existingWrap(g.chips[0],g.parent);
+        var existed=existingWrap(g.chips[0],g.parent,g.attr,values);
         if(existed){
           g.chips.forEach(function(c){
             c.classList.add("vt-df-hidden");});
@@ -422,7 +455,9 @@
       var label=sel.closest("label")||sel;
       var holder=label.parentElement;
       if(!holder) return;
-      var existedSel=existingWrap(label,holder);
+      var selAttr="select:"+(sel.getAttribute(
+        "data-vt479-filter")||sel.id||"period");
+      var existedSel=existingWrap(label,holder,selAttr,vals);
       if(existedSel){
         label.classList.add("vt-df-hidden");
         updateExisting(existedSel,{
@@ -435,8 +470,7 @@
         return;
       }
       var group=register({
-        type:"select",attr:"select:"+(sel.getAttribute(
-          "data-vt479-filter")||sel.id||"period"),
+        type:"select",attr:selAttr,
         selectEl:sel,
         scopeEl:sel.closest(".panel,.screen,section")||holder,
         value:sel.value,
@@ -476,7 +510,8 @@
         ?rangeLabel(from.value,to.value):dmy(single.value);
       var existed=document.querySelector(
         '#content .vt-df-wrap[data-vt-df-attr="'
-        +spec.attr+'"]');
+        +spec.attr+'"],.vt-fixed-tabbar-slot '
+        +'.vt-df-wrap[data-vt-df-attr="'+spec.attr+'"]');
       var inputs=spec.type==="pair"?[from,to]:[single];
       inputs.forEach(function(inp){
         var lb=inp.closest("label");
@@ -623,6 +658,18 @@
     inp.dispatchEvent(new Event("input",{bubbles:true}));
     inp.dispatchEvent(new Event("change",{bubbles:true}));
   }
+  function setInputPair(fromInp,from,toInp,to){
+    if(!fromInp||!toInp) return false;
+    /* Gán cả hai trước khi phát sự kiện: handler đọc cặp ngày
+       không thấy khoảng trung gian sai/giới hạn 31 ngày. */
+    fromInp.value=from;
+    toInp.value=to;
+    [fromInp,toInp].forEach(function(inp){
+      inp.dispatchEvent(new Event("input",{bubbles:true}));
+      inp.dispatchEvent(new Event("change",{bubbles:true}));
+    });
+    return true;
+  }
   function applyCustom(group,from,to,attempt){
     attempt=attempt||0;
     var scope=group.scopeEl&&document.contains(group.scopeEl)
@@ -634,22 +681,17 @@
       return;
     }
     if(group.type==="pair"){
-      setInput(document.getElementById("mkt483From"),from);
-      setTimeout(function(){
-        setInput(document.getElementById("mkt483To"),to);
-        schedule();
-      },60);
+      if(setInputPair(document.getElementById("mkt483From"),from,
+          document.getElementById("mkt483To"),to))
+        setTimeout(schedule,60);
+      else if(attempt<10)
+        setTimeout(function(){
+          applyCustom(group,from,to,attempt+1);},80);
       return;
     }
     if(di.from&&di.to){
-      setInput(di.from,from);
-      setTimeout(function(){
-        var di2=findDateInputs(
-          group.scopeEl&&document.contains(group.scopeEl)
-            ?group.scopeEl:document.getElementById("content"));
-        setInput(di2.to||di.to,to);
-        schedule();
-      },60);
+      setInputPair(di.from,from,di.to,to);
+      setTimeout(schedule,60);
     }else if(attempt<10){
       setTimeout(function(){
         applyCustom(group,from,to,attempt+1);},80);

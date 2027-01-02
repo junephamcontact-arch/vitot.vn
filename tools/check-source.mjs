@@ -489,3 +489,29 @@ if(errors){console.error('check-source v76: '+errors+' lỗi');process.exit(1);}
     if (!server78.includes(needle)) { console.error('v78 server phí ship thiếu', needle); e78++; }
   if (e78) process.exit(1);
 }
+
+
+// v6.020127.79 (June duyệt 08:47 02/01/2027): nút lịch đã dời
+// lên thanh cố định phải được nhận diện theo khóa màn+nhóm lọc
+// và giữ nguyên node; Từ/Đến gán cùng lúc trước sự kiện.
+{
+  let e79 = 0;
+  const cal79 = fs.readFileSync(path.join(root,'src/app/data/0484-chuan-loc-lich-toan-app.js'),'utf8');
+  const tab79 = fs.readFileSync(path.join(root,'src/app/data/0491-bo-bao-cao-sale-admin-tab-chinh-co-dinh.js'),'utf8');
+  for (const needle of ['function existingWrap(anchorEl,parent,attr,values)',
+      'wrap.getAttribute("data-vt-df-key")===key',
+      'existingWrap(g.chips[0],g.parent,g.attr,values)',
+      'existingWrap(label,holder,selAttr,vals)',
+      'function keepDateWrapsLast(slot)',
+      'wrap.closest(".vt-fixed-tabbar-slot")',
+      'function setInputPair(fromInp,from,toInp,to)',
+      'fromInp.value=from;\n    toInp.value=to;',
+      'setInputPair(di.from,from,di.to,to)'])
+    if (!cal79.includes(needle)) { console.error('v79 lịch cố định thiếu', needle); e79++; }
+  for (const needle of ['dateOrdered','if(!dateOrdered)','giữ nguyên node'])
+    if (!tab79.includes(needle)) { console.error('v79 thanh cố định thiếu', needle); e79++; }
+  if (cal79.includes('setInput(di.from,from);')) {
+    console.error('v79 còn điền Từ trước Đến gây trạng thái trung gian'); e79++;
+  }
+  if (e79) process.exit(1);
+}

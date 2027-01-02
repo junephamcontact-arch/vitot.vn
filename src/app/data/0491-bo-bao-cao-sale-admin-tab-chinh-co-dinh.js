@@ -93,10 +93,19 @@
       m.remove();
     });
     /* Lịch sát lề phải nhất: mọi vt-df-wrap dồn cuối ô
-       phải, nút Điền báo cáo giữ cạnh lịch phía trái. */
-    slot.querySelectorAll(".vt-df-wrap").forEach(function(w){
-      slot.appendChild(w);
-    });
+       phải, nút Điền báo cáo giữ cạnh lịch phía trái.
+       Đã đúng cuối ô thì giữ nguyên node, không append lại
+       mỗi lượt normalize làm click rơi giữa hai lần dời. */
+    var dateWraps=Array.prototype.slice.call(
+      slot.querySelectorAll(":scope > .vt-df-wrap"));
+    var slotChildren=Array.prototype.slice.call(slot.children);
+    var dateSuffix=slotChildren.slice(
+      slotChildren.length-dateWraps.length);
+    var dateOrdered=dateSuffix.length===dateWraps.length
+      &&dateSuffix.every(function(el,i){
+        return el===dateWraps[i];});
+    if(!dateOrdered)
+      dateWraps.forEach(function(w){slot.appendChild(w);});
     if(!slot.children.length)slot.remove();
   }
   /* Nút chức năng ở page-head (headActs: Thêm nhân sự,
