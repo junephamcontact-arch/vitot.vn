@@ -22529,7 +22529,7 @@ function shipIdentityFromPos(o, claim) {
   const hit = x => x ? { id: String(x.id || ''), name: String(x.name || '') } : null;
   if (claim && claim.shipId) return { id: String(claim.shipId), name: String(claim.shipName || (ships.find(x => String(x.id) === String(claim.shipId)) || {}).name || '') };
   const note = String((o && o.note) || '');
-  const m = note.match(/Ship:\s*([^\n\r-]+?)(?:\s*-\s*([0-9+().\s]{8,}))?(?:\s*-\s*đã\s+(?:giữ|quét)\s+\d{2}\/\d{2}\/\d{4}\s+\d{1,2}:\d{2}|\s*·\s*(?:GIỮ|QUÉT)\s*(?:\d{2}\/\d{2}\/\d{4}\s+)?\d{1,2}:\d{2})?(?:\n|$)/i)
+  const m = note.match(/Ship:\s*([^\n\r-]+?)(?:\s*-\s*([0-9+().\s]{8,}))?(?:\s*-\s*(?:đã\s+(?:giữ|quét)|xác nhận đã nhận)\s+\d{2}\/\d{2}\/\d{4}\s+\d{1,2}:\d{2}|\s*·\s*(?:GIỮ|QUÉT)\s*(?:\d{2}\/\d{2}\/\d{4}\s+)?\d{1,2}:\d{2})?(?:\n|$)/i)
     || note.match(/^([^\n\r-]+?)(?:\s*-\s*([0-9+().\s]{8,}))?\s*-\s*vận đơn gán\s+\d{2}\/\d{2}\/\d{4}\s+\d{1,2}:\d{2}(?:\n|$)/im);
   if (m) { const x = byPhone.get(digits(m[2])) || byName.get(norm(m[1])); if (x) return hit(x); }
   const mk = o && o.marketer && typeof o.marketer === 'object' ? o.marketer : null;
@@ -23034,7 +23034,13 @@ function shipStatsClassify(rows) {
    stat_date thuộc kỳ, đệm 5 phút/kỳ + gộp lượt đang chạy.
    Chỉ đọc POS, không ghi dữ liệu, không đụng bảng từng Ship. */
 const shipPosPartnersDirectCache = new Map();
-async function shipPosPartnersDirect(from, to) {
+/* v6.020127.78 (June duyệt 08:25 02/01/2027): báo cáo Phí ship nhà/
+   Số liệu ship đọc thẳng POS đúng kỳ tối đa 31 ngày, MỘT tập đơn
+   chuẩn theo stat_date = ngày thành công/đã nhận (status_history),
+   sinh cả bảng từng Ship + ĐVVC + chi tiết; không gộp/max với
+   nguồn ghi chú theo ngày giữ nữa. Đệm 5 phút/kỳ, quét bù +3 ngày
+   để bắt đơn cập nhật muộn nhưng ngày thành công thuộc kỳ. */
+async function shipPosStatsDirect(from, to) {
   const ck = from + '|' + to;
   const hit = shipPosPartnersDirectCache.get(ck);
   if (hit && hit.data && Date.now() - hit.at < 300000) return hit.data;
@@ -23047,8 +23053,10 @@ async function shipPosPartnersDirect(from, to) {
     const scanTo = addDaysKey(to, 3);
     while (d <= scanTo && dates.length < 34) { dates.push(d); d = addDaysKey(d, 1); }
     const byId = new Map();
-    for (const dk of dates) {
-      for (const o of await fetchPosCombinedDay(cfg.apiKey, cfg.shopId, dk)) {
+    for (let i = 0; i < dates.length; i += 5) {
+      const batch = await Promise.all(dates.slice(i, i + 5)
+        .map(dk => fetchPosCombinedDay(cfg.apiKey, cfg.shopId, dk)));
+      for (const orders of batch) for (const o of orders) {
         if (o && o.id != null) byId.set(String(o.id), o);
       }
     }
@@ -23066,7 +23074,9 @@ async function shipPosPartnersDirect(from, to) {
         is_marketplace: !!r.isMarketplace, internal_note: r.internalNote || ''
       };
     }).filter(r => r.stat_date >= from && r.stat_date <= to && shipStatsKindOf(r.status));
-    return shipStatsClassify(rows).posPartners;
+    const classified = shipStatsClassify(rows);
+    classified.rawRows = rows;
+    return classified;
   })();
   shipPosPartnersDirectCache.set(ck, { at: Date.now(), promise });
   try {
@@ -23077,6 +23087,10 @@ async function shipPosPartnersDirect(from, to) {
     shipPosPartnersDirectCache.delete(ck);
     throw e;
   }
+}
+async function shipPosPartnersDirect(from, to) {
+  const classified = await shipPosStatsDirect(from, to);
+  return classified ? classified.posPartners : null;
 }
 function shipStatsSummarize(b) {
   const s = { success: 0, cancel: 0, ret: 0, partial: 0, cod: 0, prepaid: 0, shipFee: 0, partnerFee: 0 };
@@ -23109,6 +23123,13 @@ function shipStatsRange(url, opts) {
   if (!from) from = (opts && opts.defaultToday) ? today : shipCodWindow(today).from;
   if (!to) to = today;
   if (!okD(from) || !okD(to) || from > to) return null;
+  /* v78: báo cáo (Kế toán/Admin/Vận đơn) tối đa 31 ngày, không cắt
+     2 ngày; cửa sổ COD Ship Hôm nay/Hôm qua giữ nguyên ở nơi khác. */
+  if (opts && opts.maxDays) {
+    const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+    if (days > opts.maxDays || to > today) return null;
+    return { from, to, days, requestedFrom: from, requestedTo: to, clamped: false };
+  }
   return shipCodClampRange(from, to); /* v191: lọc đối soát tối đa 2 ngày */
 }
 
@@ -26188,13 +26209,13 @@ async function adminRevFlows(tk) {
     }
   }
   if (p === '/api/ship-stats' && method === 'GET') {
-    return ketoanHandlers.ketoanApiShipStatsGetHandler({ needFeature, posSyncCfg, posSyncPublicStatus, send, shipStatsClassified, shipStatsRange, shipStatsSummarize, shipPosPartnersDirect }, { req, res, url, user, method, path: p });
+    return ketoanHandlers.ketoanApiShipStatsGetHandler({ needFeature, posSyncCfg, posSyncPublicStatus, send, shipStatsClassified, shipStatsRange, shipStatsSummarize, shipPosPartnersDirect, shipPosStatsDirect }, { req, res, url, user, method, path: p });
   }
   /* Drill-down: danh sách đơn cấu thành 1 ô số của bảng/panel.
      bucket = key dòng (staff:<id> / unmatched / unnamed / partner:<tên>);
      kind = success / cancel / return / partial / failed / all. */
   if (p === '/api/ship-stats/orders' && method === 'GET') {
-    return ketoanHandlers.ketoanApiShipStatsOrdersGetHandler({ POS_STATUS_LABELS, needFeature, send, shipStatsClassified, shipStatsRange }, { req, res, url, user, method, path: p });
+    return ketoanHandlers.ketoanApiShipStatsOrdersGetHandler({ POS_STATUS_LABELS, needFeature, send, shipStatsClassified, shipStatsRange, shipPosStatsDirect }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/event' && method === 'POST') {
     return khoHandlers.khoApiKhoEventPostHandler({ appendKhoEvent, audit, isAdmin, khoEvents, needUser, nowText, readBody, requireKhoWritable, send, todayKey }, { req, res, url, user, method, path: p });

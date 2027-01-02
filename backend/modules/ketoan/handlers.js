@@ -13,33 +13,39 @@ const ROUTES = Object.freeze([
    dependency tiêm từ legacy, không đổi database/giao diện. */
 async function ketoanApiShipStatsGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { needFeature, posSyncCfg, posSyncPublicStatus, send, shipStatsClassified, shipStatsRange, shipStatsSummarize, shipPosPartnersDirect } = deps;
+  const { needFeature, posSyncCfg, posSyncPublicStatus, send, shipStatsClassified, shipStatsRange, shipStatsSummarize, shipPosPartnersDirect, shipPosStatsDirect } = deps;
 
     if (!needFeature(req, res, 'ship-stats')) return;
-    const range = shipStatsRange(url);
-    if (!range) return send(res, 400, { error: 'Khoảng ngày không hợp lệ (cần từ ngày ≤ đến ngày, dạng YYYY-MM-DD).' });
+    const range = shipStatsRange(url, { maxDays: 31 });
+    if (!range) return send(res, 400, { error: 'Khoảng ngày không hợp lệ (từ ngày ≤ đến ngày ≤ hôm nay, tối đa 31 ngày).' });
     const cfg = posSyncCfg();
     const sync = { hasKey: !!cfg.apiKey, shopId: cfg.shopId, lastRun: cfg.orders.lastRun || cfg.shipstats.lastRun, autoEnabled: cfg.autoEnabled !== false, status: posSyncPublicStatus(cfg) };
     const zero = { success: 0, cancel: 0, ret: 0, partial: 0, failed: 0, total: 0, failRate: 0, cod: 0, prepaid: 0, shipFee: 0, partnerFee: 0, chenh: 0 };
-    const classified = await shipStatsClassified(range.from, range.to); /* .24: đệm phân loại dùng chung */
-    const { buckets, partners } = classified;
-    /* ĐVVC/5 ô: đọc thẳng POS đúng kỳ (đệm 5 phút phía helper);
-       POS lỗi/trống mới fallback RAM đồng bộ. Bảng từng Ship
-       (rows/partners) giữ nguyên nguồn cũ, không đụng. */
-    let posPartners = classified.posPartners;
-    if (typeof shipPosPartnersDirect === 'function') {
-      try {
-        const direct = await shipPosPartnersDirect(range.from, range.to);
-        if (Array.isArray(direct) && direct.some(b => (b.orders || []).length)) posPartners = direct;
-      } catch (e) { console.error('[ship-stats] đọc thẳng POS cho ĐVVC lỗi:', e.message); }
+    /* v78: MỘT tập đơn POS chuẩn đúng kỳ (tối đa 31 ngày) theo ngày
+       thành công/đã nhận sinh cả bảng từng Ship, ĐVVC và chi tiết.
+       POS lỗi: kỳ trong cửa sổ RAM 2 ngày mới fallback đệm đồng bộ;
+       kỳ cũ hơn trả lỗi rõ, không hiện 0 giả. */
+    let classified = null, source = 'pos-direct';
+    if (typeof shipPosStatsDirect === 'function') {
+      try { classified = await shipPosStatsDirect(range.from, range.to); }
+      catch (e) { console.error('[ship-stats] đọc thẳng POS lỗi:', e.message); }
     }
+    if (!classified) {
+      const winFrom = new Date(Date.now() + 7 * 3600000 - 86400000).toISOString().slice(0, 10);
+      if (range.from < winFrom)
+        return send(res, 502, { error: 'Chưa đọc được POS cho kỳ đã chọn, thử lại sau.', code: 'SHIP_STATS_POS_UNAVAILABLE' });
+      classified = await shipStatsClassified(range.from, range.to);
+      source = 'ram-2d';
+    }
+    const { buckets, partners } = classified;
+    const posPartners = classified.posPartners;
     const pub = b => { const s = shipStatsSummarize(b); return { key: b.key, type: b.type, name: b.name, ...s }; };
     const pubRows = buckets.map(pub);
     const total = { ...zero };
     for (const r of pubRows) for (const k of ['success', 'cancel', 'ret', 'partial', 'failed', 'total', 'cod', 'prepaid', 'shipFee', 'partnerFee', 'chenh']) total[k] += r[k] || 0;
     total.failRate = total.total ? total.failed / total.total : 0;
     return send(res, 200, {
-      ok: true, dbReady: true, from: range.from, to: range.to,
+      ok: true, dbReady: true, from: range.from, to: range.to, days: range.days, source, dateBasis: 'success-date',
       cards: { success: total.success, failed: total.failed, cod: total.cod, prepaid: total.prepaid, partnerFee: total.partnerFee },
       rows: pubRows, total, partners: partners.map(pub), posPartners: (posPartners || []).map(b => ({ ...pub(b), partnerFee: shipStatsSummarize(b).partnerFee || 0 })), sync
     });
@@ -47,15 +53,25 @@ async function ketoanApiShipStatsGetHandler(deps, ctx) {
 
 async function ketoanApiShipStatsOrdersGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { POS_STATUS_LABELS, needFeature, send, shipStatsClassified, shipStatsRange } = deps;
+  const { POS_STATUS_LABELS, needFeature, send, shipStatsClassified, shipStatsRange, shipPosStatsDirect } = deps;
 
     if (!needFeature(req, res, 'ship-stats')) return;
-    const range = shipStatsRange(url);
-    if (!range) return send(res, 400, { error: 'Khoảng ngày không hợp lệ (cần từ ngày ≤ đến ngày, dạng YYYY-MM-DD).' });
+    const range = shipStatsRange(url, { maxDays: 31 });
+    if (!range) return send(res, 400, { error: 'Khoảng ngày không hợp lệ (từ ngày ≤ đến ngày ≤ hôm nay, tối đa 31 ngày).' });
     const bucketKey = String(url.searchParams.get('bucket') || '');
     const kindQ = String(url.searchParams.get('kind') || 'all');
     if (!['success', 'cancel', 'return', 'partial', 'failed', 'all'].includes(kindQ)) return send(res, 400, { error: 'Loại đơn không hợp lệ.' });
-    const { buckets, partners } = await shipStatsClassified(range.from, range.to); /* .24: dùng chung đệm với /api/ship-stats */
+    let classified = null;
+    if (typeof shipPosStatsDirect === 'function') {
+      try { classified = await shipPosStatsDirect(range.from, range.to); } catch (e) { console.error('[ship-stats/orders] đọc thẳng POS lỗi:', e.message); }
+    }
+    if (!classified) {
+      const winFrom = new Date(Date.now() + 7 * 3600000 - 86400000).toISOString().slice(0, 10);
+      if (range.from < winFrom)
+        return send(res, 502, { error: 'Chưa đọc được POS cho kỳ đã chọn, thử lại sau.', code: 'SHIP_STATS_POS_UNAVAILABLE' });
+      classified = await shipStatsClassified(range.from, range.to);
+    }
+    const { buckets, partners } = classified;
     const bucket = [...buckets, ...partners].find(b => b.key === bucketKey);
     if (!bucket) return send(res, 404, { error: 'Không tìm thấy dòng số liệu này trong khoảng ngày đã chọn.' });
     const want = kindQ === 'return' ? 'ret' : kindQ;

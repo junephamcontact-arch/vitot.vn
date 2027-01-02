@@ -471,3 +471,21 @@ if(errors){console.error('check-source v76: '+errors+' lỗi');process.exit(1);}
       || !list77.includes('r.originalCode')) { console.error('v77 mã gốc bản ghi chưa đủ'); e77++; }
   if (e77) process.exit(1);
 }
+
+// v6.020127.78 (June duyệt 08:25 02/01/2027): Phí ship nhà một
+// trạng thái lịch, một tập đơn POS chuẩn tối đa 31 ngày.
+{
+  let e78 = 0;
+  const fee78 = fs.readFileSync(path.join(root,'src/app/data/0480-phi-ship-nha-ke-toan-that.js'),'utf8');
+  const ketoan78 = fs.readFileSync(path.join(root,'backend/modules/ketoan/handlers.js'),'utf8');
+  const server78 = fs.readFileSync(path.join(root,'backend/app-cu/server.js'),'utf8');
+  for (const needle of ['pendingCustom','f_ktShipFrom','data-kt-ship-retry','Đang tải Phí ship nhà','Chưa khớp Ship','timeout:90000'])
+    if (!fee78.includes(needle)) { console.error('v78 phí ship thiếu', needle); e78++; }
+  for (const bad of ['ship-pos-note-stats','Chọn kỳ Phí ship nhà','Math.max(x[k]'])
+    if (fee78.includes(bad)) { console.error('v78 phí ship còn đường cũ', bad); e78++; }
+  for (const needle of ['maxDays: 31','shipPosStatsDirect','SHIP_STATS_POS_UNAVAILABLE',"dateBasis: 'success-date'"])
+    if (!ketoan78.includes(needle)) { console.error('v78 backend phí ship thiếu', needle); e78++; }
+  for (const needle of ['async function shipPosStatsDirect','opts.maxDays','xác nhận đã nhận'])
+    if (!server78.includes(needle)) { console.error('v78 server phí ship thiếu', needle); e78++; }
+  if (e78) process.exit(1);
+}
