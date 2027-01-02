@@ -483,7 +483,7 @@ if(errors){console.error('check-source v76: '+errors+' lỗi');process.exit(1);}
     if (!fee78.includes(needle)) { console.error('v78 phí ship thiếu', needle); e78++; }
   for (const bad of ['ship-pos-note-stats','Chọn kỳ Phí ship nhà','Math.max(x[k]'])
     if (fee78.includes(bad)) { console.error('v78 phí ship còn đường cũ', bad); e78++; }
-  for (const needle of ['maxDays: 31','shipPosStatsDirect','SHIP_STATS_POS_UNAVAILABLE',"dateBasis: 'success-date'"])
+  for (const needle of ['maxDays: 31','shipPosStatsDirect','SHIP_STATS_POS_UNAVAILABLE',"dateBasis: unified ? 'admin-pos-note' : 'success-date'"])
     if (!ketoan78.includes(needle)) { console.error('v78 backend phí ship thiếu', needle); e78++; }
   for (const needle of ['async function shipPosStatsDirect','opts.maxDays','xác nhận đã nhận'])
     if (!server78.includes(needle)) { console.error('v78 server phí ship thiếu', needle); e78++; }
@@ -514,4 +514,24 @@ if(errors){console.error('check-source v76: '+errors+' lỗi');process.exit(1);}
     console.error('v79 còn điền Từ trước Đến gây trạng thái trung gian'); e79++;
   }
   if (e79) process.exit(1);
+}
+
+
+// v6.020127.80 (June 10:48 02/01/2027): Admin là chuẩn, Kế toán
+// dùng nguồn chung Admin/POS; không quay lại tập terminal riêng.
+{
+  let e80 = 0;
+  const fee80 = fs.readFileSync(path.join(root,'src/app/data/0480-phi-ship-nha-ke-toan-that.js'),'utf8');
+  const ketoan80 = fs.readFileSync(path.join(root,'backend/modules/ketoan/handlers.js'),'utf8');
+  const server80 = fs.readFileSync(path.join(root,'backend/app-cu/server.js'),'utf8');
+  for (const needle of ['stats.adminRows','stats.adminOrdersByShip','ordersByKey','Cùng nguồn Admin/POS','var ms=today.slice(0,8)+"01",w=bkk(-6)'])
+    if (!fee80.includes(needle)) { console.error('v80 phí ship thiếu', needle); e80++; }
+  for (const needle of ['shipAdminUnifiedStats','adminRows: unified','adminOrdersByShip: unified',"dateBasis: unified ? 'admin-pos-note'"])
+    if (!ketoan80.includes(needle)) { console.error('v80 backend phí ship thiếu', needle); e80++; }
+  for (const needle of ['async function shipPosOrdersDirect','async function shipPosNoteStatsDirect','async function shipAdminUnifiedStats','ordersByShip','shipPosNoteStatsDirect(from,to)'])
+    if (!server80.includes(needle)) { console.error('v80 server nguồn chung thiếu', needle); e80++; }
+  if (fee80.includes('tính theo ngày thành công/đã nhận')) {
+    console.error('v80 phí ship còn nhãn nguồn cũ'); e80++;
+  }
+  if (e80) process.exit(1);
 }

@@ -13,7 +13,7 @@ const ROUTES = Object.freeze([
    dependency tiêm từ legacy, không đổi database/giao diện. */
 async function ketoanApiShipStatsGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { needFeature, posSyncCfg, posSyncPublicStatus, send, shipStatsClassified, shipStatsRange, shipStatsSummarize, shipPosPartnersDirect, shipPosStatsDirect } = deps;
+  const { needFeature, posSyncCfg, posSyncPublicStatus, send, shipStatsClassified, shipStatsRange, shipStatsSummarize, shipPosPartnersDirect, shipPosStatsDirect, shipAdminUnifiedStats } = deps;
 
     if (!needFeature(req, res, 'ship-stats')) return;
     const range = shipStatsRange(url, { maxDays: 31 });
@@ -21,13 +21,17 @@ async function ketoanApiShipStatsGetHandler(deps, ctx) {
     const cfg = posSyncCfg();
     const sync = { hasKey: !!cfg.apiKey, shopId: cfg.shopId, lastRun: cfg.orders.lastRun || cfg.shipstats.lastRun, autoEnabled: cfg.autoEnabled !== false, status: posSyncPublicStatus(cfg) };
     const zero = { success: 0, cancel: 0, ret: 0, partial: 0, failed: 0, total: 0, failRate: 0, cod: 0, prepaid: 0, shipFee: 0, partnerFee: 0, chenh: 0 };
-    /* v78: MỘT tập đơn POS chuẩn đúng kỳ (tối đa 31 ngày) theo ngày
-       thành công/đã nhận sinh cả bảng từng Ship, ĐVVC và chi tiết.
-       POS lỗi: kỳ trong cửa sổ RAM 2 ngày mới fallback đệm đồng bộ;
+    /* v80: nguồn chung chuẩn Admin/POS sinh hàng từng Ship + chi
+       tiết cho Kế toán; classified/posPartners vẫn giữ nguyên cho
+       5 ô + ĐVVC Admin. POS lỗi: kỳ trong RAM 2 ngày mới fallback;
        kỳ cũ hơn trả lỗi rõ, không hiện 0 giả. */
-    let classified = null, source = 'pos-direct';
-    if (typeof shipPosStatsDirect === 'function') {
-      try { classified = await shipPosStatsDirect(range.from, range.to); }
+    let classified = null, source = 'admin-pos-unified', unified = null;
+    if (typeof shipAdminUnifiedStats === 'function') {
+      try { unified = await shipAdminUnifiedStats(range.from, range.to); classified = unified && unified.classified; }
+      catch (e) { console.error('[ship-stats] nguồn chung Admin/POS lỗi:', e.message); }
+    }
+    if (!classified && typeof shipPosStatsDirect === 'function') {
+      try { classified = await shipPosStatsDirect(range.from, range.to); source = 'pos-direct'; }
       catch (e) { console.error('[ship-stats] đọc thẳng POS lỗi:', e.message); }
     }
     if (!classified) {
@@ -45,7 +49,7 @@ async function ketoanApiShipStatsGetHandler(deps, ctx) {
     for (const r of pubRows) for (const k of ['success', 'cancel', 'ret', 'partial', 'failed', 'total', 'cod', 'prepaid', 'shipFee', 'partnerFee', 'chenh']) total[k] += r[k] || 0;
     total.failRate = total.total ? total.failed / total.total : 0;
     return send(res, 200, {
-      ok: true, dbReady: true, from: range.from, to: range.to, days: range.days, source, dateBasis: 'success-date',
+      ok: true, dbReady: true, from: range.from, to: range.to, days: range.days, source, dateBasis: unified ? 'admin-pos-note' : 'success-date', adminRows: unified ? unified.rows : null, adminOrdersByShip: unified ? unified.ordersByShip : null,
       cards: { success: total.success, failed: total.failed, cod: total.cod, prepaid: total.prepaid, partnerFee: total.partnerFee },
       rows: pubRows, total, partners: partners.map(pub), posPartners: (posPartners || []).map(b => ({ ...pub(b), partnerFee: shipStatsSummarize(b).partnerFee || 0 })), sync
     });
@@ -53,7 +57,7 @@ async function ketoanApiShipStatsGetHandler(deps, ctx) {
 
 async function ketoanApiShipStatsOrdersGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { POS_STATUS_LABELS, needFeature, send, shipStatsClassified, shipStatsRange, shipPosStatsDirect } = deps;
+  const { POS_STATUS_LABELS, needFeature, send, shipStatsClassified, shipStatsRange, shipPosStatsDirect, shipAdminUnifiedStats } = deps;
 
     if (!needFeature(req, res, 'ship-stats')) return;
     const range = shipStatsRange(url, { maxDays: 31 });
@@ -61,8 +65,12 @@ async function ketoanApiShipStatsOrdersGetHandler(deps, ctx) {
     const bucketKey = String(url.searchParams.get('bucket') || '');
     const kindQ = String(url.searchParams.get('kind') || 'all');
     if (!['success', 'cancel', 'return', 'partial', 'failed', 'all'].includes(kindQ)) return send(res, 400, { error: 'Loại đơn không hợp lệ.' });
-    let classified = null;
-    if (typeof shipPosStatsDirect === 'function') {
+    let classified = null, unified = null;
+    if (typeof shipAdminUnifiedStats === 'function') {
+      try { unified = await shipAdminUnifiedStats(range.from, range.to); classified = unified && unified.classified; }
+      catch (e) { console.error('[ship-stats/orders] nguồn chung Admin/POS lỗi:', e.message); }
+    }
+    if (!classified && typeof shipPosStatsDirect === 'function') {
       try { classified = await shipPosStatsDirect(range.from, range.to); } catch (e) { console.error('[ship-stats/orders] đọc thẳng POS lỗi:', e.message); }
     }
     if (!classified) {
@@ -74,6 +82,19 @@ async function ketoanApiShipStatsOrdersGetHandler(deps, ctx) {
     const { buckets, partners } = classified;
     const bucket = [...buckets, ...partners].find(b => b.key === bucketKey);
     if (!bucket) return send(res, 404, { error: 'Không tìm thấy dòng số liệu này trong khoảng ngày đã chọn.' });
+    if (unified && unified.ordersByShip && unified.ordersByShip[bucket.name]) {
+      const wantAdmin = kindQ === 'return' ? 'ret' : kindQ;
+      const all = unified.ordersByShip[bucket.name]
+        .filter(o => wantAdmin === 'all' || (wantAdmin === 'failed' ? o.resultKey !== 'success' : o.resultKey === wantAdmin));
+      const orders = all.slice(0, 1000).map(o => ({
+        id: String(o.code), statusLabel: o.status || o.result || '', result: o.result || '',
+        resultKey: o.resultKey || '', statusAt: o.at || '', statDate: o.date || '',
+        customer: o.customer || '', phone: o.phone || '', address: o.address || '',
+        items: o.items || [], cod: Number(o.cod) || 0, partnerFee: Number(o.fee) || 0,
+        shipName: bucket.name, partnerName: o.partnerName || '', assignedBy: o.assignedBy || ''
+      }));
+      return send(res, 200, { ok: true, dbReady: true, bucket: { key: bucket.key, type: bucket.type, name: bucket.name }, kind: kindQ, orders, total: all.length, truncated: all.length > orders.length, source: 'admin-pos-unified' });
+    }
     const want = kindQ === 'return' ? 'ret' : kindQ;
     const items = bucket.orders
       .filter(x => want === 'all' || (want === 'failed' ? x.kind !== 'success' : x.kind === want))

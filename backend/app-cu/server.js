@@ -23034,15 +23034,15 @@ function shipStatsClassify(rows) {
    stat_date thuộc kỳ, đệm 5 phút/kỳ + gộp lượt đang chạy.
    Chỉ đọc POS, không ghi dữ liệu, không đụng bảng từng Ship. */
 const shipPosPartnersDirectCache = new Map();
-/* v6.020127.78 (June duyệt 08:25 02/01/2027): báo cáo Phí ship nhà/
-   Số liệu ship đọc thẳng POS đúng kỳ tối đa 31 ngày, MỘT tập đơn
-   chuẩn theo stat_date = ngày thành công/đã nhận (status_history),
-   sinh cả bảng từng Ship + ĐVVC + chi tiết; không gộp/max với
-   nguồn ghi chú theo ngày giữ nữa. Đệm 5 phút/kỳ, quét bù +3 ngày
-   để bắt đơn cập nhật muộn nhưng ngày thành công thuộc kỳ. */
-async function shipPosStatsDirect(from, to) {
+const shipPosOrdersDirectCache = new Map();
+/* v6.020127.80 (June 10:48 02/01/2027): Admin là chuẩn. Một lượt
+   quét POS dùng chung cho (1) kết quả trạng thái cuối và (2) ghi chú
+   Ship giữ/xác nhận; hợp nhất với sổ app đúng công thức bảng Admin
+   Theo từng ship. Kế toán dùng chính hàng/chi tiết này, không còn
+   tập POS riêng theo ngày thành công làm mất đơn Admin đang có. */
+async function shipPosOrdersDirect(from, to) {
   const ck = from + '|' + to;
-  const hit = shipPosPartnersDirectCache.get(ck);
+  const hit = shipPosOrdersDirectCache.get(ck);
   if (hit && hit.data && Date.now() - hit.at < 300000) return hit.data;
   if (hit && hit.promise) return hit.promise;
   const promise = (async () => {
@@ -23060,9 +23060,29 @@ async function shipPosStatsDirect(from, to) {
         if (o && o.id != null) byId.set(String(o.id), o);
       }
     }
+    return { cfg, orders: [...byId.values()] };
+  })();
+  shipPosOrdersDirectCache.set(ck, { at: Date.now(), promise });
+  try {
+    const data = await promise;
+    shipPosOrdersDirectCache.set(ck, { at: Date.now(), data });
+    return data;
+  } catch (e) {
+    shipPosOrdersDirectCache.delete(ck);
+    throw e;
+  }
+}
+async function shipPosStatsDirect(from, to) {
+  const ck = from + '|' + to;
+  const hit = shipPosPartnersDirectCache.get(ck);
+  if (hit && hit.data && Date.now() - hit.at < 300000) return hit.data;
+  if (hit && hit.promise) return hit.promise;
+  const promise = (async () => {
+    const direct = await shipPosOrdersDirect(from, to);
+    if (!direct) return null;
     const claims = shipPosClaims();
-    const rows = [...byId.values()].map(o => {
-      const r = shipStatsRowFromPos(o, claims, cfg.shopId);
+    const rows = direct.orders.map(o => {
+      const r = shipStatsRowFromPos(o, claims, direct.cfg.shopId);
       return {
         pos_order_id: r.posOrderId, shop_id: r.shopId, status: r.status,
         status_at: r.statusAt, received_at: r.receivedAt, stat_date: r.statDate,
@@ -23088,9 +23108,242 @@ async function shipPosStatsDirect(from, to) {
     throw e;
   }
 }
-async function shipPosPartnersDirect(from, to) {
-  const classified = await shipPosStatsDirect(from, to);
-  return classified ? classified.posPartners : null;
+async function shipPosNoteStatsDirect(from, to) {
+  const direct = await shipPosOrdersDirect(from, to);
+  if (!direct) return null;
+  const ships = {}, partners = {}, rows = [];
+  for (const o of direct.orders) {
+    const note = String(o.note || ''), partner = o.partner && o.partner.partner_name ? String(o.partner.partner_name).trim() : '';
+    const m = note.match(/Ship:\s*([^\-\n]+)-[^\n]*(?:xác nhận đã nhận|đã giữ)\s+(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}:\d{2}))?/);
+    const noteDate = m ? m[4] + '-' + m[3] + '-' + m[2] : '';
+    const kind = [3,16].includes(Number(o.status)) ? 'success' : Number(o.status) === 6 ? 'cancel' : Number(o.status) === 5 ? 'ret' : Number(o.status) === 15 ? 'partial' : '';
+    const addressOf = () => {
+      const sa = (o.shipping_address && typeof o.shipping_address === 'object') ? o.shipping_address : {};
+      return { sa, address: String(sa.full_address || sa.new_full_address || '').trim() || [sa.address,sa.commune_name,sa.district_name,sa.province_name].map(x => String(x || '').trim()).filter(Boolean).join(', ') };
+    };
+    const itemsOf = () => (Array.isArray(o.items) ? o.items : []).map(it => ({ name: String((it.variation_info && it.variation_info.name) || it.name || 'Sản phẩm'), qty: Number(it.quantity) || 0 }));
+    if (m && noteDate >= from && noteDate <= to) {
+      const name = m[1].trim();
+      ships[name] = ships[name] || { name, success: 0, cancel: 0, ret: 0, partial: 0, holding: 0, cod: 0, partnerFee: 0 };
+      if ([8,9,2].includes(Number(o.status))) ships[name].holding++;
+      else if (kind) { ships[name][kind]++; if (kind === 'success') { ships[name].cod += Number(o.cod) || 0; ships[name].partnerFee += Number(o.partner_fee) || 0; } }
+      const { sa, address } = addressOf();
+      rows.push({ orderId: o.id, shipName: name, status: o.status, statusLabel: POS_STATUS_LABELS[Number(o.status)] || String(o.status_name || ''), resultKey: kind === 'success' ? 'success' : kind === 'cancel' ? 'cancelled' : kind === 'ret' ? 'returned' : kind, cod: Number(o.cod) || 0, partnerFee: Number(o.partner_fee) || 0, shippingFee: Number(o.shipping_fee) || 0, totalPrice: Number(o.total_price) || 0, noteDate, resultAt: noteDate + (m[5] ? 'T' + m[5] + ':00+07:00' : 'T00:00:00+07:00'), updatedAt: String(o.updated_at || ''), insertedAt: String(o.inserted_at || ''), customer: String(o.bill_full_name || sa.full_name || ''), phone: posOrderPhone(o), address, items: itemsOf(), partnerName: partner, sourceName: String(o.order_sources_name || ''), receiveMethod: 'Tự giữ / quét QR' });
+    }
+    if (!m) {
+      const alt = note.match(/Ship:\s*([^\-\n]+)-[^\n]*(hủy giữ|đã quét)\s+(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}:\d{2}))?/)
+        || note.match(/^\s*([^\-\n]+)-[^\n]*(vận đơn gán|vận đơn hủy)\s+(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}:\d{2}))?/);
+      if (alt) {
+        const altDate = alt[5] + '-' + alt[4] + '-' + alt[3];
+        if (altDate >= from && altDate <= to) {
+          const { sa, address } = addressOf();
+          const rk = /hủy/.test(alt[2]) ? 'cancelHold' : 'holding';
+          rows.push({ orderId: o.id, shipName: alt[1].trim(), status: o.status, statusLabel: POS_STATUS_LABELS[Number(o.status)] || String(o.status_name || ''), resultKey: rk, cod: Number(o.cod) || 0, partnerFee: Number(o.partner_fee) || 0, shippingFee: Number(o.shipping_fee) || 0, totalPrice: Number(o.total_price) || 0, noteDate: altDate, resultAt: altDate + (alt[6] ? 'T' + alt[6] + ':00+07:00' : 'T00:00:00+07:00'), updatedAt: String(o.updated_at || ''), insertedAt: String(o.inserted_at || ''), customer: String(o.bill_full_name || sa.full_name || ''), phone: posOrderPhone(o), address, items: itemsOf(), partnerName: partner, sourceName: String(o.order_sources_name || ''), assignedBy: /vận đơn gán/.test(alt[2]) ? 'Vận đơn' : '', receiveMethod: /vận đơn gán/.test(alt[2]) ? 'Vận đơn gán' : /đã quét/.test(alt[2]) ? 'Quét QR' : 'Tự giữ' });
+        }
+      }
+    }
+    if (partner && kind && !m) {
+      partners[partner] = partners[partner] || { name: partner, success: 0, cancel: 0, ret: 0, partial: 0, cod: 0, partnerFee: 0 };
+      partners[partner][kind]++;
+      if (kind === 'success') { partners[partner].cod += Number(o.cod) || 0; partners[partner].partnerFee += Number(o.partner_fee) || 0; }
+    }
+  }
+  return { ok: true, from, to, rows: Object.values(ships), partners: Object.values(partners), orders: rows };
+}
+const shipAdminUnifiedCache = new Map();
+async function shipAdminUnifiedStats(from, to) {
+  const ck = from + '|' + to;
+  const hit = shipAdminUnifiedCache.get(ck);
+  if (hit && hit.data && Date.now() - hit.at < 15000) return hit.data;
+  if (hit && hit.promise) return hit.promise;
+  const promise = (async () => {
+    const [classified, note, shipsList] = await Promise.all([
+      shipPosStatsDirect(from, to),
+      shipPosNoteStatsDirect(from, to),
+      shipHistShipsList().catch(() => [])
+    ]);
+    if (!classified || !note) return null;
+    const win = shipCodWindow();
+    const ovFrom = from > win.from ? from : win.from;
+    const ovTo = to < win.to ? to : win.to;
+    const hasOverview = ovFrom <= ovTo;
+    const historyRows = hasOverview
+      ? filterShipTestHidden(await vandonRowsForRange(ovFrom, ovTo, { overview: true }))
+      : [];
+    const overview = hasOverview
+      ? vandonAggregate(historyRows, ovFrom, ovTo, shipsList)
+      : { ships: [], totals: null };
+    const NAMES = ['Lê Tuấn Sơn','Đỗ Văn Chiến','Nguyễn Bá Dần','Nguyễn Gia Bảo','Nguyễn Xuân Hoàng','Ahamove'];
+    const norm = x => String(x || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const canon = name => {
+      const n = norm(name);
+      for (const x of NAMES) if (norm(x) === n) return x;
+      return /ahamove/.test(n) ? 'Ahamove' : '';
+    };
+    const num = v => { const n = Number(v); return isFinite(n) ? n : 0; };
+    const zero = name => ({ name, total: 0, received: 0, cancel: 0, ret: 0, partial: 0, sent: 0, cancelHold: 0, holding: 0, cod: 0, fee: 0, _claimed: 0 });
+    const rowsByName = {};
+    NAMES.forEach(n => { rowsByName[n] = zero(n); });
+    const mergeMax = (row, src) => {
+      ['received','cancel','ret','partial','sent','cancelHold','holding','cod','fee']
+        .forEach(k => { row[k] = Math.max(row[k] || 0, num(src[k])); });
+    };
+    for (const s of overview.ships || []) {
+      const name = canon(s.shipName);
+      if (!name) continue;
+      const r = rowsByName[name];
+      r._claimed = Math.max(r._claimed, num(s.received));
+      mergeMax(r, { received: s.success, cancel: s.cancelled, ret: s.returned,
+        partial: s.partial, sent: s['pos-shipped'], cancelHold: s.unclaimed,
+        holding: s.holding, cod: s.cod, fee: s.partnerFee });
+    }
+    const pub = b => ({ key: b.key, type: b.type, name: b.name, ...shipStatsSummarize(b) });
+    const statsRows = (classified.buckets || []).map(pub);
+    const statsPartners = (classified.partners || []).map(pub);
+    const seenStats = {};
+    statsRows.forEach(x => { seenStats[x.name] = x; });
+    for (const x of note.rows || []) {
+      const y = seenStats[x.name];
+      if (!y) statsRows.push({ ...x });
+      else ['success','cancel','ret','partial','cod','partnerFee']
+        .forEach(k => { y[k] = Math.max(num(y[k]), num(x[k])); });
+    }
+    for (const s of [...statsRows, ...statsPartners]) {
+      const name = canon(s.name);
+      if (!name) continue;
+      mergeMax(rowsByName[name], { received: s.success, cancel: s.cancel,
+        ret: s.ret, partial: s.partial, cod: s.cod, fee: s.partnerFee });
+    }
+    const terminalIds = new Set(historyRows
+      .filter(r => r.ship_confirmed_at || r.unclaimed_at || r.ended_at)
+      .map(r => String(r.pos_order_id)));
+    const held = {};
+    const claimOrders = [];
+    for (const c of Object.values(shipPosClaims() || {})) {
+      const name = canon(c && c.shipName);
+      const cd = isoToBkkDateKey(c && c.at);
+      if (!name || !cd || cd < from || cd > to) continue;
+      if (terminalIds.has(String(c.orderId))) continue;
+      held[name] = (held[name] || 0) + 1;
+      claimOrders.push({ name, claim: c, date: cd });
+    }
+    const isToday = from === todayKey() && to === todayKey();
+    NAMES.forEach(n => {
+      const r = rowsByName[n];
+      if (isToday) {
+        r.holding = held[n] || r.holding || 0;
+        r._claimed = r.received + r.cancel + r.ret + r.partial + r.sent + r.holding;
+      } else {
+        r.holding = Math.max(r.holding, held[n] || 0);
+        r._claimed = Math.max(r._claimed, held[n] || 0);
+      }
+    });
+    const rows = NAMES.map(name => {
+      const r = rowsByName[name];
+      const outcomes = r.received + r.cancel + r.ret + r.partial + r.sent;
+      r.total = Math.max(r._claimed || 0, outcomes + r.cancelHold, r.holding);
+      delete r._claimed;
+      return r;
+    });
+    const noteHolding = {};
+    (note.rows || []).forEach(x => { noteHolding[x.name] = num(x.holding); });
+    rows.forEach(r => {
+      if (noteHolding[r.name]) {
+        r.holding = Math.max(r.holding, noteHolding[r.name]);
+        r.total = r.received + r.cancel + r.ret + r.partial + r.sent + r.holding;
+      }
+    });
+    /* Chi tiết cùng cách Admin hợp nhất: ghi chú POS + sổ app +
+       kết quả POS + claim đang giữ, một mã đơn một dòng/Ship. */
+    const ordersByShip = {};
+    NAMES.forEach(n => { ordersByShip[n] = []; });
+    const addOrder = (name, o) => {
+      if (!name || !o || !o.code) return;
+      const list = ordersByShip[name];
+      const old = list.find(x => String(x.code) === String(o.code));
+      if (!old) { list.push(o); return; }
+      for (const f of ['date','at','status','result','resultKey','customer','phone','address','assignedBy','partnerName','sourceName','claimedAt','confirmedAt','endedAt'])
+        if (!old[f] && o[f]) old[f] = o[f];
+      if (!old.cod && o.cod) old.cod = o.cod;
+      if (!old.fee && o.fee) old.fee = o.fee;
+      if (!old.totalPrice && o.totalPrice) old.totalPrice = o.totalPrice;
+      if ((!old.items || !old.items.length) && o.items && o.items.length) old.items = o.items;
+    };
+    const resultOfStatus = st => [3,16].includes(Number(st)) ? ['success','Đã nhận']
+      : Number(st) === 6 ? ['cancel','Hủy'] : Number(st) === 5 ? ['ret','Hoàn']
+      : Number(st) === 15 ? ['partial','Hoàn 1 phần'] : Number(st) === 2 ? ['sent','Đã gửi hàng'] : ['holding','Đang giữ'];
+    for (const o of note.orders || []) {
+      if (o.resultKey === 'cancelHold') continue;
+      const name = canon(o.shipName);
+      const [rk, label] = resultOfStatus(o.status);
+      addOrder(name, { code: String(o.orderId), date: o.noteDate || '', at: o.resultAt || '',
+        status: o.statusLabel || label, result: label, resultKey: rk,
+        customer: o.customer || '', phone: o.phone || '', address: o.address || '',
+        items: o.items || [], cod: num(o.cod), fee: num(o.partnerFee),
+        totalPrice: num(o.totalPrice), partnerName: o.partnerName || '',
+        sourceName: o.sourceName || '', assignedBy: o.assignedBy || '',
+        claimedAt: o.resultAt || '', confirmedAt: rk === 'success' ? (o.resultAt || '') : '' });
+    }
+    const inRange = d => !!d && d >= from && d <= to;
+    for (const r of historyRows) {
+      if (!(inRange(r.claimed_date) || inRange(r.ship_confirmed_date) || inRange(r.ended_date) || inRange(r.unclaimed_date))) continue;
+      const name = canon(r.ship_name);
+      if (!name) continue;
+      const pubRow = shipHistPub(r, false);
+      let rk = 'holding', label = 'Đang giữ';
+      if (pubRow.status === 'unclaimed') { rk = 'cancelHold'; label = 'Hủy giữ'; }
+      else if (pubRow.status === 'pos-shipped') { rk = 'sent'; label = 'Đã gửi hàng'; }
+      else if (['pending-vandon','vandon-confirmed','pos-received'].includes(pubRow.status)) { rk = 'success'; label = 'Đã nhận'; }
+      else [rk, label] = resultOfStatus(pubRow.posStatus);
+      if (rk === 'cancelHold') continue;
+      addOrder(name, { code: String(pubRow.orderId),
+        date: pubRow.shipConfirmedDate || pubRow.claimedDate || String(pubRow.endedAt || '').slice(0,10),
+        at: pubRow.shipConfirmedAt || pubRow.endedAt || pubRow.claimedAt || '',
+        status: pubRow.posStatusName || pubRow.statusLabel || label,
+        result: label, resultKey: rk, customer: pubRow.customer || '',
+        phone: pubRow.phone || '', address: pubRow.address || '', items: [],
+        cod: num(pubRow.cod), fee: num(pubRow.partnerFee), totalPrice: 0,
+        partnerName: '', sourceName: '', assignedBy: pubRow.assignedByName || '',
+        claimedAt: pubRow.claimedAt || '', confirmedAt: pubRow.shipConfirmedAt || '',
+        endedAt: pubRow.endedAt || '' });
+    }
+    for (const b of [...(classified.buckets || []), ...(classified.partners || [])]) {
+      const name = canon(b.name);
+      if (!name) continue;
+      for (const x of b.orders || []) {
+        const r = x.row;
+        const [rk, label] = resultOfStatus(r.status);
+        addOrder(name, { code: String(r.pos_order_id), date: r.stat_date || '',
+          at: r.status_at || '', status: POS_STATUS_LABELS[Number(r.status)] || label,
+          result: label, resultKey: rk, customer: '', phone: '', address: '',
+          items: [], cod: num(r.cod), fee: num(r.partner_fee),
+          totalPrice: num(r.total_price), partnerName: r.partner_name || '',
+          sourceName: r.source_name || '', assignedBy: '', claimedAt: '',
+          confirmedAt: rk === 'success' ? (r.received_at || r.status_at || '') : '' });
+      }
+    }
+    for (const x of claimOrders) {
+      addOrder(x.name, { code: String(x.claim.orderId), date: x.date,
+        at: String(x.claim.at || ''), status: 'Đang giữ', result: 'Đang giữ',
+        resultKey: 'holding', customer: '', phone: '', address: '', items: [],
+        cod: 0, fee: 0, totalPrice: 0, partnerName: '', sourceName: '',
+        assignedBy: x.claim.assignedByName || '', claimedAt: String(x.claim.at || '') });
+    }
+    NAMES.forEach(n => ordersByShip[n].sort((a,b) =>
+      String(b.at || b.date).localeCompare(String(a.at || a.date))
+      || String(b.code).localeCompare(String(a.code))));
+    return { classified, note, rows, ordersByShip,
+      source: 'admin-pos-unified', dateBasis: 'admin-pos-note' };
+  })();
+  shipAdminUnifiedCache.set(ck, { at: Date.now(), promise });
+  try {
+    const data = await promise;
+    shipAdminUnifiedCache.set(ck, { at: Date.now(), data });
+    return data;
+  } catch (e) {
+    shipAdminUnifiedCache.delete(ck);
+    throw e;
+  }
 }
 function shipStatsSummarize(b) {
   const s = { success: 0, cancel: 0, ret: 0, partial: 0, cod: 0, prepaid: 0, shipFee: 0, partnerFee: 0 };
@@ -25848,54 +26101,11 @@ async function adminRevFlows(tk) {
   if (p === '/api/ship-pos-note-stats' && method === 'GET') {
     if (!isAdmin(user) && !isDirector(user) && user.dept !== 'ship' && user.dept !== 'vandon' && user.dept !== 'thungan' && user.dept !== 'ketoan' && user.dept !== 'ketoan-th' && user.dept !== 'ketoanth' && user.dept !== 'ketoannb' && user.dept !== 'ketoan-nb') return send(res,403,{error:'Không có quyền'});
     const from=String(url.searchParams.get('from')||todayKey()),to=String(url.searchParams.get('to')||from);
-    global.__vtNoteStatsCache=global.__vtNoteStatsCache||{};
-    const ck=from+'|'+to,hit=global.__vtNoteStatsCache[ck];
     const ownOnly=user.dept==='ship'&&!isAdmin(user)&&!isDirector(user);
     const normShipName=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();const ownName=normShipName(user.name);const scoped=data=>ownOnly?{...data,rows:(data.rows||[]).filter(x=>normShipName(x.name)===ownName),partners:[],orders:(data.orders||[]).filter(x=>normShipName(x.shipName)===ownName)}:data;
-    if(hit&&Date.now()-hit.at<300000)return send(res,200,scoped(hit.data));
-    const cfg=posSyncCfg(); if(!cfg.apiKey)return send(res,503,{error:'Chưa cấu hình POS'});
-    const dates=[];let d=from;const scanTo=addDaysKey(to,3);while(d<=scanTo&&dates.length<34){dates.push(d);d=addDaysKey(d,1);}
-    const byId=new Map();
-    for(const dk of dates){for(const o of await fetchPosCombinedDay(cfg.apiKey,cfg.shopId,dk))byId.set(String(o.id),o);}
-    const ships={},partners={},rows=[];
-    for(const o of byId.values()){
-      const note=String(o.note||''),partner=o.partner&&o.partner.partner_name?String(o.partner.partner_name).trim():'';
-      const m=note.match(/Ship:\s*([^-\n]+)-[^\n]*(?:xác nhận đã nhận|đã giữ)\s+(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}:\d{2}))?/);
-      const noteDate=m?m[4]+'-'+m[3]+'-'+m[2]:'';
-      const kind=[3,16].includes(Number(o.status))?'success':Number(o.status)===6?'cancel':Number(o.status)===5?'ret':Number(o.status)===15?'partial':'';
-      if(m&&noteDate>=from&&noteDate<=to){
-        const name=m[1].trim();ships[name]=ships[name]||{name,success:0,cancel:0,ret:0,partial:0,holding:0,cod:0,partnerFee:0};
-        if([8,9,2].includes(Number(o.status)))ships[name].holding++;else if(kind){ships[name][kind]++;if(kind==='success'){ships[name].cod+=Number(o.cod)||0;ships[name].partnerFee+=Number(o.partner_fee)||0;}}
-        const sa=(o.shipping_address&&typeof o.shipping_address==='object')?o.shipping_address:{};
-        const address=String(sa.full_address||sa.new_full_address||'').trim()||[sa.address,sa.commune_name,sa.district_name,sa.province_name].map(x=>String(x||'').trim()).filter(Boolean).join(', ');
-        const items=(Array.isArray(o.items)?o.items:[]).map(it=>({name:String((it.variation_info&&it.variation_info.name)||it.name||'Sản phẩm'),qty:Number(it.quantity)||0}));
-        rows.push({orderId:o.id,shipName:name,status:o.status,statusLabel:POS_STATUS_LABELS[Number(o.status)]||String(o.status_name||''),resultKey:kind==='success'?'success':kind==='cancel'?'cancelled':kind==='ret'?'returned':kind,cod:Number(o.cod)||0,partnerFee:Number(o.partner_fee)||0,shippingFee:Number(o.shipping_fee)||0,totalPrice:Number(o.total_price)||0,noteDate,resultAt:noteDate+(m[5]?'T'+m[5]+':00+07:00':'T00:00:00+07:00'),updatedAt:String(o.updated_at||''),insertedAt:String(o.inserted_at||''),customer:String(o.bill_full_name||sa.full_name||''),phone:posOrderPhone(o),address,items,partnerName:partner,sourceName:String(o.order_sources_name||''),receiveMethod:'Tự giữ / quét QR'});
-      }
-      /* 27/12/2026 (June): chi tiết từng trạng thái Admin cần cả
-         đơn ghi chú quét/hủy giữ/vận đơn gán/hủy. Chỉ thêm dòng
-         chi tiết orders, KHÔNG cộng vào ships counters nên tổng
-         bảng từng Ship giữ nguyên tuyệt đối. */
-      if(!m){
-        const alt=note.match(/Ship:\s*([^\-\n]+)-[^\n]*(hủy giữ|đã quét)\s+(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}:\d{2}))?/)
-          ||note.match(/^\s*([^\-\n]+)-[^\n]*(vận đơn gán|vận đơn hủy)\s+(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}:\d{2}))?/);
-        if(alt){
-          const altDate=alt[5]+'-'+alt[4]+'-'+alt[3];
-          if(altDate>=from&&altDate<=to){
-            const sa=(o.shipping_address&&typeof o.shipping_address==='object')?o.shipping_address:{};
-            const address=String(sa.full_address||sa.new_full_address||'').trim()||[sa.address,sa.commune_name,sa.district_name,sa.province_name].map(x=>String(x||'').trim()).filter(Boolean).join(', ');
-            const items=(Array.isArray(o.items)?o.items:[]).map(it=>({name:String((it.variation_info&&it.variation_info.name)||it.name||'Sản phẩm'),qty:Number(it.quantity)||0}));
-            const rk=/hủy/.test(alt[2])?'cancelHold':'holding';
-            rows.push({orderId:o.id,shipName:alt[1].trim(),status:o.status,statusLabel:POS_STATUS_LABELS[Number(o.status)]||String(o.status_name||''),resultKey:rk,cod:Number(o.cod)||0,partnerFee:Number(o.partner_fee)||0,shippingFee:Number(o.shipping_fee)||0,totalPrice:Number(o.total_price)||0,noteDate:altDate,resultAt:altDate+(alt[6]?'T'+alt[6]+':00+07:00':'T00:00:00+07:00'),updatedAt:String(o.updated_at||''),insertedAt:String(o.inserted_at||''),customer:String(o.bill_full_name||sa.full_name||''),phone:posOrderPhone(o),address,items,partnerName:partner,sourceName:String(o.order_sources_name||''),assignedBy:/vận đơn gán/.test(alt[2])?'Vận đơn':'',receiveMethod:/vận đơn gán/.test(alt[2])?'Vận đơn gán':/đã quét/.test(alt[2])?'Quét QR':'Tự giữ'});
-          }
-        }
-      }
-      if(partner&&kind&&!m){
-        partners[partner]=partners[partner]||{name:partner,success:0,cancel:0,ret:0,partial:0,cod:0,partnerFee:0};
-        partners[partner][kind]++;if(kind==='success'){partners[partner].cod+=Number(o.cod)||0;partners[partner].partnerFee+=Number(o.partner_fee)||0;}
-      }
-    }
-    const data={ok:true,from,to,rows:Object.values(ships),partners:Object.values(partners),orders:rows};
-    global.__vtNoteStatsCache[ck]={at:Date.now(),data};return send(res,200,scoped(data));
+    const data=await shipPosNoteStatsDirect(from,to);
+    if(!data)return send(res,503,{error:'Chưa cấu hình POS'});
+    return send(res,200,scoped(data));
   }
 
   /* Đệm danh mục POS dùng chung Kho/Sale (29/12/2026): Key POS của
@@ -26209,13 +26419,13 @@ async function adminRevFlows(tk) {
     }
   }
   if (p === '/api/ship-stats' && method === 'GET') {
-    return ketoanHandlers.ketoanApiShipStatsGetHandler({ needFeature, posSyncCfg, posSyncPublicStatus, send, shipStatsClassified, shipStatsRange, shipStatsSummarize, shipPosPartnersDirect, shipPosStatsDirect }, { req, res, url, user, method, path: p });
+    return ketoanHandlers.ketoanApiShipStatsGetHandler({ needFeature, posSyncCfg, posSyncPublicStatus, send, shipStatsClassified, shipStatsRange, shipStatsSummarize, shipPosPartnersDirect, shipPosStatsDirect, shipAdminUnifiedStats }, { req, res, url, user, method, path: p });
   }
   /* Drill-down: danh sách đơn cấu thành 1 ô số của bảng/panel.
      bucket = key dòng (staff:<id> / unmatched / unnamed / partner:<tên>);
      kind = success / cancel / return / partial / failed / all. */
   if (p === '/api/ship-stats/orders' && method === 'GET') {
-    return ketoanHandlers.ketoanApiShipStatsOrdersGetHandler({ POS_STATUS_LABELS, needFeature, send, shipStatsClassified, shipStatsRange, shipPosStatsDirect }, { req, res, url, user, method, path: p });
+    return ketoanHandlers.ketoanApiShipStatsOrdersGetHandler({ POS_STATUS_LABELS, needFeature, send, shipStatsClassified, shipStatsRange, shipPosStatsDirect, shipAdminUnifiedStats }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/kho/event' && method === 'POST') {
     return khoHandlers.khoApiKhoEventPostHandler({ appendKhoEvent, audit, isAdmin, khoEvents, needUser, nowText, readBody, requireKhoWritable, send, todayKey }, { req, res, url, user, method, path: p });

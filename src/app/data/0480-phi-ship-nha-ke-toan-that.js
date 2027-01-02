@@ -1,16 +1,16 @@
 "use strict";
-/* v6.020127.78 (June duyệt 08:25 02/01/2027): Phí ship nhà MỘT
-   trạng thái lịch + MỘT tập đơn POS chuẩn /ship-stats theo ngày
-   thành công/đã nhận, tối đa 31 ngày; bỏ modal chọn kỳ cũ, bỏ
-   gộp/max hai nguồn, Đang tải/Lỗi hiện rõ không 0 giả. Thanh toán
-   nhập số tiền thực tế, lưu người/giờ/lịch sử theo kỳ ktShipPay. */
+/* v6.020127.80 (June 10:48 02/01/2027): Admin là chuẩn — Kế toán
+   dùng adminRows/adminOrdersByShip từ nguồn chung Admin/POS (sổ app
+   + ghi chú Ship POS + kết quả POS), cùng kỳ/công thức/chi tiết
+   Admin, tối đa 31 ngày. Thanh toán số tiền thực tế, lưu người/giờ/
+   lịch sử theo kỳ ktShipPay nguyên trạng. */
 (function(){
   var SHIP_NHA=["Lê Tuấn Sơn","Đỗ Văn Chiến","Nguyễn Bá Dần",
     "Nguyễn Gia Bảo","Nguyễn Xuân Hoàng"];
   var PERIODS=[["today","Hôm nay"],["yesterday","Hôm qua"],
     ["week","7 ngày qua"],["month","Tháng này"],["custom","Tùy chọn"]];
   var ui={period:"today",from:"",to:"",label:"Hôm nay",pendingCustom:false};
-  var cacheByKey={},busyByKey={},lastTryByKey={},statusByKey={},errorByKey={},unmatchedByKey={};
+  var cacheByKey={},busyByKey={},lastTryByKey={},statusByKey={},errorByKey={},unmatchedByKey={},ordersByKey={};
   function bkk(offset){
     var p={};
     new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Bangkok",
@@ -46,7 +46,7 @@
     var today=bkk(0);
     if(ui.period==="yesterday"){var y=bkk(-1);return{from:y,to:y};}
     if(ui.period==="week")return{from:bkk(-6),to:today};
-    if(ui.period==="month")return{from:today.slice(0,8)+"01",to:today};
+    if(ui.period==="month"){var ms=today.slice(0,8)+"01",w=bkk(-6);return{from:ms>w?ms:w,to:today};}
     if(ui.period==="custom"&&ui.from&&ui.to&&ui.from<=ui.to)
       return{from:ui.from,to:ui.to};
     return{from:today,to:today};
@@ -111,9 +111,24 @@
       if(row.key)x.statsKey=String(row.key);
     }
     ((stats&&stats.rows)||[]).forEach(take);
+    /* Hàng Admin thắng tuyệt đối khi nguồn chung có mặt. */
+    ((stats&&stats.adminRows)||[]).forEach(function(row){
+      if(!row||SHIP_NHA.indexOf(row.name)<0)return;
+      var x=by[row.name]||(by[row.name]={statsKey:""});
+      x.success=num(row.received);x.cancel=num(row.cancel);
+      x.ret=num(row.ret);x.partial=num(row.partial);
+      x.sent=num(row.sent);x.cancelHold=num(row.cancelHold);
+      x.holding=num(row.holding);x.total=num(row.total);
+      x.cod=num(row.cod);x.partnerFee=num(row.fee);
+    });
     unmatchedByKey[key]=((stats&&stats.rows)||[]).filter(function(row){
       return row&&SHIP_NHA.indexOf(row.name)<0
         &&(num(row.success)||num(row.partnerFee));});
+    var aha=((stats&&stats.adminRows)||[]).filter(function(row){
+      return row&&row.name==="Ahamove";})[0];
+    if(aha&&(num(aha.received)||num(aha.fee)))
+      unmatchedByKey[key].push({name:"Ahamove",success:num(aha.received),
+        partnerFee:num(aha.fee)});
     return SHIP_NHA.map(function(name){
       var x=by[name]||{success:0,cancel:0,ret:0,partial:0,
         holding:0,cod:0,partnerFee:0,statsKey:""};
@@ -125,8 +140,12 @@
       return{id:"ship-"+key+"-"+name,periodKey:key,from:r.from,to:r.to,
         day:r.from,ship:name,statsKey:x.statsKey||"",
         orders:num(x.success),
-        totalOrders:num(x.success)+num(x.cancel)+num(x.ret)
-          +num(x.partial)+num(x.holding),
+        totalOrders:x.total!=null?num(x.total)
+          :num(x.success)+num(x.cancel)+num(x.ret)
+            +num(x.partial)+num(x.holding),
+        cancel:num(x.cancel),ret:num(x.ret),partial:num(x.partial),
+        sent:num(x.sent),cancelHold:num(x.cancelHold),
+        holding:num(x.holding),
         cod:num(x.cod),fee:fee,paid:paid,
         paidAt:entry.paidAt,paidBy:entry.paidBy,
         lastPaidAmount:entry.lastPaidAmount,payments:entry.payments,
@@ -159,6 +178,7 @@
         throw new Error("Dữ liệu trả về không đúng kỳ đã chọn");
       var rows=mergeRows(r,stats);
       cacheByKey[key]={range:r,at:Date.now(),rows:rows};
+      ordersByKey[key]=stats.adminOrdersByShip||{};
       statusByKey[key]="ready";
       if(periodKey(rangeOf())===key)state.ktShipPay=rows;
     }).catch(function(e){
@@ -274,6 +294,14 @@
   }
   function detailOrders(px){
     var r=rangeOf();
+    var cached=(ordersByKey[periodKey(r)]||{})[px.ship];
+    if(Array.isArray(cached))return Promise.resolve(cached.map(function(o){
+      return{code:String(o.code||""),date:String(o.date||""),
+        at:String(o.at||""),status:String(o.result||o.status||""),
+        customer:String(o.customer||""),phone:String(o.phone||""),
+        address:String(o.address||""),cod:num(o.cod),fee:num(o.fee),
+        total:num(o.totalPrice),items:o.items||[]};
+    }));
     if(!px.statsKey||!window.vitotApiFetch)
       return Promise.resolve([]);
     return window.vitotApiFetch("/api/legacy/ship-stats/orders?from="
@@ -283,8 +311,9 @@
       return ((d&&d.orders)||[]).map(function(o){
         return{code:String(o.id||""),
           date:String(o.statDate||String(o.statusAt||"").slice(0,10)||""),
-          at:String(o.statusAt||""),status:String(o.statusLabel||""),
-          customer:String(o.customer||""),cod:num(o.cod),
+          at:String(o.statusAt||""),status:String(o.result||o.statusLabel||""),
+          customer:String(o.customer||""),phone:String(o.phone||""),
+          address:String(o.address||""),cod:num(o.cod),
           fee:num(o.partnerFee),total:num(o.totalPrice),items:o.items||[]};
       }).sort(function(a,b){
         return String(b.at||b.date).localeCompare(String(a.at||a.date))
@@ -305,6 +334,8 @@
             +(it.qty?" x"+it.qty:"");}).join(", ");
         return '<tr><td data-label="Đơn"><b>'+escH(o.code)+"</b>"
           +(o.customer?'<span class="dt-sub">'+escH(o.customer)
+            +(o.phone?" · "+escH(o.phone):"")+"</span>":"")
+          +(o.address?'<span class="dt-sub">'+escH(o.address)
             +"</span>":"")+"</td>"
           +'<td data-label="Ngày">'+escH(dmy(o.date))+"</td>"
           +'<td data-label="Trạng thái">'+escH(o.status||"—")
@@ -442,7 +473,7 @@
       +'<input id="f_ktShipTo" type="date" value="'+r.to
       +'" hidden aria-hidden="true" tabindex="-1">'
       +'</div><p class="admin-note">'+escH(periodLabel(r))
-      +" · tính theo ngày thành công/đã nhận · tối đa 31 ngày</p></div>";
+      +" · cùng nguồn Admin/POS · tối đa 31 ngày</p></div>";
     var kpis=[
       ["truck","Tổng phí ship phải trả",
         ready?money(totalFee).replace("đ","<small>đ</small>"):ph,
@@ -570,7 +601,7 @@
     var title="Phí ship nhà · "+periodLabel(r);
     h+=typeof dtPanel==="function"
       ?dtPanel("truck","green",title,
-        '<span class="admin-note">Ngày thành công/đã nhận</span>',
+        '<span class="admin-note">Cùng nguồn Admin/POS</span>',
         panelBody)
       :'<div class="panel"><h3>'+escH(title)+"</h3>"+panelBody+"</div>";
     return h;
