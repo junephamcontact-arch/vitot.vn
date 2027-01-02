@@ -366,11 +366,12 @@
     flushTimer=setTimeout(flush,DEBOUNCE_MS);
   }
   function queueRelevant(){
-    /* Poll gốc đã là fallback cho cân/thông báo/lịch/chấm công/
-       giám sát Ship; chỉ bù scope không có poll riêng. */
-    ["kho","kho-config","promos","default-shifts","runtime","sale",
-     "people","workflow","cod","connections"].forEach(function(s){
-      if(relevant(s))queue(s);});
+    /* v81 June 11:28 02/01/2027: reconnect/resync/poll dự phòng
+       bù cả weigh/notifs. Trước đây hai scope này bị loại nên
+       delta lỡ quá vòng đệm phải chờ poll riêng tới 60 giây. */
+    ["weigh","notifs","kho","kho-config","promos","default-shifts",
+     "runtime","sale","people","workflow","cod","connections"]
+      .forEach(function(s){if(relevant(s))queue(s);});
   }
   /* Rev từng scope (nếu máy chủ gửi): delta cũ/trùng bị bỏ;
      hello lúc nối lại chỉ queue scope có rev mới hơn. */
@@ -579,6 +580,7 @@
     if(window.vitotInOperatingWindow&&!window.vitotInOperatingWindow())return; /* v97 ngoài giờ không giữ SSE */
     if(es||!authed()||typeof EventSource==="undefined")return;
     closedByUs=false;
+    sawHeartbeat=false;
     userKey=curUserKey();
     try{es=new EventSource(lastSeq
       ?URL+"?since="+lastSeq:URL);}catch(e){
@@ -596,7 +598,7 @@
             queueRelevant();}
         },800);
       }
-      connected=true;diag.connected=true;
+      connected=true;diag.connected=true;diag.lastEventAt=Date.now();
       retryMs=RETRY_MIN;pollMs=POLL_MIN;stopPoll();
     };
     es.onmessage=function(e){onDelta("message",e.data);};

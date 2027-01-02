@@ -374,9 +374,22 @@
           toast("err","Nhập mã đơn POS đúng 6 số rồi mới xuất kho");
           return;
         }
-        if(!kgRaw||!isFinite(kg)||kg<=0||kg>500
-            ||!/^\d+(\.\d{1,3})?$/.test(kgRaw)){
-          toast("err","Nhập số cân (kg) đúng trên ảnh, tối đa 3 số thập phân");
+        /* v81: tách đúng nguyên nhân kg, giữ trần 500 kg. */
+        if(!kgRaw||!isFinite(kg)){
+          toast("err","Nhập số cân (kg) đúng trên ảnh cân");
+          return;
+        }
+        if(!/^\d+(\.\d{1,3})?$/.test(kgRaw)){
+          toast("err","Số cân tối đa 3 số thập phân, ví dụ 0,485 kg");
+          return;
+        }
+        if(kg<=0){
+          toast("err","Số cân phải lớn hơn 0 kg");
+          return;
+        }
+        if(kg>500){
+          toast("err","Số cân "+kg.toLocaleString("vi-VN")
+            +" kg vượt trần 500 kg — kiểm tra lại ảnh/đơn vị");
           return;
         }
         var sig=posOrderId+"|"+kgRaw;
@@ -418,7 +431,10 @@
         if(!kgInp||!hint)return;
         var raw=String(kgInp.value||"").trim().replace(",",".");
         var n=Number(raw);
-        hint.textContent=isFinite(n)&&n>0
+        hint.textContent=isFinite(n)&&n>500
+          ?("Số cân "+n.toLocaleString("vi-VN")
+            +" kg VƯỢT TRẦN 500 KG — kiểm tra lại ảnh/đơn vị")
+          :isFinite(n)&&n>0
           ?("Số cân sẽ ghi: "+String(n).replace(".",",")+" kg = "
             +Math.round(n*1000).toLocaleString("vi-VN")+" g"
             +(n>10?" · LỚN HƠN 10 KG, kiểm tra lại ảnh":""))

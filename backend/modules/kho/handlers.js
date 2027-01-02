@@ -2505,8 +2505,18 @@ async function khoApiWeighLineConfirmPostHandler(deps, ctx) {
     }
     const kgRaw = String(b.qty == null ? (b.kg == null ? '' : b.kg) : b.qty).trim().replace(',', '.');
     const saleKg = Number(kgRaw);
-    if (!kgRaw || !Number.isFinite(saleKg) || saleKg <= 0 || saleKg > 500 || !/^\d+(\.\d{1,3})?$/.test(kgRaw)) {
-      return send(res, 400, { error: 'Nhập số cân (kg) đúng trên ảnh, tối đa 3 số thập phân, rồi mới xuất kho.' });
+    /* v81: tách đúng nguyên nhân kg, giữ trần 500 kg. */
+    if (!kgRaw || !Number.isFinite(saleKg)) {
+      return send(res, 400, { error: 'Nhập số cân (kg) đúng trên ảnh cân rồi mới xuất kho.' });
+    }
+    if (!/^\d+(\.\d{1,3})?$/.test(kgRaw)) {
+      return send(res, 400, { error: 'Số cân tối đa 3 số thập phân, ví dụ 0,485 kg.' });
+    }
+    if (saleKg <= 0) {
+      return send(res, 400, { error: 'Số cân phải lớn hơn 0 kg.' });
+    }
+    if (saleKg > 500) {
+      return send(res, 400, { error: `Số cân ${saleKg.toLocaleString('vi-VN')} kg vượt trần 500 kg — kiểm tra lại ảnh/đơn vị.` });
     }
     if (saleKg > 10 && b.largeKgConfirmed !== true) {
       return send(res, 400, { error: `Số cân ${saleKg} kg lớn hơn 10 kg — kiểm tra lại ảnh, nếu đúng bấm Xác nhận mua lần nữa.`, code: 'LARGE_KG_CONFIRM' });

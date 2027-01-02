@@ -16,7 +16,7 @@
     submitBusy=false,submitOpId="",submitOpSig="",ackBusy={},prevLines={},seenUnacked={},
     lastSpeakAt=0,firstWeigh=true,firstNotif=true,audioReady=false,pendingWeigh=[],
     weighRev=0,weighSinceToken="",lastRequests=null,lastWeighRangeKey="",
-    lastHeartbeatAt=0,notifLoadSeq=0,notifAgain=false,weighAgain=false,
+    lastHeartbeatAt=0,notifLoadSeq=0,notifAgain=false,weighAgain=false,weighAgainForce=false,
     speechQueue=[],speechBusy=false,speechUnlocked=false,lastTickets=[],
     lastQueuedAt=0,wakeLock=null,lastSpeechError="";
   function me(){return window.VITOT_AUTH_USER||{};}
@@ -564,8 +564,11 @@
             ===todayKeyBkk();});}catch(e){}
     /* v66: xóa mã cân xong gọi loadWeigh(true); lượt poll cũ đang
        bay mang dữ liệu trước xóa không được nuốt lượt tải lại,
-       xếp hàng chạy ngay sau để mã đã xóa không hiện lại. */
-    if(weighBusy){if(force)weighAgain=true;return Promise.resolve();}
+       xếp hàng chạy ngay sau để mã đã xóa không hiện lại.
+       v81: delta realtime (không force) tới lúc GET cũ đang bay
+       cũng xếp đúng một lượt tải lại, không chờ poll 60 giây. */
+    if(weighBusy){weighAgain=true;
+      if(force)weighAgainForce=true;return Promise.resolve();}
     if(state.screen!=="phieu-can"&&["sale","kho","admin","giamdoc","quantri"]
         .indexOf(state.dept)<0)return Promise.resolve();
     weighBusy=true;
@@ -662,7 +665,9 @@
         window.__vtWeighErrAt=Date.now();
         toast("err","Chưa kết nối được dữ liệu cân, báo Admin");}
     }).then(function(){weighBusy=false;
-      if(weighAgain){weighAgain=false;return loadWeigh(true);}});
+      if(weighAgain){var againForce=weighAgainForce;
+        weighAgain=false;weighAgainForce=false;
+        return loadWeigh(againForce);}});
   }
   function submitWeigh(btn){
     if(submitBusy)return;

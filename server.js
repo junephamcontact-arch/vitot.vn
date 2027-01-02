@@ -1222,7 +1222,9 @@ const rtHeartbeat = setInterval(() => {
   for (const c of [...rtClients]) {
     try {
       if (c.res.writableLength > 65536) { c.res.destroy(); rtClients.delete(c); continue; }
-      c.res.write(': ping\n\n');
+      /* v81: sự kiện ping có tên để client watchdog nhận được;
+         comment SSE không tạo EventSource event. */
+      c.res.write('event: ping\ndata: {}\n\n');
     } catch { rtClients.delete(c); }
   }
 }, 25000);

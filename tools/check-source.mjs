@@ -535,3 +535,28 @@ if(errors){console.error('check-source v76: '+errors+' lỗi');process.exit(1);}
   }
   if (e80) process.exit(1);
 }
+
+// v6.020127.81 (June 11:28 02/01/2027): Kho mượt hơn — heartbeat
+// ping có tên, bù weigh/notifs, chống GET cũ nuốt delta, tách lỗi kg.
+{
+  let e81 = 0;
+  const srv81 = fs.readFileSync(path.join(root,'server.js'),'utf8');
+  const rt81 = fs.readFileSync(path.join(root,'src/app/data/0435-realtime-delta-tuc-thi.js'),'utf8');
+  const weigh81 = fs.readFileSync(path.join(root,'src/app/data/0404-phieu-can-neon-thong-bao-doc-ben.js'),'utf8');
+  const buy81 = fs.readFileSync(path.join(root,'src/app/data/0451-phong-kho-can-ton-lich-su.js'),'utf8');
+  const kho81 = fs.readFileSync(path.join(root,'backend/modules/kho/handlers.js'),'utf8');
+  if (!srv81.includes("c.res.write('event: ping\\ndata: {}\\n\\n')")) { console.error('v81 thiếu heartbeat ping có tên'); e81++; }
+  for (const needle of ['"weigh","notifs","kho"','sawHeartbeat=false;','diag.lastEventAt=Date.now();'])
+    if (!rt81.includes(needle)) { console.error('v81 realtime thiếu', needle); e81++; }
+  for (const needle of ['weighAgainForce=false','if(weighBusy){weighAgain=true;','return loadWeigh(againForce);'])
+    if (!weigh81.includes(needle)) { console.error('v81 loadWeigh thiếu', needle); e81++; }
+  for (const needle of ['Số cân tối đa 3 số thập phân, ví dụ 0,485 kg','Số cân phải lớn hơn 0 kg','vượt trần 500 kg','VƯỢT TRẦN 500 KG'])
+    if (!buy81.includes(needle)) { console.error('v81 kg giao diện thiếu', needle); e81++; }
+  for (const needle of ['Số cân tối đa 3 số thập phân, ví dụ 0,485 kg.','Số cân phải lớn hơn 0 kg.','vượt trần 500 kg'])
+    if (!kho81.includes(needle)) { console.error('v81 kg máy chủ thiếu', needle); e81++; }
+  if (buy81.includes('Nhập số cân (kg) đúng trên ảnh, tối đa 3 số thập phân')
+      || kho81.includes('Nhập số cân (kg) đúng trên ảnh, tối đa 3 số thập phân')) {
+    console.error('v81 còn thông báo kg gộp sai nguyên nhân'); e81++;
+  }
+  if (e81) process.exit(1);
+}
