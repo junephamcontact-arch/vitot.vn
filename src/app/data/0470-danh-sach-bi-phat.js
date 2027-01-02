@@ -31,7 +31,7 @@
       ERR_DEPTS.forEach(function(d){ERROR_CATALOGS[d[0]]=[];});
       catalog.forEach(function(c){
         var entry=[c.code,c.name,c.group||"",Number(c.fine)||0,
-          c.note||"",c.kind||"quy-trinh",c.dept||""];
+          c.note||"",c.kind||"quy-trinh",c.dept||"",c.legacyCode||""];
         if(c.dept==="Tất cả"||c.deptKey==="all"){
           ERR_DEPTS.forEach(function(d){ERROR_CATALOGS[d[0]].push(entry);});
           return;
@@ -83,7 +83,8 @@
   function norm(list){
     return (Array.isArray(list)?list:[]).map(function(r){
       return {id:String(r.id||""),name:r.name||"",dept:r.dept||"",
-        deptKey:deptKeyOf(r),code:r.code||"",date:String(r.date||"").slice(0,10),
+        deptKey:deptKeyOf(r),code:r.code||"",originalCode:r.originalCode||"",
+        date:String(r.date||"").slice(0,10),
         reason:r.reason||"",checker:r.checker||"",fine:Number(r.fine)||0,errorName:r.errorName||"",
         paid:!!r.paid,at:r.at||"",errorKind:r.errorKind||"quy-trinh"};
     }).sort(function(a,b){
@@ -149,7 +150,7 @@
     return (records||[]).filter(function(r){
       if(dept!=="all"&&r.deptKey!==dept)return false;
       if(monthFilter&&r.date.slice(0,7)!==monthFilter)return false;
-      if(q&&(r.name+" "+r.code+" "+r.reason+" "+r.checker)
+      if(q&&(r.name+" "+r.code+" "+(r.originalCode||"")+" "+r.reason+" "+r.checker)
         .toLowerCase().indexOf(q)<0)return false;
       return true;
     });
@@ -190,6 +191,7 @@
           +dtCell("Mã lỗi",'<span class="dt-code">'+esc(r.code)+'</span> '
              +esc(r.errorName||info[1]||"")+' <span class="vt500-note">'
              +(r.errorKind==="quy-dinh"?"Lỗi quy định":"Lỗi quy trình")
+             +(r.originalCode?" · mã gốc "+esc(r.originalCode):"")
              +'</span>',"dt-left")
           +dtCell("Ngày",esc(dmy(r.date)),"dt-center")
           +dtCell("Mức phạt",r.fine?esc(fmtMoney(r.fine)):"Nhắc nhở","dt-rev")
@@ -276,8 +278,9 @@
   function formHTML(deptKey,rec,presetCode){
     var people=errPeopleOf(deptKey);
     var codes=errCatalogOf(deptKey).map(function(e){return e[0];});
-    var code=rec?rec.code:(presetCode&&codes.indexOf(presetCode)>=0
-      ?presetCode:codes[0]);
+    var presetEntry=presetCode?errCatalogOf(deptKey).filter(function(e){
+      return e[0]===presetCode||e[7]===presetCode;})[0]:null;
+    var code=rec?rec.code:(presetEntry?presetEntry[0]:codes[0]);
     var info=errInfo(code);
     return '<div class="form-grid vt500-penalty-form">'
       +'<label>Bộ phận<select data-pf="dept">'

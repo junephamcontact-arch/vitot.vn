@@ -135,7 +135,7 @@ var state = {
      today:{orders:21,lead:64,newOrders:19,rev:13550000,reported:true,reportTime:"14:55",note:"",edited:""},
      month:{orders:312,lead:980,newOrders:286,rev:86000000,revTarget:120000000,ordersTarget:430,profit:15500000,profitTarget:21600000},
      attitude:[5,4,4,4],attitudeBy:"June (Admin)",
-     errors:[{code:"L14",fine:0,paid:true,by:"June (Admin)",time:"12/12",note:"Phiếu cân thiếu ghi chú, đã nhắc nhở"}],
+     errors:[{code:"QTS-13",originalCode:"L14",fine:0,paid:true,by:"June (Admin)",time:"12/12",note:"Phiếu cân thiếu ghi chú, đã nhắc nhở"}],
      review:{score:8.4,note:"Chốt đơn tốt, cần giảm đơn Mới tồn cuối ca",by:"June (Admin)",period:"Tháng 11/2026"}},
     {name:"Giang Ngọc Bích",workHours:"08:30–12:00 · 13:30–18:00",mode:"Offline",
      today:{orders:13,lead:40,newOrders:12,rev:7930000,reported:true,reportTime:"15:05",note:"",edited:""},
@@ -146,14 +146,14 @@ var state = {
      today:{orders:14,lead:48,newOrders:12,rev:6030000,reported:true,reportTime:"15:10",note:"",edited:""},
      month:{orders:226,lead:820,newOrders:210,rev:58000000,revTarget:90000000,ordersTarget:350,profit:9900000,profitTarget:16200000},
      attitude:[4,3,4,4],attitudeBy:"June (Admin)",
-     errors:[{code:"L05",fine:100000,paid:true,by:"June (Admin)",time:"08/12",note:"Nộp báo cáo muộn, đã nộp phạt"}],
+     errors:[{code:"QTS-05",originalCode:"L05",fine:100000,paid:true,by:"June (Admin)",time:"08/12",note:"Nộp báo cáo muộn, đã nộp phạt"}],
      review:{score:7.6,note:"Tư vấn tốt, chú ý hạn báo cáo",by:"June (Admin)",period:"Tháng 11/2026"}},
     {name:"Hoàng Thị Quỳnh",workHours:"09:00–19:00",mode:"Online",
      today:{orders:5,lead:45,newOrders:5,rev:3090000,reported:true,reportTime:"14:40",note:"Nhiều hội thoại, khách hỏi giá là chính",edited:""},
      month:{orders:132,lead:890,newOrders:124,rev:31000000,revTarget:80000000,ordersTarget:330,profit:5200000,profitTarget:14400000},
      attitude:[3,3,4,3],attitudeBy:"June (Admin)",
-     errors:[{code:"L12",fine:200000,paid:false,by:"June (Admin)",time:"14/12",note:"Để 3 đơn Mới tồn qua ca"},
-             {code:"L08",fine:100000,paid:true,by:"June (Admin)",time:"05/12",note:"Phản hồi khách chậm, đã nộp phạt"}],
+     errors:[{code:"QDS-01",originalCode:"L12",fine:200000,paid:false,by:"June (Admin)",time:"14/12",note:"Để 3 đơn Mới tồn qua ca"},
+             {code:"QTS-08",originalCode:"L08",fine:100000,paid:true,by:"June (Admin)",time:"05/12",note:"Phản hồi khách chậm, đã nộp phạt"}],
      review:{score:6.8,note:"Nhiều hội thoại, tỉ lệ chốt thấp",by:"June (Admin)",period:"Tháng 11/2026"}},
     {name:"Lê Thị Tâm",workHours:"08:00–17:30",mode:"Online",
      today:{orders:15,lead:50,newOrders:14,rev:11620000,reported:true,reportTime:"15:00",note:"",edited:""},
@@ -164,7 +164,7 @@ var state = {
      today:{orders:0,lead:0,newOrders:0,rev:0,reported:false,reportTime:"",note:"Nghỉ phép hôm nay",edited:""},
      month:{orders:158,lead:610,newOrders:146,rev:38000000,revTarget:70000000,ordersTarget:300,profit:6600000,profitTarget:12600000},
      attitude:[4,4,3,3],attitudeBy:"June (Admin)",
-     errors:[{code:"L02",fine:0,paid:true,by:"June (Admin)",time:"10/12",note:"Quên chấm ra ca, đã nhắc nhở"}],
+     errors:[{code:"QTS-02",originalCode:"L02",fine:0,paid:true,by:"June (Admin)",time:"10/12",note:"Quên chấm ra ca, đã nhắc nhở"}],
      review:null},
     {name:"Nguyễn Thị Mai Phương",workHours:"14:00–18:00",mode:"Offline",
      today:{orders:0,lead:0,newOrders:0,rev:0,reported:false,reportTime:"",note:"",edited:""},
@@ -178,7 +178,7 @@ var state = {
      today:{orders:3,lead:18,newOrders:3,rev:1860000,reported:true,reportTime:"15:12",note:"",edited:""},
      month:{orders:74,lead:350,newOrders:68,rev:16000000,revTarget:40000000,ordersTarget:190,profit:2800000,profitTarget:7200000},
      attitude:[3,4,4,3],attitudeBy:"June (Admin)",
-     errors:[{code:"L11",fine:0,paid:true,by:"June (Admin)",time:"11/12",note:"Sai số điện thoại khách, đã nhắc nhở"}],
+     errors:[{code:"QTS-11",originalCode:"L11",fine:0,paid:true,by:"June (Admin)",time:"11/12",note:"Sai số điện thoại khách, đã nhắc nhở"}],
      review:null}
   ],
   kpiPlan:{prevRev:640000000,tier:10,locked:false,
@@ -225,15 +225,15 @@ var state = {
   pinRequests:[],
   onlineUsers:[],
   khoErrors:{
-    "Đoàn Thị Phương Mai":[{code:"K04",fine:100000,paid:false,by:"June (Admin)",time:"14/12",note:"Phiếu cân chờ lâu chưa phân công người cân"}],
-    "Bùi Thúy Hằng":[{code:"K01",fine:0,paid:true,by:"June (Admin)",time:"09/12",note:"Phiếu nhập thiếu ảnh, đã bổ sung và nhắc nhở"}]
+    "Đoàn Thị Phương Mai":[{code:"QTK-04",originalCode:"K04",fine:100000,paid:false,by:"June (Admin)",time:"14/12",note:"Phiếu cân chờ lâu chưa phân công người cân"}],
+    "Bùi Thúy Hằng":[{code:"QTK-01",originalCode:"K01",fine:0,paid:true,by:"June (Admin)",time:"09/12",note:"Phiếu nhập thiếu ảnh, đã bổ sung và nhắc nhở"}]
   },
   vandonErrors:{
-    "Vận đơn trực ca":[{code:"VD04",fine:200000,paid:false,by:"June (Admin)",time:"13/12",note:"Đối soát COD còn thiếu 1 đơn chưa xử lí"}]
+    "Vận đơn trực ca":[{code:"QTVD-04",originalCode:"VD04",fine:200000,paid:false,by:"June (Admin)",time:"13/12",note:"Đối soát COD còn thiếu 1 đơn chưa xử lí"}]
   },
   shipErrors:{
-    "Lê Tuấn Sơn":[{code:"SH08",fine:50000,paid:false,by:"June (Admin)",time:"14/12",note:"Chưa lưu ảnh bill 2 đơn đã giao hôm qua"}],
-    "Nguyễn Bá Dần":[{code:"SH02",fine:300000,paid:true,by:"June (Admin)",time:"10/12",note:"Nộp COD sau 22:00, đã nộp phạt"}]
+    "Lê Tuấn Sơn":[{code:"QDSH-02",originalCode:"SH08",fine:50000,paid:false,by:"June (Admin)",time:"14/12",note:"Chưa lưu ảnh bill 2 đơn đã giao hôm qua"}],
+    "Nguyễn Bá Dần":[{code:"QTSH-02",originalCode:"SH02",fine:300000,paid:true,by:"June (Admin)",time:"10/12",note:"Nộp COD sau 22:00, đã nộp phạt"}]
   },
   /* ===== KHO: tồn kho dùng chung cho tra cứu, nhập/xuất/kiểm,
      chế biến, phiếu cân và đối soát trừ kho ===== */

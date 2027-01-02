@@ -6,7 +6,7 @@
 (function(){
   if(window.__vtOtProc499)return;
   window.__vtOtProc499=true;
-  var cache=null,loading=false,loadErr="",query="",kindFilter="all";
+  var cache=null,loading=false,loadErr="",query="",kindFilter="quy-trinh",lastUserKey="";
   function canEditLocal(){
     return !!(cache&&cache.canEdit)||state.dept==="admin"||state.dept==="hcns";
   }
@@ -34,7 +34,7 @@
     var items=(cache&&cache.items)||[];
     return items.filter(function(x){
       if(!(x.dept===dept||x.dept==="all"))return false;
-      if(kindFilter!=="all"&&x.kind!==kindFilter)return false;
+      if(x.kind!==kindFilter)return false;
       if(query){
         var hay=(x.title+" "+x.body+" "+(x.deptLabel||"")).toLowerCase();
         if(hay.indexOf(query.toLowerCase())<0)return false;
@@ -59,8 +59,8 @@
       +'<div class="vt499-card-head"><span class="chip '+(isProc?"green":"orange")+'">'+ic(isProc?"route":"shield")+'</span>'
       +'<div class="vt499-title"><b>'+esc(x.title)+'</b><span>'+esc(x.deptLabel||"")+' · '+(isProc?"Quy trình":"Quy định")+'</span></div>'
       +(canEditLocal()?'<span class="vt499-acts">'
-        +'<button type="button" class="btn tinted sm" data-act="rules-edit" data-arg="'+esc(x.id)+'">'+ic("edit","sm")+'<span class="btn-label">Sửa</span></button>'
-        +'<button type="button" class="btn danger-tinted sm" data-act="rules-del" data-arg="'+esc(x.id)+'">'+ic("trash","sm")+'<span class="btn-label">Xóa</span></button></span>':"")
+        +'<button type="button" class="btn tinted sm vt500-btn-edit" data-act="rules-edit" data-arg="'+esc(x.id)+'">'+ic("edit","sm")+'<span class="btn-label">Sửa</span></button>'
+        +'<button type="button" class="btn danger-tinted sm vt500-btn-del" data-act="rules-del" data-arg="'+esc(x.id)+'">'+ic("trash","sm")+'<span class="btn-label">Xóa</span></button></span>':"")
       +'</div>'+bodyHTML(x)
       +'<div class="vt499-meta">'+esc(fmtAt(x.updatedAt))+(x.updatedBy?' · '+esc(x.updatedBy):"")+'</div>'
       +'</article>';
@@ -75,7 +75,7 @@
     return ((cache&&cache.catalog)||[]).filter(function(c){
       if((c.kind||"quy-trinh")!==kind)return false;
       if(dept==="all"?(c.deptKey!=="all"):!(c.deptKey===dept||c.dept==="Tất cả"))return false;
-      if(query&&(c.code+" "+c.name+" "+(c.note||""))
+      if(query&&(c.code+" "+(c.legacyCode||"")+" "+c.name+" "+(c.note||""))
         .toLowerCase().indexOf(query.toLowerCase())<0)return false;
       return true;
     });
@@ -87,14 +87,15 @@
     var rows=catalogFor(kind);
     var body=rows.length?rows.map(function(c,i){
       return '<tr><td class="vt500-stt">'+(i+1)+'</td>'
-        +'<td><span class="dt-code">'+esc(c.code)+'</span></td>'
+        +'<td><span class="dt-code">'+esc(c.code)+'</span>'
+        +(c.legacyCode?'<span class="vt500-note">Mã gốc '+esc(c.legacyCode)+'</span>':"")+'</td>'
         +'<td><b>'+esc(c.name)+'</b>'
         +(c.note?'<span class="vt500-note">'+esc(c.note)+'</span>':"")+'</td>'
         +'<td class="vt500-fine">'+(Number(c.fine)
           ?esc(fmtMoney(Number(c.fine))):"Nhắc nhở")+'</td>'
         +(canEditLocal()?'<td class="vt500-acts">'
-          +'<button type="button" class="btn tinted sm" data-act="error-code-edit" data-arg="'+esc(c.code)+'">'+ic("edit","sm")+'<span class="btn-label">Sửa</span></button>'
-          +'<button type="button" class="btn danger-tinted sm" data-act="error-code-del" data-arg="'+esc(c.code)+'">'+ic("trash","sm")+'<span class="btn-label">Xóa</span></button></td>':"")
+          +'<button type="button" class="btn tinted sm vt500-btn-edit" data-act="error-code-edit" data-arg="'+esc(c.code)+'">'+ic("edit","sm")+'<span class="btn-label">Sửa</span></button>'
+          +'<button type="button" class="btn danger-tinted sm vt500-btn-del" data-act="error-code-del" data-arg="'+esc(c.code)+'">'+ic("trash","sm")+'<span class="btn-label">Xóa</span></button></td>':"")
         +'</tr>';
     }).join("")
       :'<tr><td colspan="'+(canEditLocal()?5:4)+'"><div class="empty"><b>Chưa có mã lỗi '+esc(deptName)+'</b><p>'
@@ -102,7 +103,7 @@
         +'</p></div></td></tr>';
     return '<section class="vt499-panel vt500-errors"><div class="vt499-panel-head">'
       +'<h3>Mã lỗi '+esc(kindLabel)+' · '+esc(deptName)+'</h3><span>'+rows.length+' mã · ghi lỗi lấy luôn tại đây</span>'
-      +(canEditLocal()?'<button type="button" class="btn primary sm" data-act="error-code-add" data-arg="'+kind+'">'+ic("plus","sm")+'<span class="btn-label">Thêm lỗi '+esc(kindLabel)+'</span></button>':"")
+      +(canEditLocal()?'<button type="button" class="btn primary sm vt500-btn-add" data-act="error-code-add" data-arg="'+kind+'">'+ic("plus","sm")+'<span class="btn-label">Thêm lỗi '+esc(kindLabel)+'</span></button>':"")
       +'</div><div class="vt500-tablewrap"><table class="vt500-table"><thead><tr>'
       +'<th>STT</th><th>Mã lỗi</th><th>Nội dung lỗi</th><th>Phạt tiền</th>'
       +(canEditLocal()?'<th>Thao tác</th>':"")
@@ -116,19 +117,27 @@
     var rules=items.filter(function(x){return x.kind!=="quy-trinh";});
     function panel(title,sub,list,kind){
       return '<section class="vt499-panel"><div class="vt499-panel-head"><h3>'+esc(title)+'</h3><span>'+esc(sub)+'</span>'
-        +(canEditLocal()?'<button type="button" class="btn primary sm" data-act="rules-add" data-arg="'+kind+'">'+ic("plus","sm")+'<span class="btn-label">Thêm</span></button>':"")
+        +(canEditLocal()?'<button type="button" class="btn primary sm vt500-btn-add" data-act="rules-add" data-arg="'+kind+'">'+ic("plus","sm")+'<span class="btn-label">Thêm</span></button>':"")
         +'</div>'+(list.length?list.map(cardHTML).join("")
           :'<div class="empty"><b>Chưa có mục nào</b><p>'+(canEditLocal()?"Bấm Thêm để bổ sung, lưu thẳng máy chủ.":"Admin/HCNS chưa bổ sung mục này.")+'</p></div>')
         +'</section>';
     }
-    var h="";
-    if(kindFilter!=="quy-dinh")h+=panel("Quy trình","Các bước làm việc theo đúng thứ tự trong ca",proc,"quy-trinh")
-      +errorTableHTML("quy-trinh");
-    if(kindFilter!=="quy-trinh")h+=panel("Quy định","Quy định khi làm việc trong bộ phận",rules,"quy-dinh")
-      +errorTableHTML("quy-dinh");
-    return h;
+    if(kindFilter!=="quy-dinh"&&kindFilter!=="quy-trinh")kindFilter="quy-trinh";
+    if(query&&!items.length&&!catalogFor(kindFilter).length)
+      return '<div class="empty"><b>Không thấy trong '
+        +(kindFilter==="quy-dinh"?"Quy định":"Quy trình")
+        +'</b><p>Thử mã mới, mã gốc cũ hoặc chuyển tab còn lại.</p></div>';
+    return kindFilter==="quy-dinh"
+      ? panel("Quy định","Quy định khi làm việc trong bộ phận",rules,"quy-dinh")
+        +errorTableHTML("quy-dinh")
+      : panel("Quy trình","Các bước làm việc theo đúng thứ tự trong ca",proc,"quy-trinh")
+        +errorTableHTML("quy-trinh");
   }
   CUSTOM.rules=function(){
+    var userKey=String((state.user&&state.user.name)||state.name||"")+"|"+state.dept;
+    if(lastUserKey&&lastUserKey!==userKey){kindFilter="quy-trinh";query="";cache=null;}
+    lastUserKey=userKey;
+    if(kindFilter!=="quy-dinh"&&kindFilter!=="quy-trinh")kindFilter="quy-trinh";
     load(false);
     var dept=viewAll()?(state.rulesDept||state.dept):state.dept;
     var h='<div class="vt499-tools">';
@@ -140,9 +149,11 @@
         }).join("")+'</div>';
     }
     h+='<div class="vt499-searchrow">'
-      +'<label class="vt499-search">'+ic("search","sm")+'<input id="vt499Query" type="search" placeholder="Tìm quy trình, quy định…" value="'+esc(query)+'" autocomplete="off"></label>'
+      +'<label class="vt499-search">'+ic("search","sm")+'<input id="vt499Query" type="search" placeholder="Tìm trong '
+      +(kindFilter==="quy-dinh"?"Quy định":"Quy trình")
+      +', mã mới hoặc mã gốc…" value="'+esc(query)+'" autocomplete="off"></label>'
       +'<div class="filter-row" role="group" aria-label="Lọc loại">'
-      +[["all","Tất cả"],["quy-trinh","Quy trình"],["quy-dinh","Quy định"]].map(function(f){
+      +[["quy-trinh","Quy trình"],["quy-dinh","Quy định"]].map(function(f){
         return '<button type="button" class="fchip" data-vt499-kind="'+f[0]+'" aria-pressed="'+(kindFilter===f[0])+'">'+f[1]+'</button>';
       }).join("")+'</div></div></div>'
       +'<div id="vt499List" class="vt499-grid">'+listHTML()+'</div>';
@@ -218,7 +229,7 @@
 
   function findCode(code){
     return ((cache&&cache.catalog)||[]).filter(function(c){
-      return c.code===code;})[0]||null;
+      return c.code===code||c.legacyCode===code;})[0]||null;
   }
   window.openErrorCodeForm=function(code,kindArg){
     if(!canEditLocal()){toast("err","Chỉ Admin/HCNS được sửa mã lỗi");return;}
@@ -235,7 +246,8 @@
     var body='<div class="vt499-form vt500-form">'
       +(editing?'<div class="vt500-summary"><b>'+esc(editing.code)+'</b><span>'+esc(deptName)+' · mã giữ nguyên, không sửa tay</span></div>'
         :'<div class="vt500-summary"><b>Mã tự tạo '+(kind==="quy-dinh"?"QD":"QT")+'</b><span>'+esc(deptName)+' · máy chủ cấp số kế tiếp riêng cho lỗi '+esc(kindLabel.toLowerCase())+'</span></div>')
-      +fieldHTML(["errKind","Loại lỗi","select",["Quy trình","Quy định"],kindLabel,"",1])
+      +(editing?'<div class="vt500-summary"><b>Lỗi '+esc(kindLabel.toLowerCase())+'</b><span>Mã đã cấp không đổi loại/bộ phận</span></div>'
+        :fieldHTML(["errKind","Loại lỗi","select",["Quy trình","Quy định"],kindLabel,"",1]))
       +fieldHTML(["errName","Nội dung lỗi","text",editing?editing.name:"","Ví dụ: Không báo quản lí khi đơn kẹt",1])
       +fieldHTML(["errNote","Mô tả chi tiết","textarea","","Mô tả rõ trường hợp bị ghi lỗi (nếu cần)",0])
       +fieldHTML(["errFine","Phạt tiền (đ)","number",editing?String(Number(editing.fine)||0):"0","0 = Nhắc nhở",1])
@@ -245,7 +257,7 @@
       "Lưu thẳng máy chủ, nhân viên bộ phận thấy trong "+kindLabel+" và modal ghi lỗi cập nhật ngay.",
       body,editing?"Lưu thay đổi":"Thêm lỗi "+kindLabel.toLowerCase(),function(){
         var kindEl=$("f_errKind");
-        var saveKind=kindEl&&kindEl.value==="Quy định"?"quy-dinh":"quy-trinh";
+        var saveKind=editing?kind:(kindEl&&kindEl.value==="Quy định"?"quy-dinh":"quy-trinh");
         var nameEl=$("f_errName"),noteEl=$("f_errNote"),
             fineEl=$("f_errFine"),prefixEl=$("f_errPrefix");
         var name=nameEl?nameEl.value.trim():"";
@@ -255,7 +267,7 @@
           note:noteEl?noteEl.value.trim():"",
           fine:Math.max(0,Number(fineEl&&fineEl.value)||0),
           prefix:prefixEl?prefixEl.value.trim().toUpperCase():""})
-          .then(function(j){closeModal();cache=null;load(true);
+          .then(function(j){closeModal();kindFilter=saveKind;cache=null;load(true);
             toast("ok","Đã lưu mã lỗi "+((j&&j.entry&&j.entry.code)||"")+" vào "+(saveKind==="quy-dinh"?"Quy định":"Quy trình"));})
           .catch(function(e){toast("err",(e&&e.message)||"Chưa lưu được mã lỗi");});
       });

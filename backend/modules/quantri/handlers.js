@@ -287,7 +287,8 @@ async function quantriApiMessagesReadPostHandler(deps, ctx) {
 
 async function quantriApiProceduresGetHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { DEPTS, deptByKey, errorCatalog, getSettingJson, isAdmin, isDirector, procedureList, send, state } = deps;
+  const { DEPTS, deptByKey, ensureErrorCodeQtQdMigration, errorCatalog, getSettingJson, isAdmin, isDirector, procedureList, send, state } = deps;
+    if (ensureErrorCodeQtQdMigration) await ensureErrorCodeQtQdMigration();
     const canEdit = isAdmin(user) || user.dept === 'hcns';
 
     const list = procedureList();
@@ -309,6 +310,7 @@ async function quantriApiProceduresGetHandler(deps, ctx) {
       .filter(c => seeAll || deptKeyOfLabel(c.dept) === user.dept || c.dept === 'Tất cả')
       .map(c => ({ code: c.code, name: c.name, group: c.group || '', note: c.note || '',
         fine: Number(c.fine) || 0, level: c.level || (Number(c.fine) ? 'Phạt tiền' : 'Nhắc nhở'), kind: c.kind || 'quy-trinh',
+        legacyCode: c.legacyCode || '',
         dept: c.dept, deptKey: c.dept === 'Tất cả' ? 'all' : ({ ketoanth: 'ketoan-th', ketoannb: 'ketoan-nb' })[deptKeyOfLabel(c.dept)] || deptKeyOfLabel(c.dept) }));
     const prefixes = (typeof getSettingJson === 'function'
       && getSettingJson('error_catalog_prefixes', {})) || {};
@@ -390,13 +392,14 @@ function withErrorCatalogLock(fn) {
 }
 async function quantriApiProceduresErrorCodePostHandler(deps, ctx) {
   const { req, res, user } = ctx;
-  const { DEPTS, attNotify, audit, deptByKey, errorCatalog, getSettingJson,
-    isAdmin, normalizeCatalogEntry, readBody, saveErrorCatalog, send,
-    setSettingJson, state } = deps;
+  const { DEPTS, attNotify, audit, deptByKey, ensureErrorCodeQtQdMigration,
+    errorCatalog, getSettingJson, isAdmin, normalizeCatalogEntry, readBody,
+    saveErrorCatalog, send, setSettingJson, state } = deps;
   if (!isAdmin(user) && user.dept !== 'hcns')
     return send(res, 403, { error: 'Chỉ Admin/HCNS được sửa mã lỗi trong Quy định.' });
   const b = await readBody(req);
   return withErrorCatalogLock(async () => {
+    if (ensureErrorCodeQtQdMigration) await ensureErrorCodeQtQdMigration({ locked: true });
     const deptRaw = String(b.dept || '').trim();
     const dept = ({ 'ketoan-th': 'ketoanth', 'ketoan-nb': 'ketoannb' })[deptRaw] || deptRaw;
     const deptDef = dept === 'all' ? { key: 'all', boPhan: 'Tất cả' }
@@ -413,8 +416,12 @@ async function quantriApiProceduresErrorCodePostHandler(deps, ctx) {
     const prefixes = { ...(getSettingJson('error_catalog_prefixes', {}) || {}) };
     let entry;
     if (b.code) {
-      const i = catalog.findIndex(c => c.code === String(b.code).trim());
+      const i = catalog.findIndex(c => c.code === String(b.code).trim()
+        || (c.legacyCode && c.legacyCode === String(b.code).trim()));
       if (i < 0) return send(res, 404, { error: 'Không tìm thấy mã lỗi này.' });
+      if (/^Q[TD][A-Z]+-\d+$/.test(catalog[i].code)
+          && (catalog[i].kind || 'quy-trinh') !== kind)
+        return send(res, 400, { error: 'Mã đã cấp không đổi loại Quy trình/Quy định; hãy xóa mã này và thêm mã đúng loại.' });
       if (catalog[i].dept !== deptDef.boPhan)
         return send(res, 400, { error: 'Không đổi bộ phận của mã lỗi đã cấp.' });
       entry = normalizeCatalogEntry({ ...catalog[i], name, note, fine, kind,
@@ -436,8 +443,9 @@ async function quantriApiProceduresErrorCodePostHandler(deps, ctx) {
         await setSettingJson('error_catalog_prefixes', prefixes);
       }
       const prefix = (kind === 'quy-dinh' ? 'QD' : 'QT') + deptCode + '-';
-      const taken = new Set([...catalog.map(c => c.code),
-        ...tombstones.map(t => String(t && t.code || ''))]);
+      const taken = new Set([...catalog.flatMap(c => [c.code, c.legacyCode]),
+        ...tombstones.flatMap(t => [String(t && t.code || ''),
+          String(t && (t.legacyCode || t.originalCode) || '')])]);
       let max = 0;
       const re = new RegExp('^' + prefix.replace('-', '\\-') + '(\\d+)$');
       taken.forEach(code => {
@@ -465,16 +473,19 @@ async function quantriApiProceduresErrorCodePostHandler(deps, ctx) {
 }
 async function quantriApiProceduresErrorCodeDeletePostHandler(deps, ctx) {
   const { req, res, user } = ctx;
-  const { attNotify, audit, errorCatalog, getSettingJson, isAdmin,
-    readBody, saveErrorCatalog, send, setSettingJson, state } = deps;
+  const { attNotify, audit, ensureErrorCodeQtQdMigration, errorCatalog,
+    getSettingJson, isAdmin, readBody, saveErrorCatalog, send,
+    setSettingJson, state } = deps;
   if (!isAdmin(user) && user.dept !== 'hcns')
     return send(res, 403, { error: 'Chỉ Admin/HCNS được xóa mã lỗi trong Quy định.' });
   const b = await readBody(req);
   const reason = String(b.reason || '').trim();
   if (!reason) return send(res, 400, { error: 'Chưa nhập lý do xóa mã lỗi.' });
   return withErrorCatalogLock(async () => {
+    if (ensureErrorCodeQtQdMigration) await ensureErrorCodeQtQdMigration({ locked: true });
     const catalog = errorCatalog().map(c => ({ ...c }));
-    const i = catalog.findIndex(c => c.code === String(b.code || '').trim());
+    const i = catalog.findIndex(c => c.code === String(b.code || '').trim()
+      || (c.legacyCode && c.legacyCode === String(b.code || '').trim()));
     if (i < 0) return send(res, 404, { error: 'Không tìm thấy mã lỗi này.' });
     const entry = catalog[i];
     const tombstones = getSettingJson('error_catalog_tombstones', []) || [];

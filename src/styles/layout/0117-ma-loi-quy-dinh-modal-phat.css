@@ -23,3 +23,15 @@
  .vt500-table th,.vt500-table td{padding:7px 8px}
  .vt500-acts .btn{margin:0 0 6px 6px}
 }
+/* v6.020127.77: nút Thêm/Sửa/Xóa Quy trình & Quy định nổi bật,
+   chữ tương phản rõ PC/Mobile, giữ chuẩn 30px bo 5px. */
+.vt499-panel-head .vt500-btn-add,.vt500-acts .vt500-btn-edit,.vt500-acts .vt500-btn-del,
+.vt499-acts .vt500-btn-edit,.vt499-acts .vt500-btn-del{height:30px;border-radius:5px;font-size:13px;font-weight:700;white-space:nowrap}
+.vt499-panel-head .vt500-btn-add{background:#1f6b2e;border:1px solid #175423;color:#fff}
+.vt499-panel-head .vt500-btn-add .btn-label,.vt499-panel-head .vt500-btn-add svg{color:#fff}
+.vt499-panel-head .vt500-btn-add:hover{background:#175423}
+.vt500-acts .vt500-btn-edit,.vt499-acts .vt500-btn-edit{background:#eef7f0;border:1px solid #1f6b2e;color:#14532d}
+.vt500-acts .vt500-btn-edit .btn-label,.vt499-acts .vt500-btn-edit .btn-label{color:#14532d}
+.vt500-acts .vt500-btn-del,.vt499-acts .vt500-btn-del{background:#fff1f2;border:1px solid #dc2626;color:#991b1b}
+.vt500-acts .vt500-btn-del .btn-label,.vt499-acts .vt500-btn-del .btn-label{color:#991b1b}
+.vt499-panel-head .vt500-btn-add:focus-visible,.vt500-acts .btn:focus-visible,.vt499-acts .btn:focus-visible{outline:2px solid #14532d;outline-offset:2px}

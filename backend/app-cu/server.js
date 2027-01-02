@@ -2911,7 +2911,12 @@ const SALE_PG_DDL = [
      error_date text NOT NULL DEFAULT '', staff_name text NOT NULL DEFAULT '', dept text NOT NULL DEFAULT '',
      error_code text NOT NULL DEFAULT '', reason text NOT NULL DEFAULT '', checker text NOT NULL DEFAULT '',
      fine_amount numeric NOT NULL DEFAULT 0, recorded_at text NOT NULL DEFAULT '',
-     paid boolean NOT NULL DEFAULT false)`,
+     paid boolean NOT NULL DEFAULT false,
+     original_code text NOT NULL DEFAULT '', error_name text NOT NULL DEFAULT '',
+     error_kind text NOT NULL DEFAULT '')`,
+  `ALTER TABLE sale_errors ADD COLUMN IF NOT EXISTS original_code text NOT NULL DEFAULT ''`,
+  `ALTER TABLE sale_errors ADD COLUMN IF NOT EXISTS error_name text NOT NULL DEFAULT ''`,
+  `ALTER TABLE sale_errors ADD COLUMN IF NOT EXISTS error_kind text NOT NULL DEFAULT ''`,
   `CREATE INDEX IF NOT EXISTS sale_errors_date_idx ON sale_errors (error_date)`,
   `CREATE TABLE IF NOT EXISTS sale_attitude (
      id bigserial PRIMARY KEY, seq integer NOT NULL DEFAULT 0,
@@ -3080,8 +3085,9 @@ const SYSTEM_PG_DDL = [
   `CREATE TABLE IF NOT EXISTS error_catalog (
      code text PRIMARY KEY, seq integer NOT NULL DEFAULT 0,
      name text NOT NULL DEFAULT '', group_name text NOT NULL DEFAULT '', note text NOT NULL DEFAULT '',
-     fine_amount numeric NOT NULL DEFAULT 0, level text NOT NULL DEFAULT '', dept_scope text NOT NULL DEFAULT '', error_kind text NOT NULL DEFAULT '')`,
-  `ALTER TABLE error_catalog ADD COLUMN IF NOT EXISTS error_kind text NOT NULL DEFAULT ''`
+     fine_amount numeric NOT NULL DEFAULT 0, level text NOT NULL DEFAULT '', dept_scope text NOT NULL DEFAULT '', error_kind text NOT NULL DEFAULT '', legacy_code text NOT NULL DEFAULT '')`,
+  `ALTER TABLE error_catalog ADD COLUMN IF NOT EXISTS error_kind text NOT NULL DEFAULT ''`,
+  `ALTER TABLE error_catalog ADD COLUMN IF NOT EXISTS legacy_code text NOT NULL DEFAULT ''`
 ];
 let systemPgSchemaReady = false, systemPgSchemaPromise = null;
 async function dbEnsureSystemSchema() {
@@ -4235,8 +4241,8 @@ async function pgImportSystem() {
     notes.push('Chưa dọn gương Sale: ' + mirrorCleanup.skipped);
   }
 
-  const catalogPg = (await dbQuery('SELECT code, name, group_name, note, fine_amount, level, dept_scope, error_kind FROM error_catalog ORDER BY seq, code', null, 'nhan_vien')).rows
-    .map(x => normalizeCatalogEntry({ code: x.code, name: x.name, group: x.group_name, note: x.note, fine: x.fine_amount, level: x.level, dept: x.dept_scope, kind: x.error_kind }));
+  const catalogPg = (await dbQuery('SELECT code, name, group_name, note, fine_amount, level, dept_scope, error_kind, legacy_code FROM error_catalog ORDER BY seq, code', null, 'nhan_vien')).rows
+    .map(x => normalizeCatalogEntry({ code: x.code, name: x.name, group: x.group_name, note: x.note, fine: x.fine_amount, level: x.level, dept: x.dept_scope, kind: x.error_kind, legacyCode: x.legacy_code || '' }));
   const catalogSort = list => (list || []).map(e => normalizeCatalogEntry(e)).filter(e => e.code).sort((a, b) => a.code < b.code ? -1 : 1);
   const catalogRep = { sheet: catalogSheet.length, pg: catalogPg.length,
     match: canonicalJson(catalogSort(catalogSheet)) === canonicalJson(catalogSort(catalogPg)) };
@@ -5523,8 +5529,9 @@ async function pgWriteSaleErrors(c, list) {
   await c.query('DELETE FROM sale_errors');
   let seq = 0;
   const rows = [...byId.values()].map(e =>
-    [seq++, String(e.id), e.date || '', e.name || '', e.dept || '', e.code || '', e.reason || '', e.checker || '', Number(e.fine) || 0, e.at || '', !!e.paid]);
-  return pgBatchInsert(c, 'sale_errors', ['seq','legacy_id','error_date','staff_name','dept','error_code','reason','checker','fine_amount','recorded_at','paid'], rows);
+    [seq++, String(e.id), e.date || '', e.name || '', e.dept || '', e.code || '', e.reason || '', e.checker || '', Number(e.fine) || 0, e.at || '', !!e.paid,
+     e.originalCode || '', e.errorName || '', e.errorKind || '']);
+  return pgBatchInsert(c, 'sale_errors', ['seq','legacy_id','error_date','staff_name','dept','error_code','reason','checker','fine_amount','recorded_at','paid','original_code','error_name','error_kind'], rows);
 }
 async function pgWriteSaleAttitude(c, list) {
   const byKey = new Map();
@@ -5570,9 +5577,9 @@ async function pgWriteErrorCatalog(c, list) {
   for (const e0 of list || []) {
     const e = normalizeCatalogEntry(e0);
     if (!e.code) continue;
-    await c.query(`INSERT INTO error_catalog (code, seq, name, group_name, note, fine_amount, level, dept_scope, error_kind)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (code) DO NOTHING`,
-      [e.code, seq++, e.name, e.group, e.note, e.fine, e.level, e.dept, e.kind]);
+    await c.query(`INSERT INTO error_catalog (code, seq, name, group_name, note, fine_amount, level, dept_scope, error_kind, legacy_code)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (code) DO NOTHING`,
+      [e.code, seq++, e.name, e.group, e.note, e.fine, e.level, e.dept, e.kind, e.legacyCode || '']);
   }
   return seq;
 }
@@ -5642,8 +5649,8 @@ async function pgSaleTabRows(key) {
     return [SALE_TAB_HEADERS.reports, ...r.rows.map(x => [x.report_date, x.staff_name, x.dept, salePgNum0(x.orders_closed), salePgNum0(x.leads_received), salePgNum0(x.new_lead_orders), salePgNum0(x.old_cust_messages), salePgNum0(x.old_cust_orders), salePgNum0(x.revenue), x.submitted_at, x.updated_at || '', x.updated_by || '', x.note || ''])];
   }
   if (key === 'errors') {
-    const r = await dbQuery('SELECT legacy_id, error_date, staff_name, dept, error_code, reason, checker, fine_amount, recorded_at, paid FROM sale_errors ORDER BY seq, id');
-    return [SALE_TAB_HEADERS.errors, ...r.rows.map(x => [x.legacy_id, x.error_date, x.staff_name, x.dept, x.error_code, x.reason, x.checker, salePgNum0(x.fine_amount), x.recorded_at, x.paid ? 'Đã nộp' : 'Chưa nộp'])];
+    const r = await dbQuery('SELECT legacy_id, error_date, staff_name, dept, error_code, reason, checker, fine_amount, recorded_at, paid, original_code, error_name, error_kind FROM sale_errors ORDER BY seq, id');
+    return [SALE_TAB_HEADERS.errors, ...r.rows.map(x => [x.legacy_id, x.error_date, x.staff_name, x.dept, x.error_code, x.reason, x.checker, salePgNum0(x.fine_amount), x.recorded_at, x.paid ? 'Đã nộp' : 'Chưa nộp', x.original_code || '', x.error_name || '', x.error_kind || ''])];
   }
   if (key === 'attitude') {
     const r = await dbQuery('SELECT staff_name, month, score, note, scorer, recorded_at FROM sale_attitude ORDER BY seq, id');
@@ -5673,9 +5680,9 @@ async function loadSaleStoreFromPg() {
         ? global.__vtCatCache44.rows
         : (await dbEnsureSystemSchema(),
           global.__vtCatCache44 = { at: Date.now(), rows:
-            (await dbQuery('SELECT code, name, group_name, note, fine_amount, level, dept_scope, error_kind FROM error_catalog ORDER BY seq, code', null, 'nhan_vien')).rows },
+            (await dbQuery('SELECT code, name, group_name, note, fine_amount, level, dept_scope, error_kind, legacy_code FROM error_catalog ORDER BY seq, code', null, 'nhan_vien')).rows },
           global.__vtCatCache44.rows))
-    : errorCatalog().map(e => ({ code: e.code, name: e.name, group_name: e.group, note: e.note, fine_amount: e.fine, level: e.level, dept_scope: e.dept, error_kind: e.kind }));
+    : errorCatalog().map(e => ({ code: e.code, name: e.name, group_name: e.group, note: e.note, fine_amount: e.fine, level: e.level, dept_scope: e.dept, error_kind: e.kind, legacy_code: e.legacyCode || '' }));
   const sch = await dbQuery('SELECT data FROM sale_schedule ORDER BY seq, id');
   const ot = await dbQuery('SELECT data FROM sale_ot ORDER BY seq, id');
   const prg = await dbQuery('SELECT data FROM sale_programs ORDER BY seq, legacy_id');
@@ -5689,7 +5696,7 @@ async function loadSaleStoreFromPg() {
   saleStore.oldCust = parseOldCustRows(ocRows);
   saleStore.rowCounts = { reports: saleStore.reports.length, errors: saleStore.errors.length, attitude: saleStore.attitude.length, oldCust: saleStore.oldCust.length, kpiPlan: Object.values(saleStore.plans).reduce((a, p) => a + (p.rows || []).length, 0) };
   state.salePgLists = {
-    catalog: catRows.map(x => normalizeCatalogEntry({ code: x.code, name: x.name, group: x.group_name, note: x.note, fine: x.fine_amount, level: x.level, dept: x.dept_scope, kind: x.error_kind })),
+    catalog: catRows.map(x => normalizeCatalogEntry({ code: x.code, name: x.name, group: x.group_name, note: x.note, fine: x.fine_amount, level: x.level, dept: x.dept_scope, kind: x.error_kind, legacyCode: x.legacy_code || '' })),
     schedule: sch.rows.map(x => pgJsonData(x.data)),
     ot: ot.rows.map(x => pgJsonData(x.data)),
     programs: prg.rows.map(x => pgJsonData(x.data))
@@ -5922,7 +5929,7 @@ async function pgImportSale() {
   /* Kiểm chứng 4 dataset settings: đếm + so toàn bộ sau khi đọc lại. */
   const cnt = await salePgCounts();
   const catBack = (deptEnvConfigured('nhan_vien') && deptMigrated('nhan_vien'))
-    ? (await dbQuery('SELECT code, name, group_name, note, fine_amount, level, dept_scope, error_kind FROM error_catalog ORDER BY seq, code', null, 'nhan_vien') /* v22: chi cot dung */).rows.map(x => normalizeCatalogEntry({ code: x.code, name: x.name, group: x.group_name, note: x.note, fine: x.fine_amount, level: x.level, dept: x.dept_scope, kind: x.error_kind }))
+    ? (await dbQuery('SELECT code, name, group_name, note, fine_amount, level, dept_scope, error_kind, legacy_code FROM error_catalog ORDER BY seq, code', null, 'nhan_vien') /* v22: chi cot dung */).rows.map(x => normalizeCatalogEntry({ code: x.code, name: x.name, group: x.group_name, note: x.note, fine: x.fine_amount, level: x.level, dept: x.dept_scope, kind: x.error_kind, legacyCode: x.legacy_code || '' }))
     : errorCatalog();
   const catSorted = (list) => (list || []).map(e => normalizeCatalogEntry(e)).filter(e => e.code).sort((a, b) => a.code < b.code ? -1 : 1);
   const schBack = (await dbQuery('SELECT data FROM sale_schedule ORDER BY seq, id')).rows.map(x => pgJsonData(x.data));
@@ -6711,6 +6718,22 @@ const ERROR_CATALOG_EXTRA = [
   ...['Điều phối chậm đơn chờ chuyển','Gán sai ship','Không xử lí đơn kẹt','Đối soát COD thiếu','In đơn trái quy trình','Không báo đơn chờ ghi POS','Giám sát ship thiếu','Sửa phí ngoài thẩm quyền'].map((name,i)=>({code:'VD'+String(i+1).padStart(2,'0'),name,group:'Lỗi Vận đơn',note:'',fine:0,level:'Nhắc nhở',dept:'Vận đơn'})),
   ...['Giữ đơn không giao','Giao chậm không báo','Thu COD sai/thiếu','Nộp COD sau 22:00','Không chụp ảnh bằng chứng','Xác nhận sai kết quả','Hủy/hoàn thiếu lý do','Giữ bill giấy trái quy trình','Không quét nhận đơn','Thái độ với khách'].map((name,i)=>({code:'SH'+String(i+1).padStart(2,'0'),name,group:'Lỗi Ship',note:'',fine:0,level:'Nhắc nhở',dept:'Giao hàng'}))
 ];
+/* v6.020127.77 (June duyệt 08:13 02/01/2027): seed mã gốc đổi
+   hẳn sang QT/QD theo bộ phận + loại, giữ legacyCode để tìm/
+   đối soát mã cũ. Thứ tự trong từng loại giữ nguyên thứ tự seed. */
+(function renumberErrorSeedQtQd() {
+  const deptCode = { Sale: 'S', Kho: 'K', 'Vận đơn': 'VD', 'Giao hàng': 'SH' };
+  const counters = {};
+  for (const e of [...ERROR_CATALOG, ...ERROR_CATALOG_EXTRA]) {
+    const old = String(e.code || '');
+    const kind = errorKindOf(e);
+    const prefix = (kind === 'quy-dinh' ? 'QD' : 'QT') + (deptCode[e.dept || 'Sale'] || 'S') + '-';
+    counters[prefix] = (counters[prefix] || 0) + 1;
+    e.legacyCode = old;
+    e.kind = kind;
+    e.code = prefix + String(counters[prefix]).padStart(2, '0');
+  }
+})();
 const CAT_DEPTS = ['Sale', 'Kho', 'Vận đơn', 'Giao hàng', 'Thu ngân', 'Kế toán'];
 /* .88: 'Bộ phận áp dụng' của mã lỗi mở theo danh sách bộ phận ĐỘNG
    (departmentNames, trừ 'Admin') — mã lỗi gắn được cho cả bộ phận Admin
@@ -6742,7 +6765,8 @@ function normalizeCatalogEntry(c) {
     fine: Number(c && c.fine) || 0,
     level: c && c.level === 'Nhắc nhở' ? 'Nhắc nhở' : 'Phạt tiền',
     dept: catDeptOf(c),
-    kind: errorKindOf(c)
+    kind: errorKindOf(c),
+    legacyCode: String((c && (c.legacyCode || c.legacy_code || c.originalCode)) || '').trim()
   };
 }
 /* .91: danh mục lỗi ở chế độ pg đọc từ gương RAM state.salePgLists
@@ -6765,13 +6789,15 @@ function errorCatalog() {
   /* June 22:53 01/01/2027: mã đã xóa trong Quy định ẩn khỏi
      lựa chọn mới và không bị seed EXTRA nạp lại; tombstone giữ
      vết + chống tái sử dụng mã. */
-  const tomb = new Set((getSettingJson('error_catalog_tombstones', []) || [])
-    .map(t => String(t && t.code || '')));
+  const tombRows = getSettingJson('error_catalog_tombstones', []) || [];
+  const tomb = new Set(tombRows.flatMap(t => [String(t && t.code || ''),
+    String(t && (t.legacyCode || t.legacy_code || t.originalCode) || '')]).filter(Boolean));
   const out = list.map(normalizeCatalogEntry)
-    .filter(c => c.code && !tomb.has(c.code));
-  const have = new Set(out.map(c => c.code));
+    .filter(c => c.code && !tomb.has(c.code) && !(c.legacyCode && tomb.has(c.legacyCode)));
+  const have = new Set(out.flatMap(c => [c.code, c.legacyCode]).filter(Boolean));
   for (const x of ERROR_CATALOG_EXTRA)
-    if (!have.has(x.code) && !tomb.has(x.code)) out.push(normalizeCatalogEntry(x));
+    if (!have.has(x.code) && !have.has(x.legacyCode) && !tomb.has(x.code) && !tomb.has(x.legacyCode))
+      out.push(normalizeCatalogEntry(x));
   return out;
 }
 /* NẠP DỮ LIỆU THẬT vào danh mục đã lưu (v1.291126.33, chạy 1 lần — cờ
@@ -6784,14 +6810,19 @@ async function ensureErrorCatalogSeed() {
   if (getSettingJson('error_catalog_seeded_v33', false)) return;
   const stored = storedCatalogRaw();
   const cat = (Array.isArray(stored) && stored.length ? stored : ERROR_CATALOG).map(c => ({ ...c }));
+  const tombSeed = new Set((getSettingJson('error_catalog_tombstones', []) || [])
+    .flatMap(t => [String(t && t.code || ''), String(t && (t.legacyCode || t.originalCode) || '')]).filter(Boolean));
   for (const seed of ERROR_CATALOG) {
-    const i = cat.findIndex(c => String(c.code || '').trim() === seed.code);
+    if (tombSeed.has(seed.code) || tombSeed.has(seed.legacyCode)) continue;
+    const i = cat.findIndex(c => String(c.code || '').trim() === seed.code
+      || String(c.code || '').trim() === seed.legacyCode
+      || String(c.legacyCode || c.originalCode || '').trim() === seed.legacyCode);
     if (i < 0) { cat.push({ ...seed }); continue; }
     const cur = cat[i];
     if (/^Lỗi L\d+$/.test(String(cur.name || '').trim())) {
       cat[i] = { ...seed, fine: Number(cur.fine) || seed.fine };
     } else {
-      for (const k of ['group', 'note', 'level', 'dept']) if (cur[k] === undefined) cur[k] = seed[k];
+      for (const k of ['group', 'note', 'level', 'dept', 'kind', 'legacyCode']) if (cur[k] === undefined) cur[k] = seed[k];
       if (cur.fine === undefined) cur.fine = seed.fine;
     }
   }
@@ -6816,13 +6847,150 @@ async function ensureErrorCatalogDeptFix() {
   if (Array.isArray(stored) && stored.length) {
     let changed = false;
     const fixed = stored.map(c => {
-      const seed = ERROR_CATALOG.find(s => s.code === String((c && c.code) || '').trim());
+      const seed = ERROR_CATALOG.find(s => s.code === String((c && c.code) || '').trim()
+        || s.legacyCode === String((c && c.code) || '').trim()
+        || s.legacyCode === String((c && (c.legacyCode || c.originalCode)) || '').trim());
       if (seed && String((c && c.name) || '') === seed.name && catDeptOf(c) !== 'Sale') { changed = true; return { ...c, dept: 'Sale' }; }
       return c;
     });
     if (changed) await saveErrorCatalog(fixed.map(normalizeCatalogEntry));
   }
   await setSettingJson('error_catalog_dept_fix_v38', true);
+}
+
+
+/* ===== v6.020127.77: thay toàn bộ mã lỗi cũ sang QT/QD =====
+   June duyệt 08:13 02/01/2027. Migration idempotent:
+   - Sao lưu catalog/tombstone + dấu vân bản ghi phạt trước đổi.
+   - Lưu ánh xạ mã cũ -> mã mới TRƯỚC khi đổi catalog/bản ghi,
+     lỗi giữa chừng chạy lại dùng đúng ánh xạ đã cấp, không trùng.
+   - Mã QT/QD đã tạo giữ nguyên; mã cũ cấp số trống kế tiếp theo
+     bộ phận + loại; tombstone cũng đổi mã, không tái sử dụng.
+   - Bản ghi phạt chỉ đổi code, giữ originalCode/errorName/
+     errorKind; tên/ngày/người/trạng thái/tiền không đổi, đối
+     chiếu số bản ghi + tổng tiền + số đã nộp trước/sau. */
+let errorCatalogLockChain = Promise.resolve();
+function withErrorCatalogLock(fn) {
+  const run = errorCatalogLockChain.then(fn, fn);
+  errorCatalogLockChain = run.then(() => {}, () => {});
+  return run;
+}
+const ERROR_QTQD_DEPT_CODES = { Sale: 'S', Kho: 'K', 'Vận đơn': 'VD',
+  'Giao hàng': 'SH', Ship: 'SH', 'Thu ngân': 'TN', 'Kế toán': 'KT',
+  HCNS: 'HC', 'Quản trị & Tối ưu': 'QTO', 'Kế toán tổng hợp': 'KTH',
+  'Kế toán nội bộ': 'KNB', 'MKT Ads': 'MKT', Shopee: 'SP', 'Tất cả': 'TC' };
+function isQtQdErrorCode(code) { return /^Q[TD][A-Z]+-\d+$/.test(String(code || '').trim()); }
+async function migrateErrorCodesQtQdCore() {
+  const done = getSettingJson('error_catalog_qtqd_v77', null);
+  const catalogBefore = errorCatalog().map(c => ({ ...c }));
+  const tombBefore = (getSettingJson('error_catalog_tombstones', []) || [])
+    .map(t => ({ ...t }));
+  if (done && ![...catalogBefore, ...tombBefore]
+      .some(c => c.code && !isQtQdErrorCode(c.code))) return done;
+  await ensureSaleStore();
+  const recordsBefore = saleErrorsAll().map(e => ({ ...e }));
+  const hasLegacy = [...catalogBefore, ...tombBefore]
+      .some(c => c.code && !isQtQdErrorCode(c.code))
+    || recordsBefore.some(e => e.code && !isQtQdErrorCode(e.code));
+  if (done && !hasLegacy) return done;
+  const aliases = Array.isArray(getSettingJson('error_catalog_code_aliases_v77', []))
+    ? getSettingJson('error_catalog_code_aliases_v77', []).map(a => ({ ...a })) : [];
+  const aliasByOld = new Map(aliases.map(a => [String(a.oldCode || ''), a]));
+  const taken = new Set([...catalogBefore, ...tombBefore]
+    .map(c => String(c.code || '')).filter(isQtQdErrorCode));
+  aliases.forEach(a => { if (a.newCode) taken.add(String(a.newCode)); });
+  const prefixes = getSettingJson('error_catalog_prefixes', {}) || {};
+  const deptCodeOf = deptLabel => {
+    if (ERROR_QTQD_DEPT_CODES[deptLabel]) return ERROR_QTQD_DEPT_CODES[deptLabel];
+    const d = DEPTS.find(x => x.boPhan === deptLabel);
+    return (d && prefixes[d.key]) || 'TC';
+  };
+  const assign = entry => {
+    const oldCode = String(entry.code || '').trim();
+    if (!oldCode || isQtQdErrorCode(oldCode)) return oldCode;
+    const known = aliasByOld.get(oldCode);
+    if (known && known.newCode) return String(known.newCode);
+    const kind = errorKindOf(entry);
+    const dept = entry.dept || 'Sale';
+    const prefix = (kind === 'quy-dinh' ? 'QD' : 'QT') + deptCodeOf(dept) + '-';
+    let n = 1;
+    while (taken.has(prefix + String(n).padStart(2, '0'))) n++;
+    const newCode = prefix + String(n).padStart(2, '0');
+    taken.add(newCode);
+    const alias = { oldCode, newCode, dept, kind,
+      name: String(entry.name || ''), migratedAt: new Date().toISOString() };
+    aliases.push(alias); aliasByOld.set(oldCode, alias);
+    return newCode;
+  };
+  const catalogAfter = catalogBefore.map(c => {
+    if (isQtQdErrorCode(c.code)) return normalizeCatalogEntry(c);
+    const newCode = assign(c);
+    return normalizeCatalogEntry({ ...c, code: newCode,
+      legacyCode: c.legacyCode || c.code, kind: errorKindOf(c) });
+  });
+  const tombAfter = tombBefore.map(t => {
+    if (!t.code || isQtQdErrorCode(t.code)) return { ...t };
+    const newCode = assign(t);
+    return { ...t, code: newCode, legacyCode: t.legacyCode || t.code,
+      kind: errorKindOf(t) };
+  });
+  /* Bản ghi có mã cũ không còn trong catalog/tombstone vẫn phải
+     ánh xạ theo bộ phận của bản ghi, không để sót mã cũ. */
+  for (const e of recordsBefore)
+    if (e.code && !isQtQdErrorCode(e.code) && !aliasByOld.has(String(e.code)))
+      assign({ code: e.code, dept: e.dept || 'Sale', name: e.errorName || '',
+        kind: e.errorKind || '' });
+  const byAnyCode = new Map();
+  [...catalogAfter, ...tombAfter].forEach(c => {
+    byAnyCode.set(String(c.code || ''), c);
+    if (c.legacyCode) byAnyCode.set(String(c.legacyCode), c);
+  });
+  const recordsAfter = recordsBefore.map(e => {
+    const oldCode = String(e.code || '');
+    const alias = aliasByOld.get(oldCode);
+    const cat = byAnyCode.get(oldCode) || (alias && byAnyCode.get(alias.newCode));
+    if (!alias && isQtQdErrorCode(oldCode)) return { ...e };
+    if (!alias) return { ...e };
+    return { ...e, code: alias.newCode,
+      originalCode: e.originalCode || oldCode,
+      errorName: e.errorName || (cat && cat.name) || alias.name || '',
+      errorKind: e.errorKind || (cat && errorKindOf(cat)) || alias.kind || 'quy-trinh' };
+  });
+  const stats = list => ({ count: list.length,
+    totalFine: list.reduce((a, e) => a + (Number(e.fine) || 0), 0),
+    paidCount: list.filter(e => e.paid).length });
+  const beforeStats = stats(recordsBefore), afterStats = stats(recordsAfter);
+  if (beforeStats.count !== afterStats.count
+      || beforeStats.totalFine !== afterStats.totalFine
+      || beforeStats.paidCount !== afterStats.paidCount)
+    throw new Error('Đối chiếu migration mã lỗi lệch số bản ghi/tổng tiền — chưa ghi dữ liệu.');
+  if (!getSettingJson('error_catalog_qtqd_backup_v77', null)) {
+    await setSettingJson('error_catalog_qtqd_backup_v77', {
+      at: new Date().toISOString(), catalog: catalogBefore,
+      tombstones: tombBefore, recordStats: beforeStats,
+      records: recordsBefore.map(e => ({ id: e.id, code: e.code,
+        originalCode: e.originalCode || '', fine: Number(e.fine) || 0,
+        paid: !!e.paid, date: e.date, name: e.name }))
+    });
+  }
+  await setSettingJson('error_catalog_code_aliases_v77', aliases);
+  if (JSON.stringify(catalogAfter) !== JSON.stringify(catalogBefore))
+    await saveErrorCatalog(catalogAfter);
+  if (JSON.stringify(tombAfter) !== JSON.stringify(tombBefore))
+    await setSettingJson('error_catalog_tombstones', tombAfter);
+  if (JSON.stringify(recordsAfter) !== JSON.stringify(recordsBefore))
+    await saveSaleErrorsAll(recordsAfter);
+  const summary = { at: new Date().toISOString(), aliases: aliases.length,
+    catalog: catalogAfter.length, tombstones: tombAfter.length,
+    records: afterStats };
+  await setSettingJson('error_catalog_qtqd_v77', summary);
+  try { recordAudit('Hệ thống', 'Migration mã lỗi QT/QD v77',
+    `${aliases.length} ánh xạ mã cũ -> mã mới · catalog ${catalogAfter.length} mã · bản ghi phạt ${afterStats.count}, tổng ${afterStats.totalFine.toLocaleString('vi-VN')}đ không đổi`); } catch {}
+  return summary;
+}
+async function ensureErrorCodeQtQdMigration(opts) {
+  if (opts && opts.locked) return migrateErrorCodesQtQdCore();
+  return withErrorCatalogLock(migrateErrorCodesQtQdCore);
 }
 
 /* ---- .91: accessor 3 dataset Sale vốn ở settings (lịch ca / tăng ca /
@@ -11856,7 +12024,7 @@ const SALE_TAB_HEADERS = {
   kpiPlan: ['Tháng', 'Sale', 'DT tháng trước', '% tăng', 'KPI DT', 'KPI LN', 'KPI đơn', 'Sửa tay', 'Tỷ trọng DT', 'Tỷ trọng LN', 'Tỷ trọng chốt', 'Tỷ trọng GTTB', 'Tỷ trọng KH cũ', 'Tỷ trọng thái độ', 'Cơ số người mới', 'GTTB chuẩn', 'Tỷ lệ chốt chuẩn', 'Trạng thái chốt', 'Người chốt', 'Thời gian chốt', 'Mốc chuẩn KH cũ (%)'],
   /* .37: cột 'Đã nộp' (trạng thái nộp phạt) THÊM Ở CUỐI — không xáo trộn
      9 cột cũ; bản ghi cũ không có ô này → đọc lên mặc định Chưa nộp. */
-  errors: ['ID', 'Ngày', 'Tên nhân viên', 'Bộ phận', 'Mã lỗi', 'Lý do', 'Người kiểm', 'Tiền phạt', 'Thời gian', 'Đã nộp'],
+  errors: ['ID', 'Ngày', 'Tên nhân viên', 'Bộ phận', 'Mã lỗi', 'Lý do', 'Người kiểm', 'Tiền phạt', 'Thời gian', 'Đã nộp', 'Mã lỗi gốc', 'Tên lỗi', 'Loại lỗi'],
   attitude: ['Tên nhân viên', 'Tháng', 'Điểm', 'Ghi chú', 'Người chấm', 'Thời gian'],
   /* .38: báo cáo ngày chuyển từ CAI_DAT JSON sang tab riêng trong đúng file
      DATA SALE VITOT (June chốt: dữ liệu app nhập nằm ở TAB, mỗi bộ phận 1
@@ -12558,6 +12726,8 @@ function normSaleError(e) {
     date: String(e.date || ''), name: String(e.name || ''), dept: String(e.dept || 'Sale'),
     code: String(e.code || ''), reason: String(e.reason || ''), checker: String(e.checker || ''),
     fine: Number(e.fine) || 0, at: String(e.at || ''), paid: !!e.paid,
+    originalCode: String(e.originalCode || ''), errorName: String(e.errorName || ''),
+    errorKind: String(e.errorKind || ''),
     /* .80: lỗi sinh từ cờ chấm công đã duyệt — giữ liên kết để không trừ điểm hai lần */
     ...(e.flagId ? { flagId: String(e.flagId) } : {})
   };
@@ -12675,7 +12845,8 @@ function parseSaleErrorRows(rows) {
     .filter(r => (r || []).some(c => String(c == null ? '' : c).trim() !== ''))
     .map(r => normSaleError({
       id: r[0], date: r[1], name: r[2], dept: r[3], code: r[4], reason: r[5], checker: r[6],
-      fine: numVN(r[7]), at: r[8], paid: String(r[9] == null ? '' : r[9]).trim() === 'Đã nộp'
+      fine: numVN(r[7]), at: r[8], paid: String(r[9] == null ? '' : r[9]).trim() === 'Đã nộp',
+      originalCode: r[10] || '', errorName: r[11] || '', errorKind: r[12] || ''
     }));
 }
 /* Đọc TƯƠI tab LOI_PHAT ngay trước khi ghi lỗi / sửa lỗi (chỉ khi mode
@@ -12754,7 +12925,7 @@ async function refreshSaleErrors() {
   saleStore.errors = list;
   return list;
 }
-function saleErrorToRow(e) { return [e.id || '', e.date || '', e.name || '', e.dept || 'Sale', e.code || '', e.reason || '', e.checker || '', Number(e.fine) || 0, e.at || '', e.paid ? 'Đã nộp' : 'Chưa nộp']; }
+function saleErrorToRow(e) { return [e.id || '', e.date || '', e.name || '', e.dept || 'Sale', e.code || '', e.reason || '', e.checker || '', Number(e.fine) || 0, e.at || '', e.paid ? 'Đã nộp' : 'Chưa nộp', e.originalCode || '', e.errorName || '', e.errorKind || '']; }
 /* .38: báo cáo ngày ở tab BAO_CAO_NGAY. ID phía app của 1 báo cáo đọc từ
    tab = hàm băm của chính nội dung dòng (ngày|tên|thời gian|đơn|doanh
    thu) — ổn định qua mọi lần đọc/ghi lại tab vì báo cáo không sửa/xoá
@@ -26353,6 +26524,7 @@ async function adminRevFlows(tk) {
     await maybeRefreshSaleStore(); // .42: quá TTL thì đọc lại 4 tab trước khi phục vụ (real-time phía Sheet)
     await ensureErrorCatalogSeed();
     await ensureErrorCatalogDeptFix();
+    await ensureErrorCodeQtQdMigration();
   };
   const buildSalePayload = (part, monthParam) => {
     /* Thái độ: 'attitude' giữ dạng map theo tên cho THÁNG HIỆN TẠI (tương
@@ -26370,8 +26542,11 @@ async function adminRevFlows(tk) {
       catalog: errorCatalog(),
       errors: (() => { const names = new Map([...errorCatalog(),
         ...(getSettingJson('error_catalog_tombstones', []) || [])]
-        .map(c => [String(c.code || ''), String(c.name || '')]));
-      const kinds = new Map([...errorCatalog(), ...(getSettingJson('error_catalog_tombstones', []) || [])].map(c => [String(c.code || ''), errorKindOf(c)]));
+        .flatMap(c => [[String(c.code || ''), String(c.name || '')],
+          [String(c.legacyCode || c.originalCode || ''), String(c.name || '')]]));
+      const kinds = new Map([...errorCatalog(), ...(getSettingJson('error_catalog_tombstones', []) || [])]
+        .flatMap(c => [[String(c.code || ''), errorKindOf(c)],
+          [String(c.legacyCode || c.originalCode || ''), errorKindOf(c)]]));
       const enrich = e => ({ ...e, errorName: e.errorName || names.get(String(e.code || '')) || '', errorKind: e.errorKind || kinds.get(String(e.code || '')) || errorKindOf(e) });
       return (attIsManager(user)||isDirector(user)||user.dept==='hcns')
         ? saleErrorsAll().map(enrich)
@@ -26543,7 +26718,7 @@ async function adminRevFlows(tk) {
      không qua cổng quyền 'msg-send' của endpoint /api/messages. Lưu vào kho
      Sale (tab LOI_PHAT / CAI_DAT sale_errors qua saveSaleErrorsAll). */
   if (p === '/api/sale/error' && method === 'POST') {
-    return saleHandlers.saleApiSaleErrorPostHandler({ attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureSaleStore, errorCatalog, insertNotifications, isAdmin, isDirector, isSaleSupervisorU, loadMessages, needUser, nowText, nowVi, readBody, refreshSaleErrors, requireWritable, saleErrorsAll, saveSaleErrorsAll, send, state, todayKey }, { req, res, url, user, method, path: p });
+    return withErrorCatalogLock(() => saleHandlers.saleApiSaleErrorPostHandler({ attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureErrorCodeQtQdMigration, ensureSaleStore, errorCatalog, insertNotifications, isAdmin, isDirector, isSaleSupervisorU, loadMessages, needUser, nowText, nowVi, readBody, refreshSaleErrors, requireWritable, saleErrorsAll, saveSaleErrorsAll, send, state, todayKey }, { req, res, url, user, method, path: p }));
   }
   /* Sửa / Xoá / trạng thái NỘP PHẠT của 1 bản ghi lỗi (.37, June chốt
      30/11): chỉ Admin + Giám sát Sale (đúng các vai trò đang ghi lỗi ở màn
@@ -26554,7 +26729,7 @@ async function adminRevFlows(tk) {
      (đều tính sống từ saleErrorsAll) tự đúng theo. Sửa mã lỗi: nếu mã mới
      thuộc mức "Nhắc nhở" thì phạt ép về 0 như khi ghi mới. */
   if (p === '/api/sale/error-edit' && method === 'POST') {
-    return saleHandlers.saleApiSaleErrorEditPostHandler({ attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureSaleStore, errorCatalog, isAdmin, isDirector, isSaleSupervisorU, needUser, readBody, refreshSaleErrors, saleErrorsAll, saveSaleErrorsAll, send, state }, { req, res, url, user, method, path: p });
+    return withErrorCatalogLock(() => saleHandlers.saleApiSaleErrorEditPostHandler({ attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureErrorCodeQtQdMigration, ensureSaleStore, errorCatalog, isAdmin, isDirector, isSaleSupervisorU, needUser, readBody, refreshSaleErrors, saleErrorsAll, saveSaleErrorsAll, send, state }, { req, res, url, user, method, path: p }));
   }
   if (p === '/api/sale/schedule' && method === 'POST') {
     return saleHandlers.saleApiSaleSchedulePostHandler({ attAutoRecordRestModes, attDayLocked, attFmtD, attModes, attNotifyGroupedSchedule, attOnlineOverLimit, attParseMode, attSaveList, attScheduleMaxDate, attUid, attUpsertMode, isAdmin, isSaleSupervisorU, isSaleWorkerU, nowFull, nowText, readBody, restSecondDayInWeek, salePost, scheduleDayLocked, scheduleLockError, send, state }, { req, res, url, user, method, path: p });
@@ -26622,7 +26797,7 @@ async function adminRevFlows(tk) {
     return saleHandlers.saleApiSaleAttitudePostHandler({ audit, ensureSaleStore, isAdmin, isSaleSupervisorU, nowText, readBody, saleAttitudeList, saveSaleAttitudeList, send, state, todayKey }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/sale/catalog' && method === 'POST') {
-    return saleHandlers.saleApiSaleCatalogPostHandler({ ERROR_CATALOG, audit, needAdmin, normalizeCatalogEntry, readBody, saveErrorCatalog, send, setSettingJson }, { req, res, url, user, method, path: p });
+    return withErrorCatalogLock(() => saleHandlers.saleApiSaleCatalogPostHandler({ ERROR_CATALOG, audit, ensureErrorCodeQtQdMigration, needAdmin, normalizeCatalogEntry, readBody, saveErrorCatalog, send, setSettingJson }, { req, res, url, user, method, path: p }));
   }
 
   /* ---- Nhắc việc (.59 — đặc tả dac-ta-v59-nhac-viec-hoat-dong-2026-12-09.md) ----
@@ -26865,7 +27040,7 @@ async function adminRevFlows(tk) {
     return [...DEFAULT_PROCEDURES.filter(x => !storedIds.has(x.id)), ...stored];
   };
   if (p === '/api/procedures' && method === 'GET') {
-    return quantriHandlers.quantriApiProceduresGetHandler({ DEPTS, deptByKey, errorCatalog, getSettingJson, isAdmin, isDirector, procedureList, send, state }, { req, res, url, user, method, path: p });
+    return quantriHandlers.quantriApiProceduresGetHandler({ DEPTS, deptByKey, ensureErrorCodeQtQdMigration, errorCatalog, getSettingJson, isAdmin, isDirector, procedureList, send, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/procedures' && method === 'POST') {
     return quantriHandlers.quantriApiProceduresPostHandler({ DEPTS, attNotify, audit, deptByKey, isAdmin, procedureList, readBody, send, setSettingJson, state }, { req, res, url, user, method, path: p });
@@ -26874,10 +27049,10 @@ async function adminRevFlows(tk) {
     return quantriHandlers.quantriApiProceduresDeletePostHandler({ attNotify, audit, deptByKey, isAdmin, procedureList, readBody, send, setSettingJson, state }, { req, res, url, user, method, path: p });
   }
   if (p === '/api/procedures/error-code' && method === 'POST') {
-    return quantriHandlers.quantriApiProceduresErrorCodePostHandler({ DEPTS, attNotify, audit, deptByKey, errorCatalog, getSettingJson, isAdmin, normalizeCatalogEntry, readBody, saveErrorCatalog, send, setSettingJson, state }, { req, res, url, user, method, path: p });
+    return withErrorCatalogLock(() => quantriHandlers.quantriApiProceduresErrorCodePostHandler({ DEPTS, attNotify, audit, deptByKey, ensureErrorCodeQtQdMigration, errorCatalog, getSettingJson, isAdmin, normalizeCatalogEntry, readBody, saveErrorCatalog, send, setSettingJson, state }, { req, res, url, user, method, path: p }));
   }
   if (p === '/api/procedures/error-code/delete' && method === 'POST') {
-    return quantriHandlers.quantriApiProceduresErrorCodeDeletePostHandler({ attNotify, audit, errorCatalog, getSettingJson, isAdmin, readBody, saveErrorCatalog, send, setSettingJson, state }, { req, res, url, user, method, path: p });
+    return withErrorCatalogLock(() => quantriHandlers.quantriApiProceduresErrorCodeDeletePostHandler({ attNotify, audit, ensureErrorCodeQtQdMigration, errorCatalog, getSettingJson, isAdmin, readBody, saveErrorCatalog, send, setSettingJson, state }, { req, res, url, user, method, path: p }));
   }
   /* Lỗi nhân viên gặp (client làm sạch câu chữ) dồn về Admin: thông báo
      hệ thống kèm tên tài khoản + nhật ký. Không chặn thao tác chính. */

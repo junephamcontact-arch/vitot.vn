@@ -450,6 +450,23 @@ var SHIP_ERROR_CATALOG=[
 var ERR_DEPTS=[["sale","Sale"],["kho","Kho"],["vandon","Vận đơn"],["ship","Ship"]];
 var ERROR_CATALOGS={sale:ERROR_CATALOG,kho:KHO_ERROR_CATALOG,
   vandon:VANDON_ERROR_CATALOG,ship:SHIP_ERROR_CATALOG};
+/* v6.020127.77: catalog dự phòng giao diện cũng dùng mã QT/QD,
+   giữ mã gốc ở chỉ số 7 để tìm/đối soát; catalog máy chủ nạp
+   qua 0470 vẫn là nguồn chuẩn khi đã tải. */
+(function(){
+  var deptCode={sale:"S",kho:"K",vandon:"VD",ship:"SH"};
+  var ruleOld={L12:1,L15:1,L18:1,L19:1,K06:1,VD08:1,SH04:1,SH08:1,SH10:1};
+  Object.keys(ERROR_CATALOGS).forEach(function(key){
+    var counters={};
+    ERROR_CATALOGS[key].forEach(function(e){
+      var old=e[0],kind=ruleOld[old]?"quy-dinh":"quy-trinh";
+      var prefix=(kind==="quy-dinh"?"QD":"QT")+deptCode[key]+"-";
+      counters[prefix]=(counters[prefix]||0)+1;
+      e[4]=e[4]||"";e[5]=kind;e[6]=e[6]||"";e[7]=old;
+      e[0]=prefix+String(counters[prefix]).padStart(2,"0");
+    });
+  });
+})();
 function errDeptLabel(key){
   var d=ERR_DEPTS.filter(function(x){return x[0]===key;})[0];
   return d?d[1]:key;
@@ -465,14 +482,14 @@ function errRangeLabel(key){
 }
 function errDeptOfCode(code){
   for(var i=0;i<ERR_DEPTS.length;i++){
-    if(errCatalogOf(ERR_DEPTS[i][0]).some(function(e){return e[0]===code;}))
+    if(errCatalogOf(ERR_DEPTS[i][0]).some(function(e){return e[0]===code||e[7]===code;}))
       return ERR_DEPTS[i][0];
   }
   return "";
 }
 function errInfo(code){
   var key=errDeptOfCode(code);
-  if(key) return errCatalogOf(key).filter(function(e){return e[0]===code;})[0];
+  if(key) return errCatalogOf(key).filter(function(e){return e[0]===code||e[7]===code;})[0];
   return [code,code,"",0];
 }
 function errPeopleOf(key){

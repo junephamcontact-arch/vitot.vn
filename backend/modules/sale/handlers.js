@@ -491,17 +491,20 @@ async function saleApiSaleReportDeletePostHandler(deps, ctx) {
 
 async function saleApiSaleErrorPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureSaleStore, errorCatalog, insertNotifications, isAdmin, isDirector, isSaleSupervisorU, loadMessages, needUser, nowText, nowVi, readBody, refreshSaleErrors, requireWritable, saleErrorsAll, saveSaleErrorsAll, send, state, todayKey } = deps;
+  const { attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureErrorCodeQtQdMigration, ensureSaleStore, errorCatalog, insertNotifications, isAdmin, isDirector, isSaleSupervisorU, loadMessages, needUser, nowText, nowVi, readBody, refreshSaleErrors, requireWritable, saleErrorsAll, saveSaleErrorsAll, send, state, todayKey } = deps;
 
     const u0=needUser(req,res); if(!u0)return;
     if(!penaltyManager(deps,u0))return send(res,403,{error:'Chỉ Admin / HCNS / Giám đốc / Giám sát mới ghi lỗi được.'});
     await ensureSaleStore();
     await ensureErrorCatalogSeed();
     await ensureErrorCatalogDeptFix();
+    if (ensureErrorCodeQtQdMigration) await ensureErrorCodeQtQdMigration({ locked: true });
     const b = await readBody(req);
     const target = state.staff.find(x => x.active && x.name === String(b.name || '').trim());
     if (!target) return send(res, 400, { error: 'Chưa chọn nhân viên hợp lệ để ghi lỗi.' });
-    const cat = errorCatalog().find(c => c.code === String(b.code || ''));
+    const inputCode = String(b.code || '').trim();
+    const cat = errorCatalog().find(c => c.code === inputCode
+      || (c.legacyCode && c.legacyCode === inputCode));
     if(!cat)return send(res,400,{error:'Mã lỗi không có trong danh mục quy định.'});
     if(cat.dept!=='Tất cả'&&cat.dept!==target.boPhan)
       return send(res,400,{error:'Mã lỗi '+cat.code+' thuộc bộ phận '+cat.dept+', không ghi cho nhân viên '+target.boPhan+'.'});
@@ -511,7 +514,8 @@ async function saleApiSaleErrorPostHandler(deps, ctx) {
     const isReminder = !!cat && cat.level === 'Nhắc nhở';
     const rec = {
       id: 'e' + Date.now(), date: b.date || todayKey(), name: target.name, dept: target.boPhan,
-      code: String(b.code || ''), errorName: cat.name || '', errorKind: cat.kind || 'quy-trinh',
+      code: cat.code, originalCode: inputCode !== cat.code ? inputCode : '',
+      errorName: cat.name || '', errorKind: cat.kind || 'quy-trinh',
       reason: String(b.reason || ''), checker: user.name,
       /* June 22:53: mức phạt lấy thẳng quy định, không nhận
          số phạt giao diện gửi đè. */
@@ -540,7 +544,7 @@ async function saleApiSaleErrorPostHandler(deps, ctx) {
 
 async function saleApiSaleErrorEditPostHandler(deps, ctx) {
   const { req, res, url, method, path: p } = ctx;
-  const { attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureSaleStore, errorCatalog, isAdmin, isDirector, isSaleSupervisorU, needUser, readBody, refreshSaleErrors, saleErrorsAll, saveSaleErrorsAll, send, state } = deps;
+  const { attReconcileDeductions, audit, ensureErrorCatalogDeptFix, ensureErrorCatalogSeed, ensureErrorCodeQtQdMigration, ensureSaleStore, errorCatalog, isAdmin, isDirector, isSaleSupervisorU, needUser, readBody, refreshSaleErrors, saleErrorsAll, saveSaleErrorsAll, send, state } = deps;
 
     const u0 = needUser(req, res); if (!u0) return;
     if (!penaltyManager(deps,u0)) return send(res, 403, { error: 'Chỉ Admin / HCNS / Giám đốc / Giám sát mới sửa, xoá hoặc xác nhận nộp phạt được.' });
@@ -548,6 +552,7 @@ async function saleApiSaleErrorEditPostHandler(deps, ctx) {
     await ensureSaleStore();
     await ensureErrorCatalogSeed();
     await ensureErrorCatalogDeptFix();
+    if (ensureErrorCodeQtQdMigration) await ensureErrorCodeQtQdMigration({ locked: true });
     const b = await readBody(req);
     /* .38: tìm trên danh sách TƯƠI đọc lại từ tab LOI_PHAT, so sánh ID ép
        chuỗi CẢ HAI phía; chưa thấy thì khởi tạo lại kho + đọc lại 1 lần
@@ -583,9 +588,11 @@ async function saleApiSaleErrorEditPostHandler(deps, ctx) {
     if (action === 'update') {
       const date = String(b.date || rec.date || '');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return send(res, 400, { error: 'Ngày không hợp lệ.' });
-      const code = String(b.code || rec.code || '').trim();
-      const cat = errorCatalog().find(c => c.code === code);
-      if (!cat) return send(res, 400, { error: `Mã lỗi "${code}" không có trong danh mục.` });
+      const inputCode = String(b.code || rec.code || '').trim();
+      const cat = errorCatalog().find(c => c.code === inputCode
+        || (c.legacyCode && c.legacyCode === inputCode));
+      if (!cat) return send(res, 400, { error: `Mã lỗi "${inputCode}" không có trong danh mục.` });
+      const code = cat.code;
       const oldTxt = `${rec.code} · ${(Number(rec.fine) || 0).toLocaleString('vi-VN')}đ · ngày ${rec.date}`;
       let target=(state&&state.staff||[]).find(x=>x.active&&x.name===rec.name);
       if(b.name!=null&&String(b.name).trim()&&String(b.name).trim()!==rec.name){
@@ -596,6 +603,7 @@ async function saleApiSaleErrorEditPostHandler(deps, ctx) {
       if(cat.dept!=='Tất cả'&&target&&cat.dept!==target.boPhan)
         return send(res,400,{error:'Mã lỗi '+cat.code+' thuộc bộ phận '+cat.dept+', không ghi cho nhân viên '+target.boPhan+'.'});
       rec.date = date;
+      if (inputCode !== code && !rec.originalCode) rec.originalCode = inputCode;
       rec.code = code;
       rec.errorName = cat.name || '';
       rec.errorKind = cat.kind || 'quy-trinh';
@@ -789,7 +797,7 @@ async function saleApiSaleAttitudePostHandler(deps, ctx) {
 
 async function saleApiSaleCatalogPostHandler(deps, ctx) {
   const { req, res, url, user, method, path: p } = ctx;
-  const { ERROR_CATALOG, audit, needAdmin, normalizeCatalogEntry, readBody, saveErrorCatalog, send, setSettingJson } = deps;
+  const { ERROR_CATALOG, audit, ensureErrorCodeQtQdMigration, needAdmin, normalizeCatalogEntry, readBody, saveErrorCatalog, send, setSettingJson } = deps;
 
     if (!needAdmin(req, res)) return;
     const b = await readBody(req);
@@ -798,6 +806,7 @@ async function saleApiSaleCatalogPostHandler(deps, ctx) {
     const catalog = (Array.isArray(b.catalog) ? b.catalog : ERROR_CATALOG).map(normalizeCatalogEntry).filter(c => c.code);
     await saveErrorCatalog(catalog);
     await setSettingJson('error_catalog_seeded_v33', true);
+    if (ensureErrorCodeQtQdMigration) await ensureErrorCodeQtQdMigration({ locked: true });
     audit(req, user, 'Sale — Danh mục lỗi', `${catalog.length} mã lỗi`);
     return send(res, 200, { ok: true });
   }

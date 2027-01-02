@@ -447,3 +447,27 @@ for(const needle of ['function errorKindOf','error_kind text','QD[A-Z]+','QT[A-Z
 }
 if(!saleHandlers.includes('errorKind: cat.kind')){console.error('Bản ghi phạt chưa lưu loại lỗi');errors++;}
 if(errors){console.error('check-source v76: '+errors+' lỗi');process.exit(1);}
+
+// v6.020127.77 (June duyệt 08:13 02/01/2027): chỉ hai tab Quy trình/
+// Quy định, nút nổi bật, toàn bộ mã QT/QD có ánh xạ mã gốc.
+{
+  let e77 = 0;
+  const rules77 = fs.readFileSync(path.join(root,'src/app/data/0499-ot-hcns-quy-trinh-quy-dinh.js'),'utf8');
+  const css77 = fs.readFileSync(path.join(root,'src/styles/layout/0117-ma-loi-quy-dinh-modal-phat.css'),'utf8');
+  const server77 = fs.readFileSync(path.join(root,'backend/app-cu/server.js'),'utf8');
+  const list77 = fs.readFileSync(path.join(root,'src/app/data/0470-danh-sach-bi-phat.js'),'utf8');
+  if (!rules77.includes('kindFilter="quy-trinh"')
+      || rules77.includes('[["all","Tất cả"]')
+      || !rules77.includes('[["quy-trinh","Quy trình"],["quy-dinh","Quy định"]]')
+      || !rules77.includes('Không thấy trong ')
+      || !rules77.includes('c.legacyCode')) { console.error('v77 tab Quy trình/Quy định chưa đúng'); e77++; }
+  if (!css77.includes('.vt500-btn-add') || !css77.includes('.vt500-btn-edit')
+      || !css77.includes('.vt500-btn-del') || !css77.includes('font-weight:700')) { console.error('v77 nút chưa nổi bật'); e77++; }
+  for (const needle of ['renumberErrorSeedQtQd','error_catalog_qtqd_backup_v77',
+      'error_catalog_code_aliases_v77','Đối chiếu migration mã lỗi lệch','legacy_code','original_code'])
+    if (!server77.includes(needle)) { console.error('v77 migration thiếu', needle); e77++; }
+  if (!saleHandlers.includes('ensureErrorCodeQtQdMigration({ locked: true })')
+      || !saleHandlers.includes('originalCode: inputCode !== cat.code')
+      || !list77.includes('r.originalCode')) { console.error('v77 mã gốc bản ghi chưa đủ'); e77++; }
+  if (e77) process.exit(1);
+}
