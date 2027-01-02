@@ -1312,8 +1312,8 @@ function moneyRows(today){
     +'<div class="cod-total"><b>Tổng COD đã thu · '+orders.length+' đơn</b>'
     +'<span class="cod-amt"><b>'+fmtMoney(codTotal)+'</b>'
     +'<span>Phí ship '+fmtMoney(feeTotal)+'</span></span></div>';
-  return (today?'<div class="snap-line"><span>Đã thu tiền <b>'+esc(fmtMoney(SNAP.collected))+'</b></span><span>Số đơn đã thu <b>'+SNAP.collectedOrders+' đơn</b></span><span>Chưa thu COD <b>'+esc(fmtMoney(SNAP.codDeliveredUnpaid))+'</b></span><span>Số đơn chưa thu <b>'+SNAP.codDeliveredUnpaidN+' đơn</b></span></div>':"")
-    +'<div class="rows">'+rows.map(function(r){return rowHTML({t:r[0],s:r[2],amt:r[1]});}).join("")
+  /* v82 bỏ khối snapshot toàn công ty 0đ; các hàng dưới là tổng cá nhân từ đúng danh sách Ví. */
+  return '<div class="rows">'+rows.map(function(r){return rowHTML({t:r[0],s:r[2],amt:r[1]});}).join("")
     +'</div>'+list
     +(today?'<div class="row-actions" style="margin-top:12px">'
       +(remain>0?actBtn(["Xác nhận đã nộp COD","cod-pay-self","","primary","check"])

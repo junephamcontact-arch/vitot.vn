@@ -560,3 +560,33 @@ if(errors){console.error('check-source v76: '+errors+' lỗi');process.exit(1);}
   }
   if (e81) process.exit(1);
 }
+
+
+// v6.020127.82 (June 15:17 02/01/2027): Ví Ship từ ghi chú POS
+// xác nhận đã nhận theo tên chuẩn; bỏ snapshot 0; cache đủ 2 nguồn.
+{
+  let e82 = 0;
+  const srv82 = fs.readFileSync(path.join(root,'backend/app-cu/server.js'),'utf8');
+  const wallet82 = fs.readFileSync(path.join(root,'src/app/data/0426-noi-neon-drive-that-sale-kho-ship.js'),'utf8');
+  const money82 = fs.readFileSync(path.join(root,'src/components/custom-screens/0103-so-lieu-cac-man-tinh-lai-tu-du-lieu-don-dung-chung.js'),'utf8');
+  for (const needle of ['function shipNoteCanonicalPerson82','function shipNoteEvents82',
+      "events.filter(x => x.kind === 'confirmed').pop()",
+      "else if (ev.kind === 'confirmed') resultKey = 'success'",
+      'confirmedNote: ev.kind', 'shipPersonIdsOf(user.id,user.name)'])
+    if (!srv82.includes(needle)) { console.error('v82 ghi chú POS Ví thiếu', needle); e82++; }
+  for (const needle of ['entry.complete!==true',
+      '["success","cancelled","returned","partial"]',
+      'var complete82=fetched&&mine&&Array.isArray(mine.rows)&&note&&Array.isArray(note.orders)',
+      'complete:true,rows:serverList'])
+    if (!wallet82.includes(needle)) { console.error('v82 Ví/cache thiếu', needle); e82++; }
+  if (wallet82.includes('fetched&&(mine&&Array.isArray(mine.rows)||note&&Array.isArray(note.orders))')) {
+    console.error('v82 còn ghi cache khi thiếu một nguồn'); e82++;
+  }
+  if (money82.includes('SNAP.collected') || money82.includes('snap-line')) {
+    console.error('v82 Ví còn khối snapshot toàn công ty'); e82++;
+  }
+  if (!money82.includes('tổng cá nhân từ đúng danh sách Ví')) {
+    console.error('v82 Ví thiếu tổng cá nhân'); e82++;
+  }
+  if (e82) process.exit(1);
+}

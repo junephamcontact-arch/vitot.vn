@@ -920,7 +920,9 @@
   }
   function walletCacheFresh(iso){
     var entry=walletCacheLoad().days[iso];
-    if(!entry||!entry.fetchedAt)return false;
+    /* v82 cache cũ/thiếu một nguồn không được coi là tươi: vẫn hiện
+       để đối soát nhưng phải gọi lại đủ sổ app + ghi chú POS. */
+    if(!entry||!entry.fetchedAt||entry.complete!==true)return false;
     var ttl=iso===todayIso()?VT_WALLET_TODAY_TTL:VT_WALLET_YDAY_TTL;
     return Date.now()-Number(entry.fetchedAt)<ttl;
   }
@@ -981,13 +983,26 @@
         if(!note||!Array.isArray(note.orders))return;
         parts[idx]=parts[idx]||{rows:[]};
         var byCode={};(parts[idx].rows||[]).forEach(function(r){byCode[String(r.orderId)]=r;});
-        note.orders.filter(function(r){return r.resultKey;}) /* backend đã lọc riêng Ship; không lọc lại tên tuyệt đối */.forEach(function(r){
+        note.orders.filter(function(r){
+          return ["success","cancelled","returned","partial"].indexOf(r.resultKey)>=0;
+        }).forEach(function(r){ /* v82 chỉ kết quả cuối/xác nhận vào Ví; Đang giữ/Hủy giữ không thành Đã nhận giả */
           var row={orderId:r.orderId,customer:r.customer,phone:r.phone||"",address:r.address||"",
             items:r.items||[],totalPrice:r.totalPrice,cod:r.cod,partnerFee:r.partnerFee,
             shippingFee:r.shippingFee,resultKey:r.resultKey,resultAt:r.resultAt||r.noteDate,
-            statusLabel:r.statusLabel||"",partnerName:r.partnerName||"",sourceName:r.sourceName||""};
-          if(byCode[String(r.orderId)])Object.assign(byCode[String(r.orderId)],row);
-          else{parts[idx].rows.push(row);byCode[String(r.orderId)]=row;}
+            statusLabel:r.statusLabel||"",partnerName:r.partnerName||"",sourceName:r.sourceName||"",
+            confirmedNote:!!r.confirmedNote,noteKind:r.noteKind||""};
+          var old=byCode[String(r.orderId)];
+          if(old){
+            /* Khử trùng một mã đơn; ghi chú xác nhận cập nhật kết quả/giờ,
+               nhưng số 0/rỗng không ghi đè COD/phí Hoàn 1 phần của sổ app. */
+            ["customer","phone","address","statusLabel","partnerName","sourceName","resultKey","resultAt","confirmedNote","noteKind"].forEach(function(k){
+              if(row[k]!==""&&row[k]!=null)old[k]=row[k];
+            });
+            if(row.items&&row.items.length)old.items=row.items;
+            ["totalPrice","cod","partnerFee","shippingFee"].forEach(function(k){
+              if(Number(row[k])>0||old[k]==null)old[k]=row[k];
+            });
+          }else{parts[idx].rows.push(row);byCode[String(r.orderId)]=row;}
         });
       });
       [["today",parts[0]],["yesterday",parts[1]]].forEach(function(pair){
@@ -1015,19 +1030,20 @@
           serverDone[o.code]=o;serverList.push(o);
         });
       });
-      /* v75 ghi cache ngày vừa gọi thành công; ngày không gọi giữ
-         nguyên cache và đưa vào serverList để tổng/chi tiết hiện
-         từ máy. Lỗi cả hai endpoint không ghi đè cache tốt. */
+      /* v82 chỉ ghi cache khi ĐỦ cả sổ app + ghi chú POS. Một nguồn
+         lỗi: hợp nhất phần vừa lấy với cache cũ để hiện, tuyệt đối
+         không ghi đè cache tốt bằng dữ liệu thiếu/không đổi fetchedAt. */
       var cache75=walletCacheLoad(),cacheChanged75=false;
       [[todayIso(),fetchToday,parts[0],parts[3]],[yesterdayIso101(),fetchYday,parts[1],parts[2]]]
       .forEach(function(cfg){
         var iso=cfg[0],fetched=cfg[1],mine=cfg[2],note=cfg[3];
-        if(fetched&&(mine&&Array.isArray(mine.rows)||note&&Array.isArray(note.orders))){
-          cache75.days[iso]={fetchedAt:Date.now(),rows:serverList.filter(function(o){
+        var complete82=fetched&&mine&&Array.isArray(mine.rows)&&note&&Array.isArray(note.orders);
+        if(complete82){
+          cache75.days[iso]={fetchedAt:Date.now(),complete:true,rows:serverList.filter(function(o){
             return (iso===todayIso()?o.day==="today":o.day==="yesterday");
           }).map(function(o){var copy=Object.assign({},o);delete copy.history;return copy;})};
           cacheChanged75=true;
-        }else if(!fetched&&cache75.days[iso]&&Array.isArray(cache75.days[iso].rows)){
+        }else if(cache75.days[iso]&&Array.isArray(cache75.days[iso].rows)){
           cache75.days[iso].rows.forEach(function(row){
             if(serverList.some(function(o){return String(o.code)===String(row.code);}))return;
             var o=Object.assign({},row,{ship:u.name||row.ship||"",
