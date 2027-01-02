@@ -2020,7 +2020,17 @@ async function khoApiWeighPostHandler(deps, ctx) {
     /* v3.15: sản phẩm Sale chọn lấy từ kho làm nguồn duy nhất — máy
        chủ đối chiếu danh mục kho thật (đã nhập/chế biến), ngoài kho
        là chặn, tên/mã/kho/đơn vị danh mục lấy theo sổ kho. */
-    await refreshKho(false);
+    /* v83: đã có danh mục đệm thì không để nạp Kho nền chặn Sale
+       tạo phiếu khi cổng Neon đang bận. Chờ tối đa 1,2 giây để lấy
+       bản mới; quá hạn/lỗi cổng dùng last-good + danh mục POS đệm,
+       lượt nạp vẫn chạy nền cho request sau. Chưa có đệm mới chờ đủ. */
+    const refresh83 = refreshKho(false);
+    if (state.khoLoadedOnce || (state.posSyncStockItems || []).length) {
+      await Promise.race([
+        refresh83.catch(() => {}),
+        new Promise(resolve => setTimeout(resolve, 1200))
+      ]);
+    } else await refresh83;
     const catalog = computeLedger().filter(e => e.fromInbound || e.processIn > 0);
     for (const l of linesIn) {
       const hit = catalog.find(e => normProdName(e.name) === normProdName(l.name)
@@ -2059,10 +2069,14 @@ async function khoApiWeighPostHandler(deps, ctx) {
     const clientOpId = String(b.clientOpId || '').trim();
     if (clientOpId && !/^[A-Za-z0-9._-]{8,80}$/.test(clientOpId)) return send(res, 400, { error: 'Mã chống trùng phiếu cân không hợp lệ — tải lại form rồi gửi lại.' });
     let code = slipCode('CAN');
-    const taken = (await dbQuery('SELECT id FROM weigh_requests WHERE code=$1', [code])).rows.length;
-    if (taken) { let n = 2; while ((await dbQuery('SELECT id FROM weigh_requests WHERE code=$1', [code + '-' + n])).rows.length) n++; code = code + '-' + n; }
     const now = Date.now();
-    const created = await dbTxDept('kho', async client => {
+    /* v83: bỏ SELECT kiểm mã trước ghi (câu đọc này từng chờ cổng
+       quá hạn). Mã có UNIQUE trong Neon; trùng cùng giây thì thử
+       hậu tố -2, -3 trong transaction mới, clientOpId vẫn chống trùng. */
+    let created = null;
+    for (let codeTry83 = 0; codeTry83 < 6 && !created; codeTry83++) {
+      try {
+        created = await dbTxDept('kho', async client => {
       const ins = await client.query(
         `INSERT INTO weigh_requests (code, sale_id, sale_name, pos_order_id, note, created_at_text, created_ms, client_op_id)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
@@ -2085,15 +2099,33 @@ async function khoApiWeighPostHandler(deps, ctx) {
             /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? nowText() : '',
             /^https:\/\/(drive|docs)\.google\.com\//.test(l.photoUrl) ? now : 0]);
       }
-      return { id: reqId, code, duplicate: false };
-    });
+          return { id: reqId, code, duplicate: false };
+        });
+      } catch (e) {
+        const codeClash83 = e && e.code === '23505'
+          && /weigh_requests_code_key|Key \(code\)=/i.test(String(e.constraint || '') + ' ' + String(e.detail || e.message || ''));
+        if (!codeClash83 || codeTry83 >= 5) throw e;
+        code = slipCode('CAN') + '-' + (codeTry83 + 2);
+      }
+    }
     code = created.code;
     const reqId = created.id;
     if (created.duplicate) return send(res, 200, { ok: true, id: reqId, code, duplicate: true });
     const lineSummary = linesIn.map(l => `${l.name}${l.sampleCode ? ' [Mã mẫu ' + l.sampleCode + ']' : ''}${l.saleNote ? ' (Note: ' + l.saleNote + ')' : ''}`).join(', ');
-    await weighEvent(code, 0, 'Sale tạo phiếu', user, `${linesIn.length} dòng: ${lineSummary}${b.posOrderId ? ' · Đơn POS ' + String(b.posOrderId).trim() : ''}`);
+    /* Phiếu đã commit là kết quả chính: event/thông báo phụ lỗi cổng
+       thì thử lại một lần, vẫn lỗi chỉ log — không báo Sale tạo thất
+       bại khi phiếu đã có và delta sắp phát cho Kho. */
+    const weighSide83 = async (label, fn) => {
+      try { await fn(); }
+      catch (e1) {
+        if (!e1 || e1.code !== 'DB_GATE_TIMEOUT') { console.error('[weigh-create83] ' + label + ' lỗi:', e1 && e1.message); return; }
+        await new Promise(resolve => setTimeout(resolve, 500));
+        try { await fn(); } catch (e2) { console.error('[weigh-create83] ' + label + ' thử lại lỗi:', e2 && e2.message); }
+      }
+    };
+    await weighSide83('event', () => weighEvent(code, 0, 'Sale tạo phiếu', user, `${linesIn.length} dòng: ${lineSummary}${b.posOrderId ? ' · Đơn POS ' + String(b.posOrderId).trim() : ''}`));
     audit(req, user, 'Cân hàng — tạo phiếu', `${code} · ${lineSummary}`);
-    await weighNotify(weighStaffNames('kho'), `Cân hàng: phiếu mới ${code} của ${user.name} — ${lineSummary}. Kho xác nhận nhận việc trên app giúp nhé.`);
+    await weighSide83('notify', () => weighNotify(weighStaffNames('kho'), `Cân hàng: phiếu mới ${code} của ${user.name} — ${lineSummary}. Kho xác nhận nhận việc trên app giúp nhé.`));
     return send(res, 200, { ok: true, id: reqId, code });
   }
 

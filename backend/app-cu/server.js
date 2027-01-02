@@ -904,7 +904,7 @@ const PG_CONN_ERR = /ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|terminated|timeout expi
    ============================================================ */
 const dbGateState = {};
 function dbGateFor(dept) {
-  if (!dbGateState[dept]) dbGateState[dept] = { active: 0, queue: [], seq: 0,
+  if (!dbGateState[dept]) dbGateState[dept] = { active: 0, activeByPri: [0, 0, 0], queue: [], seq: 0,
     sent: 0, waited: 0, timedOut: 0, maxQueue: 0 };
   return dbGateState[dept];
 }
@@ -942,14 +942,22 @@ async function dbGateRun(dept, text, fn) {
   });
   g.sent++;
   try { return await fn(); }
-  finally { g.active--; dbGatePump(dept); }
+  finally { g.active--; g.activeByPri[pri]--; dbGatePump(dept); }
 }
 function dbGatePump(dept) {
   const g = dbGateFor(dept);
+  if (!g.activeByPri) g.activeByPri = [0, 0, 0];
   g.queue.sort((a, b) => a.pri - b.pri || a.seq - b.seq);
-  while (g.active < 4 && g.queue.length) {
-    const job = g.queue.shift();
-    clearTimeout(job.timer); g.active++; job.resolve();
+  /* v83: luôn chừa 1/4 chỗ cổng cho câu ghi. Trước đây 4 câu đọc
+     dài chiếm hết cổng, Sale tạo phiếu cân chờ quá hạn ở bước nạp
+     Kho/đọc mã dù Neon còn khỏe. Đọc thường tối đa 3, nền tối đa 2;
+     ghi vẫn tối đa 4 khi không có đọc đang chạy. */
+  for (let i = 0; i < g.queue.length && g.active < 4;) {
+    const job = g.queue[i];
+    const cap = job.pri === 0 ? 4 : (job.pri === 1 ? 3 : 2);
+    if (g.active >= cap) { i++; continue; }
+    g.queue.splice(i, 1);
+    clearTimeout(job.timer); g.active++; g.activeByPri[job.pri]++; job.resolve();
   }
 }
 async function dbQuery(text, params, deptHint) {

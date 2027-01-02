@@ -674,7 +674,8 @@ ok('Cổng gọi server thống nhất + cổng Neon, backend đóng băng', () 
   assert.equal(central.includes('"x-vitot-gateway-retry":"0"'), true);
   const appCu = fs.readFileSync('backend/app-cu/server.js', 'utf8');
   assert.equal(appCu.includes('async function dbGateRun(dept, text, fn)'), true);
-  assert.equal(appCu.includes('while (g.active < 4'), true);
+  assert.equal(appCu.includes('g.active < 4'), true);
+  assert.equal(appCu.includes('job.pri === 1 ? 3 : 2'), true);
   assert.equal(appCu.includes("e.code = 'DB_GATE_TIMEOUT'"), true);
   assert.equal(appCu.includes('dbGateRun(dept, text, () => dbQueryUngated(text, params, dept))'), true);
   assert.equal(fs.existsSync('docs/dong-goi-phong-ban/CONG-GOI-SERVER-BACKEND-DONG-BANG-2027-01-01.md'), true);

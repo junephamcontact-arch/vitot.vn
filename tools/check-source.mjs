@@ -590,3 +590,21 @@ if(errors){console.error('check-source v76: '+errors+' lỗi');process.exit(1);}
   }
   if (e82) process.exit(1);
 }
+
+
+// v6.020127.83 (June 17:08 02/01/2027): tạo phiếu cân không bị
+// cổng Neon đọc nền chặn; chừa chỗ ghi, last-good danh mục.
+{
+  let e83 = 0;
+  const srv83 = fs.readFileSync(path.join(root,'backend/app-cu/server.js'),'utf8');
+  const kho83 = fs.readFileSync(path.join(root,'backend/modules/kho/handlers.js'),'utf8');
+  for (const needle of ['activeByPri: [0, 0, 0]','job.pri === 1 ? 3 : 2','g.activeByPri[job.pri]++'])
+    if (!srv83.includes(needle)) { console.error('v83 cổng Neon thiếu', needle); e83++; }
+  for (const needle of ['const refresh83 = refreshKho(false)','setTimeout(resolve, 1200)',
+      'weigh_requests_code_key','weighSide83','DB_GATE_TIMEOUT'])
+    if (!kho83.includes(needle)) { console.error('v83 tạo phiếu cân thiếu', needle); e83++; }
+  if (kho83.includes("SELECT id FROM weigh_requests WHERE code=$1")) {
+    console.error('v83 còn SELECT kiểm mã phiếu cân trước ghi'); e83++;
+  }
+  if (e83) process.exit(1);
+}
