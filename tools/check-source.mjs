@@ -608,3 +608,39 @@ if(errors){console.error('check-source v76: '+errors+' lỗi');process.exit(1);}
   }
   if (e83) process.exit(1);
 }
+
+// v6.020127.84 (June 18:05 02/01/2027): Sale không thoát ca được
+// khi state/đệm thiếu giờ Vào — Ra ca không bị chặn ở client,
+// máy chủ ghi giờ Ra thật + đánh dấu thiếu giờ Vào, đệm
+// hr.attendance bị xóa sau ghi chấm công.
+{
+  let e84 = 0;
+  const punch84 = fs.readFileSync(path.join(root,
+    'src/app/data/0441-cham-cong-tuc-thi-hang-cho-ben.js'),'utf8');
+  const panel84 = fs.readFileSync(path.join(root,
+    'src/common/cay-luong-kin/0351-man-gom-chuc-nang-theo-cay.js'),'utf8');
+  const hcns84 = fs.readFileSync(path.join(root,
+    'backend/modules/hcns/handlers.js'),'utf8');
+  const srv84 = fs.readFileSync(path.join(root,'server.js'),'utf8');
+  if (punch84.includes('Chưa vào ca nên chưa ra ca được')) {
+    console.error('v84 client còn chặn Ra ca khi thiếu giờ Vào'); e84++;
+  }
+  for (const needle of ['+actBtn(["Ra ca","check-out"',
+      '+actBtn(["Ra ca","common-att-out"'])
+    if (!panel84.includes(needle)) {
+      console.error('v84 thiếu nút Ra ca khi chưa thấy giờ Vào', needle); e84++;
+    }
+  if (hcns84.includes('Chưa vào ca — bấm')) {
+    console.error('v84 máy chủ còn trả 400 Ra ca thiếu giờ Vào'); e84++;
+  }
+  for (const needle of ['emergencyMissingIn = true',
+      "!(action === 'out' && rec && rec.in)"])
+    if (!hcns84.includes(needle)) {
+      console.error('v84 HCNS thiếu', needle); e84++;
+    }
+  for (const needle of ['attWrite84','dataCache.delete(key)'])
+    if (!srv84.includes(needle)) {
+      console.error('v84 đệm chấm công thiếu', needle); e84++;
+    }
+  if (e84) process.exit(1);
+}

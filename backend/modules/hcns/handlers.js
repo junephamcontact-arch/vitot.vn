@@ -1496,9 +1496,13 @@ async function hcnsApiAttendancePostHandler(deps, ctx) {
         && !(cDate === serverTk && hmToMin(cHm) > hmToMin(hm) + 5)) {
       tk = cDate; hm = cHm;
     }
-    if (attModeOf(user.name, tk).mode === 'partner') return send(res, 403, { error: 'Hình thức Partner không chấm công.' });
     const all = attendanceAll();
     let rec = all.find(r => r.name === user.name && r.date === tk);
+    /* v84: Partner không chấm công; riêng đã có giờ Vào thật thì
+       vẫn cho Ra ca để đóng ca, không kẹt trạng thái đang làm. */
+    if (attModeOf(user.name, tk).mode === 'partner'
+        && !(action === 'out' && rec && rec.in))
+      return send(res, 403, { error: 'Hình thức Partner không chấm công.' });
     if (action === 'in') {
       if (rec && rec.in) return send(res, 200, { ok: true, already: true, today: rec, workMinutes: rec.out ? Math.max(0, hmToMin(rec.out) - hmToMin(rec.in)) : null });
       if (!rec) { rec = { id: 'a' + Date.now(), name: user.name, boPhan: user.boPhan, dept: user.dept, date: tk, in: '', out: '', inAt: '', outAt: '' }; all.push(rec); }
@@ -1509,10 +1513,11 @@ async function hcnsApiAttendancePostHandler(deps, ctx) {
       queuePunchEvidence(req, user, 'in', tk, hm, b, null);
       return send(res, 200, { ok: true, today: rec, workMinutes: rec.in && rec.out ? Math.max(0, hmToMin(rec.out) - hmToMin(rec.in)) : null });
     }
-    /* action === 'out': thường phải đã vào ca trước. Khẩn cấp Sheets:
-       giờ vào có thể nằm trên Neon không đọc được → vẫn ghi Ra ca bình
-       thường, đánh dấu thiếu giờ vào để hợp nhất sau, không bịa giờ. */
-    if ((!rec || !rec.in) && !emergencyActive('nhan_vien')) return send(res, 400, { error: 'Chưa vào ca — bấm "Vào ca" trước khi ra ca.' });
+    /* action === 'out' v84 (June 18:05 02/01/2027 Sale không thoát
+       ca): thiếu giờ Vào trong bản ghi máy chủ (Vào ca chưa kịp
+       ghi/nạp lệch) không chặn Ra ca nữa. Ghi giờ Ra thật, đánh
+       dấu emergencyMissingIn để HCNS/Admin bổ sung giờ Vào;
+       không bịa giờ Vào, giờ công vẫn 0 tới khi đủ cặp. */
     if (!rec) { rec = { id: 'a' + Date.now(), name: user.name, boPhan: user.boPhan, dept: user.dept, date: tk, in: '', out: '', inAt: '', outAt: '' }; all.push(rec); }
     if (!rec.in) rec.emergencyMissingIn = true;
     if (rec.out) return send(res, 200, { ok: true, already: true, today: rec, workMinutes: rec.in ? Math.max(0, hmToMin(rec.out) - hmToMin(rec.in)) : null });

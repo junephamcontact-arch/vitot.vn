@@ -147,12 +147,11 @@
       if(typeof toast==="function")toast("ok","Đã vào ca "+rec.in);return;}
     if(action==="out"&&rec.out){
       if(typeof toast==="function")toast("ok","Đã ra ca "+rec.out);return;}
-    if(action==="out"&&!rec.in&&!q.some(function(x){
-        return x.user===name&&x.date===t.date&&x.action==="in";})){
-      if(typeof toast==="function")
-        toast("err","Chưa vào ca nên chưa ra ca được, kiểm tra lại");
-      return;
-    }
+    /* v6.020127.84 (June 18:05 02/01/2027 Sale không thoát ca):
+       state máy này thiếu giờ Vào (đệm dữ liệu cũ/chưa nạp) không
+       được chặn Ra ca. Luôn xếp hàng gửi máy chủ ghi giờ Ra thật;
+       thiếu giờ Vào máy chủ đánh dấu để HCNS/Admin bổ sung,
+       không bịa giờ Vào, giờ công vẫn 0 tới khi đủ cặp. */
     var item={id:"p"+Date.now().toString(36)
         +Math.random().toString(36).slice(2,8),
       user:name,action:action,date:t.date,hm:t.hm,

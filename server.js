@@ -3405,8 +3405,17 @@ function invalidateDataCacheFor(target) {
      Trước đây mỗi ghi Ship/Sale/cân xóa đệm, lượt tải kế kéo lại
      300 dòng/bảng priority của Neon đó. Màn nghiệp vụ vẫn tươi
      qua endpoint delta riêng; dataset tổng hợp chậm tối đa ~180s. */
+  /* v84 (June 18:05 02/01/2027 Sale không thoát ca): ghi chấm
+     công xong xóa hẳn đệm chứa hr.attendance thay vì trả đệm cũ
+     + làm tươi nền 180s — đệm cũ ghi đè giờ Vào vừa chấm trên
+     màn, nút Ra ca biến mất thành Vào ca. Lượt tải kế kéo tươi
+     đúng cụm khóa đó (vân tay bảng giữ truyền thấp). */
+  const attWrite84 = /\/api\/attendance\b|\/api\/att\/admin\/(edit|delete)-punch/.test(t);
   for (const [key, hit] of [...dataCache.entries()]) {
     const keysPart = String(key).split('|')[1] || '';
+    if (attWrite84 && keysPart.split(',').includes('hr.attendance')) {
+      dataCache.delete(key); continue;
+    }
     if (affected.some(a => keysPart.split(',').includes(a)) && hit)
       hit.at = Math.min(hit.at || 0, Date.now() - DATA_CACHE_MS - 1);
   }

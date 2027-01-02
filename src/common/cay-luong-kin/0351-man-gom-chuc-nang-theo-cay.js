@@ -136,7 +136,10 @@ function attOwnPanel(){
   if(state.dept==="sale"){
     btn=a.st==="Đã hoàn thành"?pill("Đã hoàn thành","green")
       :a.in?actBtn(["Ra ca","check-out","","danger","clock"],true)
-      :actBtn(["Vào ca","check-in","","primary","clock"],true);
+      /* v84: chưa thấy giờ Vào vẫn hiện Ra ca cạnh Vào ca —
+         Sale đã vào ca mà dữ liệu nạp thiếu không bị kẹt. */
+      :actBtn(["Vào ca","check-in","","primary","clock"],true)
+        +actBtn(["Ra ca","check-out","","danger","clock"],true);
     if(state.locAsk[MY_SALE])
       btn+=actBtn(["Xác nhận vị trí","loc-confirm","",
         "primary","pin"],true);
@@ -145,6 +148,8 @@ function attOwnPanel(){
       :a.in?actBtn(["Ra ca","common-att-out","","danger",
           "clock"],true)
       :actBtn(["Vào ca","common-att-in","","primary",
+          "clock"],true)
+        +actBtn(["Ra ca","common-att-out","","danger",
           "clock"],true);
   }
   btn+=actBtn(["Đăng kí lịch tháng","go",
